@@ -453,6 +453,7 @@ set(SOURCES
 		"OloEngine/Audio/SoundGraph/NodeSchema.cpp"
 		"OloEngine/Audio/SoundGraph/NodeSchema.h"
 		"OloEngine/Scene/AudioSoundGraphComponent.cpp"
+		"OloEngine/Scene/FoliageComponent.cpp"
 		"OloEngine/Audio/SoundGraph/NodeProcessor.h"
 		"OloEngine/Audio/SoundGraph/StreamRefs.h"
 		"OloEngine/Audio/SoundGraph/SoundGraph.cpp"

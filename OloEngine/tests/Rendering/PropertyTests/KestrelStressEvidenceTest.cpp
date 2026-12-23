@@ -28,6 +28,7 @@
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Scene/SceneSerializer.h"
+#include "TestPaths.h"
 
 #if OLO_WITH_VULKAN
 #include "Platform/Vulkan/VulkanDevice.h"

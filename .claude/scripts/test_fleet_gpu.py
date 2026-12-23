@@ -1169,6 +1169,9 @@ class OutsideACheckoutTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="olo-fleet-repo-") as tmp:
             root = Path(tmp)
             subprocess.run(["git", "init", "-q", str(root)], check=True)
+            for cmd in (["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "x"],
+                        ["worktree", "add", "-q", "-b", "feature/pso", str(root / "tree")]):
+                subprocess.run(["git", "-C", str(root), *cmd], check=True, capture_output=True)
             result = self.run_copy(root, "gpu", "claim", "pso", "--on", "pc", "--kind", "correctness", "--minutes", "20")
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("granted: pso holds the GPU", result.stdout)
@@ -1417,6 +1420,24 @@ class PromoteOnlyToAUserTest(unittest.TestCase):
         fleet.promote(gpu, at(11), lambda e: e["slug"] == "live", skipped)
         self.assertEqual(gpu["co_holder"]["slug"], "live")
         self.assertEqual(skipped, ["dead", "dead2"])
+        self.assertTrue(all(e.get("passed_over") for e in gpu["queue"]))
+
+    def test_only_a_claim_whose_turn_it_was_counts_as_passed_over(self):
+        for holder in (None, {"slug": "h", "kind": "correctness", "minutes": 30, "since": at(10).isoformat(),
+                              "grant_id": "g", "shareable": True}):
+            gpu = self.queue("again", "first", "live", "behind")
+            gpu["holder"] = holder
+            for e in gpu["queue"]:
+                e["shareable"] = holder is not None
+            gpu["queue"][0]["requeued_at"] = at(10).isoformat()  # goes after every other one
+            place = "co_holder" if holder else "holder"
+            fleet.promote(gpu, at(11), lambda e: e["slug"] == "live")
+            self.assertEqual(gpu[place]["slug"], "live")
+            self.assertEqual([e["slug"] for e in gpu["queue"] if e.get("passed_over")], ["first"], place)
+            if holder:
+                gpu.pop("co_holder")
+                fleet.promote(gpu, at(11, 5), lambda e: False)
+                self.assertTrue(all(e.get("passed_over") for e in gpu["queue"]), "nobody took the place")
 
     def test_nothing_usable_leaves_the_box_free(self):
         gpu = self.queue("dead")
@@ -1544,6 +1565,14 @@ class ReclaimTest(unittest.TestCase):
             self.assertEqual(fleet.reclaim(gpu, at(10, 35), lambda s: True, proc, waits), [])  # inside the grace
         gpu = self.holder(promoted_at=at(10).isoformat(), acked_at=at(10, 1).isoformat())
         self.assertEqual(fleet.reclaim(gpu, at(10, 29), lambda s: False, lambda c: False), [], "acked, inside its max")
+
+    def test_the_ack_timeout_counts_from_the_end_of_the_wait_for_builds(self):
+        # A timing round that waited over 15 min for builds was requeued in the very pass it could start in.
+        gpu = self.holder(kind="timing", promoted_at=at(10).isoformat(), minutes=120)
+        for minute, waits in ((5, True), (20, True), (25, False), (34, False)):
+            self.assertEqual(fleet.reclaim(gpu, at(10, minute), lambda s: True, lambda c: False, lambda c: waits), [], minute)
+        self.assertTrue(fleet.reclaim(gpu, at(10, 35), lambda s: True, lambda c: False, lambda c: False), "15 min after the wait")
+        self.assertNotIn("waited_at", gpu["queue"][0], "the next grant counts from its own promotion")
 
     def test_an_overdue_holder_with_no_worktree_and_no_pid_is_released(self):
         # Stage B's finding: a removed worktree's 30-min grant was still held two hours after it began,
@@ -1699,11 +1728,100 @@ class GpuLivenessTest(unittest.TestCase):
                                                     "--minutes", "20"])
             with (mock.patch.object(fleet, "fleet_dir", return_value=Path(tmp)),
                   mock.patch.object(fleet, "current_slug", return_value=None),
-                  mock.patch.object(fleet.ws, "list_worktrees", return_value=[]),
+                  mock.patch.object(fleet.ws, "list_worktrees", return_value=[mock.Mock(branch="feature/pso", path="C:/repos/pso")]),
                   mock.patch.object(fleet, "sessions", side_effect=RuntimeError("`claude` is not on PATH")),
                   mock.patch("sys.stdout", new_callable=io.StringIO) as out):
                 self.assertEqual(fleet.cmd_gpu(args, "base", "o/r"), fleet.GPU_GRANTED, out.getvalue())
             self.assertIn("granted: pso holds the GPU", out.getvalue())
+
+    def command(self, fdir: Path, *argv: str, me: str | None = None, live: list[dict] | None = None) -> tuple[int, str]:
+        """`fleet.py gpu ...` in a fleet whose folder `OloEngine-zip` is on the branch feature/snow."""
+        trees = [mock.Mock(branch=b, path=p) for b, p in (("feature/snow", "C:/repos/OloEngine-zip"),
+                                                           ("feature/groom", "C:/repos/OloEngine-groom"))]
+        out = io.StringIO()
+        with (mock.patch.object(fleet, "fleet_dir", return_value=fdir), mock.patch.object(fleet, "current_slug", return_value=me),
+              mock.patch.object(fleet.ws, "list_worktrees", return_value=trees), mock.patch.object(fleet, "sessions", return_value=live or []),
+              mock.patch("sys.stdout", out), mock.patch("sys.stderr", out)):
+            return fleet.cmd_gpu(fleet.build_parser().parse_args(["gpu", *argv]), "C:/repos/Base", "o/r"), out.getvalue()
+
+    def test_a_claim_for_no_worktree_is_refused_with_the_right_slug(self):
+        # 2026-12-23: `cp1-playtest-zip`, a folder on another branch, was passed over for hours, twice.
+        def claim(fdir, slug, *more, **kw):
+            return self.command(fdir, "claim", slug, "--on", "pc", "--kind", "correctness", "--minutes", "20", *more, **kw)
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            for slug, me, right in (("zip", "snow", "snow"), ("zip", None, "snow"), ("OloEngine-zip", None, "snow"), ("zip", "groom", "snow"), ("typo", "groom", "groom")):
+                code, text = claim(fdir, slug, me=me)
+                self.assertEqual(code, 1, text)
+                self.assertIn(f"no worktree has the slug `{slug}`", text)
+                self.assertIn(f"use `{right}`", text)
+            code, text = claim(fdir, "typo", me="Base")
+            self.assertEqual(code, 1)
+            self.assertNotIn("use `", text, "the base checkout is no worktree of the fleet either")
+            self.assertFalse((fdir / "ledger.json").exists(), "nothing was recorded")
+
+            self.assertEqual(claim(fdir, "zip", "--pid", str(os.getpid()))[0], 0, "its process shows who uses it")
+            self.assertEqual(self.command(fdir, "release", "zip")[0], 0)
+            self.assertEqual(claim(fdir, "groom-check", me="groom")[0], 0, "a side claim of the caller's worktree")
+            self.assertEqual(claim(fdir, "groom-check")[0], 0, "its renewal from elsewhere keeps the owner")
+            ledger = fleet.load(fdir / "ledger.json", {})  # and when its reservation has run out unseen
+            ledger["gpu"]["holder"].update(reserved_at=at(10).isoformat(), since=at(10).isoformat(), minutes=1)
+            fleet.save(fdir / "ledger.json", ledger)
+            live = [{"id": "s", "status": "busy", "cwd": "C:/repos/OloEngine-groom"}]
+            self.assertEqual(claim(fdir, "groom-check", live=live)[0], 0)
+            self.assertEqual(fleet.load(fdir / "ledger.json", {})["gpu"]["holder"]["for"], "groom")
+            self.assertEqual(self.command(fdir, "release", "groom-check")[0], 0)
+            self.assertEqual(claim(fdir, "check", "--for", "snow")[0], fleet.GPU_QUEUED, "accepted; snow has no session")
+
+    def test_the_folder_with_exactly_that_name_is_the_better_guess(self):
+        paths = {"snow": "C:/repos/OloEngine-cp1-zip", "package": "C:/repos/zip"}
+        for order in (paths, dict(reversed(paths.items()))):
+            self.assertIn("use `package`", fleet.no_worktree("zip", None, order))
+
+    def test_asking_why_changes_no_claim(self):
+        entry = {"slug": "a", "kind": "timing", "clock": "quiet", "minutes": 20, "blocked_since": at(1).isoformat(),
+                 "passed_over": {"since": at(1).isoformat()}}
+        before = json.dumps(entry)
+        with mock.patch.object(fleet, "local_now", lambda: at(12)):  # not due any more: startable() drops blocked_since
+            self.assertIn("no live session", self.liveness([]).why_unused(entry))
+        self.assertEqual(json.dumps(entry), before)
+
+        # A build that cannot be frozen: named here, unless a saved look has put it on the line already.
+        for saved, why in (({"blocked_since": at(1).isoformat()}, None), ({}, "a build that cannot be frozen runs")):
+            entry = {**{k: v for k, v in entry.items() if k != "blocked_since"}, **saved}
+            with (mock.patch.object(fleet, "local_now", lambda: at(1, 5)), mock.patch.object(fleet.GpuLiveness, "clear", lambda *a: False)):
+                self.assertEqual(self.liveness([]).why_unused(entry), why)
+
+    def test_status_says_why_a_waiting_claim_was_passed_over(self):
+        def queued(slug, **kw):
+            return {"slug": slug, "kind": "correctness", "minutes": 20, "queued_at": at(10).isoformat(), **kw}
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            # `zip` and `snow` could have had the box that groom's release frees; `later` is not due.
+            later = queued("later", not_before=(fleet.local_now() + timedelta(hours=2)).isoformat())
+            gpu = {"holder": dict(queued("groom"), since=fleet.local_now().isoformat(), grant_id="g"),
+                   "queue": [queued("zip"), queued("snow"), queued("groom-2", **{"for": "groom"}), later,
+                             queued("snow-2", **{"for": "snow"})]}  # behind groom-2, so it lost nothing
+            fleet.save(fdir / "ledger.json", {"holds": {}, "launches": {}, "gpu": gpu})
+            _, text = self.command(fdir, "status")
+            self.assertNotIn("PASSED OVER", text, "the box was never free for them")
+            live = [{"id": "s", "status": "busy", "cwd": "C:/repos/OloEngine-groom"}]
+            self.assertIn("groom-2 now holds it", self.command(fdir, "release", "groom", live=live)[1])
+            _, text = self.command(fdir, "status", live=live)
+            lines = {line.split()[2].rstrip(":"): line for line in text.splitlines() if line.startswith("queue ")}
+            self.assertRegex(lines["zip"], r"PASSED OVER since 20\d\d-\d\d-\d\d \d\d:\d\d: no worktree has the slug `zip`.*: use `snow`")
+            self.assertIn("no live session in its worktree, and its GPU round has not been started", lines["snow"])
+            self.assertNotIn("PASSED OVER", lines["later"] + lines["snow-2"])
+
+            both = live + [{"id": "t", "status": "busy", "cwd": "C:/repos/OloEngine-zip"}]
+            _, text = self.command(fdir, "status", live=both)
+            self.assertEqual(text.count("PASSED OVER"), 1, "snow's session is back: it is next, no longer passed over")
+            again = fleet.load(fdir / "ledger.json", {})["gpu"]
+            fleet.gpu_claim(again, "snow", "correctness", 20, fleet.local_now())
+            self.assertNotIn("passed_over", next(e for e in again["queue"] if e["slug"] == "snow"), "claimed again: counted afresh")
+            self.command(fdir, "release", "groom-2", live=both)
+            holder = fleet.load(fdir / "ledger.json", {})["gpu"]["holder"]
+            self.assertEqual((holder["slug"], holder.get("passed_over")), ("snow", None))
 
     def test_a_gpu_process_counts_by_its_worktree_or_a_ready_binary(self):
         procs = [(11, "C:\\repos\\a\\build-cached\\OloEngine\\tests\\Debug\\OloEngine-Tests.exe"),

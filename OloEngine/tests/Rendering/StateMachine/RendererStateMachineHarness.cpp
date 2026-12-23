@@ -23,6 +23,7 @@
 #include "OloEngine/Renderer/ShaderLibrary.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Scene.h"
+#include "TestPaths.h"
 
 #include <gtest/gtest.h>
 #include <glad/gl.h>

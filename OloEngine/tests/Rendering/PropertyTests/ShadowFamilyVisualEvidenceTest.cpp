@@ -29,6 +29,7 @@
 #include "OloEngine/Terrain/Foliage/FoliageLayer.h"
 #include "OloEngine/Terrain/Voxel/VoxelOverride.h"
 #include "OloEngine/Snow/SnowAccumulationSystem.h"
+#include "TestPaths.h"
 #include <stb_image/stb_image_write.h>
 #include <gtest/gtest.h>
 #include <algorithm>

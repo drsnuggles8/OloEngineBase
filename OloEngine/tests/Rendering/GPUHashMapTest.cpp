@@ -28,6 +28,7 @@
 #include <gtest/gtest.h>
 
 #include "OloEngine/Renderer/GPUCache/GPUHashMap.h"
+#include "TestPaths.h"
 
 #include <algorithm>
 #include <atomic>
@@ -539,40 +540,9 @@ TEST(GPUHashMapTest, CompactTombstonesPreservesLiveEntries)
 TEST(GPUHashMapTest, GlslResolveContractMatchesCppConstants)
 {
     namespace fs = std::filesystem;
-    fs::path includePath;
-
-    // The repo's idiom for "a source-tree path, independent of the binary's
-    // cwd" (ADR 0003). The cwd walk below stays only as a fallback, because
-    // the GPU fixtures chdir into OloEditor/ and a standalone harness may not
-    // define the macro at all.
-#ifdef OLO_TEST_EDITOR_ROOT
-    if (const fs::path fromRoot =
-            fs::path{ OLO_TEST_EDITOR_ROOT } / "assets" / "shaders" / "include" / "GPUCacheResolve.glsl";
-        fs::exists(fromRoot))
-    {
-        includePath = fromRoot;
-    }
-#endif
-
-    fs::path candidate = fs::current_path();
-    for (int depth = 0; includePath.empty() && depth < 6; ++depth)
-    {
-        for (const char* relative : { "assets/shaders/include/GPUCacheResolve.glsl",
-                                      "OloEditor/assets/shaders/include/GPUCacheResolve.glsl" })
-        {
-            if (fs::exists(candidate / relative))
-            {
-                includePath = candidate / relative;
-                break;
-            }
-        }
-        if (!includePath.empty() || !candidate.has_parent_path() || candidate == candidate.parent_path())
-        {
-            break;
-        }
-        candidate = candidate.parent_path();
-    }
-    ASSERT_FALSE(includePath.empty()) << "GPUCacheResolve.glsl not found from " << fs::current_path();
+    const fs::path includePath =
+        fs::path{ OLO_TEST_EDITOR_ROOT } / "assets" / "shaders" / "include" / "GPUCacheResolve.glsl";
+    ASSERT_TRUE(fs::exists(includePath)) << includePath.string() << " not found";
 
     std::ifstream file(includePath);
     ASSERT_TRUE(file.is_open());

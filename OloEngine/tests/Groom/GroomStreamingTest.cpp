@@ -36,6 +36,16 @@ namespace
         return request;
     }
 
+    // Opens a start gate when it goes out of scope, on a failed assertion too.
+    struct OpensOnExit
+    {
+        Tasks::FTaskEvent& Gate;
+        ~OpensOnExit()
+        {
+            Gate.Trigger();
+        }
+    };
+
     class GroomStreamingTest : public ::testing::Test
     {
       protected:
@@ -371,6 +381,107 @@ TEST_F(GroomStreamingTest, DeferredSharedIntegrationRequiresTheCurrentFramesUplo
     pass.ResolveStreamingRequest(repeated);
     EXPECT_FALSE(repeated.StreamingFloor);
     EXPECT_EQ(budget.GetStats().UploadedBytesThisFrame, admittedBytes) << "shadow and beauty must share one transfer admission";
+}
+
+// #2108: the streaming figures describe the world being drawn. A world reset
+// gave back the old world's loads and assets but left its requests, pending
+// loads and CPU bytes in the stats, and the next world's first frame, at the
+// frame index a test's set-up restarts, did not begin a frame that cleared them.
+TEST_F(GroomStreamingTest, AWorldResetForgetsTheOldWorldsStreamingFigures)
+{
+    Tasks::FTaskEvent gate("GroomStreamingWorldReset");
+    auto& budget = RepresentationStreaming::Get();
+    budget.BeginFrame(1, 8u * 1024u * 1024u, 8u * 1024u * 1024u);
+    GroomRenderPass pass;
+    // Destroyed before the pass, whose load queue waits for every task: a
+    // failed assertion must not leave one waiting behind the closed gate.
+    const OpensOnExit open{ gate };
+    pass.SetStreamingStartGate(gate);
+    pass.BeginStreamingFrame(1, true, 24);
+    auto request = Request();
+    const u32 groomRefsBefore = request.Groom->GetRefCount();
+    pass.ResolveStreamingRequest(request);
+    ASSERT_TRUE(request.StreamingPending);
+    ASSERT_EQ(request.Build.MaxStrands, 24u) << "the pending coat draws the frame's fallback";
+    const FGroomStreamingStats drawn = pass.GetStreamingStats();
+    ASSERT_EQ(drawn.Requested, 1u);
+    ASSERT_EQ(drawn.Pending, 1u);
+    ASSERT_GT(drawn.BaseCpuBytes, 0u);
+
+    pass.DropWorldCache();
+    const FGroomStreamingStats reset = pass.GetStreamingStats();
+    EXPECT_EQ(reset.Requested, 0u);
+    EXPECT_EQ(reset.Pending, 0u);
+    EXPECT_EQ(reset.DetailDraws, 0u);
+    EXPECT_EQ(reset.FallbackDraws, 0u);
+    EXPECT_EQ(reset.BaseCpuBytes, 0u);
+    EXPECT_EQ(reset.FloorGpuBytes, 0u);
+    EXPECT_EQ(reset.OptionalGpuBytes, 0u);
+    EXPECT_EQ(budget.GetStats().StagingCpuBytes, 0u);
+    // The preparation sits behind the closed gate: the reset cancelled it, and
+    // the old world's groom must not live on in its work closure meanwhile.
+    EXPECT_EQ(request.Groom->GetRefCount(), groomRefsBefore) << "the cancelled preparation still holds the old world's groom";
+
+    // The next world's first frame, at the same frame index, is a frame: it
+    // takes its own fallback, and counts its own coat once.
+    budget.BeginFrame(1, 8u * 1024u * 1024u, 8u * 1024u * 1024u);
+    pass.BeginStreamingFrame(1, true, 12);
+    auto next = Request();
+    pass.ResolveStreamingRequest(next);
+    EXPECT_EQ(next.Build.MaxStrands, 12u) << "the first frame after the reset kept the old world's fallback";
+    EXPECT_EQ(pass.GetStreamingStats().Requested, 1u);
+    EXPECT_EQ(pass.GetStreamingStats().BaseCpuBytes, drawn.BaseCpuBytes);
+
+    pass.DropWorldCache();
+}
+
+// #2108: a preparation that failed is not asked for again, by key, and the key
+// mixes the groom's address and the coat's settings, which the next world's
+// coat can share. A world reset forgets the failure, so the same coat is tried
+// again. (A preparation that builds no ribbon fails: no segment is allowed.)
+TEST_F(GroomStreamingTest, AWorldResetLetsAFailedPreparationBeTriedAgain)
+{
+    auto& budget = RepresentationStreaming::Get();
+    GroomRenderPass pass;
+    const auto failing = []
+    {
+        auto request = Request();
+        request.Build.MaxSegments = 0;
+        return request;
+    };
+    const auto groom = failing().Groom;
+    const auto resolve = [&](u64 frame)
+    {
+        budget.BeginFrame(frame, 8u * 1024u * 1024u, 8u * 1024u * 1024u);
+        pass.BeginStreamingFrame(frame, true, 24);
+        auto request = failing();
+        request.Groom = groom;
+        pass.ResolveStreamingRequest(request);
+        return request;
+    };
+
+    GroomStrandRequest request = resolve(1);
+    ASSERT_TRUE(request.StreamingPending) << "the preparation was not queued";
+    const auto deadline = std::chrono::steady_clock::now() + Tests::kLoadHookFailAfter;
+    u64 frame = 2;
+    while (request.StreamingFallback != EGroomStreamingFallback::PreparationFailed &&
+           std::chrono::steady_clock::now() < deadline)
+    {
+        request = resolve(frame++);
+        std::this_thread::yield();
+    }
+    ASSERT_EQ(request.StreamingFallback, EGroomStreamingFallback::PreparationFailed);
+    request = resolve(frame++);
+    ASSERT_EQ(request.StreamingFallback, EGroomStreamingFallback::PreparationFailed)
+        << "a failed preparation was asked for again within its world";
+    ASSERT_FALSE(request.StreamingPending);
+
+    pass.DropWorldCache();
+    request = resolve(frame++);
+    EXPECT_TRUE(request.StreamingPending) << "the next world's same coat was not tried again";
+    EXPECT_NE(request.StreamingFallback, EGroomStreamingFallback::PreparationFailed);
+
+    pass.DropWorldCache();
 }
 
 TEST_F(GroomStreamingTest, StagingPressureLeavesAnExplicitFloorWithoutStartingWork)

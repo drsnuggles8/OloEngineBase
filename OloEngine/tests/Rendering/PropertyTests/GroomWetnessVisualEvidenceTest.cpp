@@ -36,6 +36,7 @@
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Utils/PlatformUtils.h"
+#include "TestPaths.h"
 
 #include <glad/gl.h>
 #include <gtest/gtest.h>

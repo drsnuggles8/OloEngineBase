@@ -726,10 +726,12 @@ namespace OloEngine
         // wind, snow, weather, skin diffusion, water; #1689), the skin and leaf
         // profile slots, the scene's texture histories, and every world cache a
         // pass built from the previous world's content (the DDGI probe field,
-        // the VSM pages, the snow depth field; #1665). Call when the world a
-        // renderer draws is replaced, then publish the incoming scene's settings
-        // (SceneTransition). Leaves the view's configuration, the frame clock and
-        // the GPU Scene records (ResetGPUScene) alone.
+        // the VSM pages, the snow depth field, the groom pass's caches; #1665,
+        // #2108), the last frame's groom submissions, and the GPU Scene records
+        // with the ray-traced proxies built over them (ResetGPUScene). Call when
+        // the world a renderer draws is replaced, then publish the incoming
+        // scene's settings (SceneTransition). Leaves the view's configuration and
+        // the frame clock alone.
         static void ResetSceneState();
         // Whether any pass on any view still holds a world cache
         // (RenderGraphNode::HoldsWorldCache). False right after ResetSceneState.
