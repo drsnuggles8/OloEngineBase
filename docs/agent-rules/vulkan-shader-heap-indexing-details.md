@@ -6,7 +6,8 @@
 does.** A shader with no OpenGL twin (one that already needs `GL_EXT_ray_query`) may reach ANY
 texture that way — ADR 0011 amendment (95). A shader that HAS a GL twin may convert only its **five
 material-local maps** (albedo, metallic-roughness, normal, AO, emissive), and only on its Vulkan
-arm — amendment (96), issue #805. Every other declaration in every shader keeps classic
+arm — amendment (96), issue #805. The thickness map (#1242) later joined them in a lane of its own.
+Every other declaration in every shader keeps classic
 `layout(binding = N)` on both backends.
 
 The two scopes exist for different reasons. (95) costs the "one SPIR-V serves both backends"
@@ -162,9 +163,10 @@ from the GL tier, which compiles the same source at vulkan_1_2 without the macro
   asks the entry shader's own PRE-INCLUDE text, and the `#extension` directives must precede every
   token. Agreement is the sharp half: each program is self-consistent alone, but
   `VirtualGeometryPass` switches between them PER INSTANCE inside one `RecordParallel` loop, calling
-  `UploadMaterialForDirectDraw` after each rebind, and `Shader::ReadsMaterialHeapOffsets()` is a
-  process-wide flag written by the last `Bind` on any thread. Agreeing makes that flag safe;
-  disagreeing lets a thread read the other route's answer, and the frame is plausible either way.
+  `UploadMaterialForDirectDraw` after each rebind, and `Shader::ReadsMaterialHeapOffsets()` is
+  thread-local, set by the last `Bind` on the same recording thread. Disagreeing would switch the
+  material block between the two arms from one instance to the next, and a mistake there still
+  renders a plausible frame.
 
 Pinned by three tests, all in `BindlessShaderPipeline`.
 `VulkanMaterialHeapArmLeavesNoMaterialLocalSamplerDeclared`:

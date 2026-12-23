@@ -1244,12 +1244,11 @@ void main()
     // five binds. The damage is at the CALL SITE: VirtualGeometryPass picks
     // between the two pipelines PER INSTANCE inside one RecordParallel loop,
     // rebinding and then calling CommandDispatch::UploadMaterialForDirectDraw.
-    // Shader::ReadsMaterialHeapOffsets() reads a process-wide flag published by
-    // the last Bind on ANY thread, so while the two programs agree the value is
-    // the same whoever wrote it, and while they disagree a recording thread can
-    // read the other route's answer — the five binds withheld from a slot-based
-    // program, or issued for a converted one. It renders a plausible frame either
-    // way. Keeping the two in agreement is what makes the shared flag safe here.
+    // Shader::ReadsMaterialHeapOffsets() reads a thread-local flag published by
+    // the last Bind on the same recording thread, so while the two programs agree
+    // the value never changes inside the loop, and while they disagree an upload
+    // that misses its rebind withholds the five binds from a slot-based program,
+    // or issues them for a converted one. It renders a plausible frame either way.
     //
     // GENERAL, NOT A HARD-CODED PAIR. The rule is "a shared header that declares
     // one of the five forces its includers to agree", so a third consumer of
@@ -1363,7 +1362,7 @@ void main()
             << "Entry shaders sharing one material stage body DISAGREE about the Vulkan material heap arm.\n"
                "The shared body's five declarations then compile one way for one program and the other way\n"
                "for the other, while VirtualGeometryPass switches between them per instance inside a single\n"
-               "recording loop and reads Shader::ReadsMaterialHeapOffsets() — a process-wide flag — after\n"
+               "recording loop and reads Shader::ReadsMaterialHeapOffsets() — a thread-local flag — after\n"
                "each rebind. Give every includer the same opt-in, or take them all off the arm\n"
                "(ADR 0011 amendment (96), issue #805)."
             << report;
