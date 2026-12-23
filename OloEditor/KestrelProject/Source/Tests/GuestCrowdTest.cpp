@@ -985,43 +985,65 @@ namespace Kestrel::Tests
         }
     }
 
-    // The place a guest sets off from, or goes to, can lie metres along the run as well as
-    // beside it: on the way there or from there nobody skis backwards, and it is exactly there.
-    TEST(GuestCrowd, NobodySkisBackwardsOnTheWayFromAPlaceOrToOne)
+    // The way out of a lift ends metres along the run that begins there, or against it: a short
+    // run still never goes backwards, and it begins exactly there.
+    TEST(GuestCrowd, NobodySkisBackwardsOnTheWayOutOfALift)
     {
-        for (const f32 length : { 20.0f, 40.0f, 200.0f })
+        Lifts::Machine machine;
+        machine.CarrierCapacity = 2;
+        machine.RopeSpeedMm = 2'200;
+        machine.Aerial = true;
+        for (const f32 length : { 16.0f, 20.0f, 40.0f, 200.0f })
         {
-            GC::ProxyWorld world;
-            GC::Path path;
-            path.Points.Add({ 0.0f, 10.0f, 0.0f });
-            path.Points.Add({ 0.0f, 10.0f, length });
-            path.HalfWidth.Add(6.0f);
-            path.HalfWidth.Add(6.0f);
-            path.Along.Add(0.0f);
-            path.Along.Add(length);
-            path.Length = length;
-            path.From = 1;
-            path.To = 2;
-            world.Runs.emplace(7, std::move(path));
-            world.Nodes.emplace(1, glm::vec3(0.0f, 10.0f, 0.0f));
-            world.Nodes.emplace(2, glm::vec3(0.0f, 10.0f, length));
-            world.Watching = true;
-            world.TickSeconds = 60.0;
-            for (u64 serial = 1; serial <= 40; ++serial)
+            for (const f32 side : { 1.0f, -1.0f })
             {
-                SCOPED_TRACE(std::to_string(length) + " m, guest " + std::to_string(serial));
-                G::Guest guest = Skier(serial, static_cast<u16>(25 * serial), 7, 2);
-                guest.WakeAt = guest.Since + static_cast<u64>(length / 5.0f);
-                GC::Passage passage;
-                passage.From = LookAhead::Came::Other;
-                GC::Proxy proxy, last;
-                const auto from = static_cast<f64>(guest.Since), to = static_cast<f64>(guest.WakeAt);
-                ASSERT_TRUE(GC::MapGuest(guest, world, from, 0.0f, last, passage));
-                for (f64 now = from; now <= to; now += 1.0 / 60.0)
+                GC::ProxyWorld world;
+                world.Watching = true;
+                world.TickSeconds = 60.0;
+                GC::Path path;
+                path.Points.Add({ 0.0f, 10.0f, 0.0f });
+                path.Points.Add({ side * length, 10.0f, 0.0f });
+                path.HalfWidth.Add(6.0f);
+                path.HalfWidth.Add(6.0f);
+                path.Along.Add(0.0f);
+                path.Along.Add(length);
+                path.Length = length;
+                path.From = 1;
+                path.To = 2;
+                world.Runs.emplace(7, std::move(path));
+                world.Nodes.emplace(1, glm::vec3(0.0f, 10.0f, 0.0f));
+                world.Nodes.emplace(2, glm::vec3(side * length, 10.0f, 0.0f));
+                auto& line = world.Cableways.Lines[50];
+                line.Lift = 9;
+                line.Machine = machine;
+                line.Top = LiftBoarding::PlanSummit(machine, 2.1f);
+                line.Stations[1].Origin = world.Nodes.at(1);
+                world.Cableways.Records.emplace(9, 50);
+                world.Lifts[9].From = 2;
+                world.Lifts[9].To = 1;
+                const auto exit = line.Stations[1].PointAt(LiftBoarding::ClearPlace(line.Top, 2, 0), line.Yaw);
+                ASSERT_GT(exit.x, 6.0f) << "control: metres along the run";
+                for (u64 serial = 1; serial <= 20; ++serial)
                 {
-                    ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy, passage));
-                    ASSERT_GE(proxy.Position.z, last.Position.z - 1e-3f) << now - from << " s";
-                    last = proxy;
+                    SCOPED_TRACE(std::to_string(side * length) + " m, guest " + std::to_string(serial));
+                    G::Guest guest = Skier(serial, static_cast<u16>(50 * serial), 7, 2);
+                    guest.Recent = { 9, 0 };
+                    guest.WakeAt = guest.Since + static_cast<u64>(length / 4.0f);
+                    world.Cableways.Seats[guest.Id] = { 9, 0, static_cast<f64>(guest.Since) };
+                    GC::Passage passage;
+                    passage.From = LookAhead::Came::Lift;
+                    GC::Proxy proxy, last;
+                    const auto from = static_cast<f64>(guest.Since), to = static_cast<f64>(guest.WakeAt);
+                    ASSERT_TRUE(GC::MapGuest(guest, world, from, 0.0f, last, passage));
+                    EXPECT_LT(glm::distance(last.Position, exit), 1e-3f) << "where the way out ends";
+                    for (f64 now = from; now <= to; now += 1.0 / 60.0)
+                    {
+                        ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy, passage));
+                        ASSERT_GE(side * proxy.Position.x, side * last.Position.x - 1e-3f) << now - from << " s";
+                        ASSERT_LT(glm::distance(proxy.Position, last.Position), 0.3f) << now - from << " s";
+                        last = proxy;
+                    }
+                    EXPECT_LE(glm::distance(last.Position, world.Nodes.at(2)), 6.1f);
                 }
             }
         }

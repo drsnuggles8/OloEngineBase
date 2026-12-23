@@ -161,6 +161,10 @@ namespace Kestrel::Tests
             for (f32 at = 0.0f; at <= summit.Path.Length(); at += 0.2f)
                 covers(1, { summit.Path.At(at).At.x, summit.Path.At(at).At.z }, 0.3f, "the way out");
             covers(1, { summit.Clear.x, summit.Clear.z }, 1.0f, "where that ends");
+            // At the fastest rope the type may have, a rider is on its carrier this far past the mark.
+            LB::Valley fast = valley;
+            fast.RopeSpeed = 3.0f;
+            covers(0, { valley.Mark.x, valley.Mark.z + fast.TakeReach() }, 0.15f, "where the carrier has it");
 
             // In the world, for a line along the z axis.
             const auto corners = Lifts::StationCorners(machines[i], { 100.0, 50.0 }, { 100.0, 150.0 }, 1);
