@@ -73,8 +73,26 @@ eighth of its clip: the crowd's middle distance keeps nine samples of one.
 **Linked turns.** `Turns<Ability>` and `Turns<Ability>Steep` hold two turns each. Phase
 0 crosses the run towards the skier's left (+X), the first half turns towards the
 right, the second back. The game holds the phase of the weave the skier is in. Each
-was made for a line of its own length and width (`MANNERS`; `PreviewSamples.json` carries
-them to the game's test), or the planted pole would slip.
+was made for a line of its own length and width (`MANNERS`), and a planted pole's point is
+where that line leaves it, the way sideways and the turn of the skis included. The game may
+make a line a tenth longer and wider or shorter and narrower: the point then slips by 5 cm.
+
+**What the game reads.** `Movement.json` (written by `build_skier.py`) has this set's bodies,
+from which skill each ability turns, and the turns' lines. `Models/GuestMovement.json` lists
+the sets. Another set is another folder with these fields:
+
+| field | meaning |
+|---|---|
+| `name`, `fromYear`, `share` | the first year anybody moves like this, and how many do against the other sets |
+| `bodies` | name and glTF of each, all with every clip |
+| `clips` | the set's own name for a clip, where it differs from the game's (`ClipNames()` in `GuestMotion.cpp`) |
+| `fromSkill`, `steepGrade`, `turns` | the skill each of the four abilities begins at, the fall from which a run is steep, and length and width of the eight lines |
+| `liftAttendant` | in the first set only: the body that works at the lifts |
+
+**Every change of clip needs a pose both have**, because the crowd blends nothing. A turning
+clip is left and entered at `TURN_JOINT` (0.5), through `JoinGentle` or `JoinSteep`: at
+their odd eighths they are `Turns<Ability>` there, at the even ones `Straight`, and at 0
+`Snowplough`. The game plays one eighth, forwards or backwards.
 
 | | gentle ground | steep ground |
 |---|---|---|
@@ -102,6 +120,8 @@ clip. `lingering()` gives the phase; `LiftBoarding::PassTheTime` does the same i
 |---|---|---|
 | `Shuffle` | `Queue` at 0, 0.5 and 1; one ski slides ahead in each half | |
 | `BoardBar`, `BoardChair` | `Queue`; 0.5 is ready for the carrier | `TBar`, `Chair`; backwards to get off |
+| `SetOff` | `Queue` | `Straight`; backwards to run out and stand |
+| `JoinGentle`, `JoinSteep` | see above: a pose at every eighth | |
 | `Stop` | `Straight` | `Queue` turned by `-ACROSS` (1.25 rad) |
 | `Hop`, `Jump` | `Straight` | `Straight`; in the air from `TAKE_OFF` to `LANDING` the root is the skis |
 | `Fall`, `FallForward`, `JumpBad` | `Straight` | `GetUp` |
@@ -115,7 +135,7 @@ Clips on foot (`WalkShoes`, `Stand`, `Talk`, `SitDown`, `Sit`, `SitTalk`, `Eat`,
 along `POLE_SHAFT`: the shovel is on the left one.
 
 **Later equipment.** `Carve*` is the later era's. A snowboard's sideways stance needs no
-other rig: another function that returns a `Style` with both boots across.
+other rig: another function that returns a `Style` with both boots across, and a set of its own.
 
 ## Rebuild and check
 

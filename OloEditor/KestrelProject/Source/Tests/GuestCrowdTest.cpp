@@ -32,10 +32,12 @@
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <set>
 #include <string>
 #include <tuple>
+#include <vector>
 
 namespace Kestrel::Tests
 {
@@ -120,6 +122,7 @@ namespace Kestrel::Tests
             f32 lastAlong = -1.0f;
             std::array<f32, 2> outermost{}; // a quarter into the clip, and three quarters
             std::array<u32, 2> counted{};
+            u32 turning = 0;
             for (u32 step = 0; step <= 1'000; ++step)
             {
                 const f64 second = 1'000.0 + 0.1 * step;
@@ -130,7 +133,9 @@ namespace Kestrel::Tests
                 lastAlong = proxy.Position.z;
                 EXPECT_NEAR(proxy.Position.y, 100.0f - proxy.Position.z, 1e-3f) << "on the snow";
                 EXPECT_TRUE(std::isfinite(proxy.Yaw));
-                EXPECT_EQ(proxy.Pose, row.Steep);
+                turning += proxy.Pose == row.Steep;
+                if (proxy.Pose != row.Steep)
+                    EXPECT_TRUE(proxy.Pose == GC::Clip::Straight || proxy.Pose == GC::Clip::JoinSteep) << "before its first turn and after its last";
                 ASSERT_GE(proxy.Hold, 0.0f);
                 ASSERT_LT(proxy.Hold, 1.0f);
                 // The skis lie on the slope: the way it travels has no part in the normal.
@@ -138,7 +143,7 @@ namespace Kestrel::Tests
                 // The clip's own words: a quarter into it the skier is furthest towards +X.
                 for (u32 side = 0; side < 2; ++side)
                 {
-                    if (std::abs(proxy.Hold - (side ? 0.75f : 0.25f)) < 0.05f)
+                    if (proxy.Pose == row.Steep && std::abs(proxy.Hold - (side ? 0.75f : 0.25f)) < 0.05f)
                     {
                         outermost[side] += proxy.Position.x;
                         ++counted[side];
@@ -146,12 +151,13 @@ namespace Kestrel::Tests
                 }
             }
             EXPECT_NEAR(lastAlong, 100.0f, 1e-3f) << "at the run's end when it wakes";
+            EXPECT_GT(turning, 700u) << "most of the way it turns";
             ASSERT_GT(counted[0], 0u);
             ASSERT_GT(counted[1], 0u);
             const f32 swing = 0.5f * (outermost[0] / static_cast<f32>(counted[0]) - outermost[1] / static_cast<f32>(counted[1]));
             const f32 width = GuestMotion::Active().Sets[0].TurnsOf(row.Skill, 1.0f).Width;
-            EXPECT_GT(swing, 0.8f * width) << "it leans into the turn it is in";
-            EXPECT_LT(swing, 1.2f * width);
+            EXPECT_GT(swing, 0.75f * width) << "it leans into the turn it is in";
+            EXPECT_LT(swing, 1.1f * width);
         }
     }
 
@@ -257,6 +263,171 @@ namespace Kestrel::Tests
         refused("fromSkill", { 0, 500, 250, 820 });
         std::filesystem::remove(assets / "Models/Board/Movement.json");
         EXPECT_FALSE(GuestMotion::Load(assets, reason));
+    }
+
+    namespace
+    {
+        // What the skier looks like where two clips meet, by the names of the poses they
+        // share (Assets/Models/Skier/README.md; test_skier.py compares the poses). Nothing
+        // where the clip is between two of them.
+        std::string Meets(const GC::Proxy& proxy, f32 close = 0.04f)
+        {
+            using enum GC::Clip;
+            const auto isAt = [&](f32 at)
+            { return std::abs(proxy.Hold - at) < close; };
+            const auto pose = static_cast<u32>(proxy.Pose);
+            const auto turning = [](u32 row)
+            { return "turning " + std::to_string(row); };
+            if (pose >= static_cast<u32>(TurnsBeginner) && pose <= static_cast<u32>(TurnsExpertSteep))
+                return isAt(GuestMotion::kTurnJoint) ? turning(pose - static_cast<u32>(TurnsBeginner)) : "";
+            switch (proxy.Pose)
+            {
+                case Queue:
+                    return "standing";
+                case SetOff:
+                    return isAt(0.0f) ? "standing" : isAt(1.0f) ? "straight"
+                                                                : "";
+                case Straight:
+                    return isAt(0.0f) || isAt(1.0f) ? "straight" : "";
+                case JoinGentle:
+                case JoinSteep:
+                    for (u32 eighth = 0; eighth <= 8; ++eighth)
+                    {
+                        if (isAt(static_cast<f32>(eighth) / 8.0f))
+                            return eighth == 0 ? "ploughing" : eighth % 2 ? turning(eighth / 2 + (proxy.Pose == JoinSteep ? 4 : 0))
+                                                                          : "straight";
+                    }
+                    return "";
+                case Fall:
+                case FallForward:
+                    return isAt(0.0f) ? "straight" : "";
+                case FallBack:
+                    return isAt(0.0f) ? "ploughing" : "";
+                default:
+                    return "";
+            }
+        }
+    } // namespace
+
+    // The crowd blends no two clips, so every change of clip on a run is in a pose both
+    // have: setting off, the first turn, the last, stopping, and above all a fall, which
+    // used to begin wherever in a turn the skier happened to be.
+    TEST(GuestCrowd, NoPoseJumpsOnARunFromSettingOffToStoppingOrFalling)
+    {
+        constexpr f64 frame = 1.0 / 60.0;
+        std::set<GC::Clip> seen;
+        for (const f32 along : { 60.0f, 300.0f, 1'200.0f })
+        {
+            for (const f32 length : { 1.0f, 5.0f })
+            {
+                GC::ProxyWorld world = OneRun(7, 1, 2, along * length);
+                world.Runs.at(7).From = 1;
+                world.Runs.at(7).To = 2;
+                world.TickSeconds = 60.0;
+                for (u64 serial = 1; serial <= 24; ++serial)
+                {
+                    G::Guest guest = Skier(serial, static_cast<u16>(40 * serial), 7, 2);
+                    guest.Since = 1'020;
+                    guest.WakeAt = guest.Since + static_cast<u64>(world.Runs.at(7).Length / (2.0f + 0.35f * static_cast<f32>(serial))) + 10;
+                    for (const u8 injured : { u8{ 0 }, u8{ 1 } })
+                    {
+                        guest.Day.Injured = injured;
+                        SCOPED_TRACE(std::format("{} m, guest {}{}", along * length, serial, injured ? ", falls" : ""));
+                        GC::Proxy last;
+                        ASSERT_TRUE(GC::MapGuest(guest, world, 1'020.0, 0.0f, last));
+                        for (f64 now = 1'020.0 + frame; now <= static_cast<f64>(guest.WakeAt); now += frame)
+                        {
+                            GC::Proxy proxy;
+                            ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy));
+                            seen.insert(proxy.Pose);
+                            ASSERT_LT(glm::distance(proxy.Position, last.Position), 0.35f) << now;
+                            if (proxy.Pose != last.Pose)
+                            {
+                                ASSERT_FALSE(Meets(proxy).empty()) << now << " s: clip " << static_cast<u32>(proxy.Pose) << " begins at " << proxy.Hold;
+                                ASSERT_EQ(Meets(proxy), Meets(last)) << now << " s: clip " << static_cast<u32>(last.Pose) << " at " << last.Hold << " to clip "
+                                                                     << static_cast<u32>(proxy.Pose) << " at " << proxy.Hold;
+                            }
+                            else if (proxy.Pose != GC::Clip::Queue)
+                                ASSERT_LT(std::abs(std::remainder(proxy.Hold - last.Hold, 1.0f)), 0.05f) << now << " s: clip " << static_cast<u32>(proxy.Pose);
+                            last = proxy;
+                        }
+                    }
+                }
+            }
+        }
+        for (const auto clip : { GC::Clip::SetOff, GC::Clip::Straight, GC::Clip::JoinGentle, GC::Clip::JoinSteep, GC::Clip::Fall, GC::Clip::FallBack, GC::Clip::FallForward,
+                                 GC::Clip::TurnsExpert, GC::Clip::TurnsExpertSteep })
+            EXPECT_TRUE(seen.contains(clip)) << "control: clip " << static_cast<u32>(clip) << " was played";
+    }
+
+    // The planted pole's point stays in the snow while the skier goes past it: on the line
+    // the game puts them on, sideways and turned as they are, not only in the clip.
+    TEST(GuestCrowd, APlantedPoleStandsStillWhileTheSkierPassesIt)
+    {
+        std::ifstream input(ProjectDirectory() / "Assets/Models/Skier/PreviewSamples.json");
+        const auto plants = nlohmann::json::parse(input).at("plants");
+        ASSERT_EQ(plants.size(), 4u);
+        GC::BodyClips clips;
+        clips.Index.fill(0);
+        clips.Duration.fill(1.0f);
+        const auto& names = GuestMotion::Active().Sets[0].Clips;
+        u32 planted = 0;
+        for (const f32 along : { 100.0f, 200.0f, 500.0f })
+        {
+            const GC::ProxyWorld world = OneRun(7, 1, 2, along);
+            for (const u16 skill : { u16{ 600 }, u16{ 950 } })
+            {
+                for (const u64 serial : { 78u, 79u, 80u, 81u })
+                {
+                    SCOPED_TRACE(std::format("{} m, skill {}, guest {}", along, skill, serial));
+                    G::Guest guest = Skier(serial, skill, 7, 2);
+                    std::vector<glm::vec3> points; // of the plant it passes
+                    // The first and the last turn swing in and out, so their line is not the
+                    // clip's: each plant is judged when the next one comes.
+                    u32 number = 0;
+                    f32 slides = 0.0f;
+                    const auto finish = [&]
+                    {
+                        if (points.size() > 2)
+                        {
+                            if (number > 1)
+                            {
+                                EXPECT_LT(slides, 0.06f) << "plant " << number;
+                                ++planted;
+                            }
+                            ++number;
+                            slides = 0.0f;
+                            for (const auto& point : points)
+                                slides = std::max(slides, glm::distance(point, points.front()));
+                        }
+                        points.clear();
+                    };
+                    for (f64 now = 1'000.0; now < 1'090.0; now += 1.0 / 240.0)
+                    {
+                        GC::Proxy proxy;
+                        ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy));
+                        const auto plant = std::find_if(plants.begin(), plants.end(), [&](const auto& row)
+                                                        { return row.at("clip").template get<std::string>() == names[static_cast<u32>(proxy.Pose)]; });
+                        if (plant == plants.end())
+                            continue;
+                        const auto& samples = plant->at("points"); // phase, x, z
+                        const f32 begins = samples.front()[0].template get<f32>();
+                        const f32 ends = samples.back()[0].template get<f32>();
+                        if (proxy.Hold < begins || proxy.Hold > ends)
+                        {
+                            finish();
+                            continue;
+                        }
+                        const f32 at = (proxy.Hold - begins) / (ends - begins) * static_cast<f32>(samples.size() - 1);
+                        const auto k = std::min(static_cast<sizet>(at), samples.size() - 2);
+                        const auto between = [&](sizet axis)
+                        { return glm::mix(samples[k][axis].template get<f32>(), samples[k + 1][axis].template get<f32>(), at - static_cast<f32>(k)); };
+                        points.emplace_back(GC::ToMember(proxy, 1, glm::vec3(0.0f), clips, nullptr).Transform * glm::vec4(between(1), 0.0f, between(2), 1.0f));
+                    }
+                }
+            }
+        }
+        EXPECT_GT(planted, 40u) << "control: poles were planted";
     }
 
     TEST(GuestCrowd, AnInjuredSkierFallsPartWayDownAndStaysDown)
@@ -683,6 +854,11 @@ namespace Kestrel::Tests
         const glm::vec3 downhill = glm::vec3(tilted.Transform[2]);
         EXPECT_NEAR(glm::dot(downhill, glm::normalize(glm::vec3(1.0f, -1.0f, 0.0f))), 1.0f, 1e-5f);
         EXPECT_NEAR(glm::dot(glm::vec3(tilted.Transform[1]), proxy.Ground), 1.0f, 1e-5f);
+        // Turned across that slope they still go the way the skier goes, seen from above.
+        proxy.Yaw = 0.7f;
+        const glm::vec3 across = glm::vec3(GC::ToMember(proxy, 42, glm::vec3(0.0f), clips, nullptr).Transform[2]);
+        EXPECT_NEAR(std::atan2(across.x, across.z), 0.7f, 1e-5f);
+        EXPECT_NEAR(glm::dot(across, proxy.Ground), 0.0f, 1e-5f);
         const glm::mat4 expected = glm::transpose(glm::inverse(tilted.Transform));
         for (glm::length_t column = 0; column < 4; ++column)
             for (glm::length_t row = 0; row < 4; ++row)

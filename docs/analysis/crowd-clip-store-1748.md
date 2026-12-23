@@ -23,7 +23,8 @@ For one body, without the lists of members:
 | Today's skier, 10 parts | 41 MiB | 57 MiB | 657 MiB | 998 MiB |
 | The new Loden, 4 parts | 30 MiB | 36 MiB | 485 MiB | 691 MiB |
 
-Six new bodies would take about 4 GB, and the card the game must run on has 6. The sums follow from the rows above; no capture
+The review of 23 December added four to the 21 (`Straight`, `SetOff` and two that join turns to it): about 130 MiB more for a
+new body, computed the same way. Six new bodies would take about 4 GB before that, and the card the game must run on has 6. The sums follow from the rows above; no capture
 has confirmed them yet (step 0 reads the tracked peak of the memory owner `Crowd cull buffers`).
 
 **Why the posed vertices exist.** They came with the crowd itself (`95040668f`, 24 November): re-skinning 5,000 actors in depth

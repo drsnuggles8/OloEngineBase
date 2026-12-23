@@ -32,7 +32,7 @@ import skier_motion as motion  # noqa: E402
 from people_motion import BENCH_BEHIND, HANDLES, LINGER, ROLLER_LENGTH, SEAT, SHOVEL_GRIP, TABLE, WALK_LENGTH, lingering  # noqa: E402
 from skier_moves import ACROSS, LANDING, POLING_LENGTH, SITS_AT, TAKE_OFF  # noqa: E402
 from skier_pose import JOINTS, POLE_SHAFT, axis_angle, ease, skier_pose, unit  # noqa: E402
-from skier_turns import ABILITIES, MANNERS  # noqa: E402
+from skier_turns import ABILITIES, MANNERS, TURN_JOINT  # noqa: E402
 
 NAMES = list(JOINTS)
 BIND = np.array([JOINTS[name][1] for name in NAMES], float)
@@ -601,11 +601,89 @@ def film_air(scene, camera, bodies, fps):
     return side_by_side(scene, camera, bodies, lanes, 10, 3.2, ((9.4, 50, 11),), fps)
 
 
+JOINS = .3  # kJoinSeconds in GuestCrowd.cpp: seconds from riding straight to the turning pose
+
+
+def joined(name, share):
+    """Between a turning clip at its joint (0) and riding straight, or a beginner's plough before a fall (1)."""
+    ability = ABILITIES.index(name.removeprefix("Turns").removesuffix("Steep"))
+    return "Join" + ("Steep" if name.endswith("Steep") else "Gentle"), lambda hub: ((2 * ability + 1) + (hub - 2 * ability - 1) * share) / 8
+
+
+def falling(name, fall, speed, begins, slide):
+    """As the game does it: out of a turn where its clip can be left, up from it, down, and straight on until it stops."""
+    ability, steep = name.removeprefix("Turns").removesuffix("Steep"), int(name.endswith("Steep"))
+    manner = MANNERS[ability, steep]
+    start = TURN_JOINT - speed * begins / manner.length
+    turns, line = turning(name, speed, start)
+    ploughs = fall == "FallBack"
+    down = sequence((fall, begins + JOINS, 0, 1), *gets_up(begins + 2.8, SITS_AT if ploughs else 0))
+
+    def act(t):
+        if t < begins:
+            return turns(t)
+        if t < begins + JOINS:
+            clip, phase = joined(name, (t - begins) / JOINS)
+            return skier_pose(motion.clip_style(clip, phase(0 if ploughs else 2 * ABILITIES.index(ability) + 2)))
+        return down(t)
+
+    def path(t):
+        if t < begins:
+            return line(t)
+        aside, along, heading = line(begins)
+        gone = min(max(t - begins - JOINS, 0) / slide, 1)
+        metres = speed * (min(t - begins, JOINS) + slide * (gone - .5 * gone * gone))
+        return aside + metres * math.sin(heading), along + metres * math.cos(heading), heading
+
+    return act, path
+
+
 def film_falls(scene, camera, bodies, fps):
-    fast = [(name, sequence(("Straight", -8, 0, None), (name, 1.0, 0, 1), *gets_up(3.5))) for name in ("Fall", "FallForward")]
-    lanes = [Lane("Beginner: sits down", sequence(("Snowplough", -8, 0, None), ("FallBack", 1.0, 0, 1), *gets_up(3.5, SITS_AT)), straight_on(2.6, (1.3, .9))),
-             Lane("Caught an edge", fast[0][1], straight_on(6, (1.2, 1.2))), Lane("At speed: over the front", fast[1][1], straight_on(9, (1.3, 1.6)))]
-    return side_by_side(scene, camera, bodies, lanes, 14, 3.4, ((8.6, 25, 14),), fps)
+    lanes = [Lane("Beginner: sits down", *falling("TurnsBeginner", "FallBack", 2.6, 1.6, .9)), Lane("Caught an edge", *falling("TurnsIntermediate", "Fall", 5.5, 1.6, 1.2)),
+             Lane("At speed: over the front", *falling("TurnsGood", "FallForward", 8.5, 1.6, 1.6))]
+    return side_by_side(scene, camera, bodies, lanes, 14, 3.4, ((9.4, 25, 14),), fps)
+
+
+def film_run(scene, camera, bodies, fps):
+    """A whole short run: sets off, turns twice there and back, runs out and stands."""
+    def lane(name, speed):
+        ability, steep = name.removeprefix("Turns").removesuffix("Steep"), int(name.endswith("Steep"))
+        manner, ramp, upright = MANNERS[ability, steep], 5.0, 7.2
+        lead = JOINS * speed
+        first, last = upright + lead + 1, upright + lead + 1 + 2 * manner.length
+        whole = last + lead + upright
+
+        def gone(t):
+            t = max(t - .8, 0)
+            seconds = whole / speed + ramp
+            t = min(t, seconds)
+            return speed * t * t / (2 * ramp) if t < ramp else whole - speed * (seconds - t) ** 2 / (2 * ramp) if t > seconds - ramp else speed * (t - ramp / 2)
+
+        def swing(d):
+            return ease((d - first + lead) / (manner.length / 2)) * ease((last + lead - d) / (manner.length / 2)) if first - lead < d < last + lead else 0
+
+        def aside(d):
+            return manner.width * swing(d) * math.sin(math.tau * (TURN_JOINT + (d - first) / manner.length))
+
+        def act(t):
+            d = gone(t)
+            left = whole - d
+            if d < upright or left < upright:
+                return skier_pose(motion.clip_style("SetOff", math.sqrt(max(min(d, left), 0) / upright)))
+            if first <= d < last:
+                return skier_pose(motion.clip_style(name, (TURN_JOINT + (d - first) / manner.length) % 1))
+            if first - lead <= d < last + lead:
+                clip, phase = joined(name, ((first - d) if d < first else (d - last)) / lead)
+                return skier_pose(motion.clip_style(clip, phase(2 * ABILITIES.index(ability) + 2)))
+            return skier_pose(motion.clip_style("Straight", 0))
+
+        def path(t):
+            d = gone(t)
+            return aside(d), d, math.atan((aside(d + .25) - aside(d - .25)) / .5)
+
+        return Lane(ability, act, path)
+
+    return side_by_side(scene, camera, bodies, [lane("TurnsBeginner", 3.6), lane("TurnsIntermediate", 5.2), lane("TurnsGood", 7.0)], 11, 3.0, ((7.0, 25, 10), (8.6, 60, 12)), fps)
 
 
 def film_queue(scene, camera, bodies, fps):
@@ -665,7 +743,7 @@ def films(name, scene, camera, bodies, fps):
         ability, _, steep = name.removeprefix("close-").partition("-")
         row = [lane for lane in abilities(bool(steep)) if lane.title.lower() == ability]
         return side_by_side(scene, camera, bodies, row, 28 if steep else 11, 4.4, ((3.3, 12, 7), (3.3, 84, 6), (3.3, 168, 16)), fps)
-    groups = {"flat-and-speed": film_flat, "stop-and-jump": film_air, "falls": film_falls, "queue": film_queue, "lifts": film_lifts, "on-foot": film_foot, "at-work": film_work}
+    groups = {"flat-and-speed": film_flat, "stop-and-jump": film_air, "falls": film_falls, "whole-run": film_run, "queue": film_queue, "lifts": film_lifts, "on-foot": film_foot, "at-work": film_work}
     if name in groups:
         return groups[name](scene, camera, bodies, fps)
     if name == "hill":
