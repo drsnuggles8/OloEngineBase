@@ -55,7 +55,7 @@ CLIPS = (
     # freely, so each part begins and ends in a pose another clip also has.
     # The crowd's middle distance keeps nine samples a clip: a pose that must be
     # exact lies on an eighth.
-    Clip("Shuffle", .80, True),
+    Clip("Shuffle", 1.80, True),
     Clip("Wait", 6.00, True),
     Clip("BoardBar", 2.00, False, FAST),
     Clip("BoardChair", 2.00, False),
@@ -65,6 +65,11 @@ CLIPS = (
     Clip("TBarRight", 2.00, True),
     # The rope tow's handle comes past on the right, at the hip.
     Clip("BoardRope", 2.00, False, FAST),
+    # Standing about in many ways, letting go of a lift, sliding on from it, and lying in the snow.
+    Clip("AtEase", 4.00, True),
+    Clip("GetOff", 4.80, True, FAST),
+    Clip("GlideOut", 4.00, True),
+    Clip("Lie", 16.00, True),
     Clip("RopeTow", 2.00, True),
     # Whole linked turns (#1748), one set of four abilities for gentle and one for steep
     # ground. Phase 0 crosses the run towards +X, the first half turns towards -X, the
@@ -135,22 +140,97 @@ def queue(phase):
     breath = sin(tau * phase)
     late = sin(tau * (phase - .10))
     # Small enough that no clip that begins in this pose jumps when it takes over.
-    return Style(height=.919 + .003 * breath, x=-.034 + .005 * (1 - cos(tau * phase)), z=.004, hip_pitch=-.03, hip_roll=-.065, hip_yaw=.05,
+    return Style(height=.955 + .0025 * breath, x=-.034 + .005 * (1 - cos(tau * phase)), z=.004, hip_pitch=-.03, hip_roll=-.065, hip_yaw=.05,
                  pitch=.085 - .010 * breath, roll=.035, yaw=.02, nod=.06 - .006 * late, look=.05 + .02 * late, tilt=-.03,
                  left=Leg(x=.130, z=.085, yaw=.05), right=Leg(x=-.105, z=-.025),
                  left_arm=Arm(**PLANTED), right_arm=Arm(**{**PLANTED, "x": .245, "z": .25, "tx": .315, "tz": .370}).mirror())
 
 
+SHUFFLE_LENGTH = 1.8  # metres a cycle, two steps
+
+
 def shuffle(phase):
-    """A ski length forward: one ski slides ahead, then the other, the far pole pushing. Neither ski leaves the snow."""
-    wave, far = sin(tau * phase), abs(sin(tau * phase))
-    push = far * far
-    return queue(0).add(height=-.030 * push, z=.015 * push, pitch=.11 * push, x=.026 * push + .030 * wave, hip_roll=.05 * push,
-                        hip_yaw=-.10 * wave, yaw=.09 * wave, roll=-.03 * push, nod=.03 * push,
-                        left_z=.150 * wave - .06 * push, right_z=-.150 * wave + .02 * push,
-                        left_heel=.22 * max(0, -wave) ** 2, right_heel=.22 * max(0, wave) ** 2,
-                        left_arm_tz=-.17 * wave, right_arm_tz=.17 * wave,
-                        left_arm_z=-.10 * wave, right_arm_z=.10 * wave)
+    """Two long sliding steps: one ski slides ahead and the other comes up to it, and each pole stands in the snow
+    while the skier goes past it, is lifted, and is set again further on. Nothing is dragged along."""
+    still = queue(0)
+    second = phase % 1 >= .5
+    u = 2 * (phase % 1) - second
+    step, up = SHUFFLE_LENGTH / 2, sin(.5 * tau * u)
+    side = -1 if second else 1  # +1: the left ski leads
+    # The pole across from the leading ski stands first; the other one is on its way ahead meanwhile. Each stays where
+    # it is in the snow until it is lifted, and from where it is set again.
+    def pole(off, on):
+        return dict(tz=step * ((1 - on + off) * ease((u - off) / (on - off)) - min(u, off) - max(u - on, 0)), ty=.10 * pulse(u, off, off + .15, on - .15, on))
+
+    swings, stands = pole(.04, .47), pole(.53, .96)
+    left, right = (stands, swings) if second else (swings, stands)
+    return still.add(height=-.034 * up * up, z=.020 * up, pitch=.120 * up * up, x=.030 * side * up, hip_roll=.030 * side * up, hip_yaw=-.12 * side * up, yaw=.10 * side * up,
+                     roll=-.020 * side * up, nod=.05 * up * up, left_z=.36 * step * side * up, right_z=-.36 * step * side * up,
+                     left_heel=.30 * up * up * second, right_heel=.30 * up * up * (not second),
+                     left_arm_z=-.09 * side * up, right_arm_z=.09 * side * up,
+                     left_arm_tz=left["tz"], left_arm_ty=left["ty"], right_arm_tz=right["tz"], right_arm_ty=right["ty"])
+
+
+def at_ease(phase):
+    """Ways to stand and wait, all in one clip: 0 and 1 are Queue. Up from 0 the weight goes onto the left leg, and
+    further on onto both poles, down over them; down from 1 it goes onto the right leg, the head turned, and further
+    onto a hand on the hip. The game holds each person somewhere of their own in it, never between the two."""
+    still = queue(0)
+    leg = still.add(x=.075, hip_roll=.13, roll=-.09, look=-.30, yaw=-.06, right_z=.10, right_x=-.02, tilt=.04, height=-.002)
+    poles = still.add(x=.030, z=-.090, height=-.022, pitch=.36, hip_pitch=.17, nod=-.10, look=.22, left_arm_z=.11, right_arm_z=.09, left_arm_tz=.13, right_arm_tz=.06,
+                      left_arm_x=-.05, right_arm_x=.05, left_arm_tx=-.05, right_arm_tx=.05)
+    other = still.add(x=-.050, hip_roll=-.10, roll=.08, look=.62, yaw=.18, hip_yaw=.06, left_z=.12, left_x=.05, left_yaw=.16, nod=.04, tilt=-.05, height=-.003, left_arm_z=.05, left_arm_tz=.17, left_arm_tx=.05, right_arm_tz=-.09)
+    hip = other.add(look=-.35, yaw=-.10, nod=-.08).but(right_arm=Arm(hx=-.290, hy=.990, hz=.080, hold=1, px=-.30, py=-.90, pz=.32, elbow=.75, close=0))
+    return poses(phase, (0, still), (.20, leg), (.42, poles), (.58, hip), (.80, other), (1, still))
+
+
+def glide_out(phase):
+    """Sliding out from a lift, slower and slower: loose knees, a look to each side, the arms coming down. Begins and
+    ends as Straight."""
+    bump = ripple(phase, (3, 1.0, 0), (5, .55, 0), (8, .30, 0))
+    late = ripple(phase - .02, (3, 1.0, 0), (5, .55, 0), (8, .30, 0)) - ripple(-.02, (3, 1.0, 0), (5, .55, 0), (8, .30, 0))
+    left, right = pulse(phase, .06, .18, .30, .44), pulse(phase, .50, .62, .74, .90)
+    tall = pulse(phase, .0, .22, .78, 1.0)
+    return straight(0).add(height=.030 * tall + .010 * bump, z=.012 * tall, pitch=-.10 * tall - .016 * late, look=.62 * left - .55 * right, yaw=.16 * left - .14 * right, nod=.05 * (left + right),
+                           x=.018 * left - .018 * right, left_z=.050 * left - .030 * right, right_z=-.040 * left + .045 * right,
+                           left_arm_y=-.030 * tall + .035 * left + .012 * late, right_arm_y=-.030 * tall + .035 * right + .012 * late, left_arm_x=.03 * left, right_arm_x=-.03 * right)
+
+
+# What a lift lets go of, in the order of GetOff: an even eighth is the ride's first pose, the one after it Straight.
+LETS_GO = ("TBar", "TBarRight", "RopeTow", "Chair")
+
+
+def get_off(phase):
+    """Let go by a lift, one quarter for each kind. The first half of a quarter goes from the ride to sliding: up out
+    of the seat or off the bar, the hand that held on opening on the way down. The game plays only those; the second
+    halves lead to the next one."""
+    quarter, u = divmod(4 * (phase % 1), 1)
+    rides = (t_bar(0), t_bar(0).mirror(), rope_tow(0), chair(0))
+    if u >= .5:
+        return straight(0).blend(rides[(int(quarter) + 1) % 4], ease(2 * u - 1))
+    u *= 2
+    body = rides[int(quarter)].blend(straight(0), ease(u))
+    rises = pulse(u, 0, .45, .55, 1)
+    if LETS_GO[int(quarter)] == "Chair":  # leans over the feet, then stands up
+        return body.add(pitch=.22 * rises, z=.05 * rises, nod=-.06 * rises)
+    return body.add(height=-.030 * rises, pitch=.05 * rises)
+
+
+# How a fall ends, in the order of Lie: a quarter each, begun and ended as that clip ends.
+LIES = ("Fall", "FallSlide", "FallBack", "FallLoseSki")
+
+
+def lie(phase):
+    """Down in the snow and waiting for the patrol: lifts the head and looks down the hill, rests, wipes the snow off."""
+    quarter, u = divmod(4 * (phase % 1), 1)
+    down = clip_style(LIES[int(quarter)], 1)
+    breath = sin(tau * 2 * u)
+    looks = pulse(u, .06, .20, .34, .48)
+    wipes = pulse(u, .52, .64, .80, .95)
+    stroke = sin(tau * 6 * u) * wipes
+    on_back = LIES[int(quarter)] == "FallSlide"
+    return down.add(pitch=(.26 if on_back else -.05) * looks - .010 * breath, nod=(.30 if on_back else .10) * looks + .12 * wipes, look=.70 * looks - .45 * wipes, yaw=.22 * looks - .10 * wipes,
+                    left_arm_y=.080 * looks + .010 * breath, left_arm_z=.060 * wipes + .045 * stroke, left_arm_x=-.060 * wipes, right_arm_y=.070 * wipes + .010 * breath, right_arm_z=.045 * stroke)
 
 
 # Where Wait and Attendant go from their first part to their second. The board
@@ -294,7 +374,7 @@ def board(name, phase):
 
 
 def attendant(phase):
-    stand = Style(.930, x=.020, hip_roll=.040, pitch=.035, roll=-.025, nod=.05, look=.05, planted=1, boots=1,
+    stand = Style(.955, x=.020, hip_roll=.040, pitch=.035, roll=-.025, nod=.05, look=.05, planted=1, boots=1,
                   left=Leg(x=.120, z=-.010, yaw=.16), right=Leg(x=-.135, z=.050, yaw=-.22),
                   left_arm=Arm(x=.232, y=-.578, z=.060, slack=1, close=1), right_arm=Arm(x=-.232, y=-.596, z=.045, slack=1, close=1))
     if phase < HALF:
@@ -345,7 +425,7 @@ def clip_style(name, phase):
         return from_queue[name](phase, queue(0))
     if name == "StopSignal":
         return stop_signal(phase, attendant(0))
-    simple = {"FallSlide": slide_on_back, "FallSpin": spin_round, "FallTumble": tumble, "FallLoseSki": lose_a_ski, "RunsInto": runs_into, "IsRunInto": is_run_into, "RestOnBack": rest_on_back,
+    simple = {"AtEase": at_ease, "GetOff": get_off, "GlideOut": glide_out, "Lie": lie, "FallSlide": slide_on_back, "FallSpin": spin_round, "FallTumble": tumble, "FallLoseSki": lose_a_ski, "RunsInto": runs_into, "IsRunInto": is_run_into, "RestOnBack": rest_on_back,
               "RopeTow": rope_tow, "TBarRight": lambda t: t_bar(t).mirror(), "Skate": skate, "DoublePole": double_pole, "Tuck": tuck, "SideSlip": side_slip, "Hop": hop, "Jump": jump, "JumpFar": jump_far, "JumpBad": jump_badly,
               "WalkShoes": walk_shoes, "Stand": stand, "Talk": talk, "SitDown": sit_down, "Sit": sit, "SitTalk": sit_talk, "Eat": eat,
               "Sled": sled, "PullRoller": pull_roller, "Shovel": shovel, "FallBack": sit_down_backwards, "FallForward": head_over, "Straight": straight, "Snowplough": snowplough, "Fall": fall, "Queue": queue, "Shuffle": shuffle,

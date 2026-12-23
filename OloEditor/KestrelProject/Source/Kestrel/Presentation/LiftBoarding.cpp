@@ -33,7 +33,6 @@ namespace Kestrel::LiftBoarding
         constexpr f32 kWavePerPlace = 0.12f;
         constexpr f32 kWaveMost = 2.6f;  // no more: ForgottenAfterSeconds
         constexpr f32 kWalkSpeed = 1.1f; // metres a second, on skis among others
-        constexpr f32 kStride = 0.55f;   // metres a Shuffle cycle covers
         // Before the carrier passes the wheel: at the place beside the mark, stepping
         // onto it, on it, and ready.
         constexpr f32 kBesideBefore = 3.6f;
@@ -51,6 +50,8 @@ namespace Kestrel::LiftBoarding
         constexpr f32 kFidgetEvery = 7.0f;
         constexpr f32 kFidgetMore = 9.0f;
         constexpr f32 kFidgetPause = 1.5f;
+        // Into a stance of its own, and out of it before it does anything else.
+        constexpr f32 kIntoWay = 1.6f;
         constexpr f32 kOwnWay = 0.6f; // how often it is the person's own way to stand
         constexpr f32 kTalkEvery = 26.0f;
         // Two talk once they have stood side by side for this long: the queue shows somebody
@@ -122,6 +123,20 @@ namespace Kestrel::LiftBoarding
     f32 MixAngle(f32 from, f32 to, f32 weight)
     {
         return from + std::remainder(to - from, kTwoPi) * weight;
+    }
+
+    f32 Steadily(f32 x)
+    {
+        constexpr f32 ramp = 1.0f - 1.0f / kSteadyPeak;
+        x = std::clamp(x, 0.0f, 1.0f);
+        const f32 end = std::min(x, 1.0f - x); // to the nearer one
+        const f32 gone = kSteadyPeak * (end < ramp ? 0.5f * end * end / ramp : end - 0.5f * ramp);
+        return x < 0.5f ? gone : 1.0f - gone;
+    }
+
+    f32 WayTo(f32 way, f32 share)
+    {
+        return way < 0.5f ? way * share : 1.0f - (1.0f - way) * share;
     }
 
     f32 Unit(u64 id, u64 salt)
@@ -399,6 +414,19 @@ namespace Kestrel::LiftBoarding
         return std::max(ahead, 0.0f);
     }
 
+    // When the last move up of the row was over that is remembered; long ago if none is.
+    static f64 StoodSince(std::span<const Departure> departures, u32 index, f64 time)
+    {
+        f64 since = -std::numeric_limits<f64>::infinity();
+        const u32 count = std::min(index, static_cast<u32>(departures.size()));
+        for (u32 k = 0; k < count; ++k)
+        {
+            if (const f64 start = departures[k].Leave + WaveDelay(index - k); start < time)
+                since = std::max(since, start + kShuffleSeconds);
+        }
+        return since;
+    }
+
     f64 StandsUntil(std::span<const Departure> departures, u32 index, f64 from)
     {
         f64 until = index < departures.size() ? departures[index].Leave : std::numeric_limits<f64>::max();
@@ -478,6 +506,21 @@ namespace Kestrel::LiftBoarding
             return out;
         }
 
+        // How somebody stands from one scene to the next: on one leg or the other, over the
+        // poles, a hand on the hip, and never quite still. `free` seconds from anything else.
+        void StandOwnWay(u64 person, const Episode& scene, f64 time, f64 free, Moment& out)
+        {
+            const f64 every = kFidgetEvery + kFidgetMore * Unit(person, 23);
+            const f32 share = Ease(static_cast<f32>(std::min({ free, time - scene.End(), scene.Start + every - time }) / kIntoWay));
+            if (share <= 0.0f)
+                return;
+            const u64 turn = person ^ static_cast<u64>(std::llround(scene.Start * 16.0));
+            const f32 own = Unit(turn, 31);
+            const f32 way = own < 0.55f ? 0.10f + 0.31f * own / 0.55f : 0.60f + 0.30f * (own - 0.55f) / 0.45f;
+            const f32 sways = 0.012f * static_cast<f32>(std::sin(std::fmod(time * (1.3 + 0.6 * Unit(person, 32)), 6.283185307179586)));
+            out.Way = WayTo(std::clamp(way + sways, 0.08f, 0.92f), share);
+        }
+
         void Play(const Episode& episode, f64 time, Moment& out)
         {
             const Pastime& what = episode.What;
@@ -526,6 +569,8 @@ namespace Kestrel::LiftBoarding
     {
         if (const Episode episode = EpisodeAt(person, seconds); episode.Start >= from && episode.End() <= until && seconds >= episode.Start && seconds < episode.End())
             Play(episode, seconds, out);
+        else
+            StandOwnWay(person, episode, seconds, std::min(seconds - from, until - seconds), out);
     }
 
     Moment Waiting(const Valley& plan, std::span<const Departure> departures, u32 index, u64 ordinal, u64 rider, f64 time, const Row& row)
@@ -553,6 +598,7 @@ namespace Kestrel::LiftBoarding
             Episode scene = EpisodeAt(rider, time);
             scene.Turns = 0;
             bool free = true;
+            f64 apart = std::min(time - StoodSince(departures, index, time), StandsUntil(departures, index, time) - time); // from anything else it does
             const auto cycle = static_cast<i64>(std::floor(time / kTalkEvery));
             for (const i64 each : { cycle - 1, cycle, cycle + 1 })
             {
@@ -563,6 +609,7 @@ namespace Kestrel::LiftBoarding
                 {
                     // No scene runs into a talk, had or not: that is known too late.
                     free = free && (talk->End() <= scene.Start || talk->Start >= scene.End());
+                    apart = std::min(apart, time < talk->Start ? talk->Start - time : time - talk->End());
                     continue;
                 }
                 if (Tells(ordinal) && index == 0)
@@ -574,7 +621,9 @@ namespace Kestrel::LiftBoarding
                     Play(*talk, time, out);
                 return out;
             }
-            if (free && time < scene.End() && StandsUntil(departures, index, scene.Start) >= scene.End())
+            if (time >= scene.End())
+                StandOwnWay(rider, scene, time, apart, out);
+            else if (free && StandsUntil(departures, index, scene.Start) >= scene.End())
                 Play(scene, time, out);
             return out;
         }
@@ -605,7 +654,7 @@ namespace Kestrel::LiftBoarding
             for (u32 i = 0; i < plan.Path.Count; ++i)
                 way.Add(plan.Path.Points[i]);
             const f32 length = way.Length();
-            const f32 share = Ease(static_cast<f32>((time - own->Leave) / (arrive - own->Leave)));
+            const f32 share = Steadily(static_cast<f32>((time - own->Leave) / (arrive - own->Leave)));
             const f32 gone = share * length;
             out.Place = abreast(way.At(gone), Ease(gone));
             out.Place.At += ahead * Ease((gone - length + kLastSteps) / kLastSteps);
