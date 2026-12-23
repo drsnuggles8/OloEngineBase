@@ -251,7 +251,7 @@ def parted(s: Strips) -> None:
 
 def cropped(s: Strips, ear: float = 1.612, nape: float = 1.567) -> None:
     """A man's short hair where it ends: a haze of single hairs before the ear and across the nape, no strips one could count."""
-    for turn, end in ((59, ear + 0.012), (66, ear + 0.002), (73, ear - 0.008)):
+    for turn, end in ((58, ear + 0.014), (63, ear + 0.006), (68, ear + 0.002)):
         low = s.height(turn, end)
         s.both([(turn + 3, low + 13, 0.0064), (turn + 1, low + 5, 0.0052), (turn - 1, low - 3, 0.0012)], 0.015, "short", 3, 1.0)
     for turn in (112, 122, 132, 142, 152, 162, 172):

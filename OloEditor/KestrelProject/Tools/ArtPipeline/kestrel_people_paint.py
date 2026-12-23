@@ -424,7 +424,14 @@ def scarf(tx, look):
     c = tx.cloth
     h = 0.00015 * noise(c, 0.005, 3)
     fold = creases(tx.bind, 0.030, 71, (1.0, 1.0, 0.7), 2.4)
-    dots = ridge(np.hypot((r / 0.030 + 0.5 * (np.floor(k / 0.026) % 2)) % 1 * 0.030 - 0.015, k % 0.026 - 0.013), 0.0050)
+    # Dots at even distances over the whole head: counted along the cloth's own rows they would close up to rings behind.
+    way = tx.bind - np.array([0, 1.640, 0.0])
+    far = np.linalg.norm(way, axis=1)
+    i = np.arange(230) + 0.5
+    high, turn = 1 - 2 * i / len(i), i * math.pi * (1 + math.sqrt(5))
+    places = np.stack([np.sqrt(1 - high**2) * np.cos(turn), high, np.sqrt(1 - high**2) * np.sin(turn)], 1)
+    near = np.concatenate([(part @ places.T).max(1) for part in np.array_split(way / far[:, None], max(len(way) // 20000, 1))])
+    dots = ridge(np.arccos(np.clip(near, -1, 1)) * far, 0.0050)
     border = step(0.030, 0.027, k)
     lines = step(0.0030, 0.0016, np.abs(k - 0.030)) + step(0.0024, 0.0012, np.abs(k - 0.022))
     second = np.clip(step(0.35, 0.55, dots) * (1 - border) + lines, 0, 1)[:, None]
