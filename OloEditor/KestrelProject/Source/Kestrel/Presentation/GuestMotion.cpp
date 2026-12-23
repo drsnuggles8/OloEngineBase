@@ -135,6 +135,12 @@ namespace Kestrel::GuestMotion
         return kClipNames;
     }
 
+    Clip Set::PlayedFor(Clip use) const
+    {
+        const auto own = std::ranges::find(kClipNames, Clips[static_cast<sizet>(use)]);
+        return own == kClipNames.end() ? use : static_cast<Clip>(own - kClipNames.begin());
+    }
+
     const Turns& Set::TurnsOf(u32 skill, f32 grade, f32 room) const
     {
         const auto reached = static_cast<u32>(std::ranges::count_if(FromSkill, [skill](u32 from)

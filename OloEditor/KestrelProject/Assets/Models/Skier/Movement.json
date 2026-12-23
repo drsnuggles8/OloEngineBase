@@ -17,7 +17,12 @@
     }
   ],
   "liftAttendant": "Slate",
-  "clips": {},
+  "clips": {
+    "FallSlide": "Fall",
+    "FallSpin": "Fall",
+    "FallLoseSki": "Fall",
+    "FallTumble": "FallForward"
+  },
   "fromSkill": [
     0,
     250,

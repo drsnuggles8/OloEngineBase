@@ -275,6 +275,18 @@ namespace Kestrel::Tests
             return std::ranges::contains(std::array{ Fall, FallBack, FallForward, FallSlide, FallSpin, FallTumble, FallLoseSki }, clip);
         }
 
+        // The project's movements, but every fall with its own clip.
+        GuestMotion::Library EveryFall()
+        {
+            GuestMotion::Library library = GuestMotion::Active();
+            for (u32 clip = 0; clip < GC::kClipCount; ++clip)
+            {
+                if (IsFall(static_cast<GC::Clip>(clip)))
+                    library.Sets[0].Clips[clip] = GuestMotion::ClipNames()[clip];
+            }
+            return library;
+        }
+
         // What the skier looks like where two clips meet, by the names of the poses they
         // share (Assets/Models/Skier/README.md; test_skier.py compares the poses). Nothing
         // where the clip is between two of them.
@@ -327,12 +339,14 @@ namespace Kestrel::Tests
     TEST(GuestCrowd, NoPoseJumpsOnARunFromSettingOffToStoppingOrFalling)
     {
         constexpr f64 frame = 1.0 / 60.0;
+        const GuestMotion::Library every = EveryFall();
         std::set<GC::Clip> seen;
         for (const f32 along : { 60.0f, 300.0f, 1'200.0f })
         {
             for (const f32 length : { 1.0f, 5.0f })
             {
                 GC::ProxyWorld world = OneRun(7, 1, 2, along * length);
+                world.Motion = &every;
                 world.Runs.at(7).From = 1;
                 world.Runs.at(7).To = 2;
                 world.TickSeconds = 60.0;
@@ -571,7 +585,10 @@ namespace Kestrel::Tests
 
     TEST(GuestCrowd, AnInjuredSkierFallsPartWayDownAndStaysDown)
     {
-        const GC::ProxyWorld world = OneRun(7, 1, 2);
+        // All the falls there are, whichever of them the project's file plays for others.
+        const GuestMotion::Library every = EveryFall();
+        GC::ProxyWorld world = OneRun(7, 1, 2);
+        world.Motion = &every;
         G::Guest guest = Skier(12, 500, 7, 2);
         guest.Day.Injured = 1;
         GC::Proxy start, down, end;
@@ -623,6 +640,30 @@ namespace Kestrel::Tests
             EXPECT_LT(widest, 0.07f);
         }
         EXPECT_EQ(seen, (std::set{ GC::Clip::Fall, GC::Clip::FallBack, GC::Clip::FallSlide, GC::Clip::FallSpin, GC::Clip::FallLoseSki })) << "too slow to go over the front";
+
+        // Where a set plays the common fall's clip for a rare one, it is the common fall in all:
+        // a clip of 0.9 s drawn out to 3.6 s would be a fall in slow motion.
+        GuestMotion::Library few = every;
+        for (const auto rare : { GC::Clip::FallSlide, GC::Clip::FallSpin, GC::Clip::FallLoseSki })
+            few.Sets[0].Clips[static_cast<u32>(rare)] = GuestMotion::ClipNames()[static_cast<u32>(GC::Clip::Fall)];
+        world.Motion = &few;
+        for (u64 serial = 12; serial < 36; ++serial)
+        {
+            guest = Skier(serial, 500, 7, 2);
+            guest.Day.Injured = 1;
+            f64 began = 0.0, down = 0.0;
+            for (f64 now = 1'000.0; now < 1'100.0 && down == 0.0; now += 0.02)
+            {
+                GC::Proxy proxy;
+                ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy));
+                if (!IsFall(proxy.Pose))
+                    continue;
+                ASSERT_EQ(proxy.Pose, GC::Clip::Fall) << "guest " << serial;
+                began = began == 0.0 ? now : began;
+                down = proxy.Hold > 0.99f ? now : 0.0;
+            }
+            EXPECT_NEAR(down - began, 0.9, 0.05) << "guest " << serial;
+        }
     }
 
     TEST(GuestCrowd, QueueingAndRidingGuestsAreAtTheirLift)

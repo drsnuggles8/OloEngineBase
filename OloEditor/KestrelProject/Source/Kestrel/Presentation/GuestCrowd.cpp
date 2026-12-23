@@ -834,7 +834,10 @@ namespace Kestrel::GuestCrowd
             const bool beginner = line.Manner.Ability == 0 && turned;
             const std::span<const Tumble> falls = cruising >= kHeadlongSpeed ? std::span<const Tumble>(kFastFalls) : std::span<const Tumble>(kFalls);
             const auto which = static_cast<sizet>(Unit(guest.Id ^ guest.Since, 6) * static_cast<f32>(falls.size()));
-            const Tumble& fall = beginner ? kBeginnerFall : falls[std::min(which, falls.size() - 1)];
+            const Tumble& drawn = beginner ? kBeginnerFall : falls[std::min(which, falls.size() - 1)];
+            // Where the set plays another fall's clip for it, it is that fall altogether.
+            const auto played = std::ranges::find(falls, motion.PlayedFor(drawn.Pose), &Tumble::Pose);
+            const Tumble& fall = beginner || played == falls.end() ? drawn : *played;
             const f32 crash = crashAt / std::max(path.Length, 1e-3f);
             // The second it began, from its place: the inverse of the above.
             const f32 began = crash < 0.5f * full * up            ? std::sqrt(2.0f * crash * up / full)

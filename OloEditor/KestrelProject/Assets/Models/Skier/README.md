@@ -85,7 +85,7 @@ the sets. Another set is another folder with these fields:
 |---|---|
 | `name`, `fromYear`, `share` | the first year anybody moves like this, and how many do against the other sets |
 | `bodies` | name and glTF of each, all with every clip |
-| `clips` | the set's own name for a clip, where it differs from the game's (`ClipNames()` in `GuestMotion.cpp`) |
+| `clips` | the set's own name for a clip, where it differs from the game's (`ClipNames()` in `GuestMotion.cpp`). The rare falls play the common ones here until the clip store of #1928 is in: every clip costs each body graphics memory. Take the four lines out to see them in the game |
 | `fromSkill`, `steepGrade`, `turns` | the skill each of the four abilities begins at, the fall from which a run is steep, and length and width of the eight lines |
 | `liftAttendant` | in the first set only: the body that works at the lifts |
 
