@@ -2055,7 +2055,9 @@ namespace Kestrel::Tests
                     const auto rejected = liftFirst ? Submit(*scene, N::kBuildTrail, trail) : Submit(*scene, LiftTool::kBuildCommand, chair);
                     EXPECT_FALSE(rejected.Accepted);
                     EXPECT_EQ(rejected.Reason, check.Reason);
-                    EXPECT_NE(rejected.Reason.find("above the skiers"), std::string::npos) << rejected.Reason;
+                    // A rope with no room at all over a skier has no number to give.
+                    EXPECT_TRUE(rejected.Reason.find("above the skiers") != std::string::npos || rejected.Reason.find("too low here to ski under") != std::string::npos)
+                        << rejected.Reason;
                     EXPECT_EQ(StateDigest::Compute(*scene), before);
                     continue;
                 }

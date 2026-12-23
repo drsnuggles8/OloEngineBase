@@ -26,7 +26,7 @@
 #include <fstream>
 #include <functional>
 #include <iostream>
-#include <iterator>
+#include <limits>
 #include <numbers>
 #include <span>
 #include <sstream>
@@ -218,6 +218,7 @@ namespace Kestrel::Tests
         constexpr std::array kFalls{ 0.06f, 0.1f, 0.15f, 0.2f, 0.25f, 0.3f, 0.34f, 0.37f };
         constexpr std::array kWaves{ 0.0f, 1.5f, 3.0f, 0.0f, 4.0f };
         constexpr std::array kLengths{ 60.0f, 90.0f, 140.0f };
+        // Room for a wide curve round the lower station: the mountain ends 256 m from its summit.
         // How far beside the lift the two clicks lie: on its line, close to it, on either side, far out.
         constexpr std::array kAsides{ 0.0f, 4.0f, -4.0f, 15.0f, -30.0f, 60.0f };
         i32 cases = 0, pistes = 0, noLift = 0;
@@ -234,7 +235,7 @@ namespace Kestrel::Tests
                 {
                     const f32 angle = 2.0f * std::numbers::pi_v<f32> * static_cast<f32>(direction) / kDirections + 0.13f * static_cast<f32>(slope);
                     const glm::vec2 down(std::cos(angle), std::sin(angle)), beside(-down.y, down.x);
-                    const auto command = LiftLine(*scene, kTypes[type], kSummit + down * 235.0f, kSummit + down * (60.0f + 20.0f * static_cast<f32>(direction % 4)));
+                    const auto command = LiftLine(*scene, kTypes[type], kSummit + down * 205.0f, kSummit + down * (50.0f + 20.0f * static_cast<f32>(direction % 4)));
                     if (!C::QuotePlacement(*scene, command).Verdict.Accepted)
                     {
                         ++noLift;
@@ -279,7 +280,7 @@ namespace Kestrel::Tests
     TEST_F(KestrelTrailFit, TwoClicksAreEnough)
     {
         StartOn(*m_Scene, Mountain(0.22f, 0.0f, 90.0f, 2));
-        const auto lift = BuildLift(*m_Scene, LiftLine(*m_Scene, "kestrel.lift.t_bar", kSummit + glm::vec2(230, 0), kSummit + glm::vec2(80, 0)));
+        const auto lift = BuildLift(*m_Scene, LiftLine(*m_Scene, "kestrel.lift.t_bar", kSummit + glm::vec2(210, 0), kSummit + glm::vec2(70, 0)));
         const std::array<glm::vec2, 2> clicks{ PlaceOf(*m_Scene, lift.Top), PlaceOf(*m_Scene, lift.Bottom) };
         const auto drawn = Drawn(clicks, 1'200, lift.Top, lift.Bottom);
         const auto fit = N::FitTrail(*m_Scene, drawn);
@@ -288,8 +289,8 @@ namespace Kestrel::Tests
         EXPECT_GT(fit.Sketch.Count, 2u) << "the game leads it away from the lift and back";
         EXPECT_EQ(fit.PointOf[0], 0);
         EXPECT_EQ(fit.PointOf[1], static_cast<i32>(fit.Sketch.Count) - 1);
-        EXPECT_GT(fit.Quote.Length, 150.0) << "longer than the lift";
-        EXPECT_NEAR(fit.Quote.Drop, 0.22 * 150.0, 1.5);
+        EXPECT_GT(fit.Quote.Length, 140.0) << "longer than the lift";
+        EXPECT_NEAR(fit.Quote.Drop, 0.22 * 140.0, 1.5);
         // Reading a sketch changes nothing.
         const auto before = StateDigest::Compute(*m_Scene);
         (void)N::FitTrail(*m_Scene, drawn);
@@ -306,7 +307,7 @@ namespace Kestrel::Tests
     TEST_F(KestrelTrailFit, ALineDrawnUphillRunsDown)
     {
         StartOn(*m_Scene, Mountain(0.22f, 0.0f, 90.0f, 2));
-        const auto lift = BuildLift(*m_Scene, LiftLine(*m_Scene, "kestrel.lift.single_chair", kSummit + glm::vec2(230, 0), kSummit + glm::vec2(80, 0)));
+        const auto lift = BuildLift(*m_Scene, LiftLine(*m_Scene, "kestrel.lift.single_chair", kSummit + glm::vec2(210, 0), kSummit + glm::vec2(70, 0)));
         const glm::vec2 top = PlaceOf(*m_Scene, lift.Top), bottom = PlaceOf(*m_Scene, lift.Bottom);
         const std::array<glm::vec2, 3> clicks{ bottom, (top + bottom) * 0.5f + glm::vec2(0, 45), top };
         const auto fit = N::FitTrail(*m_Scene, Drawn(clicks, 1'200, lift.Bottom, lift.Top));
@@ -322,8 +323,8 @@ namespace Kestrel::Tests
     TEST_F(KestrelTrailFit, FinishLeadsToTheBottomOfTheLiftThePisteStartedFrom)
     {
         StartOn(*m_Scene, Mountain(0.22f, 0.0f, 90.0f, 2));
-        const auto lift = BuildLift(*m_Scene, LiftLine(*m_Scene, "kestrel.lift.t_bar", kSummit + glm::vec2(230, 0), kSummit + glm::vec2(80, 0)));
-        const auto other = BuildLift(*m_Scene, LiftLine(*m_Scene, "kestrel.lift.t_bar", kSummit + glm::vec2(0, 230), kSummit + glm::vec2(0, 80)));
+        const auto lift = BuildLift(*m_Scene, LiftLine(*m_Scene, "kestrel.lift.t_bar", kSummit + glm::vec2(210, 0), kSummit + glm::vec2(70, 0)));
+        const auto other = BuildLift(*m_Scene, LiftLine(*m_Scene, "kestrel.lift.t_bar", kSummit + glm::vec2(0, 210), kSummit + glm::vec2(0, 70)));
         const auto at = [&](glm::vec2 place)
         { return glm::vec3(place.x, C::GroundHeight(*m_Scene, place).value_or(0.0f), place.y); };
         const glm::vec3 nearOther = at(kSummit + glm::vec2(20, 150));

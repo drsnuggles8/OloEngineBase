@@ -117,6 +117,8 @@ namespace Kestrel
         private Vector3? m_Live;
         private ulong m_LiveJoin;
         private bool m_Changed;
+        // How many points the last fit knew. m_PointOf belongs to those.
+        private int m_FitCount;
         private int m_Age;
         private Drag m_Drag;
         // Where a handle was pressed, until the pointer has left that place: a click only selects.
@@ -476,6 +478,7 @@ namespace Kestrel
         {
             m_Age = 0;
             m_Changed = false;
+            m_FitCount = m_Line.Count;
             m_Live = live;
             m_LiveJoin = liveJoin;
             ClearFit();
@@ -551,7 +554,7 @@ namespace Kestrel
             {
                 ++m_Age;
                 bool moved = live.HasValue != m_Live.HasValue || (live.HasValue && (caught != m_LiveJoin || TrailDrawing.Distance(live.Value, m_Live.Value) > 0.5f));
-                bool soon = m_Changed && m_Drag == Drag.None;
+                bool soon = m_FitCount != m_Line.Count || (m_Changed && m_Drag == Drag.None);
                 if (soon || ((m_Changed || moved) && m_Age >= MoveTicks) || m_Age >= RefreshTicks)
                     Refit(live, caught);
             }
