@@ -791,12 +791,12 @@ namespace
     {
         const fs::path project = StageProject("catchall");
         const fs::path source = project / "Assets" / "Models" / "Buildings" / "Hut";
-        const fs::path bench = project / "Assets" / "Models" / "Props" / "Bench";
-        fs::create_directories(bench);
+        const fs::path unregistered = project / "Assets" / "Models" / "Props" / "Unregistered";
+        fs::create_directories(unregistered);
         for (const char* file : { "Hut.gltf", "Hut.bin", "Hut.gltf.oloimport", "Hut.oloassetspec" })
-            fs::copy_file(source / file, bench / file);
+            fs::copy_file(source / file, unregistered / file);
         for (const char* part : { "HutSnow.gltf", "HutStone.gltf", "HutStoneSnow.gltf" })
-            Rewrite(bench / "Hut.oloassetspec", part, "Hut.gltf");
+            Rewrite(unregistered / "Hut.oloassetspec", part, "Hut.gltf");
         const fs::path registerFile = RegisterFile(project);
         YAML::Node root = YAML::LoadFile(registerFile.string());
         YAML::Node catchAll;
@@ -804,9 +804,9 @@ namespace
         catchAll["Licence"] = "KESTREL-Proprietary";
         root["Assets"].push_back(catchAll);
         std::ofstream(registerFile) << YAML::Dump(root);
-        const Report report = ValidateFile(bench / "Hut.oloassetspec", Config(project));
+        const Report report = ValidateFile(unregistered / "Hut.oloassetspec", Config(project));
         EXPECT_FALSE(report.Passed());
-        EXPECT_TRUE(Fails(report, "Assets/Models/Props/Bench/Hut.gltf is covered only by the register entry Models/")) << report.Describe().ToView();
+        EXPECT_TRUE(Fails(report, "Assets/Models/Props/Unregistered/Hut.gltf is covered only by the register entry Models/")) << report.Describe().ToView();
         // The committed asset beside it keeps its own entry and still passes.
         EXPECT_TRUE(ValidateFile(source / "Hut.oloassetspec", Config(project)).Passed());
     }
