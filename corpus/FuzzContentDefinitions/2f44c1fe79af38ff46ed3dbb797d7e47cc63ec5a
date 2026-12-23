@@ -1,3 +1,0 @@
-Definitions:
-  
-  - {Type: Thing, I 2000, Needs: [fuzz,nde.missing, fuzz.node, uoCnig]}

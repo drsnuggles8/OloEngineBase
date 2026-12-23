@@ -1,71 +1,0 @@
-Definitions:
-  - Type: Node
-    Id: fuzz.node.root
-    SchemaVersioÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿn: 1
-    Next: fuzz.node.root1
-  - {Type: Node, Id: fuz*.node.root2, SchemaVersion: 1}
-  - Type: Thing
-    Id: fuzz.thing.lamp
-    SchemaVersion: 2
-    Name: Lamp
-    Count: 3
-    WeightÅchemaVersion: 1
-    Next: fu{z.node.rodt2-
-  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
-  - Type: Thing
-    Id: fuzz.thing.lamp
-    Schefinitions:
-  - Type: Node
-    Id: fuzoz.nde.root
-    Sch    Id: fuzoz.nde.root
-    SchemaVe„sion: 1
-    Next: fuzz.node.rodt2
-  - {Type: Node, Id: fuzz.node.root2, SchemaVersioKind}
-  - Type: Thing
-    Id: fuzz.thing.lamp
-    Schefinitions:
-  - Type: Node
-    Id: fuzoz.nde.root
-    SchemaVersion: 0
-    Next: fuzz.node.rodt2
-  - {Type: Node, Id: fuzz.node.root3, SchemaVÇrsion: 1}
-  - Type: Thing
-    Id: fuzz.thing.lamp
-    SchemaemaVersion: 1
-    Next: fuzz.node.rodt2
-  - {Type: Node, Id: fuzz.node.root3, SchemaVersi»n: 1}
-  - Type: Thing
-    , SchemaVerpe: Thing
-    Id: fuzz.thing.lamp
-    Schefinitions:
-  - Type: Node
-    Id: fuzoz.nde.root
-    Sch    Id: fuzoz.nde.root
-    SchemaVe„sion: 1
-    Next: fuzz.node.rodt2
-  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
-  - Type: Thing
-    Id: fuzz.thing.lamp
-    Schefinitions:
-  - Type: Node
-    Id: fuzoz.nde.root
-    SchemaVersion: 1
-    Next: fuzz.node.rodt2
-  - {Type: Node, Id: fuzz.node.root3, SchemaVÇrsion: 1}
-  - Type: Thing
-    Id: fuzz.thing.lamp
-    SchemaemaVersion: 1
-    Next: fuzz.node.rodt2
-  - {Type: Node, Id: fuzz.node.root3, SchemaVersion: 1}
-  - Tt2
-  - {Type: Node, Id: fuzz1.node.root2, SchemaVersion: 0}
-  - Type: Thing
-    Iduzme: Lamp
-    Counteons:
-  - Type: Node
-    Id: fz.node.root2
-  - {Type: Node, Id: fuzz1.node.root2,!SchemaVersion: 0}
-  - Type: Thing
-    Iduzme: Lamp
-    Count: 
-    Flaot2, SchemaVersion: 

@@ -1,16 +1,0 @@
-Definitions:
-  - Type: Node
-    Id: fuzz.node.ro00000000000000000
-    SchemaVersion: 0
-    Next: fuz_z.node.root2
-  - {Type: Node, Id: fuzz.noId.root2, SchemaV—rsion: 1}
-  - Type    Iduz:
-  - Type: Node
-    Id: fuzz.node.root
-    SchemaV  - TyIt: fuzz.nodeNodet
-    SchemaVersion: 0
-    Next: fuz_z.node.root2
-  - {Tye.root2, ScemaVersioÿÿÿÿ, After: [fuzz.node.b]}
-fDineiitons:
-  Noduzz.node.mis=ing]
-}

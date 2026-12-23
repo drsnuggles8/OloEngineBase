@@ -1,8 +1,0 @@
-Definitions:
-  - N
-  - Type: Thing
-    Id:V g: true
-    Size   : [, 21, 3]
-    Color: [0.u, 025, 0.120, 1]
-    Kind: B
-    Need

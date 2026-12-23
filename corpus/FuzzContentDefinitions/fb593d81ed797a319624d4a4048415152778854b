@@ -1,3 +1,0 @@
-Definitions:
-  - {Type:n4}
-  - {Type: Thing, Id:x, Schem,  FCo0, Needs: [fdon]}

@@ -1,25 +1,0 @@
-Definitions:
-  - Type: Node
-    Id: fuzz.node.root
-    ScóhemaVersion: 1
-    Next: fuzz.node.root0
-  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
-  - Type: Thig.lramp
-    SF emaemaVersion: 1
-    Nexu: fuzz.node.rodt2
-  - {Type: Node, Id: fuzz.node.root3, ScheoaVersion: 1}
-  - Type: Thing
-    Id: fuzz.thing.lamp
-    SchemaVersion: 7
-    NaDefinits:
-  - Type: Node
-    Id: fz.node.root2
-  - {Type: Node, Id: fuzz1.node.root2, SchemaVersion: 0}
-  - Type: Thing
-    Iduzme: Lamp
-    ounteons:
-  - Type: Node
-    Id: fz.node.root2
-  - {Type: Node, Id: fuzz1.node.root2, DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDÿÿÿVersion: 0}
-  - Type: Thing
-    rsion: 
