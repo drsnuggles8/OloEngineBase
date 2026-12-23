@@ -111,10 +111,15 @@ def set_off(phase, standing):
 
 
 # ── In the air ───────────────────────────────────────────────────────────────
-# The root is the snow under the skis on the ground and the skis themselves in the air:
-# the game lifts it along the jump between TAKE_OFF and LANDING.
+# The root is the snow under the skis on the ground and the skis themselves in the air: the game lifts it between the
+# two phases of AIR. How high belongs to how long: g T^2 / 8 above the line from the edge to the landing.
 
-TAKE_OFF, LANDING = .26, .66
+AIR = {"Jump": (.29, .57), "JumpFar": (.25, .555), "JumpBad": (.22, .49)}
+GRAVITY = 9.81
+
+
+def flight_height(seconds):
+    return GRAVITY * seconds * seconds / 8
 
 
 def gather():
@@ -126,16 +131,27 @@ def spring():
                            left_arm_z=.12, right_arm_z=.12, left_heel=.10, right_heel=.10)
 
 
-def jump(phase):
-    """Gathers, springs off the edge, knees drawn up and arms wide in the air, and lands deep. Begins and ends as Straight."""
+def leap(phase, clip, much):
+    """Gathers, springs off the edge, quiet in the air with the hands ahead, and lands into the knees. `much`: how far it
+    all goes, 1 for a good skier's jump."""
+    off, on = AIR[clip]
     ready = straight(0)
-    air = ready.add(height=-.270, z=-.085, hip_pitch=.30, pitch=.26, nod=.10, left_tip=.05, right_tip=.03, left_arm_x=.24, right_arm_x=-.26,
-                    left_arm_y=.36, right_arm_y=.41, left_arm_z=-.10, right_arm_z=-.08, left_arm_elbow=.3, right_arm_elbow=.3)
-    reach = ready.add(height=.030, z=.015, pitch=.02, nod=.16, left_tip=-.06, right_tip=-.07, left_arm_x=.13, right_arm_x=-.14, left_arm_y=.16, right_arm_y=.19)
-    deep = ready.add(height=-.265, z=-.105, hip_pitch=.30, pitch=.46, nod=.0, left_arm_y=.10, right_arm_y=.11, left_arm_z=.10, right_arm_z=.10,
-                     left_arm_x=.08, right_arm_x=-.08)
-    return poses(phase, (0, ready), (.14, gather()), (TAKE_OFF, spring()), (.40, air), (.50, air.add(yaw=.04, left_arm_y=.03, right_arm_y=-.03)),
-                 (LANDING, reach), (.77, deep), (.90, ready.add(height=.015, pitch=-.03)), (1, ready))
+    air = ready.add(height=-.250 * much, z=-.075 * much, hip_pitch=.28 * much, pitch=.27 * much, nod=.08, left_tip=.03, right_tip=.02, left_arm_x=.15 * much, right_arm_x=-.17 * much,
+                    left_arm_y=.18 * much, right_arm_y=.22 * much, left_arm_z=.03, right_arm_z=.05, left_arm_elbow=.2 * much, right_arm_elbow=.2 * much)
+    reach = ready.add(height=.020, z=.010, pitch=.06, nod=.12, left_tip=-.03, right_tip=-.04, left_arm_x=.08 * much, right_arm_x=-.09 * much, left_arm_y=.10 * much, right_arm_y=.12 * much)
+    deep = ready.add(height=-.260 * much, z=-.100 * much, hip_pitch=.29 * much, pitch=.44 * much, left_arm_y=.08, right_arm_y=.09, left_arm_z=.08, right_arm_z=.08, left_arm_x=.06, right_arm_x=-.06)
+    return poses(phase, (0, ready), (.56 * off, ready.blend(gather(), much)), (off, ready.blend(spring(), .4 + .6 * much)), (mix(off, on, .40), air), (mix(off, on, .62), air.add(yaw=.03 * much)),
+                 (on, reach), (on + .27 * (1 - on), deep), (on + .72 * (1 - on), ready.add(height=.010, pitch=-.02)), (1, ready))
+
+
+def jump(phase):
+    """Off a bump, about 30 cm of air. Begins and ends as Straight."""
+    return leap(phase, "Jump", .60)
+
+
+def jump_far(phase):
+    """A good skier off a bigger edge, about 60 cm and twice as far. Begins and ends as Straight."""
+    return leap(phase, "JumpFar", 1)
 
 
 def jump_badly(phase):
@@ -151,7 +167,7 @@ def jump_badly(phase):
                       left=Leg(x=.020, z=.180, tip=.16, yaw=.10, edge=.15), right=Leg(x=-.210, z=.260, y=.03, tip=.26, yaw=-.02),
                       left_arm=Arm(hx=.720, hy=.460, hz=-.420, hold=1, px=.80, py=-.35, pz=-.30, elbow=.3),
                       right_arm=Arm(hx=-.280, hy=1.120, hz=-.120, hold=1, px=-.80, py=-.25, pz=.30, elbow=.6))
-    return settling(phase, (0, ready), (.12, gather()), (.22, spring()), (.35, behind), (.47, flails), (.60, tails), (.74, 1))
+    return settling(phase, (0, ready), (.12, gather()), (.22, spring()), (.31, behind), (.39, flails), (.52, tails), (.66, 1))
 
 
 def hop(phase):

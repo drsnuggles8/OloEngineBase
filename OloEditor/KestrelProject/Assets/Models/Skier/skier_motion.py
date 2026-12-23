@@ -16,7 +16,7 @@ from skier_pose import (
     dot, ease, inverse, loop, mix, mul, poses, pulse, qmul, ripple, rotate, skier_pose, sub, track, unit,
 )
 from skier_moves import (
-    double_pole, fall, get_up, get_up_from_the_front, head_over, hop, is_run_into, jump, jump_badly, lose_a_ski, off_the_lift, rest_on_back, runs_into,
+    double_pole, fall, get_up, get_up_from_the_front, head_over, hop, is_run_into, jump, jump_badly, jump_far, lose_a_ski, off_the_lift, rest_on_back, runs_into,
     set_off, shake_off, step_back_in, side_slip, sit_down_backwards, skate, slide_on_back, spin_round, stop, tuck, tumble,
 )
 from skier_turns import (
@@ -84,7 +84,8 @@ CLIPS = (
     Clip("SideSlip", 1.60, True),
     Clip("Stop", 1.50, False, FAST),
     Clip("Hop", .80, False, FAST),
-    Clip("Jump", 1.90, False, FAST),
+    Clip("Jump", 1.70, False, FAST),
+    Clip("JumpFar", 2.30, False, FAST),
     Clip("JumpBad", 2.20, False, FAST),
     Clip("FallBack", 1.70, False, FAST),
     Clip("FallForward", 1.70, False, FAST),
@@ -322,7 +323,7 @@ def clip_style(name, phase):
     if name == "StopSignal":
         return stop_signal(phase, attendant(0))
     simple = {"FallSlide": slide_on_back, "FallSpin": spin_round, "FallTumble": tumble, "FallLoseSki": lose_a_ski, "RunsInto": runs_into, "IsRunInto": is_run_into, "RestOnBack": rest_on_back,
-              "RopeTow": rope_tow, "TBarRight": lambda t: t_bar(t).mirror(), "Skate": skate, "DoublePole": double_pole, "Tuck": tuck, "SideSlip": side_slip, "Hop": hop, "Jump": jump, "JumpBad": jump_badly,
+              "RopeTow": rope_tow, "TBarRight": lambda t: t_bar(t).mirror(), "Skate": skate, "DoublePole": double_pole, "Tuck": tuck, "SideSlip": side_slip, "Hop": hop, "Jump": jump, "JumpFar": jump_far, "JumpBad": jump_badly,
               "WalkShoes": walk_shoes, "Stand": stand, "Talk": talk, "SitDown": sit_down, "Sit": sit, "SitTalk": sit_talk, "Eat": eat,
               "Sled": sled, "PullRoller": pull_roller, "Shovel": shovel, "FallBack": sit_down_backwards, "FallForward": head_over, "Straight": straight, "Snowplough": snowplough, "Fall": fall, "Queue": queue, "Shuffle": shuffle,
               "Wait": wait, "Chair": chair, "TBar": t_bar, "Walk": lambda t: walk_with_skis(t, "carry"), "WalkUnderArm": lambda t: walk_with_skis(t, "under"), "WalkUpright": lambda t: walk_with_skis(t, "upright"), "Attendant": attendant}

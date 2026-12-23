@@ -12,7 +12,7 @@ from skier_motion import (
     CLIPS, JOINTS, TOW_HANDLE, PREVIEW_SECONDS, RUN_END, RUN_START, SIDES, add, clip_style,
     descent_path, dot, preview_sample, rotate, skier_pose, sub,
 )
-from skier_moves import ACROSS, SITS_AT
+from skier_moves import ACROSS, AIR, SITS_AT, flight_height
 from people_motion import BENCH_BEHIND, HANDLES, HALF, LINGER, SEAT, SHOVEL_GRIP, WALK_LENGTH, lingering
 from skier_pose import POLE_LENGTH, POLE_SHAFT, Leg, Style, axis_angle, mul, qmul, unit
 from skier_turns import ABILITIES, MANNERS, TURN_JOINT, linked_turns
@@ -214,9 +214,9 @@ class SkierAuthoringTest(unittest.TestCase):
             self.assertLess(step(pose(name, 0), pose("Queue", 0)), 1e-6, name)
         self.assertLess(step(pose("FallBack", 0), pose("Snowplough", 0)), 1e-6)
         self.assertLess(step(pose("GetUp", 1), pose("Queue", 0)), 1e-6)
-        for name in ("Jump", "Hop", "JumpBad", "FallForward", "Fall", "Stop", "FallSlide", "FallSpin", "FallTumble", "FallLoseSki", "RunsInto", "IsRunInto"):
+        for name in ("Jump", "JumpFar", "Hop", "JumpBad", "FallForward", "Fall", "Stop", "FallSlide", "FallSpin", "FallTumble", "FallLoseSki", "RunsInto", "IsRunInto"):
             self.assertLess(step(pose(name, 0), straight), 1e-6, name)
-        for name in ("Jump", "Hop", "SetOff"):
+        for name in ("Jump", "JumpFar", "Hop", "SetOff"):
             self.assertLess(step(pose(name, 1), straight), 1e-6, name)
         self.assertLess(step(pose("SetOff", 0), pose("Queue", 0)), 1e-6)
         # Wherever a skier begins to turn, stops turning or falls the game plays an eighth of these.
@@ -239,6 +239,18 @@ class SkierAuthoringTest(unittest.TestCase):
         # After a stop the game turns the skier's heading by as much and plays Queue.
         turned = skier_pose(clip_style("Queue", 0), (0, 0, 0), axis_angle((0, 1, 0), -ACROSS))
         self.assertLess(step(pose("Stop", 1), turned), 1e-6)
+
+    def test_jumps_are_low_and_as_long_as_they_are_high(self):
+        seconds = {clip.name: clip.seconds for clip in CLIPS}
+        height = {name: flight_height((on - off) * seconds[name]) for name, (off, on) in AIR.items()}
+        self.assertTrue(.20 < height["Jump"] < .40, height)
+        self.assertTrue(.40 < height["JumpFar"] < .80, height)
+        self.assertLess(height["JumpBad"], .50)
+        for name, (off, on) in AIR.items():
+            # Longest in the legs as it leaves the edge, and it gives way after the landing.
+            hips = [pose(name, phase)["Hips"][0][1] for phase in (.56 * off, off, on, on + .27 * (1 - on))]
+            self.assertGreater(hips[1], hips[0] + .10, name)
+            self.assertGreater(hips[2], hips[3] + .10, name)
 
     def test_a_scene_can_linger_and_still_ends_in_its_rest(self):
         for (name, half), (begins, ends) in LINGER.items():

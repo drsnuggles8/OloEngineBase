@@ -131,7 +131,8 @@ clip. `lingering()` gives the phase; `LiftBoarding::PassTheTime` does the same i
 | `SetOff` | `Queue` | `Straight`; backwards to run out and stand |
 | `JoinGentle`, `JoinSteep` | see above: a pose at every eighth | |
 | `Stop` | `Straight` | `Queue` turned by `-ACROSS` (1.25 rad) |
-| `Hop`, `Jump` | `Straight` | `Straight`; in the air from `TAKE_OFF` to `LANDING` the root is the skis |
+| `Hop` | `Straight` | `Straight`; the skis stay on the snow, 0.3 is the top of the bump |
+| `Jump`, `JumpFar` | `Straight` | `Straight`; between the two phases in `AIR` the root is the skis, `flight_height()` of that time above the line to the landing: 0.28 m, and 0.60 m for good skiers. Higher ones belong to a later park |
 | `Fall`, `FallForward`, `JumpBad` | `Straight` | `GetUp` |
 | `FallBack` | `Snowplough` | `GetUp` at `SITS_AT` (0.24) |
 | `GetUp` | lying | `Queue` |

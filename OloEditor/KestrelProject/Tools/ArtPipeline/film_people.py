@@ -31,8 +31,8 @@ sys.dont_write_bytecode = True
 
 import skier_motion as motion  # noqa: E402
 from people_motion import BENCH_BEHIND, HANDLES, LINGER, ROLLER_LENGTH, SEAT, SHOVEL_GRIP, SKIS_LENGTH, TABLE, WALK_LENGTH, lingering  # noqa: E402
-from skier_moves import ACROSS, LANDING, POLING_LENGTH, SITS_AT, TAKE_OFF  # noqa: E402
-from skier_pose import JOINTS, POLE_SHAFT, axis_angle, ease, skier_pose, unit  # noqa: E402
+from skier_moves import ACROSS, AIR, POLING_LENGTH, SITS_AT, flight_height  # noqa: E402
+from skier_pose import JOINTS, POLE_SHAFT, axis_angle, ease, qmul, skier_pose, unit  # noqa: E402
 from skier_turns import ABILITIES, MANNERS, TURN_JOINT  # noqa: E402
 
 NAMES = list(JOINTS)
@@ -325,6 +325,82 @@ class Lane:
     body: str = ""
     lift: object = None    # seconds -> metres above the snow
     props: tuple = ()      # (parts, seconds and joints -> 4 x 4 in the person's frame)
+    bump: object = None    # a Bump in the way; it says how high the skis are and how they are pitched
+
+
+@dataclass
+class Bump:
+    """A heap of snow across the way with its top `at` metres along, and what somebody does there at a speed."""
+    at: float
+    height: float
+    clip: str
+    speed: float
+    before: float = 3.2
+    behind: float = 2.4
+
+    def rise(self, s):
+        """How high its snow is, s metres past its top."""
+        if s < 0:
+            return self.height * (1 - math.cos(math.pi / 2 * max(1 + s / self.before, 0)))
+        return self.height * (1 + math.cos(math.pi * min(s / self.behind, 1))) / 2
+
+    def ramp(self, s):
+        """The same, but going on straight up past the edge: what skis that leave it lie on."""
+        return self.rise(s) if s < 0 or self.clip == "Hop" else self.height * (1 + s * math.pi / 2 / self.before)
+
+    def begins(self):
+        """The second its clip begins, for somebody who passes the start of the run at 0."""
+        first = .30 if self.clip == "Hop" else AIR[self.clip][0]
+        return self.at / self.speed - first * CLIPS[self.clip].seconds
+
+    def on(self, s):
+        """Height and pitch of skis that lie on it."""
+        pitch = (self.ramp(s + .9) - self.ramp(s - .9)) / 1.8
+        return max(self.ramp(s + q) - pitch * q for q in (-.9, -.45, 0, .45, .9)), math.atan(pitch)
+
+    def ride(self, along):
+        """Height, pitch, and whether the skis are in the air."""
+        s = along - self.at
+        if self.clip == "Hop":
+            return *self.on(s), False
+        off, on = AIR[self.clip]
+        seconds = (on - off) * CLIPS[self.clip].seconds
+        share = s / (self.speed * seconds)
+        if share <= 0:
+            return *self.on(s), False
+        if share >= 1:
+            return 0, 0, False
+        high, pitch = self.on(0)
+        return high * (1 - share) + 4 * flight_height(seconds) * share * (1 - share), pitch * (1 - share) ** 2, True
+
+    def heap(self, x, wide, shade):
+        rows, across = 48, 16
+        points = []
+        for i in range(rows + 1):
+            z = -self.before + (self.before + self.behind) * i / rows
+            for k in range(across + 1):
+                w = 2 * k / across - 1
+                points.append((x + w * wide / 2, self.rise(z) * (1 - max(abs(w) - .55, 0) ** 2 / .45 ** 2) - .004, z))
+        mesh = bpy.data.meshes.new("heap")
+        mesh.from_pydata([tuple(p) for p in np.array(points) @ TO_BLENDER.T], [], [(a, a + across + 1, a + across + 2, a + 1) for i in range(rows) for a in range(i * (across + 1), i * (across + 1) + across)])
+        mesh.materials.append(shade)
+        for face in mesh.polygons:
+            face.use_smooth = True
+        thing = bpy.data.objects.new("heap", mesh)
+        bpy.context.scene.collection.objects.link(thing)
+        return thing
+
+
+def again(lanes, whole):
+    """The same again every `whole` seconds, each time on fresh snow further down."""
+    for lane in lanes:
+        act, path = lane.act, lane.path
+        lane.act = lambda t, act=act: act(t % whole if t >= 0 else t)
+        lane.path = lambda t, path=path: (0, path(t % whole)[1] + AGAIN * int(t / whole), 0) if t >= 0 else path(t)
+    return lanes
+
+
+AGAIN = 500  # metres
 
 
 def still(at=(0, 0, 0), turn=0.0):
@@ -442,10 +518,11 @@ def side_by_side(scene, camera, bodies, lanes, slope, spacing, shots, fps, lane_
                 aside, along, heading = lane.path(k / fps)
                 place = np.eye(4)
                 place[:3, :3], place[:3, 3] = matrix(axis_angle((0, 1, 0), heading)), (aside, 0, along)
+                flying = lane.bump and lane.bump.ride(along % AGAIN)[2]
                 for row, edge in zip(rows, ski_edges(lane.act(k / fps), place)):
-                    row.append(edge)
+                    row.append((*edge[:2], edge[2] and not flying))
         stages.append((lane, x, moved, body, body.person(), [Track(row, shade) for row in rows if row and not lane.bare],
-                       [(stand_in(parts), where) for parts, where in lane.props]))
+                       [(stand_in(parts), where) for parts, where in lane.props], lane.bump and lane.bump.heap(x, spacing - .1, made)))
     rope, _ = snow_material("rope", dark=True)
     for i in range(1, len(lanes)):
         x = (i - len(lanes) / 2) * spacing
@@ -455,10 +532,15 @@ def side_by_side(scene, camera, bodies, lanes, slope, spacing, shots, fps, lane_
 
     def show(frame):
         t = frame / fps
-        for lane, x, moved, body, thing, tracks, props in stages:
+        for lane, x, moved, body, thing, tracks, props, heap in stages:
             aside, along, heading = lane.path(t) if lane.path else (0, 0, 0)
             place = np.eye(4)
-            place[:3, :3], place[:3, 3] = matrix(axis_angle((0, 1, 0), heading)), (x, lane.lift(t) if lane.lift else 0, 0)
+            high, pitch = lane.bump.ride(along % AGAIN)[:2] if lane.bump else (lane.lift(t) if lane.lift else 0, 0)
+            place[:3, :3], place[:3, 3] = matrix(qmul(axis_angle((0, 1, 0), heading), axis_angle((1, 0, 0), -pitch))), (x, high, 0)
+            if heap:
+                ahead = np.eye(4)
+                ahead[2, 3] = (lane.bump.at - along + AGAIN / 2) % AGAIN - AGAIN / 2
+                put(heap, world @ ahead)
             joints = lane.act(t)
             body.pose(thing, joints, world @ place)
             for prop, where in props:
@@ -574,14 +656,6 @@ def turned(angle):
     return lambda t: (0, 0, angle)
 
 
-def flight(begins, clip, height):
-    """How high the skis are during a jump clip that begins at a second."""
-    def lift(t):
-        share = ((t - begins) / CLIPS[clip].seconds - TAKE_OFF) / (LANDING - TAKE_OFF)
-        return 4 * height * share * (1 - share) if 0 < share < 1 else 0
-    return lift
-
-
 def gets_up(begins, phase=0):
     """The rows of a sequence for getting up and then standing, as long as the clip takes."""
     return ("GetUp", begins, phase, 1), ("Queue", begins + (1 - phase) * CLIPS["GetUp"].seconds, 0, None)
@@ -593,13 +667,31 @@ def film_flat(scene, camera, bodies, fps):
     return side_by_side(scene, camera, bodies, lanes, 6, 2.9, ((4.5, 22, 10), (4.5, 60, 10)), fps)
 
 
+def over(title, clip, height, speed, *then, slows=None):
+    """Down the run and over a bump, 1.9 s from the start."""
+    bump = Bump(1.9 * speed, height, clip, speed)
+    begins = bump.begins()
+    ends = begins + CLIPS[clip].seconds
+    rest = [(name, ends + after, first, last) for name, after, first, last in then] or [("Straight", ends, 0, None)]
+    landed = 1.9 + (AIR[clip][1] - AIR[clip][0]) * CLIPS[clip].seconds if clip in AIR else 0
+    return Lane(title, sequence(("Straight", -8, 0, None), (clip, begins, 0, 1), *rest), straight_on(speed, slows and (landed, slows)), bump=bump)
+
+
 def film_air(scene, camera, bodies, fps):
     def stopping(t):
         return sequence(("Straight", -9, 0, None), ("Stop", 1.6, 0, 1))(t) if t < 3.1 else then_stands(t, 3.1)
-    lanes = [Lane("Stop", stopping, straight_on(7, (1.9, 1.0))), Lane("Bump", sequence(("Straight", -8, 0, None), ("Hop", 1.6, 0, 1), ("Straight", 2.4, 0, None)), straight_on(7)),
-             Lane("Jump", sequence(("Straight", -8, 0, None), ("Jump", 1.6, 0, 1), ("Straight", 3.5, 0, None)), straight_on(9), lift=flight(1.6, "Jump", 1.0)),
-             Lane("Jump, landed badly", sequence(("Straight", -8, 0, None), ("JumpBad", 1.6, 0, 1), *gets_up(4.4)), straight_on(9, (2.8, 1.3)), lift=flight(1.6, "JumpBad", .9))]
-    return side_by_side(scene, camera, bodies, lanes, 10, 3.2, ((9.4, 50, 11),), fps)
+    up = CLIPS["GetUp"].seconds
+    lanes = [Lane("Stop", stopping, straight_on(7, (1.9, 1.0))), over("Over a bump", "Hop", .22, 7), over("Jump", "Jump", .26, 8), over("A good skier", "JumpFar", .34, 11),
+             over("Landed badly", "JumpBad", .30, 8, ("GetUp", .3, 0, 1), ("Queue", .3 + up, 0, None), slows=1.4)]
+    whole = 7.8
+    return side_by_side(scene, camera, bodies, again(lanes, whole), 10, 3.0, ((whole, 28, 11), (whole, 60, 10), (whole, 155, 14)), fps)
+
+
+def film_jump(scene, camera, bodies, fps):
+    """The two jumps close up."""
+    whole = 3.8
+    lanes = [over("Jump", "Jump", .26, 8), over("A good skier", "JumpFar", .34, 11)]
+    return side_by_side(scene, camera, bodies, again(lanes, whole), 10, 3.0, ((whole, 64, 7), (whole, 25, 8), (whole, 155, 12)), fps)
 
 
 JOINS = .3  # kJoinSeconds in GuestCrowd.cpp: seconds from riding straight to the turning pose
@@ -663,12 +755,7 @@ def film_more_falls(scene, camera, bodies, fps):
              Lane("Loses a ski", *down(5.0, 1.9, ("FallLoseSki", 0), ("StepBackIn", 0), ("Queue", 0)))]
     # The same falls three times: from the front, from the side and from behind.
     whole = 12.4
-    for lane in lanes:
-        act, path = lane.act, lane.path
-        lane.act = lambda t, act=act: act(t % whole)
-        # Each time on fresh snow, further down.
-        lane.path = lambda t, path=path: (0, path(t % whole)[1] + 500 * int(t / whole), 0) if t >= 0 else path(t)
-    return side_by_side(scene, camera, bodies, lanes, 14, 3.2, ((whole, 24, 16), (whole, 72, 14), (whole, 158, 18)), fps)
+    return side_by_side(scene, camera, bodies, again(lanes, whole), 14, 3.2, ((whole, 24, 16), (whole, 72, 14), (whole, 158, 18)), fps)
 
 
 def film_collision(scene, camera, bodies, fps):
@@ -832,7 +919,7 @@ def films(name, scene, camera, bodies, fps, models):
         ability, _, steep = name.removeprefix("close-").partition("-")
         row = [lane for lane in abilities(bool(steep)) if lane.title.lower() == ability]
         return side_by_side(scene, camera, bodies, row, 28 if steep else 11, 4.4, ((3.3, 12, 7), (3.3, 84, 6), (3.3, 168, 44 if steep else 16)), fps)  # from behind over the slope, not under it
-    groups = {"flat-and-speed": film_flat, "stop-and-jump": film_air, "falls": film_falls, "whole-run": film_run, "more-falls": film_more_falls, "collision": film_collision, "queue": film_queue, "lifts": film_lifts, "on-foot": film_foot, "walks": film_walk, "puts-skis-on": film_put_on, "at-work": film_work}
+    groups = {"flat-and-speed": film_flat, "stop-and-jump": film_air, "jumps": film_jump, "falls": film_falls, "whole-run": film_run, "more-falls": film_more_falls, "collision": film_collision, "queue": film_queue, "lifts": film_lifts, "on-foot": film_foot, "walks": film_walk, "puts-skis-on": film_put_on, "at-work": film_work}
     if name in groups:
         return groups[name](scene, camera, bodies, fps)
     if name == "hill":
