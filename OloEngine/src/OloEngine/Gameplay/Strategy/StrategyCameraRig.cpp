@@ -348,7 +348,17 @@ namespace OloEngine
 
         // The anchor keeps its place in the camera's own frame; only its distance scales.
         if (m_Anchor)
+        {
             m_Eye = EyeFor(AxesOf(yaw, pitch), *m_Anchor, ToCamera(AxesOf(m_Yaw, m_Pitch), m_Eye, *m_Anchor) * std::exp(zoom));
+            if (m_Held == StrategyCameraGesture::Grab)
+            {
+                // Keep a grabbed camera on or above the Grounded() cone around its anchor so
+                // lowering the pitch while zooming in cannot drop the eye to or below the anchor.
+                const glm::dvec3 offset = *m_Anchor - m_Eye;
+                if (const f64 length = glm::length(offset); length > kSettled)
+                    m_Eye = *m_Anchor - Grounded(offset / length) * length;
+            }
+        }
         m_Yaw = yaw;
         m_Pitch = pitch;
         m_Distance *= std::exp(zoom);
@@ -385,10 +395,13 @@ namespace OloEngine
         if (grabbing)
         {
             // At the same height, to where the pointer's ray meets the ground that was grabbed.
-            const glm::dvec3 ray = Grounded(PointerRay(intent.Pointer, lens));
-            const f64 reach = std::clamp((m_Anchor->y - m_Eye.y) / ray.y, 0.0, std::max(kFarthestGrab * m_Distance, m_GrabDistance));
-            const glm::dvec3 eye = *m_Anchor - ray * reach;
-            move = { eye.x - m_Eye.x, eye.z - m_Eye.z };
+            if (m_Eye.y > m_Anchor->y)
+            {
+                const glm::dvec3 ray = Grounded(PointerRay(intent.Pointer, lens));
+                const f64 reach = std::clamp((m_Anchor->y - m_Eye.y) / ray.y, 0.0, std::max(kFarthestGrab * m_Distance, m_GrabDistance));
+                const glm::dvec3 eye = *m_Anchor - ray * reach;
+                move = { eye.x - m_Eye.x, eye.z - m_Eye.z };
+            }
             const glm::dvec2 now = glm::dvec2(glm::dot(move, right), glm::dot(move, forward)) / (m_Distance * dt);
             m_GrabVelocity += (now - m_GrabVelocity) * -std::expm1(-dt / 0.05);
         }

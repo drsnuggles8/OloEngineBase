@@ -502,6 +502,42 @@ namespace OloEngine::Tests
         }
     }
 
+    TEST(StrategyCameraRig, GrabbingNearTheTopWhileZoomingInNeverJumps)
+    {
+        const auto world = WorldOf(&Flat);
+        constexpr f32 dt = 1.0f / 60.0f;
+        // Tilt down at distance (m_Tilt < 0), then grab near the top of the screen and zoom in:
+        // lowering the pitch along PitchAt must never drop the eye below the anchor or teleport it.
+        auto rig = RigAt(&Flat, 2'000.0f, glm::radians(25.8f));
+        (void)rig.Step(dt, { .Gesture = StrategyCameraGesture::Turn, .Turn = { 0.0f, -0.001f } }, {}, world);
+        for (u32 i = 0; i < 30; ++i)
+            (void)rig.Step(dt, {}, {}, world);
+
+        constexpr glm::vec2 top{ 0.5f, 0.05f };
+        (void)rig.Step(dt, { .Pointer = top, .Gesture = StrategyCameraGesture::Grab }, {}, world);
+        ASSERT_TRUE(rig.GetAnchor());
+        const glm::vec3 anchor = *rig.GetAnchor();
+        for (u32 i = 0; i < 180; ++i)
+        {
+            const auto before = rig.GetPose().Position;
+            const f32 wheel = i % 3 == 0 ? -0.22f : 0.0f;
+            (void)rig.Step(dt, { .Pointer = top, .Gesture = StrategyCameraGesture::Grab, .WheelZoom = wheel }, {}, world);
+            const auto& now = rig.GetPose().Position;
+            ASSERT_TRUE(std::isfinite(now.x) && std::isfinite(now.y) && std::isfinite(now.z));
+            EXPECT_GT(now.y, anchor.y) << "frame " << i;
+            EXPECT_LT(glm::length(now - before), 0.3f * std::max(rig.GetDistance(), 20.0f)) << "frame " << i;
+        }
+        EXPECT_LT(rig.GetDistance(), 250.0f);
+
+        // Releasing the grab must not fling the camera from a spurious grab velocity.
+        for (u32 i = 0; i < 20; ++i)
+        {
+            const auto before = rig.GetPose().Position;
+            (void)rig.Step(dt, { .Pointer = top }, {}, world);
+            EXPECT_LT(glm::length(rig.GetPose().Position - before), 0.1f * std::max(rig.GetDistance(), 20.0f)) << "release frame " << i;
+        }
+    }
+
     // ---- What the hands mean --------------------------------------------------------------
 
     namespace
