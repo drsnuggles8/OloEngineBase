@@ -4939,6 +4939,9 @@ namespace OloEngine
         {
             if (this != &other)
             {
+                // Undoing a field the layer rules do not read keeps the paint over them.
+                const bool keepPaint = m_Material && m_Material == other.m_Material && m_Material->IsHandPainted() &&
+                                       !m_AutoSplatNeedsRebuild && GeneratesSameSplatmap(other);
                 m_HeightmapPath = other.m_HeightmapPath;
                 m_WorldSizeX = other.m_WorldSizeX;
                 m_WorldSizeZ = other.m_WorldSizeZ;
@@ -4999,7 +5002,7 @@ namespace OloEngine
                 }
                 m_VirtualTexture = nullptr;
                 m_NeedsRebuild = true;
-                m_AutoSplatNeedsRebuild = true;
+                m_AutoSplatNeedsRebuild = !keepPaint;
                 m_RuntimeCollisionBodyToken = 0;
             }
             return *this;

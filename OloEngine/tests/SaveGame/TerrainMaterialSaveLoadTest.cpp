@@ -154,4 +154,20 @@ namespace OloEngine::Tests
         EXPECT_NE(playedTerrain(play).m_Material.Raw(), edited.m_Material.Raw());
         EXPECT_TRUE(playedTerrain(play).m_AutoSplatNeedsRebuild);
     }
+
+    // The inspector's undo assigns the whole component back.
+    TEST(TerrainMaterialSaveLoad, AnUndoneTerrainEditKeepsThePaintUnlessTheRulesReadIt)
+    {
+        auto scene = Scene::Create();
+        auto& terrain = AddPaintedAutoGround(*scene);
+        const TerrainComponent snapshot = terrain;
+
+        terrain.m_MorphRegion = 0.5f;
+        terrain = snapshot;
+        EXPECT_FALSE(terrain.m_AutoSplatNeedsRebuild) << "undoing an unrelated field paints the rules over the strokes";
+
+        terrain.m_HeightScale *= 2.0f;
+        terrain = snapshot;
+        EXPECT_TRUE(terrain.m_AutoSplatNeedsRebuild);
+    }
 } // namespace OloEngine::Tests
