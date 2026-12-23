@@ -121,6 +121,17 @@ olo_add_game_module(Kestrel
         Kestrel/Research/KestrelResearch.cpp
         Kestrel/Research/KestrelResearch.h
         Kestrel/Research/KestrelResearchComponent.h
+        Kestrel/Signs/KestrelSignEditsComponent.h
+        Kestrel/Signs/PisteSigns.cpp
+        Kestrel/Signs/PisteSigns.h
+        Kestrel/Signs/SignEdits.cpp
+        Kestrel/Signs/SignEdits.h
+        Kestrel/Signs/SignLayout.cpp
+        Kestrel/Signs/SignLayout.h
+        Kestrel/Signs/SignLettering.cpp
+        Kestrel/Signs/SignLettering.h
+        Kestrel/Signs/SignModels.cpp
+        Kestrel/Signs/SignModels.h
         Kestrel/Simulation/KestrelBusinessAudit.cpp
         Kestrel/Simulation/KestrelBusinessAudit.h
         Kestrel/Simulation/KestrelFixture.cpp
@@ -181,6 +192,8 @@ olo_add_game_module(Kestrel
         Tests/KestrelTestSupport.h
         Tests/KestrelModuleRegistrationTest.cpp
         Tests/SkierAnimationTest.cpp
+        Tests/PisteSignsTest.cpp
+        Tests/PisteSignsVisualEvidenceTest.cpp
         Tests/KestrelOverlaysTest.cpp
         Tests/WinterLookTest.cpp
         Tests/WinterLookVisualEvidenceTest.cpp

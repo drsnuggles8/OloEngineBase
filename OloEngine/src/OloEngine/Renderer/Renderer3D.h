@@ -911,8 +911,9 @@ namespace OloEngine
         // Used by Scene's InstancedMeshComponent loop to plumb authored
         // per-instance tints + free-float data end-to-end. When supplied,
         // drawLinks names one GPU Scene record per source before culling.
+        // frustumCull false draws every instance, on the CPU and the GPU route.
         static CommandPacket* DrawMeshInstanced(const Ref<Mesh>& mesh, std::span<const InstanceData> instances, const Material& material, bool isStatic = true, u64 ownerKey = 0,
-                                                std::span<const u32> drawLinks = {});
+                                                std::span<const u32> drawLinks = {}, bool frustumCull = true);
         static bool SubmitCrowdTiers(const std::array<Ref<Mesh>, 3>& meshes, const Material& material,
                                      u32 memberCount, const CrowdCull& cull);
         static std::span<const InstanceData> CommitCrowdRaster(u64 owner, std::span<const InstanceData> placements,
@@ -2878,7 +2879,7 @@ namespace OloEngine
         static CommandPacket* BuildDrawMeshInstancedPacket(const Ref<Mesh>& mesh, std::span<const InstanceData> instances,
                                                            const Material& material, bool isStatic,
                                                            bool& outOverlayRoute, TArray64<u32>& visibleIndices,
-                                                           std::span<const u32> drawLinks);
+                                                           std::span<const u32> drawLinks, bool frustumCull);
 
         // Submission spans can point into temporary placement arrays. Own the
         // inputs until EndScene commits the links for this view.

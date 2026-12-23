@@ -18820,6 +18820,7 @@ namespace OloEngine
             auto view = m_Registry.view<InstancedMeshComponent>();
             // Reuse one list across owners and submeshes.
             TArray<u32> drawLinks;
+            TArray<InstanceData> nearInstances; // an owner's, when CullDistance leaves some out
             for (auto entity : view)
             {
                 auto& imc = view.get<InstancedMeshComponent>(entity);
@@ -18842,8 +18843,7 @@ namespace OloEngine
                 }
 
                 const InstanceData* instData = resolved.data();
-                const sizet totalCount = resolved.size();
-                const sizet assetCount = totalCount - inlineCount;
+                sizet totalCount = resolved.size();
 
                 // An instance colour tints the base colour with its rgb; its
                 // alpha is not applied (issue #1691, InstanceData.h). Say so
@@ -18914,6 +18914,18 @@ namespace OloEngine
                 // whether to run at all, and clearing it is just another state
                 // the fill has to converge on.
                 ReconcileInstancedLightmapRegions(entity, imc, inlineCount, totalCount);
+
+                // After the lightmap lanes, which every instance keeps whether it is near or not.
+                const auto nearby = InstancedMeshComponent::WithinCullDistance(resolved, Renderer3D::GetCullViewPosition(), imc.CullDistance,
+                                                                               nearInstances, inlineCount);
+                if (nearby.empty())
+                {
+                    if (crowd && m_Registry.all_of<MeshComponent, SkeletonComponent, AnimationStateComponent>(entity))
+                        crowdOwners.insert(entity);
+                    continue;
+                }
+                instData = nearby.data();
+                totalCount = nearby.size();
 
                 // One decision for the draw AND the canonical material record
                 // (issue #992): the instanced path never consults the imported
@@ -19013,7 +19025,7 @@ namespace OloEngine
                         auto* packet = Renderer3D::DrawMeshInstanced(
                             submesh,
                             std::span<const InstanceData>(instData, totalCount),
-                            material, true, ownerKey, { drawLinks.GetData(), static_cast<sizet>(drawLinks.Num()) });
+                            material, true, ownerKey, { drawLinks.GetData(), static_cast<sizet>(drawLinks.Num()) }, imc.FrustumCullPerInstance);
                         if (packet)
                             Renderer3D::SubmitPacket(packet);
 

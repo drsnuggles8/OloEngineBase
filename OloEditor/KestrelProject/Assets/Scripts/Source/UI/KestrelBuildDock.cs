@@ -17,6 +17,7 @@ namespace Kestrel.UI
     public sealed class KestrelBuildDock : Entity
     {
         private const int MenuRows = 6;
+        private const string SignsRow = "kestrel.signs"; // a tool, not a content ID
         private const int LegendRows = 7;
         // Characters per line of the legend's notes: the text widget does not wrap.
         private const int NoteColumns = 62;
@@ -219,7 +220,10 @@ namespace Kestrel.UI
                     SetMenuOpen(false);
                 else if (m_Tab == BuildMenuTab.Pistes)
                 {
-                    m_BuildMode?.SelectTrail();
+                    if (m_Shown[row].Id == SignsRow)
+                        m_BuildMode?.SelectSigns();
+                    else
+                        m_BuildMode?.SelectTrail();
                     SetMenuOpen(false);
                 }
                 else if (m_Tab == BuildMenuTab.Buildings)
@@ -343,7 +347,9 @@ namespace Kestrel.UI
                     return BuildMenuModel.Buildings(catalog, m_Resort.Money);
                 case BuildMenuTab.Pistes:
                     return new[] { new BuildMenuRow("kestrel.work.trail", "Draw a piste", "T", m_BuildMode != null,
-                        m_BuildMode?.DrawingTrail == true, "Click the top station, then down the mountain, then the bottom station.") };
+                        m_BuildMode?.DrawingTrail == true, "Click the top station, then down the mountain, then the bottom station."),
+                        new BuildMenuRow(SignsRow, "Move or remove signs", "", m_BuildMode != null,
+                        m_BuildMode?.MovingSigns == true, "The game puts up every sign by itself.") };
                 case BuildMenuTab.Lifts:
                     if (m_LiftRevision != GameContent.Revision)
                     {

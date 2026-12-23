@@ -26,13 +26,18 @@ A part that the game writes on lists its fields in the spec, in the part's own s
 | `Position` | the field's middle, on the painted surface |
 | `Normal`, `Right` | the way the surface faces, and the way its text runs |
 | `Size` | width and height in metres; the text has to stay inside |
+| `Bow` | how far the surface falls back behind its middle inside the field, in metres; left out for a flat one |
 | `Ink` | the text's colour, sRGB |
 | `Align` | `Centre` |
 
-The text has to be drawn **into the surface** (its material, or a decal), not on a sheet laid on it: a few millimetres
-are less than the depth buffer can tell apart far from the world's origin, and the board would hide the text ([the
-rule](../../../../docs/content/asset-quality-standard.md#ground-and-snow)). The painted boards show the size letters
-should have: capitals 40 % of the board's height.
+The text has to be drawn **into the surface**, not on a sheet laid on it: a few millimetres are less than the depth
+buffer can tell apart far from the world's origin, and the board would hide the text ([the
+rule](../../../../docs/content/asset-quality-standard.md#ground-and-snow)). So the game cuts each field out of the
+painted face and draws the piece it cut out with the same part of TrimBoards and the letters on it, from an atlas it
+paints when a name changes (`Source/Kestrel/Signs/SignModels.h`). The fields are repeated there; a test compares them
+with the spec. What a new board needs for that: the painted face under each field is flat, or bends by no more than its
+`Bow`; its texture coordinates are an even map of the field; and all blank models use one sheet. Capitals are 40 % of the board's height, as on the
+painted boards.
 
 Each `…Snow` part is the same thing after a snowfall. The game does not switch to it yet.
 

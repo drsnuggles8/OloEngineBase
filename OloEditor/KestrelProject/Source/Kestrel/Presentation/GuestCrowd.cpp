@@ -51,6 +51,7 @@ namespace Kestrel::GuestCrowd
     {
         ProxyWorld World;
         PisteMarks::World Marks;
+        Signs::World Signposts;
         std::array<BodyClips, kMaxBodies> Clips{};
         std::array<OloEngine::UUID, kMaxBodies> Owners{}; // as many as there are bodies
         Frame Scratch;
@@ -1943,6 +1944,7 @@ namespace Kestrel::GuestCrowd
 
         LiftVisuals::Present(scene, state.World.Cableways, displayed, loadModels);
         PisteMarks::Present(scene, state.Marks, loadModels);
+        Signs::Present(scene, state.Signposts, loadModels);
         if (!state.Created)
             return;
         Refresh(scene, state.World);
@@ -1987,6 +1989,12 @@ namespace Kestrel::GuestCrowd
         if (roots.begin() == roots.end())
             return nullptr;
         return &roots.get<CrowdState>(*roots.begin()).World.Cableways;
+    }
+
+    const Signs::World* SignFrame(const Scene& scene)
+    {
+        const auto roots = scene.GetAllEntitiesWith<CrowdState>();
+        return roots.begin() == roots.end() ? nullptr : &roots.get<CrowdState>(*roots.begin()).Signposts;
     }
 
     const PisteMarks::World* MarkFrame(const Scene& scene)

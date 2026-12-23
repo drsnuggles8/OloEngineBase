@@ -83,6 +83,10 @@ to be, with three reference assets and the budgets' reasons, in the
    ski school, Gasthof, church and farmhouses there under snow. `KestrelSlopesInGame.*` takes
    terrace, signs, groomer and snow gun with the cameras of their Blender pictures, or with
    `OLO_KESTREL_INGAME_SCENE=rope_tow`, `t_bar`, `single_chair` or `double_chair` that lift with its station models. The PNGs go to `OloEditor/assets/tests/visual/ingame/`.
+   The markers, signposts and ropes that the game places and writes on:
+   `Kestrel-Tests --gtest_filter=KestrelPisteSignsEvidence.*` with `OLO_KESTREL_SIGNS=vulkan` or `gl`, into
+   `OloEditor/assets/tests/visual/signs/`. `OLO_KESTREL_SIGNS_COST=1` measures a
+   thousand markers and 60 signposts instead, with and without all work for signs.
 5. Register the new models and library maps; a new file's handle comes from its path, so two branches give it the same one.
    Git cannot merge the registry: take one side and join the other with `--merge`.
 

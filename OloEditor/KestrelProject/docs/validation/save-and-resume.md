@@ -28,7 +28,7 @@ The world's content IDs and fingerprint travel in the engine's `GameContent` blo
 
 ## The KESTREL save version
 
-`Kestrel::kSaveVersion` (`KestrelModule.h`, now 13) is the version of all those blocks together. A PR changing, adding or removing blocks normally bumps it once. The owner requested a second bump in [the #1737 history review](https://github.com/drsnuggles8/OloEngineBase/pull/2029#discussion_r4903585161) so the earlier snowpack prototype is refused. The table in `KestrelSaveResume.EveryBlockVersionChangeBumpsTheKestrelSaveVersion` pins every block's version and fails until the bump is made.
+`Kestrel::kSaveVersion` (`KestrelModule.h`, now 14) is the version of all those blocks together. A PR changing, adding or removing blocks normally bumps it once. The owner requested a second bump in [the #1737 history review](https://github.com/drsnuggles8/OloEngineBase/pull/2029#discussion_r4903585161) so the earlier snowpack prototype is refused. The table in `KestrelSaveResume.EveryBlockVersionChangeBumpsTheKestrelSaveVersion` pins every block's version and fails until the bump is made.
 
 | KESTREL save version | Change |
 |---|---|
@@ -45,6 +45,7 @@ The world's content IDs and fingerprint travel in the engine's `GameContent` blo
 | 11 | Construction block 8 excludes the test state for pistes (#2068) |
 | 12 | Snowpack block 3 adds snow service orders, water and shift reports (#1738) |
 | 13 | Economy block 2 adds the map's market size, the day pass price today's visitors were asked and the business day log (#1866) |
+| 14 | Signs block 1 holds the signs the player moved or removed (#2186) |
 
 The save records the module's name and save version twice:
 - **in the file header,** with a hash of the content the world is pinned to: so the load list marks an incompatible save, with the reason, without reading its payload, and a save about to overwrite such a file keeps a copy;

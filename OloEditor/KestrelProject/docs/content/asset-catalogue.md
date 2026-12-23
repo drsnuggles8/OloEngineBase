@@ -109,9 +109,9 @@ It is what makes a slope read as a piste rather than a white field. The game pla
 
 | Asset | Basis | From | Prio | Needed by | Count | Distance | Variants | Animation | Source | Budget | Effort | State |
 |---|---|---:|---|---|---:|---|---|---|---|---:|---|---|
-| Piste marker (disc on a pole: blue, red, black) | [named pistes](../gameplay/piste-network.md#building-a-named-trail), `PisteRules.olocontent` | 1950 | P0 | CP3 | 300–1,000 | station | 3 colours, snowed | none | kit | 450; snow 900 | S | **made**; also blank, for the names the game writes (#2186) |
+| Piste marker (disc on a pole: blue, red, black) | [named pistes](../gameplay/piste-network.md#building-a-named-trail), `PisteRules.olocontent` | 1950 | P0 | CP3 | 300–1,000 | station | 3 colours, snowed | none | kit | 450; snow 900 | S | **made**; the game places the blank ones and writes on them ([rules](../gameplay/piste-network.md#signs)) |
 | Bamboo edge pole | same | 1950 | P1 | CP3 | 1,000–3,000 | station | — | sway | kit | 60 | S | **made**, red and blue |
-| Signpost with arrow boards | same | 1950 | P0 | CP3 | 20–60 | close | text per piste, snow | none | kit | 900; a blank board 230 | S | **made**: junction, to the lift, way off; pole and blank boards for the game's own names (#2186) |
+| Signpost with arrow boards | same | 1950 | P0 | CP3 | 20–60 | close | text per piste, snow | none | kit | 900; a blank board 230 | S | **made**: junction, to the lift, way off; pole and blank boards, which the game places and writes on ([rules](../gameplay/piste-network.md#signs)) |
 | Closed-run rope and board | [AUD-24](../gameplay/snow-and-weather.md#aud-24); #1739 | 1950 | P1 | CP4 | 5–30 | close | — | rope sags | kit | 1,800 | S | **made**, with snow |
 | Avalanche warning board and flag | #1739, #1857 | 1950 | P1 | CP4 | 5–20 | close | danger levels | flag | kit | 1,500 | S | **made**, three dangers, with snow |
 | Snow fence (slatted, on the ridges) | wind-blown snow, approved 2026-12-22 | 1950 | P1 | CP5 | 50–300 m | slope | half buried | none | kit | 800 per 3 m; drift 2,700 | S | **made**, bare and drifted in |

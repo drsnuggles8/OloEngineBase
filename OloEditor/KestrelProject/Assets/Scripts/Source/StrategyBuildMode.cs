@@ -44,6 +44,7 @@ namespace Kestrel
         // The construction command in flight; its outcome is the status line's message.
         private readonly BuildRequest m_Request = new BuildRequest();
         private readonly TrailTool m_Trail = new TrailTool();
+        private readonly SignTool m_Signs = new SignTool();
         // A hint from the build mode itself ("Select a building ..."), shown instead of the outcome.
         private string m_Hint;
         // The placed building the request in flight concerns, or 0.
@@ -66,7 +67,7 @@ namespace Kestrel
         private KestrelHud m_Hud;
 
         /// <summary>True when a map click places a building, lift or trail point.</summary>
-        public bool IsToolActive => m_Catalog.Selected >= 0 || m_Trail.Active || m_Lifts.IsActive;
+        public bool IsToolActive => m_Catalog.Selected >= 0 || m_Trail.Active || m_Lifts.IsActive || m_Signs.Active;
         private bool m_NameInputAtStart;
         // The HUD may poll either side of our update. Keep ownership on
         // the closing tick even after Enter or Escape clears the field.
@@ -77,6 +78,7 @@ namespace Kestrel
         /// place it belongs to: null for the pointer.</summary>
         internal string TrailCard => m_Trail.Active && !m_Trail.Naming ? m_Trail.Card : null;
         internal Vector3? TrailCardPlace => m_Trail.CardPlace;
+        internal bool MovingSigns => m_Signs.Active;
 
         internal bool SelectBuiltRoute(ulong id)
         {
@@ -86,6 +88,7 @@ namespace Kestrel
             m_Trail.Cancel();
             HideGhost();
             m_Lifts.Cancel();
+            m_Signs.Cancel();
             m_Hud.SelectConstruction(id);
             return true;
         }
@@ -126,6 +129,7 @@ namespace Kestrel
                     }
                     m_Catalog.Cancel();
                     m_Lifts.Cancel();
+                    m_Signs.Cancel();
                     HideGhost();
                     m_Hint = null;
                     m_RequestSubject = id;
@@ -143,7 +147,23 @@ namespace Kestrel
             HideGhost();
             m_Hud?.SelectConstruction(0);
             m_Lifts.Cancel();
+            m_Signs.Cancel();
             m_Trail.Start();
+            m_Hint = null;
+            m_RequestSubject = 0;
+        }
+
+        // The build menu's row for moving and removing the slopes' signs.
+        internal void SelectSigns()
+        {
+            if (m_Request.IsPending)
+                return;
+            m_Catalog.Cancel();
+            HideGhost();
+            m_Hud?.SelectConstruction(0);
+            m_Trail.Cancel();
+            m_Lifts.Cancel();
+            m_Signs.Start();
             m_Hint = null;
             m_RequestSubject = 0;
         }
@@ -176,6 +196,7 @@ namespace Kestrel
                 return false;
             m_Trail.Cancel();
             m_Lifts.Cancel();
+            m_Signs.Cancel();
             // A hint about choosing a tool no longer applies once one is chosen.
             m_Hint = null;
             return true;
@@ -188,6 +209,7 @@ namespace Kestrel
             if (!m_Lifts.Select(definitionId))
                 return false;
             m_Trail.Cancel();
+            m_Signs.Cancel();
             m_Catalog.Cancel();
             m_Hint = null;
             return true;
@@ -354,7 +376,7 @@ namespace Kestrel
         {
             if (!IsPointerOverLine(cursor, viewport))
                 return null;
-            string keys = (m_Trail.Active ? HudTooltips.Piste : m_Lifts.IsActive ? HudTooltips.Lift : HudTooltips.Building).Text;
+            string keys = (m_Trail.Active ? HudTooltips.Piste : m_Lifts.IsActive ? HudTooltips.Lift : m_Signs.Active ? HudTooltips.Signs : HudTooltips.Building).Text;
             return m_LineInfo.Length > 0 ? $"{m_LineInfo}\n{keys}" : keys;
         }
 
@@ -364,6 +386,7 @@ namespace Kestrel
             m_Trail.Cancel();
             m_Catalog.Cancel();
             m_Lifts.Cancel();
+            m_Signs.Cancel();
             HideGhost();
         }
 
@@ -436,6 +459,17 @@ namespace Kestrel
                 if (m_Trail.SubmittedSubject is ulong subject)
                     TrackSubject(subject);
             }
+            else if (m_Signs.Active)
+            {
+                HideGhost();
+                Vector3? ground = null;
+                var uv = new Vector2(cursor.X / viewport.X, 1 - cursor.Y / viewport.Y);
+                if (overWorld && Camera.RenderedScreenToWorldRay(uv, out Vector3 origin, out Vector3 direction) &&
+                    TryTerrainRay(origin, direction, 40000, out RaycastHit terrain))
+                    ground = terrain.Position + ConstructionCommands.WorldOrigin;
+                m_ClickRefused = !ground.HasValue;
+                detail = m_Signs.Update(ground, confirm, overViewport, m_Request);
+            }
             else if (m_Lifts.IsActive)
             {
                 HideGhost();
@@ -504,12 +538,14 @@ namespace Kestrel
                     m_Trail.Cancel();
                     m_Catalog.PressKey(key);
                     m_Lifts.Cancel();
+                    m_Signs.Cancel();
                 }
             }
             if ((pressed & LiftBit) != 0)
             {
                 m_Trail.Cancel();
                 m_Catalog.Cancel();
+                m_Signs.Cancel();
                 Hint(m_Lifts.Cycle());
             }
             // The same bracket keys edit a piste's width. Keep that edit
@@ -524,7 +560,13 @@ namespace Kestrel
                     m_Lifts.RaiseClearance(-1);
             }
             if ((pressed & EscapeBit) != 0)
-                CancelTools();
+            {
+                // The sign in hand goes back first.
+                if (m_Signs.Active)
+                    m_Signs.StepBack();
+                else
+                    CancelTools();
+            }
             if (m_Request.IsPending)
                 return;
             ulong selected = m_Hud?.SelectedBuildingId ?? 0;
