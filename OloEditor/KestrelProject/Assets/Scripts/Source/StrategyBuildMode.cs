@@ -610,18 +610,11 @@ namespace Kestrel
             if (overWorld && Camera.RenderedScreenToWorldRay(uv, out Vector3 origin, out Vector3 direction) &&
                 TryTerrainRay(origin, direction, 40000, out RaycastHit terrain))
                 hit = terrain.Position + worldOrigin;
-            bool outside = false;
-            if (m_Valley && m_Lifts.NeedsBottom && hit.HasValue)
-            {
-                float dx = hit.Value.X - m_Base.X, dz = hit.Value.Z - m_Base.Y;
-                outside = dx * dx + dz * dz > m_AccessRadius * m_AccessRadius;
-            }
             bool shift = Input.IsKeyDown(KeyCode.LeftShift) || Input.IsKeyDown(KeyCode.RightShift);
             string status = m_Lifts.Update(hit, worldOrigin, confirm, shift, m_Request.IsPending, out CommandReceipt? receipt, out string completion);
             if (receipt.HasValue)
                 Track(receipt.Value, completion);
-            // A line outside the base can still be a transfer lift.
-            return outside ? "Outside the blue posts   |   No direct guest access here" : status;
+            return status;
         }
 
         private void ShowGhost(Vector3 center, Vector3 buildingSize, bool valid)
