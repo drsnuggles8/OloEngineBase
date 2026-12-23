@@ -1308,7 +1308,7 @@ def clock_face(rng, height, width) -> Surface:
         ux, uy, tx, ty = math.sin(turn), -math.cos(turn), math.cos(turn), math.sin(turn)
         draw.polygon([(c + (ux * r + tx * a) * c, c + (uy * r + ty * a) * c) for a, r in ((-wide * 0.6, -0.14), (-wide, reach * 0.55), (0, reach), (wide, reach * 0.55), (wide * 0.6, -0.14))], fill=(206, 164, 78))
     ring(0.055, (206, 164, 78))
-    s = blank(height, width, (1, 1, 1), 0.42)
+    s = blank(height, width, (1, 1, 1), 0.86)  # matt, or a low sun turns the dial into a mirror
     s.color = np.asarray(image.resize((width, height), Image.Resampling.BOX), np.float32) / 255
     return aged(s, rng, 0.7)
 

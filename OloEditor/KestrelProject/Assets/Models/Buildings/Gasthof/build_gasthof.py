@@ -172,7 +172,7 @@ def street(b, rng, snow):
             long = rng.uniform(0.85, 1.45)
             long = high - x if high - x - long < 0.5 else long
             top = 0.085 + rng.uniform(-0.008, 0.008)
-            village.tread(b, x + 0.005, x + long - 0.005, 0.04, 1.22 + rng.uniform(-0.03, 0.03), top, 0.18, x, worn=0.005)
+            village.tread(b, x + 0.005, x + long - 0.005, 0.04, 1.22 + rng.uniform(-0.03, 0.03), top, 0.34, x, worn=0.005)
             x += long
         b.box(((low + high) / 2, (-0.06 - kit.FOUNDATION) / 2, 0.61), (high - low - 0.06, -0.06 + kit.FOUNDATION, 1.04), "RubbleStone")
     if snow:
@@ -254,10 +254,10 @@ def entrance(b, rng):
             village.scroll(b, (m + 0.42 * c, spring + 0.02 + 0.42 * s, z), math.degrees(a) + way * 24, 0.155, way, 0.0065, iron, coils=1.25, plane="xy", fine=10)
     b.box((m, spring - 0.05, d + 0.045), (x1 - x0, 0.12, 0.12), "TrimTimber:hewn", bevel=0.012)
     village.nailed_door(b, x0 + 0.02, y0, x1 - x0 - 0.04, spring - 0.11 - y0, rng, reveal=0.20)
-    village.tread(b, x0 - 0.05, x1 + 0.05, -0.26, 0.10, BASE + 0.030, 0.12, 1.0, worn=0.020)  # the threshold
+    village.tread(b, x0 - 0.05, x1 + 0.05, -0.26, 0.10, BASE + 0.030, 0.26, 1.0, worn=0.020)  # the threshold
     for top, near, far, cuts in ((BASE - 0.010, 0.02, 0.52, (-1.45, 0.38, 1.45)), (BASE - 0.158, 0.02, 0.98, (-1.66, -0.55, 0.72, 1.66))):
         for k, (a, c) in enumerate(zip(cuts, cuts[1:])):
-            village.tread(b, m + a + 0.004, m + c - 0.004, near, far, top + rng.uniform(-0.004, 0.004), 0.17, 3.0 * top + k, worn=0.016 if a < 0 < c else 0.007)
+            village.tread(b, m + a + 0.004, m + c - 0.004, near, far, top + rng.uniform(-0.004, 0.004), 0.17 if far < 0.7 else 0.40, 3.0 * top + k, worn=0.016 if a < 0 < c else 0.007)
         b.box((m, (top - 0.13 - kit.FOUNDATION) / 2, (near + far) / 2 - 0.03), (cuts[-1] - cuts[0] - 0.05, top - 0.13 + kit.FOUNDATION, far - near - 0.10), "RubbleStone")
     for side, at in ((1, x0 + 0.035), (-1, x1 - 0.035)):
         for y in (y0 + 0.135, spring - 0.225):

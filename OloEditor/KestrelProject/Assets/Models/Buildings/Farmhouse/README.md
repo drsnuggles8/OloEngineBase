@@ -1,6 +1,6 @@
 # KESTREL farmhouses
 
-Three farms for the valley, so that a village is not one house repeated. Each stays under 26,000 triangles with its
+Three farms for the valley, so that a village is not one house repeated. Each stays under 27,000 triangles with its
 snow. The pivot is at the middle of the footprint at ground level and +Z the front.
 
 - `FarmhouseLog`: dark logs on a stone base, 8.2 × 7.6 m, 7.7 m high.
