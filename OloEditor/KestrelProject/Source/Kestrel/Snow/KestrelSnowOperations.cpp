@@ -361,33 +361,42 @@ namespace Kestrel::Snow
                 op.Result = Outcome::Packed;
         }
 
-        // The crew's evening on a toboggan run, after its bed is packed (#2185): walls and waves
-        // are shaped again with shovels, so it goes by the hour and not by the machine.
-        void Mend(Scene& scene, const CalendarDate& date, const Record& run, Operation& op, Shift& shift)
+        // The crew's evening on a toboggan run (#2185): its walls and waves first, shaped again with
+        // shovels, so by the hour and not by the machine; then its bed with what is left of the
+        // shift. Units are the walls and waves mended.
+        void Mend(Scene& scene, Field& field, const MicroclimateGrid& terrain, const CalendarDate& date, const Record& run, Operation& op, Shift& shift)
         {
-            const i32 packed = std::exchange(op.Units, 0);
             auto* guests = const_cast<KestrelGuestsComponent*>(Guests::Find(std::as_const(scene)));
-            if (op.Result == Outcome::Closed || op.Result == Outcome::Natural || op.Result == Outcome::Locked || op.Result == Outcome::NoFunds || !guests)
-                return;
-            auto& state = FunRuns::Touch(*guests, run);
-            const u32 worn = FunRuns::PiecesToMend(state, run.Run);
-            if (op.Result == Outcome::NoSnow && packed == 0 && worn == 0)
-                return;
-            constexpr i64 kPerHour = FunRuns::Tuning::kPiecesPerHour;
-            const i64 affordable = shift.Remaining * kPerHour / shift.Gear.CellsPerHour;
-            const auto pieces = static_cast<u32>(std::min<i64>(worn, affordable));
-            const i64 cells = (static_cast<i64>(pieces) * shift.Gear.CellsPerHour + kPerHour - 1) / kPerHour;
-            const i64 cost = cells * shift.Gear.CostPerCell;
-            if (cost > 0 && !Pay(scene, date, Ledger::ExpenseCategory::Grooming, cost))
+            u32 worn = 0, done = 0;
+            i64 cost = 0;
+            bool funds = true;
+            if (guests && Open(run) && op.Order != Priority::Natural && shift.Gear.CellsPerHour > 0)
             {
-                op.Result = Outcome::NoFunds;
-                return;
+                auto& state = FunRuns::Touch(*guests, run);
+                worn = FunRuns::PiecesToMend(state, run.Run);
+                constexpr i64 kPerHour = FunRuns::Tuning::kPiecesPerHour;
+                const auto pieces = static_cast<u32>(std::min<i64>(worn, shift.Remaining * kPerHour / shift.Gear.CellsPerHour));
+                const i64 cells = (static_cast<i64>(pieces) * shift.Gear.CellsPerHour + kPerHour - 1) / kPerHour;
+                cost = cells * shift.Gear.CostPerCell;
+                funds = cost == 0 || Pay(scene, date, Ledger::ExpenseCategory::Grooming, cost);
+                if (funds && pieces > 0)
+                {
+                    done = FunRuns::Mend(state, run.Run, pieces).Done;
+                    shift.Remaining -= cells;
+                    ++guests->Revision;
+                }
+                else
+                    cost = 0;
             }
-            op.Units = static_cast<i32>(FunRuns::Mend(state, run.Run, pieces).Done);
+            Pass(scene, field, terrain, date, run, op, shift);
+            op.Units = static_cast<i32>(done);
             op.Cost += cost;
-            shift.Remaining -= cells;
-            op.Result = pieces < worn ? Outcome::NoShift : Outcome::Packed;
-            ++guests->Revision;
+            if (!funds)
+                op.Result = Outcome::NoFunds;
+            else if (done < worn)
+                op.Result = Outcome::NoShift;
+            else if (done > 0 && op.Result == Outcome::NoSnow)
+                op.Result = Outcome::Packed;
         }
 
         // Guns are placed beside the trail (buildings cannot overlap a
@@ -618,9 +627,10 @@ namespace Kestrel::Snow
                 auto& op = field.Operations[i];
                 if (!Groomed(op.Kind) || op.Order != priority)
                     continue;
-                Pass(scene, field, *weather->Microclimate, date, *records[i], op, shift);
                 if (op.Kind == Service::TobogganRun)
-                    Mend(scene, date, *records[i], op, shift);
+                    Mend(scene, field, *weather->Microclimate, date, *records[i], op, shift);
+                else
+                    Pass(scene, field, *weather->Microclimate, date, *records[i], op, shift);
             }
     }
 

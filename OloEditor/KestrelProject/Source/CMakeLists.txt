@@ -198,6 +198,8 @@ olo_add_game_module(Kestrel
         Tests/KestrelDigestInvarianceTest.cpp
         Tests/KestrelDigestCostTest.cpp
         Tests/KestrelFixtureTest.cpp
+        Tests/KestrelFunRunShapeTest.cpp
+        Tests/KestrelFunRunsTest.cpp
         Tests/KestrelReplayTest.cpp
         Tests/KestrelPisteNetworkTest.cpp
         Tests/KestrelCalendarTest.cpp

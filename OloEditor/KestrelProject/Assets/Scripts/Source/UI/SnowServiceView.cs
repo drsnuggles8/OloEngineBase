@@ -104,9 +104,9 @@ namespace Kestrel.UI
             string cost = KestrelMoney.FormatMoney(m_Cost[i]);
             if (kind == Service.TobogganRun)
             {
-                string mended = m_Units[i] == 1 ? "1 wall or wave mended" : $"{m_Units[i]} walls and waves mended";
+                string mended = m_Units[i] == 0 ? result : (m_Units[i] == 1 ? "1 wall or wave mended" : $"{m_Units[i]} walls and waves mended") + (outcome == Outcome.Packed ? "" : "   " + result);
                 return new InfoPanelContent(row.Name, original.Subtitle, original.Badge, original.Summary,
-                    $"Last evening   {(outcome == Outcome.Packed ? mended : result)}   {cost}\n{original.Detail}");
+                    $"Last evening   {mended}   {cost}\n{original.Detail}");
             }
             if (kind == Service.Piste)
             {

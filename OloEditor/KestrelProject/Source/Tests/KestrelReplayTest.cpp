@@ -2068,12 +2068,13 @@ namespace Kestrel::Tests
         // v12 adds snow operations to snowpack 3 (#1738).
         // v13 adds the market size and business days to economy 2 (#1866).
         // v14 adds the guests' way in and out to guests 3 (#2209).
+        // v15 saves toboggan runs in construction 9, and their riders, wear and hire in guests 4 (#2185).
         const std::map<std::string, u32> pinned = {
             { "KestrelClockComponent", 3 },
-            { "KestrelConstructionComponent", 8 },
+            { "KestrelConstructionComponent", 9 },
             { "KestrelEconomyComponent", 2 },
             { "KestrelGeoReferenceComponent", kUnversioned },
-            { "KestrelGuestsComponent", 3 },
+            { "KestrelGuestsComponent", 4 },
             { "KestrelLedgerComponent", 4 },
             { "KestrelLiftsComponent", 2 },
             { "KestrelPisteNetworkComponent", 2 },
@@ -2083,7 +2084,7 @@ namespace Kestrel::Tests
             { "KestrelSnowpackComponent", 3 },
             { "KestrelWeatherComponent", 2 },
         };
-        ASSERT_EQ(kSaveVersion, 14u) << "a bump: update the table above with the blocks that changed, then this line";
+        ASSERT_EQ(kSaveVersion, 15u) << "a bump: update the table above with the blocks that changed, then this line";
         ASSERT_EQ(GameModuleHost::GetActive()->GetSaveVersion(), kSaveVersion);
 
         std::map<std::string, u32> found;

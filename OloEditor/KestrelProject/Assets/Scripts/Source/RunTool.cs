@@ -89,7 +89,7 @@ namespace Kestrel
         private int m_StepCount;
         private string m_Definition, m_Problem, m_Kind = "Toboggan run";
         private uint m_MaxWallCm = 150, m_MaxWaveCm = 60;
-        private string m_Name, m_Input, m_Warning, m_PreviewRefusal, m_CommandRefusal, m_Note;
+        private string m_Name = "New toboggan run", m_Input, m_Warning, m_PreviewRefusal, m_CommandRefusal, m_Note;
         private Command m_Quote;
         private Vector3? m_Live;
         private int m_Selected = -1, m_Age;

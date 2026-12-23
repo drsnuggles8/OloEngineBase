@@ -39,6 +39,7 @@ namespace Kestrel
 
             CheckBuildRequest();
             CheckTrail();
+            CheckRun();
             CheckFootprintFit();
             CheckMenuAndAvailability();
             CheckBuiltRows();
@@ -89,6 +90,44 @@ namespace Kestrel
             sketch.Place(new Vector3(90, 0, 3), 12, false);
             sketch.Place(new Vector3(200, 0, 3), 0, false);
             Require(sketch.Payload(1, 2).Count == 2 && sketch.Payload(1, 2).To == 12, "a click beyond the station the piste ends at adds nothing");
+        }
+
+        // The toboggan run's payload (#2185): the native size, the walls and waves at their own points, and the
+        // same run whichever end the player draws first.
+        private static void CheckRun()
+        {
+            Require(Marshal.SizeOf<RunTool.Command>() == 432, "native run payload size");
+            var sketch = new RunTool();
+            sketch.Place(new Vector3(0, 40, 0));
+            sketch.Place(new Vector3(100, 30, 0));
+            sketch.RaiseWall(25);
+            sketch.Place(new Vector3(100, 20, 100));
+            sketch.CycleWaves();
+            sketch.Place(new Vector3(200, 10, 100));
+            RunTool.Command down = sketch.Payload(1);
+            Require(down.Count == 4 && down.Points[2] == 10000 && down.Walls[0] == 0 && down.Walls[1] == 75 && down.Walls[3] == 0 && down.Waves[1] == 30,
+                    "an end has no wall, a point in between has one, and waves lie on the stretch after it");
+            sketch = new RunTool();
+            sketch.Place(new Vector3(200, 10, 100));
+            sketch.Place(new Vector3(100, 20, 100));
+            sketch.Place(new Vector3(100, 30, 0));
+            sketch.CycleWaves();
+            sketch.Place(new Vector3(0, 40, 0));
+            RunTool.Command up = sketch.Payload(1);
+            Require(up.Points[0] == 0 && up.Points[2] == 10000 && up.Points[6] == 20000 && up.Waves[1] == 30, "a run drawn from the bottom up is the same run down");
+            sketch.Delete();
+            Require(sketch.Payload(1).Count == 3, "delete a point");
+            for (int i = 0; i < 20; ++i)
+                sketch.Place(new Vector3(300 + 20 * i, 5, 0));
+            Require(sketch.Count == ConstructionCommands.MaxShapePoints, "a run has at most sixteen points");
+
+            // Pace is the fourth value of a step: easy, easy, fast, too fast, too fast.
+            var steps = new float[5 * RunTool.Stride];
+            for (int i = 0; i < 5; ++i)
+                steps[i * RunTool.Stride + 3] = i < 2 ? 0 : i == 2 ? 1 : 2;
+            var stretches = RunDrawing.Stretches(steps, 5);
+            Require(stretches.Count == 3 && stretches[0] == (0, 2, 0) && stretches[1] == (2, 3, 1) && stretches[2] == (3, 4, 2),
+                    "each colour's stretch begins where the one before it ends");
         }
 
         // The receipt lifecycle, with the module's status and refusal reason faked by id.

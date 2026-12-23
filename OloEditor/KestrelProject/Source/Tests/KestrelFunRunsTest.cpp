@@ -1,0 +1,518 @@
+// OLO_TEST_LAYER: Functional
+//
+// A toboggan run in the world (#2185): built, changed, taken back and paid like every other
+// construction; ridden by guests alone and in pairs, up on foot or by a chairlift; worn by
+// the sleds, mended in the evening, and lower when there is little snow. Riding costs
+// nothing beside the lift pass.
+
+#include "OloEnginePCH.h"
+
+#include "KestrelConstructionTestSupport.h"
+
+#include "Kestrel/Content/KestrelContent.h"
+#include "Kestrel/Economy/KestrelEconomy.h"
+#include "Kestrel/FunAreas/KestrelFunRuns.h"
+#include "Kestrel/Guests/KestrelGuests.h"
+#include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Lifts/KestrelLiftTool.h"
+#include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Network/KestrelTrailTool.h"
+#include "Kestrel/Research/KestrelResearch.h"
+#include "Kestrel/Simulation/KestrelSimulation.h"
+#include "Kestrel/Snow/KestrelSnowOperations.h"
+#include "Kestrel/Weather/KestrelGeoReference.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
+
+#include "OloEngine/SaveGame/SaveGameSerializer.h"
+#include "OloEngine/Terrain/TerrainData.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <array>
+#include <fstream>
+#include <map>
+#include <string_view>
+
+namespace Kestrel::Tests
+{
+    using namespace OloEngine;
+    using namespace ConstructionFixture;
+    namespace F = FunRuns;
+    namespace G = Guests;
+    namespace N = PisteNetwork;
+    using KestrelFunRuns = KestrelSceneTest;
+
+    namespace
+    {
+        constexpr u64 kHour = 3'600;
+        constexpr u64 kAccess = 77;
+
+        // A hillside of 1 km that falls 17 % along +X, on a winter day in 1958, with an access node
+        // where the runs below end. `snowy` adds the weather and its snow.
+        void StartHill(Scene& scene, bool snowy = false)
+        {
+            Entity terrain = scene.CreateEntityWithUUID(UUID(kTerrainId), "Hill");
+            auto& surface = terrain.AddComponent<TerrainComponent>();
+            surface.m_WorldSizeX = surface.m_WorldSizeZ = 1'024.0f;
+            surface.m_HeightScale = 0.17f * 1'024.0f;
+            const auto path = FreshTempDir("FunRuns") / "hill.pgm";
+            std::ofstream(path, std::ios::binary) << "P5\n2 2\n255\n"
+                                                  << '\xff' << '\0' << '\xff' << '\0';
+            surface.m_HeightmapPath = path.string();
+            if (snowy)
+            {
+                terrain.AddComponent<KestrelGeoReferenceComponent>(KestrelGeoReferenceComponent{ 47.36f, 12.68f, 800.0f, 180.0f, true, {} });
+                terrain.AddComponent<KestrelWeatherComponent>();
+            }
+            auto& site = scene.CreateEntityWithUUID(UUID(kSiteId), "Construction Site").AddComponent<KestrelConstructionComponent>();
+            site.Parcel = kTerrainId;
+            site.OpeningCapital = 1'000'000;
+            auto& clock = Clock::Ensure(scene);
+            clock.StartYear = 1958;
+            clock.StartMonth = 1;
+            clock.StartDay = 6;
+            scene.PrepareNewGameWorld({});
+            auto& started = Clock::Ensure(scene);
+            started.Pacing.Speed = 0;
+            started.StepBudgetMicroseconds = 0;
+            started.DriveTimeOfDay = false;
+            scene.OnUpdateRuntime(Timestep{ 0.0f });
+            Apply(scene, N::kEditNode, N::Node{ kAccess, { 50'000, 50'000 }, N::NodeKind::Access });
+        }
+
+        // Six stretches that wind down the hill beside z = 500 m + `aside`, with walls and one stretch of waves.
+        F::BuildCommand Winding(const Scene& scene, i32 aside = 0, u32 wall = 100)
+        {
+            F::BuildCommand run;
+            run.Definition = ContentRef::FromId("kestrel.run.toboggan");
+            run.Count = 7;
+            for (u32 i = 0; i < run.Count; ++i)
+            {
+                run.Points[i] = { 10'000 + static_cast<i32>(i) * 6'600, 50'000 + aside * 100 + (i % 2 == 1 ? 8'800 : 0) };
+                run.WallsCm[i] = i == 0 || i + 1 == run.Count ? 0 : wall;
+            }
+            run.WavesCm[2] = 30;
+            std::ranges::copy(std::string_view("Larch run"), run.Name.begin());
+            run.QuotedCost = C::GetRunPreview(scene, run).Cost;
+            return run;
+        }
+
+        const C::Record& Last(const Scene& scene)
+        {
+            return C::Find(scene)->Records.Last();
+        }
+
+        // Builds the run, sends a test rider and opens it.
+        u64 OpenRun(Scene& scene, const F::BuildCommand& run)
+        {
+            Apply(scene, F::kBuild, run);
+            const u64 id = Last(scene).Id;
+            Apply(scene, C::kTest, C::ObjectCommand{ id });
+            AdvanceTo(scene, (Clock::Now(scene) + C::Find(scene)->TestDurationSeconds + 59) / 60 * 60);
+            Apply(scene, C::kOpen, C::ObjectCommand{ id });
+            return id;
+        }
+
+        void Refuses(Scene& scene, const F::BuildCommand& run, std::string_view expected)
+        {
+            const auto before = StateDigest::Compute(scene);
+            const auto preview = C::GetRunPreview(scene, run);
+            EXPECT_FALSE(preview.Verdict.Accepted);
+            const auto receipt = Submit(scene, F::kBuild, run);
+            EXPECT_FALSE(receipt.Accepted);
+            EXPECT_NE(receipt.Reason.find(expected), std::string::npos) << receipt.Reason;
+            EXPECT_EQ(StateDigest::Compute(scene), before);
+        }
+
+        // `count` people who paid for a day pass and decide between half past nine and ten.
+        void Visitors(Scene& scene, u64 run, u32 count, i64 pass = 200)
+        {
+            G::DemandArrivalBatch batch;
+            batch.AccessNode = batch.Run = run;
+            batch.Count = count;
+            batch.DayPassPrice = pass;
+            batch.ReferenceDayPrice = pass;
+            batch.WindowFrom = 9 * kHour + 1'800;
+            batch.WindowTo = 10 * kHour;
+            batch.AccountingMonthIndex = Ledger::LedgerMonth{ 1958, 1 }.ToIndex();
+            G::AdmitDemandVisitors(scene, Simulation::Rng(scene, RngDomain::Guests), batch);
+        }
+
+        void Forward(Scene& scene, u64 when)
+        {
+            Apply(scene, Clock::kAdvanceToCommand, AdvanceToCommand{ when, 0, 0 });
+            for (i32 i = 0; i < 100'000 && Clock::Now(scene) < when; ++i)
+                scene.OnUpdateRuntime(Timestep{ 1.0f });
+            ASSERT_EQ(Clock::Now(scene), when);
+        }
+
+        i64 Revenue(const Scene& scene, Ledger::Account account)
+        {
+            return Ledger::Balance(*Ledger::FindBook(*Ledger::Find(scene), C::kBook), account);
+        }
+
+        Snow::Field& Mountain(Scene& scene)
+        {
+            return Simulation::WorldEntity(scene).GetComponent<KestrelSnowpackComponent>().Mountain;
+        }
+
+        // The same packed snow everywhere, `mm` of water.
+        void Cover(Scene& scene, i32 mm)
+        {
+            auto& field = Mountain(scene);
+            for (i32 i = 0; i < field.Grid.Size(); ++i)
+            {
+                field.Grid[i].Snow = { .Old = mm * 1'000 };
+                field.Wear[i] = 0;
+            }
+        }
+    } // namespace
+
+    // ── Building ────────────────────────────────────────────────────────────
+
+    TEST_F(KestrelFunRuns, ARunIsBuiltTestedOpenedAndTakenBackLikeEveryOtherConstruction)
+    {
+        ASSERT_NO_FATAL_FAILURE(StartHill(*m_Scene));
+        const auto cash = Cash(*m_Scene);
+        const auto quote = C::GetRunPreview(*m_Scene, Winding(*m_Scene));
+        ASSERT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
+        EXPECT_GT(quote.Cost, 0);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, F::kBuild, Winding(*m_Scene)));
+        const C::Record built = Last(*m_Scene);
+        EXPECT_EQ(built.Kind, C::Kind::Run);
+        EXPECT_EQ(built.Run.Name.ToView(), "Larch run");
+        EXPECT_EQ(built.Run.Line, quote.Laid.Line) << "the run is the one the player saw";
+        EXPECT_EQ(built.Run.Pieces.Num(), 6);
+        EXPECT_GT(built.Run.Line[0].Height, built.Run.Line.Last().Height + 5'000);
+        EXPECT_EQ(Cash(*m_Scene), cash - quote.Cost);
+        ExpectRefusal(*m_Scene, C::kOpen, built.Id, "");
+
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{ built.Id }));
+        EXPECT_EQ(Cash(*m_Scene), cash);
+        EXPECT_EQ(F::Find(*m_Scene, built.Id), nullptr);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kRedo, C::ObjectCommand{ built.Id }));
+        ASSERT_NE(F::Find(*m_Scene, built.Id), nullptr);
+        EXPECT_EQ(F::Find(*m_Scene, built.Id)->Run.Line, built.Run.Line);
+
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kTest, C::ObjectCommand{ built.Id }));
+        AdvanceTo(*m_Scene, (Clock::Now(*m_Scene) + C::Find(*m_Scene)->TestDurationSeconds + 59) / 60 * 60);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ built.Id }));
+        EXPECT_TRUE(F::IsRideable(*F::Find(*m_Scene, built.Id), F::SnowOn(*m_Scene, {})));
+    }
+
+    TEST_F(KestrelFunRuns, AChangedRunCostsOnlyTheDifferenceAndHasToBeClosed)
+    {
+        ASSERT_NO_FATAL_FAILURE(StartHill(*m_Scene));
+        auto run = Winding(*m_Scene, 0, 50);
+        const u64 id = OpenRun(*m_Scene, run);
+        const i64 paid = run.QuotedCost;
+        run = Winding(*m_Scene, 0, 150);
+        run.Edit = id;
+        Refuses(*m_Scene, run, "Close this run");
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kClose, C::ObjectCommand{ id }));
+        const auto quote = C::GetRunPreview(*m_Scene, run);
+        ASSERT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
+        EXPECT_GT(quote.Cost, paid) << "higher walls cost more";
+        EXPECT_EQ(quote.Credit, paid);
+        run.QuotedCost = quote.Cost;
+        const auto cash = Cash(*m_Scene);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, F::kBuild, run));
+        EXPECT_EQ(Cash(*m_Scene), cash - (quote.Cost - paid));
+        ASSERT_NE(F::Find(*m_Scene, id), nullptr);
+        EXPECT_EQ(F::Find(*m_Scene, id)->Run.WallsCm[1], 150u);
+        EXPECT_EQ(C::Find(*m_Scene)->Records.Num(), 1);
+    }
+
+    // The owner's answer: a run that is too fast may be opened, with a clear warning.
+    TEST_F(KestrelFunRuns, ADangerousRunIsAllowedAndAnUphillOneIsNot)
+    {
+        ASSERT_NO_FATAL_FAILURE(StartHill(*m_Scene));
+        auto run = Winding(*m_Scene);
+        run.WavesCm = {};
+        // Straight down the fall line into a corner without a wall.
+        run.Count = 4;
+        run.Points = { F::Point{ 10'000, 50'000 }, { 40'000, 50'000 }, { 40'500, 58'000 }, { 50'000, 60'000 } };
+        run.WallsCm = {};
+        const auto quote = C::GetRunPreview(*m_Scene, run);
+        ASSERT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
+        const auto rated = F::Assess(F::CourseOf(quote.Laid, F::SnowOn(*m_Scene, {}), nullptr), {}, 100);
+        EXPECT_NE(rated.Worst, F::Warning::None);
+        run.QuotedCost = quote.Cost;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, F::kBuild, run));
+
+        auto uphill = Winding(*m_Scene, 150);
+        std::reverse(uphill.Points.begin(), uphill.Points.begin() + uphill.Count);
+        Refuses(*m_Scene, uphill, "uphill");
+        auto high = Winding(*m_Scene, 150);
+        high.WallsCm[1] = 151;
+        Refuses(*m_Scene, high, "at most 150 cm");
+        auto nameless = Winding(*m_Scene, 150);
+        nameless.Name = {};
+        Refuses(*m_Scene, nameless, "name");
+        auto dear = Winding(*m_Scene, 150);
+        ++dear.QuotedCost;
+        EXPECT_FALSE(Submit(*m_Scene, F::kBuild, dear).Accepted);
+    }
+
+    TEST_F(KestrelFunRuns, ARunKeepsItsGroundToItself)
+    {
+        ASSERT_NO_FATAL_FAILURE(StartHill(*m_Scene));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, F::kBuild, Winding(*m_Scene)));
+        Refuses(*m_Scene, Winding(*m_Scene, 5), "already runs here");
+        auto hut = C::BuildingAt(ContentRef::FromId("kestrel.building.hut"), 0, 166.0f, 588.0f);
+        const auto refused = C::QuotePlacement(*m_Scene, hut);
+        EXPECT_FALSE(refused.Verdict.Accepted) << "no building on the bed";
+        EXPECT_NE(refused.Verdict.Reason.find("toboggan run"), std::string::npos) << refused.Verdict.Reason;
+        // Beside it another one fits.
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, F::kBuild, Winding(*m_Scene, 150)));
+    }
+
+    // ── A day of sledding ───────────────────────────────────────────────────
+
+    // Everybody goes round: hire, up, down, and home before the end of the day. Two on one
+    // sled do the same thing in the same second.
+    TEST_F(KestrelFunRuns, PeopleWalkUpAndRideDownAllDayAloneAndInPairs)
+    {
+        ASSERT_NO_FATAL_FAILURE(StartHill(*m_Scene));
+        const u64 run = OpenRun(*m_Scene, Winding(*m_Scene));
+        ASSERT_NO_FATAL_FAILURE(Forward(*m_Scene, 9 * kHour));
+        const i64 passes = Revenue(*m_Scene, Ledger::Account::PassSales);
+        Visitors(*m_Scene, run, 100);
+        const u32 came = static_cast<u32>(G::Find(*m_Scene)->ArrivedToday);
+        ASSERT_GT(came, 60u);
+        EXPECT_EQ(Revenue(*m_Scene, Ledger::Account::PassSales) - passes, static_cast<i64>(came) * 200) << "everybody buys the lift pass";
+
+        u32 pairs = 0, together = 0, sledding = 0;
+        for (u64 when = 9 * kHour + 60; when <= 17 * kHour; when += 60)
+        {
+            ASSERT_NO_FATAL_FAILURE(Forward(*m_Scene, when));
+            const auto& guests = *G::Find(*m_Scene);
+            EXPECT_EQ(G::CensusOf(guests).AtRuns, G::CountGuests(guests).AtRuns);
+            for (const G::Guest& guest : guests.Present)
+            {
+                if (guest.Act == G::Activity::Departed)
+                    continue;
+                EXPECT_EQ(guest.Trip.Run, run);
+                EXPECT_EQ(guest.Runs, 0u) << "nobody on a sled skis";
+                sledding += guest.Act == G::Activity::Sledding ? 1 : 0;
+                if (!guest.Trip.Leads || guest.Act != G::Activity::Sledding)
+                    continue;
+                const auto* other = G::FindGuest(guests, guest.Trip.With);
+                if (!other || other->Trip.With != guest.Id)
+                    continue;
+                ++pairs;
+                together += other->Act == G::Activity::Sledding && other->Since == guest.Since && other->WakeAt == guest.WakeAt ? 1 : 0;
+            }
+        }
+        EXPECT_GT(sledding, 20u);
+        EXPECT_GT(pairs, 0u);
+        EXPECT_EQ(together, pairs) << "one sled";
+        const auto& guests = *G::Find(*m_Scene);
+        const auto* day = F::StateOf(guests, run);
+        ASSERT_NE(day, nullptr);
+        EXPECT_GT(day->Riders, came * 9 / 10);
+        EXPECT_LE(day->Riders, came);
+        EXPECT_GT(day->Again, day->Riders / 2) << "a good run is ridden again";
+        EXPECT_GT(day->Rides, day->Riders * 2);
+        EXPECT_LT(day->Falls, day->Rides / 4);
+        EXPECT_GT(day->TopSpeed, 400u);
+        EXPECT_EQ(G::CensusOf(guests).Present, 0u) << "home after closing";
+        EXPECT_EQ(guests.LeftToday[static_cast<u32>(G::Departure::Recovered)], 0u);
+
+        // Riding is free; a sled costs one for the day, and at most every second person needs one.
+        EXPECT_EQ(Revenue(*m_Scene, Ledger::Account::PassSales) - passes, static_cast<i64>(came) * 200);
+        EXPECT_GT(guests.HireRevenueToday, 0);
+        EXPECT_EQ(guests.HireRevenueToday % 100, 0);
+        EXPECT_LT(guests.HireRevenueToday, static_cast<i64>(came) * 100);
+        // The view says the same to the player.
+        const auto& views = m_Scene->GetGameState().Views;
+        ASSERT_EQ(views.GetColumn<u64>(F::kView, "Id").size(), 1u);
+        EXPECT_EQ(views.GetColumn<u64>(F::kView, "Id")[0], run);
+        EXPECT_EQ(views.GetColumn<u32>(F::kView, "AgainToday")[0], day->Again);
+        EXPECT_EQ(views.GetColumn<u32>(F::kView, "OnIt")[0], 0u);
+    }
+
+    // A chairlift beside the run saves the climb; a tow that pulls a standing skier does not.
+    TEST_F(KestrelFunRuns, AChairliftTakesSledsUpAndATowDoesNot)
+    {
+        std::map<std::string, u32> rides;
+        for (const std::string_view type : { "kestrel.lift.single_chair", "kestrel.lift.t_bar" })
+        {
+            SCOPED_TRACE(type);
+            auto scene = Scene::Create();
+            scene->SetRenderingEnabled(false);
+            scene->PinGameContent();
+            ASSERT_NO_FATAL_FAILURE(StartHill(*scene));
+            const auto content = Content::ForScene(*scene);
+            for (const std::string_view tech : { "kestrel.tech.t_bar", "kestrel.tech.chairlift" })
+                ASSERT_NO_FATAL_FAILURE(Apply(*scene, Research::kResearchCommand,
+                                              Research::ResearchCommand{ ContentRef::FromId(tech), content->Find(tech)->GetInteger("ResearchCost").value() }));
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 }));
+            const std::array<glm::vec2, 2> line{ glm::vec2{ 490.0f, 460.0f }, glm::vec2{ 110.0f, 460.0f } };
+            auto lift = C::ShapeAt(C::Kind::Lift, ContentRef::FromId(type), 0, line, kLiftCorridor);
+            const auto quote = C::QuotePlacement(*scene, lift);
+            ASSERT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
+            lift.QuotedCost = quote.Cost;
+            lift.Uses = quote.Required;
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, LiftTool::kBuildCommand, lift));
+            const u64 record = Last(*scene).Id;
+            const auto built = LiftTool::FindBuilt(*scene, record);
+            ASSERT_TRUE(built);
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kTest, C::ObjectCommand{ record }));
+            ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, (Clock::Now(*scene) + C::Find(*scene)->TestDurationSeconds + 59) / 60 * 60));
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kOpen, C::ObjectCommand{ record }));
+            const u64 run = OpenRun(*scene, Winding(*scene));
+            TArray<F::LiftWay> ways;
+            F::LiftWaysOf(*scene, *F::Find(*scene, run), ways);
+            const bool chair = type == "kestrel.lift.single_chair";
+            ASSERT_EQ(ways.Num(), chair ? 1 : 0);
+            if (chair)
+                EXPECT_EQ(ways[0].Lift, built->Segment);
+
+            ASSERT_NO_FATAL_FAILURE(Forward(*scene, 9 * kHour));
+            Visitors(*scene, run, 40);
+            ASSERT_NO_FATAL_FAILURE(Forward(*scene, 17 * kHour));
+            const auto* operated = Lifts::FindLift(*Lifts::Find(*scene), built->Segment);
+            ASSERT_NE(operated, nullptr);
+            if (chair)
+                EXPECT_GT(operated->DeliveredToday, 40u);
+            else
+                EXPECT_EQ(operated->BoardedToday, 0u);
+            rides[std::string(type)] = F::StateOf(*G::Find(*scene), run)->Rides;
+            EXPECT_EQ(G::CensusOf(*G::Find(*scene)).Present, 0u);
+        }
+        EXPECT_GE(rides["kestrel.lift.single_chair"], rides["kestrel.lift.t_bar"]) << "less climbing, more riding";
+    }
+
+    // ── Snow, wear and the evening ──────────────────────────────────────────
+
+    TEST_F(KestrelFunRuns, LittleSnowMakesLowWallsAndNoneClosesTheRun)
+    {
+        ASSERT_NO_FATAL_FAILURE(StartHill(*m_Scene, true));
+        const u64 id = OpenRun(*m_Scene, Winding(*m_Scene, 0, 150));
+        const auto& run = *F::Find(*m_Scene, id);
+        const std::span<const F::Step> line{ run.Run.Line.GetData(), static_cast<sizet>(run.Run.Line.Num()) };
+        const auto wall = [&]
+        {
+            const auto course = F::CourseOf(run.Run, F::SnowOn(*m_Scene, line), nullptr);
+            return *std::ranges::max_element(course.Wall);
+        };
+        Cover(*m_Scene, 200);
+        EXPECT_EQ(wall(), 150);
+        EXPECT_TRUE(F::IsRideable(run, F::SnowOn(*m_Scene, line)));
+        Cover(*m_Scene, 60);
+        EXPECT_LT(wall(), 100);
+        EXPECT_GT(wall(), 40);
+        Cover(*m_Scene, 5);
+        EXPECT_FALSE(F::IsRideable(run, F::SnowOn(*m_Scene, line))) << "stones";
+    }
+
+    TEST_F(KestrelFunRuns, SledsWearTheWallsAndTheEveningCrewMendsThem)
+    {
+        ASSERT_NO_FATAL_FAILURE(StartHill(*m_Scene, true));
+        const u64 id = OpenRun(*m_Scene, Winding(*m_Scene));
+        Cover(*m_Scene, 200);
+        ASSERT_NO_FATAL_FAILURE(Forward(*m_Scene, 9 * kHour));
+        Visitors(*m_Scene, id, 150);
+        ASSERT_NO_FATAL_FAILURE(Forward(*m_Scene, 16 * kHour));
+        const auto& run = *F::Find(*m_Scene, id);
+        const auto* state = F::StateOf(*G::Find(*m_Scene), id);
+        ASSERT_NE(state, nullptr);
+        const u32 worn = F::PiecesToMend(*state, run.Run);
+        ASSERT_GT(worn, 0u);
+        const auto course = F::CourseOf(run.Run, F::SnowOn(*m_Scene, {}), state);
+        EXPECT_LT(*std::ranges::max_element(course.Wall), 100) << "worn walls are lower";
+        ASSERT_NO_FATAL_FAILURE(Forward(*m_Scene, 17 * kHour));
+        const auto& operations = Mountain(*m_Scene).Operations;
+        const auto evening = std::ranges::find(operations, id, &Snow::Operation::Id);
+        ASSERT_NE(evening, operations.end());
+        EXPECT_EQ(evening->Kind, Snow::Service::TobogganRun);
+        EXPECT_GT(evening->Units, 0);
+        EXPECT_LT(F::PiecesToMend(*F::StateOf(*G::Find(*m_Scene), id), run.Run), worn);
+    }
+
+    TEST_F(KestrelFunRuns, TheMostWornPieceIsMendedFirst)
+    {
+        ASSERT_NO_FATAL_FAILURE(StartHill(*m_Scene));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, F::kBuild, Winding(*m_Scene)));
+        const auto& design = Last(*m_Scene).Run;
+        F::RunState state;
+        state.Wear[1] = 300;
+        state.Wear[4] = 700;
+        state.Wear[5] = 5; // not worth the way
+        EXPECT_EQ(F::PiecesToMend(state, design), 2u);
+        const auto repair = F::Mend(state, design, 1);
+        EXPECT_EQ(repair.Pieces, 2u);
+        EXPECT_EQ(repair.Done, 1u);
+        EXPECT_EQ(state.Wear[4], 0u);
+        EXPECT_EQ(state.Wear[1], 300u);
+    }
+
+    // ── Saving, demand and size ─────────────────────────────────────────────
+
+    TEST_F(KestrelFunRuns, ASaveInTheMiddleOfADayGoesOnTheSame)
+    {
+        ASSERT_NO_FATAL_FAILURE(StartHill(*m_Scene));
+        const u64 run = OpenRun(*m_Scene, Winding(*m_Scene));
+        ASSERT_NO_FATAL_FAILURE(Forward(*m_Scene, 9 * kHour));
+        Visitors(*m_Scene, run, 60);
+        ASSERT_NO_FATAL_FAILURE(Forward(*m_Scene, 11 * kHour));
+        ASSERT_GT(G::CensusOf(*G::Find(*m_Scene)).AtRuns, 0u);
+        auto restored = Scene::Create();
+        restored->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, SaveGameSerializer::CaptureSceneState(*m_Scene)));
+        ASSERT_EQ(StateDigest::Compute(*restored), StateDigest::Compute(*m_Scene));
+        Clock::Find(*restored)->StepBudgetMicroseconds = 0;
+        for (auto* scene : { restored.Raw(), m_Scene.Raw() })
+            ASSERT_NO_FATAL_FAILURE(Forward(*scene, 13 * kHour));
+        EXPECT_EQ(StateDigest::Compute(*restored), StateDigest::Compute(*m_Scene));
+        // Everything a run remembers is part of the digest.
+        const auto digest = StateDigest::Compute(*m_Scene);
+        ++G::Ensure(*m_Scene).FunRuns[0].Wear[2];
+        EXPECT_NE(StateDigest::Compute(*m_Scene), digest);
+    }
+
+    TEST_F(KestrelFunRuns, PeopleAtHomeComeForAnOpenRunAndNotForAClosedOne)
+    {
+        ASSERT_NO_FATAL_FAILURE(StartHill(*m_Scene));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, F::kBuild, Winding(*m_Scene)));
+        const u64 id = Last(*m_Scene).Id;
+        const u64 close = 16 * kHour + 1'800;
+        EXPECT_TRUE(F::OffersOf(*m_Scene, 9 * kHour, close).IsEmpty());
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kTest, C::ObjectCommand{ id }));
+        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*m_Scene, (C::Find(*m_Scene)->TestDurationSeconds + 119) / 60 * 60));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ id }));
+        const auto offers = F::OffersOf(*m_Scene, 9 * kHour, close);
+        ASSERT_EQ(offers.Num(), 1);
+        EXPECT_EQ(offers[0].Run, id);
+        EXPECT_GT(offers[0].Fun, 40);
+        EXPECT_LT(offers[0].LatestArrival, close);
+        EXPECT_TRUE(F::OffersOf(*m_Scene, close - 600, close).IsEmpty()) << "too late to come";
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kClose, C::ObjectCommand{ id }));
+        EXPECT_TRUE(F::OffersOf(*m_Scene, 9 * kHour, close).IsEmpty());
+    }
+
+    // Three runs side by side and three hundred people: everybody counted, everybody home.
+    TEST_F(KestrelFunRuns, ThreeHundredPeopleOnThreeRuns)
+    {
+        ASSERT_NO_FATAL_FAILURE(StartHill(*m_Scene));
+        std::array<u64, 3> runs{};
+        for (i32 i = 0; i < 3; ++i)
+            runs[static_cast<sizet>(i)] = OpenRun(*m_Scene, Winding(*m_Scene, 130 * (i - 1)));
+        ASSERT_NO_FATAL_FAILURE(Forward(*m_Scene, 9 * kHour));
+        for (const u64 run : runs)
+            Visitors(*m_Scene, run, 100, 0);
+        ASSERT_NO_FATAL_FAILURE(Forward(*m_Scene, 17 * kHour));
+        const auto& guests = *G::Find(*m_Scene);
+        EXPECT_EQ(guests.ArrivedToday, 300u);
+        u64 riders = 0, left = 0;
+        for (const u64 run : runs)
+            riders += F::StateOf(guests, run)->Riders;
+        for (const u64 count : guests.LeftToday)
+            left += count;
+        EXPECT_GT(riders, 270u);
+        EXPECT_EQ(left, 300u);
+        EXPECT_EQ(G::CensusOf(guests).Present, 0u);
+    }
+} // namespace Kestrel::Tests
