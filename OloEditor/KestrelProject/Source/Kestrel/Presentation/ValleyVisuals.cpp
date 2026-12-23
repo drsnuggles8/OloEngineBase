@@ -965,7 +965,7 @@ namespace Kestrel::ValleyVisuals
 
     void Draw(Scene& scene, World& world, std::span<const Coach> coaches, std::span<const Sled> sleds)
     {
-        const auto owner = world.Boxes ? scene.TryGetEntityWithUUID(UUID(world.Boxes)) : std::nullopt;
+        auto owner = world.Boxes ? scene.TryGetEntityWithUUID(UUID(world.Boxes)) : std::nullopt;
         if (!owner || !owner->HasComponent<InstancedMeshComponent>())
             return;
         auto& instances = owner->GetComponent<InstancedMeshComponent>().Instances;

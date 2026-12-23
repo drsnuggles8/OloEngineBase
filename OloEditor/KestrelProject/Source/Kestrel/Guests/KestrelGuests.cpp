@@ -27,11 +27,13 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdlib>
 #include <format>
 #include <functional>
 #include <limits>
 #include <numeric>
+#include <optional>
 #include <queue>
 #include <string>
 #include <tuple>
@@ -214,7 +216,7 @@ namespace Kestrel::Guests
             Snow::Field* Snowpack = Snow::Find(World);
             const KestrelWeatherComponent* Climate = Weather::Find(World);
             const Arrival::Valley* Valley = Arrival::Of(std::as_const(World)); // null where guests have no place to come from
-            std::array<u32, 24> Exposure{}; // shared hourly weather, lazy within the tick
+            std::array<u32, 24> Exposure{};                                    // shared hourly weather, lazy within the tick
         };
 
         // Accrue the interval exactly once, including waits. A sheltered

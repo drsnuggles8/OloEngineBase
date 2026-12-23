@@ -84,14 +84,14 @@ namespace Kestrel::ValleyVisuals
         const Arrival::Valley* Valley = nullptr;
         u64 GroundKey = ~0ull;
 
-        Track Road;         // its middle, from the valley's lower edge upwards
-        f32 StopAlong = 0;  // where the coaches' part of it ends
-        Track Drive;        // a coach's way: in on the right, round the circle, out on the right
-        f32 StandsAt = 0;   // along Drive, at the stop
+        Track Road;        // its middle, from the valley's lower edge upwards
+        f32 StopAlong = 0; // where the coaches' part of it ends
+        Track Drive;       // a coach's way: in on the right, round the circle, out on the right
+        f32 StandsAt = 0;  // along Drive, at the stop
         glm::vec3 Circle{ 0.0f };
-        Spot Platform;      // the middle of the people waiting, looking at the coach
+        Spot Platform;                   // the middle of the people waiting, looking at the coach
         glm::vec2 PlatformGrade{ 0.0f }; // its ground's rise per metre along world X and Z
-        bool Built = false; // what stands there, on the ground as it is now
+        bool Built = false;              // what stands there, on the ground as it is now
 
         // The ways guests are on, by the places they join (Arrival::Pack).
         std::map<std::pair<u64, u64>, Track> Ways;
@@ -99,7 +99,7 @@ namespace Kestrel::ValleyVisuals
         u64 WaysKey = ~0ull;
 
         OloEngine::TArray<u64> Owners;
-        u64 Boxes = 0;   // coaches and sleds: one batch of boxes, written every frame
+        u64 Boxes = 0;    // coaches and sleds: one batch of boxes, written every frame
         i32 Standing = 0; // its first boxes, which never move
     };
 

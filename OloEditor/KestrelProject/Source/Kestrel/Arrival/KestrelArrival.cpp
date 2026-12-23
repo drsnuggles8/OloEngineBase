@@ -123,10 +123,7 @@ namespace Kestrel::Arrival
         };
 
         // The sixteen directions of a step: to the neighbours, and a knight's move.
-        constexpr std::array<Step, 16> kSteps = { { { 1, 0, 1'000 }, { -1, 0, 1'000 }, { 0, 1, 1'000 }, { 0, -1, 1'000 },
-                                                    { 1, 1, 1'414 }, { 1, -1, 1'414 }, { -1, 1, 1'414 }, { -1, -1, 1'414 },
-                                                    { 2, 1, 2'236 }, { 2, -1, 2'236 }, { -2, 1, 2'236 }, { -2, -1, 2'236 },
-                                                    { 1, 2, 2'236 }, { 1, -2, 2'236 }, { -1, 2, 2'236 }, { -1, -2, 2'236 } } };
+        constexpr std::array<Step, 16> kSteps = { { { 1, 0, 1'000 }, { -1, 0, 1'000 }, { 0, 1, 1'000 }, { 0, -1, 1'000 }, { 1, 1, 1'414 }, { 1, -1, 1'414 }, { -1, 1, 1'414 }, { -1, -1, 1'414 }, { 2, 1, 2'236 }, { 2, -1, 2'236 }, { -2, 1, 2'236 }, { -2, -1, 2'236 }, { 1, 2, 2'236 }, { 1, -2, 2'236 }, { -1, 2, 2'236 }, { -1, -2, 2'236 } } };
 
         // Tenths of a second: 4 km an hour, and a minute more for every ten metres climbed.
         constexpr u32 WalkTenths(i32 length, i32 rise)

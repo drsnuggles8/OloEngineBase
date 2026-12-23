@@ -946,7 +946,7 @@ namespace Kestrel::Construction
     {
         return WithParcel(scene, site, TerrainRead::VerifySource, [&](const Parcel& parcel, GroundCache&)
                           {
-            const EffectSet untouched;
+            const EffectSet untouched{};
             const Overlay overlay{ &untouched };
             body([&](glm::vec2 point) -> std::optional<f32>
                  {

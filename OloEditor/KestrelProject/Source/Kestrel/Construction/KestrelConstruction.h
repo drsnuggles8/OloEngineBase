@@ -5,6 +5,7 @@
 #include "Kestrel/Lifts/KestrelLiftLine.h"
 
 #include "OloEngine/Content/ContentDatabase.h"
+#include "OloEngine/Core/Ref.h"
 #include "OloEngine/Project/GameModule/GameCommands.h"
 
 #include <array>
@@ -15,7 +16,9 @@
 namespace OloEngine
 {
     class CanonicalHasher;
+    class Entity;
     class GameModuleRegistry;
+    class MeshSource;
     class Scene;
 } // namespace OloEngine
 

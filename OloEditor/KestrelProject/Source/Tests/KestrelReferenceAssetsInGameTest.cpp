@@ -67,9 +67,9 @@ namespace Kestrel::Tests
 
         constexpr glm::vec2 kLiftBottom{ 341.0f, -1791.0f };
         constexpr glm::vec2 kLiftTop{ 461.0f, -2266.0f };
-        // Level ground on the valley floor, a few steps from the lift.
-        constexpr glm::vec2 kOffice{ 351.0f, -1776.0f };
-        constexpr glm::vec2 kSnowyOffice{ 367.0f, -1776.0f };
+        // Level ground on the valley floor, a few steps from the lift and clear of the road (#2209).
+        constexpr glm::vec2 kOffice{ 368.0f, -1776.0f };
+        constexpr glm::vec2 kSnowyOffice{ 384.0f, -1776.0f };
         // The slope above them, about 9 degrees: half of what the game lets a building stand on.
         constexpr glm::vec2 kSlopeOffice{ 372.0f, -1822.0f };
         constexpr glm::vec2 kSlopeSnowyOffice{ 390.0f, -1822.0f };
@@ -90,9 +90,9 @@ namespace Kestrel::Tests
             std::string_view Key;
             const char* Name; // of its pictures
             std::string_view Type;
-            f32 Corridor;    // LiftTypes.olocontent, CorridorHalfWidthMetres
-            glm::vec2 Top;   // of the line from level ground, which begins at kLiftBottom
-            f32 LooksAt;     // metres below the grip: the middle of what a rider sits on or holds
+            f32 Corridor;  // LiftTypes.olocontent, CorridorHalfWidthMetres
+            glm::vec2 Top; // of the line from level ground, which begins at kLiftBottom
+            f32 LooksAt;   // metres below the grip: the middle of what a rider sits on or holds
         };
         // A rope tow is a short lift for a gentle slope.
         constexpr std::array<LiftKind, 4> kLiftKinds{ {

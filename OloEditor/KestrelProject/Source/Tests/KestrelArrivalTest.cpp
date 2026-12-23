@@ -181,11 +181,11 @@ namespace Kestrel::Tests
         EXPECT_GT(*walk, 60u);
         EXPECT_LT(*walk, 5 * 60u) << "the guided first lift is close to the coach";
         // The old limit was a circle of 45 m around it. Ten minutes down the valley is as good.
-        auto far = bottom;
-        far.Position = Beside(500, 270);
-        EXPECT_TRUE(A::OnFoot(*valley, *network, far));
-        far.Position = { -200'000, -300'000 };
-        EXPECT_FALSE(A::OnFoot(*valley, *network, far)) << "two kilometres up the valley";
+        auto station = bottom;
+        station.Position = Beside(500, 270);
+        EXPECT_TRUE(A::OnFoot(*valley, *network, station));
+        station.Position = { -200'000, -300'000 };
+        EXPECT_FALSE(A::OnFoot(*valley, *network, station)) << "two kilometres up the valley";
         for (const auto& house : A::Places::kHouses)
         {
             const auto way = A::WalkSeconds(*valley, house.At, bottom.Position);

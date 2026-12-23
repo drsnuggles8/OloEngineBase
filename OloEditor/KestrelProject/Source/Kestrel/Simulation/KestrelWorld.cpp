@@ -422,7 +422,8 @@ namespace Kestrel::World
             const auto walk = Arrival::WalkSeconds(*valley, Arrival::Places::kStop,
                                                    { static_cast<i32>(std::lround(x * 100.0f)), static_cast<i32>(std::lround(z * 100.0f)) });
             *seconds = walk.value_or(0);
-            return !walk ? 3u : *walk <= Arrival::Tuning::kWalkLimitSeconds ? 1u : 2u;
+            return !walk ? 3u : *walk <= Arrival::Tuning::kWalkLimitSeconds ? 1u
+                                                                            : 2u;
         }
 
         bool ReadBase(glm::vec2* center, f32* radius)
