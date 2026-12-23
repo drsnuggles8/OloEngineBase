@@ -31,6 +31,9 @@ namespace Kestrel.UI
         private readonly AdvanceDialog m_Dialog = new AdvanceDialog();
         private NativeResort m_Resort;
 
+        // Named as in the scene, or after its class in a test's own scene.
+        private KestrelHud Hud() => (FindEntityByName("Kestrel HUD") ?? FindEntityByName("Kestrel.UI.KestrelHud"))?.As<KestrelHud>();
+
         private void OnCreate()
         {
             m_Resort = new NativeResort(() => 1_234_500,
@@ -49,7 +52,7 @@ namespace Kestrel.UI
             if (Request >= 0)
             {
                 m_Resort.RequestSpeed((SimSpeed)Request);
-                if (SendToHud && FindEntityByName("Kestrel.UI.KestrelHud")?.As<KestrelHud>()?.View is IResortCommands hudCommands)
+                if (SendToHud && Hud()?.View is IResortCommands hudCommands)
                     hudCommands.RequestSpeed((SimSpeed)Request);
                 Request = -1;
             }
@@ -73,7 +76,7 @@ namespace Kestrel.UI
             }
             if (AdvanceToNow)
             {
-                if (FindEntityByName("Kestrel.UI.KestrelHud")?.As<KestrelHud>()?.View is IResortCommands hud)
+                if (Hud()?.View is IResortCommands hud)
                     hud.RequestAdvance(new AdvanceRequest(m_Resort.Now, 0));
                 AdvanceToNow = false;
             }
