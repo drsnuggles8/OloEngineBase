@@ -42,7 +42,6 @@ namespace Kestrel::LiftVisuals
     {
         constexpr glm::vec3 kUp(0, 1, 0);
         constexpr glm::vec4 kCable(0.055f, 0.045f, 0.04f, 1);
-        constexpr glm::vec4 kTowHandle(0.86f, 0.58f, 0.20f, 1);
         // The rope tow's return passes this far above the rope going up, on every post.
         constexpr f64 kReturnRise = 1.25;
         constexpr f32 kChairForward = -0.42f;
@@ -76,7 +75,7 @@ namespace Kestrel::LiftVisuals
         };
 
         constexpr std::array<Parts, 4> kParts{ {
-            { "Models/Lifts/RopeTow/RopeTowPost.gltf", 3329121325424926832ull, {}, 0, 1.12f, 1.8f, { "Models/Lifts/RopeTow/RopeTowDrive.gltf", "Models/Lifts/RopeTow/RopeTowReturn.gltf" }, { 8445046446818867936ull, 9183208958141294921ull }, 1.0f, { 1.35f, 1.35f }, 1.25f },
+            { "Models/Lifts/RopeTow/RopeTowPost.gltf", 3329121325424926832ull, "Models/Lifts/RopeTow/RopeTowHandle.gltf", 10827953310217479012ull, 1.12f, 1.8f, { "Models/Lifts/RopeTow/RopeTowDrive.gltf", "Models/Lifts/RopeTow/RopeTowReturn.gltf" }, { 8445046446818867936ull, 9183208958141294921ull }, 1.0f, { 1.35f, 1.35f }, 1.25f },
             { "Models/Lifts/TBar/TBarTower.gltf", 7873262816215073066ull, "Models/Lifts/TBar/TBarCarrier.gltf", 13465312571516695807ull, 7.41f, 3.0f, { "Models/Lifts/TBar/TBarValleyStation.gltf", "Models/Lifts/TBar/TBarTopStation.gltf" }, { 16917885661237776948ull, 14261979164709242931ull }, 5.0f, { 2.05f, 2.05f }, 1.3f },
             { "Models/Lifts/SingleChair/SingleChairTower.gltf", 2289705150573591279ull, "Models/Lifts/SingleChair/SingleChairCarrier.gltf", 4762551842555874171ull, 8.91f, 2.4f, { "Models/Lifts/SingleChair/SingleChairValleyStation.gltf", "Models/Lifts/SingleChair/SingleChairTopStation.gltf" }, { 12992788231816620589ull, 3032288956794060256ull }, 3.2f, { 1.42f, 1.77f }, 0.0f },
             { "Models/Lifts/DoubleChair/DoubleChairTower.gltf", 11941075941283540225ull, "Models/Lifts/DoubleChair/DoubleChairCarrier.gltf", 16709541330268048486ull, 10.91f, 4.2f, { "Models/Lifts/DoubleChair/DoubleChairValleyStation.gltf", "Models/Lifts/DoubleChair/DoubleChairTopStation.gltf" }, { 1226755941000828329ull, 10570583523669378270ull }, 3.6f, { 2.70f, 2.70f }, 2.8f },
@@ -87,8 +86,8 @@ namespace Kestrel::LiftVisuals
         // What turns with the wheel: this far beyond the rope and to either side of its plane.
         constexpr f32 kWheelRim = 0.05f;
         constexpr f32 kWheelHalfDepth = 0.21f;
-        // How far the tow's handle hangs below the rope (BuildTowHandleMesh).
-        constexpr f64 kTowHandleDrop = 0.40;
+        // How far the tow's handle hangs below the rope (its model reaches 0.448 m).
+        constexpr f64 kTowHandleDrop = 0.45;
         // A T-bar let go of is wound in again within this distance.
         constexpr f32 kBarUpMetres = 1.5f;
 
@@ -515,44 +514,6 @@ namespace Kestrel::LiftVisuals
             return pieces;
         }
 
-        // Compact 1950s rope-tow handle (rope clamp + short hanging strap + crossbar grip)
-        // baked into one rigid mesh so empty tow carriers read clearly at every zoom without
-        // adding extra draw calls or instances. Pivot (0,0,0) sits on the rope centerline.
-        Ref<MeshSource> BuildTowHandleMesh(const MeshSource& cube)
-        {
-            struct PartBox
-            {
-                glm::vec3 Center;
-                glm::vec3 Size;
-            };
-            constexpr std::array<PartBox, 3> kBoxes{ {
-                { { 0.0f, 0.0f, 0.0f }, { 0.16f, 0.16f, 0.28f } },
-                { { 0.0f, -0.19f, 0.0f }, { 0.06f, 0.30f, 0.06f } },
-                { { 0.0f, -0.35f, 0.0f }, { 0.46f, 0.09f, 0.09f } },
-            } };
-            TArray<Vertex> vertices;
-            TArray<u32> indices;
-            vertices.Reserve(static_cast<i32>(kBoxes.size()) * cube.GetVertices().Num());
-            indices.Reserve(static_cast<i32>(kBoxes.size()) * cube.GetIndices().Num());
-            for (const auto& part : kBoxes)
-            {
-                const auto base = static_cast<u32>(vertices.Num());
-                const glm::mat4 xform = glm::scale(glm::translate(glm::mat4(1.0f), part.Center), part.Size);
-                const glm::mat3 normalMat = glm::transpose(glm::inverse(glm::mat3(xform)));
-                for (const auto& src : cube.GetVertices())
-                {
-                    Vertex v = src;
-                    v.Position = glm::vec3(xform * glm::vec4(src.Position, 1.0f));
-                    if (glm::length(src.Normal) > 1e-6f)
-                        v.Normal = glm::normalize(normalMat * src.Normal);
-                    vertices.Add(v);
-                }
-                for (const u32 idx : cube.GetIndices())
-                    indices.Add(base + idx);
-            }
-            return RigidMesh(std::move(vertices), std::move(indices));
-        }
-
         glm::vec2 LabelSize(const Ref<Font>& fontAsset, f32 fontPx, f32 kerning, std::string_view labelText)
         {
             f32 widthPx = static_cast<f32>(labelText.size()) * fontPx * 0.56f;
@@ -846,7 +807,6 @@ namespace Kestrel::LiftVisuals
             world.SharedOwners.Reset();
             if (world.Lines.empty())
                 return;
-            const auto cube = loadModels ? MeshPrimitives::CreateSharedDefault(MeshPrimitives::SharedDefault::Cube)->GetMeshSource() : Ref<MeshSource>{};
             const glm::vec4 origin(scene.RebasedToAbsolute(glm::vec3(0)), 0);
             std::map<std::pair<u64, f32>, u64> batches;
             const auto group = [&](u64& id, i32 count, const char* name, auto source) -> InstancedMeshComponent&
@@ -909,10 +869,7 @@ namespace Kestrel::LiftVisuals
                 auto& moving = batches[{ parts.CarrierAsset, 0.0f }];
                 auto& carriers = group(moving, line.Grips.Num(), line.Tow ? "Rope bindings" : "Lift carriers",
                                        [&]()
-                                       {
-                                           if (line.Tow)
-                                               return Look{ cube ? BuildTowHandleMesh(*cube) : Ref<MeshSource>{}, {} };
-                                           return bar ? RigidPiece(parts.CarrierAsset, loadModels, -kDrumEnd, 1.0f) : RigidPart(parts.CarrierAsset, loadModels); });
+                                       { return bar ? RigidPiece(parts.CarrierAsset, loadModels, -kDrumEnd, 1.0f) : RigidPart(parts.CarrierAsset, loadModels); });
                 line.Moving = moving;
                 line.FirstCarrier = carriers.Instances.Num();
                 carriers.Instances.SetNum(line.FirstCarrier + line.Grips.Num());
@@ -1195,7 +1152,7 @@ namespace Kestrel::LiftVisuals
                 auto frame = line.Grips[i];
                 if (line.Tow)
                 {
-                    // Tow handles are authored in real metres with pivot on the rope.
+                    // Its pivot is the grip's point on the rope.
                 }
                 else if (line.Machine.Aerial)
                     frame = glm::rotate(frame, std::numbers::pi_v<f32>, kUp);
@@ -1212,7 +1169,7 @@ namespace Kestrel::LiftVisuals
                     write(*drawn[0], line.FirstCarrier + i, glm::translate(cable, glm::vec3(0, kDrumEnd, 0)), glm::vec4(1));
                     write(*drawn[1], line.FirstCarrier + i, glm::translate(frame, glm::vec3(0, -paid, 0)), glm::vec4(1));
                 }
-                write(carriers, line.FirstCarrier + i, frame, line.Tow ? kTowHandle : glm::vec4(1));
+                write(carriers, line.FirstCarrier + i, frame, glm::vec4(1));
             }
             carriers.InvalidateMergedCache();
             for (auto* piece : drawn)
