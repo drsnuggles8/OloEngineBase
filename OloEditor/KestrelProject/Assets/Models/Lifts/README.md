@@ -49,7 +49,7 @@ inside a timber hall.
 ## Where people stand
 
 In a station's own space, on level ground. A level or the boarding code must keep these ways clear of other things. The stations keep them clear of
-their own snow: `WAYS` in `Tools/ArtPipeline/kestrel_station_kit.py` holds the game's ways (`LiftBoarding::PlanValley` and `PlanSummit`), and a station
+their own snow: [station_ways.json](../../../Tools/ArtPipeline/station_ways.json) holds the game's ways (`LiftBoarding::PlanValley` and `PlanSummit`), and a station
 with snow higher than 6 cm in one of them is not exported. A change of a way has to be made in both places.
 
 | station | way in, and where the guest waits | where the guest gets off, and the way out |
