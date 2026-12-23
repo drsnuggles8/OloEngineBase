@@ -24,7 +24,6 @@ namespace Kestrel.UI
             {
                 EveryPresetDefinesEveryToken();
                 SwapChangesTheLiveStyle();
-                PreferencesRoundTripAndFallbackCleanly();
                 ChromeInkStaysLegible();
             }
             finally
@@ -45,8 +44,8 @@ namespace Kestrel.UI
         /// <summary>The theme KestrelStyle draws with now, for native tests.</summary>
         public static int ActiveThemeId() => (int)KestrelStyle.ActiveId;
 
-        /// <summary>The HUD popover's save of a theme to the player's settings, for native tests.</summary>
-        public static bool SaveThemeToSettings(int id) => KestrelThemePreferences.Save((KestrelThemeId)id);
+        /// <summary>A script's save of a theme to the player's settings, for native tests.</summary>
+        public static bool SaveThemeToSettings(int id) => PlayerSettings.SaveUiTheme(KestrelThemePresets.Get((KestrelThemeId)id).Key);
 
         /// <summary>
         /// The tokens the app shell's menus mirror natively (Kestrel/Playtest/MenuTheme.cpp, #1759),
@@ -143,8 +142,8 @@ namespace Kestrel.UI
         }
 
         /// <summary>Helper invoked by the visual evidence test: applies a theme and puts the HUD in one
-        /// of its stages (KestrelHud.SetVisualStage: 0 mockup view, 1 Research + legend, 2 Theme, 3 Advance,
-        /// 13 the problems, 14 nothing open).</summary>
+        /// of its stages (KestrelHud.SetVisualStage: 0 mockup view, 1 Research + legend, 2 Resort, 3 Advance,
+        /// 13 the problems, 14 nothing open, 15 events, 16 events and a tool, 17 snow depth).</summary>
         public static void PrepareVisualStage(ulong liftConstructionId, int themeId, int stage)
         {
             KestrelStyle.SetTheme((KestrelThemeId)themeId);
@@ -166,22 +165,25 @@ namespace Kestrel.UI
                 throw new InvalidOperationException($"Visual stage {stage}: hudBound={hud != null}, dockBound={dock != null}");
             string expected = stage switch
             {
-                0 => "menu=True lift=True research=False finance=False theme=False advance=False overlay=None",
-                1 => "menu=False lift=False research=True finance=False theme=False advance=False overlay=Slope",
-                2 => "menu=False lift=False research=False finance=False theme=True advance=False overlay=None",
-                3 => "menu=False lift=False research=False finance=False theme=False advance=True overlay=None",
-                4 => "menu=False lift=True research=False finance=False theme=False advance=False overlay=None",
-                5 => "menu=False lift=False research=False finance=Results theme=False advance=False overlay=None",
-                6 => "menu=False lift=False research=False finance=Prices theme=False advance=False overlay=None",
-                7 => "menu=False lift=False research=False finance=Loans theme=False advance=False overlay=None",
-                8 => "menu=False lift=True research=False finance=False theme=False advance=False overlay=None",
-                9 => "menu=False lift=True research=False finance=False theme=False advance=False overlay=Guests",
-                10 => "menu=False lift=True research=False finance=False theme=False advance=False overlay=Guests",
-                11 => "menu=False lift=True research=False finance=False theme=False advance=False overlay=None",
-                12 => "menu=False lift=True research=False finance=False theme=False advance=False overlay=None",
-                13 => "menu=False lift=False research=False finance=False theme=False problems=True advance=False overlay=None",
-                14 => "menu=False lift=False research=False finance=False theme=False advance=False overlay=None",
-                _ => throw new ArgumentOutOfRangeException(nameof(stage), stage, "the HUD has visual stages 0-14; the pause menu is the app shell's (#1759)")
+                0 => "menu=True lift=True research=False finance=False resort=False advance=False overlay=None",
+                1 => "menu=False lift=False research=True finance=False resort=False advance=False overlay=Slope",
+                2 => "menu=False lift=False research=False finance=False resort=True advance=False overlay=None",
+                3 => "menu=False lift=False research=False finance=False resort=False advance=True overlay=None",
+                4 => "menu=False lift=True research=False finance=False resort=False advance=False overlay=None",
+                5 => "menu=False lift=False research=False finance=Results resort=False advance=False overlay=None",
+                6 => "menu=False lift=False research=False finance=Prices resort=False advance=False overlay=None",
+                7 => "menu=False lift=False research=False finance=Loans resort=False advance=False overlay=None",
+                8 => "menu=False lift=True research=False finance=False resort=False advance=False overlay=None",
+                9 => "menu=False lift=True research=False finance=False resort=False advance=False overlay=Guests",
+                10 => "menu=False lift=True research=False finance=False resort=False advance=False overlay=Guests",
+                11 => "menu=False lift=True research=False finance=False resort=False advance=False overlay=None",
+                12 => "menu=False lift=True research=False finance=False resort=False advance=False overlay=None",
+                13 => "menu=False lift=False research=False finance=False resort=False problems=True advance=False overlay=None",
+                14 => "menu=False lift=False research=False finance=False resort=False advance=False overlay=None",
+                15 => "menu=False lift=False research=False finance=False resort=False advance=False overlay=None",
+                16 => "menu=False lift=False research=False finance=False resort=False advance=False overlay=None",
+                17 => "menu=False lift=False research=False finance=False resort=False advance=False overlay=SnowDepth",
+                _ => throw new ArgumentOutOfRangeException(nameof(stage), stage, "the HUD has visual stages 0-17; the pause menu is the app shell's (#1759)")
             };
             if (stage == 4 && !hud.ShowsGroomingOrder())
                 throw new InvalidOperationException("The selected piste has no grooming control or shift report");
@@ -190,24 +192,13 @@ namespace Kestrel.UI
                 throw new InvalidOperationException($"Visual stage {stage} diverged: {actual}, expected {expected}");
         }
 
-        /// <summary>Helper invoked by native tests to toggle ThemePanel open/closed through KestrelHud.</summary>
-        public static void SetThemePanelOpen(bool open)
+        /// <summary>Helper invoked by native tests to open or close the resort's panel through KestrelHud.</summary>
+        public static void SetResortPanelOpen(bool open)
         {
-            var lookup = new SceneLookup();
-            KestrelHud hud = lookup.Find("Kestrel HUD")?.As<KestrelHud>();
-            hud?.SetThemePanelOpen(open);
-        }
-
-        /// <summary>Helper invoked by native tests to exercise ThemePanel preset selection and assert save result.</summary>
-        public static void SelectThemeOptionWithPath(int index, string preferencesPath, bool expectSaved)
-        {
-            var lookup = new SceneLookup();
-            KestrelHud hud = lookup.Find("Kestrel HUD")?.As<KestrelHud>();
+            KestrelHud hud = new SceneLookup().Find("Kestrel HUD")?.As<KestrelHud>();
             if (hud == null)
                 throw new InvalidOperationException("Kestrel HUD script not found");
-            bool saved = hud.SelectThemeOption(index, preferencesPath);
-            if (saved != expectSaved)
-                throw new InvalidOperationException($"SelectThemeOption({index}, '{preferencesPath}') returned {saved}, expected {expectSaved}");
+            hud.SetResortPanelOpen(open);
         }
 
         /// <summary>Helper invoked by native tests to verify ToggleButton never paints ActiveText on a disabled button.</summary>
@@ -588,55 +579,6 @@ namespace Kestrel.UI
             finally
             {
                 KestrelStyle.ThemeChanged -= listener;
-            }
-        }
-
-        private static void PreferencesRoundTripAndFallbackCleanly()
-        {
-            string tempDir = Path.Combine(Path.GetTempPath(), "kestrel-theme-checks-" + Guid.NewGuid().ToString("N"));
-            string prefsPath = Path.Combine(tempDir, "config", "kestrel-preferences.yaml");
-            try
-            {
-                ExpectEqual(KestrelThemeId.GlacierInstrument, KestrelThemePreferences.Load(prefsPath),
-                            "missing preferences file falls back to Glacier Instrument");
-
-                foreach (KestrelTheme preset in KestrelThemePresets.All)
-                {
-                    Expect(KestrelThemePreferences.Save(preset.Id, prefsPath), $"save {preset.Key}");
-                    Expect(!File.Exists(prefsPath + ".tmp"), $"save {preset.Key} leaves no .tmp file");
-                    ExpectEqual(preset.Id, KestrelThemePreferences.Load(prefsPath), $"load round-trip {preset.Key}");
-                }
-
-                // SelectAndSaveTheme updates live style and persists; LoadSavedTheme restores it
-                Expect(KestrelStyle.SelectAndSaveTheme(KestrelThemeId.AlpineEnamel, prefsPath), "SelectAndSaveTheme succeeds");
-                KestrelStyle.SetTheme(KestrelThemeId.TimberAndBrass);
-                ExpectEqual(KestrelThemeId.AlpineEnamel, KestrelStyle.LoadSavedTheme(prefsPath), "LoadSavedTheme restores saved preset");
-                ExpectEqual(KestrelThemeId.AlpineEnamel, KestrelStyle.ActiveId, "LoadSavedTheme updates KestrelStyle.ActiveId");
-
-                // Malformed / unknown key falls back cleanly without throwing
-                File.WriteAllText(prefsPath, "KestrelPreferences:\n  UiTheme: not-a-real-theme\n");
-                ExpectEqual(KestrelThemeId.GlacierInstrument, KestrelThemePreferences.Load(prefsPath),
-                            "unknown theme key falls back to Glacier Instrument");
-
-                // Unwritable target (an existing directory) returns false and leaves no leftover .tmp file
-                string unwritableDir = Path.Combine(tempDir, "blocked-prefs");
-                Directory.CreateDirectory(unwritableDir);
-                Expect(!KestrelThemePreferences.Save(KestrelThemeId.TimberAndBrass, unwritableDir),
-                       "Save returns false when target path is an existing directory");
-                Expect(!File.Exists(unwritableDir + ".tmp"),
-                       "failed Save cleans up its temporary file");
-            }
-            finally
-            {
-                try
-                {
-                    if (Directory.Exists(tempDir))
-                        Directory.Delete(tempDir, recursive: true);
-                }
-                catch (Exception)
-                {
-                    // Best-effort temp cleanup.
-                }
             }
         }
     }

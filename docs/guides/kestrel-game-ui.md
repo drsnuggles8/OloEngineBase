@@ -7,17 +7,27 @@ widgets ([ui-system.md](ui-system.md)); its widgets are authored in `Scenes/Kest
 | Element | What it shows | Input |
 | --- | --- | --- |
 | HUD bar, top left | A clock icon with the date and the time in the accent, a weather icon with the forecast, then `FUNDS`, `GUESTS` and `RATING` in small caps over their values; the bar grows with its readouts. A value the simulation has not published reads `unavailable` (`Funds unavailable`), never a default such as 0 | Each indicator switches off with the `ShowDate` … `ShowRating` fields on the script |
-| **Theme** button & popover, top bar (beside **Research**) | Live switcher for the UI themes: **Glacier Instrument** (default), **Alpine Enamel**, **Timber & Brass** (#2071) and **Map & Notebook** (#2095), each marked with `>` when active so state is never colour-only. Changes the player's theme setting, the same one as **Settings > Interface > UI theme** (`UserSettings` `Interface.Theme`, per user, never in save games) | Click **Theme** to open or close; click a preset to restyle every panel at once with no restart; **x** or Esc closes |
+| **Resort** button and panel, top bar (beside **Research**) | How today is going: the satisfaction of today's guests, what they complained about with each number's reason (`12 about the weather, 3 about queues`), the meals sold and how the lifts run (`Lifts 3 of 4 running, 2,140 riders/h …`). States stand here, never in the feed (#2207) | Click **Resort** to open or close; **x** or Esc closes |
 | Speed controls, top right | A lamp (green running, amber paused) and the clock state in words (`Speed 2`, `Paused`, `Stopped: <reason>`), then a segmented track of pause and speeds 1–5 with the running one filled and underlined | Click a button; Space pauses or resumes (at the speed that ran before the clock stopped, whoever stopped it); `-` and `=` (or keypad `-` `+`) step a running clock and do nothing while it is paused or stopped |
-| **Advance** button on the speed panel; its dialog left of the status feed | Advance to a target: **Next morning**, **In a week**, **Ski season opens** or **Chosen date** (with day, month and year steps), and the stop conditions as `[x]`/`[ ]` text, one per clock event class. Morning is when the lifts open. The chosen target is marked `>` in its text, and reopening keeps the ticked conditions. The status line names the plan, or why it cannot run | **Advance** opens and closes the dialog; **Go** sends one `Kestrel.AdvanceTo` at the maximum rate and closes it; **Cancel** or Esc closes it. The clock names the stop's cause (`Stopped: lifts closed`, `Stopped: target reached`) |
-| Status feed, bottom centre | Speed and advance refusals with the clock's reason (`Advance refused: …`), the lifts' operation (`Lifts 3 of 4 running, 2,140 riders/h of 2,860, longest queue 312 at T-bar 1002 (24 min)`) or that lifts are unavailable, and whether notifications are | Status rows are informational |
+| **Advance** button on the speed panel; its dialog | Advance to a target: **Next morning**, **In a week**, **Ski season opens** or **Chosen date** (with day, month and year steps), and the stop conditions as `[x]`/`[ ]` text, one per clock event class. Morning is when the lifts open. The chosen target is marked `>` in its text, and reopening keeps the ticked conditions. The status line names the plan, or why it cannot run | **Advance** opens and closes the dialog; **Go** sends one `Kestrel.AdvanceTo` at the maximum rate and closes it; **Cancel** or Esc closes it. The clock names the stop's cause (`Stopped: lifts closed`, `Stopped: target reached`) |
+| Event feed, lower left beside the tools | What happened, each row with its time: a wait past what guests accept, a lift that stops, something built, a test passed, a refused speed or advance. Nothing that is merely so. A good message leaves after 20 seconds; a warning or a problem stays until it is opened or four newer ones push it out ([below](#the-event-feed)) | Click a row to select its place and turn the camera there; **N** goes to the newest |
+| **Undo** and **Redo**, lower left | Two small buttons, dimmed while there is nothing to undo or redo | Click, or Ctrl+Z and Ctrl+Y |
+| A tool's line, lower left | While a tool is active, one line with what to do next, or why it cannot be done here. Without a tool there is nothing | Rest the pointer on it for the numbers and the tool's keys |
+| Tooltips | What a control does and the keys that do it too. A lift under the pointer: its name, its state and its queue | Rest the pointer on it |
+| Frame rate, lower left corner | Off, `144 FPS`, or `144 FPS   6.9 ms`: the average of half a second, drawn by the app shell ([below](#main-menu-settings-and-pause-menu)) | **F3** goes round the three; also **Settings > Interface** |
 | Rails, left edge | A **Tools** rail with **Build** and an **Overlays** rail with **Slope**, **Runs**, **Depth**, **Quality** and **Guests**, each an icon over its name. The active tool or map is filled and outlined in the accent | Click **Build** to toggle the menu. Click a map to show it and click again to hide it. One overlay shows at a time |
 | Build menu, beside the rails | `CONSTRUCTION` over the **Build** title, the funds, a tab strip (**Lifts**, **Pistes**, **Buildings**, **Built**), then one card per row: an icon tile, the name (a `SELECTED` pill on the chosen tool), the price with its rates under it, and in the alert ink what an unaffordable row needs ([below](#build-menu-and-map-overlays)) | Click a tab; click a row to choose its tool, then click the map to place it; the close icon or Esc closes |
 | **Problems** sign and list | How many things in the resort do not work, on a sign: under the speeds in the themes with signs, under the maps in Glacier Instrument. The list says for each what, why and, where the game knows it, what helps, the worst first, with a triangle, a diamond or a disc and its word for how bad it is ([below](#the-list-of-problems)) | Click the sign to open or close; **Show** selects the thing and turns the camera to it; **x** or Esc closes |
-| Overlay legend, bottom right | The active overlay's classes, each a swatch with its pattern glyph, its label and the pattern in words, and the overlay's notes, eleven lines a page: `More 1/3` steps through the pages, so every run's explanation stays readable. With a lift or building selected the notes take the room its panel leaves; the panel scrolls to leave it the least height, and where both cannot have theirs (large text) the legend waits until the panel closes | Shown while an overlay is on |
+| Overlay legend, bottom right | The active overlay's classes, each a swatch in its colour and pattern as the map draws them, its label and the pattern in words, and the overlay's notes, eleven lines a page: `More 1/3` steps through the pages, so every run's explanation stays readable. With a lift or building selected the notes take the room its panel leaves; the panel scrolls to leave it the least height, and where both cannot have theirs (large text) the legend waits until the panel closes | Shown while an overlay is on |
 | Info panel, top right | A small-caps kind line (`LIFT · CONTROL`, `PISTE · ROUTE`, `BUILDING`), the name and subtitle. A lift or piste has **Closed**, **Test** and **Open** tiles under `OPERATING STATE`, each a lamp, the state word and its shortcut, the current state filled in its colour and an unavailable one dashed. A status card in the state's colour holds the lifecycle in words and, during a test run, a segmented progress bar. A lift's line adds **Riders**, **Queue** and **Line** cards and the [queue section](#the-lift-queue). The footer holds **Show details**, which expands the selection's details in place (it then reads **Hide details**), and **Demolish** (or **Undo build** before the first opening). Operating hours are unavailable until buildings publish them | Click a placed building with no build tool selected. A click on bare ground, **x**, or Esc closes the panel |
 
 Choose a named run on **Built** to see its Piste panel. It shows the lifecycle, construction date, cost and commands. The first opening ends the refund period.
+
+A lift has no text over it. A symbol stands over its valley station only when it needs the player: a barred
+disc when it is closed, people when the wait is past what guests accept, a warning triangle when it cannot
+run until something is put right. Out of its hours, out of season and in a test run it has none
+(`LiftVisuals::AttentionOf`). The symbol can be pointed at and clicked like the station; where two would
+overlap, the more pressing one stays, then the nearer.
 
 Status is never told by colour alone: every badge has a glyph and a text label, every state tile its
 word, the active speed is underlined and named, and every overlay class has a pattern and a label.
@@ -42,17 +52,25 @@ screen taller than the window is drawn smaller to fit.
 The menus' theme tokens (`MenuTheme`) mirror `KestrelThemePresets` token for token;
 `KestrelMenuThemeScript.EveryMenuTokenIsKestrelThemePresetsValue` reads the C# presets and fails on any
 difference, so a theme edit in `KestrelTheme.cs` must be made in `MenuTheme.cpp` too. The player's
-theme is one setting, `UserSettings` `Interface.Theme`: the Settings screen's Interface tab and the
-HUD's Theme popover both change it (the HUD through the engine's C# `PlayerSettings.SaveUiTheme`,
-which saves the theme alone), and the HUD follows a change made in Settings on its next update
-(`PlayerSettings.Revision`).
+theme is one setting, `UserSettings` `Interface.Theme`: **Settings > Interface**, from the main menu or the
+pause menu, changes it, and the HUD follows on its next update (`PlayerSettings.Revision`).
+
+**Keys and mouse** in the pause menu lists every key (`SettingsScreen::Keys`, the Controls tab's table).
+A key whose control is on the screen also stands in that control's tooltip (`HudTooltips.cs`). Add a new
+key to both: `KestrelKeysScript.EveryKeyIsOnTheKeysPageAndInTheTooltipOfItsControl` compares the lists,
+and names the keys that have no control, such as the camera's.
+
+**The frame rate** (`FrameRateCounter`) is averaged over half a second, so its text changes twice a second and
+costs one string. The choice is `UserSettings` `Interface.FrameRate`. Until the player makes one the build
+decides: shown in a playtest build, hidden in a release (`-DKESTREL_PLAYTEST_BUILD=OFF`). A benchmark never
+shows it. `HudLayout.CornerBand` keeps its corner free, whether or not it is on.
 What each screen offers and where settings are kept:
 [shipping.md](../ops/shipping.md#kestrel-playtest-candidate).
 
 Esc is layered. A HUD panel or build tool that acts on Esc consumes the press
 (`Input.ConsumeKeyPress(KeyCode.Escape)`, [input-action-maps.md](input-action-maps.md)); the pause
 menu opens only on an Esc that nothing consumed. `KestrelHud` consumes it when it closes the build
-menu, research, the theme switcher, the advance dialog or the selection's panel, one per press, and `StrategyBuildMode`
+menu, research, the resort's panel, the advance dialog or the selection's panel, one per press, and `StrategyBuildMode`
 when a tool or the piste name field was active at the start of the step. A new panel that closes on
 Esc must consume it too. The pause menu is the shell's alone; the HUD has none of its own.
 
@@ -106,12 +124,11 @@ A selected lift's panel explains its queue (#1861). **Queue** gives the length a
 throughput of the last hour against the rating. Under them, **Who is waiting** splits the queue into
 beginners, intermediates and experts, as a bar and as numbers with percentages, beside the guests
 who chose this lift and are still on their way. Then one sentence says why the queue is what it is and,
-when the wait is past what guests accept and the queue is not already getting shorter, one says what helps. The sign over the valley station gives the
-lift's name, its queue and wait at any distance, with `!` and a red ground past that limit; where signs
-would overlap, one with a `!` keeps its place.
+when the wait is past what guests accept and the queue is not already getting shorter, one says what helps. Past that limit
+the symbol over the valley station shows people, at any distance.
 
 The words come from the module (`GuestFlow::DescribeQueue`, `DescribeRemedy`), so the panel, the
-overlay's notes, the pointer text and the sign cannot disagree. The skill mix is
+overlay's notes and the pointer text cannot disagree. The skill mix is
 `Kestrel.Lifts`' `QueueBeginners` and `QueueIntermediates`; the rest of the queue is experts.
 
 ### The list of problems
@@ -127,6 +144,16 @@ overlay's notes, the pointer text and the sign cannot disagree. The skill mix is
 It cannot name yet, because no view publishes it: pistes without snow or patrol (#1857), idle crews,
 unhappy guests (#1860), a declined loan and why a building cannot stand somewhere. #2177 completes the
 list; a row without a known remedy says only what and why.
+
+### The event feed
+
+`ResortEvents` derives the feed from the state views: a problem that begins (`ProblemList`, once an hour at
+most for the same one, so a queue around its limit is one event), a thing that is newly built, a test that
+ended, a refused clock command. The first look at a world, and one after an earlier save was loaded, only
+learns what is there. `HudSeamChecks.TheFeedTakesOnlyEvents` runs eight hours of changing guests, money and
+queues through it and expects no entry. Native alerts (#1864) will join through
+`IResortStateView.Notifications`. A new kind of row must be an event: if it can be true for an hour, it
+belongs in the resort's panel or the list of problems.
 
 ## The state seam
 
@@ -150,8 +177,8 @@ column buffers and advances its revision when the visible state changes.
 | Weather | `Kestrel.Weather`: the day's precipitation kind, temperature and cloud, and tomorrow's forecast |
 | Guests | `Kestrel.Guests` column `Present` ([guests](../../OloEditor/KestrelProject/docs/gameplay/guests.md), #1745): the day visitors on the mountain. The module publishes the row in every world, so a world without guests reads "Guests 0" |
 | Rating | Unavailable until reputation (#1860) supplies the data |
-| Lifts | `Kestrel.Lifts` ([operated lifts](../../OloEditor/KestrelProject/docs/gameplay/lifts.md), #1743): one row per lift with its state and cause, rated and actual riders an hour, queue, expected wait, seats missed today and running cost today. The services line in the feed says how many run, their riders against capacity and the longest queue with its wait; the lift panel names the cause in words. A lift has one name everywhere, `Lift #<construction id>`; one registered without a construction record is named by type and line. Condition (#1864) and staff (#1750) show as unavailable; there is no revenue line, since passes are sold for the domain, not per lift (#1751) |
-| Notifications | Unavailable until lift disruption alerts (#1864) supply the data |
+| Lifts | `Kestrel.Lifts` ([operated lifts](../../OloEditor/KestrelProject/docs/gameplay/lifts.md), #1743): one row per lift with its state and cause, rated and actual riders an hour, queue, expected wait, seats missed today and running cost today. The resort's panel says how many run, their riders against capacity and the longest queue with its wait; the lift panel names the cause in words. A lift has one name everywhere, `Lift #<construction id>`; one registered without a construction record is named by type and line. Condition (#1864) and staff (#1750) show as unavailable; there is no revenue line, since passes are sold for the domain, not per lift (#1751) |
+| Notifications | None yet: native lift disruption alerts are #1864. The feed's entries come from the views above |
 
 `HudFormat` formats the displayed strings, `SpeedControl` converts speed input to commands and
 `AdvanceDialog` turns the dialog's state into one advance request. The
@@ -220,12 +247,11 @@ never assumes a filled row or a dark plate.
 icons and buttons grow up to 300 %; a minimum font size beyond that only draws the words larger, and
 then the readouts and the speeds go below each other. Four parts use it:
 
-- `HudLayout` keeps where the readouts, speeds, tools, feed and build readout end, so panels start clear
+- `HudLayout` keeps where the readouts, speeds, tools, feed, undo buttons and a tool's line end, so panels start clear
   of them. `KestrelHud` writes it; its `Revision` tells panels to lay out again.
 - `KestrelHud.ShareRoom` settles what would overlap: of two panels in one place the one opened last stays;
-  the build readout and the feed keep left of what is open at the right edge (`FreeRight`), the readout
-  without its key help where that would make it taller, the feed above it or waiting where nothing is
-  free beside it.
+  a tool's line and the feed keep left of what is open at the right edge (`FreeRight`). With a panel open on
+  the left the feed stands near the middle of the lower edge, and waits where nothing is free.
 - `PanelFrame` is a panel with a head, a middle and a foot. It grows with the text up to its limit, its
   words wrap, then the middle scrolls: "More below" shows there is more and turns a page. Title and
   buttons stay in view. The wheel over a scrolling panel does not zoom the camera.
@@ -251,8 +277,8 @@ its plain fill.
 
 Checks: `ThemeChecks` (tokens, contrast, live swaps), `HudSeamChecks` (problems, figures, every part and
 paint of a form), `KestrelHudLayout.*` (every panel at 100, 200 and 300 % in every theme: labels fit,
-panels stay on the screen and apart, from the readout, the feed and the legend too) and `KestrelUiThemeVisualEvidence.*`
-(`OLO_KESTREL_THEME_VISUAL=gl` or `vulkan`), which writes a picture of every panel.
+panels stay on the screen and apart, from the feed, the undo buttons, a tool's line, the frame rate's corner and the legend too) and `KestrelUiThemeVisualEvidence.*`
+(`OLO_KESTREL_THEME_VISUAL=gl` or `vulkan`, with `OLO_KESTREL_THEME_4K=1` at 3840×2160), which writes a picture of every panel.
 
 Today's widgets have no click event, visibility flag or pointer-over-UI query for scripts. `UiWidgets.cs`
 works around each one; #1929 tracks the engine side.

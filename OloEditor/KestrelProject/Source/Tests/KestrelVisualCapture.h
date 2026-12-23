@@ -140,31 +140,33 @@ namespace Kestrel::Tests
     // Reads the UI composite (the frame as the player sees it) and writes it to `file`; returns
     // its RGBA rows top-down, or nothing when the frame could not be read (no PNG is written then,
     // so a good screenshot is never overwritten by bytes that are not the frame).
-    inline std::vector<u8> CaptureUIComposite(const std::filesystem::path& file)
+    // `scale` 2 reads a frame of twice the size.
+    inline std::vector<u8> CaptureUIComposite(const std::filesystem::path& file, const u32 scale = 1)
     {
         using namespace OloEngine;
         const auto target = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::UIComposite);
         EXPECT_TRUE(target);
         if (!target)
             return {};
-        EXPECT_EQ(target->GetSpecification().Width, kCaptureWidth);
-        EXPECT_EQ(target->GetSpecification().Height, kCaptureHeight);
-        if (target->GetSpecification().Width != kCaptureWidth || target->GetSpecification().Height != kCaptureHeight)
+        const u32 width = kCaptureWidth * scale, height = kCaptureHeight * scale;
+        EXPECT_EQ(target->GetSpecification().Width, width);
+        EXPECT_EQ(target->GetSpecification().Height, height);
+        if (target->GetSpecification().Width != width || target->GetSpecification().Height != height)
             return {};
-        constexpr u32 row = kCaptureWidth * 4;
-        std::vector<u8> pixels(static_cast<sizet>(row) * kCaptureHeight);
+        const u32 row = width * 4;
+        std::vector<u8> pixels(static_cast<sizet>(row) * height);
         const bool read = RenderCommand::ReadTextureImage(target->GetColorAttachmentHandle(0), 0, RHI::Format::RGBA8UNorm, pixels.size(), pixels.data());
         EXPECT_TRUE(read);
         if (!read)
             return {};
         if (RHI::RenderTargetRowsAreBottomUp())
         {
-            for (u32 y = 0; y < kCaptureHeight / 2; ++y)
+            for (u32 y = 0; y < height / 2; ++y)
                 std::swap_ranges(pixels.data() + static_cast<sizet>(row) * y, pixels.data() + static_cast<sizet>(row) * (y + 1),
-                                 pixels.data() + static_cast<sizet>(row) * (kCaptureHeight - 1 - y));
+                                 pixels.data() + static_cast<sizet>(row) * (height - 1 - y));
         }
         std::filesystem::create_directories(file.parent_path());
-        EXPECT_NE(stbi_write_png(file.string().c_str(), kCaptureWidth, kCaptureHeight, 4, pixels.data(), row), 0);
+        EXPECT_NE(stbi_write_png(file.string().c_str(), static_cast<int>(width), static_cast<int>(height), 4, pixels.data(), static_cast<int>(row)), 0);
         return pixels;
     }
 

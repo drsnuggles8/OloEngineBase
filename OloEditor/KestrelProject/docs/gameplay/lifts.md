@@ -143,7 +143,7 @@ counted), `OnLine`,
 `HourlyWage`, `UnpostedWages`, `LoadingDisruption` and `UnpostedCost` (machine costs only). The day's figures
 reset at midnight. The [Guests overlay and the panel's queue section](guests.md#flow-overlay) (#1861) show the same figures.
 
-The HUD's services line reads them: lifts running, riders an hour against capacity, and the longest
+The resort's panel in the HUD reads them: lifts running, riders an hour against capacity, and the longest
 queue with its wait. The lift panel gives the queue's skill mix, the guests on their way, the cause in
 words (at its limit, or the share of seats the less skilled riders in the queue miss when it is 5 % or
 more, or getting shorter, each with the riders who joined and boarded in the last five minutes) and what

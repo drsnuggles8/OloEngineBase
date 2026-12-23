@@ -43,6 +43,8 @@ namespace Kestrel.UI
         public static readonly Vector4 Selected = new Vector4(1, 0.76f, 0.06f, 1);
 
         internal const float HoverWidth = 250;
+        /// <summary>The side of the undo and redo buttons.</summary>
+        public const float UndoButton = 22;
         internal const float HoverHeight = 30;
 
         // Two lines: what it is, then its numbers (the Guests overlay).
@@ -132,7 +134,7 @@ namespace Kestrel.UI
         public static float MicroLabelSize => s_Active.MicroLabelSize;
         public static float MicroLabelTracking => s_Active.MicroLabelTracking;
 
-        // Metrics tokens (PanelPadding, SectionGap, RowGap drive live layout in ThemePanel;
+        // Metrics tokens (PanelPadding drives live layout in ResortPanel;
         // PanelRadius, ControlRadius, BorderWidth shape every panel through KestrelChrome).
         public static float PanelRadius => s_Active.PanelRadius;
         public static float ControlRadius => s_Active.ControlRadius;
@@ -159,18 +161,11 @@ namespace Kestrel.UI
         }
 
         /// <summary>Load the saved player theme preference and apply it.</summary>
-        public static KestrelThemeId LoadSavedTheme(string preferencesPath = null)
+        public static KestrelThemeId LoadSavedTheme()
         {
-            KestrelThemeId saved = KestrelThemePreferences.Load(preferencesPath);
+            KestrelThemeId saved = KestrelThemePreferences.Load();
             SetTheme(saved);
             return saved;
-        }
-
-        /// <summary>Switch theme immediately and persist the choice to player preferences.</summary>
-        public static bool SelectAndSaveTheme(KestrelThemeId id, string preferencesPath = null)
-        {
-            SetTheme(id);
-            return KestrelThemePreferences.Save(id, preferencesPath);
         }
 
         // Tones back up a badge's glyph and label; they never carry the meaning alone (U-21).

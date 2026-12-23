@@ -71,6 +71,8 @@ olo_add_game_module(Kestrel
         Kestrel/Network/KestrelPisteState.cpp
         Kestrel/Network/KestrelTrailTool.h
         Kestrel/Network/KestrelTrailTool.cpp
+        Kestrel/Playtest/FrameRateCounter.cpp
+        Kestrel/Playtest/FrameRateCounter.h
         Kestrel/Playtest/KestrelStress.cpp
         Kestrel/Playtest/KestrelStress.h
         Kestrel/Playtest/MenuForm.cpp
@@ -157,6 +159,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelBoundaryTest.cpp
         Tests/KestrelBusinessTest.cpp
         Tests/KestrelHudLayoutTest.cpp
+        Tests/KestrelKeysTest.cpp
         Tests/KestrelContentTest.cpp
         Tests/KestrelEconomyTest.cpp
         Tests/KestrelLedgerTestSupport.h
@@ -176,6 +179,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelCalendarTest.cpp
         Tests/KestrelClockTest.cpp
         Tests/KestrelClockSceneTest.cpp
+        Tests/KestrelFrameRateCounterTest.cpp
         Tests/KestrelMenuThemeTest.cpp
         Tests/KestrelStyledMenuTest.cpp
         Tests/KestrelClockCostTest.cpp
@@ -195,6 +199,12 @@ olo_add_game_module(Kestrel
         Tests/KestrelCloudFadeVisualEvidenceTest.cpp
         Tests/KestrelVisualCapture.h
 )
+
+# Until the first release every build is a playtest build. It differs in one thing: the frame-rate
+# display is on until the player chooses (Kestrel/Playtest/FrameRateCounter.h).
+option(KESTREL_PLAYTEST_BUILD "KESTREL is built for a playtest: the frame rate is shown by default" ON)
+set_source_files_properties(Kestrel/Playtest/FrameRateCounter.cpp PROPERTIES
+    COMPILE_DEFINITIONS "KESTREL_PLAYTEST_BUILD=$<BOOL:${KESTREL_PLAYTEST_BUILD}>")
 
 # A dedicated process selects just the requested evidence cell. Ordinary engine
 # tests never register a game module, even in a KESTREL build.

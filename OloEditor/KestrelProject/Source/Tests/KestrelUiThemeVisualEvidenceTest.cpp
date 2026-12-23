@@ -2,9 +2,10 @@
 
 // Headless 1920x1080 visual evidence capture for all three KESTREL UI themes (#2071).
 // Run in its own process with OLO_KESTREL_THEME_VISUAL=gl or OLO_KESTREL_THEME_VISUAL=vulkan.
-// Writes PNGs into git-ignored OloEditor/assets/tests/visual/: eleven stages per theme
+// OLO_KESTREL_THEME_4K=1 writes them at 3840x2160 instead (a "_4K" in the name).
+// Writes PNGs into git-ignored OloEditor/assets/tests/visual/: fourteen stages per theme
 // (the normal view, the list of problems, the mockup view with the Build menu and a testing lift, Research with an overlay
-// legend, the Theme popover, the Advance dialog and a night shift, then, twelve days
+// legend, the resort's panel, the feed with events, the same with a tool's line, the snow depth map, the Advance dialog and a night shift, then, twelve days
 // into the business, the three finance tabs and an open restaurant's panel, #1866), so
 // every HUD panel is captured
 // and the build menu, lift, problems, research and results again at 200 and 300 % UI text (#2097)
@@ -23,7 +24,6 @@
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
-#include "OloEngine/Accessibility/AccessibilitySettings.h"
 #include "OloEngine/Accessibility/AccessibilitySettings.h"
 #include "OloEngine/Core/Environment.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
@@ -56,6 +56,12 @@ namespace Kestrel::Tests
 
         constexpr u32 kWidth = kCaptureWidth;
         constexpr u32 kHeight = kCaptureHeight;
+        // The metrics below read 1080p frames; the 4K run only writes pictures.
+        [[nodiscard]] u32 CaptureScale()
+        {
+            const auto large = Env::Get("OLO_KESTREL_THEME_4K");
+            return large && *large == "1" ? 2u : 1u;
+        }
 
         struct FrameMetrics
         {
@@ -103,26 +109,22 @@ namespace Kestrel::Tests
             return count > 0 ? sum / static_cast<f64>(count) : 0.0;
         }
 
-        // Max luminance contrast between glyphs in the Build Status lines (canvas x=24..260, y=632..657)
-        // and the Build Readout card behind them (canvas 517, 667: right of the key help). Pins text
-        // drawing on top of its panel rather than a draw order painting Build Readout over it.
-        f64 MaxBuildStatusTextContrast(const std::vector<u8>& pixels)
+        // Max luminance contrast between a tool's line and its card at 1920x1080: pins text drawing on top of
+        // its panel rather than a draw order painting the panel over it. The card's corner is the ground.
+        f64 MaxToolLineContrast(const std::vector<u8>& pixels, const UIResolvedRectComponent& card, const UIResolvedRectComponent& line)
         {
-            if (pixels.size() < static_cast<sizet>(kWidth) * kHeight * 4)
-                return 0.0;
-            const sizet bgIdx = (static_cast<sizet>(1000) * kWidth + 775) * 4;
-            const f64 bgLum = 0.2126 * pixels[bgIdx] + 0.7152 * pixels[bgIdx + 1] + 0.0722 * pixels[bgIdx + 2];
-            f64 maxDelta = 0.0;
-            for (u32 y = 948; y < 986; ++y)
+            const auto luminance = [&](f32 x, f32 y)
             {
-                for (u32 x = 36; x < 390; ++x)
-                {
-                    const sizet idx = (static_cast<sizet>(y) * kWidth + x) * 4;
-                    const f64 lum = 0.2126 * pixels[idx] + 0.7152 * pixels[idx + 1] + 0.0722 * pixels[idx + 2];
-                    maxDelta = std::max(maxDelta, std::abs(lum - bgLum));
-                }
-            }
-            return maxDelta;
+                const auto px = static_cast<sizet>(std::clamp(x, 0.0f, kWidth - 1.0f)), py = static_cast<sizet>(std::clamp(y, 0.0f, kHeight - 1.0f));
+                const sizet i = (py * kWidth + px) * 4;
+                return 0.2126 * pixels[i] + 0.7152 * pixels[i + 1] + 0.0722 * pixels[i + 2];
+            };
+            const f64 ground = luminance(card.m_Position.x + 8.0f, card.m_Position.y + card.m_Size.y * 0.5f);
+            f64 most = 0.0;
+            for (f32 y = line.m_Position.y; y < line.m_Position.y + line.m_Size.y; y += 1.0f)
+                for (f32 x = line.m_Position.x; x < line.m_Position.x + line.m_Size.x; x += 1.0f)
+                    most = std::max(most, std::abs(luminance(x, y) - ground));
+            return most;
         }
 
         TEST(KestrelUiThemeVisualEvidence, CapturesEverySwappableThemeAt1080p)
@@ -134,6 +136,7 @@ namespace Kestrel::Tests
 
             const bool vulkan = (*mode == "vulkan" || *mode == "Vulkan");
             const std::string backendName = vulkan ? "Vulkan" : "OpenGL";
+            const u32 scale = CaptureScale(), width = kWidth * scale, height = kHeight * scale;
 
             const std::filesystem::path editorRoot = ProjectDirectory().parent_path();
             const std::filesystem::path prevCwd = std::filesystem::current_path();
@@ -161,8 +164,8 @@ namespace Kestrel::Tests
             ASSERT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets" / "Scenes" / "KestrelStart.olo"));
             scene->SetIs3DModeEnabled(true);
             scene->SetRenderingEnabled(false);
-            scene->OnViewportResize(kWidth, kHeight);
-            Renderer3D::OnWindowResize(kWidth, kHeight);
+            scene->OnViewportResize(width, height);
+            Renderer3D::OnWindowResize(width, height);
             scene->PinGameContent();
             scene->OnRuntimeStart();
             // A fatal assertion returns early: stop Play while the scene and the device are alive, so
@@ -243,12 +246,15 @@ namespace Kestrel::Tests
                 const char* Name;
             };
             // The pause menu is the app shell's (#1759): KestrelMenuVisualEvidenceTest captures it.
-            constexpr std::array<StageCase, 7> kStages = { {
+            constexpr std::array<StageCase, 10> kStages = { {
                 { 14, "Normal" },
+                { 15, "Events" },
+                { 16, "EventsAndTool" },
+                { 17, "SnowDepth" },
                 { 0, "BuildAndLift" },
                 { 13, "Problems" },
                 { 1, "ResearchAndLegend" },
-                { 2, "ThemePopover" },
+                { 2, "Resort" },
                 { 3, "AdvanceDialog" },
                 { 4, "SnowOperations" },
             } };
@@ -262,7 +268,7 @@ namespace Kestrel::Tests
 
             std::array<std::vector<u8>, 4> captures;
             std::array<f64, 4> hudLuminance{};
-            std::array<f64, 4> buildStatusContrast{};
+            std::array<f64, 4> toolLineContrast{};
 
             // Puts the HUD in a stage under a theme and reads the frame a player would see.
             const auto capture = [&](const ThemeCase& themeCase, const StageCase& stage, u64 idArg, f32 textScale = 1.0f) -> std::vector<u8>
@@ -297,9 +303,9 @@ namespace Kestrel::Tests
 
                 const std::filesystem::path pngPath =
                     outDir / ("KestrelUiTheme_" + backendName + "_" + themeCase.Name + "_" + stage.Name +
-                              (textScale > 1.0f ? "_Text" + std::to_string(static_cast<int>(textScale * 100.0f)) : "") + ".png");
-                std::vector<u8> pixels = CaptureUIComposite(pngPath);
-                EXPECT_EQ(pixels.size(), static_cast<sizet>(kWidth) * kHeight * 4);
+                              (textScale > 1.0f ? "_Text" + std::to_string(static_cast<int>(textScale * 100.0f)) : "") + (scale > 1 ? "_4K" : "") + ".png");
+                std::vector<u8> pixels = CaptureUIComposite(pngPath, scale);
+                EXPECT_EQ(pixels.size(), static_cast<sizet>(width) * height * 4);
                 std::cout << "[KestrelUiTheme] " << backendName << " " << themeCase.Name << " " << stage.Name
                           << " path=" << pngPath.string() << '\n';
                 return pixels;
@@ -311,22 +317,24 @@ namespace Kestrel::Tests
                 {
                     std::vector<u8> pixels = capture(kThemes[i], stage, stage.Id == 4 ? pisteId : liftId);
                     ASSERT_FALSE(::testing::Test::HasFailure());
-                    if (stage.Id != 0)
+                    if (stage.Id == 16 && scale == 1)
+                        toolLineContrast[i] = MaxToolLineContrast(pixels, scene->FindEntityByName("Build Readout").GetComponent<UIResolvedRectComponent>(),
+                                                                  scene->FindEntityByName("Build Status").GetComponent<UIResolvedRectComponent>());
+                    if (stage.Id != 0 || scale > 1)
                         continue;
                     captures[i] = std::move(pixels);
                     const char* readout = kThemes[i].Id == 1 || kThemes[i].Id == 3 ? "HUD Plate 1" : "HUD Bar";
                     hudLuminance[i] = MeanLuminance(captures[i], scene->FindEntityByName(readout).GetComponent<UIResolvedRectComponent>());
-                    buildStatusContrast[i] = MaxBuildStatusTextContrast(captures[i]);
                     std::cout << "[KestrelUiTheme] " << backendName << " " << kThemes[i].Name
-                              << " hud_bar_lum=" << hudLuminance[i]
-                              << " build_status_contrast=" << buildStatusContrast[i] << '\n';
+                              << " hud_bar_lum=" << hudLuminance[i] << " tool_line_contrast=" << toolLineContrast[i] << '\n';
                 }
             }
 
             // Large text (#2097): what grows, wraps and scrolls, in each theme.
             for (const ThemeCase& themeCase : kThemes)
                 for (const f32 textScale : { 2.0f, 3.0f })
-                    for (const StageCase& stage : { StageCase{ 0, "BuildAndLift" }, StageCase{ 13, "Problems" }, StageCase{ 1, "ResearchAndLegend" } })
+                    for (const StageCase& stage : { StageCase{ 0, "BuildAndLift" }, StageCase{ 13, "Problems" }, StageCase{ 1, "ResearchAndLegend" },
+                                                    StageCase{ 14, "Normal" }, StageCase{ 16, "EventsAndTool" }, StageCase{ 2, "Resort" } })
                         (void)capture(themeCase, stage, liftId, textScale);
             ASSERT_FALSE(::testing::Test::HasFailure());
 
@@ -375,7 +383,7 @@ namespace Kestrel::Tests
             {
                 u64 idArg = liftId;
                 i32 themeArg = 0;
-                i32 stageArg = 2; // Theme popover only: closes the menu and the lift
+                i32 stageArg = 14; // nothing open
                 void* args[3] = { &idArg, &themeArg, &stageArg };
                 bool threw = false;
                 (void)themeChecks.InvokeMethod(nullptr, prepareStage, args, &threw);
@@ -384,6 +392,8 @@ namespace Kestrel::Tests
             scene->OnRuntimeStop();
             scene.Reset();
 
+            if (scale > 1)
+                return;
             const FrameMetrics glacierVsEnamel = DiffFrames(captures[0], captures[1]);
             const FrameMetrics glacierVsTimber = DiffFrames(captures[0], captures[2]);
             const FrameMetrics enamelVsTimber = DiffFrames(captures[1], captures[2]);
@@ -404,8 +414,7 @@ namespace Kestrel::Tests
             EXPECT_LT(hudLuminance[2], 90.0) << "Timber & Brass HUD bar should be dark smoked timber";
             for (sizet i = 0; i < kThemes.size(); ++i)
             {
-                EXPECT_GT(buildStatusContrast[i], 120.0)
-                    << "Build Status text must render on top of Build Readout for " << kThemes[i].Name;
+                EXPECT_GT(toolLineContrast[i], 80.0) << "a tool's line must render on top of its card for " << kThemes[i].Name;
             }
 #else
             GTEST_SKIP() << "C# scripting disabled in this build";

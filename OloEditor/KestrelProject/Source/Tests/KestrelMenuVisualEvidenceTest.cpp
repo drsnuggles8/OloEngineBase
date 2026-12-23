@@ -372,6 +372,22 @@ namespace Kestrel::Tests
                     save("pause-save-page", t);
                     (void)menu.KeyPressed(Key::Escape, scene, true, settings);
 
+                    // The Keys page (#2207), with the frame rate in its corner: Resume, Save, Settings, Keys.
+                    const auto drawWithRate = [&]()
+                    {
+                        EXPECT_TRUE(menu.Draw(ui, true, settings));
+                        ui.Corner("144 FPS   6.9 ms");
+                    };
+                    captureScreen(scene, &themes[t], drawWithRate, false, /*input=*/true);
+                    for (const auto key : { Key::Down, Key::Down, Key::Down, Key::Down, Key::Enter })
+                    {
+                        EXPECT_TRUE(ui.OnKey(key));
+                        captureScreen(scene, &themes[t], drawWithRate, false, /*input=*/true);
+                    }
+                    captureScreen(scene, &themes[t], drawWithRate, false, /*input=*/true);
+                    save("pause-keys", t);
+                    (void)menu.KeyPressed(Key::Escape, scene, true, settings);
+
                     settings.Open(SettingsScreen::Tab::Graphics, CaptureModes(), kCaptureDesktop);
                     PrepareEdit(settings, themes[t]);
                     captureScreen(scene, &themes[t], drawMenu, false);

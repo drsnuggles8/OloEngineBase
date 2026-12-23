@@ -179,8 +179,7 @@ rider is at the bottom station and makes its own next choice there.
 `Present`. The same row publishes `Resting`, `MealsToday`, `FoodRevenueToday`, `UnpostedFood`,
 `CrashesToday`, `InjuriesRecoveredToday`, `Satisfaction` (mean for all arrivals today) and a count
 ending in `Complaints` for each of Queue, Run, Crowding, Crash, Price, Weather, Hunger, Cold and Fatigue.
-The feed shows satisfaction as a percentage, meals and the leading complaint with its affected guest
-count. The native read-only `FindGuest` exposes the individual reasons. Selecting a guest on screen is G-12's (not built).
+The resort's panel in the HUD shows satisfaction as a percentage, the meals and how many guests complained about what. The native read-only `FindGuest` exposes the individual reasons. Selecting a guest on screen is G-12's (not built).
 
 ## Save and digest
 
@@ -253,8 +252,8 @@ cannot ship at 20,000: #1928's compact member stream replaces it, and #2040 (Vul
 
 Presentation only ([G-15](guests-and-networks.md#g-15), G-17,
 [AUD-14](../experience/art-direction.md#aud-14); #1861). Code: `Source/Kestrel/Presentation/GuestFlow.h`, read
-through const references by the **Guests** map overlay, the text under the pointer, the lift panel's queue
-section and the station sign. It answers why a queue forms: how full the runs are, where guests are going,
+through const references by the **Guests** map overlay, the text under the pointer and the lift panel's queue
+section. It answers why a queue forms: how full the runs are, where guests are going,
 and how the riders arriving at a lift compare with what it carries.
 
 | shown | read from |
@@ -277,8 +276,8 @@ nearer than the run's, then the run. The picture is drawn again at most every fo
 is under the pointer, and the lift a click opens, are what the picture shows, and the numbers are those of now.
 After an edit of the network the pointer finds nothing until the next picture, and a demolished lift is never found.
 
-The station sign gives the queue, its wait and the riders on the line as of the last clock tick, like the
-panel, while the chairs under it fill between ticks.
+The symbol over a station follows the wait as of the last clock tick, like the panel, while the chairs under it
+fill between ticks.
 
 `KestrelInvariance` replays every scenario to the recorded digest while the overlay is placed on the terrain
 and taken off again every few frames, and its texts are read before each step (`*_GuestFlow`,

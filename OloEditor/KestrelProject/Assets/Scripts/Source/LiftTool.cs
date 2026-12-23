@@ -226,12 +226,12 @@ namespace Kestrel
                     m_HasBottom = true;
                     m_Pins.Clear();
                 }
-                return $"{type.Name}{margin}   |   Click the bottom station";
+                return $"{type.Name}{margin}\n{type.Name}: click where the bottom station stands";
             }
             if (!m_HasTop && !hit.HasValue)
             {
                 HideGhosts();
-                return $"{type.Name}{margin}   |   Point at terrain for the top station";
+                return $"{type.Name}{margin}\nPoint at the ground for the top station";
             }
             if (!m_HasTop && click && pin && hit.HasValue)
             {
@@ -252,7 +252,7 @@ namespace Kestrel
             if (spanX * spanX + spanZ * spanZ < 0.01f)
             {
                 HideGhosts();
-                return $"{type.Name}{margin}   |   Move to the top station";
+                return $"{type.Name}{margin}\nMove up to where the top station stands";
             }
 
             Quote quote = QuoteLine(type, top, worldOrigin, click);
@@ -282,8 +282,7 @@ namespace Kestrel
                            (engineered ? $"Towers {towers}   Clearance {least:0.0} m" : "Towers -   Clearance -") + $"{margin}{pinsNote}   " +
                            (engineered && cost > 0 ? $"Cost {KestrelMoney.FormatMoney(cost)}" : "Cost -");
             if (refusal == null)
-                return $"{stats}   |   Valid: click to build";
-            // The reason on a line of its own, so a narrow window does not cut it off.
+                return $"{stats}\nClick to build it for {KestrelMoney.FormatMoney(cost)}   ·   {length:0} m, {rise:0} m up, {capacity}/h";
             string label = kind > 0 && kind < s_RefusalKinds.Length ? s_RefusalKinds[kind] + ": " : "";
             return $"{stats}\n{label}{ConstructionCommands.Advice(refusal)}";
         }

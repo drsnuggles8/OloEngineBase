@@ -988,11 +988,11 @@ namespace Kestrel::Lifts
             case StopCause::NotBuilt:
                 return "It has not been built.";
             case StopCause::UnderConstruction:
-                return "Closed: it is under construction or closed by the operator.";
+                return "Closed: test it, then open it.";
             case StopCause::TestRun:
                 return "Test run: no public riders until it opens.";
             case StopCause::TemporaryClosure:
-                return "Temporarily closed (daily, weather or safety closure).";
+                return "Closed for now.";
             case StopCause::NoOperators:
                 return "No lift operator. Raise the resort operator limit or restore automatic hiring.";
             case StopCause::OutOfSeason:

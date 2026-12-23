@@ -27,6 +27,16 @@ namespace Kestrel::LiftVisuals
         bool Seated = false;
     };
 
+    // Whether a lift asks for the player's eye, the most pressing last. A lift that needs nothing
+    // shows no symbol; its name, queue and state are in its panel and under the pointer.
+    enum class Attention : u8
+    {
+        None,
+        Closed, // by the player, for the day, the weather or safety
+        Queue,  // the wait is past what guests accept
+        Fault   // it cannot run until something is put right
+    };
+
     struct Line
     {
         struct DeckContact
@@ -52,10 +62,8 @@ namespace Kestrel::LiftVisuals
         // Drawn this frame: seats fill between ticks (Board).
         u32 Queue = 0;
         u32 Occupied = 0;
-        // The sign's figures, all three of the last tick, as in the lift's Kestrel.Lifts row.
-        u32 Waiting = 0;
-        u32 Riding = 0;
-        u32 WaitSeconds = 0; // 0 unless the lift serves its queue
+        // Of the last tick, as in the lift's Kestrel.Lifts row; 0 unless the lift serves its queue.
+        u32 WaitSeconds = 0;
         f32 Gauge = 0.0f;
         f32 UnloadDeck = 0.0f; // metres above the upper support's ground
         f32 SwingLimit = 0.0f;
@@ -78,20 +86,18 @@ namespace Kestrel::LiftVisuals
         std::array<u64, 2> Drawn{}; // a T-bar's cable and its T, at the same slots as Moving
         u64 Signals = 0;
         i32 FirstSignal = 0;
-        std::array<u64, 2> Labels{};
-        std::array<std::string, 2> LabelText{};
-        std::array<f32, 2> LabelFontPx{};
+        u64 Symbol = 0; // over the valley station
     };
 
     struct World
     {
-        struct LabelSlot
+        struct SymbolSlot
         {
             u64 Record = 0;
-            i32 End = 0;
             u64 Entity = 0;
-            f32 DepthW = 0.0f;
-            f32 DepthZ = 0.0f;
+            Attention Shown = Attention::None;
+            f32 Depth = 0.0f;
+            // In the view's pixels, from its top left.
             glm::vec2 Min{ 0.0f };
             glm::vec2 Max{ 0.0f };
         };
@@ -100,16 +106,15 @@ namespace Kestrel::LiftVisuals
         OloEngine::TArray<u64> SharedOwners;       // one owner per compatible mesh batch
         std::unordered_map<u64, RiderPose> Riders; // guest or fixture rider ID
         std::unordered_map<u64, u32> Boarded;      // queue entries projected since this tick
-        OloEngine::TArray<LabelSlot> LabelCandidates;
-        OloEngine::TArray<glm::vec4> PlacedLabelRects;
+        OloEngine::TArray<SymbolSlot> SymbolCandidates;
+        OloEngine::TArray<SymbolSlot> PlacedSymbols; // on screen this frame
     };
 
     // The same CPU path is used by the headless contract tests. loadModels
     // controls only asset and GPU access, never the pose or simulation.
     void Present(OloEngine::Scene& scene, World& world, f64 displayed, bool loadModels);
-    // The sign over a lift's valley station, readable at any distance: the lift by the
-    // name its panel has, who waits and how long, or why it takes no riders. "!" first
-    // when the wait is past what guests accept.
-    [[nodiscard]] std::string StationSign(u64 record, const Line& line);
+    [[nodiscard]] Attention AttentionOf(const Line& line);
+    // The construction record of the lift whose symbol is drawn at a pixel of the view, or 0.
+    [[nodiscard]] u64 SymbolAt(const World& world, glm::vec2 pixel);
     void Register(OloEngine::GameModuleRegistry& registry);
 } // namespace Kestrel::LiftVisuals

@@ -350,6 +350,9 @@ The launcher is KESTREL's code: it lives in the game module
 [app shell](../guides/native-game-module.md#app-shell) whenever the start scene is
 `Scenes/KestrelShell.olo`.
 
+Every build is a playtest build and shows the frame rate until the player chooses otherwise. Configure a
+release with `-DKESTREL_PLAYTEST_BUILD=OFF`.
+
 Start `KESTREL.exe` from the installed game directory. It opens borderless fullscreen at the
 desktop's resolution (the owner's CP1 decision on #1759) on the main menu. Choose **New sandbox**
 to open the current KESTREL start scene, or **First Descent lab** for the same scene at 1950's
@@ -362,8 +365,8 @@ restore fails. Which file a save goes to:
 
 **Settings** has five tabs: Graphics (preset and options), Display (borderless fullscreen,
 windowed or exclusive fullscreen, the window size or video mode, and vertical sync), Audio
-(master volume), Controls (the key reference; rebinding is #2083) and Interface (the UI theme:
-Glacier Instrument, Alpine Enamel or Timber & Brass, the same setting as the HUD's Theme popover).
+(master volume), Controls (the key reference; rebinding is #2083) and Interface (the UI theme, and
+the frame rate in the lower left corner: off, FPS, or FPS with frame time; **F3** switches it in the game).
 The menus are drawn in the chosen theme and work with the mouse or the keyboard (Up, Down or Tab
 to move, Enter or Space to choose, Left and Right to change a value, Page Up and Page Down to
 scroll a long page such as Controls). **Apply** takes effect at once and saves the choice per user in
@@ -377,8 +380,8 @@ save. A window the player resized by hand keeps its size until another size or m
 choose the window mode for one session.
 
 **Esc** in the game closes the open panel or cancels the tool first. With nothing open it pauses the
-game, simulation and clock included, on a menu with **Resume**, **Save**, **Settings**, **Return to main
-menu** and **Quit to desktop**. Returning to the main menu releases the game's scene, so the next
+game, simulation and clock included, on a menu with **Resume**, **Save**, **Settings**, **Keys and mouse**,
+**Return to main menu** and **Quit to desktop**. Returning to the main menu releases the game's scene, so the next
 mode starts from its file without a restart; if the main menu cannot be opened, the game stays
 paused behind the menu with the error on it. **Credits** displays every entry of
 `Assets/Credits/Credits.yaml` word for word: the Copernicus GLO-30 terrain notice and

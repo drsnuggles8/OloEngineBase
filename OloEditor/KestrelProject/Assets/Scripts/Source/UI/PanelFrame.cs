@@ -81,17 +81,22 @@ namespace Kestrel.UI
         /// <summary>Where the tools and maps on the left edge end.</summary>
         public static float RailRight { get; private set; } = 67;
         /// <summary>Where the status feed starts, or the canvas' lower edge.</summary>
-        public static float FeedTop { get; private set; } = 600;
+        public static float FeedTop { get; private set; } = 720;
         /// <summary>The status feed's left and right edge.</summary>
-        public static float FeedLeft { get; private set; } = 540;
-        public static float FeedRight { get; private set; } = 960;
-        /// <summary>Where the build readout at the bottom left starts.</summary>
-        public static float ReadoutTop { get; private set; } = 628;
-        public static float ReadoutRight { get; private set; } = 532;
-        /// <summary>How far down the tools may reach: the readout's top at its full width, so that a panel
-        /// that makes it narrower moves no tool.</summary>
-        public static float ToolsBottom { get; private set; } = 628;
-        /// <summary>Where the room of the readout and the feed ends: at the canvas' margin, or before what
+        public static float FeedLeft { get; private set; } = 1280;
+        public static float FeedRight { get; private set; } = 1280;
+        /// <summary>The lowest strip on the left: the undo buttons, over the corner the frame rate stands in.
+        /// The tools end above it.</summary>
+        public static float StripTop { get; private set; } = 677;
+        public static float StripRight { get; private set; } = 59;
+        /// <summary>What the corner needs under the strip: the box of the app shell's frame-rate display
+        /// (FrameRateCounter.h, the same numbers in mockup pixels) with its gap below and above, whether
+        /// or not it is on.</summary>
+        public static float CornerBand => KestrelChrome.Px(6 + 1.5f * KestrelChrome.RenderedFontSize(13) + 6);
+        /// <summary>Where the strip and a tool's line beside it start, and where they end.</summary>
+        public static float ReadoutTop { get; private set; } = 677;
+        public static float ReadoutRight { get; private set; } = 59;
+        /// <summary>Where the room of a tool's line and the feed ends: at the canvas' margin, or before what
         /// is open at the right edge.</summary>
         public static float FreeRight { get; private set; } = 1280 - Margin;
         /// <summary>The least height the overlay legend can have, 0 while no overlay is on, and its left edge.</summary>
@@ -102,13 +107,13 @@ namespace Kestrel.UI
         public static int Revision { get; private set; } = 1;
 
         public static void Set(Vector2? canvas = null, float? leftTop = null, float? rightTop = null, float? railRight = null, float? feedTop = null, float? feedLeft = null,
-                               float? feedRight = null, float? readoutTop = null, float? readoutRight = null, float? toolsBottom = null, float? freeRight = null,
+                               float? feedRight = null, float? readoutTop = null, float? readoutRight = null, float? stripTop = null, float? stripRight = null, float? freeRight = null,
                                float? legendLeast = null, float? legendLeft = null, float? text = null)
         {
             Vector2 size = canvas ?? Canvas;
             bool moved = Moves(size.X, Canvas.X) || Moves(size.Y, Canvas.Y) || Moves(leftTop, LeftTop) || Moves(rightTop, RightTop) || Moves(railRight, RailRight) ||
                          Moves(feedTop, FeedTop) || Moves(feedLeft, FeedLeft) || Moves(feedRight, FeedRight) || Moves(readoutTop, ReadoutTop) ||
-                         Moves(readoutRight, ReadoutRight) || Moves(toolsBottom, ToolsBottom) || Moves(freeRight, FreeRight) ||
+                         Moves(readoutRight, ReadoutRight) || Moves(stripTop, StripTop) || Moves(stripRight, StripRight) || Moves(freeRight, FreeRight) ||
                          Moves(legendLeast, LegendLeast) || Moves(legendLeft, LegendLeft) || (text is float drawn && Math.Abs(drawn - Text) > 0.01f);
             if (!moved)
                 return;
@@ -121,7 +126,8 @@ namespace Kestrel.UI
             FeedRight = feedRight ?? FeedRight;
             ReadoutTop = readoutTop ?? ReadoutTop;
             ReadoutRight = readoutRight ?? ReadoutRight;
-            ToolsBottom = toolsBottom ?? ToolsBottom;
+            StripTop = stripTop ?? StripTop;
+            StripRight = stripRight ?? StripRight;
             FreeRight = freeRight ?? FreeRight;
             LegendLeast = legendLeast ?? LegendLeast;
             LegendLeft = legendLeft ?? LegendLeft;
@@ -131,27 +137,23 @@ namespace Kestrel.UI
 
         private static bool Moves(float? to, float from) => to is float value && Math.Abs(value - from) > 0.25f;
 
-        /// <summary>Puts the status feed beside the build readout, near the middle of the lower edge; where
-        /// what is open at the right leaves no room there, above the readout, unless a panel on the left
-        /// stands there. False: there is no room for <paramref name="least"/> units, and the feed waits.</summary>
+        /// <summary>Puts the feed at the lower left, beside the tools and over the undo buttons and a tool's
+        /// line. Where a panel on the left stands, near the middle of the lower edge instead, right of the
+        /// line. False: there is no room for <paramref name="least"/> units, and the feed waits.</summary>
         public static bool PlaceFeed(float want, float least, bool leftPanel, out float left, out float width, out float bottom)
         {
             const float middleFromRight = 530; // as authored
-            left = ReadoutRight + KestrelStyle.PanelGap;
-            bottom = Canvas.Y - 8;
-            if (FreeRight - left < least && !leftPanel)
-            {
-                left = RailRight + KestrelStyle.PanelGap;
-                bottom = ReadoutTop - KestrelStyle.PanelGap;
-            }
+            left = (leftPanel ? ReadoutRight : RailRight) + KestrelStyle.PanelGap;
+            bottom = leftPanel ? Canvas.Y - Margin : ReadoutTop - KestrelStyle.PanelGap;
             width = Math.Min(want, FreeRight - left);
             if (width < least)
                 return false;
-            left = Math.Max(left, Math.Min(Canvas.X - middleFromRight - width * 0.5f, FreeRight - width));
+            if (leftPanel)
+                left = Math.Max(left, Math.Min(Canvas.X - middleFromRight - width * 0.5f, FreeRight - width));
             return true;
         }
 
-        /// <summary>How tall a panel in the middle can be before it covers the readout or the feed.</summary>
+        /// <summary>How tall a panel in the middle can be before it covers a tool's line or the feed.</summary>
         public static float RoomAt(float top, float left, float right)
         {
             float bottom = Canvas.Y - Margin;
@@ -163,7 +165,7 @@ namespace Kestrel.UI
         }
 
         /// <summary>How tall a panel on the left or in the middle that starts at <paramref name="top"/> can
-        /// be before it covers the build readout or the status feed.</summary>
+        /// be before it covers a tool's line or the feed.</summary>
         public static float RoomBelow(float top) => Math.Min(FeedTop, ReadoutTop) - KestrelStyle.PanelGap - top;
 
         /// <summary>How much larger a round instrument is drawn at the player's text size: a share of what

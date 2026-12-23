@@ -17,8 +17,7 @@
 //
 // The player's theme is one setting, UserSettings' Interface.Theme (per user, beside the display
 // and graphics settings), by the theme's Key: the Settings screen's Interface tab writes it with
-// the other settings, the C# HUD's Theme popover through PlayerSettings.SaveUiTheme, and the HUD
-// follows a change on its next update (PlayerSettings.Revision).
+// the other settings, and the HUD follows a change on its next update (PlayerSettings.Revision).
 namespace Kestrel::Menu
 {
     // KestrelForm: how the theme's parts are cut (MenuForm.h).

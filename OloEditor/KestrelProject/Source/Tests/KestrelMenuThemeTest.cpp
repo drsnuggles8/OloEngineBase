@@ -371,7 +371,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(activeTheme(), 1) << "the HUD reacts to a change of the setting, not to its value each frame";
     }
 
-    TEST_F(KestrelMenuThemeScript, TheHudsThemeChoiceIsSavedAsThePlayersThemeAlone)
+    TEST_F(KestrelMenuThemeScript, AScriptsThemeChoiceIsSavedAsThePlayersThemeAlone)
     {
         ScriptClass checks("Kestrel.UI", "ThemeChecks");
         MonoMethod* save = checks.GetMethod("SaveThemeToSettings", 1);
