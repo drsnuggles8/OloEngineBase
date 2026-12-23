@@ -840,10 +840,14 @@ void main()
 
         // Snow sparkle (issue #1451): a glint lobe for DIRECTIONAL lights, the
         // light set every path evaluates in its loop, gated by the same
-        // visibility as the rest of this light's contribution.
+        // visibility as the rest of this light's contribution. With it the soft
+        // edge of mapped snow (issue #2165), as in DeferredLightingShared.glsl.
         if (lightType == DIRECTIONAL_LIGHT && lightHasDirection)
+        {
             lightContrib.Specular += oloSnowLayerSparkle(N, V, lightL, lightRadiance, snowWorldPos, snowWeight, snowRoughness,
                                                          distance(u_CameraPosition, v_WorldPos));
+            lightContrib.Diffuse += oloSnowLayerSoftEdge(N, lightL, lightRadiance, albedo, snowWeight);
+        }
 
         // The primary sun's full visibility, for the lighting tap (#1526).
         if (i == 0 && lightType == DIRECTIONAL_LIGHT)
