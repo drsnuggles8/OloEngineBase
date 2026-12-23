@@ -187,6 +187,16 @@ def hair_piece(tx, look):
     return Coat(np.maximum(color, 0.003), 0.78 - 0.05 * shine + 0.08 * strand, 0.0008 * strand + 0.0007 * lock)
 
 
+def twisted_hair(tx, look):
+    """Hair wound to a knot or a plait: strands along the winding, dark between the turns."""
+    p = tx.bind
+    grid = np.stack([tx.fields["across"] * 0.013 + 0.35 * p[:, 1], p[:, 1] * 0.05 + p[:, 2] * 0.03], 1)
+    strand = 0.65 * noise(grid, 0.0026, 12) + 0.35 * noise(grid, 0.0050, 13)
+    deep = np.clip(-tx.fold, 0, 1)
+    tone = (0.80 + 0.34 * strand) * (1 - 0.55 * deep) * (0.55 + 0.45 * np.clip(tx.hollow if hasattr(tx, "hollow") else 1, 0, 1))
+    return Coat(np.maximum(look["hair"] * np.maximum(tone, 0.10)[:, None], 0.003), 0.74 + 0.08 * strand, 0.0009 * strand)
+
+
 def wool_jacket(tx, look, hem=0.90, waist=1.055, cuff=0.885, cloth=None, belted=True):
     """A short belted jacket of milled wool: yoke cut to a point, two slanted pockets with welts, a fly front with buttons."""
     c, b, f = tx.cloth, tx.bind, tx.fields

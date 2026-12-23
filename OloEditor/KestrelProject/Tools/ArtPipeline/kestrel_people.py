@@ -22,6 +22,7 @@ import kestrel_people_bake as bake
 import kestrel_people_body as people
 import kestrel_people_paint as paint
 import kestrel_people_wear as wear
+from kestrel_people_hair import CUTOFF
 from kestrel_people_body import INDEX, JOINT_NAMES
 from kestrel_people_cloth import FIT, edges_of, limit_weights, make, normals, normals_to_bind, read, smooth_field, soft_step, to_bind, triangles
 from kestrel_materials import write_png
@@ -205,6 +206,7 @@ class Figurine:
         self.parts: list[Part] = []
         self.shared: list[Part] = []  # parts laid out and painted with another figure's sheet
         self.kit = ""  # which of the shared gear sheets
+        self.strips = None  # kestrel_people_hair.Strips: cut-out strands along the edges of the hair
         self.fitted: dict[str, tuple] = {}  # shared part -> (centre, size): the same boots and gloves in a smaller size
         self.bits = [wear.Bits() for _ in range(LEVELS)]
         self.sheets: dict[str, dict] = {}
@@ -406,6 +408,9 @@ class Figurine:
             _, first, inverse = np.unique(key, axis=0, return_index=True, return_inverse=True)
             b = to_bind(p[first], w[first])
             out.setdefault("Gear", []).append((b, normals_to_bind(n[first], w[first]), uv[first], w[first], inverse.reshape(-1, 3)))
+        strands = self.strips.light((1.0, 0.5, 0.0)[min(k, 2)]) if self.strips else None
+        if strands:
+            out["Hair"] = [(strands["b"], strands["n"], strands["uv"], strands["w"], strands["t"])]
         merged = {}
         for sheet, rows in out.items():
             base, tris = 0, []
@@ -416,10 +421,10 @@ class Figurine:
         return merged
 
 
-def save(folder: Path, name: str, pictures: dict) -> list[str]:
+def save(folder: Path, name: str, pictures: dict, write=write_png) -> list[str]:
     files = []
     for suffix, picture in pictures.items():
-        write_png(folder / f"{name}{suffix}.png", picture)
+        write(folder / f"{name}{suffix}.png", picture)
         # As the material library's: colour is BC7 in sRGB, relief BC5, packed channels BC7 linear.
         kind = "Color" if suffix.endswith("Color") else suffix
         files.append(f"{name}{suffix}.png")
@@ -433,7 +438,7 @@ IMPORT = {k: (_LIBRARY / f"PaintedSteel{k}.png.oloimport").read_text(encoding="u
 
 
 # --- files -----------------------------------------------------------------------------------------------------------
-SHEETS = ("Outfit", "Head", "Gear")
+SHEETS = ("Outfit", "Head", "Gear", "Hair")
 MOTION = "SkierMotion.bin"  # the clips, one buffer for every body in the folder
 
 
@@ -493,6 +498,8 @@ def write_body(folder: Path, body: str, k: int, level: dict, motion, colours: di
             materials.append({"name": sheet, "pbrMetallicRoughness": {"baseColorFactor": [*(round(float(v), 5) for v in factor), 1.0], "metallicFactor": 1.0, "roughnessFactor": 1.0,
                                                                        "baseColorTexture": picture(color + "Color"), "metallicRoughnessTexture": packed},
                               "normalTexture": picture(relief + "Normal"), "occlusionTexture": packed})
+            if sheet == "Hair":  # its own material: the crowd casts no shadow for a cut-out one, so head and hair volume stay opaque
+                materials[-1].update(alphaMode="MASK", alphaCutoff=CUTOFF)
         out = {
             "asset": {"version": "2.0", "generator": "KESTREL people (Tools/ArtPipeline/kestrel_people.py)"}, "scene": 0, "scenes": [{"nodes": [0, len(nodes) - 1]}],
             "nodes": nodes, "skins": [{"joints": list(range(len(rig.JOINTS))), "skeleton": 0, "inverseBindMatrices": 0}],

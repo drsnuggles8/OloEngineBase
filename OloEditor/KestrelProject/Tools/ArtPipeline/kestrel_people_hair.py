@@ -1,0 +1,229 @@
+"""Hair as strips of strands with cut-out edges, laid over the closed volume a hairdo is made of (#1748).
+
+A closed surface has no soft hairline and no loose strand: from ten metres it reads as a helmet. So the volume stays, opaque
+and casting the shadow, and strips soften its edges: along the brow, at the temples, over the ears and down the nape.
+
+All heads share one small sheet of grey strands (`HairStrands*.png`); the material's base colour factor gives them their
+hair colour. The strips are a material of their own, `Hair`, because the crowd casts no shadow for a cut-out one.
+"""
+
+from __future__ import annotations
+
+import math
+import struct
+import zlib
+from pathlib import Path
+
+import numpy as np
+from kestrel_people_body import INDEX, JOINT_NAMES
+
+SIZE = 256
+CUTOFF = 0.42  # alpha from which a texel is drawn; low, because smaller mip levels thin the strands out
+# Where each kind of strip lies on the sheet, in U. V runs from the root (1) to the tip (0).
+CELLS = {"lock": (0.01, 0.27), "wave": (0.29, 0.55), "wisp": (0.57, 0.73), "short": (0.75, 0.99)}
+
+
+# --- the sheet ---------------------------------------------------------------------------------------------------------
+def _cell(width: int, height: int, seed: int, strands: int, sway: float, thick: float, bare: float, spread: float):
+    """Cover, height and tone of one strip. `bare` is the share of its length in which the strands end one after another."""
+    rng = np.random.default_rng(seed)
+    v = np.linspace(0, 1, height)[:, None]  # 0 at the root
+    x = np.linspace(-1, 1, width)[None]
+    cover, top, tone = np.zeros((height, width)), np.zeros((height, width)), np.ones((height, width))
+    order = rng.permutation(np.linspace(-1, 1, strands))
+    for i, at in enumerate(order):
+        phase, long = rng.uniform(0, 2 * math.pi), 1 - bare * rng.uniform(0, 1) ** 0.8 * (0.35 + 0.65 * abs(at))
+        middle = at * (0.90 + spread * v**2) + sway * np.sin(v * 4.6 + 0.9 * at) * v + 0.05 * np.sin(v * 9 + phase) * v
+        half = thick * rng.uniform(0.75, 1.25) * np.clip((long - v) / 0.30, 0, 1) ** 0.6
+        inside = np.clip(1.25 - np.abs(x - middle) / np.maximum(half, 1e-4), 0, 1) * (v < long)
+        round_ = np.sqrt(np.clip(1 - (np.abs(x - middle) / np.maximum(half, 1e-4)) ** 2, 0, 1)) * (v < long)
+        lift = round_ * (0.5 + 0.5 * i / strands)
+        over = lift > top
+        tone = np.where(over & (inside > 0.3), rng.uniform(0.72, 1.18), tone)
+        top = np.maximum(top, lift)
+        cover = np.maximum(cover, inside)
+    return cover, top, tone * (0.70 + 0.36 * top)
+
+
+def sheet() -> dict[str, np.ndarray]:
+    """Colour with cover in its fourth channel, relief, and occlusion, roughness and metal."""
+    fine = 4 * SIZE
+    color = np.concatenate([np.full((fine, fine, 3), 0.80), np.zeros((fine, fine, 1))], 2)
+    normal, orm = np.zeros((fine, fine, 3)), np.zeros((fine, fine, 3))
+    normal[..., 2], orm[...] = 1, (1.0, 0.66, 0.0)
+    makes = {"lock": (11, 34, 0.10, 0.085, 0.42, 0.02), "wave": (12, 34, 0.22, 0.085, 0.38, 0.05), "wisp": (13, 13, 0.30, 0.080, 0.75, 0.10), "short": (14, 40, 0.03, 0.050, 0.85, 0.03)}
+    for kind, (seed, strands, sway, thick, bare, spread) in makes.items():
+        a, b = (round(u * fine) for u in CELLS[kind])
+        cover, top, tone = _cell(b - a, fine, seed, strands, sway, thick, bare, spread)
+        color[:, a:b, :3] = np.clip(0.80 * tone, 0, 1)[..., None]
+        color[:, a:b, 3] = cover
+        dx = np.gradient(top, axis=1) * 5.5
+        n = np.stack([-dx, np.zeros_like(dx), np.ones_like(dx)], -1)
+        normal[:, a:b] = n / np.linalg.norm(n, axis=-1, keepdims=True)
+        orm[:, a:b, 0] = 0.55 + 0.45 * top
+    for _ in range(2):
+        a = color[..., 3:]
+        seen = color[..., :3] * np.maximum(a, 0.02)
+        four = lambda c: (c[::2, ::2] + c[1::2, ::2] + c[::2, 1::2] + c[1::2, 1::2]) / 4  # noqa: E731
+        color = np.concatenate([four(seen) / four(np.maximum(a, 0.02)), four(a)], 2)
+        normal, orm = four(normal), four(orm)
+    normal = normal / np.linalg.norm(normal, axis=-1, keepdims=True)
+    srgb = np.where(color[..., :3] <= 0.0031308, color[..., :3] * 12.92, 1.055 * np.maximum(color[..., :3], 1e-6) ** (1 / 2.4) - 0.055)
+    return {"Color": np.concatenate([srgb, color[..., 3:]], 2), "Normal": normal * 0.5 + 0.5, "ORM": orm}
+
+
+def write_png(path: Path, picture: np.ndarray) -> None:
+    """A deterministic 8-bit PNG of three or four channels; the material library's writer knows three."""
+    data = (np.clip(picture, 0, 1) * 255 + 0.5).astype(np.uint8)
+    high, wide, channels = data.shape
+    lines = data.copy()
+    lines[:, 1:] = data[:, 1:] - data[:, :-1]
+    chunk = lambda tag, load: struct.pack(">I", len(load)) + tag + load + struct.pack(">I", zlib.crc32(tag + load))  # noqa: E731
+    head = struct.pack(">IIBBBBB", wide, high, 8, 6 if channels == 4 else 2, 0, 0, 0)
+    rows = b"".join(b"\x01" + line.tobytes() for line in lines)
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
+
+
+# --- the strips --------------------------------------------------------------------------------------------------------
+class Strips:
+    """Ribbons over a head. A place on it is an angle from the nose (positive to the person's left) and an elevation, in degrees."""
+
+    def __init__(self, dome, seed: int = 1):
+        self.dome = dome
+        self.rng = np.random.default_rng(seed)
+        self.turns, self.rises = np.arange(0, 360, 6.0), np.arange(-78, 91, 6.0)
+        t, e = np.radians(self.turns)[None], np.radians(self.rises)[:, None]
+        d = np.stack(np.broadcast_arrays(np.cos(e) * np.sin(t), np.sin(e), np.cos(e) * np.cos(t)), -1)
+        r = dome.radius(d)
+        for _ in range(1):
+            r = np.maximum(r, (np.roll(r, 1, 1) + np.roll(r, -1, 1)) / 2)
+        self.table = r
+        self.rows: list[dict] = []
+
+    def at(self, turn, rise, lift=0.0) -> np.ndarray:
+        turn, rise, lift = np.broadcast_arrays(np.asarray(turn, float) % 360, np.clip(np.asarray(rise, float), -78, 89.9), np.asarray(lift, float))
+        i, j = (rise + 78) / 6, turn / 6
+        i0, j0 = np.minimum(i.astype(int), len(self.rises) - 2), j.astype(int) % len(self.turns)
+        fi, fj, j1 = i - i0, j - np.floor(j), (j0 + 1) % len(self.turns)
+        g = self.table
+        r = (g[i0, j0] * (1 - fj) + g[i0, j1] * fj) * (1 - fi) + (g[i0 + 1, j0] * (1 - fj) + g[i0 + 1, j1] * fj) * fi
+        t, e = np.radians(turn), np.radians(rise)
+        return self.dome.centre + np.stack([np.cos(e) * np.sin(t), np.sin(e), np.cos(e) * np.cos(t)], -1) * (r + lift)[..., None]
+
+    def height(self, turn: float, y: float) -> float:
+        """The elevation at which the surface has the height `y`."""
+        rises = np.linspace(-76, 80, 79)
+        ys = self.at(turn, rises)[:, 1]
+        return float(np.interp(y, np.maximum.accumulate(ys), rises))
+
+    def below(self, band: tuple, turn: float) -> float:
+        """The elevation of the lower edge of a band (tilt, height, width) at this angle."""
+        rises = np.linspace(-60, 60, 121)
+        tilt = math.radians(band[0])
+        high = (self.at(turn, rises) - self.dome.centre) @ np.array([0, math.cos(tilt), -math.sin(tilt)])
+        return float(np.interp(band[1] - band[2] / 2, np.maximum.accumulate(high), rises))
+
+    def lock(self, way, wide: float, kind: str = "lock", steps: int = 5, slim: float = 0.55, flip: bool = False) -> None:
+        """A strip along `way`: rows of (turn, rise, lift in metres) from root to tip."""
+        way = np.asarray(way, float)
+        k = np.concatenate([[0], np.cumsum(np.hypot(np.diff(way[:, 0]), np.diff(way[:, 1])) + 1e-6)])
+        s = np.linspace(0, 1, steps + 1)
+        smooth = np.stack([np.interp(np.linspace(0, 1, 41), k / k[-1], way[:, c]) for c in range(3)], 1)
+        for _ in range(6):
+            smooth[1:-1] = (smooth[:-2] + 2 * smooth[1:-1] + smooth[2:]) / 4
+        turn, rise, lift = (np.interp(s, np.linspace(0, 1, 41), smooth[:, c]) for c in range(3))
+        mid = self.at(turn, rise, lift)
+        out = mid - self.dome.centre
+        out /= np.linalg.norm(out, axis=1, keepdims=True)
+        ahead = np.gradient(mid, axis=0)
+        side = np.cross(out, ahead)
+        side /= np.maximum(np.linalg.norm(side, axis=1, keepdims=True), 1e-9)
+        half = wide / 2 * (1 - (1 - slim) * s**1.5)[:, None]
+        a, b = CELLS[kind]
+        left, right = (b, a) if flip else (a, b)
+        p = np.stack([mid - side * half, mid + side * half], 1).reshape(-1, 3)
+        uv = np.stack([np.stack([np.full(len(s), left), 1 - s], 1), np.stack([np.full(len(s), right), 1 - s], 1)], 1).reshape(-1, 2)
+        n = np.repeat(out, 2, 0)
+        t = []
+        for i in range(steps):
+            q = 2 * i
+            t += [[q, q + 1, q + 3], [q, q + 3, q + 2]]
+        t = np.array(t)
+        face = np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]])
+        if (face * n[t[:, 0]]).sum() < 0:
+            t = t[:, ::-1]
+        self.rows.append(dict(p=p, n=n, uv=uv, t=t))
+
+    def both(self, way, wide: float, kind: str = "lock", steps: int = 5, slim: float = 0.55) -> None:
+        """The same strip on both sides, a little different on each."""
+        for sign in (1, -1):
+            w = np.asarray(way, float) * [sign, 1, 1]
+            w[1:, :2] += self.rng.normal(0, 1.0, (len(w) - 1, 2))
+            self.lock(w, wide * self.rng.uniform(0.92, 1.08), kind, steps, slim, flip=sign < 0)
+
+    def count(self) -> int:
+        return sum(len(r["t"]) for r in self.rows)
+
+    def light(self, share: float = 1.0) -> dict | None:
+        """Vertices ready for a level: every strip, or only a `share` of them."""
+        rows = self.rows if share >= 1 else self.rows[:: max(int(round(1 / share)), 1)]
+        if not rows or share <= 0:
+            return None
+        base, tris = 0, []
+        for r in rows:
+            tris.append(r["t"] + base)
+            base += len(r["p"])
+        w = np.zeros((base, len(JOINT_NAMES)))
+        w[:, INDEX["Head"]] = 1
+        return dict(b=np.concatenate([r["p"] for r in rows]), n=np.concatenate([r["n"] for r in rows]), uv=np.concatenate([r["uv"] for r in rows]), w=w, t=np.concatenate(tris))
+
+
+# --- how it was worn ----------------------------------------------------------------------------------------------------
+def waves(s: Strips, band: tuple) -> None:
+    """The fifties: brushed off the brow from under the band, soft waves over the ears that curl in at the jaw and the nape."""
+    edge = lambda turn: s.below(band, turn)  # noqa: E731
+    for k, (start, end) in enumerate(((3, 40), (14, 58), (28, 74), (42, 84))):
+        s.both([(start, edge(start) + 1.0, 0.0004), (start + 10, edge(start + 10) - 3.0 - k, 0.0035), ((start + end) / 2 + 6, edge((start + end) / 2) - 9 - 2 * k, 0.0045), (end, edge(end) - 17 - 3 * k, 0.0030)], 0.021, "lock", 5, 0.75)
+    for k, turn in enumerate((66, 78, 90, 102, 114)):
+        sway, top, low = (8 if k % 2 else -8), edge(turn), -47 + 4 * (k % 2)
+        s.both([(turn, top + 0.5, 0.0004), (turn + sway, top - 11, 0.0065), (turn - sway * 0.7, top * 0.35 + low * 0.65, 0.0075), (turn + sway * 0.7, low + 5, 0.0085), (turn - 7, low, 0.0060)], 0.030, "wave", 6, 0.80)
+    for k, turn in enumerate((128, 142, 156, 170)):
+        sway, top = (6 if k % 2 else -6), edge(turn)
+        s.both([(turn, top + 0.5, 0.0004), (turn + sway, top - 11, 0.0060), (turn - sway, -44, 0.0080), (turn + sway, -57, 0.0060)], 0.032, "wave", 5, 0.85)
+    s.both([(58, edge(58) - 2, 0.001), (63, -14, 0.003), (60, -28, 0.004), (66, -37, 0.006)], 0.011, "wisp", 5, 0.8)
+
+
+def swept_back(s: Strips, band: tuple) -> None:
+    """Combed back tightly to a bun, the ears free: the hairline fades over the brow and the temples, a few strands get away."""
+    edge = lambda turn: s.below(band, turn)  # noqa: E731
+    for turn in np.arange(5, 62, 9.0):
+        top = edge(turn)
+        s.both([(turn + 3, top + 1.5, 0.0006), (turn + 1, top - 3, 0.0028), (turn - 1, top - 9.5, 0.0010)], 0.020, "short", 3, 1.0)
+    for turn, low in ((66, -12), (73, -18), (80, -14)):  # before the ear, drawn back
+        s.both([(turn + 16, edge(turn + 16) - 0.5, 0.0006), (turn + 7, (edge(turn) + low) / 2 + 3, 0.0032), (turn - 1, low, 0.0012)], 0.020, "short", 4, 1.0)
+    s.both([(70, edge(70) - 1, 0.001), (67, -16, 0.003), (71, -28, 0.004), (66, -40, 0.007)], 0.010, "wisp", 5, 0.8)
+    for turn in (118, 130, 142, 154, 166, 177):  # up from the nape
+        s.both([(turn + 5, -30, 0.0035), (turn + 2, -44, 0.0035), (turn, -57, 0.0010)], 0.026, "short", 3, 1.0)
+
+
+def parted(s: Strips) -> None:
+    """Under a scarf: parted in the middle and drawn to both sides."""
+    for k, (start, rise) in enumerate(((3, 27), (4, 22), (6, 17))):
+        s.both([(start, rise, 0.0015), (26, rise - 4, 0.0030), (48, rise - 14, 0.0028), (66, rise - 28, 0.0020)], 0.025, "lock", 5, 0.85)
+    for turn in (5, 16, 27, 38, 48):  # the hairline itself
+        rise = float(np.interp(turn, [0, 30, 47], [8, 4, -7]))
+        s.both([(turn + 5, rise + 9, 0.0022), (turn + 2, rise + 3, 0.0024), (turn, rise - 4, 0.0008)], 0.020, "short", 3, 1.0)
+    s.both([(56, 4, 0.002), (60, -10, 0.003), (57, -24, 0.003), (60, -33, 0.005)], 0.010, "wisp", 4, 0.8)
+
+
+def cropped(s: Strips, ear: float = 1.612, nape: float = 1.560) -> None:
+    """A man's short hair where it ends: before the ear, behind it, across the nape."""
+    for turn, end in ((58, ear + 0.014), (65, ear + 0.002), (72, ear - 0.008)):
+        low = s.height(turn, end)
+        s.both([(turn + 1, low + 15, 0.0070), (turn, low + 6, 0.0060), (turn - 1, low - 3, 0.0020)], 0.016, "short", 2, 1.0)
+    for turn, end in ((110, ear - 0.006), (118, nape + 0.030)):  # round the back of the ear
+        low = s.height(turn, end)
+        s.both([(turn + 4, low + 16, 0.0065), (turn + 2, low + 6, 0.0055), (turn, low - 3, 0.0015)], 0.018, "short", 2, 1.0)
+    for turn in (130, 143, 156, 169):
+        low = s.height(turn, nape + 0.012 * max(0.0, (143 - turn) / 13))
+        s.both([(turn, low + 19, 0.0075), (turn, low + 8, 0.0065), (turn + 1, low - 4, 0.0020)], 0.027, "short", 2, 1.0)

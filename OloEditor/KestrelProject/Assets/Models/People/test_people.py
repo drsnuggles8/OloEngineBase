@@ -102,7 +102,8 @@ class PeopleTest(unittest.TestCase):
             with self.subTest(name):
                 stem, level = re.fullmatch(r"(\w+)LOD(\d)", name).groups()
                 self.assertLessEqual(body.triangles(), BUDGET[int(level)])
-                self.assertEqual([m["name"] for m in body.doc["materials"]], MATERIALS)
+                self.assertEqual([m["name"] for m in body.doc["materials"]], MATERIALS + ([] if level == "2" else ["Hair"]))
+                self.assertEqual([m.get("alphaMode", "OPAQUE") for m in body.doc["materials"]][:3], ["OPAQUE"] * 3, "a cut-out head would lose its shadow in the crowd")
                 if int(level):
                     self.assertLess(body.triangles(), 0.6 * BODIES[f"{stem}LOD{int(level) - 1}"].triangles())
                 gear = [i["uri"] for i in body.doc["images"] if i["uri"].startswith("SkierGear")]

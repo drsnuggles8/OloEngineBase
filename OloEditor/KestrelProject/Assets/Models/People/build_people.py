@@ -20,6 +20,7 @@ sys.path.insert(0, str(HERE.parents[2] / "Tools" / "ArtPipeline"))
 
 import bpy  # noqa: E402
 import kestrel_people as people  # noqa: E402
+import kestrel_people_hair as strands  # noqa: E402
 import kestrel_people_outfits as outfits  # noqa: E402
 from kestrel_publish import publish  # noqa: E402
 
@@ -32,7 +33,8 @@ def build(stage: Path, name: str, motion) -> list[str]:
     figure.lay("Head")
     files = people.save(stage, name + "Outfit", figure.bake_sheet("Outfit", figure.looks))
     files += people.save(stage, name + "Head", figure.bake_sheet("Head"))
-    colours = {c: {"Outfit": (f"{name}Outfit{c}", f"{name}Outfit", WHITE), "Head": (f"{name}Head", f"{name}Head", WHITE), "Gear": ("SkierGear" + figure.kit, "SkierGear" + figure.kit, WHITE)} for c in figure.looks}
+    colours = {c: {"Outfit": (f"{name}Outfit{c}", f"{name}Outfit", WHITE), "Head": (f"{name}Head", f"{name}Head", WHITE), "Gear": ("SkierGear" + figure.kit, "SkierGear" + figure.kit, WHITE),
+                   "Hair": ("HairStrands", "HairStrands", tuple(min(1.0, 1.25 * float(v)) for v in figure.look["hair"]))} for c in figure.looks}
     for k in range(people.LEVELS):
         level = figure.level(k)
         files += people.write_body(stage, name, k, level, motion, colours)
@@ -57,6 +59,8 @@ def main() -> None:
         for kit in outfits.KITS:
             if "--gear" in argv or not (HERE / f"SkierGear{kit}Color.png").is_file():
                 files += people.save(stage, "SkierGear" + kit, outfits.gear_set(kit).bake_sheet("Gear", cells=outfits.gear_cells))
+        if "--gear" in argv or not (HERE / "HairStrandsColor.png").is_file():
+            files += people.save(stage, "HairStrands", strands.sheet(), strands.write_png)
         for name in wanted:
             files += build(stage, name, motion)
         if staged is None:
