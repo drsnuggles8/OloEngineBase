@@ -4,6 +4,7 @@
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Renderer/QualityTiering.h"
+#include "OloEngine/Renderer/Texture.h"
 #include "OloEngine/SaveGame/SaveGameManager.h"
 
 #include "Kestrel/Playtest/ResortSaves.h"
@@ -27,7 +28,6 @@ namespace OloEngine
 {
     class GameModuleRegistry;
     class Scene;
-    class Texture2D;
 } // namespace OloEngine
 
 // The KESTREL playtest launcher (issue #1970) and main menu (issues #1759, #2208):

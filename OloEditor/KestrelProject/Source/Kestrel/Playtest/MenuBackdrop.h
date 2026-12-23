@@ -2,15 +2,11 @@
 
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/Ref.h"
+#include "OloEngine/Renderer/Texture.h"
 
 #include <glm/vec2.hpp>
 
 #include <array>
-
-namespace OloEngine
-{
-    class Texture2D;
-} // namespace OloEngine
 
 // The evening over the valley behind the main menu (issue #2208, the owner's choice of 2026-12-23):
 // a picture of the game's own mountain (Assets/Menu/Evening.jpg) that drifts slowly, with a running
