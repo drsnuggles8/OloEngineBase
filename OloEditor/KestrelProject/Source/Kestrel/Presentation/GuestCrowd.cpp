@@ -643,7 +643,9 @@ namespace Kestrel::GuestCrowd
                                                       : std::nullopt)
                         height = *ground;
                     const glm::vec3 at = world.Nodes.emplace(id, Metres(node.Position, height)).first->second;
-                    if (site)
+                    // As for the runs: only where the terrain agrees with the network's height.
+                    if (const auto centre = site ? Construction::ReadGroundHeight(scene, *site, { at.x, at.z }) : std::nullopt;
+                        centre && std::abs(*centre - at.y) <= kStationAgreement)
                     {
                         Surroundings around{};
                         for (sizet i = 0; i < around.size(); ++i)
