@@ -11,6 +11,9 @@ PostProcessSettings:
   AutoExposureMinExposure: 0.55
   AutoExposureMaxExposure: 1.8
   Gamma: 2.2
+  # The strategy camera flies above the cloud deck: keep the resort visible from there (#2151).
+  # KestrelShell.olo carries the same value, so the menu stays on screen while this scene loads.
+  CloudGroundFade: 1.0
 # The mountain's snow comes from the simulation (#2165, OloEditor/KestrelProject/docs/experience/winter-look.md).
 # Surface.Enabled switches on that map; the procedural height-and-slope cover stays off.
 SnowSettings:

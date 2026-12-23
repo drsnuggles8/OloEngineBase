@@ -262,6 +262,14 @@ namespace OloEngine
         // FXAA
         bool FXAAEnabled = false;
 
+        // Fades the volumetric clouds that lie between a camera inside or above
+        // the cloud layer and the scene's geometry (issue #2151): 0 = clouds hide
+        // the ground, 1 = the ground is clear. Clouds seen against the sky stay,
+        // and a camera below the layer sees no change. Meant for a game played
+        // from above, like a strategy camera. Authored in the scene; a save game
+        // keeps the live scene's value (RestoreSceneState).
+        f32 CloudGroundFade = 0.0f;
+
         // Depth of Field
         bool DOFEnabled = false;
         f32 DOFFocusDistance = 10.0f;
@@ -974,6 +982,13 @@ namespace OloEngine
         { return std::isfinite(v) ? v : fallback; };
 
         s.CASSharpness = std::clamp(finite(s.CASSharpness, 0.5f), 0.0f, 1.0f);
+    }
+
+    // Clamp the cloud ground fade to its fraction. Call after loading settings
+    // from disk: a NaN would reach every geometry pixel of the cloud composite.
+    inline void SanitizeCloudGroundFade(PostProcessSettings& s) noexcept
+    {
+        s.CloudGroundFade = std::isfinite(s.CloudGroundFade) ? std::clamp(s.CloudGroundFade, 0.0f, 1.0f) : 0.0f;
     }
 
     // Clamp the sphere-proxy AO parameters to a finite, sane range (issue #710).

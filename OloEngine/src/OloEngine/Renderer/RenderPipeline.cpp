@@ -2178,7 +2178,7 @@ namespace OloEngine
                                           cloud.ShadowStrength,
                                           1.0f);
                 cloudUBO.SunDirection = glm::vec4(cloud.SunDirection, cloud.NightBlend);
-                cloudUBO.SunColor = glm::vec4(cloud.SunColor, 0.0f);
+                cloudUBO.SunColor = glm::vec4(cloud.SunColor, data.PostProcess.CloudGroundFade);
                 cloudUBO.Ambient = glm::vec4(cloud.AmbientColor, 0.0f);
                 PostProcessPasses.Cloudscape->SetUBOData(cloudUBO);
             }

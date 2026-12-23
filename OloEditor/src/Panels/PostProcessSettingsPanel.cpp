@@ -195,6 +195,7 @@ namespace OloEngine
             AppendChange(changes, "ChromaticAberrationIntensity", before.ChromaticAberrationIntensity, after.ChromaticAberrationIntensity);
 
             AppendChange(changes, "FXAAEnabled", before.FXAAEnabled, after.FXAAEnabled);
+            AppendChange(changes, "CloudGroundFade", before.CloudGroundFade, after.CloudGroundFade);
 
             AppendChange(changes, "DOFEnabled", before.DOFEnabled, after.DOFEnabled);
             AppendChange(changes, "DOFFocusDistance", before.DOFFocusDistance, after.DOFFocusDistance);
@@ -338,6 +339,7 @@ namespace OloEngine
         DrawChromaticAberrationSection();
         DrawColorGradingSection();
         DrawFXAASection();
+        DrawCloudSection();
         DrawTAASection();
         DrawUpscaleSection();
         DrawCASSection();
@@ -1398,6 +1400,25 @@ namespace OloEngine
             ImGui::Indent();
 
             ImGui::Checkbox("Enable##FXAA", &settings.FXAAEnabled);
+
+            ImGui::Unindent();
+        }
+    }
+
+    void PostProcessSettingsPanel::DrawCloudSection() const
+    {
+        auto& settings = Renderer3D::GetPostProcessSettings();
+
+        if (ImGui::CollapsingHeader("Clouds"))
+        {
+            ImGui::Indent();
+
+            // Ctrl+click text entry is not bounded by the drag range.
+            if (ImGui::DragFloat("Ground Fade##Clouds", &settings.CloudGroundFade, 0.01f, 0.0f, 1.0f, "%.2f"))
+                SanitizeCloudGroundFade(settings);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Fades the volumetric clouds between a camera inside or above the cloud layer and the scene.\n"
+                                  "Clouds against the sky stay, and a camera below the layer sees no change.");
 
             ImGui::Unindent();
         }

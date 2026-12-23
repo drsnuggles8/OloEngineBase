@@ -59,6 +59,9 @@ namespace OloEngine
 
     namespace
     {
+        constexpr std::string_view kQuickSavePrefix = "quicksave_";
+        constexpr std::string_view kAutoSavePrefix = "autosave_";
+
         SaveLoadFailure s_LastLoadFailure;
 
         // Why a header this build reads is still not loadable here: another game
@@ -270,18 +273,29 @@ namespace OloEngine
             return SaveLoadResult::SerializationFailed;
         }
 
+        // Read before the file's contents: a file replaced in between then has another write
+        // time than the one described, never the other way round.
+        [[nodiscard]] std::filesystem::file_time_type WriteTimeOf(const std::filesystem::path& path)
+        {
+            std::error_code ec;
+            const auto written = std::filesystem::last_write_time(path, ec);
+            return ec ? std::filesystem::file_time_type{} : written;
+        }
+
         // A save file as the load list shows it, including one this build cannot
         // load, with the reason (#1755). nullopt for a file that is not a save.
         [[nodiscard]] std::optional<SaveFileInfo> DescribeSaveFile(const std::filesystem::path& path)
         {
             SaveFileInfo info;
             info.FilePath = path;
+            info.WrittenAt = WriteTimeOf(path);
             SaveGameHeader header;
             switch (SaveGameFile::ProbeHeader(path, header))
             {
                 case SaveGameFile::HeaderStatus::Ok:
                     if (!SaveGameFile::ReadMetadata(path, header, info.Metadata))
                         return std::nullopt;
+                    info.Checksum = header.ChecksumCRC32;
                     if (const auto incompatible = GameModuleIncompatibility(header))
                     {
                         info.Compatible = false;
@@ -289,6 +303,7 @@ namespace OloEngine
                     }
                     break;
                 case SaveGameFile::HeaderStatus::UnsupportedVersion:
+                    info.Checksum = header.ChecksumCRC32;
                     info.Compatible = false;
                     info.IncompatibleReason = FormatIncompatibility(header).Reason;
                     break;
@@ -308,10 +323,9 @@ namespace OloEngine
     std::atomic<f32> SaveGameManager::s_AutoSaveInterval{ 0.0f };
     std::atomic<f32> SaveGameManager::s_AutoSaveTimer{ 0.0f };
     std::atomic<bool> SaveGameManager::s_Initialized{ false };
-    std::atomic<u32> SaveGameManager::s_QuickSaveSlotIndex{ 0 };
-    std::atomic<u32> SaveGameManager::s_AutoSaveSlotIndex{ 0 };
-    std::array<std::atomic<bool>, SaveGameManager::kMaxQuickSaveSlots> SaveGameManager::s_QuickSaveInFlight{};
-    std::array<std::atomic<bool>, SaveGameManager::kMaxAutoSaveSlots> SaveGameManager::s_AutoSaveInFlight{};
+    SaveGameManager::SlotFlags SaveGameManager::s_QuickSaveInFlight{};
+    SaveGameManager::SlotFlags SaveGameManager::s_AutoSaveInFlight{};
+    std::atomic<u32> SaveGameManager::s_SavesInFlight{ 0 };
 
     // --- Steam Cloud mirror (#644) --------------------------------------------------------
     //
@@ -591,8 +605,6 @@ namespace OloEngine
 
         s_AutoSaveInterval.store(0.0f, std::memory_order_relaxed);
         s_AutoSaveTimer.store(0.0f, std::memory_order_relaxed);
-        s_QuickSaveSlotIndex.store(0, std::memory_order_relaxed);
-        s_AutoSaveSlotIndex.store(0, std::memory_order_relaxed);
         s_Initialized.store(true, std::memory_order_release);
 
         EnsureSaveDirectory();
@@ -611,26 +623,7 @@ namespace OloEngine
 
         // Wait for all in-flight save workers to finish so no callbacks are
         // enqueued to the game thread after Shutdown returns.
-        auto allDrained = []()
-        {
-            for (const auto& flag : s_QuickSaveInFlight)
-            {
-                if (flag.load(std::memory_order_acquire))
-                {
-                    return false;
-                }
-            }
-            for (const auto& flag : s_AutoSaveInFlight)
-            {
-                if (flag.load(std::memory_order_acquire))
-                {
-                    return false;
-                }
-            }
-            return true;
-        };
-
-        while (!allDrained())
+        while (s_SavesInFlight.load(std::memory_order_acquire) > 0)
         {
             std::this_thread::yield();
         }
@@ -670,7 +663,7 @@ namespace OloEngine
         {
             lowerSlot += static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
         }
-        if (lowerSlot.starts_with("quicksave_") || lowerSlot.starts_with("autosave_"))
+        if (lowerSlot.starts_with(kQuickSavePrefix) || lowerSlot.starts_with(kAutoSavePrefix))
         {
             OLO_CORE_ERROR("[SaveGameManager] Slot name '{}' uses a reserved prefix", slotName);
             if (callback)
@@ -687,41 +680,143 @@ namespace OloEngine
         return SaveAsync(scene, slotName, name, SaveSlotType::Manual, thumbnailPNG, callback);
     }
 
-    SaveLoadResult SaveGameManager::QuickSave(Scene& scene,
-                                              const std::vector<u8>& thumbnailPNG,
-                                              SaveLoadCompletionCallback callback)
+    namespace
+    {
+        // A rotating slot as the disk has it.
+        struct RotatingSlot
+        {
+            u32 Index = 0;
+            bool Empty = true;
+            // When it was saved: 0 for a file whose metadata this build cannot read,
+            // which is copied to Incompatible/ before anything replaces it.
+            i64 SavedAt = 0;
+            // Orders saves of the same second.
+            std::filesystem::file_time_type WrittenAt{};
+        };
+
+        [[nodiscard]] RotatingSlot DescribeRotatingSlot(const std::filesystem::path& path, const u32 index)
+        {
+            RotatingSlot slot;
+            slot.Index = index;
+            std::error_code ec;
+            slot.Empty = !std::filesystem::exists(path, ec) && !ec;
+            if (slot.Empty)
+                return slot;
+            SaveGameHeader header;
+            SaveGameMetadata metadata;
+            if (SaveGameFile::ProbeHeader(path, header) == SaveGameFile::HeaderStatus::Ok && SaveGameFile::ReadMetadata(path, header, metadata))
+                slot.SavedAt = metadata.TimestampUTC;
+            slot.WrittenAt = WriteTimeOf(path);
+            return slot;
+        }
+    } // namespace
+
+    SaveLoadResult SaveGameManager::SaveRotating(Scene& scene, const std::string& prefix, const std::string& displayName,
+                                                 SaveSlotType slotType, const std::vector<u8>& thumbnailPNG,
+                                                 SaveLoadCompletionCallback callback, SlotFlags& inFlight)
     {
         OLO_PROFILE_FUNCTION();
 
-        u32 startIndex = s_QuickSaveSlotIndex.fetch_add(1, std::memory_order_relaxed);
-        for (u32 attempt = 0; attempt < kMaxQuickSaveSlots; ++attempt)
+        const auto fail = [&callback](const SaveLoadResult result, const std::string& slotName)
         {
-            u32 slotIndex = (startIndex + attempt) % kMaxQuickSaveSlots;
-            bool expected = false;
-            if (s_QuickSaveInFlight[slotIndex].compare_exchange_strong(expected, true, std::memory_order_acq_rel))
+            if (callback)
             {
-                std::string slotName = "quicksave_" + std::to_string(slotIndex);
-                auto result = SaveAsync(scene, slotName, "Quick Save", SaveSlotType::QuickSave, thumbnailPNG, callback,
-                                        [slotIndex]()
-                                        { s_QuickSaveInFlight[slotIndex].store(false, std::memory_order_release); });
-                if (result != SaveLoadResult::Pending)
-                {
-                    // Early failure before worker launched — release slot
-                    s_QuickSaveInFlight[slotIndex].store(false, std::memory_order_release);
-                }
-                return result;
+                Tasks::EnqueueGameThreadTask(
+                    [callback, result, slotName]()
+                    { callback(result, slotName); },
+                    "RotatingSaveRefused");
             }
+            return result;
+        };
+        if (!IsValidSlotName(prefix + "0"))
+        {
+            OLO_CORE_ERROR("[SaveGameManager] Invalid save group: '{}'", prefix);
+            return fail(SaveLoadResult::InvalidInput, prefix);
         }
 
-        OLO_CORE_WARN("[SaveGameManager] All quick-save slots are in-flight, skipping");
-        if (callback)
+        // Read before the files: a save finishing in between is then still busy, not an old
+        // file that is safe to replace. Only this thread sets the flags.
+        std::array<bool, kRotatingSlots> writing{};
+        for (u32 i = 0; i < kRotatingSlots; ++i)
+            writing[i] = inFlight[i].load(std::memory_order_acquire);
+
+        // In the order they may be written: empty slots first, then oldest to newest.
+        std::array<RotatingSlot, kRotatingSlots> slots;
+        for (u32 i = 0; i < kRotatingSlots; ++i)
+            slots[i] = DescribeRotatingSlot(GetSaveFilePath(prefix + std::to_string(i)), i);
+        std::ranges::sort(slots, [](const RotatingSlot& a, const RotatingSlot& b)
+                          {
+                              if (a.Empty != b.Empty)
+                                  return a.Empty;
+                              if (a.SavedAt != b.SavedAt)
+                                  return a.SavedAt < b.SavedAt;
+                              if (a.WrittenAt != b.WrittenAt)
+                                  return a.WrittenAt < b.WrittenAt;
+                              return a.Index < b.Index; });
+
+        // Always after the newest save of these slots, also when the computer's clock was set
+        // back: with an earlier stamp the new save would be the oldest, and the next one would
+        // replace it.
+        i64 newest = 0;
+        for (const RotatingSlot& slot : slots)
+            newest = std::max(newest, slot.SavedAt);
+
+        SaveGameHeader stamp;
+        StampGameModule(stamp, scene);
+        bool backupFailed = false;
+        for (u32 i = 0; i < kRotatingSlots; ++i)
         {
-            Tasks::EnqueueGameThreadTask(
-                [callback]()
-                { callback(SaveLoadResult::IOError, "quicksave"); },
-                "QuickSaveAllSlotsInFlight");
+            const RotatingSlot& slot = slots[i];
+            // The newest save on disk is the last one here. It is written only when it is
+            // empty: while the other slots are busy or cannot be replaced, it is the only
+            // finished save there is.
+            if (i + 1 == kRotatingSlots && !slot.Empty)
+                break;
+            if (writing[slot.Index])
+                continue;
+            std::atomic<bool>& busy = inFlight[slot.Index];
+            busy.store(true, std::memory_order_release);
+            const std::string slotName = prefix + std::to_string(slot.Index);
+            // A file this build cannot load is copied aside before it is replaced; one that
+            // cannot be copied keeps its slot, and the next oldest is used instead.
+            if (BackUpUnloadableSave(GetSaveFilePath(slotName), &stamp).Failed)
+            {
+                backupFailed = true;
+                busy.store(false, std::memory_order_release);
+                continue;
+            }
+            const auto result = SaveAsync(scene, slotName, displayName, slotType, thumbnailPNG, callback, [&busy]()
+                                          { busy.store(false, std::memory_order_release); }, newest + 1);
+            // Early failure before the worker launched: release the slot.
+            if (result != SaveLoadResult::Pending)
+                busy.store(false, std::memory_order_release);
+            return result;
         }
-        return SaveLoadResult::IOError;
+
+        OLO_CORE_WARN("[SaveGameManager] No free slot for '{}*': {}", prefix,
+                      backupFailed ? "a save this build cannot load could not be copied aside" : "earlier saves are still being written");
+        return fail(SaveLoadResult::IOError, prefix);
+    }
+
+    SaveLoadResult SaveGameManager::QuickSave(Scene& scene,
+                                              const std::vector<u8>& thumbnailPNG,
+                                              SaveLoadCompletionCallback callback,
+                                              const QuickSaveOptions& options)
+    {
+        OLO_PROFILE_FUNCTION();
+
+        const std::string prefix = std::string(kQuickSavePrefix) + (options.Group.empty() ? std::string{} : options.Group + "_");
+        return SaveRotating(scene, prefix, options.DisplayName.empty() ? "Quick Save" : options.DisplayName,
+                            SaveSlotType::QuickSave, thumbnailPNG, std::move(callback), s_QuickSaveInFlight);
+    }
+
+    std::string SaveGameManager::QuickSaveGroupOf(const std::string_view slotName)
+    {
+        if (!slotName.starts_with(kQuickSavePrefix))
+            return {};
+        const std::string_view rest = slotName.substr(kQuickSavePrefix.size());
+        const auto separator = rest.rfind('_');
+        return separator == std::string_view::npos ? std::string{} : std::string(rest.substr(0, separator));
     }
 
     SaveLoadResult SaveGameManager::AutoSave(Scene& scene,
@@ -730,34 +825,8 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
 
-        u32 startIndex = s_AutoSaveSlotIndex.fetch_add(1, std::memory_order_relaxed);
-        for (u32 attempt = 0; attempt < kMaxAutoSaveSlots; ++attempt)
-        {
-            u32 slotIndex = (startIndex + attempt) % kMaxAutoSaveSlots;
-            bool expected = false;
-            if (s_AutoSaveInFlight[slotIndex].compare_exchange_strong(expected, true, std::memory_order_acq_rel))
-            {
-                std::string slotName = "autosave_" + std::to_string(slotIndex);
-                auto result = SaveAsync(scene, slotName, "Auto Save", SaveSlotType::AutoSave, thumbnailPNG, callback,
-                                        [slotIndex]()
-                                        { s_AutoSaveInFlight[slotIndex].store(false, std::memory_order_release); });
-                if (result != SaveLoadResult::Pending)
-                {
-                    s_AutoSaveInFlight[slotIndex].store(false, std::memory_order_release);
-                }
-                return result;
-            }
-        }
-
-        OLO_CORE_WARN("[SaveGameManager] All auto-save slots are in-flight, skipping");
-        if (callback)
-        {
-            Tasks::EnqueueGameThreadTask(
-                [callback]()
-                { callback(SaveLoadResult::IOError, "autosave"); },
-                "AutoSaveAllSlotsInFlight");
-        }
-        return SaveLoadResult::IOError;
+        return SaveRotating(scene, std::string(kAutoSavePrefix), "Auto Save", SaveSlotType::AutoSave, thumbnailPNG,
+                            std::move(callback), s_AutoSaveInFlight);
     }
 
     // ========================================================================
@@ -913,22 +982,25 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
 
-        // Find the most recent quick-save
+        // Find the most recent quick-save of any group
         std::string bestSlot;
-        i64 bestTimestamp = 0;
+        SaveFileInfo best;
 
-        for (u32 i = 0; i < kMaxQuickSaveSlots; ++i)
+        std::error_code ec;
+        for (std::filesystem::directory_iterator it(GetSaveDirectory(), ec), end; !ec && it != end; it.increment(ec))
         {
-            std::string slotName = "quicksave_" + std::to_string(i);
+            const std::string slotName = it->path().stem().string();
+            if (it->path().extension() != kSaveFileExtension || !slotName.starts_with(kQuickSavePrefix))
+                continue;
             SaveFileInfo info;
-            if (GetSaveInfo(slotName, info) && info.Metadata.TimestampUTC > bestTimestamp)
+            if (GetSaveInfo(slotName, info) && info.IsNewerThan(best))
             {
                 if (!ValidateSave(slotName))
                 {
                     OLO_CORE_WARN("[SaveGameManager] Skipping corrupt quick-save: {}", slotName);
                     continue;
                 }
-                bestTimestamp = info.Metadata.TimestampUTC;
+                best = info;
                 bestSlot = slotName;
             }
         }
@@ -1020,10 +1092,32 @@ namespace OloEngine
         std::ranges::sort(saves,
                           [](const SaveFileInfo& a, const SaveFileInfo& b)
                           {
-                              return a.Metadata.TimestampUTC > b.Metadata.TimestampUTC;
+                              return a.IsNewerThan(b);
                           });
 
         return saves;
+    }
+
+    bool SaveFileInfo::IsUnchanged() const
+    {
+        std::error_code ec;
+        if (std::filesystem::last_write_time(FilePath, ec) != WrittenAt || ec)
+        {
+            return false;
+        }
+        SaveGameHeader header;
+        return SaveGameFile::ProbeHeader(FilePath, header) != SaveGameFile::HeaderStatus::Unreadable && header.ChecksumCRC32 == Checksum;
+    }
+
+    i64 SaveFileInfo::ShownTimestampUTC() const
+    {
+        if (WrittenAt == std::filesystem::file_time_type{})
+        {
+            return Metadata.TimestampUTC;
+        }
+        const auto written = std::chrono::clock_cast<std::chrono::system_clock>(WrittenAt);
+        const i64 seconds = std::chrono::duration_cast<std::chrono::seconds>(written.time_since_epoch()).count();
+        return Metadata.TimestampUTC > 0 ? std::min(Metadata.TimestampUTC, seconds) : seconds;
     }
 
     bool SaveGameManager::GetSaveInfo(const std::string& slotName, SaveFileInfo& outInfo)
@@ -1041,10 +1135,13 @@ namespace OloEngine
             return false;
         }
 
-        if (SaveGameHeader header; !SaveGameFile::ReadMetadata(path, header, outInfo.Metadata))
+        outInfo.WrittenAt = WriteTimeOf(path);
+        SaveGameHeader header;
+        if (!SaveGameFile::ReadMetadata(path, header, outInfo.Metadata))
         {
             return false;
         }
+        outInfo.Checksum = header.ChecksumCRC32;
 
         std::error_code ec;
         outInfo.FilePath = path;
@@ -1276,7 +1373,8 @@ namespace OloEngine
                                               SaveSlotType slotType,
                                               std::vector<u8> thumbnailPNG,
                                               SaveLoadCompletionCallback callback,
-                                              std::function<void()> onWorkerComplete)
+                                              std::function<void()> onWorkerComplete,
+                                              const i64 notBefore)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -1318,6 +1416,7 @@ namespace OloEngine
         metadata.TimestampUTC = std::chrono::duration_cast<std::chrono::seconds>(
                                     std::chrono::system_clock::now().time_since_epoch())
                                     .count();
+        metadata.TimestampUTC = std::max(metadata.TimestampUTC, notBefore);
         metadata.SlotType = slotType;
         metadata.ThumbnailAvailable = !thumbnailPNG.empty();
 
@@ -1354,6 +1453,7 @@ namespace OloEngine
         }
 
         // --- Dispatch compression + I/O to background thread ---
+        s_SavesInFlight.fetch_add(1, std::memory_order_acq_rel);
         Tasks::Launch(
             "SaveGameToDisk",
             [payload = std::move(payload),
@@ -1459,6 +1559,8 @@ namespace OloEngine
                         },
                         "SaveGameComplete");
                 }
+                // Last: after this, Shutdown may return.
+                s_SavesInFlight.fetch_sub(1, std::memory_order_acq_rel);
             });
 
         return SaveLoadResult::Pending;

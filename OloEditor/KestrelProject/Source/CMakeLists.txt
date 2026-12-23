@@ -21,6 +21,8 @@ if(WIN32)
         Kestrel/Playtest/PlaytestFeedback.h
         Kestrel/Playtest/PlaytestShell.cpp
         Kestrel/Playtest/PlaytestShell.h
+        Kestrel/Playtest/ResortSaves.cpp
+        Kestrel/Playtest/ResortSaves.h
         Kestrel/Playtest/SettingsScreen.cpp
         Kestrel/Playtest/SettingsScreen.h
         Kestrel/Playtest/StyledMenu.cpp
@@ -129,6 +131,8 @@ olo_add_game_module(Kestrel
         Kestrel/Weather/KestrelWeatherComponent.h
     TEST_SOURCES
         Tests/KestrelStressTest.cpp
+        Tests/KestrelNamedSaveTest.cpp
+        Tests/KestrelResortSavesTest.cpp
         Tests/GuestCrowdCostTest.cpp
         Tests/GuestCrowdTest.cpp
         Tests/KestrelGuestFlowTest.cpp
@@ -187,7 +191,9 @@ olo_add_game_module(Kestrel
         Tests/KestrelLiftToolTest.cpp
         Tests/KestrelLiftsScaleTest.cpp
         Tests/KestrelUiThemeVisualEvidenceTest.cpp
+        Tests/KestrelReferenceAssetsInGameTest.cpp
         Tests/KestrelMenuVisualEvidenceTest.cpp
+        Tests/KestrelCloudFadeVisualEvidenceTest.cpp
         Tests/KestrelEnvironmentInGameTest.cpp
         Tests/KestrelVisualCapture.h
 )
