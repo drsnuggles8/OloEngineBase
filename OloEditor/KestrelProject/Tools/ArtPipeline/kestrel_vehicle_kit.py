@@ -158,7 +158,7 @@ class BodyShell(Shell):
             behind = w - 0.34 - z
             reach += 0.26 * np.exp(-((np.maximum(behind, 0) / 0.42) ** 1.5)) * np.clip((behind + 0.10) / 0.10, 0, 1)
         if self.wheels:
-            reach += 0.20 * np.clip((self.wheels[-1] - 0.25 - z) / 0.30, 0, 1) - 0.26 * np.clip((z - self.wheels[0] - 0.10) / 0.35, 0, 1)
+            reach += 0.09 * np.clip((self.wheels[-1] - 0.25 - z) / 0.30, 0, 1) - 0.26 * np.clip((z - self.wheels[0] - 0.10) / 0.35, 0, 1)
         return reach
 
     def uv(self, token, p, n, chart):
