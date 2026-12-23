@@ -384,7 +384,9 @@ namespace Kestrel::Menu
                     UIRenderer::DrawUIText(command.Area.Min, size, command.Label, -1, command.Scale, command.Fit);
                     break;
                 case Command::Kind::Picture:
-                    UIRenderer::DrawRect(command.Area.Min, size, command.Image);
+                    // File-loaded textures are flipped vertically on load (stbi_set_flip_vertically_on_load_thread(1)),
+                    // while the UI pass uses a Y-down projection; flip V so the top row draws at the top.
+                    UIRenderer::DrawRect(command.Area.Min, size, command.Image, { 0.0f, 1.0f }, { 1.0f, 0.0f });
                     break;
                 case Command::Kind::PushClip:
                     UIRenderer::PushClipRect(command.Area.Min, size);

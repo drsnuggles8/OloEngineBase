@@ -152,6 +152,12 @@ namespace OloEngine
         Renderer2D::DrawQuad(MakeTransform(position, size), texture, 1.0f, tintColor, entityID);
     }
 
+    void UIRenderer::DrawRect(const glm::vec2& position, const glm::vec2& size, const Ref<Texture2D>& texture, const glm::vec2& uvMin, const glm::vec2& uvMax, const glm::vec4& tintColor, int entityID)
+    {
+        Renderer2D::OrderQuadAfterPendingText();
+        Renderer2D::DrawQuad(MakeTransform(position, size), texture, uvMin, uvMax, tintColor, entityID);
+    }
+
     void UIRenderer::DrawNineSlice(const glm::vec2& position, const glm::vec2& size, const Ref<Texture2D>& texture, const glm::vec4& borderInsets, const glm::vec4& tintColor, int entityID)
     {
         // borderInsets: x=left, y=right, z=top, w=bottom (in pixels)
