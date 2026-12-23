@@ -130,6 +130,7 @@ The workflow skills live in [`.claude/skills/`](../.claude/skills/) and are vers
 - [analysis/renderer-ownership-remainder-1330.md](analysis/renderer-ownership-remainder-1330.md) — every process-wide object left in the 3D renderer's submission and replay path after #1330, with the reason it does not break ADR 0025 or the child issue that owns it.
 - [analysis/multi-view-cost-1352.md](analysis/multi-view-cost-1352.md) — what a second scene view costs in memory, creation time and frame time, what the views of a frame share, and the single-view frame cost before and after #1352.
 - [analysis/ci-times-2213.md](analysis/ci-times-2213.md) — where CI time went in December 2026 (#2213): run, queue and step times, why the caches missed, what changed, the next pieces and the checks whose place is the owner's decision.
+- [analysis/build-layers-and-rebuilds-1574.md](analysis/build-layers-and-rebuilds-1574.md) — where build time goes, the engine archives' reference cycle, the target layers, and which cuts save most (#1574).
 - [analysis/dead-code.md](analysis/dead-code.md) — dead-code analysis (LOC reduction).
 - [analysis/kestrel-engine-readiness-2026-12.md](analysis/kestrel-engine-readiness-2026-12.md) — which engine work KESTREL needs (2026-12 review): the ship backend, crowd input format, UI data layer, terrain, forest, art pipeline and the #1757 stress scene, with proposed tracker changes.
 - [analysis/perf-stress-findings-2026-07.md](analysis/perf-stress-findings-2026-07.md) — perf stress-scene battery findings (2026-07-03).

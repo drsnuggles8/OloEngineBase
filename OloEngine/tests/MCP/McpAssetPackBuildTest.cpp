@@ -11,6 +11,7 @@
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Scene/Entity.h"
 #include "UndoRedo/EditorCommand.h"
+#include "TestPaths.h"
 #include <fstream>
 #include <thread>
 

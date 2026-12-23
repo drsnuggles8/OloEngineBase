@@ -8,6 +8,7 @@
 #include "OloEngine/Renderer/ShaderConstants.h"
 #include "OloEngine/Renderer/Texture2DArray.h"
 #include "OloEngine/Core/Ref.h"
+#include "TestPaths.h"
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>

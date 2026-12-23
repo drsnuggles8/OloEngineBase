@@ -263,6 +263,9 @@ namespace OloEngine::RayTracing
 
         void SetEnabled(bool enabled);
         void Shutdown();
+        /// Everything built from a world's vegetation, as Shutdown drops it,
+        /// keeping the shader and the enable state (a world reset, #2108).
+        void ReleaseWorld();
         void BeginFrame();
         void Queue(VegetationSurfaceInput input);
         /// A group the producer could not even describe, refused as Queue

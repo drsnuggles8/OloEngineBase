@@ -220,6 +220,18 @@ namespace OloEngine
         // that name was ever booked, so a misspelt owner is not read as an empty one.
         [[nodiscard]] std::optional<TArray<AllocationInfo>> GetLargestAllocations(std::string_view owner, u32 limit) const;
 
+        // @brief Every entry attributed to `owner`, live and retiring, read under one lock so
+        // the two lists describe one instant. Retiring entries are released by their owner and
+        // still resident (GL's deferred deletion queue, Vulkan's deferred reclaim); they count in
+        // GetGpuResidentBytes, so a drill-down that sums only live entries cannot name memory
+        // held there (#2108). nullopt when no owner by that name was ever booked.
+        struct OwnerEntries
+        {
+            TArray<AllocationInfo> Live;
+            TArray<AllocationInfo> Retiring;
+        };
+        [[nodiscard]] std::optional<OwnerEntries> GetOwnerEntries(std::string_view owner) const;
+
         // @brief Export memory report to file
         bool ExportReport(const std::string& filePath) const;
 

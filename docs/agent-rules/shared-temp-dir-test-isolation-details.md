@@ -218,7 +218,8 @@ other way round — green alone, red in the suite:
 // WRONG — resolves against whatever the CWD happens to be right now
 std::ifstream f("OloEngine/src/OloEngine/UI/UIRenderer.cpp");
 
-// RIGHT — compile-time anchor, immune to any chdir
+#include "TestPaths.h"
+// RIGHT — a path fixed when the binary was built, immune to any chdir
 const auto root = std::filesystem::path{ OLO_TEST_EDITOR_ROOT }.parent_path();
 std::ifstream f(root / "OloEngine" / "src" / "OloEngine" / "UI" / "UIRenderer.cpp");
 ```
@@ -229,9 +230,8 @@ isolation and under `--gtest_filter=<just this suite>`. But several suites
 `EditorAssetManager` at a per-case temp project — so once one of those has run in
 the same process, every later CWD-relative open resolves somewhere else.
 
-`OLO_TEST_EDITOR_ROOT` is defined target-wide in `OloEngine/tests/CMakeLists.txt`
-for exactly this reason (its comment: *"tests don't depend on the binary's
-working directory"*), and `ComponentSerializerCoverageTest` / `ComponentTupleCoverageTest`
+`OLO_TEST_EDITOR_ROOT` comes from `OloEngine/tests/TestPaths.h` for exactly this
+reason, and `ComponentSerializerCoverageTest` / `ComponentTupleCoverageTest`
 / `OloHeaderToolOutputsTest` all wrap it in a local `RepoRoot()`.
 
 **Why this is worth its own entry rather than "just use the define":** the failure
@@ -275,6 +275,10 @@ writes the test's registry over the restored project's `AssetRegistry.oar`.
 `RestoreActive` swaps the asset manager before the project for that reason, and
 `ProjectIsolationRegistryProbe` fails if the listener holds the old one longer.
 
-What remains after a heavy test is bounded: the strand cache, texture pools and
-renderer targets evict when the next heavy scene arrives, and the floor between
-heavy suites stays near 1.7 GB.
+What remains after a heavy test is bounded: texture pools and renderer targets
+evict when the next heavy scene arrives, and the floor between heavy suites
+stays near 1.7 GB. The groom pass's strand cache, rest streams, coat bakes and
+scratch did not: their releases counted groom frames, so a coat test kept
+1-1.4 GB until a later test drew fur. Since #2108 the renderer's scene reset,
+which every `RendererAttachedTest` runs at set-up and teardown, drops all of it
+(`GroomWorldReleaseTest`).
