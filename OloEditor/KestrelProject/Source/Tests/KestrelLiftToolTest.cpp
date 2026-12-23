@@ -261,7 +261,7 @@ namespace Kestrel::Tests
         for (const std::string_view type : { "kestrel.lift.rope_tow", "kestrel.lift.t_bar", "kestrel.lift.single_chair", "kestrel.lift.double_chair" })
         {
             SCOPED_TRACE(type);
-            const auto built = Build(*m_Scene, Line(*m_Scene, type, { { 4, 10 }, { 4, 110 }, { 4, 236 } }));
+            const auto built = Build(*m_Scene, Line(*m_Scene, type, { { 6, 10 }, { 6, 110 }, { 6, 236 } }));
             ASSERT_NE(built.Record, 0u);
             const auto digest = StateDigest::Compute(*m_Scene);
             present();
@@ -274,7 +274,7 @@ namespace Kestrel::Tests
             EXPECT_GT(visual.Grips.Num(), 0);
             for (const auto& support : C::Find(*m_Scene)->Records.Last().Supports)
             {
-                const glm::dvec3 expected(4.0 + visual.Gauge * 0.5, support.Ground + support.Height, 10.0 + support.Distance);
+                const glm::dvec3 expected(6.0 + visual.Gauge * 0.5, support.Ground + support.Height, 10.0 + support.Distance);
                 EXPECT_TRUE(std::ranges::any_of(visual.Rope.Points(), [&](const auto& point)
                                                 { return glm::distance(expected, point.Position) < 1e-4; }));
             }

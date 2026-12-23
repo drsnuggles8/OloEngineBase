@@ -23,11 +23,13 @@ namespace Kestrel::Construction
         // 6: engineered supports (#1741).
         // 7: trail design and join identities, including undone trails.
         // 9: a list of terrain deltas and the ground sources of level pads, and the
-        //    ground cleared at lift stations (#2157).
+        //    ground cleared at lift stations; the pinned terrain's resolution (#2157).
         constexpr u32 kSaveVersion = 9;
         constexpr u32 kMaxRecords = 1u << 20;
         // A delta's samples: far above any parcel's height field.
         constexpr u32 kMaxDeltaSamples = 1u << 26;
+        // Its square stays a sample index.
+        constexpr u32 kMaxResolution = 1u << 14;
         // A lift has one per station.
         constexpr u32 kMaxDeltas = 2;
         constexpr u32 kStationAreas = 2;
@@ -148,7 +150,8 @@ namespace Kestrel::Construction
         }
 
         // A record's footprint and effects are ones the commands could have made.
-        bool ValidShapeAndEffects(const Record& record)
+        // `resolution`: samples a side of the terrain the world is pinned to.
+        bool ValidShapeAndEffects(const Record& record, u32 resolution)
         {
             Footprint shape = record.Shape;
             if (!Shape::Normalize(shape).empty() || shape.Points.Num() != record.Shape.Points.Num() || !ValidTrail(record))
@@ -183,9 +186,8 @@ namespace Kestrel::Construction
             for (const TerrainDelta& terrain : record.Terrain)
             {
                 const u64 cells = static_cast<u64>(terrain.Width) * terrain.Depth;
-                // Its far corner stays a sample index.
                 if (terrain.Offsets.IsEmpty() || cells != static_cast<u64>(terrain.Offsets.Num()) ||
-                    static_cast<u64>(terrain.X0) + terrain.Width > kMaxDeltaSamples || static_cast<u64>(terrain.Z0) + terrain.Depth > kMaxDeltaSamples)
+                    static_cast<u64>(terrain.X0) + terrain.Width > resolution || static_cast<u64>(terrain.Z0) + terrain.Depth > resolution)
                     return false;
                 for (const f32 offset : terrain.Offsets)
                 {
@@ -195,6 +197,8 @@ namespace Kestrel::Construction
             }
             if (!std::is_sorted(record.GroundSources.begin(), record.GroundSources.end()) ||
                 std::adjacent_find(record.GroundSources.begin(), record.GroundSources.end()) != record.GroundSources.end())
+                return false;
+            if (!record.Forest.Samples.IsEmpty() && record.Forest.Samples.Last() >= static_cast<u64>(resolution) * resolution)
                 return false;
             if (!std::is_sorted(record.Forest.Samples.begin(), record.Forest.Samples.end()) ||
                 std::adjacent_find(record.Forest.Samples.begin(), record.Forest.Samples.end()) != record.Forest.Samples.end())
@@ -212,13 +216,15 @@ namespace Kestrel::Construction
             }
             // A present grade carries one terrain delta and a present clear a forest
             // delta. A present building levels at most one pad and a lift two; either
-            // may have found its ground level. An undone record carries nothing.
+            // may have found its ground level. An undone record carries no effect, only
+            // whose ground it stood on.
             const i32 pads = !record.Present ? 0 : record.Kind == Kind::Building ? 1
                                                : record.Kind == Kind::Lift       ? 2
                                                                                  : 0;
             const bool grading = record.Present && record.Kind == Kind::Grade;
             const bool terrain = grading ? record.Terrain.Num() == 1 : record.Terrain.Num() <= pads;
-            return terrain && (pads > 0 || record.GroundSources.IsEmpty()) &&
+            const bool stands = record.Kind == Kind::Building || record.Kind == Kind::Lift;
+            return terrain && (stands || record.GroundSources.IsEmpty()) &&
                    !record.Forest.Samples.IsEmpty() == (record.Present && record.Kind == Kind::Clear);
         }
 
@@ -260,7 +266,7 @@ namespace Kestrel::Construction
                     (record.Closures & ~kClosureMask) || record.Status > Lifecycle::Green ||
                     (record.Status == Lifecycle::Green && !record.EverOpened) ||
                     (record.Kind == Kind::Trail && record.Status == Lifecycle::Yellow) ||
-                    (record.Status == Lifecycle::Yellow) != (record.TestReadyAt != 0) || !ValidShapeAndEffects(record))
+                    (record.Status == Lifecycle::Yellow) != (record.TestReadyAt != 0) || !ValidShapeAndEffects(record, site.TerrainResolution))
                     return false;
                 last = record.Id;
                 const auto older = [last](u64 id)
@@ -333,10 +339,10 @@ namespace Kestrel::Construction
         u64 terrain = site.TerrainFingerprint.value_or(0);
         ar << site.GroundInitialized << hasTerrain;
         if (hasTerrain)
-            ar << terrain << site.TerrainRoot.Authored << site.TerrainRoot.Rebased;
+            ar << terrain << site.TerrainResolution << site.TerrainRoot.Authored << site.TerrainRoot.Rebased;
         if (ar.IsLoading())
         {
-            if (hasTerrain && (!site.GroundInitialized || !Math::IsFinite(site.TerrainRoot.Authored) || !Math::IsFinite(site.TerrainRoot.Rebased)))
+            if (hasTerrain && (!site.GroundInitialized || !site.TerrainResolution || site.TerrainResolution > kMaxResolution || !Math::IsFinite(site.TerrainRoot.Authored) || !Math::IsFinite(site.TerrainRoot.Rebased)))
                 ar.SetError();
             site.TerrainFingerprint = hasTerrain ? std::optional(terrain) : std::nullopt;
         }

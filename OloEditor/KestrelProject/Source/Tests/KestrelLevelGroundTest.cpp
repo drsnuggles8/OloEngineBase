@@ -14,8 +14,10 @@
 #include "OloEngine/Core/CanonicalHasher.h"
 #include "OloEngine/Physics3D/JoltScene.h"
 #include "OloEngine/Physics3D/SceneQueries.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/Entity.h"
+#include "OloEngine/Serialization/Archive.h"
 #include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
 #include "OloEngine/Terrain/TerrainData.h"
 
@@ -24,6 +26,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -638,6 +641,108 @@ namespace Kestrel::Tests
             const f32 z = 40.0f + supports[i].Distance;
             EXPECT_NEAR(Height(*m_Scene, { 100, z }), supports[i].Ground, 0.01f) << "support " << i;
         }
+    }
+
+    TEST_F(KestrelLevelGround, AnUndoneNeighbourLeavesWithTheGroundItStoodOn)
+    {
+        const auto& site = StartSlope(*m_Scene, Slope(0.0f, 0.1f), kCoarse);
+        Apply(*m_Scene, C::kPlace, Building(*m_Scene, "kestrel.building.hut", 100, 100)); // 1
+        Apply(*m_Scene, C::kPlace, Building(*m_Scene, "kestrel.building.hut", 112, 102)); // 2, on 1's terrace
+        ASSERT_TRUE(site.Records[1].GroundSources.Contains(1));
+        Apply(*m_Scene, C::kTest, C::ObjectCommand{ 1 });
+        AdvanceTo(*m_Scene, 60);
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ 1 });
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 2 });
+        EXPECT_TRUE(site.Records[1].GroundSources.Contains(1)) << "it still says whose ground it needs";
+
+        auto loaded = Scene::Create();
+        loaded->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*loaded, SaveGameSerializer::CaptureSceneState(*m_Scene)));
+        for (Scene* scene : { m_Scene.get(), loaded.get() })
+        {
+            Apply(*scene, C::kDemolish, C::ObjectCommand{ 1 });
+            EXPECT_TRUE(C::Find(*scene)->Redo.IsEmpty()) << "the terrace is gone, and the hut on it with it";
+            EXPECT_TRUE(C::Find(*scene)->Records.IsEmpty());
+        }
+    }
+
+    TEST_F(KestrelLevelGround, TheLimitsHoldUpToTheEdgeOfTheMargin)
+    {
+        // A car park is 24 m along the slope and has a 1 m margin: 13 m from its middle to
+        // the edge, so its limits of 3 m are reached at 23 %.
+        const auto& pad = Definition("kestrel.pad.standard");
+        const auto size = glm::vec3(Definition("kestrel.building.parking").GetVec3("Size").value());
+        const f32 half = 0.5f * size.z + static_cast<f32>(pad.GetNumber("MarginMetres").value());
+        const f32 most = static_cast<f32>(pad.GetNumber("MaxCutMetres").value()) / half;
+        ASSERT_LT(most, 0.3f) << "the limits decide here, not the slope rule";
+        for (const f32 slope : { most * 0.99f, most * 1.02f })
+        {
+            SCOPED_TRACE(slope);
+            auto scene = Scene::Create();
+            scene->SetRenderingEnabled(false);
+            scene->PinGameContent();
+            StartSlope(*scene, Slope(0.0f, slope), kFine);
+            const auto quote = C::QuotePlacement(*scene, Building(*scene, "kestrel.building.parking", 100, 100));
+            EXPECT_EQ(quote.Verdict.Accepted, slope < most) << quote.Verdict.Reason;
+            if (quote.Verdict.Accepted)
+                EXPECT_NEAR(quote.Pads[0].Cut, slope * half, 0.01) << "measured at the edge";
+        }
+    }
+
+    TEST_F(KestrelLevelGround, AStationsLevelGroundStaysOnTheParcel)
+    {
+        StartSlope(*m_Scene, Slope(0.0f, 0.2f), kFine);
+        const auto& type = Definition("kestrel.lift.single_chair");
+        const f32 reach = 0.5f * static_cast<f32>(type.GetNumber("StationPadLengthMetres").value()) + 1.0f;
+        const auto quote = [&](f32 z)
+        { return C::QuotePlacement(*m_Scene, Lift(*m_Scene, "kestrel.lift.single_chair", { 100, z }, { 100, 163 })); };
+        EXPECT_NE(quote(reach - 0.25f).Verdict.Reason.find("would leave the construction parcel"), std::string::npos)
+            << quote(reach - 0.25f).Verdict.Reason;
+        EXPECT_TRUE(quote(reach + 0.25f).Verdict.Accepted) << quote(reach + 0.25f).Verdict.Reason;
+    }
+
+    TEST_F(KestrelLevelGround, ADeltaOutsideTheHeightFieldIsRefusedAndNeverDrawn)
+    {
+        StartSlope(*m_Scene, Slope(0.05f, 0.2f), kFine);
+        Apply(*m_Scene, C::kPlace, Building(*m_Scene, "kestrel.building.hut", 100, 100));
+        auto& site = const_cast<KestrelConstructionComponent&>(*C::Find(*m_Scene));
+        ASSERT_EQ(site.TerrainResolution, static_cast<u32>(kFine));
+        const auto* info = GameModuleHost::FindActiveComponent("KestrelConstructionComponent");
+        ASSERT_NE(info, nullptr);
+        const auto loads = [&](std::vector<u8> block)
+        {
+            FMemoryReader reader(block);
+            reader.ArIsSaveGame = true;
+            KestrelConstructionComponent read;
+            info->SerializeSaveGame(reader, &read);
+            return !reader.IsError();
+        };
+        // Written as if for a larger field, then the field's true size put into the bytes.
+        constexpr u32 kMarker = 7919;
+        for (const u32 row : { site.Records[0].Terrain[0].Z0, static_cast<u32>(kFine) })
+        {
+            site.Records[0].Terrain[0].Z0 = row;
+            site.TerrainResolution = kMarker;
+            std::vector<u8> block;
+            FMemoryWriter writer(block);
+            writer.ArIsSaveGame = true;
+            info->SerializeSaveGame(writer, &site);
+            site.TerrainResolution = static_cast<u32>(kFine);
+            ASSERT_FALSE(writer.IsError());
+            std::array<u8, sizeof(u32)> marker{}, truth{};
+            std::memcpy(marker.data(), &kMarker, sizeof(u32));
+            std::memcpy(truth.data(), &site.TerrainResolution, sizeof(u32));
+            const auto found = std::ranges::search(block, marker);
+            ASSERT_FALSE(found.empty());
+            std::ranges::copy(truth, found.begin());
+            EXPECT_EQ(loads(block), row < static_cast<u32>(kFine)) << "row " << row;
+        }
+        EXPECT_TRUE(SaveGameSerializer::CaptureSceneState(*m_Scene).empty()) << "nor is it saved";
+
+        // Reached all the same, it is left out instead of read past the field.
+        site.EffectStamp += 1'000'000;
+        C::ProjectGround(*m_Scene, site);
+        ExpectDrawnGroundIsBuiltGround(*m_Scene, kFine);
     }
 
     TEST_F(KestrelLevelGround, AReplacementLevelsAfreshAndDemolitionReturnsTheMountain)
