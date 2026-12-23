@@ -662,7 +662,8 @@ binary cache already. It has three causes, and one script for each:
 1. **vcpkg starts every child process with `IDLE_PRIORITY_CLASS`**
    (`system.process.cpp` in vcpkg-tool), so anything else that wants the CPU starves 7-Zip, git
    and the compiler probe. The same `vcpkg install --dry-run` took 238 s that way and 13 s at normal
-   priority. `scripts/Set-ConfigurePriority.ps1` puts the CMake process into a job object that
+   priority. In a first configure of 59 min 38 s, detecting the compiler took 35 min and unpacking
+   about 2.5 min. `scripts/Set-ConfigurePriority.ps1` puts the CMake process into a job object that
    fixes the priority class, which children cannot leave. With that alone, unpacking all 119
    packages took about two and a half minutes. The script also opts the CMake process out of Windows'
    power throttling, which keeps processes without a window on the efficiency cores.
@@ -692,7 +693,8 @@ Facts to know before changing it:
   Left in the cache they would hide a changed manifest or pin.
 
 Measured on 2026-12-23 with two to three builds and two to four test runs beside it: 72, 83, 115 and
-117 s. The parts of the 115 s run: vcpkg's check and the links 35 s, glad and FSR2 19 s, the rest
+117 s. The way before took 59 min 38 s, of which 19 min were a checkout of the port recipes that a
+machine normally has already. The parts of the 115 s run: vcpkg's check and the links 35 s, glad and FSR2 19 s, the rest
 compiler checks, `find_package` and generating. Inside vcpkg's check the largest part is
 Visual Studio's `vcvarsall.bat`, 7 to 26 s.
 
