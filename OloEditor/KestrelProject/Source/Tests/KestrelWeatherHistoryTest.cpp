@@ -188,7 +188,9 @@ namespace Kestrel::Tests
         bytes = good;
         bytes[8] = 2;
         Reseal(bytes);
-        EXPECT_NE(refusal(bytes).find("version 2"), std::string::npos);
+        const auto wrongVersion = refusal(bytes);
+        EXPECT_NE(wrongVersion.find("version 2"), std::string::npos);
+        EXPECT_NE(wrongVersion.find("Regenerate it with tools/kestrel-climate/build_history.py"), std::string::npos);
         bytes = good;
         bytes.pop_back();
         EXPECT_NE(refusal(bytes).find("size"), std::string::npos);

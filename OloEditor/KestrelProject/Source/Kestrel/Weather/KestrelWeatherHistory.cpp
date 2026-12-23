@@ -93,7 +93,8 @@ namespace Kestrel::Weather
             return refuse("The file is not a weather history.");
         const u8* header = bytes.data() + kMagic.size();
         if (const u32 version = ReadU32(header); version != kVersion)
-            return refuse(std::format("The weather history has version {} (expected {}).", version, kVersion));
+            return refuse(std::format("The weather history has version {} (expected {}). Regenerate it with tools/kestrel-climate/build_history.py.",
+                                      version, kVersion));
         const u32 days = ReadU32(header + 8);
         if (days == 0 || days > kMaxDays || ReadU32(header + 12) != kStations ||
             bytes.size() != kHeaderBytes + kStations * StationBytes(days) + kChecksumBytes)
