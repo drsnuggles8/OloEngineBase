@@ -76,6 +76,10 @@ namespace OloEngine
                 everythingApplied = false;
             }
         }
+        if (patch.BaseColorMap)
+        {
+            material.SetAlbedoMap(patch.BaseColorMap);
+        }
         if (patch.OverrideRoughness)
         {
             if (std::isfinite(patch.Roughness))

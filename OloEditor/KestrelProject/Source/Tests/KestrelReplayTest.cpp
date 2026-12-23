@@ -20,6 +20,7 @@
 
 #include "KestrelSceneSession.h"
 #include "KestrelTestSupport.h"
+#include "TextureStandIn.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Economy/KestrelEconomy.h"
@@ -1503,73 +1504,6 @@ namespace Kestrel::Tests
             { "GuestFlowSpeed1MovingCamera", GameReplayPace::Level, 1, std::nullopt, true, std::nullopt, false, false, true },
         };
 
-        // What a placed overlay projects, without a renderer to make one.
-        class OverlayTextureStandIn final : public Texture2D
-        {
-          public:
-            const TextureSpecification& GetSpecification() const override
-            {
-                return m_Specification;
-            }
-            u32 GetWidth() const override
-            {
-                return 1;
-            }
-            u32 GetHeight() const override
-            {
-                return 1;
-            }
-            u32 GetRendererID() const override
-            {
-                return 0;
-            }
-            RHI::ResourceHandle GetRHIHandle() const override
-            {
-                return {};
-            }
-            std::string_view GetPath() const override
-            {
-                return {};
-            }
-            void SetData(void*, u32) override {}
-            void Invalidate(std::string_view, u32, u32, const void*, u32) override {}
-            void Bind(u32) const override {}
-            bool IsLoaded() const override
-            {
-                return true;
-            }
-            bool HasAlphaChannel() const override
-            {
-                return true;
-            }
-            bool GetData(TArray64<u8>&, u32) const override
-            {
-                return false;
-            }
-            AssetType GetAssetType() const override
-            {
-                return AssetType::Texture2D;
-            }
-            void SubImage(u32, u32, u32, u32, const void*, u32) override {}
-            u32 GetMipLevelCount() const override
-            {
-                return 1;
-            }
-            bool RegenerateMips() override
-            {
-                return true;
-            }
-            void SetAlphaCoverageCutoff(f32) override {}
-            f32 GetAlphaCoverageCutoff() const override
-            {
-                return 0.0f;
-            }
-            void Resize(u32, u32) override {}
-
-          private:
-            TextureSpecification m_Specification;
-        };
-
         // The renderer's tier knobs, put back after a preset variant.
         struct ScopedPreset
         {
@@ -1742,7 +1676,7 @@ namespace Kestrel::Tests
         u32 mostRead = 0, framesOn = 0, framesOff = 0;
         if (variant.GuestFlow)
         {
-            options.BeforeStep = [before = options.BeforeStep, &mostRead, &framesOn, &framesOff, texture = Ref<Texture2D>(Ref<OverlayTextureStandIn>::Create()),
+            options.BeforeStep = [before = options.BeforeStep, &mostRead, &framesOn, &framesOff, texture = Ref<Texture2D>(Ref<TextureStandIn>::Create()),
                                   presentation = TerrainOverlayPresentation{}, shownOn = u64{ 0 }, frames = 0u](Scene& stepped) mutable
             {
                 if (before)

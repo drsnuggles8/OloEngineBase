@@ -12,6 +12,7 @@
 // and moving-camera digest cases are in KestrelReplayTest (KestrelInvariance).
 
 #include "KestrelTestSupport.h"
+#include "TextureStandIn.h"
 
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
@@ -21,17 +22,23 @@
 
 #include "OloEngine/Project/GameModule/GameFixture.h"
 #include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
+#include "OloEngine/Renderer/Material.h"
+#include "OloEngine/Renderer/MaterialOverride.h"
+#include "OloEngine/Scene/Components.h"
 
 #include <nlohmann/json.hpp>
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <fstream>
 #include <set>
+#include <string_view>
 #include <tuple>
+#include <utility>
 
 namespace Kestrel::Tests
 {
@@ -251,6 +258,56 @@ namespace Kestrel::Tests
         const auto held = GC::ToMember(proxy, 42, glm::vec3(0.0f), clips, nullptr);
         EXPECT_FLOAT_EQ(held.Custom, 0.95f);
         EXPECT_TRUE(Same(held.PrevTransform, held.Transform)) << "a new member has no motion";
+    }
+
+    // One model an outfit: its colours are maps on the crowd owners, so the
+    // imported materials every owner shares must keep their own.
+    TEST(GuestCrowd, ColoursOfAnOutfitAreMapsOnTheOwnersOfOneModel)
+    {
+        const auto map = []
+        { return Ref<Texture2D>(Ref<TextureStandIn>::Create()); };
+        const auto own = map(), rust = map(), sand = map(), face = map();
+        Ref<Material> outfit = Material::CreatePBR(std::string(GC::kOutfitMaterial), glm::vec3(1.0f), 0.0f, 0.8f);
+        Ref<Material> head = Material::CreatePBR("Head", glm::vec3(1.0f), 0.0f, 0.6f);
+        outfit->SetAlbedoMap(own);
+        head->SetAlbedoMap(face);
+        const std::array<Ref<Material>, 2> imported{ outfit, head };
+
+        auto scene = Ref<Scene>::Create();
+        const auto wearing = [&](const char* name, const Ref<Texture2D>& colour)
+        {
+            Entity owner = scene->CreateEntity(name);
+            if (colour)
+                GC::WearColour(owner, colour);
+            return owner;
+        };
+        const Entity first = wearing("Own", nullptr), second = wearing("Rust", rust), third = wearing("Sand", sand);
+        const auto drawn = [&](Entity owner, const Ref<Material>& material)
+        {
+            const auto* patches = scene->PrepareMaterialOverrides(static_cast<entt::entity>(owner), imported);
+            const Material* patched = patches ? patches->Find(material.Raw()) : nullptr;
+            return (patched ? *patched : *material).GetAlbedoMap().Raw();
+        };
+        EXPECT_EQ(drawn(first, outfit), own.Raw());
+        EXPECT_EQ(drawn(second, outfit), rust.Raw());
+        EXPECT_EQ(drawn(third, outfit), sand.Raw());
+        for (const Entity owner : { first, second, third })
+            EXPECT_EQ(drawn(owner, head), face.Raw());
+        EXPECT_EQ(outfit->GetAlbedoMap().Raw(), own.Raw()) << "the shared material was painted";
+
+        // Another colour on the same owner replaces the patch it was drawn with.
+        GC::WearColour(second, sand);
+        EXPECT_EQ(drawn(second, outfit), sand.Raw());
+
+        // Looks of one outfit name one model, and every look is another guest.
+        std::set<std::string_view> names;
+        std::set<std::pair<std::string_view, std::string_view>> pairs;
+        EXPECT_EQ(GC::Looks().size(), GC::kBodyCount);
+        for (const auto& look : GC::Looks())
+        {
+            EXPECT_TRUE(names.insert(look.Name).second) << look.Name;
+            EXPECT_TRUE(pairs.emplace(look.Model, look.ColourMap).second) << look.Name;
+        }
     }
 
     // The 1k rung of the guest fixture at 12:30, when guests ski, queue, ride and rest.

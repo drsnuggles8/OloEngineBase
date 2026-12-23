@@ -19,6 +19,7 @@
 
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Core/Ref.h"
 #include "OloEngine/Core/UUID.h"
 #include "OloEngine/Renderer/Instancing/InstanceData.h"
 
@@ -31,8 +32,10 @@
 
 namespace OloEngine
 {
+    class Entity;
     class GameModuleRegistry;
     class Scene;
+    class Texture2D;
 } // namespace OloEngine
 
 namespace Kestrel::GuestCrowd
@@ -58,9 +61,25 @@ namespace Kestrel::GuestCrowd
     // The clip names in the #1930 skier (Assets/Models/Skier/README.md).
     [[nodiscard]] std::span<const std::string_view> ClipNames();
 
-    // The three #1930 bodies; a guest's body is fixed by its ID.
+    // How a guest can look; a guest's body is fixed by its ID, and each has a
+    // crowd owner of its own. An outfit in several colours is ONE model with a
+    // look per colour: they load its geometry, rig and clips once, and differ in
+    // the colour map laid over the model's `Outfit` material.
+    struct Look
+    {
+        std::string_view Name;
+        std::string_view Model;
+        std::string_view ColourMap; // empty for the model's own
+    };
+    // The three #1930 bodies.
     inline constexpr u32 kBodyCount = 3;
-    [[nodiscard]] std::span<const std::string_view> BodyModels();
+    [[nodiscard]] std::span<const Look> Looks();
+    // The material of a guest's model that a colour map replaces
+    // (Assets/Models/People; the stand-ins have none).
+    inline constexpr std::string_view kOutfitMaterial = "Outfit";
+    // Puts `colourMap` on a crowd owner's outfit and on nobody else's: the model
+    // and its materials stay shared.
+    void WearColour(OloEngine::Entity owner, const OloEngine::Ref<OloEngine::Texture2D>& colourMap);
 
     // What a guest looks like this frame. Position is absolute world metres
     // (the caller rebases it); Yaw turns the model's +Z towards the direction of

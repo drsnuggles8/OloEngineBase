@@ -21,6 +21,8 @@
 #include "OloEngine/Renderer/AnimatedModel.h"
 #include "OloEngine/Renderer/Crowd/CrowdAnimationComponent.h"
 #include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
+#include "OloEngine/Renderer/MaterialOverride.h"
+#include "OloEngine/Renderer/Texture.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/ModelImporter.h"
@@ -32,7 +34,10 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 #include <string>
+#include <system_error>
+#include <unordered_map>
 
 namespace Kestrel::GuestCrowd
 {
@@ -87,12 +92,11 @@ namespace Kestrel::GuestCrowd
             "TBar",
             "Fall",
         };
-        constexpr std::array<std::string_view, kBodyCount> kBodyModels{
-            "Models/Skier/LodenLOD0.gltf",
-            "Models/Skier/GarnetLOD0.gltf",
-            "Models/Skier/SlateLOD0.gltf",
-        };
-        constexpr std::array<std::string_view, kBodyCount> kBodyNames{ "Loden", "Garnet", "Slate" };
+        constexpr std::array<Look, kBodyCount> kLooks{ {
+            { "Loden", "Models/Skier/LodenLOD0.gltf", {} },
+            { "Garnet", "Models/Skier/GarnetLOD0.gltf", {} },
+            { "Slate", "Models/Skier/SlateLOD0.gltf", {} },
+        } };
 
         // ── Presentation tunables (look only; nothing here reaches the simulation) ──
         // Where across its lane a skier may be, as a share of the run's half width.
@@ -399,9 +403,12 @@ namespace Kestrel::GuestCrowd
         void CreateOwners(Scene& scene, CrowdState& state, bool loadModels)
         {
             state.Created = true;
+            // One import per outfit, whatever colours it comes in.
+            std::unordered_map<std::string_view, Ref<AnimatedModel>> models;
             for (u32 body = 0; body < kBodyCount; ++body)
             {
-                Entity owner = scene.CreateEntity(std::string("Kestrel Guest Crowd ") + std::string(kBodyNames[body]));
+                const Look& look = kLooks[body];
+                Entity owner = scene.CreateEntity(std::string("Kestrel Guest Crowd ") + std::string(look.Name));
                 scene.MarkRuntimeOwned(owner);
                 state.Owners[body] = owner.GetUUID();
                 // The far tier's box splats turn a skier's long skis into a brown
@@ -419,8 +426,10 @@ namespace Kestrel::GuestCrowd
                 if (!loadModels)
                     continue;
 
-                const std::string path = (Project::GetAssetDirectory() / std::string(kBodyModels[body])).generic_string();
-                auto model = Ref<AnimatedModel>::Create(path);
+                const std::string path = (Project::GetAssetDirectory() / std::string(look.Model)).generic_string();
+                auto& model = models[look.Model];
+                if (!model)
+                    model = Ref<AnimatedModel>::Create(path);
                 if (!model || model->GetMeshes().empty() || model->GetAnimations().empty())
                 {
                     // Guests without a body are a broken package, not a style choice.
@@ -432,6 +441,16 @@ namespace Kestrel::GuestCrowd
                 // with the first material: the crowd draws the model's own per part.
                 if (owner.HasComponent<MaterialComponent>())
                     owner.RemoveComponent<MaterialComponent>();
+                if (!look.ColourMap.empty())
+                {
+                    const auto mapPath = Project::GetAssetDirectory() / std::string(look.ColourMap);
+                    std::error_code error;
+                    const auto map = std::filesystem::is_regular_file(mapPath, error) ? Texture2D::Create(mapPath.generic_string(), true) : Ref<Texture2D>{};
+                    if (map && map->IsLoaded())
+                        WearColour(owner, map);
+                    else
+                        OLO_CORE_ERROR("[Kestrel] Guests on screen: the colour map '{}' of '{}' did not load; these guests wear the model's own colour", mapPath.generic_string(), look.Name);
+                }
                 if (!owner.HasComponent<AnimationStateComponent>())
                 {
                     OLO_CORE_ERROR("[Kestrel] Guests on screen: the skier '{}' has no skeleton or clips; guests of this body are not drawn", path);
@@ -486,9 +505,19 @@ namespace Kestrel::GuestCrowd
         return kClipNames;
     }
 
-    std::span<const std::string_view> BodyModels()
+    std::span<const Look> Looks()
     {
-        return kBodyModels;
+        return kLooks;
+    }
+
+    void WearColour(Entity owner, const Ref<Texture2D>& colourMap)
+    {
+        MaterialOverride patch;
+        patch.MaterialName = std::string(kOutfitMaterial);
+        patch.BaseColorMap = colourMap;
+        auto& overrides = owner.HasComponent<MaterialOverridesComponent>() ? owner.GetComponent<MaterialOverridesComponent>()
+                                                                           : owner.AddComponent<MaterialOverridesComponent>();
+        overrides.m_Overrides = { patch };
     }
 
     void Refresh(const Scene& scene, ProxyWorld& world)
@@ -946,7 +975,11 @@ namespace Kestrel::GuestCrowd
     {
         registry.SetFramePresentation(&PresentFrame);
         // No scene names the bodies: the module opens them, so Build Game ships them.
-        for (const std::string_view body : kBodyModels)
-            registry.AddPackagedContent(std::string(body));
+        for (const Look& look : kLooks)
+        {
+            registry.AddPackagedContent(std::string(look.Model));
+            if (!look.ColourMap.empty())
+                registry.AddPackagedContent(std::string(look.ColourMap));
+        }
     }
 } // namespace Kestrel::GuestCrowd

@@ -8,6 +8,7 @@
 #include "OloEngine/Math/Math.h"
 #include "OloEngine/Renderer/Material.h" // complete: the cache holds and destroys Ref<Material>
 #include "OloEngine/Renderer/MaterialKind.h"
+#include "OloEngine/Renderer/Texture.h"
 #include "OloEngine/Scene/ComponentReflection.h" // OLO_SERIALIZE — expands to nothing; read by OloHeaderTool
 
 #include <glm/glm.hpp>
@@ -34,7 +35,7 @@
 
 namespace OloEngine
 {
-    // One authored patch. All-trivial on purpose, so MaterialOverridesComponent's
+    // One authored patch. All-trivial but for its runtime map, on purpose, so MaterialOverridesComponent's
     // scene YAML and binary blocks are OloHeaderTool-generated; the OLO_SERIALIZE
     // bounds mirror the setters' own rules, and ApplyMaterialOverride re-validates
     // every field anyway, so a value that reached the struct some other way is
@@ -65,6 +66,11 @@ namespace OloEngine
         bool OverrideMetallic = false;
         OLO_SERIALIZE(Clamp, Min = 0.0f, Max = 1.0f)
         f32 Metallic = 0.0f;
+        // The colour map, when code dresses an entity that is never saved: one
+        // imported model in several colours (KESTREL's crowd owners). Null keeps
+        // the imported map. Not authored, and no file or save holds it.
+        OLO_SERIALIZE(Skip)
+        Ref<Texture2D> BaseColorMap;
 
         // Bit-exact on the floats (cpp-coding-quality §2a: undo change detection),
         // u64 on the handle (UUID's implicit conversion makes == ambiguous).
@@ -75,7 +81,8 @@ namespace OloEngine
                    Math::BitwiseEqual(ThicknessFactor, other.ThicknessFactor) &&
                    OverrideBaseColor == other.OverrideBaseColor && Math::BitwiseEqual(BaseColor, other.BaseColor) &&
                    OverrideRoughness == other.OverrideRoughness && Math::BitwiseEqual(Roughness, other.Roughness) &&
-                   OverrideMetallic == other.OverrideMetallic && Math::BitwiseEqual(Metallic, other.Metallic);
+                   OverrideMetallic == other.OverrideMetallic && Math::BitwiseEqual(Metallic, other.Metallic) &&
+                   BaseColorMap.Raw() == other.BaseColorMap.Raw();
         }
     };
 
@@ -96,7 +103,8 @@ namespace OloEngine
                                       TIsTriviallyRelocatable_V<decltype(MaterialOverride::OverrideRoughness)> &&
                                       TIsTriviallyRelocatable_V<decltype(MaterialOverride::Roughness)> &&
                                       TIsTriviallyRelocatable_V<decltype(MaterialOverride::OverrideMetallic)> &&
-                                      TIsTriviallyRelocatable_V<decltype(MaterialOverride::Metallic)>;
+                                      TIsTriviallyRelocatable_V<decltype(MaterialOverride::Metallic)> &&
+                                      TIsTriviallyRelocatable_V<decltype(MaterialOverride::BaseColorMap)>;
     };
 
     // Applies one patch to a material COPY. Every field is re-validated here —

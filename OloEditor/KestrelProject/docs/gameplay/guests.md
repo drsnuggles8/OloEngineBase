@@ -200,7 +200,9 @@ Presentation only ([G-17](guests-and-networks.md#g-17), [AUD-21](guests-and-netw
 `Source/Kestrel/Presentation/GuestCrowd.h`. Every guest outdoors is one member of the engine's crowd renderer
 (#1749), drawn with the [#1930 pilot skier](../../Assets/Models/Skier/README.md) as the functional stand-in. A
 guest's ID fixes which of the three bodies (Loden, Garnet, Slate) it wears. Each body is one runtime-owned crowd
-owner entity, created on the first frame of a world with guests, never saved and never digested. The
+owner entity, created on the first frame of a world with guests, never saved and never digested. An outfit in
+several colours is one model: `GuestCrowd::Looks` lists a look per colour, and the owner's colour map replaces that of
+the model's `Outfit` material, so the geometry and the clips are loaded once. The
 module's frame presentation (`GameModuleRegistry::SetFramePresentation`) rebuilds the members once per displayed
 frame in the editor and the game, not per simulation step. A headless world
 (OloServer, the tests) draws nothing.
