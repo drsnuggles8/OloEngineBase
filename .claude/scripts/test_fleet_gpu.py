@@ -1773,6 +1773,19 @@ class GpuLivenessTest(unittest.TestCase):
             self.assertEqual(self.command(fdir, "release", "groom-check")[0], 0)
             self.assertEqual(claim(fdir, "check", "--for", "snow")[0], fleet.GPU_QUEUED, "accepted; snow has no session")
 
+    def test_the_folder_with_exactly_that_name_is_the_better_guess(self):
+        paths = {"snow": "C:/repos/OloEngine-cp1-zip", "package": "C:/repos/zip"}
+        for order in (paths, dict(reversed(paths.items()))):
+            self.assertIn("use `package`", fleet.no_worktree("zip", None, order))
+
+    def test_asking_why_changes_no_claim(self):
+        entry = {"slug": "a", "kind": "timing", "clock": "quiet", "minutes": 20, "blocked_since": at(1).isoformat(),
+                 "passed_over": {"since": at(1).isoformat()}}
+        before = json.dumps(entry)
+        with mock.patch.object(fleet, "local_now", lambda: at(12)):  # not due any more: startable() drops blocked_since
+            self.assertIn("no live session", self.liveness([]).why_unused(entry))
+        self.assertEqual(json.dumps(entry), before)
+
     def test_status_says_why_a_waiting_claim_was_passed_over(self):
         def queued(slug, **kw):
             return {"slug": slug, "kind": "correctness", "minutes": 20, "queued_at": at(10).isoformat(), **kw}

@@ -2601,6 +2601,7 @@ class GpuLiveness:
     def why_unused(self, entry: dict) -> str | None:
         """Why promote() passes a queued claim over for want of someone to use it, or None: it does
         not, or only until a build that cannot be frozen has ended (`blocked_since` says that)."""
+        entry = dict(entry)  # startable() writes to it, and `gpu status` asks after the ledger was saved
         if self.usable(entry) or not self.startable(entry):
             return None
         slug = owner(entry)
@@ -2725,7 +2726,8 @@ def no_worktree(slug: str, me: str | None, paths: dict[str, str]) -> str:
     of the worktree whose folder carries the name, else the caller's own (`paths` leaves the base
     checkout out). Its session could never be found, so every promotion would pass it over (#2158:
     `cp1-playtest-zip`, a folder on another branch, waited for hours, twice)."""
-    folder = next((s for s, path in paths.items() if f"-{Path(path).name}".lower().endswith(f"-{slug}".lower())), None)
+    names = {s: f"-{Path(path).name}".lower() for s, path in paths.items()}
+    folder = min((s for s, name in names.items() if name.endswith(f"-{slug}".lower())), key=lambda s: len(names[s]), default=None)
     right = folder or (me if me in paths else None)
     use = f": use `{right}`, or `--for {right}` for a side claim" if right else ""
     return f"no worktree has the slug `{slug}` (it is the branch without feature/, else the folder's name){use}"
@@ -3076,7 +3078,7 @@ def cmd_gpu(args, base: str, repo: str) -> int:
             tree_paths = {slug_of({"branch": t.branch, "path": t.path}): t.path for t in ws.list_worktrees(base)}
             worktrees = set(tree_paths)
         except RuntimeError as err:  # then --for is taken as given, and inference trusts the prefix
-            print(f"WARNING: cannot list worktrees ({err}); --for is not checked")
+            print(f"WARNING: cannot list worktrees ({err}); the slug and --for are not checked")
     try:
         kw = claim_options(args, now, me, worktrees) if args.gpu_cmd == "claim" else {}
     except ValueError as err:
