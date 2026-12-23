@@ -4,7 +4,7 @@ import json
 import re
 import struct
 import unittest
-from math import cos, degrees, isfinite, sin, sqrt, tau
+from math import acos, atan2, cos, degrees, isfinite, sin, sqrt, tau
 
 from build_skier import FORMAT, HERE, WIDTH, carriers
 from skier_mesh import LOD_SEGMENTS, OUTFITS, build_skier
@@ -285,11 +285,12 @@ class SkierAuthoringTest(unittest.TestCase):
                     # Somebody lying in soft snow makes a dent. Powder closes over the skis.
                     self.assertGreater(lowest(joints, figure), -.05 if down else -.12 if clip.name == "TurnsPowder" else -.008)
                     if clip.name not in ON_FOOT:
-                        self.assertGreater(lowest(joints, gear), -.15 if clip.name == "TurnsPowder" else -.012)
+                        # Poles stuck in the snow stand on their baskets.
+                        self.assertGreater(lowest(joints, gear), {"TurnsPowder": -.15, "PutOnSkis": -.115}.get(clip.name, -.012))
 
     def test_the_pole_never_turns_in_the_fist(self):
         for clip in CLIPS:
-            if clip.name in ("Attendant", "StopSignal", "Walk"):
+            if clip.name in ("Attendant", "StopSignal", "Walk", "WalkUnderArm", "WalkUpright", "PutOnSkis"):
                 continue  # stuck in the snow, and both in one hand
             for eighth in range(9):
                 joints = pose(clip.name, eighth / 8)
@@ -375,6 +376,56 @@ class SkierAuthoringTest(unittest.TestCase):
                     self.assertLess(slips(name, steep, size), .06, (name, steep, size))
                 # Half a cycle later it is the other hand's.
                 self.assertLess(pole_point(skier_pose(linked_turns(.988, ABILITIES.index(name) / 3, steep)), "Right")[1], .03)
+
+    def test_walking_is_a_human_step(self):
+        # A film of 1953 beside it, and the angles any book on walking gives. The old walk crept on knees bent by
+        # 35 to 50 degrees, never got a leg behind the body and swung no arm forward: "like robots".
+        def bend(joints, side, a, b, c):
+            upper, lower = (unit(sub(joints[side + y][0], joints[side + x][0])) for x, y in ((a, b), (b, c)))
+            return degrees(acos(max(-1, min(1, dot(upper, lower)))))
+
+        def ahead(joints, side, a, b):
+            x, y, z = sub(joints[side + b][0], joints[side + a][0])
+            return degrees(atan2(z, -y))
+
+        for name in ("WalkShoes", "Walk", "WalkUnderArm", "WalkUpright"):
+            steps = [pose(name, k / 40) for k in range(40)]
+            for side, half in (("Left", 0), ("Right", 20)):
+                def at(phase):
+                    return steps[int(40 * phase + half) % 40]
+                for phase in (.25, .30, .35, .40):
+                    self.assertLess(bend(at(phase), side, "UpLeg", "Leg", "Foot"), 28, (name, side, phase, "stands on a straight leg"))
+                self.assertGreater(max(bend(j, side, "UpLeg", "Leg", "Foot") for j in steps), 50, (name, side, "swings from a bent knee"))
+                self.assertLess(ahead(at(.5), side, "UpLeg", "Leg"), -8 if name == "WalkShoes" else -4, (name, side, "pushes off behind"))
+                self.assertGreater(rotate(at(0)[side + "Foot"][1], (0, 0, 1))[1], .2, (name, side, "lands on the heel"))
+            head = [j["Head"][0] for j in steps]
+            self.assertLess(max(x for x, _, _ in head) - min(x for x, _, _ in head), .07, (name, "the head stays over the way"))
+        for side in ("Left", "Right"):
+            swing = [ahead(pose("WalkShoes", k / 40), side, "Arm", "ForeArm") for k in range(40)]
+            self.assertGreater(max(swing), 10, side)
+            self.assertLess(min(swing), -18, side)
+            bends = [bend(pose("WalkShoes", k / 40), side, "Arm", "ForeArm", "Hand") for k in range(40)]
+            self.assertGreater(max(bends) - min(bends), 12, (side, "the elbow gives"))
+
+    def test_skis_are_put_on_and_lie_still_meanwhile(self):
+        self.assertLess(step(pose("PutOnSkis", 1), pose("Queue", 0)), 1e-6)
+        for side, sign in SIDES:
+            # Laid down once, and on the boot when it steps in.
+            places = [pose("PutOnSkis", phase)[side + "Ski"] for phase in (.36, .45, .60, .72, .83)]
+            self.assertLess(max(max(abs(a - b) for a, b in zip(place, places[0][0])) for place, _ in places), 1e-6, side)
+            x, _, z = pose("PutOnSkis", .80)[side + "Foot"][0]
+            self.assertLess(max(abs(x - places[0][0][0]), abs(z - places[0][0][2])), .02, side)
+        # Carried, they are off the snow and out of the face.
+        for name in ("Walk", "WalkUnderArm", "WalkUpright"):
+            for k in range(8):
+                joints = pose(name, k / 8)
+                for side, _ in SIDES:
+                    ski, turned = joints[side + "Ski"]
+                    for z in (-.9, -.45, 0, .45, 1.0):
+                        x, y, ahead = add(ski, rotate(turned, (0, 0, z)))
+                        self.assertGreater(y, .03, (name, k))
+                        away = sub((x, y, ahead), add(joints["Head"][0], (0, .10, .03)))
+                        self.assertGreater(sqrt(dot(away, away)), .13, (name, k, side, z))
 
     def test_feet_seats_and_tools_stay_where_they_are(self):
         # A walking foot keeps its place on the ground until it leaves it.

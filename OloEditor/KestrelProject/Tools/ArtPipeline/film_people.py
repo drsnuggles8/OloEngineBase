@@ -29,7 +29,7 @@ sys.path.insert(0, str(SKIER))
 sys.dont_write_bytecode = True
 
 import skier_motion as motion  # noqa: E402
-from people_motion import BENCH_BEHIND, HANDLES, LINGER, ROLLER_LENGTH, SEAT, SHOVEL_GRIP, TABLE, WALK_LENGTH, lingering  # noqa: E402
+from people_motion import BENCH_BEHIND, HANDLES, LINGER, ROLLER_LENGTH, SEAT, SHOVEL_GRIP, SKIS_LENGTH, TABLE, WALK_LENGTH, lingering  # noqa: E402
 from skier_moves import ACROSS, LANDING, POLING_LENGTH, SITS_AT, TAKE_OFF  # noqa: E402
 from skier_pose import JOINTS, POLE_SHAFT, axis_angle, ease, skier_pose, unit  # noqa: E402
 from skier_turns import ABILITIES, MANNERS, TURN_JOINT  # noqa: E402
@@ -716,6 +716,25 @@ def film_foot(scene, camera, bodies, fps):
     return side_by_side(scene, camera, bodies, lanes, 0, 1.5, ((10.4, 18, 9),), fps)
 
 
+def film_walk(scene, camera, bodies, fps):
+    """Walking in boots, each at their own pace, without skis and with them carried three ways: front, side, behind."""
+    def walks(clip, length, pace, begins):
+        seconds = CLIPS[clip].seconds / pace
+        return (lambda t: skier_pose(motion.clip_style(clip, (begins + t / seconds) % 1))), straight_on(length / seconds)
+
+    lanes = [Lane("Easy", *walks("WalkShoes", WALK_LENGTH, 1.0, 0), bare=True), Lane("In a hurry", *walks("WalkShoes", WALK_LENGTH, 1.22, .3), bare=True, body="Garnet"),
+             Lane("On the shoulder", *walks("Walk", SKIS_LENGTH, 1.0, .5)), Lane("Under the arm", *walks("WalkUnderArm", SKIS_LENGTH, 1.06, .15)), Lane("Upright", *walks("WalkUpright", SKIS_LENGTH, .94, .7))]
+    return side_by_side(scene, camera, bodies, lanes, 0, 2.0, ((3.6, 8, 5), (4.4, 58, 7), (3.6, 172, 8)), fps)
+
+
+def film_put_on(scene, camera, bodies, fps):
+    """From the shoulder onto the boots, and off again: from the front and from the side at once."""
+    def act(t):
+        return skier_pose(motion.clip_style("PutOnSkis", min(max(t - .5, 0) / CLIPS["PutOnSkis"].seconds, 1)))
+    lanes = [Lane("Puts them on", act, lambda t: (0, 0, .35)), Lane("From the side", act, lambda t: (0, 0, 1.75)), Lane("From behind", act, lambda t: (0, 0, 3.0))]
+    return side_by_side(scene, camera, bodies, lanes, 0, 3.0, ((10.2, 12, 9),), fps)
+
+
 def film_work(scene, camera, bodies, fps):
     x, y, z = HANDLES
     sled = [((.62, .10, 1.90), (0, .22, -1.95), WOOD), ((.05, .05, 2.3), (-.27, .05, -1.95), DARK), ((.05, .05, 2.3), (.27, .05, -1.95), DARK), ((.50, .16, 1.50), (0, .34, -1.95), RED)]
@@ -743,7 +762,7 @@ def films(name, scene, camera, bodies, fps):
         ability, _, steep = name.removeprefix("close-").partition("-")
         row = [lane for lane in abilities(bool(steep)) if lane.title.lower() == ability]
         return side_by_side(scene, camera, bodies, row, 28 if steep else 11, 4.4, ((3.3, 12, 7), (3.3, 84, 6), (3.3, 168, 44 if steep else 16)), fps)  # from behind over the slope, not under it
-    groups = {"flat-and-speed": film_flat, "stop-and-jump": film_air, "falls": film_falls, "whole-run": film_run, "queue": film_queue, "lifts": film_lifts, "on-foot": film_foot, "at-work": film_work}
+    groups = {"flat-and-speed": film_flat, "stop-and-jump": film_air, "falls": film_falls, "whole-run": film_run, "queue": film_queue, "lifts": film_lifts, "on-foot": film_foot, "walks": film_walk, "puts-skis-on": film_put_on, "at-work": film_work}
     if name in groups:
         return groups[name](scene, camera, bodies, fps)
     if name == "hill":

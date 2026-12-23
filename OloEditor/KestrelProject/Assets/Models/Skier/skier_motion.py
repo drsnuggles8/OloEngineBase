@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 from math import atan, atan2, cos, hypot, pi, sin, tau
 
 from people_motion import (
-    eat, instruct, pull_roller, shovel, sit, sit_down, sit_talk, sled, stand, stop_signal, stride, talk, wait_cold, wait_talk, walk_shoes,
+    eat, instruct, pull_roller, put_on_skis, shovel, sit, sit_down, sit_talk, sled, stand, stop_signal, talk, wait_cold, wait_talk, walk_shoes, walk_with_skis,
 )
 from skier_pose import (
     IDENTITY, JOINTS, POLE_LENGTH, POLE_SHAFT, SIDES, SKI_PROFILE, Arm, Leg, Style, add, angles, axis_angle, clamp, cross,
@@ -49,7 +49,7 @@ CLIPS = (
     Clip("Queue", 3.20, True),
     Clip("Chair", 2.40, True),
     Clip("TBar", 2.00, True),
-    Clip("Walk", 1.20, True),
+    Clip("Walk", 1.34, True),
     # At the lifts (#2175). The game holds a phase of these instead of playing them
     # freely, so each part begins and ends in a pose another clip also has.
     # The crowd's middle distance keeps nine samples a clip: a pose that must be
@@ -84,8 +84,12 @@ CLIPS = (
     # In the queue: two short scenes each, as Wait has.
     Clip("WaitCold", 6.00, True),
     Clip("WaitTalk", 6.00, True),
+    # In ski boots, the skis in the hands: Walk has them on the shoulder.
+    Clip("WalkUnderArm", 1.34, True),
+    Clip("WalkUpright", 1.34, True),
+    Clip("PutOnSkis", 9.00, False, FAST),
     # On foot, for bodies without skis and poles.
-    Clip("WalkShoes", 1.15, True, FAST),
+    Clip("WalkShoes", 1.30, True, FAST),
     Clip("Stand", 6.00, True),
     Clip("Talk", 6.00, True),
     Clip("SitDown", 1.60, False, FAST),
@@ -214,13 +218,6 @@ def board(name, phase):
     return poses(phase, (HALF, ready), (.76, onto), (1, seated))
 
 
-def walk(phase):
-    """In ski boots over trodden snow: heavy, a little stiff in the ankles, skis on the shoulder, the poles as a stick."""
-    base = stride(phase, length=1.16, height=.897, stiff=1.0)
-    return base.but(carry=1, right_arm=Arm(x=-.200, y=.030 + .010 * sin(2 * tau * phase), z=.330, px=.0, py=-.35, pz=.94, elbow=.05),
-                    left_arm=Arm(x=.330, y=-.345, z=.260, px=.10, py=-.97, pz=.16 - .30 * sin(tau * (phase + .20)), elbow=.10))
-
-
 def attendant(phase):
     stand = Style(.930, x=.020, hip_roll=.040, pitch=.035, roll=-.025, nod=.05, look=.05, planted=1, boots=1,
                   left=Leg(x=.120, z=-.010, yaw=.16), right=Leg(x=-.135, z=.050, yaw=-.22),
@@ -268,7 +265,7 @@ def clip_style(name, phase):
         return held_turn(side, phase, swing(APEX, MANNERS["Good", 0]), .012, .7)
     if name in ("CarveLeft", "CarveRight"):
         return held_turn(side, phase, carve(phase), .010, .6)
-    from_queue = {"GetUp": get_up, "Stop": stop, "SetOff": set_off, "WaitCold": wait_cold, "WaitTalk": wait_talk, "Instruct": instruct}
+    from_queue = {"GetUp": get_up, "Stop": stop, "SetOff": set_off, "WaitCold": wait_cold, "WaitTalk": wait_talk, "Instruct": instruct, "PutOnSkis": put_on_skis}
     if name in from_queue:
         return from_queue[name](phase, queue(0))
     if name == "StopSignal":
@@ -276,7 +273,7 @@ def clip_style(name, phase):
     simple = {"Skate": skate, "DoublePole": double_pole, "Tuck": tuck, "SideSlip": side_slip, "Hop": hop, "Jump": jump, "JumpBad": jump_badly,
               "WalkShoes": walk_shoes, "Stand": stand, "Talk": talk, "SitDown": sit_down, "Sit": sit, "SitTalk": sit_talk, "Eat": eat,
               "Sled": sled, "PullRoller": pull_roller, "Shovel": shovel, "FallBack": sit_down_backwards, "FallForward": head_over, "Straight": straight, "Snowplough": snowplough, "Fall": fall, "Queue": queue, "Shuffle": shuffle,
-              "Wait": wait, "Chair": chair, "TBar": t_bar, "Walk": walk, "Attendant": attendant}
+              "Wait": wait, "Chair": chair, "TBar": t_bar, "Walk": lambda t: walk_with_skis(t, "carry"), "WalkUnderArm": lambda t: walk_with_skis(t, "under"), "WalkUpright": lambda t: walk_with_skis(t, "upright"), "Attendant": attendant}
     if name not in simple:
         raise ValueError(f"Unknown skier clip {name}")
     return simple[name](phase)

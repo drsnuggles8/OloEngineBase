@@ -11,7 +11,7 @@ does, so the game can play one without the other.
 from dataclasses import replace
 from math import cos, sin, sqrt, tau
 
-from skier_pose import Arm, Leg, Style, add, ease, loop, mix, mul, poses, pulse, ripple, track, unit
+from skier_pose import LAID, UPRIGHT, Arm, Leg, Style, add, ease, loop, mix, mul, poses, pulse, ripple, stuck_grip, track, unit
 
 HALF = .5
 
@@ -152,12 +152,127 @@ def stride(phase, length, height, stiff=0.0, lean=.05, swing=1.0, front=.30):
                  left=leg(phase), right=leg(other).mirror(), left_arm=arm(phase), right_arm=arm(other).mirror())
 
 
-# Metres for the two steps of WalkShoes: 1.25 m a second and 104 steps a minute, an easy walk in heavy boots.
-WALK_LENGTH = 1.44
+def swinging(back, bend, out=.215):
+    """A hand at the end of a loose arm: the upper arm `back` radians ahead of hanging, the elbow bent by `bend`."""
+    upper, lower = .292, .315
+    return dict(x=out, y=-(upper * cos(back) + lower * cos(back + bend)), z=upper * sin(back) + lower * sin(back + bend), slack=1, close=.9)
+
+
+def step_on(phase, length=1.30, height=.936, lean=.045, arms=1.0, wide=.075, heavy=0.0):
+    """Two steps of somebody walking, `length` metres, the left heel landing at phase 0. The leg that carries is
+    nearly straight, gives a little as it takes the weight and pushes off far behind; the other one swings through
+    from the hip with the shin hanging. The hips sink and turn over it, the shoulders the other way, the head
+    stays where it is. Measured against a film of 1953 (README). `heavy` is for boots and a load: less push, more sway."""
+    STANCE = .62
+
+    def leg(t):
+        t %= 1
+        ahead = .228 * length
+        behind = ahead - length * STANCE
+        if t < STANCE:
+            z = ahead - length * t
+        else:
+            # It leaves and lands at the ground's own speed, and hurries in between.
+            s = (t - STANCE) / (1 - STANCE)
+            slope = -length * (1 - STANCE)
+            z = ((2 * s ** 3 - 3 * s * s + 1) * behind + (s ** 3 - 2 * s * s + s) * slope + (-2 * s ** 3 + 3 * s * s) * ahead + (s ** 3 - s * s) * slope)
+        push = mix(.80, .62, heavy)
+        return Leg(x=wide, y=loop(t, (.0, 0), (.30, 0), (.60, 0), (.70, .030), (.80, .034), (.90, .030), (.97, .010)), z=z, yaw=.12,
+                   tip=loop(t, (.0, .30), (.075, .02), (.11, 0), (.50, 0), (.78, 0), (.88, .16), (.95, .31)),
+                   heel=loop(t, (.10, 0), (.36, 0), (.50, .20), (.62, push), (.69, 1.22 * push), (.78, .60 * push), (.87, 0)), knee=.02)
+
+    def arm(t, reach, late):
+        # With the other side's leg. Further back than forward, the elbow bending as it comes and straight as it goes.
+        way = -cos(tau * (t - .02 - late))
+        bend = .5 - .5 * cos(tau * (t - .09 - late))
+        return Arm(**swinging((-.05 + .37 * way) * reach * arms, .34 + .42 * bend * arms))
+
+    other = phase + .5
+    # Highest over the carrying leg, lowest just after the other heel lands.
+    bob = -cos(2 * tau * (phase - .055))
+    side = sin(tau * (phase - .02))
+    sinks = sin(tau * (phase + .02)) + .30 * sin(3 * tau * (phase + .02))
+    turn = cos(tau * (phase - .01))
+    return Style(height=height + .015 * bob, x=(.020 + .012 * heavy) * side, z=.006 * cos(2 * tau * (phase - .20)), hip_pitch=.03, hip_yaw=-.105 * turn,
+                 hip_roll=(.050 + .015 * heavy) * sinks, pitch=lean + .012 * cos(2 * tau * (phase - .10)), yaw=.085 * cos(tau * (phase - .05)), roll=-(.020 - .035 * heavy) * side,
+                 nod=.035, look=.02 * sin(tau * phase), tilt=.004 * side, boots=1,
+                 left=leg(phase), right=leg(other).mirror(), left_arm=arm(phase, 1.0, .0), right_arm=arm(other, .88, .015).mirror())
+
+
+# Metres for the two steps of WalkShoes: 1.0 m a second and 92 steps a minute, at ease in heavy boots.
+WALK_LENGTH = 1.30
 
 
 def walk_shoes(phase):
-    return stride(phase, WALK_LENGTH, .897, lean=.07)
+    return step_on(phase, WALK_LENGTH)
+
+
+# ── With skis in the hands ───────────────────────────────────────────────────
+
+STICK = dict(x=.300, y=-.400, z=.170, px=.10, py=-.98, pz=.06, close=.75)  # both poles in the left hand, as a stick
+
+
+def walk_with_skis(phase, how):
+    """In ski boots with the skis "carry"-ed on the shoulder, "under" the arm or "upright" in the hand: shorter, heavier
+    steps, the body against the load, the poles in the left hand like a stick, set down with every other step."""
+    base = step_on(phase, SKIS_LENGTH, .930, lean=.055, arms=.55, wide=.090, heavy=1.0)
+    down = 2 * tau * (phase - .055)
+    # Set down as the right boot lands, left behind, and swung through.
+    stick = Arm(**{**STICK, "z": .150 + .105 * cos(tau * (phase - .52)), "y": -.395 + .045 * pulse((phase + .10) % 1, .0, .08, .22, .36),
+                   "pz": .02 - .34 * sin(tau * (phase - .52)), "tx": 0, "tz": 0})
+    right = {
+        "carry": Arm(x=-.205, y=.030 + .006 * cos(down), z=.330, px=.0, py=-.35, pz=.94, elbow=.05, slack=.6),
+        "under": Arm(x=-.300, y=-.415 + .006 * cos(down), z=.215, px=.0, py=-.20, pz=.98, elbow=.30, slack=.8),
+        "upright": Arm(hx=UPRIGHT[0] + base.x - .035, hy=UPRIGHT[1] + .075, hz=UPRIGHT[2] - .030, hold=1, px=.0, py=-.98, pz=.10, elbow=.10, slack=.7),
+    }[how]
+    against = {"carry": .045, "under": .055, "upright": .015}[how]
+    return base.but(**{how: 1}, both=1, right_arm=right, left_arm=stick).add(
+        roll=-against, x=.012, look=.10 if how == "carry" else 0, tilt=-.05 if how == "carry" else .02, yaw=-.03, shrug=.012 if how == "carry" else 0)
+
+
+SKIS_LENGTH = 1.16  # metres for two steps with skis
+
+
+def holding_skis():
+    """Stands with the skis on the shoulder."""
+    return standing().but(carry=1, both=1, right_arm=Arm(x=-.205, y=.030, z=.330, px=.0, py=-.35, pz=.94, elbow=.05, slack=.6),
+                          left_arm=Arm(**STICK), left=Leg(x=.115, z=.030, yaw=.15), right=Leg(x=-.105, z=-.010, yaw=-.12))
+
+
+def put_on_skis(phase, queue):
+    """Begins as holding_skis: sticks the poles into the snow, takes the skis from the shoulder, sets them down either side,
+    steps into one and then the other, a heel stamped into each, and takes the poles. Ends as Queue. Backwards it takes them off."""
+    start = holding_skis()
+    held = dict(hold=1, plant=0, slack=.7, elbow=.15, px=.0, py=-.98, pz=.10, long=.04)  # no pole in it
+    level = start.but(x=0, z=0, hip_roll=0, roll=0, hip_yaw=0, yaw=0, tilt=0, look=0, left=Leg(x=.100, yaw=.06), right=Leg(x=-.100, yaw=-.06))
+    grips = [stuck_grip(sign) for sign in (1, -1)]
+    sticks = start.but(stuck=0, pitch=.16, nod=.22, look=.35, yaw=.10, x=.03, left_arm=Arm(hx=grips[0][0], hy=grips[0][1], hz=grips[0][2], hold=1, px=.02, py=-1, pz=-.05, elbow=.10))
+    # Off the shoulder with both hands and on end before the body.
+    takes = level.but(stuck=1, both=0, upright=1, pitch=.10, nod=.12, look=-.25, yaw=-.16, right_arm=Arm(hx=UPRIGHT[0] - .035, hy=UPRIGHT[1] + .070, hz=UPRIGHT[2] - .02, **held),
+                      left_arm=Arm(hx=UPRIGHT[0] + .060, hy=UPRIGHT[1] + .220, hz=UPRIGHT[2] - .02, **held))
+    parts = level.but(stuck=1, both=0, upright=1, apart=1, height=.905, pitch=.14, nod=.20,
+                      right_arm=Arm(hx=-LAID + .02, hy=.905, hz=.520, **held), left_arm=Arm(hx=LAID - .02, hy=.905, hz=.520, **held))
+    bends = level.but(stuck=1, both=0, upright=1, apart=1, laid=1, height=.560, z=-.260, hip_pitch=.86, pitch=1.18, nod=.75,
+                      right_arm=Arm(hx=-LAID + .02, hy=.130, hz=.060, **{**held, "elbow": .0}), left_arm=Arm(hx=LAID - .02, hy=.130, hz=.060, **{**held, "elbow": .0}))
+    laid = dict(stuck=1, both=0, upright=1, apart=1, laid=1)
+    out = [Arm(x=.340, y=-.380, z=.160, elbow=.25, slack=1), Arm(x=-.340, y=-.380, z=.160, elbow=.25, slack=1)]
+    up = level.but(**laid, height=.930, pitch=.10, nod=.34, left_arm=out[0], right_arm=out[1])
+    on = Leg(x=LAID, y=.0, z=0)
+    lifts = up.but(x=-.085, height=.925, hip_roll=-.05, roll=.06, nod=.42, look=.22, left=Leg(x=.260, y=.170, z=-.030, tip=-.10, yaw=.06)).add(left_arm_y=.12, left_arm_x=.10, right_arm_x=-.06)
+    left_on = up.but(x=.060, height=.895, pitch=.18, nod=.46, look=.20, left=on)
+    stamps = left_on.add(height=-.020, pitch=.05).but(x=.215, left=on, right=Leg(x=-.070, heel=.25))
+    other = left_on.but(x=.240, height=.910, hip_roll=.06, roll=-.07, look=-.20, right=Leg(x=-.160, y=.170, z=-.030, tip=-.10, yaw=-.06)).add(right_arm_y=.12, right_arm_x=-.10)
+    both_on = up.but(x=0, height=.880, pitch=.18, nod=.40, look=-.15, left=on, right=on.mirror())
+    stamped = both_on.add(height=-.016, pitch=.06, x=-.040)
+    reach = both_on.but(x=.050, height=.890, pitch=.16, yaw=.20, nod=.22, look=.40, left_arm=Arm(hx=grips[0][0], hy=grips[0][1], hz=grips[0][2], hold=1, px=.02, py=-1, pz=-.05, elbow=.10),
+                        right_arm=Arm(hx=grips[1][0], hy=grips[1][1], hz=grips[1][2], hold=1, px=.02, py=-1, pz=-.05, elbow=.10))
+    if phase < .84:
+        return poses(phase, (0, start), (.055, sticks), (.075, sticks.but(stuck=1)), (.145, takes.but(stuck=1)), (.225, parts), (.33, bends), (.36, bends), (.45, up), (.505, lifts), (.56, left_on), (.60, stamps),
+                     (.66, other), (.72, both_on), (.76, stamped), (.84, reach))
+    # The skis are on the boots now, and follow them together.
+    own = reach.but(boots=0, carry=0, upright=0, apart=0, laid=0)
+    taken = own.but(stuck=0)
+    return poses(phase, (.84, own), (.865, taken), (.925, taken.blend(queue, .55).add(height=-.020)), (1, queue))
 
 
 def standing():

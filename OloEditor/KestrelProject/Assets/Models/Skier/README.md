@@ -137,6 +137,15 @@ clip. `lingering()` gives the phase; `LiftBoarding::PassTheTime` does the same i
 | `SitDown` | `Stand` | `Sit`; backwards to get up. The root stays at the feet |
 | `StopSignal` | `Attendant` | `Attendant` |
 
+**Walking.** `step_on` in `people_motion.py` makes every walk: the carrying leg nearly straight, a long push
+off behind the body, the knee bent as the leg swings through, the hips sinking and turning against the
+shoulders, arms that swing further back than forward. `WALK_LENGTH` and `SKIS_LENGTH` are the metres
+of two steps: play a clip at the speed of the person's own way, or the feet skate. The yardstick is a walk past the
+camera in *Health: Your Posture* (Centron, 1953, public domain, Internet Archive `HealthYo1953`, frames
+6640 to 6733), looked at and not copied. `Walk` has the skis on the shoulder, `WalkUnderArm` and
+`WalkUpright` as their names say, both poles in the left hand. `PutOnSkis` begins with the skis on the
+shoulder and ends as `Queue`; backwards it takes them off.
+
 Clips on foot (`WalkShoes`, `Stand`, `Talk`, `SitDown`, `Sit`, `SitTalk`, `Eat`, `PullRoller`,
 `Shovel`) are for bodies without skis and poles. A tool can hang on a pole joint
 along `POLE_SHAFT`: the shovel is on the left one.
