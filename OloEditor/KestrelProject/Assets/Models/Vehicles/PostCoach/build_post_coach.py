@@ -397,31 +397,49 @@ def saloon() -> tuple[Faces, Faces]:
     return left, once
 
 
-def roof_load(b: kit.VehicleBuilder, s: kit.BodyShell) -> None:
-    """A Saturday's load between the rails: four pairs of skis with their tips up behind, and the guests' cases before them."""
+# Where the load stands in the coach: README.md repeats it.
+LOAD = np.array([0.0, 2.862, -1.430])
+
+
+def roof_load(s: kit.BodyShell) -> kit.VehicleBuilder:
+    """A Saturday's load for the rail on the roof, a part of its own: eighteen pairs of skis in three layers, tips up behind, roped
+    down to the rail, and before them the guests' cases and rucksacks. Its pivot is LOAD, on the slats."""
     import kestrel_ski_kit as skis
 
-    pairs = ((-0.575, 2.00, "redLacquer"), (-0.255, 2.05, "honey"), (0.145, 1.90, "blueLacquer"), (0.495, 2.05, "blackLacquer"))
-    front = -0.720
-    for k, (x, length, lacquer) in enumerate(pairs):
-        lie = max(float(p[1]) for p in s.lift("top", [(abs(x), z) for z in np.linspace(front, front - length, 9)])) + 0.045
-        for side in (-1, 1):
-            turn = side * 0.006 + 0.004 * (k - 1.5)
-            with b.push_axes((x + side * 0.046, lie, front - 0.04 * k - 0.015 * side), (1, 0, turn), (turn, 0.0, -1)):
-                skis.ski(b, length, lacquer, line=False, binding=False, plain=True)
-                toe = 0.505 * length
-                _, thick, rise = skis.ski_section(toe, length)
-                b.box((0, toe, rise + thick + 0.014), (0.080, 0.050, 0.030), skis.STEEL)
-        for z in (front - 0.38, front - 1.42):  # a leather strap round each pair, down to the slats
-            over = lie + 0.036
-            b.beam((x - 0.100, over, z), (x + 0.100, over, z), 0.004, 0.030, "TrimVehicle:strap")
+    b = kit.VehicleBuilder()
+    slats = max(float(p[1]) for x in (0.14, 0.38, 0.62) for p in s.lift("top", [(x, z) for z in np.linspace(-0.6, -2.9, 9)])) + 0.042
+    colours = ("honey", "redLacquer", "hickory", "blackLacquer", "honey", "blueLacquer", "hickory", "redLacquer", "honey", "hickory", "blueLacquer")
+    layers = ((0.002, -0.630, 0.210, 7), (0.071, -0.520, 0.208, 6), (0.140, -0.425, 0.212, 5))
+    n = 0
+    for up, first, step, count in layers:
+        for k in range(count):
+            length = (2.05, 1.95, 2.10, 1.90, 2.00)[(n * 3 + 1) % 5]
+            x, front = first + step * k, -0.735 - 0.055 * ((n * 7) % 5) / 4
+            yaw = 0.020 * math.sin(2.1 * n + 0.6)
             for side in (-1, 1):
-                b.put(kit.sheet([(x + side * 0.1015, lie - 0.060, z - side * 0.015), (x + side * 0.1015, lie - 0.060, z + side * 0.015), (x + side * 0.1015, over, z + side * 0.015), (x + side * 0.1015, over, z - side * 0.015)], "strap", (side, 0, 0)), "Post")
-    base = max(float(p[1]) for p in s.lift("top", [(x, z) for x in (0.0, 0.4) for z in (-0.5, 0.2)])) + 0.042
-    # (middle x, z), size, how many lie under it, turned by degrees, token
-    for x, z, (w, h, d), up, yaw, token in ((-0.450, -0.170, (0.660, 0.200, 0.440), 0.0, 4, "strap"), (0.300, -0.190, (0.720, 0.220, 0.460), 0.0, -3, "strap"), (-0.430, -0.150, (0.560, 0.170, 0.380), 0.200, -6, "wood")):
+                turn = yaw + side * 0.005
+                with b.push_axes(tuple(np.array([x + side * 0.0465, slats + up, front - 0.012 * side]) - LOAD), (1, 0, turn), (turn, 0.0, -1)):
+                    skis.ski(b, length, colours[n % len(colours)], line=False, binding=False, plain=True)
+                    toe = 0.505 * length
+                    _, thick, rise = skis.ski_section(toe, length)
+                    b.box((0, toe, rise + thick + 0.012), (0.078, 0.050, 0.026), skis.STEEL)
+            n += 1
+    faces = Faces()
+    # Three ropes from rail to rail, tight over the stack.
+    for z in (-1.02, -1.72, -2.34):
+        rail = float(s.lift("top", [(0.80, z)])[0][1]) + 0.115
+        crown = slats + layers[-1][0] + 0.052
+        q = np.array([(-0.800, rail, z + 0.01), (-0.700, slats + 0.060, z), (-0.500, crown - 0.004, z), (0.0, crown + 0.003, z), (0.500, crown - 0.004, z), (0.700, slats + 0.060, z), (0.800, rail, z - 0.01)])
+        faces.extend(kit.rod(q, 0.0065, "cloth", 6))
+        for x in (-0.800, 0.800):  # its hitch round the rail
+            faces.extend(kit.turned((x, rail, z), (0, 0, 1), [("cloth", [(0.0132, -0.016), (0.0205, -0.012), (0.0205, 0.012), (0.0132, 0.016)])], 10))
+
+    def upright(yaw: float) -> np.ndarray:
         a = math.radians(yaw)
-        turn = np.array([[math.cos(a), 0, math.sin(a)], [0, 1, 0], [-math.sin(a), 0, math.cos(a)]])
+        return np.array([[math.cos(a), 0, math.sin(a)], [0, 1, 0], [-math.sin(a), 0, math.cos(a)]])
+
+    # Cases: (middle x, z), size, height over the slats, turned by degrees, leather or wood.
+    for x, z, (w, h, d), up, yaw, token in ((-0.440, -0.165, (0.660, 0.200, 0.440), 0.0, 4, "strap"), (0.300, -0.185, (0.700, 0.220, 0.450), 0.0, -3, "strap"), (-0.420, -0.150, (0.560, 0.170, 0.380), 0.200, -6, "wood")):
         case = kit.cushion((0, 0, 0), (w, h, d), token, 0.004, corner=0.018)
         for q in (-0.28, 0.28):  # the bands round it
             case.extend(kit.swept([(w * q, h / 2 + 0.006, -d / 2), (w * q, h / 2 + 0.008, d / 2)], (1, 0, 0), (0, 1, 0), [(0.016, -0.004), (0.015, 0.002), (-0.015, 0.002), (-0.016, -0.004)], "black"))
@@ -429,7 +447,17 @@ def roof_load(b: kit.VehicleBuilder, s: kit.BodyShell) -> None:
                 case.extend(kit.sheet([(w * q - 0.016, -h / 2, way * (d / 2 + 0.003)), (w * q + 0.016, -h / 2, way * (d / 2 + 0.003)), (w * q + 0.016, h / 2 - 0.004, way * (d / 2 + 0.003)), (w * q - 0.016, h / 2 - 0.004, way * (d / 2 + 0.003))], "black", (0, 0, way)))
         grip = np.array([(-0.07, 0.02, d / 2), (-0.055, 0.02, d / 2 + 0.028), (0.055, 0.02, d / 2 + 0.028), (0.07, 0.02, d / 2)])
         case.extend(kit.rod(grip, 0.0075, "bakelite", 6, caps=False))
-        b.put(case.moved((x, base + up + h / 2, z), turn), "Post")
+        faces.extend(case.moved((x, slats + up + h / 2, z), upright(yaw)))
+    # Two rucksacks lying on the case: a bag, its flap with two straps, a pocket.
+    for x, z, yaw in ((0.140, -0.170, 14), (0.470, -0.200, -9)):
+        bag = kit.cushion((0, 0, 0), (0.300, 0.190, 0.390), "cloth", 0.035, corner=0.075)
+        bag.extend(kit.cushion((0, 0.082, 0.085), (0.262, 0.060, 0.215), "strap", 0.014, corner=0.050))
+        bag.extend(kit.cushion((0, 0.080, -0.100), (0.170, 0.075, 0.130), "cloth", 0.016, corner=0.040))
+        for q in (-0.070, 0.070):
+            bag.extend(kit.swept([(q, 0.119, 0.150), (q, 0.127, 0.070), (q, 0.122, -0.010), (q, 0.133, -0.060), (q, 0.128, -0.140)], (1, 0, 0), (0, 1, 0), [(0.011, -0.006), (0.010, 0.002), (-0.010, 0.002), (-0.011, -0.006)], "black"))
+        faces.extend(bag.moved((x, slats + 0.220 + 0.098, z), upright(yaw)))
+    b.put(faces.moved(-LOAD), "Post")
+    return b
 
 
 def build() -> None:
@@ -465,10 +493,8 @@ def build() -> None:
 
     print("the door hangs at x", round(-hinge[0], 3), "y", hinge[1], "z", hinge[2])
     print("triangles: body", whole.triangles(), "wheels", rolling.triangles(), "snow", roof.triangles() + lid.triangles())
-    loaded = of(whole, rolling)
-    roof_load(loaded, shell)
     kit.run(__file__, {
-        "PostCoach": of(whole, rolling), "PostCoachSnow": of(under, rolling, roof, lid), "PostCoachSkis": loaded, "PostCoachBody": of(doorless), "PostCoachDoor": of(door),
+        "PostCoach": of(whole, rolling), "PostCoachSnow": of(under, rolling, roof, lid), "PostCoachLoad": roof_load(shell), "PostCoachBody": of(doorless), "PostCoachDoor": of(door),
         "PostCoachWheelFront": of(wheel), "PostCoachWheelRear": of(twin)}, {})
 
 

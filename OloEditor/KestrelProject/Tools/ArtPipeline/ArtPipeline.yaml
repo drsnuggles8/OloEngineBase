@@ -115,6 +115,17 @@ ArtPipeline:
       MaxBelowGround: 0.05
       Pivot: BaseAnchor
       RequireFootprint: true
+    # What a vehicle carries, by itself, so that it can be put on and taken off. Its pivot is the place it stands on; the coach's is a
+    # heap of eighteen pairs of skis.
+    - Kind: VehicleLoad
+      MaxTriangles: 8000
+      MaxTextureSize: 1024
+      MaxTextureMiB: 8
+      MinLodLevels: 2
+      Height: [0.2, 2.2]
+      MaxBelowGround: 0.05
+      Pivot: BaseAnchor
+      RequireFootprint: true
     # A wheel by itself, to turn: the pivot is its axle's middle, so half of it lies below. The largest is a coach's rear wheel with
     # two tyres, eight nuts and a hub.
     - Kind: Wheel

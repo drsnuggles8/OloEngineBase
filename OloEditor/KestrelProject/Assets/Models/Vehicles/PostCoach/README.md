@@ -19,7 +19,8 @@ least certain of all: closest came the Steyr 380 (55 of 100) and the Saurer L4C 
 
 | Model | What it is |
 |---|---|
-| `PostCoach`, `PostCoachSnow`, `PostCoachSkis` | the parked coach, whole; after a night's snow; with skis and cases on the roof |
+| `PostCoach`, `PostCoachSnow` | the parked coach, whole, the rail on its roof empty; after a night's snow |
+| `PostCoachLoad` | what lies in the rail when it is full: eighteen pairs of skis, cases, rucksacks. Its place on `PostCoach` and on `PostCoachBody`: x 0, y 2.862, z -1.430. Not on `PostCoachSnow`: the snow lies there |
 | `PostCoachBody` | without wheels and without the passengers' door: there is the opening, with the step behind it |
 | `PostCoachDoor` | that door, both faces. Its place in the body: x -1.046, y 0.640, z 2.092. It hangs at its front edge: turn it about +Y |
 | `PostCoachWheelFront` | axle z 3.110, half track 0.985, height 0.442 |

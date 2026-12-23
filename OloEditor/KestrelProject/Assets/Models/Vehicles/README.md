@@ -8,7 +8,7 @@ that says what keeps the shape from being anybody's real vehicle.
 | [RoundSaloon](RoundSaloon/README.md) | `RoundSaloon`: two-door saloon, **the reference for all others** | 3.85 m | 35,000 |
 | [BubbleCar](BubbleCar/README.md) | `BubbleCar`: egg-shaped two-seater | 2.59 m | 30,600 |
 | [FamilyCar](FamilyCar/README.md) | `FamilySaloon`, `FamilyEstate`: one four-door car with two tails | 4.39 m | 35,000 and 35,200 |
-| [PostCoach](PostCoach/README.md) | `PostCoach`: bonneted mountain coach with a door of its own | 8.25 m | 56,900 |
+| [PostCoach](PostCoach/README.md) | `PostCoach`: bonneted mountain coach with a door of its own | 8.25 m | 57,500 |
 
 These are the closest level's figures.
 

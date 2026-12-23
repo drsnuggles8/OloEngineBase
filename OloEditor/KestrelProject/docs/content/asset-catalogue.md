@@ -141,8 +141,8 @@ Nothing in this group exists. It is what makes a slope read as a piste rather th
 
 | Asset | Basis | From | Prio | Needed by | Count | Distance | Variants | Animation | Source | Budget | Effort | State |
 |---|---|---:|---|---|---:|---|---|---|---|---:|---|---|
-| [Small cars of the 1950s](../../Assets/Models/Vehicles/README.md) (4 shapes: round saloon, bubble car, family saloon, estate) | parking fills with arrivals, **P** | 1950 | P1 | CP2 | 40–200 | station | 6 paints, snow, skis on the roof; no chains yet | wheels (P3) | kit, own shapes | 36,000 | L for four | made (#2147), not yet judged by the owner |
-| [Post coach](../../Assets/Models/Vehicles/PostCoach/README.md) | **P**, how most guests arrived | 1950 | P1 | CP2 | 1–4 | close | snow, skis and cases on the roof; not lit yet | wheels, door (separate parts, nothing moves them yet) | kit, own shape | 60,000 | L | made (#2147), not yet judged by the owner |
+| [Small cars of the 1950s](../../Assets/Models/Vehicles/README.md) (4 shapes: round saloon, bubble car, family saloon, estate) | parking fills with arrivals, **P** | 1950 | P1 | CP2 | 40–200 | station | 6 paints, snow, skis on the roof; no chains yet | wheels (P3) | kit, own shapes | 36,000 | L for four | made (#2147), accepted by the owner on 2026-12-23 |
+| [Post coach](../../Assets/Models/Vehicles/PostCoach/README.md) | **P**, how most guests arrived | 1950 | P1 | CP2 | 1–4 | close | snow; roof rack empty or full (a part of its own); not lit yet | wheels, door, load (separate parts, nothing moves them yet) | kit, own shape | 60,000 | L | made (#2147), accepted by the owner on 2026-12-23 |
 | Delivery lorry | **P** | 1950 | P2 | CP5 | 1–4 | station | — | wheels | buy or kit | 12,000 | M | none |
 | Farm tractor, horse sledge | **P** | 1950 | P3 | CP5 | 1–5 | station | — | — | buy | 12,000 | M | none |
 

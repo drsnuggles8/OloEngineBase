@@ -1105,9 +1105,9 @@ def repaint(descriptor: Path, paint: str, name: str) -> Path:
 
 def import_settings(name: str) -> str:
     """How coarser levels of detail are made. A whole vehicle stops before a step moves its surface by a hundredth of its length:
-    the lining hangs 3 to 5 cm behind the panels, and shows through them where they are cut any flatter. Its wheel or door by
-    itself has nothing behind it and may go on."""
-    return art.MESH_IMPORT_SETTINGS + ("" if "Wheel" in name or "Door" in name else "    MaxStepError: 0.01\n")
+    the lining hangs 3 to 5 cm behind the panels, and shows through them where they are cut any flatter. A wheel, a
+    door or a load by itself has nothing behind it and may go on."""
+    return art.MESH_IMPORT_SETTINGS + ("" if any(w in name for w in ("Wheel", "Door", "Load")) else "    MaxStepError: 0.01\n")
 
 
 def run(generator: str, parts: dict[str, VehicleBuilder], paints: dict[str, dict[str, str]]) -> None:

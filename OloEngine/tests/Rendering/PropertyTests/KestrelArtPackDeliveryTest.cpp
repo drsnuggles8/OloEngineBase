@@ -55,7 +55,7 @@ namespace OloEngine::Tests
             { "TBar", { "Lifts/TBar/TBarTower", "Lifts/TBar/TBarCarrier" } },
             { "SkiRack", { "Props/SkiRack/SkiRack" } },
             // One model for each shape, state and paint: every paint has its own colour map and shares the other two.
-            { "Vehicles", { "Vehicles/RoundSaloon/RoundSaloonDove", "Vehicles/RoundSaloon/RoundSaloonSnowWine", "Vehicles/RoundSaloon/RoundSaloonSkisReed", "Vehicles/RoundSaloon/RoundSaloonWheel", "Vehicles/BubbleCar/BubbleCarIvory", "Vehicles/FamilyCar/FamilySaloonReed", "Vehicles/FamilyCar/FamilyEstateFawn", "Vehicles/FamilyCar/FamilyEstateSnowNight", "Vehicles/PostCoach/PostCoach", "Vehicles/PostCoach/PostCoachSnow", "Vehicles/PostCoach/PostCoachSkis", "Vehicles/PostCoach/PostCoachDoor", "Vehicles/PostCoach/PostCoachWheelRear" } },
+            { "Vehicles", { "Vehicles/RoundSaloon/RoundSaloonDove", "Vehicles/RoundSaloon/RoundSaloonSnowWine", "Vehicles/RoundSaloon/RoundSaloonSkisReed", "Vehicles/RoundSaloon/RoundSaloonWheel", "Vehicles/BubbleCar/BubbleCarIvory", "Vehicles/FamilyCar/FamilySaloonReed", "Vehicles/FamilyCar/FamilyEstateFawn", "Vehicles/FamilyCar/FamilyEstateSnowNight", "Vehicles/PostCoach/PostCoach", "Vehicles/PostCoach/PostCoachSnow", "Vehicles/PostCoach/PostCoachLoad", "Vehicles/PostCoach/PostCoachDoor", "Vehicles/PostCoach/PostCoachWheelRear" } },
         };
 
         // Every glTF material that names a colour map is on a submesh, with its three maps loaded

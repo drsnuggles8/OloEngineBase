@@ -133,6 +133,7 @@ with 20,000 skiers on screen ([north-star.md](../process/north-star.md)):
 | Car | 36,000 | 1024 | 8 MiB | 3 | 1.2–2 m | BaseCentre |
 | HeavyVehicle | 60,000 | 1024 | 8 MiB | 3 | 1.6–3.4 m | BaseCentre |
 | VehicleDoor | 1,500 | 1024 | 8 MiB | 1 | 0.8–2.2 m | BaseAnchor |
+| VehicleLoad | 8,000 | 1024 | 8 MiB | 2 | 0.2–2.2 m | BaseAnchor |
 | Wheel | 4,500 | 1024 | 8 MiB | 2 | 0.2–0.8 m | BaseAnchor |
 | Character | 9,000 | 512 | 4 MiB | 3 | 1.5–2.1 m | BaseCentre |
 
