@@ -86,7 +86,8 @@ index of 0 is never a null.
   in the implementation's region of the engine's own heap. Dump the heap.
 - **An application shader can read the reserved range.** Any shader-heap index below
   `VulkanResourceHeap::GetShaderIndex(0)` is the driver's, not a null. `GetSlotRegionOffset()` is the
-  same boundary in bytes, so never compare an index with it.
+  same boundary in bytes, so never compare an index with it. The backend refuses a draw
+  whose material block carries one ([vulkan-heap-offset-zero-is-the-drivers.md](vulkan-heap-offset-zero-is-the-drivers.md)).
 - **A minimal device test did not reproduce it.** In a two-item fork NVIDIA still wrote a fresh
   header for the unbound copy. The pin is therefore the contract,
   `VulkanParallelRecordingDevice.DescriptorHeapsStayBoundAcrossForksAndResumes`, which fails on the

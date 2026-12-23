@@ -1,4 +1,5 @@
 #include "OloEnginePCH.h"
+#include "TestPaths.h"
 #include <gtest/gtest.h>
 
 #include <glm/glm.hpp>

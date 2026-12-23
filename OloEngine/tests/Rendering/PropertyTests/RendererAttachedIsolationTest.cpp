@@ -12,6 +12,7 @@
 // fails here, at the declaration, instead of in whichever test happens to run
 // after the one that uses it.
 #include "OloEnginePCH.h"
+#include "TestPaths.h"
 #include <gtest/gtest.h>
 
 #include <filesystem>

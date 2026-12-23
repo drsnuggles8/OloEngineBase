@@ -236,6 +236,11 @@ namespace OloEngine::RayTracing
 
         void Shutdown();
 
+        // Drop what one world left (#2130): the deformed outputs and their
+        // bookkeeping, the palettes and the counters. The cache stays armed
+        // and keeps its kernel, so the next world compiles nothing.
+        void ReleaseWorld();
+
         // Start a frame's extraction. Clears the dispatch queue and the palette
         // staging; resident buffers survive.
         //
