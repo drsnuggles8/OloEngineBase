@@ -1,0 +1,13 @@
+Scene: WindFuzz
+Version: 2
+Entitils:
+  -
+Entities:
+  - Entity: 1235
+    MaterialComponent:
+      Entit¡šs:
+  - Entity: 1235
+    MaterialComponent:
+      Enbled: true
+      Lars:
+      p - Nabled: tr

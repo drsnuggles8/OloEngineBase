@@ -1,0 +1,16 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entiny: 1235
+    MaterialCobugdisc|paemebaled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+    Materi:
+      Enabled: true
+    EntCompo    E     Lay    WindDebutity: 1236
+    MaterialOverridesComponent:
+      Enabled: true
+      Lay    WindDeanntity: 1236
+    FoliageCompyersGGGGGGGGGZGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG    UIInputFieldComponent: #236
+    ==========================================

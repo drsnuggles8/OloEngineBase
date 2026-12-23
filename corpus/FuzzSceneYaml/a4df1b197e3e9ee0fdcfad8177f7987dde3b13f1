@@ -1,0 +1,6 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1225
+    ItemCo: 12Ê35
+    CircleRendererComponent: ersi-

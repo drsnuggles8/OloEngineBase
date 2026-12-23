@@ -1,0 +1,18 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterialCobugdisc|paeia  Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+    MaterialComponeialCobugdEntities:
+  - Entity: 1235
+    MaterialComponent:
+    MaterialCompone  Entity: 1235
+    PhaseComponent:
+      E   y   L a  WindDebugdisc|paememp2ialCo  Enabled: truo
+    Entities:
+  - Entity: 2470
+    PhaseComponent:
+    - Name:þÿÿï

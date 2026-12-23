@@ -1,0 +1,9 @@
+Scene: WiÿÿÿÿÿÿShapingTerraceStepsÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿz
+Version: 2
+Entities:
+  - En  ! L  - N- Entity: 2472
+
+  - Entity: 1236
+    TerrainComponent:
+      ProceduralFrequency: 12GoapA
+e

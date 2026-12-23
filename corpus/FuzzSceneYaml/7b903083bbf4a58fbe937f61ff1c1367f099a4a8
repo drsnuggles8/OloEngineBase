@@ -1,0 +1,28 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1272
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          WindStrenGtLayers:
+        - Name: WiÜd
+          WindStrenGthÆßÑ‘‘õŞ         =indSpeed: .inf
+          WindVersio<sers:
+        - Name: Wind
+          W‘‘õŞ         WindSpeed: .inf
+          WindVersio<ss: .nan
+          WinWindBranht: -0
+          WindStiffness: .nan
+          WindBranhWeight: -1
+          Win      Layers:
+        - Name: Wind
+          WindStrenGthÆßÑ‘‘õŞ      ndBranhWedLeafWeighUICanvasComponentndDebugDi  Sc   WindhÆßÑ‘–‘õŞ        PWd: .inf
+          WindVersio<ss: .nan
+    ß     s:
+        - Name: Wind
+          WindStrenGthÆßÑ‘‘õt: -0
+          Wi.dStiffness: .nan
+          WindBranafWeight: 2
+          WindDebugDi  Sc   WindL

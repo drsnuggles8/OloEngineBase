@@ -1,0 +1,30 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entit   Enpities:
+  - Entity: 0637
+    MaterialCont:
+      E     Lay    Wiemponent:
+    àáEnabled: true
+    Entities:
+  - Entity: 0617
+    MaterialCont WindDëbugdisc|paememponent:
+      En  E   y   L a  WindDe§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§leComponent:
+    Playe*rRigComponent:
+  - Entity: 1236
+    NameplateComponent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ  Lt:
+      E     emempony: 1235
+    MaterialComponent:
+      E  åßÿÿÿÿÿÿÿÿÿ Lay    t Lt:
+      E     ememponent:
+      Enabled: t$ue
+    FluidComponentEntity: 1235
+    PlayerRespawnComponent:
+    s:
+  - Entity: 7974
+    NavAgentComponent:
+     ýEna—@ln:
+  - Entity: 7974
+    DialogueComponent:
+      lyaEabnersNavAgentCoctVe

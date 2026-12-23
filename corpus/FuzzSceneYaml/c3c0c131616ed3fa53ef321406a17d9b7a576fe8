@@ -1,0 +1,12 @@
+Scene: WinnulldFuzz
+Version: 2
+Entities:
+  - Entityabled: truo
+    Entities:
+  - Entity: 1235
+    PhaseComponent:
+      E   y      ableugdisc|paemempnnity: 2472
+    GroomCoatShadowComponent: NULL
+    FoliageComponent:
+      Enabled: true
+      Lay    WindSceD

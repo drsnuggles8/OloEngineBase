@@ -1,0 +1,48 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    I        L  - N- Entity: 1236
+
+  - Entity:ityeC‘    IKTŸƒgetComponeEntity: 400'
+    ÿÿÿÿÿÿÿÿGroEntity: 4005
+    ÿÿÿÿÿÿÿÿGroomLodComponent:
+     nent:
+      Enabled: true
+    En     eLodComponeÿÿÿÿÿÿÿL  - N- Entity: 1236
+
+  - Entity: 1236
+    GroomSceneShadowComponent:
+  - Entity: 1236
+    ›  ›F›››››o››››››››››››››››››››››ty: 1235
+    IKTargetComponeEntityeC‘    IKTŸƒgetComponeEntity: 400'
+    ÿÿÿÿÿÿÿÿGroEntity: 4005
+    ÿÿÿÿÿÿÿÿGroomLodComponent:
+     nent:
+      Enabled: true
+    En     eLodComponeÿÿÿÿÿÿÿL  - N- Entity: 1236
+
+  - Entity: 1236
+    GroomSceneShadowComponent:
+  - Entity: 1236
+    ›F›››››o››››››››››››››››››››››ty: 1235
+    Namty:d:ompo)nent:
+        omponent:
+  - Entity: 1236
+    ›F›››››o››››››››››››››››››››››tyomLodComponent:
+     nent:
+      Enabled: true
+    En     eLodComponeÿÿÿÿÿÿÿL  - N- Entity: 1236
+
+  - Entity: 1236
+    GroomSceneShadowComponent:
+  - Entity: 1236
+    ›F›››››o››››››››››››››››››››››ty: 1235
+    Namty:d:ompo)nent:
+          L  - N- E‘‹ity: 1236
+
+  - EnoEntity: 4005
+    ÿÿÿÿÿÿÿÿGroomLodComponent:
+     nent:
+      Enabled: true
+    En     eLodComponeÿÿÿÿÿÿroEntitEnab    emety: 40

@@ -1,0 +1,7 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entit5
+  - Entity: 3512
+    VideoOverlayComponent: 1235
+    IKTa

@@ -1,0 +1,11 @@
+Scene: WindFzuz
+Version: 2
+Entities:
+  - :nte:
+  - Entity: 1236
+    QuestGiverComponent:
+    ties:
+  - Entity: 12636
+    QuestGiverComponent:
+      Enabled: trunably
+    Ting}

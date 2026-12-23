@@ -1,0 +1,5 @@
+Scene: Win$Fuzz
+Version: 2
+Entities:
+  - Entity: 126
+    TransformComponent: 12Coonent

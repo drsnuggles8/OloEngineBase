@@ -1,0 +1,5 @@
+Scene: Winnu
+Version: 2
+Entities:
+  - Entity: 1
+    Rigidbody3DComponent

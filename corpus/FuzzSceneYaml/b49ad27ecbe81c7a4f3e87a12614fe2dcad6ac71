@@ -1,0 +1,77 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetCo      œnabled: true
+  
+  - Entity: 1235
+    IKTargetComponeEntit   IKTargetComponeEntity: 1235
+    IÔÔÔÔÔÔÔÔÔÔÿÿÿÿÿÿÿcy: 235
+    IKTargeit   IKTargetComponeEntity: 1235
+    IÔÔÔÔÔÔÔÔÔÔÔØÔÔÔntéty: 1235
+    IKTarapCom - Entity: 1236
+    ntity: 1236
+    ItemContainerComponent:
+  - Entity: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ  FoliageComonentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿEntity: 1236
+    TTilemapComponenÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿmponent:
+  - Entity: 1237
+    TilemapComeCompo¼neDnt:
+      Enabled: true
+      Layers PlayerRig½’”onentuuuuuuuuuuuuuuuuuuuuuu:
+  - Entity: 1236
+    CapsuleCollider3DComponent:
+    Pèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèèonent:
+      E  Ra///s:
+        - N    an 1236
+    TilemapComponent:
+      E  RagdollComponent:
+      EnableRetargetingCompnentd: true
+      Layers:
+        - N    anhWeight: -1
+          Wintity: 1237
+    Tilÿÿÿÿÿtity: 1236
+    FoliageComponentÿÿÿabled: true
+    li:
+      Enabled: trud
+    UIGridLayoutComponent:
+     ° œnabled: true
+  
+  - Entity: 0122
+    Groomÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ: true
+    li:
+      Enabled:y: 0122
+    Groomÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿities:
+  - Entity: 9801
+    Fes:
+  - Entity: 1236
+    TTilemapCom - Entity: 1236
+    ntity: 1236
+    ItemContainerComponent:
+  - Entity: 1236
+    Foliagÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 1236
+    Fes:
+  - Entity: 1236
+    TTilemapComponenÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿFoliageComponentÿÿÿÿÿs:
+  - Entity: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Naÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      ÿÿÿ   Wintities:
+  - Entity: 9801
+    Fes:
+  - Entity: 1236
+    TTilemapCom - Entity: 1236
+    ntity: 1236
+    ItemContainerComponent:
+  - Entity: 1236
+    Foliagÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Name: WiÔÔÔÔÔÔÔÔÔÔÔÔ%ÔÔÔÔÔÔÔÔÔÔÔgeC am

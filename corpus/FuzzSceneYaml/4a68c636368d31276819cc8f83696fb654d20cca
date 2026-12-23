@@ -1,0 +1,86 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    Foliag   WindDebugDisplacement:ent     Wintitie  FoliageCTilemapComponent     Wintities:
+  - Entityÿÿÿÿÿ: 1236
+    FoliCeaogmponent:
+      Enabled:ompo)nent:
+          L  - N- Entito: 1236
+
+  - Entity: 1236
+    FootIKComponent:
+      Enabled:ompo)nent:
+          L  - N- Ent236
+    FoliageComponent:
+         
+    FoliageCÿÿÿÿmapComponent     Wintities:
+  - Entityÿÿÿÿÿ: 1236
+
+  - Entity: 1236
+    FoliageComty: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        ty: 36
+    L     - Namty: 36
+    LocalizedTextComponent:
+  - EntEntityÿÿÿÿÿ: 1236
+    FoliageComponent:
+      Enabled:ompo)nent:
+       PrefabComponent   L  - N- Entito: 1236
+
+  - Entity: 1236
+    FootIKComponent:
+      Enabled:ompo)nent:
+       0  L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+        - Namonent:
+      Enabled: true
+      Layers:
+    Entity:eComponent:
+      E    Lay    WindDebugDisplacement:ent     Wintities:
+  - Entity: 1236
+    FoliageCTile]apComponent     Wintities:
+  - Entityÿÿÿÿÿ: 1236
+    FoliageComponent:
+      Enabled:ompo)nent:
+          L  - N- Entito: 1237
+
+  - Entity: 1236
+    FootIKComponent:
+      Enabled:ompo)nent:
+          L  - N- Entity: 1236
+
+  - Entity: 1236
+    Terran  Wintities:
+  - Entity: 1236
+    FoliageComponent:
+         
+    FoliageCTilemapComponent     Wintities:
+  - Entityÿÿÿÿÿ: 1236
+    FoliageComponent:
+      Enabled:ompo)nent:
+       PrefabComponent   L  - N- Entito: 1236
+
+  - Entity: 1236
+    FootIKComponent:
+      Enabled:ompo)nent:
+          L  - N- Entity: 0618
+
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+       ÿÿÿÿÿÿÿÿent:
+      Enabled: true
+      Layers:
+    Entity: 1236
+    FoliageComponent:
+      Enabled:ompo)nent:
+      Enabled::
+ 

@@ -1,0 +1,104 @@
+Scene: WindFuzz
+Version: 2
+Entities:Scene: WindCuzz
+VersioAbilityComponentn: 2
+Entities:
+  - Entity: 1236
+    RagdollComponent:
+      Enabled: true
+      L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponentþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþöþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþentþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþ1þþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþ:
+     
+
+  
+    TerrainComponent:
+    dollComponent:
+      Enabled: true
+      L  - N- Entit: 1236
+    RagdollComponent:
+      Enabled: true
+      L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponentþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþ    doþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþ:
+     
+
+  
+    TerrainComponent:
+    dollComponent:
+      Enabled: true
+      L  - N- Entit: 1236
+    RagdollComponent:
+      Enabled: true
+      L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponentþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþentþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþ:
+     
+
+  
+    TerrainComponent:
+    BoatComponent:
+      Enabled: true
+      L  - N- Entit: 1236
+    RagdollComponent:
+      Enabled: true
+      L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponentþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþ:
+     
+
+  
+    TerrainComponent:
+    dollComponent:
+      Enabled: true
+      L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+     
+
+  
+    TerrainComponent:
+      Enab        1236
+    RagdollComponey: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+    þþþþþþþþþþþþþþ:
+     
+
+  
+    TerrainComponent:
+    dollComponent:
+      Enabled: true
+      L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+     
+
+  
+    TerrainComponent:
+      Enab        1236
+    RagdollComponey: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+     
+
+  
+    TerrainComponent:
+      Enab        1236
+    RagdollComponent:
+      Enabled: true
+      L  - N- Entity: 1236
+
+  - .Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+        - Åÿe

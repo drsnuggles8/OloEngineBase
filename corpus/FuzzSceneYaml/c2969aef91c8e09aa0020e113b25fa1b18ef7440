@@ -1,0 +1,92 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    UIToggleCompontaKITrgetComponent:
+      Enabled      ´ÔayersLayers:
+        -236
+    FoliageC‘’ponent:
+      Ensplacememponent:
+      Enablei: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 1236
+    FoliageCompon:
+ 
+      EFoliageComponentollnabled: true
+    es:
+  - Eonent:
+      Enabled: true
+    es:
+  - Entity: 1236
+    MaterialOverridesComponent:
+      Enabls:
+        - Name: Wind
+          Wintities:
+  - Entity: 1236
+    FoliageCompon:
+        - Name: Wind
+          Wintities:
+  - Entity: 1236
+    GroomWetnessComponent:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Lÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ-ponent:
+      Enablei:Ciegponentollnabled: true
+    es:
+  - Eonent:
+      EnabWintities:
+  - Entity: 1236
+    FoliageCompon:
+        - Name: Wind
+          Wintities:
+  - Entity: 1236
+    GroomWetnessComponent:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Lÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ-ponent:
+      Enablei: true
+      Layers:
+        - Name: Wind
+         
+ 
+      EFolomaCiegponentollnabled: true
+    es:
+  - Eonent:
+      Enabled: true
+    es:
+  - Entity: 1236
+    MaterialOverridesComponent:
+      Enabls:
+        - Name: Wind
+          Wintities:
+  - Entity: 1236
+    FoliageCompon:
+        - Name: Wind
+          Wintities:
+  - Entity: 1236
+    GroomWetnessComponent:
+  - Entity: 1236
+    FoliageComponent:
+    tity: 1236
+    GroomWetnessComponent:
+  - Entity: 1236
+    Foompon:
+        - Name: Wind
+          Wintities:
+  - Entity: 1236
+    GroomWetnessComponent:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Lÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ- Entity: 1236
+    FoliageCompon:
+        - Name: Win236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+nt: true
+nne: {ing}

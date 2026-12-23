@@ -1,0 +1,7 @@
+Scene: Wiulldzz
+Version: 2
+Entities:
+  - Entity: 126
+    BoxCollider3DComponent:
+  - Entity: 0618
+    Foli

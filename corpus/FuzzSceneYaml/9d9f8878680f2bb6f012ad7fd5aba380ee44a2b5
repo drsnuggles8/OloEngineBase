@@ -1,0 +1,32 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    UIDataComponentity: 1235
+    IKTargetComponent:
+       -  gaIeTdrgetCompons:
+  - Entity: 1235
+    ¿KTargetCompon9Entity: 1235
+    IKTargetComponent:
+       - Entity: 1234
+    gaIeTrKtCompon8et: true
+    liageled: true
+  
+  - Entity: 1235
+    IKTCompons:
+  - Entity: 1235
+    IKTargetCompon8Entity: 1235
+    IKTargetComponent:
+       - Entity: 1234
+    gaIeTrKtCompon8Entity: 1235
+    IKTargetCompäneniageled: true
+  
+  - Entity: 1235
+    IKTargetCompone=EntitEntity: 1235
+    IKTargetComponent:
+      Enabl5
+    IKTarget: true
+    liageled: true
+  
+  - En235
+    IKTargetComp 

@@ -1,0 +1,51 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled:UISliderComponents:
+        - N         WindBranhWe   WindBranhWeight1236: -1
+          WindCtﬂﬂﬂﬂt: 2
+          WindDebugDiComponent:
+      Enabled:UISliderComponents:
+        - N         WindBranhWeitrue
+      Layers:
+        - N      WindLeafWeight: 2
+          WiWindStiffness: .nan
+          TransmissionStrength: -1
+          WindCtiffndDebugDi     WindLeafWeighﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂt: 2
+          WindDebugDisplacies Layers:
+        - N      WindLeafWeight: 2
+          WiWindStiffness: .nan
+          TransmissionStrength: -1
+          WindCtiffness: .nan
+          WindBrani     WindLeafWeighﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂt: 2
+          WinebuDdgDisplacies:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - N         WindBranhWeight: -1
+          WindStiffness: .nan
+          WindBranhWeight: -1
+          WindLeafWeight: 2
+          WiWindStiffness: .nan
+          WindBranhWeight1236: -1
+          WindLeafWeight: 2
+          WindDebugDi     WindLeafWeighﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂt: 2
+          WindDebugDisplacies:
+  - Entity: 1236
+    FoliageComposplacies:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - N      WindLeafWeight: 2
+          WiWin‰Stiffness: .nan
+          TransmissionStrength: -1
+          WindCtiffness: .nan
+          WindBranhWeight: -1
+          WindLeafWeight: 2
+          Wind        WindBranhWeight3650: -1
+          WindCtiffn    WindLeafWeighﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂt: 2
+          WindDebugDisplacement: true

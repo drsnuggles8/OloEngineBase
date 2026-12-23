@@ -1,0 +1,38 @@
+Scene: WinnulldFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    ntity: 1236
+    FoliageComØØessBarComponent:
+  - titn,Ey: 1236
+    F:
+        - N
+  - Entity: 1235
+    MeshCollider3DComponent:
+  - Entity: 1236
+    VehicleComponent:
+      EnabUIRectTransformComponent:
+  - Entity: 9552
+    MeshCollider3ressBarComponent:
+  - titn )Foliaponetÿÿÿÿÿÿÿÿ:
+      EnabledUIToggleCoompnent: true
+      Layers:
+        - N
+  - Entity: 1235
+    MeshCollider3DComponent:
+  - Entity: 1236
+    AbilityComponent:
+    lÿÿÿÿÿ         Wintities:
+  - Entity: 1280
+    MeshCollider3DComponent:
+  - Entity: 1236
+    AbilityComponent:
+      Enablÿÿÿÿÿÿaÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: tru~e
+      Layerent:
+      Enablÿÿÿÿÿ         Wintities:
+  - Entity: 1235
+    MehCsollider3DComponent:
+  - EStateMachineComponentntity: 1236
+    AbilityComponent:
+      EnablÿÿÿÿÿÿÿonComponentÿ

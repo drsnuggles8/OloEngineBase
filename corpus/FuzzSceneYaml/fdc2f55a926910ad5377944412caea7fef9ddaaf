@@ -1,0 +1,65 @@
+Scene: Wind-¬zz
+Version: 2
+Entities:
+  - Entity: 1236
+ 
+    UICanvasComponent:
+    ‡‡ities:
+  - Entity: 1236
+ 
+    UICanvasComponent:
+    ‡‡‡‡‡‡‡‡UI¨rogressBarComponÿent‡‡‡  ‡‡ities:
+  - Entity: 1218
+ 
+    UICanvasCompoComÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿponeEntity: 1235
+    SpotLightComponent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔnabled: true
+  
+  - Entity: 1235
+    IKTargetComponeEntit  ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ-ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ IKTargetComponeEntity: 12;5
+    IÔÔÔÔÔÔÔÔÔÔÔØÔÔÔntéty  Itity: 1236
+ 
+    UICanvasComponent:
+    ‡‡ities:
+  - Entity: 1236
+ 
+    UICanvasComponent:
+    ‡‡‡‡‡‡‡‡UIProgressBarComponent‡‡‡  ‡‡ities:
+  - Entity: 1218
+ 
+    UICanvasComponent:
+    ‡‡‡‡‡…‡      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔ*ÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔ   IKTargetComponeEntit   IKTargetComponeEntity: 1235
+    IÔÔÔÔÔÔÔÔÔÔÔØÔÔÔntéty: 1235
+    LightProbbVolumeComponent:
+      œnabÌled: true
+  
+  - En‹tity: 1235
+    IKTar™™™™™™™™™™™™™™getCom~pony:  1235
+    IKTaÔÔÔÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÔÔÔÔÔÔnabled: true
+  
+  - Entity: 1235
+    IKTargetComponeEntit  ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ-ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ IKTargetComponeEntity: 13;5
+    IÔÔÔÔÔÔÔÔÔÔÔØÔÔÔntéty  Itity: 1236
+ 
+    UICanvasComponent:
+    ‡‡ities:
+  - Entity: 1236
+ 
+    UICanvasComponent:
+    ‡‡‡‡‡‡‡‡UIProgressBarComponent‡‡‡  ‡‡ities:
+  - Entity: 1218
+ 
+    UICanvasComponent:
+    ‡‡‡‡‡…‡      Enabled: true
+    lÔÔÔÔÔ: 1235
+    IKTargetComponeEntit  ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿies:
+  - Entity: 4561
+ 
+    UICanvasComponent:
+    õÿÿÿ‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡.‡‡‡ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿies:
+  - Entity: 4561
+ 
+    UICanvasComponent:
+    õÿÿÿ‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡.‡‡‡‡‡‡‡‡‡  ng}
