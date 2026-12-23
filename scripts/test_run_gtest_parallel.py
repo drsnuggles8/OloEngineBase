@@ -61,12 +61,15 @@ class ListingTest(unittest.TestCase):
     def test_merging_adds_the_counters_and_keeps_every_suite(self):
         roots = [ET.fromstring('<testsuites tests="1" failures="1" time="2"><testsuite><testcase name="a" classname="S"/>'
                                '</testsuite></testsuites>'),
-                 ET.fromstring('<testsuites tests="2" skipped="1" time="3"><testsuite><testcase name="b" classname="S"/>'
-                               '<testcase name="c" classname="T"/></testsuite></testsuites>')]
+                 # The attributes of a real report: `skipped` is on the suites, never on the root.
+                 ET.fromstring('<testsuites tests="3" failures="0" disabled="0" errors="0" time="3">'
+                               '<testsuite name="S" tests="2" skipped="1"><testcase name="b" classname="S"/>'
+                               '<testcase name="d" classname="S" result="skipped"/></testsuite>'
+                               '<testsuite name="T" tests="1" skipped="1"><testcase name="c" classname="T"/></testsuite></testsuites>')]
         merged, names = merge(roots)
         self.assertEqual((merged.get('tests'), merged.get('failures'), merged.get('skipped'), merged.get('time')),
-                         ('3', '1', '1', '5.000'))
-        self.assertEqual(names, ['S.a', 'S.b', 'T.c'])
+                         ('4', '1', '2', '5.000'))
+        self.assertEqual(names, ['S.a', 'S.b', 'S.d', 'T.c'])
 
 
 class RunTest(unittest.TestCase):

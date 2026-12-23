@@ -24,7 +24,7 @@ import tempfile
 import time
 import xml.etree.ElementTree as ET
 
-COUNTERS = ('tests', 'failures', 'disabled', 'errors', 'skipped')
+COUNTERS = ('tests', 'failures', 'disabled', 'errors')
 
 
 def parse_listing(text):
@@ -60,7 +60,7 @@ def case_name(case):
 def merge(reports):
     """Report roots -> (one <testsuites> root, the case names in it)."""
     merged, names = ET.Element('testsuites', name='AllTests'), []
-    totals = dict.fromkeys(COUNTERS, 0)
+    totals = dict.fromkeys((*COUNTERS, 'skipped'), 0)
     seconds = 0.0
     for root in reports:
         for counter in COUNTERS:
@@ -68,6 +68,8 @@ def merge(reports):
         seconds += float(root.get('time', 0))
         for suite in root.iter('testsuite'):
             merged.append(suite)
+            # gtest writes this one on each suite and leaves it out of the root.
+            totals['skipped'] += int(suite.get('skipped', 0))
             names += [case_name(case) for case in suite.iter('testcase')]
     for counter, value in totals.items():
         merged.set(counter, str(value))
