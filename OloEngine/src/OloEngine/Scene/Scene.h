@@ -2746,7 +2746,8 @@ namespace OloEngine
         // Audio Events
         std::unique_ptr<Audio::AudioCommandRegistry> m_AudioCommandRegistry;
         std::unique_ptr<Audio::AudioEventsManager> m_AudioEventsManager;
-        Ref<AudioListener> m_CameraListener; // the primary camera's, when no entity is the listener
+        Ref<AudioListener> m_CameraListener;     // the primary camera's, when no entity is the listener
+        std::optional<glm::vec3> m_ListenerCone; // inner angle, outer angle, outer gain: what the audio engine has
 
         // Gameplay event dispatcher (runtime-only; never serialized/copied)
         std::unique_ptr<GameplayEventBus> m_GameplayEventBus;

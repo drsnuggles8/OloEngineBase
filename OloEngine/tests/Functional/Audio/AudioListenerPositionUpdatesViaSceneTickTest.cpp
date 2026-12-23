@@ -202,6 +202,56 @@ TEST_F(AudioRuntimeTicksViaSceneTest, WithoutAListenerThePrimaryCameraHears)
     EXPECT_NEAR(glm::length(Audio::VoiceManager::Get().GetListenerPosition() - glm::vec3(40.0f, 600.0f, -70.0f)), 0.0f, 1.0e-3f);
 }
 
+// The audio engine has one listener. Whoever becomes it brings its own cone: one left behind
+// would mute everything behind the next listener.
+TEST_F(AudioRuntimeTicksViaSceneTest, EveryChangeOfListenerAppliesItsOwnCone)
+{
+    const OloEngine::Tests::OfflineAudio audio;
+    ASSERT_TRUE(audio.IsReady());
+    const auto innerAngle = [this]
+    {
+        RunFrames(1);
+        f32 inner = 0.0f;
+        f32 outer = 0.0f;
+        f32 gain = 0.0f;
+        ::ma_engine_listener_get_cone(static_cast<ma_engine*>(AudioEngine::GetEngine()), 0, &inner, &outer, &gain);
+        return inner;
+    };
+    const auto narrow = [](AudioListenerComponent& component, f32 angle)
+    {
+        component.Config.ConeInnerAngle = angle;
+        component.Config.ConeOuterAngle = angle;
+        component.Config.ConeOuterGain = 0.0f;
+    };
+    Entity camera = GetScene().CreateEntity("Camera");
+    camera.AddComponent<CameraComponent>().Primary = true;
+    Entity second = GetScene().CreateEntity("Second Listener");
+    second.AddComponent<AudioListenerComponent>().Active = false;
+    const auto choose = [&](bool first, bool other)
+    {
+        m_Listener.GetComponent<AudioListenerComponent>().Active = first;
+        second.GetComponent<AudioListenerComponent>().Active = other;
+    };
+    narrow(m_Listener.GetComponent<AudioListenerComponent>(), 1.0f);
+    narrow(second.GetComponent<AudioListenerComponent>(), 2.0f);
+    const f32 all = AudioListenerConfig{}.ConeInnerAngle;
+
+    choose(false, false);
+    EXPECT_NEAR(innerAngle(), all, 1.0e-4f) << "the camera hears all around";
+    choose(true, false);
+    EXPECT_NEAR(innerAngle(), 1.0f, 1.0e-4f);
+    choose(false, false);
+    EXPECT_NEAR(innerAngle(), all, 1.0e-4f) << "and does again after a listener with a cone";
+    choose(true, false);
+    EXPECT_NEAR(innerAngle(), 1.0f, 1.0e-4f) << "a listener that comes back";
+    choose(false, true);
+    EXPECT_NEAR(innerAngle(), 2.0f, 1.0e-4f);
+    choose(true, false);
+    EXPECT_NEAR(innerAngle(), 1.0f, 1.0e-4f) << "from one component to another";
+    narrow(m_Listener.GetComponent<AudioListenerComponent>(), 3.0f);
+    EXPECT_NEAR(innerAngle(), 3.0f, 1.0e-4f) << "a script changes the cone while it listens";
+}
+
 TEST_F(AudioRuntimeTicksViaSceneTest, ListenerRefIsAllocatedAndTickingRunsCleanly)
 {
     auto& ac = m_Listener.GetComponent<AudioListenerComponent>();

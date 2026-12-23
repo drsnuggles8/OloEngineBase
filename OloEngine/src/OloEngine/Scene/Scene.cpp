@@ -1624,7 +1624,8 @@ namespace OloEngine
         // rank every spatialized source against the origin instead of the real listener
         // (issue #730), and SoundGraph voices would start from it too (issue #424).
         for (auto view = m_Registry.view<AudioListenerComponent>(); auto&& [e, ac] : view.each())
-            ac.Listener = nullptr; // recreated with the current config
+            ac.Listener = nullptr;
+        m_ListenerCone.reset(); // the engine may be another one: apply it again
         SyncAudioListener();
 
         for (auto sourceView = m_Registry.group<AudioSourceComponent>(entt::get<TransformComponent>); auto e : sourceView)
@@ -7533,6 +7534,7 @@ namespace OloEngine
     void Scene::SyncAudioListener()
     {
         Ref<AudioListener> listener;
+        AudioListenerConfig config;
         entt::entity ears = entt::null;
         auto listenerView = m_Registry.group<AudioListenerComponent>(entt::get<TransformComponent>);
         for (auto e : listenerView)
@@ -7541,11 +7543,9 @@ namespace OloEngine
             if (!ac.Active)
                 continue;
             if (!ac.Listener)
-            {
                 ac.Listener = Ref<AudioListener>::Create();
-                ac.Listener->SetConfig(ac.Config);
-            }
             listener = ac.Listener;
+            config = ac.Config;
             ears = e;
             break;
         }
@@ -7557,12 +7557,18 @@ namespace OloEngine
             if (!camera || !camera.HasComponent<TransformComponent>())
                 return;
             if (!m_CameraListener)
-            {
                 m_CameraListener = Ref<AudioListener>::Create();
-                m_CameraListener->SetConfig(AudioListenerConfig{});
-            }
             listener = m_CameraListener;
             ears = static_cast<entt::entity>(camera);
+        }
+
+        // The audio engine has one listener and every AudioListener writes to it, so whoever
+        // takes over must replace the previous one's cone.
+        const glm::vec3 cone(config.ConeInnerAngle, config.ConeOuterAngle, config.ConeOuterGain);
+        if (!m_ListenerCone || !Math::BitwiseEqual(*m_ListenerCone, cone))
+        {
+            listener->SetConfig(config);
+            m_ListenerCone = cone;
         }
 
         auto pose = GetAudioSourceWorldPose(ears);
