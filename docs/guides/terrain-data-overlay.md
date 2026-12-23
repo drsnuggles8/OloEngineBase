@@ -15,12 +15,14 @@ are the first users ([kestrel-game-ui.md](kestrel-game-ui.md#build-menu-and-map-
 | Shapes to classes | `PaintStrip(field, from, to, fromHalfWidth, toHalfWidth, class, cellToMetric)` | Paints a tapered strip in cell coordinates, for a run's corridor between two samples. Widths and distances are measured through `cellToMetric`, the map from a cell offset into the widths' unit (world metres, say), so a field whose cells are not square in the world still paints the true width; the identity measures in cells. A later strip paints over an earlier one, so paint the most important class last. False for a singular metric or bad input |
 | Legend | `TerrainOverlayLegend`, `TerrainOverlayClass` | A label, a colour and a `TerrainOverlayPattern` per class. `DescribePattern` names the pattern for the legend ("diagonal stripes") |
 | Image | `BakeTerrainOverlay(field, legend, settings)` | RGBA8 sRGB. Each class is filled in its colour with its pattern's marks and outlined at every class boundary. Marks darken a light colour and, more gently, lighten a dark one, so a pattern also shows on near-black |
+| Crop | `CropTerrainOverlay(field)` | The bake settings of a square window of the whole image around the covered cells, and that window's `TerrainOverlayRegion` on the terrain. `BakeTerrainOverlay(field, legend, crop.Settings)` then gives the texels the whole field's default bake has there, for a field of any shape. The whole image when the field is mostly covered |
 | Upload | `CreateTerrainOverlayTexture(image, reason)` | The image as a texture. Null, with the reason, if the image is malformed or the upload failed (`Texture2D::TrySetData`). Not a scene change |
 | Draw | `PlaceTerrainOverlay(scene, terrain, texture, presentation)`, `ShowTerrainOverlay(scene, terrain, image, presentation)` (upload then place), `HideTerrainOverlay`, `IsTerrainOverlayShown`, `CanPlaceTerrainOverlay` | Projects the texture over the whole terrain entity. These are structural scene changes: call them outside every registry iteration |
-| From a script | `Scene::ScriptSetTerrainOverlay(terrain, texture, settings)` | Queues the placement (or, with a null texture, the hide) for the scene's next structural drain. A script never changes the registry inline ([script-structural-command-safe-point.md](../agent-rules/script-structural-command-safe-point.md)) |
+| From a script | `Scene::ScriptSetTerrainOverlay(terrain, texture, presentation)` | Queues the placement (or, with a null texture, the hide) for the scene's next structural drain. A script never changes the registry inline ([script-structural-command-safe-point.md](../agent-rules/script-structural-command-safe-point.md)) |
 
-**From C#**, `OloEngine.TerrainOverlay.Show(terrain, classes, width, height, legend)` bakes and uploads
-the field at once and queues its placement. Pass the class bytes and a `TerrainOverlayClass` (colour
+**From C#**, `OloEngine.TerrainOverlay.Show(terrain, classes, width, height, legend)` crops, bakes and uploads
+the field at once and queues its placement. A field that maps a few runs on a mountain costs what the runs
+cover, so a game may show it again every few seconds while what it maps moves. Pass the class bytes and a `TerrainOverlayClass` (colour
 and pattern) per legend entry. It returns null when queued, or why the field cannot be shown: a malformed
 field, a terrain without a usable size, or a failed upload. The overlay appears at the scene's next
 structural drain, so `IsShown` turns true from the next update. A caller that must know it was drawn
@@ -73,19 +75,22 @@ The decal colours whatever faces up inside its box, not only the terrain: a flat
 the ground under it, while walls are left clear. KESTREL keeps that (its decision D-17, #2008).
 
 - `Brightness` multiplies the image's colour, for a scene whose exposure darkens it.
+- `Region` is the part of the terrain the image covers, the whole of it by default: a crop's region.
 
 MSAA and upscaling: the decal reconstructs world position from the scene depth like every decal, so it
-follows the decal pass on those paths. The decal projects a texture top-down, so a texel covers
-`WorldSize / Resolution` of ground. KESTREL bakes 2048² over 10 km, about 5 m per texel.
+follows the decal pass on those paths. The decal projects a texture top-down. `Resolution` is the
+side of the whole terrain's image, so a texel covers the terrain's size over `Resolution` of ground. A crop's
+image has fewer texels of that same size. KESTREL's slope and snow maps bake 2048² over 10 km, about 5 m per
+texel. Its runs and guests are sparse fields of 2.4 m and 4 m cells, baked a texel to a cell around what they cover.
 
 ## Evidence
 
 - `TerrainDataOverlay.*` (L1) pins banding, strips, the bake's colours, patterns, outlines and
-  orientation.
+  orientation, and that a crop's image is the whole field's image at its region.
 - `AllPaths/TerrainDataOverlayEvidence.*` (L8) renders it on every path, and
   `DeferredOnly/TerrainDataOverlayMsaaEvidence.*` under Deferred MSAA (the only path with an MSAA
   setting). Run both in the default process and with `--olo-rhi=vulkan`. It checks that each class lands in its quadrant with its pattern and that
-  hiding the overlay restores the terrain. A wall shows that the threshold keeps the overlay off
+  hiding the overlay restores the terrain, and that a cropped picture draws the whole field's frame. A wall shows that the threshold keeps the overlay off
   vertical faces, with threshold 0 as the negative control, from a perspective and from a close
   orthographic camera. Placement refuses another scene's terrain and spans heights beyond `[0, 1]`.
 - `VulkanPassSuite.DecalGBufferModeMatrixMasksItsTargetRenderTargets` pins the decal normal threshold

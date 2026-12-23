@@ -743,7 +743,8 @@ namespace OloEngine
         return std::exchange(Live().PendingApply, std::nullopt);
     }
 
-    bool DisplaySettingsNeedModeSwitch(const UserDisplaySettings& display, const DisplayModeState& window)
+    bool DisplaySettingsNeedModeSwitch(const UserDisplaySettings& display, const DisplayModeState& window,
+                                       const std::optional<UserDisplaySettings>& applied)
     {
         if (window.Mode != display.Mode)
             return true;
@@ -753,7 +754,10 @@ namespace OloEngine
                 // Borderless always covers the monitor at its desktop mode.
                 return false;
             case WindowMode::Windowed:
-                // A windowed size of 0 keeps the current one.
+                // A windowed size of 0 keeps the current one, and so does the size already applied:
+                // a difference from it is the player's own resize.
+                if (applied && applied->Mode == WindowMode::Windowed && applied->Width == display.Width && applied->Height == display.Height)
+                    return false;
                 return display.Width != 0 && (display.Width != window.Width || display.Height != window.Height);
             case WindowMode::ExclusiveFullscreen:
             {
@@ -771,16 +775,16 @@ namespace OloEngine
         return true;
     }
 
-    bool ApplyUserDisplaySettings(Window& window, const UserDisplaySettings& display)
+    bool ApplyUserDisplaySettings(Window& window, const UserDisplaySettings& display, const std::optional<UserDisplaySettings>& applied)
     {
         const DisplayModeState state{ window.GetWindowMode(), window.GetWidth(), window.GetHeight(), window.GetCurrentVideoMode(),
                                       window.GetDesktopMode() };
-        bool applied = true;
-        if (DisplaySettingsNeedModeSwitch(display, state))
-            applied = window.SetDisplayMode({ display.Mode, display.Width, display.Height, display.RefreshRate });
+        bool switched = true;
+        if (DisplaySettingsNeedModeSwitch(display, state, applied))
+            switched = window.SetDisplayMode({ display.Mode, display.Width, display.Height, display.RefreshRate });
         if (window.IsVSync() != display.VSync)
             window.SetVSync(display.VSync);
-        return applied;
+        return switched;
     }
 
     void ApplyUserAudioSettings(const UserAudioSettings& audio)

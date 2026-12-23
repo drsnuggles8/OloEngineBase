@@ -332,6 +332,24 @@ namespace OloEngine::Tests
         EXPECT_FALSE(DisplaySettingsNeedModeSwitch(display, { WindowMode::Windowed, 1600, 900, desktop, desktop }));
     }
 
+    TEST(UserSettingsTest, AWindowThePlayerResizedKeepsItsSizeUntilAnotherOneIsChosen)
+    {
+        const VideoMode desktop{ 3840, 2160, 60 };
+        UserDisplaySettings display;
+        display.Mode = WindowMode::Windowed;
+        display.Width = 1600;
+        display.Height = 900;
+        const DisplayModeState resized{ WindowMode::Windowed, 1210, 803, desktop, desktop };
+        EXPECT_FALSE(DisplaySettingsNeedModeSwitch(display, resized, display)) << "another setting was changed, not the size";
+        EXPECT_TRUE(DisplaySettingsNeedModeSwitch(display, resized)) << "nothing was applied yet: the size is still owed";
+        UserDisplaySettings larger = display;
+        larger.Width = 1920;
+        larger.Height = 1080;
+        EXPECT_TRUE(DisplaySettingsNeedModeSwitch(larger, resized, display));
+        const DisplayModeState borderless{ WindowMode::BorderlessFullscreen, 3840, 2160, desktop, desktop };
+        EXPECT_TRUE(DisplaySettingsNeedModeSwitch(display, borderless, display)) << "the mode is not the one applied";
+    }
+
     TEST(UserSettingsTest, ThePathIsOneDirectoryPerGame)
     {
         for (const char* unusable : { "", ".", "..", "../Other", "A/B", "C:\\Windows", "a:b" })

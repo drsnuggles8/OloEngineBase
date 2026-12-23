@@ -114,9 +114,15 @@ namespace OloEngine
 
     struct TerrainOverlayBakeSettings
     {
-        // The square image's side in texels. The projection spans the whole terrain,
+        // The square image's side in texels. It spans the whole terrain,
         // so one texel covers the terrain's width / Resolution.
         u32 Resolution = 2048;
+        // Bake only a square window of that image: its first texel and its side (0: the whole
+        // image). The window holds the texels the whole image has there, except that its edge
+        // ends a class as the whole image's edge does: a class it cuts is outlined along the
+        // cut. CropTerrainOverlay's window cuts none.
+        glm::uvec2 WindowOrigin{ 0u };
+        u32 WindowSide = 0;
         // Pattern repeat in texels, and the marks' width within it.
         u32 PatternPeriod = 12;
         u32 PatternWidth = 3;
@@ -150,6 +156,24 @@ namespace OloEngine
     [[nodiscard]] TerrainOverlayBakeSettings DefaultTerrainOverlayBakeSettings(const TerrainOverlayField& field);
     [[nodiscard]] TerrainOverlayImage BakeTerrainOverlay(const TerrainOverlayField& field, const TerrainOverlayLegend& legend);
 
+    // The part of a terrain an image covers, in the terrain's [0, 1] x [0, 1] UV square.
+    struct TerrainOverlayRegion
+    {
+        glm::vec2 Min{ 0.0f };
+        glm::vec2 Max{ 1.0f };
+    };
+
+    // What of a field needs an image: the settings that bake the window around its covered
+    // cells, texel for texel what the whole field's default bake draws there, and where that
+    // window lies on the terrain. A game that maps a few runs on a mountain then pays
+    // for the runs, not the mountain. The whole image when most of it is covered.
+    struct TerrainOverlayCrop
+    {
+        TerrainOverlayRegion Region;
+        TerrainOverlayBakeSettings Settings;
+    };
+    [[nodiscard]] TerrainOverlayCrop CropTerrainOverlay(const TerrainOverlayField& field);
+
     // The field as an image: each texel takes the class of the cell under its centre
     // (nearest), coloured from the legend, with that class's pattern and the
     // boundary outline. A class index the legend does not have is drawn like
@@ -167,6 +191,8 @@ namespace OloEngine
         f32 HeightMargin = 100.0f;
         // Multiplies the image's colour. Raise it if the scene's exposure darkens the overlay.
         f32 Brightness = 1.0f;
+        // Where the image lies: the whole terrain, or a crop's region.
+        TerrainOverlayRegion Region;
     };
 
     // Upload `image` as an overlay texture (sRGB, mipmapped). Not a scene change, so
@@ -175,12 +201,12 @@ namespace OloEngine
     [[nodiscard]] Ref<Texture2D> CreateTerrainOverlayTexture(const TerrainOverlayImage& image, std::string& reason);
 
     // Whether PlaceTerrainOverlay would accept `terrain` and `presentation`: a
-    // TerrainComponent with a finite, positive size and finite settings. False, with
+    // TerrainComponent with a finite, positive size, finite settings and a region inside it. False, with
     // `reason`, when it would not. A script request checks this before it queues.
     [[nodiscard]] bool CanPlaceTerrainOverlay(Entity terrain, const TerrainOverlayPresentation& presentation, std::string& reason);
 
-    // Project `texture` over the whole of `terrain` (an entity with a TerrainComponent),
-    // replacing the overlay it shows. The overlay is a runtime-owned, transparent
+    // Project `texture` over `presentation.Region` of `terrain` (an entity with a TerrainComponent),
+    // the whole of it by default, replacing the overlay it shows. The overlay is a runtime-owned, transparent
     // projected decal parented to the terrain: it follows the terrain's transform,
     // draws on every render path the decal pass serves, and a save never contains it.
     // A structural scene change: call it outside every registry iteration. A script

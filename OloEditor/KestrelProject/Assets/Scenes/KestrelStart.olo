@@ -1,6 +1,9 @@
 Scene: KestrelStart
 Version: 2
 GameModule: Kestrel
+# The strategy camera flies above the cloud deck: keep the resort visible from there (#2151).
+# KestrelShell.olo carries the same value, so the menu stays on screen while this scene loads.
+PostProcessSettings: { CloudGroundFade: 1.0 }
 Entities:
   - Entity: 173000000000001
     TagComponent:
@@ -1973,6 +1976,7 @@ Entities:
         - 174000000000071
         - 174000000000075
         - 174000000000079
+        - 186100000000016
         - 174000000000083
         - 173000000001045
         - 173800000000014
@@ -2884,11 +2888,12 @@ Entities:
         - 173000000002006
         - 173700000000001
         - 173700000000003
+        - 186100000000001
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [11, 124]
-      SizeDelta: [56, 186]
+      SizeDelta: [56, 227]
       Pivot: [0, 0]
     UIPanelComponent:
       BackgroundColor: [0.045, 0.06, 0.075, 0.92]
@@ -9521,3 +9526,321 @@ Entities:
       Pivot: [0, 0]
     UIPanelComponent:
       BackgroundColor: [0.08, 0.1, 0.12, 0.9]
+  - Entity: 186100000000001
+    TagComponent:
+      Tag: Dock Guests
+    RelationshipComponent:
+      ParentHandle: 173800000000000
+      Children:
+        - 186100000000002
+        - 186100000000003
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [4, 182]
+      SizeDelta: [48, 38]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.09, 0.115, 0.135, 0.9]
+      HoveredColor: [0.16, 0.21, 0.24, 0.95]
+      PressedColor: [0.26, 0.33, 0.37, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 186100000000002
+    TagComponent:
+      Tag: Dock Guests Icon
+    RelationshipComponent:
+      ParentHandle: 186100000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [17, 5]
+      SizeDelta: [14, 14]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 1]
+      IconName: guests
+  - Entity: 186100000000003
+    TagComponent:
+      Tag: Dock Guests Label
+    RelationshipComponent:
+      ParentHandle: 186100000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 21]
+      SizeDelta: [48, 14]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Guests"
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 186100000000016
+    TagComponent:
+      Tag: Lift Queue
+    RelationshipComponent:
+      ParentHandle: 173000000001037
+      Children:
+        - 186100000000017
+        - 186100000000018
+        - 186100000000019
+        - 186100000000020
+        - 186100000000021
+        - 186100000000022
+        - 186100000000023
+        - 186100000000024
+        - 186100000000025
+        - 186100000000026
+        - 186100000000027
+        - 186100000000028
+        - 186100000000029
+        - 186100000000030
+        - 186100000000031
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [12, 272]
+      SizeDelta: [231, 90]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.9]
+  - Entity: 186100000000017
+    TagComponent:
+      Tag: Lift Queue Title
+    RelationshipComponent:
+      ParentHandle: 186100000000016
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 5]
+      SizeDelta: [110, 9]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "WHO IS WAITING"
+      FontSize: 6.5
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186100000000018
+    TagComponent:
+      Tag: Lift Queue Coming
+    RelationshipComponent:
+      ParentHandle: 186100000000016
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [113, 4]
+      SizeDelta: [110, 11]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 9
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 186100000000019
+    TagComponent:
+      Tag: Lift Queue Bar 0
+    RelationshipComponent:
+      ParentHandle: 186100000000016
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 18]
+      SizeDelta: [70, 7]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.9]
+  - Entity: 186100000000020
+    TagComponent:
+      Tag: Lift Queue Swatch 0
+    RelationshipComponent:
+      ParentHandle: 186100000000016
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 32]
+      SizeDelta: [5, 5]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.9]
+  - Entity: 186100000000021
+    TagComponent:
+      Tag: Lift Queue Skill 0
+    RelationshipComponent:
+      ParentHandle: 186100000000016
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [16, 30]
+      SizeDelta: [64, 9]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "BEGINNERS"
+      FontSize: 6.5
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186100000000022
+    TagComponent:
+      Tag: Lift Queue Share 0
+    RelationshipComponent:
+      ParentHandle: 186100000000016
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [16, 39]
+      SizeDelta: [64, 12]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 9
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186100000000023
+    TagComponent:
+      Tag: Lift Queue Bar 1
+    RelationshipComponent:
+      ParentHandle: 186100000000016
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [80, 18]
+      SizeDelta: [70, 7]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.9]
+  - Entity: 186100000000024
+    TagComponent:
+      Tag: Lift Queue Swatch 1
+    RelationshipComponent:
+      ParentHandle: 186100000000016
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [80, 32]
+      SizeDelta: [5, 5]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.9]
+  - Entity: 186100000000025
+    TagComponent:
+      Tag: Lift Queue Skill 1
+    RelationshipComponent:
+      ParentHandle: 186100000000016
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [88, 30]
+      SizeDelta: [64, 9]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "INTERMEDIATES"
+      FontSize: 6.5
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186100000000026
+    TagComponent:
+      Tag: Lift Queue Share 1
+    RelationshipComponent:
+      ParentHandle: 186100000000016
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [88, 39]
+      SizeDelta: [64, 12]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 9
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186100000000027
+    TagComponent:
+      Tag: Lift Queue Bar 2
+    RelationshipComponent:
+      ParentHandle: 186100000000016
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [152, 18]
+      SizeDelta: [70, 7]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.9]
+  - Entity: 186100000000028
+    TagComponent:
+      Tag: Lift Queue Swatch 2
+    RelationshipComponent:
+      ParentHandle: 186100000000016
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [152, 32]
+      SizeDelta: [5, 5]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.9]
+  - Entity: 186100000000029
+    TagComponent:
+      Tag: Lift Queue Skill 2
+    RelationshipComponent:
+      ParentHandle: 186100000000016
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [160, 30]
+      SizeDelta: [64, 9]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "EXPERTS"
+      FontSize: 6.5
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186100000000030
+    TagComponent:
+      Tag: Lift Queue Share 2
+    RelationshipComponent:
+      ParentHandle: 186100000000016
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [160, 39]
+      SizeDelta: [64, 12]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 9
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186100000000031
+    TagComponent:
+      Tag: Lift Queue Why
+    RelationshipComponent:
+      ParentHandle: 186100000000016
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 56]
+      SizeDelta: [215, 46]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 9
+      Color: [1, 1, 1, 1]
+      Alignment: 0

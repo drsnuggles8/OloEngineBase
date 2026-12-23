@@ -453,6 +453,7 @@ add_executable(OloEngine-Tests
 		Atmosphere/CloudDensityMathTest.cpp
 		Atmosphere/AtmosphereSkyMathTest.cpp
 		Rendering/PropertyTests/AtmosphereVisualEvidenceTest.cpp
+		Rendering/PropertyTests/CloudGroundFadeEvidenceTest.cpp
 		Rendering/PropertyTests/TimeOfDaySkyEvidenceTest.cpp
 		Rendering/PropertyTests/DriftWeatherVisualEvidenceTest.cpp
 		Rendering/PropertyTests/VolumetricShadowVisualEvidenceTest.cpp
@@ -869,7 +870,6 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/GroomPreviewVisualEvidenceTest.cpp
 		Rendering/PropertyTests/GroomStrandVisualEvidenceTest.cpp
 		Rendering/PropertyTests/GroomWorldReleaseTest.cpp
-		Rendering/PropertyTests/MaterialHeapLanesTest.cpp
 		Rendering/PropertyTests/GroomSoftIntersectionPropertyTests.cpp
 		Rendering/PropertyTests/GroomSoftIntersectionPerfTest.cpp
 		Rendering/PropertyTests/GroomSoftIntersectionShaderTest.cpp
@@ -899,6 +899,9 @@ add_executable(OloEngine-Tests
 		# coat" are measurements of two disjoint regions instead of the
 		# background.
 		Rendering/PropertyTests/GroomSceneShadowVisualEvidenceTest.cpp
+		# After the groom suite: ShadowAtlasVisualEvidenceTest up to it is one unbroken run of the
+		# Vulkan scene suites (`together` in vulkan_scene_weights.json).
+		Rendering/PropertyTests/MaterialHeapLanesTest.cpp
 		Rendering/PropertyTests/GroomBindingVisualEvidenceTest.cpp
 		Rendering/PropertyTests/GroomSimulationVisualEvidenceTest.cpp
 		Rendering/PropertyTests/GroomAnimalsAcceptanceEvidenceTest.cpp
@@ -1266,6 +1269,7 @@ add_executable(OloEngine-Tests
 		SaveGame/SaveGameStartupTest.cpp
 		SaveGame/SaveGameInTickLoadTest.cpp
 		SaveGame/SaveGameIncompatibleSaveTest.cpp
+		SaveGame/QuickSaveSlotTest.cpp
 		SaveGame/SaveGameFormatGuardTest.cpp
 		SaveGame/SaveGameComponentSerializerCoverageTest.cpp
 		SaveGame/BoidComponentSaveLoadSanitizeTest.cpp
