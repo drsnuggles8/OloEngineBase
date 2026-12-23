@@ -2,8 +2,8 @@
 
     python OloEditor/KestrelProject/Tools/ArtPipeline/register_assets.py [--check] [--merge <other.oar>] [--drop-missing]
 
-Registers the model of every part in an .oloassetspec and every map in Materials/Library that has no
-entry yet; what is there keeps its handle. A new handle is taken from the file's path, so two branches
+Registers every model in a folder with an .oloassetspec (a car's other paints and its body without wheels are in no spec) and every
+map in Materials/Library that has no entry yet; what is there keeps its handle. A new handle is taken from the file's path, so two branches
 that add the same file give it the same handle, and --merge can join their registries. A binary file
 cannot be merged by git: take one side, then run this with --merge on the other.
 --check changes nothing and fails when something is missing or an entry's file does not exist.
@@ -60,12 +60,14 @@ def handle_of(name: str) -> int:
 
 
 def wanted() -> dict[str, int]:
-    """Every model a spec names and every library map: path in the project -> type."""
+    """Every model a spec names or that lies beside it, and every library map: path in the project -> type."""
     out = {}
     for spec in sorted((PROJECT / "Assets").rglob("*.oloassetspec")):
         for part in yaml.safe_load(spec.read_text(encoding="utf-8"))["AssetSpec"]["Parts"]:
             if "Mesh" in part:
                 out[(spec.parent / part["Mesh"]).resolve().relative_to(PROJECT).as_posix()] = MESH_SOURCE
+        for model in sorted(spec.parent.glob("*.gltf")):
+            out[model.relative_to(PROJECT).as_posix()] = MESH_SOURCE
     for image in sorted((PROJECT / "Assets/Materials/Library").glob("*.png")):
         out[image.relative_to(PROJECT).as_posix()] = TEXTURE
     return out
