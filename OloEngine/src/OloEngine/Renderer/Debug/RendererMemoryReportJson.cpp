@@ -146,6 +146,7 @@ namespace OloEngine
                                    { "gpuLiveBytes", row.GpuLiveBytes },
                                    { "gpuRetiringBytes", row.GpuRetiringBytes },
                                    { "gpuPeakBytes", row.GpuPeakBytes },
+                                   { "gpuSuballocatedBytes", row.GpuSuballocatedBytes },
                                    { "cpuLiveBytes", row.CpuLiveBytes },
                                    { "cpuRetiringBytes", row.CpuRetiringBytes },
                                    { "committedBytes", row.CommittedBytes },

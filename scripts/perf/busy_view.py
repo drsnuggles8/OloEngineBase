@@ -140,7 +140,9 @@ def crowd_work(rows, end):
     uploads = [r["crowdInputBytes"] for r in rows]
     return dict(paths=sorted({r["crowdPath"] for r in rows}), inputBytes=max(uploads),
                 onceForAllParts=uploads == once, oncePerPart=uploads == parts,
-                gpuBytes=sum(o["gpuBytes"] for o in end["memory"]["owners"] if o["owner"].startswith("Crowd ")))
+                # On Vulkan a small buffer is a slice of a page that is booked to the buffer heaps.
+                gpuBytes=sum(o["gpuBytes"] + o.get("gpuSuballocatedBytes", 0)
+                             for o in end["memory"]["owners"] if o["owner"].startswith("Crowd ")))
 
 
 def validate_profiles(plan, pairs):

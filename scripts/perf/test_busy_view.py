@@ -71,7 +71,8 @@ class ProfileTest(unittest.TestCase):
             end["shadows"] = dict(enabled=True, resolution=4096, cascades=[cascade] * 4)
             end["image"] = "capture.png"
             end["memory"]["owners"] = [dict(owner="Terrain", gpuBytes=7), dict(owner="Crowd pose store", gpuBytes=5 * 2**20),
-                                       dict(owner="Crowd cull buffers", gpuBytes=2**20)]
+                                       dict(owner="Vulkan buffer heaps", gpuBytes=2**22),
+                                       dict(owner="Crowd cull buffers", gpuBytes=2**20, gpuSuballocatedBytes=2**19)]
             if i == faulty and fault:
                 fault(rows, end)
             folder = root / cell["id"]
@@ -157,7 +158,7 @@ class ProfileTest(unittest.TestCase):
                 crowd = json.loads((root / "report.json").read_text())["runs"]["1"]["profile"]["crowd"]
                 self.assertEqual(crowd["paths"], [CROWD_PATH[probe]])
                 self.assertEqual(crowd["inputBytes"], 213130 * MEMBER_BYTES)
-                self.assertEqual(crowd["gpuBytes"], 6 * 2**20)
+                self.assertEqual(crowd["gpuBytes"], 6 * 2**20 + 2**19)
         for fault, reason in [
             (lambda rows, end: rows[2].update(crowdPath="store"), "another path"),
             (lambda rows, end: rows[1].update(crowdInputBytes=MEMBER_BYTES), "unexpected crowd upload"),

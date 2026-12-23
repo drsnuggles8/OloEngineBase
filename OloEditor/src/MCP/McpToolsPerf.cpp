@@ -673,6 +673,8 @@ namespace OloEngine::MCP
                                                       .Prop("lifetime", Schema::String())
                                                       .Prop("gpuLiveBytes", Schema::Int().Min(0))
                                                       .Prop("gpuRetiringBytes", Schema::Int().Min(0))
+                                                      .Prop("gpuPeakBytes", Schema::Int().Min(0))
+                                                      .Prop("gpuSuballocatedBytes", Schema::Int().Min(0))
                                                       .Prop("cpuLiveBytes", Schema::Int().Min(0))
                                                       .Prop("cpuRetiringBytes", Schema::Int().Min(0))
                                                       .Prop("committedBytes", Schema::Int().Min(0))

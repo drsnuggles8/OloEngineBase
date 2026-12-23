@@ -894,6 +894,10 @@ namespace OloEngine
                         {
                             ++report.OrphanAliasCount;
                         }
+                        else if (info.m_IsGPU && backing->second.m_OwnerId != info.m_OwnerId)
+                        {
+                            owners[{ info.m_OwnerId, info.m_Lifetime }].GpuSuballocatedBytes += info.m_Size;
+                        }
                         continue;
                     }
                     book(info, false);

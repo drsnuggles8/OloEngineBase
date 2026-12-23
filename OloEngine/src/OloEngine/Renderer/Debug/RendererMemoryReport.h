@@ -141,6 +141,10 @@ namespace OloEngine
         // High-water mark of live plus retiring for this owner/lifetime.
         // Peaks happen at different times and must never be summed.
         u64 GpuPeakBytes = 0;
+        // What this owner uses inside an allocation booked to another owner: its
+        // slices of the Vulkan buffer heaps' shared pages. The pages are counted
+        // there, so this is in no total. An owner's use is live + retiring + this.
+        u64 GpuSuballocatedBytes = 0;
         u64 CpuLiveBytes = 0;
         u64 CpuRetiringBytes = 0;
         u32 AllocationCount = 0;
@@ -261,6 +265,7 @@ namespace OloEngine
                                       TIsTriviallyRelocatable<decltype(MemoryOwnerRow::GpuLiveBytes)>::Value &&
                                       TIsTriviallyRelocatable<decltype(MemoryOwnerRow::GpuRetiringBytes)>::Value &&
                                       TIsTriviallyRelocatable<decltype(MemoryOwnerRow::GpuPeakBytes)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(MemoryOwnerRow::GpuSuballocatedBytes)>::Value &&
                                       TIsTriviallyRelocatable<decltype(MemoryOwnerRow::CpuLiveBytes)>::Value &&
                                       TIsTriviallyRelocatable<decltype(MemoryOwnerRow::CpuRetiringBytes)>::Value &&
                                       TIsTriviallyRelocatable<decltype(MemoryOwnerRow::AllocationCount)>::Value &&

@@ -197,6 +197,46 @@ namespace OloEngine::Tests
         EXPECT_EQ(end.AliasCount, before.AliasCount);
     }
 
+    // A small Vulkan buffer is a slice of a shared page, and the page belongs to
+    // the heap: without this an owner's row leaves its small buffers out (#1928).
+    TEST(RendererMemoryReport, ASliceOfAnotherOwnersPageShowsInItsOwnersRowOnly)
+    {
+        Tracker& tracker = Tracker::GetInstance();
+        FakeObjects objects;
+        const RendererMemoryReport before = tracker.BuildReport();
+        {
+            const RendererMemoryOwnerScope heap("MemoryReportTest heap", MemoryLifetime::Pooled);
+            tracker.TrackAllocation(objects.At(0), 65536, ResourceType::StorageBuffer, "page", true, __FILE__, __LINE__);
+            tracker.TrackAlias(objects.At(3), objects.At(0), 512, ResourceType::StorageBuffer, "the heap's own view", __FILE__, __LINE__);
+        }
+        {
+            const RendererMemoryOwnerScope user("MemoryReportTest user", MemoryLifetime::Pooled);
+            tracker.TrackAlias(objects.At(1), objects.At(0), 4096, ResourceType::StorageBuffer, "slice", __FILE__, __LINE__);
+            tracker.TrackAlias(objects.At(2), objects.At(0), 1024, ResourceType::StorageBuffer, "second slice", __FILE__, __LINE__);
+        }
+        const RendererMemoryReport after = tracker.BuildReport();
+        EXPECT_TRUE(PhysicalDeltaIsBackingOnly(before, after, 65536));
+        u32 seen = 0;
+        for (const auto& row : after.Owners)
+        {
+            if (row.Owner.ToView() == "MemoryReportTest user")
+            {
+                ++seen;
+                EXPECT_EQ(row.GpuSuballocatedBytes, 5120u);
+                EXPECT_EQ(row.GpuLiveBytes + row.GpuRetiringBytes, 0u);
+            }
+            if (row.Owner.ToView() == "MemoryReportTest heap")
+            {
+                ++seen;
+                EXPECT_EQ(row.GpuSuballocatedBytes, 0u);
+                EXPECT_EQ(row.GpuLiveBytes, 65536u);
+            }
+        }
+        EXPECT_EQ(seen, 2u);
+        for (const u32 object : { 3u, 2u, 1u, 0u })
+            tracker.TrackDeallocation(objects.At(object), __FILE__, __LINE__);
+    }
+
     // The negative control. With the fault planted, TrackAlias books the view as a second
     // backing allocation — exactly the logical-versus-physical double count the issue names —
     // and the snapshot check above must catch it. A check that stays green here checks nothing.

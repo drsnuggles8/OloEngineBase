@@ -69,7 +69,7 @@ namespace OloEngine::Tests
             const auto report = RendererMemoryTracker::GetInstance().BuildReport();
             auto rows = Json::array();
             for (const auto& owner : report.Owners)
-                rows.push_back({ { "owner", owner.Owner.ToStdString() }, { "gpuBytes", owner.GpuLiveBytes + owner.GpuRetiringBytes }, { "gpuPeakBytes", owner.GpuPeakBytes }, { "cpuBytes", owner.CpuLiveBytes + owner.CpuRetiringBytes } });
+                rows.push_back({ { "owner", owner.Owner.ToStdString() }, { "gpuBytes", owner.GpuLiveBytes + owner.GpuRetiringBytes }, { "gpuPeakBytes", owner.GpuPeakBytes }, { "gpuSuballocatedBytes", owner.GpuSuballocatedBytes }, { "cpuBytes", owner.CpuLiveBytes + owner.CpuRetiringBytes } });
             auto heaps = Json::array();
             for (const auto& heap : report.Observation.Heaps)
                 if (heap.DeviceLocal)
