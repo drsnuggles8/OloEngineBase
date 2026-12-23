@@ -5,6 +5,7 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
+#include "OloEngine/Task/ParallelFor.h"
 
 #include <algorithm>
 #include <array>
@@ -12,6 +13,7 @@
 #include <cstring>
 #include <limits>
 #include <optional>
+#include <utility>
 
 namespace OloEngine
 {
@@ -280,6 +282,59 @@ namespace OloEngine
         return settings;
     }
 
+    TerrainOverlayCrop CropTerrainOverlay(const TerrainOverlayField& field)
+    {
+        TerrainOverlayCrop crop;
+        crop.Settings = DefaultTerrainOverlayBakeSettings(field);
+        if (!field.IsValid())
+            return crop;
+        // The covered cells' bounds: whole empty rows first, then each covered row's ends.
+        const u32 width = field.Width, height = field.Height;
+        TArray<u8> empty;
+        empty.Init(kTerrainOverlayNoData, static_cast<i32>(width));
+        const auto rowAt = [&](u32 y)
+        { return field.Classes.GetData() + static_cast<sizet>(y) * width; };
+        glm::uvec2 low(width, height), high(0u); // high is one past the last
+        for (u32 y = 0; y < height; ++y)
+        {
+            const u8* row = rowAt(y);
+            if (std::memcmp(row, empty.GetData(), width) == 0)
+                continue;
+            low.y = std::min(low.y, y);
+            high.y = y + 1;
+            u32 first = 0, last = width;
+            while (row[first] == kTerrainOverlayNoData)
+                ++first;
+            while (row[last - 1] == kTerrainOverlayNoData)
+                --last;
+            low.x = std::min(low.x, first);
+            high.x = std::max(high.x, last);
+        }
+        if (high.y == 0)
+            low = glm::uvec2(0u);
+        // In texels of the whole image, whose cells are as wide and as high as the field's
+        // shape makes them, with an uncovered margin, so filtering never meets the window's
+        // edge. On a coarse grid, so the mip chain averages the blocks the whole image's does
+        // and the window does not creep as a drawn shape grows by a cell.
+        constexpr u32 kMargin = 16;
+        constexpr u32 kGrid = 64;
+        const u32 resolution = crop.Settings.Resolution;
+        const auto texel = [resolution](u32 cell, u32 cells, bool up)
+        { return static_cast<u32>((static_cast<u64>(cell) * resolution + (up ? cells - 1u : 0u)) / cells); };
+        low = { texel(low.x, width, false), texel(low.y, height, false) };
+        high = { texel(high.x, width, true), texel(high.y, height, true) };
+        low = (low - glm::min(low, glm::uvec2(kMargin))) / kGrid * kGrid;
+        high = glm::min((high + kMargin + kGrid - 1u) / kGrid * kGrid, glm::uvec2(resolution));
+        const u32 side = std::max(high.x - low.x, high.y - low.y);
+        if (side * 4 > resolution * 3)
+            return crop;
+        low = glm::min(low, glm::uvec2(resolution - side));
+        crop.Settings.WindowOrigin = low;
+        crop.Settings.WindowSide = side;
+        crop.Region = { glm::vec2(low) / static_cast<f32>(resolution), glm::vec2(low + side) / static_cast<f32>(resolution) };
+        return crop;
+    }
+
     TerrainOverlayImage BakeTerrainOverlay(const TerrainOverlayField& field, const TerrainOverlayLegend& legend)
     {
         return BakeTerrainOverlay(field, legend, DefaultTerrainOverlayBakeSettings(field));
@@ -288,9 +343,14 @@ namespace OloEngine
     TerrainOverlayImage BakeTerrainOverlay(const TerrainOverlayField& field, const TerrainOverlayLegend& legend,
                                            const TerrainOverlayBakeSettings& settings)
     {
-        const u32 resolution = settings.Resolution;
-        if (!field.IsValid() || resolution == 0 || resolution > 8192 || settings.PatternPeriod == 0 ||
+        const u32 whole = settings.Resolution;
+        if (!field.IsValid() || whole == 0 || whole > 8192 || settings.PatternPeriod == 0 ||
             settings.PatternWidth == 0 || settings.PatternWidth >= settings.PatternPeriod)
+            return {};
+        // The window's side is the baked image's; origin is where it starts in the whole image.
+        const u32 resolution = settings.WindowSide == 0 ? whole : settings.WindowSide;
+        const glm::uvec2 origin = settings.WindowOrigin;
+        if (resolution > whole || origin.x > whole - resolution || origin.y > whole - resolution)
             return {};
         // Clamping keeps a NaN a NaN, so every value that becomes a byte is checked first.
         const auto finite = [](glm::vec3 v)
@@ -332,36 +392,40 @@ namespace OloEngine
         const u8 markAlpha = ToByte(settings.MarkOpacity);
         const u8 outlineAlpha = ToByte(settings.OutlineOpacity);
 
-        // The class under each texel centre, once.
+        // The class under each texel centre, once. Rows are independent, here and below: a
+        // game redraws a live overlay between two frames.
+        constexpr i32 kRows = 32;
+        const auto rows = static_cast<i32>(resolution);
+        TArray<u32> column;
+        column.SetNumUninitialized(rows);
+        for (u32 x = 0; x < resolution; ++x)
+            column[static_cast<i32>(x)] =
+                std::min(field.Width - 1, static_cast<u32>((static_cast<u64>(origin.x + x) * 2 + 1) * field.Width / (2ull * whole)));
         TArray<u8> classes;
-        classes.Init(kTerrainOverlayNoData, static_cast<i32>(resolution * resolution));
-        for (u32 y = 0; y < resolution; ++y)
-        {
-            const u32 cy = std::min(field.Height - 1, static_cast<u32>((static_cast<u64>(y) * 2 + 1) * field.Height / (2ull * resolution)));
+        classes.SetNumUninitialized(static_cast<i32>(resolution * resolution));
+        ParallelFor("TerrainOverlayClasses", rows, kRows, [&](i32 row)
+                    {
+            const auto y = static_cast<u32>(row);
+            const u32 cy = std::min(field.Height - 1, static_cast<u32>((static_cast<u64>(origin.y + y) * 2 + 1) * field.Height / (2ull * whole)));
+            const u8* source = &field.Classes[static_cast<i32>(cy * field.Width)];
+            u8* target = &classes[static_cast<i32>(y * resolution)];
             for (u32 x = 0; x < resolution; ++x)
             {
-                const u32 cx = std::min(field.Width - 1, static_cast<u32>((static_cast<u64>(x) * 2 + 1) * field.Width / (2ull * resolution)));
-                const u8 value = field.At(cx, cy);
-                classes[static_cast<i32>(y * resolution + x)] = value < classCount ? value : kTerrainOverlayNoData;
-            }
-        }
+                const u8 value = source[column[static_cast<i32>(x)]];
+                target[x] = value < classCount ? value : kTerrainOverlayNoData;
+            } });
 
         TerrainOverlayImage image;
         image.Width = resolution;
         image.Height = resolution;
-        image.Rgba.Init(0, static_cast<i32>(resolution * resolution * 4));
-        const auto classAt = [&](i64 x, i64 y) -> u8
-        {
-            if (x < 0 || y < 0 || x >= resolution || y >= resolution)
-                return kTerrainOverlayNoData;
-            return classes[static_cast<i32>(y * resolution + x)];
-        };
+        image.Rgba.SetNumUninitialized(static_cast<i32>(resolution * resolution * 4));
         // Each texel's distance along its row and column to the nearest texel of another
         // class (the edge counts as one), in four linear passes, so the cost does not grow
-        // with the outline width.
+        // with the outline width. Nothing to measure without an outline.
         TArray<u32> nearest;
-        nearest.Init(std::numeric_limits<u32>::max(), static_cast<i32>(resolution * resolution));
+        if (settings.OutlineWidth > 0)
         {
+            nearest.Init(std::numeric_limits<u32>::max(), static_cast<i32>(resolution * resolution));
             TArray<u32> run;
             run.Init(0, static_cast<i32>(resolution));
             for (u32 y = 0; y < resolution; ++y)
@@ -401,63 +465,69 @@ namespace OloEngine
                 }
             }
         }
-        for (u32 y = 0; y < resolution; ++y)
-        {
-            for (u32 x = 0; x < resolution; ++x)
-            {
-                const u8 value = classAt(x, y);
-                u8* texel = &image.Rgba[static_cast<i32>((y * resolution + x) * 4)];
-                if (value == kTerrainOverlayNoData)
-                    continue;
-
-                // A boundary texel: a different class (or uncovered terrain) within
-                // the outline width along either axis.
-                const bool boundary = nearest[static_cast<i32>(y * resolution + x)] <= settings.OutlineWidth;
-                const Encoded& entry = palette[value];
-                const bool mark = IsMark(entry.Pattern, x, y, settings.PatternPeriod, settings.PatternWidth);
-                const std::array<u8, 3>& rgb = boundary ? outline : (mark ? entry.Mark : entry.Base);
-                texel[0] = rgb[0];
-                texel[1] = rgb[1];
-                texel[2] = rgb[2];
-                texel[3] = boundary ? outlineAlpha : (mark ? markAlpha : baseAlpha);
-            }
-        }
-
         // Uncovered texels keep alpha 0 but take the base colour of the nearest covered
         // texel's class (not its outline or mark),
         // so bilinear filtering and the mip chain blend a class with its own colour, not
-        // with black: thin corridors would otherwise darken with distance. One
-        // breadth-first pass from every covered texel.
-        const auto texels = static_cast<i32>(resolution * resolution);
-        TArray<i32> frontier;
-        frontier.Reserve(texels);
-        // The class each texel's colour comes from; NoData until reached.
-        TArray<u8> source = classes;
-        for (i32 i = 0; i < texels; ++i)
-        {
-            if (classes[i] != kTerrainOverlayNoData)
-                frontier.Add(i);
-        }
-        const auto side = static_cast<i32>(resolution);
-        for (i32 head = 0; head < frontier.Num(); ++head)
-        {
-            const i32 at = frontier[head];
-            const i32 x = at % side;
-            const i32 y = at / side;
-            const std::array<std::pair<i32, i32>, 4> neighbours{ { { x - 1, y }, { x + 1, y }, { x, y - 1 }, { x, y + 1 } } };
-            for (const auto& [nx, ny] : neighbours)
+        // with black: thin corridors would otherwise darken with distance. Nearest by steps
+        // along the axes, the lower class on a tie: each texel's key is its distance above
+        // its class, and the nearest of a row, then of its column, is the smallest key plus
+        // the steps to it.
+        constexpr u32 kStep = 1u << 8;
+        constexpr u32 kFar = 0x00FFFF00u | kTerrainOverlayNoData;
+        TArray<u32> keys;
+        keys.SetNumUninitialized(static_cast<i32>(resolution * resolution));
+        ParallelFor("TerrainOverlayRows", rows, kRows, [&](i32 row)
+                    {
+            const u8* covered = &classes[row * rows];
+            u32* key = &keys[row * rows];
+            u32 last = kFar;
+            for (i32 x = 0; x < rows; ++x)
+                key[x] = last = covered[x] != kTerrainOverlayNoData ? covered[x] : std::min(last + kStep, kFar);
+            for (i32 x = rows - 1; x-- > 0;)
+                key[x] = std::min(key[x], key[x + 1] + kStep); });
+        // Columns in blocks, each walked row by row.
+        constexpr i32 kColumns = 256;
+        ParallelFor("TerrainOverlayColumns", (rows + kColumns - 1) / kColumns, [&](i32 block)
+                    {
+            const i32 first = block * kColumns, count = std::min(kColumns, rows - first);
+            const auto relax = [&](i32 from, i32 to)
             {
-                if (nx < 0 || ny < 0 || nx >= side || ny >= side)
+                const u32* source = &keys[from * rows + first];
+                u32* target = &keys[to * rows + first];
+                for (i32 x = 0; x < count; ++x)
+                    target[x] = std::min(target[x], source[x] + kStep);
+            };
+            for (i32 y = 1; y < rows; ++y)
+                relax(y - 1, y);
+            for (i32 y = rows - 1; y-- > 0;)
+                relax(y + 1, y); });
+
+        ParallelFor("TerrainOverlayTexels", rows, kRows, [&](i32 row)
+                    {
+            const auto y = static_cast<u32>(row);
+            for (u32 x = 0; x < resolution; ++x)
+            {
+                const auto i = static_cast<i32>(y * resolution + x);
+                u8* texel = &image.Rgba[i * 4];
+                const u8 value = classes[i];
+                if (value == kTerrainOverlayNoData)
+                {
+                    const u8 source = static_cast<u8>(keys[i] & 0xFFu);
+                    const std::array<u8, 3> base = source != kTerrainOverlayNoData ? palette[source].Base : std::array<u8, 3>{};
+                    std::memcpy(texel, base.data(), 3);
+                    texel[3] = 0;
                     continue;
-                const i32 next = ny * side + nx;
-                if (source[next] != kTerrainOverlayNoData)
-                    continue;
-                source[next] = source[at];
-                const auto& base = palette[source[at]].Base;
-                std::memcpy(&image.Rgba[next * 4], base.data(), 3);
-                frontier.Add(next);
-            }
-        }
+                }
+
+                // A boundary texel: a different class (or uncovered terrain) within
+                // the outline width along either axis.
+                const bool boundary = settings.OutlineWidth > 0 && nearest[i] <= settings.OutlineWidth;
+                const Encoded& entry = palette[value];
+                const bool mark = IsMark(entry.Pattern, origin.x + x, origin.y + y, settings.PatternPeriod, settings.PatternWidth);
+                const std::array<u8, 3>& rgb = boundary ? outline : (mark ? entry.Mark : entry.Base);
+                std::memcpy(texel, rgb.data(), 3);
+                texel[3] = boundary ? outlineAlpha : (mark ? markAlpha : baseAlpha);
+            } });
         return image;
     }
 
@@ -523,6 +593,12 @@ namespace OloEngine
             reason = "the overlay's presentation settings are not finite and non-negative";
             return false;
         }
+        const auto& [low, high] = presentation.Region;
+        if (!(low.x >= 0.0f) || !(low.y >= 0.0f) || !(high.x <= 1.0f) || !(high.y <= 1.0f) || !(low.x < high.x) || !(low.y < high.y))
+        {
+            reason = "the overlay's region is not a rectangle inside the terrain";
+            return false;
+        }
         return OverlayHeightSpan(terrain, reason).has_value();
     }
 
@@ -569,14 +645,16 @@ namespace OloEngine
         }
 
         // The terrain spans local [0, size] in x and z, and its surface the height span in y.
-        // The decal box is centred on that and spans it, plus the margin in y.
+        // The decal box is centred on the region's part of that and spans it, plus the margin in y.
+        const glm::vec2 centre = extent * (presentation.Region.Min + presentation.Region.Max) * 0.5f;
+        const glm::vec2 size = extent * (presentation.Region.Max - presentation.Region.Min);
         auto& transform = overlay.GetComponent<TransformComponent>();
-        transform.Translation = glm::vec3(extent.x * 0.5f, (heights->x + heights->y) * 0.5f, extent.y * 0.5f);
+        transform.Translation = glm::vec3(centre.x, (heights->x + heights->y) * 0.5f, centre.y);
         transform.SetRotationEuler(glm::vec3(0.0f));
         transform.Scale = glm::vec3(1.0f);
         auto& decal = overlay.GetComponent<DecalComponent>();
         decal.m_AlbedoTexture = texture;
-        decal.m_Size = glm::vec3(extent.x, (heights->y - heights->x) + 2.0f * margin, extent.y);
+        decal.m_Size = glm::vec3(size.x, (heights->y - heights->x) + 2.0f * margin, size.y);
         decal.m_Color = glm::vec4(glm::vec3(presentation.Brightness), 1.0f);
         decal.m_FadeDistance = 0.0f;
         decal.m_NormalAngleThreshold = std::clamp(presentation.NormalThreshold, 0.0f, 1.0f);

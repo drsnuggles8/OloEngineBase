@@ -3,7 +3,9 @@
     blender -b --factory-startup --offline-mode --python preview.py -- <out.png> <a.gltf> [<b.gltf> ...]
 
 The parts are laid out side by side along X. The camera frames them from a three-quarter view
-under a low winter sun. This is for iterating on a generator; the engine's own captures are the
+under a low winter sun, or stands where `--shot=ex,ey,ez,tx,ty,tz,fov` says (engine space, metres,
+the form of a spec's CloseUps; repeat it for more pictures, written as <out>_1.png and on). `--slope=18` tilts the
+ground by that many degrees, falling towards +X, to check a foundation: the game levels nothing. This is for iterating on a generator; the engine's own captures are the
 evidence (KestrelArtCaptureEvidenceTest).
 """
 
@@ -16,15 +18,20 @@ from mathutils import Vector
 
 argv = sys.argv[sys.argv.index("--") + 1 :]
 out, files = Path(argv[0]).resolve(), [Path(p).resolve() for p in argv[1:]]
-elevation = 28.0
-azimuth = 35.0
-for flag in list(argv):
-    if flag.startswith("--elevation="):
-        elevation = float(flag.split("=", 1)[1])
-        files.remove(Path(flag).resolve())
-    if flag.startswith("--azimuth="):
-        azimuth = float(flag.split("=", 1)[1])
-        files.remove(Path(flag).resolve())
+elevation, azimuth, slope, shots = 28.0, 35.0, 0.0, []
+for flag in [a for a in argv[1:] if a.startswith("--")]:
+    files.remove(Path(flag).resolve())
+    key, value = flag[2:].split("=", 1)
+    if key == "elevation":
+        elevation = float(value)
+    elif key == "azimuth":
+        azimuth = float(value)
+    elif key == "slope":
+        slope = float(value)
+    elif key == "shot":
+        shots.append([float(v) for v in value.split(",")])
+
+CLEARANCE = 1.2  # metres between a hanging part and the snow below it
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -35,9 +42,17 @@ for path in files:
     bpy.ops.import_scene.gltf(filepath=str(path))
     new = [o for o in bpy.data.objects if o not in before and o.type == "MESH"]
     xs = [(o.matrix_world @ Vector(c)).x for o in new for c in o.bound_box]
+    zs = [(o.matrix_world @ Vector(c)).z for o in new for c in o.bound_box]
     width = max(xs) - min(xs)
+    hangs = max(zs) < 0.15  # its top is at its pivot (to 0.1 m); what stands is at least 0.2 m tall (ArtPipeline.yaml)
+    # Up from the pivot to where the part is clear of the ground, also where the slope rises under it.
+    lift = CLEARANCE - min(zs) + max(-math.tan(math.radians(slope)) * x for x in (min(xs), max(xs)))
     for o in new:
-        o.location.x += cursor - min(xs)
+        if len(files) > 1:
+            o.location.x += cursor - min(xs)
+            o.location.z -= math.tan(math.radians(slope)) * (cursor - min(xs))  # the model's pivot on the sloping ground, as the game does
+            if hangs:
+                o.location.z += lift  # on its rope, clear of the ground the others stand on
     bpy.context.view_layer.update()
     for o in new:
         for c in o.bound_box:
@@ -47,8 +62,10 @@ for path in files:
     cursor += width + 1.5
 
 # Snow ground, sky and a low sun.
-bpy.ops.mesh.primitive_plane_add(size=400, location=(0, 0, 0))
+# A hanging part on its own keeps its pivot, so a --shot fits it, and the ground goes below it.
+bpy.ops.mesh.primitive_plane_add(size=400, location=(0, 0, -lift if len(files) == 1 and hangs else 0))
 ground = bpy.context.object
+ground.rotation_euler = (0.0, math.radians(slope), 0.0)  # falls towards +X
 mat = bpy.data.materials.new("ground")
 mat.use_nodes = True
 mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.82, 0.85, 0.9, 1)
@@ -57,25 +74,47 @@ ground.data.materials.append(mat)
 world = bpy.data.worlds.new("sky")
 scene.world = world
 world.use_nodes = True
-world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.45, 0.6, 0.85, 1)
-world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.6
+sky = world.node_tree.nodes.new("ShaderNodeTexSky")
+sky.sun_disc = False
+sky.sun_elevation = math.radians(33)
+sky.altitude = 1200
+world.node_tree.links.new(sky.outputs["Color"], world.node_tree.nodes["Background"].inputs["Color"])
+world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.09
 bpy.ops.object.light_add(type="SUN", rotation=(math.radians(55), 0, math.radians(-40)))
 bpy.context.object.data.energy = 4.0
 bpy.context.object.data.angle = math.radians(1.5)
 
 centre = (lo + hi) / 2
-radius = (hi - lo).length / 2
 cam_data = bpy.data.cameras.new("cam")
 cam_data.lens = 50
 cam = bpy.data.objects.new("cam", cam_data)
 scene.collection.objects.link(cam)
-dist = radius / math.tan(math.radians(20)) * 1.05
 el, az = math.radians(elevation), math.radians(azimuth)
-cam.location = centre + Vector((math.sin(az) * math.cos(el), -math.cos(az) * math.cos(el), math.sin(el))) * dist
+back = Vector((math.sin(az) * math.cos(el), -math.cos(az) * math.cos(el), math.sin(el)))
+turn = back.to_track_quat("Z", "Y")
+# Far enough back that every corner is inside the picture, in width and in height.
+wide = math.tan(cam_data.angle_x / 2)
+high = wide * 900 / 1600
+corners = [turn.inverted() @ (Vector((x, y, z)) - centre) for x in (lo.x, hi.x) for y in (lo.y, hi.y) for z in (lo.z, hi.z)]
+dist = max(c.z + max(abs(c.x) / wide, abs(c.y) / high) for c in corners) * 1.05
+cam.location = centre + back * dist
 cam.rotation_euler = (centre - cam.location).to_track_quat("-Z", "Y").to_euler()
 scene.camera = cam
 scene.render.engine = "BLENDER_EEVEE"
-scene.render.resolution_x, scene.render.resolution_y = 1280, 720
-scene.render.filepath = str(out)
+scene.eevee.use_raytracing = True
+scene.eevee.taa_render_samples = 32
+scene.render.resolution_x, scene.render.resolution_y = 1600, 900
 scene.view_settings.view_transform = "AgX"
-bpy.ops.render.render(write_still=True)
+scene.view_settings.look = "AgX - Medium High Contrast"
+if not shots:
+    scene.render.filepath = str(out)
+    bpy.ops.render.render(write_still=True)
+for k, (ex, ey, ez, tx, ty, tz, fov) in enumerate(shots):
+    eye, target = Vector((ex, -ez, ey)), Vector((tx, -tz, ty))
+    cam.location = eye
+    cam.rotation_euler = (target - eye).to_track_quat("-Z", "Y").to_euler()
+    cam_data.sensor_fit = "VERTICAL"
+    cam_data.angle_y = math.radians(fov)
+    cam_data.clip_start = 0.02
+    scene.render.filepath = str(out if k == 0 else out.with_name(f"{out.stem}_{k}{out.suffix}"))
+    bpy.ops.render.render(write_still=True)

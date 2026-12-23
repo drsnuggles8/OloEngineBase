@@ -202,14 +202,18 @@ namespace OloEngine
     };
 
     // Whether `display` asks for another mode, size or refresh rate than the window has. The pure
-    // half of ApplyUserDisplaySettings.
-    [[nodiscard]] bool DisplaySettingsNeedModeSwitch(const UserDisplaySettings& display, const DisplayModeState& window);
+    // half of ApplyUserDisplaySettings. `applied` is what was applied last, if anything: a
+    // window the player has resized by hand since then keeps its size while the settings ask for
+    // the same one, so applying another setting never snaps it back (#2163).
+    [[nodiscard]] bool DisplaySettingsNeedModeSwitch(const UserDisplaySettings& display, const DisplayModeState& window,
+                                                     const std::optional<UserDisplaySettings>& applied = std::nullopt);
 
     // The engine-side effects of each section. The runtime calls them; tests call the pure parts.
     // Display: switches the window's mode (between frames only, see Window::SetDisplayMode) and
     // its vsync.
     // False (logged by the window) when the window could not switch; it keeps its mode then.
-    [[nodiscard]] bool ApplyUserDisplaySettings(Window& window, const UserDisplaySettings& display);
+    [[nodiscard]] bool ApplyUserDisplaySettings(Window& window, const UserDisplaySettings& display,
+                                                const std::optional<UserDisplaySettings>& applied = std::nullopt);
     // Audio: the engine's master volume.
     void ApplyUserAudioSettings(const UserAudioSettings& audio);
 } // namespace OloEngine

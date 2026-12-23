@@ -18,6 +18,9 @@
 //     boundaries, and stratus tops out below cumulus.
 //   - Ray/layer slab intersection: below / inside / above the layer, and
 //     numerical safety for horizontal rays.
+//   - The ground fade (#2151) is zero for a camera at or below the layer's base,
+//     rises without a jump, and has cleared the view before the clouds the
+//     camera climbs into can hide the ground.
 //   - The shared extinction scale renders a kilometre of full-density cloud
 //     effectively opaque (the "clouds are not translucent fog" contract).
 // =============================================================================
@@ -77,6 +80,13 @@ namespace OloEngine::Tests
             return beer * glm::mix(1.0f, powder, std::clamp(powderStrength, 0.0f, 2.0f) * 0.5f);
         }
 
+        // mirrors cloudGroundFade() with u_CloudSunColor.w = amount
+        constexpr f32 kCloudGroundFadeBand = 0.05f; // mirrors kCloudGroundFadeBand
+        f32 CloudGroundFade(f32 cameraWorldY, f32 bottom, f32 top, f32 amount)
+        {
+            return amount * SmoothStep(0.0f, kCloudGroundFadeBand, (cameraWorldY - bottom) / (top - bottom));
+        }
+
         // mirrors cloudLayerIntersect() with u_CloudLayer.xy = (bottom, top)
         glm::vec2 CloudLayerIntersect(const glm::vec3& rayOrigin, const glm::vec3& rayDir,
                                       f32 bottom, f32 top)
@@ -90,6 +100,41 @@ namespace OloEngine::Tests
             return { std::max(std::min(t0, t1), 0.0f), std::max(std::max(t0, t1), 0.0f) };
         }
     } // namespace
+
+    // ---------- Ground fade ----------
+
+    TEST(CloudDensityMath, GroundFadeLeavesAViewFromBelowTheLayerAlone)
+    {
+        for (const f32 y : { -100.0f, 0.0f, 1799.0f, 1800.0f })
+            EXPECT_EQ(CloudGroundFade(y, 1800.0f, 2900.0f, 1.0f), 0.0f) << "camera at " << y;
+        EXPECT_FLOAT_EQ(CloudGroundFade(1855.0f, 1800.0f, 2900.0f, 1.0f), 1.0f);
+        EXPECT_FLOAT_EQ(CloudGroundFade(17000.0f, 1800.0f, 2900.0f, 1.0f), 1.0f);
+        EXPECT_FLOAT_EQ(CloudGroundFade(17000.0f, 1800.0f, 2900.0f, 0.4f), 0.4f);
+        EXPECT_EQ(CloudGroundFade(17000.0f, 1800.0f, 2900.0f, 0.0f), 0.0f) << "off by default";
+    }
+
+    TEST(CloudDensityMath, GroundFadeKeepsTheGroundVisibleWhileTheCameraClimbsIn)
+    {
+        // The worst deck the field can make: full coverage and shape, the flat
+        // stratus profile, which is densest near its base, and KESTREL's heaviest
+        // weather (density 2 x its 0.75 snow preset). The camera looks down at 57
+        // degrees and only the clouds between the base and the camera are in view.
+        constexpr f32 kBottom = 1800.0f;
+        constexpr f32 kTop = 2900.0f;
+        constexpr f32 kDensity = 1.5f;
+        const f32 metresPerMetreDown = 1.0f / std::sin(1.0f);
+        f32 opticalDepth = 0.0f;
+        f32 last = 1.0f;
+        for (f32 y = kBottom; y < kBottom + 200.0f; y += 1.0f)
+        {
+            const f32 heightFrac = (y - kBottom) / (kTop - kBottom);
+            opticalDepth += kCloudExtinction * kDensity * CloudHeightGradient(heightFrac, 0.0f) * metresPerMetreDown;
+            const f32 visible = glm::mix(std::exp(-opticalDepth), 1.0f, CloudGroundFade(y, kBottom, kTop, 1.0f));
+            EXPECT_GT(visible, 0.75f) << "the ground is hidden " << (y - kBottom) << " m into the layer";
+            EXPECT_LT(std::abs(visible - last), 0.02f) << "a jump " << (y - kBottom) << " m into the layer";
+            last = visible;
+        }
+    }
 
     // ---------- Phase function ----------
 

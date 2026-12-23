@@ -73,6 +73,7 @@ namespace OloEngine
     struct CrowdVisibilityCounts;
     struct IKTargetComponent;
     struct TerrainComponent;
+    struct TerrainOverlayPresentation;
     class TerrainTile;
     struct SpringBoneComponent;
     struct NoiseAnimationComponent;
@@ -142,9 +143,10 @@ namespace OloEngine
         glm::vec4 m_Color{ 1.0f };
         bool m_RuntimeOwned = false;
         // SetTerrainOverlay: the uploaded overlay image (null hides it) and the
-        // presentation (normal threshold, height margin, brightness).
+        // presentation (normal threshold, height margin, brightness; the region's min and max).
         Ref<Texture2D> m_Texture;
         glm::vec3 m_OverlaySettings{ 0.0f };
+        glm::vec4 m_OverlayRegion{ 0.0f, 0.0f, 1.0f, 1.0f };
     };
 
     // Commands own independent string storage, scalar transform/ID fields and, for
@@ -163,7 +165,8 @@ namespace OloEngine
                                       TIsTriviallyRelocatable_V<decltype(ScenePendingEntityCommand::m_Color)> &&
                                       TIsTriviallyRelocatable_V<decltype(ScenePendingEntityCommand::m_RuntimeOwned)> &&
                                       TIsTriviallyRelocatable_V<decltype(ScenePendingEntityCommand::m_Texture)> &&
-                                      TIsTriviallyRelocatable_V<decltype(ScenePendingEntityCommand::m_OverlaySettings)>;
+                                      TIsTriviallyRelocatable_V<decltype(ScenePendingEntityCommand::m_OverlaySettings)> &&
+                                      TIsTriviallyRelocatable_V<decltype(ScenePendingEntityCommand::m_OverlayRegion)>;
     };
 
     // Marks an entity that a runtime system builds and rebuilds by itself: the
@@ -271,9 +274,8 @@ namespace OloEngine
         // Game-thread request to show `texture` as the terrain data overlay on the
         // terrain `terrainID`, or to hide it (null texture), at the next drain
         // (TerrainDataOverlay.h). The overlay entity is a structural change, so a
-        // script never makes it inline. `settings` is (normal threshold, height
-        // margin, brightness).
-        void ScriptSetTerrainOverlay(UUID terrainID, Ref<Texture2D> texture, const glm::vec3& settings);
+        // script never makes it inline.
+        void ScriptSetTerrainOverlay(UUID terrainID, Ref<Texture2D> texture, const TerrainOverlayPresentation& presentation);
 
         // Apply every queued command, in request order. Safe to call with an
         // empty queue (the common case — one cheap flag read). Re-entrant calls

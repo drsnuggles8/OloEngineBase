@@ -51,6 +51,7 @@ The latest owner-approved dispositions supersede older conflicting proposals. Th
 - [Steam distribution, feedback and privacy](validation/steam-and-feedback.md)
 - [Integrated checkpoints and roadmap reconciliation](validation/production-checkpoints.md)
 - [Scenario catalogue](content/scenario-catalogue.md) — candidate scenarios.
+- [Asset catalogue](content/asset-catalogue.md) and [asset quality standard](content/asset-quality-standard.md) — what the slice needs through about 1965, how good it has to be, and the three reference assets (#2147, proposed); [reference photographs](content/reference/NOTICE.md).
 - [Gameplay feature acceptance template](validation/acceptance-template.md) — the design-acceptance block for gameplay plans and PRs.
 
 ## Archive
