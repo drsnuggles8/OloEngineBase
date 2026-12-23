@@ -55,21 +55,34 @@ on:
   #    docs/agent-rules/shader-pack-bake.md so it is not rediscovered as a bug.
   pull_request:
     types: [opened, synchronize, reopened]
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
-      - 'LICENSE'
-      # Agent tooling and lint/VCS config — none of it is compiled or analysed, so a
-      # change here cannot alter the build or the scan. Without these, a docs-only PR
-      # that also touches a slash command or a lint config pays the full ~137 min
-      # Windows build / ~201 min SonarCloud scan for nothing (PR #788 did exactly that).
-      - '.claude/**'
-      - '.markdownlint-cli2.jsonc'
-      - '.gitignore'
+    # EVERYTHING EXCEPT WHAT NO BUILD OR TEST READS (#2213): docs, agent and editor
+    # configuration, other workflows, and the unit tests of our own scripts. The last
+    # matching pattern wins. The same list stands in every workflow that builds the engine;
+    # scripts/test_ci_path_filters.py fails when they differ. Leave a path out of the
+    # exclusions when in doubt: a build too many costs time, one too few hides a failure.
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**/*.md'
+      - '!LICENSE'
+      - '!.claude/**'
+      - '!.agents/**'
+      - '!.codex/**'
+      - '!.vscode/**'
+      - '!.sonarlint/**'
+      - '!.coderabbit.yaml'
+      - '!.markdownlint-cli2.jsonc'
+      - '!.mcp.json'
+      - '!.pre-commit-config.yaml'
+      - '!.gitignore'
+      - '!scripts/test_*.py'
+      - '!.github/**'
+      - '.github/actions/**'
+      - '.github/workflows/Windows.yml'
 
   # THE CACHE WARM (#1084). Build only: `tests`, `tests-verify` and every artifact
-  # step below are gated off on `github.event_name != 'push'`. Same paths-ignore as
-  # the PR trigger, because a docs-only merge changes no object and needs no warm.
+  # step below are gated off on `github.event_name != 'push'`. Same paths as the PR
+  # trigger, because a docs-only merge changes no object and needs no warm.
   #
   # IT HAS TO BE THE DEFAULT BRANCH. An `actions/cache` entry written on a PR ref is
   # readable by that one pull request, so a warm banked anywhere else is invisible to
@@ -83,13 +96,25 @@ on:
   # 01:53. The tests still do not re-run; that half of the trade stands.
   push:
     branches: [master]
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
-      - 'LICENSE'
-      - '.claude/**'
-      - '.markdownlint-cli2.jsonc'
-      - '.gitignore'
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**/*.md'
+      - '!LICENSE'
+      - '!.claude/**'
+      - '!.agents/**'
+      - '!.codex/**'
+      - '!.vscode/**'
+      - '!.sonarlint/**'
+      - '!.coderabbit.yaml'
+      - '!.markdownlint-cli2.jsonc'
+      - '!.mcp.json'
+      - '!.pre-commit-config.yaml'
+      - '!.gitignore'
+      - '!scripts/test_*.py'
+      - '!.github/**'
+      - '.github/actions/**'
+      - '.github/workflows/Windows.yml'
 
   schedule:
     - cron: '53 1 * * *' # nightly 01:53 UTC — off the on-the-hour surge, and clear

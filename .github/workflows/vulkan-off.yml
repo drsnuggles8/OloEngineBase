@@ -55,6 +55,30 @@ name: Vulkan OFF (GL-only build)
 on:
   push:
     branches: [master]
+    # EVERYTHING EXCEPT WHAT NO BUILD OR TEST READS (#2213): docs, agent and editor
+    # configuration, other workflows, and the unit tests of our own scripts. The last
+    # matching pattern wins. The same list stands in every workflow that builds the engine;
+    # scripts/test_ci_path_filters.py fails when they differ. Leave a path out of the
+    # exclusions when in doubt: a build too many costs time, one too few hides a failure.
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**/*.md'
+      - '!LICENSE'
+      - '!.claude/**'
+      - '!.agents/**'
+      - '!.codex/**'
+      - '!.vscode/**'
+      - '!.sonarlint/**'
+      - '!.coderabbit.yaml'
+      - '!.markdownlint-cli2.jsonc'
+      - '!.mcp.json'
+      - '!.pre-commit-config.yaml'
+      - '!.gitignore'
+      - '!scripts/test_*.py'
+      - '!.github/**'
+      - '.github/actions/**'
+      - '.github/workflows/vulkan-off.yml'
   pull_request:
     paths:
       - '.github/workflows/vulkan-off.yml'

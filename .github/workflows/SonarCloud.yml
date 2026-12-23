@@ -2,17 +2,30 @@ name: SonarCloud Scan
 on:
   push:
     branches: [ master ]
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
-      - 'LICENSE'
-      # Agent tooling and lint/VCS config — none of it is compiled or analysed, so a
-      # change here cannot alter the build or the scan. Without these, a docs-only PR
-      # that also touches a slash command or a lint config pays the full ~137 min
-      # Windows build / ~201 min SonarCloud scan for nothing (PR #788 did exactly that).
-      - '.claude/**'
-      - '.markdownlint-cli2.jsonc'
-      - '.gitignore'
+    # EVERYTHING EXCEPT WHAT NO BUILD OR TEST READS (#2213): docs, agent and editor
+    # configuration, other workflows, and the unit tests of our own scripts. The last
+    # matching pattern wins. The same list stands in every workflow that builds the engine;
+    # scripts/test_ci_path_filters.py fails when they differ. Leave a path out of the
+    # exclusions when in doubt: a build too many costs time, one too few hides a failure.
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**/*.md'
+      - '!LICENSE'
+      - '!.claude/**'
+      - '!.agents/**'
+      - '!.codex/**'
+      - '!.vscode/**'
+      - '!.sonarlint/**'
+      - '!.coderabbit.yaml'
+      - '!.markdownlint-cli2.jsonc'
+      - '!.mcp.json'
+      - '!.pre-commit-config.yaml'
+      - '!.gitignore'
+      - '!scripts/test_*.py'
+      - '!.github/**'
+      - '.github/actions/**'
+      - '.github/workflows/SonarCloud.yml'
 
   # NO `pull_request` -- deliberately (#1009 item F). This scan ran on every PR at a
   # ~131 min median and was CANCELLED on 14 of 26 of them, so most of that time

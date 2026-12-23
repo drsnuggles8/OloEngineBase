@@ -53,10 +53,31 @@ on:
   # `cancel-in-progress` expression below guarantees by excluding non-PR events.
   pull_request:
     types: [opened, synchronize, reopened]
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
-      - 'LICENSE'
+    # EVERYTHING EXCEPT WHAT NO BUILD OR TEST READS (#2213): docs, agent and editor
+    # configuration, other workflows, and the unit tests of our own scripts. The last
+    # matching pattern wins. The same list stands in every workflow that builds the engine;
+    # scripts/test_ci_path_filters.py fails when they differ. Leave a path out of the
+    # exclusions when in doubt: a build too many costs time, one too few hides a failure.
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**/*.md'
+      - '!LICENSE'
+      - '!.claude/**'
+      - '!.agents/**'
+      - '!.codex/**'
+      - '!.vscode/**'
+      - '!.sonarlint/**'
+      - '!.coderabbit.yaml'
+      - '!.markdownlint-cli2.jsonc'
+      - '!.mcp.json'
+      - '!.pre-commit-config.yaml'
+      - '!.gitignore'
+      - '!scripts/test_*.py'
+      - '!.github/**'
+      - '.github/actions/**'
+      - '.github/workflows/asan.yml'
+      - '.github/sanitizer-suppressions/**'
 
   # THE CACHE WARM (#1084) -- `asan-windows` only; every other job below is gated off
   # on `github.event_name != 'push'`. It has to be the DEFAULT BRANCH: an
@@ -64,10 +85,26 @@ on:
   # so a warm banked anywhere else is invisible to every other branch.
   push:
     branches: [master]
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
-      - 'LICENSE'
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**/*.md'
+      - '!LICENSE'
+      - '!.claude/**'
+      - '!.agents/**'
+      - '!.codex/**'
+      - '!.vscode/**'
+      - '!.sonarlint/**'
+      - '!.coderabbit.yaml'
+      - '!.markdownlint-cli2.jsonc'
+      - '!.mcp.json'
+      - '!.pre-commit-config.yaml'
+      - '!.gitignore'
+      - '!scripts/test_*.py'
+      - '!.github/**'
+      - '.github/actions/**'
+      - '.github/workflows/asan.yml'
+      - '.github/sanitizer-suppressions/**'
 
   schedule:
     - cron: '23 1 * * *' # nightly 01:23 UTC — off the on-the-hour surge, and clear
