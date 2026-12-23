@@ -572,7 +572,7 @@
   {
    "bufferView": 28,
    "componentType": 5126,
-   "count": 11430,
+   "count": 11432,
    "max": [
     5.116119384765625,
     3.5125272274017334,
@@ -588,13 +588,13 @@
   {
    "bufferView": 29,
    "componentType": 5126,
-   "count": 11430,
+   "count": 11432,
    "type": "VEC3"
   },
   {
    "bufferView": 30,
    "componentType": 5126,
-   "count": 11430,
+   "count": 11432,
    "type": "VEC2"
   },
   {
@@ -809,56 +809,56 @@
   },
   {
    "buffer": 0,
-   "byteLength": 137160,
+   "byteLength": 137184,
    "byteOffset": 1361420,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 137160,
-   "byteOffset": 1498580,
+   "byteLength": 137184,
+   "byteOffset": 1498604,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 91440,
-   "byteOffset": 1635740,
+   "byteLength": 91456,
+   "byteOffset": 1635788,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 94272,
-   "byteOffset": 1727180,
+   "byteOffset": 1727244,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 5040,
-   "byteOffset": 1821452,
+   "byteOffset": 1821516,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 5040,
-   "byteOffset": 1826492,
+   "byteOffset": 1826556,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 3360,
-   "byteOffset": 1831532,
+   "byteOffset": 1831596,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 1260,
-   "byteOffset": 1834892,
+   "byteOffset": 1834956,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 1836152,
+   "byteLength": 1836216,
    "uri": "SingleChairTopStationSnow.bin"
   }
  ],

@@ -261,10 +261,10 @@
   {
    "bufferView": 12,
    "componentType": 5126,
-   "count": 1713,
+   "count": 1676,
    "max": [
     0.871999979019165,
-    0.10173358023166656,
+    0.08257374167442322,
     0.9319999814033508
    ],
    "min": [
@@ -277,13 +277,13 @@
   {
    "bufferView": 13,
    "componentType": 5126,
-   "count": 1713,
+   "count": 1676,
    "type": "VEC3"
   },
   {
    "bufferView": 14,
    "componentType": 5126,
-   "count": 1713,
+   "count": 1676,
    "type": "VEC2"
   },
   {
@@ -368,32 +368,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 20556,
+   "byteLength": 20112,
    "byteOffset": 557460,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 20556,
-   "byteOffset": 578016,
+   "byteLength": 20112,
+   "byteOffset": 577572,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 13704,
-   "byteOffset": 598572,
+   "byteLength": 13408,
+   "byteOffset": 597684,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 16380,
-   "byteOffset": 612276,
+   "byteOffset": 611092,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 628656,
+   "byteLength": 627472,
    "uri": "SnowGunIced.bin"
   }
  ],

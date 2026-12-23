@@ -135,7 +135,7 @@
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 550,
+   "count": 536,
    "max": [
     0.6759999990463257,
     2.735478401184082,
@@ -151,13 +151,13 @@
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 550,
+   "count": 536,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 550,
+   "count": 536,
    "type": "VEC2"
   },
   {
@@ -194,32 +194,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 6600,
+   "byteLength": 6432,
    "byteOffset": 2484,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 6600,
-   "byteOffset": 9084,
+   "byteLength": 6432,
+   "byteOffset": 8916,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 4400,
-   "byteOffset": 15684,
+   "byteLength": 4288,
+   "byteOffset": 15348,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 4872,
-   "byteOffset": 20084,
+   "byteOffset": 19636,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 24956,
+   "byteLength": 24508,
    "uri": "SignpostPoleSnow.bin"
   }
  ],

@@ -135,7 +135,7 @@
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 762,
+   "count": 744,
    "max": [
     0.7540000081062317,
     0.6435999870300293,
@@ -151,13 +151,13 @@
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 762,
+   "count": 744,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 762,
+   "count": 744,
    "type": "VEC2"
   },
   {
@@ -194,32 +194,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 9144,
+   "byteLength": 8928,
    "byteOffset": 38924,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 9144,
-   "byteOffset": 48068,
+   "byteLength": 8928,
+   "byteOffset": 47852,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 6096,
-   "byteOffset": 57212,
+   "byteLength": 5952,
+   "byteOffset": 56780,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 7224,
-   "byteOffset": 63308,
+   "byteOffset": 62732,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 70532,
+   "byteLength": 69956,
    "uri": "ChoppingBlockSnow.bin"
   }
  ],

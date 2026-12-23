@@ -135,7 +135,7 @@
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 551,
+   "count": 546,
    "max": [
     0.5460000038146973,
     3.5961761474609375,
@@ -151,13 +151,13 @@
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 551,
+   "count": 546,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 551,
+   "count": 546,
    "type": "VEC2"
   },
   {
@@ -194,32 +194,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 6612,
+   "byteLength": 6552,
    "byteOffset": 59228,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 6612,
-   "byteOffset": 65840,
+   "byteLength": 6552,
+   "byteOffset": 65780,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 4408,
-   "byteOffset": 72452,
+   "byteLength": 4368,
+   "byteOffset": 72332,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 4872,
-   "byteOffset": 76860,
+   "byteOffset": 76700,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 81732,
+   "byteLength": 81572,
    "uri": "AvalancheFlagSnow.bin"
   }
  ],

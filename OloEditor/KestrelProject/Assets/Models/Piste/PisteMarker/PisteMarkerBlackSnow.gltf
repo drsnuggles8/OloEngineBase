@@ -204,7 +204,7 @@
   {
    "bufferView": 8,
    "componentType": 5126,
-   "count": 590,
+   "count": 582,
    "max": [
     0.38999998569488525,
     2.160783529281616,
@@ -220,13 +220,13 @@
   {
    "bufferView": 9,
    "componentType": 5126,
-   "count": 590,
+   "count": 582,
    "type": "VEC3"
   },
   {
    "bufferView": 10,
    "componentType": 5126,
-   "count": 590,
+   "count": 582,
    "type": "VEC2"
   },
   {
@@ -287,32 +287,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 7080,
+   "byteLength": 6984,
    "byteOffset": 21736,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 7080,
-   "byteOffset": 28816,
+   "byteLength": 6984,
+   "byteOffset": 28720,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 4720,
-   "byteOffset": 35896,
+   "byteLength": 4656,
+   "byteOffset": 35704,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 5208,
-   "byteOffset": 40616,
+   "byteOffset": 40360,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 45824,
+   "byteLength": 45568,
    "uri": "PisteMarkerBlackSnow.bin"
   }
  ],

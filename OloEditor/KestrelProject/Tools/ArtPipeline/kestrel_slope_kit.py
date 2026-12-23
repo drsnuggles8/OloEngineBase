@@ -357,10 +357,11 @@ def snow_gable(b: Builder, x0: float, x1: float, z: float, half: float, ridge: f
 
 def snow_mound(b: Builder, x: float, z: float, rx: float, rz: float, height: float, seed: float, below: float = PROP_FOUNDATION, rings: int = 11, sides: int = 26, reach: float = 1.30, hollow: float = 0.45):
     """What the wind leaves round something's foot: a low drift, higher on its lee side, a hollow at the wood, an uneven rim that runs
-    out almost flat. Past the rim it bends down below the pivot's ground, so it meets a slope as well as level snow."""
-    heap = 0.80  # of the radius; the rest is skirt
+    out almost flat. Past the rim it goes on falling below the pivot's ground, about as steep as a black run: level snow hides that part, and on a slope
+    the drift lies on the hill instead of standing out of it like a saucer."""
+    heap = 0.60  # of the radius; the rest is skirt
     rows = [0.0, *[heap * ((k + 1) / (rings - 3)) ** 0.90 for k in range(rings - 3)], *[heap + (1 - heap) * share for share, _ in SKIRT], 1.0]
-    sunk = [0.0] * (rings - 3) + [RIM, *[depth for _, depth in SKIRT], below]
+    sunk = [0.0] * (rings - 3) + [RIM, *[RIM + share * (1 - heap) * reach * (rx + rz) / 2 * 0.46 for share, _ in SKIRT], below]
     lee = math.tau * (0.5 + 0.5 * wild(x * 1.3, z * 1.7, 3.0 + seed))
 
     def reach_at(a: float) -> float:

@@ -204,7 +204,7 @@
   {
    "bufferView": 8,
    "componentType": 5126,
-   "count": 2151,
+   "count": 2144,
    "max": [
     1.4780000448226929,
     9.350382804870605,
@@ -220,13 +220,13 @@
   {
    "bufferView": 9,
    "componentType": 5126,
-   "count": 2151,
+   "count": 2144,
    "type": "VEC3"
   },
   {
    "bufferView": 10,
    "componentType": 5126,
-   "count": 2151,
+   "count": 2144,
    "type": "VEC2"
   },
   {
@@ -287,32 +287,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 25812,
+   "byteLength": 25728,
    "byteOffset": 290556,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 25812,
-   "byteOffset": 316368,
+   "byteLength": 25728,
+   "byteOffset": 316284,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 17208,
-   "byteOffset": 342180,
+   "byteLength": 17152,
+   "byteOffset": 342012,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 16176,
-   "byteOffset": 359388,
+   "byteOffset": 359164,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 375564,
+   "byteLength": 375340,
    "uri": "FloodlightMastSnow.bin"
   }
  ],

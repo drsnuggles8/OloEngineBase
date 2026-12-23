@@ -367,35 +367,41 @@ def glazed(b: art.Builder):
 
     def rim(du: float, dv: float, x: float, y: float, seed: float) -> float:
         """How much sits at `du`, `dv` metres from a pane's nearest sides."""
-        corner = math.exp(-(du + dv) / 0.085)
-        edge = math.exp(-min(du, dv) / 0.022)
-        ragged = 0.55 * wild(x * 9, y * 9, seed) + 0.32 * wild(x * 26, y * 24, seed + 1)
-        return 0.90 * corner + 0.42 * edge + 0.55 * ragged - 0.30
+        ragged = 0.55 * wild(x * 9, y * 9, seed) + 0.40 * wild(x * 28, y * 26, seed + 1)
+        return math.exp(-(du + dv) / 0.100) + 0.40 * math.exp(-min(du, dv) / 0.020) + 0.42 * ragged
 
+    y0, y1 = sill + 0.035, head - 0.035
     for side in (-1, 1):
         x0, x1 = (-half + 0.075, -0.030) if side < 0 else (0.030, half - 0.075)
-        y0, y1 = sill + 0.035, head - 0.035
         hub = (x0 + (x1 - x0) * 0.62, y1 + 0.030)
+        place = lambda off, x0=x0, x1=x1: lambda u, v: (x0 + (x1 - x0) * u, y0 + (y1 - y0) * v, front_at(y0 + (y1 - y0) * v) - 0.030 + off)  # noqa: E731
 
-        def screen(u: float, v: float, x0=x0, x1=x1, hub=hub, side=side) -> float:
-            x, y = x0 + (x1 - x0) * u, y0 + (y1 - y0) * v
+        def swept(x: float, y: float, hub=hub, side=side) -> float:
+            """Above 0 inside the fan the blade leaves, its edge a little shaky."""
             r, a = math.hypot(x - hub[0], y - hub[1]), math.degrees(math.atan2(x - hub[0], hub[1] - y))
-            shaky = 0.010 * wild(a / 9, side, 3.0)
-            wiped = min((r - 0.125 + shaky) / 0.02, (0.425 + shaky - r) / 0.02, (a + 62) / 5, (46 - a) / 5)  # the fan its blade leaves
-            left = rim(min(x - x0, x1 - x), min(y - y0, y1 - y), x, y, 5.0 + side)
-            film = 0.16 + 0.75 * wild(x * 5, y * 4, 9.0 + side) + 0.35 * wild(x * 19, y * 15, 10.0)  # what the blade never reaches is dull with salt
-            return min(max(left, film - 0.10), 0.35 - wiped)
+            shaky = 0.006 * wild(a / 7, side, 3.0)
+            return min((r - 0.120 + shaky) / 0.10, (0.430 + shaky - r) / 0.10, (a + 60) / 25, (44 - a) / 25)
 
-        mk = machine.frost
-        mk(b, lambda u, v, x0=x0, x1=x1: (x0 + (x1 - x0) * u, y0 + (y1 - y0) * v, front_at(y0 + (y1 - y0) * v) - 0.0288), screen, 20, 15, (0, 0.17, 1))
-        z0, z1 = -0.300, front - 0.095  # the door's pane
+        def screen(least: float, x0=x0, x1=x1, side=side):
+            def cover(u: float, v: float) -> float:
+                x, y = x0 + (x1 - x0) * u, y0 + (y1 - y0) * v
+                sits = rim(min(x - x0, x1 - x), min(y - y0, y1 - y), x, y, 5.0 + side) - least
+                return min(sits, -swept(x, y)) if least < 0.60 else sits
+            return cover
 
-        def door(u: float, v: float, side=side) -> float:
-            z, y = z0 + (z1 - z0) * u, y0 + (y1 - y0) * v
-            rubbed = 1 - (math.hypot((z - 0.06) / 0.16, (y - 1.72) / 0.13))
-            return rim(min(z - z0, z1 - z), min(y - y0, y1 - y), z, y, 15.0 + side) - max(0.0, rubbed) * 2
+        for off, least, nu, nv in ((0.0010, -1.0, 18, 13), (0.0018, 0.42, 16, 12), (0.0026, 0.78, 14, 10)):  # salt wherever the blade does not reach; frost; ice in the corners
+            machine.frost(b, place(off), screen(least), nu, nv, (0, 0.17, 1))
+        z0, z1 = -0.300, front - 0.095  # the door's pane, rubbed clear by a sleeve
 
-        mk(b, lambda u, v, side=side: (side * (half - 0.0188), y0 + (y1 - y0) * v, z0 + (z1 - z0) * u), door, 13, 11, (side, 0, 0))
+        def door(least: float, side=side):
+            def cover(u: float, v: float) -> float:
+                z, y = z0 + (z1 - z0) * u, y0 + (y1 - y0) * v
+                rubbed = max(0.0, 1.15 - math.hypot((z - 0.06) / 0.20, (y - 1.70) / 0.17))
+                return rim(min(z - z0, z1 - z), min(y - y0, y1 - y), z, y, 15.0 + side) - least - 1.5 * rubbed
+            return cover
+
+        for off, least in ((0.0010, 0.26), (0.0018, 0.70)):
+            machine.frost(b, lambda u, v, side=side, off=off: (side * (half - 0.020 + off), y0 + (y1 - y0) * v, z0 + (z1 - z0) * u), door(least), 12, 10, (side, 0, 0))
 
 
 def at_work(b: art.Builder):
@@ -426,7 +432,7 @@ def at_work(b: art.Builder):
                     crumb = 1 + 0.35 * wild(x_ * 30, s_ * 28, 5.0)
                     return (0.034 * math.sqrt(back) * crumb if back > 0 else -0.004) - 0.0045 - 0.014 * c**6
 
-                slope.snow_field(b, belt, packed, 8, 7, sink=0.003, material="SnowWorked")
+                slope.snow_field(b, belt, packed, 7, 6, sink=0.003, material="SnowWorked")
         for zc in (-1.21, -0.655, -0.01, 0.635):  # lumps that rode down on the belt and sit wedged between the wheels
             for k in range(5):
                 r = 0.016 + 0.034 * (0.5 + 0.9 * wild(zc * 7 + k * 1.7, side * 3.0, 9.0)) * (1.0 if k % 2 else 0.6)

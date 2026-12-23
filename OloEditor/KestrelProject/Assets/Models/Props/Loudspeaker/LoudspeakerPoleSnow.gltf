@@ -204,7 +204,7 @@
   {
    "bufferView": 8,
    "componentType": 5126,
-   "count": 902,
+   "count": 907,
    "max": [
     0.7799999713897705,
     4.810887336730957,
@@ -220,13 +220,13 @@
   {
    "bufferView": 9,
    "componentType": 5126,
-   "count": 902,
+   "count": 907,
    "type": "VEC3"
   },
   {
    "bufferView": 10,
    "componentType": 5126,
-   "count": 902,
+   "count": 907,
    "type": "VEC2"
   },
   {
@@ -287,32 +287,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 10824,
+   "byteLength": 10884,
    "byteOffset": 109080,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 10824,
-   "byteOffset": 119904,
+   "byteLength": 10884,
+   "byteOffset": 119964,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 7216,
-   "byteOffset": 130728,
+   "byteLength": 7256,
+   "byteOffset": 130848,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 6696,
-   "byteOffset": 137944,
+   "byteOffset": 138104,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 144640,
+   "byteLength": 144800,
    "uri": "LoudspeakerPoleSnow.bin"
   }
  ],

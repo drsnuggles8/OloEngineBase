@@ -135,7 +135,7 @@
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 1970,
+   "count": 1951,
    "max": [
     1.6852400302886963,
     1.0909054279327393,
@@ -151,13 +151,13 @@
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 1970,
+   "count": 1951,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 1970,
+   "count": 1951,
    "type": "VEC2"
   },
   {
@@ -194,32 +194,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 23640,
+   "byteLength": 23412,
    "byteOffset": 24432,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 23640,
-   "byteOffset": 48072,
+   "byteLength": 23412,
+   "byteOffset": 47844,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 15760,
-   "byteOffset": 71712,
+   "byteLength": 15608,
+   "byteOffset": 71256,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 15780,
-   "byteOffset": 87472,
+   "byteOffset": 86864,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 103252,
+   "byteLength": 102644,
    "uri": "QueueRailSnow.bin"
   }
  ],

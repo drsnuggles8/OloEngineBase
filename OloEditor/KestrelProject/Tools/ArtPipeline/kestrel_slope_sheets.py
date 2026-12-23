@@ -440,6 +440,16 @@ def disc(rng, sheet: Sheet, band: str, color, mark: str) -> None:
     sheet.put(band, weather(s, rng, 0.35, 0.6))
 
 
+def weathered_dull(sheet: Sheet, bands) -> None:
+    """Paint and enamel that have stood in sun and driven snow: dull enough that a low sun does not wipe out what is written on them."""
+    f = sheet.surface.shape[0] / SHEET
+    for name in bands:
+        band = TRIMS[sheet.name][name]
+        x0, x1 = band.cell or (0, SHEET)
+        part = np.s_[round(band.y0 * f):round(band.y1 * f), round(x0 * f):round(x1 * f)]
+        sheet.surface.rough[part] = 1 - 0.72 * (1 - sheet.surface.rough[part])
+
+
 def trim_signs(rng) -> Surface:
     sheet = Sheet("TrimSigns", rng)
     lift_board(rng, sheet, "schlepplift", "SCHLEPPLIFT")
@@ -518,6 +528,7 @@ def trim_signs(rng) -> Surface:
 
     paint(s, [(shapes(h, w, dial), INK)], None, 0.00003)
     sheet.put("gauge", s)
+    weathered_dull(sheet, [n for n in TRIMS["TrimSigns"] if n not in ("gauge", "clock", "discBack")])
     return sheet.surface
 
 
@@ -718,6 +729,7 @@ def trim_boards(rng) -> Surface:
         arrow_board(rng, sheet, band, color, "", 1, field=0.0 if color is CREAM else FINGER_FIELD)
     for band, color in (("discBlue", BLUE), ("discRed", RED), ("discBlack", BLACK)):
         disc(rng, sheet, band, color, "")
+    weathered_dull(sheet, [n for n in TRIMS["TrimBoards"] if n.startswith(("arrow", "disc"))])
     return sheet.surface
 
 

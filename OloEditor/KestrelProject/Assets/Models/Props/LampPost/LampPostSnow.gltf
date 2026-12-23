@@ -204,7 +204,7 @@
   {
    "bufferView": 8,
    "componentType": 5126,
-   "count": 787,
+   "count": 789,
    "max": [
     0.8059999942779541,
     4.384183406829834,
@@ -220,13 +220,13 @@
   {
    "bufferView": 9,
    "componentType": 5126,
-   "count": 787,
+   "count": 789,
    "type": "VEC3"
   },
   {
    "bufferView": 10,
    "componentType": 5126,
-   "count": 787,
+   "count": 789,
    "type": "VEC2"
   },
   {
@@ -287,32 +287,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 9444,
+   "byteLength": 9468,
    "byteOffset": 181768,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 9444,
-   "byteOffset": 191212,
+   "byteLength": 9468,
+   "byteOffset": 191236,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 6296,
-   "byteOffset": 200656,
+   "byteLength": 6312,
+   "byteOffset": 200704,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 6396,
-   "byteOffset": 206952,
+   "byteOffset": 207016,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 213348,
+   "byteLength": 213412,
    "uri": "LampPostSnow.bin"
   }
  ],

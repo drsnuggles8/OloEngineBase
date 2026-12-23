@@ -18,7 +18,7 @@ GREY, ZINC, STEEL, RUBBER, RED, WOOD = lift.GREY, lift.ZINC, lift.STEEL, lift.RU
 BRASS, IRON = "TrimLift:brass", "TrimLift:black"
 CANVAS = "TrimLift:concrete"  # the woven jacket of a water hose, bleached grey
 HOSE = 0.031  # a hose's radius
-ALPHA = {"CarGlass": 0.34, "PaneFrost": 0.62}  # what one looks through
+ALPHA = {"CarGlass": 0.34, "PaneFrost": 0.13}  # what one looks through
 
 
 def _see_through(bind):
@@ -59,7 +59,8 @@ def headlamp(b: Builder, at, facing=(0, 0, 1), radius: float = 0.092, bowl: str 
 
 def frost(b: Builder, place, cover, nu: int, nv: int, facing, material: str = "PaneFrost"):
     """A film on a pane: `place(u, v)` is a point just outside the glass, `cover(u, v)` is above 0 where frost or salt sits. Its outline is cut along
-    cover = 0 inside every cell, because one looks through a pane and would see a sheet that merely dips behind it."""
+    cover = 0 inside every cell, because one looks through a pane and would see a sheet that merely dips behind it. One layer is a faint veil; lay several,
+    each smaller than the one before, where it should thicken."""
     from kestrel_art import from_blender, to_blender
 
     value = {(i, j): cover(i / nu, j / nv) for i in range(nu + 1) for j in range(nv + 1)}
