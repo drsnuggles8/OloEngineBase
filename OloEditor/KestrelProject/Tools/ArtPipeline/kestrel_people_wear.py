@@ -777,11 +777,11 @@ def mirrored(g: Garment) -> Garment:
 
 # --- the head -----------------------------------------------------------------------------------------------------
 def whole_regions(centre: np.ndarray, faces: np.ndarray, seen: np.ndarray, mesh) -> np.ndarray:
-    """Tidies what is left out of a face: alike on both sides, and only behind the lips and the lids, never a patch of skin."""
+    """Tidies what is left out of a face: alike on both sides, and only behind the lips, never a patch of skin."""
     far = np.linalg.norm(centre[:, None] - centre[None] * [-1, 1, 1], axis=2)
     seen = seen | seen[far.argmin(1)]
     middle = lambda *parts: np.mean([mesh.points[np.unique(mesh.quads[mesh.parts[p]])].mean(0) for p in parts], 0)  # noqa: E731
-    places = [(middle("upper-teeth", "lower-teeth"), 0.040), (middle("l-eye"), 0.020), (middle("r-eye"), 0.020)]
+    places = [(middle("upper-teeth", "lower-teeth"), 0.040)]  # not the lids: a face behind them that is seen after all leaves a hole
     owner = {}
     for i in np.nonzero(~seen)[0].tolist():
         for k in range(4):
@@ -974,7 +974,7 @@ def hairdo(model: Model, length: float = 0.55, volume: float = 0.020, wave: floa
     full = soft_step(0.0, 1.0, edge / rise) ** 0.7
     height = np.sin(polar)
     crown = soft_step(0.2, 0.9, height)
-    thick = volume * full * ((1 - 0.25 * crown) * under ** np.where(height > 0.25, 1.0, 0.3) + 0.65 * soft_step(0.15, -0.6, height))
+    thick = volume * full * ((1 - 0.25 * crown) * under ** np.where(height > 0.25, 1.0, 0.3) + 0.22 * soft_step(0.15, -0.6, height))
     # Waves run across the strands; the parting is a groove from the brow to the crown.
     run = polar * 6.4 + 0.55 * np.sin(2 * azimuth + seed) + 0.35 * np.sin(5 * azimuth)
     thick = thick + wave * full * np.sin(run * 1.9) * (0.35 + 0.65 * soft_step(0.75, 0.15, height)) * under
@@ -1032,7 +1032,7 @@ def head_scarf(model: Model, over: Garment, seed: int = 1) -> dict[str, Garment]
     d = np.stack([np.sin(psi) * np.cos(alpha), np.sin(psi) * np.sin(alpha), np.cos(psi)], -1)
     r = dome.radius(d, 0.095)
     low = soft_step(-0.35, -0.80, d[..., 1])
-    r = np.minimum(r, 0.135 - 0.018 * low)
+    r = np.minimum(r, 0.165 - 0.010 * low)  # down under the chin
     for _ in range(7):  # cloth spans hollows
         r = np.maximum(r, (np.roll(r, 1, 1) + np.roll(r, -1, 1)) / 2) * 0.5 + r * 0.5
         q = r.copy()

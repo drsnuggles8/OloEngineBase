@@ -511,7 +511,7 @@ def garnet() -> Figurine:
     hair = wear.hairdo(m, length=0.85, volume=0.030, wave=0.0060, band=BAND)
     band = wear.head_band(m, hair, tilt=BAND[0], height=BAND[1], wide=BAND[2])
     f.add(Part("hairband", "Outfit", band, (190, 80, 36), quarters((0, 1.66, 0), (0, 0.81, -0.59)), paint.headband, fields=around_head(BAND[0])))
-    f.add(Part("hair", "Head", hair, (760, 330, 140), quarters((0, 1.655, -0.006)), paint.hair_piece, share={"all": 0.50}, reach=0.012, fold=0.35))
+    f.add(Part("hair", "Head", hair, (760, 330, 140), quarters((0, 1.655, -0.006)), paint.hair_piece, share={"all": 0.66}, reach=0.012, fold=0.35))
     dress_head(f, hair=0.0)
     gear(f, "red", goggles=False)
     return f
@@ -597,7 +597,7 @@ def fjord() -> Figurine:
     f.add(Part("scarf", "Outfit", cloth_["scarf"], (720, 300, 120), ways, paint.scarf, share={"all": 0.9}, reach=0.012, fold=0.2))
     f.add(Part("knot", "Outfit", cloth_["knot"], (80, 32, 12), front_back, paint.scarf, reach=0.008))
     f.add(Part("tails", "Outfit", cloth_["tails"], (110, 48, 20), front_back, paint.scarf, reach=0.006))
-    f.add(Part("hair", "Head", hair, (340, 150, 60), ways, paint.hair_piece, share={"all": 0.40}, reach=0.012, fold=0.35))
+    f.add(Part("hair", "Head", hair, (340, 150, 60), ways, paint.hair_piece, share={"all": 0.60}, reach=0.012, fold=0.35))
     dress_head(f, hair=0.0)
     gear(f, "honey", goggles=False, kit="Wool")
     return f
@@ -606,7 +606,7 @@ def fjord() -> Figurine:
 def harrow() -> Figurine:
     """An older man in a tweed jacket, knickerbockers and knee socks, with a felt hat: he has skied since before the lifts."""
     man = people.Person("Harrow", 1.0, age=0.72, muscle=0.45, weight=0.62, stature=1.705,
-                        head_scale=1.0, face=(("head/head-rectangular", 0.30), ("nose/nose-scale-depth-incr", 0.50), ("nose/nose-point-down", 0.35), ("nose/nose-volume-incr", 0.35), ("chin/chin-prominent-incr", 0.30), *both("cheek/#-cheek-volume-decr", 0.45), *both("eyes/#-eye-bag-incr", 0.5), *SMILE),
+                        head_scale=1.0, face=(("head/head-rectangular", 0.30), ("nose/nose-scale-depth-incr", 0.50), ("nose/nose-point-down", 0.35), ("nose/nose-volume-incr", 0.35), ("chin/chin-prominent-incr", 0.30), *both("cheek/#-cheek-volume-decr", 0.45), *both("eyes/#-eye-bag-incr", 0.15), *SMILE),
                         skin="old_caucasian_male/old_lightskinned_male_diffuse.png")
     base = dict(eyes=srgb("#5b5a4c"), hair=srgb("#8d8a84"), stubble=0.22, lines=0.85, tan_line=0.10, cold=0.85, skin_tint=np.array([0.72, 0.58, 0.46]), brow_lift=-0.0030, brow_arch=0.0022, brow_width=0.0062, sweater=srgb("#8a8272"))
     f = dressed("Harrow", man, base, HARROW, ("jacket", "hat", "hatband", "sock", "trousers"))
@@ -677,7 +677,7 @@ def alpine() -> Figurine:
     f.add(Part("trousers", "Outfit", wear.trimmed(tr, lambda c: c[:, 1] < 0.945, lambda p: 0.022 * step(0.868, 0.908, p[:, 1])), (760, 410, 220), legs, paint.ski_trousers, both_sides=(0, 1), keep=crotch, **folds))
     hair = wear.hairdo(m, length=0.55, volume=0.027, wave=0.0045, part_side=-0.2, seed=4, band=(BAND[0], BAND[1], 0.070))
     f.add(Part("hairband", "Outfit", wear.head_band(m, hair, tilt=BAND[0], height=BAND[1], wide=0.070), (200, 84, 36), quarters((0, 1.66, 0), (0, 0.81, -0.59)), paint.headband, fields=around_head(BAND[0])))
-    f.add(Part("hair", "Head", hair, (760, 330, 140), quarters((0, 1.655, -0.006)), paint.hair_piece, share={"all": 0.50}, reach=0.012, fold=0.35))
+    f.add(Part("hair", "Head", hair, (760, 330, 140), quarters((0, 1.655, -0.006)), paint.hair_piece, share={"all": 0.66}, reach=0.012, fold=0.35))
     dress_head(f, hair=0.0)
     gear(f, "red", goggles=False, kit="Sixties")
     return f

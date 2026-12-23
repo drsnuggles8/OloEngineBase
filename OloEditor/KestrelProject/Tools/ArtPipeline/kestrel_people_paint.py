@@ -177,13 +177,14 @@ def hair_piece(tx, look):
     # Strands run from the parting down and back; they bend with the waves.
     lie = across * 0.085 + 0.006 * np.sin(high * 6.4 * 1.9 + 0.5) + 0.004 * noise(b, 0.035, 5)
     grid = np.stack([lie, high * 0.012], 1)
-    strand = 0.65 * noise(grid, 0.0011, 12) + 0.35 * noise(grid, 0.0021, 13)
-    lock = noise(grid * np.array([1.0, 0.5]), 0.0065, 14)
+    # A strand narrower than two texels is averaged away, and hair without strands looks like leather.
+    strand = 0.70 * noise(grid, 0.0029, 12) + 0.30 * noise(grid, 0.0055, 13)
+    lock = noise(grid * np.array([1.0, 0.5]), 0.0130, 14)
     shine = ridge(np.sin(high * 6.4 * 1.9 + 0.55 * np.sin(2 * across + 1)) - 0.65, 0.35)
-    tone = 0.74 + 0.26 * strand + 0.13 * lock + 0.20 * shine
+    tone = 0.76 + 0.36 * strand + 0.12 * lock + 0.12 * shine
     deep = np.clip(-tx.fold, 0, 1)
     color = look["hair"] * np.maximum(tone, 0.12)[:, None] * (1 - 0.45 * deep)[:, None]
-    return Coat(np.maximum(color, 0.003), 0.62 - 0.08 * shine + 0.06 * strand, 0.0006 * strand + 0.0008 * lock)
+    return Coat(np.maximum(color, 0.003), 0.78 - 0.05 * shine + 0.08 * strand, 0.0013 * strand + 0.0009 * lock)
 
 
 def wool_jacket(tx, look, hem=0.90, waist=1.055, cuff=0.885, cloth=None, belted=True):
