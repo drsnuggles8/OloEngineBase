@@ -562,10 +562,13 @@ namespace OloEngine::FoliagePlacement
                     if (density.m_Data && density.m_Resolution > 0)
                         suitability *= SampleSplat(density, nx, nz);
 
-                    if (exclusion.m_Data && exclusion.m_Resolution > 0)
-                        suitability *= ExclusionWeight(SampleSplat(exclusion, nx, nz), rules.m_ExclusionThreshold);
+                    // One weight, the stronger of the two, as ApplyExclusion merges them for a
+                    // whole layer: ground cover must hold the plants that layer would.
+                    f32 excluded = exclusion.m_Data && exclusion.m_Resolution > 0 ? SampleSplat(exclusion, nx, nz) : 0.0f;
                     if (runtimeExclusion.m_Data)
-                        suitability *= ExclusionWeight(SampleSplat(runtimeExclusion, nx, nz), rules.m_ExclusionThreshold);
+                        excluded = std::max(excluded, SampleSplat(runtimeExclusion, nx, nz));
+                    if (excluded > 0.0f)
+                        suitability *= ExclusionWeight(excluded, rules.m_ExclusionThreshold);
 
                     // The clump field is evaluated when EITHER consumer wants it.
                     // A layer with a scale influence and no density clumping is a

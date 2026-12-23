@@ -44,10 +44,13 @@
 #include <span>
 #include "OloEngine/Containers/Array.h"
 
+#include "RenderPropertyTest.h"
+
 #include "OloEngine/Terrain/Foliage/FoliageInstanceRegistry.h"
 #include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
 #include "OloEngine/Terrain/TerrainData.h"
 #include "OloEngine/Terrain/TerrainGenerator.h"
+#include "OloEngine/Terrain/TerrainMaterial.h"
 
 #include <gtest/gtest.h>
 
@@ -1049,4 +1052,50 @@ TEST(FoliageHabitatClumping, GroundCoverWindowsHoldExactlyTheWholeLayersPlants)
         }
     }
     EXPECT_EQ(seen, expected.size());
+}
+
+TEST(FoliageHabitatClumping, GroundCoverThinsOnceWherePaintAndTheGameBothExclude)
+{
+    // The game's own exclusion (a built run, say) goes into the painted channel as a maximum for a
+    // whole layer. Ground cover reads the two apart, and must not thin where they overlap twice.
+    OLO_ENSURE_GPU_OR_SKIP(); // a painted material makes its textures with its CPU copy
+    constexpr u32 kSplat = 16;
+    constexpr u8 kHalf = 64; // half of the default threshold: every second plant stays
+    f32 slope = 0.0f;
+    const auto heights = TiltedField(0.0f, slope);
+    const auto terrain = TerrainData::FromCPUHeights(kResolution, heights);
+    ASSERT_TRUE(terrain);
+    TerrainMaterial material;
+    material.InitializeCPUSplatmaps(kSplat);
+    auto& plane = material.GetSplatmapData(0);
+    ASSERT_EQ(plane.Num(), static_cast<i32>(kSplat * kSplat * 4));
+    TArray<u8> game;
+    for (u32 i = 0; i < kSplat * kSplat; ++i)
+    {
+        plane[static_cast<i32>(i * 4 + 1)] = kHalf;
+        // Weaker than the paint, as strong, stronger, and none.
+        game.Add(static_cast<u8>((i % 4) * 32));
+    }
+    FoliageLayer layer;
+    layer.Density = 2.0f;
+    layer.ExclusionSplatmapChannel = 1;
+
+    auto masks = FP::SnapshotMasks(&material);
+    FP::ApplyExclusion(masks, 1u, game);
+    TArray<FP::Placement> whole;
+    FP::GenerateLayer(layer, 1u, heights, kResolution, masks, kWorldSize, kWorldSize, kHeightScale, whole);
+    const auto unpainted = Generate(layer, 1u, heights);
+    ASSERT_GT(whole.Num(), unpainted.Num() / 4) << "the paint removes everything, so the test sees nothing";
+    ASSERT_LT(whole.Num(), unpainted.Num() * 3 / 4);
+
+    layer.CoverRadius = 20.0f;
+    const auto cells = static_cast<u32>(std::ceil(kWorldSize / FP::SpacingForDensity(layer.Density)));
+    TArray<FP::Placement> cover;
+    FP::GenerateCover(layer, 1u, *terrain, &material, 1u, game, kWorldSize, kWorldSize, kHeightScale, { { 0u, 0u }, { cells, cells } }, cover);
+    ASSERT_EQ(cover.Num(), whole.Num());
+    for (i32 i = 0; i < whole.Num(); ++i)
+    {
+        ASSERT_EQ(cover[i].m_CellX, whole[i].m_CellX);
+        ASSERT_EQ(cover[i].m_CellZ, whole[i].m_CellZ);
+    }
 }
