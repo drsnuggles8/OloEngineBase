@@ -101,15 +101,17 @@ namespace Kestrel::FunRuns
                 return out;
         }
         Dense dense;
-        // Along the line, metres: where each curve begins and ends.
-        struct Bend
+        // Along the line, metres: where each player point (or its rounded curve) begins and ends.
+        struct Span
         {
-            i32 Point = 0;
             f64 From = 0.0;
             f64 To = 0.0;
+            bool Curve = false;
         };
-        TArray<Bend> bends;
+        TArray<Span> spans;
+        spans.Reserve(count);
         dense.Add(points[0]);
+        spans.Add({ 0.0, 0.0, false });
         for (i32 i = 1; i + 1 < count; ++i)
         {
             const glm::dvec2 at = points[static_cast<sizet>(i)];
@@ -120,6 +122,8 @@ namespace Kestrel::FunRuns
             if (cosine > Tuning::kStraightCosine)
             {
                 dense.Add(at);
+                const f64 along = dense.Along.Last();
+                spans.Add({ along, along, false });
                 continue;
             }
             const glm::dvec2 begin = at - in * tangent, end = at + on * tangent;
@@ -131,10 +135,11 @@ namespace Kestrel::FunRuns
                 const f64 t = static_cast<f64>(k) / kArc, s = 1.0 - t;
                 dense.Add(begin * (s * s) + at * (2.0 * s * t) + end * (t * t));
             }
-            bends.Add({ i, from, dense.Along.Last() });
+            spans.Add({ from, dense.Along.Last(), true });
         }
         dense.Add(points[static_cast<sizet>(count - 1)]);
         const f64 length = dense.Along.Last();
+        spans.Add({ length, length, false });
         if (length * 100.0 > Tuning::kMaxLengthCm)
             return out;
 
@@ -153,38 +158,14 @@ namespace Kestrel::FunRuns
         }
         const auto stepAt = [&](f64 along)
         { return static_cast<u16>(std::clamp(static_cast<i32>(along / kStep), 0, steps - 1)); };
-        i32 bend = 0;
-        f64 free = 0.0; // where the stretch after point i begins
         for (i32 i = 0; i + 1 < count; ++i)
         {
-            if (bend < bends.Num() && bends[bend].Point == i)
-            {
-                out.Pieces.Add({ PieceKind::Curve, static_cast<u8>(i), stepAt(bends[bend].From), stepAt(bends[bend].To) });
-                free = bends[bend].To;
-                ++bend;
-            }
-            else if (i > 0)
-            {
-                // A point on a straight: its own place on the line.
-                for (i32 k = 0; k < dense.Points.Num(); ++k)
-                {
-                    if (dense.Along[k] >= free && glm::all(glm::equal(dense.Points[k], points[static_cast<sizet>(i)])))
-                    {
-                        free = dense.Along[k];
-                        break;
-                    }
-                }
-            }
+            if (spans[i].Curve)
+                out.Pieces.Add({ PieceKind::Curve, static_cast<u8>(i), stepAt(spans[i].From), stepAt(spans[i].To) });
             if (waves[static_cast<sizet>(i)] == 0)
                 continue;
-            f64 until = length;
-            if (bend < bends.Num() && bends[bend].Point == i + 1)
-                until = bends[bend].From;
-            else if (i + 2 < count)
-            {
-                const glm::dvec2 way = points[static_cast<sizet>(i + 1)] - (i == 0 ? points[0] : points[static_cast<sizet>(i)]);
-                until = free + std::sqrt(way.x * way.x + way.y * way.y);
-            }
+            const f64 free = spans[i].To;
+            const f64 until = spans[i + 1].From;
             // Whole waves in the middle of the stretch, as many as fit with room before and after, at most five.
             constexpr f64 kWave = Tuning::kWaveLengthCm / 100.0;
             const i32 fit = std::min(static_cast<i32>((until - free - 8.0) / kWave), 5);
@@ -418,7 +399,7 @@ namespace Kestrel::FunRuns
         {
             const i32 speed = out.Speeds[i];
             out.Paces.Add(speed <= Tuning::kEasySpeed ? Pace::Easy : speed <= Tuning::kFastSpeed ? Pace::Fast
-                                                                                                  : Pace::TooFast);
+                                                                                                 : Pace::TooFast);
             out.SteepestPermille = std::max(out.SteepestPermille, course.Slope[i]);
             if (speed > Tuning::kFastSpeed)
                 warn(Warning::TooFast, i);

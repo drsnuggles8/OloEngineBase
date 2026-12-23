@@ -81,6 +81,20 @@ namespace Kestrel::Tests
         EXPECT_TRUE(F::Lay(tooLong, none).Line.IsEmpty());
     }
 
+    // A wave stretch after a curve stops at a collinear straight point instead of overshooting into the next curve.
+    TEST(KestrelFunRunShape, WavesAfterACurveDoNotOvershootACollinearPointIntoTheNextCurve)
+    {
+        const std::vector<glm::dvec2> points{ { 0.0, 0.0 }, { 60.0, 0.0 }, { 60.0, 45.0 }, { 60.0, 65.0 }, { 120.0, 65.0 } };
+        const std::vector<u32> waves{ 0, 30, 0, 0, 0 };
+        const F::Layout laid = F::Lay(points, waves);
+        ASSERT_EQ(laid.Pieces.Num(), 3);
+        EXPECT_EQ(laid.Pieces[0].Kind, F::PieceKind::Curve);
+        EXPECT_EQ(laid.Pieces[1].Kind, F::PieceKind::Waves);
+        EXPECT_EQ(laid.Pieces[2].Kind, F::PieceKind::Curve);
+        EXPECT_LT(laid.Pieces[0].Last, laid.Pieces[1].First);
+        EXPECT_LT(laid.Pieces[1].Last, laid.Pieces[2].First);
+    }
+
     // What the player pulls the wall up for: more speed through the curve.
     TEST(KestrelFunRunShape, AHigherWallHoldsMoreSpeedAndIceLess)
     {
