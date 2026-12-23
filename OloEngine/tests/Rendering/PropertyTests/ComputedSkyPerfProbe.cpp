@@ -9,12 +9,16 @@
 //     standing clock and at KESTREL's speeds 1, 3 and 4, with the faces, blends
 //     and bakes it took.
 //
-// DISABLED_ ON PURPOSE, like the other probes here: it has no baseline and
-// asserts no time, so it cannot fail for reasons of the machine. Run it in
+// It has no baseline and asserts no time, so it cannot fail for reasons of the
+// machine. It RUNS ONLY WHEN A FILTER NAMES IT: a full suite skips it. Run it in
 // RELEASE, alone on the GPU, on both backends:
 //
-//   OloEngine-Tests --gtest_also_run_disabled_tests --gtest_filter=*ComputedSkyPerfProbe*
+//   OloEngine-Tests --gtest_filter=ComputedSkyPerfProbe.*
 //   (add --olo-rhi=vulkan for Vulkan)
+//
+// On the RX 5600 XT, OpenGL only (its driver cannot host the Vulkan backend):
+//   gh workflow run gpu-conformance-amd.yml --ref <branch> -f gtest_filter=ComputedSkyPerfProbe.*
+// The lines [ComputedSkyPerf] are in the test step's log and in gpu_amd.log.
 //
 // To compare with the sky before #2190, run it on that commit's parent with
 // AtmosphereSky::ComputeUBO's old signature: the picture is the same six faces.
@@ -46,6 +50,7 @@
 #include <cmath>
 #include <functional>
 #include <iostream>
+#include <string>
 #include <vector>
 
 namespace OloEngine::Tests
@@ -117,8 +122,10 @@ namespace OloEngine::Tests
         }
     };
 
-    TEST_F(ComputedSkyPerfProbe, DISABLED_WhatAPictureAKeyframeAndAFrameCost)
+    TEST_F(ComputedSkyPerfProbe, WhatAPictureAKeyframeAndAFrameCost)
     {
+        if (!GTEST_FLAG_GET(filter).contains("ComputedSkyPerfProbe"))
+            GTEST_SKIP() << "a measurement, not a check: name it in --gtest_filter to run it";
         OLO_ENSURE_GPU_OR_SKIP();
         const char* backend = TestRenderBackend::IsVulkanProcess() ? "Vulkan" : "OpenGL";
         std::cout << "[ComputedSkyPerf] " << backend << '\n';
