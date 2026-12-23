@@ -434,8 +434,13 @@ namespace Kestrel::Tests
     TEST_F(KestrelLiftTool, ATBarStaysOutOfTheSnowOnASideSlope)
     {
         auto& scene = *m_Scene;
+        // The lines run where the side slope crosses their own level. It is 90 % along the lines and 30 % around their
+        // stations, which take at most 50 % (#2157).
         auto& site = StartSite(scene, true, 5'000'000, 256, [](f32 x, f32 z)
-                               { return 5.0f + 0.9f * std::abs(x - 128.0f) + 0.1f * z; });
+                               {
+            const f32 middle = std::clamp((std::min(z - 20.0f, 84.0f - z) - 8.0f) / 8.0f, 0.0f, 1.0f);
+            const f32 across = std::clamp(std::abs(x - 128.0f) - 50.0f, -20.0f, 20.0f);
+            return 40.0f + (0.3f + 0.6f * middle) * across + 0.1f * z; });
         // The rope going up is on +X: over the higher snow on the east side, over the lower on the west.
         for (const f32 x : { 178.0f, 78.0f })
         {
@@ -870,7 +875,10 @@ namespace Kestrel::Tests
     TEST_F(KestrelLiftTool, UnloadOnASlopeClearsBothPlatformsAndMeetsTheSnowAfterRestart)
     {
         auto& scene = *m_Scene;
-        auto& site = StartSite(scene, true);
+        // The line is too short for a tower, so its rope clears the edge of the top station's level ground on a gentle
+        // slope only.
+        auto& site = StartSite(scene, true, 5'000'000, 256, [](f32, f32 z)
+                               { return 20.0f + 0.08f * z; });
         const auto built = Build(scene, Line(scene, "kestrel.lift.double_chair", { { 40, 20 }, { 40, 51 } }));
         ASSERT_NE(built.Record, 0u);
         Apply(scene, C::kTest, C::ObjectCommand{ built.Record });
@@ -1238,7 +1246,9 @@ namespace Kestrel::Tests
         // Land: off the parcel, and through a building.
         ExpectRefusal(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 40, 10 }, { 40, 300 } }), LL::Refusal::Land,
                       "leaves the construction parcel");
-        Apply(*m_Scene, C::kPlace, Request(140.0f, "kestrel.building.hut"));
+        auto hut = Request(140.0f, "kestrel.building.hut");
+        hut.QuotedCost = C::QuotePlacement(*m_Scene, hut).Cost;
+        Apply(*m_Scene, C::kPlace, hut);
         ExpectRefusal(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 140, 10 }, { 140, 200 } }), LL::Refusal::Land,
                       "overlaps an existing building");
         // The line itself: a pinned tower off the line between the stations.

@@ -219,6 +219,7 @@ namespace Kestrel::Tests
             const auto before = StateDigest::Compute(*scene);
             const auto cash = Cash(*scene);
             const glm::vec2 at{ 101.0f, 103.0f };
+            const f32 farBelow = Height(*scene, { at.x, 60.0f });
             const auto& office = Definition("kestrel.building.ticket_office");
             const auto size = glm::vec3(office.GetVec3("Size").value());
             // The hanging side and the side the slope climbs over, before levelling.
@@ -251,7 +252,7 @@ namespace Kestrel::Tests
             // The banks: no steeper than the content allows, and they meet the mountain.
             for (f32 z = 60.0f; z < 140.0f; z += 1.0f)
                 EXPECT_LE(std::abs(Height(*scene, { at.x, z + 1.0f }) - Height(*scene, { at.x, z })), 1.01f) << "a bank at z " << z;
-            EXPECT_FLOAT_EQ(Height(*scene, { at.x, 60.0f }), Slope(0.05f, 0.2f)(at.x, 60.0f));
+            EXPECT_FLOAT_EQ(Height(*scene, { at.x, 60.0f }), farBelow);
 
             Apply(*scene, C::kUndo, C::ObjectCommand{ record.Id });
             EXPECT_EQ(GroundOf(*scene), untouched) << "undo restores the ground exactly";

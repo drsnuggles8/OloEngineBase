@@ -56,6 +56,8 @@ of the type's `CatenaryMetres` when loaded, and is the straight chord between th
 - **Stations** carry the rope `StationRopeHeightMetres` above the ground. Each stands on
   [level ground](construction-transactions.md#level-ground) (#2157), `StationPadWidthMetres` across the line by
   `StationPadLengthMetres` along it and a margin; the engineering reads the ground with both pads in it.
+  On a slope the pad ends in an edge just below the top station. A rope tow's rope is only a metre high there, so its
+  `MinSpanMetres` is 5: a tower can hold the rope up over that edge.
 - **Stored precision.** The record keeps each support's distance, ground and height as `f32`. The
   engineering works on supports rounded the same way, span lengths included, and checks the stored line
   once more, so the saved line is the one that keeps its clearance.

@@ -50,7 +50,8 @@ Definitions:
     BaseCost: 2000
     CostPerMetre: 5
     MaxGradientPercent: 40
-    MinSpanMetres: 10
+    # Lets a tower hold the rope up over the edge of the top station's level ground (#2157).
+    MinSpanMetres: 5
     MaxSpanMetres: 40
     StationRopeHeightMetres: 1.0
     MinTowerHeightMetres: 1.0
