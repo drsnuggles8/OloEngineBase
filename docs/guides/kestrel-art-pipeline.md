@@ -139,7 +139,7 @@ with 20,000 skiers on screen ([north-star.md](../process/north-star.md)):
 | WallProp | 2,500 | 1024 | 8 MiB | 1 | 0.2–1.5 m | BaseAnchor, on the wall's face |
 | SignBoard | 600 | 1024 | 8 MiB | 1 | 0.05–0.5 m | BaseAnchor, in the post's middle |
 | WireSpan | 1,000 | 1024 | 8 MiB | 1 | 0.1–3 m | BaseAnchor, where the wires leave a pole |
-| Vehicle | 48,000 | 1024 | 8 MiB | 3 | 1–4 m | BaseCentre |
+| Vehicle | 60,000 | 1024 | 8 MiB | 3 | 1–4 m | BaseCentre |
 | Drag | 14,000 | 1024 | 8 MiB | 3 | 0.2–1 m | BaseAnchor |
 | Hose | 4,200 | 1024 | 8 MiB | 2 | 0.05–0.5 m | BaseCentre |
 

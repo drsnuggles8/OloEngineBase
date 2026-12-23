@@ -7,7 +7,7 @@ Four sheets, painted by the same means as kestrel_scans' own (CC0 scans plus see
 - TrimProps: striped canvas, varnished beech, barrel staves, tin and blanket.
 - TrimBoards: markers and arrow boards without number and name, with their posts: the game writes on them (#2186). One
   material for a whole sign, because a thousand stand on a mountain.
-- TrimMachine: the groomer: broad strips of body paint, track belt, grousers, a window, lamps, a dashboard.
+- TrimMachine: the groomer: body paint (faded at the strip's top, dirty and chipped at its foot), track belt, grousers, scaled rust, a lamp, a dashboard.
 
 Importing this module adds the sheets to kestrel_scans.TRIMS and SETS and to kestrel_materials.LIBRARY, so a
 generator imports it before it names a band ("TrimSigns:discBlue"). Build the maps with
@@ -73,22 +73,21 @@ TRIMS = {
     },
     "TrimProps": _stack(("canvasRed", 224), ("canvasBlue", 224), ("canvasGreen", 224), ("beech", 64), ("oak", 96), ("hoop", 32), ("tin", 64), ("blanket", 96)),
     "TrimMachine": {
-        **_stack(("body", 288), ("roof", 160), ("frame", 96), ("track", 128), ("grouser", 64), ("ash", 64), ("seat", 64)),
-        "glass": Band(864, 1024, (0, 256)),
+        **_stack(("body", 240), ("roof", 144), ("frame", 96), ("track", 128), ("grouser", 64), ("ash", 64), ("seat", 64), ("rust", 64)),
         "lamp": Band(864, 1024, (256, 416)),
-        "louvre": Band(864, 1024, (416, 672)),
         "dash": Band(864, 1024, (672, 896)),
         "tail": Band(864, 1024, (896, 1024)),
     },
 }
 scans.TRIMS.update(TRIMS)
-for _name, _what in (("TrimSlope", "Sign paint, poles, planks, rope and cloth of the piste"), ("TrimSigns", "Lettered boards, discs and plates"), ("TrimBoards", "Blank markers and arrow boards for the game's own names, with their posts"), ("TrimProps", "Striped canvas, beech, staves, tin and blanket"), ("TrimMachine", "The groomer's paint, track, glass, lamps and seat")):
+for _name, _what in (("TrimSlope", "Sign paint, poles, planks, rope and cloth of the piste"), ("TrimSigns", "Lettered boards, discs and plates"), ("TrimBoards", "Blank markers and arrow boards for the game's own names, with their posts"), ("TrimProps", "Striped canvas, beech, staves, tin and blanket"), ("TrimMachine", "The groomer's paint, track, rust, lamps and seat")):
     LIBRARY[_name] = _m(_name, _what, repeat=SHEET_METRES, size=SHEET * MAP_SCALE, maps=_name, scanned=True, sheet=True)
 
 # Glass one looks through, and the silvered bowl of a lamp. Glass is written as a thin dark metal: a blended surface shows only its
 # `alpha` of a reflection, and as glass proper (4 %) that is nothing. 0.34 x 0.24 gives the 8 % that a pane's two faces throw back.
 # The shared binder writes opaque materials only; kestrel_machine_kit adds the alpha. The cars' kit names the same glass.
 LIBRARY.setdefault("CarGlass", _m("CarGlass", "Vehicle window glass, seen through", color=(0.235, 0.250, 0.245), metallic=1.0, roughness=0.02))
+LIBRARY["SnowWorked"] = _m("SnowWorked", "Snow a track has kneaded: wet, grey with grease and rubber", color=(0.66, 0.665, 0.66), repeat=3.0, size=2048, maps="SnowSettled", scanned=True)
 LIBRARY["Reflector"] = _m("Reflector", "Silvered bowl of a lamp", color=(0.90, 0.90, 0.88), metallic=1.0, roughness=0.12)
 
 
@@ -593,25 +592,74 @@ def coachwork(rng, height: int, width: int, color, dirt: float) -> Surface:
     return s
 
 
+def bodywork(rng, height: int, width: int, color) -> Surface:
+    """The enamel of a machine that stands outside, by height: the strip's top is what the sun and the brush reach (chalky, paler), its foot is what
+    snow, salt and boots reach (a dull film in streaks, chips along the edge with rust that ran out of them). Nothing is chipped in the middle of a panel."""
+    s = scans.steel_paint(rng, height, width, color, int(rng.integers(0, 1500)), 0.012)
+    down = np.linspace(0, 1, height, dtype=np.float32)[:, None]
+    s.slope = s.slope * 0.14 + gradient(0.0007 * noise(height, width, 5, rng, 3), working_pixel())
+    cloud = noise(height, width, 7, rng, 5)
+    chalk = np.clip(1.15 - down * 2.4 + 0.7 * (cloud - 0.5), 0, 1)
+    grey = scans.luma(s.color)[..., None]
+    pale = (s.color * 0.66 + grey * 0.34) * 1.45 + 0.045
+    s.color = s.color * (1 - 0.62 * chalk[..., None]) + pale * (0.62 * chalk[..., None])
+    runs = value_noise(width, 90, rng, stretch=(1, 9), rows=height).astype(np.float32)
+    film = np.clip((down - 0.50) * 1.55 + 0.60 * (runs - 0.5) + 0.45 * (noise(height, width, 15, rng, 5) - 0.5), 0, 1)
+    film *= np.clip((down - 0.30) * 5, 0, 1)
+    dust = np.array([0.365, 0.335, 0.300], np.float32)
+    s.color = s.color * (1 - 0.58 * film[..., None]) + dust * (0.58 * film[..., None])
+    rim = np.clip(1 - (1 - down) * height / px(34), 0, 1) + 0.55 * np.clip(1 - down * height / px(5), 0, 1)
+    ragged = 0.55 * noise(height, width, 120, rng, 4) + 0.45 * noise(height, width, 26, rng, 4)
+    chip = np.clip((ragged + 0.40 * rim - 0.80) * 22, 0, 1)
+    bled = np.clip(blur(chip, px(7)) * 1.8, 0, 1) * (1 - chip)
+    rust = np.array([0.190, 0.092, 0.050], np.float32)
+    s.color = s.color * (1 - 0.50 * bled[..., None]) + rust * 1.3 * (0.50 * bled[..., None])
+    bare = rust * (0.6 + 0.8 * noise(height, width, 170, rng, 3))[..., None]
+    s.color = np.clip(s.color * (1 - chip[..., None]) + bare * chip[..., None], 0, 1)
+    s.slope = s.slope + gradient(-0.00030 * blur(chip, px(0.8)), working_pixel())
+    s.rough = np.clip(0.40 + 0.20 * chalk + 0.34 * film + 0.30 * chip + 0.10 * (cloud - 0.5), 0.25, 1)
+    return s
+
+
+def scaled_rust(rng, height: int, width: int) -> Surface:
+    """Steel that gets hot or is never painted: a dark brown skin of scale, brighter where it flakes, sooty in places. No bare metal shines through."""
+    s = blank(height, width, (0.165, 0.092, 0.058), 0.86)
+    broad, fine, grit = noise(height, width, 9, rng, 5), noise(height, width, 48, rng, 5), noise(height, width, 260, rng, 3)
+    s.color = s.color * (0.62 + 0.55 * broad + 0.35 * fine)[..., None]
+    flake = np.clip((0.6 * fine + 0.4 * grit - 0.56) * 7, 0, 1)
+    s.color = s.color * (1 - 0.55 * flake[..., None]) + np.array([0.33, 0.165, 0.080], np.float32) * (0.55 * flake[..., None])
+    soot = np.clip((noise(height, width, 6, rng, 5) - 0.52) * 4, 0, 1)
+    s.color = np.clip(s.color * (1 - 0.62 * soot[..., None]) + np.array([0.050, 0.046, 0.043], np.float32) * (0.62 * soot[..., None]), 0, 1)
+    s.slope = np.clip(gradient(0.00045 * flake + 0.00025 * grit, working_pixel()), -0.8, 0.8)
+    s.rough = np.clip(0.80 + 0.15 * flake - 0.10 * soot, 0, 1)
+    s.metal = np.zeros((height, width), np.float32)
+    return s
+
+
 def track_belt(rng, height: int, width: int) -> Surface:
-    """Rubber with cords along it, scuffed grey where it runs on something. Snow on it is geometry, not paint."""
-    s = blank(height, width, (0.062, 0.060, 0.058), 0.80)
+    """Rubber with cords along it: grey where it runs on something, dry and dusty in the grooves. Snow on it is geometry, not paint."""
+    s = blank(height, width, (0.088, 0.086, 0.083), 0.86)
     y = np.linspace(0, 1, height, dtype=np.float32)[:, None]
     ribs = np.sqrt(np.clip(np.sin(y * math.pi * 16), 0, 1))
-    s.color = np.clip(s.color * (0.75 + 0.35 * ribs + 0.55 * noise(height, width, 60, rng, 4))[..., None], 0, 1)
-    scuff = np.clip((noise(height, width, 34, rng, 5) - 0.50) * 2.2, 0, 1) * (0.35 + 0.65 * ribs)
-    s.color = s.color * (1 - 0.30 * scuff[..., None]) + np.array([0.20, 0.195, 0.185], np.float32) * (0.30 * scuff[..., None])
+    s.color = np.clip(s.color * (0.62 + 0.40 * ribs + 0.50 * noise(height, width, 60, rng, 4))[..., None], 0, 1)
+    drag = value_noise(width, 260, rng, stretch=(26, 1), rows=height).astype(np.float32)
+    scuff = np.clip((0.6 * noise(height, width, 20, rng, 5) + 0.4 * drag - 0.44) * 3.0, 0, 1) * (0.25 + 0.75 * ribs)
+    s.color = s.color * (1 - 0.52 * scuff[..., None]) + np.array([0.265, 0.258, 0.245], np.float32) * (0.52 * scuff[..., None])
+    dust = (1 - ribs) * np.clip((noise(height, width, 12, rng, 4) - 0.40) * 2.5, 0, 1)
+    s.color = s.color * (1 - 0.35 * dust[..., None]) + np.array([0.42, 0.42, 0.41], np.float32) * (0.35 * dust[..., None])
     s.slope = np.clip(gradient(0.0022 * ribs, working_pixel()), -1.2, 1.2)
+    s.rough = np.clip(0.80 + 0.14 * scuff + 0.10 * dust, 0, 1)
     return s
 
 
 def trim_machine(rng) -> Surface:
     sheet = Sheet("TrimMachine", rng)
-    sheet.put("body", coachwork(rng, *sheet.size("body"), (0.51, 0.088, 0.046), 0.95))
+    sheet.put("body", bodywork(rng, *sheet.size("body"), (0.47, 0.078, 0.045)))
     sheet.put("roof", coachwork(rng, *sheet.size("roof"), (0.80, 0.765, 0.66), 0.35))
     sheet.put("frame", scans.steel_paint(rng, *sheet.size("frame"), (0.135, 0.14, 0.145), 700, 0.22))
     sheet.put("track", track_belt(rng, *sheet.size("track")))
-    sheet.put("grouser", scans.bare_metal(rng, *sheet.size("grouser"), (0.50, 0.49, 0.47), 0.38, 0.20, tarnish=0.42, dark=(0.25, 0.135, 0.07)))
+    sheet.put("grouser", scans.bare_metal(rng, *sheet.size("grouser"), (0.47, 0.46, 0.44), 0.42, 0.26, tarnish=0.30, dark=(0.19, 0.105, 0.062)))
+    sheet.put("rust", scaled_rust(rng, *sheet.size("rust")))
     old = scans._boards("old_planks_02", scans.OLD)  # long straight grain, greyed and wetted by one winter after the other
     sheet.put("ash", scans.timber(old[1], rng, *sheet.size("ash"), (0.40, 0.335, 0.255), 1.05, 0.75, 0.6))
     h, w = sheet.size("seat")
@@ -620,19 +668,6 @@ def trim_machine(rng) -> Surface:
     seat = scans.regrade(hide.rows(200, 200 + h * 2).resized(h, w), (0.17, 0.115, 0.075), 1.1, 0.9, flatten=px(100))
     seat.metal[:] = 0
     sheet.put("seat", seat)
-    # A flat pane by day: the sky's light in its upper part, the dark cab below, wiper arcs in the salt.
-    h, w = sheet.size("glass")
-    y, x = np.linspace(0, 1, h, dtype=np.float32)[:, None], np.linspace(0, 1, w, dtype=np.float32)[None, :]
-    s = blank(h, w, (1, 1, 1), 0.08)
-    tone = 0.10 + 0.20 * np.clip(0.75 - y + 0.25 * (x - 0.5), 0, 1) ** 1.6
-    s.color = np.stack([tone * 0.86, tone * 0.98, tone * 1.10], -1).astype(np.float32)
-    salt = np.clip((noise(h, w, 9, rng, 5) - 0.40) * 1.8, 0, 1)
-    r = np.hypot((x - 0.5) * w / h, y - 1.05)
-    swept = np.clip((0.86 - r) * 14, 0, 1) * np.clip((r - 0.16) * 14, 0, 1)
-    film = salt * (1 - 0.9 * swept) * 0.42 + np.clip(0.06 - np.minimum(np.minimum(x, 1 - x), np.minimum(y, 1 - y)), 0, 1) * 4
-    s.color = np.clip(s.color * (1 - film[..., None]) + np.array([0.62, 0.65, 0.68], np.float32) * film[..., None], 0, 1)
-    s.rough = np.clip(0.07 + 0.6 * film, 0, 1)
-    sheet.put("glass", s)
     # A headlamp's face: a silvered bowl behind fluted glass.
     h, w = sheet.size("lamp")
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
@@ -645,18 +680,6 @@ def trim_machine(rng) -> Surface:
     s.color = s.color * (1 - rim[..., None]) + np.array([0.55, 0.55, 0.54], np.float32) * rim[..., None]
     s.metal = 0.75 * rim
     sheet.put("lamp", s)
-    # Louvres pressed into the bonnet, in the body's colour, dark behind.
-    h, w = sheet.size("louvre")
-    s = cut(coachwork, rng, h, w, (0.60, 0.115, 0.055), 0.4)
-    yy = np.linspace(0, 1, h, dtype=np.float32)[:, None]
-    xx = np.linspace(0, 1, w, dtype=np.float32)[None, :]
-    inside = np.clip((xx - 0.07) * 60, 0, 1) * np.clip((0.93 - xx) * 60, 0, 1) * np.clip((yy - 0.07) * 40, 0, 1) * np.clip((0.93 - yy) * 40, 0, 1)
-    step = (yy * 9) % 1.0
-    slit = np.clip((step - 0.70) * 14, 0, 1) * np.clip((0.97 - step) * 30, 0, 1) * inside
-    s.color = s.color * (1 - 0.93 * slit[..., None])
-    s.ao = np.clip(1 - 0.8 * slit, 0.1, 1)
-    s.slope = s.slope + np.clip(gradient(0.010 * step * inside, working_pixel()), -1.0, 1.0)
-    sheet.put("louvre", s)
     # The dashboard: three round instruments on wrinkle paint. No maker's name.
     h, w = sheet.size("dash")
     s = blank(h, w, (0.075, 0.078, 0.080), 0.62)

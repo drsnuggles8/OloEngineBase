@@ -99,7 +99,7 @@ Interface (pivots, gauges, rope heights): [Lifts/README.md](../../Assets/Models/
 | Asset | Basis | From | Prio | Needed by | Count | Distance | Variants | Animation | Source | Budget | Effort | State |
 |---|---|---:|---|---|---:|---|---|---|---|---:|---|---|
 | Wooden snow roller, drawn by hand | `kestrel.tech.roller_packing` (1952) | 1952 | P1 | CP4 | 2–8 | close | — | roller turns, crew (#1748) | kit | 6,000 | S | **made**; drum and frame also apart |
-| Tracked groomer with slatted drag | `kestrel.tech.machine_grooming` (1962); [W-07](../gameplay/snow-and-weather.md#w-07) | 1962 | P1 | CP4 | 2–8 | close | headlamps on | tracks, drag | kit (own design, no maker's shape) | 48,000 / 14,000 | L | **made**, clean and covered in snow; without headlamps on |
+| Tracked groomer with slatted drag | `kestrel.tech.machine_grooming` (1962); [W-07](../gameplay/snow-and-weather.md#w-07) | 1962 | P1 | CP4 | 2–8 | close | headlamps on | tracks, drag | kit (own design, no maker's shape) | 60,000 / 14,000 | L | **made**, clean and covered in snow; without headlamps on |
 | Snow gun of the early 1960s (compressed air and water, on a tripod) | `kestrel.tech.snow_guns` (1963); [W-06](../gameplay/snow-and-weather.md#w-06) | 1963 | P1 | CP4 | 10–60 | close | running (plume effect), iced up | none | kit | 7,500 | S | **made**, bare and iced up; the game still draws a **hut** |
 | Hydrant and hose run | [W-06](../gameplay/snow-and-weather.md#w-06) keeps pipes abstract, approved 2026-12-22 | 1963 | P3 | CP4 | 10–60 | station | snow | none | kit | 7,500 / 2,000 | S | **made**, with snow |
 

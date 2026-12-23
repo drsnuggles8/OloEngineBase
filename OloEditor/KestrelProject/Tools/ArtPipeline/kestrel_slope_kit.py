@@ -284,8 +284,30 @@ def snow_line(b: Builder, a, c, width: float, depth: float, seed: float, n: int 
     flat = math.hypot(along[0], along[2]) or 1e-6
     up = (-along[0] * along[1] / (flat * length), flat / length, -along[2] * along[1] / (flat * length))
     b.push_axes(a, tuple(v / length for v in along), up)
-    snow_cap(b, 0.0, length, -width / 2, width / 2, 0.0, depth, seed, n=n)
+    if width < 0.10:
+        snow_ridge(b, length, width, depth, seed)
+    else:
+        snow_cap(b, 0.0, length, -width / 2, width / 2, 0.0, depth, seed, n=n)
     b.pop()
+
+
+def snow_ridge(b: Builder, length: float, width: float, depth: float, seed: float):
+    """What stays on a rail or a plate's edge: a low back that swells and shrinks along the way, runs out thin at its ends and is missing where it fell off."""
+    across = [(-0.44, None), (-0.50, 0.20), (-0.36, 0.72), (-0.02, 1.0), (0.34, 0.80), (0.50, 0.24), (0.44, None)]
+    count = max(6, min(48, math.ceil(length / 0.060) + 2))
+
+    def point(u: float, v: float):
+        d = length * u
+        c, share = across[round(v * (len(across) - 1))]
+        lie = 0.66 + 1.05 * wild(d / 0.50, 0.0, seed) + 0.40 * wild(d / 0.14, 3.0, seed)
+        lie *= smooth01(d / 0.07) * smooth01((length - d) / 0.07)
+        t = depth * min(1.25, 1.3 * lie)
+        if t < 0.0015 or share is None:
+            return (d, -0.006, c * width)
+        out = 0.14 * t * (1 + 2.2 * wild(d / 0.10, c * 9, seed + 1)) * (1 if c > 0 else -1) if abs(c) == 0.50 else 0.0
+        return (d, t * share * (1 + 0.22 * wild(d / 0.08, c * 5, seed + 2)) - 0.002, c * width + out)
+
+    b.sheet(point, count, len(across) - 1, SNOW, facing=(0, 1, 0))
 
 
 def snow_ball(b: Builder, x: float, y: float, z: float, radius: float, depth: float, seed: int, sides: int = 14):
@@ -363,7 +385,7 @@ def snow_heap(b: Builder, x: float, z: float, rx: float, rz: float, height: floa
         b.sheet(point, sides, rings, SNOW, facing=(0, 1, 0))
 
 
-def snow_field(b: Builder, surface, height, nu: int, nv: int, sink: float = 0.007):
+def snow_field(b: Builder, surface, height, nu: int, nv: int, sink: float = 0.007, material: str = SNOW):
     """Snow lying on something: `surface(u, v)` is (point, normal), `height(u, v)` how deep it lies there in metres. Where that is negative there is none:
     the sheet dips under the surface, so the outline is where the two meet and nobody cuts it out. Cells that are wholly below are not built."""
     grid = {}
@@ -388,7 +410,7 @@ def snow_field(b: Builder, surface, height, nu: int, nv: int, sink: float = 0.00
             if from_blender(f.normal).dot(b.direction(surface((i + 0.5) / nu, (j + 0.5) / nv)[1])) < 0:
                 f.normal_flip()
             faces.append(f)
-    b._paint(faces, SNOW, True)
+    b._paint(faces, material, True)
     return faces
 
 
