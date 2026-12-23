@@ -246,7 +246,7 @@ has now, a few seconds ahead, and everything below is timed backwards from the c
 | going to the carrier | 8 to 13 s before it: past the wheel (up a ramp or steps to a chair's deck) to a place beside the boarding mark, and onto the mark once the riders before have gone |
 | a missed seat (G-07) | the guest is beside the mark, its carrier goes by without it, and it waits there for the next one. An empty T-bar stays wound in, so it shows on the line too |
 | getting on | knees bent, looking back; the carrier comes up from behind and they meet at the rope's speed |
-| getting off | under the notice of the station (T-bar, rope tow) or on the deck (chairs), then out to one side, slower and upright, and over to its own place once the lift has handed it back |
+| getting off | under the notice of the station (T-bar, rope tow) or on the deck (chairs): up while they go straight on for a metre, then out to one side on bent knees, slower, upright at the end, and over to its own place once the lift has handed it back |
 | the attendant | beside the mark; reaches for each carrier somebody boards, looks round otherwise |
 
 ### At the watch speed
@@ -264,7 +264,7 @@ from the next tick on, so at an empty lift bars pass it for up to a minute: that
 A picture mode (#2183) can use `Clock::IsWatching` and the watch speed as they are.
 
 The poses are the clips `Shuffle`, `Wait`, `BoardBar`, `BoardChair` and `Attendant` of the skier, held at a phase.
-Getting off plays the boarding clip backwards. Each begins and ends in a pose of the clip next to it, because the crowd
+Getting off plays the first half of the boarding clip backwards, then `Straight` while the guest slides. Each begins and ends in a pose of the clip next to it, because the crowd
 renderer does not blend two clips of a member. The crowd bakes a clip for a body only when somebody first plays it.
 
 Beyond 400 m from the camera a guest stands in its place in the queue until its carrier has it; nothing else changes.

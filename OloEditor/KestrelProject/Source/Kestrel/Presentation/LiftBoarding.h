@@ -163,6 +163,10 @@ namespace Kestrel::LiftBoarding
         Wait,     // likewise
         BoardBar, // 0 standing, 0.5 ready for the carrier, 1 on it
         BoardChair,
+        GetOffBar, // 0 on the carrier, 1 sliding with bent knees
+        GetOffChair,
+        Slide,  // running freely
+        Settle, // 0 sliding, 1 standing
     };
 
     struct Moment
@@ -202,24 +206,27 @@ namespace Kestrel::LiftBoarding
         glm::vec3 Clear{ 0.0f };
         glm::vec4 Footprint{ 0.0f };
 
+        f32 Straight = 0.0f; // metres of it that go straight on, at the rope's speed
+
         [[nodiscard]] f32 ExitSeconds() const
         {
-            return 2.0f * Path.Length() / RopeSpeed;
+            return (Straight + 2.0f * (Path.Length() - Straight)) / RopeSpeed;
         }
     };
 
     [[nodiscard]] Summit PlanSummit(const Lifts::Machine& machine, f32 halfGauge);
 
-    // `since` seconds after letting go: from the rope's speed to a stop at the
-    // end of the way, two riders side by side.
+    // `since` seconds after letting go: straight on while getting up, then out to the side
+    // and to a stop at the end of the way, two riders side by side.
     [[nodiscard]] Moment Leaving(const Summit& plan, u32 seats, u32 seat, f64 since);
     // Where that ends: two who rode together stand beside each other there too.
     [[nodiscard]] Stance ClearPlace(const Summit& plan, u32 seats, u32 seat);
 
     // Seconds from the handover to the guest's own place beside the station.
     inline constexpr f32 kSettleSeconds = 6.0f;
-    // Seconds a pose takes to go from the carrier back to standing.
-    inline constexpr f32 kLeaveSeconds = 1.2f;
+    // Seconds it takes to get up from the carrier, and to stand up straight at the end.
+    inline constexpr f32 kGetOffSeconds = 0.6f;
+    inline constexpr f32 kSettleUpSeconds = 1.2f;
 
     // ── Beside a station ────────────────────────────────────────────────────
 

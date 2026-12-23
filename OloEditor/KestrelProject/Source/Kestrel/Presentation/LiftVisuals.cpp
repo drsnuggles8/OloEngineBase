@@ -44,7 +44,6 @@ namespace Kestrel::LiftVisuals
         constexpr glm::vec4 kCable(0.055f, 0.045f, 0.04f, 1);
         // The rope tow's return passes this far above the rope going up, on every post.
         constexpr f64 kReturnRise = 1.25;
-        constexpr f32 kChairForward = -0.42f;
         constexpr f32 kSeatDrop = 2.40f;
         constexpr f32 kLabelFontSize = 15.0f;
         constexpr f32 kLabelPanelAlpha = 0.84f;
@@ -992,7 +991,7 @@ namespace Kestrel::LiftVisuals
             line.LastBoarded = std::min(line.LastBoarded, std::max(age, 0.0));
             const f32 across = line.Tow ? 0.29f : (line.Machine.CarrierCapacity > 1 ? (seat == 0 ? -0.28f : 0.28f) : 0.0f);
             // Chair clip pelvis 0.595 above the root, slats 1.89 below the grip.
-            const f32 forward = line.Machine.Aerial ? kChairForward : (line.Tow ? -0.26f : 0.12f);
+            const f32 forward = line.Bottom.CarrierForward;
             // Compare distance from this dispatch before wrapping to the
             // carrier ID. Just below zero is the bottom of the lift, even
             // though the wrapped arc is nearly a full circuit.

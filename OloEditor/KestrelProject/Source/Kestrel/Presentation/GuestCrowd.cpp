@@ -409,6 +409,23 @@ namespace Kestrel::GuestCrowd
                 case LiftBoarding::Pose::BoardChair:
                     out.Pose = Clip::BoardChair;
                     break;
+                // The boarding clips backwards, as far as the bent knees a skier slides with.
+                case LiftBoarding::Pose::GetOffBar:
+                    out.Pose = Clip::BoardBar;
+                    out.Hold = std::min(1.0f - 0.5f * moment.Share, kLastPhase);
+                    break;
+                case LiftBoarding::Pose::GetOffChair:
+                    out.Pose = Clip::BoardChair;
+                    out.Hold = std::min(1.0f - 0.5f * moment.Share, kLastPhase);
+                    break;
+                case LiftBoarding::Pose::Slide:
+                    out.Pose = Clip::Straight;
+                    out.Hold = -1.0f;
+                    break;
+                case LiftBoarding::Pose::Settle:
+                    out.Pose = Clip::BoardBar;
+                    out.Hold = 0.5f * (1.0f - moment.Share);
+                    break;
             }
         }
 
@@ -871,8 +888,8 @@ namespace Kestrel::GuestCrowd
                     const Proxy before = out;
                     Glide({ out.Position, out.Yaw }, *stand, static_cast<f32>(settled / LiftBoarding::kSettleSeconds), animation, guest.Id, out);
                     out.Roll = before.Roll * (1.0f - Ease(static_cast<f32>(settled / LiftBoarding::kSettleSeconds)));
-                    // Handed back moments after its chair came in: it is still getting up.
-                    if (before.Hold >= 0.0f)
+                    // Handed back while it still slides or gets up: it goes on with that.
+                    if (before.Pose != Clip::Queue)
                     {
                         out.Pose = before.Pose;
                         out.Hold = before.Hold;

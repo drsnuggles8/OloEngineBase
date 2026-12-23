@@ -533,6 +533,63 @@ namespace Kestrel::Tests
 
     // The game cuts the model at two heights and stretches what lies between. A cable that reached
     // past a cut stood out of the drum by a metre and a half.
+    // A film showed everybody sitting behind the backrest, a hand's breadth in the hanger. The
+    // body's measures are those of the skier's Chair and TBar clips, metres ahead of its feet's
+    // middle and above the snow (Loden, the roomiest of the three).
+    TEST(KestrelLiftModels, RidersSitOnTheSlatsAndInFrontOfTheBackrest)
+    {
+        constexpr f32 seatDrop = 2.40f; // LiftVisuals: a chair's rider is this far below the grip
+        struct Body
+        {
+            f32 Low, High; // above the snow
+            f32 Back;      // its hindmost point
+        };
+        constexpr Body hips{ 0.53f, 0.64f, -0.31f };
+        constexpr Body chest{ 0.73f, 1.10f, -0.30f };
+        constexpr Body head{ 1.15f, 1.42f, -0.26f };
+        constexpr f32 knees = 0.21f; // the thighs' end
+        for (const auto& [file, seats] : { std::pair{ "SingleChair/SingleChairCarrier.gltf", 1u }, std::pair{ "DoubleChair/DoubleChairCarrier.gltf", 2u } })
+        {
+            SCOPED_TRACE(file);
+            const auto result = MeshImporterRegistry::Get().Import(ProjectDirectory() / "Assets/Models/Lifts" / file);
+            ASSERT_TRUE(result.Succeeded()) << result.Error;
+            Lifts::Machine machine;
+            machine.Aerial = true;
+            machine.CarrierCapacity = seats;
+            machine.RopeSpeedMm = 2'000;
+            const f32 forward = LiftBoarding::PlanValley(machine, 1.2f).CarrierForward;
+            // The game turns the chair round: what is behind the rider has a positive z in the file.
+            const auto frontOf = [&](const Body& body, f32 half)
+            {
+                f32 front = -10.0f;
+                for (const auto& vertex : result.Source->GetVertices())
+                {
+                    const f32 y = vertex.Position.y + seatDrop, z = -vertex.Position.z;
+                    const f32 x = std::abs(std::abs(vertex.Position.x) - (seats > 1 ? 0.28f : 0.0f));
+                    if (y > body.Low && y < body.High && z < -0.25f && x < half)
+                        front = std::max(front, z);
+                }
+                return front;
+            };
+            EXPECT_GT(forward + chest.Back, frontOf(chest, 0.15f)) << "the chest is in front of the planks";
+            EXPECT_GT(forward + head.Back, frontOf(head, 0.12f)) << "and the head in front of the hanger";
+            EXPECT_LT(forward + chest.Back, frontOf(chest, 0.15f) + 0.20f) << "but near enough to lean back";
+            f32 seatFront = -10.0f, seatBack = 10.0f;
+            for (const auto& vertex : result.Source->GetVertices())
+            {
+                if (vertex.Position.y < -1.95f)
+                {
+                    seatFront = std::max(seatFront, -vertex.Position.z);
+                    seatBack = std::min(seatBack, -vertex.Position.z);
+                }
+            }
+            ASSERT_LT(seatBack, seatFront - 0.3f);
+            EXPECT_GT(forward + hips.Back, seatBack) << "the hips are on the seat";
+            EXPECT_LT(forward - 0.09f, seatFront) << "all of them";
+            EXPECT_GT(forward + knees, seatFront) << "and the legs hang over its front";
+        }
+    }
+
     TEST(KestrelLiftModels, TheTBarModelComesApartAtTheCable)
     {
         const auto result = MeshImporterRegistry::Get().Import(ProjectDirectory() / "Assets/Models/Lifts/TBar/TBarCarrier.gltf");
@@ -1071,7 +1128,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(proxy.Pose, GuestCrowd::Clip::Chair) << "1.7 s after its chair passed the wheel it sits";
         EXPECT_LT(glm::distance(proxy.Position, glm::vec3(first.Transform[3])), 1e-5f);
         const auto grip = sample(9.9).Grips[first.Grip];
-        EXPECT_LT(glm::distance(grip * glm::vec4(-0.28f, -2.40f, -0.42f, 1), first.Transform[3]), 1e-4f);
+        EXPECT_LT(glm::distance(grip * glm::vec4(-0.28f, -2.40f, -0.05f, 1), first.Transform[3]), 1e-4f);
         EXPECT_LE(std::abs(proxy.Roll), sample(9.9).SwingLimit);
         auto& wind = scene.GetWindSettings();
         wind.Enabled = true;
@@ -1201,7 +1258,7 @@ namespace Kestrel::Tests
         };
 
         // The pose a clip's phase stands for where clips meet: 0 standing, 1 on the
-        // carrier, nothing in between.
+        // carrier, 2 with bent knees (one arm differs there), nothing in between.
         std::optional<i32> Joint(const GuestCrowd::Proxy& proxy)
         {
             using enum GuestCrowd::Clip;
@@ -1219,8 +1276,11 @@ namespace Kestrel::Tests
                     return isAt(0.0f) || isAt(0.5f) || isAt(1.0f) ? std::optional(0) : std::nullopt;
                 case BoardBar:
                 case BoardChair:
-                    return isAt(0.0f) ? std::optional(0) : isAt(1.0f) ? std::optional(1)
+                    return isAt(0.0f) ? std::optional(0) : isAt(0.5f) ? std::optional(2)
+                                                       : isAt(1.0f)   ? std::optional(1)
                                                                       : std::nullopt;
+                case Straight:
+                    return 2;
                 case Chair:
                 case TBar:
                     return 1;

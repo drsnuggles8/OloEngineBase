@@ -475,7 +475,7 @@ namespace Kestrel::Tests
                 const auto start = LB::Leaving(summit, valley.Seats, seat, 0.0);
                 EXPECT_NEAR(start.Place.At.x, summit.HalfGauge + LB::SeatAcross(summit.Type, valley.Seats, seat), 1e-3f) << "where the carrier had it";
                 EXPECT_NEAR(start.Place.At.z, summit.Release, 1e-3f);
-                EXPECT_FLOAT_EQ(start.Share, 1.0f) << "still in the ride's pose";
+                EXPECT_FLOAT_EQ(start.Share, 0.0f) << "still in the ride's pose";
                 const auto soon = LB::Leaving(summit, valley.Seats, seat, 0.05);
                 EXPECT_NEAR(glm::distance(start.Place.At, soon.Place.At) / 0.05f, summit.RopeSpeed, 0.1f * summit.RopeSpeed);
                 const auto end = LB::Leaving(summit, valley.Seats, seat, 100.0);
@@ -491,6 +491,37 @@ namespace Kestrel::Tests
                 EXPECT_LT(Flat(left.At, LB::Leaving(summit, valley.Seats, 0, 100.0).Place.At), 1e-3f) << "where the way out ends";
             }
             EXPECT_LT(summit.ExitSeconds(), 6.0f) << "stopped before the next carrier's riders come";
+        }
+    }
+
+    // Films showed riders whirled round by a quarter turn while they still sat, and then sliding
+    // away as they would stand in a queue.
+    TEST(LiftBoarding, RidersGetUpFirstThenTurnAndSlideOnBentKnees)
+    {
+        for (const auto& [name, valley, summit] : Stations())
+        {
+            SCOPED_TRACE(name);
+            const bool chair = summit.Type == LB::Kind::Chair;
+            constexpr f64 frame = 1.0 / 60.0;
+            auto last = LB::Leaving(summit, valley.Seats, 0, 0.0);
+            f32 turned = 0.0f;
+            for (f64 since = frame; since < summit.ExitSeconds() + 1.0; since += frame)
+            {
+                const auto now = LB::Leaving(summit, valley.Seats, 0, since);
+                const f32 speed = glm::distance(now.Place.At, last.Place.At) / static_cast<f32>(frame);
+                const f32 turn = std::abs(std::remainder(now.Place.Yaw - last.Place.Yaw, 6.2831853f)) / static_cast<f32>(frame);
+                turned = std::max(turned, std::abs(now.Place.Yaw));
+                ASSERT_LT(speed, 1.1f * summit.RopeSpeed) << since << " s";
+                ASSERT_LT(glm::degrees(turn), chair ? 170.0f : 260.0f) << since << " s";
+                const bool gettingUp = now.Look == LB::Pose::GetOffBar || now.Look == LB::Pose::GetOffChair;
+                if (gettingUp && now.Share < 0.6f)
+                    ASSERT_LT(glm::degrees(std::abs(now.Place.Yaw)), 5.0f) << "still sits after " << since << " s";
+                if (speed > 0.6f)
+                    ASSERT_NE(now.Look, LB::Pose::Stand) << "slides at " << speed << " m a second after " << since << " s";
+                last = now;
+            }
+            EXPECT_GT(glm::degrees(turned), 60.0f) << "control: it does turn aside";
+            EXPECT_EQ(last.Look, LB::Pose::Stand);
         }
     }
 
