@@ -175,7 +175,7 @@ TEST(AppLaunchSmoke, OloRuntimeSaysWhyItHasNoLogFile)
     };
     const std::string previous = OloEngine::Env::Get("OLO_LOG_FILE").value_or(std::string{});
     set(log);
-    RunLaunchSmoke(OLO_TEST_OLORUNTIME_EXE, { "--smoke-test" }, {}, "The log file could not be opened");
+    RunLaunchSmoke(OloEngine::Tests::Paths::RuntimeApp(), { "--smoke-test" }, {}, "The log file could not be opened");
     set(previous); // Empty is the same as unset to the log.
 }
 
