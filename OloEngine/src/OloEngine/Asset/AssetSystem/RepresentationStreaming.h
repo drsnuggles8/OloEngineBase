@@ -107,6 +107,9 @@ namespace OloEngine
         [[nodiscard]] bool IsPending(u64 key) const;
         [[nodiscard]] bool HasFailed(u64 key) const;
         void ClearFailure(u64 key);
+        // Forget every failed key, so each may be requested again. For an
+        // owner whose keys stop naming the same content (a world reset).
+        void ClearFailures();
         // Reservations survive retrieval: release the ticket only after dropping
         // or integrating its CPU payload. Cancellation never releases running work.
         void RetrieveCompleted(TArray<FCompletedRepresentationLoad>& outCompleted);

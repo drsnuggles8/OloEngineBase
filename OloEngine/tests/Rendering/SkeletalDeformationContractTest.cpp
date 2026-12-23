@@ -32,6 +32,7 @@
 #include "OloEngine/Renderer/Crowd/CrowdIndividual.h"
 #include "OloEngine/Renderer/ShaderBindingLayout.h"
 #include "Functional/Helpers/AnimationFixtures.h"
+#include "TestPaths.h"
 
 #include <gtest/gtest.h>
 
@@ -48,10 +49,6 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
-
-#ifndef OLO_TEST_EDITOR_ROOT
-#error "OLO_TEST_EDITOR_ROOT must be defined by the test target's CMake — see OloEngine/tests/CMakeLists.txt"
-#endif
 
 namespace OloEngine::Tests
 {

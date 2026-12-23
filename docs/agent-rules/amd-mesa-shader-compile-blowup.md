@@ -90,7 +90,19 @@ compiled every variant, so the front end is not where it grows.
   `malloc_trim`, #1649). glibc keeps freed memory in its per-thread arenas, so a whole-suite
   process carried each case's high-water mark as resident set: 5.2 GB at the end of the nightly,
   0.6–1.2 GB with the trim. The report's `heap_used_mb`, `heap_free_mb` and `released_mb`
-  columns say which a retainer is: live allocations, or freed memory the allocator kept.
+  columns say which a retainer is: live allocations, or freed memory the allocator kept. On
+  Windows the heap columns come from the process heap's `HeapSummary` and nothing is released.
+  `tracked_cpu_mb` and `tracked_gpu_mb` are what the renderer's memory tracker counts as
+  resident: live, plus retiring (released by its owner, waiting in GL's deletion queue or Vulkan's
+  deferred reclaim); `tracked_gpu_top` names the three owners holding the most tracked GPU memory,
+  each with its largest allocation names summed, a retiring one marked `(retiring)`
+  (`Owner:MB[name:MB/count,...]`).
+  These columns are clues, not an attribution. Resident growth that neither the heap nor the
+  tracker shows is unattributed: driver allocations, memory-mapped files, thread stacks, libraries
+  with their own OS allocator (oneTBB's, which USD links) and already-allocated pages becoming
+  resident all land there. The engine's own allocator (`FMallocAnsi`, `_aligned_malloc`) is in the
+  heap column on Windows. A difference between the case's GL and `--olo-rhi=vulkan` runs narrows
+  the search but proves nothing alone: some engine paths run on one backend only (#2108).
 
 ## Reading a CI OOM kill
 

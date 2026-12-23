@@ -112,6 +112,15 @@ namespace OloEngine::Tests
         EXPECT_FLOAT_EQ(commit(13)[1].PrevTransform[3].x, 30.0f);
         scene.Reset();
         EXPECT_FALSE(scene.FindCrowdRaster(11, 9, 2));
+        // Entity ids restart in every world and no frame need separate two
+        // (#2108): the next world's crowd takes the same owner and member ids
+        // in the very next frame and must not inherit the old one's poses.
+        scene.BeginExtraction(2, {});
+        input[1].Transform[3].x = 70.0f;
+        const auto nextWorld = commit(14);
+        EXPECT_FLOAT_EQ(nextWorld[1].PrevTransform[3].x, 70.0f);
+        EXPECT_EQ(nextWorld[1].CrowdPose.y, 0u);
+        (void)scene.EndExtraction();
     }
 
     TEST(GPUScene, CrowdRangeMergesScalarAndBulkAndCoalescesAcrossWords)

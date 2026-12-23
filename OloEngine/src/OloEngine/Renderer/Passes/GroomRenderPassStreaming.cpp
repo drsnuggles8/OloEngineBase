@@ -62,15 +62,7 @@ namespace OloEngine
         ++m_RestResolveTick;
         m_RestIntegrationsGranted.clear();
         m_RestUploadBudgetLeft = kRestUploadBytesPerFrame;
-        m_RestPreparationStats.CoatsOnPreviousTier = 0;
-        m_RestPreparationStats.Started = 0;
-        m_RestPreparationStats.Published = 0;
-        m_RestPreparationStats.BuiltInline = 0;
-        m_RestPreparationStats.UploadedBytes = 0;
-        m_RestPreparationStats.UploadMicroseconds = 0;
-        m_RestPreparationStats.CoatsOnPreviousVolume = 0;
-        m_RestPreparationStats.CoatVolumesStarted = 0;
-        m_RestPreparationStats.CoatVolumesPublished = 0;
+        ResetFrameRestPreparationStats();
         m_CoatInstallsThisFrame = 0;
         const u64 cancelled = m_StreamingStats.Cancelled;
         const u64 evictions = m_StreamingStats.Evictions;
