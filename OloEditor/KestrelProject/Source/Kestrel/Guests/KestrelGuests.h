@@ -77,7 +77,8 @@ namespace Kestrel::Guests
     //   Resting u32, MealsToday u64, FoodRevenueToday i64, UnpostedFood i64,
     //   CrashesToday u64, InjuriesRecoveredToday u64, Satisfaction u32,
     //   <reason>Complaints u64 (distinct visitors today, departed included),
-    //   OnTheWay u32 (of Present: in a coach, on foot, waiting or on a sled, #2209).
+    //   OnTheWay u32 (of Present: in a coach, on foot, waiting or on a sled, #2209),
+    //   AtRuns u32 (of Present: at a toboggan run, #2185), HireRevenueToday i64, UnpostedHire i64.
     inline constexpr std::string_view kView = "Kestrel.Guests";
 
     // The most guests a world holds, and the largest daily demand of one source.
@@ -156,6 +157,29 @@ namespace Kestrel::Guests
         inline constexpr u32 kRiskScale = 1'000'000;
     } // namespace Tuning
 
+    // Somebody who came to sled (#2185, EXP-05).
+    namespace Tuning
+    {
+        // Of a hundred, those who come two by two, and those who bring their own sled.
+        inline constexpr u32 kPairPercent = 65;
+        inline constexpr u32 kOwnSledPercent = 30;
+        inline constexpr u32 kHireSeconds = 120;
+        // Rides before it has had enough: this many and one for every hour of stamina.
+        inline constexpr u32 kRidesLeast = 3;
+        // How long the two wait for each other before they go on alone.
+        inline constexpr u32 kLookSeconds = 20;
+        inline constexpr u32 kLooks = 45;
+        // They misjudge a curve by between these, thousandths; most by little.
+        inline constexpr i32 kErrorLeast = -300;
+        inline constexpr i32 kErrorMost = 500;
+        // Of a hundred who tip over, those who are hurt.
+        inline constexpr u32 kHurtPercent = 4;
+        // A ride this much fun leaves the mood as it is; four points of fun are one of mood.
+        inline constexpr i32 kDullFun = 35;
+        // They take the lift while it is not slower than this, percent of the walk: feet get tired.
+        inline constexpr u32 kLiftWorthPercent = 150;
+    } // namespace Tuning
+
     // Risk per million runs. Speed is relative to the segment's published
     // travel time, in per mille.
     [[nodiscard]] u32 CrashRisk(u32 skill, u32 rank, Snow::Quality surface, u32 speed);
@@ -199,6 +223,11 @@ namespace Kestrel::Guests
     [[nodiscard]] Lifts::Skill LiftSkillOf(u32 skill);
     // Utility points of a run of `rank` for a guest (0 at a perfect fit, negative otherwise).
     [[nodiscard]] i32 FitPoints(const Guest& guest, u32 rank);
+    // On, beside, at the start or the finish of a toboggan run (#2185).
+    [[nodiscard]] constexpr bool IsAtRun(Activity act)
+    {
+        return act == Activity::Sledding || act == Activity::OnFoot || act == Activity::AtRun;
+    }
     // How far down its run, per mille, an injured guest falls.
     [[nodiscard]] u32 FallPermille(const Guest& guest);
 
@@ -211,6 +240,7 @@ namespace Kestrel::Guests
         u32 WithLifts = 0;
         u32 Resting = 0;
         u32 OnTheWay = 0; // between the edge of the map, the village and the lifts (#2209)
+        u32 AtRuns = 0;   // at a toboggan run (#2185)
         u64 MoodSum = 0;
     };
     // From the counts the module keeps as guests change: no scan.
@@ -243,6 +273,8 @@ namespace Kestrel::Guests
         // The start valley (#2209): the tables each guest picks its valley station by, on
         // foot from the stop. Without them everybody goes to AccessNode.
         const RoutingCache* Stations = nullptr;
+        // They come to sled on this run (#2185), many of them two by two; 0: to ski.
+        u64 Run = 0;
         // Optional cap for tests; clamped to kMaxGuests.
         u32 MaxActiveGuests = kMaxGuests;
     };

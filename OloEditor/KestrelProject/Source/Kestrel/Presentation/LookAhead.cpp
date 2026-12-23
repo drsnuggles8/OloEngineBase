@@ -72,6 +72,9 @@ namespace Kestrel::LookAhead
                 case Activity::Walking:
                 case Activity::Waiting:
                 case Activity::Brought:
+                case Activity::Sledding:
+                case Activity::OnFoot:
+                case Activity::AtRun:
                 case Activity::Departed:
                     break;
             }

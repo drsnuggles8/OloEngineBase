@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Kestrel/FunAreas/KestrelFunRunState.h"
 #include "Kestrel/Lifts/KestrelLiftsComponent.h"
 
 #include "OloEngine/Containers/Array.h"
@@ -24,6 +25,10 @@ namespace Kestrel::Guests
         Walking,    // from Where to Destination, skis on the shoulder
         Waiting,    // at the place Where until WakeAt
         Brought,    // on a rescue sled from Where to Destination
+        // At the toboggan run Where, which is Trip.Run (#2185). The Errand says what it is about.
+        Sledding, // down it
+        OnFoot,   // up beside it, to a lift and from it, or down again
+        AtRun,    // standing at its finish or its start
         Departed,   // gone home; its record is dropped at the next compaction
     };
 
@@ -38,6 +43,16 @@ namespace Kestrel::Guests
         Opening, // there before the lifts open
         Home,    // walking home to the village, or to the coach stop
         Coach,   // waiting for the coach that stops at second Destination, then in it
+        // At a toboggan run.
+        Hire,    // at the hut, for a sled
+        Meet,    // at the finish, for the one it came with
+        Climb,   // up the path beside the run
+        ToLift,  // from the finish to a lift's valley station
+        ToStart, // from the lift's top to the start
+        Down,    // down the path: the run closed while it was up there
+        Partner, // at the start, for the one it came with
+        Start,   // at the start, for its turn
+        Ride,    // on the sled
         Count
     };
 
@@ -85,6 +100,21 @@ namespace Kestrel::Guests
         u8 Injured = 0; // pending recovery at the end of the run
     };
 
+    // What somebody came for who came to sled (#2185): one of them alone, or two on one sled.
+    // Two decide as one: the one that leads (the lower ID) chooses, the other goes along.
+    struct Outing
+    {
+        u64 Run = 0;  // the toboggan run, a construction record; 0 for a skier
+        u64 With = 0; // the other one's ID, or 0
+        u64 Lift = 0; // the lift it goes up by
+        u16 Rides = 0;
+        u16 Fall = 0;  // where on the way down it tips over this time, thousandths; 0: it does not
+        u8 Sled = 0;   // 0 none yet, 1 its own or the other's, 2 hired for the day
+        u8 Leads = 0;  // 1: it chooses for both
+        u8 AtTop = 0;  // 1: a lift has just let it out up there
+        u8 Waited = 0; // how often in a row it looked for the other one
+    };
+
     struct DayReport
     {
         std::array<u64, kReasons> Complaints{};
@@ -101,7 +131,7 @@ namespace Kestrel::Guests
     struct Guest
     {
         u64 Id = 0;                  // Lifts::kGuestRiderBit | serial: its rider ID at the lifts too
-        u64 Home = 0;                // the access node it arrived at and leaves from
+        u64 Home = 0;                // the access node it arrived at and leaves from; somebody who came to sled: the run
         u64 Where = 0;               // Deciding: node; Skiing: segment; WithLift: lift
         u64 Destination = 0;         // Skiing: the node the run ends at, as it was when the run began
         u64 Target = 0;              // the lift it is heading for, 0 for none
@@ -128,6 +158,7 @@ namespace Kestrel::Guests
         u8 FromVillage = 0; // 1: it comes on foot from the village, 0: by coach
         u8 HoldsPass = 0;   // 1: a season pass, so it passes the ticket office by
         u64 Spot = 0;       // the place it was at last, for staff to fetch it from even when its node is gone
+        Outing Trip;
         Experience Day;
     };
 
@@ -278,8 +309,17 @@ namespace Kestrel
         i64 UnpostedRevenue = 0;
         OLO_SERIALIZE(Skip)
         i64 UnpostedFood = 0;
+        // Sleds hired (#2185), as above.
+        OLO_SERIALIZE(Skip)
+        i64 UnpostedHire = 0;
+        OLO_SERIALIZE(Skip)
+        i64 HireRevenueToday = 0;
         OLO_SERIALIZE(Skip)
         Guests::DayReport Day;
+
+        // The toboggan runs people have been to, sorted by Run.
+        OLO_SERIALIZE(Skip)
+        OloEngine::TArray<FunRuns::RunState> FunRuns;
 
         // The runs of the valley's coaches that guests come or go with, in the order they stop.
         OLO_SERIALIZE(Skip)
@@ -365,6 +405,8 @@ namespace Kestrel
         bool RevenueErrorReported = false;
         OLO_SERIALIZE(Skip)
         bool FoodErrorReported = false;
+        OLO_SERIALIZE(Skip)
+        bool HireErrorReported = false;
         OLO_SERIALIZE(Skip)
         bool StaleSourceReported = false;
         OLO_SERIALIZE(Skip)

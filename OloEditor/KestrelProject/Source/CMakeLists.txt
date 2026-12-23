@@ -49,6 +49,11 @@ olo_add_game_module(Kestrel
         Kestrel/Economy/KestrelEconomy.cpp
         Kestrel/Economy/KestrelEconomy.h
         Kestrel/Economy/KestrelEconomyComponent.h
+        Kestrel/FunAreas/KestrelFunRuns.cpp
+        Kestrel/FunAreas/KestrelFunRuns.h
+        Kestrel/FunAreas/KestrelFunRunShape.cpp
+        Kestrel/FunAreas/KestrelFunRunShape.h
+        Kestrel/FunAreas/KestrelFunRunState.h
         Kestrel/Guests/KestrelGuestRouting.cpp
         Kestrel/Guests/KestrelGuests.cpp
         Kestrel/Guests/KestrelGuests.h
@@ -80,6 +85,8 @@ olo_add_game_module(Kestrel
         Kestrel/Playtest/MenuForm.h
         Kestrel/Playtest/MenuTheme.cpp
         Kestrel/Playtest/MenuTheme.h
+        Kestrel/Presentation/FunRunVisuals.cpp
+        Kestrel/Presentation/FunRunVisuals.h
         Kestrel/Presentation/GuestCrowd.cpp
         Kestrel/Presentation/GuestCrowd.h
         Kestrel/Presentation/GuestFlow.cpp

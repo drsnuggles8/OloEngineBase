@@ -15,6 +15,7 @@
 // (section "On screen").
 
 #include "Kestrel/Guests/KestrelGuestsComponent.h"
+#include "Kestrel/Presentation/FunRunVisuals.h"
 #include "Kestrel/Presentation/LiftBoarding.h"
 #include "Kestrel/Presentation/LiftVisuals.h"
 #include "Kestrel/Presentation/LookAhead.h"
@@ -162,6 +163,7 @@ namespace Kestrel::GuestCrowd
         std::unordered_map<u64, Surroundings> Places; // of the nodes that are stations
         std::unordered_map<u64, Shelter> Shelters;    // by construction record
         ValleyVisuals::World Valley;                  // the way in and out (#2209)
+        FunRunVisuals::World FunRuns;                 // the toboggan runs (#2185)
         CalendarConfig Calendar;
         // The clock's tick. What a guest decides inside one is known, and shown,
         // from its end. 0: shown from the second it happens (fixtures).
@@ -241,6 +243,7 @@ namespace Kestrel::GuestCrowd
         // What some of them ride in or lie on.
         OloEngine::TArray<ValleyVisuals::Coach> Coaches;
         OloEngine::TArray<ValleyVisuals::Sled> Sleds;
+        OloEngine::TArray<FunRunVisuals::Sled> Toboggans;
     };
     // `reach` is how far anybody may be from where `previous` had them, metres;
     // negative: anywhere. 0: whoever was there stays exactly as they were.

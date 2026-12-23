@@ -5,6 +5,7 @@
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Economy/KestrelEconomy.h"
+#include "Kestrel/FunAreas/KestrelFunRuns.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLiftTool.h"
@@ -50,6 +51,7 @@ namespace OloEngine
         Kestrel::Content::RegisterContent(registry);
         Kestrel::Ledger::RegisterLedger(registry);
         Kestrel::Construction::Register(registry);
+        Kestrel::FunRuns::Register(registry);
         Kestrel::Research::Register(registry);
         Kestrel::Economy::Register(registry);
         Kestrel::Lifts::Register(registry);

@@ -1,0 +1,23 @@
+# KESTREL fun run definitions (issue #2185): what the player draws and shapes on the
+# snow for fun. Schema: FunRun v1, OloEditor/KestrelProject/docs/validation/content-definitions.md.
+# Every number is an EXP-05 / EXP-07 placeholder. Riding costs nothing beside the lift
+# pass; only a sled is hired.
+#
+# Lifts: who takes a sled along. Somebody with a sled has no skis on, so the tows that
+# pull a standing skier are no use; a chair is.
+
+Definitions:
+  - Type: FunRun
+    Id: kestrel.run.toboggan
+    SchemaVersion: 1
+    Name: Toboggan run
+    BaseCost: 600
+    CostPerMetre: 2
+    CostPerWall: 30
+    CostPerWaves: 10
+    HirePrice: 1
+    MaxWallCm: 150
+    MaxWaveCm: 60
+    MaxSlopePermille: 180
+    DailyGuests: 160
+    Lifts: [kestrel.lift.single_chair, kestrel.lift.double_chair]

@@ -916,7 +916,13 @@ namespace Kestrel::GuestCrowd
             seen.AtOnce = world.Watching || world.TickSeconds <= 0.0;
             seen.Coaches = passage.Coaches;
             seen.Calendar = world.Calendar;
-            if (const auto stand = StandBeside(world, guest.Home, guest.Id))
+            if (guest.Trip.Run != 0)
+            {
+                // Bound for its run, not for a station (#2185).
+                if (const auto door = FunRunVisuals::AtHut(world.FunRuns, guest))
+                    seen.Station = ValleyVisuals::Spot{ door->Position, door->Yaw };
+            }
+            else if (const auto stand = StandBeside(world, guest.Home, guest.Id))
                 seen.Station = ValleyVisuals::Spot{ stand->Position, stand->Yaw };
             const auto figure = ValleyVisuals::Person(world.Valley, guest, now, seen);
             if (!figure)
@@ -931,6 +937,34 @@ namespace Kestrel::GuestCrowd
                     break;
                 case ValleyVisuals::Look::Lie:
                     out.Position.y += 0.28f; // on the sled
+                    out.Pose = Clip::Fall;
+                    out.Hold = kFallHold;
+                    break;
+            }
+            return true;
+        }
+
+        // At a toboggan run: on foot, waiting, on the sled or in the snow beside it (#2185).
+        // The seated pose is the chairlift's until the people's own clips are in the game (#1748).
+        bool MapAtRun(const Guests::Guest& guest, const ProxyWorld& world, f64 now, f32 animation, Proxy& out)
+        {
+            const auto figure = FunRunVisuals::Person(world.FunRuns, guest, KnownFrom(world, guest.Since), now);
+            if (!figure)
+                return false;
+            Standing(figure->Position, figure->Yaw, animation, guest.Id, out);
+            switch (figure->Pose)
+            {
+                case FunRunVisuals::Look::Stand:
+                    break;
+                case FunRunVisuals::Look::Walk:
+                    Step(figure->Walked, world.Watching, animation, guest.Id, out);
+                    break;
+                case FunRunVisuals::Look::Sit:
+                    out.Pose = Clip::Chair;
+                    out.Seconds = animation + 10.0f * Unit(guest.Id, 3);
+                    out.Roll = figure->Roll;
+                    break;
+                case FunRunVisuals::Look::Tumble:
                     out.Pose = Clip::Fall;
                     out.Hold = kFallHold;
                     break;
@@ -1085,6 +1119,7 @@ namespace Kestrel::GuestCrowd
 
     void Refresh(const Scene& scene, ProxyWorld& world)
     {
+        FunRunVisuals::Refresh(scene, world.FunRuns);
         const auto* network = PisteNetwork::Find(scene);
         const u64 revision = PisteNetwork::RevisionOf(scene);
         const auto content = Content::ForScene(scene);
@@ -1415,6 +1450,10 @@ namespace Kestrel::GuestCrowd
             case Guests::Activity::Waiting:
             case Guests::Activity::Brought:
                 return MapOnTheWay(guest, world, now, animation, passage, out);
+            case Guests::Activity::Sledding:
+            case Guests::Activity::OnFoot:
+            case Guests::Activity::AtRun:
+                return MapAtRun(guest, world, now, animation, out);
             case Guests::Activity::Departed: // gone home
                 return false;
         }
@@ -1459,6 +1498,7 @@ namespace Kestrel::GuestCrowd
         for (auto& members : out.Members)
             members.Reset();
         out.Sleds.Reset();
+        out.Toboggans.Reset();
         const auto* guests = Guests::Find(scene);
         ValleyVisuals::PlaceCoaches(world.Valley, guests, world.Calendar, now, out.Coaches);
         if (!guests)
@@ -1498,6 +1538,11 @@ namespace Kestrel::GuestCrowd
             }
             out.Members[body].Add(ToMember(proxy, stable, origin, clips[body], last));
             ++drawn;
+            if (Guests::IsAtRun(guest.Act))
+            {
+                if (const auto figure = FunRunVisuals::Person(world.FunRuns, guest, KnownFrom(world, guest.Since), now); figure && figure->With)
+                    out.Toboggans.Add(*figure->With);
+            }
             if (guest.Act == Guests::Activity::Brought)
                 out.Sleds.Add({ stable, { proxy.Position - glm::vec3(0.0f, 0.28f, 0.0f), proxy.Yaw }, 0.0f });
         };
@@ -1683,13 +1728,18 @@ namespace Kestrel::GuestCrowd
         PisteMarks::Present(scene, state.Marks, loadModels);
         Refresh(scene, state.World);
         if (loadModels)
+        {
             ValleyVisuals::Build(scene, state.World.Valley);
+            FunRunVisuals::Build(scene, state.World.FunRuns);
+        }
         const auto drawValley = [&]
         {
             const auto& coaches = state.Scratch.Coaches;
             const auto& sleds = state.Scratch.Sleds;
             ValleyVisuals::Draw(scene, state.World.Valley, { coaches.GetData(), static_cast<sizet>(coaches.Num()) },
                                 { sleds.GetData(), static_cast<sizet>(sleds.Num()) });
+            const auto& toboggans = state.Scratch.Toboggans;
+            FunRunVisuals::Draw(scene, state.World.FunRuns, { toboggans.GetData(), static_cast<sizet>(toboggans.Num()) });
         };
         if (!state.Created)
         {
@@ -1771,6 +1821,7 @@ namespace Kestrel::GuestCrowd
     {
         registry.SetFramePresentation(&PresentFrame);
         ValleyVisuals::Register(registry);
+        FunRunVisuals::Register(registry);
         // No scene names the bodies: the module opens them, so Build Game ships them.
         for (const std::string_view body : kBodyModels)
             registry.AddPackagedContent(std::string(body));

@@ -144,6 +144,36 @@ namespace Kestrel::Content
             return schema;
         }
 
+        // A fun run the player draws and shapes (#2185); the first is the toboggan run. Riding
+        // costs nothing beside the lift pass. A second kind is another definition.
+        ContentTypeSchema FunRun()
+        {
+            ContentTypeSchema schema;
+            schema.Type = FString(kFunRun);
+            schema.Version = 1;
+            schema.IdPrefix = "kestrel.run.";
+            schema.Fields.Add(F::String("Name").Presentation());
+            // The start, the finish and the hut that hires out sleds.
+            schema.Fields.Add(Price("BaseCost"));
+            schema.Fields.Add(Price("CostPerMetre"));
+            // A curve with a wall one metre high, and a stretch with waves; the wall's price goes by its height.
+            schema.Fields.Add(Price("CostPerWall"));
+            schema.Fields.Add(Price("CostPerWaves"));
+            // A sled for the day.
+            schema.Fields.Add(Price("HirePrice", 1'000'000));
+            // How high the player may pull the pieces, cm. 0: this kind has none.
+            schema.Fields.Add(F::Integer("MaxWallCm").Range(i64{ 0 }, i64{ 150 }));
+            schema.Fields.Add(F::Integer("MaxWaveCm").Range(i64{ 0 }, i64{ 60 }));
+            // Steeper is shown in red. It may be built.
+            schema.Fields.Add(F::Integer("MaxSlopePermille").Range(i64{ 40 }, i64{ 600 }));
+            // People who would come for it on an ordinary day if it were as much fun as can be.
+            schema.Fields.Add(F::Integer("DailyGuests").Range(i64{ 0 }, i64{ 100'000 }));
+            // The lifts that carry its guests with what they ride on.
+            schema.Fields.Add(F::ReferenceList("Lifts", kLiftType).Optional(ContentValue::MakeReferenceList()));
+            schema.Fields.Add(F::ReferenceList("RequiresTech", kTechNode).Optional(ContentValue::MakeReferenceList()));
+            return schema;
+        }
+
         ContentTypeSchema PisteRule()
         {
             ContentTypeSchema schema;
@@ -306,6 +336,7 @@ namespace Kestrel::Content
         schemas.Add(Building());
         schemas.Add(LiftType());
         schemas.Add(Work());
+        schemas.Add(FunRun());
         schemas.Add(PisteRule());
         schemas.Add(TechNode());
         schemas.Add(PassProduct());

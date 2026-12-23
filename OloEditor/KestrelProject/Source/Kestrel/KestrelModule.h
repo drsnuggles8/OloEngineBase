@@ -37,5 +37,6 @@ namespace Kestrel
     // 12: snowpack 3 saves overnight orders and reservoir storage (#1738).
     // 13: economy 2 (market size and the business day log, #1866).
     // 14: guests 3 (their way in and out and the coaches' runs, #2209).
-    inline constexpr u32 kSaveVersion = 14;
+    // 15: construction 9 and guests 4 (toboggan runs and who rides them, #2185).
+    inline constexpr u32 kSaveVersion = 15;
 } // namespace Kestrel

@@ -2,6 +2,7 @@
 
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionShape.h"
+#include "Kestrel/FunAreas/KestrelFunRunState.h"
 
 #include "OloEngine/Core/CanonicalHasher.h"
 #include "OloEngine/Math/Math.h"
@@ -22,7 +23,9 @@ namespace Kestrel::Construction
         //    asset ids from the ledger (#1990).
         // 6: engineered supports (#1741).
         // 7: trail design and join identities, including undone trails.
-        constexpr u32 kSaveVersion = 8;
+        // 9: toboggan runs as laid (#2185).
+        constexpr u32 kSaveVersion = 9;
+        constexpr u32 kMaxRunSteps = FunRuns::Tuning::kMaxLengthCm / FunRuns::Tuning::kStepCm + 2;
         constexpr u32 kMaxRecords = 1u << 20;
         // A delta's samples: far above any parcel's height field.
         constexpr u32 kMaxDeltaSamples = 1u << 26;
@@ -85,6 +88,23 @@ namespace Kestrel::Construction
             }
             SerializeRows(ar, record.Supports, kMaxSupports, 12, [&](LiftSupport& support)
                           { ar << support.Distance << support.Ground << support.Height; });
+            if (kind == static_cast<u8>(Kind::Run))
+            {
+                auto& run = record.Run;
+                ar << run.Name;
+                for (auto* heights : { &run.WallsCm, &run.WavesCm })
+                    SerializeRows(ar, *heights, kMaxShapePoints, 4, [&](u32& height)
+                                  { ar << height; });
+                SerializeRows(ar, run.Line, kMaxRunSteps, 12, [&](FunRuns::Step& step)
+                              { ar << step.X << step.Z << step.Height; });
+                SerializeRows(ar, run.Pieces, FunRuns::kMaxPieces, 6, [&](FunRuns::Piece& piece)
+                              {
+                    auto shape = static_cast<u8>(piece.Kind);
+                    ar << shape << piece.Point << piece.First << piece.Last;
+                    if (shape > static_cast<u8>(FunRuns::PieceKind::Waves))
+                        ar.SetError();
+                    piece.Kind = static_cast<FunRuns::PieceKind>(shape); });
+            }
             ar << record.BuiltAt << record.TestReadyAt << record.Closures << status << opened << present;
             if (ar.IsLoading())
             {
@@ -110,6 +130,8 @@ namespace Kestrel::Construction
                 case Kind::Grade:
                 case Kind::Clear:
                     return "kestrel.work.";
+                case Kind::Run:
+                    return "kestrel.run.";
             }
             return "kestrel.";
         }
@@ -135,11 +157,36 @@ namespace Kestrel::Construction
             return Math::BitwiseEqual(record.Shape.HalfWidth, static_cast<f32>(widest) / 200.0f);
         }
 
+        bool ValidRun(const Record& record)
+        {
+            const auto& run = record.Run;
+            if (record.Kind != Kind::Run)
+                return run.Name.IsEmpty() && run.WallsCm.IsEmpty() && run.WavesCm.IsEmpty() && run.Line.IsEmpty() && run.Pieces.IsEmpty();
+            const i32 points = record.Shape.Points.Num();
+            if (points < 2 || run.WallsCm.Num() != points || run.WavesCm.Num() != points || run.Line.Num() < 2 || run.Name.IsEmpty() ||
+                run.Name.ToView().size() >= 128 || !Math::BitwiseEqual(record.Shape.HalfWidth, FunRuns::Tuning::kCorridorHalfWidth))
+                return false;
+            for (const auto* heights : { &run.WallsCm, &run.WavesCm })
+            {
+                if (std::ranges::any_of(*heights, [](u32 height)
+                                        { return height > 1'000; }))
+                    return false;
+            }
+            i32 last = 0;
+            for (const auto& piece : run.Pieces)
+            {
+                if (piece.Point >= points || piece.First < last || piece.Last < piece.First || piece.Last >= run.Line.Num())
+                    return false;
+                last = piece.First;
+            }
+            return true;
+        }
+
         // A record's footprint and effects are ones the commands could have made.
         bool ValidShapeAndEffects(const Record& record)
         {
             Footprint shape = record.Shape;
-            if (!Shape::Normalize(shape).empty() || shape.Points.Num() != record.Shape.Points.Num() || !ValidTrail(record))
+            if (!Shape::Normalize(shape).empty() || shape.Points.Num() != record.Shape.Points.Num() || !ValidTrail(record) || !ValidRun(record))
                 return false;
             for (i32 i = 0; i < shape.Points.Num(); ++i)
             {
@@ -148,7 +195,7 @@ namespace Kestrel::Construction
             }
             const bool corridor = record.Shape.IsCorridor();
             if ((record.Kind == Kind::Building && (corridor || record.Shape.Points.Num() != 4)) ||
-                ((record.Kind == Kind::Lift || record.Kind == Kind::Trail) && !corridor) || !std::isfinite(record.TargetHeight) ||
+                ((record.Kind == Kind::Lift || record.Kind == Kind::Trail || record.Kind == Kind::Run) && !corridor) || !std::isfinite(record.TargetHeight) ||
                 (record.Kind != Kind::Grade && record.Kind != Kind::Lift && !Math::BitwiseEqual(record.TargetHeight, 0.0f)) ||
                 (record.Kind == Kind::Lift && (record.TargetHeight < 0.0f || record.TargetHeight > LiftLine::kMaxClearanceMargin)))
                 return false;
@@ -394,6 +441,32 @@ namespace Kestrel::Construction
                 hasher.WriteU32(static_cast<u32>(trail.WidthsCm.Num()));
                 for (u32 width : trail.WidthsCm)
                     hasher.WriteU32(width);
+            }
+            if (record.Kind == Kind::Run)
+            {
+                const auto& run = record.Run;
+                hasher.WriteString(run.Name.ToView());
+                for (const auto* heights : { &run.WallsCm, &run.WavesCm })
+                {
+                    hasher.WriteU32(static_cast<u32>(heights->Num()));
+                    for (const u32 height : *heights)
+                        hasher.WriteU32(height);
+                }
+                hasher.WriteU32(static_cast<u32>(run.Line.Num()));
+                for (const auto& step : run.Line)
+                {
+                    hasher.WriteI32(step.X);
+                    hasher.WriteI32(step.Z);
+                    hasher.WriteI32(step.Height);
+                }
+                hasher.WriteU32(static_cast<u32>(run.Pieces.Num()));
+                for (const auto& piece : run.Pieces)
+                {
+                    hasher.WriteU8(static_cast<u8>(piece.Kind));
+                    hasher.WriteU8(piece.Point);
+                    hasher.WriteU32(piece.First);
+                    hasher.WriteU32(piece.Last);
+                }
             }
             hasher.WriteU32(static_cast<u32>(record.Supports.Num()));
             for (const LiftSupport& support : record.Supports)

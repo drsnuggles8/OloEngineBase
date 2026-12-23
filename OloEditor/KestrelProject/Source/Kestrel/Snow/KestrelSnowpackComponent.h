@@ -40,7 +40,8 @@ namespace Kestrel
             Piste,
             Depot,
             Reservoir,
-            Gun
+            Gun,
+            TobogganRun // its bed is packed, its walls and waves are mended (#2185)
         };
 
         enum class Priority : u32
@@ -81,7 +82,7 @@ namespace Kestrel
             Priority Order = Priority::Normal;
             Outcome Result = Outcome::Waiting;
             u64 Water = 0;
-            i32 Units = 0; // cells groomed, litres sprayed or crew hours
+            i32 Units = 0; // cells groomed, litres sprayed, crew hours or a run's walls and waves mended
             i32 WetTenths = 0;
             i64 Cost = 0;
         };

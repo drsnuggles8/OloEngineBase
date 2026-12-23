@@ -57,6 +57,8 @@ namespace Kestrel::Construction
                 return "grading";
             case Kind::Clear:
                 return "forest clearing";
+            case Kind::Run:
+                return "toboggan run";
         }
         return "construction";
     }
@@ -72,6 +74,7 @@ namespace Kestrel::Construction
     //   Trail: a corridor of HalfWidth along PointCount points.
     //   Grade: a convex polygon (HalfWidth 0) or a corridor, brought to TargetHeight.
     //   Clear: a convex polygon or a corridor.
+    //   Run: only by Kestrel.BuildFunRun, which carries its walls and waves.
     // X and Z are authored absolute coordinates. Uses names the records this one
     // relies on; the quote (Construction_GetPlacementQuote, QuotePlacement) says
     // which grade and clear the footprint lies on. Unused fields must be zero.

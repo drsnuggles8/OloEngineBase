@@ -5,6 +5,7 @@
 
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Content/KestrelContent.h"
+#include "Kestrel/FunAreas/KestrelFunRuns.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
@@ -892,6 +893,7 @@ namespace Kestrel::Economy
             u64 WindowLen = 1;
             u64 Dt = 0;
             i32 AccountingMonthIndex = -1;
+            u64 Run = 0; // the toboggan run they come for (#2185), 0: to ski
         };
 
         void AdmitDayPoolSlice(const DayPoolSliceContext& ctx, u64 dailyCount, u32 shareBp,
@@ -930,6 +932,7 @@ namespace Kestrel::Economy
                 batch.WindowTo = ctx.Offer.FeasibleWindowTo;
                 batch.AccountingMonthIndex = ctx.AccountingMonthIndex;
                 batch.Stations = &ctx.Economy.Routing;
+                batch.Run = ctx.Run;
                 const Guests::DemandArrivalResult res = Guests::AdmitDemandVisitors(ctx.World, guestRng, batch);
                 admitted = res.Admitted;
                 if (ctx.DayPassDef && admitted > 0)
@@ -1359,6 +1362,50 @@ namespace Kestrel::Economy
                     economy->ChoseNotToVisitToday += (holderCandidatesNow - admittedHolders);
                     economy->SeasonPassVisitorsToday += admittedHolders;
                 }
+            }
+
+            // And those who come to sled (#2185): each run is known for how much fun it is. A
+            // second one brings half as many again, not twice as many.
+            const u64 close = dayStart + config.LiftsCloseSecond;
+            i64 share = 2;
+            auto runs = dayPassDef ? FunRuns::OffersOf(scene, overlapFrom, close) : TArray<FunRuns::Offer>{};
+            std::stable_sort(runs.begin(), runs.end(), [](const FunRuns::Offer& a, const FunRuns::Offer& b)
+                             { return a.Fun > b.Fun; });
+            for (const FunRuns::Offer& run : runs)
+            {
+                const auto* record = FunRuns::Find(scene, run.Run);
+                if (!record)
+                    continue;
+                const u64 daily = MarketSize(*economy, static_cast<u32>(run.DailyGuests * run.Fun * share / 200)) * economy->WeekdayBasisPoints / 10'000 *
+                                  economy->SeasonBasisPoints / 10'000;
+                share = 1;
+                const i32 utility = model.BaseVisitUtility + economy->DailyNoise + (run.Fun - 50) / 5 + economy->WeatherModifierPoints + dayPricePoints;
+                BandOffer offer;
+                offer.Open = true;
+                offer.PrimaryAccessNode = run.Run;
+                offer.FeasibleWindowTo = std::min(overlapTo, run.LatestArrival + 1);
+                const DayPoolSliceContext sliceCtx{
+                    .World = scene,
+                    .Economy = *economy,
+                    .DayPassDef = dayPassDef,
+                    .Offer = offer,
+                    .Tier = 1,
+                    .BandSharesPercent = sharesPercent,
+                    .DayPrice = dayPrice,
+                    .DayRefPrice = dayRefPrice,
+                    .PriceMoodPenaltyPerReference = model.PriceMoodPenaltyPerReference,
+                    .OverlapFrom = overlapFrom,
+                    .WindowLen = windowLen,
+                    .Dt = dt,
+                    .AccountingMonthIndex = accountingMonthIndex,
+                    .Run = run.Run,
+                };
+                // The credits by value: admitting guests may move the runs' states.
+                FunRuns::RunState credits = FunRuns::Touch(Guests::Ensure(scene), *record);
+                AdmitDayPoolSlice(sliceCtx, daily, VisitShareBasisPoints(utility, model.NoVisitUtility), credits.CandidateCredit, credits.VisitCredit, false);
+                FunRuns::RunState& state = FunRuns::Touch(Guests::Ensure(scene), *record);
+                state.CandidateCredit = credits.CandidateCredit;
+                state.VisitCredit = credits.VisitCredit;
             }
 
             ++economy->Revision;

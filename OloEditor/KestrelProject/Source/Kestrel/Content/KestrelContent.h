@@ -38,6 +38,8 @@ namespace Kestrel::Content
     // Construction works priced by size: trails, grading and forest clearing (#1990).
     inline constexpr std::string_view kWork = "Work";
     inline constexpr std::string_view kPisteRule = "PisteRule";
+    // A kind of fun run: what may be built, what it costs and which lifts carry its guests (#2185).
+    inline constexpr std::string_view kFunRun = "FunRun";
     inline constexpr std::string_view kTechNode = "TechNode";
     inline constexpr std::string_view kPassProduct = "PassProduct";
     inline constexpr std::string_view kLoanProduct = "LoanProduct";

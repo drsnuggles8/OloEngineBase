@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Kestrel/FunAreas/KestrelFunRunShape.h"
+
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Containers/String.h"
 #include "OloEngine/Core/Base.h"
@@ -44,8 +46,9 @@ namespace Kestrel::Construction
         Trail,    // a Work definition; a corridor along the centre line
         Grade,    // a Work definition; reshapes the ground to a target height
         Clear,    // a Work definition; clears the forest in its footprint
+        Run,      // a FunRun definition; a toboggan run along the drawn line (#2185)
     };
-    inline constexpr u8 kKindCount = 5;
+    inline constexpr u8 kKindCount = 6;
 
     enum Closure : u32
     {
@@ -135,6 +138,18 @@ namespace Kestrel::Construction
         u64 Piste = 0;
     };
 
+    // A toboggan run's design (#2185), one entry per point of the footprint: the snow wall
+    // on the outside of the curve there, and the waves on the stretch after it. Line and
+    // Pieces are how it was laid on the ground, kept so that every ride reads the same run.
+    struct RunDesign
+    {
+        OloEngine::FString Name;
+        OloEngine::TArray<u32> WallsCm;
+        OloEngine::TArray<u32> WavesCm;
+        OloEngine::TArray<FunRuns::Step> Line;
+        OloEngine::TArray<FunRuns::Piece> Pieces;
+    };
+
     // Cleared when named trails are added, removed or loaded. Other
     // transactions leave the mask on this renderer at this resolution.
     struct TrailProjection
@@ -182,6 +197,7 @@ namespace Kestrel::Construction
         TerrainDelta Terrain;
         ForestDelta Forest;
         TrailDesign Trail;
+        RunDesign Run;
         // Lift: the line's stations and towers, bottom first, while it is present.
         OloEngine::TArray<LiftSupport> Supports;
         // Simulated second the record was last built: placed, redone or
@@ -233,6 +249,15 @@ namespace OloEngine
     };
 
     template<>
+    struct TIsTriviallyRelocatable<Kestrel::Construction::RunDesign>
+    {
+        using Design = Kestrel::Construction::RunDesign;
+        static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(Design::Name)> && TIsTriviallyRelocatable_V<decltype(Design::WallsCm)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Design::WavesCm)> && TIsTriviallyRelocatable_V<decltype(Design::Line)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Design::Pieces)>;
+    };
+
+    template<>
     struct TIsTriviallyRelocatable<Kestrel::Construction::Record>
     {
         using Row = Kestrel::Construction::Record;
@@ -245,6 +270,7 @@ namespace OloEngine
             TIsTriviallyRelocatable_V<decltype(Row::RightHolder)> && TIsTriviallyRelocatable_V<decltype(Row::Foundation)> &&
             TIsTriviallyRelocatable_V<decltype(Row::Uses)> && TIsTriviallyRelocatable_V<decltype(Row::Terrain)> &&
             TIsTriviallyRelocatable_V<decltype(Row::Forest)> && TIsTriviallyRelocatable_V<decltype(Row::Trail)> &&
+            TIsTriviallyRelocatable_V<decltype(Row::Run)> &&
             TIsTriviallyRelocatable_V<decltype(Row::Supports)> &&
             TIsTriviallyRelocatable_V<decltype(Row::BuiltAt)> &&
             TIsTriviallyRelocatable_V<decltype(Row::TestReadyAt)> && TIsTriviallyRelocatable_V<decltype(Row::Closures)> &&
@@ -289,6 +315,9 @@ namespace Kestrel
         // network edit can change which trail undo is possible.
         OLO_SERIALIZE(Skip)
         u64 PublishedNetworkRevision = ~0ull;
+        // What the toboggan runs' view was published for (FunRuns::Publish).
+        OLO_SERIALIZE(Skip)
+        u64 PublishedRuns = ~0ull;
         OLO_SERIALIZE(Skip)
         u64 ProjectedRevision = ~0ull;
         OLO_SERIALIZE(Skip)

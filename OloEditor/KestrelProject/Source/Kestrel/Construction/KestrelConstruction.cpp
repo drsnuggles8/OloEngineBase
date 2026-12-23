@@ -7,6 +7,7 @@
 
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Economy/KestrelEconomy.h"
+#include "Kestrel/FunAreas/KestrelFunRuns.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLiftLine.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
@@ -97,6 +98,8 @@ namespace Kestrel::Construction
             Footprint Shape;
             f32 TargetHeight = 0.0f;
             SiteUse Uses;
+            // Runs: the walls and waves asked for; the line is laid with the quote.
+            const RunDesign* Run = nullptr;
         };
 
         // A request priced and checked against the current world.
@@ -122,6 +125,10 @@ namespace Kestrel::Construction
             std::optional<LiftLine::Layout> Line;
             TArray<LiftSupport> Supports;
             LiftLine::Refusal LiftRefusal = LiftLine::Refusal::None;
+            // Run: the design as laid on this ground, and the place that made it refused.
+            RunDesign Run;
+            i32 BadStep = -1;
+            i32 BadPoint = -1;
         };
 
         Site* FindWritable(Scene& scene)
@@ -239,11 +246,19 @@ namespace Kestrel::Construction
             const auto pair = [&](Construction::Kind x, Construction::Kind y)
             { return (a == x && b == y) || (a == y && b == x); };
             return pair(Kind::Building, Kind::Building) || pair(Kind::Building, Kind::Lift) || pair(Kind::Building, Kind::Trail) ||
-                   pair(Kind::Grade, Kind::Grade) || pair(Kind::Clear, Kind::Clear);
+                   pair(Kind::Grade, Kind::Grade) || pair(Kind::Clear, Kind::Clear) ||
+                   // Bridges and tunnels come later (#2185): until then a run keeps to itself.
+                   pair(Kind::Run, Kind::Building) || pair(Kind::Run, Kind::Lift) || pair(Kind::Run, Kind::Trail) || pair(Kind::Run, Kind::Run);
         }
 
-        std::string ConflictReason(Construction::Kind existing)
+        std::string ConflictReason(Construction::Kind asked, Construction::Kind existing)
         {
+            if (asked == Kind::Run)
+            {
+                if (existing == Kind::Trail)
+                    return "A toboggan run cannot cross a piste. Lead it past the piste.";
+                return Named("The toboggan run needs ten metres to either side. Move it away from the {}.", existing);
+            }
             return Named("The footprint overlaps an existing {}.", existing);
         }
 
@@ -263,9 +278,11 @@ namespace Kestrel::Construction
                 {
                     if (type != Content::kWork)
                         return false;
-                    constexpr std::array<std::string_view, kKindCount> kWorkKinds = { "", "", "Trail", "Grade", "Clear" };
+                    constexpr std::array<std::string_view, kKindCount> kWorkKinds = { "", "", "Trail", "Grade", "Clear", "" };
                     return definition.GetString("Kind") == kWorkKinds[static_cast<u8>(kind)];
                 }
+                case Kind::Run:
+                    return type == Content::kFunRun;
             }
             return false;
         }
@@ -287,6 +304,8 @@ namespace Kestrel::Construction
             if (command.Kind >= kKindCount || command.PointCount == 0 || command.PointCount > kMaxShapePoints)
                 return Verdict::Refuse("The placement coordinates or payload are invalid.");
             request.Kind = static_cast<Construction::Kind>(command.Kind);
+            if (request.Kind == Kind::Run)
+                return Verdict::Refuse("Draw a toboggan run with its own tool.");
             for (u32 i = command.PointCount; i < kMaxShapePoints; ++i)
             {
                 if (!Math::BitwiseEqual(command.Points[i], glm::vec2(0.0f)))
@@ -327,7 +346,7 @@ namespace Kestrel::Construction
             quote.Shape = request.Shape;
             if (const auto reason = Shape::Normalize(quote.Shape); !reason.empty())
                 return Verdict::Refuse(std::string(reason));
-            if ((request.Kind == Kind::Lift || request.Kind == Kind::Trail) && !quote.Shape.IsCorridor())
+            if ((request.Kind == Kind::Lift || request.Kind == Kind::Trail || request.Kind == Kind::Run) && !quote.Shape.IsCorridor())
                 return Verdict::Refuse(Named("A {} needs a line of at least two points and a corridor width.", request.Kind));
             glm::vec2 low{ 0.0f }, high{ 0.0f };
             Shape::Bounds(quote.Shape, low, high);
@@ -351,6 +370,8 @@ namespace Kestrel::Construction
                     return Verdict::Refuse("The grading would move the ground under a running lift.");
                 if (record.Trail.Piste)
                     return Verdict::Refuse("Remove the named trail before grading the ground under its assessed profile.");
+                if (record.Kind == Kind::Run)
+                    return Verdict::Refuse("Remove the toboggan run before grading the ground under it.");
                 if (other != quote.Required.Support && other != quote.Required.TerrainSource && other != quote.Required.ForestSource)
                     return Verdict::Refuse(Named("The grading would move the ground under an existing {}.", record.Kind));
             }
@@ -475,6 +496,71 @@ namespace Kestrel::Construction
             return Verdict::Accept();
         }
 
+        // Lays a run's line on the ground (#2185): refuses only what no sled can ride and what
+        // stands in the way. Too steep and too fast are the player's choice, with a warning.
+        Verdict LayRun(const Scene& scene, const Site& site, const Request& request, Quote& quote)
+        {
+            const RunDesign& asked = *request.Run;
+            quote.Run.Name = asked.Name;
+            quote.Run.WallsCm = asked.WallsCm;
+            quote.Run.WavesCm = asked.WavesCm;
+            // The command's own centimetres, whatever f32 made of them.
+            TArray<glm::dvec2> points;
+            for (const glm::vec2 point : quote.Shape.Points)
+                points.Add({ static_cast<f64>(std::llround(static_cast<f64>(point.x) * 100.0)) / 100.0, static_cast<f64>(std::llround(static_cast<f64>(point.y) * 100.0)) / 100.0 });
+            FunRuns::Layout laid = FunRuns::Lay({ points.GetData(), static_cast<sizet>(points.Num()) },
+                                                { asked.WavesCm.GetData(), static_cast<sizet>(asked.WavesCm.Num()) });
+            if (laid.Line.Num() < 2)
+                return Verdict::Refuse(std::format("A toboggan run is at most {} m long.", FunRuns::Tuning::kMaxLengthCm / 100));
+            if (laid.Pieces.Num() > static_cast<i32>(FunRuns::kMaxPieces))
+                return Verdict::Refuse("This run has too many curves and waves.");
+            bool readable = true;
+            const auto read = WithGroundHeights(scene, site, quote.Read, [&](const GroundHeightQuery& height, const GroundCellCrossings&, const LiftLine::BandCeiling&)
+                                                {
+                for (FunRuns::Step& step : laid.Line)
+                {
+                    const auto ground = height({ static_cast<f32>(step.X / 100.0), static_cast<f32>(step.Z / 100.0) });
+                    readable = readable && ground.has_value();
+                    step.Height = ground ? static_cast<i32>(std::lround(static_cast<f64>(*ground) * 100.0)) : 0;
+                } });
+            if (!read.Accepted)
+                return read;
+            if (!readable)
+                return Verdict::Refuse("The run leaves the land the resort can build on.");
+            quote.Run.Line = std::move(laid.Line);
+            quote.Run.Pieces = std::move(laid.Pieces);
+            const TArray<FunRuns::Step>& line = quote.Run.Line;
+            // Loops keep their snow apart: the bed, both walls and the path between them.
+            constexpr i64 kApart = 700;
+            constexpr i32 kLoop = 4'000 / FunRuns::Tuning::kStepCm;
+            for (i32 i = 0; i < line.Num(); i += 2)
+            {
+                for (i32 j = i + kLoop; j < line.Num(); j += 2)
+                {
+                    const i64 x = line[i].X - line[j].X, z = line[i].Z - line[j].Z;
+                    if (x * x + z * z < kApart * kApart)
+                    {
+                        quote.BadStep = j;
+                        return Verdict::Refuse("The run meets itself here. Keep its loops farther apart.");
+                    }
+                }
+            }
+            if (Arrival::Of(&site))
+            {
+                for (i32 i = 0; i < line.Num(); i += 2)
+                {
+                    if (Arrival::Blocks({ static_cast<f32>(line[i].X / 100.0), static_cast<f32>(line[i].Z / 100.0) }, glm::vec2(8.0f)))
+                    {
+                        quote.BadStep = i;
+                        return Verdict::Refuse("The road and the village stay free. Lead the run past them.");
+                    }
+                }
+            }
+            if (const auto reason = FunRuns::Unrideable({ line.GetData(), static_cast<sizet>(line.Num()) }, quote.BadStep); !reason.empty())
+                return Verdict::Refuse(std::string(reason));
+            return Verdict::Accept();
+        }
+
         // The price of a building, a lift or a trail; grading and clearing are
         // priced from the delta they quote.
         std::optional<Money> PriceOf(const Request& request, const Quote& quote)
@@ -500,6 +586,11 @@ namespace Kestrel::Construction
                 }
                 case Kind::Trail:
                     return PriceBySize(base("BaseCost"), base("UnitCost"), Shape::Length(quote.Shape));
+                case Kind::Run:
+                {
+                    const auto kind = FunRuns::KindOf(definition);
+                    return kind ? FunRuns::PriceOf(*kind, quote.Run) : std::nullopt;
+                }
                 case Kind::Grade:
                 case Kind::Clear:
                     break;
@@ -566,6 +657,11 @@ namespace Kestrel::Construction
                 if (const auto verdict = EngineerLift(scene, site, id, request, quote); !verdict.Accepted)
                     return verdict;
             }
+            if (request.Kind == Kind::Run)
+            {
+                if (const auto verdict = LayRun(scene, site, request, quote); !verdict.Accepted)
+                    return verdict;
+            }
 
             std::optional<Money> cost = PriceOf(request, quote);
             const auto base = definition.GetInteger("BaseCost").value_or(0);
@@ -597,7 +693,7 @@ namespace Kestrel::Construction
             {
                 if (record.Present && record.Id != id && record.Parcel == site.Parcel && Conflicts(request.Kind, record.Kind) &&
                     Shape::Overlaps(quote.Shape, record.Shape))
-                    return lift(LiftLine::Refusal::Land, Verdict::Refuse(ConflictReason(record.Kind)));
+                    return lift(LiftLine::Refusal::Land, Verdict::Refuse(ConflictReason(request.Kind, record.Kind)));
             }
             return Verdict::Accept();
         }
@@ -631,6 +727,7 @@ namespace Kestrel::Construction
                 request.Shape.Points.Add(Anchor(record));
             else
                 request.Shape = record.Shape;
+            request.Run = &record.Run;
             request.TargetHeight = record.TargetHeight;
             request.Uses = record.Uses;
             return QuoteRecord(scene, site, record.Id, request, quote);
@@ -769,6 +866,8 @@ namespace Kestrel::Construction
             record.Uses.ForestSource = uses.ForestSource;
             record.Forest = quote.Forest;
             record.Supports = quote.Supports;
+            if (record.Kind == Kind::Run)
+                record.Run = quote.Run;
             if (failure == FailureAt::Forest)
                 return InjectedFailure();
             record.Definition = quote.Definition;
@@ -1069,6 +1168,8 @@ namespace Kestrel::Construction
                 default:
                     return Verdict::Refuse("This action is not a construction payment.");
             }
+            if (record.Kind == Kind::Run)
+                transaction.Draft.ProjectedTrails = {};
             if (network)
             {
                 transaction.Draft.ProjectedTrails = {};
@@ -1644,6 +1745,133 @@ namespace Kestrel::Construction
             return Verdict::Accept();
         }
 
+        struct RunPlacement
+        {
+            FunRuns::BuildQuote Preview;
+            Record Row;
+            Quote Price;
+        };
+
+        Verdict PrepareRun(const Scene& scene, const FunRuns::BuildCommand& command, RunPlacement& draft, bool preview)
+        {
+            const auto* site = Find(scene);
+            if (const auto verdict = CheckSite(site); !verdict.Accepted)
+                return verdict;
+            if (MonthClosePending(scene))
+                return Verdict::Refuse(std::string(kMonthClosePending));
+            if (site->NextId == std::numeric_limits<u64>::max())
+                return Verdict::Refuse("The construction ID space is exhausted.");
+            if (command.Count < 2 || command.Count > kMaxShapePoints || command.Reserved)
+                return Verdict::Refuse("Draw a run with two to sixteen points.");
+            const auto end = std::ranges::find(command.Name, '\0');
+            if (end == command.Name.end() || std::none_of(command.Name.begin(), end, [](char c)
+                                                          { return static_cast<u8>(c) > 32; }) ||
+                std::any_of(command.Name.begin(), end, [](char c)
+                            { return static_cast<u8>(c) < 32; }))
+                return Verdict::Refuse("Give the run a name of up to 127 bytes.");
+            const auto database = Content::ForScene(scene);
+            Request request;
+            request.Kind = Kind::Run;
+            request.Definition = database ? database->Find(command.Definition) : nullptr;
+            const auto kind = request.Definition && DefinitionFits(*request.Definition, Kind::Run) ? FunRuns::KindOf(*request.Definition) : std::nullopt;
+            if (!kind)
+                return Verdict::Refuse("This toboggan run definition is unavailable.");
+            request.Uses = { 0, command.TerrainSource, command.ForestSource };
+            request.Shape.HalfWidth = FunRuns::Tuning::kCorridorHalfWidth;
+            auto& row = draft.Row;
+            Money credit = 0;
+            row.Id = command.Edit ? command.Edit : site->NextId;
+            if (command.Edit)
+            {
+                const auto* old = FindPresent(*site, command.Edit);
+                if (!old || old->Kind != Kind::Run || old->Definition.ToView() != request.Definition->Id.ToView())
+                    return Verdict::Refuse("Select a toboggan run to change it.");
+                if (old->Status != Lifecycle::Red)
+                    return Verdict::Refuse("Close this run before you change it.");
+                if (auto result = CheckCorrection(scene, *site, *old, false); !result.Accepted)
+                    return result;
+                // Only the difference is paid: the snow and the timber are there already.
+                credit = old->EverOpened ? old->Paid : Share(old->Paid, site->RefundBasisPoints);
+                row.EverOpened = old->EverOpened;
+                row.Closures = old->Closures;
+            }
+            row.Run.Name = FString(std::string_view(command.Name.data(), static_cast<sizet>(end - command.Name.begin())));
+            for (u32 i = 0; i < kMaxShapePoints; ++i)
+            {
+                const auto p = command.Points[i];
+                if (i >= command.Count)
+                {
+                    if (p.X || p.Z || command.WallsCm[i] || command.WavesCm[i])
+                        return Verdict::Refuse("The run's unused points are not empty.");
+                    continue;
+                }
+                const glm::vec2 point{ static_cast<f32>(p.X / 100.0), static_cast<f32>(p.Z / 100.0) };
+                if (i && Shape::TooClose(point, request.Shape.Points.Last()))
+                {
+                    draft.Preview.BadPoint = static_cast<i32>(i);
+                    return Verdict::Refuse(std::format("Move point {} away from point {}.", i + 1, i));
+                }
+                if (command.WallsCm[i] > static_cast<u32>(kind->MaxWallCm) || command.WavesCm[i] > static_cast<u32>(kind->MaxWaveCm))
+                {
+                    draft.Preview.BadPoint = static_cast<i32>(i);
+                    return Verdict::Refuse(std::format("Walls are at most {} cm high and waves {} cm.", kind->MaxWallCm, kind->MaxWaveCm));
+                }
+                request.Shape.Points.Add(point);
+                row.Run.WallsCm.Add(command.WallsCm[i]);
+                row.Run.WavesCm.Add(command.WavesCm[i]);
+            }
+            request.Run = &row.Run;
+            auto& quote = draft.Price;
+            quote.AdoptRequiredUses = preview;
+            quote.Read = preview ? TerrainRead::Preview : TerrainRead::VerifySource;
+            const auto placement = QuoteRecord(scene, *site, row.Id, request, quote, credit);
+            // An opened run gives back at most what the new one costs.
+            draft.Preview.Credit = row.EverOpened ? std::min(credit, quote.Cost) : credit;
+            draft.Preview.Cost = quote.Cost;
+            draft.Preview.Required = quote.Required;
+            draft.Preview.BadStep = quote.BadStep;
+            if (preview)
+                draft.Preview.Laid = quote.Run;
+            if (!placement.Accepted)
+                return placement;
+            if (!preview && command.QuotedCost != quote.Cost)
+                return Verdict::Refuse("The run's price changed. Refresh the quote.");
+            return Verdict::Accept();
+        }
+
+        Verdict BuildRun(Scene& scene, const FunRuns::BuildCommand& command)
+        {
+            RunPlacement draft;
+            if (const auto result = PrepareRun(scene, command, draft, false); !result.Accepted)
+                return result;
+            Transaction transaction(scene, *FindWritable(scene), *Ledger::Find(scene));
+            if (command.Edit)
+            {
+                const auto& old = *FindRecord(transaction.Draft, command.Edit);
+                const auto result = !old.Asset       ? Verdict::Accept()
+                                    : old.EverOpened ? Posted(Ledger::RetireAsset(transaction.LedgerDraft, kBook, Month(scene), old.Asset, draft.Preview.Credit))
+                                                     : Posted(Ledger::ReverseCapitalization(transaction.LedgerDraft, kBook, Month(scene), old.Asset, draft.Preview.Credit));
+                if (!result.Accepted)
+                    return result;
+            }
+            if (const auto result = DraftPlacement(transaction, draft.Row, draft.Price, draft.Price.Required, Month(scene),
+                                                   Clock::Now(scene), FailureAt::None);
+                !result.Accepted)
+                return result;
+            DropRedo(transaction.Draft);
+            if (command.Edit)
+                *FindRecord(transaction.Draft, command.Edit) = std::move(draft.Row);
+            else
+            {
+                transaction.Draft.Undo.Add(transaction.Draft.NextId++);
+                transaction.Draft.Records.Add(std::move(draft.Row));
+            }
+            transaction.Commit();
+            // Its trees go, and those of the old line come back.
+            FindWritable(scene)->ProjectedTrails = {};
+            return Verdict::Accept();
+        }
+
         Verdict BuildTrail(Scene& scene, const PisteNetwork::TrailCommand& command)
         {
             TrailPlacement draft;
@@ -1686,6 +1914,13 @@ namespace Kestrel::Construction
         return draft.Preview;
     }
 
+    FunRuns::BuildQuote GetRunPreview(const Scene& scene, const FunRuns::BuildCommand& command)
+    {
+        RunPlacement draft;
+        draft.Preview.Verdict = PrepareRun(scene, command, draft, true);
+        return std::move(draft.Preview);
+    }
+
     GameCommandVerdict ValidatePlace(const Scene& scene, const PlacementCommand& command)
     {
         Quote quote;
@@ -1724,6 +1959,10 @@ namespace Kestrel::Construction
                 TrailPlacement draft;
                 return PrepareTrail(scene, command, draft, false); }, &BuildTrail);
         PisteNetwork::RegisterTrailBindings(registry);
+        registry.AddCommand<FunRuns::BuildCommand>(std::string(FunRuns::kBuild), [](const Scene& scene, const FunRuns::BuildCommand& command)
+                                                   {
+                RunPlacement draft;
+                return PrepareRun(scene, command, draft, false); }, &BuildRun);
         registry.AddSystem("Kestrel.ConstructionPublish", &Publish)
             .After(Ledger::kPublishSystem)
             .Reads(kStateChannel)

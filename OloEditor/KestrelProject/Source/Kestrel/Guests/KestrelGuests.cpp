@@ -6,6 +6,7 @@
 #include "Kestrel/Arrival/KestrelArrival.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Economy/KestrelEconomy.h"
+#include "Kestrel/FunAreas/KestrelFunRuns.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
@@ -72,8 +73,9 @@ namespace Kestrel::Guests
         // 1: the policy, the arrival sources, every guest on the mountain (#1745).
         // 2: needs, breaks, incidents, daily satisfaction and meal sales (#1746).
         // 3: the way in and out and the coaches' runs (#2209).
-        constexpr u32 kSaveVersion = 3;
-        constexpr u32 kGuestBytes = 7 * 8 + 2 * 8 + 8 + 2 * 4 + 7 * 2 + 4 + 3 + 8 + 3 * 8 + 3 * 4 + 2 + 2;
+        // 4: people who come to sled, and the toboggan runs' wear and riders (#2185).
+        constexpr u32 kSaveVersion = 4;
+        constexpr u32 kGuestBytes = 7 * 8 + 2 * 8 + 8 + 2 * 4 + 7 * 2 + 4 + 3 + 8 + 3 * 8 + 3 * 4 + 2 + 2 + 3 * 8 + 2 * 2 + 4;
         constexpr u32 kSourceBytes = 8 + 3 * 4 + 8;
         constexpr u32 kCoachRunBytes = 8 + 3 * 4;
         // More runs than two days have: nobody waits for one farther ahead.
@@ -226,7 +228,8 @@ namespace Kestrel::Guests
             auto& day = guest.Day;
             const auto seconds = static_cast<u32>(std::min<u64>(at - std::min(at, guest.Since), kSecondsPerDay));
             day.Hunger += seconds;
-            day.Fatigue += seconds * (guest.Act == Activity::Skiing ? 5u : 1u);
+            day.Fatigue += seconds * (guest.Act == Activity::Skiing ? 5u : guest.About == Errand::Climb ? 3u
+                                                                                                        : 1u);
             const u32 before = day.Cold;
             for (u64 from = at - seconds; from < at;)
             {
@@ -326,6 +329,19 @@ namespace Kestrel::Guests
             return found != network->GetNodes().end() ? &found->second.Position : nullptr;
         }
 
+        // Where a guest is bound for on its way in, and is brought to when hurt: its valley
+        // station, or the finish of the run it came to sled on. Nothing when that is gone.
+        std::optional<PisteNetwork::Point> MeetingPlace(const Scene& scene, const Guest& guest)
+        {
+            if (guest.Trip.Run != 0)
+            {
+                const auto* run = FunRuns::Find(scene, guest.Trip.Run);
+                return run ? std::optional(FunRuns::FootOf(*run)) : std::nullopt;
+            }
+            const auto* station = PlaceOf(PisteNetwork::Find(scene), guest.Home);
+            return station ? std::optional(*station) : std::nullopt;
+        }
+
         constexpr u64 kStopPlace = Arrival::Pack(Arrival::Places::kStop);
 
         // Seconds on foot. Where nobody walks (a lift built away under a guest), as the crow flies.
@@ -388,7 +404,7 @@ namespace Kestrel::Guests
                 Depart(context, guest, reason);
                 return;
             }
-            const auto* station = PlaceOf(context.Network, guest.Home);
+            const auto station = MeetingPlace(context.World, guest);
             const u64 to = station ? Arrival::Pack(*station) : kStopPlace;
             const u64 down = Arrival::SledSeconds(Arrival::Unpack(guest.Spot), Arrival::Unpack(to));
             const u64 on = to == kStopPlace ? 0 : OnFootSeconds(*context.Valley, to, kStopPlace) / 2;
@@ -426,7 +442,7 @@ namespace Kestrel::Guests
         void GoToStation(Context& context, Guest& guest, u64 at, u64 from)
         {
             guest.Spot = from;
-            if (const auto* station = PlaceOf(context.Network, guest.Home))
+            if (const auto station = MeetingPlace(context.World, guest))
             {
                 const auto [to, about] = NextLeg(context.World, *context.Valley, guest, from, *station);
                 StartWay(context, guest, Activity::Walking, from, to, at, at + OnFootSeconds(*context.Valley, from, to), about);
@@ -468,7 +484,7 @@ namespace Kestrel::Guests
                 case Errand::Station:
                 {
                     guest.Spot = guest.Destination;
-                    if (!PlaceOf(context.Network, guest.Home))
+                    if (!MeetingPlace(context.World, guest))
                     {
                         // Its lift was built away while it walked there.
                         guest.Leaving = Departure::NoTerrain;
@@ -499,10 +515,354 @@ namespace Kestrel::Guests
                         Depart(context, guest, guest.Leaving);
                     return;
                 case Errand::None:
+                case Errand::Hire: // at a toboggan run: ActAtRun
+                case Errand::Meet:
+                case Errand::Climb:
+                case Errand::ToLift:
+                case Errand::ToStart:
+                case Errand::Down:
+                case Errand::Partner:
+                case Errand::Start:
+                case Errand::Ride:
                 case Errand::Count:
                     break;
             }
             Depart(context, guest, Departure::NoTerrain);
+        }
+
+        // ── On a toboggan run (#2185) ───────────────────────────────────────
+        //
+        // Somebody who came to sled walks to the finish of its run, gets a sled there and goes
+        // round: up beside the run or by a lift that takes sleds, down on the sled, and again
+        // until it has had enough, is hungry or cold, or the lifts close. Two on one sled go
+        // round together: the one that leads decides, the other does the same in the same second.
+
+        void Serve(Context& context, Guest& guest, u64 building, u64 at, bool buy);
+        void RecoverInjury(Context& context, Guest& guest, u64 at);
+        bool Join(Context& context, Guest& guest, u64 lift, u64 at);
+        const Lifts::Lift* LiftRecord(const Context& context, u64 id);
+
+        void StartAtRun(Context& context, Guest& guest, Activity act, u64 at, u64 until, Errand about)
+        {
+            StartWay(context, guest, act, guest.Trip.Run, 0, at, until, about);
+        }
+
+        // The other one on the sled while it is still out here, or null: then they are two no more.
+        Guest* PartnerOf(Context& context, Guest& guest)
+        {
+            if (guest.Trip.With == 0)
+                return nullptr;
+            Guest* partner = FindWritableGuest(context.Guests, guest.Trip.With);
+            if (partner && partner->Act != Activity::Departed && partner->Leaving == Departure::None && partner->Trip.With == guest.Id)
+                return partner;
+            guest.Trip.With = 0;
+            guest.Trip.Leads = 0;
+            return nullptr;
+        }
+
+        void Part(Guest& guest, Guest& partner)
+        {
+            guest.Trip.With = partner.Trip.With = 0;
+            guest.Trip.Leads = partner.Trip.Leads = 0;
+            guest.Trip.Waited = partner.Trip.Waited = 0;
+        }
+
+        void LeaveRun(Context& context, Guest& guest, u64 at, Departure reason)
+        {
+            guest.Leaving = reason;
+            guest.Trip.Lift = 0;
+            guest.Trip.Fall = 0;
+            guest.Trip.Waited = 0;
+            SetOffHome(context, guest, at);
+        }
+
+        // Looks again in a moment whether the other one is there. False: it has waited long enough.
+        bool LookOut(Context& context, Guest& guest, u64 at, Errand about)
+        {
+            if (++guest.Trip.Waited > Tuning::kLooks)
+                return false;
+            StartAtRun(context, guest, Activity::AtRun, at, at + Tuning::kLookSeconds, about);
+            return true;
+        }
+
+        void ClimbRun(Context& context, Guest& guest, const Construction::Record& run, u64 at)
+        {
+            guest.Trip.Lift = 0;
+            StartAtRun(context, guest, Activity::OnFoot, at, at + FunRuns::ClimbSecondsOf(run), Errand::Climb);
+        }
+
+        // Up again: by the quickest lift that takes sleds, or on foot when that is not much slower.
+        void GoUp(Context& context, Guest& guest, const Construction::Record& run, u64 at)
+        {
+            const u64 close = CloseOf(context.Config, at);
+            const u64 climb = FunRuns::ClimbSecondsOf(run);
+            TArray<FunRuns::LiftWay> ways;
+            FunRuns::LiftWaysOf(context.World, run, ways);
+            const RoutingCache& cache = context.Guests.Routing;
+            const FunRuns::LiftWay* best = nullptr;
+            u64 quickest = climb * Tuning::kLiftWorthPercent / 100;
+            for (const FunRuns::LiftWay& way : ways)
+            {
+                const auto running = std::ranges::find(cache.Lifts, way.Lift, &RoutingLift::Id);
+                const Lifts::Lift* record = LiftRecord(context, way.Lift);
+                if (running == cache.Lifts.end() || !record)
+                    continue;
+                const u64 boards = way.ToSeconds + Lifts::WaitEstimateSeconds(context.World, *record);
+                const u64 whole = boards + running->Ride + way.FromSeconds;
+                if (at + boards < close && whole < quickest)
+                {
+                    quickest = whole;
+                    best = &way;
+                }
+            }
+            if (best)
+            {
+                guest.Trip.Lift = best->Lift;
+                StartAtRun(context, guest, Activity::OnFoot, at, at + best->ToSeconds, Errand::ToLift);
+            }
+            else if (at + climb < close)
+                ClimbRun(context, guest, run, at);
+            else
+                LeaveRun(context, guest, at, Departure::Closing);
+        }
+
+        // At the finish: a sled first, then up again, into the hut, or home.
+        void DecideAtFoot(Context& context, Guest& guest, u64 at)
+        {
+            const auto* run = FunRuns::Find(context.World, guest.Trip.Run);
+            guest.Trip.AtTop = 0;
+            if (!run)
+            {
+                LeaveRun(context, guest, at, Departure::NoTerrain);
+                return;
+            }
+            guest.Spot = Arrival::Pack(FunRuns::FootOf(*run));
+            // They came together and go home together, also when one of them is hurt.
+            if (const Guest* other = guest.Trip.With ? FindGuest(context.Guests, guest.Trip.With) : nullptr; other && other->Leaving != Departure::None)
+            {
+                const bool fetched = other->Leaving == Departure::Injured || other->Leaving == Departure::Recovered;
+                LeaveRun(context, guest, at, fetched ? Departure::Tired : other->Leaving);
+                return;
+            }
+            if (guest.Trip.Sled == 0)
+            {
+                Guest* partner = PartnerOf(context, guest);
+                const auto kind = FunRuns::KindOf(context.World, *run);
+                const i64 price = kind ? kind->HirePrice : 0;
+                guest.Trip.Sled = 1;
+                // One sled for the two of them. Who has none and cannot pay has borrowed one.
+                const bool brings = (guest.Id * 0xBF58476D1CE4E5B9ull >> 33) % 100 < Tuning::kOwnSledPercent;
+                if ((!partner || guest.Trip.Leads) && !brings && price > 0 && guest.Budget >= price)
+                {
+                    guest.Trip.Sled = 2;
+                    guest.Budget -= price;
+                    context.Guests.UnpostedHire += price;
+                    context.Guests.HireRevenueToday += price;
+                }
+                StartAtRun(context, guest, Activity::AtRun, at, at + Tuning::kHireSeconds, Errand::Hire);
+                return;
+            }
+            Guest* partner = PartnerOf(context, guest);
+            if (partner && !guest.Trip.Leads)
+            {
+                // The one that leads acted a moment ago: the same.
+                const bool same = partner->Since == at;
+                if (same && partner->Act == Activity::Resting)
+                {
+                    guest.Trip.Waited = 0;
+                    guest.About = Errand::None;
+                    Serve(context, guest, run->Id, at, !guest.Day.Ate && guest.Budget >= Tuning::kMealPrice);
+                    return;
+                }
+                if (same && partner->Act == Activity::OnFoot && (partner->About == Errand::Climb || partner->About == Errand::ToLift))
+                {
+                    guest.Trip.Waited = 0;
+                    guest.Trip.Lift = partner->Trip.Lift;
+                    StartAtRun(context, guest, Activity::OnFoot, at, partner->WakeAt, partner->About);
+                    return;
+                }
+                if ((OnTheWay(partner->Act) || partner->About == Errand::Hire || partner->About == Errand::Meet) && LookOut(context, guest, at, Errand::Meet))
+                    return;
+            }
+            else if (partner && partner->WakeAt > at && (OnTheWay(partner->Act) || partner->About == Errand::Hire) && LookOut(context, guest, at, Errand::Meet))
+                return;
+            guest.Trip.Waited = 0;
+            const u64 close = CloseOf(context.Config, at);
+            const auto snow = FunRuns::SnowOn(context.World, { run->Run.Line.GetData(), static_cast<sizet>(run->Run.Line.Num()) });
+            if (guest.Mood < Tuning::kUnhappyMood)
+                LeaveRun(context, guest, at, Departure::Unhappy);
+            else if (at >= close || Calendar::PhaseAt(at, context.Config) != OperatingPhase::LiftsOpen)
+                LeaveRun(context, guest, at, Departure::Closing);
+            else if (!FunRuns::IsRideable(*run, snow))
+                LeaveRun(context, guest, at, Departure::NoTerrain);
+            else if (guest.Trip.Rides >= Tuning::kRidesLeast + guest.StaminaSeconds / 3'600)
+                LeaveRun(context, guest, at, Departure::Tired);
+            else if (const bool buy = !guest.Day.Ate && guest.Day.Hunger >= Tuning::kLunch && guest.Budget >= Tuning::kMealPrice;
+                     (buy || guest.Day.Cold >= Tuning::kChilled) && at + Tuning::kBreak < close)
+            {
+                guest.About = Errand::None;
+                Serve(context, guest, run->Id, at, buy);
+            }
+            else
+                GoUp(context, guest, *run, at);
+        }
+
+        // Its turn at the start: the next sled starts a little after the one before.
+        void TakeTurn(Context& context, Guest& guest, Guest* partner, const Construction::Record& run, u64 at)
+        {
+            FunRuns::RunState& state = FunRuns::Touch(context.Guests, run);
+            const u64 turn = std::max(at + 1, state.NextStart);
+            state.NextStart = turn + FunRuns::Tuning::kGapSeconds;
+            for (Guest* rider : { &guest, partner })
+            {
+                if (!rider)
+                    continue;
+                rider->Trip.Waited = 0;
+                if (turn - at > Tuning::kToleratedWaitSeconds)
+                    Complain(context.Guests, *rider, Reason::Queue, static_cast<i32>((turn - at - Tuning::kToleratedWaitSeconds) * rider->Patience / 1'200) + 1);
+                StartAtRun(context, *rider, Activity::AtRun, at, turn, Errand::Start);
+            }
+        }
+
+        void ArriveAtStart(Context& context, Guest& guest, u64 at)
+        {
+            const auto* run = FunRuns::Find(context.World, guest.Trip.Run);
+            if (!run)
+            {
+                LeaveRun(context, guest, at, Departure::NoTerrain);
+                return;
+            }
+            guest.Spot = Arrival::Pack(FunRuns::HeadOf(*run));
+            guest.Trip.AtTop = 0;
+            Guest* partner = PartnerOf(context, guest);
+            if (partner && !(guest.Trip.Leads && partner->About == Errand::Partner))
+            {
+                // Not both here yet, or the one that leads will say when.
+                if (LookOut(context, guest, at, Errand::Partner))
+                    return;
+                Part(guest, *partner);
+                partner = nullptr;
+            }
+            TakeTurn(context, guest, partner, *run, at);
+        }
+
+        void RideRun(Context& context, Guest& guest, u64 at)
+        {
+            const auto* run = FunRuns::Find(context.World, guest.Trip.Run);
+            if (!run)
+            {
+                LeaveRun(context, guest, at, Departure::NoTerrain);
+                return;
+            }
+            const auto snow = FunRuns::SnowOn(context.World, { run->Run.Line.GetData(), static_cast<sizet>(run->Run.Line.Num()) });
+            Guest* partner = PartnerOf(context, guest);
+            if (partner && (partner->About != Errand::Start || partner->Act != Activity::AtRun))
+                partner = nullptr;
+            if (!FunRuns::IsRideable(*run, snow))
+            {
+                // Closed while they stood up here: down on foot.
+                for (Guest* rider : { &guest, partner })
+                {
+                    if (rider)
+                        StartAtRun(context, *rider, Activity::OnFoot, at, at + FunRuns::ClimbSecondsOf(*run) * 2 / 3, Errand::Down);
+                }
+                return;
+            }
+            FunRuns::RunState& state = FunRuns::Touch(context.Guests, *run);
+            // Their own judgement this time. A local stream, so nobody else's draws shift.
+            auto luck = KestrelRng::FromSeed(context.Rng.State ^ guest.Id, at ^ run->Id);
+            constexpr u32 kSpan = static_cast<u32>(Tuning::kErrorMost - Tuning::kErrorLeast) + 1;
+            FunRuns::Rider rider;
+            rider.Error = Tuning::kErrorLeast + static_cast<i32>((luck.UniformU32(kSpan) + luck.UniformU32(kSpan)) / 2);
+            // Two go as fast as the more careful one likes.
+            rider.Nerve = std::min(guest.Skill, partner ? partner->Skill : guest.Skill);
+            const FunRuns::Ride ride = FunRuns::RideDown(FunRuns::CourseOf(run->Run, snow, &state), snow.Bed, rider);
+            FunRuns::Wear(state, run->Run, snow);
+            state.TopSpeed = std::max(state.TopSpeed, static_cast<u32>(ride.TopSpeed));
+            const u64 until = at + std::max<u32>((ride.Milliseconds + 999) / 1'000, 1);
+            const bool hurt = ride.Fell() && luck.UniformU32(100) < Tuning::kHurtPercent;
+            for (Guest* one : { &guest, partner })
+            {
+                if (!one)
+                    continue;
+                Outing& trip = one->Trip;
+                ++trip.Rides;
+                trip.Fall = ride.Fell() ? static_cast<u16>(std::clamp(ride.FallStep * 1'000 / std::max(run->Run.Line.Num() - 1, 1), 1, 1'000)) : 0;
+                ++state.Rides;
+                ++state.RidesEver;
+                state.Riders += trip.Rides == 1 ? 1 : 0;
+                state.Again += trip.Rides == 2 ? 1 : 0;
+                state.Falls += ride.Fell() ? 1 : 0;
+                state.FunSum += static_cast<u64>(ride.Fun);
+                // The same run is less of an adventure every time.
+                AddMood(context.Guests, *one, (ride.Fun - Tuning::kDullFun) / 4 - 2 * (trip.Rides - 1));
+                if (hurt)
+                {
+                    ++context.Guests.Day.Crashes;
+                    Complain(context.Guests, *one, Reason::Crash, 100);
+                    one->Day.Injured = one == &guest ? 1 : 0;
+                }
+                StartAtRun(context, *one, Activity::Sledding, at, until, Errand::Ride);
+            }
+        }
+
+        // One leg, wait or ride at a toboggan run is over.
+        void ActAtRun(Context& context, Guest& guest, u64 at)
+        {
+            AccrueNeeds(context, guest, at);
+            // Which lifts run, as Decide reads it.
+            if (static_cast<u8>(Calendar::PhaseAt(at, context.Config)) != context.Guests.Routing.Phase)
+                RefreshRouting(context.World, context.Guests.Routing, at);
+            switch (guest.About)
+            {
+                case Errand::Climb:
+                case Errand::ToStart:
+                case Errand::Partner:
+                    ArriveAtStart(context, guest, at);
+                    return;
+                case Errand::Start:
+                    RideRun(context, guest, at);
+                    return;
+                case Errand::ToLift:
+                    if (!Join(context, guest, guest.Trip.Lift, at))
+                    {
+                        // It stopped, or its queue is full: on foot after all.
+                        if (const auto* run = FunRuns::Find(context.World, guest.Trip.Run))
+                            ClimbRun(context, guest, *run, at);
+                        else
+                            LeaveRun(context, guest, at, Departure::NoTerrain);
+                        return;
+                    }
+                    guest.About = Errand::None;
+                    return;
+                case Errand::Ride:
+                    if (guest.Day.Injured)
+                    {
+                        RecoverInjury(context, guest, at);
+                        return;
+                    }
+                    guest.Trip.Fall = 0;
+                    break;
+                default:
+                    break;
+            }
+            DecideAtFoot(context, guest, at);
+        }
+
+        // Off a lift, back from its queue, or after a break in the hut.
+        void DecideOnTrip(Context& context, Guest& guest, u64 at)
+        {
+            const auto* run = guest.Trip.AtTop ? FunRuns::Find(context.World, guest.Trip.Run) : nullptr;
+            if (!run)
+            {
+                DecideAtFoot(context, guest, at);
+                return;
+            }
+            TArray<FunRuns::LiftWay> ways;
+            FunRuns::LiftWaysOf(context.World, *run, ways);
+            const auto way = std::ranges::find(ways, guest.Trip.Lift, &FunRuns::LiftWay::Lift);
+            guest.Trip.AtTop = 0;
+            StartAtRun(context, guest, Activity::OnFoot, at, at + (way != ways.end() ? way->FromSeconds : 60), Errand::ToStart);
         }
 
         // How many coaches come over the edge of the map in this tick: enough for those who
@@ -572,6 +932,11 @@ namespace Kestrel::Guests
         // Where it fell: its Spot, on the middle of the run it skis.
         u64 FallSpot(const Context& context, const Guest& guest)
         {
+            if (guest.Trip.Run != 0)
+            {
+                const auto* run = FunRuns::Find(context.World, guest.Trip.Run);
+                return run ? Arrival::Pack(FunRuns::PlaceOn(*run, guest.Trip.Fall)) : guest.Spot;
+            }
             if (!context.Network)
                 return guest.Spot;
             const auto corridor = context.Network->GetCorridors().find(guest.Where);
@@ -1053,6 +1418,11 @@ namespace Kestrel::Guests
             // lifts as they are at its own second.
             if (static_cast<u8>(Calendar::PhaseAt(at, context.Config)) != context.Guests.Routing.Phase)
                 RefreshRouting(context.World, context.Guests.Routing, at);
+            if (guest.Trip.Run != 0)
+            {
+                DecideOnTrip(context, guest, at);
+                return;
+            }
             const RoutingCache& cache = context.Guests.Routing;
             if (const auto* here = context.Valley ? PlaceOf(context.Network, guest.Where) : nullptr)
                 guest.Spot = Arrival::Pack(*here);
@@ -1140,6 +1510,7 @@ namespace Kestrel::Guests
                         guest->Recent = { handoff.Lift, guest->Recent[0] };
                         guest->Target = 0;
                         guest->Committed = 0;
+                        guest->Trip.AtTop = guest->Trip.Run != 0 ? 1 : 0;
                         const Lifts::Lift* record = LiftRecord(context, handoff.Lift);
                         const u64 ride = record ? Lifts::RideSecondsOf(context.World, *record).value_or(0) : 0;
                         // An early unload shortens the ride, never the queue.
@@ -1269,7 +1640,8 @@ namespace Kestrel::Guests
             }
             if (!std::exchange(reported, true))
                 OLO_ERROR("[Kestrel.Guests] The ledger refused {} revenue ({}). {} minor units stay owed and are retried every tick.",
-                          category == Ledger::RevenueCategory::PassSales ? "day-pass" : "food", Ledger::Describe(error), owed);
+                          category == Ledger::RevenueCategory::PassSales ? "day-pass" : category == Ledger::RevenueCategory::Rental ? "sled hire"
+                                                                                                                                     : "food", Ledger::Describe(error), owed);
         }
 
         // ── Derived state ───────────────────────────────────────────────────
@@ -1305,7 +1677,7 @@ namespace Kestrel::Guests
             if (!guests)
                 return Clock::kNever;
             const auto* lifts = Lifts::Find(scene);
-            if ((lifts && !lifts->GuestHandoffs.IsEmpty()) || guests->UnpostedRevenue > 0 || guests->UnpostedFood > 0)
+            if ((lifts && !lifts->GuestHandoffs.IsEmpty()) || guests->UnpostedRevenue > 0 || guests->UnpostedFood > 0 || guests->UnpostedHire > 0)
                 return from;
             u64 next = Clock::kNever;
             const auto noLaterThan = [&](u64 at)
@@ -1346,6 +1718,8 @@ namespace Kestrel::Guests
                 FinishRun(context, *guest, at);
             else if (OnTheWay(guest->Act))
                 EndWay(context, *guest, at);
+            else if (IsAtRun(guest->Act))
+                ActAtRun(context, *guest, at);
             else
             {
                 if (guest->Act == Activity::Resting)
@@ -1406,6 +1780,7 @@ namespace Kestrel::Guests
             const Ledger::LedgerMonth month{ date.Year, date.Month };
             PostRevenue(scene, month, Ledger::RevenueCategory::PassSales, guests->UnpostedRevenue, guests->RevenueErrorReported);
             PostRevenue(scene, month, Ledger::RevenueCategory::FoodAndBeverage, guests->UnpostedFood, guests->FoodErrorReported);
+            PostRevenue(scene, month, Ledger::RevenueCategory::Rental, guests->UnpostedHire, guests->HireErrorReported);
             const u32 present = static_cast<u32>(guests->Present.Num()) - guests->Departed;
             guests->PeakToday = std::max(guests->PeakToday, present);
             if (guests->Departed > 1'024 && guests->Departed * 4 > static_cast<u32>(guests->Present.Num()))
@@ -1461,6 +1836,15 @@ namespace Kestrel::Guests
             guests->ReroutedToday = 0;
             guests->TurnedAwayToday = 0;
             guests->RevenueToday = 0;
+            guests->HireRevenueToday = 0;
+            // A run that is gone is forgotten, the others begin a new day.
+            guests->FunRuns.RemoveAll([&](const FunRuns::RunState& state)
+                                      { return FunRuns::Find(scene, state.Run) == nullptr; });
+            for (FunRuns::RunState& state : guests->FunRuns)
+            {
+                state.Rides = state.Riders = state.Again = state.Falls = state.TopSpeed = 0;
+                state.FunSum = state.CandidateCredit = state.VisitCredit = 0;
+            }
             Rebuild(*guests);
             guests->PeakToday = static_cast<u32>(guests->Present.Num());
             ++guests->Revision;
@@ -1546,6 +1930,8 @@ namespace Kestrel::Guests
             ar << about << guest.FromVillage << guest.HoldsPass << guest.Spot;
             auto& day = guest.Day;
             ar << day.QueueLift << day.PoorRun << day.Facility << day.Hunger << day.Cold << day.Fatigue << day.Complaints << day.Ate << day.Injured;
+            auto& trip = guest.Trip;
+            ar << trip.Run << trip.With << trip.Lift << trip.Rides << trip.Fall << trip.Sled << trip.Leads << trip.AtTop << trip.Waited;
             if (ar.IsLoading())
             {
                 guest.Act = static_cast<Activity>(act);
@@ -1565,8 +1951,16 @@ namespace Kestrel::Guests
                 ((guest.Leaving == Departure::Recovered || guest.Leaving == Departure::Injured) && !OnTheWay(guest.Act)))
                 return "a guest's activity or departure is out of range";
             if (static_cast<u8>(guest.About) >= static_cast<u8>(Errand::Count) || guest.FromVillage > 1 || guest.HoldsPass > 1 ||
-                OnTheWay(guest.Act) != (guest.About != Errand::None))
+                (OnTheWay(guest.Act) || IsAtRun(guest.Act)) != (guest.About != Errand::None) ||
+                IsAtRun(guest.Act) != (guest.About >= Errand::Hire))
                 return "a guest's errand is out of range";
+            const auto& trip = guest.Trip;
+            if (trip.Sled > 2 || trip.Leads > 1 || trip.AtTop > 1 || trip.Fall > 1'000 || (trip.With != 0 && (trip.With == guest.Id || trip.Run == 0)) ||
+                (trip.Run == 0 && (trip.Lift || trip.Rides || trip.Fall || trip.Sled || trip.Leads || trip.AtTop || trip.Waited)))
+                return "a guest's sledding is out of range";
+            if (IsAtRun(guest.Act) && (guest.Where != trip.Run || trip.Run == 0 || guest.Leaving != Departure::None || guest.WakeAt <= guest.Since ||
+                                       guest.WakeAt - guest.Since > kSecondsPerDay || (guest.Act == Activity::Sledding) != (guest.About == Errand::Ride)))
+                return "a guest's place at a toboggan run is inconsistent";
             if (OnTheWay(guest.Act))
             {
                 const bool out = guest.About == Errand::Home || guest.About == Errand::Coach;
@@ -1579,7 +1973,7 @@ namespace Kestrel::Guests
                 return "a guest's characteristics are out of range";
             const auto& day = guest.Day;
             if (day.Hunger > kSecondsPerDay || day.Cold > 4 * kSecondsPerDay || day.Fatigue > 5 * kSecondsPerDay ||
-                day.Complaints >= (1u << kReasons) || day.Ate > 1 || day.Injured > 1 || (day.Injured && guest.Act != Activity::Skiing))
+                day.Complaints >= (1u << kReasons) || day.Ate > 1 || day.Injured > 1 || (day.Injured && guest.Act != Activity::Skiing && guest.Act != Activity::Sledding))
                 return "a guest's needs, reasons or injury are out of range";
             if ((day.Facility != 0) != (guest.Act == Activity::Resting) ||
                 (guest.Act == Activity::Resting && (guest.WakeAt <= guest.Since || guest.WakeAt - guest.Since != Tuning::kBreak)))
@@ -1639,6 +2033,7 @@ namespace Kestrel::Guests
                 ar << left;
             ar << guests.RunsToday << guests.RidesToday << guests.DivertedToday << guests.ReroutedToday << guests.TurnedAwayToday
                << guests.RevenueToday << guests.PeakToday << guests.RecoveredOvernight;
+            ar << guests.UnpostedHire << guests.HireRevenueToday;
             ar << guests.UnpostedFood << guests.Day.DepartedMood << guests.Day.Crashes << guests.Day.Meals << guests.Day.FoodRevenue;
             for (auto& count : guests.Day.Complaints)
                 ar << count;
@@ -1674,6 +2069,13 @@ namespace Kestrel::Guests
             }
             for (CoachRun& run : guests.Coaches)
                 ar << run.At << run.In << run.Out << run.Coaches;
+            if (!FunRuns::Serialize(ar, guests.FunRuns))
+            {
+                OLO_ERROR("[Kestrel.Guests] The save's toboggan runs are truncated or inconsistent; the load is refused.");
+                guests = {};
+                ar.SetError();
+                return;
+            }
             // Departed records are not state: only the guests still out are written.
             u32 count = static_cast<u32>(guests.Present.Num()) - (ar.IsLoading() ? 0 : guests.Departed);
             ar << count;
@@ -1718,7 +2120,7 @@ namespace Kestrel::Guests
             if (guests.ArrivedToday > maxArrivals || guests.Day.Meals > guests.ArrivedToday ||
                 guests.Day.FoodRevenue != static_cast<i64>(guests.Day.Meals) * Tuning::kMealPrice ||
                 guests.UnpostedFood < 0 || guests.UnpostedFood > std::numeric_limits<i64>::max() - static_cast<i64>(maxArrivals) * Tuning::kMealPrice ||
-                !ConsistentReport(guests))
+                !ConsistentReport(guests) || guests.UnpostedHire < 0 || guests.HireRevenueToday < 0)
                 problem = "the daily satisfaction or food totals are inconsistent";
             for (i32 i = 0; problem.empty() && i < guests.Sources.Num(); ++i)
             {
@@ -1766,6 +2168,7 @@ namespace Kestrel::Guests
                    views.template GetColumn<u64>(kView, "RecoveredLastNight")[0] == 0 &&
                    views.template GetColumn<i64>(kView, "DayPassPrice")[0] == expectedDayPassPrice &&
                    views.template GetColumn<i64>(kView, "UnpostedFood")[0] == 0 &&
+                   views.template GetColumn<i64>(kView, "UnpostedHire")[0] == 0 &&
                    views.template GetColumn<i64>(kView, "UnpostedRevenue")[0] == 0;
         }
 
@@ -1822,6 +2225,9 @@ namespace Kestrel::Guests
             row.Column<u64>("RecoveredLastNight")[0] = guests.RecoveredOvernight;
             row.Column<u32>("Resting")[0] = census.Resting;
             row.Column<u32>("OnTheWay")[0] = census.OnTheWay;
+            row.Column<u32>("AtRuns")[0] = census.AtRuns;
+            row.Column<i64>("HireRevenueToday")[0] = guests.HireRevenueToday;
+            row.Column<i64>("UnpostedHire")[0] = guests.UnpostedHire;
             row.Column<u64>("MealsToday")[0] = guests.Day.Meals;
             row.Column<i64>("FoodRevenueToday")[0] = guests.Day.FoodRevenue;
             row.Column<i64>("UnpostedFood")[0] = guests.UnpostedFood;
@@ -1879,6 +2285,17 @@ namespace Kestrel::Guests
             hasher.WriteU16(day.Complaints);
             hasher.WriteU8(day.Ate);
             hasher.WriteU8(day.Injured);
+            const auto& trip = guest.Trip;
+            hasher.WriteU64(trip.Run);
+            if (trip.Run != 0)
+            {
+                hasher.WriteU64(trip.With);
+                hasher.WriteU64(trip.Lift);
+                hasher.WriteU16(trip.Rides);
+                hasher.WriteU16(trip.Fall);
+                for (const u8 value : { trip.Sled, trip.Leads, trip.AtTop, trip.Waited })
+                    hasher.WriteU8(value);
+            }
         }
     } // namespace
 
@@ -1942,6 +2359,11 @@ namespace Kestrel::Guests
                 case Activity::Brought:
                     ++census.OnTheWay;
                     break;
+                case Activity::Sledding:
+                case Activity::OnFoot:
+                case Activity::AtRun:
+                    ++census.AtRuns;
+                    break;
                 case Activity::Departed:
                     continue;
             }
@@ -1960,7 +2382,9 @@ namespace Kestrel::Guests
         census.Resting = guests.Active[static_cast<u32>(Activity::Resting)];
         for (const Activity act : { Activity::Travelling, Activity::Walking, Activity::Waiting, Activity::Brought })
             census.OnTheWay += guests.Active[static_cast<u32>(act)];
-        census.Present = census.Deciding + census.Skiing + census.WithLifts + census.Resting + census.OnTheWay;
+        for (const Activity act : { Activity::Sledding, Activity::OnFoot, Activity::AtRun })
+            census.AtRuns += guests.Active[static_cast<u32>(act)];
+        census.Present = census.Deciding + census.Skiing + census.WithLifts + census.Resting + census.OnTheWay + census.AtRuns;
         census.MoodSum = guests.MoodSum;
         return census;
     }
@@ -2036,13 +2460,16 @@ namespace Kestrel::Guests
 
         // A guest who decided at `guest.Since` to come: with the next coach, or out of a house.
         void SetOff(const Scene& scene, Component& guests, const Arrival::Valley& valley, const DemandArrivalBatch& batch, KestrelRng& rng,
-                    const CalendarConfig& config, Guest& guest)
+                    const CalendarConfig& config, Guest& guest, const Guest* leader)
         {
             const u64 at = guest.Since;
             guest.HoldsPass = batch.SeasonPassHolder ? 1 : 0;
-            guest.FromVillage = rng.UniformU32(100) < Arrival::Tuning::kVillagePercent ? 1 : 0;
-            guest.Home = ChooseStation(scene, guests, valley, batch, rng, guest, at);
-            const auto* station = PlaceOf(PisteNetwork::Find(scene), guest.Home);
+            // Two who come to sled together come the same way.
+            guest.FromVillage = leader ? leader->FromVillage : rng.UniformU32(100) < Arrival::Tuning::kVillagePercent ? 1
+                                                                                                                       : 0;
+            if (batch.Run == 0)
+                guest.Home = ChooseStation(scene, guests, valley, batch, rng, guest, at);
+            const auto station = MeetingPlace(scene, guest);
             const auto run = guest.FromVillage ? std::nullopt : Arrival::NextEntering(at, config);
             // Its own few seconds: people do not leave a coach or their houses all at once.
             const u64 own = (guest.Id * 0x9E3779B97F4A7C15ull) >> 40;
@@ -2204,7 +2631,8 @@ namespace Kestrel::Guests
             }
 
             Guest guest;
-            guest.Skill = drawTierSkill();
+            // On a sled it is how daring somebody is, from a careful child on.
+            guest.Skill = batch.Run != 0 ? static_cast<u16>(rng.UniformU32(1'001)) : drawTierSkill();
             guest.Challenge = static_cast<i16>(static_cast<i32>(rng.UniformU32(2 * Tuning::kChallengeSpread + 1)) - Tuning::kChallengeSpread);
             guest.Patience = static_cast<u16>(Tuning::kPatienceMin + rng.UniformU32(Tuning::kPatienceMax - Tuning::kPatienceMin + 1));
             guest.Variety = static_cast<u16>(rng.UniformU32(Tuning::kVarietyMax + 1));
@@ -2323,6 +2751,7 @@ namespace Kestrel::Guests
         const auto* valley = Arrival::Of(std::as_const(scene));
         const auto* clock = Clock::Find(scene);
         const CalendarConfig config = clock ? Clock::ConfigOf(*clock) : CalendarConfig{};
+        u64 decided = 0; // when the one that leads a pair decided to come
         for (u32 k = 0; k < commitCount; ++k)
         {
             Guest& guest = pending[k];
@@ -2334,8 +2763,26 @@ namespace Kestrel::Guests
                     ++guests.Day.Complaints[static_cast<u32>(Reason::Price)];
             }
             guest.Id = Lifts::kGuestRiderBit | guests.NextSerial++;
+            const Guest* leader = nullptr;
+            if (batch.Run != 0)
+            {
+                guest.Home = guest.Where = guest.Trip.Run = batch.Run;
+                const Guest* before = k > 0 ? &guests.Present.Last() : nullptr;
+                if (before && before->Trip.Leads && before->Trip.With == guest.Id)
+                {
+                    leader = before;
+                    guest.Trip.With = before->Id;
+                    guest.Since = guest.WakeAt = decided;
+                }
+                else if (k + 1 < commitCount && ((guest.Id * 0x9E3779B97F4A7C15ull) >> 33) % 100 < Tuning::kPairPercent)
+                {
+                    guest.Trip.With = guest.Id + 1;
+                    guest.Trip.Leads = 1;
+                    decided = guest.Since;
+                }
+            }
             if (valley)
-                SetOff(scene, guests, *valley, batch, rng, config, guest);
+                SetOff(scene, guests, *valley, batch, rng, config, guest, leader);
             guests.Present.Add(guest);
             ++guests.Active[static_cast<u32>(guest.Act)];
             guests.MoodSum += guest.Mood;
@@ -2432,6 +2879,9 @@ namespace Kestrel::Guests
             hasher.WriteU32(run.Out);
             hasher.WriteU32(run.Coaches);
         }
+        hasher.WriteI64(guests.UnpostedHire);
+        hasher.WriteI64(guests.HireRevenueToday);
+        FunRuns::Digest(guests.FunRuns, hasher);
         hasher.WriteU64(static_cast<u64>(guests.Present.Num()) - guests.Departed);
         for (const Guest& guest : guests.Present)
         {
@@ -2519,6 +2969,9 @@ namespace Kestrel::Guests
                                   { "ColdComplaints", GameViewColumnType::U64 },
                                   { "FatigueComplaints", GameViewColumnType::U64 },
                                   { "RecoveredLastNight", GameViewColumnType::U64 },
-                                  { "OnTheWay", GameViewColumnType::U32 } } });
+                                  { "OnTheWay", GameViewColumnType::U32 },
+                                  { "AtRuns", GameViewColumnType::U32 },
+                                  { "HireRevenueToday", GameViewColumnType::I64 },
+                                  { "UnpostedHire", GameViewColumnType::I64 } } });
     }
 } // namespace Kestrel::Guests

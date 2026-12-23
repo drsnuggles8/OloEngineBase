@@ -957,6 +957,23 @@ namespace Kestrel::Construction
             return Verdict::Accept(); });
     }
 
+    namespace
+    {
+        // Half the width a run's trees make way for: the bed, its walls and the path beside it.
+        constexpr f32 kRunClearing = 6.5f;
+
+        // Every eight metres of its laid line, and its end.
+        template<typename Visit>
+        void ForEachRunKnot(const Record& run, Visit visit)
+        {
+            const auto& line = run.Run.Line;
+            for (i32 i = 0; i < line.Num(); i += 4)
+                visit(glm::vec2(static_cast<f32>(line[i].X / 100.0), static_cast<f32>(line[i].Z / 100.0)));
+            if (line.Num() > 1 && (line.Num() - 1) % 4 != 0)
+                visit(glm::vec2(static_cast<f32>(line.Last().X / 100.0), static_cast<f32>(line.Last().Z / 100.0)));
+        }
+    } // namespace
+
     void ProjectTrails(const Scene& scene, KestrelConstructionComponent& site)
     {
         auto entity = FindTerrain(scene, site);
@@ -1031,6 +1048,18 @@ namespace Kestrel::Construction
                 if (!CorridorMask::Rasterize(grid, { field.GetData(), static_cast<sizet>(count) }, { knots.data(), static_cast<sizet>(n) }))
                     return Verdict::Refuse("Invalid trail projection.");
             }
+            for (const Record& row : site.Records)
+            {
+                if (!row.Present || row.Kind != Kind::Run || row.Run.Line.Num() < 2)
+                    continue;
+                if (field.IsEmpty())
+                    field.Init(0.0f, count);
+                TArray<CorridorMask::Knot> knots;
+                ForEachRunKnot(row, [&](glm::vec2 point)
+                               { knots.Add({ point, kRunClearing + static_cast<f32>(corner) }); });
+                if (!CorridorMask::Rasterize(grid, { field.GetData(), static_cast<sizet>(count) }, { knots.GetData(), static_cast<sizet>(knots.Num()) }))
+                    return Verdict::Refuse("Invalid toboggan run projection.");
+            }
             return Verdict::Accept(); });
         if (!result.Accepted)
             return false;
@@ -1068,6 +1097,16 @@ namespace Kestrel::Construction
                 { return CorridorMask::Knot{ row.Shape.Points[i], static_cast<f32>(row.Trail.WidthsCm[i]) / 200.0f }; };
                 for (i32 i = 1, n = row.Shape.Points.Num(); !cleared && i < n; ++i)
                     cleared = CorridorMask::DistanceToEdge(point, knot(i - 1), knot(i)) <= 0.0;
+            }
+            for (const Record& row : site.Records)
+            {
+                if (!row.Present || row.Kind != Kind::Run)
+                    continue;
+                std::optional<glm::vec2> last;
+                ForEachRunKnot(row, [&](glm::vec2 here)
+                               {
+                    cleared = cleared || (last && CorridorMask::DistanceToEdge(point, { *last, kRunClearing }, { here, kRunClearing }) <= 0.0);
+                    last = here; });
             }
             return Verdict::Accept(); });
         return cleared;

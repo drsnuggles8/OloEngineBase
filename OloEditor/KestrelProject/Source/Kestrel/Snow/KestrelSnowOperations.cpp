@@ -3,6 +3,8 @@
 #include "Kestrel/Snow/KestrelSnowOperations.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Content/KestrelContent.h"
+#include "Kestrel/FunAreas/KestrelFunRuns.h"
+#include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Time/KestrelCalendar.h"
@@ -55,6 +57,8 @@ namespace Kestrel::Snow
                 return Service::None;
             if (record.Kind == Construction::Kind::Trail)
                 return Service::Piste;
+            if (record.Kind == Construction::Kind::Run)
+                return Service::TobogganRun;
             if (record.Kind != Construction::Kind::Building)
                 return Service::None;
             const auto id = record.Definition.ToView();
@@ -65,6 +69,12 @@ namespace Kestrel::Snow
             if (id == "kestrel.building.snow_gun")
                 return Service::Gun;
             return Service::None;
+        }
+
+        // What the evening crews work on, in the player's order.
+        bool Groomed(Service kind)
+        {
+            return kind == Service::Piste || kind == Service::TobogganRun;
         }
 
         bool Open(const Record& record)
@@ -103,7 +113,7 @@ namespace Kestrel::Snow
                 return *it;
 
             // Editing a piste replaces its paid asset. Only the player's order follows the piste.
-            if (kind == Service::Piste)
+            if (Groomed(kind))
                 current.Order = it->Order;
             return current;
         }
@@ -135,9 +145,9 @@ namespace Kestrel::Snow
                 return GameCommandVerdict::Refuse("This mountain has no snow field.");
             if (const auto* site = Construction::Find(scene))
                 for (const auto& record : site->Records)
-                    if (record.Id == command.Id && KindOf(record) == Service::Piste)
+                    if (record.Id == command.Id && Groomed(KindOf(record)))
                         return GameCommandVerdict::Accept();
-            return GameCommandVerdict::Refuse("Select a built piste to change its grooming.");
+            return GameCommandVerdict::Refuse("Select a built piste or toboggan run to change its evening service.");
         }
 
         GameCommandVerdict Apply(Scene& scene, const GroomingCommand& command)
@@ -341,6 +351,35 @@ namespace Kestrel::Snow
                 op.Result = Outcome::Packed;
         }
 
+        // The crew's evening on a toboggan run, after its bed is packed (#2185): walls and waves
+        // are shaped again with shovels, so it goes by the hour and not by the machine.
+        void Mend(Scene& scene, const CalendarDate& date, const Record& run, Operation& op, Shift& shift)
+        {
+            const i32 packed = std::exchange(op.Units, 0);
+            auto* guests = const_cast<KestrelGuestsComponent*>(Guests::Find(std::as_const(scene)));
+            if (op.Result == Outcome::Closed || op.Result == Outcome::Natural || op.Result == Outcome::Locked || op.Result == Outcome::NoFunds || !guests)
+                return;
+            auto& state = FunRuns::Touch(*guests, run);
+            const u32 worn = FunRuns::PiecesToMend(state, run.Run);
+            if (op.Result == Outcome::NoSnow && packed == 0 && worn == 0)
+                return;
+            constexpr i64 kPerHour = FunRuns::Tuning::kPiecesPerHour;
+            const i64 affordable = shift.Remaining * kPerHour / shift.Gear.CellsPerHour;
+            const auto pieces = static_cast<u32>(std::min<i64>(worn, affordable));
+            const i64 cells = (static_cast<i64>(pieces) * shift.Gear.CellsPerHour + kPerHour - 1) / kPerHour;
+            const i64 cost = cells * shift.Gear.CostPerCell;
+            if (cost > 0 && !Pay(scene, date, Ledger::ExpenseCategory::Grooming, cost))
+            {
+                op.Result = Outcome::NoFunds;
+                return;
+            }
+            op.Units = static_cast<i32>(FunRuns::Mend(state, run.Run, pieces).Done);
+            op.Cost += cost;
+            shift.Remaining -= cells;
+            op.Result = pieces < worn ? Outcome::NoShift : Outcome::Packed;
+            ++guests->Revision;
+        }
+
         // Guns are placed beside the trail (buildings cannot overlap a
         // corridor). Aim at the closest point of its open centre line.
         i32 Aim(const TArray<const Record*>& records, const MicroclimateGrid& terrain, glm::vec2 gun)
@@ -489,7 +528,7 @@ namespace Kestrel::Snow
                     continue;
                 auto op = Read(*field, record, kind);
                 // A piste reports the last shift. Construction shows its current status.
-                if (kind != Service::Piste)
+                if (!Groomed(kind))
                 {
                     if (!Open(record))
                         op.Result = Outcome::Closed;
@@ -567,8 +606,11 @@ namespace Kestrel::Snow
             for (i32 i = 0; i < records.Num(); ++i)
             {
                 auto& op = field.Operations[i];
-                if (op.Kind == Service::Piste && op.Order == priority)
-                    Pass(scene, field, *weather->Microclimate, date, *records[i], op, shift);
+                if (!Groomed(op.Kind) || op.Order != priority)
+                    continue;
+                Pass(scene, field, *weather->Microclimate, date, *records[i], op, shift);
+                if (op.Kind == Service::TobogganRun)
+                    Mend(scene, date, *records[i], op, shift);
             }
     }
 
