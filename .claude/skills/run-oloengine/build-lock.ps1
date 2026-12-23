@@ -120,6 +120,10 @@
 .PARAMETER GpuGateGraceMinutes
   A timing claim this far past its max no longer holds builds off. Default 30.
 
+.PARAMETER PauseMinFreeGB
+  Do not freeze this build for a timing run below this much free memory: a frozen build keeps its
+  memory, and the run needs some. The run then waits for the build instead. Default 12.
+
 .EXAMPLE
   pwsh -File build-lock.ps1 -Command 'cmake --build build --target OloEngine-Tests --config Debug --parallel 6'
 
@@ -158,7 +162,9 @@ param(
     [switch] $IgnoreGpuClaim,
     # A timing claim this many minutes past its max no longer holds builds off: it is stale, and
     # the orchestrator's gpu-overdue row is the place to resolve it.
-    [int] $GpuGateGraceMinutes = 30
+    [int] $GpuGateGraceMinutes = 30,
+    # A frozen build keeps its memory: below this the timing run waits for the build instead.
+    [double] $PauseMinFreeGB = 12
 )
 
 Set-StrictMode -Version Latest
@@ -664,21 +670,29 @@ function Get-SlotHandle([string] $Path) {
 
 # --- GPU timing gate --------------------------------------------------------
 # Compiles count as contention for a timing run: a link eats the CPU time a GL host's frame
-# time includes, so a capture taken beside a build is thrown away. Until #1890 that rule was
-# enforced by the orchestrator messaging every worker, and a `builds-running: 1 -> 0` event
-# during a night's timing claim showed it leaking. So the lock reads the fleet ledger
-# (.claude/scripts/fleet.py, `gpu claim --kind timing`) and holds a build off while ANOTHER
-# worktree's timing claim holds the box. The holder's own builds still run: it chose to build.
+# time includes, so a capture taken beside a build is thrown away. The lock reads the fleet ledger
+# (.claude/scripts/fleet.py, `gpu claim --kind timing`) and keeps this build out of the way of
+# a timing run.
 #
-# The gate is read only while a build WAITS: a build that started before the claim was
-# promoted keeps its slot and compiles on into the run (#1920: twice on 2026-11-30). So the
-# holder waits for those instead: `fleet.py gpu status` names them on the holder's line, and
-# `fleet.py gpu claim ... --wait` returns only once they have ended. A holder that released
-# with `--hold-for` stays the holder, so this gate keeps holding builds off between its runs.
+# Two things happen, both driven by `gpu.quiet` in the ledger (#2158), which exists only from the
+# moment the run is ready to measure (`fleet.py gpu start`) until it ends:
+#   * a build still WAITING for the lock is held off (Get-GpuTimingGate);
+#   * a RUNNING build is frozen and resumed afterwards (Update-BuildPause, build-pause.ps1).
+# The run's OWN worktree: its running build is never frozen, `gpu start` waits for it to end; its
+# waiting build is held off like any other, or it would start compiling into its own worktree's
+# measurement as soon as a slot came free. Between two runs of a chain (`release --hold-for`) it builds.
+# Before that moment a timing claim holds nothing off: until #2158 the box was gated from the grant
+# on, and builds and claims both waited for a run that could not start yet.
 #
-# FAILS OPEN, LOUDLY. No ledger is the normal case (no claim). An unreadable ledger, or a claim
-# more than -GpuGateGraceMinutes past its max (stale: the orchestrator's gpu-overdue row is
-# where that is resolved), lets the build through and says so once. A gate that can stall
+# A build that cannot be frozen (a configure, a script, too little memory; Get-PauseProblem) is
+# waited for, so a claim that already holds the box keeps NEW builds of that kind off, however long the
+# running ones take: its minutes have not started, so `since` + `minutes` is not its end. So does a
+# claim made by a fleet.py older than #2158 (no `clock` field), for every build but its own worktree's.
+#
+# FAILS OPEN, LOUDLY. No ledger is the normal case (no claim). An unreadable ledger, an old-style
+# claim more than -GpuGateGraceMinutes past its max (stale: the orchestrator's gpu-overdue row is
+# where that is resolved), or a claim whose run has not started $UnstartedClaimMinutes after the fleet
+# last saw it wait, lets the build through and says so once. A gate that can stall
 # every worktree's build for a dead claim is worse than one contended capture.
 function Get-FleetSlug {
     # Mirrors fleet.py slug_of: the branch without `feature/`, else the worktree directory name.
@@ -692,6 +706,7 @@ function Get-FleetSlug {
 }
 $mySlug = Get-FleetSlug
 $gpuGateNotes = @{}
+$UnstartedClaimMinutes = 60   # fleet_gpu.START_LIMIT_MINUTES: the watcher takes such a grant back
 
 function Write-GateNoteOnce([string] $Key, [string] $Text) {
     if (-not $script:gpuGateNotes.ContainsKey($Key)) {
@@ -700,74 +715,321 @@ function Write-GateNoteOnce([string] $Key, [string] $Text) {
     }
 }
 
-# The timing claim that holds builds off right now, or $null.
+# ISO-8601 text from the ledger: ConvertFrom-Json may already have made it a DateTime.
+function ConvertTo-Moment($Value) {
+    if ($Value -is [DateTime]) { return [DateTimeOffset] $Value }
+    return [DateTimeOffset]::Parse([string] $Value, [Globalization.CultureInfo]::InvariantCulture)
+}
+
+function Get-Field($Object, [string] $Name) {
+    # StrictMode makes a missing property a hard error, and this JSON comes off disk.
+    if ($null -eq $Object -or $null -eq $Object.PSObject.Properties[$Name]) { return $null }
+    return $Object.$Name
+}
+
+# The ledger's `gpu` object, $null when there is none. The ledger is ~500 KB and a build asks every
+# few seconds, so it is parsed only when the file changed. Throws when it is unreadable.
+$ledgerStamp = $null
+$ledgerGpu   = $null
+function Get-LedgerGpu {
+    $file = [System.IO.FileInfo]::new($LedgerPath)
+    if (-not $file.Exists) { $script:ledgerStamp = $null; $script:ledgerGpu = $null; return $null }
+    $stamp = "$($file.LastWriteTimeUtc.Ticks)-$($file.Length)"
+    if ($stamp -ne $script:ledgerStamp) {
+        $script:ledgerGpu   = Get-Field (Get-Content -LiteralPath $LedgerPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop) 'gpu'
+        $script:ledgerStamp = $stamp
+    }
+    return $script:ledgerGpu
+}
+
+# The claim's owner: its `for` when it has one (a side claim, `gpu claim <slug>-check --for <slug>`,
+# #1920), else its slug, as fleet_gpu.owner(). A claim `pso --for render` is render's.
+function Get-ClaimOwner($Claim) {
+    $for = Get-Field $Claim 'for'
+    if ($for) { return [string] $for }
+    return [string] $Claim.slug
+}
+
+# A `--pid` claim ends when that process exits (fleet.py releases it at its next saving call). Until
+# then the ledger still names it, so check the process here: a crashed timing run must not keep
+# builds frozen or held off until its max runs out. The start token is the creation FILETIME
+# fleet.py records, so a reused pid does not count.
+function Test-ClaimProcessGone($Claim) {
+    $claimPid = Get-Field $Claim 'pid'
+    if (-not $claimPid) { return $false }
+    try {
+        $proc  = Get-Process -Id ([int] $claimPid) -ErrorAction Stop
+        $start = Get-Field $Claim 'pid_start'
+        if (-not $start) { return $false }
+        try { return ($proc.StartTime.ToFileTimeUtc().ToString() -ne [string] $start) } catch { return $false }
+    } catch { return $true }
+}
+
+# The quiet the ledger asks this build for right now, or $null: {Slug, Grant, End, Own}. `until` is
+# its hard end, checked against this machine's clock, so it needs no fleet.py and no watcher to be
+# running for builds to go on. A quiet whose claim is gone (an older fleet.py released it) is
+# ignored; only a `handover` (the gap between two timing runs) stands without a claim.
+# -Waiting: asked for a build that has not started. The run's own worktree's running build is exempt,
+# in a handover too: that run waits for it, so freezing it would keep both from ending.
+function Get-QuietRequest($Gpu, [switch] $Waiting) {
+    $quiet = Get-Field $Gpu 'quiet'
+    if ($null -eq $quiet) { return $null }
+    $end = ConvertTo-Moment (Get-Field $quiet 'until')
+    if ([DateTimeOffset]::Now -ge $end) { return $null }
+    $slug  = [string] (Get-Field $quiet 'slug')
+    $grant = [string] (Get-Field $quiet 'grant')
+    if (Get-Field $quiet 'handover') {
+        $own = (Get-ClaimOwner $quiet) -eq $mySlug
+        if ($own -and -not $Waiting) { return $null }
+    } else {
+        $claim = $null
+        foreach ($key in 'holder', 'co_holder') {
+            $held = Get-Field $Gpu $key
+            if ($null -ne $held -and [string] (Get-Field $held 'grant_id') -eq $grant) { $claim = $held }
+        }
+        if ($null -eq $claim) { return $null }
+        $own = (Get-ClaimOwner $claim) -eq $mySlug
+        if ($own -and (-not $Waiting -or (Get-Field $claim 'reserved_at'))) { return $null }
+        if (Test-ClaimProcessGone $claim) {
+            Write-GateNoteOnce "pidgone-$slug" "[build-lock] the timing GPU claim by $slug names process $($claim.pid), which has exited; not waiting for it (the next fleet.py status releases it)"
+            return $null
+        }
+    }
+    return [pscustomobject]@{ Slug = $slug; Grant = $grant; End = $end.ToLocalTime(); Own = $own }
+}
+
+# Why a build started now could not be frozen, or ''.
+function Get-FreezeProblem {
+    if ($pauseProblem) { return $pauseProblem }
+    $free = [OloBuildPause]::FreeMemoryGB()
+    if ($free -ge 0 -and $free -lt $PauseMinFreeGB) { return "under $PauseMinFreeGB GB is free, and a frozen build keeps its memory" }
+    return ''
+}
+
+function New-GpuGate([string] $Slug, [string] $Text) { return [pscustomobject]@{ Slug = $Slug; Text = $Text } }
+
+# What holds this WAITING build off right now, or $null: {Slug, Text}.
+$heldUntil = 'a timing GPU claim by {0} holds the box until ~{1:HH:mm} (compiles count as contention for a timing run)'
 function Get-GpuTimingGate {
     if ($IgnoreGpuClaim) { return $null }
-    if (-not (Test-Path -LiteralPath $LedgerPath)) { return $null }
-    $ledger = $null
-    try { $ledger = Get-Content -LiteralPath $LedgerPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop }
+    $gpu = $null
+    try { $gpu = Get-LedgerGpu }
     catch {
         Write-GateNoteOnce 'unreadable' "[build-lock] WARNING: the fleet ledger $LedgerPath is unreadable ($($_.Exception.Message)); building without the GPU timing gate"
         return $null
     }
-    if ($null -eq $ledger -or $null -eq $ledger.PSObject.Properties['gpu'] -or $null -eq $ledger.gpu) { return $null }
-    foreach ($key in 'holder', 'co_holder') {
-        if ($null -eq $ledger.gpu.PSObject.Properties[$key]) { continue }
-        $claim = $ledger.gpu.$key
-        if ($null -eq $claim) { continue }
-        try {
-            if ([string] $claim.kind -ne 'timing') { continue }
-            # The claim's owner: its `for` when it has one (a side claim, `gpu claim <slug>-check
-            # --for <slug>`, #1920), else its slug, as fleet_gpu.owner(). Only the owner's builds
-            # run: a claim `pso --for render` is render's, so pso is another worktree here.
-            $owner = [string] $claim.slug
-            if ($null -ne $claim.PSObject.Properties['for'] -and $claim.for) { $owner = [string] $claim.for }
-            if ($owner -eq $mySlug) { continue }
-            # A `--pid` claim ends when that process exits (fleet.py releases it at its next
-            # saving call). Until then the ledger still names it, so check the process here: a
-            # crashed timing run must not hold every build off until its max runs out. The start
-            # token is the creation FILETIME fleet.py records, so a reused pid does not count.
-            if ($null -ne $claim.PSObject.Properties['pid'] -and $claim.pid) {
-                $running = $false
-                try {
-                    $proc = Get-Process -Id ([int] $claim.pid) -ErrorAction Stop
-                    $running = $true
-                    if ($null -ne $claim.PSObject.Properties['pid_start'] -and $claim.pid_start) {
-                        try { $running = ($proc.StartTime.ToFileTimeUtc().ToString() -eq [string] $claim.pid_start) } catch { $running = $true }
-                    }
-                } catch { $running = $false }
-                if (-not $running) {
-                    Write-GateNoteOnce "pidgone-$($claim.slug)" "[build-lock] the timing GPU claim by $($claim.slug) names process $($claim.pid), which has exited; not waiting for it (the next fleet.py status releases it)"
-                    continue
-                }
+    if ($null -eq $gpu) { return $null }
+    try {
+        $quiet = Get-QuietRequest $gpu -Waiting
+        if ($null -ne $quiet -and $quiet.Own) {
+            return New-GpuGate $quiet.Slug ("this worktree's own timing GPU claim by $($quiet.Slug) measures until ~{0:HH:mm} at the latest, and this build would compile into its run; `fleet.py gpu release $($quiet.Slug)` first if the run needs it" -f $quiet.End)
+        }
+        if ($null -ne $quiet) { return New-GpuGate $quiet.Slug ($heldUntil -f $quiet.Slug, $quiet.End) }
+        foreach ($key in 'holder', 'co_holder') {
+            $claim = Get-Field $gpu $key
+            if ($null -eq $claim -or [string] $claim.kind -ne 'timing') { continue }
+            if ((Get-ClaimOwner $claim) -eq $mySlug) { continue }
+            if (Test-ClaimProcessGone $claim) {
+                Write-GateNoteOnce "pidgone-$($claim.slug)" "[build-lock] the timing GPU claim by $($claim.slug) names process $($claim.pid), which has exited; not waiting for it (the next fleet.py status releases it)"
+                continue
             }
-            # `since` is ISO-8601 text: ConvertFrom-Json may already have made it a DateTime.
-            $since = if ($claim.since -is [DateTime]) { [DateTimeOffset] $claim.since } else { [DateTimeOffset]::Parse([string] $claim.since) }
-            $end   = $since.AddMinutes([double] $claim.minutes)
-            $over  = ([DateTimeOffset]::Now - $end).TotalMinutes
+            $end  = (ConvertTo-Moment $claim.since).AddMinutes([double] $claim.minutes)
+            $over = ([DateTimeOffset]::Now - $end).TotalMinutes
             # A `--hold-for` reservation ends at its end exactly (fleet.py drops it at its next
             # saving call): no grace, or a 30-min reservation would hold builds off for 60.
-            if ($null -ne $claim.PSObject.Properties['reserved_at'] -and $claim.reserved_at -and $over -ge 0) {
+            $reserved = Get-Field $claim 'reserved_at'
+            if ($reserved -and $over -ge 0) {
                 Write-GateNoteOnce "reserved-$($claim.slug)" "[build-lock] the GPU reservation by $($claim.slug) between its runs has ended; not waiting for it"
                 continue
+            }
+            if ((Get-Field $claim 'clock') -eq 'quiet') {
+                # Its run started: `gpu.quiet` above decided. Not started: only a build it would have
+                # to wait for waits, and not by its minutes, which count from its start.
+                if ($null -ne (Get-Field $claim 'quiet_at')) { continue }
+                $problem = Get-FreezeProblem
+                if (-not $problem) { continue }
+                $seen = ConvertTo-Moment $claim.since
+                $waited = Get-Field $claim 'waited_at'
+                if ($waited -and (ConvertTo-Moment $waited) -gt $seen) { $seen = ConvertTo-Moment $waited }
+                $idle = ([DateTimeOffset]::Now - $seen).TotalMinutes
+                if (-not $reserved -and $idle -ge $UnstartedClaimMinutes) {
+                    Write-GateNoteOnce "unstarted-$($claim.slug)" ("[build-lock] WARNING: the timing GPU claim by $($claim.slug) has started no run for {0:N0} min and no fleet.py has seen it wait since; treating it as stale and building" -f $idle)
+                    continue
+                }
+                return New-GpuGate $claim.slug "a timing GPU claim by $($claim.slug) waits for builds that cannot be frozen, and this one could not be either ($problem)"
             }
             if ($over -gt $GpuGateGraceMinutes) {
                 Write-GateNoteOnce "stale-$($claim.slug)" ("[build-lock] WARNING: the timing GPU claim by $($claim.slug) ended {0:HH:mm}, {1:N0} min ago; treating it as stale and building. `fleet.py gpu status` / the orchestrator's gpu-overdue row resolves it." -f $end.ToLocalTime(), $over)
                 continue
             }
-            return [pscustomobject]@{ Slug = [string] $claim.slug; End = $end.ToLocalTime() }
-        } catch {
-            Write-GateNoteOnce 'badclaim' "[build-lock] WARNING: a GPU claim in $LedgerPath could not be read ($($_.Exception.Message)); building without the GPU timing gate"
-            return $null
+            return New-GpuGate $claim.slug ($heldUntil -f $claim.slug, $end.ToLocalTime())
         }
+    } catch {
+        Write-GateNoteOnce 'badclaim' "[build-lock] WARNING: a GPU claim in $LedgerPath could not be read ($($_.Exception.Message)); building without the GPU timing gate"
     }
     return $null
+}
+
+# --- pausing this build for a timing run (#2158) ----------------------------
+# Every part of -Command must be a build tool's own build. Anything else under the lock (a
+# configure with its downloads, vcpkg, a test run, a script, WSL) is not frozen: it may hold a
+# network connection or time something itself, and a WSL process is not ours to suspend. The trial
+# behind this list is in docs/agent-rules/build-pause.md.
+function Test-PausableCommand([string] $Cmd) {
+    $build = '(?i)^(&\s*)?["'']?([^"'';|&]*[\\/])?(cmake(\.exe)?["'']?\s+--build\b|(ninja|msbuild)(\.exe)?["'']?(\s|$)|dotnet(\.exe)?["'']?\s+build\b)'
+    $seen = $false
+    foreach ($part in ($Cmd -split ';|&&|\|\||\r?\n')) {
+        $part = $part.Trim()
+        if (-not $part -or $part.StartsWith('#') -or $part -match '^\$env:\w+\s*=') { continue }
+        if ($part -notmatch $build) { return $false }
+        # The CTest targets run tests, with their own timeouts.
+        if ($part -match '(?i)(--target|-t)\s+("?)(test|RUN_TESTS|check)\b') { return $false }
+        $seen = $true
+    }
+    return $seen
+}
+
+$pause         = $null    # the OloBuildPause that can freeze this build
+$pauseProblem  = ''       # why this build can never be frozen; '' = it can
+$pausedFor     = $null    # the request it is frozen for: {Slug, Grant, End}
+$pausedAt      = $null
+$pausedSeconds = 0.0
+$pauses        = @()
+$pausedSlugs   = @()      # every run this pause covered: due runs share one
+$ledgerMisses  = 0
+$publishedState = $null
+$pauseStateDir  = Join-Path $lockRoot 'olo-build-state'
+$pauseStateFile = Join-Path $pauseStateDir "$me.json"
+
+if ($IgnoreGpuClaim)                            { $pauseProblem = 'it runs with -IgnoreGpuClaim' }
+elseif (-not (Test-PausableCommand $Command))   { $pauseProblem = 'its command is not a plain build' }
+else {
+    try {
+        . (Join-Path $PSScriptRoot 'build-pause.ps1')
+        $pause = [OloBuildPause]::new()
+        # A build must own the processes that work for it: an MSBuild node left over from an earlier
+        # build belongs to neither the lock nor this build, and would compile on through a pause.
+        $env:MSBUILDDISABLENODEREUSE = '1'
+    } catch {
+        $pauseProblem = "this machine cannot freeze it: $($_.Exception.Message)"
+        Write-Host "[build-lock] WARNING: $pauseProblem. A timing run has to wait for this build."
+    }
+}
+
+# What fleet.py reads (lock-status.ps1 joins it to the slot by pid): can this build be frozen, and
+# for which grant is it frozen now. Replaced atomically, and only when it changed.
+function Publish-PauseState([string] $Problem) {
+    $record = [ordered]@{ pid = $me; startTicks = $myStartTicks; worktree = $here
+                          pausable = (-not $Problem); reason = $Problem
+                          paused_grant = $(if ($pausedFor) { $pausedFor.Grant } else { $null })
+                          paused_for   = $(if ($pausedFor) { $pausedFor.Slug } else { $null })
+                          paused_at    = $(if ($pausedFor) { $pausedAt.ToString('o') } else { $null })
+                          paused_until = $(if ($pausedFor) { $pausedFor.End.ToString('o') } else { $null }) } | ConvertTo-Json -Compress
+    if ($record -eq $script:publishedState -and (Test-Path -LiteralPath $pauseStateFile)) { return }
+    try {
+        [void] [System.IO.Directory]::CreateDirectory($pauseStateDir)
+        [System.IO.File]::WriteAllText("$pauseStateFile.tmp", $record)
+        try { [System.IO.File]::Move("$pauseStateFile.tmp", $pauseStateFile, $true) }
+        catch {
+            # Windows replaces no file that someone reads, but it deletes one: a build that goes on must
+            # not be on record as frozen until the next look.
+            [System.IO.File]::Delete($pauseStateFile)
+            [System.IO.File]::Move("$pauseStateFile.tmp", $pauseStateFile, $true)
+        }
+        $script:publishedState = $record
+    } catch {
+        Write-GateNoteOnce 'state' "[build-lock] WARNING: cannot publish the pause state ($($_.Exception.Message)); a timing run will wait for this build"
+    }
+}
+
+function Remove-PauseState {
+    foreach ($file in $pauseStateFile, "$pauseStateFile.tmp") {
+        try { [System.IO.File]::Delete($file) } catch { Write-Verbose "[build-lock] $($_.Exception.Message)" }
+    }
+}
+
+# A lock script that was killed leaves its record. fleet.py ignores it (the pid is gone); this only
+# keeps the folder from filling up.
+function Remove-DeadPauseStates {
+    foreach ($file in @(Get-ChildItem -LiteralPath $pauseStateDir -File -ErrorAction SilentlyContinue)) {
+        $owner = 0
+        if ([int]::TryParse(($file.Name -split '\.')[0], [ref] $owner) -and -not (Get-Process -Id $owner -ErrorAction SilentlyContinue)) {
+            try { [System.IO.File]::Delete($file.FullName) } catch { Write-Verbose "[build-lock] $($_.Exception.Message)" }
+        }
+    }
+}
+
+function Resume-Build([string] $Why) {
+    if ($null -eq $pausedFor) { return }
+    $pause.Thaw()
+    $seconds = [math]::Round(((Get-Date) - $pausedAt).TotalSeconds, 1)
+    $script:pausedSeconds += $seconds
+    $script:pauses += @{ for = ($pausedSlugs -join ', '); at = $pausedAt.ToString('o'); s = $seconds; why = $Why }
+    Write-Host ("[build-lock] resumed after {0:N1} min frozen: {1}" -f ($seconds / 60), $Why)
+    $script:pausedFor   = $null
+    $script:pausedSlugs = @()
+}
+
+# One look at the ledger, from the loop that waits for the build. Freezes the build while a timing
+# run wants quiet and resumes it as soon as nothing does. The lease is renewed on every look while
+# frozen, so a lock script that stops looking loses it and the build runs on (build-pause.ps1).
+# Returns the seconds until the next look.
+function Update-BuildPause {
+    if ($null -eq $pause) { Publish-PauseState $pauseProblem; return $ParentPollSeconds }
+    if ($null -ne $pausedFor -and $pause.LeaseExpired) {
+        Resume-Build 'the lease ran out (this script was not scheduled for 2 min)'
+    }
+    $want = $null
+    try {
+        $want = Get-QuietRequest (Get-LedgerGpu)
+        $script:ledgerMisses = 0
+    } catch {
+        # fleet.py replaces the file atomically, so one failed read is a passing file lock.
+        $script:ledgerMisses++
+        if ($null -ne $pausedFor -and $ledgerMisses -lt 3) { $want = $pausedFor }
+        else { Write-GateNoteOnce 'pauseledger' "[build-lock] WARNING: the fleet ledger $LedgerPath is unreadable ($($_.Exception.Message)); building on without pausing for timing runs" }
+    }
+    if ($null -eq $want) {
+        Resume-Build 'no timing run wants the box'
+        Publish-PauseState (Get-FreezeProblem)
+        return $ParentPollSeconds
+    }
+    if ($null -eq $pausedFor) {
+        $problem = Get-FreezeProblem
+        if ($problem) {
+            Write-GateNoteOnce "memory-$($want.Grant)" "[build-lock] $($want.Slug) wants to measure, but ${problem}: building on, the run waits"
+            Publish-PauseState $problem
+            return $ParentPollSeconds
+        }
+    }
+    try { $count = $pause.Freeze(120, $pauseStateFile) }
+    catch {
+        # Freeze() resumed everything before it threw. A timed step ends in seconds: look again soon.
+        $reason = $_.Exception.GetBaseException().Message
+        Resume-Build $reason
+        Write-GateNoteOnce "blocked-$($want.Grant)-$reason" "[build-lock] $($want.Slug) wants to measure; not frozen yet: $reason"
+        Publish-PauseState $reason
+        return 1
+    }
+    if ($null -eq $pausedFor) {
+        $script:pausedAt = Get-Date
+        Write-Host ("[build-lock] paused: $count build processes frozen while $($want.Slug) measures, until ~{0:HH:mm} at the latest. Nothing is lost; the build goes on by itself." -f $want.End)
+    }
+    $script:pausedFor = $want
+    if ($pausedSlugs -notcontains $want.Slug) { $script:pausedSlugs += $want.Slug }
+    Publish-PauseState ''
+    return [math]::Min($ParentPollSeconds, 5)
 }
 
 # --- acquire ----------------------------------------------------------------
 $deadline  = (Get-Date).AddMinutes($TimeoutMinutes)
 $announced = $false
 $lock      = $null
+$myStartTicks = Get-MyStartTicks
+# Published before the slot is taken: `gpu start` must never see this build without knowing whether
+# it can be frozen.
+Remove-DeadPauseStates
+Publish-PauseState $pauseProblem
 $additionalLocks = @()
 $exclusiveBuild = ($MaxConcurrent -eq 1) -or -not (Test-CachedTreeCommand $Command)
 $waitStart = Get-Date
@@ -787,21 +1049,23 @@ $myTicket          = Add-QueueTicket
 $queueAheadAtStart = Get-QueueAhead
 
 $gpuGateSlug     = $null   # the timing claim we are waiting behind, if any
+$gpuGateText     = $null   # what we said about it
 $gpuGatedSeconds = 0
 $keptTicks       = 0
 
 try {
     while ($null -eq $lock) {
-        # A waiter held off by a timing claim steps OUT of the queue: tickets ahead of the
-        # holder's own build would otherwise keep the one build that may run from running. It
+        # A waiter held off by a timing claim steps OUT of the queue: its ticket would otherwise
+        # keep a build that may run (a freezable one, behind a claim not started) from running. It
         # re-enters at its original arrival time once the claim ends. The wait does not count
         # against -TimeoutMinutes: a night's timing run outlasts it, and that is not a wedge.
         $gate = Get-GpuTimingGate
         if ($null -ne $gate) {
             if ($null -ne $script:myTicket) { $keptTicks = $script:myEnqueuedTicks; Remove-QueueTicket }
-            if ($gpuGateSlug -ne $gate.Slug) {
-                Write-Host ("[build-lock] waiting — a timing GPU claim by $($gate.Slug) holds the box until ~{0:HH:mm} (compiles count as contention for a timing run); this build starts when it is released. -IgnoreGpuClaim only on the owner's word." -f $gate.End)
+            if ($gpuGateText -ne $gate.Text) {
+                Write-Host "[build-lock] waiting — $($gate.Text); this build starts when it is over. -IgnoreGpuClaim only on the owner's word."
                 $gpuGateSlug = $gate.Slug
+                $gpuGateText = $gate.Text
             }
             $deadline = $deadline.AddSeconds($PollSeconds)
             $gpuGatedSeconds += $PollSeconds
@@ -810,7 +1074,7 @@ try {
         }
         if ($null -ne $gpuGateSlug) {
             Write-Host "[build-lock] the timing GPU claim by $gpuGateSlug is over; rejoining the build queue at the original arrival time"
-            $gpuGateSlug = $null
+            $gpuGateSlug = $gpuGateText = $null
             $script:myTicket = Add-QueueTicket $keptTicks
         }
         $ahead = Get-QueueAhead
@@ -938,6 +1202,7 @@ try {
     # Our turn is over the moment we hold the handle (or give up) — a ticket left
     # behind would stall every waiter until the reaper noticed we were gone.
     Remove-QueueTicket
+    if ($null -eq $lock) { Remove-PauseState }
 }
 
 $waitSeconds  = [math]::Round(((Get-Date) - $waitStart).TotalSeconds, 1)
@@ -1016,13 +1281,16 @@ try {
     $child = [System.Diagnostics.Process]::Start($psi)
 
     $missedPolls = 0
-    while (-not $child.WaitForExit($ParentPollSeconds * 1000)) {
+    $nextLook = [math]::Min($ParentPollSeconds, 5)
+    while (-not $child.WaitForExit($nextLook * 1000)) {
+        $nextLook = Update-BuildPause
         if (Test-ParentAlive $parentIdentity) { $missedPolls = 0; continue }
         $missedPolls++
         if ($missedPolls -lt $ParentGracePolls) { continue }
 
         Write-Host "[build-lock] the process that launched this build (pid=$($parentIdentity.ProcessId)) is gone — killing the orphaned build tree and releasing the lock"
         $orphaned = $true
+        Resume-Build 'its session is gone, so it is stopped'
         Stop-ProcessTree $child.Id
         [void] $child.WaitForExit(30000)
         break
@@ -1030,10 +1298,14 @@ try {
     # An orphaned build did not succeed, whatever the kill happened to report.
     if (-not $orphaned -and $child.HasExited) { $exit = $child.ExitCode }
 } finally {
+    # First: however this block was reached, the build must not stay frozen.
+    Resume-Build 'the build ended'
+    if ($null -ne $pause) { $pause.Dispose() }
     # Releasing IS closing the handle — only the owner can do it, by construction.
     # The file itself is left in place; the next acquirer truncates and rewrites it.
     $lock.Dispose()
     foreach ($owned in $additionalLocks) { $owned.Dispose() }
+    Remove-PauseState
     Write-Host "[build-lock] released (pid=$me)"
     Remove-Item -LiteralPath $scriptFile -Force -ErrorAction SilentlyContinue
     # Written AFTER the release so a slow/failed metrics write can never delay it.
@@ -1056,7 +1328,11 @@ try {
                          free_gb_at_release  = (Get-FreeMemoryGB)
                          blocked_by_pid      = $blockedByPid
                          blocked_by_worktree = $blockedByWorktree
-                         gpu_gate_s          = $gpuGatedSeconds }
+                         gpu_gate_s          = $gpuGatedSeconds
+                         # hold_s includes these: the build's own time is hold_s - paused_s.
+                         paused_s            = [math]::Round($pausedSeconds, 1)
+                         pauses              = @($pauses)
+                         pause_problem       = $pauseProblem }
 }
 
 # A cached tree that came back green still has to prove it recorded header dependencies.

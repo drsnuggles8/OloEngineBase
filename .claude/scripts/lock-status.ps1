@@ -6,7 +6,8 @@
   Held-ness is the OS handle, not the file (build-lock.ps1: every slot file outlives its
   holder), so a slot is probed the way build-lock.ps1 probes it: an open that refuses to
   share writing fails while a holder has its write handle open. The probe closes at once.
-  The holder record is read with FileShare.ReadWrite, which never disturbs the holder.
+  Records are read with every kind of sharing, so a read never blocks the build that writes,
+  replaces or deletes one.
 
   A queue ticket is live when its pid is running and was started when the ticket says
   (pids are recycled on Windows). Everything fails soft: an unreadable file is reported,
@@ -18,15 +19,16 @@ $ErrorActionPreference = 'Stop'
 
 function Read-Shared([string] $Path) {
     try {
-        $fs = [System.IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite')
+        $fs = [System.IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite, Delete')
         try { return (New-Object System.IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Dispose() }
     } catch { return $null }
 }
 
 # ConvertFrom-Json turns an ISO timestamp into a DateTime; hand it back as ISO, not in the
-# locale's format, so the reader can parse it.
+# locale's format, so the reader can parse it. In whole seconds: the 7 fraction digits of 'o' are an
+# error to Python before 3.11, and `gpu start` died of it with its clock already running.
 function Format-Stamp($Value) {
-    if ($Value -is [datetime]) { return $Value.ToString('o') }
+    if ($Value -is [datetime]) { return $Value.ToString('yyyy-MM-ddTHH:mm:sszzz', [cultureinfo]::InvariantCulture) }
     return [string]$Value
 }
 
@@ -42,6 +44,18 @@ function Test-Held([string] $Path) {
     }
 }
 
+# What a build published about freezing it for a timing run (build-lock.ps1, #2158). $null for a
+# build-lock.ps1 older than that, or a record left by a process that is gone: the build then counts
+# as one that cannot be frozen. The start time pins the pid.
+function Read-PauseState($Record) {
+    if (-not $Record) { return $null }
+    try {
+        $state = (Read-Shared (Join-Path $CommonDir "olo-build-state/$([int]$Record.pid).json")) | ConvertFrom-Json
+        if ((Get-Process -Id ([int]$Record.pid) -ErrorAction Stop).StartTime.Ticks -ne [long]$state.startTicks) { return $null }
+        return $state
+    } catch { return $null }
+}
+
 $slots = @()
 $slotFiles = @(Join-Path $CommonDir 'olo-build.lock') +
     @(Get-ChildItem -LiteralPath $CommonDir -Filter 'olo-build.slot*.lock' -ErrorAction SilentlyContinue |
@@ -54,7 +68,15 @@ foreach ($file in $slotFiles) {
         $text = Read-Shared $file
         if ($text) { try { $record = $text | ConvertFrom-Json } catch { $record = $null } }
     }
+    $pause = Read-PauseState $record
     $slots += [ordered]@{
+        pid          = if ($record) { $record.pid } else { $null }
+        pausable     = [bool]($pause -and $pause.pausable)
+        pause_reason = if ($pause) { [string]$pause.reason } elseif ($record) { 'its build-lock.ps1 is older than #2158' } else { $null }
+        paused_grant = if ($pause) { $pause.paused_grant } else { $null }
+        paused_for   = if ($pause) { $pause.paused_for } else { $null }
+        paused_at    = if ($pause -and $pause.paused_at) { Format-Stamp $pause.paused_at } else { $null }
+        paused_until = if ($pause -and $pause.paused_until) { Format-Stamp $pause.paused_until } else { $null }
         name     = [System.IO.Path]::GetFileName($file)
         held     = $held
         worktree = if ($record) { [string]$record.worktree } else { $null }
