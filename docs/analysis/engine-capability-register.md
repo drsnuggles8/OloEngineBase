@@ -3,7 +3,9 @@
 One row per capability of the foundation layer: what it guarantees, who uses it, what else in the engine answers the
 same question, how it is measured and what was decided. It is the working list of
 [#2159](https://github.com/drsnuggles8/OloEngineBase/issues/2159); each capability is worked in its own issue. Maps and
-sets ([#2162](https://github.com/drsnuggles8/OloEngineBase/issues/2162)) are the pilot and the only row filled so far.
+sets ([#2162](https://github.com/drsnuggles8/OloEngineBase/issues/2162)) are the pilot.
+The [dormant foundation review](dormant-foundation-review.md) traces all 171 files in eleven folders and
+proposes 30 decisions for the owner. Nothing has been approved for removal.
 
 **Checked against `585b0ede2` (2026-12-22).** Line numbers below are at that commit.
 
