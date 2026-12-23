@@ -1,9 +1,9 @@
 # Snow park pieces: the full list
 
-Status: **proposed**, part of the page [Snow parks](snow-parks.md) ([#2203](https://github.com/drsnuggles8/OloEngineBase/issues/2203)).
+Status: **approved by the owner** on 2026-12-23 with the page [Snow parks](snow-parks.md) ([his approval](https://github.com/drsnuggles8/OloEngineBase/issues/2203#issuecomment-8011179100)).
 The owner asked for more research on 2026-12-23
 ([his words](https://github.com/drsnuggles8/OloEngineBase/issues/2203#issuecomment-8009112499)). The choice of pieces and
-packages is ours. Numbers marked \* are guesses.
+packages is ours, to be tried out in play. Numbers marked \* are guesses.
 
 <img src="snow-parks/pieces.jpg" width="800" alt="All 24 pieces in groups, each with its package">
 

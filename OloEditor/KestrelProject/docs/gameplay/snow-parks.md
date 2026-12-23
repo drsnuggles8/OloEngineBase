@@ -1,9 +1,9 @@
 # Snow parks: what the player builds and why
 
-Status: **changed after the owner's notes** of 2026-12-23. "It looks great so far"
-([his latest words](https://github.com/drsnuggles8/OloEngineBase/issues/2203#issuecomment-8009112499)). Not approved as a whole
-yet, so no code. Issue: [#2203](https://github.com/drsnuggles8/OloEngineBase/issues/2203).
-**\*** marks a guess, **(P)** a proposal the owner has not spoken about.
+Status: **approved by the owner** on 2026-12-23 ([his approval](https://github.com/drsnuggles8/OloEngineBase/issues/2203#issuecomment-8011179100)
+on [#2203](https://github.com/drsnuggles8/OloEngineBase/issues/2203)). Code starts after the toboggan run's building system
+([#2185](https://github.com/drsnuggles8/OloEngineBase/issues/2185)). **\*** marks a guess, **(P)** an idea of ours on the
+approved page; both are to be tried out in play.
 
 **In short:** the player puts small jumps at the edge of a ski run, or marks an area for a real snow park with several
 lines side by side. They shape the pieces, open the park, and watch people fly over them.
@@ -130,8 +130,8 @@ the line gets easier. The crew has little to shape and only repairs the landings
 4. Snow park III
 
 All of it is in the version for mid-2027: "snow parks have to in completely" ([owner](https://github.com/drsnuggles8/OloEngineBase/issues/2203#issuecomment-8007719327)).
-We read that as including the natural park, and evenings with lights, which come with *Evening rides* from the page on
-tickets ([#2211](https://github.com/drsnuggles8/OloEngineBase/issues/2211)). **Later:** snowboarders, a jump course at the ski
+That includes the natural park, and evenings with lights, which come with *Evening rides* from the page on tickets
+([#2211](https://github.com/drsnuggles8/OloEngineBase/issues/2211)). **Later:** snowboarders, a jump course at the ski
 school.
 
 It is good enough when somebody new builds a small jump in five minutes, and then wants a park.

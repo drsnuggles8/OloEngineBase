@@ -31,7 +31,7 @@ The latest owner-approved dispositions supersede older conflicting proposals. Th
 - [Scenarios and sporting events](gameplay/scenarios-and-events.md)
 - [Progression, research and personal mastery](gameplay/progression-and-research.md)
 - [What there is to do when the resort is already big](gameplay/built-out-resort.md) — **proposal, not approved** (#2181): six ideas for always having something new to build, first a toboggan run.
-- [Snow parks: what the player builds and why](gameplay/snow-parks.md) — design with the owner's answers, approval of the whole page open (#2203): small jumps on a ski run, parks with several lines, a natural park, landings, wear and the research packages.
+- [Snow parks: what the player builds and why](gameplay/snow-parks.md) — approved design (#2203): small jumps on a ski run, parks with several lines, a natural park, landings, wear and the research packages. With [the full list of pieces](gameplay/snow-park-pieces.md) and its sources.
 - [Research and the 1950s tech tree: statuses, command, views and save](gameplay/research.md) — technical contract of the native module (#1752).
 - [Operated lifts: the machine, queues, gates, costs, views and save](gameplay/lifts.md) — technical contract of the native module (#1743).
 - [The lift tool: a line, its towers, its refusals and its crossings](gameplay/lift-tool.md) — technical contract of the native module (#1741).
