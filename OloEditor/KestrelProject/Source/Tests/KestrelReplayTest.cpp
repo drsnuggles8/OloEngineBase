@@ -1952,6 +1952,9 @@ namespace Kestrel::Tests
             auto scene = Scene::Create();
             scene->SetRenderingEnabled(false);
             EXPECT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets/Scenes/KestrelStart.olo"));
+            // Two worlds share one script engine, which refreshes the HUD's clock in only one of them.
+            for (auto [entity, script] : scene->GetAllEntitiesWith<ScriptComponent>().each())
+                script.ClassName.clear();
             scene->PinGameContent();
             return scene;
         };
