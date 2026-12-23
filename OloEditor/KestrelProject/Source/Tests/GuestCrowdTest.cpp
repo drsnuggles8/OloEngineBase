@@ -684,6 +684,8 @@ namespace Kestrel::Tests
         ASSERT_TRUE(GC::MapGuest(guest, world, 2'000.0, 0.0f, proxy));
         EXPECT_EQ(proxy.Pose, GC::Clip::TBar);
         EXPECT_NEAR(proxy.Position.y, 50.0f, 1e-2f) << "towed along the ground";
+        EXPECT_NEAR(-proxy.Ground.z / proxy.Ground.y, 0.2f, 1e-3f) << "with the skis on the slope, not level";
+        EXPECT_NEAR(proxy.Ground.x, 0.0f, 1e-5f);
         EXPECT_NEAR(proxy.Position.x, 0.45f, 1e-3f) << "on its side of a shared carrier";
 
         guest.Where = 99;

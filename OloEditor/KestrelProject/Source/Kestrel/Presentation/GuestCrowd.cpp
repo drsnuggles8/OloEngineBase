@@ -119,6 +119,8 @@ namespace Kestrel::GuestCrowd
         constexpr std::array kFalls{ Tumble{ Clip::Fall, 0.9f, 1.2f }, Tumble{ Clip::FallSlide, 3.6f, 2.9f },
                                      Tumble{ Clip::FallSpin, 2.6f, 1.8f }, Tumble{ Clip::FallLoseSki, 2.6f, 1.9f } };
         constexpr f32 kHeadlongSpeed = 7.0f;
+        // Who is towed up a slope leans into it over the first and last metres of the way.
+        constexpr f32 kTowUprightMetres = 4.0f;
         // A held phase stays short of 1: the sampler would wrap it to the start.
         constexpr f32 kLastPhase = 0.9995f;
         // A run begins and ends at the skier's own place by the node, joined to the
@@ -879,6 +881,31 @@ namespace Kestrel::GuestCrowd
             return clip;
         }
 
+        // The snow's normal under somebody towed along `forward`, who is `up` metres up from the
+        // valley and has `left` to go. Upright at both ends, like everybody at a station.
+        [[nodiscard]] glm::vec3 TowedOver(f32 slope, const glm::vec3& forward, f32 up, f32 left)
+        {
+            const f32 tilted = slope * Ease(std::min(up, left) / kTowUprightMetres);
+            return glm::normalize(glm::vec3(-forward.x * tilted, 1.0f, -forward.z * tilted));
+        }
+
+        // Metres the ground under the rope going up rises a metre, `along` metres from the valley.
+        [[nodiscard]] f32 SlopeUnder(const LiftVisuals::Line& line, f32 along)
+        {
+            const i32 last = line.Ground.Num() - 1;
+            const auto length = static_cast<f32>(line.Layout.Horizontal);
+            if (last < 1 || length <= 0.0f)
+                return 0.0f;
+            const auto height = [&](f32 at)
+            {
+                const f32 index = std::clamp(at / length, 0.0f, 1.0f) * static_cast<f32>(last);
+                const i32 i = std::min(static_cast<i32>(index), last - 1);
+                return glm::mix(line.Ground[i], line.Ground[i + 1], index - static_cast<f32>(i));
+            };
+            // Over a ski's length to either side.
+            return (height(along + 1.0f) - height(along - 1.0f)) * 0.5f;
+        }
+
         // The phase of a rider's clip: whole cycles from the moment the carrier has it for good
         // to the moment it lets go. The clips of getting on and off end and begin in the clip's
         // first pose, so a clip that ran by itself would jump there. By the lift's own time: when
@@ -913,6 +940,12 @@ namespace Kestrel::GuestCrowd
             out.Pose = OnThisSide(out.Pose, *line, pose.Seat);
             const f32 speed = line->Bottom.RopeSpeed * static_cast<f32>(line->ArcScale);
             const f32 letGo = line->Top.Release;
+            if (pose.Grip >= 0 && !pose.Seated)
+            {
+                const glm::vec3 forward(std::sin(line->Yaw), 0.0f, std::cos(line->Yaw));
+                const f32 up = glm::dot(out.Position - line->Stations[0].Origin, forward);
+                out.Ground = TowedOver(SlopeUnder(*line, up), forward, up - line->Bottom.Mark.z, letGo - pose.FromTop);
+            }
             if (line->Near && pose.Grip >= 0 && pose.Since <= line->TakenAt / speed + 0.1)
             {
                 // Where the carrier has it, along the line and beside where it stands.
@@ -1017,7 +1050,12 @@ namespace Kestrel::GuestCrowd
                     at.y = std::max(at.y, ground) + seat;
                 }
                 else
+                {
                     at.y = ground;
+                    const f32 length = std::max(glm::distance(glm::vec2(line.Bottom.x, line.Bottom.z), glm::vec2(line.Top.x, line.Top.z)), 1.0f);
+                    const f32 metre = 1.0f / length;
+                    out.Ground = TowedOver((GroundAlong(line, f + metre) - GroundAlong(line, f - metre)) * 0.5f, forward, f * length, (1.0f - f) * length);
+                }
                 out.Position = at;
                 out.Yaw = YawOf(forward);
                 out.Pose = line.Aerial ? Clip::Chair : Clip::TBar;

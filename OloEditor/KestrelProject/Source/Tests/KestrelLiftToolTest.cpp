@@ -1297,6 +1297,7 @@ namespace Kestrel::Tests
                 std::map<u64, GuestCrowd::Proxy> before;
                 std::set<u64> boarded, left;
                 std::set<GuestCrowd::Clip> played;
+                f32 steepest = 0.0f;
                 f32 widest = 0.0f;
                 f32 closest = 1.0e9f;
                 constexpr f64 frame = 1.0 / 30.0;
@@ -1314,9 +1315,12 @@ namespace Kestrel::Tests
                         const auto rider = watch.View.Cableways.Riders.find(Lifts::kGuestRiderBit | id);
                         if (rider != watch.View.Cableways.Riders.end())
                             (rider->second.Grip >= 0 ? boarded : left).insert(id);
+                        const f32 tilt = std::acos(std::min(proxy.Ground.y, 1.0f));
+                        steepest = std::max(steepest, tilt);
                         const auto last = before.find(id);
                         if (last == before.end())
                             continue;
+                        ASSERT_LT(glm::distance(proxy.Ground, last->second.Ground), 0.05f) << "guest " << id << " at " << seconds << " s";
                         const f32 step = glm::distance(proxy.Position, last->second.Position);
                         widest = std::max(widest, step);
                         ASSERT_LT(step, 0.3f) << "guest " << id << " at " << seconds << " s";
@@ -1349,6 +1353,8 @@ namespace Kestrel::Tests
                 }
                 EXPECT_GE(boarded.size(), 20u);
                 EXPECT_GE(left.size(), 20u);
+                const bool tow = type == "kestrel.lift.t_bar" || type == "kestrel.lift.rope_tow";
+                EXPECT_EQ(steepest > 0.05f, tow && slope) << "the skis lie on the snow they are towed over: " << steepest;
                 // Everybody holds what draws them up, with the hand on that side.
                 using enum GuestCrowd::Clip;
                 const bool two = type == "kestrel.lift.t_bar";
