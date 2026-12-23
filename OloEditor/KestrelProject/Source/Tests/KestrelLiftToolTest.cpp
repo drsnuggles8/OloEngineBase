@@ -1398,13 +1398,14 @@ namespace Kestrel::Tests
         }
     }
 
-    // Acceptance, through the game's own clock and presentation: a minute at speed 1 and the
-    // same minute at speed 5 end in one picture, across a tick too; a pause holds it, and it
-    // goes on from there.
+    // Acceptance, through the game's own clock and presentation: the same time at speed 1, 3 and
+    // 5 ends in one picture, inside a tick and across ticks; a pause holds it, and it goes on
+    // from there. At the game's own speed 5 a frame is six ticks: most people get on and off
+    // between two pictures.
     TEST_F(KestrelLiftTool, SpeedOneSpeedFiveAndAPauseShowTheSamePeopleThroughTheClock)
     {
         constexpr f32 frame = 1.0f / 60.0f;
-        constexpr u32 count = 30;
+        constexpr u32 count = 300; // the queue lasts beyond the last picture on every lift
         using People = std::map<u64, glm::mat4>;
         const auto people = [](const Scene& scene)
         {
@@ -1437,7 +1438,7 @@ namespace Kestrel::Tests
                 f64 Instant = 0.0;
                 People Shown;
             };
-            const auto play = [&](u32 speed, std::vector<Picture>& pictures)
+            const auto play = [&](u32 speed, std::span<const f64> instants, std::vector<Picture>& pictures)
             {
                 SCOPED_TRACE(speed);
                 m_Scene = Scene::Create();
@@ -1445,6 +1446,8 @@ namespace Kestrel::Tests
                 m_Scene->PinGameContent();
                 auto& scene = *m_Scene;
                 const auto built = OpenWithQueue(scene, type, count, 60.0f);
+                // The fixture's clock is a slower one.
+                Clock::Ensure(scene).Speed5Rate = KestrelClockComponent{}.Speed5Rate;
                 // The riders of that queue as guests, so the crowd has them.
                 auto& guests = Guests::Ensure(scene);
                 for (u32 i = 0; i < count; ++i)
@@ -1477,7 +1480,7 @@ namespace Kestrel::Tests
                 Apply(scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ speed, 0 });
                 const auto rate = static_cast<f64>(Clock::RateOf(*Clock::Find(scene), speed));
                 u32 frames = 0;
-                for (const f64 until : { 40.0, 100.0 })
+                for (const f64 until : instants)
                 {
                     for (const auto last = static_cast<u32>(std::lround(until * 60.0 / rate)); frames < last; ++frames)
                         step();
@@ -1503,9 +1506,11 @@ namespace Kestrel::Tests
                 step();
                 EXPECT_GT(widest(pictures.back().Shown, people(scene)), 0.05f) << "and on it goes";
             };
+            constexpr std::array instants{ 40.0, 100.0, 360.0, 720.0 };
             std::vector<Picture> slow, fast;
-            ASSERT_NO_FATAL_FAILURE(play(1, slow));
-            ASSERT_NO_FATAL_FAILURE(play(5, fast));
+            ASSERT_NO_FATAL_FAILURE(play(1, instants, slow));
+            ASSERT_NO_FATAL_FAILURE(play(3, std::span(instants).first(2), fast));
+            ASSERT_NO_FATAL_FAILURE(play(5, std::span(instants).last(2), fast));
             ASSERT_EQ(slow.size(), fast.size());
             for (sizet i = 0; i < slow.size(); ++i)
             {
@@ -1519,6 +1524,49 @@ namespace Kestrel::Tests
                 }
             }
         }
+    }
+
+    // How the row moves up and who looks round is worked out for those the camera is near. The
+    // end of a long queue is further away than that when its head is beside the camera.
+    TEST_F(KestrelLiftTool, OnlyTheNearPartOfALongQueueIsWorkedOutInDetail)
+    {
+        auto& scene = *m_Scene;
+        constexpr u32 count = 1'500; // 600 m of them
+        const auto built = OpenWithQueue(scene, "kestrel.lift.t_bar", count);
+        scene.OnViewportResize(1280, 720);
+        auto camera = scene.CreateEntityWithUUID(UUID(0x2175), "Station camera");
+        auto& lens = camera.AddComponent<CameraComponent>();
+        lens.Primary = true;
+        lens.Camera.SetPerspective(glm::radians(45.0f), 0.1f, 20'000.0f);
+        const glm::vec3 eye(138.0f, 2.0f, 100.0f);
+        camera.GetComponent<TransformComponent>().Translation = eye;
+        Watched watch{ scene, built.Segment, count };
+        auto before = watch.At(0.0);
+        ASSERT_TRUE(watch.View.Cableways.Lines.at(built.Record).Near);
+        u32 lively = 0, distant = 0;
+        for (u32 second = 1; second < 60; ++second)
+        {
+            auto now = watch.At(second);
+            for (const auto& [id, proxy] : now)
+            {
+                const f32 away = glm::distance(proxy.Position, eye);
+                if (away < LiftVisuals::kNearMetres)
+                {
+                    lively += proxy.Pose != GuestCrowd::Clip::Queue;
+                    continue;
+                }
+                if (away < LiftVisuals::kNearMetres + 5.0f)
+                    continue;
+                ++distant;
+                ASSERT_EQ(proxy.Pose, GuestCrowd::Clip::Queue) << "guest " << id << ", " << away << " m away";
+                ASSERT_LT(glm::distance(proxy.Position, before.at(id).Position), 6.0f) << "it still moves up as the queue empties";
+            }
+            before = std::move(now);
+        }
+        EXPECT_GT(lively, 100u) << "control: the others do shuffle and look round";
+        EXPECT_GT(distant, 1'000u);
+        const auto last = watch.At(59.0).at(count).Position;
+        EXPECT_GT(glm::distance(last, Watched{ scene, built.Segment, count }.At(0.0).at(count).Position), 1.0f) << "and its end has moved up";
     }
 
     // Acceptance: the digest does not see the camera. Far away nobody's way to the
@@ -2759,7 +2807,7 @@ namespace Kestrel::Tests
         }
     }
 
-    TEST_F(KestrelLiftTool, EveryStationsWheelIsOnItsRopeUnderItsSignal)
+    TEST_F(KestrelLiftTool, EveryStationsWheelIsOnItsRopeWithNothingStuckOnIt)
     {
         auto& scene = *m_Scene;
         auto& site = StartSite(scene, false);
@@ -2777,18 +2825,18 @@ namespace Kestrel::Tests
                 const f32 halfGauge = line.Gauge * 0.5f;
                 const f32 wheelRadius = halfGauge;
                 const glm::vec3 wheelUp(0.0f, 1.0f, 0.0f); // every wheel lies level
-                const auto batchEntity = scene.TryGetEntityWithUUID(UUID(line.Signals));
-                ASSERT_TRUE(batchEntity);
-                const auto& instances = batchEntity->GetComponent<InstancedMeshComponent>().Instances;
-                // The signals only: a mast at each station, then an arm on each. The rest is the station's model.
-                ASSERT_EQ(line.FirstSignal, 2);
-                ASSERT_EQ(instances.Num(), 4);
+                // The sign shows whether a lift runs. Nothing else is added to the station's model:
+                // the owner saw the old signal arm as a red thing sticking out of the lift.
+                for (const u64 id : world.SharedOwners)
+                {
+                    const auto name = scene.TryGetEntityWithUUID(UUID(id))->GetName();
+                    EXPECT_TRUE(name == "Lift station" || name == "Lift station wheel" || name == "Lift tower" || name == "Lift carriers" || name == "Rope bindings") << name;
+                }
                 for (i32 end = 0; end < 2; ++end)
                 {
                     const auto& support = end == 0 ? line.Layout.Supports[0] : line.Layout.Supports.Last();
                     const auto pt = line.Layout.PointAt(support.Distance);
                     const glm::vec3 hub(static_cast<f32>(pt.x), static_cast<f32>(support.Ground + support.Height), static_cast<f32>(pt.y));
-                    const f32 maxWheelY = static_cast<f32>(support.Ground + support.Height);
 
                     // 1. Every rope point on this station's turnaround arc lies on the exact bullwheel plane and circle.
                     i32 arcSamples = 0;
@@ -2818,20 +2866,6 @@ namespace Kestrel::Tests
                         const glm::vec3 turned = glm::mat3(glm::rotate(glm::mat4(1.0f), angle, wheelUp)) * across;
                         EXPECT_GT(glm::dot(glm::vec3(wheel[0]), turned), 0.999f);
                     }
-
-                    // 3. Every corner of the semaphore arm stays strictly above the wheel, on its mast.
-                    const auto& arm = instances[line.FirstSignal + end].Transform;
-                    f32 lowestCornerY = 1e9f;
-                    for (f32 sx : { -0.5f, 0.5f })
-                        for (f32 sy : { -0.5f, 0.5f })
-                            for (f32 sz : { -0.5f, 0.5f })
-                                lowestCornerY = std::min(lowestCornerY, (arm * glm::vec4(sx, sy, sz, 1.0f)).y);
-                    EXPECT_GT(lowestCornerY, maxWheelY + 0.5f);
-                    const auto& mast = instances[end].Transform;
-                    const f32 foot = mast[3].y - 0.5f * glm::length(glm::vec3(mast[1]));
-                    EXPECT_GE(foot, maxWheelY) << "it stands still, so it stays out of the wheel";
-                    EXPECT_LT(foot, maxWheelY + 0.1f) << "and starts right above its hub";
-                    EXPECT_NEAR(mast[3].x, hub.x, 1e-3f);
                 }
             };
 
