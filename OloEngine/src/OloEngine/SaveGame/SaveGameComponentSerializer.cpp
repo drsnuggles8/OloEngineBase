@@ -1426,6 +1426,11 @@ namespace OloEngine
         ar << c.Kerning << c.LineSpacing;
     }
 
+    void SaveGameComponentSerializer::Serialize(FArchive& ar, LocalizedTextComponent& c)
+    {
+        ar << c.LocalizationKey;
+    }
+
     void SaveGameComponentSerializer::Serialize(FArchive& ar, ScriptComponent& c)
     {
         ar << c.ClassName;
@@ -1441,7 +1446,19 @@ namespace OloEngine
         AssetHandle soundConfigHandle = c.GetSoundConfigHandle();
         ar << soundConfigHandle;
         c.SetSoundConfigHandle(soundConfigHandle);
-        // Ref<AudioSource> is runtime — not serialized
+        // The clip and the start event come from the scene the save is loaded over
+        // (RestoreAuthoredState in SaveGameSerializer.cpp).
+    }
+
+    // The live Sound is rebuilt from the graph asset at runtime start.
+    void SaveGameComponentSerializer::Serialize(FArchive& ar, AudioSoundGraphComponent& c)
+    {
+        ar << c.SoundGraphHandle << c.VolumeMultiplier << c.PitchMultiplier << c.Looping << c.PlayOnAwake;
+        if (ar.IsLoading())
+        {
+            c.VolumeMultiplier = std::isfinite(c.VolumeMultiplier) ? std::clamp(c.VolumeMultiplier, 0.0f, 10.0f) : 1.0f;
+            c.PitchMultiplier = std::isfinite(c.PitchMultiplier) ? std::clamp(c.PitchMultiplier, 0.0f, 10.0f) : 1.0f;
+        }
     }
 
     void SaveGameComponentSerializer::Serialize(FArchive& ar, AudioListenerComponent& c)
@@ -5144,6 +5161,13 @@ namespace OloEngine
         }
         else
         {
+            auto items = j.GetItems();
+            ar << items;
+            auto stats = j.GetStats();
+            ar << stats;
+            std::string playerClass = j.GetPlayerClass();
+            std::string playerFaction = j.GetPlayerFaction();
+            ar << playerClass << playerFaction;
             // Clear current state. We don't expose Reset() on QuestJournal so we
             // just write into a fresh component; the entt registry hands us one.
             u64 activeCount{};
@@ -5199,6 +5223,23 @@ namespace OloEngine
         }
     }
 
+            std::unordered_map<std::string, i32> items;
+            ar << items;
+            for (const auto& [item, count] : items)
+            {
+                j.SetItemCount(item, std::max(count, 0));
+            }
+            std::unordered_map<std::string, i32> stats;
+            ar << stats;
+            for (const auto& [stat, value] : stats)
+            {
+                j.SetStat(stat, value);
+            }
+            std::string playerClass;
+            std::string playerFaction;
+            ar << playerClass << playerFaction;
+            j.SetPlayerClass(playerClass);
+            j.SetPlayerFaction(playerFaction);
     void SaveGameComponentSerializer::Serialize(FArchive& ar, QuestGiverComponent& c)
     {
         ar << c.OfferedQuestIDs;
@@ -5462,8 +5503,10 @@ namespace OloEngine
         REGISTER_SAVE_COMPONENT(ScriptComponent);
         REGISTER_SAVE_COMPONENT(AudioSourceComponent);
         REGISTER_SAVE_COMPONENT(AudioListenerComponent);
+        REGISTER_SAVE_COMPONENT(LocalizedTextComponent);
         REGISTER_SAVE_COMPONENT(VideoOverlayComponent);
         REGISTER_SAVE_COMPONENT(VideoSurfaceComponent);
+        REGISTER_SAVE_COMPONENT(AudioSoundGraphComponent);
         REGISTER_SAVE_COMPONENT(MaterialComponent);
         REGISTER_SAVE_COMPONENT(MaterialOverridesComponent);
         REGISTER_SAVE_COMPONENT(DirectionalLightComponent);
