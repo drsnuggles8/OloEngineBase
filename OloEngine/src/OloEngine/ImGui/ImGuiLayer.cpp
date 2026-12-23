@@ -4,6 +4,7 @@
 #include "OloEngine/ImGui/FontAwesome.h"
 #include "OloEngine/ImGui/ImGuiFonts.h"
 #include "OloEngine/Core/Application.h"
+#include "OloEngine/Core/Input.h"
 #include "OloEngine/Renderer/Framebuffer.h"
 #include "OloEngine/Renderer/RendererAPI.h"
 #include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
@@ -240,6 +241,7 @@ namespace OloEngine
 #if OLO_WITH_VULKAN
         VulkanImGuiBackend::NewFrame(); // no-op unless the Vulkan backend initialised
 #endif
+        SetPointerHidden(Input::GetCursorMode() == CursorMode::Hidden);
         ::ImGui_ImplGlfw_NewFrame();
         // After the backend queued the viewport it measured, so ours wins (ImGui
         // applies its input queue in order at NewFrame).
@@ -252,6 +254,17 @@ namespace OloEngine
     void ImGuiLayer::SetMouseViewportOverride(u32 viewportId)
     {
         s_MouseViewportOverride = viewportId;
+    }
+
+    void ImGuiLayer::SetPointerHidden(const bool hidden)
+    {
+        // No panel asks ImGui itself to hide the pointer (ImGuiMouseCursor_None, MouseDrawCursor),
+        // so a hidden one is always the game's.
+        ImGuiIO& io = ImGui::GetIO();
+        if (hidden)
+            io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
+        else
+            io.ConfigFlags &= ~ImGuiConfigFlags_NoMouseCursorChange;
     }
 
     void ImGuiLayer::End()

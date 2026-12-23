@@ -1189,6 +1189,7 @@ add_executable(OloEngine-Tests
 		# exactly zero for a delta-consuming mouse-look rig however long it is held
 		# (the spike and its mirror cancel), which is why the fix had to be a
 		# persistent cursor OFFSET rather than a longer-held override.
+		ImGuiPointerTest.cpp
 		SyntheticInputTest.cpp
 		InputRebindControllerTest.cpp
 		UI/RuntimeInputRebindMenuTest.cpp

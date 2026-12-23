@@ -60,6 +60,11 @@ namespace OloEngine
         // window. Applied after the backend's NewFrame so it is the last word.
         static void SetMouseViewportOverride(u32 viewportId);
 
+        // Tell ImGui whether the pointer is hidden on purpose (CursorMode::Hidden). Its GLFW
+        // backend shows the pointer again in every NewFrame unless it is told to leave it alone;
+        // only a locked one it leaves by itself. Begin calls it, before the backend's NewFrame.
+        static void SetPointerHidden(bool hidden);
+
       private:
         bool m_BlockEvents = true;
     };
