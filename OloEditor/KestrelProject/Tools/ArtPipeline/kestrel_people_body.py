@@ -251,7 +251,10 @@ def _true_skull(points: np.ndarray, skin: np.ndarray, head: np.ndarray, eye: flo
     share = (want + 0.2 * (have - want)) / have
     y, z = points[:, 1], points[:, 2]
     axis = brow - 0.45 * (brow - back)  # what lies ahead of it keeps its depth
-    out[:, 0] *= 1 + (share[0] - 1) * ramp(eye - 0.015, eye + 0.040, y) * head
+    out[:, 0] *= 1 + (share[0] - 1) * ramp(eye - 0.032, eye + 0.022, y) * head
+    # Widest above the ears and round from there to the crown; narrowed evenly it becomes an egg.
+    full = np.exp(-(((y - eye - 0.076) / 0.030) ** 2)) * ramp(brow - 0.030, brow - 0.090, z)
+    out[:, 0] *= 1 + 0.060 * full * head
     deep = 1 + ((brow - back) * (share[1] - 1)) / (axis - back)
     out[:, 2] = z + (np.minimum(z, axis) - axis) * (deep - 1) * ramp(eye - 0.070, eye - 0.015, y) * head
     over = np.clip((y - eye - 0.022) / (have[2] - 0.022), 0, 1)
