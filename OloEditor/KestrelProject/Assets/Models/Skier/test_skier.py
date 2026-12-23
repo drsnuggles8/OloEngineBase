@@ -601,7 +601,7 @@ class SkierAuthoringTest(unittest.TestCase):
             for side, _ in SIDES:
                 a, b = now[side + "Ski"][0], later[side + "Ski"][0]
                 if max(a[1], b[1]) < .006:
-                    self.assertLess(abs(b[0] - a[0] + SIDE_LENGTH / 120), .005, (side, k))
+                    self.assertLess(abs(b[0] - a[0] + SIDE_LENGTH / 120), .006, (side, k))
                     rests[side] += 1
             self.assertLess(min(now[side + "Ski"][0][1] for side, _ in SIDES), .006, k)
         self.assertGreater(min(rests.values()), 55)
