@@ -59,7 +59,8 @@ namespace OloEngine
         glm::vec4 SunDisk;       // rgb = radiance at the disc's centre (0 = not drawn), w = the horizon's height (radians, <= 0)
         glm::vec4 CloudCover;    // rgb = radiance of a closed cover overhead, w = share of the sky behind it
         glm::vec4 CloudTint;     // rgb = radiance of a cloud of the pattern, w = the ground's radiance under a closed cover over the cover's overhead
-        glm::vec4 MeanLight;     // rgb = the day's radiance averaged over all directions (for the processor; the shader skips it)
+        glm::vec4 MeanLight;     // rgb = the sky's radiance averaged over all directions, day and night (for the processor; the shader skips it),
+                                 // w = brightness of the moon's disc at its centre, before the night's
         glm::vec4 MoonDirection; // xyz = toward moon (unit), w = cos(angular radius the disk is drawn with)
         glm::vec4 NightParams;   // x = night blend, y = star intensity, z = moon intensity, w = night brightness
         glm::vec4 NightParams2;  // x = star rotation (rad), y = moon illuminated fraction,
@@ -76,8 +77,8 @@ namespace OloEngine
     {
       public:
         // Pure math: mixes the day's table and sanitizes the night's lanes.
-        // `resolution` is the cube map's face size: a disc is never drawn smaller
-        // than a texel, or it would blink as it moves from one to the next.
+        // `resolution` is the cube map's face size, which decides how large a disc
+        // is drawn (DrawnDiskRadius).
         [[nodiscard]] static AtmosphereSkyUBO ComputeUBO(const AtmosphereSkyParameters& params, u32 resolution);
 
         // Bake into a fresh cube map and IBL set. The disk cache stays off whatever
@@ -108,9 +109,21 @@ namespace OloEngine
         // What of a sky is compared to tell whether its picture still stands (SkyRepaint.h).
         [[nodiscard]] static SkyLook LookOf(const AtmosphereSkyUBO& ubo);
 
+        // The share of its light the sun has now at the ground, 0 to 1, for the
+        // authored glow of the sun in fog: 1 for a high sun of `authoredStrength` in
+        // clear air, 0 for a sun that has set, is behind a closed cover or gives nothing.
+        [[nodiscard]] static f32 SunShare(const AtmosphereSkyParameters& params, f32 authoredStrength);
+
         // The angular radius a disc of `radians` is drawn with in a cube map of
-        // `resolution` texels a side.
+        // `resolution` texels a side: two texels at least. A texel is painted with
+        // the light at its centre, so the light of a smaller disc would come and go as
+        // it crosses the grid: at 1.5 texels by up to 14 %, at 0.75 by more than half.
+        // At two it stays within 4 %.
         [[nodiscard]] static f32 DrawnDiskRadius(f32 radians, u32 resolution);
+        // The share of its brightness a disc is drawn with, so that a wider one sheds
+        // no more light. One smaller than three quarters of a texel counts as that
+        // large: it would vanish in a coarse picture otherwise.
+        [[nodiscard]] static f32 DrawnDiskBrightness(f32 radians, u32 resolution);
 
         // The sun's apparent half-angle; the moon's is almost exactly the same
         // (total eclipses exist).

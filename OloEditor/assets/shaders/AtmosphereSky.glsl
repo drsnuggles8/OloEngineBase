@@ -74,7 +74,7 @@ layout(std140, binding = 52) uniform AtmosphereSkyData {
     vec4 u_SunDisk;       // rgb = radiance at the disc's centre, w = the horizon's height (radians, <= 0)
     vec4 u_CloudCover;    // rgb = radiance of a closed cover overhead, w = share of the sky behind it
     vec4 u_CloudTint;     // rgb = radiance of a cloud of the pattern, w = the ground's radiance under a closed cover over the cover's overhead
-    vec4 u_MeanLight;     // read by the processor only
+    vec4 u_MeanLight;     // rgb = read by the processor only, w = brightness of the moon's disc at its centre
     vec4 u_MoonDirection; // xyz = toward moon (unit), w = cos(angular radius the disk is drawn with)
     vec4 u_NightParams;   // x = night blend, y = star intensity, z = moon intensity, w = night brightness
     vec4 u_NightParams2;  // x = star rotation (rad), y = moon illuminated fraction,
@@ -239,7 +239,6 @@ vec3 nightLayer(vec3 dir)
     float moonIntensity = u_NightParams.z;
     float nightBrightness = u_NightParams.w;
     float starRotation = u_NightParams2.x;
-    float moonIllum = u_NightParams2.y;
 
     vec3 night = nightGradient(dir.y);
 
@@ -248,8 +247,7 @@ vec3 nightLayer(vec3 dir)
 
     if (cosGamma > u_MoonDirection.w)
     {
-        night += vec3(0.95, 0.93, 0.88) *
-                 (4.0 * moonIntensity * (0.2 + 0.8 * moonIllum) * diskShape(cosGamma, u_MoonDirection.w));
+        night += vec3(0.95, 0.93, 0.88) * (u_MeanLight.w * diskShape(cosGamma, u_MoonDirection.w));
     }
 
     night += vec3(0.9, 0.95, 1.0) *

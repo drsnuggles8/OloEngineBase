@@ -69,7 +69,13 @@ less than the Perez formula it replaces.
 | Directional light (`TimeOfDaySystem::Apply`) | `ClearAir::Sunlight` times the strength, less the clouds' share |
 | Sky box, reflections, ambient light, path tracer, baked light | the cube map `AtmosphereSky.glsl` paints; below the horizon it shows the lit ground |
 | Fog (`FogCommon.glsl`, `fogColorToward`) | the sky 4° up at the same angle to the sun as the line of sight, 16 steps in the fog block. A mountain far away ends in the colour of the sky behind it. The froxel path shadows its own glow round the sun (`EnableScattering`), so it gets the sky's light from aside |
-| Clouds (`CloudscapeRenderState`) | the directional light, and the day's radiance averaged over all directions |
+| Clouds (`CloudscapeRenderState`) | the directional light, and the sky's radiance averaged over all directions, by day and by night |
+
+The directional light, the clouds and the fog share one sun: the light the clock drives
+(`TimeOfDaySystem::FindClockLight`). In a scene without a directional light the clouds get only the
+sky's light, and the froxel fog glows where the sky's sun stands. The authored glow in that fog goes
+with the share of its light the sun has left at the ground (`AtmosphereSky::SunShare`), with a clock
+and without one.
 
 Closed clouds let 35 % of the light through, less when they are wet (Kasten and Czeplak 1980 measured
 a quarter on the mean overcast day), three times as bright overhead as at the horizon (the CIE
@@ -85,8 +91,11 @@ darkens steadily to the night's level. A scene without a clock has no adaptation
 
 Stars, moon and the cross-fade between +2° and −10° (`Ephemeris::NightBlend`) are as they were.
 
-The sun's and the moon's discs are drawn at least three quarters of a texel in radius. Smaller, they
-would blink as they move from one texel to the next.
+The sun's and the moon's discs are drawn at least two texels in radius. A texel is painted with the
+light at its centre, so a smaller disc would pulse as it crosses the grid: one of three quarters of a
+texel loses more than half of its light between four texels, one of two varies by 4 %. The brightness
+falls with the area, so a wider disc sheds no more light. A crisp sun or moon therefore needs a finer
+picture (`m_CubemapResolution`): at 128 texels a face the disc is 3.6° across, at 512 0.9°.
 
 ## Not solved
 

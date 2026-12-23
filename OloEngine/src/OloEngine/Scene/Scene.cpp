@@ -10806,17 +10806,8 @@ namespace OloEngine
             light.Fog = AtmosphereSky::FogLight(sky);
             light.TowardSun = glm::vec3(sky.SunDirection);
             light.MeanLight = glm::vec3(sky.MeanLight);
-            light.SunShare = std::clamp(sunShare, 0.0f, 1.0f);
+            light.SunShare = sunShare;
             Renderer3D::SetSkyLight(light);
-        }
-
-        // How much of its strength the sun has now at the ground, for the authored
-        // glow of the sun in fog. 0.8 of it arrives from a high sun through clear air.
-        [[nodiscard]] f32 SunShareNow(const TimeOfDayComponent& tod, const AtmosphereSkyParameters& now)
-        {
-            const f32 authored = std::max(tod.m_SunIntensityMax, 1.0e-4f);
-            const glm::vec3 arrives = ClearAir::Sunlight(now.Air, std::asin(std::clamp(now.SunDirection.y, -1.0f, 1.0f)));
-            return glm::dot(arrives, glm::vec3(0.2126f, 0.7152f, 0.0722f)) * (now.SunStrength / authored) * (1.0f - now.CloudCover) / 0.8f;
         }
     } // namespace
 
@@ -10881,7 +10872,7 @@ namespace OloEngine
             if (m_Registry.view<ProceduralSkyComponent>().empty() || !m_Registry.view<StarNestSkyComponent>().empty())
             {
                 const AtmosphereSkyParameters now = ClockSkyParameters(*timeOfDay, nullptr, weatherNow, clockHours);
-                PublishSkyLight(AtmosphereSky::ComputeUBO(now, 64u), SunShareNow(*timeOfDay, now));
+                PublishSkyLight(AtmosphereSky::ComputeUBO(now, 64u), AtmosphereSky::SunShare(now, timeOfDay->m_SunIntensityMax));
             }
         }
 
@@ -11032,7 +11023,7 @@ namespace OloEngine
                     timeline.Reset();
                 sky.m_EnvironmentMap = timeline.Present(frame, parametersAt);
                 sky.m_LastBakeHash = inputsHash;
-                PublishSkyLight(timeline.GetLiveSky(), timeOfDay ? SunShareNow(*timeOfDay, parametersAt(clockHours)) : 1.0f);
+                PublishSkyLight(timeline.GetLiveSky(), AtmosphereSky::SunShare(parametersAt(clockHours), timeOfDay ? timeOfDay->m_SunIntensityMax : sky.m_SunStrength));
 
                 if (!sky.m_EnvironmentMap)
                     continue;
@@ -15101,8 +15092,11 @@ namespace OloEngine
 
             // Publish the primary directional light direction for the
             // fog / atmospheric sun-direction derivation (previously carried by
-            // the now-retired single-light SceneLight).
-            Renderer3D::SetPrimaryDirectionalLightDirection(directionalLightDir);
+            // the now-retired single-light SceneLight). In a scene without one the
+            // computed sky's sun still has a place, and its glow in the fog goes there.
+            const SkyLightState& skyLight = Renderer3D::GetSkyLight();
+            const bool onlyTheSkysSun = directionalLightCount == 0 && skyLight.Active;
+            Renderer3D::SetPrimaryDirectionalLightDirection(onlyTheSkysSun ? -skyLight.TowardSun : directionalLightDir);
             // ...and its radiance, from the same slot the direction came from.
             // Lights[0] IS that light: directional lights are packed at the
             // start of the array, and the direction above was captured at
@@ -15216,22 +15210,26 @@ namespace OloEngine
                         const auto& primary = multiLightData.Lights[0];
                         cloudState.SunColor = glm::vec3(primary.Color) * primary.Color.w;
                     }
+                    else if (onlyTheSkysSun)
+                    {
+                        // Nothing stands for that sun, so it lights the clouds no more
+                        // than it lights the ground.
+                        cloudState.SunDirection = skyLight.TowardSun;
+                        cloudState.SunColor = glm::vec3(0.0f);
+                    }
 
-                    // The sky's mean light, from the same computed sky the frame
-                    // shows (issue #2190); a plain day sky estimate without one.
-                    const SkyLightState& skyLight = Renderer3D::GetSkyLight();
+                    // The sky's mean light by day and by night, from the same computed
+                    // sky the frame shows (issue #2190); a plain day sky estimate
+                    // without one.
                     if (skyLight.Active)
                         cloudState.AmbientColor = skyLight.MeanLight;
-                    // At night the clouds have the night sky's. Only the first clock
-                    // is consulted, matching TimeOfDaySystem.
+                    // Only the first clock is consulted, matching TimeOfDaySystem.
                     auto todView = m_Registry.view<TimeOfDayComponent>();
                     if (auto todIt = todView.begin();
                         todIt != todView.end() && m_Registry.get<TimeOfDayComponent>(*todIt).m_Enabled)
                     {
                         const auto& tod = m_Registry.get<TimeOfDayComponent>(*todIt);
-                        const f32 night = Ephemeris::NightBlend(glm::radians(tod.m_SunElevationDegrees));
-                        cloudState.NightBlend = night;
-                        cloudState.AmbientColor = glm::mix(cloudState.AmbientColor, glm::vec3(0.02f, 0.025f, 0.04f), night);
+                        cloudState.NightBlend = Ephemeris::NightBlend(glm::radians(tod.m_SunElevationDegrees));
                     }
                 }
 

@@ -853,4 +853,99 @@ namespace OloEngine::Tests
             EXPECT_NEAR(ambient.back(), ambient.front(), 0.02f * ambient.front());
         }
     }
+
+    // The picture follows the weather at once, the ambient light fades after it. The
+    // fade is measured from the light that is shown, not from the picture: a rain that
+    // began in one frame had darkened the picture by a tenth before the keyframe was
+    // ready, nothing seemed left to fade, and the ambient light jumped at the end.
+    TEST_F(ProceduralSkyBakeTest, AWeatherChangeInOneFrameStillFadesTheAmbientLight)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        SkyRun run;
+        run.Frame.MinSpanHours = 10.0 / 60.0;
+        run.Frame.InputsHash = 7;
+        run.Frame.Resolution = 32;
+        run.Frame.ClockHours = 12.0;
+        f32 wetness = 0.0f;
+        const auto parametersAt = [&wetness](f64)
+        {
+            AtmosphereSkyParameters params = SunAt(35.0f);
+            params.CloudCover = 1.0f;
+            params.CloudWetness = wetness;
+            return params;
+        };
+        std::vector<f32> ambient;
+        const auto present = [&](u32 frames)
+        {
+            for (u32 i = 0; i < frames; ++i)
+            {
+                ++run.Frame.PhysicalFrame;
+                run.Frame.RealSeconds = static_cast<f64>(run.Frame.PhysicalFrame) / 60.0;
+                Ref<EnvironmentMap> shown;
+                RunInFrame([&]()
+                           { shown = run.Sky->Present(run.Frame, parametersAt); });
+                ASSERT_TRUE(shown && shown->HasIBL());
+                ambient.push_back(Luma(FaceMean(shown->GetIrradianceMap(), 2, 0)));
+            }
+        };
+        ASSERT_NO_FATAL_FAILURE(present(5));
+        ASSERT_EQ(run.Sky->GetBlendCount(), 0u);
+        wetness = 0.2f;
+        ASSERT_NO_FATAL_FAILURE(present(40));
+
+        const f32 way = std::abs(ambient.back() - ambient.front());
+        ASSERT_GT(way, 0.05f * ambient.front()) << "the rain changed nothing, so this proves nothing";
+        ASSERT_EQ(run.Sky->GetBakeCount(), 2u) << "shown at once instead of faded";
+        f32 most = 0.0f;
+        for (sizet i = 1; i < ambient.size(); ++i)
+            most = std::max(most, std::abs(ambient[i] - ambient[i - 1]));
+        std::cout << "[ComputedSky] rain in one frame: ambient " << ambient.front() << " -> " << ambient.back() << ", most in a frame " << most << ", "
+                  << run.Sky->GetBlendCount() << " blends\n";
+        EXPECT_LT(most, 0.4f * way);
+        EXPECT_GE(run.Sky->GetBlendCount(), 4u);
+    }
+
+    // At night the even light stands still while the moon and its halo cross the
+    // prefiltered map. KESTREL's fastest clock puts an hour and a half between two
+    // keyframes: the blend has to go on through it, or reflections jump at each.
+    TEST_F(ProceduralSkyBakeTest, AtNightTheReflectionsFadeBetweenKeyframesToo)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        SkyRun run;
+        run.Frame.MinSpanHours = 10.0 / 60.0;
+        run.Frame.InputsHash = 8;
+        run.Frame.Resolution = 32;
+        const auto parametersAt = [](f64 hours)
+        {
+            AtmosphereSkyParameters params = SunAt(-50.0f);
+            const f32 elevation = glm::radians(15.0f * static_cast<f32>(hours - 100.0));
+            params.NightBlendFactor = 1.0f;
+            params.StarIntensity = 0.0f;
+            params.MoonIlluminatedFraction = 1.0f;
+            params.MoonDirection = glm::vec3(std::cos(elevation), std::sin(elevation), 0.0f);
+            return params;
+        };
+        constexpr u32 kFrames = 60;
+        std::vector<f32> glossy;
+        for (u32 i = 0; i <= kFrames; ++i)
+        {
+            ++run.Frame.PhysicalFrame;
+            run.Frame.RealSeconds = i / 60.0;
+            run.Frame.ClockHours = 100.0 + 6.0 * run.Frame.RealSeconds;
+            Ref<EnvironmentMap> shown;
+            RunInFrame([&]()
+                       { shown = run.Sky->Present(run.Frame, parametersAt); });
+            ASSERT_TRUE(shown && shown->HasIBL());
+            glossy.push_back(Luma(FaceMean(shown->GetPrefilterMap(), 2, 1)));
+        }
+        f32 most = 0.0f;
+        for (sizet i = 1; i < glossy.size(); ++i)
+            most = std::max(most, std::abs(glossy[i] - glossy[i - 1]));
+        const f32 way = std::abs(glossy.back() - glossy.front());
+        std::cout << "[ComputedSky] six hours of night in a second: glossy light overhead " << glossy.front() << " -> " << glossy.back() << ", most in a frame "
+                  << most << ", " << run.Sky->GetBlendCount() << " blends, " << run.Sky->GetBakeCount() << " bakes\n";
+        ASSERT_GT(way, 0.2f * glossy.front()) << "the moon rose and nothing changed, so this proves nothing";
+        EXPECT_GT(run.Sky->GetBlendCount(), kFrames * 3u / 4u);
+        EXPECT_LT(most, 0.1f * way);
+    }
 } // namespace OloEngine::Tests

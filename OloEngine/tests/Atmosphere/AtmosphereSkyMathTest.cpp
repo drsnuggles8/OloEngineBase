@@ -16,6 +16,8 @@
 //     sky sheds a white light brightest overhead.
 //   - The fog's light is the sky four degrees up, at the same angle to the sun.
 //   - Adversarial params (NaN moon, wild intensities) are sanitized.
+//   - A disc sheds the same light wherever it stands on the texel grid, and the
+//     mean light handed to the clouds is the picture added up, night included.
 //   - The parameter hash moves for every field and is stable for identical inputs.
 // =============================================================================
 
@@ -28,6 +30,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/constants.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -85,23 +88,153 @@ namespace OloEngine::Tests
         }
     }
 
-    TEST(AtmosphereSkyMath, TheSunsDiscIsDrawnAtLeastATexelWide)
+    TEST(AtmosphereSkyMath, TheSunsDiscIsDrawnWideEnoughForTheGrid)
     {
         auto params = DayParams();
         params.ShowSunDisk = true;
         // The sun is 0.27 degrees in radius, a texel of a 128-texel face 0.9 across.
-        EXPECT_NEAR(AtmosphereSky::DrawnDiskRadius(AtmosphereSky::NominalDiskRadius, 128), 0.75f * 2.0f / 128.0f, 1.0e-6f);
+        EXPECT_NEAR(AtmosphereSky::DrawnDiskRadius(AtmosphereSky::NominalDiskRadius, 128), 2.0f * 2.0f / 128.0f, 1.0e-6f);
         EXPECT_FLOAT_EQ(AtmosphereSky::DrawnDiskRadius(AtmosphereSky::NominalDiskRadius, 2048), AtmosphereSky::NominalDiskRadius);
+        EXPECT_FLOAT_EQ(AtmosphereSky::DrawnDiskBrightness(AtmosphereSky::NominalDiskRadius, 2048), 1.0f);
 
         const auto ubo = AtmosphereSky::ComputeUBO(params, 128);
         const f32 centre = Luma(AtmosphereSky::EvaluateAtDirection(ubo, params.SunDirection));
-        const glm::vec3 aside = glm::normalize(params.SunDirection + glm::vec3(0.02f, 0.0f, 0.0f));
-        EXPECT_GT(centre, 10.0f * Luma(AtmosphereSky::EvaluateAtDirection(ubo, aside)));
+        const glm::vec3 aside = glm::normalize(params.SunDirection + glm::vec3(0.06f, 0.0f, 0.0f));
+        EXPECT_GT(centre, 4.0f * Luma(AtmosphereSky::EvaluateAtDirection(ubo, aside)));
 
         // Behind the horizon there is no disc to see, however low the ray.
         params.SunDirection = glm::normalize(glm::vec3(1.0f, -0.05f, 0.0f));
         const auto set = AtmosphereSky::ComputeUBO(params, 128);
         EXPECT_LT(Luma(AtmosphereSky::EvaluateAtDirection(set, params.SunDirection)), 1.0f);
+    }
+
+    // The picture is painted with the light at each texel's centre. A disc that moves
+    // over the grid must shed the same light wherever it stands; one of three quarters
+    // of a texel lost most of it between four texels.
+    TEST(AtmosphereSkyMath, ADiscShedsTheSameLightWhereverItStandsOnTheGrid)
+    {
+        for (const u32 resolution : { 128u, 256u })
+        {
+            for (const bool moon : { false, true })
+            {
+                const f32 texel = 2.0f / static_cast<f32>(resolution);
+                f32 least = std::numeric_limits<f32>::max();
+                f32 most = 0.0f;
+                // Places on the upper face: in its middle, where a texel is widest, and aside.
+                for (const glm::vec2 place : { glm::vec2(0.0f), glm::vec2(0.3f, 0.1f), glm::vec2(0.5f, 0.5f) })
+                {
+                    for (u32 step = 0; step < 25; ++step)
+                    {
+                        const glm::vec2 at = place + texel * glm::vec2(static_cast<f32>(step % 5u), static_cast<f32>(step / 5u)) / 5.0f;
+                        const glm::vec3 toward = glm::normalize(glm::vec3(at.x, 1.0f, at.y));
+                        AtmosphereSkyParameters with = moon ? NightParams() : DayParams();
+                        with.StarIntensity = 0.0f;
+                        with.ShowSunDisk = !moon;
+                        (moon ? with.MoonDirection : with.SunDirection) = toward;
+                        const AtmosphereSkyUBO lit = AtmosphereSky::ComputeUBO(with, resolution);
+                        AtmosphereSkyUBO dark = lit; // the same sky, its disc switched off
+                        dark.SunDisk = glm::vec4(0.0f, 0.0f, 0.0f, lit.SunDisk.w);
+                        dark.MeanLight.w = 0.0f;
+
+                        f32 light = 0.0f;
+                        const auto x0 = static_cast<i32>((at.x + 1.0f) / texel);
+                        const auto z0 = static_cast<i32>((at.y + 1.0f) / texel);
+                        for (i32 z = z0 - 4; z <= z0 + 4; ++z)
+                        {
+                            for (i32 x = x0 - 4; x <= x0 + 4; ++x)
+                            {
+                                const glm::vec3 onFace((static_cast<f32>(x) + 0.5f) * texel - 1.0f, 1.0f, (static_cast<f32>(z) + 0.5f) * texel - 1.0f);
+                                const f32 away = glm::length(onFace);
+                                const glm::vec3 direction = onFace / away;
+                                light += Luma(AtmosphereSky::EvaluateAtDirection(lit, direction) - AtmosphereSky::EvaluateAtDirection(dark, direction)) / (away * away * away);
+                            }
+                        }
+                        // The sun's own strength changes a little with its height.
+                        light /= moon ? 1.0f : Luma(glm::vec3(lit.SunDisk));
+                        least = std::min(least, light);
+                        most = std::max(most, light);
+                    }
+                }
+                EXPECT_GT(least, 0.0f);
+                EXPECT_LT(most, 1.08f * least) << (moon ? "moon" : "sun") << " at " << resolution;
+            }
+        }
+
+        // Wider, but not more light: at most what a disc of three quarters of a texel sheds.
+        const f32 drawn = AtmosphereSky::DrawnDiskRadius(AtmosphereSky::NominalDiskRadius, 128);
+        const f32 counted = 0.75f * 2.0f / 128.0f;
+        EXPECT_NEAR(AtmosphereSky::DrawnDiskBrightness(AtmosphereSky::NominalDiskRadius, 128) * drawn * drawn, counted * counted, 1.0e-3f * counted * counted);
+    }
+
+    // What the clouds are lit by.
+    TEST(AtmosphereSkyMath, MeanLightIsTheSkyAddedUpAllRoundByDayAndByNight)
+    {
+        struct Case
+        {
+            const char* Name;
+            f32 NightBlend;
+            f32 CloudCover;
+            f32 Moon;
+        };
+        for (const Case& c : { Case{ "day", 0.0f, 0.0f, 1.0f }, Case{ "overcast", 0.0f, 0.8f, 1.0f }, Case{ "night, full moon", 1.0f, 0.0f, 1.0f },
+                               Case{ "night, new moon", 1.0f, 0.0f, 0.0f }, Case{ "dusk", 0.5f, 0.0f, 1.0f } })
+        {
+            AtmosphereSkyParameters params = NightParams();
+            params.NightBlendFactor = c.NightBlend;
+            params.CloudCover = c.CloudCover;
+            params.MoonIlluminatedFraction = c.Moon;
+            const auto ubo = AtmosphereSky::ComputeUBO(params, kResolution);
+            constexpr u32 kDirections = 100000;
+            glm::dvec3 sum(0.0);
+            for (u32 i = 0; i < kDirections; ++i)
+            {
+                const f32 y = 1.0f - 2.0f * (static_cast<f32>(i) + 0.5f) / static_cast<f32>(kDirections);
+                const f64 turn = (static_cast<f64>(i) + 0.5) * glm::pi<f64>() * (3.0 - std::sqrt(5.0));
+                const f32 level = std::sqrt(1.0f - y * y);
+                sum += glm::dvec3(AtmosphereSky::EvaluateAtDirection(ubo, { level * static_cast<f32>(std::cos(turn)), y, level * static_cast<f32>(std::sin(turn)) }));
+            }
+            const glm::vec3 mean(sum / static_cast<f64>(kDirections));
+            for (int i = 0; i < 3; ++i)
+                EXPECT_NEAR(ubo.MeanLight[i], mean[i], 0.1f * mean[i]) << c.Name << ", channel " << i;
+        }
+
+        // A night without brightness is black for the clouds too.
+        AtmosphereSkyParameters black = NightParams();
+        black.NightBrightness = 0.0f;
+        EXPECT_FLOAT_EQ(Luma(glm::vec3(AtmosphereSky::ComputeUBO(black, kResolution).MeanLight)), 0.0f);
+    }
+
+    // The authored glow of the sun in fog goes with this, under a clock and without one.
+    TEST(AtmosphereSkyMath, TheSunsShareIsNoughtWithoutASunAndOneAtItsStrongest)
+    {
+        AtmosphereSkyParameters params = DayParams();
+        EXPECT_GT(AtmosphereSky::SunShare(params, params.SunStrength), 0.95f);
+        EXPECT_LE(AtmosphereSky::SunShare(params, params.SunStrength), 1.0f);
+        // A direction as an inspector gives it, not of length 1.
+        AtmosphereSkyParameters longer = params;
+        longer.SunDirection *= 3.0f;
+        EXPECT_FLOAT_EQ(AtmosphereSky::SunShare(longer, params.SunStrength), AtmosphereSky::SunShare(params, params.SunStrength));
+
+        const auto without = [&params](auto&& change)
+        {
+            AtmosphereSkyParameters p = params;
+            change(p);
+            return AtmosphereSky::SunShare(p, p.SunStrength);
+        };
+        EXPECT_FLOAT_EQ(without([](auto& p)
+                                { p.SunStrength = 0.0f; }),
+                        0.0f);
+        EXPECT_FLOAT_EQ(without([](auto& p)
+                                { p.CloudCover = 1.0f; }),
+                        0.0f);
+        EXPECT_FLOAT_EQ(without([](auto& p)
+                                { p.SunDirection.y = -0.7f; }),
+                        0.0f);
+        EXPECT_LT(without([](auto& p)
+                          { p.SunDirection = glm::vec3(1.0f, 0.05f, 0.0f); }),
+                  0.6f)
+            << "a low sun has less of its light left";
+        EXPECT_TRUE(std::isfinite(AtmosphereSky::SunShare(params, std::numeric_limits<f32>::quiet_NaN())));
     }
 
     TEST(AtmosphereSkyMath, CloudsTakeFromTheSkyWhatTheyTakeFromTheSun)

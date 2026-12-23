@@ -12,7 +12,12 @@ sky of now differs from it by a step an eye can just notice (`SkyDifference`):
 
 - 1.5 % of the light from any of eleven probe directions, whatever changed it: the hour, the weather
   or the height. That moves a middle grey of an 8-bit picture by one level;
-- an eighth of its drawn radius for the sun's or the moon's disc, 0.034° for the stars at night.
+- an eighth of its drawn radius for the sun's or the moon's disc, 0.25° at most, because the glow round
+  the sun and the moon's halo move with it, also when the disc is hidden or below the horizon;
+- 0.034° for the stars at night.
+
+What is not in the picture is not followed: a sun without strength or behind a closed cover, a moon by
+day (less than a fiftieth of the brightest light).
 
 `SkyPaintPlan` then paints into a second cube map, over as many frames as the sky takes to move that
 step, six at most, and shows it when it is whole. One step is all that ever changes at once. A clock
@@ -21,7 +26,7 @@ that moves the sky a step or more in one frame gets all six faces in every frame
 | clock | faces painted per frame at 60 frames a second |
 |---|---|
 | paused, or a scene without a clock | 0 |
-| 60x (KESTREL speed 1) | about 0.3 by day, 1 while the sun sets, 0.7 at night; it was 6 |
+| 60x (KESTREL speed 1) | about 0.1 by day, 1 while the sun sets, 0.7 at night; it was 6 |
 | 3600x and faster (speeds 4 and 5) | 6, as before |
 
 ## The ambient light
@@ -29,7 +34,8 @@ that moves the sky a step or more in one frame gets all six faces in every frame
 The irradiance and prefilter maps need a convolution that costs milliseconds. They are baked at
 **keyframes** and the frame shows a GPU blend of the two around the clock
 (`IBLPrecompute::BlendCubemaps`, `CubemapBlend.glsl`, every face and every roughness level). The
-blend is drawn again when it would move the light by a step.
+blend is drawn again when it has moved by a step (`SkyFadeSteps`). The sun, the moon and the stars
+count in that too: the even light of a night stands still while the moon crosses a reflection.
 
 `SkyKeyframeSchedule` keeps one keyframe at or behind the clock and one ahead of it. When the clock
 passes the later one, it becomes the earlier and a new one is baked a **span** further on.

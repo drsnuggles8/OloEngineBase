@@ -167,6 +167,59 @@ namespace OloEngine::Tests
         EXPECT_EQ(plan.Advance(std::numeric_limits<f32>::quiet_NaN(), 0.1f).FaceCount, 0u);
     }
 
+    // A sun nobody sees may move as it likes.
+    TEST(SkyRepaint, WhatIsNotInThePictureIsNotFollowed)
+    {
+        const auto apart = [](const AtmosphereSkyParameters& a, const AtmosphereSkyParameters& b)
+        {
+            return SkyDifference(AtmosphereSky::LookOf(AtmosphereSky::ComputeUBO(a, kResolution)),
+                                 AtmosphereSky::LookOf(AtmosphereSky::ComputeUBO(b, kResolution)));
+        };
+        // An hour of a day without a sun: the sky is black throughout.
+        AtmosphereSkyParameters now = SkyAt(11.0);
+        AtmosphereSkyParameters later = SkyAt(12.0);
+        now.SunStrength = later.SunStrength = 0.0f;
+        EXPECT_FLOAT_EQ(apart(now, later), 0.0f);
+
+        // Behind a closed cover only the light changes, not the place it comes from.
+        now = SkyAt(12.0);
+        later = now;
+        now.CloudCover = later.CloudCover = 1.0f;
+        later.SunDirection = glm::vec3(-now.SunDirection.x, now.SunDirection.y, -now.SunDirection.z);
+        EXPECT_LT(apart(now, later), 0.1f);
+        now.CloudCover = later.CloudCover = 0.0f;
+        EXPECT_GT(apart(now, later), 10.0f) << "in a clear sky it is somewhere else";
+
+        // A moon below the horizon is not seen, its halo above it is.
+        now = SkyAt(0.0);
+        now.StarIntensity = 0.0f;
+        now.MoonDirection = glm::normalize(glm::vec3(1.0f, -0.2f, 0.0f));
+        later = now;
+        later.MoonDirection = glm::normalize(glm::vec3(1.0f, -0.2f, 0.2f));
+        EXPECT_GT(apart(now, later), 5.0f);
+        now.MoonIntensity = later.MoonIntensity = 0.0f;
+        EXPECT_LT(apart(now, later), 0.1f);
+    }
+
+    // The ambient light fades between two keyframes; so much of a fade as can be seen
+    // has to be drawn, whatever moved.
+    TEST(SkyRepaint, AFadeCountsWhatMovedInItToo)
+    {
+        const auto lookAt = [](const AtmosphereSkyParameters& p)
+        { return AtmosphereSky::LookOf(AtmosphereSky::ComputeUBO(p, kResolution)); };
+        // An hour and a half of night: KESTREL's span at its fastest speed. The probes
+        // see an even dark sky, a reflection sees the moon and its halo go.
+        const AtmosphereSkyParameters night = SkyAt(23.0);
+        AtmosphereSkyParameters later = SkyAt(24.5);
+        ASSERT_FLOAT_EQ(night.NightBlendFactor, 1.0f);
+        later.MoonIlluminatedFraction = night.MoonIlluminatedFraction;
+        EXPECT_LT(SkyLightDifference(lookAt(night), lookAt(later)), 1.0f);
+        EXPECT_GT(SkyFadeSteps(lookAt(night), lookAt(later)), 30.0f);
+        // However far something moved, a fade has only so many steps.
+        EXPECT_LE(SkyFadeSteps(lookAt(night), lookAt(later)), 1.01f / kNoticeableLight);
+        EXPECT_FLOAT_EQ(SkyFadeSteps(lookAt(night), lookAt(night)), 0.0f);
+    }
+
     TEST(SkyRepaint, TheDifferenceCountsWhatCanBeSeen)
     {
         const AtmosphereSkyParameters noon = SkyAt(12.0);
@@ -210,6 +263,10 @@ namespace OloEngine::Tests
         EXPECT_GT(SkyDifference(AtmosphereSky::LookOf(AtmosphereSky::ComputeUBO(night, kResolution)),
                                 AtmosphereSky::LookOf(AtmosphereSky::ComputeUBO(turned, kResolution))),
                   1.0f);
+        // The probes of the light do not see that turn; only the step of a star does.
+        EXPECT_LT(SkyLightDifference(AtmosphereSky::LookOf(AtmosphereSky::ComputeUBO(night, kResolution)),
+                                     AtmosphereSky::LookOf(AtmosphereSky::ComputeUBO(turned, kResolution))),
+                  0.1f);
         // Round midnight the dome's angle starts again at nought.
         turned = night;
         night.StarRotationRadians = glm::two_pi<f32>() - 1.0e-5f;

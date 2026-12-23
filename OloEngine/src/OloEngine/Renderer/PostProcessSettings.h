@@ -1591,7 +1591,7 @@ namespace OloEngine
         bool Active = false; // false: no computed sky, everything keeps its authored colour
         std::array<glm::vec3, kFogSteps> Fog{};
         glm::vec3 TowardSun = glm::vec3(0.0f, 1.0f, 0.0f); // the angle's zero; at night the directional light is the moon
-        glm::vec3 MeanLight = glm::vec3(0.0f);             // the day's radiance averaged over all directions
+        glm::vec3 MeanLight = glm::vec3(0.0f);             // the radiance averaged over all directions, by day and by night
         // The sun's light at the ground over what a high sun in clear air gives: what
         // the authored glow of the sun in fog (FogSettings::SunIntensity) goes with.
         f32 SunShare = 1.0f;

@@ -91,4 +91,53 @@ namespace OloEngine::Tests
         EXPECT_GT(glm::dot(Renderer3D::GetCloudscapeState().SunDirection, towardSun), 0.999f) << "the clouds' sun";
         EXPECT_GT(glm::dot(-Renderer3D::GetPrimaryDirectionalLightDirection(), towardSun), 0.999f) << "the fog's sun";
     }
+
+    // A sky without a clock, in a scene without a directional light.
+    TEST_F(ComputedSkyScene, WithoutASunNothingGlowsInTheFogOrOnTheClouds)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        auto& sky = m_World.GetComponent<ProceduralSkyComponent>();
+        sky.m_SunDirection = glm::vec3(0.6f, 0.8f, 0.0f);
+        RenderOneFrame();
+        ASSERT_TRUE(Renderer3D::GetSkyLight().Active);
+        EXPECT_GT(Renderer3D::GetSkyLight().SunShare, 0.75f) << "a high sun at sea level";
+        EXPECT_GT(glm::dot(-Renderer3D::GetPrimaryDirectionalLightDirection(), glm::vec3(0.6f, 0.8f, 0.0f)), 0.999f)
+            << "the fog glows where the sky's sun stands";
+
+        sky.m_SunStrength = 0.0f;
+        RenderOneFrame();
+        ASSERT_TRUE(Renderer3D::GetSkyLight().Active);
+        EXPECT_FLOAT_EQ(Renderer3D::GetSkyLight().SunShare, 0.0f);
+        FogSettings fog;
+        fog.EnableScattering = true;
+        fog.EnableVolumetric = true;
+        FogUBOData gpu;
+        gpu.PackColour(fog, Renderer3D::GetSkyLight());
+        EXPECT_FLOAT_EQ(gpu.ScatterParams.w, 0.0f) << "sunlight in the fog under a black sky";
+        EXPECT_FLOAT_EQ(glm::length(Renderer3D::GetCloudscapeState().SunColor), 0.0f);
+        EXPECT_FLOAT_EQ(glm::length(Renderer3D::GetCloudscapeState().AmbientColor), 0.0f);
+    }
+
+    TEST_F(ComputedSkyScene, NightCloudsHaveTheNightSkysLight)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        GetScene().CreateEntity("Sun").AddComponent<DirectionalLightComponent>();
+        AddClock(0.0f);
+        RenderOneFrame();
+        const glm::vec3 night = Renderer3D::GetCloudscapeState().AmbientColor;
+        EXPECT_GT(night.b, 0.01f);
+        EXPECT_LT(night.b, 0.2f);
+        EXPECT_FLOAT_EQ(Renderer3D::GetCloudscapeState().NightBlend, 1.0f);
+
+        auto& clock = m_World.GetComponent<TimeOfDayComponent>();
+        clock.m_SkyExposureNight *= 0.5f;
+        RenderOneFrame();
+        EXPECT_NEAR(Renderer3D::GetCloudscapeState().AmbientColor.b, 0.5f * night.b, 1.0e-4f) << "half the night, half its light on the clouds";
+
+        clock.m_SkyExposureNight = 0.0f;
+        clock.m_MoonIntensityMax = 0.0f;
+        RenderOneFrame();
+        EXPECT_FLOAT_EQ(glm::length(Renderer3D::GetCloudscapeState().AmbientColor), 0.0f) << "clouds that glow in a black sky";
+        EXPECT_FLOAT_EQ(glm::length(Renderer3D::GetCloudscapeState().SunColor), 0.0f);
+    }
 } // namespace OloEngine::Tests

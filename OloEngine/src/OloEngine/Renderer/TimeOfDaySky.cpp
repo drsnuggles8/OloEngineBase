@@ -97,6 +97,7 @@ namespace OloEngine
         m_Plan.Abandon();
         m_PaintUnavailable = false;
         m_BlendUnavailable = false;
+        m_FadeSteps = 0.0f;
         m_BlendedFactor = 0.0f;
         m_BlendedEarlier = nullptr;
         m_BlendedLater = nullptr;
@@ -341,9 +342,14 @@ namespace OloEngine
     void TimeOfDaySky::AdoptWeatherKeyframe(const Frame& frame)
     {
         // What is shown now stays as it is and becomes the start of the fade; the
-        // blend goes on into the other pair of maps.
+        // blend goes on into the other pair of maps. The shown maps are a mix of two
+        // keyframes, so the way from them is at most the same mix of the ways from
+        // each. Not the way from the shown picture: that has followed the weather
+        // already, and measured from it there would be nothing left to fade.
+        m_FadeSteps = glm::mix(SkyFadeSteps(m_Earlier.Look, m_Next.Look), SkyFadeSteps(m_Later.Look, m_Next.Look), m_BlendedFactor);
+        if (m_BlendedFactor >= 0.5f)
+            m_Earlier.Look = m_Later.Look;
         m_Earlier.Baked = EnvironmentMap::CreateFromTextures(m_ShownSky, m_ShownIrradiance, m_ShownPrefilter, m_BRDFLut);
-        m_Earlier.Look = m_ShownLook;
         if (m_ShownIrradiance == m_Ambient[m_AmbientTarget].Irradiance)
             m_AmbientTarget ^= 1u;
         m_Later.Baked = m_Next.Ready;
@@ -413,7 +419,7 @@ namespace OloEngine
             return;
 
         const f32 factor = m_Schedule.BlendFactor();
-        const f32 behind = std::abs(factor - m_BlendedFactor) * SkyLightDifference(m_Earlier.Look, m_Later.Look);
+        const f32 behind = std::abs(factor - m_BlendedFactor) * m_FadeSteps;
         const bool arrived = factor >= 1.0f && m_BlendedFactor < 1.0f;
         // A frame that painted leaves the blend to the next one, unless it is late.
         if (!newKeyframes && !arrived && behind < (alsoPainted ? 2.0f : 1.0f))
@@ -494,7 +500,10 @@ namespace OloEngine
                 break;
         }
         if (step.What != SkyKeyframeSchedule::Action::Keep)
+        {
             m_WeatherAskedHash = 0;
+            m_FadeSteps = SkyFadeSteps(m_Earlier.Look, m_Later.Look);
+        }
 
         // A failed bake (logged by the generator) leaves one side empty: show what
         // was shown.

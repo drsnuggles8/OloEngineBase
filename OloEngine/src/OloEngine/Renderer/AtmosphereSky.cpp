@@ -117,6 +117,11 @@ namespace OloEngine
             return star * intensity * 60.0f;
         }
 
+        [[nodiscard("pure computation; discarding the result makes the call a no-op")]] f32 Luma(const glm::vec3& c)
+        {
+            return glm::dot(c, glm::vec3(0.2126f, 0.7152f, 0.0722f));
+        }
+
         // A disc's brightness from its rim (0) to its centre (1), without a hard edge.
         [[nodiscard("pure computation; discarding the result makes the call a no-op")]] f32 DiskShape(f32 cosAngle, f32 cosRadius)
         {
@@ -141,7 +146,6 @@ namespace OloEngine
             const f32 moonIntensity = ubo.NightParams.z;
             const f32 nightBrightness = ubo.NightParams.w;
             const f32 starRotation = ubo.NightParams2.x;
-            const f32 moonIllum = ubo.NightParams2.y;
 
             glm::vec3 night = NightGradient(dir.y, ubo);
 
@@ -150,13 +154,10 @@ namespace OloEngine
             night += glm::vec3(0.28f, 0.33f, 0.42f) *
                      (std::pow(std::max(cosGamma, 0.0f), 24.0f) * 0.6f * moonIntensity);
 
-            // Moon disk (uniform shading scaled by illumination — the
-            // crescent terminator is a future nicety, documented in the .h).
+            // Moon disk, evenly lit: ComputeUBO scales it by the illuminated fraction,
+            // a crescent's edge is not drawn.
             if (cosGamma > ubo.MoonDirection.w)
-            {
-                night += glm::vec3(0.95f, 0.93f, 0.88f) *
-                         (4.0f * moonIntensity * (0.2f + 0.8f * moonIllum) * DiskShape(cosGamma, ubo.MoonDirection.w));
-            }
+                night += glm::vec3(0.95f, 0.93f, 0.88f) * (ubo.MeanLight.w * DiskShape(cosGamma, ubo.MoonDirection.w));
 
             // Stars fade near the horizon (atmospheric extinction).
             night += glm::vec3(0.9f, 0.95f, 1.0f) *
@@ -201,9 +202,29 @@ namespace OloEngine
 
     f32 AtmosphereSky::DrawnDiskRadius(f32 radians, u32 resolution)
     {
-        // A texel in the middle of a face covers 2 / resolution radians.
+        // A texel in the middle of a face covers 2 / resolution radians, the others less.
         const f32 texel = 2.0f / static_cast<f32>(std::max(resolution, 1u));
-        return std::max(radians, 0.75f * texel);
+        return std::max(radians, 2.0f * texel);
+    }
+
+    f32 AtmosphereSky::DrawnDiskBrightness(f32 radians, u32 resolution)
+    {
+        const f32 texel = 2.0f / static_cast<f32>(std::max(resolution, 1u));
+        const f32 share = std::max(radians, 0.75f * texel) / DrawnDiskRadius(radians, resolution);
+        return share * share;
+    }
+
+    f32 AtmosphereSky::SunShare(const AtmosphereSkyParameters& params, f32 authoredStrength)
+    {
+        const f32 strength = SanitizeClamped(params.SunStrength, 0.0f, 10000.0f, 3.0f);
+        const f32 authored = SanitizeClamped(authoredStrength, 0.0f, 10000.0f, strength);
+        if (authored <= 0.0f)
+            return 0.0f;
+        const glm::vec3 sunDir = SanitizeDirection(params.SunDirection, glm::vec3(0.0f, 1.0f, 0.0f));
+        const glm::vec3 arrives = ClearAir::Sunlight(params.Air, std::asin(std::clamp(sunDir.y, -1.0f, 1.0f)));
+        // 0.8 of its light arrives from a high sun through clear air.
+        const f32 share = Luma(arrives) * (strength / authored) * (1.0f - SanitizeClamped(params.CloudCover, 0.0f, 1.0f, 0.0f)) / 0.8f;
+        return std::clamp(share, 0.0f, 1.0f);
     }
 
     AtmosphereSkyUBO AtmosphereSky::ComputeUBO(const AtmosphereSkyParameters& params, u32 resolution)
@@ -229,11 +250,14 @@ namespace OloEngine
         }
 
         const glm::vec3 sunlight = ClearAir::Sunlight(air, sunElevation) * strength;
-        const f32 sunRadius = DrawnDiskRadius(NominalDiskRadius * SanitizeClamped(params.SunDiskSize, 0.1f, 10.0f, 1.0f), resolution);
-        ubo.SunDirection = glm::vec4(sunDir, std::cos(sunRadius));
+        const f32 sunRadius = NominalDiskRadius * SanitizeClamped(params.SunDiskSize, 0.1f, 10.0f, 1.0f);
+        ubo.SunDirection = glm::vec4(sunDir, std::cos(DrawnDiskRadius(sunRadius, resolution)));
         // The real disc is ten thousand times as bright as the light it sends. Eight
-        // is enough to bloom and too little to count as a second sun in the ambient light.
-        const f32 diskLight = params.ShowSunDisk ? 8.0f * SanitizeClamped(params.SunDiskLight, 0.0f, 100.0f, 1.0f) * (1.0f - cover) : 0.0f;
+        // is enough to bloom and too little to count as a second sun in the ambient light;
+        // in a coarse picture it is spread over a wider disc.
+        const f32 diskLight = params.ShowSunDisk ? 8.0f * SanitizeClamped(params.SunDiskLight, 0.0f, 100.0f, 1.0f) * (1.0f - cover) *
+                                                       DrawnDiskBrightness(sunRadius, resolution)
+                                                 : 0.0f;
         ubo.SunDisk = glm::vec4(sunlight * diskLight, table.Horizon);
 
         // A closed cover takes the whole light of the sun and the sky and lets a
@@ -249,13 +273,13 @@ namespace OloEngine
         ubo.CloudCover = glm::vec4(overhead, cover);
         ubo.CloudTint = glm::vec4(above * (0.7f * wetDarkens / kPi), groundOverOverhead);
         // The cover's own mean: 2/3 of the overhead radiance above, the ground's below.
-        ubo.MeanLight = glm::vec4(glm::mix(table.MeanLight * strength, overhead * (0.5f * (2.0f / 3.0f + groundOverOverhead)), cover), 0.0f);
+        const glm::vec3 dayMean = glm::mix(table.MeanLight * strength, overhead * (0.5f * (2.0f / 3.0f + groundOverOverhead)), cover);
 
         // ── Night ──
         // A zero or NaN vector points down (moon absent) rather than poisoning the bake.
         const glm::vec3 moonDir = SanitizeDirection(params.MoonDirection, glm::vec3(0.0f, -1.0f, 0.0f));
-        const f32 moonRadius = DrawnDiskRadius(NominalDiskRadius * SanitizeClamped(params.MoonDiskSize, 0.1f, 10.0f, 1.0f), resolution);
-        ubo.MoonDirection = glm::vec4(moonDir, std::cos(moonRadius));
+        const f32 moonRadius = NominalDiskRadius * SanitizeClamped(params.MoonDiskSize, 0.1f, 10.0f, 1.0f);
+        ubo.MoonDirection = glm::vec4(moonDir, std::cos(DrawnDiskRadius(moonRadius, resolution)));
 
         ubo.NightParams = glm::vec4(SanitizeClamped(params.NightBlendFactor, 0.0f, 1.0f, 0.0f),
                                     SanitizeClamped(params.StarIntensity, 0.0f, 8.0f, 1.0f),
@@ -265,6 +289,14 @@ namespace OloEngine
                                      SanitizeClamped(params.MoonIlluminatedFraction, 0.0f, 1.0f, 0.5f),
                                      SanitizeClamped(params.CloudCoverage, 0.0f, 1.0f, 0.0f),
                                      wetness);
+
+        // The night's mean, for the clouds: the gradient (a quarter of the way up
+        // stands for the whole sphere), the moon's halo (cos^24 averages 1/50) and the
+        // stars. The disc is too small to count.
+        const glm::vec3 nightMean = NightGradient(0.25f, ubo) + glm::vec3(0.28f, 0.33f, 0.42f) * (0.6f / 50.0f * ubo.NightParams.z) +
+                                    glm::vec3(0.9f, 0.95f, 1.0f) * (0.008f * ubo.NightParams.y);
+        const f32 moonLight = 4.0f * ubo.NightParams.z * (0.2f + 0.8f * ubo.NightParams2.y) * DrawnDiskBrightness(moonRadius, resolution);
+        ubo.MeanLight = glm::vec4(glm::mix(dayMean, nightMean * ubo.NightParams.w, ubo.NightParams.x), moonLight);
         return ubo;
     }
 
@@ -368,6 +400,8 @@ namespace OloEngine
         const f32 hidden = std::clamp((coverage - 0.3f) / 0.7f, 0.0f, 1.0f) * (0.25f + 0.45f * coverage);
 
         SkyLook look;
+        f32 brightest = 0.0f; // of the whole light
+        f32 clearDay = 0.0f;  // of the day's own light between its clouds
         for (u32 i = 0; i < SkyLook::kProbes; ++i)
         {
             const f32 height = glm::radians(kProbes[i].Height);
@@ -375,35 +409,45 @@ namespace OloEngine
             const glm::vec3 direction(std::cos(height) * std::cos(turn), std::sin(height), std::cos(height) * std::sin(turn));
             glm::vec3 light(0.0f);
             if (nightBlend < 1.0f)
+            {
                 light += DaylightAtDirection(ubo, direction) * (1.0f - nightBlend);
+                clearDay = std::max(clearDay, Luma(light) * (1.0f - ubo.CloudCover.w));
+            }
             if (nightBlend > 0.0f)
                 light += NightGradient(direction.y, ubo) * (ubo.NightParams.w * nightBlend);
             if (direction.y > 0.12f)
                 light = glm::mix(light, glm::vec3(ubo.CloudTint) * (1.0f - nightBlend), hidden);
             look.Light[i] = light;
+            brightest = std::max(brightest, Luma(light));
         }
 
         look.SunDirection = glm::vec3(ubo.SunDirection);
         look.MoonDirection = glm::vec3(ubo.MoonDirection);
         look.StarTurn = ubo.NightParams2.x;
         // A disc may move an eighth of its radius: its rim is soft (DiskShape), so
-        // that is a gentle change of every texel under it. Without a disc the glow
-        // round the sun may turn a quarter of a degree. A star is 0.17 degrees across
-        // its soft edge and has no texel to spare: a fifth of that.
+        // that is a gentle change of every texel under it. The glow round the sun and
+        // the moon's halo may turn a quarter of a degree, also when the disc is hidden
+        // or below the horizon. A star is 0.17 degrees across its soft edge and has no
+        // texel to spare: a fifth of that.
         constexpr f32 kDiskShare = 1.0f / 8.0f;
         constexpr f32 kGlowStep = 0.0044f;
         constexpr f32 kStarStep = 0.0006f;
-        constexpr f32 kUnseen = 0.02f; // a layer mixed in with less than this is not looked at
-        const bool sunIsDrawn = std::max({ ubo.SunDisk.r, ubo.SunDisk.g, ubo.SunDisk.b }) > 0.0f;
-        if (nightBlend < 1.0f - kUnseen)
-            look.SunStep = sunIsDrawn ? std::acos(ubo.SunDirection.w) * kDiskShare : kGlowStep;
-        if (nightBlend > kUnseen && ubo.NightParams.w > 0.0f)
-        {
-            if (ubo.NightParams.z > 0.0f && ubo.MoonDirection.y > -0.1f)
-                look.MoonStep = std::acos(ubo.MoonDirection.w) * kDiskShare;
-            if (nightBlend * ubo.NightParams.y > kUnseen)
-                look.StarStep = kStarStep;
-        }
+        // What is not in the picture may move as it likes: a sun without strength or
+        // behind a closed cover, a moon in daylight. Seen is what has a fiftieth of the
+        // brightest light.
+        const auto isSeen = [brightest](f32 light)
+        { return light > 0.02f * brightest; };
+        if (isSeen(Luma(glm::vec3(ubo.SunDisk)) * (1.0f - nightBlend)))
+            look.SunStep = std::min(std::acos(ubo.SunDirection.w) * kDiskShare, kGlowStep);
+        else if (isSeen(clearDay))
+            look.SunStep = kGlowStep;
+        const f32 nightLight = nightBlend * ubo.NightParams.w;
+        if (ubo.MoonDirection.y > -0.1f && isSeen(0.93f * ubo.MeanLight.w * nightLight))
+            look.MoonStep = std::min(std::acos(ubo.MoonDirection.w) * kDiskShare, kGlowStep);
+        else if (isSeen(0.2f * ubo.NightParams.z * nightLight)) // the halo's peak
+            look.MoonStep = kGlowStep;
+        if (isSeen(ubo.NightParams.y * nightLight))
+            look.StarStep = kStarStep;
         return look;
     }
 

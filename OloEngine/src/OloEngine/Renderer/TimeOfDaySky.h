@@ -103,7 +103,8 @@ namespace OloEngine
         }
 
       private:
-        // One end of the ambient blend.
+        // One end of the ambient blend. `Look` is the sky the maps were baked from;
+        // the picture shown meanwhile is newer (m_ShownLook).
         struct Keyframe
         {
             Ref<EnvironmentMap> Baked;
@@ -189,6 +190,7 @@ namespace OloEngine
         // framebuffers on every blend.
         IBLPrecompute::CubemapBlendTargets m_IrradianceBlendTargets;
         IBLPrecompute::CubemapBlendTargets m_PrefilterBlendTargets;
+        f32 m_FadeSteps = 0.0f; // noticeable steps on the whole way from m_Earlier to m_Later
         f32 m_BlendedFactor = 0.0f;
         const EnvironmentMap* m_BlendedEarlier = nullptr;
         const EnvironmentMap* m_BlendedLater = nullptr;

@@ -39,8 +39,14 @@ namespace OloEngine
     [[nodiscard]] f32 SkyDifference(const SkyLook& a, const SkyLook& b);
 
     // The same for the light alone, wherever the sun, the moon and the stars are:
-    // what the ambient light is compared by.
+    // what the weather is compared by.
     [[nodiscard]] f32 SkyLightDifference(const SkyLook& a, const SkyLook& b);
+
+    // How many noticeable steps a fade from one sky to the other takes: what the
+    // blend of the ambient light is drawn by. A fade does not move the sun, the moon
+    // or a star, it dims the one here and brightens the one there; so a movement
+    // counts too, though never for more than one light that goes and one that comes.
+    [[nodiscard]] f32 SkyFadeSteps(const SkyLook& a, const SkyLook& b);
 
     // The change of light that moves a middle grey of an 8-bit picture by one level:
     // 1 / 128 of its value, which is 2.2 times as much before the display's curve.

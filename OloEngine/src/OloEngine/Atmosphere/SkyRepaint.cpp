@@ -28,6 +28,15 @@ namespace OloEngine
             const f32 step = stepA > 0.0f && stepB > 0.0f ? std::min(stepA, stepB) : std::max(stepA, stepB);
             return step > 0.0f ? angle / step : 0.0f;
         }
+
+        [[nodiscard]] f32 MostMoved(const SkyLook& a, const SkyLook& b)
+        {
+            // The dome turns once round: 23:59 and 0:00 are next to each other.
+            const f32 turn = std::abs(std::remainder(a.StarTurn - b.StarTurn, 2.0f * 3.14159265359f));
+            return std::max({ Moved(AngleBetween(a.SunDirection, b.SunDirection), a.SunStep, b.SunStep),
+                              Moved(AngleBetween(a.MoonDirection, b.MoonDirection), a.MoonStep, b.MoonStep),
+                              Moved(turn, a.StarStep, b.StarStep) });
+        }
     } // namespace
 
     f32 SkyLightDifference(const SkyLook& a, const SkyLook& b)
@@ -55,12 +64,12 @@ namespace OloEngine
 
     f32 SkyDifference(const SkyLook& a, const SkyLook& b)
     {
-        f32 most = SkyLightDifference(a, b);
-        most = std::max(most, Moved(AngleBetween(a.SunDirection, b.SunDirection), a.SunStep, b.SunStep));
-        most = std::max(most, Moved(AngleBetween(a.MoonDirection, b.MoonDirection), a.MoonStep, b.MoonStep));
-        // The dome turns once round: 23:59 and 0:00 are next to each other.
-        const f32 turn = std::abs(std::remainder(a.StarTurn - b.StarTurn, 2.0f * 3.14159265359f));
-        return std::max(most, Moved(turn, a.StarStep, b.StarStep));
+        return std::max(SkyLightDifference(a, b), MostMoved(a, b));
+    }
+
+    f32 SkyFadeSteps(const SkyLook& a, const SkyLook& b)
+    {
+        return std::max(SkyLightDifference(a, b), std::min(MostMoved(a, b), 1.0f / kNoticeableLight));
     }
 
     SkyPaintPlan::Step SkyPaintPlan::Advance(f32 behind, f32 perFrame)
