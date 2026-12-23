@@ -59,6 +59,10 @@ on:
       - 'scripts/link-semaphore.py'
       - '.claude/skills/run-oloengine/build-lock.ps1'
       - 'scripts/test_build_lock.py'
+      - 'cmake/FirstConfigure.cmake'
+      - 'scripts/Seed-*.ps1'
+      - 'scripts/Set-ConfigurePriority.ps1'
+      - 'scripts/test_first_configure.py'
       - 'cmake/CompilerCache.cmake'
       - 'cmake/WindowsLinkResources.cmake'
       - 'cmake/CommonProperties.cmake'
@@ -133,6 +137,9 @@ jobs:
         id: vcpkg
         with:
           triplet: x64-windows-static-md
+      # Configures of its own, with small ports. The job's configure below seeds nothing (CI is set).
+      - name: Verify that a new worktree takes over packages and sources
+        run: python -m unittest discover -s scripts -p test_first_configure.py -v
       - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
         with:
           version: 'v0.15.0'

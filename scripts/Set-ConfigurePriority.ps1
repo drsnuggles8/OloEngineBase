@@ -13,8 +13,9 @@
 
   Windows also keeps a normal-priority process without a window, so everything a background
   session starts, on the efficiency cores. Beside two builds a process got 35 to 57 % of one
-  there while the performance cores were idle. The CMake process opts out of that, which gives it
-  the cores it would have when started from a terminal. Its children do not inherit it.
+  there, and all of a performance core after opting out. The CMake process opts out here, at the
+  same priority. Its children do not inherit it. First configures took 72 to 117 s with it and
+  101 to 198 s without, four each, alternating.
 
   Called by cmake/FirstConfigure.cmake, before vcpkg runs. The process it changes is its parent.
 #>
