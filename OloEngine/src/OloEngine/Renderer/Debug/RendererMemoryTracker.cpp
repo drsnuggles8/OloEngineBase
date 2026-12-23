@@ -1584,9 +1584,31 @@ namespace OloEngine
         }
         std::ranges::sort(result, [](const AllocationInfo& a, const AllocationInfo& b)
                           { return a.m_Size > b.m_Size; });
-        if (result.Num() > static_cast<i32>(limit))
+        // Compared unsigned: a limit past INT32_MAX ("all of them") cast to i32 went
+        // negative and SetNum(-1) crashed (#2108). Num() > limit makes the cast safe.
+        if (static_cast<u32>(result.Num()) > limit)
             result.SetNum(static_cast<i32>(limit));
         return result;
+    }
+
+    std::optional<RendererMemoryTracker::OwnerEntries> RendererMemoryTracker::GetOwnerEntries(const std::string_view owner) const
+    {
+        TUniqueLock<FMutex> lock(m_Mutex);
+        const auto ownerIt = m_OwnerIds.find(std::string(owner));
+        if (ownerIt == m_OwnerIds.end())
+            return std::nullopt;
+        OwnerEntries entries;
+        for (const auto& [address, info] : m_Allocations)
+        {
+            if (info.m_OwnerId == ownerIt->second)
+                entries.Live.Add(info);
+        }
+        for (const auto& [ticket, info] : m_Retiring)
+        {
+            if (info.m_OwnerId == ownerIt->second)
+                entries.Retiring.Add(info);
+        }
+        return entries;
     }
 
     std::string RendererMemoryTracker::GetResourceTypeName(ResourceType type) const
