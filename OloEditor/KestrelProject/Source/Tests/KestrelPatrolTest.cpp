@@ -633,6 +633,28 @@ namespace Kestrel::Tests
         EXPECT_EQ(SweepOf(*m_Scene, 231), P::SweepState::Swept);
     }
 
+    // A new game's patrol comes to work at seven. A piste built the evening before already has
+    // its row, so the player can say then that it is swept first.
+    TEST_F(KestrelPatrol, APisteBuiltBeforeTheFirstShiftCanBeGivenItsOrder)
+    {
+        StartWorld(*m_Scene);
+        Apply(*m_Scene, P::kSetPatrolCommand, P::SetPatrolCommand{ 1, 0, 0, 0 });
+        const u64 trail = BuildObject(*m_Scene, 10, C::Kind::Trail, "kestrel.work.trail", 100.0f);
+        AddRun(*m_Scene, 231, 11, 10, 300, trail);
+        m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
+        ASSERT_TRUE(PatrolOf(*m_Scene).Runs.IsEmpty()) << "nobody has worked yet";
+        const auto& views = m_Scene->GetGameState().Views;
+        const auto segments = views.GetColumn<u64>(P::kRunsView, "Segment");
+        EXPECT_TRUE(std::ranges::is_sorted(segments));
+        const auto row = std::ranges::find(segments, 231u) - segments.begin();
+        ASSERT_LT(row, std::ssize(segments));
+        EXPECT_EQ(views.GetColumn<u64>(P::kRunsView, "Object")[row], trail);
+        Apply(*m_Scene, P::kSetRunSweepCommand, P::SetRunSweepCommand{ 231, static_cast<u32>(P::SweepOrder::First), 0 });
+        EXPECT_EQ(views.GetColumn<u32>(P::kRunsView, "Order")[row], static_cast<u32>(P::SweepOrder::First));
+        RunUntil(*m_Scene, At(7, 1));
+        EXPECT_EQ(PatrolOf(*m_Scene).Crew[0].Subject, 231u) << "and it is";
+    }
+
     // Runs guests already ski are not shut under them when the patrol comes.
     TEST_F(KestrelPatrol, SwitchingThePatrolOnMidDayKeepsTheRunsOpen)
     {
@@ -822,6 +844,10 @@ namespace Kestrel::Tests
                { broken.Tasks[0].Id = 3; }, "a call this world never took");
         expect([](auto& broken)
                { broken.Today.WorstSeconds = 121; }, "a longest wait above all waits");
+        expect([](auto& broken)
+               { broken.Today.WorstSeconds = 119; }, "one wait longer than the longest");
+        expect([](auto& broken)
+               { broken.Today.WorstSeconds = 0; }, "waits without a longest one");
         expect([](auto& broken)
                { broken.Patrollers = P::kMaxPatrollers + 1; }, "a crew above the limit");
         expect([](auto& broken)

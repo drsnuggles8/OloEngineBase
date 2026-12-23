@@ -114,6 +114,9 @@ namespace Kestrel::Reputation
         u64 Guests = 0;
         u64 Runs = 0;
         std::array<u64, kCauses> Causes{};
+        // What an average adds to its whole count, in 1/kEvidenceScale of a guest: the eighth
+        // that a normal queue costs is felt with seven guests too.
+        std::array<u32, kCauses> Fractions{};
     };
 
     struct CauseEffect

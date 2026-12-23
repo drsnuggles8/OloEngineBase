@@ -376,6 +376,18 @@ namespace Kestrel::Tests
         EXPECT_GT(normal, 0u) << "a normal queue costs something";
         EXPECT_LT(normal, 40u) << "and not much";
         EXPECT_EQ(queues({ kWorst, 100'000 }), 200u) << "only a really bad one costs everything";
+
+        // An average costs a small resort the same as a large one: an eighth for ten minutes.
+        for (const u64 visitors : { 7u, 7'000u })
+        {
+            guests.ArrivedToday = visitors;
+            R::Inputs ten;
+            R::CountWait(&ten, 600);
+            R::Evidence memory;
+            for (u32 i = 0; i < 8; ++i)
+                R::Remember(memory, R::CountsOf(&guests, ten));
+            EXPECT_NEAR(R::Assess(memory).Scores[At(R::Category::Lifts)], 875.0, 1.0) << visitors << " guests a day";
+        }
     }
 
     // ── No guest decision reads the stars (G-03) ────────────────────────────

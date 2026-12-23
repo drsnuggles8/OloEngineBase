@@ -7,6 +7,7 @@
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Reputation/KestrelReputationInputs.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Time/KestrelCalendar.h"
@@ -305,8 +306,10 @@ namespace Kestrel::Lifts
         }
 
         // Carriers that pass the loading point during [start, start + seconds),
-        // each offering its seats to the front of the queue. Returns the riders boarded.
-        u32 Dispatch(Component& lifts, Lift& lift, const Machine& machine, bool disruption, u64 start, u32 seconds)
+        // each offering its seats to the front of the queue. Returns the riders boarded. A
+        // guest's wait ends here, whatever becomes of its ride: `waits` counts it (#1860). One
+        // turned away is counted by the guests, who take it back.
+        u32 Dispatch(Component& lifts, Lift& lift, const Machine& machine, bool disruption, u64 start, u32 seconds, Reputation::Inputs* waits)
         {
             if (lift.CarrierPhaseMs >= machine.IntervalMs)
             {
@@ -336,7 +339,10 @@ namespace Kestrel::Lifts
                         continue;
                     }
                     lift.LoadCredit -= 100;
-                    lift.WaitSecondsToday += passesAt - std::min(passesAt, front.Since);
+                    const u64 waited = passesAt - std::min(passesAt, front.Since);
+                    lift.WaitSecondsToday += waited;
+                    if ((front.Id & kGuestRiderBit) != 0)
+                        Reputation::CountWait(waits, waited);
                     // FIFO by arrival: a machine that changed with the content (a
                     // shorter unload, a faster rope) never lets a rider overtake.
                     const u64 arrives = std::max(passesAt + ride, lift.OnLine() > 0 ? lift.Line.Last().Since : 0);
@@ -455,6 +461,8 @@ namespace Kestrel::Lifts
                          u32 seconds, i64& energy, i64& maintenance, i64& wages)
         {
             const OperatingPhase phase = Calendar::PhaseAt(start, config);
+            // Its channel is declared on the clock system by the guests' listener.
+            Reputation::Inputs* const waits = Reputation::FindInputs(scene);
             for (Lift& lift : lifts.Operated)
             {
                 const auto& machine = MachineFor(content, lift);
@@ -470,7 +478,7 @@ namespace Kestrel::Lifts
                 }
                 if (status.State == LiftState::Running)
                     GenerateDemand(lifts, lift, start, seconds);
-                (void)Dispatch(lifts, lift, *machine, lifts.LoadingDisruption, start, seconds);
+                (void)Dispatch(lifts, lift, *machine, lifts.LoadingDisruption, start, seconds, waits);
                 const u64 lastArrival = Deliver(lifts.GuestHandoffs, lift, start + seconds, start);
                 PruneRecent(lift, start + seconds);
                 // An open lift costs its hours whether anyone rides (D-18); a closing

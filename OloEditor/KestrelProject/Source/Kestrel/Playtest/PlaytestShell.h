@@ -132,9 +132,14 @@ namespace Kestrel
         static constexpr auto ShellScene = "Scenes/KestrelShell.olo";
         static constexpr auto SandboxScene = "Scenes/KestrelStart.olo";
 
-        // The world the player chose has started: a new sandbox gets what World::OpenResort
-        // gives a new game. The First Descent lab and a loaded save stay as they are.
-        static void WorldStarted(OloEngine::Scene& world, Choice opened);
+        // The scene that opens next was chosen as this.
+        void Chose(Choice choice)
+        {
+            m_Opened = choice;
+        }
+        // It opened, or was refused (null). A new sandbox gets what World::OpenResort gives a
+        // new game; the First Descent lab, a loaded save and every other scene stay as they are.
+        void SceneStarted(OloEngine::Scene* started, bool sandbox);
 
         void Start(std::string buildId, std::string commit, const std::filesystem::path& creditsFile);
         void OnFrame(const OloEngine::Scene& scene);
@@ -263,5 +268,6 @@ namespace Kestrel
         bool m_LoadError = false;
         bool m_LoadErrorFromSave = false;
         BenchmarkResult m_BenchmarkResult = BenchmarkResult::Idle;
+        Choice m_Opened = Choice::None;
     };
 } // namespace Kestrel

@@ -119,7 +119,7 @@ namespace Kestrel::StateDigest
             "Occupancy:u64[Id:u64,Count:u32],Link=[Id:u64,From:u64,To:u64,TravelSeconds:u32,Capacity:u32,ConstructionObject:u64];"
             "Kestrel.Probe:Probes:u64[EntityId:u64,Rate:f32,Accumulated:f32,Ticks:u32,RateSince:u64,AccumulatedAtRateSince:f32,TicksAtRateSince:u32];"
             "Kestrel.Reputation:Present:u8,Runs:u64,BareRuns:u64,IcyRuns:u64,CrudRuns:u64,SoftRuns:u64,TooHardRuns:u64,CrowdedRuns:u64,"
-            "MemoryGuests:u64,MemoryRuns:u64,MemoryCauses:u64[16],GuestsRated:u64,"
+            "Waits:u64,LongWaitSeconds:u64,MemoryGuests:u64,MemoryRuns:u64,MemoryCauses:u64[16],GuestsRated:u64,"
             "Days:u64[DayStart:u64,Guests:u64,Rating:u32,DayRating:u32,Scores:u32[6]];"
             "Kestrel.Research:Researched:u64[Node:string,ResearchedAt:u64,Paid:i64];"
             "Kestrel.Simulation:WorldSeed:u64,Domains:u32[Name:string,State:u64,Increment:u64];"

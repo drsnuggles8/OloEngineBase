@@ -230,6 +230,9 @@ namespace Kestrel.UI
             ExpectEqual("Patrol 3 on duty   |   Help took 7 min on average today", PatrolView.Line(watch, 1_000, ""), "a quiet day");
             ExpectEqual("No ski patrol hired", PatrolView.Line(new PatrolView.Watch(), 1_000, ""), "nobody hired");
 
+            Expect(PatrolView.Idle(new PatrolView.Watch { Automatic = true }) && !PatrolView.Idle(new PatrolView.Watch()) &&
+                   !PatrolView.Idle(new PatrolView.Watch { Automatic = true, Casualties = 1 }), "a new resort's patrol has nothing to say");
+
             var lines = new System.Collections.Generic.List<string>();
             KestrelHud.FeedLines(lines, "lifts", "patrol", true, "guests", "notices");
             ExpectEqual("lifts, patrol, guests, notices", string.Join(", ", lines), "somebody hurt comes before the day's figures");

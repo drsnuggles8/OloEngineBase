@@ -994,7 +994,9 @@ namespace Kestrel::GuestCrowd
             found = &root.AddComponent<CrowdState>();
         }
         auto& state = *found;
-        if (!state.Created && (Guests::Find(scene) || Patrol::Find(std::as_const(scene))))
+        // A new game has a patrol before it has a run: the models load with the first people.
+        const auto* patrol = Patrol::Find(std::as_const(scene));
+        if (!state.Created && (Guests::Find(scene) || (patrol && !patrol->Crew.IsEmpty())))
             CreateOwners(scene, state, loadModels);
 
         // Real seconds since the last presentation: measured here when the

@@ -376,7 +376,10 @@ namespace Kestrel::Reputation
             // Only with its base, so a share stays the average of the days in it. The
             // same fading keeps a cause at or below its base.
             if (const u64 base = kRules[i].Share == Base::Runs ? runs : guests; base > 0)
-                memory.Causes[i] = fade(memory.Causes[i], std::min(day.Causes[i], base));
+            {
+                const u64 faded = memory.Causes[i] - memory.Causes[i] / Tuning::kMemoryDays;
+                memory.Causes[i] = faded + std::min(day.Causes[i] * kEvidenceScale + day.Fractions[i], base * kEvidenceScale);
+            }
         }
         if (guests > 0)
             memory.Guests = fade(memory.Guests, guests);
@@ -445,6 +448,13 @@ namespace Kestrel::Reputation
         { return guests->LeftToday[Index(reason)]; };
         const auto at = [&day](Cause cause) -> u64&
         { return day.Causes[Index(cause)]; };
+        // An average, per million of the worst, as a share of the guests.
+        const auto average = [&day](Cause cause, u64 perMillion)
+        {
+            const u64 evidence = std::min(day.Guests, kMaxDailyCount) * kEvidenceScale * perMillion / kPerMillion;
+            day.Causes[Index(cause)] = evidence / kEvidenceScale;
+            day.Fractions[Index(cause)] = static_cast<u32>(evidence % kEvidenceScale);
+        };
 
         day.Guests = guests->ArrivedToday;
         day.Runs = inputs.Runs;
@@ -459,10 +469,7 @@ namespace Kestrel::Reputation
         // Not Reason::Queue: nearly everybody waits too long once in a day, at a good resort
         // too. How long the average queue took, as a share of the guests.
         if (inputs.Waits > 0)
-        {
-            const u64 share = inputs.LongWaitSeconds * kPerMillion / (inputs.Waits * kMostLongWait);
-            at(Cause::LongWaits) = std::min(day.Guests, kMaxDailyCount) * share / kPerMillion;
-        }
+            average(Cause::LongWaits, inputs.LongWaitSeconds * kPerMillion / (inputs.Waits * kMostLongWait));
         at(Cause::Hunger) = complaints(Guests::Reason::Hunger);
         at(Cause::Cold) = complaints(Guests::Reason::Cold);
         at(Cause::Fatigue) = complaints(Guests::Reason::Fatigue);
@@ -479,7 +486,7 @@ namespace Kestrel::Reputation
         {
             constexpr u64 prompt = Tuning::kPromptRescueSeconds, slow = Tuning::kSlowRescueSeconds;
             const u64 late = std::clamp<u64>(rescues.AverageSeconds(), prompt, slow) - prompt;
-            at(Cause::SlowRescue) = std::min(day.Guests, kMaxDailyCount) * late / (slow - prompt);
+            average(Cause::SlowRescue, late * kPerMillion / (slow - prompt));
         }
         // Bad weather (Reason::Weather) is no cause: the resort did not make it. What it
         // does to the snow and to guests without shelter is.

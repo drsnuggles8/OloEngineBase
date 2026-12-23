@@ -117,8 +117,11 @@ namespace Kestrel.UI
         private uint Read(string column) => GameState.ReadColumn(View, column, ref m_Value) == 1 ? m_Value[0] : 0;
         private ulong ReadWide(string column) => GameState.ReadColumn(View, column, ref m_Wide) == 1 ? m_Wide[0] : 0;
 
-        /// <summary>The feed's line, or null without a patrol.</summary>
-        public string FeedLine(ulong now, string casualtyOn) => Available ? Line(m_Watch, now, casualtyOn) : null;
+        /// <summary>The feed's line, or null without a patrol, and in a new resort whose automatic
+        /// patrol has no piste to work on yet.</summary>
+        public string FeedLine(ulong now, string casualtyOn) => Available && !Idle(m_Watch) ? Line(m_Watch, now, casualtyOn) : null;
+
+        internal static bool Idle(Watch watch) => watch.Automatic && watch.Hired == 0 && watch.Casualties == 0;
 
         /// <summary>The most urgent thing about the patrol, in one line.</summary>
         internal static string Line(Watch watch, ulong now, string casualtyOn)

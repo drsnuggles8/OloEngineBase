@@ -36,6 +36,7 @@
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Probe/KestrelProbeSystem.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
+#include "Kestrel/Playtest/MenuFlow.h"
 #include "Kestrel/Playtest/PlaytestShell.h"
 #include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Research/KestrelResearch.h"
@@ -1908,6 +1909,18 @@ namespace Kestrel::Tests
         prepared->OnRuntimeStop();
     }
 
+    // The packaged build's own check of the launcher (--playtest-menu-roundtrip) plays New sandbox
+    // and First Descent in turn and compares each with its like.
+    TEST(KestrelWorld, TheRoundTripComparesSandboxesWithSandboxesAndLabsWithLabs)
+    {
+        const std::vector<u64> entities{ 9, 9, 9, 9 };
+        EXPECT_TRUE(MenuFlow::StartsHeld({ "a", "b", "a", "b" }, entities));
+        EXPECT_FALSE(MenuFlow::StartsHeld({ "a", "b", "c", "b" }, entities)) << "a sandbox kept something of the game before";
+        EXPECT_FALSE(MenuFlow::StartsHeld({ "a", "b", "a", "c" }, entities));
+        EXPECT_FALSE(MenuFlow::StartsHeld({ "b", "b", "b", "b" }, entities)) << "a new sandbox without reputation and patrol is a lab";
+        EXPECT_FALSE(MenuFlow::StartsHeld({ "a", "b", "a", "b" }, { 9, 9, 10, 9 }));
+    }
+
     // What the launcher opens on the one start scene (owner, 2026-12-23): a new sandbox has a
     // reputation and a ski patrol, which hires, pays and counts; the First Descent lab has
     // neither. A save keeps what its game had, also one from a game without them.
@@ -1922,7 +1935,12 @@ namespace Kestrel::Tests
             scene->SetRenderingEnabled(false);
             scene->PinGameContent();
             scene->OnRuntimeStart();
-            PlaytestShell::WorldStarted(*scene, opened);
+            // What the launcher does: the choice, then the scene. A choice whose scene was refused is over.
+            PlaytestShell shell;
+            shell.Chose(both ? Choice::FirstDescent : Choice::NewSandbox);
+            shell.SceneStarted(nullptr, true);
+            shell.Chose(opened);
+            shell.SceneStarted(scene.Raw(), true);
             EXPECT_EQ(Clock::Now(*scene), 0u);
             EXPECT_EQ(Reputation::Find(*scene) != nullptr, both);
             ASSERT_EQ(Patrol::Find(std::as_const(*scene)) != nullptr, both);
@@ -1936,7 +1954,9 @@ namespace Kestrel::Tests
             auto loaded = Scene::Create();
             loaded->SetRenderingEnabled(false);
             ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*loaded, save));
-            PlaytestShell::WorldStarted(*loaded, Choice::Continue);
+            shell.Chose(Choice::Continue);
+            shell.SceneStarted(loaded.Raw(), true);
+            shell.SceneStarted(loaded.Raw(), true); // nothing chosen: a benchmark's own opening
             EXPECT_EQ(Reputation::Find(*loaded) != nullptr, both);
             EXPECT_EQ(Patrol::Find(std::as_const(*loaded)) != nullptr, both);
             EXPECT_EQ(StateDigest::Compute(*loaded), StateDigest::Compute(*scene));

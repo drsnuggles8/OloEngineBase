@@ -67,7 +67,7 @@ namespace Kestrel
         public static string Line(CauseReputation cause, bool today)
         {
             string what = Cause(cause.Cause).What;
-            return cause.Cause is ReputationCause.SlowRescue or ReputationCause.LongWaits ? what : $"{what}: {Share(today ? cause.TodayShare : cause.Share, cause.OfRuns)}";
+            return cause.Cause == ReputationCause.SlowRescue || cause.Cause == ReputationCause.LongWaits ? what : $"{what}: {Share(today ? cause.TodayShare : cause.Share, cause.OfRuns)}";
         }
 
         public static string Cost(float stars) => stars < VisibleStars ? "<0.1" : "-" + Stars(stars);

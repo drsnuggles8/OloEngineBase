@@ -80,7 +80,7 @@ namespace Kestrel
             ReputationText.Sort(causes, rated: false);
             Require(causes[0].Cause == ReputationCause.Hunger, "before a rating, today's most common first");
 
-            // 4 % of runs on ice and 4 % of guests who waited too long: a tenth together, neither alone.
+            // 4 % of runs on ice and queues at 4 % of the worst: a tenth together, neither alone.
             var small = new[] { Cause(ReputationCause.IcyRuns, true, 0.04f, 0.04f), Cause(ReputationCause.LongWaits, false, 0.04f, 0.04f), Cause(ReputationCause.Hunger, false, 0, 0) };
             List<CauseReputation> drivers = ReputationText.Drivers(small, rated: true);
             Require(drivers.Count == 2 && drivers[0].Cause == ReputationCause.IcyRuns && drivers[1].Cause == ReputationCause.LongWaits, "a reduced rating names what reduced it");

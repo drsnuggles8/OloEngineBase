@@ -925,7 +925,6 @@ namespace Kestrel::Guests
                         const u64 arrival = std::max(handoff.ScheduledArrival, handoff.At);
                         const u64 boarded = arrival - std::min(arrival, ride);
                         const u64 wait = boarded - std::min(boarded, joined);
-                        Reputation::CountWait(context.Reported, wait);
                         if (wait > Tuning::kToleratedWaitSeconds)
                         {
                             guest->Day.QueueLift = handoff.Lift;

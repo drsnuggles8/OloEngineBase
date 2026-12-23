@@ -114,6 +114,10 @@ namespace Kestrel
             return m_RoundTrip || m_SettingsChange || m_SettingsCheck || m_HoldPause || m_SaveLoad || m_SaveLoadCheck;
         }
 
+        // Whether every second game start was the same, state and entities, and a new sandbox is
+        // not a First Descent lab (it has a reputation and a ski patrol, World::OpenResort).
+        [[nodiscard]] static bool StartsHeld(const std::vector<std::string>& digests, const std::vector<u64>& entities);
+
       private:
         enum class PauseAction : u8
         {

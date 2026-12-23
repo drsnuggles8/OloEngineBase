@@ -240,6 +240,8 @@ namespace Kestrel
         u64 Revision = 0;
         OLO_SERIALIZE(Skip)
         u64 PublishedRevision = ~0ull;
+        OLO_SERIALIZE(Skip)
+        u64 PublishedNetwork = ~0ull;
         // Seconds paid patrollers have been on duty, all together: the audit's count,
         // like KestrelLiftsComponent::OperatorSeconds.
         OLO_SERIALIZE(Skip)

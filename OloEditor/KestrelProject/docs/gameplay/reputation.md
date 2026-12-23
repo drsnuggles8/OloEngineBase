@@ -77,7 +77,7 @@ day's average queue took**. These are first guesses (EXP-05):
 | 25 minutes | half |
 | 45 minutes or more, or turned away from the queue | all |
 
-Every queue a guest stands in to the end counts once, in proportion between 5 and 45 minutes (`Tuning::kShortWaitSeconds`,
+Every queue a guest stands in counts once, when it boards or is turned away, in proportion between 5 and 45 minutes (`Tuning::kShortWaitSeconds`,
 `kWorstWaitSeconds`), and the day's cost is their average. The guest's own `Queue` complaint, past 10 minutes, is about its mood and is not used here.
 
 ## How long the injured waited
@@ -117,8 +117,8 @@ is no command: a reputation is earned.
 ## The rating panel
 
 The **RATING** readout in the top bar is a button. It opens a panel with the stars (`1.9 / 5 stars`, beside a bar of five parts, one a star), how they moved, the six categories
-with today's figures beside them, and the four causes that cost the most stars, each with its share, its cost and what
-helps. A cause that takes less than a twentieth of a star says `<0.1`: several of them can take a tenth together. `NOTHING COSTS
+with today's figures beside them, and the four causes that cost the most stars, each with its cost and what
+helps, and with its share unless it is an average (the queues, the wait for help). A cause that takes less than a twentieth of a star says `<0.1`: several of them can take a tenth together. `NOTHING COSTS
 STARS` means exactly that. The top bar and the panel word a star figure in one place (`ReputationText.Stars`). A cause that lies on the mountain is a button too: it lays the map that shows it over the terrain (icy runs the
 **Quality** map, bare ground **Depth**, crowded runs and queues **Guests**, runs too hard **Runs**), and a second click takes it off again.
 Before the resort is rated the list is today's trouble. Bars are always beside their number, never colour alone.

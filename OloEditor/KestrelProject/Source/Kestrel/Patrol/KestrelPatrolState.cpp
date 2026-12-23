@@ -81,8 +81,10 @@ namespace Kestrel::Patrol
 
         bool Consistent(const ResponseDay& day)
         {
-            return day.OutsideHelp <= day.Reached && day.WorstSeconds <= day.WaitedSeconds && (day.Reached != 0 || day.WaitedSeconds == 0) &&
-                   (day.WorstSeconds == 0 || day.WaitedSeconds / day.WorstSeconds <= day.Reached);
+            // All waits together are at least the worst and at most as many of it as were reached.
+            const u64 worst = day.WorstSeconds;
+            return day.OutsideHelp <= day.Reached && worst <= day.WaitedSeconds &&
+                   (worst == 0 ? day.WaitedSeconds == 0 : day.WaitedSeconds / worst + (day.WaitedSeconds % worst != 0 ? 1 : 0) <= day.Reached);
         }
 
         // Why the loaded patrol could not have been written by this module, or empty.
@@ -193,18 +195,31 @@ namespace Kestrel::Patrol
             if (!patrol)
                 return;
             auto& views = scene.GetGameState().Views;
-            if (patrol->PublishedRevision == patrol->Revision && views.GetVersion(kView) != 0)
+            const u64 networkRevision = PisteNetwork::RevisionOf(scene);
+            if (patrol->PublishedRevision == patrol->Revision && patrol->PublishedNetwork == networkRevision && views.GetVersion(kView) != 0)
                 return;
+            // The patrol notes a new run when its shift begins. The player can give its orders
+            // before that, so every ski run of the network has a row.
+            const auto* network = PisteNetwork::Find(scene);
+            TArray<RunSweep> shown = patrol->Runs;
+            if (network)
+            {
+                for (const auto& [id, segment] : network->GetGraph().Segments)
+                {
+                    if (segment.Kind == PisteNetwork::SegmentKind::Ski && !FindRun(*patrol, id))
+                        shown.Add(RunSweep{ id });
+                }
+                std::ranges::sort(shown, {}, &RunSweep::Segment);
+            }
             auto row = views.BeginPublish(kView, 1);
             auto tasks = views.BeginPublish(kTasksView, static_cast<u32>(patrol->Tasks.Num()));
-            auto runs = views.BeginPublish(kRunsView, static_cast<u32>(patrol->Runs.Num()));
+            auto runs = views.BeginPublish(kRunsView, static_cast<u32>(shown.Num()));
             if (!row.IsValid() || !tasks.IsValid() || !runs.IsValid())
             {
                 if (!std::exchange(patrol->ViewErrorReported, true))
                     OLO_ERROR("[Kestrel.Patrol] The active module does not declare the {} views; the ski patrol cannot be shown.", kView);
                 return;
             }
-            const auto* network = PisteNetwork::Find(scene);
             const auto objectOf = [network](u64 segment) -> u64
             {
                 if (!network)
@@ -224,9 +239,9 @@ namespace Kestrel::Patrol
                 const auto& open = patrol->Ways.Runs;
                 i32 next = 0;
                 u32 waiting = 0;
-                for (i32 i = 0; i < patrol->Runs.Num(); ++i)
+                for (i32 i = 0; i < shown.Num(); ++i)
                 {
-                    const RunSweep& run = patrol->Runs[i];
+                    const RunSweep& run = shown[i];
                     while (next < open.Num() && open[next].Segment < run.Segment)
                         ++next;
                     const bool planned = next < open.Num() && open[next].Segment == run.Segment;
@@ -306,6 +321,7 @@ namespace Kestrel::Patrol
             row.Column<u32>("AverageResponseYesterday")[0] = patrol->Yesterday.AverageSeconds();
             row.Column<u32>("WorstResponseYesterday")[0] = patrol->Yesterday.WorstSeconds;
             patrol->PublishedRevision = patrol->Revision;
+            patrol->PublishedNetwork = networkRevision;
         }
 
         void DigestDay(CanonicalHasher& hasher, const ResponseDay& day)
