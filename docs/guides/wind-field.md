@@ -28,8 +28,21 @@ chairs on game time, so one gust was three.
 - Positions are scene world positions. A caller with absolute ones sets `Origin` to
   `Scene::RebasedToAbsolute(vec3(0))`.
 - The clock is the scene's animation clock. It stops while the scene is paused and does not follow a
-  game's own speed. A game module's frame presentation runs before the render, so it reads the
-  instant of the last drawn frame.
+  game's own speed.
+
+## One snapshot a frame
+
+`Scene::BeginDisplayedFrame` steps the clock and publishes the wind once, at the start of every
+`OnUpdate*` that draws. That has to be before the simulation, not in the render: GPU emitters
+simulate, a game module's frame presentation runs and ray-traced foliage copies the wind before the
+render graph executes. While the wind was published in the graph's prologue, those three read the
+last frame's, and on the first frame none.
+
+The settings have two copies. Scripts, the weather and a loaded save edit the scene's; the editor's
+panel edits the renderer's (`Renderer3D::GetWindSettings()`). At the start of a frame an edited scene
+copy replaces the renderer's, so the last edit of either is what everything draws, and
+`Scene::GetWindField()` returns that same snapshot. An edit made during a frame shows in the next
+one, for every reader. The panel never changes the scene's copy, which physics reads.
 
 Physics keeps the deterministic simulation clock, because its result must not depend on the frame
 rate. A sail or a cloth flag can therefore be at another point of the gust than the tree beside it.
@@ -43,15 +56,18 @@ not in it, so they do not change with the grid or the camera.
 The volume is generated on demand. `WindSystem::Update` only publishes the frame's snapshot; the first
 `WindSystem::PrepareTurbulence()` after it dispatches the compute, and later calls in the frame do
 nothing. `GPUParticleSystem::Simulate` calls it for a wind-driven system. A frame without one spends
-no GPU time on wind. `WindSystem::GetTurbulenceGenerations()` counts the dispatches, and the pass timings
-list them as `WindTurbulence`.
+no GPU time on wind. `WindSystem::GetTurbulenceGenerations()` counts the dispatches. The pass timings
+list one as `WindTurbulence` when precipitation made it; a GPU emitter simulates before the frame's
+timers open, so a volume it made is not in the list.
 
 ## Where the trees stop
 
 A plant stops evaluating the wind where its largest sway covers less than half a pixel. The distance
 is derived per layer and frame (`ComputeFoliageWindReach`) from the wind that blows, the layer's
 `WindStrength` and `WindStiffness`, the zoom and the render resolution. The sway fades out over the
-last quarter of that distance. It is measured from the main eye in the shadow passes too, so a plant
+last quarter of that distance. The previous position of a plant fades from the previous frame's eye
+and reach, or a camera that moves or zooms would lose the plant's way back to rest from its velocity.
+The distance is measured from the main eye in the shadow passes too, so a plant
 and its shadow stop together. An orthographic view has no such distance. Interaction bending is not
 affected.
 
@@ -61,7 +77,10 @@ Ray-traced vegetation does not use the reach: its snapshots already refresh by t
 ## Tests
 
 - `WindFieldTest.cpp`: gusts travel downwind, never reverse, and read the same in both coordinate frames.
+- `WindFrameOrderTest.cpp`: a frame's presentation, foliage and particles take one wind of that
+  frame, the last edit of either settings copy reaches all of them, and an emitter and the snow share
+  one volume.
 - `FoliageWindShaderTest.cpp`: the GLSL and C++ formulas agree, the volume is made only for its
-  readers, a 64-voxel grid holds the same turbulence as a 128-voxel one, and a plant past the reach
-  keeps its rest position and normal.
+  readers, a 64-voxel grid holds the same turbulence as a 128-voxel one, a plant past the reach
+  keeps its rest position and normal, and each frame's fade comes from that frame's view.
 - `FoliageWindContractTest.cpp`: the half-pixel bound and the displacement bound.

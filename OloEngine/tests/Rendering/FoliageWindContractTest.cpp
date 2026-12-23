@@ -80,19 +80,18 @@ namespace OloEngine::Tests
         for (const f32 peak : { 0.5f, 8.0f, 60.0f })
         {
             const f32 displacement = FoliageWindCurrentDisplacement(0.35f, weights, true, peak);
-            const auto reach = ComputeFoliageWindReach(displacement, pixelsPerMetre);
-            EXPECT_GT(reach.FadeStart, 0.0f);
-            EXPECT_LT(reach.FadeStart, reach.End);
-            EXPECT_NEAR(displacement * pixelsPerMetre / reach.End, kFoliageWindInvisiblePixels, 1e-4f);
+            const f32 reach = ComputeFoliageWindReach(displacement, pixelsPerMetre);
+            ASSERT_GT(reach, 0.0f);
+            EXPECT_NEAR(displacement * pixelsPerMetre / reach, kFoliageWindInvisiblePixels, 1e-4f);
             EXPECT_LE(displacement, FoliageWindMaximumDisplacement(0.35f, weights) + 1e-6f);
             // Zooming in carries the reach out with it.
-            EXPECT_NEAR(ComputeFoliageWindReach(displacement, 2.0f * pixelsPerMetre).End, 2.0f * reach.End, 1e-2f);
+            EXPECT_NEAR(ComputeFoliageWindReach(displacement, 2.0f * pixelsPerMetre), 2.0f * reach, 1e-2f);
         }
         // No distance shrinks a plant in an orthographic view, so none stops.
-        EXPECT_FLOAT_EQ(ComputeFoliageWindReach(0.1f, 0.0f).End, 0.0f);
+        EXPECT_FLOAT_EQ(ComputeFoliageWindReach(0.1f, 0.0f), 0.0f);
         // A layer that does not sway stops everywhere; 0 would mean never.
-        EXPECT_GT(ComputeFoliageWindReach(0.0f, pixelsPerMetre).End, 0.0f);
-        EXPECT_LT(ComputeFoliageWindReach(0.0f, pixelsPerMetre).End, 0.01f);
+        EXPECT_GT(ComputeFoliageWindReach(0.0f, pixelsPerMetre), 0.0f);
+        EXPECT_LT(ComputeFoliageWindReach(0.0f, pixelsPerMetre), 0.01f);
         // Still air sways too.
         EXPECT_GT(FoliageWindCurrentDisplacement(0.35f, weights, false, 0.0f), 0.0f);
     }

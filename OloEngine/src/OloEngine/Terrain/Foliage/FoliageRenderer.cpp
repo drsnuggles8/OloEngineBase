@@ -4253,7 +4253,6 @@ namespace OloEngine
                 ShaderBindingLayout::FoliageUBO foliageUBOData{};
                 ApplyFoliageWind(foliageUBOData, layer.WindStrength, layer.WindSpeed, layer.WindWeights, m_Time, m_PrevTime);
                 ApplyFoliageWindReach(foliageUBOData, m_TerrainTransform);
-                foliageUBOData.PrevMeshViewPos = glm::vec4(MakePositionRelative(Renderer3D::GetPreviousViewPosition(), Renderer3D::GetRenderOrigin()), 0.0f);
                 foliageUBOData.ViewDistance = draw.ViewDistance;
                 foliageUBOData.FadeStart = draw.FadeStart;
                 foliageUBOData.AlphaCutoff = layer.AlphaCutoff;
@@ -4612,7 +4611,6 @@ namespace OloEngine
                 ShaderBindingLayout::FoliageUBO foliageUBOData{};
                 ApplyFoliageWind(foliageUBOData, layer.WindStrength, layer.WindSpeed, layer.WindWeights, m_Time, m_PrevTime);
                 ApplyFoliageWindReach(foliageUBOData, m_TerrainTransform);
-                foliageUBOData.PrevMeshViewPos = glm::vec4(MakePositionRelative(Renderer3D::GetPreviousViewPosition(), Renderer3D::GetRenderOrigin()), 0.0f);
                 foliageUBOData.AlphaCutoff = layer.AlphaCutoff;
                 // A zero band gives every plant no mesh coverage
                 // (foliageMeshCoverageLod), so a cards-only view's card owns

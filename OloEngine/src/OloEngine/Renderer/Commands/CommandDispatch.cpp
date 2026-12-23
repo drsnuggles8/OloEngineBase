@@ -3743,7 +3743,6 @@ namespace OloEngine
             ShaderBindingLayout::FoliageUBO foliageData{};
             ApplyFoliageWind(foliageData, cmd->windStrength, cmd->windSpeed, cmd->windWeights, cmd->time, cmd->prevTime);
             ApplyFoliageWindReach(foliageData, cmd->modelTransform);
-            foliageData.PrevMeshViewPos = glm::vec4(MakePositionRelative(Renderer3D::GetPreviousViewPosition(), Renderer3D::GetRenderOrigin()), 0.0f);
             foliageData.ViewDistance = cmd->viewDistance;
             foliageData.FadeStart = cmd->fadeStart;
             foliageData.AlphaCutoff = cmd->alphaCutoff;

@@ -59,29 +59,21 @@ namespace OloEngine
                (trunk * FoliageWindTipBend(weights.x) + 0.35f * weights.y + 0.15f * weights.z);
     }
 
-    // Where a plant stops evaluating the wind (issue #2094): at End metres from
-    // the main eye its largest displacement covers kFoliageWindInvisiblePixels,
-    // and it fades out from FadeStart on, so nothing is seen to stop. Derived,
-    // not authored: it follows the wind, the zoom and the resolution.
-    // End 0 means the wind never stops.
-    struct FoliageWindReach
-    {
-        f32 FadeStart = 0.0f;
-        f32 End = 0.0f;
-    };
-
     inline constexpr f32 kFoliageWindInvisiblePixels = 0.5f;
 
-    // `displacement` is in world metres, `pixelsPerMetre` is
-    // Renderer3D::GetViewPixelsPerMetre(): 0 for an orthographic view, in which
-    // no distance makes a plant smaller.
-    inline FoliageWindReach ComputeFoliageWindReach(f32 displacement, f32 pixelsPerMetre)
+    // Where a plant stops evaluating the wind (issue #2094), in metres from the
+    // main eye: its largest displacement covers kFoliageWindInvisiblePixels
+    // there, and it fades out before, over FoliageWind.glsl's last quarter, so
+    // nothing is seen to stop. Derived, not authored: it follows the wind, the
+    // zoom and the resolution. 0 means the wind never stops. `displacement` is in
+    // world metres, `pixelsPerMetre` is Renderer3D::GetViewPixelsPerMetre(): 0
+    // for an orthographic view, in which no distance makes a plant smaller.
+    inline f32 ComputeFoliageWindReach(f32 displacement, f32 pixelsPerMetre)
     {
         if (!std::isfinite(displacement) || !std::isfinite(pixelsPerMetre) || pixelsPerMetre <= 0.0f)
-            return {};
+            return 0.0f;
         // Never 0: a layer that does not move at all stops everywhere.
-        const f32 end = std::max(displacement * pixelsPerMetre / kFoliageWindInvisiblePixels, 1e-3f);
-        return { 0.75f * end, end };
+        return std::max(displacement * pixelsPerMetre / kFoliageWindInvisiblePixels, 1e-3f);
     }
 
     inline f32 FoliageImpostorBoundsRadius(f32 cardRadius)

@@ -20,7 +20,7 @@ namespace OloEngine::Tests
         OLO_ENSURE_GPU_OR_SKIP();
         GLStateGuard guard("FoliageWindShader", GLStateGuard::Policy::Restore);
         FramebufferSpecification spec;
-        spec.Width = 13;
+        spec.Width = 16;
         spec.Height = 1;
         spec.Attachments = { FramebufferTextureFormat::RGBA16F };
         auto framebuffer = Framebuffer::Create(spec);
@@ -28,7 +28,7 @@ namespace OloEngine::Tests
         ASSERT_TRUE(shader);
         ASSERT_TRUE(shader->IsReady());
         framebuffer->Bind();
-        glViewport(0, 0, 13, 1);
+        glViewport(0, 0, 16, 1);
         glDisable(GL_DEPTH_TEST);
         glDisable(GL_BLEND);
         glDisable(GL_CULL_FACE);
@@ -38,8 +38,8 @@ namespace OloEngine::Tests
         glFinish();
         framebuffer->Unbind();
         std::vector<f32> pixels;
-        ReadbackRgbaFloat(framebuffer->GetColorAttachmentHandle(0), 13, 1, pixels);
-        ASSERT_EQ(pixels.size(), 52u);
+        ReadbackRgbaFloat(framebuffer->GetColorAttachmentHandle(0), 16, 1, pixels);
+        ASSERT_EQ(pixels.size(), 64u);
         const auto magnitude = [&pixels](sizet column)
         { return glm::length(glm::vec3(pixels[column * 4], pixels[column * 4 + 1], pixels[column * 4 + 2])); };
         EXPECT_LT(magnitude(10), 1e-5f) << "previous wind sampled the current placement";
@@ -64,6 +64,11 @@ namespace OloEngine::Tests
         EXPECT_LT(magnitude(11), 1e-5f) << "a plant past the wind's reach moved, or its normal did";
         ASSERT_GT(pixels[12 * 4 + 3], 0.1f);
         EXPECT_LT(magnitude(12), 2e-3f) << "the wind does not fade out before it stops";
+        for (const sizet column : { 13u, 14u, 15u })
+            ASSERT_GT(pixels[column * 4 + 3], 0.1f) << column;
+        EXPECT_LT(magnitude(13), 1e-5f) << "the velocity lost the sway of a plant the camera left";
+        EXPECT_LT(magnitude(14), 1e-5f) << "a zoom gave a still plant a past sway";
+        EXPECT_LT(magnitude(15), 1e-5f) << "the fade made a velocity without a wind history";
     }
 
     namespace

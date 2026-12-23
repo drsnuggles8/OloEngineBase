@@ -27,7 +27,7 @@ layout(std140, binding = 12) uniform FoliageParams
     vec4 u_LeafIds;
     vec4 u_WindWeights; // stiffness, branch, leaf, displacement debug
     vec4 u_WindDirection; // unit direction, speed
-    vec4 u_WindGust; // strength, frequency, then where the wind starts and finishes fading out (m from the main eye; 0 = never)
+    vec4 u_WindGust; // strength, frequency, then where the wind ended last frame and ends now (m from that frame's main eye; 0 = nowhere)
     vec4 u_WindFlags; // absolute render origin, field enabled
     vec4 u_PrevMeshViewPos;
     // LOD transition + coverage-preserving density (issue #1237).

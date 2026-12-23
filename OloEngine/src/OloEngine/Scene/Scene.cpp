@@ -4412,7 +4412,9 @@ namespace OloEngine
         // spending last frame's allocation, which is invisible in every test.
         ScheduleAnimalPopulationForFrame(ts);
 
+        // After the origin rebase in there, before the first tick.
         UpdateStreaming();
+        BeginDisplayedFrame(PrimaryCameraPosition());
 
         // Advance the gameplay simulation by exactly `ts`. This single-step
         // contract is relied on by the Functional-test harness, the headless
@@ -4487,7 +4489,9 @@ namespace OloEngine
         // one of these.
         ScheduleAnimalPopulationForFrame(frameTs);
 
+        // After the origin rebase in there, before the first tick.
         UpdateStreaming();
+        BeginDisplayedFrame(PrimaryCameraPosition());
 
         // Sanitize the incoming frame delta before it ever reaches the
         // accumulator. A non-finite (NaN/Inf) or negative value must not get in:
@@ -4668,6 +4672,63 @@ namespace OloEngine
         return glm::mat4(1.0f);
     }
 
+    glm::vec3 Scene::PrimaryCameraPosition() const
+    {
+        const Entity camera = GetPrimaryCameraEntity();
+        return camera ? glm::vec3(GetWorldTransform(static_cast<entt::entity>(camera))[3]) : glm::vec3(0.0f);
+    }
+
+    void Scene::BeginDisplayedFrame(const glm::vec3& eye)
+    {
+        if (m_RenderingEnabled && m_Is3DModeEnabled && Renderer3D::HasInitialized())
+            StepDisplayedInstant(eye);
+    }
+
+    void Scene::StepDisplayedInstant(const glm::vec3& eye)
+    {
+        Renderer3D::CountSceneAdvance(Renderer3D::SceneAdvanceStep::SceneClock);
+        // Time::GetTime() is the WALL clock and keeps running while the scene
+        // is paused, so a paused scene still had drifting Gerstner waves and
+        // swaying foliage (found play-testing #943). Accumulate a scene clock
+        // that simply does not advance while paused.
+        //
+        // Seeded FROM the wall clock rather than from 0 on purpose: the golden
+        // evidence tests pin determinism with Time::SetMockTime(kCaptureTime),
+        // and under a frozen mock clock every per-frame delta here is 0 — so
+        // the value stays at the seed and those captures render the exact wave
+        // phase they always did. Starting at 0 would have silently rephased
+        // every water golden.
+        //
+        // The delta is clamped because a stop/start, an asset load or a stalled
+        // editor frame would otherwise hand the surface the whole gap at once
+        // and jump the wave phase visibly.
+        const f32 wallNow = Time::GetTime();
+        if (m_AnimationClockWall < 0.0f)
+        {
+            m_AnimationClock = wallNow;
+        }
+        else if (!m_IsPaused)
+        {
+            m_AnimationClock += std::clamp(wallNow - m_AnimationClockWall, 0.0f, 0.1f);
+        }
+        m_AnimationClockWall = wallNow;
+        m_FramePrevAnimationTime = (m_LastAnimationTime < 0.0f) ? m_AnimationClock : m_LastAnimationTime;
+        m_DisplayedInstantStepped = true;
+
+        // One wind for the whole frame. The settings have two copies: scripts,
+        // the weather and a loaded save edit the scene's, the editor's panel the
+        // renderer's. An edited scene copy goes to the renderer, and whatever the
+        // renderer then holds is what every reader of the frame takes.
+        auto& drawn = Renderer3D::GetWindSettings();
+        if (m_WindSettings != m_PublishedWindSettings)
+        {
+            drawn = m_WindSettings;
+            m_PublishedWindSettings = m_WindSettings;
+        }
+        Renderer3D::PublishWind(eye, m_AnimationClock, m_FramePrevAnimationTime);
+        m_FrameWind = WindField::From(drawn, m_AnimationClock);
+    }
+
     void Scene::UpdateStreaming()
     {
         // Refresh LocalizedTextComponent → TextComponent.TextString if the
@@ -4681,13 +4742,8 @@ namespace OloEngine
         // is unchanged. GetWorldTransform falls back to the local transform when
         // the propagation pass hasn't run yet (first frame), matching the prior
         // behaviour. Missing camera → (0,0,0), same as before.
-        glm::vec3 cameraWorldPos{ 0.0f };
-        bool haveCamera = false;
-        if (auto cam = GetPrimaryCameraEntity(); cam)
-        {
-            cameraWorldPos = glm::vec3(GetWorldTransform(static_cast<entt::entity>(cam))[3]);
-            haveCamera = true;
-        }
+        glm::vec3 cameraWorldPos = PrimaryCameraPosition();
+        const bool haveCamera = static_cast<bool>(GetPrimaryCameraEntity());
 
         // Floating-origin rebase (issue #429): before streaming, keep stored f32
         // world coordinates small by shifting the whole world back toward origin
@@ -4701,10 +4757,7 @@ namespace OloEngine
             MaybeRebaseOrigin(cameraWorldPos);
             // A rebase shifts the camera too (and re-propagates world matrices),
             // so re-read its world position for the streamer below.
-            if (auto cam = GetPrimaryCameraEntity(); cam)
-            {
-                cameraWorldPos = glm::vec3(GetWorldTransform(static_cast<entt::entity>(cam))[3]);
-            }
+            cameraWorldPos = PrimaryCameraPosition();
         }
 
         // Scene streaming update (runs even when paused to finish pending loads).
@@ -8056,7 +8109,7 @@ namespace OloEngine
             // reported zero velocity, and the foliage ray-tracing plan read a
             // clock that never moved (#1354). Nothing needs it: the animation
             // clock advances only on rendered frames and by at most 0.1 s per
-            // frame (ProcessScene3DSharedLogic), so the step a resumed frame
+            // frame (StepDisplayedInstant), so the step a resumed frame
             // sees is bounded already.
         }
 
@@ -8219,6 +8272,8 @@ namespace OloEngine
         // spending last frame's allocation, which is invisible in every test.
         ScheduleAnimalPopulationForFrame(ts);
 
+        BeginDisplayedFrame(camera.GetPosition());
+
         const bool stepped = !m_IsPaused || m_StepFrames-- > 0;
         if (stepped)
         {
@@ -8285,7 +8340,7 @@ namespace OloEngine
             // reported zero velocity, and the foliage ray-tracing plan read a
             // clock that never moved (#1354). Nothing needs it: the animation
             // clock advances only on rendered frames and by at most 0.1 s per
-            // frame (ProcessScene3DSharedLogic), so the step a resumed frame
+            // frame (StepDisplayedInstant), so the step a resumed frame
             // sees is bounded already.
         }
     }
@@ -8337,6 +8392,10 @@ namespace OloEngine
             ++m_StreamingFrameCounter;
             m_SceneStreamer->Update(camera.GetPosition(), m_StreamingFrameCounter);
         }
+
+        // After the weather preview above has set the wind, before the first
+        // emitter blows in it.
+        BeginDisplayedFrame(camera.GetPosition());
 
         // Update particle systems so they preview in the editor
         {
@@ -8528,7 +8587,7 @@ namespace OloEngine
             // reported zero velocity, and the foliage ray-tracing plan read a
             // clock that never moved (#1354). Nothing needs it: the animation
             // clock advances only on rendered frames and by at most 0.1 s per
-            // frame (ProcessScene3DSharedLogic), so the step a resumed frame
+            // frame (StepDisplayedInstant), so the step a resumed frame
             // sees is bounded already.
         }
     }
@@ -16037,21 +16096,7 @@ namespace OloEngine
             // Track previous-frame animation time so water/foliage/wind shaders can
             // reproject their on-surface displacement (Gerstner waves, wind sway) for
             // accurate per-fragment velocity output.
-            // Time::GetTime() is the WALL clock and keeps running while the scene
-            // is paused, so a paused scene still had drifting Gerstner waves and
-            // swaying foliage (found play-testing #943). Accumulate a scene clock
-            // that simply does not advance while paused.
-            //
-            // Seeded FROM the wall clock rather than from 0 on purpose: the golden
-            // evidence tests pin determinism with Time::SetMockTime(kCaptureTime),
-            // and under a frozen mock clock every per-frame delta here is 0 — so
-            // the value stays at the seed and those captures render the exact wave
-            // phase they always did. Starting at 0 would have silently rephased
-            // every water golden.
-            //
-            // The delta is clamped because a stop/start, an asset load or a stalled
-            // editor frame would otherwise hand the surface the whole gap at once
-            // and jump the wave phase visibly.
+            // The clock itself: StepDisplayedInstant.
             //
             // The clock steps once per physical frame, in its primary view (ADR
             // 0026). A later view of the frame draws the same instant and
@@ -16062,25 +16107,17 @@ namespace OloEngine
             const bool advancesWorld = Renderer3D::IsPrimaryViewFrame() || m_AnimationClockWall < 0.0f;
             if (advancesWorld)
             {
-                Renderer3D::CountSceneAdvance(Renderer3D::SceneAdvanceStep::SceneClock);
-                const f32 wallNow = Time::GetTime();
-                if (m_AnimationClockWall < 0.0f)
-                {
-                    m_AnimationClock = wallNow;
-                }
-                else if (!m_IsPaused)
-                {
-                    m_AnimationClock += std::clamp(wallNow - m_AnimationClockWall, 0.0f, 0.1f);
-                }
-                m_AnimationClockWall = wallNow;
-                m_FramePrevAnimationTime = (m_LastAnimationTime < 0.0f) ? m_AnimationClock : m_LastAnimationTime;
+                // Normally the update that asked for this frame has stepped the
+                // instant (BeginDisplayedFrame). A render without an update, a
+                // probe capture for one, steps its own.
+                if (!m_DisplayedInstantStepped)
+                    StepDisplayedInstant(cameraPosition);
+                m_DisplayedInstantStepped = false;
                 m_LastAnimationTime = m_AnimationClock;
             }
 
             const f32 animationTime = m_AnimationClock;
             const f32 prevAnimationTime = m_FramePrevAnimationTime;
-            // The wind blows on the same clock everywhere (issue #2094).
-            Renderer3D::SetWindClock(animationTime, prevAnimationTime);
 
             // ── Foliage interaction field (issue #1238) ──
             //

@@ -55,15 +55,18 @@ vec3 foliageWindOffset(vec3 vertex, vec3 root, vec2 localRootXZ, float phase, fl
     return trunk;
 }
 
-// How much of the wind a plant at `pivotRelative` (render-relative) still takes:
-// 1 near the main eye, 0 where the largest sway is below half a pixel
-// (FoliageWindReach in FoliageWind.h). At 0 no wind is evaluated at all. One
-// factor for both endpoints: the velocity is the wind's motion, not the fade's.
-float foliageWindFade(vec3 pivotRelative)
+// The sway fades out from this fraction of the reach on, so nothing is seen to stop.
+const float FOLIAGE_WIND_FADE_START = 0.75;
+
+// How much of the wind a plant at `pivotRelative` still takes, seen from `eye`
+// (both render-relative): 1 near the eye, 0 from `end` metres on, where the
+// largest sway is below half a pixel (ComputeFoliageWindReach in FoliageWind.h).
+// At 0 no wind is evaluated at all.
+float foliageWindFade(vec3 pivotRelative, vec3 eye, float end)
 {
-    if (u_WindGust.w <= 0.0)
+    if (end <= 0.0)
         return 1.0;
-    return 1.0 - smoothstep(u_WindGust.z, u_WindGust.w, distance(pivotRelative, u_MeshViewPos.xyz));
+    return 1.0 - smoothstep(FOLIAGE_WIND_FADE_START * end, end, distance(pivotRelative, eye));
 }
 
 struct FoliageDeformation
@@ -80,19 +83,25 @@ FoliageDeformation foliageDeform(vec3 rest, vec3 vertex, vec3 pivot, float phase
 {
     vec3 pivotRelative = (model * vec4(pivot, 1.0)).xyz;
     vec3 root = pivotRelative + u_WindFlags.xyz;
-    vec3 prevRoot = (prevModel * vec4(previousPivot, 1.0)).xyz + u_WindFlags.xyz;
+    vec3 prevPivotRelative = (prevModel * vec4(previousPivot, 1.0)).xyz;
+    vec3 prevRoot = prevPivotRelative + u_WindFlags.xyz;
     FoliageDeformation result;
     float currentTime = u_Time;
     float previousTime = u_PrevTime;
     if (u_WindHistoryValid <= 0.5 || abs(u_Time - u_PrevTime) < 1e-6) previousTime = currentTime;
     result.Current = rest + foliageInteractionOffset(vertex, root, 0);
     result.Previous = rest + foliageInteractionOffset(vertex, prevRoot, 1);
-    float windFade = foliageWindFade(pivotRelative);
+    // Each endpoint fades as its own frame drew it: a plant the camera has just
+    // left behind swayed last frame. Without a wind history the previous endpoint
+    // takes this frame's wind, and with it this frame's fade.
+    float windFade = foliageWindFade(pivotRelative, u_MeshViewPos.xyz, u_WindGust.w);
+    float prevWindFade = u_WindHistoryValid > 0.5
+                             ? foliageWindFade(prevPivotRelative, u_PrevMeshViewPos.xyz, u_WindGust.z)
+                             : windFade;
     if (windFade > 0.0)
-    {
         result.Current += windFade * foliageWindOffset(vertex, root, pivot.xz, phase, currentTime);
-        result.Previous += windFade * foliageWindOffset(vertex, prevRoot, previousPivot.xz, phase, previousTime);
-    }
+    if (prevWindFade > 0.0)
+        result.Previous += prevWindFade * foliageWindOffset(vertex, prevRoot, previousPivot.xz, phase, previousTime);
     return result;
 }
 
@@ -117,7 +126,7 @@ vec3 foliageWindNormal(vec3 normal, vec3 vertex, vec3 pivot, float phase,
     // required to opt into hierarchical wind first.
     bool interacting = u_InteractionParams.x >= 0.5 && u_InteractionParams.y > 0.0;
     vec3 pivotRelative = (model * vec4(pivot, 1.0)).xyz;
-    float windFade = foliageWindFade(pivotRelative);
+    float windFade = foliageWindFade(pivotRelative, u_MeshViewPos.xyz, u_WindGust.w);
     if ((dot(u_WindWeights.xyz, vec3(1.0)) <= 0.0 || windFade <= 0.0) && !interacting)
         return normalize(restJacobian * normal);
     vec3 root = pivotRelative + u_WindFlags.xyz;

@@ -762,7 +762,7 @@ namespace OloEngine
             glm::vec4 LeafIds{ 7.0f, 0.0f, 1.0f, 0.0f };
             glm::vec4 WindWeights{ 0.0f };
             glm::vec4 WindDirection{ 0.0f };
-            glm::vec4 WindGust{ 0.0f };        // xy = gust strength, frequency; z, w = where the wind starts and finishes fading out (m from the main eye; w 0 = never), see FoliageWindReach
+            glm::vec4 WindGust{ 0.0f };        // xy = gust strength, frequency; z, w = where the wind ended last frame and ends now (m from that frame's main eye; 0 = nowhere), see ComputeFoliageWindReach
             glm::vec4 WindFlags{ 0.0f };       // xyz=absolute render origin, w=enabled
             glm::vec4 PrevMeshViewPos{ 0.0f }; // previous main eye, relative to this frame origin
 
