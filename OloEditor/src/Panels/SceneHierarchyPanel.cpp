@@ -6742,6 +6742,8 @@ namespace OloEngine
                         ImGui::SetItemTooltip("Repeats of the layer textures across the whole tile.");
                         ImGui::DragFloat("Blend Sharpness", &layer.HeightBlendSharpness, 0.1f, 0.1f, 32.0f);
                         ImGui::DragFloat("Triplanar Sharpness", &layer.TriplanarSharpness, 0.1f, 1.0f, 32.0f);
+                        ImGui::DragFloat("Ledge Height", &layer.LedgeHeight, 0.1f, 0.0f, 60.0f, "%.1f m", ImGuiSliderFlags_AlwaysClamp);
+                        ImGui::SetItemTooltip("Rock only: metres between horizontal ledges. 0 = none. The tallest layer's height counts for all.");
                         // These three are baked into the layer arrays, so an edit takes a
                         // rebuild; on release, because a rebuild decodes every layer's files.
                         ImGui::ColorEdit3("Base Color", &layer.BaseColor.x);

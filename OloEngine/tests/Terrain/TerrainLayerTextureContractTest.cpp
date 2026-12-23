@@ -322,6 +322,14 @@ namespace OloEngine::Tests
         EXPECT_FLOAT_EQ(noMacro.x, 0.0f);
 
         const glm::vec4 twoScale = PackLayerScale(true);
+        // The ledges ride the free lane whether or not the two scales do.
+        const f32 ledges = PackLedges(0b10000010u, 8.0f);
+        EXPECT_FLOAT_EQ(std::floor(ledges), 130.0f);
+        EXPECT_NEAR((ledges - std::floor(ledges)) * kMaxLedgeHeight, 8.0f, 0.01f);
+        EXPECT_FLOAT_EQ(PackLayerScale(false, ledges).w, ledges);
+        EXPECT_FLOAT_EQ(PackLayerScale(true, ledges).w, ledges);
+        EXPECT_FLOAT_EQ(PackLedges(0u, 8.0f), 0.0f);
+        EXPECT_FLOAT_EQ(PackLedges(2u, 0.0f), 0.0f);
         EXPECT_FLOAT_EQ(twoScale.x, kFarTilingRatio);
         EXPECT_FLOAT_EQ(twoScale.y, kNearDistance);
         EXPECT_FLOAT_EQ(twoScale.z, kFarDistance);
@@ -396,6 +404,7 @@ namespace OloEngine::Tests
             rock.ARMPath = "Assets/Terrain/Test/Rock_ARM.png";
             rock.TilingScale = 175.0f;
             rock.BaseColor = glm::vec3(0.21f, 0.2f, 0.19f);
+            rock.LedgeHeight = 7.5f;
             terrain.m_Material->AddLayer(rock);
             TerrainLayer turf;
             turf.Name = "Turf";
@@ -423,6 +432,8 @@ namespace OloEngine::Tests
         EXPECT_EQ(material.GetLayer(0).ARMPath.ToStdString(), "Assets/Terrain/Test/Rock_ARM.png");
         EXPECT_FLOAT_EQ(material.GetLayer(0).TilingScale, 175.0f);
         EXPECT_FLOAT_EQ(material.GetLayer(0).BaseColor.g, 0.2f);
+        EXPECT_FLOAT_EQ(material.GetLayer(0).LedgeHeight, 7.5f);
+        EXPECT_FLOAT_EQ(material.GetLayer(1).LedgeHeight, 0.0f);
         EXPECT_FLOAT_EQ(material.GetLayer(1).TilingScale, 120.0f);
 
         // Saved again, the text is the same: nothing is dropped or defaulted on

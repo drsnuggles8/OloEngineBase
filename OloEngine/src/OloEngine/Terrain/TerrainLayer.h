@@ -21,6 +21,11 @@ namespace OloEngine
         f32 HeightBlendSharpness = 4.0f; // Sharpness of height-based blending at transitions
         f32 TriplanarSharpness = 8.0f;   // Sharpness of triplanar projection (higher = sharper)
 
+        // Metres between the ledges of a rock layer, 0 = none: level beds broken into blocks,
+        // the same rock at every distance. Shaded by oloTerrainApplyLedges and, on a tessellated
+        // terrain, cut into the surface by oloTerrainLedgeOffset.
+        f32 LedgeHeight = 0.0f;
+
         // LINEAR. Multiplies the albedo texture, as a mesh material's base colour
         // does; with no texture it is the layer's colour. White changes nothing.
         glm::vec3 BaseColor = glm::vec3(1.0f);
@@ -43,6 +48,7 @@ namespace OloEngine
                                       TIsTriviallyRelocatable<decltype(TerrainLayer::TilingScale)>::Value &&
                                       TIsTriviallyRelocatable<decltype(TerrainLayer::HeightBlendSharpness)>::Value &&
                                       TIsTriviallyRelocatable<decltype(TerrainLayer::TriplanarSharpness)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(TerrainLayer::LedgeHeight)>::Value &&
                                       TIsTriviallyRelocatable<decltype(TerrainLayer::BaseColor)>::Value &&
                                       TIsTriviallyRelocatable<decltype(TerrainLayer::Roughness)>::Value &&
                                       TIsTriviallyRelocatable<decltype(TerrainLayer::Metallic)>::Value &&

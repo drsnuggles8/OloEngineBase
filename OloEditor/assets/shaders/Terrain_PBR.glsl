@@ -102,6 +102,14 @@ float calcTessLevel(vec3 p0, vec3 p1)
 }
 
 #include "include/TerrainGridMorph.glsl"
+#include "include/BindlessHeap.glsl"
+#ifdef OLO_BINDLESS
+#define u_TerrainHeightmap OLO_HEAP_TEX_2D(23) // TEX_TERRAIN_HEIGHTMAP
+#else
+layout(binding = 23) uniform sampler2D u_TerrainHeightmap;
+#endif
+#define OLO_TERRAIN_LEDGE_GEOMETRY
+#include "include/TerrainLedgeShape.glsl"
 
 void main()
 {
@@ -124,6 +132,11 @@ void main()
                 gl_TessLevelOuter[1] = oloTerrainRimSegments(v_TexCoord[2], v_TexCoord[0], u_HeightmapResolution);
                 gl_TessLevelOuter[2] = oloTerrainRimSegments(v_TexCoord[0], v_TexCoord[1], u_HeightmapResolution);
             }
+            // Rock is cut finer than the height map (include/TerrainLedgeShape.glsl).
+            gl_TessLevelOuter[0] = max(gl_TessLevelOuter[0], oloTerrainLedgeSegments(v_TexCoord[1], v_TexCoord[2]));
+            gl_TessLevelOuter[1] = max(gl_TessLevelOuter[1], oloTerrainLedgeSegments(v_TexCoord[2], v_TexCoord[0]));
+            gl_TessLevelOuter[2] = max(gl_TessLevelOuter[2], oloTerrainLedgeSegments(v_TexCoord[0], v_TexCoord[1]));
+            gl_TessLevelInner[0] = max(gl_TessLevelInner[0], max(gl_TessLevelOuter[0], max(gl_TessLevelOuter[1], gl_TessLevelOuter[2])));
         }
         else
         {
@@ -173,6 +186,8 @@ layout(binding = 30) uniform sampler2D u_SnowDepthMap;
 
 #include "include/TerrainHeightSampling.glsl"
 #include "include/TerrainDisplacedHeight.glsl"
+#define OLO_TERRAIN_LEDGE_GEOMETRY
+#include "include/TerrainLedgeShape.glsl"
 
 // Snow Accumulation UBO (binding 16)
 layout(std140, binding = 16) uniform SnowAccumulationParams {
@@ -212,6 +227,7 @@ layout(location = 6) flat out vec4 v_BrushParams;
 layout(location = 7) flat out vec3 v_NormalMatrixX;
 layout(location = 8) flat out vec3 v_NormalMatrixY;
 layout(location = 9) flat out vec3 v_NormalMatrixZ;
+layout(location = 10) out vec3 v_LedgeOffset; // how far a rock ledge moved this point (include/TerrainLedgeShape.glsl)
 
 vec3 interpolate3(vec3 a, vec3 b, vec3 c)
 {
@@ -278,6 +294,8 @@ void main()
     nrm = normalize(mix(nrm, meshNormal, abs(morphFactor)));
 
     vec4 worldPos = instances[0].Transform * vec4(pos, 1.0);
+    v_LedgeOffset = morphFactor < 0.0 ? vec3(0.0) : oloTerrainLedgeOffset(uv, worldPos.xyz + u_RenderOrigin);
+    worldPos.xyz += v_LedgeOffset;
     v_WorldPos = worldPos.xyz;
     v_Normal = mat3(instances[0].Normal) * nrm;
     v_NormalMatrixX = instances[0].Normal[0].xyz;
@@ -439,6 +457,7 @@ layout(location = 6) flat in vec4 v_BrushParams;
 layout(location = 7) flat in vec3 v_NormalMatrixX;
 layout(location = 8) flat in vec3 v_NormalMatrixY;
 layout(location = 9) flat in vec3 v_NormalMatrixZ;
+layout(location = 10) in vec3 v_LedgeOffset;
 
 // Virtual texturing writes feedback, which turns the hardware's early depth test
 // off: ground behind a hill or a tree would be shaded in full, then thrown away.
@@ -476,6 +495,7 @@ vec2 octEncode(vec3 n)
 #include "include/TerrainLayerBlend.glsl"
 #include "include/TerrainVirtualTexture.glsl"
 #include "include/TerrainLayerSampling.glsl"
+#include "include/TerrainLedges.glsl"
 #include "include/TerrainPixelNormal.glsl"
 
 // =============================================================================
@@ -574,6 +594,8 @@ void main()
     if (useSplatmap)
     {
         N = normalize(oloTerrainTangentFrame(N) * normalMap);
+        oloTerrainApplyLedges(layerCoords, worldPosAbs - v_LedgeOffset, max(length(positionDx), length(positionDy)), geometricN, layerCount,
+                              albedo, N, ao);
     }
 
     // The macro map (issue #1721): after the layer blend or the virtual-texture

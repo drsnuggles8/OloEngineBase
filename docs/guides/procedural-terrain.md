@@ -351,6 +351,24 @@ C#); each picks a fresh seed on start and regenerates on the **R** key.
   the failure modes are in
   [terrain-virtual-texturing.md](../agent-rules/terrain-virtual-texturing.md).
 
+### Ledges on rock
+
+`TerrainLayer::LedgeHeight` (metres, 0 = off) gives a rock layer the form of a cliff: level beds broken into
+blocks, with gaps, and turf from the neighbouring layer on some ledges. A tiled photograph alone reads as
+wallpaper near by and as smears far off. The pattern is cut out of a solid (`include/TerrainLedges.glsl`), so
+no projection stretches it and the same ledge stands there from every distance.
+
+- One height serves all ledged layers of a terrain, the tallest one set.
+- On rock steeper than about 30 degrees the beds are also in the surface: the control stages cut the mesh
+  finer there, down to 0.055 ledge heights, and the evaluation stages shift it level
+  (`include/TerrainLedgeShape.glsl`). The outline breaks up and ledges cast shadows. It needs
+  `TessellationEnabled` and a splat map; recipe terrains (`ContinuousLod`) keep the smooth surface. Every pass that draws the terrain must apply the same shift, or shadows and depth
+  part from the picture.
+- Collision, picking and planting use the height map, without the shift.
+- A ledged layer takes no part in the enlarged far detail (`oloTerrainApplyFarDetail`).
+- If a new layer field seems to do nothing, an older build may have written the scene's `.scenebin` sidecar
+  after the edit. Save the scene again or delete the sidecar.
+
 ### Ground cover around the camera
 
 `FoliageLayer::CoverRadius` (metres, 0 = off) turns a layer into ground cover: it grows only within

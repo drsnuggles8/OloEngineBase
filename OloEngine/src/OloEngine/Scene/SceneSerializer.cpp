@@ -1550,6 +1550,8 @@ namespace OloEngine
                 layer.TilingScale = layerNode["TilingScale"].as<f32>(layer.TilingScale);
                 layer.HeightBlendSharpness = layerNode["HeightBlendSharpness"].as<f32>(layer.HeightBlendSharpness);
                 layer.TriplanarSharpness = layerNode["TriplanarSharpness"].as<f32>(layer.TriplanarSharpness);
+                if (const f32 ledges = layerNode["LedgeHeight"].as<f32>(layer.LedgeHeight); std::isfinite(ledges))
+                    layer.LedgeHeight = std::clamp(ledges, 0.0f, 60.0f);
                 layer.BaseColor = layerNode["BaseColor"].as<glm::vec3>(layer.BaseColor);
                 layer.Roughness = layerNode["Roughness"].as<f32>(layer.Roughness);
                 layer.Metallic = layerNode["Metallic"].as<f32>(layer.Metallic);
@@ -5719,6 +5721,7 @@ namespace OloEngine
                     out << YAML::Key << "TilingScale" << YAML::Value << layer.TilingScale;
                     out << YAML::Key << "HeightBlendSharpness" << YAML::Value << layer.HeightBlendSharpness;
                     out << YAML::Key << "TriplanarSharpness" << YAML::Value << layer.TriplanarSharpness;
+                    out << YAML::Key << "LedgeHeight" << YAML::Value << layer.LedgeHeight;
                     out << YAML::Key << "BaseColor" << YAML::Value << layer.BaseColor;
                     out << YAML::Key << "Roughness" << YAML::Value << layer.Roughness;
                     out << YAML::Key << "Metallic" << YAML::Value << layer.Metallic;

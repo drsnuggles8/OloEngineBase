@@ -24,6 +24,8 @@
 #ifndef OLO_TERRAIN_LAYER_SAMPLING_GLSL
 #define OLO_TERRAIN_LAYER_SAMPLING_GLSL
 
+#include "TerrainValueNoise.glsl"
+
 // The three projections' coordinates (oloTerrainProjection) and their
 // screen-space gradients.
 //
@@ -274,6 +276,7 @@ void oloTerrainApplyFarDetail(OloTerrainLayerCoords c, vec3 worldNormal, float v
     bool triplanar = oloTerrainUseTriplanar(worldNormal);
     mat3 tbn = oloTerrainTangentFrame(worldNormal);
     float total = dot(splat0, vec4(1.0)) + dot(splat1, vec4(1.0));
+    int ledged = int(floor(u_TerrainLayerScale.w)); // rock that has its own form (TerrainLedges.glsl)
     if (total <= 0.0)
         return;
     vec3 tint = vec3(0.0);
@@ -290,7 +293,8 @@ void oloTerrainApplyFarDetail(OloTerrainLayerCoords c, vec3 worldNormal, float v
         vec2 layerLean = vec2(0.0);
         for (int s = 0; s < 2; ++s)
         {
-            if (shares[s] <= 0.0)
+            // Enlarged, the photograph of a rock face is a smear beside real ledges.
+            if (shares[s] <= 0.0 || (ledged & (1 << i)) != 0)
                 continue;
             float scale = tiling * ratios[s];
             vec3 colour = oloTerrainSampleLayer(u_TerrainAlbedoArray, i, c, w, triplanar, scale, scale, 0.0).rgb;
@@ -305,16 +309,6 @@ void oloTerrainApplyFarDetail(OloTerrainLayerCoords c, vec3 worldNormal, float v
         return;
     albedo *= tint / used;
     normalMap = normalize(vec3(normalMap.xy + 0.9 * lean / used, max(normalMap.z, 0.2)));
-}
-
-float oloTerrainValueNoise(vec2 p)
-{
-    vec2 cell = floor(p);
-    vec2 t = fract(p);
-    t = t * t * (3.0 - 2.0 * t);
-    vec4 corner = vec4(cell.x + 57.0 * cell.y) + vec4(0.0, 1.0, 57.0, 58.0);
-    corner = fract(sin(mod(corner, 6283.1853)) * 4375.8545);
-    return mix(mix(corner.x, corner.y, t.x), mix(corner.z, corner.w, t.x), t.y);
 }
 
 // The macro map, applied to the surface the layer blend or the virtual-texture

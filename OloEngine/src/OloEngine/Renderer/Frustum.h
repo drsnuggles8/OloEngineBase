@@ -68,6 +68,13 @@ namespace OloEngine
         [[nodiscard]] bool IsBoxVisible(const glm::vec3& min, const glm::vec3& max) const;
         [[nodiscard]] bool IsBoundingBoxVisible(const BoundingBox& box) const;
 
+        // Moves every plane out by `metres`, for geometry that can leave its bounds that far.
+        void Expand(f32 metres)
+        {
+            for (Plane& plane : m_Planes)
+                plane.Distance += metres;
+        }
+
         [[nodiscard]] const Plane& GetPlane(Planes plane) const
         {
             return m_Planes[static_cast<sizet>(std::to_underlying(plane))];

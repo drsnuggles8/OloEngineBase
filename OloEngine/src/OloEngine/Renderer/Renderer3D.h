@@ -1852,7 +1852,8 @@ namespace OloEngine
         static void AddTerrainShadowCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 patchVertexCount,
                                            const glm::mat4& transform, RHI::ResourceHandle heightmapTextureID,
                                            const ShaderBindingLayout::TerrainUBO& terrainUBO,
-                                           const ShadowCasterFootprint& footprint = {});
+                                           const ShadowCasterFootprint& footprint = {},
+                                           RHI::ResourceHandle splatmapTextureID = {}, RHI::ResourceHandle splatmap1TextureID = {});
         // Terrain casters the last rendered frame's shadow pass was handed
         // (ShadowRenderPass::GetTerrainCasterCountLastFrame); 0 with no pass.
         [[nodiscard]] static u32 GetTerrainShadowCasterCountLastFrame();
