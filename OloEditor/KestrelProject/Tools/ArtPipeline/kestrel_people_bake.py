@@ -362,8 +362,13 @@ def bake(light: dict, fine: tuple, reach: float, own: np.ndarray, size: int, to_
     starts, ends = pos + nor * reach, -nor
     for i, (s, d) in enumerate(zip(starts.tolist(), ends.tolist())):
         q, _, f, _ = tree.ray_cast(s, d, 2.2 * reach)
-        if f is None or float(fn[ft[f]].sum(0) @ nor[i]) < 0:
-            q, _, f, _ = tree.find_nearest(pos[i])
+        if f is None or float(fn[ft[f]].sum(0) @ nor[i]) < 0.35:
+            # Nothing there, or a fold seen edge-on: of the cloth close by, take what faces the same way.
+            near = [(d + 0.05 * (1 - float(fn[ft[g]].mean(0) @ nor[i])), g, p) for p, _, g, d in tree.find_nearest_range(pos[i], 0.6 * reach)]
+            if near:
+                _, f, q = min(near, key=lambda k: k[0])
+            else:
+                q, _, f, _ = tree.find_nearest(pos[i])
         hit[i], where[i] = f, q
     tri = ft[hit]
     k = barycentric(where, fp, tri)
@@ -463,7 +468,11 @@ def shaded(tx: Texels, height: np.ndarray | None = None, bend: float = 1.0) -> n
     if height is not None:
         du, dv = slope(tx, height)
         x, y = x - du, y - dv
-    out = np.stack([x, y, np.ones_like(x)], 1)
+    # Where the fine cloth doubles back under itself its normal says nothing about the surface that is drawn: no relief
+    # leans further than about 55 degrees, or it would go black in the light.
+    steep = np.hypot(x, y)
+    calm = np.minimum(1.0, 1.45 / np.maximum(steep, 1e-9))
+    out = np.stack([x * calm, y * calm, np.ones_like(x)], 1)
     return out / np.linalg.norm(out, axis=1, keepdims=True)
 
 

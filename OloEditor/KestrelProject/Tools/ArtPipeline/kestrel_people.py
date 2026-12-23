@@ -35,7 +35,7 @@ CELLS = {
     "hickory": (4, 4, 40, 508), "red": (44, 4, 80, 508), "blue": (84, 4, 120, 508), "honey": (124, 4, 160, 508),
     "base": (164, 4, 186, 508), "bamboo": (190, 4, 202, 508),
     "steel": (207, 4, 231, 28), "spring": (207, 32, 231, 56), "strap": (207, 60, 231, 116), "plate": (207, 120, 231, 144), "grip": (207, 148, 231, 196),
-    "cane": (207, 200, 231, 240), "glass": (207, 244, 231, 268), "rim": (207, 272, 231, 296), "pad": (207, 300, 231, 324), "elastic": (207, 328, 231, 392),
+    "cane": (207, 200, 231, 240), "glass": (207, 244, 231, 268), "rim": (207, 272, 231, 296), "pad": (207, 300, 231, 324), "elastic": (207, 328, 231, 392), "cord": (207, 396, 219, 460), "horn": (207, 464, 231, 488),
 }
 GEAR_SPACE = (235, 2, 510, 510)
 
@@ -500,5 +500,6 @@ def clips():
     """The skier's clips as a buffer, the same for every body."""
     import build_skier as rig
 
-    made = [(c.name, c.seconds, c.cycle, lambda t, c=c: rig.skier_pose(rig.clip_style(c.name, t / c.seconds))) for c in rig.CLIPS]
+    # A clip may name its own rate of keys.
+    made = [(c.name, c.seconds, c.cycle, lambda t, c=c: rig.skier_pose(rig.clip_style(c.name, t / c.seconds)), *([c.rate] if hasattr(c, "rate") else [])) for c in rig.CLIPS]
     return rig.motion_buffer(rig.JOINTS, made)

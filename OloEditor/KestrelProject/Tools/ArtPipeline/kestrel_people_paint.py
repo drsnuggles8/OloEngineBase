@@ -239,36 +239,19 @@ def anorak(tx, look, hem=0.86, waist=1.055, cuff=0.885):
     tone *= 1 - 0.22 * np.clip(soil * (0.6 + 0.6 * grain(b, 0.03, 12)), 0, 1)
     tone *= 1 + 0.06 * grain(b, 0.16, 15)
     color = color * tone[:, None]
-    cord = look.get("cord", srgb("#cfc4a6"))
-    for k, cy in enumerate((1.345, 1.372, 1.399, 1.426)):  # lacing
+    # What sits on the cloth (laces, cord, buttons) is built; here are only its eyelets and the shade it throws.
+    for cy in (1.345, 1.372, 1.399, 1.426):
         for s in (-1, 1):
-            on = front * ridge(np.hypot(x - s * 0.013, y - cy), 0.0042)
-            color = color * (1 - on)[:, None] + srgb("#6d6a63") * on[:, None]
-            h += 0.0008 * on
-        for s in (-1, 1):
-            t = np.clip((x * s + 0.013) / 0.026, 0, 1)
-            on = front * ridge(y - (cy + 0.027 * t), 0.0022) * step(0.0145, 0.0125, np.abs(x)) * (k < 3)
-            color = color * (1 - on)[:, None] + cord * (on * (0.8 + 0.3 * np.sin(2 * np.pi * x / 0.004)))[:, None]
-            h += 0.0011 * on
-    for s in (-1, 1):  # the drawcord's two ends
-        sway = s * (0.012 + 0.018 * step(1.05, 0.96, y)) + 0.004 * np.sin(y * 60 + s)
-        on = front * ridge(x - sway, 0.0026) * step(waist + 0.004, waist, y) * step(0.952, 0.957, y)
-        knot = front * ridge(np.hypot(x - sway, (y - 0.958) * 0.7), 0.0052)
-        on = np.maximum(on, knot)
-        color = color * (1 - on)[:, None] + cord * (on * (0.85 + 0.25 * np.sin(2 * np.pi * y / 0.005)))[:, None]
-        h += 0.0018 * on
-    horn = srgb("#4a3527")
-    spots = [(-0.085, 1.240), (0.085, 1.240)]
-    for cx, cy in spots:
-        bh, on, shade = button(x, y, cx, cy)
-        on = on * front
-        h = h * (1 - on) + (h + bh) * on
-        color = color * (1 - on)[:, None] + horn * (on * shade)[:, None]
-        rough = rough * (1 - on) + 0.32 * on
-    on = arm * ridge(np.hypot(y - cuff - 0.017, f["wrist_turn"] * 0.045), 0.0075)
-    on = step(0.35, 0.6, on)
-    h += 0.0015 * on
-    color = color * (1 - on)[:, None] + horn * on[:, None]
+            d = np.hypot(x - s * 0.0135, y - cy)
+            on = front * ridge(d, 0.0034)
+            color = color * (1 - on)[:, None] + srgb("#5c5648") * on[:, None]
+            h += 0.0007 * front * ridge(d - 0.0030, 0.0012)
+    under = front * (0.30 * ridge(x, 0.012) * step(1.338, 1.344, y) * step(1.432, 1.426, y) + sum(0.35 * ridge(x - s * (0.013 + 0.010 * step(1.05, 0.96, y)) - 0.002, 0.0045) * step(waist, waist - 0.006, y) * step(0.945, 0.955, y) for s in (-1, 1)))
+    for cx in (-0.085, 0.085):
+        d = np.hypot(x - cx, y - 1.2385)
+        under = under + front * 0.55 * ridge(d - 0.0075, 0.0038)
+        h -= 0.0008 * front * ridge(d, 0.012)  # the thread pulls the cloth in
+    color = color * (1 - np.clip(under, 0, 0.6))[:, None]
     return Coat(color, rough, h)
 
 
@@ -284,12 +267,12 @@ def anorak_hood(tx, look):
 
 
 def knit_crown(tx, look, key="cap"):
+    """The cap's body: the band's rib carried on upwards; the ribs meet at the top."""
     b, f = tx.bind, tx.fields
-    u, v = f["turn_m"], f["rise_m"]
-    h, tone, rough, _, _ = stocking_knit(u, v, 0.0082, 0.0058, 3)
-    tone = tone * (1 + 0.08 * grain(b, 0.03, 4))
-    row = 0.5 + 0.5 * np.cos(2 * np.pi * f["rise_m"] / 0.0058)
-    return Coat(look[key] * (tone * (0.93 + 0.14 * row))[:, None], rough, h * 2.4)
+    h, tone, rough = rib_knit(f["turn_m"], f["rise_m"], 0.0100, 0.0064, 3)
+    top = step(0.125, 0.160, f["rise_m"])
+    tone = tone * (1 - 0.25 * top) + 0.20 * top
+    return Coat(look[key] * (tone * (1 + 0.09 * grain(b, 0.026, 4)))[:, None], rough, h * (1 - 0.6 * top))
 
 
 def knit_band(tx, look, key="band"):
@@ -299,9 +282,14 @@ def knit_band(tx, look, key="band"):
 
 
 def pompom(tx, look, key="pompom"):
+    """Cut ends of wool yarn, packed tight: pale tips, dark between them."""
     p = tx.bind
-    strand = np.abs(noise(p, 0.0040, 1)) + 0.6 * np.abs(noise(p, 0.0085, 2))
-    return Coat(look.get(key, look["band"]) * (0.55 + 0.75 * strand)[:, None], np.full(len(p), 0.97), 0.0022 * strand)
+    q = p - p.mean(0)
+    d = q / np.maximum(np.linalg.norm(q, axis=1, keepdims=True), 1e-6) * 0.030
+    ends = 0.55 * noise(d, 0.0032, 1) + 0.45 * noise(d, 0.0052, 2)
+    tuft = noise(d, 0.0125, 3)
+    tone = 0.60 + 0.42 * step(-0.35, 0.45, ends) + 0.10 * tuft
+    return Coat(look.get(key, look["band"]) * tone[:, None], np.full(len(p), 0.98), 0.0021 * ends + 0.0016 * tuft)
 
 
 def roll_collar(tx, look, key="sweater"):
@@ -451,46 +439,89 @@ def sample(image: np.ndarray, uv: np.ndarray) -> np.ndarray:
 
 
 def skin_and_hair(tx, look):
-    """The face from the CC0 skin photograph, reddened by the cold; cropped hair, brows, stubble and lips on top."""
+    """The face from the CC0 skin photograph, weathered by sun and cold; hair, brows, lashes, stubble and lips on top."""
     b, f = tx.bind, tx.fields
     x, y, z = b.T
+    m = look["marks"]
+    side = np.abs(x)
     base = decode(f["skin"])
     lum = base @ np.array([0.2126, 0.7152, 0.0722])
-    # The photographs carry a cap of cropped hair: give the scalp and temples skin colour before the hair goes on.
-    color = base * look.get("skin_tint", np.ones(3))
-    m = look["marks"]
-    red = ridge(np.hypot(np.abs(x) - 0.040, (y - m["cheek"]) * 1.1), 0.026) * step(0.05, 0.075, z) * 0.55
-    red += ridge(np.hypot(x, y - m["nose"]), 0.015) * step(0.10, 0.12, z) * 0.75
-    red += ridge(np.abs(x) - 0.083, 0.010) * ridge(y - m["eye"] + 0.004, 0.030) * 0.6
-    red = np.clip(red * look.get("cold", 1.0) * (0.75 + 0.5 * grain(b, 0.012, 3)), 0, 1)
-    color = color * (1 + red[:, None] * np.array([0.10, -0.30, -0.26]))
+    detail = sharpen(tx, lum) / np.maximum(lum, 0.05)
+    color = base * look.get("skin_tint", np.ones(3)) * (1 + 1.5 * detail.clip(-0.12, 0.12))[:, None]
+    # Skin is never one colour: patches of red and yellow a finger wide, a darker band under the eyes, sallow temples.
+    warm, cool = grain(b, 0.016, 21), grain(b, 0.011, 22)
+    color = color * (1 + warm[:, None] * np.array([0.05, -0.05, -0.08]) + cool[:, None] * np.array([-0.03, 0.02, 0.03]))
+    face = step(0.02, 0.06, z)
+    ahead = step(0.05, 0.075, z)
+    under = ridge(np.hypot((side - 0.031) * 0.75, y - m["eye"] + 0.0155), 0.0085) * ahead
+    color = color * (1 - under[:, None] * np.array([0.13, 0.20, 0.15]))
+    red = ridge(np.hypot(side - 0.043, (y - m["cheek"]) * 1.15), 0.024) * ahead * 0.62
+    red += ridge(np.hypot(x, y - m["nose"]), 0.0135) * step(0.10, 0.12, z) * 0.80
+    red += ridge(side - 0.083, 0.012) * ridge(y - m["eye"] + 0.004, 0.034) * 0.75
+    red += ridge(np.hypot(x * 0.7, y - m["mouth"] + 0.034), 0.012) * ahead * 0.25
+    red = np.clip(red * look.get("cold", 1.0) * (0.72 + 0.55 * grain(b, 0.009, 3)), 0, 1)
+    color = color * (1 + red[:, None] * np.array([0.06, -0.36, -0.34]))
+    # Goggles leave their mark: paler round the eyes, tanned below.
+    pale = ridge(np.hypot((side - 0.030) * 0.9, (y - m["eye"] - 0.002) * 1.15), 0.024) * ahead * look.get("tan_line", 0.35)
+    color = color * (1 + pale[:, None] * np.array([0.07, 0.12, 0.16]))
+    freckle = step(0.60, 0.85, noise(b, 0.0030, 23)) * ridge(np.hypot(side - 0.030, y - m["cheek"] - 0.006), 0.026) * ahead * look.get("freckles", 0.25)
+    color = color * (1 - freckle[:, None] * np.array([0.22, 0.34, 0.42]))
     lips = f["lips"]
-    color = color * (1 - lips[:, None]) + color * (look.get("lips", np.array([1.0, 0.72, 0.72])) * lips[:, None])
+    tone = look.get("lips", np.array([0.90, 0.60, 0.58]))
+    crease = 0.5 + 0.5 * np.sin(x / 0.0017 + 1.3 * noise(b, 0.004, 6))
+    color = color * (1 - lips[:, None]) + color * tone * ((0.90 + 0.16 * crease) * lips)[:, None]
+    # The line where the lips meet, and the corners.
+    part = ridge(y - m["lip_line"] - m["lip_curve"] * np.minimum(side, 0.030) ** 2, 0.0011) * step(m["lip_wide"] + 0.003, m["lip_wide"] - 0.003, side) * ahead
+    color = color * (1 - 0.72 * part)[:, None]
+    # What cannot be a hole: the inside of the mouth, if it shows at all, is dark red.
+    height = 0.00055 * (detail * 9).clip(-1, 1) + 0.00010 * noise(b, 0.0021, 5) + 0.00012 * noise(b, 0.0040, 7)
+    height -= 0.0006 * part - 0.00018 * crease * lips
+    # Lines of a life outdoors: brow, corners of the eyes, from nose to mouth.
+    age = look.get("lines", 0.45)
+    brow_lines = sum(ridge(y - (m["eye"] + 0.044 + 0.0095 * k) - 0.002 * np.sin(x * 70 + k * 2), 0.0014) for k in range(3)) * step(0.045, 0.030, side) * ahead * 0.55
+    crow = sum(ridge((y - m["eye"] + 0.001) - (side - 0.046) * t, 0.0010) for t in (-0.55, -0.12, 0.32)) * step(0.047, 0.050, side) * step(0.066, 0.058, side) * step(0.02, 0.045, z)
+    fold = ridge(side - np.interp(y, [m["mouth"] - 0.012, m["mouth"] + 0.006, m["nose"] + 0.002], [0.0350, 0.0310, 0.0195]), 0.0022) * step(m["mouth"] - 0.016, m["mouth"] - 0.004, y) * step(m["nose"] + 0.006, m["nose"] - 0.002, y) * ahead
+    lines = age * (brow_lines + 0.9 * crow + 0.8 * fold)
+    height -= 0.00075 * lines
+    color = color * (1 - 0.16 * np.clip(lines, 0, 1))[:, None]
+    oily = np.clip(ridge(np.hypot(x * 0.55, y - m["eye"] - 0.052), 0.030) + ridge(np.hypot(x * 1.6, y - m["eye"] + 0.020), 0.028) + 0.6 * ridge(np.hypot(x, y - m["mouth"] + 0.034), 0.014), 0, 1) * ahead
+    rough = 0.56 - 0.17 * oily + 0.05 * noise(b, 0.0035, 8) - 0.17 * lips
     if look.get("stubble", 0) > 0:
-        beard = step(m["nose"] - 0.006, m["nose"] - 0.026, y) * step(0.0, 0.03, z) * step(1.50, 1.52, y) * (1 - lips)
-        beard = np.maximum(beard, ridge(np.hypot(x * 0.8, y - m["mouth"] - 0.017), 0.013))
-        dots = 0.6 + 0.4 * noise(b, 0.0022, 9)
-        color = color * (1 - look["stubble"] * beard * dots)[:, None] ** np.array([1.0, 0.92, 0.85])
-    height = 0.00035 * (sharpen(tx, lum) * 6).clip(-1, 1) + 0.00006 * noise(b, 0.0018, 5)
-    rough = np.full(len(x), 0.52) - 0.10 * ridge(np.hypot(x, y - m["eye"] - 0.05), 0.045) * step(0.06, 0.09, z) - 0.14 * lips
-    # Lashes: the edge of each lid.
+        beard = step(m["nose"] + 0.012 + 0.45 * np.maximum(side - 0.04, 0), m["nose"] - 0.014 + 0.45 * np.maximum(side - 0.04, 0), y) * step(-0.01, 0.02, z) * step(1.485, 1.515, y) * (1 - lips)
+        beard = beard * (1 - 0.55 * ridge(np.hypot(side - 0.036, y - m["cheek"] + 0.012), 0.017))
+        dots = 0.55 + 0.45 * noise(b, 0.0017, 9)
+        shade = (look["stubble"] * beard * (0.65 + 0.35 * dots))[:, None]
+        color = color * (1 - shade) + (look["hair"] * 0.6 + np.array([0.030, 0.034, 0.040])) * shade
+        rough = rough + 0.08 * beard * look["stubble"]
+        height += 0.00012 * dots * beard
+    # Lids and lashes: a dark, moist edge above, a softer one below.
     lash = f["lash"]
-    color = color * (1 - 0.86 * lash)[:, None] + look["hair"] * (0.25 * lash)[:, None]
-    # Hair: strands that fall from the crown.
+    color = color * (1 - 0.94 * lash)[:, None] + look["hair"] * (0.10 * lash)[:, None]
+    crease_lid = ridge(np.hypot((side - 0.031) * 0.42, y - m["eye"] - 0.0105), 0.0016) * ahead * step(0.018, 0.022, side) * step(0.050, 0.044, side)
+    color = color * (1 - 0.30 * crease_lid)[:, None]
+    # Hair: fine strands combed back over the ears and down the nape, a soft uneven edge.
     k = f["hair"]
-    around = np.arctan2(x, -(z - 0.0)) * 0.085
-    along = np.hypot(x, np.hypot(z, np.maximum(y - 1.60, 0)))
-    s = np.stack([around + 0.10 * noise(b, 0.05, 11) * 0.05, y * 0.16], 1)
-    strand = 0.55 * noise(s, 0.0022, 12) + 0.45 * noise(s, 0.0048, 13)
-    k = np.clip(k + 0.35 * strand * 4 * k * (1 - k), 0, 1)
-    hair = look["hair"] * (0.80 + 0.55 * strand + 0.25 * noise(b, 0.025, 14))[:, None]
-    color = color * (1 - k)[:, None] + np.maximum(hair, 0.002) * k[:, None]
-    height = height * (1 - k) + 0.0011 * strand * k
-    rough = rough * (1 - k) + 0.50 * k
-    brow = np.clip(f["brow"], 0, 1)
-    brow = np.clip(brow * 1.5, 0, 0.94)
-    color = color * (1 - brow)[:, None] + look["hair"] * (brow * 0.75)[:, None]
-    return Coat(color, rough, height + 0.0002 * brow * noise(b, 0.0025, 2))
+    around = np.arctan2(x, -z) * 0.085
+    lie = np.stack([around + 0.004 * noise(b, 0.03, 11) + 0.35 * (y - 1.62) * np.sign(x) * step(-0.02, 0.05, z), y * 0.10], 1)
+    strand = 0.5 * noise(lie, 0.0014, 12) + 0.5 * noise(lie, 0.0031, 13)
+    k = np.clip(k * 1.15 + 1.1 * strand * k * (1 - k) * 2, 0, 1)
+    hair = look["hair"] * (0.72 + 0.50 * strand + 0.55 * step(0.35, 0.9, strand) + 0.22 * noise(b, 0.02, 14))[:, None]
+    color = color * (1 - k)[:, None] + np.maximum(hair, 0.003) * k[:, None]
+    height = height * (1 - k) + 0.0010 * strand * k
+    rough = rough * (1 - k) + 0.46 * k
+    # Brows: short hairs that rise from the nose and lie down towards the temple.
+    s = (side - 0.0135) / 0.034
+    arch = m["eye"] + 0.0128 + look.get("brow_lift", 0.0) + 0.0050 * np.sin(np.clip(s * 1.25, 0, 1.25) * 2.0) - 0.0050 * np.clip(s - 0.55, 0, 1) ** 2 * 4
+    thick = look.get("brow_width", 0.0046) * np.interp(s, [-0.05, 0.12, 0.55, 0.85, 1.05], [0.55, 1.0, 0.85, 0.45, 0.10])
+    inside = step(1.0, 0.45, np.abs(y - arch) / np.maximum(thick, 1e-4)) * step(-0.07, 0.03, s) * step(1.08, 0.95, s) * ahead
+    lean = np.interp(s, [0, 0.35, 1], [1.2, 0.45, 0.12])
+    hairs = noise(np.stack([(side - lean * (y - arch)) * 1.0, (y - arch) * 0.16 + side * 0.05], 1), 0.00090, 31)
+    ragged = inside + 0.55 * noise(b, 0.0024, 32) * inside * (1 - inside) * 4
+    brow = np.clip(ragged * (1.02 + 0.30 * hairs), 0, 1) * look.get("brow", 0.92)
+    color = color * (1 - brow)[:, None] + look["hair"] * (0.48 * brow)[:, None]
+    height += 0.00045 * brow * (0.5 + hairs)
+    rough = rough * (1 - brow) + 0.6 * brow
+    return Coat(color, np.clip(rough, 0.2, 1), height)
 
 
 def sharpen(tx, values: np.ndarray, rounds: int = 6) -> np.ndarray:
@@ -508,20 +539,29 @@ def sharpen(tx, values: np.ndarray, rounds: int = 6) -> np.ndarray:
 
 
 def eyeball(tx, look):
+    """A moist eye: a white that yellows and reddens to the corners, a dark-rimmed iris with fibres, a wide shadow under the lid."""
     p = tx.fields["pupil"]
-    ahead = np.array([0.0, -0.04, 1.0])
+    ahead = np.array([0.0, -0.05, 1.0])
     ahead /= np.linalg.norm(ahead)
     r = np.linalg.norm(p - (p @ ahead)[:, None] * ahead, axis=1)
     a = np.arctan2(p[:, 1], p[:, 0])
-    iris, pupil = 0.0061, 0.0023
-    fibre = noise(np.stack([a * 0.02, r * 0.35], 1), 0.0012, 3)
-    white = srgb("#d9d2ca") * (1 - 0.22 * step(0.006, 0.014, np.abs(p[:, 0])))[:, None] * np.array([1.0, 0.95, 0.93])
-    colour = look["eyes"] * (1.0 + 0.55 * fibre + 0.6 * ridge(r - 0.0033, 0.0011))[:, None]
-    colour = colour * (1 - 0.65 * step(iris - 0.0012, iris, r))[:, None]
-    k = step(iris + 0.0004, iris - 0.0003, r)[:, None]
+    iris, pupil = 0.0059, 0.0021
+    ring = np.stack([a * 0.011, r * 0.30], 1)
+    fibre = 0.6 * noise(ring, 0.00085, 3) + 0.4 * noise(ring, 0.0019, 4)
+    corner = step(0.0055, 0.0135, np.abs(p[:, 0]))
+    vein = step(0.55, 0.85, 1 - np.abs(noise(np.stack([p[:, 0] * 0.5, p[:, 1]], 1), 0.0016, 5))) * corner
+    white = srgb("#cdc4b8") * (1 - 0.30 * corner)[:, None] * (1 - vein[:, None] * np.array([0.02, 0.22, 0.24]))
+    inner = ridge(np.abs(p[:, 0]) - 0.0150, 0.0022)
+    white = white * (1 - inner[:, None]) + srgb("#a8625a") * inner[:, None]
+    colour = look["eyes"] * (0.85 + 0.75 * fibre + 0.75 * ridge(r - 0.0032, 0.0010))[:, None]
+    colour = colour + srgb("#7d5a34") * (0.35 * ridge(r - 0.0026, 0.0007))[:, None]
+    colour = colour * (1 - 0.86 * step(iris - 0.0013, iris - 0.0001, r))[:, None]
+    k = step(iris + 0.0005, iris - 0.0004, r)[:, None]
     out = white * (1 - k) + colour * k
-    out = out * (1 - step(pupil + 0.0003, pupil - 0.0003, r))[:, None] + 0.004
-    # The reflection of the snow: a soft light in the lower half, a bright spot above.
-    glint = ridge(np.hypot(p[:, 0] - 0.0018, p[:, 1] - 0.0030), 0.0011)
-    out = out + 0.75 * glint[:, None]
-    return Coat(out, np.full(len(r), 0.12), np.zeros(len(r)))
+    out = out * (1 - step(pupil + 0.0003, pupil - 0.0003, r))[:, None] + 0.003
+    # The upper lid and its lashes shade the top of the eye; the snow lights the lower half.
+    lid = step(-0.0010, 0.0052, p[:, 1])
+    out = out * (1 - 0.62 * lid)[:, None] * (1 + 0.12 * step(0.0, -0.004, p[:, 1]))[:, None]
+    glint = ridge(np.hypot(p[:, 0] + 0.0019 * look.get("glint", 1.0), p[:, 1] - 0.0021), 0.00075)
+    out = out + 0.80 * glint[:, None]
+    return Coat(out, np.full(len(r), 0.09), np.zeros(len(r)))

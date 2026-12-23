@@ -6,7 +6,7 @@ these pictures and their cost has been measured.
 
 | Body | Who | Triangles, LOD 0 / 1 / 2 | Colours |
 |---|---|---:|---|
-| `Loden` | man, gabardine anorak over a roll-neck, wool cap, goggles | 7,539 / 3,777 / 1,779 | Loden, Rust, Sand, Gentian, Claret, Ivory |
+| `Loden` | man, gabardine anorak over a roll-neck, wool cap, goggles | 8,938 / 4,242 / 1,823 | Loden, Rust, Sand, Gentian, Claret, Ivory |
 
 A colour is a descriptor of its own, `<Body><Colour>LOD<k>.gltf`, over the same buffer and relief maps; the first has no
 colour in its name.

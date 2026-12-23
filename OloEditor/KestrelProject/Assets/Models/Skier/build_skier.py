@@ -17,6 +17,7 @@ from skier_motion import (
 )
 
 HERE = Path(__file__).resolve().parent
+PEOPLE = HERE.parent / "People"  # the production bodies (#1748): made in Blender, but they carry these clips
 FLOAT, SHORT, UINT = 5126, 5123, 5125
 FORMAT = {FLOAT: "f", SHORT: "H", UINT: "I"}
 WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
@@ -170,6 +171,37 @@ def gltf(rig, palette, geometry, motion, geometry_name, motion_name):
     return json.dumps(result, indent=None, separators=(",", ":"), allow_nan=False) + "\n"
 
 
+def relink(document, motion, motion_file):
+    """A body's descriptor with other clips. Its mesh, skin and materials stay as they are."""
+    clips, animations = motion
+    # A body's first buffer holds the clips, with their views and accessors ahead of the mesh's.
+    old_views = sum(view["buffer"] == 0 for view in document["bufferViews"])
+    old_accessors = sum(accessor["bufferView"] < old_views for accessor in document["accessors"])
+    shift = len(clips.accessors) - old_accessors
+    mesh_accessors = [dict(accessor, bufferView=accessor["bufferView"] - old_views + len(clips.views))
+                      for accessor in document["accessors"][old_accessors:]]
+    meshes = [dict(mesh, primitives=[dict(p, indices=p["indices"] + shift,
+                                          attributes={key: value + shift for key, value in p["attributes"].items()})
+                                     for p in mesh["primitives"]])
+              for mesh in document["meshes"]]
+    return dict(document, meshes=meshes, animations=animations,
+                buffers=[{"uri": motion_file, "byteLength": len(clips.payload)}, *document["buffers"][1:]],
+                bufferViews=clips.views + document["bufferViews"][old_views:],
+                accessors=clips.accessors + mesh_accessors,
+                extras=dict(document["extras"], motionSha256=hashlib.sha256(clips.payload).hexdigest()))
+
+
+def people(motion):
+    """The production bodies with the current clips, as {path from this folder: content}."""
+    files = {}
+    for path in sorted(PEOPLE.glob("*.gltf")):
+        document = json.loads(path.read_text(encoding="utf-8"))
+        files["../People/" + path.name] = json.dumps(relink(document, motion, "SkierMotion.bin"), separators=(",", ":"), allow_nan=False) + "\n"
+    if files:
+        files["../People/SkierMotion.bin"] = motion[0].payload
+    return files
+
+
 def twill():
     # One repeatable, tileable swatch; colour comes from the outfit material.
     size = 128
@@ -293,6 +325,7 @@ def build():
               lambda t, clip=clip: skier_pose(clip_style(clip.name, t / clip.seconds))) for clip in CLIPS]
     motion = motion_buffer(JOINTS, clips)
     files["SkierMotion.bin"] = motion[0].payload
+    files.update(people(motion))
     for outfit in OUTFITS:
         for detail, _ in enumerate(LOD_SEGMENTS):
             name = outfit.name + "LOD" + str(detail)
@@ -342,12 +375,15 @@ def main():
         return
     args.out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".skier-build-", dir=args.out.parent) as temp:
-        stage = Path(temp)
-        for name, data in files.items():
-            (stage / name).write_bytes(data.encode() if isinstance(data, str) else data)
         # All files are staged before replacement, with descriptors last.
-        for source in sorted(stage.iterdir(), key=lambda p: p.suffix == ".gltf"):
-            source.replace(args.out / source.name)
+        staged = []
+        for index, (name, data) in enumerate(files.items()):
+            source = Path(temp) / f"{index}{Path(name).suffix}"
+            source.write_bytes(data.encode() if isinstance(data, str) else data)
+            staged.append((source, args.out / name))
+        for source, target in sorted(staged, key=lambda pair: pair[1].suffix == ".gltf"):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            source.replace(target)
 
 
 if __name__ == "__main__":

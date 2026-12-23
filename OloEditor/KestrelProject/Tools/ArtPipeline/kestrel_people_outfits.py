@@ -90,37 +90,6 @@ def _png(path: Path) -> np.ndarray:
     return a.reshape(h, w, 4)[::-1].astype(float)
 
 
-def attached(mesh: people.Mesh, stem: str):
-    """A MakeHuman attachment (brows, lashes) carried by our body: points, triangles and per-corner coordinates."""
-    obj, rows, scale = people._read_obj(people._src(stem + ".obj")), [], [1.0, 1.0, 1.0]
-    on = False
-    for line in people._src(stem + ".mhclo").read_text(encoding="utf-8", errors="replace").splitlines():
-        w = line.split()
-        if not w or w[0].startswith("#"):
-            continue
-        if w[0] in ("x_scale", "y_scale", "z_scale"):
-            i = "xyz".index(w[0][0])
-            a, b = int(w[1]), int(w[2])
-            scale[i] = abs(mesh.points[a][i] - mesh.points[b][i]) / float(w[3])
-        elif w[0] == "verts":
-            on = True
-        elif on and len(w) in (1, 6, 9) and w[0].lstrip("-").isdigit():
-            if len(w) == 1:
-                rows.append(mesh.points[int(w[0])])
-            else:
-                v, k = [int(i) for i in w[:3]], [float(i) for i in w[3:6]]
-                off = np.array([float(i) for i in w[6:9]]) * scale if len(w) == 9 else 0
-                rows.append(sum(mesh.points[i] * j for i, j in zip(v, k)) + off)
-        elif on and rows:
-            break
-    points = np.array(rows)
-    quads, uv = obj[1], obj[2]
-    t = np.concatenate([quads[:, [0, 1, 2]], quads[:, [0, 2, 3]]])
-    u = np.concatenate([uv[:, [0, 1, 2]], uv[:, [0, 2, 3]]])
-    good = (t[:, 0] != t[:, 2]) & (t[:, 1] != t[:, 2])
-    return points, t[good], u[good]
-
-
 def face_fields(tx, part, figure):
     """Skin photograph, lips, lashes and brows for each texel of the head."""
     from mathutils.bvhtree import BVHTree
@@ -167,17 +136,6 @@ def face_fields(tx, part, figure):
                 if d is not None:
                     lash[i] = max(lash[i], math.exp(-((d / (0.0013 if k == "2" else 0.0008)) ** 2)) * (1.0 if k == "2" else 0.55))
     out["lash"] = lash
-    points, t, u = attached(mesh, f"pack/eyebrows/{person.brow}/{person.brow}")
-    picture = _png(people._src(f"pack/eyebrows/{person.brow}/{person.brow}.png"))
-    tree = BVHTree.FromPolygons(points.tolist(), t.tolist())
-    brow = np.zeros(len(p))
-    for i in np.nonzero((y > marks["eye"]) & (y < marks["eye"] + 0.045) & (z > 0.03))[0]:
-        a, _, f, d = tree.find_nearest(tx.bind[i].tolist(), 0.008)
-        if f is not None:
-            k = bake.barycentric(np.array([a]), points, t[[f]])
-            c = np.einsum("ij,ijk->ik", k, u[[f]])
-            brow[i] = paint.sample(picture[..., 3:4], c)[0, 0]
-    out["brow"] = brow
     return out
 
 
@@ -189,11 +147,20 @@ def face_marks(model) -> dict:
     nose = r.bind[front][np.argmax(r.bind[front][:, 2])]
     eye = float(middle("l-eye")[1])
     mouth = float((middle("upper-teeth")[1] + middle("lower-teeth")[1]) / 2)
-    return {"eye": eye, "nose": float(nose[1]), "mouth": mouth, "cheek": eye - 0.030, "nose_z": float(nose[2])}
+    # Where the lips meet: the deepest points of the face between nose and chin, from the middle to the corners.
+    lip = []
+    for at in np.linspace(0.0, 0.018, 7):
+        near = (np.abs(np.abs(r.bind[:, 0]) - at) < 0.0035) & (np.abs(r.bind[:, 1] - mouth) < 0.012) & (r.bind[:, 2] > 0.075)
+        q = r.bind[near]
+        inner = q[q[:, 2] < np.quantile(q[:, 2], 0.5)] if len(q) > 4 else q
+        lip.append((at, float(np.median(inner[:, 1])) if len(inner) else mouth))
+    lip = np.array(lip)
+    curve, line = np.polyfit(lip[:, 0] ** 2, lip[:, 1], 1)
+    return {"eye": eye, "nose": float(nose[1]), "mouth": mouth, "cheek": eye - 0.030, "nose_z": float(nose[2]), "lip_line": float(line), "lip_curve": float(np.clip(curve, -8, 12)), "lip_wide": 0.024}
 
 
 # --- shared parts -----------------------------------------------------------------------------------------------------
-def dress_head(f: Figurine, hair: float = 0.006, counts=(1300, 640, 340)) -> None:
+def dress_head(f: Figurine, hair: float = 0.006, counts=(1660, 740, 350)) -> None:
     h = wear.head(f.model, hair)
     marks = face_marks(f.model)
     face = h["face"]
@@ -203,7 +170,9 @@ def dress_head(f: Figurine, hair: float = 0.006, counts=(1300, 640, 340)) -> Non
         keep = np.maximum(keep, np.exp(-(np.hypot(b[:, 0] - side * 0.031, (b[:, 1] - marks["eye"]) * 1.3) / 0.021) ** 4) * (b[:, 2] > 0.05))
     keep = np.maximum(keep, 0.9 * np.exp(-(np.hypot(b[:, 0], b[:, 1] - marks["nose"]) / 0.020) ** 4) * (b[:, 2] > 0.08))
     keep = np.maximum(keep, 0.9 * np.exp(-(np.hypot(b[:, 0] * 0.6, b[:, 1] - marks["mouth"]) / 0.017) ** 4) * (b[:, 2] > 0.07))
-    keep = np.maximum(keep, 0.35 * (np.abs(b[:, 0]) < 0.075) * (b[:, 2] > 0.05))
+    keep = np.maximum(keep, 0.45 * (np.abs(b[:, 0]) < 0.075) * (b[:, 2] > 0.05))
+    ear = (np.abs(b[:, 0]) > 0.070) & (np.abs(b[:, 1] - marks["eye"] + 0.004) < 0.042) & (b[:, 2] < 0.035) & (b[:, 2] > -0.045)
+    keep = np.maximum(keep, 0.75 * ear)
     part = Part("face", "Head", face, counts, head_panels, paint.skin_and_hair, share={0: 1.0, 1: 0.42, 2: 0.42}, keep=keep * 0.85, fields=face_fields, reach=0.012)
     part.hair = hair
     f.add(part)
@@ -236,7 +205,7 @@ def gear(f: Figurine, lacquer: str = "hickory", goggles: bool = True, tilt: floa
         wear.skis(f.bits[k], CELLS, lacquer, k)
         wear.poles(f.bits[k], CELLS, k)
         if goggles:
-            wear.goggles(f.model, f.bits[k], CELLS, k, tilt=tilt)
+            wear.goggles(f.model, f.bits[k], CELLS, k, tilt=tilt, height=-0.007)
 
 
 def hand_sides(model):
@@ -381,6 +350,19 @@ def gear_cells(colors, normal, orm, covered) -> None:
 
     cell("glass", glass)
     cell("rim", lambda u, v, c: (srgb("#b4b2ab") * (1 + 0.15 * paint.grain(c, 0.005, 181))[:, None], 0.28, 0.95, 0.00003 * paint.grain(c, 0.004, 182)))
+    cell("cord", lambda u, v, c: (srgb("#cfc3a2") * (0.62 + 0.42 * np.abs(np.sin(u * 2 * np.pi * 1.0 + v * 2 * np.pi * 14)))[:, None], 0.9, 0.0, 0.0006 * np.abs(np.sin(u * 2 * np.pi * 1.0 + v * 2 * np.pi * 14))))
+
+    def horn(u, v, c):
+        x, y = (u - 0.5) * 0.0192, (v - 0.5) * 0.0192
+        r = np.hypot(x, y)
+        holes = sum(paint.ridge(np.hypot(x - a, y - b), 0.0010) for a in (-0.0019, 0.0019) for b in (-0.0019, 0.0019))
+        cloud = paint.noise(np.stack([x * 1.6, y * 0.7], 1), 0.0035, 191)
+        color = srgb("#4b3323") + (srgb("#94703f") - srgb("#4b3323")) * np.clip(0.35 + 0.5 * cloud, 0, 1)[:, None]
+        thread = paint.ridge(np.abs(x) - 0.0019, 0.0006) * step(0.0021, 0.0017, np.abs(y))
+        color = color * (1 - 0.8 * np.clip(holes, 0, 1))[:, None] * (1 - thread)[:, None] + srgb("#b5a77e") * thread[:, None]
+        return color, 0.30 + 0.4 * thread, 0.0, -0.0006 * holes + 0.0005 * paint.ridge(r - 0.0076, 0.0010) + 0.0003 * thread
+
+    cell("horn", horn)
     cell("elastic", lambda u, v, c: (srgb("#26282b") * (0.8 + 0.35 * np.abs(np.sin(u * 2 * np.pi * 60)) + 0.5 * paint.ridge(v - 0.5, 0.10))[:, None], 0.85, 0.0, 0.0003 * np.abs(np.sin(u * 2 * np.pi * 60))))
 
 
@@ -389,7 +371,7 @@ def neck_axis(tx, part, figure):
     return {"turn_m": np.arctan2(tx.bind[:, 2] - 0.006, tx.bind[:, 0]) * 0.062}
 
 
-SMILE = (("expression/units/caucasian/mouth-corner-puller", 0.55), ("expression/units/caucasian/eyebrows-left-up", 0.15), ("expression/units/caucasian/eyebrows-right-up", 0.15))
+SMILE = (("expression/units/caucasian/mouth-corner-puller", 0.42), ("expression/units/caucasian/mouth-compression", 0.55), ("expression/units/caucasian/eyebrows-left-up", 0.15), ("expression/units/caucasian/eyebrows-right-up", 0.15))
 
 LODEN = {
     # name: jacket, cap, band, pompom, trousers
@@ -419,15 +401,18 @@ def loden() -> Figurine:
                 [(0.86, 0.10), (1.0, 0.09), (1.08, 0.17), (1.2, 0.15), (1.4, 0.07)], 0.21, bend=0.45, under=[(tr.points, tr.tris)])
     f.say("jacket draped")
     cloth = dict(bend=1.45, fold=0.20)
-    f.add(Part("jacket", "Outfit", ja, (1640, 800, 390), jacket_panels, paint.anorak, cut_side={2: (-1, -0.35, -0.1)}, fields=wrist, both_sides=(2,), reach=0.045, **cloth))
-    f.add(Part("hood", "Outfit", wear.hood_down(m), (190, 90, 40), lambda c, n, p: (n[:, 1] < -0.15).astype(int), paint.anorak_hood, share={1: 0.5}, **cloth))
-    cap = wear.knit_cap(m)
+    f.add(Part("jacket", "Outfit", ja, (1540, 780, 390), jacket_panels, paint.anorak, cut_side={2: (-1, -0.35, -0.1)}, fields=wrist, both_sides=(2,), reach=0.045, **cloth))
+    f.add(Part("hood", "Outfit", wear.hood_down(m, ja), (270, 110, 44), lambda c, n, p: (n[:, 1] < -0.15).astype(int), paint.anorak_hood, share={1: 0.5}, **cloth))
+    f.add(Part("neckband", "Outfit", wear.neck_band(m, ja), (120, 56, 24), front_back, paint.anorak_hood, share={"all": 0.8}))
+    for k in range(3):
+        wear.anorak_trimmings(f.bits[k], CELLS, ja, k)
+    cap = wear.knit_cap(m, low=-0.034, cuff=0.056, tall=0.012)
     s = wear.Skull(m, tilt=13)
-    f.add(Part("crown", "Outfit", cap["crown"], (208, 96, 44), quarters(s.centre, s.up), paint.knit_crown, fields=around_head()))
-    f.add(Part("band", "Outfit", cap["band"], (132, 60, 32), quarters(s.centre, s.up), paint.knit_band, fields=around_head()))
-    f.add(Part("pompom", "Outfit", cap["pompom"], (96, 40, 16), lambda c, n, p: (n @ s.up < 0).astype(int), paint.pompom, share={0: 0.7, 1: 0.5}))
+    f.add(Part("crown", "Outfit", cap["crown"], (330, 120, 48), quarters(s.centre, s.up), paint.knit_crown, fields=around_head()))
+    f.add(Part("band", "Outfit", cap["band"], (200, 76, 34), quarters(s.centre, s.up), paint.knit_band, fields=around_head()))
+    f.add(Part("pompom", "Outfit", cap["pompom"], (190, 56, 18), lambda c, n, p: (n @ s.up < 0).astype(int), paint.pompom, share={0: 1.5, 1: 1.0}))
     f.add(Part("collar", "Outfit", wear.roll_neck(m), (128, 60, 32), front_back, paint.roll_collar, fields=neck_axis))
-    f.add(Part("trousers", "Outfit", wear.trimmed(tr, lambda c: c[:, 1] < 0.900, lambda p: 0.024 * step(0.830, 0.872, p[:, 1])), (840, 430, 220), legs, paint.ski_trousers, both_sides=(0, 1), **cloth))
+    f.add(Part("trousers", "Outfit", wear.trimmed(tr, lambda c: c[:, 1] < 0.900, lambda p: 0.024 * step(0.830, 0.872, p[:, 1])), (800, 420, 220), legs, paint.ski_trousers, both_sides=(0, 1), **cloth))
     dress_head(f)
     gear(f, "hickory")
     return f
