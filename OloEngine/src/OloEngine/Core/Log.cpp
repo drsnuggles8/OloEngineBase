@@ -123,13 +123,23 @@ namespace OloEngine
         }
         std::vector<spdlog::sink_ptr> logSinks;
         logSinks.emplace_back(std::make_shared<spdlog::sinks::stdout_color_sink_mt>());
-        logSinks.emplace_back(std::make_shared<spdlog::sinks::basic_file_sink_mt>(m_ResolvedLogFileName, true));
         logSinks.emplace_back(m_RingbufferSink);
+        // In a folder that cannot be written the sink throws, before main() has any error
+        // handling: the process ended without a word (#2163).
+        try
+        {
+            auto fileSink = std::make_shared<spdlog::sinks::basic_file_sink_mt>(m_ResolvedLogFileName, true);
+            fileSink->set_pattern("[%T] [%l] %n: %v");
+            logSinks.emplace_back(std::move(fileSink));
+        }
+        catch (const std::exception& error)
+        {
+            m_LogFileError = error.what();
+        }
         m_AttachedSinks = std::make_shared<spdlog::sinks::dist_sink_mt>();
         logSinks.emplace_back(m_AttachedSinks);
 
         logSinks[0]->set_pattern("%^[%T] %n: %v%$");
-        logSinks[1]->set_pattern("[%T] [%l] %n: %v");
 
         m_CoreLogger = std::make_shared<spdlog::logger>("OloEngine", begin(logSinks), end(logSinks));
         spdlog::register_logger(m_CoreLogger);
@@ -150,6 +160,8 @@ namespace OloEngine
 
         SetDefaultTagSettings();
 
+        if (!m_LogFileError.empty())
+            m_CoreLogger->error("The log file could not be opened, so nothing is kept of this run: {}", m_LogFileError);
         if (keptRelative)
         {
             m_CoreLogger->warn("Log file name '{}' could not be made absolute; a reader that resolves it after the "

@@ -86,6 +86,15 @@ $required = @(
 )
 if ($archive) {
     $required += @('README.txt', 'Kestrel.oloproj', 'KESTREL-LICENSE.txt', 'OloEngine-LICENSE.txt')
+    # An owner ZIP ships both backends' shaders and says how to start each one.
+    foreach ($api in @('opengl', 'vulkan')) {
+        $stages = @(Get-ChildItem -LiteralPath "$isolated/assets/LaunchShaders/$api" -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.Length -gt 0 -and $_.Name -match "\.cached_$api" })
+        if ($stages.Count -eq 0) { throw "The owner ZIP has no $api launch shaders." }
+    }
+    if ((Get-Content -LiteralPath "$isolated/README.txt" -Raw) -notmatch 'KESTREL\.exe --rhi=vulkan') {
+        throw 'The README does not say how to start on Vulkan.'
+    }
 }
 foreach ($file in $required) {
     $path = Join-Path $isolated $file
@@ -136,7 +145,7 @@ function Invoke-Kestrel([string]$Arguments, [string]$Label, [switch]$BenchmarkCm
         # With /cmd.exe in the shell path, cmd interprets /c and creates a directory named .exe.
         $start.FileName = Join-Path $env:SystemRoot 'System32\cmd.exe'
         $mapBenchmarkShare = $isolated.StartsWith('\\')
-        $start.Arguments = '/d /e:on /v:off /c .\RunBenchmark.cmd'
+        $start.Arguments = '/d /e:on /v:off /c .\RunBenchmark.cmd /nopause'
         $start.EnvironmentVariables['PATH'] += ";$env:SystemRoot\System32\WindowsPowerShell\v1.0"
     }
     $process = $null
@@ -211,6 +220,11 @@ if ($Backend -eq 'Headless') {
     # The OpenGL package starts the benchmark through its RunBenchmark.cmd when it ships one.
     $benchmarkCmd = $Backend -eq 'OpenGL' -and (Test-Path -LiteralPath "$isolated/RunBenchmark.cmd")
     $arguments = "$rhi --playtest-benchmark"
+    # The player's settings must not reach the measurement (#2163).
+    $settingsFile = Join-Path $profile 'Local/KESTREL/Settings.yaml'
+    New-Item -ItemType Directory -Path (Split-Path -Parent $settingsFile) -Force | Out-Null
+    @('UserSettings:', '  SchemaVersion: 1', '  Display:', '    Mode: Windowed', '    VSync: true',
+      '  Graphics:', '    Preset: Low') | Set-Content -LiteralPath $settingsFile -Encoding ascii
     $marker = '[Playtest] Start view complete, opening KestrelStress'
 } elseif ($MenuRoundTrip) {
     # New sandbox, First Descent lab, twice: each entered from the main menu, paused with Esc and
@@ -239,6 +253,11 @@ if ($Backend -eq 'Headless') {
     if (-not $savedLine.Success) {
         throw 'The first launch did not save the sandbox.'
     }
+    # A new game saves to its own resort's slots, never to the shared quicksave_0 (#2163).
+    if ($savedLine.Groups['slot'].Value -cne 'quicksave_sandbox-1_0' -or
+        -not (Test-Path -LiteralPath "$isolated/Saves/quicksave_sandbox-1_0.olosave" -PathType Leaf)) {
+        throw "The first save of a new sandbox went to $($savedLine.Groups['slot'].Value), not quicksave_sandbox-1_0."
+    }
 } else {
     # The smoke opens on the Credits page, so the shipped licence notices are drawn.
     $arguments = "$rhi --playtest-smoke --playtest-credits"
@@ -246,6 +265,9 @@ if ($Backend -eq 'Headless') {
 }
 
 $logText = Invoke-Kestrel $arguments 'launch' -BenchmarkCmd:$benchmarkCmd
+if ($Benchmark -and -not ($logText -match '\[Settings\] .*vsync on, graphics Low')) {
+    throw 'The benchmark check did not start from the saved Low preset and vertical sync.'
+}
 
 $appName = if ($Backend -eq 'Headless') { 'OloEngine Game' } else { 'KESTREL' }
 $appBuild = [regex]::Match($logText, "\[$([regex]::Escape($appName))\] Build: (?<id>[^\r\n]+)")
@@ -298,6 +320,14 @@ if ($Backend -ne 'Headless') {
     }
     foreach ($mode in $modes) {
         $files = @(Get-ChildItem -LiteralPath $reports -Filter "$mode-*.json")
+        if ($benchmarkCmd -and $files.Count -gt 0) {
+            # The command leaves a copy of the report where the player started it.
+            $copy = Join-Path $isolated $files[0].Name
+            if (-not (Test-Path -LiteralPath $copy -PathType Leaf) -or
+                (Get-FileHash -LiteralPath $copy).Hash -ne (Get-FileHash -LiteralPath $files[0].FullName).Hash) {
+                throw 'RunBenchmark.cmd did not copy the report next to itself.'
+            }
+        }
         # A -Settings run launches twice before this check, each writing its session report.
         $expectedReports = if (($Settings -or $SaveLoad) -and $mode -eq 'session') { 2 } else { 1 }
         if ($files.Count -ne $expectedReports) { throw "Expected $expectedReports $mode report(s), found $($files.Count)." }
@@ -309,7 +339,7 @@ if ($Backend -ne 'Headless') {
         $report = Get-Content -LiteralPath $written[0].FullName -Raw | ConvertFrom-Json
         $fields = @(
             'schemaVersion', 'mode', 'buildId', 'commit', 'contentFingerprint', 'gpu', 'driver',
-            'backend', 'preset', 'renderingPath', 'resolution', 'peakProcessLifetimeRamBytes'
+            'backend', 'preset', 'vsync', 'machine', 'renderingPath', 'resolution', 'peakProcessLifetimeRamBytes'
         )
         $measurements = @('benchmarkScene', 'elapsedSeconds', 'frameCount', 'frameTimeMs',
                           'peakTrackedVramBytes', 'population', 'simulationSpeed')
@@ -342,6 +372,14 @@ if ($Backend -ne 'Headless') {
             $report.commit -ne $commit -or $report.contentFingerprint -cne $fingerprint -or
             $report.backend -ne $Backend -or $report.resolution.width -lt 1 -or $report.resolution.height -lt 1) {
             throw "The $mode report did not match the launched build."
+        }
+        $machine = $report.machine
+        if (-not $machine.processor -or $machine.logicalProcessors -lt 1 -or $machine.physicalRamBytes -lt 1GB -or
+            $machine.windows -notmatch '^\d+\.\d+\.\d+$') {
+            throw "The $mode report does not say which computer it was made on."
+        }
+        if ($Benchmark -and ($report.preset -cne 'High' -or $report.vsync -ne $false)) {
+            throw "The saved settings changed the benchmark: preset $($report.preset), vsync $($report.vsync)."
         }
         foreach ($view in $views) {
             if ($view.frameCount -lt 1 -or ($Benchmark -and $view.frameCount -ne 300) -or
