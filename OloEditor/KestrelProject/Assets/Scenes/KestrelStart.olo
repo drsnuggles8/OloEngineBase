@@ -533,9 +533,12 @@ Entities:
       Intensity: 6.5
       CastShadows: true
       MaxShadowDistance: 1800
-      ShadowDepthBiasTexels: 8
-      ShadowNormalBias: 0.3
-      CascadeSplitLambda: 0.8
+      # The finest shadows reach 25 m for a viewer on the ground, so a texel is 1.6 cm and a door lamp throws its
+      # shadow (#2215). The offset is in texels of each cascade: metres that clear the far ones erase small shadows here.
+      FirstCascadeDistance: 25
+      ShadowDepthBiasTexels: 1
+      ShadowNormalBias: 0
+      ShadowNormalBiasTexels: 2.5
     ProceduralSkyComponent:
       EnableSkybox: true
       EnableIBL: true
