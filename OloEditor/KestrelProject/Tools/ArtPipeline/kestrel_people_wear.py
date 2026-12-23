@@ -7,7 +7,7 @@ into light meshes with maps; kestrel_people_paint gives it its cloth. Runs insid
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import bmesh
 import bpy
@@ -104,6 +104,22 @@ def push_out(points: np.ndarray, normal: np.ndarray, under: list, gap: float) ->
     return out
 
 
+def over_the_lap(w: np.ndarray, bind: np.ndarray, edge: float = 0.080, top: float = 1.000, full: float = 0.930) -> np.ndarray:
+    """A skirt's front is stretched from thigh to thigh: between them it moves as the cloth on both, not as the crotch below."""
+    out = w.copy()
+    front = (bind[:, 2] > 0.02) & (bind[:, 1] < top + 0.02)
+    sides = [np.nonzero(front & (np.abs(bind[:, 0] - s * edge) < 0.016))[0] for s in (-1, 1)]
+    for i in np.nonzero(front & (np.abs(bind[:, 0]) < edge))[0]:
+        k = (bind[i, 0] + edge) / (2 * edge)
+        ends = []
+        for side in sides:
+            near = np.exp(-(((bind[side, 1] - bind[i, 1]) / 0.012) ** 2)) + 1e-9
+            ends.append((w[side] * near[:, None]).sum(0) / near.sum())
+        much = 1 - float(soft_step(full, top, bind[i, 1]))
+        out[i] = w[i] * (1 - much) + (ends[0] * (1 - k) + ends[1] * k) * much
+    return out / out.sum(1, keepdims=True)
+
+
 def jacket(model: Model, ease, sleeve, grow_body, grow_sleeve: float, under: list, hem: float = 0.86, cuff: float = 0.885, neck: float = 1.478,
            waist: float | None = 1.055, bend: float = 4.0, frames: int = 46, hem_hold: float = 0.0, layer: float = 0.012, voxel: float = 0.0105) -> Garment:
     """A jacket or blouse. `ease` is a table over height for the trunk, `sleeve` one over the arm's height in the bind pose."""
@@ -122,6 +138,7 @@ def jacket(model: Model, ease, sleeve, grow_body, grow_sleeve: float, under: lis
     p, t = read(obj)
     # Over the thighs its skirt moves exactly as the trousers do, or they would come through it in a deep crouch.
     w = smooth_field(b.dress(p, normals(p, t)), edges_of(t), 6)
+    w = smooth_field(over_the_lap(w, to_bind(p, w, CUT)), edges_of(t), 4)
     bind = to_bind(p, w, CUT)
     to = skin(bind, w, FIT)
     h = bind[:, 1]
@@ -618,6 +635,11 @@ def mitten(model: Model, cuff: float = 0.916) -> Garment:
     knuckle = (j[1] + j[2]) / 2 * 0.62 + tip * 0.38 + (over[1] - hand["finger3"][1]) * 0.45
     limb(j[0], knuckle, 0.0195, 0.0155)
     limb(knuckle, tip, 0.0155, 0.0135)
+    shaft, inside = people.SHAFT / np.linalg.norm(people.SHAFT), np.array(JOINTS["LeftPole"][1])
+    limb(inside - shaft * 0.030, inside + shaft * 0.024, 0.0205, 0.0195)  # the fist is shut: no daylight past the grip
+    for k in np.linspace(0.15, 1.0, 5):  # and the leather closes between thumb and grip
+        limb(j[0] * (1 - k) + knuckle * k, inside + shaft * 0.030 * (k - 0.4), 0.0120, 0.0130)
+    limb(tip, inside + shaft * 0.018, 0.0115, 0.0130)
     up = np.array([-0.108, 0.994, 0])
     limb(wrist - up * 0.012, wrist + up * 0.012, 0.0270, 0.0290)
     limb(wrist + up * 0.012, wrist + up * 0.075, 0.0290, 0.0345)
@@ -666,11 +688,11 @@ def wrist_cuff(model: Model, low: float = 0.868, high: float = 0.935, wide: floa
     g = np.cross(up, e)
     v = 2 * math.pi * np.arange(28) / 28
     rows = []
-    for k, r in ((0.05, 0.70), (0.0, 0.90), (0.03, 1.0), (0.35, 1.02), (1.0, 0.90)):
+    for k, r in ((0.05, 0.70), (0.0, 0.90), (0.04, 1.0), (0.20, 0.98), (0.33, 0.84), (1.0, 0.76)):  # slim enough to stay inside the sleeve
         c = wrist + up * (low + (high - low) * k - wrist[1])
         rows.append(c + (e * np.cos(v)[:, None] + g * np.sin(v)[:, None] * 0.96) * wide * r)
     p, f = rings(np.array(rows))
-    return rigid(p, outward(p, f), {"LeftHand": 0.35, "LeftForeArm": 0.65}, {"turn": np.tile(v, 5)})
+    return rigid(p, outward(p, f), {"LeftHand": 0.35, "LeftForeArm": 0.65}, {"turn": np.tile(v, 6)})
 
 
 def boot_strap(model: Model, under: Garment, level: float = 0.158, wide: float = 0.020) -> Garment:
@@ -703,6 +725,40 @@ def mirrored(g: Garment) -> Garment:
 
 
 # --- the head -----------------------------------------------------------------------------------------------------
+def whole_regions(centre: np.ndarray, faces: np.ndarray, seen: np.ndarray, mesh) -> np.ndarray:
+    """Tidies what is left out of a face: alike on both sides, and only behind the lips and the lids, never a patch of skin."""
+    far = np.linalg.norm(centre[:, None] - centre[None] * [-1, 1, 1], axis=2)
+    seen = seen | seen[far.argmin(1)]
+    middle = lambda *parts: np.mean([mesh.points[np.unique(mesh.quads[mesh.parts[p]])].mean(0) for p in parts], 0)  # noqa: E731
+    places = [(middle("upper-teeth", "lower-teeth"), 0.040), (middle("l-eye"), 0.020), (middle("r-eye"), 0.020)]
+    owner = {}
+    for i in np.nonzero(~seen)[0].tolist():
+        for k in range(4):
+            a, b = int(faces[i][k]), int(faces[i][(k + 1) % 4])
+            if a != b:
+                owner.setdefault((min(a, b), max(a, b)), []).append(i)
+    group = {i: i for i in np.nonzero(~seen)[0].tolist()}
+
+    def root(i):
+        while group[i] != i:
+            group[i] = group[group[i]]
+            i = group[i]
+        return i
+
+    for two in owner.values():
+        for other in two[1:]:
+            group[root(other)] = root(two[0])
+    regions = {}
+    for i in group:
+        regions.setdefault(root(i), []).append(i)
+    out = np.ones(len(seen), bool)
+    for spot, reach in places:
+        near = [r for r in regions.values() if np.linalg.norm(centre[r].mean(0) - spot) < reach]
+        if near:
+            out[max(near, key=len)] = False
+    return out
+
+
 def closed_lips(bind: np.ndarray, faces: np.ndarray, mesh) -> tuple[np.ndarray, np.ndarray]:
     """Sews the open edges of both lips together: a light mesh cannot keep them shut, and one sees through the head."""
     import kestrel_people_bake as bake
@@ -711,9 +767,9 @@ def closed_lips(bind: np.ndarray, faces: np.ndarray, mesh) -> tuple[np.ndarray, 
     mouth = (teeth[0] + teeth[1]) / 2
     tris = np.concatenate([faces[:, [0, 1, 2]], faces[:, [0, 2, 3]]])
     tris = tris[(tris[:, 0] != tris[:, 1]) & (tris[:, 1] != tris[:, 2]) & (tris[:, 2] != tris[:, 0])]
-    rims = [q for q in bake.loops(tris) if len(q) > 11 and np.linalg.norm((bind[q].mean(0) - mouth)[:2]) < 0.015 and bind[q][:, 2].mean() > 0.05]
+    rims = [q for q in bake.loops(tris) if len(q) > 11 and np.linalg.norm((bind[q].mean(0) - mouth)[:2]) < 0.015 and np.ptp(bind[q][:, 2]) < 0.030]
     if len(rims) != 1:
-        raise RuntimeError(f"expected one open edge at the mouth, found {len(rims)}")
+        raise RuntimeError(f"expected one open edge at the lips, found {len(rims)}")
     rim = rims[0]
     first, last = int(np.argmin(bind[rim][:, 0])), int(np.argmax(bind[rim][:, 0]))
     rim = rim[first:] + rim[:first]
@@ -724,8 +780,8 @@ def closed_lips(bind: np.ndarray, faces: np.ndarray, mesh) -> tuple[np.ndarray, 
     old = bind[rim].copy()
     out, into = bind.copy(), np.arange(len(bind))
     middle = {i: [bind[i]] for i in one}
-    for j in two:
-        i = one[int(np.argmin(np.abs(bind[one][:, 0] - bind[j][0])))]
+    for k, j in enumerate(two):  # in order, so that no point of the shorter edge stays loose
+        i = one[round(k * (len(one) - 1) / max(len(two) - 1, 1))]
         into[j] = i
         middle[i].append(bind[j])
     for i, q in middle.items():
@@ -740,7 +796,21 @@ def closed_lips(bind: np.ndarray, faces: np.ndarray, mesh) -> tuple[np.ndarray, 
             d = np.linalg.norm(old - bind[v], axis=1)
             k = int(np.argmin(d))
             out[v] = bind[v] + move[k] * math.exp(-((d[k] / 0.0045) ** 2))
-    return out, into[faces]
+    faces = into[faces]
+    apart = (faces[:, 0] != faces[:, 2]) & (faces[:, 1] != faces[:, 3])  # a face folded onto itself has no surface left
+    faces = faces[apart & (np.array([len(set(q)) for q in faces.tolist()]) > 2)]
+    corners = old[[0, last]]
+    around = np.min(np.linalg.norm(out[:, None] - corners[None], axis=2), axis=1)
+    pull = 0.6 * np.exp(-((around / 0.0060) ** 2))[:, None]
+    e = np.concatenate([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 3]], faces[:, [3, 0]]])
+    e = np.unique(np.sort(e[e[:, 0] != e[:, 1]], axis=1), axis=0)
+    for _ in range(3):  # no crease where the lips end
+        total, count = np.zeros_like(out), np.zeros(len(out))
+        for a, b in (e.T, e.T[::-1]):
+            np.add.at(total, a, out[b])
+            np.add.at(count, a, 1)
+        out = out + (total / np.maximum(count, 1)[:, None] - out) * pull * (count > 0)[:, None]
+    return out, faces
 
 
 def head(model: Model, hair: float = 0.006, low: float = 1.452) -> dict[str, Garment]:
@@ -749,10 +819,12 @@ def head(model: Model, hair: float = 0.006, low: float = 1.452) -> dict[str, Gar
     y, z = r.bind[:, 1], r.bind[:, 2]
     near = (r.group("Head", "Neck", "Chest", "Spine") > 0.6) & (y > low)
     faces = r.quads[near[r.quads].all(1)]
-    # Leave out what nobody can see: the inside of the mouth, the backs of the lids.
-    tree = r.tree
-    centre = r.bind[faces].mean(1)
-    n = np.cross(r.bind[faces[:, 1]] - r.bind[faces[:, 0]], r.bind[faces[:, 2]] - r.bind[faces[:, 0]])
+    # Leave out what nobody can see: the inside of the mouth, the backs of the lids. The lips' edge is looked for on the
+    # same face with its lips pressed together; in a mouth that stands a little open it would lie far behind them.
+    shut = Model(replace(model.person, face=(*model.person.face, ("expression/units/caucasian/mouth-compression", 0.36)))).rest
+    tree = shut.tree
+    centre = shut.bind[faces].mean(1)
+    n = np.cross(shut.bind[faces[:, 1]] - shut.bind[faces[:, 0]], shut.bind[faces[:, 2]] - shut.bind[faces[:, 0]])
     n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
     rng = np.random.default_rng(3)
     dirs = rng.normal(size=(160, 3))
@@ -767,6 +839,7 @@ def head(model: Model, hair: float = 0.006, low: float = 1.452) -> dict[str, Gar
     for _ in range(3):
         count = np.bincount(faces[seen].ravel(), minlength=len(y))
         seen |= count[faces].min(1) >= 2
+    seen = whole_regions(centre, faces, seen, model.rest.mesh)
     # One ring more, so that lips and lids turn inwards before they end.
     rim = np.zeros(len(y), bool)
     rim[faces[seen]] = True
@@ -791,6 +864,7 @@ def head(model: Model, hair: float = 0.006, low: float = 1.452) -> dict[str, Gar
         q = [list(dict.fromkeys(i)) for i in remap[q].tolist()]
         c = (p.min(0) + p.max(0)) / 2
         q = [f for f in q if p[f].mean(0)[2] > c[2] + 0.004]  # only the front can be seen
+        p = c + (p - c) * 0.985 - [0, 0, 0.0003]  # behind the lids, which a light mesh cuts short
         eye = rigid(p, outward(p, q, c), "Head", {"side": np.full(len(p), 1.0 if side == "l" else -1.0)})
         eye.fields["pupil"] = p - c
         out[side + "eye"] = eye

@@ -23,7 +23,7 @@ import kestrel_people_body as people
 import kestrel_people_paint as paint
 import kestrel_people_wear as wear
 from kestrel_people_body import INDEX, JOINT_NAMES
-from kestrel_people_cloth import FIT, edges_of, limit_weights, make, normals, normals_to_bind, read, smooth_field, to_bind, triangles
+from kestrel_people_cloth import FIT, edges_of, limit_weights, make, normals, normals_to_bind, read, smooth_field, soft_step, to_bind, triangles
 from kestrel_materials import write_png
 
 SIZE = 512  # texels of a finished sheet; painted at twice that
@@ -58,6 +58,7 @@ class Part:
     reach: float = 0.03
     both_sides: tuple | None = None  # the light mesh is mirrored left to right, and these panels share their place on the sheet
     bend: float = 1.0  # how far the folds' relief is raised over the draped one
+    seams: float = 0.0  # metres over which folds run out toward a cut edge, so that both sides meet on one surface
     fold: float = 0.0  # how much darker hollows are than ridges
     lights: list = field(default_factory=list)
 
@@ -312,6 +313,8 @@ class Figurine:
         e = edges_of(g.tris)
         lift = ((g.points - smooth_field(g.points, e, 8)) * normals(g.points, g.tris)).sum(1)
         (tx.fold,), _ = bake.carry(surface, g.points, g.tris, np.clip(lift / 0.0022, -1, 1))
+        tx.calm = soft_step(0.0, part.seams, tx.fields["edge"]) if part.seams else np.ones(len(tx.fold))
+        tx.fold = tx.fold * tx.calm
         if part.fields:
             tx.fields.update(part.fields(tx, part, self))
         tx.hollow = self.open_sky(tx)
@@ -353,7 +356,7 @@ class Figurine:
                 deep = (0.45 + 0.55 * shade) * (1 + part.fold * tx.fold * np.where(tx.fold > 0, 0.6, 1.0))
                 colors[k][at] = np.clip(coat.color, 0.0015, 0.92) * deep[:, None]
                 if k == next(iter(looks)):
-                    normal[at] = bake.shaded(tx, coat.height, part.bend)
+                    normal[at] = bake.shaded(tx, coat.height, part.bend * tx.calm)
                     orm[at] = np.stack([shade, np.clip(coat.rough, 0.05, 1), coat.metal if coat.metal is not None else np.zeros(len(shade))], 1)
             self.say(f"painted {part.name}: {len(tx.rows)} texels")
         if cells:

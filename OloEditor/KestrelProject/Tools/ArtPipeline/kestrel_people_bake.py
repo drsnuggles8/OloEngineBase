@@ -506,7 +506,7 @@ def slope(tx: Texels, height: np.ndarray):
     return along(1), -along(0)
 
 
-def shaded(tx: Texels, height: np.ndarray | None = None, bend: float = 1.0) -> np.ndarray:
+def shaded(tx: Texels, height: np.ndarray | None = None, bend: float | np.ndarray = 1.0) -> np.ndarray:
     """The tangent-space normal of each texel: the fine mesh's shape with a painted relief on top."""
     n = np.stack([(tx.normal * tx.tangent).sum(1), (tx.normal * tx.bitangent).sum(1), (tx.normal * tx.face).sum(1)], 1)
     n[:, 2] = np.maximum(n[:, 2], 0.15)

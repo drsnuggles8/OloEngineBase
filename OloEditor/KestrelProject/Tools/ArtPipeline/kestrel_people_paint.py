@@ -267,8 +267,11 @@ def anorak(tx, look, hem=0.86, waist=1.055, cuff=0.885):
     h, tone, rough = gabardine(c, 1)
     color = np.tile(look["jacket"], (len(c), 1))
     # Creases: rings round the sleeves, strongest at elbow and armpit; slanting ones on the trunk, bunched at the cord.
-    ring = creases(b, 0.030, 31, (0.55, 1.5, 0.55))
-    slant = creases(np.stack([x + 0.45 * y * np.sign(x), y, z], 1), 0.044, 35, (1.25, 0.60, 1.0))
+    # Both sleeves share one place on the sheet, so the trunk's creases have to be the same on both sides where they meet.
+    even, apart = np.stack([np.abs(x), y, z], 1), step(0.085, 0.125, np.abs(x))
+    ring = creases(even, 0.030, 31, (0.55, 1.5, 0.55))
+    slant = creases(np.stack([x + 0.45 * y * np.sign(x), y, z], 1), 0.044, 35, (1.25, 0.60, 1.0)) * (1 - apart)
+    slant += creases(np.stack([np.abs(x) + 0.45 * y, y, z], 1), 0.044, 35, (1.25, 0.60, 1.0)) * apart
     much = arm * (0.45 + 0.9 * ridge(y - 1.12, 0.10) + 0.7 * ridge(y - 1.36, 0.07) + 0.6 * ridge(y - 0.93, 0.05))
     less = trunk * (0.40 + 0.6 * ridge(y - 1.10, 0.05) + 0.7 * ridge(y - 1.30, 0.10) * step(0.09, 0.16, np.abs(x)) + 0.5 * ridge(y - 0.96, 0.07))
     fold = ring * much + slant * less
@@ -326,7 +329,7 @@ def anorak(tx, look, hem=0.86, waist=1.055, cuff=0.885):
     tone *= 1 + 0.30 * np.clip(rub, 0, 1)
     soil = 0.5 * arm * step(cuff + 0.05, cuff, y) + 0.35 * front * ridge(slit, 0.03) + 0.30 * trunk * step(hem + 0.05, hem, y)
     tone *= 1 - 0.22 * np.clip(soil * (0.6 + 0.6 * grain(b, 0.03, 12)), 0, 1)
-    tone *= 1 + 0.06 * grain(b, 0.16, 15)
+    tone *= 1 + 0.06 * grain(even, 0.16, 15)
     color = color * tone[:, None]
     # What sits on the cloth (cord, buttons) is built; here is only the shade it throws.
     under = front * (sum(0.35 * ridge(x - s * (0.013 + 0.010 * step(1.05, 0.96, y)) - 0.002, 0.0045) * step(waist, waist - 0.006, y) * step(0.945, 0.955, y) for s in (-1, 1)))
@@ -639,8 +642,8 @@ def eyeball(tx, look):
     vein = step(0.55, 0.85, 1 - np.abs(noise(np.stack([p[:, 0] * 0.5, p[:, 1]], 1), 0.0016, 5))) * corner
     white = srgb("#a69c92") * (1 - 0.30 * corner)[:, None] * (1 - vein[:, None] * np.array([0.02, 0.22, 0.24]))
     inner = ridge(np.abs(p[:, 0]) - 0.0150, 0.0022)
-    white = white * (1 - inner[:, None]) + srgb("#a8625a") * inner[:, None]
-    colour = look["eyes"] * (0.85 + 0.75 * fibre + 0.75 * ridge(r - 0.0032, 0.0010))[:, None]
+    white = white * (1 - inner[:, None]) + srgb("#93695f") * inner[:, None]
+    colour = look["eyes"] * (0.62 + 0.50 * fibre + 0.35 * ridge(r - 0.0032, 0.0010))[:, None]
     colour = colour + srgb("#7d5a34") * (0.35 * ridge(r - 0.0026, 0.0007))[:, None]
     colour = colour * (1 - 0.86 * step(iris - 0.0013, iris - 0.0001, r))[:, None]
     k = step(iris + 0.0005, iris - 0.0004, r)[:, None]
@@ -649,7 +652,7 @@ def eyeball(tx, look):
     # The upper lid and its lashes shade the top of the eye; the snow lights the lower half.
     lid = step(-0.0022, 0.0040, p[:, 1])
     out = out * (1 - 0.74 * lid)[:, None] * (1 + 0.12 * step(0.0, -0.004, p[:, 1]))[:, None]
-    glint = ridge(np.hypot(p[:, 0] + 0.0021 * look.get("glint", 1.0), p[:, 1] - 0.0014), 0.00085)
+    glint = ridge(np.hypot(p[:, 0] + 0.0021 * look.get("glint", 1.0), p[:, 1] - 0.0010), 0.00115)
     out = out + 0.95 * glint[:, None]
     return Coat(out, np.full(len(r), 0.09), np.zeros(len(r)))
 
