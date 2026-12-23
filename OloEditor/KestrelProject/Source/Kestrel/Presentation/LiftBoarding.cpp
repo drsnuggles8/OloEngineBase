@@ -4,7 +4,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
+#include <optional>
 
 namespace Kestrel::LiftBoarding
 {
@@ -43,10 +45,17 @@ namespace Kestrel::LiftBoarding
         constexpr f32 kAbreast = 0.3f;
         constexpr f32 kBesideSpread = 0.45f;
         constexpr f32 kLastSteps = 1.2f;
-        // Fidgets: half a Wait clip, then nothing for a while.
-        constexpr f32 kFidgetSeconds = 3.0f;
+        // Fidgets: half a waiting clip, which may linger, then nothing for a moment.
+        constexpr f32 kClipSeconds = 6.0f;
+        constexpr f32 kFidgetSeconds = 0.5f * kClipSeconds;
         constexpr f32 kFidgetEvery = 7.0f;
         constexpr f32 kFidgetMore = 9.0f;
+        constexpr f32 kFidgetPause = 1.5f;
+        constexpr f32 kOwnWay = 0.6f; // how often it is the person's own way to stand
+        constexpr f32 kTalkEvery = 26.0f;
+        // Two talk once they have stood side by side for this long: the queue shows somebody
+        // who joined up to a tick (60 s) late, and the first talk must not cut a scene short.
+        constexpr f32 kTalkAfter = 80.0f;
         // The attendant's hand is on the carrier for this long around the take.
         constexpr f32 kHelpBefore = 1.4f;
         constexpr f32 kHelpSeconds = 3.0f;
@@ -379,50 +388,70 @@ namespace Kestrel::LiftBoarding
         return std::max(ahead, 0.0f);
     }
 
-    bool Moves(std::span<const Departure> departures, u32 index, f64 from, f64 to)
+    f64 StandsUntil(std::span<const Departure> departures, u32 index, f64 from)
     {
+        f64 until = index < departures.size() ? departures[index].Leave : std::numeric_limits<f64>::max();
         const u32 count = std::min(index, static_cast<u32>(departures.size()));
         for (u32 k = 0; k < count; ++k)
         {
             const f64 start = departures[k].Leave + WaveDelay(index - k);
-            if (start < to && start + kShuffleSeconds > from)
-                return true;
+            if (start + kShuffleSeconds > from)
+                until = std::min(until, std::max(start, from));
         }
-        return false;
+        return until;
     }
 
     namespace
     {
         // The short scenes of the waiting clips, a half of one each, and how often
-        // each is played (they add up to 1).
+        // each is played (they add up to 1). Between the two Linger phases a
+        // scene can go to and fro for as long as one likes: so one leans on its
+        // poles while the next stands on one leg (LINGER in people_motion.py).
         struct Pastime
         {
             Pose Look = Pose::Wait;
             f32 From = 0.0f;
             f32 Often = 0.0f;
-        };
-        constexpr std::array<Pastime, 6> kPastimes{ {
-            { Pose::Wait, 0.0f, 0.26f },
-            { Pose::Wait, 0.5f, 0.22f },
-            { Pose::WaitCold, 0.0f, 0.16f },
-            { Pose::WaitCold, 0.5f, 0.14f },
-            { Pose::WaitTalk, 0.0f, 0.11f },
-            { Pose::WaitTalk, 0.5f, 0.11f },
-        } };
+            f32 LingerFrom = 0.0f;
+            f32 LingerTo = 0.0f;
 
-        // What a person is at, or was last at, and when it began.
+            // Seconds for once there and back.
+            [[nodiscard]] f64 Turn() const
+            {
+                return 2.0 * static_cast<f64>(LingerTo - LingerFrom) * kClipSeconds;
+            }
+        };
+        constexpr std::array<Pastime, 4> kPastimes{ {
+            { Pose::Wait, 0.0f, 0.34f, 0.24f, 0.31f },
+            { Pose::Wait, 0.5f, 0.30f, 0.60f, 0.69f },
+            { Pose::WaitCold, 0.0f, 0.19f },
+            { Pose::WaitCold, 0.5f, 0.17f },
+        } };
+        // Two neighbours play one half each.
+        constexpr Pastime kTells{ Pose::WaitTalk, 0.0f };
+        constexpr Pastime kListens{ Pose::WaitTalk, 0.5f };
+
+        // What a person is at, or was last at, when it began, and how often it goes to and fro.
         struct Episode
         {
             f64 Start = 0.0;
             Pastime What;
+            u32 Turns = 0;
+
+            [[nodiscard]] f64 End() const
+            {
+                return Start + kFidgetSeconds + Turns * What.Turn();
+            }
         };
 
         [[nodiscard]] Episode EpisodeAt(u64 person, f64 time)
         {
             const f64 every = kFidgetEvery + kFidgetMore * Unit(person, 23);
             const f64 cycle = std::floor(time / every + Unit(person, 24));
+            const u64 turn = person ^ static_cast<u64>(static_cast<i64>(cycle));
             Episode out{ (cycle - Unit(person, 24)) * every, kPastimes.back() };
-            f32 pick = Unit(person ^ static_cast<u64>(cycle), 25);
+            // Everybody has a way to stand that they mostly come back to.
+            f32 pick = Unit(turn, 26) < kOwnWay ? Unit(person, 27) : Unit(turn, 25);
             for (const Pastime& pastime : kPastimes)
             {
                 if (pick < pastime.Often)
@@ -432,25 +461,62 @@ namespace Kestrel::LiftBoarding
                 }
                 pick -= pastime.Often;
             }
+            // Over before the next one begins.
+            if (const f64 once = out.What.Turn(); once > 0.0)
+                out.Turns = static_cast<u32>((every - kFidgetPause - kFidgetSeconds) * (0.5 + 0.5 * Unit(turn, 28)) / once);
             return out;
         }
 
-        void Play(const Episode& episode, f64 since, Moment& out)
+        void Play(const Episode& episode, f64 time, Moment& out)
         {
-            out.Look = episode.What.Look;
-            out.Share = episode.What.From + 0.5f * static_cast<f32>(since / kFidgetSeconds);
+            const Pastime& what = episode.What;
+            const f64 wide = 0.5 * what.Turn() / kClipSeconds;
+            const f64 at = (time - episode.Start) / kClipSeconds;
+            const f64 inside = at - static_cast<f64>(what.LingerFrom - what.From);
+            out.Look = what.Look;
+            if (episode.Turns == 0 || inside <= 0.0)
+                out.Share = what.From + static_cast<f32>(at);
+            else if (inside >= (2 * episode.Turns + 1) * wide)
+                out.Share = what.From + static_cast<f32>(at - 2 * episode.Turns * wide);
+            else
+            {
+                const f64 turn = std::fmod(inside, 2.0 * wide);
+                out.Share = what.LingerFrom + static_cast<f32>(turn <= wide ? turn : 2.0 * wide - turn);
+            }
+        }
+
+        // Of a row of four the two in the inner files talk: they stand closest side by side.
+        // The later one has the other on its left hand (QueuePlace), and tells.
+        [[nodiscard]] bool Tells(u64 ordinal)
+        {
+            return ordinal % kFiles == 2;
+        }
+
+        // The talk in this cycle of the pair's own clock, whether or not the row will let
+        // them have it. Both work out the same one.
+        [[nodiscard]] std::optional<Episode> TalkIn(u64 ordinal, f64 together, i64 cycle)
+        {
+            if (!LaterOfTwo(ordinal))
+                return std::nullopt;
+            const Episode talk{ (static_cast<f64>(cycle) + Unit(ordinal / kFiles, 29)) * kTalkEvery, Tells(ordinal) ? kTells : kListens };
+            return talk.Start < together + kTalkAfter ? std::nullopt : std::optional(talk);
         }
     } // namespace
 
-    void PassTheTime(u64 person, f64 seconds, Moment& out)
+    std::optional<u64> LaterOfTwo(u64 ordinal)
     {
-        const Episode episode = EpisodeAt(person, seconds);
-        const f64 since = seconds - episode.Start;
-        if (since >= 0.0 && since < kFidgetSeconds)
-            Play(episode, since, out);
+        if (Tells(ordinal))
+            return ordinal;
+        return ordinal % kFiles == 1 ? std::optional(ordinal + 1) : std::nullopt;
     }
 
-    Moment Waiting(const Valley& plan, std::span<const Departure> departures, u32 index, u64 ordinal, u64 rider, f64 time)
+    void PassTheTime(u64 person, f64 seconds, Moment& out)
+    {
+        if (const Episode episode = EpisodeAt(person, seconds); seconds >= episode.Start && seconds < episode.End())
+            Play(episode, seconds, out);
+    }
+
+    Moment Waiting(const Valley& plan, std::span<const Departure> departures, u32 index, u64 ordinal, u64 rider, f64 time, const Row& row)
     {
         Moment out;
         const glm::vec2 look{ Unit(rider, 21), Unit(rider, 22) };
@@ -466,14 +532,38 @@ namespace Kestrel::LiftBoarding
                 out.Share = 1.0f - step; // forward as the places ahead empty
                 return out;
             }
-            // Now and then it looks round or leans on its poles, if the row
-            // stands still for long enough.
-            const Episode episode = EpisodeAt(rider, time);
-            const f64 since = time - episode.Start;
-            const f64 end = episode.Start + kFidgetSeconds;
-            const bool leaves = own && own->Leave < end;
-            if (since < kFidgetSeconds && !leaves && !departures.empty() && !Moves(departures, index, episode.Start, end))
-                Play(episode, since, out);
+            // While the row stands still it talks to its neighbour or does something of its own.
+            // This is worked out anew each frame and must come out the same while it lasts, so
+            // no scene lingers here: `departures` knows only 5 s ahead, and it forgets a rider
+            // who has boarded, with the move of the row that rider caused.
+            if (!row.Foreseen)
+                return out;
+            Episode scene = EpisodeAt(rider, time);
+            scene.Turns = 0;
+            bool free = true;
+            const auto cycle = static_cast<i64>(std::floor(time / kTalkEvery));
+            for (const i64 each : { cycle - 1, cycle, cycle + 1 })
+            {
+                const auto talk = TalkIn(ordinal, row.Together, each);
+                if (!talk)
+                    continue;
+                if (time < talk->Start || time >= talk->End())
+                {
+                    // No scene runs into a talk, had or not: that is known too late.
+                    free = free && (talk->End() <= scene.Start || talk->Start >= scene.End());
+                    continue;
+                }
+                if (Tells(ordinal) && index == 0)
+                    return out; // the other one has boarded
+                const u32 first = Tells(ordinal) ? index - 1 : index;
+                // Near the head one of them has the other behind it.
+                const bool abreast = Widened(Ahead(departures, first, talk->Start)) >= 0.5f;
+                if (abreast && std::min(StandsUntil(departures, first, talk->Start), StandsUntil(departures, first + 1, talk->Start)) >= talk->End())
+                    Play(*talk, time, out);
+                return out;
+            }
+            if (free && time < scene.End() && StandsUntil(departures, index, scene.Start) >= scene.End())
+                Play(scene, time, out);
             return out;
         }
 

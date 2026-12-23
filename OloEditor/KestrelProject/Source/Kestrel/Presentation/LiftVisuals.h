@@ -120,6 +120,7 @@ namespace Kestrel::LiftVisuals
         bool Near = true;
         u64 Boarded = 0;                                    // today, as of the last tick: numbers the queue
         OloEngine::TArray<LiftBoarding::Departure> Leaving; // from the queue's head; empty when not Near
+        bool Foreseen = false;                              // Leaving is this frame's forecast, even if nobody leaves soon
         OloEngine::TArray<f32> DrawnDown;                   // per grip: 0 a T-bar wound in, 1 behind its riders
         f64 LastBoarded = 1.0e9;                            // drive seconds since a carrier passed the wheel for somebody
         OloEngine::TArray<u64> Owners;

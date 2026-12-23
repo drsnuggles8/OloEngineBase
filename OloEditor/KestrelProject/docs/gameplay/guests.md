@@ -237,7 +237,7 @@ has now, a few seconds ahead, and everything below is timed backwards from the c
 
 | step | drawn as |
 |---|---|
-| the queue | one file (two at a T-bar or double chair) that widens to four, along a way past the station's walls. A guest's file comes from its number among the day's riders, so nobody changes sides. When one leaves, the rest move up a place as a wave. In between they now and then look round, lean on their poles, stamp their skis, beat their gloves or talk to a neighbour |
+| the queue | one file (two at a T-bar or double chair) that widens to four, along a way past the station's walls. A guest's file comes from its number among the day's riders, so nobody changes sides. When one leaves, the rest move up a place as a wave. In between they now and then stand on the other leg, lean on their poles, stamp their skis or beat their gloves, each mostly in a way of their own. Two who have stood side by side in the inner files for a while talk: turned to each other, one telling while the other listens |
 | going to the carrier | 8 to 13 s before it: past the wheel (up a ramp or steps to a chair's deck) to a place beside the boarding mark, and onto the mark once the riders before have gone |
 | a missed seat (G-07) | the guest is beside the mark, its carrier goes by without it, and it waits there for the next one. An empty T-bar stays wound in, so it shows on the line too |
 | getting on | knees bent, looking back; the carrier comes up from behind and they meet at the rope's speed |
@@ -256,6 +256,9 @@ one) and sets off from where the lift's way out ends. Nobody moves faster than 1
 Left for #1928: speeds 1 to 5, which still show a guest standing until its tick ends. A guest who joins a queue boards
 from the next tick on, so at an empty lift bars pass it for up to a minute: that is the simulation's rule.
 A picture mode (#2183) can use `Clock::IsWatching` and the watch speed as they are.
+
+Guests who stand about elsewhere stay longer in such a pose, and do not talk, as nobody is known to stand beside them. In the
+queue a scene lasts 3 s: the forecast of the row knows 5 s ahead.
 
 The poses are the clips `Shuffle`, `Wait`, `WaitCold`, `WaitTalk`, `BoardBar`, `BoardChair` and `Attendant` of the skier, held at a phase.
 Getting off plays the boarding clip backwards. Each begins and ends in a pose of the clip next to it, because the crowd

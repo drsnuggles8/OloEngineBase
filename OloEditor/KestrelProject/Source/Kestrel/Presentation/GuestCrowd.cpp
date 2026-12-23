@@ -473,7 +473,8 @@ namespace Kestrel::GuestCrowd
                 out.Index -= std::min(boarded == world.Cableways.Boarded.end() ? 0u : boarded->second, out.Index);
             }
             out.Moment = LiftBoarding::Waiting(built ? built->Bottom : line.Queue, leaving, out.Index, place ? place->Ordinal : 0, guest,
-                                               built ? built->RiderTime + (time - now) : time);
+                                               built ? built->RiderTime + (time - now) : time,
+                                               { built && built->Foreseen, place ? place->Together : std::numeric_limits<f64>::infinity() });
             if (built)
             {
                 out.At = built->Stations[0].PointAt(out.Moment.Place, built->Yaw);
@@ -1211,8 +1212,17 @@ namespace Kestrel::GuestCrowd
                 for (u32 i = lift.QueueHead; i < static_cast<u32>(lift.Queue.Num()); ++i)
                 {
                     const auto& rider = lift.Queue[static_cast<i32>(i)];
-                    if (rider.Id & Lifts::kGuestRiderBit)
-                        world.Riders.Add({ rider.Id, lift.Id, i - lift.QueueHead, 0, 0.0f, false, lift.BoardedToday + (i - lift.QueueHead) });
+                    if (!(rider.Id & Lifts::kGuestRiderBit))
+                        continue;
+                    const u64 ordinal = lift.BoardedToday + (i - lift.QueueHead);
+                    RiderPlace place{ rider.Id, lift.Id, i - lift.QueueHead, 0, 0.0f, false, ordinal };
+                    if (const auto later = LiftBoarding::LaterOfTwo(ordinal))
+                    {
+                        const u64 at = i + (*later - ordinal);
+                        if (at < static_cast<u64>(lift.Queue.Num()))
+                            place.Together = static_cast<f64>(lift.Queue[static_cast<i32>(at)].Since);
+                    }
+                    world.Riders.Add(place);
                 }
                 // Riders who arrive together share a carrier (a T-bar's two, a double
                 // chair's pair): seat them side by side across the line.

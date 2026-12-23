@@ -313,7 +313,7 @@ namespace Kestrel::Tests
             ASSERT_TRUE(GC::MapGuest(guest, world, 1'000.0, static_cast<f32>(second), proxy));
             pastimes.insert(proxy.Pose);
         }
-        EXPECT_EQ(pastimes, (std::set{ GC::Clip::Queue, GC::Clip::Wait, GC::Clip::WaitCold, GC::Clip::WaitTalk })) << "standing, with something to do now and then";
+        EXPECT_EQ(pastimes, (std::set{ GC::Clip::Queue, GC::Clip::Wait, GC::Clip::WaitCold })) << "standing, with something to do now and then, and nobody to talk to";
         const f32 distance = glm::distance(proxy.Position, glm::vec3(0.0f, 100.0f, 0.0f));
         EXPECT_GE(distance, 2.0f - 1e-3f);
         EXPECT_LE(distance, 6.0f + 1e-3f);

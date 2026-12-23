@@ -27,6 +27,7 @@
 #include <glm/glm.hpp>
 
 #include <array>
+#include <limits>
 #include <span>
 #include <string_view>
 #include <unordered_map>
@@ -167,6 +168,8 @@ namespace Kestrel::GuestCrowd
         bool OnLine = false;
         u64 Ordinal = 0; // in the queue: its number among the lift's riders today, which no boarding changes
         u64 Since = 0;   // of one who will join (ProxyWorld::Joining): the second it does
+        // In the queue: since when the neighbour it talks to stands there too (LiftBoarding::LaterOfTwo).
+        f64 Together = std::numeric_limits<f64>::infinity();
     };
 
     // Everything MapGuest reads besides the guest: derived from the piste

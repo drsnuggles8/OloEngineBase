@@ -19,6 +19,8 @@
 #include <glm/glm.hpp>
 
 #include <array>
+#include <limits>
+#include <optional>
 #include <span>
 
 namespace Kestrel::LiftBoarding
@@ -145,8 +147,9 @@ namespace Kestrel::LiftBoarding
     // How many are still ahead of the queue's `index`-th person at `time`: whole
     // while it stands, a fraction while the row moves up, which it does as a wave.
     [[nodiscard]] f32 Ahead(std::span<const Departure> departures, u32 index, f64 time);
-    // Whether the row moves under that person anywhere in [from, to].
-    [[nodiscard]] bool Moves(std::span<const Departure> departures, u32 index, f64 from, f64 to);
+    // Until when that person stays where it is at `from`: until the row moves under it or
+    // it sets off. Not after `from` if one of the two is happening then.
+    [[nodiscard]] f64 StandsUntil(std::span<const Departure> departures, u32 index, f64 from);
 
     // ── Poses ───────────────────────────────────────────────────────────────
 
@@ -170,14 +173,27 @@ namespace Kestrel::LiftBoarding
         f32 Carried = 0.0f; // 0 on its own skis, 1 where the carrier puts it
     };
 
-    // The person at `index` in the queue at `time`, from its place there until
-    // its carrier passes the wheel. `forecast` may be empty (a lift far from the
-    // camera): then it stands in its place.
-    [[nodiscard]] Moment Waiting(const Valley& plan, std::span<const Departure> departures, u32 index, u64 ordinal, u64 rider, f64 time);
+    // What is known about the row around somebody in the queue.
+    struct Row
+    {
+        bool Foreseen = false; // `departures` is the forecast, also where it is empty because nobody leaves soon
+        // Since when the person and the one it talks to (LaterOfTwo) both stand in the queue.
+        f64 Together = std::numeric_limits<f64>::infinity();
+    };
 
-    // What somebody who stands about does now and then, by their own clock: looks
-    // round, leans on the poles, stamps, beats the gloves, talks. Sets Look and Share,
-    // and leaves them alone in between.
+    // The person at `index` in the queue at `time`, from its place there until
+    // its carrier passes the wheel. Without a forecast (a lift far from the camera)
+    // it stands in its place.
+    [[nodiscard]] Moment Waiting(const Valley& plan, std::span<const Departure> departures, u32 index, u64 ordinal, u64 rider, f64 time,
+                                 const Row& row = {});
+
+    // Of the two who talk to each other in a row of the queue, the one who came later:
+    // `ordinal` itself or the next one. Nothing for the two in the outer files.
+    [[nodiscard]] std::optional<u64> LaterOfTwo(u64 ordinal);
+
+    // How somebody who stands about alone passes the time, by their own clock: on one leg,
+    // leaning on the poles, stamping, beating the gloves, mostly in a way of their own.
+    // Sets Look and Share, and leaves them alone in between.
     void PassTheTime(u64 person, f64 seconds, Moment& out);
 
     // A rider whose carrier passed the wheel `since` seconds ago and would put

@@ -1429,6 +1429,7 @@ namespace Kestrel::LiftVisuals
                 line.DrawnDown.Init(0.0f, line.Grips.Num());
                 line.LastBoarded = 1.0e9;
                 line.Leaving.Reset();
+                line.Foreseen = false;
                 if (lift)
                 {
                     world.Records.emplace(lift->Id, record.Id);
@@ -1443,6 +1444,7 @@ namespace Kestrel::LiftVisuals
                         }
                         line.Leaving = LiftBoarding::Forecast(*lift, line.Machine, line.Bottom, lifts->LoadingDisruption, static_cast<u64>(now),
                                                               Lifts::RideSeconds(line.Machine, lift->LengthMetres), line.RiderTime, world.ForecastSeconds, joining);
+                        line.Foreseen = true;
                     }
                     // Surface riders share one terrain overlay. A chair needs no ground.
                     const auto board = [&](const Construction::GroundHeightQuery& ground)
