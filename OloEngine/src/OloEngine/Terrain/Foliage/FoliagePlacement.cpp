@@ -456,7 +456,7 @@ namespace OloEngine::FoliagePlacement
         CellSources sources;
         sources.m_Density = resolve(layer.SplatmapChannel);
         sources.m_Exclusion = resolve(layer.ExclusionSplatmapChannel);
-        sources.m_Forest = masks.Forest ? &*masks.Forest : nullptr;
+        sources.m_Forest = masks.Forest && layer.FollowsForest ? &*masks.Forest : nullptr;
         sources.m_Clearings = { masks.Clearings.GetData(), static_cast<sizet>(masks.Clearings.Num()) };
 
         out.Reserve(static_cast<sizet>(countX) * countZ / 4); // Estimate ~25% coverage
@@ -610,7 +610,12 @@ namespace OloEngine::FoliagePlacement
 
                     // Random rotation
                     f32 rotation = 0.0f;
-                    if (layer.RandomRotation)
+                    if (layer.FaceDownhill)
+                    {
+                        // The normal leans downhill. The shaders turn +Z to (-sin, cos).
+                        rotation = std::atan2(-normal.x, normal.z) + glm::radians(40.0f) * (draw(ix, iz, seed + 11) - 0.5f);
+                    }
+                    else if (layer.RandomRotation)
                     {
                         rotation = draw(ix, iz, seed + 11) * glm::two_pi<f32>();
                     }

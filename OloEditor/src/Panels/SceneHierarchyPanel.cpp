@@ -7485,6 +7485,10 @@ namespace OloEngine
                             component.m_NeedsRebuild = true;
                         if (ImGui::Checkbox("Random Rotation", &layer.RandomRotation))
                             component.m_NeedsRebuild = true;
+                        if (ImGui::Checkbox("Face Downhill", &layer.FaceDownhill))
+                            component.m_NeedsRebuild = true;
+                        if (ImGui::Checkbox("Follows Forest", &layer.FollowsForest))
+                            component.m_NeedsRebuild = true;
 
                         ImGui::Separator();
                         ImGui::Text("Rendering");

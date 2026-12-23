@@ -369,6 +369,16 @@ no projection stretches it and the same ledge stands there from every distance.
 - If a new layer field seems to do nothing, an older build may have written the scene's `.scenebin` sidecar
   after the edit. Save the scene again or delete the sidecar.
 
+### Rock and other things that are no plants
+
+Two `FoliageLayer` fields let a layer cover steep ground with scanned rock:
+
+- `FaceDownhill`: the mesh's +Z looks downhill, give or take 20 degrees. It wins over `RandomRotation`.
+- `FollowsForest: false`: the terrain recipe's forest neither thins nor tints the layer, the far forest map ignores it,
+  and snow settles on it by slope (`oloStoneSnowCoverFromUp`) instead of clumping as it does on boughs.
+
+Let the pieces overlap and give them edges that dive into the ground, or the slope shows between them as a flat picture.
+
 ### Ground cover around the camera
 
 `FoliageLayer::CoverRadius` (metres, 0 = off) turns a layer into ground cover: it grows only within

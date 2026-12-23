@@ -780,7 +780,7 @@ namespace OloEngine
             {
                 const auto& layer = layers[index];
                 const glm::vec4 packedCrown = crownColors[index++];
-                if (packedCrown.a < 0.5f)
+                if (packedCrown.a < 0.5f || !layer.FollowsForest)
                     continue;
                 const glm::vec3 crownBase(packedCrown);
                 // A crown can cross a band boundary. Visit it in both bands,
@@ -882,7 +882,7 @@ namespace OloEngine
                     for (i32 layerIdx = 0; layerIdx < layers.Num(); ++layerIdx)
                     {
                         const auto& layer = layers[layerIdx];
-                        if (!layer.Enabled || !(layer.Density > 0.0f) || crownColors[layerIdx].a < 0.5f)
+                        if (!layer.Enabled || !layer.FollowsForest || !(layer.Density > 0.0f) || crownColors[layerIdx].a < 0.5f)
                             continue;
                         const f32 habitat = FoliagePlacement::HabitatSuitability(layer, height * dimensions.z, height, normal.y);
                         const f32 r =

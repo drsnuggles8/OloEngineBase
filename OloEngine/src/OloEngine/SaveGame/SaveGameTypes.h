@@ -81,7 +81,7 @@ namespace OloEngine
     // v59: UI shapes, vector icons and segmented bars (#2078).
     // v60 (#2086): CrowdAnimationComponent::m_ShadowCascadeMask.
     // v61 (#2166): TerrainLayerRule::SlopeNoiseDeg.
-    // v62 (#2166): FoliageLayer::CoverRadius.
+    // v62 (#2166): FoliageLayer::CoverRadius, FaceDownhill and FollowsForest.
     static constexpr u32 kSaveGameFormatVersion = 62;
     static constexpr u32 kSaveGameHeaderSize = 128;
 

@@ -64,6 +64,25 @@ namespace OloEngine::Tests
         }
     } // namespace
 
+    TEST(Forest, ALayerOutsideTheStandIgnoresItsMapAndItsTones)
+    {
+        ForestMask mask;
+        mask.Openings.Add(glm::vec3(64, 64, 20));
+        const auto field = Field(0.2f);
+        FoliageLayer rock = Species();
+        const auto trees = Place(*field, rock, mask);
+        rock.FollowsForest = false;
+        const auto rocks = Place(*field, rock, mask);
+        const auto inOpening = [](const FoliagePlacement::Placement& plant)
+        { return glm::distance(glm::vec2(plant.m_Row.PositionScale.x, plant.m_Row.PositionScale.z), glm::vec2(64.0f)) < 15.0f; };
+        const auto toned = [&](const FoliagePlacement::Placement& plant)
+        { return glm::distance(glm::vec3(plant.m_Row.ColorAlpha), rock.BaseColor) > 1e-4f; };
+        EXPECT_EQ(std::ranges::count_if(trees, inOpening), 0);
+        EXPECT_GT(std::ranges::count_if(trees, toned), 0);
+        EXPECT_GT(std::ranges::count_if(rocks, inOpening), 20);
+        EXPECT_EQ(std::ranges::count_if(rocks, toned), 0);
+    }
+
     TEST(Forest, MaskSlopeAndAltitudeFilterActualRootsAndDistantHabitat)
     {
         ForestMask mask;
