@@ -6,12 +6,12 @@ these pictures and their cost has been measured.
 
 | Body | Who | Triangles, LOD 0 / 1 / 2 | Colours |
 |---|---|---:|---|
-| `Loden` | man, gabardine anorak over a roll-neck, wool cap, goggles | 8,983 / 4,282 / 1,860 | Loden, Rust, Sand, Gentian, Claret, Ivory |
-| `Garnet` | woman, belted jacket of milled wool, short waved hair under a knitted band | 8,551 / 4,203 / 1,903 | Garnet, Marine, Moss, Camel, Ink, Sky |
-| `Fjord` | woman, hand-knitted patterned sweater, printed headscarf | 8,407 / 4,151 / 1,855 | Fjord, Pine, Berry, Smoke, Amber, Night |
-| `Harrow` | older man, tweed jacket, knickerbockers, knee socks, felt hat | 8,360 / 4,043 / 1,822 | Harrow, Heath, Slate, Peat, Oat |
-| `Comet` | man of the 1960s, zipped racing jacket, stretch trousers, plain cap, goggles | 8,639 / 4,054 / 1,796 | Comet, Scarlet, Lemon, Mint, Coal, Snow |
-| `Alpine` | woman of the 1960s, quilted jacket, stretch trousers, wide knitted band | 8,409 / 4,079 / 1,824 | Alpine, Glacier, Tangerine, Fir, Violet, Chalk |
+| `Loden` | man, gabardine anorak over a roll-neck, wool cap, goggles | 8,972 / 4,309 / 1,861 | Loden, Rust, Sand, Gentian, Claret, Ivory |
+| `Garnet` | woman, belted jacket of milled wool, short waved hair under a knitted band | 8,955 / 4,395 / 1,916 | Garnet, Marine, Moss, Camel, Ink, Sky |
+| `Fjord` | woman, hand-knitted patterned sweater, printed headscarf, two plaits | 8,764 / 4,326 / 1,896 | Fjord, Pine, Berry, Smoke, Amber, Night |
+| `Harrow` | older man, tweed jacket, knickerbockers, knee socks, felt hat | 8,482 / 4,104 / 1,823 | Harrow, Heath, Slate, Peat, Oat |
+| `Comet` | man of the 1960s, zipped racing jacket, stretch trousers, plain cap, goggles | 8,760 / 4,116 / 1,799 | Comet, Scarlet, Lemon, Mint, Coal, Snow |
+| `Alpine` | woman of the 1960s, quilted jacket, stretch trousers, wide knitted band, hair in a bun | 8,964 / 4,305 / 1,866 | Alpine, Glacier, Tangerine, Fir, Violet, Chalk |
 
 A colour is a descriptor of its own, `<Body><Colour>LOD<k>.gltf`, over the same buffer and relief maps; the first has no
 colour in its name.
