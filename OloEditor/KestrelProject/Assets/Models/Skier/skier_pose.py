@@ -450,7 +450,10 @@ def carry_skis(joints, style, chest, chest_rot):
         position, rotation = joints[side + "Ski"]
         for weight, at, turn in places:
             position, rotation = mix3(position, at, weight), slerp(rotation, turn, weight)
-        joints[side + "Ski"] = position, rotation
+        # Let down from standing to lying they turn about the end that is on the snow, not about the middle.
+        ends = [add(position, rotate(rotation, (0, 0, z)))[1] for z in (SKI_PROFILE[0][0], SKI_PROFILE[-1][0])]
+        lift = max(0, -min(ends)) * max(style.apart, style.laid)
+        joints[side + "Ski"] = add(position, (0, lift, 0)), rotation
 
 
 def skier_pose(style, root=(0, 0, 0), heading=IDENTITY):

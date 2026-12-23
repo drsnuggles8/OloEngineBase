@@ -1179,8 +1179,30 @@ namespace Kestrel::Tests
             }
         };
 
-        // The pose a clip's phase stands for where clips meet: 0 standing, 1 on the
-        // carrier, nothing in between.
+        // The pose a clip's phase stands for where clips meet: 0 standing, from 1 on
+        // the carrier, by what the hand holds; nothing in between.
+        [[nodiscard]] i32 HeldBy(GuestCrowd::Clip clip)
+        {
+            using enum GuestCrowd::Clip;
+            switch (clip)
+            {
+                case Chair:
+                case BoardChair:
+                    return 1;
+                case TBar:
+                case BoardBar:
+                    return 2;
+                case TBarRight:
+                case BoardBarRight:
+                    return 3;
+                case RopeTow:
+                case BoardRope:
+                    return 4;
+                default:
+                    return 0;
+            }
+        }
+
         std::optional<i32> Joint(const GuestCrowd::Proxy& proxy)
         {
             using enum GuestCrowd::Clip;
@@ -1202,7 +1224,7 @@ namespace Kestrel::Tests
                 case BoardChair:
                 case BoardBarRight:
                 case BoardRope:
-                    return isAt(0.0f) ? std::optional(0) : isAt(1.0f) ? std::optional(1)
+                    return isAt(0.0f) ? std::optional(0) : isAt(1.0f) ? std::optional(HeldBy(proxy.Pose))
                                                                       : std::nullopt;
                 case Chair:
                 case TBar:
@@ -1211,7 +1233,7 @@ namespace Kestrel::Tests
                     // Getting on ends, and getting off begins, in the first pose of these: at
                     // any other moment of the swing the legs would jump.
                     // Two frames of 1/30 s, no more: these are not in a hurry.
-                    return std::abs(std::remainder(phase, 1.0f)) < 0.034f ? std::optional(1) : std::nullopt;
+                    return std::abs(std::remainder(phase, 1.0f)) < 0.034f ? std::optional(HeldBy(proxy.Pose)) : std::nullopt;
                 default:
                     return std::nullopt;
             }
@@ -1314,7 +1336,23 @@ namespace Kestrel::Tests
                         played.insert(proxy.Pose);
                         const auto rider = watch.View.Cableways.Riders.find(Lifts::kGuestRiderBit | id);
                         if (rider != watch.View.Cableways.Riders.end())
-                            (rider->second.Grip >= 0 ? boarded : left).insert(id);
+                        {
+                            const auto& pose = rider->second;
+                            (pose.Grip >= 0 ? boarded : left).insert(id);
+                            // Everybody holds what draws them up, with the hand on that side.
+                            const i32 held = HeldBy(proxy.Pose);
+                            const i32 its = line.Machine.Aerial ? 1 : line.Bottom.Type == LiftBoarding::Kind::RopeTow ? 4
+                                                                  : pose.Seat == 1                                    ? 3
+                                                                                                                      : 2;
+                            ASSERT_TRUE(held == its || (held == 0 && pose.FromTop >= line.Top.Release)) << "guest " << id << " at " << seconds << " s, seat " << pose.Seat << ", clip " << static_cast<u32>(proxy.Pose);
+                            if (!line.Machine.Aerial && pose.Grip >= 0 && proxy.Ground.y < 0.99999f)
+                            {
+                                // However steep it is, what it holds stays under the rope.
+                                const f32 hold = its == 4 ? 0.80f : 0.95f;
+                                const glm::vec3 off = proxy.Position + proxy.Ground * hold - glm::vec3(pose.Transform[3]);
+                                ASSERT_LT(glm::length(glm::vec2(off.x, off.z)), 0.01f) << "guest " << id << " at " << seconds << " s";
+                            }
+                        }
                         const f32 tilt = std::acos(std::min(proxy.Ground.y, 1.0f));
                         steepest = std::max(steepest, tilt);
                         const auto last = before.find(id);

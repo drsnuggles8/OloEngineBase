@@ -193,6 +193,9 @@ def chair(phase):
                  right_arm=Arm(x=-.190, y=-.215, z=.345 + .004 * late, px=-.20, py=-.74, pz=.64, elbow=.05))
 
 
+BAR_STEM = (.275, 1.085, -.115)  # the bar is 0.12 m behind the rider's feet, its stem between the two
+
+
 def t_bar(phase):
     """Drawn up the hill: standing straight, leaning a little on the bar behind, the near hand on its stem."""
     bump = ripple(phase, (1, 1.0, .1), (2, .55, .45), (3, .35, .9))
@@ -201,7 +204,7 @@ def t_bar(phase):
     return Style(height=.886 + .003 * bump, z=0, hip_pitch=-.02, pitch=.060 - .012 * late, yaw=.09, roll=-.020, hip_roll=-.02,
                  nod=.02 - .010 * late, look=.07 * sin(tau * phase), tilt=.02,
                  left=Leg(x=.105, z=.085 + .010 * bump, y=0, knee=.02), right=Leg(x=-.115, z=.045 - .010 * bump),
-                 left_arm=Arm(hx=.268, hy=1.085, hz=.120, hold=1, px=.10, py=-.93, pz=-.36, elbow=-.10),
+                 left_arm=Arm(hx=BAR_STEM[0], hy=BAR_STEM[1], hz=BAR_STEM[2], hold=1, px=.10, py=-.93, pz=-.36, elbow=-.10),
                  right_arm=Arm(x=-.315, y=-.415 + .008 * late, z=.235, px=-.16, py=-.70, pz=-.64, elbow=.0))
 
 
@@ -259,7 +262,7 @@ def board(name, phase):
         return board("BoardBar", phase).mirror()
     if name == "BoardBar":
         # The hand sets the bar under the seat, then it pulls: the trunk stays behind, the knees give.
-        under = ready.blend(t_bar(0), .45).but(look=1.05, nod=.26, yaw=.42, left_arm=replace(ready.left_arm, hx=.400, hy=.900, hz=-.130))
+        under = ready.blend(t_bar(0), .45).but(look=1.05, nod=.26, yaw=.42, left_arm=replace(ready.left_arm, hx=.385, hy=.975, hz=-.120))
         tug = pulse(phase, .66, .74, .77, .94)
         return poses(phase, (HALF, ready), (.66, under), (.84, t_bar(0).add(look=.10)), (1, t_bar(0))).add(
             pitch=-.17 * tug, hip_pitch=-.07 * tug, nod=-.10 * tug, height=-.045 * tug, z=.030 * tug, right_arm_y=.09 * tug, right_arm_z=.05 * tug)

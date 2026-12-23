@@ -611,9 +611,12 @@ namespace Kestrel::Tests
         // others do not all fall alike.
         guest.Day.Injured = 1;
         std::set<GC::Clip> seen;
-        for (u64 serial = 12; serial < 36; ++serial)
+        for (u64 serial = 12; serial < 60; ++serial)
         {
             guest = Skier(serial, serial % 6 ? 500 : 100, 7, 2);
+            // From 36 on fast enough to leave a ski behind, and not to go over the front.
+            const bool faster = serial >= 36;
+            guest.WakeAt = guest.Since + (faster ? 30 : 100);
             guest.Day.Injured = 1;
             SCOPED_TRACE(serial);
             f32 before = -1.0f;
@@ -626,6 +629,7 @@ namespace Kestrel::Tests
                     continue;
                 seen.insert(proxy.Pose);
                 EXPECT_EQ(proxy.Pose == GC::Clip::FallBack, guest.Skill == 100);
+                EXPECT_TRUE(faster || proxy.Pose != GC::Clip::FallLoseSki) << "the ski would slide back up the hill";
                 if (before < 0.0f)
                 {
                     EXPECT_LT(proxy.Hold, 0.1f) << "from the beginning";
@@ -646,23 +650,46 @@ namespace Kestrel::Tests
         GuestMotion::Library few = every;
         for (const auto rare : { GC::Clip::FallSlide, GC::Clip::FallSpin, GC::Clip::FallLoseSki })
             few.Sets[0].Clips[static_cast<u32>(rare)] = GuestMotion::ClipNames()[static_cast<u32>(GC::Clip::Fall)];
-        world.Motion = &few;
-        for (u64 serial = 12; serial < 36; ++serial)
+        few.Sets[0].Clips[static_cast<u32>(GC::Clip::FallTumble)] = GuestMotion::ClipNames()[static_cast<u32>(GC::Clip::FallForward)];
+        // From the other speed's falls, too.
+        GuestMotion::Library crossed = every;
+        for (const auto slow : { GC::Clip::Fall, GC::Clip::FallSlide, GC::Clip::FallSpin, GC::Clip::FallLoseSki })
+            crossed.Sets[0].Clips[static_cast<u32>(slow)] = GuestMotion::ClipNames()[static_cast<u32>(GC::Clip::FallForward)];
+        struct StandIn
         {
-            guest = Skier(serial, 500, 7, 2);
-            guest.Day.Injured = 1;
-            f64 began = 0.0, down = 0.0;
-            for (f64 now = 1'000.0; now < 1'100.0 && down == 0.0; now += 0.02)
+            const GuestMotion::Library* Motion;
+            u64 RunSeconds;
+            GC::Clip Pose;
+            f64 Seconds;
+            f64 Slide;
+        };
+        for (const StandIn& played : { StandIn{ &few, 100, GC::Clip::Fall, 0.9, 1.2 }, StandIn{ &few, 16, GC::Clip::FallForward, 1.7, 1.6 },
+                                       StandIn{ &crossed, 100, GC::Clip::FallForward, 1.7, 1.6 } })
+        {
+            world.Motion = played.Motion;
+            for (u64 serial = 12; serial < 36; ++serial)
             {
-                GC::Proxy proxy;
-                ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy));
-                if (!IsFall(proxy.Pose))
-                    continue;
-                ASSERT_EQ(proxy.Pose, GC::Clip::Fall) << "guest " << serial;
-                began = began == 0.0 ? now : began;
-                down = proxy.Hold > 0.99f ? now : 0.0;
+                SCOPED_TRACE(std::format("a run of {} s, guest {}", played.RunSeconds, serial));
+                guest = Skier(serial, 500, 7, 2);
+                guest.WakeAt = guest.Since + played.RunSeconds;
+                guest.Day.Injured = 1;
+                f64 began = 0.0, lies = 0.0, stops = 0.0;
+                glm::vec3 at{ 0.0f };
+                for (f64 now = 1'000.0; now < static_cast<f64>(guest.WakeAt); now += 0.02)
+                {
+                    GC::Proxy proxy;
+                    ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy));
+                    if (!IsFall(proxy.Pose))
+                        continue;
+                    ASSERT_EQ(proxy.Pose, played.Pose);
+                    began = began == 0.0 ? now : began;
+                    lies = lies == 0.0 && proxy.Hold > 0.99f ? now : lies;
+                    stops = glm::distance(proxy.Position, at) > 1e-4f ? now : stops;
+                    at = proxy.Position;
+                }
+                EXPECT_NEAR(lies - began, played.Seconds, 0.06);
+                EXPECT_NEAR(stops - began, played.Slide, 0.12);
             }
-            EXPECT_NEAR(down - began, 0.9, 0.05) << "guest " << serial;
         }
     }
 
@@ -683,6 +710,13 @@ namespace Kestrel::Tests
         chair.Queue = LiftBoarding::PlanValley(machine, 1.5f);
         GC::Line tbar = chair;
         tbar.Aerial = false;
+        machine.Aerial = false;
+        machine.CarrierCapacity = 2;
+        tbar.Queue = LiftBoarding::PlanValley(machine, 1.5f);
+        GC::Line tow = tbar;
+        machine.CarrierCapacity = 1;
+        tow.Queue = LiftBoarding::PlanValley(machine, 0.9f);
+        world.Lifts.emplace(32, tow);
         world.Lifts.emplace(30, chair);
         world.Lifts.emplace(31, tbar);
         const u64 queueing = Lifts::kGuestRiderBit | 1;
@@ -723,11 +757,20 @@ namespace Kestrel::Tests
         guest.Id = towed;
         guest.Where = 31;
         ASSERT_TRUE(GC::MapGuest(guest, world, 2'000.0, 0.0f, proxy));
-        EXPECT_EQ(proxy.Pose, GC::Clip::TBar);
+        EXPECT_EQ(proxy.Pose, GC::Clip::TBarRight) << "the stem is on the right of who is on that side";
         EXPECT_NEAR(proxy.Position.y, 50.0f, 1e-2f) << "towed along the ground";
         EXPECT_NEAR(-proxy.Ground.z / proxy.Ground.y, 0.2f, 1e-3f) << "with the skis on the slope, not level";
         EXPECT_NEAR(proxy.Ground.x, 0.0f, 1e-5f);
         EXPECT_NEAR(proxy.Position.x, 0.45f, 1e-3f) << "on its side of a shared carrier";
+
+        world.Riders[2].Across = -0.45f;
+        ASSERT_TRUE(GC::MapGuest(guest, world, 2'000.0, 0.0f, proxy));
+        EXPECT_EQ(proxy.Pose, GC::Clip::TBar);
+        world.Riders[2].Lift = 32;
+        world.Riders[2].Across = 0.0f;
+        guest.Where = 32;
+        ASSERT_TRUE(GC::MapGuest(guest, world, 2'000.0, 0.0f, proxy));
+        EXPECT_EQ(proxy.Pose, GC::Clip::RopeTow);
 
         guest.Where = 99;
         EXPECT_FALSE(GC::MapGuest(guest, world, 2'000.0, 0.0f, proxy)) << "a lift with no line is not drawn";

@@ -4,12 +4,12 @@ import json
 import re
 import struct
 import unittest
-from math import acos, atan2, cos, degrees, isfinite, sin, sqrt, tau
+from math import acos, atan, atan2, cos, degrees, hypot, isfinite, sin, sqrt, tau
 
 from build_skier import FORMAT, HERE, WIDTH, carriers
 from skier_mesh import LOD_SEGMENTS, OUTFITS, build_skier
 from skier_motion import (
-    CLIPS, JOINTS, TOW_HANDLE, PREVIEW_SECONDS, RUN_END, RUN_START, SIDES, add, clip_style,
+    CLIPS, JOINTS, PREVIEW_SECONDS, RUN_END, RUN_START, SIDES, add, clip_style,
     descent_path, dot, preview_sample, rotate, skier_pose, sub,
 )
 from skier_moves import ACROSS, AIR, SITS_AT, flight_height
@@ -431,6 +431,13 @@ class SkierAuthoringTest(unittest.TestCase):
             bends = [bend(pose("WalkShoes", k / 40), side, "Arm", "ForeArm", "Hand") for k in range(40)]
             self.assertGreater(max(bends) - min(bends), 12, (side, "the elbow gives"))
 
+    def test_skis_are_let_down_onto_the_snow_and_not_through_it(self):
+        for k in range(9 * 24 + 1):
+            joints = pose("PutOnSkis", k / (9 * 24))
+            for side, _ in SIDES:
+                at, turned = joints[side + "Ski"]
+                self.assertGreater(min(add(at, rotate(turned, (0, 0, z)))[1] for z in (-.91, 1.01)), -.012, (k, side))
+
     def test_skis_are_put_on_and_lie_still_meanwhile(self):
         self.assertLess(step(pose("PutOnSkis", 1), pose("Queue", 0)), 1e-6)
         for side, sign in SIDES:
@@ -537,10 +544,16 @@ class SkierAuthoringTest(unittest.TestCase):
             self.assertLess(step(pose(board, 1), pose(ride, 0)), 1e-6, board)
             self.assertLess(step(pose(board, 0), queue), 1e-6, board)
         # Each has a hand on what draws it up, on the side where that is.
-        for clip, side, at in (("TBar", "Left", (.268, 1.085, .120)), ("TBarRight", "Right", (-.268, 1.085, .120)), ("RopeTow", "Right", TOW_HANDLE)):
-            for eighth in range(8):
-                grip = pose(clip, eighth / 8)[side + "Pole"][0]
-                self.assertLess(sqrt(sum((a - b) ** 2 for a, b in zip(grip, at))), .07, (clip, eighth))
+        # Where the game puts the rider: that far beside and ahead of the carrier (PlaceRider in LiftVisuals.cpp), and
+        # on a slope tilted with it, the skis ahead by the height they are held at (MapRider in GuestCrowd.cpp).
+        for clip, side, beside, ahead, held, low, high in (("TBar", "Left", -.28, .12, .95, .95, 1.35), ("TBarRight", "Right", .28, .12, .95, .95, 1.35), ("RopeTow", "Right", .29, -.26, .80, .66, .96)):
+            for slope in (0, .15, .30):
+                tilt = atan(slope)
+                for eighth in range(8):
+                    x, y, z = pose(clip, eighth / 8)[side + "Pole"][0]
+                    along, up = z * cos(tilt) - y * sin(tilt) + ahead + held * sin(tilt), y * cos(tilt) + z * sin(tilt) + held * sin(tilt) * slope
+                    self.assertLess(hypot(x + beside, along), .06, (clip, slope, eighth))  # the stem hangs straight down
+                    self.assertTrue(low < up < high, (clip, slope, eighth, up))
         self.assertLess(step(pose("BoardChair", 1), pose("Chair", 0)), 1e-6)
         self.assertLess(step(pose("Attendant", 0), pose("Attendant", .5)), 1e-6)
         # Each says something: its middle is not the pose it starts from.

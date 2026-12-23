@@ -982,6 +982,8 @@ def main():
 
         def bodies(which, bare):
             path = Path(flags["body"]) if flags.get("body") and not which else Path(flags.get("bodies", SKIER)) / ((which or "Loden") + "LOD0.gltf")
+            if not path.exists():  # an outfit of a later set: one of the three there always are
+                path = SKIER / (next((name for name in ("Loden", "Garnet") if which.startswith(name)), "Slate") + "LOD0.gltf")
             if (path, bare) not in cache:
                 cache[path, bare] = Body(path, bare)
             return cache[path, bare]

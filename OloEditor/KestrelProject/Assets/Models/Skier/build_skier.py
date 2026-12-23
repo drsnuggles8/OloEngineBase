@@ -299,6 +299,10 @@ def presentation_samples():
     return json.dumps({"markers": samples, "steeringKeys": keys, "plants": plants}, indent=2, allow_nan=False) + "\n"
 
 
+# Every clip costs each body graphics memory until the clip store of #1928 is in: these play the common falls.
+STAND_INS = {"FallSlide": "Fall", "FallSpin": "Fall", "FallLoseSki": "Fall", "FallTumble": "FallForward"}
+
+
 def movement():
     # What the game needs to know of this set of movements (GuestMotion.h reads it): the bodies, from which
     # skill each ability turns, and the line each linked-turns clip was made for.
@@ -306,7 +310,7 @@ def movement():
              for steep in (0, 1) for ability in ABILITIES]
     return json.dumps({"name": "Skis", "share": 1, "fromYear": 0,
                        "bodies": [{"name": outfit.name, "model": f"Models/Skier/{outfit.name}LOD0.gltf"} for outfit in OUTFITS],
-                       "liftAttendant": "Slate", "clips": {}, "fromSkill": [0, 250, 520, 820], "steepGrade": .26, "turns": turns},
+                       "liftAttendant": "Slate", "clips": STAND_INS, "fromSkill": [0, 250, 520, 820], "steepGrade": .26, "turns": turns},
                       indent=2, allow_nan=False) + "\n"
 
 
