@@ -68,8 +68,7 @@ Definitions:
     Mesh: "1725647175778676182" # Assets/Models/Buildings/FirstAidHut/FirstAidHut.gltf
     RequiresTech: [kestrel.tech.first_aid]
 
-  # CP4 provisional prices. Reuse the hut and office models for equipment
-  # shelters. The reservoir is underground at the pump house.
+  # CP4 provisional prices. The reservoir is underground at the pump house.
   - Type: Building
     Id: kestrel.building.groomer_depot
     SchemaVersion: 2
@@ -77,7 +76,7 @@ Definitions:
     MenuOrder: 7
     Size: [10, 5, 8]
     Cost: 1200
-    Mesh: "1020065341715834687"
+    Mesh: "7140923138786266598" # Assets/Models/Buildings/GroomerDepot/GroomerDepot.gltf
     RequiresTech: [kestrel.tech.roller_packing]
 
   - Type: Building
@@ -87,7 +86,7 @@ Definitions:
     MenuOrder: 8
     Size: [10, 5, 8]
     Cost: 1800
-    Mesh: "1020065341715834687"
+    Mesh: "14698388167112455009" # Assets/Models/Buildings/PumpHouse/PumpHouse.gltf
     RequiresTech: [kestrel.tech.snow_guns]
 
   - Type: Building

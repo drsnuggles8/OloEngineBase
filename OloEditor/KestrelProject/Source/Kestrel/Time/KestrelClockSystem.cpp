@@ -121,7 +121,8 @@ namespace Kestrel
             return pacing.Advancing ? pacing.AdvanceSpeed : pacing.Speed;
         }
 
-        // Closes the rate window once a real second has been fed (or at once with
+        // Closes the rate window once a real second has been fed, and at least one
+        // tick: at the watch speed a tick takes a minute (or at once with
         // `closeNow`: an advance that ends publishes its own rate, not one diluted by
         // the paused steps after it), and says so in the log when the clock saturates
         // or recovers.
@@ -131,7 +132,8 @@ namespace Kestrel
             rate.WindowRealMicroseconds += realMicros;
             rate.WindowSimulatedSeconds += simulatedSeconds;
             rate.WindowSaturated = rate.WindowSaturated || saturated;
-            if (rate.WindowRealMicroseconds == 0 || (rate.WindowRealMicroseconds < kMicrosPerSecond && !closeNow))
+            const u64 tick = targetRate ? static_cast<u64>(clock.TickSeconds) * kMicrosPerSecond / targetRate : 0;
+            if (rate.WindowRealMicroseconds == 0 || (rate.WindowRealMicroseconds < std::max(kMicrosPerSecond, tick) && !closeNow))
                 return;
 
             rate.LastRealMicroseconds = rate.WindowRealMicroseconds;
@@ -498,8 +500,9 @@ namespace Kestrel
 
         GameCommandVerdict ValidateSetSpeed(const Scene&, const SetSimulationSpeedCommand& command)
         {
-            if (command.Speed > Clock::kMaxSpeed)
-                return GameCommandVerdict::Refuse(std::format("the speed is 0 (paused) to {}, and {} is not", Clock::kMaxSpeed, command.Speed));
+            if (!Clock::IsPlayerSpeed(command.Speed))
+                return GameCommandVerdict::Refuse(std::format("the speed is 0 (paused) to {}, or {} to watch, and {} is not", Clock::kMaxSpeed,
+                                                              Clock::kWatchSpeed, command.Speed));
             return GameCommandVerdict::Accept();
         }
 
@@ -579,7 +582,7 @@ namespace Kestrel
         //     stop: u8 Reason, u8 EventClass, u16 Reserved, u32 Code, u64 At,
         //     EventDue, EventSequence.
         // The rate window is diagnostic and not saved.
-        // Version 2 appends the last numbered running speed.
+        // Version 2 appends the last running speed.
         // Version 3 adds the MonthEnd delivery counter and month-close failure stop reason.
         constexpr u32 kSaveGameVersion = 3;
 
@@ -745,7 +748,7 @@ namespace Kestrel
                 (void)Malformed(ar, "it holds an advance with neither a target nor a stop condition, which would never stop");
                 return;
             }
-            if (pacing.Speed > Clock::kMaxSpeed || pacing.LastRunningSpeed > Clock::kMaxSpeed ||
+            if (!Clock::IsPlayerSpeed(pacing.Speed) || !Clock::IsPlayerSpeed(pacing.LastRunningSpeed) ||
                 pacing.AdvanceSpeed > Clock::kMaxSpeed || (pacing.AdvanceStopMask & ~kAllClockEventsMask) != 0 ||
                 reason > static_cast<u8>(ClockStopReason::MonthCloseFailed) || stopClass > static_cast<u8>(ClockEventClass::Count))
             {
@@ -888,9 +891,20 @@ namespace Kestrel
                     return clock.Speed4Rate;
                 case 5:
                     return clock.Speed5Rate;
+                case kWatchSpeed:
+                    return kWatchRate;
                 default:
                     return 0;
             }
+        }
+
+        bool IsWatching(const KestrelClockComponent& clock) noexcept
+        {
+            const KestrelClockPacing& pacing = clock.Pacing;
+            // A host that drives the clock decides the pace, in an advance too.
+            if (clock.Rate.DrivePace != kDriveOwnPace)
+                return clock.Rate.DrivePace == kDriveLevelPace && clock.Rate.DriveLevel == kWatchSpeed;
+            return !pacing.Advancing && (pacing.Speed == kWatchSpeed || (pacing.Speed == 0 && pacing.LastRunningSpeed == kWatchSpeed));
         }
 
         u64 Now(const Scene& scene)

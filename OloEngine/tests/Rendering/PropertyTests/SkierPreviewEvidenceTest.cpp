@@ -225,9 +225,11 @@ namespace OloEngine::Tests
         ASSERT_TRUE(Project::NewInMemory(project, SkierProjectConfig()));
         constexpr std::array names{ "Straight", "Snowplough", "SnowploughLeft", "SnowploughRight",
                                     "ParallelLeft", "ParallelRight", "CarveLeft", "CarveRight",
-                                    "Fall", "GetUp", "Queue", "Chair", "TBar", "Walk" };
+                                    "Fall", "GetUp", "Queue", "Chair", "TBar", "Walk",
+                                    "Shuffle", "Wait", "BoardBar", "BoardChair", "Attendant" };
         constexpr std::array durations{ 1.6f, 1.6f, 1.6f, 1.6f, 1.6f, 1.6f, 1.6f, 1.6f,
-                                        .9f, 2.1f, 3.2f, 2.4f, 2.0f, 1.2f };
+                                        .9f, 2.1f, 3.2f, 2.4f, 2.0f, 1.2f,
+                                        .8f, 6.0f, 2.0f, 2.0f, 6.0f };
         Ref<Skeleton> referenceRig;
         RunInFrame([&]
                    {

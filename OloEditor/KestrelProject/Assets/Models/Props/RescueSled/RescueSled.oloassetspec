@@ -1,0 +1,37 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2147).
+# Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: RescueSled.gltf
+      Kind: Prop
+      Size: [0.62, 0.82, 3.6]
+      Footprint: [-0.25, -0.95, 0.25, 0.95]
+      CloseUps:
+        - [1.7, 1.35, 2.3, 0, 0.3, 0, 44]
+        - [0.8, 0.9, 1.25, 0, 0.2, 0.45, 42]
+      Reference: docs/content/reference/wooden-sled-hoisnhaus.jpg
+      Notes:
+        Good: >-
+          A light-metal trough with rolled rim, pressed keels and riveted ribs, beech floor, four steering poles, webbing straps across the floor, a rolled blanket.
+        Not there yet: >-
+          Rebuilt from descriptions of the trough sleds of the 1950s and from linked photographs; none has a licence that lets us keep it here, so the picture beside it only shows how sleds of the time were made. No emblem: the red cross is a protected sign.
+        Made in: >-
+          part of the sleds' and lamps' session, about 25 minutes for 10 parts.
+    - Mesh: RescueSledPacked.gltf
+      Kind: Prop
+      Size: [0.62, 0.82, 3.6]
+      Footprint: [-0.25, -0.95, 0.25, 0.95]
+      CloseUps:
+        - [1.7, 1.35, 2.3, 0, 0.3, 0, 44]
+        - [0.8, 0.9, 1.25, 0, 0.2, 0.45, 42]
+      Reference: docs/content/reference/wooden-sled-hoisnhaus.jpg
+      Notes:
+        Good: >-
+          Packed for a call-out: blankets, splints, a rope, strapped down.
+        Not there yet: >-
+          As the empty one; no sled with a patient, which needs a character.
+        Made in: >-
+          part of the sleds' and lamps' session, about 25 minutes for 10 parts.

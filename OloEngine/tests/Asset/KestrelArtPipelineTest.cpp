@@ -13,6 +13,7 @@
 #include "TestPaths.h"
 
 #include <nlohmann/json.hpp>
+#include <stb_image/stb_image.h>
 #include <stb_image/stb_image_write.h>
 #include <yaml-cpp/yaml.h>
 
@@ -99,6 +100,48 @@ namespace
 
     INSTANTIATE_TEST_SUITE_P(KestrelArtPipeline, KestrelArtSpec, ::testing::ValuesIn(CommittedSpecs()), CaseName);
 
+    // The engine takes the occlusion off all light from the sky; Blender ignores it. A map whose open surface is not 1 makes a wall
+    // or a snow field dull in the game and in no render before it.
+    TEST(KestrelArtPipeline, TheOpenSurfaceOfASharedMapSeesTheWholeSky)
+    {
+        u32 maps = 0;
+        for (const auto& entry : fs::directory_iterator(ProjectDir() / "Assets" / "Materials" / "Library"))
+        {
+            const std::string name = entry.path().filename().string();
+            if (!name.ends_with("ORM.png"))
+                continue;
+            i32 width = 0;
+            i32 height = 0;
+            i32 channels = 0;
+            stbi_uc* pixels = stbi_load(entry.path().string().c_str(), &width, &height, &channels, 3);
+            ASSERT_NE(pixels, nullptr) << name;
+            // A trim sheet is a stack of strips, so a dull one hides behind the others in a look at the whole map: painted
+            // boards at 0.78 passed until #2215. The thinnest strip is a sixteenth of the sheet.
+            constexpr i32 kParts = 16;
+            for (i32 part = 0; part < kParts; ++part)
+            {
+                const i32 from = part * height / kParts, to = (part + 1) * height / kParts;
+                sizet open = 0;
+                for (i32 i = from * width; i < to * width; ++i)
+                    open += pixels[static_cast<sizet>(i) * 3] >= 242 ? 1 : 0; // 0.95
+                EXPECT_GE(static_cast<f64>(open) / static_cast<f64>((to - from) * width), 0.05)
+                    << name << ", rows " << from << " to " << to << ": no part of it sees 95 % of the sky";
+            }
+            stbi_image_free(pixels);
+            ++maps;
+        }
+        EXPECT_GE(maps, 18u);
+    }
+
+    TEST(KestrelArtPipeline, TheMaterialLibraryFitsItsBudget)
+    {
+        const fs::path project = StageProject("library");
+        const LibraryReport report = ValidateLibrary(Config(project));
+        std::cout << report.Describe().ToView();
+        EXPECT_TRUE(report.Passed()) << report.Describe().ToView();
+        EXPECT_GT(report.TextureCount, 0u);
+    }
+
     TEST(KestrelArtPipeline, EveryPilotAssetHasASpec)
     {
         const std::vector<std::string> specs = CommittedSpecs();
@@ -132,8 +175,8 @@ namespace
         EXPECT_GE(parts, 20u);
     }
 
-    // The pictures of the trim sheets: signs, notices and window panes, by their cell in pixels of
-    // the 1024 px sheet (TRIMS in Tools/ArtPipeline/kestrel_scans.py).
+    // The pictures of the trim sheets: signs, notices and window panes, by their cell in the sheet's 1024
+    // layout units, whatever its maps' size (TRIMS in Tools/ArtPipeline/kestrel_scans.py).
     struct Picture
     {
         const char* Material;
@@ -149,12 +192,76 @@ namespace
         { "TrimJoinery", "map", { 768, 640 }, { 1024, 896 } },
         { "TrimJoinery", "signTickets", { 0, 896 }, { 640, 1024 } },
         { "TrimJoinery", "signLift", { 640, 896 }, { 1024, 1024 } },
+        { "TrimVillage", "clock", { 0, 480 }, { 192, 672 } },
+        { "TrimVillage", "leaded", { 256, 480 }, { 384, 736 } },
+        { "TrimWindow", "room0", { 0, 0 }, { 341, 400 } },
+        { "TrimWindow", "room1", { 341, 0 }, { 682, 400 } },
+        { "TrimWindow", "room2", { 682, 0 }, { 1023, 400 } },
+        { "TrimWindow", "room3", { 0, 400 }, { 341, 800 } },
+        { "TrimWindow", "room4", { 341, 400 }, { 682, 800 } },
+        { "TrimWindow", "room5", { 682, 400 }, { 1023, 800 } },
+        { "TrimWindow", "innName", { 0, 800 }, { 1024, 928 } },
+        { "TrimVillage", "menu", { 384, 480 }, { 560, 736 } },
+        { "TrimVillage", "courses", { 560, 480 }, { 736, 736 } },
+        { "TrimVillage", "rescue", { 736, 480 }, { 880, 736 } },
+        { "TrimVillage", "poster", { 880, 480 }, { 1024, 736 } },
+        { "TrimVillage", "signRestaurant", { 0, 736 }, { 512, 832 } },
+        { "TrimVillage", "signSkiSchool", { 512, 736 }, { 1024, 832 } },
+        { "TrimVillage", "signFirstAid", { 0, 832 }, { 480, 928 } },
+        { "TrimVillage", "signGasthof", { 480, 832 }, { 1024, 928 } },
+        { "TrimVillage", "signKiosk", { 0, 928 }, { 240, 1024 } },
+        { "TrimVillage", "signPump", { 240, 928 }, { 560, 1024 } },
+        { "TrimVillage", "signMeeting", { 560, 928 }, { 928, 1024 } },
+        { "TrimVillage", "signParking", { 928, 928 }, { 1024, 1024 } },
         { "TrimLift", "plate", { 0, 960 }, { 128, 1024 } },
         { "TrimLift", "danger", { 128, 960 }, { 256, 1024 } },
+        { "TrimSigns", "schlepplift", { 0, 0 }, { 640, 128 } },
+        { "TrimSigns", "seillift", { 640, 0 }, { 1024, 128 } },
+        { "TrimSigns", "doppellift", { 0, 128 }, { 640, 256 } },
+        { "TrimSigns", "loslassen", { 640, 128 }, { 1024, 256 } },
+        { "TrimSigns", "arrowBlue", { 0, 256 }, { 448, 352 } },
+        { "TrimSigns", "arrowRed", { 448, 256 }, { 896, 352 } },
+        { "TrimSigns", "arrowBlack", { 0, 352 }, { 448, 448 } },
+        { "TrimSigns", "arrowHut", { 448, 352 }, { 896, 448 } },
+        { "TrimSigns", "arrowLift", { 0, 448 }, { 448, 544 } },
+        { "TrimSigns", "arrowExit", { 448, 448 }, { 896, 544 } },
+        { "TrimSigns", "levelLow", { 896, 256 }, { 1024, 320 } },
+        { "TrimSigns", "levelMid", { 896, 320 }, { 1024, 384 } },
+        { "TrimSigns", "levelHigh", { 896, 384 }, { 1024, 448 } },
+        { "TrimSigns", "hydrant", { 896, 448 }, { 1024, 544 } },
+        { "TrimSigns", "discBlue", { 0, 544 }, { 192, 736 } },
+        { "TrimSigns", "discRed", { 192, 544 }, { 384, 736 } },
+        { "TrimSigns", "discBlack", { 384, 544 }, { 576, 736 } },
+        { "TrimSigns", "clock", { 576, 544 }, { 768, 736 } },
+        { "TrimSigns", "avalanche", { 0, 736 }, { 288, 960 } },
+        { "TrimSigns", "closed", { 288, 736 }, { 608, 960 } },
+        { "TrimSigns", "queue", { 608, 736 }, { 832, 960 } },
+        { "TrimSigns", "gauge", { 832, 736 }, { 1024, 960 } },
+        { "TrimBoards", "arrowBlue", { 0, 320 }, { 512, 408 } },
+        { "TrimBoards", "arrowRed", { 512, 320 }, { 1024, 408 } },
+        { "TrimBoards", "arrowBlack", { 0, 408 }, { 512, 496 } },
+        { "TrimBoards", "arrowPlain", { 512, 408 }, { 1024, 496 } },
+        { "TrimBoards", "discBlue", { 0, 496 }, { 256, 752 } },
+        { "TrimBoards", "discRed", { 256, 496 }, { 512, 752 } },
+        { "TrimBoards", "discBlack", { 512, 496 }, { 768, 752 } },
+        { "TrimMachine", "lamp", { 256, 864 }, { 416, 1024 } },
+        { "TrimMachine", "dash", { 672, 864 }, { 896, 1024 } },
+        { "TrimMachine", "tail", { 896, 864 }, { 1024, 1024 } },
     };
 
-    constexpr const char* kReferenceSpecs[] = { "Models/Buildings/TicketOffice/TicketOffice.oloassetspec", "Models/Lifts/SingleChair/SingleChair.oloassetspec",
-                                                "Models/Props/SkiRack/SkiRack.oloassetspec" };
+    constexpr const char* kPictureSpecs[] = { "Models/Buildings/TicketOffice/TicketOffice.oloassetspec", "Models/Lifts/SingleChair/SingleChair.oloassetspec",
+                                              "Models/Props/SkiRack/SkiRack.oloassetspec", "Models/Buildings/Hut/Hut.oloassetspec",
+                                              "Models/Buildings/FirstAidHut/FirstAidHut.oloassetspec", "Models/Buildings/SkiSchool/SkiSchool.oloassetspec",
+                                              "Models/Buildings/Restaurant/Restaurant.oloassetspec", "Models/Buildings/PumpHouse/PumpHouse.oloassetspec",
+                                              "Models/Buildings/Kiosk/Kiosk.oloassetspec", "Models/Buildings/Farmhouse/Farmhouse.oloassetspec",
+                                              "Models/Buildings/Church/Church.oloassetspec", "Models/Buildings/Gasthof/Gasthof.oloassetspec",
+                                              "Models/Lifts/TBar/TBar.oloassetspec", "Models/Lifts/DoubleChair/DoubleChair.oloassetspec",
+                                              "Models/Lifts/RopeTow/RopeTow.oloassetspec", "Models/Piste/PisteMarker/PisteMarker.oloassetspec",
+                                              "Models/Piste/ArrowBoard/ArrowBoard.oloassetspec",
+                                              "Models/Piste/Signpost/Signpost.oloassetspec", "Models/Piste/ClosedRope/ClosedRope.oloassetspec",
+                                              "Models/Piste/AvalancheBoard/AvalancheBoard.oloassetspec", "Models/Machines/SnowGun/SnowGun.oloassetspec",
+                                              "Models/Machines/Hydrant/Hydrant.oloassetspec", "Models/Machines/Groomer/Groomer.oloassetspec",
+                                              "Models/Props/FloodlightMast/FloodlightMast.oloassetspec", "Models/Props/StationClock/StationClock.oloassetspec" };
 
     struct PictureTriangle
     {
@@ -191,55 +298,57 @@ namespace
 
     // How far `surface` lies behind `front`, in metres, where it covers any part of it and faces the same
     // way; negative when it does not. The part of `front` in the layer just before the surface is cut to
-    // the surface's outline, so a strip is found however narrow it is.
+    // the surface's outline, so a strip is found however narrow it is. In double precision: in single, the two halves of a
+    // 3 m sign overlap by a square millimetre along their common edge.
     f32 DistanceBehind(const PictureTriangle& front, const std::array<glm::vec3, 3>& surface)
     {
-        constexpr f32 kClose = 0.01f;
-        constexpr f32 kSame = 1.0e-5f;    // rounding of a surface that touches the picture's plane
-        constexpr f32 kMinArea = 1.0e-6f; // 1 mm2: neighbours that share an edge overlap by rounding only
-        const glm::vec3 cross = glm::cross(surface[1] - surface[0], surface[2] - surface[0]);
-        if (glm::length(cross) < 2.0f * kMinArea)
+        constexpr f64 kClose = 0.01;
+        constexpr f64 kSame = 1.0e-5;    // rounding of a surface that touches the picture's plane
+        constexpr f64 kMinArea = 1.0e-6; // 1 mm2: neighbours that share an edge overlap by rounding only
+        const std::array<glm::dvec3, 3> back{ glm::dvec3(surface[0]), glm::dvec3(surface[1]), glm::dvec3(surface[2]) };
+        const glm::dvec3 cross = glm::cross(back[1] - back[0], back[2] - back[0]);
+        if (glm::length(cross) < 2.0 * kMinArea)
             return -1.0f;
-        const glm::vec3 normal = glm::normalize(cross);
-        if (glm::dot(normal, front.Normal) < 0.9f)
+        const glm::dvec3 normal = glm::normalize(cross);
+        if (glm::dot(normal, glm::dvec3(front.Normal)) < 0.9)
             return -1.0f;
 
-        std::vector<glm::vec3> piece(front.Corners.begin(), front.Corners.end());
+        std::vector<glm::dvec3> piece(front.Corners.begin(), front.Corners.end());
         // Keep the side of the plane where dot(direction, p) >= offset.
-        const auto cut = [&piece](const glm::vec3& direction, f32 offset)
+        const auto cut = [&piece](const glm::dvec3& direction, f64 offset)
         {
-            std::vector<glm::vec3> kept;
+            std::vector<glm::dvec3> kept;
             for (sizet i = 0; i < piece.size(); ++i)
             {
-                const glm::vec3& a = piece[i];
-                const glm::vec3& b = piece[(i + 1) % piece.size()];
-                const f32 da = glm::dot(direction, a) - offset;
-                const f32 db = glm::dot(direction, b) - offset;
-                if (da >= 0.0f)
+                const glm::dvec3& a = piece[i];
+                const glm::dvec3& b = piece[(i + 1) % piece.size()];
+                const f64 da = glm::dot(direction, a) - offset;
+                const f64 db = glm::dot(direction, b) - offset;
+                if (da >= 0.0)
                     kept.push_back(a);
-                if ((da >= 0.0f) != (db >= 0.0f))
+                if ((da >= 0.0) != (db >= 0.0))
                     kept.push_back(a + (b - a) * (da / (da - db)));
             }
             piece = std::move(kept);
         };
-        const f32 plane = glm::dot(normal, surface[0]);
+        const f64 plane = glm::dot(normal, back[0]);
         cut(normal, plane - kSame);
         cut(-normal, -(plane + kClose));
         for (sizet k = 0; k < 3; ++k)
         {
-            const glm::vec3 inward = glm::normalize(glm::cross(normal, surface[(k + 1) % 3] - surface[k]));
-            cut(inward, glm::dot(inward, surface[k]));
+            const glm::dvec3 inward = glm::normalize(glm::cross(normal, back[(k + 1) % 3] - back[k]));
+            cut(inward, glm::dot(inward, back[k]));
         }
 
-        glm::vec3 area{ 0.0f };
+        glm::dvec3 area{ 0.0 };
         for (sizet i = 2; i < piece.size(); ++i)
-            area += glm::cross(piece[i - 1] - piece[0], piece[i] - piece[0]) * 0.5f;
+            area += glm::cross(piece[i - 1] - piece[0], piece[i] - piece[0]) * 0.5;
         if (glm::length(area) < kMinArea)
             return -1.0f;
-        f32 nearest = kClose;
-        for (const glm::vec3& p : piece)
+        f64 nearest = kClose;
+        for (const glm::dvec3& p : piece)
             nearest = std::min(nearest, glm::dot(normal, p) - plane);
-        return std::max(nearest, 0.0f);
+        return static_cast<f32>(std::max(nearest, 0.0));
     }
 
     // A picture is the front of its board, not a sheet laid on it. Millimetres in front of the board
@@ -249,7 +358,7 @@ namespace
     {
         const fs::path project = StageProject("pictures-behind");
         sizet checked = 0;
-        for (const char* spec : kReferenceSpecs)
+        for (const char* spec : kPictureSpecs)
         {
             for (const PartSpec& part : LoadAssetSpec(project / "Assets" / spec).Parts)
             {
@@ -263,6 +372,10 @@ namespace
                     for (const PictureTriangle& front : TrianglesOf(*result.Source, picture))
                     {
                         ++checked;
+                        const auto& c = front.Corners;
+                        const glm::vec3 reach(0.02f);
+                        const glm::vec3 low = glm::min(glm::min(c[0], c[1]), c[2]) - reach;
+                        const glm::vec3 high = glm::max(glm::max(c[0], c[1]), c[2]) + reach;
                         for (const Submesh& submesh : result.Source->GetSubmeshes())
                         {
                             for (u32 i = submesh.m_BaseIndex; i + 2 < submesh.m_BaseIndex + submesh.m_IndexCount; i += 3)
@@ -272,6 +385,10 @@ namespace
                                 std::array<glm::vec3, 3> surface;
                                 for (u32 k = 0; k < 3; ++k)
                                     surface[k] = vertices[static_cast<i32>(indices[static_cast<i32>(i + k)])].Position;
+                                // Most surfaces of a building are nowhere near the picture.
+                                if (glm::any(glm::lessThan(glm::max(glm::max(surface[0], surface[1]), surface[2]), low)) ||
+                                    glm::any(glm::greaterThan(glm::min(glm::min(surface[0], surface[1]), surface[2]), high)))
+                                    continue;
                                 const f32 found = DistanceBehind(front, surface);
                                 EXPECT_LT(found, 0.0f) << picture.Name << ": a surface " << found * 1000.0f << " mm behind it";
                             }
@@ -321,7 +438,7 @@ namespace
     TEST(KestrelArtPipeline, TheReportGivesTheHeightAboveTheGround)
     {
         const fs::path project = StageProject("report-height");
-        const AssetSpec spec = LoadAssetSpec(project / "Assets" / kReferenceSpecs[1]);
+        const AssetSpec spec = LoadAssetSpec(project / "Assets" / kPictureSpecs[1]);
         const Report report = Validate(spec, Config(project));
         ASSERT_EQ(report.Parts.Num(), spec.Parts.Num());
         const PartReport& tower = report.Parts[0];
@@ -477,8 +594,8 @@ namespace
         return out;
     }
 
-    // True when a FAIL line of the report contains `needle`.
-    bool Fails(const Report& report, std::string_view needle)
+    // True when a FAIL line of the report (a Report or a LibraryReport) contains `needle`.
+    bool Fails(const auto& report, std::string_view needle)
     {
         const std::string text = report.Describe().ToStdString();
         sizet start = 0;
@@ -542,12 +659,12 @@ namespace
 
     TEST_P(KestrelArtNegativeControl, RejectsOverBudgetTexture)
     {
-        // A 2048 x 2048 colour map with saved import settings: over every kind's size budget.
+        // A colour map 4096 pixels long, with saved import settings: over every kind's size budget.
         const fs::path project = StageProject("texture");
         const fs::path gltf = project / "Assets" / GetParam().Gltf;
         const fs::path image = gltf.parent_path() / "Oversized.png";
-        std::vector<unsigned char> pixels(static_cast<sizet>(2048) * 2048 * 3, 128);
-        ASSERT_NE(stbi_write_png(image.string().c_str(), 2048, 2048, 3, pixels.data(), 2048 * 3), 0);
+        std::vector<unsigned char> pixels(static_cast<sizet>(4096) * 64 * 3, 128);
+        ASSERT_NE(stbi_write_png(image.string().c_str(), 4096, 64, 3, pixels.data(), 4096 * 3), 0);
         std::ofstream(image.string() + ".oloimport") << "TextureImportSettings:\n  Version: 2\n  Format: BC7\n  ColorSpace: sRGB\n  GenerateMips: true\n";
         nlohmann::json doc = ReadJson(gltf);
         if (!doc.contains("images"))
@@ -560,7 +677,7 @@ namespace
         WriteJson(gltf, doc);
         const Report report = ValidateFile(project / "Assets" / GetParam().Spec, Config(project));
         EXPECT_FALSE(report.Passed()) << report.Describe().ToView();
-        EXPECT_TRUE(Fails(report, "Oversized.png is 2048x2048, over the")) << report.Describe().ToView();
+        EXPECT_TRUE(Fails(report, "Oversized.png is 4096x64, over the")) << report.Describe().ToView();
     }
 
     INSTANTIATE_TEST_SUITE_P(KestrelArtPipeline, KestrelArtNegativeControl, ::testing::ValuesIn(kPilots),
@@ -674,11 +791,12 @@ namespace
     {
         const fs::path project = StageProject("catchall");
         const fs::path source = project / "Assets" / "Models" / "Buildings" / "Hut";
-        const fs::path bench = project / "Assets" / "Models" / "Props" / "Bench";
-        fs::create_directories(bench);
+        const fs::path unregistered = project / "Assets" / "Models" / "Props" / "Unregistered";
+        fs::create_directories(unregistered);
         for (const char* file : { "Hut.gltf", "Hut.bin", "Hut.gltf.oloimport", "Hut.oloassetspec" })
-            fs::copy_file(source / file, bench / file);
-        Rewrite(bench / "Hut.oloassetspec", "HutSnow.gltf", "Hut.gltf");
+            fs::copy_file(source / file, unregistered / file);
+        for (const char* part : { "HutSnow.gltf", "HutStone.gltf", "HutStoneSnow.gltf" })
+            Rewrite(unregistered / "Hut.oloassetspec", part, "Hut.gltf");
         const fs::path registerFile = RegisterFile(project);
         YAML::Node root = YAML::LoadFile(registerFile.string());
         YAML::Node catchAll;
@@ -686,9 +804,9 @@ namespace
         catchAll["Licence"] = "KESTREL-Proprietary";
         root["Assets"].push_back(catchAll);
         std::ofstream(registerFile) << YAML::Dump(root);
-        const Report report = ValidateFile(bench / "Hut.oloassetspec", Config(project));
+        const Report report = ValidateFile(unregistered / "Hut.oloassetspec", Config(project));
         EXPECT_FALSE(report.Passed());
-        EXPECT_TRUE(Fails(report, "Assets/Models/Props/Bench/Hut.gltf is covered only by the register entry Models/")) << report.Describe().ToView();
+        EXPECT_TRUE(Fails(report, "Assets/Models/Props/Unregistered/Hut.gltf is covered only by the register entry Models/")) << report.Describe().ToView();
         // The committed asset beside it keeps its own entry and still passes.
         EXPECT_TRUE(ValidateFile(source / "Hut.oloassetspec", Config(project)).Passed());
     }
@@ -763,7 +881,7 @@ namespace
     {
         const fs::path project = StageProject("pivot-ground");
         EditRoots(project / "Assets" / kPilots[1].Gltf, [](nlohmann::json& node)
-                  { node["translation"] = { 0.0, -2.5, 0.0 }; });
+                  { node["translation"] = { 0.0, -7.0, 0.0 }; }); // deeper than any building's foundation may reach
         const Report report = ValidateFile(project / "Assets" / kPilots[1].Spec, Config(project));
         EXPECT_FALSE(report.Passed());
         EXPECT_TRUE(Fails(report, "the pivot must be at ground level")) << report.Describe().ToView();
@@ -848,28 +966,77 @@ namespace
 
     // --- maps -----------------------------------------------------------------------------------
 
+    // Give a staged glTF's first material a colour map of its own, saved import settings included.
+    void AddOwnMap(const fs::path& gltf, const char* name, int width, int height)
+    {
+        const fs::path image = gltf.parent_path() / name;
+        const std::vector<unsigned char> png = PngBytes(width, height);
+        WriteText(image, std::string(png.begin(), png.end()));
+        std::ofstream(image.string() + ".oloimport") << "TextureImportSettings:\n  Version: 2\n  Format: BC7\n  ColorSpace: sRGB\n  GenerateMips: true\n";
+        nlohmann::json doc = ReadJson(gltf);
+        doc["images"].push_back({ { "uri", name } });
+        doc["textures"].push_back({ { "source", doc["images"].size() - 1 } });
+        doc["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"] = { { "index", doc["textures"].size() - 1 } };
+        WriteJson(gltf, doc);
+    }
+
+    // A part's limit covers its own maps: 1024 x 1024 in BC7 with mips is 1.3 MiB.
     TEST(KestrelArtPipeline, RejectsMapsOverTheMemoryBudget)
     {
         const fs::path project = StageProject("mib");
         EditKind(project, "LiftTower", "MaxTextureMiB", YAML::Node(0.5));
+        const Report clean = ValidateFile(project / "Assets" / kPilots[0].Spec, Config(project));
+        EXPECT_TRUE(clean.Passed()) << "the tower has only library maps\n"
+                                    << clean.Describe().ToView();
+        ASSERT_FALSE(clean.Parts.IsEmpty());
+        EXPECT_GT(clean.Parts[0].LibraryTextureMiB, 0.5) << clean.Describe().ToView();
+        AddOwnMap(project / "Assets" / kPilots[0].Gltf, "Own.png", 1024, 1024);
         const Report report = ValidateFile(project / "Assets" / kPilots[0].Spec, Config(project));
         EXPECT_FALSE(report.Passed());
-        EXPECT_TRUE(Fails(report, "MiB, over the LiftTower budget of 0.5 MiB")) << report.Describe().ToView();
+        EXPECT_TRUE(Fails(report, "its own maps take 1.3 MiB, over the LiftTower budget of 0.5 MiB")) << report.Describe().ToView();
+    }
+
+    // Edit the Library entry of the staged ArtPipeline.yaml.
+    void EditLibrary(const fs::path& project, const char* key, const YAML::Node& value)
+    {
+        const fs::path file = project / "Tools" / "ArtPipeline" / "ArtPipeline.yaml";
+        YAML::Node root = YAML::LoadFile(file.string());
+        root["ArtPipeline"]["Library"][key] = value;
+        std::ofstream(file) << YAML::Dump(root);
+    }
+
+    TEST(KestrelArtPipeline, RejectsALibraryOverItsMemoryBudget)
+    {
+        const fs::path project = StageProject("library-mib");
+        EditLibrary(project, "MaxTextureMiB", YAML::Node(20.0));
+        const LibraryReport report = ValidateLibrary(Config(project));
+        EXPECT_FALSE(report.Passed());
+        EXPECT_TRUE(Fails(report, "MiB, over its budget of 20.0 MiB")) << report.Describe().ToView();
+    }
+
+    TEST(KestrelArtPipeline, RejectsALibraryMapOverTheLibrarysSize)
+    {
+        const fs::path project = StageProject("library-size");
+        EditLibrary(project, "MaxTextureSize", YAML::Node(512));
+        EXPECT_TRUE(Fails(ValidateLibrary(Config(project)), "over the library budget of 512"));
+        // A part that names the map fails with it, by the library's limit and not its kind's.
+        const Report report = ValidateFile(project / "Assets" / kPilots[0].Spec, Config(project));
+        EXPECT_TRUE(Fails(report, "over the library budget of 512")) << report.Describe().ToView();
+        EXPECT_FALSE(Fails(report, "over the LiftTower budget of")) << report.Describe().ToView();
+    }
+
+    TEST(KestrelArtPipeline, RejectsAMissingLibraryFolder)
+    {
+        const fs::path project = StageProject("library-missing");
+        EditLibrary(project, "Root", YAML::Node("Materials/Nowhere/"));
+        EXPECT_TRUE(Fails(ValidateLibrary(Config(project)), "the library"));
     }
 
     TEST(KestrelArtPipeline, RejectsANonPowerOfTwoMap)
     {
         const fs::path project = StageProject("npot");
         const fs::path gltf = project / "Assets" / kPilots[0].Gltf;
-        const fs::path image = gltf.parent_path() / "Odd.png";
-        const std::vector<unsigned char> png = PngBytes(1000, 1000);
-        WriteText(image, std::string(png.begin(), png.end()));
-        std::ofstream(image.string() + ".oloimport") << "TextureImportSettings:\n  Version: 2\n  Format: BC7\n  ColorSpace: sRGB\n  GenerateMips: true\n";
-        nlohmann::json doc = ReadJson(gltf);
-        doc["images"].push_back({ { "uri", "Odd.png" } });
-        doc["textures"].push_back({ { "source", doc["images"].size() - 1 } });
-        doc["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"] = { { "index", doc["textures"].size() - 1 } };
-        WriteJson(gltf, doc);
+        AddOwnMap(gltf, "Odd.png", 1000, 1000);
         const Report report = ValidateFile(project / "Assets" / kPilots[0].Spec, Config(project));
         EXPECT_FALSE(report.Passed());
         EXPECT_TRUE(Fails(report, "Odd.png is 1000x1000, not a power of two")) << report.Describe().ToView();

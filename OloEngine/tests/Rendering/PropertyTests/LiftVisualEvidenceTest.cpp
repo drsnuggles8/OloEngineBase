@@ -359,13 +359,21 @@ namespace OloEngine::Tests
             EXPECT_LE(drift, texel);
         }
 
+        // Level to the guide wheels at both ends, the return high on the posts between them.
+        static RopePath BuildTow()
+        {
+            constexpr std::array<glm::dvec3, 6> run{ glm::dvec3(0, 1, 16), glm::dvec3(0, 1, 14.65), glm::dvec3(0, 1, 4),
+                                                     glm::dvec3(0, 1, -36), glm::dvec3(0, 1, -46.65), glm::dvec3(0, 1, -48) };
+            constexpr std::array<f64, 6> rise{ 0.0, 0.0, 1.25, 1.25, 0.0, 0.0 };
+            return RopePath::Build(run, 1.8, rise);
+        }
+
         // CP1 base view (#2066). A moving grip can pass its centroid test
         // even when whole spans of the paused tow disappear over snow.
         void CheckPausedTow(RenderingPath path)
         {
             constexpr View base{ "Base", { 0, 50, 32 }, 1.0f };
-            constexpr std::array<glm::dvec3, 2> run{ glm::dvec3(0, 1, 16), glm::dvec3(0, 1, -48) };
-            const auto tow = RopePath::Build(run, 1.8, 1.25);
+            const auto tow = BuildTow();
             constexpr f32 width = 0.075f;
             auto snow = GetScene().CreateEntity("Snow");
             auto& ground = snow.AddComponent<InstancedMeshComponent>();
@@ -488,8 +496,7 @@ namespace OloEngine::Tests
                 return;
             }
             constexpr View close{ "TowTestRun", { 2.5f, 3.6f, 21.5f }, 0.35f };
-            constexpr std::array<glm::dvec3, 2> run{ glm::dvec3(0, 1.0, 16), glm::dvec3(0, 1.0, -48) };
-            const auto tow = RopePath::Build(run, 1.8, 1.25);
+            const auto tow = BuildTow();
             ASSERT_GT(tow.Length(), 120.0);
             const auto cube = MeshPrimitives::CreateCube();
             ASSERT_TRUE(cube);

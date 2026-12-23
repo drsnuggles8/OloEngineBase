@@ -43,8 +43,9 @@ namespace Kestrel.UI
         public static readonly Vector4 Invalid = new Vector4(0.96f, 0.15f, 0.04f, 1);
         public static readonly Vector4 Selected = new Vector4(1, 0.76f, 0.06f, 1);
 
-        // Under the centre of the running speed's 20-unit segment (segments start at 69, 21 apart).
-        public static float SpeedMarkerX(SimSpeed speed) => 76 + (int)speed * 21;
+        // The speed track's 20-unit segments start at 69, 21 apart; the marker is under the running one's centre.
+        public static float SpeedSegmentX(SimSpeed speed) => 69 + SpeedControl.Slot(speed) * 21;
+        public static float SpeedMarkerX(SimSpeed speed) => SpeedSegmentX(speed) + 7;
 
         internal const float HoverWidth = 250;
         internal const float HoverHeight = 30;
