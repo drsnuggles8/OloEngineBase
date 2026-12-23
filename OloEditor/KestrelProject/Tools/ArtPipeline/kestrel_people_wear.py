@@ -72,7 +72,7 @@ def trousers(model: Model, ease, grow, waist: float = 1.055, foot: float = 0.235
     room = np.where(b.group(*ARMS) > 0.3, -0.004, room)
     obj = shell(b, room, voxel=voxel, smooth=6)
     for side, s in (("Left", 1), ("Right", -1)):
-        cut(obj, place(CUT, side + "Leg", (s * 0.1, foot, 0)), turn(CUT, side + "Leg", (0, -1, 0)), lambda c, s=s: c[0] * s > 0 and c[1] < 0.42)
+        cut(obj, place(CUT, side + "Leg", (s * 0.1, foot, 0)), turn(CUT, side + "Leg", (0, -1, 0)), lambda c, s=s: c[0] * s > 0 and c[1] < foot + 0.185)
     cut(obj, (0, waist, 0), (0, 1, 0), lambda c: abs(c[0]) < 0.24)
     largest_piece(obj)
     p, t = read(obj)
@@ -85,6 +85,19 @@ def trousers(model: Model, ease, grow, waist: float = 1.055, foot: float = 0.235
     q = drape(obj, hold, to, frames=frames, grow=0.12, grow_at=np.interp(h, *zip(*grow)), stiff=15, bend=bend, quality=5)
     bpy.data.objects.remove(body)
     return _finish(obj, q, w)
+
+
+def stocking(model: Model, low: float = 0.200, high: float = 0.520, thick: float = 0.0050) -> Garment:
+    """The left long wool sock between boot and knickerbockers; both its ends lie hidden."""
+    r = model.rest
+    y = r.bind[:, 1]
+    here = (r.group("LeftLeg", "LeftFoot", "LeftUpLeg") > 0.5) & (y > low - 0.03) & (y < high + 0.03)
+    faces = r.quads[here[r.quads].all(1)]
+    used = np.unique(faces)
+    remap = -np.ones(len(y), int)
+    remap[used] = np.arange(len(used))
+    p, w = r.bind[used] + r.normal[used] * thick, r.weights[used]
+    return Garment(skin(p, w, FIT), [list(dict.fromkeys(q)) for q in remap[faces].tolist()], w, p)
 
 
 def push_out(points: np.ndarray, normal: np.ndarray, under: list, gap: float) -> np.ndarray:
@@ -104,7 +117,7 @@ def push_out(points: np.ndarray, normal: np.ndarray, under: list, gap: float) ->
     return out
 
 
-def over_the_lap(w: np.ndarray, bind: np.ndarray, edge: float = 0.080, top: float = 1.000, full: float = 0.930) -> np.ndarray:
+def over_the_lap(w: np.ndarray, bind: np.ndarray, edge: float = 0.050, top: float = 1.000, full: float = 0.930) -> np.ndarray:
     """A skirt's front is stretched from thigh to thigh: between them it moves as the cloth on both, not as the crotch below."""
     out = w.copy()
     front = (bind[:, 2] > 0.02) & (bind[:, 1] < top + 0.02)
@@ -302,6 +315,35 @@ def knit_cap(model: Model, seed: int = 1, pompom: float = 0.030, tall: float = 0
         p = c + (p - c) * (1 + 0.10 * ripple(p, seed + 5, 0.013) + 0.05 * ripple(p, seed + 6, 0.006))[:, None]
         out["pompom"] = rigid(p, outward(p, f), "Head")
     return out
+
+
+def felt_hat(model: Model, brim: float = 0.050, tall: float = 0.100, tilt: float = 9.0, low: float = 0.002, seed: int = 1) -> Garment:
+    """A mountain felt hat: a narrow brim, turned up behind and dipping over the brow, and a crown pinched in front."""
+    s = Skull(model, tilt=tilt)
+    m = 72
+    angle = 2 * math.pi * np.arange(m) / m
+    ring = np.stack([_round(s.outline(h, m), 6) for h in (low, low + 0.012, low + 0.024)]).max(0)
+    ring = ring * 0.4 + _round(ring, 40) * 0.6 + 0.0085
+    ahead = np.sin(angle)
+    curl = 0.007 * np.cos(2 * angle) - 0.007 * soft_step(0.2, 1.0, ahead) + 0.012 * soft_step(0.1, 1.0, -ahead)
+    pinch = sum(np.exp(-(((angle - math.pi / 2 - k * 0.55) / 0.30) ** 2)) for k in (-1, 1))
+    top = 0.006 * ahead
+    rows = [(0.004, -0.0025, 0, 0), (-0.002, 0.5 * brim, 0.4, 0), (-0.004, 0.96 * brim, 1, 0), (-0.0015, brim, 1, 0), (0.0008, 0.95 * brim, 1, 0), (0.0020, 0.5 * brim, 0.4, 0),
+            (0.0060, 0.0030, 0, 0), (0.014, 0.0012, 0, 0), (0.30 * tall, 0.0005, 0, 0), (0.60 * tall, -0.006, 0, 0.35), (0.85 * tall, -0.017, 0, 0.9), (0.97 * tall, -0.028, 0, 1.0), (tall, -0.038, 0, 1.0),
+            (0.94 * tall, -0.054, 0, 0.8), (0.88 * tall, -0.070, 0, 0.3)]
+    grid = np.array([s.at(angle, low + h + curl * c + top * d, np.maximum((ring + off) * (1 - 0.16 * d * pinch), 0.004)) for h, off, c, d in rows])
+    p, f = rings(grid)
+    p = np.concatenate([p, [grid[-1].mean(0)]])
+    f += [[len(p) - 1, (len(rows) - 1) * m + j, (len(rows) - 1) * m + (j + 1) % m] for j in range(m)]
+    p = p + s.up * (0.0010 * ripple(p, seed, 0.035))[:, None]
+    rise, reach = np.repeat([h for h, *_ in rows], m), np.repeat([off for _, off, *_ in rows], m)
+    # Its sides are closed, so the winding follows from the middle of the crown; the brim's two faces look down and up.
+    n = np.cross(p[[q[1] for q in f]] - p[[q[0] for q in f]], p[[q[2] for q in f]] - p[[q[0] for q in f]])
+    want = np.array([p[q].mean(0) - (s.centre + s.up * low) for q in f])
+    row = np.array([min(q) // m for q in f])
+    want = np.where((row < 3)[:, None], -s.up, np.where(((row >= 3) & (row < 6))[:, None], s.up, want))
+    f = [q if float(a @ b) > 0 else q[::-1] for q, a, b in zip(f, n, want)]
+    return rigid(p, f, "Head", {"turn": np.concatenate([np.tile(angle, len(rows)), [0]]), "rise": np.append(rise, 0.88 * tall), "reach": np.append(reach, -0.09)})
 
 
 def goggles(model: Model, bits, cells: dict, detail: int = 0, tilt: float = 13.0, height: float = 0.004, stand: float = 0.0180) -> None:
@@ -759,8 +801,10 @@ def whole_regions(centre: np.ndarray, faces: np.ndarray, seen: np.ndarray, mesh)
     return out
 
 
-def closed_lips(bind: np.ndarray, faces: np.ndarray, mesh) -> tuple[np.ndarray, np.ndarray]:
-    """Sews the open edges of both lips together: a light mesh cannot keep them shut, and one sees through the head."""
+def closed_lips(bind: np.ndarray, faces: np.ndarray, mesh) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Sews the open edges of both lips together: a light mesh cannot keep them shut, and one sees through the head.
+
+    Returns the points, the faces, and how close each point is to the seam (1 on it)."""
     import kestrel_people_bake as bake
 
     teeth = [mesh.points[np.unique(mesh.quads[mesh.parts[part]])].mean(0) for part in ("upper-teeth", "lower-teeth")]
@@ -810,7 +854,9 @@ def closed_lips(bind: np.ndarray, faces: np.ndarray, mesh) -> tuple[np.ndarray, 
             np.add.at(total, a, out[b])
             np.add.at(count, a, 1)
         out = out + (total / np.maximum(count, 1)[:, None] - out) * pull * (count > 0)[:, None]
-    return out, faces
+    sewn = np.unique(into[rim])
+    out[sewn, 2] -= 0.0035  # the seam lies in the shade behind the lips
+    return out, faces, np.exp(-((np.min(np.linalg.norm(out[:, None] - out[sewn][None], axis=2), axis=1) / 0.0036) ** 2))
 
 
 def head(model: Model, hair: float = 0.006, low: float = 1.452) -> dict[str, Garment]:
@@ -845,14 +891,14 @@ def head(model: Model, hair: float = 0.006, low: float = 1.452) -> dict[str, Gar
     rim[faces[seen]] = True
     seen |= rim[faces].any(1)
     faces = faces[seen]
-    bind, faces = closed_lips(r.bind, faces, model.rest.mesh)
+    bind, faces, inner = closed_lips(r.bind, faces, model.rest.mesh)
     used = np.unique(faces)
     remap = -np.ones(len(y), int)
     remap[used] = np.arange(len(used))
     k = scalp(bind[used], model.person.head_scale)
     p = bind[used] + r.normal[used] * (hair * k)[:, None]
     w = r.weights[used]
-    face = Garment(skin(p, w, FIT), [list(dict.fromkeys(q)) for q in remap[faces].tolist()], w, p, {"hair": k})
+    face = Garment(skin(p, w, FIT), [list(dict.fromkeys(q)) for q in remap[faces].tolist()], w, p, {"hair": k, "inner": inner[used]})
     mesh = model.rest.mesh
     out = {"face": face}
     for side in ("l", "r"):

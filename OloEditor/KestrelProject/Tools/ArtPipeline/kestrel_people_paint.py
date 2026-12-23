@@ -186,17 +186,19 @@ def hair_piece(tx, look):
     return Coat(np.maximum(color, 0.003), 0.46 - 0.10 * shine + 0.06 * strand, 0.0010 * strand + 0.0014 * lock)
 
 
-def wool_jacket(tx, look, hem=0.90, waist=1.055, cuff=0.885):
+def wool_jacket(tx, look, hem=0.90, waist=1.055, cuff=0.885, cloth=None, belted=True):
     """A short belted jacket of milled wool: yoke cut to a point, two slanted pockets with welts, a fly front with buttons."""
     c, b, f = tx.cloth, tx.bind, tx.fields
     x, y, z = b.T
     arm = f["arm"]
     front = (1 - step(0.3, 0.6, arm)) * step(-0.01, 0.015, f["bind_normal"][:, 2])
     trunk = 1 - step(0.35, 0.6, arm)
-    h, tone, rough = loden(c, 3)
+    h, tone, rough = (cloth or loden)(c, 3)
     color = np.tile(look["jacket"], (len(c), 1))
-    ring = creases(b, 0.036, 31, (0.55, 1.5, 0.55), 2.4)
-    slant = creases(np.stack([x + 0.45 * y * np.sign(x), y, z], 1), 0.052, 35, (1.25, 0.60, 1.0), 2.4)
+    even, apart = np.stack([np.abs(x), y, z], 1), step(0.085, 0.125, np.abs(x))  # as on the anorak: one sheet for both sleeves
+    ring = creases(even, 0.036, 31, (0.55, 1.5, 0.55), 2.4)
+    slant = creases(np.stack([x + 0.45 * y * np.sign(x), y, z], 1), 0.052, 35, (1.25, 0.60, 1.0), 2.4) * (1 - apart)
+    slant += creases(np.stack([np.abs(x) + 0.45 * y, y, z], 1), 0.052, 35, (1.25, 0.60, 1.0), 2.4) * apart
     much = arm * (0.30 + 0.9 * ridge(y - 1.12, 0.09) + 0.6 * ridge(y - 1.36, 0.06) + 0.5 * ridge(y - 0.93, 0.05))
     less = trunk * (0.22 + 0.8 * ridge(y - waist - 0.03, 0.035) + 0.5 * ridge(y - waist + 0.05, 0.035) + 0.6 * ridge(y - 1.30, 0.10) * step(0.09, 0.16, np.abs(x)))
     fold = ring * much + slant * less
@@ -231,7 +233,7 @@ def wool_jacket(tx, look, hem=0.90, waist=1.055, cuff=0.885):
     tone *= (1 - 0.32 * ridge(y - cuff - 0.043, 0.0017) * step(0.5, 0.8, arm)) * (1 - 0.30 * trunk * ridge(y - hem - 0.024, 0.0014))
     rub = 0.35 * arm * ridge(y - 1.118, 0.05) * step(0.0, -0.02, z) + 0.30 * trunk * ridge(y - hem, 0.010)
     tone *= (1 + 0.25 * rub) * (1 + 0.05 * grain(b, 0.14, 15)) * (1 - 0.10 * trunk * step(hem + 0.05, hem, y))
-    under = front * 0.40 * ridge(np.abs(y - waist) - 0.019, 0.0050)  # the belt's shade
+    under = front * 0.40 * ridge(np.abs(y - waist) - 0.019, 0.0050) * belted  # the belt's shade
     return Coat(color * (tone * (1 - under))[:, None], rough, h)
 
 
@@ -254,6 +256,152 @@ def headband(tx, look, key="band"):
     stripe = step(0.0075, 0.0060, np.abs(f["rise_m"] - 0.004))[:, None]
     color = look[key] * (1 - stripe) + look.get("stripe", look[key]) * stripe
     return Coat(color * (tone * (1 + 0.06 * grain(tx.bind, 0.03, 6)))[:, None], rough, h)
+
+
+def _round_the_body(tx):
+    """Metres round trunk or sleeve, and how much of a texel is sleeve."""
+    x, _, z = tx.bind.T
+    arm = tx.fields["arm"]
+    return np.where(arm > 0.5, tx.cloth[:, 0], np.arctan2(x, z) * 0.165), arm
+
+
+def sweater(tx, look, hem=0.90, cuff=0.885, wale=0.0115, course=0.0095):
+    """A hand-knitted ski sweater in two colours: a yoke of ice stars between zigzags, single stitches scattered below.
+
+    The pattern is our own, put together from the plain stars, zigzags and dots every knitter uses."""
+    y = tx.bind[:, 1]
+    u, arm = _round_the_body(tx)
+    h, tone, rough, col, _ = stocking_knit(u, y, wale, course, 3)
+    row = np.floor((1.440 - y) / course).astype(int)
+    far = np.abs(col % 10 - 5)
+    star = (row >= 4) & (row <= 12) & ((far == np.abs(row - 8)) | ((far == 0) & (np.abs(row - 8) < 4)) | ((row == 8) & (far < 4)))
+    zigzag = lambda first: (row >= first) & (row < first + 3) & (np.abs(col % 4 - 2) == row - first)  # noqa: E731
+    low = np.floor((y - hem - 0.050) / course).astype(int)
+    edge = (low >= 0) & (low < 3) & (np.abs(col % 4 - 2) == low) & (arm < 0.5)
+    seeds = (row > 19) & (low > 5) & (row % 5 == 0) & ((col + 3 * ((row // 5) % 2)) % 6 == 0)
+    on = star | zigzag(0) | zigzag(14) | (row == 18) | edge | seeds
+    color = np.where(on[:, None], look["pattern"], look["jacket"])
+    ribs = np.maximum(step(hem + 0.044, hem + 0.040, y) * (arm < 0.5), step(cuff + 0.052, cuff + 0.048, y) * (arm >= 0.5))
+    rh, rt, _ = rib_knit(u, y, 0.0105, 0.0070, 7)
+    h, tone = h * (1 - ribs) + rh * ribs, tone * (1 - ribs) + rt * ribs
+    color = np.where(ribs[:, None] > 0.5, look["jacket"], color)
+    even = np.stack([np.abs(tx.bind[:, 0]), tx.bind[:, 1], tx.bind[:, 2]], 1)
+    return Coat(color * (tone * (1 + 0.06 * grain(even, 0.05, 6)))[:, None], rough, h)
+
+
+def _zip(x, y, front, top, low):
+    """A metal zip down the front: relief, how much of it is metal, shade."""
+    on = front * step(low, low + 0.004, y) * step(top + 0.004, top, y)
+    teeth = 0.5 + 0.5 * np.sin(2 * np.pi * y / 0.0052)
+    metal = on * step(0.0046, 0.0034, np.abs(x))
+    tape = on * step(0.0145, 0.0125, np.abs(x))
+    h = 0.0008 * metal * (0.4 + 0.6 * teeth) - 0.0009 * tape * (1 - metal) + 0.0010 * on * ridge(np.abs(x) - 0.0170, 0.0030)
+    return h, metal, 1 - 0.40 * tape * (1 - metal) - 0.25 * on * ridge(np.abs(x) - 0.0135, 0.0012)
+
+
+def quilted_jacket(tx, look, hem=0.90, cuff=0.885, size=0.066):
+    """A jacket of the early sixties: smooth proofed cloth stitched in diamonds over wadding, a metal zip, knitted cuffs."""
+    b, f = tx.bind, tx.fields
+    x, y, z = b.T
+    u, arm = _round_the_body(tx)
+    front = (1 - step(0.3, 0.6, arm)) * step(-0.01, 0.015, f["bind_normal"][:, 2])
+    a, c = np.abs(np.sin(np.pi * (u + y) / size)), np.abs(np.sin(np.pi * (u - y) / size))
+    plain = np.maximum(step(1.418, 1.424, y) * (arm < 0.5), front * step(0.026, 0.022, np.abs(x)))
+    puff = (a * c) ** 0.42 * (1 - plain)
+    line = np.maximum(ridge(a, 0.055), ridge(c, 0.055)) * (1 - plain)
+    pull = line * (0.5 + 0.5 * np.sin(2 * np.pi * (u * 0.7 + y) / 0.0045))
+    even = np.stack([np.abs(x), y, z], 1)
+    wrinkle = creases(even, 0.021, 41, (0.8, 1.2, 0.8), 3.0) * puff
+    h = 0.0052 * puff + 0.0007 * wrinkle - 0.0005 * pull
+    tone = 0.84 + 0.20 * puff - 0.26 * line + 0.07 * wrinkle + 0.05 * grain(even, 0.09, 15)
+    zh, metal, zt = _zip(x, y, front, 1.440, hem + 0.040)
+    h, tone = h + zh, tone * zt
+    color = look["jacket"] * tone[:, None]
+    ribs = np.maximum(step(hem + 0.040, hem + 0.036, y) * (arm < 0.5), step(cuff + 0.050, cuff + 0.046, y) * (arm >= 0.5))
+    rh, rt, _ = rib_knit(u, y, 0.0100, 0.0070, 7)
+    h = h * (1 - ribs) + rh * ribs
+    color = color * (1 - ribs)[:, None] + look["trim"] * (rt * ribs)[:, None]
+    color = color * (1 - metal)[:, None] + srgb("#8d8f92") * metal[:, None]
+    return Coat(color, (0.56 - 0.08 * puff) * (1 - ribs) + 0.94 * ribs - 0.22 * metal, h, 0.85 * metal)
+
+
+def racing_jacket(tx, look, hem=0.90, cuff=0.885):
+    """A sleek zipped jacket of the sixties: stripes down the sleeves and one band across the chest."""
+    b, f = tx.bind, tx.fields
+    x, y, z = b.T
+    u, arm = _round_the_body(tx)
+    front = (1 - step(0.3, 0.6, arm)) * step(-0.01, 0.015, f["bind_normal"][:, 2])
+    trunk = 1 - step(0.35, 0.6, arm)
+    h, tone, _ = gabardine(tx.cloth, 7, 0.0050)
+    even, apart = np.stack([np.abs(x), y, z], 1), step(0.085, 0.125, np.abs(x))
+    ring = creases(even, 0.034, 31, (0.55, 1.5, 0.55), 2.6)
+    slant = creases(np.stack([np.abs(x) + 0.45 * y, y, z], 1), 0.052, 35, (1.25, 0.60, 1.0), 2.6) * apart
+    fold = ring * arm * (0.35 + 0.9 * ridge(y - 1.12, 0.10) + 0.6 * ridge(y - 1.36, 0.07)) + slant * trunk * 0.7
+    h, tone = h + 0.0017 * fold, tone * (1 + 0.09 * (fold - 0.3))
+    outer = step(0.70, 0.80, f["bind_normal"][:, 0] * np.sign(x)) * step(0.5, 0.7, arm)
+    stripe = outer * np.maximum(step(0.0065, 0.0050, np.abs(z - 0.012)), step(0.0065, 0.0050, np.abs(z + 0.010)))
+    chest = trunk * np.maximum(step(0.019, 0.017, np.abs(y - 1.292)), step(0.0050, 0.0035, np.abs(y - 1.256)))
+    second = np.maximum(stripe, chest)[:, None]
+    h += 0.0004 * np.maximum(stripe, chest)
+    side = np.where(np.abs(f["bind_normal"][:, 0]) > 0.6, z - np.interp(y, [0.86, 1.05, 1.30, 1.44], [0.004, 0.008, 0.006, -0.012]), 1.0)
+    for d, k in ((side, trunk), ((arm - 0.50) * 0.055, step(1.18, 1.24, y)), (y - hem - 0.034, trunk)):
+        sh, st = seam(d, y + z, stitch_at=None)
+        h, tone = h + k * sh, tone * (1 - k * (1 - st))
+    for s in (-1, 1):  # slanting zipped pockets
+        p, q = s * x - 0.090, y - 1.120
+        along, off = p * 0.34 + q * 0.94, p * 0.94 - q * 0.34
+        slot = front * step(0.062, 0.058, np.abs(along))
+        h += slot * (0.0010 * ridge(np.abs(off) - 0.0050, 0.0022) - 0.0010 * ridge(off, 0.0022))
+        tone *= 1 - 0.55 * slot * ridge(off, 0.0022)
+    zh, metal, zt = _zip(x, y, front, 1.440, hem + 0.004)
+    h, tone = h + zh, tone * zt * (1 + 0.05 * grain(even, 0.14, 15))
+    color = (look["jacket"] * (1 - second) + look["pattern"] * second) * tone[:, None]
+    color = color * (1 - metal)[:, None] + srgb("#8d8f92") * metal[:, None]
+    return Coat(color, np.clip(0.60 + 0.06 * fold, 0, 1) - 0.25 * metal, h, 0.85 * metal)
+
+
+def stand_collar(tx, look, key="jacket"):
+    h, tone, rough = gabardine(tx.cloth, 5, 0.0050)
+    x, y, z = tx.bind.T
+    fold = creases(tx.bind, 0.024, 41)
+    return Coat(look[key] * (tone * (1 + 0.10 * (fold - 0.35)))[:, None], rough - 0.10, h + 0.0014 * fold)
+
+
+def felt(tx, look):
+    """A brushed felt hat with a corded band, a little lighter where hands have held it."""
+    f = tx.fields
+    h, tone, rough = wool_felt(tx.bind, 61)
+    band = step(0.0070, 0.0050, f["reach"]) * step(0.0060, 0.0080, f["rise"]) * step(0.0300, 0.0275, f["rise"])
+    cord = 0.5 + 0.5 * np.sin(2 * np.pi * (f["rise"] * 1.6 + f["turn"] * 0.09) / 0.0075)
+    rub = 0.5 * ridge(f["reach"] - 0.046, 0.008) + 0.35 * step(0.075, 0.095, f["rise"])
+    color = look["hat"] * (tone * (1 + 0.22 * rub * (0.6 + 0.4 * grain(tx.bind, 0.02, 9))))[:, None]
+    color = color * (1 - band)[:, None] + look["hatband"] * ((0.70 + 0.40 * cord) * band)[:, None]
+    return Coat(color, rough, h + band * (0.0012 + 0.0008 * cord))
+
+
+def long_sock(tx, look):
+    """A knee sock with a plain cable up its outer side."""
+    y, u = tx.bind[:, 1], tx.fields["turn_m"]
+    h, tone, rough = rib_knit(u, y, 0.0090, 0.0064, 9)
+    lane = (u - 0.030) / 0.022
+    cable = step(1.0, 0.85, np.abs(lane))
+    twist = np.maximum(ridge(lane * 0.62 - 0.38 * np.sin(np.pi * y / 0.030), 0.30), ridge(lane * 0.62 + 0.38 * np.sin(np.pi * y / 0.030), 0.30))
+    h, tone = h * (1 - cable) + cable * 0.0024 * twist, tone * (1 - cable) + cable * (0.66 + 0.40 * twist)
+    return Coat(look["sock"] * (tone * (1 + 0.06 * grain(tx.bind, 0.03, 4)))[:, None], rough, h)
+
+
+def scarf(tx, look):
+    """A printed wool square: dots on the ground, a plain border between two lines."""
+    r, k = tx.fields["round_m"], tx.fields["back_m"]
+    c = tx.cloth
+    h = 0.00015 * noise(c, 0.005, 3)
+    fold = creases(tx.bind, 0.030, 71, (1.0, 1.0, 0.7), 2.4)
+    dots = ridge(np.hypot((r / 0.030 + 0.5 * (np.floor(k / 0.026) % 2)) % 1 * 0.030 - 0.015, k % 0.026 - 0.013), 0.0050)
+    border = step(0.030, 0.027, k)
+    lines = step(0.0030, 0.0016, np.abs(k - 0.030)) + step(0.0024, 0.0012, np.abs(k - 0.022))
+    second = np.clip(step(0.35, 0.55, dots) * (1 - border) + lines, 0, 1)[:, None]
+    tone = (1 + 0.16 * (fold - 0.3)) * (1 + 0.05 * grain(tx.bind, 0.04, 8))
+    return Coat((look["scarf"] * (1 - second) + look["dots"] * second) * tone[:, None], np.full(len(r), 0.88), h + 0.0016 * fold)
 
 
 # --- parts -----------------------------------------------------------------------------------------------------------
@@ -532,6 +680,10 @@ def skin_and_hair(tx, look):
     m = look["marks"]
     side = np.abs(x)
     base = decode(f["skin"])
+    # The photograph shows the raw inner edge of the lids; on a light mesh it would run down the cheek as a red line.
+    lids = step(0.030, 0.022, np.hypot(side - 0.031, y - m["eye"])) * step(0.03, 0.05, z)
+    most = 1.16 * np.median(base[:, [0]] / np.maximum(base[:, 1:], 1e-3), axis=0)
+    base[:, 1:] += np.maximum(base[:, [0]] / most - base[:, 1:], 0) * lids[:, None]
     lum = base @ np.array([0.2126, 0.7152, 0.0722])
     detail = sharpen(tx, lum) / np.maximum(lum, 0.05)
     color = base * look.get("skin_tint", np.ones(3)) * (1 + 1.5 * detail.clip(-0.12, 0.12))[:, None]
@@ -563,6 +715,8 @@ def skin_and_hair(tx, look):
     # The line where the lips meet, and the corners.
     part = ridge(y - m["lip_line"] - m["lip_curve"] * np.minimum(side, 0.030) ** 2, 0.0011) * step(m["lip_wide"] + 0.003, m["lip_wide"] - 0.003, side) * ahead
     color = color * (1 - 0.72 * part)[:, None]
+    inner = np.clip(1.3 * f["inner"], 0, 1)[:, None]
+    color = color * (1 - inner) + srgb("#3a1a16") * inner
     # What cannot be a hole: the inside of the mouth, if it shows at all, is dark red.
     height = 0.00055 * (detail * 9).clip(-1, 1) + 0.00010 * noise(b, 0.0021, 5) + 0.00012 * noise(b, 0.0040, 7)
     height -= 0.0006 * part - 0.00018 * crease * lips
@@ -575,7 +729,7 @@ def skin_and_hair(tx, look):
     height -= 0.00075 * lines
     color = color * (1 - 0.16 * np.clip(lines, 0, 1))[:, None]
     oily = np.clip(ridge(np.hypot(x * 0.55, y - m["eye"] - 0.052), 0.030) + ridge(np.hypot(x * 1.6, y - m["eye"] + 0.020), 0.028) + 0.6 * ridge(np.hypot(x, y - m["mouth"] + 0.034), 0.014), 0, 1) * ahead
-    rough = 0.56 - 0.17 * oily + 0.05 * noise(b, 0.0035, 8) - 0.17 * lips
+    rough = 0.61 - 0.17 * oily + 0.05 * noise(b, 0.0035, 8) - 0.17 * lips
     if look.get("stubble", 0) > 0:
         beard = step(m["nose"] + 0.012 + 0.45 * np.maximum(side - 0.04, 0), m["nose"] - 0.014 + 0.45 * np.maximum(side - 0.04, 0), y) * step(-0.01, 0.02, z) * step(1.485, 1.515, y) * (1 - lips)
         beard = beard * (1 - 0.55 * ridge(np.hypot(side - 0.036, y - m["cheek"] + 0.012), 0.017))
@@ -652,8 +806,11 @@ def eyeball(tx, look):
     # The upper lid and its lashes shade the top of the eye; the snow lights the lower half.
     lid = step(-0.0022, 0.0040, p[:, 1])
     out = out * (1 - 0.74 * lid)[:, None] * (1 + 0.12 * step(0.0, -0.004, p[:, 1]))[:, None]
-    glint = ridge(np.hypot(p[:, 0] + 0.0021 * look.get("glint", 1.0), p[:, 1] - 0.0010), 0.00115)
+    glint = ridge(np.hypot(p[:, 0] + 0.0021 * look.get("glint", 1.0), p[:, 1] + 0.0010), 0.00135)
     out = out + 0.95 * glint[:, None]
+    # Behind the lids it has the colour of skin: a light mesh cuts the lids short here and there.
+    hidden = np.maximum(step(-0.0050, -0.0062, p[:, 1]), np.maximum(step(0.0066, 0.0078, p[:, 1]), step(0.0140, 0.0152, np.abs(p[:, 0]))))[:, None]
+    out = out * (1 - hidden) + srgb("#b98a72") * look.get("skin_tint", np.ones(3)) * hidden
     return Coat(out, np.full(len(r), 0.09), np.zeros(len(r)))
 
 
