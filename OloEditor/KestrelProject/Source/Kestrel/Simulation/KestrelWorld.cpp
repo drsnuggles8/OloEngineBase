@@ -386,7 +386,7 @@ namespace Kestrel::World
 
         bool ReadBase(glm::vec2* center, f32* radius)
         {
-            *center = glm::vec2(FirstDescent::kBase.X, FirstDescent::kBase.Z) / 100.0f;
+            *center = FirstDescent::Metres(FirstDescent::kBase);
             *radius = FirstDescent::kRadius / 100.0f;
             const auto* scene = ScriptEngine::GetSceneContext();
             const auto* site = scene ? Construction::Find(*scene) : nullptr;

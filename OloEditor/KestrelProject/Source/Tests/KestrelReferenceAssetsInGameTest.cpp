@@ -65,7 +65,7 @@ namespace Kestrel::Tests
         // The wheel height of the two station models (Assets/Models/Lifts/README.md). The lift type
         // carries its rope into the game's box stations at 5 m.
         constexpr f32 kStationWheelMetres = 3.2f;
-        constexpr f32 kStrategyPitch = 1.0f; // StrategyBuildMode's start camera
+        constexpr f32 kStrategyPitch = 1.0f; // a steep strategy view
         constexpr int kWarmupFrames = 90;    // sky bake, terrain pages, clouds and foliage settle
 
         constexpr glm::vec2 kLiftBottom{ 341.0f, -1791.0f };
@@ -312,7 +312,7 @@ namespace Kestrel::Tests
                 { "Slope_TicketOffice", beside(offices[2], 9.0f, 14.0f, 1.7f), offices[2] + up * 1.4f },
                 { "Slope_TicketOfficeSnow", beside(offices[3], -9.0f, 14.0f, 1.7f), offices[3] + up * 1.4f },
                 { "Slope_ValleyStation", beside(slopeStation, 7.0f, 13.0f, 1.7f), slopeStation + glm::vec3(1.0f, 1.4f, 0.0f) },
-                { "StartCamera", glm::vec3(362.0f, 570.0f, -1666.0f), glm::vec3(362.0f, 570.0f, -1666.0f) - strategy(glm::vec3(0.0f), 1.0f) },
+                { "StartCamera", FirstDescent::kOverlook, FirstDescent::OverlookTarget() },
             };
 
             if (!reference)

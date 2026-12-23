@@ -14,7 +14,7 @@ namespace Kestrel::FirstDescent
 {
     inline Construction::PlacementCommand Tow(const OloEngine::Scene& scene)
     {
-        const std::array line{ glm::vec2{ 342, -1816 }, glm::vec2{ 342, -2070 } };
+        const std::array line{ Metres(kBase), Metres(kTowTop) };
         auto command = Construction::ShapeAt(Construction::Kind::Lift, OloEngine::ContentRef::FromId("kestrel.lift.rope_tow"), 0, line, 2.0f);
         const auto quote = Construction::QuotePlacement(scene, command);
         if (!quote.Verdict.Accepted)
@@ -31,11 +31,8 @@ namespace Kestrel::FirstDescent
         command.Advertised = OloEngine::ContentRef::FromId("kestrel.piste_rule.eu_blue");
         command.From = built.Top;
         command.To = built.Bottom;
-        command.Count = 4;
-        command.Points[0] = { kBase.X, -207'000 };
-        command.Points[1] = { 38'100, -207'000 };
-        command.Points[2] = { 38'100, kBase.Z };
-        command.Points[3] = kBase;
+        command.Count = static_cast<u32>(kRun.size());
+        std::ranges::copy(kRun, command.Points.begin());
         std::fill_n(command.WidthsCm.begin(), command.Count, 1'200u);
         std::ranges::copy(std::string_view("Larch Meadow"), command.Name.begin());
         const auto quote = Construction::GetTrailPreview(scene, command);
@@ -56,7 +53,7 @@ namespace Kestrel::FirstDescent
         {
             for (const f32 x : { -30.0f, -40.0f, -50.0f, -60.0f, 60.0f, 70.0f })
             {
-                auto command = Construction::BuildingAt(definition, 0, static_cast<f32>(kBase.X) / 100.0f + x, static_cast<f32>(kBase.Z) / 100.0f + z);
+                auto command = Construction::BuildingAt(definition, 0, Metres(kBase).x + x, Metres(kBase).y + z);
                 const auto quote = Construction::QuotePlacement(scene, command);
                 if (!quote.Verdict.Accepted)
                     continue;

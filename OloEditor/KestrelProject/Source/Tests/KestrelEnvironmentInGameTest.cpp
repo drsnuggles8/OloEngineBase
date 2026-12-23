@@ -233,7 +233,7 @@ namespace Kestrel::Tests
                 { "Both_4_5km", crag + up * 1500.0f + glm::vec3(out.x, 0, out.y) * 4700.0f, crag },
                 { "Rock_1_Near", from(sunnyRock + sunnyOut * 16.0f + glm::vec2(sunnyOut.y, -sunnyOut.x) * 8.0f, 9.0f), sunny },
                 { "Rock_2_150m", sunny + up * 45.0f + glm::vec3(sunnyOut.x, 0, sunnyOut.y) * 140.0f + glm::vec3(sunnyOut.y, 0, -sunnyOut.x) * 40.0f, sunny },
-                { "StartCamera", glm::vec3(362.0f, 570.0f, -1666.0f), glm::vec3(362.0f, 570.0f, -1666.0f) - glm::vec3(0.0f, std::sin(1.0f), std::cos(1.0f)) },
+                { "StartCamera", FirstDescent::kOverlook, FirstDescent::OverlookTarget() },
             };
 
             scene->SetGridVisible(false);

@@ -5,6 +5,7 @@
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Simulation/FirstDescent.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
 #include "Kestrel/Time/KestrelCalendar.h"
@@ -39,8 +40,6 @@ namespace Kestrel::WinterAudit
         constexpr std::array<f32, 4> kBands{ 0.0f, 1'200.0f, 1'500.0f, 1'800.0f };
         constexpr i32 kWhiteMm = 50;
 
-        // The First Descent run (FirstDescentLab.h) in absolute metres.
-        constexpr std::array<glm::vec2, 4> kRun{ glm::vec2{ 342, -1816 }, glm::vec2{ 342, -2070 }, glm::vec2{ 381, -2070 }, glm::vec2{ 381, -1816 } };
         constexpr i32 kSamplesPerLeg = 8;
 
         i32 RunDepth(const Snow::Field& field, const Weather::MicroclimateGrid& terrain)
@@ -49,12 +48,12 @@ namespace Kestrel::WinterAudit
             i64 count = 0;
             const auto cell = [](f32 fraction)
             { return std::min(static_cast<i32>(fraction * Snow::kResolution), Snow::kResolution - 1); };
-            for (sizet leg = 1; leg < kRun.size(); ++leg)
+            for (sizet leg = 1; leg < FirstDescent::kRun.size(); ++leg)
             {
                 for (i32 i = 0; i < kSamplesPerLeg; ++i)
                 {
                     const f32 t = static_cast<f32>(i) / static_cast<f32>(kSamplesPerLeg);
-                    const auto uv = Weather::TerrainUV(terrain, glm::mix(kRun[leg - 1], kRun[leg], t));
+                    const auto uv = Weather::TerrainUV(terrain, glm::mix(FirstDescent::Metres(FirstDescent::kRun[leg - 1]), FirstDescent::Metres(FirstDescent::kRun[leg]), t));
                     if (!uv)
                         continue;
                     sum += field.Grid[field.Grid.Index(cell(uv->x), cell(uv->y))].Snow.DepthMm();

@@ -476,7 +476,8 @@ namespace Kestrel::Tests
 
         // The middle of the long stretch. The short ones at its ends touch the stations of the
         // tow, which stays closed here, so guests cannot use them and they stay clear.
-        const glm::vec3 onRun(381.0f, 0.0f, -1'943.0f);
+        const glm::vec2 middle = (FirstDescent::Metres(FirstDescent::kRun[1]) + FirstDescent::Metres(FirstDescent::kRun[2])) * 0.5f;
+        const glm::vec3 onRun(middle.x, 0.0f, middle.y);
         const auto painted = [&]
         {
             TerrainOverlayField field;
@@ -509,7 +510,7 @@ namespace Kestrel::Tests
         Ref<Scene> scene;
         ASSERT_NO_FATAL_FAILURE(BuildFirstDescent(scene));
         ASSERT_NO_FATAL_FAILURE(ApplyNow(*scene, Construction::kOpen, Construction::ObjectCommand{ Construction::Find(*scene)->Records.Last().Id }));
-        const glm::vec2 meeting(373.0f, -2'068.0f);
+        const glm::vec2 meeting = FirstDescent::Metres(FirstDescent::kRun[1]) + glm::vec2(8.0f, 2.0f);
         std::string reason;
         Overlays::ParcelTerrain parcel;
         ASSERT_TRUE(Overlays::FindParcelTerrain(*scene, parcel, reason)) << reason;

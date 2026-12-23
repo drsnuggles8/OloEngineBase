@@ -254,6 +254,7 @@ Status: consolidated v1.0 draft. Each source decision has one canonical topic ho
 | D-25 | Accepted; owner decision 2026-12-22, delivered by #2169 | [D-25](gameplay/time-and-history.md#d-25) |
 | D-26 | Accepted; owner decision 2026-12-22, delivered by #2169 | [D-26](gameplay/snow-and-weather.md#d-26) |
 | D-27 | Accepted; owner decision 2026-12-22, delivered by #2169; weather modes in #2184 | [D-27](gameplay/snow-and-weather.md#d-27) |
+| D-28 | Accepted; owner decision 2026-12-23, delivered by #2169; the exact spot is judged at a playtest | [D-28](gameplay/geography.md#d-28) |
 
 AUD-21 to AUD-28 are owner decisions of 2026-11-28 from the EXP-17 backlog reconciliation, recorded [on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7241796309).
 

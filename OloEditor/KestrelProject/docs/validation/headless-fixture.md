@@ -191,19 +191,19 @@ An eligible lift without coverage under the resort limit stops with `NoOperators
 Continue restores the saved policy. Both use the native economy's morning visitors.
 
 At this site a valley station inside the blue posts also serves as its own access
-node. The 45 m radius around (342, −1816) metres is a map layout choice for this
+node. The 45 m radius around (3545, −2805) metres is a map layout choice for this
 experiment. A lift outside can still be a transfer. The lab builds the unlocked
-rope tow from the centre to (342, −2070), then Larch Meadow from the top via
-(381, −2070) and (381, −1816) to the bottom. The two end joins share the lift's
+rope tow from the centre to (3545, −3059), then Larch Meadow from the top via
+(3495, −3060) and (3483, −2804) to the bottom. The two end joins share the lift's
 stations. The commands pay for both builds and two concurrent tests. Opening
 follows one test duration later. The [day run](../../Fixtures/cp1-first-descent-day.json)
 ends at 18:00. No manual visitor source runs on this map.
 
 The 600-seat/hour tow offers one seat every six seconds before missed boardings.
-The piste has 332 m of centre line at 12 m wide, or 3,984 m². Its three segments
-hold 9 + 60 + 9 skiers at the trail tool's experimental 50 m² each. At 6 m/s
-the three individually rounded travel times total 57 s. A roughly 106 s ride
-including unloading plus the descent gives about 27 guests in motion at rated
+The piste has 368 m of centre line at 12 m wide, or 4,420 m². Its three segments
+hold 12 + 61 + 14 skiers at the trail tool's experimental 50 m² each. At 6 m/s
+the three individually rounded travel times total 63 s. A roughly 106 s ride
+including unloading plus the descent gives about 28 guests in motion at rated
 capacity, before waiting, decisions, skill differences and breaks. The queue
 absorbs excess demand. Report actual arrivals, peak concurrent visitors, riders,
 skiers and departures separately. A rendered count belongs to a capture.
@@ -282,7 +282,8 @@ python OloEditor/KestrelProject/Fixtures/run_headless.py --server bin/Release/Ol
 
 The driver runs every configuration twice on the seed and requires equal digests, then compares across
 configurations: each dearer day pass sells fewer passes and keeps more people at home, the best takings
-lie inside the price range, and the restaurant sells meals and raises satisfaction, visitors and the daily result. It prints the
+lie inside the price range, and the restaurant sells meals and raises satisfaction and the daily result. Over 12 seeds on the start area at 1,543 m it moved the
+number of visitors by less than 0.5% either way, so they are printed and not checked. The driver prints the
 response table and writes `cp2-summary.json`. `KestrelFirstBusiness.*` in `Kestrel-Tests` runs the
 valley season and a four-group region through the same fixture, and checks that the audit fails when a pass, a
 wage or a lift cost is posted twice or a day, a wage or a visitor goes missing.

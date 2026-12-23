@@ -215,7 +215,7 @@ namespace Kestrel::Tests
             { "Trees120m", at(middle + side * 190.0f, 30.0f), at(middle + side * 310.0f, 6.0f) },
             { "500m", at(middle, 0.0f) + glm::vec3(side.x * 330.0f, 350.0f, side.y * 330.0f), at(middle, 0.0f) },
             // What the strategy camera shows when the scene opens.
-            { "FirstView", glm::vec3(362.0f, 570.0f, -1'666.0f), glm::vec3(362.0f, 570.0f - 100.0f * std::sin(1.0f), -1'666.0f - 100.0f * std::cos(1.0f)) },
+            { "FirstView", FirstDescent::kOverlook, FirstDescent::OverlookTarget() },
             { "2500m", at(middle, 0.0f) + glm::vec3(side.x * 2'000.0f, 1'450.0f, side.y * 2'000.0f), at(middle, 0.0f) },
         } };
 

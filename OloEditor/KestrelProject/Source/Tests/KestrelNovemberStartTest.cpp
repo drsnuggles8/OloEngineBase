@@ -12,6 +12,7 @@
 
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Simulation/FirstDescent.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
@@ -112,6 +113,11 @@ namespace Kestrel::Tests
         ASSERT_NE(field, nullptr) << "the snow is there before the first frame";
         EXPECT_EQ(field->Hours, kOctober * 24);
         EXPECT_EQ(Clock::Now(*scene), 0u) << "no time passed for the player";
+        Entity camera = scene->GetPrimaryCameraEntity();
+        ASSERT_TRUE(camera);
+        const auto& view = camera.GetComponent<TransformComponent>();
+        EXPECT_LT(glm::distance(view.Translation, FirstDescent::kOverlook), 0.01f) << "the game opens above its base";
+        EXPECT_GT(glm::dot(view.GetRotation() * glm::vec3(0.0f, 0.0f, -1.0f), glm::normalize(FirstDescent::OverlookTarget() - FirstDescent::kOverlook)), 0.9999f);
         EXPECT_FALSE(Clock::Find(*scene)->State.StartDelivered);
         const u64 october = Part(*scene, "Kestrel.Snowpack");
 
@@ -237,8 +243,8 @@ namespace Kestrel::Tests
         EXPECT_EQ(Today(*scene).Year, 1950);
         EXPECT_EQ(Today(*scene).Month, 1u);
         EXPECT_EQ(Today(*scene).Day, 1u);
-        // The tile under the lab's base area, x 342 m and z -1,816 m.
-        const auto uv = Weather::TerrainUV(*Weather::Find(*scene)->Microclimate, { 342.0f, -1816.0f });
+        // The tile under the lab's base area.
+        const auto uv = Weather::TerrainUV(*Weather::Find(*scene)->Microclimate, FirstDescent::Metres(FirstDescent::kBase));
         ASSERT_TRUE(uv);
         const auto cell = [](f32 fraction)
         { return static_cast<i32>(fraction * Snow::kResolution); };

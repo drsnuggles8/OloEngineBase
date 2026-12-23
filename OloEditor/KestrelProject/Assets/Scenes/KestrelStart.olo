@@ -41,8 +41,8 @@ Entities:
     TagComponent:
       Tag: Strategy Camera
     TransformComponent:
-      Translation: [362, 570, -1666]
-      Rotation: [-1, 0, 0]
+      Translation: [3545, 1002.8, -3303.3]
+      Rotation: [-0.45, 3.1415927, 0]
       Scale: [1, 1, 1]
     CameraComponent:
       Camera:
