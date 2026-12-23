@@ -4156,54 +4156,158 @@ namespace OloEngine
 
     void GroomRenderPass::DropWorldCache()
     {
-        ReleaseRestPreparations();
-        m_DrawnTiers.clear();
-        m_CacheDemotions.Clear();
-        m_CacheDemotionsLogged = 0;
-        m_CacheDemotionDraws.Reset();
-        m_CacheDemotionPeakBytes = 0;
-        m_CacheDemotionResult = {};
-        m_CacheTransientSinceTick = 0;
-        m_CacheTransientFollowsDemotion = false;
-    }
-
-    void GroomRenderPass::ReleaseCachedGeometry()
-    {
-        for (auto it = m_Cache.begin(); it != m_Cache.end();)
+        // EVERYTHING THIS PASS BUILT FROM THE PREVIOUS WORLD'S CONTENT (#2108).
+        // The pass outlives every scene, and before this the reset dropped only
+        // the demotions and the tiers. The rest -- the strand cache, the shared
+        // rest streams and coat bakes, the rest walks and body bakes, the
+        // streaming details, the scratch -- waited for eviction or for its idle
+        // release, and both are timed in GROOM frames (m_CacheTick advances only
+        // on a frame that draws a groom). After the last furred scene nothing
+        // advanced it, so all of it, and the groom assets the walks, details and
+        // preparations hold by Ref, stayed resident: 1-1.4 GB after a coat test,
+        // the 6 GB ceiling at the end of a full test sweep.
+        //
+        // It was wrong as well as large. A bound coat's entry is keyed by ENTITY
+        // id (CacheKey), entity ids restart in every scene and shipped assets keep
+        // their handles, so the next world's animal could be handed the previous
+        // world's per-entity strands, coat volume and deformation -- the reason
+        // the demotions were already dropped here (#1660). Kept: the
+        // configuration (budget, rebake policy, the GPU-deformation lever), the
+        // shaders, buffers and placeholders, and the frame clock.
+        //
+        // The frame's request list, which the pass only views: the reset drops
+        // the list itself (Renderer3D::ResetSceneState).
+        m_Requests = {};
+        // Loads first: a worker still preparing for the old world delivers
+        // nowhere, and its staging is given back when it returns. Its failures
+        // go too: a preparation key mixes the groom's and binding's addresses
+        // and the coat's settings, so the next world's coat can carry the same
+        // key, and a key listed as failed is never asked for again -- a
+        // transient failure would keep that coat on its fallback for good.
+        m_StreamingLoads.CancelAll();
+        m_StreamingLoads.ClearFailures();
+        ReleaseRestPreparations(); // and the coat preparations and donors
+        for (auto& [key, entry] : m_Cache)
         {
-            if (it->second.StreamingKey != 0)
-            {
-                ++it; // the representation consumer owns these admissions
-                continue;
-            }
-            ReleaseCoatVolume(it->second, m_CacheBytes);
-            m_CacheBytes -= std::min(m_CacheBytes, it->second.Bytes);
-            it = m_Cache.erase(it);
+            ReleaseCoatVolume(entry, m_CacheBytes);
         }
-        // Their next tiers' preparations, the tiers they drew (#1839) and the
-        // coat volumes a tier change would draw (#1895) -- before the prune
-        // below, or a donor keeps an old bake listed for the next scene.
-        ReleaseRestPreparations();
+        std::unordered_map<u64, CacheEntry>().swap(m_Cache);
+        // The streaming admissions the cache's entries held, as OnReset gives
+        // them back: the representation budget is process-wide, and an
+        // admission kept for a coat nobody draws is GPU budget the next world's
+        // requests are refused for.
+        for (auto& [key, detail] : m_StreamingDetails)
+        {
+            detail.Prepared = nullptr;
+            m_StreamingLoads.ReleaseStaging(std::exchange(detail.StagingTicket, 0u));
+            RepresentationStreaming::Get().Release(key);
+        }
+        std::unordered_map<u64, FStreamingDetail>().swap(m_StreamingDetails);
+        m_StreamingBaseAssets.clear();
+        m_StreamingBaseBindings.clear();
+        // What the streaming stats said of the old world's coats: requested,
+        // pending and drawn, their CPU and GPU bytes. The running totals stay,
+        // as BeginStreamingFrame keeps them. The frame stamp is forgotten, so
+        // the next world's first streaming frame starts afresh even when its
+        // frame index is the one the old world last used (a test's set-up
+        // restarts the frame sequence).
+        {
+            const u64 cancelled = m_StreamingStats.Cancelled;
+            const u64 evictions = m_StreamingStats.Evictions;
+            m_StreamingStats = {};
+            m_StreamingStats.Cancelled = cancelled;
+            m_StreamingStats.Evictions = evictions;
+        }
+        m_StreamingFrame = kNoStreamingFrame;
+        std::unordered_map<u64, Ref<GroomRestStream>>().swap(m_RestStreams);
+        m_RefusedRestStreams.clear();
+        // Reset, not Empty: in TArray, Empty keeps the allocation.
+        m_SharedCoatVolumes.Reset();
+        m_RestWalks.Reset();
+        std::vector<CoatBodyBake>().swap(m_CoatBodyBakes);
+        // Keyed by an LOD level's ADDRESS: an asset of the next world allocated
+        // where a freed level was would be served the old level's factors.
+        std::vector<CardFibreTable>().swap(m_CardFibreTables);
+        std::unordered_map<u64, std::vector<glm::vec3>>().swap(m_ClumpGrowth);
+        m_CacheBytes = 0;
+
+        // Which coats drew which tier, arrived, waited or were demoted: all
+        // keyed by the old world's entities.
         m_DrawnTiers.clear();
-        PruneRestStreams();
-        PruneSharedCoatVolumes();
-        // The coats waiting for a rebuild are gone with them, and their walks,
-        // and the coats the budget demoted (#1660).
+        m_FirstBuildVerdicts.clear();
+        m_CachedArrivals.clear();
         m_CoatRebuildBudget.Clear();
         m_CacheDemotions.Clear();
         m_CacheDemotionsLogged = 0;
-        m_CacheTransientSinceTick = 0;
         m_CacheDemotionDraws.Reset();
-        m_CacheTransientFollowsDemotion = false;
-        m_CacheDemotionResult = {};
         m_CacheDemotionPeakBytes = 0;
-        m_RestWalks.Empty();
-        m_FirstBuildVerdicts.clear();
-        m_CachedArrivals.clear();
-        // The stats described the coats just released; until a frame draws
-        // again they describe an empty cache, not the last scene's frame.
+        m_CacheDemotionResult = {};
+        m_CacheTransientSinceTick = 0;
+        m_CacheTransientFollowsDemotion = false;
+
+        // The scratch is sized by the largest coat the old world drew; its own
+        // idle release waits for groom frames too.
+        ReleaseScratch();
+
+        // The stats described the old world's coats; until a frame draws again
+        // they describe an empty cache. The rest-preparation figures too: the
+        // publish below copies them, and the old world's last frame's uploads
+        // and starts would otherwise be reported again.
+        ResetFrameRestPreparationStats();
         m_Stats.Reset();
         PublishCacheStats();
+    }
+
+    void GroomRenderPass::ResetFrameRestPreparationStats() noexcept
+    {
+        m_RestPreparationStats.CoatsOnPreviousTier = 0;
+        m_RestPreparationStats.Started = 0;
+        m_RestPreparationStats.Published = 0;
+        m_RestPreparationStats.BuiltInline = 0;
+        m_RestPreparationStats.UploadedBytes = 0;
+        m_RestPreparationStats.UploadMicroseconds = 0;
+        m_RestPreparationStats.CoatsOnPreviousVolume = 0;
+        m_RestPreparationStats.CoatVolumesStarted = 0;
+        m_RestPreparationStats.CoatVolumesPublished = 0;
+    }
+
+    void GroomRenderPass::ReleaseScratch()
+    {
+        std::vector<GroomStrandVertex>().swap(m_DeformedVertices);
+        std::vector<GroomCoatShadow::CoatSegment>().swap(m_DrawnPose);
+        std::vector<GroomCoatShadow::CoatSegment>().swap(m_DrawnPoseFull);
+        m_CpuRootScratch.Reset();
+        m_CasterPoseScratch.Release();
+        m_CpuSkinScratch.Release();
+        m_GuideExpansion = {};
+        std::vector<GroomCoatShadow::CoatSegment>().swap(m_CoatSegments);
+        std::vector<GroomRestCentreline>().swap(m_RestCentrelines);
+        std::vector<f32>().swap(m_CoatVolumeScratch.Density);
+        std::vector<glm::vec3>().swap(m_CoatVolumeScratch.Direction);
+        std::vector<glm::u8vec4>().swap(m_CoatVolumeScratch.Body);
+        std::vector<u16>().swap(m_CoatPackHalf);
+        std::vector<f32>().swap(m_CoatPackFloat);
+    }
+
+    bool GroomRenderPass::HoldsWorldCache() const
+    {
+        return !m_Cache.empty() || !m_RestStreams.empty() || !m_StreamingDetails.empty() ||
+               !m_SharedCoatVolumes.IsEmpty() || !m_RestWalks.IsEmpty() || !m_CoatBodyBakes.empty() ||
+               !m_CardFibreTables.empty() || !m_ClumpGrowth.empty() || !m_RestPreparations.empty() ||
+               !m_CoatPreparations.empty() || !m_CoatDonors.empty() || !m_DrawnTiers.empty() ||
+               m_CacheDemotions.Count() > 0u || RetainedScratchBytes() > 0u;
+    }
+
+    u64 GroomRenderPass::RetainedScratchBytes() const noexcept
+    {
+        const auto capacityBytes = [](const auto& vector)
+        { return static_cast<u64>(vector.capacity()) * sizeof(typename std::decay_t<decltype(vector)>::value_type); };
+        return capacityBytes(m_DeformedVertices) + capacityBytes(m_DrawnPose) + capacityBytes(m_DrawnPoseFull) +
+               static_cast<u64>(m_CpuRootScratch.GetAllocatedSize()) + m_CasterPoseScratch.RetainedBytes() +
+               m_CpuSkinScratch.RetainedBytes() + capacityBytes(m_CoatSegments) + capacityBytes(m_RestCentrelines) +
+               capacityBytes(m_CoatVolumeScratch.Density) + capacityBytes(m_CoatVolumeScratch.Direction) +
+               capacityBytes(m_CoatVolumeScratch.Body) + capacityBytes(m_CoatPackHalf) + capacityBytes(m_CoatPackFloat) +
+               m_GuideExpansion.GetCpuBytes();
     }
 
     void GroomRenderPass::Execute(RGCommandContext& context)
