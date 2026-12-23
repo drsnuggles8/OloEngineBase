@@ -204,7 +204,7 @@
   {
    "bufferView": 8,
    "componentType": 5126,
-   "count": 1018,
+   "count": 991,
    "max": [
     0.9319999814033508,
     2.1064369678497314,
@@ -220,19 +220,19 @@
   {
    "bufferView": 9,
    "componentType": 5126,
-   "count": 1018,
+   "count": 991,
    "type": "VEC3"
   },
   {
    "bufferView": 10,
    "componentType": 5126,
-   "count": 1018,
+   "count": 991,
    "type": "VEC2"
   },
   {
    "bufferView": 11,
    "componentType": 5123,
-   "count": 4638,
+   "count": 4542,
    "type": "SCALAR"
   }
  ],
@@ -287,32 +287,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 12216,
+   "byteLength": 11892,
    "byteOffset": 43936,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 12216,
-   "byteOffset": 56152,
+   "byteLength": 11892,
+   "byteOffset": 55828,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 8144,
-   "byteOffset": 68368,
+   "byteLength": 7928,
+   "byteOffset": 67720,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 9276,
-   "byteOffset": 76512,
+   "byteLength": 9084,
+   "byteOffset": 75648,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 85788,
+   "byteLength": 84732,
    "uri": "AvalancheBoardLowSnow.bin"
   }
  ],

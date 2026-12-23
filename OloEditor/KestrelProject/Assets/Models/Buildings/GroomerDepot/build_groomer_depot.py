@@ -72,6 +72,7 @@ def depot(snow: bool, open_gate: bool = False) -> art.Builder:
         inside(b, front, rear, rng)
     if snow:
         under_snow(b, walls, windows)
+    b.settle(0.014, seed=2.5, still=[((-9.0, HEAD - 0.1, -9.0), (9.0, 9.0, 9.0))])
     return b
 
 

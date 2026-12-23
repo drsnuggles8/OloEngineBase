@@ -82,7 +82,7 @@ AssetSpec:
           part of the piste group's session, about 40 minutes for 20 parts and their sheets.
     - Mesh: QueueRailSnow.gltf
       Kind: Prop
-      Size: [3.4, 1.12, 0.88]
+      Size: [3.4, 1.09, 0.88]
       Footprint: [-1.75, -0.45, 1.7, 0.45]
       CloseUps:
         - [1.35, 1.45, 1.75, 0.35, 0.65, 0, 46]

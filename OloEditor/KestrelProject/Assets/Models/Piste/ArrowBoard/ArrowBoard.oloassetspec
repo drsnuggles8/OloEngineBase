@@ -27,7 +27,7 @@ AssetSpec:
           about 15 minutes with the sheet of blank boards.
     - Mesh: ArrowBoardBlueSnow.gltf
       Kind: SignBoard
-      Size: [1.1, 0.22, 0.07]
+      Size: [1.1, 0.22, 0.1]
       Footprint: [-0.1, -0.05, 1.0, 0.05]
       CloseUps:
         - [0.55, 0.35, 1.5, 0.42, 0.09, 0, 40]
@@ -67,7 +67,7 @@ AssetSpec:
           about 15 minutes with the sheet of blank boards.
     - Mesh: ArrowBoardRedSnow.gltf
       Kind: SignBoard
-      Size: [1.1, 0.22, 0.07]
+      Size: [1.1, 0.22, 0.1]
       Footprint: [-0.1, -0.05, 1.0, 0.05]
       CloseUps:
         - [0.55, 0.35, 1.5, 0.42, 0.09, 0, 40]
@@ -107,7 +107,7 @@ AssetSpec:
           about 15 minutes with the sheet of blank boards.
     - Mesh: ArrowBoardBlackSnow.gltf
       Kind: SignBoard
-      Size: [1.1, 0.22, 0.07]
+      Size: [1.1, 0.22, 0.1]
       Footprint: [-0.1, -0.05, 1.0, 0.05]
       CloseUps:
         - [0.55, 0.35, 1.5, 0.42, 0.09, 0, 40]
@@ -145,7 +145,7 @@ AssetSpec:
           about 15 minutes with the sheet of blank boards.
     - Mesh: ArrowBoardPlainSnow.gltf
       Kind: SignBoard
-      Size: [1.1, 0.22, 0.07]
+      Size: [1.1, 0.22, 0.1]
       Footprint: [-0.1, -0.05, 1.0, 0.05]
       CloseUps:
         - [0.55, 0.35, 1.5, 0.42, 0.09, 0, 40]

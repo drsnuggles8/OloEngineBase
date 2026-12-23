@@ -406,10 +406,10 @@ def _rounded(stroke, steps: int = 6):
     return [*out, out[0] if closed else stroke[-1]]
 
 
-def lettering(text: str, height: int, width: int, cap: float, weight: float, y: float = 0.5, spacing=1.9, left: float | None = None) -> np.ndarray:
+def lettering(text: str, height: int, width: int, cap: float, weight: float, y: float = 0.5, spacing=1.9, left: float | None = None, hand=None) -> np.ndarray:
     """An anti-aliased mask of `text`, centred across `width`, cap height px(`cap`), stroke px(`weight`), at `y` of the height.
 
-    `left` starts it at that part of the width instead."""
+    `left` starts it at that part of the width instead. `hand` (a generator) writes it freely: no two letters stand alike."""
     from PIL import Image, ImageDraw
 
     cap, weight = px(cap), px(weight)
@@ -422,13 +422,16 @@ def lettering(text: str, height: int, width: int, cap: float, weight: float, y: 
     x = width / 2 - total * unit / 2 if left is None else width * left
     base = height * y + cap / 2
     r = weight / 2
+    slant, drift = (0.0, 0.0) if hand is None else (hand.uniform(0.11, 0.15), hand.uniform(-0.018, 0.018))
     for glyph, advance in zip(text, widths):
         if glyph == " ":
             x += (4.0 - 1.2 + spacing) * unit
             continue
+        tall, lean, hop = (1.0, 0.0, 0.0) if hand is None else (hand.uniform(0.95, 1.05), slant + hand.uniform(-0.02, 0.02), drift * (x / unit) + hand.uniform(-0.14, 0.14))
         for stroke in GLYPHS[glyph]:
-            points = [((x + gx * unit) * k, (base - gy * unit) * k) for gx, gy in _rounded(stroke)]
-            draw.line(points, fill=255, width=round(weight * k), joint="curve")
+            shake = [(0.0, 0.0) if hand is None else hand.uniform(-0.045, 0.045, 2) for _ in range(len(_rounded(stroke)))]
+            points = [((x + (gx + lean * gy + jx) * unit) * k, (base - (gy * tall + hop + jy) * unit) * k) for (gx, gy), (jx, jy) in zip(_rounded(stroke), shake)]
+            draw.line(points, fill=255, width=round(weight * k * (1.0 if hand is None else hand.uniform(0.88, 1.12))), joint="curve")
             for gx, gy in points:
                 draw.ellipse((gx - r * k, gy - r * k, gx + r * k, gy + r * k), fill=255)
         x += (advance + spacing) * unit
@@ -528,15 +531,24 @@ def lime_render(rng) -> Surface:
     up = 1 - (np.arange(size, dtype=np.float32) / size)[:, None]  # 0 at the foot, 1 under the eaves
     broad = noise(size, size, 5, rng, 5)
     fine = noise(size, size, 40, rng, 4)
-    splash = np.clip((0.17 + 0.16 * (broad - 0.5) - up) * 7, 0, 1) * (0.35 + 0.65 * fine)
+    splash = np.clip((0.20 + 0.22 * (broad - 0.5) - up) * 6, 0, 1) * (0.40 + 0.60 * fine)
     streaks = value_noise(size, 110, rng, stretch=(1, 26)).astype(np.float32) * value_noise(size, 28, rng, stretch=(1, 7)).astype(np.float32)
-    drips = np.clip((streaks - 0.42) * 3.0, 0, 1) * np.clip((up - 0.45) * 2.0, 0, 1)
-    k = (0.42 * splash)[..., None]
-    s.color = s.color * (1 - k) + np.array([0.40, 0.36, 0.30], np.float32) * k
-    s.color *= 1 - 0.09 * blur(drips, px(2.0))[..., None]
-    s.color *= (0.965 + 0.07 * broad)[..., None]
+    # Run-off begins under the eave (V = 1), or under a sill that a wall maps there, and dries up within a metre. Below 0.70 there is none.
+    drips = np.clip((streaks - 0.30) * 2.6, 0, 1) * np.clip((up - 0.70) / 0.30, 0, 1) ** 1.3
+    k = (0.50 * splash)[..., None]
+    s.color = s.color * (1 - k) + np.array([0.36, 0.335, 0.275], np.float32) * k
+    k = (0.34 * blur(drips, px(2.0)))[..., None]
+    s.color = s.color * (1 - k) + np.array([0.47, 0.435, 0.37], np.float32) * k
+    s.color *= (0.925 + 0.15 * broad)[..., None]
+    # Where the wall was mended, another mason's lime: a little greyer and trowelled smoother.
+    mended = np.clip((noise(size, size, 3, rng, 4) - 0.615) * 26, 0, 1)
+    s.color = s.color * (1 - 0.55 * mended[..., None]) + (s.color.reshape(-1, 3).mean(0) * np.array([0.93, 0.945, 0.965], np.float32)) * (0.55 * mended[..., None])
     # Hand-trowelled unevenness, broad enough to catch a low sun.
     hand = 0.010 * noise(size, size, 7, rng, 4)
+    # The last coat was thrown with the trowel: grains of 3 to 8 mm that a low sun picks out one by one.
+    grain = np.clip(noise(size, size, 300, rng, 3) - 0.40, 0, 1)
+    hand = hand + 0.0050 * grain * grain + 0.0009 * noise(size, size, 760, rng, 2)
+    s.color *= (0.985 + 0.05 * grain)[..., None]
     s.slope = s.slope * 0.8 + np.stack([gradient(hand, 2.0 / size)[..., 0], gradient(hand, 3.0 / size)[..., 1]], -1)
     s.rough = np.clip(0.86 + 0.08 * fine, 0, 1)
     s.metal[:] = 0
@@ -1108,13 +1120,16 @@ def chalk_list(rng, height: int, width: int, words, top: float, step: float, cap
     x = np.arange(width, dtype=np.float32)
     for k, word in enumerate(words):
         y = top + step * k
-        mask = np.maximum(mask, lettering(word, height, width, cap, weight, y=y, left=0.10))
+        mask = np.maximum(mask, lettering(word, height, width, cap, weight, y=y + rng.uniform(-0.006, 0.006), left=0.10 + rng.uniform(-0.012, 0.012), hand=rng))
         written = np.flatnonzero(mask[round(y * height)]).max(initial=0) if mask[round(y * height)].any() else 0
         row = round(y * height + px(cap) * 0.42)
         dots = (np.sin(x * math.tau / px(9.0)) > 0.35) & (x > written + px(12)) & (x < width * 0.80)
         mask[row : row + round(px(2.6)), dots] = 0.8
-        dash = (x > width * 0.835) & (x < width * 0.90)
-        mask[round(y * height) : round(y * height) + round(px(3)), dash] = 0.9
+        dash = (x > width * (0.835 + rng.uniform(-0.01, 0.01))) & (x < width * (0.90 + rng.uniform(-0.02, 0.01)))
+        rise = rng.uniform(-0.12, 0.12)
+        for q in np.flatnonzero(dash):
+            at = round(y * height + rise * (q - width * 0.86))
+            mask[at : at + round(px(3)), q] = 0.9
     return blur(mask * np.clip(noise(height, width, 80, rng, 3) * 1.8, 0, 1), px(0.6))
 
 
@@ -1375,7 +1390,7 @@ def trim_village(rng) -> Surface:
         h, w = sheet.size(band)
         slate = aged(blank(h, w, (0.13, 0.145, 0.14), 0.75), rng, 0.6)
         chalk = chalk_list(rng, h, w, words, 0.27, 0.098, 15, 3.2)
-        picture(slate, [(lettering(title, h, w, 30 if len(title) > 6 else 42, 6, y=0.13), (0.82, 0.80, 0.74)), (chalk, (0.80, 0.79, 0.74)), (frame_mask(h, w, 0, 13), (0.24, 0.16, 0.11))])
+        picture(slate, [(np.clip(blur(noise(h, w, 6, rng, 4), px(4)) - 0.46, 0, 1) * 0.55, (0.62, 0.62, 0.58)), (lettering(title, h, w, 30 if len(title) > 6 else 42, 6, y=0.13, hand=rng), (0.82, 0.80, 0.74)), (chalk, (0.80, 0.79, 0.74)), (frame_mask(h, w, 0, 13), (0.24, 0.16, 0.11))])
         sheet.put(band, slate)
     # What to do in an accident, as every hut had it by the door: three pictures of the distress signal and a line of text each.
     h, w = sheet.size("rescue")
@@ -1404,14 +1419,14 @@ def trim_village(rng) -> Surface:
     return sheet.surface
 
 
-def roman(text: str, height: int, width: int, cap: float, thick: float, y: float = 0.5, spacing: float = 1.5) -> np.ndarray:
+def roman(text: str, height: int, width: int, cap: float, thick: float, y: float = 0.5, spacing: float = 1.5, middle: float = 0.5) -> np.ndarray:
     """A mask of `text` in painted Roman capitals: broad down strokes, fine cross strokes, serifs. The strokes are GLYPHS' own."""
     from PIL import Image, ImageDraw
 
     cap, thick = px(cap), px(thick)
     k, unit, thin = 3, cap / 6, thick * 0.44
     widths = [NARROW.get(g, 4.0) for g in text]
-    x = width / 2 - (sum(widths) + spacing * (len(text) - 1)) * unit / 2
+    x = width * middle - (sum(widths) + spacing * (len(text) - 1)) * unit / 2
     base = height * y + cap / 2
     image = Image.new("L", (width * k, height * k), 0)
     draw = ImageDraw.Draw(image)
@@ -1535,6 +1550,19 @@ def room(rng, height: int, width: int, kind: int) -> Surface:
         tone = tone * (1 - leaves[..., None]) + np.array([0.115, 0.190, 0.075], np.float32) * (shine * leaves)[..., None]
         pot = np.clip((0.070 - 0.20 * (y - 0.885) - np.abs(x - 0.60)) * 130, 0, 1) * np.clip((y - 0.885) * 160, 0, 1) * np.clip((0.985 - y) * 160, 0, 1)
         tone = tone * (1 - pot[..., None]) + np.array([0.40, 0.185, 0.105], np.float32) * ((0.70 + 0.5 * (x - 0.55) / 0.12) * pot)[..., None]
+    # Two sheets of glass swallow light on its way in and again on its way out.
+    tone = tone * 0.52
+    # And they mirror the street, bent by the waves of drawn glass: pale sky, a wood across the way, snow in front of it.
+    bend = 0.035 * (noise(height, width, 4, rng, 2) - 0.5) + 0.012 * (noise(height, width, 12, rng, 2) - 0.5)
+    level = y + bend
+    treetops = 0.36 + 0.055 * noise(height, width, 26, rng, 3)[:1] + 0.10 * (noise(height, width, 5, rng, 2)[:1] - 0.5)
+    sky = np.array([0.50, 0.57, 0.65], np.float32) * (1.05 - 0.55 * level)[..., None]
+    wood = np.array([0.055, 0.065, 0.055], np.float32) * (0.7 + 0.8 * noise(height, width, 40, rng, 3))[..., None]
+    snow = np.array([0.62, 0.64, 0.67], np.float32) * (0.75 + 0.3 * level)[..., None]
+    is_sky = np.clip((treetops - level) * 60, 0, 1)[..., None]
+    is_snow = np.clip((level - 0.66) * 26, 0, 1)[..., None]
+    mirrored = (wood * (1 - is_sky) + sky * is_sky) * (1 - is_snow) + snow * is_snow
+    tone = tone + 0.27 * mirrored * (0.75 + 0.5 * broad)[..., None]
     # The frame throws its shadow a finger deep into the room; the glass itself has dust in its corners.
     rim = np.minimum(np.minimum(x, 1 - x), np.minimum(y, 1 - y) * ratio)
     tone = tone * (0.62 + 0.38 * np.clip(rim / 0.045, 0, 1))[..., None]
@@ -1567,22 +1595,22 @@ def garland(rng, height: int, width: int) -> Surface:
 
     for at, thick in ((0.09, 0.034), (0.15, 0.012), (0.91, 0.034), (0.85, 0.012)):
         shape([(0, (at - thick / 2) * height), (width, (at - thick / 2) * height), (width, (at + thick / 2) * height), (0, (at + thick / 2) * height)], (0.45, 0.13, 0.09))
-    waves = 8
-    line = lambda t: (t * width, height * (0.5 + 0.17 * math.sin(t * waves * math.tau)))  # noqa: E731
+    waves = 5
+    line = lambda t: (t * width, height * (0.5 + 0.19 * math.sin(t * waves * math.tau) + 0.035 * math.sin(t * 2 * math.tau + 1.0)))  # noqa: E731
     for i in range(waves * 60):
         (ax, ay), (cx, cy) = line(i / (waves * 60)), line((i + 1) / (waves * 60))
-        shape([(ax, ay - height * 0.012), (cx, cy - height * 0.012), (cx, cy + height * 0.012), (ax, ay + height * 0.012)], (0.22, 0.27, 0.14))
-    for i in range(waves * 8):
-        t = (i + 0.5) / (waves * 8)
+        shape([(ax, ay - height * 0.022), (cx, cy - height * 0.022), (cx, cy + height * 0.022), (ax, ay + height * 0.022)], (0.17, 0.22, 0.10))
+    for i in range(waves * 9):
+        t = (i + 0.5 + rng.uniform(-0.25, 0.25)) / (waves * 9)
         (ax, ay), (cx, cy) = line(t), line(t + 0.002)
         a = math.atan2(cy - ay, cx - ax) + (1 if i % 2 else -1) * rng.uniform(0.7, 1.05)
-        long = height * rng.uniform(0.17, 0.23)
-        tone = rng.choice(((0.25, 0.34, 0.17), (0.32, 0.38, 0.19), (0.20, 0.29, 0.17)))
+        long = height * rng.uniform(0.24, 0.36)
+        tone = rng.choice(((0.17, 0.27, 0.10), (0.26, 0.33, 0.12), (0.12, 0.21, 0.10)))
         side = [(0.0, 0.0), (0.25, 0.17), (0.55, 0.20), (0.82, 0.11), (1.0, 0.0), (0.82, -0.11), (0.55, -0.20), (0.25, -0.17)]
         shape([(ax + long * (u * math.cos(a) - v * math.sin(a)), ay + long * (u * math.sin(a) + v * math.cos(a))) for u, v in side], tone)
         if i % 4 == 1:
             for j in range(3):
-                bx, by, r = ax + height * 0.10 * math.cos(a + j), ay - height * 0.10 * math.sin(a + j * 2.1), height * 0.035
+                bx, by, r = ax + height * 0.10 * math.cos(a + j), ay - height * 0.10 * math.sin(a + j * 2.1), height * 0.052
                 shape([(bx + r * math.cos(q * 0.785), by + r * math.sin(q * 0.785)) for q in range(8)], (0.55, 0.13, 0.09))
     color = np.asarray(image.resize((width, height), Image.Resampling.BOX), np.float32) / 255
     cover = np.asarray(mask.resize((width, height), Image.Resampling.BOX), np.float32) / 255
@@ -1602,12 +1630,15 @@ def trim_window(rng) -> Surface:
     regrade(field, (0.80, 0.66, 0.40), contrast=0.7, saturation=0.9, flatten=160)
     x, y = np.meshgrid(np.linspace(0, w / h, w, dtype=np.float32), np.linspace(0, 1, h, dtype=np.float32))
     stars = np.zeros((h, w), np.float32)
-    for cx in (0.62, w / h - 0.62):
+    for cx in (0.555 * w / h,):
         a, r = np.arctan2(y - 0.5, x - cx), np.hypot(x - cx, y - 0.5)
-        stars = np.maximum(stars, np.clip((0.115 + 0.085 * np.cos(8 * a) - r) * 60, 0, 1))
+        stars = np.maximum(stars, np.clip((0.150 + 0.110 * np.cos(8 * a) - r) * 60, 0, 1))
     ink = (0.36, 0.085, 0.06)
-    picture(field, [(frame_mask(h, w, 9, 8), ink), (frame_mask(h, w, 25, 3), ink), (roman("GASTHOF", h, w, 138, 31, spacing=2.7), ink), (stars, ink)])
-    worn = np.clip((noise(h, w, 260, rng, 5) - 0.66) * 7, 0, 0.45)
+    words = np.maximum(roman("GASTHOF", h, w, 118, 27, spacing=2.2, middle=0.285), roman("STERN", h, w, 118, 27, spacing=2.2, middle=0.755))
+    # A brush leaves neither a clean edge nor an even coat.
+    words = np.clip((blur(words, px(1.6)) + 0.55 * (noise(h, w, 300, rng, 3) - 0.5) - 0.34) * 5, 0, 1) * (0.72 + 0.28 * noise(h, w, 60, rng, 3))
+    picture(field, [(frame_mask(h, w, 9, 8), ink), (frame_mask(h, w, 25, 3), ink), (words, ink), (stars, ink)])
+    worn = np.clip((noise(h, w, 170, rng, 5) - 0.58) * 5, 0, 0.50)
     field.color = np.clip(field.color * (1 - worn[..., None]) + np.array([0.86, 0.80, 0.68], np.float32) * worn[..., None], 0, 1).astype(np.float32)
     sheet.put("innName", field)
     sheet.put("garland", garland(rng, *sheet.size("garland")))

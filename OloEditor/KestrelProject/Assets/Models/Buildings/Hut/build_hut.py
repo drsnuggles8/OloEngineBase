@@ -89,6 +89,7 @@ def hut(snow: bool, stone: bool = False) -> art.Builder:
     kit.chimney(b, *CHIMNEY, ROOF.y(CHIMNEY[0]) - 0.12, 4.12, size=0.50)
     if snow:
         under_snow(b, walls, windows, stone)
+    b.settle(0.020, seed=9.0 if stone else 1.5, still=[((-9.0, 2.45, -9.0), (9.0, 9.0, 9.0))])
     return b
 
 

@@ -105,12 +105,13 @@ At one metre a 1080p picture shows about 1,000 pixels per metre, so that is what
 
 | Sheet | Colour and relief | Pixels per metre, before → now | Memory, before → now |
 |---|---:|---:|---:|
-| TrimTimber, TrimJoinery, TrimLift, TrimSki, each; TrimVillage, TrimWindow (new) | 2048 | 512 → 1,024 | 4 → 12 MiB |
+| TrimTimber, TrimJoinery, TrimLift, TrimSki, each; TrimVillage (new) | 2048 | 512 → 1,024 | 4 → 12 MiB |
 | BoardWall (new) | 2048 | — → 1,024 across the boards, 683 along them | 12 MiB |
 | RubbleStone | 2048 | 512 → 1,024 | 4 → 12 MiB |
 | LimeRender | 2048 | 341 → 1,024 along the wall, 683 up it | 4 → 12 MiB |
 | ShingleRoof | 2048 | 427 → 853 | 4 → 12 MiB |
 | SnowSettled | 2048 | 256 → 1,024 | 1 → 12 MiB |
+| TrimWindow (new) | 2048 | — → 1,024 | 12 MiB |
 | GravelYard (new) | 2048 | — → 683 | 12 MiB |
 | TrimSlope, TrimSigns, TrimBoards, TrimProps, TrimMachine (new), each | 2048 | — → 1,024 (TrimBoards 930) | 12 MiB |
 | **All seventeen** | | | **29 → 204 MiB**, 3.3 % of a 6 GB card |
@@ -139,25 +140,25 @@ Agreed with the owner on 2026-12-22, each from a fault he saw. The kits do all o
 
 ## Budgets
 
-LOD 0 triangles, texture memory and LOD levels per kind, in
-[ArtPipeline.yaml](../../Tools/ArtPipeline/ArtPipeline.yaml). Re-checked against the three references on 2026-12-22. What can lie
-under snow got 12 MiB more that day, because the snow sheet now holds real grain:
+LOD 0 triangles, memory of a part's own maps and LOD levels per kind, in
+[ArtPipeline.yaml](../../Tools/ArtPipeline/ArtPipeline.yaml). Re-checked against the three references on 2026-12-22:
 
-| Kind | Triangles | Reference uses | Maps | Reference uses | LOD levels | Change from #1930 |
+| Kind | Triangles | Reference uses | Own maps | Library maps the reference names | LOD levels | Change from #1930 |
 |---|---:|---:|---:|---:|---:|---|
-| Building | 60,000 | 21,302; snow 29,261 | 120 MiB | 72; snow 84 MiB | 3 (had 5) | triangles 40,000 → 60,000 for the closest level only (owner, 2026-12-22: more finish up close); most of it is the snow's edge; maps for nine shared sheets and snow |
-| LiftStation | 48,000 | 29,732 and 25,016; snow 47,595 | 112 MiB | 84 MiB; snow 108 MiB | 3 (had 4) | 24,000 → 48,000 for the closest level only (owner's quality pass, 2026-12-22): wheels, joints and snow at arm's length |
-| LiftTower | 12,000 | 8,722 | 28 MiB | 12 MiB; snow 24 MiB | 3 (has 6) | one trim sheet, and snow |
-| LiftCarrier | 3,000 | 1,766 | 16 MiB | 12 MiB | 2 (has 4) | one trim sheet, and snow |
-| Prop | 16,000 | 13,336 | 40 MiB | 12 MiB | 3 (has 6) | new; a rack full of skis is the ceiling, most props stay under 5,000 |
+| Building | 80,000 | 22,286; snow 29,433 | 24 MiB | 84; snow 96 MiB | 3 (had 5; not measured since) | triangles 40,000 → 80,000 for the closest level only (owner, 2026-12-22: more finish up close). With snow: Gasthof 79,995, restaurant 51,472, ski school 45,717, church 35,501, farmhouses up to 25,655. Their cost and their far levels are not measured yet |
+| LiftStation | 48,000 | 29,860 and 25,402; snow 47,588 | 24 MiB | 84 MiB; snow 96 MiB | 3 (had 4) | 24,000 → 48,000 for the closest level only (owner's quality pass, 2026-12-22): wheels, joints and snow at arm's length |
+| LiftTower | 12,000 | 8,722 | 12 MiB | 12 MiB | 3 (has 6) | none |
+| LiftCarrier | 3,000 | 1,766 | 12 MiB | 12 MiB | 2 (has 4) | none |
+| Prop | 16,000 | 13,336 | 8 MiB | 12 MiB | 3 (has 6) | new; a rack full of skis is the ceiling, most props stay under 5,000 |
 | Character | 9,000 | — | 4 MiB | — | 3 | none (#1748) |
-| AnchoredProp, Mast | 10,000; 9,000 | 9,610 (SnowGunIced); 8,418 (FloodlightMastSnow) | 40 MiB | 36 MiB | 2 | new (#2147 part 2): stands on its pivot, not round it |
-| Stake | 80 | 42 (edge pole) | 16 MiB | 12 MiB | 1 | new: hundreds in one view, too few triangles for a chain |
-| WallProp, WireSpan, SignBoard | 2,500; 1,000; 600 | 2,044; 864; 478 | 40; 16; 28 MiB | 36; 12; 24 MiB | 1 | new: hangs on a wall, between two poles, or goes through a post |
-| Vehicle, Drag, Hose | 48,000; 14,000; 4,200 | 47,476; 13,472; 3,888 | 40; 40; 40 MiB | 24; 36; 24 MiB | 3; 3; 2 | new: groomer (twenty tyres and ninety track bars seen up close), what it pulls, what lies on the snow |
+| AnchoredProp, Mast | 10,000; 9,000 | 9,610 (SnowGunIced); 8,418 (FloodlightMastSnow) | 8 MiB | 36 MiB | 2 | new (#2147 part 2): stands on its pivot, not round it |
+| Stake | 80 | 42 (edge pole) | 8 MiB | 12 MiB | 1 | new: hundreds in one view, too few triangles for a chain |
+| WallProp, WireSpan, SignBoard | 2,500; 1,000; 600 | 2,044; 864; 478 | 8 MiB | 36; 12; 24 MiB | 1 | new: hangs on a wall, between two poles, or goes through a post |
+| Vehicle, Drag, Hose | 48,000; 14,000; 4,200 | 47,476; 13,472; 3,888 | 8 MiB | 24; 36; 24 MiB | 3; 3; 2 | new: groomer (twenty tyres and ninety track bars seen up close), what it pulls, what lies on the snow |
 
-**Texture memory is shared.** A part's figure is the most it can add: all seventeen scan-based sets together take 204 MiB,
-however many assets use them. A new asset that needs a new set has to say why the existing ones will not do. The seven
+**The library's maps are counted once, for all parts together:** at most 240 MiB for everything in `Materials/Library`, 4 % of a
+6 GB card. It holds 229 MiB: the seventeen scan-based sets with 204 and the older sets with 25. That is what the packed game holds; runs from
+loose files load more ([why](../../../../docs/guides/kestrel-art-pipeline.md#budgets)). A new asset that needs a new set has to say why the existing ones will not do. The seven
 newest: TrimVillage holds what only some buildings carry (red shutters, copper, awning, painted window surrounds, signs, the church
 clock), and BoardWall is a boarded wall whose weathering follows its height, which a strip that repeats every 2 m cannot do. TrimSlope, TrimSigns, TrimBoards, TrimProps
 and TrimMachine serve the piste, the painted signs, the signs the game writes on, the terrace and the groomer; a post, a marker or a flag takes everything from one of them, so the game can draw all of a kind in one batch.
@@ -198,7 +199,8 @@ time over the empty scene, mean of two repeats that differ by less than 0.1:
 
 - **Buildings fit, with nothing to spare.** 40 snowy offices take 0.98 of the 1.0 ms, twice the older hut. The slowest
   frames do not fit: at 50 m the 95th percentile is 1.4 ms above the empty scene's, 1.7 ms under snow. So a building
-  heavier than this one needs another to be lighter, and 40,000 triangles is a ceiling, not a target.
+  heavier than this one needs another to be lighter, and the 40,000 triangles of that
+  measurement are what one can afford forty times. Above it now are Gasthof, restaurant and ski school, each a few times in a valley.
 - **Lifts fit.** Towers, chairs and stations add up to about 1.2 ms of the 1.5 ms at worst. The sum is an estimate: each was
   measured alone, and the batches cast no shadows yet.
 - **Splitting the batch pays for towers, not for chairs.** As separate models with levels of detail, towers cost less than
@@ -212,5 +214,9 @@ time over the empty scene, mean of two repeats that differ by less than 0.1:
    kit rather than writing a part twice.
 3. Use the scan-based sets and trim sheets (`kestrel_scans.TRIMS`). Lift parts use one sheet, so they draw as one batch.
 4. Iterate with `preview.py --shot=...` in Blender, against the photograph, until the eight tests pass.
+   Then look for what is still missing (the owner on 2026-12-22: "only 75 % there"): put it beside a period photograph from
+   the same angle, list the five biggest differences, fix them, and repeat at least three times. After that let an AI agent
+   that has seen only the pictures say what gives it away as a computer model. That finds faults; it approves nothing: only
+   the owner approves. On the Gasthof the agents named snow with a clean outline and unconvincing windows every time.
 5. Write the spec with two or three `CloseUps`, validate, and make the contact sheet with
    `contact_sheet.py --capture`. The sheet, on both backends, is what gets approved.

@@ -36,6 +36,7 @@ def church(snow: bool) -> art.Builder:
     tower(b, rng, snow)
     if snow:
         under_snow(b)
+    b.settle(0.034, seed=2.0, still=[((-6.0, EAVE - 0.3, -12.0), (6.0, 12.0, NZ1 - 0.1)), ((-3.0, TOP - 0.2, TZ0 - 0.5), (3.0, 40.0, TZ1 + 0.5))])  # the roofs and the spire
     return b
 
 
@@ -53,7 +54,7 @@ def gable(b, length, y0, peak, foot, material="LimeRender", steps=1.2):
         points = [(xa, ya, 0), (length - xa, ya, 0), (length - xc, yc, 0), (xc, yc, 0)]
         face = b.poly(points if k < n - 1 else points[:3], material)
         for loop, (x, y, _) in zip(face.loops, points):
-            loop[b.bm.loops.layers.uv.active].uv = (x / 2, 0.25 + 0.6 * abs(((y - foot) / 2.7) % 2 - 1))
+            loop[b.bm.loops.layers.uv.active].uv = (x / 2, kit.lime_v(y - foot))
 
 
 def nave(b, rng, snow):
@@ -61,10 +62,10 @@ def nave(b, rng, snow):
     for name, wall in walls(-W, NZ0, W, NZ1, b).items():
         with wall as w:
             windows = [(c - 0.58, 2.30, c + 0.58, 5.35, "arch") for c in (2.10, 6.30, 10.50)] if name in ("left", "right") else []
-            kit.rendered_wall(b, w, 0.60, EAVE, windows, reveal=0.30, foot=0.60, tall=True)
+            village.plaster_wall(b, w, 0.60, EAVE, windows, reveal=0.30, splay=0.09, foot=0.60, cell=0.95, soft=0.10)
             for x0, y0, x1, y1, _ in windows:
                 village.surround(b, x0, y0, x1, y1)
-                village.arched_window(b, x0, y0, x1, y1, reveal=0.30, crop=(0.0, 0.0, 1.0, 1.0))
+                village.arched_window(b, x0 + 0.09, y0, x1 - 0.09, y1 - 0.09, reveal=0.30)
                 if snow:
                     kit.snow_cap(b, x0 - 0.16, x1 + 0.16, -0.22, 0.09, y0 + 0.004, 0.10, x0, n=3)
             if name in ("left", "right"):
@@ -104,11 +105,11 @@ def choir(b, rng, snow):
             village.rubble_wall(b, w, 0.0, 0.62, (), below=kit.FOUNDATION, rough=0.016, seed=50 + k, cell=0.55)
             m = length / 2
             holes = [(m - 0.50, 2.45, m + 0.50, 5.25, "arch")] if k in (1, 3) else []
-            kit.rendered_wall(b, w, 0.60, CHOIR_EAVE, holes, reveal=0.30, foot=0.60, tall=True)
+            village.plaster_wall(b, w, 0.60, CHOIR_EAVE, holes, reveal=0.30, splay=0.08, foot=0.60, cell=0.95, soft=0.0)
             b.box((m, CHOIR_EAVE - 0.12, 0.05), (length + 0.05, 0.20, 0.14), GREY, bevel=0.03)
             for x0, y0, x1, y1, _ in holes:
                 village.surround(b, x0, y0, x1, y1)
-                village.arched_window(b, x0, y0, x1, y1, reveal=0.30)
+                village.arched_window(b, x0 + 0.08, y0, x1 - 0.08, y1 - 0.08, reveal=0.30)
                 if snow:
                     kit.snow_cap(b, x0 - 0.16, x1 + 0.16, -0.22, 0.09, y0 + 0.004, 0.10, x0, n=3)
     # Its roof: five faces up to one point on the nave's gable.
@@ -134,24 +135,18 @@ def tower(b, rng, snow):
         with wall as w:
             slits = [(m - 0.20, 6.9, m + 0.20, 8.2, "arch")] if name in ("front", "left", "right") else []
             bells = [(m - 1.02, 13.35, m - 0.16, 15.75, "arch"), (m + 0.16, 13.35, m + 1.02, 15.75, "arch")]
-            holes = [*slits, *bells, *([portal] if name == "front" else [])]
-            kit.rendered_wall(b, w, 0.42 if name == "front" else 0.60, TOP, holes, reveal=0.34, foot=0.60, tall=True)
+            holes = [*slits, *bells, *([(portal[0] - 0.29, portal[1], portal[2] + 0.29, portal[3] + 0.29, "arch", 0.0)] if name == "front" else [])]
+            village.plaster_wall(b, w, 0.42 if name == "front" else 0.60, TOP, holes, reveal=0.34, splay=0.05, foot=0.60, cell=0.95, soft=0.10)
             gable(b, w.length, TOP, PEAK - 0.03, 0.60)
             for y in (5.55, 10.35, TOP - 0.05):  # string courses
                 b.box((m, y, 0.045), (w.length + 0.18, 0.17, 0.17), GREY, bevel=0.025)
                 if snow:
                     b.poly([(-0.07, y + 0.087, 0.125), (w.length + 0.07, y + 0.087, 0.125), (w.length + 0.02, y + 0.16, 0.0), (-0.02, y + 0.16, 0.0)], kit.SNOW)
-            for x in (0.0, w.length):  # smooth corners, as if of dressed stone
-                x0, wide = x - (0.03 if x == 0 else 0.42), 0.45
-                with b.push((x0, 0, 0.028)):
-                    kit.rendered_wall(b, kit.Wall(b, (x0, 0, 0), 0, wide), 0.62, TOP - 0.14, (), foot=0.60, material=GREY, tall=True)
-                    for sx, flip in ((0.0, 1), (wide, -1)):
-                        b.poly([(sx, 0.62, -0.05), (sx, 0.62, 0.0), (sx, TOP - 0.14, 0.0), (sx, TOP - 0.14, -0.05)][::flip], GREY)
             for x0, y0, x1, y1, _ in slits:
                 village.surround(b, x0, y0, x1, y1, width=0.12)
-                village.arched_window(b, x0, y0, x1, y1, reveal=0.34, bars=1, upright=False)
+                village.arched_window(b, x0 + 0.05, y0, x1 - 0.05, y1 - 0.05, reveal=0.34, bars=1, upright=False)
             for x0, y0, x1, y1, _ in bells:
-                village.louvres(b, x0, y0, x1, y1, reveal=0.34)
+                village.louvres(b, x0 + 0.05, y0, x1 - 0.05, y1 - 0.05, reveal=0.34)
                 village.surround(b, x0, y0, x1, y1, width=0.13, sill=False)
             b.lathe((m, 13.35, -0.12), (0, 1, 0), [(0.15, 0.0), (0.15, 0.12), (0.10, 0.18), (0.10, 1.75), (0.16, 1.90), (0.16, 2.02)], GREY, segments=8)  # the column between the twin arches
             b.box((m, 13.28, 0.02), (2.40, 0.14, 0.20), GREY, bevel=0.02)
@@ -168,24 +163,31 @@ def tower(b, rng, snow):
 def entrance(b, portal, rng, snow):
     x0, y0, x1, y1, _ = portal
     r, m, spring = (x1 - x0) / 2, (x0 + x1) / 2, y1 - (x1 - x0) / 2
-    # Two leaves of upright boards up to the spring, a carved field in the arch over them.
-    d = -0.34
-    b.poly([(x0, spring, d + 0.02), (x1, spring, d + 0.02), (x1, y1, d + 0.02), (x0, y1, d + 0.02)], "TrimTimber:dark1")
-    for k in range(7):  # rays of the tympanum
-        a = math.pi * (k + 0.5) / 7
-        b.beam((m + 0.26 * math.cos(a), spring + 0.06 + 0.26 * math.sin(a), d + 0.045), (m + (r - 0.05) * math.cos(a), spring + 0.06 + (r - 0.09) * math.sin(a), d + 0.045), 0.055, 0.045, "TrimTimber:brown0", up=(0, 0, 1))
-    village.gate(b, x0, y0, x1 - x0, spring - y0 + 0.02, rng, reveal=0.30, tones=("TrimTimber:brown0", "TrimTimber:dark1"))
-    # Dressed stone round it: jambs and voussoirs.
-    for side in (-1, 1):
-        for k in range(5):
-            h = (spring - y0) / 5
-            kit.dressed(b, (m + side * (r + 0.16), y0 + h * (k + 0.5), 0.02), (0.32 + 0.10 * (k % 2), h - 0.012, 0.20), 3 * k + side, bevel=0.018)
+    village.stone_arch(b, x0, y0, x1, y1, back=-0.34)
+    # A carved field in the arch: rays from a half sun, over the nailed door.
+    d = -0.30
+    b.poly([(x0, spring - 0.02, d), (x1, spring - 0.02, d), (x1, y1, d), (x0, y1, d)], "TrimTimber:dark1")
     for k in range(9):
         a = math.pi * (k + 0.5) / 9
-        out = (math.cos(a), math.sin(a), 0.0)
-        with b.push_axes((m + (r + 0.18) * out[0], spring + (r + 0.18) * out[1], 0.02), (out[1], -out[0], 0.0), out):
-            kit.dressed(b, (0, 0, 0), (math.pi * (r + 0.18) / 9 - 0.014, 0.36 + 0.10 * (k == 4), 0.20 + 0.05 * (k == 4)), k + 20, bevel=0.018)
-    village.steps(b, m, 2.9, y0 - 0.01, 0.10, 2, rng, going=0.42)
+        b.beam((m + 0.24 * math.cos(a), spring + 0.02 + 0.24 * math.sin(a), d + 0.020), (m + (r - 0.05) * math.cos(a), spring + 0.02 + (r - 0.05) * math.sin(a), d + 0.020), 0.060, 0.034, "TrimTimber:brown0", up=(0, 0, 1), bevel=0.006)
+    village.arc_board(b, m, spring + 0.02, 0.16, 0.25, d + 0.050, d, "TrimTimber:brown0", n=10)
+    b.box((m, spring - 0.05, d + 0.05), (x1 - x0, 0.12, 0.13), "TrimTimber:hewn", bevel=0.012)
+    village.nailed_door(b, x0 + 0.02, y0, x1 - x0 - 0.04, spring - 0.11 - y0, rng, reveal=0.24)
+    for side, at in ((1, x0 + 0.035), (-1, x1 - 0.035)):
+        for y in (y0 + 0.135, spring - 0.225):
+            village.strap(b, at, y, -0.208, 0.62, side)
+    village.tread(b, x0 - 0.05, x1 + 0.05, -0.30, 0.12, y0 + 0.030, 0.12, 1.0, worn=0.022)
+    for top, near, far, cuts in ((y0 - 0.010, 0.02, 0.60, (-1.40, 0.30, 1.40)), (y0 - 0.175, 0.02, 1.12, (-1.72, -0.62, 0.66, 1.72))):
+        for k, (a, c) in enumerate(zip(cuts, cuts[1:])):
+            village.tread(b, m + a + 0.004, m + c - 0.004, near, far, top + rng.uniform(-0.004, 0.004), 0.18, 3.0 * top + k, worn=0.018 if a < 0 < c else 0.008)
+        b.box((m, (top - 0.14 - kit.FOUNDATION) / 2, (near + far) / 2 - 0.05), (cuts[-1] - cuts[0] - 0.05, top - 0.14 + kit.FOUNDATION, far - near - 0.10), "RubbleStone")
+        if snow:
+            kit.snow_film(b, m + cuts[0] + 0.03, m + cuts[-1] - 0.03, near + (0.10 if far < 0.7 else 0.60), far - 0.02, top - 0.002, 31.0 + top, cover=0.50, lanes=((m, 0.60),), step=0.080, thick=0.016)
+    b.approach("steps", (m - 1.3, y0 + 0.15, 0.40), (m + 1.3, y0 + 1.55, 2.1))
+    if snow:  # the sexton has shovelled the way to the door
+        village.trodden(b, m - 1.7, m + 1.7, 1.08, 3.0, 5.1, [((m, 1.1), (m + 0.3, 2.9)), ((m + 0.2, 1.1), (m - 0.9, 2.7))])
+        village.windrow(b, m - 3.7, m - 1.55, 0.75, 1.85, 0.34, 6.0)
+        village.windrow(b, m + 1.55, m + 3.7, 0.75, 1.85, 0.30, 7.0)
 
 
 def spire(b, rng, snow):
@@ -228,7 +230,7 @@ def under_snow(b):
 
     kit.snow_bank(b, (-W - 0.05, NZ0 - 0.05, W + 0.05, NZ1 + 0.05), (-6.6, -11.9, 6.6, 7.4), bank, 5.5, step=1.3, rows=6)
     kit.snow_bank(b, (-2.2, -10.35, 2.2, NZ0 - 1.0), (-5.2, -12.3, 5.2, NZ0 + 0.2), lambda side, x: 0.75, 8.1, step=1.4, rows=6)
-    kit.snow_bank(b, (-T - 0.05, TZ0, T + 0.05, TZ1 + 0.05), (-4.2, 3.2, 4.2, 11.6), lambda side, x: (0.04 if 0.8 < x < 3.8 else 0.35) if side == "front" else 0.55, 2.9, step=1.1, rows=6)
+    kit.snow_bank(b, (-T - 0.05, TZ0, T + 0.05, TZ1 + 0.05), (-4.2, 3.2, 4.2, 11.6), lambda side, x: 0.03 if side == "front" else 0.55, 2.9, step=1.1, rows=6)
 
 
 if __name__ == "__main__":

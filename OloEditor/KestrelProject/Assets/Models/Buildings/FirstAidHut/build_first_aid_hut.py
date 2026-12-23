@@ -37,7 +37,7 @@ def hut(snow: bool) -> art.Builder:
     for name, wall in walls.items():
         gable = name in ("front", "back")
         with wall as w:
-            kit.rendered_wall(b, w, PLINTH, FLOOR + 0.06, [*windows[name], *([door] if name == "front" else [])], foot=PLINTH)
+            village.plaster_wall(b, w, PLINTH, FLOOR + 0.06, [*windows[name], *([door] if name == "front" else [])], reveal=0.13, uneven=0.008, cell=0.8 if name == "front" else 1.4, foot=PLINTH)
             top = (lambda x: ROOF.y(x - W / 2) - 0.015) if gable else (lambda x: ROOF.y(W / 2) - 0.015)
             kit.board_wall(b, w, FLOOR, top, rng, board=0.19)
             for x0, y0, x1, y1 in windows[name]:
@@ -63,6 +63,7 @@ def hut(snow: bool) -> art.Builder:
     kit.chimney(b, *CHIMNEY, ROOF.y(CHIMNEY[0]) - 0.12, 4.10, size=0.46)
     if snow:
         under_snow(b, walls, windows)
+    b.settle(0.012, seed=6.0, still=[((-9.0, FLOOR - 0.1, -9.0), (9.0, 9.0, 9.0))])
     return b
 
 

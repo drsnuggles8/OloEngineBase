@@ -81,8 +81,8 @@ AssetSpec:
           part of the lift's 12 minutes.
     - Mesh: SingleChairTopStationSnow.gltf
       Kind: LiftStation
-      Size: [7.5, 5.12, 9.78]
-      Footprint: [-2.4, -5.5, 5.15, 4.3]
+      Size: [7.5, 5.12, 9.79]
+      Footprint: [-2.4, -5.55, 5.15, 4.3]
       CloseUps:
         - [4.6, 3.4, 5.4, 0.2, 1.8, 1.6, 46]
       Reference: docs/content/reference/chairlift-top-station-niederhorn-1977.jpg

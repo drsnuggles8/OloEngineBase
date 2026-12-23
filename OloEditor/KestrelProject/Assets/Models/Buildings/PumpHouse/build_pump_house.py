@@ -38,7 +38,7 @@ def pump_house(snow: bool) -> art.Builder:
         gable = name in ("front", "back")
         with wall as w:
             holes = [*WINDOWS[name], *([GATE] if name == "front" else [])]
-            kit.rendered_wall(b, w, 0.10, 3.05, holes, foot=0.05, material=GREY)
+            village.plaster_wall(b, w, 0.10, 3.05, holes, reveal=0.13, uneven=0.008, cell=1.0, foot=0.05, material=GREY)
             # The gable above the storey, or the strip up to the eave.
             if gable:
                 pts = [(0, 3.05, 0), (w.length, 3.05, 0), (w.length, eave, 0), (w.length / 2, ROOF.ridge - 0.02, 0), (0, eave, 0)]

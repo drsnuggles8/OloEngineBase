@@ -135,7 +135,7 @@
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 1667,
+   "count": 1606,
    "max": [
     1.7336000204086304,
     1.1445080041885376,
@@ -151,19 +151,19 @@
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 1667,
+   "count": 1606,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 1667,
+   "count": 1606,
    "type": "VEC2"
   },
   {
    "bufferView": 7,
    "componentType": 5123,
-   "count": 6888,
+   "count": 6600,
    "type": "SCALAR"
   }
  ],
@@ -194,32 +194,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 20004,
+   "byteLength": 19272,
    "byteOffset": 26736,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 20004,
-   "byteOffset": 46740,
+   "byteLength": 19272,
+   "byteOffset": 46008,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 13336,
-   "byteOffset": 66744,
+   "byteLength": 12848,
+   "byteOffset": 65280,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 13776,
-   "byteOffset": 80080,
+   "byteLength": 13200,
+   "byteOffset": 78128,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 93856,
+   "byteLength": 91328,
    "uri": "QueueFenceSnow.bin"
   }
  ],

@@ -204,7 +204,7 @@
   {
    "bufferView": 8,
    "componentType": 5126,
-   "count": 1927,
+   "count": 1772,
    "max": [
     1.565999984741211,
     1.417799949645996,
@@ -220,19 +220,19 @@
   {
    "bufferView": 9,
    "componentType": 5126,
-   "count": 1927,
+   "count": 1772,
    "type": "VEC3"
   },
   {
    "bufferView": 10,
    "componentType": 5126,
-   "count": 1927,
+   "count": 1772,
    "type": "VEC2"
   },
   {
    "bufferView": 11,
    "componentType": 5123,
-   "count": 7524,
+   "count": 7044,
    "type": "SCALAR"
   }
  ],
@@ -287,32 +287,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 23124,
+   "byteLength": 21264,
    "byteOffset": 198928,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 23124,
-   "byteOffset": 222052,
+   "byteLength": 21264,
+   "byteOffset": 220192,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 15416,
-   "byteOffset": 245176,
+   "byteLength": 14176,
+   "byteOffset": 241456,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 15048,
-   "byteOffset": 260592,
+   "byteLength": 14088,
+   "byteOffset": 255632,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 275640,
+   "byteLength": 269720,
    "uri": "MilkCanStandSnow.bin"
   }
  ],
