@@ -288,7 +288,9 @@ add_executable(OloEngine-Tests
 		Rendering/ProbeSceneCaptureRowsTest.cpp
 		Rendering/PlanarReflectionMathTest.cpp
 		Rendering/EditorCameraPoseTest.cpp
+		Rendering/CameraPathTest.cpp
 		Rendering/CameraRelativeTest.cpp
+		Rendering/PictureFileTest.cpp
 		Rendering/Renderer2DCameraRelativeTest.cpp
 		Rendering/Renderer2DFlushOrderTest.cpp
 		Rendering/TerrainCameraRelativeLODTest.cpp
@@ -734,6 +736,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/DeferredInstancedShadingEvidenceTest.cpp
 		Rendering/PropertyTests/InstanceColourEvidenceTest.cpp
 		Rendering/PropertyTests/MultiViewRenderingTest.cpp
+		Rendering/PropertyTests/ScenePictureCaptureTest.cpp
 		Rendering/PropertyTests/LightProbeRasterBakeTest.cpp
 		Rendering/PropertyTests/ProbeBakeVisualEvidenceTest.cpp
 		Rendering/PropertyTests/ShadowMapWithoutCastersTest.cpp
@@ -1979,6 +1982,7 @@ add_executable(OloEngine-Tests
 		Functional/Asset/AssetManagerImportsStagedAssetTest.cpp
 		Functional/Gameplay/TimedQuestFailsAfterDeadlineTest.cpp
 		Functional/Gameplay/AbilityCooldownTicksDownViaSceneTickTest.cpp
+		Functional/Atmosphere/ScenePresentationOverrideTest.cpp
 		Functional/Atmosphere/WeatherTimeOfDayDirectorTest.cpp
 		Functional/Atmosphere/DriftLegWeatherAndSeaStateTest.cpp
 		Functional/Scripting/LuaScriptSetsRigidbody2DVelocityTest.cpp

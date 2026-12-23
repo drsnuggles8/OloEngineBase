@@ -4331,6 +4331,21 @@ namespace OloEngine
         m_IsPaused = paused;
     }
 
+    bool Scene::SetPresentationOverride(std::optional<ScenePresentationOverride> presentation)
+    {
+        if (presentation && !presentation->IsUsable())
+        {
+            OLO_CORE_ERROR("Scene::SetPresentationOverride: refused a camera, lens or time that cannot be drawn");
+            return false;
+        }
+        // Between the game's camera and the picture's there is no motion to reproject.
+        const bool cut = presentation.has_value() != m_PresentationOverride.has_value();
+        m_PresentationOverride = std::move(presentation);
+        if (cut)
+            Renderer3D::ResetFrameCamera();
+        return true;
+    }
+
     void Scene::OnUpdateRuntime(Timestep const ts)
     {
         {
@@ -4683,11 +4698,21 @@ namespace OloEngine
         // behaviour. Missing camera → (0,0,0), same as before.
         glm::vec3 cameraWorldPos{ 0.0f };
         bool haveCamera = false;
-        if (auto cam = GetPrimaryCameraEntity(); cam)
+        // The camera the frame is drawn from: the picture's, while there is one.
+        const auto findCamera = [&]
         {
-            cameraWorldPos = glm::vec3(GetWorldTransform(static_cast<entt::entity>(cam))[3]);
-            haveCamera = true;
-        }
+            if (m_PresentationOverride)
+            {
+                cameraWorldPos = AbsoluteToRebased(m_PresentationOverride->Position);
+                haveCamera = true;
+            }
+            else if (auto cam = GetPrimaryCameraEntity(); cam)
+            {
+                cameraWorldPos = glm::vec3(GetWorldTransform(static_cast<entt::entity>(cam))[3]);
+                haveCamera = true;
+            }
+        };
+        findCamera();
 
         // Floating-origin rebase (issue #429): before streaming, keep stored f32
         // world coordinates small by shifting the whole world back toward origin
@@ -4701,10 +4726,7 @@ namespace OloEngine
             MaybeRebaseOrigin(cameraWorldPos);
             // A rebase shifts the camera too (and re-propagates world matrices),
             // so re-read its world position for the streamer below.
-            if (auto cam = GetPrimaryCameraEntity(); cam)
-            {
-                cameraWorldPos = glm::vec3(GetWorldTransform(static_cast<entt::entity>(cam))[3]);
-            }
+            findCamera();
         }
 
         // Scene streaming update (runs even when paused to finish pending loads).
@@ -7728,6 +7750,16 @@ namespace OloEngine
             VideoSystem::OnUpdate(this, static_cast<f32>(ts));
         }
 
+        // A picture's own light, lens and camera, for this frame's drawing only: what the scope
+        // changed is back before this function returns.
+        std::optional<ScopedScenePresentation> presentation;
+        std::optional<Camera> pictureCamera;
+        if (m_PresentationOverride && m_ViewportWidth > 0 && m_ViewportHeight > 0)
+        {
+            presentation.emplace(*this, *m_PresentationOverride, m_ViewportHeight);
+            pictureCamera.emplace(m_PresentationOverride->Projection(static_cast<f32>(m_ViewportWidth) / static_cast<f32>(m_ViewportHeight)));
+        }
+
         // Find the primary camera
         Camera const* mainCamera = nullptr;
         glm::mat4 cameraTransform;
@@ -7736,6 +7768,13 @@ namespace OloEngine
         // view but leave the display-rate fly-cam untouched (issue #502).
         entt::entity primaryCameraEntity = entt::null;
         bool primaryCameraIsFlyCam = false;
+        if (pictureCamera)
+        {
+            // No entity: nothing below interpolates it or adds a parent to it.
+            mainCamera = &*pictureCamera;
+            cameraTransform = m_PresentationOverride->CameraTransform(*this);
+        }
+        else
         {
             for (const auto view = m_Registry.view<TransformComponent, CameraComponent>(); const auto entity : view)
             {
@@ -7858,7 +7897,7 @@ namespace OloEngine
         if (interpolateThisFrame)
         {
             OLO_PERF_SCOPE_AUTO("Scene::InterpolatePoses");
-            if (mainCamera && !primaryCameraIsFlyCam)
+            if (mainCamera && !primaryCameraIsFlyCam && !pictureCamera)
             {
                 cameraTransform = GetInterpolatedLocalTransform(primaryCameraEntity);
             }
@@ -7891,6 +7930,29 @@ namespace OloEngine
             }
         }
 
+        // What the picture leaves out goes far below the world, where no view sees it, and comes
+        // back with the interpolated poses.
+        if (pictureCamera && !m_PresentationOverride->HiddenEntities.empty())
+        {
+            constexpr f32 kOutOfSightMetres = 1.0e6f;
+            const i32 interpolated = restorePoses.Num();
+            const auto& names = m_PresentationOverride->HiddenEntities;
+            for (const auto view = m_Registry.view<TagComponent, TransformComponent>(); const auto entity : view)
+            {
+                if (std::ranges::find(names, view.get<TagComponent>(entity).Tag) == names.end())
+                    continue;
+                auto& tc = view.get<TransformComponent>(entity);
+                const auto saved = [entity](const SavedRenderPose& pose)
+                { return pose.Entity == entity; };
+                // An interpolated entity's own pose is saved already; what it has now is not it.
+                if (std::none_of(restorePoses.GetData(), restorePoses.GetData() + interpolated, saved))
+                    restorePoses.Add({ entity, tc });
+                tc.Translation.y -= kOutOfSightMetres;
+            }
+            if (restorePoses.Num() > 0)
+                PropagateWorldTransforms();
+        }
+
         // A PARENTED camera renders from its world pose (#1533): cameraTransform
         // is its local transform (live, interpolated or flown), and a camera
         // riding a character -- the dog scene's, which follows the walking dog
@@ -7899,7 +7961,7 @@ namespace OloEngine
         // world matrices after every local-transform mover, root motion
         // included, and the interpolation above recomposes them from the
         // blended locals.
-        if (mainCamera)
+        if (mainCamera && !pictureCamera)
         {
             if (const Entity parent = Entity{ primaryCameraEntity, this }.GetParent(); parent)
             {
@@ -7994,7 +8056,10 @@ namespace OloEngine
                                                              // Screen-space UI overlay
                                                              RenderUIOverlay(); });
 
-                RenderScene3D(*mainCamera, cameraTransform);
+                if (pictureCamera)
+                    RenderScene3DFromCamera(*mainCamera, cameraTransform, m_PresentationOverride->NearClip, m_PresentationOverride->FarClip);
+                else
+                    RenderScene3D(*mainCamera, cameraTransform);
             }
             else
             {

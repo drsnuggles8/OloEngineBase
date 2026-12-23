@@ -234,6 +234,12 @@ namespace OloEngine
         }
     }
 
+    void WeatherSystem::ApplyPreset(Scene& scene, WeatherStateComponent& component, const WeatherPreset& preset)
+    {
+        component.m_Blended = preset;
+        ApplyBlended(scene, component);
+    }
+
     void WeatherSystem::ApplyBlended(Scene& scene, WeatherStateComponent& component)
     {
         const WeatherPreset& b = component.m_Blended;

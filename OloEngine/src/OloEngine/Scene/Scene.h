@@ -17,6 +17,7 @@
 #include "OloEngine/Scene/Pose.h"
 #include "OloEngine/Scene/Streaming/StreamingSettings.h"
 #include "OloEngine/Scene/WorldOriginSettings.h"
+#include "OloEngine/Scene/ScenePresentationOverride.h"
 #include "OloEngine/Scene/SceneLightmap.h"
 #include "OloEngine/Scene/SpatialAcceleration.h"
 #include "OloEngine/Dialogue/DialogueVariables.h"
@@ -470,6 +471,15 @@ namespace OloEngine
         [[nodiscard]] UIOverlayFn GetUIOverlay() const
         {
             return m_UIOverlay;
+        }
+
+        // Draw the running scene as `presentation` says until this is called again with nothing
+        // (ScenePresentationOverride.h). For OnUpdateRuntime and OnUpdateRuntimeFixed. False,
+        // changing nothing, for one that cannot be drawn.
+        bool SetPresentationOverride(std::optional<ScenePresentationOverride> presentation);
+        [[nodiscard]] const ScenePresentationOverride* GetPresentationOverride() const
+        {
+            return m_PresentationOverride ? &*m_PresentationOverride : nullptr;
         }
 
         [[nodiscard]] Entity DuplicateEntity(Entity entity);
@@ -1834,6 +1844,7 @@ namespace OloEngine
         u32 m_ViewportHeight = 0;
         glm::vec2 m_ViewportOffset{ 0.0f, 0.0f };
         UIOverlayFn m_UIOverlay = nullptr;
+        std::optional<ScenePresentationOverride> m_PresentationOverride;
         glm::mat4 m_CameraViewProjection{ 1.0f }; // Cached for UI world-anchor projection
         struct RuntimeCameraView
         {
