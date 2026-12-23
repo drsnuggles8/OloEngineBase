@@ -72,14 +72,18 @@ namespace Kestrel::GuestCrowd
     struct Path
     {
         OloEngine::TArray<glm::vec3> Points;
-        OloEngine::TArray<f32> HalfWidth;  // metres, per point
-        OloEngine::TArray<f32> CrossGrade; // rise per metre towards the skier's +X, from the terrain; 0 without it
-        OloEngine::TArray<f32> Along;      // cumulative length at each point
+        OloEngine::TArray<f32> HalfWidth;       // metres, per point
+        OloEngine::TArray<f32> CrossGrade;      // rise per metre towards the skier's +X, from the terrain; 0 without it
+        OloEngine::TArray<f32> Along;           // cumulative length at each point
+        OloEngine::TArray<glm::vec3> Direction; // the way it goes at each point; without it, each stretch its own
         f32 Length = 0.0f;
         f32 Narrowest = 0.0f; // the least half width; 0: not known, so wide enough for everybody
         u64 From = 0;         // the nodes it starts and ends at; 0 in a path without a network
         u64 To = 0;
     };
+
+    // Path::Direction for these points: at a corner, between the two stretches that meet there.
+    [[nodiscard]] OloEngine::TArray<glm::vec3> DirectionsOf(std::span<const glm::vec3> points);
 
     // A lift as the network has it. Alone it draws a network-only fixture with no
     // engineered construction record; built lifts use the carrier frame and stations.
@@ -154,7 +158,8 @@ namespace Kestrel::GuestCrowd
 
     // Gives everybody who came off a lift a moment ago a seat it had there, if nobody saw
     // it ride: a loaded save, or a speed that skipped it. Who was handed back in one second
-    // shared a carrier, so they get one each; which side was whose is not recorded.
+    // shared a carrier, so they get one each; which side was whose is not recorded. Reads
+    // the world's lifts, runs and drawn lines.
     void RecallSeats(const KestrelGuestsComponent& guests, u64 now, ProxyWorld& world);
 
     // Rebuilds what changed. Reads only.

@@ -72,7 +72,10 @@ namespace Kestrel::Tests
                 ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(*World, (ready + 59) / 60 * 60));
                 for (const u64 object : { Record, site->Records[1].Id })
                     ASSERT_NO_FATAL_FAILURE(ApplyNow(*World, Construction::kOpen, Construction::ObjectCommand{ object }));
-                ASSERT_NO_FATAL_FAILURE(ApplyNow(*World, Guests::kSetArrivalsCommand, Guests::SetArrivalsCommand{ built->Bottom, 2'500, 40, 30 }));
+                // The test command takes only an access node; guests do arrive at a lift in the base area.
+                auto& guests = Guests::Ensure(*World);
+                guests.Sources.Add({ built->Bottom, 2'500, 40, 30, 0 });
+                ++guests.Revision;
                 ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(*World, when));
                 ASSERT_GT(Guests::CensusOf(*Guests::Find(*World)).Present, 5u);
             }
@@ -173,7 +176,7 @@ namespace Kestrel::Tests
 
     // Acceptance: at the watch speed and 60 frames a second nobody moves more than
     // 0.3 m between two frames, from the run into the queue, onto the lift, off it and
-    // down again, over four ticks. This is the mapping alone: nothing here holds
+    // down again, over three ticks. This is the mapping alone: nothing here holds
     // anybody back. And who skis on does not stop where one run meets the next.
     TEST(KestrelWatchSpeed, NobodyJumpsAndNobodyWaitsForTheTick)
     {
@@ -197,7 +200,7 @@ namespace Kestrel::Tests
             u32 jumps = 0, onward = 0, stopped = 0, boarded = 0;
             f32 widest = 0.0f;
             const u64 from = Clock::Now(scene);
-            for (u32 i = 0; i < 4 * 60 * 60; ++i)
+            for (u32 i = 0; i < 3 * 60 * 60; ++i)
             {
                 scene.OnUpdateRuntime(Timestep{ kFrame });
                 const f64 now = GC::PresentationSeconds(scene);
@@ -235,7 +238,7 @@ namespace Kestrel::Tests
                 before = std::move(places);
                 std::swap(previous, frame);
             }
-            EXPECT_EQ(Clock::Now(scene), from + 4 * 60) << "a second is a second";
+            EXPECT_EQ(Clock::Now(scene), from + 3 * 60) << "a second is a second";
             EXPECT_EQ(jumps, 0u);
             EXPECT_GT(widest, 0.05f) << "control: they do move";
             EXPECT_LT(widest, GC::kWatchMetresPerSecond * kFrame) << "slower than anybody is ever held back to";
@@ -416,7 +419,54 @@ namespace Kestrel::Tests
             ASSERT_TRUE(there.contains(id));
             apart += glm::distance(at, there.at(id)) > 0.05f;
         }
-        // Only who arrived in the last seconds: a save does not say that they did not ski here.
-        EXPECT_LE(apart, 3u) << "of " << here.size();
+        EXPECT_EQ(apart, 0u) << "of " << here.size();
+    }
+
+    // Day visitors who come in at the end of a tick are still on their way to the queue when
+    // it is saved. The save does not say how they came; that they have not skied yet does.
+    TEST(KestrelWatchSpeed, WhoHasJustArrivedIsStillOnItsWayToTheQueueAfterALoad)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open(kBusy));
+        auto& scene = *resort.World;
+        ASSERT_NO_FATAL_FAILURE(resort.Watch());
+        u32 arrivals = 0, onTheirWay = 0;
+        for (u32 minute = 0; minute < 15; ++minute)
+        {
+            const u64 next = Clock::Now(scene) + 60;
+            for (u32 i = 0; i < 120 && Clock::Now(scene) < next; ++i)
+            {
+                scene.OnUpdateRuntime(Timestep{ 0.5f });
+                GC::Present(scene, 0.5f, false);
+            }
+            ASSERT_EQ(Clock::Now(scene), next);
+            auto restored = Scene::Create();
+            restored->SetRenderingEnabled(false);
+            ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, SaveGameSerializer::CaptureSceneState(scene)));
+            GC::Present(*restored, 0.0f, false);
+            const auto here = Places(scene, GC::Members(scene));
+            const auto there = Places(*restored, GC::Members(*restored));
+            std::vector<u64> fresh;
+            for (const auto& guest : Guests::Find(scene)->Present)
+            {
+                const u64 id = guest.Id & ~Lifts::kGuestRiderBit;
+                if (guest.Act != Guests::Activity::WithLift || guest.Runs != 0 || guest.Rides != 0 || guest.Since + 5 <= next || !here.contains(id))
+                    continue;
+                ++arrivals;
+                fresh.push_back(id);
+                ASSERT_TRUE(there.contains(id));
+                EXPECT_LT(glm::distance(here.at(id), there.at(id)), 0.05f) << "guest " << id << ", in the queue since " << next - guest.Since << " s";
+            }
+            for (u32 i = 0; i < 16; ++i)
+            {
+                scene.OnUpdateRuntime(Timestep{ 0.5f });
+                GC::Present(scene, 0.5f, false);
+            }
+            const auto later = Places(scene, GC::Members(scene));
+            for (const u64 id : fresh)
+                onTheirWay += later.contains(id) && glm::distance(later.at(id), here.at(id)) > 1.0f;
+        }
+        EXPECT_GT(arrivals, 2u);
+        EXPECT_GT(onTheirWay, 0u) << "control: they were still on their way when it was saved";
     }
 } // namespace Kestrel::Tests

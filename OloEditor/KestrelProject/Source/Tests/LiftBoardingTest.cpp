@@ -8,13 +8,17 @@
 // who wait stay off the ground a lift needs. In a built world, through the clock,
 // a stop and a save: KestrelLiftTool.* in KestrelLiftToolTest.cpp.
 
+#include "KestrelTestSupport.h"
+
 #include "Kestrel/Presentation/LiftBoarding.h"
 
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <fstream>
 #include <map>
 #include <set>
 #include <string>
@@ -69,6 +73,49 @@ namespace Kestrel::Tests
             return at.x > box.x && at.z > box.y && at.x < box.z && at.z < box.w;
         }
     } // namespace
+
+    // The stations' generators keep the snow off these ways (kestrel_station_kit.py), which they
+    // read from a file. Whoever changes PlanValley or PlanSummit changes it too and builds the
+    // models again.
+    TEST(LiftBoarding, TheStationModelsKeepTheseWaysFreeOfSnow)
+    {
+        std::ifstream file(ProjectDirectory() / "Tools/ArtPipeline/station_ways.json");
+        ASSERT_TRUE(file);
+        const auto ways = nlohmann::json::parse(file).at("stations");
+        const auto same = [&](const char* station, const char* name, const LB::Way& plan)
+        {
+            SCOPED_TRACE(std::string(station) + " " + name);
+            const auto& points = ways.at(station).at(name);
+            ASSERT_GE(points.size(), 2u);
+            ASSERT_LE(points.size(), plan.Count);
+            const bool queue = std::string_view(name) == "queue";
+            if (!queue)
+                EXPECT_EQ(points.size(), plan.Count);
+            for (sizet i = 0; i < points.size(); ++i)
+            {
+                const glm::vec3 at(points[i][0].get<f32>(), points[i][1].get<f32>(), points[i][2].get<f32>());
+                glm::vec3 expected = plan.Points[i].At;
+                // A queue goes straight back for hundreds of metres; the file follows it for a few.
+                if (queue && i + 1 == points.size() && at.z > expected.z)
+                {
+                    const glm::vec3 before = plan.Points[i - 1].At;
+                    ASSERT_LT(at.z, before.z);
+                    expected = glm::mix(before, expected, (at.z - before.z) / (expected.z - before.z));
+                }
+                EXPECT_LT(glm::distance(at, expected), 0.01f) << "point " << i;
+            }
+        };
+        const auto stations = Stations(); // rope tow, T-bar, single chair, double chair
+        constexpr std::array valleys{ "RopeTowDrive", "TBarValley", "SingleChairValley", "DoubleChairValley" };
+        constexpr std::array summits{ "RopeTowReturn", "TBarTop", "SingleChairTop", "DoubleChairTop" };
+        ASSERT_EQ(stations.size(), valleys.size());
+        for (sizet i = 0; i < stations.size(); ++i)
+        {
+            same(valleys[i], "in", stations[i].Valley.Path);
+            same(valleys[i], "queue", stations[i].Valley.Queue);
+            same(summits[i], "out", stations[i].Summit.Path);
+        }
+    }
 
     TEST(LiftBoarding, TheQueueStandsInOrderAndNobodyInAnother)
     {

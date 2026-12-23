@@ -16,6 +16,7 @@
 #include "OloEngine/Groom/GroomBuilder.h"
 #include "OloEngine/Groom/GroomSoftIntersection.h"
 #include "OloEngine/Groom/GroomCoat.h"
+#include "TestPaths.h"
 
 #include <gtest/gtest.h>
 #include <algorithm>

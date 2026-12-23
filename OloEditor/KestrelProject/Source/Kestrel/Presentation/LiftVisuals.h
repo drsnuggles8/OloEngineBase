@@ -6,6 +6,7 @@
 #include "OloEngine/Renderer/Instancing/RopeRenderer.h"
 
 #include <array>
+#include <optional>
 #include <string>
 #include <unordered_map>
 
@@ -20,6 +21,9 @@ namespace Kestrel::LiftVisuals
 
     // How far ahead of its own time a queue's departures are worked out.
     inline constexpr f64 kForecastSeconds = 5.0;
+
+    // The camera sees how people move at a station, or in its queue, from here.
+    inline constexpr f32 kNearMetres = 400.0f;
 
     // A seat is asked for until its rider has set off from the top station.
     inline constexpr u64 kSeatKnownSeconds = 300;
@@ -124,7 +128,7 @@ namespace Kestrel::LiftVisuals
         f32 GroundBehind = 0.0f;             // metres behind the valley station they were read
         LiftBoarding::Valley Bottom;
         LiftBoarding::Summit Top;
-        // Whether the camera is near enough to a station to see how people move there.
+        // Whether the camera is near enough to a station or the queue to see how people move there.
         bool Near = true;
         u64 Boarded = 0;                                    // today, as of the last tick: numbers the queue
         OloEngine::TArray<LiftBoarding::Departure> Leaving; // from the queue's head; empty when not Near
@@ -135,8 +139,6 @@ namespace Kestrel::LiftVisuals
         u64 Moving = 0;
         i32 FirstCarrier = 0;
         std::array<u64, 2> Drawn{}; // a T-bar's cable and its T, at the same slots as Moving
-        u64 Signals = 0;
-        i32 FirstSignal = 0;
         std::array<u64, 2> Labels{};
         std::array<std::string, 2> LabelText{};
         std::array<f32, 2> LabelFontPx{};
@@ -156,6 +158,7 @@ namespace Kestrel::LiftVisuals
         };
 
         std::unordered_map<u64, Line> Lines;       // construction object
+        std::optional<glm::vec3> Eye;              // the camera, absolute; nothing without one: then all is near
         OloEngine::TArray<u64> SharedOwners;       // one owner per compatible mesh batch
         std::unordered_map<u64, RiderPose> Riders; // guest or fixture rider ID
         // Where on its carrier each rider sat who came to the top a moment ago.

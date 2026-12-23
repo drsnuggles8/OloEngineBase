@@ -901,6 +901,9 @@ namespace Kestrel
         bool IsWatching(const KestrelClockComponent& clock) noexcept
         {
             const KestrelClockPacing& pacing = clock.Pacing;
+            // A host that drives the clock decides the pace, in an advance too.
+            if (clock.Rate.DrivePace != kDriveOwnPace)
+                return clock.Rate.DrivePace == kDriveLevelPace && clock.Rate.DriveLevel == kWatchSpeed;
             return !pacing.Advancing && (pacing.Speed == kWatchSpeed || (pacing.Speed == 0 && pacing.LastRunningSpeed == kWatchSpeed));
         }
 

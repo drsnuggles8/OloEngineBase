@@ -107,12 +107,6 @@ Assets:
   - {Path: Materials/Library/GalvanisedSteelNormal.png.oloimport, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/GalvanisedSteelORM.png, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/GalvanisedSteelORM.png.oloimport, Licence: KESTREL-Proprietary}
-  - {Path: Materials/Library/GravelColor.png, Licence: KESTREL-Proprietary}
-  - {Path: Materials/Library/GravelColor.png.oloimport, Licence: KESTREL-Proprietary}
-  - {Path: Materials/Library/GravelNormal.png, Licence: KESTREL-Proprietary}
-  - {Path: Materials/Library/GravelNormal.png.oloimport, Licence: KESTREL-Proprietary}
-  - {Path: Materials/Library/GravelORM.png, Licence: KESTREL-Proprietary}
-  - {Path: Materials/Library/GravelORM.png.oloimport, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/LarchBoardsColor.png, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/LarchBoardsColor.png.oloimport, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/LarchBoardsNormal.png, Licence: KESTREL-Proprietary}
@@ -163,6 +157,18 @@ Assets:
   - {Path: Materials/Library/LimeRenderNormal.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/LimeRenderORM.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/LimeRenderORM.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/BoardWallColor.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/BoardWallColor.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/BoardWallNormal.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/BoardWallNormal.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/BoardWallORM.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/BoardWallORM.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/GravelYardColor.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/GravelYardColor.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/GravelYardNormal.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/GravelYardNormal.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/GravelYardORM.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/GravelYardORM.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/RubbleStoneColor.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/RubbleStoneColor.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/RubbleStoneNormal.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
@@ -205,12 +211,69 @@ Assets:
   - {Path: Materials/Library/TrimTimberNormal.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/TrimTimberORM.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/TrimTimberORM.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimVillageColor.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimVillageColor.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimVillageNormal.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimVillageNormal.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimVillageORM.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimVillageORM.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimWindowColor.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimWindowColor.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimWindowNormal.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimWindowNormal.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimWindowORM.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimWindowORM.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/NOTICE.txt, Licence: KESTREL-Proprietary}
+  # The slopes' sheets, by Tools/ArtPipeline/build_slope_sheets.py.
+  - {Path: Materials/Library/TrimMachineColor.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimMachineColor.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimMachineNormal.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimMachineNormal.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimMachineORM.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimMachineORM.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimBoardsColor.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimBoardsColor.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimBoardsNormal.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimBoardsNormal.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimBoardsORM.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimBoardsORM.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimPropsColor.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimPropsColor.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimPropsNormal.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimPropsNormal.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimPropsORM.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimPropsORM.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimSignsColor.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimSignsColor.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimSignsNormal.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimSignsNormal.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimSignsORM.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimSignsORM.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimSlopeColor.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimSlopeColor.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimSlopeNormal.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimSlopeNormal.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimSlopeORM.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimSlopeORM.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - Path: Models/Buildings/Church/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Buildings/Farmhouse/
+    Licence: KESTREL-Proprietary
   - Path: Models/Buildings/FirstAidHut/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Buildings/Gasthof/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Buildings/GroomerDepot/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Buildings/HayBarn/
     Licence: KESTREL-Proprietary
   - Path: Models/Buildings/Hut/
     Licence: KESTREL-Proprietary
+  - Path: Models/Buildings/Kiosk/
+    Licence: KESTREL-Proprietary
   - Path: Models/Buildings/Parking/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Buildings/PumpHouse/
     Licence: KESTREL-Proprietary
   - Path: Models/Buildings/Restaurant/
     Licence: KESTREL-Proprietary
@@ -232,7 +295,63 @@ Assets:
     Licence: KESTREL-Proprietary
   - Path: Models/Lifts/TBar/
     Licence: KESTREL-Proprietary
+  - Path: Models/Machines/Groomer/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Machines/Hydrant/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Machines/SnowGun/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Machines/SnowRoller/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Piste/ArrowBoard/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Piste/AvalancheBoard/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Piste/AvalancheFlag/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Piste/ClosedRope/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Piste/EdgePole/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Piste/PisteMarker/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Piste/QueueFence/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Piste/Signpost/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Piste/SnowFence/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/Barrels/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/Bench/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/DeckChair/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/Firewood/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/Flagpole/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/FloodlightMast/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/LampPost/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/Loudspeaker/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/MilkCans/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/RescueSled/
+    Licence: KESTREL-Proprietary
   - Path: Models/Props/SkiRack/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/SkisInSnow/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/StationClock/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/TelephonePole/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/TerraceTable/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/WoodenSled/
     Licence: KESTREL-Proprietary
   - Path: Models/Skier/
     Licence: KESTREL-Proprietary

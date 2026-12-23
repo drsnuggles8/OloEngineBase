@@ -14,6 +14,7 @@
 #include "OloEngine/Project/ContentPath.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
+#include "TestPaths.h"
 
 #include <cstdlib>
 #include <filesystem>

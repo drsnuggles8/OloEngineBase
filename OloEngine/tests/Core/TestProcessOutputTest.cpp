@@ -1,11 +1,33 @@
 // OLO_TEST_LAYER: unit
 
+#include "TestPaths.h"
 #include "TestProcessLaunch.h"
 
 #include <gtest/gtest.h>
 
+#include <cstdio>
+#include <cstdlib>
 #include <fstream>
+#include <iostream>
 #include <string>
+
+namespace
+{
+    // Set only for the child the last test launches: the probe ends its process.
+    constexpr const char* kProbeVariable = "OLO_TEST_PROGRESS_OUTPUT_PROBE";
+
+    void SetProbe(const char* value)
+    {
+#if defined(_WIN32)
+        ::_putenv_s(kProbeVariable, value != nullptr ? value : "");
+#else
+        if (value != nullptr)
+            ::setenv(kProbeVariable, value, 1);
+        else
+            ::unsetenv(kProbeVariable);
+#endif
+    }
+} // namespace
 
 TEST(TestProcessOutput, FullCapturePreservesStartupAfterVerboseLogging)
 {
@@ -22,4 +44,38 @@ TEST(TestProcessOutput, FullCapturePreservesStartupAfterVerboseLogging)
     const auto tail = OloEngine::Tests::ReadCapturedOutput(path);
     EXPECT_EQ(tail.find(startup), std::string::npos);
     EXPECT_TRUE(tail.ends_with(shutdown));
+}
+
+// Ends the process without flushing, so its output holds only what had already
+// left it: what a reader of the log of a still-running process sees.
+TEST(TestProcessOutputProbe, PrintsProgressThenExitsWithoutFlushing)
+{
+    if (std::getenv(kProbeVariable) == nullptr)
+    {
+        GTEST_SKIP() << "runs only in the child TestProcessOutput.* launches (it ends the process)";
+    }
+    std::cout << "cout-progress-row\n";
+    std::printf("printf-progress-row\n");
+#if defined(_WIN32)
+    // Not _Exit: the CRT DLL flushes stdout as it unloads.
+    ::TerminateProcess(::GetCurrentProcess(), 0);
+#else
+    std::_Exit(0);
+#endif
+}
+
+TEST(TestProcessOutput, ProgressReachesARedirectedLogAtOnce)
+{
+    SetProbe("1");
+    const auto child = OloEngine::Tests::RunProcessWithTimeout(
+        OloEngine::Tests::Paths::TestBinary(),
+        { "--gtest_filter=TestProcessOutputProbe.PrintsProgressThenExitsWithoutFlushing" }, "", 120000, 0);
+    SetProbe(nullptr);
+    ASSERT_TRUE(child.Launched) << child.Error;
+    ASSERT_FALSE(child.TimedOut) << child.Output;
+    ASSERT_EQ(child.ExitCode, 0) << child.Output;
+    EXPECT_NE(child.Output.find("cout-progress-row"), std::string::npos)
+        << "a running tool's rows stay in the buffer, so its log stops while it works:\n"
+        << child.Output;
+    EXPECT_NE(child.Output.find("printf-progress-row"), std::string::npos) << child.Output;
 }
