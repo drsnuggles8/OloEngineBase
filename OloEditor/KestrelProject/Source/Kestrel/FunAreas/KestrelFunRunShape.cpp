@@ -380,7 +380,7 @@ namespace Kestrel::FunRuns
         return "";
     }
 
-    Assessment Assess(const Course& course, const Surface& surface, i32 maxSlopePermille)
+    Assessment Assess(const Course& course, const Surface& surface, i32 maxSlopePermille, bool withFalls)
     {
         Assessment out;
         const i32 count = course.Slope.Num();
@@ -452,10 +452,13 @@ namespace Kestrel::FunRuns
                 }
             }
         }
-        // Ten people as they come: careful and daring, some who overrate themselves.
-        constexpr std::array<Rider, 10> kPeople{ { { 50, -300 }, { 150, -100 }, { 250, 0 }, { 350, 200 }, { 450, 100 }, { 550, -200 }, { 650, 300 }, { 750, 50 }, { 850, 420 }, { 950, 480 } } };
-        for (const Rider& rider : kPeople)
-            out.FallsInTen += RideDown(course, surface, rider).Fell() ? 1 : 0;
+        if (withFalls)
+        {
+            // Ten people as they come: careful and daring, some who overrate themselves.
+            constexpr std::array<Rider, 10> kPeople{ { { 50, -300 }, { 150, -100 }, { 250, 0 }, { 350, 200 }, { 450, 100 }, { 550, -200 }, { 650, 300 }, { 750, 50 }, { 850, 420 }, { 950, 480 } } };
+            for (const Rider& rider : kPeople)
+                out.FallsInTen += RideDown(course, surface, rider).Fell() ? 1 : 0;
+        }
         return out;
     }
 

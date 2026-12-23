@@ -420,9 +420,8 @@ namespace Kestrel::FunRuns
 
     namespace
     {
-        bool LiftRuns(const Scene& scene, const Construction::Record& run)
+        bool LiftRuns(const Scene& scene, const Construction::Record& run, TArray<LiftWay>& ways)
         {
-            TArray<LiftWay> ways;
             LiftWaysOf(scene, run, ways);
             const auto* lifts = Lifts::Find(scene);
             return lifts && std::ranges::any_of(ways, [&](const LiftWay& way)
@@ -489,28 +488,63 @@ namespace Kestrel::FunRuns
             const auto snowy = rows.Column<u32>("Snow"), warning = rows.Column<u32>("Warning"), walk = rows.Column<u32>("WalkMinutes");
             const auto lift = rows.Column<u32>("Lift");
             const auto hire = rows.Column<i64>("HirePrice");
+            TArray<LiftWay> liftWays;
+            for (i32 i = site->RunRatings.Num() - 1; i >= 0; --i)
+            {
+                const u64 id = site->RunRatings[i].Id;
+                if (std::ranges::none_of(runs, [&](const Construction::Record* one)
+                                         { return one->Id == id; }))
+                    site->RunRatings.RemoveAtSwap(i);
+            }
             for (i32 i = 0; i < runs.Num(); ++i)
             {
                 const auto& run = *runs[i];
                 const RunState* state = guests ? StateOf(*guests, run.Id) : nullptr;
                 const Snow snow = SnowOn(scene, LineOf(run.Run));
                 const auto kind = KindOf(scene, run);
-                const Assessment ordinary = Assess(CourseOf(run.Run, snow, state), snow.Bed, kind ? kind->MaxSlopePermille : 1'000);
+                const i32 maxSlope = kind ? kind->MaxSlopePermille : 1'000;
+                CanonicalHasher ratingHash;
+                ratingHash.WriteU64(run.BuiltAt);
+                ratingHash.WriteI32(snow.Bed.Friction);
+                ratingHash.WriteI32(snow.Bed.Grip);
+                ratingHash.WriteU32(snow.Bed.Bare ? 1u : 0u);
+                ratingHash.WriteI32(snow.WaterMm);
+                ratingHash.WriteI32(maxSlope);
+                if (state)
+                {
+                    const u32 pieces = std::min(static_cast<u32>(run.Run.Pieces.Num()), kMaxPieces);
+                    for (u32 p = 0; p < pieces; ++p)
+                        ratingHash.WriteU32(state->Wear[p]);
+                }
+                const u64 ratingKey = ratingHash.Finish();
+                auto cached = std::ranges::find(site->RunRatings, run.Id, &Construction::RunRatingCache::Id);
+                if (cached == site->RunRatings.end() || cached->Key != ratingKey)
+                {
+                    const Assessment ordinary = Assess(CourseOf(run.Run, snow, state), snow.Bed, maxSlope, false);
+                    const Construction::RunRatingCache entry{ run.Id, ratingKey, ordinary.Worst, static_cast<u32>(ordinary.Ordinary.Fun) };
+                    if (cached == site->RunRatings.end())
+                    {
+                        site->RunRatings.Add(entry);
+                        cached = site->RunRatings.end() - 1;
+                    }
+                    else
+                        *cached = entry;
+                }
                 ids[i] = run.Id;
                 riders[i] = state ? state->Riders : 0;
                 rides[i] = state ? state->Rides : 0;
                 again[i] = state ? state->Again : 0;
                 falls[i] = state ? state->Falls : 0;
                 top[i] = state ? state->TopSpeed : 0;
-                fun[i] = state && state->Rides > 0 ? static_cast<u32>(state->FunSum / state->Rides) : static_cast<u32>(ordinary.Ordinary.Fun);
+                fun[i] = state && state->Rides > 0 ? static_cast<u32>(state->FunSum / state->Rides) : cached->Fun;
                 onIt[i] = there[i];
                 wear[i] = state ? *std::ranges::max_element(state->Wear) : 0;
                 wall[i] = static_cast<u32>(WallFromSnow(snow.WaterMm));
                 snowy[i] = snow.Bed.Bare ? 0 : 1;
-                warning[i] = static_cast<u32>(ordinary.Worst);
+                warning[i] = static_cast<u32>(cached->Worst);
                 const auto way = WalkFromArrival(scene, FootOf(run));
                 walk[i] = way ? *way / 60 + 1 : 0;
-                lift[i] = LiftRuns(scene, run) ? 1 : 0;
+                lift[i] = LiftRuns(scene, run, liftWays) ? 1 : 0;
                 hire[i] = kind ? kind->HirePrice : 0;
             }
             site->PublishedRuns = now;

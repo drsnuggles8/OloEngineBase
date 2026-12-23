@@ -28,6 +28,16 @@ namespace Kestrel::Construction
         glm::vec3 Rebased{ 0.0f };
     };
 
+    // Cached view rating for one fun run (FunRuns::Publish): recomputed only when its
+    // geometry, snow, wear or content slope limit changes.
+    struct RunRatingCache
+    {
+        u64 Id = 0;
+        u64 Key = 0;
+        FunRuns::Warning Worst = FunRuns::Warning::None;
+        u32 Fun = 0;
+    };
+
     enum class Lifecycle : u8
     {
         Red,
@@ -319,6 +329,8 @@ namespace Kestrel
         // What the toboggan runs' view was published for (FunRuns::Publish).
         OLO_SERIALIZE(Skip)
         u64 PublishedRuns = ~0ull;
+        OLO_SERIALIZE(Skip)
+        OloEngine::TArray<Construction::RunRatingCache> RunRatings;
         OLO_SERIALIZE(Skip)
         u64 ProjectedRevision = ~0ull;
         OLO_SERIALIZE(Skip)

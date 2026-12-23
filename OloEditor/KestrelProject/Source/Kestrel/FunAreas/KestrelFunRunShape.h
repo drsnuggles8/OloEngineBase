@@ -194,9 +194,9 @@ namespace Kestrel::FunRuns
 
     struct Assessment
     {
-        OloEngine::TArray<Pace> Paces;  // per step
-        OloEngine::TArray<i32> Speeds;  // cm/s of an ordinary rider
-        Warning Worst = Warning::None;  // and where
+        OloEngine::TArray<Pace> Paces; // per step
+        OloEngine::TArray<i32> Speeds; // cm/s of an ordinary rider
+        Warning Worst = Warning::None; // and where
         i32 WorstStep = -1;
         Ride Ordinary;
         i32 LengthCm = 0;
@@ -212,7 +212,7 @@ namespace Kestrel::FunRuns
             return Worst < Warning::TooFast && FallsInTen <= 1;
         }
     };
-    [[nodiscard]] Assessment Assess(const Course& course, const Surface& surface, i32 maxSlopePermille);
+    [[nodiscard]] Assessment Assess(const Course& course, const Surface& surface, i32 maxSlopePermille, bool withFalls = true);
 
     // Why nobody can ride the line at all, or empty. `step` receives the place.
     [[nodiscard]] std::string_view Unrideable(std::span<const Step> line, i32& step);
