@@ -3,6 +3,7 @@
 #include "OloEngine/Core/Environment.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Scripting/C#/ScriptEngine.h"
+#include "TestPaths.h"
 #include <gtest/gtest.h>
 #include <filesystem>
 

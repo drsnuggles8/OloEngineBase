@@ -294,6 +294,7 @@ The check passes for a correct implementation and for a broken one, so measure t
 | [procedural-generator-golden-coupling.md](procedural-generator-golden-coupling.md) | A red that recurs every run gets normalised and blinds the suite. |
 | [rhi-abstraction-boundary.md](rhi-abstraction-boundary.md) | A `glXxx(` grep is wrong three different ways. |
 | [volumetric-cloud-debugging.md](volumetric-cloud-debugging.md) | Capture targets show the editor camera, include-only shader edits do not hot-reload. |
+| [a-quiet-process-is-not-a-hung-one.md](a-quiet-process-is-not-a-hung-one.md) | A log that stopped for 13 minutes was a 4 KB stdout buffer, and a capture that stopped for 14 fits a minimized window; both were filed as Vulkan stalls. |
 | [timed-wait-test-assertions.md](timed-wait-test-assertions.md) | `duration_cast<milliseconds>` truncates toward zero. |
 | [shared-temp-dir-test-isolation.md](shared-temp-dir-test-isolation.md) | A CI comment asserted a safety property nobody had measured. |
 | [cross-test-renderer-state.md](cross-test-renderer-state.md) | A visual test passed 10/10 in isolation and drew nothing in the full run. |
@@ -317,6 +318,7 @@ The check passes for a correct implementation and for a broken one, so measure t
 | [self-hosted-ccache-slot-multiplier.md](self-hosted-ccache-slot-multiplier.md) | A cumulative 76.40% hit rate over a cache pinned at its cap averaged the warm era with the thrash. |
 | [cache-entry-version-is-the-path-string.md](cache-entry-version-is-the-path-string.md) | The vcpkg key matched exactly and the entry was still invisible. |
 | [compiler-cache-uncacheable-compiles.md](compiler-cache-uncacheable-compiles.md) | A shader-only change took compile time on a warm cache. |
+| [compiler-cache-uncacheable-compiles.md](compiler-cache-uncacheable-compiles.md) | A new worktree took the engine's objects from the cache and compiled the tests. |
 
 ## 5. Ordering and lifetime
 

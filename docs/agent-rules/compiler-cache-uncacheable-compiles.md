@@ -4,7 +4,7 @@ Print `ccache -s -v` (or the sccache equivalent) after every CI build, and read 
 **uncacheable** and **miss-reason** lines, not the hit rate. A cache directory that is
 present, warm and growing proves nothing about whether the compiles in front of it are
 cacheable at all. Two defects in this repo made every engine object a miss on every run
-while every cache counter looked healthy.
+while every cache counter looked healthy, and a third did the same on one machine.
 
 ## 1. The precompiled header made the compile uncacheable
 
@@ -40,7 +40,27 @@ CI run and on every local reconfigure. Only `BuildInfo.cpp` reads them; it now g
 from a generated header and the timestamp from a per-source definition. Anything that embeds a hash, a date or a counter must
 be scoped to the one file that consumes it.
 
-## 3. The counters are shared, so per-build statistics need a stats log
+**A path that names the worktree is the same defect, seen from another worktree.** Seven such
+definitions on `OloEngine-Tests` cost every test object its direct hit from other worktrees, and the
+139 files that expanded one were compiled again in each
+([measurements](../analysis/build-layers-and-rebuilds-1574.md#what-this-branch-changed), #1574).
+`base_dir` rewrites include paths, never the value of a `-D`. Put the definition on one source file
+that hands the path out through a function, as `OloEngine/tests/TestPaths.cpp` does;
+`olo_refuse_worktree_paths_in_definitions()` in `cmake/CompilerCache.cmake` stops the configure when
+a target of the engine, the editor core or the tests has one.
+
+## 3. A compiler option the cache does not know
+
+ccache refuses a compile whose command line has an option it cannot parse, and a new ccache may
+refuse one that an older version let through. CMake spells C++23 for clang-cl as
+`-clang:-std=c++23`. With ccache 4.14.4 that made 27,359 of 27,647 calls on one machine
+`unsupported_compiler_option`, and the cache held 296 files after a day of full builds. Nothing in
+a build log shows it. `cmake/CompilerCache.cmake` now uses clang-cl's own `-std:c++23preview`, which
+the frontend receives as the same `-std=c++23`, and warns at configure time when the cache refuses a
+probe compiled with that flag. To find the option for another case, run one compile with
+`CCACHE_LOGFILE` set and search the log for `is unsupported`.
+
+## 4. The counters are shared, so per-build statistics need a stats log
 
 `CCACHE_DIR` on this box is deliberately shared by every job (one Unix account, one LRU).
 The counters inside it are shared too. `ccache -z` before a build therefore zeroes a

@@ -36,6 +36,7 @@
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/ModelImporter.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
+#include "TestPaths.h"
 #if OLO_WITH_VULKAN
 #include "Platform/Vulkan/VulkanFrameArena.h"
 #endif

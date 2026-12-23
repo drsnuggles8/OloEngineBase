@@ -19,6 +19,7 @@
 #include "OloEngine/Renderer/SkinProfile.h"
 #include "OloEngine/Serialization/AssetPackFile.h"
 #include "OloEngine/Serialization/FileStream.h"
+#include "TestPaths.h"
 
 #include <algorithm>
 #include <array>

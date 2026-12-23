@@ -57,6 +57,9 @@ add_executable(OloEngine-Tests
 		# docs/agent-rules/shared-temp-dir-test-isolation.md (issue #789).
 		TestTempDir.cpp
 		TestTempDirTest.cpp
+		# The absolute paths of the asset root and the binaries tests launch; the one
+		# file compiled with paths that name this worktree.
+		TestPaths.cpp
 		ScopedFileRestoreTest.cpp
 		FastRandomTest.cpp
 		RefTest.cpp
@@ -1135,6 +1138,9 @@ add_executable(OloEngine-Tests
 		# render-budget throttle transient before returning. Same McpHeadlessHost
 		# infra as McpHeadlessAttachTest.cpp above.
 		Rendering/PropertyTests/McpPerfSettleTest.cpp
+		# #1871: a benchmark capture on a minimized editor stops and names the
+		# window instead of waiting out 120 s per frame wait.
+		Rendering/PropertyTests/McpBenchmarkCaptureParkedTest.cpp
 		Rendering/PropertyTests/AnimationClockThrottleTest.cpp
 		# Simulate mode draws the editor overlay (tilemaps, text, UI) Edit mode draws.
 		Rendering/PropertyTests/EditorOverlayInSimulateTest.cpp
@@ -1291,6 +1297,7 @@ add_executable(OloEngine-Tests
 		# #1533: FoliageLayer::CastShadows round-trips, and an older file casts.
 		SaveGame/FoliageShadowCasterSaveLoadTest.cpp
 		SaveGame/FoliageLodTransitionSaveLoadTest.cpp
+		SaveGame/TerrainMaterialSaveLoadTest.cpp
 		SaveGame/DestructibleComponentSaveLoadSanitizeTest.cpp
 		SaveGame/SaveFileWorldDatabaseTest.cpp
 		# Navigation Tests
@@ -1383,6 +1390,8 @@ add_executable(OloEngine-Tests
 		Scene/AnimalSchedulingCensusTest.cpp
 		Scene/SystemSchedulerTest.cpp
 		Scene/PickVolumesTest.cpp
+		# Destroying one entity must not cost another its live sound or video.
+		Scene/ComponentPoolMoveTest.cpp
 		# Floating-origin / origin-rebasing math (issue #429)
 		Scene/WorldOriginRebaseTest.cpp
 		# Runtime scene load/switch resolution + loading (issue #642)
@@ -1539,6 +1548,11 @@ add_executable(OloEngine-Tests
 		# and captures silently go stale — with HTTP 200 and no clue, because
 		# MarshalRead keeps working. Header-only (MCP/McpEditorLiveness.h).
 		MCP/McpEditorLivenessTest.cpp
+		# What a frame wait does on such a window: give up (#1871) or use its budget.
+		MCP/McpFrameWaitTest.cpp
+		# The camera and viewport a tool borrows come back when its call is
+		# cancelled, and a stale frame never becomes a golden. Real handlers.
+		MCP/McpBorrowedViewTest.cpp
 		# Pure JSON / Mermaid / DOT shaping behind olo_scheduler_graph (#607): the
 		# gameplay SystemScheduler's DERIVED dependency graph, including which
 		# Parallelizable systems may actually overlap (a missing edge is invisible in
@@ -2183,28 +2197,33 @@ target_compile_definitions(OloEngine-Tests PRIVATE SOL_ALL_SAFETIES_ON=1)
 set_property(SOURCE Core/MonoDebuggerPolicyTest.cpp AppLaunchSmokeTest.cpp APPEND PROPERTY
     COMPILE_DEFINITIONS OLO_TEST_HOST_DEBUG=$<IF:$<CONFIG:Debug>,1,0>)
 
-# Functional fixtures resolve the editor asset root from this define so
-# tests don't depend on the binary's working directory. See ADR 0003.
-target_compile_definitions(OloEngine-Tests PRIVATE
-    OLO_TEST_EDITOR_ROOT="${CMAKE_SOURCE_DIR}/OloEditor")
+# The absolute paths tests need, for TestPaths.cpp ALONE. They name this worktree,
+# and a definition on the target is part of every test TU's compiler-cache key: with
+# seven of them there, no test object came from another worktree as a direct hit, and
+# the 139 TUs that used one were compiled again in every worktree (#1574). The root
+# CMakeLists.txt adds the shipped programs' paths and then checks that no target
+# definition names the worktree. $<PATH:CMAKE_PATH,...> keeps a path a valid C
+# string literal on Windows.
+#
+# EDITOR_ROOT: tests don't depend on the binary's working directory (ADR 0003).
+#
+# SELF_EXE: for the one test that has to observe the suite from the outside.
+# GpuGateSwitchTest re-launches OloEngine-Tests with --olo-gl-backend=none /
+# --olo-require-gpu and reads what the child reported, because the GPU gate's "skip
+# vs fail" decision is process-wide and cannot be flipped from inside the process
+# that already parsed its flags.
+#
+# HEADERTOOL_EXE: OloHeaderToolModuleModeTest runs the tool's module mode (issue
+# #1731) on fixture trees and reads what the tool wrote and what it refused, which
+# only a second process can show.
+set_property(SOURCE TestPaths.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+    "OLO_TEST_PATH_EDITOR_ROOT=\"${CMAKE_SOURCE_DIR}/OloEditor\""
+    "OLO_TEST_PATH_SELF_EXE=\"$<PATH:CMAKE_PATH,$<TARGET_FILE:OloEngine-Tests>>\""
+    "OLO_TEST_PATH_HEADERTOOL_EXE=\"$<PATH:CMAKE_PATH,$<TARGET_FILE:OloHeaderTool>>\"")
 
-# The binary's own path, for the one test that has to observe the suite from
-# the outside: GpuGateSwitchTest re-launches OloEngine-Tests with
-# --olo-gl-backend=none / --olo-require-gpu and reads what the child reported,
-# because the GPU gate's "skip vs fail" decision is process-wide and cannot be
-# flipped from inside the process that already parsed its flags.
-target_compile_definitions(OloEngine-Tests PRIVATE
-    OLO_TEST_SELF_EXE="$<TARGET_FILE:OloEngine-Tests>")
-
-# OloHeaderTool's path, for OloHeaderToolModuleModeTest: it runs the tool's module
-# mode (issue #1731) on fixture trees and reads what the tool wrote and what it
-# refused, which only a second process can show. $<PATH:CMAKE_PATH,...> keeps the
-# path a valid C string literal on Windows, as for the app paths in the root
-# CMakeLists.txt. The build edge already exists through OloEngine ->
-# GenerateBindings -> OloHeaderTool; it is stated here because this test needs
-# the BINARY, and must keep getting it if that chain is ever rearranged.
-target_compile_definitions(OloEngine-Tests PRIVATE
-    "OLO_TEST_HEADERTOOL_EXE=\"$<PATH:CMAKE_PATH,$<TARGET_FILE:OloHeaderTool>>\"")
+# The build edge already exists through OloEngine -> GenerateBindings ->
+# OloHeaderTool; it is stated here because OloHeaderToolModuleModeTest needs the
+# BINARY, and must keep getting it if that chain is ever rearranged.
 add_dependencies(OloEngine-Tests OloHeaderTool)
 
 # Fix UTF-8 compilation issue
@@ -2460,6 +2479,17 @@ if(CMAKE_GENERATOR MATCHES "^Visual Studio" AND NOT DEFINED CMAKE_GTEST_DISCOVER
 	set(CMAKE_GTEST_DISCOVER_TESTS_DISCOVERY_MODE PRE_TEST)
 endif()
 
+# Discovery runs after every link of this target, so its cost is part of every test build.
+# CMake asks gtest for a JSON listing, which names all ~2,000 suites whatever the filter is,
+# and its parser reads the whole document again for each value: the three calls below took
+# 35-65 s per link for 1,602 cases, and the binary itself needs about 1 s a call. An empty
+# --gtest_output, after CMake's own, leaves no JSON file and selects its text parser: 4-5 s,
+# the same tests and properties, minus the source line an IDE would jump to (#1574).
+set(OLO_TESTS_DISCOVERY_ARGS "")
+if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.31) # DISCOVERY_EXTRA_ARGS is new in 3.31
+	set(OLO_TESTS_DISCOVERY_ARGS DISCOVERY_EXTRA_ARGS "--gtest_output=")
+endif()
+
 # The mesh-cache, Sandbox registry and heavy filters are disjoint. The suite
 # pass below excludes all three so every case lands in exactly one pass.
 gtest_discover_tests(OloEngine-Tests
@@ -2467,6 +2497,7 @@ gtest_discover_tests(OloEngine-Tests
 	DISCOVERY_TIMEOUT 120
 	TEST_FILTER "${OLO_MESH_CACHE_TESTS}"
 	EXTRA_ARGS ${OLO_TESTS_CTEST_ARGS}
+	${OLO_TESTS_DISCOVERY_ARGS}
 	PROPERTIES RESOURCE_LOCK "olo_mesh_cache" PROCESSORS 2 COST 100
 )
 # The fixtures that load the real Sandbox project and put its tracked
@@ -2480,6 +2511,7 @@ gtest_discover_tests(OloEngine-Tests
 	DISCOVERY_TIMEOUT 120
 	TEST_FILTER "${OLO_SANDBOX_REGISTRY_TESTS}-${OLO_MESH_CACHE_TESTS}:${OLO_HEAVY_TESTS}"
 	EXTRA_ARGS ${OLO_TESTS_CTEST_ARGS}
+	${OLO_TESTS_DISCOVERY_ARGS}
 	PROPERTIES RESOURCE_LOCK "olo_sandbox_registry" PROCESSORS 2 COST 100
 )
 gtest_discover_tests(OloEngine-Tests
@@ -2487,6 +2519,7 @@ gtest_discover_tests(OloEngine-Tests
 	DISCOVERY_TIMEOUT 120
 	TEST_FILTER "${OLO_HEAVY_TESTS}-${OLO_MESH_CACHE_TESTS}"
 	EXTRA_ARGS ${OLO_TESTS_CTEST_ARGS}
+	${OLO_TESTS_DISCOVERY_ARGS}
 	PROPERTIES PROCESSORS 2 COST 100
 )
 # The light majority, one ctest entry per SUITE. Wired the way gtest_discover_tests
