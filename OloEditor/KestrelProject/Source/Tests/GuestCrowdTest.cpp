@@ -16,6 +16,7 @@
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
+#include "Kestrel/Presentation/GuestMotion.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
@@ -27,12 +28,16 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
+#include <format>
 #include <fstream>
 #include <set>
 #include <string>
 #include <tuple>
+#include <vector>
 
 namespace Kestrel::Tests
 {
@@ -44,12 +49,12 @@ namespace Kestrel::Tests
     {
         constexpr f32 kFixedStep = 1.0f / 60.0f;
 
-        // A straight run 100 m down and 100 m along, 30 m wide.
-        GC::ProxyWorld OneRun(u64 run, u64 from, u64 to)
+        // A straight run 100 m down and 100 m along (or `along`), 30 m wide.
+        GC::ProxyWorld OneRun(u64 run, u64 from, u64 to, f32 along = 100.0f)
         {
             GC::ProxyWorld world;
             GC::Path path;
-            for (const glm::vec3 point : { glm::vec3(0.0f, 100.0f, 0.0f), glm::vec3(0.0f, 50.0f, 50.0f), glm::vec3(0.0f, 0.0f, 100.0f) })
+            for (const glm::vec3 point : { glm::vec3(0.0f, 100.0f, 0.0f), glm::vec3(0.0f, 50.0f, 0.5f * along), glm::vec3(0.0f, 0.0f, along) })
             {
                 path.Along.Add(path.Points.IsEmpty() ? 0.0f : path.Along.Last() + glm::distance(path.Points.Last(), point));
                 path.Points.Add(point);
@@ -58,7 +63,7 @@ namespace Kestrel::Tests
             path.Length = path.Along.Last();
             world.Runs.emplace(run, std::move(path));
             world.Nodes.emplace(from, glm::vec3(0.0f, 100.0f, 0.0f));
-            world.Nodes.emplace(to, glm::vec3(0.0f, 0.0f, 100.0f));
+            world.Nodes.emplace(to, glm::vec3(0.0f, 0.0f, along));
             return world;
         }
 
@@ -96,50 +101,504 @@ namespace Kestrel::Tests
         }
     } // namespace
 
-    TEST(GuestCrowd, ASkierFollowsItsRunAndTurnsAcrossItWithTheClipsOfItsAbility)
+    TEST(GuestCrowd, ASkierFollowsItsRunAndTurnsAcrossItWithTheClipOfItsAbilityAndTheGround)
     {
         const GC::ProxyWorld world = OneRun(7, 1, 2);
-        for (const u16 skill : { u16{ 150 }, u16{ 800 } })
+        const GC::ProxyWorld nursery = OneRun(7, 1, 2, 900.0f);
+        struct Row
         {
-            SCOPED_TRACE(skill);
-            const G::Guest guest = Skier(11, skill, 7, 2);
-            const bool plough = skill < 420;
-            std::set<GC::Clip> seen;
+            u16 Skill;
+            GC::Clip Gentle;
+            GC::Clip Steep;
+        };
+        for (const Row row : { Row{ 150, GC::Clip::TurnsBeginner, GC::Clip::TurnsBeginnerSteep }, Row{ 400, GC::Clip::TurnsIntermediate, GC::Clip::TurnsIntermediateSteep },
+                               Row{ 700, GC::Clip::TurnsGood, GC::Clip::TurnsGoodSteep }, Row{ 950, GC::Clip::TurnsExpert, GC::Clip::TurnsExpertSteep } })
+        {
+            SCOPED_TRACE(row.Skill);
+            const G::Guest guest = Skier(11, row.Skill, 7, 2);
+            GC::Proxy gentle;
+            ASSERT_TRUE(GC::MapGuest(guest, nursery, 1'050.0, 0.0f, gentle));
+            EXPECT_EQ(gentle.Pose, row.Gentle);
             f32 lastAlong = -1.0f;
-            for (u32 second = 1'000; second <= 1'100; ++second)
+            std::array<f32, 2> outermost{}; // a quarter into the clip, and three quarters
+            std::array<u32, 2> counted{};
+            u32 turning = 0;
+            for (u32 step = 0; step <= 1'000; ++step)
             {
+                const f64 second = 1'000.0 + 0.1 * step;
                 GC::Proxy proxy;
-                ASSERT_TRUE(GC::MapGuest(guest, world, static_cast<f64>(second), 0.0f, proxy));
+                ASSERT_TRUE(GC::MapGuest(guest, world, second, 0.0f, proxy));
                 EXPECT_LE(OffLine(proxy.Position), 0.9f * 15.0f + 1e-3f) << "inside the run's width";
                 EXPECT_GE(proxy.Position.z, lastAlong) << "always down the run";
                 lastAlong = proxy.Position.z;
                 EXPECT_NEAR(proxy.Position.y, 100.0f - proxy.Position.z, 1e-3f) << "on the snow";
                 EXPECT_TRUE(std::isfinite(proxy.Yaw));
-                EXPECT_LT(proxy.Hold, 0.0f);
-                seen.insert(proxy.Pose);
+                turning += proxy.Pose == row.Steep;
+                if (proxy.Pose != row.Steep)
+                    EXPECT_TRUE(proxy.Pose == GC::Clip::Straight || proxy.Pose == GC::Clip::JoinSteep) << "before its first turn and after its last";
+                ASSERT_GE(proxy.Hold, 0.0f);
+                ASSERT_LT(proxy.Hold, 1.0f);
+                // The skis lie on the slope: the way it travels has no part in the normal.
+                EXPECT_NEAR(glm::dot(proxy.Ground, glm::normalize(glm::vec3(0.0f, -1.0f, 1.0f))), 0.0f, 1e-4f);
+                // The clip's own words: a quarter into it the skier is furthest towards +X.
+                for (u32 side = 0; side < 2; ++side)
+                {
+                    if (proxy.Pose == row.Steep && std::abs(proxy.Hold - (side ? 0.75f : 0.25f)) < 0.05f)
+                    {
+                        outermost[side] += proxy.Position.x;
+                        ++counted[side];
+                    }
+                }
             }
             EXPECT_NEAR(lastAlong, 100.0f, 1e-3f) << "at the run's end when it wakes";
-            const std::set<GC::Clip> allowed = plough ? std::set{ GC::Clip::Snowplough, GC::Clip::SnowploughLeft, GC::Clip::SnowploughRight }
-                                                      : std::set{ GC::Clip::Straight, GC::Clip::ParallelLeft, GC::Clip::ParallelRight };
-            for (const GC::Clip clip : seen)
-                EXPECT_TRUE(allowed.contains(clip)) << static_cast<u32>(clip);
-            EXPECT_TRUE(seen.contains(plough ? GC::Clip::SnowploughLeft : GC::Clip::ParallelLeft)) << "it turns one way";
-            EXPECT_TRUE(seen.contains(plough ? GC::Clip::SnowploughRight : GC::Clip::ParallelRight)) << "and the other";
+            EXPECT_GT(turning, 700u) << "most of the way it turns";
+            ASSERT_GT(counted[0], 0u);
+            ASSERT_GT(counted[1], 0u);
+            const f32 swing = 0.5f * (outermost[0] / static_cast<f32>(counted[0]) - outermost[1] / static_cast<f32>(counted[1]));
+            const f32 width = GuestMotion::Active().Sets[0].TurnsOf(row.Skill, 1.0f).Width;
+            EXPECT_GT(swing, 0.75f * width) << "it leans into the turn it is in";
+            EXPECT_LT(swing, 1.1f * width);
         }
+    }
+
+    // What the game knows of the bodies, their clips and the lines of their turns comes from
+    // the project's files, which the clip generator writes.
+    TEST(GuestCrowd, TheMovementSetsAreTheProjectsOwn)
+    {
+        const auto& motion = GuestMotion::Active();
+        ASSERT_EQ(motion.Sets.size(), 1u);
+        ASSERT_EQ(motion.Bodies.size(), 3u);
+        EXPECT_EQ(motion.Bodies[motion.LiftAttendant].Name, "Slate");
+        std::set<GC::Clip> found;
+        for (const f32 grade : { 0.1f, 0.5f })
+        {
+            for (const u32 skill : { 0u, 400u, 700u, 1'000u })
+            {
+                const auto& turns = motion.Sets[0].TurnsOf(skill, grade);
+                EXPECT_EQ(turns.Steep, grade > 0.3f);
+                EXPECT_EQ(motion.Sets[0].Clips[static_cast<u32>(turns.Pose)].ends_with("Steep"), turns.Steep);
+                found.insert(turns.Pose);
+            }
+        }
+        EXPECT_EQ(found.size(), 8u) << "every ability has its own on either ground";
+        EXPECT_EQ(motion.Sets[0].TurnsOf(249, 0.1f).Ability, 0u);
+        EXPECT_EQ(motion.Sets[0].TurnsOf(250, 0.1f).Ability, 1u);
+        EXPECT_EQ(motion.Sets[0].TurnsOf(600, 0.1f, 1.6f).Pose, GC::Clip::TurnsExpertSteep) << "where nothing wider fits";
+        EXPECT_EQ(motion.Sets[0].TurnsOf(100, 0.1f, 1.6f).Pose, GC::Clip::TurnsBeginner) << "who plants no pole";
+    }
+
+    // The owner's decision on #1748: a second set, with a sideways stance, needs files and
+    // no new build. Written here as another game folder would have them.
+    TEST(GuestCrowd, ASecondSetOfMovementsNeedsFilesAndNoNewBuild)
+    {
+        const auto assets = FreshTempDir("movement-sets");
+        const auto write = [&](const char* path, const nlohmann::json& document)
+        {
+            std::filesystem::create_directories((assets / path).parent_path());
+            std::ofstream(assets / path) << document.dump();
+        };
+        std::ifstream input(ProjectDirectory() / "Assets/Models/Skier/Movement.json");
+        const auto skis = nlohmann::json::parse(input);
+        auto board = skis;
+        board["name"] = "Snowboard";
+        board["fromYear"] = 1986;
+        board["share"] = 0.5;
+        board["bodies"] = nlohmann::json::array({ { { "name", "Rider" }, { "model", "Models/Board/RiderLOD0.gltf" } } });
+        board["clips"] = { { "Queue", "StandOneFootOut" } };
+        board.erase("liftAttendant");
+        for (auto& row : board["turns"])
+            row["width"] = 6.0;
+        write("Models/Skier/Movement.json", skis);
+        write("Models/Board/Movement.json", board);
+        write("Models/GuestMovement.json", { { "sets", { "Models/Skier/Movement.json", "Models/Board/Movement.json" } } });
+
+        std::string reason;
+        const auto library = GuestMotion::Load(assets, reason);
+        ASSERT_TRUE(library) << reason;
+        ASSERT_EQ(library->Bodies.size(), 4u);
+        EXPECT_EQ(library->Bodies[3].Model, "Models/Board/RiderLOD0.gltf");
+        EXPECT_EQ(library->Sets[1].Clips[static_cast<u32>(GC::Clip::Queue)], "StandOneFootOut");
+        EXPECT_EQ(library->Sets[1].Clips[static_cast<u32>(GC::Clip::Wait)], "Wait");
+
+        GC::ProxyWorld world = OneRun(7, 1, 2, 900.0f);
+        world.Motion = &*library;
+        std::array<f32, 2> widest{};
+        std::array<u32, 2> people{};
+        for (u64 serial = 1; serial <= 300; ++serial)
+        {
+            G::Guest guest = Skier(serial, 700, 7, 2);
+            guest.Lateral = 0;
+            GC::Proxy before, after;
+            world.Year = 1985;
+            ASSERT_TRUE(GC::MapGuest(guest, world, 1'050.0, 0.0f, before));
+            EXPECT_LT(before.Body, 3) << "nobody rides a board yet";
+            world.Year = 1986;
+            ASSERT_TRUE(GC::MapGuest(guest, world, 1'050.0, 0.0f, after));
+            const bool rides = after.Body == 3;
+            ++people[rides];
+            if (!rides)
+                EXPECT_EQ(after.Body, before.Body) << "who still skis looks the same";
+            for (f64 now = 1'040.0; now < 1'060.0; now += 0.25)
+            {
+                ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, after));
+                widest[rides] = std::max(widest[rides], OffLine(after.Position));
+            }
+        }
+        EXPECT_NEAR(people[1], 100.0f, 30.0f) << "half as many as there are skiers";
+        EXPECT_LT(widest[0], 4.5f);
+        EXPECT_GT(widest[1], 5.0f) << "they ride the lines their own clips were made for";
+
+        // What cannot be used is refused with its reason, never half read.
+        const auto refused = [&](const char* key, const nlohmann::json& value)
+        {
+            auto broken = board;
+            broken[key] = value;
+            write("Models/Board/Movement.json", broken);
+            reason.clear();
+            EXPECT_FALSE(GuestMotion::Load(assets, reason)) << key;
+            EXPECT_NE(reason.find("Models/Board/Movement.json"), std::string::npos) << reason;
+        };
+        refused("bodies", nlohmann::json::array());
+        refused("share", -1.0);
+        refused("turns", nlohmann::json::array());
+        refused("clips", { { "Queu", "StandOneFootOut" } });
+        refused("clips", { { "FallSpin", "FallForward" }, { "FallForward", "Fall" } });
+        refused("fromSkill", { 0, 500, 250, 820 });
+        std::filesystem::remove(assets / "Models/Board/Movement.json");
+        EXPECT_FALSE(GuestMotion::Load(assets, reason));
+    }
+
+    namespace
+    {
+        bool IsFall(GC::Clip clip)
+        {
+            using enum GC::Clip;
+            return std::ranges::contains(std::array{ Fall, FallBack, FallForward, FallSlide, FallSpin, FallTumble, FallLoseSki }, clip);
+        }
+
+        // The project's movements, but every fall with its own clip.
+        GuestMotion::Library EveryFall()
+        {
+            GuestMotion::Library library = GuestMotion::Active();
+            for (u32 clip = 0; clip < GC::kClipCount; ++clip)
+            {
+                if (IsFall(static_cast<GC::Clip>(clip)))
+                    library.Sets[0].Clips[clip] = GuestMotion::ClipNames()[clip];
+            }
+            return library;
+        }
+
+        // What the skier looks like where two clips meet, by the names of the poses they
+        // share (Assets/Models/Skier/README.md; test_skier.py compares the poses). Nothing
+        // where the clip is between two of them.
+        std::string Meets(const GC::Proxy& proxy, f32 close = 0.04f)
+        {
+            using enum GC::Clip;
+            const auto isAt = [&](f32 at)
+            { return std::abs(proxy.Hold - at) < close; };
+            const auto pose = static_cast<u32>(proxy.Pose);
+            const auto turning = [](u32 row)
+            { return "turning " + std::to_string(row); };
+            if (pose >= static_cast<u32>(TurnsBeginner) && pose <= static_cast<u32>(TurnsExpertSteep))
+                return isAt(GuestMotion::kTurnJoint) ? turning(pose - static_cast<u32>(TurnsBeginner)) : "";
+            switch (proxy.Pose)
+            {
+                case Queue:
+                    return "standing";
+                case SetOff:
+                    return isAt(0.0f) ? "standing" : isAt(1.0f) ? "straight"
+                                                                : "";
+                case Straight:
+                    return isAt(0.0f) || isAt(1.0f) ? "straight" : "";
+                case JoinGentle:
+                case JoinSteep:
+                    for (u32 eighth = 0; eighth <= 8; ++eighth)
+                    {
+                        if (isAt(static_cast<f32>(eighth) / 8.0f))
+                            return eighth == 0 ? "ploughing" : eighth % 2 ? turning(eighth / 2 + (proxy.Pose == JoinSteep ? 4 : 0))
+                                                                          : "straight";
+                    }
+                    return "";
+                case Fall:
+                case FallForward:
+                case FallSlide:
+                case FallSpin:
+                case FallTumble:
+                case FallLoseSki:
+                    return isAt(0.0f) ? "straight" : "";
+                case FallBack:
+                    return isAt(0.0f) ? "ploughing" : "";
+                default:
+                    return "";
+            }
+        }
+    } // namespace
+
+    // The crowd blends no two clips, so every change of clip on a run is in a pose both
+    // have: setting off, the first turn, the last, stopping, and above all a fall, which
+    // used to begin wherever in a turn the skier happened to be.
+    TEST(GuestCrowd, NoPoseJumpsOnARunFromSettingOffToStoppingOrFalling)
+    {
+        constexpr f64 frame = 1.0 / 60.0;
+        const GuestMotion::Library every = EveryFall();
+        std::set<GC::Clip> seen;
+        for (const f32 along : { 60.0f, 300.0f, 1'200.0f })
+        {
+            for (const f32 length : { 1.0f, 5.0f })
+            {
+                GC::ProxyWorld world = OneRun(7, 1, 2, along * length);
+                world.Motion = &every;
+                world.Runs.at(7).From = 1;
+                world.Runs.at(7).To = 2;
+                world.TickSeconds = 60.0;
+                for (u64 serial = 1; serial <= 24; ++serial)
+                {
+                    G::Guest guest = Skier(serial, static_cast<u16>(40 * serial), 7, 2);
+                    guest.Since = 1'020;
+                    guest.WakeAt = guest.Since + static_cast<u64>(world.Runs.at(7).Length / (2.0f + 0.35f * static_cast<f32>(serial))) + 10;
+                    for (const u8 injured : { u8{ 0 }, u8{ 1 } })
+                    {
+                        guest.Day.Injured = injured;
+                        SCOPED_TRACE(std::format("{} m, guest {}{}", along * length, serial, injured ? ", falls" : ""));
+                        GC::Proxy last;
+                        ASSERT_TRUE(GC::MapGuest(guest, world, 1'020.0, 0.0f, last));
+                        for (f64 now = 1'020.0 + frame; now <= static_cast<f64>(guest.WakeAt); now += frame)
+                        {
+                            GC::Proxy proxy;
+                            ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy));
+                            seen.insert(proxy.Pose);
+                            ASSERT_LT(glm::distance(proxy.Position, last.Position), 0.35f) << now;
+                            if (proxy.Pose != last.Pose)
+                            {
+                                ASSERT_FALSE(Meets(proxy).empty()) << now << " s: clip " << static_cast<u32>(proxy.Pose) << " begins at " << proxy.Hold;
+                                ASSERT_EQ(Meets(proxy), Meets(last)) << now << " s: clip " << static_cast<u32>(last.Pose) << " at " << last.Hold << " to clip "
+                                                                     << static_cast<u32>(proxy.Pose) << " at " << proxy.Hold;
+                            }
+                            else if (proxy.Pose != GC::Clip::Queue)
+                                ASSERT_LT(std::abs(std::remainder(proxy.Hold - last.Hold, 1.0f)), 0.05f) << now << " s: clip " << static_cast<u32>(proxy.Pose);
+                            last = proxy;
+                        }
+                    }
+                }
+            }
+        }
+        for (const auto clip : { GC::Clip::SetOff, GC::Clip::Straight, GC::Clip::JoinGentle, GC::Clip::JoinSteep, GC::Clip::Fall, GC::Clip::FallBack, GC::Clip::FallForward,
+                                 GC::Clip::FallSpin, GC::Clip::FallTumble, GC::Clip::FallLoseSki,
+                                 GC::Clip::TurnsExpert, GC::Clip::TurnsExpertSteep })
+            EXPECT_TRUE(seen.contains(clip)) << "control: clip " << static_cast<u32>(clip) << " was played";
+    }
+
+    // The planted pole's point stays in the snow while the skier goes past it: on the line
+    // the game puts them on, sideways and turned as they are, not only in the clip.
+    TEST(GuestCrowd, APlantedPoleStandsStillWhileTheSkierPassesIt)
+    {
+        std::ifstream input(ProjectDirectory() / "Assets/Models/Skier/PreviewSamples.json");
+        const auto plants = nlohmann::json::parse(input).at("plants");
+        ASSERT_EQ(plants.size(), 4u);
+        GC::BodyClips clips;
+        clips.Index.fill(0);
+        clips.Duration.fill(1.0f);
+        const auto& names = GuestMotion::Active().Sets[0].Clips;
+        u32 planted = 0;
+        struct Place
+        {
+            f32 Along;
+            f32 HalfWidth;
+        };
+        // The last ones are as narrow as a run may be built, where their usual turns do not fit.
+        for (const auto [along, halfWidth] : { Place{ 100.0f, 15.0f }, Place{ 200.0f, 15.0f }, Place{ 500.0f, 15.0f }, Place{ 100.0f, 2.0f }, Place{ 500.0f, 2.0f } })
+        {
+            GC::ProxyWorld world = OneRun(7, 1, 2, along);
+            for (auto& half : world.Runs.at(7).HalfWidth)
+                half = halfWidth;
+            world.Runs.at(7).Narrowest = halfWidth;
+            for (const u16 skill : { u16{ 600 }, u16{ 950 } })
+            {
+                for (const u64 serial : { 78u, 79u, 80u, 81u })
+                {
+                    SCOPED_TRACE(std::format("{} m, {} m to either side, skill {}, guest {}", along, halfWidth, skill, serial));
+                    G::Guest guest = Skier(serial, skill, 7, 2);
+                    std::vector<glm::vec3> points; // of the plant it passes
+                    // The first and the last turn swing in and out, so their line is not the
+                    // clip's: each plant is judged when the next one comes.
+                    u32 number = 0;
+                    f32 slides = 0.0f;
+                    const auto finish = [&]
+                    {
+                        if (points.size() > 2)
+                        {
+                            if (number > 1)
+                            {
+                                EXPECT_LT(slides, 0.06f) << "plant " << number;
+                                ++planted;
+                            }
+                            ++number;
+                            slides = 0.0f;
+                            for (const auto& point : points)
+                                slides = std::max(slides, glm::distance(point, points.front()));
+                        }
+                        points.clear();
+                    };
+                    for (f64 now = 1'000.0; now < 1'090.0; now += 1.0 / 240.0)
+                    {
+                        GC::Proxy proxy;
+                        ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy));
+                        const auto plant = std::find_if(plants.begin(), plants.end(), [&](const auto& row)
+                                                        { return row.at("clip").template get<std::string>() == names[static_cast<u32>(proxy.Pose)]; });
+                        if (plant == plants.end())
+                            continue;
+                        const auto& samples = plant->at("points"); // phase, x, z
+                        const f32 begins = samples.front()[0].template get<f32>();
+                        const f32 ends = samples.back()[0].template get<f32>();
+                        if (proxy.Hold < begins || proxy.Hold > ends)
+                        {
+                            finish();
+                            continue;
+                        }
+                        const f32 at = (proxy.Hold - begins) / (ends - begins) * static_cast<f32>(samples.size() - 1);
+                        const auto k = std::min(static_cast<sizet>(at), samples.size() - 2);
+                        const auto between = [&](sizet axis)
+                        { return glm::mix(samples[k][axis].template get<f32>(), samples[k + 1][axis].template get<f32>(), at - static_cast<f32>(k)); };
+                        points.emplace_back(GC::ToMember(proxy, 1, glm::vec3(0.0f), clips, nullptr).Transform * glm::vec4(between(1), 0.0f, between(2), 1.0f));
+                    }
+                }
+            }
+        }
+        EXPECT_GT(planted, 40u) << "control: poles were planted";
+    }
+
+    // The same on a run too short for a turn, whichever of its ends the skier stands at, and
+    // whoever falls slides the way the skis point, seen from above, on the steepest ground too.
+    TEST(GuestCrowd, AFallBeginsInTheRightPoseOnAShortRunAndSlidesTheWayTheSkisPoint)
+    {
+        u32 shortFalls = 0;
+        for (const bool through : { false, true })
+        {
+            GC::ProxyWorld world = OneRun(7, 1, 2, 30.0f);
+            for (auto& point : world.Runs.at(7).Points)
+                point.y *= 0.03f;
+            auto& run = world.Runs.at(7);
+            for (i32 i = 1; i < run.Points.Num(); ++i)
+                run.Along[i] = run.Along[i - 1] + glm::distance(run.Points[i - 1], run.Points[i]);
+            run.Length = run.Along.Last();
+            run.From = 1;
+            run.To = 2;
+            world.TickSeconds = 60.0;
+            world.Watching = true;
+            const GC::Passage passage{ through ? LookAhead::Came::Run : LookAhead::Came::Lift, nullptr };
+            for (u64 serial = 1; serial <= 40; ++serial)
+            {
+                G::Guest guest = Skier(serial, 600, 7, 2);
+                guest.WakeAt = guest.Since + 4 + serial % 5;
+                guest.Day.Injured = 1;
+                GC::Proxy last;
+                ASSERT_TRUE(GC::MapGuest(guest, world, 1'000.0, 0.0f, last, passage));
+                for (f64 now = 1'000.0; now <= static_cast<f64>(guest.WakeAt); now += 1.0 / 120.0)
+                {
+                    GC::Proxy proxy;
+                    ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy, passage));
+                    if (proxy.Pose != last.Pose)
+                    {
+                        EXPECT_EQ(Meets(proxy, 0.05f), Meets(last, 0.05f)) << "guest " << serial << ", clip " << static_cast<u32>(last.Pose) << " at " << last.Hold << " to "
+                                                                           << static_cast<u32>(proxy.Pose) << " at " << proxy.Hold;
+                        shortFalls += last.Pose == GC::Clip::Straight && IsFall(proxy.Pose);
+                    }
+                    last = proxy;
+                }
+            }
+        }
+        EXPECT_GT(shortFalls, 5u) << "control: some fell without a turn before";
+
+        const GC::ProxyWorld steep = OneRun(7, 1, 2);
+        u32 slides = 0;
+        for (u64 serial = 10; serial < 30; ++serial)
+        {
+            G::Guest guest = Skier(serial, 600, 7, 2);
+            guest.WakeAt = guest.Since + 20;
+            guest.Day.Injured = 1;
+            guest.Lateral = 0;
+            GC::Proxy last;
+            ASSERT_TRUE(GC::MapGuest(guest, steep, 1'000.0, 0.0f, last));
+            for (f64 now = 1'000.0; now < 1'020.0; now += 0.05)
+            {
+                GC::Proxy proxy;
+                ASSERT_TRUE(GC::MapGuest(guest, steep, now, 0.0f, proxy));
+                const glm::vec3 way = proxy.Position - last.Position;
+                if (IsFall(last.Pose) && glm::length(way) > 0.05f)
+                {
+                    EXPECT_NEAR(std::atan2(way.x, way.z), proxy.Yaw, 0.02f) << "guest " << serial;
+                    ++slides;
+                }
+                last = proxy;
+            }
+        }
+        EXPECT_GT(slides, 100u);
+    }
+
+    // Who comes to a queue does not begin in the middle of something, and a lift that stops
+    // meanwhile holds what they do like everything else about it.
+    TEST(GuestCrowd, AStoppedLiftStartsNobodyInTheMiddleOfSomething)
+    {
+        Lifts::Machine machine;
+        machine.Aerial = true;
+        machine.CarrierCapacity = 1;
+        machine.RopeSpeedMm = 2'200;
+        machine.IntervalMs = 60'000;
+        GC::ProxyWorld world;
+        world.TickSeconds = 60.0;
+        GC::Line lift;
+        lift.Top = { 0.0f, 20.0f, 100.0f };
+        lift.Queue = LiftBoarding::PlanValley(machine, 1.2f);
+        world.Lifts.emplace(9, lift);
+        auto& line = world.Cableways.Lines[50];
+        line.Lift = 9;
+        line.Machine = machine;
+        line.Bottom = lift.Queue;
+        line.Foreseen = true;
+        world.Cableways.Records.emplace(9, 50);
+        constexpr f64 came = 32'400.0;
+        constexpr f64 stops = came + 1.0;
+        u32 would = 0;
+        for (u64 serial = 1; serial <= 200; ++serial)
+        {
+            const u64 id = Lifts::kGuestRiderBit | serial;
+            world.Riders.Reset();
+            world.Riders.Add({ id, 9, 12, 0, 0.0f, false, 12 }); // in an outer file: nobody to talk to
+            G::Guest guest;
+            guest.Id = id;
+            guest.Act = G::Activity::WithLift;
+            guest.Where = 9;
+            guest.Since = static_cast<u64>(came);
+            for (f64 now = stops; now < stops + 6.0; now += 0.5)
+            {
+                line.RiderTime = stops;
+                GC::Proxy proxy;
+                ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy));
+                EXPECT_TRUE(proxy.Pose == GC::Clip::Queue || proxy.Hold < 0.17f || (proxy.Hold >= 0.5f && proxy.Hold < 0.67f)) << "guest " << serial << " at " << now;
+            }
+            guest.Since -= 600;
+            GC::Proxy proxy;
+            ASSERT_TRUE(GC::MapGuest(guest, world, stops, 0.0f, proxy));
+            would += proxy.Pose != GC::Clip::Queue && std::fmod(proxy.Hold, 0.5f) > 0.2f;
+        }
+        EXPECT_GT(would, 5u) << "control: who has stood there for long is in the middle of something";
     }
 
     TEST(GuestCrowd, AnInjuredSkierFallsPartWayDownAndStaysDown)
     {
-        const GC::ProxyWorld world = OneRun(7, 1, 2);
+        // All the falls there are, whichever of them the project's file plays for others.
+        const GuestMotion::Library every = EveryFall();
+        GC::ProxyWorld world = OneRun(7, 1, 2);
+        world.Motion = &every;
         G::Guest guest = Skier(12, 500, 7, 2);
         guest.Day.Injured = 1;
         GC::Proxy start, down, end;
         ASSERT_TRUE(GC::MapGuest(guest, world, 1'000.0, 0.0f, start));
-        EXPECT_NE(start.Pose, GC::Clip::Fall) << "it sets off skiing";
+        EXPECT_FALSE(IsFall(start.Pose)) << "it sets off skiing";
         ASSERT_TRUE(GC::MapGuest(guest, world, 1'095.0, 0.0f, down));
         ASSERT_TRUE(GC::MapGuest(guest, world, 1'100.0, 0.0f, end));
-        EXPECT_EQ(down.Pose, GC::Clip::Fall);
-        EXPECT_EQ(end.Pose, GC::Clip::Fall);
+        EXPECT_TRUE(IsFall(down.Pose));
+        EXPECT_EQ(end.Pose, down.Pose);
         EXPECT_GE(end.Hold, 0.0f) << "a held pose, not a looping fall";
         EXPECT_TRUE(Same(down.Position, end.Position)) << "it lies where it fell";
         EXPECT_GT(end.Position.z, 25.0f);
@@ -147,7 +606,157 @@ namespace Kestrel::Tests
 
         guest.Day.Injured = 0;
         ASSERT_TRUE(GC::MapGuest(guest, world, 1'095.0, 0.0f, down));
-        EXPECT_NE(down.Pose, GC::Clip::Fall) << "control: uninjured, it skis on";
+        EXPECT_FALSE(IsFall(down.Pose)) << "control: uninjured, it skis on";
+
+        // It goes down, it is not down at once; a beginner sits down backwards, and the
+        // others do not all fall alike.
+        guest.Day.Injured = 1;
+        std::set<GC::Clip> seen;
+        for (u64 serial = 12; serial < 60; ++serial)
+        {
+            guest = Skier(serial, serial % 6 ? 500 : 100, 7, 2);
+            // From 36 on fast enough to leave a ski behind, and not to go over the front.
+            const bool faster = serial >= 36;
+            guest.WakeAt = guest.Since + (faster ? 30 : 100);
+            guest.Day.Injured = 1;
+            SCOPED_TRACE(serial);
+            f32 before = -1.0f;
+            f32 widest = 0.0f;
+            for (u32 step = 0; step <= 2'000; ++step)
+            {
+                GC::Proxy proxy;
+                ASSERT_TRUE(GC::MapGuest(guest, world, 1'000.0 + 0.05 * step, 0.0f, proxy));
+                if (!IsFall(proxy.Pose))
+                    continue;
+                seen.insert(proxy.Pose);
+                EXPECT_EQ(proxy.Pose == GC::Clip::FallBack, guest.Skill == 100);
+                EXPECT_TRUE(faster || proxy.Pose != GC::Clip::FallLoseSki) << "the ski would slide back up the hill";
+                if (before < 0.0f)
+                {
+                    EXPECT_LT(proxy.Hold, 0.1f) << "from the beginning";
+                }
+                else
+                {
+                    widest = std::max(widest, proxy.Hold - before);
+                }
+                before = proxy.Hold;
+            }
+            EXPECT_GT(before, 0.99f) << "and it stays down";
+            EXPECT_LT(widest, 0.07f);
+        }
+        EXPECT_EQ(seen, (std::set{ GC::Clip::Fall, GC::Clip::FallBack, GC::Clip::FallSlide, GC::Clip::FallSpin, GC::Clip::FallLoseSki })) << "too slow to go over the front";
+
+        // On a run of a few seconds it falls early enough to be down before the end, when the
+        // patrol has it back on its feet.
+        for (const u16 skill : { u16{ 100 }, u16{ 500 } })
+        {
+            for (u64 serial = 1; serial <= 24; ++serial)
+            {
+                guest = Skier(serial, skill, 7, 2);
+                guest.WakeAt = guest.Since + 5;
+                guest.Day.Injured = 1;
+                GC::Proxy last;
+                ASSERT_TRUE(GC::MapGuest(guest, world, static_cast<f64>(guest.WakeAt), 0.0f, last));
+                EXPECT_TRUE(IsFall(last.Pose)) << "guest " << serial << ", skill " << skill;
+                EXPECT_GT(last.Hold, 0.99f) << "guest " << serial << ", skill " << skill << ", clip " << static_cast<u32>(last.Pose);
+            }
+        }
+
+        // Setting off late in a clock tick leaves it half of that, before its first turn even: it
+        // falls as soon as it has set off, from the pose that ends in.
+        for (const f32 along : { 9.0f, 100.0f })
+        {
+            GC::ProxyWorld late = OneRun(7, 1, 2, along);
+            late.Runs.at(7).From = 1;
+            late.Runs.at(7).To = 2;
+            late.TickSeconds = 60.0;
+            for (const u16 skill : { u16{ 100 }, u16{ 500 } })
+            {
+                for (u64 serial = 1; serial <= 24; ++serial)
+                {
+                    SCOPED_TRACE(std::format("{} m, guest {}, skill {}", along, serial, skill));
+                    guest = Skier(serial, skill, 7, 2);
+                    guest.WakeAt = guest.Since + 5;
+                    guest.Day.Injured = 1;
+                    GC::Proxy last;
+                    ASSERT_TRUE(GC::MapGuest(guest, late, 1'000.0, 0.0f, last));
+                    for (f64 now = 1'000.0; now <= static_cast<f64>(guest.WakeAt); now += 1.0 / 240.0)
+                    {
+                        GC::Proxy proxy;
+                        ASSERT_TRUE(GC::MapGuest(guest, late, now, 0.0f, proxy));
+                        if (IsFall(proxy.Pose) && !IsFall(last.Pose))
+                        {
+                            EXPECT_EQ(Meets(proxy), Meets(last)) << "clip " << static_cast<u32>(last.Pose) << " at " << last.Hold;
+                        }
+                        last = proxy;
+                    }
+                    EXPECT_TRUE(IsFall(last.Pose));
+                    EXPECT_GT(last.Hold, 0.98f) << "clip " << static_cast<u32>(last.Pose);
+                }
+            }
+        }
+
+        // A set whose common fall is the one that leaves a ski behind: not for who is too slow.
+        {
+            GuestMotion::Library loses = every;
+            loses.Sets[0].Clips[static_cast<u32>(GC::Clip::Fall)] = GuestMotion::ClipNames()[static_cast<u32>(GC::Clip::FallLoseSki)];
+            world.Motion = &loses;
+            for (u64 serial = 1; serial <= 24; ++serial)
+            {
+                guest = Skier(serial, 500, 7, 2);
+                guest.Day.Injured = 1;
+                GC::Proxy last;
+                ASSERT_TRUE(GC::MapGuest(guest, world, static_cast<f64>(guest.WakeAt), 0.0f, last));
+                EXPECT_TRUE(last.Pose == GC::Clip::FallSlide || last.Pose == GC::Clip::FallSpin) << "guest " << serial << ", clip " << static_cast<u32>(last.Pose);
+            }
+        }
+
+        // Where a set plays the common fall's clip for a rare one, it is the common fall in all:
+        // a clip of 0.9 s drawn out to 3.6 s would be a fall in slow motion.
+        GuestMotion::Library few = every;
+        for (const auto rare : { GC::Clip::FallSlide, GC::Clip::FallSpin, GC::Clip::FallLoseSki })
+            few.Sets[0].Clips[static_cast<u32>(rare)] = GuestMotion::ClipNames()[static_cast<u32>(GC::Clip::Fall)];
+        few.Sets[0].Clips[static_cast<u32>(GC::Clip::FallTumble)] = GuestMotion::ClipNames()[static_cast<u32>(GC::Clip::FallForward)];
+        // From the other speed's falls, too.
+        GuestMotion::Library crossed = every;
+        for (const auto slow : { GC::Clip::Fall, GC::Clip::FallSlide, GC::Clip::FallSpin, GC::Clip::FallLoseSki })
+            crossed.Sets[0].Clips[static_cast<u32>(slow)] = GuestMotion::ClipNames()[static_cast<u32>(GC::Clip::FallForward)];
+        struct StandIn
+        {
+            const GuestMotion::Library* Motion;
+            u64 RunSeconds;
+            GC::Clip Pose;
+            f64 Seconds;
+            f64 Slide;
+        };
+        for (const StandIn& played : { StandIn{ &few, 100, GC::Clip::Fall, 0.9, 1.2 }, StandIn{ &few, 16, GC::Clip::FallForward, 1.7, 1.6 },
+                                       StandIn{ &crossed, 100, GC::Clip::FallForward, 1.7, 1.6 } })
+        {
+            world.Motion = played.Motion;
+            for (u64 serial = 12; serial < 36; ++serial)
+            {
+                SCOPED_TRACE(std::format("a run of {} s, guest {}", played.RunSeconds, serial));
+                guest = Skier(serial, 500, 7, 2);
+                guest.WakeAt = guest.Since + played.RunSeconds;
+                guest.Day.Injured = 1;
+                f64 began = 0.0, lies = 0.0, stops = 0.0;
+                glm::vec3 at{ 0.0f };
+                for (f64 now = 1'000.0; now < static_cast<f64>(guest.WakeAt); now += 0.02)
+                {
+                    GC::Proxy proxy;
+                    ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy));
+                    if (!IsFall(proxy.Pose))
+                        continue;
+                    ASSERT_EQ(proxy.Pose, played.Pose);
+                    began = began == 0.0 ? now : began;
+                    lies = lies == 0.0 && proxy.Hold > 0.99f ? now : lies;
+                    stops = glm::distance(proxy.Position, at) > 1e-4f ? now : stops;
+                    at = proxy.Position;
+                }
+                EXPECT_NEAR(lies - began, played.Seconds, 0.06);
+                EXPECT_NEAR(stops - began, played.Slide, 0.12);
+            }
+        }
     }
 
     TEST(GuestCrowd, QueueingAndRidingGuestsAreAtTheirLift)
@@ -167,6 +776,13 @@ namespace Kestrel::Tests
         chair.Queue = LiftBoarding::PlanValley(machine, 1.5f);
         GC::Line tbar = chair;
         tbar.Aerial = false;
+        machine.Aerial = false;
+        machine.CarrierCapacity = 2;
+        tbar.Queue = LiftBoarding::PlanValley(machine, 1.5f);
+        GC::Line tow = tbar;
+        machine.CarrierCapacity = 1;
+        tow.Queue = LiftBoarding::PlanValley(machine, 0.9f);
+        world.Lifts.emplace(32, tow);
         world.Lifts.emplace(30, chair);
         world.Lifts.emplace(31, tbar);
         const u64 queueing = Lifts::kGuestRiderBit | 1;
@@ -207,9 +823,20 @@ namespace Kestrel::Tests
         guest.Id = towed;
         guest.Where = 31;
         ASSERT_TRUE(GC::MapGuest(guest, world, 2'000.0, 0.0f, proxy));
-        EXPECT_EQ(proxy.Pose, GC::Clip::TBar);
+        EXPECT_EQ(proxy.Pose, GC::Clip::TBarRight) << "the stem is on the right of who is on that side";
         EXPECT_NEAR(proxy.Position.y, 50.0f, 1e-2f) << "towed along the ground";
+        EXPECT_NEAR(-proxy.Ground.z / proxy.Ground.y, 0.2f, 1e-3f) << "with the skis on the slope, not level";
+        EXPECT_NEAR(proxy.Ground.x, 0.0f, 1e-5f);
         EXPECT_NEAR(proxy.Position.x, 0.45f, 1e-3f) << "on its side of a shared carrier";
+
+        world.Riders[2].Across = -0.45f;
+        ASSERT_TRUE(GC::MapGuest(guest, world, 2'000.0, 0.0f, proxy));
+        EXPECT_EQ(proxy.Pose, GC::Clip::TBar);
+        world.Riders[2].Lift = 32;
+        world.Riders[2].Across = 0.0f;
+        guest.Where = 32;
+        ASSERT_TRUE(GC::MapGuest(guest, world, 2'000.0, 0.0f, proxy));
+        EXPECT_EQ(proxy.Pose, GC::Clip::RopeTow);
 
         guest.Where = 99;
         EXPECT_FALSE(GC::MapGuest(guest, world, 2'000.0, 0.0f, proxy)) << "a lift with no line is not drawn";
@@ -226,8 +853,13 @@ namespace Kestrel::Tests
         guest.Act = G::Activity::Departed;
         EXPECT_FALSE(GC::MapGuest(guest, world, 1'000.0, 0.0f, proxy));
         guest.Act = G::Activity::Deciding;
-        ASSERT_TRUE(GC::MapGuest(guest, world, 1'000.0, 0.0f, proxy));
-        EXPECT_EQ(proxy.Pose, GC::Clip::Queue);
+        std::set<GC::Clip> pastimes;
+        for (u32 second = 0; second < 600; ++second)
+        {
+            ASSERT_TRUE(GC::MapGuest(guest, world, 1'000.0, static_cast<f32>(second), proxy));
+            pastimes.insert(proxy.Pose);
+        }
+        EXPECT_EQ(pastimes, (std::set{ GC::Clip::Queue, GC::Clip::Wait, GC::Clip::WaitCold })) << "standing, with something to do now and then, and nobody to talk to";
         const f32 distance = glm::distance(proxy.Position, glm::vec3(0.0f, 100.0f, 0.0f));
         EXPECT_GE(distance, 2.0f - 1e-3f);
         EXPECT_LE(distance, 6.0f + 1e-3f);
@@ -401,6 +1033,101 @@ namespace Kestrel::Tests
         }
     }
 
+    // At the watch speed what a guest does next becomes known a tick or two before it does it,
+    // in the middle of a long run. If that is another run it does not stop, and that must not
+    // move it on the run it is on.
+    TEST(GuestCrowd, AGuestWhoSkisOnIsWhereItWasWhenThatBecomesKnown)
+    {
+        GC::ProxyWorld world = OneRun(7, 1, 2, 1'500.0f);
+        world.TickSeconds = 60.0;
+        world.Watching = true;
+        world.Runs.at(7).From = 1;
+        world.Runs.at(7).To = 2;
+        auto onward = OneRun(8, 2, 3, 600.0f).Runs.at(8);
+        for (auto& point : onward.Points)
+            point += glm::vec3(0.0f, -100.0f, 1'500.0f);
+        onward.From = 2;
+        onward.To = 3;
+        world.Runs.emplace(8, onward);
+        world.Nodes.emplace(3, glm::vec3(0.0f, -100.0f, 2'100.0f));
+        G::Guest guest = Skier(21, 700, 7, 2);
+        guest.WakeAt = 1'300;
+        LookAhead::Act next;
+        next.At = guest.WakeAt;
+        next.From = LookAhead::Came::Run;
+        next.After = guest;
+        next.After.Where = 8;
+        next.After.Destination = 3;
+        next.After.Since = guest.WakeAt;
+        next.After.WakeAt = guest.WakeAt + 100;
+        const GC::Passage unknown{ LookAhead::Came::Lift, nullptr };
+        const GC::Passage known{ LookAhead::Came::Lift, &next };
+        GC::Proxy last, proxy;
+        for (const f64 left : { 120.0, 60.0, 31.0 })
+        {
+            ASSERT_TRUE(GC::MapGuest(guest, world, 1'300.0 - left, 0.0f, last, unknown));
+            ASSERT_TRUE(GC::MapGuest(guest, world, 1'300.0 - left, 0.0f, proxy, known));
+            EXPECT_LT(glm::distance(last.Position, proxy.Position), 1e-3f) << left << " s before the end";
+        }
+        // And it is at the junction in its second, without a step on the way.
+        for (f64 now = 1'200.0; now <= 1'300.0; now += 1.0 / 60.0)
+        {
+            ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy, known));
+            if (now > 1'200.0)
+                ASSERT_LT(glm::distance(proxy.Position, last.Position), 0.3f) << now;
+            last = proxy;
+        }
+        ASSERT_TRUE(GC::MapGuest(next.After, world, 1'300.0, 0.0f, proxy, { LookAhead::Came::Run, nullptr }));
+        EXPECT_LT(glm::distance(proxy.Position, last.Position), 0.3f);
+        // It crosses the junction at a skier's pace: 1,503 m in 300 s, on both sides of it.
+        for (const f64 before : { 1.0 / 60.0, 0.5 })
+        {
+            GC::Proxy here, there;
+            ASSERT_TRUE(GC::MapGuest(guest, world, 1'300.0 - before, 0.0f, here, known));
+            ASSERT_TRUE(GC::MapGuest(guest, world, 1'300.0, 0.0f, there, known));
+            EXPECT_GT(glm::distance(here.Position, there.Position), 3.0f * static_cast<f32>(before));
+            const GC::Passage came{ LookAhead::Came::Run, nullptr };
+            ASSERT_TRUE(GC::MapGuest(next.After, world, 1'300.0, 0.0f, here, came));
+            ASSERT_TRUE(GC::MapGuest(next.After, world, 1'300.0 + before, 0.0f, there, came));
+            EXPECT_GT(glm::distance(here.Position, there.Position), 3.0f * static_cast<f32>(before));
+        }
+        // Control: a guest who stops there is somewhere else shortly before.
+        GC::Proxy stops;
+        ASSERT_TRUE(GC::MapGuest(guest, world, 1'296.0, 0.0f, proxy, known));
+        ASSERT_TRUE(GC::MapGuest(guest, world, 1'296.0, 0.0f, stops, unknown));
+        EXPECT_GT(glm::distance(proxy.Position, stops.Position), 1.0f);
+    }
+
+    // At the watch speed a guest is done with looking round when it sets off, and begins
+    // nothing in the middle when it comes.
+    TEST(GuestCrowd, WhoDecidesSetsOffFromStandingAtTheWatchSpeed)
+    {
+        GC::ProxyWorld world = OneRun(7, 1, 2);
+        world.TickSeconds = 60.0;
+        world.Watching = true;
+        u32 busy = 0;
+        for (u64 serial = 1; serial <= 60; ++serial)
+        {
+            G::Guest guest = Skier(serial, 500, 7, 2);
+            guest.Act = G::Activity::Deciding;
+            guest.Where = 1;
+            guest.WakeAt = guest.Since + 25;
+            for (const f64 now : { 1'000.0, 1'025.0 - 1e-3 })
+            {
+                GC::Proxy proxy;
+                ASSERT_TRUE(GC::MapGuest(guest, world, now, static_cast<f32>(serial), proxy));
+                EXPECT_TRUE(proxy.Pose == GC::Clip::Queue || std::abs(std::remainder(proxy.Hold, 0.5f)) < 0.01f) << "guest " << serial << " at " << now;
+            }
+            for (f64 now = 1'000.0; now < 1'025.0; now += 1.0)
+            {
+                GC::Proxy proxy;
+                ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy));
+                busy += proxy.Pose != GC::Clip::Queue;
+            }
+        }
+        EXPECT_GT(busy, 100u) << "control: they do something in between";
+    }
+
     // Two who shared a carrier are handed back in the same second and may both set off at
     // once: each from its own side of the way out, at any speed.
     TEST(GuestCrowd, TwoWhoRodeTogetherSetOffBesideEachOther)
@@ -508,7 +1235,7 @@ namespace Kestrel::Tests
         auto& guests = Guests::Ensure(*scene);
         guests.Present.Add(Skier(1, 500, 7, 2));
         const GC::ProxyWorld world = OneRun(7, 1, 2);
-        std::array<GC::BodyClips, GC::kBodyCount> clips{};
+        std::array<GC::BodyClips, GC::kMaxBodies> clips{};
         for (auto& body : clips)
             body.Duration.fill(1.0f);
         const auto build = [&](const GC::Frame& previous, f64 now, f32 reach)
@@ -548,12 +1275,14 @@ namespace Kestrel::Tests
     // The clips the mapping plays are in every body, held ones long enough to hold.
     TEST(GuestCrowd, EveryBodyHasEveryClip)
     {
-        for (const std::string_view body : GC::BodyModels())
+        const auto& motion = GuestMotion::Active();
+        ASSERT_FALSE(motion.Bodies.empty());
+        for (const auto& body : motion.Bodies)
         {
-            SCOPED_TRACE(body);
-            std::ifstream input(ProjectDirectory() / "Assets" / body);
+            SCOPED_TRACE(body.Model);
+            std::ifstream input(ProjectDirectory() / "Assets" / body.Model);
             const auto document = nlohmann::json::parse(input);
-            for (const std::string_view name : GC::ClipNames())
+            for (const std::string& name : motion.Sets[body.Set].Clips)
             {
                 const auto& animations = document.at("animations");
                 EXPECT_TRUE(std::any_of(animations.begin(), animations.end(), [&](const auto& clip)
@@ -585,6 +1314,23 @@ namespace Kestrel::Tests
         const glm::vec3 forward = glm::vec3(member.Transform * glm::vec4(0.0f, 0.0f, 1.0f, 0.0f));
         EXPECT_NEAR(forward.x, 1.0f, 1e-4f) << "the model's +Z turned by the yaw";
 
+        // On a slope of one in one the skis point down it and the body stands on them.
+        proxy.Ground = glm::normalize(glm::vec3(1.0f, 1.0f, 0.0f));
+        const auto tilted = GC::ToMember(proxy, 42, glm::vec3(0.0f), clips, nullptr);
+        const glm::vec3 downhill = glm::vec3(tilted.Transform[2]);
+        EXPECT_NEAR(glm::dot(downhill, glm::normalize(glm::vec3(1.0f, -1.0f, 0.0f))), 1.0f, 1e-5f);
+        EXPECT_NEAR(glm::dot(glm::vec3(tilted.Transform[1]), proxy.Ground), 1.0f, 1e-5f);
+        // Turned across that slope they still go the way the skier goes, seen from above.
+        proxy.Yaw = 0.7f;
+        const glm::vec3 across = glm::vec3(GC::ToMember(proxy, 42, glm::vec3(0.0f), clips, nullptr).Transform[2]);
+        EXPECT_NEAR(std::atan2(across.x, across.z), 0.7f, 1e-5f);
+        EXPECT_NEAR(glm::dot(across, proxy.Ground), 0.0f, 1e-5f);
+        const glm::mat4 expected = glm::transpose(glm::inverse(tilted.Transform));
+        for (glm::length_t column = 0; column < 4; ++column)
+            for (glm::length_t row = 0; row < 4; ++row)
+                EXPECT_NEAR(tilted.Normal[column][row], expected[column][row], 1e-3f);
+
+        proxy.Ground = { 0.0f, 1.0f, 0.0f };
         proxy.Hold = 0.95f;
         const auto held = GC::ToMember(proxy, 42, glm::vec3(0.0f), clips, nullptr);
         EXPECT_FLOAT_EQ(held.Custom, 0.95f);
@@ -628,7 +1374,7 @@ namespace Kestrel::Tests
             EXPECT_EQ(crowdAnim.m_ShadowCascadeMask, 0xFu);
             ++crowdOwners;
         }
-        EXPECT_EQ(crowdOwners, GC::kBodyCount);
+        EXPECT_EQ(crowdOwners, GC::BodyCount());
 
         // Every guest outdoors is drawn, once, with its serial as its identity.
         const auto members = GC::Members(*scene);

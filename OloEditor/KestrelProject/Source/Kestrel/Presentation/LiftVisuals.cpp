@@ -47,6 +47,10 @@ namespace Kestrel::LiftVisuals
         constexpr f64 kReturnRise = 1.25;
         constexpr f32 kChairForward = -0.42f;
         constexpr f32 kSeatDrop = 2.40f;
+        // How high above the snow a rider has the rope tow's handle, and the T-bar: between bar and hand.
+        constexpr f32 kHandleMetres = 0.80f;
+        constexpr f32 kBarMetres = 0.95f;
+        constexpr f32 kHalfSki = 1.0f;
         constexpr f32 kLabelFontSize = 15.0f;
         constexpr f32 kLabelPanelAlpha = 0.84f;
         constexpr glm::vec3 kLabelPanel{ 0.07f, 0.09f, 0.13f };
@@ -1064,9 +1068,25 @@ namespace Kestrel::LiftVisuals
             }
             if (!line.Machine.Aerial && pose.Grip >= 0)
             {
-                const auto& root = pose.Transform[3];
-                const auto snow = ground ? ground({ root.x, root.z }) : std::nullopt;
-                pose.Transform[3].y = snow ? *snow : GroundAt(line, glm::vec3(root));
+                const glm::vec3 root(pose.Transform[3]);
+                const glm::vec3 way(std::sin(line.Yaw), 0.0f, std::cos(line.Yaw));
+                const auto height = [&](f32 further)
+                {
+                    const glm::vec3 at = root + way * further;
+                    const auto snow = ground ? ground({ at.x, at.z }) : std::nullopt;
+                    return snow ? *snow : GroundAt(line, at);
+                };
+                pose.Transform[3].y = height(0.0f);
+                // Leaning back with the slope the hand and the hips stay where the carrier has them,
+                // so the skis are that much ahead, on the snow there.
+                const f32 hold = line.Tow ? kHandleMetres : kBarMetres;
+                const auto slope = [&](f32 at)
+                { return 0.5f * (height(at + kHalfSki) - height(at - kHalfSki)); };
+                const f32 below = slope(0.0f);
+                const f32 up = glm::dot(root - line.Stations[0].Origin, way) - line.Bottom.Mark.z - line.Bottom.TakeReach();
+                pose.Snow = LiftBoarding::TowedOver(slope(hold * below / std::sqrt(1.0f + below * below)), way, up, line.Top.Release - pose.FromTop);
+                const f32 ahead = -glm::dot(pose.Snow, way) * hold;
+                pose.Ahead = way * ahead + glm::vec3(0.0f, height(ahead) - pose.Transform[3].y, 0.0f);
             }
             world.Riders.insert_or_assign(rider.Id, pose);
             // Who rode on which side stays known a while after the lift has handed them back.
@@ -1280,6 +1300,18 @@ namespace Kestrel::LiftVisuals
             }
             line.Bottom = LiftBoarding::PlanValley(line.Machine, 0.5f * line.Gauge);
             line.Top = LiftBoarding::PlanSummit(line.Machine, 0.5f * line.Gauge);
+            // Seen from above, that is a set way from the wheel. The rope may climb on it.
+            const f64 way = line.Bottom.Mark.z + line.Bottom.TakeReach() - line.Bottom.CarrierForward;
+            const glm::vec3 wheel(line.Rope.Grip(0.0)[3]);
+            f64 low = 0.0;
+            f64 high = std::min(4.0 * way, line.Rope.Outgoing());
+            for (u32 step = 0; step < 40; ++step)
+            {
+                const f64 middle = 0.5 * (low + high);
+                const glm::vec3 offset = glm::vec3(line.Rope.Grip(middle)[3]) - wheel;
+                (glm::length(glm::vec2(offset.x, offset.z)) < way ? low : high) = middle;
+            }
+            line.TakenAt = high;
         }
 
         // The snow at both stations and under the queue. Read again after every
@@ -1528,6 +1560,7 @@ namespace Kestrel::LiftVisuals
                 line.DrawnDown.Init(0.0f, line.Grips.Num());
                 line.LastBoarded = 1.0e9;
                 const auto shown = std::exchange(line.Leaving, {});
+                line.Foreseen = false;
                 if (lift)
                 {
                     world.Records.emplace(lift->Id, record.Id);
@@ -1543,6 +1576,7 @@ namespace Kestrel::LiftVisuals
                         line.Leaving = LiftBoarding::Forecast(*lift, line.Machine, line.Bottom, lifts->LoadingDisruption, static_cast<u64>(now),
                                                               Lifts::RideSeconds(line.Machine, lift->LengthMetres), line.RiderTime, world.ForecastSeconds, joining, tickSeconds,
                                                               { shown.GetData(), static_cast<sizet>(shown.Num()) });
+                        line.Foreseen = true;
                     }
                     // Surface riders share one terrain overlay. A chair needs no ground.
                     const auto board = [&](const Construction::GroundHeightQuery& ground)

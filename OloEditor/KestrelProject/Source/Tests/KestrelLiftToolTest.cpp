@@ -1200,8 +1200,30 @@ namespace Kestrel::Tests
             }
         };
 
-        // The pose a clip's phase stands for where clips meet: 0 standing, 1 on the
-        // carrier, nothing in between.
+        // The pose a clip's phase stands for where clips meet: 0 standing, from 1 on
+        // the carrier, by what the hand holds; nothing in between.
+        [[nodiscard]] i32 HeldBy(GuestCrowd::Clip clip)
+        {
+            using enum GuestCrowd::Clip;
+            switch (clip)
+            {
+                case Chair:
+                case BoardChair:
+                    return 1;
+                case TBar:
+                case BoardBar:
+                    return 2;
+                case TBarRight:
+                case BoardBarRight:
+                    return 3;
+                case RopeTow:
+                case BoardRope:
+                    return 4;
+                default:
+                    return 0;
+            }
+        }
+
         std::optional<i32> Joint(const GuestCrowd::Proxy& proxy)
         {
             using enum GuestCrowd::Clip;
@@ -1216,14 +1238,23 @@ namespace Kestrel::Tests
                 case Shuffle:
                     return isAt(0.0f) || isAt(0.5f) || isAt(1.0f) ? std::optional(0) : std::nullopt;
                 case Wait:
+                case WaitCold:
+                case WaitTalk:
                     return isAt(0.0f) || isAt(0.5f) || isAt(1.0f) ? std::optional(0) : std::nullopt;
                 case BoardBar:
                 case BoardChair:
-                    return isAt(0.0f) ? std::optional(0) : isAt(1.0f) ? std::optional(1)
+                case BoardBarRight:
+                case BoardRope:
+                    return isAt(0.0f) ? std::optional(0) : isAt(1.0f) ? std::optional(HeldBy(proxy.Pose))
                                                                       : std::nullopt;
                 case Chair:
                 case TBar:
-                    return 1;
+                case TBarRight:
+                case RopeTow:
+                    // Getting on ends, and getting off begins, in the first pose of these: at
+                    // any other moment of the swing the legs would jump.
+                    // Two frames of 1/30 s, no more: these are not in a hurry.
+                    return std::abs(std::remainder(phase, 1.0f)) < 0.034f ? std::optional(HeldBy(proxy.Pose)) : std::nullopt;
                 default:
                     return std::nullopt;
             }
@@ -1308,6 +1339,8 @@ namespace Kestrel::Tests
                 Watched watch{ *m_Scene, built.Segment, count };
                 std::map<u64, GuestCrowd::Proxy> before;
                 std::set<u64> boarded, left;
+                std::set<GuestCrowd::Clip> played;
+                f32 steepest = 0.0f;
                 f32 widest = 0.0f;
                 f32 closest = 1.0e9f;
                 constexpr f64 frame = 1.0 / 30.0;
@@ -1321,12 +1354,32 @@ namespace Kestrel::Tests
                     for (const auto& [id, proxy] : now)
                     {
                         ASSERT_TRUE(std::isfinite(proxy.Position.x) && std::isfinite(proxy.Position.y) && std::isfinite(proxy.Yaw));
+                        played.insert(proxy.Pose);
                         const auto rider = watch.View.Cableways.Riders.find(Lifts::kGuestRiderBit | id);
                         if (rider != watch.View.Cableways.Riders.end())
-                            (rider->second.Grip >= 0 ? boarded : left).insert(id);
+                        {
+                            const auto& pose = rider->second;
+                            (pose.Grip >= 0 ? boarded : left).insert(id);
+                            // Everybody holds what draws them up, with the hand on that side.
+                            const i32 held = HeldBy(proxy.Pose);
+                            const i32 its = line.Machine.Aerial ? 1 : line.Bottom.Type == LiftBoarding::Kind::RopeTow ? 4
+                                                                  : pose.Seat == 1                                    ? 3
+                                                                                                                      : 2;
+                            ASSERT_TRUE(held == its || (held == 0 && pose.FromTop >= line.Top.Release + (LiftBoarding::kLeaveSeconds - 0.05f) * line.Bottom.RopeSpeed * static_cast<f32>(line.ArcScale))) << "guest " << id << " at " << seconds << " s, seat " << pose.Seat << ", clip " << static_cast<u32>(proxy.Pose);
+                            if (!line.Machine.Aerial && pose.Grip >= 0 && proxy.Ground.y < 0.99999f)
+                            {
+                                // However steep it is, what it holds stays under the rope.
+                                const f32 hold = its == 4 ? 0.80f : 0.95f;
+                                const glm::vec3 off = proxy.Position + proxy.Ground * hold - glm::vec3(pose.Transform[3]);
+                                ASSERT_LT(glm::length(glm::vec2(off.x, off.z)), 0.01f) << "guest " << id << " at " << seconds << " s";
+                            }
+                        }
+                        const f32 tilt = std::acos(std::min(proxy.Ground.y, 1.0f));
+                        steepest = std::max(steepest, tilt);
                         const auto last = before.find(id);
                         if (last == before.end())
                             continue;
+                        ASSERT_LT(glm::distance(proxy.Ground, last->second.Ground), 0.05f) << "guest " << id << " at " << seconds << " s";
                         const f32 step = glm::distance(proxy.Position, last->second.Position);
                         widest = std::max(widest, step);
                         ASSERT_LT(step, 0.3f) << "guest " << id << " at " << seconds << " s";
@@ -1359,6 +1412,16 @@ namespace Kestrel::Tests
                 }
                 EXPECT_GE(boarded.size(), 20u);
                 EXPECT_GE(left.size(), 20u);
+                const bool tow = type == "kestrel.lift.t_bar" || type == "kestrel.lift.rope_tow";
+                EXPECT_EQ(steepest > 0.05f, tow && slope) << "the skis lie on the snow they are towed over: " << steepest;
+                // Everybody holds what draws them up, with the hand on that side.
+                using enum GuestCrowd::Clip;
+                const bool two = type == "kestrel.lift.t_bar";
+                EXPECT_EQ(played.contains(TBar), two);
+                EXPECT_EQ(played.contains(TBarRight), two) << "the second of two has the stem on the right";
+                EXPECT_EQ(played.contains(BoardBarRight), two);
+                EXPECT_EQ(played.contains(RopeTow), type == "kestrel.lift.rope_tow");
+                EXPECT_EQ(played.contains(BoardRope), type == "kestrel.lift.rope_tow");
                 EXPECT_GT(widest, 0.05f) << "control: the riders do move";
                 EXPECT_GT(closest, 0.25f) << "nobody stands in another";
             }

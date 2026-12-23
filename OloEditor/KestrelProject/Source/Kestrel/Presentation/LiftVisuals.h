@@ -41,6 +41,9 @@ namespace Kestrel::LiftVisuals
         f64 Since = 0.0;    // drive seconds since its carrier passed the lower wheel
         f64 Delivery = 0.0; // when the lift hands it back
         f32 FromTop = 0.0f; // where the carrier puts it along the line, metres past the upper wheel's axle
+        // Towed up a slope: from Transform to the skis, and the snow's normal under them.
+        glm::vec3 Ahead{ 0.0f };
+        glm::vec3 Snow{ 0.0f, 1.0f, 0.0f };
     };
 
     // The ground around a station in the station's own frame, one height every Step metres.
@@ -109,6 +112,7 @@ namespace Kestrel::LiftVisuals
         bool Tow = false;
         f64 Travel = 0.0;
         f64 ArcScale = 1.0; // sampled cable metres per machine metre
+        f64 TakenAt = 0.0;  // cable metres past the lower wheel where a carrier has its rider for good
         f64 Displayed = -1.0;
         f64 RiderTime = -1.0;
         f64 Started = -1.0;
@@ -128,6 +132,7 @@ namespace Kestrel::LiftVisuals
         bool Near = true;
         u64 Boarded = 0;                                    // today, as of the last tick: numbers the queue
         OloEngine::TArray<LiftBoarding::Departure> Leaving; // from the queue's head; empty when not Near
+        bool Foreseen = false;                              // Leaving is this frame's forecast, even if nobody leaves soon
         OloEngine::TArray<f32> DrawnDown;                   // per grip: 0 a T-bar wound in, 1 behind its riders
         f64 LastBoarded = 1.0e9;                            // drive seconds since a carrier passed the wheel for somebody
         OloEngine::TArray<u64> Owners;

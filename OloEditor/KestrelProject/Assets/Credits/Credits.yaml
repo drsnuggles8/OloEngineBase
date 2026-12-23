@@ -283,6 +283,8 @@ Assets:
     Licence: KESTREL-Proprietary
   - Path: Models/Conifers/
     Licence: KESTREL-Proprietary
+  - Path: Models/GuestMovement.json
+    Licence: KESTREL-Proprietary
   - Path: Models/Lifts/DoubleChair/
     Licence: KESTREL-Proprietary
   - Path: Models/Lifts/README.md

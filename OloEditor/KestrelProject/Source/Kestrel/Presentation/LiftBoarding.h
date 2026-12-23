@@ -20,6 +20,8 @@
 #include <glm/glm.hpp>
 
 #include <array>
+#include <limits>
+#include <optional>
 #include <span>
 
 namespace Kestrel::LiftBoarding
@@ -147,11 +149,18 @@ namespace Kestrel::LiftBoarding
     // How long before its first carrier a rider leaves the queue.
     [[nodiscard]] f32 LeadSeconds(const Valley& plan, u32 slot);
 
+    // A forecast forgets a rider at the first tick after it boarded, and with it the move of
+    // the row it caused. What people do in the queue is worked out from the forecast, so
+    // everybody has to leave the queue at least this long before their carrier: by then the
+    // row stood still when anything began that is still going on.
+    [[nodiscard]] f32 ForgottenAfterSeconds();
+
     // How many are still ahead of the queue's `index`-th person at `time`: whole
     // while it stands, a fraction while the row moves up, which it does as a wave.
     [[nodiscard]] f32 Ahead(std::span<const Departure> departures, u32 index, f64 time);
-    // Whether the row moves under that person anywhere in [from, to].
-    [[nodiscard]] bool Moves(std::span<const Departure> departures, u32 index, f64 from, f64 to);
+    // Until when that person stays where it is at `from`: until the row moves under it or
+    // it sets off. Not after `from` if one of the two is happening then.
+    [[nodiscard]] f64 StandsUntil(std::span<const Departure> departures, u32 index, f64 from);
 
     // ── Poses ───────────────────────────────────────────────────────────────
 
@@ -163,6 +172,8 @@ namespace Kestrel::LiftBoarding
         Wait,     // likewise
         BoardBar, // 0 standing, 0.5 ready for the carrier, 1 on it
         BoardChair,
+        WaitCold, // Share: a phase of the clip
+        WaitTalk,
     };
 
     struct Moment
@@ -171,12 +182,33 @@ namespace Kestrel::LiftBoarding
         Pose Look = Pose::Stand;
         f32 Share = 0.0f;
         f32 Carried = 0.0f; // 0 on its own skis, 1 where the carrier puts it
+        f64 Into = 0.0;     // seconds since it began to look round, stamp or talk; 0 if it does not
+    };
+
+    // What is known about the row around somebody in the queue.
+    struct Row
+    {
+        bool Foreseen = false; // `departures` is the forecast, also where it is empty because nobody leaves soon
+        // Since when the person and the one it talks to (LaterOfTwo) both stand in the queue.
+        f64 Together = std::numeric_limits<f64>::infinity();
     };
 
     // The person at `index` in the queue at `time`, from its place there until
-    // its carrier passes the wheel. `forecast` may be empty (a lift far from the
-    // camera): then it stands in its place.
-    [[nodiscard]] Moment Waiting(const Valley& plan, std::span<const Departure> departures, u32 index, u64 ordinal, u64 rider, f64 time);
+    // its carrier passes the wheel. Without a forecast (a lift far from the camera)
+    // it stands in its place.
+    [[nodiscard]] Moment Waiting(const Valley& plan, std::span<const Departure> departures, u32 index, u64 ordinal, u64 rider, f64 time,
+                                 const Row& row = {});
+
+    // Of the two who talk to each other in a row of the queue, the one who came later:
+    // `ordinal` itself or the next one. Nothing for the two in the outer files.
+    [[nodiscard]] std::optional<u64> LaterOfTwo(u64 ordinal);
+
+    // How somebody who stands about alone passes the time, by their own clock: on one leg,
+    // leaning on the poles, stamping, beating the gloves, mostly in a way of their own.
+    // Sets Look, Share and Into, and leaves them alone in between. Only what begins at or
+    // after `from` and is over by `until`: who comes or goes then does it standing.
+    void PassTheTime(u64 person, f64 seconds, Moment& out, f64 from = -std::numeric_limits<f64>::infinity(),
+                     f64 until = std::numeric_limits<f64>::infinity());
 
     // A rider whose carrier passed the wheel `since` seconds ago and would put
     // it at `carried` metres along the line. Past TakenAfter Carried is 1.
@@ -249,6 +281,11 @@ namespace Kestrel::LiftBoarding
     // ── Small helpers the mapping shares ────────────────────────────────────
 
     [[nodiscard]] f32 Ease(f32 x);
+
+    // The snow's normal under somebody towed along `forward` over ground that rises `slope` metres
+    // a metre, `up` metres past where the carrier took them and with `left` to go. Upright at both
+    // ends, like everybody at a station.
+    [[nodiscard]] glm::vec3 TowedOver(f32 slope, const glm::vec3& forward, f32 up, f32 left);
     [[nodiscard]] f32 MixAngle(f32 from, f32 to, f32 weight);
     // A value in [0, 1) from an ID and a salt; the same on every machine.
     [[nodiscard]] f32 Unit(u64 id, u64 salt);

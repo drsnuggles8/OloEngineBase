@@ -15,6 +15,7 @@
 // (section "On screen").
 
 #include "Kestrel/Guests/KestrelGuestsComponent.h"
+#include "Kestrel/Presentation/GuestMotion.h"
 #include "Kestrel/Presentation/LiftBoarding.h"
 #include "Kestrel/Presentation/LiftVisuals.h"
 #include "Kestrel/Presentation/LookAhead.h"
@@ -27,6 +28,7 @@
 #include <glm/glm.hpp>
 
 #include <array>
+#include <limits>
 #include <span>
 #include <string_view>
 #include <unordered_map>
@@ -39,41 +41,19 @@ namespace OloEngine
 
 namespace Kestrel::GuestCrowd
 {
-    // The stand-in's clips, in the order of Clips(). Values index the table, not
-    // the model: each crowd owner resolves the names to its own clip indices.
-    enum class Clip : u8
-    {
-        Straight,
-        Snowplough,
-        SnowploughLeft,
-        SnowploughRight,
-        ParallelLeft,
-        ParallelRight,
-        Queue,
-        Chair,
-        TBar,
-        Fall,
-        // At the lifts (#2175): held at a phase, never left running.
-        Shuffle,
-        Wait,
-        BoardBar,
-        BoardChair,
-        Attendant,
-        Count
-    };
-    inline constexpr u32 kClipCount = static_cast<u32>(Clip::Count);
+    using GuestMotion::Clip;
+    using GuestMotion::kClipCount;
 
-    // The clip names in the #1930 skier (Assets/Models/Skier/README.md).
-    [[nodiscard]] std::span<const std::string_view> ClipNames();
-
-    // The three #1930 bodies; a guest's body is fixed by its ID.
-    inline constexpr u32 kBodyCount = 3;
-    [[nodiscard]] std::span<const std::string_view> BodyModels();
+    // Bodies of every movement set, as a table's size: how many there are is in the
+    // project's files. A guest's body is fixed by its ID and the year.
+    inline constexpr u32 kMaxBodies = GuestMotion::kMostBodies;
+    [[nodiscard]] u32 BodyCount();
 
     // What a guest looks like this frame. Position is absolute world metres
     // (the caller rebases it); Yaw turns the model's +Z towards the direction of
-    // travel. Seconds drives a looping clip; Hold, when set, is the fixed phase
-    // (0..1) of a pose the skier stays in.
+    // travel, seen from above. Seconds drives a looping clip; Hold, when set, is the fixed phase
+    // (0..1) of a pose the skier stays in. Ground is the snow's normal under a
+    // skier: the skis lie on the slope and the body stands on them.
     struct Proxy
     {
         glm::vec3 Position{ 0.0f };
@@ -83,6 +63,7 @@ namespace Kestrel::GuestCrowd
         f32 Hold = -1.0f;
         u8 Body = 0;
         f32 Roll = 0.0f;
+        glm::vec3 Ground{ 0.0f, 1.0f, 0.0f };
     };
 
     // ── The read-only presentation world ────────────────────────────────────
@@ -93,11 +74,11 @@ namespace Kestrel::GuestCrowd
         OloEngine::TArray<glm::vec3> Points;
         OloEngine::TArray<f32> HalfWidth;       // metres, per point
         OloEngine::TArray<f32> CrossGrade;      // rise per metre towards the skier's +X, from the terrain; 0 without it
-        OloEngine::TArray<f32> Bend;            // the run's change of heading per metre at each point
         OloEngine::TArray<f32> Along;           // cumulative length at each point
         OloEngine::TArray<glm::vec3> Direction; // the way it goes at each point; without it, each stretch its own
         f32 Length = 0.0f;
-        u64 From = 0; // the nodes it starts and ends at; 0 in a path without a network
+        f32 Narrowest = 0.0f; // the least half width; 0: not known, so wide enough for everybody
+        u64 From = 0;         // the nodes it starts and ends at; 0 in a path without a network
         u64 To = 0;
     };
 
@@ -143,6 +124,8 @@ namespace Kestrel::GuestCrowd
         bool OnLine = false;
         u64 Ordinal = 0; // in the queue: its number among the lift's riders today, which no boarding changes
         u64 Since = 0;   // of one who will join (ProxyWorld::Joining): the second it does
+        // In the queue: since when the neighbour it talks to stands there too (LiftBoarding::LaterOfTwo).
+        f64 Together = std::numeric_limits<f64>::infinity();
     };
 
     // Everything MapGuest reads besides the guest: derived from the piste
@@ -151,6 +134,8 @@ namespace Kestrel::GuestCrowd
     struct ProxyWorld
     {
         LiftVisuals::World Cableways;
+        const GuestMotion::Library* Motion = nullptr; // the open project's; Refresh sets it
+        i32 Year = 0;                                 // the calendar's: which sets have begun
         std::unordered_map<u64, Path> Runs;
         std::unordered_map<u64, Line> Lifts;
         std::unordered_map<u64, glm::vec3> Nodes;     // node positions, metres, with their heights
@@ -226,12 +211,12 @@ namespace Kestrel::GuestCrowd
     inline constexpr u64 kAttendantIds = 1ull << 62;
     struct Frame
     {
-        std::array<OloEngine::TArray<OloEngine::InstanceData>, kBodyCount> Members;
+        std::array<OloEngine::TArray<OloEngine::InstanceData>, kMaxBodies> Members;
     };
     // `reach` is how far anybody may be from where `previous` had them, metres;
     // negative: anywhere. 0: whoever was there stays exactly as they were.
     u32 BuildMembers(const OloEngine::Scene& scene, const ProxyWorld& world, f64 now, f32 animation,
-                     const std::array<BodyClips, kBodyCount>& clips, const Frame& previous, Frame& out, f32 reach = -1.0f);
+                     const std::array<BodyClips, kMaxBodies>& clips, const Frame& previous, Frame& out, f32 reach = -1.0f);
 
     // Runs the whole presentation for one frame: refreshes the world, builds the
     // members and writes them to the crowd owners, creating the owners on first
@@ -239,8 +224,8 @@ namespace Kestrel::GuestCrowd
     // it on the wall clock (the frame hook, which skipped frames do not reach). `loadModels` false leaves the owners without a model (headless tests:
     // the members are still built and written). Never writes simulation state.
     // Use the identical bodies, clip lookup and LOD thresholds in the stress scene.
-    void CreateRenderOwners(OloEngine::Scene& scene, std::array<OloEngine::UUID, kBodyCount>& owners,
-                            std::array<BodyClips, kBodyCount>& clips);
+    void CreateRenderOwners(OloEngine::Scene& scene, std::array<OloEngine::UUID, kMaxBodies>& owners,
+                            std::array<BodyClips, kMaxBodies>& clips);
     void Present(OloEngine::Scene& scene, f32 realSeconds, bool loadModels);
 
     // How often the current crowd was looked ahead for (0 at the numbered speeds).
@@ -250,7 +235,7 @@ namespace Kestrel::GuestCrowd
     [[nodiscard]] const LiftVisuals::World* LiftFrame(const OloEngine::Scene& scene);
 
     // The crowd members the owners hold now, per body (0 before the first Present).
-    [[nodiscard]] std::array<std::span<const OloEngine::InstanceData>, kBodyCount> Members(const OloEngine::Scene& scene);
+    [[nodiscard]] std::array<std::span<const OloEngine::InstanceData>, kMaxBodies> Members(const OloEngine::Scene& scene);
 
     void Register(OloEngine::GameModuleRegistry& registry);
 } // namespace Kestrel::GuestCrowd
