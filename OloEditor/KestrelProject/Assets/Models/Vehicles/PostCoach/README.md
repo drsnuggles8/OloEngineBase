@@ -12,6 +12,8 @@ lamps standing free beside it, an angular box and upright windows. Steyr's has a
 half sunk, a dark roof and no skylights. From both comes what was common to the kind and to the time: the bonnet that reaches up to the
 screen, black wings and bumpers, a yellow body, the rail on the roof. `TALPOST` and `TALBAHNHOF` are invented; there is no horn,
 eagle or other sign of a real postal service on it.
+Asked which real coach it is, a reviewer without any knowledge of this project (a language model, not a person) answered "none", 75 % sure, the
+least certain of all: closest came the Steyr 380 (55 of 100) and the Saurer L4C (45), as members of the same kind.
 
 ## Parts
 

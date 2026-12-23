@@ -8,7 +8,7 @@ AssetSpec:
   Parts:
     - Mesh: BubbleCarIvory.gltf
       Kind: Car
-      Size: [1.43, 1.35, 2.59]
+      Size: [1.43, 1.34, 2.59]
       Footprint: [-0.65, -1.0, 0.65, 1.05]
       CloseUps:
         - [2.4, 1.3, 3.1, 0, 0.62, 0, 30]
@@ -17,11 +17,11 @@ AssetSpec:
       Reference: docs/content/reference/parking-patscherkofel-1960.jpg
       Notes:
         Good: >-
-          An egg on ten-inch wheels with wings with pressed arches, an engine lid with slats, a luggage lid, a folding cloth roof and one bench.
+          An egg on ten-inch wheels with one wrap-around rear window, pressed arches, air slits in the flanks, a luggage lid and one bench.
         Not there yet: >-
-          Lamps do not light; the cloth roof does not open.
+          Lamps do not light; the doors do not open.
         Made in: >-
-          about 35 minutes of agent session on the first car's kit.
+          about 55 minutes of agent session on the first car's kit.
     - Mesh: BubbleCarSnowDove.gltf
       Kind: Car
       Size: [1.43, 1.42, 2.59]

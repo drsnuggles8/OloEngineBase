@@ -1,13 +1,18 @@
 # KESTREL bubble car
 
-`BubbleCar`: two seats on ten-inch wheels, 2.59 m long, 1.35 m high, of about 1956. The engine sits behind the bench, under a lid with
-pressed slats.
+`BubbleCar`: two seats on ten-inch wheels, 2.59 m long, 1.34 m high, of about 1956. The engine sits behind the bench and breathes through
+six pressed slits in each flank.
 
-What makes it its own shape: an egg that stands on **four** wheels at its corners, each under a small wing; ordinary side doors, not a
-door in the nose and not a lifting roof; lamps in barrels on the front wings; a luggage lid between them; a folding cloth roof. The
-real bubble cars had their door in front, or one seat behind the other under a dome, or their rear wheels close together.
+What makes it its own shape: an egg on **four** wheels at its corners, each under a small wing; one **wrap-around rear window** from behind
+the one door to behind the other, and no side window beside it; ordinary doors, not a door in the nose and not a lifting roof; lamps in
+barrels on wings that stand clear of the nose, with a small luggage lid between them. The bubble cars everybody knows had their door in
+front, or one seat behind the other under a dome, or their rear wheels close together.
+
+Its first version had a rear side window, a small rear window, a louvred lid and a cloth roof, and a reviewer said that a passer-by would
+call it a Fiat 500 or 600. Asked again after the change, a reviewer without any knowledge of this project (a language model, not a person)
+answered "none", 85 % sure; closest came the Champion 400 (45 of 100) and the Vespa 400 (35).
 Reference: [the car park at the Patscherkofel cable car, January 1960](../../../../docs/content/reference/parking-patscherkofel-1960.jpg), for the smallest cars in it.
-Proportions of the real microcars were studied from published photographs; none is stored and none is copied.
+Drawn from general knowledge of the period's microcars; no photograph of one was used and none is copied.
 
 Rebuild from this directory (Blender 5.3), then validate:
 

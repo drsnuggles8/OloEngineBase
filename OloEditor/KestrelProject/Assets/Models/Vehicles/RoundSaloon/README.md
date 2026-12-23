@@ -1,16 +1,16 @@
 # KESTREL round small saloon
 
-`RoundSaloon`: a two-door saloon for four, 3.73 m long, 1.64 m wide over the bumpers, 1.48 m high, of about 1953. The first car, and
+`RoundSaloon`: a two-door saloon for four, 3.85 m long, 1.65 m wide over the bumpers, 1.46 m high, of about 1954. The first car, and
 the one the others are measured against.
 
-What makes it its own shape: a front engine behind a low, wide mouth with four level bars; headlamps in short barrels that lie in
-the wings; a one-piece screen; a bright line that starts at the lamp and **falls** across the door to the rear wheel; rear wheels half
-covered by a flat-topped arch; a small boot of its own below the rear window instead of one line from roof to bumper. The period's
-small cars have each some of this, none has it together: the rear-engined ones have no mouth, the front-engined ones no covered
-wheels, the fastbacks no boot. In four blind reviews of its pictures
-(by language models, not by people) nobody took it for a certain real car. What it recalled: the Austin A30 four times, by its round
-tail, the small boot with outside hinges and the tall cabin; the Škoda 440 three times, by the two doors, the light roof and the bright
-line; the DKW 3=6 and the Morris Minor once each. If one of these likenesses is too close, the tail is the place to change.
+What makes it its own shape: a front engine behind a low, wide mouth with four level bars; headlamps set into barrels at the wings' ends;
+arched front wings with a clear valley beside the bonnet; a bright line that starts at the lamp and **falls** across the door to the
+rear wheel; rear wheels half covered by a flat-topped arch; a stepped tail whose lid carries the bonnet's bright **spear** once more; red
+lamps that **lie** in the ends of the rear wings, each under a small bright peak; a wide, low rear window.
+
+Its first tail was round, with a small lid on outside hinges, and four of four reviewers were reminded of the Austin A30, so it was drawn
+anew. Asked afterwards which real car it is, a reviewer without any knowledge of this project (a language model, not a person) answered
+"none", 88 % sure. Closest to it came the Škoda 440 (45 of 100), whose lamps, tail and side line do not match, and the Goliath GP 700 (35).
 Reference: [the car park at the Patscherkofel cable car, January 1960](../../../../docs/content/reference/parking-patscherkofel-1960.jpg): the size, stance and
 glass area of small saloons of the time, their bumpers with horns, the black plates, bars and skis on the roof.
 

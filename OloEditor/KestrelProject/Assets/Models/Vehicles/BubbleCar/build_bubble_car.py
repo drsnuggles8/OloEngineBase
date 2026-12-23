@@ -51,9 +51,8 @@ def body() -> Field:
 def windows(s: kit.BodyShell) -> dict:
     return {
         "door glass": (s.side([(0.452, 0.842, 0.024), (-0.318, 0.836, 0.036), (-0.272, 1.186, 0.050), (0.158, 1.196, 0.070)]), True, None),
-        "quarter": (s.side([(-0.432, 0.836, 0.036), (-0.800, 0.846, 0.070), (-0.655, 1.140, 0.095), (-0.388, 1.184, 0.045)]), True, None),
         "screen": (s.pane("front", 0.858, 1.218, 0.512, 0.396, 0.060, (0.018, 0.024)), False, (0, 1.05, 0.9)),
-        "backlight": (s.pane("rear", 0.915, 1.178, 0.405, 0.338, 0.075, (0.012, 0.022)), False, (0, 1.05, -1.0)),
+        "backlight": (s.path(("rear", 0, 0.898), ("rear", 0.28, 0.896), ("near", 0.46, 0.890, -0.86), ("side", -0.572, 0.880, 0.065), ("side", -0.486, 1.160, 0.060), ("near", 0.405, 1.205, -0.52), ("rear", 0.24, 1.222), ("rear", 0, 1.226)), False, (0, 1.05, -1.0)),
     }
 
 
@@ -68,11 +67,8 @@ def skin() -> tuple[kit.BodyShell, Faces]:
     s.curve("lower edge", np.concatenate([nose, low, stern]), kit.EDGE, kit.EDGE_AT, closed=False, inside=(0.5, 0.05, 0), chord=0.0011)
     s.curve("door", s.side([(0.458, 0.250, 0.045), (-0.366, 0.250, 0.060), (-0.374, 0.780, 0.400), (-0.316, 1.232, 0.060), (0.178, 1.240, 0.082), (0.530, 0.812, 0.080)]), kit.GAP, *kit.GAP_AT)
     glass = {name: s.curve(name, line, kit.SEAL, *kit.SEAL_AT, closed=closed, inside=inside, chord=0.0008) for name, (line, closed, inside) in windows(s).items()}
-    s.curve("engine lid", s.lift("near", flowing([(0, 0.838, -1.13), (0.21, 0.836, -1.12), (0.335, 0.812, -1.13), (0.388, 0.735, -1.18), (0.396, 0.590, -1.22), (0.360, 0.462, -1.23), (0.22, 0.436, -1.235), (0, 0.434, -1.235)])), kit.GAP, *kit.GAP_AT, closed=False, inside=(0, 0.65, -1.2), chord=0.0006)
+    s.curve("engine lid", s.lift("near", flowing([(0, 0.752, -1.18), (0.24, 0.750, -1.17), (0.372, 0.728, -1.17), (0.418, 0.660, -1.19), (0.420, 0.560, -1.21), (0.384, 0.462, -1.22), (0.24, 0.436, -1.235), (0, 0.434, -1.235)])), kit.GAP, *kit.GAP_AT, closed=False, inside=(0, 0.65, -1.2), chord=0.0006)
     s.curve("front lid", s.lift("near", flowing([(0, 0.532, 1.21), (0.15, 0.534, 1.20), (0.245, 0.562, 1.19), (0.282, 0.635, 1.16), (0.258, 0.715, 1.11), (0.15, 0.752, 1.08), (0, 0.756, 1.08)])), kit.GAP, *kit.GAP_AT, closed=False, inside=(0, 0.64, 1.17), chord=0.0006)
-    # A folding roof of cloth over a third of the car, in a rubber rim.
-    top = s.path(("top", 0, 0.300), ("top", 0.300, 0.285, 0.060), ("top", 0.295, -0.500, 0.060), ("top", 0, -0.520))
-    s.curve("folding roof", top, [Leg((-0.0090, 0), (-0.0070, 0.0070), "rubber", (-1, 0.3), (-0.7, 0.7)), Leg((-0.0070, 0.0070), (0.0, 0.0100), "rubber", (-0.7, 0.7), (0.1, 1)), Leg((0.0, 0.0100), (0.0080, 0.0050), "rubber", (0.1, 1), (0.8, 0.6))], -0.0090, 0.0080, closed=False, inside=(0, 1.4, -0.1), chord=0.0007, longest=0.05)
     rail = s.beside(glass["screen"], glass["backlight"], 0.032, 0.710)
     s.curve("drip rail", rail, [Leg((-0.0110, 0), (-0.0096, 0.0028), "gap", (-1, 0.4), (-1, 0.2)), Leg((-0.0096, 0.0028), (-0.0086, 0.0100), "chrome", (-1, 0.1), (-0.8, 0.6)), Leg((-0.0086, 0.0100), (-0.0045, 0.0114), "chrome", (-0.6, 0.8), (0.3, 1)), Leg((-0.0045, 0.0114), (0.0010, 0.0038), "second", (0.6, 0.8), (0.4, 0.9)), Leg((0.0010, 0.0038), (0.0092, 0), "second", (0.3, 1), (0.1, 1))], -0.0110, 0.0092, closed=False, inside=(0, 1.45, -0.1), chord=0.0010)
     kit.lamp_hole(s, LAMP, 0.071)
@@ -85,8 +81,8 @@ def skin() -> tuple[kit.BodyShell, Faces]:
         for r in (ARCH + 0.032, ARCH + 0.042):
             s.guide(s.lift("side", np.array(arc((axle, HUB), r, start, stop))), clear=0.005, chord=0.0007)
     for view, at, token, out in (
-        ("side", (0.55, 0.60), "paint", 0), ("side", (0.0, 0.5), "paint", 0), ("front", (0.05, 0.64), "paint", 0), ("rear", (0.05, 0.66), "paint", 0), ("top", (0.35, -0.1), "second", 0), ("top", (0.05, -0.1), "cloth", 0.005),
-        ("side", (0.0, 1.0), "glass", kit.GLASS_IN), ("side", (-0.6, 1.0), "glass", kit.GLASS_IN), ("front", (0.05, 1.05), "glass", kit.GLASS_IN), ("rear", (0.05, 1.05), "glass", kit.GLASS_IN),
+        ("side", (0.55, 0.60), "paint", 0), ("side", (0.0, 0.5), "paint", 0), ("front", (0.05, 0.64), "paint", 0), ("rear", (0.05, 0.66), "paint", 0), ("top", (0.35, -0.1), "second", 0),
+        ("side", (0.0, 1.0), "glass", kit.GLASS_IN), ("front", (0.05, 1.05), "glass", kit.GLASS_IN), ("rear", (0.05, 1.05), "glass", kit.GLASS_IN),
     ):
         s.seed(view, at, token, out)
     return s, s.build()
@@ -130,16 +126,13 @@ def fittings(s: kit.BodyShell) -> tuple[Faces, Faces]:
     left.extend(kit.hinges(s, 0.492, (0.40, 0.70)))
     once.extend(kit.wipers(s, (0.345, 0.842), (0.190, 0.900), (0.005, 0.904)))
     once.extend(kit.wipers(s, (-0.075, 0.844), (-0.235, 0.900), (-0.415, 0.896)))
-    p, n = s.place("near", 0.185, 0.838, -1.125)
-    left.extend(kit.lid_hinge(p, n, np.cross(n, (1.0, 0, 0))))
     p, n = s.place("near", 0.560, 0.690, -1.020)  # the tank stands over the engine
     once.extend(kit.filler_cap(p * (-1, 1, 1), n * (-1, 1, 1)))
-    # Air for the engine: five pressed slats on each side of its lid.
-    for k in range(5):
-        y = 0.590 + 0.032 * k
-        a, b = (s.place("rear", q, y) for q in (0.110, 0.285))
-        n = unit(a[1] + b[1])
-        left.extend(kit.swept([a[0], b[0]], n, np.cross(n, unit(b[0] - a[0])) * (1 if np.cross(n, unit(b[0] - a[0]))[1] > 0 else -1), [(-0.002, -0.011), (0.011, -0.009), (0.009, -0.004), (-0.002, 0.012)], "paint"))
+    # Air for the engine: six pressed slits in each flank, before the rear wheel's upper half. The lid itself is plain.
+    for z in np.linspace(-0.560, -0.830, 6):
+        q = s.lift("side", [(z - 0.010, 0.602), (z + 0.004, 0.706)])
+        n = f.normal(q)
+        left.extend(kit.swept(q, unit(np.cross(unit(q[1] - q[0]), n)), n, [(0.0140, -0.002), (0.0110, 0.0085), (0.0030, 0.0105), (-0.0095, 0.0030), (-0.0140, -0.002)], "paint"))
     # Thin bumpers.
     for ahead, y, off, reach in ((True, 0.318, 0.046, 1.060), (False, 0.332, 0.046, -1.050)):
         blade, path = kit.bumper(s, ahead, y, off, reach, count=16, height=0.060)
@@ -156,7 +149,7 @@ def fittings(s: kit.BodyShell) -> tuple[Faces, Faces]:
     once.extend(kit.lens_plate(p + n * 0.012, n, (0, 1, 0), "plate1"))
     p, n = s.place("rear", 0.0, 0.592)
     once.extend(kit.plate_lamp(p, n))
-    p, n = s.place("rear", 0.0, 0.800)
+    p, n = s.place("rear", 0.0, 0.690)
     once.extend(kit.door_handle(p, n, (1, 0, 0), length=0.08))
     p, n = s.place("front", 0.0, 0.580)
     once.extend(kit.door_handle(p, n, (1, 0, 0), length=0.07))
@@ -181,7 +174,7 @@ def cabin() -> tuple[Faces, Faces]:
     # One bench for two.
     once.extend(kit.cushion((0, 0.425, -0.080), (1.06, 0.17, 0.48), "seat", 0.025))
     once.extend(kit.cushion((0, 0.710, -0.360), (1.02, 0.12, 0.56), "seat", 0.030, kit.pitched(75)))
-    once.extend(kit.sheet([(-0.44, 0.850, -0.47), (0.44, 0.850, -0.47), (0.36, 0.870, -0.90), (-0.36, 0.870, -0.90)], "cloth", (0, 1, 0)))
+    once.extend(kit.sheet([(-0.46, 0.842, -0.45), (0.46, 0.842, -0.45), (0.36, 0.850, -0.92), (-0.36, 0.850, -0.92)], "cloth", (0, 1, 0)))
     return left, once
 
 

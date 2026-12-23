@@ -6,7 +6,9 @@
 What makes it its own shape: a full-width body whose wings still show as two long swellings; a wide mouth filled with **upright** bars
 behind one level bar; a bright line along the flank that **steps down** behind the front door and climbs again over the rear wheel;
 upright tail lamps at the wings' ends without fins; a rear window that does not wrap round. No single saloon of the period had this
-set: those with upright bars had a tall radiator shell, those with a wide mouth level or toothed grilles.
+set: those with upright bars had a tall radiator shell, those with a wide mouth level or toothed grilles. Asked which real
+car it is, a reviewer without any knowledge of this project (a language model, not a person) answered "none" for both, 85 and 80 % sure; closest
+came the Morris Oxford (45 of 100) and the Renault Frégate (35 to 40).
 Reference: [the car park at the Patscherkofel cable car, January 1960](../../../../docs/content/reference/parking-patscherkofel-1960.jpg): the larger
 saloons and the estate at its right edge.
 

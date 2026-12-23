@@ -5,8 +5,8 @@ that says what keeps the shape from being anybody's real vehicle.
 
 | Folder | Models | Length | Triangles, whole and bare |
 |---|---|---:|---:|
-| [RoundSaloon](RoundSaloon/README.md) | `RoundSaloon`: round two-door saloon, **the reference for all others** | 3.73 m | 35,000 |
-| [BubbleCar](BubbleCar/README.md) | `BubbleCar`: egg-shaped two-seater | 2.59 m | 31,600 |
+| [RoundSaloon](RoundSaloon/README.md) | `RoundSaloon`: two-door saloon, **the reference for all others** | 3.85 m | 35,000 |
+| [BubbleCar](BubbleCar/README.md) | `BubbleCar`: egg-shaped two-seater | 2.59 m | 30,600 |
 | [FamilyCar](FamilyCar/README.md) | `FamilySaloon`, `FamilyEstate`: one four-door car with two tails | 4.39 m | 35,000 and 35,200 |
 | [PostCoach](PostCoach/README.md) | `PostCoach`: bonneted mountain coach with a door of its own | 8.25 m | 56,900 |
 
@@ -58,8 +58,8 @@ The engine makes them from the import settings beside each model and changes lev
 
 | Model | Second level | Third level |
 |---|---|---|
-| RoundSaloon | 17,500 from 85 m | 8,700 from 210 m |
-| BubbleCar | 15,800 from 68 m | 7,900 from 217 m |
+| RoundSaloon | 17,500 from 77 m | 8,700 from 195 m |
+| BubbleCar | 15,300 from 54 m | 7,700 from 179 m |
 | FamilySaloon | 17,500 from 96 m | 8,700 from 247 m |
 | FamilyEstate | 17,600 from 101 m | 8,800 from 284 m |
 | PostCoach | 28,500 from 264 m | 14,200 from 842 m |
