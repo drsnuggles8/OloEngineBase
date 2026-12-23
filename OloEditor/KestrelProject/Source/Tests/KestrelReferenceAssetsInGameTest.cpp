@@ -413,7 +413,8 @@ namespace Kestrel::Tests
         }
 
         // The valley's houses under snow, by day: what the owner judges them by. The forest is cleared through the
-        // player's command; each house stands on the flattest spot near its place and keeps its own foundation.
+        // player's command; each house stands on the flattest spot near its place and keeps its own foundation. The plot is
+        // the valley floor 270 m east of the start camera: 2.3 m of fall over 120 by 60 m, the levellest near the base.
         TEST(KestrelVillageInGame, StartValleyByDay)
         {
             const auto mode = Env::Get("OLO_KESTREL_INGAME");
@@ -427,9 +428,9 @@ namespace Kestrel::Tests
             auto scene = Scene::Create();
             ASSERT_NO_FATAL_FAILURE(OpenStartValley(*scene, 30'000'000));
 
-            for (const f32 x : { 290.0f, 350.0f, 410.0f })
+            for (const f32 x : { 571.0f, 631.0f, 691.0f })
             {
-                const auto clearing = Square(*scene, C::Kind::Clear, "kestrel.work.clear", x, -1768.0f, 29.5f);
+                const auto clearing = Square(*scene, C::Kind::Clear, "kestrel.work.clear", x, -1588.0f, 29.5f);
                 const auto quote = C::QuotePlacement(*scene, clearing);
                 if (quote.Verdict.Accepted)
                     ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kPlace, clearing));
@@ -452,20 +453,20 @@ namespace Kestrel::Tests
                 glm::vec3 At{};
             };
             std::vector<House> houses{
-                { "Farmhouse/FarmhouseLogSnow", { 272.0f, -1770.0f }, { 5.5f, 5.0f }, 8.0f },
-                { "Farmhouse/FarmhouseRenderedSnow", { 296.0f, -1774.0f }, { 5.8f, 7.3f }, 0.0f },
-                { "SkiSchool/SkiSchoolSnow", { 324.0f, -1772.0f }, { 7.6f, 5.6f }, 0.0f },
-                { "Gasthof/GasthofSnow", { 352.0f, -1772.0f }, { 8.9f, 7.9f }, 0.0f },
-                { "Church/ChurchSnow", { 382.0f, -1778.0f }, { 6.6f, 13.6f }, -6.0f },
-                { "Farmhouse/FarmhouseBarnSnow", { 408.0f, -1770.0f }, { 6.6f, 9.4f }, -10.0f },
-                { "HayBarn/HayBarnBoardsSnow", { 430.0f, -1776.0f }, { 4.3f, 3.7f }, 14.0f },
+                { "Farmhouse/FarmhouseLogSnow", { 572.0f, -1606.0f }, { 5.5f, 5.0f }, 8.0f },
+                { "Farmhouse/FarmhouseRenderedSnow", { 596.0f, -1608.0f }, { 5.8f, 7.3f }, 0.0f },
+                { "SkiSchool/SkiSchoolSnow", { 620.0f, -1607.0f }, { 7.6f, 5.6f }, 0.0f },
+                { "Gasthof/GasthofSnow", { 647.0f, -1608.0f }, { 8.9f, 7.9f }, 0.0f },
+                { "Church/ChurchSnow", { 675.0f, -1610.0f }, { 6.6f, 13.6f }, -6.0f },
+                { "Farmhouse/FarmhouseBarnSnow", { 700.0f, -1605.0f }, { 6.6f, 9.4f }, -10.0f },
+                { "HayBarn/HayBarnBoardsSnow", { 717.0f, -1612.0f }, { 4.3f, 3.7f }, 14.0f },
             };
             for (House& house : houses)
             {
                 f32 best = 1.0e9f;
-                for (f32 dx = -5.0f; dx <= 5.0f; dx += 1.0f)
+                for (f32 dx = -3.0f; dx <= 3.0f; dx += 1.0f)
                 {
-                    for (f32 dz = -8.0f; dz <= 8.0f; dz += 1.0f)
+                    for (f32 dz = -4.0f; dz <= 4.0f; dz += 1.0f)
                     {
                         const glm::vec2 at = house.Near + glm::vec2(dx, dz);
                         f32 low = 1.0e9f, high = -1.0e9f;
@@ -523,6 +524,8 @@ namespace Kestrel::Tests
             // direction to the sun go into the log, for a render with exactly these (scratch, not part of the tools).
             const auto pair = [&](const char* name, const House& house, glm::vec3 eye, glm::vec3 target, f32 fov)
             {
+                if (eye.y < 5.0f) // a person's eyes, above the ground where they stand
+                    eye.y += groundAt(house.At.x + eye.x, house.At.z + eye.z) - house.At.y;
                 views.push_back({ name, house.At + eye, house.At + target, fov });
                 std::cout << "[InGame] pair " << name << " " << house.Model << " eye " << eye.x << ' ' << eye.y << ' ' << eye.z << " target " << target.x
                           << ' ' << target.y << ' ' << target.z << " fov " << fov << '\n';
@@ -531,13 +534,14 @@ namespace Kestrel::Tests
             pair("Pair_Gasthof", gasthof, { -12.0f, 1.8f, 22.0f }, { 0.3f, 5.6f, 0.0f }, 48.0f);
             pair("Pair_GasthofDoor", gasthof, { 2.2f, 1.7f, 9.8f }, { -0.3f, 1.45f, 4.9f }, 46.0f);
             pair("Pair_GasthofGameDistance", gasthof, strategy(glm::vec3(0.0f), 80.0f), { 0.0f, 0.0f, 0.0f }, 45.0f);
+            ASSERT_NO_FATAL_FAILURE(TakePictures(*scene, device, vulkan, views, []() {}));
+            // After the pictures: the clock turns the light only when a frame is drawn; before that the scene's authored one stands here.
             for (const auto entity : scene->GetAllEntitiesWith<DirectionalLightComponent>())
             {
                 const auto& sun = Entity{ entity, scene.Raw() }.GetComponent<DirectionalLightComponent>();
                 std::cout << "[InGame] light towards " << sun.m_Direction.x << ' ' << sun.m_Direction.y << ' ' << sun.m_Direction.z << " intensity "
                           << sun.m_Intensity << " color " << sun.m_Color.r << ' ' << sun.m_Color.g << ' ' << sun.m_Color.b << '\n';
             }
-            ASSERT_NO_FATAL_FAILURE(TakePictures(*scene, device, vulkan, views, []() {}));
         }
 
         // The lifts with their station models under snow, and the slopes' machines, signs and furniture, seen with the
