@@ -75,37 +75,37 @@ AssetSpec:
       Size: [0.67, 1.78, 1.92]
     - Lods: [CometLOD0.gltf, CometLOD1.gltf, CometLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.76, 1.92]
+      Size: [0.67, 1.75, 1.92]
     - Lods: [CometScarletLOD0.gltf, CometScarletLOD1.gltf, CometScarletLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.76, 1.92]
+      Size: [0.67, 1.75, 1.92]
     - Lods: [CometLemonLOD0.gltf, CometLemonLOD1.gltf, CometLemonLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.76, 1.92]
+      Size: [0.67, 1.75, 1.92]
     - Lods: [CometMintLOD0.gltf, CometMintLOD1.gltf, CometMintLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.76, 1.92]
+      Size: [0.67, 1.75, 1.92]
     - Lods: [CometCoalLOD0.gltf, CometCoalLOD1.gltf, CometCoalLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.76, 1.92]
+      Size: [0.67, 1.75, 1.92]
     - Lods: [CometSnowLOD0.gltf, CometSnowLOD1.gltf, CometSnowLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.76, 1.92]
+      Size: [0.67, 1.75, 1.92]
     - Lods: [AlpineLOD0.gltf, AlpineLOD1.gltf, AlpineLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.73, 1.92]
+      Size: [0.67, 1.74, 1.92]
     - Lods: [AlpineGlacierLOD0.gltf, AlpineGlacierLOD1.gltf, AlpineGlacierLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.73, 1.92]
+      Size: [0.67, 1.74, 1.92]
     - Lods: [AlpineTangerineLOD0.gltf, AlpineTangerineLOD1.gltf, AlpineTangerineLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.73, 1.92]
+      Size: [0.67, 1.74, 1.92]
     - Lods: [AlpineFirLOD0.gltf, AlpineFirLOD1.gltf, AlpineFirLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.73, 1.92]
+      Size: [0.67, 1.74, 1.92]
     - Lods: [AlpineVioletLOD0.gltf, AlpineVioletLOD1.gltf, AlpineVioletLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.73, 1.92]
+      Size: [0.67, 1.74, 1.92]
     - Lods: [AlpineChalkLOD0.gltf, AlpineChalkLOD1.gltf, AlpineChalkLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.73, 1.92]
+      Size: [0.67, 1.74, 1.92]

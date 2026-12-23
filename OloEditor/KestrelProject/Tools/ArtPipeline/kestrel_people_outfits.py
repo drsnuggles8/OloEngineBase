@@ -747,7 +747,7 @@ def alpine() -> Figurine:
     f.add(Part("bun", "Head", bun, (220, 96, 40), lambda c, n, p: (n[:, 2] < 0).astype(int), paint.twisted_hair, share={"all": 0.55}, reach=0.010, fold=0.3))
     f.add(Part("pearl", "Head", wear.pearl(m, 0.55), (72, 30, 12), lambda c, n, p: np.zeros(len(c), int), paint.pearl, share={"all": 0.9}, mirror=True, reach=0.004, subdivide=0))
     f.add(Part("hairband", "Outfit", band, (320, 110, 44), quarters((0, 1.66, 0), (0, 0.95, -0.31)), paint.headband, fields=around_head(BAND[0])))
-    f.add(Part("hair", "Head", hair, (900, 390, 160), quarters((0, 1.655, -0.006)), paint.hair_piece, share={"all": 0.66}, reach=0.012, fold=0.35))
+    f.add(Part("hair", "Head", hair, (840, 380, 160), quarters((0, 1.655, -0.006)), paint.hair_piece, share={"all": 0.66}, reach=0.012, fold=0.35))
     f.lips = 0.80
     dress_head(f, hair=0.0, counts=(1480, 660, 320), tuck=0.55, under=[hair, band])
     gear(f, "red", goggles=False, kit="Sixties")

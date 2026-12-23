@@ -190,7 +190,7 @@ class Strips:
         for k in range(3):
             np.add.at(own, t[:, k], face)
         own /= np.maximum(np.linalg.norm(own, axis=1, keepdims=True), 1e-12)
-        flat = np.clip((0.55 - (own * n).sum(1)) / 0.35, 0, 1)[:, None]
+        flat = (np.clip((0.55 - (own * n).sum(1)) / 0.35, 0, 1) * (np.linalg.norm(own, axis=1) > 0.5))[:, None]
         n = n * (1 - flat) + own * flat
         n /= np.linalg.norm(n, axis=1, keepdims=True)
         self.rows.append(dict(p=p, n=n, uv=uv, t=t))
