@@ -57,8 +57,8 @@ namespace Kestrel::Patrol
     //   Sweeps u32 (SweepPolicy), RunsHeld u32 (open runs waiting for their sweep),
     //   HourlyWage, WagesToday, UnpostedWages i64 (minor units),
     //   Casualties u32 (injured guests nobody is with yet), NextHelpAt u64 (the earliest second one of
-    //   them is reached: by the patroller on the way, else by outside help; 0 without one),
-    //   NextHelpFromOutside u32 (1: that help is the mountain rescue, no patroller is on the way),
+    //   them is reached: by the patroller on the way, else by outside help, midnight at the latest;
+    //   0 without one), NextHelpFromOutside u32 (1: that help is not the resort's own patrol),
     //   ReachedToday, OutsideHelpToday u64, AverageResponseToday, WorstResponseToday u32 (seconds),
     //   and the same four for Yesterday.
     inline constexpr std::string_view kView = "Kestrel.Patrol";
@@ -132,8 +132,18 @@ namespace Kestrel::Patrol
     [[nodiscard]] bool HoldsRun(const KestrelPatrolComponent& patrol, u64 segment);
     // Whether nobody has checked the run today. Its hidden rocks and ice hurt more guests.
     [[nodiscard]] bool IsUnswept(const KestrelPatrolComponent& patrol, u64 segment);
-    // Whether an injured guest lies on the run with nobody there yet.
-    [[nodiscard]] bool HasUnattendedCasualty(const KestrelPatrolComponent& patrol, u64 segment);
+    // When somebody is with the guest of a rescue: the patroller on the way, else the
+    // mountain rescue, and at midnight at the latest, which takes everybody home.
+    struct Help
+    {
+        u64 At = 0;
+        bool Outside = false; // not the resort's own patrol
+    };
+    [[nodiscard]] Help HelpOf(const Task& task);
+    // Whether an injured guest lies on the run at `at` with nobody there yet. The guests
+    // act a tick ahead of the patrol, so this goes by when help arrives, not by whether
+    // the patrol has noted it. A fall of this same tick has had nobody sent to it yet.
+    [[nodiscard]] bool HasUnattendedCasualty(const KestrelPatrolComponent& patrol, u64 segment, u64 at);
 
     // What the safety reputation reads (#1860): the day so far and the day before,
     // empty in a world without a patrol. A guest still waiting is not in it yet.

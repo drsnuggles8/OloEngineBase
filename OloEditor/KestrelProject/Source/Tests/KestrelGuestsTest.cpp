@@ -18,6 +18,7 @@
 #include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
@@ -353,6 +354,8 @@ namespace Kestrel::Tests
             visitor.Budget = 500;
             guests.Present.Add(visitor);
             guests.Wakes.Add({ visitor.WakeAt, visitor.Id });
+            std::ranges::make_heap(guests.Wakes, [](const G::Wake& a, const G::Wake& b)
+                                   { return a.At != b.At ? a.At > b.At : a.Id > b.Id; });
             ++guests.ArrivedToday;
             G::Recount(guests);
             return guests.Present.Last();
@@ -1326,6 +1329,25 @@ namespace Kestrel::Tests
         RunUntil(*m_Scene, At(9, 12));
         EXPECT_EQ(guest.Act, G::Activity::Learning);
         EXPECT_EQ(guest.Day.Facility, schools.Far);
+    }
+
+    // A patrol comes and a school loses its instructors in one minute. The two together must
+    // not look to the guests' tables like what was there before.
+    TEST_F(KestrelGuests, APatrolThatComesAsASchoolClosesHidesNeitherChange)
+    {
+        StartWorld(*m_Scene);
+        const auto schools = TwoSchools(*m_Scene, true);
+        const u64 first = OneLearner(*m_Scene).Id;
+        RunUntil(*m_Scene, At(9, 1));
+        ASSERT_EQ(G::FindGuest(*G::Find(*m_Scene), first)->Where, 221u) << "to the nearer one";
+
+        Apply(*m_Scene, Patrol::kSetPatrolCommand, Patrol::SetPatrolCommand{ 0, 1, 0, 0 });
+        // The number the tables take for the patrol is then the nearer school's ID.
+        Patrol::Ensure(*m_Scene).SweepRevision = schools.Near - 1;
+        Apply(*m_Scene, SkiSchool::kSetInstructorsCommand, SkiSchool::SetInstructorsCommand{ schools.Near, 0, 0 });
+        const u64 second = OneLearner(*m_Scene).Id;
+        RunUntil(*m_Scene, At(9, 2));
+        EXPECT_EQ(G::FindGuest(*G::Find(*m_Scene), second)->Where, 231u) << "to the one that teaches";
     }
 
     // Nor does one nobody gets home from (G-14).

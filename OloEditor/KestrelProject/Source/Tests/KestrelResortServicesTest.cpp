@@ -136,6 +136,10 @@ namespace Kestrel::Tests
             RunUntil(*resort, At(23, 50));
             // A search with no guest record that nobody has reached by midnight.
             ASSERT_TRUE(P::ReportCrash(*resort, { .Guest = 0, .Segment = kBlueRun, .Permille = 500, .End = kBase, .At = At(23, 50) }));
+            RunUntil(*resort, At(23, 51));
+            const auto& views = resort->GetGameState().Views;
+            EXPECT_EQ(views.GetColumn<u64>(P::kView, "NextHelpAt")[0], At(24)) << "midnight ends the wait, so nobody is promised 00:30";
+            EXPECT_EQ(views.GetColumn<u32>(P::kView, "NextHelpFromOutside")[0], 1u);
             const auto today = P::ResponseOf(*resort)->Today;
             const auto& guests = *G::Find(*resort);
             const u64 visitors = guests.ArrivedToday, crashes = guests.Day.Crashes;

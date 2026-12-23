@@ -272,13 +272,12 @@ namespace Kestrel::Patrol
                     if (task.Kind == TaskKind::AvalancheControl || task.State == TaskState::Working)
                         continue;
                     ++unattended;
-                    // Until a patroller sets off, the mountain rescue is the help that is coming.
-                    const bool outside = task.State == TaskState::Waiting;
-                    help[i] = outside ? task.ReportedAt + Tuning::kOutsideHelpSeconds : task.ReachedAt;
-                    if (nextHelp == 0 || help[i] < nextHelp)
+                    const Help coming = HelpOf(task);
+                    help[i] = coming.At;
+                    if (nextHelp == 0 || coming.At < nextHelp)
                     {
-                        nextHelp = help[i];
-                        fromOutside = outside;
+                        nextHelp = coming.At;
+                        fromOutside = coming.Outside;
                     }
                 }
             }

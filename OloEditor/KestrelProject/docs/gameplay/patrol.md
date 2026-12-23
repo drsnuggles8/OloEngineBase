@@ -29,7 +29,7 @@ from 90 minutes before the lifts open to 90 minutes after they close, on ski-sea
 of the lift operator's hourly wage in `Economy.olocontent`, posted each tick to `Wages`; a refused posting is
 retried and settles before the month closes, as the lifts' does. When the shift ends or the player cuts the crew,
 everybody who is free goes home at once, wherever they stand in the crew. Whoever is on a call or a sweep finishes it,
-paid, takes no new one, and goes home then.
+paid, takes no new one, and goes home then. Both hold to the second, also when a shift ends inside a clock tick.
 
 **Posts.** Patrollers stand by at the tops of the lifts, placed one at a time where each shortens the ways to all
 open runs together the most. When nobody can shorten them further, the next patrollers start a second layer.
@@ -53,7 +53,9 @@ from the valley, with a crew, without one and outside the shift. Anyone still ou
 [other guests still out](guests.md), and the wait until then counts.
 
 **What the wait costs.** After five minutes a casualty loses one mood point per 10 seconds, at most 300. A guest
-who skis past a casualty nobody has reached yet loses 40, once a day. Both count as the `Crash` complaint.
+who skis past a casualty nobody has reached yet loses 40, once a day. "Yet" goes by the second help arrives. Guests act
+before the patrol in a clock tick, so a guest who passes in the very minute of the fall counts as alone with it. Both count
+as the `Crash` complaint.
 
 ### Response time
 
@@ -102,7 +104,8 @@ A guest named in a rescue must be down (`Guests::kDown`) on a run, and goes home
 
 The feed has one patrol line: a casualty with the run's name and the minutes until help, else the runs still to be
 swept, else the day's average. While no patroller is on the way, the minutes are those until the mountain rescue comes
-(`valley rescue in 38 min`), so the line counts down from the fall. With a casualty it comes right after the lifts, else after everything else. A piste's details say whether it is swept and when it opens, and how soon help
+(`valley rescue in 38 min`), so the line counts down from the fall. Late in the evening they are the minutes until midnight,
+when everybody still out is taken home. With a casualty it comes right after the lifts, else after everything else. A piste's details say whether it is swept and when it opens, and how soon help
 reaches its middle. There, **O** steps the sweep order, **Page Up / Page Down** change the crew and **Home** returns
 it to automatic.
 

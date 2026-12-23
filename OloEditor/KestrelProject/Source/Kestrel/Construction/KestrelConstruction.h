@@ -22,6 +22,8 @@ namespace OloEngine
 namespace Kestrel::Construction
 {
     inline constexpr Ledger::BookKey kBook{ 1, 1 };
+    // The records a save can hold, undone ones included.
+    inline constexpr u32 kMaxRecords = 1u << 20;
     inline constexpr std::string_view kPlace = "Kestrel.PlaceConstruction";
     inline constexpr std::string_view kUndo = "Kestrel.UndoConstruction";
     inline constexpr std::string_view kRedo = "Kestrel.RedoConstruction";

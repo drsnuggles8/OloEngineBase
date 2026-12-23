@@ -42,8 +42,8 @@ namespace Kestrel::SkiSchool
         constexpr u32 kSaveVersion = 1;
         constexpr u32 kStaffingBytes = 8 + 4;
         constexpr u32 kPupilBytes = 3 * 8 + 3 * 2 + 1;
-        // As many schools as a save may hold staffing for.
-        constexpr u32 kMaxSchools = 4'096;
+        // Every building a save can hold may be a school with a staffing record.
+        constexpr u32 kMaxSchools = Construction::kMaxRecords;
         constexpr u64 kSecondsPerHour = 3'600;
         // Any school the content allows, working around the clock for a month the
         // ledger could not close.

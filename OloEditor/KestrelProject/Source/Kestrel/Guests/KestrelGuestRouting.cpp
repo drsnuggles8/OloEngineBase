@@ -694,9 +694,11 @@ namespace Kestrel::Guests
                 Mix(liftKey, Lifts::RideSecondsOf(scene, lift).value_or(0));
             }
         }
-        // Nothing is mixed in without a ski patrol.
-        if (const auto* patrol = HoldingPatrol(scene, at))
-            Mix(liftKey, patrol->SweepRevision + 1);
+        // No lift has the ID 0, so it ends their list; the patrol's own number, 0 without one,
+        // always stands before the schools'. No list can be read as part of another.
+        Mix(liftKey, 0);
+        const auto* patrol = HoldingPatrol(scene, at);
+        Mix(liftKey, patrol ? patrol->SweepRevision + 1 : 0);
         // A ski school's staffing and the snow it teaches on change no construction record.
         for (const SkiSchool::School& school : SkiSchool::SchoolsOf(scene))
         {

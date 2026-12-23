@@ -423,6 +423,25 @@ namespace Kestrel::Tests
         EXPECT_EQ(StateDigest::Compute(*loaded), StateDigest::Compute(*world));
     }
 
+    // Any building may be a school, so a save reads back staffing for as many as it can hold.
+    TEST_F(KestrelSkiSchool, StaffingForThousandsOfSchoolsIsReadBack)
+    {
+        const GameComponentInfo* info = GameModuleHost::FindActiveComponent("KestrelSkiSchoolComponent");
+        ASSERT_NE(info, nullptr);
+        KestrelSkiSchoolComponent office;
+        for (u64 school = 1; school <= 5'000; ++school)
+            office.Staff.Add({ school, 1 });
+        std::vector<u8> bytes;
+        FMemoryWriter writer(bytes);
+        info->SerializeSaveGame(writer, &office);
+        KestrelSkiSchoolComponent loaded;
+        FMemoryReader reader(bytes);
+        info->SerializeSaveGame(reader, &loaded);
+        ASSERT_FALSE(reader.IsError());
+        EXPECT_EQ(loaded.Staff.Num(), 5'000);
+        EXPECT_EQ(loaded.Staff.Last().Building, 5'000u);
+    }
+
     // D-6: a block this module could not have written refuses the load.
     TEST_F(KestrelSkiSchool, AnInconsistentSaveIsRefusedLoudly)
     {

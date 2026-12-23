@@ -161,10 +161,13 @@ namespace Kestrel::Patrol
 
         // Sends home whoever is too many and has nothing to finish, wherever it stands in
         // the crew: nobody free is left while there are too many, so none gets a new call.
-        // It is paid until `now`.
+        // It is paid until `now`. The shift can end inside a tick: from that second nobody
+        // is wanted, and whoever is still busy is paid until it is done.
         void Dismiss(Watch& watch, u64 now)
         {
             Component& patrol = watch.Patrol;
+            if (now >= watch.Hours.To)
+                watch.Wanted = 0;
             for (i32 i = patrol.Crew.Num() - 1; i >= 0 && patrol.Crew.Num() > watch.Wanted; --i)
             {
                 if (patrol.Crew[i].Does != Duty::Idle && patrol.Crew[i].Does != Duty::Moving)
@@ -285,8 +288,9 @@ namespace Kestrel::Patrol
         }
 
         // The waiting calls in the order they are answered: a slide before a crash
-        // before control work, then the longest wait.
-        void Answer(Watch& watch, u64 now)
+        // before control work, then the longest wait. Returns whether somebody was there
+        // already: that call is under way in this very second.
+        bool Answer(Watch& watch, u64 now)
         {
             Component& patrol = watch.Patrol;
             const auto anyFree = [&]
@@ -307,10 +311,11 @@ namespace Kestrel::Patrol
             };
             std::sort(calls.begin(), calls.end(), [&](i32 a, i32 b)
                       { return urgency(a) < urgency(b); });
+            bool there = false;
             for (const i32 index : calls)
             {
                 if (!anyFree())
-                    return;
+                    break;
                 Task& task = patrol.Tasks[index];
                 WaysTo(patrol.Ways, task.Node, watch.Ways);
                 i32 nearest = -1;
@@ -338,7 +343,9 @@ namespace Kestrel::Patrol
                 patroller.Subject = task.Id;
                 patroller.Since = now;
                 patroller.Until = soonest + task.WorkSeconds;
+                there = there || soonest <= now;
             }
+            return there;
         }
 
         // Each free patroller takes the run it can start soonest; the ones the
@@ -498,13 +505,22 @@ namespace Kestrel::Patrol
             if (watch.OnShift)
                 SyncRuns(watch, config, from);
             watch.PaidFrom = watch.OnShift ? from : start;
-            watch.PaidTo = watch.OnShift ? to : end;
+            watch.PaidTo = end;
             Hire(watch, watch.PaidFrom);
-            for (u64 now = start; now < end; now = NextChange(*patrol, now))
+            const auto following = [&](u64 now)
             {
-                Complete(watch, now);
-                Dismiss(watch, now);
-                Answer(watch, now);
+                const u64 next = NextChange(*patrol, now);
+                return watch.OnShift && now < to ? std::min(next, to) : next;
+            };
+            for (u64 now = start; now < end; now = following(now))
+            {
+                // Again when a call's patroller stood beside it: nothing later would say so.
+                // Each round finishes or starts work on a call, so it ends.
+                do
+                {
+                    Complete(watch, now);
+                    Dismiss(watch, now);
+                } while (Answer(watch, now));
                 Sweep(watch, now);
                 ReturnToPosts(watch, now);
             }
@@ -728,10 +744,18 @@ namespace Kestrel::Patrol
         return !run || run->State != SweepState::Swept;
     }
 
-    bool HasUnattendedCasualty(const KestrelPatrolComponent& patrol, u64 segment)
+    Help HelpOf(const Task& task)
     {
-        return std::ranges::any_of(patrol.Tasks, [segment](const Task& task)
-                                   { return task.Segment == segment && IsRescue(task) && !Reached(task); });
+        const u64 midnight = task.ReportedAt - task.ReportedAt % kSecondsPerDay + kSecondsPerDay;
+        const u64 arrives = task.State == TaskState::Waiting ? task.ReportedAt + Tuning::kOutsideHelpSeconds : task.ReachedAt;
+        // Midnight takes home whoever still waits.
+        return { std::min(arrives, midnight), task.Patroller == 0 || arrives > midnight };
+    }
+
+    bool HasUnattendedCasualty(const KestrelPatrolComponent& patrol, u64 segment, u64 at)
+    {
+        return std::ranges::any_of(patrol.Tasks, [segment, at](const Task& task)
+                                   { return task.Segment == segment && IsRescue(task) && task.ReportedAt <= at && at < HelpOf(task).At; });
     }
 
     std::optional<Response> ResponseOf(const Scene& scene)

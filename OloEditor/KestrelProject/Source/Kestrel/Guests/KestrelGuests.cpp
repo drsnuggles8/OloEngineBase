@@ -352,7 +352,7 @@ namespace Kestrel::Guests
             if (crowded)
                 Complain(context.Guests, guest, Reason::Crowding, 6);
             Reputation::CountRun(context.Reported, surface, fit < 0, crowded);
-            if (context.Watch && !(guest.Day.Complaints & ReasonBit(Reason::Crash)) && Patrol::HasUnattendedCasualty(*context.Watch, segment.Id))
+            if (context.Watch && !(guest.Day.Complaints & ReasonBit(Reason::Crash)) && Patrol::HasUnattendedCasualty(*context.Watch, segment.Id, at))
                 Complain(context.Guests, guest, Reason::Crash, Tuning::kUnattendedMood);
             const auto speed = static_cast<u32>(1'000ull * segment.Travel / (guest.WakeAt - at));
             // Derive a local PCG from the Guests domain. Sampling risk

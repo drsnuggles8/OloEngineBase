@@ -198,15 +198,15 @@ namespace Kestrel::Tests
             return run ? run->State : P::SweepState::Closed;
         }
 
-        // A visitor with no money at a node, on its way home: it skis from there next.
-        u64 VisitorAt(Scene& scene, N::Id node)
+        // A visitor with no money at a node, on its way home: it skis from there next, or at `at`.
+        u64 VisitorAt(Scene& scene, N::Id node, u64 at = 0)
         {
             auto& guests = G::Ensure(scene);
             G::Guest visitor;
             visitor.Id = L::kGuestRiderBit | guests.NextSerial++;
             visitor.Home = kHome;
             visitor.Where = node;
-            visitor.Since = visitor.WakeAt = Clock::Now(scene);
+            visitor.Since = visitor.WakeAt = std::max(at, Clock::Now(scene));
             visitor.Skill = 350;
             visitor.Mood = 700;
             visitor.Patience = 5;
@@ -300,7 +300,7 @@ namespace Kestrel::Tests
         const u32 permille = G::FallPermille(GuestOf(*m_Scene, id));
         EXPECT_EQ(task.ReachedAt - task.ReportedAt, 300u * permille / 1'000 * P::Tuning::kSkiPercent / 100);
         EXPECT_EQ(patrol.Crew[0].Does, P::Duty::Rescuing);
-        EXPECT_TRUE(P::HasUnattendedCasualty(patrol, kNearRun));
+        EXPECT_TRUE(P::HasUnattendedCasualty(patrol, kNearRun, Clock::Now(*m_Scene)));
         const auto& views = m_Scene->GetGameState().Views;
         EXPECT_EQ(views.GetColumn<u32>(P::kView, "Casualties")[0], 1u);
         EXPECT_EQ(views.GetColumn<u64>(P::kView, "NextHelpAt")[0], task.ReachedAt) << "the incident shows its progress";
@@ -310,7 +310,7 @@ namespace Kestrel::Tests
         RunUntil(*m_Scene, (task.ReachedAt + 59) / 60 * 60);
         ASSERT_EQ(patrol.Tasks.Num(), 1);
         EXPECT_EQ(patrol.Tasks[0].State, P::TaskState::Working);
-        EXPECT_FALSE(P::HasUnattendedCasualty(patrol, kNearRun));
+        EXPECT_FALSE(P::HasUnattendedCasualty(patrol, kNearRun, Clock::Now(*m_Scene)));
         const u64 done = patrol.Tasks[0].DoneAt;
         EXPECT_GE(done - task.ReachedAt, P::Tuning::kTreatSeconds);
 
@@ -528,6 +528,11 @@ namespace Kestrel::Tests
         EXPECT_EQ(day.Reached, 2u);
         EXPECT_EQ(day.WaitedSeconds, 1'200u);
         EXPECT_EQ(day.OutsideHelp, 1u);
+        for (const P::Task& task : patrol.Tasks)
+        {
+            EXPECT_EQ(P::HelpOf(task).At, kMidnight) << "and nobody is promised help after it";
+            EXPECT_EQ(P::HelpOf(task).Outside, task.ReachedAt > kMidnight);
+        }
     }
 
     TEST_F(KestrelPatrol, GuestsWhoPassAnUnattendedCasualtyMindOnce)
@@ -542,6 +547,28 @@ namespace Kestrel::Tests
         const auto& passer = GuestOf(*m_Scene, id);
         EXPECT_NE(passer.Day.Complaints & G::ReasonBit(G::Reason::Crash), 0);
         EXPECT_EQ(passer.Day.Injured, 0u);
+    }
+
+    // The guests act before the patrol in a tick, so they go by the second help arrives.
+    TEST_F(KestrelPatrol, AGuestWhoPassesOnceHelpIsThereDoesNotMind)
+    {
+        StartWorld(*m_Scene);
+        Hire(*m_Scene, 1);
+        RunUntil(*m_Scene, At(9));
+        (void)Injure(*m_Scene, kNearRun);
+        RunUntil(*m_Scene, At(9, 2));
+        const u64 reached = PatrolOf(*m_Scene).Tasks[0].ReachedAt;
+        RunUntil(*m_Scene, reached / 60 * 60);
+        ASSERT_LT(Clock::Now(*m_Scene), reached) << "help arrives inside the next tick";
+        ASSERT_EQ(PatrolOf(*m_Scene).Tasks[0].State, P::TaskState::OnTheWay);
+        const u64 before = VisitorAt(*m_Scene, 11, reached - 1), after = VisitorAt(*m_Scene, 11, reached);
+        const u64 crashes = G::Find(*m_Scene)->Day.Crashes;
+        RunUntil(*m_Scene, reached / 60 * 60 + 60);
+        ASSERT_EQ(GuestOf(*m_Scene, before).Where, kNearRun);
+        ASSERT_EQ(GuestOf(*m_Scene, after).Where, kNearRun);
+        ASSERT_EQ(G::Find(*m_Scene)->Day.Crashes, crashes) << "neither fell itself";
+        EXPECT_NE(GuestOf(*m_Scene, before).Day.Complaints & G::ReasonBit(G::Reason::Crash), 0) << "nobody was there yet";
+        EXPECT_EQ(GuestOf(*m_Scene, after).Day.Complaints & G::ReasonBit(G::Reason::Crash), 0);
     }
 
     TEST_F(KestrelPatrol, RunsOpenOnceSweptAndTheAutomaticCrewIsDoneBeforeTheLiftsOpen)
@@ -637,6 +664,54 @@ namespace Kestrel::Tests
         EXPECT_EQ(patrol.Today, P::ResponseDay{});
         EXPECT_EQ(patrol.WagesToday, 0);
         EXPECT_EQ(SweepOf(*m_Scene, kNearRun), P::SweepState::Pending) << "every day starts with a sweep";
+    }
+
+    // Lifts that close at 16:32 end the shift at 18:02, inside a five-minute tick: from that
+    // second nobody takes a call, and whoever is still busy is paid until it is done.
+    TEST_F(KestrelPatrol, AShiftThatEndsInsideATickEndsAtItsOwnSecond)
+    {
+        StartWorld(*m_Scene);
+        Hire(*m_Scene, 2);
+        auto& clock = Clock::Ensure(*m_Scene);
+        clock.TickSeconds = 300;
+        clock.LiftsCloseMinute = 16 * 60 + 32;
+        RunUntil(*m_Scene, At(17, 45));
+        // From the post at the run's top: 105 s down to it, 600 s of treating, 300 s to the foot.
+        constexpr u64 kDone = At(18, 4);
+        ASSERT_TRUE(P::ReportCrash(*m_Scene, { .Guest = 0, .Segment = kNearRun, .Permille = 500, .End = 10, .At = kDone - 1'005 }));
+        RunUntil(*m_Scene, At(18));
+        const auto& patrol = PatrolOf(*m_Scene);
+        ASSERT_EQ(patrol.Crew.Num(), 2);
+        ASSERT_EQ(patrol.Tasks.Num(), 1);
+        ASSERT_EQ(patrol.Tasks[0].DoneAt, kDone);
+        const u64 paid = patrol.PaidSeconds;
+        ASSERT_TRUE(P::ReportCrash(*m_Scene, { .Guest = 0, .Segment = kNearRun, .Permille = 500, .End = 10, .At = At(18, 3) }));
+        RunUntil(*m_Scene, At(18, 5));
+        EXPECT_TRUE(patrol.Crew.IsEmpty());
+        ASSERT_EQ(patrol.Tasks.Num(), 1);
+        EXPECT_EQ(patrol.Tasks[0].State, P::TaskState::Waiting) << "a call after the shift is the mountain rescue's";
+        EXPECT_EQ(patrol.PaidSeconds - paid, 120u + 240u) << "one until the shift's end, one until its rescue was done";
+        RunUntil(*m_Scene, At(18, 10));
+        EXPECT_EQ(patrol.PaidSeconds - paid, 120u + 240u);
+    }
+
+    // Work at the very place a patroller stands starts and ends in its own seconds, one
+    // order after the other, not at the next tick.
+    TEST_F(KestrelPatrol, WorkWhereAPatrollerStandsStartsAtOnce)
+    {
+        StartWorld(*m_Scene);
+        Hire(*m_Scene, 1);
+        RunUntil(*m_Scene, At(10));
+        const auto& patrol = PatrolOf(*m_Scene);
+        ASSERT_EQ(patrol.Crew[0].Does, P::Duty::Idle);
+        ASSERT_EQ(patrol.Crew[0].At, 11u);
+        for (const u64 sector : { 7u, 8u })
+            ASSERT_NE(P::OrderControl(*m_Scene, { .Subject = sector, .Node = 11, .Place = { 0, 90'000 }, .WorkSeconds = 10, .At = At(10) }), 0u);
+        RunUntil(*m_Scene, At(10, 1));
+        EXPECT_EQ(P::ControlledAt(*m_Scene, 7), At(10) + 10);
+        EXPECT_EQ(P::ControlledAt(*m_Scene, 8), At(10) + 20);
+        EXPECT_TRUE(patrol.Tasks.IsEmpty());
+        EXPECT_EQ(patrol.Crew[0].Does, P::Duty::Idle);
     }
 
     // #1739's interface: control work with a record of when it was done, and a
