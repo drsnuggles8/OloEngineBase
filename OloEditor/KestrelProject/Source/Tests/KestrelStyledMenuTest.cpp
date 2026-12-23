@@ -259,6 +259,96 @@ namespace Kestrel::Tests
         EXPECT_TRUE(changed);
     }
 
+    TEST(KestrelStyledMenu, ATextFieldTakesKeysAndCharactersInTheOrderTheyCame)
+    {
+        Menu::Ui ui;
+        std::string name = "Hill";
+        bool selected = false;
+        bool submitted = false;
+        bool other = false;
+        const auto draw = [&]()
+        {
+            ui.Begin(kWidth, kHeight, Menu::Themes()[0], true, { 2.0f, 2.0f });
+            ui.BeginWindow("Name", 600.0f);
+            submitted = ui.TextField("Name", name, selected, 12);
+            other = ui.Button("Other");
+            ui.EndWindow();
+            ui.End();
+        };
+        draw(); // The field takes the focus as its screen opens.
+
+        // A correction between two frames.
+        ASSERT_TRUE(ui.OnKey(Key::Backspace));
+        ASSERT_TRUE(ui.OnCharacter('s'));
+        draw();
+        EXPECT_EQ(name, "Hils");
+        EXPECT_FALSE(submitted);
+
+        // The wheel moves no focus, so it stops no letter, and Space stays a space.
+        ui.OnScroll(1.0f, { 5.0f, 5.0f });
+        ASSERT_TRUE(ui.OnKey(Key::Space));
+        ASSERT_TRUE(ui.OnCharacter(' '));
+        draw();
+        EXPECT_EQ(name, "Hils ");
+        EXPECT_FALSE(submitted);
+        ASSERT_TRUE(ui.OnKey(Key::Backspace));
+
+        // Enter takes the name as it was then.
+        ASSERT_TRUE(ui.OnCharacter('!'));
+        ASSERT_TRUE(ui.OnKey(Key::Enter));
+        ASSERT_TRUE(ui.OnCharacter('x'));
+        draw();
+        EXPECT_EQ(name, "Hils!");
+        EXPECT_TRUE(submitted);
+        draw();
+        EXPECT_FALSE(submitted) << "one Enter submits once";
+
+        // A selected text is replaced by the first character, and Space is a character here.
+        selected = true;
+        ASSERT_TRUE(ui.OnCharacter('A'));
+        ASSERT_TRUE(ui.OnKey(Key::Space));
+        ASSERT_TRUE(ui.OnCharacter(' '));
+        ASSERT_TRUE(ui.OnCharacter(0xFC)); // u umlaut
+        draw();
+        EXPECT_EQ(name, "A \xC3\xBC");
+        ASSERT_TRUE(ui.OnKey(Key::Backspace));
+        draw();
+        EXPECT_EQ(name, "A ") << "Backspace takes a whole character";
+
+        // A click after the character ends the selection only once the character has replaced it.
+        glm::vec2 field{ kWidth * 0.5f, 0.0f };
+        selected = true;
+        for (; selected && field.y < static_cast<f32>(kHeight); field.y += selected ? 4.0f : 0.0f)
+        {
+            ui.OnMouseButton(true, field);
+            ui.OnMouseButton(false, field);
+            draw();
+        }
+        ASSERT_FALSE(selected) << "no point on the centre line clicks the field";
+        selected = true;
+        ASSERT_TRUE(ui.OnCharacter('A'));
+        ui.OnMouseButton(true, field);
+        ui.OnMouseButton(false, field);
+        draw();
+        EXPECT_EQ(name, "A");
+        EXPECT_FALSE(selected);
+        ASSERT_TRUE(ui.OnCharacter(' '));
+        draw();
+        EXPECT_EQ(name, "A ");
+
+        // A character typed before Down still counts; Enter after it is the button's.
+        ASSERT_TRUE(ui.OnCharacter('b'));
+        ASSERT_TRUE(ui.OnKey(Key::Down));
+        ASSERT_TRUE(ui.OnKey(Key::Enter));
+        EXPECT_FALSE(ui.OnCharacter('z'));
+        draw();
+        EXPECT_EQ(name, "A b");
+        EXPECT_FALSE(submitted);
+        draw();
+        EXPECT_FALSE(submitted);
+        EXPECT_TRUE(other) << "Enter after Down belongs to the control Down moved to";
+    }
+
     TEST(KestrelStyledMenu, PageUpAndPageDownScrollALongPage)
     {
         Menu::Ui ui;
