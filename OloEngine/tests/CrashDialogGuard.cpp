@@ -23,6 +23,8 @@
 
 #ifdef _WIN32
 
+#include "CrashDialogGuard.h"
+
 #include "OloEngine/Core/Log.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -57,6 +59,7 @@ namespace
     LPTOP_LEVEL_EXCEPTION_FILTER s_PreviousFilter = nullptr;
     std::atomic<DWORD> s_DumpThread{ 0 }; // the thread that writes the process's one dump
     std::atomic<bool> s_DumpDone{ false };
+    std::atomic<bool> s_DumpWritten{ false };
 
     // Straight to the handle: the crashing thread may hold the CRT's stream lock.
     void WriteStderr(std::string_view text) noexcept
@@ -98,9 +101,7 @@ namespace
         if (::swscanf_s(argv[1] + kDumperFlag.size(), L"%lu,%lu,%p", &processId, &threadId, &exception) == 3)
         {
             HANDLE file = INVALID_HANDLE_VALUE;
-            const HANDLE process = ::OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ | PROCESS_DUP_HANDLE |
-                                                     PROCESS_SUSPEND_RESUME,
-                                                 FALSE, processId);
+            const HANDLE process = ::OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, FALSE, processId);
             if (process == nullptr)
             {
                 error = ::GetLastError();
@@ -136,8 +137,12 @@ namespace
             for (int i = 1; i < argc; ++i)
             {
                 const std::wstring_view arg = argv[i];
-                if (arg.starts_with(kFlag) && arg.size() - kFlag.size() < kPathChars)
+                if (!arg.starts_with(kFlag))
+                    continue;
+                if (arg.size() - kFlag.size() < kPathChars)
                     ::wcscpy_s(requested, argv[i] + kFlag.size());
+                else
+                    WriteStderr("[ CRASH DUMP ] --olo-crash-dump-dir is too long; a dump goes to %LOCALAPPDATA%\\CrashDumps\n");
             }
             ::LocalFree(static_cast<HLOCAL>(argv));
         }
@@ -196,14 +201,15 @@ namespace
                                 "[ CRASH DUMP ] exception 0x%08lX on thread %lu: NOT WRITTEN to '%ls' (error %lu)\n", code,
                                 s_Job.ThreadId, s_Job.Path, error);
         WriteStderr(s_Job.Message);
+        s_DumpWritten.store(error == ERROR_SUCCESS);
         return 0;
     }
 
-    void WriteDump(EXCEPTION_POINTERS* exception) noexcept
+    bool WriteDumpOnce(EXCEPTION_POINTERS* exception, DWORD crashedThread) noexcept
     {
         // A death test's child is meant to die; gtest reports it.
         if (std::wcsstr(::GetCommandLineW(), L"--gtest_internal_run_death_test") != nullptr)
-            return;
+            return false;
 
         const DWORD self = ::GetCurrentThreadId();
         DWORD owner = 0;
@@ -213,15 +219,15 @@ namespace
             // ends the process. This thread's own: the dump is written, or crashed.
             for (int i = 0; owner != self && !s_DumpDone.load() && i < 600; ++i)
                 ::Sleep(100);
-            return;
+            return s_DumpWritten.load();
         }
 
         s_Job.Exception = exception;
-        s_Job.ThreadId = self;
+        s_Job.ThreadId = crashedThread;
         // A stack overflow left this thread a page or two; borrow another's stack.
         // Only then: a new thread needs the loader lock, which a crash may hold.
         HANDLE helper = nullptr;
-        if (exception->ExceptionRecord->ExceptionCode == EXCEPTION_STACK_OVERFLOW)
+        if (self == crashedThread && exception->ExceptionRecord->ExceptionCode == EXCEPTION_STACK_OVERFLOW)
             helper = ::CreateThread(nullptr, 0, RunDumpJob, nullptr, 0, nullptr);
         if (helper != nullptr)
         {
@@ -233,11 +239,12 @@ namespace
             (void)RunDumpJob(nullptr);
         }
         s_DumpDone.store(true);
+        return s_DumpWritten.load();
     }
 
     LONG WINAPI OnUnhandledException(EXCEPTION_POINTERS* exception)
     {
-        WriteDump(exception);
+        (void)WriteDumpOnce(exception, ::GetCurrentThreadId());
         // The CRT's filter turns a C++ exception into std::terminate, and
         // AddressSanitizer's writes its report and ends the process.
         if (s_PreviousFilter != nullptr)
@@ -260,7 +267,7 @@ namespace
         record.ExceptionCode = static_cast<DWORD>(0x40000015); // STATUS_FATAL_APP_EXIT
         record.ExceptionAddress = reinterpret_cast<void*>(context.Rip);
         EXCEPTION_POINTERS exception{ &record, &context };
-        WriteDump(&exception);
+        (void)WriteDumpOnce(&exception, ::GetCurrentThreadId());
     }
 
     void OnInvalidParameter(const wchar_t*, const wchar_t*, const wchar_t*, unsigned, std::uintptr_t)
@@ -320,6 +327,12 @@ namespace
         return true;
     }
 } // namespace
+
+bool OloEngine::Tests::CrashDialogGuard::WriteDump(void* exceptionPointers, unsigned long crashedThreadId)
+{
+    return exceptionPointers != nullptr &&
+           WriteDumpOnce(static_cast<EXCEPTION_POINTERS*>(exceptionPointers), crashedThreadId);
+}
 
 // The compiler's segment runs before the library's and every ordinary one.
 #ifdef _MSC_VER

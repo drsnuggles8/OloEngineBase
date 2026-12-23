@@ -40,6 +40,7 @@ function(olo_add_fuzzer NAME)
     # its SIGABRT and exception handlers once the fuzzer starts, which is what they are for.
     add_executable(${NAME} ${F_SOURCES} ${CMAKE_SOURCE_DIR}/OloEngine/tests/CrashDialogGuard.cpp)
     target_link_libraries(${NAME} PRIVATE OloEngine)
+    target_compile_definitions(${NAME} PRIVATE $<$<CONFIG:Dist>:OLO_DIST>)
     # spdlog's include dir now propagates from OloEngine's vcpkg link interface (#773).
     target_include_directories(${NAME} PRIVATE
         ${CMAKE_SOURCE_DIR}/OloEngine/src

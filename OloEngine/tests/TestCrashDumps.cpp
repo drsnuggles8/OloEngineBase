@@ -3,6 +3,7 @@
 
 #include "OloEngine/Debug/CrashReporter.h"
 #include "OloEngine/Debug/CrashReporterPlatform.h"
+#include "CrashDialogGuard.h"
 #include "TestOptions.h"
 
 #include <gtest/gtest.h>
@@ -27,8 +28,9 @@ namespace OloEngine::Tests::CrashDumps
         {
             CrashReporter::SetHeadless(true); // nobody is there to dismiss a dialog
             CrashReporter::SetApplicationInfo("OloEngine-Tests", "test run");
-            // CrashDialogGuard.cpp writes the dump, to the same directory.
-            CrashReporterPlatform::SetMiniDumpsEnabled(false);
+#ifdef _WIN32
+            CrashReporterPlatform::SetMiniDumpWriter(CrashDialogGuard::WriteDump); // to the same directory
+#endif
             CrashReporter::Init(s_Dir);
             s_Armed = true;
         }
@@ -69,7 +71,7 @@ namespace OloEngine::Tests::CrashDumps
         if (s_Armed)
         {
             CrashReporter::Shutdown();
-            CrashReporterPlatform::SetMiniDumpsEnabled(true);
+            CrashReporterPlatform::SetMiniDumpWriter(nullptr);
         }
     }
 

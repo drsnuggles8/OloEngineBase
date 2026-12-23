@@ -195,20 +195,27 @@ namespace
         const std::filesystem::path Path;
     };
 
-    // The environment variable for the guard's lifetime, for the child to inherit.
-    class ScopedProbe
+    // An environment variable for the guard's lifetime, for the child to inherit.
+    class ScopedVariable
     {
       public:
-        explicit ScopedProbe(const std::string& probe)
+        ScopedVariable(const char* name, const std::string& value)
+            : m_Name(name)
         {
-            ::_putenv_s(kProbeVariable, probe.c_str());
+            if (const char* const previous = std::getenv(name); previous != nullptr)
+                m_Previous = previous;
+            ::_putenv_s(name, value.c_str());
         }
-        ~ScopedProbe()
+        ~ScopedVariable()
         {
-            ::_putenv_s(kProbeVariable, "");
+            ::_putenv_s(m_Name, m_Previous.c_str()); // empty removes it
         }
-        ScopedProbe(const ScopedProbe&) = delete;
-        ScopedProbe& operator=(const ScopedProbe&) = delete;
+        ScopedVariable(const ScopedVariable&) = delete;
+        ScopedVariable& operator=(const ScopedVariable&) = delete;
+
+      private:
+        const char* m_Name;
+        std::string m_Previous;
     };
 
     // Run this binary with one probe on a private desktop until it exits, opens a
@@ -248,8 +255,10 @@ namespace
         PROCESS_INFORMATION child{};
         {
             const OloEngine::Tests::ScopedWithoutGTestSharding noSharding; // the child's filter names one case
-            const ScopedProbe environment(probe);
-            if (!::CreateProcessA(nullptr, command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr,
+            const ScopedVariable environment(kProbeVariable, probe);
+            // A static probe opens the engine's log before main() can choose its own.
+            const ScopedVariable logFile("OLO_LOG_FILE", (directory / "engine.log").string());
+            if (!::CreateProcessA(nullptr, command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr,
                                   workingDirectory.c_str(), &startup, &child))
             {
                 outcome.Output = "CreateProcessA failed: " + std::to_string(::GetLastError());
@@ -258,6 +267,19 @@ namespace
         }
         const UniqueHandle process(child.hProcess);
         const UniqueHandle thread(child.hThread);
+        // One job for the child and the process that writes its dump: neither outlives
+        // this call, also when this process is killed.
+        const UniqueHandle job(::CreateJobObjectW(nullptr, nullptr));
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if (!job || !::SetInformationJobObject(job.get(), JobObjectExtendedLimitInformation, &limits, sizeof(limits)) ||
+            !::AssignProcessToJobObject(job.get(), process.get()))
+        {
+            outcome.Output = "the child's job object failed: " + std::to_string(::GetLastError());
+            ::TerminateProcess(process.get(), 99);
+            return outcome;
+        }
+        ::ResumeThread(thread.get());
         outcome.Launched = true;
 
         const ULONGLONG deadline = ::GetTickCount64() + 180'000;
@@ -269,7 +291,7 @@ namespace
             outcome.TimedOut = ::GetTickCount64() > deadline;
             if (!outcome.Window.empty() || outcome.TimedOut)
             {
-                ::TerminateProcess(process.get(), 99);
+                ::TerminateJobObject(job.get(), 99);
                 ::WaitForSingleObject(process.get(), 10'000);
                 break;
             }

@@ -35,7 +35,7 @@ namespace OloEngine::CrashReporterPlatform
         LPTOP_LEVEL_EXCEPTION_FILTER s_PreviousFilter = nullptr;
         std::terminate_handler s_PreviousTerminateHandler = nullptr;
         std::atomic<WriteCrashReportFn> s_WriteCrashReport{ nullptr };
-        std::atomic<bool> s_MiniDumpsEnabled{ true };
+        std::atomic<MiniDumpWriterFn> s_MiniDumpWriter{ nullptr };
 
         // A stack overflow is reported by another thread than the one that crashed.
         struct OverflowReport
@@ -43,6 +43,11 @@ namespace OloEngine::CrashReporterPlatform
             EXCEPTION_POINTERS* Exception;
             DWORD CrashedThread;
         };
+        // The process's one overflow report. Static, not on the crashed thread's stack:
+        // that thread stops waiting after a while, and the reporting one may only then
+        // start to read it.
+        OverflowReport s_OverflowReport{};
+        std::atomic<bool> s_OverflowReported{ false };
         // Set in the reporting thread only, so concurrent crashes cannot mix them up.
         thread_local DWORD t_CrashedThread = 0;
 
@@ -148,12 +153,15 @@ namespace OloEngine::CrashReporterPlatform
                 // writes it. The wait is bounded, because that thread needs the loader
                 // lock to start and this one may hold it; interactively it also covers
                 // the crash dialog, which the user closes.
-                OverflowReport report{ exceptionPointers, GetCurrentThreadId() };
-                if (const HANDLE reporter = CreateThread(nullptr, 0, ReportOverflowThread, &report, 0, nullptr))
+                if (!s_OverflowReported.exchange(true, std::memory_order_acq_rel))
                 {
-                    constexpr DWORD kReportTimeoutMs = 30'000;
-                    WaitForSingleObject(reporter, kReportTimeoutMs);
-                    CloseHandle(reporter);
+                    s_OverflowReport = { exceptionPointers, GetCurrentThreadId() };
+                    if (const HANDLE reporter = CreateThread(nullptr, 0, ReportOverflowThread, &s_OverflowReport, 0, nullptr))
+                    {
+                        constexpr DWORD kReportTimeoutMs = 30'000;
+                        WaitForSingleObject(reporter, kReportTimeoutMs);
+                        CloseHandle(reporter);
+                    }
                 }
             }
             else
@@ -223,16 +231,17 @@ namespace OloEngine::CrashReporterPlatform
         s_WriteCrashReport.store(nullptr, std::memory_order_release);
     }
 
-    void SetMiniDumpsEnabled(bool enabled)
+    void SetMiniDumpWriter(MiniDumpWriterFn writer)
     {
-        s_MiniDumpsEnabled.store(enabled, std::memory_order_release);
+        s_MiniDumpWriter.store(writer, std::memory_order_release);
     }
 
     bool WriteMiniDump(const std::filesystem::path& dumpPath, void* platformContext)
     {
-        if (!s_MiniDumpsEnabled.load(std::memory_order_acquire))
+        const DWORD crashedThread = t_CrashedThread != 0 ? t_CrashedThread : GetCurrentThreadId();
+        if (const auto writer = s_MiniDumpWriter.load(std::memory_order_acquire))
         {
-            return false;
+            return writer(platformContext, crashedThread);
         }
 
         auto* exceptionPointers = static_cast<EXCEPTION_POINTERS*>(platformContext);
@@ -262,7 +271,7 @@ namespace OloEngine::CrashReporterPlatform
         const HANDLE hFile = hFileGuard.get();
 
         MINIDUMP_EXCEPTION_INFORMATION mdei{};
-        mdei.ThreadId = t_CrashedThread != 0 ? t_CrashedThread : GetCurrentThreadId();
+        mdei.ThreadId = crashedThread;
         mdei.ExceptionPointers = exceptionPointers;
         mdei.ClientPointers = FALSE;
 

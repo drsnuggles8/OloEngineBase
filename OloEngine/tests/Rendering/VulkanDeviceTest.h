@@ -23,6 +23,7 @@ namespace OloEngine::Tests
       protected:
         static void SetUpTestSuite()
         {
+            s_DeviceLostIn.clear();
             // The probe finalizes Volk. Repeating it while the suite owns a
             // device would invalidate that device's global entry points.
             s_Gate = ProbeVulkanDeviceTestGate();
@@ -56,6 +57,8 @@ namespace OloEngine::Tests
         void SetUp() final
         {
             OLO_VULKAN_GATE_OR_SKIP(s_Gate);
+            // A lost device fails every later call. Say whose loss it was.
+            ASSERT_TRUE(s_DeviceLostIn.empty()) << "not run: the suite's device was lost in " << s_DeviceLostIn;
             VulkanDevice::ResetValidationErrorCount();
             // Copies, clears and blits can use the driver's reserved descriptors
             // (#1511). After the last case freed its heap on this same device,
@@ -70,7 +73,10 @@ namespace OloEngine::Tests
         {
             if (!m_Device)
                 return;
-            EXPECT_EQ(vkDeviceWaitIdle(m_Device->GetDevice()), VK_SUCCESS);
+            const VkResult idle = vkDeviceWaitIdle(m_Device->GetDevice());
+            EXPECT_EQ(idle, VK_SUCCESS);
+            if (idle == VK_ERROR_DEVICE_LOST)
+                s_DeviceLostIn = ::testing::UnitTest::GetInstance()->current_test_info()->name();
             ReleaseCaseResources();
             if (m_Cmd != VK_NULL_HANDLE)
                 vkFreeCommandBuffers(m_Device->GetDevice(), m_Device->GetCommandPool(), 1, &m_Cmd);
@@ -117,6 +123,7 @@ namespace OloEngine::Tests
 
       private:
         inline static VulkanDeviceTestGateResult s_Gate;
+        inline static std::string s_DeviceLostIn;
         inline static std::unique_ptr<VulkanDevice> s_Device;
     };
 } // namespace OloEngine::Tests
