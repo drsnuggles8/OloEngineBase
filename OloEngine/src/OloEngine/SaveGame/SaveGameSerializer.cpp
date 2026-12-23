@@ -33,6 +33,7 @@
 #include "OloEngine/Scene/Streaming/StreamingVolumeComponent.h"
 #include "OloEngine/Serialization/Archive.h"
 #include "OloEngine/Serialization/ArchiveExtensions.h"
+#include "OloEngine/Snow/SnowSurfaceMap.h"
 #include "OloEngine/Templates/UnrealTemplate.h"
 
 #include <box2d/box2d.h>
