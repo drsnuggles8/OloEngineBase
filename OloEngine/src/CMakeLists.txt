@@ -773,6 +773,8 @@ set(SOURCES
 		"OloEngine/Renderer/FarFieldHLOD.cpp"
 		"OloEngine/Renderer/FarFieldHLOD.h"
 		"OloEngine/Renderer/LOD.h"
+		"OloEngine/Renderer/LODVisibleError.cpp"
+		"OloEngine/Renderer/LODVisibleError.h"
 		"OloEngine/Renderer/Impostor/OctahedralImpostor.h"
 		"OloEngine/Renderer/Impostor/ImpostorBaker.cpp"
 		"OloEngine/Renderer/Impostor/ImpostorBaker.h"

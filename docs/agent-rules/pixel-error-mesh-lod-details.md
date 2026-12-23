@@ -338,17 +338,56 @@ binding, so wedges bound to different bones keep their own bone (builder version
 
 ### A level's error covers the colour it loses
 
-The step error is geometric, so it does not see a texture region disappear. An atlas model paints
-its windshield and headlights as UV islands on a flat body, and collapsing an island along its seam
-costs almost no geometry: the sedan lost its windshield from LOD 3 at an error a few pixels hide.
-`BuildAutoLODChain` therefore charges each level its colour-island error against LOD 0. An island
-is a set of triangles joined through shared welded vertices, so it is one region of the texture.
-The charge is the largest change in any island's share of the surface, taken as the linear size of
-that patch, `sqrt(|share change| x total area) / extent`. Comparing shares, not areas, leaves out
-the uniform shrinkage of a coarser tessellation. The stored error is the larger of that and the
-accumulated step error, so selection uses the level only once the lost patch is below the pixel
-threshold. Pinned by `MultiSubmeshLODScene.AnAtlasModelsLevelErrorCoversTheColourItLoses` on the
-shipped Kenney sedan: every island larger than twice a level's error keeps at least half its share.
+The step error is meshoptimizer's: a mean deviation of the vertices one step moves. Three changes
+that show on screen cost almost nothing in it:
+
+- **A texture region disappears.** An atlas model paints its windshield and headlights as UV islands
+  on a flat body, and collapsing an island along its seam costs almost no geometry: the sedan lost
+  its windshield from LOD 3 at an error a few pixels hide (#1927).
+- **Small parts go together.** With `PruneIslands`, each shingle and board of KESTREL's church goes
+  at its own small error. The first level kept 24 of 44 square metres of shingles at the foot of the
+  spire, a hole of about four metres stored as 0.38 m.
+- **Shading turns.** A few large triangles interpolate normals no vertex had there. The post coach's
+  third level stored 0.28 m and changed 15 % of the coach's pixels at the switch.
+
+`LODVisibleError` measures the level's surface against LOD 0's (#2196) and returns two lengths:
+
+- **`ColourWidth`**: the distance from every vertex on a UV island's border in LOD 0 to what is left
+  of that island, never more than the island's own width. An island is a set of triangles joined
+  through shared welded vertices, so it is one region of the texture.
+- **`LostSurface`**: the side of the largest cube that is a third full of LOD 0 surface with no
+  counterpart: none of the same part, within 45 degrees of its facing, within half that side. The
+  search starts at twice the error already charged. Started lower, it charged the ordinary spread of
+  a coarser surface a second time, on single samples, and the same mesh at 100 times the size stored
+  40 % less.
+
+The stored error is the largest of these two, the sum of the step errors and the parent level's
+stored error. The two are measured against LOD 0, so adding them into the sum would count them again
+at each level. `AutoLODChainEntry::StepErrorSum` keeps the sum on its own.
+
+**The charge was an area before, and an area cannot answer the question.** The first version (#1927)
+charged `sqrt(|change of the island's share| x total area)`, the side of a square. It is right for a
+lost windshield and wrong for a border: a millimetre along a panel of five metres counted as seven
+centimetres, so KESTREL's saloon (34,748 triangles) kept LOD 0 to 83 m and LOD 1 to 211 m. The first
+proposal for #2196 divided the changed area by the island's longest side. That is right for the border
+and wrong for a loss in one place: a square of 30 cm at the end of a five-metre stripe counted as
+under 2 cm. Neither saw the church's hole. With the two measures the round saloon changes at 8 m and 56 m, the family
+saloon at 19 m and 61 m, the post coach at 31 m and 129 m, and the church, whose first level does have
+a hole, at 4,037 m (3,644 m before).
+
+What it does not see:
+
+- **A cluster of differently coloured small islands within one material.** Each is charged with its
+  own width. The geometry cannot say whether the neighbour that grows over a patch has another
+  colour, and charging every cluster would keep detailed models at LOD 0 again: their small parts
+  are clustered and of one material.
+- **Surface a level adds**, such as a triangle across a gap. The step error covers its position.
+- **Alpha cut-outs**, except that a card that goes is a lost island. The mask is texture, and what it
+  cuts away counts as surface.
+
+The search takes samples from LOD 0 (one per triangle) and a tree over each level, about 0.4 s for a
+35,000-triangle car next to 0.6 s for its simplification, once per generated chain (a scratch build
+of the same code on a busy machine).
 
 ## 8. Merged far-field geometry
 

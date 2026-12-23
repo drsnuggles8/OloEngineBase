@@ -1460,9 +1460,8 @@ namespace OloEngine::Tests
     // islands of one texture on a flat body. Collapsing an island along its seam
     // costs almost no geometry, so a purely geometric error let Kenney's sedan lose
     // its windshield from LOD 3 at an error a few pixels hide (#1927 live check).
-    // A level's stored error must cover the colour it loses: the largest change in
-    // any UV island's share of the surface, as the linear size of that patch in
-    // extent units, is at most the error the selector reads.
+    // A level's stored error must cover the colour it loses: the mean width of every
+    // UV island that is gone, in extent units, is at most the error the selector reads.
     TEST_F(MultiSubmeshLODScene, AnAtlasModelsLevelErrorCoversTheColourItLoses)
     {
         OLO_ENSURE_GPU_OR_SKIP();
@@ -1571,6 +1570,16 @@ namespace OloEngine::Tests
         ASSERT_GT(srcTotal, 0.0);
         ASSERT_GT(extent, 0.0);
 
+        // An island's longest side: its area divided by that is its mean width.
+        std::map<i32, std::pair<glm::vec3, glm::vec3>> boxes;
+        for (i32 i = 0; i < srcIndices.Num(); ++i)
+        {
+            const Vertex& v = srcVertices[static_cast<i32>(srcIndices[i])];
+            auto& [boxLow, boxHigh] = boxes.try_emplace(find(idOf(v)), v.Position, v.Position).first->second;
+            boxLow = glm::min(boxLow, v.Position);
+            boxHigh = glm::max(boxHigh, v.Position);
+        }
+
         const auto chain = MeshOptimization::BuildAutoLODChain(source);
         ASSERT_GE(chain.Num(), 3) << "the sedan must get a chain";
         for (i32 level = 1; level < chain.Num(); ++level)
@@ -1582,15 +1591,22 @@ namespace OloEngine::Tests
             f64 worstPatch = 0.0;
             for (const auto& [island, area] : srcAreas)
             {
-                f64 const shareChange = std::abs(levelAreas[island] / levelTotal - area / srcTotal);
-                worstPatch = std::max(worstPatch, std::sqrt(shareChange * srcTotal) / extent);
+                if (levelAreas[island] < area * 0.1)
+                {
+                    glm::vec3 const side = boxes.at(island).second - boxes.at(island).first;
+                    worstPatch = std::max(worstPatch, area / static_cast<f64>(std::max({ side.x, side.y, side.z })) / extent);
+                }
             }
             std::cout << "[ atlas LOD ] level " << level << ": " << chain[level].TriangleCount << " tris, error "
-                      << chain[level].Error << ", largest lost colour patch " << worstPatch << '\n';
-            EXPECT_GE(static_cast<f64>(chain[level].Error), worstPatch * 0.99)
-                << "level " << level << " loses a colour patch " << worstPatch
-                << " of the extent across, larger than the error it stores";
+                      << chain[level].Error << ", widest lost colour patch " << worstPatch << '\n';
+            // 0.7: a mean width against the width the level is charged (LODVisibleError), measured apart.
+            EXPECT_GE(static_cast<f64>(chain[level].Error), worstPatch * 0.7)
+                << "level " << level << " has lost a colour patch " << worstPatch
+                << " of the extent wide, more than the error it stores";
         }
+        // Charged as the side of a square of the area that changed, the first level stored 0.156: a panel
+        // border that moved by a few millimetres counted as 40 cm (#2196).
+        EXPECT_LT(chain[1].Error, 0.08f) << "a border that moved a little is charged as if a patch were lost";
     }
 
     // A proxy with several submeshes but not one per base submesh has no mapping
