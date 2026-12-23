@@ -4,6 +4,8 @@
 #include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/BoundingVolume.h"
 #include "OloEngine/Asset/AssetManager.h"
+#include "OloEngine/Core/DebugLevers.h"
+#include "OloEngine/Project/Project.h"
 #include "OloEngine/Task/NamedThreads.h"
 
 #include <glm/geometric.hpp>
@@ -421,6 +423,79 @@ namespace OloEngine
             }
         }
 
+        return result;
+    }
+
+    i32 SelectShadowCasterLevel(const LODGroup& group, f32 worldExtent, f32 texelWorldSize)
+    {
+        if (!group.HasErrorData() || !std::isfinite(texelWorldSize) || texelWorldSize <= 0.0f ||
+            !std::isfinite(worldExtent) || worldExtent <= 0.0f)
+        {
+            return 0;
+        }
+        // The same scan as for the screen, with the caster's size in texels for its size in pixels.
+        return std::max(group.SelectLODByPixelError(worldExtent / texelWorldSize, kShadowCasterErrorTexels), 0);
+    }
+
+    ShadowCasterLevels SelectShadowCasterLevels(const Ref<MeshSource>& meshSource, const glm::mat4& modelMatrix,
+                                                const LODGroup* lodGroup, std::span<const f32> texelWorldSizes,
+                                                u32 cachedCascadeMask)
+    {
+        OLO_PROFILE_FUNCTION();
+        ShadowCasterLevels result;
+        if (!meshSource || meshSource->GetSubmeshes().IsEmpty() || !lodGroup || !lodGroup->HasErrorData() ||
+            Levers::ShadowCasterFullDetail() || !Project::HasAssetManager())
+        {
+            return result;
+        }
+
+        // The largest scale of any axis, not each axis with its own side: an error can point along
+        // an axis that is stretched although the mesh is short along it.
+        glm::vec3 const size = meshSource->GetBoundingBox().GetSize();
+        f32 const scale = std::max({ glm::length(glm::vec3(modelMatrix[0])), glm::length(glm::vec3(modelMatrix[1])),
+                                     glm::length(glm::vec3(modelMatrix[2])) });
+        f32 const worldExtent = std::max({ size.x, size.y, size.z }) * scale;
+
+        i32 const submeshCount = meshSource->GetSubmeshes().Num();
+        std::array<i32, ShadowCasterLevels::kMaxCascades + 1> levelOfEntry{};
+        std::array<bool, ShadowCasterLevels::kMaxCascades + 1> cachedEntry{};
+        auto const cascades = static_cast<u32>(std::min<sizet>(texelWorldSizes.size(), ShadowCasterLevels::kMaxCascades));
+        for (u32 cascade = 0; cascade < cascades; ++cascade)
+        {
+            i32 const level = SelectShadowCasterLevel(*lodGroup, worldExtent, texelWorldSizes[cascade]);
+            if (level == 0)
+            {
+                continue; // entry 0 keeps this cascade
+            }
+            auto const bit = static_cast<u8>(1u << cascade);
+            bool const cached = (cachedCascadeMask & bit) != 0u;
+            u32 entry = 1;
+            while (entry < result.Count && (levelOfEntry[entry] != level || cachedEntry[entry] != cached))
+            {
+                ++entry;
+            }
+            if (entry == result.Count)
+            {
+                AssetHandle const handle = lodGroup->Levels[level].MeshHandle;
+                if (handle == 0 || !AssetManager::IsMemoryAsset(handle))
+                {
+                    continue;
+                }
+                Ref<Mesh> const mesh = AssetManager::GetAsset<Mesh>(handle);
+                Ref<MeshSource> const levelSource = mesh ? mesh->GetMeshSource() : Ref<MeshSource>();
+                if (!levelSource || levelSource == meshSource || levelSource->GetSubmeshes().Num() != submeshCount)
+                {
+                    continue;
+                }
+                result.Entries[entry].Level = mesh;
+                result.Entries[entry].CascadeMask = 0;
+                levelOfEntry[entry] = level;
+                cachedEntry[entry] = cached;
+                ++result.Count;
+            }
+            result.Entries[entry].CascadeMask |= bit;
+            result.Entries[0].CascadeMask &= static_cast<u8>(~bit);
+        }
         return result;
     }
 

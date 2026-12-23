@@ -206,8 +206,8 @@ measured one.
   animated entity's level once per frame and treats a switch as a deformation-history
   discontinuity. See
   [morph-and-lod-in-the-animated-surface.md](morph-and-lod-in-the-animated-surface.md).
-- **Shadow casters always draw LOD 0.** `SubmitMeshSourceClassic` adds the caster from the
-  unselected submesh, so the depth pass keeps full density. Correct but not free.
+- ~~**Shadow casters always draw LOD 0.**~~ Lifted for the directional cascades by #2196; see
+  [§9](#9-shadow-casters).
 - **No cross-entity sharing.** Two entities importing the same model each generate and own their
   own chain, and a scene load regenerates one per entity. The editor's "Generate LODs" button has
   always behaved this way; import-time generation and regenerate-on-load make it more visible. A
@@ -448,3 +448,48 @@ two GL passes. A high count of sub-pixel triangles alone cannot attribute a pass
 
 Use distinct resolved GPU frame IDs for both frame and pass summaries. Reading the latest
 timer result once per tick can count an old sample twice, particularly on Vulkan.
+
+## 9. Shadow casters
+
+A rigid mesh with a generated chain casts into each directional cascade with the coarsest level whose
+error is under half a texel of that cascade (`SelectShadowCasterLevels`, `kShadowCasterErrorTexels`,
+#2196). Before, every cascade drew LOD 0: a car park of 200 cars was seven million triangles in each
+cascade that held it, however coarse its texels.
+
+**Why LOD 0 at first.** No reason was recorded beyond "correct but not free" (#711): the caster was added
+from the mesh and not from the level the camera had chosen. Casting with the *camera's* level would
+have been wrong, for three reasons:
+
+- **Shadows jump.** The camera's level changes with its distance, so a shadow edge would move when the
+  camera walks, with nothing else in the picture moving.
+- **Cached cascades are redrawn.** A static layer identifies a caster by its geometry (#2091). A new
+  level is a new caster: each switch redraws every cached cascade the caster meets, and then draws
+  the caster with the moving ones for 100 frames.
+- **Casters off screen have no level.** A tree behind the camera casts into the picture.
+
+The texel of a cascade depends on `MaxShadowDistance`, the split, the resolution and the field of view.
+The camera's position is not among them, so none of the three happens.
+
+**Why half a texel is safe.** The depth bias is two texels and the shadow filter spreads an edge over
+more than one. A caster's surface may lie half a texel in front of the one the camera sees without
+shadowing it, and its lower edge half a texel higher without showing light below it, which the bias
+does by more. This holds only if a level's error is true. Before `LODVisibleError` it was not: the
+church's first level stored 0.38 m with a hole of four metres in the roof, and light would have come
+through.
+
+**How it is submitted.** One caster per distinct level, each with the mask of its cascades, plus the
+mesh itself for the rest. The coarser ones are `cascadesOnly`: the local-light atlas ignores cascade
+masks and must draw one caster per mesh. Cached and uncached cascades never share an entry. The
+uncached cascade's texel follows the field of view, and a zoom that changes its level would otherwise
+redraw the cached cascades. For the same reason a caster in no cached cascade is not tracked as static.
+
+**What still casts with LOD 0:**
+
+- **Local lights.** A perspective tile's texel grows with the distance from the light, so one level
+  per tile is not enough. These casters are near and few.
+- **The virtual shadow map.** Its invalidation compares a caster with the one at the same place in last
+  frame's list by transform only, and one record serves all sixteen clip levels.
+- **Skinned and morphed meshes**, whose drawn surface already is a level (#1227), instanced meshes and
+  model components, which have no LOD group, and authored levels, whose deviation nobody measured.
+
+`OLO_SHADOW_CASTER_FULL_DETAIL=1` casts with LOD 0 everywhere: the A/B control.

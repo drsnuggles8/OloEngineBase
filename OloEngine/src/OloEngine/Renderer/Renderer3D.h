@@ -1832,7 +1832,8 @@ namespace OloEngine
 
         static void AddMeshShadowCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
                                         RHI::ResourceHandle shadowVaoID = {}, const BoundingBox& worldBounds = NoBounds,
-                                        bool twoSided = false, u8 cascadeMask = 0xFFu, bool deforming = false, u32 drawLink = GPUSceneDrawLinkNone);
+                                        bool twoSided = false, u8 cascadeMask = 0xFFu, bool deforming = false, u32 drawLink = GPUSceneDrawLinkNone,
+                                        bool cascadesOnly = false);
 
         static void AddSkinnedShadowCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
                                            u32 boneBufferOffset, u32 boneCount, const BoundingBox& worldBounds = NoBounds,

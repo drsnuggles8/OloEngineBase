@@ -3,9 +3,12 @@
 
 #include "OloEngine/Renderer/BoundingVolume.h"
 #include "OloEngine/Renderer/LOD.h"
+#include "OloEngine/Renderer/Mesh.h"
+#include "OloEngine/Renderer/MeshSource.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <array>
 #include <cmath>
 #include <limits>
 
@@ -547,4 +550,58 @@ TEST(LODGroup, PixelSizeFollowsTransformScale)
     // which the larger box reaches sooner. Bracket it instead of pinning it.
     EXPECT_GT(scaled, unscaled * 3.9f);
     EXPECT_LT(scaled, unscaled * 4.2f);
+}
+
+// =============================================================================
+// Shadow caster levels (#2196)
+// =============================================================================
+
+// A caster's level keeps its error under half a texel of the cascade. A mesh of 10 m with levels
+// that are 0.1 m and 0.5 m off: the first is allowed from texels of 0.2 m, the second from 1 m.
+TEST(LODGroup, ShadowCasterLevelKeepsItsErrorUnderHalfATexel)
+{
+    LODGroup group;
+    group.Levels.Emplace(AssetHandle(1), 0.0f, 1000u, 0.0f);
+    group.Levels.Emplace(AssetHandle(2), 0.0f, 500u, 0.01f);
+    group.Levels.Emplace(AssetHandle(3), 0.0f, 250u, 0.05f);
+    constexpr f32 kExtent = 10.0f;
+
+    EXPECT_EQ(SelectShadowCasterLevel(group, kExtent, 0.19f), 0);
+    EXPECT_EQ(SelectShadowCasterLevel(group, kExtent, 0.21f), 1);
+    EXPECT_EQ(SelectShadowCasterLevel(group, kExtent, 0.95f), 1);
+    EXPECT_EQ(SelectShadowCasterLevel(group, kExtent, 1.05f), 2);
+
+    // The same mesh twice as large is twice as far off.
+    EXPECT_EQ(SelectShadowCasterLevel(group, 2.0f * kExtent, 0.21f), 0);
+    EXPECT_EQ(SelectShadowCasterLevel(group, 2.0f * kExtent, 0.41f), 1);
+
+    // A group that holds detail longer on screen holds it in the shadow too.
+    group.Bias = 4.0f;
+    EXPECT_EQ(SelectShadowCasterLevel(group, kExtent, 0.21f), 0);
+}
+
+// Whatever is not known to be safe casts with the closest level.
+TEST(LODGroup, ShadowCasterLevelIsTheClosestOneWithoutAMeasurement)
+{
+    LODGroup authored;
+    authored.Levels.Emplace(AssetHandle(1), 50.0f, 1000u);
+    authored.Levels.Emplace(AssetHandle(2), 500.0f, 10u);
+    EXPECT_EQ(SelectShadowCasterLevel(authored, 1.0f, 100.0f), 0) << "an authored level's deviation is unknown";
+    EXPECT_EQ(SelectShadowCasterLevel(LODGroup{}, 1.0f, 100.0f), 0);
+
+    LODGroup measured;
+    measured.Levels.Emplace(AssetHandle(1), 0.0f, 1000u, 0.0f);
+    measured.Levels.Emplace(AssetHandle(2), 0.0f, 500u, 0.01f);
+    for (f32 const texel : { 0.0f, -1.0f, std::numeric_limits<f32>::quiet_NaN(), std::numeric_limits<f32>::infinity() })
+    {
+        EXPECT_EQ(SelectShadowCasterLevel(measured, 1.0f, texel), 0) << "texel " << texel;
+    }
+    EXPECT_EQ(SelectShadowCasterLevel(measured, std::numeric_limits<f32>::quiet_NaN(), 1.0f), 0);
+
+    // No group: one caster, the mesh itself, for every cascade and every local light.
+    const std::array<f32, 4> texels{ 1.0f, 2.0f, 4.0f, 8.0f };
+    const ShadowCasterLevels levels = SelectShadowCasterLevels(Ref<MeshSource>(), glm::mat4(1.0f), nullptr, texels, 0xEu);
+    EXPECT_EQ(levels.Count, 1u);
+    EXPECT_FALSE(levels.Entries[0].Level);
+    EXPECT_EQ(levels.Entries[0].CascadeMask, 0xFFu);
 }

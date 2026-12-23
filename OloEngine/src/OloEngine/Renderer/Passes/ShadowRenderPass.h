@@ -98,6 +98,10 @@ namespace OloEngine
         // Index only until extraction commits. Keep transform in world space
         // for cache invalidation and casters without an extractable record.
         u32 drawLink = GPUSceneDrawLinkNone;
+        // A coarser level that stands in for the closest one in the cascades of
+        // its mask (#2196). The local-light atlas ignores masks and draws the
+        // closest level's own caster, so it must skip this one.
+        bool cascadesOnly = false;
     };
 
     struct ShadowSkinnedCaster
@@ -330,7 +334,8 @@ namespace OloEngine
         // Leave as NoBounds when no tight bounds are available (foliage, terrain, etc.).
         void AddMeshCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
                            RHI::ResourceHandle shadowVaoID = {}, const BoundingBox& worldBounds = NoBounds,
-                           bool twoSided = false, u8 cascadeMask = 0xFFu, bool deforming = false, u32 drawLink = GPUSceneDrawLinkNone);
+                           bool twoSided = false, u8 cascadeMask = 0xFFu, bool deforming = false, u32 drawLink = GPUSceneDrawLinkNone,
+                           bool cascadesOnly = false);
         void AddSkinnedCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
                               u32 boneBufferOffset, u32 boneCount, const BoundingBox& worldBounds = NoBounds,
                               u8 cascadeMask = 0xFFu, u32 drawLink = GPUSceneDrawLinkNone);
