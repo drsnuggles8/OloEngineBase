@@ -86,7 +86,11 @@ the template's ten fields, in its order:
 1. **Design references**: each applied decision ID with its disposition, the specifications read and the
    `EXP-nn` rows touched. "None apply" is a claim to justify, not a default.
 2. **Player experience and hypothesis**: what the player should be able to do, and why it should be
-   enjoyable, understandable and meaningful ([V-01](validation/playtesting.md#v-01)).
+   enjoyable, understandable and meaningful ([V-01](validation/playtesting.md#v-01)). A new player-facing
+   feature also answers the template's three questions, one line each: what does the player see and hear
+   right away ([D-22](VISION.md#d-22)); how do they learn it without reading
+   ([D-23](experience/advisors-and-onboarding.md#d-23)); how does it make the snow or the mountain matter
+   ([D-21](VISION.md#d-21))? A fix or a change to an existing feature writes `not a new feature` instead.
 3. **Scope**: the north-star capability it serves and the full-game parts deliberately left out.
 4. **Interactions and invariants**: authoritative state, commands, cost and rights, time, RNG, ownership,
    saves, mod versions and accessibility, as far as the change reaches them.

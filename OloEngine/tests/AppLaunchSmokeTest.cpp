@@ -26,6 +26,7 @@
 #include "OloEnginePCH.h"
 #include <gtest/gtest.h>
 
+#include "OloEngine/Core/Environment.h"
 #include "TestTempDir.h"
 
 #include <chrono>
@@ -170,6 +171,28 @@ TEST(AppLaunchSmoke, OloEditorLaunchesCleanly)
 TEST(AppLaunchSmoke, OloRuntimeLaunchesCleanly)
 {
     RunLaunchSmoke(OLO_TEST_OLORUNTIME_EXE, { "--smoke-test" }, "Mono debugging disabled");
+}
+
+// The log file is opened before main() has any error handling: where it could not be, the
+// process ended without a message (#2163). It says so now; a run with a player shows a dialog
+// and stops, and a scripted one like this goes on without the file.
+TEST(AppLaunchSmoke, OloRuntimeSaysWhyItHasNoLogFile)
+{
+    const auto file = OloEngine::Tests::TempDir("runtime-unwritable-log") / "a-file";
+    std::ofstream(file) << "not a folder";
+    const std::string log = (file / "OloEngine.log").string();
+    const auto set = [](const std::string& value)
+    {
+#ifdef OLO_PLATFORM_WINDOWS
+        _putenv_s("OLO_LOG_FILE", value.c_str());
+#else
+        setenv("OLO_LOG_FILE", value.c_str(), 1);
+#endif
+    };
+    const std::string previous = OloEngine::Env::Get("OLO_LOG_FILE").value_or(std::string{});
+    set(log);
+    RunLaunchSmoke(OLO_TEST_OLORUNTIME_EXE, { "--smoke-test" }, {}, "The log file could not be opened");
+    set(previous); // Empty is the same as unset to the log.
 }
 
 TEST(AppLaunchSmoke, OloServerAcceptsMonoDebugOptIn)

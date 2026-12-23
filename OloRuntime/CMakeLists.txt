@@ -21,11 +21,14 @@ target_link_libraries(OloRuntime
 
 # FOLDER is assigned at the root CMakeLists.txt to keep app folder grouping in one place.
 
-# In Dist (distribution) builds, hide the console window — players should only
-# see the game window.  We keep the standard main() entry point via /ENTRY.
+# A packaged game (Release and Dist, what GameBuildPipeline ships) is a Windows-subsystem
+# program: no console window opens beside the game, where closing it would end the game and
+# selecting text in it would freeze the log and then the game (#2163). The log goes to
+# OloEngine.log; `--console` attaches a console at run time (OloEngine/Core/ProcessConsole.h).
+# /ENTRY keeps the shared main() from EntryPoint.h. A Debug build keeps its console.
 if(WIN32 AND MSVC)
     target_link_options(OloRuntime PRIVATE
-        $<$<CONFIG:Dist>:/SUBSYSTEM:WINDOWS>
-        $<$<CONFIG:Dist>:/ENTRY:mainCRTStartup>
+        $<$<CONFIG:Release,Dist>:/SUBSYSTEM:WINDOWS>
+        $<$<CONFIG:Release,Dist>:/ENTRY:mainCRTStartup>
     )
 endif()

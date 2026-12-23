@@ -247,6 +247,10 @@ Status: consolidated v1.0 draft. Each source decision has one canonical topic ho
 | D-18 | Accepted; owner decision 2026-12-11, delivered by #1743 | [D-18](gameplay/economy.md#d-18) |
 | D-19 | Accepted; owner decision 2026-12-11, owed by #2015 after #1745 | [D-19](gameplay/guests-and-networks.md#d-19) |
 | D-20 | Accepted; owner decision 2026-12-17, settles #2071 | [D-20](experience/UX.md#d-20) |
+| D-21 | Accepted; owner decision 2026-12-22 | [D-21](VISION.md#d-21) |
+| D-22 | Accepted; owner decision 2026-12-22, first round owed by #2170 after CP1 | [D-22](VISION.md#d-22) |
+| D-23 | Accepted; owner decision 2026-12-22 | [D-23](experience/advisors-and-onboarding.md#d-23) |
+| D-24 | Accepted; owner decision 2026-12-22 | [D-24](validation/playtesting.md#d-24) |
 
 AUD-21 to AUD-28 are owner decisions of 2026-11-28 from the EXP-17 backlog reconciliation, recorded [on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7241796309).
 
@@ -255,5 +259,7 @@ D-1 to D-15 are owner decisions of 2026-12-09 from the KESTREL foundation archit
 D-18 and D-19 are owner decisions of 2026-12-11 on the lift simulation, recorded [on PR #2016](https://github.com/drsnuggles8/OloEngineBase/pull/2016#issuecomment-7619019634).
 
 D-20 is an owner decision of 2026-12-17 on the CP1 UI visual themes, recorded [on #2071](https://github.com/drsnuggles8/OloEngineBase/issues/2071#issuecomment-7801361627).
+
+D-21 to D-24 are owner decisions of 2026-12-22 on how KESTREL is designed and playtested, recorded [on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7948610341). They were prompted by habits Valve is often described as having; no source is quoted.
 
 Source: [v0.15 register](archive/KESTREL-design-register-v0.15.md) and [v0.4 audit](archive/KESTREL-consistency-audit-v0.4.md).

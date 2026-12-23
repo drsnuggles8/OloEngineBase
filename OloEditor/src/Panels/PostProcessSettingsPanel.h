@@ -36,6 +36,7 @@ namespace OloEngine
         void DrawChromaticAberrationSection() const;
         void DrawColorGradingSection() const;
         void DrawFXAASection() const;
+        void DrawCloudSection() const;
         void DrawTAASection() const;
         void DrawCASSection() const;
         void DrawUpscaleSection() const;

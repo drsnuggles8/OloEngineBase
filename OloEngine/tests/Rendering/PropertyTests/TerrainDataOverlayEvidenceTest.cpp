@@ -438,17 +438,16 @@ namespace OloEngine::Tests
         const Ref<Texture2D> texture = CreateTerrainOverlayTexture(QuadrantImage(), reason);
         ASSERT_TRUE(texture) << reason;
         const TerrainOverlayPresentation presentation;
-        const glm::vec3 settings(presentation.NormalThreshold, presentation.HeightMargin, presentation.Brightness);
         const i32 childrenBefore = m_Terrain.Children().Num();
 
-        GetScene().ScriptSetTerrainOverlay(m_Terrain.GetUUID(), texture, settings);
+        GetScene().ScriptSetTerrainOverlay(m_Terrain.GetUUID(), texture, presentation);
         EXPECT_FALSE(IsTerrainOverlayShown(GetScene(), m_Terrain)) << "a script request must not change the scene inline";
         std::vector<u8> frame;
         ASSERT_NO_FATAL_FAILURE(Capture(frame));
         EXPECT_TRUE(IsTerrainOverlayShown(GetScene(), m_Terrain)) << "the drain did not place the queued overlay";
         EXPECT_EQ(m_Terrain.Children().Num(), childrenBefore + 1);
 
-        GetScene().ScriptSetTerrainOverlay(m_Terrain.GetUUID(), nullptr, settings);
+        GetScene().ScriptSetTerrainOverlay(m_Terrain.GetUUID(), nullptr, presentation);
         ASSERT_NO_FATAL_FAILURE(Capture(frame));
         EXPECT_FALSE(IsTerrainOverlayShown(GetScene(), m_Terrain));
         EXPECT_EQ(m_Terrain.Children().Num(), childrenBefore) << "the destroyed overlay is still listed among the terrain's children";
@@ -459,6 +458,55 @@ namespace OloEngine::Tests
         EXPECT_FALSE(IsTerrainOverlayShown(GetScene(), m_Terrain)) << "an authored decal is not the overlay";
         HideTerrainOverlay(GetScene(), m_Terrain);
         EXPECT_TRUE(GetScene().TryGetEntityWithUUID(authored.GetUUID()).has_value()) << "hiding removed an authored decal";
+    }
+
+    // A field with one strip on it (#1861): baked and projected around the strip alone, as a
+    // script's request does it, it draws the frame the whole field's picture draws. Stretched
+    // over the whole terrain, the control, it does not.
+    TEST_P(TerrainDataOverlayEvidence, ACroppedPictureDrawsTheWholeFieldsFrame)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        LookDown();
+        TerrainOverlayField field = TerrainOverlayField::Empty(256, 256);
+        ASSERT_TRUE(PaintStrip(field, { 150.0f, 40.0f }, { 205.0f, 95.0f }, 12.0f, 12.0f, FarWest));
+        std::string reason;
+        const auto capture = [&](const TerrainOverlayImage& image, const TerrainOverlayRegion& region, const char* angle, std::vector<u8>& frame)
+        {
+            const Ref<Texture2D> texture = CreateTerrainOverlayTexture(image, reason);
+            ASSERT_TRUE(texture) << reason;
+            TerrainOverlayPresentation presentation;
+            presentation.Region = region;
+            GetScene().ScriptSetTerrainOverlay(m_Terrain.GetUUID(), texture, presentation);
+            ASSERT_NO_FATAL_FAILURE(Capture(frame));
+            ASSERT_TRUE(IsTerrainOverlayShown(GetScene(), m_Terrain));
+            WriteEvidence(EvidenceName("TerrainDataOverlayCrop", angle), frame);
+        };
+        const auto differing = [](const std::vector<u8>& a, const std::vector<u8>& b)
+        {
+            u32 pixels = 0;
+            for (sizet i = 0; i < a.size(); i += 4)
+            {
+                int most = 0;
+                for (sizet c = 0; c < 3; ++c)
+                    most = std::max(most, std::abs(static_cast<int>(a[i + c]) - static_cast<int>(b[i + c])));
+                pixels += most > 12 ? 1u : 0u;
+            }
+            return pixels;
+        };
+        const TerrainOverlayCrop crop = CropTerrainOverlay(field);
+        const TerrainOverlayImage cropped = BakeTerrainOverlay(field, Legend(), crop.Settings);
+        ASSERT_LT(cropped.Width, crop.Settings.Resolution);
+        std::vector<u8> off, whole, part, stretched;
+        ASSERT_NO_FATAL_FAILURE(Capture(off));
+        ASSERT_NO_FATAL_FAILURE(capture(BakeTerrainOverlay(field, Legend()), {}, "Whole", whole));
+        ASSERT_NO_FATAL_FAILURE(capture(cropped, crop.Region, "Cropped", part));
+        ASSERT_NO_FATAL_FAILURE(capture(cropped, {}, "StretchedControl", stretched));
+        const u32 drawn = differing(whole, off), wrong = differing(part, whole), control = differing(stretched, whole);
+        std::cout << "[TerrainDataOverlay] " << EvidenceName("TerrainDataOverlayCrop", "Cropped") << " strip pixels " << drawn
+                  << ", cropped differs in " << wrong << ", stretched in " << control << '\n';
+        EXPECT_GT(drawn, 1'000u) << "the strip is not in the frame, so the comparison means nothing";
+        EXPECT_LT(wrong, drawn / 20) << "the crop does not lie where its cells are";
+        EXPECT_GT(control, drawn / 2);
     }
 
     // Placement refuses a terrain of another scene before touching either, and the
@@ -476,6 +524,9 @@ namespace OloEngine::Tests
         Ref<Scene> other = Ref<Scene>::Create();
         const auto entitiesBefore = other->GetAllEntitiesWith<DecalComponent>().size();
         EXPECT_FALSE(PlaceTerrainOverlay(*other, m_Terrain, texture, TerrainOverlayPresentation{}));
+        TerrainOverlayPresentation outside;
+        outside.Region = { glm::vec2(0.5f), glm::vec2(1.5f) };
+        EXPECT_FALSE(PlaceTerrainOverlay(GetScene(), m_Terrain, texture, outside)) << "a region past the terrain's edge";
         EXPECT_EQ(other->GetAllEntitiesWith<DecalComponent>().size(), entitiesBefore) << "a refused placement created a decal";
         EXPECT_FALSE(IsTerrainOverlayShown(GetScene(), m_Terrain));
 
