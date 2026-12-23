@@ -188,8 +188,9 @@ def outside(s: kit.BodyShell, n: kit.BodyShell) -> tuple[Faces, Faces, Faces]:
     left.extend(kit.small_lamp(p, unit(m + (0, 0, 0.6)), 0.030, "amber", (1.0, 1.0), segments=20))
     for x in np.linspace(0.0, 0.312, 8):  # a harp of upright bars
         top = 1.287 - 0.10 * (x / 0.33) ** 4
-        q = n.lift("front", [(x, y) for y in np.linspace(0.700, top, 6)])
-        q[:, 2] -= 0.012
+        q = n.lift("front", [(x, y) for y in np.linspace(0.700, top, 9)])
+        # Bent once, not along every fold of the sheet behind it.
+        q[:, 2] = np.polyval(np.polyfit(q[:, 1], q[:, 2], 2), q[:, 1]) - 0.014
         bar = kit.swept(q, (0, 0, 1), (1, 0, 0), [(-0.014, 0.0056), (0.002, 0.0052), (0.0060, 0.0030), (0.0072, 0.0), (0.0060, -0.0030), (0.002, -0.0052), (-0.014, -0.0056)][::-1], "chrome", caps=False)
         (once if x == 0 else left).extend(bar)
     once.extend(kit.plate([(-0.335, 0.655, 3.800), (0.335, 0.655, 3.800), (0.350, 1.315, 3.780), (-0.350, 1.315, 3.780)], "radiator", (0, 0, 1), (0.0, 0.0, 1.0, 1.0)))
@@ -370,7 +371,7 @@ def door_back() -> Faces:
 def saloon() -> tuple[Faces, Faces]:
     """Seven rows of benches, the driver's place, the floor and the steps."""
     left, once = Faces(), Faces()
-    once.extend(kit.sheet([(-1.09, FLOOR, -3.70), (-1.09, FLOOR, 1.22), (1.09, FLOOR, 1.22), (1.09, FLOOR, -3.70)], "mat", (0, 1, 0)))
+    once.extend(kit.sheet([(-0.84, FLOOR, -3.72), (-1.05, FLOOR, -3.30), (-1.09, FLOOR, -2.60), (-1.09, FLOOR, 1.22), (1.09, FLOOR, 1.22), (1.09, FLOOR, -2.60), (1.05, FLOOR, -3.30), (0.84, FLOOR, -3.72)], "mat", (0, 1, 0)))
     once.extend(kit.sheet([(-0.35, FLOOR, 1.22), (-0.35, FLOOR, 2.16), (0.86, FLOOR, 2.16), (1.02, FLOOR, 1.88), (1.06, FLOOR, 1.22)], "mat", (0, 1, 0)))
     once.extend(kit.sheet([(-1.09, 0.680, 1.22), (-1.04, 0.680, 1.88), (-0.86, 0.680, 2.16), (-0.35, 0.680, 2.16), (-0.35, 0.680, 1.22)], "mat", (0, 1, 0)))
     once.extend(kit.sheet([(-0.35, 0.680, 1.22), (-0.35, 0.680, 2.16), (-0.35, FLOOR, 2.16), (-0.35, FLOOR, 1.22)], "cloth", (-1, 0, 0)))
