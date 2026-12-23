@@ -2,14 +2,14 @@
 # Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
 # CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
 # Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
-# The other five paints of each model are descriptors on the same buffer; KestrelVehiclePaints checks them.
+# The other five paints of each car are descriptors on the same buffer, written with it.
 AssetSpec:
   Version: 1
   Parts:
     - Mesh: BubbleCarIvory.gltf
       Kind: Car
-      Size: [1.47, 1.38, 2.65]
-      Footprint: [-0.65, -1.05, 0.65, 1.05]
+      Size: [1.43, 1.35, 2.59]
+      Footprint: [-0.65, -1.0, 0.65, 1.05]
       CloseUps:
         - [2.4, 1.3, 3.1, 0, 0.62, 0, 30]
         - [-2.4, 1.3, -3.1, 0, 0.62, -0.05, 30]
@@ -17,15 +17,15 @@ AssetSpec:
       Reference: docs/content/reference/parking-patscherkofel-1960.jpg
       Notes:
         Good: >-
-          An egg on ten-inch wheels with an engine lid with pressed slats, a luggage lid, a folding cloth roof and one bench.
+          An egg on ten-inch wheels with wings with pressed arches, an engine lid with slats, a luggage lid, a folding cloth roof and one bench.
         Not there yet: >-
           Lamps do not light; the cloth roof does not open.
         Made in: >-
-          about 15 minutes of agent session on the first car's kit.
+          about 35 minutes of agent session on the first car's kit.
     - Mesh: BubbleCarSnowDove.gltf
       Kind: Car
-      Size: [1.47, 1.48, 2.65]
-      Footprint: [-0.65, -1.05, 0.65, 1.05]
+      Size: [1.43, 1.42, 2.59]
+      Footprint: [-0.65, -1.0, 0.65, 1.05]
       CloseUps:
         - [2.3, 1.6, 2.9, 0, 0.75, 0, 32]
       Reference: docs/content/reference/parking-patscherkofel-1960.jpg
@@ -38,8 +38,8 @@ AssetSpec:
           part of its car.
     - Mesh: BubbleCarSkisFawn.gltf
       Kind: Car
-      Size: [1.47, 1.61, 2.65]
-      Footprint: [-0.65, -1.05, 0.65, 1.05]
+      Size: [1.43, 1.58, 2.59]
+      Footprint: [-0.65, -1.0, 0.65, 1.05]
       CloseUps:
         - [2.5, 1.7, -2.8, 0, 0.8, 0, 34]
       Reference: docs/content/reference/parking-patscherkofel-1960.jpg

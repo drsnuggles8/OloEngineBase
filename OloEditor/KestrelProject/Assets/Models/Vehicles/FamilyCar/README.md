@@ -1,7 +1,7 @@
 # KESTREL family car: saloon and estate
 
-`FamilySaloon` and `FamilyEstate`: one four-door car of about 1957 with two tails, 4.35 m long, 1.76 m wide over the bumpers,
-1.53 m high. The estate has a long roof, a third side window, a tailgate and a slatted load floor.
+`FamilySaloon` and `FamilyEstate`: one four-door car of about 1957 with two tails, 4.39 m long, 1.78 m wide over the bumpers,
+1.55 m high. The estate has a long roof, a third side window, a tailgate and a slatted load floor.
 
 What makes it its own shape: a full-width body whose wings still show as two long swellings; a wide mouth filled with **upright** bars
 behind one level bar; a bright line along the flank that **steps down** behind the front door and climbs again over the rear wheel;

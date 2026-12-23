@@ -1,13 +1,15 @@
 # KESTREL round small saloon
 
-`RoundSaloon`: a two-door saloon for four, 3.67 m long, 1.57 m wide over the bumpers, 1.44 m high, of about 1953. The first car, and
+`RoundSaloon`: a two-door saloon for four, 3.73 m long, 1.64 m wide over the bumpers, 1.48 m high, of about 1953. The first car, and
 the one the others are measured against.
 
-What makes it its own shape: a front engine behind a low, wide mouth with three level bars; headlamps in short barrels that lie in
+What makes it its own shape: a front engine behind a low, wide mouth with four level bars; headlamps in short barrels that lie in
 the wings; a one-piece screen; a bright line that starts at the lamp and **falls** across the door to the rear wheel; rear wheels half
 covered by a flat-topped arch; a small boot of its own below the rear window instead of one line from roof to bumper. The period's
 small cars have each some of this, none has it together: the rear-engined ones have no mouth, the front-engined ones no covered
-wheels, the fastbacks no boot.
+wheels, the fastbacks no boot. In two blind reviews of its pictures
+(by language models, not by people) it was named an invented car that recalls the DKW 3=6 by its barred oval mouth, the Austin A30 and
+Morris Minor by its small boot with outside hinges, and the Škoda 440 by its bright line and two-tone paint, without being a copy of any.
 Reference: [the car park at the Patscherkofel cable car, January 1960](../../../../docs/content/reference/parking-patscherkofel-1960.jpg): the size, stance and
 glass area of small saloons of the time, their bumpers with horns, the black plates, bars and skis on the roof.
 

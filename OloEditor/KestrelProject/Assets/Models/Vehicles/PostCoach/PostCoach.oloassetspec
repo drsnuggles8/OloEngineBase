@@ -1,0 +1,78 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2147).
+# Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+# The other five paints of each car are descriptors on the same buffer, written with it.
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: PostCoach.gltf
+      Kind: HeavyVehicle
+      Size: [2.55, 3.0, 8.25]
+      Footprint: [-1.15, -1.95, 1.15, 3.45]
+      CloseUps:
+        - [5.6, 1.9, 8.6, 0.1, 1.25, 0.3, 30]
+        - [2.3, 1.55, 5.6, 0.55, 1.05, 3.5, 40]
+        - [-5.2, 2.0, -8.8, 0, 1.3, -0.6, 30]
+        - [-3.6, 1.65, 3.6, -1.1, 1.35, 1.6, 44]
+      Notes:
+        Good: >-
+          A bonneted mountain coach: two bodies that meet at the bulkhead, a harp of upright bars, skylights in the turn of the roof, sliding panes, six rows of benches behind clear glass, luggage flaps, a rail with slats on the roof and a ladder up to it.
+        Not there yet: >-
+          Lamps do not light; the wipers and flaps do not move; nobody sits in it.
+        Made in: >-
+          about 70 minutes of agent session on the cars' kit.
+    - Mesh: PostCoachSnow.gltf
+      Kind: HeavyVehicle
+      Size: [2.55, 3.0, 8.25]
+      Footprint: [-1.15, -1.95, 1.15, 3.45]
+      CloseUps:
+        - [5.4, 2.3, 8.2, 0.1, 1.5, 0.3, 32]
+        - [4.5, 4.6, -7.5, 0, 1.9, -1.2, 32]
+      Notes:
+        Good: >-
+          The same coach after a night's snow, deep between the rails on the roof, thin on bonnet and wings.
+        Not there yet: >-
+          The snow has one shape; the windows are clear, not frosted.
+        Made in: >-
+          part of the coach.
+    - Mesh: PostCoachDoor.gltf
+      Kind: VehicleDoor
+      Size: [0.34, 1.61, 0.8]
+      Footprint: [-0.15, -0.8, 0.05, -0.0]
+      CloseUps:
+        - [-1.9, 1.2, 0.5, 0, 0.8, -0.4, 45]
+        - [1.9, 1.2, 0.3, 0, 0.8, -0.4, 45]
+      Notes:
+        Good: >-
+          The passengers' door by itself, both faces, its hinge line on the Y axis at its front edge. It belongs to PostCoachBody, which has the opening.
+        Not there yet: >-
+          No game code opens it yet.
+        Made in: >-
+          part of the coach.
+    - Mesh: PostCoachWheelFront.gltf
+      Kind: Wheel
+      Size: [0.24, 0.47, 0.94]
+      Footprint: [-0.15, -0.5, 0.15, 0.5]
+      CloseUps:
+        - [1.1, 0.45, 0.8, 0, 0, 0, 42]
+      Notes:
+        Good: >-
+          One wheel of the coach: a heavy tyre on a three-part rim, a dished disc with six holes, eight nuts and the hub. Pivot in the axle's middle, outer side to +X.
+        Not there yet: >-
+          No game code turns it yet.
+        Made in: >-
+          part of the coach.
+    - Mesh: PostCoachWheelRear.gltf
+      Kind: Wheel
+      Size: [0.49, 0.47, 0.94]
+      Footprint: [-0.4, -0.5, 0.15, 0.5]
+      CloseUps:
+        - [1.1, 0.45, 0.8, -0.1, 0, 0, 42]
+      Notes:
+        Good: >-
+          One wheel of the coach: a heavy tyre on a three-part rim, a dished disc with six holes, eight nuts and the hub. Pivot in the axle's middle, outer side to +X.
+        Not there yet: >-
+          No game code turns it yet.
+        Made in: >-
+          part of the coach.

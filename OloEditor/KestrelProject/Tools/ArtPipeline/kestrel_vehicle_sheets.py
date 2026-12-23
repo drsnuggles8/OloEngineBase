@@ -74,8 +74,8 @@ PLATES = {
 # Working vehicles wear one livery each: (body, second colour, seats) and what stands in the four plate cells: (text, ground, ink).
 BLACK, WHITE = (0.030, 0.031, 0.034), (0.860, 0.855, 0.820)
 WORK = {
-    "Post": (((0.735, 0.480, 0.070), (0.800, 0.770, 0.665), (0.330, 0.190, 0.115)),
-        (("R 20.153", BLACK, WHITE), ("TALPOST", (0.735, 0.480, 0.070), (0.060, 0.050, 0.045)), ("TALBAHNHOF", BLACK, WHITE), ("LINIE 4", WHITE, BLACK))),
+    "Post": (((0.800, 0.610, 0.215), (0.835, 0.805, 0.700), (0.330, 0.190, 0.115)),
+        (("R 20.153", BLACK, WHITE), ("TALPOST", (0.800, 0.610, 0.215), (0.060, 0.050, 0.045)), ("TALBAHNHOF", BLACK, WHITE), ("LINIE 4", WHITE, BLACK))),
     "Lorry": (((0.155, 0.255, 0.290), (0.120, 0.120, 0.120), (0.270, 0.170, 0.110)),
         (("R 14.902", BLACK, WHITE), ("KOHLEN", (0.155, 0.255, 0.290), WHITE), ("HOLZ", (0.155, 0.255, 0.290), WHITE), ("3,5 T", (0.155, 0.255, 0.290), WHITE))),
     "Farm": (((0.470, 0.085, 0.045), (0.560, 0.500, 0.340), (0.300, 0.200, 0.130)),

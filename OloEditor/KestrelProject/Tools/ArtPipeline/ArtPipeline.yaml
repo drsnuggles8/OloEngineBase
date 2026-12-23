@@ -83,13 +83,35 @@ ArtPipeline:
       MaxBelowGround: 0.05
       Pivot: BaseCentre
       RequireFootprint: true
-    # A wheel by itself, to turn: the pivot is its axle's middle, so half of it lies below.
+    # Coaches and lorries: in proportion to a car, two and a half times its length and with seats in rows behind clear windows. One or
+    # two stand in a scene, so the closest level may cost what a building does.
+    - Kind: HeavyVehicle
+      MaxTriangles: 60000
+      MaxTextureSize: 2048
+      MaxTextureMiB: 40
+      MinLodLevels: 3
+      Height: [1.6, 3.4]
+      MaxBelowGround: 0.05
+      Pivot: BaseCentre
+      RequireFootprint: true
+    # A door by itself, to open: its hinge line stands on the pivot.
+    - Kind: VehicleDoor
+      MaxTriangles: 1500
+      MaxTextureSize: 2048
+      MaxTextureMiB: 16
+      MinLodLevels: 1
+      Height: [0.8, 2.2]
+      MaxBelowGround: 0.05
+      Pivot: BaseAnchor
+      RequireFootprint: true
+    # A wheel by itself, to turn: the pivot is its axle's middle, so half of it lies below. The largest is a coach's rear wheel with
+    # two tyres, eight nuts and a hub.
     - Kind: Wheel
-      MaxTriangles: 3000
+      MaxTriangles: 4500
       MaxTextureSize: 2048
       MaxTextureMiB: 16
       MinLodLevels: 2
-      Height: [0.2, 0.7]
-      MaxBelowGround: 0.7
+      Height: [0.2, 0.8]
+      MaxBelowGround: 0.8
       Pivot: BaseAnchor
       RequireFootprint: true

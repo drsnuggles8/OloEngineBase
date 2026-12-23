@@ -127,8 +127,10 @@ with 20,000 skiers on screen ([north-star.md](../process/north-star.md)):
 | LiftStation | 24,000 | 2048 | 92 MiB | 3 | 1.5–16 m | BaseAnchor |
 | Building | 40,000 | 2048 | 100 MiB | 3 | 0.3–32 m | BaseCentre |
 | Prop | 15,000 | 2048 | 28 MiB | 3 | 0.2–6 m | BaseCentre |
-| Car | 10,000 | 2048 | 32 MiB | 3 | 1.2–2 m | BaseCentre |
-| Wheel | 1,200 | 2048 | 16 MiB | 2 | 0.2–0.7 m | BaseAnchor |
+| Car | 36,000 | 2048 | 40 MiB | 3 | 1.2–2 m | BaseCentre |
+| HeavyVehicle | 60,000 | 2048 | 40 MiB | 3 | 1.6–3.4 m | BaseCentre |
+| VehicleDoor | 1,500 | 2048 | 16 MiB | 1 | 0.8–2.2 m | BaseAnchor |
+| Wheel | 4,500 | 2048 | 16 MiB | 2 | 0.2–0.8 m | BaseAnchor |
 | Character | 9,000 | 512 | 4 MiB | 3 | 1.5–2.1 m | BaseCentre |
 
 Library maps are shared, so a part's map memory is the most it can add, not what it adds: a

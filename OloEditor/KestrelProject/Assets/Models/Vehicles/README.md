@@ -1,45 +1,53 @@
 # KESTREL vehicles
 
-Cars of the 1950s for the car park and the valley road, all generated, all invented. Each folder has its own README that
-says what keeps the shape from being anybody's real car.
+Cars and working vehicles of the 1950s for the car park and the valley road, all generated, all invented. Each folder has its own README
+that says what keeps the shape from being anybody's real vehicle.
 
-| Folder | Models | Length | Triangles |
+| Folder | Models | Length | Triangles, whole and bare |
 |---|---|---:|---:|
-| [RoundSaloon](RoundSaloon/README.md) | `RoundSaloon`: round two-door saloon, **the reference for all others** | 3.73 m | 32,600 |
-| [BubbleCar](BubbleCar/README.md) | `BubbleCar`: egg-shaped two-seater | 2.65 m | 8,700 |
-| [FamilyCar](FamilyCar/README.md) | `FamilySaloon`, `FamilyEstate`: one four-door car with two tails | 4.35 m | 9,200 |
+| [RoundSaloon](RoundSaloon/README.md) | `RoundSaloon`: round two-door saloon, **the reference for all others** | 3.73 m | 34,700 |
+| [BubbleCar](BubbleCar/README.md) | `BubbleCar`: egg-shaped two-seater | 2.59 m | 31,600 |
+| [FamilyCar](FamilyCar/README.md) | `FamilySaloon`, `FamilyEstate`: one four-door car with two tails | 4.39 m | 35,000 |
+| [PostCoach](PostCoach/README.md) | `PostCoach`: bonneted mountain coach with a door of its own | 8.25 m | 57,200 |
+
+These are the closest level's figures. Each level behind it has about half as many.
 
 ## Names
 
-`<Shape><State><Paint>`, for example `RoundSaloonSnowWine`.
+`<Shape><State><Paint>`, for example `RoundSaloonSnowWine`. The coach has one livery, so its names end with the state.
 
-- **State:** nothing (bare), `Snow` (a night's snow on it), `Skis` (roof bars with two pairs), `Body` (without its wheels).
+- **State:** nothing (bare), `Snow` (a night's snow on it), `Skis` (roof bars with two pairs), `Body` (without its wheels; the coach also without its door).
 - **Paint:** `Dove`, `Ivory`, `Wine`, `Reed`, `Fawn`, `Night`. Dove, Reed and Fawn have a roof in a second colour.
 - `<Shape>Wheel` is one wheel. Its pivot is the middle of its axle and its outer side faces +X; turn it by 180 degrees about +Y for the right side.
 
 The six paints of a state share one `.bin`: a further paint is a descriptor of a few kilobytes. In the game the same can be done
 by changing the one paint material, whose texture layout is the same for all.
 
-A parked car is one model with its wheels on. A car that drives is `Body` plus four `Wheel`s:
+A parked vehicle is one model with its wheels on. One that drives is `Body` plus its wheels:
 
 | Shape | Axles, z | Half track, x | Axle height | Wheel radius |
 |---|---|---|---:|---:|
-| RoundSaloon | 1.12, -1.08 | 0.632 | 0.285 m | 0.300 m |
-| BubbleCar | 0.85, -0.83 | 0.580, 0.560 | 0.223 m | 0.238 m |
-| FamilySaloon, FamilyEstate | 1.32, -1.24 | 0.690 | 0.305 m | 0.320 m |
+| RoundSaloon | 1.130, -1.090 | 0.640 | 0.274 m | 0.302 m |
+| BubbleCar | 0.795, -0.785 | 0.580, 0.560 | 0.210 m | 0.238 m |
+| FamilySaloon, FamilyEstate | 1.330, -1.240 | 0.700 | 0.294 m | 0.322 m |
+| PostCoach | 3.110, -1.620 | 0.985, 1.030 | 0.442 m | 0.470 m |
 
-- **Pivot:** the ground under the middle of the car, which drives to **+Z**. Its left side, with the steering wheel and the mirror, is +X.
-- **Ground:** the tyres stand 1.5 cm deep, as in trodden snow. A car has to stand on level ground: nothing reaches further down.
+- **Pivot:** the ground under the middle of the vehicle, which drives to **+Z**. Its left side, with the steering wheel, is +X.
+- **Ground:** the tyres are pressed flat at the foot and stand 1.5 cm deep, as in trodden snow. A vehicle has to stand on level ground: nothing
+  reaches further down. Tracks and crumbs of snow belong to the ground, not to the model.
 - **Number plates** are invented: white on black as in Austria until 1989, with the letter R, which no province had. Each paint
   of each shape has its own number.
+- `Body` models are not in the specs: they float by design, and the validator has no pivot rule for that yet.
 
 ## Materials
 
-Three for a bare car, four with snow or skis, so 200 cars need few draw calls:
+Few, so that 200 cars need few draw calls:
 
-- `CarPaint<Paint>`: body, second colour, seats and plates. 1.3 MiB a paint; relief and ORM are one pair for all paints.
+- `CarPaint<Paint>`: body, second colour, seats and plates. Relief and ORM are one pair for all paints.
 - `TrimVehicle`: chrome, rubber, tyres, black, cloth, wood, lamps, instruments. One sheet for the vehicles of all decades.
-- `CarGlass`: see-through, no maps. The cabin behind it is modelled.
+- `CarGlass`: windows, see-through, no maps. The cabin behind them is modelled.
+- `CarLens`: the ribbed glass of the headlamps, see-through, on TrimVehicle's maps. Behind it are a bowl and a bulb.
+- `SnowSettled` or `TrimSki` for the two states. The coach's wings and bumpers wear `CarPaintNight`.
 
 They are painted by `Tools/ArtPipeline/kestrel_vehicle_sheets.py`; rebuild them with `build_vehicle_sheets.py` (`--check` compares).
 
@@ -47,10 +55,14 @@ They are painted by `Tools/ArtPipeline/kestrel_vehicle_sheets.py`; rebuild them 
 
 A body is not modelled from boxes. `Tools/ArtPipeline/kestrel_shell.py` melts a few rounded solids, each drawn by its side view and
 plan, into one smooth surface, and `kestrel_vehicle_kit.py` cuts it along curves that are typed in as one would draw them from the
-side, the front or the rear. Every corner gets the surface's exact normal, which is why 5,000 triangles reflect like a smooth panel.
+side, the front or the rear. Every corner gets the surface's exact normal, so that the paint mirrors like a smooth panel.
 
 1. Copy the generator nearest to the new shape. Change `body()` first: side view, plan, wings. Study period photographs for the
    proportions, then draw a shape of its own.
 2. Move the curves in `windows()` and `skin()`. "Curves cross or touch" names the two and the place.
 3. Keep `at_least` and `near` in the solids: a kink in one of their curves becomes a crease in the paint.
-4. Move the fittings, then give the snow caps and the ski bars their places.
+4. The surface is seen from an axis inside the body, `CHART`. What a wing hides from that axis is bridged by long triangles, and the paint
+   there ripples. Lower the axis, or fill the valley as a real car does with a closing panel. A steep windscreen over a bonnet
+   cannot be seen at all: make two bodies that meet at the bulkhead, as the coach does.
+5. Move the fittings, then give the snow and the ski bars their places. The snow fills valleys and thins out at a frayed edge; what lies
+   under it is left out of the model.

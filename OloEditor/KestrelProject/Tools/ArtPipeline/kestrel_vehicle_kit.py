@@ -96,6 +96,8 @@ def named(token: str, paint: str) -> str:
         return "SnowSettled"
     if token == "paint":
         return f"CarPaint{paint}:body"
+    if token == "night":  # wings and bumpers of a working vehicle: the darkest of the cars' paints, whatever the body wears
+        return "CarPaintNight:body"
     if token in sheets.PAINT_TRIM:
         return f"CarPaint{paint}:{token}"
     return f"TrimVehicle:{token}"
@@ -104,7 +106,7 @@ def named(token: str, paint: str) -> str:
 def rect(token: str) -> tuple[float, float, float, float]:
     """A strip's or cell's (u0, v0, u1, v1), a pixel inside its edges."""
     token = "headlamp" if token == "lens" else token
-    b = sheets.PAINT_TRIM["body" if token == "paint" else token] if token in sheets.PAINT_TRIM or token == "paint" else sheets.TRIMS["TrimVehicle"][token]
+    b = sheets.PAINT_TRIM["body" if token in ("paint", "night") else token] if token in sheets.PAINT_TRIM or token in ("paint", "night") else sheets.TRIMS["TrimVehicle"][token]
     x0, x1 = b.cell or (0, SHEET)
     e = 1.5 / SHEET
     return x0 / SHEET + (e if b.cell else 0), 1 - b.y1 / SHEET + e, x1 / SHEET - (e if b.cell else 0), 1 - b.y0 / SHEET - e
@@ -121,7 +123,7 @@ def body_uv(token: str, p: np.ndarray, n: np.ndarray, chart: np.ndarray, spray=0
     u0, v0, u1, v1 = rect(token)
     t = np.maximum(p[:, 1] - spray, sheets.SILL - 0.02 + 0.02 * p[:, 1]) + 0.35 * np.maximum(0, chart[:, 1] - 0.2)
     t = np.where(t > 2.6, 5.2 - t, t)  # a coach is taller than the strip: back down over its clean part
-    if token in ("paint", "second"):
+    if token in ("paint", "second", "night"):
         rows = sheets.PAINT_TRIM["body"].y1
         clean = 1 - sheets.CLEAN_ROW / rows  # where the clean part begins, as a share from the foot
         k = np.interp(t, [sheets.SILL - 0.05, sheets.DIRT_TOP, 2.6], [0.0, clean, 1.0])
@@ -130,7 +132,7 @@ def body_uv(token: str, p: np.ndarray, n: np.ndarray, chart: np.ndarray, spray=0
 
 
 def strip_uv(token: str, p: np.ndarray, n: np.ndarray, along: np.ndarray, across: np.ndarray, spray=0.0) -> np.ndarray:
-    if token in ("paint", "second"):
+    if token in ("paint", "second", "night"):
         u0, v0, u1, v1 = rect(token)
         t = np.maximum(p[:, 1] - spray, sheets.SILL - 0.02 + 0.02 * p[:, 1]) + across * 0.5
         k = np.interp(np.where(t > 2.6, 5.2 - t, t), [sheets.SILL - 0.05, sheets.DIRT_TOP, 2.6], [0.0, 1 - sheets.CLEAN_ROW / 600, 1.0])
@@ -275,7 +277,7 @@ def swept(path, side, up, profile, token: str, smooth: bool = True, caps: bool =
     u0, v0, u1, v1 = rect(token) if token != "snow" else (0.0, 0.0, 1.0, 1.0)
     points = path[None] + q[:, None, :1] * side[None] + q[:, None, 1:] * up[None]
     uv = np.stack([np.broadcast_to(s[None] / 2, (len(q), len(s))), np.broadcast_to((v0 + (v1 - v0) * np.minimum(w / 2 / (v1 - v0), 0.98) if w[-1] / 2 < (v1 - v0) else v0 + (v1 - v0) * 0.98 * w / w[-1])[:, None], (len(q), len(s)))], -1)
-    if token in ("paint", "second"):
+    if token in ("paint", "second", "night"):
         uv = np.stack([np.broadcast_to(s[None] / 2, (len(q), len(s))), strip_uv(token, points.reshape(-1, 3), None, np.zeros(points[..., 0].size), np.broadcast_to(w[:, None], points.shape[:2]).ravel())[:, 1].reshape(points.shape[:2])], -1)
     out = Faces()
     if smooth:
@@ -895,6 +897,15 @@ def quarter_light(shell: Shell, low, high) -> Faces:
     t = unit(np.gradient(p, axis=0))
     out = swept(p + n * GLASS_IN, np.cross(t, n), n, [(0.0095, -0.004), (0.0080, 0.0035), (0.0035, 0.0065), (-0.0035, 0.0065), (-0.0080, 0.0035), (-0.0095, -0.004)], "chrome", caps=False)
     return out.extend(swept((p + n * GLASS_IN)[::-1], np.cross(-t, -n)[::-1], -n[::-1], [(0.0095, -0.004), (0.0035, 0.0060), (-0.0035, 0.0060), (-0.0095, -0.004)], "rubber", caps=False))
+
+
+def rim_of(shell: Shell, line, width: float, height: float, token: str = "night") -> Faces:
+    """A rolled rim bolted round a wheel arch, `line` its middle in the side view."""
+    p = shell.lift("side", line)
+    n = shell.field.normal(p)
+    side = unit(np.cross(unit(np.gradient(p, axis=0)), n))
+    w = width / 2
+    return swept(p, side, n, [(w, -0.004), (w * 0.96, height * 0.45), (w * 0.60, height * 0.90), (0.0, height), (-w * 0.60, height * 0.90), (-w * 0.96, height * 0.45), (-w, -0.004)], token)
 
 
 def on_glass(shell: Shell, view: str, line, width: float = 0.022, token: str = "chrome", off: float = GLASS_IN) -> Faces:

@@ -1,6 +1,6 @@
 # KESTREL bubble car
 
-`BubbleCar`: two seats on ten-inch wheels, 2.65 m long, 1.38 m high, of about 1956. The engine sits behind the bench, under a lid with
+`BubbleCar`: two seats on ten-inch wheels, 2.59 m long, 1.35 m high, of about 1956. The engine sits behind the bench, under a lid with
 pressed slats.
 
 What makes it its own shape: an egg that stands on **four** wheels at its corners, each under a small wing; ordinary side doors, not a

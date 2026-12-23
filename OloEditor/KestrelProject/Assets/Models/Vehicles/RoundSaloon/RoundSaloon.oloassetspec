@@ -2,7 +2,7 @@
 # Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
 # CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
 # Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
-# The other five paints of each model are descriptors on the same buffer; KestrelVehiclePaints checks them.
+# The other five paints of each car are descriptors on the same buffer, written with it.
 AssetSpec:
   Version: 1
   Parts:
@@ -18,11 +18,11 @@ AssetSpec:
       Reference: docs/content/reference/parking-patscherkofel-1960.jpg
       Notes:
         Good: >-
-          Smooth panels with exact normals, so the paint mirrors without a ripple; panel gaps, window rubbers, a lining, seats, dashboard and wheel behind clear glass; road dirt and salt on the lower body.
+          Smooth panels with exact normals and pressed creases; lamps with bowl, bulb and ribbed glass; slotted wheels on tyres that give under the load; gutter, hinges, locks, wipers that lie on the glass; a cabin behind clear windows; dirt where the wheels throw it.
         Not there yet: >-
           Lamps do not light; the doors do not open; no tyre chains.
         Made in: >-
-          about 75 minutes of agent session, with the surface kernel, the vehicle kit and the texture sheets that every later vehicle uses.
+          about 3 hours 40 minutes of agent session, with the surface kernel, the vehicle kit, the texture sheets and two rounds of review.
     - Mesh: RoundSaloonSnowWine.gltf
       Kind: Car
       Size: [1.64, 1.56, 3.73]
