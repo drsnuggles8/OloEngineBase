@@ -894,6 +894,17 @@ namespace Kestrel::Tests
         P::Patroller patroller{ 1, 0, 0 };
         ASSERT_TRUE(GuestCrowd::MapPatroller(patroller, 0, world, 5.0, 0.0f, helper));
         EXPECT_EQ(helper.Pose, GuestCrowd::Clip::Queue);
+        // On a slope they stand on the snow, apart from each other, uphill of the station too.
+        world.Slopes.emplace(1, glm::vec2(0.1f, -0.5f));
+        std::vector<glm::vec3> places;
+        for (u32 i = 0; i < 6; ++i)
+        {
+            ASSERT_TRUE(GuestCrowd::MapPatroller(patroller, i, world, 5.0, 0.0f, helper));
+            EXPECT_NEAR(helper.Position.y, 500.0f + 0.1f * helper.Position.x - 0.5f * helper.Position.z, 1e-3f) << i;
+            for (const glm::vec3& other : places)
+                EXPECT_GT(glm::distance(other, helper.Position), 3.0f) << i;
+            places.push_back(helper.Position);
+        }
         patroller = { 1, 100, 200, 7, P::Duty::Sweeping };
         EXPECT_FALSE(GuestCrowd::MapPatroller(patroller, 0, world, 50.0, 0.0f, helper)) << "still on its way up";
         ASSERT_TRUE(GuestCrowd::MapPatroller(patroller, 0, world, 150.0, 0.0f, helper));

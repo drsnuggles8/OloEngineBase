@@ -177,7 +177,12 @@ namespace Kestrel::Tests
                 if ((member.StableID & GuestCrowd::kRescuerMember) != (onACall ? GuestCrowd::kRescuerMember : GuestCrowd::kPatrolMember))
                     continue;
                 const glm::vec3 at = scene->RebasedToAbsolute(glm::vec3(member.Transform[3]));
-                count += glm::distance(glm::vec2(at.x, at.z), spot) < metres ? 1u : 0u;
+                if (glm::distance(glm::vec2(at.x, at.z), spot) >= metres)
+                    continue;
+                ++count;
+                const auto ground = Construction::ReadGroundHeight(*scene, *Construction::Find(*scene), { at.x, at.z });
+                EXPECT_TRUE(ground) << "off the map";
+                EXPECT_NEAR(at.y, ground.value_or(at.y), 0.5f) << "neither buried nor floating";
             }
             return count;
         };
@@ -201,7 +206,7 @@ namespace Kestrel::Tests
             for (int i = 0; i < 4; ++i)
                 frame();
             scene->SetRenderingEnabled(true);
-            for (int i = 0; i < 6; ++i)
+            for (int i = 0; i < 90; ++i) // until the exposure has settled on the new view
             {
                 device.Frame([&]
                              {
