@@ -39,6 +39,7 @@
 #include "OloEngine/Renderer/LightmapPageEncoding.h"
 #include "OloEngine/Renderer/ShaderBindingLayout.h"
 #include "OloEngine/Serialization/LightmapBinaryFormat.h"
+#include "TestPaths.h"
 
 #include <glm/glm.hpp>
 

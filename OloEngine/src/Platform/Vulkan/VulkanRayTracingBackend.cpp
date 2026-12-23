@@ -140,8 +140,9 @@ namespace OloEngine::RayTracing
             return std::ranges::find(m_RecordedBuildKeys, key) != m_RecordedBuildKeys.end();
         }
         void RetireBlas(const GeometryKey& key) override;
+        void RetireWorld() override;
         [[nodiscard]] bool IsBlasResident(const GeometryKey& key) const override;
-        TlasBuildReason RecordTlasBuild(std::span<const InstanceRecord> instances, TlasBuildReason requested) override;
+        TlasBuildResult RecordTlasBuild(std::span<const InstanceRecord> instances, TlasBuildReason requested) override;
         [[nodiscard]] u64 GetTlasDeviceAddress() const override;
         void RecordBuildToReadBarrier() override;
         void RecordDeformToBuildBarrier() override;
@@ -237,6 +238,11 @@ namespace OloEngine::RayTracing
         // storage is sized for a count, so a different one, smaller as much
         // as larger, takes a new structure instead of the old one's memory.
         u32 m_TlasBuiltPrimitiveCount = 0;
+        // The last RecordTlasBuild recorded a build into m_Tlas. False
+        // withholds the address: m_Tlas is then unbuilt, or names BLASes that
+        // may have been retired since (#2130).
+        bool m_TlasCurrent = false;
+        bool m_TlasCreationFailureReported = false;
 
         // Set whenever a build was recorded this frame, cleared by the
         // barrier. A read without a preceding barrier is the silent,
@@ -925,18 +931,22 @@ namespace OloEngine::RayTracing
                found->second.Built;
     }
 
-    TlasBuildReason VulkanRayTracingBackend::RecordTlasBuild(std::span<const InstanceRecord> instances,
+    TlasBuildResult VulkanRayTracingBackend::RecordTlasBuild(std::span<const InstanceRecord> instances,
                                                              TlasBuildReason requested)
     {
+        // Current again only at the end, once the build is in the command
+        // buffer. Every early return below leaves the address withheld: the
+        // TLAS that is still there was built over an earlier set of BLASes.
+        m_TlasCurrent = false;
         if (!m_Capabilities.Supported)
         {
-            return requested;
+            return { requested, false };
         }
         auto* device = VulkanDevice::Get();
         const VkCommandBuffer cmd = AcquireCommandBuffer();
         if (device == nullptr || cmd == VK_NULL_HANDLE)
         {
-            return requested;
+            return { requested, false };
         }
 
         const u32 instanceCount = static_cast<u32>(instances.size());
@@ -980,7 +990,7 @@ namespace OloEngine::RayTracing
                                         VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                                     kInstanceDataAlignment, "RayTracing/TLASInstances", instanceBuffer))
             {
-                return used;
+                return { used, false };
             }
         }
 
@@ -1138,7 +1148,7 @@ namespace OloEngine::RayTracing
                                     VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR,
                                     kAccelerationStructureAlignment, "RayTracing/TLAS", storage))
             {
-                return used;
+                return { used, false };
             }
             VkAccelerationStructureCreateInfoKHR createInfo{};
             createInfo.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR;
@@ -1147,10 +1157,18 @@ namespace OloEngine::RayTracing
             createInfo.size = sizes.accelerationStructureSize;
             createInfo.type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
             VkAccelerationStructureKHR handle = VK_NULL_HANDLE;
-            if (vkCreateAccelerationStructureKHR(device->GetDevice(), &createInfo, nullptr, &handle) != VK_SUCCESS)
+            if (const VkResult created = vkCreateAccelerationStructureKHR(device->GetDevice(), &createInfo, nullptr, &handle);
+                created != VK_SUCCESS)
             {
+                // Once per run of failures; the scene withholds the address for all of it.
+                if (!m_TlasCreationFailureReported)
+                {
+                    OLO_CORE_ERROR("[RayTracing/Vulkan] TLAS creation failed (VkResult {}, {} bytes)", static_cast<int>(created),
+                                   sizes.accelerationStructureSize);
+                    m_TlasCreationFailureReported = true;
+                }
                 RetireDeviceBuffer(storage);
-                return used;
+                return { used, false };
             }
             if (m_Tlas != VK_NULL_HANDLE)
             {
@@ -1182,7 +1200,7 @@ namespace OloEngine::RayTracing
         const VkDeviceSize scratchNeeded = sizes.buildScratchSize;
         if (!EnsureScratch(scratchNeeded))
         {
-            return used;
+            return { used, false };
         }
         build.scratchData.deviceAddress = m_Scratch.Address;
 
@@ -1207,12 +1225,14 @@ namespace OloEngine::RayTracing
         vkCmdBuildAccelerationStructuresKHR(cmd, 1, &build, &rangePtr);
         m_BuildsPendingBarrier = true;
         m_TlasBuiltPrimitiveCount = packedCount;
-        return used;
+        m_TlasCurrent = true;
+        m_TlasCreationFailureReported = false;
+        return { used, true };
     }
 
     u64 VulkanRayTracingBackend::GetTlasDeviceAddress() const
     {
-        return m_Tlas != VK_NULL_HANDLE ? static_cast<u64>(m_TlasAddress) : 0u;
+        return m_Tlas != VK_NULL_HANDLE && m_TlasCurrent ? static_cast<u64>(m_TlasAddress) : 0u;
     }
 
     void VulkanRayTracingBackend::RecordBuildToReadBarrier()
@@ -1327,17 +1347,14 @@ namespace OloEngine::RayTracing
         stats.Frame.InstancesSkipped += m_FrameInstancesSkipped;
     }
 
-    void VulkanRayTracingBackend::Shutdown()
+    void VulkanRayTracingBackend::RetireWorld()
     {
         for (auto& [key, entry] : m_Blas)
         {
             DestroyBlasEntry(entry);
         }
         m_Blas.clear();
-        {
-            std::scoped_lock lock(m_SizeCacheMutex);
-            m_SizeCache.clear();
-        }
+        m_RecordedBuildKeys.clear();
         if (m_Tlas != VK_NULL_HANDLE)
         {
             VulkanDeferredReclaim::Get().Enqueue(m_Tlas);
@@ -1352,6 +1369,21 @@ namespace OloEngine::RayTracing
         m_TlasAddress = 0;
         m_TlasCapacity = 0;
         m_TlasBuiltPrimitiveCount = 0;
+        m_TlasCurrent = false;
+        m_BuildsPendingBarrier = false;
+        m_FrameCompactions = 0;
+        m_FrameBlasBuilds = 0;
+        m_FrameBlasRefits = 0;
+        m_FrameInstancesSkipped = 0;
+    }
+
+    void VulkanRayTracingBackend::Shutdown()
+    {
+        RetireWorld();
+        {
+            std::scoped_lock lock(m_SizeCacheMutex);
+            m_SizeCache.clear();
+        }
         if (m_CompactionQueryPool != VK_NULL_HANDLE)
         {
             VulkanDeferredReclaim::Get().Enqueue(m_CompactionQueryPool);
@@ -1359,7 +1391,6 @@ namespace OloEngine::RayTracing
         }
         m_QuerySlotOwner.clear();
         m_FreeQuerySlots.clear();
-        m_BuildsPendingBarrier = false;
     }
 
     std::unique_ptr<IRayTracingBackend> CreateVulkanRayTracingBackend()

@@ -28,6 +28,7 @@
 
 #include "OloEngine/Renderer/GltfPhysicalMaterial.h"
 #include "OloEngine/Renderer/Material.h"
+#include "TestPaths.h"
 
 #include <assimp/Importer.hpp>
 #include <assimp/GltfMaterial.h>

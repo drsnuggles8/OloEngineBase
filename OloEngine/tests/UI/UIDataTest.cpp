@@ -18,6 +18,7 @@
 #include "OloEngine/Renderer/Water/WaterSpraySystem.h"
 #include "OloEngine/Renderer/Water/WaterWakeSystem.h"
 #include "TestTempDir.h"
+#include "TestPaths.h"
 #include <gtest/gtest.h>
 #include <sol/sol.hpp>
 #include <fstream>
