@@ -341,20 +341,25 @@ namespace OloEngine::Tests
         ASSERT_NE(stbi_write_png((dir / "Atlas.png").string().c_str(), 8, 4, 4, atlas.data(), 32), 0);
         const std::array<f32, 15> geometry{ 0, 0, 0, 0, 0, 1, 1, 0, 0, 0.55f, 0.1f, 0.55f, 0.9f, 0.95f, 0.1f };
         const std::array<u16, 3> corners{ 0, 1, 2 };
+        // The same map coordinates as normalized shorts.
+        const std::array<u16, 6> shares{ 36044, 6554, 36044, 58982, 62258, 6554 };
         std::ofstream buffer(dir / "Atlas.bin", std::ios::binary);
         buffer.write(reinterpret_cast<const char*>(geometry.data()), sizeof(geometry));
         buffer.write(reinterpret_cast<const char*>(corners.data()), sizeof(corners));
+        buffer.write(reinterpret_cast<const char*>(shares.data()), sizeof(shares));
         buffer.close();
-        const auto atlasMesh = [&](const char* name, bool withGeometry)
+        const auto atlasMesh = [&](const char* name, const char* attributes)
         {
             std::ofstream(dir / name) << R"({"asset":{"version":"2.0"},"images":[{"uri":"Atlas.png"}],"textures":[{"source":0}],
-                "buffers":[{"uri":"Atlas.bin","byteLength":66}],
-                "bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":24},{"buffer":0,"byteOffset":60,"byteLength":6}],
+                "buffers":[{"uri":"Atlas.bin","byteLength":78}],
+                "bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":24},{"buffer":0,"byteOffset":60,"byteLength":6},
+                               {"buffer":0,"byteOffset":66,"byteLength":12}],
                 "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},{"bufferView":1,"componentType":5126,"count":3,"type":"VEC2"},
-                             {"bufferView":2,"componentType":5123,"count":3,"type":"SCALAR"}],
+                             {"bufferView":2,"componentType":5123,"count":3,"type":"SCALAR"},
+                             {"bufferView":3,"componentType":5123,"normalized":true,"count":3,"type":"VEC2"}],
                 "materials":[{"name":"SpruceFoliage","pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}],
                 "meshes":[{"primitives":[{"material":0,"attributes":)"
-                                      << (withGeometry ? R"({"POSITION":0,"TEXCOORD_0":1},"indices":2)" : "{}") << "}]}]}";
+                                      << attributes << "}]}]}";
             layers[0].MeshPath = (dir / name).string();
             const auto drawn = ForestImage::FromTrees(kSize, glm::vec2(kExtent), layers, trees, {});
             glm::uvec3 sum(0);
@@ -362,9 +367,11 @@ namespace OloEngine::Tests
                 sum += glm::uvec3(drawn.Pixels[i], drawn.Pixels[i + 1], drawn.Pixels[i + 2]);
             return sum;
         };
-        const auto needlesOnly = atlasMesh("Atlas.gltf", true);
+        const auto needlesOnly = atlasMesh("Atlas.gltf", R"({"POSITION":0,"TEXCOORD_0":1},"indices":2)");
         EXPECT_GT(needlesOnly.g, 5u * needlesOnly.r) << "bark on the shared map tints the far forest";
-        const auto wholeMap = atlasMesh("AtlasNoGeometry.gltf", false);
+        const auto normalized = atlasMesh("AtlasNormalized.gltf", R"({"POSITION":0,"TEXCOORD_0":3},"indices":2)");
+        EXPECT_GT(normalized.g, 5u * normalized.r) << "normalized map coordinates are read as texel counts";
+        const auto wholeMap = atlasMesh("AtlasNoGeometry.gltf", "{}");
         EXPECT_GT(wholeMap.r, wholeMap.g) << "the control reads the whole map";
     }
 
