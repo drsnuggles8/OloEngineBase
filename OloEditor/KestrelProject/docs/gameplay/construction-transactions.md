@@ -76,9 +76,11 @@ the clearing is a part of the lift's price (owner decision of 2026-12-23,
 - **The ground** is one rectangle per station. `LiftType` gives its four edges as metres from the station, looking up the
   line (`BottomClearLeftMetres` and so on), because the queue and the way out make it uneven. It covers the station's level
   ground and margin. A line of guests longer than about 7 m reaches past it.
-- **The price** is the `UnitCost` of the `Clear` work the `Pad` definition names, per square metre that no present trail,
-  clearing or other lift has cleared yet, measured on squares of at most a metre. There is no `BaseCost`. Whether trees stand
-  there is not asked: an open meadow costs the same, as it does for an ordered clearing.
+- **The price** is the `UnitCost` of the `Clear` work the `Pad` definition names, per square metre of both
+  rectangles, so it is the same wherever a lift of that type stands. There is no `BaseCost`. Whether trees stand there is not
+  asked: an open meadow costs the same, as it does for an ordered clearing, and so does ground a trail, a clearing or another
+  lift has cleared. A lower price there would rest on a record that can be undone for a full refund or demolished, while the
+  lift kept the ground cleared for nothing.
 - **The record** keeps both rectangles in its forest delta, so undo, demolition, a save and the digest treat them like any
   other clearing, and `Construction::IsForestCleared` knows them. They are exact shapes, not samples: a station is smaller
   than the space between two samples of the mountain.

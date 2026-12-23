@@ -708,7 +708,8 @@ namespace Kestrel::Construction
             if (const Record* old = FindPresent(site, id))
             {
                 TArray<u32> before;
-                MovedSamples(old->Terrain, GroundResolution(site), before);
+                if (auto verdict = MovedSamples(scene, site, old->Terrain, before, quote.Read); !verdict.Accepted)
+                    return verdict;
                 result.Changed.Append(before);
                 std::ranges::sort(result.Changed);
                 const auto repeated = std::ranges::unique(result.Changed);
@@ -718,8 +719,9 @@ namespace Kestrel::Construction
         }
 
         // Clears the ground a lift's two stations and their guests use (owner
-        // decision on #2157) and prices what is not cleared yet.
-        Verdict ClearStations(const Scene& scene, const Site& site, u64 id, const Request& request, Quote& quote)
+        // decision on #2157). The price is the whole ground's, whoever cleared it
+        // before: a discount would outlive the refund of the record that gave it.
+        Verdict ClearStations(const Scene& scene, const Request& request, Quote& quote)
         {
             const auto content = Content::ForScene(scene);
             const auto pads = content ? content->GetDefinitions(Content::kPad) : TArray<const ContentDefinition*>{};
@@ -734,6 +736,7 @@ namespace Kestrel::Construction
             // Looking up the line with +Y up, +X east and +Z south, right is up
             // turned a quarter: (-z, x).
             const glm::dvec2 right(-up.y, up.x);
+            f64 cleared = 0.0;
             for (const auto& [station, name] : { std::pair{ bottom, std::string_view("Bottom") }, std::pair{ top, std::string_view("Top") } })
             {
                 const auto metres = [&](std::string_view side)
@@ -747,10 +750,10 @@ namespace Kestrel::Construction
                     area.Points.Add(glm::vec2(glm::round(corner * 100.0) / 100.0));
                 if (const auto reason = Shape::Normalize(area); !reason.empty())
                     return Verdict::Refuse(std::string(reason));
+                cleared += (metres("Downhill") + metres("Uphill")) * (toLeft + toRight);
                 quote.Forest.Areas.Add(std::move(area));
             }
-            const f64 uncleared = MeasureUncleared(scene, site, { quote.Forest.Areas.GetData(), static_cast<sizet>(quote.Forest.Areas.Num()) }, id, quote.Read);
-            const auto price = PriceBySize(0, work->GetInteger("UnitCost").value(), uncleared);
+            const auto price = PriceBySize(0, work->GetInteger("UnitCost").value(), cleared);
             if (!price)
                 return Verdict::Refuse(Named("This {} is too large to price.", request.Kind));
             quote.Clearing = *price;
@@ -872,7 +875,7 @@ namespace Kestrel::Construction
                     return lift(LiftLine::Refusal::Land, verdict);
                 if (quote.Required.TerrainSource)
                     quote.GroundSources.RemoveSingle(quote.Required.TerrainSource);
-                if (const auto verdict = ClearStations(scene, site, id, request, quote); !verdict.Accepted)
+                if (const auto verdict = ClearStations(scene, request, quote); !verdict.Accepted)
                     return lift(LiftLine::Refusal::Land, verdict);
             }
             // Only a replacement can meet newer ground: undo and demolition count on
@@ -959,12 +962,14 @@ namespace Kestrel::Construction
         }
 
         // Whether the ground may return to what it is without this record's deltas.
-        Verdict CheckGroundReturn(const Scene& scene, const Site& site, const Record& record, Neighbours& around)
+        // This may be the first question after a load, so it reads the ground itself.
+        Verdict CheckGroundReturn(const Scene& scene, const Site& site, const Record& record, Neighbours& around, TerrainRead read)
         {
             if (record.Terrain.IsEmpty())
                 return Verdict::Accept();
             TArray<u32> moved;
-            MovedSamples(record.Terrain, GroundResolution(site), moved);
+            if (auto verdict = MovedSamples(scene, site, record.Terrain, moved, read); !verdict.Accepted)
+                return verdict;
             return CheckNeighbours(scene, site, { record.Id }, moved, around);
         }
 
@@ -1224,7 +1229,7 @@ namespace Kestrel::Construction
             if (!record || record->EverOpened || reliedOn.contains(id))
                 return false;
             // Nor one whose level ground a piste still needs.
-            if (Neighbours around; !CheckGroundReturn(scene, site, *record, around).Accepted)
+            if (Neighbours around; !CheckGroundReturn(scene, site, *record, around, TerrainRead::Preview).Accepted)
                 return false;
             PisteNetwork::TrailDraft network;
             return !record->Trail.Piste || network.Remove(scene, *record).Accepted;
@@ -1298,7 +1303,7 @@ namespace Kestrel::Construction
                         return Verdict::Refuse(Named("This {} has opened. Use paid modification or demolition.", record->Kind));
                     if (const auto verdict = CheckCorrection(scene, *site, *record); !verdict.Accepted)
                         return verdict;
-                    return CheckGroundReturn(scene, *site, *record, quote.Around);
+                    return CheckGroundReturn(scene, *site, *record, quote.Around, TerrainRead::VerifySource);
                 case Action::Test:
                     if (record->Kind == Kind::Trail)
                         return Verdict::Refuse("Pistes need no test. Choose Open on the piste panel.");
@@ -1324,7 +1329,7 @@ namespace Kestrel::Construction
                         return Verdict::Refuse("Use construction undo before first opening.");
                     if (const auto verdict = CheckRemoval(scene, *site, *record); !verdict.Accepted)
                         return verdict;
-                    if (const auto verdict = CheckGroundReturn(scene, *site, *record, quote.Around); !verdict.Accepted)
+                    if (const auto verdict = CheckGroundReturn(scene, *site, *record, quote.Around, TerrainRead::VerifySource); !verdict.Accepted)
                         return verdict;
                     return CheckCash(scene, Ledger::ToMinorUnits(site->DemolitionCost));
                 case Action::Redo:

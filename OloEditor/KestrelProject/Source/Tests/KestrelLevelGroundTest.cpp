@@ -513,23 +513,64 @@ namespace Kestrel::Tests
                   { return glm::distance(tree, glm::vec2(std::clamp(tree.x, 100.0f, 180.0f), 60.0f)) - 6.0f; });
     }
 
-    TEST_F(KestrelLevelGround, GroundClearedAlreadyIsNotChargedAgain)
+    // Ground another record cleared is no cheaper: undoing that record for a full refund
+    // would leave the stations cleared for nothing.
+    TEST_F(KestrelLevelGround, ClearingFirstAndUndoingItMakesNoLiftCheaper)
     {
         (void)StartSlope(*m_Scene, Slope(0.0f, 0.2f), kFine);
-        const auto alone = C::QuotePlacement(*m_Scene, Lift(*m_Scene, "kestrel.lift.t_bar", { 101, 43 }, { 101, 203 }));
+        const auto lift = [&](f32 x)
+        { return Lift(*m_Scene, "kestrel.lift.t_bar", { x, 43 }, { x, 203 }); };
+        const auto alone = C::QuotePlacement(*m_Scene, lift(101));
         ASSERT_TRUE(alone.Verdict.Accepted) << alone.Verdict.Reason;
-        // A clearing around the bottom station only.
-        auto clearing = Quoted(*m_Scene, Square(*m_Scene, C::Kind::Clear, "kestrel.work.clear", 101, 43, 20));
-        Apply(*m_Scene, C::kPlace, clearing);
-        const auto after = C::QuotePlacement(*m_Scene, Lift(*m_Scene, "kestrel.lift.t_bar", { 101, 43 }, { 101, 203 }));
-        ASSERT_TRUE(after.Verdict.Accepted) << after.Verdict.Reason;
-        const auto& type = Definition("kestrel.lift.t_bar");
-        const auto edge = [&](std::string_view name)
-        { return type.GetNumber(name).value(); };
-        const f64 top = (edge("TopClearLeftMetres") + edge("TopClearRightMetres")) * (edge("TopClearDownhillMetres") + edge("TopClearUphillMetres"));
-        EXPECT_LT(after.Clearing, alone.Clearing);
-        EXPECT_NEAR(static_cast<f64>(after.Clearing), top * static_cast<f64>(Definition("kestrel.work.clear").GetInteger("UnitCost").value()), 100.0)
-            << "only the top station still has trees to cut";
+        ASSERT_GT(alone.Clearing, 0);
+        const auto cash = Cash(*m_Scene);
+
+        // A trail past both stations, partly over the ground they clear.
+        const glm::vec2 shared{ 105.5f, 43 };
+        Apply(*m_Scene, Trails::kBuildTrail, Piste(*m_Scene, "kestrel.piste_rule.eu_red", { { 108, 215 }, { 108, 30 } })); // 1
+        ASSERT_TRUE(C::IsForestCleared(*m_Scene, shared));
+        const auto command = lift(101);
+        EXPECT_EQ(C::QuotePlacement(*m_Scene, command).Clearing, alone.Clearing);
+        Apply(*m_Scene, LiftTool::kBuildCommand, command); // 2
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
+        ASSERT_FALSE(C::QueryAvailability(*m_Scene, 1));
+        EXPECT_EQ(cash - Cash(*m_Scene), alone.Cost) << "the lift has paid for all the ground it keeps cleared";
+        EXPECT_TRUE(C::IsForestCleared(*m_Scene, shared));
+
+        // A second lift whose stations share ground with the first pays for all of its own.
+        const auto beside = C::QuotePlacement(*m_Scene, lift(109));
+        ASSERT_TRUE(beside.Verdict.Accepted) << beside.Verdict.Reason;
+        ASSERT_TRUE(C::IsForestCleared(*m_Scene, { 106, 43 })) << "the two lifts' areas overlap";
+        EXPECT_EQ(beside.Clearing, alone.Clearing);
+    }
+
+    // The first command after a load asks for the neighbours before anything else has
+    // read the height field.
+    TEST_F(KestrelLevelGround, DemolishingFirstAfterALoadStillProtectsTheNeighbours)
+    {
+        const auto& site = StartSlope(*m_Scene, Slope(0.0f, 0.12f), kCoarse);
+        Apply(*m_Scene, C::kPlace, Building(*m_Scene, "kestrel.building.restaurant", 114.5f, 120)); // 1
+        Apply(*m_Scene, C::kTest, C::ObjectCommand{ 1 });
+        AdvanceTo(*m_Scene, 60);
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ 1 });
+        // Drawn over the restaurant's terrace, far from the parcel's first row of posts.
+        Apply(*m_Scene, Trails::kBuildTrail, Piste(*m_Scene, "kestrel.piste_rule.eu_red", { { 100, 200 }, { 100, 40 } })); // 2
+        ASSERT_EQ(site.Records.Num(), 2);
+        const auto saved = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        const auto demolished = [&](Scene& scene)
+        {
+            Apply(scene, C::kDemolish, C::ObjectCommand{ 1 });
+            return NetworkOf(scene);
+        };
+        const auto drawn = NetworkOf(*m_Scene);
+        const auto expected = demolished(*m_Scene);
+        ASSERT_NE(expected, drawn) << "the piste is measured again on the returned ground";
+
+        auto loaded = Scene::Create();
+        loaded->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*loaded, saved));
+        EXPECT_EQ(demolished(*loaded), expected);
+        EXPECT_EQ(StateDigest::Compute(*loaded), StateDigest::Compute(*m_Scene));
     }
 
     TEST_F(KestrelLevelGround, ANeighbourJoinsTheLevelGroundAndHoldsIt)
