@@ -84,10 +84,10 @@ Interface (pivots, gauges, rope heights): [Lifts/README.md](../../Assets/Models/
 |---|---|---:|---|---|---:|---|---|---|---|---:|---|---|
 | Single chair: tower | `kestrel.lift.single_chair`; #1744 | 1955 | P0 | CP3 | 190 (all types) | close | snow on the arms | sheaves turn (#1744) | kit | 12,000 | M | **reference** |
 | Single chair: chair | same | 1955 | P0 | CP3 | 800 (all types) | close | snow on the seat, blanket | swing (#1744) | kit | 2,500 | S | **reference** |
-| Single chair: valley and top station | same | 1955 | P0 | CP3 | 2 per lift | close | snow, lit | bullwheel turns | kit | 24,000 | L for two | **reference** |
-| Rope tow: drive, posts, return, handle | `kestrel.lift.rope_tow` | 1950 | P0 | CP1 | 1–3 lifts | close | snow | pulley, handles | kit | 14,000 / 3,000 / 8,100 / 1,100 | M | **made**, with snow |
-| T-bar: tower, bar, two stations | `kestrel.lift.t_bar` | 1950 | P0 | CP1 | 2–4 lifts | close | snow | spring box, bar | kit | 12,000 / 2,500 / 24,000 | M | **made**: tower and carrier #2150, stations with snow #2147 |
-| Double chair: tower, chair, two stations | `kestrel.lift.double_chair` | 1958 | P0 | CP3 | 2–4 lifts | close | snow | as the single | kit | 12,000 / 3,000 / 24,000 | M | **made**: tower and carrier #2150, stations with snow #2147 |
+| Single chair: valley and top station | same | 1955 | P0 | CP3 | 2 per lift | close | snow, lit | bullwheel turns | kit | 48,000 | L for two | **reference**, with snow |
+| Rope tow: drive, posts, return, handle | `kestrel.lift.rope_tow` | 1950 | P0 | CP1 | 1–3 lifts | close | snow | pulley, handles | kit | 48,000 / 12,000 / 48,000 / 1,200 | M | **made**, with snow |
+| T-bar: tower, bar, two stations | `kestrel.lift.t_bar` | 1950 | P0 | CP1 | 2–4 lifts | close | snow | spring box, bar | kit | 12,000 / 2,500 / 48,000 | M | **made**: tower and carrier #2150, stations with snow #2147 |
+| Double chair: tower, chair, two stations | `kestrel.lift.double_chair` | 1958 | P0 | CP3 | 2–4 lifts | close | snow | as the single | kit | 12,000 / 3,000 / 48,000 | M | **made**: tower and carrier #2150, stations with snow #2147 |
 | Tall and short tower heads | [lift tool](../gameplay/lift-tool.md) stretches 7–20 m | 1955 | P1 | CP3 | in the 190 | station | — | — | kit | 12,000 | S | none; one mast is stretched |
 | Compression (hold-down) tower | real lines need one under a convex rope, **P** | 1955 | P2 | CP5 | 10–20 | station | snow | — | kit | 12,000 | S | none |
 | Material ropeway with a goods basket | **P**, period supply of huts | 1950 | P3 | — | 1–2 | slope | snow | basket | kit | 8,000 | M | none |
@@ -97,7 +97,7 @@ Interface (pivots, gauges, rope heights): [Lifts/README.md](../../Assets/Models/
 | Asset | Basis | From | Prio | Needed by | Count | Distance | Variants | Animation | Source | Budget | Effort | State |
 |---|---|---:|---|---|---:|---|---|---|---|---:|---|---|
 | Wooden snow roller, drawn by hand | `kestrel.tech.roller_packing` (1952) | 1952 | P1 | CP4 | 2–8 | close | — | roller turns, crew (#1748) | kit | 6,000 | S | **made**; drum and frame also apart |
-| Tracked groomer with slatted drag | `kestrel.tech.machine_grooming` (1962); [W-07](../gameplay/snow-and-weather.md#w-07) | 1962 | P1 | CP4 | 2–8 | close | headlamps on | tracks, drag | kit (own design, no maker's shape) | 25,000 | L | **made**, without headlamps on |
+| Tracked groomer with slatted drag | `kestrel.tech.machine_grooming` (1962); [W-07](../gameplay/snow-and-weather.md#w-07) | 1962 | P1 | CP4 | 2–8 | close | headlamps on | tracks, drag | kit (own design, no maker's shape) | 48,000 / 14,000 | L | **made**, clean and covered in snow; without headlamps on |
 | Snow gun of the early 1960s (compressed air and water, on a tripod) | `kestrel.tech.snow_guns` (1963); [W-06](../gameplay/snow-and-weather.md#w-06) | 1963 | P1 | CP4 | 10–60 | close | running (plume effect), iced up | none | kit | 7,500 | S | **made**, bare and iced up; the game still draws a **hut** |
 | Hydrant and hose run | [W-06](../gameplay/snow-and-weather.md#w-06) keeps pipes abstract, approved 2026-12-22 | 1963 | P3 | CP4 | 10–60 | station | snow | none | kit | 7,500 / 2,000 | S | **made**, with snow |
 

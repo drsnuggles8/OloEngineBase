@@ -27,7 +27,7 @@ AssetSpec:
           about 15 minutes with the sheet of blank boards.
     - Mesh: ArrowBoardBlueSnow.gltf
       Kind: SignBoard
-      Size: [1.1, 0.24, 0.04]
+      Size: [1.1, 0.22, 0.07]
       Footprint: [-0.1, -0.05, 1.0, 0.05]
       CloseUps:
         - [0.55, 0.35, 1.5, 0.42, 0.09, 0, 40]
@@ -67,7 +67,7 @@ AssetSpec:
           about 15 minutes with the sheet of blank boards.
     - Mesh: ArrowBoardRedSnow.gltf
       Kind: SignBoard
-      Size: [1.1, 0.24, 0.04]
+      Size: [1.1, 0.22, 0.07]
       Footprint: [-0.1, -0.05, 1.0, 0.05]
       CloseUps:
         - [0.55, 0.35, 1.5, 0.42, 0.09, 0, 40]
@@ -107,7 +107,7 @@ AssetSpec:
           about 15 minutes with the sheet of blank boards.
     - Mesh: ArrowBoardBlackSnow.gltf
       Kind: SignBoard
-      Size: [1.1, 0.24, 0.04]
+      Size: [1.1, 0.22, 0.07]
       Footprint: [-0.1, -0.05, 1.0, 0.05]
       CloseUps:
         - [0.55, 0.35, 1.5, 0.42, 0.09, 0, 40]
@@ -145,7 +145,7 @@ AssetSpec:
           about 15 minutes with the sheet of blank boards.
     - Mesh: ArrowBoardPlainSnow.gltf
       Kind: SignBoard
-      Size: [1.1, 0.24, 0.04]
+      Size: [1.1, 0.22, 0.07]
       Footprint: [-0.1, -0.05, 1.0, 0.05]
       CloseUps:
         - [0.55, 0.35, 1.5, 0.42, 0.09, 0, 40]
@@ -177,8 +177,8 @@ AssetSpec:
           part of the arrow boards.
     - Mesh: SignpostPoleSnow.gltf
       Kind: AnchoredProp
-      Size: [1.14, 2.75, 1.08]
-      Footprint: [-0.6, -0.55, 0.6, 0.55]
+      Size: [1.35, 2.74, 1.25]
+      Footprint: [-0.7, -0.65, 0.7, 0.65]
       CloseUps:
         - [1.4, 1.6, 2.6, 0, 1.35, 0, 52]
       Reference: docs/content/reference/signpost-tyrol-1960.jpg

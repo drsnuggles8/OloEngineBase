@@ -204,35 +204,35 @@
   {
    "bufferView": 8,
    "componentType": 5126,
-   "count": 533,
+   "count": 928,
    "max": [
-    0.7175976634025574,
-    4.4656500816345215,
+    0.8059999942779541,
+    4.43144416809082,
     1.2009999752044678
    ],
    "min": [
-    -0.6991747617721558,
+    -0.8059999942779541,
     -0.5199999809265137,
-    -0.6762524247169495
+    -0.7799999713897705
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 9,
    "componentType": 5126,
-   "count": 533,
+   "count": 928,
    "type": "VEC3"
   },
   {
    "bufferView": 10,
    "componentType": 5126,
-   "count": 533,
+   "count": 928,
    "type": "VEC2"
   },
   {
    "bufferView": 11,
    "componentType": 5123,
-   "count": 2478,
+   "count": 3522,
    "type": "SCALAR"
   }
  ],
@@ -287,32 +287,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 6396,
+   "byteLength": 11136,
    "byteOffset": 178256,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 6396,
-   "byteOffset": 184652,
+   "byteLength": 11136,
+   "byteOffset": 189392,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 4264,
-   "byteOffset": 191048,
+   "byteLength": 7424,
+   "byteOffset": 200528,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 4956,
-   "byteOffset": 195312,
+   "byteLength": 7044,
+   "byteOffset": 207952,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 200268,
+   "byteLength": 214996,
    "uri": "LampPostSnow.bin"
   }
  ],

@@ -319,23 +319,32 @@ def snow_mound(b: Builder, x: float, z: float, rx: float, rz: float, height: flo
     sunk = [0.0] * (rings - 3) + [RIM, *[depth for _, depth in SKIRT], below]
     lee = math.tau * (0.5 + 0.5 * wild(x * 1.3, z * 1.7, 3.0 + seed))
 
+    def reach_at(a: float) -> float:
+        c, s = math.cos(a), math.sin(a)
+        return 1 + 0.34 * math.cos(a - lee) + 0.42 * wild(c * 1.2, s * 1.2, seed + 2) + 0.12 * wild(c * 4.0, s * 4.0, seed + 5)
+
+    # The post stands in the middle of what is measured (a prop's pivot is its middle), however crooked the drift is: each half is scaled to its reach.
+    rim = [(math.cos(math.tau * k / sides) * reach_at(math.tau * k / sides), math.sin(math.tau * k / sides) * reach_at(math.tau * k / sides)) for k in range(sides)]
+    far = {(axis, way): max(way * p[axis] for p in rim) for axis in (0, 1) for way in (-1, 1)}
+
     def point(u: float, v: float):
         a = math.tau * u
         c, s = math.cos(a), math.sin(a)
         t = rows[round(v * rings)]
         side = math.cos(a - lee)
-        wobble = 1 + 0.34 * side + 0.42 * wild(c * 1.2, s * 1.2, seed + 2) + 0.12 * wild(c * 4.0, s * 4.0, seed + 5)
+        wobble = reach_at(a)
+        px, pz = c * wobble / far[0, 1 if c > 0 else -1], s * wobble / far[1, 1 if s > 0 else -1]
         q = t / heap
         shape = 0.55 * run_out(q) + 0.45 * run_out(min(1.0, q * 1.7))  # a small heap on a wide, flat run-out
         shape *= 1 - hollow * math.exp(-((t / 0.20) ** 2))
         up = 0.62 * height * shape * (1 + 0.75 * side * min(1.0, 3 * t) + 0.70 * wild(c * t * 2.6 + x, s * t * 2.6 + z, seed)) + 0.05 * height * wild(c * t * 9, s * t * 9, seed + 1) * run_out(q)
         up -= sunk[round(v * rings)]
-        return (x + c * rx * t * wobble * reach, up, z + s * rz * t * wobble * reach)
+        return (x + px * rx * t * reach, up, z + pz * rz * t * reach)
 
     b.sheet(point, sides, rings, SNOW, facing=(0, 1, 0))
 
 
-def snow_heap(b: Builder, x: float, z: float, rx: float, rz: float, height: float, seed: float, yaw: float = 0.0, below: float = PROP_FOUNDATION, rings: int = 20, sides: int = 52):
+def snow_heap(b: Builder, x: float, z: float, rx: float, rz: float, height: float, seed: float, yaw: float = 0.0, below: float = PROP_FOUNDATION, rings: int = 17, sides: int = 44):
     """Snow thrown up by shovels: broken blocks and hollows, no slope the same, its foot ragged. Lower and longer than one would draw it."""
     def point(u: float, v: float):
         a = math.tau * u
@@ -354,7 +363,7 @@ def snow_heap(b: Builder, x: float, z: float, rx: float, rz: float, height: floa
         b.sheet(point, sides, rings, SNOW, facing=(0, 1, 0))
 
 
-def snow_lump(b: Builder, x: float, z: float, r: float, seed: float, sides: int = 9, rings: int = 6):
+def snow_lump(b: Builder, x: float, z: float, r: float, seed: float, sides: int = 8, rings: int = 5):
     """A lump that fell off a shovel: crumbled round, never a stone with flat faces."""
     def point(u: float, v: float):
         a, q = math.tau * u, math.pi * (0.02 + 0.80 * v)
@@ -363,3 +372,10 @@ def snow_lump(b: Builder, x: float, z: float, r: float, seed: float, sides: int 
         return (x + n[0] * g * 1.1, 0.42 * r + n[1] * g * 0.75, z + n[2] * g)
 
     b.turn_out(b.sheet(point, sides, rings, SNOW), (x, 0.42 * r, z))
+
+
+def snow_clods(b: Builder, rng: random.Random, x: float, z: float, spread: float, count: int, size: float):
+    """Lumps where snow was thrown from a shovel or fell off a roof, the small ones farthest out."""
+    for _ in range(count):
+        a, d = rng.uniform(0, math.tau), spread * rng.random() ** 0.6
+        snow_lump(b, x + math.cos(a) * d, z + math.sin(a) * d, size * (1.15 - 0.75 * d / spread) * rng.uniform(0.55, 1.1), rng.uniform(1, 90))

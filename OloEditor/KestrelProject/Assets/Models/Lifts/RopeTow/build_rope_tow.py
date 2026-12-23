@@ -149,9 +149,9 @@ def ring(b: art.Builder, center, axis, radius: float, count: int, size: float, h
     for k in range(count):
         a = math.tau * (k + turn) / count
         x, z = radius * math.cos(a), radius * math.sin(a)
-        b.tube((x, 0.0, z), (x, height * 0.35, z), size * 1.55, material, sides=10)
+        b.tube((x, 0.0, z), (x, height * 0.35, z), size * 1.55, material, sides=8)
         b.tube((x, height * 0.35, z), (x, height, z), size, material, sides=6)
-        b.tube((x, height, z), (x, height * 1.5, z), size * 0.52, material, sides=8)
+        b.tube((x, height, z), (x, height * 1.5, z), size * 0.52, material, sides=5)
     b.pop()
 
 
@@ -162,7 +162,7 @@ def tow_wheel(b: art.Builder, y: float, radius: float, arms: int = 6):
     """
     r = radius
     b.lathe((0, y, 0), (0, 1, 0), [(r - 0.058, -0.046), (r + 0.026, -0.046), (r + 0.036, -0.038), (r + 0.036, -0.030), (r + 0.004, -0.0135), (r - 0.0095, -0.009), (r - 0.0095, 0.009), (r + 0.004, 0.0135), (r + 0.036, 0.030), (r + 0.036, 0.038), (r + 0.026, 0.046), (r - 0.058, 0.046), (r - 0.066, 0.036), (r - 0.050, 0.020), (r - 0.050, -0.020), (r - 0.066, -0.036), (r - 0.058, -0.046)],
-            [CAST, CAST, CAST, CAST, RUBBER, RUBBER, RUBBER, CAST, CAST, CAST, CAST, CAST, CAST, CAST, CAST, CAST], segments=72)
+            [CAST, CAST, CAST, CAST, RUBBER, RUBBER, RUBBER, CAST, CAST, CAST, CAST, CAST, CAST, CAST, CAST, CAST], segments=64)
     hub = 0.115
     for k in range(arms):
         a = math.tau * (k + 0.5) / arms
@@ -201,7 +201,7 @@ def rime(b: art.Builder, y: float, radius: float):
     for k in range(6):
         a = math.tau * (k + 0.5) / 6
         for side in (-1, 1):
-            if wild(k * 1.7, side * 2.0, 8.0) > -0.12:
+            if side > 0 and wild(k * 1.7, side * 2.0, 8.0) > -0.12:
                 p, q = 0.30 + 0.05 * k % 0.12, 0.62 + 0.10 * wild(k, side, 9.0)
                 off = side * 0.024
                 slope.snow_line(b, (math.cos(a) * p - math.sin(a) * off, y + 0.017, math.sin(a) * p + math.cos(a) * off), (math.cos(a) * q - math.sin(a) * off, y + 0.015, math.sin(a) * q + math.cos(a) * off), 0.026, 0.012, k + side, n=4)
@@ -212,24 +212,24 @@ def upright_axle(b: art.Builder, foot: float):
 
     From below: a clamp on the slab, the axle tube, the housing with its round cover, the tube again, the brake with its drum.
     """
-    b.lathe((0, foot, 0), (0, 1, 0), [(0.0, 0.0), (0.150, 0.0), (0.150, 0.020), (0.085, 0.024), (0.076, 0.070), (0.060, 0.074), (0.058, 0.18), (0.070, 0.23), (0.110, 0.29), (0.0, 0.32)], [PAINT] * 9, segments=28)
+    b.lathe((0, foot, 0), (0, 1, 0), [(0.0, 0.0), (0.150, 0.0), (0.150, 0.020), (0.085, 0.024), (0.076, 0.070), (0.060, 0.074), (0.058, 0.18), (0.070, 0.23), (0.110, 0.29), (0.0, 0.32)], [PAINT] * 9, segments=22)
     ring(b, (0, foot + 0.020, 0), (0, 1, 0), 0.118, 6, 0.011, turn=0.25)
     y = AXLE
     # The housing: a flat drum about the line's direction, blended into both tubes.
-    b.lathe((0, y, 0), (0, 0, 1), [(0.0, -0.118), (0.090, -0.118), (0.128, -0.098), (0.168, -0.066), (0.178, -0.052), (0.178, 0.052), (0.186, 0.056), (0.186, 0.072), (0.176, 0.076), (0.160, 0.096), (0.110, 0.122), (0.052, 0.134), (0.0, 0.136)], PAINT, segments=40)
-    ring(b, (0, y, 0.0735), (0, 0, 1), 0.178, 12, 0.0085, height=0.011, turn=0.5)
+    b.lathe((0, y, 0), (0, 0, 1), [(0.0, -0.118), (0.090, -0.118), (0.128, -0.098), (0.168, -0.066), (0.178, -0.052), (0.178, 0.052), (0.186, 0.056), (0.186, 0.072), (0.176, 0.076), (0.160, 0.096), (0.110, 0.122), (0.052, 0.134), (0.0, 0.136)], PAINT, segments=30)
+    ring(b, (0, y, 0.0735), (0, 0, 1), 0.178, 10, 0.0085, height=0.011, turn=0.5)
     b.lathe((0.055, y - 0.075, 0.112), (0, 0, 1), [(0.024, 0.0), (0.024, 0.014), (0.016, 0.020), (0.0, 0.020)], "TrimLift:brass", segments=12)  # the oil plug
-    b.lathe((0, y, 0), (0, 1, 0), [(0.126, 0.112), (0.098, 0.138), (0.074, 0.172), (0.060, 0.205), (0.056, 0.230)], PAINT, segments=28)
+    b.lathe((0, y, 0), (0, 1, 0), [(0.126, 0.112), (0.098, 0.138), (0.074, 0.172), (0.060, 0.205), (0.056, 0.230)], PAINT, segments=22)
     # The nose with the pinion's bearing, and the joint of the shaft.
-    b.lathe((0, y, 0), (0, 0, -1), [(0.128, 0.090), (0.108, 0.140), (0.086, 0.210), (0.080, 0.255), (0.092, 0.258), (0.092, 0.278), (0.044, 0.282), (0.040, 0.300)], PAINT, segments=28)
+    b.lathe((0, y, 0), (0, 0, -1), [(0.128, 0.090), (0.108, 0.140), (0.086, 0.210), (0.080, 0.255), (0.092, 0.258), (0.092, 0.278), (0.044, 0.282), (0.040, 0.300)], PAINT, segments=22)
     ring(b, (0, y, -0.278), (0, 0, -1), 0.074, 6, 0.007, height=0.009)
     for k in range(4):
         a = math.tau * (k + 0.5) / 4
         c, s = math.cos(a), math.sin(a)
         b.plate([(c * 0.076, y + s * 0.076, -0.255), (c * 0.150, y + s * 0.150, -0.075), (c * 0.110, y + s * 0.110, -0.075), (c * 0.060, y + s * 0.060, -0.255)], (-s, c, 0), 0.012, PAINT, bevel=0.003)
     # The brake: a back plate that stands still, the drum that turns with the wheel.
-    b.lathe((0, 0.716, 0), (0, 1, 0), [(0.056, 0.0), (0.085, 0.004), (0.200, 0.014), (0.204, 0.020), (0.200, 0.026), (0.05, 0.026)], PAINT, segments=40)
-    b.lathe((0, 0.748, 0), (0, 1, 0), [(0.186, 0.0), (0.198, 0.0), (0.200, 0.010), (0.192, 0.014), (0.192, 0.026), (0.200, 0.030), (0.200, 0.040), (0.192, 0.044), (0.192, 0.056), (0.200, 0.060), (0.198, 0.074), (0.182, 0.086), (0.126, 0.094), (0.112, 0.122), (0.112, 0.156), (0.0, 0.156)], [CAST] * 10 + ["TrimJoinery:iron"] * 5, segments=48)
+    b.lathe((0, 0.716, 0), (0, 1, 0), [(0.056, 0.0), (0.085, 0.004), (0.200, 0.014), (0.204, 0.020), (0.200, 0.026), (0.05, 0.026)], PAINT, segments=30)
+    b.lathe((0, 0.748, 0), (0, 1, 0), [(0.186, 0.0), (0.198, 0.0), (0.200, 0.010), (0.192, 0.014), (0.192, 0.026), (0.200, 0.030), (0.200, 0.040), (0.192, 0.044), (0.192, 0.056), (0.200, 0.060), (0.198, 0.074), (0.182, 0.086), (0.126, 0.094), (0.112, 0.122), (0.112, 0.156), (0.0, 0.156)], [CAST] * 10 + ["TrimJoinery:iron"] * 5, segments=34)
     ring(b, (0, HUB + 0.082, 0), (0, 1, 0), 0.099, 8, 0.0105, height=0.018)
     b.lathe((0, HUB + 0.078, 0), (0, 1, 0), [(0.062, 0.0), (0.062, 0.040), (0.056, 0.052), (0.030, 0.060), (0.0, 0.061)], CAST, segments=24)  # the grease cap
 
@@ -430,7 +430,7 @@ def shed(b: art.Builder, rng: random.Random, snow: float):
         for side in (-1, 1):
             edge = [roof.at(side, roof.length + 0.04, roof.z0, 0.035), roof.at(side, roof.length + 0.04, roof.z1, 0.035), roof.at(side, 0.0, roof.z1, 0.035), roof.at(side, 0.0, roof.z0, 0.035)]
             b.roof_plane(*(edge if side > 0 else [edge[1], edge[0], edge[3], edge[2]]), 0.034, "ShingleRoof")
-        kit.snow_roof(b, roof, snow * 0.62, SNOW_SEED, holes=((-0.29, -0.10, 0.13),), nz=30, ns=26)
+        kit.snow_roof(b, roof, snow * 0.62, SNOW_SEED, holes=((-0.29, -0.10, 0.13),), nz=22, ns=20)
         kit.icicles(b, roof, rng, longest=0.20)
     else:
         kit.shingles(b, roof, rng)
@@ -473,29 +473,6 @@ def jerrycan(b: art.Builder, x: float, y: float, z: float, yaw: float, paint: st
         for sx in (-0.045, 0.0, 0.045):
             b.pipe([(sx, h - 0.004, -0.085), (sx, h + 0.040, -0.070), (sx, h + 0.040, 0.055), (sx, h - 0.004, 0.070)], 0.0075, paint, sides=8, bend=0.02, steps=3)
         b.lathe((0, h - 0.012, 0.118), (0, 0.80, 0.60), [(0.030, 0.0), (0.030, 0.034), (0.034, 0.036), (0.034, 0.050), (0.0, 0.054)], lift.ZINC, segments=16)
-
-
-def snow_shovel(b: art.Builder, foot, head):
-    """A sheet-iron shovel leaning where it was left: an ash shaft with a crosspiece, a dished blade held by a socket."""
-    length = math.dist(foot, head)
-    up = tuple((q - p) / length for p, q in zip(foot, head))
-    side = (1.0, 0.0, 0.0)
-    b.push_axes(foot, tuple(v - up[0] * w for v, w in zip(side, up)), up)
-    b.tube((0, 0.34, 0.012), (0, length - 0.03, 0), 0.0165, WOOD, sides=12, radius_b=0.0150)
-    b.lathe((0, length - 0.02, 0), (1, 0, 0), [(0.0, -0.070), (0.013, -0.066), (0.016, -0.03), (0.0165, 0.0), (0.016, 0.03), (0.013, 0.066), (0.0, 0.070)], WOOD, segments=12)
-    dish = lambda u, v: ((u - 0.5) * (0.30 - 0.03 * v), 0.40 * v, 0.030 - 0.055 * math.sin(math.pi * u) ** 0.8 * (0.35 + 0.65 * v) + 0.05 * v * v)  # noqa: E731
-    b.sheet(dish, 12, 8, WORN, facing=(0, 0, 1))
-    b.sheet(lambda u, v: (dish(u, v)[0], dish(u, v)[1], dish(u, v)[2] - 0.0022), 12, 8, WORN, facing=(0, 0, -1))
-    b.lathe((0, 0.30, 0.016), (0, 1, 0), [(0.004, 0.0), (0.017, 0.05), (0.0205, 0.10), (0.0205, 0.20), (0.018, 0.202)], WORN, segments=12)
-    b.tube((-0.024, 0.45, 0.010), (0.024, 0.45, 0.010), 0.004, lift.ZINC, sides=6)
-    b.pop()
-
-
-def clods(b: art.Builder, rng: random.Random, x: float, z: float, spread: float, count: int, size: float):
-    """Lumps where snow was thrown from a shovel, the small ones farthest out."""
-    for _ in range(count):
-        a, d = rng.uniform(0, math.tau), spread * rng.random() ** 0.6
-        slope.snow_lump(b, x + math.cos(a) * d, z + math.sin(a) * d, size * (1.15 - 0.75 * d / spread) * rng.uniform(0.55, 1.1), rng.uniform(1, 90))
 
 
 def drive(snow: float = 0.0) -> art.Builder:
@@ -555,7 +532,7 @@ def drive(snow: float = 0.0) -> art.Builder:
         for k, (cx, cz) in enumerate(((0.50, 0.08), (0.53, 0.33))):
             jerrycan(b, cx, 0.045, cz, 8.0 * (1 - 2 * k), ("TrimLift:greenWorn", CAST)[k])
         b.box((0.515, 0.0, 0.205), (0.34, 0.09, 0.60), WOOD, bevel=0.006)
-    snow_shovel(b, (-1.13, 0.0, -1.06), (-1.03, 1.34, -1.40))
+    st.snow_shovel(b, (-1.13, 0.0, -1.06), (-1.03, 1.34, -1.40))
     fence = [(1.72, -0.42), (1.76, 0.62), (1.74, 1.62)]
     slope.plank_fence(b, fence, rng, below=st.DEEP, side=-1, snow=snow * 0.30, planks=st.PLANKS, post=kit.GREY[0], iron="TrimJoinery:iron")
     if snow:
@@ -563,14 +540,14 @@ def drive(snow: float = 0.0) -> art.Builder:
         slope.snow_disc(b, dx, 0.915, dz, 0.288, snow * 0.23, 8.0, over=0.022)
         for x0, x1, z0, z1, k in ((-0.55, -0.35, 0.98, 1.24, 1), (0.36, 0.55, 0.80, 1.20, 2), (0.35, 0.55, -0.72, -0.56, 3), (-0.55, -0.36, -0.10, 0.22, 4), (-0.30, 0.31, 1.33, 1.50, 5)):
             slope.snow_pad(b, x0, x1, z0, z1, slab - (0.022 if k == 5 else 0.0), snow * (0.10 + 0.03 * (k % 3)), 30.0 + k)  # leftovers on the beams
-        slope.snow_heap(b, -1.62, 0.78, 0.60, 1.15, 0.34, 21.0, yaw=12.0, below=st.DEEP * 0.3)  # what was cleared from the machine
-        slope.snow_heap(b, 0.0, 0.32, 0.36, 0.52, 0.17, 27.0, below=0.5, rings=9, sides=24)  # and what drifted in between the beams again
-        for cx, cz, spread, count, size in ((-1.45, 0.70, 1.00, 15, 0.070), (0.35, 1.95, 0.65, 6, 0.045), (-0.95, -0.92, 0.42, 4, 0.045)):
-            clods(b, rng, cx, cz, spread, count, size)
+        slope.snow_heap(b, -1.62, 0.78, 0.60, 1.15, 0.34, 21.0, yaw=12.0, below=st.DEEP * 0.3, rings=14, sides=36)  # what was cleared from the machine
+        slope.snow_heap(b, 0.0, 0.32, 0.36, 0.52, 0.17, 27.0, below=0.5, rings=7, sides=18)  # and what drifted in between the beams again
+        for cx, cz, spread, count, size in ((-1.45, 0.70, 1.00, 11, 0.070), (0.35, 1.95, 0.65, 4, 0.045), (-0.95, -0.92, 0.42, 3, 0.045)):
+            slope.snow_clods(b, rng, cx, cz, spread, count, size)
         for k, (x, z) in enumerate(fence):
-            slope.snow_mound(b, x, z, 0.36, 0.40, 0.12, 12.0 + 3.3 * k, below=0.8)
+            slope.snow_mound(b, x, z, 0.36, 0.40, 0.12, 12.0 + 3.3 * k, below=0.8, rings=9, sides=18)
         with b.push((SHED_X, 0, SHED_Z)):
-            slope.snow_bank(b, (-1.20, -1.125, 1.20, 1.125), (-2.45, -2.45, 2.25, 1.55), lambda side, x: 0.03 if side == "front" else 0.13 if side == "right" else 0.27, 6.0, step=0.24, rows=13)
+            slope.snow_bank(b, (-1.20, -1.125, 1.20, 1.125), (-2.45, -2.45, 2.25, 1.55), lambda side, x: 0.03 if side == "front" else 0.13 if side == "right" else 0.27, 6.0, step=0.34, rows=11)
     return b
 
 

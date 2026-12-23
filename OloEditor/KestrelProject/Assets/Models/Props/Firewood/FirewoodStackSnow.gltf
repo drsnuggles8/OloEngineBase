@@ -204,10 +204,10 @@
   {
    "bufferView": 8,
    "componentType": 5126,
-   "count": 679,
+   "count": 1051,
    "max": [
     2.0299999713897705,
-    1.5790539979934692,
+    1.587811827659607,
     1.0800000429153442
    ],
    "min": [
@@ -220,19 +220,19 @@
   {
    "bufferView": 9,
    "componentType": 5126,
-   "count": 679,
+   "count": 1051,
    "type": "VEC3"
   },
   {
    "bufferView": 10,
    "componentType": 5126,
-   "count": 679,
+   "count": 1051,
    "type": "VEC2"
   },
   {
    "bufferView": 11,
    "componentType": 5123,
-   "count": 3492,
+   "count": 4431,
    "type": "SCALAR"
   }
  ],
@@ -287,32 +287,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 8148,
+   "byteLength": 12612,
    "byteOffset": 169208,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 8148,
-   "byteOffset": 177356,
+   "byteLength": 12612,
+   "byteOffset": 181820,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 5432,
-   "byteOffset": 185504,
+   "byteLength": 8408,
+   "byteOffset": 194432,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 6984,
-   "byteOffset": 190936,
+   "byteLength": 8862,
+   "byteOffset": 202840,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 197920,
+   "byteLength": 211704,
    "uri": "FirewoodStackSnow.bin"
   }
  ],

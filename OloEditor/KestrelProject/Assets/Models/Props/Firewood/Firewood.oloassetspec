@@ -22,7 +22,7 @@ AssetSpec:
           part of the small props' session, about 30 minutes for 27 parts.
     - Mesh: FirewoodStackSnow.gltf
       Kind: Prop
-      Size: [4.06, 1.58, 2.11]
+      Size: [4.06, 1.59, 2.11]
       Footprint: [-2.05, -1.05, 2.05, 1.1]
       CloseUps:
         - [1.9, 1.35, 2.5, 0, 0.6, 0, 44]
@@ -51,8 +51,8 @@ AssetSpec:
           part of the small props' session, about 30 minutes for 27 parts.
     - Mesh: ChoppingBlockSnow.gltf
       Kind: AnchoredProp
-      Size: [2.55, 0.83, 1.52]
-      Footprint: [-1.6, -0.75, 1.0, 0.85]
+      Size: [2.62, 0.83, 1.54]
+      Footprint: [-1.7, -0.75, 1.0, 0.85]
       CloseUps:
         - [1.3, 1.35, 1.7, -0.25, 0.25, 0, 44]
       Reference: docs/content/reference/ski-hut-engelberg-1961.jpg

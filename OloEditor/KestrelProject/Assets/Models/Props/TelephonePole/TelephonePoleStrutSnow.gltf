@@ -204,35 +204,35 @@
   {
    "bufferView": 8,
    "componentType": 5126,
-   "count": 818,
+   "count": 1800,
    "max": [
-    2.987924575805664,
-    7.297500133514404,
-    0.7555094361305237
+    3.0999999046325684,
+    7.266998291015625,
+    0.8059999942779541
    ],
    "min": [
-    -0.7442828416824341,
+    -0.8579999804496765,
     -0.5199999809265137,
-    -0.6987941861152649
+    -0.8059999942779541
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 9,
    "componentType": 5126,
-   "count": 818,
+   "count": 1800,
    "type": "VEC3"
   },
   {
    "bufferView": 10,
    "componentType": 5126,
-   "count": 818,
+   "count": 1800,
    "type": "VEC2"
   },
   {
    "bufferView": 11,
    "componentType": 5123,
-   "count": 3243,
+   "count": 6642,
    "type": "SCALAR"
   }
  ],
@@ -287,32 +287,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 9816,
+   "byteLength": 21600,
    "byteOffset": 109644,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 9816,
-   "byteOffset": 119460,
+   "byteLength": 21600,
+   "byteOffset": 131244,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 6544,
-   "byteOffset": 129276,
+   "byteLength": 14400,
+   "byteOffset": 152844,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 6486,
-   "byteOffset": 135820,
+   "byteLength": 13284,
+   "byteOffset": 167244,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 142308,
+   "byteLength": 180528,
    "uri": "TelephonePoleStrutSnow.bin"
   }
  ],

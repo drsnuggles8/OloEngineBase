@@ -4,15 +4,21 @@
 is our own: two tracks of belting with steel grousers on leaf-sprung beams, an engine under a louvred bonnet, a square
 cab with flat panes, a flatbed with ash drop sides.
 
-`GroomerDrag`: ash slats on edge between two steel runners, with a comb of steel rods that leaves the piste ribbed.
+`GroomerDrag`: slats on edge between two steel runners, a crate of stones for weight, and a comb of steel rods behind that cut
+a groove each and leave the piste ribbed.
 
-- **Hitch:** the groomer's pin is at (0, 0.55, -1.635). The drag's towing ring is at (0, 0.55, 1.795) in its own
-  space, so on level ground the drag stands 3.43 m behind the groomer's pivot.
-- **Pivots:** the ground under the middle of the tracks; for the drag the ground between its runners.
-- **Headlamps:** at (±0.755, 1.05, 1.38), the work lamp on the roof at (0.46, 2.25, 0.27), all towards +Z. They do not
-  light.
+`GroomerSnow` and `GroomerDragSnow` are the same two after some hours of work: snow packed between the track bars, lumps between
+the wheels, drifts on deck, roof and flatbed, a roll of snow before every slat. The game does not switch to them yet.
 
-Tracks and wheels do not turn, and the cab is empty behind its panes: they are pictures of dark glass.
+- **Hitch:** the groomer's pin is at (0, 0.42, -1.635), low, so that the pull holds the drag down. The drag's towing ring is at
+  (0, 0.42, 1.795) in its own space, so on level ground the drag stands 3.43 m behind the groomer's pivot.
+- **Pivots:** the ground under the middle of the tracks; for the drag the ground between its runners. In soft snow both sink about 3 cm.
+- **What it leaves:** the drag is as wide as the tracks and wipes out their prints; its rods stand 0.125 m apart.
+- **Headlamps:** at (±0.755, 1.07, 1.40), the work lamp on the roof at (-0.34, 2.27, 0.29), all towards +Z. They do not light.
+- **Glass:** one sees into the cab. The panes are a thin blended surface (`CarGlass`), like the cars'.
+
+Tracks and wheels do not turn. **Reasoned**, no source shows it: springs, drive and brakes, and the drag, which follows descriptions of
+wooden drags.
 
 Reference: [tracked-snow-vehicle-2023](../../../../docs/content/reference/tracked-snow-vehicle-2023.jpg) ([authors and
 licences](../../../../docs/content/reference/NOTICE.md)).

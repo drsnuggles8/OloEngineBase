@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "Tools" / "ArtPipel
 import kestrel_alpine_kit as kit  # noqa: E402
 import kestrel_art as art  # noqa: E402
 import kestrel_lift_kit as lift  # noqa: E402
+import kestrel_slope_kit as slope  # noqa: E402
 import kestrel_station_kit as st  # noqa: E402
 
 GAUGE = 2.4  # rope centre to rope centre, metres
@@ -54,11 +55,12 @@ def base(b: art.Builder, x: float, z: float, top: float, width: float, depth: fl
     b.box((x, (top - DEEP) / 2, z), (width, top + DEEP, depth), lift.CONCRETE, bevel=bevel)
 
 
-def hut(b: art.Builder, rng, width: float, depth: float, wall: float, ridge: float, over: float, windows, door, storey: float | None = None, plinth: float = 0.35):
+def hut(b: art.Builder, rng, width: float, depth: float, wall: float, ridge: float, over: float, windows, door, storey: float | None = None, plinth: float = 0.35, snow: float = 0.0, seed: float = 5.0, limit=None, clear=(0.0, 0.0), melt=()):
     """A boarded machine house or attendant's hut centred on the frame, ridge along Z.
 
     `windows` and `door` are (wall name, x, y, width, height) in that wall's frame. `storey` is board_wall's: below the ground
-    the boards show their sheltered brown, at the ground their silver.
+    the boards show their sheltered brown, at the ground their silver. `snow` metres lie on the roof and drift against the walls inside `limit`;
+    `clear` is (from, to) along the door's wall, where people walk.
     """
     pitch = 27.0
     roof = kit.Roof(ridge=ridge, pitch=pitch, half_width=width / 2 + over, z0=-depth / 2 - over, z1=depth / 2 + over)
@@ -83,11 +85,18 @@ def hut(b: art.Builder, rng, width: float, depth: float, wall: float, ridge: flo
                 kit.plank_door(b, door[1], door[2], door[3], door[4], rng, reveal=0.07)
                 b.box((door[1] + door[3] / 2, (plinth - 0.01 - DEEP) / 2, 0.24), (door[3] + 0.3, plinth - 0.01 + DEEP, 0.42), "RubbleStone", bevel=0.025)
     kit.roof_frame(b, roof, width / 2, -depth / 2, depth / 2, rng, purlins=(0.0, 0.96), rafter=0.72)
-    kit.shingles(b, roof, rng)
+    kit.shingles(b, roof, rng, piece=0.80 if snow else 0.46)
+    if snow:
+        kit.snow_roof(b, roof, snow, seed, holes=melt)
+        kit.icicles(b, roof, rng, longest=0.26)
+        slope.snow_bank(b, (-width / 2 - 0.06, -depth / 2 - 0.06, width / 2 + 0.06, depth / 2 + 0.06), limit, lambda side, x: 0.04 if side == door[0] and clear[0] < x < clear[1] else 0.30, seed, step=0.30, rows=12, below=1.6)
+        for where, x, y, ww, _ in windows:
+            with walls[where]:
+                kit.sill_snow(b, x, x + ww, y, seed + x, depth=0.05, reveal=0.05)
     return walls, roof
 
 
-def valley() -> art.Builder:
+def valley(snow: float = 0.0) -> art.Builder:
     """The drive station: the bullwheel on its stand, a loading platform, and the machine house beside it."""
     b = art.Builder(finish=True)
     rng = random.Random(1955)
@@ -117,7 +126,7 @@ def valley() -> art.Builder:
     lift.railing(b, [(1.75, slab, 1.45), (1.75, slab, -0.4), (1.75, slab, -2.2), (0.2, slab, -2.2), (-1.45, slab, -2.2)])
     lift.signal_post(b, 2.02, 0.62, 1.95)
     with b.push((-4.45, 0, -0.45)):
-        walls, roof = hut(b, rng, 3.3, 4.3, 2.55, 4.35, 0.52, [("right", 0.85, 1.45, 1.25, 0.95), ("left", 1.6, 1.45, 0.9, 0.95), ("back", 1.15, 1.45, 1.0, 0.9)], ("front", 1.95, 0.35, 0.95, 2.0))
+        walls, roof = hut(b, rng, 3.3, 4.3, 2.55, 4.35, 0.52, [("right", 0.85, 1.45, 1.25, 0.95), ("left", 1.6, 1.45, 0.9, 0.95), ("back", 1.15, 1.45, 1.0, 0.9)], ("front", 1.95, 0.35, 0.95, 2.0), snow=snow * 0.72, seed=24.0, limit=(-3.0, -3.6, 2.35, 3.1), clear=(1.4, 3.3), melt=((-0.7, -1.2, 0.22),))
         with walls["front"]:
             b.picture(0.80, 2.68, 1.70, 0.567, 0.066, 0.028, "TrimJoinery:signLift", "TrimJoinery:stain", margin=0.03)
             kit.lamp(b, 0.42, 2.45)
@@ -128,10 +137,26 @@ def valley() -> art.Builder:
         b.pipe([(-0.7, roof.y(-0.7) - 0.05, -1.2), (-0.7, roof.y(-0.7) + 0.80, -1.2)], 0.055, "TrimJoinery:iron", sides=10)
         b.lathe((-0.7, roof.y(-0.7) + 0.80, -1.2), (0, 1, 0), [(0.055, 0.0), (0.055, 0.03), (0.13, 0.05), (0.0, 0.13)], "TrimJoinery:iron", segments=10)
         b.box((-0.7, roof.y(-0.7) + 0.05, -1.2), (0.30, 0.06, 0.30), "TrimJoinery:zinc", bevel=0.02)
+    st.snow_shovel(b, (-1.98, 0.0, 1.32), (-2.16, 1.30, 1.42))
+    if snow:
+        st.rime(b, WHEEL_HEIGHT, WHEEL_RADIUS, wide=0.105, seed=3.0)
+        slope.snow_line(b, (-WHEEL_RADIUS - 0.10, WHEEL_HEIGHT + st.PIN_OFF + 0.080, GUIDE + 0.085), (WHEEL_RADIUS + 0.10, WHEEL_HEIGHT + st.PIN_OFF + 0.080, GUIDE + 0.085), 0.050, 0.045, 2.0)
+        slope.snow_line(b, (-WHEEL_RADIUS + 0.20, WHEEL_HEIGHT + st.PIN_OFF + 0.080, GUIDE - 0.085), (WHEEL_RADIUS - 0.05, WHEEL_HEIGHT + st.PIN_OFF + 0.080, GUIDE - 0.085), 0.050, 0.035, 5.0)
+        for k, (x0, x1, z0, z1, deep) in enumerate(((-1.80, -1.05, -2.25, -1.30, 0.13), (-1.80, -1.25, 0.90, 1.55, 0.10), (0.95, 1.80, -2.25, -1.55, 0.12), (-0.50, 0.70, -2.28, -1.75, 0.09))):
+            slope.snow_pad(b, x0, x1, z0, z1, slab, deep, 10.0 + k)
+        for k, (x0, x1, z0, z1, y, deep) in enumerate(((1.80, 2.29, 1.70, 2.60, 0.622, 0.07), (0.12, 0.42, 1.68, 2.70, 0.622, 0.06), (1.90, 2.29, 3.30, 4.12, 0.622, 0.08), (0.46, 0.80, 4.20, 4.44, 0.415, 0.05), (1.55, 1.94, 4.50, 4.74, 0.205, 0.06))):
+            slope.snow_pad(b, x0, x1, z0, z1, y, deep, 20.0 + k)
+        for k, (a, c) in enumerate((((2.24, 1.623, 1.80), (2.24, 1.623, 2.90)), ((1.75, 1.373, 1.40), (1.75, 1.373, -0.30)), ((1.75, 1.373, -0.60), (1.75, 1.373, -2.10)), ((-1.40, 1.373, -2.2), (0.10, 1.373, -2.2)))):
+            slope.snow_line(b, a, c, 0.036, 0.022, 30.0 + k)
+        slope.snow_bank(b, (-1.86, -2.31, 1.86, 1.61), (-2.9, -3.5, 3.0, 2.0), lambda side, x: 0.05 if side == "front" else 0.20, 7.0, step=0.26, rows=11, below=1.4)
+        slope.snow_heap(b, 3.05, 1.6, 0.62, 1.45, 0.50, 15.0, yaw=8.0, below=1.2, rings=14, sides=36)
+        slope.snow_heap(b, -0.95, 3.3, 0.55, 1.05, 0.34, 18.0, yaw=-14.0, below=1.2, rings=11, sides=28)
+        for cx, cz, spread, count, size in ((2.85, 1.9, 1.30, 11, 0.080), (-0.8, 3.4, 1.0, 7, 0.065), (1.2, 5.3, 0.9, 5, 0.050)):
+            slope.snow_clods(b, rng, cx, cz, spread, count, size)
     return b
 
 
-def top() -> art.Builder:
+def top(snow: float = 0.0) -> art.Builder:
     """The return station: the wheel on a carriage that a hanging weight pulls uphill, an unloading ramp, a shelter."""
     b = art.Builder(finish=True)
     rng = random.Random(1956)
@@ -186,7 +211,22 @@ def top() -> art.Builder:
     lift.railing(b, [(0.62, 0.62, -4.24), (0.62, 0.62, -3.1), (0.62, 0.62, -2.02)])
     lift.signal_post(b, 0.80, 0.62, -1.98)
     with b.push((3.35, 0, 0.55), 180):
-        hut(b, rng, 2.2, 2.5, 2.2, 3.35, 0.38, [("right", 0.75, 1.30, 0.9, 0.8), ("back", 0.65, 1.30, 0.9, 0.8)], ("front", 0.30, 0.30, 0.85, 1.92), storey=0.0, plinth=0.30)
+        hut(b, rng, 2.2, 2.5, 2.2, 3.35, 0.38, [("right", 0.75, 1.30, 0.9, 0.8), ("back", 0.65, 1.30, 0.9, 0.8)], ("front", 0.30, 0.30, 0.85, 1.92), storey=0.0, plinth=0.30, snow=snow * 0.72, seed=29.0, limit=(-1.75, -2.2, 2.2, 2.1), clear=(0.1, 1.4))
+    if snow:
+        st.rime(b, WHEEL_HEIGHT, WHEEL_RADIUS, wide=0.105, seed=9.0)
+        for k, (sz, w) in enumerate(((0.085, 0.09), (-0.085, 0.30))):
+            slope.snow_line(b, (-WHEEL_RADIUS + w, WHEEL_HEIGHT - st.PIN_OFF + 0.080, -GUIDE - 0.35 + sz), (WHEEL_RADIUS - w, WHEEL_HEIGHT - st.PIN_OFF + 0.080, -GUIDE - 0.35 + sz), 0.050, 0.040, 2.0 + 3 * k)
+        for sx in (-1, 1):
+            slope.snow_bank(b, (sx * 0.98 - 0.22, -1.81, sx * 0.98 + 0.22, 2.51), (sx * 0.98 - 0.75, -2.35, sx * 0.98 + 0.75, 3.1), lambda side, x: 0.17, 11.0 + sx, step=0.24, rows=10, below=1.2)
+            slope.snow_pad(b, sx * 0.98 - 0.19, sx * 0.98 + 0.19, 1.25, 2.45, 0.342, 0.09, 14.0 + sx)
+        slope.snow_pad(b, -0.47, 0.47, 3.05 - 0.29, 3.05 + 0.29, 1.15 + 4 * 0.30 - 0.008, 0.11, 17.0)
+        slope.snow_mound(b, 0.0, 3.05, 1.15, 0.95, 0.34, 6.0, below=1.2)
+        for k, (x0, x1, z0, z1, deep) in enumerate(((0.58, 0.95, -4.26, -3.20, 0.08), (2.10, 2.52, -2.45, -1.98, 0.07), (0.60, 0.86, -2.60, -2.00, 0.06))):
+            slope.snow_pad(b, x0, x1, z0, z1, 0.622, deep, 40.0 + k)
+        slope.snow_line(b, (0.62, 1.643, -4.15), (0.62, 1.643, -2.15), 0.036, 0.022, 50.0)
+        slope.snow_heap(b, 3.5, -4.75, 1.35, 0.50, 0.42, 19.0, yaw=6.0, below=1.2)
+        for cx, cz, spread, count, size in ((3.4, -4.6, 1.2, 13, 0.075), (-1.9, -1.0, 0.8, 7, 0.055)):
+            slope.snow_clods(b, rng, cx, cz, spread, count, size)
     return b
 
 
@@ -197,6 +237,8 @@ if __name__ == "__main__":
             "SingleChairTower": tower(),
             "SingleChairCarrier": chair(),
             "SingleChairValleyStation": valley(),
+            "SingleChairValleyStationSnow": valley(0.34),
             "SingleChairTopStation": top(),
+            "SingleChairTopStationSnow": top(0.34),
         },
     )

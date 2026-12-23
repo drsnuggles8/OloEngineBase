@@ -36,8 +36,8 @@ AssetSpec:
           part of the terrace props' session, about 30 minutes for 17 parts.
     - Mesh: TerraceTableSnow.gltf
       Kind: Prop
-      Size: [2.23, 0.91, 2.09]
-      Footprint: [-1.1, -1.1, 1.15, 1.05]
+      Size: [2.28, 0.88, 2.16]
+      Footprint: [-1.15, -1.1, 1.15, 1.1]
       CloseUps:
         - [1.75, 1.45, 1.75, 0.1, 0.6, 0, 42]
       Reference: docs/content/reference/hotel-terrace-igls-1960.jpg

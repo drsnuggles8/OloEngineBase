@@ -241,7 +241,7 @@ def inside(b: art.Builder, back: float, front: float, half: float, sill: float):
     # The dash: a pressed shelf under the windscreen, the dials in front of the driver, two switches and a grab rail.
     b.box((0, sill - 0.075, front - 0.075), (2 * half - 0.02, 0.150, 0.150), BODY, bevel=0.022)
     with b.push((0.36, 0, front - 0.150), 180):
-        b.picture(-0.140, sill - 0.135, 0.280, 0.120, 0.010, 0.012, "TrimMachine:dash", FRAME, margin=0.008, chamfer=0.003)
+        b.picture(-0.140, sill - 0.135, 0.280, 0.120, 0.014, 0.016, "TrimMachine:dash", FRAME, margin=0.008, chamfer=0.003)
     for k in range(4):
         b.lathe((0.10 - 0.055 * k, sill - 0.075, front - 0.151), (0, 0, -1), [(0.011, 0.0), (0.011, 0.012), (0.007, 0.016), (0.007, 0.030), (0.0, 0.032)], STEEL if k % 2 else FRAME, segments=10)
     b.pipe([(-0.62, sill - 0.045, front - 0.150), (-0.62, sill - 0.045, front - 0.200), (-0.20, sill - 0.045, front - 0.200), (-0.20, sill - 0.045, front - 0.150)], 0.009, STEEL, sides=8, bend=0.02, steps=3)

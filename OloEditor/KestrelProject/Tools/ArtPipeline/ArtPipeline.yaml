@@ -4,8 +4,12 @@
 # the project directory. The figures are sized for the slice's GTX 1660 target at 20,000 skiers
 # (north star) and re-checked against the three reference assets of #2147: the figures and the
 # reasons are in OloEditor/KestrelProject/docs/content/asset-quality-standard.md#budgets.
+# 2026-12-22, owner's quality pass: the closest level may cost up to twice the first figure where it shows. Stations, tracked machines, props,
+# masts, hoses and sign boards got that room, most of it for snow with a real edge; the levels behind are as cheap as before.
 # A shared sheet takes 12 MiB (2048-pixel colour and relief, 1024-pixel ORM) and is in memory once, however many parts use it;
 # MaxTextureMiB counts all sheets one part names: eight and snow for a building, two and snow for a prop.
+# The snow sheet holds real grain since 2026-12-22 and takes 12 MiB like the others (it took 3), and windows have a sheet of their own: that is
+# why the limits of everything that can lie under snow rose then. In memory each of these sheets is there once.
 # MaxBelowGround is how deep a foundation may reach: the game places a part at the ground height of its
 # pivot and levels nothing, so its foot has to reach the lowest ground beside it (same document, #ground-and-snow).
 ArtPipeline:
@@ -18,7 +22,7 @@ ArtPipeline:
     - Kind: LiftTower
       MaxTriangles: 12000
       MaxTextureSize: 2048
-      MaxTextureMiB: 16
+      MaxTextureMiB: 28
       MinLodLevels: 3
       Height: [2.5, 30]
       MaxBelowGround: 1.35
@@ -32,10 +36,12 @@ ArtPipeline:
       MinLodLevels: 2
       Height: [0.3, 4]
       Pivot: TopAnchor
+    # Twice the first figure since the owner's quality pass (2026-12-22): guests stand at arm's length from wheels, joints and trodden
+    # snow. Only the closest level got dearer; a resort shows two to six stations at once.
     - Kind: LiftStation
-      MaxTriangles: 24000
+      MaxTriangles: 48000
       MaxTextureSize: 2048
-      MaxTextureMiB: 92
+      MaxTextureMiB: 112
       MinLodLevels: 3
       Height: [1.5, 16]
       MaxBelowGround: 2.15
@@ -56,9 +62,9 @@ ArtPipeline:
       RequireFootprint: true
     # Furniture of the slope and the terrace: benches, racks, signs, fences, sleds. One trim sheet.
     - Kind: Prop
-      MaxTriangles: 15000
+      MaxTriangles: 16000
       MaxTextureSize: 2048
-      MaxTextureMiB: 28
+      MaxTextureMiB: 40
       MinLodLevels: 3
       Height: [0.2, 6]
       MaxBelowGround: 0.45
@@ -74,9 +80,9 @@ ArtPipeline:
       Pivot: BaseCentre
     # A prop whose pivot is where it stands, not its middle: finger boards, notices, flags, a fence with its drift, a snow gun.
     - Kind: AnchoredProp
-      MaxTriangles: 7500
+      MaxTriangles: 10000
       MaxTextureSize: 2048
-      MaxTextureMiB: 28
+      MaxTextureMiB: 40
       MinLodLevels: 2
       Height: [0.8, 6]
       MaxBelowGround: 0.45
@@ -94,9 +100,9 @@ ArtPipeline:
       RequireFootprint: true
     # Lamp posts, floodlight masts, telephone poles, flagpoles: tall, thin, let into the ground like a tower.
     - Kind: Mast
-      MaxTriangles: 6500
+      MaxTriangles: 9000
       MaxTextureSize: 2048
-      MaxTextureMiB: 28
+      MaxTextureMiB: 40
       MinLodLevels: 2
       Height: [2.5, 14]
       MaxBelowGround: 1.35
@@ -116,9 +122,9 @@ ArtPipeline:
       RequireFootprint: true
     # Hoses that lie on the snow: hardly any height, so the height check that catches a wrong scale starts lower.
     - Kind: Hose
-      MaxTriangles: 2300
+      MaxTriangles: 4200
       MaxTextureSize: 2048
-      MaxTextureMiB: 28
+      MaxTextureMiB: 40
       MinLodLevels: 2
       Height: [0.05, 0.5]
       MaxBelowGround: 0.45
@@ -128,7 +134,7 @@ ArtPipeline:
     - Kind: Drag
       MaxTriangles: 14000
       MaxTextureSize: 2048
-      MaxTextureMiB: 28
+      MaxTextureMiB: 40
       MinLodLevels: 3
       Height: [0.2, 1]
       MaxBelowGround: 0.10
@@ -139,7 +145,7 @@ ArtPipeline:
     - Kind: WallProp
       MaxTriangles: 2500
       MaxTextureSize: 2048
-      MaxTextureMiB: 28
+      MaxTextureMiB: 40
       MinLodLevels: 1
       Height: [0.2, 1.5]
       MaxBelowGround: 0.8
@@ -156,9 +162,9 @@ ArtPipeline:
     # A board or plate for the game to put on a post itself: the pivot is where the post's middle goes, at the board's
     # lower edge. Hundreds stand in one view.
     - Kind: SignBoard
-      MaxTriangles: 400
+      MaxTriangles: 600
       MaxTextureSize: 2048
-      MaxTextureMiB: 16
+      MaxTextureMiB: 28
       MinLodLevels: 1
       Height: [0.05, 0.5]
       MaxBelowGround: 0.05

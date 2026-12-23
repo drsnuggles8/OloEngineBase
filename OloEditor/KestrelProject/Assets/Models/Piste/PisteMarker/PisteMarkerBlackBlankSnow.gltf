@@ -135,35 +135,35 @@
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 274,
+   "count": 590,
    "max": [
-    0.3338988721370697,
-    2.163300037384033,
-    0.3208664655685425
+    0.38999998569488525,
+    2.160783529281616,
+    0.35100001096725464
    ],
    "min": [
-    -0.3368491530418396,
+    -0.38999998569488525,
     -0.4399999976158142,
-    -0.30523598194122314
+    -0.35100001096725464
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 274,
+   "count": 590,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 274,
+   "count": 590,
    "type": "VEC2"
   },
   {
    "bufferView": 7,
    "componentType": 5123,
-   "count": 1311,
+   "count": 2604,
    "type": "SCALAR"
   }
  ],
@@ -194,32 +194,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 3288,
+   "byteLength": 7080,
    "byteOffset": 21736,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 3288,
-   "byteOffset": 25024,
+   "byteLength": 7080,
+   "byteOffset": 28816,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 2192,
-   "byteOffset": 28312,
+   "byteLength": 4720,
+   "byteOffset": 35896,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 2622,
-   "byteOffset": 30504,
+   "byteLength": 5208,
+   "byteOffset": 40616,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 33128,
+   "byteLength": 45824,
    "uri": "PisteMarkerBlackBlankSnow.bin"
   }
  ],

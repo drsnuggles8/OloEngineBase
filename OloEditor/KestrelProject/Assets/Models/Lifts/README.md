@@ -40,7 +40,9 @@ Sources for how the stations work: Constam's T-bar, [US patent 2,087,232](https:
 figure 6: wheel under a frame, guide wheels, carriage and weight at the top); the first chairlift, [US patent
 2,152,235](https://patents.google.com/patent/US2152235) (filed 1937, figures 1 to 4: level wheels, carriage and weight tower, level
 rope up to the first post); [the T-bar drive at Igls, 1960](../../../docs/content/reference/t-bar-drive-igls-1960.jpg); [the Hoadl lift's
-top station, 1963](../../../docs/content/reference/lift-top-station-axamer-lizum-1963.jpg) (wheel on a post, guide wheels on a cross arm).
+top station, 1963](../../../docs/content/reference/lift-top-station-axamer-lizum-1963.jpg) (wheel on a post, guide wheels on a cross arm); a fixed-grip single chairlift
+of 1959 in the [Swiss ropeway inventory](https://www.seilbahninventar.ch/objekt.php?objid=43232&lang=de) (level wheel on raking legs, T-post with guide
+wheels, plank deck).
 **Reasoned**, no source shows it: gearbox and shaft from the chairlifts' machine houses, and that the double chair's machinery stands
 inside a timber hall.
 

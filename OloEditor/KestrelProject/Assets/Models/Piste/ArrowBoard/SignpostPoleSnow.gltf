@@ -135,35 +135,35 @@
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 233,
+   "count": 550,
    "max": [
-    0.5873264670372009,
-    2.7486860752105713,
-    0.5344284772872925
+    0.6759999990463257,
+    2.735478401184082,
+    0.6240000128746033
    ],
    "min": [
-    -0.5573159456253052,
+    -0.6759999990463257,
     -0.4399999976158142,
-    -0.5438151955604553
+    -0.6240000128746033
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 233,
+   "count": 550,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 233,
+   "count": 550,
    "type": "VEC2"
   },
   {
    "bufferView": 7,
    "componentType": 5123,
-   "count": 1143,
+   "count": 2436,
    "type": "SCALAR"
   }
  ],
@@ -194,32 +194,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 2796,
+   "byteLength": 6600,
    "byteOffset": 2484,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 2796,
-   "byteOffset": 5280,
+   "byteLength": 6600,
+   "byteOffset": 9084,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 1864,
-   "byteOffset": 8076,
+   "byteLength": 4400,
+   "byteOffset": 15684,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 2286,
-   "byteOffset": 9940,
+   "byteLength": 4872,
+   "byteOffset": 20084,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 12228,
+   "byteLength": 24956,
    "uri": "SignpostPoleSnow.bin"
   }
  ],

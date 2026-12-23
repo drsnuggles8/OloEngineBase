@@ -125,21 +125,21 @@ with 20,000 skiers on screen ([north-star.md](../process/north-star.md)):
 
 | kind | LOD 0 triangles | largest map | maps | LOD levels | height | pivot |
 |---|---:|---:|---:|---:|---|---|
-| LiftTower | 12,000 | 2048 | 16 MiB | 3 | 2.5–30 m | BaseCentre |
+| LiftTower | 12,000 | 2048 | 28 MiB | 3 | 2.5–30 m | BaseCentre |
 | LiftCarrier | 3,000 | 2048 | 16 MiB | 2 | 0.3–4 m | TopAnchor |
-| LiftStation | 24,000 | 2048 | 92 MiB | 3 | 1.5–16 m | BaseAnchor |
+| LiftStation | 48,000 | 2048 | 112 MiB | 3 | 1.5–16 m | BaseAnchor |
 | Building | 80,000 | 2048 | 132 MiB | 3 | 0.3–32 m | BaseCentre |
-| Prop | 15,000 | 2048 | 28 MiB | 3 | 0.2–6 m | BaseCentre |
+| Prop | 16,000 | 2048 | 40 MiB | 3 | 0.2–6 m | BaseCentre |
 | Character | 9,000 | 512 | 4 MiB | 3 | 1.5–2.1 m | BaseCentre |
-| AnchoredProp | 7,500 | 2048 | 28 MiB | 2 | 0.8–6 m | BaseAnchor |
+| AnchoredProp | 10,000 | 2048 | 40 MiB | 2 | 0.8–6 m | BaseAnchor |
 | Stake | 80 | 2048 | 16 MiB | 1 | 0.8–3 m | BaseAnchor |
-| Mast | 6,500 | 2048 | 28 MiB | 2 | 2.5–14 m | BaseAnchor |
-| WallProp | 2,500 | 2048 | 28 MiB | 1 | 0.2–1.5 m | BaseAnchor, on the wall's face |
-| SignBoard | 400 | 2048 | 16 MiB | 1 | 0.05–0.5 m | BaseAnchor, in the post's middle |
+| Mast | 9,000 | 2048 | 40 MiB | 2 | 2.5–14 m | BaseAnchor |
+| WallProp | 2,500 | 2048 | 40 MiB | 1 | 0.2–1.5 m | BaseAnchor, on the wall's face |
+| SignBoard | 600 | 2048 | 28 MiB | 1 | 0.05–0.5 m | BaseAnchor, in the post's middle |
 | WireSpan | 1,000 | 2048 | 16 MiB | 1 | 0.1–3 m | BaseAnchor, where the wires leave a pole |
-| Vehicle | 25,000 | 2048 | 40 MiB | 3 | 1–4 m | BaseCentre |
-| Drag | 6,000 | 2048 | 28 MiB | 3 | 0.2–1 m | BaseAnchor |
-| Hose | 2,300 | 2048 | 28 MiB | 2 | 0.05–0.5 m | BaseCentre |
+| Vehicle | 48,000 | 2048 | 40 MiB | 3 | 1–4 m | BaseCentre |
+| Drag | 14,000 | 2048 | 40 MiB | 3 | 0.2–1 m | BaseAnchor |
+| Hose | 4,200 | 2048 | 40 MiB | 2 | 0.05–0.5 m | BaseCentre |
 
 A `Prop`'s pivot is the middle of all of it, snow and all. Where the pivot has to be the place it stands (a signpost, a flag, a
 pair of skis in the snow), the part is an `AnchoredProp`; a `Mast` is the same for what is tall and let 1.3 m into the ground.

@@ -23,8 +23,8 @@ AssetSpec:
           part of the sleds' and lamps' session, about 25 minutes for 10 parts.
     - Mesh: FloodlightMastSnow.gltf
       Kind: Mast
-      Size: [2.73, 9.37, 1.43]
-      Footprint: [-1.4, -0.75, 1.4, 0.75]
+      Size: [2.96, 9.36, 1.61]
+      Footprint: [-1.5, -0.85, 1.5, 0.85]
       CloseUps:
         - [5.2, 3.4, 8.6, 0, 4.6, 0, 52]
         - [2.2, 7.9, 3.6, 0, 8.6, 0, 40]

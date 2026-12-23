@@ -23,8 +23,8 @@ AssetSpec:
           part of the sleds' and lamps' session, about 25 minutes for 10 parts.
     - Mesh: LampPostSnow.gltf
       Kind: Mast
-      Size: [1.42, 4.47, 1.88]
-      Footprint: [-0.7, -0.7, 0.75, 0.75]
+      Size: [1.61, 4.43, 1.98]
+      Footprint: [-0.85, -0.8, 0.85, 0.8]
       CloseUps:
         - [2.7, 1.75, 4.4, 0, 2.2, 0.4, 56]
         - [1.35, 2.5, 2.6, 0, 3.75, 0.55, 40]
@@ -54,8 +54,8 @@ AssetSpec:
           part of the sleds' and lamps' session, about 25 minutes for 10 parts.
     - Mesh: LampPostCastSnow.gltf
       Kind: Mast
-      Size: [1.5, 4.31, 1.81]
-      Footprint: [-0.75, -0.75, 0.8, 0.75]
+      Size: [1.77, 4.31, 1.92]
+      Footprint: [-0.9, -0.85, 0.9, 0.85]
       CloseUps:
         - [2.7, 1.75, 4.2, 0, 2.2, 0.35, 56]
         - [1.75, 2.5, 2.3, 0, 3.65, 0.42, 44]

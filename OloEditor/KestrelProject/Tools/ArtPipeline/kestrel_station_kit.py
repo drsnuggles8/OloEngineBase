@@ -92,19 +92,54 @@ def splayed_leg(b: Builder, x: float, foot_y: float, top_y: float, foot_z: float
 def spoked_wheel(b: Builder, height: float, radius: float, spokes: int = 10, hub: float = 0.17, rise: float = 0.17, material: str = GREY):
     """A riveted bullwheel: a lined channel rim held by two dished layers of angle spokes, as on the drives of 1960."""
     r = radius
-    b.lathe((0, height, 0), (0, 1, 0), [(r + 0.040, -0.052), (r + 0.040, -0.040), (r - 0.010, -0.016), (r - 0.010, 0.016), (r + 0.040, 0.040), (r + 0.040, 0.052), (r - 0.055, 0.052), (r - 0.036, 0.036), (r - 0.036, -0.036), (r - 0.055, -0.052), (r + 0.040, -0.052)],
-            [material, STEEL, RUBBER, STEEL, material, material, material, material, material, material], segments=44)
+    b.lathe((0, height, 0), (0, 1, 0), [(r + 0.040, -0.052), (r + 0.040, -0.040), (r + 0.008, -0.017), (r - 0.0128, -0.011), (r - 0.0128, 0.011), (r + 0.008, 0.017), (r + 0.040, 0.040), (r + 0.040, 0.052), (r - 0.055, 0.052), (r - 0.036, 0.036), (r - 0.036, -0.036), (r - 0.055, -0.052), (r + 0.040, -0.052)],
+            [material, material, RUBBER, RUBBER, RUBBER, material, material, material, material, material, material, material], segments=80)
     for layer in (-1, 1):
         for k in range(spokes):
             a = math.tau * (k + (0.25 if layer > 0 else 0.0)) / spokes
             c, s = math.cos(a), math.sin(a)
             b.section((c * (hub - 0.03), height + layer * rise, s * (hub - 0.03)), (c * (r - 0.05), height + layer * 0.040, s * (r - 0.05)), lift.angle(0.052, 0.007), material, up=(0, layer, 0))
             b.box((c * (r - 0.045), height + layer * 0.046, s * (r - 0.045)), (0.10, 0.008, 0.11), material, yaw=-math.degrees(a))
-        b.lathe((0, height + layer * rise, 0), (0, layer, 0), [(0.0, -0.018), (hub + 0.10, -0.018), (hub + 0.10, 0.0), (hub - 0.05, 0.004), (0.11, 0.035), (0.0, 0.035)], material, segments=20)
+        b.lathe((0, height + layer * rise, 0), (0, layer, 0), [(0.0, -0.018), (hub + 0.10, -0.018), (hub + 0.10, 0.0), (hub - 0.05, 0.004), (0.11, 0.035), (0.0, 0.035)], material, segments=32)
         for k in range(spokes):
             a = math.tau * (k + 0.5 + (0.25 if layer > 0 else 0.0)) / spokes
             b.tube((math.cos(a) * (hub + 0.055), height + layer * rise, math.sin(a) * (hub + 0.055)), (math.cos(a) * (hub + 0.055), height + layer * (rise + 0.020), math.sin(a) * (hub + 0.055)), 0.013, ZINC, sides=6)
-    b.lathe((0, height, 0), (0, 1, 0), [(0.115, -rise), (0.095, -0.05), (0.095, 0.05), (0.115, rise)], material, segments=16)
+    b.lathe((0, height, 0), (0, 1, 0), [(0.115, -rise), (0.095, -0.05), (0.095, 0.05), (0.115, rise)], material, segments=24)
+
+
+def rime(b: Builder, y: float, radius: float, top: float = 0.060, wide: float = 0.095, seed: float = 1.0):
+    """What a wheel out in the snow carries: a crust blown on the rim's upper face, scraped off in places. `top` is that face above the wheel's plane."""
+    from kestrel_snow import smooth01, wild
+
+    r0, r1 = radius + 0.028 - wide, radius + 0.028
+    for part in range(4):
+        a0 = math.tau * (part / 4 + 0.02 + 0.03 * wild(part, seed, 1.0))
+        a1 = a0 + math.tau * (0.12 + 0.09 * abs(wild(part * 3.1, seed, 4.0)) * 2)
+
+        def crust(u: float, v: float, a0=a0, a1=a1, part=part):
+            a, c = a0 + (a1 - a0) * u, 2 * v - 1
+            end = smooth01(u * 7) * smooth01((1 - u) * 7)
+            high = 0.013 * end * (1 - abs(c) ** 3) * (0.55 + 1.3 * wild(u * 9 + part, c * 0.8, seed + 5)) - 0.0012
+            r = (r0 + r1) / 2 + c * wide / 2 * (0.80 + 0.32 * wild(u * 14, c + part, seed + 6))
+            return (math.cos(a) * r, y + top + high, math.sin(a) * r)
+
+        b.sheet(crust, 22, 4, kit.SNOW, facing=(0, 1, 0))
+
+
+def snow_shovel(b: Builder, foot, head):
+    """A sheet-iron shovel leaning where it was left: an ash shaft with a crosspiece, a dished blade held by a socket."""
+    length = math.dist(foot, head)
+    up = tuple((q - p) / length for p, q in zip(foot, head))
+    side = (1.0, 0.0, 0.0)
+    b.push_axes(foot, tuple(v - up[0] * w for v, w in zip(side, up)), up)
+    b.tube((0, 0.34, 0.012), (0, length - 0.03, 0), 0.0165, PLANKS[0], sides=12, radius_b=0.0150)
+    b.lathe((0, length - 0.02, 0), (1, 0, 0), [(0.0, -0.070), (0.013, -0.066), (0.016, -0.03), (0.0165, 0.0), (0.016, 0.03), (0.013, 0.066), (0.0, 0.070)], PLANKS[0], segments=12)
+    dish = lambda u, v: ((u - 0.5) * (0.30 - 0.03 * v), 0.40 * v, 0.030 - 0.055 * math.sin(math.pi * u) ** 0.8 * (0.35 + 0.65 * v) + 0.05 * v * v)  # noqa: E731
+    b.sheet(dish, 12, 8, STEEL, facing=(0, 0, 1))
+    b.sheet(lambda u, v: (dish(u, v)[0], dish(u, v)[1], dish(u, v)[2] - 0.0022), 12, 8, STEEL, facing=(0, 0, -1))
+    b.lathe((0, 0.30, 0.016), (0, 1, 0), [(0.004, 0.0), (0.017, 0.05), (0.0205, 0.10), (0.0205, 0.20), (0.018, 0.202)], STEEL, segments=12)
+    b.tube((-0.024, 0.45, 0.010), (0.024, 0.45, 0.010), 0.004, lift.ZINC, sides=6)
+    b.pop()
 
 
 PIN_OFF = 0.36  # from the rope to the pin of a guide train
