@@ -673,7 +673,7 @@ namespace Kestrel::Tests
         ledger.NextAssetId = std::numeric_limits<u64>::max();
         auto replacement = Request(30, "kestrel.building.ticket_office");
         replacement.Object = 1;
-        requireRollback(C::kModify, replacement, "The ledger's fixed-asset ID space is exhausted.");
+        requireRollback(C::kModify, replacement, "Fault: the ledger has no free asset ID.");
         ledger.NextAssetId = nextAsset;
 
         constexpr Ledger::LedgerMonth february{ 1950, 2 };

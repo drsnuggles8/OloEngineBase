@@ -647,8 +647,8 @@ namespace Kestrel::Tests
     TEST_F(KestrelPisteSigns, ALiftBoardLeadsOverOpenRunsToAnOpenLift)
     {
         auto& site = SetupConstructionSite(*m_Scene);
-        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kPlace, Request()));
-        const u64 hut = site.Records.Last().Id; // stands for the near lift's own construction
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kPlace, Shaped(*m_Scene, C::Kind::Lift, "kestrel.lift.rope_tow", { { 30, 40 }, { 30, 120 } }, kLiftCorridor)));
+        const u64 tow = site.Records.Last().Id; // stands for the near lift's own construction
         const std::array stations{ NodeAt{ 1, { 100, 140 }, kStation }, NodeAt{ 2, { 60, 60 }, kStation }, NodeAt{ 3, { 190, 210 }, kStation }, NodeAt{ 4, { 220, 40 }, kStation } };
         for (const NodeAt& node : stations)
         {
@@ -697,10 +697,10 @@ namespace Kestrel::Tests
         EXPECT_EQ(lift(toFar), "Lift 502") << "the way to the nearer one is closed";
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ nearRun }));
         EXPECT_EQ(lift(toNear), "Lift 501");
-        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Net::kEditLift, Net::Link{ 501, 1, 2, 120, 400, hut }));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Net::kEditLift, Net::Link{ 501, 1, 2, 120, 400, tow }));
         EXPECT_EQ(lift(toFar), "Lift 502") << "the nearer one has not opened";
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kClose, C::ObjectCommand{ farRun }));
-        EXPECT_EQ(lift(toNear), "Lift #" + std::to_string(hut)) << "better a closed lift than none";
+        EXPECT_EQ(lift(toNear), "Lift #" + std::to_string(tow)) << "better a closed lift than none";
     }
 
     // A wide open run swallows the first metres of a branch: the rope hangs where the branch
