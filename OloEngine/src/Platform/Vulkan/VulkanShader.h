@@ -181,6 +181,11 @@ namespace OloEngine
         }
         // Reads VulkanPipelineBuilder's entries for this shader (issue #607).
         [[nodiscard]] ShaderPipelineState GetPipelineState() const override;
+        // Whether this program reads its material maps through offsets in the material block.
+        [[nodiscard]] bool ReadsMaterialOffsets() const
+        {
+            return m_ReadsMaterialHeapOffsets;
+        }
         [[nodiscard]] bool IsDeferredCapable() const override
         {
             return m_IsDeferredCapable;

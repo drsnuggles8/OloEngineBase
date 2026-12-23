@@ -89,6 +89,7 @@ TEST(VulkanParallelRecording, SkipsWhenNotCompiledIn)
 #include <mutex>
 #include <span>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -1184,6 +1185,47 @@ TEST_F(VulkanParallelRecordingDevice, ForkRecordsEachItemIntoItsOwnTargetThrough
     const auto distinct = static_cast<u32>(std::unique(threads.begin(), threads.end()) - threads.begin());
     OLO_CORE_INFO("[VulkanParallelRecordingTest] {} items recorded on {} thread(s), {} worker(s) in the scheduler",
                   kItems, distinct, LowLevelTasks::FScheduler::Get().GetNumWorkers());
+}
+
+// A pass may bind its shader once, before the fork (the virtual-geometry resolve does).
+// Every item then draws with that shader, whatever its thread recorded before.
+TEST_F(VulkanParallelRecordingDevice, EveryItemStartsWithTheForkedShadersMaterialSelection)
+{
+    ScopedVulkanRenderCommandSelection renderCommandSelection;
+    EnsureTaskWorkers();
+    VulkanFrameArena::Get().BeginFrame(0);
+
+    std::string fragment = kFragmentSrc;
+    fragment.insert(fragment.find("layout(location = 0)"),
+                    "#define OLO_MATERIAL_VULKAN_HEAP_READER 1\n");
+    auto reader = Ref<VulkanShader>::Create("ParallelForkedHeapReader", kVertexSrc, fragment);
+    auto plain = Ref<VulkanShader>::Create("ParallelForkedPlainShader", kVertexSrc, kFragmentSrc);
+    ASSERT_EQ(reader->GetCompilationStatus(), ShaderCompilationStatus::Ready);
+    ASSERT_EQ(plain->GetCompilationStatus(), ShaderCompilationStatus::Ready);
+
+    constexpr u32 kItems = 4;
+    VulkanRendererAPI& api = renderCommandSelection.Get();
+    const TintedTarget target = MakeTintedTarget(32, { 1.0f, 0.0f, 0.0f, 1.0f });
+    const std::array framebuffers{ target.Target };
+    SubmitPassFrame(api, framebuffers,
+                    [&]()
+                    {
+                        ASSERT_TRUE(api.SupportsParallelRecording());
+                        for (const auto& [forked, other, expected] : { std::tuple{ reader, plain, true }, std::tuple{ plain, reader, false } })
+                        {
+                            std::atomic<u32> matching{ 0 };
+                            forked->Bind();
+                            api.RecordParallel(kItems,
+                                               [&](u32)
+                                               {
+                                                   if (Shader::ReadsMaterialHeapOffsets() == expected)
+                                                       matching.fetch_add(1u, std::memory_order_relaxed);
+                                                   // What this item leaves behind must not reach the next region.
+                                                   other->Bind();
+                                               });
+                            EXPECT_EQ(matching.load(), kItems) << "forked with " << (expected ? "a heap reader" : "a slot shader");
+                        }
+                    });
 }
 
 // Bucket replay must isolate both the material UBO and the model-instance

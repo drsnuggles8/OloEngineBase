@@ -8435,6 +8435,10 @@ namespace OloEngine
             // Everything the body records now resolves to `item`.
             const ScopedVulkanWorkerContext scope(&item);
             const ScopedFrontendRecordingContext frontendScope(item.Frontend);
+            // An item starts with the shader bound at the fork, so its thread needs that
+            // shader's material selection too: a body that binds nothing would otherwise
+            // write no texture offsets, or keep what this thread's last item left.
+            Shader::SetBoundProgramMaterialOffsets(item.CurrentShader != nullptr && item.CurrentShader->ReadsMaterialOffsets());
             try
             {
                 body(item.ItemIndex);
