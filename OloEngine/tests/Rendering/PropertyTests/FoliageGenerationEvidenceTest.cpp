@@ -37,6 +37,7 @@
 
 #include "RendererAttachedTest.h"
 #include "RenderPropertyTest.h"
+#include "TestRenderBackend.h"
 
 #include "OloEngine/Renderer/Camera/EditorCamera.h"
 #include "OloEngine/Renderer/Framebuffer.h"
@@ -313,7 +314,7 @@ namespace OloEngine::Tests
             std::vector<u8> pixels;
             ReadbackRgba8(fb->GetColorAttachmentHandle(0), kWidth, kHeight, pixels);
             if (GoldenRebaseRequested())
-                WritePng("GroundCoverView_" + std::to_string(quarter) + ".png", pixels);
+                WritePng(TestRenderBackend::EvidenceName("GroundCoverView") + std::to_string(quarter) + ".png", pixels);
             // The plants are red and the ground is green. Both halves of the picture need some.
             std::array<int, 2> plantPixels{};
             for (sizet i = 0; i + 3 < pixels.size(); i += 4)
