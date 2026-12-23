@@ -4913,6 +4913,11 @@ namespace OloEngine
         bool m_MaterialNeedsRebuild = true;
         OLO_SERIALIZE(Skip)
         bool m_AutoSplatNeedsRebuild = true; // Regenerate the auto-material splatmap on next tick
+        // The part of kept weights that was written for heights this terrain does
+        // not have (a grade of the world they come from). The layer rules write
+        // only that part again once the height field is built.
+        OLO_SERIALIZE(Skip)
+        std::optional<glm::uvec4> m_AutoSplatRefreshRegion;
 
         // Runtime token of the static Jolt height-field collision body (0 = none).
         // Set by Scene physics start, cleared on stop. NOT serialized, NOT copied.
@@ -4942,6 +4947,7 @@ namespace OloEngine
                 // Undoing a field the layer rules do not read keeps the paint over them.
                 const bool keepPaint = m_Material && m_Material == other.m_Material && m_Material->IsHandPainted() &&
                                        !m_AutoSplatNeedsRebuild && GeneratesSameSplatmap(other);
+                m_AutoSplatRefreshRegion = keepPaint ? RegionOfReplacedHeights() : std::nullopt;
                 m_HeightmapPath = other.m_HeightmapPath;
                 m_WorldSizeX = other.m_WorldSizeX;
                 m_WorldSizeZ = other.m_WorldSizeZ;
@@ -5090,6 +5096,13 @@ namespace OloEngine
                    m_ProceduralErosionIterations == other.m_ProceduralErosionIterations && m_HeightShaping == other.m_HeightShaping;
         }
 
+        // Where the weights belong to heights that a terrain built from the same
+        // source does not have.
+        [[nodiscard]] std::optional<glm::uvec4> RegionOfReplacedHeights() const
+        {
+            return UniteHeightRegions(m_AutoSplatRefreshRegion, m_TerrainData ? m_TerrainData->GetReplacedRegion() : std::nullopt);
+        }
+
         // Take the material of `source`, which is this terrain in another world:
         // the edit scene that Play copies, or the scene a save is loaded over.
         // The layers and their texture arrays are shared, like an asset. Where
@@ -5097,12 +5110,14 @@ namespace OloEngine
         // own, so generating them cannot overwrite what the other world has
         // painted (#2193). Paint over the same ground comes along, and the first
         // height build then leaves it alone (see m_ChunkManager in
-        // Scene::ProcessScene3DSharedLogic).
+        // Scene::ProcessScene3DSharedLogic), except where `source` was graded:
+        // this terrain has the ungraded heights.
         void TakeMaterialOf(const TerrainComponent& source)
         {
             m_Material = source.m_Material;
             m_MaterialNeedsRebuild = source.m_MaterialNeedsRebuild;
             m_AutoSplatNeedsRebuild = true;
+            m_AutoSplatRefreshRegion.reset();
             const bool rulesWriteWeights = m_AutoMaterial && !m_StreamingEnabled && !m_LayerRules.IsEmpty() &&
                                            m_Material && m_Material->GetLayerCount() > 0;
             if (!rulesWriteWeights)
@@ -5110,6 +5125,8 @@ namespace OloEngine
             const bool keepPaint = m_Material->IsHandPainted() && !source.m_AutoSplatNeedsRebuild && GeneratesSameSplatmap(source);
             m_Material = m_Material->CopyWithOwnSplatmaps(keepPaint);
             m_AutoSplatNeedsRebuild = !keepPaint;
+            if (keepPaint)
+                m_AutoSplatRefreshRegion = source.RegionOfReplacedHeights();
         }
 
         // Bound the scalars that size allocations, divide, or place the voxel

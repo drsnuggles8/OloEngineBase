@@ -15688,12 +15688,14 @@ namespace OloEngine
                     if (terrain.m_ChunkManager && terrain.m_TerrainData)
                     {
                         const glm::vec2 extent{ terrain.m_WorldSizeX, terrain.m_WorldSizeZ };
-                        const auto edited = terrain.m_ChunkManager->RefreshEditedChunks(*terrain.m_TerrainData, extent, terrain.m_HeightScale);
+                        const auto edited = UniteHeightRegions(terrain.m_ChunkManager->RefreshEditedChunks(*terrain.m_TerrainData, extent, terrain.m_HeightScale),
+                                                               terrain.m_AutoSplatRefreshRegion);
                         if (edited && terrain.m_AutoMaterial && !terrain.m_AutoSplatNeedsRebuild && terrain.m_Material &&
                             terrain.m_Material->IsBuilt() && !terrain.m_LayerRules.IsEmpty())
                         {
                             TerrainGenerator::RefreshSplatmapRegion(*terrain.m_Material, *terrain.m_TerrainData, terrain.m_LayerRules,
                                                                     glm::vec3(extent, terrain.m_HeightScale), *edited);
+                            terrain.m_AutoSplatRefreshRegion.reset();
                         }
                     }
 
@@ -15711,6 +15713,7 @@ namespace OloEngine
                             terrain.m_SplatmapGenResolution,
                             terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale);
                         terrain.m_AutoSplatNeedsRebuild = false;
+                        terrain.m_AutoSplatRefreshRegion.reset();
                         if (terrain.m_Streamer && terrain.m_TerrainData->GetRecipe())
                             terrain.m_Streamer->SetMaterial(nullptr);
                         // The splatmap is a density MASK for foliage placement

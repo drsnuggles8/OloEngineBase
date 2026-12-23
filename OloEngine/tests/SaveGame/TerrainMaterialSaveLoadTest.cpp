@@ -13,10 +13,13 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
+#include "OloEngine/Terrain/TerrainData.h"
 #include "OloEngine/Terrain/TerrainMaterial.h"
 
 #include <gtest/gtest.h>
 
+#include <array>
+#include <optional>
 #include <vector>
 
 namespace OloEngine::Tests
@@ -47,6 +50,21 @@ namespace OloEngine::Tests
             terrain.m_AutoSplatNeedsRebuild = false;
             terrain.m_Material->SetHandPainted(true);
             return terrain;
+        }
+
+        // Changes the ground in two places, as a grade in Play does. Returns the
+        // region that holds both.
+        std::optional<glm::uvec4> Grade(TerrainComponent& terrain)
+        {
+            TArray<f32> heights;
+            heights.Init(0.5f, 16 * 16);
+            terrain.m_TerrainData = TerrainData::FromCPUHeights(16, std::move(heights));
+            const std::array<f32, 4> dug{ 0.1f, 0.1f, 0.1f, 0.1f };
+            const std::array<f32, 1> peak{ 1.0f };
+            EXPECT_FALSE(terrain.m_TerrainData->GetReplacedRegion());
+            EXPECT_TRUE(terrain.m_TerrainData->ReplaceRegion(2, 3, 2, 2, dug));
+            EXPECT_TRUE(terrain.m_TerrainData->ReplaceRegion(8, 9, 1, 1, peak));
+            return glm::uvec4(2, 3, 9, 10);
         }
     } // namespace
 
@@ -135,6 +153,28 @@ namespace OloEngine::Tests
         EXPECT_TRUE(terrain.m_NeedsRebuild) << "the ground itself is built again";
     }
 
+    // The rules write the weights of a graded part again. The checkpoint brings the
+    // ungraded ground back, and those weights do not fit it (#2193).
+    TEST(TerrainMaterialSaveLoad, ALoadOverGradedGroundKeepsThePaintAndMarksTheGradedPart)
+    {
+        auto scene = Scene::Create();
+        auto& played = AddPaintedAutoGround(*scene);
+        const std::vector<u8> save = SaveGameSerializer::CaptureSceneState(*scene);
+        const auto graded = Grade(played);
+
+        // The second load comes before the ground of the first is built.
+        for (int load = 0; load < 2; ++load)
+        {
+            SCOPED_TRACE(load);
+            ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*scene, save));
+            const auto& terrain = scene->TryGetEntityWithUUID(UUID(kGround))->GetComponent<TerrainComponent>();
+            EXPECT_FALSE(terrain.m_TerrainData) << "the ground is not built from its source again";
+            EXPECT_TRUE(terrain.m_Material->IsHandPainted());
+            EXPECT_FALSE(terrain.m_AutoSplatNeedsRebuild);
+            EXPECT_TRUE(terrain.m_AutoSplatRefreshRegion == graded) << "the graded part keeps the weights of the later grade";
+        }
+    }
+
     // Play copies the scene before any quick load: its rules must not reach the
     // edit scene's weights either.
     TEST(TerrainMaterialSaveLoad, ThePlayCopyOfAPaintedAutoTerrainHasItsOwnWeights)
@@ -166,8 +206,18 @@ namespace OloEngine::Tests
         terrain = snapshot;
         EXPECT_FALSE(terrain.m_AutoSplatNeedsRebuild) << "undoing an unrelated field paints the rules over the strokes";
 
+        EXPECT_FALSE(terrain.m_AutoSplatRefreshRegion);
+
+        // An undo builds the ground from its source, so a grade is gone too.
+        const auto graded = Grade(terrain);
+        terrain.m_MorphRegion = 0.5f;
+        terrain = snapshot;
+        EXPECT_FALSE(terrain.m_AutoSplatNeedsRebuild);
+        EXPECT_TRUE(terrain.m_AutoSplatRefreshRegion == graded);
+
         terrain.m_HeightScale *= 2.0f;
         terrain = snapshot;
         EXPECT_TRUE(terrain.m_AutoSplatNeedsRebuild);
+        EXPECT_FALSE(terrain.m_AutoSplatRefreshRegion);
     }
 } // namespace OloEngine::Tests

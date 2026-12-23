@@ -191,6 +191,7 @@ namespace OloEngine
             UploadRegionToGPU(x, z, width, depth);
         else
             ++m_HeightRevision;
+        m_ReplacedRegion = UniteHeightRegions(m_ReplacedRegion, glm::uvec4(x, z, x + width, z + depth));
         return true;
     }
 
@@ -284,6 +285,7 @@ namespace OloEngine
         if (!data)
             return false;
 
+        m_ReplacedRegion.reset();
         m_Resolution = data->m_Resolution;
         m_Heights = std::move(data->m_Heights);
         m_Recipe = std::move(data->m_Recipe);
@@ -299,6 +301,7 @@ namespace OloEngine
 
         m_Recipe.reset();
         (void)SetForestClearings({});
+        m_ReplacedRegion.reset();
         m_Resolution = resolution;
         m_Heights.Init(defaultHeight, static_cast<sizet>(resolution) * resolution);
         UploadToGPU();
@@ -312,6 +315,7 @@ namespace OloEngine
 
         m_Recipe.reset();
         (void)SetForestClearings({});
+        m_ReplacedRegion.reset();
         m_Resolution = resolution;
         sizet totalPixels = static_cast<sizet>(resolution) * resolution;
         m_Heights.SetNum(totalPixels, EAllowShrinking::No);
@@ -373,6 +377,7 @@ namespace OloEngine
             return;
         }
 
+        m_ReplacedRegion.reset();
         m_Resolution = resolution;
         m_Heights = std::move(heights);
         UploadToGPU();

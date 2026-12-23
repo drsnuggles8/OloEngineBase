@@ -48,6 +48,7 @@
 #include <gtest/gtest.h>
 #include <stb_image/stb_image_write.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdlib>
@@ -341,6 +342,51 @@ namespace OloEngine::Tests
         ASSERT_TRUE(terrainOf(*play).m_ChunkManager) << "the copy was never built";
         EXPECT_TRUE(weightsOf(terrainOf(*play).m_Material) == painted) << "Play dropped the unsaved paint";
         EXPECT_TRUE(weightsOf(edited) == painted) << "Play painted over the edit scene's material";
+
+        // A grade in Play, under the paint, then the checkpoint from before it.
+        // The graded part gets the rules' weights for the ground as it was, and
+        // the paint around it stays.
+        constexpr u32 kGradedFrom = 92; // of 192 height samples
+        constexpr u32 kGradedSize = 8;
+        const std::vector<f32> plateau(kGradedSize * kGradedSize, 0.0f);
+        RunInFrame([&]()
+                   { ASSERT_TRUE(play->EditTerrainHeights(*play->TryGetEntityWithUUID(ground), kGradedFrom, kGradedFrom, kGradedSize, kGradedSize, plateau)); });
+        RunEditorFramesOn(*play, camera, 2);
+        const TArray<u8> graded = weightsOf(terrainOf(*play).m_Material);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*play, save));
+        RunEditorFramesOn(*play, camera, 2);
+        const TArray<u8> restored = weightsOf(terrainOf(*play).m_Material);
+        ASSERT_EQ(restored.Num(), painted.Num());
+        // The refreshed part reaches a few texels past the grade; those next to
+        // its edge are left out of both counts.
+        const u32 resolution = terrainOf(*play).m_Material->GetSplatmapResolution();
+        const auto texelOf = [resolution](u32 sample)
+        { return sample * (resolution - 1) / 191u; };
+        const auto isWithin = [&texelOf](u32 texel, u32 margin)
+        { return texel >= texelOf(kGradedFrom - margin) && texel <= texelOf(kGradedFrom + kGradedSize + margin); };
+        u32 regraded = 0;
+        u32 stale = 0;
+        u32 lostPaint = 0;
+        for (u32 z = 0; z < resolution; ++z)
+        {
+            for (u32 x = 0; x < resolution; ++x)
+            {
+                const auto same = [at = (z * resolution + x) * 4](const TArray<u8>& a, const TArray<u8>& b)
+                { return std::equal(a.GetData() + at, a.GetData() + at + 4, b.GetData() + at); };
+                if (isWithin(x, 0) && isWithin(z, 0))
+                {
+                    regraded += !same(graded, generated);
+                    stale += !same(restored, generated);
+                }
+                else if (!isWithin(x, 4) || !isWithin(z, 4))
+                {
+                    lostPaint += !same(restored, painted);
+                }
+            }
+        }
+        ASSERT_GT(regraded, 0u) << "the grade did not change the weights";
+        EXPECT_EQ(stale, 0u) << "the restored ground has the weights of the later grade";
+        EXPECT_EQ(lostPaint, 0u) << "the load dropped paint beside the grade";
 
         // A checkpoint of the same ground.
         ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(GetScene(), save));
