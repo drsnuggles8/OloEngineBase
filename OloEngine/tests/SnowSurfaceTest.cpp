@@ -81,7 +81,16 @@ TEST(SnowSurfaceMap, RefusesAFrameThatHasNoArea)
     EXPECT_FALSE(map->Configure(4, 4, {}, { 1, 0 }, { 2, 0 }));
     EXPECT_FALSE(map->Configure(4, 4, { nan, 0 }, { 1, 0 }, { 0, 1 }));
     EXPECT_FALSE(map->SetTarget({}));
+    // 65536 squared is 0 in 32 bits: a map that claims cells it does not have.
+    EXPECT_FALSE(map->Configure(65536, 65536, {}, { 1, 0 }, { 0, 1 }));
+    EXPECT_FALSE(map->Configure(Map::kMaxSide + 1, 4, {}, { 1, 0 }, { 0, 1 }));
     ASSERT_TRUE(map->Configure(4, 4, {}, { 1, 0 }, { 0, 1 }));
+    Map::Run run;
+    run.Points = { { 0.0f, 0.5f }, { 1.0f, 0.5f } };
+    run.HalfWidths = { 0.2f, 0.2f };
+    map->SetRuns({ &run, 1 }, 65536);
+    EXPECT_EQ(map->GetRunColumns(), 0u);
+    EXPECT_LT(map->SampleRun({ 0.5f, 0.5f }).Edge, 0.0f);
     const std::array<Map::Cell, 3> wrong{};
     EXPECT_FALSE(map->SetTarget(wrong));
 }

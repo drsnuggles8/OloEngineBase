@@ -80,7 +80,7 @@ namespace OloEngine
     {
         const f32 determinant = edgeU.x * edgeV.y - edgeU.y * edgeV.x;
         const bool finite = std::isfinite(origin.x) && std::isfinite(origin.y) && std::isfinite(determinant);
-        if (columns == 0 || rows == 0 || !finite || std::abs(determinant) < 1e-6f)
+        if (columns == 0 || rows == 0 || columns > kMaxSide || rows > kMaxSide || !finite || std::abs(determinant) < 1e-6f)
             return false;
         // The inverse of [edgeU edgeV], applied to (point - origin).
         const glm::vec2 rowU = glm::vec2(edgeV.y, -edgeV.x) / determinant;
@@ -165,6 +165,11 @@ namespace OloEngine
         const f32 height = glm::length(m_EdgeV);
         if (runs.empty() || resolution == 0 || m_Columns == 0)
             return;
+        if (resolution > kMaxSide)
+        {
+            OLO_CORE_ERROR("SnowSurfaceMap: a run map of {} texels is over the limit of {}; no run is drawn", resolution, kMaxSide);
+            return;
+        }
         const f32 longer = std::max(width, height);
         m_RunColumns = std::max(1u, static_cast<u32>(std::lround(static_cast<f32>(resolution) * width / longer)));
         m_RunRows = std::max(1u, static_cast<u32>(std::lround(static_cast<f32>(resolution) * height / longer)));

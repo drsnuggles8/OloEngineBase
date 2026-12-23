@@ -32,6 +32,12 @@ namespace OloEngine
         // snow, where the edge is, has millimetre steps.
         static constexpr f32 kMaxDepthMetres = 4.0f;
         static constexpr u32 kDefaultRunResolution = 2048;
+        // Cells or run texels along one side. The state texture is two cells wide per
+        // column, and 16384 texels is the widest texture every target class has.
+        static constexpr u32 kMaxSide = 8192;
+        // Cells past the map's edge over which its snow gives way to SetOutside's.
+        // GLSL twin: OLO_SNOW_OUTSIDE_BLEND_CELLS.
+        static constexpr f32 kOutsideBlendCells = 3.0f;
 
         // Everything but the depth is a share of the surface in [0, 1].
         struct State
@@ -87,7 +93,8 @@ namespace OloEngine
         // TransformComponent holds, so a floating-origin rebase calls Configure
         // again. `origin` and the two edges span the map: uv
         // (0, 0) is at `origin`, (1, 0) at origin + edgeU, (0, 1) at origin + edgeV.
-        // False, changing nothing, for an empty grid or a degenerate or non-finite frame.
+        // False, changing nothing, for an empty grid, one with a side over kMaxSide, or a
+        // degenerate or non-finite frame.
         [[nodiscard]] bool Configure(u32 columns, u32 rows, glm::vec2 origin, glm::vec2 edgeU, glm::vec2 edgeV);
 
         // The state the picture should reach, one cell per grid cell, row-major.
@@ -110,7 +117,8 @@ namespace OloEngine
             return m_Settled;
         }
 
-        // Replace the runs. `resolution` texels span the map's longer side.
+        // Replace the runs. `resolution` texels span the map's longer side, kMaxSide at most;
+        // a larger one is an error and leaves the map without runs.
         void SetRuns(std::span<const Run> runs, u32 resolution = kDefaultRunResolution);
 
         // Ground outside the map, a horizon say: snow depth by world height, eight samples evenly spaced from lowestY to highestY, and the
