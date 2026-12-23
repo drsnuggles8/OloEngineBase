@@ -335,9 +335,13 @@ namespace OloEngine::Tests
                 f32 Fov = kStrategyFovDegrees;
                 glm::vec3 Target{};
             };
+            // A plant's stems are thinner than any part of a building: 0.1 % of the frame proves they draw.
+            const sizet turntablePixels = kWidth * kHeight / (part.Kind == "GroundCover" ? 1000 : 250);
+            // Plants are modelled one unit tall and a foliage layer scales them: at that size they are specks from afar.
+            const bool unitHeight = part.Kind == "GroundCover" || (part.Kind == "Tree" && hi.y - lo.y < 1.1f);
             std::vector<Pose> poses;
             for (int k = 0; k < 4; ++k)
-                poses.push_back({ "Turntable" + std::to_string(k), closeDistance, 18.0f, 35.0f + 90.0f * static_cast<f32>(k), kWidth * kHeight / 250, kTurntableFovDegrees, centre });
+                poses.push_back({ "Turntable" + std::to_string(k), closeDistance, 18.0f, 35.0f + 90.0f * static_cast<f32>(k), turntablePixels, kTurntableFovDegrees, centre });
             const std::vector<CloseUp> closeUps = LoadCloseUps(specFile, mesh.filename().string());
             for (sizet k = 0; k < closeUps.size(); ++k)
             {
@@ -356,8 +360,7 @@ namespace OloEngine::Tests
             {
                 const f32 pixelsPerMetre = static_cast<f32>(kHeight) / (2.0f * distance * std::tan(glm::radians(kStrategyFovDegrees * 0.5f)));
                 const f32 extent = std::max({ hi.x - lo.x, hi.y - lo.y, hi.z - lo.z }) * pixelsPerMetre;
-                // Ground cover is modelled one unit tall and drawn at a hand's height, close to the camera.
-                return extent < 8.0f || part.Kind == "GroundCover" ? sizet{ 0 } : static_cast<sizet>(std::max(1.0f, 0.005f * extent * extent));
+                return extent < 8.0f || unitHeight ? sizet{ 0 } : static_cast<sizet>(std::max(1.0f, 0.005f * extent * extent));
             };
             poses.push_back({ "Station50m", 50.0f, kStrategyPitchDegrees, 20.0f, strategyPixels(50.0f), kStrategyFovDegrees, centre });
             poses.push_back({ "Slope250m", 250.0f, kStrategyPitchDegrees, 20.0f, strategyPixels(250.0f), kStrategyFovDegrees, centre });
