@@ -19,7 +19,7 @@ AssetSpec:
         Not there yet: >-
           No period photograph has a licence that lets it be kept here; the README links the ones it follows. The pressure gauge and the chain are reasoned. The plume is an effect the game has to add.
         Made in: >-
-          part of the machines' session, about 40 minutes for 9 parts with their kit.
+          part of the machines' session, and about 25 minutes more on 2026-12-23 for hoses, valves and ice.
     - Mesh: SnowGunIced.gltf
       Kind: AnchoredProp
       Size: [1.74, 1.23, 3.43]
@@ -29,8 +29,8 @@ AssetSpec:
         - [0.75, 1.15, -0.85, 0.04, 0.85, -0.15, 42]
       Notes:
         Good: >-
-          After a night's work: collars of ice on nozzle and legs, icicles on the chain, hoses half drifted over.
+          After a night's work: a collar of ice on the nozzle, a rough sleeve down each leg that is torn open in places, icicles on the chain, hoses half drifted over.
         Not there yet: >-
           Ice is a plain glossy material without transparency.
         Made in: >-
-          part of the machines' session, about 40 minutes for 9 parts with their kit.
+          part of the machines' session, and about 25 minutes more on 2026-12-23 for hoses, valves and ice.

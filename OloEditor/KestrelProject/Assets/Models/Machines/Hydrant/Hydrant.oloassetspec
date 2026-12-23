@@ -14,11 +14,11 @@ AssetSpec:
         - [-0.7, 1.5, -1.2, 0, 1.15, -0.15, 44]
       Notes:
         Good: >-
-          Water and air standpipes with gate valves, caps on chains, a gauge, a numbered enamel plate on a post that stays visible over a metre of snow, and a spare hose on its hook.
+          Water and air standpipes with bolted flanges, gate valves with cast handwheels, brass caps on chains, a gauge, a numbered enamel plate on a post that stays visible over a metre of snow, and a coil of spare hose hanging long by its own weight.
         Not there yet: >-
           Reasoned from how such a line has to work; no photograph of one from the early 1960s was found. Every hydrant is number H 4.
         Made in: >-
-          part of the machines' session, about 40 minutes for 9 parts with their kit.
+          part of the machines' session, and about 25 minutes more on 2026-12-23 for hoses, valves and ice.
     - Mesh: HydrantSnow.gltf
       Kind: AnchoredProp
       Size: [1.61, 2.03, 1.51]
@@ -40,11 +40,11 @@ AssetSpec:
         - [1.1, 0.8, 1.2, 0.05, 0.05, 0, 44]
       Notes:
         Good: >-
-          Two hoses in loose curves that begin and end straight, so runs join each other.
+          Two hoses in long, slightly swaying curves, as a cold hose lies; they begin and end straight, so runs join each other.
         Not there yet: >-
           Lies flat: on uneven snow the game has to bend it or keep it short.
         Made in: >-
-          part of the machines' session, about 40 minutes for 9 parts with their kit.
+          part of the machines' session, and about 25 minutes more on 2026-12-23 for hoses, valves and ice.
     - Mesh: HoseRunSnow.gltf
       Kind: Hose
       Size: [1.49, 0.09, 4.03]
