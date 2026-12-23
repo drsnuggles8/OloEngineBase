@@ -235,7 +235,8 @@ the instant, so a pause, any speed, a stop and a loaded save show the same pictu
 record are remembered from the last frames: which of two riders sat on which side, once the lift has handed them back,
 and whether the front of the queue already missed a seat. The second follows from the loading credit and the riders on
 the line nearly always; only on a line of a few carriers can it be open, and then a loaded save may show that one guest
-in the queue instead of by the mark until its carrier comes. The simulation decides who boards which carrier and when; `LiftBoarding::Forecast` runs its loading rule over the queue it
+in the queue instead of by the mark until its carrier comes. It may also show two who have just got off together with their
+sides swapped. The simulation decides who boards which carrier and when; `LiftBoarding::Forecast` runs its loading rule over the queue it
 has now, a few seconds ahead, and everything below is timed backwards from the carrier each guest really gets.
 
 | step | drawn as |

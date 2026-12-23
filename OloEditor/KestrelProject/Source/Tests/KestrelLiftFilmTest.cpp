@@ -166,18 +166,21 @@ namespace Kestrel::Tests
             const auto built = LiftTool::FindBuilt(*scene, record);
             ASSERT_TRUE(built);
             {
-                const auto cm = [](f32 metres)
-                { return static_cast<i32>(std::lround(100.0f * metres)); };
+                const auto point = [](glm::vec2 at)
+                { return PisteNetwork::Point{ static_cast<i32>(std::lround(100.0f * at.x)), static_cast<i32>(std::lround(100.0f * at.y)) }; };
+                // It has to leave each station away from the lift's own line: square to it, and a little outwards.
+                const glm::vec2 up = glm::normalize(kLiftTop - kLiftBottom);
+                const glm::vec2 aside = kPisteAside * glm::vec2(-up.y, up.x);
                 PisteNetwork::TrailCommand piste;
                 piste.Work = ContentRef::FromId("kestrel.work.trail");
                 piste.Advertised = ContentRef::FromId("kestrel.piste_rule.eu_blue");
                 piste.From = built->Top;
                 piste.To = built->Bottom;
                 piste.Count = 4;
-                piste.Points[0] = { cm(kLiftTop.x), cm(kLiftTop.y) };
-                piste.Points[1] = { cm(kLiftTop.x + kPisteAside), cm(kLiftTop.y) };
-                piste.Points[2] = { cm(kLiftTop.x + kPisteAside), cm(kLiftBottom.y) };
-                piste.Points[3] = { cm(kLiftBottom.x), cm(kLiftBottom.y) };
+                piste.Points[0] = point(kLiftTop);
+                piste.Points[1] = point(kLiftTop + aside + 2.0f * up);
+                piste.Points[2] = point(kLiftBottom + aside - 2.0f * up);
+                piste.Points[3] = point(kLiftBottom);
                 std::fill_n(piste.WidthsCm.begin(), piste.Count, 1'200u);
                 std::ranges::copy(std::string_view("Film piste"), piste.Name.begin());
                 const auto priced = C::GetTrailPreview(*scene, piste);
@@ -279,6 +282,7 @@ namespace Kestrel::Tests
             // Resumed without a command: applying one updates the scene, which now renders, outside a frame.
             clock.Pacing.Speed = Clock::kWatchSpeed;
             ASSERT_TRUE(Clock::IsWatching(clock));
+            ASSERT_NO_FATAL_FAILURE(CheckLiftModels(*scene, *GuestCrowd::LiftFrame(*scene)));
             const f64 first = GuestCrowd::PresentationSeconds(*scene);
             std::set<u64> before, boarded, off;
             for (u32 i = 0; i < kFrames; ++i)

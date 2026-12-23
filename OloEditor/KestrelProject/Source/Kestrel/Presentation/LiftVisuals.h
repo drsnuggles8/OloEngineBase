@@ -21,6 +21,9 @@ namespace Kestrel::LiftVisuals
     // How far ahead of its own time a queue's departures are worked out.
     inline constexpr f64 kForecastSeconds = 5.0;
 
+    // A seat is asked for until its rider has set off from the top station.
+    inline constexpr u64 kSeatKnownSeconds = 300;
+
     // One sample per displayed world frame. All positions here are absolute,
     // including the attachment shared by the carrier and its occupants.
     struct RiderPose
@@ -45,7 +48,7 @@ namespace Kestrel::LiftVisuals
         i32 Down = 0;
         OloEngine::TArray<f32> Heights;
 
-        // Carried on along the last cell outside it.
+        // Outside it, the height at its edge.
         [[nodiscard]] f32 At(glm::vec2 local) const;
     };
 
@@ -114,6 +117,7 @@ namespace Kestrel::LiftVisuals
         std::array<Station, 2> Stations;     // valley, top
         f32 Yaw = 0.0f;                      // the line's heading
         u64 GroundRevision = ~0ull;          // the construction site's when Stations were read
+        f32 GroundBehind = 0.0f;             // metres behind the valley station they were read
         LiftBoarding::Valley Bottom;
         LiftBoarding::Summit Top;
         // Whether the camera is near enough to a station to see how people move there.

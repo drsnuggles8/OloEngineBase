@@ -263,6 +263,7 @@ namespace Kestrel::Tests
             LiftVisuals::World lifts;
             LiftVisuals::Present(*scene, lifts, shown, true);
             ASSERT_EQ(lifts.Lines.size(), 2u);
+            ASSERT_NO_FATAL_FAILURE(CheckLiftModels(*scene, lifts));
             for (const auto& [record, cable] : lifts.Lines)
             {
                 for (const auto& station : cable.Stations)

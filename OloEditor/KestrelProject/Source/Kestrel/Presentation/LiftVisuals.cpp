@@ -91,8 +91,6 @@ namespace Kestrel::LiftVisuals
         constexpr f32 kWheelHalfDepth = 0.21f;
         // The camera sees how people move at a station from here.
         constexpr f32 kNearMetres = 400.0f;
-        // A seat is asked for until its rider has set off from the top station.
-        constexpr f64 kSeatKnownSeconds = 300.0;
         // How far the tow's handle hangs below the rope (BuildTowHandleMesh).
         constexpr f64 kTowHandleDrop = 0.40;
         // A T-bar let go of is wound in again within this distance.
@@ -151,27 +149,44 @@ namespace Kestrel::LiftVisuals
                 f64 At;
                 f64 Ground;
             };
-            TArray<Reading> readings; // under the two spans the level pieces lower
+            // Under both ropes, on the two spans the level pieces lower, and right at the
+            // guide wheels, where that is most. The engineering reads the ground under the
+            // middle of the line; across a slope one rope runs lower than that.
+            TArray<Reading> readings;
             (void)Construction::WithGroundHeights(scene, *site, Construction::TerrainRead::Preview,
                                                   [&](const auto& ground, const auto&, const auto&)
                                                   {
-                constexpr f64 step = 0.5;
+                const auto direction = layout.Direction();
+                const auto across = glm::dvec2(direction.y, -direction.x) * (0.5 * line.Gauge);
+                const auto read = [&](f64 at)
+                {
+                    for (const f64 side : { 1.0, -1.0 })
+                    {
+                        if (const auto height = ground(glm::vec2(layout.PointAt(at) + side * across)))
+                            readings.Add({ at, *height });
+                    }
+                };
+                constexpr f64 step = 0.25;
                 const f64 first = layout.Supports[1].Distance;
                 const f64 last = layout.Supports[layout.Supports.Num() - 2].Distance;
+                read(level[0]);
+                read(layout.Horizontal - level[1]);
                 for (i32 i = 1; i * step < layout.Horizontal; ++i)
                 {
-                    const f64 at = i * step;
-                    if (at >= first && at <= last)
-                        continue;
-                    if (const auto height = ground(glm::vec2(layout.PointAt(at))))
-                        readings.Add({ at, *height });
+                    if (i * step < first || i * step > last)
+                        read(i * step);
                 } });
             const auto clearance = [&](const Reading& reading)
             { return LiftLine::RopeHeightAt(hung, geometry, reading.At, true) - reading.Ground; };
+            // Too low, and lower than the rope that was checked: that one is no help elsewhere.
+            const auto lowered = [&](const Reading& reading)
+            {
+                return clearance(reading) < hangs - 1.0e-3 &&
+                       LiftLine::RopeHeightAt(hung, geometry, reading.At, true) < LiftLine::RopeHeightAt(layout, geometry, reading.At, true) - 1.0e-6;
+            };
             for (i32 round = 0; round < 2; ++round)
             {
-                const auto low = std::ranges::find_if(readings, [&](const Reading& reading)
-                                                      { return clearance(reading) < hangs - 1.0e-3; });
+                const auto low = std::ranges::find_if(readings, lowered);
                 if (low == readings.end())
                     break;
                 // The nearer station's level piece is what lowers it, unless that is gone already.
@@ -1316,7 +1331,7 @@ namespace Kestrel::LiftVisuals
 
         // The snow at both stations and under the queue. Read again after every
         // construction edit: a run graded past a station moves it.
-        void ReadStationGround(const Scene& scene, const KestrelConstructionComponent& site, Line& line)
+        void ReadStationGround(const Scene& scene, const KestrelConstructionComponent& site, Line& line, f32 behind)
         {
             const auto read = [&](const Construction::GroundHeightQuery& ground)
             {
@@ -1326,12 +1341,13 @@ namespace Kestrel::LiftVisuals
                     auto& grid = station.Ground;
                     constexpr f32 reach = 18.0f;
                     grid.Step = 2.0f;
-                    grid.First = { -reach, end == 0 ? -128.0f : -reach };
+                    grid.First = { -reach, end == 0 ? -behind : -reach };
                     grid.Across = static_cast<i32>(2.0f * reach / grid.Step) + 1;
                     grid.Down = static_cast<i32>((reach - grid.First.y) / grid.Step) + 1;
                     grid.Heights.SetNum(grid.Across * grid.Down);
                     const f32 c = std::cos(line.Yaw), s = std::sin(line.Yaw);
-                    for (i32 row = 0; row < grid.Down; ++row)
+                    // From the station outwards: past the edge of the land it goes on level.
+                    for (i32 row = grid.Down; row-- > 0;)
                     {
                         for (i32 column = 0; column < grid.Across; ++column)
                         {
@@ -1339,7 +1355,7 @@ namespace Kestrel::LiftVisuals
                             const f32 z = grid.First.y + grid.Step * static_cast<f32>(row);
                             const glm::vec2 at(station.Origin.x + x * c + z * s, station.Origin.z - x * s + z * c);
                             const auto height = ground ? ground(at) : std::nullopt;
-                            grid.Heights[row * grid.Across + column] = height.value_or(station.Origin.y);
+                            grid.Heights[row * grid.Across + column] = height.value_or(row + 1 < grid.Down ? grid.Heights[(row + 1) * grid.Across + column] : station.Origin.y);
                         }
                     }
                 }
@@ -1396,7 +1412,7 @@ namespace Kestrel::LiftVisuals
         const glm::vec2 cell = (local - First) / Step;
         const i32 x = std::clamp(static_cast<i32>(std::floor(cell.x)), 0, Across - 2);
         const i32 z = std::clamp(static_cast<i32>(std::floor(cell.y)), 0, Down - 2);
-        const glm::vec2 f = cell - glm::vec2(static_cast<f32>(x), static_cast<f32>(z));
+        const glm::vec2 f = glm::clamp(cell - glm::vec2(static_cast<f32>(x), static_cast<f32>(z)), 0.0f, 1.0f);
         const f32* row = Heights.GetData() + z * Across + x;
         return glm::mix(glm::mix(row[0], row[1], f.x), glm::mix(row[Across], row[Across + 1], f.x), f.y);
     }
@@ -1423,7 +1439,7 @@ namespace Kestrel::LiftVisuals
         const auto* clock = Clock::Find(scene);
         const u64 tickSeconds = clock ? Clock::ConfigOf(*clock).TickSeconds : 60u;
         std::erase_if(world.Seats, [&](const auto& entry)
-                      { return entry.second.Delivery + kSeatKnownSeconds < displayed; });
+                      { return entry.second.Delivery + static_cast<f64>(kSeatKnownSeconds) < displayed; });
         std::unordered_map<u64, const Lifts::Lift*> operated;
         if (lifts)
         {
@@ -1500,10 +1516,21 @@ namespace Kestrel::LiftVisuals
                 line.Riding = lift ? lift->OnLine() : 0;
                 line.WaitSeconds = lift ? Lifts::QueueWaitSeconds(scene, *lift, line.Status.State) : 0;
                 Advance(line, lift, now, displayed, static_cast<f64>(record.TestReadyAt) - site->TestDurationSeconds, scene.GetWindSettings());
-                if (line.GroundRevision != site->Revision)
+                // As far behind the valley station as the queue reaches, in steps that double.
+                u32 coming = lift ? lift->QueueLength() : 0;
+                if (lift && world.Joining)
                 {
-                    ReadStationGround(scene, *site, line);
+                    if (const auto found = world.Joining->find(lift->Id); found != world.Joining->end())
+                        coming += static_cast<u32>(found->second.Num());
+                }
+                f32 behind = std::max(line.GroundBehind, 128.0f);
+                while (behind < LiftBoarding::QueueDistance(line.Bottom, static_cast<f32>(coming)) + 10.0f)
+                    behind *= 2.0f;
+                if (line.GroundRevision != site->Revision || behind > line.GroundBehind)
+                {
+                    ReadStationGround(scene, *site, line, behind);
                     line.GroundRevision = site->Revision;
+                    line.GroundBehind = behind;
                 }
                 line.Near = !eye || std::ranges::any_of(line.Stations, [&](const Station& station)
                                                         { return glm::distance(station.Origin, *eye) < kNearMetres; });

@@ -32,6 +32,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <map>
 #include <optional>
 #include <string>
 #include <utility>
@@ -372,10 +373,9 @@ namespace Kestrel::GuestCrowd
             const auto line = cableways.Lines.find(record);
             if (line == cableways.Lines.end())
                 return std::nullopt;
-            // Nobody saw a ride that ended before the game was loaded: then a side by its own number.
             const u32 seats = std::max(line->second.Machine.CarrierCapacity, 1u);
             const auto seat = cableways.Seats.find(guest);
-            const u32 index = seat != cableways.Seats.end() && seat->second.Lift == line->second.Lift ? seat->second.Index : static_cast<u32>(guest % seats);
+            const u32 index = seat != cableways.Seats.end() && seat->second.Lift == line->second.Lift ? seat->second.Index : 0u;
             const auto place = LiftBoarding::ClearPlace(line->second.Top, seats, index);
             return Stand{ line->second.Stations[1].PointAt(place, line->second.Yaw), line->second.Yaw + place.Yaw };
         }
@@ -952,6 +952,27 @@ namespace Kestrel::GuestCrowd
         return kBodyModels;
     }
 
+    void RecallSeats(const KestrelGuestsComponent& guests, u64 now, ProxyWorld& world)
+    {
+        std::map<std::pair<u64, u64>, u32> taken; // by lift and by the second it handed them back
+        auto& cableways = world.Cableways;
+        for (const auto& guest : guests.Present)
+        {
+            const u64 lift = guest.Recent[0];
+            if (lift == 0 || guest.Since + LiftVisuals::kSeatKnownSeconds < now || guest.Act == Guests::Activity::Resting || guest.Act == Guests::Activity::Departed)
+                continue;
+            const auto record = cableways.Records.find(lift);
+            const auto line = record == cableways.Records.end() ? cableways.Lines.end() : cableways.Lines.find(record->second);
+            if (line == cableways.Lines.end() || line->second.Machine.CarrierCapacity < 2)
+                continue;
+            const auto seat = cableways.Seats.find(guest.Id);
+            if (seat != cableways.Seats.end() && seat->second.Lift == lift)
+                continue;
+            const u32 index = taken[{ lift, guest.Since }]++ % line->second.Machine.CarrierCapacity;
+            cableways.Seats.insert_or_assign(guest.Id, LiftVisuals::World::Seat{ lift, index, static_cast<f64>(guest.Since) });
+        }
+    }
+
     void Refresh(const Scene& scene, ProxyWorld& world)
     {
         const auto* network = PisteNetwork::Find(scene);
@@ -1171,6 +1192,12 @@ namespace Kestrel::GuestCrowd
         }
         const auto* clock = Clock::Find(scene);
         world.TickSeconds = clock ? static_cast<f64>(Clock::ConfigOf(*clock).TickSeconds) : 0.0;
+        // Once a tick: that is when guests come off a lift's line.
+        if (const auto* guests = Guests::Find(scene); guests && clock && world.SeatsAt != clock->State.Now)
+        {
+            RecallSeats(*guests, clock->State.Now, world);
+            world.SeatsAt = clock->State.Now;
+        }
 
         world.Riders.Reset();
         if (lifts)

@@ -319,6 +319,22 @@ namespace Kestrel::Tests
                 EXPECT_NEAR(glm::distance(right, left), 0.56f, 0.03f);
                 const auto own = line.Stations[1].PointAt(LiftBoarding::ClearPlace(line.Top, 2, 1), line.Yaw);
                 EXPECT_LT(glm::distance(right, own), 0.05f) << "where the lift's way out left it";
+
+                // A save loaded at this moment: nobody saw them ride, and still they are two.
+                KestrelGuestsComponent guests;
+                for (const u64 serial : { 4u, 6u })
+                {
+                    guests.Present.Add(Skier(serial, 500, 7, 2));
+                    guests.Present.Last().Recent = { 9, 0 };
+                }
+                world.Cableways.Seats.clear();
+                GC::RecallSeats(guests, 1'000, world);
+                EXPECT_NEAR(glm::distance(start(4), start(6)), 0.56f, 0.03f);
+                // Seats somebody did see stay.
+                world.Cableways.Seats[Lifts::kGuestRiderBit | 4] = { 9, 1, 1'000.0 };
+                world.Cableways.Seats[Lifts::kGuestRiderBit | 6] = { 9, 0, 1'000.0 };
+                GC::RecallSeats(guests, 1'000, world);
+                EXPECT_LT(glm::distance(start(4), right), 1e-3f);
             }
         }
     }

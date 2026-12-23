@@ -164,7 +164,13 @@ namespace Kestrel::GuestCrowd
         u64 GroundKey = ~0ull;
         u64 ContentFingerprint = ~0ull;
         u64 LiftsKey = ~0ull;
+        u64 SeatsAt = ~0ull; // the tick RecallSeats last ran at
     };
+
+    // Gives everybody who came off a lift a moment ago a seat it had there, if nobody saw
+    // it ride: a loaded save, or a speed that skipped it. Who was handed back in one second
+    // shared a carrier, so they get one each; which side was whose is not recorded.
+    void RecallSeats(const KestrelGuestsComponent& guests, u64 now, ProxyWorld& world);
 
     // Rebuilds what changed. Reads only.
     void Refresh(const OloEngine::Scene& scene, ProxyWorld& world);

@@ -192,7 +192,7 @@ namespace Kestrel::Tests
             Lifts::Machine Machine;
             u32 Ride = 60;
             Lifts::Lift Lift;
-            u64 Now = 0;
+            u64 Now = 3'600;
             std::map<u64, Offer> Offers;
 
             void Tick()
@@ -269,7 +269,7 @@ namespace Kestrel::Tests
                     {
                         const auto before = LB::Forecast(drive.Lift, machine, valley, true, drive.Now, ride, static_cast<f64>(drive.Now), 1.0e4);
                         drive.Tick();
-                        join(static_cast<u32>(12.0f * LB::Unit(minute, 200 + day)), drive.Now - 25); // from the next tick on
+                        join(static_cast<u32>(12.0f * LB::Unit(minute, 200 + day)), drive.Now - (day % 3 ? 25 : 60)); // from the next tick on, also who came in this one's first second
                         if (drive.Lift.QueueLength() == 0)
                             continue;
                         const auto front = drive.Lift.Queue[static_cast<i32>(drive.Lift.QueueHead)];

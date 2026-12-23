@@ -133,6 +133,14 @@ namespace Kestrel::LiftBoarding
                 u32 Share = 0;     // of whoever is in front
                 bool Front = true; // which is the queue's front still
                 Miss Offer;
+                // Whether the front was in the queue when its first tick loaded: only the
+                // second that tick began in leaves it open.
+                enum class Came : u8
+                {
+                    Open,
+                    Before,
+                    After
+                } When = Came::Open;
                 i32 Left = 0;           // riders of this carrier yet to be seated
                 bool OnlyEmpty = false; // no seat of this carrier was offered so far
             };
@@ -140,7 +148,7 @@ namespace Kestrel::LiftBoarding
             const u64 interval = machine.IntervalMs;
             const u64 phase = lift.CarrierPhaseMs % machine.IntervalMs;
             TArray<State> states;
-            states.Add({ lift.LoadCredit, shareOf(front), true, {}, 0, false });
+            states.Add({ lift.LoadCredit, shareOf(front), true, {}, State::Came::Open, 0, false });
             i32 last = lift.Line.Num() - 1;
             u32 seen = 0;
             for (; seen < kCarriers; ++seen)
@@ -155,9 +163,11 @@ namespace Kestrel::LiftBoarding
                 i32 first = last;
                 while (first >= static_cast<i32>(lift.LineHead) && lift.Line[first].Since == arrives)
                     --first;
-                // A tick loads who was in the queue when it began.
+                // A tick loads who was in the queue when it began. A guest who joins in its
+                // first second comes after that, with the same Since.
                 const u64 begun = (age / (tickSeconds * 1'000) + 1) * tickSeconds;
-                const bool there = front.Since + begun <= now;
+                const bool surely = front.Since + begun < now;
+                const bool perhaps = front.Since + begun <= now;
                 const f64 pass = static_cast<f64>(now) - static_cast<f64>(age) * 0.001;
                 TArray<State> open(states);
                 for (State& state : open)
@@ -170,25 +180,29 @@ namespace Kestrel::LiftBoarding
                     TArray<State> earlier;
                     for (const State& state : open)
                     {
-                        if (state.Front && !there)
+                        if (state.Front && !surely && state.When != State::Came::Before && state.OnlyEmpty)
                         {
-                            if (state.OnlyEmpty)
-                                earlier.Add(state);
+                            State empty = state;
+                            empty.When = State::Came::After;
+                            earlier.Add(empty);
                         }
-                        else if (state.Credit >= state.Share)
+                        if ((!state.Front || (perhaps && state.When != State::Came::After)) && state.Credit >= state.Share)
                         {
                             State missed = state;
                             missed.Credit -= state.Share;
                             missed.OnlyEmpty = false;
                             if (state.Front)
+                            {
                                 missed.Offer = { pass, slot };
+                                missed.When = State::Came::Before;
+                            }
                             earlier.Add(missed);
                         }
                         if (state.Left > 0)
                         {
                             const u32 share = shareOf(lift.Line[first + state.Left]);
                             if (state.Credit < share)
-                                earlier.Add({ state.Credit + 100 - share, share, false, state.Offer, state.Left - 1, false });
+                                earlier.Add({ state.Credit + 100 - share, share, false, state.Offer, state.When, state.Left - 1, false });
                         }
                     }
                     open = std::move(earlier);
@@ -197,7 +211,7 @@ namespace Kestrel::LiftBoarding
                 for (const State& state : open)
                 {
                     const bool known = std::ranges::any_of(kept, [&](const State& other)
-                                                           { return state.Credit == other.Credit && state.Share == other.Share && state.Front == other.Front && state.Offer.Same(other.Offer); });
+                                                           { return state.Credit == other.Credit && state.Share == other.Share && state.Front == other.Front && state.When == other.When && state.Offer.Same(other.Offer); });
                     if (state.Left == 0 && !known)
                         kept.Add(state);
                 }

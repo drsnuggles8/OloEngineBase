@@ -201,7 +201,7 @@ over the tower sheaves and wrap around the station wheels, which lie level. From
 of it (1.35 to 2.7 m, `StationLevel`) both ropes run level, and only then climb to the first tower: a rope that left the wheel
 climbing would jump out of its groove. The clearance check above takes the span straight from the wheel, which is higher
 where the ground climbs. So where the level piece would bring a chair within 0.3 m of the snow (from about 28 % at a single
-chair's valley station), the rope leaves that wheel as it was checked, over the guide wheels, and the log says so. The shafts adjust to the stored heights.
+chair's valley station, less where the slope also runs across the line), the rope leaves that wheel as it was checked, over the guide wheels, and the log says so. The shafts adjust to the stored heights.
 The [1950s parts](../../Assets/Models/Lifts/README.md) set the gauge and grip pivots. The lift leaves
 the ground, ownership and existing rights unchanged.
 
