@@ -72,7 +72,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cstddef>
 #include <cstring>
 #include <filesystem>
@@ -86,6 +85,7 @@
 #include <span>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace Kestrel::Tests
@@ -1961,7 +1961,11 @@ namespace Kestrel::Tests
             for (auto [entity, terrain] : scene.GetAllEntitiesWith<TerrainComponent>().each())
             {
                 for (u32 i = 0; terrain.m_Material && i < terrain.m_Material->GetLayerCount(); ++i)
-                    names.push_back(terrain.m_Material->GetLayer(i).Name.ToStdString());
+                {
+                    const auto& layer = terrain.m_Material->GetLayer(i);
+                    names.push_back(std::format("{} {:.2f} {:.2f} {:.2f} {}", layer.Name.ToStdString(), layer.BaseColor.r, layer.BaseColor.g,
+                                                layer.BaseColor.b, layer.TilingScale));
+                }
             }
             return names;
         };
@@ -1972,7 +1976,7 @@ namespace Kestrel::Tests
         for (u32 frame = 0; frame < 60; ++frame)
             EditorFrame(*played, frame);
         ASSERT_NE(Snow::Find(*played), nullptr);
-        const std::vector<std::string> expected{ "Winter meadow", "Rock", "Snow" };
+        const std::vector<std::string> expected{ "Winter meadow 0.78 0.84 0.91 1200", "Rock 0.31 0.28 0.26 800", "Snow 0.88 0.91 0.96 1600" };
         ASSERT_EQ(layers(*played), expected);
         const auto save = SaveGameSerializer::CaptureSceneState(*played);
         ASSERT_FALSE(save.empty());
@@ -1994,9 +1998,16 @@ namespace Kestrel::Tests
         const auto written = [](const Ref<Scene>& scene)
         {
             // The dialogue window is made at run time, with new entity IDs in every world.
-            const auto isId = [](const std::string& line)
-            { return line.size() > 15 && std::all_of(line.end() - 15, line.end(), [](unsigned char c)
-                                                     { return std::isdigit(c) != 0; }); };
+            const auto isId = [](std::string_view line)
+            {
+                line.remove_prefix(std::min(line.find_first_not_of(' '), line.size()));
+                for (const std::string_view key : { "- Entity: ", "ParentHandle: ", "- " })
+                {
+                    if (line.starts_with(key))
+                        return line.find_first_not_of("0123456789", key.size()) == std::string_view::npos;
+                }
+                return false;
+            };
             std::istringstream file(SceneSerializer(scene).SerializeToYAML());
             std::multiset<std::string> lines;
             for (std::string line; std::getline(file, line);)
