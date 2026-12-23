@@ -170,6 +170,7 @@ jobs:
         uses: ./.github/actions/setup-linux-build
         with:
           cache-name: vulkan-off
+          wide-build: 'true'
 
       - name: Setup vcpkg
         id: vcpkg
@@ -268,8 +269,7 @@ jobs:
           key: ${{ steps.vcpkg.outputs.cache-key }}
           path: ${{ steps.vcpkg.outputs.cache-path }}
 
-      # Capped parallelism, per CLAUDE.md — a bare --parallel forwards the omission to the native
-      # tool and takes ITS default, which is wider, not narrower.
+      # The width is setup-linux-build's: 4 on a hosted runner, 2 on the box.
       #
       # No --config: single-config generator, so the build type came from CMAKE_BUILD_TYPE.
       #
@@ -277,7 +277,7 @@ jobs:
       # OloEngine into three static archives, and the OFF configuration changes what lands in
       # them — a link-order or missing-symbol regression can hit one consumer and not another.
       #
-      # 2 rather than 4 since 2026-09-09, for the neighbour rather than for this job: nothing here
+      # 2 on the box since 2026-09-09, for the neighbour rather than for this job: nothing here
       # is sanitizer-instrumented, but on the self-hosted arm this takes an olo-ci slot, and both
       # slots share ONE cgroup-capped slice (MemoryMax=19G) with a sanitizer build whose TUs
       # measure 9 GB each. Three targets in one invocation also makes this the widest link step
@@ -293,7 +293,9 @@ jobs:
       # libraries and nothing from the engine, so it does not widen the link step this
       # comment warns about.
       - name: Build (engine, tests, runtime, server, oloctl)
-        run: cmake --build build --target OloEngine-Tests OloRuntime OloServer oloctl --parallel 2
+        env:
+          OLO_BUILD_JOBS: ${{ steps.linux.outputs.build-jobs }}
+        run: cmake --build build --target OloEngine-Tests OloRuntime OloServer oloctl --parallel "${OLO_BUILD_JOBS}"
 
       # Resolved once and exported rather than re-found per step: two lookups can disagree, and a
       # single failure point is easier to read in the log. Same as steam-stub.yml.

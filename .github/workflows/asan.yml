@@ -766,6 +766,7 @@ jobs:
         "-DPython_EXECUTABLE=$env:OLO_SETUP_PYTHON"
         -DOLO_ENABLE_ASAN=ON
         -DBUILD_TESTS=ON
+        -DOLO_HEAVY_COMPILE_JOBS=1
 
     - name: Add clang-cl ASan runtime to PATH
       shell: pwsh
@@ -826,9 +827,11 @@ jobs:
       uses: ./.github/actions/start-sccache
 
     - name: Build (Release)
-      # --parallel 2 matches the Linux sanitizer jobs: clang-cl under ASan uses several GB per
-      # translation unit, and full concurrency exhausts runner memory on the largest instrumented
-      # TUs (GameNetworkingSockets' steamnetworkingsockets_*.cpp).
+      id: build
+      # --parallel 3 on the 4-core, 16 GB runner. It was 2, for the memory of the largest
+      # instrumented TUs; the configure step now lets only one of the known heavy ones compile
+      # at a time (OLO_HEAVY_COMPILE_JOBS=1), and the median TU needs 0.4 GiB (the weekly
+      # build-memory census). There is no swap to fall back on here, hence 3 and not 4.
       #
       # NO RETRY WRAPPER, deliberately (#1082). d93b5af5b removed one that retried on the
       # "os error 10054" sccache-server-drop signature, having measured that it hit the
@@ -837,7 +840,7 @@ jobs:
       # minutes", which is strictly less information for strictly more cost. If the crash
       # does come back, the fix is the client-side mode named on the Setup sccache step,
       # not a retry that was already measured not to work.
-      run: cmake --build build --config Release --target OloEngine-Tests --parallel 2
+      run: cmake --build build --config Release --target OloEngine-Tests --parallel 3
 
     - name: Print the sccache server log
       if: failure()
@@ -1625,6 +1628,7 @@ jobs:
       id: linux
       uses: ./.github/actions/setup-linux-build
       with:
+        wide-build: 'true'
         # No LunarG SDK on the hosted arm: these jobs take SPIRV-Cross from apt,
         # and the SDK's PREBUILT spirv-cross SEGVs under sanitizer instrumentation.
         # See the input's own comment for the stack.
@@ -1773,29 +1777,18 @@ jobs:
       uses: ./.github/actions/start-sccache
 
     - name: Build tests
-      # Pinned to --parallel 2 on both arms: higher concurrency exhausts runner
-      # memory, which on the hosted arm surfaces as `The hosted runner lost
-      # communication with the server`. The self-hosted box is the tighter of
-      # the two constraints despite being the larger machine, because two of
-      # these jobs run on it at once.
-      #
-      # This was 4 on self-hosted until 2026-09-09, justified as "16 threads,
-      # 31 GiB, a persistent ccache ... 4 + 4 compiles is ~24 GB peak". Both
-      # halves of that were wrong. The ~3 GB per translation unit it assumed is
-      # 9.0 GB measured, with a single TU observed at 13.9 GB; and the runner
-      # account is capped by cgroup at MemoryMax=19G, so a 24 GB budget was
-      # never satisfiable. What actually happened was five OOM kills in 36
-      # hours and a 2 h 13 min outage of all three self-hosted runners, when
-      # systemd-oomd resolved the pressure by killing their systemd user
-      # manager.
-      #
-      # So 2 here is the affordable width, not a conservative one: 2 + 2
-      # concurrent instrumented compiles against a 19 G cap. Raising it again
-      # means raising that cap first (the host's
-      # /etc/systemd/system/user-1004.slice.d/50-resource-caps.conf) and
-      # measuring per-TU RSS rather than assuming it. The same width is used
-      # for ctest below, which bounds test RSS rather than compiler RSS.
-      run: cmake --build build --target OloEngine-Tests --parallel 2
+      id: build
+      # THE WIDTH COMES FROM setup-linux-build, because the two arms have different limits.
+      # Hosted: 4, one per core, with the memory-heavy TUs held to one at a time and swap
+      # behind it (the action's `wide-build` input has the arithmetic).
+      # Self-hosted: 2, and that is the affordable width, not a conservative one. Two of
+      # these jobs run at once under one 19 GiB cgroup cap, where a single instrumented TU
+      # was measured at 9 GB; 4 + 4 took all three runners down for two hours in September.
+      # Raising it means raising that cap first and measuring (docs/agent-rules/
+      # build-memory-per-tu.md). ctest's width below is about test memory, not this.
+      env:
+        OLO_BUILD_JOBS: ${{ steps.linux.outputs.build-jobs }}
+      run: cmake --build build --target OloEngine-Tests --parallel "${OLO_BUILD_JOBS}"
 
     - name: Print the sccache server log
       if: failure() && runner.environment == 'github-hosted'
@@ -1982,7 +1975,7 @@ jobs:
       # dangle alone at the end. The test binary's own 6 GiB resident-set ceiling
       # is the backstop for a case that outgrows the assumption.
       #
-      # NOTE: this is unrelated to the build step's `--parallel 2` above. That pin is
+      # NOTE: this is unrelated to the build step's width above. That one is
       # a *compile-time* constraint (~9 GB per TU under clang+sanitizer, measured) and
       # does NOT transfer to the test phase — don't "reconcile" the two numbers; they
       # bound different resources (peak compiler RSS vs. peak instrumented-test RSS).
@@ -2152,6 +2145,7 @@ jobs:
       id: linux
       uses: ./.github/actions/setup-linux-build
       with:
+        wide-build: 'true'
         # No LunarG SDK on the hosted arm: these jobs take SPIRV-Cross from apt,
         # and the SDK's PREBUILT spirv-cross SEGVs under sanitizer instrumentation.
         # See the input's own comment for the stack.
@@ -2290,13 +2284,16 @@ jobs:
       uses: ./.github/actions/start-sccache
 
     - name: Build tests
-      # Pinned to --parallel 2: higher concurrency has been observed to
-      # exhaust runner memory (clang++ under sanitizer instrumentation uses
-      # ~9 GB per translation unit, measured), causing `The hosted runner lost
-      # communication with the server` failures.
+      id: build
+      # The width is setup-linux-build's; asan-lsan-linux's build step says why.
+      env:
+        OLO_BUILD_JOBS: ${{ steps.linux.outputs.build-jobs }}
       # The sharded test artifact contains no shipped hosts. Build and exercise
       # them here so Linux Mono-free startup cannot pass through skipped cases.
-      run: cmake --build build --target OloEngine-Tests OloRuntime OloServer oloctl --parallel 2
+      # The tests first and alone, so their 14 GiB link never runs beside other compiles.
+      run: |
+        cmake --build build --target OloEngine-Tests --parallel "${OLO_BUILD_JOBS}"
+        cmake --build build --target OloRuntime OloServer oloctl --parallel "${OLO_BUILD_JOBS}"
 
     - name: Print the sccache server log
       if: failure() && runner.environment == 'github-hosted'
@@ -2486,7 +2483,7 @@ jobs:
       # to four light cases run at once, or two heavy ones, or one heavy and two
       # light -- never four heavy -- which keeps four UBSan-instrumented processes
       # inside the 14 GiB self-hosted cgroup and the ~16 GB hosted runner alike.
-      # Independent of the build step's compile-time `--parallel 2` — that bounds
+      # Independent of the build step's compile width — that bounds
       # compiler RSS, this bounds test RSS.
       #
       # ServerAuthoritativeLoopTest joins the three networking suites already
@@ -2729,6 +2726,7 @@ jobs:
       id: linux
       uses: ./.github/actions/setup-linux-build
       with:
+        wide-build: 'true'
         # No LunarG SDK on the hosted arm: these jobs take SPIRV-Cross from apt,
         # and the SDK's PREBUILT spirv-cross SEGVs under sanitizer instrumentation.
         # See the input's own comment for the stack.
@@ -2867,11 +2865,11 @@ jobs:
       uses: ./.github/actions/start-sccache
 
     - name: Build tests
-      # Pinned to --parallel 2: higher concurrency has been observed to
-      # exhaust runner memory (clang++ under sanitizer instrumentation uses
-      # ~9 GB per translation unit, measured), causing `The hosted runner lost
-      # communication with the server` failures.
-      run: cmake --build build --target OloEngine-Tests --parallel 2
+      id: build
+      # The width is setup-linux-build's; asan-lsan-linux's build step says why.
+      env:
+        OLO_BUILD_JOBS: ${{ steps.linux.outputs.build-jobs }}
+      run: cmake --build build --target OloEngine-Tests --parallel "${OLO_BUILD_JOBS}"
 
     - name: Print the sccache server log
       if: failure() && runner.environment == 'github-hosted'
@@ -3037,7 +3035,7 @@ jobs:
       # which is exactly why the heavy cases are the ones capped at two: a light
       # case under TSan is still a few hundred MB, and four of those sit well within
       # the 14 GiB self-hosted cgroup and the ~16 GB / 4-vCPU hosted runner alike.
-      # Independent of the build step's compile-time `--parallel 2`: that bounds
+      # Independent of the build step's compile width: that bounds
       # peak compiler RSS, this bounds peak instrumented-test RSS.
       #
       # ServerAuthoritativeLoopTest — drives live GameNetworkingSockets, and trips
