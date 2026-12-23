@@ -886,9 +886,9 @@ def closed_lips(bind: np.ndarray, faces: np.ndarray, mesh) -> tuple[np.ndarray, 
     return out, faces, np.exp(-((np.min(np.linalg.norm(out[:, None] - out[sewn][None], axis=2), axis=1) / 0.0036) ** 2)), out[sewn][np.argsort(out[sewn][:, 0])]
 
 
-def head(model: Model, hair: float = 0.006, low: float = 1.452, tuck: bool = False) -> dict[str, Garment]:
+def head(model: Model, hair: float = 0.006, low: float = 1.452, tuck: bool = False, under: list | None = None) -> dict[str, Garment]:
     """Face, scalp and neck down to the collar, and the two eyes. `hair` is how far cropped hair stands off the scalp;
-    `tuck` lays the ears flat below hair or a scarf that covers them."""
+    `tuck` lays the ears flat below hair or a scarf that covers them, `under` is what hides the scalp: what lies well below it is left out."""
     r = model.rest
     y, z = r.bind[:, 1], r.bind[:, 2]
     near = (r.group("Head", "Neck", "Chest", "Spine") > 0.6) & (y > low)
@@ -930,7 +930,25 @@ def head(model: Model, hair: float = 0.006, low: float = 1.452, tuck: bool = Fal
         ear = (p[:, 1] > 1.560) & (p[:, 1] < 1.660) & (np.abs(p[:, 2] - _ahead(model)) < 0.05)
         p[:, 0] = np.where(ear & (side > edge), np.sign(p[:, 0]) * (edge + 0.15 * (side - edge)), p[:, 0])
     w = r.weights[used]
-    face = Garment(skin(p, w, FIT), [list(dict.fromkeys(q)) for q in remap[faces].tolist()], w, p, {"hair": k, "inner": inner[used]})
+    faces = remap[faces]
+    if under:
+        cover = [BVHTree.FromPolygons(g.bind.tolist(), g.tris.tolist()) for g in under]
+        middle = np.array([0, 1.655, -0.006 + _ahead(model)])
+        hidden = np.zeros(len(p), bool)
+        for i in np.nonzero(p[:, 1] > 1.56)[0]:
+            d = (p[i] - middle) / np.linalg.norm(p[i] - middle)
+            hits = [t.ray_cast((p[i] + d * 0.0025).tolist(), d.tolist(), 0.06)[3] for t in cover]
+            hidden[i] = any(h is not None for h in hits)
+        for _ in range(2):  # two rings stay below the edge of the hair
+            open_ = np.zeros(len(p), bool)
+            open_[faces[(~hidden)[faces].any(1)]] = True
+            hidden &= ~open_
+        faces = faces[~hidden[faces].all(1)]
+        left = np.unique(faces)
+        again = -np.ones(len(p), int)
+        again[left] = np.arange(len(left))
+        faces, p, w, k, used = again[faces], p[left], w[left], k[left], used[left]
+    face = Garment(skin(p, w, FIT), [list(dict.fromkeys(q)) for q in faces.tolist()], w, p, {"hair": k, "inner": inner[used]})
     mesh = model.rest.mesh
     out = {"face": face}
     for side in ("l", "r"):
@@ -995,26 +1013,30 @@ def hairdo(model: Model, length: float = 0.55, volume: float = 0.020, wave: floa
     for _ in range(3):
         r[1:-1] = (r[:-2] + 2 * r[1:-1] + r[2:]) / 4
     edge = 1 - rows[:, None]
-    rise = 0.34 + 0.26 * soft_step(0.45, 0.85, ahead)[None]  # over the brow it lifts slowly out of the skin
+    rise = 0.26 + (0.10 if band else 0.26) * soft_step(0.45, 0.85, ahead)[None]  # over the brow it lifts slowly out of the skin
     full = soft_step(0.0, 1.0, edge / rise) ** 0.7
     height = np.sin(polar)
     crown = soft_step(0.2, 0.9, height)
-    thick = volume * full * ((1 - 0.25 * crown) * under ** np.where(height > 0.25, 1.0, 0.3) + 0.22 * soft_step(0.15, -0.6, height))
+    # Hair is about as thick everywhere, so its outline is the skull's: one curve from the brow over the crown and in at the nape.
+    # More of it low down moves the rearmost point from the brow's height to the ears', and the head looks like a helmet.
+    thick = volume * full * ((1 - 0.15 * crown) * under ** np.where(height > 0.25, 1.0, 0.3))
     # Waves run across the strands; the parting is a groove from the brow to the crown.
     run = polar * 6.4 + 0.55 * np.sin(2 * azimuth + seed) + 0.35 * np.sin(5 * azimuth)
     thick = thick + wave * full * np.sin(run * 1.9) * (0.12 + 0.88 * soft_step(0.60, 0.05, height)) * under
     groove = np.exp(-(((np.cos(azimuth) - part_side) / 0.10) ** 2)) * (ahead > 0) * crown
-    thick = thick - 0.006 * groove * full * under
-    if band:
-        a = math.radians(band[0])
-        off = np.abs((d * r[..., None]) @ np.array([0, math.cos(a), -math.sin(a)]) - band[1]) / (band[2] / 2)
-        thick = thick * (1 - 0.55 * (1 - soft_step(0.75, 1.90, off)))
     for _ in range(2):  # an ear's thin edge slips between two rays
         bare = np.maximum.reduce([bare, np.roll(bare, 1, 1), np.roll(bare, -1, 1), np.vstack([bare[1:], bare[-1:]]), np.vstack([bare[:1], bare[:-1]])])
-    out = np.maximum(r + 0.0025 + thick, np.minimum(bare, 0.120) + 0.0035 * soft_step(0.0, 0.12, edge))  # nothing of the ears comes through
-    out[1:-1] = np.maximum(out[1:-1], (out[:-2] + 2 * out[1:-1] + out[2:]) / 4)
-    for _ in range(4):  # smooth over the crown
-        out[1:14] = (out[:13] + 2 * out[1:14] + out[2:15]) / 4
+    least = np.minimum(bare, 0.120) + 0.0035 * soft_step(0.0, 0.12, edge)  # nothing of the ears comes through
+    out = np.maximum(r + 0.0025 + thick, least)
+    for _ in range(10):  # one curve, without the ears' or the brow's own bumps
+        flow = np.vstack([np.full((1, m), out[0].mean()), out, out[-1:]])
+        out = (flow[:-2] + flow[2:] + 2 * out + np.roll(out, 1, 1) + np.roll(out, -1, 1)) / 6
+        out = np.maximum(out, least)
+    out = out - 0.0035 * groove * full * under
+    if band:  # pressed in by a few millimetres, about as far as the band is thick: its outside continues the outline of the hair
+        a = math.radians(band[0])
+        off = np.abs((d * out[..., None]) @ np.array([0, math.cos(a), -math.sin(a)]) - band[1]) / (band[2] / 2)
+        out = np.maximum(out - 0.0050 * (1 - soft_step(0.90, 1.16, off)) * np.minimum(1.3 * full, 1), bare + 0.0015)
     out[0] = out[1].mean()
     grid = dome.centre + d * out[..., None]
     # Turned under: the last rows roll back towards the head.
@@ -1086,7 +1108,7 @@ def head_band(model: Model, over: Garment | None = None, wide: float = 0.062, ti
     angle = 2 * math.pi * np.arange(m) / m
     a = math.radians(tilt)
     up, ahead = np.array([0, math.cos(a), -math.sin(a)]), np.array([0, math.sin(a), math.cos(a)])
-    layers = [(-0.5, 0.0005), (-0.46, 0.0052), (-0.25, 0.0058), (0.0, 0.0060), (0.25, 0.0058), (0.46, 0.0046), (0.5, 0.0005)]
+    layers = [(-0.5, 0.0003), (-0.46, 0.0030), (-0.25, 0.0040), (0.0, 0.0044), (0.25, 0.0040), (0.46, 0.0028), (0.5, 0.0003)]
     rows = []
     for k, off in layers:
         h = height + wide * k * (1 + 0.14 * np.sin(angle + math.pi))

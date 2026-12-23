@@ -208,8 +208,8 @@ def face_marks(model) -> dict:
 
 
 # --- shared parts -----------------------------------------------------------------------------------------------------
-def dress_head(f: Figurine, hair: float = 0.006, counts=(1760, 740, 350), tuck: bool = False) -> None:
-    h = wear.head(f.model, hair, tuck=tuck)
+def dress_head(f: Figurine, hair: float = 0.006, counts=(1760, 740, 350), tuck: bool = False, under: list | None = None) -> None:
+    h = wear.head(f.model, hair, tuck=tuck, under=under)
     marks = face_marks(f.model)
     face = h["face"]
     b = face.bind
@@ -498,7 +498,7 @@ def loden() -> Figurine:
 BAND = (17.0, 0.021, 0.050)  # a knitted band over hairline and ears: tilt, height, width
 
 def waved(m):
-    hair = wear.hairdo(m, length=0.70, volume=0.019, wave=0.0040, band=BAND)
+    hair = wear.hairdo(m, length=0.70, volume=0.0140, wave=0.0014, band=BAND)
     s = strands.Strips(wear.Dome(m, [hair], ears=True), 1)
     strands.waves(s, BAND)
     return [("hair", hair), ("knit", wear.head_band(m, hair, tilt=BAND[0], height=BAND[1], wide=BAND[2]))], s
@@ -506,7 +506,7 @@ def waved(m):
 
 def knotted(m):
     band = (BAND[0], BAND[1], 0.058)
-    hair = wear.hairdo(m, volume=0.009, wave=0.0010, part_side=-0.2, seed=4, band=band, back=True)
+    hair = wear.hairdo(m, volume=0.0085, wave=0.0006, part_side=-0.2, seed=4, band=band, back=True)
     s = strands.Strips(wear.Dome(m, [hair]), 4)
     strands.swept_back(s, band)
     return [("hair", hair), ("hair", wear.bun(m, hair)), ("knit", wear.head_band(m, hair, tilt=band[0], height=band[1], wide=band[2]))], s
@@ -567,9 +567,9 @@ def garnet() -> Figurine:
     f.add(Part("trousers", "Outfit", wear.trimmed(tr, lambda c: c[:, 1] < 0.945, lambda p: 0.024 * step(0.868, 0.908, p[:, 1])), (780, 410, 220), legs, paint.ski_trousers, both_sides=(0, 1), keep=crotch, **folds))
     ((_, hair), (_, band)), f.strips = HAIR["garnet"](m)
     f.add(Part("hairband", "Outfit", band, (190, 80, 36), quarters((0, 1.66, 0), (0, 0.95, -0.31)), paint.headband, fields=around_head(BAND[0])))
-    f.add(Part("hair", "Head", hair, (760, 330, 140), quarters((0, 1.655, -0.006)), paint.hair_piece, share={"all": 0.66}, reach=0.012, fold=0.35))
+    f.add(Part("hair", "Head", hair, (1080, 420, 170), quarters((0, 1.655, -0.006)), paint.hair_piece, share={"all": 0.66}, reach=0.012, fold=0.35))
     f.lips = 0.80
-    dress_head(f, hair=0.0, tuck=True)
+    dress_head(f, hair=0.0, counts=(1480, 660, 320), tuck=True, under=[hair, band])
     gear(f, "red", goggles=False)
     return f
 
@@ -658,7 +658,7 @@ def fjord() -> Figurine:
     f.add(Part("tails", "Outfit", cloth_["tails"], (110, 48, 20), front_back, paint.scarf, reach=0.006))
     f.add(Part("hair", "Head", hair, (340, 150, 60), ways, paint.hair_piece, share={"all": 0.60}, reach=0.012, fold=0.35))
     f.lips = 0.80
-    dress_head(f, hair=0.0, tuck=True)
+    dress_head(f, hair=0.0, counts=(1480, 660, 320), tuck=True, under=[hair, cloth_["scarf"]])
     gear(f, "honey", goggles=False, kit="Wool")
     return f
 
@@ -741,9 +741,9 @@ def alpine() -> Figurine:
     ((_, hair), (_, bun), (_, band)), f.strips = HAIR["alpine"](m)
     f.add(Part("bun", "Head", bun, (170, 80, 34), lambda c, n, p: (n[:, 2] < 0).astype(int), paint.twisted_hair, share={"all": 0.55}, reach=0.010, fold=0.3))
     f.add(Part("hairband", "Outfit", band, (200, 84, 36), quarters((0, 1.66, 0), (0, 0.95, -0.31)), paint.headband, fields=around_head(BAND[0])))
-    f.add(Part("hair", "Head", hair, (760, 330, 140), quarters((0, 1.655, -0.006)), paint.hair_piece, share={"all": 0.66}, reach=0.012, fold=0.35))
+    f.add(Part("hair", "Head", hair, (1080, 420, 170), quarters((0, 1.655, -0.006)), paint.hair_piece, share={"all": 0.66}, reach=0.012, fold=0.35))
     f.lips = 0.80
-    dress_head(f, hair=0.0)
+    dress_head(f, hair=0.0, counts=(1480, 660, 320), under=[hair, band])
     gear(f, "red", goggles=False, kit="Sixties")
     return f
 

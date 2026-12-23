@@ -233,6 +233,32 @@ FIST = {  # degrees each finger joint closes round the grip: knuckle, middle, ti
 THUMB, THUMB_UNDER = (20, 46, 52), 66
 
 
+# Average adults: skull width, depth from brow to back, height from the eyes to the crown (woman, man). Metres.
+SKULL = ((0.146, 0.188, 0.113), (0.153, 0.198, 0.116))
+
+
+def _true_skull(points: np.ndarray, skin: np.ndarray, head: np.ndarray, eye: float, sex: float) -> np.ndarray:
+    """Brings the vault of the skull to real sizes. MakeHuman's face targets widen a woman's by a centimetre, and with hair on it the
+    head looks like a helmet; a man's crown is a centimetre too low. A fifth of what sets one person apart stays. The face stays as it is."""
+    ramp = lambda a, b, v: (lambda t: t * t * (3 - 2 * t))(np.clip((v - a) / (b - a), 0, 1))  # noqa: E731
+    out = points.copy()
+    q = points[skin][head[skin] > 0.9]
+    want = np.array(SKULL[0]) * (1 - sex) + np.array(SKULL[1]) * sex
+    middle = q[np.abs(q[:, 0]) < 0.012]
+    brow = middle[np.abs(middle[:, 1] - eye - 0.015) < 0.008][:, 2].max()
+    back = middle[middle[:, 1] > eye - 0.03][:, 2].min()
+    have = np.array([np.ptp(q[q[:, 1] > eye + 0.030][:, 0]), brow - back, q[:, 1].max() - eye])
+    share = (want + 0.2 * (have - want)) / have
+    y, z = points[:, 1], points[:, 2]
+    axis = brow - 0.45 * (brow - back)  # what lies ahead of it keeps its depth
+    out[:, 0] *= 1 + (share[0] - 1) * ramp(eye - 0.015, eye + 0.040, y) * head
+    deep = 1 + ((brow - back) * (share[1] - 1)) / (axis - back)
+    out[:, 2] = z + (np.minimum(z, axis) - axis) * (deep - 1) * ramp(eye - 0.070, eye - 0.015, y) * head
+    over = np.clip((y - eye - 0.022) / (have[2] - 0.022), 0, 1)
+    out[:, 1] = y + have[2] * (share[2] - 1) * over**1.2 * head
+    return out
+
+
 def body(p: Person) -> Mesh:
     raw, quads, uv, groups = _read_obj(_src("data/3dobjs/base.obj"))
     shaped = _apply_targets(raw, _targets(p)) * 0.1
@@ -367,6 +393,8 @@ def body(p: Person) -> Mesh:
     side_on = np.clip((np.abs(out[:, 0]) - 0.055) / 0.115, 0, 1)
     top = np.clip((out[:, 1] - 1.34) / 0.10, 0, 1) * (1 - np.clip((out[:, 1] - 1.50) / 0.04, 0, 1))
     out[:, 1] -= build["slope"] * side_on * side_on * (3 - 2 * side_on) * top
+
+    out = _true_skull(out, skin, whole[:, 0], out[np.unique(quads[groups["helper-l-eye"]]), 1].mean(), p.sex)
 
     keep = {"body": body_faces, "tights": groups["helper-tights"], "skirt": groups["helper-skirt"], "hair": groups["helper-hair"]}
     for name in ("l-eye", "r-eye", "upper-teeth", "lower-teeth", "tongue", "l-eyelashes-1", "l-eyelashes-2", "r-eyelashes-1", "r-eyelashes-2"):
