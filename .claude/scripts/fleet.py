@@ -583,7 +583,7 @@ def in_flight_numbers(worktree_names: list[str], branches: list[str], prs: list[
 from fleet_gpu import *  # noqa: E402,F401,F403  (re-exported: callers and tests use fleet.<name>)
 from fleet_gpu import (  # noqa: E402  (named for readers and linters)
     GPU_GRANTED, GPU_KINDS, GPU_NO_CLAIM, GPU_PLACES, GPU_QUEUED, GPU_REFUSED, HOLD_FOR_MAX_MINUTES, TIMING_END_HOUR,
-    TIMING_START_HOUR, active_window, builds_ahead, can_share, claim_allowed, claim_end, describe_builds, empty_gpu, expire, gpu_ack, gpu_ack_grant, gpu_claim, grant_of,
+    TIMING_START_HOUR, active_window, builds_ahead, can_share, claim_allowed, claim_end, describe_builds, empty_gpu, ends_in_window, expire, gpu_ack, gpu_ack_grant, gpu_claim, grant_of,
     gpu_events, gpu_extend, gpu_lines, gpu_release, gpu_schedule, gpu_standing, holders, is_empty, is_reserved,
     DRAIN_AFTER_MINUTES, ask_quiet, cannot_freeze, settle_quiet, drop_quiet, in_handover, is_clocked, is_measuring, may_start,
     next_timing_start, not_started, not_this_run, open_window, owner, parse_time, paused_lines, promote, put_back_late, reclaim,
@@ -4403,11 +4403,14 @@ def gpu_grant_current(base: str, fdir: Path, slug: str, claim: str | None, grant
             ledger = load_ledger(fdir)
             h = next((h for h in holders(ledger.get("gpu") or {}) if grant_of(h) == grant), None)
             if h and h["kind"] == "timing" and not is_clocked(h) and not is_reserved(h):
-                # The time now, not from before gpu_claim_view() looked at the build lock.
-                notes = restart_wait(ledger["gpu"], h, local_now(), launching=True)
-                for line in notes:
-                    print(line, flush=True)
-                current = not notes
+                now = local_now()  # gpu_claim_view() looked at the build lock, which takes seconds
+                if h.get("acked_at"):  # its run may be going on: start nothing, and leave the grant to reclaim()
+                    current = ends_in_window(ledger["gpu"], h, now)
+                else:
+                    notes = restart_wait(ledger["gpu"], h, now, launching=True)
+                    for line in notes:
+                        print(line, flush=True)
+                    current = not notes
                 save_ledger(fdir, ledger)
     return current
 

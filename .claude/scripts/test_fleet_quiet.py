@@ -624,9 +624,12 @@ class DispatcherPassTest(unittest.TestCase):
         window = {"opened_at": "2026-12-14T11:00:00+01:00", "open_until": "2026-12-14T15:00:00+01:00", "reason": "owner"}
         gpu, _ = self.run_pass({"holder": dict(holder), "queue": [], "window": window}, [], now="2026-12-14T12:02:00+01:00")
         self.assertEqual((gpu["holder"]["since"][11:16], len(self.launched)), ("12:02", 1))
-        for acked in ({}, {"acked_at": "2026-12-14T12:01:00+01:00"}):  # by a mere `gpu status` from its worktree
-            gpu, _ = self.run_pass({"holder": {**holder, **acked}, "queue": []}, [], now="2026-12-14T12:02:00+01:00")
-            self.assertEqual((gpu["holder"], gpu["queue"][0]["slug"], len(self.launched)), (None, "x", 1))
+        gpu, _ = self.run_pass({"holder": dict(holder), "queue": []}, [], now="2026-12-14T12:02:00+01:00")
+        self.assertEqual((gpu["holder"], gpu["queue"][0]["slug"], len(self.launched)), (None, "x", 1))
+        # Acknowledged: by a mere `gpu status`, or by a run that is going on. The grant is not given away.
+        holder["acked_at"] = "2026-12-14T12:01:00+01:00"
+        gpu, _ = self.run_pass({"holder": dict(holder), "queue": []}, [], now="2026-12-14T12:02:00+01:00")
+        self.assertEqual((gpu["holder"], len(self.launched)), (holder, 1))
 
     def test_the_launch_check_reads_the_clock_after_the_build_lock(self):
         # Asking the lock takes seconds, and the window can close in them.

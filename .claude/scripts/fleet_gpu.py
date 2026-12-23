@@ -443,17 +443,22 @@ def start_clock(gpu: dict, slug: str, grant: str, now: datetime, asked: str | No
                          f"`fleet.py gpu release {slug}` the moment the last cell is done")
 
 
+def ends_in_window(gpu: dict, h: dict, now: datetime) -> bool:
+    """The minutes a claim has left, if any, lie inside the timing window."""
+    left = (claim_end(h) - now).total_seconds() / 60
+    return left > 0 and timing_allowed(now, left, active_window(gpu, now))
+
+
 def restart_wait(gpu: dict, h: dict, now: datetime, launching: bool = False) -> list[str]:
     """A held timing claim of an older fleet.py (no `clock`) still waits for builds, or its round is
     `launching`: its minutes count from now, so that the wait costs it none. One that would then run
     past the window goes back to the queue instead (one line for the log). A launch may also keep the
-    end the claim had, a pass earlier and so some minutes shorter, while that lies inside the window; an
-    acknowledged claim always does, since a session may be using its minutes."""
-    window, left = active_window(gpu, now), (claim_end(h) - now).total_seconds() / 60
-    if not h.get("acked_at") and timing_allowed(now, max_minutes(h), window):
+    end the claim had, a pass earlier and so some minutes shorter, while that lies inside the window.
+    Only for a claim nobody acknowledged: a session may be using the minutes of another."""
+    if timing_allowed(now, max_minutes(h), active_window(gpu, now)):
         h["since"] = now.isoformat()
         return []
-    if launching and left > 0 and timing_allowed(now, left, window):
+    if launching and ends_in_window(gpu, h, now):
         return []
     return requeue_grant(gpu, h["slug"], grant_of(h), now, "it can no longer run in this timing window", keep_place=True)
 
