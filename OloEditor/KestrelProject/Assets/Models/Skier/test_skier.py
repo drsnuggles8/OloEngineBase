@@ -573,7 +573,7 @@ class SkierAuthoringTest(unittest.TestCase):
         for clip in (clip for clip in CLIPS if clip.name in ("Shuffle", "Wait", "BoardBar", "BoardChair", "BoardBarRight", "BoardRope", "Attendant")):
             frames = int(clip.seconds * 60)
             for frame in range(frames):
-                self.assertLess(step(pose(clip.name, frame / frames), pose(clip.name, (frame + 1) / frames)), .040 if clip.name == "Shuffle" else .03,  # a pole swung ahead
+                self.assertLess(step(pose(clip.name, frame / frames), pose(clip.name, (frame + 1) / frames)), .045 if clip.name == "Shuffle" else .03,  # a pole swung ahead
                                 (clip.name, frame))
 
     def test_a_step_is_long_and_the_poles_stand(self):

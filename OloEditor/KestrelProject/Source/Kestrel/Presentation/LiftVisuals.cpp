@@ -1311,9 +1311,19 @@ namespace Kestrel::LiftVisuals
         return glm::mix(glm::mix(row[0], row[1], f.x), glm::mix(row[Across], row[Across + 1], f.x), f.y);
     }
 
+    glm::vec2 GroundGrid::Within(glm::vec2 local) const
+    {
+        return glm::clamp(local, First, First + Step * glm::vec2(static_cast<f32>(std::max(Across, 1) - 1), static_cast<f32>(std::max(Down, 1) - 1)));
+    }
+
     glm::vec2 GroundGrid::RiseAt(glm::vec2 local) const
     {
+        // Past the grid's edge the snow goes on as it lies there.
         constexpr f32 reach = 1.0f;
+        if (Across < 2 || Down < 2)
+            return { 0.0f, 0.0f };
+        const glm::vec2 last = First + Step * glm::vec2(static_cast<f32>(Across - 1), static_cast<f32>(Down - 1));
+        local = glm::max(glm::min(local, last - reach), First + reach);
         return { (At(local + glm::vec2(reach, 0.0f)) - At(local - glm::vec2(reach, 0.0f))) / (2.0f * reach),
                  (At(local + glm::vec2(0.0f, reach)) - At(local - glm::vec2(0.0f, reach))) / (2.0f * reach) };
     }

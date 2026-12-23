@@ -142,7 +142,7 @@ namespace Kestrel::GuestCrowd
         constexpr f32 kTurnToRunMetres = 2.5f;
         // It stops with a swing over this stretch, and whoever then goes somewhere else turns round
         // in its first steps, or on the spot in this time.
-        constexpr f32 kSwingMetres = 5.0f;
+        constexpr f32 kSwingMetres = 7.0f;
         constexpr f32 kTurnOnFootMetres = 2.5f;
         constexpr f64 kTurnOnFootSeconds = 2.4;
         // Over this share of it nearest its own place it stands upright on its skis,
@@ -346,7 +346,11 @@ namespace Kestrel::GuestCrowd
             }
             [[nodiscard]] f32 Height(const glm::vec3& at) const
             {
-                return Grid ? Grid->At(Local(at)) + Raise : Origin.y;
+                if (!Grid)
+                    return Origin.y;
+                // A little way past its edge the snow goes on as it lies there.
+                const glm::vec2 local = Local(at), inside = Grid->Within(local);
+                return Grid->At(inside) + glm::dot(Grid->RiseAt(inside), glm::clamp(local - inside, -10.0f, 10.0f)) + Raise;
             }
             [[nodiscard]] glm::vec3 Normal(const glm::vec3& at) const
             {

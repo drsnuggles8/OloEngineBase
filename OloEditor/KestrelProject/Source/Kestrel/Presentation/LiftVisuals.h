@@ -69,6 +69,8 @@ namespace Kestrel::LiftVisuals
         // Outside it, the height at its edge.
         [[nodiscard]] f32 At(glm::vec2 local) const;
         // What it rises a metre along x and z there, over a ski's length.
+        // `local`, or the nearest place that is on the grid.
+        [[nodiscard]] glm::vec2 Within(glm::vec2 local) const;
         [[nodiscard]] glm::vec2 RiseAt(glm::vec2 local) const;
     };
 

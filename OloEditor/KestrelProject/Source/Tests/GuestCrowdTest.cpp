@@ -1265,7 +1265,7 @@ namespace Kestrel::Tests
             EXPECT_LT(glm::distance(proxy.Position, last.Position), 0.1f);
             EXPECT_LT(std::abs(std::remainder(proxy.Yaw - last.Yaw, 6.2831853f)), 0.05f) << "it stands as it stopped";
         }
-        EXPECT_LT(fastest, 2.2f) << "radians a second";
+        EXPECT_LT(fastest, 3.0f) << "radians a second: a stop with a swing, 80 degrees in half a second";
     }
 
     // In an outer lane a corner of the run is metres away: it is skied round, not jumped.
