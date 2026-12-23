@@ -29,6 +29,7 @@ set(VCPKG_MANIFEST_FEATURES "")
 olo_prepare_vcpkg_packages()
 {before_project}
 project(FirstConfigure LANGUAGES NONE)
+{after_project}
 set(FETCHCONTENT_BASE_DIR "${{CMAKE_SOURCE_DIR}}/OloEngine/vendor/clang" CACHE PATH "" FORCE)
 olo_prepare_fetched_sources("${{CMAKE_SOURCE_DIR}}/pins.cmake")
 include({cpm})
@@ -242,10 +243,10 @@ class FirstConfigure(unittest.TestCase):
         self.assertEqual(self.header(self.donor).read_text(), 'first a')
         self.assertEqual((self.installed(self.donor) / 'vcpkg/status').read_bytes(), records)
 
-    def cmake_tree(self, tree, commit, before_project='', downloaded_commit=None):
+    def cmake_tree(self, tree, commit, before_project='', downloaded_commit=None, after_project=''):
         write(tree / 'CMakeLists.txt', ROOT_CMAKE.format(
             module=(REPO / 'cmake/FirstConfigure.cmake').as_posix(), cpm=(REPO / 'cmake/CPM.cmake').as_posix(),
-            before_project=before_project))
+            before_project=before_project, after_project=after_project))
         write(tree / 'pins.cmake', PINS.format(
             url=(self.root / 'upstream').as_posix(),
             declared_commit=commit,
@@ -285,21 +286,32 @@ class FirstConfigure(unittest.TestCase):
         for name in ('declared', 'downloaded'):
             self.seeded_source(name, first)
         self.install(self.donor)
-        # A configure that stops after the packages were taken keeps VCPKG_MANIFEST_INSTALL ON in
-        # the cache, while still honouring an explicit -DVCPKG_MANIFEST_INSTALL=OFF on retry.
-        retry = self.worktree('retry')
-        self.cmake_tree(retry, first, 'if(STOP)\n  message(FATAL_ERROR "stopped")\nendif()')
-        write(retry / 'CMakeLists.txt', 'set(STOP ON)\n' + (retry / 'CMakeLists.txt').read_text())
-        stopped = self.configure(retry)
+        # A configure that fails after project() (when vcpkg.cmake has written OFF into the cache)
+        # still restores VCPKG_MANIFEST_INSTALL=ON on a normal retry, while honoring an explicit
+        # -DVCPKG_MANIFEST_INSTALL=OFF on retry.
+        retry_on = self.worktree('retry-on')
+        self.cmake_tree(retry_on, first, after_project='message(FATAL_ERROR "stopped after project")')
+        stopped = self.configure(retry_on)
         self.assertNotEqual(stopped.returncode, 0)
-        self.assertTrue(self.header(retry).exists(), stopped.stdout + stopped.stderr)
-        self.assertIn('VCPKG_MANIFEST_INSTALL:BOOL=ON', self.cache(retry))
-        shutil.rmtree(self.installed(retry))
-        self.cmake_tree(retry, first)
-        opted_out = self.configure(retry, extra_args=('-DVCPKG_MANIFEST_INSTALL=OFF',))
+        self.assertIn('VCPKG_MANIFEST_INSTALL:BOOL=OFF', self.cache(retry_on))
+        self.cmake_tree(retry_on, first)
+        recovered = self.configure(retry_on)
+        self.assertEqual(recovered.returncode, 0, recovered.stdout + recovered.stderr)
+        self.assertIn('VCPKG_MANIFEST_INSTALL:BOOL=ON', self.cache(retry_on))
+        self.assertNotIn('OLO_VCPKG_INSTALL_SKIPPED', self.cache(retry_on))
+
+        retry_off = self.worktree('retry-off')
+        self.cmake_tree(retry_off, first, after_project='message(FATAL_ERROR "stopped after project")')
+        stopped = self.configure(retry_off)
+        self.assertNotEqual(stopped.returncode, 0)
+        self.assertIn('VCPKG_MANIFEST_INSTALL:BOOL=OFF', self.cache(retry_off))
+        shutil.rmtree(self.installed(retry_off))
+        self.cmake_tree(retry_off, first)
+        opted_out = self.configure(retry_off, extra_args=('-DVCPKG_MANIFEST_INSTALL=OFF',))
         self.assertEqual(opted_out.returncode, 0, opted_out.stdout + opted_out.stderr)
         self.assertNotIn('Running vcpkg install', opted_out.stdout + opted_out.stderr)
-        self.assertFalse(self.installed(retry).exists())
+        self.assertFalse(self.installed(retry_off).exists())
+        self.assertIn('VCPKG_MANIFEST_INSTALL:BOOL=OFF', self.cache(retry_off))
 
         # A fresh configure takes both packages and fetched sources, leaving no override behind.
         tree = self.worktree('new')

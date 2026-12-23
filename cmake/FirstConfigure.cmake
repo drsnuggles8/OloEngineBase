@@ -14,14 +14,18 @@
 option(OLO_SEED_FROM_WORKTREES
     "Take a new worktree's vcpkg packages and fetched sources from another worktree that has the same ones" ON)
 
-# FetchContent seeding sets FETCHCONTENT_SOURCE_DIR_<NAME> in the cache for one configure only,
-# and vcpkg.cmake's CMAKE_DEPENDENT_OPTION writes our shadowed VCPKG_MANIFEST_INSTALL=OFF into the
-# cache during project(). Restore both so later configures still run vcpkg and notice changed pins.
+# Both kinds of seeding override cache variables for one configure only. Left in the cache,
+# VCPKG_MANIFEST_INSTALL=OFF would make later configures ignore a changed vcpkg.json, and
+# FETCHCONTENT_SOURCE_DIR_<NAME> a changed pin.
 function(olo_forget_first_configure)
-    get_property(_vcpkg_skipped GLOBAL PROPERTY OLO_VCPKG_INSTALL_SKIPPED)
-    if(_vcpkg_skipped)
-        set(VCPKG_MANIFEST_INSTALL ON CACHE BOOL "Install the dependencies listed in your manifest" FORCE)
-        set_property(GLOBAL PROPERTY OLO_VCPKG_INSTALL_SKIPPED OFF)
+    if(OLO_VCPKG_INSTALL_SKIPPED)
+        # Preserve an explicit -DVCPKG_MANIFEST_INSTALL=OFF passed on a retry after a failed
+        # configure: CMake replaces the cache entry's HELPSTRING when -D sets it on the CLI.
+        get_property(_vcpkg_help CACHE VCPKG_MANIFEST_INSTALL PROPERTY HELPSTRING)
+        if(NOT _vcpkg_help STREQUAL "No help, variable specified on the command line.")
+            set(VCPKG_MANIFEST_INSTALL ON CACHE BOOL "Install the dependencies listed in your manifest" FORCE)
+        endif()
+        unset(OLO_VCPKG_INSTALL_SKIPPED CACHE)
     endif()
     foreach(_name IN LISTS OLO_SEEDED_SOURCES)
         unset(FETCHCONTENT_SOURCE_DIR_${_name} CACHE)
@@ -98,12 +102,13 @@ function(olo_prepare_vcpkg_packages)
             -Features "${VCPKG_MANIFEST_FEATURES}"
         RESULT_VARIABLE _result)
     if(_result EQUAL 0)
-        # Keep the cache ON before project() so an early failure never leaves installs disabled,
-        # shadow it with a normal variable for project(), and restore the cache after project()
-        # because vcpkg.cmake's CMAKE_DEPENDENT_OPTION copies the shadowed OFF into the cache.
+        # Keep the cache ON before project() and shadow it with a normal variable for project().
+        # vcpkg.cmake's CMAKE_DEPENDENT_OPTION copies the shadowed OFF into the cache during
+        # project(), so keep OLO_VCPKG_INSTALL_SKIPPED cached until restored (or until a retry
+        # recovers from a failure during/after project()).
         set(VCPKG_MANIFEST_INSTALL ON CACHE BOOL "Install the dependencies listed in your manifest")
         set(VCPKG_MANIFEST_INSTALL OFF PARENT_SCOPE)
-        set_property(GLOBAL PROPERTY OLO_VCPKG_INSTALL_SKIPPED ON)
+        set(OLO_VCPKG_INSTALL_SKIPPED ON CACHE INTERNAL "This configure took its packages from another worktree")
         cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL olo_forget_first_configure)
         # vcpkg.cmake adds this only after an install.
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/vcpkg.json")
@@ -115,12 +120,11 @@ endfunction()
 # Call after FETCHCONTENT_BASE_DIR is set and before the first FetchContent or CPM declaration.
 # The arguments are the CMake files that pin repositories.
 function(olo_prepare_fetched_sources)
-    # Restore VCPKG_MANIFEST_INSTALL right after project() so a failure later in configure does
-    # not leave the cache disabled either.
-    get_property(_vcpkg_skipped GLOBAL PROPERTY OLO_VCPKG_INSTALL_SKIPPED)
-    if(_vcpkg_skipped)
+    # Restore VCPKG_MANIFEST_INSTALL once project() has finished so a failure later in configure
+    # does not leave the cache disabled.
+    if(OLO_VCPKG_INSTALL_SKIPPED)
         set(VCPKG_MANIFEST_INSTALL ON CACHE BOOL "Install the dependencies listed in your manifest" FORCE)
-        set_property(GLOBAL PROPERTY OLO_VCPKG_INSTALL_SKIPPED OFF)
+        unset(OLO_VCPKG_INSTALL_SKIPPED CACHE)
     endif()
     if(NOT CMAKE_HOST_WIN32 OR NOT "$ENV{CI}" STREQUAL "")
         return()
