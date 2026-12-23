@@ -41,7 +41,8 @@ A cell can be far larger than what is drawn: KESTREL's are 62.5 m. The shader ad
 - **Read the run map's lateral distance with `oloSnowRunLateral`.** Hardware filtering places a sample
   to 1/256 of a texel, two centimetres here, and tears comb lines of 4.5 cm.
 - **Never turn a relief by a direction that changes across the ground.** It smears far from the origin.
-  Cross-fade two fixed directions, as the tracks do.
+  Cross-fade two fixed directions, as the tracks do, and let each direction read the tile from its own
+  place: a place that belongs to the first or second of the pair jumps where the pair moves on.
 - **Never lay a relief tile of a few metres side by side.** Smooth snow shows the repeat as a grid of
   squares. Read it with `oloSnowReliefScattered`, and fade a tile out before it is a few pixels wide.
 - **A far crown needs its own snow pattern.** Boughs smaller than a pixel average to one grey, so the distance

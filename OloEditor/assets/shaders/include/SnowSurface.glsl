@@ -283,9 +283,14 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
             float blend = smoothstep(0.25, 0.75, turn - first);
             float angle0 = first / 2.5464791;
             float angle1 = (first + 1.0) / 2.5464791;
+            // Neighbours read the tile from two places. The place belongs to the direction, not
+            // to its turn in this pair: the second of one pair is the first of the next, and must
+            // look the same there. Sixteen directions go round, so it also closes at the half turn.
+            float place0 = 11.3 * mod(first, 2.0);
+            float place1 = 11.3 - place0;
             // The tile's tracks run along its +y, which is `side` of the axis.
-            vec4 r0 = oloSnowRelief(2.0, OLO_SNOW_TILE_TRACKS, p, dx, dy, vec2(sin(angle0), -cos(angle0)));
-            vec4 r1 = oloSnowRelief(2.0, OLO_SNOW_TILE_TRACKS, p + 11.3, dx, dy, vec2(sin(angle1), -cos(angle1)));
+            vec4 r0 = oloSnowRelief(2.0, OLO_SNOW_TILE_TRACKS, p + place0, dx, dy, vec2(sin(angle0), -cos(angle0)));
+            vec4 r1 = oloSnowRelief(2.0, OLO_SNOW_TILE_TRACKS, p + place1, dx, dy, vec2(sin(angle1), -cos(angle1)));
             vec4 r = mix(r0, r1, blend);
             slope += chop * r.xy;
             lost += chop * chop * r.w;
