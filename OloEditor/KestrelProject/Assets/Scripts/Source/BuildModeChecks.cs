@@ -135,6 +135,24 @@ namespace Kestrel
             Require(request.Track(new CommandReceipt(10, null), "x") && request.Poll() &&
                     request.State == BuildRequestState.Refused && request.Message.Contains("no longer available"),
                     "an unknown outcome is reported, not left pending");
+
+            // A refused move leaves the sign in hand, at once or at the tick; one carried out empties it.
+            var signs = new SignTool();
+            signs.PickUp(3, "Marker 3");
+            signs.Sent(request, new CommandReceipt(0, "Too far from its piste."), "moved", true);
+            Require(signs.Submitted && signs.Carrying && request.Message == "Too far from its piste.", "a move refused at once leaves the sign in hand");
+            signs.Sent(request, new CommandReceipt(8, null), "moved", true);
+            Require(request.IsPending && request.Poll(), "the sign's command is over");
+            signs.Outcome(request);
+            Require(signs.Carrying && request.State == BuildRequestState.Refused, "a move refused at the tick leaves the sign in hand");
+            signs.Sent(request, new CommandReceipt(7, null), "removed", false);
+            Require(request.Poll(), "another command is over");
+            signs.Outcome(request);
+            Require(signs.Carrying, "another command does not empty the hand");
+            signs.Sent(request, new CommandReceipt(7, null), "moved", true);
+            Require(request.Poll(), "the sign's second move is over");
+            signs.Outcome(request);
+            Require(!signs.Carrying, "a sign that was moved is out of the hand");
         }
 
         private sealed class Locks : IBuildAvailability

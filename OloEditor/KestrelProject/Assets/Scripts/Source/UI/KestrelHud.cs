@@ -1076,11 +1076,17 @@ namespace Kestrel.UI
             return pressed && StrategyCamera.IsOverViewport(cursor, viewport);
         }
 
+        // A lift's staffing controls are open.
+        private bool OperatorKeysOpen =>
+            m_ShowDetail && !m_Advance.IsOpen && !m_Research.IsOpen && !m_Finance.IsOpen && !m_ResortPanel.IsOpen && !m_Problems.IsOpen &&
+            m_Dock?.IsMenuOpen != true && m_BuildMode?.IsToolActive != true;
+
+        /// <summary>Page Up and Page Down change the shown lift's operators, so the camera leaves them alone.</summary>
+        internal bool TakesPageKeys => OperatorKeysOpen && SelectedLift() is IOperatorCoverage staff && !staff.FixtureStaffing;
+
         private void HandleOperatorInput()
         {
-            if (!m_ShowDetail || m_Advance.IsOpen || m_Research.IsOpen || m_Finance.IsOpen || m_ResortPanel.IsOpen || m_Problems.IsOpen || m_Dock?.IsMenuOpen == true ||
-                m_BuildMode?.NamingOwnsTick(m_UpdateCount) == true ||
-                m_BuildMode?.IsToolActive == true || BuildToolWasActiveAtTickStart())
+            if (!OperatorKeysOpen || m_BuildMode?.NamingOwnsTick(m_UpdateCount) == true || BuildToolWasActiveAtTickStart())
                 return;
 
             KeyCode key;

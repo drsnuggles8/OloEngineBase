@@ -1040,7 +1040,8 @@ namespace Kestrel::Tests
         probe->SetFieldValue<i32>("Request", static_cast<i32>(Clock::kWatchSpeed) + 1);
         RunFrames(2);
         EXPECT_TRUE(probe->GetFieldValue<bool>("Refused"));
-        EXPECT_TRUE(feed.GetComponent<UITextComponent>().m_Text.starts_with("Speed refused: the speed is 0"));
+        EXPECT_TRUE(feed.GetComponent<UITextComponent>().m_Text.ends_with("  Speed refused: the speed is 0 (paused) to 5, or 6 to watch, and 7 is not"))
+            << feed.GetComponent<UITextComponent>().m_Text; // after its time
         EXPECT_EQ(clock.Pacing.Speed, 4u);
 
         // Range validation for this command is state-independent. Feed the

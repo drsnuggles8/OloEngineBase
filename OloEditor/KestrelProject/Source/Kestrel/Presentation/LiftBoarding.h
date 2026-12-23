@@ -283,10 +283,14 @@ namespace Kestrel::LiftBoarding
 
     [[nodiscard]] f32 Ease(f32 x);
 
-    // The snow's normal under somebody towed along `forward` over ground that rises `slope` metres
-    // a metre, `up` metres past where the carrier took them and with `left` to go. Upright at both
-    // ends, like everybody at a station.
-    [[nodiscard]] glm::vec3 TowedOver(f32 slope, const glm::vec3& forward, f32 up, f32 left);
+    // How far somebody leans, in radians, whose skis lie on snow that rises `rise` metres a metre
+    // ahead: with it all the way on the move, hardly when standing about (`upright` 0 to 1). The
+    // skis lie on the snow either way (GuestCrowd::ToMember).
+    [[nodiscard]] f32 LeanOf(f32 rise, f32 upright);
+
+    // How upright somebody on a surface lift is, `up` metres past where the carrier took them and
+    // with `left` to go: like everybody at a station at both ends.
+    [[nodiscard]] f32 UprightOnTow(f32 up, f32 left);
     [[nodiscard]] f32 MixAngle(f32 from, f32 to, f32 weight);
     // A value in [0, 1) from an ID and a salt; the same on every machine.
     [[nodiscard]] f32 Unit(u64 id, u64 salt);

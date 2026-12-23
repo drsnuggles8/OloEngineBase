@@ -745,6 +745,10 @@ namespace OloEngine
 
     void TerrainMaterial::CreateSplatmapTexturesFromCPU()
     {
+        // A server has no device. The weights stay readable on the CPU.
+        if (!RenderCommand::IsDeviceAvailable())
+            return;
+
         for (u32 i = 0; i < 2; ++i)
         {
             // Weights, so a LINEAR format: an sRGB one would decode them on
@@ -840,6 +844,10 @@ namespace OloEngine
         }
 
         const u64 totalPixels = pixelCount * 4; // RGBA8
+        // Without a device there is no texture to read back, and the mirror itself
+        // holds the weights a file gave.
+        const bool hadWeights = HasCPUSplatmaps();
+        const bool otherGrid = hadWeights && resolution != m_SplatmapResolution;
         m_SplatmapResolution = resolution;
         ++m_SplatmapRevision;
         // Initialisation loads the mirror and the GPU textures together, so any
@@ -848,7 +856,9 @@ namespace OloEngine
 
         for (u32 i = 0; i < 2; ++i)
         {
-            m_CPUSplatmaps[i].SetNum(static_cast<i32>(totalPixels), EAllowShrinking::No);
+            if (otherGrid)
+                m_CPUSplatmaps[i].Reset(); // its bytes lie in the old size's rows
+            m_CPUSplatmaps[i].SetNumZeroed(static_cast<i32>(totalPixels), EAllowShrinking::No);
         }
 
         // If splatmaps were loaded from file, read them back into CPU buffers
@@ -883,9 +893,9 @@ namespace OloEngine
         }
 
         // When layers exist (m_LayerCount > 0) but the first splatmap hasn't been loaded
-        // (!m_Splatmaps[0]), initialize splatmap 0's R channel to 1.0 so the first layer
-        // is fully visible by default
-        if (m_LayerCount > 0 && !m_Splatmaps[0])
+        // (no texture and no weights), initialize splatmap 0's R channel to 1.0 so the first
+        // layer is fully visible by default
+        if (m_LayerCount > 0 && !m_Splatmaps[0] && !hadWeights)
         {
             for (sizet p = 0; p < totalPixels; p += 4)
             {

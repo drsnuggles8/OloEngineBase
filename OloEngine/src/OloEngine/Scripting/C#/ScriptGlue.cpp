@@ -2581,10 +2581,10 @@ namespace OloEngine
         return scene ? StrategyCameraDriver::Find(*scene) : nullptr;
     }
 
-    static void StrategyCamera_Allow(bool keyboard, bool pointerOnWorld, bool wheel)
+    static void StrategyCamera_Allow(bool keyboard, bool pointerOnWorld, bool wheel, bool zoomKeys)
     {
         if (auto* camera = FindStrategyCamera())
-            camera->Allow(keyboard, pointerOnWorld, wheel);
+            camera->Allow(keyboard, pointerOnWorld, wheel, zoomKeys);
     }
 
     static i32 StrategyCamera_GetGesture()

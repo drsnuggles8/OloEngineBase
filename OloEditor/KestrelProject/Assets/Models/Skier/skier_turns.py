@@ -46,6 +46,8 @@ class Manner:
     face: float = .50      # the shoulders stay this much down the hill while the skis turn across
     lean: float = .17      # the trunk's own lean into the turn: less than the legs', never away from it
     late: float = 0        # the pressure held into the end of the turn
+    touch: float = 0       # instead of a plant the pole is swung forward this much and only brushes the snow: at more than
+                           # a few metres a second one that stuck would be snatched away
     bow: float = .39       # the trunk forward at the bottom
     hop: float = .030      # the skis lifted where the edges change
     reach: float = 1.0     # how far the pole swings out for its plant
@@ -89,22 +91,25 @@ class Manner:
 
 # Ability down the page, gentle and steep ground across it. On steep ground a beginner
 # crosses the hill in fear, an expert goes straight down it in quick short swings.
+# As long as they have to be at the speed the game skis at (SPEEDS): then a bend pulls with a third of a
+# skier's weight for a beginner and with nearly all of it for a racer, and they lean as far as that takes.
+SPEEDS = {"Beginner": 5.1, "Intermediate": 5.9, "Good": 7.0, "Expert": 8.3}  # metres a second along the run
 ABILITIES = ("Beginner", "Intermediate", "Good", "Expert")
 MANNERS = {
-    ("Beginner", 0): Manner(14, 2.8, 4.8, ahead=.09),
-    ("Beginner", 1): Manner(15, 4.6, 6.0, ahead=.10),
-    ("Intermediate", 0): Manner(20, 3.4, 3.8, ahead=.13),
-    ("Intermediate", 1): Manner(17, 4.0, 4.4, ahead=.13),
+    ("Beginner", 0): Manner(36, 2.8, 7.0, ahead=.06),
+    ("Beginner", 1): Manner(40, 3.4, 7.8, ahead=.06),
+    ("Intermediate", 0): Manner(34, 3.6, 5.8, ahead=.10),
+    ("Intermediate", 1): Manner(36, 4.0, 6.2, ahead=.10),
     # Works for its turns: well down, well up, the feet a hand apart, the shoulders swinging along.
-    ("Good", 0): Manner(24, 3.5, 3.2, tall=.898, low=.735, inside=.215, feet=.112, edge=.50, skid=.24, face=.40, lean=.18, bow=.38, hop=.045,
+    ("Good", 0): Manner(35, 4.0, 5.0, tall=.898, low=.755, inside=.300, feet=.112, edge=.60, skid=.20, face=.40, lean=.21, bow=.38, hop=.012, touch=.25,
                         drop=-.400, reach=1.0),
-    ("Good", 1): Manner(17, 2.9, 2.8, tall=.880, low=.728, inside=.260, feet=.100, edge=.62, skid=.32, face=.55, lean=.23,
-                        late=.030, bow=.38, hop=.055, uneven=1.2, reach=1.1, hands=.400, drop=-.385),
+    ("Good", 1): Manner(32, 3.2, 4.6, tall=.880, low=.768, inside=.275, feet=.100, edge=.60, skid=.26, face=.55, lean=.21,
+                        late=.015, bow=.34, hop=.012, uneven=1.2, reach=1.1, touch=.50, back=.080, hands=.400, drop=-.385),
     # The legs far out, one ski against the other, the body in one line with them, the arms open and low.
-    ("Expert", 0): Manner(33, 4.0, 3.4, tall=.893, low=.768, inside=.320, feet=.062, edge=.74, skid=.06, face=.45, lean=.27, late=.015,
+    ("Expert", 0): Manner(41, 4.6, 5.0, tall=.893, low=.772, inside=.360, feet=.078, edge=.74, skid=.08, face=.45, lean=.29, touch=.25, back=.030,
                           bow=.22, hop=0, uneven=.60, reach=.95, hands=.410, drop=-.420, ahead=.20),
-    ("Expert", 1): Manner(9.5, .85, 1.5, tall=.893, low=.798, inside=.260, feet=.070, edge=.66, skid=.52, face=.80, lean=.22,
-                          bow=.24, hop=.085, uneven=.45, reach=.75, flick=.31, hands=.390, drop=-.400, ahead=.75),
+    ("Expert", 1): Manner(19, 1.0, 2.3, tall=.885, low=.826, inside=.290, feet=.085, edge=.60, skid=.30, face=.80, lean=.23,
+                          bow=.22, hop=.010, uneven=.45, reach=.75, touch=.24, back=.075, flick=.31, hands=.390, drop=-.400, ahead=.75),
 }
 # In deep snow a good skier bobs: down into it, up and nearly out of it, the tips held up.
 POWDER = Manner(15, 1.7, 2.4, tall=.925, low=.690, inside=.110, feet=.072, edge=.24, skid=.10, face=.60, lean=.10, bow=.32, hop=.050, reach=.9,
@@ -130,30 +135,30 @@ def swing(u, m):
     from the skis to the head into the turn, a little bent at the hip, a pole for every turn. Measured against
     a film of the Middlebury College ski team, about 1940 (README)."""
     drop, s = m.tall - m.low, m.late
-    height = both(u, (.01, m.tall), (.10, m.tall - .34 * drop), (.22, m.tall - .80 * drop), (.33 + s, m.low),
-                  (.41 + .6 * s, m.low + .24 * drop), (.46 + .2 * s, m.low + .80 * drop))
-    inside = m.inside * alt(u, (.02, 0), (.12, -.57), (.26 + s, -1), (.37 + s, -.97), (.46, -.37))
-    into = alt(u, (.02, 0), (.12, .50), (.26 + s, 1), (.37 + s, .96), (.46, .40))
+    height = m.tall - drop * (.5 - .5 * cos(2 * tau * (u - .02 - .5 * s)))
+    # As much as the bend pulls, and that goes to and fro like the path itself.
+    into = sin(tau * (u - .25 * s))
+    inside = -m.inside * into
     facing = -m.face * m.heading(u - .015)
 
     def leg(t):
         # Outside in the first half, inside in the second.
-        out = m.inside * alt(t, (0, 0), (.14, .23), (.30 + s, .47), (.42, .20))
+        out = .45 * m.inside * sin(tau * (t - .25 * s))
         light = pulse((t - .5) % 1, .005, .055, .070, .150)
         both_light = pulse((t + .06) % .5, .015, .055, .070, .125)
         deep = m.sink * (.5 - .5 * cos(2 * tau * (t - .03)))
         return Leg(x=m.feet + out + .008 * light, y=m.hop * (.5 * light + .5 * both_light * min(m.hop / .05, 1)) - deep,
                    z=loop(t, (.02, .030), (.14, -.020), (.32, -.045), (.47, -.020), (.60, .035), (.80, .070), (.94, .055)),
                    yaw=m.skid * alt(t, (.0, .16), (.08, -.50), (.22, -1), (.35 + s, -.85), (.45, -.22)),
-                   edge=m.edge * alt(t, (.02, 0), (.09, -.38), (.26 + s, -1), (.38 + s, -.95), (.46, -.30)),
+                   edge=-m.edge * sin(tau * (t - .25 * s)),
                    tip=-m.hop * .7 * light + m.sink * .9 * (.4 + .6 * cos(2 * tau * (t - .03))), knee=alt(t, (.02, 0), (.12, -.16), (.30, -.34), (.43, -.16)))
 
     def arm(t):
         # This side's pole is planted at half the cycle, for the turn towards it.
         # The point stays where it went in for half a metre of the skier's way, which here is across the run.
         stays = .484 + .5 / m.travel
-        plant = pulse(t, .464, .484, stays, stays + .024)
-        r = m.reach
+        plant = pulse(t, .464, .484, stays, stays + .024) if not m.touch else 0
+        r = m.touch or m.reach
         tx, tz = m.passed((m.hands + .13, .28 + .24 * r), .480, t)
         upright = m.flick + .56 * (.474 - m.flick)
         # Outside in the first half it is low and ahead, inside in the second it is high and further back.
@@ -207,17 +212,17 @@ def plough(u, steep=0.0):
     height = both(u, (.03, .812), (.27, .768), (.44, .800)) - g(0, .055) + g(1, 1.4) * ripple(u, (5, .007, .4), (8, .007, .1), (13, .004, .6))
     # Crossing the hill it looks down it, and wishes it had not.
     peek = alt(u, (.02, 0), (.36, 0), (.415, 1), (.445, .9), (.485, 0))
-    # On the flat it leans over the outside ski as it was told; on the steep it leans into the hill.
+    # Upright between its skis, a little into the turn; on the steep it clings to the hill.
     hill = steep * alt(u, (.0, 1), (.12, .75), (.25, .0), (.36, -.70))
     return Style(
-        height=height, x=g(1, .45) * alt(u, (.04, .015), (.27, .090), (.44, .045)) + .080 * hill, z=-.145 - g(0, .060), hip_pitch=g(.24, .12),
-        hip_yaw=alt(u, (.03, .04), (.30, -.10), (.43, -.08)), hip_roll=alt(u, (.03, .0), (.27, -.05)) - .05 * hill,
+        height=height, x=g(1, 1.0) * alt(u, (.04, -.010), (.27, -.085), (.44, -.040)) + .040 * hill, z=-.145 - g(0, .060), hip_pitch=g(.24, .12),
+        hip_yaw=alt(u, (.03, .04), (.30, -.10), (.43, -.08)), hip_roll=alt(u, (.03, .0), (.27, .03)) - .03 * hill,
         pitch=both(u, (.03, .47), (.27, .55), (.44, .49)) + g(0, .06) + g(1, 1.6) * ripple(u, (5, .018, .2), (8, .016, .5), (13, .008, .8)),
         yaw=g(1, .5) * alt(u, (.0, .10), (.12, -.08), (.27, -.28), (.42, -.22)) + .16 * hill,
-        roll=g(1, .4) * alt(u, (.03, -.02), (.27, -.13), (.44, -.05)) - .20 * hill + g(1, 1.5) * ripple(u, (4, .020, .6), (7, .018, .2), (11, .008, .4)),
+        roll=alt(u, (.03, .0), (.27, .05), (.44, .02)) - .08 * hill + g(1, 1.5) * ripple(u, (4, .020, .6), (7, .018, .2), (11, .008, .4)),
         # Down at the tips, and once a turn a quick look at where it is going.
         nod=both(u, (.01, .50), (.08, .48), (.14, .10), (.21, .12), (.29, .50)) + g(0, .06), look=mix(.25, 1, both(u, (.02, 0), (.16, 1), (.30, 0))) * m.gaze(u) + .55 * peek,
-        tilt=alt(u, (.03, 0), (.27, -.06)), **legs_and_arms(u, leg, arm)).add(nod=-.26 * abs(peek), pitch=-.05 * abs(peek), height=.010 * abs(peek))
+        tilt=alt(u, (.03, 0), (.27, .03)), **legs_and_arms(u, leg, arm)).add(nod=-.26 * abs(peek), pitch=-.05 * abs(peek), height=.010 * abs(peek))
 
 
 def plough_turns(u, steep=0.0):
@@ -225,9 +230,9 @@ def plough_turns(u, steep=0.0):
     fright, after = pulse(u, .60, .66, .69, .82), pulse(u, .66, .72, .75, .90)
     more = mix(1, .7, steep)
     return plough(u, steep).add(
-        x=-.045 * fright, roll=more * (.16 * fright - .06 * after), pitch=-.16 * fright + .05 * after,
+        x=-.045 * fright, roll=more * (.10 * fright - .04 * after), pitch=-.16 * fright + .05 * after,
         left_arm_y=more * .30 * fright, left_arm_x=.07 * fright, left_arm_z=-.12 * fright, right_arm_y=-.10 * fright + .10 * after,
-        right_arm_x=-.06 * fright, nod=-.20 * fright, left_y=.035 * fright, left_edge=.10 * fright)
+        right_arm_x=-.06 * fright, nod=-.20 * fright, left_y=.035 * fright, left_edge=.05 * fright)
 
 
 def stem_turns(u, steep=0.0):
@@ -250,12 +255,12 @@ def stem_turns(u, steep=0.0):
                    y=.035 * step + .060 * close,
                    z=loop(t, (.0, .03), (.20, -.02), (.40, -.04), (.62, .01), (.80, .06)),
                    yaw=g(1, 1.12) * loop(t, (.02, -.285), (.12, -.265), (.27, -.150), (.42, .0), (.62, -.10), (.75, .0), (.85, .0), (.96, -.27)) + own,
-                   edge=g(1, 1.35) * loop(t, (.0, -.10), (.14, -.26), (.30, -.28), (.43, -.14), (.62, -.02), (.80, .16), (.90, .06)),
+                   edge=g(1, 1.15) * loop(t, (.0, -.10), (.14, -.30), (.30, -.44), (.43, -.20), (.62, .06), (.80, .32), (.90, .10)),
                    tip=.05 * close, knee=loop(t, (.05, -.26), (.25, -.28), (.45, -.05), (.75, .12), (.90, 0)))
 
     def arm(t):
         # The outside arm swings round with the shoulders.
-        return Arm(x=loop(t, (.0, .35), (.16, .25), (.28, .23), (.44, .29), (.72, .33), (.90, .34)) + g(0, .04),
+        return Arm(x=loop(t, (.0, .35), (.16, .29), (.28, .28), (.44, .31), (.72, .34), (.90, .35)) + g(0, .04),
                    y=loop(t, (.0, -.40), (.18, -.31), (.42, -.42), (.72, -.39)) + g(0, .04) + ripple(t, (5, .012, .7), (8, .013, .2), (13, .007, .5)),
                    z=loop(t, (.93, .16), (1.0, .20), (1.18, .43), (1.29, .41), (1.45, .30), (1.70, .24)),
                    elbow=.10, px=.40, py=-.53, pz=loop(t, (.0, -.76), (.2, -.60), (.5, -.74)))
@@ -264,14 +269,14 @@ def stem_turns(u, steep=0.0):
     hill = steep * alt(u, (.0, 1), (.09, .3), (.22, -.2), (.36, -.8))
     sway = ripple(u, (5, .7, .2), (8, .6, .6), (13, .35, .1))
     return Style(
-        height=height + .005 * sway, x=.006 * sway + alt(u, (.0, -.01), (.09, .115), (.20, .060), (.31, -.035), (.40, -.045), (.46, -.015)) + .055 * hill,
-        z=-.035 - .45 * (.90 - height) - g(0, .035), hip_pitch=.14 + .4 * (.90 - height),
-        hip_yaw=alt(u, (.0, .06), (.12, -.14), (.25, -.20), (.40, -.05)) + .5 * slip, hip_roll=alt(u, (.0, 0), (.10, -.07), (.32, -.05)),
+        height=height + .005 * sway, x=.006 * sway + alt(u, (.0, -.01), (.09, .035), (.19, -.120), (.30, -.225), (.39, -.170), (.46, -.045)) + .030 * hill,
+        z=-.035 - .45 * (.90 - height) - g(0, .085), hip_pitch=.14 + .4 * (.90 - height),
+        hip_yaw=alt(u, (.0, .06), (.12, -.14), (.25, -.20), (.40, -.05)) + .5 * slip, hip_roll=alt(u, (.0, 0), (.10, -.03), (.28, .08), (.40, .05)),
         pitch=both(u, (.06, .22), (.20, .30), (.31, .36), (.42, .33)) + g(0, .05) + .014 * sway,
         yaw=g(1, .85) * alt(u, (.0, .22), (.08, -.08), (.19, -.44), (.29, -.36), (.42, -.14)) + .35 * slip,
-        roll=alt(u, (.0, 0), (.10, -.11), (.24, -.12), (.40, -.05)) - .11 * hill + .016 * ripple(u, (4, .7, .5), (7, .6, .1), (11, .35, .8)),
+        roll=alt(u, (.0, 0), (.10, -.03), (.27, .13), (.40, .07)) - .05 * hill + .016 * ripple(u, (4, .7, .5), (7, .6, .1), (11, .35, .8)),
         nod=both(u, (.0, .10), (.14, .16), (.30, .08)) + g(0, .12), look=m.gaze(u),
-        tilt=alt(u, (.0, 0), (.12, -.06)), **legs_and_arms(u, leg, arm))
+        tilt=alt(u, (.0, 0), (.12, -.02), (.28, .05)), **legs_and_arms(u, leg, arm))
 
 
 def linked_turns(phase, ability, steep):

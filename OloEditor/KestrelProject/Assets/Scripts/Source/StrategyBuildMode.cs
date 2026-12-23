@@ -412,6 +412,7 @@ namespace Kestrel
             if (m_Request.Poll())
             {
                 m_Trail.Outcome(m_Request);
+                m_Signs.Outcome(m_Request);
                 m_Hint = null;
                 NoteOutcome();
             }
@@ -457,7 +458,7 @@ namespace Kestrel
                 detail = m_Trail.Update(hitPoint, confirm, overViewport, m_Request);
                 // Undo or redo can change the subject while a sketch stays active.
                 if (m_Trail.SubmittedSubject is ulong subject)
-                    TrackSubject(subject);
+                    TrackSubject(subject, inLine: true);
             }
             else if (m_Signs.Active)
             {
@@ -469,6 +470,8 @@ namespace Kestrel
                     ground = terrain.Position + ConstructionCommands.WorldOrigin;
                 m_ClickRefused = !ground.HasValue;
                 detail = m_Signs.Update(ground, confirm, overViewport, m_Request);
+                if (m_Signs.Submitted)
+                    TrackSubject(0);
             }
             else if (m_Lifts.IsActive)
             {
@@ -484,7 +487,7 @@ namespace Kestrel
 
             // The engine moves the camera once per displayed frame; here it learns what belongs to it.
             m_Camera.Allow(keyboard: onScreen && !naming && !m_Trail.Naming, pointerOnWorld: overWorld,
-                           wheel: onScreen && m_Hud?.TakesWheel(cursor, viewport) != true);
+                           wheel: onScreen && m_Hud?.TakesWheel(cursor, viewport) != true, zoomKeys: m_Hud?.TakesPageKeys != true);
             Input.ShowPointer((int)PointerChoice.For(m_Camera.Gesture, IsToolActive, overWorld, m_ClickRefused));
         }
 
@@ -619,9 +622,13 @@ namespace Kestrel
             TrackSubject(subject);
         }
 
-        private void TrackSubject(ulong subject)
+        // The piste being drawn sent the request in flight, and its own line says why it is refused.
+        private bool m_RefusalInLine;
+
+        private void TrackSubject(ulong subject, bool inLine = false)
         {
             m_RequestSubject = subject;
+            m_RefusalInLine = inLine;
             m_Hint = null;
             // A refusal at submission is an outcome already.
             if (m_Request.State == BuildRequestState.Refused)
@@ -640,8 +647,7 @@ namespace Kestrel
                 else
                     m_Hud?.Notice("Test failed. " + m_Request.Message);
             }
-            // While a piste is drawn its own line says why.
-            else if (m_Request.State == BuildRequestState.Refused && (m_RequestSubject != 0 || !m_Trail.Active))
+            else if (m_Request.State == BuildRequestState.Refused && !(m_RefusalInLine && m_Trail.Active))
                 m_Hud?.Notice(m_Request.Message);
             if (m_RequestSubject == 0)
                 return;

@@ -887,6 +887,17 @@ namespace Kestrel::Tests
         EXPECT_NEAR(end[3].y, 0.0f, 1e-4f);
         EXPECT_LT(glm::distance(glm::vec3(end[3]), clear), 0.4f);
         EXPECT_NEAR(glm::distance(end[3], frame.Riders.at(12).Transform[3]), 0.56f, 1e-3f);
+
+        // Of two rides that end inside a tick the later one says where a guest sat, in whichever
+        // order the lifts are drawn (#2191).
+        ASSERT_TRUE(frame.Seats.contains(11));
+        const auto own = frame.Seats.at(11);
+        for (const f64 later : { 5.0, -5.0 })
+        {
+            frame.Seats[11] = { own.Lift + 1, 1u - own.Index, own.Delivery + later };
+            sample(contact + 6.0);
+            EXPECT_EQ(frame.Seats.at(11).Lift, later > 0.0 ? own.Lift + 1 : own.Lift);
+        }
     }
 
     TEST_F(KestrelLiftTool, RidersOnASlopeBoardOverTheDeckAndMeetTheSnowAfterAStop)
@@ -1341,6 +1352,8 @@ namespace Kestrel::Tests
                 std::set<u64> boarded, left;
                 std::set<GuestCrowd::Clip> played;
                 f32 steepest = 0.0f;
+                f32 buried = 0.0f;
+                u32 onSnow = 0, rough = 0;
                 f32 widest = 0.0f;
                 f32 closest = 1.0e9f;
                 constexpr f64 frame = 1.0 / 30.0;
@@ -1371,12 +1384,27 @@ namespace Kestrel::Tests
                             {
                                 // However steep it is, what it holds stays under the rope.
                                 const f32 hold = its == 4 ? 0.80f : 0.95f;
-                                const glm::vec3 off = proxy.Position + proxy.Ground * hold - glm::vec3(pose.Transform[3]);
+                                const glm::vec3 off = proxy.Position + GuestCrowd::BodyUp(proxy) * hold - glm::vec3(pose.Transform[3]);
                                 ASSERT_LT(glm::length(glm::vec2(off.x, off.z)), 0.01f) << "guest " << id << " at " << seconds << " s";
                             }
                         }
                         const f32 tilt = std::acos(std::min(proxy.Ground.y, 1.0f));
                         steepest = std::max(steepest, tilt);
+                        // Both ends of a ski on the terrain itself, wherever nobody is on a deck or in a chair.
+                        if (const auto* site = Construction::Find(*m_Scene); site && !line.Machine.Aerial)
+                        {
+                            const auto member = GuestCrowd::ToMember(proxy, id, glm::vec3(0.0f), GuestCrowd::BodyClips{}, nullptr);
+                            for (const f32 end : { -0.9f, 0.97f })
+                            {
+                                const glm::vec3 tip(member.Transform * glm::vec4(0.0f, 0.0f, end, 1.0f));
+                                if (const auto ground = Construction::ReadGroundHeight(*m_Scene, *site, { tip.x, tip.z }))
+                                {
+                                    buried = std::max(buried, std::abs(tip.y - *ground));
+                                    rough += std::abs(tip.y - *ground) > 0.03f;
+                                    ++onSnow;
+                                }
+                            }
+                        }
                         const auto last = before.find(id);
                         if (last == before.end())
                             continue;
@@ -1413,8 +1441,11 @@ namespace Kestrel::Tests
                 }
                 EXPECT_GE(boarded.size(), 20u);
                 EXPECT_GE(left.size(), 20u);
-                const bool tow = type == "kestrel.lift.t_bar" || type == "kestrel.lift.rope_tow";
-                EXPECT_EQ(steepest > 0.05f, tow && slope) << "the skis lie on the snow they are towed over: " << steepest;
+                EXPECT_EQ(steepest > 0.05f, slope) << "whoever is on the snow has the skis on it: " << steepest;
+                // A ski is stiff: it bridges the edge of a station's levelled ground.
+                EXPECT_LT(buried, 0.12f) << "metres a ski's end is under the snow or over it";
+                EXPECT_LT(20 * rough, onSnow + 1) << "ends more than 3 cm off, of " << onSnow;
+                EXPECT_TRUE(type.contains("chair") || onSnow > 1'000u);
                 // Everybody holds what draws them up, with the hand on that side.
                 using enum GuestCrowd::Clip;
                 const bool two = type == "kestrel.lift.t_bar";
@@ -1642,7 +1673,7 @@ namespace Kestrel::Tests
                     waiting += proxy.Pose == Wait || proxy.Pose == WaitCold || proxy.Pose == WaitTalk;
                     continue;
                 }
-                if (away < LiftVisuals::kNearMetres + 5.0f)
+                if (away < LiftVisuals::kNearMetres + LiftVisuals::kNearSlack + 5.0f)
                     continue;
                 ++distant;
                 ASSERT_EQ(proxy.Pose, GuestCrowd::Clip::Queue) << "guest " << id << ", " << away << " m away";
@@ -1676,7 +1707,7 @@ namespace Kestrel::Tests
             earlier = std::move(now);
         }
         const auto& stations = behind.View.Cableways.Lines.at(built.Record).Stations;
-        ASSERT_GT(glm::distance(stations[0].Origin, last), LiftVisuals::kNearMetres + 20.0f) << "control";
+        ASSERT_GT(glm::distance(stations[0].Origin, last), LiftVisuals::kNearMetres + LiftVisuals::kNearSlack) << "control";
         EXPECT_GT(moving, 20u);
     }
 
@@ -3147,6 +3178,68 @@ namespace Kestrel::Tests
     }
 
     // A queue longer than the ground that is read at first stands on the snow to its end.
+    // At an empty lift the next carrier is the guest's own (#2191), and who has only just come out of
+    // a building may have to be on its way to the mark at once: from beside it, never first out of
+    // the station and back in.
+    TEST_F(KestrelLiftTool, WhoComesLateToAnEmptyChairliftIsOnTheWayToItsChair)
+    {
+        for (const std::string_view type : { "kestrel.lift.single_chair", "kestrel.lift.double_chair" })
+        {
+            SCOPED_TRACE(type);
+            m_Scene = Scene::Create();
+            m_Scene->SetRenderingEnabled(false);
+            m_Scene->PinGameContent();
+            const auto built = OpenWithQueue(*m_Scene, type, 1);
+            GuestCrowd::ProxyWorld world;
+            world.Watching = true;
+            const auto present = [&](f64 now)
+            {
+                LiftVisuals::Present(*m_Scene, world.Cableways, now, false);
+                GuestCrowd::Refresh(*m_Scene, world);
+            };
+            present(static_cast<f64>(kNineOClock));
+            Guests::Guest guest;
+            guest.Id = Lifts::kGuestRiderBit | 1;
+            guest.Act = Guests::Activity::WithLift;
+            guest.Where = built.Segment;
+            GuestCrowd::Passage passage;
+            passage.From = LookAhead::Came::Other;
+            u32 late = 0, tooLate = 0;
+            for (u64 second = 0; second < 8; ++second)
+            {
+                guest.Since = kNineOClock + second;
+                const f64 since = static_cast<f64>(guest.Since);
+                present(since);
+                const auto& leaving = world.Cableways.Lines.at(built.Record).Leaving;
+                if (leaving.IsEmpty() || leaving[0].Leave > since || leaving[0].Pass < since + 1.0)
+                    continue;
+                ++late;
+                tooLate += leaving[0].Pass < since + 5.0;
+                const f64 pass = leaving[0].Pass;
+                const glm::vec4 hut = world.Cableways.Lines.at(built.Record).Bottom.Footprint;
+                const auto inside = [&](const glm::vec3& at, f32 room)
+                {
+                    const glm::vec3 offset = at - world.Cableways.Lines.at(built.Record).Stations[0].Origin;
+                    return offset.x > hut.x - room && offset.x < hut.z + room && offset.z > hut.y - room && offset.z < hut.w + room;
+                };
+                bool entered = false;
+                GuestCrowd::Proxy proxy, last;
+                for (u32 i = 0; since + i / 60.0 < pass; ++i)
+                {
+                    present(since + i / 60.0);
+                    ASSERT_TRUE(GuestCrowd::MapGuest(guest, world, since + i / 60.0, 0.0f, proxy, passage));
+                    if (i > 0)
+                        ASSERT_LT(glm::distance(proxy.Position, last.Position), 0.12f) << i / 60.0 << " s after it came, in second " << second;
+                    ASSERT_FALSE(entered && !inside(proxy.Position, 0.5f)) << "out of the station again after " << i / 60.0 << " s, in second " << second;
+                    entered |= inside(proxy.Position, 0.0f);
+                    last = proxy;
+                }
+            }
+            EXPECT_GT(late, 0u) << "control: somebody came when it was time to go to the mark";
+            EXPECT_GT(tooLate, 0u) << "control: and somebody with no time for the way round";
+        }
+    }
+
     // Films showed guests flying over the hut to the back of a queue that stands on a hillside.
     TEST_F(KestrelLiftTool, TheWayToTheBackOfAQueueIsOverTheSnow)
     {
