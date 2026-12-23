@@ -318,7 +318,7 @@ namespace OloEngine::Tests
         const auto weightsOf = [](const Ref<TerrainMaterial>& material) -> const TArray<u8>&
         { return std::as_const(*material).GetSplatmapData(0); };
 
-        const Ref<TerrainMaterial> edited = terrainOf(GetScene()).m_Material;
+        Ref<TerrainMaterial> edited = terrainOf(GetScene()).m_Material;
         ASSERT_TRUE(edited && edited->HasCPUSplatmaps());
         const TArray<u8> generated = weightsOf(edited);
         TerrainPaintSettings brush;
@@ -332,7 +332,8 @@ namespace OloEngine::Tests
         ASSERT_FALSE(painted == generated) << "the brush did not paint";
         const std::vector<u8> save = SaveGameSerializer::CaptureSceneState(GetScene());
 
-        const Ref<Scene> play = Scene::Copy(GetSceneRef());
+        Ref<Scene> editScene = GetSceneRef();
+        Ref<Scene> play = Scene::Copy(editScene);
         play->SetIs3DModeEnabled(true);
         play->OnViewportResize(kWidth, kHeight);
         play->SetRenderingEnabled(true);
