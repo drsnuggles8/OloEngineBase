@@ -1033,10 +1033,10 @@ def hairdo(model: Model, length: float = 0.55, volume: float = 0.020, wave: floa
         out = (flow[:-2] + flow[2:] + 2 * out + np.roll(out, 1, 1) + np.roll(out, -1, 1)) / 6
         out = np.maximum(out, least)
     out = out - 0.0035 * groove * full * under
-    if band:  # pressed in by a few millimetres, about as far as the band is thick: its outside continues the outline of the hair
+    if band:  # it hardly presses the hair in: a light mesh turns a groove into a dent, and the crown into a dome of its own
         a = math.radians(band[0])
         off = np.abs((d * out[..., None]) @ np.array([0, math.cos(a), -math.sin(a)]) - band[1]) / (band[2] / 2)
-        out = np.maximum(out - 0.0050 * (1 - soft_step(0.90, 1.16, off)) * np.minimum(1.3 * full, 1), bare + 0.0015)
+        out = np.maximum(out - 0.0014 * (1 - soft_step(0.60, 1.50, off)) * full, bare + 0.0015)
     out[0] = out[1].mean()
     grid = dome.centre + d * out[..., None]
     # Turned under: the last rows roll back towards the head.
@@ -1108,7 +1108,7 @@ def head_band(model: Model, over: Garment | None = None, wide: float = 0.062, ti
     angle = 2 * math.pi * np.arange(m) / m
     a = math.radians(tilt)
     up, ahead = np.array([0, math.cos(a), -math.sin(a)]), np.array([0, math.sin(a), math.cos(a)])
-    layers = [(-0.5, 0.0003), (-0.46, 0.0030), (-0.25, 0.0040), (0.0, 0.0044), (0.25, 0.0040), (0.46, 0.0028), (0.5, 0.0003)]
+    layers = [(-0.5, 0.0002), (-0.45, 0.0026), (-0.25, 0.0034), (0.0, 0.0037), (0.25, 0.0034), (0.45, 0.0022), (0.5, 0.0002)]
     rows = []
     for k, off in layers:
         h = height + wide * k * (1 + 0.14 * np.sin(angle + math.pi))

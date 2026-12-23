@@ -102,6 +102,7 @@ class Strips:
             r = np.maximum(r, (np.roll(r, 1, 1) + np.roll(r, -1, 1)) / 2)
         self.table = r
         self.rows: list[dict] = []
+        self.ceiling = None  # function(turn) -> elevation no strip may pass, where a band lies on the hair
 
     def at(self, turn, rise, lift=0.0) -> np.ndarray:
         turn, rise, lift = np.broadcast_arrays(np.asarray(turn, float) % 360, np.clip(np.asarray(rise, float), -78, 89.9), np.asarray(lift, float))
@@ -147,7 +148,10 @@ class Strips:
         p = np.stack([mid - side * half, mid + side * half], 1)
         d = p - self.dome.centre  # both edges follow the head; those of a flat strip stand off it and throw a shadow on the next
         flat = np.linalg.norm(d, axis=2, keepdims=True)
-        under = self.at(np.degrees(np.arctan2(d[..., 0], d[..., 2])), np.degrees(np.arcsin(d[..., 1] / flat[..., 0])), lift[:, None] * ([1.0, 1.0] if kind == "short" else [0.75, 1.0]) + (0.0 if kind == "short" else 0.0014))
+        there, high = np.degrees(np.arctan2(d[..., 0], d[..., 2])), np.degrees(np.arcsin(d[..., 1] / flat[..., 0]))
+        if self.ceiling:  # the upper corner of a slanting strip would stand out over the band
+            high = np.minimum(high, np.vectorize(self.ceiling)(there) - 0.4)
+        under = self.at(there, high, lift[:, None] * ([1.0, 1.0] if kind == "short" else [0.75, 1.0]) + (0.0 if kind == "short" else 0.0014))
         p = under.reshape(-1, 3)
         uv = np.stack([np.stack([np.full(len(s), left), 1 - s], 1), np.stack([np.full(len(s), right), 1 - s], 1)], 1).reshape(-1, 2)
         n = np.repeat(out, 2, 0)
@@ -188,7 +192,7 @@ class Strips:
 # --- how it was worn ----------------------------------------------------------------------------------------------------
 def waves(s: Strips, band: tuple) -> None:
     """The fifties: brushed off the brow from under the band, over the ears and back to the nape in one sweep, the ends turned in."""
-    edge = lambda turn: s.below(band, turn)  # noqa: E731
+    s.ceiling = edge = lambda turn: s.below(band, turn)  # noqa: E731
     for k, (start, end) in enumerate(((3, 44), (14, 62), (28, 78))):  # off the brow
         s.both([(start, edge(start) - 0.8, 0.0008), (start + 10, edge(start + 10) - 3.0 - k, 0.0035), ((start + end) / 2 + 6, edge((start + end) / 2) - 9 - 2 * k, 0.0040), (end, edge(end) - 17 - 3 * k, 0.0026)], 0.022, "lock", 5, 0.75)
     for k, turn in enumerate((52, 64, 76, 88, 100, 112, 124)):  # one long lock beside the other, all the same way
@@ -203,7 +207,7 @@ def waves(s: Strips, band: tuple) -> None:
 
 def swept_back(s: Strips, band: tuple) -> None:
     """Combed back tightly to a bun, the ears free: the hairline fades over the brow and the temples, a few strands get away."""
-    edge = lambda turn: s.below(band, turn)  # noqa: E731
+    s.ceiling = edge = lambda turn: s.below(band, turn)  # noqa: E731
     for turn in np.arange(5, 62, 9.0):
         top = edge(turn)
         s.both([(turn + 3, top - 0.3, 0.0008), (turn + 1, top - 3.5, 0.0026), (turn - 1, top - 9.5, 0.0010)], 0.020, "short", 3, 1.0)

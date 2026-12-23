@@ -183,8 +183,8 @@ def hair_piece(tx, look):
     shine = ridge(np.sin(high * 6.4 * 1.9 + 0.55 * np.sin(2 * across + 1)) - 0.65, 0.35)
     tone = 0.82 + 0.17 * strand + 0.06 * lock + 0.10 * shine
     deep = np.clip(-tx.fold, 0, 1)
-    color = look["hair"] * np.maximum(tone, 0.12)[:, None] * (1 - 0.45 * deep)[:, None]
-    return Coat(np.maximum(color, 0.003), 0.78 - 0.05 * shine + 0.08 * strand, 0.0008 * strand + 0.0007 * lock)
+    color = look["hair"] * np.maximum(tone, 0.12)[:, None] * (1 - 0.18 * deep)[:, None]
+    return Coat(np.maximum(color, 0.003), 0.78 - 0.05 * shine + 0.08 * strand, 0.00030 * strand + 0.00025 * lock)
 
 
 def twisted_hair(tx, look):
