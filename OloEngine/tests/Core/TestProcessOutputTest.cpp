@@ -1,5 +1,6 @@
 // OLO_TEST_LAYER: unit
 
+#include "TestPaths.h"
 #include "TestProcessLaunch.h"
 
 #include <gtest/gtest.h>
@@ -9,10 +10,6 @@
 #include <fstream>
 #include <iostream>
 #include <string>
-
-#ifndef OLO_TEST_SELF_EXE
-#error "OLO_TEST_SELF_EXE must be defined by OloEngine/tests/CMakeLists.txt"
-#endif
 
 namespace
 {
@@ -71,7 +68,7 @@ TEST(TestProcessOutput, ProgressReachesARedirectedLogAtOnce)
 {
     SetProbe("1");
     const auto child = OloEngine::Tests::RunProcessWithTimeout(
-        OLO_TEST_SELF_EXE,
+        OloEngine::Tests::Paths::TestBinary(),
         { "--gtest_filter=TestProcessOutputProbe.PrintsProgressThenExitsWithoutFlushing" }, "", 120000, 0);
     SetProbe(nullptr);
     ASSERT_TRUE(child.Launched) << child.Error;

@@ -40,6 +40,7 @@
 #include "OloEngine/Renderer/Vertex.h"
 #include "OloEngine/Serialization/GroomBindingBinaryFormat.h"
 #include "OloEngine/Serialization/ZlibSection.h"
+#include "TestPaths.h"
 
 #include <bit>
 #include <cstddef>
@@ -56,10 +57,6 @@
 
 using namespace OloEngine;
 using namespace OloEngine::GroomBindingTest;
-
-#ifndef OLO_TEST_EDITOR_ROOT
-#error "OLO_TEST_EDITOR_ROOT must be defined by the test target"
-#endif
 
 namespace
 {

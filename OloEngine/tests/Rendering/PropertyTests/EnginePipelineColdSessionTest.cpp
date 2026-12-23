@@ -56,6 +56,7 @@
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Scene/SceneTransition.h"
 #include "OloEngine/Utils/PlatformUtils.h" // Time::SetMockTime
+#include "TestPaths.h"
 
 #if OLO_WITH_VULKAN
 #include "Platform/Vulkan/VulkanCapabilities.h"

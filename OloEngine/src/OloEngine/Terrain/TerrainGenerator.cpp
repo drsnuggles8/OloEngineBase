@@ -681,6 +681,7 @@ namespace OloEngine
         material.InitializeCPUSplatmaps(res);
         RefreshSplatmapRegion(material, data, rules, { worldSizeX, worldSizeZ, heightScale },
                               { 0, 0, data.GetResolution(), data.GetResolution() });
+        material.SetHandPainted(false);
         OLO_CORE_INFO("TerrainGenerator: Auto-assigned splatmap ({}x{}, {} rules)", res, res, rules.Num());
     }
 

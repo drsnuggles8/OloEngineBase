@@ -29,6 +29,7 @@
 #include "OloEngine/Renderer/Vertex.h"
 #include "OloEngine/Renderer/VirtualGeometry/VirtualMesh.h"
 #include "OloEngine/Renderer/VirtualGeometry/VirtualMeshBuilder.h"
+#include "TestPaths.h"
 
 #include <algorithm>
 #include <array>
@@ -37,10 +38,6 @@
 #include <filesystem>
 #include <iostream>
 #include <string>
-
-#ifndef OLO_TEST_EDITOR_ROOT
-#error "OLO_TEST_EDITOR_ROOT must be defined by the test target's CMake"
-#endif
 
 namespace OloEngine::Tests
 {
