@@ -6,7 +6,7 @@ AssetSpec:
   Version: 1
   Parts:
     - Mesh: PisteMarkerBlue.gltf
-      Kind: Prop
+      Kind: SmallProp
       Size: [0.37, 2.16, 0.09]
       Footprint: [-0.05, -0.05, 0.05, 0.05]
       CloseUps:
@@ -36,7 +36,7 @@ AssetSpec:
         Made in: >-
           part of the piste group's session, about 40 minutes for 20 parts and their sheets.
     - Mesh: PisteMarkerRed.gltf
-      Kind: Prop
+      Kind: SmallProp
       Size: [0.37, 2.16, 0.09]
       Footprint: [-0.05, -0.05, 0.05, 0.05]
       CloseUps:
@@ -66,7 +66,7 @@ AssetSpec:
         Made in: >-
           part of the piste group's session, about 40 minutes for 20 parts and their sheets.
     - Mesh: PisteMarkerBlack.gltf
-      Kind: Prop
+      Kind: SmallProp
       Size: [0.37, 2.16, 0.09]
       Footprint: [-0.05, -0.05, 0.05, 0.05]
       CloseUps:

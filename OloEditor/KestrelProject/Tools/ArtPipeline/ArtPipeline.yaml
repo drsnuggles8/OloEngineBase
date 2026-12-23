@@ -74,6 +74,17 @@ ArtPipeline:
       MaxBelowGround: 0.45
       Pivot: BaseCentre
       RequireFootprint: true
+    # A prop of so few closed boards, discs or logs that the simplifier gets one level out of it and not two: a queue rail has 328
+    # triangles, a piste marker 444, a terrace table 1,144, a stack of firewood 2,484. Heavier props have to give three levels.
+    - Kind: SmallProp
+      MaxTriangles: 2500
+      MaxTextureSize: 1024
+      MaxTextureMiB: 8
+      MinLodLevels: 2
+      Height: [0.2, 6]
+      MaxBelowGround: 0.45
+      Pivot: BaseCentre
+      RequireFootprint: true
     - Kind: Character
       MaxTriangles: 9000
       MaxTextureSize: 512

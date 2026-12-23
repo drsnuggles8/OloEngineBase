@@ -6,7 +6,7 @@ AssetSpec:
   Version: 1
   Parts:
     - Mesh: TerraceTable.gltf
-      Kind: Prop
+      Kind: SmallProp
       Size: [1.91, 0.76, 1.59]
       Footprint: [-0.7, -0.8, 0.7, 0.8]
       CloseUps:

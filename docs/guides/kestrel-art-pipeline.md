@@ -141,6 +141,7 @@ with 20,000 skiers on screen ([north-star.md](../process/north-star.md)):
 | LiftStation | 48,000 | 1024 | 24 MiB | 3 | 1.5–16 m | BaseAnchor |
 | Building | 80,000 | 1024 | 24 MiB | 3 | 0.3–32 m | BaseCentre |
 | Prop | 16,000 | 1024 | 8 MiB | 3 | 0.2–6 m | BaseCentre |
+| SmallProp | 2,500 | 1024 | 8 MiB | 2 | 0.2–6 m | BaseCentre |
 | Character | 9,000 | 512 | 4 MiB | 3 | 1.5–2.1 m | BaseCentre |
 | AnchoredProp | 15,000 | 1024 | 8 MiB | 2 | 0.8–6 m | BaseAnchor |
 | Stake | 80 | 1024 | 8 MiB | 1 | 0.8–3 m | BaseAnchor |

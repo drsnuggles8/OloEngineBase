@@ -150,6 +150,7 @@ LOD 0 triangles, memory of a part's own maps and LOD levels per kind, in
 | LiftTower | 12,000 | 8,722 | 12 MiB | 12 MiB | 3 (has 6) | none |
 | LiftCarrier | 3,000 | 1,766 | 12 MiB | 12 MiB | 2 (has 4) | none |
 | Prop | 16,000 | 13,336 | 8 MiB | 12 MiB | 3 (has 6) | new; a rack full of skis is the ceiling, most props stay under 5,000 |
+| SmallProp | 2,500 | 2,484 (firewood stack) | 8 MiB | 24 MiB | 2 (have 2) | new (#2147 part 2): closed boards, discs and logs the simplifier halves once and not twice |
 | Character | 9,000 | — | 4 MiB | — | 3 | none (#1748) |
 | AnchoredProp, Mast | 15,000; 9,000 | 14,300 (SnowGunIced); 8,418 (FloodlightMastSnow) | 8 MiB | 36 MiB | 2 | new (#2147 part 2): stands on its pivot, not round it |
 | Stake | 80 | 42 (edge pole) | 8 MiB | 12 MiB | 1 | new: hundreds in one view, too few triangles for a chain |
