@@ -16,49 +16,51 @@ and sets were traced further, by hand.
 
 ## The register
 
-`open` means no decision has been prepared yet.
+`open` means no decision has been prepared yet. The files counted under *Other answers in the engine* are also the ones
+that could use the capability. *Measured by* names a benchmark or an instrument that exists; behaviour tests are not
+listed there. *Look again when* says what brings the row back before or after its decision.
 
-| Capability | What users rely on | Users | Other answers in the engine | Decision |
-|---|---|---|---|---|
-| **Maps and sets** (`TMap`, `TSet`) | [below](#maps-and-sets-2162): five owners with different needs | 6 / 0 / 2 by name; 17 production files traced | `std::unordered_map` / `_set` 374 / 4 / 52, `std::map` / `set` 55 / 1 / 134 | **recommendation below; the owner decides after the measurements** |
-| Bit arrays (`TBitArray`) | nothing outside the map and set library | 0 / 0 / 1 | `std::bitset`, `std::vector<bool>` 14 / 0 / 12 | follows maps and sets |
-| Sparse storage (`TSparseArray`) | nothing outside the map and set library | 0 / 0 / 1 | none | follows maps and sets |
-| Sequences (`TArray`, `TArrayView`) | growable contiguous storage; elements must be bitwise relocatable | 516 / 13 / 193 | `std::vector` 663 / 18 / 849 | in use, stays as CLAUDE.md says (#2159) |
-| Inline storage (`TInlineAllocator` and relatives) | no heap block below a fixed count | 0 / 2 / 2 | `std::array` 340 / 5 / 340 | open |
-| Fixed arrays (`TStaticArray`) | a count known at compile time | 0 / 1 / 0 | `std::array` | open |
-| Strings (`FString`) | UTF-8 text that is bitwise relocatable | 223 / 1 / 65 | `std::string` 921 / 16 / 811 | in use, stays as CLAUDE.md says (#2159) |
-| Double-ended queues (`TDeque`) | push and pop at both ends | 3 / 1 / 0 | `std::deque`, `std::queue` 21 / 0 / 2 | open |
-| Linked lists (`TDoubleLinkedList`) | elements keep their address, so they may hold types that cannot be relocated | 16 / 0 / 6 | none | open |
-| Intrusive list (`TIntrusiveLinkedList` family) | scheduler bookkeeping without allocation | 0 / 1 / 0 | none | open |
-| Queue for two threads (`TSpscQueue`, `TQueue`) | one producer, one consumer | 0 / 0 / 1 and 0 / 0 / 0 | none | open |
-| Many-producer queues (`TMpscQueue`, `TClosableMpscQueue`, `TConsumeAllMpmcQueue`, `FAAArrayQueue`) | the task scheduler uses the last two | 0 / 0 / 1, 0 / 0 / 1, 0 / 1 / 1, 0 / 1 / 0 | mutex plus `std::queue` | open |
-| Safe reclamation (hazard pointers) | blocks of the scheduler's local queue | 0 / 0 / 1, and `FAAArrayQueue` | none | open |
-| Heaps and priority queues (`Algo` heap functions) | reached through `TArray`'s heap members | 0 / 1 / 0 | `std::priority_queue` and heap algorithms 4 / 0 / 0 | open |
-| Sorting (`Algo::Sort` family) | unstable and stable sort over a range | 2 / 8 / 0 | `std::sort` family 140 / 1 / 101 | open |
-| Binary search (`Algo::LowerBound` family) | position in a sorted range | 1 / 0 / 0 | `std::lower_bound` family 32 / 0 / 5 | open |
-| Cancellable loads (`TCancellableLoadSet`) | one load per key, cancel, byte budget | 4 / 0 / 0 | none | open |
-| Cancellation tokens (`FCancellationToken`) | ask a running task to stop | 0 / 0 / 1 | `std::stop_token` in tests only (7) | open |
-| Concurrency limit (`FTaskConcurrencyLimiter`) | at most N tasks of a kind | 0 / 0 / 1 | none | open |
-| Locks (`FMutex` family) | mutual exclusion, shared and recursive forms | 91 / 8 / 6 | `std::mutex` family 85 / 5 / 10 | open |
-| Waiting and signalling (`FEvent`, `FManualResetEvent`, `FSemaphore`, `FEventCount`) | block until signalled | 5 / 7 / 6 | `std::condition_variable` and relatives 11 / 1 / 9 | open |
-| Address-based waiting (`ParkingLot`) | the locks above are built on it | 0 / 1 / 1, and `Threading/` | none | open |
-| Threads (`FThread`, `FRunnableThread`) | named threads with a priority | 13 / 3 / 2 | `std::thread`, `std::async` 13 / 1 / 54 | open |
-| Tasks (`Tasks::`, `ParallelFor`) | run work on the scheduler's workers | 59 / 6 / 38 (`ParallelFor` 23 / 0 / 3) | none | open |
-| Named-thread work (`FNamedThreadManager`, game-thread calls) | run a function on the game or render thread | 21 / 0 / 22 | none | open |
-| Per-tick order (`SystemScheduler`) | order from declared reads and writes | 8 / 0 / 6 | none | open |
-| General allocator (`FMemory`) | allocation behind the containers | 1 / 9 / 1 | global `operator new` | open |
-| Allocator checks (poison, purgatory and verify proxies) | find memory errors | 0 / 1 / 0 | AddressSanitizer build | open |
-| Allocation tracking (`FLowLevelMemTracker`) | memory by tag | 0 / 0 / 0 | renderer memory accounting | open |
-| Stack memory (`FMemStack`) | scratch freed as one | 0 / 2 / 0 | none | open |
-| Page allocator (`FPageAllocator`) | pages for stack memory | 0 / 0 / 0, and `FMemStack` | none | open |
-| Lock-free lists and fixed-size allocators | recycled small blocks | 0 / 5 / 4 | none | open |
-| Memory views (`FMemoryView`) | a pointer with a size | 0 / 1 / 1 | `std::span` | open |
-| Archives (`FArchive`) | one function that reads and writes | 48 / 6 / 53 | `StreamReader` / `StreamWriter` 27 / 0 / 20 | open |
-| Callables (`TUniqueFunction`, `TFunctionRef`, `TFunction`) | move-only and borrowed callables | 9 / 6 / 2 | `std::function`, `std::move_only_function` 192 / 4 / 89 | open |
-| Shared ownership (`TSharedPtr` family, `TRefCountPtr`) | used by the task code | 0 / 4 / 1 | `Ref` 745 / 4 / 603; `std::` smart pointers and `Scope` 155 / 9 / 68 | open |
-| Tuples (`TTuple`, `TPair`) | key and value of a map element | 0 / 2 / 1 | `std::tuple`, `std::pair` | follows maps and sets |
-| Command execution, lazy singleton, process forking (`Misc/`) | allocator interface, event pool, thread start | 0 / 0 / 0, 0 / 1 / 0, 0 / 3 / 0 | none | open |
-| Occlusion culling | hide draws behind others: `OcclusionCuller` + `OcclusionQueryPool` (hardware queries), `GPUDrivenOcclusionPass`, `DeferredGPUOcclusionPass`, over the shared `HZBGenerator` | 4 / 0 / 0, 9 / 0 / 1, 9 / 0 / 3, 6 / 0 / 2, 8 / 0 / 3 | each other | open |
+| Capability | What users rely on | Users | Other answers in the engine | Measured by | Decision | Look again when |
+|---|---|---|---|---|---|---|
+| **Maps and sets** (`TMap`, `TSet`) | [below](#maps-and-sets-2162): six owners with different needs | 6 / 0 / 2 by name; 17 production files traced | `std::unordered_map` / `_set` 374 / 4 / 52, `std::map` / `set` 55 / 1 / 134 | `AssociativeWorkloadBenchmark`; [no baseline yet](#measurements) | **recommendation below; the owner decides after the measurements** | entity lookup shows up in a frame profile, or a user needs to walk thousands of entries |
+| Bit arrays (`TBitArray`) | nothing outside the map and set library | 0 / 0 / 1 | `std::bitset`, `std::vector<bool>` 14 / 0 / 12 | nothing | follows maps and sets | maps and sets are decided |
+| Sparse storage (`TSparseArray`) | nothing outside the map and set library | 0 / 0 / 1 | none | nothing | follows maps and sets | maps and sets are decided |
+| Sequences (`TArray`, `TArrayView`) | growable contiguous storage; elements must be bitwise relocatable | 516 / 13 / 193 | `std::vector` 663 / 18 / 849 | nothing | in use, stays as CLAUDE.md says (#2159) | a type that must live in an array cannot be made relocatable, or growth shows up in a profile |
+| Inline storage (`TInlineAllocator` and relatives) | no heap block below a fixed count | 0 / 2 / 2 | `std::array` 340 / 5 / 340 | nothing | open | allocation count in a hot loop shows up in a profile |
+| Fixed arrays (`TStaticArray`) | a count known at compile time | 0 / 1 / 0 | `std::array` | nothing | open | its one user changes |
+| Strings (`FString`) | UTF-8 text that is bitwise relocatable | 223 / 1 / 65 | `std::string` 921 / 16 / 811 | nothing | in use, stays as CLAUDE.md says (#2159) | string allocation shows up in a load or frame profile |
+| Double-ended queues (`TDeque`) | push and pop at both ends | 3 / 1 / 0 | `std::deque`, `std::queue` 21 / 0 / 2 | nothing | open | one of its users changes |
+| Linked lists (`TDoubleLinkedList`) | elements keep their address, so they may hold types that cannot be relocated | 16 / 0 / 6 | none | nothing | open | a list walk shows up in a profile, or an element type becomes relocatable |
+| Intrusive list (`TIntrusiveLinkedList` family) | scheduler bookkeeping without allocation | 0 / 1 / 0 | none | nothing | open | tasks and scheduling are worked (#2159, order 3) |
+| Queue for two threads (`TSpscQueue`, `TQueue`) | one producer, one consumer | 0 / 0 / 1 and 0 / 0 / 0 | none | nothing | open | a producer and a consumer thread need a queue without a lock |
+| Many-producer queues (`TMpscQueue`, `TClosableMpscQueue`, `TConsumeAllMpmcQueue`, `FAAArrayQueue`) | the task scheduler uses the last two | 0 / 0 / 1, 0 / 0 / 1, 0 / 1 / 1, 0 / 1 / 0 | mutex plus `std::queue` | nothing | open | queues and synchronization are worked (#2159, order 3) |
+| Safe reclamation (hazard pointers) | blocks of the scheduler's local queue | 0 / 0 / 1, and `FAAArrayQueue` | none | nothing | open | queues and synchronization are worked (#2159, order 3) |
+| Heaps and priority queues (`Algo` heap functions) | reached through `TArray`'s heap members | 0 / 1 / 0 | `std::priority_queue` and heap algorithms 4 / 0 / 0 | nothing | open | heaps are worked (#2159, order 3, first) |
+| Sorting (`Algo::Sort` family) | unstable and stable sort over a range | 2 / 8 / 0 | `std::sort` family 140 / 1 / 101 | nothing | open | a sort shows up in a frame profile, or two platforms must give equal order for equal keys |
+| Binary search (`Algo::LowerBound` family) | position in a sorted range | 1 / 0 / 0 | `std::lower_bound` family 32 / 0 / 5 | nothing | open | sorting is worked |
+| Cancellable loads (`TCancellableLoadSet`) | one load per key, cancel, byte budget | 4 / 0 / 0 | none | nothing | open | asset packing or streaming needs cancellation (#2159, order 3) |
+| Cancellation tokens (`FCancellationToken`) | ask a running task to stop | 0 / 0 / 1 | `std::stop_token` in tests only (7) | nothing | open | asset packing or streaming needs cancellation (#2159, order 3) |
+| Concurrency limit (`FTaskConcurrencyLimiter`) | at most N tasks of a kind | 0 / 0 / 1 | none | nothing | open | asset packing or streaming needs a limit (#2159, order 3) |
+| Locks (`FMutex` family) | mutual exclusion, shared and recursive forms | 91 / 8 / 6 | `std::mutex` family 85 / 5 / 10 | `MutexLockRateTest`, five disabled benchmarks of lock rate by thread count; no `std::` row | open | a contended lock shows up in a profile |
+| Waiting and signalling (`FEvent`, `FManualResetEvent`, `FSemaphore`, `FEventCount`) | block until signalled | 5 / 7 / 6 | `std::condition_variable` and relatives 11 / 1 / 9 | nothing | open | queues and synchronization are worked (#2159, order 3) |
+| Address-based waiting (`ParkingLot`) | the locks above are built on it | 0 / 1 / 1, and `Threading/` | none | through `MutexLockRateTest` | open | locks are decided |
+| Threads (`FThread`, `FRunnableThread`) | named threads with a priority | 13 / 3 / 2 | `std::thread`, `std::async` 13 / 1 / 54 | nothing | open | tasks and scheduling are worked (#2159, order 3) |
+| Tasks (`Tasks::`, `ParallelFor`) | run work on the scheduler's workers | 59 / 6 / 38 (`ParallelFor` 23 / 0 / 3) | none | nothing by itself; frame profiles show its scopes | open | worker idle time or launch cost shows up in a frame profile |
+| Named-thread work (`FNamedThreadManager`, game-thread calls) | run a function on the game or render thread | 21 / 0 / 22 | none | nothing | open | a frame waits for work queued to the game thread |
+| Per-tick order (`SystemScheduler`) | order from declared reads and writes | 8 / 0 / 6 | none | nothing by itself; frame profiles show each system | open | a system that runs in parallel gains nothing over the sequential switch |
+| General allocator (`FMemory`) | allocation behind the containers | 1 / 9 / 1 | global `operator new` | allocation counts in `AssociativeWorkloadBenchmark` | open | memory is worked (#2159, order 3) |
+| Allocator checks (poison, purgatory and verify proxies) | find memory errors | 0 / 1 / 0 | AddressSanitizer build | nothing | open | a memory error that AddressSanitizer does not catch |
+| Allocation tracking (`FLowLevelMemTracker`) | memory by tag | 0 / 0 / 0 | renderer memory accounting | nothing | open | a memory budget needs CPU memory by owner |
+| Stack memory (`FMemStack`) | scratch freed as one | 0 / 2 / 0 | none | nothing | open | memory is worked (#2159, order 3) |
+| Page allocator (`FPageAllocator`) | pages for stack memory | 0 / 0 / 0, and `FMemStack` | none | nothing | open | stack memory is decided |
+| Lock-free lists and fixed-size allocators | recycled small blocks | 0 / 5 / 4 | none | nothing | open | memory is worked (#2159, order 3) |
+| Memory views (`FMemoryView`) | a pointer with a size | 0 / 1 / 1 | `std::span` | nothing | open | archives are worked (#2159, order 3) |
+| Archives (`FArchive`) | one function that reads and writes | 48 / 6 / 53 | `StreamReader` / `StreamWriter` 27 / 0 / 20 | `SceneBinarySidecarTest`, a disabled benchmark of loading 100,000 entities | open | archives are worked (#2159, order 3) |
+| Callables (`TUniqueFunction`, `TFunctionRef`, `TFunction`) | move-only and borrowed callables | 9 / 6 / 2 | `std::function`, `std::move_only_function` 192 / 4 / 89 | nothing | open | a stored callable allocates in a hot loop |
+| Shared ownership (`TSharedPtr` family, `TRefCountPtr`) | used by the task code | 0 / 4 / 1 | `Ref` 745 / 4 / 603; `std::` smart pointers and `Scope` 155 / 9 / 68 | nothing | open | tasks and scheduling are worked (#2159, order 3) |
+| Tuples (`TTuple`, `TPair`) | key and value of a map element | 0 / 2 / 1 | `std::tuple`, `std::pair` | nothing | follows maps and sets | maps and sets are decided |
+| Command execution, lazy singleton, process forking (`Misc/`) | allocator interface, event pool, thread start | 0 / 0 / 0, 0 / 1 / 0, 0 / 3 / 0 | none | nothing | open | the allocator, events or threads are decided |
+| Occlusion culling | hide draws behind others: `OcclusionCuller` + `OcclusionQueryPool` (hardware queries), `GPUDrivenOcclusionPass`, `DeferredGPUOcclusionPass`, over the shared `HZBGenerator` | 4 / 0 / 0, 9 / 0 / 1, 9 / 0 / 3, 6 / 0 / 2, 8 / 0 / 3 | each other | nothing; no run compares the passes | open | one of the passes is changed, or a frame profile shows occluded draws as a cost |
 
 Still to be covered for #2159: `Templates/` type traits and hashing, `HAL/` platform queries, the shared parts of
 `Core/`, and the file-by-file check that nothing in the folders above is missing here.
