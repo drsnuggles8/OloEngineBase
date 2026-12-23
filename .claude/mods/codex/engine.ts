@@ -173,8 +173,10 @@ const COMPACT_AT = 32
 // lives (Codex kills one at its timeout, 12 min at most), so no record written before a tombstone
 // can still arrive and revive what it deleted.
 const KEEP_DELETED_MS = 24 * 60 * 60_000
-// A record listed but gone before it was read was folded into a newer one: list again.
-const READ_ATTEMPTS = 8
+// A record listed but gone before it was read was folded into a newer one: list again, for this long.
+// A time, not a number of tries: with 36 writers on a busy box a try fails more often than not, and
+// 8 of them were not enough for 1 reader in 30.
+const READ_PATIENCE_MS = 10_000
 
 const WRITER = `${process.pid}.${randomBytes(4).toString('hex')}`
 let count = 0
@@ -363,6 +365,7 @@ function vanished(error: unknown): boolean {
  * that was in place before it went (see compact), so listing again finds what it held.
  */
 function readRecords(dir: string): { files: string[]; entries: Map<string, Entry>; liveInFiles: Set<string> } {
+  const giveUpAt = Date.now() + READ_PATIENCE_MS
   for (let attempt = 1; ; attempt++) {
     let names: string[]
     try {
@@ -386,10 +389,10 @@ function readRecords(dir: string): { files: string[]; entries: Map<string, Entry
       }
       return { files: names, entries, liveInFiles }
     } catch (error) {
-      if (!vanished(error) || attempt >= READ_ATTEMPTS) {
+      if (!vanished(error) || Date.now() >= giveUpAt) {
         throw error // An unreadable record is reported, never written over or deleted.
       }
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5 * attempt)
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.min(5 * attempt, 40))
     }
   }
 }
