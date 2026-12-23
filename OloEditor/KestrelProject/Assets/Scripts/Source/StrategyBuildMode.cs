@@ -412,6 +412,7 @@ namespace Kestrel
             if (m_Request.Poll())
             {
                 m_Trail.Outcome(m_Request);
+                m_Signs.Outcome(m_Request);
                 m_Hint = null;
                 NoteOutcome();
             }
@@ -470,7 +471,7 @@ namespace Kestrel
                 m_ClickRefused = !ground.HasValue;
                 detail = m_Signs.Update(ground, confirm, overViewport, m_Request);
                 if (m_Signs.Submitted)
-                    TrackSubject(0, inLine: true);
+                    TrackSubject(0);
             }
             else if (m_Lifts.IsActive)
             {
@@ -621,7 +622,7 @@ namespace Kestrel
             TrackSubject(subject);
         }
 
-        // The active tool sent the request in flight, and its own line says why it is refused.
+        // The piste being drawn sent the request in flight, and its own line says why it is refused.
         private bool m_RefusalInLine;
 
         private void TrackSubject(ulong subject, bool inLine = false)
@@ -646,7 +647,7 @@ namespace Kestrel
                 else
                     m_Hud?.Notice("Test failed. " + m_Request.Message);
             }
-            else if (m_Request.State == BuildRequestState.Refused && !(m_RefusalInLine && (m_Trail.Active || m_Signs.Active)))
+            else if (m_Request.State == BuildRequestState.Refused && !(m_RefusalInLine && m_Trail.Active))
                 m_Hud?.Notice(m_Request.Message);
             if (m_RequestSubject == 0)
                 return;
