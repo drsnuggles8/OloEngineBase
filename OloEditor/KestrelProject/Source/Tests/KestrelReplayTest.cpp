@@ -1431,7 +1431,7 @@ namespace Kestrel::Tests
         {
             static const GameTrace s_Trace = []
             {
-                const auto fixture = LoadDocument("cp0-start-january.json");
+                const auto fixture = WithAutumnSnow(LoadDocument("cp0-start-january.json"));
                 const auto config = LoadDocument("cp0-start-batch.json").at("configurations").at(0);
                 auto scene = PrepareGameFixtureScene(fixture, config, kSeed);
                 const SceneSession session(*scene);
@@ -2057,6 +2057,7 @@ namespace Kestrel::Tests
         // v11 excludes yellow pistes in construction 8 (#2068).
         // v12 adds snow operations to snowpack 3 (#1738).
         // v13 adds the market size and business days to economy 2 (#1866).
+        // v15 adds each run's snow to snowpack 4 (#2169); v14 belongs to #2157.
         const std::map<std::string, u32> pinned = {
             { "KestrelClockComponent", 3 },
             { "KestrelConstructionComponent", 8 },
@@ -2069,10 +2070,10 @@ namespace Kestrel::Tests
             { "KestrelProbeComponent", 2 },
             { "KestrelResearchComponent", 1 },
             { "KestrelSimulationComponent", 2 },
-            { "KestrelSnowpackComponent", 3 },
+            { "KestrelSnowpackComponent", 4 },
             { "KestrelWeatherComponent", 2 },
         };
-        ASSERT_EQ(kSaveVersion, 13u) << "a bump: update the table above with the blocks that changed, then this line";
+        ASSERT_EQ(kSaveVersion, 15u) << "a bump: update the table above with the blocks that changed, then this line";
         ASSERT_EQ(GameModuleHost::GetActive()->GetSaveVersion(), kSaveVersion);
 
         std::map<std::string, u32> found;

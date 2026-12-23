@@ -490,9 +490,10 @@ namespace Kestrel::Tests
     TEST(KestrelFixture, FirstDescentPanelIgnoresAClosedJunctionOnAShorterReturn)
     {
         ASSERT_TRUE(StartScriptRuntimeOnce());
-        auto scene = PrepareGameFixtureScene(LoadDocument("cp0-start-january.json"),
+        auto scene = PrepareGameFixtureScene(WithAutumnSnow(LoadDocument("cp0-start-january.json")),
                                              LoadDocument("cp0-start-batch.json").at("configurations").at(0), kSeed);
         const SceneSession session(*scene);
+        CoverWithSnow(*scene); // enough for a run of any class (#2169)
         UseOneTickPerStep(*scene);
         const auto* site = Construction::Find(*scene);
         ASSERT_TRUE(site);
@@ -541,9 +542,10 @@ namespace Kestrel::Tests
     TEST(KestrelFixture, FirstDescentPanelFollowsTheSelectedBranchAndItsClosures)
     {
         ASSERT_TRUE(StartScriptRuntimeOnce());
-        auto scene = PrepareGameFixtureScene(LoadDocument("cp0-start-january.json"),
+        auto scene = PrepareGameFixtureScene(WithAutumnSnow(LoadDocument("cp0-start-january.json")),
                                              LoadDocument("cp0-start-batch.json").at("configurations").at(0), kSeed);
         const SceneSession session(*scene);
+        CoverWithSnow(*scene); // enough for a run of any class (#2169)
         UseOneTickPerStep(*scene);
         const auto* site = Construction::Find(*scene);
         ASSERT_TRUE(site);
@@ -671,7 +673,7 @@ namespace Kestrel::Tests
 
     TEST(KestrelFixture, FirstDescentSandboxAutomaticallyStaffsTheOpenTow)
     {
-        const auto fixture = LoadDocument("cp0-start-january.json");
+        const auto fixture = WithAutumnSnow(LoadDocument("cp0-start-january.json"));
         auto scene = PrepareGameFixtureScene(fixture, LoadDocument("cp0-start-batch.json").at("configurations").at(0), kSeed);
         const SceneSession session(*scene);
         UseOneTickPerStep(*scene);

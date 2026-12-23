@@ -21,8 +21,12 @@ namespace Kestrel::WinterAudit
     //   bands_mm       median snow depth in each altitude band
     //   bands_white    share of each band's area, in thousandths, under 5 cm or more
     //   cash_minor     cash in the resort's book
+    //   runs_open      runs with the snow they need (KestrelRunSnow.h)
+    //   opens_in_days  what the first closed run's panel estimates; 0 for none
     void Observe(const OloEngine::Scene& scene, nlohmann::json& metrics);
     // Adds "visitors" and "result_minor": every closed business day's guests and
     // running result, from the first day on.
     void Inspect(const OloEngine::Scene& scene, nlohmann::json& metrics, nlohmann::json& invariants);
+    // Whether every observed day was one without an open run.
+    [[nodiscard]] bool NoRunEverOpened(const nlohmann::json& metrics);
 } // namespace Kestrel::WinterAudit

@@ -402,6 +402,9 @@ def first_winter(server: Path, output: Path, seeds: str) -> None:
             run_skiable=first_day(winter["run_mm"]), upper_skiable=first_day(upper),
             run_skiable_in_season=first_day(winter["run_mm"], start=season), upper_skiable_in_season=first_day(upper, start=season),
             run_skiable_days=sum(depth >= SKIABLE_MM for depth in winter["run_mm"][season:season + 121]),
+            run_open=first_day(winter["runs_open"], 1), run_open_in_season=first_day(winter["runs_open"], 1, start=season),
+            run_open_days=sum(count > 0 for count in winter["runs_open"][season:season + 121]),
+            estimated_on_day_one=winter["opens_in_days"][0] or None,
             first_guests=first_day(winter["visitors"], 1), visitors=sum(winter["visitors"]),
             cash_after_building=cash[0], cash_at_opening=cash[season], cash_lowest=cash[lowest], cash_lowest_day=lowest,
             cash_at_end=cash[-1]))
@@ -411,13 +414,14 @@ def first_winter(server: Path, output: Path, seeds: str) -> None:
     for config in dict.fromkeys(row["config"] for row in rows):
         chosen = [row for row in rows if row["config"] == config]
         print(f"{config}, {len(chosen)} seeds")
-        for figure in ("first_white_valley", "run_skiable", "run_skiable_in_season", "upper_skiable", "upper_skiable_in_season", "first_guests"):
+        for figure in ("first_white_valley", "run_skiable", "run_skiable_in_season", "upper_skiable", "upper_skiable_in_season", "run_open", "run_open_in_season",
+                       "estimated_on_day_one", "first_guests"):
             # A winter without such a day sorts last.
             days = sorted((row[figure] is None, row[figure]) if row[figure] is not None else (True, 0) for row in chosen)
             picked = [days[min(len(days) - 1, len(days) * percent // 100)] for percent in (0, 25, 50, 75, 90, 100)]
             print(f"  {figure:24s} " + "  ".join(f"{label} {name(None if missing else day)}" for label, (missing, day)
                                                   in zip(("min", "p25", "p50", "p75", "p90", "max"), picked, strict=True)))
-        for figure in ("run_skiable_days", "visitors"):
+        for figure in ("run_skiable_days", "run_open_days", "visitors"):
             values = sorted(row[figure] for row in chosen)
             print(f"  {figure:24s} min {values[0]}  median {values[len(values) // 2]}  max {values[-1]}")
         for figure in ("cash_after_building", "cash_at_opening", "cash_lowest", "cash_at_end"):

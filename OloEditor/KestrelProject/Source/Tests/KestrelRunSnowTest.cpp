@@ -1,0 +1,273 @@
+// OLO_TEST_LAYER: Functional
+#include "OloEnginePCH.h"
+
+// Runs need snow (#2169): a run opens and closes by the snow at its thinnest place,
+// guests can use it only while it is open, and the state survives a save.
+
+#include "KestrelConstructionTestSupport.h"
+#include "KestrelTestSupport.h"
+
+#include "Kestrel/Content/KestrelContent.h"
+#include "Kestrel/Guests/KestrelGuests.h"
+#include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Simulation/KestrelSimulation.h"
+#include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/Snow/KestrelRunSnow.h"
+#include "Kestrel/Snow/KestrelSnowOperations.h"
+#include "Kestrel/Weather/KestrelGeoReference.h"
+#include "Kestrel/Weather/KestrelMicroclimate.h"
+#include "Kestrel/Weather/KestrelWeather.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
+
+#include "OloEngine/SaveGame/SaveGameSerializer.h"
+
+#include <gtest/gtest.h>
+
+#include <vector>
+
+namespace Kestrel::Tests
+{
+    namespace
+    {
+        using namespace ConstructionFixture;
+        using namespace OloEngine;
+        using Snow::RunCover;
+
+        constexpr u64 kHour = 3600;
+
+        void StartMountain(Scene& scene)
+        {
+            Entity terrain = scene.CreateEntityWithUUID(UUID(kTerrainId), "Mountain");
+            terrain.AddComponent<TerrainComponent>().m_WorldSizeX = 256.0f;
+            terrain.AddComponent<KestrelGeoReferenceComponent>(KestrelGeoReferenceComponent{ 47.36f, 12.68f, 1400.0f, 180.0f, true, {} });
+            terrain.AddComponent<KestrelWeatherComponent>();
+            auto& site = scene.CreateEntityWithUUID(UUID(kSiteId), "Construction Site").AddComponent<KestrelConstructionComponent>();
+            site.Parcel = kTerrainId;
+            site.OpeningCapital = 100'000;
+            scene.PrepareNewGameWorld({});
+            auto& clock = Clock::Ensure(scene);
+            clock.Pacing.Speed = 0;
+            clock.StepBudgetMicroseconds = 0;
+            clock.DriveTimeOfDay = false;
+            scene.OnUpdateRuntime(Timestep{ 0.0f });
+            ASSERT_NE(Snow::Find(scene), nullptr);
+        }
+
+        // Dry, windless frost: the snow changes only when a test changes it.
+        void Freeze(Scene& scene)
+        {
+            auto& day = Weather::Find(scene)->Today;
+            day.Station = day.Summit = { -12.0f, 0.0f, 0.0f, 0.95f, 0.95f, 0, 0.0f };
+            day.PrecipitationHours = 1;
+        }
+
+        void Trail(Scene& scene)
+        {
+            Apply(scene, C::kPlace, Shaped(scene, C::Kind::Trail, "kestrel.work.trail", { { 60, 30 }, { 60, 60 } }, 3.0f));
+            Apply(scene, C::kOpen, C::ObjectCommand{ 1 });
+        }
+
+        const Snow::Operation& RunRow(const Scene& scene)
+        {
+            return Snow::Find(scene)->Operations[0];
+        }
+    } // namespace
+
+    using KestrelRunSnow = KestrelSceneTest;
+
+    TEST(KestrelRunSnowRules, ARunOpensDeepClosesThinAndOnlyBareGroundClosesItDuringTheDay)
+    {
+        const Snow::RunNeed need{ 300, 150 };
+        // A run nobody has measured opens like a closed one.
+        for (const auto closed : { RunCover::Unmeasured, RunCover::Thin })
+        {
+            EXPECT_EQ(Snow::Judge(closed, 299, need, true), RunCover::Thin);
+            EXPECT_EQ(Snow::Judge(closed, 300, need, false), RunCover::Open);
+        }
+        EXPECT_EQ(Snow::Judge(RunCover::Open, 150, need, true), RunCover::Open);
+        EXPECT_EQ(Snow::Judge(RunCover::Open, 149, need, true), RunCover::Thin);
+        EXPECT_EQ(Snow::Judge(RunCover::Open, 149, need, false), RunCover::Open);
+        EXPECT_EQ(Snow::Judge(RunCover::Open, Snow::kBareRunMm - 1, need, false), RunCover::Thin);
+    }
+
+    TEST(KestrelRunSnowRules, PackingARunTakesNoneOfItsSnow)
+    {
+        Snowpack::Column powder;
+        powder.Fresh = Snow::kPackedBase;
+        powder.FreshDensity = 110;
+        auto packed = powder;
+        packed.FreshDensity = 450;
+        EXPECT_GT(powder.DepthMm(), 3 * packed.DepthMm());
+        EXPECT_EQ(Snow::PackedMm(powder), 300);
+        EXPECT_EQ(Snow::PackedMm(packed), 300);
+        // Skiers alone never close a run, whatever its class.
+        const auto& content = GameModuleHost::GetActiveContent()->Database;
+        for (const auto rule : { "kestrel.piste_rule.eu_blue", "kestrel.piste_rule.eu_red", "kestrel.piste_rule.eu_black" })
+            EXPECT_GE(Snow::kPackedBase / Snow::kPackedDensity, Snow::NeedOf(content.Raw(), rule).CloseMm) << rule;
+    }
+
+    TEST(KestrelRunSnowRules, TheNeedIsContentAndASteeperClassNeedsMore)
+    {
+        const auto& content = GameModuleHost::GetActiveContent()->Database;
+        const auto blue = Snow::NeedOf(content.Raw(), "kestrel.piste_rule.eu_blue");
+        const auto red = Snow::NeedOf(content.Raw(), "kestrel.piste_rule.eu_red");
+        const auto black = Snow::NeedOf(content.Raw(), "kestrel.piste_rule.eu_black");
+        EXPECT_EQ(blue, (Snow::RunNeed{ 200, 100 }));
+        EXPECT_LT(blue.OpenMm, red.OpenMm);
+        EXPECT_LT(red.OpenMm, black.OpenMm);
+        EXPECT_EQ(Snow::NeedOf(content.Raw(), "kestrel.piste_rule.unknown"), Snow::RunNeed{});
+    }
+
+    TEST(KestrelRunSnowRules, TheUsualWeatherOpensAHighRunFirstAndDrawsNothing)
+    {
+        const auto normals = Weather::ReadSliceNormals(*GameModuleHost::GetActiveContent()->Database);
+        ASSERT_TRUE(normals);
+        const CalendarConfig config;
+        const CalendarDate november{ 1950, 11, 1, 305, 0 };
+        const Snow::RunNeed need{ 300, 150 };
+        const auto high = Snow::UsualDaysUntil(*normals, 2'000.0f, {}, need, november, config);
+        const auto low = Snow::UsualDaysUntil(*normals, 1'000.0f, {}, need, november, config);
+        ASSERT_TRUE(high);
+        ASSERT_TRUE(low);
+        EXPECT_LT(*high, *low);
+        EXPECT_LT(*low, 120) << "the valley opens before March in the usual winter";
+        // The middle of 131 simulated winters (OloEditor/KestrelProject/docs/validation/first-winter.md): a blue run
+        // on the valley floor opens around 30 January and one at 2 050 m in mid-December.
+        const Snow::RunNeed blue{ 200, 100 };
+        const auto floor = Snow::UsualDaysUntil(*normals, 845.0f, {}, blue, november, config);
+        const auto top = Snow::UsualDaysUntil(*normals, 2'050.0f, {}, blue, november, config);
+        ASSERT_TRUE(floor && top);
+        EXPECT_NEAR(*floor, 90, 10);
+        EXPECT_NEAR(*top, 45, 10);
+        // Half the snow already there at midwinter brings it closer.
+        const CalendarDate january{ 1951, 1, 2, 2, 0 };
+        Snowpack::Column half;
+        half.OldDensity = Snow::kPackedDensity;
+        half.Old = Snow::kPackedDensity * 100;
+        const Snow::RunNeed easy{ 200, 100 };
+        const auto bare = Snow::UsualDaysUntil(*normals, 1'000.0f, {}, easy, january, config);
+        const auto begun = Snow::UsualDaysUntil(*normals, 1'000.0f, half, easy, january, config);
+        ASSERT_TRUE(bare && begun);
+        EXPECT_LT(*begun, *bare);
+        // Too late: the season ends first.
+        const CalendarDate april{ 1951, 4, 10, 100, 0 };
+        EXPECT_FALSE(Snow::UsualDaysUntil(*normals, 1'000.0f, {}, need, april, config));
+    }
+
+    TEST_F(KestrelRunSnow, AThinRunClosesBeforeTheMorningAndReopensByItself)
+    {
+        auto scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        StartMountain(*scene);
+        Freeze(*scene);
+        CoverWithSnow(*scene, 500);
+        Trail(*scene);
+        // The clock has not moved: opening the run measures it.
+        ASSERT_EQ(Snow::Find(*scene)->Operations.Num(), 1);
+        EXPECT_EQ(RunRow(*scene).Cover, RunCover::Open);
+        EXPECT_NEAR(RunRow(*scene).SnowMm, 500, 1);
+        EXPECT_FALSE(Snow::IsRunClosedForSnow(*scene, 1));
+        const auto open = Snow::RunCoverKey(*scene);
+
+        // Thin at midday: open until the next morning.
+        AdvanceTo(*scene, 12 * kHour);
+        CoverWithSnow(*scene, 140);
+        AdvanceTo(*scene, 13 * kHour);
+        EXPECT_EQ(RunRow(*scene).Cover, RunCover::Open);
+        AdvanceTo(*scene, kSecondsPerDay);
+        Freeze(*scene);
+        AdvanceTo(*scene, kSecondsPerDay + kHour);
+        EXPECT_EQ(RunRow(*scene).Cover, RunCover::Thin);
+        EXPECT_TRUE(Snow::IsRunClosedForSnow(*scene, 1));
+        EXPECT_GT(RunRow(*scene).OpensInDays, 0) << "January usually brings a run at 1 400 m its snow";
+        EXPECT_NE(Snow::RunCoverKey(*scene), open) << "the guests' routes must be built again";
+        // The player's own state is untouched: snow alone opens it again.
+        EXPECT_TRUE(Construction::QueryAvailability(*scene, 1)->AcceptsOrdinaryGuests());
+
+        CoverWithSnow(*scene, 250);
+        AdvanceTo(*scene, kSecondsPerDay + 2 * kHour);
+        EXPECT_EQ(RunRow(*scene).Cover, RunCover::Thin) << "between the two depths nothing changes";
+        CoverWithSnow(*scene, 310);
+        AdvanceTo(*scene, kSecondsPerDay + 3 * kHour);
+        EXPECT_EQ(RunRow(*scene).Cover, RunCover::Open);
+        EXPECT_EQ(RunRow(*scene).OpensInDays, 0);
+        EXPECT_EQ(Snow::RunCoverKey(*scene), open);
+    }
+
+    TEST_F(KestrelRunSnow, ARunThatGoesBareClosesWithinTheHour)
+    {
+        auto scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        StartMountain(*scene);
+        Freeze(*scene);
+        CoverWithSnow(*scene, 500);
+        Trail(*scene);
+        AdvanceTo(*scene, 12 * kHour);
+        ASSERT_EQ(RunRow(*scene).Cover, RunCover::Open);
+        CoverWithSnow(*scene, Snow::kBareRunMm - 5);
+        AdvanceTo(*scene, 13 * kHour);
+        EXPECT_EQ(RunRow(*scene).Cover, RunCover::Thin);
+    }
+
+    // Skiers turn the surface to ice, but only the weather takes the run's last snow:
+    // a busy day must not close a run under the guests who need it to get home.
+    TEST_F(KestrelRunSnow, ABusyDayWearsTheSurfaceButDoesNotCloseTheRun)
+    {
+        auto scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        StartMountain(*scene);
+        Freeze(*scene);
+        CoverWithSnow(*scene);
+        Trail(*scene);
+        AdvanceTo(*scene, 9 * kHour);
+        const auto uv = Weather::TerrainUV(*Weather::Find(*scene)->Microclimate, { 60.0f, 45.0f });
+        ASSERT_TRUE(uv);
+        const i32 x = static_cast<i32>(uv->x * Snow::kResolution);
+        const i32 z = static_cast<i32>(uv->y * Snow::kResolution);
+        for (i32 skier = 0; skier < 5'000; ++skier)
+            ASSERT_TRUE(Snow::RecordTraffic(*scene, { x, z, 1, 6, (skier & 1) ? 1 : -1 }));
+        AdvanceTo(*scene, 10 * kHour);
+        EXPECT_EQ(RunRow(*scene).Cover, RunCover::Open);
+        EXPECT_LT(RunRow(*scene).SnowMm, 500) << "traffic still thins the run";
+        EXPECT_GE(RunRow(*scene).SnowMm, 300);
+        const auto* field = Snow::Find(*scene);
+        const i32 cell = field->Grid.Index(x, z);
+        EXPECT_EQ(Snow::Classify(field->Grid[cell].Snow, field->Wear[cell]), Snow::Quality::Ice);
+    }
+
+    TEST_F(KestrelRunSnow, AClosedRunSurvivesASave)
+    {
+        auto scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        StartMountain(*scene);
+        Freeze(*scene);
+        CoverWithSnow(*scene, 40);
+        Trail(*scene);
+        AdvanceTo(*scene, kHour);
+        ASSERT_EQ(RunRow(*scene).Cover, RunCover::Thin);
+        const auto saved = SaveGameSerializer::CaptureSceneState(*scene);
+        ASSERT_FALSE(saved.empty());
+        auto restored = Scene::Create();
+        restored->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, saved));
+        EXPECT_EQ(RunRow(*restored).Cover, RunCover::Thin);
+        EXPECT_EQ(RunRow(*restored).SnowMm, RunRow(*scene).SnowMm);
+        EXPECT_EQ(RunRow(*restored).OpensInDays, RunRow(*scene).OpensInDays);
+        EXPECT_TRUE(Snow::IsRunClosedForSnow(*restored, 1));
+        EXPECT_EQ(StateDigest::Compute(*restored).Value, StateDigest::Compute(*scene).Value);
+    }
+
+    TEST(KestrelRunSnowRules, WorseSnowIsSlowerRiskierAndLessFun)
+    {
+        namespace T = Guests::Tuning;
+        const auto at = [](Snow::Quality quality)
+        { return static_cast<sizet>(quality); };
+        for (const auto bad : { Snow::Quality::Crud, Snow::Quality::Ice, Snow::Quality::Slush, Snow::Quality::Wet })
+        {
+            EXPECT_GT(T::kSurfaceTravel[at(bad)], T::kSurfaceTravel[at(Snow::Quality::Packed)]);
+            EXPECT_GT(T::kSurfaceRisk[at(bad)], T::kSurfaceRisk[at(Snow::Quality::Packed)]);
+            EXPECT_LT(T::kSurfaceMood[at(bad)], T::kSurfaceMood[at(Snow::Quality::Packed)]);
+        }
+        EXPECT_GT(T::kSurfaceMood[at(Snow::Quality::Powder)], 0);
+    }
+} // namespace Kestrel::Tests

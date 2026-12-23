@@ -8,6 +8,7 @@
 
 #include "Kestrel/Playtest/ResortSaves.h"
 #include "Kestrel/Playtest/SettingsScreen.h"
+#include "Kestrel/Playtest/WinterNumber.h"
 
 #include <array>
 #include <chrono>
@@ -171,7 +172,15 @@ namespace Kestrel
         void RefreshSaves();
         // Continue's choice without the click: the newest loadable save. False without one.
         bool SelectNewestSave();
-        // Esc on the launcher: leaves Settings, Credits or Load. True when it did.
+        // Opens the New sandbox page with a winter number to play or change
+        // (--playtest-page=new).
+        void ShowNewSandbox();
+        // The number of the winter a new sandbox plays.
+        [[nodiscard]] u64 Winter() const
+        {
+            return m_Winter;
+        }
+        // Esc on the launcher: leaves New sandbox, Settings, Credits or Load. True when it did.
         bool OnEscape();
         [[nodiscard]] SettingsScreen& Settings()
         {
@@ -214,6 +223,7 @@ namespace Kestrel
         };
 
         [[nodiscard]] bool WriteReport(bool benchmark);
+        [[nodiscard]] Choice DrawNewSandbox(Menu::Ui& ui);
         // "Delete this save?" on the Load page, and what happens after the yes.
         void DrawDelete(Menu::Ui& ui);
         void DeleteConfirmed();
@@ -256,6 +266,13 @@ namespace Kestrel
         bool m_VSync = false;
         bool m_ShowCredits = false;
         bool m_ShowSaves = false;
+        bool m_ShowNewSandbox = false;
+        // Any save is in the folder, readable or not: this is not the player's first game.
+        bool m_PlayedBefore = false;
+        u64 m_Winter = WinterNumber::kFirst;
+        std::string m_WinterText;
+        bool m_WinterSelected = false;
+        bool m_WinterInvalid = false;
         bool m_LoadError = false;
         bool m_LoadErrorFromSave = false;
         BenchmarkResult m_BenchmarkResult = BenchmarkResult::Idle;

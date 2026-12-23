@@ -47,6 +47,7 @@ The latest owner-approved dispositions supersede older conflicting proposals. Th
 - [CP0 headless fixture and population ladder](validation/headless-fixture.md) — run the same simulation core in repeated and paired seed batches and record its synthetic scale (#1848).
 - [Content definitions: schemas, IDs and the content fingerprint](validation/content-definitions.md) — technical contract of the native module (#1843).
 - [Slice Valley weather](validation/climate-weather.md) — climate provenance, local queries, forecasts and verification (#1735).
+- [The first winter of a new sandbox](validation/first-winter.md) — how often the valley run opens after a start on 1 November, and what that does to the money (#2169).
 - [Simulation clock and calendar](validation/simulation-clock.md) — technical contract of the native module (#1842): the tick model, the calendar, speeds, stop conditions and rate reporting.
 - [Save and resume: the versioned KESTREL save](validation/save-and-resume.md) — technical contract of the native module (#1755): what a save holds, the save version, refusal, backup and the message.
 - [Steam distribution, feedback and privacy](validation/steam-and-feedback.md)

@@ -237,7 +237,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(Snow::Classify(snow, 0), Snow::Quality::Ice);
     }
 
-    TEST_F(KestrelSnowpack, BareTrafficDoesNotSpendSlotsAndScrapingClearsTheLastSnow)
+    TEST_F(KestrelSnowpack, BareTrafficDoesNotSpendSlotsAndScrapingLeavesThePackedBase)
     {
         ASSERT_NO_FATAL_FAILURE(StartStorm(*m_Scene));
         const auto before = StateDigest::Compute(*m_Scene);
@@ -249,13 +249,16 @@ namespace Kestrel::Tests
         {
             Snow::Field field;
             ASSERT_TRUE(field.Refine(0));
-            field.Grid[0].Snow = { .Fresh = 1000, .Liquid = water, .Temperature = water ? 0 : -35, .DryHours = 2 };
+            field.Grid[0].Snow = { .Fresh = Snow::kPackedBase + 1000, .Liquid = water, .Temperature = water ? 0 : -35, .DryHours = 2 };
             const auto mass = field.Grid.IntegratedMass();
             ASSERT_TRUE(Snow::RecordTraffic(field, { 0, 0, 120, 10, 1 }));
-            EXPECT_EQ(field.Grid[0].Snow, Snowpack::Column{});
-            EXPECT_EQ(field.Wear[0], 0);
-            EXPECT_EQ(field.Grid[field.Grid.Index(1, 0)].Snow.Liquid, water);
+            EXPECT_EQ(field.Grid[0].Snow.Fresh + field.Grid[0].Snow.Old, Snow::kPackedBase);
+            EXPECT_EQ(field.Grid[field.Grid.Index(1, 0)].Snow.Fresh + field.Grid[field.Grid.Index(1, 0)].Snow.Old, 1000);
             EXPECT_EQ(field.Grid.IntegratedMass(), mass);
+            const auto worn = field.Grid[0].Snow;
+            ASSERT_TRUE(Snow::RecordTraffic(field, { 0, 0, 120, 10, 1 }));
+            EXPECT_EQ(field.Grid[0].Snow.Mass(), worn.Mass()) << "more skiers take nothing more";
+            EXPECT_GT(field.Wear[0], 0);
         }
     }
 
@@ -295,7 +298,7 @@ namespace Kestrel::Tests
     {
         Snow::Field field;
         for (auto& cell : field.Grid.Cells())
-            cell.Snow = { .Fresh = 20'000, .Old = 60'000 };
+            cell.Snow = { .Fresh = 20'000, .Old = Snow::kPackedBase };
         const auto initial = field.Grid[1].Snow;
         const auto mass = field.Grid.IntegratedMass();
         auto reversed = field;
@@ -409,6 +412,7 @@ namespace Kestrel::Tests
     TEST_F(KestrelSnowpack, TrafficPacksAndScrapesLocallyWithNoMassLoss)
     {
         ASSERT_NO_FATAL_FAILURE(StartStorm(*m_Scene));
+        CoverWithSnow(*m_Scene);
         ASSERT_NO_FATAL_FAILURE(AdvanceSnow(*m_Scene, 3600));
         const auto* field = Snow::Find(*m_Scene);
         ASSERT_NE(field, nullptr);
@@ -496,13 +500,14 @@ namespace Kestrel::Tests
     TEST_F(KestrelSnowpack, SaveResumesWithTheSameRefinementWaterWearAndDigest)
     {
         ASSERT_NO_FATAL_FAILURE(StartStorm(*m_Scene));
+        CoverWithSnow(*m_Scene);
         ASSERT_NO_FATAL_FAILURE(AdvanceSnow(*m_Scene, 3600));
         ASSERT_TRUE(Snow::RecordTraffic(*m_Scene, { 25, 16, 300, 30, -1 }));
         ASSERT_TRUE(Snow::RecordTraffic(*m_Scene, { 5, 6, 90, 30, 1 }));
         CanonicalHasher hash;
         hash.BeginSection(Snow::kChannel);
         Snow::Digest(*m_Scene, hash);
-        EXPECT_EQ(hash.Finish(), 11591138375034992872ull);
+        EXPECT_EQ(hash.Finish(), 9879818925497863123ull);
         RecordProperty("snow_digest", std::to_string(hash.Finish()));
         const auto bytes = SaveGameSerializer::CaptureSceneState(*m_Scene);
         ASSERT_FALSE(bytes.empty());

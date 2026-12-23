@@ -70,7 +70,8 @@ The native guest simulation calls `Snow::RecordTraffic` with integer X and Z
 in the 160 × 160 terrain address space, passes, travelled width in metres and the
 side of the bank (−1 or +1 along terrain X). Bin the passes over the actual lanes
 used. Wider lanes pack more slowly for the same number of passes. Skis compress
-both layers and move surface material to the bank. New snow covers wear.
+both layers and move surface material to the bank, down to 30 cm of packed snow (`kPackedBase`). Only the
+weather takes the rest, so skiers alone never close a run ([#2169](https://github.com/drsnuggles8/OloEngineBase/issues/2169)). New snow covers wear.
 Every skied tile splits on first use, even after 384 tiles. That number is
 the benchmark workload only. An untouched lane never inherits another lane's
 wear. All 1,600 tiles can split. A tile never coarsens. Each descent counts once at the segment midpoint with the local width. The skier's stable ID selects a bank without drawing from the route stream. A fully traced set of downhill lanes remains an EXP-06 experiment.
@@ -134,6 +135,27 @@ water or a crew starts a pass. Inspect the Snowmaking and Grooming accounts.
 publishes each service's status, wet bulb, water in litres, work and cost.
 The [save](../validation/save-and-resume.md) and [digest](../validation/deterministic-core.md)
 include orders and reports. The hourly collector has no independent timer.
+
+## Runs need snow
+
+The owner decided on 2026-12-22 ([#2169](https://github.com/drsnuggles8/OloEngineBase/issues/2169)) that a run without
+enough snow closes by itself, says why, and opens again by itself. `KestrelRunSnow.h` holds the rules:
+
+- **Measured every hour**, over every snow cell the run covers. The thinnest cell counts. A new or edited run is
+  measured within one clock tick and is closed until then.
+- **Counted as packed snow**, at the 320 kg/m³ grooming packs it to. 30 cm of powder is about 10 cm of packed snow, and
+  packing a run never closes it. The depth map shows the depth of today, which differs.
+- **Opens** at any hour once the thinnest place holds `OpenSnowCm` of its advertised
+  [PisteRule](../validation/content-definitions.md#pisterule).
+- **Closes** below `CloseSnowCm`, but only between midnight and the lifts' opening, when nobody is on the mountain.
+- **Closes at any hour** below 3 cm, so guests never ski on grass.
+- **The player's own open or closed state does not change.** Routes, demand and guests treat the run as closed
+  (`Snow::IsRunClosedForSnow` in `PisteNetwork::MakeAvailabilitySnapshot`), and grooming and snow guns go on working on it.
+- **The estimate** on the run's panel ("Usually opens in about 3 weeks") comes from the region's average weather at the
+  thinnest cell's altitude. It draws from no random stream and does not know the coming weather.
+
+A scene without a snow field, such as a flat fixture, has no such closures. The view publishes `Cover`, `SnowMm`,
+`OpensAtMm` and `OpensInDays` for each run. The depths are proposals; [the first winter](../validation/first-winter.md) shows what they do.
 
 ## Bare ground and rendering
 

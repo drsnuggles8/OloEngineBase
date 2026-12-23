@@ -49,8 +49,11 @@ namespace Kestrel::Snow
 
         u64 NextTick(const Scene& scene, const CalendarConfig& config, const ClockState&, u64 from)
         {
-            if (!Find(scene))
+            const auto* field = Find(scene);
+            if (!field)
                 return Clock::kNever;
+            if (NeedsSurvey(scene, *field))
+                return from;
             // The *start* of the elementary tick completing the hour. A tick
             // divides a day but need not divide an hour.
             const u64 remaining = kHour - from % kHour;
@@ -69,7 +72,12 @@ namespace Kestrel::Snow
             const auto date = Calendar::DateOf(start, config);
             const auto first = static_cast<u32>(start % kSecondsPerDay);
             for (u32 bin = first / kHour; bin < (first + seconds) / kHour; ++bin)
+            {
                 OperateHour(scene, *field, *weather, *geo, date, bin);
+                SurveyRuns(scene, *field, *weather, *geo, config, date, (bin + 1) * kHour <= config.LiftsOpenSecond);
+            }
+            if (NeedsSurvey(scene, *field))
+                SurveyRuns(scene, *field, *weather, *geo, config, date, false);
         }
 
         // Recompute after a same-day edit as well as a midnight transition.
@@ -158,7 +166,9 @@ namespace Kestrel::Snow
             const i32 bankArea = target.Width * target.Width;
             const i32 quantum = std::max(area, bankArea);
             const i32 solid = snow.Fresh + snow.Old;
-            const i32 available = std::min(solid, pressure * 5);
+            const i32 available = std::min(solid - kPackedBase, pressure * 5);
+            if (available <= 0)
+                return;
             const i32 capacity = Snowpack::kMaxMass - target.Snow.Mass();
             // Wet grains carry their share of pore water. Across a fine to
             // coarse boundary a remainder must stay with some of the snow.
@@ -175,11 +185,6 @@ namespace Kestrel::Snow
             snow.Old -= mass / area - loose;
             snow.Crust = std::min(snow.Crust, snow.Old);
             Snowpack::Deposit(target.Snow, 0, mass / bankArea, 400);
-            if (snow.Old + snow.Fresh == 0)
-            {
-                snow = {};
-                field.Wear[index] = 0;
-            }
         }
     } // namespace
 

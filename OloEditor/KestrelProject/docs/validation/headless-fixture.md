@@ -186,7 +186,7 @@ ground for every quote. Neither the scene nor the launcher builds anything. In t
 **First Descent lab**, the launcher submits the test staffing command and advances
 to 08:25 on 1 January 1950, on the snow since October. In loose Play, which starts on
 1 November, F6 offers the same opt-in in an empty valley on the first morning and advances to
-08:25 on 1 January. The fixture starts on 1 January with bare ground. New sandbox [hires operators automatically](../gameplay/lifts.md).
+08:25 on 1 January. The fixture starts on 1 January on the snow since October too, because a run without snow does not open. New sandbox [hires operators automatically](../gameplay/lifts.md).
 An eligible lift without coverage under the resort limit stops with `NoOperators`.
 Continue restores the saved policy. Both use the native economy's morning visitors.
 
@@ -293,17 +293,18 @@ wage or a lift cost is posted twice or a day, a wage or a visitor goes missing.
 
 The [first winter](../../Fixtures/cp2-first-winter.json) (#2169) plays a new game's own start: it states no day, so it
 follows the start scene. The First Descent tow and piste are built and opened on the first morning with the opening
-money, and nobody touches the resort after that. The lifts then open with the season on 15 December whatever the
-snow, the dearest thing a player can do in a late winter. The [second configuration](../../Fixtures/cp2-first-winter-season.json)
+money, and nobody touches the resort after that. The lifts then run from the season's start on 15 December even while
+the run is closed for want of snow, the dearest thing a player can do in a late winter. The [second configuration](../../Fixtures/cp2-first-winter-season.json)
 also draws the whole bank credit line on the first morning and leaves it unspent, so the difference is the loan's cost.
 Every day at 08:00 `WinterAudit` (`Source/Kestrel/Simulation/KestrelWinterAudit.cpp`) records the depth along the run,
-the median depth and the white share of four altitude bands, and the cash; the First Business audit checks the money.
+the median depth and the white share of four altitude bands, the runs open, the panel's estimate and the cash; the First
+Business audit checks the money. [The first winter](first-winter.md) has the results.
 
 ```powershell
 python OloEditor/KestrelProject/Fixtures/run_headless.py --server bin/Release/OloServer/OloServer.exe --output build-cached/cp2 --first-winter
 ```
 
-The default seeds are the start scene's own, which every new sandbox has today, and the 30 climate fixture seeds
+The default seeds are the start scene's own and the 30 climate fixture seeds
 1735 to 1764. A day is **skiable** when at least 20 cm lie at 08:00, on average along the run or as the median above
 1,800 m. The driver prints how the first such day, the first guests and the lowest cash are spread, and writes one row
 per seed to `cp2-first-winter-summary.json`.

@@ -6,6 +6,8 @@
 #include "Kestrel/Playtest/ResortSaves.h"
 #include "Kestrel/Playtest/SettingsScreen.h"
 
+#include "Kestrel/Simulation/KestrelSimulation.h"
+#include "Kestrel/Simulation/KestrelSimulationComponent.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -264,6 +266,9 @@ namespace Kestrel
         ui.BeginWindow("Pause", 520.0f, /*fillHeight=*/false, /*dim=*/true);
         ui.Title("Paused");
         ui.Note("The mountain waits while this menu is open.");
+        // To play this winter again, or to share it. Only a paused scene is drawn over.
+        if (const auto* simulation = m_PausedScene ? Simulation::Find(*m_PausedScene) : nullptr)
+            ui.Note(std::format("Winter number {}", simulation->WorldSeed));
         if (!m_ReturnError.empty())
             ui.Warning(m_ReturnError);
         ui.Spacing();

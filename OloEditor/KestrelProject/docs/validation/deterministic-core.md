@@ -39,7 +39,7 @@ The world's `KestrelSimulationComponent` holds `WorldSeed` (authored in the scen
 
 ## The state digest
 
-`Kestrel::StateDigest::Compute(scene)` returns one 64-bit value. Its printed form is `kestrel-state-v24@<schema fingerprint>:<value>`, with both hashes in 16 hex digits. It is the same value everywhere it is shown.
+`Kestrel::StateDigest::Compute(scene)` returns one 64-bit value. Its printed form is `kestrel-state-v25@<schema fingerprint>:<value>`, with both hashes in 16 hex digits. It is the same value everywhere it is shown.
 
 | where | how |
 |---|---|

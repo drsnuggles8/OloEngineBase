@@ -152,6 +152,12 @@ namespace Kestrel::Guests
         inline constexpr u32 kBreak = 20 * 60;
         inline constexpr u32 kWalkMetres = 80;
         inline constexpr u32 kRiskScale = 1'000'000;
+        // How the snow under a run changes it, by Snow::Quality: bare, powder, packed,
+        // crud, ice, slush, wet. The chance of a fall, as a multiple of packed snow's;
+        // the time down, in thousandths of packed snow's; and the mood it adds.
+        inline constexpr std::array<u32, 7> kSurfaceRisk{ 5, 2, 1, 3, 6, 3, 2 };
+        inline constexpr std::array<u32, 7> kSurfaceTravel{ 1'600, 1'150, 1'000, 1'200, 1'100, 1'300, 1'100 };
+        inline constexpr std::array<i32, 7> kSurfaceMood{ -12, 3, 0, -3, -8, -5, -2 };
     } // namespace Tuning
 
     // Risk per million runs. Speed is relative to the segment's published

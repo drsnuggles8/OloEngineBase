@@ -18,6 +18,7 @@
 #include "OloEnginePCH.h"
 
 #ifdef OLO_PLATFORM_WINDOWS
+#include "KestrelConstructionTestSupport.h"
 #include "KestrelTestSupport.h"
 #include "KestrelVisualCapture.h"
 #include "Kestrel/Playtest/MenuFlow.h"
@@ -146,7 +147,7 @@ namespace Kestrel::Tests
                 save("quicksave_0", noon - 500'000, "Quick Save"),
             };
             saves[3].Compatible = false;
-            saves[3].IncompatibleReason = "Kestrel save version 12; this build loads 13";
+            saves[3].IncompatibleReason = "Kestrel save version 13; this build loads 15";
             return saves;
         }
 
@@ -262,8 +263,9 @@ namespace Kestrel::Tests
                     std::optional<SettingsScreen::Tab> Tab;
                     bool Credits = false;
                     bool Load = false;
+                    bool NewSandbox = false;
                 };
-                const std::array<ShellScreen, 8> screens{ {
+                const std::array<ShellScreen, 9> screens{ {
                     { "main", std::nullopt },
                     { "settings-graphics", SettingsScreen::Tab::Graphics },
                     { "settings-display", SettingsScreen::Tab::Display },
@@ -272,6 +274,7 @@ namespace Kestrel::Tests
                     { "settings-interface", SettingsScreen::Tab::Interface },
                     { "credits", std::nullopt, true },
                     { "load", std::nullopt, false, true },
+                    { "new-sandbox", std::nullopt, false, false, true },
                 } };
                 for (sizet t = 0; t < themes.size(); ++t)
                 {
@@ -289,6 +292,8 @@ namespace Kestrel::Tests
                             shell.ShowCredits();
                         if (screen.Load)
                             shell.ShowSaves(CaptureSaves());
+                        if (screen.NewSandbox)
+                            shell.ShowNewSandbox();
                         PlaytestShell::Choice chosen = PlaytestShell::Choice::None;
                         captureScreen(scene, &themes[t], [&]()
                                       { chosen = shell.Draw(ui); }, screen.Name == "main");
@@ -306,6 +311,8 @@ namespace Kestrel::Tests
                 RunningScene gameScene(ProjectDirectory() / "Assets" / PlaytestShell::SandboxScene);
                 ASSERT_TRUE(gameScene.Instance);
                 Scene& scene = *gameScene.Instance;
+                // A game opens at midnight, and a November night is too dark to show a dim.
+                ASSERT_NO_FATAL_FAILURE(ConstructionFixture::AdvanceTo(scene, 12 * 3'600, 0));
                 for (int frame = 0; frame < 8; ++frame)
                     captureScreen(scene, nullptr, {}, false);
                 gameBaseline = CaptureUIComposite(outDir / ("KestrelMenu_" + backendName + "_GameSceneOnly.png"));

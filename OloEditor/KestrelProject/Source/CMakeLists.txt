@@ -75,6 +75,8 @@ olo_add_game_module(Kestrel
         Kestrel/Playtest/KestrelStress.h
         Kestrel/Playtest/MenuTheme.cpp
         Kestrel/Playtest/MenuTheme.h
+        Kestrel/Playtest/WinterNumber.cpp
+        Kestrel/Playtest/WinterNumber.h
         Kestrel/Presentation/GuestCrowd.cpp
         Kestrel/Presentation/GuestCrowd.h
         Kestrel/Presentation/GuestFlow.cpp
@@ -110,6 +112,8 @@ olo_add_game_module(Kestrel
         Kestrel/Simulation/KestrelWinterAudit.h
         Kestrel/Simulation/KestrelWorld.cpp
         Kestrel/Simulation/KestrelWorld.h
+        Kestrel/Snow/KestrelRunSnow.cpp
+        Kestrel/Snow/KestrelRunSnow.h
         Kestrel/Snow/KestrelSnowOperations.cpp
         Kestrel/Snow/KestrelSnowOperations.h
         Kestrel/Snow/KestrelSnowpack.cpp
@@ -185,6 +189,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelClockCostTest.cpp
         Tests/KestrelWeatherTest.cpp
         Tests/KestrelSnowOperationsTest.cpp
+        Tests/KestrelRunSnowTest.cpp
         Tests/KestrelSnowpackTest.cpp
         Tests/KestrelSnowpackBenchmark.cpp
         Tests/KestrelResearchTest.cpp

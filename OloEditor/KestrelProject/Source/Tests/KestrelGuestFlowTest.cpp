@@ -490,6 +490,7 @@ namespace Kestrel::Tests
         const u64 closed = Overlays::Revision(*scene, Overlays::Kind::Guests);
         EXPECT_EQ(painted(), 0) << "closed, with nobody on it";
         EXPECT_EQ(DescribeAt(*scene, Read(*scene), onRun), "");
+        CoverWithSnow(*scene);
         ASSERT_NO_FATAL_FAILURE(ApplyNow(*scene, Construction::kOpen, Construction::ObjectCommand{ Construction::Find(*scene)->Records.Last().Id }));
         EXPECT_NE(Overlays::Revision(*scene, Overlays::Kind::Guests), closed);
         EXPECT_GT(painted(), 300) << "an open run is drawn, wide enough to see, before anyone skis it";

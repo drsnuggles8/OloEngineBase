@@ -1139,7 +1139,8 @@ namespace Kestrel
             }
             const auto ledgerIssue = ledger ? Ledger::CheckInvariants(*ledger) : "fixture ledger missing";
             // The probe fixtures queue one Scheduled event, due after the first tick.
-            const bool scheduled = clock && clock->State.NextSequence > 1;
+            // The economy schedules its own, such as a warning before bankruptcy.
+            const bool scheduled = clock && probeCount > 0 && clock->State.NextSequence > 1;
             const bool clockValid = clock && !clock->Rate.ConfigErrorReported && (config.contains("speed") || !clock->Rate.Saturated) &&
                                     (!scheduled || clock->State.Delivered[static_cast<sizet>(ClockEventClass::Scheduled)] ==
                                                        static_cast<u64>(clock->State.Now >= clock->TickSeconds));
@@ -1167,7 +1168,12 @@ namespace Kestrel
                 if (fixture.at("id") == kFirstWinter)
                     WinterAudit::Inspect(scene, metrics, invariants);
                 const auto* guests = Guests::Find(scene);
-                invariants["native_demand"] = guests && guests->Sources.IsEmpty() ? Json(true) : Json("a test arrival source replaced the resort's own demand");
+                // The first guest makes the guest state. A winter whose run never had the
+                // snow to open has none, and that is an answer, not a fault (#2169).
+                const bool closedAllWinter = !guests && fixture.at("id") == kFirstWinter && WinterAudit::NoRunEverOpened(metrics);
+                if (closedAllWinter)
+                    invariants["guests_conserved"] = true;
+                invariants["native_demand"] = closedAllWinter || (guests && guests->Sources.IsEmpty()) ? Json(true) : Json("a test arrival source replaced the resort's own demand");
                 const auto* lifts = Lifts::Find(scene);
                 invariants["paid_operators"] = lifts && lifts->Staffing == Lifts::StaffingPolicy::Required ? Json(true) : Json("test staffing replaced paid operators");
             }

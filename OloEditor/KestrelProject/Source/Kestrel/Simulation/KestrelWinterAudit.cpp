@@ -82,7 +82,7 @@ namespace Kestrel::WinterAudit
         auto& winter = metrics["winter"];
         if (winter.is_null())
         {
-            winter = { { "bands_from_m", kBands }, { "day", Json::array() }, { "run_mm", Json::array() }, { "bands_mm", Json::array() }, { "bands_white", Json::array() }, { "cash_minor", Json::array() } };
+            winter = { { "bands_from_m", kBands }, { "day", Json::array() }, { "run_mm", Json::array() }, { "bands_mm", Json::array() }, { "bands_white", Json::array() }, { "cash_minor", Json::array() }, { "runs_open", Json::array() }, { "opens_in_days", Json::array() } };
         }
         auto& days = winter.at("day");
         if (!days.empty() && days.back().get<u64>() == day)
@@ -128,6 +128,18 @@ namespace Kestrel::WinterAudit
         winter.at("run_mm").push_back(RunDepth(*field, *weather->Microclimate));
         winter.at("bands_mm").push_back(std::move(medians));
         winter.at("bands_white").push_back(std::move(white));
+        // The game's own answer: how many runs have the snow they need, and how long the
+        // first closed one is told to wait.
+        u32 open = 0;
+        i32 wait = 0;
+        for (const auto& op : field->Operations)
+        {
+            open += op.Cover == Snow::RunCover::Open ? 1 : 0;
+            if (op.Cover == Snow::RunCover::Thin && wait == 0)
+                wait = op.OpensInDays;
+        }
+        winter.at("runs_open").push_back(open);
+        winter.at("opens_in_days").push_back(wait);
         winter.at("cash_minor").push_back(Ledger::Balance(*book, Ledger::Account::Cash));
     }
 
@@ -155,5 +167,13 @@ namespace Kestrel::WinterAudit
         }
         winter["visitors"] = std::move(visitors);
         winter["result_minor"] = std::move(results);
+    }
+
+    bool NoRunEverOpened(const Json& metrics)
+    {
+        const auto winter = metrics.find("winter");
+        return winter != metrics.end() && !winter->at("runs_open").empty() &&
+               std::ranges::all_of(winter->at("runs_open"), [](const Json& open)
+                                   { return open.get<u32>() == 0; });
     }
 } // namespace Kestrel::WinterAudit

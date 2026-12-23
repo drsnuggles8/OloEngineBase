@@ -12,6 +12,7 @@
 #include "Kestrel/Network/KestrelTrailTool.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Research/KestrelResearch.h"
+#include "Kestrel/Snow/KestrelSnowOperations.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 #include "OloEngine/Core/Application.h"
@@ -1092,6 +1093,8 @@ namespace Kestrel::Construction
             record.EverOpened |= action == Action::Open;
             record.TestReadyAt = 0;
             ++site.Revision;
+            if (action == Action::Open)
+                Snow::SurveyNewRuns(scene);
             return Verdict::Accept();
         }
 

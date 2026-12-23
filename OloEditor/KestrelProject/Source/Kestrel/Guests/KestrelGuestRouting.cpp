@@ -7,6 +7,7 @@
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Simulation/FirstDescent.h"
+#include "Kestrel/Snow/KestrelRunSnow.h"
 #include "Kestrel/Time/KestrelCalendar.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -650,6 +651,8 @@ namespace Kestrel::Guests
                 Mix(liftKey, Lifts::RideSecondsOf(scene, lift).value_or(0));
             }
         }
+        // Runs that opened or closed for snow since.
+        Mix(liftKey, Snow::RunCoverKey(scene));
         const auto* clock = Clock::Find(scene);
         cache.Phase = static_cast<u8>(Calendar::PhaseAt(at, clock ? Clock::ConfigOf(*clock) : CalendarConfig{}));
         if (cache.Valid && cache.NetworkRevision == network && cache.ConstructionRevision == construction && cache.Content == fingerprint &&

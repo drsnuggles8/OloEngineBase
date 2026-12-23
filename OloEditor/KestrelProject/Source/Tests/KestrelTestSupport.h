@@ -4,6 +4,8 @@
 // It is built only with -DOLO_GAME_PROJECT=KestrelProject and is the one place
 // KESTREL's code is tested; OloEngine-Tests never links the module.
 
+#include "Kestrel/Snow/KestrelSnowpack.h"
+#include "Kestrel/Snow/KestrelSnowpackComponent.h"
 #include "Kestrel/Time/KestrelClock.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -23,6 +25,7 @@
 #include "OloEngine/Scripting/C#/ScriptEngine.h"
 
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 
 #include <filesystem>
 #include <string_view>
@@ -51,6 +54,30 @@ namespace Kestrel::Tests
         OloEngine::GameNewWorldParams params;
         params.Data = { { "clock_start_month", 1 }, { "snow_from_month", 0 } };
         return params;
+    }
+
+    // The same start with the snow of the autumn before it, for the runs to open
+    // (#2169). A replay builds its world from the fixture, so the snow belongs there.
+    inline nlohmann::json WithAutumnSnow(nlohmann::json fixture)
+    {
+        fixture.at("data").at("snow_from_month") = 10u; // the reader takes unsigned numbers only
+        return fixture;
+    }
+
+    // Packed snow of this depth on the whole mountain: runs need it to open (#2169).
+    inline void CoverWithSnow(OloEngine::Scene& scene, i32 millimetres = 500)
+    {
+        auto* field = Snow::Find(scene);
+        ASSERT_NE(field, nullptr) << "the scene has no mountain yet";
+        for (i32 i = 0; i < field->Grid.Size(); ++i)
+        {
+            auto& snow = field->Grid[i].Snow;
+            snow = {};
+            snow.OldDensity = Snow::kPackedDensity;
+            snow.Old = millimetres * Snow::kPackedDensity;
+            snow.Temperature = -50;
+        }
+        ++field->Revision;
     }
 
     // A lift-kind record's corridor half width wide enough for every shipped lift

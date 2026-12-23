@@ -3,5 +3,5 @@
   "id": "kestrel.cp1.first-descent",
   "version": 1,
   "scene": "Scenes/KestrelStart.olo",
-  "data": { "clock_rate": 3600, "clock_start_month": 1, "snow_from_month": 0 }
+  "data": { "clock_rate": 3600, "clock_start_month": 1, "snow_from_month": 10 }
 }

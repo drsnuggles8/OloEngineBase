@@ -619,7 +619,7 @@ namespace OloEngine
             {
                 const auto selection = std::move(*m_Selection);
                 m_Selection.reset();
-                if (!OpenScene(selection.Path, selection.Slot, selection.NewGame))
+                if (!OpenScene(selection.Path, selection.Slot, selection.NewGame, selection.Seed))
                 {
                     LaunchTimeline::RefuseScene();
                     if (const auto* shell = GetAppShell(); shell && shell->SceneChanged)
@@ -698,7 +698,7 @@ namespace OloEngine
                             m_Loading = std::make_unique<RuntimeLoadingScreen>();
                         }
                         LaunchProgressChannel::Report({ "Opening scene", 0, 4 });
-                        m_Selection.emplace(Selection{ path, std::string(request.SaveSlot.ToView()), std::move(request.NewGame) });
+                        m_Selection.emplace(Selection{ path, std::string(request.SaveSlot.ToView()), std::move(request.NewGame), request.Seed });
                         m_Transition = true;
                         return;
                     }
@@ -876,6 +876,7 @@ namespace OloEngine
             std::filesystem::path Path;
             std::string Slot;
             nlohmann::json NewGame;
+            std::optional<u64> Seed;
         };
         std::optional<Selection> m_Selection;
         std::unique_ptr<RuntimeLoadingScreen> m_Loading;
@@ -1325,9 +1326,10 @@ namespace OloEngine
         /// that one is stopped and the loading screen shown instead.
         ///
         /// `newGame` starts the module's world with those parameters instead of
-        /// the scene's authored ones (GameAppShell.h). A save has its own world.
+        /// the scene's authored ones, and `seed` seeds it instead of the scene's own
+        /// (GameAppShell.h). A save has its own world.
         [[nodiscard]] bool OpenScene(const std::filesystem::path& path, const std::string& saveSlot = {},
-                                     const nlohmann::json& newGame = nlohmann::json::object())
+                                     const nlohmann::json& newGame = nlohmann::json::object(), std::optional<u64> seed = std::nullopt)
         {
             LaunchProgressChannel::Report({ saveSlot.empty() ? "Reading scene" : "Restoring save", 0, 4 });
             LaunchTimeline::Mark("scene_read_begin");
@@ -1339,14 +1341,14 @@ namespace OloEngine
                 OLO_CORE_ERROR("[Runtime] {}", loaded.Error.ToView());
                 return false;
             }
-            if (saveSlot.empty() && !newGame.empty())
+            if (saveSlot.empty() && (!newGame.empty() || seed))
             {
                 try
                 {
                     // Before OnRuntimeStart, which starts the world with no
                     // parameters unless it is already prepared.
                     loaded.LoadedScene->PinGameContent();
-                    loaded.LoadedScene->PrepareNewGameWorld({ .Seed = std::nullopt, .Data = newGame });
+                    loaded.LoadedScene->PrepareNewGameWorld({ .Seed = seed, .Data = newGame });
                 }
                 catch (const std::exception& error)
                 {

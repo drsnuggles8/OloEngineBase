@@ -495,13 +495,15 @@ namespace Kestrel
             }
             return choice;
         }
+        if (m_ShowNewSandbox)
+            return DrawNewSandbox(ui);
 
         ui.BeginWindow("Main", 620.0f);
         ui.Title("KESTREL", 1.6f);
         ui.Caps("Vertical slice playtest");
         ui.Spacing();
         if (ui.Button("New sandbox", true, /*primary=*/true))
-            choice = Choice::NewSandbox;
+            ShowNewSandbox();
         if (ui.Button("First Descent lab"))
             choice = Choice::FirstDescent;
         ui.Note("A new sandbox starts on 1 November 1950: build before the lifts open on 15 December. "
@@ -557,6 +559,49 @@ namespace Kestrel
         ui.Note(std::format("Build {}  |  commit {}  |  content {}", m_BuildId, m_Commit, m_Fingerprint.empty() ? "unavailable" : m_Fingerprint));
         ui.EndWindow();
         return choice;
+    }
+
+    void PlaytestShell::ShowNewSandbox()
+    {
+        RefreshSaves();
+        // Which winter is offered is the player's luck, outside the simulation.
+        std::random_device device;
+        m_Winter = WinterNumber::Offer(m_PlayedBefore, device());
+        m_WinterText = std::to_string(m_Winter);
+        m_WinterSelected = true;
+        m_WinterInvalid = false;
+        m_ShowNewSandbox = true;
+    }
+
+    PlaytestShell::Choice PlaytestShell::DrawNewSandbox(Menu::Ui& ui)
+    {
+        ui.BeginWindow("NewSandbox", 760.0f);
+        ui.Title("New sandbox");
+        ui.Text("1 November 1950. The lifts open on 15 December. Runs open when they have enough snow.");
+        ui.Spacing();
+        bool start = ui.TextField("Winter number", m_WinterText, m_WinterSelected, WinterNumber::kMaxDigits);
+        if (m_WinterInvalid)
+            ui.Warning("Type a number, for example 1950.");
+        ui.Note("Every number is a different winter. The same number always brings the same weather.");
+        ui.Spacing();
+        ui.BeginRow(2);
+        start |= ui.Button("Start", true, /*primary=*/true);
+        const bool back = ui.Button("Back");
+        ui.EndRow();
+        ui.EndWindow();
+        if (back)
+        {
+            m_ShowNewSandbox = false;
+            return Choice::None;
+        }
+        if (!start)
+            return Choice::None;
+        const auto winter = WinterNumber::Parse(m_WinterText);
+        m_WinterInvalid = !winter;
+        if (!winter)
+            return Choice::None;
+        m_Winter = *winter;
+        return Choice::NewSandbox;
     }
 
     void PlaytestShell::ShowSaves()
@@ -633,6 +678,7 @@ namespace Kestrel
     void PlaytestShell::LeftLauncher()
     {
         m_ShowSaves = false;
+        m_ShowNewSandbox = false;
         m_Deleting.reset();
         m_ShowCredits = false;
         m_LoadError = false;
@@ -641,7 +687,9 @@ namespace Kestrel
     void PlaytestShell::RefreshSaves()
     {
         m_Newest.reset();
-        for (auto& save : SaveGameManager::EnumerateSaves())
+        auto saves = SaveGameManager::EnumerateSaves();
+        m_PlayedBefore = !saves.empty();
+        for (auto& save : saves)
         {
             if (save.Compatible && (!m_Newest || save.IsNewerThan(*m_Newest)))
                 m_Newest = std::move(save);
@@ -660,6 +708,8 @@ namespace Kestrel
     {
         if (m_Settings.IsOpen())
             m_Settings.OnEscape();
+        else if (m_ShowNewSandbox)
+            m_ShowNewSandbox = false;
         else if (m_ShowCredits)
             m_ShowCredits = false;
         else if (m_ShowSaves && m_Deleting)
@@ -894,7 +944,7 @@ namespace Kestrel
             if (launch.HasArgument("--playtest-credits"))
                 session.Shell.ShowCredits();
             // --playtest-page=<screen> opens the launcher on one screen, for captures (#1759):
-            // credits, load, settings-<graphics|display|audio|controls|interface>. The pause
+            // credits, load, new, settings-<graphics|display|audio|controls|interface>. The pause
             // menu is MenuFlow's (--playtest-page=pause).
             for (const auto argument : launch.Arguments)
             {
@@ -906,6 +956,8 @@ namespace Kestrel
                     session.Shell.ShowCredits();
                 else if (page == "load")
                     session.Shell.ShowSaves();
+                else if (page == "new")
+                    session.Shell.ShowNewSandbox();
                 else if (page.starts_with("settings-") && SettingsScreen::TabNamed(page.substr(9)))
                     session.Shell.Settings().Open(SettingsScreen::TabNamed(page.substr(9)));
                 else if (page != "pause" && page != "main")
@@ -1068,9 +1120,10 @@ namespace Kestrel
                 session.StartDescent = true;
                 return GameAppShellRequest::OpenNewGame(PlaytestShell::SandboxScene, World::MidwinterStart());
             }
-            if (choice == Choice::NewSandbox || choice == Choice::Continue)
-                return GameAppShellRequest::Open(PlaytestShell::SandboxScene,
-                                                 choice == Choice::Continue ? FString(std::string_view(session.Shell.SaveSlot())) : FString{});
+            if (choice == Choice::NewSandbox)
+                return GameAppShellRequest::OpenNewGame(PlaytestShell::SandboxScene, nlohmann::json::object(), session.Shell.Winter());
+            if (choice == Choice::Continue)
+                return GameAppShellRequest::Open(PlaytestShell::SandboxScene, FString(std::string_view(session.Shell.SaveSlot())));
             return {};
         }
 

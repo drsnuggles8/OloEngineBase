@@ -9,6 +9,7 @@
 #ifdef OLO_PLATFORM_WINDOWS
 #include "KestrelTestSupport.h"
 #include "Kestrel/Playtest/StyledMenu.h"
+#include "Kestrel/Playtest/WinterNumber.h"
 
 #include <gtest/gtest.h>
 
@@ -396,6 +397,23 @@ namespace Kestrel::Tests
         ui.OnMouseButton(false, top);
         draw(top);
         EXPECT_TRUE(topClicked) << "Page Up scrolled it back";
+    }
+
+    TEST(KestrelWinterNumber, TheFirstGameHasAnOrdinaryWinterAndEveryLaterOneItsOwn)
+    {
+        EXPECT_EQ(WinterNumber::Offer(false, 123'456'789), WinterNumber::kFirst);
+        EXPECT_EQ(WinterNumber::Offer(true, 0), 1u);
+        EXPECT_NE(WinterNumber::Offer(true, 41), WinterNumber::Offer(true, 42));
+        EXPECT_LE(WinterNumber::Offer(true, ~0ull), WinterNumber::kLargestOffered);
+    }
+
+    TEST(KestrelWinterNumber, ATypedNumberIsDigitsOnly)
+    {
+        EXPECT_EQ(WinterNumber::Parse("1950"), 1950u);
+        EXPECT_EQ(WinterNumber::Parse(" 123 456 "), 123'456u);
+        EXPECT_EQ(WinterNumber::Parse("18446744073709551615"), ~0ull);
+        for (const auto* wrong : { "", " ", "-1", "12a", "1.5", "18446744073709551616" })
+            EXPECT_FALSE(WinterNumber::Parse(wrong)) << wrong;
     }
 
     TEST(KestrelStyledMenu, TheMenuFontsCarryEveryCharacterOfTheCredits)
