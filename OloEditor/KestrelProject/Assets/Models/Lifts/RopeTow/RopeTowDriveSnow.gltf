@@ -607,7 +607,7 @@
   {
    "bufferView": 28,
    "componentType": 5126,
-   "count": 8369,
+   "count": 8261,
    "max": [
     2.2799999713897705,
     3.0082783699035645,
@@ -623,13 +623,13 @@
   {
    "bufferView": 29,
    "componentType": 5126,
-   "count": 8369,
+   "count": 8261,
    "type": "VEC3"
   },
   {
    "bufferView": 30,
    "componentType": 5126,
-   "count": 8369,
+   "count": 8261,
    "type": "VEC2"
   },
   {
@@ -878,80 +878,80 @@
   },
   {
    "buffer": 0,
-   "byteLength": 100428,
+   "byteLength": 99132,
    "byteOffset": 1811620,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 100428,
-   "byteOffset": 1912048,
+   "byteLength": 99132,
+   "byteOffset": 1910752,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 66952,
-   "byteOffset": 2012476,
+   "byteLength": 66088,
+   "byteOffset": 2009884,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 64614,
-   "byteOffset": 2079428,
+   "byteOffset": 2075972,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 6240,
-   "byteOffset": 2144044,
+   "byteOffset": 2140588,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 6240,
-   "byteOffset": 2150284,
+   "byteOffset": 2146828,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 4160,
-   "byteOffset": 2156524,
+   "byteOffset": 2153068,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 1560,
-   "byteOffset": 2160684,
+   "byteOffset": 2157228,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 48,
-   "byteOffset": 2162244,
+   "byteOffset": 2158788,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 48,
-   "byteOffset": 2162292,
+   "byteOffset": 2158836,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 32,
-   "byteOffset": 2162340,
+   "byteOffset": 2158884,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 12,
-   "byteOffset": 2162372,
+   "byteOffset": 2158916,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 2162384,
+   "byteLength": 2158928,
    "uri": "RopeTowDriveSnow.bin"
   }
  ],

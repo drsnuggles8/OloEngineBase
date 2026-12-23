@@ -397,7 +397,7 @@ def snow_heap(b: Builder, x: float, z: float, rx: float, rz: float, height: floa
         ragged = 1 + 0.22 * wild(c * 1.5, s * 1.5, seed) + 0.16 * wild(c * 4.5, s * 4.5, seed + 1)
         px, pz = c * rx * t * ragged, s * rz * t * ragged
         lump = lambda size, k: 0.5 - abs(wild(px / size, pz / size, seed + k))  # noqa: E731  (ridged: edges where blocks broke)
-        body = run_out(min(1.0, t)) ** 0.8 * (0.62 + 0.60 * wild(px / 0.50 + 3, pz / 0.50, seed + 2) + 0.30 * lump(0.34, 3) + 0.34 * wild(px / 0.17, pz / 0.17, seed + 4) + 0.20 * wild(px / 0.080, pz / 0.080, seed + 5))
+        body = run_out(min(1.0, t)) ** 0.8 * (0.66 + 0.58 * wild(px / 0.50 + 3, pz / 0.50, seed + 2) + 0.10 * lump(0.40, 3) + 0.26 * wild(px / 0.23, pz / 0.23, seed + 4) + 0.09 * wild(px / 0.13, pz / 0.13, seed + 5))  # nothing finer than its cells: that would stand there as flat facets
         up = height * max(0.0, body) - 0.020 * min(1.0, t) ** 4
         if t > 1.0:
             up = -0.020 - (below - 0.020) * ((t - 1.0) / 0.12) ** 2
