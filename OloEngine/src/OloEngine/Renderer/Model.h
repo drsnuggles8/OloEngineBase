@@ -215,6 +215,7 @@ namespace OloEngine
         std::unordered_map<std::string, Ref<Texture2D>> m_LoadedTextures;
         std::optional<TextureOverride> m_TextureOverride;
         bool m_FlipUV = false;
+        bool m_MissedTexture = false; // this load named a texture that did not load, so its materials are not cached
         bool m_SourceIsRigged = false; // Source had bones or morph targets; see IsSourceRigged() (issue #1272)
 
         BoundingBox m_BoundingBox;

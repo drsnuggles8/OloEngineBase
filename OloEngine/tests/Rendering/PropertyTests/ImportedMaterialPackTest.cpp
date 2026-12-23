@@ -1157,6 +1157,34 @@ TEST_F(ImportedMaterialPackTest, EmbeddedTextureSurvivesTheOmeshCache)
            "(orientation included), not merely produce some texture";
 }
 
+// A texture that could not be read on the first import must appear once its file is good.
+TEST_F(ImportedMaterialPackTest, ARepairedTextureIsNotHiddenByTheOmeshCache)
+{
+    OLO_ENSURE_GPU_OR_SKIP();
+
+    const fs::path assets = m_TempDir / "Assets";
+    const fs::path modelPath = assets / "Repaired.obj";
+    const fs::path texturePath = assets / "Repaired.tga";
+    std::ofstream(assets / "Repaired.mtl") << "newmtl Rock\nKd 1 1 1\nmap_Kd Repaired.tga\n";
+    std::ofstream(modelPath) << "mtllib Repaired.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nvn 0 0 1\n"
+                                "usemtl Rock\nf 1/1/1 2/2/1 3/3/1\n";
+    std::ofstream(texturePath, std::ios::binary).flush(); // an interrupted save
+
+    {
+        Model broken{ modelPath.string() };
+        ASSERT_FALSE(broken.GetMaterials().empty());
+        ASSERT_FALSE(broken.GetMaterials()[0]->GetAlbedoMap()) << "the fixture's empty texture loaded";
+    }
+
+    // An uncompressed 1x1 24-bit TGA.
+    constexpr std::array<u8, 21> kImage{ 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 24, 0, 40, 80, 160 };
+    std::ofstream(texturePath, std::ios::binary | std::ios::trunc).write(reinterpret_cast<const char*>(kImage.data()), kImage.size());
+
+    Model repaired{ modelPath.string() };
+    ASSERT_FALSE(repaired.GetMaterials().empty());
+    EXPECT_TRUE(repaired.GetMaterials()[0]->GetAlbedoMap()) << "the cache still serves the import that missed the texture";
+}
+
 // The asset pack: what a SHIPPED build reads. The codec references textures by handle,
 // so the cooked texture must be a REGISTERED asset (that is what puts it in the pack).
 TEST_F(ImportedMaterialPackTest, EmbeddedTextureSurvivesTheAssetPack)
