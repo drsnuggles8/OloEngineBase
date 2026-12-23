@@ -525,11 +525,14 @@ namespace Kestrel::Tests
         ASSERT_GT(alone.Clearing, 0);
         const auto cash = Cash(*m_Scene);
 
-        // A trail past both stations, partly over the ground they clear.
-        const glm::vec2 shared{ 105.5f, 43 };
-        Apply(*m_Scene, Trails::kBuildTrail, Piste(*m_Scene, "kestrel.piste_rule.eu_red", { { 108, 215 }, { 108, 30 } })); // 1
+        // A clearing along the line, beside its corridor and partly over the ground its
+        // stations clear, so nothing makes the lift depend on it.
+        const glm::vec2 shared{ 106.4f, 43 };
+        const std::array strip{ glm::vec2(105.6f, 20), glm::vec2(116, 20), glm::vec2(116, 215), glm::vec2(105.6f, 215) };
+        Apply(*m_Scene, C::kPlace, Quoted(*m_Scene, C::ShapeAt(C::Kind::Clear, ContentRef::FromId("kestrel.work.clear"), 0, strip, 0.0f))); // 1
         ASSERT_TRUE(C::IsForestCleared(*m_Scene, shared));
         const auto command = lift(101);
+        EXPECT_EQ(command.Uses.ForestSource, 0u);
         EXPECT_EQ(C::QuotePlacement(*m_Scene, command).Clearing, alone.Clearing);
         Apply(*m_Scene, LiftTool::kBuildCommand, command); // 2
         Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
