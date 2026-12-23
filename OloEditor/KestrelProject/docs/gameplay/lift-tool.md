@@ -212,7 +212,7 @@ speed; the game adds nothing to the model. A model may stand outside the corrido
 
 The [machine](lifts.md) sets the speed, seats and dispatch interval. The two runs keep this spacing.
 The turns take up the remainder of an interval so a whole number of carriers can circulate. The
-rope tow has coloured bindings and a return strand that rises from the guide wheels to 1.25 m above the other on its posts. A T-bar is drawn down only behind its riders and is wound in on
+rope tow has handles clamped to its rope and a return strand that rises from the guide wheels to 1.25 m above the other on its posts. A T-bar is drawn down only behind its riders and is wound in on
 the rest of its way. No text stands over a lift (#2207): a symbol over
 the valley station asks for the player when the lift is closed, its queue too long, or it cannot run, and its
 name, state and queue are under the pointer and in its panel. A closing lift drains its queue. A gate that shuts the line stops travel

@@ -10,6 +10,7 @@
 
 #include "KestrelTestSupport.h"
 
+#include "Kestrel/Lifts/KestrelLiftStation.h"
 #include "Kestrel/Presentation/LiftBoarding.h"
 
 #include <gtest/gtest.h>
@@ -117,8 +118,61 @@ namespace Kestrel::Tests
         }
     }
 
+    // The simulation clears and levels this much ground for a station (#2157): everything the
+    // presentation puts there has to stand on it, the head of the queue included.
+    TEST(LiftBoarding, TheStationsGroundCoversWhatStandsOnIt)
+    {
+        const std::array machines{ Machine(LB::Kind::RopeTow, 1), Machine(LB::Kind::TBar, 2), Machine(LB::Kind::Chair, 1), Machine(LB::Kind::Chair, 2) };
+        const auto stations = Stations();
+        ASSERT_EQ(stations.size(), machines.size());
+        for (sizet i = 0; i < stations.size(); ++i)
+        {
+            const auto& valley = stations[i].Valley;
+            const auto& summit = stations[i].Summit;
+            SCOPED_TRACE(stations[i].Name);
+            const auto ground = Lifts::StationGroundOf(machines[i]);
+            const auto covers = [&](sizet end, glm::vec2 at, f32 room, const char* what)
+            {
+                const glm::vec4 metres = glm::vec4(ground[end]) * 0.01f;
+                EXPECT_TRUE(at.x - room >= metres.x && at.y - room >= metres.y && at.x + room <= metres.z && at.y + room <= metres.w)
+                    << what << " at " << at.x << ", " << at.y << (end == 0 ? " in the valley" : " at the top");
+            };
+            const auto box = [&](sizet end, const glm::vec4& built)
+            {
+                covers(end, { built.x, built.y }, 0.3f, "a corner");
+                covers(end, { built.z, built.w }, 0.3f, "a corner");
+            };
+            box(0, valley.Footprint);
+            box(1, summit.Footprint);
+            covers(0, { valley.Mark.x, valley.Mark.z }, 0.5f, "the mark");
+            covers(0, { valley.Attendant.x, valley.Attendant.z }, 0.3f, "the attendant");
+            u32 queued = 0;
+            for (u64 ordinal = 0; ordinal < 40; ++ordinal)
+            {
+                const auto place = LB::QueuePlace(valley, ordinal, static_cast<f32>(ordinal), glm::vec2(0.5f)).At;
+                if (place.z < -6.5f)
+                    continue;
+                covers(0, { place.x, place.z }, 0.3f, "somebody in the queue");
+                ++queued;
+            }
+            EXPECT_GE(queued, 4u);
+            for (f32 at = 0.0f; at <= valley.Path.Length(); at += 0.2f)
+                covers(0, { valley.Path.At(at).At.x, valley.Path.At(at).At.z }, 0.3f, "the way in");
+            for (f32 at = 0.0f; at <= summit.Path.Length(); at += 0.2f)
+                covers(1, { summit.Path.At(at).At.x, summit.Path.At(at).At.z }, 0.3f, "the way out");
+            covers(1, { summit.Clear.x, summit.Clear.z }, 1.0f, "where that ends");
+
+            // In the world, for a line along the z axis.
+            const auto corners = Lifts::StationCorners(machines[i], { 100.0, 50.0 }, { 100.0, 150.0 }, 1);
+            EXPECT_NEAR(corners[0].x, 100.0 + ground[1].x * 0.01, 1e-9);
+            EXPECT_NEAR(corners[0].y, 150.0 + ground[1].y * 0.01, 1e-9);
+            EXPECT_NEAR(corners[2].x, 100.0 + ground[1].z * 0.01, 1e-9);
+            EXPECT_NEAR(corners[2].y, 150.0 + ground[1].w * 0.01, 1e-9);
+        }
+    }
+
     // From wherever a guest stands beside a station to any place in its queue: never through
-    // what is built there, and no further than it must be.
+    // what is built there, except along the queue itself, and no further than it must be.
     TEST(LiftBoarding, TheWayToTheQueueGoesRoundTheStation)
     {
         for (const auto& [name, valley, summit] : Stations())
@@ -133,13 +187,19 @@ namespace Kestrel::Tests
                 {
                     const auto place = LB::QueuePlace(valley, 0, ahead, glm::vec2(0.5f)).At;
                     const glm::vec2 to(place.x, place.z);
-                    const auto way = LB::WayRound(built, from, to);
+                    const auto way = LB::WayToQueue(valley, from, to);
                     ASSERT_NEAR(glm::distance(glm::vec2(way.At(0.0f).At.x, way.At(0.0f).At.z), from), 0.0f, 1e-3f);
                     ASSERT_NEAR(glm::distance(glm::vec2(way.At(way.Length()).At.x, way.At(way.Length()).At.z), to), 0.0f, 1e-3f);
                     EXPECT_LT(way.Length(), glm::distance(from, to) + 24.0f) << "angle " << angle << ", " << ahead << " ahead";
                     round += way.Length() > glm::distance(from, to) + 0.1f;
                     for (f32 at = 0.0f; at < way.Length(); at += 0.1f)
-                        ASSERT_FALSE(Inside(way.At(at).At, built)) << "angle " << angle << ", " << ahead << " ahead, " << at << " m along";
+                    {
+                        const auto here = way.At(at).At;
+                        f32 besideQueue = 1.0e9f;
+                        for (f32 back = 0.0f; back < 12.0f; back += 0.1f)
+                            besideQueue = std::min(besideQueue, Flat(here, valley.Queue.At(back).At));
+                        ASSERT_TRUE(!Inside(here, built) || besideQueue < 0.7f) << "angle " << angle << ", " << ahead << " ahead, " << at << " m along";
+                    }
                 }
             }
             EXPECT_GT(round, 10u) << "control: the straight line often leads through it";

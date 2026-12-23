@@ -1216,7 +1216,7 @@ namespace Kestrel::GuestCrowd
                 const Stand there{ queue.At, queue.Yaw };
                 const auto wayFrom = [&](const glm::vec3& from)
                 {
-                    return built ? LiftBoarding::WayRound(built->Bottom.Footprint, InStation(*built, from), InStation(*built, queue.At)) : LiftBoarding::Way{};
+                    return built ? LiftBoarding::WayToQueue(built->Bottom, InStation(*built, from), InStation(*built, queue.At)) : LiftBoarding::Way{};
                 };
                 LiftBoarding::Way way = wayFrom(stand->Position);
                 const f32 length = built ? way.Length() : glm::distance(stand->Position, queue.At);
