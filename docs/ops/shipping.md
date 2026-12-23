@@ -296,6 +296,9 @@ The folder then holds both ZIPs, the playtest unpacked in `Playtest/`, the `symb
 build, and `READ-ME-FIRST.md`. The script writes the parts of that page that never change and marks the rest
 with *TO WRITE*: what to try, what is new, what is not good yet. Give a finished page with `-Page`.
 
+`-Checkout <folder>` builds another checkout with this one's scripts: a frozen checkpoint keeps its code and still
+gets today's checks.
+
 It needs a clean checkout and an empty target, and stops at the first problem. Nothing is copied before every check has passed: the
 builders' own refusals (below), every texture of an imported material in the pack
 (`check_asset_pack.py`), and `Test-KestrelPlaytest.ps1` and `Test-KestrelBenchmark.ps1` on the ZIPs. About

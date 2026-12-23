@@ -3,14 +3,18 @@ param(
     [Parameter(Mandatory)]
     [string]$OutputRoot,
 
+    # The checkout to build and pack, when it is not the one this script lies in: a frozen
+    # checkpoint keeps its own code and still gets today's checks.
+    [string]$Checkout,
+
     # Passed to Build-KestrelPlaytest.ps1.
     [string[]]$AcceptCookWarning = @()
 )
 
 $ErrorActionPreference = 'Stop'
 Import-Module "$PSScriptRoot/KestrelPackage.psm1" -Force
-$repo = (Resolve-Path "$PSScriptRoot/../..").Path
-$package = & "$PSScriptRoot/Build-KestrelPlaytest.ps1" -OutputRoot $OutputRoot -AcceptCookWarning $AcceptCookWarning
+$repo = (Resolve-Path -LiteralPath ($Checkout ? $Checkout : "$PSScriptRoot/../..")).Path
+$package = & "$PSScriptRoot/Build-KestrelPlaytest.ps1" -OutputRoot $OutputRoot -Checkout $repo -AcceptCookWarning $AcceptCookWarning
 $candidate = Split-Path -Parent $package
 $commit = Get-KestrelCommit $repo
 $buildId = Assert-KestrelManifest (Get-Content -LiteralPath (Join-Path $package 'game.manifest') -Raw) $commit

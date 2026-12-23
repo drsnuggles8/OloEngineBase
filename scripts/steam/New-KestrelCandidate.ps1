@@ -29,6 +29,10 @@ param(
     # you have to write.
     [string]$Page,
 
+    # The checkout to build and pack, when it is not the one this script lies in: a frozen
+    # checkpoint keeps its own code and still gets today's checks.
+    [string]$Checkout,
+
     # Packing and evidence: several GB. Default: build-cached/candidate-<commit>.
     [string]$WorkFolder,
 
@@ -43,7 +47,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Import-Module "$PSScriptRoot/KestrelPackage.psm1" -Force
-$repo = (Resolve-Path "$PSScriptRoot/../..").Path
+$repo = (Resolve-Path -LiteralPath ($Checkout ? $Checkout : "$PSScriptRoot/../..")).Path
 $commit = Get-KestrelCommit $repo
 Assert-KestrelCheckout $repo
 if (-not $Destination) { $Destination = "D:/Playtest/KESTREL-$Checkpoint-$(Get-Date -Format yyyy-MM-dd)" }
@@ -62,21 +66,26 @@ function Invoke-Step([string]$Name, [scriptblock]$Command) {
 
 if (-not $SkipBuild) {
     # The build number is taken when CMake configures, so every candidate configures again.
-    Invoke-Step 'Configure' { cmake --preset dev-cached -DOLO_GAME_PROJECT=KestrelProject }
-    foreach ($name in @('OloRuntime', 'OloEditor')) {
-        Invoke-Step "Build $name" {
-            pwsh -NoProfile -File "$repo/.claude/skills/run-oloengine/build-lock.ps1" -Command `
-                "cmake --build build-cached --target $name --config Release --parallel 6"
+    Push-Location -LiteralPath $repo
+    try {
+        Invoke-Step 'Configure' { cmake --preset dev-cached -DOLO_GAME_PROJECT=KestrelProject }
+        foreach ($name in @('OloRuntime', 'OloEditor')) {
+            Invoke-Step "Build $name" {
+                pwsh -NoProfile -File "$repo/.claude/skills/run-oloengine/build-lock.ps1" -Command `
+                    "cmake --build build-cached --target $name --config Release --parallel 6"
+            }
         }
+    } finally {
+        Pop-Location
     }
 }
 
 New-Item -ItemType Directory -Path $work | Out-Null
 Write-Host '== Pack'
-$playtest = & "$PSScriptRoot/Build-KestrelPlaytest.ps1" -OutputRoot "$work/playtest" -OwnerZip -IncludeVulkan -Checkpoint $Checkpoint `
+$playtest = & "$PSScriptRoot/Build-KestrelPlaytest.ps1" -OutputRoot "$work/playtest" -Checkout $repo -OwnerZip -IncludeVulkan -Checkpoint $Checkpoint `
     -AcceptCookWarning $AcceptCookWarning |
     Select-Object -Last 1
-$benchmark = & "$PSScriptRoot/Build-KestrelBenchmark.ps1" -OutputRoot "$work/benchmark" -AcceptCookWarning $AcceptCookWarning |
+$benchmark = & "$PSScriptRoot/Build-KestrelBenchmark.ps1" -OutputRoot "$work/benchmark" -Checkout $repo -AcceptCookWarning $AcceptCookWarning |
     Select-Object -Last 1
 
 Invoke-Step 'Every texture is in the packs' {
