@@ -20,6 +20,23 @@ KIND = {5121: "u1", 5123: "<u2", 5125: "<u4", 5126: "<f4"}
 WIDE = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
 
 
+def give_way():
+    """For a worker process: below normal priority, but on every core. Windows keeps such a process on the economical
+    cores, where compilers starve it, and lifting that for a program does not lift it for the processes it starts."""
+    import ctypes
+    import sys
+    if sys.platform != "win32":
+        return
+
+    class State(ctypes.Structure):
+        _fields_ = [("Version", ctypes.c_ulong), ("ControlMask", ctypes.c_ulong), ("StateMask", ctypes.c_ulong)]
+    kernel = ctypes.WinDLL("kernel32")
+    kernel.GetCurrentProcess.restype = ctypes.c_void_p
+    me = ctypes.c_void_p(kernel.GetCurrentProcess())
+    kernel.SetPriorityClass(me, 0x4000)
+    kernel.SetProcessInformation(me, 4, ctypes.byref(State(1, 1, 0)), ctypes.sizeof(State))
+
+
 # ── Turns ────────────────────────────────────────────────────────────────────
 
 def qmul(a, b):

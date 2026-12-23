@@ -41,8 +41,21 @@ def around(target, azimuth, elevation, distance):
     return np.asarray(target, float) + distance * np.array([sin(a) * cos(e), sin(e), cos(a) * cos(e)])
 
 
-def candidates(x, y, camera):
-    """Every pixel in the box of every triangle, with its place in the triangle."""
+def candidates(x, y, camera, most=250_000):
+    """Every pixel of every triangle, with its place in the triangle. In portions, so that somebody close to the camera
+    does not take all the memory."""
+    wide = np.clip(x.max(1), 0, camera.w) - np.clip(x.min(1), 0, camera.w) + 2
+    high = np.clip(y.max(1), 0, camera.h) - np.clip(y.min(1), 0, camera.h) + 2
+    portion = (np.cumsum(wide * high) // most).astype(int) if len(x) else np.zeros(0, int)
+    ends = [0, *(np.flatnonzero(np.diff(portion)) + 1), len(x)]
+    parts = []
+    for a, b in zip(ends, ends[1:]):
+        which, *rest = in_boxes(x[a:b], y[a:b], camera)
+        parts.append((which + a, *rest))
+    return tuple(np.concatenate(p) for p in zip(*parts))
+
+
+def in_boxes(x, y, camera):
     x0, x1 = np.clip(np.floor(x.min(1) - .5), 0, camera.w).astype(int), np.clip(np.ceil(x.max(1) + .5), 0, camera.w).astype(int)
     y0, y1 = np.clip(np.floor(y.min(1) - .5), 0, camera.h).astype(int), np.clip(np.ceil(y.max(1) + .5), 0, camera.h).astype(int)
     wide, high = np.maximum(x1 - x0, 0), np.maximum(y1 - y0, 0)
@@ -74,25 +87,51 @@ class Snow:
         return ((p - self.at) @ self.normal) / self.normal[1]
 
 
+def ground(camera, snow, grid):
+    """The snow with its grid, a value a pixel, and where it is seen. The same again for a camera that stands still."""
+    key = (*camera.eye.round(6), *camera.axes.ravel().round(6), camera.w, camera.h, camera.scale, *snow.at.round(6), *snow.normal.round(6), grid)
+    if key in _GROUND:
+        return _GROUND[key]
+    rays = camera.rays().reshape(-1, 3)
+    down = rays @ snow.normal
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t = np.where(down < -1e-6, ((snow.at - camera.eye) @ snow.normal) / down, np.inf)
+    seen = np.isfinite(t) & (t < 400)
+    at = camera.eye + rays[seen] * t[seen, None]
+    # A line is a centimetre and a half wide and at least a pixel, soft at its edges, and fades with the distance.
+    pixel = t[seen] / camera.scale
+    flat = np.maximum(-down[seen], .05)
+    lines = np.zeros(len(at))
+    for axis, wide in ((0, pixel), (2, pixel / flat)):
+        away = np.abs((at[:, axis] / grid + .5) % 1 - .5) * grid
+        lines = np.maximum(lines, np.clip((np.maximum(.008, .5 * wide) + .5 * wide - away) / wide, 0, 1))
+    fade = np.clip(1.6 - t[seen] / (36 * grid), 0, 1)
+    image = np.tile(SKY, (camera.w * camera.h, 1))
+    image[seen] = np.array([.93, .945, .97]) - (lines * fade)[:, None] * np.array([.17, .14, .09])
+    if len(_GROUND) > 3:
+        _GROUND.clear()
+    _GROUND[key] = image, seen
+    return image, seen
+
+
+_GROUND = {}
+
+
+def finer(rows, w, h, sharp):
+    """Every pixel as sharp x sharp of them."""
+    return rows.reshape(h, w, -1).repeat(sharp, 0).repeat(sharp, 1).reshape(h * w * sharp * sharp, -1)
+
+
 def picture(items, camera, snow=None, sharp=2, grid=.5):
     """`items`: (points, normals, triangles, colour of each triangle). Returns an image."""
     fine = Camera.__new__(Camera)
     fine.eye, fine.axes, fine.w, fine.h, fine.scale = camera.eye, camera.axes, camera.w * sharp, camera.h * sharp, camera.scale * sharp
-    image = np.tile(SKY, (fine.h, fine.w, 1)).reshape(-1, 3)
+    image = np.tile(SKY, (fine.h * fine.w, 1))
     depth = np.full(fine.w * fine.h, np.inf)
     if snow:
-        rays = fine.rays().reshape(-1, 3)
-        down = rays @ snow.normal
-        with np.errstate(divide="ignore"):
-            t = np.where(down < -1e-6, ((snow.at - fine.eye) @ snow.normal) / down, np.inf)
-        seen = np.isfinite(t) & (t < 400)
-        at = fine.eye + rays[seen] * t[seen, None]
-        # Lines as wide as a pixel or two, fading with the distance.
-        width = np.maximum(.008, t[seen] / fine.scale * .9)
-        lines = (np.abs((at[:, 0] / grid + .5) % 1 - .5) * grid < width) | (np.abs((at[:, 2] / grid + .5) % 1 - .5) * grid < width)
-        fade = np.clip(1.6 - t[seen] / 18, .0, 1)[:, None]
-        image[seen] = np.array([.93, .945, .97]) - lines[:, None] * fade * np.array([.17, .14, .09])
-        depth[seen] = np.inf  # people stand in it: what is under it stays visible, in red
+        # People stand in it: what is under it stays visible, in red. So it has no depth.
+        image, seen = (finer(part, camera.w, camera.h, sharp) for part in ground(camera, snow, grid))
+        seen = seen[:, 0]
         shade = np.zeros(fine.w * fine.h, bool)
         for points, _, triangles, _ in items:
             high = snow.under(points)
@@ -101,7 +140,7 @@ def picture(items, camera, snow=None, sharp=2, grid=.5):
             keep = (z[triangles] > .1).all(1) & (high[triangles] > -.02).any(1)
             _, px, py, _, _ = candidates(x[triangles[keep]], y[triangles[keep]], fine)
             shade[py * fine.w + px] = True
-        shade &= seen_mask(seen)
+        shade &= seen
         image[shade] *= (.70, .76, .86)
     for points, normals, triangles, colours in items:
         x, y, z = fine.project(points)
@@ -130,10 +169,6 @@ def picture(items, camera, snow=None, sharp=2, grid=.5):
         depth[index[first]] = zs[first]
     image = image.reshape(camera.h, sharp, camera.w, sharp, 3).mean((1, 3))
     return Image.fromarray((np.clip(image, 0, 1) * 255).astype(np.uint8))
-
-
-def seen_mask(seen):
-    return seen
 
 
 def person(body, place, turn, frame=None):

@@ -185,6 +185,18 @@ on the processor, or with `--gpu=1` on the graphics card). Inspect the clip seam
 test executable and the `SkierAnimation.*` tests in Kestrel-Tests. The artist
 checks include deliberately reversed steering and a position jump at the crash.
 
+**Review a movement as the game uses it** with [Tools/AnimationReview](../../../Tools/AnimationReview/measure.py): it reads
+the shipped clips, puts them where `GuestCrowd.cpp` and `LiftBoarding.cpp` would (`game.py` is a copy of those rules in Python: change it
+with them) and measures feet, poles, joints, balance and speed against `limits.py`. No engine, no Blender, no graphics card.
+
+```powershell
+python measure.py turns "gets off"     # every movement whose name has one of the words
+python measure.py --controls           # each measure on a good movement and on a broken one
+python lean.py                         # the lean a turn needs and the lean it shows
+python crowd.py                        # neighbours in one pose, skis across each other
+python sheets.py <folder> "gets off"   # picture sheets; films.py makes the films
+```
+
 ## Provenance
 
 KESTREL original geometry, skin, equipment, pattern, texture and motion,
