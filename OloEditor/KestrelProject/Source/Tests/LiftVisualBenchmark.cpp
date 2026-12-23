@@ -360,7 +360,8 @@ namespace Kestrel::Tests
                 std::cout << "[LiftLayout] " << part << " batches=" << count.first << " instances=" << count.second << '\n';
             EXPECT_EQ(counts["Lift carriers"], std::make_pair(1, 680));
             EXPECT_EQ(counts["Lift tower"], std::make_pair(3, 30));
-            EXPECT_EQ(counts["Lift rope"], std::make_pair(10, 10));
+            // The two wheels and the four spans between a line's five supports.
+            EXPECT_EQ(counts["Lift rope"], std::make_pair(50, 50));
             EXPECT_EQ(counts["Bullwheels and signals"], std::make_pair(1, 880));
             const auto owners = world.SharedOwners;
             ASSERT_FALSE(owners.IsEmpty());
@@ -509,7 +510,7 @@ namespace Kestrel::Tests
                     // Same 680 chairs, 30 towers and 4,380 boxes (+20 signal masts).
                     ASSERT_EQ(triangles, 680u * 808 + 30u * 8044 + 4380u * 12);
                     ASSERT_EQ(Labels.size(), 2 * kLines);
-                    ASSERT_EQ(Batches.size(), 15u);
+                    ASSERT_EQ(Batches.size(), 55u);
                 }
             }
             void Flip()
@@ -1510,8 +1511,8 @@ namespace Kestrel::Tests
         }
 
         // One gust crosses a lift that stands in trees while it snows (#2094):
-        // eight pictures over one gust, for a person to look at, with the wind
-        // and the chairs' lean printed beside each. A mocked clock steps it, so
+        // eight pictures over one gust, for a person to look at, with the wind,
+        // the chairs' lean and the cable's sway printed beside each. A mocked clock steps it, so
         // both backends show the same instants. The last lines time the
         // turbulence volume at the grid it had before and the one it has now.
         TEST(LiftVisualBenchmark, AGustBendsTreesSnowAndChairsTogether)
@@ -1560,8 +1561,8 @@ namespace Kestrel::Tests
             snow.Intensity = 0.8f;
             const auto publish = [&]
             {
+                // The scene's copy alone, as a script or the weather sets it.
                 scene->GetWindSettings() = wind;
-                Renderer3D::GetWindSettings() = wind;
                 scene->GetPrecipitationSettings() = snow;
                 Renderer3D::GetPrecipitationSettings() = snow;
             };
@@ -1600,6 +1601,8 @@ namespace Kestrel::Tests
             std::vector<u8> calmest, strongest;
             f32 least = std::numeric_limits<f32>::max();
             f32 most = 0.0f;
+            f32 calmestSway = 0.0f;
+            f32 strongestSway = 0.0f;
             for (u32 picture = 0; picture < kPictures; ++picture)
             {
                 for (u32 i = 0; i < framesBetween; ++i)
@@ -1609,33 +1612,45 @@ namespace Kestrel::Tests
                 const f32 speed = glm::length(scene->GetWindField().VelocityAt(focus));
                 f32 lean = 0.0f;
                 f32 nearest = std::numeric_limits<f32>::max();
+                f32 sway = 0.0f;
                 for (const auto& [id, line] : run.World.Lines)
                 {
-                    for (const auto& grip : line.Grips)
+                    f32 lineSway = 0.0f;
+                    bool holdsNearest = false;
+                    for (i32 i = 0; i < line.Grips.Num(); ++i)
                     {
+                        const auto& grip = line.Grips[i];
+                        lineSway = std::max(lineSway, glm::distance(glm::vec3(grip[3]), glm::vec3(line.Rope.Grip(line.Arcs[i])[3])));
                         const f32 distance = glm::distance(glm::vec3(grip[3]), focus);
                         if (distance >= nearest)
                             continue;
                         nearest = distance;
+                        holdsNearest = true;
                         lean = glm::degrees(std::atan2(grip[0].y, grip[1].y));
                     }
+                    if (holdsNearest)
+                        sway = lineSway;
                 }
-                std::cout << "[Gust] " << *backend << " picture " << picture << " wind " << speed << " m/s, nearest chair leans " << lean << " degrees\n";
+                std::cout << "[Gust] " << *backend << " picture " << picture << " wind " << speed << " m/s, nearest chair leans " << lean << " degrees, its cable hangs "
+                          << sway << " m aside\n";
                 ASSERT_NO_FATAL_FAILURE(SavePixels(directory / ("Gust_" + *backend + "_" + std::to_string(picture) + ".png"), pixels));
                 if (speed < least)
                 {
                     least = speed;
                     calmest = pixels;
+                    calmestSway = sway;
                 }
                 if (speed > most)
                 {
                     most = speed;
                     strongest = std::move(pixels);
+                    strongestSway = sway;
                 }
             }
             EXPECT_LT(least, 1.0f) << "the pictures miss the lull";
             EXPECT_GT(most, 8.0f) << "the pictures miss the gust";
             EXPECT_GT(ChangedPixels(calmest, strongest), 2000u);
+            EXPECT_GT(strongestSway, calmestSway + 0.05f) << "the cable stands still in the gust";
 
             for (const u32 resolution : { 128u, 64u })
             {

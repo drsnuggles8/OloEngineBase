@@ -376,7 +376,7 @@ namespace OloEngine::Tests
             cable.MeshSource = tow.BakeStrands(*ground.MeshSource, {}, width);
             ASSERT_TRUE(cable.MeshSource);
             cable.Instances.Reset();
-            cable.Instances.Add(MakeStrandInstance({}, width, glm::vec4(0.055f, 0.045f, 0.04f, 1)));
+            cable.Instances.Add(MakeStrandInstance(glm::mat4(1), width, glm::vec4(0.055f, 0.045f, 0.04f, 1)));
             cable.InvalidateMergedCache();
             for (const Cell cell : { Cell{}, Cell{ UpscaleMode::UltraPerformance },
                                      Cell{ UpscaleMode::UltraPerformance, UpscalerTechnique::Temporal } })

@@ -67,12 +67,20 @@ namespace Kestrel::LiftVisuals
         f64 Started = -1.0;
         OloEngine::TArray<glm::mat4> Grips;
         OloEngine::TArray<f32> HeldRoll;
+        // How far the cable hangs aside in the wind, metres to the uphill rope's
+        // side per metre of sag, by the support its span ends at. The span's
+        // chairs hang from the same place. Nothing moves at the towers.
+        OloEngine::TArray<f32> Sway;
+        OloEngine::TArray<f32> HeldSway;
         OloEngine::TArray<DeckContact> Contacts;   // one per unloading pass, shared by both seats
         std::unordered_map<u64, Boarding> Delayed; // only when FIFO order obscures a projected pass
         OloEngine::TArray<f64> Arcs;
         OloEngine::TArray<f32> Ground;       // under the rope going up
         OloEngine::TArray<f32> ReturnGround; // under the rope coming back
         OloEngine::TArray<u64> Owners;
+        // Owners[0, Cables): the cable round the wheels, then span by span. One
+        // piece in all on a line whose cable does not sway.
+        i32 Cables = 0;
         u64 Moving = 0;
         i32 FirstCarrier = 0;
         std::array<u64, 2> Drawn{}; // a T-bar's cable and its T, at the same slots as Moving

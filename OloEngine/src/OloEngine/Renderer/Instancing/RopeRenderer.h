@@ -82,5 +82,9 @@ namespace OloEngine
     // Publish the current placement. The stable ID selects the previous
     // pose from the committed GPU Scene record.
     [[nodiscard]] InstanceData MakeRopeInstance(u64 id, const glm::mat4& transform, glm::vec4 color);
-    [[nodiscard]] InstanceData MakeStrandInstance(glm::vec3 anchor, f32 thickness, glm::vec4 color);
+    // Bake chords (RopePath::Strands) into one mesh relative to anchor, for
+    // a part of a path that moves on its own.
+    [[nodiscard]] Ref<MeshSource> BakeStrandMesh(const MeshSource& cube, std::span<const InstanceData> chords, glm::vec3 anchor);
+    // The one instance a baked strand mesh is drawn with.
+    [[nodiscard]] InstanceData MakeStrandInstance(const glm::mat4& transform, f32 thickness, glm::vec4 color);
 } // namespace OloEngine

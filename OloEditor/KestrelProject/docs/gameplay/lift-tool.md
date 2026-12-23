@@ -204,6 +204,12 @@ stopped, diagonal on an empty test run and upright in service. Stations show the
 queue and rider counts. A closing lift drains its queue. A gate that shuts the line stops travel
 and the machine releases its riders at the next tick.
 
+A running chairlift moves in the drawn [wind](../../../../docs/guides/wind-field.md). Each span of cable
+leans aside by its sag and carries its chairs with it, and the chairs swing below it. The cable stays
+on the wheels at every tower. The lean stays inside the type's `SwingDegrees`. The cables of rope tows
+and T-bars do not sway. A stopped line holds the pose it stopped in. None of this decides anything:
+wind holds are #1864.
+
 The lift and its [riders](guests.md) share one displayed instant. Between ticks the presentation
 projects only people already in the queue, using the machine's loading credit. The next tick replaces
 that projection with the actual FIFO. The render entities, motion history and projected seats are

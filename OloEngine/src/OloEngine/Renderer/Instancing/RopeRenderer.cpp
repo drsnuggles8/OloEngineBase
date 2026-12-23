@@ -141,12 +141,18 @@ namespace OloEngine
     Ref<MeshSource> RopePath::BakeStrands(const MeshSource& cube, glm::vec3 anchor, f32 thickness) const
     {
         const auto chords = Strands(thickness, glm::vec4(1));
-        if (chords.IsEmpty())
+        return BakeStrandMesh(cube, { chords.GetData(), static_cast<sizet>(chords.Num()) }, anchor);
+    }
+
+    Ref<MeshSource> BakeStrandMesh(const MeshSource& cube, std::span<const InstanceData> chords, glm::vec3 anchor)
+    {
+        if (chords.empty())
             return {};
+        const auto count = static_cast<i32>(chords.size());
         TArray<Vertex> vertices;
         TArray<u32> indices;
-        vertices.Reserve(chords.Num() * cube.GetVertices().Num());
-        indices.Reserve(chords.Num() * cube.GetIndices().Num());
+        vertices.Reserve(count * cube.GetVertices().Num());
+        indices.Reserve(count * cube.GetIndices().Num());
         for (const auto& chord : chords)
         {
             const auto base = static_cast<u32>(vertices.Num());
@@ -164,9 +170,9 @@ namespace OloEngine
         return mesh;
     }
 
-    InstanceData MakeStrandInstance(glm::vec3 anchor, f32 thickness, glm::vec4 color)
+    InstanceData MakeStrandInstance(const glm::mat4& transform, f32 thickness, glm::vec4 color)
     {
-        auto instance = MakeRopeInstance(1, glm::translate(glm::mat4(1), anchor), color);
+        auto instance = MakeRopeInstance(1, transform, color);
         instance.CrowdPose.z = BakedStrandTag;
         instance.Custom = thickness;
         return instance;

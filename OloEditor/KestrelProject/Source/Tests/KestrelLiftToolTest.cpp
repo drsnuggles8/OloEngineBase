@@ -691,6 +691,85 @@ namespace Kestrel::Tests
         }
     }
 
+    // The cable itself moves in that gust (#2094): each span leans aside by its
+    // sag, its chairs with it, and stays on the wheels of the towers.
+    TEST_F(KestrelLiftTool, TheCableSwaysBetweenTheTowersAndCarriesItsChairs)
+    {
+        auto& scene = *m_Scene;
+        StartSite(scene, false);
+        const auto built = Build(scene, Line(scene, "kestrel.lift.double_chair", { { 40, 20 }, { 40, 220 } }));
+        ASSERT_NE(built.Record, 0u);
+        auto& settings = scene.GetWindSettings();
+        settings.Enabled = true;
+        settings.Direction = { 1.0f, 0.0f, 0.0f };
+        settings.Speed = 8.0f;
+        settings.GustStrength = 0.0f;
+        LiftVisuals::World frame;
+        LiftVisuals::Present(scene, frame, 10.0, false);
+        const auto& line = frame.Lines.at(built.Record);
+        for (const f32 sway : line.Sway)
+            EXPECT_NEAR(sway, 0.0f, 1e-6f) << "a line that has not run hangs straight";
+        Apply(scene, C::kTest, C::ObjectCommand{ built.Record });
+        LiftVisuals::Present(scene, frame, 10.1, false);
+
+        const auto& supports = line.Layout.Supports;
+        ASSERT_EQ(line.Cables, supports.Num());
+        const auto anchor = line.Rope.Points()[0].Position;
+        // The line runs along +Z, so the crosswind and the sway are along X.
+        f32 furthest = 0.0f;
+        const auto check = [&](f64 displayed)
+        {
+            LiftVisuals::Present(scene, frame, displayed, false);
+            const auto wind = scene.GetWindField();
+            for (i32 span = 1; span < supports.Num(); ++span)
+            {
+                const auto& a = supports[span - 1];
+                const auto& b = supports[span];
+                const f64 low = 20.0 + a.Distance;
+                const f64 high = 20.0 + b.Distance;
+                const glm::vec3 middle(40.0f, a.Ground + a.Height, 0.5 * (low + high));
+                const f32 expected = std::tan(std::clamp(wind.VelocityAt(middle).x * 0.012f, -line.SwingLimit, line.SwingLimit));
+                EXPECT_NEAR(line.Sway[span], expected, 1e-4f) << "span " << span;
+                const auto aside = [&](const glm::dvec3& at)
+                {
+                    const f64 chord = glm::mix(a.Ground + a.Height, b.Ground + b.Height, (at.z - low) / (high - low));
+                    return static_cast<f64>(line.Sway[span]) * (chord - at.y);
+                };
+                const auto cable = scene.TryGetEntityWithUUID(UUID(line.Owners[span]));
+                ASSERT_TRUE(cable);
+                const auto& drawn = cable->GetComponent<InstancedMeshComponent>().Instances;
+                ASSERT_EQ(drawn.Num(), 1);
+                for (const auto& point : line.Rope.Points())
+                {
+                    if (point.Position.z < low - 1e-6 || point.Position.z > high + 1e-6)
+                        continue;
+                    const glm::vec3 rest(point.Position + glm::dvec3(aside(point.Position), 0.0, 0.0));
+                    const glm::vec3 at(drawn[0].Transform * glm::vec4(glm::vec3(point.Position - anchor), 1.0f));
+                    EXPECT_LT(glm::distance(at, rest), 1e-3f) << "the cable at z " << point.Position.z;
+                    if (std::abs(point.Position.z - low) < 1e-6 || std::abs(point.Position.z - high) < 1e-6)
+                        EXPECT_NEAR(at.x, point.Position.x, 1e-3) << "the cable left the wheels at z " << point.Position.z;
+                }
+                for (i32 i = 0; i < line.Grips.Num(); ++i)
+                {
+                    const glm::dvec3 rest(line.Rope.Grip(line.Arcs[i])[3]);
+                    if (rest.z <= low || rest.z >= high)
+                        continue;
+                    const glm::dvec3 grip(line.Grips[i][3]);
+                    EXPECT_NEAR(grip.x - rest.x, aside(rest), 1e-3) << "a chair left the cable at z " << rest.z;
+                    EXPECT_NEAR(grip.y, rest.y, 1e-3);
+                    EXPECT_NEAR(grip.z, rest.z, 1e-3);
+                    furthest = std::max(furthest, static_cast<f32>(std::abs(grip.x - rest.x)));
+                }
+            }
+        };
+        ASSERT_NO_FATAL_FAILURE(check(41.0));
+        EXPECT_GT(furthest, 0.03f) << "no part of the cable moved";
+        // Each span answers the gust that stands over it.
+        settings.GustStrength = 1.5f;
+        settings.Direction = { 0.6f, 0.0f, 0.8f };
+        ASSERT_NO_FATAL_FAILURE(check(47.3));
+    }
+
     TEST_F(KestrelLiftTool, ProjectedUnloadKeepsBothSeatsAndTheDispatchDeadlineAtTheTick)
     {
         auto& scene = *m_Scene;

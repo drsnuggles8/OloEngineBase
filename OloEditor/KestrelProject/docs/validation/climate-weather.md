@@ -90,7 +90,7 @@ the sky and its ambient light change without steps
 `Weather::WindAt` is the one place to read the simulated wind at a point: direction, sustained speed
 and the day's gust, with altitude, exposure and aspect applied. Lift wind holds (#1864) ask it for
 their line. The wind that is drawn is the valley floor's: it drives the one
-[wind field](../../../../docs/guides/wind-field.md) the trees, the snow and the lift chairs move in,
+[wind field](../../../../docs/guides/wind-field.md) the trees, the snow and the lifts' cables and chairs move in,
 and its gusts peak at that day's gust. The drawn wind does not grow with altitude, so a lift held at
 the summit can stand above trees that move less than its own wind would move them.
 
