@@ -1270,7 +1270,6 @@ namespace Kestrel::Tests
         const auto& line = watch.View.Cableways.Lines.at(built.Record);
         const auto* lifts = Lifts::Find(scene);
         const auto expected = LiftBoarding::Forecast(*Lifts::FindLift(*lifts, built.Segment), line.Machine, line.Bottom, true, kNineOClock,
-                                                     Lifts::RideSeconds(line.Machine, Lifts::FindLift(*lifts, built.Segment)->LengthMetres),
                                                      static_cast<f64>(kNineOClock), 1.0e4);
         ASSERT_EQ(expected.Num(), 24);
         const u32 ride = Lifts::RideSeconds(line.Machine, Lifts::FindLift(*lifts, built.Segment)->LengthMetres);

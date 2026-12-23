@@ -973,10 +973,13 @@ namespace Kestrel::Guests
 
         u64 NextTick(const Scene& scene, const CalendarConfig& config, const ClockState&, u64 from)
         {
+            // The lifts opened this tick, and it is run through and ended here.
+            const auto* lifts = Lifts::Find(scene);
+            if (lifts && Lifts::InTick(*lifts))
+                return from;
             const Component* guests = Find(scene);
             if (!guests)
                 return Clock::kNever;
-            const auto* lifts = Lifts::Find(scene);
             if ((lifts && !lifts->GuestHandoffs.IsEmpty()) || guests->UnpostedRevenue > 0 || guests->UnpostedFood > 0)
                 return from;
             u64 next = Clock::kNever;
@@ -1028,14 +1031,16 @@ namespace Kestrel::Guests
             const auto tick = OloEngine::ScopedHeadlessProfiler::Zone("Guests::Tick");
             Component* guests = FindWritable(scene);
             if (!guests)
+            {
+                Lifts::FinishTick(scene, config);
                 return;
+            }
             {
                 const auto routing = OloEngine::ScopedHeadlessProfiler::Zone("Guests::RefreshRouting");
                 RefreshRouting(scene, guests->Routing, start);
             }
             Context context{ scene, *guests, const_cast<KestrelLiftsComponent*>(Lifts::Find(scene)), PisteNetwork::Find(scene), config, Simulation::Rng(scene, RngDomain::Guests), guests->ScratchUtilities,
                              guests->ScratchOptions };
-            TakeHandoffs(context);
             // The guests admitted this tick are on the mountain from their own
             // arrival second, which their first wake marks: the peak is taken in
             // time order, arrivals and departures as they happen.
@@ -1045,19 +1050,38 @@ namespace Kestrel::Guests
             arrived.Reset();
             arrived.SetNumZeroed(static_cast<i32>(guests->NextSerial - firstNew));
             u32 pending = static_cast<u32>(arrived.Num());
+            // Lifts and guests in the order of the seconds (#2191): the lifts run up to a
+            // second, then whoever acts in it does, with the queues and the riders as they
+            // are then. Somebody who joins an empty lift has the next carrier, not the
+            // first of the next tick.
             const u64 end = start + seconds;
-            while (!guests->Wakes.IsEmpty() && guests->Wakes[0].At < end)
+            for (u64 at = start; at < end;)
             {
-                const u64 serial = guests->Wakes[0].Id & ~Lifts::kGuestRiderBit;
-                if (serial >= firstNew && !arrived[static_cast<i32>(serial - firstNew)])
+                if (context.LiftsState)
+                    Lifts::RunTo(scene, *context.LiftsState, config, at);
+                TakeHandoffs(context);
+                while (!guests->Wakes.IsEmpty() && guests->Wakes[0].At <= at)
                 {
-                    arrived[static_cast<i32>(serial - firstNew)] = 1;
-                    --pending;
-                    const u32 out = guests->Active[0] + guests->Active[1] + guests->Active[2] + guests->Active[3] - pending;
-                    guests->PeakToday = std::max(guests->PeakToday, out);
+                    const u64 serial = guests->Wakes[0].Id & ~Lifts::kGuestRiderBit;
+                    if (serial >= firstNew && !arrived[static_cast<i32>(serial - firstNew)])
+                    {
+                        arrived[static_cast<i32>(serial - firstNew)] = 1;
+                        --pending;
+                        const u32 out = guests->Active[0] + guests->Active[1] + guests->Active[2] + guests->Active[3] - pending;
+                        guests->PeakToday = std::max(guests->PeakToday, out);
+                    }
+                    WakeOne(context, at);
                 }
-                WakeOne(context, start);
+                // A lift can hand somebody back at any second. Without a guest in its
+                // hands nothing happens before the next one acts.
+                const bool withLifts = context.LiftsState && Lifts::ServesNow(*context.LiftsState) &&
+                                       guests->Active[static_cast<u32>(Activity::WithLift)] > 0;
+                at = withLifts ? at + 1 : guests->Wakes.IsEmpty() ? end
+                                                                  : std::max(at + 1, guests->Wakes[0].At);
             }
+            // Whoever comes off at the tick's very end acts in the next one.
+            Lifts::FinishTick(scene, config);
+            TakeHandoffs(context);
             const CalendarDate date = Calendar::DateOf(start, config);
             const Ledger::LedgerMonth month{ date.Year, date.Month };
             PostRevenue(scene, month, Ledger::RevenueCategory::PassSales, guests->UnpostedRevenue, guests->RevenueErrorReported);

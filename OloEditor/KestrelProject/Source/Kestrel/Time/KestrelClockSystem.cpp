@@ -766,7 +766,7 @@ namespace Kestrel
             // Lifts after the ledger, whose month close they post into after; economy
             // before guests so midnight harvests yesterday's satisfied visitors before
             // Guests resets them and morning demand admissions run in the same tick;
-            // guests after lifts so riders handed back are taken in the same tick.
+            // guests after lifts, whose tick they run through, second by second, and end (#2191).
             static const std::array listeners{ Ledger::ClockListener(), Weather::ClockListener(), Lifts::ClockListener(),
                                                Economy::ClockListener(), Guests::ClockListener(), Snow::ClockListener() };
             return listeners;

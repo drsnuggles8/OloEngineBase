@@ -25,6 +25,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <map>
 #include <tuple>
 #include <vector>
@@ -57,7 +58,7 @@ namespace Kestrel::Tests
             u64 Tow = 0;    // the operated lift
             u64 Record = 0; // its construction record
 
-            void Open(u64 when)
+            void Open(u64 when, u32 visitorsPerDay = 2'500)
             {
                 ASSERT_NO_FATAL_FAILURE(BuildFirstDescent(World));
                 Clock::Find(*World)->StepBudgetMicroseconds = 0;
@@ -74,7 +75,7 @@ namespace Kestrel::Tests
                     ASSERT_NO_FATAL_FAILURE(ApplyNow(*World, Construction::kOpen, Construction::ObjectCommand{ object }));
                 // The test command takes only an access node; guests do arrive at a lift in the base area.
                 auto& guests = Guests::Ensure(*World);
-                guests.Sources.Add({ built->Bottom, 2'500, 40, 30, 0 });
+                guests.Sources.Add({ built->Bottom, visitorsPerDay, 40, 30, 0 });
                 ++guests.Revision;
                 ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(*World, when));
                 ASSERT_GT(Guests::CensusOf(*Guests::Find(*World)).Present, 5u);
@@ -246,6 +247,74 @@ namespace Kestrel::Tests
             EXPECT_EQ(stopped, 0u) << "of " << onward << " who ski on";
             EXPECT_GT(boarded, 5u);
         }
+    }
+
+    // #2191: with nobody waiting the next carrier is the guest's own. It is seen to take it, not
+    // to stand there until the tick ends, and it is the carrier the simulation then gives it.
+    TEST(KestrelWatchSpeed, AGuestAtAnEmptyLiftIsSeenToTakeTheNextCarrier)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open(9 * 60 * 60, 120)); // half of what the tow carries
+        auto& scene = *resort.World;
+        ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Lifts::kSetLoadingDisruptionCommand, Lifts::LoadingDisruptionCommand{ 0, 0 }));
+        ASSERT_NO_FATAL_FAILURE(resort.Watch());
+        GC::ProxyWorld world;
+        world.Watching = true;
+        world.Cableways.Joining = &world.Ahead.Joining;
+        world.Cableways.ForecastSeconds = 20.0;
+        std::map<u64, u64> joined;                             // the second of the last act, for those with the lift
+        std::map<std::pair<u64, u64>, std::pair<f64, u64>> on; // guest and that second: when first seen on a carrier, and its arrival
+        for (u32 i = 0; i < 6 * 60 * 60; ++i)
+        {
+            const u64 tick = Clock::Now(scene);
+            scene.OnUpdateRuntime(Timestep{ kFrame });
+            if (Clock::Now(scene) != tick)
+            {
+                const auto* tow = Lifts::FindLift(*Lifts::Find(scene), resort.Tow);
+                const u64 ride = *Lifts::RideSecondsOf(scene, *tow);
+                for (i32 k = static_cast<i32>(tow->LineHead); k < tow->Line.Num(); ++k)
+                {
+                    const auto& rider = tow->Line[k];
+                    const u64 since = Guests::FindGuest(*Guests::Find(scene), rider.Id)->Since;
+                    if (const auto seen = on.find({ rider.Id, since }); seen != on.end())
+                        EXPECT_EQ(seen->second.second, rider.Since) << "guest " << (rider.Id & ~Lifts::kGuestRiderBit) << " is on another carrier";
+                    else if (joined.contains(rider.Id) && rider.Since - ride + 1 < Clock::Now(scene)) // later: between two pictures
+                        ADD_FAILURE() << "guest " << (rider.Id & ~Lifts::kGuestRiderBit) << " boarded unseen";
+                }
+            }
+            if (i % 6 != 0)
+                continue;
+            const f64 now = GC::PresentationSeconds(scene);
+            LookAhead::Refresh(scene, world.Ahead);
+            LiftVisuals::Present(scene, world.Cableways, now, false);
+            GC::Refresh(scene, world);
+            for (const auto& act : world.Ahead.Known())
+            {
+                if (static_cast<f64>(act.At) > now)
+                    continue;
+                if (act.After.Act == Guests::Activity::WithLift)
+                    joined[act.After.Id] = act.At;
+                else
+                    joined.erase(act.After.Id);
+            }
+            for (const auto& [id, since] : joined)
+            {
+                const auto pose = world.Cableways.Riders.find(id);
+                if (pose != world.Cableways.Riders.end() && pose->second.Delivery > static_cast<f64>(since))
+                    on.try_emplace({ id, since }, now, static_cast<u64>(std::llround(pose->second.Delivery)));
+            }
+        }
+        const f64 interval = world.Cableways.Lines.at(resort.Record).Machine.IntervalMs * 0.001;
+        u32 inTheTick = 0;
+        f64 waited = 0.0;
+        for (const auto& [who, seen] : on)
+        {
+            waited += seen.first - static_cast<f64>(who.second);
+            inTheTick += static_cast<u64>(seen.first) / 60 == who.second / 60;
+        }
+        ASSERT_GT(on.size(), 15u);
+        EXPECT_GT(inTheTick, on.size() / 2);
+        EXPECT_LT(waited / static_cast<f64>(on.size()), 2.0 * interval) << "half full, so a short queue at most";
     }
 
     // What the player orders shows in the next frame, though the simulation acts on it

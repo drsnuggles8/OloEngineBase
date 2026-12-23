@@ -1085,8 +1085,8 @@ namespace Kestrel::Tests
 
         u32 savedVersion = 0;
         std::memcpy(&savedVersion, bytes.data(), sizeof(u32));
-        ASSERT_EQ(savedVersion, 2u) << "the format version leads the block";
-        for (const u32 other : { 1u, 3u })
+        ASSERT_EQ(savedVersion, 3u) << "the format version leads the block";
+        for (const u32 other : { 2u, 4u })
         {
             auto foreign = bytes;
             std::memcpy(foreign.data(), &other, sizeof(other));
@@ -1133,6 +1133,13 @@ namespace Kestrel::Tests
                 { broken.Line.Add({ 13, 300, L::Skill::Expert }); }, "a line out of arrival order");
         refused([](L::Lift& broken)
                 { broken.LoadCredit = 100; }, "a whole seat of unused load credit");
+        refused([](L::Lift& broken)
+                {
+                    broken.Queue.Reset();
+                    broken.LoadCredit = 60;
+                    broken.FrontOfferedMs = 90'000; }, "a missed seat and nobody in the queue");
+        refused([](L::Lift& broken)
+                { broken.FrontOfferedSeat = 1; }, "a seat on a carrier that offered none");
         refused([](L::Lift& broken)
                 { broken.CarrierPhaseMs = 10'000'000; }, "a carrier phase longer than any carrier interval");
         refused([](L::Lift& broken)

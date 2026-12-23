@@ -167,6 +167,11 @@ namespace Kestrel::GuestCrowd
         // How long the clips of sitting in a chair and of being drawn up are.
         constexpr f64 kChairSeconds = 2.4;
         constexpr f64 kTBarSeconds = 2.0;
+        // Being there this long before its carrier, or if that comes sooner, the least
+        // seconds it takes. Glide is this much faster in the middle than on average.
+        constexpr f32 kJoinSpare = 1.6f;
+        constexpr f32 kJoinQuick = 0.3f;
+        constexpr f32 kJoinPeak = 1.5f;
         // Only network fixtures without a built line need a nominal ride.
         constexpr f32 kSeatMetres = 5.0f;
         constexpr f32 kSeatRampMetres = 20.0f;
@@ -1170,11 +1175,29 @@ namespace Kestrel::GuestCrowd
             f64 settling = 0.0; // seconds it takes to get to its place
             if (stand)
             {
-                const f64 since = now - KnownFrom(world, guest.Since);
-                f32 seconds = std::clamp(glm::distance(stand->Position, queue.At) / kJoinSpeed, kJoinLeast, world.Watching ? 60.0f : kJoinMost);
-                // A carrier that comes at once does not wait.
+                const f64 known = KnownFrom(world, guest.Since);
+                const f64 since = now - known;
+                const f32 way = glm::distance(stand->Position, queue.At);
+                f32 seconds = std::clamp(way / kJoinSpeed, kJoinLeast, world.Watching ? 60.0f : kJoinMost);
+                // At a lift with nobody waiting the next carrier is its own (#2191), and it does not wait.
                 if (queue.Index < leaving.size())
-                    seconds = std::min(seconds, std::max(0.3f, static_cast<f32>(leaving[queue.Index].Pass - 1.6 - KnownFrom(world, guest.Since))));
+                {
+                    const auto& own = leaving[queue.Index];
+                    const f32 left = static_cast<f32>(own.Pass - known);
+                    // Who has just arrived, or comes out of a building, was not in the picture
+                    // before: it comes into it as near as it has to be. Others hurry.
+                    const bool unseen = world.Watching && passage.From == Came::Other;
+                    const f32 quickest = unseen ? kJoinQuick : kJoinPeak * way / kFastestSkiing;
+                    seconds = std::min(seconds, std::max(left - kJoinSpare, std::min(left, quickest)));
+                    if (unseen && own.Leave <= known)
+                    {
+                        const glm::vec3 there = QueueAt(world, line, guest.Where, place, guest.Id, known, now).At;
+                        const glm::vec3 off = stand->Position - there;
+                        const f32 most = kJoinSpeed * seconds;
+                        if (glm::length(off) > most)
+                            stand->Position = there + off * (most / glm::length(off));
+                    }
+                }
                 settling = seconds;
                 if (since < seconds)
                 {

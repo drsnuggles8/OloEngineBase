@@ -157,7 +157,8 @@ its guest ID, `Lifts::kGuestRiderBit` set. The lift hands a guest rider back
 (`KestrelLiftsComponent::GuestHandoffs`) when it is clear of the top station (`Delivered`) or when a shut
 gate turns its queue away (`TurnedAway`) or unloads its line (`Delivered`, at once). An early unload
 carries the scheduled arrival too, preserving the original queue duration. The guests' clock
-listener runs after the lifts' and takes every hand-off in the same tick, so the buffer never holds
+listener runs the lifts through the tick second by second and takes every hand-off at its second, so a guest
+who joins an empty lift has the next carrier ([the machine](lifts.md#the-machine), #2191) and the buffer never holds
 anything between ticks. `Fell` is reserved for #2015 ([D-19](guests-and-networks.md#d-19)): a fallen
 rider is at the bottom station and makes its own next choice there.
 
@@ -233,11 +234,9 @@ not a decision.
 ### At the lifts
 
 Presentation only (#2175). Code: `Source/Kestrel/Presentation/LiftBoarding.h`, a function of the lift, the guest and
-the instant, so a pause, any speed, a stop and a loaded save show the same picture. Two things the simulation does not
-record are remembered from the last frames: which of two riders sat on which side, once the lift has handed them back,
-and whether the front of the queue already missed a seat. The second follows from the loading credit and the riders on
-the line nearly always; only on a line of a few carriers can it be open, and then a loaded save may show that one guest
-in the queue instead of by the mark until its carrier comes. It may also show two who have just got off together with their
+the instant, so a pause, any speed, a stop and a loaded save show the same picture. One thing the simulation does not
+record is remembered from the last frames: which of two riders sat on which side, once the lift has handed them back.
+A loaded save may show two who have just got off together with their
 sides swapped. The simulation decides who boards which carrier and when; `LiftBoarding::Forecast` runs its loading rule over the queue it
 has now, a few seconds ahead, and everything below is timed backwards from the carrier each guest really gets.
 
@@ -254,14 +253,18 @@ has now, a few seconds ahead, and everything below is timed backwards from the c
 
 At the watch speed (#2182) a tick takes a real minute, so nobody may wait for its end. `LookAhead` copies the module's
 components, runs the next two ticks on the copy and notes every guest's record at each second it acts; `GuestCrowd` shows
-those acts at their seconds. The world is only read. A command, or the next tick, makes it run again, so an order shows in
+those acts at their seconds. Who joins a lift ahead is boarded ahead: `LiftBoarding::Forecast` and the seats drawn between
+ticks take those who are known to join behind the queue there is. The world is only read. A command, or the next tick, makes it run again, so an order shows in
 the next frame. A guest skis on from run to run without a stop, ends its run in the queue (or walks to the back of a long
 one) and sets off from where the lift's way out ends. Nobody moves faster than 17.4 m a second (0.29 m in a frame of
 1/60 s): that only holds back guests whom an order has just moved. It is measured on the shown time, so in a pause nobody
 moves or changes pose, whatever is ordered in it. Choosing or leaving the watch speed is a cut. A save does not record how a guest came to where it is: who is not cold at all has just arrived or comes out of a building, who is where the lift it rode last ends came up with that, and everybody else is taken to have skied there (wrong only for the seconds after a lift has turned somebody away).
 
-Left for #1928: speeds 1 to 5, which still show a guest standing until its tick ends. A guest who joins a queue boards
-from the next tick on, so at an empty lift bars pass it for up to a minute: that is the simulation's rule (#2191 asks whether to change it).
+At a lift with nobody waiting the next carrier is the guest's own and can come within a second. A guest who skis up to it
+ends its run on the way to the mark, as far along as it has to be. One who has just arrived, or comes out of a building,
+comes into the picture as near as it has to be. One who gets off another lift there hurries over.
+
+Left for #1928: speeds 1 to 5, which still show a guest standing until its tick ends.
 A picture mode (#2183) can use `Clock::IsWatching` and the watch speed as they are.
 
 Guests who stand about elsewhere stay longer in such a pose, and do not talk, as nobody is known to stand beside them. In the
