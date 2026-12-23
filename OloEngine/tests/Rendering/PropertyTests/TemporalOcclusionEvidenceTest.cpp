@@ -372,6 +372,7 @@ namespace OloEngine::Tests
             ~HZBRestore()
             {
                 Renderer3D::EnableHZBOcclusionCulling(m_Saved);
+                Renderer3D::SetHZBOcclusionDepthBias(0.0f);
             }
         } const restore;
         const std::string cell = std::string(TestRenderBackend::EvidenceName("TemporalOcclusion")) + PathName(GetParam());
@@ -408,6 +409,23 @@ namespace OloEngine::Tests
         const std::vector<u8> on = Read();
         WriteEvidence(cell + "_Pyramid", on);
         EXPECT_EQ(ChangedPixels(off, on), 0u) << "the pyramid culled instances that show through what hides them";
+
+        // The control: the pyramid does reach this batch. With a depth test, in
+        // front of the wall and with a bias that calls everything hidden, it goes.
+        // Without the occlusion kernel or a usable pyramid it would stay.
+        material.SetFlag(MaterialFlag::DepthTest, true);
+        for (InstanceData& instance : instanced.Instances)
+        {
+            instance.Transform[3].z = 3.5f;
+            instance.PrevTransform = instance.Transform;
+        }
+        instanced.InvalidateMergedCache();
+        RunFrames(8);
+        const std::vector<u8> inFront = Read();
+        ASSERT_GT(ChangedPixels(without, inFront), 500u) << "the premise: the batch is visible in front of the wall";
+        Renderer3D::SetHZBOcclusionDepthBias(-1.0f);
+        RunFrames(8);
+        EXPECT_EQ(ChangedPixels(without, Read()), 0u) << "the pyramid never culled this batch, so the check above proves nothing";
     }
 
     INSTANTIATE_TEST_SUITE_P(AllPaths, TemporalOcclusionEvidence,
