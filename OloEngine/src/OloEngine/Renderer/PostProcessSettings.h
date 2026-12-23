@@ -144,7 +144,8 @@ namespace OloEngine
         None = 0,
         Reinhard = 1,
         ACES = 2,
-        Uncharted2 = 3
+        Uncharted2 = 3,
+        AgX = 4 // Blender's default view, for scenes whose models are judged there (include/AgXToneMapping.glsl)
     };
 
     // AO technique selector

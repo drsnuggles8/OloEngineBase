@@ -241,6 +241,7 @@ namespace OloEngine::MCP::RendererSettings
         { "reinhard", static_cast<i32>(TonemapOperator::Reinhard), "Reinhard" },
         { "aces", static_cast<i32>(TonemapOperator::ACES), "ACES filmic" },
         { "uncharted2", static_cast<i32>(TonemapOperator::Uncharted2), "Uncharted 2 filmic" },
+        { "agx", static_cast<i32>(TonemapOperator::AgX), "AgX, medium high contrast (Blender's default view)" },
     } };
 
     inline constexpr std::array<EnumValue, 3> kRenderPathValues = { {

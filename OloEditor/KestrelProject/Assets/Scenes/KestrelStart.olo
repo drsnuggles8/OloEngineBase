@@ -3,13 +3,14 @@ Version: 2
 GameModule: Kestrel
 # Sunlit snow has to reach white and the forest's shade has to stay dark (#2166).
 PostProcessSettings:
-  TonemapOperator: 2
-  Exposure: 0.75
+  # The curve the models are judged under in Blender (AgX), and its exposure: twice that of ACES for the same white (#2215).
+  TonemapOperator: 4
+  Exposure: 1.3
   # A white mountain and a green one are six times apart: the exposure follows, within limits that keep night dark.
   AutoExposureEnabled: true
-  AutoExposureCompensation: 2.5
-  AutoExposureMinExposure: 0.55
-  AutoExposureMaxExposure: 1.8
+  AutoExposureCompensation: 3.6
+  AutoExposureMinExposure: 0.7
+  AutoExposureMaxExposure: 2.5
   Gamma: 2.2
   # The strategy camera flies above the cloud deck: keep the resort visible from there (#2151).
   # KestrelShell.olo carries the same value, so the menu stays on screen while this scene loads.
