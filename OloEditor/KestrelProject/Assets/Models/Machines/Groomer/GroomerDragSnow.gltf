@@ -204,11 +204,11 @@
   {
    "bufferView": 8,
    "componentType": 5126,
-   "count": 3217,
+   "count": 3013,
    "max": [
     1.1554644107818604,
     0.44662079215049744,
-    1.4718449115753174
+    1.4676415920257568
    ],
    "min": [
     -1.157786250114441,
@@ -220,19 +220,19 @@
   {
    "bufferView": 9,
    "componentType": 5126,
-   "count": 3217,
+   "count": 3013,
    "type": "VEC3"
   },
   {
    "bufferView": 10,
    "componentType": 5126,
-   "count": 3217,
+   "count": 3013,
    "type": "VEC2"
   },
   {
    "bufferView": 11,
    "componentType": 5123,
-   "count": 10854,
+   "count": 10374,
    "type": "SCALAR"
   }
  ],
@@ -287,32 +287,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 38604,
+   "byteLength": 36156,
    "byteOffset": 545264,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 38604,
-   "byteOffset": 583868,
+   "byteLength": 36156,
+   "byteOffset": 581420,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 25736,
-   "byteOffset": 622472,
+   "byteLength": 24104,
+   "byteOffset": 617576,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 21708,
-   "byteOffset": 648208,
+   "byteLength": 20748,
+   "byteOffset": 641680,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 669916,
+   "byteLength": 662428,
    "uri": "GroomerDragSnow.bin"
   }
  ],

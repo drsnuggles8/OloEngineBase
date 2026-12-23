@@ -116,7 +116,7 @@ def running_gear(b: art.Builder, side: int):
         r = WHEEL
         for low, high, seg, rows in ((0.026, 0.128, 46, 1), (-0.128, -0.026, 26, 0)):
             tyre = [(r * 0.70, low), (r, low), (r, high - 0.020), (r * 0.965, high - 0.004), (r * 0.80, high - 0.001), (r * 0.70, high - 0.010)] if rows else [(r * 0.70, low), (r, low), (r, high), (r * 0.70, high)]
-            b.lathe((x, y, z), (side, 0, 0), [*tyre], TRACK, segments=seg)
+            b.lathe((x, y, z), (side, 0, 0), [*tyre], ["BlackRubber", TRACK, "BlackRubber", "BlackRubber", "BlackRubber"] if rows else ["BlackRubber", TRACK, "BlackRubber"], segments=seg)
         b.lathe((x, y, z), (side, 0, 0), [(r * 0.712, 0.112), (r * 0.690, 0.120), (r * 0.655, 0.116), (r * 0.625, 0.086), (r * 0.42, 0.098), (r * 0.30, 0.112), (0.054, 0.116), (0.050, 0.146), (0.040, 0.156), (0.0, 0.158)], [BODY, BODY, BODY, BODY, BODY, RUST, FRAME, FRAME, FRAME], segments=42)
         b.lathe((x, y, z), (side, 0, 0), [(0.0, -0.122), (r * 0.71, -0.118)], FRAME, segments=18)
         for k in range(6):
@@ -383,10 +383,10 @@ def at_work(b: art.Builder):
                     c, near = abs(2 * u - 1), min(v, 1 - v) * around / count
                     x_, s_ = u * 0.172 + off * 7, (k + v) * around / count  # metres across and along the belt, so that one cake goes on past a bar
                     ahead = v < 0.5  # the side of a bar that pushes holds more than the other
-                    reach = (0.020 if ahead else 0.011) * (1 + 1.5 * wild(x_ * 9, k * 1.7 + (0 if ahead else 9), 3.0 + side) + 0.6 * wild(x_ * 27, k * 2.3, 4.0))
-                    cake = max(0.0, wild(x_ * 3.2, s_ * 2.1, 7.0 + side) - 0.16) * 0.060  # here and there a whole field between two bars is still full
-                    crumb = 1 + 0.45 * wild(x_ * 34, s_ * 31, 5.0) + 0.25 * wild(x_ * 70, s_ * 66, 6.0)
-                    return (0.030 * math.exp(-near / max(0.004, reach)) + cake) * crumb - 0.0065 - 0.010 * c**6
+                    reach = (0.034 if ahead else 0.017) * (1 + 1.3 * wild(x_ * 6, k * 1.7 + (0 if ahead else 9), 3.0 + side) + 0.35 * wild(x_ * 19, k * 2.3, 4.0))
+                    back = 1 - (near / max(0.004, reach)) ** 2  # a rounded heap in the corner, not a skin
+                    crumb = 1 + 0.35 * wild(x_ * 30, s_ * 28, 5.0)
+                    return (0.034 * math.sqrt(back) * crumb if back > 0 else -0.004) - 0.0045 - 0.014 * c**6
 
                 slope.snow_field(b, belt, packed, 8, 7, sink=0.003, material="SnowWorked")
         for zc in (-1.21, -0.655, -0.01, 0.635):  # lumps that rode down on the belt and sit wedged between the wheels
@@ -406,28 +406,41 @@ def by_height(b: art.Builder):
     """The paint weathers where the machine does: the strip's foot (dull film, chips, rust) lies at the deck and along its rim, its pale top on what faces the sky."""
     band = b._band_of[BODY]
     _, v0, _, v1 = b._band_rect(BODY)
+    hubs = [(z, y) for z, y in ((-0.98, 0.262), (-0.335, 0.262), (0.31, 0.262), (0.96, 0.262), RUN[0])]
     for f in b.bm.faces:
         if f[b._band] != band:
             continue
         middle, n = from_blender(f.calc_center_median()), from_blender(f.normal)
-        if middle.y < DECK - 0.20 or abs(middle.x) > 1.2:  # the wheels keep the lathe's own
-            continue
         uvs = {}
+        if middle.y < DECK - 0.20:  # a wheel: chipped at its lip, dull towards the hub, and no two alike
+            k = min(range(len(hubs)), key=lambda k: math.hypot(middle.z - hubs[k][0], middle.y - hubs[k][1]))
+            hz, hy = hubs[k]
+            turn = math.atan2(middle.y - hy, middle.z - hz)
+            for v in f.verts:
+                p = from_blender(v.co)
+                r = math.hypot(p.z - hz, p.y - hy) / WHEEL
+                a = math.atan2(p.y - hy, p.z - hz)
+                a = turn + (a - turn + math.pi) % math.tau - math.pi if r > 0.01 else turn
+                up = 0.075 + 0.62 * max(0.0, 0.715 - r) - 0.25 * (abs(p.x) - TRACK_X - 0.10)
+                uvs[v] = (a * 0.085 + 0.137 * k + (0.61 if p.x > 0 else 0.0), v0 + (v1 - v0) * up)
+            b._set_uv(f, uvs)
+            continue
+        flat = abs(n.y) > 0.70
         for v in f.verts:
             p = from_blender(v.co)
-            if middle.y < DECK + 0.004 and abs(n.y) > 0.7 and middle.y > DECK - 0.03:  # the deck: worn along its rim, where boots go up
+            if flat and DECK - 0.03 < middle.y < DECK + 0.004:  # the deck: worn along its rim, where boots go up
                 out = 1.14 - abs(p.x)  # above its middle the strip has no streaks: those run down a wall, not across a floor
-                up = 0.02 + out / 0.09 * 0.56 if out < 0.09 else 0.58 + 0.34 * min(1.0, (out - 0.09) / 0.45)
+                up = 0.02 + out / 0.09 * 0.56 if out < 0.09 else 0.58 + 0.34 * (out - 0.09) / 1.06
+            elif flat:
+                up = 0.60 + 0.32 * (p.x + 1.15) / 2.30
             elif p.y < DECK + 0.004:  # its turned-down edge and the flaps before the tracks
-                up = 0.015 + max(0.0, p.y - (DECK - 0.165)) * 1.1
-            elif p.y < 1.42 and abs(p.z - 0.97) < 0.60 and p.y > 1.20:  # over the bonnet's shoulder
-                up = 0.94 - 0.31 * min(1.0, abs(p.x) / 0.575)
+                up = 0.015 + max(0.0, p.y - (DECK - 0.20)) * 1.1
             elif p.y < 1.42:
-                up = 0.03 + 0.93 * min(1.0, (p.y - DECK) / 0.52) * 0.66
+                up = 0.03 + 1.18 * (p.y - DECK)
             else:
-                up = 0.62 + 0.30 * min(1.0, (p.y - 1.42) / 0.60)
-            along = p.x / 2 + 0.37 if abs(n.z) > max(abs(n.x), abs(n.y)) else p.z / 2 + (0.0 if n.x >= 0 else 0.5)
-            uvs[v] = (along, v0 + (v1 - v0) * up)
+                up = 0.644 + 0.45 * (p.y - 1.42)
+            along = p.x / 2 + 0.37 if abs(n.z) > abs(n.x) and not flat else p.z / 2 + (0.0 if n.x >= 0 else 0.5)
+            uvs[v] = (along, v0 + (v1 - v0) * min(0.985, up))
         b._set_uv(f, uvs)
 
 
@@ -445,10 +458,10 @@ def vehicle(snow: bool = False) -> art.Builder:
         b.box((side * 1.124, DECK - 0.040, -0.03), (0.016, 0.058, 3.18), BODY, bevel=0.005)
         b.beam((side * 0.80, DECK - 0.024, 1.550), (side * 0.80, DECK - 0.150, 1.640), 0.64, 0.018, BODY, up=(1, 0, 0), bevel=0.005)
         b.box((side * 0.965, DECK + 0.004, 0.06), (0.25, 0.010, 0.70), STEEL, bevel=0.003)
-        b.box((side * 0.762, DECK - 0.155, -1.600), (0.676, 0.29, 0.012), TRACK)
+        b.box((side * 0.745, DECK - 0.155, -1.602), (0.710, 0.29, 0.012), TRACK)
         machine.headlamp(b, (side * 0.755, DECK + 0.168, 1.400), radius=0.098, segments=24)
         b.lathe((side * 0.755, DECK, 1.345), (0, 1, 0), [(0.045, 0.0), (0.045, 0.008), (0.019, 0.016), (0.015, 0.050), (0.030, 0.076), (0.034, 0.092)], STEEL, segments=16)
-        b.box((side * 0.762, DECK - 0.055, -1.612), (0.690, 0.070, 0.012), FRAME, bevel=0.003)  # the flap's clamp, bolted under the deck
+        b.box((side * 0.745, DECK - 0.055, -1.614), (0.712, 0.070, 0.012), FRAME, bevel=0.003)  # the flap's clamp, bolted under the deck
         for k in range(5):
             b.tube((side * (0.80 + (k - 2) * 0.135), DECK - 0.066, -1.616), (side * (0.80 + (k - 2) * 0.135), DECK - 0.066, -1.625), 0.008, STEEL, sides=6)
         for off, r in ((0.985, 0.040), (0.885, 0.029)):
@@ -600,7 +613,7 @@ def drag(snow: bool = False) -> art.Builder:
                 r = (0.125 if k == n - 1 else 0.060) * (1 + 0.55 * wild(x * 2.6, k * 3.0, 13.0) + 0.22 * wild(x * 9.0, v * 3 + k, 14.0))
                 return (x, max(-0.01, r * math.sin(a) * 1.05) - 0.004, z + 0.030 + r * 0.95 * (1 - math.cos(a)) * (1.25 if k == n - 1 else 0.9))
 
-            b.sheet(roll, 40, 5 if k == n - 1 else 3, slope.SNOW, facing=(0, 1, 0))
+            b.sheet(roll, 36, 5 if k == n - 1 else 3, slope.SNOW, facing=(0, 1, 0))
         for x in (-0.30, 0.30):  # on each board for itself: between them one looks down on the slats
             slope.snow_on(b, x - 0.122, x + 0.122, z0 + 0.03, z1 - 0.03, 0.247, 0.034, 71.0 + 6 * x, bare=0.50, cell=0.04, foot=lambda x, z: 0.6 * math.exp(-min(abs(z - cz - 0.30), abs(z - cz + 0.30)) / 0.05))
         slope.snow_on(b, -0.50, 0.50, cz - 0.27, cz + 0.27, 0.392, 0.060, 75.0, bare=0.34)

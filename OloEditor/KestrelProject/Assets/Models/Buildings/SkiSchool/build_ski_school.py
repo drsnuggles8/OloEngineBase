@@ -60,7 +60,7 @@ def school(snow: bool) -> art.Builder:
                 else:
                     kit.casement(b, x0, y0, x1 - x0, y1 - y0, "glassLace", rng, bars=1, reveal=0.05, shutters=y1 - y0 > 0.7, far=True)
             if name == "front":
-                facade(b, rng)
+                facade(b, rng, snow)
             elif name == "left":
                 kit.firewood(b, 4.95, 0.02, 0.10, 0.92, 1.0, rng)
     kit.roof_frame(b, ROOF, W / 2, rear, front, rng, purlins=(0.0, 0.42, 0.97), rafter=0.86)
@@ -78,11 +78,11 @@ def school(snow: bool) -> art.Builder:
     return b
 
 
-def facade(b, rng):
+def facade(b, rng, snow):
     village.balcony(b, 0.75, W - 0.75, FLOOR + 0.12, 1.28, rng, brackets=2.14, post_top=lambda x: ROOF.y(x - W / 2) - 0.30 if abs(x - W / 2) > 4.0 else None)
     b.picture(W / 2 - 1.50, FLOOR + 0.36, 3.00, 0.5625, 1.332, 0.036, "TrimVillage:signSkiSchool", "TrimJoinery:stain", margin=0.045)
     kit.plank_door(b, DOOR[0], DOOR[1], DOOR[2] - DOOR[0], DOOR[3] - DOOR[1], rng)
-    village.steps(b, (DOOR[0] + DOOR[2]) / 2, 1.42, PLINTH - 0.01, 0.06, 3, rng, going=0.30, rail=-1)
+    village.steps(b, (DOOR[0] + DOOR[2]) / 2, 1.42, PLINTH - 0.01, 0.06, 3, rng, going=0.30, rail=-1, film=0.45 if snow else 0.0)
     village.gate(b, GATE[0], GATE[1], GATE[2] - GATE[0], GATE[3] - GATE[1], rng, tones=("TrimJoinery:green0", "TrimJoinery:green1"))
     b.box(((GATE[0] + GATE[2]) / 2, (PLINTH - 0.05 - kit.FOUNDATION) / 2, 0.40), (1.95, PLINTH - 0.05 + kit.FOUNDATION, 0.72), "RubbleStone", bevel=0.03)
     for x in (DOOR[2] + 0.30, 8.02):

@@ -135,7 +135,7 @@
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 1936,
+   "count": 1892,
    "max": [
     1.5643399953842163,
     1.0278359651565552,
@@ -151,19 +151,19 @@
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 1936,
+   "count": 1892,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 1936,
+   "count": 1892,
    "type": "VEC2"
   },
   {
    "bufferView": 7,
    "componentType": 5123,
-   "count": 8172,
+   "count": 8028,
    "type": "SCALAR"
   }
  ],
@@ -194,32 +194,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 23232,
+   "byteLength": 22704,
    "byteOffset": 59460,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 23232,
-   "byteOffset": 82692,
+   "byteLength": 22704,
+   "byteOffset": 82164,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 15488,
-   "byteOffset": 105924,
+   "byteLength": 15136,
+   "byteOffset": 104868,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 16344,
-   "byteOffset": 121412,
+   "byteLength": 16056,
+   "byteOffset": 120004,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 137756,
+   "byteLength": 136060,
    "uri": "RopeLaneSnow.bin"
   }
  ],

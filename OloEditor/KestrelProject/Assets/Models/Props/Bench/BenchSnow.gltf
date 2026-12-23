@@ -135,10 +135,10 @@
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 1430,
+   "count": 1405,
    "max": [
     1.3240000009536743,
-    0.8520035147666931,
+    0.8994918465614319,
     0.6700000166893005
    ],
    "min": [
@@ -151,19 +151,19 @@
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 1430,
+   "count": 1405,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 1430,
+   "count": 1405,
    "type": "VEC2"
   },
   {
    "bufferView": 7,
    "componentType": 5123,
-   "count": 5868,
+   "count": 5688,
    "type": "SCALAR"
   }
  ],
@@ -194,32 +194,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 17160,
+   "byteLength": 16860,
    "byteOffset": 68912,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 17160,
-   "byteOffset": 86072,
+   "byteLength": 16860,
+   "byteOffset": 85772,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 11440,
-   "byteOffset": 103232,
+   "byteLength": 11240,
+   "byteOffset": 102632,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 11736,
-   "byteOffset": 114672,
+   "byteLength": 11376,
+   "byteOffset": 113872,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 126408,
+   "byteLength": 125248,
    "uri": "BenchSnow.bin"
   }
  ],

@@ -42,7 +42,7 @@ class House:
             return
         village.plain_window(self.b, x0, y0, x1 - x0, y1 - y0, glass, reveal, shutter, casing, self.snow)
 
-    def finish(self, limit, bank, depth=0.36, bare=0.0, step=0.95, rows=7, nz=14, ns=18):
+    def finish(self, limit, bank, depth=0.36, bare=0.0, step=0.60, rows=9, nz=14, ns=18):
         b = self.b
         eave = self.roof.y(self.w / 2) - 0.55
         self.still = [((-20.0, eave, -20.0), (20.0, 30.0, 20.0))]
@@ -89,12 +89,11 @@ def of_logs(snow: bool) -> art.Builder:
                 h.window(box, reveal=0.11, shutter="TrimVillage:red" if low and name in ("front", "right") else None, casing="TrimJoinery:stain", near=low and name in ("front", "right"))
             if name == "right":
                 kit.plank_door(b, door[0], door[1], door[2] - door[0], door[3] - door[1], rng, reveal=0.11, paint="TrimVillage:red")
-                village.steps(b, (door[0] + door[2]) / 2, 1.30, base - 0.01, 0.05, 4, rng, going=0.29, rail=1)
+                village.steps(b, (door[0] + door[2]) / 2, 1.30, base - 0.01, 0.05, 4, rng, going=0.29, rail=1, film=0.50 if snow else 0.0)
                 kit.lean_to(b, 0.45, 3.05, 3.72, 1.10, 0.42, rng, snow=0.20 if snow else 0.0, seed=4.0)
                 kit.bench(b, 4.35, 0.0, 0.12, 2.0, rng)
                 if snow:
                     kit.snow_cap(b, 4.35, 6.35, 0.11, 0.45, 0.466, 0.10, 2.0)
-                    kit.snow_film(b, 0.90, 2.12, 0.08, 0.34, base - 0.012, 3.0, cover=0.45, step=0.07, thick=0.014)
                     village.trodden(b, 0.4, 3.0, 1.30, 3.0, 6.3, [((1.5, 1.3), (1.9, 2.9)), ((1.4, 1.3), (2.7, 2.4))])
                 for x, z, size in ((3.25, 0.42, 1.0), (3.62, 0.36, 0.9)):
                     village.milk_can(b, x, 0.0, z, size, 0.05 if snow else 0.0)
@@ -144,7 +143,7 @@ def rendered(snow: bool) -> art.Builder:
                 h.window(box, shutter="TrimJoinery:green" if name == "front" else None, near=name == "front")
             if name == "front":
                 kit.plank_door(b, door[0], door[1], door[2] - door[0], door[3] - door[1], rng, paint="TrimJoinery:green")
-                village.steps(b, (door[0] + door[2]) / 2, 1.5, 0.31, 0.06, 2, rng, going=0.32)
+                village.steps(b, (door[0] + door[2]) / 2, 1.5, 0.31, 0.06, 2, rng, going=0.32, film=0.50 if snow else 0.0)
                 kit.plank_door(b, up[0], up[1], up[2] - up[0], up[3] - up[1], rng, way=0.8)
                 village.balcony(b, 4.70, 8.55, floor + 0.12, 1.05, rng, brackets=1.75)
                 kit.lamp(b, 2.62, 2.45, reach=0.34)
@@ -153,7 +152,6 @@ def rendered(snow: bool) -> art.Builder:
                     kit.snow_cap(b, 2.72, 4.47, 0.11, 0.45, 0.466, 0.10, 2.0)
                     kit.snow_cap(b, 4.75, 8.50, 0.05, 0.90, floor + 0.14, 0.10, 7.0, n=5)
                     kit.snow_cap(b, 4.80, 8.45, 0.95, 1.06, floor + 0.12 + 0.985, 0.07, 3.0)
-                    kit.snow_film(b, 0.95, 2.37, 0.10, 0.70, 0.305, 5.0, cover=0.42, lanes=((1.66, 0.3),), step=0.08, thick=0.014)
                     village.trodden(b, 0.35, 3.0, 0.75, 2.9, 7.7, [((1.6, 0.8), (1.9, 2.8)), ((1.7, 0.8), (2.8, 2.2))])
                     village.windrow(b, -0.5, 0.75, 0.55, 1.45, 0.30, 8.0)
                 village.broom(b, (2.42, 0.02, 0.32), (2.36, 1.36, 0.05), rng)
@@ -198,12 +196,11 @@ def with_barn(snow: bool) -> art.Builder:
             if name == "front":
                 living(h, frame, low[name], [door], h.gable, high, floor, rng)
                 kit.plank_door(b, door[0], door[1], door[2] - door[0], door[3] - door[1], rng, paint="TrimVillage:red")
-                village.steps(b, (door[0] + door[2]) / 2, 1.45, 0.29, 0.06, 2, rng, going=0.32)
+                village.steps(b, (door[0] + door[2]) / 2, 1.45, 0.29, 0.06, 2, rng, going=0.32, film=0.50 if snow else 0.0)
                 kit.lamp(b, 3.72, 2.35, reach=0.34)
                 kit.bench(b, 4.0, 0.0, 0.12, 2.0, rng)
                 if snow:
                     kit.snow_cap(b, 4.0, 6.0, 0.11, 0.45, 0.466, 0.10, 2.0)
-                    kit.snow_film(b, 2.12, 3.56, 0.10, 0.70, 0.285, 5.0, cover=0.42, lanes=((2.84, 0.3),), step=0.08, thick=0.014)
                     village.trodden(b, 1.5, 4.2, 0.75, 2.9, 9.7, [((2.8, 0.8), (3.0, 2.8)), ((2.9, 0.8), (4.0, 2.2))])
                     village.windrow(b, 0.35, 1.85, 0.55, 1.50, 0.32, 8.0)
                 for x, z, size in ((6.35, 0.42, 1.0), (6.72, 0.40, 1.0), (6.55, 0.74, 0.85)):

@@ -18,7 +18,7 @@ import random
 from mathutils import Vector
 
 from kestrel_art import Builder
-from kestrel_snow import snow_cap, snow_disc, snow_film, snow_foot, snow_roof, wild  # noqa: E402,F401 - the kit passes them on
+from kestrel_snow import snow_cap, snow_disc, snow_dust, snow_film, snow_foot, snow_roof, wild  # noqa: E402,F401 - the kit passes them on
 from kestrel_scans import SHINGLE_DAMP, SHINGLE_ROWS, WALL_BOARDS, WALL_STOREY
 
 COURSE = 0.2  # metres of shingle showing per course; ShingleRoof has SHINGLE_ROWS of them in its 2.4 m
@@ -399,7 +399,8 @@ def glazing(b: Builder, x0: float, y0: float, x1: float, y1: float, z: float, gl
             u0, u1, v0, v1 = i / columns, (i + 1) / columns, k / rows, (k + 1) / rows
             lean = [rng.uniform(-0.0046, 0.0046) for _ in range(3)]
             corners = [(u0, v0, lean[0]), (u1, v0, lean[1]), (u1, v1, lean[2]), (u0, v1, lean[0] + lean[2] - lean[1])]
-            verts = [b.bm.verts.new(to_blender(b.world((x0 + (x1 - x0) * u, y0 + (y1 - y0) * v, z + d)))) for u, v, d in corners]
+            # Each pane ends a millimetre and a half short of its neighbours, under the glazing bar: leaning panes that touch would overlap.
+            verts = [b.bm.verts.new(to_blender(b.world((x0 + (x1 - x0) * u + (0.0015 if u == u0 else -0.0015), y0 + (y1 - y0) * v + (0.0015 if v == v0 else -0.0015), z + d)))) for u, v, d in corners]
             face = b.bm.faces.new(verts)
             b._paint([face], f"TrimWindow:room{room}")
             a, c, e, g = b._band_rect(f"TrimWindow:room{room}")

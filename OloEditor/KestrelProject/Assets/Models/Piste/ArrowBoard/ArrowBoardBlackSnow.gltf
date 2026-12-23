@@ -135,35 +135,35 @@
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 295,
+   "count": 200,
    "max": [
     0.8974999785423279,
-    0.21859323978424072,
-    0.040303248912096024
+    0.2524561285972595,
+    0.027781909331679344
    ],
    "min": [
-    -0.09324999898672104,
-    0.16606378555297852,
-    -0.056460216641426086
+    0.07000000029802322,
+    0.19213199615478516,
+    -0.029665697365999222
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 295,
+   "count": 200,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 295,
+   "count": 200,
    "type": "VEC2"
   },
   {
    "bufferView": 7,
    "componentType": 5123,
-   "count": 909,
+   "count": 576,
    "type": "SCALAR"
   }
  ],
@@ -194,32 +194,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 3540,
+   "byteLength": 2400,
    "byteOffset": 7764,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 3540,
-   "byteOffset": 11304,
+   "byteLength": 2400,
+   "byteOffset": 10164,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 2360,
-   "byteOffset": 14844,
+   "byteLength": 1600,
+   "byteOffset": 12564,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 1818,
-   "byteOffset": 17204,
+   "byteLength": 1152,
+   "byteOffset": 14164,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 19024,
+   "byteLength": 15316,
    "uri": "ArrowBoardBlackSnow.bin"
   }
  ],

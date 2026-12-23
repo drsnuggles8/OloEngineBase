@@ -293,21 +293,43 @@ def snow_line(b: Builder, a, c, width: float, depth: float, seed: float, n: int 
 
 def snow_ridge(b: Builder, length: float, width: float, depth: float, seed: float):
     """What stays on a rail or a plate's edge: a low back that swells and shrinks along the way, runs out thin at its ends and is missing where it fell off."""
-    across = [(-0.44, None), (-0.50, 0.20), (-0.36, 0.72), (-0.02, 1.0), (0.34, 0.80), (0.50, 0.24), (0.44, None)]
+    across = [(-0.30, None), (-0.50, 0.20), (-0.36, 0.72), (-0.02, 1.0), (0.34, 0.80), (0.50, 0.24), (0.30, None)]
     count = max(6, min(48, math.ceil(length / 0.060) + 2))
-
-    def point(u: float, v: float):
-        d = length * u
-        c, share = across[round(v * (len(across) - 1))]
+    deep = []
+    for i in range(count + 1):
+        d = length * i / count
         lie = 0.66 + 1.05 * wild(d / 0.50, 0.0, seed) + 0.40 * wild(d / 0.14, 3.0, seed)
-        lie *= smooth01(d / 0.07) * smooth01((length - d) / 0.07)
-        t = depth * min(1.25, 1.3 * lie)
-        if t < 0.0015 or share is None:
-            return (d, -0.006, c * width)
-        out = 0.14 * t * (1 + 2.2 * wild(d / 0.10, c * 9, seed + 1)) * (1 if c > 0 else -1) if abs(c) == 0.50 else 0.0
-        return (d, t * share * (1 + 0.22 * wild(d / 0.08, c * 5, seed + 2)) - 0.002, c * width + out)
+        t = depth * min(1.25, 1.3 * lie * smooth01(d / 0.07) * smooth01((length - d) / 0.07))
+        deep.append(t if t > 0.0015 else 0.0)
 
-    b.sheet(point, count, len(across) - 1, SNOW, facing=(0, 1, 0))
+    def row(i: int):
+        d, t = length * i / count, deep[i]
+        out = []
+        for c, share in across:
+            if share is None or t == 0.0:  # a hair above the board: below its edge it would stand close behind a painted face
+                out.append((d, 0.0006 + 0.0016 * abs(c), (0.7 if t == 0.0 else 1.0) * c * width))
+                continue
+            over = 0.14 * t * (1 + 2.2 * wild(d / 0.10, c * 9, seed + 1)) * (1 if c > 0 else -1) if abs(c) == 0.50 else 0.0
+            out.append((d, max(0.0020, t * share * (1 + 0.22 * wild(d / 0.08, c * 5, seed + 2))), c * width + over))
+        return [b.bm.verts.new(to_blender(b.world(q))) for q in out]
+
+    faces, last = [], None
+    for i in range(count):  # where nothing lies nothing is built
+        if deep[i] == 0.0 and deep[i + 1] == 0.0:
+            last = None
+            continue
+        near, far = last or row(i), row(i + 1)
+        for k in range(len(across) - 1):
+            f = b.bm.faces.new([near[k], far[k], far[k + 1], near[k + 1]])
+            faces.append(f)
+        last = far
+    up = to_blender(b.direction((0, 1, 0)))
+    for f in faces:
+        f.normal_update()
+    if sum(f.normal.dot(up) * f.calc_area() for f in faces) < 0:
+        for f in faces:
+            f.normal_flip()
+    b._paint(faces, SNOW, True)
 
 
 def snow_ball(b: Builder, x: float, y: float, z: float, radius: float, depth: float, seed: int, sides: int = 14):

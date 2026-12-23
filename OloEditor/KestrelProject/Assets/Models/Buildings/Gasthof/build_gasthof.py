@@ -71,7 +71,7 @@ def gasthof(snow: bool) -> art.Builder:
             if name == "back":
                 village.plain_window(b, 6.7, EAVE + 0.55, 1.0, 0.95, reveal=0.05, casing="TrimJoinery:stain", snow=snow)
                 kit.plank_door(b, YARD[0], YARD[1], YARD[2] - YARD[0], YARD[3] - YARD[1], rng, reveal=0.24, paint="TrimTimber:grey", glazed=False)
-                village.steps(b, (YARD[0] + YARD[2]) / 2, 1.5, BASE - 0.01, 0.06, 2, rng, going=0.34)
+                village.steps(b, (YARD[0] + YARD[2]) / 2, 1.5, BASE - 0.01, 0.06, 2, rng, going=0.34, film=0.50 if snow else 0.0)
                 for x, paint in ((7.4, "TrimJoinery:zinc"), (8.05, "TrimVillage:rust")):
                     village.drum(b, x, 0.0, 0.45, paint)
             elif name == "left":
@@ -179,12 +179,12 @@ def street(b, rng, snow):
         # Shovelled to the edge of the street in a bank that opens before the door; thin remains where the shovel did not scrape.
         village.windrow(b, -0.95, m - 1.75, 1.12, 2.30, 0.27, 1.0, inner=0.06, ends=(True, True))
         village.windrow(b, m + 1.75, W + 0.80, 1.12, 2.30, 0.30, 2.0, inner=0.06, ends=(True, True))
-        village.trodden(b, m - 1.95, m + 1.95, 0.98, 2.95, 4.2, [((m - 0.2, 0.95), (m + 0.3, 3.0)), ((m + 0.2, 0.95), (m - 1.2, 2.8)), ((m, 1.0), (m + 1.3, 2.7))])
+        village.trodden(b, m - 1.95, m + 1.95, 0.98, 2.95, 4.2, [((m - 0.2, 0.95), (m + 0.3, 3.0)), ((m + 0.2, 0.95), (m - 1.2, 2.8)), ((m, 1.0), (m + 1.3, 2.7))], step=0.100)
         # Slabs and steps carry a trodden film, worn through where everybody walks.
-        kit.snow_film(b, -0.10, m - 1.70, 0.05, 1.20, 0.086, 21.0, cover=0.50, step=0.090)
-        kit.snow_film(b, m + 1.70, W + 0.10, 0.05, 1.20, 0.086, 22.0, cover=0.54, step=0.090)
-        kit.snow_film(b, m - 1.42, m + 1.42, 0.12, 0.50, BASE - 0.012, 23.0, cover=0.44, lanes=((m, 0.55),), step=0.062, thick=0.014)
-        kit.snow_film(b, m - 1.63, m + 1.63, 0.54, 0.96, BASE - 0.160, 24.0, cover=0.52, lanes=((m, 0.60),), step=0.062, thick=0.016)
+        kit.snow_film(b, -0.10, m - 1.70, 0.05, 1.20, 0.086, 21.0, cover=0.50, step=0.125)
+        kit.snow_film(b, m + 1.70, W + 0.10, 0.05, 1.20, 0.086, 22.0, cover=0.54, step=0.125)
+        kit.snow_film(b, m - 1.42, m + 1.42, 0.12, 0.50, BASE - 0.012, 23.0, cover=0.44, lanes=((m, 0.55),), step=0.076, thick=0.014)
+        kit.snow_film(b, m - 1.63, m + 1.63, 0.54, 0.96, BASE - 0.160, 24.0, cover=0.52, lanes=((m, 0.60),), step=0.076, thick=0.016)
         rng2 = random.Random(77)
         village.clods(b, [(rng2.uniform(m - 1.6, m + 1.6), rng2.uniform(1.15, 2.6)) for _ in range(5)] + [(rng2.uniform(-1.3, 0.0), rng2.uniform(-1.5, 1.4)) for _ in range(5)], rng2)
     # Who is inside has left these outside.
@@ -194,7 +194,7 @@ def street(b, rng, snow):
             up = (roll, 1.0, -lean / 1.95)
             with b.push_axes(foot, (1, -roll, 0), up):
                 skis.ski(b, long, paint, line=False, plain=True)
-    village.broom(b, (5.30, 0.09, 0.30), (5.22, 1.42, 0.045), rng)
+    village.broom(b, (5.32, 0.09, 0.30), (5.22, 1.255, 0.045), rng)
 
 
 def dining_window(b, x0, y0, x1, y1):

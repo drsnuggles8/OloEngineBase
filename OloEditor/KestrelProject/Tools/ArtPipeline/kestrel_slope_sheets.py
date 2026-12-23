@@ -603,14 +603,14 @@ def bodywork(rng, height: int, width: int, color) -> Surface:
     grey = scans.luma(s.color)[..., None]
     pale = (s.color * 0.66 + grey * 0.34) * 1.45 + 0.045
     s.color = s.color * (1 - 0.62 * chalk[..., None]) + pale * (0.62 * chalk[..., None])
-    runs = value_noise(width, 90, rng, stretch=(1, 9), rows=height).astype(np.float32)
-    film = np.clip((down - 0.50) * 1.55 + 0.60 * (runs - 0.5) + 0.45 * (noise(height, width, 15, rng, 5) - 0.5), 0, 1)
+    runs = 0.55 * value_noise(width, 150, rng, stretch=(1, 7), rows=height).astype(np.float32) + 0.45 * value_noise(width, 420, rng, stretch=(1, 12), rows=height).astype(np.float32)
+    film = np.clip((down - 0.62) * 1.75 + 0.42 * (runs - 0.5) + 0.45 * (noise(height, width, 15, rng, 5) - 0.5), 0, 1)
     film *= np.clip((down - 0.30) * 5, 0, 1)
-    dust = np.array([0.365, 0.335, 0.300], np.float32)
-    s.color = s.color * (1 - 0.58 * film[..., None]) + dust * (0.58 * film[..., None])
+    dust = np.array([0.270, 0.245, 0.222], np.float32)
+    s.color = s.color * (1 - 0.50 * film[..., None]) + dust * (0.50 * film[..., None])
     rim = np.clip(1 - (1 - down) * height / px(34), 0, 1) + 0.55 * np.clip(1 - down * height / px(5), 0, 1)
-    ragged = 0.55 * noise(height, width, 120, rng, 4) + 0.45 * noise(height, width, 26, rng, 4)
-    chip = np.clip((ragged + 0.40 * rim - 0.80) * 22, 0, 1)
+    ragged = 0.60 * noise(height, width, 190, rng, 4) + 0.40 * noise(height, width, 40, rng, 4)
+    chip = np.clip((ragged + 0.36 * rim - 0.80) * 34, 0, 1)
     bled = np.clip(blur(chip, px(7)) * 1.8, 0, 1) * (1 - chip)
     rust = np.array([0.190, 0.092, 0.050], np.float32)
     s.color = s.color * (1 - 0.50 * bled[..., None]) + rust * 1.3 * (0.50 * bled[..., None])
@@ -638,13 +638,13 @@ def scaled_rust(rng, height: int, width: int) -> Surface:
 
 def track_belt(rng, height: int, width: int) -> Surface:
     """Rubber with cords along it: grey where it runs on something, dry and dusty in the grooves. Snow on it is geometry, not paint."""
-    s = blank(height, width, (0.088, 0.086, 0.083), 0.86)
+    s = blank(height, width, (0.066, 0.066, 0.066), 0.86)
     y = np.linspace(0, 1, height, dtype=np.float32)[:, None]
     ribs = np.sqrt(np.clip(np.sin(y * math.pi * 16), 0, 1))
     s.color = np.clip(s.color * (0.62 + 0.40 * ribs + 0.50 * noise(height, width, 60, rng, 4))[..., None], 0, 1)
     drag = value_noise(width, 260, rng, stretch=(26, 1), rows=height).astype(np.float32)
     scuff = np.clip((0.6 * noise(height, width, 20, rng, 5) + 0.4 * drag - 0.44) * 3.0, 0, 1) * (0.25 + 0.75 * ribs)
-    s.color = s.color * (1 - 0.52 * scuff[..., None]) + np.array([0.265, 0.258, 0.245], np.float32) * (0.52 * scuff[..., None])
+    s.color = s.color * (1 - 0.52 * scuff[..., None]) + np.array([0.215, 0.214, 0.210], np.float32) * (0.52 * scuff[..., None])
     dust = (1 - ribs) * np.clip((noise(height, width, 12, rng, 4) - 0.40) * 2.5, 0, 1)
     s.color = s.color * (1 - 0.35 * dust[..., None]) + np.array([0.42, 0.42, 0.41], np.float32) * (0.35 * dust[..., None])
     s.slope = np.clip(gradient(0.0022 * ribs, working_pixel()), -1.2, 1.2)

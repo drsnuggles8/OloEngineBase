@@ -204,7 +204,7 @@
   {
    "bufferView": 8,
    "componentType": 5126,
-   "count": 1428,
+   "count": 1345,
    "max": [
     0.8579999804496765,
     7.266998291015625,
@@ -220,19 +220,19 @@
   {
    "bufferView": 9,
    "componentType": 5126,
-   "count": 1428,
+   "count": 1345,
    "type": "VEC3"
   },
   {
    "bufferView": 10,
    "componentType": 5126,
-   "count": 1428,
+   "count": 1345,
    "type": "VEC2"
   },
   {
    "bufferView": 11,
    "componentType": 5123,
-   "count": 4812,
+   "count": 4572,
    "type": "SCALAR"
   }
  ],
@@ -287,32 +287,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 17136,
+   "byteLength": 16140,
    "byteOffset": 103436,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 17136,
-   "byteOffset": 120572,
+   "byteLength": 16140,
+   "byteOffset": 119576,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 11424,
-   "byteOffset": 137708,
+   "byteLength": 10760,
+   "byteOffset": 135716,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 9624,
-   "byteOffset": 149132,
+   "byteLength": 9144,
+   "byteOffset": 146476,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 158756,
+   "byteLength": 155620,
    "uri": "TelephonePoleSnow.bin"
   }
  ],

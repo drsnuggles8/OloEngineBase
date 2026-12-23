@@ -83,7 +83,7 @@ def house(b, rng, snow):
                 for x in (4.68, 6.02):
                     kit.lamp(b, x, 2.86, reach=0.34)
             elif name == "left":
-                village.steps(b, (DOORS["left"][0] + DOORS["left"][2]) / 2, 1.25, BASE - 0.01, 0.06, 3, rng, going=0.22)
+                village.steps(b, (DOORS["left"][0] + DOORS["left"][2]) / 2, 1.25, BASE - 0.01, 0.06, 3, rng, going=0.22, film=0.50 if snow else 0.0)
                 kit.firewood(b, 2.35, 0.02, 0.10, 0.95, 1.15, rng)
     with b.push((MID, 0, 0)):
         kit.roof_frame(b, ROOF, HALF, HZ0, HZ1, rng, purlins=(0.0, 0.42, 0.97), rafter=0.92, bevel=0.0)
@@ -143,7 +143,7 @@ def terrace(b, rng, snow):
         n = round((c - a) / 1.15)
         for k in range(n):
             kit.dressed(b, (a + (c - a) * (k + 0.5) / n, top + 0.012, z1 - 0.13), ((c - a) / n - 0.012, 0.075, 0.36), k + 3, bevel=0.012)
-    village.steps(b, (gap[0] + gap[1]) / 2, gap[1] - gap[0] - 0.12, top + 0.02, z1 - 0.26, 4, rng, going=0.27)
+    village.steps(b, (gap[0] + gap[1]) / 2, gap[1] - gap[0] - 0.12, top + 0.02, z1 - 0.26, 4, rng, going=0.27, film=0.45 if snow else 0.0)
     for a, c in ((x0 + 0.12, gap[0] - 0.06), (gap[1] + 0.06, x1 - 0.12)):
         village.fence_rail(b, a, c, top + 0.04, z1 - 0.15, rng, step=2.4)
     for x, yaw, length, at in ((x0 + 0.14, -90, z1 - back - 0.4, (z1 + back) / 2), (x1 - 0.14, 90, z1 - GZ1 - 0.5, (z1 + GZ1) / 2)):
