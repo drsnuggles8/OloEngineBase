@@ -50,6 +50,17 @@ class NinjaEdgesTest(unittest.TestCase):
         self.assertEqual(edges["a/one.cpp.obj"], ["C:/repo/one.cpp"])
 
 
+class ObjectSecondsTest(unittest.TestCase):
+    def test_a_source_compiled_by_two_targets_counts_twice(self):
+        own = "OloCtl/CMakeFiles/oloctl.dir/Debug/src/OloCtl/A.cpp.obj"
+        other = "OloEngine/tests/CMakeFiles/OloEngine-Tests.dir/Debug/__/__/OloCtl/src/OloCtl/A.cpp.obj"
+        source = "C:/repo/OloCtl/src/OloCtl/A.cpp"
+        edges = {own: [source], other: [source], "never/built.cpp.obj": [source], "x.obj": ["C:/vendor/x.cpp"]}
+        weights = report.object_seconds(edges, {own, other, "x.obj"}, {own: 2.0, other: 3.0}, "C:/Repo",
+                                        {"oloctl/src/oloctl/a.cpp": "OloCtl/src/OloCtl/A.cpp"})
+        self.assertEqual(weights, {"OloCtl/src/OloCtl/A.cpp": [2.0, 3.0]})
+
+
 class GraphTest(unittest.TestCase):
     def test_largest_cycle_comes_first(self):
         edges = {"a": ["b"], "b": ["c"], "c": ["a", "d"], "d": ["e"], "e": ["d"], "f": ["a"]}

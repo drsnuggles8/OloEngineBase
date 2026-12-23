@@ -348,18 +348,34 @@ def git_commits(root: Path, since: str, revision: str) -> list[set[str]]:
     return [{line for line in block.splitlines() if line} for block in log.stdout.split("\0")]
 
 
+def source_root(build: Path) -> str:
+    """The checkout a build tree was configured from."""
+    cache = (build / "CMakeCache.txt").read_text(encoding="utf-8", errors="replace")
+    return re.search(r"^CMAKE_HOME_DIRECTORY:INTERNAL=(.*)$", cache, re.M).group(1)
+
+
+def object_seconds(edges, built, seconds, root: str, names: dict[str, str]) -> dict[str, list[float]]:
+    """Source file -> the compile seconds of each object built from it. `names` maps a lower-case
+    path in the repository to its real spelling."""
+    weights = collections.defaultdict(list)
+    prefix = root.lower().rstrip("/") + "/"
+    for output, inputs in edges.items():
+        # The edge names the source. The object's own path spells a parent directory as '__'.
+        if output in built and output.endswith(".obj") and inputs and inputs[0].lower().startswith(prefix):
+            name = names.get(inputs[0].lower()[len(prefix):])
+            if name:
+                weights[name].append(seconds.get(output, 0.0))
+    return weights
+
+
 def report_headers(arguments) -> None:
     root = arguments.source_dir.resolve()
     includes = read_includes(root)
     lower = {name.lower(): name for name in includes}
     seconds = read_ninja_log(arguments.build_dir / ".ninja_log")
-    built = read_ninja_deps(arguments.build_dir / ".ninja_deps").keys()
-    weights = collections.defaultdict(list)
-    for output in built & read_ninja_edges(arguments.build_dir, arguments.config).keys():
-        match = re.match(rf"(.*)/CMakeFiles/[^/]+\.dir/{arguments.config}/(.*)\.obj$", output)
-        name = match and lower.get(os.path.normpath(f"{match.group(1)}/{match.group(2)}").replace("\\", "/").lower())
-        if name:
-            weights[name].append(seconds.get(output, 0.0))
+    weights = object_seconds(read_ninja_edges(arguments.build_dir, arguments.config),
+                             read_ninja_deps(arguments.build_dir / ".ninja_deps").keys(), seconds,
+                             source_root(arguments.build_dir), lower)
     if not weights:
         raise SystemExit(f"{arguments.build_dir} has no {arguments.config} objects of this repository")
 
