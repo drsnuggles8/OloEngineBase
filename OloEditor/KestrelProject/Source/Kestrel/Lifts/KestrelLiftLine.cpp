@@ -387,7 +387,7 @@ namespace Kestrel::LiftLine
             return std::nullopt;
         };
         if (type.Type.ToView() != Content::kLiftType)
-            return fail("The definition is not a lift type.");
+            return fail("the definition is not a lift type");
         Geometry geometry;
         geometry.Aerial = type.GetString("Kind") == std::optional<std::string_view>("Aerial");
         geometry.Name = FString(type.GetString("Name").value_or(type.Id.ToView()));
@@ -417,20 +417,20 @@ namespace Kestrel::LiftLine
         {
             const auto value = type.GetNumber(field.Name);
             if (!value || !std::isfinite(*value))
-                return fail(std::format("The lift type {} has no {}.", type.Id.ToView(), field.Name));
+                return fail(std::format("the lift type {} has no {}", type.Id.ToView(), field.Name));
             *field.Target = *value * field.Scale;
         }
         const auto towerCost = type.GetInteger("CostPerTower");
         if (!towerCost)
-            return fail(std::format("The lift type {} has no CostPerTower.", type.Id.ToView()));
+            return fail(std::format("the lift type {} has no CostPerTower", type.Id.ToView()));
         geometry.CostPerTower = *towerCost;
         if (geometry.MinSpan > geometry.MaxSpan)
-            return fail(std::format("The lift type {}'s shortest span is longer than its longest.", type.Id.ToView()));
+            return fail(std::format("the lift type {}'s shortest span is longer than its longest", type.Id.ToView()));
         if (geometry.MinTowerHeight > geometry.MaxTowerHeight)
-            return fail(std::format("The lift type {}'s lowest tower is taller than its tallest.", type.Id.ToView()));
+            return fail(std::format("the lift type {}'s lowest tower is taller than its tallest", type.Id.ToView()));
         if (geometry.MinClearance >= geometry.MaxClearance || geometry.StationRopeHeight < geometry.MinClearance ||
             geometry.StationRopeHeight > geometry.MaxClearance)
-            return fail(std::format("The lift type {}'s station rope height lies outside its rope clearance range.", type.Id.ToView()));
+            return fail(std::format("the lift type {}'s station rope height lies outside its rope clearance range", type.Id.ToView()));
         return geometry;
     }
 

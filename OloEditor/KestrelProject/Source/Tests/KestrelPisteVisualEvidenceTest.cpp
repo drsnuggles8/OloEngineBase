@@ -2,9 +2,14 @@
 
 // Headless 1920x1080 captures of KESTREL's pistes on the real start scene (#2206): a built run and a
 // harder branch, open and closed, close up, from the height the player builds at and from across the
-// valley, at noon and in the evening. Run in its own process with OLO_KESTREL_PISTE_VISUAL=gl or
-// vulkan. No window is shown. The PNGs (KestrelPiste_<Backend>_<Path>_<View>.png) go to git-ignored
+// valley, at noon and in the evening. The second test draws one with the game's own tool and HUD: a pointer
+// inside this process clicks from the top station to the bottom one, drags a point, draws a line that
+// nothing can repair and builds the good one with Enter.
+//
+// Run each in its own process with OLO_KESTREL_PISTE_VISUAL=gl or vulkan. No window is shown and the real
+// mouse is not touched. The PNGs (KestrelPiste_<Backend>_<Path>_<View>.png) go to git-ignored
 // OloEditor/assets/tests/visual/; look at them: the assertions only say that something was drawn where it belongs.
+// OLO_KESTREL_PISTE_FILM=1 also writes every second frame of the drawing for a film.
 
 #include "OloEnginePCH.h"
 
@@ -12,6 +17,9 @@
 #include "KestrelTestSupport.h"
 #include "KestrelVisualCapture.h"
 
+#include "Kestrel/Construction/KestrelTrailLine.h"
+#include "Kestrel/Lifts/KestrelLiftTool.h"
+#include "Kestrel/Network/KestrelTrailTool.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/PisteMarks.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
@@ -19,6 +27,8 @@
 #include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Core/Environment.h"
+#include "OloEngine/Core/Input.h"
+#include "OloEngine/Core/SyntheticInput.h"
 #include "OloEngine/Renderer/RenderingPath.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/SceneSerializer.h"
@@ -31,7 +41,9 @@
 #include <algorithm>
 #include <array>
 #include <filesystem>
+#include <format>
 #include <iostream>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -57,6 +69,22 @@ namespace Kestrel::Tests
             { "Strategy", { 260.0f, 520.0f, 620.0f }, { 0.0f, 0.0f, 0.0f } },
             { "Valley", { 900.0f, 1700.0f, 2100.0f }, { 0.0f, 0.0f, 0.0f } },
         } };
+
+        // Where a place on the mountain is in the picture, from the rays the picture is drawn with.
+        std::optional<glm::vec2> PixelOf(const Scene& scene, const glm::vec3& absolute)
+        {
+            glm::vec3 eye{ 0.0f }, other{ 0.0f }, ahead{ 0.0f }, right{ 0.0f }, up{ 0.0f };
+            if (!scene.RenderedCameraScreenToWorldRay({ 0.5f, 0.5f }, eye, ahead) || !scene.RenderedCameraScreenToWorldRay({ 1.0f, 0.5f }, other, right) ||
+                !scene.RenderedCameraScreenToWorldRay({ 0.5f, 1.0f }, other, up))
+                return {};
+            const glm::vec3 to = scene.AbsoluteToRebased(absolute) - eye;
+            const f32 depth = glm::dot(to, ahead);
+            if (depth < 1.0f)
+                return {};
+            const glm::vec3 x = right / glm::dot(right, ahead) - ahead, y = up / glm::dot(up, ahead) - ahead, offset = to / depth - ahead;
+            const glm::vec2 uv(0.5f + 0.5f * glm::dot(offset, x) / glm::dot(x, x), 0.5f + 0.5f * glm::dot(offset, y) / glm::dot(y, y));
+            return glm::vec2(uv.x * static_cast<f32>(kCaptureWidth), (1.0f - uv.y) * static_cast<f32>(kCaptureHeight));
+        }
     } // namespace
 
     TEST(KestrelPisteVisualEvidence, BuiltPistesAreMarkedFromEveryDistance)
@@ -190,5 +218,188 @@ namespace Kestrel::Tests
         for (const auto& [segment, entry] : marks->BySegment)
             for (const auto image : entry.Images)
                 EXPECT_NE(image, PisteMarks::World::Image::Failed) << "stretch " << segment;
+    }
+
+    TEST(KestrelPisteVisualEvidence, APisteIsDrawnWithAFewClicksAndBuiltWithEnter)
+    {
+#if OLO_ENABLE_CSHARP_SCRIPTING
+        const auto mode = Env::Get("OLO_KESTREL_PISTE_VISUAL");
+        if (!mode || mode->empty())
+            GTEST_SKIP() << "Set OLO_KESTREL_PISTE_VISUAL=gl or vulkan to capture the drawing of a piste";
+        const bool vulkan = *mode == "vulkan";
+        const std::string backend = vulkan ? "Vulkan" : "OpenGL";
+        const auto filmed = Env::Get("OLO_KESTREL_PISTE_FILM");
+        const bool film = filmed && !filmed->empty() && *filmed != "0";
+
+        const std::filesystem::path editorRoot = ProjectDirectory().parent_path();
+        struct RestoreCwd
+        {
+            std::filesystem::path Path = std::filesystem::current_path();
+            ~RestoreCwd()
+            {
+                std::error_code ignored;
+                std::filesystem::current_path(Path, ignored);
+            }
+        } restoreCwd;
+        std::filesystem::current_path(editorRoot);
+
+        VisualCaptureDevice device;
+        ASSERT_NO_FATAL_FAILURE(device.Start(vulkan, "KESTREL piste drawing capture"));
+        ASSERT_TRUE(StartScriptRuntimeOnce());
+
+        auto scene = Scene::Create();
+        ASSERT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets" / "Scenes" / "KestrelStart.olo"));
+        scene->SetIs3DModeEnabled(true);
+        scene->SetRenderingEnabled(false);
+        scene->OnViewportResize(kCaptureWidth, kCaptureHeight);
+        Renderer3D::OnWindowResize(kCaptureWidth, kCaptureHeight);
+        scene->PinGameContent();
+        scene->OnRuntimeStart();
+        struct StopRuntimeOnExit
+        {
+            Ref<Scene>& Target;
+            ~StopRuntimeOnExit()
+            {
+                SyntheticInput::Reset();
+                Input::DiscardPendingKeyPresses();
+                Target->OnRuntimeStop();
+            }
+        } stopRuntime{ scene };
+        SceneTransition::ApplySceneRenderSettings(*scene);
+        auto& clock = *Clock::Find(*scene);
+        clock.StepBudgetMicroseconds = 0;
+        clock.Pacing.Speed = 0;
+        scene->OnUpdateRuntime(Timestep{ 0.0f });
+        ASSERT_NO_FATAL_FAILURE(Apply(*scene, LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));
+        const auto built = LiftTool::FindBuilt(*scene, C::Find(*scene)->Records[0].Id);
+        ASSERT_TRUE(built);
+        const auto run = FirstDescent::Run(*scene, *built);
+
+        scene->SetRenderingEnabled(true);
+        u32 frames = 0;
+        const auto save = [&](const std::string& name)
+        {
+            const auto path = editorRoot / "assets" / "tests" / "visual" / ("KestrelPiste_" + backend + "_" + name + ".png");
+            std::cout << "[Piste] " << path.string() << '\n';
+            return CaptureUIComposite(path);
+        };
+        const auto step = [&](u32 count)
+        {
+            for (u32 i = 0; i < count; ++i)
+            {
+                device.Frame([&]
+                             {
+                    GuestCrowd::Present(*scene, 1.0f / 60.0f, true);
+                    scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); });
+                if (film && ++frames % 2 == 0)
+                    (void)save(std::format("Film_{:04}", frames / 2));
+            }
+        };
+        const auto press = [&](KeyCode key)
+        {
+            SyntheticInput::SetKey(key, true);
+            Input::OnKeyAction(key, true);
+            step(2);
+            SyntheticInput::SetKey(key, false);
+            Input::OnKeyAction(key, false);
+            step(2);
+        };
+        glm::vec2 pointer(960.0f, 540.0f);
+        const auto place = [&](const PisteNetwork::Point& point, glm::vec2 aside = {})
+        {
+            const glm::vec2 at = glm::vec2(static_cast<f32>(point.X), static_cast<f32>(point.Z)) * 0.01f + aside;
+            return glm::vec3(at.x, C::GroundHeight(*scene, at).value_or(0.0f), at.y);
+        };
+        // The hand: about a quarter of a second to the next place.
+        const auto moveTo = [&](const glm::vec3& where)
+        {
+            const auto pixel = PixelOf(*scene, where);
+            ASSERT_TRUE(pixel) << "behind the camera";
+            ASSERT_TRUE(pixel->x > 60.0f && pixel->x < 1'860.0f && pixel->y > 90.0f && pixel->y < 990.0f)
+                << "the opening view does not show this place: " << pixel->x << ", " << pixel->y;
+            const glm::vec2 from = pointer;
+            for (u32 i = 1; i <= 15; ++i)
+            {
+                pointer = glm::mix(from, *pixel, glm::smoothstep(0.0f, 1.0f, static_cast<f32>(i) / 15.0f));
+                SyntheticInput::SetMousePosition(pointer);
+                step(1);
+            }
+            step(8); // the line follows
+        };
+        const auto button = [&](bool down)
+        {
+            SyntheticInput::SetMouseButton(Mouse::ButtonLeft, down);
+            step(2);
+        };
+        const auto click = [&](const glm::vec3& where)
+        {
+            ASSERT_NO_FATAL_FAILURE(moveTo(where));
+            button(true);
+            button(false);
+        };
+
+        SyntheticInput::SetMousePosition(pointer);
+        step(20);
+        const auto before = save("Draw_0_Before");
+        press(Key::T);
+        const i32 records = C::Find(*scene)->Records.Num();
+
+        // A line from one side of the tow to the other: its riders are in the way, and no bend repairs that.
+        const auto top = run.Points[0], bottom = run.Points[run.Count - 1];
+        const PisteNetwork::Point upper{ top.X + (bottom.X - top.X) / 3, top.Z + (bottom.Z - top.Z) / 3 }, lower{ top.X + 2 * (bottom.X - top.X) / 3, top.Z + 2 * (bottom.Z - top.Z) / 3 };
+        ASSERT_NO_FATAL_FAILURE(moveTo(place(top)));
+        (void)save("Draw_1_StationCaught");
+        ASSERT_NO_FATAL_FAILURE(click(place(top)));
+        ASSERT_NO_FATAL_FAILURE(click(place(upper, { 55.0f, 0.0f })));
+        ASSERT_NO_FATAL_FAILURE(click(place(lower, { -55.0f, 0.0f })));
+        ASSERT_NO_FATAL_FAILURE(moveTo(place(lower, { -80.0f, 20.0f })));
+        const auto refused = save("Draw_2_Refused");
+        press(Key::Enter);
+        step(4);
+        EXPECT_EQ(C::Find(*scene)->Records.Num(), records) << "what cannot be built is not built";
+        press(Key::Escape);
+
+        // First Descent's own run, click by click.
+        press(Key::T);
+        ASSERT_NO_FATAL_FAILURE(click(place(top)));
+        for (u32 i = 1; i + 1 < run.Count; ++i)
+        {
+            ASSERT_NO_FATAL_FAILURE(moveTo(place(run.Points[i])));
+            if (i == 1)
+                (void)save("Draw_3_FollowsThePointer");
+            ASSERT_NO_FATAL_FAILURE(click(place(run.Points[i])));
+        }
+        ASSERT_NO_FATAL_FAILURE(moveTo(place(bottom)));
+        (void)save("Draw_4_BottomStationCaught");
+        ASSERT_NO_FATAL_FAILURE(click(place(bottom)));
+        step(10);
+        const auto done = save("Draw_5_Finished");
+        // A point of the finished line is dragged out and back in a little.
+        ASSERT_NO_FATAL_FAILURE(moveTo(place(run.Points[1])));
+        button(true);
+        ASSERT_NO_FATAL_FAILURE(moveTo(place(run.Points[1], { 25.0f, 0.0f })));
+        (void)save("Draw_6_Dragged");
+        ASSERT_NO_FATAL_FAILURE(moveTo(place(run.Points[1], { 8.0f, 0.0f })));
+        button(false);
+        step(10);
+        press(Key::Enter);
+        step(30);
+        const auto& site = *C::Find(*scene);
+        ASSERT_EQ(site.Records.Num(), records + 1) << "Enter builds what the clicks drew";
+        const auto& piste = site.Records.Last();
+        EXPECT_EQ(piste.Trail.From, built->Top);
+        EXPECT_EQ(piste.Trail.To, built->Bottom);
+        EXPECT_TRUE(C::IsSmoothTrail(piste));
+        ASSERT_NO_FATAL_FAILURE(moveTo(glm::vec3(place(lower, { 90.0f, 0.0f }))));
+        step(20);
+        const auto after = save("Draw_7_Built");
+        ASSERT_FALSE(before.empty() || refused.empty() || done.empty() || after.empty());
+        const u64 drawn = DifferingPixels(before, done), marked = DifferingPixels(before, after);
+        std::cout << "[Piste] " << backend << ": the drawing changes " << drawn << " pixels, the built piste " << marked << '\n';
+        EXPECT_GT(drawn, 8'000u);
+        EXPECT_GT(marked, 4'000u);
+#else
+        GTEST_SKIP() << "C# scripting disabled in this build";
+#endif
     }
 } // namespace Kestrel::Tests

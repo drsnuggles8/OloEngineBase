@@ -230,7 +230,7 @@ namespace Kestrel::LiftTool
             std::string reason;
             const auto geometry = LiftLine::GeometryOf(*definition, &reason);
             if (!geometry)
-                return ScriptEngine::CreateString(reason.c_str());
+                return ScriptEngine::CreateString(Construction::Fault(reason).Reason.c_str());
             if (const auto machine = Lifts::MachineOf(*definition))
                 *capacity = static_cast<i32>(Lifts::MachineCapacityPerHour(*machine));
             *halfWidth = static_cast<f32>(geometry->CorridorHalfWidth);

@@ -1057,14 +1057,14 @@ namespace Kestrel::Construction
         const auto entity = FindTerrain(scene, site);
         if (!entity)
         {
-            reason = "The construction parcel has no terrain.";
+            reason = "There is no ground here to measure.";
             return false;
         }
         const auto& terrain = entity->GetComponent<TerrainComponent>();
         const auto frame = AuthoredFrame(scene, *entity, site);
         if (NeedsBakedTerrain(terrain) || !frame || !ValidMapping(*frame, terrain))
         {
-            reason = "The parcel terrain has no usable height field.";
+            reason = "The ground here cannot be measured.";
             return false;
         }
         // Gradients are measured in the world, as placement measures them: the local
@@ -1073,7 +1073,7 @@ namespace Kestrel::Construction
         const glm::mat4 inverse = glm::inverse(frame->Model);
         if (!Math::IsFinite(inverse))
         {
-            reason = "The construction parcel has an invalid transform.";
+            reason = "The ground here cannot be measured.";
             return false;
         }
         const glm::mat3 normalMatrix = glm::transpose(glm::mat3(inverse));
@@ -1081,14 +1081,14 @@ namespace Kestrel::Construction
         constexpr f32 kVerticalGradientPercent = 1.0e6f;
         if (!site.Ground)
         {
-            reason = "The construction site has not read its ground yet.";
+            reason = "The mountain is still loading. Try again in a moment.";
             return false;
         }
         auto& ground = *site.Ground;
         std::scoped_lock lock(ground.Mutex);
         if (!ReadForPlacement(terrain, ground, TerrainRead::Preview))
         {
-            reason = "The terrain surface is unavailable.";
+            reason = "The mountain is still loading. Try again in a moment.";
             return false;
         }
         const u32 resolution = ground.Resolution;

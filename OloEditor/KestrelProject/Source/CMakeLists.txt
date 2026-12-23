@@ -149,6 +149,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelConstructionTest.cpp
         Tests/KestrelConstructionRecordsTest.cpp
         Tests/KestrelTrailToolTest.cpp
+        Tests/KestrelTrailFitTest.cpp
         Tests/KestrelPisteVisualEvidenceTest.cpp
         Tests/PisteMarksTest.cpp
         Tests/KestrelConstructionTestSupport.h

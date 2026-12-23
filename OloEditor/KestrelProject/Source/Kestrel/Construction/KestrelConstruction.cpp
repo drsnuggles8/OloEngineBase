@@ -414,7 +414,7 @@ namespace Kestrel::Construction
             std::string reason;
             const auto geometry = LiftLine::GeometryOf(*request.Definition, &reason);
             if (!geometry)
-                return refuse(LiftLine::Refusal::Shape, std::move(reason));
+                return refuse(LiftLine::Refusal::Shape, Fault(reason).Reason);
             if (static_cast<f64>(quote.Shape.HalfWidth) < geometry->CorridorHalfWidth - 1.0e-3)
                 return refuse(LiftLine::Refusal::Shape, Fault(std::format("a {}'s half width is at least {:.1f} m", geometry->Name.ToView(),
                                                                           geometry->CorridorHalfWidth))
