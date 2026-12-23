@@ -135,6 +135,20 @@ namespace Kestrel
             Require(request.Track(new CommandReceipt(10, null), "x") && request.Poll() &&
                     request.State == BuildRequestState.Refused && request.Message.Contains("no longer available"),
                     "an unknown outcome is reported, not left pending");
+
+            // A refused sign command stays in the tool's line, whether it is refused at once or at the tick.
+            var signs = new SignTool();
+            signs.Sent(request, new CommandReceipt(0, "Too far from its piste."), "moved", true);
+            Require(signs.Submitted && signs.Refusal == "Too far from its piste.", "a sign refused at once says why");
+            signs.Sent(request, new CommandReceipt(8, null), "moved", true);
+            Require(request.IsPending && signs.Refusal == null, "the next try starts without the old reason");
+            Require(request.Poll(), "the sign's command is over");
+            signs.Outcome(request);
+            Require(signs.Refusal == "Not enough funds: the hut costs 250", "a sign refused at the tick says why");
+            signs.Sent(request, new CommandReceipt(7, null), "moved", true);
+            Require(request.Poll(), "the sign's second command is over");
+            signs.Outcome(request);
+            Require(signs.Refusal == null, "a sign that was moved has no reason left");
         }
 
         private sealed class Locks : IBuildAvailability

@@ -35,10 +35,16 @@ namespace Kestrel
         }
 
         private static readonly Vector3 s_GhostSize = new Vector3(0.6f, 2.8f, 0.6f);
-        private ulong m_Carried;
+        private ulong m_Carried, m_Target;
         private string m_CarriedName;
-        private bool m_Placing;
+        // A command is on its way; a move that is carried out empties the hand.
+        private bool m_Waiting, m_Placing;
         private Entity m_Ghost;
+
+        /// <summary>Why the last command was refused, until the player does something else.</summary>
+        internal string Refusal { get; private set; }
+        /// <summary>Update has sent a command, and the tool's own line says how it ends.</summary>
+        internal bool Submitted { get; private set; }
 
         public bool Active { get; private set; }
 
@@ -72,33 +78,27 @@ namespace Kestrel
             Z = action == Action.Move ? checked((int)Math.Round(at.Z * 100.0)) : 0
         };
 
-        // One frame: the cursor's terrain point in absolute metres. Returns the sign, then the tool's line.
+        // One frame: the cursor's terrain point in absolute metres. Returns the tool's line.
         public string Update(Vector3? cursor, bool click, bool active, BuildRequest request)
         {
-            // A refused move leaves the sign in hand, for another try.
-            if (m_Placing && !request.IsPending)
-            {
-                m_Placing = false;
-                if (request.State == BuildRequestState.Applied)
-                    PutBack();
-            }
+            Submitted = false;
+            Outcome(request);
             if (active && Input.IsKeyJustPressed(KeyCode.R) && !request.IsPending)
-                request.Track(Submit(Action.RestoreAll, 0, Vector3.Zero), "All signs are back in their places");
+                Sent(request, Submit(Action.RestoreAll, 0, Vector3.Zero), "All signs are back in their places", false);
 
             if (m_Carried != 0)
             {
                 if (!cursor.HasValue)
                 {
                     HideGhost();
-                    return $"{m_CarriedName}\nPoint at the ground where it should stand";
+                    return $"{m_CarriedName}: point at the ground where it should stand";
                 }
                 ShowGhost(cursor.Value, KestrelStyle.Selected);
                 if (click && !request.IsPending)
                 {
-                    request.Track(Submit(Action.Move, m_Carried, cursor.Value), $"{m_CarriedName} moved");
-                    m_Placing = request.IsPending;
+                    Sent(request, Submit(Action.Move, m_Carried, cursor.Value), $"{m_CarriedName} moved", true);
                 }
-                return $"{m_CarriedName}\nClick puts it down here";
+                return Refusal == null ? $"{m_CarriedName}: click puts it down here" : $"{m_CarriedName}: {Refusal}";
             }
 
             ulong sign = 0;
@@ -112,17 +112,46 @@ namespace Kestrel
             if (sign == 0)
             {
                 HideGhost();
-                return "Signs\nPoint at a marker or a signpost";
+                return Refusal ?? "Point at a marker or a signpost";
             }
+            // The reason was about another sign.
+            if (sign != m_Target)
+                Refusal = null;
+            m_Target = sign;
             ShowGhost(place, KestrelStyle.Preview);
             if (click)
             {
                 m_Carried = sign;
                 m_CarriedName = name;
+                Refusal = null;
             }
             else if (active && Input.IsKeyJustPressed(KeyCode.Delete) && !request.IsPending)
-                request.Track(Submit(Action.Remove, sign, Vector3.Zero), $"{name} removed");
-            return $"{name}\nClick picks it up, Delete takes it away";
+                Sent(request, Submit(Action.Remove, sign, Vector3.Zero), $"{name} removed", false);
+            return Refusal == null ? $"{name}: click picks it up, Delete takes it away" : $"{name}: {Refusal}";
+        }
+
+        internal void Sent(BuildRequest request, CommandReceipt receipt, string completion, bool placing)
+        {
+            if (!request.Track(receipt, completion))
+                return;
+            Submitted = m_Waiting = true;
+            m_Placing = placing;
+            Refusal = null;
+            // A refusal at submission is an outcome already.
+            Outcome(request);
+        }
+
+        // A refused move leaves the sign in hand, for another try.
+        internal void Outcome(BuildRequest request)
+        {
+            if (!m_Waiting || request.IsPending)
+                return;
+            m_Waiting = false;
+            if (request.State == BuildRequestState.Refused)
+                Refusal = request.Message;
+            else if (m_Placing)
+                PutBack();
+            m_Placing = false;
         }
 
         private static CommandReceipt Submit(Action action, ulong sign, Vector3 at) =>
@@ -132,7 +161,8 @@ namespace Kestrel
         {
             m_Carried = 0;
             m_CarriedName = null;
-            m_Placing = false;
+            m_Placing = m_Waiting = false;
+            Refusal = null;
         }
 
         private void ShowGhost(Vector3 ground, Vector4 color)
