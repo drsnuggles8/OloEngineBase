@@ -15,7 +15,8 @@ namespace OloEngine::Climate
     {
         constexpr f32 kWetMemory = 0.25f;
         constexpr f32 kSeasonalPrecipitationAmplitude = 0.48f;
-        constexpr f32 kMaxTemperatureAnomaly = 1.0f / (1.0f - kTemperatureMemory) + 0.001f;
+        constexpr f32 kTemperatureAnomalyRange = 1.0f / (1.0f - kTemperatureMemory);
+        constexpr f32 kMaxTemperatureAnomaly = kTemperatureAnomalyRange + 0.001f;
         constexpr f32 kSnowTemperatureC = -1.0f;
 
         bool InRange(f32 value, f32 low, f32 high)
@@ -81,6 +82,11 @@ namespace OloEngine::Climate
             return static_cast<u8>((sector + 4) % 8);
         }
 
+        f32 GustRatio(const StationNormals& station, const DailyRolls& rolls)
+        {
+            return std::max(1.0f, station.GustFactor * (0.75f + 0.5f * rolls.Gust));
+        }
+
         Conditions GenerateStation(const StationNormals& station, u32 month, u32 daysInMonth, f32 dailyTemperature,
                                    const Day& day, bool wet, const DailyRolls& rolls)
         {
@@ -100,12 +106,60 @@ namespace OloEngine::Climate
             }
             // E[0.35 + 1.95 U^2] = 1. Both stations share the front's wind.
             conditions.WindMetresPerSecond = normals.WindMetresPerSecond * (0.35f + 1.95f * rolls.Wind * rolls.Wind);
-            conditions.GustMetresPerSecond = conditions.WindMetresPerSecond * std::max(1.0f, station.GustFactor * (0.75f + 0.5f * rolls.Gust));
+            conditions.GustMetresPerSecond = conditions.WindMetresPerSecond * GustRatio(station, rolls);
             conditions.RelativeHumidity = std::clamp(normals.RelativeHumidity + (wet ? 0.10f : -0.07f) +
                                                          (rolls.Sky - 0.5f) * 0.12f,
                                                      0.0f, 1.0f);
             conditions.CloudFraction = wet ? 0.72f + 0.28f * rolls.Sky : 0.10f + 0.65f * rolls.Sky;
             return conditions;
+        }
+
+        // The amount roll that gives this much water on a wet day of the month.
+        f32 AmountRoll(const MonthNormals& normals, u32 daysInMonth, f32 precipitationMm)
+        {
+            const f32 wetDays = std::min(normals.WetDays, static_cast<f32>(daysInMonth));
+            if (wetDays <= 0.0f || normals.PrecipitationMm <= 0.0f)
+                return 0.5f;
+            const f32 amount = precipitationMm * wetDays / normals.PrecipitationMm;
+            return std::sqrt(std::clamp((amount - 0.25f) / 2.25f, 0.0f, 1.0f));
+        }
+
+        // The daily anomaly that makes the model give the measured temperature, in the range
+        // the model itself reaches. Empty where the temperature does not vary from day to day.
+        std::optional<f32> TemperatureAnomalyOf(const StationNormals& station, u32 month, u32 daysInMonth, const Day& day,
+                                                bool wet, const DailyRolls& rolls, const std::optional<f32>& temperatureC)
+        {
+            const f32 amplitude = station.Months[month].DailyTemperatureAmplitudeC;
+            if (!temperatureC || amplitude <= 0.0f)
+                return std::nullopt;
+            const f32 expected = GenerateStation(station, month, daysInMonth, 0.0f, day, wet, rolls).TemperatureC;
+            return std::clamp((*temperatureC - expected) / amplitude, -kTemperatureAnomalyRange, kTemperatureAnomalyRange);
+        }
+
+        void ApplyMeasurements(Conditions& conditions, const StationObservation& measured, const StationNormals& station,
+                               const DailyRolls& rolls)
+        {
+            conditions.TemperatureC = measured.TemperatureC.value_or(conditions.TemperatureC);
+            if (measured.PrecipitationMm)
+                conditions.PrecipitationMm = std::max(0.0f, *measured.PrecipitationMm);
+            if (measured.RelativeHumidity)
+                conditions.RelativeHumidity = std::clamp(*measured.RelativeHumidity, 0.0f, 1.0f);
+            if (measured.CloudFraction)
+                conditions.CloudFraction = std::clamp(*measured.CloudFraction, 0.0f, 1.0f);
+            if (measured.WindMetresPerSecond)
+            {
+                conditions.WindMetresPerSecond = std::max(0.0f, *measured.WindMetresPerSecond);
+                conditions.GustMetresPerSecond = conditions.WindMetresPerSecond * GustRatio(station, rolls);
+            }
+            if (measured.GustMetresPerSecond)
+            {
+                // A day's strongest gust is never below its mean wind. Correct the value that was not measured.
+                conditions.GustMetresPerSecond = std::max(0.0f, *measured.GustMetresPerSecond);
+                if (measured.WindMetresPerSecond)
+                    conditions.GustMetresPerSecond = std::max(conditions.GustMetresPerSecond, conditions.WindMetresPerSecond);
+                else
+                    conditions.WindMetresPerSecond = std::min(conditions.WindMetresPerSecond, conditions.GustMetresPerSecond);
+            }
         }
 
         // The central 80% half-width of a sum of two independent symmetric
@@ -187,6 +241,72 @@ namespace OloEngine::Climate
         day.Station = GenerateStation(normals.Valley, month, daysInMonth, day.TemperatureAnomaly, day, valleyWet, rolls);
         day.Summit = GenerateStation(normals.Summit, month, daysInMonth, summitAnomaly, day, summitWet, rolls);
         day.Station.WindDirection = day.Summit.WindDirection = RollDirection(normals.Summit, rolls.Direction, previous, summitWet);
+        return day;
+    }
+
+    Day CompleteDay(const RegionalNormals& normals, u32 month, u32 daysInMonth, const Day* previous,
+                    bool sameMonth, const DailyRolls& rolls, const Observation& measured)
+    {
+        const auto& valley = normals.Valley.Months[month];
+        const auto& summit = normals.Summit.Months[month];
+        const f32 valleyChance = WetProbability(valley, daysInMonth, previous ? &previous->Station : nullptr, sameMonth);
+        const f32 summitChance = WetProbability(summit, daysInMonth, previous ? &previous->Summit : nullptr, sameMonth);
+        const auto& valleyWater = measured.Station.PrecipitationMm;
+        const auto& summitWater = measured.Summit.PrecipitationMm;
+
+        // Both stations compare the same wet roll. Move it to the side of the measured
+        // station's chance that its measurement calls for, then compare the other one.
+        DailyRolls drawn = rolls;
+        if (valleyWater || summitWater)
+        {
+            const bool wet = (valleyWater ? *valleyWater : *summitWater) > 0.0f;
+            const f32 chance = valleyWater ? valleyChance : summitChance;
+            drawn.Wet = wet ? rolls.Wet * chance : chance + rolls.Wet * (1.0f - chance);
+        }
+        const bool valleyWet = valleyWater ? *valleyWater > 0.0f : drawn.Wet < valleyChance;
+        const bool summitWet = summitWater ? *summitWater > 0.0f : drawn.Wet < summitChance;
+        // The larger of the two storms sets how long it lasts.
+        const f32 valleyAmount = valleyWater && valleyWet ? AmountRoll(valley, daysInMonth, *valleyWater) : 0.0f;
+        const f32 summitAmount = summitWater && summitWet ? AmountRoll(summit, daysInMonth, *summitWater) : 0.0f;
+        if ((valleyWater && valleyWet) || (summitWater && summitWet))
+            drawn.Amount = std::max(valleyAmount, summitAmount);
+
+        Day day;
+        day.PrecipitationStartHour = static_cast<u8>(24.0f * drawn.PrecipitationWindow);
+        day.PrecipitationHours = static_cast<u8>(3.0f + 15.0f * drawn.Amount);
+
+        // The summit's anomaly is shared * valley + own * independent, where shared² + own² = 1.
+        const f32 shared = summit.SharedTemperatureWeight;
+        const f32 own = IndependentWeight(summit);
+        const f32 valleyDraw = (previous ? previous->TemperatureAnomaly * kTemperatureMemory : 0.0f) + SignedUniform(drawn.Temperature);
+        const f32 summitDraw = (previous ? previous->SummitTemperatureAnomaly * kTemperatureMemory : 0.0f) + SignedUniform(drawn.SummitTemperature);
+        const auto valleyMeasured = TemperatureAnomalyOf(normals.Valley, month, daysInMonth, day, valleyWet, drawn, measured.Station.TemperatureC);
+        const auto summitMeasured = TemperatureAnomalyOf(normals.Summit, month, daysInMonth, day, summitWet, drawn, measured.Summit.TemperatureC);
+        f32 valleyAnomaly = valleyMeasured.value_or(valleyDraw);
+        f32 independent = summitDraw;
+        if (summitMeasured && valleyMeasured)
+        {
+            if (own > 0.0f)
+                independent = (*summitMeasured - shared * valleyAnomaly) / own;
+        }
+        else if (summitMeasured)
+        {
+            // Turn the draw around the measured sum: the sum is exact and the
+            // valley keeps its usual correlation with the summit.
+            valleyAnomaly = shared * *summitMeasured + own * valleyDraw;
+            independent = own * *summitMeasured - shared * valleyDraw;
+        }
+        day.TemperatureAnomaly = std::clamp(valleyAnomaly, -kTemperatureAnomalyRange, kTemperatureAnomalyRange);
+        day.SummitTemperatureAnomaly = std::clamp(independent, -kTemperatureAnomalyRange, kTemperatureAnomalyRange);
+
+        day.Station = GenerateStation(normals.Valley, month, daysInMonth, day.TemperatureAnomaly, day, valleyWet, drawn);
+        day.Summit = GenerateStation(normals.Summit, month, daysInMonth, shared * day.TemperatureAnomaly + own * day.SummitTemperatureAnomaly,
+                                     day, summitWet, drawn);
+        ApplyMeasurements(day.Station, measured.Station, normals.Valley, drawn);
+        ApplyMeasurements(day.Summit, measured.Summit, normals.Summit, drawn);
+        day.Station.WindDirection = day.Summit.WindDirection =
+            measured.WindDirection ? static_cast<u8>(*measured.WindDirection % 8)
+                                   : RollDirection(normals.Summit, drawn.Direction, previous, summitWet);
         return day;
     }
 

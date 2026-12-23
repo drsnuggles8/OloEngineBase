@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -141,6 +142,149 @@ namespace OloEngine
         EXPECT_EQ(windy.Station.WindDirection, wet.Station.WindDirection);
         EXPECT_GT(windy.Station.WindMetresPerSecond, 2.0f * kNormals.WindMetresPerSecond);
         EXPECT_TRUE(Climate::IsValid(windy));
+    }
+
+    namespace
+    {
+        // Uniforms for a run of days, the same on every platform.
+        struct RollStream
+        {
+            u32 State = 2184;
+
+            f32 Next()
+            {
+                State = State * 1664525u + 1013904223u;
+                return static_cast<f32>(State >> 8) / 16777216.0f;
+            }
+            Climate::DailyRolls Day()
+            {
+                Climate::DailyRolls rolls{};
+                for (auto* roll : { &rolls.Temperature, &rolls.Wet, &rolls.Amount, &rolls.Wind, &rolls.Direction, &rolls.Sky,
+                                    &rolls.SummitTemperature, &rolls.SeasonalTemperature, &rolls.SeasonalPrecipitation, &rolls.Gust,
+                                    &rolls.PrecipitationWindow })
+                    *roll = Next();
+                return rolls;
+            }
+        };
+
+        Climate::RegionalNormals StationsWithContrasts()
+        {
+            auto normals = TwoStations();
+            for (auto& month : normals.Valley.Months)
+                month.WetTemperatureContrastC = 2.0f;
+            for (auto& month : normals.Summit.Months)
+            {
+                month.WetTemperatureContrastC = -2.0f;
+                month.AmountTemperatureContrastC = 3.0f;
+                month.ColdPrecipitationScale = 1.2f;
+            }
+            return normals;
+        }
+
+        void ExpectSame(const Climate::Conditions& a, const Climate::Conditions& b)
+        {
+            EXPECT_FLOAT_EQ(a.TemperatureC, b.TemperatureC);
+            EXPECT_FLOAT_EQ(a.PrecipitationMm, b.PrecipitationMm);
+            EXPECT_FLOAT_EQ(a.WindMetresPerSecond, b.WindMetresPerSecond);
+            EXPECT_FLOAT_EQ(a.GustMetresPerSecond, b.GustMetresPerSecond);
+            EXPECT_FLOAT_EQ(a.RelativeHumidity, b.RelativeHumidity);
+            EXPECT_FLOAT_EQ(a.CloudFraction, b.CloudFraction);
+            EXPECT_EQ(a.WindDirection, b.WindDirection);
+        }
+    } // namespace
+
+    TEST(ClimateTest, ADayWithoutMeasurementsIsTheModelsDayInAnAverageYear)
+    {
+        const auto normals = StationsWithContrasts();
+        RollStream stream;
+        Climate::Day model;
+        Climate::Day completed;
+        for (u32 day = 0; day < 300; ++day)
+        {
+            SCOPED_TRACE(day);
+            auto rolls = stream.Day();
+            rolls.SeasonalTemperature = rolls.SeasonalPrecipitation = 0.5f;
+            const bool sameMonth = day % 30 != 0;
+            model = Climate::GenerateDay(normals, 0, 30, day ? &model : nullptr, sameMonth, false, rolls);
+            completed = Climate::CompleteDay(normals, 0, 30, day ? &completed : nullptr, sameMonth, rolls, {});
+            ExpectSame(completed.Station, model.Station);
+            ExpectSame(completed.Summit, model.Summit);
+            EXPECT_EQ(completed.PrecipitationStartHour, model.PrecipitationStartHour);
+            EXPECT_EQ(completed.PrecipitationHours, model.PrecipitationHours);
+        }
+    }
+
+    TEST(ClimateTest, AMeasuredDayKeepsItsValuesAndTellsTheModelAboutThem)
+    {
+        const auto normals = StationsWithContrasts();
+        Climate::Observation measured;
+        measured.Station = { -9.0f, 12.0f, 1.5f, 9.0f, 0.93f, 1.0f };
+        measured.Summit = { -14.5f, 31.0f, 8.0f, 21.0f, 0.97f, 0.9f };
+        measured.WindDirection = u8{ 3 };
+        const auto day = Climate::CompleteDay(normals, 0, 30, nullptr, false, kRolls, measured);
+        EXPECT_TRUE(Climate::IsValid(day));
+        ExpectSame(day.Station, { -9.0f, 12.0f, 1.5f, 0.93f, 1.0f, 3, 9.0f });
+        ExpectSame(day.Summit, { -14.5f, 31.0f, 8.0f, 0.97f, 0.9f, 3, 21.0f });
+
+        // A model day with exactly these anomalies has the measured temperatures: they are what
+        // tomorrow's draw and the forecast continue from.
+        const f32 wetShift = 2.0f * (1.0f - 1.0f / 3.0f);
+        EXPECT_NEAR(day.TemperatureAnomaly, std::max(-1.0f / 0.44f, (-9.0f - wetShift) / 4.0f), 1.0e-4f);
+        EXPECT_FLOAT_EQ(day.SeasonalTemperatureAnomaly, 0.0f);
+        EXPECT_FLOAT_EQ(day.SeasonalPrecipitationAnomaly, 0.0f);
+        const auto cold = Climate::ForecastNextDay(normals, 0, 30, day, true, false, 800.0f);
+        measured.Station.TemperatureC = 6.0f;
+        const auto mildDay = Climate::CompleteDay(normals, 0, 30, nullptr, false, kRolls, measured);
+        const auto mild = Climate::ForecastNextDay(normals, 0, 30, mildDay, true, false, 800.0f);
+        EXPECT_LT(cold.HighTemperatureC, mild.HighTemperatureC);
+
+        // No wind value may contradict a measured one.
+        measured = {};
+        measured.Summit.GustMetresPerSecond = 0.5f;
+        measured.Station.WindMetresPerSecond = 7.0f;
+        const auto windy = Climate::CompleteDay(normals, 0, 30, nullptr, false, kRolls, measured);
+        EXPECT_TRUE(Climate::IsValid(windy));
+        EXPECT_FLOAT_EQ(windy.Summit.GustMetresPerSecond, 0.5f);
+        EXPECT_LE(windy.Summit.WindMetresPerSecond, 0.5f);
+        EXPECT_FLOAT_EQ(windy.Station.WindMetresPerSecond, 7.0f);
+        EXPECT_GE(windy.Station.GustMetresPerSecond, 7.0f);
+    }
+
+    TEST(ClimateTest, OneMeasuredStationInformsTheOther)
+    {
+        const auto normals = StationsWithContrasts();
+        RollStream stream;
+        constexpr u32 days = 4000;
+        u32 wetSummitOnWetDays = 0;
+        u32 wetSummitOnDryDays = 0;
+        f64 summitOnColdDays = 0.0;
+        f64 summitOnMildDays = 0.0;
+        f64 valleyOnColdDays = 0.0;
+        f64 valleyOnMildDays = 0.0;
+        for (u32 i = 0; i < days; ++i)
+        {
+            const auto rolls = stream.Day();
+            Climate::Observation valley;
+            valley.Station.PrecipitationMm = i % 2 ? 8.0f : 0.0f;
+            const auto front = Climate::CompleteDay(normals, 0, 30, nullptr, false, rolls, valley);
+            (i % 2 ? wetSummitOnWetDays : wetSummitOnDryDays) += front.Summit.PrecipitationMm > 0.0f;
+
+            // The same departure from the average, four degrees either way, at one station.
+            valley.Station = {};
+            valley.Station.TemperatureC = i % 2 ? 4.0f : -4.0f;
+            (i % 2 ? summitOnMildDays : summitOnColdDays) += Climate::CompleteDay(normals, 0, 30, nullptr, false, rolls, valley).Summit.TemperatureC;
+            Climate::Observation summit;
+            summit.Summit.TemperatureC = -6.0f + (i % 2 ? 4.0f : -4.0f);
+            const auto below = Climate::CompleteDay(normals, 0, 30, nullptr, false, rolls, summit);
+            EXPECT_FLOAT_EQ(below.Summit.TemperatureC, *summit.Summit.TemperatureC);
+            (i % 2 ? valleyOnMildDays : valleyOnColdDays) += below.Station.TemperatureC;
+        }
+        // Both stations of this table are wet on a third of the days and share one roll.
+        EXPECT_EQ(wetSummitOnWetDays, days / 2);
+        EXPECT_EQ(wetSummitOnDryDays, 0u);
+        // The stations share half of an anomaly, so an eight-degree step carries over as four.
+        EXPECT_NEAR((summitOnMildDays - summitOnColdDays) / (days / 2), 4.0, 0.35);
+        EXPECT_NEAR((valleyOnMildDays - valleyOnColdDays) / (days / 2), 4.0, 0.35);
     }
 
     TEST(ClimateTest, PresentationTargetsReflectTheLocalSample)
