@@ -1147,6 +1147,9 @@ namespace Kestrel::Lifts
         if (!Enqueue(*lift, Rider{ rider, at, skill }))
         {
             ++lifts->Revision;
+            // Turned away before it stood in it: no hand-off will tell the guests (#1860).
+            if ((rider & kGuestRiderBit) != 0)
+                Reputation::CountTurnedAway(Reputation::FindInputs(scene));
             if (outReason)
                 *outReason = "The queue is full; the rider is turned away.";
             return false;

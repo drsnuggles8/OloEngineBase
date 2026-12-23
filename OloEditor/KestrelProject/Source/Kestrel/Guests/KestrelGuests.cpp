@@ -1175,6 +1175,22 @@ namespace Kestrel::Guests
                 while (!guests->Wakes.IsEmpty() && guests->Wakes[0].At <= state.Now)
                     WakeOne(context, state.Now);
             }
+            // Whoever still stands in a queue has waited until now: that queue ends here too.
+            if (auto* reported = Reputation::FindInputs(scene))
+            {
+                if (const auto* lifts = Lifts::Find(scene))
+                {
+                    for (const Lifts::Lift& lift : lifts->Operated)
+                    {
+                        for (i32 i = static_cast<i32>(lift.QueueHead); i < lift.Queue.Num(); ++i)
+                        {
+                            const Lifts::Rider& rider = lift.Queue[i];
+                            if ((rider.Id & Lifts::kGuestRiderBit) != 0)
+                                Reputation::CountWait(reported, state.Now - std::min(state.Now, rider.Since));
+                        }
+                    }
+                }
+            }
             // Everything the day held has happened, and nothing of it is reset yet (#1860).
             Reputation::CloseDay(scene, state.Now);
             // Day visitors do not stay the night: anyone still out at midnight

@@ -278,6 +278,9 @@ namespace Kestrel::Tests
         EXPECT_EQ(reputation.Days.Last().Rating, now.Rating);
         EXPECT_GT(now.Rating, 0u);
         EXPECT_LT(now.Rating, 1'000u) << "a week without one complaint would test nothing";
+        // The queues' lengths reach it, not only their number: some wait, and not everybody for hours.
+        EXPECT_LT(now.Scores[At(R::Category::Lifts)], 1'000u);
+        EXPECT_GT(now.Scores[At(R::Category::Lifts)], 0u);
 
         const auto& views = scene->GetGameState().Views;
         ASSERT_EQ(views.GetRowCount(R::kView), 1u);

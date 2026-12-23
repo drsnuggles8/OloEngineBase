@@ -19,6 +19,7 @@
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
+#include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
@@ -708,9 +709,28 @@ namespace Kestrel::Tests
         // Test riders far beyond the tow's capacity, so its queue outlasts the night.
         Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 101, 60'000, 0, 0 });
         Arrivals(*m_Scene, 300);
+        (void)Reputation::Ensure(*m_Scene);
         RunUntil(*m_Scene, At(23, 59));
         ASSERT_GT(G::CensusOf(GuestsOf(*m_Scene)).WithLifts, 0u) << "guests are still in the queue before midnight";
+        // Their queues count with the day's, as long as they were (#1860): hours, the worst there is,
+        // also for one who boards in the last minute.
+        Reputation::Inputs whole = Reputation::Find(*m_Scene)->Today;
+        u64 queuing = 0;
+        for (const u64 id : RidersByLift(*m_Scene).at(101))
+        {
+            const bool boarded = (id & L::kGuestRiderBit) == 0 ||
+                                 std::ranges::any_of(L::FindLift(*L::Find(*m_Scene), 101)->Line, [id](const L::Rider& rider)
+                                                     { return rider.Id == id; });
+            if (boarded)
+                continue;
+            Reputation::CountTurnedAway(&whole);
+            ++queuing;
+        }
+        ASSERT_GT(queuing, 0u);
+        const auto expected = Reputation::CountsOf(&GuestsOf(*m_Scene), whole);
         RunUntil(*m_Scene, At(24, 1));
+        constexpr auto kWaits = static_cast<sizet>(Reputation::Cause::LongWaits);
+        EXPECT_EQ(Reputation::Find(*m_Scene)->Memory.Causes[kWaits], expected.Causes[kWaits] * Reputation::kEvidenceScale + expected.Fractions[kWaits]);
         const auto& guests = GuestsOf(*m_Scene);
         EXPECT_EQ(G::CensusOf(guests).Present, 0u);
         EXPECT_GT(guests.RecoveredOvernight, 0u);

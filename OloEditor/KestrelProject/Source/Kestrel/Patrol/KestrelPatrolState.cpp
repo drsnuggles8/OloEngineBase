@@ -81,9 +81,10 @@ namespace Kestrel::Patrol
 
         bool Consistent(const ResponseDay& day)
         {
-            // All waits together are at least the worst and at most as many of it as were reached.
+            // All waits together are at least the worst and at most as many of it as were reached,
+            // and none is longer than outside help takes.
             const u64 worst = day.WorstSeconds;
-            return day.OutsideHelp <= day.Reached && worst <= day.WaitedSeconds &&
+            return day.OutsideHelp <= day.Reached && worst <= day.WaitedSeconds && worst <= Tuning::kOutsideHelpSeconds &&
                    (worst == 0 ? day.WaitedSeconds == 0 : day.WaitedSeconds / worst + (day.WaitedSeconds % worst != 0 ? 1 : 0) <= day.Reached);
         }
 
@@ -198,6 +199,9 @@ namespace Kestrel::Patrol
             const u64 networkRevision = PisteNetwork::RevisionOf(scene);
             if (patrol->PublishedRevision == patrol->Revision && patrol->PublishedNetwork == networkRevision && views.GetVersion(kView) != 0)
                 return;
+            // A loaded game, or a piste built at night, has no plan until the patrol's next tick:
+            // the crew it hires is shown, and stepped from by the player's keys, before that.
+            (void)RefreshPlan(scene, patrol->Ways, Clock::Now(scene));
             // The patrol notes a new run when its shift begins. The player can give its orders
             // before that, so every ski run of the network has a row.
             const auto* network = PisteNetwork::Find(scene);

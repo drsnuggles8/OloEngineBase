@@ -649,6 +649,18 @@ namespace Kestrel::Tests
         const auto row = std::ranges::find(segments, 231u) - segments.begin();
         ASSERT_LT(row, std::ssize(segments));
         EXPECT_EQ(views.GetColumn<u64>(P::kRunsView, "Object")[row], trail);
+        const u32 hired = views.GetColumn<u32>(P::kView, "Hired")[0];
+        EXPECT_GT(hired, 0u) << "and the crew that will come for it is known";
+        {
+            // Also in the saved game, loaded and still paused.
+            const auto save = SaveGameSerializer::CaptureSceneState(*m_Scene);
+            ASSERT_FALSE(save.empty());
+            auto restored = Scene::Create();
+            restored->SetRenderingEnabled(false);
+            ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, save));
+            restored->OnUpdateRuntime(Timestep{ 0.0f });
+            EXPECT_EQ(restored->GetGameState().Views.GetColumn<u32>(P::kView, "Hired")[0], hired);
+        }
         Apply(*m_Scene, P::kSetRunSweepCommand, P::SetRunSweepCommand{ 231, static_cast<u32>(P::SweepOrder::First), 0 });
         EXPECT_EQ(views.GetColumn<u32>(P::kRunsView, "Order")[row], static_cast<u32>(P::SweepOrder::First));
         RunUntil(*m_Scene, At(7, 1));
@@ -848,6 +860,8 @@ namespace Kestrel::Tests
                { broken.Today.WorstSeconds = 119; }, "one wait longer than the longest");
         expect([](auto& broken)
                { broken.Today.WorstSeconds = 0; }, "waits without a longest one");
+        expect([](auto& broken)
+               { broken.Today.WaitedSeconds = broken.Today.WorstSeconds = P::Tuning::kOutsideHelpSeconds + 1; }, "a wait longer than outside help takes");
         expect([](auto& broken)
                { broken.Patrollers = P::kMaxPatrollers + 1; }, "a crew above the limit");
         expect([](auto& broken)
