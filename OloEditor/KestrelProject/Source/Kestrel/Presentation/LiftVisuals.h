@@ -44,6 +44,7 @@ namespace Kestrel::LiftVisuals
         // Towed up a slope: from Transform to the skis, and the snow's normal under them.
         glm::vec3 Ahead{ 0.0f };
         glm::vec3 Snow{ 0.0f, 1.0f, 0.0f };
+        f32 Upright = 0.0f; // LiftBoarding::UprightOnTow
     };
 
     // Whether a lift asks for the player's eye, the most pressing last. A lift that needs nothing
@@ -67,6 +68,8 @@ namespace Kestrel::LiftVisuals
 
         // Outside it, the height at its edge.
         [[nodiscard]] f32 At(glm::vec2 local) const;
+        // What it rises a metre along x and z there, over a ski's length.
+        [[nodiscard]] glm::vec2 RiseAt(glm::vec2 local) const;
     };
 
     // One end of a built line.
@@ -84,6 +87,8 @@ namespace Kestrel::LiftVisuals
 
         // Where a stance in its frame is in the world.
         [[nodiscard]] glm::vec3 PointAt(const LiftBoarding::Stance& stance, f32 yaw) const;
+        // The normal of what is under that stance: the snow, or a level deck.
+        [[nodiscard]] glm::vec3 NormalAt(const LiftBoarding::Stance& stance, f32 yaw) const;
     };
 
     // Somebody at work on the lift, drawn with the guests.
@@ -93,6 +98,7 @@ namespace Kestrel::LiftVisuals
         glm::vec3 Position{ 0.0f }; // absolute
         f32 Yaw = 0.0f;
         f32 Share = 0.0f; // of the Attendant clip
+        glm::vec3 Snow{ 0.0f, 1.0f, 0.0f };
     };
 
     struct Line

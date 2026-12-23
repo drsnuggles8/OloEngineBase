@@ -1130,6 +1130,139 @@ namespace Kestrel::Tests
         EXPECT_GT(slides, 100u) << "control";
     }
 
+    namespace
+    {
+        // Two runs down one hillside, 40 % steep, that meet at node 2; people stop at node 3.
+        GC::ProxyWorld Hillside()
+        {
+            GC::ProxyWorld world;
+            const auto height = [](f32 x, f32 z)
+            { return 200.0f - 0.4f * z + 0.05f * x; };
+            u64 id = 7;
+            for (const auto& [from, to] : { std::pair{ glm::vec2(0.0f, 0.0f), glm::vec2(20.0f, 150.0f) }, std::pair{ glm::vec2(20.0f, 150.0f), glm::vec2(0.0f, 300.0f) } })
+            {
+                GC::Path path;
+                for (u32 i = 0; i <= 30; ++i)
+                {
+                    const glm::vec2 at = glm::mix(from, to, static_cast<f32>(i) / 30.0f);
+                    const glm::vec3 point(at.x, height(at.x, at.y), at.y);
+                    path.Along.Add(path.Points.IsEmpty() ? 0.0f : path.Along.Last() + glm::distance(path.Points.Last(), point));
+                    path.Points.Add(point);
+                    path.HalfWidth.Add(12.0f);
+                    const glm::vec2 way = glm::normalize(to - from);
+                    path.CrossGrade.Add(0.05f * way.y + 0.4f * way.x); // along the skier's +X, (way.y, -way.x)
+                }
+                path.Length = path.Along.Last();
+                path.From = id - 6;
+                path.To = id - 5;
+                path.Direction = GC::DirectionsOf({ path.Points.GetData(), static_cast<sizet>(path.Points.Num()) });
+                world.Runs.emplace(id++, std::move(path));
+            }
+            for (const auto& [node, at] : { std::pair{ u64{ 1 }, glm::vec2(0.0f, 0.0f) }, std::pair{ u64{ 2 }, glm::vec2(20.0f, 150.0f) }, std::pair{ u64{ 3 }, glm::vec2(0.0f, 300.0f) } })
+            {
+                world.Nodes.emplace(node, glm::vec3(at.x, height(at.x, at.y), at.y));
+                LiftVisuals::GroundGrid grid;
+                grid.First = { -8.0f, -8.0f };
+                grid.Across = grid.Down = 9;
+                for (i32 i = 0; i < 81; ++i)
+                    grid.Heights.Add(height(at.x - 8.0f + 2.0f * static_cast<f32>(i % 9), at.y - 8.0f + 2.0f * static_cast<f32>(i / 9)));
+                world.Snow.emplace(node, std::move(grid));
+            }
+            GC::FindWays(world);
+            world.Watching = true;
+            world.TickSeconds = 60.0;
+            return world;
+        }
+
+        // The furthest a ski's end or a boot is from that hillside.
+        f32 OffTheSnow(const GC::Proxy& proxy)
+        {
+            const auto member = GC::ToMember(proxy, 1, glm::vec3(0.0f), GC::BodyClips{}, nullptr);
+            f32 worst = 0.0f;
+            for (const f32 end : { -0.9f, 0.0f, 0.97f })
+            {
+                const glm::vec3 at(member.Transform * glm::vec4(0.0f, 0.0f, end, 1.0f));
+                worst = std::max(worst, std::abs(at.y - (200.0f - 0.4f * at.z + 0.05f * at.x)));
+            }
+            return worst;
+        }
+    } // namespace
+
+    // Whoever stands about on a slope, skis on past a junction or stops at the end of a run has
+    // both skis on the snow, whole, and does not lean out from the hill.
+    TEST(GuestCrowd, OnAHillsideEverybodysSkisLieOnTheSnow)
+    {
+        const GC::ProxyWorld world = Hillside();
+        f32 standing = 0.0f, skiing = 0.0f, leans = 0.0f;
+        for (u64 serial = 1; serial <= 60; ++serial)
+        {
+            SCOPED_TRACE(serial);
+            G::Guest guest = Skier(serial, static_cast<u16>(15 * serial), 7, 2);
+            guest.Act = G::Activity::Deciding;
+            guest.Where = 2;
+            GC::Proxy proxy;
+            ASSERT_TRUE(GC::MapGuest(guest, world, 1'000.0, 0.0f, proxy));
+            standing = std::max(standing, OffTheSnow(proxy));
+            leans = std::max(leans, std::acos(std::min(GC::BodyUp(proxy).y, 1.0f)));
+
+            // Down the first run and on into the second without a stop.
+            guest = Skier(serial, static_cast<u16>(15 * serial), 7, 2);
+            guest.WakeAt = guest.Since + 25;
+            LookAhead::Act next;
+            next.At = guest.WakeAt;
+            next.From = LookAhead::Came::Run;
+            next.After = guest;
+            next.After.Where = 8;
+            next.After.Destination = 3;
+            next.After.Since = guest.WakeAt;
+            next.After.WakeAt = guest.WakeAt + 25;
+            for (f64 now = 1'001.0; now < 1'050.0; now += 0.05)
+            {
+                const bool second = now >= 1'025.0;
+                ASSERT_TRUE(GC::MapGuest(second ? next.After : guest, world, now, 0.0f, proxy, second ? GC::Passage{ LookAhead::Came::Run, nullptr } : GC::Passage{ LookAhead::Came::Other, &next }));
+                skiing = std::max(skiing, OffTheSnow(proxy));
+            }
+        }
+        EXPECT_LT(standing, 0.02f);
+        EXPECT_LT(skiing, 0.05f);
+        EXPECT_LT(leans, 0.2f) << "nobody who waits stands square on a hillside";
+    }
+
+    // A run ends with a swing to one side, not with a turn on the spot, and in the place and the
+    // way its skier then stands.
+    TEST(GuestCrowd, NobodySpinsRoundAtTheEndOfARun)
+    {
+        const GC::ProxyWorld world = Hillside();
+        f32 fastest = 0.0f;
+        for (u64 serial = 1; serial <= 60; ++serial)
+        {
+            SCOPED_TRACE(serial);
+            G::Guest guest = Skier(serial, static_cast<u16>(15 * serial), 8, 3);
+            guest.WakeAt = guest.Since + 25;
+            const GC::Passage passage{ LookAhead::Came::Other, nullptr };
+            GC::Proxy last, proxy;
+            constexpr f64 frame = 1.0 / 60.0;
+            ASSERT_TRUE(GC::MapGuest(guest, world, 1'015.0, 0.0f, last, passage));
+            for (f64 now = 1'015.0 + frame; now < 1'025.0; now += frame)
+            {
+                ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy, passage));
+                const glm::vec3 way = proxy.Position - last.Position;
+                fastest = std::max(fastest, std::abs(std::remainder(proxy.Yaw - last.Yaw, 6.2831853f)) / static_cast<f32>(frame));
+                if (glm::length(way) > 0.5f * static_cast<f32>(frame))
+                    ASSERT_LT(std::abs(std::remainder(std::atan2(way.x, way.z) - proxy.Yaw, 6.2831853f)), 1.75f) << "never backwards, " << 1'025.0 - now << " s before the end";
+                last = proxy;
+            }
+            guest.Act = G::Activity::Deciding;
+            guest.Where = 3;
+            guest.Since = 1'025;
+            guest.WakeAt = 1'100;
+            ASSERT_TRUE(GC::MapGuest(guest, world, 1'025.0, 0.0f, proxy));
+            EXPECT_LT(glm::distance(proxy.Position, last.Position), 0.1f);
+            EXPECT_LT(std::abs(std::remainder(proxy.Yaw - last.Yaw, 6.2831853f)), 0.05f) << "it stands as it stopped";
+        }
+        EXPECT_LT(fastest, 2.2f) << "radians a second";
+    }
+
     // In an outer lane a corner of the run is metres away: it is skied round, not jumped.
     TEST(GuestCrowd, NobodyJumpsAtACornerOfARun)
     {

@@ -54,8 +54,9 @@ namespace Kestrel::GuestCrowd
     // What a guest looks like this frame. Position is absolute world metres
     // (the caller rebases it); Yaw turns the model's +Z towards the direction of
     // travel, seen from above. Seconds drives a looping clip; Hold, when set, is the fixed phase
-    // (0..1) of a pose the skier stays in. Ground is the snow's normal under a
-    // skier: the skis lie on the slope and the body stands on them.
+    // (0..1) of a pose the skier stays in. Ground is the normal of the snow the skis lie
+    // on. Upright, 0 to 1, is how little the body leans with it: a skier under way stands square
+    // on the slope, somebody waiting on it stands nearly straight up.
     struct Proxy
     {
         glm::vec3 Position{ 0.0f };
@@ -66,7 +67,11 @@ namespace Kestrel::GuestCrowd
         u8 Body = 0;
         f32 Roll = 0.0f;
         glm::vec3 Ground{ 0.0f, 1.0f, 0.0f };
+        f32 Upright = 0.0f;
     };
+
+    // Which way the body of that member stands up: hands and hips are along it.
+    [[nodiscard]] glm::vec3 BodyUp(const Proxy& proxy);
 
     // ── The read-only presentation world ────────────────────────────────────
 
@@ -140,8 +145,10 @@ namespace Kestrel::GuestCrowd
         i32 Year = 0;                                 // the calendar's: which sets have begun
         std::unordered_map<u64, Path> Runs;
         std::unordered_map<u64, Line> Lifts;
-        std::unordered_map<u64, glm::vec3> Nodes;     // node positions, metres, with their heights
-        std::unordered_map<u64, Surroundings> Places; // of the nodes that are stations
+        std::unordered_map<u64, glm::vec3> Nodes;              // node positions, metres, with their heights
+        std::unordered_map<u64, LiftVisuals::GroundGrid> Snow; // the ground round each node, from it; none without a terrain
+        std::unordered_map<u64, glm::vec2> Ways;               // which way (x, z) people come to a node on skis, or else leave it (FindWays)
+        std::unordered_map<u64, Surroundings> Places;          // of the nodes that are stations
         // The clock's tick. What a guest decides inside one is known, and shown,
         // from its end. 0: shown from the second it happens (fixtures).
         f64 TickSeconds = 0.0;
@@ -163,6 +170,9 @@ namespace Kestrel::GuestCrowd
     // shared a carrier, so they get one each; which side was whose is not recorded. Reads
     // the world's lifts, runs and drawn lines.
     void RecallSeats(const KestrelGuestsComponent& guests, u64 now, ProxyWorld& world);
+
+    // ProxyWorld::Ways of the world's runs.
+    void FindWays(ProxyWorld& world);
 
     // Rebuilds what changed. Reads only.
     void Refresh(const OloEngine::Scene& scene, ProxyWorld& world);

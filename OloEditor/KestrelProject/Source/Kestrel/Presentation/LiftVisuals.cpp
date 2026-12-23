@@ -977,8 +977,10 @@ namespace Kestrel::LiftVisuals
                 { return 0.5f * (height(at + kHalfSki) - height(at - kHalfSki)); };
                 const f32 below = slope(0.0f);
                 const f32 up = glm::dot(root - line.Stations[0].Origin, way) - line.Bottom.Mark.z - line.Bottom.TakeReach();
-                pose.Snow = LiftBoarding::TowedOver(slope(hold * below / std::sqrt(1.0f + below * below)), way, up, line.Top.Release - pose.FromTop);
-                const f32 ahead = -glm::dot(pose.Snow, way) * hold;
+                const f32 rise = slope(hold * below / std::sqrt(1.0f + below * below));
+                pose.Snow = glm::normalize(glm::vec3(-way.x * rise, 1.0f, -way.z * rise));
+                pose.Upright = LiftBoarding::UprightOnTow(up, line.Top.Release - pose.FromTop);
+                const f32 ahead = std::sin(LiftBoarding::LeanOf(rise, pose.Upright)) * hold;
                 pose.Ahead = way * ahead + glm::vec3(0.0f, height(ahead) - pose.Transform[3].y, 0.0f);
             }
             // Off one lift and on the next inside a tick (#2191): the later ride is the one it is on.
@@ -1288,7 +1290,9 @@ namespace Kestrel::LiftVisuals
             }
             Attendant attendant;
             attendant.Lift = lift.Id;
-            attendant.Position = line.Stations[0].PointAt({ line.Bottom.Attendant, line.Bottom.AttendantFloor, 0.0f }, line.Yaw);
+            const LiftBoarding::Stance stance{ line.Bottom.Attendant, line.Bottom.AttendantFloor, 0.0f };
+            attendant.Position = line.Stations[0].PointAt(stance, line.Yaw);
+            attendant.Snow = line.Stations[0].NormalAt(stance, line.Yaw);
             attendant.Yaw = line.Yaw + line.Bottom.AttendantYaw;
             attendant.Share = LiftBoarding::AttendantShare(line.Bottom, line.LastBoarded, until, line.RiderTime);
             world.Attendants.Add(attendant);
@@ -1305,6 +1309,20 @@ namespace Kestrel::LiftVisuals
         const glm::vec2 f = glm::clamp(cell - glm::vec2(static_cast<f32>(x), static_cast<f32>(z)), 0.0f, 1.0f);
         const f32* row = Heights.GetData() + z * Across + x;
         return glm::mix(glm::mix(row[0], row[1], f.x), glm::mix(row[Across], row[Across + 1], f.x), f.y);
+    }
+
+    glm::vec2 GroundGrid::RiseAt(glm::vec2 local) const
+    {
+        constexpr f32 reach = 1.0f;
+        return { (At(local + glm::vec2(reach, 0.0f)) - At(local - glm::vec2(reach, 0.0f))) / (2.0f * reach),
+                 (At(local + glm::vec2(0.0f, reach)) - At(local - glm::vec2(0.0f, reach))) / (2.0f * reach) };
+    }
+
+    glm::vec3 Station::NormalAt(const LiftBoarding::Stance& stance, f32 yaw) const
+    {
+        const f32 c = std::cos(yaw), s = std::sin(yaw);
+        const glm::vec2 rise = Ground.RiseAt({ stance.At.x, stance.At.z }) * (1.0f - stance.Floor);
+        return glm::normalize(glm::vec3(-(rise.x * c + rise.y * s), 1.0f, -(rise.y * c - rise.x * s)));
     }
 
     glm::vec3 Station::PointAt(const LiftBoarding::Stance& stance, f32 yaw) const
