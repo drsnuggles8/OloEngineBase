@@ -2,6 +2,7 @@
 
 #include "Kestrel/Patrol/KestrelPatrol.h"
 
+#include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
@@ -196,12 +197,16 @@ namespace Kestrel::Patrol
             if (!patrol)
                 return;
             auto& views = scene.GetGameState().Views;
-            const u64 networkRevision = PisteNetwork::RevisionOf(scene);
-            if (patrol->PublishedRevision == patrol->Revision && patrol->PublishedNetwork == networkRevision && views.GetVersion(kView) != 0)
+            const auto* site = Construction::Find(scene);
+            const std::array<u64, 2> world{ PisteNetwork::RevisionOf(scene), site ? site->Revision : 0 };
+            if (patrol->PublishedRevision == patrol->Revision && patrol->PublishedWorld == world && views.GetVersion(kView) != 0)
                 return;
-            // A loaded game, or a piste built at night, has no plan until the patrol's next tick:
-            // the crew it hires is shown, and stepped from by the player's keys, before that.
+            // A loaded game, or a piste built or opened at night, has no plan until the patrol's next
+            // tick: the crew it hires is shown, and stepped from by the player's keys, before that,
+            // and how soon the crew on duty is at each run.
             (void)RefreshPlan(scene, patrol->Ways, Clock::Now(scene));
+            if (const u32 hired = CrewFor(*patrol); !patrol->Crew.IsEmpty() && patrol->Ways.PostedCrew != hired)
+                PlacePosts(scene, patrol->Ways, hired);
             // The patrol notes a new run when its shift begins. The player can give its orders
             // before that, so every ski run of the network has a row.
             const auto* network = PisteNetwork::Find(scene);
@@ -325,7 +330,7 @@ namespace Kestrel::Patrol
             row.Column<u32>("AverageResponseYesterday")[0] = patrol->Yesterday.AverageSeconds();
             row.Column<u32>("WorstResponseYesterday")[0] = patrol->Yesterday.WorstSeconds;
             patrol->PublishedRevision = patrol->Revision;
-            patrol->PublishedNetwork = networkRevision;
+            patrol->PublishedWorld = world;
         }
 
         void DigestDay(CanonicalHasher& hasher, const ResponseDay& day)

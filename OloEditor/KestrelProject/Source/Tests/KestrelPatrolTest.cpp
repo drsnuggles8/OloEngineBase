@@ -651,6 +651,10 @@ namespace Kestrel::Tests
         EXPECT_EQ(views.GetColumn<u64>(P::kRunsView, "Object")[row], trail);
         const u32 hired = views.GetColumn<u32>(P::kView, "Hired")[0];
         EXPECT_GT(hired, 0u) << "and the crew that will come for it is known";
+        Apply(*m_Scene, C::kSetClosures, C::ClosuresCommand{ trail, 1, 0 });
+        EXPECT_LT(views.GetColumn<u32>(P::kView, "Hired")[0], hired) << "also when it is shut again at night";
+        Apply(*m_Scene, C::kSetClosures, C::ClosuresCommand{ trail, 0, 0 });
+        EXPECT_EQ(views.GetColumn<u32>(P::kView, "Hired")[0], hired);
         {
             // Also in the saved game, loaded and still paused.
             const auto save = SaveGameSerializer::CaptureSceneState(*m_Scene);
@@ -802,6 +806,16 @@ namespace Kestrel::Tests
         restored->SetRenderingEnabled(false);
         ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, save));
         EXPECT_EQ(StateDigest::Compute(*restored), before);
+        // Loaded and still paused, it says how soon help is where, as the game that was saved did.
+        for (auto scene : { m_Scene, restored })
+            scene->OnUpdateRuntime(Timestep{ 0.0f });
+        const auto covers = [](Scene& scene)
+        {
+            const auto column = scene.GetGameState().Views.GetColumn<u32>(P::kRunsView, "CoverSeconds");
+            return std::vector<u32>(column.begin(), column.end());
+        };
+        EXPECT_EQ(covers(*restored), covers(*m_Scene));
+        EXPECT_EQ(std::ranges::count(covers(*restored), 0u), 0);
         for (auto scene : { m_Scene, restored })
             RunUntil(*scene, At(12));
         EXPECT_EQ(StateDigest::Compute(*restored), StateDigest::Compute(*m_Scene));
