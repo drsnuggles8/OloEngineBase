@@ -35,7 +35,7 @@ word, the active speed is underlined and named, and every overlay class has a pa
 ## Main menu, settings and pause menu
 
 The front end around the game is the module's app shell in `Source/Kestrel/Playtest/` (#1759): the
-main menu with its Credits and Load pages (`PlaytestShell`), the Settings screen (`SettingsScreen`)
+main menu with its New game, Load and Credits pages (`PlaytestShell`), the Settings screen (`SettingsScreen`)
 and the pause menu (`MenuFlow`). They are drawn in the game's styled UI, not ImGui: `StyledMenu`
 (`Menu::Ui`) is an immediate-mode kit of the same rounded, bordered, shadowed cards and controls as
 `KestrelChrome` ([ui-shapes.md](ui-shapes.md)), in the active theme's colours and fonts. The shell
@@ -46,8 +46,9 @@ digest. While a screen with controls is up the shell holds a `ScopedGameplayInpu
 game under it sees no click, key or wheel, and the screens read the mouse as events
 (`GameAppShellHooks::MouseEvent`): a click between two frames still counts. Up, Down and Tab move a
 focus ring over the controls, Enter or Space activates the focused one, and Left and Right step a
-stepper, a switch, the volume slider or the tabs. Controls grow with the player's UI text scale; a
-screen taller than the window is drawn smaller to fit.
+stepper, a switch, the volume slider or the tabs. A gamepad presses the same keys (`MenuGamepad`: the
+D-pad or left stick, A and B), so a screen that works with the keyboard works with it. Controls grow
+with the player's UI text scale; a screen taller than the window is drawn smaller to fit.
 
 The menus' theme tokens (`MenuTheme`) mirror `KestrelThemePresets` token for token;
 `KestrelMenuThemeScript.EveryMenuTokenIsKestrelThemePresetsValue` reads the C# presets and fails on any
@@ -64,6 +65,23 @@ and names the keys that have no control, such as the camera's.
 costs one string. The choice is `UserSettings` `Interface.FrameRate`. Until the player makes one the build
 decides: shown in a playtest build, hidden in a release (`-DKESTREL_PLAYTEST_BUILD=OFF`). A benchmark never
 shows it. `HudLayout.CornerBand` keeps its corner free, whether or not it is on.
+
+**The main menu** (#2208, the owner's choice of 2026-12-23) stands on an evening over the valley: `MenuBackdrop`
+draws `Assets/Menu/Evening.jpg` over the whole screen, lets it drift, runs the painted lift and lets snow fall,
+all as a function of the time shown. It is a picture and not the valley itself, because opening
+`KestrelStart.olo` keeps the game thread busy for seconds, and the menu must answer at once. The main, New game
+and Load pages have a style of their own, `Menu::FrontTheme`: light letters in Jost, no card, large text entries
+(`Ui::BeginColumn`, `Entry`, `PictureEntry`), whatever theme the player chose. Settings and Credits stand on the
+same evening in the player's theme, because the pause menu shows the same Settings. While the game loads,
+`OloRuntime` shows the shell's `GameLoadingStyle::Picture`, the poster in `Assets/Menu/Poster.jpg`, with the
+progress in the band under it, and the plain panel until the renderer is up or when the file is missing.
+How the pictures are licensed: `Assets/Menu/NOTICE.txt`.
+
+**New game is one page** (`PlaytestShell::DrawNewGame`, #2208): one row for each choice, kept in
+`NewGameSettings`. There is no second kind of game. A new choice (winters, region, difficulty) is one
+more row and one more field; a start that only a check needs is a command-line argument, as
+`--playtest-cp1` is, never an entry in the menu. `KestrelPlayerText` fails when a text of the game, its
+content or the package guide says "sandbox" or "lab".
 What each screen offers and where settings are kept:
 [shipping.md](../ops/shipping.md#kestrel-playtest-candidate).
 

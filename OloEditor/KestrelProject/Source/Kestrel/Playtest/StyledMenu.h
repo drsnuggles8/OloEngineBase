@@ -114,12 +114,27 @@ namespace Kestrel::Menu
         // its content as the previous frame measured it, at most the screen's; `fillHeight` uses
         // the screen's height. `dim` darkens the scene behind it (the pause menu).
         void BeginWindow(std::string_view id, f32 width, bool fillHeight = false, bool dim = false);
+        // A window without a card, for the main menu (#2208): its content stands on the picture behind
+        // it. `at` is its upper left corner in units from the screen's; a negative y puts its lower edge
+        // that far above the screen's instead. EndWindow ends it.
+        void BeginColumn(std::string_view id, glm::vec2 at, f32 width);
         void EndWindow();
+
+        // Behind every window, before the first of a frame: a picture, and a plain shape with round
+        // corners, both in framebuffer pixels. They take no input.
+        void Picture(const OloEngine::Ref<OloEngine::Texture2D>& picture, glm::vec2 min, glm::vec2 size);
+        void Shape(glm::vec2 min, glm::vec2 size, const glm::vec4& color, f32 radius);
+        [[nodiscard]] glm::vec2 Screen() const
+        {
+            return m_Screen;
+        }
 
         // Text, wrapped at the content width. Title uses the display font; `factor` scales it.
         void Title(std::string_view text, f32 factor = 1.0f);
         void Text(std::string_view text, Ink ink = Ink::Normal);
         void Note(std::string_view text);
+        // The smallest print, for what only a tester looks up (the build).
+        void Fine(std::string_view text);
         // A warning in the theme's caution colours that does not rely on colour alone: it starts
         // with "Note:" (U-21), added when the text does not already.
         void Warning(std::string_view text);
@@ -134,6 +149,17 @@ namespace Kestrel::Menu
         void Caps(std::string_view text);
         void Separator();
         void Spacing(f32 units = 0.0f);
+
+        // The main menu's large widgets (#2208), sized in mockup pixels at 1920 x 1080. A line in the
+        // display font; `tracking` spaces its letters, in ems.
+        void Headline(std::string_view text, f32 size, f32 tracking = 0.0f);
+        // A button that is only its word: the focused or pointed one turns to the accent, moves a little
+        // and gets a lamp in front, so it is not told by colour alone (U-21). True when clicked.
+        bool Entry(std::string_view label, f32 size = 42.0f);
+        // An entry with a picture before it and lines under it. `caption` stands between the two,
+        // in the display font; without a picture the text moves to its place.
+        bool PictureEntry(std::string_view label, std::string_view caption, std::span<const std::string> lines,
+                          const OloEngine::Ref<OloEngine::Texture2D>& picture, glm::vec2 pictureSize);
 
         // A full-width button (or the next cell of a row). True on the frame it is clicked.
         // `primary` uses the active fill: the screen's main action.
@@ -191,6 +217,7 @@ namespace Kestrel::Menu
             {
                 Panel,
                 Text,
+                Picture,
                 PushClip,
                 PopClip,
             };
@@ -198,6 +225,7 @@ namespace Kestrel::Menu
             Rect Area;
             OloEngine::UIPanelComponent Panel;
             OloEngine::UITextComponent Label;
+            OloEngine::Ref<OloEngine::Texture2D> Image;
             // A control's one-line label shrinks to its cell (with an ellipsis) rather than spill.
             bool Fit = false;
             // The window's scale when it was recorded (a window can be drawn smaller to fit).
@@ -246,6 +274,8 @@ namespace Kestrel::Menu
             Rect Content;
             f32 CursorY = 0.0f;
             u32 Panel = 0;
+            // BeginColumn: no card around it.
+            bool Bare = false;
         };
 
         struct ScrollFrame
@@ -282,6 +312,8 @@ namespace Kestrel::Menu
         void Advance(f32 heightPixels);
 
         void AddPanel(const Rect& area, const OloEngine::UIPanelComponent& panel);
+        // The small light in front of the entry the player is on; `before` is where the entry starts.
+        void Lamp(glm::vec2 before);
         void AddText(const Rect& area, std::string_view text, Font font, f32 sizeUnits, const glm::vec4& color,
                      OloEngine::UITextAlignment alignment, f32 tracking = 0.0f, bool fit = false);
         // The focus ring on a focused control's panel.

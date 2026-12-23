@@ -1,7 +1,12 @@
-Lettering of KESTREL's UI themes that is under the SIL Open Font License 1.1.
+Lettering of KESTREL's main menu and UI themes that is under the SIL Open Font License 1.1.
 
 The font files ship with the engine's other fonts, each folder with its licence text (OFL.txt).
 Tools/ArtPipeline/build_fonts.py makes the ones marked "cut"; the others are unmodified:
+
+  Jost (Medium, Bold), cut: two instances of the variable font
+    OloEditor/assets/fonts/jost/
+    Copyright 2020 The Jost Project Authors (https://github.com/indestructible-type)
+    Used by: the main menu and the loading picture
 
   Barlow Semi Condensed (Medium, SemiBold, Bold)
     OloEditor/assets/fonts/barlow-semi-condensed/

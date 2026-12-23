@@ -15,8 +15,14 @@
 set(_kestrel_windows_sources)
 if(WIN32)
     list(APPEND _kestrel_windows_sources
+        Kestrel/Playtest/MenuBackdrop.cpp
+        Kestrel/Playtest/MenuBackdrop.h
+        Kestrel/Playtest/MenuFiles.cpp
+        Kestrel/Playtest/MenuFiles.h
         Kestrel/Playtest/MenuFlow.cpp
         Kestrel/Playtest/MenuFlow.h
+        Kestrel/Playtest/MenuGamepad.cpp
+        Kestrel/Playtest/MenuGamepad.h
         Kestrel/Playtest/PlaytestFeedback.cpp
         Kestrel/Playtest/PlaytestFeedback.h
         Kestrel/Playtest/PlaytestShell.cpp
@@ -148,6 +154,8 @@ olo_add_game_module(Kestrel
         Tests/KestrelStressTest.cpp
         Tests/KestrelNamedSaveTest.cpp
         Tests/KestrelResortSavesTest.cpp
+        Tests/KestrelPlayerTextTest.cpp
+        Tests/KestrelMenuBackdropTest.cpp
         Tests/GuestCrowdCostTest.cpp
         Tests/GuestCrowdTest.cpp
         Tests/KestrelGuestFlowTest.cpp

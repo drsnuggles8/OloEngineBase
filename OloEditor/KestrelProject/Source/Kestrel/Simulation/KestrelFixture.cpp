@@ -461,7 +461,7 @@ namespace Kestrel
             request.Target = target;
             (void)Clock::Advance(clock.State, calendar, request, &listeners);
             if (clock.State.Now != target)
-                throw std::runtime_error("The guest lab failed to reach its requested starting instant.");
+                throw std::runtime_error("The guest fixture failed to reach its requested starting instant.");
         }
 
         // Prepare the identical busy instant outside the measured interval.

@@ -25,6 +25,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -55,7 +56,7 @@ namespace Kestrel::Tests
                 m_Scene->SetRenderingEnabled(false);
                 m_Scene->CreateEntity("Marker");
                 m_Scene->OnRuntimeStart();
-                m_Resort.StartNew(ResortSaves::Kind::Sandbox);
+                m_Resort.StartNew();
                 m_Menu.UseResort(m_Resort, m_Notice);
             }
 
@@ -148,6 +149,15 @@ namespace Kestrel::Tests
                 return SaveGameManager::EnumerateSaves();
             }
 
+            // How many saves the Load page lists, whatever resort they are under.
+            [[nodiscard]] static sizet Listed(const PlaytestShell& shell)
+            {
+                sizet count = 0;
+                for (const auto& resort : shell.Resorts())
+                    count += resort.Saves.size();
+                return count;
+            }
+
             Ref<Scene> m_Scene;
             MenuFlow m_Menu;
             SettingsScreen m_Settings;
@@ -173,19 +183,19 @@ namespace Kestrel::Tests
 
         const auto saves = Saves();
         ASSERT_EQ(saves.size(), 1u);
-        EXPECT_EQ(saves[0].Metadata.DisplayName, "Before the new lift");
+        EXPECT_EQ(ResortSaves::CaptionOf(saves[0]).Name, "Before the new lift");
         EXPECT_EQ(saves[0].Metadata.SlotType, SaveSlotType::Manual);
-        EXPECT_EQ(saves[0].FilePath.stem().string(), "save_sandbox-1_1") << "the name must not reach the file name";
+        EXPECT_EQ(saves[0].FilePath.stem().string(), "save_resort-1_1") << "the name must not reach the file name";
         SetMarker(1.0f);
-        EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_1"), 7.0f);
+        EXPECT_FLOAT_EQ(LoadedMarker("save_resort-1_1"), 7.0f);
 
         const auto row = ResortSaves::Describe(saves[0]);
         EXPECT_EQ(row.Label, "Before the new lift");
         EXPECT_TRUE(row.Detail.starts_with("Named save, ")) << row.Detail;
-        EXPECT_EQ(ResortSaves::ResortName("save_sandbox-1_1"), "Sandbox 1");
+        EXPECT_EQ(ResortSaves::CaptionOf(saves[0]).Resort, "Resort 1");
         ResortSaves::CurrentResort continued;
-        continued.Continue("save_sandbox-1_1");
-        EXPECT_EQ(continued.Id(), "sandbox-1") << "the game continued from it stays in its resort";
+        continued.Continue("save_resort-1_1");
+        EXPECT_EQ(continued.Id(), "resort-1") << "the game continued from it stays in its resort";
     }
 
     TEST_F(KestrelNamedSave, TheOfferedNameIsTheResortAndEnterTakesIt)
@@ -195,7 +205,183 @@ namespace Kestrel::Tests
         WaitForTheSave();
         const auto saves = Saves();
         ASSERT_EQ(saves.size(), 1u);
-        EXPECT_EQ(saves[0].Metadata.DisplayName, "Sandbox 1");
+        EXPECT_EQ(ResortSaves::CaptionOf(saves[0]).Name, "Resort 1");
+    }
+
+    // The New game page (#2208), driven by keys: what it hands the shell is the resort the game
+    // that starts saves under.
+    class KestrelNewGame : public KestrelNamedSave
+    {
+      protected:
+        void DrawShell()
+        {
+            Draw([&]
+                 { m_Chosen = std::max(m_Chosen, m_Shell.Draw(m_Ui)); });
+        }
+        void PressShell(const KeyCode key)
+        {
+            EXPECT_TRUE(m_Ui.OnKey(key));
+            DrawShell();
+            DrawShell();
+        }
+        // From the main page of a launcher without saves: New game is its first entry.
+        void OpenNewGame()
+        {
+            DrawShell();
+            PressShell(Key::Down);
+            PressShell(Key::Enter);
+            ASSERT_EQ(m_Chosen, PlaytestShell::Choice::None) << "New game started without its page";
+        }
+        void TypeName(const std::string_view name)
+        {
+            for (const char letter : name)
+                ASSERT_TRUE(m_Ui.OnCharacter(static_cast<u32>(letter)));
+            DrawShell();
+        }
+        PlaytestShell m_Shell;
+        PlaytestShell::Choice m_Chosen = PlaytestShell::Choice::None;
+    };
+
+    TEST_F(KestrelNewGame, TheTypedNameIsTheResortOfItsSaves)
+    {
+        ASSERT_NO_FATAL_FAILURE(OpenNewGame());
+        ASSERT_NO_FATAL_FAILURE(TypeName(" Falken:alm "));
+        PressShell(Key::Enter);
+        EXPECT_EQ(m_Chosen, PlaytestShell::Choice::NewGame);
+        m_Resort.StartNew(m_Shell.TakeNewGame().ResortName);
+        m_Resort.AddPlayed(125.0);
+        ResortSaves::QuickSave(*m_Scene, m_Resort, m_Notice);
+        WaitForTheSave();
+        EXPECT_EQ(m_Notice.Text(), "Saved Falkenalm.");
+        EXPECT_TRUE(m_Shell.TakeNewGame().ResortName.empty()) << "the next game would get this name too";
+
+        // The menus say it, and the game continued from the save keeps the name and counts on.
+        m_Shell.ShowSaves();
+        ASSERT_EQ(m_Shell.Resorts().size(), 1u);
+        EXPECT_EQ(m_Shell.Resorts()[0].Id, "resort-1");
+        EXPECT_EQ(m_Shell.Resorts()[0].Name, "Falkenalm");
+        EXPECT_FLOAT_EQ(m_Shell.Resorts()[0].PlayedSeconds, 125.0f);
+        ResortSaves::CurrentResort continued;
+        continued.Continue("quicksave_resort-1_0");
+        EXPECT_EQ(continued.Name(), "Falkenalm");
+        continued.AddPlayed(60.0);
+        EXPECT_FLOAT_EQ(continued.PlayedSeconds(), 185.0f);
+        const std::string slot = continued.NewNamedSlot(); // Before WhenEnded, which settles its reservation.
+        (void)SaveGameManager::Save(*m_Scene, slot, continued.NamedSaveText(*m_Scene, "Opening day"), {},
+                                    continued.WhenEnded(m_Notice.Begin("Opening day")), continued.PlayedSeconds());
+        WaitForTheSave();
+        m_Shell.SavesChanged();
+        ASSERT_EQ(m_Shell.Resorts().size(), 1u) << "a named save of the resort is listed under another one";
+        EXPECT_EQ(Listed(m_Shell), 2u);
+        EXPECT_TRUE(continued.FindNamed("Opening day"));
+    }
+
+    TEST_F(KestrelNewGame, TheOfferedNameFollowsTheNumberTheResortGets)
+    {
+        ASSERT_NO_FATAL_FAILURE(OpenNewGame());
+        PressShell(Key::Enter); // The field has the focus, with the offered name in it.
+        EXPECT_EQ(m_Chosen, PlaytestShell::Choice::NewGame);
+        m_Resort.StartNew(m_Shell.TakeNewGame().ResortName);
+        EXPECT_EQ(m_Resort.Name(), "Resort 1");
+        // Another game saves first and takes the offered number.
+        ResortSaves::CurrentResort other;
+        other.StartNew();
+        ResortSaves::QuickSave(*m_Scene, other, m_Notice);
+        WaitForTheSave();
+        ResortSaves::QuickSave(*m_Scene, m_Resort, m_Notice);
+        WaitForTheSave();
+        EXPECT_EQ(m_Notice.Text(), "Saved Resort 2.");
+        m_Shell.ShowSaves();
+        ASSERT_EQ(m_Shell.Resorts().size(), 2u);
+        EXPECT_NE(m_Shell.Resorts()[0].Name, m_Shell.Resorts()[1].Name);
+    }
+
+    TEST_F(KestrelNewGame, AnEmptyNameTakesTheOfferedOneAndEscLeavesThePage)
+    {
+        ASSERT_NO_FATAL_FAILURE(OpenNewGame());
+        EXPECT_TRUE(m_Shell.OnEscape());
+        DrawShell();
+        EXPECT_FALSE(m_Shell.OnEscape()) << "Esc on the main page belongs to nobody";
+        Draw([] {}); // Leave the page, so the focus starts over.
+        ASSERT_NO_FATAL_FAILURE(OpenNewGame());
+        ASSERT_NO_FATAL_FAILURE(TypeName("   "));
+        PressShell(Key::Enter);
+        EXPECT_EQ(m_Chosen, PlaytestShell::Choice::NewGame);
+        EXPECT_TRUE(m_Shell.TakeNewGame().ResortName.empty());
+    }
+
+    TEST_F(KestrelNewGame, ContinueIsTheFirstEntryOnceThereIsASave)
+    {
+        ResortSaves::QuickSave(*m_Scene, m_Resort, m_Notice);
+        WaitForTheSave();
+        m_Shell.RefreshSaves();
+        DrawShell();
+        PressShell(Key::Down);
+        PressShell(Key::Enter);
+        EXPECT_EQ(m_Chosen, PlaytestShell::Choice::Continue);
+        EXPECT_EQ(m_Shell.SaveSlot(), "quicksave_resort-1_0");
+    }
+
+    TEST_F(KestrelNewGame, EscGoesBackOnePageAtATime)
+    {
+        ResortSaves::QuickSave(*m_Scene, m_Resort, m_Notice);
+        WaitForTheSave();
+        m_Shell.ShowSaves();
+        EXPECT_TRUE(m_Shell.IsOnFrontPage());
+        m_Shell.OpenResort("resort-1");
+        DrawShell();
+        PressShell(Key::Down);
+        PressShell(Key::Enter); // The newest save is the first control of the resort's page.
+        EXPECT_EQ(m_Chosen, PlaytestShell::Choice::Continue);
+        EXPECT_TRUE(m_Shell.OnEscape()) << "from the resort to the list";
+        EXPECT_TRUE(m_Shell.OnEscape()) << "from the list to the main page";
+        EXPECT_FALSE(m_Shell.OnEscape());
+        m_Shell.ShowCredits();
+        EXPECT_FALSE(m_Shell.IsOnFrontPage()) << "Credits and Settings keep the player's theme";
+    }
+
+    TEST_F(KestrelNewGame, AGameThatCouldNotStartSaysSoOnTheMainPage)
+    {
+        ASSERT_NO_FATAL_FAILURE(OpenNewGame());
+        m_Shell.ShowLoadError(/*continued=*/false);
+        EXPECT_FALSE(m_Shell.OnEscape()) << "the New game page still hides the reason";
+    }
+
+    TEST_F(KestrelNamedSave, AResortFromBeforeTheOneNewGameLoadsAndKeepsItsFiles)
+    {
+        // Saves as #2163 wrote them: IDs by the kind of game, and its name in the text.
+        SetMarker(3.0f);
+        const auto write = [&](const std::string& slot, const std::string& name)
+        {
+            (void)SaveGameManager::Save(*m_Scene, slot, name, {}, m_Notice.Begin(name));
+            WaitForTheSave();
+        };
+        write("save_sandbox-4_1", "Sandbox 4, 3 January 1950, 09:20");
+        write("save_lab-5_1", "Before the Zürich lift");
+        PlaytestShell shell;
+        shell.ShowSaves();
+        ASSERT_EQ(shell.Resorts().size(), 2u);
+        EXPECT_EQ(shell.Resorts()[0].Name, "Resort 5");
+        EXPECT_EQ(shell.Resorts()[1].Name, "Resort 4");
+        EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-4_1"), 3.0f);
+        EXPECT_FLOAT_EQ(LoadedMarker("save_lab-5_1"), 3.0f);
+
+        // What the page shows is the name the player can use again.
+        m_Resort.Continue("save_sandbox-4_1");
+        EXPECT_EQ(m_Resort.Name(), "Resort 4");
+        ASSERT_TRUE(m_Resort.FindNamed("3 January 1950, 09:20"));
+        EXPECT_FALSE(m_Resort.FindNamed("Sandbox 4, 3 January 1950, 09:20"));
+        EXPECT_EQ(m_Resort.NewNamedSlot(), "save_sandbox-4_2") << "the resort keeps its files";
+        ResortSaves::QuickSave(*m_Scene, m_Resort, m_Notice);
+        WaitForTheSave();
+        EXPECT_EQ(m_Notice.Text(), "Saved Resort 4.");
+        shell.SavesChanged();
+        EXPECT_EQ(shell.Resorts().size(), 2u) << "the old and the new saves of one resort stay together";
+        EXPECT_EQ(Listed(shell), 3u);
+        // A new game's number comes after theirs.
+        ResortSaves::CurrentResort next;
+        next.StartNew();
+        EXPECT_EQ(next.Id(), "resort-6");
     }
 
     TEST_F(KestrelNamedSave, AUsedNameIsReplacedOnlyAfterAYes)
@@ -215,17 +401,17 @@ namespace Kestrel::Tests
         Type("  Opening day ");
         Press(Key::Enter);
         EXPECT_FALSE(m_Notice.Saving());
-        EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_1"), 1.0f) << "replaced before the answer";
+        EXPECT_FLOAT_EQ(LoadedMarker("save_resort-1_1"), 1.0f) << "replaced before the answer";
 
         // The first answer keeps it, and so does Esc.
         Press(Key::Down);
         Press(Key::Enter);
-        EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_1"), 1.0f);
+        EXPECT_FLOAT_EQ(LoadedMarker("save_resort-1_1"), 1.0f);
         Press(Key::Enter);
         (void)m_Menu.KeyPressed(Key::Escape, *m_Scene, true, m_Settings);
         Frame();
         EXPECT_TRUE(m_Menu.IsPaused()) << "Esc on the question goes one page back, not to the game";
-        EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_1"), 1.0f);
+        EXPECT_FLOAT_EQ(LoadedMarker("save_resort-1_1"), 1.0f);
 
         // The second answer replaces that save and only that one.
         Frame();
@@ -235,10 +421,10 @@ namespace Kestrel::Tests
         Press(Key::Enter);
         WaitForTheSave();
         ASSERT_EQ(Saves().size(), 1u) << "the replaced save kept its slot";
-        EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_1"), 2.0f);
+        EXPECT_FLOAT_EQ(LoadedMarker("save_resort-1_1"), 2.0f);
 
         // The same name in another resort is another save.
-        m_Resort.StartNew(ResortSaves::Kind::Lab);
+        m_Resort.StartNew();
         EXPECT_FALSE(m_Resort.FindNamed("Opening day"));
     }
 
@@ -255,7 +441,7 @@ namespace Kestrel::Tests
             WaitForTheSave();
         }
         EXPECT_EQ(Saves().size(), 4u) << "three quick saves and the named one";
-        EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_1"), 3.0f);
+        EXPECT_FLOAT_EQ(LoadedMarker("save_resort-1_1"), 3.0f);
     }
 
     TEST_F(KestrelNamedSave, OddNamesAreKeptAsTextAndNeverReachTheDisk)
@@ -276,7 +462,7 @@ namespace Kestrel::Tests
             EXPECT_FALSE(m_Notice.Failed()) << names[i];
             const auto saved = m_Resort.FindNamed(names[i]);
             ASSERT_TRUE(saved) << names[i];
-            EXPECT_EQ(saved->FilePath, SaveGameManager::GetSaveFilePath("save_sandbox-1_" + std::to_string(i + 1)));
+            EXPECT_EQ(saved->FilePath, SaveGameManager::GetSaveFilePath("save_resort-1_" + std::to_string(i + 1)));
         }
         EXPECT_EQ(Saves().size(), names.size());
     }
@@ -302,7 +488,7 @@ namespace Kestrel::Tests
         Press(Key::Enter);
         WaitForTheSave();
         ASSERT_EQ(Saves().size(), 1u);
-        EXPECT_EQ(Saves()[0].Metadata.DisplayName, std::string(ResortSaves::kMaxNameCharacters - 1, 'y'));
+        EXPECT_EQ(ResortSaves::CaptionOf(Saves()[0]).Name, std::string(ResortSaves::kMaxNameCharacters - 1, 'y'));
     }
 
     TEST_F(KestrelNamedSave, AFolderThatCannotBeWrittenIsReported)
@@ -327,7 +513,7 @@ namespace Kestrel::Tests
 
         PlaytestShell shell;
         shell.ShowSaves();
-        ASSERT_EQ(shell.Saves().size(), 1u);
+        ASSERT_EQ(Listed(shell), 1u);
         PlaytestShell::Choice chosen = PlaytestShell::Choice::None;
         const auto press = [&](const KeyCode key)
         {
@@ -340,8 +526,9 @@ namespace Kestrel::Tests
         };
         Draw([&]
              { (void)shell.Draw(m_Ui); });
-        // Back, the save, its Delete.
+        // The resort, then on its page the save and its Delete.
         press(Key::Down);
+        press(Key::Enter);
         press(Key::Down);
         press(Key::Down);
         press(Key::Enter);
@@ -350,7 +537,7 @@ namespace Kestrel::Tests
         press(Key::Down);
         press(Key::Enter);
         EXPECT_EQ(Saves().size(), 1u);
-        press(Key::Down);
+        // Both lead back to the resort's page, not to the list.
         press(Key::Down);
         press(Key::Down);
         press(Key::Enter);
@@ -360,24 +547,23 @@ namespace Kestrel::Tests
         EXPECT_EQ(Saves().size(), 1u);
         press(Key::Down);
         press(Key::Down);
-        press(Key::Down);
         press(Key::Enter);
         press(Key::Down);
         press(Key::Down);
         press(Key::Enter);
         EXPECT_TRUE(Saves().empty());
-        EXPECT_TRUE(shell.Saves().empty()) << "the page still lists the deleted save";
+        EXPECT_TRUE(shell.Resorts().empty()) << "the page still lists the deleted save";
         EXPECT_EQ(chosen, PlaytestShell::Choice::None) << "deleting a save must not load one";
     }
 
     TEST_F(KestrelNamedSave, AFileTheListingMissedIsNeverOverwritten)
     {
         // Not a readable save, so no list shows it; a failed or partial listing misses good ones the same way.
-        const auto hidden = SaveGameManager::GetSaveFilePath("save_sandbox-1_1");
+        const auto hidden = SaveGameManager::GetSaveFilePath("save_resort-1_1");
         std::ofstream(hidden, std::ios::binary) << "precious";
         ASSERT_TRUE(Saves().empty());
-        EXPECT_EQ(m_Resort.Id(), "sandbox-2") << "its resort is not reused either";
-        m_Resort.Continue("quicksave_sandbox-1_0");
+        EXPECT_EQ(m_Resort.Id(), "resort-2") << "its resort is not reused either";
+        m_Resort.Continue("quicksave_resort-1_0");
         ASSERT_NO_FATAL_FAILURE(OpenSavePage());
         Press(Key::Enter);
         WaitForTheSave();
@@ -385,7 +571,7 @@ namespace Kestrel::Tests
         std::ifstream file(hidden, std::ios::binary);
         const std::string kept{ std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
         EXPECT_EQ(kept, "precious");
-        EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_2"), 0.0f);
+        EXPECT_FLOAT_EQ(LoadedMarker("save_resort-1_2"), 0.0f);
     }
 
     // The Load page with one save open on its question, answered with Delete.
@@ -400,7 +586,8 @@ namespace Kestrel::Tests
             WaitForTheSave();
             m_Shell.ShowSaves();
             DrawShell();
-            for (const auto key : { Key::Down, Key::Down, Key::Down, Key::Enter })
+            // The resort, then the save's Delete.
+            for (const auto key : { Key::Down, Key::Enter, Key::Down, Key::Down, Key::Enter })
                 PressShell(key);
         }
         void DrawShell()
@@ -432,14 +619,14 @@ namespace Kestrel::Tests
     {
         SetMarker(9.0f);
         std::this_thread::sleep_for(20ms); // Another write time on any file system.
-        (void)SaveGameManager::Save(*m_Scene, "save_sandbox-1_1", "Sandbox 1", {}, m_Notice.Begin("Sandbox 1"));
+        (void)SaveGameManager::Save(*m_Scene, "save_resort-1_1", "Resort 1", {}, m_Notice.Begin("Resort 1"));
         WaitForTheSave();
         // WaitForTheSave drew the pause menu; bring the question back up.
         DrawShell();
         DrawShell();
         AnswerDelete();
         ASSERT_EQ(Saves().size(), 1u) << "deleted a save the player never saw";
-        EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_1"), 9.0f);
+        EXPECT_FLOAT_EQ(LoadedMarker("save_resort-1_1"), 9.0f);
     }
 
     TEST_F(KestrelDeleteSave, ASaveReplacedWithinTheFileSystemsTimeStepIsKept)
@@ -447,7 +634,7 @@ namespace Kestrel::Tests
         // FAT and exFAT count 2 seconds: the other game's save has the same file time.
         const auto shown = Saves().at(0);
         SetMarker(9.0f);
-        (void)SaveGameManager::Save(*m_Scene, "save_sandbox-1_1", "Sandbox 1", {}, m_Notice.Begin("Sandbox 1"));
+        (void)SaveGameManager::Save(*m_Scene, "save_resort-1_1", "Resort 1", {}, m_Notice.Begin("Resort 1"));
         WaitForTheSave();
         std::filesystem::last_write_time(shown.FilePath, shown.WrittenAt);
         ASSERT_EQ(std::filesystem::last_write_time(shown.FilePath), shown.WrittenAt);
@@ -455,7 +642,7 @@ namespace Kestrel::Tests
         DrawShell();
         AnswerDelete();
         ASSERT_EQ(Saves().size(), 1u) << "deleted a save the player never saw";
-        EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_1"), 9.0f);
+        EXPECT_FLOAT_EQ(LoadedMarker("save_resort-1_1"), 9.0f);
     }
 
     TEST_F(KestrelDeleteSave, KeepingTheSaveReadsTheListAgain)
@@ -463,30 +650,30 @@ namespace Kestrel::Tests
         ResortSaves::QuickSave(*m_Scene, m_Resort, m_Notice);
         WaitForTheSave();
         m_Shell.SavesChanged();
-        EXPECT_EQ(m_Shell.Saves().size(), 1u) << "the question keeps the list it was asked from";
+        EXPECT_EQ(Listed(m_Shell), 1u) << "the question keeps the list it was asked from";
         EXPECT_TRUE(m_Shell.OnEscape());
-        EXPECT_EQ(m_Shell.Saves().size(), 2u);
+        EXPECT_EQ(Listed(m_Shell), 2u);
     }
 
     TEST_F(KestrelNamedSave, LoadingASaveReplacedSinceThePageWasReadReadsTheListAgain)
     {
         const auto save = [&](const std::string& name)
         {
-            (void)SaveGameManager::Save(*m_Scene, "save_sandbox-1_1", name, {}, m_Notice.Begin(name));
+            (void)SaveGameManager::Save(*m_Scene, "save_resort-1_1", name, {}, m_Notice.Begin(name));
             WaitForTheSave();
         };
         save("First");
         PlaytestShell shell;
         shell.ShowSaves();
         PlaytestShell::Choice chosen = PlaytestShell::Choice::None;
-        const auto pressLoad = [&]()
+        const auto pressLoad = [&](const std::vector<KeyCode>& keys)
         {
             const auto draw = [&]()
             { Draw([&]
                    { chosen = std::max(chosen, shell.Draw(m_Ui)); }); };
             draw();
             draw();
-            for (const auto key : { Key::Down, Key::Down, Key::Enter }) // Back, then the save.
+            for (const auto key : keys)
             {
                 EXPECT_TRUE(m_Ui.OnKey(key));
                 draw();
@@ -495,14 +682,14 @@ namespace Kestrel::Tests
         };
         std::this_thread::sleep_for(20ms);
         save("Second");
-        pressLoad();
+        pressLoad({ Key::Down, Key::Enter, Key::Down, Key::Enter }); // The resort, then its save.
         EXPECT_EQ(chosen, PlaytestShell::Choice::None) << "loaded a save the player did not see";
-        ASSERT_EQ(shell.Saves().size(), 1u);
-        EXPECT_EQ(shell.Saves()[0].Metadata.DisplayName, "Second");
+        ASSERT_EQ(Listed(shell), 1u);
+        EXPECT_EQ(shell.Resorts()[0].Saves[0].Metadata.DisplayName, "Second");
         Draw([] {}); // Leave the page, so the focus starts over.
-        pressLoad();
+        pressLoad({ Key::Down, Key::Enter });
         EXPECT_EQ(chosen, PlaytestShell::Choice::Continue) << "positive control: the save now listed loads";
-        EXPECT_EQ(shell.SaveSlot(), "save_sandbox-1_1");
+        EXPECT_EQ(shell.SaveSlot(), "save_resort-1_1");
     }
 
     TEST_F(KestrelDeleteSave, NothingIsDeletedWhileASaveIsBeingWritten)
@@ -596,7 +783,7 @@ namespace Kestrel::Tests
         EXPECT_FALSE(m_Closed);
         ASSERT_NO_FATAL_FAILURE(EndTheSaveMinimized());
         EXPECT_TRUE(m_Closed);
-        EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_1"), 5.0f);
+        EXPECT_FLOAT_EQ(LoadedMarker("save_resort-1_1"), 5.0f);
         Frame();
         EXPECT_FALSE(m_Notice.Saving()) << "the click saved twice";
     }
@@ -612,8 +799,8 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(EndTheSaveMinimized());
         EXPECT_TRUE(m_Closed);
         ASSERT_EQ(Saves().size(), 1u);
-        EXPECT_EQ(Saves()[0].Metadata.DisplayName, "Last run");
-        EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_1"), 6.0f);
+        EXPECT_EQ(ResortSaves::CaptionOf(Saves()[0]).Name, "Last run");
+        EXPECT_FLOAT_EQ(LoadedMarker("save_resort-1_1"), 6.0f);
     }
 
     TEST_F(KestrelCloseGame, AMinimizedGameClosesWhenItsSaveIsWritten)
@@ -705,7 +892,7 @@ namespace Kestrel::Tests
         const auto otherGameSaves = [&](const f32 marker)
         {
             SetMarker(marker);
-            (void)SaveGameManager::Save(*m_Scene, "save_sandbox-1_1", "Opening day", {}, m_Notice.Begin("the other game's"));
+            (void)SaveGameManager::Save(*m_Scene, "save_resort-1_1", "Opening day", {}, m_Notice.Begin("the other game's"));
             ASSERT_NO_FATAL_FAILURE(EndTheSaveMinimized());
             SetMarker(1.0f);
         };
@@ -715,7 +902,7 @@ namespace Kestrel::Tests
         Press(Key::Down);
         Press(Key::Enter); // Replace.
         EXPECT_FALSE(m_Notice.Saving());
-        EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_1"), 8.0f) << "replaced a save the player never saw";
+        EXPECT_FLOAT_EQ(LoadedMarker("save_resort-1_1"), 8.0f) << "replaced a save the player never saw";
 
         // Asked again from the save page, now about the other game's save. Closing the window right
         // after the answer keeps the game open: what the player wanted saved is not saved.
@@ -727,7 +914,7 @@ namespace Kestrel::Tests
         DrawMenu();
         ASSERT_TRUE(m_Ui.OnKey(Key::Enter));
         EXPECT_EQ(Ask(), Answer::Stay);
-        EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_1"), 9.0f);
+        EXPECT_FLOAT_EQ(LoadedMarker("save_resort-1_1"), 9.0f);
 
         // The question about the save that is there now replaces it.
         Frame();
@@ -736,7 +923,7 @@ namespace Kestrel::Tests
         Press(Key::Down);
         Press(Key::Enter);
         WaitForTheSave();
-        EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_1"), 1.0f) << "positive control";
+        EXPECT_FLOAT_EQ(LoadedMarker("save_resort-1_1"), 1.0f) << "positive control";
     }
 
     TEST_F(KestrelCloseGame, ANameSubmittedJustBeforeThatNeedsAnAnswerKeepsItOpen)
@@ -789,13 +976,13 @@ namespace Kestrel::Tests
 
     TEST_F(KestrelNamedSave, ASaveOfAGameThatTookTheOfferedNumberIsNotReplaced)
     {
-        // Both games offer sandbox-1; the other one saves first, under the same name.
-        EXPECT_EQ(m_Resort.Id(), "sandbox-1");
+        // Both games offer resort-1; the other one saves first, under the same name.
+        EXPECT_EQ(m_Resort.Id(), "resort-1");
         SetMarker(8.0f);
         ResortSaves::CurrentResort other;
-        other.StartNew(ResortSaves::Kind::Sandbox);
+        other.StartNew();
         const std::string slot = other.NewNamedSlot();
-        ASSERT_EQ(slot, "save_sandbox-1_1");
+        ASSERT_EQ(slot, "save_resort-1_1");
         (void)SaveGameManager::Save(*m_Scene, slot, "Opening day", {}, other.WhenEnded(m_Notice.Begin("the other game's")));
         WaitForTheSave();
 
@@ -804,8 +991,8 @@ namespace Kestrel::Tests
         Type("Opening day");
         Press(Key::Enter);
         WaitForTheSave();
-        EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_1"), 8.0f);
-        EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-2_1"), 1.0f);
+        EXPECT_FLOAT_EQ(LoadedMarker("save_resort-1_1"), 8.0f);
+        EXPECT_FLOAT_EQ(LoadedMarker("save_resort-2_1"), 1.0f);
     }
 
     TEST_F(KestrelCloseGame, AReplaceAnsweredDuringAQuickSaveIsNotLostWhenTheGameCloses)
@@ -836,8 +1023,8 @@ namespace Kestrel::Tests
         EXPECT_EQ(Ask(), Answer::Stay) << "one frame is too short to see it";
         DrawUntilItWasSeen();
         EXPECT_EQ(Ask(), Answer::Close) << "the reason was on screen, and the player closes again";
-        EXPECT_FLOAT_EQ(LoadedMarker("quicksave_sandbox-1_0"), 2.0f);
-        EXPECT_FLOAT_EQ(LoadedMarker("save_sandbox-1_1"), 1.0f);
+        EXPECT_FLOAT_EQ(LoadedMarker("quicksave_resort-1_0"), 2.0f);
+        EXPECT_FLOAT_EQ(LoadedMarker("save_resort-1_1"), 1.0f);
     }
 
     TEST_F(KestrelNamedSave, ContinueFollowsASaveThatEndsAfterTheLauncherOpened)
@@ -850,7 +1037,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(m_Notice.Finished(), 1u);
         shell.SavesChanged();
         ASSERT_TRUE(shell.SelectNewestSave());
-        EXPECT_EQ(shell.SaveSlot(), "quicksave_sandbox-1_0");
+        EXPECT_EQ(shell.SaveSlot(), "quicksave_resort-1_0");
     }
 } // namespace Kestrel::Tests
 #endif
