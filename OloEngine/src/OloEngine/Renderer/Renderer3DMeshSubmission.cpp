@@ -1157,7 +1157,7 @@ namespace OloEngine
     CommandPacket* Renderer3D::BuildDrawMeshInstancedPacket(const Ref<Mesh>& mesh, std::span<const InstanceData> instances,
                                                             const Material& material, bool isStatic,
                                                             bool& outOverlayRoute, TArray64<u32>& visibleIndices,
-                                                            std::span<const u32> drawLinks)
+                                                            std::span<const u32> drawLinks, bool frustumCull)
     {
         outOverlayRoute = false;
         if (!s_Data.Pipeline->FrameCorePasses.Scene)
@@ -1167,7 +1167,7 @@ namespace OloEngine
         }
         const auto count = static_cast<i32>(instances.size());
         s_Data.Frame.Stats.TotalMeshes += static_cast<u32>(count);
-        if (UsesGPUInstanceCull(instances.size(), isStatic))
+        if (frustumCull && UsesGPUInstanceCull(instances.size(), isStatic))
         {
             auto pending = Ref<PendingInstanceCull>::Create();
             pending->Source = mesh;
@@ -1181,7 +1181,7 @@ namespace OloEngine
 
         // Project all lanes with the same survivor indices. The non-culling
         // route keeps the original order and needs no index array.
-        const bool cullEnabled = s_Data.FrustumCullingEnabled && (isStatic || s_Data.DynamicCullingEnabled);
+        const bool cullEnabled = frustumCull && s_Data.FrustumCullingEnabled && (isStatic || s_Data.DynamicCullingEnabled);
         TArray<glm::mat4> activeTransforms;
         activeTransforms.Reserve(count);
         visibleIndices.Reset();
@@ -1311,7 +1311,7 @@ namespace OloEngine
     }
 
     CommandPacket* Renderer3D::DrawMeshInstanced(const Ref<Mesh>& mesh, std::span<const InstanceData> instances, const Material& material, bool isStatic, u64 ownerKey,
-                                                 std::span<const u32> drawLinks)
+                                                 std::span<const u32> drawLinks, bool frustumCull)
     {
         OLO_PROFILE_FUNCTION();
         if (!mesh || instances.empty() || instances.size() > static_cast<sizet>(std::numeric_limits<i32>::max()))
@@ -1341,7 +1341,7 @@ namespace OloEngine
             // submission here and leave no packet for the caller to resubmit.
             const auto submit = [&](auto members, auto links)
             {
-                if (auto* packet = DrawMeshInstanced(mesh, members, material, isStatic, ownerKey, links))
+                if (auto* packet = DrawMeshInstanced(mesh, members, material, isStatic, ownerKey, links, frustumCull))
                     SubmitPacket(packet);
             };
             if (!ForEachLinkedInstancePacket(instances, drawLinks, submit))
@@ -1385,7 +1385,7 @@ namespace OloEngine
 
         bool overlayRoute = false;
         TArray64<u32> visibleIndices;
-        CommandPacket* packet = BuildDrawMeshInstancedPacket(mesh, instances, material, isStatic, overlayRoute, visibleIndices, drawLinks);
+        CommandPacket* packet = BuildDrawMeshInstancedPacket(mesh, instances, material, isStatic, overlayRoute, visibleIndices, drawLinks, frustumCull);
         if (!packet)
             return nullptr; // entirely culled, alloc failure, or the GPU-cull path already fully handled submission
 

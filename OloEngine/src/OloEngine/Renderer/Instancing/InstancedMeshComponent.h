@@ -9,6 +9,8 @@
 #include "OloEngine/Renderer/Mesh.h"
 #include "OloEngine/Scene/ComponentReflection.h" // OLO_SERIALIZE marker
 
+#include <algorithm>
+#include <cmath>
 #include <span>
 #include <unordered_set>
 #include "OloEngine/Containers/Array.h"
@@ -120,9 +122,40 @@ namespace OloEngine
         // placements (foliage / debris / crowds) across scenes.
         AssetHandle PlacementAssetHandle = 0;
 
-        bool FrustumCullPerInstance = true; // Cull instances individually before upload
+        bool FrustumCullPerInstance = true; // Cull instances individually before upload; off draws every one
         bool CastShadows = true;            // Submit shadow-caster entries for visible instances
-        f32 CullDistance = 0.0f;            // World-space radius; 0 disables distance culling
+        // An instance further than this from the culling camera, by its transform's
+        // position, is not in the frame at all: no draw, shadow, probe capture or ray
+        // tracing record. World metres; 0 disables distance culling.
+        f32 CullDistance = 0.0f;
+
+        // The instances within `distance` of `viewer`: `all` itself when there is nothing to
+        // leave out, else copies in `kept`. `inlineCount` says how many of the first ones are
+        // inline and follows the selection.
+        [[nodiscard]] static std::span<const InstanceData> WithinCullDistance(std::span<const InstanceData> all, const glm::vec3& viewer, f32 distance,
+                                                                              TArray<InstanceData>& kept, sizet& inlineCount)
+        {
+            if (!std::isfinite(distance) || distance <= 0.0f)
+                return all;
+            const auto isNear = [&](const InstanceData& instance)
+            {
+                const glm::vec3 offset = glm::vec3(instance.Transform[3]) - viewer;
+                return glm::dot(offset, offset) <= distance * distance;
+            };
+            if (std::ranges::all_of(all, isNear))
+                return all;
+            kept.Reset();
+            sizet keptInline = 0;
+            for (sizet i = 0; i < all.size(); ++i)
+            {
+                if (!isNear(all[i]))
+                    continue;
+                kept.Add(all[i]);
+                keptInline += i < inlineCount ? 1 : 0;
+            }
+            inlineCount = keptInline;
+            return { kept.GetData(), static_cast<sizet>(kept.Num()) };
+        }
 
         // Render-path merge cache — Scene's render loop builds this lazily by
         // concatenating `Instances` with the placement asset's instances, then
