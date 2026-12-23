@@ -60,19 +60,30 @@ namespace OloEngine
         EVENT_CLASS_TYPE(KeyReleased)
     };
 
-    class KeyTypedEvent : public KeyEvent
+    // A typed character. It is a Unicode codepoint, not a key: a KeyCode holds 16 bits, and
+    // U+20008 cut to them reads as Backspace.
+    class KeyTypedEvent : public Event
     {
       public:
-        explicit KeyTypedEvent(const KeyCode keycode)
-            : KeyEvent(keycode) {}
+        explicit KeyTypedEvent(const u32 codepoint)
+            : m_Codepoint(codepoint) {}
+        explicit KeyTypedEvent(KeyCode) = delete; // A codepoint already cut to 16 bits.
+
+        [[nodiscard("Store this!")]] u32 GetCodepoint() const
+        {
+            return m_Codepoint;
+        }
 
         [[nodiscard("Store this!")]] std::string ToString() const override
         {
             std::stringstream ss;
-            ss << "KeyTypedEvent: " << m_KeyCode;
+            ss << "KeyTypedEvent: " << m_Codepoint;
             return ss.str();
         }
 
         EVENT_CLASS_TYPE(KeyTyped)
+        EVENT_CLASS_CATEGORY(EventCategory::Keyboard | EventCategory::Input)
+      private:
+        u32 m_Codepoint;
     };
 } // namespace OloEngine

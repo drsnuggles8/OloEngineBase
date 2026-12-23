@@ -537,7 +537,7 @@ def lime_render(rng) -> Surface:
     drips = np.clip((streaks - 0.30) * 2.6, 0, 1) * np.clip((up - 0.70) / 0.30, 0, 1) ** 1.3
     k = (0.50 * splash)[..., None]
     s.color = s.color * (1 - k) + np.array([0.36, 0.335, 0.275], np.float32) * k
-    k = (0.34 * blur(drips, px(2.0)))[..., None]
+    k = (0.52 * blur(drips, px(2.0)))[..., None]
     s.color = s.color * (1 - k) + np.array([0.47, 0.435, 0.37], np.float32) * k
     s.color *= (0.925 + 0.15 * broad)[..., None]
     # Where the wall was mended, another mason's lime: a little greyer and trowelled smoother.
@@ -1349,7 +1349,7 @@ def clock_face(rng, height, width) -> Surface:
         ux, uy, tx, ty = math.sin(turn), -math.cos(turn), math.cos(turn), math.sin(turn)
         draw.polygon([(c + (ux * r + tx * a) * c, c + (uy * r + ty * a) * c) for a, r in ((-wide * 0.6, -0.14), (-wide, reach * 0.55), (0, reach), (wide, reach * 0.55), (wide * 0.6, -0.14))], fill=(206, 164, 78))
     ring(0.055, (206, 164, 78))
-    s = blank(height, width, (1, 1, 1), 0.42)
+    s = blank(height, width, (1, 1, 1), 0.86)  # matt, or a low sun turns the dial into a mirror
     s.color = np.asarray(image.resize((width, height), Image.Resampling.BOX), np.float32) / 255
     return aged(s, rng, 0.7)
 

@@ -1926,7 +1926,7 @@ namespace OloEngine
                 // honest line is the OLO_CORE_WARN at the end of the chain, when
                 // EVERY candidate has failed.
                 std::error_code probeEc;
-                auto texture = std::filesystem::is_regular_file(path, probeEc) ? Texture2D::Create(path.string(), srgb)
+                auto texture = std::filesystem::is_regular_file(path, probeEc) ? Texture2D::CreateShared(path.string(), srgb)
                                                                                : Ref<Texture2D>{};
                 // A probe that could not be ANSWERED is not the same as "absent":
                 // exists() returns false for a permission or I/O failure too and
@@ -2045,7 +2045,7 @@ namespace OloEngine
                                 }
                                 else
                                 {
-                                    auto discoveredTexture = Texture2D::Create(discovered.string(), srgb);
+                                    auto discoveredTexture = Texture2D::CreateShared(discovered.string(), srgb);
                                     if (discoveredTexture && discoveredTexture->IsLoaded())
                                     {
                                         m_LoadedTextures[discoveredKey] = discoveredTexture;
@@ -2075,7 +2075,7 @@ namespace OloEngine
                                            path.string(), fallbackPathStr);
                             std::error_code fallbackEc;
                             auto fallbackTexture = std::filesystem::is_regular_file(fallbackPathStr, fallbackEc)
-                                                       ? Texture2D::Create(fallbackPathStr, srgb)
+                                                       ? Texture2D::CreateShared(fallbackPathStr, srgb)
                                                        : Ref<Texture2D>{};
                             if (fallbackEc)
                             {
@@ -2113,7 +2113,7 @@ namespace OloEngine
                             }
                             else
                             {
-                                auto discoveredTexture = Texture2D::Create(discoveredStr, srgb);
+                                auto discoveredTexture = Texture2D::CreateShared(discoveredStr, srgb);
                                 if (discoveredTexture && discoveredTexture->IsLoaded())
                                 {
                                     m_LoadedTextures[discoveredKey] = discoveredTexture;

@@ -9,6 +9,7 @@
 #include "OloEngine/Core/Input.h"
 #include "OloEngine/Core/ScopedGameplayInputCapture.h"
 #include "OloEngine/Core/SyntheticInput.h"
+#include "OloEngine/Events/KeyEvent.h"
 
 #include <gtest/gtest.h>
 
@@ -150,5 +151,19 @@ namespace OloEngine::Tests
         SyntheticInput::SetKey(Key::Escape, false);
         Input::Update();
         EXPECT_TRUE(Input::TakeUnconsumedTickPress(Key::Escape));
+    }
+
+    TEST(KeyTypedEventTest, ACharacterBeyond16BitsReachesTheReceiverWhole)
+    {
+        // Cut to a KeyCode's 16 bits, U+20008 is 8: Backspace.
+        KeyTypedEvent typed(0x20008u);
+        u32 received = 0;
+        EventDispatcher dispatcher(typed);
+        EXPECT_TRUE(dispatcher.Dispatch<KeyTypedEvent>([&](const KeyTypedEvent& event)
+                                                       {
+            received = event.GetCodepoint();
+            return true; }));
+        EXPECT_EQ(received, 0x20008u);
+        EXPECT_TRUE(typed.IsInCategory(EventCategory::Keyboard));
     }
 } // namespace OloEngine::Tests

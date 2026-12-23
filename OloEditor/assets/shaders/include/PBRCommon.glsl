@@ -660,18 +660,26 @@ vec3 applyNormalMapTBN(vec3 tangentNormal, vec3 dpdx, vec3 dpdy, vec2 duvdx, vec
     // bounded, local one. Detecting it needs per-vertex tangents (mesh-space, not
     // screen-space), which is a different fix. Covered as a finite/unit-length contract by
     // quadrant C of PbrNormalMapTest.ZeroAndNaNVertexNormalsFallBackToTheGeometricNormal.
-    vec3 tRaw = dpdx * duvdy.t - dpdy * duvdx.t;
+    //
+    // tRaw and bRaw are dP/du and dP/dv times the UV Jacobian's determinant. Its SIGN has to come out again:
+    // it is negative on mirrored UVs, and it depends on which way screen y runs, so it differs between OpenGL
+    // and Vulkan. Without it every relief was upside down on OpenGL and mirrored left to right on Vulkan (#1748).
+    // B then takes the side dP/dv is on, as RayHitTriangle.glsl's OloRtApplyNormalMap and the CPU reference do.
+    // Pinned by PbrNormalMapTest.TiltedNormalFollowsTheTextureAxes.
+    float handedness = duvdx.s * duvdy.t - duvdy.s * duvdx.t < 0.0 ? -1.0 : 1.0;
+    vec3 tRaw = (dpdx * duvdy.t - dpdy * duvdx.t) * handedness;
+    vec3 bRaw = (dpdy * duvdx.s - dpdx * duvdy.s) * handedness;
     float tLenSq = dot(tRaw, tRaw);
     if (!(tLenSq > kDegenerateEpsilon))
         return N;
 
     vec3 T = tRaw * inversesqrt(tLenSq);
-    vec3 bRaw = cross(N, T);
-    float bLenSq = dot(bRaw, bRaw);
+    vec3 nCrossT = cross(N, T);
+    float bLenSq = dot(nCrossT, nCrossT);
     if (!(bLenSq > kDegenerateEpsilon))
         return N;
 
-    vec3 B = -bRaw * inversesqrt(bLenSq);
+    vec3 B = nCrossT * (dot(nCrossT, bRaw) < 0.0 ? -inversesqrt(bLenSq) : inversesqrt(bLenSq));
     mat3 TBN = mat3(T, B, N);
 
     return normalize(TBN * tangentNormal);

@@ -18,6 +18,7 @@
 //
 // Follow-ups (separate fixtures / shaders):
 //   [x] Normal map identity          (PbrNormalMapTest.FlatNormalReturnsGeometricNormal)
+//   [x] Normal map axes, mirrored UVs (PbrNormalMapTest.TiltedNormalFollowsTheTextureAxes)
 //   [x] White environment irradiance (PbrIrradianceAdvancedTest.ImportanceUniformWhiteYieldsUnity)
 // =============================================================================
 
@@ -269,25 +270,18 @@ namespace OloEngine::Tests
     // Catches: sign flips in T/B, swapped T/B, missing normalisation, wrong
     // handedness, or a mis-scaled tangentNormal.xy factor.
     // =========================================================================
-    TEST(PbrNormalMapTest, FlatNormalReturnsGeometricNormal)
+    // Draws a getNormalFromMap() probe with a normal map of one colour and reads the encoded world normals back.
+    // RGBA16F read as float is good enough: the probes encode the normal in [0, 1].
+    static void DrawNormalMapProbe(const char* shaderPath, const std::array<u8, 3>& texel, u32 size, std::vector<f32>& pixels)
     {
-        OLO_ENSURE_GPU_OR_SKIP();
-
-        constexpr u32 kSize = 64;
-
-        // Tangent-space "flat" normal: (0.5, 0.5, 1.0) encodes (0, 0, 1).
-        const TArray64<u8> flatTexel = []
+        TArray64<u8> texels(size * size * 4);
+        for (std::size_t i = 0; i < static_cast<std::size_t>(size) * size; ++i)
         {
-            TArray64<u8> px(kSize * kSize * 4);
-            for (std::size_t i = 0; i < static_cast<std::size_t>(kSize) * kSize; ++i)
-            {
-                px[i * 4 + 0] = 128; // 0.5
-                px[i * 4 + 1] = 128; // 0.5
-                px[i * 4 + 2] = 255; // 1.0
-                px[i * 4 + 3] = 255;
-            }
-            return px;
-        }();
+            texels[i * 4 + 0] = texel[0];
+            texels[i * 4 + 1] = texel[1];
+            texels[i * 4 + 2] = texel[2];
+            texels[i * 4 + 3] = 255;
+        }
 
         // RAII guard for the normal-map texture so an ASSERT_/EXPECT_NEAR
         // failure below cannot leak the GL name.
@@ -302,43 +296,48 @@ namespace OloEngine::Tests
         } normalTexGuard;
         ::glCreateTextures(GL_TEXTURE_2D, 1, &normalTexGuard.m_Id);
         const GLuint normalTex = normalTexGuard.m_Id;
-        ::glTextureStorage2D(normalTex, 1, GL_RGBA8, kSize, kSize);
-        ::glTextureSubImage2D(normalTex, 0, 0, 0, kSize, kSize, GL_RGBA, GL_UNSIGNED_BYTE, flatTexel.GetData());
+        ::glTextureStorage2D(normalTex, 1, GL_RGBA8, static_cast<GLsizei>(size), static_cast<GLsizei>(size));
+        ::glTextureSubImage2D(normalTex, 0, 0, 0, static_cast<GLsizei>(size), static_cast<GLsizei>(size), GL_RGBA, GL_UNSIGNED_BYTE, texels.GetData());
         ::glTextureParameteri(normalTex, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         ::glTextureParameteri(normalTex, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 
-        // This probe writes RGBA8 (encoded normal), so reuse Framebuffer::Create
-        // with RGBA16F and read as float. Good enough — just encode/decode
-        // the normal in [0, 1].
         FramebufferSpecification spec{};
-        spec.Width = kSize;
-        spec.Height = kSize;
+        spec.Width = size;
+        spec.Height = size;
         spec.Attachments = { FramebufferTextureFormat::RGBA16F };
         Ref<Framebuffer> fb = Framebuffer::Create(spec);
-        Ref<Shader> shader = Shader::Create("assets/shaders/tests/PbrNormalMapProbe.glsl");
+        Ref<Shader> shader = Shader::Create(shaderPath);
         FullscreenPass pass;
 
-        std::vector<f32> pixels;
-        {
-            // Restore FBO / blend / depth / cull on assertion failure or scope
-            // exit — mirrors PbrProbeHarness::Draw. Policy::Restore actually
-            // rolls back via GLStateSnapshot::ApplyCore; the default
-            // Policy::Log would only detect leaks and dump them as ERROR.
-            GLStateGuard stateGuard("PbrNormalMapTest::FlatNormal", GLStateGuard::Policy::Restore);
-            fb->Bind();
-            ::glViewport(0, 0, kSize, kSize);
-            ::glDisable(GL_BLEND);
-            ::glDisable(GL_DEPTH_TEST);
-            ::glDisable(GL_CULL_FACE);
-            shader->Bind();
-            // FullscreenPass::Draw binds the given texture to unit 0, which is
-            // exactly what our probe's u_NormalMap (layout binding = 0) needs.
-            pass.Draw(normalTex);
-            ::glFinish();
-            fb->Unbind();
+        // Restore FBO / blend / depth / cull on assertion failure or scope
+        // exit — mirrors PbrProbeHarness::Draw. Policy::Restore actually
+        // rolls back via GLStateSnapshot::ApplyCore; the default
+        // Policy::Log would only detect leaks and dump them as ERROR.
+        GLStateGuard stateGuard("PbrNormalMapTest::Probe", GLStateGuard::Policy::Restore);
+        fb->Bind();
+        ::glViewport(0, 0, static_cast<GLsizei>(size), static_cast<GLsizei>(size));
+        ::glDisable(GL_BLEND);
+        ::glDisable(GL_DEPTH_TEST);
+        ::glDisable(GL_CULL_FACE);
+        shader->Bind();
+        // FullscreenPass::Draw binds the given texture to unit 0, which is
+        // exactly what the probes' u_NormalMap (layout binding = 0) needs.
+        pass.Draw(normalTex);
+        ::glFinish();
+        fb->Unbind();
 
-            ReadbackRgbaFloat(fb->GetColorAttachmentHandle(0), kSize, kSize, pixels);
-        }
+        ReadbackRgbaFloat(fb->GetColorAttachmentHandle(0), size, size, pixels);
+    }
+
+    TEST(PbrNormalMapTest, FlatNormalReturnsGeometricNormal)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+
+        constexpr u32 kSize = 64;
+
+        // Tangent-space "flat" normal: (0.5, 0.5, 1.0) encodes (0, 0, 1).
+        std::vector<f32> pixels;
+        ASSERT_NO_FATAL_FAILURE(DrawNormalMapProbe("assets/shaders/tests/PbrNormalMapProbe.glsl", { 128, 128, 255 }, kSize, pixels));
 
         // Expected encoded normal = (0, 0, 1) * 0.5 + 0.5 = (0.5, 0.5, 1.0).
         // Tolerance absorbs the 128/255 = 0.5019 round-trip plus half-float
@@ -354,6 +353,34 @@ namespace OloEngine::Tests
                 EXPECT_NEAR(pixels[idx + 0], 0.5f, kTol) << "R at (" << x << "," << y << ")";
                 EXPECT_NEAR(pixels[idx + 1], 0.5f, kTol) << "G at (" << x << "," << y << ")";
                 EXPECT_NEAR(pixels[idx + 2], 1.0f, kTol) << "B at (" << x << "," << y << ")";
+            }
+        }
+    }
+
+    // A flat texel cannot tell which way the tangent frame points, and for years nothing else did: every relief was
+    // upside down on OpenGL and mirrored on Vulkan (#1748). A leaning texel can. The texel encodes (0.48, 0.64, 0.6);
+    // the world normal must lean towards dP/du and dP/dv, also where U is mirrored (the probe's right half).
+    TEST(PbrNormalMapTest, TiltedNormalFollowsTheTextureAxes)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+
+        constexpr u32 kSize = 64;
+        std::vector<f32> pixels;
+        ASSERT_NO_FATAL_FAILURE(DrawNormalMapProbe("assets/shaders/tests/PbrNormalMapAxesProbe.glsl", { 189, 209, 204 }, kSize, pixels));
+
+        // 8-bit texels round the tilt by up to 1/255, half floats less.
+        constexpr f32 kTol = 1e-2f;
+        for (u32 y = 4; y < kSize - 4; ++y)
+        {
+            for (u32 x = 4; x < kSize - 4; ++x)
+            {
+                if (x >= kSize / 2 - 2 && x < kSize / 2 + 2)
+                    continue; // derivatives straddle the mirror line
+                const f32 leanX = x < kSize / 2 ? 0.48f : -0.48f;
+                const std::size_t idx = (static_cast<std::size_t>(y) * kSize + x) * 4;
+                EXPECT_NEAR(pixels[idx + 0], leanX * 0.5f + 0.5f, kTol) << "R at (" << x << "," << y << ")";
+                EXPECT_NEAR(pixels[idx + 1], 0.64f * 0.5f + 0.5f, kTol) << "G at (" << x << "," << y << ")";
+                EXPECT_NEAR(pixels[idx + 2], 0.6f * 0.5f + 0.5f, kTol) << "B at (" << x << "," << y << ")";
             }
         }
     }
