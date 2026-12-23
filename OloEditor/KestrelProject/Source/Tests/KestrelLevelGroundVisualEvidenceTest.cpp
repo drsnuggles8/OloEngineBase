@@ -54,7 +54,7 @@ namespace Kestrel::Tests
         // Parallel lines up the slope east of the First Descent, far enough apart that each
         // station has its own terrace. The stations' ground slopes 14 to 45 %.
         constexpr std::array<LiftSite, 4> kLifts{ {
-            { "kestrel.lift.rope_tow", { 342.0f, -1816.0f }, { 342.0f, -2070.0f } },
+            { "kestrel.lift.rope_tow", { 322.0f, -1816.0f }, { 322.0f, -2070.0f } },
             { "kestrel.lift.t_bar", { 392.0f, -1822.0f }, { 392.0f, -2070.0f } },
             { "kestrel.lift.single_chair", { 428.0f, -1850.0f }, { 428.0f, -2080.0f } },
             { "kestrel.lift.double_chair", { 462.0f, -1816.0f }, { 462.0f, -1955.0f } },
@@ -161,6 +161,9 @@ namespace Kestrel::Tests
                 return pixels;
             };
 
+            // The path the first captures after the build use, so that only the ground differs.
+            Renderer3D::GetRendererSettings().Path = RenderingPath::Deferred;
+            Renderer3D::ApplyRendererSettings();
             std::vector<std::vector<u8>> before;
             for (const View& view : views)
                 before.push_back(capture(view, "Off"));
@@ -171,6 +174,11 @@ namespace Kestrel::Tests
             office.QuotedCost = price.Cost;
             office.Uses = price.Required;
             ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kPlace, office));
+            {
+                const auto& record = C::Find(*scene)->Records[0];
+                const glm::vec3 floor = record.Center - glm::vec3(0.0f, 0.5f * record.Size.y, 0.0f);
+                ASSERT_NO_FATAL_FAILURE(PlaceModel(*scene, *device.Assets, "Assets/Models/Buildings/TicketOffice/TicketOffice.gltf", floor, 0.0f));
+            }
             std::cout << "[LevelGround] ticket office cost=" << price.Cost << " earthworks=" << price.Earthworks << " cut=" << price.Pads[0].Cut
                       << " fill=" << price.Pads[0].Fill << " moved=" << price.Pads[0].Moved << " level_size=" << price.Pads[0].Size.x << 'x' << price.Pads[0].Size.y << '\n';
             for (const auto& lift : kLifts)

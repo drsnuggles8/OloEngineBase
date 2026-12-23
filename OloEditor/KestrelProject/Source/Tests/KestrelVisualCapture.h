@@ -12,12 +12,18 @@
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/Framebuffer.h"
 #include "OloEngine/Renderer/GraphicsContext.h"
+#include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/Renderer.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/Entity.h"
+#include "OloEngine/Scene/ModelImporter.h"
+#include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Task/Scheduler.h"
 
 #include <GLFW/glfw3.h>
+#include <glm/gtc/quaternion.hpp>
 #include <gtest/gtest.h>
 #include <stb_image/stb_image_write.h>
 
@@ -29,6 +35,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace Kestrel::Tests
@@ -202,5 +209,21 @@ namespace Kestrel::Tests
             }
         }
         return count > 0 ? sum / static_cast<f64>(count) : 0.0;
+    }
+
+    // A static model as the game draws a building: a mesh with its import settings' LOD chain. The
+    // game's own building visuals need a running Application, which a capture does not have.
+    inline void PlaceModel(OloEngine::Scene& scene, OloEngine::EditorAssetManager& assets, const std::string& file, glm::vec3 position, f32 yaw)
+    {
+        const auto handle = assets.GetAssetHandleFromFilePath(file);
+        ASSERT_NE(static_cast<u64>(handle), 0u) << file;
+        const auto model = OloEngine::AssetManager::GetAsset<OloEngine::MeshSource>(handle);
+        ASSERT_TRUE(model) << file;
+        auto entity = scene.CreateEntity(std::filesystem::path(file).stem().string());
+        auto& transform = entity.GetComponent<OloEngine::TransformComponent>();
+        transform.Translation = scene.AbsoluteToRebased(position);
+        transform.SetRotation(glm::angleAxis(yaw, glm::vec3(0, 1, 0)));
+        entity.AddComponent<OloEngine::MeshComponent>(model);
+        (void)OloEngine::ModelImporter::EnsureAutoLODGroup(entity);
     }
 } // namespace Kestrel::Tests
