@@ -6,6 +6,7 @@
 #include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
 #include "OloEngine/Terrain/Foliage/ForestCanopy.h"
 #include "OloEngine/Terrain/TerrainData.h"
+#include "TestPaths.h"
 
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>

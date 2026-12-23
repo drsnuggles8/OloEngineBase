@@ -75,7 +75,7 @@ blocks, no systems.
 
 ## What a module is made of
 
-`Source/CMakeLists.txt` is one call, `olo_add_game_module(<Name> NAMESPACE … SOURCES … TEST_SOURCES …)`
+`Source/CMakeLists.txt` is one call, `olo_add_game_module(<Name> NAMESPACE … SOURCES … TEST_MAIN … TEST_SOURCES …)`
 ([cmake/GameModule.cmake](../../cmake/GameModule.cmake)). The directory is the module's header scan root
 and its include root.
 

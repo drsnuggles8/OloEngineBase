@@ -13,6 +13,7 @@
 // SnowTrees[Off]_<Backend>_<Path>_<Shape>.png under OloEditor/assets/tests/visual/.
 // =============================================================================
 #include "OloEnginePCH.h"
+#include "TestPaths.h"
 
 #include "RendererAttachedTest.h"
 #include "RenderPropertyTest.h"

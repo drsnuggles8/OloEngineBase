@@ -18,6 +18,7 @@
 #include "OloEngine/Terrain/TerrainDataOverlay.h"
 #include "OloEngine/Terrain/TerrainGenerator.h"
 #include "OloEngine/Terrain/VirtualTexture/TerrainVirtualTexture.h"
+#include "TestPaths.h"
 
 #include <gtest/gtest.h>
 #include <glm/gtc/constants.hpp>

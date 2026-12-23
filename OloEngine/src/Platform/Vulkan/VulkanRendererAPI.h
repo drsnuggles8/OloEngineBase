@@ -313,6 +313,13 @@ namespace OloEngine
         {
             return m_UnfedRequiredStorageBindings.load(std::memory_order_relaxed);
         }
+        /// Draws refused because their material block's heap offsets name no
+        /// engine texture slot (#2108, MaterialHeapLanesAreReadable). Drawn, the
+        /// shader would sample a descriptor of the driver's own.
+        [[nodiscard]] u64 GetRefusedMaterialLaneCount() const
+        {
+            return m_RefusedMaterialLanes.load(std::memory_order_relaxed);
+        }
 
         // Compute-dispatch census (#1171). "The dispatch is issued" was an
         // INFERENCE for a long time — nothing recorded which compute shaders
@@ -1058,6 +1065,7 @@ namespace OloEngine
         // publication site runs per draw and may fork across recording workers.
         mutable std::atomic<u64> m_UnfedStorageBindings{ 0 };
         mutable std::atomic<u64> m_UnfedRequiredStorageBindings{ 0 };
+        mutable std::atomic<u64> m_RefusedMaterialLanes{ 0 };
         mutable u64 m_UnimplementedStubHits = 0;
         mutable std::array<u64, static_cast<sizet>(StubKind::Count)> m_StubHitsByKind{};
         mutable std::unordered_set<std::string> m_WarnedStubs;

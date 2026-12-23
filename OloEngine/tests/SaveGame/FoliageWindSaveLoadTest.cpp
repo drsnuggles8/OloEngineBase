@@ -13,6 +13,7 @@
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Serialization/FileStream.h"
 #include "../TestTempDir.h"
+#include "TestPaths.h"
 #include <gtest/gtest.h>
 #include <limits>
 #include <fstream>
