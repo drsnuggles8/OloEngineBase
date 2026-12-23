@@ -34,8 +34,9 @@ namespace
         return clip;
     }
 
-    // Plays the clip into the reverb bus only and returns what comes out of it.
-    std::vector<f32> ThroughTheBus(const OfflineAudio& audio, const std::vector<f32>& clip, u32 channels)
+    // Plays the clip into the reverb bus only and returns what comes out of it. The source is
+    // destroyed after `heldFrames`, and the rest of the clip's length is rendered without it.
+    std::vector<f32> ThroughTheBus(const OfflineAudio& audio, const std::vector<f32>& clip, u32 channels, u32 heldFrames = ~0u)
     {
         auto* engine = static_cast<ma_engine*>(AudioEngine::GetEngine());
         const u32 frames = static_cast<u32>(clip.size() / channels);
@@ -48,9 +49,15 @@ namespace
                   MA_SUCCESS);
         EXPECT_EQ(::ma_node_attach_output_bus(&sound, 0, AudioEngine::GetMasterReverb()->GetNode(), 0), MA_SUCCESS);
         EXPECT_EQ(::ma_sound_start(&sound), MA_SUCCESS);
-        auto out = audio.Render(frames);
+        const u32 held = std::min(heldFrames, frames);
+        auto out = audio.Render(held);
         ::ma_sound_uninit(&sound);
         ::ma_audio_buffer_uninit(&buffer);
+        if (held < frames)
+        {
+            const auto rest = audio.Render(frames - held);
+            out.insert(out.end(), rest.begin(), rest.end());
+        }
         return out;
     }
 } // namespace
@@ -76,6 +83,31 @@ TEST_P(ReverbSpeakerLayout, TheMasterBusRunsAndReachesEverySpeaker)
         else
             EXPECT_GT(audio.Rms(out, c), 1e-4) << "channel " << c << " of " << channels;
     }
+}
+
+// Destroying the last source on the bus leaves its tail to ring out, exactly as if the
+// source had stayed attached and fallen silent.
+TEST_P(ReverbSpeakerLayout, TheTailOutlivesTheLastSource)
+{
+    const u32 channels = GetParam();
+    const auto clip = ReferenceClip(channels, kOfflineRate); // silent from the middle on
+    const auto play = [&](u32 held)
+    {
+        const OfflineAudio audio(channels);
+        return ThroughTheBus(audio, clip, channels, held);
+    };
+    const auto kept = play(kOfflineRate);
+    const auto destroyed = play(kOfflineRate / 2);
+    ASSERT_EQ(kept.size(), destroyed.size());
+    f32 worst = 0.0f;
+    f32 loudest = 0.0f;
+    for (sizet i = kept.size() / 2; i < kept.size(); ++i)
+    {
+        worst = std::max(worst, std::abs(kept[i] - destroyed[i]));
+        loudest = std::max(loudest, std::abs(kept[i]));
+    }
+    EXPECT_GT(loudest, 1e-3f) << "there is a tail to lose";
+    EXPECT_LE(worst, 1e-6f);
 }
 
 // The same sound on every speaker, as miniaudio plays a mono clip, comes back as wet

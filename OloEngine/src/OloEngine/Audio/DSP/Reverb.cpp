@@ -112,27 +112,13 @@ namespace OloEngine::Audio::DSP
         reverb.ProcessReplace(out, out + 1, out, out + 1, static_cast<i64>(frames), 2);
     }
 
+    // pFrameCountOut equals *pFrameCountIn: the node never changes the rate.
     void ReverbNodeProcessPcmFrames(void* pNode, const float** ppFramesIn, unsigned int* pFrameCountIn,
-                                    float** ppFramesOut, unsigned int* pFrameCountOut)
+                                    float** ppFramesOut, [[maybe_unused]] unsigned int* pFrameCountOut)
     {
         OLO_PROFILE_FUNCTION();
 
         auto* node = static_cast<Reverb::ReverbNode*>(pNode);
-        const auto* pNodeBase = &node->base;
-
-        // With MA_NODE_FLAG_ALLOW_NULL_INPUT, ppFramesIn may be null, or non-null
-        // with individual bus pointers null for disconnected buses.
-        if (ppFramesIn == nullptr || ppFramesIn[0] == nullptr)
-        {
-            const u32 outBuses = ::ma_node_get_output_bus_count(pNodeBase);
-            for (u32 oBus = 0; oBus < outBuses; ++oBus)
-            {
-                ::ma_silence_pcm_frames(ppFramesOut[oBus], *pFrameCountOut, ma_format_f32,
-                                        ::ma_node_get_output_channels(pNodeBase, oBus));
-            }
-            return;
-        }
-
         const f32* in = ppFramesIn[0];
         f32* out = ppFramesOut[0];
         const u32 frames = *pFrameCountIn;
@@ -174,6 +160,9 @@ namespace OloEngine::Audio::DSP
         }
     }
 
+    // Without MA_NODE_FLAG_ALLOW_NULL_INPUT miniaudio passes silence, never a null buffer, while
+    // nothing is attached. The model must run on through that silence, or the tail of the last
+    // sound is cut off and comes out when the next one attaches.
     static const ma_node_vtable s_ReverbVtable = {
         [](ma_node* pNode, const float** ppFramesIn, ma_uint32* pFrameCountIn, float** ppFramesOut, ma_uint32* pFrameCountOut)
         {
@@ -182,7 +171,7 @@ namespace OloEngine::Audio::DSP
         nullptr,
         1, // 1 input bus (audio)
         1, // 1 output bus
-        MA_NODE_FLAG_CONTINUOUS_PROCESSING | MA_NODE_FLAG_ALLOW_NULL_INPUT
+        MA_NODE_FLAG_CONTINUOUS_PROCESSING
     };
 
     Reverb::Reverb()
