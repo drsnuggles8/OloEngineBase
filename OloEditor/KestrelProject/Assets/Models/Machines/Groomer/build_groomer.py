@@ -342,31 +342,32 @@ def at_work(b: art.Builder):
     count = round(around / 0.158)
     for side in (-1, 1):
         x = side * TRACK_X
-        for k in range(count):
+        for k in range(count):  # packed against every bar and thinning out between them, on the belts only: the gaps stay open
             z, y, nz, ny = on_path(outer, around * (k + 0.5) / count)
-            if ny < -0.96 or ny > 0.90:  # under the wheels nobody sees it, and on the way back over the top it has fallen off
+            if abs(ny) > 0.93:  # under the wheels and under the deck nobody sees it
                 continue
-            most = 0.95 if z < -1.0 else 0.75
+            for off in (-0.175, 0.175):
 
-            def cake(u: float, v: float, z=z, y=y, nz=nz, ny=ny, k=k, most=most):
-                a, c = 2 * u - 1, 2 * v - 1
-                here = smooth01(most * (0.66 + 1.25 * wild(a * 1.3 + k * 0.7, k * 0.9, 3.0 + side) + 0.10 * wild(a * 5.0, c * 1.2 + k, 4.0)) * 1.25)  # gone in places down to the rubber, in one piece
-                up = here * (0.031 * (1 - 0.70 * c * c) + 0.013 * wild(a * 7.0 + k, c * 1.8, 5.0)) - 0.007 * (1 - here)
-                return (x + a * (0.262 + 0.030 * wild(k * 1.1, a * 2.0, 6.0)), y - nz * c * 0.070 + ny * up, z + ny * c * 0.070 + nz * up)
+                def belt(u: float, v: float, k=k, off=off):
+                    zz, yy, mz, my = on_path(outer, around * (k + 0.03 + 0.94 * v) / count)
+                    return (x + off + (2 * u - 1) * 0.086, yy, zz), (0.0, my, mz)
 
-            b.sheet(cake, 15, 3, slope.SNOW, facing=(0, ny, nz))
+                def packed(u: float, v: float, k=k, off=off):
+                    c, near = abs(2 * u - 1), min(v, 1 - v) * around / count
+                    here = (0.62 + 0.95 * wild(k * 0.83, off * 9 + side, 3.0) + 0.45 * wild(u * 1.7 + k, v * 1.3 + off * 5, 4.0))
+                    return here * (0.010 + 0.024 * math.exp(-near / 0.020)) + 0.004 * wild(u * 5 + k, v * 4, 5.0) - 0.008 - 0.016 * c**6
+
+                slope.snow_field(b, belt, packed, 5, 6, sink=0.004)
         for zc in (-1.21, -0.655, -0.01, 0.635):  # lumps that rode down on the belt and sit wedged between the wheels
-            for k in range(4):
-                r = 0.034 + 0.040 * (0.5 + 0.7 * wild(zc * 7 + k, side * 3.0, 9.0))
-                with b.push((0, 0.262 - WHEEL + 0.002, 0)):
-                    slope.snow_lump(b, x + (-0.21 + 0.14 * k) + 0.04 * wild(k * 2.3, zc * 5, 8.0), zc + 0.07 * wild(k * 1.9, zc * 3, 7.0), r, 20 + k + zc * 9 + side, sides=8, rings=5)
-        # Thrown on the deck behind the bars, and what the wind left along its edge.
-        for k, (za, zc, wide, deep) in enumerate(((-0.70, 0.20, 0.13, 0.030), (0.62, 1.10, 0.10, 0.020), (1.18, 1.52, 0.17, 0.028))):
-            snow_cap(b, side * 1.045 - wide / 2, side * 1.045 + wide / 2, za, zc, DECK + 0.001, deep, 20.0 + 3 * k + side, over=0.010)
+            for k in range(5):
+                r = 0.016 + 0.034 * (0.5 + 0.9 * wild(zc * 7 + k * 1.7, side * 3.0, 9.0)) * (1.0 if k % 2 else 0.6)
+                with b.push((0, 0.262 - WHEEL + 0.002 - 0.25 * r, 0)):
+                    slope.snow_lump(b, x + (0.17 if k < 3 else -0.17) + 0.09 * wild(k * 2.3, zc * 5, 8.0), zc + 0.13 * wild(k * 1.9, zc * 3, 7.0), r, 20 + k + zc * 9 + side, sides=9)
+        # Thrown on the deck behind the bars; it stays where bonnet, cab and drop side give it shelter.
+        slope.snow_on(b, *sorted((side * 0.56, side * 1.105)), -0.70, 1.56, DECK, 0.034, 20.0 + 7 * side, bare=0.62, foot=lambda x, z, side=side: math.exp(-max(0.0, abs(x) - (0.70 if z < 0.36 else 0.60)) / 0.07) * 0.55)
         snow_cap(b, side * 0.80 - 0.29, side * 0.80 + 0.29, -1.612, -1.592, DECK - 0.005, 0.030, 31.0 + side, over=0.012)
     snow_cap(b, -0.80, 0.78, -0.72, 0.36, 2.083, 0.040, 41.0, over=0.0)
-    for k, (x0, x1, z0, z1, deep) in enumerate(((-1.03, -0.45, -1.56, -1.22, 0.085), (0.36, 1.03, -1.57, -1.30, 0.070), (0.80, 1.03, -1.25, -0.84, 0.050), (-0.40, 0.30, -1.58, -1.46, 0.045))):
-        snow_cap(b, x0, x1, z0, z1, DECK + 0.029, deep, 51.0 + k, over=0.0)
+    slope.snow_on(b, -1.045, 1.045, -1.585, -0.80, DECK + 0.029, 0.062, 51.0, bare=0.55, cell=0.10, foot=lambda x, z: 0.75 * math.exp(-min(1.045 - abs(x), z + 1.585) / 0.10))
     snow_cap(b, -0.47, 0.47, 1.588, 1.632, 0.783, 0.030, 61.0, over=0.008)
 
 
@@ -518,8 +519,9 @@ def drag(snow: bool = False) -> art.Builder:
                 return (x, max(-0.01, r * math.sin(a) * 1.05) - 0.004, z + 0.030 + r * 0.95 * (1 - math.cos(a)) * (1.25 if k == n - 1 else 0.9))
 
             b.sheet(roll, 40, 5 if k == n - 1 else 3, slope.SNOW, facing=(0, 1, 0))
-        for k, (x0, x1, za, zb, y, deep) in enumerate(((-0.42, -0.19, 0.16, 0.56, 0.247, 0.026), (0.23, 0.42, 0.32, 0.57, 0.247, 0.022), (-0.42, -0.24, -0.84, -0.60, 0.247, 0.028), (0.20, 0.36, -0.80, -0.52, 0.247, 0.024), (-0.50, 0.50, cz - 0.27, cz + 0.05, 0.415, 0.050))):
-            snow_cap(b, x0, x1, za, zb, y, deep, 71.0 + k, over=0.008)
+        for x in (-0.30, 0.30):  # on each board for itself: between them one looks down on the slats
+            slope.snow_on(b, x - 0.122, x + 0.122, z0 + 0.03, z1 - 0.03, 0.247, 0.034, 71.0 + 6 * x, bare=0.50, cell=0.04, foot=lambda x, z: 0.6 * math.exp(-min(abs(z - cz - 0.30), abs(z - cz + 0.30)) / 0.05))
+        slope.snow_on(b, -0.50, 0.50, cz - 0.27, cz + 0.27, 0.392, 0.060, 75.0, bare=0.34)
         for side in (-1, 1):
             slope.snow_line(b, (side * half, 0.283, z0 + 0.05), (side * half, 0.283, z1), 0.058, 0.024, 81.0 + side)
             slope.snow_line(b, (side * 0.98, 0.215, 0.76), (side * 0.30, 0.375, 1.46), 0.032, 0.016, 83.0 + side)

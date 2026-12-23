@@ -363,12 +363,54 @@ def snow_heap(b: Builder, x: float, z: float, rx: float, rz: float, height: floa
         b.sheet(point, sides, rings, SNOW, facing=(0, 1, 0))
 
 
-def snow_lump(b: Builder, x: float, z: float, r: float, seed: float, sides: int = 8, rings: int = 5):
+def snow_field(b: Builder, surface, height, nu: int, nv: int, sink: float = 0.007):
+    """Snow lying on something: `surface(u, v)` is (point, normal), `height(u, v)` how deep it lies there in metres. Where that is negative there is none:
+    the sheet dips under the surface, so the outline is where the two meet and nobody cuts it out. Cells that are wholly below are not built."""
+    grid = {}
+
+    def vertex(i: int, j: int):
+        if (i, j) not in grid:
+            u, v = i / nu, j / nv
+            (x, y, z), (nx, ny, nz) = surface(u, v)
+            h = max(depth[i, j], -sink)
+            grid[i, j] = b.bm.verts.new(to_blender(b.world((x + nx * h, y + ny * h, z + nz * h))))
+        return grid[i, j]
+
+    depth = {(i, j): height(i / nu, j / nv) for i in range(nu + 1) for j in range(nv + 1)}
+    faces = []
+    for j in range(nv):
+        for i in range(nu):
+            corners = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)]
+            if max(depth[c] for c in corners) <= 0:
+                continue
+            f = b.bm.faces.new([vertex(*c) for c in corners])
+            f.normal_update()
+            if from_blender(f.normal).dot(b.direction(surface((i + 0.5) / nu, (j + 0.5) / nv)[1])) < 0:
+                f.normal_flip()
+            faces.append(f)
+    b._paint(faces, SNOW, True)
+    return faces
+
+
+def snow_on(b: Builder, x0: float, x1: float, z0: float, z1: float, y: float, depth: float, seed: float, bare: float = 0.5, foot=lambda x, z: 0.0, cell: float = 0.040):
+    """Blown snow on a level surface, in patches as the wind left them: `bare` is about the share left free, `foot(x, z)` in 0..1 says where it gathers."""
+    nu, nv = max(4, round((x1 - x0) / cell)), max(4, round((z1 - z0) / cell))
+
+    def height(u: float, v: float) -> float:
+        x, z = x0 + (x1 - x0) * u, z0 + (z1 - z0) * v
+        rim = min(1.0, min(x - x0, x1 - x, z - z0, z1 - z) / 0.05)
+        lie = 0.5 + 0.95 * wild(x * 2.3 + seed, z * 1.5, seed) + 0.30 * wild(x * 7.0, z * 5.0, seed + 1) + 0.9 * foot(x, z) - bare
+        return depth * (min(1.0, lie * 1.5) - 0.9 * (1 - rim)) + (0.10 * depth * wild(x * 17, z * 13, seed + 2) if lie > 0 else 0.0)
+
+    return snow_field(b, lambda u, v: ((x0 + (x1 - x0) * u, y, z0 + (z1 - z0) * v), (0.0, 1.0, 0.0)), height, nu, nv)
+
+
+def snow_lump(b: Builder, x: float, z: float, r: float, seed: float, sides: int = 10, rings: int = 5):
     """A lump that fell off a shovel: crumbled round, never a stone with flat faces."""
     def point(u: float, v: float):
         a, q = math.tau * u, math.pi * (0.02 + 0.80 * v)
         n = (math.sin(q) * math.cos(a), math.cos(q), math.sin(q) * math.sin(a))
-        g = r * (1 + 0.55 * wild(n[0] * 1.6 + n[1], n[2] * 1.6 - n[1], seed) + 0.25 * wild(n[0] * 4 + n[1], n[2] * 4, seed + 1))
+        g = r * (1 + 0.42 * wild(n[0] * 1.1 + n[1] * 0.6, n[2] * 1.1 - n[1] * 0.6, seed) + 0.09 * wild(n[0] * 2.6 + n[1], n[2] * 2.6, seed + 1))
         return (x + n[0] * g * 1.1, 0.42 * r + n[1] * g * 0.75, z + n[2] * g)
 
     b.turn_out(b.sheet(point, sides, rings, SNOW), (x, 0.42 * r, z))

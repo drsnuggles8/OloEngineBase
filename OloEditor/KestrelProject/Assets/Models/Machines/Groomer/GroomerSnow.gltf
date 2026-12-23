@@ -307,35 +307,35 @@
   {
    "bufferView": 16,
    "componentType": 5126,
-   "count": 7659,
+   "count": 7615,
    "max": [
-    1.1346057653427124,
+    1.1050000190734863,
     2.123910665512085,
-    1.6685510873794556
+    1.6620886325836182
    ],
    "min": [
-    -1.1423367261886597,
-    0.010526543483138084,
-    -1.6781271696090698
+    -1.1050000190734863,
+    0.01411070954054594,
+    -1.6650184392929077
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 17,
    "componentType": 5126,
-   "count": 7659,
+   "count": 7615,
    "type": "VEC3"
   },
   {
    "bufferView": 18,
    "componentType": 5126,
-   "count": 7659,
+   "count": 7615,
    "type": "VEC2"
   },
   {
    "bufferView": 19,
    "componentType": 5123,
-   "count": 23724,
+   "count": 25056,
    "type": "SCALAR"
   }
  ],
@@ -438,32 +438,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 91908,
+   "byteLength": 91380,
    "byteOffset": 2050948,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 91908,
-   "byteOffset": 2142856,
+   "byteLength": 91380,
+   "byteOffset": 2142328,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 61272,
-   "byteOffset": 2234764,
+   "byteLength": 60920,
+   "byteOffset": 2233708,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 47448,
-   "byteOffset": 2296036,
+   "byteLength": 50112,
+   "byteOffset": 2294628,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 2343484,
+   "byteLength": 2344740,
    "uri": "GroomerSnow.bin"
   }
  ],
