@@ -180,6 +180,27 @@ class Builder:
                     at = origin + rot @ (sum(piece, Vector((0, 0, 0))) / len(piece))
                     raise ValueError(f"{name}: something stands in the way to the {what}, near ({at.x:.2f}, {at.y:.2f}, {at.z:.2f})")
 
+    def settle(self, amount: float = 0.018, seed: float = 1.0, still=()):
+        """Let a finished house settle: every line in it gives by up to about `amount` metres over a few metres, as after two hundred
+        winters. One continuous movement, so nothing opens; at the ground it stays where it is.
+
+        `still` are boxes (low, high) that do not move, for roofs: a face as long as the house cannot follow the shingles on it, and
+        would come through them."""
+        from mathutils import noise
+
+        for v in self.bm.verts:
+            p = from_blender(v.co)
+            up = min(1.0, max(0.0, p.y) / 1.6)
+            for low, high in still:
+                away = math.sqrt(sum(max(low[k] - p[k], 0.0, p[k] - high[k]) ** 2 for k in range(3)))
+                t = min(1.0, away / 0.8)
+                up *= t * t * (3 - 2 * t)
+            if up <= 0.0:
+                continue
+            q = Vector((p.x / 4.3, p.y / 3.1, p.z / 4.3))
+            a, c, e = (noise.noise(q + Vector((seed * 5.1 + k * 17.3, k * 3.7, seed))) for k in range(3))
+            v.co = to_blender(p + Vector((a * amount, c * amount * 0.75, e * amount)) * (2.0 * up))
+
     def world(self, p) -> Vector:
         rot, origin = self._stack[-1]
         return origin + rot @ Vector(p)
@@ -574,7 +595,7 @@ class Builder:
         bmesh.ops.recalc_face_normals(self.bm, faces=faces)
         if bevel > 0:
             edges = list(dict.fromkeys(e for f in caps for e in f.edges))
-            self._bevel(edges, bevel, material)
+            faces = self._bevel(edges, bevel, material)  # bmesh replaced the old ones
         return faces
 
     def card(self, corners, material: str, crop=(0.0, 0.0, 1.0, 1.0)):
@@ -659,7 +680,14 @@ class Builder:
                 along = {k: begin + reach - (a - begin) for k, a in along.items()}
             # A member longer than the band is stretched over it: its foot is worn once, not again every two metres.
             fit = min(1.0, 0.96 * SHEET_METRES / max(reach, 1e-6))
-            u = {k: (a - begin) * fit / SHEET_METRES for k, a in along.items()}
+            skip = 0.0
+            if abs(axis.y) > 0.7 and reach > 0.5:  # boards side by side must not all be worn at the same height: some are stretched, some lack the worn foot
+                vary = _hash01(centre.y, centre.x, centre.z)
+                fit *= 0.72 + 0.28 * vary
+                if shift > 0.62:
+                    skip = 0.16 + (0.80 - min(0.80, reach * fit / SHEET_METRES)) * vary
+                    fit = min(fit, (0.98 - skip) * SHEET_METRES / reach)
+            u = {k: skip + (a - begin) * fit / SHEET_METRES for k, a in along.items()}
             if high - low < 0.013:  # a chamfer: the band's own worn edge
                 t = {k: 0.07 * (s - low) / max(high - low, 1e-9) for k, s in side.items()}
             else:

@@ -23,8 +23,8 @@ AssetSpec:
           swaps to snow yet.
     - Mesh: KioskSnow.gltf
       Kind: Building
-      Size: [4.66, 3.48, 4.7]
-      Footprint: [-2.4, -2.4, 2.4, 2.4]
+      Size: [4.66, 3.39, 4.79]
+      Footprint: [-2.4, -2.5, 2.4, 2.5]
       CloseUps:
         - [5.2, 2.2, 5.6, 0, 1.5, 0, 40]
       Reference: docs/content/reference/chapel-hirschegg-1952.jpg

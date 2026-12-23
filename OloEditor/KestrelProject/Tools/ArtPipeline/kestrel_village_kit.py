@@ -14,7 +14,7 @@ import bmesh
 from mathutils import Vector
 
 import kestrel_alpine_kit as kit
-from kestrel_art import Builder, to_blender
+from kestrel_art import Builder, from_blender, to_blender
 
 LOGS = ("TrimTimber:hewn", "TrimTimber:dark0", "TrimTimber:dark1", "TrimTimber:hewn")
 OLD_LOGS = ("TrimTimber:grey0", "TrimTimber:hewn", "TrimTimber:grey1", "TrimTimber:dark1")
@@ -97,9 +97,11 @@ def rubble_wall(b: Builder, wall: kit.Wall, y0: float, y1: float, openings=(), r
         if y + h < y1 and not any(x < o[2] + 0.06 and x + w > o[0] - 0.06 and y < o[3] + 0.06 and y + h > o[1] - 0.06 for o in openings):
             kit.face_stone(b, x, y, x + w, y + h, -0.02, rng.uniform(0.022, 0.048), rng)
     for x0, ya, x1, yb in openings:
-        d = -reveal
-        for ring, coords in (([(x0, ya, 0), (x0, ya, d), (x0, yb, d), (x0, yb, 0)], [(0, ya), (d, ya), (d, yb), (0, yb)]), ([(x1, ya, d), (x1, ya, 0), (x1, yb, 0), (x1, yb, d)], [(d, ya), (0, ya), (0, yb), (d, yb)]),
-                             ([(x0, yb, 0), (x0, yb, d), (x1, yb, d), (x1, yb, 0)], [(x0, 0), (x0, d), (x1, d), (x1, 0)]), ([(x0, ya, d), (x0, ya, 0), (x1, ya, 0), (x1, ya, d)], [(x0, d), (x0, 0), (x1, 0), (x1, d)])):
+        d, open_above = -reveal, yb >= y1 - 1e-6  # an opening up to the wall's top has no lintel
+        for number, (ring, coords) in enumerate((([(x0, ya, 0), (x0, ya, d), (x0, yb, d), (x0, yb, 0)], [(0, ya), (d, ya), (d, yb), (0, yb)]), ([(x1, ya, d), (x1, ya, 0), (x1, yb, 0), (x1, yb, d)], [(d, ya), (0, ya), (0, yb), (d, yb)]),
+                             ([(x0, yb, 0), (x0, yb, d), (x1, yb, d), (x1, yb, 0)], [(x0, 0), (x0, d), (x1, d), (x1, 0)]), ([(x0, ya, d), (x0, ya, 0), (x1, ya, 0), (x1, ya, d)], [(x0, d), (x0, 0), (x1, 0), (x1, d)]))):
+            if open_above and number == 2:
+                continue
             verts = [b.bm.verts.new(to_blender(b.world(p))) for p in ring]
             face = b.bm.faces.new(verts)
             b._paint([face], "RubbleStone")
@@ -446,8 +448,9 @@ def gate(b: Builder, x: float, y: float, width: float, height: float, rng: rando
             b.box((sx, y + height * 0.50, d + 0.086), (0.045, 0.14, 0.055), "TrimJoinery:iron", bevel=0.006)
 
 
-def steps(b: Builder, x: float, width: float, top: float, z: float, count: int, rng: random.Random, going: float = 0.30, rail: int = 0):
-    """Stone steps down from `top` to the ground in front of a wall's frame; each block goes on into the ground. `rail`: an iron handrail on that side."""
+def steps(b: Builder, x: float, width: float, top: float, z: float, count: int, rng: random.Random, going: float = 0.30, rail: int = 0, film: float = 0.0):
+    """Stone steps down from `top` to the ground in front of a wall's frame; each block goes on into the ground. `rail`: an iron handrail on
+    that side. `film`: the share of each tread under a trodden film of snow, worn through where people walk."""
     b.approach("steps", (x - width / 2 + 0.05, top + 0.15, z + 0.30), (x + width / 2 - 0.05, top + 1.55, z + going * count + 0.90))
     for k in range(count):
         height = top * (count - k) / count
@@ -458,6 +461,9 @@ def steps(b: Builder, x: float, width: float, top: float, z: float, count: int, 
         cuts = [0.0, 0.56, 1.0] if k % 2 else [0.0, 0.31, 0.70, 1.0]
         for number, (a, c) in enumerate(zip(cuts, cuts[1:])):
             kit.dressed(b, (x - wide / 2 + wide * (a + c) / 2, height - 0.037, zz + 0.012), (wide * (c - a) - 0.008, 0.074, going + 0.05), rng.randrange(8) + number, bevel=0.012)
+        if film:
+            near, far = z + going * k + (0.034 if k else 0.01), z + going * (k + 1) + 0.032
+            kit.snow_film(b, x - wide / 2 + 0.01, x + wide / 2 - 0.01, near, far, height - 0.002, x * 1.7 + 5.0 * k + width, cover=film + 0.10, lanes=((x, 0.22 * width),), step=0.062, thick=0.014)
     if rail:
         rx, end = x + rail * (width / 2 + 0.07), z + going * count + 0.06
         b.pipe([(rx, -kit.FOUNDATION, end), (rx, 0.92, end), (rx, top + 0.92, z + 0.10), (rx, top + 0.92, z)], 0.018, "TrimJoinery:iron", sides=7, bend=0.10, steps=2)
@@ -634,21 +640,23 @@ def cart_wheel(b: Builder, x: float, y: float, z: float, radius: float = 0.55, l
 # their triangles. A building the player walks up to uses the full parts.
 
 
-def plain_foot(b: Builder, width: float, depth: float, top: float, seed: int = 1):
-    """A rubble base five centimetres proud of the walls, down to the foundation, with a sloped ledge."""
+def plain_foot(b: Builder, width: float, depth: float, top: float, seed: int = 1, door=None):
+    """A rubble base five centimetres proud of the walls, down to the foundation, with a sloped ledge. `door` (x0, x1, y) is where it opens in
+    the front for a threshold at that height; without it the foot hides the door's lower end."""
     out = 0.05
     for k, (x, z, yaw, length) in enumerate(((-width / 2, depth / 2, 0, width), (width / 2, depth / 2, 90, depth), (width / 2, -depth / 2, 180, width), (-width / 2, -depth / 2, 270, depth))):
         with kit.Wall(b, (x, 0, z), yaw, length):
             with b.push((-out, 0, out)):
-                rubble_wall(b, kit.Wall(b, (0, 0, 0), 0, length + 2 * out), 0.0, top, (), below=kit.FOUNDATION, rough=0.016, seed=seed + k, cell=0.55)
-            b.poly([(-out, top, out), (length + out, top, out), (length, top + 0.045, -0.01), (0, top + 0.045, -0.01)], "RubbleStone")
+                rubble_wall(b, kit.Wall(b, (0, 0, 0), 0, length + 2 * out), 0.0, top, [(door[0] + out, door[2], door[1] + out, top + 0.1)] if door and k == 0 else (), below=kit.FOUNDATION, rough=0.016, seed=seed + k, cell=0.55)
+            for a, c in ((0.0, door[0]), (door[1], length)) if door and k == 0 else ((0.0, length),):
+                b.poly([(a - (out if a == 0 else 0), top, out), (c + (out if c == length else 0), top, out), (c, top + 0.045, -0.01), (a, top + 0.045, -0.01)], "RubbleStone")
 
 
 def plain_window(b: Builder, x: float, y: float, width: float, height: float, glass: str = "glassLace", reveal: float = 0.13, shutter: str | None = None, casing: str | None = None, snow: bool = False):
     """A window for scenery: its picture, a frame with a cross, a sill, plank shutters laid back on the wall, snow on the sill."""
     d, f, paint = -reveal, 0.052, "TrimJoinery:cream"
     x1, y1 = x + width, y + height
-    b.card([(x + 0.03, y + 0.03, d + 0.02), (x1 - 0.03, y + 0.03, d + 0.02), (x1 - 0.03, y1 - 0.03, d + 0.02), (x + 0.03, y1 - 0.03, d + 0.02)], f"TrimJoinery:{glass}")
+    kit.glazing(b, x + 0.03, y + 0.03, x1 - 0.03, y1 - 0.03, d + 0.02, glass, 2, 2)
     for a, c, e, g, sides in ((x, y, x + f, y1, "r"), (x1 - f, y, x1, y1, "l"), (x + f, y1 - f, x1 - f, y1, "b"), (x + f, y, x1 - f, y + f, "t"), (x + width / 2 - 0.028, y + f, x + width / 2 + 0.028, y1 - f, "lr")):
         kit.member(b, a, c, e, g, d, d + 0.060, paint, 0.0, sides=sides)
     kit.member(b, x + f, y + height * 0.66 - 0.016, x1 - f, y + height * 0.66 + 0.016, d, d + 0.046, paint, 0.0, sides="tb")
@@ -729,7 +737,7 @@ def dial(b: Builder, x: float, y: float, radius: float, front: float = 0.09, sid
     b.lathe((x, y, 0.0), (0, 0, 1), [(radius + 0.07, 0.0), (radius + 0.07, front + 0.015), (radius + 0.02, front + 0.035), (radius - 0.01, front)], "TrimJoinery:brass", segments=sides)
 
 
-def shingled_face(b: Builder, foot_a, foot_b, top_a, top_b, rng: random.Random, course: float = 0.20, damp: bool = True):
+def shingled_face(b: Builder, foot_a, foot_b, top_a, top_b, rng: random.Random, course: float = 0.20, damp: bool = True, wide: float = 2.4):
     """Courses of shingles on one flat face of a spire, a hipped roof or a skirt: its foot from left to right as seen from outside,
     and its top edge, which may be a single point."""
     fa, fb, ta, tb = (Vector(b.world(p)) for p in (foot_a, foot_b, top_a, top_b))
@@ -755,7 +763,7 @@ def shingled_face(b: Builder, foot_a, foot_b, top_a, top_b, rng: random.Random, 
             verts = [b.bm.verts.new(to_blender(points[i])) for i in keep]
             face = b.bm.faces.new(verts)
             b._paint([face], "ShingleRoof")
-            b._set_uv(face, {v: ((points[i] - fa).dot(along) / 2.4 + shift, vs[i]) for v, i in zip(verts, keep)})
+            b._set_uv(face, {v: ((points[i] - fa).dot(along) / wide + shift, vs[i]) for v, i in zip(verts, keep)})
 
 
 def hip_boards(b: Builder, foot, top, material: str = "TrimTimber:grey1", width: float = 0.11):
@@ -773,3 +781,559 @@ def snow_face(b: Builder, foot_a, foot_b, top, part: float, depth: float):
     for (a, c), (d, e) in zip(lines, lines[1:]):
         faces.append(b.bm.faces.new([b.bm.verts.new(to_blender(p)) for p in (a, c, e, d)]))
     b._paint(faces, kit.SNOW, True)
+
+
+# --- a finished facade ------------------------------------------------------------------------------
+# For houses one stands in front of: plaster thrown on by hand, stone and joinery that fit together, traces of people.
+
+
+def _zip(b: Builder, outer, inner, middle):
+    """Triangles between two closed rings of (x, y, vert) round `middle`, both counter-clockwise."""
+    turn = lambda p: math.atan2(p[1] - middle[1], p[0] - middle[0])  # noqa: E731
+    start = min(range(len(outer)), key=lambda k: abs(turn(outer[k]) + math.pi * 0.75))
+    outer = outer[start:] + outer[:start]
+    first = min(range(len(inner)), key=lambda k: math.dist(inner[k][:2], outer[0][:2]))
+    inner = inner[first:] + inner[:first]
+    faces, i, j = [], 0, 0
+    n, m = len(outer), len(inner)
+    while i < n or j < m:
+        a, c = outer[i % n], inner[j % m]
+        an, cn = outer[(i + 1) % n], inner[(j + 1) % m]
+        if j >= m or (i < n and math.dist(an[:2], c[:2]) <= math.dist(cn[:2], a[:2])):
+            faces.append(b.bm.faces.new([a[2], an[2], c[2]]))
+            i += 1
+        else:
+            faces.append(b.bm.faces.new([a[2], cn[2], c[2]]))
+            j += 1
+    return faces
+
+
+def plaster_wall(b: Builder, wall: kit.Wall, y0: float, y1: float, openings=(), reveal: float = 0.24, splay: float = 0.10, foot: float = 0.0, material: str = "LimeRender", uneven: float = 0.019, cell: float = 0.62, soft: float = 0.085, runs: bool = True, flat=(), ledges=()):
+    """A wall as a mason leaves it: a little hollow here and full there, every edge rounded by the trowel, the reveals of arched
+    openings (x0, y0, x1, y1, "arch") splayed to let the light in; a sixth value sets one opening's splay. Its right-hand corner is rounded with the next
+    wall's by `soft` metres and chipped a little. Under square windows the rain has run down (`runs`). Its map runs up and down again like `rendered_wall(tall=True)`.
+    In the rectangles `flat` (x0, y0, x1, y1) it lies true, for what is painted or hung there. Under `ledges` (x0, x1, y) water has run down too."""
+    length, roundness = wall.length, 0.034
+    seed = wall.origin[0] * 0.37 + wall.origin[2] * 0.71 + wall.yaw * 0.013
+    boxes = []
+    for o in openings:
+        m = [min(0.17, 0.92 * d) for d in (o[0], o[1] - y0, length - o[2], y1 - o[3])]
+        for p in openings:  # leave room for a neighbour
+            if p is not o and p[1] < o[3] + 0.2 and p[3] > o[1] - 0.2:
+                m[2] = min(m[2], 0.46 * (p[0] - o[2])) if p[0] >= o[2] else m[2]
+                m[0] = min(m[0], 0.46 * (o[0] - p[2])) if p[2] <= o[0] else m[0]
+        if runs and len(o) < 5:
+            m[1] = max(m[1], min(0.85, o[1] - foot - 0.95, 0.80 * min([o[1] - y0] + [o[1] - p[3] for p in openings if p[3] <= o[1] and p[2] > o[0] and p[0] < o[2]])))
+        boxes.append((o[0] - m[0], o[1] - m[1], o[2] + m[2], o[3] + m[3]))
+
+    def lines(low, high, fixed):
+        out = sorted({round(v, 5) for v in (low, high, *fixed) if low - 1e-6 <= v <= high + 1e-6})
+        fine = []
+        for a, c in zip(out, out[1:]):
+            n = max(1, math.ceil((c - a) / cell))
+            fine += [a + (c - a) * k / n for k in range(n)]
+        return [*fine, out[-1]]
+
+    gx = lines(soft, length - soft, [v for q in boxes for v in (q[0], q[2])] + [v for q in ledges for v in q[:2]])
+    gy = lines(y0, y1, [v for q in boxes for v in (q[1], q[3])] + [foot + v for v in kit.LIME_TURNS] + [v for q in ledges for v in (q[2], q[2] - 0.84)])
+
+    def relief(x, y):
+        calm = min(1.0, (x - soft) / 0.35, (length - soft - x) / 0.35)  # the corners stay where the neighbouring wall expects them
+        for a, c, e, g in flat:
+            calm *= kit.smooth01(math.hypot(max(a - x, 0.0, x - e), max(c - y, 0.0, y - g)) / 0.45)
+        return uneven * max(0.0, calm) * (1.0 * kit.wild(x / 1.5, y / 1.5, seed) + 0.65 * kit.wild(x / 0.62, y / 0.62, seed + 1))
+
+    def uv(x, y):
+        return x / 2.0 + seed, kit.lime_v(y - foot)
+
+    at = {}
+
+    def vert(x, y):
+        key = (round(x, 4), round(y, 4))
+        if key not in at:
+            at[key] = b.bm.verts.new(to_blender(b.world((x, y, relief(x, y)))))
+        return at[key]
+
+    place, faces, wet = {}, [], {}
+
+    def note(face_list):
+        faces.extend(face_list)
+
+    for i in range(len(gx) - 1):
+        for j in range(len(gy) - 1):
+            mx, my = (gx[i] + gx[i + 1]) / 2, (gy[j] + gy[j + 1]) / 2
+            if any(q[0] < mx < q[2] and q[1] < my < q[3] for q in boxes):
+                continue
+            corners = [vert(gx[i], gy[j]), vert(gx[i + 1], gy[j]), vert(gx[i + 1], gy[j + 1]), vert(gx[i], gy[j + 1])]
+            note([b.bm.faces.new(corners)])
+            for a, c, y in ledges:
+                if a < mx < c and y - 0.84 < my < y:
+                    wet[faces[-1]] = {v: (uv(x, level)[0], 0.995 - (y - level) / 3.0) for v, x, level in zip(corners, (gx[i], gx[i + 1], gx[i + 1], gx[i]), (gy[j], gy[j], gy[j + 1], gy[j + 1]))}
+    for key, v in at.items():
+        place[v] = uv(*key)
+    for o, q in zip(openings, boxes):
+        x0, ya, x1, yb = o[:4]
+        arch = len(o) > 4
+        r, middle = (x1 - x0) / 2, ((x0 + x1) / 2, (ya + yb) / 2)
+        top = yb - r if arch else yb
+        outline = [((x0 + x1) / 2, ya, 0, -1), (x1, ya, 0.7, -0.7), (x1, (ya + top) / 2, 1, 0)]
+        if arch:
+            outline += [(middle[0] + r * math.cos(math.pi * k / 18), top + r * math.sin(math.pi * k / 18), math.cos(math.pi * k / 18), math.sin(math.pi * k / 18)) for k in range(19)]
+        else:
+            outline += [(x1, yb, 0.7, 0.7), ((x0 + x1) / 2, yb, 0, 1), (x0, yb, -0.7, 0.7)]
+        outline += [(x0, (ya + top) / 2, -1, 0), (x0, ya, -0.7, -0.7)]
+        border = [(x, q[1]) for x in gx if q[0] - 1e-6 <= x <= q[2] + 1e-6] + [(q[2], y) for y in gy if q[1] + 1e-6 < y < q[3] - 1e-6]
+        border += [(x, q[3]) for x in reversed(gx) if q[0] - 1e-6 <= x <= q[2] + 1e-6] + [(q[0], y) for y in reversed(gy) if q[1] + 1e-6 < y < q[3] - 1e-6]
+        outer = [(x, y, vert(x, y)) for x, y in border]
+        for x, y, v in outer:
+            place[v] = uv(x, y)
+        rings = []
+        walk = [0.0]  # the way round the opening, for the reveal's texture
+        for p, n in zip(outline, outline[1:]):
+            walk.append(walk[-1] + math.dist(p[:2], n[:2]))
+        spread = (o[5] if len(o) > 5 else splay) if arch else 0.0
+        fine = ((0.010, -0.009),), ((-spread * 0.5, -(reveal + roundness) / 2),) if arch else ()  # only on a wall one stands in front of
+        fine = fine if cell < 1.0 else ((), ())
+        for out, depth in ((roundness, None), *fine[0], (0.0, -roundness), *fine[1], (-spread, -reveal)):
+            ring = []
+            for k, (x, y, nx, ny) in enumerate(outline):
+                level = y <= ya + 1e-6 and out < 0  # the sill does not splay
+                px_, py_ = x + nx * out, y + (0.0 if level else ny * out)
+                z = relief(px_, py_) if depth is None else depth
+                v = b.bm.verts.new(to_blender(b.world((px_, py_, z))))
+                place[v] = uv(px_, py_) if out > 0 else (seed + walk[k] / 2.0, 0.40 - (depth or 0.0) / 3.0)
+                ring.append((px_, py_, v))
+            rings.append(ring)
+        made = _zip(b, outer, rings[0], middle)
+        note(made)
+        if runs and not arch:  # what lies wholly under the sill takes the part of the map where water has run
+            for f in made:
+                ys = {v: next(p[1] for p in (*outer, *rings[0]) if p[2] is v) for v in f.verts}
+                if max(ys.values()) <= ya + 0.002:
+                    wet[f] = {v: (place[v][0], 0.995 - (ya - level) / 3.0) for v, level in ys.items()}
+        for a, c in zip(rings, rings[1:]):
+            for k in range(len(a)):
+                n = (k + 1) % len(a)
+                note([b.bm.faces.new([a[k][2], a[n][2], c[n][2], c[k][2]])])
+    b._paint(faces, material, True)
+    for f in faces:
+        b._set_uv(f, wet.get(f) or {v: place[v] for v in f.verts})
+    if soft <= 0.0:
+        return
+    # The corner to the next wall: a quarter round that wanders, with a few knocks in it at the height of carts and shoulders.
+    rows = [y0 + (y1 - y0) * k / max(4, round((y1 - y0) / 0.33)) for k in range(max(4, round((y1 - y0) / 0.33)) + 1)]
+    grid = []
+    for y in rows:
+        line = []
+        for k in range(5):
+            a = math.pi / 2 * k / 4
+            dent = math.sin(2 * a) * (0.028 * kit.wild(y / 0.8, seed, 2.0) + 0.012 * kit.wild(y / 0.3, seed, 8.0) - 0.060 * max(0.0, kit.wild(y / 0.33, seed + 3.0, 5.0) - 0.18) * (1.0 if y - foot < 2.2 else 0.3))
+            r = soft + dent
+            line.append(b.bm.verts.new(to_blender(b.world((length - soft + r * math.sin(a), y, -soft + r * math.cos(a))))))
+        grid.append(line)
+    turned = []
+    for j in range(len(rows) - 1):
+        for k in range(4):
+            f = b.bm.faces.new([grid[j][k], grid[j][k + 1], grid[j + 1][k + 1], grid[j + 1][k]])
+            turned.append((f, j, k))
+    b._paint([f for f, _, _ in turned], material, True)
+    for f, j, k in turned:
+        us = [(length + 0.02 * q) / 2.0 + seed for q in (k, k + 1, k + 1, k)]
+        b._set_uv(f, {v: (u, kit.lime_v(rows[r] - foot)) for v, u, r in zip(f.verts, us, (j, j, j + 1, j + 1))})
+
+
+def _block(b: Builder, outline, back: float, front: float, cut: float, bevel: float = 0.012, turn: float = 0.0):
+    """One dressed stone of any flat `outline` (x, y) from z = back to front, with one stone's grain all over."""
+    made = b.plate([(x, y, back) for x, y in outline], (0, 0, 1), front - back, kit.ROCK, bevel=bevel)
+    cx, cy = sum(p[0] for p in outline) / len(outline), sum(p[1] for p in outline) / len(outline)
+    inverse = b._stack[-1][0].transposed()
+    origin = b._stack[-1][1]
+    flip = (1 if round(cx * 977) % 2 else -1, 1 if round(cy * 733) % 2 else -1)  # turned as the mason needed it, so no two show the same face
+    for f in made or ():
+        local = {v: inverse @ (from_blender(v.co) - origin) for v in f.verts}
+        p = list(local.values())
+        n = (p[1] - p[0]).cross(p[2] - p[0])
+        axis = max(range(3), key=lambda k: abs(n[k]))
+        i, j = ((2, 1), (0, 2), (0, 1))[axis]
+        spin = (math.cos(turn), math.sin(turn)) if axis == 2 else (1.0, 0.0)
+        flat = {v: (q[i] - cx * (i == 0), q[j] - cy * (j == 1)) for v, q in local.items()}
+        kit.rock_uv(b, f, {v: ((p_ * spin[0] + q_ * spin[1]) * flip[0], (q_ * spin[0] - p_ * spin[1]) * flip[1]) for v, (p_, q_) in flat.items()}, cut)
+
+
+def lime_face(b: Builder, left, right, y0: float, y1: float, foot: float, material: str = "LimeRenderGrey", along: float = 0.0, step: float = 9.0):
+    """An upright plastered face from `left` to `right` ((x, z), as seen from outside), its map running up the wall as `plaster_wall`'s does,
+    so that neither a splashed foot nor a run-off shows half way up. `step`: the longest piece, where it has to follow a wall that settles."""
+    marks = sorted({y0, y1, *(foot + v for v in kit.LIME_TURNS if y0 < foot + v < y1)})
+    ys = [a + (c - a) * k / math.ceil((c - a) / step) for a, c in zip(marks, marks[1:]) for k in range(math.ceil((c - a) / step))] + [y1]
+    width = math.dist(left, right)
+    for a, c in zip(ys, ys[1:]):
+        face = b.poly([(left[0], a, left[1]), (right[0], a, right[1]), (right[0], c, right[1]), (left[0], c, left[1])], material)
+        b._set_uv(face, {v: (along + s / 2.0, kit.lime_v(y - foot)) for v, (s, y) in zip([loop.vert for loop in face.loops], ((0.0, a), (width, a), (width, c), (0.0, c)))})
+
+
+def corner_bands(b: Builder, corners, spans, foot: float, wide: float = 0.42, proud: float = 0.020, material: str = "LimeRenderGrey"):
+    """The smooth bands of lime a mason draws up the corners of a church tower. `corners` are (x, z, inwards along x, inwards along z) in
+    the building's frame, `spans` heights (low, high). The wall behind has to lie true there (`plaster_wall(flat=)`)."""
+    for number, (x, z, ix, iz) in enumerate(corners):
+        ox, oz = x - ix * proud, z - iz * proud
+        for low, high in spans:
+            along_x, along_z = [(ox, oz), (x + ix * wide, oz)], [(ox, oz), (ox, z + iz * wide)]
+            back_x, back_z = [(x + ix * wide, oz), (x + ix * wide, z + iz * 0.02)], [(ox, z + iz * wide), (x + ix * 0.02, z + iz * wide)]
+            for (a, c), out in ((along_x, (0, -iz)), (along_z, (-ix, 0)), (back_x, (ix, 0)), (back_z, (0, iz))):
+                # Seen from outside, left to right runs along (out.z, -out.x).
+                if (c[0] - a[0]) * out[1] - (c[1] - a[1]) * out[0] < 0:
+                    a, c = c, a
+                lime_face(b, a, c, low, high, foot, material, along=number * 0.37 + out[0] * 0.2, step=0.70)
+
+
+def stone_arch(b: Builder, x0: float, y0: float, x1: float, y1: float, wide: float = 0.32, proud: float = 0.030, back: float = -0.24, stones: int = 11):
+    """A portal of dressed stone that fits: jambs in courses, wedge-shaped voussoirs with joints as thin as a knife, a keystone, and a
+    round moulding along the inner edge."""
+    r, m, spring, rng = (x1 - x0) / 2, (x0 + x1) / 2, y1 - (x1 - x0) / 2, random.Random(round((x0 + y1) * 100))
+    gap = 0.0042
+    cut = lambda: rng.uniform(0.13, 0.42)  # of one colour, and clear of the hole in the strip that one would find again on every stone  # noqa: E731
+    # The lime mortar they lie in, wiped nearly flush.
+    for k in range(stones * 2):
+        a, c = math.pi * k / (stones * 2), math.pi * (k + 1) / (stones * 2)
+        b.poly([(m + q * math.cos(t), spring + q * math.sin(t), proud - 0.011) for q, t in ((r + 0.004, a), (r + wide - 0.012, a), (r + wide - 0.012, c), (r + 0.004, c))], "LimeRender")
+    for side in (-1, 1):
+        y, k = y0, 0
+        while y < spring - 0.02:
+            h = min(spring - y, rng.uniform(0.34, 0.50))
+            h = spring - y if spring - y - h < 0.22 else h
+            reach = wide + (0.10 if k % 2 else 0.0)
+            a, c = sorted((m + side * r, m + side * (r + reach)))
+            b.poly([(a + 0.003, y, proud - 0.011), (c - 0.012, y, proud - 0.011), (c - 0.012, y + h, proud - 0.011), (a + 0.003, y + h, proud - 0.011)], "LimeRender")
+            _block(b, [(a, y + gap), (c, y + gap), (c, y + h - gap), (a, y + h - gap)], back, proud + rng.uniform(-0.006, 0.006), cut())
+            y, k = y + h, k + 1
+    for k in range(stones):
+        key = k == stones // 2
+        a0, a1 = math.pi * k / stones + gap / r, math.pi * (k + 1) / stones - gap / r
+        far = r + wide + (0.09 if key else rng.uniform(-0.01, 0.02))
+        outline = [(m + q * math.cos(t), spring + q * math.sin(t)) for q, t in ((r, a0), (far, a0), (far, (a0 + a1) / 2), (far, a1), (r, a1), (r, (a0 + a1) / 2))]
+        _block(b, outline, back, proud + (0.028 if key else rng.uniform(-0.006, 0.006)), cut(), turn=(a0 + a1) / 2 - math.pi / 2)
+    for k in range(stones * 2):  # the same mortar in the reveal
+        a, c = math.pi * k / (stones * 2), math.pi * (k + 1) / (stones * 2)
+        q = r + 0.006
+        b.poly([(m + q * math.cos(a), spring + q * math.sin(a), back), (m + q * math.cos(c), spring + q * math.sin(c), back), (m + q * math.cos(c), spring + q * math.sin(c), proud - 0.02), (m + q * math.cos(a), spring + q * math.sin(a), proud - 0.02)], "LimeRender")
+    for side in (-1, 1):
+        q = m + side * (r + 0.006)
+        b.poly([(q, y0, back), (q, spring, back), (q, spring, proud - 0.02), (q, y0, proud - 0.02)][:: side], "LimeRender")
+    path = [(m + r - 0.006, y0, proud - 0.012), (m + r - 0.006, spring, proud - 0.012)] + [(m + (r - 0.006) * math.cos(math.pi * k / 16), spring + (r - 0.006) * math.sin(math.pi * k / 16), proud - 0.012) for k in range(1, 16)]
+    path += [(m - r + 0.006, spring, proud - 0.012), (m - r + 0.006, y0, proud - 0.012)]
+    b.pipe(path, 0.015, "TrimJoinery:rock", sides=8, caps=False)
+
+
+def nailed_door(b: Builder, x: float, y: float, width: float, height: float, rng: random.Random, reveal: float = 0.20, tone: str = "TrimTimber:brown0", dark: str = "TrimTimber:hewn"):
+    """An inn's front door: two leaves, each a frame round two fields of boards laid as nested diamonds, studded with hand-made nails, with
+    a wrought handle on a long plate and a ring to knock with."""
+    from kestrel_scans import SHEET, SHEET_METRES, TRIMS
+
+    b.approach("door", (x + 0.15, y + 0.25, 0.45), (x + width - 0.15, y + 1.90, 2.20))
+    d = -reveal
+    b.poly([(x, y, d - 0.03), (x + width, y, d - 0.03), (x + width, y + height, d - 0.03), (x, y + height, d - 0.03)], kit.DARK[2])
+
+    def board(points, along, band, z):
+        """One flat board with a worn edge, its grain running `along` (x, y)."""
+        inner = _shrink(points, 0.0045)
+        strip = TRIMS["TrimTimber"][band.split(":")[1]]
+        v0, v1 = 1 - (strip.y1 - 4) / SHEET, 1 - (strip.y0 + 4) / SHEET
+        across = (-along[1], along[0])
+        low = min(px_ * across[0] + py_ * across[1] for px_, py_ in points)
+        high = max(px_ * across[0] + py_ * across[1] for px_, py_ in points)
+        start, k0 = rng.random(), min(1.0, (high - low) * SHEET / SHEET_METRES / (strip.y1 - strip.y0))
+        slide = rng.uniform(0, 1 - k0)
+        flat = lambda p: (start + (p[0] * along[0] + p[1] * along[1]) / SHEET_METRES, v0 + (v1 - v0) * (slide + k0 * (p[0] * across[0] + p[1] * across[1] - low) / max(1e-6, high - low)))  # noqa: E731
+        n = len(points)
+        for ring, zs in [([inner[i] for i in range(n)], [z] * n)] + [([points[i], points[(i + 1) % n], inner[(i + 1) % n], inner[i]], [z - 0.005, z - 0.005, z, z]) for i in range(n)]:
+            verts = [b.bm.verts.new(to_blender(b.world((p[0], p[1], q)))) for p, q in zip(ring, zs)]
+            face = b.bm.faces.new(verts)
+            b._paint([face], band)
+            b._set_uv(face, {v: flat(p) for v, p in zip(verts, ring)})
+
+    leaf = width / 2
+    for side in (0, 1):
+        x0, x1 = x + leaf * side + 0.004, x + leaf * (side + 1) - 0.004
+        f, mid = 0.105, y + height * 0.50
+        for a, c, e, g, z in ((x0, y + 0.01, x0 + f, y + height, d + 0.030), (x1 - f, y + 0.01, x1, y + height, d + 0.030), (x0 + f, y + height - f, x1 - f, y + height, d + 0.028), (x0 + f, y + 0.01, x1 - f, y + 0.19, d + 0.028), (x0 + f, mid - f / 2, x1 - f, mid + f / 2, d + 0.028)):
+            kit.member(b, a, c, e, g, d - 0.02, z, dark, 0.007)
+        for low, high in ((y + 0.19, mid - f / 2), (mid + f / 2, y + height - f)):
+            cx, cy, ha, hc = (x0 + x1) / 2, (low + high) / 2, (x1 - x0) / 2 - f, (high - low) / 2
+            for sx in (-1, 1):
+                for sy in (-1, 1):
+                    long = math.hypot(ha, hc)
+                    along = (ha / long, -hc / long * sx * sy)
+                    for k in range(6):
+                        a, c = k / 3 + 0.006, (k + 1) / 3 - 0.006
+                        corners = [(a, 0), (c, 0), (0, c), (0, a)] if k < 3 else [(1, a - 1), (1, c - 1), (c - 1, 1), (a - 1, 1)]
+                        points = [(cx + sx * ha * u, cy + sy * hc * v) for u, v in corners]
+                        points = [p for i, p in enumerate(points) if math.dist(p, points[i - 1]) > 0.006]
+                        if len(points) < 3:
+                            continue
+                        board(points if sx * sy > 0 else points[::-1], along, tone, d + 0.012 + rng.uniform(-0.0015, 0.0015))
+            for u, v in ((0, 0), *((sx * k / 3, 0) for k in (1, 2) for sx in (-1, 1)), *((0, sy * k / 3) for k in (1, 2) for sy in (-1, 1)), *((sx * 0.94, sy * 0.94) for sx in (-1, 1) for sy in (-1, 1))):
+                b.lathe((cx + ha * u, cy + hc * v, d + 0.009), (0, 0, 1), [(0.0135, 0.0), (0.0, 0.0095)], "TrimJoinery:iron", segments=6)
+    m = x + leaf
+    b.box((m, y + height / 2, d + 0.036), (0.055, height - 0.02, 0.022), dark, bevel=0.007)  # the strip that covers where they meet
+    hx, hy = m + 0.085, y + 0.98
+    b.plate([(hx - 0.022, hy - 0.16, d + 0.030), (hx, hy - 0.19, d + 0.030), (hx + 0.022, hy - 0.16, d + 0.030), (hx + 0.022, hy + 0.12, d + 0.030), (hx, hy + 0.155, d + 0.030), (hx - 0.022, hy + 0.12, d + 0.030)], (0, 0, 1), 0.005, "TrimJoinery:iron", bevel=0.0015)
+    b.pipe([(hx, hy + 0.04, d + 0.03), (hx, hy + 0.04, d + 0.085), (hx + 0.05, hy + 0.045, d + 0.092), (hx + 0.115, hy + 0.025, d + 0.088)], 0.0085, "TrimJoinery:brass", sides=8, bend=0.018, steps=3)
+    kx, ky = m - 0.30, y + height * 0.62
+    b.lathe((kx, ky, d + 0.02), (0, 0, 1), [(0.030, 0.0), (0.026, 0.010), (0.010, 0.014), (0.010, 0.030), (0.0, 0.032)], "TrimJoinery:iron", segments=10)
+    b.torus((kx, ky - 0.055, d + 0.036), (0, 0.25, 1), 0.055, 0.0075, "TrimJoinery:iron", segments=18, sides=6)
+
+
+def _shrink(points, by: float):
+    """A convex outline (counter-clockwise) drawn in by `by` metres."""
+    out, n = [], len(points)
+    for i in range(n):
+        (ax, ay), (px_, py_), (cx, cy) = points[i - 1], points[i], points[(i + 1) % n]
+        e, f = (px_ - ax, py_ - ay), (cx - px_, cy - py_)
+        le, lf = math.hypot(*e) or 1.0, math.hypot(*f) or 1.0
+        n1, n2 = (-e[1] / le, e[0] / le), (-f[1] / lf, f[0] / lf)
+        k = by / max(0.35, 1 + n1[0] * n2[0] + n1[1] * n2[1])
+        out.append((px_ + (n1[0] + n2[0]) * k, py_ + (n1[1] + n2[1]) * k))
+    return out
+
+
+def trodden(b: Builder, x0: float, x1: float, z0: float, z1: float, seed: float, walks, y: float = 0.0, step: float = 0.090):
+    """Snow in front of a door that people cross all day, from the threshold at z0 outwards: pressed down, boot prints along `walks`
+    ((x, z), (x, z)), its outline a half oval that runs out into the ground."""
+    rng = random.Random(round(seed * 1000))
+    prints = []
+    for (ax, az), (cx, cz) in walks:
+        long = math.hypot(cx - ax, cz - az)
+        ux, uz = (cx - ax) / long, (cz - az) / long
+        for _ in range(2):
+            shift, at, foot = rng.uniform(-0.22, 0.22), rng.uniform(0, 0.4), 1
+            while at < long:
+                prints.append((ax + ux * at - uz * (shift + 0.10 * foot), az + uz * at + ux * (shift + 0.10 * foot), ux + rng.uniform(-0.15, 0.15), uz, rng.uniform(0.65, 1.0)))
+                at, foot = at + rng.uniform(0.50, 0.68), -foot
+    nx, nz = round((x1 - x0) / step), round((z1 - z0) / step)
+    middle, half = (x0 + x1) / 2, (x1 - x0) / 2
+
+    def point(u: float, v: float):
+        x, z = x0 + (x1 - x0) * u, z0 + (z1 - z0) * v
+        q = math.hypot((x - middle) / half, (z - z0) / (z1 - z0))
+        edge = kit.smooth01((1.0 - q + 0.16 * kit.wild(x / 0.45, z / 0.45, seed)) / 0.42)
+        up = 0.052 + 0.024 * kit.wild(x / 0.8, z / 0.8, seed + 1) + 0.012 * kit.wild(x / 0.17, z / 0.17, seed + 2)
+        for px_, pz_, ux, uz, deep in prints:
+            along, off = (x - px_) * ux + (z - pz_) * uz, (z - pz_) * ux - (x - px_) * uz
+            r = math.hypot(along / 0.150, off / 0.058)
+            if r < 2.6:
+                up += deep * (0.016 * math.exp(-(((r - 1.5) / 0.40) ** 2)) - 0.046 * max(0.0, 1 - r**4 / 2.0))
+        return (x, y + max(up, 0.004) * edge - 0.030 * (1 - edge), z)
+
+    b.sheet(point, nx, nz, "SnowPacked", facing=(0, 1, 0))
+
+
+def garland_strip(b: Builder, x0: float, x1: float, y: float, height: float, z: float):
+    """The painted garland (TrimWindow:garland) along a wall's frame from x0 to x1, `y` its lower edge, at its own proportions."""
+    u0, v0, u1, v1 = b._band_rect("TrimWindow:garland")
+    long = height * (u1 - u0) / (v1 - v0)
+    start, n = 0.37 * x0, max(1, round((x1 - x0) / 0.6))  # in pieces, so it settles with the wall it is painted on
+    for k in range(n):
+        a, c = x0 + (x1 - x0) * k / n, x0 + (x1 - x0) * (k + 1) / n
+        verts = [b.bm.verts.new(to_blender(b.world(p))) for p in ((a, y, z), (c, y, z), (c, y + height, z), (a, y + height, z))]
+        face = b.bm.faces.new(verts)
+        b._paint([face], "TrimWindow:garland")
+        ua, uc = start + (a - x0) / long, start + (c - x0) / long
+        b._set_uv(face, dict(zip(verts, ((ua, v0), (uc, v0), (uc, v1), (ua, v1)))))
+
+
+def scallops(b: Builder, x0: float, x1: float, top: float, z: float, paint: str, drop: float = 0.115, pitch: float = 0.115):
+    """A carved apron: a board whose lower edge is cut into round lobes with a pierced hole over each."""
+    n = max(2, round((x1 - x0) / pitch))
+    w = (x1 - x0) / n
+    outline = [(x1, top), (x0, top)]
+    for k in range(n):
+        for a in range(4):
+            t = math.pi * (1 - a / 3)
+            outline.append((x0 + w * (k + 0.5) + 0.46 * w * math.cos(t), top - drop + 0.40 * w - 0.40 * w * math.sin(t)))
+    b.plate([(px, py, z) for px, py in outline], (0, 0, 1), 0.020, paint)
+    for k in range(n):
+        b.lathe((x0 + w * (k + 0.5), top - drop * 0.42, z + 0.0202), (0, 0, 1), [(0.011, 0.0), (0.0, 0.0006)], "BlackRubber", segments=7)
+
+
+def scroll(b: Builder, start, turn: float, size: float, way: int, radius: float, material: str = "TrimJoinery:iron", coils: float = 1.6, plane="zy", fine: int = 18):
+    """A wrought scroll: a rod that leaves `start` in the direction `turn` (degrees) and rolls itself up, thinner towards its eye."""
+    points, n = [], round(coils * fine)
+    x, y, a = 0.0, 0.0, math.radians(turn)
+    for k in range(n + 1):
+        points.append((start[0], start[1] + y, start[2] + x) if plane == "zy" else (start[0] + x, start[1] + y, start[2]))
+        bend = 1.0 + 3.4 * (k / n) ** 1.3  # it tightens as it goes
+        long = size * 0.42 * 14 / fine / bend
+        a += way * math.tau * coils / n
+        x, y = x + long * math.cos(a), y + long * math.sin(a)
+    for k, (p, q) in enumerate(zip(points, points[1:])):
+        r0, r1 = (radius * (1 - 0.45 * i / n) for i in (k, k + 1))
+        b.tube(p, q, r0, material, sides=5 if fine > 14 else 3, radius_b=r1, caps=k == n - 1)
+    b.lathe(points[-1], (1, 0, 0) if plane == "zy" else (0, 0, 1), [(0.0, -radius), (radius * 1.5, -radius * 0.5), (radius * 1.5, radius * 0.5), (0.0, radius)], material, segments=8)
+
+
+def stucco_frame(b: Builder, x0: float, y0: float, x1: float, y1: float, wide: float = 0.075, material: str = "LimeRender", lift: float = 0.030):
+    """A moulded plaster frame round something painted on a wall, `lift` metres before it: a fillet, a hollow and a round, mitred at its
+    corners and carried to the wall behind."""
+    profile = [(h, lift + d) for h, d in ((0.0, 0.0), (0.0, 0.018), (0.22, 0.022), (0.40, 0.012), (0.62, 0.030), (0.82, 0.034), (1.0, 0.020))] + [(1.0, -0.03)]  # (share of the width, height)
+    ring = lambda q: [(x0 - wide * q, y0 - wide * q), (x1 + wide * q, y0 - wide * q), (x1 + wide * q, y1 + wide * q), (x0 - wide * q, y1 + wide * q)]  # noqa: E731
+    for (qa, za), (qc, zc) in zip(profile, profile[1:]):
+        inner, outer = ring(qa), ring(qc)
+        for k in range(4):
+            m = (k + 1) % 4
+            n = max(1, round(math.dist(outer[k], outer[m]) / 0.7))
+            for i in range(n):
+                part = lambda p, q, t: (p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t)  # noqa: E731
+                b.poly([(*part(outer[k], outer[m], i / n), zc), (*part(outer[k], outer[m], (i + 1) / n), zc), (*part(inner[k], inner[m], (i + 1) / n), za), (*part(inner[k], inner[m], i / n), za)], material)
+
+
+def tread(b: Builder, x0: float, x1: float, z0: float, z1: float, top: float, height: float, seed: float, worn: float = 0.014, material: str = "Granite"):
+    """A stone step or threshold: its edge rounded by boots, a hollow where they all tread."""
+    nx, nz = max(4, round((x1 - x0) / 0.27)), 5
+    middle, half = (x0 + x1) / 2, (x1 - x0) / 2
+
+    def point(u: float, v: float):
+        x, t = x0 + (x1 - x0) * u, v * (nz + 2)
+        z = z0 + (z1 - z0) * min(1.0, t / nz)
+        hollow = worn * math.exp(-(((x - middle) / (0.55 * half)) ** 2)) * (0.35 + 0.65 * min(1.0, t / nz))
+        y = top - hollow + 0.005 * kit.wild(x / 0.5, z / 0.4, seed)
+        if t > nz:  # over the edge and down the front
+            z += 0.008 if t < nz + 1.5 else 0.0
+            y -= 0.024 + 0.010 * kit.wild(x / 0.12, seed, 3.0) if t < nz + 1.5 else height
+        elif t > nz - 0.5:
+            z -= 0.018
+        return (x, y, z)
+
+    b.sheet(point, nx, nz + 2, material, facing=(0, 1, 0.3))
+    for x, way in ((x0, 1), (x1, -1)):
+        b.poly([(x, top - height, z0), (x, top - height, z1), (x, top - 0.02, z1), (x, top - 0.004, z1 - 0.02), (x, top - 0.004, z0)][::way], material)
+
+
+def windrow(b: Builder, x0: float, x1: float, z0: float, z1: float, height: float, seed: float, inner: float = 0.0, ends=(True, True)):
+    """What the shovel threw to the side: a broken bank from (x0, z0) to (x1, z1), steep and cut where the shovel stood (towards the
+    house, at level `inner`), rough on its crest, running out into the field; `ends` says which of its ends taper."""
+    n = max(8, round((x1 - x0) / 0.125))
+    rows = [(0.00, 0.0), (0.02, 0.30), (0.09, 0.60), (0.17, 0.84), (0.25, 0.97), (0.33, 1.0), (0.42, 0.93), (0.52, 0.72), (0.63, 0.45), (0.75, 0.22), (0.87, 0.07), (1.0, -0.02), (1.10, -0.16)]
+
+    def point(u: float, v: float):
+        x = x0 + (x1 - x0) * u
+        share, up = rows[round(v * (len(rows) - 1))]
+        end = min((u if ends[0] else 1.0), (1 - u if ends[1] else 1.0)) * (x1 - x0)
+        shovel = x / 0.40  # load beside load, run together
+        load = kit.wild(shovel, 9.0, seed + 6)
+        run = 0.45 + 0.35 * kit.wild(share * 1.4, x0, seed + 7)
+        tall = height * math.sin(math.pi / 2 * min(1.0, max(0.0, end - 0.02) / (run + 0.35))) * (0.80 + 0.55 * kit.wild(x / 2.1, 0.0, seed) + 0.38 * load + 0.12 * kit.wild(x / 0.36, share * 2, seed + 1))
+        wander = 0.20 * kit.wild(x / 1.3, 5.0, seed + 2) + 0.12 * kit.wild(shovel * 0.8, 4.0, seed + 3)
+        z = z0 + (z1 - z0) * share + wander * (1.0 if share < 0.5 else 1 - share)
+        lump = 1 + 0.26 * kit.wild(x / 0.30, share * 3.2, seed + 4)
+        base = inner if share < 0.05 else 0.0
+        if share < 0.05 or up <= 0:
+            return (x, max(base, tall * up * lump) if up > 0 else base + (up * 0.4 if share > 0.5 else -0.03), z)
+        rise = tall * up * lump
+        return (x, rise - 0.045 * (1 - kit.smooth01(rise / 0.07 + 0.25 * kit.wild(x / 0.2, share * 4, seed + 8))), z)  # its outline is where it leaves the ground, never the edge of the sheet
+
+    b.sheet(point, n, len(rows) - 1, kit.SNOW, facing=(0, 1, 0))
+    rng = random.Random(round(seed * 997))
+    clods(b, [(rng.uniform(x0 + 0.3, x1 - 0.3), rng.choice((z0 - rng.uniform(0.0, 0.10), z0 + (z1 - z0) * rng.uniform(0.35, 1.05)))) for _ in range(round((x1 - x0) * 1.0))], rng, 0.0, height)
+
+
+def clods(b: Builder, places, rng: random.Random, y: float = 0.0, height: float = 0.0):
+    """Lumps of pressed snow the shovel broke: angular, half sunk where they fell, with a few crumbs beside each."""
+    for x, z in places:
+        size = 0.07 + 0.10 * rng.random() ** 2.0
+        lumps = [(x, z, size, 2)] + [(x + rng.uniform(-1.6, 1.6) * size, z + rng.uniform(-1.6, 1.6) * size, size * rng.uniform(0.22, 0.45), 1) for _ in range(rng.randrange(1, 4))]
+        for cx, cz, r, steps in lumps:
+            made = bmesh.ops.create_icosphere(b.bm, subdivisions=steps, radius=1.0)["verts"]
+            cuts = [(Vector((rng.gauss(0, 1), rng.gauss(0.4, 0.8), rng.gauss(0, 1))).normalized(), rng.uniform(0.45, 0.85)) for _ in range(5)]  # where it broke
+            wide, tall = rng.uniform(0.75, 1.25), rng.uniform(0.55, 0.95)
+            for v in made:
+                n = Vector((v.co.x, v.co.z, -v.co.y)).normalized()
+                for out, far in cuts:
+                    n -= out * max(0.0, n.dot(out) - far)
+                n *= 1 + 0.22 * kit.wild(n.x * 1.7 + cx * 9, n.z * 1.7 + n.y, cz * 5)
+                v.co = to_blender(b.world((cx + n.x * r * wide, y + r * (0.18 + n.y * tall), cz + n.z * r)))
+            b._paint(list(dict.fromkeys(f for v in made for f in v.link_faces)), kit.SNOW, steps == 1)
+
+
+def strap(b: Builder, x: float, y: float, z: float, long: float, side: int):
+    """A wrought strap hinge on a door leaf: from its pintle at x along `side`, tapering, split into two curls."""
+    outline = [(0.0, -0.020), (long * 0.72, -0.011), (long * 0.80, -0.030), (long * 0.92, -0.034), (long * 0.86, -0.018), (long, 0.0), (long * 0.86, 0.018), (long * 0.92, 0.034), (long * 0.80, 0.030), (long * 0.72, 0.011), (0.0, 0.020)]
+    b.plate([(x + side * px, y + py, z) for px, py in outline][::side], (0, 0, 1), 0.006, "TrimJoinery:iron", bevel=0.0012)
+    b.tube((x, y - 0.045, z + 0.004), (x, y + 0.045, z + 0.004), 0.013, "TrimJoinery:iron", sides=8)
+    for t in (0.10, 0.36, 0.62):
+        b.lathe((x + side * long * t, y, z + 0.006), (0, 0, 1), [(0.009, 0.0), (0.007, 0.004), (0.0, 0.0065)], "TrimJoinery:iron", segments=7)
+
+
+def broom(b: Builder, foot, head, rng: random.Random):
+    """A besom leaning on the wall: a stick, and birch twigs tied twice."""
+    fx, fy, fz = foot
+    axis = Vector(head) - Vector(foot)
+    tie = Vector(foot) + axis * 0.30
+    b.tube(tuple(Vector(foot) + axis * 0.18), head, 0.013, "TrimTimber:grey0", sides=7, radius_b=0.011)
+    for k in range(26):
+        a, r = rng.uniform(0, math.tau), 0.085 * math.sqrt(rng.random())
+        end = (fx + r * math.cos(a) * 1.5, fy + rng.uniform(0.0, 0.05), fz + r * math.sin(a) * 0.8)
+        top = tie + Vector((0.022 * math.cos(a), 0, 0.022 * math.sin(a)))
+        b.tube(end, tuple(top), 0.0035, rng.choice(("TrimTimber:brown0", "TrimTimber:hewn")), sides=4, radius_b=0.005, caps=False)
+    for t in (0.22, 0.27):
+        c = Vector(foot) + axis * t
+        b.torus(tuple(c), tuple(axis.normalized()), 0.028, 0.005, "TrimTimber:grey1", segments=10, sides=5)
+
+
+def arc_board(b: Builder, m: float, spring: float, r0: float, r1: float, z: float, back: float, band: str, start: float = 0.0, end: float = math.pi, n: int = 18, inner: bool = True):
+    """A curved frame sawn from one plank: between radii `r0` and `r1` round (m, spring), its grain and its paint running through."""
+    _, v0, _, v1 = b._band_rect(band)
+    slide = kit.wild(m, spring, r1)
+
+    def piece(points, uvs):
+        verts = [b.bm.verts.new(to_blender(b.world(p))) for p in points]
+        face = b.bm.faces.new(verts)
+        b._paint([face], band, True)
+        b._set_uv(face, dict(zip(verts, uvs)))
+
+    c = min(0.006, (r1 - r0) * 0.15)
+    for k in range(n):
+        a, e = start + (end - start) * k / n, start + (end - start) * (k + 1) / n
+        ua, ue = slide + a * r1 / 2.0, slide + e * r1 / 2.0
+        at = lambda q, t, d: (m + q * math.cos(t), spring + q * math.sin(t), d)  # noqa: E731
+        share = lambda q: v0 + (v1 - v0) * (0.06 + 0.88 * (q - r0) / (r1 - r0))  # noqa: E731
+        piece([at(r1, a, z), at(r1, e, z), at(r0 + c, e, z), at(r0 + c, a, z)], [(ua, share(r1)), (ue, share(r1)), (ue, share(r0 + c)), (ua, share(r0 + c))])
+        piece([at(r0 + c, a, z), at(r0 + c, e, z), at(r0, e, z - c), at(r0, a, z - c)], [(ua, share(r0 + c)), (ue, share(r0 + c)), (ue, share(r0)), (ua, share(r0))])
+        if inner:
+            piece([at(r0, a, z - c), at(r0, e, z - c), at(r0, e, back), at(r0, a, back)], [(ua, share(r0)), (ue, share(r0)), (ue, share(r1)), (ua, share(r1))])
+
+
+def snow_slope(b: Builder, rows, depth: float, seed: float, hold: float = 0.30):
+    """Snow on a small hood or a skirt of shingles: `rows` are its edges from the foot up ((left, right) pairs), and it thins out upwards. It has slid off
+    here and there; with `hold` of 1 it all lies."""
+    up = Vector((0.0, 1.0, 0.0))
+    points = [[Vector(b.world(p)) for p in row] for row in rows]
+    n = 7
+
+    def point(u: float, v: float):
+        t = v * 6
+        level = (-0.05, -0.06, 0.0, 0.16, 0.40, 0.68, 0.90)[round(t)] * (len(points) - 1)
+        share = (0.0, 0.40, 0.92, 1.0, 0.85, 0.50, 0.06)[round(t)]
+        k = min(len(points) - 2, max(0, int(level)))
+        f = level - k
+        left, right = points[k][0].lerp(points[k + 1][0], f), points[k][1].lerp(points[k + 1][1], f)
+        p = left.lerp(right, u)
+        rough = 1 + 0.45 * kit.wild(p.x / 0.35 + p.z / 0.3, p.y / 0.3, seed)
+        gone = kit.smooth01((hold - kit.wild((p.x + p.z) / 0.8, 2.0, seed + 1)) / 0.2)  # here and there it has slid off
+        return tuple(b_local(p + up * (depth * share * rough * gone + 0.020 - 0.05 * (1 - gone))))
+
+    inverse, origin = b._stack[-1][0].transposed(), b._stack[-1][1]
+    b_local = lambda p: inverse @ (p - origin)  # noqa: E731
+    b.sheet(point, n, 6, kit.SNOW, facing=(0, 1, 0.2))
+
+
+def milk_can(b: Builder, x: float, y: float, z: float, size: float = 1.0, snow: float = 0.0):
+    """A tinned milk can waiting for the dairy cart: shouldered body, neck, lid with its grip, two handles."""
+    body = [(0.0, 0.0), (0.150, 0.0), (0.158, 0.012), (0.158, 0.34), (0.150, 0.375), (0.095, 0.455), (0.090, 0.50), (0.106, 0.512), (0.106, 0.53), (0.090, 0.548), (0.030, 0.560), (0.0, 0.560)]
+    b.lathe((x, y, z), (0, 1, 0), [(r * size, h * size) for r, h in body], "TrimJoinery:zinc", segments=16)
+    for h in (0.05, 0.30):
+        b.torus((x, y + h * size, z), (0, 1, 0), 0.160 * size, 0.006 * size, "TrimJoinery:zinc", segments=16, sides=5)
+    for side in (-1, 1):
+        b.pipe([(x + side * 0.112 * size, y + 0.425 * size, z), (x + side * 0.19 * size, y + 0.44 * size, z), (x + side * 0.165 * size, y + 0.325 * size, z)], 0.008 * size, "TrimJoinery:iron", sides=5, bend=0.03 * size, steps=2)
+    b.pipe([(x - 0.045 * size, y + 0.555 * size, z), (x - 0.045 * size, y + 0.60 * size, z), (x + 0.045 * size, y + 0.60 * size, z), (x + 0.045 * size, y + 0.555 * size, z)], 0.006 * size, "TrimJoinery:iron", sides=5, bend=0.015, steps=2)
+    if snow:
+        kit.snow_disc(b, x, y + 0.545 * size, z, 0.098 * size, snow, x * 3.0 + z, over=0.006, sides=14)

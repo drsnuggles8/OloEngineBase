@@ -2,7 +2,8 @@
 
 // Headless 1920x1080 captures of KESTREL's front-end screens (#1759) in all three UI themes:
 // the main menu (keyboard focus on its first button), Settings on each of its five tabs, Credits
-// and Load over the launcher scene, and the pause menu and Settings opened from it over a paused
+// and Load (a fixed list of saves) over the launcher scene, and the pause menu, its Save page,
+// the save notices and Settings opened from it over a paused
 // KestrelStart.olo. Run in its own process with OLO_KESTREL_MENU_VISUAL=gl or
 // OLO_KESTREL_MENU_VISUAL=vulkan. Writes KestrelMenu_<Backend>_<Theme>_<screen>.png into the
 // git-ignored OloEditor/assets/tests/visual/.
@@ -22,6 +23,7 @@
 #include "Kestrel/Playtest/MenuFlow.h"
 #include "Kestrel/Playtest/MenuTheme.h"
 #include "Kestrel/Playtest/PlaytestShell.h"
+#include "Kestrel/Playtest/ResortSaves.h"
 #include "Kestrel/Playtest/SettingsScreen.h"
 #include "Kestrel/Playtest/StyledMenu.h"
 
@@ -123,6 +125,31 @@ namespace Kestrel::Tests
         }
         constexpr VideoMode kCaptureDesktop{ 2560, 1440, 144 };
 
+        // What the Load page lists: two resorts, each kind of save, one this build cannot load and
+        // one from before the resort IDs.
+        std::vector<SaveFileInfo> CaptureSaves()
+        {
+            constexpr i64 noon = 1'797'940'800; // 22 December 2026, 12:00 UTC
+            const auto save = [](const std::string& slot, const i64 at, const std::string& name)
+            {
+                SaveFileInfo info;
+                info.FilePath = "Saves/" + slot + ".olosave";
+                info.Metadata.TimestampUTC = at;
+                info.Metadata.DisplayName = name;
+                return info;
+            };
+            std::vector<SaveFileInfo> saves{
+                save("quicksave_sandbox-4_0", noon, "Sandbox 4: 3 January 1950, 09:20, 2 lifts"),
+                save("save_sandbox-4_1", noon - 1800, "Before the Zürich lift – second try"),
+                save("quicksave_sandbox-4_1", noon - 7200, "Sandbox 4: 2 January 1950, 14:05, 1 lift"),
+                save("quicksave_lab-3_2", noon - 86'400, "First Descent lab 3: 1 January 1950, 10:15"),
+                save("quicksave_0", noon - 500'000, "Quick Save"),
+            };
+            saves[3].Compatible = false;
+            saves[3].IncompatibleReason = "Kestrel save version 12; this build loads 13";
+            return saves;
+        }
+
         // The edited copy as a player would see it with this theme chosen and exclusive 1920x1080
         // picked (never applied).
         void PrepareEdit(SettingsScreen& settings, const Menu::Theme& theme)
@@ -186,7 +213,7 @@ namespace Kestrel::Tests
 
             // One screen: kSettle frames of `draw` in the styled UI, then the frame read back.
             // `focusFirst` moves the keyboard focus to the first control, as Down would.
-            const auto captureScreen = [&](Scene& scene, const Menu::Theme* theme, const std::function<void()>& draw, bool focusFirst)
+            const auto captureScreen = [&](Scene& scene, const Menu::Theme* theme, const std::function<void()>& draw, bool focusFirst, bool input = false)
             {
                 const auto& drawTheme = theme ? *theme : themes[0];
                 for (int frame = 0; frame < kSettle; ++frame)
@@ -195,7 +222,7 @@ namespace Kestrel::Tests
                         EXPECT_TRUE(ui.OnKey(Key::Down)) << "the screen showed no control to focus";
                     device.Frame([&]()
                                  {
-                        ui.Begin(kCaptureWidth, kCaptureHeight, drawTheme, /*input=*/focusFirst, { -1000.0f, -1000.0f });
+                        ui.Begin(kCaptureWidth, kCaptureHeight, drawTheme, /*input=*/focusFirst || input, { -1000.0f, -1000.0f });
                         if (theme)
                             draw();
                         ui.End();
@@ -261,7 +288,7 @@ namespace Kestrel::Tests
                         if (screen.Credits)
                             shell.ShowCredits();
                         if (screen.Load)
-                            shell.ShowSaves();
+                            shell.ShowSaves(CaptureSaves());
                         PlaytestShell::Choice chosen = PlaytestShell::Choice::None;
                         captureScreen(scene, &themes[t], [&]()
                                       { chosen = shell.Draw(ui); }, screen.Name == "main");
@@ -286,6 +313,10 @@ namespace Kestrel::Tests
 
                 // A player's way in: Esc that no script consumed pauses after the tick that saw it.
                 MenuFlow menu;
+                ResortSaves::CurrentResort resort;
+                resort.StartNew(ResortSaves::Kind::Sandbox);
+                ResortSaves::Notice notice;
+                menu.UseResort(resort, notice);
                 SettingsScreen settings;
                 menu.SceneStarted(scene, /*onShell=*/false, /*onGame=*/true);
                 Input::OnKeyAction(Key::Escape, true);
@@ -317,10 +348,33 @@ namespace Kestrel::Tests
                                   { EXPECT_TRUE(menu.Draw(ui, true, settings)); }, false);
                     save("pause", t);
 
+                    // What F5 and Save say, over the menu they are pressed on.
+                    captureScreen(scene, &themes[t], [&]()
+                                  { EXPECT_TRUE(menu.Draw(ui, true, settings));
+                                    ui.Toast(ResortSaves::ResultText(SaveLoadResult::Success, "Sandbox 4"), false); }, false);
+                    save("pause-saved", t);
+                    captureScreen(scene, &themes[t], [&]()
+                                  { EXPECT_TRUE(menu.Draw(ui, true, settings));
+                                    ui.Toast(ResortSaves::ResultText(SaveLoadResult::IOError, "Sandbox 4"), true); }, false);
+                    save("pause-not-saved", t);
+
+                    // The Save page, opened by keyboard: Resume, Save, Enter.
+                    const auto drawMenu = [&]()
+                    { EXPECT_TRUE(menu.Draw(ui, true, settings)); };
+                    captureScreen(scene, &themes[t], drawMenu, false, /*input=*/true);
+                    for (const auto key : { Key::Down, Key::Down, Key::Enter })
+                    {
+                        EXPECT_TRUE(ui.OnKey(key));
+                        captureScreen(scene, &themes[t], drawMenu, false, /*input=*/true);
+                    }
+                    (void)menu.Frame(scene, false, true, settings);
+                    captureScreen(scene, &themes[t], drawMenu, false, /*input=*/true);
+                    save("pause-save-page", t);
+                    (void)menu.KeyPressed(Key::Escape, scene, true, settings);
+
                     settings.Open(SettingsScreen::Tab::Graphics, CaptureModes(), kCaptureDesktop);
                     PrepareEdit(settings, themes[t]);
-                    captureScreen(scene, &themes[t], [&]()
-                                  { EXPECT_TRUE(menu.Draw(ui, true, settings)); }, false);
+                    captureScreen(scene, &themes[t], drawMenu, false);
                     save("pause-settings", t);
                     settings.Close();
                 }

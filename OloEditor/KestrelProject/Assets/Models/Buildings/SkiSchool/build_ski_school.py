@@ -19,13 +19,13 @@ import kestrel_art as art  # noqa: E402
 import kestrel_ski_kit as skis  # noqa: E402
 import kestrel_village_kit as village  # noqa: E402
 
-W, D, BACK = 12.2, 8.3, -0.62
+W, D, BACK = 11.8, 8.3, -0.62
 PLINTH, FLOOR = 0.45, 2.98  # top of the stone, foot of the boarding
 ROOF = kit.Roof(ridge=6.88, pitch=22.0, half_width=7.40, z0=-5.40, z1=5.40)
 CHIMNEYS = ((2.6, -2.2), (-3.4, -0.6))
 kit.FOUNDATION = kit.foundation(W / 2 + 0.2, D / 2 + 0.7)
 
-SIGN = (-6.23, 4.70)
+SIGN = (-6.68, 4.05)  # beside the house, where a class has room to gather; it hides no door and no window
 DOOR = (1.55, PLINTH, 2.60, 2.52)
 GATE = (10.05, PLINTH, 11.55, 2.50)
 GROUND = {
@@ -34,8 +34,8 @@ GROUND = {
     "back": [(1.6, 1.22, 2.5, 2.22), (4.4, 1.55, 4.9, 2.2), (7.3, 1.22, 8.2, 2.22), (9.7, 1.22, 10.6, 2.22)],
     "left": [(1.3, 1.22, 2.2, 2.22), (3.7, 1.22, 4.6, 2.22), (6.1, 1.22, 7.0, 2.22)],
 }
-UPPER = {"front": [(2.75, 3.62, 3.65, 4.62), (5.62, 3.10, 6.58, 5.02), (8.55, 3.62, 9.45, 4.62), (5.75, 5.42, 6.45, 5.98)],
-         "back": [(3.0, 3.62, 3.9, 4.62), (5.65, 3.62, 6.55, 4.62), (8.3, 3.62, 9.2, 4.62)], "right": [], "left": []}
+UPPER = {"front": [(2.55, 3.62, 3.45, 4.62), (5.42, 3.10, 6.38, 5.02), (8.35, 3.62, 9.25, 4.62), (5.55, 5.42, 6.25, 5.98)],
+         "back": [(2.80, 3.62, 3.70, 4.62), (5.45, 3.62, 6.35, 4.62), (8.10, 3.62, 9.00, 4.62)], "right": [], "left": []}
 
 
 def school(snow: bool) -> art.Builder:
@@ -49,7 +49,7 @@ def school(snow: bool) -> art.Builder:
     for name, wall in walls.items():
         gable = name in ("front", "back")
         with wall as w:
-            kit.rendered_wall(b, w, PLINTH, FLOOR + 0.06, [*GROUND[name], *([DOOR, GATE] if name == "front" else [])], foot=PLINTH)
+            village.plaster_wall(b, w, PLINTH, FLOOR + 0.06, [*GROUND[name], *([DOOR, GATE] if name == "front" else [])], reveal=0.13, foot=PLINTH, cell=0.75 if name == "front" else 1.4)
             kit.board_wall(b, w, FLOOR, (lambda x: ROOF.y(x - W / 2) - 0.015) if gable else (lambda x: ROOF.y(W / 2) - 0.015), rng, openings=UPPER[name], storey=FLOOR - 0.8)
             for x0, y0, x1, y1 in GROUND[name]:
                 small = x1 - x0 < 0.65
@@ -60,7 +60,7 @@ def school(snow: bool) -> art.Builder:
                 else:
                     kit.casement(b, x0, y0, x1 - x0, y1 - y0, "glassLace", rng, bars=1, reveal=0.05, shutters=y1 - y0 > 0.7, far=True)
             if name == "front":
-                facade(b, rng)
+                facade(b, rng, snow)
             elif name == "left":
                 kit.firewood(b, 4.95, 0.02, 0.10, 0.92, 1.0, rng)
     kit.roof_frame(b, ROOF, W / 2, rear, front, rng, purlins=(0.0, 0.42, 0.97), rafter=0.86)
@@ -74,41 +74,43 @@ def school(snow: bool) -> art.Builder:
     meeting_place(b, rng, snow)
     if snow:
         under_snow(b, walls)
+    b.settle(0.014, seed=7.0, still=[((-8.0, FLOOR - 0.1, -6.0), (8.0, 8.0, 4.8))])  # from the balcony up
     return b
 
 
-def facade(b, rng):
+def facade(b, rng, snow):
     village.balcony(b, 0.75, W - 0.75, FLOOR + 0.12, 1.28, rng, brackets=2.14, post_top=lambda x: ROOF.y(x - W / 2) - 0.30 if abs(x - W / 2) > 4.0 else None)
     b.picture(W / 2 - 1.50, FLOOR + 0.36, 3.00, 0.5625, 1.332, 0.036, "TrimVillage:signSkiSchool", "TrimJoinery:stain", margin=0.045)
     kit.plank_door(b, DOOR[0], DOOR[1], DOOR[2] - DOOR[0], DOOR[3] - DOOR[1], rng)
-    village.steps(b, (DOOR[0] + DOOR[2]) / 2, 1.42, PLINTH - 0.01, 0.06, 3, rng, going=0.30, rail=-1)
+    village.steps(b, (DOOR[0] + DOOR[2]) / 2, 1.42, PLINTH - 0.01, 0.06, 3, rng, going=0.30, rail=-1, film=0.45 if snow else 0.0)
     village.gate(b, GATE[0], GATE[1], GATE[2] - GATE[0], GATE[3] - GATE[1], rng, tones=("TrimJoinery:green0", "TrimJoinery:green1"))
     b.box(((GATE[0] + GATE[2]) / 2, (PLINTH - 0.05 - kit.FOUNDATION) / 2, 0.40), (1.95, PLINTH - 0.05 + kit.FOUNDATION, 0.72), "RubbleStone", bevel=0.03)
     for x in (DOOR[2] + 0.30, 8.02):
         kit.lamp(b, x, 2.62, reach=0.36)
-    for x, width, height, cell in ((7.62, 0.79, 1.15, "courses"),):
-        b.picture(x, 1.22, width, height, 0.040, 0.040, f"TrimVillage:{cell}", "TrimJoinery:stain", margin=0.050)
-        kit.plank(b, (x + width / 2, 1.22 + height + 0.075, 0.075), (width + 0.26, 0.024, 0.15), "TrimTimber:grey1", rng, bevel=0.004)
-    b.picture(8.92, 1.46, 0.40, 0.711, 0.030, 0.030, "TrimVillage:poster", "TrimJoinery:stain", margin=0.022)
+    # The courses hang by the door, the poster where nothing stands before it.
+    x, width, height = 0.34, 0.79, 1.15
+    b.picture(x, 1.22, width, height, 0.062, 0.050, "TrimVillage:courses", "TrimJoinery:stain", margin=0.050)
+    kit.plank(b, (x + width / 2, 1.22 + height + 0.075, 0.085), (width + 0.26, 0.024, 0.15), "TrimTimber:grey1", rng, bevel=0.004)
+    b.picture(7.56, 1.46, 0.40, 0.711, 0.052, 0.040, "TrimVillage:poster", "TrimJoinery:stain", margin=0.022)
     kit.bench(b, 3.12, 0.0, 0.12, 2.15, rng)
     kit.bench(b, 5.32, 0.0, 0.12, 1.45, rng)
 
 
 def meeting_place(b, rng, snow):
     """The board the classes gather under, on open ground beside the way to the door, and a rail with their skis."""
-    village.signpost(b, *SIGN, 12.0, "TrimVillage:signMeeting", 1.62, 0.4226, 1.86, rng)
-    x0, x1, z = 0.75, 3.75, 5.02
+    village.signpost(b, *SIGN, 0.0, "TrimVillage:signMeeting", 1.15, 0.30, 1.96, rng)
+    x0, x1, z = 1.72, 3.34, 5.02
     for x in (x0 + 0.15, (x0 + x1) / 2, x1 - 0.15):
         b.box((x, (0.98 - kit.FOUNDATION) / 2, z), (0.095, 0.98 + kit.FOUNDATION, 0.095), kit.HEWN, bevel=0.010)
     b.tube((x0, 1.02, z), (x1, 1.02, z), 0.050, "TrimTimber:grey0", sides=9, radius_b=0.042)
     foot, reach = 0.02, 0.066
-    pairs = ((0.98, 2.05, "redLacquer"), (1.40, 1.95, "honey"), (2.62, 2.10, "blueLacquer"), (3.20, 2.0, "hickory"))
+    pairs = ((2.24, 2.10, "redLacquer"), (2.66, 1.85, "honey"), (3.10, 2.00, "blueLacquer"))
     for x, length, lacquer in pairs:
         for side in (-1, 1):
             roll = rng.uniform(-0.02, 0.02) + side * 0.006
             dy, dz = 1.02 - foot, -(0.36 - reach)
             up = (math.sin(roll) * math.hypot(dy, dz), dy, dz)
-            with b.push_axes((x + side * 0.05, foot, z + 0.36), (math.cos(roll), -math.sin(roll) * dy / math.hypot(dy, dz), 0), up):
+            with b.push_axes((x + side * 0.05, foot + rng.uniform(0.0, 0.05), z + 0.36), (math.cos(roll), -math.sin(roll) * dy / math.hypot(dy, dz), 0), up):
                 skis.ski(b, length, lacquer, line=False, plain=True)
 
 
@@ -138,16 +140,22 @@ def under_snow(b, walls):
                     kit.snow_cap(b, x0, x1, 1.19, 1.30, y + 0.985, 0.075, x0, n=4)
                 for x, long in ((3.12, 2.15), (5.32, 1.45)):
                     kit.snow_cap(b, x, x + long, 0.11, 0.45, 0.466, 0.10, x)
-                kit.snow_cap(b, 7.51, 8.52, 0.0, 0.15, 2.46, 0.06, 5.0, n=4)
+                kit.snow_cap(b, 0.22, 1.25, 0.01, 0.16, 2.46, 0.05, 5.0)
             elif name == "left":
                 kit.snow_cap(b, 4.94, 5.90, 0.10, 0.46, 1.065, 0.13, 2.7)
-    with b.push((SIGN[0], 0, SIGN[1]), 12.0):
-        for x in (-0.90, 0.90):
-            kit.snow_foot(b, x, 0.0)
-        kit.snow_cap(b, -1.04, 1.04, -0.19, 0.19, 1.86 + 0.4226 + 0.27, 0.13, 2.0, n=5)
-    for x in (0.90, 2.25, 3.60):
+    with b.push((SIGN[0], 0, SIGN[1])):
+        for x in (-0.665, 0.665):
+            kit.snow_foot(b, x, 0.0, radius=0.15, height=0.10)
+        kit.snow_cap(b, -0.80, 0.80, -0.19, 0.19, 1.96 + 0.30 + 0.27, 0.13, 2.0, n=5)
+    for x in (1.87, 2.53, 3.19):
         kit.snow_foot(b, x, 5.02, radius=0.26, height=0.13)
-    kit.snow_cap(b, 1.60, 2.30, 4.98, 5.06, 1.055, 0.06, 1.0, n=4)
+    kit.snow_cap(b, 1.70, 3.36, 4.98, 5.06, 1.055, 0.06, 1.0, n=4)
+    # A morning's lessons have trodden the yard; what lay on the steps was shovelled to their side.
+    front = BACK + D / 2
+    middle = (DOOR[0] + DOOR[2]) / 2 - W / 2
+    village.trodden(b, middle - 1.55, middle + 1.55, front + 0.98, 5.48, 3.7, [((middle, front + 1.0), (middle + 0.4, 5.4)), ((middle + 0.2, front + 1.0), (middle - 1.0, 5.2))])
+    rng = random.Random(5)
+    village.clods(b, [(rng.uniform(-6.9, -5.2), rng.uniform(4.3, 5.2)) for _ in range(4)] + [(rng.uniform(-0.6, 1.9), rng.uniform(4.6, 5.3)) for _ in range(4)], rng)
 
 
 if __name__ == "__main__":

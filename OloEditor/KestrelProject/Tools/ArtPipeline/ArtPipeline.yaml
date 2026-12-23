@@ -4,8 +4,8 @@
 # the project directory. The figures are sized for the slice's GTX 1660 target at 20,000 skiers
 # (north star) and re-checked against the three reference assets of #2147: the figures and the
 # reasons are in OloEditor/KestrelProject/docs/content/asset-quality-standard.md#budgets.
-# A shared sheet takes 12 MiB (2048-pixel colour and relief, 1024-pixel ORM) and is in memory once, however many parts use it;
-# MaxTextureMiB counts all sheets one part names: eight and snow for a building, two and snow for a prop.
+# A kind's MaxTextureSize and MaxTextureMiB count only maps of the part's own, in its folder. The sheets under Materials/Library are counted
+# once for all parts, against Library's limits: the packed game holds each once, however many parts use it.
 # MaxBelowGround is how deep a foundation may reach: the game places a part at the ground height of its
 # pivot and levels nothing, so its foot has to reach the lowest ground beside it (same document, #ground-and-snow).
 ArtPipeline:
@@ -14,11 +14,17 @@ ArtPipeline:
   Register: Assets/Credits/Credits.yaml
   SizeTolerance: 0.10
   RequireMeshImportSettings: true
+  Library:
+    Root: Materials/Library/
+    # A sheet takes 12 MiB: 2048-pixel colour and relief, 1024-pixel ORM. Every map in the folder counts, used or not: 169 MiB with the
+    # buildings' sheets, about 229 with the five of the slopes' branch (#2147). 240 is 4 % of a 6 GB card.
+    MaxTextureSize: 2048
+    MaxTextureMiB: 240
   Kinds:
     - Kind: LiftTower
       MaxTriangles: 12000
-      MaxTextureSize: 2048
-      MaxTextureMiB: 16
+      MaxTextureSize: 1024
+      MaxTextureMiB: 12
       MinLodLevels: 3
       Height: [2.5, 30]
       MaxBelowGround: 1.35
@@ -26,26 +32,28 @@ ArtPipeline:
       RequireFootprint: true
     - Kind: LiftCarrier
       MaxTriangles: 3000
-      MaxTextureSize: 2048
-      MaxTextureMiB: 16
+      MaxTextureSize: 1024
+      MaxTextureMiB: 12
       # 752 triangles at LOD 0: one level halves it, a second would buy nothing.
       MinLodLevels: 2
       Height: [0.3, 4]
       Pivot: TopAnchor
     - Kind: LiftStation
       MaxTriangles: 24000
-      MaxTextureSize: 2048
-      MaxTextureMiB: 92
+      MaxTextureSize: 1024
+      MaxTextureMiB: 24
       MinLodLevels: 3
       Height: [1.5, 16]
       MaxBelowGround: 2.15
       Pivot: BaseAnchor
       RequireFootprint: true
     - Kind: Building
-      # The snow variant of the reference ticket office is 34,672 (#2147).
-      MaxTriangles: 40000
-      MaxTextureSize: 2048
-      MaxTextureMiB: 100
+      # 40,000 until 2026-12-22, when the owner asked for more finish up close: the snow's ragged edge alone is 5,000 to 12,000 on
+      # a large roof with its sills and rails. The Gasthof, the finished sample the others are measured against, is the heaviest with
+      # just under 80,000 (#2147), twice its old budget. Only the closest level may grow; the levels behind it stay as cheap as before.
+      MaxTriangles: 80000
+      MaxTextureSize: 1024
+      MaxTextureMiB: 24
       MinLodLevels: 3
       Height: [0.3, 32]  # up to a church tower
       # The farthest foot of the largest building x tan 18 degrees: kestrel_alpine_kit.foundation.
@@ -55,8 +63,8 @@ ArtPipeline:
     # Furniture of the slope and the terrace: benches, racks, signs, fences, sleds. One trim sheet.
     - Kind: Prop
       MaxTriangles: 15000
-      MaxTextureSize: 2048
-      MaxTextureMiB: 28
+      MaxTextureSize: 1024
+      MaxTextureMiB: 8
       MinLodLevels: 3
       Height: [0.2, 6]
       MaxBelowGround: 0.45
@@ -73,13 +81,13 @@ ArtPipeline:
     # Cars, coaches and what belongs to them (#2147 part 2).
     # A car park shows up to 200 of them. The closest level went from 10,000 to 36,000 triangles after the owner's look at the
     # first pictures (2026-12-22: "a bit more quality"; up to about 30,000 for a bare car, snow or skis come on top). The second level
-    # has half of that and begins at 70 to 110 m (1080 lines, 60 degrees), the third a quarter, from 200 to 320 m. That is late for a full
+    # has half of that and begins at 55 to 110 m (1080 lines, 60 degrees), the third a quarter, from 180 to 320 m. That is late for a full
     # car park: the engine charges every changed patch of colour as a square (see Models/Vehicles/README.md, Levels of detail).
-    # Shadows always draw the closest level. Paint, TrimVehicle, snow or TrimSki: 15 to 27 MiB.
+    # Shadows always draw the closest level. No vehicle has a map of its own: ten paints and TrimVehicle are 26 MiB of the library.
     - Kind: Car
       MaxTriangles: 36000
-      MaxTextureSize: 2048
-      MaxTextureMiB: 40
+      MaxTextureSize: 1024
+      MaxTextureMiB: 8
       MinLodLevels: 3
       Height: [1.2, 2.0]
       MaxBelowGround: 0.05
@@ -89,8 +97,8 @@ ArtPipeline:
     # two stand in a scene, so the closest level may cost what a building does.
     - Kind: HeavyVehicle
       MaxTriangles: 60000
-      MaxTextureSize: 2048
-      MaxTextureMiB: 40
+      MaxTextureSize: 1024
+      MaxTextureMiB: 8
       MinLodLevels: 3
       Height: [1.6, 3.4]
       MaxBelowGround: 0.05
@@ -99,8 +107,8 @@ ArtPipeline:
     # A door by itself, to open: its hinge line stands on the pivot.
     - Kind: VehicleDoor
       MaxTriangles: 1500
-      MaxTextureSize: 2048
-      MaxTextureMiB: 16
+      MaxTextureSize: 1024
+      MaxTextureMiB: 8
       MinLodLevels: 1
       Height: [0.8, 2.2]
       MaxBelowGround: 0.05
@@ -110,8 +118,8 @@ ArtPipeline:
     # two tyres, eight nuts and a hub.
     - Kind: Wheel
       MaxTriangles: 4500
-      MaxTextureSize: 2048
-      MaxTextureMiB: 16
+      MaxTextureSize: 1024
+      MaxTextureMiB: 8
       MinLodLevels: 2
       Height: [0.2, 0.8]
       MaxBelowGround: 0.8

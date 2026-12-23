@@ -89,6 +89,9 @@ namespace OloEngine
         // `--smoke-test` handling in each app's CreateApplication.
         u32 SmokeTestTickLimit = 0;
         bool HideWindow = false; // Noninteractive tools that still need a graphics context.
+        // The F3 debug overlay and the F4 performance window. OloRuntime turns them off in a
+        // packaged game unless --debug-overlays asks for them.
+        bool DebugOverlays = true;
 
         // Debug editors opt in by default. Runtime, server and direct test hosts
         // leave the agent off unless --mono-debug was explicitly supplied.

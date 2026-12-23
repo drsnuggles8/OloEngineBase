@@ -173,14 +173,14 @@
    "componentType": 5126,
    "count": 160,
    "max": [
-    3.2111966609954834,
-    0.25999999046325684,
+    3.21303391456604,
+    0.2649746537208557,
     2.61340594291687
    ],
    "min": [
     -3.2160234451293945,
     -1.3899999856948853,
-    -2.6138956546783447
+    -2.611417770385742
    ],
    "type": "VEC3"
   },
@@ -207,12 +207,12 @@
    "componentType": 5126,
    "count": 1341,
    "max": [
-    3.3644895553588867,
+    3.375032901763916,
     3.7807459831237793,
     3.66180682182312
    ],
    "min": [
-    -3.239325523376465,
+    -3.2419705390930176,
     -0.2282250076532364,
     -3.149465322494507
    ],
@@ -239,7 +239,7 @@
   {
    "bufferView": 8,
    "componentType": 5126,
-   "count": 5268,
+   "count": 5266,
    "max": [
     3.9958250522613525,
     4.629125118255615,
@@ -247,7 +247,7 @@
    ],
    "min": [
     -3.9958250522613525,
-    0.25,
+    0.24845662713050842,
     -3.3519999980926514
    ],
    "type": "VEC3"
@@ -255,13 +255,13 @@
   {
    "bufferView": 9,
    "componentType": 5126,
-   "count": 5268,
+   "count": 5266,
    "type": "VEC3"
   },
   {
    "bufferView": 10,
    "componentType": 5126,
-   "count": 5268,
+   "count": 5266,
    "type": "VEC2"
   },
   {
@@ -356,56 +356,56 @@
   },
   {
    "buffer": 0,
-   "byteLength": 63216,
+   "byteLength": 63192,
    "byteOffset": 53432,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 63216,
-   "byteOffset": 116648,
+   "byteLength": 63192,
+   "byteOffset": 116624,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 42144,
-   "byteOffset": 179864,
+   "byteLength": 42128,
+   "byteOffset": 179816,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 15864,
-   "byteOffset": 222008,
+   "byteOffset": 221944,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 22008,
-   "byteOffset": 237872,
+   "byteOffset": 237808,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 22008,
-   "byteOffset": 259880,
+   "byteOffset": 259816,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 14672,
-   "byteOffset": 281888,
+   "byteOffset": 281824,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 5364,
-   "byteOffset": 296560,
+   "byteOffset": 296496,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 301924,
+   "byteLength": 301860,
    "uri": "HayBarnBoards.bin"
   }
  ],

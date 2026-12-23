@@ -1,6 +1,7 @@
 # Reference photographs
 
-The photographs the [quality standard](../asset-quality-standard.md) and the assets are measured against. They are third-party content, kept under their own licence and **not** part of the game:
+The photographs the [quality standard](../asset-quality-standard.md) and the assets are measured against. They are
+third-party content, kept under their own licence and **not** part of the game:
 no file here is shipped or used as a texture. Each was reduced to 1280 pixels at most, otherwise unchanged,
 except where the table says *cropped*.
 Licence and source were checked on 2026-12-22.

@@ -37,7 +37,7 @@ def hut(snow: bool) -> art.Builder:
     for name, wall in walls.items():
         gable = name in ("front", "back")
         with wall as w:
-            kit.rendered_wall(b, w, PLINTH, FLOOR + 0.06, [*windows[name], *([door] if name == "front" else [])], foot=PLINTH)
+            village.plaster_wall(b, w, PLINTH, FLOOR + 0.06, [*windows[name], *([door] if name == "front" else [])], reveal=0.13, uneven=0.008, cell=0.8 if name == "front" else 1.4, foot=PLINTH)
             top = (lambda x: ROOF.y(x - W / 2) - 0.015) if gable else (lambda x: ROOF.y(W / 2) - 0.015)
             kit.board_wall(b, w, FLOOR, top, rng, board=0.19)
             for x0, y0, x1, y1 in windows[name]:
@@ -45,7 +45,7 @@ def hut(snow: bool) -> art.Builder:
                 kit.casement(b, x0, y0, x1 - x0, y1 - y0, "glassDark" if small else "glassLace", rng, shutters=not small, bars=1, shutter=RED)
             if name == "front":
                 kit.plank_door(b, door[0], door[1], door[2] - door[0], door[3] - door[1], rng, paint=RED)
-                village.steps(b, (door[0] + door[2]) / 2, 1.24, PLINTH - 0.01, 0.05, 2, rng, going=0.32)
+                village.steps(b, (door[0] + door[2]) / 2, 1.24, PLINTH - 0.01, 0.05, 2, rng, going=0.32, film=0.50 if snow else 0.0)
                 b.picture(1.30, 2.70, 1.84, 0.368, 0.080, 0.032, "TrimVillage:signFirstAid", "TrimJoinery:stain", margin=0.036)
                 kit.lamp(b, 2.22, 3.20, reach=0.46)
                 notice(b, 3.12, 1.20, 0.45, 0.80, "TrimVillage:rescue")
@@ -63,6 +63,7 @@ def hut(snow: bool) -> art.Builder:
     kit.chimney(b, *CHIMNEY, ROOF.y(CHIMNEY[0]) - 0.12, 4.10, size=0.46)
     if snow:
         under_snow(b, walls, windows)
+    b.settle(0.012, seed=6.0, still=[((-9.0, FLOOR - 0.1, -9.0), (9.0, 9.0, 9.0))])
     return b
 
 
@@ -102,9 +103,6 @@ def under_snow(b, walls, windows):
             if name == "front":
                 kit.snow_cap(b, 3.00, 4.38, 0.08, 0.42, 0.466, 0.10, 3.1)
                 kit.snow_cap(b, 3.03, 3.66, 0.0, 0.12, 2.074, 0.045, 5.0, n=4)
-                for k, y in enumerate((PLINTH - 0.01, (PLINTH - 0.01) / 2)):
-                    for x in (1.66, 2.80):
-                        kit.snow_cap(b, x - 0.05, x + 0.05, 0.07 + 0.32 * k, 0.35 + 0.32 * k, y, 0.06, x + k, n=4)
             elif name == "left":
                 kit.snow_cap(b, 1.71, 2.60, 0.10, 0.46, 1.02, 0.12, 2.7)
 

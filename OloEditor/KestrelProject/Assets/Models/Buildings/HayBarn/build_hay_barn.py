@@ -71,6 +71,7 @@ def of_logs(snow: bool) -> art.Builder:
         under_snow(b, w, d, roof, 5.1, {"front": 0.12, "right": 0.42, "back": 0.52, "left": 0.42})
     else:
         village.stone_weights(b, roof, rng, rows=(0.30, 0.76), size=0.20, spacing=1.05)
+    b.settle(0.035, seed=3.0, still=[((-9.0, 2.0, -9.0), (9.0, 9.0, 9.0))])
     return b
 
 
@@ -118,6 +119,7 @@ def of_boards(snow: bool) -> art.Builder:
         under_snow(b, w, d, roof, 8.8, {"front": 0.14, "right": 0.50, "back": 0.62, "left": 0.50})
     else:
         village.stone_weights(b, roof, rng, rows=(0.55,), size=0.20, spacing=1.2)
+    b.settle(0.035, seed=5.0, still=[((-9.0, 2.2, -9.0), (9.0, 9.0, 9.0))])
     return b
 
 

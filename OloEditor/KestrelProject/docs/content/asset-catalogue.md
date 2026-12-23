@@ -1,6 +1,8 @@
 # Asset catalogue: what the slice needs through about 1965
 
-Status: 2026-12-22 (#2147). The owner approved hut, first-aid hut, ski school and restaurant that evening, with the new stone foot, once the ski school's sign stood clear of its door. The owner approved the three references that day, making the rest, and the proposals marked
+Status: 2026-12-22 (#2147). The owner approved hut, first-aid hut, ski school and restaurant that evening, with the new stone foot, once the ski school's sign stood clear of its door.
+The owner then asked for more finish on every asset. All buildings have been reworked since. The owner has been sent pictures of that version for the
+Gasthof and the ski school only, and has not approved it yet. An asset may now take up to twice the triangles below close up. The owner approved the three references that day, making the rest, and the proposals marked
 *approved* below; everything else marked **P** is still **proposed**. Rows whose *Basis*
 names a decision, an issue or a content definition follow from the design; rows marked **P** are proposals of this
 catalogue and need the owner's yes before anyone makes them. A row that says *approved* with a date has that yes. How good each asset has to be:
@@ -200,7 +202,7 @@ All of them pass the validator; that is a different question. Part 2 of #2147 re
 | Restaurant | replaced | New at the bar (#2147 part 2). |
 | Ski school | replaced | New at the bar (#2147 part 2). |
 | First-aid hut | replaced | New at the bar (#2147 part 2). |
-| Parking | replaced | New at the bar (#2147 part 2). The vehicles it needs are still missing. |
+| Parking | replaced | New at the bar (#2147 part 2). Its vehicles are made and in no scene yet. |
 | Ticket office | replaced | Now a reference. |
 | Single chair | replaced | Now a reference. The old chair's pole went through the rider's place. |
 | Double chair, T-bar | stations far; towers and carriers rebuilt (#2150) | Stations are four poles, a slab and a wheel. The towers, the two-seat chair and the T-bar come from the lift kit with the single chair's sheet; the owner has not judged them yet. |

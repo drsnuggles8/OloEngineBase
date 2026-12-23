@@ -72,7 +72,7 @@ def hut(snow: bool, stone: bool = False) -> art.Builder:
                 kit.plank_door(b, door[0], door[1], door[2] - door[0], door[3] - door[1], rng, reveal=depth, paint="TrimTimber:grey")
                 if stone:
                     b.box(((door[0] + door[2]) / 2, door[3] + 0.085, -0.09), (door[2] - door[0] + 0.44, 0.17, 0.22), kit.HEWN, bevel=0.012)
-                village.steps(b, (door[0] + door[2]) / 2, 1.16, PLINTH - 0.01, 0.05, 2, rng, going=0.33)
+                village.steps(b, (door[0] + door[2]) / 2, 1.16, PLINTH - 0.01, 0.05, 2, rng, going=0.33, film=0.50 if snow else 0.0)
                 kit.lamp(b, door[2] + 0.28, 2.12, reach=0.32)
                 kit.bench(b, 2.25, 0.0, 0.10, 2.35, rng)
             elif name == "left":
@@ -89,6 +89,7 @@ def hut(snow: bool, stone: bool = False) -> art.Builder:
     kit.chimney(b, *CHIMNEY, ROOF.y(CHIMNEY[0]) - 0.12, 4.12, size=0.50)
     if snow:
         under_snow(b, walls, windows, stone)
+    b.settle(0.020, seed=9.0 if stone else 1.5, still=[((-9.0, 2.45, -9.0), (9.0, 9.0, 9.0))])
     return b
 
 
@@ -153,9 +154,6 @@ def under_snow(b, walls, windows, stone):
                     kit.sill_snow(b, x0, x1, y0, x0, reveal=0.11)
             if name == "front":
                 kit.snow_cap(b, 2.27, 4.58, 0.09, 0.42, 0.466, 0.11, 3.1)
-                for k, y in enumerate((PLINTH - 0.01, (PLINTH - 0.01) / 2)):  # swept in the middle, left at the ends
-                    for x in (0.64, 1.70):
-                        kit.snow_cap(b, x - 0.05, x + 0.05, 0.07 + 0.33 * k, 0.36 + 0.33 * k, y, 0.06, x + k, n=4)
             elif name == "left":
                 kit.snow_cap(b, 0.34, 2.42, 0.10, 0.46, 1.265, 0.13, 2.7)
             elif name == "right":

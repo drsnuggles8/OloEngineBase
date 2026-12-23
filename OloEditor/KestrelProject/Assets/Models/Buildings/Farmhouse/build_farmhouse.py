@@ -33,12 +33,19 @@ class House:
     def gable(self, x):
         return self.roof.y(x - self.w / 2) - 0.015
 
-    def window(self, box, reveal=0.13, shutter=None, glass="glassLace", casing=None):
+    def window(self, box, reveal=0.13, shutter=None, glass="glassLace", casing=None, near=False):
         x0, y0, x1, y1 = box
+        if near:  # one stands before it
+            kit.casement(self.b, x0, y0, x1 - x0, y1 - y0, glass, self.rng, shutters=shutter is not None, shutter=shutter or "TrimJoinery:green", bars=1, reveal=reveal, casing=casing is not None)
+            if self.snow:
+                kit.sill_snow(self.b, x0, x1, y0, x0 + y0, reveal=reveal)
+            return
         village.plain_window(self.b, x0, y0, x1 - x0, y1 - y0, glass, reveal, shutter, casing, self.snow)
 
-    def finish(self, limit, bank, depth=0.36, bare=0.0, step=0.95, rows=7, nz=14, ns=18):
+    def finish(self, limit, bank, depth=0.36, bare=0.0, step=0.60, rows=9, nz=14, ns=18):
         b = self.b
+        eave = self.roof.y(self.w / 2) - 0.55
+        self.still = [((-20.0, eave, -20.0), (20.0, 30.0, 20.0))]
         for x, z in self.chimneys:
             y = self.roof.y(x)
             kit.chimney(b, x, z, y - 0.12, y + 1.10, size=0.56)
@@ -49,6 +56,7 @@ class House:
             kit.snow_roof(b, self.roof, depth, seed=self.seed * 0.37 % 9, holes=[(x, z, 0.44) for x, z in self.chimneys], nz=nz, ns=ns, bare=bare)
             kit.icicles(b, self.roof, random.Random(4), count=12, longest=0.4)
             kit.snow_bank(b, (-self.w / 2, self.rear, self.w / 2, self.front), limit, bank, self.seed * 0.13, step=step, rows=rows)
+        b.settle(0.030, seed=self.seed % 13, still=self.still)
         return b
 
 
@@ -78,14 +86,17 @@ def of_logs(snow: bool) -> art.Builder:
                     h.window(box, reveal=0.05, casing="TrimJoinery:stain")
             for box in log[name]:
                 low = box[1] < 3
-                h.window(box, reveal=0.11, shutter="TrimVillage:red" if low and name in ("front", "right") else None, casing="TrimJoinery:stain")
+                h.window(box, reveal=0.11, shutter="TrimVillage:red" if low and name in ("front", "right") else None, casing="TrimJoinery:stain", near=low and name in ("front", "right"))
             if name == "right":
                 kit.plank_door(b, door[0], door[1], door[2] - door[0], door[3] - door[1], rng, reveal=0.11, paint="TrimVillage:red")
-                village.steps(b, (door[0] + door[2]) / 2, 1.30, base - 0.01, 0.05, 4, rng, going=0.29, rail=1)
+                village.steps(b, (door[0] + door[2]) / 2, 1.30, base - 0.01, 0.05, 4, rng, going=0.29, rail=1, film=0.50 if snow else 0.0)
                 kit.lean_to(b, 0.45, 3.05, 3.72, 1.10, 0.42, rng, snow=0.20 if snow else 0.0, seed=4.0)
                 kit.bench(b, 4.35, 0.0, 0.12, 2.0, rng)
                 if snow:
                     kit.snow_cap(b, 4.35, 6.35, 0.11, 0.45, 0.466, 0.10, 2.0)
+                    village.trodden(b, 0.4, 3.0, 1.30, 3.0, 6.3, [((1.5, 1.3), (1.9, 2.9)), ((1.4, 1.3), (2.7, 2.4))])
+                for x, z, size in ((3.25, 0.42, 1.0), (3.62, 0.36, 0.9)):
+                    village.milk_can(b, x, 0.0, z, size, 0.05 if snow else 0.0)
             elif name == "left":
                 kit.firewood(b, 0.6, 0.02, 0.10, 1.5, 1.05, rng, r=0.11)
                 if snow:
@@ -121,18 +132,18 @@ def rendered(snow: bool) -> art.Builder:
         gable = name in ("front", "back")
         with wall as frame:
             top = eave + 0.05 if gable else h.roof.y(w / 2) - 0.02
-            kit.rendered_wall(b, frame, 0.32, top, [*low[name], *high[name], *([door, up] if name == "front" else [])], foot=0.32, material=coat, tall=True)
+            village.plaster_wall(b, frame, 0.32, top, [*low[name], *high[name], *([door, up] if name == "front" else [])], reveal=0.13, foot=0.32, material=coat, cell=0.85 if name == "front" else 1.6)
             if gable:
                 kit.board_wall(b, frame, eave, h.gable, rng, openings=attic[name], storey=4.6)
                 for box in attic[name]:
                     h.window(box, reveal=0.05, casing="TrimJoinery:stain")
             for box in low[name]:
-                h.window(box, shutter="TrimJoinery:green" if name != "back" else None)
+                h.window(box, shutter="TrimJoinery:green" if name != "back" else None, near=name == "front")
             for box in high[name]:
-                h.window(box, shutter="TrimJoinery:green" if name == "front" else None)
+                h.window(box, shutter="TrimJoinery:green" if name == "front" else None, near=name == "front")
             if name == "front":
                 kit.plank_door(b, door[0], door[1], door[2] - door[0], door[3] - door[1], rng, paint="TrimJoinery:green")
-                village.steps(b, (door[0] + door[2]) / 2, 1.5, 0.31, 0.06, 2, rng, going=0.32)
+                village.steps(b, (door[0] + door[2]) / 2, 1.5, 0.31, 0.06, 2, rng, going=0.32, film=0.50 if snow else 0.0)
                 kit.plank_door(b, up[0], up[1], up[2] - up[0], up[3] - up[1], rng, way=0.8)
                 village.balcony(b, 4.70, 8.55, floor + 0.12, 1.05, rng, brackets=1.75)
                 kit.lamp(b, 2.62, 2.45, reach=0.34)
@@ -140,7 +151,10 @@ def rendered(snow: bool) -> art.Builder:
                 if snow:
                     kit.snow_cap(b, 2.72, 4.47, 0.11, 0.45, 0.466, 0.10, 2.0)
                     kit.snow_cap(b, 4.75, 8.50, 0.05, 0.90, floor + 0.14, 0.10, 7.0, n=5)
-                    kit.snow_cap(b, 4.80, 8.45, 0.95, 1.06, floor + 0.12 + 0.985, 0.07, 3.0, n=3)
+                    kit.snow_cap(b, 4.80, 8.45, 0.95, 1.06, floor + 0.12 + 0.985, 0.07, 3.0)
+                    village.trodden(b, 0.35, 3.0, 0.75, 2.9, 7.7, [((1.6, 0.8), (1.9, 2.8)), ((1.7, 0.8), (2.8, 2.2))])
+                    village.windrow(b, -0.5, 0.75, 0.55, 1.45, 0.30, 8.0)
+                village.broom(b, (2.42, 0.02, 0.32), (2.36, 1.36, 0.05), rng)
             elif name == "left":
                 kit.firewood(b, 5.4, 0.02, 0.10, 1.4, 0.95, rng, r=0.11)
                 if snow:
@@ -182,11 +196,15 @@ def with_barn(snow: bool) -> art.Builder:
             if name == "front":
                 living(h, frame, low[name], [door], h.gable, high, floor, rng)
                 kit.plank_door(b, door[0], door[1], door[2] - door[0], door[3] - door[1], rng, paint="TrimVillage:red")
-                village.steps(b, (door[0] + door[2]) / 2, 1.45, 0.29, 0.06, 2, rng, going=0.32)
+                village.steps(b, (door[0] + door[2]) / 2, 1.45, 0.29, 0.06, 2, rng, going=0.32, film=0.50 if snow else 0.0)
                 kit.lamp(b, 3.72, 2.35, reach=0.34)
                 kit.bench(b, 4.0, 0.0, 0.12, 2.0, rng)
                 if snow:
                     kit.snow_cap(b, 4.0, 6.0, 0.11, 0.45, 0.466, 0.10, 2.0)
+                    village.trodden(b, 1.5, 4.2, 0.75, 2.9, 9.7, [((2.8, 0.8), (3.0, 2.8)), ((2.9, 0.8), (4.0, 2.2))])
+                    village.windrow(b, 0.35, 1.85, 0.55, 1.50, 0.32, 8.0)
+                for x, z, size in ((6.35, 0.42, 1.0), (6.72, 0.40, 1.0), (6.55, 0.74, 0.85)):
+                    village.milk_can(b, x, 0.0, z, size, 0.05 if snow else 0.0)
             elif name == "back":
                 barn_wall(b, frame, h.gable, rng, [(3.3, 3.2, 5.3, 4.9)])
                 leafs(b, 3.3, 3.2, 5.3, 4.9, rng, gap=0.0)
@@ -232,10 +250,10 @@ def living(h, frame, low, doors, top, high, floor, rng):
     """The rooms: rendered below, boarded above."""
     b = h.b
     village.rubble_wall(b, frame, 0.0, 0.32, (), below=kit.FOUNDATION, rough=0.016, seed=5, cell=0.5)
-    kit.rendered_wall(b, frame, 0.30, floor + 0.05, [*low, *doors], foot=0.30)
+    village.plaster_wall(b, frame, 0.30, floor + 0.05, [*low, *doors], reveal=0.13, foot=0.30, cell=0.85 if doors else 1.6)
     kit.board_wall(b, frame, floor, top, rng, openings=high, storey=floor - 0.4)
     for box in low:
-        h.window(box, shutter="TrimVillage:red")
+        h.window(box, shutter="TrimVillage:red", near=bool(doors))
     for box in high:
         h.window(box, reveal=0.05, casing="TrimJoinery:stain")
 

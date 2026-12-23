@@ -10,6 +10,9 @@
 // OLO_KESTREL_INGAME_LIFT=t_bar or double_chair builds that lift instead (#2150) and takes only its
 // views, on either backend; its stations stay the game's boxes.
 //
+// KestrelVillageInGame is the second case: ski school, Gasthof, church, farmhouses and a hay barn under snow in
+// the same valley, which the game does not place yet. It reads the same variable; run one case at a time.
+//
 // The lift and the ticket offices are built through the player's commands. Two things are this
 // test's own, because the game does not draw them yet (#1744): the two station models, which
 // replace the game's box stations here, with the rope lowered to their wheel height; and the
@@ -119,6 +122,102 @@ namespace Kestrel::Tests
             (void)ModelImporter::EnsureAutoLODGroup(entity);
         }
 
+        // KestrelStart.olo at the start of a game in January 1960, paused, without its HUD: the HUD's scripts do
+        // not run here, so its canvases would only show placeholders.
+        void OpenStartValley(Scene& scene, u64 capital)
+        {
+            scene.SetRenderingEnabled(false);
+            ASSERT_TRUE(SceneSerializer(Ref<Scene>(&scene)).Deserialize(ProjectDirectory() / "Assets/Scenes/KestrelStart.olo"));
+            TArray<Entity> canvases;
+            for (const auto entity : scene.GetAllEntitiesWith<UICanvasComponent>())
+                canvases.Add(Entity{ entity, &scene });
+            for (Entity canvas : canvases)
+                scene.DestroyEntity(canvas);
+            ASSERT_NE(C::Find(scene), nullptr) << "KestrelStart.olo has no construction site";
+            WritableSite(scene).OpeningCapital = static_cast<Ledger::Money>(capital);
+
+            scene.PinGameContent();
+            // Chairlifts can be researched from 1955.
+            auto& start = Clock::Ensure(scene);
+            start.StartYear = 1960;
+            start.StartMonth = 1;
+            start.StartDay = 6;
+            scene.PrepareNewGameWorld({});
+            auto& clock = Clock::Ensure(scene);
+            clock.Pacing.Speed = 0;
+            clock.StepBudgetMicroseconds = 0;
+            scene.OnUpdateRuntime(Timestep{ 0.0f });
+        }
+
+        // The first clear morning from late winter on, in the campaign's own weather, on which `ready` holds.
+        template<typename Ready>
+        void WaitForAClearMorning(Scene& scene, glm::vec3 where, Ready&& ready)
+        {
+            bool clear = false;
+            f32 cloud = 1.0f;
+            for (u64 day = kFirstDay; day < kFirstDay + 40 && !clear; ++day)
+            {
+                ASSERT_NO_FATAL_FAILURE(AdvanceTo(scene, day * kDay + kHour, 0));
+                const auto sky = Weather::Sample(scene, where);
+                ASSERT_TRUE(sky);
+                cloud = sky->CloudFraction;
+                clear = cloud < 0.2f && Climate::Kind(*sky) == Climate::Precipitation::None && ready();
+            }
+            ASSERT_TRUE(clear) << "no clear morning in 40 days";
+            // The shown sun follows a time jump at a capped pace, and the weather blends in.
+            for (int i = 0; i < 12; ++i)
+                scene.OnUpdateRuntime(Timestep{ 1.0f });
+            ASSERT_EQ(Clock::Now(scene) % kDay, kHour);
+            const auto& clock = Clock::Ensure(scene);
+            ASSERT_FALSE(clock.Rate.SolarHandoff);
+            const auto date = Calendar::DateOf(Clock::Now(scene), Clock::ConfigOf(clock));
+            std::cout << "[InGame] " << date.Year << '-' << date.Month << '-' << date.Day << " 11:00 cloud=" << cloud << '\n';
+        }
+
+        // One picture per view, as the runtime shows the scene: its own render settings, then the project's quality
+        // tier. `present` runs before every frame.
+        template<typename Present>
+        void TakePictures(Scene& scene, VisualCaptureDevice& device, bool vulkan, const std::vector<View>& views, Present&& present)
+        {
+            scene.SetGridVisible(false);
+            scene.SetWorldAxisHelperVisible(false);
+            scene.SetLightGizmosVisible(false);
+            scene.SetIs3DModeEnabled(true);
+            scene.OnViewportResize(kCaptureWidth, kCaptureHeight);
+            Renderer3D::OnWindowResize(kCaptureWidth, kCaptureHeight);
+            SceneTransition::ApplySceneRenderSettings(scene);
+            scene.SetRenderingEnabled(true);
+
+            const auto& post = Renderer3D::GetPostProcessSettings();
+            std::cout << "[InGame] preset=" << QualityPresetToString(Project::GetActive()->GetConfig().QualityTiering.Preset)
+                      << " path=" << ToToken(Renderer3D::GetRendererSettings().Path) << " exposure=" << post.Exposure
+                      << " autoExposure=" << post.AutoExposureEnabled << '\n';
+
+            Entity camera = scene.GetPrimaryCameraEntity();
+            ASSERT_TRUE(camera);
+            const auto directory = ProjectDirectory().parent_path() / "assets/tests/visual/ingame";
+            for (const View& view : views)
+            {
+                for (int i = 0; i < kWarmupFrames; ++i)
+                {
+                    ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
+                                                         {
+                                                             auto& transform = camera.GetComponent<TransformComponent>();
+                                                             transform.Translation = scene.AbsoluteToRebased(view.Eye);
+                                                             transform.SetRotation(glm::quatLookAt(glm::normalize(view.Target - view.Eye), glm::vec3(0, 1, 0)));
+                                                             present();
+                                                             scene.OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); }));
+                }
+                const auto file = directory / (view.Name + (vulkan ? "_Vulkan.png" : "_OpenGL.png"));
+                const auto pixels = CaptureUIComposite(file);
+                ASSERT_FALSE(pixels.empty()) << view.Name;
+                const f64 luminance = MeanLuminance(pixels, 0, 0, kCaptureWidth, kCaptureHeight);
+                std::cout << "[InGame] " << file.string() << " mean_luminance=" << luminance << '\n';
+                EXPECT_GT(luminance, 20.0) << view.Name << " is black";
+                EXPECT_LT(luminance, 250.0) << view.Name << " is blown out";
+            }
+        }
+
         TEST(KestrelReferenceAssetsInGame, StartValleyInWinterSun)
         {
             const auto mode = Env::Get("OLO_KESTREL_INGAME");
@@ -135,28 +234,7 @@ namespace Kestrel::Tests
             ASSERT_NO_FATAL_FAILURE(device.Start(vulkan, "KESTREL reference assets in the start valley"));
 
             auto scene = Scene::Create();
-            scene->SetRenderingEnabled(false);
-            ASSERT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets/Scenes/KestrelStart.olo"));
-            // The HUD's scripts do not run here, so its canvases would only show placeholders.
-            TArray<Entity> canvases;
-            for (const auto entity : scene->GetAllEntitiesWith<UICanvasComponent>())
-                canvases.Add(Entity{ entity, scene.Raw() });
-            for (Entity canvas : canvases)
-                scene->DestroyEntity(canvas);
-            ASSERT_NE(C::Find(*scene), nullptr) << "KestrelStart.olo has no construction site";
-            WritableSite(*scene).OpeningCapital = 30'000'000;
-
-            scene->PinGameContent();
-            // Chairlifts can be researched from 1955.
-            auto& start = Clock::Ensure(*scene);
-            start.StartYear = 1960;
-            start.StartMonth = 1;
-            start.StartDay = 6;
-            scene->PrepareNewGameWorld({});
-            auto& clock = Clock::Ensure(*scene);
-            clock.Pacing.Speed = 0;
-            clock.StepBudgetMicroseconds = 0;
-            scene->OnUpdateRuntime(Timestep{ 0.0f });
+            ASSERT_NO_FATAL_FAILURE(OpenStartValley(*scene, 30'000'000));
 
             // Build as a player would: research, place, test, open.
             ASSERT_NO_FATAL_FAILURE(Apply(*scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 }));
@@ -190,30 +268,13 @@ namespace Kestrel::Tests
             ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, Clock::Now(*scene) + C::Find(*scene)->TestDurationSeconds, 0));
             ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kOpen, C::ObjectCommand{ lift }));
 
-            // The first clear morning from late winter on, in the campaign's own weather, with the lift running.
+            // The first clear morning from late winter on, with the lift running.
             const auto running = [&]()
             {
                 const auto* lifts = Lifts::Find(*scene);
                 return lifts && lifts->Operated.Num() == 1 && Lifts::StatusOf(*scene, lifts->Operated[0]).State == Lifts::LiftState::Running;
             };
-            bool clear = false;
-            f32 cloud = 1.0f;
-            for (u64 day = kFirstDay; day < kFirstDay + 40 && !clear; ++day)
-            {
-                ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, day * kDay + kHour, 0));
-                const auto sky = Weather::Sample(*scene, offices[0]);
-                ASSERT_TRUE(sky);
-                cloud = sky->CloudFraction;
-                clear = cloud < 0.2f && Climate::Kind(*sky) == Climate::Precipitation::None && running();
-            }
-            ASSERT_TRUE(clear) << "no clear morning with a running lift in 40 days";
-            // The shown sun follows a time jump at a capped pace, and the weather blends in.
-            for (int i = 0; i < 12; ++i)
-                scene->OnUpdateRuntime(Timestep{ 1.0f });
-            ASSERT_EQ(Clock::Now(*scene) % kDay, kHour);
-            ASSERT_FALSE(clock.Rate.SolarHandoff);
-            const auto date = Calendar::DateOf(Clock::Now(*scene), Clock::ConfigOf(clock));
-            std::cout << "[InGame] " << date.Year << '-' << date.Month << '-' << date.Day << " 11:00 cloud=" << cloud << '\n';
+            ASSERT_NO_FATAL_FAILURE(WaitForAClearMorning(*scene, offices[0], running));
 
             // The racks beside the plain office and in front of the snowy one.
             const auto groundAt = [&](f32 x, f32 z)
@@ -324,30 +385,8 @@ namespace Kestrel::Tests
                           { name + "_2_Line_25m", beside(valley, -12.0f, 19.0f, 6.0f), valley + up * 5.0f + glm::vec3(3.0f, 0, -20.0f) } };
             }
 
-            scene->SetGridVisible(false);
-            scene->SetWorldAxisHelperVisible(false);
-            scene->SetLightGizmosVisible(false);
-            scene->SetIs3DModeEnabled(true);
-            scene->OnViewportResize(kCaptureWidth, kCaptureHeight);
-            Renderer3D::OnWindowResize(kCaptureWidth, kCaptureHeight);
-            // What the runtime does when it opens a scene: its own render settings, then the
-            // project's quality tier.
-            SceneTransition::ApplySceneRenderSettings(*scene);
-            scene->SetRenderingEnabled(true);
-
-            const auto& post = Renderer3D::GetPostProcessSettings();
-            std::cout << "[InGame] preset=" << QualityPresetToString(Project::GetActive()->GetConfig().QualityTiering.Preset)
-                      << " path=" << ToToken(Renderer3D::GetRendererSettings().Path) << " exposure=" << post.Exposure
-                      << " autoExposure=" << post.AutoExposureEnabled << '\n';
-
-            Entity camera = scene->GetPrimaryCameraEntity();
-            ASSERT_TRUE(camera);
-            const auto directory = ProjectDirectory().parent_path() / "assets/tests/visual/ingame";
-            const auto frame = [&](const View& view)
-            {
-                auto& transform = camera.GetComponent<TransformComponent>();
-                transform.Translation = scene->AbsoluteToRebased(view.Eye);
-                transform.SetRotation(glm::quatLookAt(glm::normalize(view.Target - view.Eye), glm::vec3(0, 1, 0)));
+            ASSERT_NO_FATAL_FAILURE(TakePictures(*scene, device, vulkan, views, [&]()
+                                                 {
                 LiftVisuals::Present(*scene, lifts, shown, true);
                 // The box stations give way to the station models; the labels are HUD.
                 for (const u64 id : lifts.SharedOwners)
@@ -366,22 +405,117 @@ namespace Kestrel::Tests
                         entity->GetComponent<UITextComponent>().m_Text.clear();
                         entity->GetComponent<UIPanelComponent>().m_BackgroundColor.a = 0.0f;
                     }
-                }
-                scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
-            };
-            for (const View& view : views)
+                } }));
+        }
+
+        // The valley's houses under snow, by day: what the owner judges them by. The forest is cleared through the
+        // player's command; each house stands on the flattest spot near its place and keeps its own foundation.
+        TEST(KestrelVillageInGame, StartValleyByDay)
+        {
+            const auto mode = Env::Get("OLO_KESTREL_INGAME");
+            if (!mode || mode->empty())
+                GTEST_SKIP() << "Set OLO_KESTREL_INGAME=vulkan or gl to capture the village in the start valley";
+            ASSERT_TRUE(*mode == "vulkan" || *mode == "gl") << *mode;
+            const bool vulkan = *mode == "vulkan";
+
+            VisualCaptureDevice device;
+            ASSERT_NO_FATAL_FAILURE(device.Start(vulkan, "KESTREL village in the start valley"));
+            auto scene = Scene::Create();
+            ASSERT_NO_FATAL_FAILURE(OpenStartValley(*scene, 30'000'000));
+
+            for (const f32 x : { 290.0f, 350.0f, 410.0f })
             {
-                for (int i = 0; i < kWarmupFrames; ++i)
-                    ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
-                                                         { frame(view); }));
-                const auto file = directory / (view.Name + (vulkan ? "_Vulkan.png" : "_OpenGL.png"));
-                const auto pixels = CaptureUIComposite(file);
-                ASSERT_FALSE(pixels.empty()) << view.Name;
-                const f64 luminance = MeanLuminance(pixels, 0, 0, kCaptureWidth, kCaptureHeight);
-                std::cout << "[InGame] " << file.string() << " mean_luminance=" << luminance << '\n';
-                EXPECT_GT(luminance, 20.0) << view.Name << " is black";
-                EXPECT_LT(luminance, 250.0) << view.Name << " is blown out";
+                const auto clearing = Square(*scene, C::Kind::Clear, "kestrel.work.clear", x, -1768.0f, 29.5f);
+                const auto quote = C::QuotePlacement(*scene, clearing);
+                if (quote.Verdict.Accepted)
+                    ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kPlace, clearing));
+                else
+                    std::cout << "[InGame] no clearing at x=" << x << ": " << quote.Verdict.Reason << '\n';
             }
+
+            const auto groundAt = [&](f32 x, f32 z)
+            {
+                const auto ground = C::GroundHeight(*scene, { x, z });
+                EXPECT_TRUE(ground) << x << ", " << z;
+                return ground.value_or(0.0f);
+            };
+            struct House
+            {
+                const char* Model;
+                glm::vec2 Near;
+                glm::vec2 Half; // of its footprint
+                f32 Yaw;        // degrees
+                glm::vec3 At{};
+            };
+            std::vector<House> houses{
+                { "Farmhouse/FarmhouseLogSnow", { 272.0f, -1770.0f }, { 5.5f, 5.0f }, 8.0f },
+                { "Farmhouse/FarmhouseRenderedSnow", { 296.0f, -1774.0f }, { 5.8f, 7.3f }, 0.0f },
+                { "SkiSchool/SkiSchoolSnow", { 324.0f, -1772.0f }, { 7.6f, 5.6f }, 0.0f },
+                { "Gasthof/GasthofSnow", { 352.0f, -1772.0f }, { 8.9f, 7.9f }, 0.0f },
+                { "Church/ChurchSnow", { 382.0f, -1778.0f }, { 6.6f, 13.6f }, -6.0f },
+                { "Farmhouse/FarmhouseBarnSnow", { 408.0f, -1770.0f }, { 6.6f, 9.4f }, -10.0f },
+                { "HayBarn/HayBarnBoardsSnow", { 430.0f, -1776.0f }, { 4.3f, 3.7f }, 14.0f },
+            };
+            for (House& house : houses)
+            {
+                f32 best = 1.0e9f;
+                for (f32 dx = -5.0f; dx <= 5.0f; dx += 1.0f)
+                {
+                    for (f32 dz = -8.0f; dz <= 8.0f; dz += 1.0f)
+                    {
+                        const glm::vec2 at = house.Near + glm::vec2(dx, dz);
+                        f32 low = 1.0e9f, high = -1.0e9f;
+                        for (const f32 sx : { -1.0f, 0.0f, 1.0f })
+                        {
+                            for (const f32 sz : { -1.0f, 0.0f, 1.0f })
+                            {
+                                const f32 ground = groundAt(at.x + sx * house.Half.x, at.y + sz * house.Half.y);
+                                low = std::min(low, ground);
+                                high = std::max(high, ground);
+                            }
+                        }
+                        if (high - low < best)
+                        {
+                            best = high - low;
+                            house.At = glm::vec3(at.x, groundAt(at.x, at.y), at.y);
+                        }
+                    }
+                }
+                std::cout << "[InGame] " << house.Model << " at " << house.At.x << ", " << house.At.y << ", " << house.At.z << ", the ground differs by "
+                          << best << " m under it\n";
+            }
+            ASSERT_NO_FATAL_FAILURE(WaitForAClearMorning(*scene, houses[3].At, []()
+                                                         { return true; }));
+            for (const House& house : houses)
+                ASSERT_NO_FATAL_FAILURE(PlaceModel(*scene, *device.Assets, std::string("Assets/Models/Buildings/") + house.Model + ".gltf", house.At, glm::radians(house.Yaw)));
+
+            const auto beside = [&](const House& house, f32 dx, f32 dz, f32 above)
+            {
+                const f32 x = house.At.x + dx, z = house.At.z + dz;
+                return glm::vec3(x, groundAt(x, z) + above, z);
+            };
+            const auto strategy = [](glm::vec3 focus, f32 distance)
+            { return focus + distance * glm::vec3(0.0f, std::sin(kStrategyPitch), std::cos(kStrategyPitch)); };
+            const auto up = [](const House& house, f32 dx, f32 above, f32 dz = 0.0f)
+            { return house.At + glm::vec3(dx, above, dz); };
+            const House &log = houses[0], &rendered = houses[1], &school = houses[2], &gasthof = houses[3], &church = houses[4], &farm = houses[5];
+            const std::vector<View> views{
+                { "Village_1_FromTheMeadow", beside(gasthof, -30.0f, 58.0f, 7.0f), up(gasthof, 2.0f, 5.0f) },
+                { "Village_2_StrategyCamera", strategy(gasthof.At, 130.0f), gasthof.At },
+                { "Gasthof_1_AcrossTheStreet", beside(gasthof, -13.0f, 24.0f, 1.7f), up(gasthof, 0.0f, 5.4f) },
+                { "Gasthof_2_Entrance", beside(gasthof, 2.4f, 11.5f, 1.7f), up(gasthof, -0.3f, 1.8f, 6.0f) },
+                { "Gasthof_3_BayWindow", beside(gasthof, -9.0f, 13.5f, 3.6f), up(gasthof, -4.2f, 5.6f, 6.0f) },
+                { "SkiSchool_1_AcrossTheStreet", beside(school, -7.0f, 17.0f, 1.7f), up(school, 0.0f, 3.0f) },
+                { "SkiSchool_2_Door", beside(school, -4.2f, 10.0f, 1.7f), up(school, -4.2f, 1.6f, 5.0f) },
+                { "Church_1_FromTheGround", beside(church, -14.0f, 34.0f, 1.7f), up(church, 0.0f, 12.5f) },
+                { "Church_2_Door", beside(church, 3.4f, 17.5f, 1.7f), up(church, 0.0f, 2.4f, 10.0f) },
+                { "Church_3_From60m", beside(church, -30.0f, 52.0f, 13.0f), up(church, 0.0f, 10.0f) },
+                { "Farmhouse_1_Rendered", beside(rendered, -8.5f, 16.0f, 1.7f), up(rendered, 0.0f, 3.2f) },
+                { "Farmhouse_2_Log", beside(log, 11.0f, 12.0f, 1.8f), up(log, 0.0f, 3.2f) },
+                { "Farmhouse_3_WithBarn", beside(farm, 13.0f, 16.0f, 4.6f), up(farm, 0.0f, 3.0f) },
+                { "Farmhouse_4_BarnDoorstep", beside(farm, 1.0f, 13.0f, 1.7f), up(farm, -1.4f, 1.7f, 7.0f) },
+            };
+            ASSERT_NO_FATAL_FAILURE(TakePictures(*scene, device, vulkan, views, []() {}));
         }
     } // namespace
 } // namespace Kestrel::Tests

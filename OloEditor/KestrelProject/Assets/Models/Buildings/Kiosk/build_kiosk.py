@@ -103,14 +103,15 @@ def inside(b, rng):
             n = round(length / 0.22)
             for k in range(n):
                 a, c = length * k / n, length * (k + 1) / n
-                b.poly([(a, BASE, 0), (c, BASE, 0), (c, 2.52, 0), (a, 2.52, 0)], rng.choice(("TrimTimber:brown0", "TrimTimber:dark2")))
+                b.poly([(a, BASE, 0), (c, BASE, 0), (c, 1.10, 0), (a, 1.10, 0)], "TrimJoinery:green0")
+                b.poly([(a, 1.10, 0), (c, 1.10, 0), (c, 2.52, 0), (a, 2.52, 0)], "TrimJoinery:cream")  # painted light: the hatch is its only window
     b.poly([(x0, BASE + 0.02, z1), (x1, BASE + 0.02, z1), (x1, BASE + 0.02, z0), (x0, BASE + 0.02, z0)], "TrimTimber:grey1")
     for level in (1.28, 1.70):
-        b.box((-0.05, level, z0 + 0.13), (2.6, 0.026, 0.23), "TrimTimber:brown0")
+        b.box((-0.05, level, z0 + 0.13), (2.6, 0.026, 0.23), "TrimJoinery:white")
         x = -1.22
         while x < 1.15:
             if rng.random() < 0.80:
-                bottle(b, x, level + 0.013, z0 + 0.12 + rng.uniform(-0.02, 0.03), rng.choice(("TrimJoinery:green0", "TrimJoinery:green1", "TrimVillage:oxblood", "TrimJoinery:brass", "TrimJoinery:cream")), rng.uniform(0.85, 1.15))
+                bottle(b, x, level + 0.013, z0 + 0.12 + rng.uniform(-0.02, 0.03), rng.choice(("TrimJoinery:green0", "TrimVillage:oxblood", "TrimVillage:red0", "TrimJoinery:stain", "TrimJoinery:brass")), rng.uniform(0.85, 1.15))
             x += rng.uniform(0.10, 0.17)
     b.tube((0.2, 2.50, z0 + 0.75), (0.2, 2.24, z0 + 0.75), 0.006, "TrimJoinery:iron", sides=5)
     b.lathe((0.2, 2.24, z0 + 0.75), (0, -1, 0), [(0.02, 0.0), (0.04, 0.02), (0.13, 0.085), (0.12, 0.085), (0.03, 0.03), (0.0, 0.03)], "TrimJoinery:white", segments=12)
@@ -146,7 +147,7 @@ def under_snow(b, walls):
         kit.snow_roof(b, ROOF, 0.27, seed=6.6, nz=18, ns=26, holes=[(FRONT + HIGH - REAR - 0.42, 1.05, 0.22)])
         kit.icicles(b, ROOF, random.Random(2), count=12, longest=0.26)
     kit.snow_cap(b, 1.62 - 0.33, 1.62 + 0.33, FRONT + 0.89, FRONT + 1.55, 1.062, 0.11, 2.0, n=6)
-    kit.snow_foot(b, 1.62, FRONT + 1.22, radius=0.42, height=0.10)
+    kit.snow_foot(b, 1.62, FRONT + 1.22, radius=0.62, height=0.27)
     with walls["right"]:
         kit.sill_snow(b, 0.70, 1.50, 1.35, 1.0, reveal=0.05)
     with walls["back"]:

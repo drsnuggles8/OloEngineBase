@@ -98,6 +98,15 @@ namespace
 
     INSTANTIATE_TEST_SUITE_P(KestrelArtPipeline, KestrelArtSpec, ::testing::ValuesIn(CommittedSpecs()), CaseName);
 
+    TEST(KestrelArtPipeline, TheMaterialLibraryFitsItsBudget)
+    {
+        const fs::path project = StageProject("library");
+        const LibraryReport report = ValidateLibrary(Config(project));
+        std::cout << report.Describe().ToView();
+        EXPECT_TRUE(report.Passed()) << report.Describe().ToView();
+        EXPECT_GT(report.TextureCount, 0u);
+    }
+
     TEST(KestrelArtPipeline, EveryPilotAssetHasASpec)
     {
         const std::vector<std::string> specs = CommittedSpecs();
@@ -150,6 +159,13 @@ namespace
         { "TrimJoinery", "signLift", { 640, 896 }, { 1024, 1024 } },
         { "TrimVillage", "clock", { 0, 480 }, { 192, 672 } },
         { "TrimVillage", "leaded", { 256, 480 }, { 384, 736 } },
+        { "TrimWindow", "room0", { 0, 0 }, { 341, 400 } },
+        { "TrimWindow", "room1", { 341, 0 }, { 682, 400 } },
+        { "TrimWindow", "room2", { 682, 0 }, { 1023, 400 } },
+        { "TrimWindow", "room3", { 0, 400 }, { 341, 800 } },
+        { "TrimWindow", "room4", { 341, 400 }, { 682, 800 } },
+        { "TrimWindow", "room5", { 682, 400 }, { 1023, 800 } },
+        { "TrimWindow", "innName", { 0, 800 }, { 1024, 928 } },
         { "TrimVillage", "menu", { 384, 480 }, { 560, 736 } },
         { "TrimVillage", "courses", { 560, 480 }, { 736, 736 } },
         { "TrimVillage", "rescue", { 736, 480 }, { 880, 736 } },
@@ -494,8 +510,8 @@ namespace
         return out;
     }
 
-    // True when a FAIL line of the report contains `needle`.
-    bool Fails(const Report& report, std::string_view needle)
+    // True when a FAIL line of the report (a Report or a LibraryReport) contains `needle`.
+    bool Fails(const auto& report, std::string_view needle)
     {
         const std::string text = report.Describe().ToStdString();
         sizet start = 0;
@@ -866,28 +882,77 @@ namespace
 
     // --- maps -----------------------------------------------------------------------------------
 
+    // Give a staged glTF's first material a colour map of its own, saved import settings included.
+    void AddOwnMap(const fs::path& gltf, const char* name, int width, int height)
+    {
+        const fs::path image = gltf.parent_path() / name;
+        const std::vector<unsigned char> png = PngBytes(width, height);
+        WriteText(image, std::string(png.begin(), png.end()));
+        std::ofstream(image.string() + ".oloimport") << "TextureImportSettings:\n  Version: 2\n  Format: BC7\n  ColorSpace: sRGB\n  GenerateMips: true\n";
+        nlohmann::json doc = ReadJson(gltf);
+        doc["images"].push_back({ { "uri", name } });
+        doc["textures"].push_back({ { "source", doc["images"].size() - 1 } });
+        doc["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"] = { { "index", doc["textures"].size() - 1 } };
+        WriteJson(gltf, doc);
+    }
+
+    // A part's limit covers its own maps: 1024 x 1024 in BC7 with mips is 1.3 MiB.
     TEST(KestrelArtPipeline, RejectsMapsOverTheMemoryBudget)
     {
         const fs::path project = StageProject("mib");
         EditKind(project, "LiftTower", "MaxTextureMiB", YAML::Node(0.5));
+        const Report clean = ValidateFile(project / "Assets" / kPilots[0].Spec, Config(project));
+        EXPECT_TRUE(clean.Passed()) << "the tower has only library maps\n"
+                                    << clean.Describe().ToView();
+        ASSERT_FALSE(clean.Parts.IsEmpty());
+        EXPECT_GT(clean.Parts[0].LibraryTextureMiB, 0.5) << clean.Describe().ToView();
+        AddOwnMap(project / "Assets" / kPilots[0].Gltf, "Own.png", 1024, 1024);
         const Report report = ValidateFile(project / "Assets" / kPilots[0].Spec, Config(project));
         EXPECT_FALSE(report.Passed());
-        EXPECT_TRUE(Fails(report, "MiB, over the LiftTower budget of 0.5 MiB")) << report.Describe().ToView();
+        EXPECT_TRUE(Fails(report, "its own maps take 1.3 MiB, over the LiftTower budget of 0.5 MiB")) << report.Describe().ToView();
+    }
+
+    // Edit the Library entry of the staged ArtPipeline.yaml.
+    void EditLibrary(const fs::path& project, const char* key, const YAML::Node& value)
+    {
+        const fs::path file = project / "Tools" / "ArtPipeline" / "ArtPipeline.yaml";
+        YAML::Node root = YAML::LoadFile(file.string());
+        root["ArtPipeline"]["Library"][key] = value;
+        std::ofstream(file) << YAML::Dump(root);
+    }
+
+    TEST(KestrelArtPipeline, RejectsALibraryOverItsMemoryBudget)
+    {
+        const fs::path project = StageProject("library-mib");
+        EditLibrary(project, "MaxTextureMiB", YAML::Node(20.0));
+        const LibraryReport report = ValidateLibrary(Config(project));
+        EXPECT_FALSE(report.Passed());
+        EXPECT_TRUE(Fails(report, "MiB, over its budget of 20.0 MiB")) << report.Describe().ToView();
+    }
+
+    TEST(KestrelArtPipeline, RejectsALibraryMapOverTheLibrarysSize)
+    {
+        const fs::path project = StageProject("library-size");
+        EditLibrary(project, "MaxTextureSize", YAML::Node(512));
+        EXPECT_TRUE(Fails(ValidateLibrary(Config(project)), "over the library budget of 512"));
+        // A part that names the map fails with it, by the library's limit and not its kind's.
+        const Report report = ValidateFile(project / "Assets" / kPilots[0].Spec, Config(project));
+        EXPECT_TRUE(Fails(report, "over the library budget of 512")) << report.Describe().ToView();
+        EXPECT_FALSE(Fails(report, "over the LiftTower budget of")) << report.Describe().ToView();
+    }
+
+    TEST(KestrelArtPipeline, RejectsAMissingLibraryFolder)
+    {
+        const fs::path project = StageProject("library-missing");
+        EditLibrary(project, "Root", YAML::Node("Materials/Nowhere/"));
+        EXPECT_TRUE(Fails(ValidateLibrary(Config(project)), "the library"));
     }
 
     TEST(KestrelArtPipeline, RejectsANonPowerOfTwoMap)
     {
         const fs::path project = StageProject("npot");
         const fs::path gltf = project / "Assets" / kPilots[0].Gltf;
-        const fs::path image = gltf.parent_path() / "Odd.png";
-        const std::vector<unsigned char> png = PngBytes(1000, 1000);
-        WriteText(image, std::string(png.begin(), png.end()));
-        std::ofstream(image.string() + ".oloimport") << "TextureImportSettings:\n  Version: 2\n  Format: BC7\n  ColorSpace: sRGB\n  GenerateMips: true\n";
-        nlohmann::json doc = ReadJson(gltf);
-        doc["images"].push_back({ { "uri", "Odd.png" } });
-        doc["textures"].push_back({ { "source", doc["images"].size() - 1 } });
-        doc["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"] = { { "index", doc["textures"].size() - 1 } };
-        WriteJson(gltf, doc);
+        AddOwnMap(gltf, "Odd.png", 1000, 1000);
         const Report report = ValidateFile(project / "Assets" / kPilots[0].Spec, Config(project));
         EXPECT_FALSE(report.Passed());
         EXPECT_TRUE(Fails(report, "Odd.png is 1000x1000, not a power of two")) << report.Describe().ToView();
