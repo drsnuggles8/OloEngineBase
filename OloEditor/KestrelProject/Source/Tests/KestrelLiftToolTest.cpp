@@ -559,23 +559,34 @@ namespace Kestrel::Tests
             machine.RopeSpeedMm = 2'000;
             const f32 forward = LiftBoarding::PlanValley(machine, 1.2f).CarrierForward;
             // The game turns the chair round: what is behind the rider has a positive z in the file.
+            // By triangles: a plank has its corners only at its two ends.
+            const auto& vertices = result.Source->GetVertices();
+            const auto& indices = result.Source->GetIndices();
             const auto frontOf = [&](const Body& body, f32 half)
             {
+                const f32 middle = seats > 1 ? 0.28f : 0.0f;
                 f32 front = -10.0f;
-                for (const auto& vertex : result.Source->GetVertices())
+                for (i32 i = 0; i + 2 < indices.Num(); i += 3)
                 {
-                    const f32 y = vertex.Position.y + seatDrop, z = -vertex.Position.z;
-                    const f32 x = std::abs(std::abs(vertex.Position.x) - (seats > 1 ? 0.28f : 0.0f));
-                    if (y > body.Low && y < body.High && z < -0.25f && x < half)
-                        front = std::max(front, z);
+                    glm::vec3 low(10.0f), high(-10.0f);
+                    for (i32 corner = 0; corner < 3; ++corner)
+                    {
+                        const auto& at = vertices[static_cast<i32>(indices[i + corner])].Position;
+                        const glm::vec3 turned(-at.x, at.y + seatDrop, -at.z);
+                        low = glm::min(low, turned);
+                        high = glm::max(high, turned);
+                    }
+                    if (high.y > body.Low && low.y < body.High && high.x > middle - half && low.x < middle + half && high.z < -0.25f)
+                        front = std::max(front, high.z);
                 }
                 return front;
             };
+            ASSERT_GT(frontOf(chest, 0.15f), -1.0f) << "control: there is a backrest";
             EXPECT_GT(forward + chest.Back, frontOf(chest, 0.15f)) << "the chest is in front of the planks";
             EXPECT_GT(forward + head.Back, frontOf(head, 0.12f)) << "and the head in front of the hanger";
             EXPECT_LT(forward + chest.Back, frontOf(chest, 0.15f) + 0.20f) << "but near enough to lean back";
             f32 seatFront = -10.0f, seatBack = 10.0f;
-            for (const auto& vertex : result.Source->GetVertices())
+            for (const auto& vertex : vertices)
             {
                 if (vertex.Position.y < -1.95f)
                 {

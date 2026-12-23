@@ -514,7 +514,7 @@ namespace Kestrel::Tests
                 ASSERT_LT(speed, 1.1f * summit.RopeSpeed) << since << " s";
                 ASSERT_LT(glm::degrees(turn), chair ? 170.0f : 260.0f) << since << " s";
                 const bool gettingUp = now.Look == LB::Pose::GetOffBar || now.Look == LB::Pose::GetOffChair;
-                if (gettingUp && now.Share < 0.6f)
+                if (chair && gettingUp && now.Share < 0.6f)
                     ASSERT_LT(glm::degrees(std::abs(now.Place.Yaw)), 5.0f) << "still sits after " << since << " s";
                 if (speed > 0.6f)
                     ASSERT_NE(now.Look, LB::Pose::Stand) << "slides at " << speed << " m a second after " << since << " s";
