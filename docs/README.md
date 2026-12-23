@@ -98,6 +98,7 @@ contract docs before claiming support; read the issues before claiming a gap is 
 - [guides/terrain-data-overlay.md](guides/terrain-data-overlay.md) — show a game's per-area data (slope, run grades, snow) on the whole terrain, with a legend and colour-independent patterns.
 - [guides/real-terrain-import.md](guides/real-terrain-import.md) — elevation GeoTIFFs (Copernicus GLO-30) into true-scale terrain, and what the GLO-30 licence permits and requires.
 - [guides/kestrel-art-pipeline.md](guides/kestrel-art-pipeline.md) — KESTREL models from a Blender generator through the material library, saved import settings and the headless validator, the per-kind budgets and the licence register (#1930).
+- [guides/kestrel-blender-pairs.md](guides/kestrel-blender-pairs.md) — the same KESTREL model in the game and in Blender: the command, its numbers, and the measured causes of the difference with their sizes (#2215).
 - [guides/geotiff-reader-inventory.md](guides/geotiff-reader-inventory.md) — every value the engine's GeoTIFF reader takes from a file, with its rule and its test.
 - [guides/ui-system.md](guides/ui-system.md) — runtime UI system.
 - [guides/video-playback.md](guides/video-playback.md) — video playback component.

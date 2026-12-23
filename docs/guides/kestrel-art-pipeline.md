@@ -74,7 +74,8 @@ to be, with three reference assets and the budgets' reasons, in the
    A new model also gets a line in `KestrelArtPackDeliveryTest.cpp`, which proves that its maps reach
    the asset pack.
 
-   The sheets' light is flat. To see the reference assets in the game's own valley, sun and sky,
+   The sheets' light is flat. To see a model in the game beside the same picture in Blender, with numbers, use
+   `pairs.py` ([guide](kestrel-blender-pairs.md)). To see the reference assets in the game's own valley, sun and sky,
    run `Kestrel-Tests --gtest_filter=KestrelReferenceAssetsInGame.*` with `OLO_KESTREL_INGAME=vulkan` or
    `gl`; it also shows the offices and the valley station on a slope. `OLO_KESTREL_INGAME_LIFT=t_bar` or
    `double_chair` shows that lift instead. `KestrelVillageInGame.*`, with the same variable and in a process of its own, puts
