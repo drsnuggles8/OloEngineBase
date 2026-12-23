@@ -1,7 +1,7 @@
 # What there is to do when the resort is already big
 
-Status: **proposal, not approved** (#2181, 2026-12-23). The owner set the direction and what comes first.
-The rest are ideas.
+Status: **approved by the owner** (#2181, 2026-12-23) as the direction. The toboggan run comes first, snow parks next;
+each gets its own short design page before any code. The other ideas have no order yet.
 
 **Direction (owner, 2026-12-22):** the player always has something new and cool to add to the resort, and can make it
 bigger and better. Turning guests away is not part of it.
@@ -22,13 +22,19 @@ next one.
 
 ## First: a toboggan run
 
-In a new area with its own name and character ([#2185](https://github.com/drsnuggles8/OloEngineBase/issues/2185)). It gets
-its own short design page, which the owner approves before any code.
+In a new area with its own name and character ([#2185](https://github.com/drsnuggles8/OloEngineBase/issues/2185)). It is
+part of the version for mid-2027, and gets its own short design page, which the owner approves before any code.
 
 - **What the player sees and hears right away:** the run takes shape while they draw it. Once it is open, people ride
   down, laugh, sometimes tip over, and go again.
 - **How they learn it without reading:** while they draw, the game marks parts that are too steep or fast.
 - **How the snow and the mountain matter:** slope, curves and snow decide the speed.
+
+## Next: snow parks
+
+They use the same building system ([#2185](https://github.com/drsnuggles8/OloEngineBase/issues/2185)). **Grooming opens
+the door** (owner, 2026-12-23): once a resort can groom, it can also shape snow, so the player can build small jumps.
+Bigger jumps, rails and half-pipes follow with later machines and decades.
 
 ## Limits from earlier decisions
 
@@ -37,8 +43,3 @@ its own short design page, which the owner approves before any code.
 - Alpine racing, freestyle skiing and snowboarding have priority; other sports are open ([S-08](scenarios-and-events.md#s-08)).
 - The version for mid-2027 has one mountain and covers about 1950 to 1965
   ([north star](../../../../docs/process/north-star.md)).
-
-## Questions for the owner
-
-1. Is the toboggan run part of the version for mid-2027, or does it come later?
-2. Which idea should come next, and is there one you do not want?
