@@ -424,7 +424,9 @@ namespace OloEngine::Tests
         const auto dirty = bake(true);
         ASSERT_GT(plain.Num(), 0);
         ASSERT_EQ(plain.Num(), dirty.Num());
-        EXPECT_TRUE(std::any_of(plain.GetData(), plain.GetData() + plain.Num(), [](u8 value) { return value != 0; })) << "an empty atlas";
+        EXPECT_TRUE(std::any_of(plain.GetData(), plain.GetData() + plain.Num(), [](u8 value)
+                                { return value != 0; }))
+            << "an empty atlas";
         EXPECT_TRUE(std::equal(plain.GetData(), plain.GetData() + plain.Num(), dirty.GetData()));
     }
 
