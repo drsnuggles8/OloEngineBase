@@ -2669,8 +2669,9 @@ namespace OloEngine
         bool PlayOnAwake = true;
 
         // Runtime-only state. Allocated by Scene::InitAudioRuntime; not serialized.
+        // No initializer: GCC would destroy the temporary here, where SoundGraphSound is incomplete.
         OLO_SERIALIZE(Skip)
-        Ref<Audio::SoundGraph::SoundGraphSound> Sound = nullptr;
+        Ref<Audio::SoundGraph::SoundGraphSound> Sound;
 
         // Defined in AudioSoundGraphComponent.cpp, where SoundGraphSound is complete.
         AudioSoundGraphComponent();
