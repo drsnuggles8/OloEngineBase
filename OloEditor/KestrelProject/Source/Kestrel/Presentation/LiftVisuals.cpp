@@ -1517,11 +1517,13 @@ namespace Kestrel::LiftVisuals
                 if (!line.Near)
                 {
                     // Or beside a long queue, however far that is from its head.
-                    const glm::vec3 head = line.Stations[0].Origin;
-                    const LiftBoarding::Stance last{ { 0.0f, 0.0f, -LiftBoarding::QueueDistance(line.Bottom, static_cast<f32>(coming)) } };
-                    const glm::vec3 row = line.Stations[0].PointAt(last, line.Yaw) - head;
+                    const auto place = [&](f32 ahead)
+                    { return line.Stations[0].PointAt(LiftBoarding::QueuePlace(line.Bottom, 0, ahead, glm::vec2(0.5f)), line.Yaw); };
+                    const glm::vec3 head = place(0.0f);
+                    const glm::vec3 row = place(static_cast<f32>(coming)) - head;
                     const f32 along = glm::dot(row, row) > 1.0f ? std::clamp(glm::dot(*world.Eye - head, row) / glm::dot(row, row), 0.0f, 1.0f) : 0.0f;
-                    line.Near = glm::distance(head + along * row, *world.Eye) < kNearMetres;
+                    constexpr f32 beside = 10.0f; // the queue is wide, and bends at its head
+                    line.Near = glm::distance(head + along * row, *world.Eye) < kNearMetres + beside;
                 }
                 line.DrawnDown.Init(0.0f, line.Grips.Num());
                 line.LastBoarded = 1.0e9;

@@ -327,6 +327,48 @@ namespace Kestrel::Tests
         }
     }
 
+    // The place a guest sets off from, or goes to, can lie metres along the run as well as
+    // beside it: on the way there or from there nobody skis backwards, and it is exactly there.
+    TEST(GuestCrowd, NobodySkisBackwardsOnTheWayFromAPlaceOrToOne)
+    {
+        for (const f32 length : { 20.0f, 40.0f, 200.0f })
+        {
+            GC::ProxyWorld world;
+            GC::Path path;
+            path.Points.Add({ 0.0f, 10.0f, 0.0f });
+            path.Points.Add({ 0.0f, 10.0f, length });
+            path.HalfWidth.Add(6.0f);
+            path.HalfWidth.Add(6.0f);
+            path.Along.Add(0.0f);
+            path.Along.Add(length);
+            path.Length = length;
+            path.From = 1;
+            path.To = 2;
+            world.Runs.emplace(7, std::move(path));
+            world.Nodes.emplace(1, glm::vec3(0.0f, 10.0f, 0.0f));
+            world.Nodes.emplace(2, glm::vec3(0.0f, 10.0f, length));
+            world.Watching = true;
+            world.TickSeconds = 60.0;
+            for (u64 serial = 1; serial <= 40; ++serial)
+            {
+                SCOPED_TRACE(std::to_string(length) + " m, guest " + std::to_string(serial));
+                G::Guest guest = Skier(serial, static_cast<u16>(25 * serial), 7, 2);
+                guest.WakeAt = guest.Since + static_cast<u64>(length / 5.0f);
+                GC::Passage passage;
+                passage.From = LookAhead::Came::Other;
+                GC::Proxy proxy, last;
+                const auto from = static_cast<f64>(guest.Since), to = static_cast<f64>(guest.WakeAt);
+                ASSERT_TRUE(GC::MapGuest(guest, world, from, 0.0f, last, passage));
+                for (f64 now = from; now <= to; now += 1.0 / 60.0)
+                {
+                    ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy, passage));
+                    ASSERT_GE(proxy.Position.z, last.Position.z - 1e-3f) << now - from << " s";
+                    last = proxy;
+                }
+            }
+        }
+    }
+
     // Two who shared a carrier are handed back in the same second and may both set off at
     // once: each from its own side of the way out, at any speed.
     TEST(GuestCrowd, TwoWhoRodeTogetherSetOffBesideEachOther)

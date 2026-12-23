@@ -379,7 +379,8 @@ namespace Kestrel::GuestCrowd
             const auto line = cableways.Lines.find(record);
             if (line == cableways.Lines.end())
                 return std::nullopt;
-            const u32 seats = std::max(line->second.Machine.CarrierCapacity, 1u);
+            // The way out has room for two abreast.
+            const u32 seats = std::clamp(line->second.Machine.CarrierCapacity, 1u, 2u);
             const auto seat = cableways.Seats.find(guest);
             const u32 index = seat != cableways.Seats.end() && seat->second.Lift == line->second.Lift ? seat->second.Index : 0u;
             if (index >= seats)
@@ -448,7 +449,7 @@ namespace Kestrel::GuestCrowd
             // The end of a long queue is kilometres from its head and the camera there.
             if (!leaving.empty() && world.Cableways.Eye)
             {
-                const LiftBoarding::Stance behind{ { 0.0f, 0.0f, -LiftBoarding::QueueDistance(built->Bottom, static_cast<f32>(out.Index)) } };
+                const auto behind = LiftBoarding::QueuePlace(built->Bottom, 0, static_cast<f32>(out.Index), glm::vec2(0.5f));
                 if (glm::distance(built->Stations[0].PointAt(behind, built->Yaw), *world.Cableways.Eye) >= LiftVisuals::kNearMetres)
                     leaving = {};
             }
@@ -511,6 +512,14 @@ namespace Kestrel::GuestCrowd
                                                                                   : glm::vec3(0.0f, 0.0f, 1.0f);
             }
 
+            // The place on the run's centre line, straight on past its two ends.
+            [[nodiscard]] glm::vec3 Middle(f32 distance) const
+            {
+                const f32 inside = std::clamp(distance, 0.0f, Run.Length);
+                const PathSample at = SampleAt(Run, inside);
+                return at.Position + at.Tangent * (distance - inside);
+            }
+
             // How wide it weaves where the run is this wide.
             [[nodiscard]] f32 Amplitude(f32 halfWidth) const
             {
@@ -520,23 +529,36 @@ namespace Kestrel::GuestCrowd
             [[nodiscard]] glm::vec3 At(f32 distance) const
             {
                 distance = std::clamp(distance, 0.0f, Run.Length);
-                const PathSample at = SampleAt(Run, distance);
+                // Towards each end the line gives way to the place there. How far that is along
+                // the run is evened out over the join, so it never goes backwards; what is left
+                // is to the side and is added. A line drawn to the place itself would stand
+                // still in it, and hurry before.
+                const f32 begun = From ? Ease(distance / Join) : 1.0f;
+                const f32 left = To ? Ease((Run.Length - distance) / Join) : 1.0f;
+                const f32 most = 0.7f * Join;
+                f32 along = distance;
+                glm::vec3 aside(0.0f);
+                if (From && distance < Join)
+                {
+                    const f32 ahead = std::clamp(glm::dot(From->Position - Run.Points[0], SampleAt(Run, 0.0f).Tangent), -most, most);
+                    along += ahead * (1.0f - distance / Join);
+                    aside += (From->Position - Middle(ahead)) * (1.0f - begun);
+                }
+                if (To && Run.Length - distance < Join)
+                {
+                    const f32 beyond = std::clamp(glm::dot(To->Position - Run.Points.Last(), SampleAt(Run, Run.Length).Tangent), -most, most);
+                    along += beyond * (1.0f - (Run.Length - distance) / Join);
+                    aside += (To->Position - Middle(Run.Length + beyond)) * (1.0f - left);
+                }
+                const PathSample at = SampleAt(Run, along);
                 const glm::vec3 flat = Flat(at);
                 const glm::vec3 across{ flat.z, 0.0f, -flat.x }; // the skier's local +X
                 const f32 wide = Amplitude(at.HalfWidth);
                 const f32 laneRoom = std::max(kEdgeShare * at.HalfWidth - wide, 0.0f);
                 const f32 lane = std::clamp(static_cast<f32>(Guest.Lateral) / 127.0f * kLaneShare * at.HalfWidth, -laneRoom, laneRoom);
-                // Towards each end the lane gives way to the place there, sideways only: a
-                // line drawn to the place itself would stand still in it, and hurry before.
-                const f32 begun = From ? Ease(distance / Join) : 1.0f;
-                const f32 left = To ? Ease((Run.Length - distance) / Join) : 1.0f;
-                const f32 aside = (lane + wide * std::sin(WaveNumber * distance + Phase)) * begun * left;
-                glm::vec3 point = at.Position + across * aside;
-                point.y += at.CrossGrade * aside; // a run across a slope is tilted with it
-                if (From)
-                    point += (From->Position - Run.Points[0]) * (1.0f - begun);
-                if (To)
-                    point += (To->Position - Run.Points.Last()) * (1.0f - left);
+                const f32 off = (lane + wide * std::sin(WaveNumber * distance + Phase)) * begun * left;
+                glm::vec3 point = Middle(along) + across * off + aside;
+                point.y += at.CrossGrade * off; // a run across a slope is tilted with it
                 return point;
             }
         };
@@ -601,7 +623,11 @@ namespace Kestrel::GuestCrowd
             // The share of the run behind it: up to speed, along, and to a stop, or
             // without either where it skis on.
             const f32 x = static_cast<f32>(std::clamp((now - begin) / moving, 0.0, 1.0));
-            const f32 ramp = std::min(kRunStartSeconds / static_cast<f32>(moving), kRunStartShare);
+            f32 ramp = std::min(kRunStartSeconds / static_cast<f32>(moving), kRunStartShare);
+            // What getting up to speed takes is made up for on the way: not on a run that is
+            // as fast as anybody skis already.
+            if (world.Watching)
+                ramp = std::clamp(1.0f - path.Length / (static_cast<f32>(moving) * kFastestSkiing), 0.0f, ramp);
             const f32 up = through ? 0.0f : ramp;
             const f32 down = passes ? 0.0f : ramp;
             const f32 full = 1.0f / (1.0f - 0.5f * (up + down));
@@ -1008,7 +1034,7 @@ namespace Kestrel::GuestCrowd
                 continue;
             const auto ridden = world.Lifts.find(lift);
             const LiftVisuals::Line* built = BuiltLine(world, lift);
-            if (ridden == world.Lifts.end() || !built || built->Machine.CarrierCapacity < 2)
+            if (ridden == world.Lifts.end() || !built)
                 continue;
             // Its record begins with the end of that ride only if it is, or sets off from,
             // where the lift let it off. Later it began with something else.
@@ -1448,6 +1474,17 @@ namespace Kestrel::GuestCrowd
                 // not cold at all: it has just arrived, or comes out of a building.
                 else if (shown->Day.Cold == 0)
                     passage.From = LookAhead::Came::Other;
+                // The lift it rode last ends where it now sets off or queues: nobody skis back up.
+                else if (const auto ridden = world.Lifts.find(shown->Recent[0]); ridden != world.Lifts.end())
+                {
+                    u64 from = 0;
+                    if (const auto run = shown->Act == Guests::Activity::Skiing ? world.Runs.find(shown->Where) : world.Runs.end(); run != world.Runs.end())
+                        from = run->second.From;
+                    else if (const auto lift = shown->Act == Guests::Activity::WithLift ? world.Lifts.find(shown->Where) : world.Lifts.end(); lift != world.Lifts.end())
+                        from = lift->second.From;
+                    if (from != 0 && from == ridden->second.To)
+                        passage.From = LookAhead::Came::Lift;
+                }
             }
             for (; act < known.size() && known[act].After.Id == id; ++act)
             {

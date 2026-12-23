@@ -450,13 +450,12 @@ namespace Kestrel::Tests
                 // Coming back, or going up with nobody behind it: wound in, and further than
                 // that only where the rope hangs too low over the slope for it.
                 const f32 raised = end.y - at(drums[slot], -LiftVisuals::kBarDrop).y;
+                const auto snow = C::GroundHeight(scene, { end.x, end.z });
+                ASSERT_TRUE(snow);
                 EXPECT_GT(raised, -1e-3f);
+                EXPECT_GT(end.y - *snow, 0.81f);
                 if (raised > 1e-3f)
-                {
-                    const auto snow = C::GroundHeight(scene, { end.x, end.z });
-                    ASSERT_TRUE(snow);
                     EXPECT_NEAR(end.y - *snow, 0.83f, 0.02f);
-                }
                 ++woundIn;
                 continue;
             }
@@ -1574,7 +1573,7 @@ namespace Kestrel::Tests
                 const f32 away = glm::distance(proxy.Position, eye);
                 if (away < LiftVisuals::kNearMetres)
                 {
-                    lively += proxy.Pose != GuestCrowd::Clip::Queue;
+                    lively += proxy.Pose == GuestCrowd::Clip::Shuffle;
                     continue;
                 }
                 if (away < LiftVisuals::kNearMetres + 5.0f)
@@ -1597,7 +1596,7 @@ namespace Kestrel::Tests
         for (u32 second = 0; second < 60; ++second)
         {
             for (const auto& [id, proxy] : behind.At(second))
-                moving += id > count - 100 && proxy.Pose != GuestCrowd::Clip::Queue;
+                moving += id > count - 100 && proxy.Pose == GuestCrowd::Clip::Shuffle;
         }
         const auto& stations = behind.View.Cableways.Lines.at(built.Record).Stations;
         ASSERT_GT(glm::distance(stations[0].Origin, last), LiftVisuals::kNearMetres + 20.0f) << "control";
