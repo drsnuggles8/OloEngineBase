@@ -122,6 +122,27 @@ namespace OloEngine::Tests
             return changed > 0u ? rows / static_cast<f64>(changed) : -1.0;
         }
 
+        // Draws with another crowd path for a scope. Goes with the paths it
+        // compares (CrowdDrawPath).
+        class ScopedCrowdPath
+        {
+          public:
+            explicit ScopedCrowdPath(CrowdDrawPath path)
+                : m_Previous(CrowdRenderer::GetDrawPath())
+            {
+                CrowdRenderer::SetDrawPath(path);
+            }
+            ~ScopedCrowdPath()
+            {
+                CrowdRenderer::SetDrawPath(m_Previous);
+            }
+            ScopedCrowdPath(const ScopedCrowdPath&) = delete;
+            ScopedCrowdPath& operator=(const ScopedCrowdPath&) = delete;
+
+          private:
+            CrowdDrawPath m_Previous;
+        };
+
         void WriteCrowdFrame(const Frame& frame, const std::string& feature, const std::string& cell)
         {
             const std::filesystem::path dir = "assets/tests/visual";
@@ -337,6 +358,43 @@ namespace OloEngine::Tests
         {
             RunEditorFrames(camera, 5);
             ASSERT_TRUE(ReadbackComposite(out.Pixels, out.Width, out.Height));
+        }
+
+        // The largest horizontal motion the last frame wrote for the member with
+        // entity ID `pick`, and how many pixels it covers.
+        void ReadPickedMotion(RenderingPath path, i32 pick, u32& pixels, f32& peak)
+        {
+            RHI::ResourceHandle ids, motion;
+            if (path == RenderingPath::Deferred)
+            {
+                auto* pass = static_cast<SceneRenderPass*>(Renderer3D::GetRenderStreamNode(Renderer3D::RenderStreamType::Geometry));
+                ASSERT_TRUE(pass && pass->GetGBuffer());
+                ids = pass->GetGBuffer()->GetColorAttachmentHandle(GBuffer::EntityID);
+                motion = pass->GetGBuffer()->GetColorAttachmentHandle(GBuffer::Velocity);
+            }
+            else
+            {
+                const auto fb = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::SceneColor);
+                ASSERT_TRUE(fb);
+                ids = fb->GetColorAttachmentHandle(1);
+                motion = fb->GetColorAttachmentHandle(3);
+            }
+            ASSERT_TRUE(ids.IsValid() && motion.IsValid());
+            std::vector<i32> picks(640u * 360u);
+            std::vector<f32> velocity;
+            ReadbackR32Int(ids, 640, 360, picks);
+            ReadbackRgbaFloat(motion, 640, 360, velocity);
+            ASSERT_EQ(velocity.size(), picks.size() * 4u);
+            pixels = 0;
+            peak = 0.0f;
+            for (sizet i = 0; i < picks.size(); ++i)
+            {
+                if (picks[i] != pick)
+                    continue;
+                ++pixels;
+                ASSERT_TRUE(std::isfinite(velocity[4u * i]));
+                peak = std::max(peak, std::abs(velocity[4u * i]));
+            }
         }
 
         // The eighteen guests, held still. Returns the ray records they need:
@@ -637,21 +695,156 @@ namespace OloEngine::Tests
         animation.m_CurrentTime = 0.19f;
         animation.m_IsPlaying = false;
         auto& members = Owner.GetComponent<InstancedMeshComponent>();
-        members.Instances = Placements;
         members.CastShadows = false;
-        EditorCamera camera(45.0f, 640.0f / 360.0f, 0.05f, 1400.0f);
-        camera.SetViewportSize(640, 360);
-        camera.SetPose({ 0, 4, 12 }, 0, std::atan2(4.0f, 20.0f));
-        Frame before, after;
-        ASSERT_NO_FATAL_FAILURE(Capture(camera, before));
-        const u64 identity = members.Instances[2].StableID;
-        ASSERT_TRUE(members.SetInstanceAnimation(2, 2, 0.4f));
-        ASSERT_NO_FATAL_FAILURE(Capture(camera, after));
-        EXPECT_EQ(members.Instances[2].StableID, identity);
-        EXPECT_EQ(members.Instances[3].GetCrowdClipIndex(), -1);
-        EXPECT_EQ(GetScene().ReadCrowdVisibilityCounts().Members, static_cast<u32>(Placements.Num()));
-        EXPECT_EQ(RendererProfiler::GetInstance().GetLastCompletedFrameData().m_AnimatedSubmeshPackets, 6u);
-        EXPECT_GT(ChangedPixels(before, after), 4u);
+        const auto camera = CrowdCamera();
+        // Three packets a body part with the pose store (#1928), whatever the
+        // clips; a batch per clip needs three more for the second clip.
+        for (const auto& [path, packets] : { std::pair{ CrowdDrawPath::PoseStore, 3u }, std::pair{ CrowdDrawPath::ClipBatches, 6u } })
+        {
+            const ScopedCrowdPath drawn(path);
+            SCOPED_TRACE(packets);
+            members.Instances = Placements;
+            members.InvalidateMergedCache();
+            Frame before, after;
+            ASSERT_NO_FATAL_FAILURE(Capture(camera, before));
+            const u64 identity = members.Instances[2].StableID;
+            ASSERT_TRUE(members.SetInstanceAnimation(2, 2, 0.4f));
+            ASSERT_NO_FATAL_FAILURE(Capture(camera, after));
+            EXPECT_EQ(members.Instances[2].StableID, identity);
+            EXPECT_EQ(members.Instances[3].GetCrowdClipIndex(), -1);
+            EXPECT_EQ(GetScene().ReadCrowdVisibilityCounts().Members, static_cast<u32>(Placements.Num()));
+            EXPECT_EQ(RendererProfiler::GetInstance().GetLastCompletedFrameData().m_AnimatedSubmeshPackets, packets);
+            EXPECT_GT(ChangedPixels(before, after), 4u);
+        }
+    }
+
+    // #1928: one batch per body, poses from the shared store, packed vertices in
+    // the coarse tiers, near guests skinned from the bones: and the picture of
+    // the batches per clip, guest shadows included. Three clips and three tiers
+    // are on screen at once.
+    TEST_F(CrowdVisualEvidence, ThePoseStoreDrawsThePictureOfTheClipBatches)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        auto& animation = Owner.GetComponent<AnimationStateComponent>();
+        animation.m_IsPlaying = false;
+        auto& members = Owner.GetComponent<InstancedMeshComponent>();
+        members.Instances = Placements;
+        for (i32 i = 0; i < members.Instances.Num(); ++i)
+            if (i % 3 != 0)
+                ASSERT_TRUE(members.SetInstanceAnimation(static_cast<u32>(i), i % 3 == 1 ? 0 : 2, static_cast<f32>(i) / 18.0f));
+        members.InvalidateMergedCache();
+        members.CastShadows = true;
+        const auto camera = CrowdCamera();
+        for (const auto path : kRenderingPaths)
+        {
+            const std::string cell = PathName(path);
+            SCOPED_TRACE(cell);
+            Renderer3D::GetRendererSettings().Path = path;
+            Renderer3D::ApplyRendererSettings();
+            animation.m_CurrentTime = 0.19f;
+            Frame batches, repeat, store, later;
+            {
+                const ScopedCrowdPath drawn(CrowdDrawPath::ClipBatches);
+                ASSERT_NO_FATAL_FAILURE(Capture(camera, batches));
+                ASSERT_NO_FATAL_FAILURE(Capture(camera, repeat));
+            }
+            const auto tiers = GetScene().ReadCrowdVisibilityCounts().Visible;
+            {
+                const ScopedCrowdPath drawn(CrowdDrawPath::PoseStore);
+                ASSERT_NO_FATAL_FAILURE(Capture(camera, store));
+                EXPECT_EQ(GetScene().ReadCrowdVisibilityCounts().Visible, tiers);
+                animation.m_CurrentTime += 1.0f / 60.0f;
+                ASSERT_NO_FATAL_FAILURE(Capture(camera, later));
+            }
+            for (const u32 visible : tiers)
+                EXPECT_GT(visible, 0u) << "a tier is missing, so this compares less than it says";
+            const u32 noise = ChangedPixels(batches, repeat);
+            const u32 changed = ChangedPixels(repeat, store);
+            const u32 oneFrameLater = ChangedPixels(store, later);
+            std::cout << "[ CROWD ] " << cell << " storeChangedPixels=" << changed << " noise=" << noise << " aSixtiethLater=" << oneFrameLater
+                      << " nearMidFar=" << tiers[0] << ',' << tiers[1] << ',' << tiers[2] << '\n';
+            ASSERT_NO_FATAL_FAILURE(WriteCrowdFrame(repeat, "CrowdStoreOff", cell));
+            ASSERT_NO_FATAL_FAILURE(WriteCrowdFrame(store, "CrowdStore", cell));
+            // A packed position is micrometres off, so only a pixel whose centre
+            // lies on an edge can change: allow two in ten thousand. The same
+            // guests a sixtieth of a second later are the control.
+            constexpr u32 kEdgePixels = 640u * 360u * 2u / 10000u;
+            EXPECT_EQ(noise, 0u) << "two idle captures differ; find what moves first";
+            EXPECT_LE(changed, kEdgePixels);
+            EXPECT_GT(oneFrameLater, 4u * kEdgePixels) << "the comparison cannot see a pose that is off";
+        }
+    }
+
+    // #1928: a guest that starts another clip moves on screen by the difference
+    // of the two poses, and the velocity says so for that one frame. A batch per
+    // clip took it for a newcomer, without motion. The clock stands, so nothing
+    // else moves, before or after.
+    TEST_F(CrowdVisualEvidence, AStartedClipLeavesItsMotionInTheVelocityForOneFrame)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        Owner.GetComponent<AnimationStateComponent>().m_IsPlaying = false;
+        Renderer3D::GetPostProcessSettings().TAAEnabled = true;
+        auto& members = Owner.GetComponent<InstancedMeshComponent>();
+        members.CastShadows = false;
+        constexpr i32 pick = 707;
+        const auto camera = CrowdCamera();
+        for (const auto path : kRenderingPaths)
+            for (const auto drawPath : { CrowdDrawPath::PoseStore, CrowdDrawPath::ClipBatches })
+            {
+                const bool store = drawPath == CrowdDrawPath::PoseStore;
+                SCOPED_TRACE(PathName(path) + (store ? " store" : " batches"));
+                const ScopedCrowdPath drawn(drawPath);
+                Renderer3D::GetRendererSettings().Path = path;
+                Renderer3D::ApplyRendererSettings();
+                members.Instances = Placements;
+                members.Instances[2].EntityID = pick;
+                members.InvalidateMergedCache();
+                RunEditorFrames(camera, 4);
+                std::array<f32, 3> peaks{};
+                std::array<u32, 3> pixels{};
+                ASSERT_NO_FATAL_FAILURE(ReadPickedMotion(path, pick, pixels[0], peaks[0]));
+                ASSERT_TRUE(members.SetInstanceAnimation(2, 2, 0.4f));
+                for (u32 frame = 1; frame < 3u; ++frame)
+                {
+                    RunEditorFrames(camera, 1);
+                    ASSERT_NO_FATAL_FAILURE(ReadPickedMotion(path, pick, pixels[frame], peaks[frame]));
+                }
+                std::cout << "[ CROWD ] " << PathName(path) << (store ? " store" : " batches") << " peakX before=" << peaks[0] << " change=" << peaks[1]
+                          << " after=" << peaks[2] << '\n';
+                EXPECT_GT(*std::ranges::min_element(pixels), 10u);
+                EXPECT_LT(peaks[0], 0.0005f);
+                EXPECT_LT(peaks[2], 0.0005f);
+                if (store)
+                    EXPECT_GT(peaks[1], 0.002f);
+                else
+                    EXPECT_LT(peaks[1], 0.0005f) << "the control: this path loses the motion";
+            }
+    }
+
+    // #1928: the parts of a body share one upload of its members.
+    TEST_F(CrowdVisualEvidence, MembersAreUploadedOnceForAllBodyParts)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        ASSERT_NO_FATAL_FAILURE(RunInFrame([&]
+                                           {
+            const std::string path = "SandboxProject/Assets/Models/Horse/Horse.gltf";
+            const auto horse = Ref<AnimatedModel>::Create(path);
+            ASSERT_TRUE(horse->HasSkeleton());
+            ModelImporter::PopulateAnimatedEntity(Owner, horse, path);
+            ASSERT_EQ(Owner.GetComponent<MeshComponent>().m_MeshSource->GetSubmeshes().Num(), 2); }));
+        auto& batch = Owner.GetComponent<InstancedMeshComponent>();
+        batch.Instances.Append(Placements.GetData(), 6);
+        batch.InvalidateMergedCache();
+        for (const auto& [path, uploads] : { std::pair{ CrowdDrawPath::PoseStore, 1u }, std::pair{ CrowdDrawPath::ClipBatches, 2u } })
+        {
+            const ScopedCrowdPath drawn(path);
+            RunEditorFrames(CrowdCamera(), 4);
+            const auto& frame = RendererProfiler::GetInstance().GetLastCompletedFrameData();
+            EXPECT_EQ(frame.m_CrowdInputBytes, uploads * 6u * sizeof(InstanceData));
+            EXPECT_EQ(frame.m_AnimatedSubmeshPackets, 6u);
+            const auto visible = GetScene().ReadCrowdVisibilityCounts().Visible;
+            EXPECT_EQ(visible[0] + visible[1] + visible[2], 6u);
+        }
     }
 
     // A clip whose group empties for a while keeps its batch (#1863): the guest
@@ -887,7 +1080,6 @@ namespace OloEngine::Tests
         camera.SetPose({ 0, 4, 12 }, 0, std::atan2(4.0f, 20.0f));
         for (auto path : kRenderingPaths)
         {
-            const bool deferred = path == RenderingPath::Deferred;
             const std::string name = ToToken(path);
             Renderer3D::GetRendererSettings().Path = path;
             Renderer3D::GetPostProcessSettings().TAAEnabled = true;
@@ -903,37 +1095,9 @@ namespace OloEngine::Tests
             {
                 SCOPED_TRACE(name + phase);
                 RunEditorFrames(camera, 1);
-                RHI::ResourceHandle ids, motion;
-                if (deferred)
-                {
-                    auto* pass = static_cast<SceneRenderPass*>(Renderer3D::GetRenderStreamNode(Renderer3D::RenderStreamType::Geometry));
-                    ASSERT_TRUE(pass && pass->GetGBuffer());
-                    ids = pass->GetGBuffer()->GetColorAttachmentHandle(GBuffer::EntityID);
-                    motion = pass->GetGBuffer()->GetColorAttachmentHandle(GBuffer::Velocity);
-                }
-                else
-                {
-                    auto fb = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::SceneColor);
-                    ASSERT_TRUE(fb);
-                    ids = fb->GetColorAttachmentHandle(1);
-                    motion = fb->GetColorAttachmentHandle(3);
-                }
-                ASSERT_TRUE(ids.IsValid() && motion.IsValid());
-                std::vector<i32> picks(640u * 360u);
-                std::vector<f32> velocity;
-                ReadbackR32Int(ids, 640, 360, picks);
-                ReadbackRgbaFloat(motion, 640, 360, velocity);
-                ASSERT_EQ(velocity.size(), picks.size() * 4u);
                 u32 pixels = 0;
                 f32 peak = 0.0f;
-                for (sizet i = 0; i < picks.size(); ++i)
-                {
-                    if (picks[i] != pick)
-                        continue;
-                    ++pixels;
-                    ASSERT_TRUE(std::isfinite(velocity[4u * i]));
-                    peak = std::max(peak, std::abs(velocity[4u * i]));
-                }
+                ASSERT_NO_FATAL_FAILURE(ReadPickedMotion(path, pick, pixels, peak));
                 std::cout << "[ CROWD ] " << name << phase << " picked=" << pixels << " peakX=" << peak << '\n';
                 EXPECT_GT(pixels, 10u);
                 if (moving)

@@ -5,15 +5,27 @@ import math
 
 
 PROBES = ("Full", "NoCrowd", "NoGuestShadows", "AllGuestShadowCascades", "NoForest", "NoLifts",
-          "NoShadows", "HalfResolution", "HoldClock", "RayRecords")
+          "NoShadows", "HalfResolution", "HoldClock", "RayRecords", "ClipBatches", "ClipBatchesNearBones")
 SPEED5_FRAMES = 24
 # What a frame prepared for rays, as KestrelStress counts it (#2167).
 RAY_WORK = ("crowdRayRecords", "tlasInstances", "tlasBuilds", "blasBuilds")
 
 
+# The path a crowd draws with (#1928). ClipBatches is what shipped before the pose
+# store. ClipBatchesNearBones asks what the near tier's posed vertices are worth
+# within that path, so its pair has ClipBatches on the other side, not Full.
+CROWD_PATH = {"ClipBatches": "clips", "ClipBatchesNearBones": "clips-near-bones"}
+MEMBER_BYTES = 272
+
+
+def probe_base(probe):
+    """The other side of a probe's pair."""
+    return "ClipBatches" if probe == "ClipBatchesNearBones" else "Full"
+
+
 def probe_poses(probe):
-    """The parked poses a probe is paired at. #2167 needs the strategy view too."""
-    return ("close", "mountain") if probe == "RayRecords" else ("close",)
+    """The parked poses a probe is paired at. #2167 and #1928 need the strategy view too."""
+    return ("close", "mountain") if probe == "RayRecords" or probe in CROWD_PATH else ("close",)
 
 
 def probe_arm(probe):
@@ -37,7 +49,7 @@ def profile_cells(cell, campaign, pairs, frames):
         for pose in probe_poses(probe):
             for trial in range(pairs):
                 for side in ("AB" if trial % 2 == 0 else "BA"):
-                    change = "Full" if side == "A" else probe
+                    change = probe_base(probe) if side == "A" else probe
                     yield cell(pose, arm=probe_arm(change), probe=change, frames=frames,
                                pair=f"{pose}-{probe}-20000", trial=trial, side=side)
 
@@ -106,7 +118,7 @@ def attribute(directory, header, result, stats):
                 gpuMinusParentsMs=stats(outside),
                 nestedMs={key: dict(stats(values), samples=len(values)) for key, values in nested.items()},
                 shadows=census, draws=stats([r["draws"] for r in rows]),
-                rayWork=ray_work(rows),
+                rayWork=ray_work(rows), crowd=crowd_work(rows, end),
                 probe=request["probe"], frames=len(rows))
 
 
@@ -117,6 +129,18 @@ def ray_work(rows):
     return dict(most={key: max(r[key] for r in rows) for key in RAY_WORK},
                 records=all(r["crowdRayRecords"] == r["crowdBodyParts"] > 0 for r in rows),
                 structures=all(r["tlasBuilds"] > 0 and r["tlasInstances"] >= r["crowdRayRecords"] for r in rows))
+
+
+def crowd_work(rows, end):
+    """Which path drew the crowd, what it uploaded and what it holds (#1928)."""
+    if not all("crowdPath" in r for r in rows):
+        return None  # a capture from before the paths existed
+    once = [r["members"] * MEMBER_BYTES for r in rows]
+    parts = [r["crowdBodyParts"] * MEMBER_BYTES for r in rows]
+    uploads = [r["crowdInputBytes"] for r in rows]
+    return dict(paths=sorted({r["crowdPath"] for r in rows}), inputBytes=max(uploads),
+                onceForAllParts=uploads == once, oncePerPart=uploads == parts,
+                gpuBytes=sum(o["gpuBytes"] for o in end["memory"]["owners"] if o["owner"].startswith("Crowd ")))
 
 
 def validate_profiles(plan, pairs):
@@ -145,7 +169,7 @@ def validate_profiles(plan, pairs):
             check(list(sides) == list("BA" if trial % 2 else "AB"), "wrong trial order")
             a, b = sides["A"], sides["B"]
             left, right = a["profile"], b["profile"]
-            check(left["probe"] == "Full" and right["probe"] == probe and left["frames"] == right["frames"],
+            check(left["probe"] == probe_base(probe) and right["probe"] == probe and left["frames"] == right["frames"],
                   "mismatched trial")
             if probe != "HoldClock":
                 for field in ("finalSecond", "events", "digest"):
@@ -160,6 +184,15 @@ def validate_profiles(plan, pairs):
                 check(not any(without["most"].values()), "ray work without a consumer")
                 check(requested["records"], "not every body part of the crowd has a ray record")
                 check(requested["structures"] or not vulkan[name, trial], "incomplete acceleration structure")
+            if probe in CROWD_PATH:
+                # Each side must have drawn with its own path in every frame, and
+                # done that path's work: a switch nobody read would pair the
+                # crowd with itself and call the change free.
+                for run, side in ((left, probe_base(probe)), (right, probe)):
+                    crowd = run["crowd"]
+                    check(crowd, "no crowd path counters")
+                    check(crowd["paths"] == [CROWD_PATH.get(side, "store")], "the crowd drew with another path")
+                    check(crowd["oncePerPart" if side in CROWD_PATH else "onceForAllParts"], "unexpected crowd upload")
         if probe in ("NoCrowd", "NoGuestShadows", "AllGuestShadowCascades", "NoLifts"):
             # Mesh instances count submesh submissions, not distinct guests.
             # Isolate the omitted family at the parked final pose.
@@ -173,11 +206,19 @@ def validate_profiles(plan, pairs):
 def print_profiles(runs, paired):
     print("\n## Integrated diagnostics\n")
     if paired:
-        print("Full minus control, median paired change in frame p95. Positive means faster without the work.\n")
+        print("Full minus control, median paired change in frame p95. Positive means faster without the work."
+              " ClipBatchesNearBones is paired with ClipBatches instead of Full.\n")
         for key, results in paired.items():
             change = results["completedMs.p95"]
             print(f"- {key} {change['pairedMedian']:+.3f} ms across {change['pairs']} pairs"
                   f" (interval {change['interval'] or 'unavailable'})")
+        crowds = defaultdict(list)
+        for run in runs.values():
+            if crowd := run["profile"]["crowd"]:
+                crowds[", ".join(crowd["paths"])].append(crowd)
+        for path, sides in sorted(crowds.items()):
+            held, sent = (max(side[key] for side in sides) / 2**20 for key in ("gpuBytes", "inputBytes"))
+            print(f"- crowd path {path}: at most {held:.1f} MiB held and {sent:.1f} MiB of members uploaded a frame")
         return
     print("CPU rows give mean self time per frame on the calling thread. GPU children overlap their parents.")
     for key, run in runs.items():

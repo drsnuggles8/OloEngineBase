@@ -5,7 +5,7 @@ import runpy
 import tempfile
 import unittest
 
-from busy_view import PROBES, self_times
+from busy_view import CROWD_PATH, MEMBER_BYTES, PROBES, probe_base, self_times
 import test_kestrel
 
 
@@ -32,10 +32,13 @@ class ProfileTest(unittest.TestCase):
                               ("close", 5, 24), ("mountain", 5, 24), ("tour", 5, 24)])
             for probe in PROBES:
                 group = list(schedule("probes", backend, 2, 60, "close", probe))
-                self.assertEqual([c["probe"] for c in group], ["Full", probe, probe, "Full"])
+                base = probe_base(probe)
+                self.assertEqual([c["probe"] for c in group], [base, probe, probe, base])
                 self.assertTrue(all(c["speed"] == 1 and c["population"] == 20000 for c in group))
             strategy = list(schedule("probes", backend, 2, 60, "mountain", None))
-            self.assertEqual([c["probe"] for c in strategy], ["Full", "RayRecords", "RayRecords", "Full"])
+            self.assertEqual([c["probe"] for c in strategy],
+                             ["Full", "RayRecords", "RayRecords", "Full", "Full", "ClipBatches", "ClipBatches", "Full",
+                              "ClipBatches", "ClipBatchesNearBones", "ClipBatchesNearBones", "ClipBatches"])
 
     def write_capture(self, root, probe, fault=None, faulty=1, backend="opengl", alter=None):
         cells = list(schedule("probes", backend, 2, 3, "close", probe))
@@ -55,6 +58,10 @@ class ProfileTest(unittest.TestCase):
                 structures = traced and backend == "vulkan"
                 row.update(camera=cell["pose"], crowdBodyParts=213130, crowdRayRecords=213130 * traced, tlasInstances=213140 * structures,
                            tlasBuilds=int(structures), blasBuilds=0)
+                # The pose store uploads the members once, a batch per clip once per part (#1928).
+                path = CROWD_PATH.get(cell["probe"])
+                row.update(crowdPath=path or "store",
+                           crowdInputBytes=MEMBER_BYTES * (row["crowdBodyParts"] if path else row["members"]))
                 if held:
                     row.update(second=41400, events=0, simMs=0)
             for sample in end["timers"]:
@@ -63,6 +70,8 @@ class ProfileTest(unittest.TestCase):
                            meshIndices=1500, terrainDraws=3, treeCull=[])
             end["shadows"] = dict(enabled=True, resolution=4096, cascades=[cascade] * 4)
             end["image"] = "capture.png"
+            end["memory"]["owners"] = [dict(owner="Terrain", gpuBytes=7), dict(owner="Crowd pose store", gpuBytes=5 * 2**20),
+                                       dict(owner="Crowd cull buffers", gpuBytes=2**20)]
             if i == faulty and fault:
                 fault(rows, end)
             folder = root / cell["id"]
@@ -138,6 +147,27 @@ class ProfileTest(unittest.TestCase):
             self.write_capture(root, "RayRecords", partial, backend="vulkan")
             with self.assertRaisesRegex(ValueError, "incomplete acceleration"):
                 report(root)
+
+    def test_crowd_path_pairs_must_have_drawn_with_their_paths(self):
+        for probe in CROWD_PATH:
+            with self.subTest(probe=probe), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                self.write_capture(root, probe)
+                report(root)
+                crowd = json.loads((root / "report.json").read_text())["runs"]["1"]["profile"]["crowd"]
+                self.assertEqual(crowd["paths"], [CROWD_PATH[probe]])
+                self.assertEqual(crowd["inputBytes"], 213130 * MEMBER_BYTES)
+                self.assertEqual(crowd["gpuBytes"], 6 * 2**20)
+        for fault, reason in [
+            (lambda rows, end: rows[2].update(crowdPath="store"), "another path"),
+            (lambda rows, end: rows[1].update(crowdInputBytes=MEMBER_BYTES), "unexpected crowd upload"),
+            (lambda rows, end: rows[1].pop("crowdPath"), "no crowd path counters"),
+        ]:
+            with self.subTest(reason=reason), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                self.write_capture(root, "ClipBatches", fault)
+                with self.assertRaisesRegex(ValueError, reason):
+                    report(root)
 
     def test_reject_a_pair_seen_from_two_cameras(self):
         # Both are poses RayRecords is measured at, so membership alone accepts them.

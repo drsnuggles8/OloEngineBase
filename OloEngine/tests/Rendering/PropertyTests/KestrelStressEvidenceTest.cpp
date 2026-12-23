@@ -19,6 +19,7 @@
 #include "OloEngine/Renderer/Benchmark/BenchmarkCapture.h"
 #include "OloEngine/Renderer/Benchmark/BenchmarkManifest.h"
 #include "OloEngine/Renderer/Benchmark/ResolvedFrameTrace.h"
+#include "OloEngine/Renderer/Crowd/CrowdRenderer.h"
 #include "OloEngine/Renderer/Debug/GPUReadbackStats.h"
 #include "OloEngine/Renderer/Debug/RendererMemoryTracker.h"
 #include "OloEngine/Renderer/Debug/RendererProfiler.h"
@@ -76,6 +77,21 @@ namespace OloEngine::Tests
             return { { "owners", rows }, { "deviceLocalHeaps", heaps }, { "trackedPeakBytes", report.Gpu.WindowPeakBytes }, { "rssPeakBytes", FPlatformMemory::GetStats().PeakUsedPhysical } };
         }
 
+        // The names of scripts/perf/busy_view.py's CROWD_PATH, and OLO_CROWD_PATH's.
+        std::string CrowdPathName(CrowdDrawPath path)
+        {
+            switch (path)
+            {
+                case CrowdDrawPath::PoseStore:
+                    return "store";
+                case CrowdDrawPath::ClipBatches:
+                    return "clips";
+                case CrowdDrawPath::ClipBatchesNearBones:
+                    return "clips-near-bones";
+            }
+            return "unknown";
+        }
+
         // A BeginFrame publishes the preceding CPU frame, including its
         // post-submit wait. Keep that identity independent of GPU latency.
         void Complete(Json& row, const Benchmark::MeasuredFrame& sample)
@@ -90,6 +106,7 @@ namespace OloEngine::Tests
             row["animatedSubmissionMs"] = sample.AnimatedSubmissionMs;
             row["submitted"] = sample.CrowdMembersSubmitted;
             row["crowdInputBytes"] = profiler.GetLastCompletedFrameData().m_CrowdInputBytes;
+            row["crowdPath"] = CrowdPathName(CrowdRenderer::GetDrawPath());
         }
 
         Json Timers(const GPUPassTimerPool::FrameTimings& sample, bool profile)
@@ -158,6 +175,7 @@ namespace OloEngine::Tests
 
         void TearDown() override
         {
+            CrowdRenderer::SetDrawPath(m_CrowdPath);
             if (m_Attached)
                 RendererAttachedTest::TearDown();
         }
@@ -215,6 +233,10 @@ namespace OloEngine::Tests
                 shadows.Resolution /= 2;
             if (m_Probe == "RayRecords")
                 m_RayRecords.emplace();
+            if (m_Probe == "ClipBatches")
+                CrowdRenderer::SetDrawPath(CrowdDrawPath::ClipBatches);
+            if (m_Probe == "ClipBatchesNearBones")
+                CrowdRenderer::SetDrawPath(CrowdDrawPath::ClipBatchesNearBones);
             Renderer3D::GetShadowMap().SetSettings(shadows);
             Benchmark::ApplyManifestRendererState(*manifest);
             settings.Path = GetParam();
@@ -233,6 +255,7 @@ namespace OloEngine::Tests
         std::string m_Arm, m_Pose, m_Probe;
         // The "before" side of #2167 in the same binary.
         std::optional<Renderer3D::ScopedRayTracingRequest> m_RayRecords;
+        CrowdDrawPath m_CrowdPath = CrowdRenderer::GetDrawPath(); // to give back (#1928)
         u32 m_Warmup = 0;
     };
 
