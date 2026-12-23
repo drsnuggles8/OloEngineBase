@@ -11,6 +11,7 @@
 // =============================================================================
 
 #include "TerrainValueNoise.glsl"
+#include "TerrainHeightUV.glsl"
 
 // C++ twin: TerrainSurfaceShading::PackLedges.
 int oloTerrainUnpackLedges(out float height)
@@ -74,8 +75,6 @@ float oloTerrainCleft(vec3 p, float height)
 }
 
 #ifdef OLO_TERRAIN_LEDGE_GEOMETRY
-#include "TerrainHeightUV.glsl"
-
 #ifdef OLO_BINDLESS
 #define u_LedgeSplatmap0 OLO_HEAP_TEX_2D(24) // TEX_TERRAIN_SPLATMAP
 #define u_LedgeSplatmap1 OLO_HEAP_TEX_2D(28) // TEX_TERRAIN_SPLATMAP_1
