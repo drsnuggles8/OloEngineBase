@@ -1673,7 +1673,7 @@ namespace Kestrel::Tests
                     waiting += proxy.Pose == Wait || proxy.Pose == WaitCold || proxy.Pose == WaitTalk;
                     continue;
                 }
-                if (away < LiftVisuals::kNearMetres + 5.0f)
+                if (away < LiftVisuals::kNearMetres + LiftVisuals::kNearSlack + 5.0f)
                     continue;
                 ++distant;
                 ASSERT_EQ(proxy.Pose, GuestCrowd::Clip::Queue) << "guest " << id << ", " << away << " m away";
@@ -1707,7 +1707,7 @@ namespace Kestrel::Tests
             earlier = std::move(now);
         }
         const auto& stations = behind.View.Cableways.Lines.at(built.Record).Stations;
-        ASSERT_GT(glm::distance(stations[0].Origin, last), LiftVisuals::kNearMetres + 20.0f) << "control";
+        ASSERT_GT(glm::distance(stations[0].Origin, last), LiftVisuals::kNearMetres + LiftVisuals::kNearSlack) << "control";
         EXPECT_GT(moving, 20u);
     }
 

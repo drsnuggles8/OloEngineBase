@@ -24,6 +24,8 @@ namespace Kestrel::LiftVisuals
 
     // The camera sees how people move at a station, or in its queue, from here.
     inline constexpr f32 kNearMetres = 400.0f;
+    // A queue is judged from this much further: it is wide, and moves up by some metres in a tick.
+    inline constexpr f32 kNearSlack = 20.0f;
 
     // A seat is asked for until its rider has set off from the top station.
     inline constexpr u64 kSeatKnownSeconds = 300;

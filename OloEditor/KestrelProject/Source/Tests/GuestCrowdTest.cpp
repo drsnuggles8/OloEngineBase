@@ -1217,6 +1217,62 @@ namespace Kestrel::Tests
         EXPECT_LT(fastest, 2.2f) << "radians a second";
     }
 
+    // The trail tool makes a run of its own between two points a metre apart. Who skis through
+    // passes both ends by the same metre or more, also along the run: it goes on all the same.
+    TEST(GuestCrowd, AStretchShorterThanThePlacesAtItsEndsIsSkiedForwards)
+    {
+        for (const f32 length : { 1.0f, 3.0f, 10.0f })
+        {
+            GC::ProxyWorld world;
+            world.Watching = true;
+            world.TickSeconds = 60.0;
+            for (const u64 run : { 7ull, 8ull })
+            {
+                GC::Path path;
+                const f32 start = run == 7 ? 0.0f : length;
+                path.Points.Add({ 0.0f, 10.0f, start });
+                path.Points.Add({ 0.0f, 10.0f, start + (run == 7 ? length : 50.0f) });
+                path.HalfWidth.Add(6.0f);
+                path.HalfWidth.Add(6.0f);
+                path.Along.Add(0.0f);
+                path.Along.Add(path.Points[1].z - start);
+                path.Length = path.Along.Last();
+                path.From = run == 7 ? 1 : 2;
+                path.To = run == 7 ? 2 : 3;
+                world.Runs.emplace(run, std::move(path));
+            }
+            world.Nodes.emplace(1, glm::vec3(0.0f, 10.0f, 0.0f));
+            world.Nodes.emplace(2, glm::vec3(0.0f, 10.0f, length));
+            world.Nodes.emplace(3, glm::vec3(0.0f, 10.0f, length + 50.0f));
+            f32 furthest = 0.0f;
+            for (u64 serial = 1; serial <= 60; ++serial)
+            {
+                SCOPED_TRACE(std::to_string(length) + " m, guest " + std::to_string(serial));
+                G::Guest guest = Skier(serial, 500, 7, 2);
+                guest.WakeAt = guest.Since + 1;
+                LookAhead::Act next;
+                next.At = guest.WakeAt;
+                next.After = Skier(serial, 500, 8, 3);
+                next.After.Since = guest.WakeAt;
+                next.After.WakeAt = guest.WakeAt + 10;
+                GC::Passage passage{ LookAhead::Came::Run, &next };
+                GC::Proxy proxy, last;
+                ASSERT_TRUE(GC::MapGuest(guest, world, static_cast<f64>(guest.Since), 0.0f, last, passage));
+                furthest = std::max(furthest, std::abs(last.Position.z));
+                for (u32 i = 0; i <= 60; ++i)
+                {
+                    ASSERT_TRUE(GC::MapGuest(guest, world, static_cast<f64>(guest.Since) + i / 60.0, 0.0f, proxy, passage));
+                    ASSERT_GE(proxy.Position.z, last.Position.z - 1e-3f) << i;
+                    last = proxy;
+                }
+                GC::Proxy on;
+                ASSERT_TRUE(GC::MapGuest(next.After, world, static_cast<f64>(next.At), 0.0f, on, { LookAhead::Came::Run, nullptr }));
+                EXPECT_LT(glm::distance(on.Position, last.Position), 1e-2f) << "and the next run begins there";
+            }
+            EXPECT_GT(furthest, 1.0f) << "control: the place is a metre along the run";
+        }
+    }
+
     // In an outer lane a corner of the run is metres away: it is skied round, not jumped.
     TEST(GuestCrowd, NobodyJumpsAtACornerOfARun)
     {
