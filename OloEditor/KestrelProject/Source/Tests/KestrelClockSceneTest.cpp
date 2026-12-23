@@ -982,7 +982,7 @@ namespace Kestrel::Tests
         probe->SetFieldValue<i32>("Request", 6);
         RunFrames(2);
         EXPECT_TRUE(probe->GetFieldValue<bool>("Refused"));
-        EXPECT_TRUE(availability.GetComponent<UITextComponent>().m_Text.starts_with("Speed refused: the speed is 0"));
+        EXPECT_TRUE(feed.GetComponent<UITextComponent>().m_Text.starts_with("Speed refused: the speed is 0"));
         EXPECT_EQ(clock.Pacing.Speed, 4u);
 
         // Range validation for this command is state-independent. Feed the
