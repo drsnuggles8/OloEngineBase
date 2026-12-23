@@ -588,8 +588,13 @@ namespace Kestrel::Tests
         const auto& cloud = entity->GetComponent<CloudscapeComponent>();
         EXPECT_FLOAT_EQ(geo->WorldYToAltitude(cloud.m_LayerBottom), 2600.0f);
         EXPECT_FLOAT_EQ(geo->WorldYToAltitude(cloud.m_LayerTop), 3700.0f);
+        // The sky is seen through the air above the resort (#2190).
+        auto& sky = entity->HasComponent<ProceduralSkyComponent>() ? entity->GetComponent<ProceduralSkyComponent>() : entity->AddComponent<ProceduralSkyComponent>();
+        RunFrames(1, 0.0f);
+        EXPECT_FLOAT_EQ(sky.m_AltitudeMetres, 800.0f);
         entity->GetComponent<KestrelGeoReferenceComponent>().BaseElevationMetres = 900.0f;
         RunFrames(1, 0.0f);
+        EXPECT_FLOAT_EQ(sky.m_AltitudeMetres, 900.0f);
         EXPECT_FLOAT_EQ(cloud.m_LayerBottom, 1700.0f);
         EXPECT_FLOAT_EQ(cloud.m_LayerTop, 2800.0f);
         entity->GetComponent<KestrelWeatherComponent>().CloudTopAltitudeMetres = 2650.0f;

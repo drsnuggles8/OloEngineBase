@@ -35,6 +35,9 @@ Entities:
       CastShadows: true
       MaxShadowDistance: 400
     ProceduralSkyComponent:
+      SunStrength: 3.2
+      GroundBrightness: 0.6
+      AltitudeMetres: 800
       EnableSkybox: true
       EnableIBL: true
       CubemapResolution: 128

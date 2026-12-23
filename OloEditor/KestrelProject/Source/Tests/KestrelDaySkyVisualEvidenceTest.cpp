@@ -1,0 +1,210 @@
+// OLO_TEST_LAYER: L6
+
+// Headless 1920x1080 captures of KESTREL's start scene through a day, under the sky computed from
+// the air (#2190): noon, evening, an overcast noon and a snowfall, from 500 m, 10 km and toward the
+// horizon. Run in its own process with OLO_KESTREL_DAY_SKY_VISUAL=gl or vulkan. No window is shown.
+// The PNGs (KestrelDaySky_<Backend>_<View>_<Cell>.png) go to git-ignored
+// OloEditor/assets/tests/visual/; look at them beside photographs.
+//
+// The scene's own sun strength, exposure and tone curve belong to #2166. The captures set the ones
+// the sky was designed for (clear-air-sky.md: strength times exposure = 4.4, ACES), so they do not
+// depend on which of the two branches is merged first. OLO_KESTREL_DAY_SKY_AS_SAVED=1 leaves the
+// scene's own in place and writes the same views as _AsSaved.
+
+#include "OloEnginePCH.h"
+
+#include "KestrelTestSupport.h"
+#include "KestrelVisualCapture.h"
+
+#include "Kestrel/Time/KestrelClockComponent.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
+#include "Kestrel/Weather/KestrelWeather.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
+
+#include "OloEngine/Atmosphere/ClearAir.h"
+#include "OloEngine/Atmosphere/TimeOfDaySystem.h"
+#include "OloEngine/Core/Environment.h"
+#include "OloEngine/Renderer/PostProcessSettings.h"
+#include "OloEngine/Renderer/TimeOfDaySky.h"
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/SceneSerializer.h"
+#include "OloEngine/Scene/SceneTransition.h"
+
+#include <gtest/gtest.h>
+#include <glm/gtc/quaternion.hpp>
+
+#include <array>
+#include <filesystem>
+#include <format>
+#include <iostream>
+#include <string>
+#include <vector>
+
+namespace Kestrel::Tests
+{
+    TEST(KestrelDaySkyVisualEvidence, TheStartSceneThroughADay)
+    {
+        using namespace OloEngine;
+
+        const auto mode = Env::Get("OLO_KESTREL_DAY_SKY_VISUAL");
+        if (!mode || mode->empty())
+            GTEST_SKIP() << "Set OLO_KESTREL_DAY_SKY_VISUAL=gl or vulkan to capture the start scene through a day";
+        ASSERT_TRUE(*mode == "vulkan" || *mode == "gl") << *mode;
+        const bool vulkan = *mode == "vulkan";
+        const std::string backend = vulkan ? "Vulkan" : "OpenGL";
+        const auto asSavedFlag = Env::Get("OLO_KESTREL_DAY_SKY_AS_SAVED");
+        const bool asSaved = asSavedFlag && *asSavedFlag == "1";
+
+        const std::filesystem::path editorRoot = ProjectDirectory().parent_path();
+        struct RestoreCwd
+        {
+            std::filesystem::path Path = std::filesystem::current_path();
+            ~RestoreCwd()
+            {
+                std::error_code ignored;
+                std::filesystem::current_path(Path, ignored);
+            }
+        } restoreCwd;
+        std::filesystem::current_path(editorRoot);
+
+        VisualCaptureDevice device;
+        ASSERT_NO_FATAL_FAILURE(device.Start(vulkan, "KESTREL day sky capture"));
+
+        auto scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        ASSERT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets" / "Scenes" / "KestrelStart.olo"));
+        // The test holds the camera itself, and the HUD would cover the view.
+        for (const auto entity : scene->GetAllEntitiesWith<ScriptComponent>())
+            scene->GetAllEntitiesWith<ScriptComponent>().get<ScriptComponent>(entity).ClassName.clear();
+        std::vector<Entity> canvases;
+        for (const auto entity : scene->GetAllEntitiesWith<UICanvasComponent>())
+            canvases.emplace_back(entity, scene.get());
+        for (Entity canvas : canvases)
+            canvas.RemoveComponent<UICanvasComponent>();
+        scene->SetIs3DModeEnabled(true);
+        scene->OnViewportResize(kCaptureWidth, kCaptureHeight);
+        Renderer3D::OnWindowResize(kCaptureWidth, kCaptureHeight);
+        SceneTransition::ApplySceneRenderSettings(*scene);
+        scene->PinGameContent();
+        scene->OnRuntimeStart();
+        struct StopRuntimeOnExit
+        {
+            Ref<Scene>& Target;
+            ~StopRuntimeOnExit()
+            {
+                Target->OnRuntimeStop();
+            }
+        } stopRuntime{ scene };
+
+        auto* clock = Clock::Find(*scene);
+        ASSERT_NE(clock, nullptr);
+        clock->StepBudgetMicroseconds = 0;
+        clock->Pacing.Speed = 0;
+        // The hours are set here: a winter day with the noon sun at 31 degrees.
+        clock->DriveTimeOfDay = false;
+        auto suns = scene->GetAllEntitiesWith<TimeOfDayComponent, ProceduralSkyComponent>();
+        ASSERT_NE(suns.begin(), suns.end());
+        const auto world = *suns.begin();
+        auto& day = suns.get<TimeOfDayComponent>(world);
+        auto& sky = suns.get<ProceduralSkyComponent>(world);
+        if (!asSaved)
+        {
+            day.m_SunIntensityMax = 5.9f;
+            sky.m_Turbidity = 2.2f;
+            auto& pp = Renderer3D::GetPostProcessSettings();
+            pp.Exposure = 0.75f;
+            pp.Tonemap = TonemapOperator::ACES;
+            pp.AutoExposureEnabled = false;
+        }
+
+        const auto tick = [&](u32 frames, f32 dt = 1.0f / 60.0f)
+        {
+            for (u32 i = 0; i < frames; ++i)
+                scene->OnUpdateRuntime(Timestep{ dt });
+        };
+        const auto render = [&](u32 frames)
+        {
+            scene->SetRenderingEnabled(true);
+            for (u32 i = 0; i < frames; ++i)
+                device.Frame([&]
+                             { tick(1); });
+            scene->SetRenderingEnabled(false);
+        };
+        const auto setWeather = [&](f32 precipitationMm, f32 cloudFraction)
+        {
+            auto& today = Weather::Find(*scene)->Today;
+            for (auto* conditions : { &today.Station, &today.Summit })
+            {
+                conditions->TemperatureC = -8.0f;
+                conditions->PrecipitationMm = precipitationMm;
+                conditions->CloudFraction = cloudFraction;
+            }
+            today.PrecipitationStartHour = 0;
+            today.PrecipitationHours = 24;
+            tick(240); // past the director's 2.5 s transition
+        };
+
+        struct View
+        {
+            const char* Name;
+            glm::vec3 Eye;
+            glm::vec3 Target;
+        };
+        constexpr std::array<View, 3> kViews{ { { "1_500m", { -2350.0f, 1420.0f, 2050.0f }, { -2920.0f, 1130.0f, 2560.0f } },
+                                                { "2_10km", { 3600.0f, 2350.0f, -3900.0f }, { -2600.0f, 700.0f, 3600.0f } },
+                                                { "3_Horizon", { -1200.0f, 1550.0f, 2300.0f }, { -1000.0f, 1330.0f, 9000.0f } } } };
+        struct Cell
+        {
+            const char* Name;
+            f32 Hour;
+            f32 PrecipitationMm;
+            f32 CloudFraction;
+        };
+        constexpr std::array<Cell, 4> kCells{ { { "Noon", 12.0f, 0.0f, 0.10f },
+                                                { "Evening", 16.8f, 0.0f, 0.10f },
+                                                { "Overcast", 12.0f, 0.0f, 0.95f },
+                                                { "Snowfall", 12.0f, 24.0f, 1.0f } } };
+
+        const auto prefix = editorRoot / "assets" / "tests" / "visual";
+        Entity camera = scene->GetPrimaryCameraEntity();
+        ASSERT_TRUE(camera);
+        for (const Cell& cell : kCells)
+        {
+            setWeather(cell.PrecipitationMm, cell.CloudFraction);
+            day.m_Paused = true;
+            day.m_DayOfYear = 50;
+            day.m_TimeOfDayHours = cell.Hour;
+            for (const View& view : kViews)
+            {
+                auto& transform = camera.GetComponent<TransformComponent>();
+                transform.Translation = scene->AbsoluteToRebased(view.Eye);
+                transform.SetRotation(glm::quatLookAt(glm::normalize(view.Target - view.Eye), glm::vec3(0.0f, 1.0f, 0.0f)));
+                render(40); // terrain tiles and textures stream in, the clouds settle
+                const auto pixels = CaptureUIComposite(prefix / std::format("KestrelDaySky_{}_{}_{}{}.png", backend, view.Name, cell.Name, asSaved ? "_AsSaved" : ""));
+                ASSERT_FALSE(pixels.empty()) << view.Name << ' ' << cell.Name;
+                const f64 level = MeanLuminance(pixels, 0, 0, kCaptureWidth, kCaptureHeight);
+                std::cout << std::format("[KestrelDaySky] {} {} {}: mean luminance {:.1f}, sun {:.1f} degrees\n", backend, view.Name, cell.Name, level, day.m_SunElevationDegrees);
+                EXPECT_GT(level, 12.0) << "black";
+                EXPECT_LT(level, 250.0) << "blown out";
+            }
+            if (cell.CloudFraction < 0.5f && cell.Hour < 13.0f)
+            {
+                // What the issue asks of a clear day, for this scene's own air at the camera.
+                const f32 elevation = glm::radians(day.m_SunElevationDegrees);
+                const ClearAir::Air air = TimeOfDaySystem::GatherAir(*scene, scene->RebasedToAbsolute(camera.GetComponent<TransformComponent>().Translation).y);
+                const glm::vec3 luma(0.2126f, 0.7152f, 0.0722f);
+                const f32 ratio = glm::dot(ClearAir::Sunlight(air, elevation), luma) / glm::dot(ClearAir::MixSkyTable(air, elevation).LevelLight, luma);
+                std::cout << std::format("[KestrelDaySky] sun over sky {:.2f} at {:.0f} m\n", ratio, air.HeightKm * 1000.0f);
+                if (!asSaved)
+                {
+                    EXPECT_GE(ratio, 7.0f);
+                    EXPECT_LE(ratio, 13.0f) << "2350 m up in clean air: above the valley's 7 to 10";
+                }
+            }
+        }
+        const TimeOfDaySky* presenter = sky.m_TimeOfDaySky.Find();
+        ASSERT_NE(presenter, nullptr);
+        std::cout << std::format("[KestrelDaySky] {} pictures, {} faces, {} ambient blends, {} bakes in {} frames with a standing clock\n", presenter->GetPictureCount(),
+                                 presenter->GetPaintedFaceCount(), presenter->GetBlendCount(), presenter->GetBakeCount(), kCells.size() * kViews.size() * 40);
+    }
+} // namespace Kestrel::Tests
