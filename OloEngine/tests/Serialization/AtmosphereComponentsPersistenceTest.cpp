@@ -26,13 +26,15 @@
 
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 
 namespace OloEngine::Tests
 {
     namespace
     {
-        constexpr const char* kName = "Atmosphere_2190";
+        constexpr const char* kSkyName = "Sky_2190";
+        constexpr const char* kClockName = "Clock_2190";
 
         // Every authored field away from its default, inside its range.
         void Author(ProceduralSkyComponent& sky)
@@ -89,30 +91,36 @@ namespace OloEngine::Tests
         [[nodiscard]] Ref<Scene> AuthoredScene()
         {
             auto scene = Scene::Create();
-            Entity entity = scene->CreateEntity(kName);
-            Author(entity.AddComponent<ProceduralSkyComponent>());
-            Author(entity.AddComponent<TimeOfDayComponent>());
-            Author(entity.AddComponent<WeatherStateComponent>());
+            // The sidecar keeps an entity as YAML text when one of its components has
+            // no binary form, and the sky has none. Beside it the clock and the weather
+            // would never reach their binary readers.
+            Entity skyEntity = scene->CreateEntity(kSkyName);
+            Author(skyEntity.AddComponent<ProceduralSkyComponent>());
+            Entity clockEntity = scene->CreateEntity(kClockName);
+            Author(clockEntity.AddComponent<TimeOfDayComponent>());
+            Author(clockEntity.AddComponent<WeatherStateComponent>());
             return scene;
         }
 
         void ExpectAuthored(Scene& scene, const char* way)
         {
             SCOPED_TRACE(way);
-            Entity entity = scene.FindEntityByName(kName);
-            ASSERT_TRUE(static_cast<bool>(entity));
-            ASSERT_TRUE(entity.HasComponent<ProceduralSkyComponent>());
-            ASSERT_TRUE(entity.HasComponent<TimeOfDayComponent>());
-            ASSERT_TRUE(entity.HasComponent<WeatherStateComponent>());
+            Entity skyEntity = scene.FindEntityByName(kSkyName);
+            Entity clockEntity = scene.FindEntityByName(kClockName);
+            ASSERT_TRUE(static_cast<bool>(skyEntity));
+            ASSERT_TRUE(static_cast<bool>(clockEntity));
+            ASSERT_TRUE(skyEntity.HasComponent<ProceduralSkyComponent>());
+            ASSERT_TRUE(clockEntity.HasComponent<TimeOfDayComponent>());
+            ASSERT_TRUE(clockEntity.HasComponent<WeatherStateComponent>());
             ProceduralSkyComponent sky;
             TimeOfDayComponent clock;
             WeatherStateComponent weather;
             Author(sky);
             Author(clock);
             Author(weather);
-            EXPECT_TRUE(entity.GetComponent<ProceduralSkyComponent>() == sky);
-            EXPECT_TRUE(entity.GetComponent<TimeOfDayComponent>() == clock);
-            EXPECT_TRUE(entity.GetComponent<WeatherStateComponent>() == weather);
+            EXPECT_TRUE(skyEntity.GetComponent<ProceduralSkyComponent>() == sky);
+            EXPECT_TRUE(clockEntity.GetComponent<TimeOfDayComponent>() == clock);
+            EXPECT_TRUE(clockEntity.GetComponent<WeatherStateComponent>() == weather);
         }
 
         template<typename T, typename Change>
@@ -224,7 +232,16 @@ namespace OloEngine::Tests
         auto fromFile = Scene::Create();
         ASSERT_TRUE(SceneSerializer(fromFile).Deserialize(path));
         ExpectAuthored(*fromFile, "a scene file");
-        ASSERT_TRUE(std::filesystem::is_regular_file(std::filesystem::path(path).concat(".scenebin")));
+        const auto sidecarPath = std::filesystem::path(path).concat(".scenebin");
+        ASSERT_TRUE(std::filesystem::is_regular_file(sidecarPath));
+        {
+            // Only an entity kept as text has its components' names in the sidecar.
+            std::ifstream in(sidecarPath, std::ios::binary);
+            const std::string sidecar{ std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>() };
+            EXPECT_NE(sidecar.find("ProceduralSkyComponent"), std::string::npos) << "the sky has a binary form now: say so above";
+            EXPECT_EQ(sidecar.find("TimeOfDayComponent"), std::string::npos) << "the clock went through YAML text, not its binary form";
+            EXPECT_EQ(sidecar.find("WeatherStateComponent"), std::string::npos) << "the weather went through YAML text, not its binary form";
+        }
         const auto age = std::filesystem::last_write_time(path);
         const std::string rubbish(static_cast<sizet>(std::filesystem::file_size(path)), '@');
         {
