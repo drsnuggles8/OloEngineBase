@@ -1,0 +1,14 @@
+Definitions:
+  - {Type: Node, Id: :::::::::::::::::::::::::::::::::z.nt2, SchemaVersion: !}
+  - Typee.root3
+  - {Type: Node, Id: fuzz.nodeot2, SchemaVersion: !}
+  - Typee.root3
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: !}
+  - Ty: Thing
+    Id: fuzz.thing.lamp
+    ü Color:  B
+    Neds: t
+    SchemaVersio: fuzz.node.root3
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: !}
+  - Type: Tling
+    Id.node.root]

@@ -1,0 +1,4 @@
+Definitions:
+  - Type: Node
+    sioNu: 1
+    Next: !oot

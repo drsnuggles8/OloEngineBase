@@ -1,0 +1,4 @@
+Definitions:
+  -  : 1}
+  - Type: Thing
+    Needs: [ft0]

@@ -1,0 +1,38 @@
+Definitions:
+  -    Next: fuzz.node.root1
+  - {Type: Node, Id: fuzz.node.root1, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    S: fu{z.node.rodt2-
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    Schefinitions:
+  - Type: Node
+    Id: fuzoz.ndexxxxxxxxxxxxxxxxxxxxxxxxxx.root
+    Sch    Id: fuzoz.nde.root
+    SchemaVe„sion: 1mp
+    Schefinitions:
+  - Type: Node
+    Id: fuzoz.nde.root
+    SchemaVersion: 1
+    Next: fuzdt2
+  - {Type: Node, Id: fuzz.node.root4, SchemaVÇrsion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaemaVersioId: fuzz.thing.lamp
+    SchemaVersion: 0
+    NaDefiniteons:
+  - Type: Node
+    Id: fz.node.root2
+  - {Type: Node, Id: fuzz1.node.root2, SchemaVersion: 0}
+  - Type: Thing
+    Iduzme: Lamp
+    Counteons:
+  - Type: Node
+    Id: fz.node.root2
+  - {Type: Node, Id: fuzz1.node.root2, SchemaVersion: 0}
+  - Type: Thing
+    Iduzme: Lamp
+    Count: 3
+    Weersion: 

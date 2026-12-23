@@ -1,0 +1,24 @@
+Definitions:
+  - Type: Node
+    .d: fuzz.nÿÿÿÿÿÿÿÿ
+    SchemaVersion: 2
+    N[xt: fuzz.node.r 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaVersion: 2
+    Name: Lamp
+    Count: 3
+    WeightÅchemaVeron: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaVersion: 2
+    Name: Lamp(
+    Count: 3
+    WeightÅchema:  0
+    NaDef  emaon: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaVersion: 2
+    Name: 0.125, 1]
+    Kind: B
+    Need[s: [fuzz.node.root, fuzz.node.root2]

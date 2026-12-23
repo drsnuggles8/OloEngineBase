@@ -1,0 +1,12 @@
+De&initions:
+  - {Type: Node, Iode.root, SchemaVersion: 1, After: [fuzz.node.b]}
+Definitions:
+  - {Type: Node, Iееееееееееееееееееееееееееее 2000,еееееееееее: fuzz.node.b}
+  - {Type: Thing, Id: fu+zz.thing.x, SchemaVersion: 0, Count: 2de.b}
+  - {Type: Thing, Id: fuzz.thing.x,ion: 0, Count: 2000,еееееееееееееееееееееееее%ееееееееееhing.x, SchemaVersion: 1, Bount: 2de.b}
+  - {Type: Thing, Id: fuzz.thщng.x, SchemaVersion: 0, Count: 2000,ееееееееееееее*еееееееееееееееееееееее: fuzz.node.b}
+  - {Type: Thing, Id: fuzz.thing.x, SchemaVersion: 1, Count: 2000,ееееееееееееееее*ееееееееееееееееnode.b}
+  - {Type: Thing, Id: f00,еееееееееееееееееееееееееWZZZеееееееееееееееееersion: 1, Count: 2000,ееееееееееееееееееееееееееееее°   ееееееееееееееееееееееееее}
+  - {Type: Thing, Id: fu+zz.thing.x, SchemaVersion: 0, Count: 2de.b}
+  - {Type: Thing, Id: fuzz.thing.x, SchemaVersion: 0, Count: 2000,ееееееееееееееееееееееееееееееееееееееееееее.node.b}
+  - {Type: Thing,хId: fuzz.thing.x, SchemaVersion: 1, Count: 2000,ееееее000,ееееееееееее}
