@@ -38,28 +38,15 @@ namespace OloEngine::Audio::DSP
         [[nodiscard("mode must be used")]] float GetMode() const;
 
       private:
-        void Update();
-
-        // Written by Update() on the game thread, read once per buffer by ProcessReplace() on
-        // the mixing thread, which alone touches the filters.
-        struct ParamBlock
-        {
-            std::atomic<float> Gain{ 0.0f };
-            std::atomic<float> RoomSize1{ 0.0f };
-            std::atomic<float> Damp1{ 0.0f };
-            std::atomic<float> Wet1{ 0.0f };
-            std::atomic<float> Wet2{ 0.0f };
-            std::atomic<float> Dry{ 0.0f };
-        };
-        ParamBlock m_Params;
-
-        // Authoring-side state (only modified by game thread via setters)
-        float m_RoomSize = 0.0f;
-        float m_Damp = 0.0f;
-        float m_Wet = 0.0f;
-        float m_Dry = 0.0f;
-        float m_Width = 0.0f;
-        float m_Mode = 0.0f;
+        // Each setter stores one value on the game thread. ProcessReplace() reads them once per
+        // buffer on the mixing thread and derives everything else there, so it never combines
+        // halves of two settings; it alone touches the filters.
+        std::atomic<float> m_RoomSize{ 0.0f };
+        std::atomic<float> m_Damp{ 0.0f };
+        std::atomic<float> m_Wet{ 0.0f };
+        std::atomic<float> m_Dry{ 0.0f };
+        std::atomic<float> m_Width{ 0.0f };
+        std::atomic<float> m_Mode{ 0.0f };
 
         CombFilter m_CombL[NumCombs];
         CombFilter m_CombR[NumCombs];

@@ -108,14 +108,16 @@ namespace OloEngine::Audio::DSP
 
     void ReverbModel::ProcessReplace(const float* inputL, const float* inputR, float* outputL, float* outputR, i64 numSamples, int skip)
     {
-        // Snapshot parameters once per buffer
         constexpr auto relaxed = std::memory_order_relaxed;
-        const float gain = m_Params.Gain.load(relaxed);
-        const float wet1 = m_Params.Wet1.load(relaxed);
-        const float wet2 = m_Params.Wet2.load(relaxed);
-        const float dry = m_Params.Dry.load(relaxed);
-        const float feedback = m_Params.RoomSize1.load(relaxed);
-        const float damp = m_Params.Damp1.load(relaxed);
+        const bool frozen = m_Mode.load(relaxed) >= FreezeMode;
+        const float gain = frozen ? Muted : FixedGain;
+        const float feedback = frozen ? 1.0f : m_RoomSize.load(relaxed);
+        const float damp = frozen ? 0.0f : m_Damp.load(relaxed);
+        const float dry = m_Dry.load(relaxed);
+        const float wet = m_Wet.load(relaxed);
+        const float width = m_Width.load(relaxed);
+        const float wet1 = wet * (width / 2.0f + 0.5f);
+        const float wet2 = wet * ((1.0f - width) / 2.0f);
         for (int i = 0; i < NumCombs; ++i)
         {
             m_CombL[i].SetFeedback(feedback);
@@ -158,101 +160,63 @@ namespace OloEngine::Audio::DSP
         }
     }
 
-    void ReverbModel::Update()
-    {
-        // Compute derived parameters
-        float wet1 = m_Wet * (m_Width / 2.0f + 0.5f);
-        float wet2 = m_Wet * ((1.0f - m_Width) / 2.0f);
-
-        float roomSize1;
-        float damp1;
-        float gain;
-
-        if (m_Mode >= FreezeMode)
-        {
-            roomSize1 = 1.0f;
-            damp1 = 0.0f;
-            gain = Muted;
-        }
-        else
-        {
-            roomSize1 = m_RoomSize;
-            damp1 = m_Damp;
-            gain = FixedGain;
-        }
-
-        constexpr auto relaxed = std::memory_order_relaxed;
-        m_Params.Gain.store(gain, relaxed);
-        m_Params.RoomSize1.store(roomSize1, relaxed);
-        m_Params.Damp1.store(damp1, relaxed);
-        m_Params.Wet1.store(wet1, relaxed);
-        m_Params.Wet2.store(wet2, relaxed);
-        m_Params.Dry.store(m_Dry, relaxed);
-    }
-
     void ReverbModel::SetRoomSize(float value)
     {
-        m_RoomSize = (value * ScaleRoom) + OffsetRoom;
-        Update();
+        m_RoomSize.store((value * ScaleRoom) + OffsetRoom, std::memory_order_relaxed);
     }
 
     float ReverbModel::GetRoomSize() const
     {
-        return (m_RoomSize - OffsetRoom) / ScaleRoom;
+        return (m_RoomSize.load(std::memory_order_relaxed) - OffsetRoom) / ScaleRoom;
     }
 
     void ReverbModel::SetDamp(float value)
     {
-        m_Damp = value * ScaleDamp;
-        Update();
+        m_Damp.store(value * ScaleDamp, std::memory_order_relaxed);
     }
 
     float ReverbModel::GetDamp() const
     {
-        return m_Damp / ScaleDamp;
+        return m_Damp.load(std::memory_order_relaxed) / ScaleDamp;
     }
 
     void ReverbModel::SetWet(float value)
     {
-        m_Wet = value * ScaleWet;
-        Update();
+        m_Wet.store(value * ScaleWet, std::memory_order_relaxed);
     }
 
     float ReverbModel::GetWet() const
     {
-        return m_Wet / ScaleWet;
+        return m_Wet.load(std::memory_order_relaxed) / ScaleWet;
     }
 
     void ReverbModel::SetDry(float value)
     {
-        m_Dry = value * ScaleDry;
-        Update();
+        m_Dry.store(value * ScaleDry, std::memory_order_relaxed);
     }
 
     float ReverbModel::GetDry() const
     {
-        return m_Dry / ScaleDry;
+        return m_Dry.load(std::memory_order_relaxed) / ScaleDry;
     }
 
     void ReverbModel::SetWidth(float value)
     {
-        m_Width = value;
-        Update();
+        m_Width.store(value, std::memory_order_relaxed);
     }
 
     float ReverbModel::GetWidth() const
     {
-        return m_Width;
+        return m_Width.load(std::memory_order_relaxed);
     }
 
     void ReverbModel::SetMode(float value)
     {
-        m_Mode = value;
-        Update();
+        m_Mode.store(value, std::memory_order_relaxed);
     }
 
     float ReverbModel::GetMode() const
     {
-        return m_Mode;
+        return m_Mode.load(std::memory_order_relaxed);
     }
 } // namespace OloEngine::Audio::DSP
