@@ -184,7 +184,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(motion.Sets[0].TurnsOf(249, 0.1f).Ability, 0u);
         EXPECT_EQ(motion.Sets[0].TurnsOf(250, 0.1f).Ability, 1u);
         EXPECT_EQ(motion.Sets[0].TurnsOf(600, 0.1f, 1.6f).Pose, GC::Clip::TurnsExpertSteep) << "where nothing wider fits";
-        EXPECT_EQ(motion.Sets[0].TurnsOf(100, 0.1f, 1.6f).Pose, GC::Clip::TurnsBeginner) << "who plants no pole";
+        EXPECT_EQ(motion.Sets[0].TurnsOf(100, 0.1f, 1.6f).Pose, GC::Clip::TurnsBeginner) << "who has no narrow turns";
     }
 
     // The owner's decision on #1748: a second set, with a sideways stance, needs files and
@@ -249,7 +249,7 @@ namespace Kestrel::Tests
         EXPECT_LT(widest[0], 4.5f);
         EXPECT_GT(widest[1], 5.0f) << "they ride the lines their own clips were made for";
 
-        // In 100 s on those lines a board would do 17.7 m/s over the snow. Nobody is that fast:
+        // In 85 s on those lines a board would do 16.6 m/s over the snow. Nobody is that fast:
         // its turns get flatter, and it is still wider than anybody on skis.
         std::array<f32, 2> fastest{};
         widest = {};
@@ -257,6 +257,7 @@ namespace Kestrel::Tests
         {
             G::Guest guest = Skier(serial, 700, 7, 2);
             guest.Lateral = 0;
+            guest.WakeAt = guest.Since + 85;
             GC::Proxy last, proxy;
             ASSERT_TRUE(GC::MapGuest(guest, world, 1'040.0, 0.0f, last));
             const bool rides = last.Body == 3;
@@ -413,83 +414,36 @@ namespace Kestrel::Tests
             EXPECT_TRUE(seen.contains(clip)) << "control: clip " << static_cast<u32>(clip) << " was played";
     }
 
-    // The planted pole's point stays in the snow while the skier goes past it: on the line
-    // the game puts them on, sideways and turned as they are, not only in the clip.
-    TEST(GuestCrowd, APlantedPoleStandsStillWhileTheSkierPassesIt)
+    // The turns are as long as the speed needs that the game sends people down at: a bend pulls
+    // with less than a skier's weight. They were made for a third of it once, and whipped round.
+    TEST(GuestCrowd, NoBendPullsHarderThanASkierCanLean)
     {
-        std::ifstream input(ProjectDirectory() / "Assets/Models/Skier/PreviewSamples.json");
-        const auto plants = nlohmann::json::parse(input).at("plants");
-        ASSERT_EQ(plants.size(), 4u);
-        GC::BodyClips clips;
-        clips.Index.fill(0);
-        clips.Duration.fill(1.0f);
-        const auto& names = GuestMotion::Active().Sets[0].Clips;
-        u32 planted = 0;
-        struct Place
+        for (const f32 along : { 900.0f, 350.0f }) // 11 and 29 % steep
         {
-            f32 Along;
-            f32 HalfWidth;
-        };
-        // The last ones are as narrow as a run may be built, where their usual turns do not fit.
-        for (const auto [along, halfWidth] : { Place{ 100.0f, 15.0f }, Place{ 200.0f, 15.0f }, Place{ 500.0f, 15.0f }, Place{ 100.0f, 2.0f }, Place{ 500.0f, 2.0f } })
-        {
-            GC::ProxyWorld world = OneRun(7, 1, 2, along);
-            for (auto& half : world.Runs.at(7).HalfWidth)
-                half = halfWidth;
-            world.Runs.at(7).Narrowest = halfWidth;
-            for (const u16 skill : { u16{ 600 }, u16{ 950 } })
+            const GC::ProxyWorld world = OneRun(7, 1, 2, along);
+            const f32 length = world.Runs.at(7).Length;
+            for (const u32 skill : { 0u, 240u, 260u, 500u, 540u, 800u, 840u, 1'000u })
             {
-                for (const u64 serial : { 78u, 79u, 80u, 81u })
+                SCOPED_TRACE(std::format("{} m, skill {}", along, skill));
+                G::Guest guest = Skier(5, static_cast<u16>(skill), 7, 2);
+                // As Guests works it out for a run of 6 m/s.
+                guest.WakeAt = guest.Since + static_cast<u64>(length / 6.0f * (1.3f - 0.0006f * static_cast<f32>(skill)));
+                constexpr f64 frame = 1.0 / 20.0;
+                std::array<glm::vec3, 3> at{};
+                f32 most = 0.0f;
+                u32 count = 0;
+                for (f64 now = 1'000.0 + 0.3 * static_cast<f64>(guest.WakeAt - guest.Since); now < 1'000.0 + 0.7 * static_cast<f64>(guest.WakeAt - guest.Since); now += frame)
                 {
-                    SCOPED_TRACE(std::format("{} m, {} m to either side, skill {}, guest {}", along, halfWidth, skill, serial));
-                    G::Guest guest = Skier(serial, skill, 7, 2);
-                    std::vector<glm::vec3> points; // of the plant it passes
-                    // The first and the last turn swing in and out, so their line is not the
-                    // clip's: each plant is judged when the next one comes.
-                    u32 number = 0;
-                    f32 slides = 0.0f;
-                    const auto finish = [&]
-                    {
-                        if (points.size() > 2)
-                        {
-                            if (number > 1)
-                            {
-                                EXPECT_LT(slides, 0.06f) << "plant " << number;
-                                ++planted;
-                            }
-                            ++number;
-                            slides = 0.0f;
-                            for (const auto& point : points)
-                                slides = std::max(slides, glm::distance(point, points.front()));
-                        }
-                        points.clear();
-                    };
-                    for (f64 now = 1'000.0; now < 1'090.0; now += 1.0 / 240.0)
-                    {
-                        GC::Proxy proxy;
-                        ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy));
-                        const auto plant = std::find_if(plants.begin(), plants.end(), [&](const auto& row)
-                                                        { return row.at("clip").template get<std::string>() == names[static_cast<u32>(proxy.Pose)]; });
-                        if (plant == plants.end())
-                            continue;
-                        const auto& samples = plant->at("points"); // phase, x, z
-                        const f32 begins = samples.front()[0].template get<f32>();
-                        const f32 ends = samples.back()[0].template get<f32>();
-                        if (proxy.Hold < begins || proxy.Hold > ends)
-                        {
-                            finish();
-                            continue;
-                        }
-                        const f32 at = (proxy.Hold - begins) / (ends - begins) * static_cast<f32>(samples.size() - 1);
-                        const auto k = std::min(static_cast<sizet>(at), samples.size() - 2);
-                        const auto between = [&](sizet axis)
-                        { return glm::mix(samples[k][axis].template get<f32>(), samples[k + 1][axis].template get<f32>(), at - static_cast<f32>(k)); };
-                        points.emplace_back(GC::ToMember(proxy, 1, glm::vec3(0.0f), clips, nullptr).Transform * glm::vec4(between(1), 0.0f, between(2), 1.0f));
-                    }
+                    GC::Proxy proxy;
+                    ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy));
+                    at = { at[1], at[2], proxy.Position };
+                    if (++count > 2)
+                        most = std::max(most, glm::length(at[2] - 2.0f * at[1] + at[0]) / static_cast<f32>(frame * frame) / 9.81f);
                 }
+                EXPECT_LT(most, 1.3f) << "of a skier's weight; a racer on a short run, up to speed late, has the most";
+                EXPECT_GT(most, 0.15f) << "control: it turns";
             }
         }
-        EXPECT_GT(planted, 40u) << "control: poles were planted";
     }
 
     // The same on a run too short for a turn, whichever of its ends the skier stands at, and
@@ -1049,9 +1003,9 @@ namespace Kestrel::Tests
         }
     }
 
-    // As fast as anybody skis there is no room for turns: whoever plants a pole in them rides
+    // As fast as anybody skis there is no room for turns: good skiers and racers ride
     // straight, and gets going and stops as evenly as ever.
-    TEST(GuestCrowd, AtFullPaceNobodyPlantsAPoleOrSnapsUpright)
+    TEST(GuestCrowd, AtFullPaceGoodSkiersRideStraightAndNobodySnapsUpright)
     {
         GC::ProxyWorld world = OneRun(7, 1, 2, 57.0f); // 115 m
         world.Runs.at(7).From = 1;

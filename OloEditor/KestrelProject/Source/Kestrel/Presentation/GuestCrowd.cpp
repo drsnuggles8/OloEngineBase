@@ -97,11 +97,11 @@ namespace Kestrel::GuestCrowd
         constexpr f32 kEdgeShare = 0.9f;
         // The turn rhythm: a weave across the line of the run, as long and as wide as
         // the skier's turning clip was made for, a little different for everybody. The size
-        // of a turn stays within these of the clip's: a planted pole slips by 5 cm there.
+        // of a turn stays within these of the clip's: how far the skier leans still fits it.
         constexpr f32 kRhythmSpread = 0.14f;
         constexpr f32 kSmallestTurns = 0.9f;
         constexpr f32 kWidestTurns = 1.1f;
-        // Pressed flatter than this share of its clip's line, a planted pole would slide.
+        // Pressed flatter than this share of its clip's line, the skier would lean for a bend that is not there.
         constexpr f32 kFlattestTurns = 0.6f;
         // Not everybody begins to turn at one place: over this stretch, or a whole cycle.
         constexpr f32 kFirstTurnSpread = 12.0f;
@@ -698,9 +698,9 @@ namespace Kestrel::GuestCrowd
                 Width = Manner.Width * size;
                 End = Begin + Cycles * Length;
                 // Nobody is faster than that over the snow: at such a pace the turns get flatter. Too
-                // flat for the poles that are planted in them, there are none: it rides straight.
+                // flat for how it leans in them, there are none: it rides straight.
                 const f32 steepest = SteepestAt(cruising);
-                if (Manner.Ability >= GuestMotion::kPlantsFrom && steepest < kFlattestTurns * SlopeOf(Manner))
+                if (Manner.Ability >= GuestMotion::kParallelFrom && steepest < kFlattestTurns * SlopeOf(Manner))
                 {
                     Cycles = 0.0f;
                     End = Begin;
@@ -726,7 +726,7 @@ namespace Kestrel::GuestCrowd
             [[nodiscard]] static const GuestMotion::Turns& MannerOf(const Path& run, const Guests::Guest& guest, const GuestMotion::Set& motion, f32 cruising)
             {
                 const auto& usual = motion.TurnsOf(guest.Skill, GradeOf(run), RoomOn(run));
-                if (usual.Ability < GuestMotion::kPlantsFrom || SteepestAt(cruising) >= kFlattestTurns * SlopeOf(usual))
+                if (usual.Ability < GuestMotion::kParallelFrom || SteepestAt(cruising) >= kFlattestTurns * SlopeOf(usual))
                     return usual;
                 const auto& narrow = motion.TurnsOf(guest.Skill, GradeOf(run), 0.0f);
                 return SlopeOf(narrow) < SlopeOf(usual) ? narrow : usual;
@@ -766,7 +766,7 @@ namespace Kestrel::GuestCrowd
             }
 
             // The phase of its turning clip there: the weave's own, so the skier leans
-            // into the turn it is in and plants its pole where the next one begins.
+            // into the turn it is in and swings its pole forward where the next one begins.
             [[nodiscard]] f32 TurnPhase(f32 distance) const
             {
                 const f32 turns = GuestMotion::kTurnJoint + (distance - Begin) / Length;

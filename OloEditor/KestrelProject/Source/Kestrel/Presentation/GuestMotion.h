@@ -81,8 +81,9 @@ namespace Kestrel::GuestMotion
     // First day, holiday skier, good, racer.
     inline constexpr u32 kAbilities = 4;
 
-    // From this one on they plant a pole for every turn.
-    inline constexpr u32 kPlantsFrom = 2;
+    // From this one on they ski parallel turns: leaned as far as their line needs, so that another line
+    // takes another clip (Set::TurnsOf).
+    inline constexpr u32 kParallelFrom = 2;
 
     // How somebody of an ability turns on such ground: the clip, and the line it was
     // made for. Two turns take Length metres of the run and swing Width metres to
@@ -131,9 +132,9 @@ namespace Kestrel::GuestMotion
         [[nodiscard]] Clip PlayedFor(Clip use) const;
 
         // `skill` 0 to 1000 as in the guest's record; `grade` is the run's mean fall, metres a
-        // metre; `room` is how far to either side they can swing. Good skiers and racers plant
-        // a pole for every turn, which would slide on a narrower line than its clip's: where
-        // theirs does not fit they make the narrowest turns those two have.
+        // metre; `room` is how far to either side they can swing. Good skiers and racers lean
+        // for the line of their clip: where that does not fit they make the narrowest turns
+        // those two have.
         [[nodiscard]] const Turns& TurnsOf(u32 skill, f32 grade, f32 room = std::numeric_limits<f32>::max()) const;
     };
 
