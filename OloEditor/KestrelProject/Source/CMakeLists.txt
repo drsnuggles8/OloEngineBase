@@ -204,6 +204,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelGuestsTest.cpp
         Tests/KestrelGuestsScaleTest.cpp
         Tests/KestrelPatrolTest.cpp
+        Tests/KestrelPatrolVisualEvidenceTest.cpp
         Tests/KestrelLiftsTest.cpp
         Tests/KestrelSkiSchoolTest.cpp
         Tests/KestrelSkiSchoolLabTest.cpp

@@ -210,7 +210,10 @@ namespace Kestrel
         private Vector3 m_Focus;
 
         /// <summary>Looks at the opening view's place from <paramref name="distance"/> metres.</summary>
-        internal void ViewFrom(float distance)
+        internal void ViewFrom(float distance) => ViewFrom(distance, m_Focus);
+
+        /// <summary>Looks at a place (absolute metres) from <paramref name="distance"/> metres.</summary>
+        internal void ViewFrom(float distance, Vector3 place)
         {
             m_Camera = new StrategyCamera(new StrategyCameraSettings
             {
@@ -220,7 +223,7 @@ namespace Kestrel
                 MaxDistance = 17000,
                 GroundBottom = GroundBottom,
                 GroundTop = GroundTop
-            }, new Vector2(m_Focus.X, m_Focus.Z), m_Focus.Y, 0, 1.0f, distance);
+            }, new Vector2(place.X, place.Z), place.Y, 0, 1.0f, distance);
         }
 
         private void OnCreate()

@@ -560,6 +560,9 @@ namespace Kestrel.UI
             m_PresentedRevision = -1;
         }
 
+        /// <summary>Points the camera at a place, for a visual evidence test.</summary>
+        internal void LookAt(Vector3 place, float distance) => m_BuildMode?.ViewFrom(distance, place);
+
         /// <summary>Which panels are open, for the visual evidence test to check a stage before capturing it.</summary>
         internal bool ShowsGroomingOrder() =>
             m_BuildMode?.Construction.Snow.HasOrder(SelectedBuildingId) == true &&

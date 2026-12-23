@@ -165,7 +165,8 @@ classes, notes and revision. `KestrelGuestFlow.*` does the same for the Guests o
 simulation's own counts, `KestrelGuestFlowVisualEvidence.*` (with `OLO_KESTREL_GUEST_FLOW_VISUAL=gl` or `vulkan`,
 alone in its process) captures it with the lift panel on the real valley, and `KestrelGuestFlowCost.*`
 (`OLO_KESTREL_GUEST_FLOW_COST=gl` or `vulkan`) times it up to 20,000 guests. `KestrelSkiSchoolVisualEvidence.*` (with `OLO_KESTREL_SKI_SCHOOL_VISUAL=gl` or `vulkan`, alone in its
-process) captures a ski school's classes and panel there. `KestrelConstructionScript.*` submits an actual placement
+process) captures a ski school's classes and panel there. `KestrelPatrolVisualEvidence.*`
+(`OLO_KESTREL_PATROL_VISUAL=gl` or `vulkan`, alone too) captures the patrol at its posts and a rescue. `KestrelConstructionScript.*` submits an actual placement
 through Mono and compares the HUD's funds, building lifecycle and build date with the native result.
 
 `KestrelHudScript.TheAdvanceDialogStopsWhereTheHeadlessClockStopsAtEverySpeed` drives the dialog
