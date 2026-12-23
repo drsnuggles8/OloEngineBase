@@ -197,7 +197,7 @@ namespace Kestrel::Tests
                 {
                     if (!layer.MeshPath.Contains("Conifers"))
                         continue; // grass and heath: they end at the feet of a camera near the ground
-                    EXPECT_TRUE(layer.LodSolidFade) << file << ": " << layer.Name;
+                    EXPECT_TRUE(layer.LodSolidFade) << file << ": " << layer.Name.ToView();
                     ++layers;
                 }
             }

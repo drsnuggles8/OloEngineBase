@@ -286,13 +286,12 @@ namespace Kestrel::Tests
                 Signs::Present(*scene, signs, true);
             for (const auto& [id, cable] : lifts.Lines)
             {
-                for (const u64 label : cable.Labels) // these are HUD
+                // These are HUD.
+                if (auto entity = scene->TryGetEntityWithUUID(OloEngine::UUID(cable.Symbol)))
                 {
-                    if (auto entity = scene->TryGetEntityWithUUID(OloEngine::UUID(label)))
-                    {
-                        entity->GetComponent<UITextComponent>().m_Text.clear();
-                        entity->GetComponent<UIPanelComponent>().m_BackgroundColor.a = 0.0f;
-                    }
+                    entity->GetComponent<UIImageComponent>().m_IconName.clear();
+                    entity->GetComponent<UIPanelComponent>() = {};
+                    entity->GetComponent<UIPanelComponent>().m_BackgroundColor.a = 0.0f;
                 }
             }
             scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
