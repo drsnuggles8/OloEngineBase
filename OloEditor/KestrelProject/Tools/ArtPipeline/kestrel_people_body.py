@@ -109,8 +109,8 @@ class Person:
 
         `inward` moves the arms towards the body in metres, the rest are factors on width."""
         if self.sex < 0.5:
-            return {"inward": 0.030, "slope": 0.034, "arm": 0.86, "leg": 0.94, "neck": 0.88, "waist": 0.86, "hips": 1.10, "hand": 0.80}
-        return {"inward": 0.0, "slope": 0.024, "arm": 1.0, "leg": 1.0, "neck": 1.0, "waist": 1.0, "hips": 1.0, "hand": 0.89}
+            return {"inward": 0.030, "slope": 0.034, "arm": 0.86, "leg": 0.94, "neck": 0.95, "ahead": 0.016, "waist": 0.86, "hips": 1.10, "hand": 0.80}
+        return {"inward": 0.0, "slope": 0.024, "arm": 1.0, "leg": 1.0, "neck": 1.0, "ahead": 0.018, "waist": 1.0, "hips": 1.0, "hand": 0.89}
 
 
 @dataclass
@@ -317,14 +317,19 @@ def body(p: Person) -> Mesh:
     trunk[:, 0] *= wide * (1 - neckness) + neckness
     lean = np.interp(posed[:, 1], ys[1:], [hip[2], shoulder[2], neck[2] - 0.010, skull[2] - 0.004])
     trunk[:, 2] -= lean
+    # The head goes as one piece. Its joint sits at the ears, so the heights between neck and head joint are changed for the
+    # neck alone: chin and jaw lie there too, and squeezed with it every face turns into a child's.
+    whole = np.clip(coarse[:, INDEX["Head"]] * 1.6 - 0.15, 0, 1)[:, None]
+    face = posed + np.array([0, rest["Head"][1] - skull[1], build["ahead"] - skull[2]])
+    trunk = trunk * (1 - whole) + face * whole
     bell = lambda at, reach: np.exp(-(((trunk[:, 1] - at) / reach) ** 2))  # noqa: E731
     trunk[:, 0] *= 1 + (build["waist"] - 1) * bell(1.115, 0.075) + (build["hips"] - 1) * bell(0.940, 0.090)
     trunk[:, 2] *= 1 + 0.6 * (build["waist"] - 1) * bell(1.115, 0.075)
     slim = np.clip((trunk[:, 1] - 1.440) / 0.045, 0, 1) * np.clip((1.580 - trunk[:, 1]) / 0.030, 0, 1)
-    trunk[:, [0, 2]] *= (1 + (build["neck"] - 1) * slim)[:, None]
-    trunk[:, 1] += p.neck_long * np.clip((trunk[:, 1] - 1.47) / 0.07, 0, 1)
+    trunk[:, [0, 2]] *= (1 + (build["neck"] - 1) * slim * (1 - whole[:, 0]))[:, None]
+    trunk[:, 1] += p.neck_long * np.maximum(np.clip((trunk[:, 1] - 1.47) / 0.07, 0, 1), whole[:, 0])
     if p.head_scale != 1.0:
-        up = np.clip((trunk[:, 1] - rest["Head"][1] + 0.03) / 0.03, 0, 1)[:, None]
+        up = np.maximum(np.clip((trunk[:, 1] - rest["Head"][1] + 0.03) / 0.03, 0, 1)[:, None], whole)
         centre = rest["Head"]
         trunk = trunk * (1 - up) + (centre + (trunk - centre) * p.head_scale) * up
     out = trunk * coarse[:, [INDEX[j] for j in ("Root", "Hips", "Spine", "Chest", "Neck", "Head")]].sum(1)[:, None]

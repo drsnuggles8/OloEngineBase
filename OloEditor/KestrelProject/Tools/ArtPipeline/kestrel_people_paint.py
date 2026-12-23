@@ -696,7 +696,7 @@ def skin_and_hair(tx, look):
     side = np.abs(x)
     base = decode(f["skin"])
     # The photograph shows the raw inner edge of the lids; on a light mesh it would run down the cheek as a red line.
-    lids = step(0.030, 0.022, np.hypot(side - 0.031, y - m["eye"])) * step(0.03, 0.05, z)
+    lids = step(0.030, 0.022, np.hypot(side - m["eye_x"], y - m["eye"])) * step(0.03, 0.05, z)
     most = 1.16 * np.median(base[:, [0]] / np.maximum(base[:, 1:], 1e-3), axis=0)
     base[:, 1:] += np.maximum(base[:, [0]] / most - base[:, 1:], 0) * lids[:, None]
     lum = base @ np.array([0.2126, 0.7152, 0.0722])
@@ -707,7 +707,7 @@ def skin_and_hair(tx, look):
     color = color * (1 + warm[:, None] * np.array([0.05, -0.05, -0.08]) + cool[:, None] * np.array([-0.03, 0.02, 0.03]))
     face = step(0.02, 0.06, z)
     ahead = step(0.05, 0.075, z)
-    under = ridge(np.hypot((side - 0.031) * 0.75, y - m["eye"] + 0.0155), 0.0085) * ahead
+    under = ridge(np.hypot((side - m["eye_x"]) * 0.75, y - m["eye"] + 0.0155), 0.0085) * ahead
     color = color * (1 - under[:, None] * np.array([0.13, 0.20, 0.15]))
     red = ridge(np.hypot(side - 0.043, (y - m["cheek"]) * 1.15), 0.024) * ahead * 0.62
     red += ridge(np.hypot(x, y - m["nose"]), 0.0135) * step(0.10, 0.12, z) * 0.80
@@ -756,8 +756,8 @@ def skin_and_hair(tx, look):
     # Lids and lashes: a dark, moist edge above, a softer one below.
     lash = f["lash"]
     color = color * (1 - 0.94 * lash)[:, None] + look["hair"] * (0.10 * lash)[:, None]
-    crease_lid = ridge(np.hypot((side - 0.031) * 0.42, y - m["eye"] - 0.0105), 0.0016) * ahead * step(0.018, 0.022, side) * step(0.050, 0.044, side)
-    color = color * (1 - 0.30 * crease_lid)[:, None]
+    crease_lid = ridge(np.hypot((side - m["eye_x"]) * 0.42, y - m["eye"] - 0.0105), 0.0016) * ahead * step(0.018, 0.022, side) * step(0.050, 0.044, side)
+    color = color * (1 - 0.42 * crease_lid)[:, None]
     # Hair: fine strands combed back over the ears and down the nape, a soft uneven edge.
     k = f["hair"]
     around = np.arctan2(x, -z) * 0.085

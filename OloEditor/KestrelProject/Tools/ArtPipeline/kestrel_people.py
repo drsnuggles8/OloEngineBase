@@ -154,6 +154,7 @@ def quarters(centre, up=(0, 1, 0), count=4, phase=0.25):
 
 def head_panels(c, n, part):
     x, y, z = c.T
+    z = z - 0.013
     face = (z > 0.026 + 0.25 * np.maximum(np.abs(x) - 0.060, 0)) & (y > 1.525 - 0.10 * np.maximum(z - 0.05, 0)) & (n[:, 1] > -0.93)
     return np.where(face, 0, np.where(x > 0, 1, 2))
 

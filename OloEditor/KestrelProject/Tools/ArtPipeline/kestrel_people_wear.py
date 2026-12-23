@@ -228,20 +228,26 @@ def ripple(p: np.ndarray, seed: int, size: float) -> np.ndarray:
     return out
 
 
+def _ahead(model: Model) -> float:
+    """How far this head sits in front of the place the numbers in this file were measured at."""
+    return model.person.build["ahead"] - 0.004
+
+
 class Skull:
     """The head's outline as distances from an axis through it, for hats, hair and scarves."""
 
     def __init__(self, model: Model, tilt: float = 9.0, centre=(0, 1.672, -0.004), ears: bool = False):
         r = model.rest
+        ahead = _ahead(model)
         head = r.group("Head") > 0.5
         keep = head[r.quads].all(1)
         if not ears:  # ears would dent a hat: leave them out and span the gap
             c = r.bind[r.quads].mean(1)
             wide = np.abs(c[:, 0]) > 0.0745 * model.person.head_scale
-            keep &= ~(wide & (c[:, 1] < 1.665) & (np.abs(c[:, 2] + 0.0) < 0.05))
+            keep &= ~(wide & (c[:, 1] < 1.665) & (np.abs(c[:, 2] - ahead) < 0.05))
         self.tree = BVHTree.FromPolygons(r.bind.tolist(), triangles(r.quads[keep]).tolist())
         a = math.radians(tilt)
-        self.centre = np.array(centre, float)
+        self.centre = np.array(centre, float) + [0, 0, ahead]
         self.up = np.array([0, math.cos(a), -math.sin(a)])
         self.ahead = np.array([0, math.sin(a), math.cos(a)])
 
@@ -317,7 +323,7 @@ def knit_cap(model: Model, seed: int = 1, pompom: float = 0.030, tall: float = 0
     return out
 
 
-def felt_hat(model: Model, brim: float = 0.050, tall: float = 0.100, tilt: float = 9.0, low: float = 0.002, seed: int = 1) -> Garment:
+def felt_hat(model: Model, brim: float = 0.050, tall: float = 0.100, tilt: float = 9.0, low: float = -0.010, seed: int = 1) -> Garment:
     """A mountain felt hat: a narrow brim, turned up behind and dipping over the brow, and a crown pinched in front."""
     s = Skull(model, tilt=tilt)
     full, m = 72, 28  # drawn as it is built: thinning a thin brim tears its two faces
@@ -898,7 +904,7 @@ def head(model: Model, hair: float = 0.006, low: float = 1.452) -> dict[str, Gar
     used = np.unique(faces)
     remap = -np.ones(len(y), int)
     remap[used] = np.arange(len(used))
-    k = scalp(bind[used], model.person.head_scale)
+    k = scalp(bind[used] - [0, 0, _ahead(model)], model.person.head_scale)
     p = bind[used] + r.normal[used] * (hair * k)[:, None]
     w = r.weights[used]
     face = Garment(skin(p, w, FIT), [list(dict.fromkeys(q)) for q in remap[faces].tolist()], w, p, {"hair": k, "inner": inner[used]})
@@ -923,17 +929,17 @@ def head(model: Model, hair: float = 0.006, low: float = 1.452) -> dict[str, Gar
 class Dome:
     """The head (and what is on it) as distances from its middle in every direction, for hair, scarves and bonnets."""
 
-    def __init__(self, model: Model, extra: list | None = None, centre=(0, 1.655, -0.006)):
+    def __init__(self, model: Model, extra: list | None = None, centre=(0, 1.655, -0.006), ears: bool = False):
         r = model.rest
         keep = (r.group("Head") > 0.5)[r.quads].all(1)
         c = r.bind[r.quads].mean(1)
-        ears = (np.abs(c[:, 0]) > 0.0745 * model.person.head_scale) & (c[:, 1] < 1.665) & (np.abs(c[:, 2]) < 0.05)
-        points, tris = [r.bind], [triangles(r.quads[keep & ~ears])]
+        out = (np.abs(c[:, 0]) > 0.0745 * model.person.head_scale) & (c[:, 1] < 1.665) & (np.abs(c[:, 2] - _ahead(model)) < 0.05)
+        points, tris = [r.bind], [triangles(r.quads[keep if ears else keep & ~out])]  # hair lies over the ears without a dent
         for g in extra or []:
             tris.append(g.tris + sum(len(p) for p in points))
             points.append(g.bind)
         self.tree = BVHTree.FromPolygons(np.concatenate(points).tolist(), np.concatenate(tris).tolist())
-        self.centre = np.array(centre, float)
+        self.centre = np.array(centre, float) + [0, 0, _ahead(model)]
 
     def radius(self, d: np.ndarray, fallback: float = 0.085) -> np.ndarray:
         out = np.full(d.shape[:-1], fallback)
@@ -954,7 +960,8 @@ def hairdo(model: Model, length: float = 0.55, volume: float = 0.020, wave: floa
     azimuth = 2 * math.pi * np.arange(m) / m  # 0 the person's left, a quarter ahead
     ahead = np.sin(azimuth)
     # How far down it reaches: to the hairline over the brow, past the ears at the sides, to the nape behind.
-    low = np.interp(ahead, [-1.0, -0.4, 0.15, 0.45, 0.68, 0.86, 1.0], [-62 - 16 * length, -58 - 14 * length, -44 - 10 * length, -14, 5, 9, 10])
+    low = np.interp(ahead, [-1.0, -0.4, 0.15, 0.45, 0.68, 0.86, 1.0], [-62 - 16 * length, -58 - 14 * length, -44 - 10 * length, -14, 6, 11, 13])
+    low = low + 1.6 * np.sin(7 * azimuth + seed) * soft_step(0.3, 0.7, ahead)  # no ruler was used on this hairline
     rows = np.linspace(0, 1, n)
     polar = np.radians(90 + (low - 90)[None] * rows[:, None] ** 0.94)
     d = np.stack([np.cos(polar) * np.cos(azimuth), np.sin(polar), np.cos(polar) * np.sin(azimuth)], -1)
@@ -963,10 +970,11 @@ def hairdo(model: Model, length: float = 0.55, volume: float = 0.020, wave: floa
     for _ in range(3):
         r[1:-1] = (r[:-2] + 2 * r[1:-1] + r[2:]) / 4
     edge = 1 - rows[:, None]
-    full = soft_step(0.0, 0.16, edge) ** 0.7
+    rise = 0.16 + 0.40 * soft_step(0.45, 0.85, ahead)[None]  # over the brow it lifts slowly out of the skin
+    full = soft_step(0.0, 1.0, edge / rise) ** 0.7
     height = np.sin(polar)
     crown = soft_step(0.2, 0.9, height)
-    thick = volume * full * ((1 - 0.25 * crown) * under ** np.where(height > 0.25, 1.0, 0.3) + 0.35 * soft_step(0.1, -0.7, height))
+    thick = volume * full * ((1 - 0.25 * crown) * under ** np.where(height > 0.25, 1.0, 0.3) + 0.65 * soft_step(0.15, -0.6, height))
     # Waves run across the strands; the parting is a groove from the brow to the crown.
     run = polar * 6.4 + 0.55 * np.sin(2 * azimuth + seed) + 0.35 * np.sin(5 * azimuth)
     thick = thick + wave * full * np.sin(run * 1.9) * (0.35 + 0.65 * soft_step(0.75, 0.15, height)) * under
@@ -975,7 +983,7 @@ def hairdo(model: Model, length: float = 0.55, volume: float = 0.020, wave: floa
     if band:
         a = math.radians(band[0])
         off = np.abs((d * r[..., None]) @ np.array([0, math.cos(a), -math.sin(a)]) - band[1]) / (band[2] / 2)
-        thick = thick * (1 - 0.90 * (1 - soft_step(0.95, 1.55, off)))
+        thick = thick * (1 - 0.70 * (1 - soft_step(0.85, 1.60, off)))
     grid = dome.centre + d * (r + 0.0025 + thick)[..., None]
     # Turned under: the last rows roll back towards the head.
     curl = []
@@ -1012,13 +1020,13 @@ def head_band(model: Model, over: Garment | None = None, wide: float = 0.062, ti
 
 def head_scarf(model: Model, over: Garment, seed: int = 1) -> dict[str, Garment]:
     """A square of wool folded to a triangle over the hair and knotted under the chin."""
-    dome = Dome(model, [over], centre=(0, 1.640, 0.0))
+    dome = Dome(model, [over], centre=(0, 1.640, 0.0), ears=True)
     n, m = 40, 88  # from the face backwards; from the chin up over the head and down again
     t = np.linspace(-1, 1, m)
     alpha = math.pi / 2 - t * math.radians(172)  # round the face, in the plane that faces ahead
     # The opening: behind the hairline on top, before the ears at the sides, to the chin below.
     open_at = np.radians(np.interp(np.abs(t), [0, 0.30, 0.55, 0.80, 1.0], [47, 53, 66, 70, 62]))
-    close_at = np.radians(np.interp(np.abs(t), [0, 0.35, 0.60, 0.80, 1.0], [198, 172, 138, 112, 80]))
+    close_at = np.radians(np.interp(np.abs(t), [0, 0.14, 0.28, 0.42, 0.60, 0.80, 1.0], [196, 193, 185, 168, 138, 112, 80]))
     s = np.linspace(0, 1, n)[:, None]
     psi = open_at * (1 - s) + close_at * s
     d = np.stack([np.sin(psi) * np.cos(alpha), np.sin(psi) * np.sin(alpha), np.cos(psi)], -1)
@@ -1033,7 +1041,9 @@ def head_scarf(model: Model, over: Garment, seed: int = 1) -> dict[str, Garment]
     # Folds gather towards the knot and fan out over the crown and behind.
     near = np.abs(t)[None] ** 1.6
     fan = np.sin(psi * 15 + 1.7 * np.sin(3 * t + seed) + 0.8 * np.sin(psi * 5)) * near
-    r = r + 0.0045 + 0.0030 * fan * soft_step(0, 0.12, s) + 0.0016 * np.sin(psi * 9 + t * 4) * (1 - near)
+    r = r + 0.0075 + 0.0060 * fan * soft_step(0, 0.12, s) + 0.0034 * np.sin(psi * 9 + t * 4) * (1 - near)
+    r = r + 0.0035 * np.exp(-((s / 0.035) ** 2))  # the folded edge round the face
+    r = r + 0.007 * soft_step(0.80, 1.0, s) * np.exp(-((t[None] / 0.30) ** 2))  # the loose corner stands off the neck
     grid = dome.centre + d * r[..., None]
     lip = dome.centre + d[0] * (r[0] - 0.0075)[:, None]
     grid = np.concatenate([[lip], grid])
