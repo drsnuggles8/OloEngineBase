@@ -15,6 +15,7 @@
 #include "MCP/McpServerPanel.h"
 #include "MCP/McpTools.h"
 #include "MCP/McpEditorPanels.h"
+#include "MCP/McpEditorViewSnapshot.h"
 #include "MCP/McpEditorDebugDraw.h"
 #include "MCP/McpEditorActions.h"
 #include "OloEngine/Renderer/Preview/AssetPreviewRenderer.h"
@@ -553,39 +554,27 @@ namespace OloEngine
             // Tier-0 camera / viewport control (#316). Editor-only inspection
             // state; nothing here touches the project.
             mcpContext.GetCameraPose = [this]() -> MCP::McpCameraPose
-            {
-                MCP::McpCameraPose pose;
-                pose.Position = m_EditorCamera.GetPosition();
-                pose.FocalPoint = m_EditorCamera.GetFocalPoint();
-                pose.Forward = m_EditorCamera.GetForwardDirection();
-                pose.Distance = m_EditorCamera.GetDistance();
-                pose.YawRadians = m_EditorCamera.GetYaw();
-                pose.PitchRadians = m_EditorCamera.GetPitch();
-                pose.FovDegrees = m_EditorCamera.GetFOV();
-                pose.NearClip = m_EditorCamera.GetNearClip();
-                pose.FarClip = m_EditorCamera.GetFarClip();
-                pose.ViewportWidth = static_cast<u32>(m_ViewportSize.x);
-                pose.ViewportHeight = static_cast<u32>(m_ViewportSize.y);
-                return pose;
-            };
+            { return GetMcpCameraPose(); };
+            mcpContext.GetRenderedView = [this]() -> MCP::McpRenderedView
+            { return m_McpRenderedView; };
             mcpContext.SetCameraPose = [this](const glm::vec3& eye, f32 yawRadians, f32 pitchRadians, f32 fovDegrees, MCP::CameraPoseTransition transition)
             {
                 if (fovDegrees > 0.0f)
                     m_EditorCamera.SetFOV(fovDegrees);
                 m_EditorCamera.SetPose(eye, yawRadians, pitchRadians);
                 if (transition == MCP::CameraPoseTransition::Cut)
-                    Renderer3D::InvalidateTemporalHistories(TemporalHistoryInvalidationCause::CameraCut);
+                    CutCameraHistory();
             };
             mcpContext.OrbitCamera = [this](const glm::vec3& target, f32 yawRadians, f32 pitchRadians, f32 distance)
             {
                 m_EditorCamera.Focus(target, distance, yawRadians, pitchRadians);
-                Renderer3D::InvalidateTemporalHistories(TemporalHistoryInvalidationCause::CameraCut);
+                CutCameraHistory();
             };
             mcpContext.RestoreCameraPose = [this](const MCP::McpCameraPose& pose)
             {
                 m_EditorCamera.SetFOV(pose.FovDegrees);
                 m_EditorCamera.Focus(pose.FocalPoint, pose.Distance, pose.YawRadians, pose.PitchRadians);
-                Renderer3D::InvalidateTemporalHistories(TemporalHistoryInvalidationCause::CameraCut);
+                CutCameraHistory();
             };
             mcpContext.FrameEntity = [this](u64 entityUuid) -> bool
             { return FrameEditorCameraOnEntity(entityUuid); };
@@ -601,6 +590,8 @@ namespace OloEngine
                 }
                 m_McpViewportSizeOverride = { width, height };
             };
+            mcpContext.GetViewportSizeOverride = [this]() -> glm::uvec2
+            { return m_McpViewportSizeOverride; };
             // Consented, undoable project writes (#306). The write tools run
             // their mutation through the same undo stack as the editor's own edits,
             // so an agent's change is a single Ctrl-Z. Main-thread-only, like the
@@ -1015,7 +1006,7 @@ namespace OloEngine
             mcpContext.GetSceneLoadState = [this]() -> MCP::McpSceneLoadState
             {
                 const u64 rendered = m_SceneInstallPending ? 0u : m_RenderedFrames - std::min(m_RenderedFrames, m_SceneInstalledFrame);
-                return { rendered, m_GroomsAwaitingBuild };
+                return { rendered, m_GroomsAwaitingBuild, m_SceneInstallations };
             };
             mcpContext.GetEditorPanels = [this]() -> std::vector<MCP::McpEditorPanelState>
             { return GetMcpEditorPanels(); };
@@ -1790,6 +1781,35 @@ namespace OloEngine
         return liveness;
     }
 
+    MCP::McpCameraPose EditorLayer::GetMcpCameraPose() const
+    {
+        MCP::McpCameraPose pose;
+        pose.Position = m_EditorCamera.GetPosition();
+        pose.FocalPoint = m_EditorCamera.GetFocalPoint();
+        pose.Forward = m_EditorCamera.GetForwardDirection();
+        pose.Distance = m_EditorCamera.GetDistance();
+        pose.YawRadians = m_EditorCamera.GetYaw();
+        pose.PitchRadians = m_EditorCamera.GetPitch();
+        pose.FovDegrees = m_EditorCamera.GetFOV();
+        pose.NearClip = m_EditorCamera.GetNearClip();
+        pose.FarClip = m_EditorCamera.GetFarClip();
+        pose.ViewportWidth = static_cast<u32>(m_ViewportSize.x);
+        pose.ViewportHeight = static_cast<u32>(m_ViewportSize.y);
+        return pose;
+    }
+
+    void EditorLayer::CutCameraHistory()
+    {
+        Renderer3D::InvalidateTemporalHistories(TemporalHistoryInvalidationCause::CameraCut);
+        m_McpRenderedView.HistoryCut = true;
+    }
+
+    void EditorLayer::RecordMcpRenderedView(bool editorCamera)
+    {
+        if (m_McpServer)
+            MCP::NoteRenderedView(m_McpRenderedView, MCP::CurrentView(m_McpServer->Context(), editorCamera));
+    }
+
     bool EditorLayer::IsViewportCaptureUnready() const
     {
         // Unready while throttled, or within a few frames of a viewport resize:
@@ -2116,6 +2136,7 @@ namespace OloEngine
             m_ViewportSizeReassertNeeded = false;
             m_Framebuffer->Resize(fbWidth, fbHeight);
             m_LastViewportResizeFrame = m_FrameIndex; // MCP captures must wait out the resize transient
+            m_McpRenderedView.HistoryCut = true;      // also when the size came back unchanged (the reassert above)
             m_CameraController.OnResize(m_ViewportSize.x, m_ViewportSize.y);
             m_EditorCamera.SetViewportSize(m_ViewportSize.x, m_ViewportSize.y);
 
@@ -2229,6 +2250,8 @@ namespace OloEngine
                 }
 
                 m_EditorCamera.OnUpdate(ts);
+                if (!skipRender)
+                    RecordMcpRenderedView(/*editorCamera=*/true);
 
                 m_ActiveScene->SetIs3DModeEnabled(m_Is3DMode);
                 m_ActiveScene->SetGridVisible(Renderer3D::GetRendererSettings().ShowGrid);
@@ -2253,6 +2276,8 @@ namespace OloEngine
             case SceneState::Simulate:
             {
                 m_EditorCamera.OnUpdate(ts);
+                if (!skipRender)
+                    RecordMcpRenderedView(/*editorCamera=*/true);
 
                 m_ActiveScene->SetIs3DModeEnabled(m_Is3DMode);
                 m_ActiveScene->SetGridVisible(Renderer3D::GetRendererSettings().ShowGrid);
@@ -2266,6 +2291,8 @@ namespace OloEngine
             case SceneState::Play:
             {
                 m_ActiveScene->SetIs3DModeEnabled(m_Is3DMode);
+                if (!skipRender)
+                    RecordMcpRenderedView(/*editorCamera=*/false);
                 // Deterministic fixed-timestep tick (issue #452): advance gameplay
                 // in fixed dt steps from the variable frame delta, render once.
                 m_ActiveScene->OnUpdateRuntimeFixed(ts, Application::Get().GetFixedTimeStep());
@@ -4961,6 +4988,9 @@ namespace OloEngine
             // ~37° downward: a top-down-ish overview that shows the terrain's flat
             // (grass) tops rather than a grazing angle full of steep rock faces.
             m_EditorCamera.Focus(center, distance, 0.0f, 0.65f);
+            // A capture tool holding the camera must not put the last scene's view back.
+            if (m_McpServer)
+                MCP::NoteCameraRequest(m_McpServer->Context());
         }
     }
 
@@ -4971,7 +5001,7 @@ namespace OloEngine
         // not here, so the editor and the headless host can't drift apart.
         const bool framed = FrameCameraOnEntity(m_ActiveScene, entityUuid, m_EditorCamera);
         if (framed)
-            Renderer3D::InvalidateTemporalHistories(TemporalHistoryInvalidationCause::CameraCut);
+            CutCameraHistory();
         return framed;
     }
 
@@ -5391,6 +5421,7 @@ namespace OloEngine
         m_ActiveScene->OnRuntimeStop();
 
         m_ActiveScene = loaded.LoadedScene;
+        MarkSceneInstalled();
         ResetRendererForSceneSwap();
         // The incoming scene draws with its own authored settings, as it would in
         // the shipped runtime (#1563). Stop puts back the edit scene's live
@@ -5454,6 +5485,12 @@ namespace OloEngine
         m_PickingReadPending = false; // Discard stale PBO data from the old scene
 
         m_ActiveScene = m_EditorScene;
+        if (m_SceneInstallations != m_EditorSceneInstallation)
+        {
+            // Play had switched to another scene, so the authored one replaces that.
+            MarkSceneInstalled();
+            m_EditorSceneInstallation = m_SceneInstallations;
+        }
         ResetRendererForSceneSwap();
         if (m_RestoreRenderSettingsOnStop)
         {
@@ -5498,9 +5535,16 @@ namespace OloEngine
             m_EditorCamera.SetClipPlanes(target.Near, target.Far);
     }
 
-    void EditorLayer::SetEditorScene(const Ref<Scene>& scene, bool clearHistory)
+    void EditorLayer::MarkSceneInstalled()
     {
         m_SceneInstallPending = true; // a scene-load wait counts this scene's rendered frames (#1591)
+        ++m_SceneInstallations;
+    }
+
+    void EditorLayer::SetEditorScene(const Ref<Scene>& scene, bool clearHistory)
+    {
+        MarkSceneInstalled();
+        m_EditorSceneInstallation = m_SceneInstallations;
         OLO_CORE_ASSERT(scene, "EditorLayer ActiveScene cannot be null");
 
         // Reset hovered entity before changing scenes to prevent accessing stale registry
