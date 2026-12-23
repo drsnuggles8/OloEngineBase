@@ -1076,7 +1076,7 @@ jobs:
     # runner doesn't already have. `--gtest_filter` isolates the one test
     # this flag drives so the rest of the suite (already run above) doesn't
     # execute a second time.
-    - name: Bake shader pack (issue #908)
+    - name: 'Bake shader pack (issue #908)'
       if: github.event_name != 'push'
       shell: pwsh
       working-directory: ${{github.workspace}}
