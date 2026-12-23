@@ -291,7 +291,8 @@ namespace OloEngine::Tests
             {
                 const f32 pixelsPerMetre = static_cast<f32>(kHeight) / (2.0f * distance * std::tan(glm::radians(kStrategyFovDegrees * 0.5f)));
                 const f32 extent = std::max({ hi.x - lo.x, hi.y - lo.y, hi.z - lo.z }) * pixelsPerMetre;
-                return extent < 8.0f ? sizet{ 0 } : static_cast<sizet>(std::max(1.0f, 0.005f * extent * extent));
+                // Ground cover is modelled one unit tall and drawn at a hand's height, close to the camera.
+                return extent < 8.0f || part.Kind == "GroundCover" ? sizet{ 0 } : static_cast<sizet>(std::max(1.0f, 0.005f * extent * extent));
             };
             poses.push_back({ "Station50m", 50.0f, kStrategyPitchDegrees, 20.0f, strategyPixels(50.0f) });
             poses.push_back({ "Slope250m", 250.0f, kStrategyPitchDegrees, 20.0f, strategyPixels(250.0f) });
