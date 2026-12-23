@@ -16621,7 +16621,8 @@ namespace OloEngine
                                         Renderer3D::AddTerrainShadowCaster(
                                             handle, chunkMgr.GetShadowTileIndexCount(), 3, tileModel, heightmapID, tileUBO,
                                             { (casterInstanceKey * 1099511628211ull) ^ partKey, tileBounds.Transform(tileModel),
-                                              shadowRevision }, ledgeSplat0, ledgeSplat1);
+                                              shadowRevision },
+                                            ledgeSplat0, ledgeSplat1);
                                         castFromTileMesh = true;
                                     }
                                 }
