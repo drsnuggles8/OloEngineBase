@@ -4402,8 +4402,9 @@ def gpu_grant_current(base: str, fdir: Path, slug: str, claim: str | None, grant
         with ledger_lock(fdir):  # an older fleet.py's timing claim: its round starts now, with all its minutes
             ledger = load_ledger(fdir)
             h = next((h for h in holders(ledger.get("gpu") or {}) if grant_of(h) == grant), None)
-            if h and h["kind"] == "timing" and not is_clocked(h) and not h.get("acked_at") and not is_reserved(h):
-                notes = restart_wait(ledger["gpu"], h, now, launching=True)
+            if h and h["kind"] == "timing" and not is_clocked(h) and not is_reserved(h):
+                # The time now, not from before gpu_claim_view() looked at the build lock.
+                notes = restart_wait(ledger["gpu"], h, local_now(), launching=True)
                 for line in notes:
                     print(line, flush=True)
                 current = not notes

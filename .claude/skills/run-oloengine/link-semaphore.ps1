@@ -136,8 +136,8 @@ if ($slots -gt 63) {
 # a quarter second. build-lock.ps1 freezes a whole build while a GPU timing run measures (#2158), and a
 # wait whose time runs out meanwhile would let every frozen waiter link at once on resume. A slice the
 # process was frozen in comes back late and does not count at all, or a freeze in the last one would end
-# the wait. Windows does not tell a process that it was suspended, so a freeze shorter than a slice can
-# cost up to that slice.
+# the wait. Windows does not tell a process that it was suspended, so a freeze of under half a second
+# looks like a late slice and can cost up to that slice.
 # Returns the index, or WaitTimeout; an AbandonedMutexException passes through to the caller.
 function Wait-Permit([System.Threading.WaitHandle[]] $Handles) {
     $waited = 0

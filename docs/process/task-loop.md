@@ -601,7 +601,8 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
 - **A timing claim that cannot start leaves the box usable** (#2158). While a build that cannot be
   frozen runs, it stays queued (`gpu status`: `due since HH:MM behind a build that cannot be frozen`),
   so correctness claims and builds go on. After 15 min it takes the box: the lock then starts no
-  further build of that kind, and the wait ends with the ones already running. If its minutes no longer
+  further build of that kind in another worktree, so the wait ends with the ones already running. Start
+  none in your own. If its minutes no longer
   fit the window by then, it goes back to the queue for the next one.
 - **A claim made from a worktree older than #2158** has no `gpu start`. It keeps the old rules: builds
   are held off from its grant, running ones are waited for, not frozen, and the dispatcher counts its

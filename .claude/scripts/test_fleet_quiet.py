@@ -624,8 +624,22 @@ class DispatcherPassTest(unittest.TestCase):
         window = {"opened_at": "2026-12-14T11:00:00+01:00", "open_until": "2026-12-14T15:00:00+01:00", "reason": "owner"}
         gpu, _ = self.run_pass({"holder": dict(holder), "queue": [], "window": window}, [], now="2026-12-14T12:02:00+01:00")
         self.assertEqual((gpu["holder"]["since"][11:16], len(self.launched)), ("12:02", 1))
-        gpu, _ = self.run_pass({"holder": dict(holder), "queue": []}, [], now="2026-12-14T12:02:00+01:00")
-        self.assertEqual((gpu["holder"], gpu["queue"][0]["slug"], len(self.launched)), (None, "x", 1))
+        for acked in ({}, {"acked_at": "2026-12-14T12:01:00+01:00"}):  # by a mere `gpu status` from its worktree
+            gpu, _ = self.run_pass({"holder": {**holder, **acked}, "queue": []}, [], now="2026-12-14T12:02:00+01:00")
+            self.assertEqual((gpu["holder"], gpu["queue"][0]["slug"], len(self.launched)), (None, "x", 1))
+
+    def test_the_launch_check_reads_the_clock_after_the_build_lock(self):
+        # Asking the lock takes seconds, and the window can close in them.
+        clock = [datetime.fromisoformat("2026-12-14T07:59:59+01:00")]
+
+        def look(base):
+            clock[0] += timedelta(seconds=2)
+            return [], None, slug_at
+        holder = {**self.LEGACY, "since": "2026-12-14T07:30:00+01:00"}
+        fleet.save(self.root / "ledger.json", {"gpu": {"holder": holder, "queue": []}})
+        with mock.patch.object(fleet, "local_now", lambda: clock[0]), mock.patch.object(fleet, "live_slots", look):
+            self.assertFalse(fleet.gpu_grant_current("base", self.root, "x", "x", "g1", "timing"))
+        self.assertIsNone(fleet.load(self.root / "ledger.json", {})["gpu"]["holder"])
 
 
 class WatcherWakeTest(unittest.TestCase):
