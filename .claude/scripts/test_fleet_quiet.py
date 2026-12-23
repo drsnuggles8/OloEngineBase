@@ -262,6 +262,45 @@ class BatchTest(unittest.TestCase):
         fleet.gpu_release(gpu, "a", at(7, 30), usable=lambda e: False)
         self.assertEqual((gpu["quiet"]["until"], gpu["quiet"]["for"]), (at(7, 35).isoformat(), "tree"))
 
+    def test_the_gap_follows_the_run_that_is_next_now(self):
+        # b (10 min) is first in the queue; c (50 min) must start by 07:10 and belongs to another worktree.
+        def handed_over(usable) -> dict:
+            gpu = fleet.empty_gpu()
+            claim(gpu, "a", 20, at(6, 50))
+            claim(gpu, "b", 10, at(6, 50))
+            claim(gpu, "c", 50, at(6, 50), for_slug="tree")
+            start(gpu, "a", at(6, 50))
+            fleet.gpu_release(gpu, "a", at(7, 5), usable=usable)
+            return gpu
+        c_next = {"slug": "c", "for": "tree", "grant": None, "handover": True, "until": at(7, 10).isoformat()}
+
+        gpu = handed_over(lambda e: e["slug"] == "c")  # b has no session: c takes the box
+        self.assertEqual((gpu["holder"]["slug"], gpu["quiet"]), ("c", c_next))
+        fleet.drop_quiet(gpu, "c", gpu["holder"]["grant_id"])  # `gpu start c` met a build that cannot be frozen
+        self.assertNotIn("quiet", gpu, "the other builds go on")
+
+        gpu = handed_over(lambda e: False)
+        self.assertEqual((gpu["quiet"]["slug"], gpu["quiet"]["until"]), ("b", at(7, 15).isoformat()))
+        fleet.gpu_release(gpu, "b", at(7, 6), usable=lambda e: False)
+        self.assertEqual(gpu["quiet"], c_next, "b withdrew")
+
+        gpu = handed_over(lambda e: False)
+        fleet.promote(gpu, at(7, 6), lambda e: False, clear=lambda e: e["slug"] != "b")  # b's worktree builds since
+        self.assertEqual(gpu["quiet"], c_next)
+
+    def test_a_gap_that_moves_to_another_run_is_not_renewed(self):
+        gpu = fleet.empty_gpu()
+        for slug in "abcd":
+            claim(gpu, slug, 20, NIGHT, for_slug="tree" if slug == "b" else None)
+        start(gpu, "a", NIGHT)
+        fleet.gpu_release(gpu, "a", at(1, 15), usable=lambda e: False)
+        for minute, gone, then in ((18, "b", "c"), (24, "c", "d")):
+            fleet.gpu_release(gpu, gone, at(1, minute), usable=lambda e: False)
+            self.assertEqual((gpu["quiet"]["slug"], gpu["quiet"]["until"]), (then, at(1, 25).isoformat()))
+            self.assertNotIn("for", gpu["quiet"])
+        fleet.promote(gpu, at(1, 25), lambda e: False)
+        self.assertNotIn("quiet", gpu)
+
     def test_a_run_that_never_started_hands_nothing_over(self):
         gpu = fleet.empty_gpu()
         h = claim(gpu, "a", 20, NIGHT)

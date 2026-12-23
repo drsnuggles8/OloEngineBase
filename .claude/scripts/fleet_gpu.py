@@ -327,15 +327,15 @@ def settle_quiet(gpu: dict, now: datetime, clear=None) -> None:
     Whatever takes a claim away must end here: the builds obey what is saved, and with no further
     fleet command nothing else lets them go on before `until`. `clear`: see _next_run().
 
-    A run that ended hands its quiet to the next due timing claim, once, for HANDOVER_MINUTES: the
-    builds stay frozen in between instead of running for a minute and freezing again. With none due,
-    the entry goes and the builds go on."""
+    A run that ended hands its quiet to the next due timing claim, for HANDOVER_MINUTES after its end
+    whoever that is by then: the builds stay frozen in between instead of running for a minute and
+    freezing again. With none due, the entry goes and the builds go on."""
     quiet = gpu.get("quiet")
     if not quiet:
         return
     if quiet.get("handover"):
-        if now >= parse_time(quiet["until"]) or _next_run(gpu, now, clear) is None:
-            gpu.pop("quiet")
+        end = parse_time(quiet["until"])
+        _hand_over(gpu, _next_run(gpu, now, clear) if now < end else None, now, end)
         return
     claim = _holder_of_grant(gpu, quiet.get("grant"))
     if claim is not None and is_clocked(claim):
@@ -350,13 +350,21 @@ def settle_quiet(gpu: dict, now: datetime, clear=None) -> None:
             claim.pop("start_asked_at", None)
             gpu.pop("quiet")
             return
-    nxt = _next_run(gpu, now, clear) if quiet.get("started") else None
+    _hand_over(gpu, _next_run(gpu, now, clear) if quiet.get("started") else None, now,
+               now + timedelta(minutes=HANDOVER_MINUTES))
+
+
+def _hand_over(gpu: dict, nxt: dict | None, now: datetime, until: datetime) -> None:
+    """The builds stand still for `nxt` from now, and go on with None. To `until` at most, and not past
+    the last moment that run could still start in the window. Written anew at every look, because the
+    next run can change (it withdraws, its worktree builds, or the box goes to the one behind it), and
+    the lock and `gpu start` go by the slug and owner named here. A change never moves the end later,
+    or runs that withdraw one after another would keep the builds frozen."""
     if nxt is None:
         gpu.pop("quiet")
         return
-    # Not past the last moment that run could still start in the window.
-    end = timing_window_end(now, active_window(gpu, now))
-    until = min(now + timedelta(minutes=HANDOVER_MINUTES), (end or now) - timedelta(minutes=max_minutes(nxt)))
+    window_end = timing_window_end(now, active_window(gpu, now))
+    until = min(until, (window_end or now) - timedelta(minutes=max_minutes(nxt)))
     gpu["quiet"] = {"slug": nxt["slug"], **({"for": nxt["for"]} if nxt.get("for") else {}), "grant": None,
                     "handover": True, "until": until.isoformat()}
 
