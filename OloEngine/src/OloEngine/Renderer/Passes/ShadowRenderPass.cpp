@@ -1782,7 +1782,10 @@ namespace OloEngine
                     const ShadowTerrainCaster& caster = m_TerrainCasters[static_cast<i64>(casterIndex)];
                     if (!drawsCaster(m_TerrainCasterStatic, casterIndex))
                         continue;
-                    if (cullFrustum && ShouldCull(caster.WorldBounds, *cullFrustum))
+                    // The virtual shadow map's own depth stage presses nothing.
+                    const bool cascade = type == ShadowPassType::CSM && familyVsm == nullptr;
+                    if (cullFrustum && (cascade ? ShouldCullCascadeTerrain(caster.WorldBounds, *cullFrustum)
+                                                : ShouldCull(caster.WorldBounds, *cullFrustum)))
                         continue;
 
                     const bool sameState =
@@ -2751,6 +2754,13 @@ namespace OloEngine
         return !frustum.IsBoxVisible(worldBounds.Min, worldBounds.Max);
     }
 
+    bool ShadowRenderPass::ShouldCullCascadeTerrain(const BoundingBox& worldBounds, const Frustum& frustum)
+    {
+        if (worldBounds.Min.x >= std::numeric_limits<f32>::max())
+            return false; // No bounds provided — always include
+        return !frustum.IsBoxVisibleFromAnyDistance(worldBounds.Min, worldBounds.Max);
+    }
+
     // Shadow caster submission methods
     void ShadowRenderPass::AddMeshCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
                                          RHI::ResourceHandle shadowVaoID, const BoundingBox& worldBounds, bool twoSided,
@@ -3148,6 +3158,7 @@ namespace OloEngine
         const CascadeCacheSettings& settings = m_ShadowMap->GetSettings().CascadeCache;
         const u32 staticAfter = settings.StaticAfterFrames;
         m_CsmInvalidations.Reset();
+        m_CsmTerrainInvalidations.Reset();
         m_CsmInvalidateAll = false;
         const auto invalidate = [this](const BoundingBox& bounds)
         {
@@ -3156,6 +3167,13 @@ namespace OloEngine
                 m_CsmInvalidateAll = true;
             else
                 m_CsmInvalidations.Add(bounds);
+        };
+        const auto invalidateTerrain = [this, &invalidate](const BoundingBox& bounds)
+        {
+            if (bounds.Min.x >= std::numeric_limits<f32>::max())
+                invalidate(bounds);
+            else
+                m_CsmTerrainInvalidations.Add(bounds);
         };
         const auto unbounded = [](const BoundingBox& bounds)
         { return bounds.Min.x >= std::numeric_limits<f32>::max(); };
@@ -3218,7 +3236,7 @@ namespace OloEngine
                 caster.patchVertexCount, false, glm::mat4(1.0f));
             footprints.Add({ FamilyCasterKey(caster), caster.WorldBounds, caster.transform, revision, false });
         }
-        m_CsmFamilyCaches[0].Update({ footprints.GetData(), static_cast<sizet>(footprints.Num()) }, invalidate);
+        m_CsmFamilyCaches[0].Update({ footprints.GetData(), static_cast<sizet>(footprints.Num()) }, invalidateTerrain);
         footprints.Reset();
         m_VoxelCasterStatic.SetNum(m_VoxelCasters.Num(), EAllowShrinking::No);
         for (i64 i = 0; i < m_VoxelCasters.Num(); ++i)
@@ -3342,7 +3360,7 @@ namespace OloEngine
         BoundingBox box = NoBounds;
         bool any = false;
         bool whole = false;
-        const auto add = [&](const BoundingBox& bounds)
+        const auto add = [&](const BoundingBox& bounds, const bool terrain = false)
         {
             if (bounds.Min.x >= std::numeric_limits<f32>::max())
             {
@@ -3350,7 +3368,7 @@ namespace OloEngine
                 whole = true;
                 return;
             }
-            if (ShouldCull(bounds, view.CullFrustum))
+            if (terrain ? ShouldCullCascadeTerrain(bounds, view.CullFrustum) : ShouldCull(bounds, view.CullFrustum))
                 return;
             box = any && box.Min.x < std::numeric_limits<f32>::max() ? box.Union(bounds) : bounds;
             any = true;
@@ -3371,7 +3389,7 @@ namespace OloEngine
         for (i64 i = 0; i < m_TerrainCasters.Num(); ++i)
         {
             if (m_TerrainCasterStatic[i] == 0u)
-                add(m_TerrainCasters[i].WorldBounds);
+                add(m_TerrainCasters[i].WorldBounds, true);
         }
         for (i64 i = 0; i < m_VoxelCasters.Num(); ++i)
         {
@@ -3456,7 +3474,9 @@ namespace OloEngine
                 if (m_CsmInvalidateAll)
                     return true;
                 return std::ranges::any_of(m_CsmInvalidations, [&](const BoundingBox& box)
-                                           { return !ShouldCull(box, view.CullFrustum); });
+                                           { return !ShouldCull(box, view.CullFrustum); }) ||
+                       std::ranges::any_of(m_CsmTerrainInvalidations, [&](const BoundingBox& box)
+                                           { return !ShouldCullCascadeTerrain(box, view.CullFrustum); });
             };
             const char* reason = nullptr;
             if (!cascade.Valid)
@@ -3737,6 +3757,7 @@ namespace OloEngine
         for (ShadowFamilyCache& cache : m_CsmFamilyCaches)
             cache.Clear();
         m_CsmInvalidations.Reset();
+        m_CsmTerrainInvalidations.Reset();
         m_CsmInvalidateAll = false;
         m_CascadeLossWarned = 0;
     }
