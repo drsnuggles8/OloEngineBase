@@ -54,6 +54,22 @@ The save records the module's name and save version twice:
 - **in the file header,** with a hash of the content the world is pinned to: so the load list marks an incompatible save, with the reason, without reading its payload, and a save about to overwrite such a file keeps a copy;
 - **at the head of the payload:** with the state digest of the world as saved ([deterministic core](deterministic-core.md#the-state-digest)).
 
+## Which file a save goes to
+
+Implemented by [#2163](https://github.com/drsnuggles8/OloEngineBase/issues/2163) (`ResortSaves.h`), without a change to the save format.
+
+- **Every new game gets a resort ID** (`sandbox-4`, `lab-5`), numbered after every resort in the `Saves` folder, when it saves for the first time. A marker file in `Saves/Reserved` reserves it then, so two games running from one folder never start the same resort. A save that fails gives the number back. When no marker can be made, nothing is saved and the player is told: another game could have the same number. The ID is in the file names, and **Continue** and **Load** keep it.
+- **F5 makes a quick save.** It rotates over the three files of its own resort, `quicksave_<id>_0` to `_2`: an empty one first, then the oldest, never the newest. Another resort's saves are never replaced.
+- **Save in the pause menu makes a named save**, `save_<id>_<n>`. Their number is not limited. The name is text in the save's metadata and never a file name. A name the resort already uses replaces that save only after the player says yes, and only while the file is still the save the question showed; nothing else overwrites or deletes a named save.
+- **A save from before the IDs** (`quicksave_0`) is listed under *Earlier saves* and loads as before. The game continued from it gets a new ID, so the old file is not replaced.
+- **The Load page** groups the saves by resort, the resort saved last first. Each row shows the kind or the name, the local date and time, and for a quick save the simulated date and the number of lifts. The time shown is when the save was made: after the computer's clock was set back, the stamp in a quick save, which keeps them in order, is later than that, and the file's own time is shown. **Delete** asks first, and deletes nothing when the file is no longer the save that was shown. A save is recognised by its file time and the checksum in its header together.
+- **Every save shows its result on screen**: *Saved ...*, or *Not saved* with the reason. Quitting or closing the window waits for a save being written, also one asked for the moment before and also while minimized. A save that still needs an answer, such as a name already used, keeps the game open until the question was on screen for 30 frames. If a save failed, the game stays open with the reason on screen, and closes when asked again after the reason was on screen for two seconds. Time under the open feedback form does not count.
+
+Known limits:
+- Two games that both continue the same resort share its three quick saves: each F5 replaces the oldest, whichever game made it.
+- With two games running from one folder, the other game can replace a save in the moment between the check that a deleted, loaded or replaced save is still the listed one and the deletion, load or replacement.
+- Two saves written within the resolution of the file system's times (2 seconds on FAT and exFAT) under different resorts can be listed in either order. Within one resort the quick saves' own times always increase.
+
 ## Loading
 
 1. **Another module, another KESTREL save version or another engine save format is refused** before anything is restored. The world in play is left exactly as it was.
@@ -67,4 +83,5 @@ The save records the module's name and save version twice:
 - `KestrelSaveResume.AMidRunSaveFileReloadsAndRunsOnToTheUnsavedRunsDigests`: the run is saved mid-way to a file, loaded into a fresh world and run on. It reaches the unsaved run's digest at every checkpoint of a trace recorded from the instant of the save ([command traces](deterministic-core.md#command-traces-and-the-foundation-invariance-suite)).
 - `KestrelSaveResume.ASaveOfAnotherSaveVersionIsRefusedBackedUpAndLeavesTheWorldAlone`: covers the refusal, the unchanged digest, the byte-identical single backup and the message.
 - `KestrelSaveResume.EveryBlockVersionChangeBumpsTheKestrelSaveVersion`: the pinned block table.
+- `QuickSaveSlot.*` (engine), `KestrelResortSaves.*` and `KestrelNamedSave.*`: the slot rule across a restart, resort IDs, and the pause menu's named saves with the replace question, odd names and a folder that cannot be written.
 - Each system's own save test, and every replay test that starts from a save: they now pass the version and digest checks on load.

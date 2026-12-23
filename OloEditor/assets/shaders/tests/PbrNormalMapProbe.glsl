@@ -6,8 +6,9 @@
 // space normal of (0, 0, 1) after *2-1 decoding — the returned world-space
 // normal must equal the input geometric normal N exactly.
 //
-// This catches sign flips in the TBN construction, swapped T/B, missing
-// normalisation, and wrong-handedness bugs.
+// This catches a missing or NaN normalisation. It cannot see a flipped or swapped T/B: a flat texel has no
+// lean to turn. PbrNormalMapAxesProbe.glsl checks those. (Before #1748 this comment claimed otherwise, and
+// both backends shaded every relief the wrong way round.)
 //
 // Setup:
 //   * worldPos = (uv.x, uv.y, 0) so dFdx(worldPos) = (1/width, 0, 0) and
@@ -18,7 +19,7 @@
 //
 // Expected output (pre-encoded back to [0,1] for RGBA8 readback):
 //     encoded = N * 0.5 + 0.5 = (0.5, 0.5, 1.0)
-// Any TBN bug (sign flip, swap) shifts the output away from (0.5, 0.5, 1.0).
+// A NaN or an unnormalised result shifts the output away from (0.5, 0.5, 1.0).
 // =============================================================================
 
 #type vertex
