@@ -10,7 +10,7 @@
 
 #ifdef _WIN32
 
-#include "OloEngine/Core/Assert.h"
+#include "OloEngine/Core/Log.h"
 #include "TestProcessLaunch.h"
 
 #include <gtest/gtest.h>
@@ -77,10 +77,12 @@ namespace
         if (probe == "error")
             (void)_CrtDbgReport(_CRT_ERROR, nullptr, 0, nullptr, "the crash probe's error");
 #endif
-#ifdef OLO_ENABLE_ASSERTS
         if (probe == "engine-assert")
-            OLO_CORE_ASSERT(false, "the crash probe's engine assert");
-#endif
+        {
+            // OLO_CORE_ASSERT spelled out: this target compiles the macro away.
+            OloEngine::Log::PrintAssertMessage(OloEngine::Log::Type::Core, "Assertion Failed", "the crash probe's engine assert");
+            __debugbreak();
+        }
         if (probe == "throw")
             std::thread([]
                         { throw std::runtime_error("the crash probe's exception"); })
@@ -346,12 +348,8 @@ TEST(CrashDialogGuard, AFailedCrtAssertOpensNoWindowAndFailsTheRun)
 
 TEST(CrashDialogGuard, AFailedEngineAssertOpensNoWindow)
 {
-#ifdef OLO_ENABLE_ASSERTS
     ExpectSilentFailure("engine-assert", EXCEPTION_BREAKPOINT);
     ExpectSilentFailure("static-engine-assert", EXCEPTION_BREAKPOINT);
-#else
-    GTEST_SKIP() << "the engine's asserts exist only in a Debug build";
-#endif
 }
 
 TEST(CrashDialogGuard, AnExceptionInAWorkerThreadOpensNoWindow)
