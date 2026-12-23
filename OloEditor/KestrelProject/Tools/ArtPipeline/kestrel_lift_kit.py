@@ -54,9 +54,53 @@ TOWER_FOUNDATION = 1.3
 STATION_FOUNDATION = 2.1
 
 
+def cast(b: Builder, center, size, bevel: float = 0.03, material: str = CONCRETE):
+    """A cast block, cut into pieces no larger than the concrete strip on the sheet is wide (0.25 m): stretched over a whole block that strip smears
+    into streaks. The upper courses show, what is under the ground is one piece. Its upper edges and corners are chamfered, its foot is open."""
+    from kestrel_art import from_blender
+
+    (cx, cy, cz), (w, h, d) = center, size
+    y1, y0, hx, hz, e = cy + h / 2, cy - h / 2, w / 2, d / 2, min(bevel, w / 4, d / 4, h / 3)
+    step = 0.24
+
+    def face(points, out):
+        f = b.poly(points, material)
+        f.normal_update()
+        if from_blender(f.normal).dot(b.direction(out)) < 0:
+            f.normal_flip()
+
+    # The top, in strips along its longer side, with the chamfer round it.
+    ix, iz = hx - e, hz - e
+    along_x = w >= d
+    n = max(1, math.ceil(2 * (iz if along_x else ix) / step))
+    for i in range(n):
+        p, q = -1 + 2 * i / n, -1 + 2 * (i + 1) / n
+        ring = [(-ix, p * iz), (ix, p * iz), (ix, q * iz), (-ix, q * iz)] if along_x else [(p * ix, -iz), (q * ix, -iz), (q * ix, iz), (p * ix, iz)]
+        face([(cx + px, y1, cz + pz) for px, pz in ring], (0, 1, 0))
+    rows = [y1 - e]
+    while rows[-1] - y0 > step and len(rows) < 5:
+        rows.append(rows[-1] - step)
+    if rows[-1] - y0 > 0.02:
+        rows.append(y0)
+    plan = [(-ix, -hz), (ix, -hz), (hx, -iz), (hx, iz), (ix, hz), (-ix, hz), (-hx, iz), (-hx, -iz)]
+    top = [(-ix, -iz), (ix, -iz), (ix, -iz), (ix, iz), (ix, iz), (-ix, iz), (-ix, iz), (-ix, -iz)]
+    for i in range(8):
+        j = (i + 1) % 8
+        (ax, az), (bx, bz) = plan[i], plan[j]
+        out = ((ax + bx) / 2 / hx, 0.0, (az + bz) / 2 / hz)
+        ring = [(cx + ax, y1 - e, cz + az), (cx + bx, y1 - e, cz + bz), (cx + top[j][0], y1, cz + top[j][1]), (cx + top[i][0], y1, cz + top[i][1])]
+        face(ring if math.dist(ring[2], ring[3]) > 1e-6 else ring[:3], (out[0], 1.0, out[2]))
+        cuts = max(1, math.ceil(math.dist(plan[i], plan[j]) / 1.9))  # the strip repeats every two metres
+        for hi, lo in zip(rows, rows[1:]):
+            for c in range(cuts):
+                s, u = c / cuts, (c + 1) / cuts
+                p, q = (ax + (bx - ax) * s, az + (bz - az) * s), (ax + (bx - ax) * u, az + (bz - az) * u)
+                face([(cx + p[0], hi, cz + p[1]), (cx + q[0], hi, cz + q[1]), (cx + q[0], lo, cz + q[1]), (cx + p[0], lo, cz + p[1])], out)
+
+
 def footing(b: Builder, x: float, z: float, size: float, top: float, depth: float = TOWER_FOUNDATION):
     """A cast pad: chamfered above ground, reaching deep enough for the slopes a tower may stand on."""
-    b.box((x, (top - depth) / 2, z), (size, top + depth, size), CONCRETE, bevel=0.035)
+    cast(b, (x, (top - depth) / 2, z), (size, top + depth, size), 0.035)
 
 
 def lattice_mast(b: Builder, half: float, foot: float, top: float, panels: int, leg: float = 0.085, brace: float = 0.05, material: str = GREEN):
@@ -183,20 +227,55 @@ def tower_plates(b: Builder, y: float, z: float):
             b.picture(-w / 2, y0, w, h, 0.0, 0.006, f"TrimLift:{name}", ZINC, margin=0.005, chamfer=0.001)
 
 
+def _loft(b: Builder, rings, material: str):
+    """A closed skin over rings of points, all with the same count: what is cast tapers and bulges as no tube or beam does."""
+    from kestrel_art import to_blender
+
+    verts = [[b.bm.verts.new(to_blender(b.world(p))) for p in ring] for ring in rings]
+    n = len(verts[0])
+    faces = [b.bm.faces.new([m[k], m[(k + 1) % n], o[(k + 1) % n], o[k]]) for m, o in zip(verts, verts[1:]) for k in range(n)]
+    b._paint(faces, material, True)
+    b._wrap(faces, verts, [math.dist(rings[0][0], ring[0]) for ring in rings], material, max(math.dist(p, rings[0][0]) for p in rings[0]) / 2)
+    import bmesh
+
+    ends = [b.bm.faces.new(list(reversed(verts[0]))), b.bm.faces.new(verts[-1])]
+    b._paint(ends, material)
+    bmesh.ops.recalc_face_normals(b.bm, faces=faces + ends)
+
+
 def bullwheel(b: Builder, height: float, radius: float, spokes: int = 8, material: str = GREY):
-    """The cast bullwheel: a lined groove the rope lies in, ribbed spokes, and its hub on a standing shaft."""
-    r = radius
-    b.lathe((0, height, 0), (0, 1, 0), [(r + 0.045, -0.060), (r + 0.045, -0.044), (r - 0.012, -0.018), (r - 0.012, 0.018), (r + 0.045, 0.044), (r + 0.045, 0.060), (r - 0.085, 0.055), (r - 0.085, -0.055), (r + 0.045, -0.060)],
-            [material, STEEL, RUBBER, STEEL, material, material, material, material], segments=40)
+    """The cast bullwheel: a deep groove lined with rubber in which the rope lies, tapering ribbed arms, a hub bolted to the shaft's flange.
+
+    `radius` is where the middle of the rope runs. What turns stays within 0.21 m of the wheel's plane."""
+    r, y = radius, height
+    b.lathe((0, y, 0), (0, 1, 0), [(r - 0.082, -0.058), (r + 0.030, -0.060), (r + 0.045, -0.052), (r + 0.046, -0.042), (r + 0.010, -0.0185), (r - 0.0128, -0.012), (r - 0.0128, 0.012), (r + 0.010, 0.0185), (r + 0.046, 0.042), (r + 0.045, 0.052), (r + 0.030, 0.060), (r - 0.082, 0.058), (r - 0.092, 0.046), (r - 0.070, 0.026), (r - 0.070, -0.026), (r - 0.092, -0.046), (r - 0.082, -0.058)],
+            [material, material, material, material, RUBBER, RUBBER, RUBBER, material, material, material, material, material, material, material, material, material], segments=72)
+    hub = 0.150
     for k in range(spokes):
-        a = math.tau * k / spokes
+        a = math.tau * (k + 0.5) / spokes
         c, s = math.cos(a), math.sin(a)
-        b.beam((c * 0.14, height, s * 0.14), (c * (r - 0.07), height, s * (r - 0.07)), 0.035, 0.105, material, bevel=0.006)
-        b.beam((c * 0.14, height - 0.03, s * 0.14), (c * (r - 0.07), height - 0.01, s * (r - 0.07)), 0.085, 0.022, material)
-    b.lathe((0, height, 0), (0, 1, 0), [(0.0, 0.215), (0.07, 0.215), (0.085, 0.20), (0.095, 0.10), (0.19, 0.075), (0.20, 0.0), (0.19, -0.075), (0.12, -0.10), (0.12, -0.26), (0.0, -0.26)], material, segments=20)
+        rows = [(hub - 0.02, 0.080, 0.040), (hub + 0.07, 0.062, 0.034), (r * 0.42, 0.052, 0.028), (r * 0.72, 0.044, 0.024), (r - 0.19, 0.043, 0.023), (r - 0.115, 0.055, 0.028), (r - 0.066, 0.085, 0.040)]
+        rings = []
+        for d, w, h in rows:
+            ring = []
+            for q in range(12):
+                g = math.tau * q / 12
+                across, up = w * math.copysign(abs(math.cos(g)) ** 0.8, math.cos(g)), h * math.copysign(abs(math.sin(g)) ** 0.8, math.sin(g))
+                ring.append((c * d - s * across, y + up, s * d + c * across))
+            rings.append(ring)
+        _loft(b, rings, material)
+        for side in (-1, 1):  # the rib along each arm
+            at = lambda d, up: (c * d - s * 0.008, y + side * up, s * d + c * 0.008)  # noqa: E731
+            b.plate([at(hub + 0.01, 0.026), at(r - 0.075, 0.018), at(r - 0.075, 0.054), at(r - 0.27, 0.046), at(hub + 0.14, 0.070), at(hub + 0.01, 0.112)], (-s, 0, c), 0.016, material, bevel=0.003)
+    b.lathe((0, y, 0), (0, 1, 0), [(0.0, -0.205), (0.105, -0.205), (0.118, -0.190), (0.122, -0.140), (hub, -0.120), (hub + 0.006, -0.105), (hub - 0.004, -0.050), (hub - 0.004, 0.050), (hub + 0.006, 0.096), (hub, 0.110), (0.116, 0.114), (0.113, 0.104), (0.0, 0.104)], material, segments=40)
     for k in range(8):
-        a = math.tau * (k + 0.5) / 8
-        b.tube((math.cos(a) * 0.150, height + 0.07, math.sin(a) * 0.150), (math.cos(a) * 0.150, height + 0.115, math.sin(a) * 0.150), 0.015, ZINC, sides=6)
+        a = math.tau * (k + 0.25) / 8
+        px, pz = math.cos(a) * 0.131, math.sin(a) * 0.131
+        b.tube((px, y + 0.108, pz), (px, y + 0.116, pz), 0.021, ZINC, sides=12)
+        b.tube((px, y + 0.116, pz), (px, y + 0.133, pz), 0.0145, ZINC, sides=6)
+        b.tube((px, y + 0.133, pz), (px, y + 0.142, pz), 0.0085, ZINC, sides=8)
+    b.lathe((0, y + 0.100, 0), (0, 1, 0), [(0.088, 0.0), (0.088, 0.060), (0.080, 0.080), (0.045, 0.094), (0.0, 0.096)], material, segments=28)  # the cap over the shaft's end
+    b.tube((0.030, y + 0.190, 0), (0.030, y + 0.206, 0), 0.008, ZINC, sides=8)
 
 
 def chair(b: Builder):
@@ -247,30 +326,42 @@ def chair(b: Builder):
 
 
 def railing(b: Builder, points, height: float = 1.0, material: str = GREEN):
-    """A two-rail tube fence through `points` (each on its own ground height)."""
+    """A two-rail tube fence through `points` (each on its own ground height): cast tees where tubes meet, its hand rail bent round the corners."""
     top = [(x, y + height, z) for x, y, z in points]
-    b.pipe(top, 0.021, material, sides=7, bend=0.0)
+    b.pipe(top, 0.0215, material, sides=10, bend=0.06, steps=3)
     for (xa, ya, za), (xb, yb, zb) in zip(points, points[1:]):
-        b.tube((xa, ya + height * 0.52, za), (xb, yb + height * 0.52, zb), 0.014, material, sides=6, caps=False)
-    for x, y, z in points:
-        b.tube((x, y, z), (x, y + height, z), 0.021, material, sides=7)
-        b.box((x, y + 0.006, z), (0.12, 0.012, 0.12), material)
+        b.tube((xa, ya + height * 0.52, za), (xb, yb + height * 0.52, zb), 0.0150, material, sides=8, caps=False)
+    for k, (x, y, z) in enumerate(points):
+        end = k in (0, len(points) - 1)
+        b.tube((x, y, z), (x, y + height - (0.0 if end else 0.004), z), 0.0205, material, sides=10)
+        b.lathe((x, y, z), (0, 1, 0), [(0.0, 0.0), (0.066, 0.0), (0.066, 0.010), (0.034, 0.016), (0.030, 0.052), (0.021, 0.056)], material, segments=12)
+        b.lathe((x, y + height * 0.52, z), (0, 1, 0), [(0.0215, -0.032), (0.0280, -0.026), (0.0280, 0.026), (0.0215, 0.032)], material, segments=12)
+        b.lathe((x, y + height, z), (0, 1, 0), [(0.0215, -0.050), (0.0280, -0.044), (0.0285, 0.0), (0.0240, 0.020), (0.0, 0.028)], material, segments=12)
 
 
 def deck(b: Builder, x0: float, x1: float, z0: float, z1: float, top: float, planks: int, tones, along: str = "x", ground: float = STATION_FOUNDATION):
-    """A plank platform on two bearers and posts that reach `ground` below the pivot's level."""
+    """A plank platform on two bearers and posts that reach `ground` below the pivot's level. No two planks lie quite alike, all are nailed."""
+    def odd(k: int, n: float) -> float:
+        return math.sin(k * 12.9898 + n * 78.233 + x0 * 3.1) * 43758.5453 % 1.0 - 0.5
+
     for k in range(planks):
+        step = ((z1 - z0) if along == "x" else (x1 - x0)) / planks
+        lift_, short, turn = 0.006 * odd(k, 1.0), 0.030 + 0.030 * (odd(k, 2.0) + 0.5), 0.5 * odd(k, 3.0)
+        tone = tones[(k * 7 + k // 3) % len(tones)]
         if along == "x":
-            step = (z1 - z0) / planks
-            b.box(((x0 + x1) / 2, top - 0.022, z0 + step * (k + 0.5)), (x1 - x0 - 0.03 * (k % 2), 0.044, step - 0.010), tones[(k * 7 + k // 3) % len(tones)], bevel=0.006)
+            at, size = ((x0 + x1) / 2 + 0.02 * odd(k, 4.0), top - 0.022 + lift_, z0 + step * (k + 0.5)), (x1 - x0 - short, 0.044, step - 0.012 - 0.006 * (odd(k, 5.0) + 0.5))
         else:
-            step = (x1 - x0) / planks
-            b.box((x0 + step * (k + 0.5), top - 0.022, (z0 + z1) / 2), (step - 0.010, 0.044, z1 - z0 - 0.03 * (k % 2)), tones[(k * 7 + k // 3) % len(tones)], bevel=0.006)
+            at, size = (x0 + step * (k + 0.5), top - 0.022 + lift_, (z0 + z1) / 2 + 0.02 * odd(k, 4.0)), (step - 0.012 - 0.006 * (odd(k, 5.0) + 0.5), 0.044, z1 - z0 - short)
+        b.box(at, size, tone, yaw=turn if along == "x" else -turn, bevel=0.007)
+        for x in (x0 + 0.18, x1 - 0.18):
+            for off in (-0.028, 0.028):
+                nx, nz = (x + off * 0.6, at[2] + off) if along == "x" else (at[0] + off, (z0 if x == x0 + 0.18 else z1) + (0.18 if x == x0 + 0.18 else -0.18))
+                b.tube((nx, top + lift_ - 0.001, nz), (nx, top + lift_ + 0.0022, nz), 0.0065, "TrimJoinery:iron", sides=6)
     for x in (x0 + 0.18, x1 - 0.18):
-        b.box((x, top - 0.115, (z0 + z1) / 2), (0.11, 0.14, z1 - z0 - 0.08), "TrimTimber:hewn", bevel=0.008)
+        b.box((x, top - 0.115, (z0 + z1) / 2), (0.11, 0.14, z1 - z0 - 0.08), "TrimTimber:hewn", bevel=0.010)
         for z in (z0 + 0.16, z1 - 0.16):
             if top > 0.25:
-                b.box((x, (top - 0.14 - ground) / 2, z), (0.13, top - 0.14 + ground, 0.13), "TrimTimber:hewn", bevel=0.008)
+                b.box((x, (top - 0.14 - ground) / 2, z), (0.13, top - 0.14 + ground, 0.13), "TrimTimber:hewn", bevel=0.010)
 
 
 def pedestal(b: Builder, wheel_height: float, spread_x: float, spread_z: float, foot: float, material: str = GREEN):
@@ -279,29 +370,51 @@ def pedestal(b: Builder, wheel_height: float, spread_x: float, spread_z: float, 
     for sx in (-1, 1):
         for sz in (-1, 1):
             b.section((sx * spread_x, foot, sz * spread_z), (sx * 0.17, top, sz * 0.17), channel(0.14, 0.06, 0.010, flip=sx * sz > 0), material, up=(0, 0, sz))
-            b.box((sx * spread_x, foot + 0.010, sz * spread_z), (0.28, 0.02, 0.28), material, bevel=0.004)
-            for bx in (-0.09, 0.09):
-                for bz in (-0.09, 0.09):
-                    b.tube((sx * spread_x + bx, foot + 0.02, sz * spread_z + bz), (sx * spread_x + bx, foot + 0.06, sz * spread_z + bz), 0.015, ZINC, sides=6)
-    mid = (foot + top) * 0.48
-    t = (mid - foot) / (top - foot)
-    rx, rz = spread_x + (0.17 - spread_x) * t, spread_z + (0.17 - spread_z) * t
-    for sz in (-1, 1):
-        b.section((-rx, mid, sz * rz), (rx, mid, sz * rz), angle(0.07, 0.009), material, up=(0, 0, -sz))
-    for sx in (-1, 1):
-        b.section((sx * rx, mid, -rz), (sx * rx, mid, rz), angle(0.07, 0.009), material, up=(-sx, 0, 0))
-    b.box((0, top + 0.01, 0), (0.52, 0.05, 0.52), material, bevel=0.008)
-    b.lathe((0, top + 0.03, 0), (0, 1, 0), [(0.20, 0.0), (0.20, 0.03), (0.135, 0.05), (0.125, 0.09)], GREY, segments=16)
-    b.tube((0, foot + 0.55, 0), (0, top, 0), 0.055, STEEL, sides=12)
+            x, z = sx * spread_x, sz * spread_z
+            b.box((x, foot + 0.011, z), (0.30, 0.022, 0.30), material, bevel=0.004)
+            for bx in (-0.105, 0.105):
+                for bz in (-0.105, 0.105):
+                    b.tube((x + bx, foot + 0.022, z + bz), (x + bx, foot + 0.028, z + bz), 0.029, ZINC, sides=14)
+                    b.tube((x + bx, foot + 0.028, z + bz), (x + bx, foot + 0.050, z + bz), 0.0195, ZINC, sides=6)
+                    b.tube((x + bx, foot + 0.050, z + bz), (x + bx, foot + 0.078, z + bz), 0.011, ZINC, sides=8)
+            b.plate([(x - sx * 0.010, foot + 0.022, z + sz * 0.075), (x - sx * 0.010, foot + 0.022, z + sz * 0.140), (x - sx * 0.030, foot + 0.190, z + sz * 0.045), (x - sx * 0.030, foot + 0.190, z + sz * 0.020)], (1, 0, 0), 0.010, material, bevel=0.002)
+    for share, size in ((0.40, 0.07), (0.74, 0.055)):
+        mid = foot + (top - foot) * share
+        rx, rz = spread_x + (0.17 - spread_x) * share, spread_z + (0.17 - spread_z) * share
+        for sz in (-1, 1):
+            b.section((-rx, mid, sz * (rz + 0.004)), (rx, mid, sz * (rz + 0.004)), angle(size, 0.008), material, up=(0, 0, -sz))
+            for sx in (-1, 1):
+                bolt(b, (sx * (rx - 0.030), mid + size * 0.45, sz * (rz + 0.012)), (0, 0, sz), 0.012)
+        for sx in (-1, 1):
+            b.section((sx * (rx + 0.004), mid, -rz), (sx * (rx + 0.004), mid, rz), angle(size, 0.008), material, up=(-sx, 0, 0))
+            for sz in (-1, 1):
+                bolt(b, (sx * (rx + 0.012), mid + size * 0.45, sz * (rz - 0.030)), (sx, 0, 0), 0.012)
+    b.box((0, top + 0.012, 0), (0.54, 0.026, 0.54), material, bevel=0.004)
+    b.lathe((0, top + 0.025, 0), (0, 1, 0), [(0.215, 0.0), (0.215, 0.024), (0.150, 0.030), (0.138, 0.050), (0.132, 0.062), (0.0, 0.062)], GREY, segments=36)
+    for k in range(8):
+        a = math.tau * (k + 0.5) / 8
+        bolt(b, (math.cos(a) * 0.183, top + 0.049, math.sin(a) * 0.183), (0, 1, 0), 0.013)
+    b.lathe((0, top, 0), (0, -1, 0), [(0.140, 0.0), (0.140, 0.020), (0.105, 0.030), (0.092, 0.150), (0.060, 0.160)], GREY, segments=28)
+    b.tube((0, foot + 0.55, 0), (0, top, 0), 0.055, STEEL, sides=20)
 
 
 def signal_post(b: Builder, x: float, y: float, z: float):
     """The attendant's stop button box, a bell and a red lamp on one post."""
-    b.tube((x, y, z), (x, y + 2.15, z), 0.030, GREY, sides=8)
-    b.box((x, y + 1.25, z + 0.055), (0.17, 0.26, 0.09), GREY, bevel=0.012)
-    b.lathe((x, y + 1.29, z + 0.10), (0, 0, 1), [(0.034, 0.0), (0.034, 0.018), (0.024, 0.030), (0.0, 0.030)], RED, segments=12)
-    b.lathe((x, y + 1.72, z + 0.03), (0, 0, 1), [(0.0, 0.075), (0.02, 0.07), (0.075, 0.045), (0.088, 0.0), (0.0, 0.0)], "TrimLift:brass", segments=14)
-    b.lathe((x, y + 2.15, z), (0, 1, 0), [(0.05, 0.0), (0.055, 0.02), (0.048, 0.03), (0.048, 0.10), (0.03, 0.135), (0.0, 0.142)], [GREY, GREY, RED, RED, RED], segments=12)
+    b.tube((x, y, z), (x, y + 2.15, z), 0.030, GREY, sides=16)
+    b.lathe((x, y, z), (0, 1, 0), [(0.0, 0.0), (0.080, 0.0), (0.080, 0.012), (0.042, 0.020), (0.036, 0.070), (0.030, 0.074)], GREY, segments=20)
+    b.box((x, y + 1.25, z + 0.055), (0.17, 0.26, 0.09), GREY, bevel=0.014)
+    b.box((x, y + 1.25, z + 0.102), (0.152, 0.242, 0.008), GREY, bevel=0.003)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            b.tube((x + sx * 0.064, y + 1.25 + sy * 0.108, z + 0.105), (x + sx * 0.064, y + 1.25 + sy * 0.108, z + 0.109), 0.0060, ZINC, sides=8)
+    b.lathe((x, y + 1.29, z + 0.105), (0, 0, 1), [(0.044, 0.0), (0.044, 0.006), (0.036, 0.008), (0.034, 0.018), (0.026, 0.028), (0.0, 0.031)], ["TrimLift:brass", "TrimLift:brass", RED, RED, RED], segments=22)
+    b.pipe([(x, y + 1.13, z + 0.055), (x, y + 1.06, z + 0.055), (x, y + 1.00, z + 0.030)], 0.011, RUBBER, sides=8, bend=0.04, steps=3)
+    b.lathe((x, y + 1.72, z + 0.03), (0, 0, 1), [(0.0, 0.075), (0.02, 0.072), (0.050, 0.062), (0.075, 0.042), (0.088, 0.010), (0.088, 0.0), (0.0, 0.0)], "TrimLift:brass", segments=26)
+    b.lathe((x, y + 2.15, z), (0, 1, 0), [(0.05, 0.0), (0.055, 0.02), (0.048, 0.03), (0.048, 0.085), (0.043, 0.110), (0.028, 0.132), (0.0, 0.142)], [GREY, GREY, RED, RED, RED, RED], segments=22)
+    for k in range(4):  # the cage round the lamp's glass
+        a = math.tau * (k + 0.5) / 4
+        c, s = math.cos(a), math.sin(a)
+        b.pipe([(x + c * 0.056, y + 2.165, z + s * 0.056), (x + c * 0.056, y + 2.250, z + s * 0.056), (x + c * 0.020, y + 2.303, z + s * 0.020), (x, y + 2.308, z)], 0.0028, ZINC, sides=5, bend=0.03, steps=2)
 
 
 # --- the double chair and the T-bar (#2150) ------------------------------------------------------

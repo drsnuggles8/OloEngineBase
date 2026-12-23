@@ -22,7 +22,8 @@ catalogue and need the owner's yes before anyone makes them. A row that says *ap
   [stress scene](../../Benchmarks/README.md) draws 10 lifts with 190 towers and 800 carriers, and 40 buildings.
 - **Distance**: *close* 3–15 m (a guest's view, a screenshot), *station* 50 m, *slope* 250 m and beyond (the strategy
   camera's [poses](../../Benchmarks/mountain.yaml)). An asset is judged at the nearest one named.
-- **State**: *reference* (made to the standard by #2147), *below bar* (a #1930 model exists, see
+- **State**: *reference* (made to the standard by #2147, approved by the owner), *made* (to the same standard, by #2147 part 2
+  unless another issue is named), *below bar* (a #1930 model exists, see
   [the audit](#how-far-the-existing-models-are)), *stand-in* (the game draws another model or a box), *none*.
 - **Source**: *kit* (Blender generator from the shared kits), *CC0* (scan or model under CC0, may be committed),
   *buy* (needs an owner decision, see [sources](#sources-and-what-they-cost)).
@@ -43,8 +44,7 @@ A new game starts in 1950, so the first row has to be complete before the later 
 | 1962 | — | — | tracked groomer |
 | 1963 | — | pump house | snow gun, hydrant |
 
-On the first day a resort can build only the rope tow; the T-bar can be researched at once (5,000). The rope tow and
-the T-bar's stations are below the bar. The single chair is a
+On the first day a resort can build only the rope tow; the T-bar can be researched at once (5,000). The single chair is a
 reference asset because its kit serves the double chair and the T-bar, not because a 1950 start shows it. In part 2
 the rope tow and the T-bar therefore come before the double chair. CP1 asks for one surface lift, so no chairlift is
 needed before CP3.
@@ -86,10 +86,10 @@ Interface (pivots, gauges, rope heights): [Lifts/README.md](../../Assets/Models/
 |---|---|---:|---|---|---:|---|---|---|---|---:|---|---|
 | Single chair: tower | `kestrel.lift.single_chair`; #1744 | 1955 | P0 | CP3 | 190 (all types) | close | snow on the arms | sheaves turn (#1744) | kit | 12,000 | M | **reference** |
 | Single chair: chair | same | 1955 | P0 | CP3 | 800 (all types) | close | snow on the seat, blanket | swing (#1744) | kit | 2,500 | S | **reference** |
-| Single chair: valley and top station | same | 1955 | P0 | CP3 | 2 per lift | close | snow, lit | bullwheel turns | kit | 24,000 | L for two | **reference** |
-| Rope tow: drive, posts, return, handle | `kestrel.lift.rope_tow` | 1950 | P0 | CP1 | 1–3 lifts | close | snow | pulley, handles | kit | 12,000 / 4,000 / 600 | M | below bar; the handle is three boxes in code |
-| T-bar: tower, bar, two stations | `kestrel.lift.t_bar` | 1950 | P0 | CP1 | 2–4 lifts | close | snow | spring box, bar | kit | 12,000 / 2,500 / 24,000 | M | tower and carrier on the kit (#2150), not yet judged; stations below bar |
-| Double chair: tower, chair, two stations | `kestrel.lift.double_chair` | 1958 | P0 | CP3 | 2–4 lifts | close | snow | as the single | kit | 12,000 / 3,000 / 24,000 | M | tower and carrier on the kit (#2150), not yet judged; stations below bar |
+| Single chair: valley and top station | same | 1955 | P0 | CP3 | 2 per lift | close | snow, lit | bullwheel turns | kit | 48,000 | L for two | **reference**, with snow |
+| Rope tow: drive, posts, return, handle | `kestrel.lift.rope_tow` | 1950 | P0 | CP1 | 1–3 lifts | close | snow | pulley, handles | kit | 48,000 / 12,000 / 48,000 / 1,200 | M | **made**, with snow |
+| T-bar: tower, bar, two stations | `kestrel.lift.t_bar` | 1950 | P0 | CP1 | 2–4 lifts | close | snow | spring box, bar | kit | 12,000 / 2,500 / 48,000 | M | **made**: tower and carrier #2150, stations with snow #2147 |
+| Double chair: tower, chair, two stations | `kestrel.lift.double_chair` | 1958 | P0 | CP3 | 2–4 lifts | close | snow | as the single | kit | 12,000 / 3,000 / 48,000 | M | **made**: tower and carrier #2150, stations with snow #2147 |
 | Tall and short tower heads | [lift tool](../gameplay/lift-tool.md) stretches 7–20 m | 1955 | P1 | CP3 | in the 190 | station | — | — | kit | 12,000 | S | none; one mast is stretched |
 | Compression (hold-down) tower | real lines need one under a convex rope, **P** | 1955 | P2 | CP5 | 10–20 | station | snow | — | kit | 12,000 | S | none |
 | Material ropeway with a goods basket | **P**, period supply of huts | 1950 | P3 | — | 1–2 | slope | snow | basket | kit | 8,000 | M | none |
@@ -98,24 +98,24 @@ Interface (pivots, gauges, rope heights): [Lifts/README.md](../../Assets/Models/
 
 | Asset | Basis | From | Prio | Needed by | Count | Distance | Variants | Animation | Source | Budget | Effort | State |
 |---|---|---:|---|---|---:|---|---|---|---|---:|---|---|
-| Wooden snow roller, drawn by hand | `kestrel.tech.roller_packing` (1952) | 1952 | P1 | CP4 | 2–8 | close | — | roller turns, crew (#1748) | kit | 6,000 | S | none |
-| Tracked groomer with slatted drag | `kestrel.tech.machine_grooming` (1962); [W-07](../gameplay/snow-and-weather.md#w-07) | 1962 | P1 | CP4 | 2–8 | close | headlamps on | tracks, drag | kit (own design, no maker's shape) | 25,000 | L | none |
-| Snow gun of the early 1960s (compressed air and water, on a tripod) | `kestrel.tech.snow_guns` (1963); [W-06](../gameplay/snow-and-weather.md#w-06) | 1963 | P1 | CP4 | 10–60 | close | running (plume effect), iced up | none | kit | 6,000 | S | stand-in: the game draws a **hut** |
-| Hydrant and hose run | [W-06](../gameplay/snow-and-weather.md#w-06) keeps pipes abstract, **P** | 1963 | P3 | CP4 | 10–60 | station | snow | none | kit | 1,500 | S | none |
+| Wooden snow roller, drawn by hand | `kestrel.tech.roller_packing` (1952) | 1952 | P1 | CP4 | 2–8 | close | — | roller turns, crew (#1748) | kit | 6,000 | S | **made**; drum and frame also apart |
+| Tracked groomer with slatted drag | `kestrel.tech.machine_grooming` (1962); [W-07](../gameplay/snow-and-weather.md#w-07) | 1962 | P1 | CP4 | 2–8 | close | headlamps on | tracks, drag | kit (own design, no maker's shape) | 60,000 / 14,000 | L | **made**, clean and covered in snow; without headlamps on |
+| Snow gun of the early 1960s (compressed air and water, on a tripod) | `kestrel.tech.snow_guns` (1963); [W-06](../gameplay/snow-and-weather.md#w-06) | 1963 | P1 | CP4 | 10–60 | close | running (plume effect), iced up | none | kit | 7,500 | S | **made**, bare and iced up; the game still draws a **hut** |
+| Hydrant and hose run | [W-06](../gameplay/snow-and-weather.md#w-06) keeps pipes abstract, approved 2026-12-22 | 1963 | P3 | CP4 | 10–60 | station | snow | none | kit | 7,500 / 2,000 | S | **made**, with snow |
 
 ## Piste furniture
 
-Nothing in this group exists. It is what makes a slope read as a piste rather than a white field.
+It is what makes a slope read as a piste rather than a white field. The game places none of it yet.
 
 | Asset | Basis | From | Prio | Needed by | Count | Distance | Variants | Animation | Source | Budget | Effort | State |
 |---|---|---:|---|---|---:|---|---|---|---|---:|---|---|
-| Piste marker (disc on a pole: blue, red, black) | [named pistes](../gameplay/piste-network.md#building-a-named-trail), `PisteRules.olocontent` | 1950 | P0 | CP3 | 300–1,000 | station | 3 colours, snowed | none | kit | 400 | S | none |
-| Bamboo edge pole | same | 1950 | P1 | CP3 | 1,000–3,000 | station | — | sway | kit | 60 | S | none |
-| Signpost with arrow boards | same | 1950 | P0 | CP3 | 20–60 | close | text per piste, snow | none | kit | 1,500 | S | none |
-| Closed-run rope and board | [AUD-24](../gameplay/snow-and-weather.md#aud-24); #1739 | 1950 | P1 | CP4 | 5–30 | close | — | rope sags | kit | 1,000 | S | none |
-| Avalanche warning board and flag | #1739, #1857 | 1950 | P1 | CP4 | 5–20 | close | danger levels | flag | kit | 1,000 | S | none |
-| Snow fence (slatted, on the ridges) | wind-blown snow, **P** | 1950 | P1 | CP5 | 50–300 m | slope | half buried | none | kit | 300 per 3 m | S | none |
-| Queue fence and rope lanes | #1861's queues | 1950 | P1 | CP3 | 10–40 | close | snow | none | kit | 800 | S | none |
+| Piste marker (disc on a pole: blue, red, black) | [named pistes](../gameplay/piste-network.md#building-a-named-trail), `PisteRules.olocontent` | 1950 | P0 | CP3 | 300–1,000 | station | 3 colours, snowed | none | kit | 450; snow 900 | S | **made**; also blank, for the names the game writes (#2186) |
+| Bamboo edge pole | same | 1950 | P1 | CP3 | 1,000–3,000 | station | — | sway | kit | 60 | S | **made**, red and blue |
+| Signpost with arrow boards | same | 1950 | P0 | CP3 | 20–60 | close | text per piste, snow | none | kit | 900; a blank board 230 | S | **made**: junction, to the lift, way off; pole and blank boards for the game's own names (#2186) |
+| Closed-run rope and board | [AUD-24](../gameplay/snow-and-weather.md#aud-24); #1739 | 1950 | P1 | CP4 | 5–30 | close | — | rope sags | kit | 1,800 | S | **made**, with snow |
+| Avalanche warning board and flag | #1739, #1857 | 1950 | P1 | CP4 | 5–20 | close | danger levels | flag | kit | 1,500 | S | **made**, three dangers, with snow |
+| Snow fence (slatted, on the ridges) | wind-blown snow, approved 2026-12-22 | 1950 | P1 | CP5 | 50–300 m | slope | half buried | none | kit | 800 per 3 m; drift 2,700 | S | **made**, bare and drifted in |
+| Queue fence and rope lanes | #1861's queues | 1950 | P1 | CP3 | 10–40 | close | snow | none | kit | 1,000; snow 2,000 | S | **made**, with snow, and the lift's painted rail |
 | Safety net and straw bales at towers | **P**, period practice | 1950 | P2 | CP5 | 20–60 | station | snow | none | kit + CC0 straw | 1,200 | S | none |
 | Panorama board with the piste map | **P** ([W-15](../gameplay/snow-and-weather.md#w-15) shows maps in the UI) | 1950 | P2 | CP3 | 2–6 | close | snow | none | kit | 2,000 | S | none |
 | Race gates and finish banner | [D-009](../VISION.md#d-009), later | 1950 | P3 | — | 30 | station | — | flags | kit | 300 | S | none |
@@ -125,17 +125,17 @@ Nothing in this group exists. It is what makes a slope read as a piste rather th
 | Asset | Basis | From | Prio | Needed by | Count | Distance | Variants | Animation | Source | Budget | Effort | State |
 |---|---|---:|---|---|---:|---|---|---|---|---:|---|---|
 | Ski rack with skis and poles | **P**; [U-15](../experience/art-direction.md#u-15), [U-13](../experience/art-direction.md#u-13) | 1950 | P0 | CP2 | 20–60 | close | empty, half full, full | none | kit | 15,000 | M | **reference** |
-| Skis stuck in the snow, singles and pairs | **P** | 1950 | P1 | CP2 | 50–200 | close | 5 lacquers | none | kit (the rack's skis) | 1,500 | S | none; parts exist |
-| Terrace table and benches | restaurant terrace, **P** | 1950 | P1 | CP2 | 20–80 | close | snow, laid | none | kit | 2,000 | S | in the restaurant model |
-| Deck chair | **P**, the period's sun terrace | 1950 | P1 | CP2 | 20–100 | close | 3 canvases, folded | none | kit | 1,200 | S | none |
-| Bench | **P** | 1950 | P1 | CP1 | 20–60 | close | snow | none | kit | 1,000 | S | part of the kit |
-| Lamp post, floodlight mast | [W-13](../gameplay/snow-and-weather.md#w-13) night skiing | 1950 | P1 | CP5 | 10–60 | station | lit | none | kit | 2,500 | S | none |
-| Telephone and power poles with wire | **P**; beside every lift in the photographs | 1950 | P1 | CP5 | 50–150 | slope | snow | wire sags | kit | 800 | S | insulators exist |
-| Rescue sled | #1857 | 1950 | P1 | CP4 | 2–10 | close | with patient | follows patrol | kit | 3,000 | S | none |
-| Wooden sled | sledding, [U-15](../experience/art-direction.md#u-15) | 1950 | P2 | CP5 | 10–40 | close | — | — | kit | 1,500 | S | none |
-| Flagpole and flags | **P** | 1950 | P2 | CP3 | 5–15 | station | own designs, no real emblems | cloth | kit | 600 | S | none |
-| Firewood, barrels, crates, milk cans, tools | **P** | 1950 | P2 | CP5 | 50–150 | close | snow | none | CC0 (Poly Haven, reduced) and kit | 500–2,000 | S | firewood in the kit |
-| Loudspeaker, station clock, weather box | **P** | 1950 | P2 | CP5 | 5–20 | close | — | clock hands | kit | 1,000 | S | none |
+| Skis stuck in the snow, singles and pairs | approved 2026-12-22 | 1950 | P1 | CP2 | 50–200 | close | 5 lacquers | none | kit (the rack's skis) | 2,600 a pair | S | **made**: a pair in each lacquer and a group of three |
+| Terrace table and benches | restaurant terrace, approved 2026-12-22 | 1950 | P1 | CP2 | 20–80 | close | snow, laid | none | kit | 1,200; snow 3,100; laid 4,100 | S | **made** |
+| Deck chair | approved 2026-12-22, the period's sun terrace | 1950 | P1 | CP2 | 20–100 | close | 3 canvases, folded | none | kit | 1,900 | S | **made** |
+| Bench | approved 2026-12-22 | 1950 | P1 | CP1 | 20–60 | close | snow | none | kit | 1,000; snow 1,900 | S | **made**: slatted and of a halved log |
+| Lamp post, floodlight mast | [W-13](../gameplay/snow-and-weather.md#w-13) night skiing | 1950 | P1 | CP5 | 10–60 | station | lit | none | kit | 6,500 | S | **made**: wooden post with a swan neck, cast-iron post with a crook, mast, with snow; none lights yet |
+| Telephone and power poles with wire | approved 2026-12-22; beside every lift in the photographs | 1950 | P1 | CP5 | 50–150 | slope | snow | wire sags | kit | 2,000; snow 3,100 | S | **made**: pole, pole with strut, 40 m of wire |
+| Rescue sled | #1857 | 1950 | P1 | CP4 | 2–10 | close | with patient | follows patrol | kit | 4,000 | S | **made**, empty and packed; not with a patient |
+| Wooden sled | sledding, [U-15](../experience/art-direction.md#u-15) | 1950 | P2 | CP5 | 10–40 | close | — | — | kit | 2,900 | S | **made**, two kinds |
+| Flagpole and flags | approved 2026-12-22 | 1950 | P2 | CP3 | 5–15 | station | own designs, no real emblems | cloth | kit | 2,200 | S | **made**: flying, still, bare |
+| Firewood, barrels, crates, milk cans, tools | firewood, barrels and milk cans approved 2026-12-22; crates and tools **P** | 1950 | P2 | CP5 | 50–150 | close | snow | none | kit | 800–15,000 | S | **made**, with snow: firewood, barrels (with two bottle crates), milk cans; no tools |
+| Loudspeaker, station clock, weather box | loudspeaker and clock approved 2026-12-22; weather box **P** | 1950 | P2 | CP5 | 5–20 | close | — | clock hands | kit | 2,500 | S | **made**, but no weather box |
 
 ## Vehicles
 
@@ -206,8 +206,8 @@ All of them pass the validator; that is a different question. Part 2 of #2147 re
 | Parking | replaced | New at the bar (#2147 part 2). Its vehicles are made and in no scene yet. |
 | Ticket office | replaced | Now a reference. |
 | Single chair | replaced | Now a reference. The old chair's pole went through the rider's place. |
-| Double chair, T-bar | stations far; towers and carriers rebuilt (#2150) | Stations are four poles, a slab and a wheel. The towers, the two-seat chair and the T-bar come from the lift kit with the single chair's sheet; the owner has not judged them yet. |
-| Rope tow | far | Posts and pulleys read, the shed does not. The handle is three boxes drawn by code. |
+| Double chair, T-bar | replaced | Towers and carriers come from the lift kit (#2150), the stations are new (#2147 part 2). |
+| Rope tow | replaced | New at the bar (#2147 part 2). The game still draws the handle as three boxes. |
 | Conifers | far | One of each species, no snow. Good enough at 250 m, not at 50 m. |
 | Skier | far | A jointed mannequin; faceless, no folds, no hair or gloves. #1748's. |
 
@@ -266,7 +266,7 @@ Three assets are a small sample, all made while the maker had the whole problem 
 does not multiply those minutes. It allows for writing, validating, capturing on both backends, looking, and **one round
 of the owner's corrections** per asset:
 
-| Size | Meaning | Allowed per row | Rows left | P0 and P1 rows |
+| Size | Meaning | Allowed per row | Rows left before part 2 | of them P0 and P1 |
 |---|---|---:|---:|---:|
 | S | reuses kit parts, one new idea | 20 min | 35 | 22 |
 | M | a new building or machine from the kits | 45 min | 18 | 12 |

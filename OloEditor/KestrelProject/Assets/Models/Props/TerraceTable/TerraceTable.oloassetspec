@@ -1,0 +1,50 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2147).
+# Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: TerraceTable.gltf
+      Kind: Prop
+      Size: [1.91, 0.76, 1.59]
+      Footprint: [-0.7, -0.8, 0.7, 0.8]
+      CloseUps:
+        - [1.75, 1.45, 1.75, 0.1, 0.6, 0, 42]
+      Reference: docs/content/reference/hotel-terrace-igls-1960.jpg
+      Notes:
+        Good: >-
+          Boards on crossed trestles with loose benches, silvered by sun and snow.
+        Not there yet: >-
+          The photograph shows a hotel's tables and cord chairs; a hut's trestle table is plainer, and reasoned.
+        Made in: >-
+          part of the terrace props' session, about 30 minutes for 17 parts.
+    - Mesh: TerraceTableLaid.gltf
+      Kind: Prop
+      Size: [1.91, 1.06, 1.59]
+      Footprint: [-0.7, -0.8, 0.7, 0.8]
+      CloseUps:
+        - [1.75, 1.45, 1.75, 0.1, 0.6, 0, 42]
+        - [0.75, 1.2, 0.95, 0.15, 0.78, 0.05, 42]
+      Reference: docs/content/reference/hotel-terrace-igls-1960.jpg
+      Notes:
+        Good: >-
+          Enamel mugs of tea, plates, a loaf on its board, a flask, salt and pepper, gloves drying on the bench.
+        Not there yet: >-
+          Nothing steams.
+        Made in: >-
+          part of the terrace props' session, about 30 minutes for 17 parts.
+    - Mesh: TerraceTableSnow.gltf
+      Kind: Prop
+      Size: [2.65, 0.87, 2.52]
+      Footprint: [-1.35, -1.3, 1.35, 1.3]
+      CloseUps:
+        - [1.75, 1.45, 1.75, 0.1, 0.6, 0, 42]
+      Reference: docs/content/reference/hotel-terrace-igls-1960.jpg
+      Notes:
+        Good: >-
+          After a night's snowfall, before anyone has swept.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.
+        Made in: >-
+          part of the terrace props' session, about 30 minutes for 17 parts.

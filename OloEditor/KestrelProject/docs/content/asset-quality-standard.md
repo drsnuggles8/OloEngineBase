@@ -31,6 +31,11 @@ Look at the contact sheet, close-ups first. Each test is yes or no; one "no" mea
 1. **A photograph stands behind it.** The README names at least one period photograph of the real thing, and the
    model agrees with it in proportion and in how it works. (The #1930 chair hung its rider on a pole through the
    middle of the seat. The photographs show two tubes behind the rider.)
+   **How a machine works needs a source that shows that very part**: axles and their angles, what supports them, the way
+   a rope runs. A photograph or a drawing of the time counts; old patents have good drawings. Never work an angle or a
+   support out from other numbers of ours. What no source shows is *reasoned*: say so in the README, and also in the
+   message that comes with the picture. (The rope tow's wheels of 2026-12-22 were tilted by 35 degrees, worked out from
+   two rope heights. The README said "reasoned", the message did not. A patent of 1950 shows the wheel level.)
 2. **It is built, not extruded.** Parts exist because something holds something: rafters under the boarding, a sill
    under the window, bolts at a base plate, a grip on the rope. Openings have depth; a wall is never a flat
    picture of a wall.
@@ -70,7 +75,15 @@ The game places a building or a station at the ground height under its pivot and
 - **Check it on a slope:** `preview.py --slope=18` tilts the ground. Look at the downhill corner.
 
 A model cannot mend the uphill side: there the ground rises over the wall's foot, the door or the loading deck. Only
-levelling can. The two lift stations have no snow variant yet, so in winter their walls still meet the snow in a line.
+levelling can.
+
+**Snow on the ground runs out level.** Its slope is nothing where it meets the ground (`kestrel_alpine_kit.run_out`), its outline has no
+corner, and only beyond that edge does it bend down for a hillside. A heap that still falls at 20 degrees where it meets the ground
+shows a hard rim in low sun.
+
+**A loose thing lies on the snow; it does not stand on a plane.** A sled, a deck chair or a barrel has no foundation, so whoever places it
+turns it with the ground under its contact points and sinks it 1 to 3 cm. One that is set level at the height under its middle
+floats at one end, and its shadow lies apart from it. The contact points are the vertices within a centimetre of the pivot's level.
 
 **A picture is the front of its board, never a sheet laid on it** (`Builder.picture`). A few millimetres are less than the
 depth buffer can tell apart far from the world's origin: at 35 m the piste map vanished behind its own board on Vulkan.
@@ -100,7 +113,8 @@ At one metre a 1080p picture shows about 1,000 pixels per metre, so that is what
 | SnowSettled | 2048 | 256 → 1,024 | 1 → 12 MiB |
 | TrimWindow (new) | 2048 | — → 1,024 | 12 MiB |
 | GravelYard (new) | 2048 | — → 683 | 12 MiB |
-| **All twelve** | | | **29 → 144 MiB**, 2.4 % of a 6 GB card |
+| TrimSlope, TrimSigns, TrimBoards, TrimProps, TrimMachine (new), each | 2048 | — → 1,024 (TrimBoards 930) | 12 MiB |
+| **All seventeen** | | | **29 → 204 MiB**, 3.3 % of a 6 GB card |
 
 The ORM map (occlusion, roughness, metal) has half the pixels: nobody can see the difference, and it saves 4 MiB a sheet.
 Compared from the same camera before choosing: 4096-pixel sheets look the same from 0.85 m and a little crisper from 0.45 m, for
@@ -132,18 +146,25 @@ LOD 0 triangles, memory of a part's own maps and LOD levels per kind, in
 | Kind | Triangles | Reference uses | Own maps | Library maps the reference names | LOD levels | Change from #1930 |
 |---|---:|---:|---:|---:|---:|---|
 | Building | 80,000 | 22,286; snow 30,273 | 24 MiB | 84; snow 96 MiB | 3 (had 5; not measured since) | triangles 40,000 → 80,000 for the closest level only (owner, 2026-12-22: more finish up close). With snow: Gasthof 79,995, restaurant 53,410, ski school 46,767, church 39,879, farmhouses up to 26,735. Their cost and their far levels are not measured yet |
-| LiftStation | 24,000 | 13,348 and 11,550 | 24 MiB | 72 MiB | 3 (had 4) | none |
+| LiftStation | 48,000 | 29,860 and 25,402; snow 47,588 | 24 MiB | 84 MiB; snow 96 MiB | 3 (had 4) | 24,000 → 48,000 for the closest level only (owner's quality pass, 2026-12-22): wheels, joints and snow at arm's length |
 | LiftTower | 12,000 | 8,722 | 12 MiB | 12 MiB | 3 (has 6) | none |
 | LiftCarrier | 3,000 | 1,766 | 12 MiB | 12 MiB | 2 (has 4) | none |
-| Prop | 15,000 | 13,336 | 8 MiB | 12 MiB | 3 (has 6) | new; a rack full of skis is the ceiling, most props stay under 2,000 |
+| Prop | 16,000 | 13,336 | 8 MiB | 12 MiB | 3 (has 6) | new; a rack full of skis is the ceiling, most props stay under 5,000 |
 | Character | 9,000 | — | 4 MiB | — | 3 | none (#1748) |
+| AnchoredProp, Mast | 15,000; 9,000 | 14,300 (SnowGunIced); 8,418 (FloodlightMastSnow) | 8 MiB | 36 MiB | 2 | new (#2147 part 2): stands on its pivot, not round it |
+| Stake | 80 | 42 (edge pole) | 8 MiB | 12 MiB | 1 | new: hundreds in one view, too few triangles for a chain |
+| WallProp, WireSpan, SignBoard | 2,500; 1,000; 600 | 2,044; 864; 478 | 8 MiB | 36; 12; 24 MiB | 1 | new: hangs on a wall, between two poles, or goes through a post |
+| Vehicle, Drag, Hose | 60,000; 14,000; 5,400 | 48,200, snow 59,200; 13,900; 5,200 | 8 MiB | 24; 36; 24 MiB | 3; 3; 2 | new: groomer (twenty tyres and ninety track bars seen up close), what it pulls, what lies on the snow |
+| Car, HeavyVehicle | 36,000; 60,000 | 35,006, snow 35,410; coach 57,474, snow 59,946 | 8 MiB | 15; with snow 27 MiB | 3 | new (#2147 part 2): 200 parked cars, one to four coaches, lorries and tractors |
+| VehicleDoor, VehicleLoad, Wheel | 1,500; 8,000; 8,500 | 1,012; 7,965; 8,206 (tractor, with its snow chain) | 8 MiB | 12 to 24 MiB | 1; 2; 2 | new: what is taken off a vehicle, by itself |
 
 **The library's maps are counted once, for all parts together:** at most 270 MiB for everything in `Materials/Library`, 4.4 % of a
-6 GB card. It holds 195 MiB: the twelve scan-based sets with 144, the vehicles' sheet and paints with 26 and the older sets with 25. The five sets
-of the slopes' furniture bring it to 255, which is why the limit went from 240 to 270 on 2026-12-23. That is what the packed game holds; runs from
-loose files load more ([why](../../../../docs/guides/kestrel-art-pipeline.md#budgets)). A new asset that needs a new set has to say why the existing ones will not do. The two
+6 GB card (240 until 2026-12-23, when the vehicles came to it). It holds 255 MiB: the eighteen scan-based sets with 216, the vehicles' ten paints with 14 and the older
+sets with 25. That is what the packed game holds; runs from
+loose files load more ([why](../../../../docs/guides/kestrel-art-pipeline.md#budgets)). A new asset that needs a new set has to say why the existing ones will not do. The seven
 newest: TrimVillage holds what only some buildings carry (red shutters, copper, awning, painted window surrounds, signs, the church
-clock), and BoardWall is a boarded wall whose weathering follows its height, which a strip that repeats every 2 m cannot do.
+clock), and BoardWall is a boarded wall whose weathering follows its height, which a strip that repeats every 2 m cannot do. TrimSlope, TrimSigns, TrimBoards, TrimProps
+and TrimMachine serve the piste, the painted signs, the signs the game writes on, the terrace and the groomer; a post, a marker or a flag takes everything from one of them, so the game can draw all of a kind in one batch.
 
 **Triangles at the planned counts** (all instances in view, before culling, from the validator's LOD chains):
 

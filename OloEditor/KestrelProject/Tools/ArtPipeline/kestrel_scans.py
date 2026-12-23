@@ -844,6 +844,47 @@ def galvanised(rng, height, width) -> Surface:
     return s
 
 
+def steel_paint(rng, height, width, color, offset, wear: float, rust=(0.150, 0.072, 0.040)) -> Surface:
+    """Brush paint on lift steelwork after some winters: chalky where the sun stood on it, a film of grease and soot, and few small chips
+    that go down to dark rust with a stain round them. `enamel` scatters large orange chips evenly, which reads as stickers up close."""
+    s = fit(scan("green_metal_rust"), height, width, offset)
+    c = s.color
+    paint = 1 - np.clip((c[..., 0] - c[..., 1] + 0.015) / 0.05, 0, 1)
+    detail = luma(c) / np.maximum(blur(luma(c), px(60)), 0.05)
+    detail = detail * paint + (1 - paint)  # the scan's own rust is not wanted
+    tone = np.asarray(color, np.float32)
+    chalk, film = noise(height, width, 5, rng, 5), noise(height, width, 13, rng, 5)
+    painted = tone * np.clip(1 + (detail - 1) * 0.7, 0.80, 1.16)[..., None] * (0.90 + 0.20 * chalk)[..., None]
+    dull = np.clip((film - 0.50) * 3.0, 0, 1)
+    painted = painted * (1 - 0.30 * dull[..., None]) + np.array([0.155, 0.140, 0.120], np.float32) * (0.30 * dull[..., None])
+    ragged = noise(height, width, 150, rng, 5) + 0.60 * noise(height, width, 9, rng, 3)
+    chip = np.clip((ragged - np.quantile(ragged, 1 - 0.045 * wear)) * 26, 0, 1)
+    stain = np.clip(blur(chip, px(9)) * 2.2, 0, 1) * (1 - chip)
+    rusty = np.asarray(rust, np.float32) * (0.55 + 0.9 * noise(height, width, 170, rng, 3))[..., None]
+    s.color = painted * (1 - 0.42 * stain[..., None]) + np.asarray(rust, np.float32) * 1.25 * (0.42 * stain[..., None])
+    s.color = s.color * (1 - chip[..., None]) + rusty * chip[..., None]
+    s.slope = s.slope * 0.45 + gradient(-0.00035 * blur(chip, px(0.8)), working_pixel())
+    s.rough = np.clip(0.40 + 0.14 * chalk + 0.18 * dull + 0.35 * chip, 0.2, 1)
+    s.metal = np.zeros_like(s.rough)
+    s.ao = np.clip(s.ao, 0.85, 1)
+    return s
+
+
+def old_zinc(rng, height, width) -> Surface:
+    """Hot-dip galvanising that has stood outside for years: an even dull grey, fine crystals one sees only up close, faint white runs."""
+    s = blank(height, width, (0.465, 0.475, 0.480), 0.52, 0.80)
+    ident = voronoi(width, 230, rng, rows=height)[2]
+    spangle = (ident * 0.6180339887 % 1.0).astype(np.float32)
+    cloud, fine = noise(height, width, 8, rng, 5), noise(height, width, 220, rng, 3)
+    s.color = np.clip(s.color * (0.955 + 0.050 * spangle + 0.10 * (cloud - 0.5) + 0.05 * (fine - 0.5))[..., None], 0, 1)
+    bloom = np.clip((noise(height, width, 17, rng, 5) - 0.62) * 3, 0, 1)
+    s.color = s.color * (1 - 0.16 * bloom[..., None]) + np.array([0.70, 0.71, 0.70], np.float32) * (0.16 * bloom[..., None])
+    s.rough = np.clip(0.50 + 0.06 * (spangle - 0.5) + 0.12 * cloud + 0.10 * bloom, 0.2, 1)
+    s.metal = np.clip(0.80 - 0.25 * bloom, 0.3, 1)
+    s.slope = gradient(0.00005 * spangle + 0.00025 * cloud, working_pixel())
+    return s
+
+
 def twisted(rng, height, width, strands: float, color, rough, metal, depth, lay=1.0) -> Surface:
     """Rope or webbing: `strands` ridges cross the band diagonally for every band height travelled."""
     s = blank(height, width, color, rough, metal)
@@ -1625,12 +1666,12 @@ def ski_poster(rng, height: int, width: int) -> Surface:
 def trim_lift(rng) -> Surface:
     sheet = Sheet("TrimLift", rng)
     green = (0.225, 0.365, 0.262)  # the dark enamel green of Austrian lift steelwork
-    sheet.put("green", enamel(rng, *sheet.size("green"), green, 700, 0.10))
-    sheet.put("greenWorn", enamel(rng, *sheet.size("greenWorn"), (0.245, 0.375, 0.280), 80, 0.24))
-    sheet.put("cream", enamel(rng, *sheet.size("cream"), (0.76, 0.71, 0.58), 1150, 0.17))
-    sheet.put("grey", enamel(rng, *sheet.size("grey"), (0.40, 0.415, 0.42), 1500, 0.20))
-    sheet.put("red", enamel(rng, *sheet.size("red"), (0.58, 0.075, 0.05), 1300, 0.14))
-    sheet.put("zinc", galvanised(rng, *sheet.size("zinc")))
+    sheet.put("green", steel_paint(rng, *sheet.size("green"), green, 700, 0.10))
+    sheet.put("greenWorn", steel_paint(rng, *sheet.size("greenWorn"), (0.245, 0.375, 0.280), 80, 0.24))
+    sheet.put("cream", steel_paint(rng, *sheet.size("cream"), (0.76, 0.71, 0.58), 1150, 0.17))
+    sheet.put("grey", steel_paint(rng, *sheet.size("grey"), (0.40, 0.415, 0.42), 1500, 0.20))
+    sheet.put("red", steel_paint(rng, *sheet.size("red"), (0.58, 0.075, 0.05), 1300, 0.14))
+    sheet.put("zinc", old_zinc(rng, *sheet.size("zinc")))
     old = _boards("old_planks_02", OLD)
     sheet.put("slat0", timber(old[2], rng, *sheet.size("slat0"), (0.53, 0.385, 0.25), 0.95, 1.0, 0.5, crop=280))
     sheet.put("slat1", timber(old[0], rng, *sheet.size("slat1"), (0.48, 0.35, 0.235), 0.95, 1.0, 0.5, crop=280))

@@ -16,8 +16,10 @@ to be, with three reference assets and the budgets' reasons, in the
 | shared helpers | `OloEditor/KestrelProject/Tools/ArtPipeline/` | `kestrel_art` (builder, export, report), `kestrel_publish` (staged publish with rollback), part kits, `preview.py` |
 | material library | `Tools/ArtPipeline/kestrel_materials.py` → `Assets/Materials/Library/` | seeded tiling PBR sets, each with its import settings |
 | scan-based sets | `Tools/ArtPipeline/kestrel_scans.py`, `build_scans.py` → the same folder | tiles and trim sheets composed from CC0 scans; what new assets use |
+| slope sheets | `Tools/ArtPipeline/kestrel_slope_sheets.py`, `build_slope_sheets.py` → the same folder | TrimSlope, TrimSigns, TrimBoards, TrimProps, TrimMachine; importing the module adds them to `TRIMS` and the library |
 | part kits | `kestrel_alpine_kit.py`, `kestrel_lift_kit.py`, `kestrel_ski_kit.py` | walls, roofs, joinery, snow; towers, sheaves, bullwheels, chairs; skis, bindings, poles |
 | vehicles | `kestrel_shell.py`, `kestrel_vehicle_kit.py`, `kestrel_load_kit.py`, `kestrel_vehicle_sheets.py`, `build_vehicle_sheets.py` | smooth bodies cut into panels, with exact normals; wheels, lamps, glass, seats, snow; boards, barrels, crates, churns, sacks, chains; paints that share one mesh ([Vehicles/README.md](../../OloEditor/KestrelProject/Assets/Models/Vehicles/README.md)) |
+| more kits | `kestrel_village_kit.py`, `kestrel_station_kit.py`, `kestrel_slope_kit.py`, `kestrel_machine_kit.py`, `kestrel_prop_kit.py` | village buildings; lift halls, drives, tension gear; poles, planks, signs, flags, snow on the ground; valves and hoses; canvas, porcelain, horns |
 | import settings | `<map>.png.oloimport`, `<model>.gltf.oloimport` | BC7/BC5 and colour space per map; auto-LOD settings per model |
 | validate | `OloEngine/src/OloEngine/Asset/Validation/` | `AssetValidation::Validate` against `Tools/ArtPipeline/ArtPipeline.yaml` |
 | capture | `KestrelArtCaptureEvidenceTest`, `contact_sheet.py` | close-up, turntable and strategy-distance frames on both backends, laid out per part |
@@ -41,7 +43,8 @@ to be, with three reference assets and the budgets' reasons, in the
    rerun without changes publishes nothing. A closed shell that faces inwards stops the build: Blender
    lights both sides and hides the fault, but in the engine the part turns into a mirror. Two more things stop it:
    - more than 1 % of what one sees of the part are **backs of faces**, which the game leaves out and Blender draws
-     (half of every iron roof was missing that way, #2147);
+     (half of every iron roof was missing that way, #2147). `Builder.lathe` cannot know which side of an open surface is its
+     outside; importing `kestrel_slope_kit` gives it a rule, and `kestrel_prop_kit.spun(..., inside=True)` is for a lampshade's white side;
    - something stands in a space that `Builder.approach` keeps clear, in front of a door, gate, steps, counter or bench. The
      kits' doors, gates, steps and benches claim that space themselves; a counter needs its own call.
 3. Write `<Name>.oloassetspec` beside it: one entry per part with its `Kind`, its `Size` (the
@@ -50,8 +53,9 @@ to be, with three reference assets and the budgets' reasons, in the
    building's Size is its `Buildings.olocontent` Size, and its Footprint is ±Size/2 in x and z.
    Add two or three `CloseUps`, camera positions `[ex, ey, ez, tx, ty, tz, fov]` in the part's own
    space, where the detail has to hold up, a `Reference` photograph and `Notes` (what is good, what
-   is not there yet, how long it took). The captures and the contact sheet read these; the validator
-   ignores them.
+   is not there yet, how long it took); `MoreReferences` lists further photographs. The captures and the contact sheet read
+   these; the validator ignores them. A sign that the game writes on lists its `TextFields`
+   ([the keys](../../OloEditor/KestrelProject/Assets/Models/Piste/ArrowBoard/README.md#text-fields)).
    Add a register entry for the new asset folder (see [the licence register](#the-licence-register)).
 4. Validate: `OloEngine-Tests --gtest_filter=KestrelArtPipeline*` (headless, about a second per
    asset). For the look, `Tools/ArtPipeline/preview.py` renders a Blender preview (`--shot=` takes a
@@ -75,9 +79,17 @@ to be, with three reference assets and the budgets' reasons, in the
    run `Kestrel-Tests --gtest_filter=KestrelReferenceAssetsInGame.*` with `OLO_KESTREL_INGAME=vulkan` or
    `gl`; it also shows the offices and the valley station on a slope. `OLO_KESTREL_INGAME_LIFT=t_bar` or
    `double_chair` shows that lift instead. `KestrelVillageInGame.*`, with the same variable and in a process of its own, puts
-   ski school, Gasthof, church and farmhouses there under snow. The PNGs go to `OloEditor/assets/tests/visual/ingame/`.
-5. A building gets its model handle in `Buildings.olocontent` (`Mesh:`) once the editor has
-   registered the file in `AssetRegistry.oar`.
+   ski school, Gasthof, church and farmhouses there under snow. `KestrelSlopesInGame.*` takes
+   terrace, signs, groomer and snow gun with the cameras of their Blender pictures, or with
+   `OLO_KESTREL_INGAME_SCENE=rope_tow`, `t_bar`, `single_chair` or `double_chair` that lift with its station models. The PNGs go to `OloEditor/assets/tests/visual/ingame/`.
+5. Register the new models and library maps; a new file's handle comes from its path, so two branches give it the same one.
+   Git cannot merge the registry: take one side and join the other with `--merge`.
+
+   ```powershell
+   python OloEditor/KestrelProject/Tools/ArtPipeline/register_assets.py
+   ```
+
+   A building gets its model handle in `Buildings.olocontent` (`Mesh:`).
 
 A model that is not generated (a scan, a purchased model) skips step 1 and needs a register
 entry and a `NOTICE` before it is committed.
@@ -127,17 +139,29 @@ with 20,000 skiers on screen ([north-star.md](../process/north-star.md)):
 |---|---:|---:|---:|---:|---|---|
 | LiftTower | 12,000 | 1024 | 12 MiB | 3 | 2.5–30 m | BaseCentre |
 | LiftCarrier | 3,000 | 1024 | 12 MiB | 2 | 0.3–4 m | TopAnchor |
-| LiftStation | 24,000 | 1024 | 24 MiB | 3 | 1.5–16 m | BaseAnchor |
+| LiftStation | 48,000 | 1024 | 24 MiB | 3 | 1.5–16 m | BaseAnchor |
 | Building | 80,000 | 1024 | 24 MiB | 3 | 0.3–32 m | BaseCentre |
-| Prop | 15,000 | 1024 | 8 MiB | 3 | 0.2–6 m | BaseCentre |
+| Prop | 16,000 | 1024 | 8 MiB | 3 | 0.2–6 m | BaseCentre |
 | Car | 36,000 | 1024 | 8 MiB | 3 | 1.2–2 m | BaseCentre |
 | HeavyVehicle | 60,000 | 1024 | 8 MiB | 3 | 1.6–3.4 m | BaseCentre |
 | VehicleDoor | 1,500 | 1024 | 8 MiB | 1 | 0.8–2.2 m | BaseAnchor |
 | VehicleLoad | 8,000 | 1024 | 8 MiB | 2 | 0.2–2.2 m | BaseAnchor |
 | Wheel | 8,500 | 1024 | 8 MiB | 2 | 0.2–0.8 m | BaseAnchor |
 | Character | 9,000 | 512 | 4 MiB | 3 | 1.5–2.1 m | BaseCentre |
+| AnchoredProp | 15,000 | 1024 | 8 MiB | 2 | 0.8–6 m | BaseAnchor |
+| Stake | 80 | 1024 | 8 MiB | 1 | 0.8–3 m | BaseAnchor |
+| Mast | 9,000 | 1024 | 8 MiB | 2 | 2.5–14 m | BaseAnchor |
+| WallProp | 2,500 | 1024 | 8 MiB | 1 | 0.2–1.5 m | BaseAnchor, on the wall's face |
+| SignBoard | 600 | 1024 | 8 MiB | 1 | 0.05–0.5 m | BaseAnchor, in the post's middle |
+| WireSpan | 1,000 | 1024 | 8 MiB | 1 | 0.1–3 m | BaseAnchor, where the wires leave a pole |
+| Vehicle | 60,000 | 1024 | 8 MiB | 3 | 1–4 m | BaseCentre |
+| Drag | 14,000 | 1024 | 8 MiB | 3 | 0.2–1 m | BaseAnchor |
+| Hose | 5,400 | 1024 | 8 MiB | 2 | 0.05–0.5 m | BaseCentre |
 
-Library maps have limits of their own: no map larger than 2048, 270 MiB for the whole folder (195 MiB on 2026-12-23). In
+A `Prop`'s pivot is the middle of all of it, snow and all. Where the pivot has to be the place it stands (a signpost, a flag, a
+pair of skis in the snow), the part is an `AnchoredProp`; a `Mast` is the same for what is tall and let 1.3 m into the ground.
+
+Library maps have limits of their own: no map larger than 2048, 270 MiB for the whole folder (255 MiB on 2026-12-23). In
 the packed game a second building with the same materials costs no texture memory, because its maps are found by
 their asset handle, and each handle is loaded once; so every library map must be in `AssetRegistry.oar`. A run from
 loose files (the editor, the test binary) loads a map again for every model that names it, and uncompressed: read in the

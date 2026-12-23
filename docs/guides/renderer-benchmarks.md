@@ -220,7 +220,8 @@ a `GTEST_SKIP`-unless-flagged tool-mode case (`BenchmarkCaptureTest`), the same 
 
 **MCP:** `olo_benchmark_capture` runs the same core inside a live editor — this is the
 route that runs manifests under `--rhi=vulkan`, since the test binary's headless context
-is GL-only.
+is GL-only. Keep the editor window open for the whole capture: a minimized window renders
+no frames, so the tool stops with an error naming the camera and writes no result (#1871).
 
 Both fronts share one core (`OloEngine/src/OloEngine/Renderer/Benchmark/`):
 

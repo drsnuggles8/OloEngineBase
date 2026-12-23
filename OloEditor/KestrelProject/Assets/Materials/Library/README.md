@@ -30,6 +30,17 @@ python OloEditor/KestrelProject/Tools/ArtPipeline/build_scans.py          # need
 python OloEditor/KestrelProject/Tools/ArtPipeline/build_scans.py --check
 ```
 
+Five more trim sheets, for slopes, machines and props, have their layout and painters in
+`Tools/ArtPipeline/kestrel_slope_sheets.py` and a script of their own: `TrimSlope` (sign paint, peeled poles, planks, bamboo,
+hemp, iron, cloth), `TrimSigns` (every lettered board, disc and plate, and the clock's dial), `TrimBoards` (markers and arrow boards without text,
+with their post, for the names the game writes), `TrimProps` (striped canvas, beech, barrel
+oak, light metal, wool) and `TrimMachine` (the groomer's paint, track, glass and lamps).
+
+```powershell
+python OloEditor/KestrelProject/Tools/ArtPipeline/build_slope_sheets.py [TrimSigns ...]
+python OloEditor/KestrelProject/Tools/ArtPipeline/build_slope_sheets.py --check
+```
+
 Colour and normal maps are 2048 pixels, about 1,024 per metre (snow: 1024 pixels), ORM maps half that: 12 MiB
 a set on the graphics card. The layout is counted in 1024 units whatever the map size (`MAP_SCALE`).
 
