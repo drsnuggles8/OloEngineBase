@@ -131,10 +131,10 @@ namespace Kestrel::GuestCrowd
         LiftVisuals::World Cableways;
         std::unordered_map<u64, Path> Runs;
         std::unordered_map<u64, Line> Lifts;
-        std::unordered_map<u64, glm::vec3> Nodes; // node positions, metres, with their heights
+        std::unordered_map<u64, glm::vec3> Nodes;     // node positions, metres, with their heights
         std::unordered_map<u64, Surroundings> Around; // the ground around them; none: level
-        OloEngine::TArray<RiderPlace> Riders;     // sorted by Rider
-        SkiClass::World Classes;                  // the ski schools and their pupils (#1859)
+        OloEngine::TArray<RiderPlace> Riders;         // sorted by Rider
+        SkiClass::World Classes;                      // the ski schools and their pupils (#1859)
         u64 NetworkRevision = ~0ull;
         u64 GroundKey = ~0ull;
         u64 ContentFingerprint = ~0ull;
