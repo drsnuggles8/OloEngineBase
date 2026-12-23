@@ -14,13 +14,14 @@
 option(OLO_SEED_FROM_WORKTREES
     "Take a new worktree's vcpkg packages and fetched sources from another worktree that has the same ones" ON)
 
-# Both kinds of seeding set cache variables for one configure only. Left in the cache,
-# VCPKG_MANIFEST_INSTALL=OFF would make later configures ignore a changed vcpkg.json, and
-# FETCHCONTENT_SOURCE_DIR_<NAME> a changed pin.
+# FetchContent seeding sets FETCHCONTENT_SOURCE_DIR_<NAME> in the cache for one configure only,
+# and vcpkg.cmake's CMAKE_DEPENDENT_OPTION writes our shadowed VCPKG_MANIFEST_INSTALL=OFF into the
+# cache during project(). Restore both so later configures still run vcpkg and notice changed pins.
 function(olo_forget_first_configure)
-    if(OLO_VCPKG_INSTALL_SKIPPED)
+    get_property(_vcpkg_skipped GLOBAL PROPERTY OLO_VCPKG_INSTALL_SKIPPED)
+    if(_vcpkg_skipped)
         set(VCPKG_MANIFEST_INSTALL ON CACHE BOOL "Install the dependencies listed in your manifest" FORCE)
-        unset(OLO_VCPKG_INSTALL_SKIPPED CACHE)
+        set_property(GLOBAL PROPERTY OLO_VCPKG_INSTALL_SKIPPED OFF)
     endif()
     foreach(_name IN LISTS OLO_SEEDED_SOURCES)
         unset(FETCHCONTENT_SOURCE_DIR_${_name} CACHE)
@@ -70,7 +71,13 @@ function(olo_prepare_vcpkg_packages)
             return()
         endif()
     endforeach()
-    if("${VCPKG_TARGET_TRIPLET}" STREQUAL "" OR (DEFINED VCPKG_INSTALLED_DIR AND NOT VCPKG_INSTALLED_DIR STREQUAL _installed)
+    set(_effective_installed "${_installed}")
+    if(DEFINED VCPKG_INSTALLED_DIR)
+        set(_effective_installed "${VCPKG_INSTALLED_DIR}")
+    elseif(DEFINED _VCPKG_INSTALLED_DIR)
+        set(_effective_installed "${_VCPKG_INSTALLED_DIR}")
+    endif()
+    if("${VCPKG_TARGET_TRIPLET}" STREQUAL "" OR NOT _effective_installed STREQUAL _installed
        OR (DEFINED VCPKG_MANIFEST_DIR AND NOT VCPKG_MANIFEST_DIR STREQUAL CMAKE_SOURCE_DIR))
         message(STATUS "vcpkg packages: not looking in other worktrees, because this tree does not use a preset's triplet and directories")
         return()
@@ -91,8 +98,12 @@ function(olo_prepare_vcpkg_packages)
             -Features "${VCPKG_MANIFEST_FEATURES}"
         RESULT_VARIABLE _result)
     if(_result EQUAL 0)
-        set(VCPKG_MANIFEST_INSTALL OFF CACHE BOOL "Install the dependencies listed in your manifest" FORCE)
-        set(OLO_VCPKG_INSTALL_SKIPPED ON CACHE INTERNAL "This configure took its packages from another worktree")
+        # Keep the cache ON before project() so an early failure never leaves installs disabled,
+        # shadow it with a normal variable for project(), and restore the cache after project()
+        # because vcpkg.cmake's CMAKE_DEPENDENT_OPTION copies the shadowed OFF into the cache.
+        set(VCPKG_MANIFEST_INSTALL ON CACHE BOOL "Install the dependencies listed in your manifest")
+        set(VCPKG_MANIFEST_INSTALL OFF PARENT_SCOPE)
+        set_property(GLOBAL PROPERTY OLO_VCPKG_INSTALL_SKIPPED ON)
         cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL olo_forget_first_configure)
         # vcpkg.cmake adds this only after an install.
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/vcpkg.json")
@@ -104,6 +115,13 @@ endfunction()
 # Call after FETCHCONTENT_BASE_DIR is set and before the first FetchContent or CPM declaration.
 # The arguments are the CMake files that pin repositories.
 function(olo_prepare_fetched_sources)
+    # Restore VCPKG_MANIFEST_INSTALL right after project() so a failure later in configure does
+    # not leave the cache disabled either.
+    get_property(_vcpkg_skipped GLOBAL PROPERTY OLO_VCPKG_INSTALL_SKIPPED)
+    if(_vcpkg_skipped)
+        set(VCPKG_MANIFEST_INSTALL ON CACHE BOOL "Install the dependencies listed in your manifest" FORCE)
+        set_property(GLOBAL PROPERTY OLO_VCPKG_INSTALL_SKIPPED OFF)
+    endif()
     if(NOT CMAKE_HOST_WIN32 OR NOT "$ENV{CI}" STREQUAL "")
         return()
     endif()
@@ -126,8 +144,10 @@ function(olo_prepare_fetched_sources)
     set(_pins "")
     foreach(_file IN LISTS ARGN)
         file(READ "${_file}" _text)
-        string(APPEND _pins "${_text}")
+        string(REGEX REPLACE "#[^\n]*" "" _text "${_text}")
+        string(APPEND _pins "${_text}\n")
     endforeach()
+    string(TOLOWER "${_pins}" _pins_lower)
     include(FetchContent)
     file(GLOB _markers "${FETCHCONTENT_BASE_DIR}/*-src/.git/olo-pin")
     set(_seeded "")
@@ -136,17 +156,30 @@ function(olo_prepare_fetched_sources)
         cmake_path(GET _source PARENT_PATH _source)
         cmake_path(GET _source FILENAME _name)
         string(REGEX REPLACE "-src$" "" _name "${_name}")
+        string(TOLOWER "${_name}" _name_lower)
         string(TOUPPER "${_name}" _upper)
-        file(READ "${_marker}" _commit)
         # Someone who points FetchContent at a directory of their own keeps it.
-        if(NOT _pins MATCHES "GIT_TAG[ \t]+${_commit}" OR FETCHCONTENT_SOURCE_DIR_${_upper})
+        if(FETCHCONTENT_SOURCE_DIR_${_upper})
             continue()
         endif()
-        if(_pins MATCHES "CPMAddPackage\\([^()]*GIT_TAG[ \t]+${_commit}[^()]*DOWNLOAD_ONLY YES")
-            # CPM downloads these with a direct FetchContent_Populate() call, which ignores
-            # FETCHCONTENT_SOURCE_DIR_<NAME>. It makes none for content that is there already.
-            FetchContent_SetPopulated(${_name} SOURCE_DIR "${_source}" BINARY_DIR "${FETCHCONTENT_BASE_DIR}/${_name}-build")
-        else()
+        file(READ "${_marker}" _commit)
+        string(STRIP "${_commit}" _commit)
+        string(TOLOWER "${_commit}" _commit_lower)
+        string(REGEX REPLACE "\\." "\\\\." _name_rx "${_name_lower}")
+        string(REGEX MATCH "cpmaddpackage[ \t\r\n]*\\([ \t\r\n]*name[ \t\r\n]+${_name_rx}[ \t\r\n]+[^()]*\\)" _cpm_call "${_pins_lower}")
+        if(_cpm_call AND _cpm_call MATCHES "(^|[ \t\r\n])git_tag[ \t\r\n]+${_commit_lower}([ \t\r\n)]|$)")
+            if(_cpm_call MATCHES "(^|[ \t\r\n])download_only[ \t\r\n]+(yes|on|true|1)([ \t\r\n)]|$)")
+                # CPM downloads these with a direct FetchContent_Populate() call, which ignores
+                # FETCHCONTENT_SOURCE_DIR_<NAME>. It makes none for content that is there already.
+                FetchContent_SetPopulated(${_name} SOURCE_DIR "${_source}" BINARY_DIR "${FETCHCONTENT_BASE_DIR}/${_name}-build")
+            else()
+                set(FETCHCONTENT_SOURCE_DIR_${_upper} "${_source}" CACHE PATH "" FORCE)
+                list(APPEND _seeded "${_upper}")
+            endif()
+            continue()
+        endif()
+        string(REGEX MATCH "fetchcontent_declare[ \t\r\n]*\\([ \t\r\n]*${_name_rx}[ \t\r\n]+[^()]*\\)" _fc_call "${_pins_lower}")
+        if(_fc_call AND _fc_call MATCHES "(^|[ \t\r\n])git_tag[ \t\r\n]+${_commit_lower}([ \t\r\n)]|$)")
             set(FETCHCONTENT_SOURCE_DIR_${_upper} "${_source}" CACHE PATH "" FORCE)
             list(APPEND _seeded "${_upper}")
         endif()

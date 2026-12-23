@@ -126,7 +126,10 @@ function Read-InstalledTree([string] $Dir) {
         }
         if ($field['Feature']) { continue }
         $tree.Packages[$name] = [string] $field['Abi']
-        $tree.Lists += "$($field['Package'])_$($field['Version'])_$($field['Architecture']).list"
+        $tree.Lists += @{
+            File = "$($field['Package'])_$($field['Version'])_$($field['Architecture']).list"
+            AbiInfo = "$($field['Architecture'])/share/$($field['Package'])/vcpkg_abi_info.txt"
+        }
     }
     # vcpkg records each step of an install here and folds it into the status file afterwards.
     $updates = Join-Path $Dir 'vcpkg/updates'
@@ -249,9 +252,14 @@ function Copy-InstalledTree($Tree, [string] $Staging) {
     [void] [System.IO.Directory]::CreateDirectory("$Staging/vcpkg/updates")
     $entries = [System.Collections.Generic.List[string]]::new()
     foreach ($list in $Tree.Lists) {
-        $source = Join-Path $Tree.Dir "vcpkg/info/$list"
-        [System.IO.File]::Copy($source, "$Staging/vcpkg/info/$list")
-        $entries.AddRange([string[]] @([System.IO.File]::ReadAllLines($source) -ne ''))
+        $source = Join-Path $Tree.Dir "vcpkg/info/$($list.File)"
+        $text = [System.IO.File]::ReadAllText($source)
+        $lines = @($text -split '\r?\n' -ne '')
+        if (-not $text.EndsWith("`n") -or $lines -cnotcontains $list.AbiInfo) {
+            throw "$($list.File) is incomplete"
+        }
+        [System.IO.File]::Copy($source, "$Staging/vcpkg/info/$($list.File)")
+        $entries.AddRange([string[]] $lines)
     }
     $counts = [OloPackageLinks]::Take($Tree.Dir, $Staging, $entries.ToArray())
 

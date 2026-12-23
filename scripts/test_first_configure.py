@@ -38,12 +38,12 @@ message(STATUS "declared=${{declared_SOURCE_DIR}} downloaded=${{downloaded_SOURC
 PINS = '''FetchContent_Declare(
     declared  # used with MakeAvailable
     GIT_REPOSITORY {url}
-    GIT_TAG {commit}  # main
+    GIT_TAG {declared_commit}  # main
 )
 FetchContent_MakeAvailable(declared)
 CPMAddPackage(NAME downloaded
     GIT_REPOSITORY {url}
-    GIT_TAG {commit}
+    GIT_TAG {downloaded_commit}
     DOWNLOAD_ONLY YES)
 '''
 
@@ -201,6 +201,12 @@ class FirstConfigure(unittest.TestCase):
             write(status, finished.replace('install ok installed', 'install ok half-installed'))
             self.assert_not_seeded(self.seed(tree), tree, 'half-installed')
             write(status, finished)
+        with self.subTest('a package list is truncated'):
+            package_list = self.installed(self.donor) / f'vcpkg/info/olo-a_1_{TRIPLET}.list'
+            original_list = package_list.read_text()
+            write(package_list, f'{TRIPLET}/\n')
+            self.assert_not_seeded(self.seed(tree), tree, 'is incomplete')
+            write(package_list, original_list)
         with self.subTest('a file is missing'):
             self.header(self.donor).unlink()
             self.assert_not_seeded(self.seed(tree), tree, 'include/olo-a.h')
@@ -236,20 +242,24 @@ class FirstConfigure(unittest.TestCase):
         self.assertEqual(self.header(self.donor).read_text(), 'first a')
         self.assertEqual((self.installed(self.donor) / 'vcpkg/status').read_bytes(), records)
 
-    def cmake_tree(self, tree, commit, before_project=''):
+    def cmake_tree(self, tree, commit, before_project='', downloaded_commit=None):
         write(tree / 'CMakeLists.txt', ROOT_CMAKE.format(
             module=(REPO / 'cmake/FirstConfigure.cmake').as_posix(), cpm=(REPO / 'cmake/CPM.cmake').as_posix(),
             before_project=before_project))
-        write(tree / 'pins.cmake', PINS.format(url=(self.root / 'upstream').as_posix(), commit=commit))
+        write(tree / 'pins.cmake', PINS.format(
+            url=(self.root / 'upstream').as_posix(),
+            declared_commit=commit,
+            downloaded_commit=downloaded_commit or commit))
 
-    def configure(self, tree, env=None):
+    def configure(self, tree, env=None, extra_args=()):
         environment = {**ENV, **(env or {})}
         return subprocess.run(
             ['cmake', '-S', str(tree), '-B', str(tree / 'build-cached'), '-G', 'Ninja',
              f'-DCMAKE_TOOLCHAIN_FILE={(VCPKG_ROOT / "scripts/buildsystems/vcpkg.cmake").as_posix()}',
              f'-DVCPKG_TARGET_TRIPLET={TRIPLET}', f'-DVCPKG_HOST_TRIPLET={TRIPLET}',
              f'-DVCPKG_OVERLAY_PORTS={(tree / "cmake/overlay-ports").as_posix()}',
-             f'-DVCPKG_OVERLAY_TRIPLETS={(tree / "cmake/triplets").as_posix()}'],
+             f'-DVCPKG_OVERLAY_TRIPLETS={(tree / "cmake/triplets").as_posix()}',
+             *extra_args],
             capture_output=True, text=True, errors='replace', env=environment)
 
     def upstream_commit(self, text):
@@ -275,18 +285,26 @@ class FirstConfigure(unittest.TestCase):
         for name in ('declared', 'downloaded'):
             self.seeded_source(name, first)
         self.install(self.donor)
-        tree = self.worktree('new')
-        self.cmake_tree(tree, first, 'if(STOP)\n  message(FATAL_ERROR "stopped")\nendif()')
-        vendor = tree / 'OloEngine/vendor/clang'
-
-        # A configure that stops after the packages were taken leaves the install switched off ...
-        write(tree / 'CMakeLists.txt', 'set(STOP ON)\n' + (tree / 'CMakeLists.txt').read_text())
-        stopped = self.configure(tree)
+        # A configure that stops after the packages were taken keeps VCPKG_MANIFEST_INSTALL ON in
+        # the cache, while still honouring an explicit -DVCPKG_MANIFEST_INSTALL=OFF on retry.
+        retry = self.worktree('retry')
+        self.cmake_tree(retry, first, 'if(STOP)\n  message(FATAL_ERROR "stopped")\nendif()')
+        write(retry / 'CMakeLists.txt', 'set(STOP ON)\n' + (retry / 'CMakeLists.txt').read_text())
+        stopped = self.configure(retry)
         self.assertNotEqual(stopped.returncode, 0)
-        self.assertTrue(self.header(tree).exists(), stopped.stdout + stopped.stderr)
-        # ... and the next one switches it on again. Take the packages anew to see the whole run.
-        shutil.rmtree(self.installed(tree))
+        self.assertTrue(self.header(retry).exists(), stopped.stdout + stopped.stderr)
+        self.assertIn('VCPKG_MANIFEST_INSTALL:BOOL=ON', self.cache(retry))
+        shutil.rmtree(self.installed(retry))
+        self.cmake_tree(retry, first)
+        opted_out = self.configure(retry, extra_args=('-DVCPKG_MANIFEST_INSTALL=OFF',))
+        self.assertEqual(opted_out.returncode, 0, opted_out.stdout + opted_out.stderr)
+        self.assertNotIn('Running vcpkg install', opted_out.stdout + opted_out.stderr)
+        self.assertFalse(self.installed(retry).exists())
+
+        # A fresh configure takes both packages and fetched sources, leaving no override behind.
+        tree = self.worktree('new')
         self.cmake_tree(tree, first)
+        vendor = tree / 'OloEngine/vendor/clang'
         result = self.configure(tree)
         output = result.stdout + result.stderr
         self.assertEqual(result.returncode, 0, output)
@@ -303,13 +321,34 @@ class FirstConfigure(unittest.TestCase):
         self.assertRegex((tree / 'build-cached/build.ninja').read_text(), r'[ /\\]vcpkg\.json\b',
                          'a changed manifest would not configure again')
 
-        # A new pin is fetched, over the seeded directories.
-        write(tree / 'pins.cmake', PINS.format(url=(self.root / 'upstream').as_posix(), commit=second))
+        # Updating only one dependency's pin fetches that one even while another still pins the old commit.
+        write(tree / 'pins.cmake', PINS.format(
+            url=(self.root / 'upstream').as_posix(), declared_commit=second, downloaded_commit=first))
         result = subprocess.run(['cmake', '-S', str(tree), '-B', str(tree / 'build-cached'), '-DVCPKG_MANIFEST_INSTALL=OFF'],
                                 capture_output=True, text=True, errors='replace', env=ENV)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        for name in ('declared', 'downloaded'):
-            self.assertEqual((vendor / f'{name}-src/source.txt').read_text(), 'second')
+        self.assertEqual((vendor / 'declared-src/source.txt').read_text(), 'second')
+        self.assertEqual((vendor / 'downloaded-src/source.txt').read_text(), 'first')
+        self.assertFalse((vendor / 'downloaded-subbuild').exists())
+
+        # Updating the second dependency's pin fetches it too.
+        write(tree / 'pins.cmake', PINS.format(
+            url=(self.root / 'upstream').as_posix(), declared_commit=second, downloaded_commit=second))
+        result = subprocess.run(['cmake', '-S', str(tree), '-B', str(tree / 'build-cached'), '-DVCPKG_MANIFEST_INSTALL=OFF'],
+                                capture_output=True, text=True, errors='replace', env=ENV)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual((vendor / 'downloaded-src/source.txt').read_text(), 'second')
+
+    def test_legacy_vcpkg_installed_dir_override_is_not_seeded(self):
+        commit = self.upstream_commit('first')
+        self.install(self.donor)
+        tree = self.worktree('legacy-override')
+        self.cmake_tree(tree, commit, 'message(FATAL_ERROR "reached project()")')
+        custom_dir = (self.root / 'custom-empty').as_posix()
+        result = self.configure(tree, extra_args=(f'-D_VCPKG_INSTALLED_DIR={custom_dir}',))
+        self.assertIn('reached project()', result.stderr)
+        self.assertIn("does not use a preset's triplet and directories", result.stdout)
+        self.assertFalse(self.installed(tree).exists())
 
     def test_ci_takes_nothing(self):
         commit = self.upstream_commit('first')
