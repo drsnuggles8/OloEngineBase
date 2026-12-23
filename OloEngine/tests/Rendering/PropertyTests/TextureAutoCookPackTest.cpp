@@ -34,6 +34,7 @@
 #include "OloEngine/Renderer/TextureImportSettings.h"
 #include "OloEngine/Serialization/AssetPackFile.h"
 #include "OloEngine/Serialization/FileStream.h"
+#include "TestPaths.h"
 
 #include <stb_image/stb_image_write.h>
 
@@ -349,9 +350,6 @@ TEST_F(TextureAutoCookPackTest, AnAlphaCutoutShipsItsCoverageChain)
 {
     OLO_ENSURE_GPU_OR_SKIP();
 
-#ifndef OLO_TEST_EDITOR_ROOT
-    GTEST_SKIP() << "OLO_TEST_EDITOR_ROOT is not defined; the vegetation card cannot be found";
-#else
     const fs::path card =
         fs::path(OLO_TEST_EDITOR_ROOT) / "SandboxProject/Assets/Models/Vegetation/pine/Textures/pine_card.png";
     m_SourcePath = m_TempDir / "Assets" / "pine_card.png";
@@ -379,7 +377,6 @@ TEST_F(TextureAutoCookPackTest, AnAlphaCutoutShipsItsCoverageChain)
     Ref<Texture2D> boxed = RoundTrip(handle, recordSize);
     ASSERT_TRUE(boxed && boxed->IsLoaded());
     EXPECT_EQ(boxed->GetMipLevelCount(), 10u);
-#endif
 }
 
 // #1462: a packed texture is cooked in the colour space of the material SLOTS that use it,

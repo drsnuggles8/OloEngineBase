@@ -131,6 +131,7 @@ olo_add_game_module(Kestrel
         Kestrel/Weather/KestrelWeatherHistory.h
         Kestrel/Weather/KestrelWeatherSource.cpp
         Kestrel/Weather/KestrelWeatherSource.h
+    TEST_MAIN Tests/KestrelTestMain.cpp
     TEST_SOURCES
         Tests/KestrelStressTest.cpp
         Tests/KestrelNamedSaveTest.cpp
@@ -147,7 +148,6 @@ olo_add_game_module(Kestrel
         Tests/KestrelTrailToolTest.cpp
         Tests/KestrelConstructionTestSupport.h
         Tests/KestrelSceneTestGuardTest.cpp
-        Tests/KestrelTestMain.cpp
         Tests/KestrelTestSupport.h
         Tests/KestrelModuleRegistrationTest.cpp
         Tests/SkierAnimationTest.cpp

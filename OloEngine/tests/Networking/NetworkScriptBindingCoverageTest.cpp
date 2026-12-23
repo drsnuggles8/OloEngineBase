@@ -1,4 +1,5 @@
 #include "OloEnginePCH.h"
+#include "TestPaths.h"
 #include <gtest/gtest.h>
 
 // OLO_TEST_LAYER: unit
@@ -27,10 +28,6 @@
 #include <set>
 #include <sstream>
 #include <string>
-
-#ifndef OLO_TEST_EDITOR_ROOT
-#error "OLO_TEST_EDITOR_ROOT must be defined by the test target's CMake — see OloEngine/tests/CMakeLists.txt"
-#endif
 
 namespace fs = std::filesystem;
 

@@ -34,6 +34,7 @@
 #include "OloEngine/Groom/GroomStrandMesh.h"
 
 #include "Groom/GroomStrandFixture.h"
+#include "TestPaths.h"
 
 #include <gtest/gtest.h>
 

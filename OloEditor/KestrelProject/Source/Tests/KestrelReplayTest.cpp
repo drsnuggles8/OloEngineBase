@@ -66,6 +66,7 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Terrain/TerrainDataOverlay.h"
+#include "OloEngine/Terrain/TerrainMaterial.h"
 
 #include <nlohmann/json.hpp>
 
@@ -80,8 +81,11 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
+#include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace Kestrel::Tests
@@ -1936,6 +1940,92 @@ namespace Kestrel::Tests
         EXPECT_EQ(report.CheckpointsCompared, trace->Checkpoints.size());
         EXPECT_EQ(report.CommandsInjected, trace->Commands.size());
         resumed->OnRuntimeStop();
+    }
+
+    // Continue in the game (#2163): the start valley, played, saved and loaded over a fresh copy of its
+    // scene. The simulated snow is in the digest; what the ground is drawn with is not, and it was lost:
+    // the resort came back green. So the two worlds are also compared as scene files.
+    TEST(KestrelSaveResume, TheStartValleyKeepsItsSnowAndItsGround)
+    {
+        const auto open = []
+        {
+            auto scene = Scene::Create();
+            scene->SetRenderingEnabled(false);
+            EXPECT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets/Scenes/KestrelStart.olo"));
+            // Two worlds share one script engine, which refreshes the HUD's clock in only one of them.
+            for (auto [entity, script] : scene->GetAllEntitiesWith<ScriptComponent>().each())
+                script.ClassName.clear();
+            scene->PinGameContent();
+            return scene;
+        };
+        const auto layers = [](Scene& scene)
+        {
+            std::vector<std::string> names;
+            for (auto [entity, terrain] : scene.GetAllEntitiesWith<TerrainComponent>().each())
+            {
+                for (u32 i = 0; terrain.m_Material && i < terrain.m_Material->GetLayerCount(); ++i)
+                {
+                    const auto& layer = terrain.m_Material->GetLayer(i);
+                    names.push_back(std::format("{} {:.2f} {:.2f} {:.2f} {}", layer.Name.ToStdString(), layer.BaseColor.r, layer.BaseColor.g,
+                                                layer.BaseColor.b, layer.TilingScale));
+                }
+            }
+            return names;
+        };
+
+        auto played = open();
+        ASSERT_TRUE(played);
+        SceneSession playing(*played);
+        for (u32 frame = 0; frame < 60; ++frame)
+            EditorFrame(*played, frame);
+        ASSERT_NE(Snow::Find(*played), nullptr);
+        const std::vector<std::string> expected{ "Winter meadow 0.78 0.84 0.91 1200", "Rock 0.31 0.28 0.26 800", "Snow 0.88 0.91 0.96 1600" };
+        ASSERT_EQ(layers(*played), expected);
+        const auto save = SaveGameSerializer::CaptureSceneState(*played);
+        ASSERT_FALSE(save.empty());
+        const auto savedDigest = StateDigest::Compute(*played);
+
+        auto continued = open();
+        ASSERT_TRUE(continued);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*continued, save));
+        EXPECT_EQ(StateDigest::Compute(*continued), savedDigest) << "the simulated world, its snow included";
+        EXPECT_EQ(layers(*continued), expected) << "the ground is drawn without its snow";
+        // The weather fades back in after a load and the interface is built again, so the worlds run on first.
+        SceneSession continuing(*continued);
+        for (u32 frame = 60; frame < 360; ++frame)
+        {
+            EditorFrame(*played, frame);
+            EditorFrame(*continued, frame);
+        }
+        EXPECT_EQ(StateDigest::Compute(*continued), StateDigest::Compute(*played));
+        const auto written = [](const Ref<Scene>& scene)
+        {
+            // The dialogue window is made at run time, with new entity IDs in every world.
+            const auto isId = [](std::string_view line)
+            {
+                line.remove_prefix(std::min(line.find_first_not_of(' '), line.size()));
+                for (const std::string_view key : { "- Entity: ", "ParentHandle: ", "- " })
+                {
+                    if (line.starts_with(key))
+                        return line.find_first_not_of("0123456789", key.size()) == std::string_view::npos;
+                }
+                return false;
+            };
+            std::istringstream file(SceneSerializer(scene).SerializeToYAML());
+            std::multiset<std::string> lines;
+            for (std::string line; std::getline(file, line);)
+            {
+                if (!isId(line))
+                    lines.insert(line);
+            }
+            return lines;
+        };
+        const auto kept = written(played);
+        const auto found = written(continued);
+        EXPECT_GT(kept.size(), 500u);
+        std::vector<std::string> different;
+        std::ranges::set_symmetric_difference(kept, found, std::back_inserter(different));
+        EXPECT_EQ(different, std::vector<std::string>{}) << "the scene file of the loaded world";
     }
 
     // A save written under another KESTREL save version is refused before

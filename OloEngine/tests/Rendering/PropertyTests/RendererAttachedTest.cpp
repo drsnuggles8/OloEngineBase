@@ -6,9 +6,11 @@
 #include "OloEngine/Precipitation/PrecipitationSystem.h"
 #include "OloEngine/Precipitation/ScreenSpacePrecipitation.h"
 #include "OloEngine/Renderer/Camera/EditorCamera.h"
+#include "OloEngine/Renderer/Commands/FrameResourceManager.h"
 #include "OloEngine/Renderer/Debug/GLStateGuard.h"
 #include "OloEngine/Renderer/Framebuffer.h"
 #include "OloEngine/Renderer/Passes/GroomRenderPass.h"
+#include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/Renderer.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/ResourceHandle.h"
@@ -24,6 +26,7 @@
 #include "OloEngine/Task/Scheduler.h"
 #include "OloEngine/Terrain/Foliage/FoliageInteraction.h"
 #include "OloEngine/Terrain/Foliage/FoliageRenderer.h"
+#include "Platform/Vulkan/VulkanDeferredReclaim.h"
 
 #include "GLErrorStateCheck.h"
 #include "TestRenderBackend.h"
@@ -211,6 +214,9 @@ namespace OloEngine::Tests
         }
 
         OloEngine::Tests::EnsureProcessRendererInitialized();
+        // What the previous test's fixture members let go of after its TearDown
+        // drained (they are destroyed with the fixture object): see TearDown.
+        DrainRetiredGpuResources();
 
         // THE ENGINE'S WORKER THREADS, as Application starts them (#1630). The
         // test binary constructs no Application, so a renderer-attached test
@@ -361,6 +367,7 @@ namespace OloEngine::Tests
         // Stopping physics is conditional on whether the test enabled it.
         // For the minimal smoke tests we don't enable physics, so just
         // drop the Scene ref.
+        const bool releasesAWorld = static_cast<bool>(m_Scene);
         m_Scene.Reset();
 
         // THE STREAMING STAGING THIS TEST RESERVED ENDS WITH IT. The groom pass
@@ -379,7 +386,38 @@ namespace OloEngine::Tests
             ADD_FAILURE() << staging << " bytes of representation-streaming staging are still reserved after the "
                                         "scene was released; the next test's requests would be refused for them.";
         }
+
+        // THE GPU OBJECTS THIS TEST LET GO OF ARE FREED WITH ITS WORLD (#2108). A
+        // dropped OpenGL object waits in FrameResourceManager's deletion queue, which
+        // only a pipeline frame runs; a Vulkan one waits in the deferred reclaim
+        // until two more frames have finished on the GPU. A test that drives a subsystem
+        // without a pipeline frame (ForestContract re-bakes the canopy straight
+        // through FoliageRenderer) left its textures retiring for the rest of the
+        // process: 4.3 GB of the forest's pinned representations per run on OpenGL,
+        // one world's worth on Vulkan. A host draws a frame every tick and drains
+        // them there. Only after a SetUp that brought the renderer up. What the
+        // fixture's own members hold goes after this, with the fixture object; the
+        // next renderer-attached SetUp drains that.
+        if (releasesAWorld)
+            DrainRetiredGpuResources();
         RenderPropertyFixture::SetVulkanSceneTestAdmitted(false);
+    }
+
+    void RendererAttachedTest::DrainRetiredGpuResources()
+    {
+        // Outside a frame, so no command list still being recorded names what the
+        // queues hold, and once the device is idle no submitted one does either.
+        RenderCommand::WaitForDeviceIdle();
+        // Twice: a deletion that drops the last Ref to another GPU object queues
+        // that one, possibly into a slot the first pass already ran.
+        FrameResourceManager::Get().FlushAllDeletionQueues();
+        FrameResourceManager::Get().FlushAllDeletionQueues();
+#if OLO_WITH_VULKAN
+        // After the OpenGL-side queue, which may hold the last Ref to a Vulkan object.
+        // FlushAll's precondition is an idle device: the wait above.
+        if (TestRenderBackend::IsVulkanProcess())
+            VulkanDeferredReclaim::Get().FlushAll();
+#endif
     }
 
     void RendererAttachedTest::RunFrames(u32 count, f32 dtSeconds)
