@@ -557,7 +557,7 @@ Entities:
     ProceduralSkyComponent:
       SunDirection: [0.4, 0.8, 0.3]
       Turbidity: 2.4
-      Exposure: 0.1
+      SunStrength: 3.5
       SunIntensity: 1
       SunDiskSize: 1
       ShowSunDisk: true
