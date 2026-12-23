@@ -91,6 +91,10 @@ namespace Kestrel::LiftVisuals
         constexpr f32 kWheelHalfDepth = 0.21f;
         // The camera sees how people move at a station from here.
         constexpr f32 kNearMetres = 400.0f;
+        // A seat is asked for until its rider has set off from the top station.
+        constexpr f64 kSeatKnownSeconds = 300.0;
+        // How far the tow's handle hangs below the rope (BuildTowHandleMesh).
+        constexpr f64 kTowHandleDrop = 0.40;
         // A T-bar let go of is wound in again within this distance.
         constexpr f32 kBarUpMetres = 1.5f;
 
@@ -123,18 +127,74 @@ namespace Kestrel::LiftVisuals
             return hash.Finish();
         }
 
+        // The supports the drawn rope hangs from. Between a station's wheel and its
+        // guide wheels it runs level, or it would jump out of the wheel's groove, so the
+        // first and last spans hang from the guide wheels. The engineering checked a rope
+        // that climbs from the wheel itself, which is higher where the ground climbs: at a
+        // station too steep for the level piece the rope is the one that was checked, and
+        // it passes over the guide wheels.
+        LiftLine::Layout HungFromGuideWheels(const Scene& scene, const Line& line, const LiftLine::Geometry& geometry)
+        {
+            const auto& layout = line.Layout;
+            const auto& level = PartsFor(line.Machine).StationLevel;
+            LiftLine::Layout hung = layout;
+            hung.Supports[0].Distance += level[0];
+            hung.Supports.Last().Distance -= level[1];
+            // A T-bar's bar is wound in where the rope runs low.
+            const f64 hangs = line.Machine.Aerial ? geometry.CarrierDrop + LiftLine::kCarrierGap : line.Tow ? kTowHandleDrop
+                                                                                                            : 0.0;
+            const auto* site = Construction::Find(scene);
+            if (hangs <= 0.0 || !site)
+                return hung;
+            struct Reading
+            {
+                f64 At;
+                f64 Ground;
+            };
+            TArray<Reading> readings; // under the two spans the level pieces lower
+            (void)Construction::WithGroundHeights(scene, *site, Construction::TerrainRead::Preview,
+                                                  [&](const auto& ground, const auto&, const auto&)
+                                                  {
+                constexpr f64 step = 0.5;
+                const f64 first = layout.Supports[1].Distance;
+                const f64 last = layout.Supports[layout.Supports.Num() - 2].Distance;
+                for (i32 i = 1; i * step < layout.Horizontal; ++i)
+                {
+                    const f64 at = i * step;
+                    if (at >= first && at <= last)
+                        continue;
+                    if (const auto height = ground(glm::vec2(layout.PointAt(at))))
+                        readings.Add({ at, *height });
+                } });
+            const auto clearance = [&](const Reading& reading)
+            { return LiftLine::RopeHeightAt(hung, geometry, reading.At, true) - reading.Ground; };
+            for (i32 round = 0; round < 2; ++round)
+            {
+                const auto low = std::ranges::find_if(readings, [&](const Reading& reading)
+                                                      { return clearance(reading) < hangs - 1.0e-3; });
+                if (low == readings.end())
+                    break;
+                // The nearer station's level piece is what lowers it, unless that is gone already.
+                const bool valleyIsLevel = hung.Supports[0].Distance > layout.Supports[0].Distance;
+                const bool topIsLevel = hung.Supports.Last().Distance < layout.Supports.Last().Distance;
+                const bool valley = valleyIsLevel && (!topIsLevel || low->At < 0.5 * layout.Horizontal);
+                OLO_CORE_WARN("[Kestrel] The ground at a lift's {} station is too steep for its rope to run level to the guide wheels: it would pass {:.2f} m above "
+                              "it, {:.1f} m along the line, and needs {:.2f} m. It leaves the wheel as the line was engineered",
+                              valley ? "valley" : "top", clearance(*low), low->At, hangs);
+                if (valley)
+                    hung.Supports[0].Distance = layout.Supports[0].Distance;
+                else
+                    hung.Supports.Last().Distance = layout.Supports.Last().Distance;
+            }
+            return hung;
+        }
+
         bool BuildPath(const Scene& scene, Line& line, const LiftLine::Geometry& geometry)
         {
             // Include the exact stored contact on each train. In between, use
             // the same loaded catenary the crossing and clearance checks used.
             const auto& layout = line.Layout;
-            // Between a station's wheel and its guide wheels the rope runs level, or it
-            // would jump out of the wheel's groove: the first and last spans hang from
-            // the guide wheels.
-            const auto& level = PartsFor(line.Machine).StationLevel;
-            LiftLine::Layout hung = layout;
-            hung.Supports[0].Distance += level[0];
-            hung.Supports.Last().Distance -= level[1];
+            const LiftLine::Layout hung = HungFromGuideWheels(scene, line, geometry);
             TArray<glm::dvec3> centres;
             TArray<f64> rise; // of the tow's return: none at the wheels, all of it on the posts
             const i32 last = layout.Supports.Num() - 1;
@@ -144,7 +204,8 @@ namespace Kestrel::LiftVisuals
                 centres.Add({ p.x, LiftLine::RopeHeightAt(hung, geometry, distance, true), p.y });
                 rise.Add(line.Tow ? raised : 0.0);
             };
-            add(layout.Supports[0].Distance, 0.0);
+            if (hung.Supports[0].Distance > layout.Supports[0].Distance)
+                add(layout.Supports[0].Distance, 0.0);
             for (i32 i = 1; i <= last; ++i)
             {
                 const auto& a = hung.Supports[i - 1];
@@ -161,7 +222,8 @@ namespace Kestrel::LiftVisuals
                     add(d, glm::mix(from, to, static_cast<f64>(j) / n));
                 }
             }
-            add(layout.Supports[last].Distance, 0.0);
+            if (hung.Supports[last].Distance < layout.Supports[last].Distance)
+                add(layout.Supports[last].Distance, 0.0);
             line.Rope = RopePath::Build({ centres.GetData(), static_cast<sizet>(centres.Num()) }, line.Gauge,
                                         { rise.GetData(), static_cast<sizet>(rise.Num()) });
             if (line.Rope.Length() <= 0.0)
@@ -698,8 +760,8 @@ namespace Kestrel::LiftVisuals
             }
         }
 
-        // The signal's mast, from the wheel's axle up through the station's roof. The
-        // model brings the rest.
+        // The signal's mast, from just above the wheel's hub up through the station's
+        // roof. The model brings the rest.
         InstanceData SignalMast(const Line& line, i32 end)
         {
             const auto& support = SupportAt(line, end);
@@ -724,7 +786,7 @@ namespace Kestrel::LiftVisuals
             {
                 for (i32 i = 0; i < 2; ++i)
                 {
-                    auto label = Owner(scene, line.Owners, "Lift station");
+                    auto label = Owner(scene, line.Owners, "Lift station sign");
                     line.Labels[i] = line.Owners.Last();
                     const auto& s = i == 0 ? line.Layout.Supports[0] : line.Layout.Supports.Last();
                     auto& transform = label.GetComponent<TransformComponent>();
@@ -1026,6 +1088,9 @@ namespace Kestrel::LiftVisuals
                 pose.Transform[3].y = snow ? *snow : GroundAt(line, glm::vec3(root));
             }
             world.Riders.insert_or_assign(rider.Id, pose);
+            // Who rode on which side stays known a while after the lift has handed them back.
+            if (pose.FromTop >= line.Top.Release)
+                world.Seats.insert_or_assign(rider.Id, World::Seat{ line.Lift, seat, delivery });
         }
 
         void Board(World& world, Line& line, const Lifts::Lift& lift, f64 now, bool disruption,
@@ -1355,6 +1420,10 @@ namespace Kestrel::LiftVisuals
         const auto* lifts = Lifts::Find(scene);
         const auto content = Content::ForScene(scene);
         const auto now = static_cast<f64>(Clock::Now(scene));
+        const auto* clock = Clock::Find(scene);
+        const u64 tickSeconds = clock ? Clock::ConfigOf(*clock).TickSeconds : 60u;
+        std::erase_if(world.Seats, [&](const auto& entry)
+                      { return entry.second.Delivery + kSeatKnownSeconds < displayed; });
         std::unordered_map<u64, const Lifts::Lift*> operated;
         if (lifts)
         {
@@ -1440,7 +1509,7 @@ namespace Kestrel::LiftVisuals
                                                         { return glm::distance(station.Origin, *eye) < kNearMetres; });
                 line.DrawnDown.Init(0.0f, line.Grips.Num());
                 line.LastBoarded = 1.0e9;
-                line.Leaving.Reset();
+                const auto shown = std::exchange(line.Leaving, {});
                 if (lift)
                 {
                     world.Records.emplace(lift->Id, record.Id);
@@ -1454,7 +1523,8 @@ namespace Kestrel::LiftVisuals
                                 joining = { found->second.GetData(), static_cast<sizet>(found->second.Num()) };
                         }
                         line.Leaving = LiftBoarding::Forecast(*lift, line.Machine, line.Bottom, lifts->LoadingDisruption, static_cast<u64>(now),
-                                                              Lifts::RideSeconds(line.Machine, lift->LengthMetres), line.RiderTime, world.ForecastSeconds, joining);
+                                                              Lifts::RideSeconds(line.Machine, lift->LengthMetres), line.RiderTime, world.ForecastSeconds, joining, tickSeconds,
+                                                              { shown.GetData(), static_cast<sizet>(shown.Num()) });
                     }
                     // Surface riders share one terrain overlay. A chair needs no ground.
                     const auto board = [&](const Construction::GroundHeightQuery& ground)

@@ -4,8 +4,9 @@
 // valley station, the way to the boarding mark, taking the carrier, letting go
 // at the top and the way out. Presentation only (G-17). The simulation decides
 // who boards which carrier and when; everything here is a function of that and
-// of the instant, with no memory, so a pause, any speed and a loaded save show
-// the same picture.
+// of the instant, so a pause, any speed and a loaded save show the same picture.
+// Forecast takes the last one as a hint, for the one thing the simulation's state
+// can leave open.
 //
 // Positions are in a station's own frame, metres: +X towards the rope going up,
 // +Y up from the station's ground, +Z up the line, the wheel's axle at the
@@ -135,9 +136,13 @@ namespace Kestrel::LiftBoarding
     // Exactly what the machine will do with the queue it has now and with those
     // who are known to join it, in order from the queue's head, for everyone who
     // leaves its place within `horizon` seconds of `time` (Lifts' Dispatch over
-    // the seconds from `now` on).
+    // the seconds from `now` on). `tickSeconds` is the clock's tick: who joined inside
+    // the last one has been offered nothing yet. `before` are the departures last
+    // shown; they are read only where the lift's own state leaves open whether its
+    // front rider has missed a seat already.
     [[nodiscard]] OloEngine::TArray<Departure> Forecast(const Lifts::Lift& lift, const Lifts::Machine& machine, const Valley& plan, bool disruption,
-                                                        u64 now, u32 rideSeconds, f64 time, f64 horizon, std::span<const Joiner> joining = {});
+                                                        u64 now, u32 rideSeconds, f64 time, f64 horizon, std::span<const Joiner> joining = {},
+                                                        u64 tickSeconds = 60, std::span<const Departure> before = {});
 
     // How long before its first carrier a rider leaves the queue.
     [[nodiscard]] f32 LeadSeconds(const Valley& plan, u32 slot);
@@ -208,6 +213,8 @@ namespace Kestrel::LiftBoarding
     // `since` seconds after letting go: from the rope's speed to a stop at the
     // end of the way, two riders side by side.
     [[nodiscard]] Moment Leaving(const Summit& plan, u32 seats, u32 seat, f64 since);
+    // Where that ends: two who rode together stand beside each other there too.
+    [[nodiscard]] Stance ClearPlace(const Summit& plan, u32 seats, u32 seat);
 
     // Seconds from the handover to the guest's own place beside the station.
     inline constexpr f32 kSettleSeconds = 6.0f;

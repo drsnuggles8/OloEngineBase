@@ -218,7 +218,7 @@ namespace Kestrel::GuestCrowd
         std::array<OloEngine::TArray<OloEngine::InstanceData>, kBodyCount> Members;
     };
     // `reach` is how far anybody may be from where `previous` had them, metres;
-    // negative: anywhere.
+    // negative: anywhere. 0: whoever was there stays exactly as they were.
     u32 BuildMembers(const OloEngine::Scene& scene, const ProxyWorld& world, f64 now, f32 animation,
                      const std::array<BodyClips, kBodyCount>& clips, const Frame& previous, Frame& out, f32 reach = -1.0f);
 

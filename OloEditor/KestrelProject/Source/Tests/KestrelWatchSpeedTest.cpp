@@ -19,6 +19,7 @@
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
+#include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 
 #include <gtest/gtest.h>
@@ -298,6 +299,84 @@ namespace Kestrel::Tests
         ASSERT_GT(end, instant);
         ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(*unseen.World, end));
         EXPECT_EQ(StateDigest::Compute(scene), StateDigest::Compute(*unseen.World));
+    }
+
+    // An order can leave somebody metres from where it should be now, and it walks there. A
+    // pause stops that as well: nobody moves until the clock does, also when the next order
+    // is given in the pause.
+    TEST(KestrelWatchSpeed, NobodyMovesInAPauseWhateverIsOrdered)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open(kBusy));
+        auto& scene = *resort.World;
+        ASSERT_NO_FATAL_FAILURE(resort.Watch());
+        const auto run = [&](u32 frames, const auto& check)
+        {
+            for (u32 i = 0; i < frames; ++i)
+            {
+                scene.OnUpdateRuntime(Timestep{ kFrame });
+                GC::Present(scene, kFrame, false);
+                ASSERT_NO_FATAL_FAILURE(check(i));
+            }
+        };
+        const auto pause = [&](bool on)
+        { return SetSimulationSpeedCommand{ on ? 0u : Clock::kWatchSpeed, 0 }; };
+        ASSERT_NO_FATAL_FAILURE(run(60, [](u32) {}));
+        ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Clock::kSetSpeedCommand, pause(true)));
+        GC::Present(scene, kFrame, false);
+
+        // Somebody well back in the queue is five metres from its place, as after an order.
+        const auto* tow = Lifts::FindLift(*Lifts::Find(scene), resort.Tow);
+        ASSERT_GT(tow->QueueLength(), 10u);
+        const u64 astray = tow->Queue[static_cast<i32>(tow->QueueHead + 8)].Id & ~Lifts::kGuestRiderBit;
+        const glm::vec3 home = Places(scene, GC::Members(scene)).at(astray);
+        for (const auto entity : scene.GetAllEntitiesWith<InstancedMeshComponent>())
+        {
+            auto& instances = Entity{ entity, &scene }.GetComponent<InstancedMeshComponent>().Instances;
+            for (const auto& body : GC::Members(scene))
+            {
+                for (i32 i = 0; !body.empty() && body.data() == instances.GetData() && i < instances.Num(); ++i)
+                {
+                    if (instances[i].StableID == astray)
+                        instances[i].Transform[3].x += 5.0f;
+                }
+            }
+        }
+        auto held = Places(scene, GC::Members(scene));
+        ASSERT_NEAR(glm::distance(held.at(astray), home), 5.0f, 1e-3f);
+        const auto still = [&](u32 frame)
+        {
+            for (const auto& [id, at] : Places(scene, GC::Members(scene)))
+            {
+                if (const auto last = held.find(id); last != held.end())
+                    ASSERT_LT(glm::distance(at, last->second), 1e-4f) << "guest " << id << ", frame " << frame << " of the pause";
+            }
+        };
+        ASSERT_NO_FATAL_FAILURE(run(60, still));
+
+        // The clock runs again: it walks over, no faster than anybody may.
+        ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Clock::kSetSpeedCommand, pause(false)));
+        auto before = held;
+        ASSERT_NO_FATAL_FAILURE(run(60, [&](u32 frame)
+                                    {
+            auto places = Places(scene, GC::Members(scene));
+            for (const auto& [id, at] : places)
+            {
+                if (const auto last = before.find(id); last != before.end())
+                    ASSERT_LT(glm::distance(at, last->second), 0.3f) << "guest " << id << ", frame " << frame;
+            }
+            before = std::move(places); }));
+        EXPECT_LT(glm::distance(before.at(astray), home), 2.0f) << "control: it was held back by the pause alone";
+
+        // An order given in a pause shows, but moves nobody.
+        ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Clock::kSetSpeedCommand, pause(true)));
+        GC::Present(scene, kFrame, false);
+        held = Places(scene, GC::Members(scene));
+        const u32 looked = GC::LookAheadRuns(scene);
+        ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Construction::kSetClosures, Construction::ClosuresCommand{ resort.Record, Construction::Safety }));
+        ASSERT_NO_FATAL_FAILURE(run(60, still));
+        EXPECT_EQ(GC::LookAheadRuns(scene), looked + 1) << "the order was seen";
+        EXPECT_FALSE(Places(scene, GC::Members(scene)).contains(astray)) << "and turned the queue away";
     }
 
     // A game saved while it is watched, in the middle of a tick, comes back at the watch

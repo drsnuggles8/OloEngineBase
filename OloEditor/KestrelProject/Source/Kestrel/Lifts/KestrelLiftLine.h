@@ -139,6 +139,7 @@ namespace Kestrel::LiftLine
         f64 RopeLength = 0.0;
         // The least loaded-rope clearance between supports, and where, once the rope
         // has left a low station (NeededClearance); the station's own height when it never does.
+        // Of an engineered line only: a record does not keep it, so it is 0 in a line read back.
         f64 LeastClearance = 0.0;
         f64 LeastClearanceAt = 0.0;
         // Both stations and every tower, by distance.

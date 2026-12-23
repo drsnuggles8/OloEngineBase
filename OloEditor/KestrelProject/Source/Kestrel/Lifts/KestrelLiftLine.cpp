@@ -154,9 +154,8 @@ namespace Kestrel::LiftLine
                 const f64 low = std::min(loadedHere, loadedNext) - (atSamples ? 0.0 : intervals[k].Crest + step * step * curvature * 0.125);
                 const f64 high = std::max(emptyHere, emptyNext) + (atSamples ? 0.0 : intervals[k].Hollow);
                 ++work;
-                // An interval that reaches into a station's approach is in it.
-                const f64 needed = std::min(NeededClearance(geometry, samples[k].Distance, samples.Last().Distance),
-                                            NeededClearance(geometry, samples[k + 1].Distance, samples.Last().Distance));
+                // The approaches end on a sample (Engineer), so one height holds for all of it.
+                const f64 needed = NeededClearance(geometry, 0.5 * (samples[k].Distance + samples[k + 1].Distance), samples.Last().Distance);
                 if (!measure && low < needed - kEpsilon)
                     return { Refusal::Clearance, false, low, 0.5 * (samples[k].Distance + samples[k + 1].Distance), false, needed };
                 // What a line reports is how high it hangs once it has left its stations.
@@ -468,6 +467,15 @@ namespace Kestrel::LiftLine
         TArray<f64> extra = pinned;
         if (breaks)
             breaks(bottom, top, extra);
+        // Where a low station's approach ends and the line's whole clearance begins.
+        if (geometry.StationRopeHeight < geometry.MinClearance)
+        {
+            for (const f64 end : { geometry.MinSpan, horizontal - geometry.MinSpan })
+            {
+                if (end > 0.0 && end < horizontal)
+                    extra.Add(end);
+            }
+        }
         const std::array<glm::dvec2, 2> ends{ bottom, top };
         const auto profile = TerrainProfile::SampleLine(ends, kProfileStep, ground, 1u << 20, std::span(extra.GetData(), static_cast<sizet>(extra.Num())));
         if (!profile)

@@ -149,8 +149,16 @@ namespace Kestrel::LiftVisuals
         std::unordered_map<u64, Line> Lines;       // construction object
         OloEngine::TArray<u64> SharedOwners;       // one owner per compatible mesh batch
         std::unordered_map<u64, RiderPose> Riders; // guest or fixture rider ID
-        std::unordered_map<u64, u32> Boarded;      // queue entries projected since this tick
-        std::unordered_map<u64, u64> Records;      // the construction object of each operated lift drawn
+        // Where on its carrier each rider sat who came to the top a moment ago.
+        struct Seat
+        {
+            u64 Lift = 0;
+            u32 Index = 0;
+            f64 Delivery = 0.0;
+        };
+        std::unordered_map<u64, Seat> Seats;
+        std::unordered_map<u64, u32> Boarded; // queue entries projected since this tick
+        std::unordered_map<u64, u64> Records; // the construction object of each operated lift drawn
         // Who is known to join which operated lift's queue, set before Present, and how
         // far ahead of its own time each queue's departures are worked out.
         const std::unordered_map<u64, OloEngine::TArray<LiftBoarding::Joiner>>* Joining = nullptr;

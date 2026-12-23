@@ -58,7 +58,7 @@ of the type's `CatenaryMetres` when loaded, and is the straight chord between th
   and 3.6 m (double), so that people board from a low deck (owner decision of 2026-12-22, #2175). Within
   `MinSpanMetres` of such a station, where no tower may stand, the loaded rope need only keep the carriers
   0.3 m off the ground (`CarrierDropMetres` + 0.3); everywhere else the type's `MinRopeClearanceMetres`
-  holds (`LiftLine::NeededClearance`). The clearance the tool shows is the line's, without those approaches.
+  holds, from the metre the approach ends (`LiftLine::NeededClearance`). The clearance the tool shows is the line's, without those approaches.
 - **Stored precision.** The record keeps each support's distance, ground and height as `f32`. The
   engineering works on supports rounded the same way, span lengths included, and checks the stored line
   once more, so the saved line is the one that keeps its clearance.
@@ -199,7 +199,9 @@ the bottom station; **Escape** puts the tool away. The preview keeps the simple 
 The frame callback draws the stored supports and the loaded catenary (#1744). Both rope runs pass
 over the tower sheaves and wrap around the station wheels, which lie level. From a wheel to the guide wheels in front
 of it (1.35 to 2.7 m, `StationLevel`) both ropes run level, and only then climb to the first tower: a rope that left the wheel
-climbing would jump out of its groove. The clearance check above still takes the span straight from the wheel. The shafts adjust to the stored heights.
+climbing would jump out of its groove. The clearance check above takes the span straight from the wheel, which is higher
+where the ground climbs. So where the level piece would bring a chair within 0.3 m of the snow (from about 28 % at a single
+chair's valley station), the rope leaves that wheel as it was checked, over the guide wheels, and the log says so. The shafts adjust to the stored heights.
 The [1950s parts](../../Assets/Models/Lifts/README.md) set the gauge and grip pivots. The lift leaves
 the ground, ownership and existing rights unchanged.
 
