@@ -1480,8 +1480,7 @@ namespace Kestrel::LiftVisuals
                     const glm::vec3 head = place(0.0f);
                     const glm::vec3 row = place(static_cast<f32>(coming)) - head;
                     const f32 along = glm::dot(row, row) > 1.0f ? std::clamp(glm::dot(*world.Eye - head, row) / glm::dot(row, row), 0.0f, 1.0f) : 0.0f;
-                    constexpr f32 beside = 10.0f; // the queue is wide, and bends at its head
-                    line.Near = glm::distance(head + along * row, *world.Eye) < kNearMetres + beside;
+                    line.Near = glm::distance(head + along * row, *world.Eye) < kNearMetres + kNearSlack;
                 }
                 line.DrawnDown.Init(0.0f, line.Grips.Num());
                 line.LastBoarded = 1.0e9;

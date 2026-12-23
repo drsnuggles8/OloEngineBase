@@ -412,10 +412,11 @@ namespace Kestrel::GuestCrowd
             }
         }
 
-        // Clear of a lift's top station, where that guest's way out ends: beside whoever
+        // Clear of a lift's top station, where the way out ends of a guest the lift handed back
+        // at second `since`: beside whoever
         // shared its carrier. Nowhere for whoever did not come out by that way: a lift that
         // stops for good hands everybody back at once.
-        [[nodiscard]] std::optional<Stand> ClearOf(const LiftVisuals::World& cableways, u64 record, u64 guest)
+        [[nodiscard]] std::optional<Stand> ClearOf(const LiftVisuals::World& cableways, u64 record, u64 guest, u64 since)
         {
             const auto line = cableways.Lines.find(record);
             if (line == cableways.Lines.end())
@@ -423,7 +424,8 @@ namespace Kestrel::GuestCrowd
             // The way out has room for two abreast.
             const u32 seats = std::clamp(line->second.Machine.CarrierCapacity, 1u, 2u);
             const auto seat = cableways.Seats.find(guest);
-            if (seat == cableways.Seats.end() || seat->second.Lift != line->second.Lift || seat->second.Index >= seats)
+            if (seat == cableways.Seats.end() || seat->second.Lift != line->second.Lift || seat->second.Index >= seats ||
+                std::abs(seat->second.Delivery - static_cast<f64>(since)) > 1.0) // of an earlier ride
                 return std::nullopt;
             const auto place = LiftBoarding::ClearPlace(line->second.Top, seats, seat->second.Index);
             return Stand{ line->second.Stations[1].PointAt(place, line->second.Yaw), line->second.Yaw + place.Yaw };
@@ -493,7 +495,7 @@ namespace Kestrel::GuestCrowd
             if (!leaving.empty() && world.Cableways.Eye)
             {
                 const auto behind = LiftBoarding::QueuePlace(built->Bottom, place ? place->Ordinal : 0, static_cast<f32>(out.Index), glm::vec2(0.5f));
-                if (glm::distance(built->Stations[0].PointAt(behind, built->Yaw), *world.Cableways.Eye) >= LiftVisuals::kNearMetres)
+                if (glm::distance(built->Stations[0].PointAt(behind, built->Yaw), *world.Cableways.Eye) >= LiftVisuals::kNearMetres + LiftVisuals::kNearSlack)
                     leaving = {};
             }
             if (leaving.empty())
@@ -588,23 +590,29 @@ namespace Kestrel::GuestCrowd
                 // still in it, and hurry before.
                 const f32 begun = From ? Ease(distance / Join) : 1.0f;
                 const f32 left = To ? Ease((Run.Length - distance) / Join) : 1.0f;
-                // Both ends together take back less than what is skied.
-                constexpr f32 share = 0.48f;
-                const f32 most = share * Run.Length;
+                // How far along the run each place lies past its end of it.
+                f32 ahead = From ? glm::dot(From->Position - Run.Points[0], SampleAt(Run, 0.0f).Tangent) : 0.0f;
+                f32 beyond = To ? glm::dot(To->Position - Run.Points.Last(), SampleAt(Run, Run.Length).Tangent) : 0.0f;
+                constexpr f32 share = 0.48f; // of the way over which it is evened out, at most
+                const f32 first = From ? std::max(Join, std::abs(ahead) / share) : 0.0f;
+                const f32 last = To ? std::max(Join, std::abs(beyond) / share) : 0.0f;
                 f32 along = distance;
+                if (first + last <= Run.Length)
+                {
+                    if (From)
+                        along += ahead * std::max(1.0f - distance / first, 0.0f);
+                    if (To)
+                        along += beyond * std::max(1.0f - (Run.Length - distance) / last, 0.0f);
+                }
+                else if (Run.Length + beyond - ahead > 0.0f)
+                    along = glm::mix(ahead, Run.Length + beyond, distance / Run.Length); // too short for that: evenly from place to place
+                else
+                    ahead = beyond = 0.0f; // the place to go to lies before the one it comes from
                 glm::vec3 aside(0.0f);
                 if (From)
-                {
-                    const f32 ahead = std::clamp(glm::dot(From->Position - Run.Points[0], SampleAt(Run, 0.0f).Tangent), -most, most);
-                    along += ahead * std::max(1.0f - distance / std::max(Join, std::abs(ahead) / share), 0.0f);
                     aside += (From->Position - Middle(ahead)) * (1.0f - begun);
-                }
                 if (To)
-                {
-                    const f32 beyond = std::clamp(glm::dot(To->Position - Run.Points.Last(), SampleAt(Run, Run.Length).Tangent), -most, most);
-                    along += beyond * std::max(1.0f - (Run.Length - distance) / std::max(Join, std::abs(beyond) / share), 0.0f);
                     aside += (To->Position - Middle(Run.Length + beyond)) * (1.0f - left);
-                }
                 const PathSample at = SampleAt(Run, along);
                 const glm::vec3 flat = Flat(at);
                 const glm::vec3 across{ flat.z, 0.0f, -flat.x }; // the skier's local +X
@@ -661,7 +669,7 @@ namespace Kestrel::GuestCrowd
                 if (!from)
                     return false;
                 // On its way out of the lift it came up with, or already in its place.
-                const auto clear = byLift && now - since < LiftBoarding::kSettleSeconds ? ClearOf(world.Cableways, place->second.Record, guest.Id) : std::nullopt;
+                const auto clear = byLift && now - since < LiftBoarding::kSettleSeconds ? ClearOf(world.Cableways, place->second.Record, guest.Id, guest.Since) : std::nullopt;
                 if (clear)
                     Glide(*clear, *from, static_cast<f32>((now - since) / LiftBoarding::kSettleSeconds), animation, guest.Id, out);
                 else
@@ -704,7 +712,9 @@ namespace Kestrel::GuestCrowd
             const f32 slopeOfWeave = amplitude * k * std::cos(angle);
             const f32 bendOfWeave = -amplitude * k * k * std::sin(angle);
             // Its places at the two ends, worked out only for the few who are near one.
-            if (path.From && s < line.Reach())
+            // On a run too short to even out one end after the other, both count all the way.
+            const bool brief = path.Length < 2.0f * line.Reach();
+            if (path.From && (brief || s < line.Reach()))
             {
                 if (through)
                 {
@@ -716,7 +726,7 @@ namespace Kestrel::GuestCrowd
                     // From where the lift's way out ends. More than one lift can end
                     // there: the one it rode last.
                     const auto ridden = world.Cableways.Records.find(guest.Recent[0]);
-                    line.From = offLift && ridden != world.Cableways.Records.end() ? ClearOf(world.Cableways, ridden->second, guest.Id) : std::nullopt;
+                    line.From = offLift && ridden != world.Cableways.Records.end() ? ClearOf(world.Cableways, ridden->second, guest.Id, guest.Since) : std::nullopt;
                     if (!line.From)
                     {
                         line.From = StandBeside(world, path.From, guest.Id);
@@ -727,7 +737,7 @@ namespace Kestrel::GuestCrowd
                 else
                     line.From = StandBeside(world, path.From, guest.Id);
             }
-            if (path.To && path.Length - s < line.Reach())
+            if (path.To && (brief || path.Length - s < line.Reach()))
             {
                 if (passes)
                 {
@@ -939,7 +949,7 @@ namespace Kestrel::GuestCrowd
                 if (world.Watching && passage.From == Came::Lift)
                 {
                     const auto ridden = sample.Records.find(guest.Recent[0]);
-                    stand = ridden == sample.Records.end() ? std::nullopt : ClearOf(sample, ridden->second, guest.Id);
+                    stand = ridden == sample.Records.end() ? std::nullopt : ClearOf(sample, ridden->second, guest.Id, guest.Since);
                     if (!stand)
                         stand = StandBeside(world, line.From, guest.Id);
                 }
