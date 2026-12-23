@@ -48,7 +48,7 @@ material into up to eight boxes far away. So:
 5. `kestrel_people_hair.py`: strips of strands over the closed hair, one function per way of wearing it, and the sheet they share.
 6. `kestrel_people_outfits.py`: one recipe per outfit, with its colours.
 
-`test_people.py` checks the exported files. Beyond what it checks, six things go wrong easily, so look at them after a change:
+`test_people.py` checks the exported files. Beyond what it checks, seven things go wrong easily, so look at them after a change:
 
 - **Cloth between limbs.** Where the body faces itself, `kestrel_people_cloth._between` keeps the garment's two sides
   apart. Without it trousers and sleeves grow webs at crotch and armpit.
@@ -60,8 +60,14 @@ material into up to eight boxes far away. So:
   (`Person.build`). The joints stay; an arm raised straight up would show it.
 - **Women's faces.** `BONES` and `SMILE` in the recipes are a man's jaw and brow. Women use `GRACE` and `WARMTH`: widest at the
   cheekbones, a small chin, a slim neck.
+- **What hangs from under a scarf or a cap.** It needs a gap to come out of. At the sides a scarf fits the neck, and a plait there pierces the
+  cloth; the plaits come out below its tip at the nape, and as far as the cloth covers them they move with the head alone.
 - **Lips.** A light mesh cannot keep two open edges shut, so `closed_lips` sews them together. It stops with an error when
   it does not find exactly one edge.
+
+The gear and strand sheets are made once for everybody. `shared_sheets.json` records the code each was made from
+([kestrel_people_sheets.py](../../../Tools/ArtPipeline/kestrel_people_sheets.py)); `build_people.py` makes a sheet again when that code has
+changed, and the test fails on a stale one.
 
 `preview_people.py` renders any body in any clip.
 

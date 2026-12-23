@@ -1108,7 +1108,7 @@ def plait(model: Model, thick: float = 0.0135, turns: int = 8) -> Garment:
     At the sides the scarf fits the neck and leaves no gap a plait could come out of; there it would pierce the cloth. As far as
     the cloth covers it, it moves with the head alone, as the scarf does."""
     back = lambda x, y, lift: np.array([x, y, _behind(model, x, y) - lift])  # noqa: E731
-    way = np.array([back(0.017, 1.582, -0.002), back(0.020, 1.552, 0.007), back(0.025, 1.520, 0.023), back(0.029, 1.490, 0.037), back(0.035, 1.450, 0.045), back(0.042, 1.395, 0.045), back(0.046, 1.340, 0.043), back(0.047, 1.285, 0.042)])
+    way = np.array([back(0.017, 1.582, -0.002), back(0.020, 1.552, 0.007), back(0.025, 1.520, 0.023), back(0.029, 1.490, 0.036), back(0.035, 1.450, 0.036), back(0.042, 1.395, 0.032), back(0.046, 1.340, 0.030), back(0.047, 1.285, 0.029)])
     k = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(way, axis=0), axis=1))])
     n, m = 6 * turns + 1, 10
     s = np.linspace(0, k[-1], n)
@@ -1132,7 +1132,14 @@ def plait(model: Model, thick: float = 0.0135, turns: int = 8) -> Garment:
     p, f = rings(np.array(rows), ends=True)
     down = soft_step(1.495, 1.410, p[:, 1])
     w = np.zeros((len(p), len(JOINT_NAMES)))
-    w[:, INDEX["Head"]], w[:, INDEX["Neck"]], w[:, INDEX["Chest"]] = 1 - down, 0.25 * down, 0.75 * down
+    w[:, INDEX["Head"]] = 1 - down
+    # Below the neck it lies on the back and bends as the back does.
+    trunk = [INDEX[j] for j in ("Hips", "Spine", "Chest", "Neck")]
+    skin_ = model.rest.bind
+    for i in np.nonzero(down > 0)[0]:
+        near = int(np.argmin(((skin_ - [p[i, 0], p[i, 1], _behind(model, float(np.clip(p[i, 0], 0.0, 0.07)), p[i, 1])]) ** 2).sum(1)))
+        share = model.rest.weights[near][trunk]
+        w[i, trunk] += down[i] * share / max(share.sum(), 1e-6)
     # For the painter: where on the braid a point lies, across, towards the viewer and along (in turns of the braid).
     ends = lambda a, first, last: np.append(np.tile(a, n), [first, last])  # noqa: E731
     return Garment(skin(p, w, FIT), outward(p, f), w, p, {"across": ends(np.cos(v), 0, 0), "front": ends(np.sin(v), 0, 0), "turn": np.append(np.repeat(turns * np.arange(n) / (n - 1), m), [0, turns])})

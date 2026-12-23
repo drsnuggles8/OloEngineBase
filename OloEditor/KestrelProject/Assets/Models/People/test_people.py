@@ -14,7 +14,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "Skier"))
+sys.path.insert(0, str(HERE.parents[2] / "Tools" / "ArtPipeline"))
 
+import kestrel_people_sheets as sheets  # noqa: E402
 from skier_motion import JOINTS  # noqa: E402
 
 BUDGET = (9000, 4500, 2200)  # triangles a level; the first is the Character budget in ArtPipeline.yaml
@@ -138,6 +140,15 @@ class PeopleTest(unittest.TestCase):
                         behind += area
                 with self.subTest(name, material=material):
                     self.assertLess(behind, 0.0045 * total if material == "Outfit" else 12, f"{behind:.0f} of {total:.0f} mm2 shade black")
+
+    def test_shared_sheets_are_up_to_date(self):
+        """Gear and strands are made once for everybody; made from older code, they would silently undo a change."""
+        record = json.loads((HERE / sheets.RECORD).read_text(encoding="utf-8"))
+        used = {i["uri"].removesuffix("Color.png") for body in BODIES.values() for i in body.doc["images"] if i["uri"].startswith(("SkierGear", "HairStrands")) and i["uri"].endswith("Color.png")}
+        self.assertEqual(set(record), used)
+        for sheet, digest in record.items():
+            with self.subTest(sheet):
+                self.assertEqual(digest, sheets.digest(sheet), "its painter has changed: run build_people.py -- --gear")
 
     def test_a_crowd_can_afford_them(self):
         for name, body in BODIES.items():

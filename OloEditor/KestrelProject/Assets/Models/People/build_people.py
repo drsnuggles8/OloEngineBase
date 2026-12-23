@@ -8,6 +8,7 @@ The clips come from ../Skier. After a change to them run ../Skier/build_skier.py
 without Blender.
 """
 
+import json
 import sys
 import tempfile
 import time
@@ -22,6 +23,7 @@ import bpy  # noqa: E402
 import kestrel_people as people  # noqa: E402
 import kestrel_people_hair as strands  # noqa: E402
 import kestrel_people_outfits as outfits  # noqa: E402
+import kestrel_people_sheets as sheets  # noqa: E402
 from kestrel_publish import publish  # noqa: E402
 
 WHITE = (1.0, 1.0, 1.0)
@@ -56,11 +58,20 @@ def main() -> None:
         motion = people.clips()
         (stage / people.MOTION).write_bytes(motion[0].payload)
         files = [people.MOTION]
-        for kit in outfits.KITS:
-            if "--gear" in argv or not (HERE / f"SkierGear{kit}Color.png").is_file():
-                files += people.save(stage, "SkierGear" + kit, outfits.gear_set(kit).bake_sheet("Gear", cells=outfits.gear_cells))
-        if "--gear" in argv or not (HERE / "HairStrandsColor.png").is_file():
-            files += people.save(stage, "HairStrands", strands.sheet(), strands.write_png)
+        # What several people share is made again when the code it came from has changed.
+        record = HERE / sheets.RECORD
+        made = json.loads(record.read_text(encoding="utf-8")) if record.is_file() else {}
+        stale = [s for s in ["HairStrands", *("SkierGear" + kit for kit in outfits.KITS)] if "--gear" in argv or made.get(s) != sheets.digest(s) or not (HERE / f"{s}Color.png").is_file()]
+        for sheet in stale:
+            if sheet == "HairStrands":
+                files += people.save(stage, sheet, strands.sheet(), strands.write_png)
+            else:
+                files += people.save(stage, sheet, outfits.gear_set(sheet.removeprefix("SkierGear")).bake_sheet("Gear", cells=outfits.gear_cells))
+            made[sheet] = sheets.digest(sheet)
+            print(f"shared sheet {sheet} made again", flush=True)
+        if stale:
+            (stage / sheets.RECORD).write_text(json.dumps(made, indent=1, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
+            files.append(sheets.RECORD)
         for name in wanted:
             files += build(stage, name, motion)
         if staged is None:
