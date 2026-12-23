@@ -83,6 +83,59 @@ namespace Kestrel::Signs
         constexpr P kThorn[] = { { 0, 0 }, { 0, 6 }, kLift, { 0, 4.8f }, { 2.8f, 4.8f }, { 4, 3.8f }, { 4, 2.4f }, { 2.8f, 1.5f }, { 0, 1.5f } };
         constexpr P kEng[] = { { 0, 0 }, { 0, 6 }, { 4, 0 }, kLift, { 4, 6 }, { 4, -0.4f }, { 3.2f, -1.3f }, { 2.4f, -1.3f } };
 
+        constexpr P kUnderscore[] = { { 0, -0.7f }, { 4, -0.7f } };
+        constexpr P kStar[] = { { 0.3f, 3.6f }, { 2.9f, 5.6f }, kLift, { 2.9f, 3.6f }, { 0.3f, 5.6f }, kLift, { 1.6f, 3.1f }, { 1.6f, 6.1f } };
+        constexpr P kEquals[] = { { 0, 2 }, { 3.6f, 2 }, kLift, { 0, 3.9f }, { 3.6f, 3.9f } };
+        constexpr P kLess[] = { { 3.6f, 5 }, { 0, 2.8f }, { 3.6f, 0.6f } };
+        constexpr P kGreater[] = { { 0, 5 }, { 3.6f, 2.8f }, { 0, 0.6f } };
+        constexpr P kBar[] = { { 0, -0.6f }, { 0, 6.6f } };
+        constexpr P kBackslash[] = { { 0, 6.4f }, { 3, -0.4f } };
+        constexpr P kTilde[] = { { 0, 2.5f }, { 1, 3.4f }, { 2.6f, 2.4f }, { 3.6f, 3.3f } };
+        constexpr P kHat[] = { { 0.2f, 4.4f }, { 1.6f, 6.1f }, { 3, 4.4f } };
+        constexpr P kPercent[] = { { 0.6f, 4 }, { 0, 4.6f }, { 0, 5.4f }, { 0.6f, 6 }, { 1.2f, 6 }, { 1.8f, 5.4f }, { 1.8f, 4.6f }, { 1.2f, 4 }, { 0.6f, 4 }, kLift, { 0.6f, 0 }, { 4.4f, 6 }, kLift, { 3.8f, 0 }, { 3.2f, 0.6f }, { 3.2f, 1.4f }, { 3.8f, 2 }, { 4.4f, 2 }, { 5, 1.4f }, { 5, 0.6f }, { 4.4f, 0 }, { 3.8f, 0 } };
+        constexpr P kDollar[] = { { 3.9f, 4.7f }, { 3, 5.6f }, { 1, 5.6f }, { 0, 4.7f }, { 0, 3.9f }, { 1, 3.2f }, { 3, 2.8f }, { 4, 2.1f }, { 4, 1.3f }, { 3, 0.4f }, { 1, 0.4f }, { 0.1f, 1.3f }, kLift, { 2, 6.4f }, { 2, -0.4f } };
+        constexpr P kAt[] = { { 4.2f, 1.6f }, { 2.8f, 1.6f }, { 2, 2.4f }, { 2, 3.6f }, { 2.8f, 4.4f }, { 4.2f, 4.4f }, { 4.2f, 1.6f }, { 5.6f, 1.6f }, { 5.8f, 4.6f }, { 4.4f, 6 }, { 1.4f, 6 }, { 0, 4.6f }, { 0, 1.4f }, { 1.4f, 0 }, { 4.6f, 0 } };
+        constexpr P kEuro[] = { { 4.4f, 4.8f }, { 3.5f, 6 }, { 1.8f, 6 }, { 0.8f, 4.8f }, { 0.8f, 1.2f }, { 1.8f, 0 }, { 3.5f, 0 }, { 4.4f, 1.2f }, kLift, { 0, 3.6f }, { 3.2f, 3.6f }, kLift, { 0, 2.4f }, { 3, 2.4f } };
+        constexpr P kDegree[] = { { 0.6f, 4.2f }, { 0, 4.8f }, { 0, 5.6f }, { 0.6f, 6.2f }, { 1.4f, 6.2f }, { 2, 5.6f }, { 2, 4.8f }, { 1.4f, 4.2f }, { 0.6f, 4.2f } };
+        constexpr P kMiddleDot[] = { { 0, 2.9f }, { 0.05f, 2.9f } };
+        constexpr P kBangDown[] = { { 0, 0 }, { 0, 4.1f }, kLift, { 0, 5.95f }, { 0, 6 } };
+        constexpr P kQuestionDown[] = { { 3.8f, 1.1f }, { 2.8f, 0 }, { 1, 0 }, { 0, 1 }, { 0, 2 }, { 1.9f, 3.4f }, { 1.9f, 4.2f }, kLift, { 1.9f, 5.95f }, { 1.9f, 6 } };
+
+        // Cyrillic and Greek capitals that no Latin one looks like.
+        constexpr P kBe[] = { { 3.6f, 6 }, { 0, 6 }, { 0, 0 }, { 2.8f, 0 }, { 4, 0.9f }, { 4, 2.4f }, { 2.8f, 3.3f }, { 0, 3.3f } };
+        constexpr P kGhe[] = { { 3.6f, 6 }, { 0, 6 }, { 0, 0 } };
+        constexpr P kGheUp[] = { { 3.6f, 7.1f }, { 3.6f, 6 }, { 0, 6 }, { 0, 0 } };
+        constexpr P kDe[] = { { 0.9f, 0 }, { 1.4f, 6 }, { 3.7f, 6 }, { 3.7f, 0 }, kLift, { 0, -1 }, { 0, 0 }, { 4.5f, 0 }, { 4.5f, -1 } };
+        constexpr P kZhe[] = { { 3, 0 }, { 3, 6 }, kLift, { 0, 6 }, { 3, 3 }, { 6, 6 }, kLift, { 0, 0 }, { 3, 3 }, { 6, 0 } };
+        constexpr P kInverseN[] = { { 0, 6 }, { 0, 0 }, { 4, 6 }, { 4, 0 } };
+        constexpr P kEl[] = { { 0, 0 }, { 0.7f, 0.4f }, { 1.2f, 6 }, { 4, 6 }, { 4, 0 } };
+        constexpr P kPe[] = { { 0, 0 }, { 0, 6 }, { 4, 6 }, { 4, 0 } };
+        constexpr P kCyrillicU[] = { { 0, 6 }, { 2.2f, 2.3f }, kLift, { 4, 6 }, { 1.7f, 0.8f }, { 0.9f, 0 }, { 0.2f, 0 } };
+        constexpr P kPhi[] = { { 2.4f, -0.2f }, { 2.4f, 6.2f }, kLift, { 1, 1.2f }, { 0, 2.2f }, { 0, 4 }, { 1, 5 }, { 3.8f, 5 }, { 4.8f, 4 }, { 4.8f, 2.2f }, { 3.8f, 1.2f }, { 1, 1.2f } };
+        constexpr P kTse[] = { { 0, 6 }, { 0, 0 }, { 4.4f, 0 }, { 4.4f, -1.1f }, kLift, { 3.6f, 0 }, { 3.6f, 6 } };
+        constexpr P kChe[] = { { 0, 6 }, { 0, 3.7f }, { 0.9f, 2.7f }, { 4, 2.7f }, kLift, { 4, 0 }, { 4, 6 } };
+        constexpr P kSha[] = { { 0, 6 }, { 0, 0 }, { 5.2f, 0 }, { 5.2f, 6 }, kLift, { 2.6f, 0 }, { 2.6f, 6 } };
+        constexpr P kShcha[] = { { 0, 6 }, { 0, 0 }, { 6, 0 }, { 6, -1.1f }, kLift, { 2.6f, 0 }, { 2.6f, 6 }, kLift, { 5.2f, 0 }, { 5.2f, 6 } };
+        constexpr P kHard[] = { { 0, 6 }, { 1.2f, 6 }, { 1.2f, 0 }, { 3.8f, 0 }, { 4.9f, 0.9f }, { 4.9f, 2.4f }, { 3.8f, 3.3f }, { 1.2f, 3.3f } };
+        constexpr P kSoft[] = { { 0, 6 }, { 0, 0 }, { 2.8f, 0 }, { 4, 0.9f }, { 4, 2.4f }, { 2.8f, 3.3f }, { 0, 3.3f } };
+        constexpr P kYery[] = { { 0, 6 }, { 0, 0 }, { 2.2f, 0 }, { 3.2f, 0.9f }, { 3.2f, 2.4f }, { 2.2f, 3.3f }, { 0, 3.3f }, kLift, { 5.1f, 0 }, { 5.1f, 6 } };
+        constexpr P kInverseE[] = { { 0, 4.8f }, { 0.9f, 6 }, { 3, 6 }, { 4, 4.8f }, { 4, 1.2f }, { 3, 0 }, { 0.9f, 0 }, { 0, 1.2f }, kLift, { 1.4f, 3.1f }, { 4, 3.1f } };
+        constexpr P kRoundE[] = { { 4, 4.8f }, { 3.1f, 6 }, { 1, 6 }, { 0, 4.8f }, { 0, 1.2f }, { 1, 0 }, { 3.1f, 0 }, { 4, 1.2f }, kLift, { 0, 3.1f }, { 2.6f, 3.1f } };
+        constexpr P kYu[] = { { 0, 0 }, { 0, 6 }, kLift, { 0, 3.1f }, { 1.9f, 3.1f }, kLift, { 2.9f, 0 }, { 1.9f, 1.2f }, { 1.9f, 4.8f }, { 2.9f, 6 }, { 4.9f, 6 }, { 5.9f, 4.8f }, { 5.9f, 1.2f }, { 4.9f, 0 }, { 2.9f, 0 } };
+        constexpr P kYa[] = { { 4, 0 }, { 4, 6 }, { 1.2f, 6 }, { 0, 5 }, { 0, 3.8f }, { 1.2f, 2.9f }, { 4, 2.9f }, kLift, { 1.8f, 2.9f }, { 0, 0 } };
+        constexpr P kLje[] = { { 0, 0 }, { 0.7f, 0.4f }, { 1.2f, 6 }, { 3.6f, 6 }, { 3.6f, 0 }, { 5.6f, 0 }, { 6.6f, 0.9f }, { 6.6f, 2.4f }, { 5.6f, 3.3f }, { 3.6f, 3.3f } };
+        constexpr P kNje[] = { { 0, 0 }, { 0, 6 }, kLift, { 0, 3.3f }, { 5.4f, 3.3f }, { 6.4f, 2.4f }, { 6.4f, 0.9f }, { 5.4f, 0 }, { 3.4f, 0 }, { 3.4f, 6 } };
+        constexpr P kTshe[] = { { 0, 6 }, { 4, 6 }, kLift, { 1.4f, 6 }, { 1.4f, 0 }, kLift, { 1.4f, 3.4f }, { 3.4f, 3.4f }, { 4.4f, 2.5f }, { 4.4f, 0 } };
+        constexpr P kDje[] = { { 0, 6 }, { 4, 6 }, kLift, { 1.4f, 6 }, { 1.4f, 0 }, kLift, { 1.4f, 3.4f }, { 3.4f, 3.4f }, { 4.4f, 2.5f }, { 4.4f, 0.6f }, { 3.6f, -0.5f }, { 2.7f, -0.5f } };
+        constexpr P kDzhe[] = { { 0, 6 }, { 0, 0 }, { 4, 0 }, { 4, 6 }, kLift, { 2, 0 }, { 2, -1.1f } };
+        constexpr P kDelta[] = { { 0, 0 }, { 2, 6 }, { 4, 0 }, { 0, 0 } };
+        constexpr P kTheta[] = { { 1, 0 }, { 0, 1.2f }, { 0, 4.8f }, { 1, 6 }, { 3, 6 }, { 4, 4.8f }, { 4, 1.2f }, { 3, 0 }, { 1, 0 }, kLift, { 1.3f, 3 }, { 2.7f, 3 } };
+        constexpr P kLambda[] = { { 0, 0 }, { 2, 6 }, { 4, 0 } };
+        constexpr P kXi[] = { { 0, 6 }, { 4, 6 }, kLift, { 0.7f, 3.1f }, { 3.3f, 3.1f }, kLift, { 0, 0 }, { 4, 0 } };
+        constexpr P kSigma[] = { { 4, 6 }, { 0, 6 }, { 2.2f, 3 }, { 0, 0 }, { 4, 0 } };
+        constexpr P kPsi[] = { { 2.2f, 0 }, { 2.2f, 6 }, kLift, { 0, 6 }, { 0, 3.6f }, { 1, 2.4f }, { 3.4f, 2.4f }, { 4.4f, 3.6f }, { 4.4f, 6 } };
+        constexpr P kOmega[] = { { 0, 0 }, { 1.3f, 0 }, { 0, 2.2f }, { 0, 4.8f }, { 1, 6 }, { 3.2f, 6 }, { 4.2f, 4.8f }, { 4.2f, 2.2f }, { 2.9f, 0 }, { 4.2f, 0 } };
+
         struct GlyphSource
         {
             u32 Code;
@@ -146,6 +199,97 @@ namespace Kestrel::Signs
             { 0x0152, kEthel },
             { 0x00DE, kThorn },
             { 0x014A, kEng },
+            { '_', kUnderscore },
+            { '*', kStar },
+            { '=', kEquals },
+            { '<', kLess },
+            { '>', kGreater },
+            { '|', kBar },
+            { '\\', kBackslash },
+            { '~', kTilde },
+            { '^', kHat },
+            { '%', kPercent },
+            { '$', kDollar },
+            { '@', kAt },
+            { 0x20AC, kEuro },
+            { 0x00B0, kDegree },
+            { 0x00B7, kMiddleDot },
+            { 0x00A1, kBangDown },
+            { 0x00BF, kQuestionDown },
+            { 0x0411, kBe },
+            { 0x0413, kGhe },
+            { 0x0490, kGheUp },
+            { 0x0414, kDe },
+            { 0x0416, kZhe },
+            { 0x0418, kInverseN },
+            { 0x041B, kEl },
+            { 0x041F, kPe },
+            { 0x0423, kCyrillicU },
+            { 0x0424, kPhi },
+            { 0x0426, kTse },
+            { 0x0427, kChe },
+            { 0x0428, kSha },
+            { 0x0429, kShcha },
+            { 0x042A, kHard },
+            { 0x042B, kYery },
+            { 0x042C, kSoft },
+            { 0x042D, kInverseE },
+            { 0x042E, kYu },
+            { 0x042F, kYa },
+            { 0x0402, kDje },
+            { 0x0404, kRoundE },
+            { 0x0409, kLje },
+            { 0x040A, kNje },
+            { 0x040B, kTshe },
+            { 0x040F, kDzhe },
+            { 0x0394, kDelta },
+            { 0x0398, kTheta },
+            { 0x039B, kLambda },
+            { 0x039E, kXi },
+            { 0x03A3, kSigma },
+            { 0x03A8, kPsi },
+            { 0x03A9, kOmega },
+        });
+
+        // Cyrillic and Greek capitals that look like one above.
+        struct SameShape
+        {
+            u32 Code;
+            u32 As;
+        };
+        constexpr std::array kSameShapes = std::to_array<SameShape>({
+            { 0x0405, 'S' },
+            { 0x0406, 'I' },
+            { 0x0408, 'J' },
+            { 0x0410, 'A' },
+            { 0x0412, 'B' },
+            { 0x0415, 'E' },
+            { 0x0417, '3' },
+            { 0x041A, 'K' },
+            { 0x041C, 'M' },
+            { 0x041D, 'H' },
+            { 0x041E, 'O' },
+            { 0x0420, 'P' },
+            { 0x0421, 'C' },
+            { 0x0422, 'T' },
+            { 0x0425, 'X' },
+            { 0x0391, 'A' },
+            { 0x0392, 'B' },
+            { 0x0393, 0x0413 },
+            { 0x0395, 'E' },
+            { 0x0396, 'Z' },
+            { 0x0397, 'H' },
+            { 0x0399, 'I' },
+            { 0x039A, 'K' },
+            { 0x039C, 'M' },
+            { 0x039D, 'N' },
+            { 0x039F, 'O' },
+            { 0x03A0, 0x041F },
+            { 0x03A1, 'P' },
+            { 0x03A4, 'T' },
+            { 0x03A5, 'Y' },
+            { 0x03A6, 0x0424 },
+            { 0x03A7, 'X' },
         });
         constexpr u32 kEllipsisCode = 0x2026;
 
@@ -174,10 +318,10 @@ namespace Kestrel::Signs
         struct Composed
         {
             u32 Code;
-            char Base;
+            u32 Base;
             Accent Mark;
         };
-        // The accented capitals of Latin-1 and Latin Extended-A.
+        // The accented capitals of Latin-1 and Latin Extended-A, of Romanian, Cyrillic and Greek.
         constexpr std::array kComposed = std::to_array<Composed>({
             { 0x00C0, 'A', Accent::Grave },
             { 0x00C1, 'A', Accent::Acute },
@@ -267,6 +411,18 @@ namespace Kestrel::Signs
             { 0x0179, 'Z', Accent::Acute },
             { 0x017B, 'Z', Accent::DotAbove },
             { 0x017D, 'Z', Accent::Caron },
+            { 0x0218, 'S', Accent::Cedilla },
+            { 0x021A, 'T', Accent::Cedilla },
+            { 0x0400, 'E', Accent::Grave },
+            { 0x0401, 'E', Accent::Diaeresis },
+            { 0x0403, 0x0413, Accent::Acute },
+            { 0x0407, 'I', Accent::Diaeresis },
+            { 0x040C, 'K', Accent::Acute },
+            { 0x040D, 0x0418, Accent::Grave },
+            { 0x040E, 0x0423, Accent::Breve },
+            { 0x0419, 0x0418, Accent::Breve },
+            { 0x03AA, 'I', Accent::Diaeresis },
+            { 0x03AB, 'Y', Accent::Diaeresis },
         });
 
         // A combining mark that follows its letter (a decomposed name).
@@ -296,6 +452,7 @@ namespace Kestrel::Signs
                     return Accent::DoubleAcute;
                 case 0x030C:
                     return Accent::Caron;
+                case 0x0326: // comma below
                 case 0x0327:
                     return Accent::Cedilla;
                 case 0x0328:
@@ -305,10 +462,53 @@ namespace Kestrel::Signs
             }
         }
 
+        // Greek capitals carry no tonos.
+        u32 GreekCapital(u32 code)
+        {
+            switch (code)
+            {
+                case 0x0386:
+                case 0x03AC:
+                    return 0x0391;
+                case 0x0388:
+                case 0x03AD:
+                    return 0x0395;
+                case 0x0389:
+                case 0x03AE:
+                    return 0x0397;
+                case 0x038A:
+                case 0x03AF:
+                    return 0x0399;
+                case 0x038C:
+                case 0x03CC:
+                    return 0x039F;
+                case 0x038E:
+                case 0x03CD:
+                    return 0x03A5;
+                case 0x038F:
+                case 0x03CE:
+                    return 0x03A9;
+                case 0x0390:
+                    return 0x03AA;
+                case 0x03B0:
+                    return 0x03AB;
+                case 0x03C2: // final sigma
+                    return 0x03A3;
+                default:
+                    return code >= 0x03B1 && code <= 0x03CB ? code - 0x20 : code;
+            }
+        }
+
         u32 Capital(u32 code)
         {
             if (code >= 'a' && code <= 'z')
                 return code - 0x20;
+            if (code >= 0x0386 && code <= 0x03CE)
+                return GreekCapital(code);
+            if (code >= 0x0430 && code <= 0x044F)
+                return code - 0x20;
+            if (code >= 0x0450 && code <= 0x045F)
+                return code - 0x50;
             if (code >= 0x00E0 && code <= 0x00FE && code != 0x00F7)
                 return code - 0x20;
             switch (code)
@@ -328,7 +528,8 @@ namespace Kestrel::Signs
                 default:
                     break;
             }
-            const bool evenCapital = (code >= 0x0100 && code <= 0x0137) || (code >= 0x014A && code <= 0x0177);
+            const bool evenCapital = (code >= 0x0100 && code <= 0x0137) || (code >= 0x014A && code <= 0x0177) || (code >= 0x0218 && code <= 0x021B) ||
+                                     code == 0x0491;
             const bool oddCapital = (code >= 0x0139 && code <= 0x0148) || (code >= 0x0179 && code <= 0x017E);
             if (evenCapital)
                 return code & ~1u;
@@ -362,9 +563,15 @@ namespace Kestrel::Signs
                 case 0x00D7:
                     return 'X';
                 case '[':
+                case '{':
                     return '(';
                 case ']':
+                case '}':
                     return ')';
+                case 0x201A:
+                    return ',';
+                case 0x2022:
+                    return 0x00B7;
                 default:
                     return code;
             }
@@ -424,9 +631,13 @@ namespace Kestrel::Signs
                 }
                 const auto composed = std::ranges::find(kComposed, code, &Composed::Code);
                 if (composed != kComposed.end())
-                    letters.Add({ static_cast<u32>(composed->Base), composed->Mark });
-                else
-                    letters.Add({ HasGlyph(code) ? code : static_cast<u32>('?') });
+                {
+                    letters.Add({ composed->Base, composed->Mark });
+                    continue;
+                }
+                if (const auto shape = std::ranges::find(kSameShapes, code, &SameShape::Code); shape != kSameShapes.end())
+                    code = shape->As;
+                letters.Add({ HasGlyph(code) ? code : static_cast<u32>('?') });
             }
             if (!letters.IsEmpty() && letters.Last().IsSpace())
                 letters.Pop();

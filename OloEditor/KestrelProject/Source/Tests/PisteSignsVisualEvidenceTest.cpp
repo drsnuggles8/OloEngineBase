@@ -2,12 +2,14 @@
 
 // The signs on the slopes as the game shows them (#2186): KestrelStart.olo's own valley, a
 // rope tow with three runs built through the player's commands, and the markers, signposts and
-// ropes that the game puts there by itself. Names of 3, 15 and 40 letters are looked at from 3 m
-// and 15 m, from both sides, and from the strategy camera.
+// ropes that the game puts there by itself. Names of 3, 15 and 40 letters, with umlauts and with
+// acute, grave and other accents, are looked at from 3 m and 15 m, from both sides, and from the
+// strategy camera.
 // Run in its own process with OLO_KESTREL_SIGNS=vulkan or gl. Nothing is shown on screen.
 // Writes PNGs into git-ignored OloEditor/assets/tests/visual/signs/.
 // OLO_KESTREL_SIGNS_COST=1 measures instead: the draws and the time of a frame with and without
-// the signs of a resort with a thousand markers. A developer GPU only reports a trend.
+// the signs of a resort with a thousand markers and 72 named runs that meet at 60 signposts, all
+// of these in range of the camera. A developer GPU only reports a trend.
 
 #include "OloEnginePCH.h"
 
@@ -37,9 +39,11 @@
 #include <cmath>
 #include <format>
 #include <iostream>
+#include <map>
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace Kestrel::Tests
@@ -57,8 +61,12 @@ namespace Kestrel::Tests
         constexpr std::string_view kShort = "Alm";
         constexpr std::string_view kUmlaut = "\xC3\x9C" // U umlaut
                                              "bergossene Alm";
-        constexpr std::string_view kLong = "Donaudampfschifffahrtsgesellschaftsrinne"; // 40 letters
-        static_assert(kLong.size() == 40);
+        // 40 letters: Cote de l'Eveque a la Foret du Pere Noel, with its circumflexes, acute, graves
+        // and diaeresis.
+        constexpr std::string_view kLong = "C\xC3\xB4te de l'\xC3\x89v\xC3\xAA"
+                                           "que \xC3\xA0 la For\xC3\xAAt du P\xC3\xA8re No\xC3\xABl";
+        static_assert(std::ranges::count_if(kLong, [](char c)
+                                            { return (static_cast<unsigned char>(c) & 0xC0) != 0x80; }) == 40);
 
         struct View
         {
@@ -98,42 +106,77 @@ namespace Kestrel::Tests
             return trail;
         }
 
-        // Twelve long unbound runs side by side: about a thousand markers.
+        // Twelve long unbound runs side by side, and at five bends of each a short run that leaves
+        // it there: 72 named runs, 60 junctions close together with a signpost each, and about a
+        // thousand markers.
+        constexpr i32 kLongRuns = 12;
+        constexpr i32 kBends = 5;
+        constexpr u32 kJunctions = kLongRuns * kBends;
+        constexpr Net::Id kFirstNode = 5'000;
+        constexpr i32 kMiddleX = -21'500;
+        constexpr i32 kMiddleZ = 126'000;
+        constexpr i32 kBendStep = 4'000;
+
+        // The posts at the bends, not those where the long runs start.
+        bool AtABend(const Signs::Signpost& post)
+        {
+            return post.Node >= kFirstNode && std::abs(post.Position.z - 0.01f * kMiddleZ) < 0.01f * kBendStep * kBends;
+        }
+
         void AddManyRuns(Scene& scene)
         {
-            constexpr i32 count = 12;
-            constexpr i32 pieces = 4;
-            constexpr i32 length = 43'000;
             constexpr std::array<std::string_view, 3> ratings{ "kestrel.piste_rule.eu_blue", "kestrel.piste_rule.eu_red", "kestrel.piste_rule.eu_black" };
-            Net::Id node = 5'000;
+            Net::Id node = kFirstNode;
             Net::Id segment = 5'000;
-            for (i32 run = 0; run < count; ++run)
+            const auto place = [&](Net::Point at, Net::NodeKind kind)
             {
-                Net::PisteEdit piste;
-                piste.Key = static_cast<Net::Id>(100 + run);
-                const i32 x = -60'000 + run * 7'000;
-                for (i32 i = 0; i <= pieces; ++i)
-                {
-                    const Net::Point at{ x + (i % 2) * 1'500, 40'000 + i * length };
-                    Apply(scene, Net::kEditNode, Net::Node{ node, at, i == 0 || i == pieces ? Net::NodeKind::Access : Net::NodeKind::Junction });
-                    if (i > 0)
-                    {
-                        Net::CorridorEdit corridor;
-                        corridor.Edge = { segment, node - 1, node, 72, 100 };
-                        corridor.SampleCount = 2;
-                        corridor.Samples[0] = { { x + ((i - 1) % 2) * 1'500, 40'000 + (i - 1) * length }, 0, 2'400 };
-                        corridor.Samples[1] = { at, 0, 2'400 };
-                        Apply(scene, Net::kEditCorridor, corridor);
-                        piste.Segments[piste.SegmentCount++] = segment++;
-                    }
-                    ++node;
-                }
-                const auto rating = ratings[static_cast<sizet>(run) % ratings.size()];
-                std::ranges::copy(std::format("Long run {}", run), piste.Name.begin());
+                Apply(scene, Net::kEditNode, Net::Node{ node, at, kind });
+                return node++;
+            };
+            const auto join = [&](Net::Id from, Net::Point a, Net::Id to, Net::Point b, u32 width, Net::PisteEdit& piste)
+            {
+                Net::CorridorEdit corridor;
+                corridor.Edge = { segment, from, to, 72, 100 };
+                corridor.SampleCount = 2;
+                corridor.Samples[0] = { a, 0, width };
+                corridor.Samples[1] = { b, 0, width };
+                Apply(scene, Net::kEditCorridor, corridor);
+                piste.Segments[piste.SegmentCount++] = segment++;
+            };
+            const auto name = [&](Net::PisteEdit& piste, Net::Id key, const std::string& text)
+            {
+                const auto rating = ratings[static_cast<sizet>(key) % ratings.size()];
+                piste.Key = key;
+                std::ranges::copy(text, piste.Name.begin());
                 std::ranges::copy(rating, piste.Assessed.begin());
                 std::ranges::copy(rating, piste.Advertised.begin());
                 std::ranges::copy(rating, piste.Current.begin());
                 Apply(scene, Net::kEditPiste, piste);
+            };
+            for (i32 run = 0; run < kLongRuns; ++run)
+            {
+                const i32 x = kMiddleX + (2 * run - kLongRuns + 1) * 2'250; // 45 m apart
+                Net::PisteEdit piste;
+                Net::Point at{ x, kMiddleZ - 86'000 };
+                Net::Id from = place(at, Net::NodeKind::Access);
+                for (i32 bend = 0; bend <= kBends; ++bend)
+                {
+                    const bool last = bend == kBends;
+                    const i32 side = bend % 2 == 0 ? 1 : -1;
+                    const Net::Point next = last ? Net::Point{ x, kMiddleZ + 86'000 } : Net::Point{ x + (side > 0 ? 1'000 : 0), kMiddleZ + (bend - kBends / 2) * kBendStep };
+                    const Net::Id to = place(next, last ? Net::NodeKind::Access : Net::NodeKind::Junction);
+                    join(from, at, to, next, 2'400, piste);
+                    at = next;
+                    from = to;
+                    if (last)
+                        continue;
+                    // To the outside of the bend, between this run and its neighbour.
+                    Net::PisteEdit spur;
+                    const Net::Point end{ next.X + side * 2'000, next.Z + 2'500 };
+                    join(to, next, place(end, Net::NodeKind::Access), end, 800, spur);
+                    name(spur, static_cast<Net::Id>(200 + run * kBends + bend), std::format("Querfahrt {}-{}", run + 1, bend + 1));
+                }
+                name(piste, static_cast<Net::Id>(100 + run), std::format("Lange Abfahrt {}", run + 1));
             }
         }
     } // namespace
@@ -234,21 +277,13 @@ namespace Kestrel::Tests
             transform.Translation = scene->AbsoluteToRebased(view.Eye);
             transform.SetRotation(glm::quatLookAt(glm::normalize(view.Target - view.Eye), glm::vec3(0, 1, 0)));
         };
-        const auto frame = [&](const View& view, bool drawn = true)
+        // Without signs their presentation does not run either.
+        const auto frame = [&](const View& view, bool withSigns = true)
         {
             aim(view);
             LiftVisuals::Present(*scene, lifts, shown, true);
-            Signs::Present(*scene, signs, true);
-            std::vector<std::pair<InstancedMeshComponent*, Ref<MeshSource>>> hidden;
-            if (!drawn)
-            {
-                for (const auto& batch : signs.Batches)
-                {
-                    auto& component = scene->TryGetEntityWithUUID(OloEngine::UUID(batch.Owner))->GetComponent<InstancedMeshComponent>();
-                    hidden.emplace_back(&component, component.MeshSource);
-                    component.MeshSource = nullptr;
-                }
-            }
+            if (withSigns)
+                Signs::Present(*scene, signs, true);
             for (const auto& [id, cable] : lifts.Lines)
             {
                 for (const u64 label : cable.Labels) // these are HUD
@@ -261,8 +296,28 @@ namespace Kestrel::Tests
                 }
             }
             scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
-            for (auto& [component, mesh] : hidden)
-                component->MeshSource = mesh;
+        };
+        // Takes the signs out of the frame, or puts them back. Called between measured blocks only,
+        // so that its own time is in neither: what is left of them without is an entity per batch
+        // that the renderer steps over.
+        std::vector<std::pair<u64, Ref<MeshSource>>> hidden;
+        const auto showSigns = [&](bool visible)
+        {
+            if (visible == hidden.empty())
+                return;
+            if (visible)
+            {
+                for (const auto& [owner, mesh] : hidden)
+                    scene->TryGetEntityWithUUID(OloEngine::UUID(owner))->GetComponent<InstancedMeshComponent>().MeshSource = mesh;
+                hidden.clear();
+                return;
+            }
+            for (const auto& batch : signs.Batches)
+            {
+                auto& component = scene->TryGetEntityWithUUID(OloEngine::UUID(batch.Owner))->GetComponent<InstancedMeshComponent>();
+                hidden.emplace_back(batch.Owner, component.MeshSource);
+                component.MeshSource = nullptr;
+            }
         };
         const glm::vec3 up(0, 1, 0);
         const View first{ "First", { 342.0f, 700.0f, -1'700.0f }, { 342.0f, 600.0f, -1'900.0f } };
@@ -271,20 +326,48 @@ namespace Kestrel::Tests
         ASSERT_GE(signs.Signs.Posts.Num(), 3);
         ASSERT_FALSE(signs.Signs.Ropes.IsEmpty()) << "the short run is closed";
         ASSERT_TRUE(signs.Library.Paints.IsValid());
-        ASSERT_TRUE(signs.TextPaint);
-        ASSERT_NE(signs.TextPaint, signs.Library.Boards[0].Paint) << "the names were not painted";
-        std::cout << std::format("[Signs] {} {} markers, {} posts, {} rope pieces, {} batches, {} texts, atlas {} x {}\n", *mode, signs.Signs.Markers.Num(),
-                                 signs.Signs.Posts.Num(), signs.Signs.Ropes.Num(), signs.Batches.size(), signs.Texts.size(),
-                                 signs.TextPaint->GetAlbedoMap()->GetWidth(), signs.TextPaint->GetAlbedoMap()->GetHeight());
+        ASSERT_FALSE(signs.Texts.empty());
+        std::map<const Material*, std::string> atlases;
+        for (const auto& [wording, look] : signs.Texts)
+        {
+            ASSERT_TRUE(look.Mesh && look.Paint);
+            ASSERT_NE(look.Paint, signs.Library.Boards[0].Paint) << "'" << wording.Text << "' was not painted";
+            atlases[look.Paint.Raw()] = std::format(" {} x {}", look.Paint->GetAlbedoMap()->GetWidth(), look.Paint->GetAlbedoMap()->GetHeight());
+        }
+        std::cout << std::format("[Signs] {} {} markers, {} posts, {} rope pieces, {} batches, {} texts, atlases:", *mode, signs.Signs.Markers.Num(),
+                                 signs.Signs.Posts.Num(), signs.Signs.Ropes.Num(), signs.Batches.size(), signs.Texts.size());
+        for (const auto& [paint, size] : atlases)
+            std::cout << size;
+        std::cout << '\n';
 
         if (cost)
         {
-            ASSERT_GE(signs.Signs.Markers.Num(), 900);
-            // Over the middle of the long runs, as a player looks at a run.
-            const auto ground = C::GroundHeight(*scene, { -215.0f, 1'260.0f });
-            ASSERT_TRUE(ground);
-            const glm::vec3 focus(-215.0f, *ground, 1'260.0f);
-            const View view{ "Cost", focus + 220.0f * glm::vec3(0.0f, std::sin(1.0f), std::cos(1.0f)), focus };
+            ASSERT_GE(signs.Signs.Markers.Num(), 1000);
+            // Over the middle of the junctions, as a player looks at a run.
+            glm::vec3 focus(0.0f);
+            f32 junctions = 0.0f;
+            for (const auto& post : signs.Signs.Posts)
+            {
+                if (AtABend(post))
+                {
+                    focus += post.Position;
+                    junctions += 1.0f;
+                }
+            }
+            ASSERT_EQ(static_cast<u32>(junctions), kJunctions);
+            focus /= junctions;
+            const View view{ "Cost", focus + 200.0f * glm::vec3(0.0f, std::sin(1.0f), std::cos(1.0f)), focus };
+            const auto handedOver = [&](std::string_view name)
+            {
+                i32 count = 0;
+                for (const auto& batch : signs.Batches)
+                {
+                    auto owner = scene->TryGetEntityWithUUID(OloEngine::UUID(batch.Owner));
+                    if (owner->GetName() == name)
+                        count += owner->GetComponent<InstancedMeshComponent>().Instances.Num();
+                }
+                return count;
+            };
             constexpr int block = 240;
             constexpr int rounds = 6;
             std::array<f64, 2> total{};
@@ -297,6 +380,7 @@ namespace Kestrel::Tests
                 for (const int turn : { 0, 1 })
                 {
                     const int arm = (turn + round) % 2; // each arm goes first half of the time
+                    showSigns(arm == 1);
                     for (int i = 0; i < 60; ++i)
                         ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
                                                              { frame(view, arm == 1); }));
@@ -308,15 +392,16 @@ namespace Kestrel::Tests
                     draws[static_cast<sizet>(arm)] = RendererProfiler::GetInstance().GetCurrentFrameData().m_DrawCalls;
                 }
             }
-            i32 drawn = 0;
-            for (const auto& batch : signs.Batches)
-                drawn += scene->TryGetEntityWithUUID(OloEngine::UUID(batch.Owner))->GetComponent<InstancedMeshComponent>().Instances.Num();
+            showSigns(true);
+            ASSERT_GE(handedOver("Signposts"), static_cast<i32>(kJunctions)) << "the camera is too far from some of the junctions to measure them";
+            ASSERT_GE(handedOver("Signpost boards"), 2 * static_cast<i32>(kJunctions));
+            EXPECT_GT(draws[1], draws[0]) << "the signs were not drawn";
             const auto begin = std::chrono::steady_clock::now();
             Signs::Layout again;
             ASSERT_TRUE(Signs::BuildLayout(*scene, again));
             const f64 layout = std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - begin).count();
-            std::cout << std::format("[Signs] {} cost: {} markers, {} instances near the camera; frame {:.3f} ms without and {:.3f} ms with signs; draws {} and {}; a new layout {:.2f} ms\n",
-                                     *mode, signs.Signs.Markers.Num(), drawn, total[0] / (block * rounds), total[1] / (block * rounds), draws[0], draws[1], layout);
+            std::cout << std::format("[Signs] {} cost: {} markers and {} posts, of these {} and {} near the camera; frame {:.3f} ms without and {:.3f} ms with signs; draws {} and {}; a new layout {:.2f} ms\n",
+                                     *mode, signs.Signs.Markers.Num(), signs.Signs.Posts.Num(), handedOver("Piste markers"), handedOver("Signposts"), total[0] / (block * rounds), total[1] / (block * rounds), draws[0], draws[1], layout);
             return;
         }
 

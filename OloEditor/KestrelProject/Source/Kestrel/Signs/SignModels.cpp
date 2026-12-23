@@ -27,24 +27,34 @@ namespace Kestrel::Signs
         // A board is 0.1875 m high, its capitals 40 % of that.
         constexpr f32 kBoardCaps = 0.075f;
         constexpr f32 kBoardNumberCaps = 0.071f;
-        constexpr f32 kDiscCaps = 0.115f;
+        // The number is read from afar and the name from near by.
+        constexpr f32 kDiscCaps = 0.088f;
+        constexpr f32 kDiscNameCaps = 0.036f;
 
         // The hole stays this far inside the field.
         constexpr f32 kOverlap = 0.002f;
         // A vertex this near a field's plane lies on it.
         constexpr f32 kPlane = 0.0008f;
+        // How far a surface's texture may be off an even map of its field.
+        constexpr f32 kUvError = 0.001f;
 
-        constexpr Field Facing(bool front, glm::vec2 middle, f32 depth, glm::vec2 size, glm::vec3 ink, f32 caps, u32 lines, bool number)
+        constexpr Field Facing(bool front, glm::vec2 middle, f32 depth, glm::vec2 size, glm::vec3 ink, f32 caps, u32 lines, bool number, f32 bow = 0.0f)
         {
             const f32 side = front ? 1.0f : -1.0f;
-            return { { middle.x, middle.y, side * depth }, { 0.0f, 0.0f, side }, { side, 0.0f, 0.0f }, size, ink, caps, lines, number };
+            return { { middle.x, middle.y, side * depth }, { 0.0f, 0.0f, side }, { side, 0.0f, 0.0f }, size, ink, caps, lines, number, bow };
         }
 
-        constexpr std::array<Field, 2> Disc()
+        // Inside the ivory ring, between the two screws.
+        constexpr std::array<Field, 4> Disc()
         {
-            constexpr glm::vec2 middle{ 0.0f, 1.9f };
-            constexpr glm::vec2 size{ 0.15f, 0.13f };
-            return { Facing(true, middle, 0.0404f, size, kIvory, kDiscCaps, 1, true), Facing(false, middle, 0.0404f, size, kIvory, kDiscCaps, 1, true) };
+            constexpr glm::vec2 number{ 0.0f, 1.945f };
+            constexpr glm::vec2 numberSize{ 0.19f, 0.105f };
+            constexpr glm::vec2 name{ 0.0f, 1.837f };
+            constexpr glm::vec2 nameSize{ 0.22f, 0.07f };
+            constexpr f32 depth = 0.0404f;
+            constexpr f32 bow = 0.01f;
+            return { Facing(true, number, depth, numberSize, kIvory, kDiscCaps, 1, true, bow), Facing(true, name, depth, nameSize, kIvory, kDiscNameCaps, 2, false, bow),
+                     Facing(false, number, depth, numberSize, kIvory, kDiscCaps, 1, true, bow), Facing(false, name, depth, nameSize, kIvory, kDiscNameCaps, 2, false, bow) };
         }
 
         constexpr std::array<Field, 4> RunBoard(glm::vec3 paint)
@@ -82,7 +92,9 @@ namespace Kestrel::Signs
             if (!(glm::length(normal) > 1e-12f) || glm::dot(normal, field.Normal) < 0.9f * glm::length(normal))
                 return false;
             return std::ranges::all_of(triangle, [&](const Vertex& vertex)
-                                       { return std::abs(ToField(field, vertex.Position).z) < kPlane; });
+                                       {
+                const f32 out = ToField(field, vertex.Position).z;
+                return out < kPlane && out > -kPlane - field.Bow; });
         }
 
         std::array<Vertex, 3> Corners(std::span<const Vertex> vertices, std::span<const u32> indices, sizet first)
@@ -125,6 +137,23 @@ namespace Kestrel::Signs
                 }
             }
             return parts;
+        }
+
+        // The part of a convex polygon inside a rectangle of `half` the size around the field's
+        // middle; what lies beyond each side goes to `beyond`.
+        Polygon Inside(Polygon polygon, const Field& field, glm::vec2 half, std::vector<Polygon>* beyond)
+        {
+            for (i32 side = 0; side < 4 && polygon.size() >= 3; ++side)
+            {
+                const i32 axis = side / 2;
+                const f32 sign = side % 2 == 0 ? 1.0f : -1.0f;
+                auto [within, rest] = Split(polygon, [&](const Vertex& vertex)
+                                            { return sign * ToField(field, vertex.Position)[axis] - half[axis]; });
+                if (beyond && rest.size() >= 3)
+                    beyond->push_back(std::move(rest));
+                polygon = std::move(within);
+            }
+            return polygon;
         }
 
         void AddPolygon(Triangles& mesh, const Polygon& polygon)
@@ -173,20 +202,8 @@ namespace Kestrel::Signs
                 std::vector<Polygon> next;
                 for (Polygon& polygon : kept)
                 {
-                    // Peel off what lies beyond each side; what is left is inside the field.
                     std::vector<Polygon> pieces;
-                    Polygon inside = polygon;
-                    for (i32 side = 0; side < 4 && inside.size() >= 3; ++side)
-                    {
-                        const i32 axis = side / 2;
-                        const f32 sign = side % 2 == 0 ? 1.0f : -1.0f;
-                        auto [within, beyond] = Split(inside, [&](const Vertex& vertex)
-                                                      { return sign * ToField(field, vertex.Position)[axis] - half[axis]; });
-                        if (beyond.size() >= 3)
-                            pieces.push_back(std::move(beyond));
-                        inside = std::move(within);
-                    }
-                    if (inside.size() < 3)
+                    if (Inside(polygon, field, half, &pieces).size() < 3)
                     {
                         next.push_back(std::move(polygon)); // untouched
                         continue;
@@ -209,39 +226,67 @@ namespace Kestrel::Signs
         return out;
     }
 
-    std::optional<FieldUv> MapField(std::span<const Vertex> vertices, std::span<const u32> indices, const Field& field)
+    namespace
     {
+        // From the triangle under the field's middle.
+        std::optional<FieldUv> MapField(std::span<const Vertex> vertices, std::span<const u32> indices, const Field& field)
+        {
+            for (sizet i = 0; i + 2 < indices.size(); i += 3)
+            {
+                const auto triangle = Corners(vertices, indices, i);
+                if (!LiesOn(field, triangle))
+                    continue;
+                const glm::vec2 a(ToField(field, triangle[0].Position));
+                const glm::vec2 ab = glm::vec2(ToField(field, triangle[1].Position)) - a;
+                const glm::vec2 ac = glm::vec2(ToField(field, triangle[2].Position)) - a;
+                const f32 area = ab.x * ac.y - ab.y * ac.x;
+                if (!(std::abs(area) > 1e-9f))
+                    continue;
+                const auto weights = [&](glm::vec2 p)
+                {
+                    const glm::vec2 d = p - a;
+                    return glm::vec2(d.x * ac.y - d.y * ac.x, ab.x * d.y - ab.y * d.x) / area;
+                };
+                const auto uvAt = [&](glm::vec2 p)
+                {
+                    const glm::vec2 w = weights(p);
+                    return triangle[0].TexCoord + w.x * (triangle[1].TexCoord - triangle[0].TexCoord) + w.y * (triangle[2].TexCoord - triangle[0].TexCoord);
+                };
+                const glm::vec2 w = weights(glm::vec2(0.0f));
+                if (w.x < -1e-3f || w.y < -1e-3f || w.x + w.y > 1.001f)
+                    continue; // not under the middle
+                FieldUv uv;
+                uv.Middle = uvAt({ 0.0f, 0.0f });
+                uv.PerRight = uvAt({ 1.0f, 0.0f }) - uv.Middle;
+                uv.PerUp = uvAt({ 0.0f, 1.0f }) - uv.Middle;
+                return uv;
+            }
+            return {};
+        }
+    } // namespace
+
+    std::optional<FieldSurface> TakeField(std::span<const Vertex> vertices, std::span<const u32> indices, const Field& field)
+    {
+        const auto uv = MapField(vertices, indices, field);
+        if (!uv)
+            return {};
+        FieldSurface out{ *uv, {} };
         for (sizet i = 0; i + 2 < indices.size(); i += 3)
         {
             const auto triangle = Corners(vertices, indices, i);
             if (!LiesOn(field, triangle))
                 continue;
-            const glm::vec2 a(ToField(field, triangle[0].Position));
-            const glm::vec2 ab = glm::vec2(ToField(field, triangle[1].Position)) - a;
-            const glm::vec2 ac = glm::vec2(ToField(field, triangle[2].Position)) - a;
-            const f32 area = ab.x * ac.y - ab.y * ac.x;
-            if (!(std::abs(area) > 1e-9f))
-                continue;
-            const auto weights = [&](glm::vec2 p)
+            Polygon inside = Inside(Polygon(triangle.begin(), triangle.end()), field, 0.5f * field.Size, nullptr);
+            for (Vertex& vertex : inside)
             {
-                const glm::vec2 d = p - a;
-                return glm::vec2(d.x * ac.y - d.y * ac.x, ab.x * d.y - ab.y * d.x) / area;
-            };
-            const auto uvAt = [&](glm::vec2 p)
-            {
-                const glm::vec2 w = weights(p);
-                return triangle[0].TexCoord + w.x * (triangle[1].TexCoord - triangle[0].TexCoord) + w.y * (triangle[2].TexCoord - triangle[0].TexCoord);
-            };
-            const glm::vec2 w = weights(glm::vec2(0.0f));
-            if (w.x < -1e-3f || w.y < -1e-3f || w.x + w.y > 1.001f)
-                continue; // not under the middle
-            FieldUv uv;
-            uv.Middle = uvAt({ 0.0f, 0.0f });
-            uv.PerRight = uvAt({ 1.0f, 0.0f }) - uv.Middle;
-            uv.PerUp = uvAt({ 0.0f, 1.0f }) - uv.Middle;
-            return uv;
+                const glm::vec2 offset(ToField(field, vertex.Position));
+                if (glm::length(vertex.TexCoord - uv->At(offset)) > kUvError)
+                    return {};
+                vertex.TexCoord = offset;
+            }
+            AddPolygon(out.Patch, inside);
         }
-        return {};
+        return out;
     }
 
     // ── The atlas ───────────────────────────────────────────────────────────
@@ -252,19 +297,6 @@ namespace Kestrel::Signs
         {
             return map.IsValid() && ((map.Width == colour.Width && map.Height == colour.Height) ||
                                      (map.Width * 2 == colour.Width && map.Height * 2 == colour.Height));
-        }
-
-        struct Rect
-        {
-            u32 X = 0;
-            u32 Y = 0;
-            u32 Width = 0;
-            u32 Height = 0;
-        };
-
-        u32 RoundUp(u32 value, u32 grid)
-        {
-            return (value + grid - 1) / grid * grid;
         }
 
         Picture Blank(u32 width, u32 height)
@@ -346,38 +378,91 @@ namespace Kestrel::Signs
             return glm::clamp(ink * tone * (1.0f - dark) + glm::vec3(0.20f, 0.17f, 0.13f) * (0.35f * dark), glm::vec3(0.0f), glm::vec3(1.0f));
         }
 
-        struct Job
-        {
-            Rect Source;
-            u32 X = 0;
-            u32 Y = 0;
-            sizet Request = 0;
-        };
-
         // Shelves from the tallest tile down; false when `width` x `height` is too small.
-        bool Pack(std::vector<Job>& jobs, u32 width, u32 height)
+        bool Pack(std::span<Page::Job* const> jobs, u32 width, u32 height)
         {
             u32 x = 0;
             u32 y = 0;
             u32 shelf = 0;
-            for (Job& job : jobs)
+            for (Page::Job* job : jobs)
             {
-                if (job.Source.Width > width)
+                if (job->Source.Width > width)
                     return false;
-                if (x + job.Source.Width > width)
+                if (x + job->Source.Width > width)
                 {
                     x = 0;
                     y += shelf;
                     shelf = 0;
                 }
-                if (y + job.Source.Height > height)
+                if (y + job->Source.Height > height)
                     return false;
-                job.X = x;
-                job.Y = y;
-                x += job.Source.Width;
-                shelf = std::max(shelf, job.Source.Height);
+                job->X = x;
+                job->Y = y;
+                x += job->Source.Width;
+                shelf = std::max(shelf, job->Source.Height);
             }
             return true;
+        }
+
+        // The page of these requests; empty when they do not fit the largest atlas, or, with
+        // `reason`, when a field lies outside the sheet.
+        std::optional<Page> PlanPage(glm::vec2 size, std::span<const Request> requests, sizet first, sizet count, std::string& reason)
+        {
+            Page page;
+            page.First = first;
+            page.Count = count;
+            // What makes two tiles the same picture: the piece of the sheet, the way the field
+            // lies on it, its ink and the text.
+            using Key = std::tuple<u32, u32, u32, u32, i64, i64, i64, i64, u32, std::string>;
+            std::map<Key, i32> known;
+            for (sizet i = first; i < first + count; ++i)
+            {
+                const Request& request = requests[i];
+                const glm::vec2 half = 0.5f * request.Where.Size;
+                glm::vec2 low(std::numeric_limits<f32>::max());
+                glm::vec2 high(std::numeric_limits<f32>::lowest());
+                for (const glm::vec2 corner : { glm::vec2(-half.x, -half.y), glm::vec2(half.x, -half.y), glm::vec2(-half.x, half.y), half })
+                {
+                    const glm::vec2 texel = request.Uv.At(corner) * size;
+                    low = glm::min(low, texel);
+                    high = glm::max(high, texel);
+                }
+                low = glm::floor((low - static_cast<f32>(kTileMargin)) / static_cast<f32>(kTileGrid)) * static_cast<f32>(kTileGrid);
+                high = glm::ceil((high + static_cast<f32>(kTileMargin)) / static_cast<f32>(kTileGrid)) * static_cast<f32>(kTileGrid);
+                if (!(low.x >= 0.0f && low.y >= 0.0f && high.x <= size.x && high.y <= size.y))
+                {
+                    reason = std::format("a text field lies outside the trim sheet ({}, {} to {}, {})", low.x, low.y, high.x, high.y);
+                    return {};
+                }
+                Page::Job job;
+                job.Source = { static_cast<u32>(low.x), static_cast<u32>(low.y), static_cast<u32>(high.x - low.x), static_cast<u32>(high.y - low.y) };
+                job.Request = i;
+                const auto round = [](f32 value)
+                { return static_cast<i64>(std::llround(static_cast<f64>(value) * 1.0e4)); };
+                const glm::vec3 ink = glm::round(request.Where.Ink * 255.0f);
+                const auto colour = static_cast<u32>(ink.r) << 16 | static_cast<u32>(ink.g) << 8 | static_cast<u32>(ink.b);
+                Key key{ job.Source.X, job.Source.Y, job.Source.Width, job.Source.Height, round(request.Uv.PerRight.x), round(request.Uv.PerRight.y),
+                         round(request.Uv.PerUp.x), round(request.Uv.PerUp.y), colour, request.Text };
+                const auto [it, fresh] = known.emplace(std::move(key), page.Jobs.Num());
+                page.JobOf.Add(it->second);
+                if (fresh)
+                    page.Jobs.Add(job);
+            }
+
+            std::vector<Page::Job*> tallest;
+            for (Page::Job& job : page.Jobs)
+                tallest.push_back(&job);
+            std::ranges::stable_sort(tallest, std::greater<>{}, [](const Page::Job* job)
+                                     { return std::pair(job->Source.Height, job->Source.Width); });
+            page.Width = 1024;
+            page.Height = 256;
+            while (!Pack(tallest, page.Width, page.Height))
+            {
+                if (page.Width >= kLargestAtlas && page.Height >= kLargestAtlas)
+                    return {};
+                (page.Height < page.Width ? page.Height : page.Width) *= 2;
+            }
+            return page;
         }
     } // namespace
 
@@ -386,86 +471,69 @@ namespace Kestrel::Signs
         return Colour.IsValid() && Colour.Width % kTileGrid == 0 && Colour.Height % kTileGrid == 0 && Halves(Normal, Colour) && Halves(Orm, Colour);
     }
 
-    std::optional<Atlas> PaintAtlas(const Sheet& sheet, std::span<const Request> requests, std::string& reason)
+    std::vector<Page> PlanPages(glm::uvec2 sheet, std::span<const Request> requests, std::string& reason)
     {
         reason.clear();
+        // Where each group begins, and the end.
+        std::vector<sizet> starts;
+        for (sizet i = 0; i < requests.size(); ++i)
+        {
+            if (i == 0 || requests[i].Group != requests[i - 1].Group)
+                starts.push_back(i);
+        }
+        const sizet groups = starts.size();
+        starts.push_back(requests.size());
+
+        std::vector<Page> pages;
+        sizet done = 0;
+        while (done < groups && pages.size() < kMostPages)
+        {
+            // The most groups that fit: all that are left, else by halving.
+            std::optional<Page> page;
+            sizet fits = 0;
+            sizet tooMany = groups - done + 1;
+            for (sizet attempt = groups - done; fits + 1 < tooMany; attempt = fits + (tooMany - fits) / 2)
+            {
+                auto plan = PlanPage(glm::vec2(sheet), requests, starts[done], starts[done + attempt] - starts[done], reason);
+                if (!reason.empty())
+                    return {};
+                if (plan)
+                {
+                    page = std::move(plan);
+                    fits = attempt;
+                }
+                else
+                    tooMany = attempt;
+            }
+            if (!page)
+                break;
+            pages.push_back(std::move(*page));
+            done += fits;
+        }
+        if (done < groups)
+            reason = std::format("{} of {} signs' texts need more than {} pages of {} x {} texels", groups - done, groups, kMostPages, kLargestAtlas, kLargestAtlas);
+        return pages;
+    }
+
+    std::optional<Atlas> PaintPage(const Sheet& sheet, std::span<const Request> requests, const Page& page, std::string& reason)
+    {
         if (!sheet.IsValid())
         {
             reason = "the trim sheet's colour, normal and roughness maps do not match in size";
             return {};
         }
         const glm::vec2 size(static_cast<f32>(sheet.Colour.Width), static_cast<f32>(sheet.Colour.Height));
-
-        // What makes two tiles the same picture: the piece of the sheet, the way the field
-        // lies on it, its ink and the text.
-        using Key = std::tuple<u32, u32, u32, u32, i64, i64, i64, i64, u32, std::string>;
-        std::map<Key, sizet> known;
-        std::vector<Job> jobs;
-        std::vector<sizet> jobOf(requests.size());
-        for (sizet i = 0; i < requests.size(); ++i)
-        {
-            const Request& request = requests[i];
-            const glm::vec2 half = 0.5f * request.Where.Size;
-            glm::vec2 low(std::numeric_limits<f32>::max());
-            glm::vec2 high(std::numeric_limits<f32>::lowest());
-            for (const glm::vec2 corner : { glm::vec2(-half.x, -half.y), glm::vec2(half.x, -half.y), glm::vec2(-half.x, half.y), half })
-            {
-                const glm::vec2 texel = request.Uv.At(corner) * size;
-                low = glm::min(low, texel);
-                high = glm::max(high, texel);
-            }
-            low = glm::floor((low - static_cast<f32>(kTileMargin)) / static_cast<f32>(kTileGrid)) * static_cast<f32>(kTileGrid);
-            high = glm::ceil((high + static_cast<f32>(kTileMargin)) / static_cast<f32>(kTileGrid)) * static_cast<f32>(kTileGrid);
-            if (!(low.x >= 0.0f && low.y >= 0.0f && high.x <= size.x && high.y <= size.y))
-            {
-                reason = std::format("a text field lies outside the trim sheet ({}, {} to {}, {})", low.x, low.y, high.x, high.y);
-                return {};
-            }
-            Job job;
-            job.Source = { static_cast<u32>(low.x), static_cast<u32>(low.y), static_cast<u32>(high.x - low.x), static_cast<u32>(high.y - low.y) };
-            job.Request = i;
-            const auto round = [](f32 value)
-            { return static_cast<i64>(std::llround(static_cast<f64>(value) * 1.0e4)); };
-            const glm::vec3 ink = glm::round(request.Where.Ink * 255.0f);
-            const auto colour = static_cast<u32>(ink.r) << 16 | static_cast<u32>(ink.g) << 8 | static_cast<u32>(ink.b);
-            Key key{ job.Source.X, job.Source.Y, job.Source.Width, job.Source.Height, round(request.Uv.PerRight.x), round(request.Uv.PerRight.y),
-                     round(request.Uv.PerUp.x), round(request.Uv.PerUp.y), colour, request.Text };
-            const auto [it, fresh] = known.emplace(std::move(key), jobs.size());
-            jobOf[i] = it->second;
-            if (fresh)
-                jobs.push_back(job);
-        }
-
-        std::vector<Job> placed = jobs;
-        std::ranges::stable_sort(placed, std::greater<>{}, [](const Job& job)
-                                 { return std::pair(job.Source.Height, job.Source.Width); });
-        u32 width = 1024;
-        u32 height = 256;
-        while (!Pack(placed, width, height))
-        {
-            if (width >= kLargestAtlas && height >= kLargestAtlas)
-            {
-                reason = std::format("{} texts need more than {} x {} texels", jobs.size(), kLargestAtlas, kLargestAtlas);
-                return {};
-            }
-            (height < width ? height : width) *= 2;
-        }
-        for (const Job& job : placed)
-        {
-            auto& original = jobs[jobOf[job.Request]];
-            original.X = job.X;
-            original.Y = job.Y;
-        }
-
+        const u32 width = page.Width;
+        const u32 height = page.Height;
         Atlas atlas;
         atlas.Colour = Blank(width, height);
         atlas.Normal = Blank(width / 2, height / 2);
         atlas.Orm = Blank(width / 2, height / 2);
         const glm::vec2 atlasSize(static_cast<f32>(width), static_cast<f32>(height));
         TArray<u8> mask;
-        for (sizet number = 0; number < jobs.size(); ++number)
+        for (i32 number = 0; number < page.Jobs.Num(); ++number)
         {
-            const Job& job = jobs[number];
+            const Page::Job& job = page.Jobs[number];
             const Request& request = requests[job.Request];
             Copy(sheet.Colour, job.Source, atlas.Colour, job.X, job.Y);
             CopyHalf(sheet.Normal, sheet.Colour.Width, job.Source, atlas.Normal, job.X, job.Y);
@@ -514,24 +582,23 @@ namespace Kestrel::Signs
             }
         }
 
-        atlas.Tiles.Reserve(static_cast<i32>(requests.size()));
-        for (sizet i = 0; i < requests.size(); ++i)
+        atlas.Tiles.Reserve(page.JobOf.Num());
+        for (i32 i = 0; i < page.JobOf.Num(); ++i)
         {
-            const Job& job = jobs[jobOf[i]];
-            const FieldUv& uv = requests[i].Uv;
+            const Page::Job& job = page.Jobs[page.JobOf[i]];
+            const FieldUv& uv = requests[page.First + static_cast<sizet>(i)].Uv;
             const glm::vec2 shift = glm::vec2(static_cast<f32>(job.X), static_cast<f32>(job.Y)) - glm::vec2(static_cast<f32>(job.Source.X), static_cast<f32>(job.Source.Y));
             atlas.Tiles.Add({ { (uv.Middle * size + shift) / atlasSize, uv.PerRight * size / atlasSize, uv.PerUp * size / atlasSize } });
         }
         return atlas;
     }
 
-    void AddQuad(Triangles& mesh, const Field& field, const Tile& tile)
+    void AddPatch(Triangles& mesh, const FieldSurface& surface, const Tile& tile)
     {
         const auto first = static_cast<u32>(mesh.Vertices.Num());
-        const glm::vec2 half = 0.5f * field.Size;
-        for (const glm::vec2 corner : { glm::vec2(-half.x, -half.y), glm::vec2(half.x, -half.y), half, glm::vec2(-half.x, half.y) })
-            mesh.Vertices.Add({ field.Position + corner.x * field.Right + corner.y * field.Up(), field.Normal, tile.Uv.At(corner) });
-        for (const u32 index : { 0u, 1u, 2u, 0u, 2u, 3u })
+        for (const Vertex& vertex : surface.Patch.Vertices)
+            mesh.Vertices.Add({ vertex.Position, vertex.Normal, tile.Uv.At(vertex.TexCoord) });
+        for (const u32 index : surface.Patch.Indices)
             mesh.Indices.Add(first + index);
     }
 } // namespace Kestrel::Signs

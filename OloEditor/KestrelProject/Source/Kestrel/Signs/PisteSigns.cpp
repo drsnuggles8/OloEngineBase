@@ -89,25 +89,25 @@ namespace Kestrel::Signs
             return { model.GetIndices().GetData(), static_cast<sizet>(model.GetIndices().Num()) };
         }
 
-        // A model of one material, open where its texts go, and where they lie on the sheet.
-        World::Look OpenModel(const Part& part, std::span<const Field> fields, TArray<FieldUv>& uvs)
+        // A model of one material, open where its texts go, and the surfaces taken out there.
+        World::Look OpenModel(const Part& part, std::span<const Field> fields, std::vector<FieldSurface>& faces)
         {
-            uvs.Reset();
+            faces.clear();
             const auto model = LoadPart(part);
             if (!model)
                 return {};
             for (const Field& field : fields)
             {
-                const auto uv = MapField(VerticesOf(*model), IndicesOf(*model), field);
-                if (!uv)
+                auto face = TakeField(VerticesOf(*model), IndicesOf(*model), field);
+                if (!face)
                 {
-                    OLO_CORE_ERROR("[Kestrel] Signs: '{}' has no painted surface under one of its text fields; it stays without text", part.Path);
-                    uvs.Reset();
+                    OLO_CORE_ERROR("[Kestrel] Signs: '{}' has no evenly painted surface under one of its text fields; it stays without text", part.Path);
+                    faces.clear();
                     break;
                 }
-                uvs.Add(*uv);
+                faces.push_back(std::move(*face));
             }
-            const auto cut = uvs.IsEmpty() ? std::span<const Field>{} : fields;
+            const auto cut = faces.empty() ? std::span<const Field>{} : fields;
             return { MakeMesh(CutFields(VerticesOf(*model), IndicesOf(*model), cut)), model->GetImportedMaterialForSubmesh(0) };
         }
 
@@ -198,10 +198,10 @@ namespace Kestrel::Signs
         {
             models.Tried = true;
             for (u32 style = 0; style < kRunStyleCount; ++style)
-                models.Markers[style] = OpenModel(kMarkerParts[style], MarkerFields(static_cast<Style>(style)), models.MarkerUvs[style]);
+                models.Markers[style] = OpenModel(kMarkerParts[style], MarkerFields(static_cast<Style>(style)), models.MarkerFaces[style]);
             for (u32 style = 0; style < kStyleCount; ++style)
-                models.Boards[style] = OpenModel(kBoardParts[style], BoardFields(static_cast<Style>(style)), models.BoardUvs[style]);
-            TArray<FieldUv> none;
+                models.Boards[style] = OpenModel(kBoardParts[style], BoardFields(static_cast<Style>(style)), models.BoardFaces[style]);
+            std::vector<FieldSurface> none;
             models.Pole = OpenModel(kPolePart, {}, none);
             LoadRope(models);
             // Every blank model is painted from this one sheet.
@@ -228,74 +228,92 @@ namespace Kestrel::Signs
             return texture;
         }
 
-        // Paints the atlas and gives every wording the quads that show it.
+        // A page of texts as a material of its own.
+        Ref<Material> PageMaterial(const Atlas& atlas, const Ref<Material>& boards, std::string& reason)
+        {
+            const auto colour = Upload(atlas.Colour, true);
+            const auto normal = Upload(atlas.Normal, false);
+            const auto orm = Upload(atlas.Orm, false);
+            if (!colour || !normal || !orm)
+            {
+                reason = std::format("no texture of {} x {}", atlas.Colour.Width, atlas.Colour.Height);
+                return {};
+            }
+            auto paint = Material::Copy(boards, "Kestrel sign texts");
+            paint->SetAlbedoMap(colour);
+            paint->SetNormalMap(normal);
+            paint->SetMetallicRoughnessMap(orm);
+            if (paint->GetAOMap())
+                paint->SetAOMap(orm);
+            return paint;
+        }
+
+        // Paints the texts and gives every wording the surfaces that show it.
         void PaintTexts(World& world, const std::map<Wording, TArray<World::Place>>& wanted)
         {
             const auto& models = world.Library;
-            const bool same = world.TextPaint && world.Texts.size() == wanted.size() &&
-                              std::ranges::equal(world.Texts, wanted, [](const auto& a, const auto& b)
-                                                 { return a.first.Order() == b.first.Order(); });
+            const bool same = world.Texts.size() == wanted.size() && std::ranges::equal(world.Texts, wanted, [](const auto& a, const auto& b)
+                                                                                        { return a.first.Order() == b.first.Order(); });
             if (same)
                 return;
             world.Texts.clear();
-            world.TextPaint = {};
 
-            std::vector<Request> requests;
-            struct Quads
+            struct Set
             {
                 const Wording* Text;
-                std::span<const Field> Fields;
-                i32 First;
+                const std::vector<FieldSurface>* Faces;
+                sizet First; // of its requests
             };
-            std::vector<Quads> quads;
+            std::vector<Set> sets;
+            std::vector<Request> requests;
             for (const auto& [wording, places] : wanted)
             {
                 const auto style = static_cast<sizet>(wording.Colour);
-                const auto& uvs = wording.Marker ? models.MarkerUvs[style] : models.BoardUvs[style];
+                const auto& faces = wording.Marker ? models.MarkerFaces[style] : models.BoardFaces[style];
                 const auto fields = wording.Marker ? MarkerFields(wording.Colour) : BoardFields(wording.Colour);
-                if (uvs.Num() != static_cast<i32>(fields.size()))
-                    continue;
-                quads.push_back({ &wording, fields, static_cast<i32>(requests.size()) });
-                for (i32 i = 0; i < uvs.Num(); ++i)
-                    requests.push_back({ uvs[i], fields[static_cast<sizet>(i)], fields[static_cast<sizet>(i)].IsNumber ? std::format("{}", wording.Number) : wording.Text });
+                if (faces.size() != fields.size())
+                    continue; // reported when the model was loaded
+                const auto group = static_cast<u32>(sets.size());
+                sets.push_back({ &wording, &faces, requests.size() });
+                for (sizet i = 0; i < fields.size(); ++i)
+                    requests.push_back({ faces[i].Uv, fields[i], fields[i].IsNumber ? std::format("{}", wording.Number) : wording.Text, group });
             }
             if (requests.empty())
                 return;
-            // Without an atlas the quads show the sheet's own blank fields: signs without
-            // names, but whole ones.
-            world.TextPaint = models.Boards[0].Paint;
-            std::string reason = "the boards' own maps are missing";
-            const auto atlas = models.Paints.IsValid() ? PaintAtlas(models.Paints, requests, reason) : std::nullopt;
-            bool painted = false;
-            if (atlas)
+
+            // A text without a page shows the sheet's own blank field: a sign without a name,
+            // but a whole one, and only that one.
+            struct Shown
             {
-                const auto colour = Upload(atlas->Colour, true);
-                const auto normal = Upload(atlas->Normal, false);
-                const auto orm = Upload(atlas->Orm, false);
-                painted = colour && normal && orm;
-                if (painted)
-                {
-                    world.TextPaint = Material::Copy(models.Boards[0].Paint, "Kestrel sign texts");
-                    world.TextPaint->SetAlbedoMap(colour);
-                    world.TextPaint->SetNormalMap(normal);
-                    world.TextPaint->SetMetallicRoughnessMap(orm);
-                    if (world.TextPaint->GetAOMap())
-                        world.TextPaint->SetAOMap(orm);
-                }
-                else
-                    reason = std::format("no texture of {} x {}", atlas->Colour.Width, atlas->Colour.Height);
+                Tile Where;
+                Ref<Material> Paint;
+            };
+            std::vector<Shown> shown;
+            for (const Request& request : requests)
+                shown.push_back({ { request.Uv }, models.Boards[0].Paint });
+            sizet painted = 0;
+            std::string reason = "the boards' own maps are missing";
+            std::vector<Page> pages;
+            if (models.Paints.IsValid())
+                pages = PlanPages({ models.Paints.Colour.Width, models.Paints.Colour.Height }, requests, reason);
+            for (const Page& page : pages)
+            {
+                const auto atlas = PaintPage(models.Paints, requests, page, reason);
+                const auto paint = atlas ? PageMaterial(*atlas, models.Boards[0].Paint, reason) : Ref<Material>{};
+                if (!paint)
+                    continue;
+                for (sizet i = 0; i < page.Count; ++i)
+                    shown[page.First + i] = { atlas->Tiles[static_cast<i32>(i)], paint };
+                painted += page.Count;
             }
-            if (!painted)
-                OLO_CORE_ERROR("[Kestrel] Signs: the names could not be painted: {}", reason);
-            for (const Quads& set : quads)
+            if (painted < requests.size())
+                OLO_CORE_ERROR("[Kestrel] Signs: {} of {} texts could not be painted: {}", requests.size() - painted, requests.size(), reason);
+            for (const Set& set : sets)
             {
                 Triangles mesh;
-                for (sizet i = 0; i < set.Fields.size(); ++i)
-                {
-                    const sizet request = static_cast<sizet>(set.First) + i;
-                    AddQuad(mesh, set.Fields[i], painted ? atlas->Tiles[static_cast<i32>(request)] : Tile{ requests[request].Uv });
-                }
-                world.Texts.emplace(*set.Text, MakeMesh(std::move(mesh)));
+                for (sizet i = 0; i < set.Faces->size(); ++i)
+                    AddPatch(mesh, (*set.Faces)[i], shown[set.First + i].Where);
+                world.Texts.emplace(*set.Text, World::Look{ MakeMesh(std::move(mesh)), shown[set.First].Paint });
             }
         }
 
@@ -345,7 +363,7 @@ namespace Kestrel::Signs
             {
                 const World::Place place{ marker.Position, marker.Yaw };
                 markers[static_cast<sizet>(marker.Colour)].Add(place);
-                texts[{ true, marker.Colour, marker.Number, {} }].Add(place);
+                texts[{ true, marker.Colour, marker.Number, marker.Name.ToStdString() }].Add(place);
             }
             for (const Signpost& post : signs.Posts)
             {
@@ -359,9 +377,9 @@ namespace Kestrel::Signs
             }
             for (const RopePiece& rope : signs.Ropes)
             {
-                ropes.Add({ rope.Position, rope.Yaw });
+                ropes.Add({ rope.Position, rope.Yaw, rope.Slope, false });
                 if (rope.WithBoard)
-                    closures.Add({ rope.Position, rope.Yaw });
+                    closures.Add({ rope.Position, rope.Yaw, rope.Slope, true });
             }
 
             if (world.WithModels)
@@ -383,9 +401,24 @@ namespace Kestrel::Signs
             {
                 World::Look look;
                 if (const auto it = world.Texts.find(wording); it != world.Texts.end())
-                    look = { it->second, world.TextPaint };
+                    look = it->second;
                 AddBatches(scene, world, "Sign texts", look, places);
             }
+        }
+
+        // Pickets stay upright and the rope between them follows the ground: a shear. The board
+        // keeps its shape and hangs level with its piece of rope: a turn about its upper edge.
+        glm::mat4 Stand(const World::Place& place, glm::vec3 position)
+        {
+            const auto upright = glm::rotate(glm::translate(glm::mat4(1.0f), position), place.Yaw, kUp);
+            if (place.Hangs)
+            {
+                const glm::vec3 hook = kUp * kClosureTop;
+                return glm::translate(glm::rotate(glm::translate(upright, hook), std::atan(place.Slope), glm::vec3(0.0f, 0.0f, 1.0f)), -hook);
+            }
+            glm::mat4 lean(1.0f);
+            lean[0][1] = place.Slope;
+            return upright * lean;
         }
 
         std::optional<glm::vec3> CameraPosition(const Scene& scene)
@@ -419,8 +452,7 @@ namespace Kestrel::Signs
                     const auto& place = batch.Places[i];
                     if (camera && glm::distance(*camera, place.Position) > kViewMetres + kReselectMetres)
                         continue;
-                    const auto transform = glm::rotate(glm::translate(glm::mat4(1.0f), scene.AbsoluteToRebased(place.Position)), place.Yaw, kUp);
-                    component.Instances.Add(MakeRopeInstance(static_cast<u64>(i) + 1, transform, glm::vec4(1.0f)));
+                    component.Instances.Add(MakeRopeInstance(static_cast<u64>(i) + 1, Stand(place, scene.AbsoluteToRebased(place.Position)), glm::vec4(1.0f)));
                 }
                 component.InvalidateMergedCache();
             }

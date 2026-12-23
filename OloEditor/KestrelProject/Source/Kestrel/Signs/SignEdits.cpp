@@ -88,7 +88,7 @@ namespace Kestrel::Signs
             for (u32 i = 0; i < count; ++i)
             {
                 Edit edit = ar.IsLoading() ? Edit{} : signs.Edits[static_cast<i32>(i)];
-                ar << edit.Sign << edit.HomeX << edit.HomeZ << edit.X << edit.Z << edit.Removed;
+                ar << edit.Sign << edit.Object << edit.HomeX << edit.HomeZ << edit.X << edit.Z << edit.Removed;
                 if (!ar.IsLoading())
                     continue;
                 const bool ordered = signs.Edits.IsEmpty() || signs.Edits.Last().Sign < edit.Sign;
@@ -135,8 +135,9 @@ namespace Kestrel::Signs
                 return; // validated just before
             Edit edit;
             edit.Sign = command.Sign;
-            edit.HomeX = Centimetres(home->x);
-            edit.HomeZ = Centimetres(home->z);
+            edit.Object = home->Object;
+            edit.HomeX = Centimetres(home->Position.x);
+            edit.HomeZ = Centimetres(home->Position.z);
             edit.X = command.X;
             edit.Z = command.Z;
             edit.Removed = static_cast<EditAction>(command.Action) == EditAction::Remove;
@@ -180,7 +181,7 @@ namespace Kestrel::Signs
             for (const Marker& marker : shown->Signs.Markers)
             {
                 consider(marker.Id, marker.Position, [&]()
-                         { return "Marker of run " + std::to_string(marker.Number); });
+                         { return "Marker of run " + std::to_string(marker.Number) + ": " + marker.Name.ToStdString(); });
             }
             if (sign != 0)
                 *name = ScriptEngine::CreateString(text.c_str());

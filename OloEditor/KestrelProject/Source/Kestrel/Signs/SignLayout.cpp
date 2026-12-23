@@ -160,6 +160,7 @@ namespace Kestrel::Signs
         struct Plan
         {
             std::map<Net::Id, Way> Ways;
+            std::set<Net::Id> ClosedLifts; // their segments
             std::vector<Lane> Lanes;
             std::vector<Box> Buildings;
 
@@ -312,6 +313,11 @@ namespace Kestrel::Signs
                     }
                     m_Plan.Ways.emplace(id, std::move(way));
                 }
+                for (const auto& [id, segment] : m_Network.GetGraph().Segments)
+                {
+                    if (segment.Kind == Net::SegmentKind::Lift && availability(Net::ElementKind::Segment, id).State != Net::Availability::Open)
+                        m_Plan.ClosedLifts.insert(id);
+                }
                 for (const auto& record : m_Site.Records)
                 {
                     if (!record.Present)
@@ -361,19 +367,24 @@ namespace Kestrel::Signs
                 return glm::vec3(at.x, *height, at.y);
             }
 
-            // Where a sign stands that the game put at `home`: there, where the player moved it,
-            // or nowhere.
-            [[nodiscard]] std::optional<glm::vec3> Edited(u64 sign, glm::vec3 home) const
+            // Where a sign of construction `object` stands that the game put at `home`: there,
+            // where the player moved it, or nowhere.
+            [[nodiscard]] std::optional<glm::vec3> Edited(u64 sign, u64 object, glm::vec3 home) const
             {
                 const auto edit = std::ranges::lower_bound(m_Edits, sign, {}, &Edit::Sign);
                 if (edit == m_Edits.end() || edit->Sign != sign)
                     return home;
+                if (edit->Object != object)
+                    return home; // the run is gone, and another one has its ID
                 const glm::dvec2 known = glm::dvec2(edit->HomeX, edit->HomeZ) * 0.01;
                 if (glm::length(known - glm::dvec2(home.x, home.z)) > 0.05)
                     return home; // the run changed under it
                 if (edit->Removed)
                     return {};
-                return OnGround(glm::dvec2(edit->X, edit->Z) * 0.01).value_or(home);
+                const glm::dvec2 chosen = glm::dvec2(edit->X, edit->Z) * 0.01;
+                if (!Obstacle(chosen, (sign & kPostId) != 0).empty())
+                    return home; // something was built there since
+                return OnGround(chosen).value_or(home);
             }
 
             void ReadRuns()
@@ -456,7 +467,8 @@ namespace Kestrel::Signs
                 Net::Id First = 0;   // the corridor to take towards it, 0 when it starts here
             };
 
-            // The nearest lift by skiing time: the one that starts here, else over the runs.
+            // The nearest lift by skiing time: the one that starts here, else over the open
+            // runs. A closed lift only when no open one can be reached.
             [[nodiscard]] std::optional<LiftAhead> NearestLift(Net::Id from) const
             {
                 const auto& graph = m_Network.GetGraph();
@@ -464,6 +476,7 @@ namespace Kestrel::Signs
                 std::priority_queue<Candidate, std::vector<Candidate>, std::greater<>> open;
                 std::map<Net::Id, std::pair<u64, Net::Id>> reached{ { from, { 0, 0 } } }; // time, first corridor
                 open.emplace(0, from);
+                std::optional<LiftAhead> closed;
                 while (!open.empty())
                 {
                     const auto [time, node] = open.top();
@@ -474,13 +487,19 @@ namespace Kestrel::Signs
                     for (const Net::Id id : graph.Nodes.at(node).Outgoing)
                     {
                         const auto& segment = graph.Segments.at(id);
-                        if (segment.Kind == Net::SegmentKind::Lift && Exists(segment.ConstructionObject))
-                            return LiftAhead{ id, known.second };
+                        if (segment.Kind != Net::SegmentKind::Lift || !Exists(segment.ConstructionObject))
+                            continue;
+                        const LiftAhead lift{ id, known.second };
+                        if (!m_Plan.ClosedLifts.contains(id))
+                            return lift;
+                        if (!closed)
+                            closed = lift;
                     }
                     for (const Net::Id id : graph.Nodes.at(node).Outgoing)
                     {
                         const auto& segment = graph.Segments.at(id);
-                        if (segment.Kind != Net::SegmentKind::Ski || !m_Plan.Ways.contains(id))
+                        const auto way = m_Plan.Ways.find(id);
+                        if (segment.Kind != Net::SegmentKind::Ski || way == m_Plan.Ways.end() || way->second.Closed)
                             continue;
                         const u64 arrival = time + segment.TravelSeconds;
                         const auto it = reached.find(segment.To);
@@ -490,7 +509,7 @@ namespace Kestrel::Signs
                         open.emplace(arrival, segment.To);
                     }
                 }
-                return {};
+                return closed;
             }
 
             [[nodiscard]] const Construction::Record* NearestBuilding(std::span<const std::string_view> definitions, glm::vec3 from) const
@@ -619,13 +638,14 @@ namespace Kestrel::Signs
                     const auto home = FindPostSite(centre, approach);
                     if (home)
                         m_PostHomes.emplace_back(home->x, home->z);
-                    const auto place = home ? Edited(kPostId | id, *home) : std::nullopt;
+                    const auto place = home ? Edited(kPostId | id, node.ConstructionObject, *home) : std::nullopt;
                     if (!place)
                         continue;
                     const glm::dvec2 post(place->x, place->z);
 
                     Signpost sign;
                     sign.Id = kPostId | id;
+                    sign.Object = node.ConstructionObject;
                     sign.Position = *place;
                     sign.Yaw = static_cast<f32>(kPi) * Wobble(id);
                     sign.Node = id;
@@ -710,9 +730,10 @@ namespace Kestrel::Signs
                                 if (!home)
                                     continue;
                                 const u64 sign = MarkerId(run.Piste, step, side > 0.0);
+                                const u64 object = m_Network.GetGraph().Segments.at(at.Segment).ConstructionObject;
                                 // One disc faces uphill, the other down.
-                                if (const auto place = Edited(sign, *home))
-                                    out.Markers.Add({ sign, *place, YawOfZ(-at.Direction), run.Piste, run.Number, run.Colour });
+                                if (const auto place = Edited(sign, object, *home))
+                                    out.Markers.Add({ sign, object, *place, YawOfZ(-at.Direction), run.Piste, run.Number, run.Colour, FString(run.Name) });
                                 break;
                             }
                         }
@@ -724,64 +745,98 @@ namespace Kestrel::Signs
 
             // ── Closed runs ─────────────────────────────────────────────────
 
+            // The rope hangs where open snow ends: at a run's start, where an open run comes in
+            // and where a lift lets its riders off. The closed stretches behind it need none.
+            [[nodiscard]] bool OpenSnowAt(Net::Id node) const
+            {
+                const auto& graph = m_Network.GetGraph();
+                bool ski = false;
+                for (const Net::Id id : graph.Nodes.at(node).Incoming)
+                {
+                    if (const auto it = m_Plan.Ways.find(id); it != m_Plan.Ways.end())
+                    {
+                        ski = true;
+                        if (!it->second.Closed)
+                            return true;
+                        continue;
+                    }
+                    const auto& link = graph.Segments.at(id);
+                    if (link.Kind == Net::SegmentKind::Lift && Exists(link.ConstructionObject))
+                        return true;
+                }
+                return !ski;
+            }
+
+            // Hangs a rope across a closed stretch, as near its start as there is room beside
+            // the open run it leaves. False when there is room nowhere along it.
+            bool HangRope(Net::Id id, const Way& way, Layout& out) const
+            {
+                Run stretch;
+                for (sizet i = 0; i < way.Points.size(); ++i)
+                {
+                    stretch.Distance.push_back(i == 0 ? 0.0 : stretch.Distance.back() + glm::length(way.Points[i] - way.Points[i - 1]));
+                    stretch.Segment.push_back(id);
+                }
+                stretch.Points = way.Points;
+                stretch.Half = way.Half;
+                const f64 length = stretch.Length();
+                TArray<RopePiece> best;
+                for (f64 distance = std::min(kRopeFirst, 0.5 * length); distance <= length; distance += kRopeStep)
+                {
+                    if (distance > kRopeLast && !best.IsEmpty())
+                        break; // part of a rope here rather than a whole one far down
+                    const Station at = stretch.At(distance);
+                    const glm::dvec2 across(-at.Direction.y, at.Direction.x); // the model's +X
+                    const i32 count = std::max(1, static_cast<i32>(std::lround(2.0 * at.Half / kRopeSpan)));
+                    TArray<RopePiece> pieces;
+                    for (i32 i = 0; i < count; ++i)
+                    {
+                        const glm::dvec2 p = at.Position + across * ((i - 0.5 * (count - 1)) * kRopeSpan);
+                        // Never across an open run, a lift's lane or a building.
+                        if (m_Plan.ToRuns(p, /*openOnly=*/true) < 0.5 * kRopeSpan || m_Plan.ToLifts(p) < 0.5 * kRopeSpan || m_Plan.ToBuildings(p) < 0.5 * kRopeSpan)
+                            continue;
+                        const auto left = OnGround(p - across * (0.5 * kRopeSpan));
+                        const auto right = OnGround(p + across * (0.5 * kRopeSpan));
+                        if (left && right)
+                            pieces.Add({ 0.5f * (*left + *right), YawOfZ(-at.Direction), (right->y - left->y) / static_cast<f32>(kRopeSpan), id, false });
+                    }
+                    const bool whole = pieces.Num() == count;
+                    if (pieces.Num() > best.Num())
+                        best = std::move(pieces);
+                    if (whole)
+                        break;
+                }
+                if (best.IsEmpty())
+                    return false;
+                best[best.Num() / 2].WithBoard = true;
+                out.Ropes.Append(best);
+                return true;
+            }
+
             void PlaceRopes(Layout& out) const
             {
                 const auto& graph = m_Network.GetGraph();
+                std::vector<Net::Id> next;
                 for (const auto& [id, way] : m_Plan.Ways)
                 {
-                    if (!way.Closed || !m_RunsOfSegment.contains(id))
+                    if (way.Closed && m_RunsOfSegment.contains(id) && OpenSnowAt(graph.Segments.at(id).From))
+                        next.push_back(id);
+                }
+                std::set<Net::Id> seen;
+                while (!next.empty())
+                {
+                    const Net::Id id = next.back();
+                    next.pop_back();
+                    if (!seen.insert(id).second || HangRope(id, m_Plan.Ways.at(id), out))
                         continue;
-                    // The rope hangs where open snow ends: at the start, and where an open run
-                    // comes in. The stretches behind it need none.
-                    const auto& incoming = graph.Nodes.at(graph.Segments.at(id).From).Incoming;
-                    bool ski = false;
-                    bool open = false;
-                    for (const Net::Id other : incoming)
+                    // No room for it on this stretch: people can go on to the closed ones behind
+                    // it, so each of those gets one.
+                    for (const Net::Id onward : graph.Nodes.at(graph.Segments.at(id).To).Outgoing)
                     {
-                        if (const auto it = m_Plan.Ways.find(other); it != m_Plan.Ways.end())
-                        {
-                            ski = true;
-                            open |= !it->second.Closed;
-                        }
+                        const auto it = m_Plan.Ways.find(onward);
+                        if (it != m_Plan.Ways.end() && it->second.Closed && m_RunsOfSegment.contains(onward))
+                            next.push_back(onward);
                     }
-                    if (ski && !open)
-                        continue;
-
-                    Run stretch;
-                    for (sizet i = 0; i < way.Points.size(); ++i)
-                    {
-                        stretch.Distance.push_back(i == 0 ? 0.0 : stretch.Distance.back() + glm::length(way.Points[i] - way.Points[i - 1]));
-                        stretch.Segment.push_back(id);
-                    }
-                    stretch.Points = way.Points;
-                    stretch.Half = way.Half;
-                    const f64 middle = 0.5 * stretch.Length();
-                    TArray<RopePiece> best;
-                    for (f64 distance = std::min(kRopeFirst, middle); distance <= std::min(kRopeLast, middle); distance += kRopeStep)
-                    {
-                        const Station at = stretch.At(distance);
-                        const glm::dvec2 across(-at.Direction.y, at.Direction.x);
-                        const i32 count = std::max(1, static_cast<i32>(std::lround(2.0 * at.Half / kRopeSpan)));
-                        TArray<RopePiece> pieces;
-                        for (i32 i = 0; i < count; ++i)
-                        {
-                            const glm::dvec2 p = at.Position + across * ((i - 0.5 * (count - 1)) * kRopeSpan);
-                            // Never across an open run, a lift's lane or a building.
-                            if (m_Plan.ToRuns(p, /*openOnly=*/true) < 0.5 * kRopeSpan || m_Plan.ToLifts(p) < 0.5 * kRopeSpan || m_Plan.ToBuildings(p) < 0.5 * kRopeSpan)
-                                continue;
-                            if (const auto site = OnGround(p))
-                                pieces.Add({ *site, YawOfZ(-at.Direction), id, false });
-                        }
-                        const bool whole = pieces.Num() == count;
-                        if (pieces.Num() > best.Num())
-                            best = std::move(pieces);
-                        if (whole)
-                            break;
-                    }
-                    if (best.IsEmpty())
-                        continue;
-                    best[best.Num() / 2].WithBoard = true;
-                    out.Ropes.Append(best);
                 }
             }
         };
@@ -803,6 +858,7 @@ namespace Kestrel::Signs
             place(marker.Position, marker.Yaw);
             hash.WriteU64(marker.Piste);
             hash.WriteU32(marker.Number);
+            hash.WriteString(marker.Name.ToView());
             hash.WriteU8(static_cast<u8>(marker.Colour));
         }
         hash.WriteU64(static_cast<u64>(Posts.Num()));
@@ -826,6 +882,7 @@ namespace Kestrel::Signs
         for (const RopePiece& rope : Ropes)
         {
             place(rope.Position, rope.Yaw);
+            hash.WriteF32(rope.Slope);
             hash.WriteU64(rope.Segment);
             hash.WriteBool(rope.WithBoard);
         }
@@ -851,15 +908,15 @@ namespace Kestrel::Signs
         return BuildEdited(scene, EditsOf(scene), out);
     }
 
-    std::optional<glm::vec3> HomeOf(const Scene& scene, u64 sign)
+    std::optional<Home> HomeOf(const Scene& scene, u64 sign)
     {
         Layout untouched;
         if (sign == 0 || !BuildEdited(scene, {}, untouched))
             return {};
         if (const auto post = std::ranges::find(untouched.Posts, sign, &Signpost::Id); post != untouched.Posts.end())
-            return post->Position;
+            return Home{ post->Position, post->Object };
         if (const auto marker = std::ranges::find(untouched.Markers, sign, &Marker::Id); marker != untouched.Markers.end())
-            return marker->Position;
+            return Home{ marker->Position, marker->Object };
         return {};
     }
 
@@ -870,7 +927,7 @@ namespace Kestrel::Signs
             return "This sign is gone. Point at another one.";
         if (!to)
             return {};
-        if (glm::length(*to - glm::dvec2(home->x, home->z)) > kMoveReach)
+        if (glm::length(*to - glm::dvec2(home->Position.x, home->Position.z)) > kMoveReach)
             return "Keep the sign within 30 m of its place.";
         const auto* site = Construction::Find(scene);
         const auto* network = Net::Find(scene);

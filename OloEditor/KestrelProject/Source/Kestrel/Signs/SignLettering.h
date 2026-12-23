@@ -3,8 +3,9 @@
 // The sign painter's letters (#2186): the stroke alphabet of the painted boards
 // (GLYPHS in Tools/ArtPipeline/kestrel_scans.py and kestrel_slope_sheets.py), so a
 // name the game writes looks like one the art pipeline painted. Capitals only, as
-// on those boards. Every letter of Latin-1 and Latin Extended-A is a base letter
-// with its accent; anything else is drawn as a question mark, as the UI draws it.
+// on those boards. It knows every character of ASCII, every letter of Latin-1 and Latin
+// Extended-A, and the Cyrillic and Greek alphabets; the player can type them all into a
+// run's name. A letter of any other script is drawn as a question mark.
 // CPU only and without state: the same text gives the same strokes everywhere.
 
 #include "OloEngine/Containers/Array.h"

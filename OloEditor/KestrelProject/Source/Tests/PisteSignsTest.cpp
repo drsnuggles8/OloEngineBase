@@ -22,6 +22,7 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <limits>
 #include <map>
@@ -30,6 +31,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace Kestrel::Tests
@@ -212,7 +214,8 @@ namespace Kestrel::Tests
             return best;
         }
 
-        void ExpectSoundPlaces(const Scene& scene, const Signs::Layout& signs, const std::string& name)
+        // `besideRuns` false: the player moved one away from its run.
+        void ExpectSoundPlaces(const Scene& scene, const Signs::Layout& signs, const std::string& name, bool besideRuns = true)
         {
             const auto* network = Net::Find(scene);
             ASSERT_NE(network, nullptr);
@@ -227,7 +230,10 @@ namespace Kestrel::Tests
                 onGround(marker.Position);
                 const f64 edge = ToRunEdge(*network, { marker.Position.x, marker.Position.z });
                 EXPECT_GE(edge, -0.61) << name << ": a marker inside a run";
-                EXPECT_LE(edge, 0.05) << name << ": a marker away from its run";
+                if (besideRuns)
+                {
+                    EXPECT_LE(edge, 0.05) << name << ": a marker away from its run";
+                }
             }
             for (const auto& post : signs.Posts)
             {
@@ -272,6 +278,40 @@ namespace Kestrel::Tests
             Apply(scene, Net::kBuildTrail, trail);
         }
 
+        Net::Id NodeAtPoint(const Scene& scene, Net::Point point)
+        {
+            for (const auto& [id, node] : Net::Find(scene)->GetNodes())
+            {
+                if (node.Position == point)
+                    return id;
+            }
+            ADD_FAILURE() << "no junction at " << point.X << ", " << point.Z;
+            return 0;
+        }
+
+        Signs::SignCommand EditOf(Signs::EditAction action, u64 sign, glm::dvec2 at = {})
+        {
+            return { sign, static_cast<i32>(std::lround(at.x * 100.0)), static_cast<i32>(std::lround(at.y * 100.0)), static_cast<u32>(action), 0 };
+        }
+
+        // How many closure boards hang on each closed stretch that has a rope.
+        std::map<u64, i32> Roped(const Signs::Layout& signs)
+        {
+            std::map<u64, i32> boards;
+            for (const auto& rope : signs.Ropes)
+                boards[rope.Segment] += rope.WithBoard ? 1 : 0;
+            return boards;
+        }
+
+        Ref<Scene> EmptySite()
+        {
+            auto scene = Scene::Create();
+            scene->SetRenderingEnabled(false);
+            scene->PinGameContent();
+            SetupConstructionSite(*scene);
+            return scene;
+        }
+
         std::multiset<std::string> Texts(const Signs::Layout& signs)
         {
             std::multiset<std::string> texts;
@@ -304,10 +344,7 @@ namespace Kestrel::Tests
         for (const Layout& layout : layouts)
         {
             SCOPED_TRACE(layout.Name);
-            auto scene = Scene::Create();
-            scene->SetRenderingEnabled(false);
-            scene->PinGameContent();
-            SetupConstructionSite(*scene);
+            const auto scene = EmptySite();
             const auto nodes = BuildNetwork(*scene, layout);
             ASSERT_FALSE(HasFatalFailure());
 
@@ -374,12 +411,7 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(BuildTrail(*m_Scene, Trail("Großer Bär", kRed, { { 4000, 10000 }, { 9000, 10000 }, { 17000, 10000 }, { 22000, 10000 } })));
         const u64 first = site.Records.Last().Id;
         const u64 piste = site.Records.Last().Trail.Piste;
-        Net::Id junction = 0;
-        for (const auto& [id, node] : Net::Find(*m_Scene)->GetNodes())
-        {
-            if (node.Position == Net::Point{ 9000, 10000 })
-                junction = id;
-        }
+        const Net::Id junction = NodeAtPoint(*m_Scene, { 9000, 10000 });
         ASSERT_NE(junction, 0u);
         ASSERT_NO_FATAL_FAILURE(BuildTrail(*m_Scene, Trail("Alm", kBlue, { { 9000, 10000 }, { 13000, 17000 }, { 18000, 20000 } }, junction)));
         const u64 second = site.Records.Last().Id;
@@ -400,12 +432,7 @@ namespace Kestrel::Tests
 
         // Newly built runs are still closed. The rope hangs once, at the open end of the snow.
         const auto roped = [&]()
-        {
-            std::map<u64, i32> boards;
-            for (const auto& rope : world.Signs.Ropes)
-                boards[rope.Segment] += rope.WithBoard ? 1 : 0;
-            return boards;
-        };
+        { return Roped(world.Signs); };
         EXPECT_EQ(roped().size(), 1u) << "the second run starts behind the first one's rope";
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ first }));
         Signs::Present(*m_Scene, world, false);
@@ -428,6 +455,13 @@ namespace Kestrel::Tests
         EXPECT_EQ(Texts(world.Signs), (std::multiset<std::string>{ "Großer Bär", "Großer Bär", "Himmelsleiter" }));
         EXPECT_TRUE(std::ranges::none_of(world.Signs.Markers, [](const auto& marker)
                                          { return marker.Colour == Signs::Style::Blue; }));
+        i32 renamed = 0;
+        for (const auto& marker : world.Signs.Markers)
+        {
+            EXPECT_EQ(marker.Name.ToView(), marker.Piste == piste ? "Großer Bär" : "Himmelsleiter") << "a marker says its run's name";
+            renamed += marker.Piste == piste ? 0 : 1;
+        }
+        EXPECT_GT(renamed, 0);
 
         // Longer: the old markers stay where they were, new ones follow.
         const auto markers = world.Signs.Markers;
@@ -486,10 +520,7 @@ namespace Kestrel::Tests
         const auto marker = before.Markers[2];
         const auto digest = StateDigest::Compute(*m_Scene);
 
-        const auto edit = [](Signs::EditAction action, u64 sign, glm::dvec2 at = {})
-        {
-            return Signs::SignCommand{ sign, static_cast<i32>(std::lround(at.x * 100.0)), static_cast<i32>(std::lround(at.y * 100.0)), static_cast<u32>(action), 0 };
-        };
+        constexpr auto edit = &EditOf;
         const auto refuses = [&](const Signs::SignCommand& command, std::string_view reason)
         {
             const auto receipt = Submit(*m_Scene, Signs::kEditCommand, command);
@@ -497,14 +528,14 @@ namespace Kestrel::Tests
             EXPECT_NE(receipt.Reason.find(reason), std::string::npos) << receipt.Reason;
         };
         using enum Signs::EditAction;
-        refuses(edit(RestoreAll, 0), "where the game put it");
-        refuses(edit(Remove, 12345), "is gone");
+        refuses(edit(RestoreAll, 0, {}), "where the game put it");
+        refuses(edit(Remove, 12345, {}), "is gone");
         refuses(edit(Move, post.Id, { post.Position.x + 5.0, 100.0 }), "People ski there");
         refuses(edit(Move, post.Id, { post.Position.x, post.Position.z + (post.Position.z > 100.0f ? 40.0 : -40.0) }), "within 30 m");
 
         const glm::dvec2 to(post.Position.x, post.Position.z + (post.Position.z > 100.0f ? 6.0 : -6.0));
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Signs::kEditCommand, edit(Move, post.Id, to)));
-        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Signs::kEditCommand, edit(Remove, marker.Id)));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Signs::kEditCommand, edit(Remove, marker.Id, {})));
         const auto check = [&](const Scene& scene)
         {
             Signs::Layout after;
@@ -534,8 +565,248 @@ namespace Kestrel::Tests
         ASSERT_TRUE(Signs::BuildLayout(*m_Scene, fresh));
         EXPECT_EQ(fresh.Markers.Num(), before.Markers.Num());
 
-        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Signs::kEditCommand, edit(RestoreAll, 0)));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Signs::kEditCommand, edit(RestoreAll, 0, {})));
         EXPECT_TRUE(Signs::EditsOf(*m_Scene).empty());
+    }
+
+    // The first run is undone and another one takes its number, its junctions and its first
+    // stretch. What the player did with the old one's signs is not the new one's.
+    TEST_F(KestrelPisteSigns, ARunThatReplacesAnUndoneOneHasAllOfItsOwnSigns)
+    {
+        using enum Signs::EditAction;
+        auto& site = SetupConstructionSite(*m_Scene);
+        ASSERT_NO_FATAL_FAILURE(BuildTrail(*m_Scene, Trail("Alt", kBlue, { { 4000, 10000 }, { 22000, 10000 } })));
+        const u64 old = site.Records.Last().Id;
+        Signs::Layout before;
+        ASSERT_TRUE(Signs::BuildLayout(*m_Scene, before));
+        ASSERT_EQ(before.Posts.Num(), 1);
+        ASSERT_GE(before.Markers.Num(), 6);
+        const auto marker = before.Markers[2];
+        const auto post = before.Posts[0];
+        const glm::dvec2 aside(post.Position.x, post.Position.z + (post.Position.z > 100.0f ? 6.0 : -6.0));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Signs::kEditCommand, EditOf(Remove, marker.Id)));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Signs::kEditCommand, EditOf(Move, post.Id, aside)));
+
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{ old }));
+        auto trail = Trail("Neu", kBlue, { { 4000, 10000 }, { 16000, 10000 }, { 21000, 14000 } });
+        ASSERT_NO_FATAL_FAILURE(BuildTrail(*m_Scene, trail));
+        Signs::Layout after;
+        const auto place = [&](u64 id) -> std::optional<glm::vec3>
+        {
+            const auto it = std::ranges::find(after.Markers, id, &Signs::Marker::Id);
+            return it == after.Markers.end() ? std::nullopt : std::optional(it->Position);
+        };
+        ASSERT_TRUE(Signs::BuildLayout(*m_Scene, after));
+        ASSERT_TRUE(place(marker.Id)) << "the new run lacks the marker that was taken from the old one";
+        EXPECT_LT(glm::distance(*place(marker.Id), marker.Position), 0.01f) << "the case needs the same place";
+        ASSERT_EQ(after.Posts.Num(), 1);
+        EXPECT_EQ(after.Posts[0].Id, post.Id);
+        EXPECT_LT(glm::distance(after.Posts[0].Position, post.Position), 0.01f) << "the new run's post stands where the old one's was put";
+
+        // Its own edits stay with it when it only gets another name.
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Signs::kEditCommand, EditOf(Remove, marker.Id)));
+        CopyText(trail.Name, "Umbenannt");
+        trail.Edit = site.Records.Last().Id;
+        ASSERT_NO_FATAL_FAILURE(BuildTrail(*m_Scene, trail));
+        ASSERT_TRUE(Signs::BuildLayout(*m_Scene, after));
+        EXPECT_FALSE(place(marker.Id));
+    }
+
+    TEST_F(KestrelPisteSigns, AMovedSignGivesWayToWhatIsBuiltThereLater)
+    {
+        auto& site = SetupConstructionSite(*m_Scene);
+        ASSERT_NO_FATAL_FAILURE(BuildTrail(*m_Scene, Trail("Alm", kBlue, { { 4000, 10000 }, { 22000, 10000 } })));
+        Signs::Layout signs;
+        ASSERT_TRUE(Signs::BuildLayout(*m_Scene, signs));
+        const auto marker = std::ranges::find_if(signs.Markers, [](const auto& row)
+                                                 { return row.Position.z > 100.0f && row.Position.x > 120.0f; });
+        ASSERT_NE(marker, signs.Markers.end());
+        const u64 id = marker->Id;
+        const glm::vec3 home = marker->Position;
+        const glm::dvec2 to(home.x, home.z + 20.0);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Signs::kEditCommand, EditOf(Signs::EditAction::Move, id, to)));
+        const auto distanceTo = [&](glm::dvec2 at)
+        {
+            EXPECT_TRUE(Signs::BuildLayout(*m_Scene, signs));
+            ExpectSoundPlaces(*m_Scene, signs, "after a move", /*besideRuns=*/false);
+            const auto row = std::ranges::find(signs.Markers, id, &Signs::Marker::Id);
+            return row == signs.Markers.end() ? 1e9 : glm::length(glm::dvec2(row->Position.x, row->Position.z) - at);
+        };
+        EXPECT_LT(distanceTo(to), 0.02);
+
+        // A second run straight through it.
+        const i32 z = static_cast<i32>(std::lround(to.y * 100.0));
+        ASSERT_NO_FATAL_FAILURE(BuildTrail(*m_Scene, Trail("Parallel", kRed, { { 4000, z }, { 22000, z } })));
+        EXPECT_LT(distanceTo({ home.x, home.z }), 0.02) << "it stands in the middle of the new run";
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{ site.Records.Last().Id }));
+        EXPECT_LT(distanceTo(to), 0.02) << "the snow is free again";
+    }
+
+    // Two ways lead to two lifts. The board shows the nearer one only while its run is open and
+    // it is itself.
+    TEST_F(KestrelPisteSigns, ALiftBoardLeadsOverOpenRunsToAnOpenLift)
+    {
+        auto& site = SetupConstructionSite(*m_Scene);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kPlace, Request()));
+        const u64 hut = site.Records.Last().Id; // stands for the near lift's own construction
+        const std::array stations{ NodeAt{ 1, { 100, 140 }, kStation }, NodeAt{ 2, { 60, 60 }, kStation }, NodeAt{ 3, { 190, 210 }, kStation }, NodeAt{ 4, { 220, 40 }, kStation } };
+        for (const NodeAt& node : stations)
+        {
+            const Net::Point at{ static_cast<i32>(node.Position.x * 100.0), static_cast<i32>(node.Position.y * 100.0) };
+            ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Net::kEditNode, Net::Node{ node.Id, at, node.Kind }));
+        }
+        const auto build = [&](const Net::TrailCommand& trail)
+        {
+            BuildTrail(*m_Scene, trail);
+            return site.Records.Last().Id;
+        };
+        const u64 mainRun = build(Trail("Main", kBlue, { { 12800, 3000 }, { 12800, 11000 }, { 12800, 20000 } }));
+        ASSERT_FALSE(HasFatalFailure());
+        const Net::Id junction = NodeAtPoint(*m_Scene, { 12800, 11000 });
+        const u64 nearRun = build(Trail("Near", kBlue, { { 12800, 11000 }, { 10000, 14000 } }, junction, 1));
+        const u64 farRun = build(Trail("Far", kRed, { { 12800, 11000 }, { 19000, 21000 } }, junction, 3));
+        ASSERT_FALSE(HasFatalFailure());
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Net::kEditLift, Net::Link{ 501, 1, 2, 120, 400 }));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Net::kEditLift, Net::Link{ 502, 3, 4, 120, 400 }));
+
+        // The lift the board at the junction names, and where it leads.
+        const auto lift = [&](std::optional<glm::dvec2> towards) -> std::string
+        {
+            Signs::Layout signs;
+            EXPECT_TRUE(Signs::BuildLayout(*m_Scene, signs));
+            const auto* post = PostAt(signs, junction);
+            if (!post)
+                return "no post";
+            for (const auto& board : post->Boards)
+            {
+                if (board.To != Signs::Board::Leads::Lift)
+                    continue;
+                if (towards)
+                {
+                    EXPECT_LT(Degrees(glm::dvec2(board.Heading), *towards - glm::dvec2(128.0, 110.0)), 1.0);
+                }
+                return board.Text.ToStdString();
+            }
+            return "none";
+        };
+        const glm::dvec2 toNear(100.0, 140.0);
+        const glm::dvec2 toFar(190.0, 210.0);
+        EXPECT_EQ(lift({}), "none") << "every way down is roped off";
+        for (const u64 run : { mainRun, farRun })
+            ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ run }));
+        EXPECT_EQ(lift(toFar), "Lift 502") << "the way to the nearer one is closed";
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ nearRun }));
+        EXPECT_EQ(lift(toNear), "Lift 501");
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Net::kEditLift, Net::Link{ 501, 1, 2, 120, 400, hut }));
+        EXPECT_EQ(lift(toFar), "Lift 502") << "the nearer one has not opened";
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kClose, C::ObjectCommand{ farRun }));
+        EXPECT_EQ(lift(toNear), "Lift #" + std::to_string(hut)) << "better a closed lift than none";
+    }
+
+    // A wide open run swallows the first metres of a branch: the rope hangs where the branch
+    // comes out of it, even when that is on its next stretch.
+    TEST_F(KestrelPisteSigns, AClosedBranchIsRopedOffBesideTheOpenRunItLeaves)
+    {
+        for (const auto& [firstStretch, roped] : { std::pair{ 2000, 0u }, std::pair{ 1300, 1u } })
+        {
+            SCOPED_TRACE(firstStretch);
+            const auto scene = EmptySite();
+            const auto* site = C::Find(*scene);
+            auto wide = Trail("Breit", kBlue, { { 4000, 10000 }, { 12000, 10000 }, { 22000, 10000 } });
+            std::fill_n(wide.WidthsCm.begin(), wide.Count, 2400u);
+            ASSERT_NO_FATAL_FAILURE(BuildTrail(*scene, wide));
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kOpen, C::ObjectCommand{ site->Records.Last().Id }));
+            const Net::Id junction = NodeAtPoint(*scene, { 12000, 10000 });
+            ASSERT_NO_FATAL_FAILURE(BuildTrail(*scene, Trail("Ast", kRed, { { 12000, 10000 }, { 12000, 10000 + firstStretch }, { 12000, 19000 } }, junction)));
+            Signs::Layout signs;
+            ASSERT_TRUE(Signs::BuildLayout(*scene, signs));
+            const auto boards = Roped(signs);
+            ASSERT_EQ(boards.size(), 1u);
+            EXPECT_EQ(boards.begin()->first, site->Records.Last().Trail.FirstSegment + roped);
+            EXPECT_EQ(boards.begin()->second, 1);
+            EXPECT_EQ(signs.Ropes.Num(), 3) << "all across 12 m";
+            for (const auto& rope : signs.Ropes)
+            {
+                EXPECT_GE(rope.Position.z, 113.9f) << "a rope across the open run";
+                EXPECT_LE(rope.Position.z, 130.0f) << "far down a run that looks open";
+            }
+        }
+    }
+
+    TEST_F(KestrelPisteSigns, AClosedRunBelowALiftIsRopedOffWhereTheRidersGetOff)
+    {
+        SetupConstructionSite(*m_Scene);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Net::kEditNode, Net::Node{ 1, { 12800, 12000 }, kStation }));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Net::kEditNode, Net::Node{ 2, { 20000, 22000 }, kStation }));
+        ASSERT_NO_FATAL_FAILURE(BuildTrail(*m_Scene, Trail("Oben", kBlue, { { 12800, 3000 }, { 12800, 12000 } }, 0, 1)));
+        ASSERT_NO_FATAL_FAILURE(BuildTrail(*m_Scene, Trail("Unten", kBlue, { { 12800, 12000 }, { 12800, 21000 } }, 1)));
+        Signs::Layout signs;
+        ASSERT_TRUE(Signs::BuildLayout(*m_Scene, signs));
+        EXPECT_EQ(Roped(signs).size(), 1u) << "nobody comes to the lower run but over the upper one";
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Net::kEditLift, Net::Link{ 501, 2, 1, 120, 400 }));
+        ASSERT_TRUE(Signs::BuildLayout(*m_Scene, signs));
+        EXPECT_EQ(Roped(signs).size(), 2u);
+    }
+
+    // Along a slope of 30 %: each picket's foot is on the ground below it, the pickets are
+    // upright and the board is not bent.
+    TEST_F(KestrelPisteSigns, ARopeAcrossASlopeStandsOnTheGroundAtBothEnds)
+    {
+        const auto path = FreshTempDir("SignSlope") / "slope.pgm";
+        std::filesystem::create_directories(path.parent_path());
+        std::ofstream(path, std::ios::binary) << "P5\n2 2\n255\n"
+                                              << '\xff' << '\0' << '\xff' << '\0'; // falls towards +X
+        CreateConstructionSite(*m_Scene);
+        auto& terrain = m_Scene->TryGetEntityWithUUID(UUID(kTerrainId))->GetComponent<TerrainComponent>();
+        terrain.m_HeightmapPath = path.string();
+        terrain.m_HeightScale = 76.8f; // over 256 m
+        m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
+        ASSERT_NO_FATAL_FAILURE(BuildTrail(*m_Scene, Trail("Quer", kBlue, { { 12000, 4000 }, { 12000, 22000 } })));
+
+        Signs::World world;
+        Signs::Present(*m_Scene, world, false);
+        ASSERT_GE(world.Signs.Ropes.Num(), 2);
+        ExpectSoundPlaces(*m_Scene, world.Signs, "across a slope");
+        i32 pickets = 0;
+        i32 boards = 0;
+        for (const auto& batch : world.Batches)
+        {
+            auto owner = *m_Scene->TryGetEntityWithUUID(UUID(batch.Owner));
+            const bool rope = owner.GetName() == "Closed run ropes";
+            const bool board = owner.GetName() == "Closed run boards";
+            if (!rope && !board)
+                continue;
+            for (const auto& instance : owner.GetComponent<InstancedMeshComponent>().Instances)
+            {
+                const auto at = [&](glm::vec3 p)
+                { return glm::vec3(instance.Transform * glm::vec4(p, 1.0f)); };
+                const f32 half = static_cast<f32>(0.5 * Signs::kRopeSpan);
+                if (rope)
+                {
+                    const glm::vec3 left = at({ -half, 0.0f, 0.0f });
+                    const glm::vec3 right = at({ half, 0.0f, 0.0f });
+                    EXPECT_NEAR(std::abs(left.y - right.y), 1.2f, 0.02f) << "the case needs a slope";
+                    for (const glm::vec3 foot : { left, right })
+                    {
+                        const auto ground = C::GroundHeight(*m_Scene, { foot.x, foot.z });
+                        ASSERT_TRUE(ground);
+                        EXPECT_NEAR(foot.y, *ground, 0.02f);
+                        ++pickets;
+                    }
+                    EXPECT_LT(glm::distance(at({ half, 1.0f, 0.0f }) - right, glm::vec3(0.0f, 1.0f, 0.0f)), 1e-3f) << "a picket leans";
+                    continue;
+                }
+                const glm::vec3 x = at({ 1.0f, 0.0f, 0.0f }) - at({});
+                const glm::vec3 y = at({ 0.0f, 1.0f, 0.0f }) - at({});
+                EXPECT_NEAR(glm::length(x), 1.0f, 1e-3f);
+                EXPECT_NEAR(glm::length(y), 1.0f, 1e-3f);
+                EXPECT_NEAR(glm::dot(x, y), 0.0f, 1e-3f);
+                EXPECT_NEAR(std::abs(x.y), 0.287f, 0.01f) << "it hangs along the rope";
+                ++boards;
+            }
+        }
+        EXPECT_EQ(pickets, 2 * world.Signs.Ropes.Num());
+        EXPECT_EQ(boards, 2) << "one board: its wood and its picture";
     }
 
     TEST_F(KestrelPisteSigns, SignsKeepOutOfBuildingsAndNameTheNearestFood)
@@ -611,6 +882,34 @@ namespace Kestrel::Tests
         EXPECT_TRUE(Signs::LayOutText("Alm", { 0.0f, 0.1f }, name.CapHeight, 2).Strokes.IsEmpty());
     }
 
+    // A marker's name is small, but whole.
+    TEST(KestrelSignLettering, NamesFitTheMarkersDiscBelowTheNumber)
+    {
+        const auto fields = Signs::MarkerFields(Signs::Style::Red);
+        ASSERT_EQ(fields.size(), 4u);
+        const Signs::Field& number = fields[0];
+        const Signs::Field& name = fields[1];
+        ASSERT_TRUE(number.IsNumber);
+        ASSERT_FALSE(name.IsNumber);
+        EXPECT_LT(name.Position.y + 0.5f * name.Size.y, number.Position.y - 0.5f * number.Size.y);
+        struct Case
+        {
+            std::string_view Text;
+            f32 LeastCaps;
+        };
+        for (const Case& row : { Case{ "Alm", 0.035f }, Case{ "Übergossene Alm", 0.022f }, Case{ "Große Çîrque-Åbfahrt über den Rücken ab", 0.014f }, Case{ "Donaudampfschifffahrtsgesellschaftsrinne", 0.014f } })
+        {
+            SCOPED_TRACE(row.Text);
+            const auto lettering = Signs::LayOutText(row.Text, name.Size, name.CapHeight, name.Lines);
+            ASSERT_FALSE(lettering.Strokes.IsEmpty());
+            EXPECT_FALSE(lettering.Shortened);
+            EXPECT_GE(lettering.CapHeight, row.LeastCaps);
+            const auto bounds = lettering.Bounds();
+            EXPECT_LE(bounds.z - bounds.x, name.Size.x + 1e-4f);
+            EXPECT_LE(bounds.w - bounds.y, name.Size.y + 1e-4f);
+        }
+    }
+
     TEST(KestrelSignLettering, NumbersOfThreeFiguresFitTheDiscAndTheBoard)
     {
         for (const auto* field : { &Signs::MarkerFields(Signs::Style::Red)[0], &Signs::BoardFields(Signs::Style::Red)[0] })
@@ -657,6 +956,26 @@ namespace Kestrel::Tests
             const std::string letter{ static_cast<char>(0xC0 | (code >> 6)), static_cast<char>(0x80 | (code & 0x3F)) };
             EXPECT_FALSE(same(letter, "?")) << letter;
         }
+        // What a player can type besides: ASCII, Cyrillic and Greek.
+        for (char code = '!'; code <= '~'; ++code)
+        {
+            if (code != '?')
+            {
+                EXPECT_FALSE(same(std::string(1, code), "?")) << code;
+            }
+        }
+        for (u32 code = 0x0391; code <= 0x045F; ++code)
+        {
+            if (code == 0x03A2 || (code >= 0x03CF && code <= 0x03FF)) // no letter, and historic ones
+                continue;
+            const std::string letter{ static_cast<char>(0xC0 | (code >> 6)), static_cast<char>(0x80 | (code & 0x3F)) };
+            EXPECT_FALSE(same(letter, "?")) << letter;
+        }
+        EXPECT_FALSE(same("Лес", "???"));
+        EXPECT_TRUE(same("Лес", "ЛЕС"));
+        EXPECT_FALSE(same("Alm_1", "Alm?1"));
+        EXPECT_TRUE(same("Άλφα", "ΑΛΦΑ")) << "Greek capitals carry no tonos";
+        EXPECT_FALSE(same("Й", "И"));
     }
 
     // ── The text in the models ──────────────────────────────────────────────
@@ -759,6 +1078,7 @@ namespace Kestrel::Tests
                 EXPECT_LT(glm::length(vec3("Ink") - field.Ink), 1e-4f);
                 const auto size = fields[i]["Size"].as<std::vector<f32>>();
                 EXPECT_LT(glm::length(glm::vec2(size.at(0), size.at(1)) - field.Size), 1e-4f);
+                EXPECT_NEAR(fields[i]["Bow"].as<f32>(0.0f), field.Bow, 1e-5f);
             }
         }
     }
@@ -775,16 +1095,27 @@ namespace Kestrel::Tests
             f64 fields = 0.0;
             for (const auto& field : model.Fields)
             {
-                const auto uv = Signs::MapField(vertices, indices, field);
-                ASSERT_TRUE(uv);
+                const auto face = Signs::TakeField(vertices, indices, field);
+                ASSERT_TRUE(face);
+                const auto& uv = face->Uv;
                 for (const glm::vec2 corner : { glm::vec2(-0.5f), glm::vec2(0.5f) })
                 {
-                    const auto at = uv->At(corner * field.Size);
+                    const auto at = uv.At(corner * field.Size);
                     EXPECT_TRUE(at.x > 0.0f && at.y > 0.0f && at.x < 1.0f && at.y < 1.0f);
                 }
                 // About a texel for each millimetre, the same both ways.
-                EXPECT_NEAR(glm::length(uv->PerRight) * 2048.0f, 1100.0f, 300.0f);
-                EXPECT_NEAR(glm::length(uv->PerRight) / glm::length(uv->PerUp), 1.0f, 0.03f);
+                EXPECT_NEAR(glm::length(uv.PerRight) * 2048.0f, 1100.0f, 300.0f);
+                EXPECT_NEAR(glm::length(uv.PerRight) / glm::length(uv.PerUp), 1.0f, 0.03f);
+                // What is cut out covers the whole field, faces the reader and lies on the model.
+                EXPECT_NEAR(Area(face->Patch) / (static_cast<f64>(field.Size.x) * field.Size.y), 1.0, 0.01);
+                for (const Vertex& vertex : face->Patch.Vertices)
+                {
+                    const glm::vec3 d = vertex.Position - field.Position;
+                    EXPECT_LT(glm::distance(vertex.TexCoord, glm::vec2(glm::dot(d, field.Right), glm::dot(d, field.Up()))), 1e-5f);
+                    EXPECT_LT(glm::dot(d, field.Normal), 0.001f);
+                    EXPECT_GT(glm::dot(d, field.Normal), -field.Bow - 0.001f);
+                    EXPECT_GT(glm::dot(vertex.Normal, field.Normal), 0.8f);
+                }
                 fields += (field.Size.x - 0.004) * (field.Size.y - 0.004);
             }
             const auto open = Signs::CutFields(vertices, indices, model.Fields);
@@ -817,7 +1148,10 @@ namespace Kestrel::Tests
         const Signs::FieldUv small{ { 0.2f, 0.7f }, { 0.9f, 0.0f }, { 0.0f, -0.9f } };
         const std::vector<Signs::Request> requests{ { wide, name, "Alm" }, { small, number, "3" }, { wide, name, "Alm" }, { wide, name, "Übergossene Alm" } };
         std::string reason;
-        const auto atlas = Signs::PaintAtlas(sheet, requests, reason);
+        const auto one = Signs::PlanPages({ 1024, 1024 }, requests, reason);
+        ASSERT_EQ(one.size(), 1u) << reason;
+        ASSERT_EQ(one[0].Count, requests.size());
+        const auto atlas = Signs::PaintPage(sheet, requests, one[0], reason);
         ASSERT_TRUE(atlas) << reason;
         ASSERT_EQ(atlas->Tiles.Num(), 4);
         EXPECT_LT(glm::length(atlas->Tiles[0].Uv.Middle - atlas->Tiles[2].Uv.Middle), 1e-6f) << "one tile for one text";
@@ -851,11 +1185,83 @@ namespace Kestrel::Tests
             EXPECT_GT(painted, 200u);
         }
 
-        // More names than the largest atlas holds are refused with the reason, not cut off.
-        std::vector<Signs::Request> many;
-        for (u32 i = 0; i < 400; ++i)
-            many.push_back({ wide, name, "Run " + std::to_string(i) });
-        EXPECT_FALSE(Signs::PaintAtlas(sheet, many, reason));
+        // A second page takes its own requests.
+        std::vector<Signs::Page> pages(2, one[0]);
+        pages[1] = Signs::PlanPages({ 1024, 1024 }, std::span(requests).last(1), reason).at(0);
+        pages[1].First = 3;
+        pages[1].Jobs[0].Request = 3;
+        const auto last = Signs::PaintPage(sheet, requests, pages[1], reason);
+        ASSERT_TRUE(last) << reason;
+        EXPECT_EQ(last->Tiles.Num(), 1);
+        EXPECT_FALSE(Signs::PaintPage({}, requests, one[0], reason));
         EXPECT_FALSE(reason.empty());
+    }
+
+    // Every text of a resort with 60 named runs, as many signposts and a thousand markers, on
+    // the real models: all of them have a page, and one sign's texts share theirs.
+    TEST(KestrelSignModels, SixtyNamedRunsFitTheAtlasesAndTheLastOfTooManyLoseOnlyTheirOwnText)
+    {
+        std::map<std::string, std::vector<Signs::FieldUv>> faces;
+        for (const SignModel& model : SignModels())
+        {
+            const auto whole = ReadModel(PisteModels() / std::filesystem::path(model.Spec).parent_path() / (model.Mesh + ".gltf"));
+            for (const auto& field : model.Fields)
+            {
+                const auto face = Signs::TakeField({ whole.Vertices.GetData(), static_cast<sizet>(whole.Vertices.Num()) },
+                                                   { whole.Indices.GetData(), static_cast<sizet>(whole.Indices.Num()) }, field);
+                ASSERT_TRUE(face) << model.Mesh;
+                faces[model.Mesh].push_back(face->Uv);
+            }
+        }
+        const auto resort = [&](u32 runs)
+        {
+            std::vector<Signs::Request> requests;
+            u32 group = 0;
+            const auto add = [&](const std::string& mesh, std::span<const Signs::Field> fields, u32 run)
+            {
+                for (sizet i = 0; i < fields.size(); ++i)
+                    requests.push_back({ faces.at(mesh).at(i), fields[i], fields[i].IsNumber ? std::to_string(run) : "Abfahrt Nummer " + std::to_string(run), group });
+                ++group;
+            };
+            for (u32 run = 1; run <= runs; ++run)
+            {
+                add("PisteMarkerBlueBlank", Signs::MarkerFields(Signs::Style::Blue), run);
+                add("ArrowBoardBlue", Signs::BoardFields(Signs::Style::Blue), run);
+            }
+            return requests;
+        };
+        const auto check = [&](const std::vector<Signs::Request>& requests, const std::vector<Signs::Page>& pages)
+        {
+            sizet next = 0;
+            for (const auto& page : pages)
+            {
+                EXPECT_EQ(page.First, next);
+                next += page.Count;
+                EXPECT_EQ(static_cast<sizet>(page.JobOf.Num()), page.Count);
+                EXPECT_LE(std::max(page.Width, page.Height), Signs::kLargestAtlas);
+                EXPECT_TRUE(next == requests.size() || requests[next].Group != requests[next - 1].Group) << "one sign's texts on two pages";
+                for (const auto& job : page.Jobs)
+                {
+                    EXPECT_LE(job.X + job.Source.Width, page.Width);
+                    EXPECT_LE(job.Y + job.Source.Height, page.Height);
+                }
+            }
+            return next;
+        };
+        std::string reason;
+        const auto sixty = resort(60);
+        const auto pages = Signs::PlanPages({ 2048, 2048 }, sixty, reason);
+        EXPECT_TRUE(reason.empty()) << reason;
+        EXPECT_EQ(check(sixty, pages), sixty.size()) << "a run without its name";
+        EXPECT_LE(pages.size(), 2u);
+        EXPECT_EQ(check(resort(5), Signs::PlanPages({ 2048, 2048 }, resort(5), reason)), 5u * 8u);
+
+        const auto many = resort(400);
+        const auto full = Signs::PlanPages({ 2048, 2048 }, many, reason);
+        EXPECT_EQ(full.size(), Signs::kMostPages);
+        EXPECT_FALSE(reason.empty()) << "it must say that names are missing";
+        const sizet placed = check(many, full);
+        EXPECT_GT(placed, 180u * 8u);
+        EXPECT_LT(placed, many.size());
     }
 } // namespace Kestrel::Tests

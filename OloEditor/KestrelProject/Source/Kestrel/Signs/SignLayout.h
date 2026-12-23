@@ -9,9 +9,10 @@
 //   - a marker with the run's number on both edges of a run, every kMarkerSpacing metres;
 //   - a signpost where a run starts, where runs meet or part, and at every lift station
 //     a run touches. Its boards: each run that goes on from there, the nearest lift that
-//     can be skied to, the nearest food and the way out;
+//     can be skied to over open runs, the nearest food and the way out;
 //   - a rope across a closed run wherever it can be entered from open snow.
-// A marker or post the player moved or removed (SignEdits.h) follows the player instead.
+// A marker or post the player moved or removed (SignEdits.h) follows the player instead,
+// until something is built where they put it.
 // A marker or post stands on the ground, not inside a run, a lift's lane or a building.
 
 #include "OloEngine/Containers/Array.h"
@@ -57,12 +58,14 @@ namespace Kestrel::Signs
     // Positions are absolute world metres on the ground; a yaw turns a model about +Y.
     struct Marker
     {
-        u64 Id = 0; // one sign's own, the same while its run keeps its course
+        u64 Id = 0;     // one sign's own, the same while its run keeps its course
+        u64 Object = 0; // the construction it belongs to: a later run may get this one's Id
         glm::vec3 Position{ 0.0f };
         f32 Yaw = 0.0f;
         u64 Piste = 0;
         u32 Number = 0;
         Style Colour = Style::Blue;
+        OloEngine::FString Name; // the run's
     };
 
     struct Board
@@ -87,6 +90,7 @@ namespace Kestrel::Signs
     struct Signpost
     {
         u64 Id = 0; // one sign's own, as a marker's
+        u64 Object = 0;
         glm::vec3 Position{ 0.0f };
         f32 Yaw = 0.0f; // of the pole
         u64 Node = 0;
@@ -95,10 +99,13 @@ namespace Kestrel::Signs
         OloEngine::TArray<Board> Boards; // top down
     };
 
+    // Its two pickets stand kRopeSpan apart, each on its own ground: Position is halfway
+    // between their feet, and the ground rises by Slope for each metre towards the model's +X.
     struct RopePiece
     {
         glm::vec3 Position{ 0.0f };
         f32 Yaw = 0.0f;
+        f32 Slope = 0.0f;
         u64 Segment = 0;
         bool WithBoard = false; // the closure board hangs on one piece of each rope
     };
@@ -117,8 +124,14 @@ namespace Kestrel::Signs
     // `out` is then empty and the caller asks again.
     [[nodiscard]] bool BuildLayout(const OloEngine::Scene& scene, Layout& out);
 
-    // Where the game itself puts a sign, whatever the player did with it since.
-    [[nodiscard]] std::optional<glm::vec3> HomeOf(const OloEngine::Scene& scene, u64 sign);
+    // Where the game itself puts a sign, whatever the player did with it since, and the
+    // construction it belongs to (0: an authored run).
+    struct Home
+    {
+        glm::vec3 Position{ 0.0f };
+        u64 Object = 0;
+    };
+    [[nodiscard]] std::optional<Home> HomeOf(const OloEngine::Scene& scene, u64 sign);
     // Why the player cannot take a sign away (no `to`) or put it at `to`, world metres.
     // Empty when they can.
     [[nodiscard]] std::string_view CheckEdit(const OloEngine::Scene& scene, u64 sign, std::optional<glm::dvec2> to);
@@ -140,10 +153,21 @@ namespace OloEngine
     };
 
     template<>
+    struct TIsTriviallyRelocatable<Kestrel::Signs::Marker>
+    {
+        using Row = Kestrel::Signs::Marker;
+        static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(Row::Id)> && TIsTriviallyRelocatable_V<decltype(Row::Object)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Row::Position)> && TIsTriviallyRelocatable_V<decltype(Row::Yaw)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Row::Piste)> && TIsTriviallyRelocatable_V<decltype(Row::Number)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Row::Colour)> && TIsTriviallyRelocatable_V<decltype(Row::Name)>;
+    };
+
+    template<>
     struct TIsTriviallyRelocatable<Kestrel::Signs::Signpost>
     {
         using Row = Kestrel::Signs::Signpost;
-        static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(Row::Id)> && TIsTriviallyRelocatable_V<decltype(Row::Position)> &&
+        static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(Row::Id)> && TIsTriviallyRelocatable_V<decltype(Row::Object)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Row::Position)> &&
                                       TIsTriviallyRelocatable_V<decltype(Row::Yaw)> && TIsTriviallyRelocatable_V<decltype(Row::Node)> && TIsTriviallyRelocatable_V<decltype(Row::Approach)> &&
                                       TIsTriviallyRelocatable_V<decltype(Row::Boards)>;
     };

@@ -7,12 +7,14 @@
 namespace Kestrel::Signs
 {
     // What the player did with one sign the game had put up (#2186). Home is where the game
-    // puts it: the edit holds only while that stays the same, so a new run that gets an old
-    // run's ID, or a run that was redrawn, starts with the game's own places again.
+    // puts it and Object the construction it belongs to: the edit holds only while both stay
+    // the same, so a new run that gets an old run's ID, or a run that was redrawn, starts
+    // with the game's own places again.
     // World centimetres.
     struct Edit
     {
         u64 Sign = 0; // Marker::Id or Signpost::Id
+        u64 Object = 0;
         i32 HomeX = 0;
         i32 HomeZ = 0;
         i32 X = 0;

@@ -46,7 +46,7 @@ namespace Kestrel::Signs
         bool Marker = false;
         Style Colour = Style::Blue;
         u32 Number = 0;
-        std::string Text; // a board's
+        std::string Text; // a run's name, or where a plain board leads
 
         [[nodiscard]] auto Order() const
         {
@@ -76,8 +76,9 @@ namespace Kestrel::Signs
             Look Pole;
             Look Rope;
             std::array<Look, 2> Closure; // the board on the rope: its wood and its picture
-            std::array<OloEngine::TArray<FieldUv>, kRunStyleCount> MarkerUvs;
-            std::array<OloEngine::TArray<FieldUv>, kStyleCount> BoardUvs;
+            // What was cut out of them, one per field; empty when a model has not all of them.
+            std::array<std::vector<FieldSurface>, kRunStyleCount> MarkerFaces;
+            std::array<std::vector<FieldSurface>, kStyleCount> BoardFaces;
             Sheet Paints;
         };
 
@@ -85,6 +86,8 @@ namespace Kestrel::Signs
         {
             glm::vec3 Position{ 0.0f }; // absolute metres
             f32 Yaw = 0.0f;
+            f32 Slope = 0.0f;   // the ground's rise for each metre towards the model's +X
+            bool Hangs = false; // from the rope over that ground, not on it
         };
 
         // One scene entity with an InstancedMeshComponent.
@@ -105,9 +108,9 @@ namespace Kestrel::Signs
         std::optional<glm::vec3> SelectedAt; // the camera's absolute position then
         bool Selected = false;
 
-        // The texts painted now, kept while only the places change.
-        std::map<Wording, OloEngine::Ref<OloEngine::MeshSource>> Texts;
-        OloEngine::Ref<OloEngine::Material> TextPaint;
+        // The texts painted now, each with the material of its page, kept while only the
+        // places change.
+        std::map<Wording, Look> Texts;
     };
 
     // Once per displayed frame. `loadModels` false leaves the batches without meshes
