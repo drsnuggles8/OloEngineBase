@@ -422,15 +422,16 @@ def lettering(text: str, height: int, width: int, cap: float, weight: float, y: 
     x = width / 2 - total * unit / 2 if left is None else width * left
     base = height * y + cap / 2
     r = weight / 2
+    slant, drift = (0.0, 0.0) if hand is None else (hand.uniform(0.11, 0.15), hand.uniform(-0.018, 0.018))
     for glyph, advance in zip(text, widths):
         if glyph == " ":
             x += (4.0 - 1.2 + spacing) * unit
             continue
-        tall, lean, hop = (1.0, 0.0, 0.0) if hand is None else (hand.uniform(0.86, 1.12), hand.uniform(0.02, 0.20), hand.uniform(-0.5, 0.5))
+        tall, lean, hop = (1.0, 0.0, 0.0) if hand is None else (hand.uniform(0.95, 1.05), slant + hand.uniform(-0.02, 0.02), drift * (x / unit) + hand.uniform(-0.14, 0.14))
         for stroke in GLYPHS[glyph]:
-            shake = [(0.0, 0.0) if hand is None else hand.uniform(-0.12, 0.12, 2) for _ in range(len(_rounded(stroke)))]
+            shake = [(0.0, 0.0) if hand is None else hand.uniform(-0.045, 0.045, 2) for _ in range(len(_rounded(stroke)))]
             points = [((x + (gx + lean * gy + jx) * unit) * k, (base - (gy * tall + hop + jy) * unit) * k) for (gx, gy), (jx, jy) in zip(_rounded(stroke), shake)]
-            draw.line(points, fill=255, width=round(weight * k * (1.0 if hand is None else hand.uniform(0.8, 1.2))), joint="curve")
+            draw.line(points, fill=255, width=round(weight * k * (1.0 if hand is None else hand.uniform(0.88, 1.12))), joint="curve")
             for gx, gy in points:
                 draw.ellipse((gx - r * k, gy - r * k, gx + r * k, gy + r * k), fill=255)
         x += (advance + spacing) * unit

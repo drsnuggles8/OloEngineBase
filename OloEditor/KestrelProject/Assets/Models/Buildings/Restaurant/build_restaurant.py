@@ -65,7 +65,7 @@ def house(b, rng, snow):
         gable = name in ("front", "back")
         with wall as w:
             door = [DOORS[name]] if name in DOORS else []
-            kit.rendered_wall(b, w, BASE - 0.04, FLOOR + 0.06, [*HOUSE[name], *door], foot=BASE - 0.05)  # down past the paving, so no light shows between
+            village.plaster_wall(b, w, BASE - 0.04, FLOOR + 0.06, [*HOUSE[name], *door], reveal=0.13, uneven=0.008, cell=0.9 if name == "front" else 1.6, foot=BASE - 0.05)  # down past the paving, so no light shows between
             kit.board_wall(b, w, FLOOR, (lambda x: ROOF.y(x - HALF) - 0.015) if gable else (lambda x: ROOF.y(HALF) - 0.015), rng, openings=UPPER[name], storey=FLOOR - 0.7, board=0.235)
             for x0, y0, x1, y1 in HOUSE[name]:
                 small = x1 - x0 < 0.65
@@ -117,7 +117,7 @@ def dining_room(b, rng, snow):
         with walls[name] as w:
             gable = name == "right"
             holes = [(1.05, 1.45, 1.95, 2.65), (4.4, 1.45, 5.3, 2.65)] if gable else [(1.2, 1.5, 2.1, 2.6), (4.6, 1.5, 5.5, 2.6)]
-            kit.rendered_wall(b, w, BASE, FLOOR + 0.05 if gable else eave, holes, foot=BASE)
+            village.plaster_wall(b, w, BASE, FLOOR + 0.05 if gable else eave, holes, reveal=0.13, uneven=0.008, cell=1.6, foot=BASE)
             if gable:
                 kit.board_wall(b, w, FLOOR, lambda x: WING.y(x - depth / 2) - 0.015, rng, storey=FLOOR - 0.8, board=0.235)
             for x0, y0, x1, y1 in holes:

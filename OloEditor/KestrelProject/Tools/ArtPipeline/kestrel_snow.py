@@ -65,6 +65,8 @@ def snow_cap(b: Builder, x0: float, x1: float, z0: float, z1: float, y: float, d
         hang *= min(1.0, t / (0.5 * depth + 1e-6))
         if whole:
             hang -= 0.30 * wide * max(0.0, 0.15 + wild(d / 0.8, side * 7.0, seed + 6))
+        if abs(c) == 1.0:
+            hang += 0.030 * wild(d / 0.095, side * 9.0, seed + 7) + 0.022 * wild(d / 0.043, side * 9.0, seed + 8)
         rim = wide / 2 + hang
         q = c * rim if abs(c) > 0.7 else c * wide / 2
         if share == 0.0:  # under the rim, back on the ledge
@@ -78,6 +80,25 @@ def snow_cap(b: Builder, x0: float, x1: float, z0: float, z1: float, y: float, d
         return (px, y + tilt * (pz - z0) + up - 0.003, pz)
 
     b.sheet(point, count, len(across) - 1, SNOW, facing=(0, 1, 0))
+
+
+def snow_film(b: Builder, x0: float, x1: float, z0: float, z1: float, y: float, seed: float, cover: float = 0.5, lanes=(), step: float = 0.085, thick: float = 0.020, material: str = "SnowPacked"):
+    """What boots leave on stone: a pressed film of snow and ice that breaks up into patches. `cover` is the share of the surface it
+    hides; along `lanes` (x, half width) it is worn through. It is one sheet that dips in and out of the stone, so its patches have the
+    ragged edges snow has, never an outline."""
+    nx, nz = max(4, round((x1 - x0) / step)), max(3, round((z1 - z0) / step))
+
+    def point(u: float, v: float):
+        x, z = x0 + (x1 - x0) * u, z0 + (z1 - z0) * v
+        up = (cover - 0.5) * 1.15 + 0.85 * wild(x / 0.55, z / 0.40, seed) + 0.60 * wild(x / 0.17, z / 0.15, seed + 1) + 0.30 * wild(x / 0.06, z / 0.06, seed + 2)
+        for at, half in lanes:
+            up -= 0.55 * smooth01(1.4 - abs(x - at) / half)
+        up += 0.45 * smooth01(1 - (z - z0) / 0.16)  # nobody treads close to the wall
+        if min(u, 1 - u, 1 - v) < 1e-6 or v < 1e-6:
+            up = -1.0
+        return (x, y + thick * min(1.0, max(-0.8, up)), z)
+
+    b.sheet(point, nx, nz, material, facing=(0, 1, 0))
 
 
 def snow_disc(b: Builder, x: float, y: float, z: float, radius: float, depth: float, seed: float, over: float = 0.016, sides: int = 34):
@@ -140,7 +161,7 @@ def snow_roof(b: Builder, roof, depth: float, seed: float, over: float = 0.07, h
     def eave(side: int, z: float) -> float:
         p = back(side, z)
         hang = 0.055 + 0.13 * wild(z / 1.1, side * 3.0, seed + 5) + 0.05 * wild(z / 0.33, side, seed + 6)
-        gone = 0.16 + 0.42 * abs(wild(z / 0.9, side, seed + 7)) + 0.10 * wild(z / 0.24, side, seed + 8)
+        gone = 0.27 + 0.30 * wild(z / 0.9, side, seed + 7) + 0.09 * wild(z / 0.30, side, seed + 8)
         return roof.length + min(0.16, max(-0.55, hang * (1 - p) - gone * p))
 
     def rake(end: int, s: float) -> float:
@@ -157,7 +178,9 @@ def snow_roof(b: Builder, roof, depth: float, seed: float, over: float = 0.07, h
             t *= 0.35 + 0.65 * smooth01(s / 0.5)
         for hx, hz, r in holes:
             if (hx >= 0) == (side > 0):
-                t *= smooth01((math.hypot(s * math.cos(roof.pitch) - abs(hx), z - hz) - r * (0.72 + 0.18 * wild(z * 2, s * 2, seed))) / (r * 0.8))
+                near = math.hypot(s * math.cos(roof.pitch) - abs(hx), z - hz) + 0.22 * r * wild(z * 1.6, s * 1.6, seed)
+                below = 0.55 * r if s * math.cos(roof.pitch) > abs(hx) and abs(z - hz) < r else 0.0  # the melt water runs down the roof
+                t *= 0.12 * smooth01((near - 0.66 * r) / (0.2 * r)) + 0.88 * smooth01((near - below - 0.85 * r) / (1.5 * r))
         return max(0.012, t)
 
     # The rim from inside to outside: (metres inside the edge, share of the rim's height). A round shoulder, the ledge between two

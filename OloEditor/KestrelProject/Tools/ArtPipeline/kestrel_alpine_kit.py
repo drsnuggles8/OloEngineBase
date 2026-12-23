@@ -18,7 +18,7 @@ import random
 from mathutils import Vector
 
 from kestrel_art import Builder
-from kestrel_snow import snow_cap, snow_disc, snow_foot, snow_roof, wild  # noqa: E402,F401 - the kit passes them on
+from kestrel_snow import snow_cap, snow_disc, snow_film, snow_foot, snow_roof, wild  # noqa: E402,F401 - the kit passes them on
 from kestrel_scans import SHINGLE_DAMP, SHINGLE_ROWS, WALL_BOARDS, WALL_STOREY
 
 COURSE = 0.2  # metres of shingle showing per course; ShingleRoof has SHINGLE_ROWS of them in its 2.4 m
@@ -504,7 +504,7 @@ def plank_door(b: Builder, x: float, y: float, width: float, height: float, rng:
         member(b, x - 0.07, y + height - 0.02, x + width + 0.07, y + height + 0.09, 0.0, 0.062, "TrimJoinery:stain", 0.006)
     inner, n = width - 2 * f, 5
     w = inner / n
-    b.poly([(x + f, y, d + 0.001), (x + width - f, y, d + 0.001), (x + width - f, y + height - f, d + 0.001), (x + f, y + height - f, d + 0.001)], DARK[2])  # behind the joints
+    b.poly([(x + f, y, d - 0.008), (x + width - f, y, d - 0.008), (x + width - f, y + height - f, d - 0.008), (x + f, y + height - f, d - 0.008)], DARK[2])  # behind the joints
     light = (y + height * 0.60, y + height * 0.60 + 0.42)
     for k in range(n):
         cx = x + f + w * (k + 0.5)

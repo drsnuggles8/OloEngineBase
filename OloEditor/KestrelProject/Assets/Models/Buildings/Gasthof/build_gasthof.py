@@ -84,7 +84,7 @@ def gasthof(snow: bool) -> art.Builder:
         kit.chimney(b, x, z, ROOF.y(x) - 0.12, ROOF.y(x) + 1.30, size=0.70)
     if snow:
         under_snow(b, walls)
-    b.settle(0.026, seed=4.0)
+    b.settle(0.026, seed=4.0, still=[((-9.0, EAVE - 0.2, -8.0), (9.0, 15.0, 8.0))])  # the roof and its balcony
     return b
 
 
@@ -179,14 +179,17 @@ def street(b, rng, snow):
         village.windrow(b, -0.95, m - 1.75, 1.12, 2.30, 0.27, 1.0, inner=0.06, ends=(True, True))
         village.windrow(b, m + 1.75, W + 0.80, 1.12, 2.30, 0.30, 2.0, inner=0.06, ends=(True, True))
         village.trodden(b, m - 1.95, m + 1.95, 0.98, 2.95, 4.2, [((m - 0.2, 0.95), (m + 0.3, 3.0)), ((m + 0.2, 0.95), (m - 1.2, 2.8)), ((m, 1.0), (m + 1.3, 2.7))])
-        for a, c, z0, z1, depth, seed in ((0.2, 1.7, 0.05, 0.30, 0.05, 5.0), (12.5, 14.3, 0.05, 0.34, 0.06, 6.0), (2.4, 3.9, 0.92, 1.18, 0.05, 7.0), (10.2, 11.2, 0.95, 1.18, 0.04, 8.0)):
-            kit.snow_cap(b, a, c, z0, z1, (0.088 if z0 < 0.09 or z0 > 0.6 else BASE - 0.012), depth, seed)
+        # Slabs and steps carry a trodden film, worn through where everybody walks.
+        kit.snow_film(b, -0.10, m - 1.70, 0.05, 1.20, 0.086, 21.0, cover=0.50, step=0.090)
+        kit.snow_film(b, m + 1.70, W + 0.10, 0.05, 1.20, 0.086, 22.0, cover=0.54, step=0.090)
+        kit.snow_film(b, m - 1.42, m + 1.42, 0.12, 0.50, BASE - 0.012, 23.0, cover=0.44, lanes=((m, 0.55),), step=0.062, thick=0.014)
+        kit.snow_film(b, m - 1.63, m + 1.63, 0.54, 0.96, BASE - 0.160, 24.0, cover=0.52, lanes=((m, 0.60),), step=0.062, thick=0.016)
         rng2 = random.Random(77)
         village.clods(b, [(rng2.uniform(m - 1.6, m + 1.6), rng2.uniform(1.15, 2.6)) for _ in range(5)] + [(rng2.uniform(-1.3, 0.0), rng2.uniform(-1.5, 1.4)) for _ in range(5)], rng2)
     # Who is inside has left these outside.
-    for k, (x, long, paint) in enumerate(((9.42, 2.05, "honey"), (9.60, 2.08, "redLacquer"))):
+    for k, (x, long, paint) in enumerate(((9.40, 1.92, "honey"), (9.60, 2.10, "redLacquer"))):
         for side in (-1, 1):
-            foot, lean, roll = (x + side * 0.046, 0.088, 0.46 - 0.05 * k), 0.40 - 0.05 * k, 0.020 * side + 0.03 * (k - 0.5)
+            foot, lean, roll = (x + side * 0.046, 0.088 + (0.035 if side > 0 else 0.0), 0.46 - 0.05 * k), 0.40 - 0.05 * k, 0.020 * side + 0.05 * (k - 0.5)
             up = (roll, 1.0, -lean / 1.95)
             with b.push_axes(foot, (1, -roll, 0), up):
                 skis.ski(b, long, paint, line=False, plain=True)
@@ -318,10 +321,10 @@ def bay(b, x, rng, snow):
     b.box((x, head + 0.262, deep / 2 + 0.065), (2 * half + 0.27, 0.045, deep + 0.15), oak, bevel=0.010)
     b.box((x, head + 0.165, deep / 2), (2 * half - 0.01, 0.06, deep - 0.005), kit.DARK[2])
     for k in range(19):
-        b.box((x - half + 0.02 + (2 * half - 0.04) * k / 18, head + 0.165, deep + 0.018), (0.042, 0.050, 0.050), oak, bevel=0.004)
+        b.box((x - half + 0.02 + (2 * half - 0.04) * k / 18, head + 0.165, deep + 0.018), (0.042, 0.050, 0.050), oak)
     for side in (-1, 1):
         for k in range(6):
-            b.box((x + side * (half + 0.018), head + 0.165, 0.05 + (deep - 0.10) * k / 5), (0.050, 0.050, 0.042), oak, bevel=0.004)
+            b.box((x + side * (half + 0.018), head + 0.165, 0.05 + (deep - 0.10) * k / 5), (0.050, 0.050, 0.042), oak)
     # The hood: flat at its foot, steep above.
     y0, e = head + 0.285, 0.21
     foot = [(x - half - e, y0, 0.0), (x - half - e, y0, deep + e), (x + half + e, y0, deep + e), (x + half + e, y0, 0.0)]

@@ -43,7 +43,7 @@ def office(snow: bool) -> art.Builder:
     attic = (3.58, 3.34, 4.42, 4.00)
 
     with walls["front"] as w:
-        kit.rendered_wall(b, w, PLINTH, FLOOR + 0.05, [door, *hatches], foot=PLINTH)
+        village.plaster_wall(b, w, PLINTH, FLOOR + 0.05, [door, *hatches], reveal=0.13, uneven=0.008, cell=0.8, foot=PLINTH)
         kit.board_wall(b, w, FLOOR, lambda x: ROOF.y(x - W / 2) - 0.015, rng, openings=[attic])
         kit.plank_door(b, door[0], door[1], door[2] - door[0], door[3] - door[1], rng)
         kit.casement(b, attic[0], attic[1], attic[2] - attic[0], attic[3] - attic[1], "glassCheck", rng, bars=1, reveal=0.05, casing=True)
@@ -60,7 +60,7 @@ def office(snow: bool) -> art.Builder:
         kit.bench(b, 5.95, 0.0, 0.09, 1.65, rng)
     for name in ("right", "back", "left"):
         with walls[name] as w:
-            kit.rendered_wall(b, w, PLINTH, FLOOR + 0.05, side_windows[name], foot=PLINTH)
+            village.plaster_wall(b, w, PLINTH, FLOOR + 0.05, side_windows[name], reveal=0.13, uneven=0.008, cell=1.4, foot=PLINTH)
             if name == "back":
                 kit.board_wall(b, w, FLOOR, lambda x: ROOF.y(x - W / 2) - 0.015, rng)
             else:
@@ -78,6 +78,7 @@ def office(snow: bool) -> art.Builder:
     insulators(b, walls["left"], rng)
     if snow:
         under_snow(b, walls, rng)
+    b.settle(0.012, seed=8.0, still=[((-9.0, FLOOR - 0.1, -9.0), (9.0, 9.0, 9.0))])
     return b
 
 

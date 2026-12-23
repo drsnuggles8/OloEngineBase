@@ -22,8 +22,8 @@ AssetSpec:
           to snow yet.
     - Mesh: FarmhouseLogSnow.gltf
       Kind: Building
-      Size: [10.67, 7.83, 9.96]
-      Footprint: [-5.4, -5.0, 5.4, 5.0]
+      Size: [12.38, 7.81, 9.96]
+      Footprint: [-7.1, -5.0, 7.1, 5.0]
       CloseUps:
         - [-10, 2.6, 14, 0, 3.3, 0, 40]
       Reference: docs/content/reference/farmhouse-and-barn-riezlern-1952.jpg
@@ -34,7 +34,7 @@ AssetSpec:
           One fixed depth of snow.
     - Mesh: FarmhouseRendered.gltf
       Kind: Building
-      Size: [11.29, 7.94, 12.88]
+      Size: [11.29, 7.94, 12.9]
       Footprint: [-5.7, -6.6, 5.7, 6.6]
       CloseUps:
         - [-8, 2.4, 16, 0, 3.5, 0, 38]
@@ -47,8 +47,8 @@ AssetSpec:
           Nothing grows in the garden. No lit windows for the night; nothing in the game swaps to snow yet.
     - Mesh: FarmhouseRenderedSnow.gltf
       Kind: Building
-      Size: [11.46, 8.06, 13.36]
-      Footprint: [-5.8, -7.0, 5.8, 7.0]
+      Size: [11.46, 8.02, 14.28]
+      Footprint: [-5.8, -7.4, 5.8, 7.4]
       CloseUps:
         - [-8, 2.4, 16, 0, 3.5, 0, 38]
       Reference: docs/content/reference/village-street-sistrans-1960.jpg
@@ -73,8 +73,8 @@ AssetSpec:
           No dung heap, no animals. No lit windows for the night; nothing in the game swaps to snow yet.
     - Mesh: FarmhouseBarnSnow.gltf
       Kind: Building
-      Size: [12.1, 7.33, 15.76]
-      Footprint: [-6.6, -8.0, 6.6, 8.0]
+      Size: [12.1, 7.33, 17.33]
+      Footprint: [-6.6, -9.4, 6.6, 9.4]
       CloseUps:
         - [15, 4.6, 14, 0.6, 2.6, 0, 38]
       Reference: docs/content/reference/farmhouse-and-barn-riezlern-1952.jpg

@@ -74,7 +74,7 @@ def school(snow: bool) -> art.Builder:
     meeting_place(b, rng, snow)
     if snow:
         under_snow(b, walls)
-    b.settle(0.010, seed=7.0)
+    b.settle(0.014, seed=7.0, still=[((-8.0, FLOOR - 0.1, -6.0), (8.0, 8.0, 4.8))])  # from the balcony up
     return b
 
 
@@ -99,18 +99,18 @@ def facade(b, rng):
 def meeting_place(b, rng, snow):
     """The board the classes gather under, on open ground beside the way to the door, and a rail with their skis."""
     village.signpost(b, *SIGN, 0.0, "TrimVillage:signMeeting", 1.15, 0.30, 1.96, rng)
-    x0, x1, z = 2.15, 3.85, 5.02
+    x0, x1, z = 1.72, 3.34, 5.02
     for x in (x0 + 0.15, (x0 + x1) / 2, x1 - 0.15):
         b.box((x, (0.98 - kit.FOUNDATION) / 2, z), (0.095, 0.98 + kit.FOUNDATION, 0.095), kit.HEWN, bevel=0.010)
     b.tube((x0, 1.02, z), (x1, 1.02, z), 0.050, "TrimTimber:grey0", sides=9, radius_b=0.042)
     foot, reach = 0.02, 0.066
-    pairs = ((2.42, 2.05, "redLacquer"), (2.88, 1.95, "honey"), (3.42, 2.10, "blueLacquer"))
+    pairs = ((2.24, 2.10, "redLacquer"), (2.66, 1.85, "honey"), (3.10, 2.00, "blueLacquer"))
     for x, length, lacquer in pairs:
         for side in (-1, 1):
             roll = rng.uniform(-0.02, 0.02) + side * 0.006
             dy, dz = 1.02 - foot, -(0.36 - reach)
             up = (math.sin(roll) * math.hypot(dy, dz), dy, dz)
-            with b.push_axes((x + side * 0.05, foot, z + 0.36), (math.cos(roll), -math.sin(roll) * dy / math.hypot(dy, dz), 0), up):
+            with b.push_axes((x + side * 0.05, foot + rng.uniform(0.0, 0.05), z + 0.36), (math.cos(roll), -math.sin(roll) * dy / math.hypot(dy, dz), 0), up):
                 skis.ski(b, length, lacquer, line=False, plain=True)
 
 
@@ -147,9 +147,9 @@ def under_snow(b, walls):
         for x in (-0.665, 0.665):
             kit.snow_foot(b, x, 0.0, radius=0.15, height=0.10)
         kit.snow_cap(b, -0.80, 0.80, -0.19, 0.19, 1.96 + 0.30 + 0.27, 0.13, 2.0, n=5)
-    for x in (2.30, 3.00, 3.70):
+    for x in (1.87, 2.53, 3.19):
         kit.snow_foot(b, x, 5.02, radius=0.26, height=0.13)
-    kit.snow_cap(b, 2.10, 3.90, 4.98, 5.06, 1.055, 0.06, 1.0, n=4)
+    kit.snow_cap(b, 1.70, 3.36, 4.98, 5.06, 1.055, 0.06, 1.0, n=4)
     # A morning's lessons have trodden the yard; what lay on the steps was shovelled to their side.
     front = BACK + D / 2
     middle = (DOOR[0] + DOOR[2]) / 2 - W / 2

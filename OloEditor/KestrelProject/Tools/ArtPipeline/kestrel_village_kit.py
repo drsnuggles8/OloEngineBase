@@ -1031,7 +1031,7 @@ def nailed_door(b: Builder, x: float, y: float, width: float, height: float, rng
                             continue
                         board(points if sx * sy > 0 else points[::-1], along, tone, d + 0.012 + rng.uniform(-0.0015, 0.0015))
             for u, v in ((0, 0), *((sx * k / 3, 0) for k in (1, 2) for sx in (-1, 1)), *((0, sy * k / 3) for k in (1, 2) for sy in (-1, 1)), *((sx * 0.94, sy * 0.94) for sx in (-1, 1) for sy in (-1, 1))):
-                b.lathe((cx + ha * u, cy + hc * v, d + 0.009), (0, 0, 1), [(0.0135, 0.0), (0.0115, 0.006), (0.0, 0.010)], "TrimJoinery:iron", segments=7)
+                b.lathe((cx + ha * u, cy + hc * v, d + 0.009), (0, 0, 1), [(0.0135, 0.0), (0.0, 0.0095)], "TrimJoinery:iron", segments=6)
     m = x + leaf
     b.box((m, y + height / 2, d + 0.036), (0.055, height - 0.02, 0.022), dark, bevel=0.007)  # the strip that covers where they meet
     hx, hy = m + 0.085, y + 0.98
@@ -1106,8 +1106,8 @@ def scallops(b: Builder, x0: float, x1: float, top: float, z: float, paint: str,
     w = (x1 - x0) / n
     outline = [(x1, top), (x0, top)]
     for k in range(n):
-        for a in range(5):
-            t = math.pi * (1 - a / 4)
+        for a in range(4):
+            t = math.pi * (1 - a / 3)
             outline.append((x0 + w * (k + 0.5) + 0.46 * w * math.cos(t), top - drop + 0.40 * w - 0.40 * w * math.sin(t)))
     b.plate([(px, py, z) for px, py in outline], (0, 0, 1), 0.020, paint)
     for k in range(n):
@@ -1270,3 +1270,16 @@ def snow_slope(b: Builder, rows, depth: float, seed: float):
     inverse, origin = b._stack[-1][0].transposed(), b._stack[-1][1]
     b_local = lambda p: inverse @ (p - origin)  # noqa: E731
     b.sheet(point, n, 6, kit.SNOW, facing=(0, 1, 0.2))
+
+
+def milk_can(b: Builder, x: float, y: float, z: float, size: float = 1.0, snow: float = 0.0):
+    """A tinned milk can waiting for the dairy cart: shouldered body, neck, lid with its grip, two handles."""
+    body = [(0.0, 0.0), (0.150, 0.0), (0.158, 0.012), (0.158, 0.34), (0.150, 0.375), (0.095, 0.455), (0.090, 0.50), (0.106, 0.512), (0.106, 0.53), (0.090, 0.548), (0.030, 0.560), (0.0, 0.560)]
+    b.lathe((x, y, z), (0, 1, 0), [(r * size, h * size) for r, h in body], "TrimJoinery:zinc", segments=16)
+    for h in (0.05, 0.30):
+        b.torus((x, y + h * size, z), (0, 1, 0), 0.160 * size, 0.006 * size, "TrimJoinery:zinc", segments=16, sides=5)
+    for side in (-1, 1):
+        b.pipe([(x + side * 0.112 * size, y + 0.425 * size, z), (x + side * 0.19 * size, y + 0.44 * size, z), (x + side * 0.165 * size, y + 0.325 * size, z)], 0.008 * size, "TrimJoinery:iron", sides=5, bend=0.03 * size, steps=2)
+    b.pipe([(x - 0.045 * size, y + 0.555 * size, z), (x - 0.045 * size, y + 0.60 * size, z), (x + 0.045 * size, y + 0.60 * size, z), (x + 0.045 * size, y + 0.555 * size, z)], 0.006 * size, "TrimJoinery:iron", sides=5, bend=0.015, steps=2)
+    if snow:
+        kit.snow_disc(b, x, y + 0.545 * size, z, 0.098 * size, snow, x * 3.0 + z, over=0.006, sides=14)

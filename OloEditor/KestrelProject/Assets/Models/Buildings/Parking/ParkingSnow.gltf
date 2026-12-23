@@ -50,9 +50,9 @@
    "name": "SnowPacked",
    "pbrMetallicRoughness": {
     "baseColorFactor": [
-     0.84,
-     0.82,
-     0.78,
+     0.91,
+     0.9,
+     0.875,
      1.0
     ],
     "metallicFactor": 1.0,
