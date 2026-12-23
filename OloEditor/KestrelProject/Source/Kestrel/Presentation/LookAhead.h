@@ -51,6 +51,8 @@ namespace Kestrel::LookAhead
         u64 From = 0;
         u64 Until = 0;
         OloEngine::TArray<Act> Acts;
+        // Coaches of runs in flight or entering within the look-ahead window.
+        OloEngine::TArray<Guests::CoachRun> Coaches;
         // Who joins which lift's queue, in the order they join.
         std::unordered_map<u64, OloEngine::TArray<LiftBoarding::Joiner>> Joining;
 

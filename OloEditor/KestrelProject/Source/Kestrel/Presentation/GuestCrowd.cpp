@@ -1316,6 +1316,11 @@ namespace Kestrel::GuestCrowd
         ValleyVisuals::Refresh(scene, world.Valley);
         if (const auto* guests = Guests::Find(scene))
             ValleyVisuals::LayWays(scene, world.Valley, *guests);
+        if (world.Watching)
+        {
+            for (const LookAhead::Act& act : world.Ahead.Known())
+                ValleyVisuals::LayWay(scene, world.Valley, act.After);
+        }
         // Once a tick: that is when guests come off a lift's line.
         if (const auto* guests = Guests::Find(scene); guests && clock && world.SeatsAt != clock->State.Now)
         {
@@ -1459,7 +1464,10 @@ namespace Kestrel::GuestCrowd
             members.Reset();
         out.Sleds.Reset();
         const auto* guests = Guests::Find(scene);
-        ValleyVisuals::PlaceCoaches(world.Valley, guests, world.Calendar, now, out.Coaches);
+        const std::span<const Guests::CoachRun> aheadCoaches =
+            world.Watching ? std::span<const Guests::CoachRun>(world.Ahead.Coaches.GetData(), static_cast<sizet>(world.Ahead.Coaches.Num()))
+                           : std::span<const Guests::CoachRun>{};
+        ValleyVisuals::PlaceCoaches(world.Valley, guests, world.Calendar, now, out.Coaches, aheadCoaches);
         if (!guests)
             return 0;
         const std::span<const ValleyVisuals::Coach> coaches(out.Coaches.GetData(), static_cast<sizet>(out.Coaches.Num()));
@@ -1486,6 +1494,13 @@ namespace Kestrel::GuestCrowd
                 out.Members[body].Add(before[at]);
                 out.Members[body].Last().PrevTransform = before[at].Transform;
                 ++drawn;
+                if (guest.Act == Guests::Activity::Brought)
+                {
+                    if (const auto found = std::ranges::find(previous.Sleds, stable, &ValleyVisuals::Sled::Guest); found != previous.Sleds.end())
+                        out.Sleds.Add(*found);
+                    else
+                        out.Sleds.Add({ stable, { glm::vec3((*last)[3]) + origin - glm::vec3(0.0f, 0.28f, 0.0f), proxy.Yaw }, 0.0f });
+                }
                 return;
             }
             if (last && reach > 0.0f)

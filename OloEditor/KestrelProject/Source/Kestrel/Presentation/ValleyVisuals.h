@@ -105,7 +105,7 @@ namespace Kestrel::ValleyVisuals
 
     // The coaches on the map at `now`, whether anybody sits in them or not.
     void PlaceCoaches(const World& world, const KestrelGuestsComponent* guests, const CalendarConfig& config, f64 now,
-                      OloEngine::TArray<Coach>& out);
+                      OloEngine::TArray<Coach>& out, std::span<const Guests::CoachRun> ahead = {});
 
     // How somebody on the way in or out is drawn.
     enum class Look : u8
@@ -138,6 +138,8 @@ namespace Kestrel::ValleyVisuals
     void Refresh(const OloEngine::Scene& scene, World& world);
     // Lays the ways `guests` are on. Before Person.
     void LayWays(const OloEngine::Scene& scene, World& world, const KestrelGuestsComponent& guests);
+    // Lays the way for a single guest record (e.g. from LookAhead). Before Person.
+    void LayWay(const OloEngine::Scene& scene, World& world, const Guests::Guest& guest);
     // Puts road, gallery, stop and village into the scene when they are not there.
     void Build(OloEngine::Scene& scene, World& world);
     // Writes the coaches and sleds of this frame.

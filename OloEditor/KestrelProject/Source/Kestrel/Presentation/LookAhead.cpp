@@ -83,6 +83,7 @@ namespace Kestrel::LookAhead
     {
         From = Until = 0;
         Acts.Reset();
+        Coaches.Reset();
         Joining.clear();
         Arrivals.clear();
         Seen = {};
@@ -121,6 +122,7 @@ namespace Kestrel::LookAhead
         state.Seen = key;
         state.From = state.Until = now;
         state.Acts.Reset();
+        state.Coaches.Reset();
         state.Joining.clear();
         const CalendarConfig config = Clock::ConfigOf(*clock);
         if (!IsCalendarConfigUsable(config) || now % config.TickSeconds != 0)
@@ -145,6 +147,7 @@ namespace Kestrel::LookAhead
         request.ElementaryTicks = true;
         (void)Clock::Advance(its->State, config, request, &listeners);
         state.Until = its->State.Now;
+        state.Coaches = theirs.Coaches;
         ++state.Runs;
 
         // In the order they happened: who joins a queue first stands in front.
