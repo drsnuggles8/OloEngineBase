@@ -434,6 +434,17 @@ namespace Kestrel
         return key != Key::F5 && key != Key::F8;
     }
 
+    bool MenuFlow::StartsRepeat(const std::span<const std::string> digests)
+    {
+        // The round trip takes the two modes in turn. They start in different winters.
+        for (sizet i = 2; i < digests.size(); ++i)
+        {
+            if (digests[i] != digests[i - 2])
+                return false;
+        }
+        return digests.size() > 2;
+    }
+
     MenuFlow::Step MenuFlow::RoundTripFrame(Scene& running, const bool onShell, const bool onGame)
     {
         ++m_Frames;
@@ -449,9 +460,7 @@ namespace Kestrel
             if (m_Frames != kSettleFrames)
                 return step;
 
-            const bool sameStart = m_StartDigests.size() == kRoundTripEntries &&
-                                   std::ranges::all_of(m_StartDigests, [&](const std::string& d)
-                                                       { return d == m_StartDigests.front(); }) &&
+            const bool sameStart = m_StartDigests.size() == kRoundTripEntries && StartsRepeat(m_StartDigests) &&
                                    std::ranges::all_of(m_StartEntities, [&](u64 n)
                                                        { return n == m_StartEntities.front(); });
             const bool sameShell = m_ShellEntities.size() == kRoundTripEntries + 1 &&
@@ -460,13 +469,13 @@ namespace Kestrel
             if (!sameStart || !sameShell)
             {
                 step.Request = GameAppShellRequest::Fail(FString(std::string_view(
-                    std::format("[Menu] Round trip leaked state: {} game starts ({} distinct states), main menu entity counts {}",
-                                m_StartDigests.size(), sameStart ? "no" : "some", sameShell ? "equal" : "differ"))));
+                    std::format("[Menu] Round trip leaked state: {} game starts ({}), main menu entity counts {}", m_StartDigests.size(),
+                                sameStart ? "each mode the same every time" : "a mode did not start the same every time", sameShell ? "equal" : "differ"))));
                 return step;
             }
-            OLO_CORE_INFO("[Menu] Round trip passed: {} entries (New sandbox, First Descent lab, twice), each started at {} with {} entities; "
+            OLO_CORE_INFO("[Menu] Round trip passed: {} entries (New sandbox, First Descent lab, twice), the sandbox started at {} and the lab at {}, each with {} entities; "
                           "the main menu had {} entities each time; the state held while paused, and the sandbox's changed while running",
-                          kRoundTripEntries, m_StartDigests.front(), m_StartEntities.front(), m_ShellEntities.front());
+                          kRoundTripEntries, m_StartDigests[0], m_StartDigests[1], m_StartEntities.front(), m_ShellEntities.front());
             step.Request = GameAppShellRequest::Quit();
             return step;
         }

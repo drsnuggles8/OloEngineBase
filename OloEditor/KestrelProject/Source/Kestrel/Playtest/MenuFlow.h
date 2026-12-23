@@ -7,6 +7,7 @@
 #include <chrono>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -113,6 +114,10 @@ namespace Kestrel
         {
             return m_RoundTrip || m_SettingsChange || m_SettingsCheck || m_HoldPause || m_SaveLoad || m_SaveLoadCheck;
         }
+
+        // Whether every start of the round trip had the state of the last start of the same mode.
+        // The modes alternate, and each has a winter of its own.
+        [[nodiscard]] static bool StartsRepeat(std::span<const std::string> digests);
 
       private:
         enum class PauseAction : u8

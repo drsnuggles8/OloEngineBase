@@ -8,6 +8,7 @@
 
 #ifdef OLO_PLATFORM_WINDOWS
 #include "KestrelTestSupport.h"
+#include "Kestrel/Playtest/MenuFlow.h"
 #include "Kestrel/Playtest/StyledMenu.h"
 #include "Kestrel/Playtest/WinterNumber.h"
 
@@ -16,6 +17,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <vector>
 
 namespace Kestrel::Tests
 {
@@ -70,6 +72,20 @@ namespace Kestrel::Tests
             return { 0, 0 };
         }
     } // namespace
+
+    // The menu's round trip takes the sandbox and the lab in turn (#2169): each has to start the
+    // same every time, but not the same as the other.
+    TEST(KestrelMenuRoundTrip, EachModeIsComparedWithItself)
+    {
+        const std::vector<std::string> good{ "sandbox", "lab", "sandbox", "lab" };
+        const std::vector<std::string> sandboxLeaks{ "sandbox", "lab", "changed", "lab" };
+        const std::vector<std::string> labLeaks{ "sandbox", "lab", "sandbox", "changed" };
+        const std::vector<std::string> onceEach{ "sandbox", "lab" };
+        EXPECT_TRUE(MenuFlow::StartsRepeat(good));
+        EXPECT_FALSE(MenuFlow::StartsRepeat(sandboxLeaks));
+        EXPECT_FALSE(MenuFlow::StartsRepeat(labLeaks));
+        EXPECT_FALSE(MenuFlow::StartsRepeat(onceEach)) << "nothing was repeated, so nothing was compared";
+    }
 
     TEST(KestrelStyledMenu, APressAndReleaseBetweenTwoFramesIsAClick)
     {
