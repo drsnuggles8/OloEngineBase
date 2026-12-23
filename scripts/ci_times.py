@@ -40,7 +40,7 @@ STEP_FIELDS = ('name', 'conclusion', 'started_at', 'completed_at')
 PHASES = {'Windows': 'pull_request', 'Sanitizers': 'pull_request', 'Vulkan Software Conformance': 'schedule',
           'SonarCloud Scan': 'push', 'Vulkan OFF (GL-only build)': 'pull_request', 'Steam (stub SDK)': 'pull_request'}
 BUILD_STEP = re.compile(r'Build\b|Run build-wrapper')
-TEST_STEP = re.compile(r'Run (?!actions/)|Verify |Require |Assert |Smoke|Bake ')
+TEST_STEP = re.compile(r'Run (?!actions/)|Verify |Require |Assert |Refuse |Smoke|Bake ')
 COMPILE_LINE = re.compile(r'^(\S{19})\S*Z .*\] Building CX{0,2} object ', re.MULTILINE)
 
 
@@ -78,7 +78,7 @@ def fetch(days, known):
     missing = [run for run in runs if attempt(run) not in known]
     with ThreadPoolExecutor(8) as pool:
         for run, jobs in zip(missing, pool.map(
-                lambda run: pages(f"actions/runs/{run['id']}/jobs?filter=latest", 'jobs'), missing)):
+                lambda run: pages(f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?", 'jobs'), missing)):
             known[attempt(run)] = [trimmed(job) for job in jobs]
     return [({field: run[field] for field in RUN_FIELDS}, known[attempt(run)]) for run in runs]
 

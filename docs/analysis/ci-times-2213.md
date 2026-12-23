@@ -96,7 +96,7 @@ It cost 214-277 minutes per build when it did, on 2026-12-16.
 | KESTREL objects of the Windows build are cached | about 20 minutes less on every Windows run |
 | Superseded vcpkg archives are dropped | 4.4 GiB of the store and of every download |
 | A Windows cache that is still read survives an image roll (#2063) | no cold builds during a roll |
-| A pull request that touches only tools or docs starts no engine build, with one exception in the owner's list below | 10 of the last 144 pull requests |
+| A pull request that touches only tools or docs starts no engine build. Exceptions: two guides and the asset notices that an engine test reads, and the build lock (the owner's list below) | 6 of the last 144 pull requests; after a merge also Steam and Vulkan OFF, which built for every one |
 
 No check was dropped. Every engine and KESTREL test that ran before runs in the same job, except that
 the KESTREL UBSan cases now run in several processes, with a proof that each listed case was reported.
@@ -151,7 +151,7 @@ per complete run, before any of the changes above.
 | ASan on Windows (build and 4 shards) | 188 | memory errors are still caught by ASan on Linux; Windows-only code is not |
 | ClusterFuzzLite PR | 94 | the nightly fuzzing covers the same harnesses for longer |
 | SonarCloud after every master push | 218 | one scan a night instead of about six a day; new findings appear up to a day later |
-| Build memory census, for a change to `build-lock.ps1` or `link-semaphore.ps1` | three full engine builds | those two scripts are tools, so today a tools-only pull request can still compile the engine (3 of the last 144 changed one). Their unit tests now run without it; the weekly census still builds through them |
+| Build memory census, for a change to `build-lock.ps1` | three full engine builds | the script is a tool, so today a tools-only pull request can still compile the engine (3 of the last 144 changed it). Its unit tests now run without that; the weekly census still builds through it |
 
 Recommendation: take the last row now, it costs no coverage of the engine. For the others, decide after
 the first pull request's effect is measured. If the pool is still full, take SonarCloud and

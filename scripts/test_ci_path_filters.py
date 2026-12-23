@@ -95,6 +95,7 @@ class DecisionTest(unittest.TestCase):
         ['.github/workflows/pre-commit.yml', '.github/ISSUE_TEMPLATE/bug.yml', '.github/renovate.json5'],
         ['OloEditor/KestrelProject/docs/content/reference/lattice-tower-niederhorn.jpg'],
         ['scripts/ci_times.py', 'scripts/issue_scores.py', 'scripts/check_docs_consistency.py'],
+        ['scripts/split-glb-nodes.py', 'scripts/cross-path-matrix-live.py', 'scripts/lifecycle-soak.ps1'],
         ['scripts/test_measure_link.py', 'scripts/test_build_graph_report.py', 'scripts/test_sccache_health.py'],
         ['scripts/perf/report-kestrel.py', 'scripts/steam/KestrelPackage.psm1', 'scripts/setup-olo-ci-host.sh'],
     )
@@ -108,6 +109,10 @@ class DecisionTest(unittest.TestCase):
         ['.github/actions/setup-vcpkg/action.yml'],
         ['scripts/link-semaphore.py'],
         ['scripts/check_sccache_health.py'],
+        ['docs/guides/real-terrain-import.md'],
+        ['.claude/skills/run-oloengine/link-semaphore.ps1'],
+        ['OloEditor/assets/models/InfiniteScanHead/LICENSE.md'],
+        ['OloEditor/SandboxProject/Assets/Models/Plants/Fern/README.md'],
         ['scripts/perf/acceptance-ground.json', 'scripts/perf/fixtures/RuntimeDogAndFern.olo'],
         ['tools/OloHeaderTool/main.cpp'],
         ['OloEngine/tests/scripts/generate_test_catalogue.py'],
@@ -136,31 +141,42 @@ class DecisionTest(unittest.TestCase):
                 with self.subTest(workflow=workflow, changed=changed):
                     self.assertTrue(starts(triggers(workflow)[events[0]]['paths'], changed))
 
-    def test_no_build_or_test_uses_a_script_the_list_leaves_out(self):
+    def test_the_list_leaves_out_exactly_what_no_build_or_test_names(self):
         paths = triggers('Windows')['pull_request']['paths']
-        scripts = [name for name in tracked('scripts') if not re.search(r'/test_[^/]*\.py$', name)]
-        left_out = [name for name in scripts if not starts(paths, [name])]
-        self.assertIn('scripts/ci_times.py', left_out)
-        self.assertNotIn('scripts/build-ffmpeg.sh', left_out)
-        users = []
+        everything = [name for name in tracked() if not re.fullmatch(r'scripts/test_[^/]*\.py', name)]
+        left_out = [name for name in everything if not starts(paths, [name])]
+        scripts = [name for name in everything if name.startswith('scripts/')]
+        users = {}
         for workflow in SHARED:
             text = without_comments(WORKFLOWS / f'{workflow}.yml')
-            text = re.sub(r"^\s*- '!?scripts/.*$", '', text, flags=re.MULTILINE)
-            users += [text, *used_actions(text)]
+            text = re.sub(r"^\s*- '!?[^']*'$", '', text, flags=re.MULTILINE)
+            users[workflow] = '\n'.join([text, *used_actions(text)])
         sources = tracked(':(glob)**/CMakeLists.txt', ':(glob)cmake/**/*.cmake', 'OloEngine/tests/*.cpp', 'OloEngine/tests/*.h',
                           'OloEditor/KestrelProject/Source/*.cpp', 'OloEditor/KestrelProject/Source/*.h')
         self.assertGreater(len(sources), 100)
-        sources += [name for name in scripts if name not in left_out and name.endswith(('.py', '.sh', '.ps1'))]
-        users += [without_comments(ROOT / name) for name in sources]
-        # A provisioning script and a skipped test's message name a script for a person to run.
-        lines = {line.strip() for text in users for line in text.splitlines()
-                 if re.search(r'\.\w|import ', line) and 'setup-olo-' not in line and 'GTEST_SKIP' not in line}
-        self.assertEqual([line for line in lines if 'KestrelProject/docs' in line], [])
-        for script in left_out:
+        sources += ['.claude/skills/run-oloengine/link-semaphore.ps1',
+                    *(name for name in scripts if name not in left_out and name.endswith(('.py', '.sh', '.ps1')))]
+        users.update((name, without_comments(ROOT / name)) for name in sources)
+        # Only a message for a person: provisioning, a skipped test, a failure text, a help text.
+        message = re.compile(r'setup-olo-|GTEST_SKIP|<<|cross-path-matrix-live\.py, #1347')
+        # A path joined from parts, `root / "assets" / "x.txt"`, reads as one.
+        lines = {(user, re.sub(r'" */ *"', '/', line.strip())) for user, text in users.items() for line in text.splitlines()
+                 if re.search(r'\.\w|import ', line) and not message.search(line)}
+        # Files a build or test names by the path from the root.
+        named = {path for _, line in lines for path in re.findall(r'(?:["\'}]|\.\./)/?([.\w][\w./-]+)["\']', line)}
+        self.assertIn('docs/guides/mcp-diagnostics-server.md', named)
+        # Named without reading the content: a string to parse, the marker of the repository root, a failure text.
+        only_named = {'.gitignore', 'CLAUDE.md', 'docs/agent-rules/vendor-golden-baseline-crosscheck.md'}
+        self.assertEqual(sorted((named & set(left_out)) - only_named), [])
+        for script in scripts:
             name = Path(script)
-            use = re.compile(rf'(?<![\w-]){re.escape(name.name)}|^(?:from|import) {re.escape(name.stem)}\b')
+            use = re.compile(rf'(?<![\w-]){re.escape(name.name)}|(?:from|import) {re.escape(name.stem)}\b')
+            used_by = [user for user, line in lines if name.stem in line and user != script and use.search(line)]
             with self.subTest(script=script):
-                self.assertEqual([line for line in lines if name.stem in line and use.search(line)], [])
+                if script in left_out:
+                    self.assertEqual(used_by, [])
+                elif name.suffix in ('.py', '.sh', '.ps1', '.bat'):
+                    self.assertTrue(used_by, 'no build or test uses it: leave it out in the five lists')
 
 
 class ScriptTestsRunTest(unittest.TestCase):
