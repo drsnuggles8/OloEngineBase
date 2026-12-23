@@ -14,6 +14,7 @@
 #include "OloEngine/Physics3D/SceneQueries.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
+#include "TestPaths.h"
 
 #include <algorithm>
 #include <array>
