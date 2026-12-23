@@ -1,18 +1,105 @@
-# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#1930).
-# Size is each part's bounding box in metres (x, y up, z along the line). Footprint is the ground
-# rectangle [x0, z0, x1, z1] the part stands in, which the lift tool reserves (#1741); a carrier hangs.
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#1930, #2147).
+# Size is each part's bounding box in metres (x, y above ground, z along the line). Footprint is the ground
+# rectangle [x0, z0, x1, z1] the part stands in, which the lift tool reserves (#1741); a handle hangs.
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
 AssetSpec:
   Version: 1
   Parts:
     - Mesh: RopeTowPost.gltf
       Kind: LiftTower
-      Size: [2.0, 3.05, 0.6]
-      Footprint: [-0.4, -0.4, 0.4, 0.4]
+      Size: [2.29, 2.84, 0.46]
+      Footprint: [-0.25, -0.25, 0.2, 0.2]
+      CloseUps:
+        - [2.2, 1.75, 2.3, -0.05, 1.45, 0, 50]
+        - [-2.1, 2.7, 1.5, -0.7, 2.1, 0, 42]
+      Notes:
+        Good: >-
+          A grown larch trunk with drying cracks, arms bolted through it with rods and washers, cast wheels with a rubber tread in strap forks, a tin hat, a brushed ring of paint, oak wedges at the foot; one material, so the game draws it textured.
+        Not there yet: >-
+          That the first post lifts the return rope overhead is shown in a patent of 1950; the joints are ordinary carpentry of the time, not copied from one post.
+        Made in: >-
+          about 35 minutes of agent session for the seven parts.
+    - Mesh: RopeTowPostSnow.gltf
+      Kind: LiftTower
+      Size: [2.29, 2.86, 1.82]
+      Footprint: [-1.05, -0.95, 1.05, 0.95]
+      CloseUps:
+        - [1.9, 1.75, 2.0, 0.15, 1.35, 0, 48]
+      Notes:
+        Good: >-
+          Snow on the arm, the tin hat and round the foot.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.
+        Made in: >-
+          about 35 minutes of agent session for the seven parts.
     - Mesh: RopeTowDrive.gltf
       Kind: LiftStation
-      Size: [3.71, 3.42, 4.0]
-      Footprint: [-1.4, -1.7, 1.4, 1.7]
+      Size: [3.92, 3.24, 5.68]
+      Footprint: [-2.1, -3.85, 1.85, 1.75]
+      CloseUps:
+        - [-3.5, 1.70, 4.3, 0.10, 1.12, -0.9, 44]
+        - [1.9, 1.75, 1.35, 0, 0.88, -0.35, 50]
+        - [-2.0, 1.65, 2.9, -0.35, 0.85, 0.75, 46]
+      Notes:
+        Good: >-
+          A level wheel on an upright axle after a patent of 1950, guide wheels that lead both ropes in level, a crib of beams wired to stakes, a cardan shaft from an old lorry engine right behind the shed's doors, hand brake, petrol drum with its pump.
+        Not there yet: >-
+          Reasoned, no source shows it: half a lorry axle as the wheel's bearing, and the crib. Nothing turns.
+        Made in: >-
+          about 35 minutes of agent session for the seven parts.
+    - Mesh: RopeTowDriveSnow.gltf
+      Kind: LiftStation
+      Size: [4.82, 3.24, 7.38]
+      Footprint: [-2.4, -4.95, 2.45, 2.45]
+      CloseUps:
+        - [-3.5, 1.70, 4.3, 0.10, 1.12, -0.9, 44]
+        - [1.9, 1.75, 1.35, 0, 0.88, -0.35, 50]
+      Notes:
+        Good: >-
+          As the bare one after a snowfall: a heap where the machine was cleared, leftovers between the beams, rime on the wheel; the doorway stays clear.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.
+        Made in: >-
+          about 35 minutes of agent session for the seven parts.
     - Mesh: RopeTowReturn.gltf
       Kind: LiftStation
-      Size: [2.6, 2.1, 2.45]
-      Footprint: [-1.4, -0.9, 1.4, 0.9]
+      Size: [3.5, 2.92, 6.53]
+      Footprint: [-1.15, -2.55, 2.1, 4.05]
+      CloseUps:
+        - [4.0, 1.75, -4.6, 0.2, 1.1, 0.8, 48]
+        - [-3.4, 1.8, 3.6, 0, 1.0, 0.9, 50]
+      Notes:
+        Good: >-
+          The same level wheel, turning freely, with its guide wheels, on a skid between logs hauled tight by a crate of stones on a gallows; a cord across the track that stops the engine.
+        Not there yet: >-
+          Reasoned, no source shows it: the skid and the crate of stones as a weight. Nothing turns.
+        Made in: >-
+          about 35 minutes of agent session for the seven parts.
+    - Mesh: RopeTowReturnSnow.gltf
+      Kind: LiftStation
+      Size: [4.4, 2.99, 7.13]
+      Footprint: [-1.75, -3.15, 2.7, 4.05]
+      CloseUps:
+        - [4.0, 1.75, -4.6, 0.2, 1.1, 0.8, 48]
+        - [-3.4, 1.8, 3.6, 0, 1.0, 0.9, 50]
+      Notes:
+        Good: >-
+          Snow on the gallows, the stones, the skid's bed and the notice.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.
+        Made in: >-
+          about 35 minutes of agent session for the seven parts.
+    - Mesh: RopeTowHandle.gltf
+      Kind: LiftCarrier
+      Size: [0.47, 0.48, 0.24]
+      CloseUps:
+        - [0.42, -0.08, 0.62, 0, -0.2, 0, 44]
+        - [0.22, 0.10, 0.30, 0, -0.03, 0, 40]
+      Notes:
+        Good: >-
+          What the game drew as three boxes: a clamp with a wing nut, a doubled strap, a turned crossbar with steel rings.
+        Not there yet: >-
+          The game still draws its own three boxes; using this part is a change in LiftVisuals.cpp. Form reasoned from tow grips of the 1940s.
+        Made in: >-
+          about 35 minutes of agent session for the seven parts.

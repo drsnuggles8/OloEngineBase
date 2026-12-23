@@ -3564,22 +3564,29 @@ namespace OloEngine
         // path through the editor registry), because those handles are exactly what the pack
         // ships the textures under; a loose path would be unusable in a packed build.
         {
-            std::vector<ImportedMaterialCodec::MaterialDesc> const materialDescs =
+            std::vector<ImportedMaterialCodec::MaterialDesc> materialDescs =
                 ImportedMaterialCodec::Describe(meshSource->GetImportedMaterials());
 
             // A texture that is not a registered asset has no handle, so the pack does not
             // ship it and the shipped game cannot resolve it (the path fallback only works
             // in the editor, where loose files still exist). Say so at COOK time — that is
             // the last moment a developer can fix it by importing the texture.
-            for (const auto& desc : materialDescs)
+            // Where there is a handle, the path stays out of the pack. It names a folder of the
+            // machine that cooked, and RealizeTexture tries a path first: on that machine the
+            // packed game would read loose files, and hide a texture missing from its pack.
+            for (auto& desc : materialDescs)
             {
-                for (const auto* slot : { &desc.Albedo, &desc.MetallicRoughness, &desc.Normal, &desc.AO, &desc.Emissive, &desc.Thickness })
+                for (auto* slot : { &desc.Albedo, &desc.MetallicRoughness, &desc.Normal, &desc.AO, &desc.Emissive, &desc.Thickness })
                 {
                     if (static_cast<u64>(slot->Handle) == 0 && !slot->Path.empty())
                     {
                         OLO_CORE_WARN("MeshSourceSerializer::SerializeToAssetPack - material '{}' references texture '{}', "
                                       "which is not a registered asset; it will be MISSING in the packed build",
                                       desc.Name, slot->Path);
+                    }
+                    if (static_cast<u64>(slot->Handle) != 0)
+                    {
+                        slot->Path.clear();
                     }
                 }
             }

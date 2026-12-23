@@ -82,6 +82,8 @@ namespace OloEngine
         // ("render graph ready"): a renderer that initialized at a 0x0 size (never
         // completed its graph build) still allocated one-shot singletons that must
         // be torn down, or FrameDataBufferManager leaks and asserts on next launch.
+        Texture2D::ForgetShared();
+
         if (Renderer3D::HasInitialized())
             Renderer3D::Shutdown();
 

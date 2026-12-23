@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "Tools" / "ArtPipel
 
 import kestrel_alpine_kit as kit  # noqa: E402
 import kestrel_art as art  # noqa: E402
+import kestrel_village_kit as village  # noqa: E402
 
 W, D = 8.0, 5.4  # walls, metres
 BACK = -0.35  # the walls stand back so the porch is deeper than the rear eave
@@ -42,27 +43,28 @@ def office(snow: bool) -> art.Builder:
     attic = (3.58, 3.34, 4.42, 4.00)
 
     with walls["front"] as w:
-        kit.rendered_wall(b, w, PLINTH, FLOOR + 0.05, [door, *hatches], foot=PLINTH)
-        kit.board_gable(b, w, FLOOR, lambda x: ROOF.y(x - W / 2) - 0.015, rng, openings=[attic])
+        village.plaster_wall(b, w, PLINTH, FLOOR + 0.05, [door, *hatches], reveal=0.13, uneven=0.008, cell=0.8, foot=PLINTH)
+        kit.board_wall(b, w, FLOOR, lambda x: ROOF.y(x - W / 2) - 0.015, rng, openings=[attic])
         kit.plank_door(b, door[0], door[1], door[2] - door[0], door[3] - door[1], rng)
         kit.casement(b, attic[0], attic[1], attic[2] - attic[0], attic[3] - attic[1], "glassCheck", rng, bars=1, reveal=0.05, casing=True)
         for x0, y0, x1, y1 in hatches:
             ticket_window(b, x0, y0, x1 - x0, y1 - y0)
+            b.approach("counter", (x0 + 0.05, 0.45, 0.45), (x1 - 0.05, 1.90, 1.90))
         counter_and_canopy(b, rng, 2.50, 5.50, snow)
         b.picture(3.03, 2.798, 1.94, 0.374, 0.077, 0.03, "TrimJoinery:signTickets", "TrimJoinery:stain", margin=0.035)
         for x in (2.62, 5.38):
             kit.lamp(b, x, 2.98)
         notice(b, 5.92, 1.30, 0.62, 0.83, "TrimJoinery:prices")
         notice(b, 6.78, 1.30, 0.86, 0.86, "TrimJoinery:map")
-        steps(b, door)
+        steps(b, door, snow)
         kit.bench(b, 5.95, 0.0, 0.09, 1.65, rng)
     for name in ("right", "back", "left"):
         with walls[name] as w:
-            kit.rendered_wall(b, w, PLINTH, FLOOR + 0.05, side_windows[name], foot=PLINTH)
+            village.plaster_wall(b, w, PLINTH, FLOOR + 0.05, side_windows[name], reveal=0.13, uneven=0.008, cell=1.4, foot=PLINTH)
             if name == "back":
-                kit.board_gable(b, w, FLOOR, lambda x: ROOF.y(x - W / 2) - 0.015, rng)
+                kit.board_wall(b, w, FLOOR, lambda x: ROOF.y(x - W / 2) - 0.015, rng)
             else:
-                kit.board_gable(b, w, FLOOR, lambda x: ROOF.y(W / 2) - 0.015, rng)
+                kit.board_wall(b, w, FLOOR, lambda x: ROOF.y(W / 2) - 0.015, rng)
             for x0, y0, x1, y1 in side_windows[name]:
                 small = x1 - x0 < 0.6
                 kit.casement(b, x0, y0, x1 - x0, y1 - y0, "glassDark" if small else "glassLace", rng, shutters=not small, bars=1 if small else 2)
@@ -70,12 +72,13 @@ def office(snow: bool) -> art.Builder:
                 kit.firewood(b, 2.05, 0.02, 0.10, 1.12, 0.92, rng)
 
     kit.roof_frame(b, ROOF, W / 2, rear, front, rng)
-    kit.shingles(b, ROOF, rng)
+    kit.shingles(b, ROOF, rng, covered=snow)
     kit.snow_guard(b, ROOF, ROOF.length - 0.62, rng)
     kit.chimney(b, 1.9, -1.3, ROOF.y(1.9) - 0.12, 4.99)
     insulators(b, walls["left"], rng)
     if snow:
         under_snow(b, walls, rng)
+    b.settle(0.012, seed=8.0, still=[((-9.0, FLOOR - 0.1, -9.0), (9.0, 9.0, 9.0))])
     return b
 
 
@@ -155,11 +158,14 @@ def notice(b, x, y, width, height, picture):
     b.plate([(x - 0.09, y + height + 0.05, 0.0), (x + width + 0.09, y + height + 0.05, 0.0), (x + width + 0.09, y + height + 0.025, 0.12), (x - 0.09, y + height + 0.025, 0.12)], (0, 1, 0.2), 0.018, kit.DARK[1], bevel=0.004)
 
 
-def steps(b, door):
+def steps(b, door, snow):
     mid = (door[0] + door[2]) / 2
     for k, (height, z) in enumerate(((0.44, 0.24), (0.29, 0.54), (0.145, 0.84))):
         b.box((mid, (height - kit.FOUNDATION) / 2, z), (1.52 + 0.10 * k, height + kit.FOUNDATION, 0.34), "RubbleStone", bevel=0.022)
         b.box((mid, height - 0.022, z + 0.012), (1.58 + 0.10 * k, 0.05, 0.36), "RubbleStone", bevel=0.014)
+        if snow:
+            wide = 0.77 + 0.05 * k
+            kit.snow_film(b, mid - wide, mid + wide, z - (0.10 if k else 0.17), z + 0.185, height + 0.001, 4.0 + k * 5, cover=0.60, lanes=((mid, 0.32),), step=0.062, thick=0.014)
     b.pipe([(door[2] + 0.36, -kit.FOUNDATION, 0.94), (door[2] + 0.36, 0.98, 0.94), (door[2] + 0.36, 1.32, 0.10), (door[2] + 0.36, 1.32, 0.0)], 0.018, "TrimJoinery:iron", sides=7, bend=0.10, steps=2)
 
 
@@ -190,11 +196,11 @@ def under_snow(b, walls, rng):
             return {"right": 0.48, "back": 0.70, "left": 0.52}[side]
         return 0.04 + 0.30 * kit.smooth01((0.35 - x) / 0.35) + 0.40 * kit.smooth01((x - 7.55) / 0.45)
 
-    kit.snow_drift(b, (-W / 2, BACK - D / 2, W / 2, BACK + D / 2), (-5.0, -4.0, 5.0, 4.0), drift, 2.0)
+    kit.snow_bank(b, (-W / 2, BACK - D / 2, W / 2, BACK + D / 2), (-5.0, -4.0, 5.0, 4.0), drift, 2.0)
     for name in ("right", "back", "left"):
         with walls[name]:
             for wx in {"right": (0.95, 3.45), "left": (1.0, 3.4), "back": (1.2, 5.9)}[name]:
-                kit.snow_cap(b, wx - 0.12, wx + 1.02, -0.06, 0.09, 1.175, 0.075, wx, tilt=-0.15)
+                kit.sill_snow(b, wx, wx + 0.90, 1.22, wx)
             if name == "right":
                 kit.snow_cap(b, 2.04, 3.18, 0.10, 0.46, 0.985, 0.13, 2.7)
 

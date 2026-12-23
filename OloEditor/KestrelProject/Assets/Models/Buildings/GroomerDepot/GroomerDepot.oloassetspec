@@ -1,0 +1,51 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#1930, #2147).
+# Size is kestrel.building.groomer_depot's Size in Content/Buildings.olocontent: the bounding box, roof overhang included, in metres (x, y up, z).
+# Footprint is the definition's ground rectangle, +/- Size/2 in x and z, which placement reserves.
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: GroomerDepot.gltf
+      Kind: Building
+      Size: [10, 5, 8]
+      Footprint: [-5, -4, 5, 4]
+      CloseUps:
+        - [-5.6, 1.7, 5.2, -3.6, 1.4, 1.5, 48]
+        - [1.6, 1.7, 6.4, 0.2, 1.5, 2.9, 50]
+        - [8, 5.5, 9, 0, 1.6, 0, 38]
+      Reference: docs/content/reference/ski-hut-engelberg-1961.jpg
+      Notes:
+        Good: >-
+          A machine shed that looks used: rubble piers, boards, roofing iron of several ages, two gates 3 m
+          wide, drums, firewood, shovels, a ladder.
+        Not there yet: >-
+          No lit windows for the night; nothing in the game swaps to snow yet.
+    - Mesh: GroomerDepotOpen.gltf
+      Kind: Building
+      Size: [10, 5, 8]
+      Footprint: [-5, -4, 5, 4]
+      CloseUps:
+        - [-3.4, 1.7, 8.6, -2.2, 1.3, 1.0, 48]
+        - [-6, 2.0, 10.5, 0, 1.9, 0, 42]
+      Reference: docs/content/reference/ski-hut-engelberg-1961.jpg
+      Notes:
+        Good: >-
+          The left gate stands open on a bare shed: concrete floor, boarded walls, a workbench with cans.
+        Not there yet: >-
+          No machine stands in it; the snow rollers and the first groomer are their own rows. The gate does
+          not move, it is a second model.
+    - Mesh: GroomerDepotSnow.gltf
+      Kind: Building
+      Size: [10, 5, 8]
+      Footprint: [-5, -4, 5, 4]
+      CloseUps:
+        - [8, 3.0, 9, 0, 1.7, 0, 40]
+        - [5.3, 1.7, 2.6, 3.4, 1.4, 0.6, 55]
+      Reference: docs/content/reference/ski-hut-engelberg-1961.jpg
+      Notes:
+        Good: >-
+          Iron sheds snow: the ridge is bare and what slid off lies along both sides; the yard before the
+          gates is cleared.
+        Not there yet: >-
+          One fixed depth of snow.
