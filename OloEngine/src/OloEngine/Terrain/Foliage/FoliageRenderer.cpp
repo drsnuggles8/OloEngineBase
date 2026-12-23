@@ -2302,6 +2302,7 @@ namespace OloEngine
         renderData.LeafTransmissionPower = finiteOr(layer.TransmissionPower, 4.0f, 1.0f, 64.0f);
         renderData.LeafTransmissionWrap = finiteOr(layer.TransmissionWrap, 0.5f, 0.0f, 1.0f);
         renderData.LeafTransmissionAmbient = finiteOr(layer.TransmissionAmbient, 0.35f, 0.0f, 4.0f);
+        renderData.SnowBySlope = !layer.FollowsForest;
 
         // Octahedral impostor LOD (issue #433): store the per-layer params and
         // bake/re-bake the atlas from the layer mesh if needed.
@@ -5427,6 +5428,7 @@ namespace OloEngine
                 info.LeafTransmissionPower = layer.LeafTransmissionPower;
                 info.LeafTransmissionWrap = layer.LeafTransmissionWrap;
                 info.LeafTransmissionAmbient = layer.LeafTransmissionAmbient;
+                info.SnowBySlope = layer.SnowBySlope;
 
                 // Octahedral impostor (issue #433) — only when the atlas baked OK,
                 // and only for the CARD draw: the impostor IS the far-field card,

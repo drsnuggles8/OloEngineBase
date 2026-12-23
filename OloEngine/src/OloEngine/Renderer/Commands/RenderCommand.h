@@ -1273,6 +1273,7 @@ namespace OloEngine
         // renderer's, and a parallel command replay must not be the thing that
         // decides which layer gets slot 0.
         u32 leafProfileSlot = 7u;
+        bool snowBySlope = false;
 
         // Entity ID for picking
         i32 entityID = -1;

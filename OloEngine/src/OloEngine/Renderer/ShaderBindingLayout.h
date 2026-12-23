@@ -810,7 +810,8 @@ namespace OloEngine
 
             // Snow in the trees (issue #2165): the published map's frame, copied
             // from the Snow block, and rgb = the crown's snow colour, a = how much
-            // of the published canopy load shows. a = 0 is the off switch.
+            // of the published canopy load shows. a = 0 is the off switch, a negative
+            // amount marks a layer of stone, where snow settles by slope.
             glm::vec4 SnowMapU{ 0.0f };
             glm::vec4 SnowMapV{ 0.0f };
             glm::vec4 SnowTree{ 0.0f };

@@ -3860,6 +3860,8 @@ namespace OloEngine
                 foliageData.SnowMapU = snow.MapU;
                 foliageData.SnowMapV = snow.MapV;
                 foliageData.SnowTree = snow.TreeSnow;
+                if (cmd->snowBySlope) // the sign says stone; the shader takes the amount without it
+                    foliageData.SnowTree.a = -foliageData.SnowTree.a;
             }
 
             foliageUBO->SetData(&foliageData, ShaderBindingLayout::FoliageUBO::GetSize());

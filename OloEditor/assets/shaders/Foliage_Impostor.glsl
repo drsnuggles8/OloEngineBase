@@ -182,10 +182,11 @@ void main()
     float snowLoad = oloFoliageSnowLoad(v_PivotWorld.xz + u_WindFlags.xz);
     float snowCover = oloFoliageSnowCoverSpread(snowLoad, N, card.NormalLength, V, v_CardWorld - v_PivotWorld);
     vec2 foot = v_PivotWorld.xz + u_WindFlags.xz;
-    snowCover = oloImpostorCrownSnow(snowCover, oloFoliageSnowLump(v_CardWorld - v_PivotWorld, foot),
+    if (!oloFoliageSnowOnStone())
+        snowCover = oloImpostorCrownSnow(snowCover, oloFoliageSnowLump(v_CardWorld - v_PivotWorld, foot),
                                      oloFoliageSnowNoise(vec3(foot.x, 3.7, foot.y) * 0.9));
     oloFoliageSnowApply(snowCover, snowLoad, card.Albedo, N, roughness, leafThickness);
-    if (u_WindWeights.w <= 0.5)
+    if (u_WindWeights.w <= 0.5 && !oloFoliageSnowOnStone())
         card.Albedo *= oloImpostorCrownShade();
 
     float viewDepth = (u_View * vec4(v_CardWorld, 1.0)).z;

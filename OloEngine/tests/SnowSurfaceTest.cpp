@@ -330,6 +330,30 @@ TEST(SnowSurfaceShader, TheFarForestMatchesTheMeanTree)
     }
 }
 
+// Snow on stone lies by slope: the first dusting on ledges only, a deep winter on all but
+// the walls, and always more on the flatter side.
+TEST(SnowSurfaceShader, StoneHoldsSnowOnItsLedgesAndNotOnItsWalls)
+{
+    const auto source = ShaderSource("FoliageSnow.glsl");
+    ASSERT_NE(source.find("float hold = mix(1.02, 0.62, load);"), std::string::npos);
+    ASSERT_NE(source.find("smoothstep(hold - 0.09, hold + 0.09, up + 0.16 * (drift - 0.5))"), std::string::npos);
+    const auto cover = [](f32 load, f32 degrees, f32 drift = 0.5f)
+    {
+        const f32 hold = std::lerp(1.02f, 0.62f, load);
+        return glm::smoothstep(0.0f, 0.10f, load) *
+               glm::smoothstep(hold - 0.09f, hold + 0.09f, std::cos(glm::radians(degrees)) + 0.16f * (drift - 0.5f));
+    };
+    EXPECT_FLOAT_EQ(cover(0.0f, 0.0f), 0.0f);
+    EXPECT_FLOAT_EQ(cover(0.25f, 35.0f), 0.0f);
+    EXPECT_GT(cover(0.25f, 5.0f), 0.5f);
+    EXPECT_GT(cover(1.0f, 40.0f), 0.95f);
+    for (const f32 drift : { 0.0f, 0.5f, 1.0f })
+        EXPECT_FLOAT_EQ(cover(1.0f, 65.0f, drift), 0.0f);
+    for (const f32 load : { 0.2f, 0.5f, 1.0f })
+        for (f32 degrees = 5.0f; degrees <= 90.0f; degrees += 5.0f)
+            EXPECT_LE(cover(load, degrees), cover(load, degrees - 5.0f)) << load << ' ' << degrees;
+}
+
 TEST(SnowSurfaceSettings, TheSceneKeepsEveryFieldAndRefusesBadNumbers)
 {
     auto scene = Scene::Create();

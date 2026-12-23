@@ -2246,6 +2246,9 @@ namespace OloEngine
             f32 TransmissionWrap = 0.5f;
             f32 TransmissionAmbient = 0.35f;
 
+            // Stone, not a plant: snow settles on it by slope (FoliageSnow.glsl).
+            bool SnowBySlope = false;
+
             [[nodiscard]] bool IsLeaf() const noexcept
             {
                 return TransmissionStrength > 0.0f;

@@ -16877,6 +16877,7 @@ namespace OloEngine
                         leaf.TransmissionPower = layer.LeafTransmissionPower;
                         leaf.TransmissionWrap = layer.LeafTransmissionWrap;
                         leaf.TransmissionAmbient = layer.LeafTransmissionAmbient;
+                        leaf.SnowBySlope = layer.SnowBySlope;
 
                         Renderer3D::DrawFoliageLayer(
                             layer.VertexArrayID, layer.BaseIndex, layer.IndexCount, layer.InstanceCount,
