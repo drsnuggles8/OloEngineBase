@@ -43,8 +43,8 @@ namespace OloEngine
     // it: an index in the reserved range names the image the driver's last copy
     // read, and an index past the end is undefined behaviour. The five map
     // lanes always hold an index, the null texture's where the material has no
-    // map. The thickness lane says "no map" with its own invalid value, so it
-    // counts only when the material uses it.
+    // map. The thickness lane starts out invalid and is sampled only when the
+    // material uses it, so it counts only then.
     [[nodiscard]] inline bool MaterialHeapLanesAreReadable(const std::span<const u8> block, const ShaderHeapSlotRange& textures)
     {
         using Block = ShaderBindingLayout::PBRMaterialUBO;

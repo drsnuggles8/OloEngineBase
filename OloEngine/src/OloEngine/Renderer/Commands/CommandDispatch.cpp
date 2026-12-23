@@ -856,15 +856,14 @@ namespace OloEngine
         //
         // AND IT IS ITSELF CHECKED, because HeapOffset::Invalid is 0xFFFFFFFF and
         // writing THAT into a lane is the exact out-of-bounds index this null
-        // exists to prevent. Index 0 is no better: it is inside the heap
-        // buffer, at the start of the implementation's reserved range, whose
+        // exists to prevent. Index 0 is no better: where the driver reserves a
+        // range it is the start of that range, whose
         // entries name whatever image the driver's own copy or clear last
         // touched (#1511 and #2108, where a shader reading lane 0 faulted on a
         // freed scene target). No value here is safe to sample without a null,
         // so the lanes stay Invalid and the Vulkan backend refuses the draw
-        // (MaterialHeapLanesAreReadable). Unreachable in practice — a device
-        // that cannot resolve a null cannot create the shader module either,
-        // and fails loudly at vkCreateShaderModule.
+        // (MaterialHeapLanesAreReadable). A null image that could not be allocated,
+        // or a full heap, gets here.
         const RHI::HeapOffset resolvedNull = HeapBinding::ResolveShaderHeapNullTexture();
         const u32 nullTexture = resolvedNull.IsValid() ? resolvedNull.Value : RHI::HeapOffset::Invalid;
 

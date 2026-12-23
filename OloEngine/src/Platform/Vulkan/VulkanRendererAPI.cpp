@@ -2987,7 +2987,7 @@ namespace OloEngine
                     {
                         const auto& heap = VulkanResourceHeap::Get();
                         ShaderHeapSlotRange textures{};
-                        if (heap.GetDescriptorStride() != 0) // zero until the heap is first created
+                        if (heap.IsCreated()) // a released heap keeps its layout
                             textures = { .First = heap.GetShaderIndex(0), .End = heap.GetShaderIndex(VulkanResourceHeap::kSlotCapacity) };
                         materialLanesReadable = address != 0 && MaterialHeapLanesAreReadable(ubo->GetCachedData(), textures);
                     }

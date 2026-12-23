@@ -3,7 +3,8 @@
 **Rule:** no index below `VulkanResourceHeap::GetShaderIndex(0)` may reach a shader that indexes the
 descriptor heap. Index 0 starts the range the driver reserves for its own copy, clear and resolve shaders,
 and entry #0 names the image its last copy read. Sampling it returns that image's texels while it lives
-and loses the device once it is freed.
+and loses the device once it is freed. On a device that reserves nothing, index 0 is the engine's slot 0
+and `GetShaderIndex(0)` is 0, so compare with that function and never with a literal.
 
 - **Ask the rendering backend for shader-heap offsets, not the engine descriptor heap.**
   `HeapBinding::ResolveShaderHeap*` go to `VulkanDescriptorHeapBackend` whenever the process renders
