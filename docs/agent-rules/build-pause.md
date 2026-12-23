@@ -85,10 +85,10 @@ why the lock never freezes that step.
 
 In a throwaway repository with two of these builds running, a timing claim had a quiet box after 10 s;
 a second one took over without the builds using any CPU in between; and 3 s after that run was killed,
-with no `fleet.py` running, both builds went on and exited 0. Repeated on 2026-12-23 with the merged
-code: 9.8 s, no CPU in between, and 0.7 s.
+with no `fleet.py` running, both builds went on and exited 0. Repeated on 2026-12-23 with
+the merged code (master 7a0e2cb45): 9.8 s, no CPU in between, and 0.7 s.
 
-2026-12-23, an engine build: `OloServer` Debug on master 7a0e2cb45. `SceneSerializer.cpp` and
+2026-12-23, an engine build: `OloServer` Debug on the same commit. `SceneSerializer.cpp` and
 `ScriptGlue.cpp` were compiled anew and the server linked, once frozen for 1 min while compiling and for
 1 min while linking, and twice without a pause.
 
@@ -98,5 +98,7 @@ code: 9.8 s, no CPU in between, and 0.7 s.
 | link (`lld-link`) | 8 | 0.000 s | 2.2 GB |
 
 All three builds exited 0. Both object files (70 MB each) and `OloServer.exe` (207 MB) were identical in
-all three, apart from the time stamps the compiler and the linker write. Not tried on an engine build: a
-pause of 10 min or more, and the link of `OloEngine-Tests`.
+all three, apart from the time stamps the compiler and the linker write. `OloServer.pdb` was not compared.
+Not tried on an engine build: a pause of 10 min or more, and the link of `OloEngine-Tests`.
+
+Both tables count the frozen processes without `conhost.exe`, which the lock never freezes.
