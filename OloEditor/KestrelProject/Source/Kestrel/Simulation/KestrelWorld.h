@@ -15,7 +15,8 @@
 //   3. the ledger beside it, with the opening book at the clock's start month:
 //      data "opening_capital_minor", or else the authored site's OpeningCapital;
 //   4. the research, lifts and ski school records, empty, and with data "reputation": 1
-//      or "patrol": 1 the resort's reputation or ski patrol, which are off otherwise.
+//      or "patrol": 1 the resort's reputation or ski patrol, which are off otherwise
+//      (OpenResort switches both on for a player's new game).
 //
 // The authored site's ground is read by the module's StartWorld, which the
 // runtime start calls right after.
@@ -39,6 +40,11 @@ namespace Kestrel::World
 
     // Throws std::invalid_argument for a malformed data value.
     void NewWorld(OloEngine::Scene& scene, const OloEngine::GameNewWorldParams& params);
+
+    // What a player's new game has beyond NewWorld (owner, 2026-12-23): reputation (#1860) and a
+    // ski patrol with the automatic crew (#1857). The launcher calls it once on the started
+    // world, before its clock moves. The labs on the same scene, and saves, stay as they are.
+    void OpenResort(OloEngine::Scene& scene);
 
     // Registers NewWorld and the replay hooks.
     void Register(OloEngine::GameModuleRegistry& registry);

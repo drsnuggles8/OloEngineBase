@@ -33,6 +33,7 @@
 #include "OloEngine/Scene/SceneTransition.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Simulation/FirstDescent.h"
+#include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
@@ -134,6 +135,12 @@ namespace Kestrel
         }
 
         m_Start = Clock::now();
+    }
+
+    void PlaytestShell::WorldStarted(Scene& world, Choice opened)
+    {
+        if (opened == Choice::NewSandbox)
+            World::OpenResort(world);
     }
 
     void PlaytestShell::OnFrame(const Scene& scene)
@@ -823,6 +830,8 @@ namespace Kestrel
             bool Smoke = false;
             bool SmokeDescent = false;
             bool StartDescent = false;
+            // What the scene that is opening was chosen as.
+            PlaytestShell::Choice Opened = PlaytestShell::Choice::None;
             bool LoadFailed = false;
             u32 DescentFrames = 0;
             bool Benchmark = false;
@@ -916,6 +925,7 @@ namespace Kestrel
             if (!s_Session)
                 return;
             s_Session->Opening = false;
+            const auto opened = std::exchange(s_Session->Opened, PlaytestShell::Choice::None);
             if (!started)
             {
                 // Only a scene the launcher asked for is reported refused.
@@ -946,6 +956,8 @@ namespace Kestrel
             s_Session->OnStress = IsScene(scene, Stress::ScenePath);
             s_Session->OnShell = IsScene(scene, PlaytestShell::ShellScene);
             s_Session->OnSandbox = IsScene(scene, PlaytestShell::SandboxScene);
+            if (s_Session->OnSandbox)
+                PlaytestShell::WorldStarted(*started, opened);
             if (s_Session->OnShell)
                 s_Session->Shell.RefreshSaves();
             else
@@ -1053,7 +1065,10 @@ namespace Kestrel
                 }
             }
             if (choice == Choice::NewSandbox || choice == Choice::FirstDescent || choice == Choice::Continue)
+            {
                 session.OpeningSave = choice == Choice::Continue;
+                session.Opened = choice;
+            }
             if (choice == Choice::Continue)
                 session.Resort.Continue(session.Shell.SaveSlot());
             else if (choice == Choice::NewSandbox || choice == Choice::FirstDescent)

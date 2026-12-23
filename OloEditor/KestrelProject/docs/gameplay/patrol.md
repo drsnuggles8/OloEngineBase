@@ -10,10 +10,11 @@ avalanche rules' field work. It draws no random numbers.
 
 ## Switching it on
 
-**A world has a patrol when it has a `KestrelPatrolComponent`.** Four ways to give it one, the first two the same as for
-the [reputation](reputation.md#switching-it-on):
+**A player's new game has one, with the automatic crew** (owner, 2026-12-23): **New sandbox** in the launcher switches it on together with the
+[reputation](reputation.md#switching-it-on) (`World::OpenResort`). A loaded save keeps what its game had. **A world has a patrol when it has a
+`KestrelPatrolComponent`.** The other ways to give it one:
 
-- start a new world with the parameter `"patrol": 1` (`World::NewWorld`), which is how the launcher's CP4 game can do it;
+- start a new world with the parameter `"patrol": 1` (`World::NewWorld`);
 - author the component in a scene (`KestrelPatrolComponent: {}` on the construction site's entity, all fields at their defaults);
 - send `Kestrel.SetPatrol`, which creates it;
 - `"patrol": 1` in a [guest or business lab](#lab)'s configuration.

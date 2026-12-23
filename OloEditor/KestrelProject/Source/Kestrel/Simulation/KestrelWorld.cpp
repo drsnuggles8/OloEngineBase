@@ -467,6 +467,12 @@ namespace Kestrel::World
         // after this in Scene::OnRuntimeStart), once the scene's terrain is ready.
     }
 
+    void OpenResort(Scene& scene)
+    {
+        (void)Reputation::Ensure(scene);
+        (void)Patrol::Ensure(scene);
+    }
+
     void Register(GameModuleRegistry& registry)
     {
         registry.SetNewWorld(&NewWorld);

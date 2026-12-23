@@ -36,6 +36,7 @@
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Probe/KestrelProbeSystem.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
+#include "Kestrel/Playtest/PlaytestShell.h"
 #include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
@@ -1905,6 +1906,42 @@ namespace Kestrel::Tests
         EXPECT_EQ(StateDigest::Compute(*played), StateDigest::Compute(*prepared));
         played->OnRuntimeStop();
         prepared->OnRuntimeStop();
+    }
+
+    // What the launcher opens on the one start scene (owner, 2026-12-23): a new sandbox has a
+    // reputation and a ski patrol, which hires, pays and counts; the First Descent lab has
+    // neither. A save keeps what its game had, also one from a game without them.
+    TEST(KestrelWorld, ANewGameHasReputationAndPatrolAndALabAndASaveStayAsTheyWere)
+    {
+        using Choice = PlaytestShell::Choice;
+        for (const auto [opened, both] : { std::pair{ Choice::NewSandbox, true }, std::pair{ Choice::FirstDescent, false } })
+        {
+            SCOPED_TRACE(both ? "new sandbox" : "First Descent");
+            auto scene = Scene::Create();
+            ASSERT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets" / PlaytestShell::SandboxScene));
+            scene->SetRenderingEnabled(false);
+            scene->PinGameContent();
+            scene->OnRuntimeStart();
+            PlaytestShell::WorldStarted(*scene, opened);
+            EXPECT_EQ(Clock::Now(*scene), 0u);
+            EXPECT_EQ(Reputation::Find(*scene) != nullptr, both);
+            ASSERT_EQ(Patrol::Find(std::as_const(*scene)) != nullptr, both);
+            if (both)
+                EXPECT_TRUE(Patrol::Find(std::as_const(*scene))->AutomaticCrew);
+            scene->OnUpdateRuntime(Timestep{ kFixedStep });
+            EXPECT_EQ(scene->GetGameState().Views.GetRowCount(Reputation::kView), both ? 1u : 0u) << "the rating is on screen, or it is not";
+
+            const auto save = SaveGameSerializer::CaptureSceneState(*scene);
+            ASSERT_FALSE(save.empty());
+            auto loaded = Scene::Create();
+            loaded->SetRenderingEnabled(false);
+            ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*loaded, save));
+            PlaytestShell::WorldStarted(*loaded, Choice::Continue);
+            EXPECT_EQ(Reputation::Find(*loaded) != nullptr, both);
+            EXPECT_EQ(Patrol::Find(std::as_const(*loaded)) != nullptr, both);
+            EXPECT_EQ(StateDigest::Compute(*loaded), StateDigest::Compute(*scene));
+            scene->OnRuntimeStop();
+        }
     }
 
     // ── Save and resume through the save file (#1755) ─────────────────────────
