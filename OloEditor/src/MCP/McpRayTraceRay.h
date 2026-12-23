@@ -90,6 +90,7 @@ namespace OloEngine::MCP::RayTraceRay
         glm::vec2 UV{ 0.0f };
         glm::vec3 WorldNormal{ 0.0f };
         f32 WindingSign = 1.0f;
+        glm::vec3 InstanceOrigin{ 0.0f };
     };
 
     enum class Status : u8
@@ -352,6 +353,7 @@ namespace OloEngine::MCP::RayTraceRay
             // vertex order gets misread.
             entry["barycentrics"] =
                 Json::array({ 1.0f - hit.Barycentrics.x - hit.Barycentrics.y, hit.Barycentrics.x, hit.Barycentrics.y });
+            entry["instanceOrigin"] = Vec3Json(hit.InstanceOrigin);
             entry["instanceSlot"] = hit.InstanceSlot;
             entry["primitiveIndex"] = hit.PrimitiveIndex;
             entry["materialSlot"] = hit.MaterialSlot;
@@ -420,7 +422,8 @@ namespace OloEngine::MCP::RayTraceRay
                                             .Prop("distance", Schema::Number().Desc("t along the ray."))
                                             .Prop("position", Schema::Array(Schema::Number()).Desc("origin + direction * distance, computed CPU-side from the ray as traced."))
                                             .Prop("barycentrics", Schema::Array(Schema::Number()).Desc("All three: [b0, b1, b2]."))
-                                            .Prop("instanceSlot", Schema::Int().Min(0).Desc("The GPU Scene instance slot (== instanceCustomIndex). Cross-check it against olo_rt_scene_stats and the scene."))
+                                            .Prop("instanceSlot", Schema::Int().Min(0).Desc("The GPU Scene instance slot (== instanceCustomIndex) on the frame that was traced. A later frame may have retired or reused it: identify the object by instanceOrigin."))
+                                            .Prop("instanceOrigin", Schema::Array(Schema::Number()).Desc("World-space translation of the instance that was hit, on the frame that was traced. Compare it with entity world positions to name the object."))
                                             .Prop("primitiveIndex", Schema::Int().Min(0))
                                             .Prop("materialSlot", Schema::Int().Min(0))
                                             .Prop("geometrySlot", Schema::Int().Min(0))

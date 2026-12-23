@@ -6298,6 +6298,7 @@ namespace OloEngine
         FrameCorePasses.RayTracingScene->SetGroomSurfaceCache(&Renderer3D::GetGroomSurfaceCache());
         FrameCorePasses.RayTracingScene->SetDeformedSurfaceCache(&Renderer3D::GetDeformedSurfaceCache());
         FrameCorePasses.RayTracingScene->SetRayTracingProbe(&Renderer3D::GetRayTracingProbe());
+        FrameCorePasses.RayTracingScene->SetRayTracingDemand(&Renderer3D::GetRayTracingDemand());
 
         FrameCorePasses.Scene = Ref<SceneRenderPass>::Create();
         FrameCorePasses.Scene->SetName("ScenePass");

@@ -616,6 +616,7 @@ add_executable(OloEngine-Tests
 		# bar as every other Vulkan tenant.
 		Rendering/RayTracing/DeformedSurfaceCacheTest.cpp
 		Rendering/RayTracing/RayHitNormalTransformTest.cpp
+		Rendering/RayTracing/RayTracingDemandTest.cpp
 		Rendering/RayTracing/RayTracingSceneTest.cpp
 		# The device-free half of RayTracingProbe (#607): SubmitBatch's gate on
 		# what ever reaches the GPU. Dispatch/Poll need a Vulkan device and are
@@ -867,6 +868,8 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/ShadowAtlasVisualEvidenceTest.cpp
 		Rendering/PropertyTests/GroomPreviewVisualEvidenceTest.cpp
 		Rendering/PropertyTests/GroomStrandVisualEvidenceTest.cpp
+		Rendering/PropertyTests/GroomWorldReleaseTest.cpp
+		Rendering/PropertyTests/MaterialHeapLanesTest.cpp
 		Rendering/PropertyTests/GroomSoftIntersectionPropertyTests.cpp
 		Rendering/PropertyTests/GroomSoftIntersectionPerfTest.cpp
 		Rendering/PropertyTests/GroomSoftIntersectionShaderTest.cpp
@@ -2336,7 +2339,7 @@ set(OLO_MESH_CACHE_TESTS
 # decodes its cooked coats -- the Samoyed's pair is ~170 MB -- so under the sanitizers
 # one case is a large fraction of a shared suite entry's budget. Per case, it is not.
 set(OLO_HEAVY_TESTS
-	"*VisualEvidence*:*Evidence*:*VisualTest*:*GpuContract*:*GPUContract*:*Benchmark*:*PerfProbe*:*Perf.*:PathTracer*:ReSTIRDIOracle.*:ReSTIRGIOracle.*:DDGIReferenceParity*:DriftSailingTest.*:SailTest.*:CPUFluidSolver.*:FluidCouplingTest.*:GaussianSplat*:VulkanPassSuite.*:VulkanParallelRecordingDevice.*:AssetSceneLoad.*:RuntimeAssetPackTest.*:ProceduralSkyBake*:StarNestSkyBake*:ModelLoadDeterminism.*:VirtualGeometry*:OceanFFT*:LightmapBleedRoom.*:LightmapInstancedBleedRoom.*:AutoMeshLODScene.*:DeferredOccludedInstanceFieldScene.*:ModelComponentGPUSceneScene.*:GPUSceneRasterMigrationScene.*:SubmeshMaterialPathParity.*:ShaderDebugDraw*:TerrainGPUPick*:TerrainGPUQuadtree*:TwoSidedShadowCast.*:McpHeadlessAttachTest.*:SceneRenders3D.*:WorldTransformPropagation*:RenderPathDrift.*:BindlessShaderPipeline.*:GPUScene.*:GPUSceneAntiDuplicationRatchet.*:DebugLevers.*:FunctionalTestFixtureCoverage.*:FlockingViaSceneTickTest.*:ShaderUBOSizeConsistency.*:ShaderReflectionBinding.*:ShaderCrossConsistency.*:GroomCoverageComparison.*:GroomCoverageStability.*:GroomFibreEnergyTest.*:GroomCoatShadowComparison.*:GroomCoatShadowReference.*:GroomLodShellTier.*:GroomLodComparisonHumanScalp.*:GroomLodComparisonLongCoat.*:GroomLodComparisonShortCoat.*:AllRowsAllArms/CrossPathLightingMatrix.*:BsdfSamplingDistribution*:BsdfMutationDetectionTest.*:BsdfIdentityOracleTest.*:*ShippedGroomBinding*:EnginePipelineColdSession*")
+	"*VisualEvidence*:*Evidence*:*VisualTest*:*GpuContract*:*GPUContract*:*Benchmark*:*PerfProbe*:*Perf.*:PathTracer*:ReSTIRDIOracle.*:ReSTIRGIOracle.*:DDGIReferenceParity*:DriftSailingTest.*:SailTest.*:CPUFluidSolver.*:FluidCouplingTest.*:GaussianSplat*:VulkanPassSuite.*:VulkanParallelRecordingDevice.*:AssetSceneLoad.*:RuntimeAssetPackTest.*:ProceduralSkyBake*:StarNestSkyBake*:ModelLoadDeterminism.*:VirtualGeometry*:OceanFFT*:LightmapBleedRoom.*:LightmapInstancedBleedRoom.*:AutoMeshLODScene.*:DeferredOccludedInstanceFieldScene.*:ModelComponentGPUSceneScene.*:GPUSceneRasterMigrationScene.*:SubmeshMaterialPathParity.*:ShaderDebugDraw*:TerrainGPUPick*:TerrainGPUQuadtree*:TwoSidedShadowCast.*:McpHeadlessAttachTest.*:SceneRenders3D.*:WorldTransformPropagation*:RenderPathDrift.*:BindlessShaderPipeline.*:GPUScene.*:GPUSceneAntiDuplicationRatchet.*:DebugLevers.*:FunctionalTestFixtureCoverage.*:FlockingViaSceneTickTest.*:ShaderUBOSizeConsistency.*:ShaderReflectionBinding.*:ShaderCrossConsistency.*:GroomCoverageComparison.*:GroomCoverageStability.*:GroomFibreEnergyTest.*:GroomCoatShadowComparison.*:GroomCoatShadowReference.*:GroomLodShellTier.*:GroomLodComparisonHumanScalp.*:GroomLodComparisonLongCoat.*:GroomLodComparisonShortCoat.*:AllRowsAllArms/CrossPathLightingMatrix.*:BsdfSamplingDistribution*:BsdfMutationDetectionTest.*:BsdfIdentityOracleTest.*:*ShippedGroomBinding*:EnginePipelineColdSession*:GroomWorldReleaseTest.*")
 
 # --olo-* flags for every ctest-launched test process (a CMake list, so
 # `-DOLO_TESTS_CTEST_ARGS=--olo-gl-backend=none` is one flag and
@@ -2432,11 +2435,13 @@ if(OLO_WITH_VULKAN)
 	# 9) and pushed the job into GitHub's 6-hour limit with cases unrun. They stay in
 	# the Vulkan process here, on hardware, in every local ctest. The single-view
 	# foliage stress case needs 4,320 frames and reached the 150-minute software
-	# scene limit after seven of its nine arms on master run 45755461165. See
+	# scene limit after seven of its nine arms on master run 45755461165. The world
+	# release suites (#2108, #2130) draw a 400,000-strand coat, and one of their
+	# cases needs a ray-tracing device. See
 	# docs/agent-rules/vulkan-software-driver-ci.md for the scene budget.
 	add_test(NAME OloEngine-Tests_VulkanSceneHeavy
 		COMMAND OloEngine-Tests --olo-rhi=vulkan
-			"--gtest_filter=AllPaths/TerrainShadowFromChunks.*:AllPaths/TerrainShadowUntessellated.*:AllPaths/MountainTerrainEvidence.*:AllPaths/ForestEvidence.*:ForestContract.*:AllPaths/DriftIslandPaths.*:AllIslands/DriftEveryIslandPaths.*:AllCells/RendererMemoryAdmissionEvidence.*:RendererMemoryAdmissionTransitions.*:MultiViewFoliage.SingleViewFoliageRepro"
+			"--gtest_filter=AllPaths/TerrainShadowFromChunks.*:AllPaths/TerrainShadowUntessellated.*:AllPaths/MountainTerrainEvidence.*:AllPaths/ForestEvidence.*:ForestContract.*:AllPaths/DriftIslandPaths.*:AllIslands/DriftEveryIslandPaths.*:AllCells/RendererMemoryAdmissionEvidence.*:RendererMemoryAdmissionTransitions.*:MultiViewFoliage.SingleViewFoliageRepro:GroomWorldReleaseTest.*:TestWorldGpuDrain.*"
 			${_olo_vk_scene_args}
 		WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/OloEditor)
 	set_tests_properties(OloEngine-Tests_VulkanSceneHeavy PROPERTIES PROCESSORS 2 COST 100 TIMEOUT 3600)

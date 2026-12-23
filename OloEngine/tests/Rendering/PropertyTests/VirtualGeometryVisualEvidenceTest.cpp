@@ -866,6 +866,8 @@ namespace OloEngine::Tests
     TEST_F(VirtualGeometryVisualEvidence, VirtualMeshReachesGPUSceneAsARayTracingProxy)
     {
         OLO_ENSURE_GPU_OR_SKIP();
+        // Only rays read a proxy, so something has to trace (#2167).
+        std::optional<Renderer3D::ScopedRayTracingRequest> traced(std::in_place);
 
         Renderer3D::GetRendererSettings().Path = RenderingPath::Deferred;
         Renderer3D::ApplyRendererSettings();
@@ -939,6 +941,18 @@ namespace OloEngine::Tests
         }
         EXPECT_EQ(foundParts, parts.Count);
         EXPECT_EQ(diagnostics.ProxyParts, parts.Count);
+
+        // And without a consumer the parts are neither staged nor reported as
+        // missing: no proxy is the right answer then, not a fault.
+        traced.reset();
+        const u32 unsupported = Renderer3D::GetGPUSceneStats().m_UnsupportedTotal;
+        RunEditorFrames(camera, 1);
+        if (!Renderer3D::GetRayTracingDemand().Any())
+        {
+            EXPECT_EQ(registry.GetSubmissionDiagnostics().ProxyParts, 0u);
+            EXPECT_EQ(registry.GetSubmissionDiagnostics().ProxylessParts, 0u);
+            EXPECT_EQ(Renderer3D::GetGPUSceneStats().m_UnsupportedTotal, unsupported);
+        }
     }
 
     // A part the virtual RASTER path refuses must not be traced either (#1144).
@@ -952,6 +966,7 @@ namespace OloEngine::Tests
     TEST_F(VirtualGeometryVisualEvidence, ABlendPartTheRasterPathRefusesIsNotTracedEither)
     {
         OLO_ENSURE_GPU_OR_SKIP();
+        const Renderer3D::ScopedRayTracingRequest traced; // only rays read a proxy (#2167)
 
         Renderer3D::GetRendererSettings().Path = RenderingPath::Deferred;
         Renderer3D::ApplyRendererSettings();

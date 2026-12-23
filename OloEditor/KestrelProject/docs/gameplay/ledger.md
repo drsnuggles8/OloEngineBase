@@ -134,6 +134,8 @@ before the first book opens ([EXP-07](../OPEN_QUESTIONS.md)).
 | `NetProfit` | all revenue and income less all expense |
 | `CashIn`, `CashOut`, `NetCashFlow` | movements of `Cash` |
 | `Capex`, `LoanDrawn`, `LoanRepaid`, `OwnerContributions` | why cash and profit differ |
+| `Lines` | `Revenue` and `OperatingExpenses` by line (`OperatingLines`): passes, food, other income; wages, lifts (energy and maintenance), snow (snowmaking and grooming), other costs. An account added to the chart falls into one of the two "other" lines |
+| `NetBorrowing`, `BuildingCash`, `Disposals` | loans drawn less repaid; cash paid for building less refunds and proceeds (negative when spent); gains less losses on disposal. `NetCashFlow` = `OperatingProfit` - `Interest` + `BuildingCash` + `NetBorrowing` + `OwnerContributions` |
 
 `GetBalanceSheet(book)` gives the position now; `TotalAssets` always equals `TotalLiabilities + TotalEquity`.
 
@@ -144,7 +146,7 @@ C# and UI read five state views, published when the books change, plus a sixth t
 | `Kestrel.LedgerBalances` | book and account | `ResortId`, `OwnerId`, `Account`, `Balance` (natural sign) |
 | `Kestrel.LedgerMonths` | book, month and account with activity, in the 24 calendar months ending with the book's latest month with a posting | `ResortId`, `OwnerId`, `Year`, `Month`, `Account`, `Debits`, `Credits` |
 | `Kestrel.LedgerYears` | book, financial year and account with activity | `ResortId`, `OwnerId`, `Year`, `Account`, `Debits`, `Credits`, `Clamped` (1 when a total reached the end of the `i64` range) |
-| `Kestrel.LedgerPeriods` | book and period with activity (`PeriodKind` `0` for the 24-month window, `1` for financial years) | `ResortId`, `OwnerId`, `PeriodKind`, `Year`, `Month` (`1`–`12` for months, `0` for years), `FinancialYearStartMonth`, `PostingCount`, `Revenue`, `OtherIncome`, `OperatingExpenses`, `Interest`, `Depreciation`, `LossOnDisposal`, `OperatingProfit`, `NetProfit`, `CashIn`, `CashOut`, `NetCashFlow`, `Capex`, `LoanDrawn`, `LoanRepaid`, `OwnerContributions`, `Clamped` |
+| `Kestrel.LedgerPeriods` | book and period with activity (`PeriodKind` `0` for the 24-month window, `1` for financial years) | `ResortId`, `OwnerId`, `PeriodKind`, `Year`, `Month` (`1`–`12` for months, `0` for years), `FinancialYearStartMonth`, `PostingCount`, `Revenue`, `OtherIncome`, `OperatingExpenses`, `Interest`, `Depreciation`, `LossOnDisposal`, `OperatingProfit`, `NetProfit`, `CashIn`, `CashOut`, `NetCashFlow`, `Capex`, `LoanDrawn`, `LoanRepaid`, `OwnerContributions`, `Passes`, `Food`, `OtherRevenue`, `Wages`, `LiftCosts`, `SnowCosts`, `OtherCosts`, `Disposals`, `NetBorrowing`, `BuildingCash`, `Clamped` |
 | `Kestrel.LedgerAccounts` | account in chart order (`0` to `Account::Count - 1`) | `Account`, `Class` (`AccountClass`), `DebitNormal` (`0`/`1`), `Operating` (`0`/`1`) |
 | `Kestrel.LedgerPublish` | publish (one row) | `Serial`: unique to each complete publish of the views above; empty while they are not one consistent publish. A reader takes the serial before and after reading and uses the rows only when both are the same non-zero value (`KestrelLedgerBalances.Complete`, `KestrelLedgerPeriods.Complete`); the HUD shows funds as unavailable otherwise |
 

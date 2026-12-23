@@ -230,8 +230,8 @@ Pinned by `ReferenceSceneBuilderMaps.AnInstanceTintMultipliesTheBaseColourOfItsO
 **Draw or walk lights through the live light list, never over the slot range.** A record table's
 `m_Slots` only grows. A killed slot waits `RetirementFrameCount` frames before it can be reused, and
 a scene switch kills every light in the same frame its successor's lights are acquired, so the new
-lights append past the old ones. Nothing truncates the table, and `ResetGPUScene` runs only on a mesh
-reload. So `GetLightSlotCount()` is the most lights any earlier scene in the process held, plus
+lights append past the old ones. Nothing truncates the table: `ResetGPUScene`, which a mesh reload and a
+scene reset run, kills the lights and keeps their slots. So `GetLightSlotCount()` is the most lights any earlier scene in the process held, plus
 whatever churn it saw.
 
 ReSTIR DI's candidate draw, ReSTIR GI's bounce-vertex NEE and ReSTIR PT's NEE picked a light uniformly

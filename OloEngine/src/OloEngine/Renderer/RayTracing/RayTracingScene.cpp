@@ -130,6 +130,31 @@ namespace OloEngine::RayTracing
             m_Backend->Shutdown();
             m_Backend.reset();
         }
+        m_Capabilities = Capabilities{};
+        ForgetWorld();
+    }
+
+    void RayTracingScene::ReleaseWorld()
+    {
+        if (IsAvailable())
+        {
+            m_Backend->RetireWorld();
+        }
+        ForgetWorld();
+    }
+
+    void RayTracingScene::SkipFrame()
+    {
+        // Every Update sets the origin and only ForgetWorld clears it, so this
+        // also covers an Update whose builds all failed.
+        if (m_HasRenderOrigin)
+        {
+            ReleaseWorld();
+        }
+    }
+
+    void RayTracingScene::ForgetWorld()
+    {
         m_Blas.clear();
         m_Instances.Reset();
         m_PendingBuilds.Reset();
@@ -137,9 +162,10 @@ namespace OloEngine::RayTracing
         m_PendingRetires.Reset();
         m_Stats = SceneStats{};
         m_PreviousInstanceCount = 0;
-        m_EverBuiltTlas = false;
+        m_TlasCurrent = false;
+        m_TlasFailureReported = false;
+        m_CompleteFrames = VegetationPolicy::RecoveryFrames;
         m_HasRenderOrigin = false;
-        m_Capabilities = Capabilities{};
         m_VegetationProducerReady = true;
         m_VegetationCastersReady = true;
         m_VegetationBuildsReady = true;
@@ -599,6 +625,7 @@ namespace OloEngine::RayTracing
                 const bool streamUntrusted = skinned && std::ranges::find(untrustedDeformedOutputs, entry.Record->VertexAddress) !=
                                                             untrustedDeformedOutputs.end();
                 const bool buildableThisFrame = (!vegetation || vegetationOutputTrusted) && !streamUntrusted;
+                state.Budgeted = vegetation || (flags & GPUSceneGeometryFlagGroom) != 0u;
                 if (reason.has_value() && streamUntrusted)
                     ++m_Stats.Frame.DeformedBuildsDeferred;
                 if (reason.has_value() && buildableThisFrame)
@@ -732,31 +759,68 @@ namespace OloEngine::RayTracing
 
         // Belt to the retire loop's braces: a build that failed above would
         // otherwise leave an instance in the TLAS pointing at no structure.
-        m_Instances.RemoveAll([this](const InstanceRecord& record)
-                              { return !m_Backend->IsBlasResident(record.Geometry); });
+        // One of them missing also makes the scene partial, unless its class may
+        // be left out for its budget and answers for that itself.
+        u32 missing = 0u;
+        m_Instances.RemoveAll([this, &missing](const InstanceRecord& record)
+                              {
+                                  if (m_Backend->IsBlasResident(record.Geometry))
+                                      return false;
+                                  missing += m_Blas.at(record.Geometry).Budgeted ? 0u : 1u;
+                                  return true; });
 
         const u32 instanceCount = static_cast<u32>(m_Instances.Num());
         const TlasBuildReason requested = DecideTlasBuild(m_PreviousInstanceCount, instanceCount, topologyChanged,
-                                                          renderOriginRebased, m_EverBuiltTlas);
-        TlasBuildReason used = requested;
+                                                          renderOriginRebased, m_TlasCurrent);
+        TlasBuildResult result{ .Reason = requested };
         {
             OLO_PERF_SCOPE_AUTO("RayTracing::RecordTlas");
-            used = m_Backend->RecordTlasBuild({ m_Instances.GetData(), static_cast<sizet>(m_Instances.Num()) }, requested);
+            result = m_Backend->RecordTlasBuild({ m_Instances.GetData(), static_cast<sizet>(m_Instances.Num()) }, requested);
         }
-        if (used == TlasBuildReason::Update)
+        // Published only when recorded (#2130). A TLAS kept from an earlier
+        // frame names whatever was resident then, and this Update may have
+        // retired some of it: tracing it reads freed acceleration structures.
+        m_TlasCurrent = result.Recorded;
+        // A partial scene is not traced (#2167): the effects keep their raster
+        // fallback, which shows everything, and every Update asks for the missing
+        // builds again. Not only on a consumer's first frame, because nothing here
+        // knows which Update a consumer traces first: the path tracer starts one
+        // frame after the TLAS exists.
+        const bool wasComplete = IsComplete();
+        if (!VegetationPolicy::Recovered(missing == 0u, m_CompleteFrames) && wasComplete)
         {
-            ++m_Stats.Frame.TlasUpdates;
+            OLO_CORE_WARN("[RayTracing] {} instances have no BLAS, so the TLAS would trace a partial scene; ray-traced "
+                          "effects are withheld until every one is built",
+                          missing);
+        }
+        const u32 tracedInstances = result.Recorded ? instanceCount : 0u;
+        if (!result.Recorded)
+        {
+            // Once per run of failures: under lasting memory pressure this is
+            // every frame.
+            if (!m_TlasFailureReported)
+            {
+                OLO_CORE_WARN("[RayTracing] a TLAS build could not be recorded; ray-traced effects are withheld until one is");
+                m_TlasFailureReported = true;
+            }
         }
         else
         {
-            ++m_Stats.Frame.TlasBuilds;
+            m_TlasFailureReported = false;
+            if (result.Reason == TlasBuildReason::Update)
+            {
+                ++m_Stats.Frame.TlasUpdates;
+            }
+            else
+            {
+                ++m_Stats.Frame.TlasBuilds;
+            }
+            m_Stats.LastTlasReason = result.Reason;
         }
-        m_Stats.LastTlasReason = used;
-        m_Stats.Frame.InstancesTraced = instanceCount;
-        m_PreviousInstanceCount = instanceCount;
-        m_EverBuiltTlas = true;
+        m_Stats.Frame.InstancesTraced = tracedInstances;
+        m_PreviousInstanceCount = tracedInstances;
 
-        resident.TlasInstances = instanceCount;
+        resident.TlasInstances = tracedInstances;
         m_Stats.Resident = resident;
         m_Backend->PublishStats(m_Stats);
     }
@@ -777,9 +841,14 @@ namespace OloEngine::RayTracing
         }
     }
 
+    u64 RayTracingScene::CurrentTlasAddress() const
+    {
+        return IsAvailable() && m_TlasCurrent ? m_Backend->GetTlasDeviceAddress() : 0u;
+    }
+
     u64 RayTracingScene::GetTlasDeviceAddress() const
     {
-        return IsAvailable() && IsVegetationReady() ? m_Backend->GetTlasDeviceAddress() : 0u;
+        return IsComplete() && IsVegetationReady() ? CurrentTlasAddress() : 0u;
     }
 
     u64 RayTracingScene::GetTlasDeviceAddressForTrace() const
@@ -799,17 +868,17 @@ namespace OloEngine::RayTracing
 
     u64 RayTracingScene::GetShadowTlasDeviceAddress() const
     {
-        return IsAvailable() && IsVegetationReadyForShadowRays() ? m_Backend->GetTlasDeviceAddress() : 0u;
+        return IsComplete() && IsVegetationReadyForShadowRays() ? CurrentTlasAddress() : 0u;
     }
 
     bool RayTracingScene::IsTlasWithheld() const
     {
-        return IsAvailable() && !IsVegetationReady() && m_Backend->GetTlasDeviceAddress() != 0u;
+        return CurrentTlasAddress() != 0u && GetTlasDeviceAddress() == 0u;
     }
 
     bool RayTracingScene::IsShadowTlasWithheld() const
     {
-        return IsAvailable() && !IsVegetationReadyForShadowRays() && m_Backend->GetTlasDeviceAddress() != 0u;
+        return CurrentTlasAddress() != 0u && GetShadowTlasDeviceAddress() == 0u;
     }
 
     u64 RayTracingScene::GetShadowTlasDeviceAddressForTrace() const

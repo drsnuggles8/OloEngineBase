@@ -998,6 +998,7 @@ namespace OloEngine
         // those must be released while the context is still alive, which is the
         // whole reason this block exists.
         s_Data.ProbeRT.Shutdown();
+        s_Data.RayTracingDemand = {};
         // Ray tracing before the GPU Scene it keys off, so no acceleration
         // structure outlives the records that named it...
         s_Data.SceneRT.Shutdown();

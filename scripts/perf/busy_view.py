@@ -5,8 +5,15 @@ import math
 
 
 PROBES = ("Full", "NoCrowd", "NoGuestShadows", "AllGuestShadowCascades", "NoForest", "NoLifts",
-          "NoShadows", "HalfResolution", "HoldClock")
+          "NoShadows", "HalfResolution", "HoldClock", "RayRecords")
 SPEED5_FRAMES = 24
+# What a frame prepared for rays, as KestrelStress counts it (#2167).
+RAY_WORK = ("crowdRayRecords", "tlasInstances", "tlasBuilds", "blasBuilds")
+
+
+def probe_poses(probe):
+    """The parked poses a probe is paired at. #2167 needs the strategy view too."""
+    return ("close", "mountain") if probe == "RayRecords" else ("close",)
 
 
 def probe_arm(probe):
@@ -27,11 +34,12 @@ def profile_cells(cell, campaign, pairs, frames):
         return
 
     for probe in PROBES:
-        for trial in range(pairs):
-            for side in ("AB" if trial % 2 == 0 else "BA"):
-                change = "Full" if side == "A" else probe
-                yield cell("close", arm=probe_arm(change), probe=change, frames=frames,
-                           pair=f"close-{probe}-20000", trial=trial, side=side)
+        for pose in probe_poses(probe):
+            for trial in range(pairs):
+                for side in ("AB" if trial % 2 == 0 else "BA"):
+                    change = "Full" if side == "A" else probe
+                    yield cell(pose, arm=probe_arm(change), probe=change, frames=frames,
+                               pair=f"{pose}-{probe}-20000", trial=trial, side=side)
 
 
 def check(ok, reason):
@@ -98,7 +106,17 @@ def attribute(directory, header, result, stats):
                 gpuMinusParentsMs=stats(outside),
                 nestedMs={key: dict(stats(values), samples=len(values)) for key, values in nested.items()},
                 shadows=census, draws=stats([r["draws"] for r in rows]),
+                rayWork=ray_work(rows),
                 probe=request["probe"], frames=len(rows))
+
+
+def ray_work(rows):
+    """Judge each frame by itself: extremes over the run hide one bad frame."""
+    if not all(key in r for r in rows for key in (*RAY_WORK, "crowdBodyParts")):
+        return None  # a capture from before the counters existed
+    return dict(most={key: max(r[key] for r in rows) for key in RAY_WORK},
+                records=all(r["crowdRayRecords"] == r["crowdBodyParts"] > 0 for r in rows),
+                structures=all(r["tlasBuilds"] > 0 and r["tlasInstances"] >= r["crowdRayRecords"] for r in rows))
 
 
 def validate_profiles(plan, pairs):
@@ -110,15 +128,19 @@ def validate_profiles(plan, pairs):
     check(pairs and all(c.get("pair") for c in plan["cells"]), "unpaired probe")
     for cell in plan["cells"]:
         probe = cell["probe"]
+        # The pair's name is what the report prints, so both sides must be it.
+        pose, _, paired = cell["pair"].removesuffix("-20000").partition("-")
         arm = probe if probe in ("NoCrowd", "NoForest", "NoLifts") else "Full"
-        check(cell["arm"] == arm and cell["speed"] == 1 and cell["pose"] == "close"
+        check(cell["pose"] == pose, "camera pose differs from the pair's name")
+        check(cell["arm"] == arm and cell["speed"] == 1 and pose in probe_poses(paired)
               and cell["population"] == 20000 and cell["mode"] == "native" and cell["path"] == "Forward"
               and cell["preset"] == "default", "wrong integrated probe workload")
+    vulkan = {(c["pair"], c["trial"]): c["backend"] == "vulkan" for c in plan["cells"]}
     for name, trials in pairs.items():
         check(len(trials) >= 2 and len(trials) % 2 == 0 and set(trials) == set(range(len(trials))),
               "incomplete AB/BA trials")
-        probe = name.removeprefix("close-").removesuffix("-20000")
-        check(probe in PROBES and name == f"close-{probe}-20000", "unknown probe")
+        pose, _, probe = name.removesuffix("-20000").partition("-")
+        check(probe in PROBES and pose in probe_poses(probe) and name == f"{pose}-{probe}-20000", "unknown probe")
         for trial, sides in trials.items():
             check(list(sides) == list("BA" if trial % 2 else "AB"), "wrong trial order")
             a, b = sides["A"], sides["B"]
@@ -130,6 +152,14 @@ def validate_profiles(plan, pairs):
                     check(a["simulation"][field] == b["simulation"][field], "different replay in pair")
             expected = left["shadows"]["resolution"] // (2 if probe == "HalfResolution" else 1)
             check(right["shadows"]["resolution"] == expected, "unexpected shadow resolution")
+            if probe == "RayRecords":
+                # Every frame, not a median: one record left on the Full side is
+                # the work #2167 removes. The other side must do all of it.
+                without, requested = left["rayWork"], right["rayWork"]
+                check(without and requested, "no ray work counters")
+                check(not any(without["most"].values()), "ray work without a consumer")
+                check(requested["records"], "not every body part of the crowd has a ray record")
+                check(requested["structures"] or not vulkan[name, trial], "incomplete acceleration structure")
         if probe in ("NoCrowd", "NoGuestShadows", "AllGuestShadowCascades", "NoLifts"):
             # Mesh instances count submesh submissions, not distinct guests.
             # Isolate the omitted family at the parked final pose.

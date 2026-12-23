@@ -112,6 +112,15 @@ namespace OloEngine::Tests
         EXPECT_FLOAT_EQ(commit(13)[1].PrevTransform[3].x, 30.0f);
         scene.Reset();
         EXPECT_FALSE(scene.FindCrowdRaster(11, 9, 2));
+        // Entity ids restart in every world and no frame need separate two
+        // (#2108): the next world's crowd takes the same owner and member ids
+        // in the very next frame and must not inherit the old one's poses.
+        scene.BeginExtraction(2, {});
+        input[1].Transform[3].x = 70.0f;
+        const auto nextWorld = commit(14);
+        EXPECT_FLOAT_EQ(nextWorld[1].PrevTransform[3].x, 70.0f);
+        EXPECT_EQ(nextWorld[1].CrowdPose.y, 0u);
+        (void)scene.EndExtraction();
     }
 
     TEST(GPUScene, CrowdRangeMergesScalarAndBulkAndCoalescesAcrossWords)
@@ -131,6 +140,7 @@ namespace OloEngine::Tests
         scene.ExtractRigidInstances(7, {}, 5, members, indices, palette);
         const auto first = scene.EndExtraction();
         ASSERT_EQ(first.m_Stats.m_Instances.m_Live, 130u);
+        EXPECT_EQ(first.m_Stats.m_CrowdRayRecords, 130u);
         ASSERT_EQ(first.m_InstanceDirtyRanges.Num(), 1);
         EXPECT_EQ(first.m_InstanceDirtyRanges[0], (GPUSceneDirtyRange{ 0, 130 }));
         const auto handle = scene.FindInstance(key);
@@ -150,6 +160,10 @@ namespace OloEngine::Tests
         scene.ExtractInstance(key, last);
         scene.Reset();
         EXPECT_FALSE(scene.IsInstanceHandleLive(handle));
+        // The count is the frame's, not a total: no bulk rows, no crowd records.
+        scene.BeginExtraction(1, {});
+        scene.ExtractInstance(key, last);
+        EXPECT_EQ(scene.EndExtraction().m_Stats.m_CrowdRayRecords, 0u);
     }
 
     TEST(GPUScene, InterleavedCrowdRangesMatchScalarRecordsAcrossReorderAndProxyChanges)
