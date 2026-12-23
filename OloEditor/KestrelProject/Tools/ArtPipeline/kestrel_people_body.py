@@ -103,6 +103,15 @@ class Person:
     eye: str = "blue"
     hair: tuple = (0.10, 0.062, 0.035)  # linear colour
 
+    @property
+    def build(self) -> dict:
+        """What a woman's figure needs on a rig whose joints were measured on a man. All of it is in the mesh: the joints stay.
+
+        `inward` moves the arms towards the body in metres, the rest are factors on width."""
+        if self.sex < 0.5:
+            return {"inward": 0.030, "slope": 0.034, "arm": 0.86, "leg": 0.94, "neck": 0.88, "waist": 0.86, "hips": 1.10, "hand": 0.80}
+        return {"inward": 0.0, "slope": 0.024, "arm": 1.0, "leg": 1.0, "neck": 1.0, "waist": 1.0, "hips": 1.0, "hand": 0.89}
+
 
 @dataclass
 class Mesh:
@@ -299,14 +308,20 @@ def body(p: Person) -> Mesh:
     shoulder = (head_of("upperarm01.L") + head_of("upperarm01.R")) / 2
     neck, skull = head_of("neck01"), head_of("head")
     ys = np.array([0.0, hip[1], shoulder[1], neck[1], skull[1]])
+    build = p.build
     want = np.array([0.0, rest["LeftUpLeg"][1], rest["LeftArm"][1], rest["Neck"][1], rest["Head"][1]])
     trunk = posed.copy()
     trunk[:, 1] = np.interp(posed[:, 1], ys, want) + np.maximum(0, posed[:, 1] - skull[1])
-    wide = np.interp(posed[:, 1], [hip[1], shoulder[1]], [rest["LeftUpLeg"][0] / head_of("upperleg01.L")[0], rest["LeftArm"][0] / head_of("upperarm01.L")[0]])
+    wide = np.interp(posed[:, 1], [hip[1], shoulder[1]], [rest["LeftUpLeg"][0] / head_of("upperleg01.L")[0], (rest["LeftArm"][0] - build["inward"]) / head_of("upperarm01.L")[0]])
     neckness = np.clip((posed[:, 1] - shoulder[1]) / (neck[1] - shoulder[1]), 0, 1)
     trunk[:, 0] *= wide * (1 - neckness) + neckness
     lean = np.interp(posed[:, 1], ys[1:], [hip[2], shoulder[2], neck[2] - 0.010, skull[2] - 0.004])
     trunk[:, 2] -= lean
+    bell = lambda at, reach: np.exp(-(((trunk[:, 1] - at) / reach) ** 2))  # noqa: E731
+    trunk[:, 0] *= 1 + (build["waist"] - 1) * bell(1.115, 0.075) + (build["hips"] - 1) * bell(0.940, 0.090)
+    trunk[:, 2] *= 1 + 0.6 * (build["waist"] - 1) * bell(1.115, 0.075)
+    slim = np.clip((trunk[:, 1] - 1.440) / 0.045, 0, 1) * np.clip((1.580 - trunk[:, 1]) / 0.030, 0, 1)
+    trunk[:, [0, 2]] *= (1 + (build["neck"] - 1) * slim)[:, None]
     trunk[:, 1] += p.neck_long * np.clip((trunk[:, 1] - 1.47) / 0.07, 0, 1)
     if p.head_scale != 1.0:
         up = np.clip((trunk[:, 1] - rest["Head"][1] + 0.03) / 0.03, 0, 1)[:, None]
@@ -325,8 +340,8 @@ def body(p: Person) -> Mesh:
 
     for side, mh in (("Left", "L"), ("Right", "R")):
         hipj, knee, ankle = head_of(f"upperleg01.{mh}"), head_of(f"lowerleg01.{mh}"), head_of(f"foot.{mh}")
-        carry(side + "UpLeg", hipj, knee, rest[side + "UpLeg"], rest[side + "Leg"])
-        carry(side + "Leg", knee, ankle, rest[side + "Leg"], rest[side + "Foot"])
+        carry(side + "UpLeg", hipj, knee, rest[side + "UpLeg"], rest[side + "Leg"], build["leg"])
+        carry(side + "Leg", knee, ankle, rest[side + "Leg"], rest[side + "Foot"], build["leg"])
         toe = head_of(f"toe2-1.{mh}")
         ahead = toe - ankle
         flat = np.array([ahead[0], 0, ahead[2]])
@@ -335,9 +350,10 @@ def body(p: Person) -> Mesh:
         m = np.diag([1, drop, 1]) @ m
         move[side + "Foot"] = (m, rest[side + "Foot"] - m @ ankle)
         sh, elbow, wrist = head_of(f"upperarm01.{mh}"), head_of(f"lowerarm01.{mh}"), head_of(f"wrist.{mh}")
-        carry(side + "Arm", sh, elbow, rest[side + "Arm"], rest[side + "ForeArm"])
-        carry(side + "ForeArm", elbow, wrist, rest[side + "ForeArm"], rest[side + "Hand"])
-        move[side + "Hand"] = _grip(side, fingers[mh], wrist, grips[mh], rest)
+        closer = np.array([-build["inward"] if side == "Left" else build["inward"], 0, 0])
+        carry(side + "Arm", sh, elbow, rest[side + "Arm"] + closer, rest[side + "ForeArm"] + closer * 0.6, build["arm"])
+        carry(side + "ForeArm", elbow, wrist, rest[side + "ForeArm"] + closer * 0.6, rest[side + "Hand"], build["arm"])
+        move[side + "Hand"] = _grip(side, fingers[mh], wrist, grips[mh], rest, build["hand"])
     for joint, (m, t) in move.items():
         w = coarse[:, INDEX[joint]][:, None]
         out += w * (posed @ m.T + t)
@@ -345,7 +361,7 @@ def body(p: Person) -> Mesh:
     # MakeHuman rests with half-raised arms, so its shoulders are shrugged: let them slope.
     side_on = np.clip((np.abs(out[:, 0]) - 0.055) / 0.115, 0, 1)
     top = np.clip((out[:, 1] - 1.34) / 0.10, 0, 1) * (1 - np.clip((out[:, 1] - 1.50) / 0.04, 0, 1))
-    out[:, 1] -= 0.024 * side_on * side_on * (3 - 2 * side_on) * top
+    out[:, 1] -= build["slope"] * side_on * side_on * (3 - 2 * side_on) * top
 
     keep = {"body": body_faces, "tights": groups["helper-tights"], "skirt": groups["helper-skirt"], "hair": groups["helper-hair"]}
     for name in ("l-eye", "r-eye", "upper-teeth", "lower-teeth", "tongue", "l-eyelashes-1", "l-eyelashes-2", "r-eyelashes-1", "r-eyelashes-2"):
@@ -364,7 +380,7 @@ WRIST_TO_GRIP = np.array(JOINTS["LeftPole"][1]) - np.array(JOINTS["LeftHand"][1]
 SHAFT = np.array([0.0, 0.581, 0.814])
 
 
-def _grip(side: str, hand, wrist, grip, rest):
+def _grip(side: str, hand, wrist, grip, rest, size: float = 1.0):
     """Where the closed hand goes: its grip on the pole's joint, its wrist behind it at the rig's wrist."""
     _, _, back, across = hand
     mirror = np.array([1.0 if side == "Left" else -1.0, 1, 1])
@@ -378,7 +394,7 @@ def _grip(side: str, hand, wrist, grip, rest):
 
     have = frame(grip - wrist, across, back)
     want = frame(WRIST_TO_GRIP * mirror, SHAFT * mirror, np.array([1.0, 0, 0]) * mirror)
-    m = want.T @ have
+    m = want.T @ have * size
     return m, rest[side + "Pole"] - m @ grip
 
 

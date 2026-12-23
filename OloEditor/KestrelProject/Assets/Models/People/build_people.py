@@ -2,8 +2,8 @@
 
     blender -b --factory-startup --offline-mode --python-exit-code 1 --python build_people.py -- [Loden ...] [--gear] [--stage DIR]
 
-Without names it builds every outfit. --gear also repaints the sheet that boots, mittens, goggles, skis and poles
-share. The first run downloads the CC0 base body once (NOTICE.txt); draped clothes are kept in the same cache.
+Without names it builds every outfit. --gear also repaints the sheets of boots, gloves, goggles, skis
+and poles, which several outfits share. The first run downloads the CC0 base body once (NOTICE.txt); draped clothes are kept in the same cache.
 The clips come from ../Skier. After a change to them run ../Skier/build_skier.py: it puts them into these files
 without Blender.
 """
@@ -32,7 +32,7 @@ def build(stage: Path, name: str, motion) -> list[str]:
     figure.lay("Head")
     files = people.save(stage, name + "Outfit", figure.bake_sheet("Outfit", figure.looks))
     files += people.save(stage, name + "Head", figure.bake_sheet("Head"))
-    colours = {c: {"Outfit": (f"{name}Outfit{c}", f"{name}Outfit", WHITE), "Head": (f"{name}Head", f"{name}Head", WHITE), "Gear": ("SkierGear", "SkierGear", WHITE)} for c in figure.looks}
+    colours = {c: {"Outfit": (f"{name}Outfit{c}", f"{name}Outfit", WHITE), "Head": (f"{name}Head", f"{name}Head", WHITE), "Gear": ("SkierGear" + figure.kit, "SkierGear" + figure.kit, WHITE)} for c in figure.looks}
     for k in range(people.LEVELS):
         level = figure.level(k)
         files += people.write_body(stage, name, k, level, motion, colours)
@@ -54,8 +54,9 @@ def main() -> None:
         motion = people.clips()
         (stage / people.MOTION).write_bytes(motion[0].payload)
         files = [people.MOTION]
-        if "--gear" in argv or not (HERE / "SkierGearColor.png").is_file():
-            files += people.save(stage, "SkierGear", outfits.gear_set().bake_sheet("Gear", cells=outfits.gear_cells))
+        for kit in outfits.KITS:
+            if "--gear" in argv or not (HERE / f"SkierGear{kit}Color.png").is_file():
+                files += people.save(stage, "SkierGear" + kit, outfits.gear_set(kit).bake_sheet("Gear", cells=outfits.gear_cells))
         for name in wanted:
             files += build(stage, name, motion)
         if staged is None:

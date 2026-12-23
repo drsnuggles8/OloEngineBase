@@ -202,6 +202,8 @@ class Figurine:
         self.model = wear.Model(person)
         self.parts: list[Part] = []
         self.shared: list[Part] = []  # parts laid out and painted with another figure's sheet
+        self.kit = ""  # which of the shared gear sheets
+        self.fitted: dict[str, tuple] = {}  # shared part -> (centre, size): the same boots and gloves in a smaller size
         self.bits = [wear.Bits() for _ in range(LEVELS)]
         self.sheets: dict[str, dict] = {}
         self.started = time.perf_counter()
@@ -373,13 +375,16 @@ class Figurine:
     def level(self, k: int) -> dict[str, dict]:
         """Everything drawn at one level of detail, by material: bind-pose vertices ready for the file."""
         out: dict[str, list] = {}
-        for part in self.parts + self.shared:
+        for part in [*self.parts, *self.shared]:
             light = part.lights[min(k, len(part.lights) - 1)]
             w = limit_weights(light["w"])
             n = light["n"]
             p, uv, w, n, t, _ = bake.split_corners(light["p"], light["t"], light["uv"], w, n)
             b = to_bind(p, w)
             bn = normals_to_bind(n, w)
+            if part.name in self.fitted:
+                centre, size = self.fitted[part.name]
+                b = centre + (b - centre) * size
             out.setdefault(part.sheet, []).append((b, bn, uv, w, t))
             if part.mirror:
                 swap = [INDEX[j.replace("Left", "Right") if j.startswith("Left") else j.replace("Right", "Left")] for j in JOINT_NAMES]

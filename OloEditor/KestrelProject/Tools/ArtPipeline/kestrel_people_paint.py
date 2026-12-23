@@ -572,7 +572,7 @@ def boot_upper(tx, look):
     b, f = tx.bind, tx.fields
     x, y, z = b.T
     h, tone, rough = leather(b, 41)
-    color = np.tile(srgb("#4a2a18"), (len(x), 1))
+    color = np.tile(look["boot"], (len(x), 1))
     cx = 0.1045
     # Creases over the ball of the foot and round the ankle.
     fold = sum(ridge(z - (0.098 + 0.010 * k) - 0.05 * np.abs(x - cx) + 0.012 * noise(b, 0.05, 50 + k), 0.0022) * (0.9 - 0.2 * k) for k in range(3)) * step(0.055, 0.075, y)
@@ -608,14 +608,18 @@ def boot_upper(tx, look):
     eye = s * ridge(np.hypot(w - 0.0195, ((k % 1) - 0.5 + 0.5 * np.sign(0.5 - (k % 1))) * pitch), 0.0040)
     scuff = np.clip(step(0.150, 0.185, z) * 0.8 + 0.35 * ridge(y - 0.06, 0.010) + 0.4 * ridge(np.hypot(z + 0.055, y - 0.075), 0.03), 0, 1) * np.clip(0.5 + 0.9 * grain(b, 0.012, 70), 0, 1)
     color = color * tone[:, None]
-    color = color * (1 - 0.55 * scuff)[:, None] + srgb("#7d5a3e") * (0.55 * scuff)[:, None]
+    color = color * (1 - 0.55 * scuff)[:, None] + look["scuff"] * (0.55 * scuff)[:, None]
     rough = rough + 0.22 * scuff
     color = color * (1 - eye)[:, None] + srgb("#8d8878") * eye[:, None]
     metal = 0.8 * step(0.5, 0.8, eye)
     twist = 0.75 + 0.35 * np.sin(2 * np.pi * x / 0.0042)
-    color = color * (1 - lace)[:, None] + srgb("#b7a07a") * (lace * twist)[:, None]
+    color = color * (1 - lace)[:, None] + look["lace"] * (lace * twist)[:, None]
     h += 0.0017 * lace + 0.0006 * eye
     rough = rough * (1 - lace) + 0.9 * lace
+    if "piping" in look:  # the coloured edge of the sixties, along the shaft's top and the facings
+        pipe = np.clip(ridge(y - 0.196 - 0.17 * z, 0.0030) + s * ridge(w - 0.0225, 0.0018), 0, 1)
+        color = color * (1 - pipe)[:, None] + look["piping"] * pipe[:, None]
+        h += 0.0008 * pipe
     # Snow packed into the welt and lying on the instep.
     up = np.clip(f["bind_normal"][:, 1], 0, 1)
     snow = step(0.30, 0.62, grain(b, 0.018, 81) + 0.75 * step(0.064, 0.050, y) + 0.42 * up * step(0.13, 0.09, y) - 0.30)
@@ -642,7 +646,7 @@ def sock(tx, look):
     f = tx.fields
     h, tone, rough = rib_knit(f["turn_m"], tx.bind[:, 1], 0.0078, 0.0058, 9)
     band = step(0.0, 0.002, np.abs(tx.bind[:, 1] + 0.35 * tx.bind[:, 2] * 0.35 - 0.226) - 0.004)
-    color = srgb("#c9c2b2") * band[:, None] + srgb("#8f3a32") * (1 - band)[:, None]
+    color = look["sock"] * band[:, None] + look["ring"] * (1 - band)[:, None]
     snow = step(0.45, 0.75, grain(tx.bind, 0.011, 84))
     color = color * tone[:, None] * (1 - 0.6 * snow)[:, None] + srgb("#e8edf3") * (0.6 * snow)[:, None]
     return Coat(color, rough, h * 0.9)
@@ -651,7 +655,7 @@ def sock(tx, look):
 def leather_glove(tx, look):
     b, f = tx.bind, tx.fields
     h, tone, rough = leather(b, 47, 0.0038)
-    color = np.tile(srgb("#4e3320"), (len(b), 1))
+    color = np.tile(look["glove"], (len(b), 1))
     sh, st = np.zeros(len(b)), np.ones(len(b))
     fold = creases(b, 0.016, 61)
     h, tone = h + 0.0010 * fold, tone * (1 + 0.16 * (fold - 0.35))
@@ -664,6 +668,17 @@ def leather_glove(tx, look):
 
 
 # --- faces -----------------------------------------------------------------------------------------------------------
+def knitted_mitten(tx, look):
+    """A thick wool mitten: plain knitting with two rounds of dashes behind the knuckles."""
+    b = tx.bind
+    up = (b[:, 1] - 0.801) * 0.994 - (b[:, 0] - 0.262) * 0.108
+    around = np.arctan2(b[:, 2] - 0.035, b[:, 0] - 0.262) * 0.036
+    h, tone, rough, col, row = stocking_knit(around, up, 0.0066, 0.0058, 11)
+    on = ((row == 4) | (row == 7)) & (col % 3 > 0)
+    color = np.where(on[:, None], look["dash"], look["glove"])
+    return Coat(color * (tone * (1 + 0.08 * grain(b, 0.02, 48)))[:, None], rough, h * 0.9)
+
+
 def sample(image: np.ndarray, uv: np.ndarray) -> np.ndarray:
     """Bilinear look-up; V runs up."""
     hgt, wid = image.shape[:2]
@@ -817,7 +832,7 @@ def eyeball(tx, look):
 def hand_cuff(tx, look):
     """The knitted cuff of a mitten."""
     h, tone, rough = rib_knit(tx.fields["turn"] * 0.038, tx.bind[:, 1], 0.0080, 0.0058, 9)
-    return Coat(srgb("#4a4238") * (tone * (1 + 0.06 * grain(tx.bind, 0.02, 6)))[:, None], rough, h * 0.9)
+    return Coat(look["cuff"] * (tone * (1 + 0.06 * grain(tx.bind, 0.02, 6)))[:, None], rough, h * 0.9)
 
 
 def ankle_strap(tx, look):
@@ -826,6 +841,6 @@ def ankle_strap(tx, look):
     e = tx.fields["edge"]
     buckle = np.maximum(np.abs(b[:, 2] - 0.012) - 0.011, np.abs(b[:, 1] - 0.157) - 0.013) + 10 * (b[:, 0] < 0.12)
     frame = ridge(buckle + 0.002, 0.0018)
-    color = srgb("#3a2115") * (tone * (1 - 0.3 * ridge(e - 0.0035, 0.0010)))[:, None]
+    color = 0.8 * look["boot"] * (tone * (1 - 0.3 * ridge(e - 0.0035, 0.0010)))[:, None]
     color = color * (1 - frame)[:, None] + srgb("#8f8c84") * frame[:, None]
     return Coat(color, rough * (1 - frame) + 0.35 * frame, h + 0.0012 * frame, 0.9 * frame)

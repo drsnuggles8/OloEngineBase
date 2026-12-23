@@ -211,13 +211,20 @@ def dress_head(f: Figurine, hair: float = 0.006, counts=(1760, 740, 350)) -> Non
         f.add(Part(side, "Head", h[side], (30, 12, 8), lambda c, n, p: np.zeros(len(c), int), paint.eyeball, share={0: 1.3}, reach=0.006))
 
 
-_GEAR: list[Figurine] = []
+_GEAR: dict[str, Figurine] = {}
+
+KITS = {
+    # What several outfits wear on feet and hands. Every kit is one more shared sheet of 1 MiB, however many wear it.
+    "": dict(boot=srgb("#4a2a18"), scuff=srgb("#7d5a3e"), lace=srgb("#b7a07a"), sock=srgb("#c9c2b2"), ring=srgb("#8f3a32"), glove=srgb("#4e3320"), cuff=srgb("#4a4238")),
+    "Wool": dict(boot=srgb("#241d1a"), scuff=srgb("#5a4c42"), lace=srgb("#8a2f28"), sock=srgb("#77766c"), ring=srgb("#d8d0bd"), glove=srgb("#7a7468"), cuff=srgb("#5c574d"), dash=srgb("#e0d8c4")),
+    "Sixties": dict(boot=srgb("#17181b"), scuff=srgb("#4a4a4c"), lace=srgb("#d9d5ca"), sock=srgb("#d9d5ca"), ring=srgb("#26282c"), glove=srgb("#1f1d1d"), cuff=srgb("#1f1d1d"), piping=srgb("#a62a26")),
+}
 
 
-def gear_set() -> Figurine:
-    """Boots, socks and mittens laid out on the gear sheet, once: every skier wears this set, so all share its maps."""
-    if not _GEAR:
-        f = Figurine("Gear", people.Person("Gear", 1.0, muscle=0.55), {})
+def gear_set(kit: str = "") -> Figurine:
+    """Boots, socks and gloves of a kit laid out on its gear sheet, once: everyone in the same kit shares its maps."""
+    if kit not in _GEAR:
+        f = Figurine("Gear" + kit, people.Person("Gear", 1.0, muscle=0.55), KITS[kit])
         boot = wear.boot(f.model)
         bottom = lambda c, n, p: np.where(n[:, 1] < -0.6, 0, np.where(n[:, 1] > 0.75, 1, 2 + (c[:, 0] < 0.105)))  # noqa: E731
         f.add(Part("boot", "Gear", boot["upper"], (196, 104, 56), sides, paint.boot_upper, mirror=True, reach=0.012, subdivide=0))
@@ -225,15 +232,22 @@ def gear_set() -> Figurine:
         f.add(Part("sock", "Gear", boot["sock"], (72, 36, 20), front_back, paint.sock, mirror=True, reach=0.012, fields=around(0.102, -0.012, 0.052), subdivide=0))
         f.add(Part("strap", "Gear", wear.boot_strap(f.model, boot["upper"]), (64, 32, 14), sides, paint.ankle_strap, mirror=True, reach=0.008, subdivide=0))
         f.add(Part("cuff", "Gear", wear.wrist_cuff(f.model), (56, 30, 16), front_back, paint.hand_cuff, mirror=True, reach=0.006, subdivide=0))
-        f.add(Part("glove", "Gear", wear.mitten(f.model), (350, 130, 60), hand_sides(f.model), paint.leather_glove, mirror=True, reach=0.010, fields=crest))
+        if kit == "Sixties":  # leather gloves with fingers
+            f.add(Part("glove", "Gear", wear.glove(f.model), (430, 150, 64), hand_sides(f.model), paint.leather_glove, mirror=True, reach=0.008, fields=crest))
+        else:
+            f.add(Part("glove", "Gear", wear.mitten(f.model), (350, 130, 60), hand_sides(f.model), paint.knitted_mitten if kit == "Wool" else paint.leather_glove, mirror=True, reach=0.010, fields=crest))
         f.lay("Gear")
-        _GEAR.append(f)
-    return _GEAR[0]
+        _GEAR[kit] = f
+    return _GEAR[kit]
 
 
-def gear(f: Figurine, lacquer: str = "hickory", goggles: bool = True, tilt: float = 13.0) -> None:
-    """Dresses a skier's feet and hands from the shared set, and adds skis, poles and goggles on the cap."""
-    f.shared = gear_set().parts
+def gear(f: Figurine, lacquer: str = "hickory", goggles: bool = True, tilt: float = 13.0, kit: str = "") -> None:
+    """Dresses a skier's feet and hands from a shared kit, and adds skis, poles and goggles on the cap."""
+    f.shared, f.kit = gear_set(kit).parts, kit
+    hand = f.model.person.build["hand"] / people.Person("Gear", 1.0).build["hand"]
+    if hand < 0.99:  # a smaller size: gloves shrink towards the pole, boots towards the plate they stand on
+        pole, plate = np.array(people.JOINTS["LeftPole"][1]), np.array([0.1, 0.0225, 0.0])
+        f.fitted = {"glove": (pole, hand), "cuff": (pole, hand), **{n: (plate, np.array([0.92, 1.0, 0.94])) for n in ("boot", "sole", "strap", "sock")}}  # narrower, not lower
     for k in range(3):
         wear.skis(f.bits[k], CELLS, lacquer, k)
         wear.poles(f.bits[k], CELLS, k)
@@ -483,13 +497,13 @@ def garnet() -> Figurine:
     m = f.model
     tr = draped(wear.trousers, m, [(0.10, 0.004), (0.24, 0.008), (0.34, 0.014), (0.55, 0.016), (0.75, 0.017), (0.92, 0.014), (1.02, 0.010), (1.10, 0.008)], [(0.24, 0.8), (0.40, 0.5), (0.55, 0.8), (0.70, 0.45), (0.85, 0.35), (1.0, 0.1)], bend=1.2)
     f.say("trousers draped")
-    ja = draped(wear.jacket, m, [(0.88, 0.026), (0.95, 0.026), (1.02, 0.017), (1.055, 0.010), (1.09, 0.016), (1.18, 0.022), (1.32, 0.022), (1.42, 0.016), (1.48, 0.012)], [(0.87, 0.008), (0.90, 0.010), (0.93, 0.017), (1.12, 0.022), (1.35, 0.022), (1.42, 0.018)],
-                [(0.90, 0.05), (1.0, 0.05), (1.08, 0.10), (1.2, 0.07), (1.4, 0.04)], 0.13, hem=0.90, bend=1.6, under=[(tr.points, tr.tris)])
+    ja = draped(wear.jacket, m, [(0.88, 0.026), (0.95, 0.026), (1.03, 0.020), (1.10, 0.009), (1.14, 0.015), (1.20, 0.021), (1.32, 0.022), (1.42, 0.016), (1.48, 0.012)], [(0.87, 0.008), (0.90, 0.010), (0.93, 0.017), (1.12, 0.022), (1.35, 0.022), (1.42, 0.018)],
+                [(0.90, 0.05), (1.05, 0.05), (1.13, 0.10), (1.22, 0.07), (1.4, 0.04)], 0.13, hem=0.90, waist=1.10, bend=1.6, under=[(tr.points, tr.tris)])
     f.say("jacket draped")
     folds = dict(bend=1.30, fold=0.18, seams=0.022)
-    f.add(Part("jacket", "Outfit", ja, (1500, 760, 380), jacket_panels, paint.wool_jacket, cut_side={2: (-1, -0.35, -0.1)}, both_sides=(2,), reach=0.045, keep=armpits, **folds))
+    f.add(Part("jacket", "Outfit", ja, (1500, 760, 380), jacket_panels, partial(paint.wool_jacket, waist=1.10), cut_side={2: (-1, -0.35, -0.1)}, both_sides=(2,), reach=0.045, keep=armpits, **folds))
     f.add(Part("collar", "Outfit", wear.fold_collar(m, ja), (430, 130, 50), lambda c, n, p: np.where(n[:, 1] > 0.05, 0, 1), paint.wool_collar, share={0: 1.0, 1: 0.6}, reach=0.012))
-    waist = wear.belt(m, ja)
+    waist = wear.belt(m, ja, height=1.10)
     f.add(Part("belt", "Outfit", waist["belt"], (150, 70, 36), front_back, paint.wool_collar, share={"all": 0.8}, reach=0.010))
     f.add(Part("buckle", "Outfit", waist["buckle"], (40, 20, 12), lambda c, n, p: np.zeros(len(c), int), paint.brass, share={"all": 1.2}, reach=0.006, subdivide=0))
     f.add(Part("roll", "Outfit", wear.roll_neck(m, high=1.522), (128, 60, 32), front_back, paint.roll_collar, fields=neck_axis))
@@ -585,7 +599,7 @@ def fjord() -> Figurine:
     f.add(Part("tails", "Outfit", cloth_["tails"], (110, 48, 20), front_back, paint.scarf, reach=0.006))
     f.add(Part("hair", "Head", hair, (340, 150, 60), ways, paint.hair_piece, share={"all": 0.40}, reach=0.012, fold=0.35))
     dress_head(f, hair=0.0)
-    gear(f, "honey", goggles=False)
+    gear(f, "honey", goggles=False, kit="Wool")
     return f
 
 
@@ -612,7 +626,7 @@ def harrow() -> Figurine:
     s = wear.Skull(m, tilt=9)
     f.add(Part("hat", "Outfit", wear.felt_hat(m), (680, 230, 90), hat_panels(s), paint.felt, reach=0.010, subdivide=1, share={"all": 0.9}))
     dress_head(f, hair=0.008)
-    gear(f, "honey", goggles=False)
+    gear(f, "honey", goggles=False, kit="Wool")
     return f
 
 
@@ -638,7 +652,7 @@ def comet() -> Figurine:
     f.add(Part("band", "Outfit", cap["band"], (240, 80, 34), quarters(s.centre, s.up), paint.knit_band, fields=around_head()))
     f.add(Part("trousers", "Outfit", wear.trimmed(tr, lambda c: c[:, 1] < 0.945, lambda p: 0.022 * step(0.868, 0.908, p[:, 1])), (760, 410, 220), legs, paint.ski_trousers, both_sides=(0, 1), keep=crotch, **folds))
     dress_head(f)
-    gear(f, "blue")
+    gear(f, "blue", kit="Sixties")
     return f
 
 
@@ -665,7 +679,7 @@ def alpine() -> Figurine:
     f.add(Part("hairband", "Outfit", wear.head_band(m, hair, tilt=BAND[0], height=BAND[1], wide=0.070), (200, 84, 36), quarters((0, 1.66, 0), (0, 0.81, -0.59)), paint.headband, fields=around_head(BAND[0])))
     f.add(Part("hair", "Head", hair, (760, 330, 140), quarters((0, 1.655, -0.006)), paint.hair_piece, share={"all": 0.50}, reach=0.012, fold=0.35))
     dress_head(f, hair=0.0)
-    gear(f, "red", goggles=False)
+    gear(f, "red", goggles=False, kit="Sixties")
     return f
 
 

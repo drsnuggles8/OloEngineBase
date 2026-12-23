@@ -652,10 +652,12 @@ def mitten(model: Model, cuff: float = 0.916) -> Garment:
     """The left leather mitten closed round the pole: built on the hand's joints, four fingers in one, the thumb apart."""
     hand = model.rest.mesh.marks["fingers"]
     wrist = np.array(JOINTS["LeftHand"][1])
+    size = model.person.build["hand"]
     bm = bmesh.new()
 
     def limb(a, b, ra, rb):
         """A rod with round ends between two points."""
+        ra, rb = ra * size, rb * size
         d = np.asarray(b) - np.asarray(a)
         n = max(2, int(np.linalg.norm(d) / 0.004))
         for k in np.linspace(0, 1, n):
@@ -679,7 +681,7 @@ def mitten(model: Model, cuff: float = 0.916) -> Garment:
     limb(j[0], knuckle, 0.0195, 0.0155)
     limb(knuckle, tip, 0.0155, 0.0135)
     shaft, inside = people.SHAFT / np.linalg.norm(people.SHAFT), np.array(JOINTS["LeftPole"][1])
-    limb(inside - shaft * 0.030, inside + shaft * 0.024, 0.0205, 0.0195)  # the fist is shut: no daylight past the grip
+    limb(inside - shaft * 0.028, inside + shaft * 0.022, 0.0215, 0.0205)  # the fist is shut: no daylight past the grip
     for k in np.linspace(0.15, 1.0, 5):  # and the leather closes between thumb and grip
         limb(j[0] * (1 - k) + knuckle * k, inside + shaft * 0.030 * (k - 0.4), 0.0120, 0.0130)
     limb(tip, inside + shaft * 0.018, 0.0115, 0.0130)
@@ -722,7 +724,7 @@ def trimmed(g: Garment, keep, tuck=None) -> Garment:
     return Garment(g.points[used], [[remap[i] for i in f] for f in faces], g.weights[used], g.bind[used], {k: v[used] for k, v in g.fields.items()})
 
 
-def wrist_cuff(model: Model, low: float = 0.868, high: float = 0.935, wide: float = 0.0385) -> Garment:
+def wrist_cuff(model: Model, low: float = 0.868, high: float = 0.935, wide: float = 0.0355) -> Garment:
     """A knitted cuff between mitten and sleeve; it runs up inside the sleeve."""
     wrist, elbow = np.array(JOINTS["LeftHand"][1]), np.array(JOINTS["LeftForeArm"][1])
     up = (elbow - wrist) / np.linalg.norm(elbow - wrist)
@@ -952,7 +954,7 @@ def hairdo(model: Model, length: float = 0.55, volume: float = 0.020, wave: floa
     azimuth = 2 * math.pi * np.arange(m) / m  # 0 the person's left, a quarter ahead
     ahead = np.sin(azimuth)
     # How far down it reaches: to the hairline over the brow, past the ears at the sides, to the nape behind.
-    low = np.interp(ahead, [-1.0, -0.4, 0.15, 0.45, 0.68, 0.86, 1.0], [-62 - 16 * length, -58 - 14 * length, -44 - 10 * length, -14, 12, 18, 20])
+    low = np.interp(ahead, [-1.0, -0.4, 0.15, 0.45, 0.68, 0.86, 1.0], [-62 - 16 * length, -58 - 14 * length, -44 - 10 * length, -14, 5, 9, 10])
     rows = np.linspace(0, 1, n)
     polar = np.radians(90 + (low - 90)[None] * rows[:, None] ** 0.94)
     d = np.stack([np.cos(polar) * np.cos(azimuth), np.sin(polar), np.cos(polar) * np.sin(azimuth)], -1)
@@ -1108,9 +1110,9 @@ def belt(model: Model, under: Garment, height: float = 1.055, wide: float = 0.03
         r = np.zeros(m)
         for i, w in enumerate(a):
             d = np.array([math.cos(w), 0, math.sin(w)])
-            q, _, f, dist = tree.ray_cast((np.array([0, height, 0.004]) + d * 0.4).tolist(), (-d).tolist(), 0.4)
+            q, _, f, dist = tree.ray_cast((np.array([0, y, 0.004]) + d * 0.4).tolist(), (-d).tolist(), 0.4)
             r[i] = 0.4 - dist if f is not None else 0.14
-        r = _round(r, 10) + off * o
+        r = np.maximum(_round(r, 10), r) + (off + 0.0020) * o
         rows.append(np.stack([np.cos(a) * r, np.full(m, y), 0.004 + np.sin(a) * r], 1))
     grid = np.array(rows)
     p, f = rings(grid)
@@ -1334,7 +1336,7 @@ def poles(bits: Bits, cells: dict, detail: int = 0) -> None:
             n = 12 if detail == 0 else 8
             v = 2 * math.pi * np.arange(n) / n
             sag = up * (0.006 * np.cos(v - 0.6))[:, None]
-            ring = q + e * (np.cos(v) * 0.0392)[:, None] + g * (np.sin(v) * 0.0377)[:, None] + sag
+            ring = q + e * (np.cos(v) * 0.0362)[:, None] + g * (np.sin(v) * 0.0348)[:, None] + sag
             bits.grid(np.array([ring - up * 0.0065, ring + (ring - q) * 0.03, ring + up * 0.0065]), cells["strap"], {side + "Hand": 0.35, side + "ForeArm": 0.65}, centre=q)
             nearest = ring[np.argmin(np.linalg.norm(ring - at(0.060), axis=1))]
             bits.rod([at(0.058), (at(0.058) + nearest) / 2 + d * 0.008, nearest], 0.0048, cells["strap"], joint, sides=3, flat=0.45)
