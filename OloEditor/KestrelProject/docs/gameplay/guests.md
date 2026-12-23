@@ -272,7 +272,7 @@ Guests who stand about elsewhere stay longer in such a pose, and do not talk, as
 queue a scene lasts 3 s: the forecast of the row knows 5 s ahead, and it forgets who has boarded at the next tick
 (`ForgottenAfterSeconds`). At the watch speed nobody begins a scene before they came or that they could not finish before they go.
 
-Between two scenes everybody stands in a way of their own: `Moment::Way` is a phase of the clip `AtEase`, another one after each scene, and 0 (as `Queue`) whenever anything else begins or ends. Whoever walks takes long sliding steps of 0.9 m, two or three a second at most (`kStride`, `Steadily`).
+Between two scenes everybody stands in a way of their own: `Moment::Way` is a phase of the clip `AtEase`, which has six of them (`kWays`), another one after each scene, and as `Queue` whenever anything else begins or ends. Whoever walks takes long sliding steps of 0.9 m, two or three a second at most (`kStride`, `Steadily`).
 
 The poses are the clips `Shuffle`, `AtEase`, `Wait`, `WaitCold`, `WaitTalk`, `BoardBar`, `BoardChair` and `Attendant` of the skier, held at a phase. The second rider of a T-bar has its stem on the right and plays `BoardBarRight` and `TBarRight`; the rope tow has `BoardRope` and `RopeTow`, a hand on its handle.
 Getting off plays a quarter of `GetOff` (one for each kind of lift), then `GlideOut` while the guest slides, and `SetOff` backwards to stand. Each begins and ends in a pose of the clip next to it, because the crowd

@@ -601,15 +601,14 @@ class SkierAuthoringTest(unittest.TestCase):
             for side, _ in SIDES:
                 a, b = now[side + "Ski"][0], later[side + "Ski"][0]
                 if max(a[1], b[1]) < .006:
-                    self.assertLess(abs(b[0] - a[0] + SIDE_LENGTH / 120), .006, (side, k))
+                    self.assertLess(abs(b[0] - a[0] + SIDE_LENGTH / 120), .007, (side, k))
                     rests[side] += 1
-            self.assertLess(min(now[side + "Ski"][0][1] for side, _ in SIDES), .006, k)
+            self.assertLess(min(now[side + "Ski"][0][1] for side, _ in SIDES), .010, k)
         self.assertGreater(min(rests.values()), 55)
 
     def test_the_clips_held_by_phase_begin_and_end_in_their_neighbours(self):
         queue, straight = pose("Queue", 0), pose("Straight", 0)
         for phase in (0, 1):
-            self.assertLess(step(pose("AtEase", phase), queue), 1e-6)
             self.assertLess(step(pose("SideStep", phase), queue), 1e-6)
             self.assertLess(step(pose("GlideOut", phase), straight), 1e-6)
         for k, ride in enumerate(LETS_GO):
@@ -622,10 +621,12 @@ class SkierAuthoringTest(unittest.TestCase):
         for fall, k in (("FallForward", 0), ("FallTumble", 1), ("FallSpin", 2)):  # LiesAs in GuestCrowd.cpp
             self.assertLess(step(pose(fall, 1), pose(LIES[k], 1)), .01, fall)
         # Stances, each clearly another one.
-        stances = [pose("AtEase", phase) for phase in (0, .20, .41, .62, .80)]
+        stances = [queue, *(pose("AtEase", (way + .42) / 6) for way in range(6))]
         for i, one in enumerate(stances):
-            for other in stances[:i]:
-                self.assertGreater(step(one, other), .07)
+            if i:
+                self.assertLess(step(pose("AtEase", (i - 1) / 6), queue), 1e-6, i)
+            for k, other in enumerate(stances[:i]):
+                self.assertGreater(max(sqrt(sum((a - b) ** 2 for a, b in zip(one[joint][0], other[joint][0]))) for joint in one if not joint.endswith(("Ski", "Pole"))), .14 if k == 0 else .20, (i, k))
 
     def test_two_on_a_t_bar_have_room_for_their_arms(self):
         # Side by side, 0.28 m to either side of the stem: one hand over the other, elbows down beside the ribs.

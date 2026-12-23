@@ -38,8 +38,8 @@ namespace Kestrel::LiftBoarding
         constexpr f32 kWalkSpeed = 1.1f; // metres a second, on skis among others
         // Before the carrier passes the wheel: at the place beside the mark, stepping
         // onto it, on it, and ready.
-        constexpr f32 kBesideBefore = 4.2f;
-        constexpr f32 kStepInFrom = 3.4f;
+        constexpr f32 kBesideBefore = 4.6f;
+        constexpr f32 kStepInFrom = 3.8f;
         constexpr f32 kStepInTo = 1.4f;
         constexpr f32 kReadyAt = 0.2f;
         // The second of two leaves a moment after the first.
@@ -139,7 +139,8 @@ namespace Kestrel::LiftBoarding
 
     f32 WayTo(f32 way, f32 share)
     {
-        return way < 0.5f ? way * share : 1.0f - (1.0f - way) * share;
+        const f32 part = std::floor(way * static_cast<f32>(kWays)) / static_cast<f32>(kWays);
+        return part + (way - part) * share;
     }
 
     f32 Unit(u64 id, u64 salt)
@@ -417,6 +418,14 @@ namespace Kestrel::LiftBoarding
         return std::max(ahead, 0.0f);
     }
 
+    // One step a place in the row, now with the left ski and now with the right one: the phase of Shuffle
+    // with so many ahead. Where somebody stands it is at 0 or at a half, both of them Queue.
+    static f32 StepPhase(f32 ahead)
+    {
+        const f32 steps = -0.5f * ahead;
+        return steps - std::floor(steps);
+    }
+
     // When the last move up of the row was over that is remembered; long ago if none is.
     static f64 StoodSince(std::span<const Departure> departures, u32 index, f64 time)
     {
@@ -518,10 +527,9 @@ namespace Kestrel::LiftBoarding
             if (share <= 0.0f)
                 return;
             const u64 turn = person ^ static_cast<u64>(std::llround(scene.Start * 16.0));
-            const f32 own = Unit(turn, 31);
-            const f32 way = own < 0.55f ? 0.10f + 0.31f * own / 0.55f : 0.60f + 0.30f * (own - 0.55f) / 0.45f;
-            const f32 sways = 0.012f * static_cast<f32>(std::sin(std::fmod(time * (1.3 + 0.6 * Unit(person, 32)), 6.283185307179586)));
-            out.Way = WayTo(std::clamp(way + sways, 0.08f, 0.92f), share);
+            const auto way = static_cast<f32>(std::min(static_cast<u32>(Unit(turn, 31) * static_cast<f32>(kWays)), kWays - 1));
+            const f32 stirs = 0.5f - 0.5f * static_cast<f32>(std::cos(std::fmod(time * (0.7 + 0.5 * Unit(person, 32)), 6.283185307179586)));
+            out.Way = (way + kWayIn * share + (0.5f - kWayIn) * stirs * Ease(5.0f * share - 4.0f)) / static_cast<f32>(kWays);
         }
 
         void Play(const Episode& episode, f64 time, Moment& out)
@@ -589,7 +597,7 @@ namespace Kestrel::LiftBoarding
             if (step > 1e-4f && step < 1.0f - 1e-4f)
             {
                 out.Look = Pose::Shuffle;
-                out.Share = 1.0f - step; // forward as the places ahead empty
+                out.Share = StepPhase(ahead); // forward as the places ahead empty
                 return out;
             }
             // While the row stands still it talks to its neighbour or does something of its own.
@@ -649,8 +657,7 @@ namespace Kestrel::LiftBoarding
             at.At.z -= aside * std::sin(at.Yaw);
             return at;
         };
-        // One beside the mark and the other behind: nobody has to go far back to get onto it.
-        const glm::vec3 ahead(0.0f, 0.0f, plan.Seats > 1 ? -(side + 1.0f) * kBesideSpread : 0.0f);
+        const glm::vec3 ahead(0.0f, 0.0f, -side * kBesideSpread);
         if (time < arrive)
         {
             Way way;
@@ -665,9 +672,9 @@ namespace Kestrel::LiftBoarding
             // Turn out of the row at the start and to the line at the end.
             out.Place.Yaw = MixAngle(from.Yaw, out.Place.Yaw, Ease(gone / 0.6f));
             out.Place.Yaw = MixAngle(out.Place.Yaw, 0.0f, Ease((gone - length + 0.7f) / 0.7f));
-            // Whole strides, and the first goes on from the shuffle it was in.
-            const f32 begun = 1.0f - (left - std::floor(left));
-            const f32 strides = std::ceil(begun + length / kStride);
+            // Whole steps, and the first goes on from the shuffle it was in.
+            const f32 begun = StepPhase(left);
+            const f32 strides = std::max(std::round(2.0f * (begun + length / kStride)), std::floor(2.0f * begun) + 1.0f) * 0.5f;
             const f32 phase = glm::mix(begun, strides, share);
             out.Look = Pose::Shuffle;
             out.Share = phase - std::floor(phase);

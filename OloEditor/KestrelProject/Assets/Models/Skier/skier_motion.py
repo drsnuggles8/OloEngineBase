@@ -66,7 +66,7 @@ CLIPS = (
     # The rope tow's handle comes past on the right, at the hip.
     Clip("BoardRope", 2.00, False, FAST),
     # Standing about in many ways, letting go of a lift, sliding on from it, and lying in the snow.
-    Clip("AtEase", 4.00, True),
+    Clip("AtEase", 18.00, True),
     Clip("GetOff", 4.80, True, FAST),
     Clip("GlideOut", 4.00, True),
     Clip("Lie", 16.00, True),
@@ -153,7 +153,7 @@ def stays(u, off, on, length):
     return length * ((1 - on + off) * ease((u - off) / (on - off)) - min(u, off) - max(u - on, 0))
 
 
-SIDE_LENGTH = .5  # metres a cycle
+SIDE_LENGTH = .55  # metres a cycle
 
 
 def side_step(phase):
@@ -163,7 +163,7 @@ def side_step(phase):
     left, right = stays(u, .04, .47, SIDE_LENGTH), stays(u, .53, .96, SIDE_LENGTH)
     up, after = pulse(u, .04, .17, .32, .47), pulse(u, .53, .66, .81, .96)
     wide = sin(pi * u) ** 2
-    return queue(0).add(height=-.035 * wide, pitch=.05 * wide, nod=.10 * wide, x=-.035 * up + .070 * after, hip_roll=-.03 * up + .04 * after, roll=.03 * up - .04 * after,
+    return queue(0).add(height=-.022 * pulse(u, 0, .05, .95, 1) - .040 * wide, pitch=.05 * wide, nod=.10 * wide, x=-.035 * up + .070 * after, hip_roll=-.03 * up + .04 * after, roll=.03 * up - .04 * after,
                         left_x=left, right_x=right, left_y=.075 * up, right_y=.075 * after, left_arm_tx=left, right_arm_tx=right, left_arm_ty=.09 * up, right_arm_ty=.09 * after,
                         left_arm_x=.5 * left, right_arm_x=.5 * right)
 
@@ -193,17 +193,38 @@ def shuffle(phase):
                      left_arm_tz=left["tz"], left_arm_ty=left["ty"], right_arm_tz=right["tz"], right_arm_ty=right["ty"])
 
 
+WAY_IN = .34  # from Queue into a way to stand, of its sixth of AtEase
+
+
+def ways(still):
+    """Ways to stand and wait, no two alike from a distance."""
+    top = dict(plant=0, hold=1, close=.3)
+    return (
+        # The chest over both poles, the hands on top of them, the seat out.
+        still.but(height=.915, x=0, z=-.170, pitch=.50, hip_pitch=.24, hip_roll=0, roll=0, nod=-.22, look=.30,
+                  left_arm=Arm(hx=.085, hy=1.115, hz=.330, px=.10, py=-.99, pz=.05, **top), right_arm=Arm(hx=-.085, hy=1.100, hz=.345, px=-.10, py=-.99, pz=.06, **top)),
+        # All the weight on the right leg, the left ski far ahead with the knee bent, the trunk leaned back.
+        still.add(x=-.075, hip_roll=-.13, roll=.12, pitch=-.13, yaw=-.22, look=-.45, tilt=.08, left_x=.03, left_z=.26, left_yaw=.04, left_arm_tx=.10, left_arm_tz=.20, left_arm_z=.06, right_arm_tz=-.12),
+        # Turned to the one on the left from the hips up.
+        still.add(yaw=.70, hip_yaw=.30, look=.62, roll=-.05, x=.05, hip_roll=.09, right_z=.10, right_arm_tz=.06, left_arm_tz=-.10, left_arm_tx=.06),
+        # A hand on the right hip, the elbow out, the weight across.
+        still.add(x=.080, hip_roll=.14, roll=-.10, look=-.35, yaw=-.16, tilt=-.05, right_x=-.03, right_z=.08).but(right_arm=Arm(hx=-.250, hy=.990, hz=.080, hold=1, px=-.30, py=-.90, pz=.32, elbow=.75, close=0)),
+        # The right arm straight out on its pole, a yard away, leaning on it.
+        still.add(x=-.090, roll=.20, hip_roll=-.10, look=-.75, yaw=-.24, tilt=.06, right_arm_tx=-.42, right_arm_tz=.16, right_arm_x=-.20, right_arm_y=.06, right_arm_close=-.8, left_arm_tz=-.05),
+        # A hand over the eyes, looking up the line, the pole hanging from its strap.
+        still.add(z=.030, x=.05, hip_roll=.08, roll=-.05, hip_pitch=-.06, pitch=-.12, nod=-.20, look=.10, right_z=.09, right_arm_tz=-.12).but(
+            left_arm=Arm(hx=.150, hy=1.610, hz=.225, hold=1, px=.34, py=-.93, pz=.14, elbow=.35, close=0)),
+    )
+
+
 def at_ease(phase):
-    """Ways to stand and wait, all in one clip: 0 and 1 are Queue. Up from 0 the weight goes onto the left leg, and
-    further on onto both poles, down over them; down from 1 it goes onto the right leg, the head turned, and further
-    onto a hand on the hip. The game holds each person somewhere of their own in it, never between the two."""
+    """Six ways to stand, a sixth of the clip for each: up to a third of its sixth from Queue into it, from there to the
+    middle a small movement, and the same back again. The game holds each person in one."""
     still = queue(0)
-    leg = still.add(x=.075, hip_roll=.13, roll=-.09, look=-.30, yaw=-.06, right_z=.10, right_x=-.02, tilt=.04, height=-.002)
-    poles = still.add(x=.030, z=-.090, height=-.022, pitch=.36, hip_pitch=.17, nod=-.10, look=.22, left_arm_z=.11, right_arm_z=.09, left_arm_tz=.13, right_arm_tz=.06,
-                      left_arm_x=-.05, right_arm_x=.05, left_arm_tx=-.05, right_arm_tx=.05)
-    other = still.add(x=-.050, hip_roll=-.10, roll=.08, look=.62, yaw=.18, hip_yaw=.06, left_z=.12, left_x=.05, left_yaw=.16, nod=.04, tilt=-.05, height=-.003, left_arm_z=.05, left_arm_tz=.17, left_arm_tx=.05, right_arm_tz=-.09)
-    hip = other.add(look=-.35, yaw=-.10, nod=-.08).but(right_arm=Arm(hx=-.290, hy=.990, hz=.080, hold=1, px=-.30, py=-.90, pz=.32, elbow=.75, close=0))
-    return poses(phase, (0, still), (.20, leg), (.42, poles), (.58, hip), (.80, other), (1, still))
+    way, u = divmod(6 * (phase % 1), 1)
+    v = min(u, 1 - u)
+    alive = max(v - WAY_IN, 0) / (.5 - WAY_IN)
+    return still.blend(ways(still)[int(way)], ease(v / WAY_IN)).add(look=.16 * alive, nod=.05 * alive, x=.012 * alive, yaw=.04 * alive, height=-.004 * alive, pitch=.015 * alive)
 
 
 def glide_out(phase):

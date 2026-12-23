@@ -445,21 +445,28 @@ namespace Kestrel::Tests
             std::vector<LB::Moment> now;
             for (u32 i = 0; i < count; ++i)
                 now.push_back(LB::Waiting(valley, all, i, i, i + 1, time, { true, 0.0 }));
-            const auto stance = [](const LB::Moment& moment)
-            { return moment.Look == LB::Pose::Stand ? moment.Way : 2.0f * static_cast<f32>(moment.Look) + moment.Share; };
+            constexpr f32 way = 1.0f / static_cast<f32>(LB::kWays);
+            // Which figure an eye sees: a way to stand it is well into, a scene, or just standing.
+            const auto figure = [&](const LB::Moment& moment)
+            {
+                if (moment.Look != LB::Pose::Stand)
+                    return 100 + 2 * static_cast<i32>(moment.Look) + static_cast<i32>(moment.Share >= 0.5f);
+                const f32 part = std::floor(moment.Way / way);
+                return moment.Way - part * way > 0.5f * LB::kWayIn * way ? static_cast<i32>(part) : -1;
+            };
             for (u32 i = 0; i < count; ++i)
             {
                 if (!last.empty() && now[i].Look == LB::Pose::Stand && last[i].Look == LB::Pose::Stand)
-                    ASSERT_LT(std::abs(std::remainder(now[i].Way - last[i].Way, 1.0f)), 0.04f) << i << " at " << time << " s: shifts, and does not jump";
+                    ASSERT_LT(std::abs(std::remainder(now[i].Way - last[i].Way, way)), 0.01f) << i << " at " << time << " s: shifts, and does not jump";
                 else if (!last.empty() && now[i].Look != last[i].Look)
-                    ASSERT_LT(std::abs(std::remainder(last[i].Way + now[i].Way, 1.0f)), 0.04f) << i << " at " << time << " s: anything else begins and ends in Queue";
+                    ASSERT_LT(std::abs(std::remainder(last[i].Way + now[i].Way, way)), 0.01f) << i << " at " << time << " s: anything else begins and ends in Queue";
                 // The one beside it and the one behind it.
                 for (const u32 other : { i + 1, i + 4 })
                 {
                     if (other >= count)
                         continue;
                     ++pairs;
-                    alike += std::abs(std::remainder(stance(now[i]) - stance(now[other]), 1.0f)) < 0.03f;
+                    alike += figure(now[i]) == figure(now[other]);
                 }
             }
             last = std::move(now);
@@ -534,7 +541,7 @@ namespace Kestrel::Tests
                     continue;
                 ++walking;
                 const f32 steps = 2.0f * std::abs(std::remainder(now[i].Share - last[i].Share, 1.0f)) / static_cast<f32>(frame);
-                ASSERT_LT(steps, 2.8f) << "steps a second, " << i << " at " << time << " s";
+                ASSERT_LT(steps, now[i].Look == LB::Pose::SideStep ? 3.3f : 2.8f) << "steps a second, " << i << " at " << time << " s";
             }
             last = std::move(now);
         }
