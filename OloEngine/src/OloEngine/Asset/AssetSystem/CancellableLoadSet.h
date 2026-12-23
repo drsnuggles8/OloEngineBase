@@ -13,6 +13,29 @@
 namespace OloEngine
 {
     /**
+     * @brief A load's work closure, shared by its task and its record.
+     *
+     * Whichever side wins the ticket's Queued transition owns it: the worker
+     * that moves the ticket to Running takes it out and runs it, so it goes when
+     * the work finishes, and a cancel that moves it to Cancelled releases it at
+     * once. A load cancelled before it starts thereby
+     * gives back what its closure captured (a groom, an asset, a generation
+     * input) when it is cancelled, not when a worker reaches the trivial body,
+     * which can be any time later on a busy pool or never behind a closed gate.
+     */
+    template<typename TResult>
+    class TCancellableLoadWork : public RefCounted
+    {
+      public:
+        explicit TCancellableLoadWork(std::function<TResult()> work)
+            : Work(std::move(work)) {}
+
+        // mutable for the same reason as FAssetLoadTicket::State: a record reached
+        // through a const reference still releases it after winning the ticket.
+        mutable std::function<TResult()> Work;
+    };
+
+    /**
      * @brief One load launched by a TCancellableLoadSet: its key, its task (whose
      *        result is the load's output), the ticket it races a cancel on, and the
      *        caller's payload (e.g. a byte estimate or the region it fills).
@@ -24,6 +47,7 @@ namespace OloEngine
         Tasks::TTask<TResult> Task;
         Ref<FAssetLoadTicket> Ticket;
         TPayload Payload{};
+        Ref<TCancellableLoadWork<TResult>> Work;
     };
 
     template<typename TKey, typename TResult, typename TPayload>
@@ -33,7 +57,8 @@ namespace OloEngine
         static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(Record::Key)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::Task)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::Ticket)> &&
-                                      TIsTriviallyRelocatable_V<decltype(Record::Payload)>;
+                                      TIsTriviallyRelocatable_V<decltype(Record::Payload)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::Work)>;
     };
 
     /** Cumulative counts of what cancellation did. */
@@ -55,14 +80,17 @@ namespace OloEngine
      *
      * | state at cancel           | Cancel()                                    | the result                                   |
      * |---------------------------|---------------------------------------------|----------------------------------------------|
-     * | queued, not started       | ticket Queued -> Cancelled; record abandoned | none: the body sees Cancelled and never runs the work |
+     * | queued, not started       | ticket Queued -> Cancelled; work closure released; record abandoned | none: the body sees Cancelled and never runs the work |
      * | running                   | record abandoned                            | produced, never extracted; dropped when reaped |
      * | completed, not extracted  | record handed to the caller to drop          | released by the caller                       |
      * | not live                  | nothing                                     | NotPending                                   |
      *
      * An abandoned record stays until its task completes: the task may still be
      * running code that references the owner, so the owner's shutdown waits for
-     * CollectTasks() — live and abandoned — before it goes away.
+     * CollectTasks() — live and abandoned — before it goes away. A load cancelled
+     * before it started holds nothing it captured meanwhile: the cancel released
+     * its work closure, on the caller's thread and under any lock the caller
+     * holds, so a work closure captures nothing whose release takes that lock.
      *
      * Records that leave the set are handed back through `outDropped` rather than
      * destroyed inside the set, so an owner holding a lock can release them (and
@@ -88,12 +116,17 @@ namespace OloEngine
                     const std::optional<Tasks::FTaskEvent>& startGate)
         {
             auto ticket = Ref<FAssetLoadTicket>::Create();
-            auto body = [ticket, work = std::move(work)]() -> TResult
+            auto shared = Ref<TCancellableLoadWork<TResult>>::Create(std::move(work));
+            auto body = [ticket, shared]() -> TResult
             {
                 auto expected = FAssetLoadTicket::EState::Queued;
                 if (!ticket->State.compare_exchange_strong(expected, FAssetLoadTicket::EState::Running))
-                    return TResult{};
-                return work();
+                    return TResult{}; // a cancel won and released the closure: never touch it
+                // Out of the shared holder before it runs, so what it captured goes
+                // when it finishes, as with a task body, not when the owner extracts
+                // or reaps the record, which may be much later.
+                const auto run = std::exchange(shared->Work, nullptr);
+                return run();
             };
 
             Tasks::TTask<TResult> task;
@@ -106,7 +139,7 @@ namespace OloEngine
             {
                 task = Tasks::Launch(debugName, std::move(body), Tasks::ETaskPriority::BackgroundNormal);
             }
-            m_Live.Add(FRecord{ std::move(key), std::move(task), std::move(ticket), std::move(payload) });
+            m_Live.Add(FRecord{ std::move(key), std::move(task), std::move(ticket), std::move(payload), std::move(shared) });
         }
 
         [[nodiscard]] const FRecord* FindLive(const TKey& key) const
@@ -132,8 +165,10 @@ namespace OloEngine
                 auto expected = FAssetLoadTicket::EState::Queued;
                 if (record.Ticket->State.compare_exchange_strong(expected, FAssetLoadTicket::EState::Cancelled))
                 {
-                    // Never runs its work. The (now trivial) body must still run before
-                    // the task handle may go, so it waits with the abandoned loads.
+                    // Never runs its work, so what the work captured goes now. The (now
+                    // trivial) body must still run before the task handle may go, so it
+                    // waits with the abandoned loads.
+                    record.Work->Work = nullptr;
                     ++m_Counters.CancelledBeforeStart;
                     result = EAssetLoadCancelResult::CancelledBeforeStart;
                     m_Abandoned.Add(std::move(record));
@@ -194,7 +229,8 @@ namespace OloEngine
             for (const FRecord& record : m_Live)
             {
                 auto expected = FAssetLoadTicket::EState::Queued;
-                record.Ticket->State.compare_exchange_strong(expected, FAssetLoadTicket::EState::Cancelled);
+                if (record.Ticket->State.compare_exchange_strong(expected, FAssetLoadTicket::EState::Cancelled))
+                    record.Work->Work = nullptr;
             }
         }
 

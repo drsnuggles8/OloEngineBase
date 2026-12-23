@@ -31,6 +31,7 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/SceneSerializer.h"
+#include "TestPaths.h"
 
 #include <glad/gl.h>
 #include <yaml-cpp/yaml.h>

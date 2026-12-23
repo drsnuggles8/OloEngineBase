@@ -41,6 +41,7 @@
 #include "OloEngine/Physics3D/SceneQueries.h"
 #include "OloEngine/Terrain/TerrainData.h"
 #include "OloEngine/Terrain/TerrainGenerator.h"
+#include "TestPaths.h"
 
 #include <filesystem>
 #include <fstream>

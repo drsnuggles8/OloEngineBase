@@ -10,6 +10,7 @@
 #include "OloEngine/Renderer/Material.h"
 #include "OloEngine/Renderer/MeshOptimization.h"
 #include "OloEngine/Renderer/MeshSource.h"
+#include "TestPaths.h"
 
 #include <nlohmann/json.hpp>
 #include <stb_image/stb_image.h>

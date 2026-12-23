@@ -69,6 +69,7 @@
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "TestRenderBackend.h"
 #include "TestTempDir.h"
+#include "TestPaths.h"
 
 #include <gtest/gtest.h>
 #include <glm/glm.hpp>
