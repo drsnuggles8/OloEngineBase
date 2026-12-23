@@ -1,7 +1,8 @@
 # Toboggan run: what the player builds and why
 
-Status: **proposal, not approved** ([#2185](https://github.com/drsnuggles8/OloEngineBase/issues/2185)). No code until the
-owner says yes. Numbers marked \* are our guesses, to be tried out in play.
+Status: **approved by the owner** on 2026-12-23 ([his answers](https://github.com/drsnuggles8/OloEngineBase/issues/2185#issuecomment-7991457338)
+on [#2185](https://github.com/drsnuggles8/OloEngineBase/issues/2185)). Numbers marked \* are our guesses, to be tried out in
+play. How the game does it: [fun-runs.md](fun-runs.md).
 
 **In short:** the player draws a run down the hill, shapes curves and waves from snow, tries it, opens it, and watches
 families ride. Later they make it longer and cooler. Small snow jumps come next with the same tool.
@@ -14,7 +15,7 @@ families ride. Later they make it longer and cooler. Small snow jumps come next 
 | <img src="fun-areas/step2.jpg" width="430" alt="Handles on a curve and on waves"> | **2. Shapes it:** pulls a curve wider, its wall higher, adds waves. | The snow and the colours change at once. |
 | <img src="fun-areas/step3.jpg" width="430" alt="Start gate, finish gate, sled hire hut and path"> | **3. Sets start and finish,** the sled hire and the path up. | Minutes to walk up; room to stop at the end. |
 | <img src="fun-areas/step4.jpg" width="430" alt="A test rider with speeds marked along the run"> | **4. Sends a test rider,** changes what does not work. | Speeds, and where the rider braked, was bored or tipped over. |
-| <img src="fun-areas/step5.jpg" width="430" alt="Many people riding, walking up and watching"> | **5. Opens it** with a name and a price. | People ride, shout, walk up and ride again. |
+| <img src="fun-areas/step5.jpg" width="430" alt="Many people riding, walking up and watching"> | **5. Opens it** with a name. | People ride, shout, walk up and ride again. |
 
 ## 2. The pieces
 
@@ -37,7 +38,7 @@ Work is for four people with shovels; 800 m with six curves is about a week. The
 | | |
 |---|---|
 | **Who rides** | Families with children, couples, beginners after ski school, guests who do not ski. Alone or two on a sled. |
-| **How they get up** | They walk and pull the sled: about 15 minutes for 80 m of height\*. Riding down takes 2 to 3 minutes. |
+| **How they get up** | They walk and pull the sled: about 20 minutes for 800 m with 80 m of height\*. A chairlift beside the run takes them and their sled up. Riding down takes 2 to 3 minutes. |
 | **What goes wrong** | Too fast: they tip over in a curve. Too slow: they get bored. Ice makes it faster, a bare patch stops the sled. Hard falls need the ski patrol. |
 | **How we see the fun** | Arms up and shouts on the waves, friends waving at the finish, a queue at the start. And one number: **how many ride again**. |
 
@@ -46,7 +47,8 @@ Work is for four people with shovels; 800 m with six curves is about a week. The
 - **New is fun:** after a few rides people want something new. A new curve or tunnel brings them back.
 - **Different people:** small children like it gentle, teenagers fast. So a second run is worth building.
 - **Known farther away:** a long run with a name brings families who would not come for skiing alone.
-- **Money comes from** sled hire, the hut's food and drinks, and later the evenings. A sled for the day costs about a fifth
+- **Riding is free.** Guests buy the lift pass, as everybody does, and it takes them up by lift.
+- **Money comes from** that pass, sled hire, the hut's food and drinks, and later the evenings. A sled for the day costs about a fifth
   of a day pass\*. An 800 m run costs about half as much as a 400 m rope tow\*.
 - **Every evening** the crew repairs the run, about 3 hours for four people\*. The same crew looks after the ski runs, so
   the player decides what comes first.
@@ -68,18 +70,21 @@ Work is for four people with shovels; 800 m with six curves is about a week. The
 | Now | Later |
 |---|---|
 | Draw, shape, test, open, change | Bridge and tunnel. Until then a run cannot cross a ski run |
-| Curves, waves, start, finish, sled hire, path up | Jump, together with the snow jumps |
+| Curves, waves, start, finish, sled hire, path up, going up by chairlift | Jump, together with the snow jumps |
 | Families and guests without skis (new: today every guest skis); falls; riding again | Lights and evening rides |
-| Wear, evening repair, price, name | Going up by lift; races |
+| Wear, evening repair, name | Races; other kinds of ticket |
 
 It is good enough when somebody new builds a run in five minutes and then wants to improve it.
 
-## 7. Three questions
+## 7. The owner's answers
 
-1. **May the player open a run that is too fast?** Recommendation: yes, with a clear warning. Families stay away, daring
-   people come and fall more often. The game refuses only what a sled cannot ride.
-2. **Should the jump wait for the snow jumps?** Recommendation: yes. Waves already lift a fast sled.
-3. **One price for the sled for the whole day, no ticket per ride?** Recommendation: yes. Then people ride again freely.
+From [his comment of 2026-12-23](https://github.com/drsnuggles8/OloEngineBase/issues/2185#issuecomment-7991457338):
+
+1. **May the player open a run that is too fast?** Yes, with a clear warning. Families stay away, daring people come and
+   fall more often. The game refuses only what a sled cannot ride.
+2. **Does the jump wait for the small ski jumps ([#2203](https://github.com/drsnuggles8/OloEngineBase/issues/2203))?** Yes.
+3. **How do guests pay?** "Guests have to buy a lift pass. The 'riding' itself is free." The kinds of ticket are an issue of
+   their own; until then everybody buys today's pass.
 
 ## Real runs we measure against
 

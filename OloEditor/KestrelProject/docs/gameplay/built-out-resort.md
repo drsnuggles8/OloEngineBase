@@ -23,7 +23,7 @@ next one.
 ## First: a toboggan run
 
 In a new area with its own name and character ([#2185](https://github.com/drsnuggles8/OloEngineBase/issues/2185)). It is
-part of the version for mid-2027. Its [design page](fun-areas.md) is a proposal; the owner approves it before any code.
+part of the version for mid-2027. Its [design page](fun-areas.md) is approved.
 
 - **What the player sees and hears right away:** the run takes shape while they draw it. Once it is open, people ride
   down, laugh, sometimes tip over, and go again.

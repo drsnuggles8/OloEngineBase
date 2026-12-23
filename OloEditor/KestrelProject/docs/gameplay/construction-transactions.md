@@ -43,6 +43,7 @@ replacement and demolition are the same for every kind.
 | lift | `LiftType` | a corridor along a straight line from its bottom station to its top station, with any pinned towers on it (2 to 16 points) | `BaseCost` + `CostPerMetre` × metres of line (station to station on the ground) + `CostPerTower` × towers | none; the line's engineered supports ([lift tool](lift-tool.md)) |
 | trail | `Work` (`Kind: Trail`) | a corridor along a centre line | `BaseCost` + `UnitCost` × metres of centre line | named designs add a network route and mask trees |
 | grade | `Work` (`Kind: Grade`) | a convex polygon or a corridor, and a target height | `BaseCost` + `UnitCost` × cubic metres moved (cut plus fill) | a terrain delta |
+| run | `FunRun` | a corridor of 10 m to either side of the drawn line | see [fun runs](fun-runs.md#building) | none; its trees make way |
 | clear | `Work` (`Kind: Clear`) | a convex polygon or a corridor | `BaseCost` + `UnitCost` × square metres cleared | a forest delta |
 
 Sizes are rounded to the nearest whole unit before they are priced. A **corridor** is the area within its half

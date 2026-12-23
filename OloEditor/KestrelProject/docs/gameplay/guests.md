@@ -202,7 +202,9 @@ rider is at the bottom station and makes its own next choice there.
 
 ## State view
 
-`OnTheWay` counts those of `Present` who are in a coach, on foot, waiting or on a sled (#2209).
+`OnTheWay` counts those of `Present` who are in a coach, on foot, waiting or brought down on a rescue sled (#2209).
+`AtRuns` counts those at a [toboggan run](fun-runs.md): riding, walking up or standing at its start or finish (#2185).
+`HireRevenueToday` and `UnpostedHire` are the sled hire's.
 
 `Kestrel.Guests`, one row, published also when the world has no guests (0, so the HUD reads "Guests 0").
 `PeakToday` is taken in time order, each admission counted at its own arrival second within a tick:
@@ -218,13 +220,13 @@ count. The native read-only `FindGuest` exposes the individual reasons. Selectin
 
 ## Save and digest
 
-The guests are a save-game block (format 3, including needs, breaks, pending injuries, complaints, the day report, each guest's way in or out and the coaches' runs): the price, the next serial, the unposted revenue, today's
+The guests are a save-game block (format 4, including needs, breaks, pending injuries, complaints, the day report, each guest's way in or out, the coaches' runs, and since format 4 the [toboggan runs](fun-runs.md#save-and-digest) with their riders): the price, the next serial, the unposted revenue, today's
 figures and the last night's recoveries, the arrival sources and every guest still out, in ID order. A save from another format, or one
 this module could not have written (out of order, an ID without the rider bit or beyond the next serial,
 an activity, skill or mood out of range, a run that ends before it starts, a source's credit or mix out
 of range), refuses the whole load with an error (D-6). The wake heap, the run occupancy and the routing
 tables are rebuilt on load. The [digest section](../validation/deterministic-core.md#the-state-digest)
-`Kestrel.Guests` (digest version 25) covers the same fields. `KestrelReplayTest`'s `Guests` scenario
+`Kestrel.Guests` (digest version 26) covers the same fields. `KestrelReplayTest`'s `Guests` scenario
 replays guest commands to the same digest at every speed, budget, camera and preset, and on the
 editor's fixed-step path.
 

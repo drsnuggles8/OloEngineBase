@@ -90,6 +90,21 @@ IDs `kestrel.piste_rule.*`. File: `PisteRules.olocontent`. A difficulty class of
 | `MinimumWidthCm` | unsigned 32-bit integer | optional, default 0 selects a caller-supplied threshold. A positive value imposes a minimum for the rating class. |
 | `Color` | vec4, each 0–1 | presentation; optional |
 
+### FunRun
+
+IDs `kestrel.run.*`. File: `FunRuns.olocontent`. What the player draws and shapes on the snow for fun ([fun runs](../gameplay/fun-runs.md), #2185). Schema version 1. A second kind needs only a definition.
+
+| Field | Meaning |
+|---|---|
+| `Name` | shown in the menu and on the panel |
+| `BaseCost`, `CostPerMetre`, `CostPerWall`, `CostPerWaves` | whole currency units: start, finish and hut; a metre of line; a curve with a wall one metre high (by height); a stretch with waves |
+| `HirePrice` | a sled for the day |
+| `MaxWallCm` (0–150), `MaxWaveCm` (0–60) | how high the player may pull them; 0: this kind has none |
+| `MaxSlopePermille` (40–600) | steeper is shown in red. It may be built |
+| `DailyGuests` | people who would come on an ordinary day if it were as much fun as can be |
+| `Lifts` | the lift types that take its guests and their sleds up |
+| `RequiresTech` | optional research |
+
 ### TechNode
 
 IDs `kestrel.tech.*`. File: `TechTree.olocontent`.

@@ -110,6 +110,9 @@ of 50 cm or more. A start costs 25 minor units plus one per full 100 L for
 pumping and power. The ledger must accept the expense before a gun draws
 water or a crew starts a pass. Inspect the Snowmaking and Grooming accounts.
 
+A [toboggan run](fun-runs.md#wear-and-the-evening) has the same order as a piste. The crew mends its walls and waves first,
+four an hour, then packs its bed with what is left of the shift.
+
 `Kestrel.SetGrooming` takes the construction ID, priority (0 natural,
 1 normal, 2 first) and a zero reserved word. `Kestrel.SnowOperations`
 publishes each service's status, wet bulb, water in litres, work and cost.

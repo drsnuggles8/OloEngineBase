@@ -47,6 +47,21 @@ On a forested test parcel, give the tree layers `ExclusionSplatmapChannel: 7` an
 
 To reproduce the forest check, run `python OloEditor/KestrelProject/Fixtures/make_trail_lab.py` from the repository root. Open the printed scene path in the KESTREL editor and enter Play. This 768 m test parcel uses the sandbox pines and a synthetic 30% descent. Choose Blue with R and draw down the fall line, read the refusal, choose Red and build. Branch between two interior points, then undo twice to restore the forest. The generator writes only into `build-cached/`.
 
+## Toboggan run
+
+Choose **Build → Pistes → Draw a toboggan run** or press **B** (#2185). Click where it starts, each curve down the hill, and the finish. The line on the snow is turquoise where it is easy, yellow where it is fast, and red with arrow heads where it is too fast or too steep; a card says why, at that place. A run that is too fast can be built. Drawn from the bottom up it is the same run.
+
+| Input | While a run is drawn |
+| --- | --- |
+| Click | Add a point. On a run that is being changed: add one on the line, or take hold of one |
+| Drag a point | Move it; a wider corner is a faster curve |
+| Drag the outer handle, `[` `]` | Height of the wall outside the curve |
+| **V** | None, low or high waves on the stretch after the point |
+| **X**, **Del**, **Backspace** | Next point, remove it, take back the last one |
+| **F2**, **Enter**, **Esc** | Name, build, cancel |
+
+Test and open the run from its panel, which then says how many of ten ride again. To change it, close it first and choose **Change the run**. How it works: [fun runs](../../OloEditor/KestrelProject/docs/gameplay/fun-runs.md).
+
 ## Lift construction
 
 Press L (or choose a row on the build menu's **Lifts** tab) to pick a lift type. Click the bottom
