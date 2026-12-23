@@ -472,12 +472,17 @@ namespace Kestrel::GuestCrowd
             auto leaving = LeavingOf(built);
             InQueue out;
             out.Index = place ? place->Index : 0;
+            bool foreseen = built && built->Foreseen;
             // The end of a long queue is kilometres from its head and the camera there.
-            if (!leaving.empty() && world.Cableways.Eye)
+            if (foreseen && world.Cableways.Eye)
             {
                 const auto behind = LiftBoarding::QueuePlace(built->Bottom, 0, static_cast<f32>(out.Index), glm::vec2(0.5f));
                 if (glm::distance(built->Stations[0].PointAt(behind, built->Yaw), *world.Cableways.Eye) >= LiftVisuals::kNearMetres)
+                {
+                    // Nor does anybody pass the time there: that needs the forecast.
                     leaving = {};
+                    foreseen = false;
+                }
             }
             if (leaving.empty())
             {
@@ -487,7 +492,7 @@ namespace Kestrel::GuestCrowd
             }
             out.Moment = LiftBoarding::Waiting(built ? built->Bottom : line.Queue, leaving, out.Index, place ? place->Ordinal : 0, guest,
                                                built ? built->RiderTime + (time - now) : time,
-                                               { built && built->Foreseen, place ? place->Together : std::numeric_limits<f64>::infinity() });
+                                               { foreseen, place ? place->Together : std::numeric_limits<f64>::infinity() });
             if (built)
             {
                 out.At = built->Stations[0].PointAt(out.Moment.Place, built->Yaw);

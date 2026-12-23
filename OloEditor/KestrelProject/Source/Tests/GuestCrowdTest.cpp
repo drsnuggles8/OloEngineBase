@@ -228,6 +228,7 @@ namespace Kestrel::Tests
         {
             G::Guest guest = Skier(serial, 700, 7, 2);
             guest.Lateral = 0;
+            guest.WakeAt = guest.Since + 150;
             GC::Proxy before, after;
             world.Year = 1985;
             ASSERT_TRUE(GC::MapGuest(guest, world, 1'050.0, 0.0f, before));
@@ -247,6 +248,30 @@ namespace Kestrel::Tests
         EXPECT_NEAR(people[1], 100.0f, 30.0f) << "half as many as there are skiers";
         EXPECT_LT(widest[0], 4.5f);
         EXPECT_GT(widest[1], 5.0f) << "they ride the lines their own clips were made for";
+
+        // In 100 s on those lines a board would do 17.7 m/s over the snow. Nobody is that fast:
+        // its turns get flatter, and it is still wider than anybody on skis.
+        std::array<f32, 2> fastest{};
+        widest = {};
+        for (u64 serial = 1; serial <= 60; ++serial)
+        {
+            G::Guest guest = Skier(serial, 700, 7, 2);
+            guest.Lateral = 0;
+            GC::Proxy last, proxy;
+            ASSERT_TRUE(GC::MapGuest(guest, world, 1'040.0, 0.0f, last));
+            const bool rides = last.Body == 3;
+            constexpr f64 frame = 1.0 / 30.0;
+            for (f64 now = 1'040.0 + frame; now < 1'060.0; now += frame)
+            {
+                ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy));
+                fastest[rides] = std::max(fastest[rides], glm::distance(proxy.Position, last.Position) / static_cast<f32>(frame));
+                widest[rides] = std::max(widest[rides], OffLine(proxy.Position));
+                last = proxy;
+            }
+        }
+        EXPECT_NEAR(fastest[1], 14.5f, 0.5f);
+        EXPECT_LT(fastest[0], 14.5f);
+        EXPECT_GT(widest[1], widest[0]);
 
         // What cannot be used is refused with its reason, never half read.
         const auto refused = [&](const char* key, const nlohmann::json& value)
