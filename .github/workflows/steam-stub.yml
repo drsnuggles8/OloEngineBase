@@ -247,14 +247,13 @@ jobs:
     # same-repo pull_request that touches the Steam seam, so the fork boundary in
     # this expression is live, not decorative.
     #
-    # NOT ON THE BOX FOR A `push` (#1084). A master push is a fleet cache warm, and the
-    # self-hosted compiler cache is a LOCAL ccache directory that no other runner can
-    # read -- so the warm banks nothing fleet-wide while holding one of two olo-ci
-    # runners, and while it queues the next merge evicts it via the single-pending-slot
-    # rule. asan.yml's Linux jobs carry the full note and the measurements.
+    # A MASTER PUSH AND A `ci-full-checks` PR RUN HERE TOO SINCE #2213. They were hosted
+    # while a build took an hour on either arm, and this job has no compiler cache on the
+    # hosted one: 46-92 minutes on every run, in the week when all 20 hosted slots were
+    # busy more than half of the time. On the box the cache is local disk, and with the
+    # PCH off a build with few changed files takes minutes. The job is one check on both
+    # arms, so the label changes nothing about which checks a pull request reports.
     runs-on: ${{ vars.OLO_LINUX_SELF_HOSTED == 'true'
-                 && !(github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ci-full-checks'))
-                 && github.event_name != 'push'
                  && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
                  && fromJSON('["self-hosted","linux","x64","olo-ci"]') || 'ubuntu-24.04' }}
     needs: detect-changes
