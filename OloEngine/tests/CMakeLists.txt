@@ -1287,6 +1287,7 @@ add_executable(OloEngine-Tests
 		SaveGame/FoliageShadowCasterSaveLoadTest.cpp
 		SaveGame/FoliageLodTransitionSaveLoadTest.cpp
 		SaveGame/TerrainMaterialSaveLoadTest.cpp
+		SaveGame/AuthoredFieldsSaveLoadTest.cpp
 		SaveGame/DestructibleComponentSaveLoadSanitizeTest.cpp
 		SaveGame/SaveFileWorldDatabaseTest.cpp
 		# Navigation Tests
