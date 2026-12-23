@@ -2000,10 +2000,11 @@ namespace Kestrel::Guests
             const u64 close = at - at % kSecondsPerDay + (Clock::Find(scene) ? Clock::ConfigOf(*Clock::Find(scene)) : CalendarConfig{}).LiftsCloseSecond;
             guests.ScratchUtilities.Reset();
             guests.ScratchOptions.Reset();
+            const Arrival::Point origin = guest.FromVillage ? Arrival::HouseOf(guest.Id).At : Arrival::Places::kStop;
             for (const u32 station : cache.Homes)
             {
                 const auto* place = PlaceOf(network, cache.NodeIds[static_cast<i32>(station)]);
-                const auto walk = place ? Arrival::WalkSeconds(valley, Arrival::Places::kStop, *place) : std::nullopt;
+                const auto walk = place ? Arrival::WalkSeconds(valley, origin, *place) : std::nullopt;
                 if (!walk)
                     continue;
                 std::optional<i32> best;
@@ -2043,6 +2044,9 @@ namespace Kestrel::Guests
             guest.FromVillage = rng.UniformU32(100) < Arrival::Tuning::kVillagePercent ? 1 : 0;
             guest.Home = ChooseStation(scene, guests, valley, batch, rng, guest, at);
             const auto* station = PlaceOf(PisteNetwork::Find(scene), guest.Home);
+            const u64 house = Arrival::Pack(Arrival::HouseOf(guest.Id).At);
+            if (guest.FromVillage && station && !Arrival::WalkSeconds(valley, Arrival::Unpack(house), *station))
+                guest.FromVillage = 0;
             const auto run = guest.FromVillage ? std::nullopt : Arrival::NextEntering(at, config);
             // Its own few seconds: people do not leave a coach or their houses all at once.
             const u64 own = (guest.Id * 0x9E3779B97F4A7C15ull) >> 40;
@@ -2055,7 +2059,6 @@ namespace Kestrel::Guests
                 return;
             }
             guest.FromVillage = 1;
-            const u64 house = Arrival::Pack(Arrival::HouseOf(guest.Id).At);
             const u64 open = at - at % kSecondsPerDay + config.LiftsOpenSecond;
             const u64 earliest = open - std::min<u64>(open % kSecondsPerDay, Arrival::Tuning::kEarliestWalkBefore);
             // Time to put the boots on, which also makes the walk known before it begins.

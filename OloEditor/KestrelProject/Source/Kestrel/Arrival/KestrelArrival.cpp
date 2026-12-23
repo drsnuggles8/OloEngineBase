@@ -108,8 +108,9 @@ namespace Kestrel::Arrival
         constexpr i32 kSide = 2 * kReach + 1;
         constexpr i32 kStepCm = 1'000;
         constexpr u32 kNever = ~0u;
-        // Nobody walks longer than this, tenths of a second.
-        constexpr u32 kFarthest = 20 * 60 * 10;
+        // Nobody walks longer than this, tenths of a second: covers any village house
+        // to any valley station within kWalkLimitSeconds of the coach stop.
+        constexpr u32 kFarthest = 35 * 60 * 10;
         // People walk on the road where there is one: elsewhere a way counts for a fifth more.
         constexpr u32 kOffRoadShare = 12;
         constexpr u32 kRoadShare = 10;
