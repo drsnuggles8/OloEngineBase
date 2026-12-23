@@ -13,7 +13,7 @@ from pathlib import Path
 from skier_mesh import LOD_SEGMENTS, OUTFITS, Surface, build_skier, materials, rigid
 from skier_motion import (
     CLIPS, IDENTITY, JOINTS, GETS_UP_AFTER, PREVIEW_SECONDS, RUN_END, RUN_START, SLOPE, add, clamp, clip_style,
-    MANNERS, descent_path, dot, ease, inverse, preview_sample, qmul, rotate, skier_pose, snow_height, sub,
+    ABILITIES, MANNERS, POLE_LENGTH, POLE_SHAFT, descent_path, dot, ease, inverse, linked_turns, mul, preview_sample, qmul, rotate, skier_pose, snow_height, sub, unit,
 )
 
 HERE = Path(__file__).resolve().parent
@@ -284,14 +284,34 @@ def presentation_samples():
                         "steering": round(steering, 7)})
     keys = [(frame / 4, round(descent_input(frame / 4)[3], 7))
             for frame in range(int(RUN_START * 4), 17 * 4 + 1)]
-    # The line each linked-turns clip was made for; the game's own table must agree.
-    turns = [{"clip": "Turns" + ability + ("Steep" if steep else ""), "length": manner.length, "width": manner.width}
-             for (ability, steep), manner in MANNERS.items()]
-    return json.dumps({"markers": samples, "steeringKeys": keys, "turns": turns}, indent=2, allow_nan=False) + "\n"
+    # Where the planted pole's point is for the skier, from phase to phase: on the game's line it stays in one place.
+    plants = []
+    for ability in ("Good", "Expert"):
+        for steep in (0, 1):
+            manner = MANNERS[ability, steep]
+            points = []
+            for i in range(5):
+                phase = .486 + i / 4 * (.5 / manner.travel - .004)
+                position, rotation = skier_pose(linked_turns(phase, ABILITIES.index(ability) / 3, steep))["LeftPole"]
+                x, _, z = sub(position, mul(rotate(rotation, unit(POLE_SHAFT)), POLE_LENGTH))
+                points.append([round(phase, 6), round(x, 5), round(z, 5)])
+            plants.append({"clip": "Turns" + ability + ("Steep" if steep else ""), "points": points})
+    return json.dumps({"markers": samples, "steeringKeys": keys, "plants": plants}, indent=2, allow_nan=False) + "\n"
+
+
+def movement():
+    # What the game needs to know of this set of movements (GuestMotion.h reads it): the bodies, from which
+    # skill each ability turns, and the line each linked-turns clip was made for.
+    turns = [{"clip": "Turns" + ability + ("Steep" if steep else ""), "length": MANNERS[ability, steep].length, "width": MANNERS[ability, steep].width}
+             for steep in (0, 1) for ability in ABILITIES]
+    return json.dumps({"name": "Skis", "share": 1, "fromYear": 0,
+                       "bodies": [{"name": outfit.name, "model": f"Models/Skier/{outfit.name}LOD0.gltf"} for outfit in OUTFITS],
+                       "liftAttendant": "Slate", "clips": {}, "fromSkill": [0, 250, 520, 820], "steepGrade": .26, "turns": turns},
+                      indent=2, allow_nan=False) + "\n"
 
 
 def build():
-    files = {"SkierTwill.png": twill(), "PreviewSamples.json": presentation_samples()}
+    files = {"SkierTwill.png": twill(), "PreviewSamples.json": presentation_samples(), "Movement.json": movement()}
     clips = [(clip.name, clip.seconds, clip.cycle,
               lambda t, clip=clip: skier_pose(clip_style(clip.name, t / clip.seconds)), clip.rate) for clip in CLIPS]
     motion = motion_buffer(JOINTS, clips)

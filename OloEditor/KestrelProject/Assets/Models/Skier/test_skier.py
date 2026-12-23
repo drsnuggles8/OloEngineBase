@@ -4,7 +4,7 @@ import json
 import re
 import struct
 import unittest
-from math import cos, degrees, isfinite, sin, sqrt
+from math import cos, degrees, isfinite, sin, sqrt, tau
 
 from build_skier import FORMAT, HERE, WIDTH, carriers
 from skier_mesh import LOD_SEGMENTS, OUTFITS, build_skier
@@ -15,7 +15,7 @@ from skier_motion import (
 from skier_moves import ACROSS, SITS_AT
 from people_motion import BENCH_BEHIND, HANDLES, HALF, LINGER, SEAT, SHOVEL_GRIP, WALK_LENGTH, lingering
 from skier_pose import POLE_LENGTH, POLE_SHAFT, Leg, Style, axis_angle, mul, qmul, unit
-from skier_turns import ABILITIES, MANNERS, linked_turns
+from skier_turns import ABILITIES, MANNERS, TURN_JOINT, linked_turns
 
 
 def signed_turn_report(signed_turn):
@@ -208,8 +208,18 @@ class SkierAuthoringTest(unittest.TestCase):
         self.assertLess(step(pose("GetUp", 1), pose("Queue", 0)), 1e-6)
         for name in ("Jump", "Hop", "JumpBad", "FallForward", "Fall", "Stop"):
             self.assertLess(step(pose(name, 0), straight), 1e-6, name)
-        for name in ("Jump", "Hop"):
+        for name in ("Jump", "Hop", "SetOff"):
             self.assertLess(step(pose(name, 1), straight), 1e-6, name)
+        self.assertLess(step(pose("SetOff", 0), pose("Queue", 0)), 1e-6)
+        # Wherever a skier begins to turn, stops turning or falls the game plays an eighth of these.
+        for ground in ("", "Steep"):
+            name = "Join" + (ground or "Gentle")
+            for i, ability in enumerate(ABILITIES):
+                self.assertLess(step(pose(name, (2 * i + 1) / 8), pose("Turns" + ability + ground, TURN_JOINT)), 1e-6, (name, ability))
+                self.assertLess(step(pose(name, (2 * i + 2) / 8), straight), 1e-6, (name, ability))
+            self.assertLess(step(pose(name, 0), pose("Snowplough", 0)), 1e-6, name)
+            # Control: without them the change would be a jump.
+            self.assertGreater(min(step(pose("Turns" + ability + ground, TURN_JOINT), straight) for ability in ABILITIES), .15)
         # Two scenes in one clip: the game can play either half.
         for name, rest in (("Wait", "Queue"), ("Stand", "Stand"), ("WaitCold", "Queue"), ("WaitTalk", "Queue"), ("Instruct", "Queue"), ("Talk", "Stand"), ("SitTalk", "Sit"), ("Eat", "Eat"), ("Attendant", "Attendant")):
             for phase in (0, HALF, 1):
@@ -291,16 +301,24 @@ class SkierAuthoringTest(unittest.TestCase):
                     self.assertGreater(abs(dot(joints[side + "Pole"][1], joints[side + "Hand"][1])), 1 - 1e-9, (clip.name, eighth))
 
     def test_a_planted_pole_stands_still_while_the_skier_passes_it(self):
+        # On the line the game puts the skier on: across the run as well as down it, and turned the way it goes.
+        def slips(name, steep, size):
+            manner = MANNERS[name, steep]
+            points = []
+            for i in range(9):
+                phase = .486 + i / 8 * (.5 / manner.travel - .004)
+                x, y, z = pole_point(skier_pose(linked_turns(phase, ABILITIES.index(name) / 3, steep)), "Left")
+                self.assertLess(y, .03, (name, steep))
+                a = manner.heading(phase)
+                points.append((size * manner.width * sin(tau * phase) + x * cos(a) + z * sin(a), size * manner.length * phase + z * cos(a) - x * sin(a)))
+            return max(max(axis) - min(axis) for axis in zip(*points))
+
         for name in ("Good", "Expert"):
             for steep in (0, 1):
-                manner = MANNERS[name, steep]
-                points = []
-                for i in range(9):
-                    phase = .486 + i / 8 * (.5 / manner.length - .004)
-                    x, y, z = pole_point(skier_pose(linked_turns(phase, ABILITIES.index(name) / 3, steep)), "Left")
-                    points.append((x, y, z + manner.length * phase))
-                self.assertLess(max(max(axis) - min(axis) for axis in zip(*points)), .03, (name, steep))
-                self.assertLess(max(point[1] for point in points), .03, (name, steep))
+                self.assertLess(slips(name, steep, 1), .005, (name, steep))
+                # Nobody's turns are more than a tenth longer or shorter in the game.
+                for size in (.9, 1.1):
+                    self.assertLess(slips(name, steep, size), .06, (name, steep, size))
                 # Half a cycle later it is the other hand's.
                 self.assertLess(pole_point(skier_pose(linked_turns(.988, ABILITIES.index(name) / 3, steep)), "Right")[1], .03)
 

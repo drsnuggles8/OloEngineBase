@@ -16,10 +16,10 @@ from skier_pose import (
     dot, ease, inverse, loop, mix, mul, poses, pulse, qmul, ripple, rotate, skier_pose, sub, track, unit,
 )
 from skier_moves import (
-    double_pole, fall, get_up, head_over, hop, jump, jump_badly, side_slip, sit_down_backwards, skate, stop, tuck,
+    double_pole, fall, get_up, head_over, hop, jump, jump_badly, set_off, side_slip, sit_down_backwards, skate, stop, tuck,
 )
 from skier_turns import (
-    ABILITIES, APEX, MANNERS, POWDER, carve, held_turn, linked_turns, plough, snowplough, straight, swing,
+    ABILITIES, APEX, MANNERS, POWDER, carve, held_turn, join, linked_turns, plough, snowplough, straight, swing,
 )
 
 
@@ -66,6 +66,10 @@ CLIPS = (
     *(Clip("Turns" + ability + ground, MANNERS[ability, steep].seconds, True, FAST if ability in ("Good", "Expert") else 24)
       for steep, ground in enumerate(("", "Steep")) for ability in ABILITIES),
     Clip("TurnsPowder", POWDER.seconds, True, FAST),
+    # Into the turns, out of them and into a fall, on gentle and on steep ground; and from standing to gliding.
+    Clip("JoinGentle", 2.40, False, FAST),
+    Clip("JoinSteep", 2.40, False, FAST),
+    Clip("SetOff", 2.40, False),
     # Between the turns. What each begins and ends as is in skier_moves.py.
     Clip("Skate", 2.20, True),
     Clip("DoublePole", 1.90, True, FAST),
@@ -253,6 +257,8 @@ def clip_style(name, phase):
         steep = name.endswith("Steep")
         ability = ABILITIES.index(name.removeprefix("Turns").removesuffix("Steep")) / (len(ABILITIES) - 1)
         return linked_turns(phase, ability, float(steep))
+    if name.startswith("Join"):
+        return join(phase, float(name == "JoinSteep"))
     if name.startswith("Board"):
         return board(name, phase)
     side = 1 if name.endswith("Right") else -1
@@ -262,7 +268,7 @@ def clip_style(name, phase):
         return held_turn(side, phase, swing(APEX, MANNERS["Good", 0]), .012, .7)
     if name in ("CarveLeft", "CarveRight"):
         return held_turn(side, phase, carve(phase), .010, .6)
-    from_queue = {"GetUp": get_up, "Stop": stop, "WaitCold": wait_cold, "WaitTalk": wait_talk, "Instruct": instruct}
+    from_queue = {"GetUp": get_up, "Stop": stop, "SetOff": set_off, "WaitCold": wait_cold, "WaitTalk": wait_talk, "Instruct": instruct}
     if name in from_queue:
         return from_queue[name](phase, queue(0))
     if name == "StopSignal":

@@ -7,7 +7,7 @@ sideways stance, is another function that returns a `Style`: nothing below the S
 """
 
 from dataclasses import dataclass
-from math import atan, atan2, cos, sin, tau
+from math import atan, atan2, cos, hypot, sin, tau
 
 from skier_pose import Arm, Leg, Style, ease, loop, mix, poses, pulse, ripple, track
 
@@ -71,6 +71,21 @@ class Manner:
         phase = start + distance / self.length
         return self.width * sin(tau * phase), self.heading(phase), phase
 
+    @property
+    def travel(self):
+        """Metres the skier goes in a cycle where it crosses the run, the way sideways included."""
+        return hypot(self.length, self.width * tau)
+
+    def passed(self, point, start, phase):
+        """Where a point on the snow is for the skier at `phase` that was at `point` (x, z) for it at `start`."""
+        def turned(x, z, angle):
+            return x * cos(angle) + z * sin(angle), z * cos(angle) - x * sin(angle)
+
+        x, z = turned(*point, self.heading(start))
+        x += self.width * (sin(tau * start) - sin(tau * phase))
+        z += self.length * (start - phase)
+        return turned(x, z, -self.heading(phase))
+
 
 # Ability down the page, gentle and steep ground across it. On steep ground a beginner
 # crosses the hill in fear, an expert goes straight down it in quick short swings.
@@ -133,10 +148,11 @@ def swing(u, m):
 
     def arm(t):
         # This side's pole is planted at half the cycle, for the turn towards it.
-        # The point stays where it went in for half a metre of the run.
-        stays = .484 + .5 / m.length
+        # The point stays where it went in for half a metre of the skier's way, which here is across the run.
+        stays = .484 + .5 / m.travel
         plant = pulse(t, .464, .484, stays, stays + .024)
         r = m.reach
+        tx, tz = m.passed((m.hands + .13, .28 + .24 * r), .480, t)
         upright = m.flick + .56 * (.474 - m.flick)
         # From deep in a short turn there is no room under the hand: the pole goes round the side.
         aside = min((.40 - m.flick) / .09, 1)
@@ -151,7 +167,7 @@ def swing(u, m):
                    py=loop(t, (.05, -.72), (m.flick - .10, -.70), (m.flick, -.74), (upright, mix(-.98, -.80, aside)), (.474, -.90), (.53, -.84), (.62, -.68), (.80, -.70)),
                    pz=loop(t, (.05, -.66), (m.flick - .10, -.68), (m.flick, -.60), (upright, -.10), (.474, .42 * r), (.53, -.46), (.62, -.74), (.80, -.70)),
                    elbow=loop(t, (.10, -.12), (.30, -.10), (.47, -.24), (.76, -.42)),
-                   tx=m.hands + .13, tz=.28 + .24 * r - m.length * (t - .480), plant=plant)
+                   tx=tx, tz=tz, plant=plant)
 
     return Style(
         height=height - .6 * m.sink * (.5 - .5 * cos(2 * tau * (u - .03))), x=inside, z=-.022 - m.back - .42 * (.893 - height) + .035 * both(u, (.0, 1), (.12, .1), (.38, 0)),
@@ -273,6 +289,23 @@ def linked_turns(phase, ability, steep):
             for k in (first, first + 1)]
     share = place - first
     return rows[0] if share <= 0 else rows[1] if share >= 1 else rows[0].blend(rows[1], share)
+
+
+# ── Into the turns and out of them ───────────────────────────────────────────
+
+TURN_JOINT = .5  # the phase of every linked-turns clip at which the game leaves it or comes to it
+
+
+def join(phase, steep):
+    """From riding straight into the linked turns of each ability and back: an odd eighth is Turns<Ability> at
+    TURN_JOINT, the even ones beside it are Straight, and the first of all is Snowplough, for a beginner's fall.
+    The game plays one eighth, forwards or backwards, wherever a skier begins to turn, stops turning or falls."""
+    eighth = min(int(phase * 8), 7)
+
+    def at(k):
+        return linked_turns(TURN_JOINT, (k // 2) / (len(ABILITIES) - 1), steep) if k % 2 else straight(0) if k else snowplough(0)
+
+    return at(eighth).blend(at(eighth + 1), ease(phase * 8 - eighth))
 
 
 # ── One posture at a time ────────────────────────────────────────────────────

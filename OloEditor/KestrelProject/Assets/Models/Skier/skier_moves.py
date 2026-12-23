@@ -100,6 +100,16 @@ def stop(phase, standing):
     return poses(phase, (0, start), (.17, up), (.40, dig), (.58, dig.add(height=.018, roll=.04, left_edge=.08, right_edge=.08)), (.84, settle), (1, stands))
 
 
+def set_off(phase, standing):
+    """The poles come out of the snow, the knees give, and it glides. Begins as Queue, ends as Straight; backwards it
+    runs out and stands."""
+    lifts = standing.add(height=-.030, z=.010, pitch=.10, nod=.02).but(
+        left_arm=replace(standing.left_arm, plant=0, y=-.34, z=.27, px=.12, py=-.90, pz=-.30, close=.4),
+        right_arm=replace(standing.right_arm, plant=0, y=-.35, z=.30, px=-.12, py=-.90, pz=-.30, close=.4))
+    rolls = standing.blend(straight(0), .65).add(height=-.025, pitch=.06).but(left_arm=lifts.left_arm.blend(straight(0).left_arm, .6), right_arm=lifts.right_arm.blend(straight(0).right_arm, .6))
+    return poses(phase, (0, standing), (.25, lifts), (.625, rolls), (1, straight(0)))
+
+
 # ── In the air ───────────────────────────────────────────────────────────────
 # The root is the snow under the skis on the ground and the skis themselves in the air:
 # the game lifts it along the jump between TAKE_OFF and LANDING.
