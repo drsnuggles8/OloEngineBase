@@ -29,6 +29,7 @@
 // =============================================================================
 
 #include "SnowSurface.glsl"
+#include "TerrainValueNoise.glsl"
 
 float oloTerrainSnowWeight(vec3 worldPosAbs, vec3 vertexNormal, vec4 snowClip, bool accumulating)
 {
@@ -68,8 +69,13 @@ float oloTerrainApplySnow(vec3 worldPosAbs, vec3 posDx, vec3 posDy, vec3 vertexN
     }
     OloSnowSurface snow = oloSnowSurfaceEvaluate(worldPosAbs, posDx, posDy, geoN, N, ao, canopy);
     // The far forest is a colour on this ground: its crowns whiten as the trees do.
+    // By stands: wind and sun leave some of them darker. At one mean the forest is a flat grey.
     if (canopy > 0.0)
-        albedo = mix(albedo, u_SnowTreeSnow.rgb, canopy * oloSnowMeanTreeCover(snow.Canopy * u_SnowTreeSnow.a));
+    {
+        float stands = 0.6 * oloTerrainValueNoise(worldPosAbs.xz / 41.0) + 0.4 * oloTerrainValueNoise(worldPosAbs.xz / 170.0);
+        float cover = oloSnowMeanTreeCover(snow.Canopy * u_SnowTreeSnow.a) * mix(0.35, 1.65, smoothstep(0.2, 0.8, stands));
+        albedo = mix(albedo, u_SnowTreeSnow.rgb, canopy * cover);
+    }
     if (!oloSnowLayerActive(snow.Weight))
         return 0.0;
     albedo = mix(albedo, snow.Albedo, snow.Weight);
