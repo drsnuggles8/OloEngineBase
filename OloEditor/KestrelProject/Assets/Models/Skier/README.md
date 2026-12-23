@@ -129,7 +129,7 @@ clip. `lingering()` gives the phase; `LiftBoarding::PassTheTime` does the same i
 | clip | begins | ends |
 |---|---|---|
 | `Shuffle` | `Queue` at 0, 0.5 and 1; two long sliding steps, 1.8 m a cycle (`SHUFFLE_LENGTH`, `kStride` in the game): one ski slides ahead in each half, and each pole stands in the snow for half a cycle, is lifted, and is set again | |
-| `BoardBar`, `BoardChair` | `Queue`; 0.5 is ready for the carrier | `TBar`, `Chair`; backwards to get off |
+| `BoardBar`, `BoardChair` | `Queue`; 0.5 is ready for the carrier | `TBar`, `Chair` |
 | `BoardBarRight`, `BoardRope` | the same, for who has the T-bar's stem on the right, and for the rope tow | `TBarRight`, `RopeTow` |
 | `SetOff` | `Queue` | `Straight`; backwards to run out and stand |
 | `AtEase` | `Queue` at 0 and 1. In between ways to stand: 0.2 on the left leg, 0.42 over both poles, 0.58 to 0.65 a hand on the hip, 0.8 on the right leg. Hold somebody at a phase of their own, never between 0.42 and 0.58 | |
