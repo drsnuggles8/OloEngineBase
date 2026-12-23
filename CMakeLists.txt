@@ -404,6 +404,12 @@ if(NOT DEFINED CACHE{FETCHCONTENT_BASE_DIR})
 	set(FETCHCONTENT_BASE_DIR "${PROJECT_SOURCE_DIR}/OloEngine/vendor" CACHE PATH "" FORCE)
 endif()
 
+# A new worktree clones the repositories these files pin from another worktree (#2212).
+olo_prepare_fetched_sources(
+    ${CMAKE_SOURCE_DIR}/OloEngine/CMakeLists.txt
+    ${CMAKE_SOURCE_DIR}/OloEngine/vendor/CMakeLists.txt
+    ${CMAKE_SOURCE_DIR}/cmake/fsr2.cmake)
+
 # Fuzzing.cmake must be included BEFORE add_subdirectory(OloEngine) so its
 # add_compile_definitions(_DISABLE_VECTOR_ANNOTATION …) propagates to the
 # OloEngine static lib. Otherwise the harnesses fail to link with a /failif
