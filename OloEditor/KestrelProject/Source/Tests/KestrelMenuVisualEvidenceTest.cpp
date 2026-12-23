@@ -1,6 +1,6 @@
 // OLO_TEST_LAYER: L6
 
-// Headless 1920x1080 captures of KESTREL's front-end screens (#1759) in all three UI themes:
+// Headless 1920x1080 captures of KESTREL's front-end screens (#1759) in every UI theme:
 // the main menu before and after the first save (keyboard focus on its first button), New game,
 // Settings on each of its five tabs, Credits and Load (a fixed list of saves) over the launcher scene, and the pause menu, its Save page,
 // the save notices and Settings opened from it over a paused
@@ -170,7 +170,7 @@ namespace Kestrel::Tests
             std::vector<u8> Pixels;
         };
 
-        TEST(KestrelMenuVisualEvidence, CapturesEveryScreenInAllThreeThemesAt1080p)
+        TEST(KestrelMenuVisualEvidence, CapturesEveryScreenInEveryThemeAt1080p)
         {
 #if OLO_ENABLE_CSHARP_SCRIPTING
             const auto mode = Env::Get("OLO_KESTREL_MENU_VISUAL");
@@ -209,7 +209,7 @@ namespace Kestrel::Tests
 
             const std::filesystem::path outDir = editorRoot / "assets" / "tests" / "visual";
             const auto themes = Menu::Themes();
-            ASSERT_EQ(themes.size(), 3u);
+            ASSERT_GE(themes.size(), 4u);
             std::vector<Capture> captures;
 
             // One screen: kSettle frames of `draw` in the styled UI, then the frame read back.
