@@ -67,21 +67,37 @@ if (-not $jobs) {
 [void] [System.IO.Directory]::CreateDirectory($BaseDir)
 $taken = @($jobs | ForEach-Object -ThrottleLimit 6 -Parallel {
     $pin = $_.Pin
-    $staging = "$($_.Target).seeding"
-    if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
-    # --local shares the other clone's object files as hard links; git never changes one. The
-    # checkout writes the files from those objects, so an edit made over there does not come along.
-    $log = git clone -q --local --no-checkout -c core.fsmonitor=false $_.From $staging 2>&1
-    if ($LASTEXITCODE -eq 0) { $log = git -C $staging checkout -q --detach $pin.Commit 2>&1 }
-    if ($LASTEXITCODE -eq 0) { $log = git -C $staging remote set-url origin $pin.Url 2>&1 }
-    if ($LASTEXITCODE -eq 0 -and -not (Test-Path -LiteralPath "$staging/.gitmodules")) {
-        [System.IO.File]::WriteAllText("$staging/.git/olo-pin", $pin.Commit)
-        [System.IO.Directory]::Move($staging, $_.Target)
-        $pin.Name
+    $from = $_.From
+    $target = $_.Target
+    $staging = "$target.seeding-$PID-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+    try {
+        # --local shares the other clone's object files as hard links; git never changes one. The
+        # checkout writes the files from those objects, so an edit made over there does not come along.
+        $log = git clone -q --local --no-checkout -c core.fsmonitor=false $from $staging 2>&1
+        if ($LASTEXITCODE -eq 0) { $log = git -C $staging checkout -q --detach $pin.Commit 2>&1 }
+        if ($LASTEXITCODE -eq 0) { $log = git -C $staging remote set-url origin $pin.Url 2>&1 }
+        if ($LASTEXITCODE -eq 0 -and -not (Test-Path -LiteralPath "$staging/.gitmodules")) {
+            [System.IO.File]::WriteAllText("$staging/.git/olo-pin", $pin.Commit)
+            try {
+                [System.IO.Directory]::Move($staging, $target)
+                $pin.Name
+            }
+            catch {
+                # Another concurrent configure (e.g. dev-cached vs clangcl) published first;
+                # keep the published directory and discard only our own staging directory.
+                if (-not (Test-Path -LiteralPath $target)) {
+                    Write-Host "-- fetched sources: $($pin.Name) could not be published to ${target}: $($_.Exception.GetBaseException().Message)"
+                }
+            }
+        }
+        elseif ($log) {
+            Write-Host "-- fetched sources: $($pin.Name) could not be taken from ${from}: $log"
+        }
     }
-    else {
-        if ($log) { Write-Host "-- fetched sources: $($pin.Name) could not be taken from $($_.From): $log" }
-        if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
+    finally {
+        if (Test-Path -LiteralPath $staging) {
+            Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
+        }
     }
 })
 Write-Host ('-- fetched sources: {0} taken from other worktrees in {1:n0} s ({2})' -f

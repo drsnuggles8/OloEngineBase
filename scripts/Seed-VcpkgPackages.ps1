@@ -78,12 +78,31 @@ public static class OloPackageLinks
     public static int[] Take(string from, string to, string[] entries)
     {
         var files = new List<string>();
+        var listed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (string entry in entries)
         {
             if (entry.EndsWith("/"))
                 Directory.CreateDirectory(Long(Path.Combine(to, entry)));
             else
+            {
                 files.Add(entry);
+                listed.Add(entry.TrimStart('/').Replace('/', Path.DirectorySeparatorChar));
+            }
+        }
+        // Validate completeness against the donor tree's actual installed files on disk: every file
+        // outside vcpkg/ must be accounted for by the union of the .list files.
+        string fromRoot = Path.GetFullPath(from).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        string longFromRoot = Long(fromRoot);
+        foreach (string sub in Directory.GetDirectories(longFromRoot))
+        {
+            if (string.Equals(Path.GetFileName(sub), "vcpkg", StringComparison.OrdinalIgnoreCase))
+                continue;
+            foreach (string file in Directory.GetFiles(sub, "*", SearchOption.AllDirectories))
+            {
+                string rel = file.Substring(longFromRoot.Length + 1);
+                if (!listed.Contains(rel))
+                    throw new IOException("unlisted file in donor tree: " + rel + " (package list is incomplete)");
+            }
         }
         int linked = 0, copied = 0;
         Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = 8 }, file =>

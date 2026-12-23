@@ -14,6 +14,7 @@ import unittest
 
 REPO = Path(__file__).resolve().parents[1]
 SEED_PACKAGES = REPO / 'scripts/Seed-VcpkgPackages.ps1'
+SEED_SOURCES = REPO / 'scripts/Seed-VendoredSources.ps1'
 SET_PRIORITY = REPO / 'scripts/Set-ConfigurePriority.ps1'
 VCPKG_ROOT = Path(os.environ.get('VCPKG_ROOT', 'missing'))
 TRIPLET = 'olo-test'
@@ -76,7 +77,8 @@ def write_port(tree, name, content):
     write(port / 'vcpkg.json', json.dumps({'name': name, 'version-string': '1'}))
     write(port / 'portfile.cmake',
           f'file(WRITE "${{CURRENT_PACKAGES_DIR}}/include/{name}.h" "{content}")\n'
-          f'file(WRITE "${{CURRENT_PACKAGES_DIR}}/share/{name}/copyright" "none")\n')
+          f'file(WRITE "${{CURRENT_PACKAGES_DIR}}/share/{name}/copyright" "none")\n'
+          f'file(WRITE "${{CURRENT_PACKAGES_DIR}}/tools/{name}/tool.txt" "{content}")\n')
 
 
 @unittest.skipUnless(os.name == 'nt' and shutil.which('pwsh') and (VCPKG_ROOT / 'vcpkg.exe').is_file(),
@@ -202,11 +204,21 @@ class FirstConfigure(unittest.TestCase):
             write(status, finished.replace('install ok installed', 'install ok half-installed'))
             self.assert_not_seeded(self.seed(tree), tree, 'half-installed')
             write(status, finished)
-        with self.subTest('a package list is truncated'):
+        with self.subTest('a package list is truncated before abi info'):
             package_list = self.installed(self.donor) / f'vcpkg/info/olo-a_1_{TRIPLET}.list'
             original_list = package_list.read_text()
             write(package_list, f'{TRIPLET}/\n')
             self.assert_not_seeded(self.seed(tree), tree, 'is incomplete')
+            write(package_list, original_list)
+        with self.subTest('a package list is truncated after abi info'):
+            package_list = self.installed(self.donor) / f'vcpkg/info/olo-a_1_{TRIPLET}.list'
+            original_list = package_list.read_text()
+            abi_entry = f'{TRIPLET}/share/olo-a/vcpkg_abi_info.txt'
+            lines = original_list.splitlines()
+            abi_index = lines.index(abi_entry)
+            self.assertLess(abi_index, len(lines) - 1, 'expected entries after vcpkg_abi_info.txt')
+            write(package_list, '\n'.join(lines[:abi_index + 1]) + '\n')
+            self.assert_not_seeded(self.seed(tree), tree, 'package list is incomplete')
             write(package_list, original_list)
         with self.subTest('a file is missing'):
             self.header(self.donor).unlink()
@@ -350,6 +362,80 @@ class FirstConfigure(unittest.TestCase):
                                 capture_output=True, text=True, errors='replace', env=ENV)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual((vendor / 'downloaded-src/source.txt').read_text(), 'second')
+
+    def test_source_override_preserved_on_retry_after_failed_configure(self):
+        commit = self.upstream_commit('first')
+        for name in ('declared', 'downloaded'):
+            self.seeded_source(name, commit)
+        self.install(self.donor)
+        tree = self.worktree('retry-src-override')
+        self.cmake_tree(tree, commit)
+        # Fail after olo_prepare_fetched_sources() has recorded OLO_SEEDED_SOURCES.
+        write(tree / 'CMakeLists.txt', (tree / 'CMakeLists.txt').read_text() + '\nmessage(FATAL_ERROR "stopped after pins")\n')
+        stopped = self.configure(tree)
+        self.assertNotEqual(stopped.returncode, 0)
+        self.assertIn('OLO_SEEDED_SOURCES:INTERNAL=DECLARED', self.cache(tree))
+        custom = self.root / 'custom-declared'
+        write(custom / 'source.txt', 'custom')
+        self.cmake_tree(tree, commit)
+        retried = self.configure(tree, extra_args=(f'-DFETCHCONTENT_SOURCE_DIR_DECLARED={custom.as_posix()}',))
+        output = retried.stdout + retried.stderr
+        self.assertEqual(retried.returncode, 0, output)
+        self.assertIn(f'declared={custom.as_posix()}', output)
+
+    def test_seed_opt_out_and_added_patch_skip_marker_reuse(self):
+        commit = self.upstream_commit('first')
+        for name in ('declared', 'downloaded'):
+            self.seeded_source(name, commit)
+        self.install(self.donor)
+        tree = self.worktree('opt-out-and-patch')
+        self.cmake_tree(tree, commit)
+        vendor = tree / 'OloEngine/vendor/clang'
+        first_run = self.configure(tree)
+        self.assertEqual(first_run.returncode, 0, first_run.stdout + first_run.stderr)
+        self.assertTrue((vendor / 'declared-src/.git/olo-pin').is_file())
+        self.assertFalse((vendor / 'declared-subbuild').exists())
+
+        # With -DOLO_SEED_FROM_WORKTREES=OFF, marker reuse is disabled so FetchContent runs its subbuild.
+        opt_out = self.configure(tree, extra_args=('-DVCPKG_MANIFEST_INSTALL=OFF', '-DOLO_SEED_FROM_WORKTREES=OFF'))
+        self.assertEqual(opt_out.returncode, 0, opt_out.stdout + opt_out.stderr)
+        self.assertTrue((vendor / 'declared-subbuild').is_dir())
+
+        # Adding PATCH_COMMAND while keeping the same GIT_TAG skips marker reuse and runs the patch.
+        shutil.rmtree(vendor / 'declared-subbuild')
+        patched_marker = (vendor / 'declared-src/patched.txt').as_posix()
+        write(tree / 'pins.cmake', f'''FetchContent_Declare(
+    declared
+    GIT_REPOSITORY {(self.root / 'upstream').as_posix()}
+    GIT_TAG {commit}
+    PATCH_COMMAND ${{CMAKE_COMMAND}} -E touch "{patched_marker}"
+)
+FetchContent_MakeAvailable(declared)
+CPMAddPackage(NAME downloaded
+    GIT_REPOSITORY {(self.root / 'upstream').as_posix()}
+    GIT_TAG {commit}
+    DOWNLOAD_ONLY YES)
+''')
+        patched = self.configure(tree, extra_args=('-DVCPKG_MANIFEST_INSTALL=OFF', '-DOLO_SEED_FROM_WORKTREES=ON'))
+        self.assertEqual(patched.returncode, 0, patched.stdout + patched.stderr)
+        self.assertTrue((vendor / 'declared-src/patched.txt').is_file())
+
+    def test_two_vendored_source_seeders_at_once(self):
+        commit = self.upstream_commit('concurrent')
+        self.seeded_source('declared', commit)
+        tree = self.worktree('concurrent-sources')
+        self.cmake_tree(tree, commit)
+        base_dir = tree / 'OloEngine/vendor/clang'
+        cmd = [shutil.which('pwsh'), '-NoProfile', '-File', str(SEED_SOURCES),
+               '-BaseDir', str(base_dir), '-SourceDir', str(tree), '-PinFiles', str(tree / 'pins.cmake')]
+        procs = [subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                  text=True, errors='replace', env=ENV) for _ in range(2)]
+        results = [(proc.communicate(timeout=120)[0], proc.returncode) for proc in procs]
+        for output, returncode in results:
+            self.assertEqual(returncode, 0, output)
+        self.assertFalse(list(base_dir.glob('*.seeding*')), 'left staging directories behind')
+        self.assertEqual((base_dir / 'declared-src/.git/olo-pin').read_text().strip(), commit)
+        self.assertEqual((base_dir / 'declared-src/source.txt').read_text(), 'concurrent')
 
     def test_legacy_vcpkg_installed_dir_override_is_not_seeded(self):
         commit = self.upstream_commit('first')
