@@ -176,6 +176,16 @@ namespace
             return m_Inner->IsInternallyThreadSafe();
         }
 
+        // Drop the blocks of the previous pass. Those that outlived it were freed
+        // past this proxy, so their addresses may belong to other blocks by now.
+        void ForgetBlocks()
+        {
+            const std::scoped_lock lock(m_Mutex);
+            t_InsideCounter = true;
+            m_Sizes.clear();
+            t_InsideCounter = false;
+        }
+
       private:
         void Record(void* oldBlock, void* newBlock, sizet newSize)
         {
@@ -204,10 +214,11 @@ namespace
     {
       public:
         AllocationPass()
-            : m_Previous(Private::AtomicLoadGMalloc())
+            : m_Previous(EngineAllocator())
         {
             // Never destroyed: a worker may still be inside it after the pass.
             static auto* const s_Proxy = new CountingMalloc(m_Previous);
+            s_Proxy->ForgetBlocks();
             Private::AtomicStoreGMalloc(s_Proxy);
             s_Counters.Reset();
             s_Counters.Active = true;
@@ -223,6 +234,14 @@ namespace
         AllocationPass& operator=(const AllocationPass&) = delete;
 
       private:
+        // FMemory creates its allocator on first use, which a filtered run may
+        // not have reached before the first pass.
+        static FMalloc* EngineAllocator()
+        {
+            FMemory::Free(FMemory::Malloc(1));
+            return Private::AtomicLoadGMalloc();
+        }
+
         FMalloc* m_Previous;
     };
 
