@@ -574,13 +574,14 @@ def _loose_shingle(b: Builder, roof: Roof, side: int, s: float, z: float, rng: r
         b._set_uv(face, {verts[i]: c for i, c in zip(ring, uvs)})
 
 
-def shingles(b: Builder, roof: Roof, rng: random.Random, over: float = 0.05, covered: bool = False, piece: float = 0.46):
+def shingles(b: Builder, roof: Roof, rng: random.Random, over: float = 0.05, covered: bool = False, piece: float = 0.46, ridge_boards: bool = True):
     """Courses of split shingles. The map draws each shingle, ragged and lifted; the geometry gives a course its step and its
     uneven line, single shingles along the eave where they show against the sky, and a few that have worked loose.
 
     Each course takes its own row of the map at its own offset, so nothing repeats up the roof; the lowest courses take the
     damp, mossy rows. `covered`: under snow only the four courses at the eave are laid. A `piece` of a metre or more is for
-    scenery: long runs, and no single shingles along the eave.
+    scenery: long runs, and no single shingles along the eave. `ridge_boards` off is for a roof under snow, whose thin edge over the
+    gable their ends would pierce.
     """
     courses = math.ceil((roof.length + over) / COURSE)
     run = roof.z1 - roof.z0
@@ -625,7 +626,7 @@ def shingles(b: Builder, roof: Roof, rng: random.Random, over: float = 0.05, cov
         if not covered:
             for _ in range(max(3, round(roof.length * run / 4.5))):
                 _loose_shingle(b, roof, side, rng.uniform(0.8, max(0.9, roof.length - 0.5)), rng.uniform(roof.z0 + 0.3, roof.z1 - 0.3), rng)
-    if len(roof.sides) == 1:
+    if len(roof.sides) == 1 or not ridge_boards:
         return
     # The ridge: two boards nailed over the last course, the weather side lapping the lee.
     for side, reach in ((-1, 0.17), (1, 0.15)):
