@@ -4,6 +4,7 @@
 
 #include "OloEngine/Accessibility/AccessibilitySettings.h"
 #include "TestTempDir.h"
+#include "TestPaths.h"
 
 #include <cmath>
 #include <filesystem>

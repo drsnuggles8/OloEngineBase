@@ -86,6 +86,7 @@
 #include "OloEngine/Renderer/ResourceHandle.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
+#include "TestPaths.h"
 
 #include <glad/gl.h>
 #include <gtest/gtest.h>

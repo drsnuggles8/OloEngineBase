@@ -32,6 +32,7 @@
 #include "OloEngine/Renderer/Shadow/ShadowMap.h"
 #include "OloEngine/Renderer/QualityTiering.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
+#include "TestPaths.h"
 
 #include <algorithm>
 #include <array>
@@ -41,10 +42,6 @@
 #include <iterator>
 #include <string>
 #include <vector>
-
-#ifndef OLO_TEST_EDITOR_ROOT
-#error "OLO_TEST_EDITOR_ROOT must be defined by the test target's CMake"
-#endif
 
 using namespace OloEngine; // NOLINT(google-build-using-namespace) — test brevity
 

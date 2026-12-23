@@ -83,6 +83,7 @@
 #include "OloEngine/Asset/SoundConfigAsset.h"
 #include "OloEngine/Audio/SoundGraph/GraphGeneration.h"
 #include "OloEngine/Audio/SoundGraph/SoundGraph.h"
+#include "OloEngine/Audio/SoundGraph/SoundGraphSound.h"
 #include "OloEngine/Animation/MorphTargets/MorphTargetSystem.h"
 #include "OloEngine/Cinematic/CinematicSystem.h"
 #include "OloEngine/Animation/AnimationGraphComponent.h"

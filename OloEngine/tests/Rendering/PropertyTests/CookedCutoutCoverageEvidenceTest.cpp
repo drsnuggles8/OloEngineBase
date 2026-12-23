@@ -60,6 +60,7 @@
 #include "OloEngine/Renderer/TextureCompression.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
+#include "TestPaths.h"
 
 #include <glm/gtc/constants.hpp>
 #include <gtest/gtest.h>
@@ -73,10 +74,6 @@
 #include <filesystem>
 #include <string>
 #include <vector>
-
-#ifndef OLO_TEST_EDITOR_ROOT
-#define OLO_TEST_EDITOR_ROOT ""
-#endif
 
 namespace OloEngine::Tests
 {

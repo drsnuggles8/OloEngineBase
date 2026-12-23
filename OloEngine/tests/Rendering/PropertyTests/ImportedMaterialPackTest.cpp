@@ -46,6 +46,7 @@
 #include "OloEngine/Serialization/FileStream.h"
 #include "OloEngine/Serialization/ImportedMaterialCodec.h"
 #include "OloEngine/Serialization/MeshBinarySerializer.h"
+#include "TestPaths.h"
 
 #include <stb_image/stb_image_write.h>
 
