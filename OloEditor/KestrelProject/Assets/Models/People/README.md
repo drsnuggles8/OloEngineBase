@@ -6,12 +6,12 @@ these pictures and their cost has been measured.
 
 | Body | Who | Triangles, LOD 0 / 1 / 2 | Colours |
 |---|---|---:|---|
-| `Loden` | man, gabardine anorak over a roll-neck, wool cap, goggles | 8,994 / 4,278 / 1,859 | Loden, Rust, Sand, Gentian, Claret, Ivory |
-| `Garnet` | woman, belted jacket of milled wool, waved hair under a knitted band | 8,535 / 4,199 / 1,906 | Garnet, Marine, Moss, Camel, Ink, Sky |
-| `Fjord` | woman, hand-knitted patterned sweater, printed headscarf | 8,392 / 4,147 / 1,851 | Fjord, Pine, Berry, Smoke, Amber, Night |
-| `Harrow` | older man, tweed jacket, knickerbockers, knee socks, felt hat | 8,343 / 4,038 / 1,818 | Harrow, Heath, Slate, Peat, Oat |
-| `Comet` | man of the 1960s, zipped racing jacket, stretch trousers, plain cap, goggles | 8,459 / 4,016 / 1,791 | Comet, Scarlet, Lemon, Mint, Coal, Snow |
-| `Alpine` | woman of the 1960s, quilted jacket, stretch trousers, wide knitted band | 8,229 / 4,036 / 1,814 | Alpine, Glacier, Tangerine, Fir, Violet, Chalk |
+| `Loden` | man, gabardine anorak over a roll-neck, wool cap, goggles | 8,995 / 4,276 / 1,862 | Loden, Rust, Sand, Gentian, Claret, Ivory |
+| `Garnet` | woman, belted jacket of milled wool, waved hair under a knitted band | 8,539 / 4,200 / 1,904 | Garnet, Marine, Moss, Camel, Ink, Sky |
+| `Fjord` | woman, hand-knitted patterned sweater, printed headscarf | 8,391 / 4,148 / 1,852 | Fjord, Pine, Berry, Smoke, Amber, Night |
+| `Harrow` | older man, tweed jacket, knickerbockers, knee socks, felt hat | 8,343 / 4,037 / 1,821 | Harrow, Heath, Slate, Peat, Oat |
+| `Comet` | man of the 1960s, zipped racing jacket, stretch trousers, plain cap, goggles | 8,620 / 4,054 / 1,799 | Comet, Scarlet, Lemon, Mint, Coal, Snow |
+| `Alpine` | woman of the 1960s, quilted jacket, stretch trousers, wide knitted band | 8,390 / 4,074 / 1,824 | Alpine, Glacier, Tangerine, Fir, Violet, Chalk |
 
 A colour is a descriptor of its own, `<Body><Colour>LOD<k>.gltf`, over the same buffer and relief maps; the first has no
 colour in its name.

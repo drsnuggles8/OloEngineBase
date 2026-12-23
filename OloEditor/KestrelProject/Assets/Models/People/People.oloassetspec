@@ -24,40 +24,40 @@ AssetSpec:
       Size: [0.67, 1.84, 1.92]
     - Lods: [GarnetLOD0.gltf, GarnetLOD1.gltf, GarnetLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.75, 1.92]
+      Size: [0.67, 1.74, 1.92]
     - Lods: [GarnetMarineLOD0.gltf, GarnetMarineLOD1.gltf, GarnetMarineLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.75, 1.92]
+      Size: [0.67, 1.74, 1.92]
     - Lods: [GarnetMossLOD0.gltf, GarnetMossLOD1.gltf, GarnetMossLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.75, 1.92]
+      Size: [0.67, 1.74, 1.92]
     - Lods: [GarnetCamelLOD0.gltf, GarnetCamelLOD1.gltf, GarnetCamelLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.75, 1.92]
+      Size: [0.67, 1.74, 1.92]
     - Lods: [GarnetInkLOD0.gltf, GarnetInkLOD1.gltf, GarnetInkLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.75, 1.92]
+      Size: [0.67, 1.74, 1.92]
     - Lods: [GarnetSkyLOD0.gltf, GarnetSkyLOD1.gltf, GarnetSkyLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.75, 1.92]
+      Size: [0.67, 1.74, 1.92]
     - Lods: [FjordLOD0.gltf, FjordLOD1.gltf, FjordLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.74, 1.92]
+      Size: [0.67, 1.75, 1.92]
     - Lods: [FjordPineLOD0.gltf, FjordPineLOD1.gltf, FjordPineLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.74, 1.92]
+      Size: [0.67, 1.75, 1.92]
     - Lods: [FjordBerryLOD0.gltf, FjordBerryLOD1.gltf, FjordBerryLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.74, 1.92]
+      Size: [0.67, 1.75, 1.92]
     - Lods: [FjordSmokeLOD0.gltf, FjordSmokeLOD1.gltf, FjordSmokeLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.74, 1.92]
+      Size: [0.67, 1.75, 1.92]
     - Lods: [FjordAmberLOD0.gltf, FjordAmberLOD1.gltf, FjordAmberLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.74, 1.92]
+      Size: [0.67, 1.75, 1.92]
     - Lods: [FjordNightLOD0.gltf, FjordNightLOD1.gltf, FjordNightLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.74, 1.92]
+      Size: [0.67, 1.75, 1.92]
     - Lods: [HarrowLOD0.gltf, HarrowLOD1.gltf, HarrowLOD2.gltf]
       Kind: Character
       Size: [0.67, 1.79, 1.92]
@@ -93,19 +93,19 @@ AssetSpec:
       Size: [0.67, 1.8, 1.92]
     - Lods: [AlpineLOD0.gltf, AlpineLOD1.gltf, AlpineLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.74, 1.92]
+      Size: [0.67, 1.73, 1.92]
     - Lods: [AlpineGlacierLOD0.gltf, AlpineGlacierLOD1.gltf, AlpineGlacierLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.74, 1.92]
+      Size: [0.67, 1.73, 1.92]
     - Lods: [AlpineTangerineLOD0.gltf, AlpineTangerineLOD1.gltf, AlpineTangerineLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.74, 1.92]
+      Size: [0.67, 1.73, 1.92]
     - Lods: [AlpineFirLOD0.gltf, AlpineFirLOD1.gltf, AlpineFirLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.74, 1.92]
+      Size: [0.67, 1.73, 1.92]
     - Lods: [AlpineVioletLOD0.gltf, AlpineVioletLOD1.gltf, AlpineVioletLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.74, 1.92]
+      Size: [0.67, 1.73, 1.92]
     - Lods: [AlpineChalkLOD0.gltf, AlpineChalkLOD1.gltf, AlpineChalkLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.74, 1.92]
+      Size: [0.67, 1.73, 1.92]
