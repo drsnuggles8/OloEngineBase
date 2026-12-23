@@ -30,7 +30,8 @@ The latest owner-approved dispositions supersede older conflicting proposals. Th
 - [Fair competition and AI operators](gameplay/competition.md)
 - [Scenarios and sporting events](gameplay/scenarios-and-events.md)
 - [Progression, research and personal mastery](gameplay/progression-and-research.md)
-- [What there is to do when the resort is already big](gameplay/built-out-resort.md) — **proposal, not approved** (#2181): six ideas for always having something new to build, first a toboggan run.
+- [What there is to do when the resort is already big](gameplay/built-out-resort.md) — approved direction (#2181): six ideas for always having something new to build, first a toboggan run.
+- [Toboggan run: what the player builds and why](gameplay/fun-areas.md) — **proposal, not approved** (#2185): building steps, pieces, people, money, the first version and what small snow jumps need from it.
 - [Research and the 1950s tech tree: statuses, command, views and save](gameplay/research.md) — technical contract of the native module (#1752).
 - [Operated lifts: the machine, queues, gates, costs, views and save](gameplay/lifts.md) — technical contract of the native module (#1743).
 - [The lift tool: a line, its towers, its refusals and its crossings](gameplay/lift-tool.md) — technical contract of the native module (#1741).
