@@ -1013,13 +1013,14 @@ namespace Kestrel::GuestCrowd
             out.Position = line.At(s);
             out.Yaw = line.Heading(s, sample);
             const f32 left = path.Length - s;
-            if ((line.From && s < line.Join) || (line.To && left < line.Join))
+            const f32 reach = line.Reach();
+            if ((line.From && s < reach) || (line.To && left < reach))
             {
                 const glm::vec3 heading = line.At(s + kHeadingMetres) - line.At(s - kHeadingMetres);
-                // Into the heading of the run itself over the last metres of the join.
-                const f32 within = std::min(line.From ? s : line.Join, line.To ? left : line.Join);
+                // Into the heading of the run itself over the last metres in which At evens it out.
+                const f32 within = std::min(line.From ? s : reach, line.To ? left : reach);
                 if (glm::length(glm::vec2(heading.x, heading.z)) > 1e-4f)
-                    out.Yaw = MixAngle(YawOf(heading), out.Yaw, Ease((within - line.Join) / kTurnToRunMetres + 1.0f));
+                    out.Yaw = MixAngle(YawOf(heading), out.Yaw, Ease((within - reach) / kTurnToRunMetres + 1.0f));
                 if (line.From && !through)
                     out.Yaw = MixAngle(line.From->Yaw, out.Yaw, Ease(s / kTurnToRunMetres));
                 if (line.To)
