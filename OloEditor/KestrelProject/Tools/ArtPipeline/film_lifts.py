@@ -270,6 +270,19 @@ def frame_at(place, yaw=0.0):
     return m
 
 
+def on_snow(place, yaw, hill, share=1.0):
+    """Somebody on skis there: pitched along the snow, and lifted so that it goes through the skis nowhere. `share`: how
+    much of them the snow carries, not a deck or a chair."""
+    ahead = np.array([math.sin(yaw), 0, math.cos(yaw)])
+    rises = {q: hill(place[2] + q * ahead[2]) - hill(place[2]) for q in (-.9, -.45, 0, .45, .97)}
+    slope = share * (rises[.97] - rises[-.9]) / 1.87
+    m = frame_at(place, yaw)
+    m[1, 3] += share * max(rise - slope * q for q, rise in rises.items())
+    c, s = math.cos(math.atan(slope)), math.sin(math.atan(slope))
+    m[:3, :3] = m[:3, :3] @ [[1, 0, 0], [0, c, s], [0, -s, c]]
+    return m
+
+
 class Bar:
     """A T-bar's cable pays out: what hangs below SHANK goes down as one, the cable between stretches (LiftVisuals.h)."""
     DRUM, SHANK = 1.54, 1.62
@@ -331,10 +344,10 @@ def film_lift(scene, camera, bodies, fps, kind, models):
         snow(sign)
         rope_tube(rope)
         for name, where in ((lift["names"][0 if sign > 0 else 3], (0, 0, 0)), (lift["names"][1], (0, rope.hill(sign * lift["first"]), sign * lift["first"]))):
-            for file in (name, name + "Snow"):
-                if (folder / (file + ".gltf")).exists():
-                    root, _ = load(folder / (file + ".gltf"))
-                    film.put(root, frame_at(where))
+            # The snowy one is the whole building again: both together would shade each other black.
+            snowy = folder / (name + "Snow.gltf")
+            root, _ = load(snowy if snowy.exists() else folder / (name + ".gltf"))
+            film.put(root, frame_at(where))
         carriers = []
         handle = folder / ((lift["names"][2] or "RopeTowHandle") + ".gltf")
         root, meshes = load(handle)
@@ -373,7 +386,7 @@ def film_lift(scene, camera, bodies, fps, kind, models):
         place, yaw = carried(rope, k, arc)
         own, s = valley.taken(k, place[2])
         if s < 1:
-            return (mix(own[0], place[0], s), mix(own[1], place[1], s), own[2]), 0, "BoardChair" if chair else "BoardBar", .5 + .5 * s
+            return (mix(own[0], place[0], s), mix(own[1] + (1 - own[3]) * rope.hill(own[2]), place[1], s), own[2]), 0, "BoardChair" if chair else "BoardBar", .5 + .5 * s
         taken = (valley.lift["mark"][2] + valley.reach - lift["forward"]) / lift["speed"]
         return (place, yaw, *ride(k, since - taken))
 
@@ -398,6 +411,10 @@ def film_lift(scene, camera, bodies, fps, kind, models):
             own = own + np.array([.9 * k, 0, -1.2 - .5 * (k % 2)]) * ease((since - stop - 1.2) / 4)
         clip = ("BoardChair" if chair else "BoardBar", 1 - since / 1.2) if since < 1.2 else ("Queue", (since / 3.2) % 1)
         return (tuple(mix(place, own, w)), way * w, *clip)
+
+    def on_the_snow(rope, place, clip):
+        """0 on a deck or in a chair, 1 with the skis on the snow."""
+        return 0 if clip == "Chair" else 1 - ease((place[1] - rope.hill(place[2]) - .02) / .10)
 
     shots = [(1, 0.0, 7.6), (1, 7.6, 7.0), (-1, 0.0, 8.4)]  # which end, from which second, how long
     total = int(sum(s[2] for s in shots) * fps)
@@ -424,7 +441,7 @@ def film_lift(scene, camera, bodies, fps, kind, models):
                 continue
             place, yaw, clip, phase = row
             clip = on_this_side(lift, k, clip)
-            body.pose(thing, skier_pose(film.motion.clip_style(clip, min(max(phase, 0), 1))), frame_at(place, yaw))
+            body.pose(thing, skier_pose(film.motion.clip_style(clip, min(max(phase, 0), 1))), on_snow(place, yaw, rope.hill, on_the_snow(rope, place, clip)))
         for n, (thing, bar) in enumerate(carriers):
             arc = base + (n - 3) * lift["spacing"] * (-1 if sign > 0 else -1)
             grip, yaw = rope.grip(arc)
