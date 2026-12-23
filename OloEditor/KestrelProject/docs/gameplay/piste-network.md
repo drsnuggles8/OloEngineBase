@@ -24,6 +24,29 @@ The tool samples the pinned ground at most five metres apart, within the 128-sam
 
 These are EXP-05 proposals. The preview uses a 12 m snapping radius, a 24 m initial width, a 4 m minimum or the rule's minimum if larger, 6 m/s travel and 50 square metres per skier at the narrower end. The sampling interval, override policy and regional thresholds are experimental too. Visibility, conditions, incidents and grooming are separate work. The sample project uses the European set. `KestrelTrails.RegionalRulesAssessTheSameThirtyPercentDescentDifferently` loads a second convention alongside it.
 
+## How a built piste is marked
+
+The owner's word on the CP1 build: "the pistes should be more clearly marked" (#2206). A built piste is marked in
+normal play, without an overlay. `Source/Kestrel/Presentation/PisteMarks.cpp` holds the rules, the distances and the
+colours; all of them are [EXP-05](../OPEN_QUESTIONS.md) proposals.
+
+| Seen from | Along both edges | Between them |
+|---|---|---|
+| near, up to about 500 m | a line half a metre wide in the difficulty colour | a prepared surface, darker and bluer than the snow beside it, with the lanes of the passes |
+| the height the player builds at | a line 1.6 m wide | the same surface |
+| across the mountain, from about 1.7 km | a line 4.5 m wide | the difficulty colour, with arrow heads that point downhill: one for the easiest grade, two and three for the harder ones |
+
+- One fades into the next by each stretch's own distance from the camera.
+- The colour is the **advertised** rating's, like the signs beside the piste (#2186). The number of arrow heads says the
+  same without colour.
+- A **closed** piste has broken lines and no prepared surface.
+- Where stretches and pistes meet, the lines follow their common outline and each place is painted once.
+- The marks tint the ground ([ground marks](../../../../docs/guides/ground-marks.md)), so they have its light and
+  shadow and do not glow at night.
+
+They are presentation: derived from this network and the construction records, never saved, read by no simulation
+([G-17](guests-and-networks.md#g-17)). The snow's own surface is #2165's.
+
 ## Commands and queries
 
 Read the scene's network through `Kestrel::PisteNetwork::Find`. The result is a game-thread read view. Submit edits through the scene's native game command queue. The declarations and payloads are in `Source/Kestrel/Network/KestrelPisteNetwork.h`.

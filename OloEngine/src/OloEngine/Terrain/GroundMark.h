@@ -134,8 +134,8 @@ namespace OloEngine
         [[nodiscard]] bool IsValid() const;
     };
 
-    // A baked image's placement over ground between `low` and `high`, with room for snow and
-    // for the ground between two readings.
+    // A baked image's placement over ground between `low` and `high` along the band's middle, with
+    // room for snow, for the ground between two readings and for a slope across the band.
     [[nodiscard]] GroundMarkPlacement PlacementOf(const GroundMarkImage& image, f32 low, f32 high, GroundMarkBlend blend, u8 order);
 
     // What the renderer needs of a mark besides its DecalComponent. Deliberately not a

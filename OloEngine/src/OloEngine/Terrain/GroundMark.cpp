@@ -357,11 +357,13 @@ namespace OloEngine
 
     GroundMarkPlacement PlacementOf(const GroundMarkImage& image, f32 low, f32 high, GroundMarkBlend blend, u8 order)
     {
-        constexpr f32 kRoom = 12.0f;
+        // The heights are the centre line's: across a slope of 45 degrees the edges lie half the
+        // width higher and lower.
+        const f32 room = 12.0f + std::min(0.5f * std::min(image.Size.x, image.Size.y), 100.0f);
         GroundMarkPlacement placement;
         placement.Centre = { image.Centre.x, (low + high) * 0.5f, image.Centre.y };
         placement.Axis = image.Axis;
-        placement.Size = { image.Size.x, high - low + 2.0f * kRoom, image.Size.y };
+        placement.Size = { image.Size.x, high - low + 2.0f * room, image.Size.y };
         placement.Blend = blend;
         placement.Order = order;
         return placement;
