@@ -1209,8 +1209,12 @@ namespace Kestrel::Construction
                 const auto box = BoxOf(site.Area, m_Query.Rules.Margin);
                 if (!box)
                     return Verdict::Refuse("The construction footprint has invalid dimensions.");
+                const Footprint area = AreaOf(*box);
+                if (!std::ranges::all_of(area.Points, [&](glm::vec2 corner)
+                                         { return m_Parcel.Uv(corner).has_value(); }))
+                    return Verdict::Refuse(std::format("The level ground of the {} would leave the construction parcel.", site.Name));
                 Samples level;
-                Cover(AreaOf(*box), level);
+                Cover(area, level);
                 if (level.empty())
                     return Verdict::Refuse("The footprint leaves the construction parcel.");
                 ReadSurroundings(level);
@@ -1233,11 +1237,25 @@ namespace Kestrel::Construction
                 {
                     for (i32 i = 0; i < columns; ++i)
                     {
-                        const f64 height = ground((i + 0.5) * du, (j + 0.5) * dv);
-                        sum += height;
-                        lowest = std::min(lowest, height);
-                        highest = std::max(highest, height);
+                        sum += ground((i + 0.5) * du, (j + 0.5) * dv);
                     }
+                }
+                // The limits hold up to the margin's edge and at the field's own peaks.
+                const auto extend = [&](f64 height)
+                {
+                    lowest = std::min(lowest, height);
+                    highest = std::max(highest, height);
+                };
+                for (i32 j = 0; j <= rows; ++j)
+                {
+                    for (i32 i = 0; i <= columns; ++i)
+                        extend(ground(i * du, j * dv));
+                }
+                for (const u32 sample : level)
+                {
+                    const glm::dvec2 from = glm::dvec2(m_Parcel.SampleAt(X(sample), Z(sample))) - box->Corner;
+                    if (box->Outside(glm::dot(from, box->AlongU), glm::dot(from, box->AlongV)) <= 0.0)
+                        extend(Metres(sample));
                 }
                 if (!std::isfinite(sum))
                     return Verdict::Refuse("The construction footprint has invalid ground.");
@@ -1320,7 +1338,7 @@ namespace Kestrel::Construction
                 Keep(level, offsets);
                 m_Result.Pads.Add(pad);
                 // The record's next site joins this one's level ground or keeps off it.
-                m_Own.push_back({ m_Query.Record, Kind::Lift, AreaOf(*box) });
+                m_Own.push_back({ m_Query.Record, Kind::Lift, area });
                 return Verdict::Accept();
             }
 
@@ -1521,6 +1539,12 @@ namespace Kestrel::Construction
             const TArray<f32>& drawn = terrain.m_TerrainData ? terrain.m_TerrainData->GetHeightData() : ground.Heights;
             const auto add = [&](const glm::uvec4& region)
             {
+                // The overlay leaves out such a delta too.
+                if (region.x + region.z > parcel.Resolution || region.y + region.w > parcel.Resolution)
+                {
+                    fits = false;
+                    return;
+                }
                 const i32 start = heights.Num();
                 bool differs = false;
                 for (u32 z = 0; z < region.w; ++z)
@@ -1985,6 +2009,9 @@ namespace Kestrel::Construction
         const auto frame = AuthoredFrame(scene, *entity, site, &site.TerrainRoot);
         std::scoped_lock lock(site.Ground->Mutex);
         if (frame && ValidMapping(*frame, terrain) && !NeedsBakedTerrain(terrain) && ReadHeightfield(terrain, *site.Ground))
+        {
             site.TerrainFingerprint = TerrainFingerprint(*frame, terrain, *site.Ground);
+            site.TerrainResolution = site.Ground->Resolution;
+        }
     }
 } // namespace Kestrel::Construction

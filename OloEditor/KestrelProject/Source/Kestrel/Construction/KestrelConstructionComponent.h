@@ -337,6 +337,9 @@ namespace Kestrel
         bool GroundInitialized = false;
         OLO_SERIALIZE(Skip)
         std::optional<u64> TerrainFingerprint;
+        // Samples a side of that terrain: a saved effect outside it is refused.
+        OLO_SERIALIZE(Skip)
+        u32 TerrainResolution = 0;
         // Rebasing f32 transforms can lose some authored precision. Keep the
         // exact source and its expected live representation across shifts.
         OLO_SERIALIZE(Skip)

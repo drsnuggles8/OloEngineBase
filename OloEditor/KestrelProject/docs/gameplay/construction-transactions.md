@@ -80,7 +80,7 @@ the clearing is a part of the lift's price (owner decision of 2026-12-23,
   rectangles, so it is the same wherever a lift of that type stands. There is no `BaseCost`. Whether trees stand there is not
   asked: an open meadow costs the same, as it does for an ordered clearing, and so does ground a trail, a clearing or another
   lift has cleared. A lower price there would rest on a record that can be undone for a full refund or demolished, while the
-  lift kept the ground cleared for nothing.
+  lift kept the ground cleared for nothing. The part of a rectangle past the edge of the parcel counts too.
 - **The record** keeps both rectangles in its forest delta, so undo, demolition, a save and the digest treat them like any
   other clearing, and `Construction::IsForestCleared` knows them. They are exact shapes, not samples: a station is smaller
   than the space between two samples of the mountain.
@@ -98,6 +98,8 @@ playtest.
 - **Which ground.** Every cell of the height field that the footprint and `MarginMetres` around it touch. On the real
   mountain the samples are 9.8 m apart, so a hut's level ground is about 20 m wide. The outline in the preview is
   that ground, not only the footprint.
+  The level ground and its margin have to lie on the parcel. At a lift station that stands diagonally to the field, the preview
+  draws the upright rectangle around those cells, so its corners show ground that stays as it is.
 - **At what height.** The mean height of the ground inside the margin, so there is as much cut as fill. If the pad reaches
   ground another building, a lift station or a tower stands on, it takes that level instead: neighbours share a
   terrace. If that ground is not level, the site is refused.
@@ -105,7 +107,8 @@ playtest.
   graded outwards until it meets the mountain. The track of a surface lift is graded to 95 % of the lift's
   `MaxGradientPercent` near its stations, because a level station would otherwise leave a step the riders cannot be
   pulled over.
-- **Limits.** The deepest cut and the highest fill inside the margin are at most `MaxCutMetres` and `MaxFillMetres`. A
+- **Limits.** The deepest cut and the highest fill inside the margin, its edge included, are at most `MaxCutMetres` and
+  `MaxFillMetres`, read at least every metre and at every sample of the field. A
   building's ground also keeps the 18 degree rule, and a lift station's the type's `MaxStationSlopePercent`, measured as
   the slope of the plane that fits its ground best. Both slopes are those of the mountain and its gradings: a
   neighbour's bank does not count, since the new pad replaces it.
@@ -118,8 +121,8 @@ playtest.
   would be steeper than advertised or no longer clear a lift. An undo or a demolition returns the ground under
   the same checks.
 - **Dependencies.** A record whose pad, towers or surface track stand on another record's moved ground lists it in
-  `Record::GroundSources`. That record cannot be undone, replaced or demolished first. Nothing has to be named in the
-  command. A trail lists none: it follows the ground.
+  `Record::GroundSources`. That record cannot be undone, replaced or demolished first. An undone record keeps the list, so
+  demolishing the other one takes it off the redo stack. Nothing has to be named in the command. A trail lists none: it follows the ground.
 
 Lift towers get no pad: they stand on footings of at most 2.6 m, which reach below the ground.
 

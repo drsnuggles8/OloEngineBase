@@ -1133,7 +1133,9 @@ namespace Kestrel::Construction
             {
                 if (!record.Present && (removed.contains(record.Uses.Support) || removed.contains(record.Uses.TerrainSource) ||
                                         removed.contains(record.Uses.ForestSource) || removed.contains(record.Trail.FromOwner) ||
-                                        removed.contains(record.Trail.ToOwner)))
+                                        removed.contains(record.Trail.ToOwner) ||
+                                        std::ranges::any_of(record.GroundSources, [&](u64 source)
+                                                            { return removed.contains(source); })))
                     removed.insert(record.Id);
             }
             site.Undo.RemoveSingle(id);
@@ -1363,8 +1365,9 @@ namespace Kestrel::Construction
                         if (!verdict.Accepted)
                             return verdict;
                     }
-                    // The ground and the forest return with the record's deltas;
-                    // a redo quotes them afresh.
+                    // The ground and the forest return with the record's deltas; a redo
+                    // quotes them afresh. It keeps whose ground it stood on: without that
+                    // record there is no redo (RemoveDemolishedRecord).
                     record.Present = false;
                     record.Asset = 0;
                     record.BuiltAt = 0;
@@ -1372,7 +1375,6 @@ namespace Kestrel::Construction
                     record.TestReadyAt = 0;
                     record.Closures = 0;
                     record.Terrain.Reset();
-                    record.GroundSources.Reset();
                     record.Forest = {};
                     record.Supports.Reset();
                     transaction.Draft.Undo.RemoveSingle(id);
