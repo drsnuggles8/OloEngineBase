@@ -4698,21 +4698,14 @@ namespace OloEngine
         // behaviour. Missing camera → (0,0,0), same as before.
         glm::vec3 cameraWorldPos{ 0.0f };
         bool haveCamera = false;
-        // The camera the frame is drawn from: the picture's, while there is one.
-        const auto findCamera = [&]
+        // The game's camera even while a presentation override draws from another one: a rebase
+        // moves every stored position and the streamer adds and removes entities, and a save
+        // holds both. A picture must not change either.
+        if (auto cam = GetPrimaryCameraEntity(); cam)
         {
-            if (m_PresentationOverride)
-            {
-                cameraWorldPos = AbsoluteToRebased(m_PresentationOverride->Position);
-                haveCamera = true;
-            }
-            else if (auto cam = GetPrimaryCameraEntity(); cam)
-            {
-                cameraWorldPos = glm::vec3(GetWorldTransform(static_cast<entt::entity>(cam))[3]);
-                haveCamera = true;
-            }
-        };
-        findCamera();
+            cameraWorldPos = glm::vec3(GetWorldTransform(static_cast<entt::entity>(cam))[3]);
+            haveCamera = true;
+        }
 
         // Floating-origin rebase (issue #429): before streaming, keep stored f32
         // world coordinates small by shifting the whole world back toward origin
@@ -4726,7 +4719,10 @@ namespace OloEngine
             MaybeRebaseOrigin(cameraWorldPos);
             // A rebase shifts the camera too (and re-propagates world matrices),
             // so re-read its world position for the streamer below.
-            findCamera();
+            if (auto cam = GetPrimaryCameraEntity(); cam)
+            {
+                cameraWorldPos = glm::vec3(GetWorldTransform(static_cast<entt::entity>(cam))[3]);
+            }
         }
 
         // Scene streaming update (runs even when paused to finish pending loads).
@@ -7932,14 +7928,16 @@ namespace OloEngine
 
         // What the picture leaves out goes far below the world, where no view sees it, and comes
         // back with the interpolated poses.
-        if (pictureCamera && !m_PresentationOverride->HiddenEntities.empty())
+        if (pictureCamera && !m_PresentationOverride->HiddenEntities.IsEmpty())
         {
             constexpr f32 kOutOfSightMetres = 1.0e6f;
             const i32 interpolated = restorePoses.Num();
-            const auto& names = m_PresentationOverride->HiddenEntities;
+            const TArray<FString>& names = m_PresentationOverride->HiddenEntities;
             for (const auto view = m_Registry.view<TagComponent, TransformComponent>(); const auto entity : view)
             {
-                if (std::ranges::find(names, view.get<TagComponent>(entity).Tag) == names.end())
+                const std::string_view name = view.get<TagComponent>(entity).Tag;
+                if (!names.ContainsByPredicate([name](const FString& hidden)
+                                               { return hidden.ToView() == name; }))
                     continue;
                 auto& tc = view.get<TransformComponent>(entity);
                 const auto saved = [entity](const SavedRenderPose& pose)

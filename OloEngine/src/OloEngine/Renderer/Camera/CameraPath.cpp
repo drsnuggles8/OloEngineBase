@@ -95,6 +95,9 @@ namespace OloEngine::CameraPath
             }
             m_Points.Add(next);
         }
+        m_Swing.Init(1.0f, m_Points.Num() - 1);
+        if (ground)
+            StayOver(ground);
 
         f32 distance = 0.0f;
         m_Samples.Add({ 0.0f, 0.0f, 0.0f });
@@ -143,8 +146,40 @@ namespace OloEngine::CameraPath
         const glm::vec3 slopeC = bc * ((c - b) / bc - (d - b) / (bc + cd) + (d - c) / cd);
         glm::vec3 out;
         for (glm::length_t i = 0; i < 3; ++i)
-            out[i] = Hermite(b[i], c[i], slopeB[i], slopeC[i], u);
+            out[i] = Hermite(b[i], c[i], m_Swing[span] * slopeB[i], m_Swing[span] * slopeC[i], u);
         return out;
+    }
+
+    void Flight::StayOver(const GroundHeight& ground)
+    {
+        const auto isThere = [&ground](const glm::vec3& at)
+        {
+            const auto height = ground(at.x, at.z);
+            return height && std::isfinite(*height);
+        };
+        for (i32 span = 0; span + 1 < m_Points.Num(); ++span)
+        {
+            // A flight someone planned from beyond the ground may go there.
+            if (!isThere(m_Points[span].At.Position) || !isThere(m_Points[span + 1].At.Position))
+                continue;
+            const auto staysOver = [&]
+            {
+                for (i32 i = 1; i < kSamplesPerSpan; ++i)
+                {
+                    if (!isThere(PositionAt(static_cast<f32>(span) + static_cast<f32>(i) / static_cast<f32>(kSamplesPerSpan))))
+                        return false;
+                }
+                return true;
+            };
+            // Shorter slopes keep the direction at both points, so a curve drawn in a little
+            // still has no corner.
+            for (const f32 swing : { 1.0f, 0.75f, 0.5f, 0.25f, 0.125f, 0.0f })
+            {
+                m_Swing[span] = swing;
+                if (staysOver())
+                    break;
+            }
+        }
     }
 
     f32 Flight::Smooth(const f32 parameter, f32 (*value)(const Point&)) const

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "OloEngine/Containers/Array.h"
+#include "OloEngine/Containers/String.h"
 #include "OloEngine/Core/Base.h"
 
 #include <glm/glm.hpp>
@@ -7,8 +9,6 @@
 
 #include <memory>
 #include <optional>
-#include <string>
-#include <vector>
 
 namespace OloEngine
 {
@@ -51,7 +51,8 @@ namespace OloEngine
     {
         // ── Camera ──────────────────────────────────────────────────────
         // Absolute world metres (Scene::RebasedToAbsolute), so a floating-origin rebase does not
-        // move it. The world is streamed and rebased around it, as around the game's camera.
+        // move it. The world stays streamed and rebased around the game's camera: both change
+        // what a save holds.
         glm::vec3 Position{ 0.0f };
         glm::quat Orientation{ 1.0f, 0.0f, 0.0f, 0.0f }; // looks along its own -Z
         f32 VerticalFovRadians = 0.785398f;
@@ -76,7 +77,7 @@ namespace OloEngine
         // The scene's own interface. The screen overlay (Scene::SetUIOverlay) still draws.
         bool HideUI = true;
         // Entities with one of these names are out of the picture: markers, previews, overlays.
-        std::vector<std::string> HiddenEntities;
+        TArray<FString> HiddenEntities;
 
         // The post-processing a view `height` pixels high draws with, over `post`. Vignette and
         // chromatic aberration are switched off: they are measured from the middle of a frame, so

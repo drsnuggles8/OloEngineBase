@@ -23,8 +23,10 @@
 #include <cmath>
 #include <format>
 #include <limits>
+#include <span>
+#include <string>
+#include <system_error>
 #include <utility>
-#include <vector>
 
 namespace Kestrel::Picture
 {
@@ -118,11 +120,10 @@ namespace Kestrel::Picture
                     return "Nobody is on the slopes right now.";
                 case Subject::Chair:
                     return "No lift has chairs or bars on its rope right now.";
-                case Subject::Groomer:
                 case Subject::Count:
                     break;
             }
-            return "No groomer can be seen on the slopes yet.";
+            return "There is nothing to follow.";
         }
     } // namespace
 
@@ -133,7 +134,7 @@ namespace Kestrel::Picture
 
     const char* SubjectLabel(const Subject subject)
     {
-        constexpr std::array<const char*, static_cast<sizet>(Subject::Count)> labels{ "Skier", "Chair or bar", "Groomer" };
+        constexpr std::array<const char*, static_cast<sizet>(Subject::Count)> labels{ "Skier", "Chair or bar" };
         return subject < Subject::Count ? labels[static_cast<sizet>(subject)] : "";
     }
 
@@ -216,11 +217,16 @@ namespace Kestrel::Picture
             u32 skipped = 0;
             if (!ReadPlaces(FileSystem::ReadFileText(m_Folders.Places), m_Places, skipped))
             {
-                // Kept beside the new one: saving a place must not wipe what a person could repair.
+                // Kept beside the new one, and beside an earlier one: saving a place must not wipe
+                // what a person could repair.
                 auto aside = m_Folders.Places;
                 aside.replace_extension(".unreadable.json");
+                for (u32 copy = 2; std::filesystem::exists(aside, error); ++copy)
+                    aside = m_Folders.Places.parent_path() / std::format("{}.unreadable-{}.json", m_Folders.Places.stem().string(), copy);
                 std::filesystem::rename(m_Folders.Places, aside, error);
                 OLO_CORE_ERROR("[Picture] The saved places could not be read; the file was {}", error ? "left as it is" : "set aside as *.unreadable.json");
+                if (error)
+                    m_Folders.Places.clear(); // and nothing is written over it
                 Say("Your saved places could not be read. OloEngine.log says more.", true);
             }
             else if (skipped > 0)
@@ -289,14 +295,18 @@ namespace Kestrel::Picture
                                              .RangeMetres = std::max(0.5f, 0.6f * view.FocusMetres),
                                              .RadiusAt1080 = 2.4f * static_cast<f32>(std::clamp(m_Choices.BlurStrength, 1, 10)) };
         }
-        look.HiddenEntities.assign(kNotInThePicture.begin(), kNotInThePicture.end());
+        look.HiddenEntities.Reserve(static_cast<i32>(kNotInThePicture.size()));
+        for (const std::string_view name : kNotInThePicture)
+            look.HiddenEntities.Add(FString(name));
         return look;
     }
 
-    void Mode::Show()
+    bool Mode::Show()
     {
-        if (!m_Scene->SetPresentationOverride(Look()))
-            OLO_CORE_ERROR("[Picture] The view could not be shown; the last one stays");
+        if (m_Scene->SetPresentationOverride(Look()))
+            return true;
+        OLO_CORE_ERROR("[Picture] The view could not be shown; the last one stays");
+        return false;
     }
 
     void Mode::Update(const CameraInput& input, const f32 seconds)
@@ -316,7 +326,7 @@ namespace Kestrel::Picture
             if (m_Capture.IsFinished())
                 WriteFinishedPicture();
             else
-                Say(std::format("No picture was taken: {}.", m_Capture.Failure()), true);
+                Say(std::format("No picture was taken: {}.", m_Capture.Failure().ToView()), true);
             m_Release = true;
             return;
         }
@@ -368,9 +378,9 @@ namespace Kestrel::Picture
         Say(m_FollowedKind == Subject::Skier ? "The skier went inside or home." : "The lift is gone.", false);
     }
 
-    void Mode::Say(std::string text, const bool caution)
+    void Mode::Say(const std::string_view text, const bool caution)
     {
-        m_Message = { std::move(text), caution };
+        m_Message = { FString(text), caution };
     }
 
     // ── The picture ─────────────────────────────────────────────────────────
@@ -408,6 +418,13 @@ namespace Kestrel::Picture
         }
         if (!std::exchange(m_Wanted, false) || !m_Scene)
             return;
+        // The capture draws what the scene shows, and Update stopped publishing when the picture
+        // was asked for: what the player set since the last frame belongs in it.
+        if (!Show())
+        {
+            Say("No picture was taken: this view cannot be drawn. OloEngine.log says more.", true);
+            return;
+        }
         const glm::uvec2 size = PictureSize();
         std::string reason;
         m_Taking = m_Capture.Begin(*m_Scene, { .Width = size.x, .Height = size.y }, reason);
@@ -422,18 +439,18 @@ namespace Kestrel::Picture
     {
         const auto file = NextPictureFile(m_Folders.Pictures);
         m_Writing = std::make_shared<Writing>();
-        m_Writing->Name = file.filename().string();
+        m_Writing->Name = FString(file.filename().string());
         m_Writing->Reduced = m_Capture.WasReduced();
-        Say(std::format("Saving {}...", m_Writing->Name));
+        Say(std::format("Saving {}...", m_Writing->Name.ToView()));
         m_WriteTask = Tasks::Launch(
             "KestrelPicture", [file, width = m_Capture.Tiles().Width, height = m_Capture.Tiles().Height, pixels = m_Capture.Take(), state = m_Writing]
             {
                 // The reason names the file's whole path, which can hold the player's name: it
                 // goes to the log, not to a screen that may be recorded.
                 std::string reason;
-                const bool written = WritePng(file, width, height, pixels, reason);
+                const bool written = WritePng(file, width, height, std::span<const u8>(pixels.GetData(), static_cast<sizet>(pixels.Num())), reason);
                 if (!written)
-                    OLO_CORE_ERROR("[Picture] {} could not be saved: {}", state->Name, reason);
+                    OLO_CORE_ERROR("[Picture] {} could not be saved: {}", state->Name.ToView(), reason);
                 state->Failed = !written;
                 state->Done = true; },
             Tasks::ETaskPriority::BackgroundNormal);
@@ -447,11 +464,11 @@ namespace Kestrel::Picture
         if (written->Failed)
             Say("The picture could not be saved. OloEngine.log says why.", true);
         else if (written->Reduced)
-            Say(std::format("Saved {}. The graphics card was short of memory, so some effects are missing: try a smaller size.", written->Name), true);
+            Say(std::format("Saved {}. The graphics card is short of memory, so some effects are missing. A smaller picture or a lower graphics quality needs less.", written->Name.ToView()), true);
         else
         {
-            Say(std::format("Saved {}", written->Name));
-            OLO_CORE_INFO("[Picture] Saved {}", written->Name);
+            Say(std::format("Saved {}", written->Name.ToView()));
+            OLO_CORE_INFO("[Picture] Saved {}", written->Name.ToView());
         }
     }
 
@@ -483,8 +500,9 @@ namespace Kestrel::Picture
         if (nearest)
             m_Camera.SetFocus(*nearest);
         else
-            Say("The middle of the picture is the sky: everything is sharp far away.");
-        m_Choices.Blur = true;
+            // No distance is the sky's: a far focus would still blur the mountains before it.
+            Say("The middle of the picture is the sky: nothing is blurred.");
+        m_Choices.Blur = nearest.has_value();
     }
 
     // ── The film ────────────────────────────────────────────────────────────

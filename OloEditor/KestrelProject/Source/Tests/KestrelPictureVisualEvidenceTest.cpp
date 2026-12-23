@@ -9,7 +9,8 @@
 //                         times that, with blur, and in the evening with snowfall
 //   View_*.png            the frames the player saw for the same views (no panel)
 //   Panel_<Theme>_<Tab>.png
-//   Flight_00.png ...     a flight, twelve frames
+//   Flight_00.png ...     a flight, twelve frames: that the mode flies it. How it moves is judged
+//                         in the film of the same views, scripts/film/plans/kestrel-picture-flight.json
 //
 // Asserts what a number can: sizes, that a picture is the view, that the panel is on the screen
 // and not in the picture, that the four-times picture made small is the picture, and that the
@@ -232,7 +233,7 @@ namespace Kestrel::Tests
                 frames(1);
             EXPECT_FALSE(mode.IsTakingPicture());
             mode.FinishWriting();
-            EXPECT_FALSE(mode.LastMessage().Caution) << what << ": " << mode.LastMessage().Text;
+            EXPECT_FALSE(mode.LastMessage().Caution) << what << ": " << mode.LastMessage().Text.ToView();
             ++taken;
             const auto file = out / std::format("KESTREL-{:04}.png", taken);
             const auto image = Load(file);
@@ -267,6 +268,8 @@ namespace Kestrel::Tests
         frames(20);
         (void)CaptureUIComposite(out / "View_Blur.png");
         const auto blurred = take("blur in front and behind");
+        // A picture that failed is empty, which counts as very different.
+        ASSERT_EQ(blurred.Rgba.size(), one.Rgba.size());
         EXPECT_GT(MeanDifference(one.Rgba, blurred.Rgba), 0.2);
         mode.Choices().Blur = false;
         mode.Choices().OwnTime = true;
@@ -276,6 +279,7 @@ namespace Kestrel::Tests
         frames(240);
         (void)CaptureUIComposite(out / "View_EveningSnow.png");
         const auto evening = take("four in the afternoon, snowing");
+        ASSERT_EQ(evening.Rgba.size(), one.Rgba.size());
         EXPECT_GT(MeanDifference(one.Rgba, evening.Rgba), 3.0);
         mode.Choices().OwnTime = false;
         mode.Choices().Sky = P::Weather::AsItIs;

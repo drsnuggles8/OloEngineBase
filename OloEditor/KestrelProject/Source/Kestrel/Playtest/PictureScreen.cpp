@@ -4,6 +4,7 @@
 #include "Kestrel/Playtest/StyledMenu.h"
 
 #include "OloEngine/Core/Application.h"
+#include "OloEngine/Core/Input.h"
 #include "OloEngine/Core/Log.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Task/NamedThreads.h"
@@ -60,6 +61,9 @@ namespace Kestrel
 
     void PictureScreen::Leave()
     {
+        // The pointer is the game's while the mode is off.
+        if (!IsActive())
+            return;
         m_Mode.Leave();
         m_Looking = false;
         UpdatePointer();
@@ -67,6 +71,8 @@ namespace Kestrel
 
     void PictureScreen::SceneEnded()
     {
+        if (!IsActive())
+            return;
         m_Mode.SceneEnded();
         m_Looking = false;
         UpdatePointer();
@@ -118,7 +124,8 @@ namespace Kestrel
     {
         const CursorMode wanted = m_Looking ? CursorMode::Locked : IsActive() && !ShowsPanel() ? CursorMode::Hidden
                                                                                                : CursorMode::Normal;
-        if (std::exchange(m_Pointer, wanted) != wanted)
+        // Asked, not remembered: whatever else changed it, the next frame puts it right.
+        if (Input::GetCursorMode() != wanted)
             Input::SetCursorMode(wanted);
     }
 
@@ -214,12 +221,12 @@ namespace Kestrel
                 break;
         }
         ui.Separator();
-        if (const auto& message = m_Mode.LastMessage(); !message.Text.empty())
+        if (const auto& message = m_Mode.LastMessage(); !message.Text.IsEmpty())
         {
             if (message.Caution)
-                ui.Warning(message.Text);
+                ui.Warning(message.Text.ToView());
             else
-                ui.Text(message.Text, Menu::Ink::Accent);
+                ui.Text(message.Text.ToView(), Menu::Ink::Accent);
         }
         ui.BeginRow(2);
         if (ui.Button("Hide this (H)"))

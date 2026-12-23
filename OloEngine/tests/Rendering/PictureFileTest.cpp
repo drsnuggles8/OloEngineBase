@@ -8,6 +8,7 @@
 #include "../TestTempDir.h"
 
 #include "OloEngine/Renderer/PngWriter.h"
+#include "OloEngine/Renderer/RendererMemoryBudget.h"
 #include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
 #include "OloEngine/Scene/ScenePictureCapture.h"
 
@@ -66,6 +67,12 @@ namespace OloEngine::Tests
             return rgba;
         }
 
+        std::vector<u8> Taken(PictureStitcher& stitcher)
+        {
+            const auto picture = stitcher.Take();
+            return { picture.GetData(), picture.GetData() + picture.Num() };
+        }
+
         std::string FileText(const std::filesystem::path& file)
         {
             std::ifstream in(file, std::ios::binary);
@@ -93,7 +100,7 @@ namespace OloEngine::Tests
                     ASSERT_TRUE(stitcher.Add(ViewOf(picture, tiles, i % tiles.Columns, i / tiles.Columns, bottomUp), bottomUp));
                 }
                 ASSERT_TRUE(stitcher.IsComplete());
-                EXPECT_EQ(stitcher.Take(), picture) << cut.Width << " x " << cut.Height << " in " << cut.PerSide << ", bottom up " << bottomUp;
+                EXPECT_EQ(Taken(stitcher), picture) << cut.Width << " x " << cut.Height << " in " << cut.PerSide << ", bottom up " << bottomUp;
             }
         }
     }
@@ -108,7 +115,7 @@ namespace OloEngine::Tests
             const std::vector<u8> flat(static_cast<sizet>(tiles.ViewWidth()) * tiles.ViewHeight() * 4, i % 2 == 0 ? u8{ 100 } : u8{ 110 });
             ASSERT_TRUE(stitcher.Add(flat, false));
         }
-        const auto picture = stitcher.Take();
+        const auto picture = Taken(stitcher);
         for (u32 x = 1; x < 200; ++x)
         {
             const int step = static_cast<int>(picture[(100 * 200 + x) * 3]) - static_cast<int>(picture[(100 * 200 + x - 1) * 3]);
@@ -174,6 +181,29 @@ namespace OloEngine::Tests
                 EXPECT_LT(glm::distance((toView.Mul * uv + toView.Add) * 30.0f, glm::vec2(point)), 1.0e-3f);
             }
         }
+    }
+
+    TEST(ScenePictureCapture, SaysThatItsViewIsReducedHoweverLongAgoMemoryRanShort)
+    {
+        // The governor's decision for two views: the screen's asks for nothing it cannot have, the
+        // picture's for the blur the player chose.
+        static constexpr RenderViewId kPicture{ 3 };
+        MemoryQualityConfig wanted;
+        wanted.Techniques = MemoryTechniqueBit(MemoryTechnique::DepthOfField);
+        const auto decide = [&wanted](const u32 level)
+        {
+            MemoryAdmissionSnapshot admission;
+            admission.Level = level;
+            admission.Views.Add({ kMainRenderView.Value, MemoryQualityConfig{}, ReduceMemoryQuality(MemoryQualityConfig{}, level) });
+            admission.Views.Add({ kPicture.Value, wanted, ReduceMemoryQuality(wanted, level) });
+            return admission;
+        };
+        EXPECT_FALSE(ScenePictureCapture::IsViewReduced(decide(0), kPicture));
+        EXPECT_FALSE(ScenePictureCapture::IsViewReduced(decide(1), kPicture)) << "idle memory given back is not in the picture";
+        const auto shortOfMemory = decide(15);
+        ASSERT_FALSE(shortOfMemory.Views[1].Realized.Has(MemoryTechnique::DepthOfField));
+        EXPECT_TRUE(ScenePictureCapture::IsViewReduced(shortOfMemory, kPicture));
+        EXPECT_FALSE(ScenePictureCapture::IsViewReduced(shortOfMemory, RenderViewId{ 4 })) << "a view it decided nothing for";
     }
 
     TEST(PngWriter, WritesWhatAReaderReadsBackAndNothingElse)

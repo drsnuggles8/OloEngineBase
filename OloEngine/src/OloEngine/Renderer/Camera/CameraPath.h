@@ -63,7 +63,9 @@ namespace OloEngine::CameraPath
 
         Flight() = default;
         // At least two finite points; anything else makes an empty flight. With `ground`, the
-        // path is lifted to stay `clearance` metres above it, beginning well before a ridge.
+        // path is lifted to stay `clearance` metres above it, beginning well before a ridge, and
+        // does not swing out over the edge of the ground: between two points that have ground
+        // the curve is drawn in, to the straight line at most.
         explicit Flight(std::span<const Point> points, const GroundHeight& ground = {}, f32 clearance = 0.0f);
 
         [[nodiscard]] bool IsEmpty() const
@@ -86,9 +88,11 @@ namespace OloEngine::CameraPath
         };
         [[nodiscard]] glm::vec3 PositionAt(f32 parameter) const;
         [[nodiscard]] f32 Smooth(f32 parameter, f32 (*value)(const Point&)) const;
+        void StayOver(const GroundHeight& ground);
         void LiftAbove(const GroundHeight& ground, f32 clearance);
 
         TArray<Point> m_Points; // yaw unwrapped, so the short way is a plain difference
+        TArray<f32> m_Swing;    // per span: 1 the whole curve, 0 the straight line
         TArray<Sample> m_Samples;
     };
 

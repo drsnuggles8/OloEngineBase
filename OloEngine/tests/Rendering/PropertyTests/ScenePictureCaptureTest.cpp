@@ -9,7 +9,10 @@
 // no line where two tiles meet. The window's own view keeps its size, and the
 // scene, its pause and the engine's time run on as before.
 //
-// Evidence: OloEditor/assets/tests/visual/ScenePicture_<Backend>_<Path>_*.png.
+// The rendering path is one axis, the G-Buffer's samples another: Deferred runs
+// without and with MSAA.
+//
+// Evidence: OloEditor/assets/tests/visual/ScenePicture_<Backend>_<Cell>_*.png.
 // Runs in the --olo-rhi=vulkan process too. SKIPs cleanly without a GPU.
 // The cutting, stitching and PNG are PictureFileTest.cpp's, without a GPU.
 // =============================================================================
@@ -24,6 +27,7 @@
 #include "OloEngine/Renderer/PngWriter.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
 #include "OloEngine/Renderer/Renderer3D.h"
+#include "OloEngine/Renderer/RendererMemoryBudget.h"
 #include "OloEngine/Renderer/RenderingPath.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
@@ -38,6 +42,7 @@
 #include <cmath>
 #include <filesystem>
 #include <iostream>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -47,6 +52,17 @@ namespace OloEngine::Tests
     {
         constexpr u32 kWidth = 320;
         constexpr u32 kHeight = 180;
+
+        struct Cell
+        {
+            const char* Name;
+            RenderingPath Path;
+            u32 Msaa;
+        };
+        void PrintTo(const Cell& cell, std::ostream* out)
+        {
+            *out << cell.Name;
+        }
 
         struct Difference
         {
@@ -125,7 +141,7 @@ namespace OloEngine::Tests
         }
     } // namespace
 
-    class ScenePictureCaptureTest : public RendererAttachedTest, public ::testing::WithParamInterface<RenderingPath>
+    class ScenePictureCaptureTest : public RendererAttachedTest, public ::testing::WithParamInterface<Cell>
     {
       protected:
         [[nodiscard]] bool RunsInVulkanProcess() const override
@@ -138,12 +154,14 @@ namespace OloEngine::Tests
             EnableRendering(kWidth, kHeight);
             auto& renderer = Renderer3D::GetRendererSettings();
             renderer.ShowGrid = false;
-            renderer.Path = GetParam();
+            renderer.Path = GetParam().Path;
+            renderer.Deferred.MSAASampleCount = GetParam().Msaa;
             auto& post = Renderer3D::GetPostProcessSettings();
             post.AutoExposureEnabled = false;
             post.Exposure = 1.0f;
             post.BloomEnabled = true;
             Renderer3D::ApplyRendererSettings();
+            m_DeviceHasSamples = renderer.Deferred.MSAASampleCount == GetParam().Msaa;
 
             Entity eye = GetScene().CreateEntity("Eye");
             auto& camera = eye.AddComponent<CameraComponent>();
@@ -185,7 +203,7 @@ namespace OloEngine::Tests
             look.VerticalFovRadians = glm::radians(50.0f);
             look.NearClip = 0.1f;
             look.FarClip = 200.0f;
-            look.HiddenEntities = { "Preview" };
+            look.HiddenEntities.Add("Preview");
             ASSERT_TRUE(GetScene().SetPresentationOverride(look));
         }
 
@@ -201,25 +219,48 @@ namespace OloEngine::Tests
                 RunFramesInFlight(1);
                 capture.FrameDrawn();
             }
-            EXPECT_TRUE(capture.IsFinished()) << capture.Failure();
+            EXPECT_TRUE(capture.IsFinished()) << capture.Failure().ToView();
             if (!capture.IsFinished())
                 return {};
             m_Tiles = capture.Tiles();
-            auto rgb = capture.Take();
+            m_Reduced = capture.WasReduced();
+            const auto taken = capture.Take();
+            const std::vector<u8> rgb(taken.GetData(), taken.GetData() + taken.Num());
             capture.End();
 
             const auto file = std::filesystem::path("assets") / "tests" / "visual" /
-                              (EvidenceName("ScenePicture") + std::string(ToToken(GetParam())) + "_" + name + ".png");
+                              (TestRenderBackend::EvidenceName("ScenePicture") + GetParam().Name + "_" + name + ".png");
             std::string problem;
             EXPECT_TRUE(WritePng(file, m_Tiles.Width, m_Tiles.Height, rgb, problem)) << problem;
             return rgb;
         }
 
+        void TearDown() override
+        {
+            if (m_BudgetSet)
+            {
+                Renderer3D::SetMemoryBudgetOverride(std::nullopt);
+                Renderer3D::ResetMemoryAdmission();
+            }
+            RendererAttachedTest::TearDown();
+        }
+
+        void SetBudget(const u64 bytes)
+        {
+            m_BudgetSet = true;
+            Renderer3D::SetMemoryBudgetOverride(bytes);
+        }
+
         PictureTiles m_Tiles;
+        bool m_Reduced = false;
+        bool m_DeviceHasSamples = false;
+        bool m_BudgetSet = false;
     };
 
     TEST_P(ScenePictureCaptureTest, APictureIsTheViewAtAnySizeInOnePieceOrInTiles)
     {
+        if (!m_DeviceHasSamples)
+            GTEST_SKIP() << "the device has no " << GetParam().Msaa << " samples";
         RunFrames(24);
         std::vector<u8> frame;
         u32 width = 0;
@@ -250,7 +291,10 @@ namespace OloEngine::Tests
         const auto one = Take(1, 1, "x1");
         const auto four = Take(4, 1, "x4_whole");
         const auto tiled = Take(4, 3, "x4_tiles");
-        ASSERT_EQ(four.size(), tiled.size());
+        // A picture that failed is empty, and two empty ones are equal.
+        ASSERT_EQ(one.size(), view.size());
+        ASSERT_EQ(four.size(), view.size() * 16);
+        ASSERT_EQ(tiled.size(), four.size());
         EXPECT_EQ(Renderer3D::GetViewCount(), viewsBefore) << "a picture's view goes with it";
         EXPECT_EQ(Time::HasMockTime(), mocked);
         EXPECT_FALSE(GetScene().IsPaused());
@@ -260,7 +304,7 @@ namespace OloEngine::Tests
         const auto tiles = Compare(four, tiled);
         const f64 seam = SeamStrength(tiled, m_Tiles);
         const f64 seamWhole = SeamStrength(four, m_Tiles);
-        std::cout << "[ScenePicture] " << ToToken(GetParam()) << ": x1 against the view mean " << same.Mean << " share " << same.Share
+        std::cout << "[ScenePicture] " << GetParam().Name << ": x1 against the view mean " << same.Mean << " share " << same.Share
                   << "; x4 made small against x1 mean " << larger.Mean << " share " << larger.Share << "; tiles against whole mean " << tiles.Mean
                   << " share " << tiles.Share << "; step at the seams " << seam << " (whole " << seamWhole << ")\n";
         EXPECT_LT(same.Mean, 1.0);
@@ -303,8 +347,53 @@ namespace OloEngine::Tests
         EXPECT_FALSE(capture.Begin(scene, { .Width = kWidth, .Height = kHeight }, reason));
     }
 
+    TEST_P(ScenePictureCaptureTest, GivesUpWhenTheSceneStopsDrawingInTheMiddleOfATile)
+    {
+        RunFrames(2);
+        ScenePictureCapture capture;
+        std::string reason;
+        ASSERT_TRUE(capture.Begin(GetScene(), { .Width = kWidth, .Height = kHeight }, reason)) << reason;
+        RunFramesInFlight(3);
+        capture.FrameDrawn();
+        ASSERT_TRUE(capture.IsRunning());
+        ASSERT_GT(capture.Progress(), 0.0f) << "the tile has begun";
+        // The host's frames go on, and nothing is drawn in them.
+        for (u32 i = 0; i < 600 && capture.IsRunning(); ++i)
+            capture.FrameDrawn();
+        EXPECT_FALSE(capture.IsRunning());
+        EXPECT_FALSE(capture.IsFinished());
+        EXPECT_FALSE(capture.Failure().IsEmpty());
+        capture.End();
+        EXPECT_FALSE(GetScene().IsPaused());
+        EXPECT_FALSE(Time::HasMockTime());
+    }
+
+    TEST_P(ScenePictureCaptureTest, SaysWhatIsMissingWhenMemoryWasShortBeforeItBegan)
+    {
+        auto look = *GetScene().GetPresentationOverride();
+        look.DepthOfField = PictureBlur{ .FocusMetres = 3.0f, .RangeMetres = 2.0f, .RadiusAt1080 = 24.0f };
+        ASSERT_TRUE(GetScene().SetPresentationOverride(look));
+        constexpr u64 kMiB = 1024ull * 1024ull;
+        SetBudget(16'384ull * kMiB);
+        RunFrames(60);
+        ASSERT_FALSE(Renderer3D::GetMemoryAdmission().IsReduced());
+        const auto whole = Take(1, 1, "blur");
+        EXPECT_FALSE(m_Reduced);
+
+        // Nothing fits: every effect the governor may remove is gone before the picture begins.
+        SetBudget(kMiB);
+        RunFrames(200);
+        ASSERT_EQ(Renderer3D::GetMemoryAdmission().Level, Renderer3D::GetMemoryAdmission().FloorLevel);
+        const auto without = Take(1, 1, "blur_no_memory");
+        EXPECT_TRUE(m_Reduced) << "the picture has no blur and says nothing";
+        ASSERT_EQ(without.size(), whole.size());
+        ASSERT_FALSE(whole.empty());
+        EXPECT_GT(Compare(whole, without).Mean, 0.2) << "the control: the blur is missing";
+    }
+
     INSTANTIATE_TEST_SUITE_P(AllPaths, ScenePictureCaptureTest,
-                             ::testing::Values(RenderingPath::Forward, RenderingPath::ForwardPlus, RenderingPath::Deferred),
-                             [](const ::testing::TestParamInfo<RenderingPath>& info)
-                             { return std::string(ToToken(info.param)); });
+                             ::testing::Values(Cell{ "Forward", RenderingPath::Forward, 1u }, Cell{ "ForwardPlus", RenderingPath::ForwardPlus, 1u },
+                                               Cell{ "Deferred", RenderingPath::Deferred, 1u }, Cell{ "DeferredMsaa4", RenderingPath::Deferred, 4u }),
+                             [](const ::testing::TestParamInfo<Cell>& info)
+                             { return std::string(info.param.Name); });
 } // namespace OloEngine::Tests

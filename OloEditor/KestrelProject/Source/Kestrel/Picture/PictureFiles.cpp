@@ -31,10 +31,19 @@ namespace Kestrel::Picture
         // Far beyond any map: a number outside it is no place.
         constexpr f64 kFarthestMetres = 100'000.0;
 
-        // The number of "KESTREL-0042.png", or nothing for another name.
+        [[nodiscard]] bool SameLetters(const std::string_view a, const std::string_view b)
+        {
+            const auto lower = [](const char c)
+            { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+            return std::ranges::equal(a, b, {}, lower, lower);
+        }
+
+        // The number of "KESTREL-0042.png", or nothing for another name. In any case: to Windows
+        // "kestrel-0042.PNG" is the same file.
         [[nodiscard]] std::optional<u32> PictureNumber(const std::string_view name)
         {
-            if (!name.starts_with(kPicturePrefix) || !name.ends_with(kPictureSuffix) || name.size() <= kPicturePrefix.size() + kPictureSuffix.size())
+            if (name.size() <= kPicturePrefix.size() + kPictureSuffix.size() || !SameLetters(name.substr(0, kPicturePrefix.size()), kPicturePrefix) ||
+                !SameLetters(name.substr(name.size() - kPictureSuffix.size()), kPictureSuffix))
                 return std::nullopt;
             const std::string_view digits = name.substr(kPicturePrefix.size(), name.size() - kPicturePrefix.size() - kPictureSuffix.size());
             u32 number = 0;
@@ -83,7 +92,14 @@ namespace Kestrel::Picture
                 number && *number < std::numeric_limits<u32>::max())
                 highest = std::max(highest, *number);
         }
-        return folder / std::format("{}{:04}{}", kPicturePrefix, highest + 1, kPictureSuffix);
+        // The picture replaces the file it is given, and a folder that could not be listed to its
+        // end has a wrong highest number: a name that is taken is never handed out.
+        for (u64 number = static_cast<u64>(highest) + 1;; ++number)
+        {
+            auto file = folder / std::format("{}{:04}{}", kPicturePrefix, number, kPictureSuffix);
+            if (!std::filesystem::exists(file, error))
+                return file;
+        }
     }
 
     std::filesystem::path PlacesFile()

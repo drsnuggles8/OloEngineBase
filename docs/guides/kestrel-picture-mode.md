@@ -11,7 +11,7 @@ no simulation state, no save, no state digest.
 | Move | `W A S D`, `Q` and `E` down and up; `Shift` fast, `Ctrl` slow. The higher the camera, the faster it goes. It never goes under the ground or off the map |
 | Look | Right mouse button. The wheel zooms the lens |
 | `P` | Take the picture |
-| `F` | Focus on the middle of the view |
+| `F` | Focus on the middle of the view. On the sky nothing is blurred |
 | `H` | Hide or show the panel, and the pointer with it: a clean view for a recording program |
 | `Esc` | End the film; then show the panel; then leave. `F9` leaves at once |
 
@@ -52,15 +52,20 @@ The engine's half is generic and knows no game:
   its size and the display mode are never touched. It takes the whole picture at once when the memory
   budget allows it, and otherwise cuts it into tiles with a margin that fade into each other. The scene
   and the engine's time stand still meanwhile, so all tiles show one instant. When the memory governor
-  had to leave an effect out, the player is told.
+  left an effect out of the picture, the player is told, also when memory was short before it began. A
+  scene that stops drawing for 60 frames in a row ends the capture with a reason.
 - **`CameraPath`** (`Renderer/Camera/CameraPath.h`) is the flight: a curve through its points, travelled
-  at one speed, lifted over the ground. The play-and-film check has the same flight as its
-  [`flight` move](play-and-film.md#a-plan), so one can be filmed again without a window.
+  at one speed, lifted over the ground and drawn in where it would swing out over the map's edge. The
+  play-and-film check has the same flight as its [`flight` move](play-and-film.md#a-plan), so one can be
+  filmed again without a window.
 
 Rules for a change here:
 
 - **The camera follows what is drawn this frame.** `Mode::PresentFrame` runs after the skiers and chairs
   are placed and before the scene is drawn. A camera moved earlier trails its subject by a frame.
+- **What a save holds follows the game's camera, never the picture's**: the weather director, the
+  floating origin and scene streaming. So the weather is the one at the place the game's camera looks
+  at, wherever the picture's camera goes; the player can choose another for the picture.
 - **Creating and releasing the picture's view happens between frames** (`Mode::BetweenFrames`, from a
   game-thread task), never while a scene draws.
 - **A tiled picture has a fixed exposure and no vignette or chromatic aberration.** Each tile would
@@ -83,4 +88,10 @@ Kestrel-Tests.exe --gtest_filter=KestrelPictureVisualEvidence.*
 ```
 
 It opens no window and writes the pictures at all three sizes, the panel in every theme and twelve frames
-of a flight to `OloEditor/assets/tests/visual/KestrelPicture_<Backend>/`. Look at them.
+of a flight to `OloEditor/assets/tests/visual/KestrelPicture_<Backend>/`. Look at them. How a flight
+moves is judged in a film of it, on both backends
+([play-and-film.md](play-and-film.md)):
+
+```powershell
+python scripts/film/film.py run kestrel-picture-flight
+```

@@ -3,7 +3,6 @@
 #include "Kestrel/Picture/PictureMode.h"
 
 #include "OloEngine/Core/Base.h"
-#include "OloEngine/Core/Input.h"
 #include "OloEngine/Core/KeyCodes.h"
 
 #include <glm/glm.hpp>
@@ -97,6 +96,5 @@ namespace Kestrel
         f32 m_Notches = 0.0f;
         bool m_Looking = false;
         glm::dvec2 m_LastMouse{ 0.0 };
-        OloEngine::CursorMode m_Pointer = OloEngine::CursorMode::Normal;
     };
 } // namespace Kestrel

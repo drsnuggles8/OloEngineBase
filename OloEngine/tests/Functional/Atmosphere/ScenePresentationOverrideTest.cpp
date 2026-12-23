@@ -7,16 +7,20 @@
 #include "OloEnginePCH.h"
 
 #include "../FunctionalTest.h"
+#include "TestTempDir.h"
 
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/ScenePresentationOverride.h"
+#include "OloEngine/Scene/Streaming/SceneStreamer.h"
+#include "OloEngine/Scene/Streaming/StreamingVolumeComponent.h"
 #include "OloEngine/UI/UIDataLayer.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <fstream>
 #include <limits>
 #include <vector>
 
@@ -65,7 +69,7 @@ namespace OloEngine::Functional
             look.Weather = PictureSky{ WeatherStateId::Snow, 0.9f, 0.4f, 0.75f };
             look.ExposureStops = 1.0f;
             look.DepthOfField = PictureBlur{ 25.0f, 10.0f, 6.0f };
-            look.HiddenEntities = { "Marker" };
+            look.HiddenEntities.Add("Marker");
             return look;
         }
 
@@ -139,6 +143,52 @@ namespace OloEngine::Functional
         scene.OnUpdateRuntimeFixed(Timestep{ 1.0f / 60.0f }, 1.0f / 60.0f);
         EXPECT_GT(glm::distance(scene.GetCameraViewProjection()[3], expected[3]), 1.0f) << "the scene's own camera again";
         EXPECT_EQ(Saved(), saved);
+    }
+
+    TEST_F(ScenePresentationOverrideTest, ItsCameraNeitherMovesTheWorldsOriginNorStreamsTheWorld)
+    {
+        // Both are in a save: the origin and every root's position, and what is streamed in.
+        const auto regions = OloEngine::Tests::TempDir("picture-regions");
+        std::ofstream(regions / "far.oloregion") << "Region: far\nRegionID: 7\nEntities: []\n";
+        const glm::vec3 farAway{ 9'000.0f, 80.0f, -40.0f };
+        auto& scene = GetScene();
+        Entity volume = scene.CreateEntity("Far volume");
+        volume.GetComponent<TransformComponent>().Translation = farAway;
+        volume.AddComponent<StreamingVolumeComponent>().RegionAssetHandle = AssetHandle(7);
+        scene.GetStreamingSettings().RegionDirectory = regions.string();
+        scene.InitializeEditorStreamer();
+        const auto* streamer = scene.GetSceneStreamer();
+        ASSERT_NE(streamer, nullptr);
+        ASSERT_EQ(streamer->GetRegions().size(), 1u);
+        scene.GetWorldOriginSettings().Enabled = true;
+        const auto frames = [&scene](const int count)
+        {
+            for (int i = 0; i < count; ++i)
+                scene.OnUpdateRuntimeFixed(Timestep{ 1.0f / 60.0f }, 1.0f / 60.0f);
+        };
+        frames(3);
+        scene.SetPaused(true);
+        const auto saved = Saved();
+        const auto streamed = [streamer]
+        { return streamer->GetPendingLoadCount() + streamer->GetLoadedRegionCount(); };
+        ASSERT_EQ(streamed(), 0u);
+
+        auto look = Everything();
+        look.Position = farAway;
+        ASSERT_TRUE(scene.SetPresentationOverride(look));
+        frames(5);
+        EXPECT_LT(glm::length(scene.GetWorldOrigin()), 1.0e-6f);
+        EXPECT_EQ(streamed(), 0u) << "the picture's camera loaded a part of the world";
+        ASSERT_TRUE(scene.SetPresentationOverride(std::nullopt));
+        EXPECT_EQ(Saved(), saved);
+
+        // The control: the game's own camera there does both.
+        scene.SetPaused(false);
+        m_Eye.GetComponent<TransformComponent>().Translation = farAway;
+        frames(3);
+        EXPECT_GT(glm::length(scene.GetWorldOrigin()), 1'000.0f);
+        EXPECT_GT(streamed(), 0u);
+        scene.ShutdownEditorStreamer();
     }
 
     TEST_F(ScenePresentationOverrideTest, RefusesWhatCannotBeDrawnAndKeepsTheLastOne)

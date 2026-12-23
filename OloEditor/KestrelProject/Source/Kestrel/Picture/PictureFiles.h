@@ -17,7 +17,8 @@ namespace Kestrel::Picture
 {
     // "<Pictures>/KESTREL"; empty when this computer names no such folder.
     [[nodiscard]] std::filesystem::path PicturesFolder();
-    // "KESTREL-0001.png": one more than the highest number in `folder`. Does not create anything.
+    // "KESTREL-0001.png": one more than the highest number in `folder`, and never a file that is
+    // there, whatever the case of its name. Does not create anything.
     [[nodiscard]] std::filesystem::path NextPictureFile(const std::filesystem::path& folder);
 
     // A place the player saved to come back to, on one map (the construction parcel's ID).

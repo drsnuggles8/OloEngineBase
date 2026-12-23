@@ -112,11 +112,14 @@ namespace Kestrel::Picture
 
     void PictureCamera::Put(const CameraPath::Point& pose)
     {
+        const glm::vec3 from = m_Now.At.Position;
         m_Now = pose;
         m_Velocity = glm::vec3(0.0f);
         auto& at = m_Now.At.Position;
         if (const auto ground = Ground(at.x, at.z))
             at.y = std::max(at.y, *ground + 0.5f * kClearanceMetres);
+        else
+            at = Allowed(from, at);
     }
 
     void PictureCamera::SetFov(const f32 degrees)

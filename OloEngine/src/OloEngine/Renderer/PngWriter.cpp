@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Renderer/PngWriter.h"
 
+#include "OloEngine/Containers/Array.h"
 #include "OloEngine/Core/FileSystem.h"
 
 #include <zlib.h>
@@ -10,7 +11,6 @@
 #include <cstdlib>
 #include <functional>
 #include <ostream>
-#include <vector>
 
 namespace OloEngine
 {
@@ -18,6 +18,8 @@ namespace OloEngine
     {
         constexpr sizet kPngChunkBytes = 1u << 20;
         constexpr u32 kPngPixelBytes = 3;
+        // Three filtered copies of a row are held at once.
+        constexpr u32 kPngMaxWidth = 1u << 24u;
 
         void PngPut32(std::ostream& out, const u32 value)
         {
@@ -51,7 +53,7 @@ namespace OloEngine
 
         // The row as PNG filter `type` (1 Sub, 2 Up, 4 Paeth) stores it, its type byte first.
         // Returns the sum of the differences' sizes, the usual guess at how well it compresses.
-        u64 PngFilter(const u8 type, const std::span<const u8> row, const u8* above, std::vector<u8>& out)
+        u64 PngFilter(const u8 type, const std::span<const u8> row, const u8* above, const std::span<u8> out)
         {
             out[0] = type;
             u64 sum = 0;
@@ -85,7 +87,9 @@ namespace OloEngine
                 }
             } end{ stream };
 
-            std::vector<u8> chunk(kPngChunkBytes);
+            TArray<u8> compressed;
+            compressed.SetNumUninitialized(static_cast<i32>(kPngChunkBytes));
+            const std::span chunk{ compressed.GetData(), kPngChunkBytes };
             stream.next_out = chunk.data();
             stream.avail_out = static_cast<uInt>(chunk.size());
             const auto flushFull = [&]
@@ -97,10 +101,12 @@ namespace OloEngine
                 stream.avail_out = static_cast<uInt>(chunk.size());
             };
 
-            std::array<std::vector<u8>, 3> filtered;
-            for (auto& row : filtered)
-                row.resize(rowBytes + 1);
             constexpr std::array<u8, 3> kFilters{ 1, 2, 4 };
+            const sizet lineBytes = rowBytes + 1;
+            TArray<u8> lines; // the row by each filter
+            lines.SetNumUninitialized(static_cast<i32>(lineBytes * kFilters.size()));
+            const auto filtered = [&lines, lineBytes](const sizet filter)
+            { return std::span{ lines.GetData() + filter * lineBytes, lineBytes }; };
             for (u32 y = 0; y < height; ++y)
             {
                 const auto row = rgb.subspan(rowBytes * y, rowBytes);
@@ -109,14 +115,14 @@ namespace OloEngine
                 u64 bestSum = ~0ull;
                 for (sizet i = 0; i < kFilters.size(); ++i)
                 {
-                    if (const u64 sum = PngFilter(kFilters[i], row, above, filtered[i]); sum < bestSum)
+                    if (const u64 sum = PngFilter(kFilters[i], row, above, filtered(i)); sum < bestSum)
                     {
                         best = i;
                         bestSum = sum;
                     }
                 }
-                stream.next_in = filtered[best].data();
-                stream.avail_in = static_cast<uInt>(filtered[best].size());
+                stream.next_in = filtered(best).data();
+                stream.avail_in = static_cast<uInt>(lineBytes);
                 while (stream.avail_in > 0)
                 {
                     if (deflate(&stream, Z_NO_FLUSH) != Z_OK)
@@ -132,7 +138,7 @@ namespace OloEngine
                 if (status == Z_OK)
                     flushFull();
             }
-            PngChunk(out, "IDAT", std::span<const u8>(chunk).first(chunk.size() - stream.avail_out));
+            PngChunk(out, "IDAT", chunk.first(chunk.size() - stream.avail_out));
             return true;
         }
     } // namespace
@@ -140,9 +146,9 @@ namespace OloEngine
     bool WritePng(const std::filesystem::path& file, const u32 width, const u32 height, const std::span<const u8> rgb, std::string& outReason)
     {
         const sizet rowBytes = static_cast<sizet>(width) * kPngPixelBytes;
-        if (width == 0 || height == 0 || width > 0x7FFF'FFFFu || height > 0x7FFF'FFFFu || rgb.size() != rowBytes * height)
+        if (width == 0 || height == 0 || width > kPngMaxWidth || height > 0x7FFF'FFFFu || rgb.size() != rowBytes * height)
         {
-            outReason = "the picture's size does not match its pixels";
+            outReason = "the picture is too large, or its size does not match its pixels";
             return false;
         }
         AtomicWriteOptions options;

@@ -6,6 +6,7 @@
 #include "OloEngine/Renderer/PostProcessSettings.h"
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/Renderer3D.h"
+#include "OloEngine/Renderer/RendererMemoryBudget.h"
 #include "OloEngine/Renderer/ResourceHandle.h"
 #include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
 #include "OloEngine/Scene/Scene.h"
@@ -17,6 +18,7 @@
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <limits>
 #include <utility>
 
 namespace OloEngine
@@ -29,8 +31,14 @@ namespace OloEngine
         constexpr u32 kMaxPictureTilesPerSide = 8;
         // Wider than what the screen-space effects read round a pixel.
         constexpr u32 kPictureMargin = 96;
-        // A frame that is asked for and not drawn: the scene does not render at all.
-        constexpr u32 kPictureMissedFrames = 8;
+        // This many frames in a row asked for and not drawn: the scene does not render any more
+        // (a minimised window, a lost device). About a second.
+        constexpr u32 kPictureMissedFrames = 60;
+
+        [[nodiscard]] std::span<const u8> BytesOf(const TArray<u8>& bytes)
+        {
+            return { bytes.GetData(), static_cast<sizet>(bytes.Num()) };
+        }
 
         [[nodiscard]] u8 FadeByte(const u8 from, const u8 to, const u32 weight) // weight 0 to 256
         {
@@ -77,10 +85,10 @@ namespace OloEngine
     }
 
     PictureStitcher::PictureStitcher(const PictureTiles& tiles)
-        : m_Tiles(tiles), m_Fade(tiles.Margin / 2),
-          m_Strip(static_cast<sizet>(tiles.Width) * (tiles.CellHeight + 2 * m_Fade) * 3),
-          m_Picture(static_cast<sizet>(tiles.Width) * tiles.Height * 3)
+        : m_Tiles(tiles), m_Fade(tiles.Margin / 2)
     {
+        m_Strip.SetNumZeroed(static_cast<i32>(static_cast<sizet>(tiles.Width) * (tiles.CellHeight + 2 * m_Fade) * 3));
+        m_Picture.SetNumZeroed(static_cast<i32>(static_cast<sizet>(tiles.Width) * tiles.Height * 3));
     }
 
     bool PictureStitcher::Add(const std::span<const u8> rgba, const bool bottomUp)
@@ -101,7 +109,7 @@ namespace OloEngine
         {
             const u32 line = y + m_Tiles.Margin - m_Fade;
             const u8* in = rgba.data() + static_cast<sizet>(bottomUp ? viewHeight - 1 - line : line) * viewWidth * 4;
-            u8* out = m_Strip.data() + static_cast<sizet>(y) * m_Tiles.Width * 3;
+            u8* out = m_Strip.GetData() + static_cast<sizet>(y) * m_Tiles.Width * 3;
             for (u32 x = from; x < std::min(to, m_Tiles.Width); ++x)
             {
                 const u8* pixel = in + static_cast<sizet>(x + m_Tiles.Margin - cell) * 4;
@@ -124,8 +132,8 @@ namespace OloEngine
         const sizet bytes = static_cast<sizet>(m_Tiles.Width) * 3;
         for (u32 y = from; y < to; ++y)
         {
-            const u8* in = m_Strip.data() + static_cast<sizet>(y + m_Fade - cell) * bytes;
-            u8* out = m_Picture.data() + static_cast<sizet>(y) * bytes;
+            const u8* in = m_Strip.GetData() + static_cast<sizet>(y + m_Fade - cell) * bytes;
+            u8* out = m_Picture.GetData() + static_cast<sizet>(y) * bytes;
             const u32 weight = row > 0 ? FadeWeight(y - from, 2 * m_Fade) : 256u;
             if (weight == 256u)
                 std::memcpy(out, in, bytes);
@@ -135,10 +143,10 @@ namespace OloEngine
         }
     }
 
-    std::vector<u8> PictureStitcher::Take()
+    TArray<u8> PictureStitcher::Take()
     {
         OLO_CORE_ASSERT(IsComplete(), "PictureStitcher::Take before the last tile");
-        return std::move(m_Picture);
+        return std::exchange(m_Picture, TArray<u8>());
     }
 
     // ── The capture ─────────────────────────────────────────────────────────
@@ -157,6 +165,19 @@ namespace OloEngine
         return kFixed + kPerPixel * width * height;
     }
 
+    bool ScenePictureCapture::IsViewReduced(const MemoryAdmissionSnapshot& admission, const RenderViewId view)
+    {
+        for (const auto& decision : admission.Views)
+        {
+            if (decision.View != view.Value)
+                continue;
+            MemoryQualityConfig shown = decision.Realized;
+            shown.TransientPoolSpare = decision.Requested.TransientPoolSpare;
+            return !(shown == decision.Requested);
+        }
+        return false;
+    }
+
     bool ScenePictureCapture::Begin(Scene& scene, const Request& request, std::string& outReason)
     {
         const auto refuse = [&outReason](std::string reason)
@@ -171,7 +192,9 @@ namespace OloEngine
             return refuse("the scene has no presentation override to draw the picture with");
         if (!Renderer3D::IsInitialized() || !scene.IsRenderingEnabled())
             return refuse("nothing is drawn");
-        if (request.Width == 0 || request.Height == 0 || request.Width > kMaxPictureSide || request.Height > kMaxPictureSide)
+        // The picture's bytes are held in one array, which counts them in 32 bits.
+        if (request.Width == 0 || request.Height == 0 || request.Width > kMaxPictureSide || request.Height > kMaxPictureSide ||
+            static_cast<u64>(request.Width) * request.Height * 3 > static_cast<u64>(std::numeric_limits<i32>::max()))
             return refuse(std::format("a picture of {} x {} is too large", request.Width, request.Height));
 
         PictureTiles tiles;
@@ -197,7 +220,6 @@ namespace OloEngine
         // The picture has its own resolution; nothing is reconstructed from a smaller one.
         post.Upscale = UpscaleMode::Off;
 
-        const u32 level = Renderer3D::GetMemoryAdmission().Level;
         const RenderViewId view = Renderer3D::CreateView({ tiles.ViewWidth(), tiles.ViewHeight(), FString("Picture") });
         if (view.IsMain())
             return refuse("the renderer could not make a view for it");
@@ -213,9 +235,8 @@ namespace OloEngine
         m_Tiles = tiles;
         m_Stitcher.emplace(tiles);
         m_View = view;
-        m_Failure.clear();
+        m_Failure = FString();
         m_Tile = 0;
-        m_MemoryLevel = level;
         m_Reduced = false;
         // Every tile shows one instant: the scene stands still, and so does the time that wind,
         // clouds and falling snow are drawn from.
@@ -225,7 +246,8 @@ namespace OloEngine
         Time::SetMockTime(Time::GetTime());
         OLO_CORE_INFO("[Picture] {} x {} in {} tile(s) of {} x {}", tiles.Width, tiles.Height, tiles.Count(), tiles.ViewWidth(), tiles.ViewHeight());
         m_Drawn = 0;
-        m_ViewFrames = Renderer3D::GetViewInfo(view).FramesRendered;
+        m_Missed = 0;
+        m_ViewFrames = m_LastViewFrames = Renderer3D::GetViewInfo(view).FramesRendered;
         AskForTile();
         return true;
     }
@@ -255,10 +277,10 @@ namespace OloEngine
         m_Scene->RequestAdditionalView(request);
     }
 
-    void ScenePictureCapture::Fail(std::string reason)
+    void ScenePictureCapture::Fail(const std::string_view reason)
     {
         OLO_CORE_ERROR("[Picture] {}", reason);
-        m_Failure = std::move(reason);
+        m_Failure = FString(reason);
     }
 
     void ScenePictureCapture::FrameDrawn()
@@ -266,31 +288,35 @@ namespace OloEngine
         if (!IsRunning())
             return;
         const auto info = Renderer3D::GetViewInfo(m_View);
-        // The last frame may not have drawn the scene; ask again, but not for ever.
-        const u64 drawn = info.FramesRendered - m_ViewFrames;
-        if (drawn == 0)
+        // The last frame may not have drawn the scene, at any point of the picture; ask again,
+        // but not for ever.
+        if (info.FramesRendered == m_LastViewFrames)
         {
-            if (++m_Drawn > FramesFor(m_Tile) + kPictureMissedFrames)
-                return Fail("the scene drew no picture");
+            if (++m_Missed > kPictureMissedFrames)
+                return Fail("the scene stopped drawing the picture");
             return AskForTile();
         }
-        m_Drawn = static_cast<u32>(drawn);
-        m_Reduced = m_Reduced || Renderer3D::GetMemoryAdmission().Level > m_MemoryLevel;
+        m_Missed = 0;
+        m_LastViewFrames = info.FramesRendered;
+        m_Drawn = static_cast<u32>(info.FramesRendered - m_ViewFrames);
         if (m_Drawn < FramesFor(m_Tile))
             return AskForTile();
 
-        std::vector<u8> pixels(static_cast<sizet>(m_Tiles.ViewWidth()) * m_Tiles.ViewHeight() * 4);
+        // This is the frame that is kept, so what the governor left out of it is missing.
+        m_Reduced = m_Reduced || IsViewReduced(Renderer3D::GetMemoryAdmission(), m_View);
+        TArray<u8> pixels;
+        pixels.SetNumUninitialized(static_cast<i32>(m_Tiles.ViewWidth() * m_Tiles.ViewHeight() * 4));
         {
             const Renderer3D::ScopedView scope(m_View);
             const auto target = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::UIComposite);
             if (!target || target->GetSpecification().Width != m_Tiles.ViewWidth() || target->GetSpecification().Height != m_Tiles.ViewHeight())
                 return Fail("the picture's frame is not there, or not of the size asked for");
-            if (!RenderCommand::ReadTextureImage(target->GetColorAttachmentHandle(0), 0, RHI::Format::RGBA8UNorm, pixels.size(), pixels.data()))
+            if (!RenderCommand::ReadTextureImage(target->GetColorAttachmentHandle(0), 0, RHI::Format::RGBA8UNorm, static_cast<sizet>(pixels.Num()), pixels.GetData()))
                 return Fail("the picture could not be read back from the graphics card");
             // The next tile looks elsewhere: nothing accumulated here belongs to it.
             Renderer3D::ResetFrameCamera();
         }
-        if (!m_Stitcher->Add(pixels, RHI::RenderTargetRowsAreBottomUp()))
+        if (!m_Stitcher->Add(BytesOf(pixels), RHI::RenderTargetRowsAreBottomUp()))
             return Fail("a tile does not fit the picture");
         ++m_Tile;
         m_Drawn = 0;
@@ -299,10 +325,10 @@ namespace OloEngine
             AskForTile();
     }
 
-    std::vector<u8> ScenePictureCapture::Take()
+    TArray<u8> ScenePictureCapture::Take()
     {
         OLO_CORE_ASSERT(IsFinished(), "ScenePictureCapture::Take without a finished picture");
-        return IsFinished() ? m_Stitcher->Take() : std::vector<u8>{};
+        return IsFinished() ? m_Stitcher->Take() : TArray<u8>{};
     }
 
     void ScenePictureCapture::End()

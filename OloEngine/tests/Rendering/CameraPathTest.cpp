@@ -140,6 +140,43 @@ namespace OloEngine::Tests
         EXPECT_NEAR(CP::Flight(points).At(0.5f).At.Position.y, 10.0f, 1.0e-3f);
     }
 
+    TEST(CameraPath, AFlightDoesNotSwingOutOverTheEdgeOfTheGround)
+    {
+        const auto map = [](const f32 x, f32) -> std::optional<f32>
+        { return x > 1000.0f ? std::nullopt : std::optional(0.0f); };
+        const auto widest = [](const CP::Flight& flight)
+        {
+            f32 x = 0.0f;
+            for (i32 i = 0; i <= 2'000; ++i)
+                x = std::max(x, flight.At(static_cast<f32>(i) / 2'000.0f).At.Position.x);
+            return x;
+        };
+        // Near the edge the curve is drawn in and stays a curve; along it, it is straight.
+        for (const f32 edge : { 990.0f, 1000.0f })
+        {
+            const std::array points{ At({ 900, 50, 0 }), At({ edge, 50, 0 }), At({ edge, 50, 100 }), At({ 900, 50, 100 }) };
+            EXPECT_GT(widest(CP::Flight(points)), 1'001.0f) << "the control: the plain curve leaves the ground";
+            const CP::Flight flight(points, map, 2.0f);
+            EXPECT_LE(widest(flight), 1'000.001f);
+            EXPECT_LT(glm::distance(flight.At(1.0f).At.Position, points.back().At.Position), 1.0e-2f);
+            f32 sharpest = 1.0f;
+            for (i32 i = 2; i <= 500; ++i)
+            {
+                const auto at = [&flight](const i32 step)
+                { return flight.At(static_cast<f32>(step) / 500.0f).At.Position; };
+                const glm::vec3 in = at(i - 1) - at(i - 2);
+                const glm::vec3 out = at(i) - at(i - 1);
+                if (glm::length(in) > 1.0e-3f && glm::length(out) > 1.0e-3f)
+                    sharpest = std::min(sharpest, glm::dot(glm::normalize(in), glm::normalize(out)));
+            }
+            if (edge < 1000.0f)
+                EXPECT_GT(sharpest, std::cos(glm::radians(20.0f))) << "no corner";
+        }
+        // Places beyond the ground are flown to as planned.
+        const std::array beyond{ At({ 900, 50, 0 }), At({ 1'100, 50, 0 }), At({ 1'100, 50, 100 }), At({ 900, 50, 100 }) };
+        EXPECT_NEAR(widest(CP::Flight(beyond, map, 2.0f)), widest(CP::Flight(beyond)), 1.0e-3f);
+    }
+
     TEST(CameraPath, ATurnOnTheSpotTakesTimeAndUnusablePointsMakeNoFlight)
     {
         const CP::Flight turn(std::array{ At({ 5, 5, 5 }, 0.0f), At({ 5, 5, 5 }, 90.0f) });

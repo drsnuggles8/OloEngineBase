@@ -44,8 +44,9 @@ namespace Kestrel::Picture
         // direction it looks, so what was in the middle of the view still is.
         void Place(const OloEngine::CameraPath::Point& pose);
         void Step(const CameraInput& input, f32 seconds);
-        // Exactly there: a place on a flight, which keeps clear of the ground itself. Only a
-        // rock between two of the flight's measurements could still be too near.
+        // Exactly there: a place on a flight, which keeps over the ground and clear of it by
+        // itself. Only a rock or a hole between two of the flight's measurements is left: the
+        // camera then stays above the one and slides along the edge of the other.
         void Put(const OloEngine::CameraPath::Point& pose);
 
         // ── Turning round a place, or something that moves ──────────────

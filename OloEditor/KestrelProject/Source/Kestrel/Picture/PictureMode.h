@@ -15,6 +15,7 @@
 #include "Kestrel/Picture/PictureFiles.h"
 
 #include "OloEngine/Containers/Array.h"
+#include "OloEngine/Containers/String.h"
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Scene/ScenePictureCapture.h"
 #include "OloEngine/Scene/ScenePresentationOverride.h"
@@ -24,7 +25,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
-#include <string>
+#include <string_view>
 
 namespace OloEngine
 {
@@ -51,8 +52,8 @@ namespace Kestrel::Picture
     {
         Skier,
         Chair,
-        // No groomer is drawn on the slopes yet; one is found here when it is.
-        Groomer,
+        // A groomer belongs here once one drives on the slopes: grooming has no vehicle yet
+        // (KestrelSnowOperations), so there is nothing to follow.
         Count
     };
     [[nodiscard]] const char* SubjectLabel(Subject subject);
@@ -205,7 +206,7 @@ namespace Kestrel::Picture
         // ── What the player is told ─────────────────────────────────────
         struct Message
         {
-            std::string Text;
+            OloEngine::FString Text;
             bool Caution = false;
         };
         [[nodiscard]] const Message& LastMessage() const
@@ -224,12 +225,14 @@ namespace Kestrel::Picture
         {
             std::atomic<bool> Done = false;
             std::atomic<bool> Failed = false;
-            std::string Name;
+            OloEngine::FString Name;
             bool Reduced = false;
         };
 
-        void Say(std::string text, bool caution = false);
-        void Show();
+        void Say(std::string_view text, bool caution = false);
+        // Draws the next frames as the camera and the choices are now. False when that cannot be
+        // drawn; the last view then stays.
+        bool Show();
         void FollowTarget();
         void WriteFinishedPicture();
         void PollWriting();

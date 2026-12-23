@@ -1,6 +1,7 @@
 #pragma once
 
 #include "OloEngine/Containers/Array.h"
+#include "OloEngine/Containers/String.h"
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/Ref.h"
 #include "OloEngine/Renderer/RenderView.h"
@@ -11,7 +12,7 @@
 #include <optional>
 #include <span>
 #include <string>
-#include <vector>
+#include <string_view>
 
 // Pictures of a running scene at any size, drawn offscreen in a view of their own (ADR 0026): the
 // window, its size and the display mode are never touched. A picture too large for one view is
@@ -19,6 +20,7 @@
 namespace OloEngine
 {
     class Scene;
+    struct MemoryAdmissionSnapshot;
 
     // How a picture is cut. Every tile's view has one size: its cell and a margin on each side,
     // which effects that read their neighbourhood (ambient occlusion, bloom, blur) fill from.
@@ -66,7 +68,7 @@ namespace OloEngine
             return m_Next == m_Tiles.Count();
         }
         // The picture, three bytes a pixel from the top left. Once complete.
-        [[nodiscard]] std::vector<u8> Take();
+        [[nodiscard]] TArray<u8> Take();
 
       private:
         void AddRowToPicture(u32 row);
@@ -74,8 +76,8 @@ namespace OloEngine
         PictureTiles m_Tiles;
         u32 m_Next = 0;
         u32 m_Fade = 0;
-        std::vector<u8> m_Strip; // the current row of tiles, as wide as the picture
-        std::vector<u8> m_Picture;
+        TArray<u8> m_Strip; // the current row of tiles, as wide as the picture
+        TArray<u8> m_Picture;
     };
 
     // Takes one picture of a scene as its presentation override draws it. The host calls
@@ -112,14 +114,14 @@ namespace OloEngine
         // Between a Begin that succeeded and the last tile or a failure.
         [[nodiscard]] bool IsRunning() const
         {
-            return m_Stitcher.has_value() && m_Failure.empty() && !m_Stitcher->IsComplete();
+            return m_Stitcher.has_value() && m_Failure.IsEmpty() && !m_Stitcher->IsComplete();
         }
         [[nodiscard]] bool IsFinished() const
         {
-            return m_Stitcher.has_value() && m_Failure.empty() && m_Stitcher->IsComplete();
+            return m_Stitcher.has_value() && m_Failure.IsEmpty() && m_Stitcher->IsComplete();
         }
         // Why it stopped before the last tile; empty otherwise.
-        [[nodiscard]] const std::string& Failure() const
+        [[nodiscard]] const FString& Failure() const
         {
             return m_Failure;
         }
@@ -129,22 +131,26 @@ namespace OloEngine
         {
             return m_Tiles;
         }
-        // The memory governor had to leave something out while the picture was drawn
-        // (docs/guides/renderer-memory-budget.md): say so, it looks simpler than it should.
+        // The memory governor left something out of a tile that is in the picture
+        // (docs/guides/renderer-memory-budget.md), whether it was short of memory before or
+        // only since: say so, it looks simpler than it should.
         [[nodiscard]] bool WasReduced() const
         {
             return m_Reduced;
         }
         // The finished picture (PictureStitcher::Take).
-        [[nodiscard]] std::vector<u8> Take();
+        [[nodiscard]] TArray<u8> Take();
 
         // Roughly what a view of this size holds in GPU memory. An estimate for choosing tiles;
         // the memory governor is what keeps the budget.
         [[nodiscard]] static u64 EstimateViewBytes(u32 width, u32 height);
+        // Whether `admission` draws `view` with less than it asked for. Idle memory the governor
+        // took back is not in the picture and does not count.
+        [[nodiscard]] static bool IsViewReduced(const MemoryAdmissionSnapshot& admission, RenderViewId view);
 
       private:
         void AskForTile();
-        void Fail(std::string reason);
+        void Fail(std::string_view reason);
         [[nodiscard]] u32 FramesFor(u32 tile) const;
 
         Ref<Scene> m_Scene;
@@ -153,11 +159,12 @@ namespace OloEngine
         PictureTiles m_Tiles;
         std::optional<PictureStitcher> m_Stitcher;
         RenderViewId m_View{};
-        std::string m_Failure;
+        FString m_Failure;
         u32 m_Tile = 0;
-        u32 m_Drawn = 0; // frames of this tile
-        u64 m_ViewFrames = 0;
-        u32 m_MemoryLevel = 0;
+        u32 m_Drawn = 0;          // frames of this tile
+        u32 m_Missed = 0;         // frames in a row in which the view was not drawn
+        u64 m_ViewFrames = 0;     // the view's frames when this tile began
+        u64 m_LastViewFrames = 0; // and at the last FrameDrawn
         bool m_Reduced = false;
         bool m_WasPaused = false;
         std::optional<f32> m_MockTimeBefore;

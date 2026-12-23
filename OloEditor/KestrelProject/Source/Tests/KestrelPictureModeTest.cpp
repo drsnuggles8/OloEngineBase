@@ -28,6 +28,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <fstream>
 #include <iterator>
@@ -99,7 +100,8 @@ namespace Kestrel::Tests
             return scene;
         }
 
-        void Run(Scene& scene, const u32 frames)
+        // Not "Run": inside a TEST that is testing::Test's own.
+        void Play(Scene& scene, const u32 frames)
         {
             for (u32 i = 0; i < frames; ++i)
                 scene.OnUpdateRuntimeFixed(Timestep{ kFrame }, kFrame);
@@ -145,6 +147,29 @@ namespace Kestrel::Tests
                 EXPECT_LE(camera.Get().FovDegrees, P::PictureCamera::kMaxFov + 0.01f);
             }
         }
+    }
+
+    TEST(KestrelPictureCamera, AFlightAlongTheMapsEdgeStaysOnTheMap)
+    {
+        const glm::vec3 middle{ 0, 600, 50 };
+        const std::array views{ Looking({ 900, 1'200, 0 }, middle), Looking({ 1'000, 1'200, 0 }, middle), Looking({ 1'000, 1'200, 100 }, middle),
+                                Looking({ 900, 1'200, 100 }, middle) };
+        EXPECT_GT(CameraPath::Flight(views).At(0.5f).At.Position.x, 1'005.0f) << "the control: the curve through them leaves it";
+        const CameraPath::Flight flight(views, &Mountain, P::PictureCamera::kClearanceMetres);
+        P::PictureCamera camera(&Mountain);
+        camera.Place(views[0]);
+        for (i32 i = 0; i <= 2'000; ++i)
+        {
+            const auto wanted = flight.At(static_cast<f32>(i) / 2'000.0f);
+            camera.Put(wanted);
+            ExpectOnTheMountain(camera);
+            EXPECT_LT(glm::distance(camera.Get().At.Position, wanted.At.Position), 0.5f) << "the path itself stays on it";
+            if (HasFailure())
+                return;
+        }
+        // A pose off the map all the same leaves the camera on its edge.
+        camera.Put(Looking({ 1'100, 1'200, 50 }, middle));
+        ExpectOnTheMountain(camera);
     }
 
     TEST(KestrelPictureCamera, FromOutsideTheMapItComesInAlongItsView)
@@ -204,6 +229,15 @@ namespace Kestrel::Tests
         EXPECT_EQ(P::NextPictureFile(folder).filename().string(), "KESTREL-0042.png");
         std::ofstream(folder / "KESTREL-12345.png") << "x";
         EXPECT_EQ(P::NextPictureFile(folder).filename().string(), "KESTREL-12346.png");
+
+        // To Windows a name in other letters is the same file, and a picture replaces the file it
+        // is given.
+        const auto renamed = FreshTempDir("PictureNumbersInOtherLetters");
+        std::ofstream(renamed / "KESTREL-0001.PNG") << "x";
+        EXPECT_EQ(P::NextPictureFile(renamed).filename().string(), "KESTREL-0002.png");
+        std::ofstream(renamed / "kestrel-0007.Png") << "x";
+        EXPECT_EQ(P::NextPictureFile(renamed).filename().string(), "KESTREL-0008.png");
+        EXPECT_FALSE(std::filesystem::exists(P::NextPictureFile(renamed)));
     }
 
     TEST(KestrelPictureFiles, PlacesComeBackAsTheyWereAndWhatIsNoPlaceIsLeftOut)
@@ -266,7 +300,7 @@ namespace Kestrel::Tests
                 input.Move = { unit(random), unit(random), unit(random) };
                 input.LookDegrees = { 3.0f * unit(random), 2.0f * unit(random) };
                 input.LensNotches = unit(random);
-                Run(*scene, 1);
+                Play(*scene, 1);
                 P::Mode::PresentFrame(*scene);
                 mode.Update(input, kFrame);
                 if (mode.NeedsBetweenFrames())
@@ -316,8 +350,8 @@ namespace Kestrel::Tests
         EXPECT_EQ(SaveGameSerializer::CaptureSceneState(*scene), saved) << "a save made now is the save made before";
 
         // And the game goes on as the twin's does.
-        Run(*scene, 600);
-        Run(*twin, 600);
+        Play(*scene, 600);
+        Play(*twin, 600);
         EXPECT_EQ(StateDigest::Compute(*scene), StateDigest::Compute(*twin));
         EXPECT_NE(StateDigest::Compute(*scene), digest) << "the control: these 600 steps change the state";
     }
@@ -333,7 +367,7 @@ namespace Kestrel::Tests
         for (Scene* target : { scene.get(), twin.get() })
         {
             ASSERT_TRUE(speed(*target, 3));
-            Run(*target, 1);
+            Play(*target, 1);
         }
         P::Mode mode;
         ASSERT_TRUE(mode.Enter(*scene, TestFolders("PictureRuns")));
@@ -343,24 +377,24 @@ namespace Kestrel::Tests
         ASSERT_TRUE(speed(*twin, mode.RunsAtWatchSpeed() ? Clock::kMaxSpeed + 1 : 1));
         for (u32 i = 0; i < 300; ++i)
         {
-            Run(*scene, 1);
-            Run(*twin, 1);
+            Play(*scene, 1);
+            Play(*twin, 1);
             mode.Update({ .Move = { 0.2f, 0.1f, 1.0f } }, kFrame);
         }
         EXPECT_EQ(StateDigest::Compute(*scene), StateDigest::Compute(*twin)) << "looking at it changes nothing";
         mode.Leave();
         ASSERT_TRUE(speed(*twin, 3));
-        Run(*scene, 1);
-        Run(*twin, 1);
+        Play(*scene, 1);
+        Play(*twin, 1);
         EXPECT_EQ(Clock::Find(*scene)->Pacing.Speed, 3u);
         EXPECT_EQ(Clock::Find(*scene)->Pacing.LastRunningSpeed, 3u) << "Space resumes at the player's own speed";
-        Run(*scene, 60);
-        Run(*twin, 60);
+        Play(*scene, 60);
+        Play(*twin, 60);
         EXPECT_EQ(StateDigest::Compute(*scene), StateDigest::Compute(*twin));
 
         // An advance to a time the player chose is not cancelled for a picture.
         ASSERT_TRUE(scene->GetGameState().Commands.Submit(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ Clock::Now(*scene) + 86'400, 0, 1 }).Accepted);
-        Run(*scene, 1);
+        Play(*scene, 1);
         ASSERT_TRUE(Clock::Find(*scene)->Pacing.Advancing);
         ASSERT_TRUE(mode.Enter(*scene, TestFolders("PictureAdvance")));
         EXPECT_FALSE(mode.CanRun());
@@ -386,7 +420,7 @@ namespace Kestrel::Tests
             u32 followed = 0;
             for (u32 i = 0; i < 120 && mode.CurrentShot() == P::Shot::Follow; ++i, ++followed)
             {
-                Run(*scene, 1);
+                Play(*scene, 1);
                 GuestCrowd::Present(*scene, kFrame, false);
                 P::Mode::PresentFrame(*scene);
                 if (mode.CurrentShot() != P::Shot::Follow)
@@ -403,9 +437,51 @@ namespace Kestrel::Tests
             EXPECT_GT(followed, 0u);
             mode.StopShot();
         }
-        mode.Choices().Follow = P::Subject::Groomer;
-        EXPECT_FALSE(mode.StartFollowing());
-        EXPECT_FALSE(mode.LastMessage().Text.empty()) << "it says that no groomer can be seen";
+        mode.Leave();
+    }
+
+    TEST(KestrelPictureMode, APictureHasWhatThePlayerSetInTheFrameItWasAskedFor)
+    {
+        auto scene = BusyResort();
+        P::Mode mode;
+        ASSERT_TRUE(mode.Enter(*scene, TestFolders("PictureSameFrame")));
+        auto& choices = mode.Choices();
+        choices.Blur = true;
+        choices.OwnTime = true;
+        choices.QuarterHour = 16 * 4;
+        mode.Update({}, kFrame);
+        ASSERT_NE(scene->GetPresentationOverride(), nullptr);
+        ASSERT_TRUE(scene->GetPresentationOverride()->DepthOfField);
+
+        choices.Blur = false;
+        choices.OwnTime = false;
+        choices.Brightness = 6;
+        mode.TakePicture();
+        mode.Update({}, kFrame);
+        ASSERT_TRUE(mode.NeedsBetweenFrames());
+        mode.BetweenFrames();
+        // What the capture draws: nothing is drawn here, so it goes no further.
+        const auto* shown = scene->GetPresentationOverride();
+        ASSERT_NE(shown, nullptr);
+        EXPECT_FALSE(shown->DepthOfField);
+        EXPECT_FALSE(shown->TimeOfDayHours);
+        EXPECT_NEAR(shown->ExposureStops, 2.0f, 1.0e-5f);
+        mode.Leave();
+    }
+
+    TEST(KestrelPictureMode, FocusingOnTheSkyBlursNothing)
+    {
+        auto scene = BusyResort();
+        P::Mode mode;
+        ASSERT_TRUE(mode.Enter(*scene, TestFolders("PictureFocus")));
+        const glm::vec3 at = mode.View().Get().At.Position;
+        mode.View().Place(Looking(at, at + glm::vec3(1, -10, 0)));
+        mode.FocusOnMiddle();
+        ASSERT_TRUE(mode.Look().DepthOfField) << "the ground is in the middle";
+        mode.View().Place(Looking(at, at + glm::vec3(1, 10, 0)));
+        mode.FocusOnMiddle();
+        EXPECT_FALSE(mode.Look().DepthOfField) << "with the ground's focus everything far away would be blurred";
+        EXPECT_FALSE(mode.LastMessage().Text.IsEmpty());
         mode.Leave();
     }
 
@@ -430,14 +506,23 @@ namespace Kestrel::Tests
         EXPECT_NEAR(mode.View().Get().FovDegrees, 20.0f, 1.0e-3f);
         mode.Leave();
 
-        std::ofstream(folders.Places, std::ios::trunc) << "{ broken";
-        ASSERT_TRUE(mode.Enter(*scene, folders));
-        EXPECT_EQ(mode.PlaceCount(), 0);
-        EXPECT_TRUE(mode.LastMessage().Caution);
-        ASSERT_TRUE(mode.SavePlace());
-        mode.Leave();
-        std::ifstream kept(folders.Places.parent_path() / "PictureMode.unreadable.json");
-        EXPECT_EQ(std::string(std::istreambuf_iterator<char>(kept), {}), "{ broken");
+        // Twice: the second one does not replace what was kept of the first.
+        for (const char* broken : { "{ broken", "{ broken again" })
+        {
+            std::ofstream(folders.Places, std::ios::trunc) << broken;
+            ASSERT_TRUE(mode.Enter(*scene, folders));
+            EXPECT_EQ(mode.PlaceCount(), 0);
+            EXPECT_TRUE(mode.LastMessage().Caution);
+            ASSERT_TRUE(mode.SavePlace());
+            mode.Leave();
+        }
+        const auto kept = [&folders](const char* name)
+        {
+            std::ifstream file(folders.Places.parent_path() / name);
+            return std::string(std::istreambuf_iterator<char>(file), {});
+        };
+        EXPECT_EQ(kept("PictureMode.unreadable.json"), "{ broken");
+        EXPECT_EQ(kept("PictureMode.unreadable-2.json"), "{ broken again");
     }
 
     TEST(KestrelPictureMode, NeedsACameraAndAMountain)
