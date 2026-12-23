@@ -42,6 +42,7 @@
 #include "OloEngine/Renderer/SubmeshMaterialResolve.h"
 
 #include "Rendering/PropertyTests/RenderPropertyTest.h"
+#include "TestPaths.h"
 
 #include <algorithm>
 #include <array>
@@ -49,10 +50,6 @@
 #include <fstream>
 #include <string>
 #include <vector>
-
-#ifndef OLO_TEST_EDITOR_ROOT
-#error "OLO_TEST_EDITOR_ROOT must be defined by the test target's CMake — see OloEngine/tests/CMakeLists.txt"
-#endif
 
 namespace OloEngine::Tests
 {

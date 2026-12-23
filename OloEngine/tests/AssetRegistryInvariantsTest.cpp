@@ -37,6 +37,7 @@
 
 #include "TestTempDir.h"
 #include "TestAsyncLoadHooks.h"
+#include "TestPaths.h"
 
 #include <chrono>
 #include <cstdlib>

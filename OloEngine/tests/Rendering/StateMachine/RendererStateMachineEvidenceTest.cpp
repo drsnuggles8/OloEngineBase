@@ -44,6 +44,7 @@
 #include "OloEngine/Renderer/Passes/CommandBufferRenderPass.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RenderGraph.h"
+#include "TestPaths.h"
 
 #include <gtest/gtest.h>
 #include <stb_image/stb_image_write.h>

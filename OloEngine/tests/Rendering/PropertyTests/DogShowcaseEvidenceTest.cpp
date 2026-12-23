@@ -106,6 +106,7 @@
 #include "OloEngine/Terrain/TerrainMaterial.h"
 #include "OloEngine/Renderer/TemporalHistoryRegistry.h"
 #include "OloEngine/Renderer/TemporalSequenceMetrics.h"
+#include "TestPaths.h"
 
 #include <glad/gl.h>
 #include <glm/glm.hpp>
@@ -137,10 +138,6 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
-
-#ifndef OLO_TEST_EDITOR_ROOT
-#error "OLO_TEST_EDITOR_ROOT must be defined by the test target's CMake — see OloEngine/tests/CMakeLists.txt"
-#endif
 
 namespace OloEngine::Tests
 {
