@@ -319,3 +319,15 @@ TEST(FoliageImpostorPlacementTest, ImpostorCardRadiusUsesThePerInstanceHeight)
             << "the card radius expression does not include the per-instance height: " << radiusExpr;
     }
 }
+
+// The atlas is a picture of the near mesh, so the card must turn with it. Its own rotation
+// once ran the other way: a tree changed its heading at the hand-over, and a rock that
+// faces downhill looked into its slope.
+TEST(FoliageImpostorPlacementTest, TheCardTurnsTheWayTheMeshTurns)
+{
+    const std::string sampling = StripComments(ReadShader("include/FoliageImpostorSampling.glsl"));
+    const auto at = sampling.find("vec3 rotateY(vec3 v, float angle)");
+    ASSERT_NE(at, std::string::npos);
+    const std::string body = sampling.substr(at, sampling.find('}', at) - at);
+    EXPECT_NE(body.find("foliageInstanceRotation(angle) * v"), std::string::npos) << body;
+}
