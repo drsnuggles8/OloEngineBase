@@ -227,7 +227,7 @@ namespace Kestrel::Guests
         u64 AccessNode = 0;
         u32 Tier = 1;
         std::array<u32, 3> BandSharesPercent{ 35, 40, 25 };
-        u32 Count = 0;
+        u64 Count = 0; // a large market can send more in one long tick than u32 holds
         bool SeasonPassHolder = false;
         i64 DayPassPrice = 0;
         i64 ReferenceDayPrice = 500;
@@ -242,7 +242,7 @@ namespace Kestrel::Guests
     struct DemandArrivalResult
     {
         u32 Admitted = 0;
-        u32 DeclinedBudget = 0;
+        u64 DeclinedBudget = 0;
         i64 Revenue = 0;
     };
 
@@ -278,6 +278,28 @@ namespace Kestrel::Guests
     // boards before `close`, `margin` seconds to spare (at the speed of the least
     // skilled guest of `tier`, so it holds for every guest of the tier).
     [[nodiscard]] bool GetsHome(const RoutingCache& cache, u32 tier, u32 home, u32 node, u64 at, u64 close, u64 margin = 0);
+    // Whether a building sells meals and shelters guests while it is open.
+    [[nodiscard]] bool ServesFood(std::string_view definition);
+    enum class FoodStopState : u32
+    {
+        None,       // no node within walking distance
+        Open,       // guests come past it and get home
+        Closed,     // only closed nodes are near
+        NoWayThere, // open, but no open run or operated lift leads to it from an access node
+        NoWayHome,  // open, but nobody who comes gets back to the access node they came in by
+        Served,     // open, but its guests go to an open restaurant or hut built there earlier
+    };
+    // The network node a facility at an absolute X/Z point serves: the nearest open
+    // one within kWalkMetres (the first by ID on a tie), else the nearest closed one.
+    // The ways there and home are judged for opening hours, whatever the hour is now.
+    // `building` is the construction record that asks, 0 for a site nothing stands on yet.
+    struct FoodStop
+    {
+        u64 Node = 0;
+        FoodStopState State = FoodStopState::None;
+        f32 Metres = 0.0f;
+    };
+    [[nodiscard]] FoodStop FindFoodStop(const OloEngine::Scene& scene, f32 x, f32 z, u64 building = 0);
     // The index of `home` (a dense node index) in cache.Homes, or kUnreachable.
     [[nodiscard]] u32 HomeSlot(const RoutingCache& cache, u32 homeNode);
 } // namespace Kestrel::Guests

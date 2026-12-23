@@ -8,6 +8,7 @@
 // RegisterBuiltinTools (MCP/McpTools.cpp) composes. Editor-internal; not part
 // of the public MCP surface (that is McpTools.h).
 
+#include "MCP/McpEditorLiveness.h"
 #include "MCP/McpSceneControl.h"
 #include "MCP/McpServer.h"
 #include "OloEngine/Core/UUID.h"
@@ -19,6 +20,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -293,6 +295,22 @@ namespace OloEngine::MCP
         }
     }
 
+    enum class FrameWait : u8
+    {
+        Rendered,
+        TimedOut,
+        Cancelled,
+        Parked, // the window stayed minimized, so no frame can be rendered
+    };
+
+    // What a frame wait does while the window is minimized: no frame can arrive,
+    // but the marshalled reads still answer.
+    enum class OnMinimized : u8
+    {
+        KeepWaiting, // use the whole budget: a window restored within it still renders the frame
+        Stop,        // end after EditorLiveness::kParkedGrace, for a budget of minutes (#1871)
+    };
+
     // Wait until the editor has rendered `settleFrames` frames after
     // `baseFrame` and the framebuffer is capture-ready (not throttle-skipped
     // and not mid viewport-resize transient), so a camera change is actually
@@ -304,21 +322,32 @@ namespace OloEngine::MCP
     // `deadline` scales for callers waiting through a long declared frame
     // count (the benchmark warm-up waits 128+ frames, not a 2-3 frame
     // screenshot settle); the 5 s default is the original screenshot budget.
-    inline bool AwaitRenderedFrames(IAutomationHost& host, u64 baseFrame, int settleFrames,
-                                    std::chrono::milliseconds deadlineBudget = std::chrono::seconds(5))
+    // This one is the wait itself, for a caller that must say why it ended:
+    // `lastSeen` receives the editor's state at the last answered poll.
+    [[nodiscard]] inline FrameWait WaitForRenderedFrames(IAutomationHost& host, u64 baseFrame, int settleFrames,
+                                                         std::chrono::milliseconds deadlineBudget, OnMinimized onMinimized,
+                                                         McpEditorLiveness* lastSeen = nullptr)
     {
         if (!host.Context().GetFrameIndex || !host.Context().IsCaptureUnready)
-            return true; // older context: best effort, capture immediately
+            return FrameWait::Rendered; // older context: best effort, capture immediately
         const u64 targetFrame = baseFrame + static_cast<u64>(settleFrames);
         const auto deadline = std::chrono::steady_clock::now() + deadlineBudget;
         u64 lastReported = 0;
+        EditorLiveness::ParkedWait parked;
         while (std::chrono::steady_clock::now() < deadline)
         {
             if (host.IsCurrentCallCancelled())
-                return false;
-            const Json state = host.MarshalRead([&host]() -> Json
-                                                { return Json{ { "frame", host.Context().GetFrameIndex() },
-                                                               { "unready", host.Context().IsCaptureUnready() } }; });
+                return FrameWait::Cancelled;
+            // By value: a read that outlasts its timeout still runs later.
+            auto liveness = std::make_shared<McpEditorLiveness>();
+            const Json state = host.MarshalRead([&host, liveness]() -> Json
+                                                {
+                if (host.Context().GetEditorLiveness)
+                    *liveness = host.Context().GetEditorLiveness();
+                return Json{ { "frame", host.Context().GetFrameIndex() },
+                             { "unready", host.Context().IsCaptureUnready() } }; });
+            if (lastSeen)
+                *lastSeen = *liveness;
             const u64 frame = state.value("frame", static_cast<u64>(0));
             if (const u64 rendered = frame > baseFrame ? frame - baseFrame : 0;
                 rendered > lastReported && rendered <= static_cast<u64>(settleFrames))
@@ -329,10 +358,18 @@ namespace OloEngine::MCP
                                       std::to_string(settleFrames) + ")");
             }
             if (frame >= targetFrame && !state.value("unready", false))
-                return true;
+                return FrameWait::Rendered;
+            if (onMinimized == OnMinimized::Stop && parked.Observe(*liveness, std::chrono::steady_clock::now()))
+                return FrameWait::Parked;
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
-        return false;
+        return FrameWait::TimedOut;
+    }
+
+    inline bool AwaitRenderedFrames(IAutomationHost& host, u64 baseFrame, int settleFrames,
+                                    std::chrono::milliseconds deadlineBudget = std::chrono::seconds(5))
+    {
+        return WaitForRenderedFrames(host, baseFrame, settleFrames, deadlineBudget, OnMinimized::KeepWaiting) == FrameWait::Rendered;
     }
 
     // One poll of a scene load (#1591, McpSceneControl.h AwaitSceneLoad): the
@@ -348,16 +385,23 @@ namespace OloEngine::MCP
         SceneControl::SceneLoadProbe probe;
         try
         {
+            auto liveness = std::make_shared<McpEditorLiveness>();
             const Json state = host.MarshalRead(
-                [&host]() -> Json
+                [&host, liveness]() -> Json
                 {
+                    if (host.Context().GetEditorLiveness)
+                        *liveness = host.Context().GetEditorLiveness();
                     const McpSceneLoadState load = host.Context().GetSceneLoadState();
-                    return Json{ { "framesSinceOpen", load.FramesSinceOpen }, { "awaiting", load.GroomsAwaitingBuild } };
+                    return Json{ { "framesSinceOpen", load.FramesSinceOpen },
+                                 { "awaiting", load.GroomsAwaitingBuild },
+                                 { "installation", load.Installation } };
                 },
                 pollTimeout);
             probe.Answered = true;
             probe.FramesSinceOpen = state.value("framesSinceOpen", static_cast<u64>(0));
             probe.GroomsAwaitingBuild = state.value("awaiting", 0u);
+            probe.Installation = state.value("installation", static_cast<u64>(0));
+            probe.Liveness = *liveness;
         }
         catch (const McpMainThreadTimeout&)
         {
@@ -366,9 +410,20 @@ namespace OloEngine::MCP
         return probe;
     }
 
-    // Waits for the scene the caller just opened to finish loading. Only for a
-    // host with EditorMcpContext::GetSceneLoadState.
-    inline SceneControl::SceneLoadOutcome AwaitSceneLoaded(IAutomationHost& host, u32 settleFrames,
+    // Opens a scene on the main thread and names its installation, in the one job:
+    // a later read could already see the scene that replaced it.
+    inline Json OpenSceneAndNameIt(const EditorMcpContext& context, const std::string& path)
+    {
+        const McpSceneOpenResult opened = context.OpenSceneFromMcp(path);
+        Json result = SceneControl::ToJson(opened);
+        if (opened.Ok && context.GetSceneLoadState)
+            result["installation"] = context.GetSceneLoadState().Installation;
+        return result;
+    }
+
+    // Waits for the scene the caller just opened, `installation`, to finish
+    // loading. Only for a host with EditorMcpContext::GetSceneLoadState.
+    inline SceneControl::SceneLoadOutcome AwaitSceneLoaded(IAutomationHost& host, u64 installation, u32 settleFrames,
                                                            std::chrono::milliseconds budget)
     {
         return SceneControl::AwaitSceneLoad([&host]
@@ -379,7 +434,7 @@ namespace OloEngine::MCP
                                             { return std::chrono::steady_clock::now(); },
                                             [](std::chrono::milliseconds interval)
                                             { std::this_thread::sleep_for(interval); },
-                                            settleFrames, budget);
+                                            installation, settleFrames, budget);
     }
 
     // ---- MCP ToolAnnotations builders (spec 2025-06-18) ---------------------

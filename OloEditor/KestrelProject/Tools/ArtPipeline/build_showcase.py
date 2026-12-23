@@ -74,10 +74,11 @@ def build(registry: dict[str, int]) -> str:
                    "      Metallic: 0\n      Roughness: 0.62\n")
     # The resort buildings in a row along -X, fronts facing +Z.
     x = -24.0
-    for name, width in (("Hut", 7), ("HutSnow", 7), ("FirstAidHut", 6), ("TicketOffice", 10), ("SkiSchool", 15), ("Restaurant", 20)):
-        folder = "Hut" if name == "HutSnow" else name
+    for name, width in (("Hut", 7), ("HutSnow", 7), ("FirstAidHut", 6), ("TicketOffice", 10), ("SkiSchool", 15), ("Restaurant", 20), ("TicketOfficeSnow", 10)):
+        folder = name.removesuffix("Snow")
         s.model(name, f"Models/Buildings/{folder}/{name}.gltf", (x - width / 2, 0, 0))
         x -= width + 6
+    s.model("SkiRack", "Models/Props/SkiRack/SkiRack.gltf", (-56.5, 0, 6.2), 10.0)
     s.model("Parking", "Models/Buildings/Parking/Parking.gltf", (-60, 0, 34))
     # Each lift along +Z from its valley station: three towers and the top station.
     lifts = (("SingleChair", 2.4, 8.91, 0.0), ("DoubleChair", 4.2, 10.91, 26.0), ("TBar", 3.0, 7.41, 52.0))

@@ -458,6 +458,7 @@ add_executable(OloEngine-Tests
 		Atmosphere/CloudDensityMathTest.cpp
 		Atmosphere/AtmosphereSkyMathTest.cpp
 		Rendering/PropertyTests/AtmosphereVisualEvidenceTest.cpp
+		Rendering/PropertyTests/CloudGroundFadeEvidenceTest.cpp
 		Rendering/PropertyTests/TimeOfDaySkyEvidenceTest.cpp
 		Rendering/PropertyTests/DriftWeatherVisualEvidenceTest.cpp
 		Rendering/PropertyTests/VolumetricShadowVisualEvidenceTest.cpp
@@ -1134,6 +1135,9 @@ add_executable(OloEngine-Tests
 		# render-budget throttle transient before returning. Same McpHeadlessHost
 		# infra as McpHeadlessAttachTest.cpp above.
 		Rendering/PropertyTests/McpPerfSettleTest.cpp
+		# #1871: a benchmark capture on a minimized editor stops and names the
+		# window instead of waiting out 120 s per frame wait.
+		Rendering/PropertyTests/McpBenchmarkCaptureParkedTest.cpp
 		Rendering/PropertyTests/AnimationClockThrottleTest.cpp
 		# Simulate mode draws the editor overlay (tilemaps, text, UI) Edit mode draws.
 		Rendering/PropertyTests/EditorOverlayInSimulateTest.cpp
@@ -1268,6 +1272,7 @@ add_executable(OloEngine-Tests
 		SaveGame/SaveGameStartupTest.cpp
 		SaveGame/SaveGameInTickLoadTest.cpp
 		SaveGame/SaveGameIncompatibleSaveTest.cpp
+		SaveGame/QuickSaveSlotTest.cpp
 		SaveGame/SaveGameFormatGuardTest.cpp
 		SaveGame/SaveGameComponentSerializerCoverageTest.cpp
 		SaveGame/BoidComponentSaveLoadSanitizeTest.cpp
@@ -1537,6 +1542,11 @@ add_executable(OloEngine-Tests
 		# and captures silently go stale — with HTTP 200 and no clue, because
 		# MarshalRead keeps working. Header-only (MCP/McpEditorLiveness.h).
 		MCP/McpEditorLivenessTest.cpp
+		# What a frame wait does on such a window: give up (#1871) or use its budget.
+		MCP/McpFrameWaitTest.cpp
+		# The camera and viewport a tool borrows come back when its call is
+		# cancelled, and a stale frame never becomes a golden. Real handlers.
+		MCP/McpBorrowedViewTest.cpp
 		# Pure JSON / Mermaid / DOT shaping behind olo_scheduler_graph (#607): the
 		# gameplay SystemScheduler's DERIVED dependency graph, including which
 		# Parallelizable systems may actually overlap (a missing edge is invisible in

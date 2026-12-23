@@ -168,6 +168,8 @@ namespace Kestrel
         public readonly long LoanRepaid;
         public readonly long OwnerContributions;
         public readonly bool Clamped;
+        /// <summary>Revenue and OperatingExpenses by line, and what else moved the cash (#1866).</summary>
+        public readonly LedgerPeriodLines Lines;
 
         public LedgerPeriodSummary(
             ulong resortId,
@@ -192,7 +194,8 @@ namespace Kestrel
             long loanDrawn,
             long loanRepaid,
             long ownerContributions,
-            bool clamped)
+            bool clamped,
+            LedgerPeriodLines lines = default)
         {
             ResortId = resortId;
             OwnerId = ownerId;
@@ -217,6 +220,38 @@ namespace Kestrel
             LoanRepaid = loanRepaid;
             OwnerContributions = ownerContributions;
             Clamped = clamped;
+            Lines = lines;
+        }
+    }
+
+    /// <summary>
+    /// A period's operating lines and cash bridge, grouped natively (Kestrel::Ledger::OperatingLines).
+    /// The three income lines add up to Revenue, the four cost lines to OperatingExpenses, and
+    /// OperatingProfit - Interest + BuildingCash + NetBorrowing + OwnerContributions is NetCashFlow.
+    /// </summary>
+    public readonly struct LedgerPeriodLines
+    {
+        public readonly long Passes, Food, OtherRevenue;
+        public readonly long Wages, LiftCosts, SnowCosts, OtherCosts;
+        /// <summary>Gains less losses on demolitions and sales.</summary>
+        public readonly long Disposals;
+        public readonly long NetBorrowing;
+        /// <summary>Negative when more was paid for building than came back.</summary>
+        public readonly long BuildingCash;
+
+        public LedgerPeriodLines(long passes, long food, long otherRevenue, long wages, long liftCosts, long snowCosts, long otherCosts,
+                                 long disposals, long netBorrowing, long buildingCash)
+        {
+            Passes = passes;
+            Food = food;
+            OtherRevenue = otherRevenue;
+            Wages = wages;
+            LiftCosts = liftCosts;
+            SnowCosts = snowCosts;
+            OtherCosts = otherCosts;
+            Disposals = disposals;
+            NetBorrowing = netBorrowing;
+            BuildingCash = buildingCash;
         }
     }
 
@@ -249,6 +284,11 @@ namespace Kestrel
         private long[] m_LoansRepaid;
         private long[] m_OwnerContributions;
         private uint[] m_Clamped;
+        private static readonly string[] s_LineColumns =
+        {
+            "Passes", "Food", "OtherRevenue", "Wages", "LiftCosts", "SnowCosts", "OtherCosts", "Disposals", "NetBorrowing", "BuildingCash"
+        };
+        private readonly long[][] m_Lines = new long[s_LineColumns.Length][];
         private ulong[] m_Serial;
         private ulong m_ReadSerial = TornRead;
         private const ulong TornRead = ulong.MaxValue;
@@ -290,6 +330,8 @@ namespace Kestrel
             rows = Math.Min(rows, GameState.ReadColumn(KestrelLedgerViews.Periods, "LoanRepaid", ref m_LoansRepaid));
             rows = Math.Min(rows, GameState.ReadColumn(KestrelLedgerViews.Periods, "OwnerContributions", ref m_OwnerContributions));
             rows = Math.Min(rows, GameState.ReadColumn(KestrelLedgerViews.Periods, "Clamped", ref m_Clamped));
+            for (int i = 0; i < s_LineColumns.Length; ++i)
+                rows = Math.Min(rows, GameState.ReadColumn(KestrelLedgerViews.Periods, s_LineColumns[i], ref m_Lines[i]));
 
             Complete = serial != 0 && ReadSerial() == serial;
             m_ReadSerial = Complete || serial == 0 ? serial : TornRead;
@@ -326,7 +368,9 @@ namespace Kestrel
                 m_LoansDrawn[index],
                 m_LoansRepaid[index],
                 m_OwnerContributions[index],
-                m_Clamped[index] != 0);
+                m_Clamped[index] != 0,
+                new LedgerPeriodLines(m_Lines[0][index], m_Lines[1][index], m_Lines[2][index], m_Lines[3][index], m_Lines[4][index],
+                                      m_Lines[5][index], m_Lines[6][index], m_Lines[7][index], m_Lines[8][index], m_Lines[9][index]));
         }
 
         public LedgerPeriodSummary? MonthSummary(ulong resort, ulong owner, int year, uint month)

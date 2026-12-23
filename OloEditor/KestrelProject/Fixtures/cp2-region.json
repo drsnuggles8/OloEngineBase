@@ -1,0 +1,11 @@
+{
+  "schema_version": 2,
+  "id": "kestrel.cp2.region",
+  "version": 1,
+  "data": {
+    "opening_capital_minor": 1000000000,
+    "clock_rate": 216000,
+    "clock_start_year": 1958,
+    "clock_start_month": 12
+  }
+}

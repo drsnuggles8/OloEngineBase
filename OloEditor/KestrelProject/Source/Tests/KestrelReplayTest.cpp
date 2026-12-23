@@ -31,6 +31,8 @@
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Network/KestrelTrailTool.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
+#include "Kestrel/Presentation/GuestFlow.h"
+#include "Kestrel/Presentation/KestrelOverlays.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Probe/KestrelProbeSystem.h"
 #include "Kestrel/Research/KestrelResearch.h"
@@ -57,11 +59,13 @@
 #include "OloEngine/Project/GameModule/GameTrace.h"
 #include "OloEngine/Renderer/QualityTiering.h"
 #include "OloEngine/Renderer/Renderer3D.h"
+#include "OloEngine/Renderer/Texture.h"
 #include "OloEngine/SaveGame/SaveGameFile.h"
 #include "OloEngine/SaveGame/SaveGameManager.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/SceneSerializer.h"
+#include "OloEngine/Terrain/TerrainDataOverlay.h"
 
 #include <nlohmann/json.hpp>
 
@@ -1472,6 +1476,9 @@ namespace Kestrel::Tests
             bool EditorSteps = false;
             // Guests on screen (#1863): the crowd presentation runs every frame.
             bool GuestCrowd = false;
+            // The Guests overlay (#1861) placed on the terrain and taken off again, over and
+            // over, with everything the HUD reads of it.
+            bool GuestFlow = false;
         };
 
         // Every speed (1 to Clock::kMaxSpeed), every way of pacing that must not matter.
@@ -1492,6 +1499,75 @@ namespace Kestrel::Tests
             { "EditorFixedStep", GameReplayPace::AsFastAsPossible, 0, std::nullopt, false, std::nullopt, true },
             { "GuestCrowd", GameReplayPace::AsFastAsPossible, 0, std::nullopt, false, std::nullopt, false, true },
             { "GuestCrowdMovingCamera", GameReplayPace::AsFastAsPossible, 0, std::nullopt, true, std::nullopt, false, true },
+            { "GuestFlow", GameReplayPace::AsFastAsPossible, 0, std::nullopt, false, std::nullopt, false, false, true },
+            { "GuestFlowSpeed1MovingCamera", GameReplayPace::Level, 1, std::nullopt, true, std::nullopt, false, false, true },
+        };
+
+        // What a placed overlay projects, without a renderer to make one.
+        class OverlayTextureStandIn final : public Texture2D
+        {
+          public:
+            const TextureSpecification& GetSpecification() const override
+            {
+                return m_Specification;
+            }
+            u32 GetWidth() const override
+            {
+                return 1;
+            }
+            u32 GetHeight() const override
+            {
+                return 1;
+            }
+            u32 GetRendererID() const override
+            {
+                return 0;
+            }
+            RHI::ResourceHandle GetRHIHandle() const override
+            {
+                return {};
+            }
+            std::string_view GetPath() const override
+            {
+                return {};
+            }
+            void SetData(void*, u32) override {}
+            void Invalidate(std::string_view, u32, u32, const void*, u32) override {}
+            void Bind(u32) const override {}
+            bool IsLoaded() const override
+            {
+                return true;
+            }
+            bool HasAlphaChannel() const override
+            {
+                return true;
+            }
+            bool GetData(TArray64<u8>&, u32) const override
+            {
+                return false;
+            }
+            AssetType GetAssetType() const override
+            {
+                return AssetType::Texture2D;
+            }
+            void SubImage(u32, u32, u32, u32, const void*, u32) override {}
+            u32 GetMipLevelCount() const override
+            {
+                return 1;
+            }
+            bool RegenerateMips() override
+            {
+                return true;
+            }
+            void SetAlphaCoverageCutoff(f32) override {}
+            f32 GetAlphaCoverageCutoff() const override
+            {
+                return 0.0f;
+            }
+            void Resize(u32, u32) override {}
+
+          private:
+            TextureSpecification m_Specification;
         };
 
         // The renderer's tier knobs, put back after a preset variant.
@@ -1658,6 +1734,49 @@ namespace Kestrel::Tests
             };
         }
 
+        // Everything the overlay asks of the module: its picture and text (once in sixty
+        // frames, the HUD's once a second), the text under the pointer, the lift a click
+        // opens and a lift panel's queue. The picture is shown as TerrainOverlay.Show queues it
+        // and hidden again two frames later, over and over: a fast replay is a few frames long.
+        // Its texture is a stand-in, so the bake's pixels and the upload are not covered here.
+        u32 mostRead = 0, framesOn = 0, framesOff = 0;
+        if (variant.GuestFlow)
+        {
+            options.BeforeStep = [before = options.BeforeStep, &mostRead, &framesOn, &framesOff, texture = Ref<Texture2D>(Ref<OverlayTextureStandIn>::Create()),
+                                  presentation = TerrainOverlayPresentation{}, shownOn = u64{ 0 }, frames = 0u](Scene& stepped) mutable
+            {
+                if (before)
+                    before(stepped);
+                const u32 at = frames++;
+                const u32 phase = at % 4;
+                const auto ground = shownOn != 0 ? stepped.TryGetEntityWithUUID(UUID(shownOn)) : std::nullopt;
+                const bool on = ground && IsTerrainOverlayShown(stepped, *ground);
+                EXPECT_EQ(on, shownOn != 0 && (phase == 1 || phase == 2)) << "frame " << at;
+                ++(on ? framesOn : framesOff);
+
+                const auto reading = GuestFlow::Read(stepped);
+                mostRead = std::max(mostRead, reading.Guests);
+                (void)GuestFlow::DescribeAt(stepped, reading, glm::vec3(0.0f));
+                (void)GuestFlow::LiftAt(stepped, reading, glm::vec3(0.0f));
+                if (!reading.Lifts.IsEmpty())
+                    (void)GuestFlow::ReadLift(stepped, reading.Lifts[0].Id);
+                if (at % 60 == 0)
+                {
+                    (void)Overlays::Revision(stepped, Overlays::Kind::Guests);
+                    Overlays::Description description;
+                    TerrainOverlayField field;
+                    u64 terrain = 0;
+                    std::string reason;
+                    EXPECT_TRUE(Overlays::Describe(stepped, Overlays::Kind::Guests, description, reason)) << reason;
+                    ASSERT_TRUE(Overlays::BuildField(stepped, Overlays::Kind::Guests, field, terrain, reason)) << reason;
+                    shownOn = terrain;
+                    presentation.Region = CropTerrainOverlay(field).Region;
+                }
+                if (phase % 2 == 0)
+                    stepped.ScriptSetTerrainOverlay(UUID(shownOn), phase == 0 ? texture : nullptr, presentation);
+            };
+        }
+
         const auto report = ReplayGameTrace(*scene, trace, options);
         scene->OnRuntimeStop();
         ASSERT_TRUE(report.Matched) << scenario.Name << " / " << variant.Name << ":\n"
@@ -1665,6 +1784,14 @@ namespace Kestrel::Tests
         EXPECT_EQ(report.CheckpointsCompared, trace.Checkpoints.size());
         if (variant.GuestCrowd && scenario.ExpectGuests)
             EXPECT_GT(mostDrawn, 0u) << "the crowd drew guests, so the case is not vacuous";
+        if (variant.GuestFlow)
+            EXPECT_GT(framesOn, 0u) << "the overlay was on the terrain";
+        if (variant.GuestFlow && scenario.ExpectGuests)
+        {
+            EXPECT_GT(mostRead, 0u) << "the overlay read guests, so the case is not vacuous";
+            EXPECT_GT(framesOff, 1u) << "and the overlay was taken off again";
+        }
+        RecordProperty("overlay_frames_on", std::to_string(framesOn));
         RecordProperty("checkpoints", std::to_string(report.CheckpointsCompared));
         RecordProperty("most_guests_drawn", std::to_string(mostDrawn));
         RecordProperty("engine_steps", std::to_string(report.EngineSteps));
@@ -1929,10 +2056,11 @@ namespace Kestrel::Tests
         // v10 saves the operator limit and payroll in lifts 2 (#1750).
         // v11 excludes yellow pistes in construction 8 (#2068).
         // v12 adds snow operations to snowpack 3 (#1738).
+        // v13 adds the market size and business days to economy 2 (#1866).
         const std::map<std::string, u32> pinned = {
             { "KestrelClockComponent", 3 },
             { "KestrelConstructionComponent", 8 },
-            { "KestrelEconomyComponent", 1 },
+            { "KestrelEconomyComponent", 2 },
             { "KestrelGeoReferenceComponent", kUnversioned },
             { "KestrelGuestsComponent", 2 },
             { "KestrelLedgerComponent", 4 },
@@ -1944,7 +2072,7 @@ namespace Kestrel::Tests
             { "KestrelSnowpackComponent", 3 },
             { "KestrelWeatherComponent", 2 },
         };
-        ASSERT_EQ(kSaveVersion, 12u) << "a bump: update the table above with the blocks that changed, then this line";
+        ASSERT_EQ(kSaveVersion, 13u) << "a bump: update the table above with the blocks that changed, then this line";
         ASSERT_EQ(GameModuleHost::GetActive()->GetSaveVersion(), kSaveVersion);
 
         std::map<std::string, u32> found;
