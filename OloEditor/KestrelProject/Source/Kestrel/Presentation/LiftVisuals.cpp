@@ -708,19 +708,13 @@ namespace Kestrel::LiftVisuals
             const auto anchor = glm::vec3(line.Rope.Points()[0].Position);
             // One linked record for both runs of a span. The active view
             // widens subpixel chords in the opaque vertex programs.
-            line.Cables = line.SwingLimit > 0.0f ? line.Layout.Supports.Num() : 1;
-            TArray<TArray<InstanceData>> pieces;
-            pieces.SetNum(line.Cables);
-            if (loadModels)
+            const auto pieces = loadModels ? CablePieces(line) : TArray<TArray<InstanceData>>{};
+            for (i32 piece = 0; piece < line.Cables; ++piece)
             {
-                for (const auto& chord : line.Rope.Strands(kCableThickness, glm::vec4(1)))
-                    pieces[line.Cables > 1 ? SpanAt(line, glm::dvec3(chord.Transform[3])) : 0].Add(chord);
-            }
-            for (const auto& chords : pieces)
-            {
-                const auto mesh = loadModels ? BakeStrandMesh(*MeshPrimitives::CreateSharedDefault(MeshPrimitives::SharedDefault::Cube)->GetMeshSource(),
-                                                              { chords.GetData(), static_cast<sizet>(chords.Num()) }, anchor)
-                                             : Ref<MeshSource>{};
+                Ref<MeshSource> mesh;
+                if (loadModels)
+                    mesh = BakeStrandMesh(*MeshPrimitives::CreateSharedDefault(MeshPrimitives::SharedDefault::Cube)->GetMeshSource(),
+                                          { pieces[piece].GetData(), static_cast<sizet>(pieces[piece].Num()) }, anchor);
                 auto& strand = Batch(scene, line.Owners, "Lift rope", { mesh, {} });
                 strand.Instances.Add(MakeStrandInstance(glm::translate(glm::mat4(1), scene.AbsoluteToRebased(anchor)), kCableThickness, kCable));
             }
@@ -1212,8 +1206,9 @@ namespace Kestrel::LiftVisuals
             {
                 auto& cable = scene.TryGetEntityWithUUID(UUID(line.Owners[span]))->GetComponent<InstancedMeshComponent>();
                 const auto rest = glm::translate(glm::mat4(1), scene.AbsoluteToRebased(glm::vec3(anchor)));
+                // Read from the list itself every frame: the one member keeps its
+                // ID, so there is no cache to invalidate.
                 cable.Instances[0] = MakeStrandInstance(rest * glm::mat4(SwayedSpan(line, span, anchor)), kCableThickness, kCable);
-                cable.InvalidateMergedCache();
             }
             const auto state = line.Status.State;
             const bool stopped = state == Lifts::LiftState::Stopped;
@@ -1359,6 +1354,7 @@ namespace Kestrel::LiftVisuals
                     line.Gauge = PartsFor(*machine).Gauge;
                     line.Tow = !machine->Aerial && machine->CarrierCapacity == 1;
                     line.SwingLimit = static_cast<f32>(geometry->SwingRadians);
+                    line.Cables = line.SwingLimit > 0.0f ? line.Layout.Supports.Num() : 1;
                     line.Fingerprint = key;
                     line.Lift = lift ? lift->Id : 0;
                     if (!BuildPath(scene, line, *geometry))
@@ -1437,6 +1433,15 @@ namespace Kestrel::LiftVisuals
         for (auto& [id, line] : world.Lines)
             Publish(scene, id, line);
         ResolveLabelCollisions(scene, world);
+    }
+
+    TArray<TArray<InstanceData>> CablePieces(const Line& line)
+    {
+        TArray<TArray<InstanceData>> pieces;
+        pieces.SetNum(line.Cables);
+        for (const auto& chord : line.Rope.Strands(kCableThickness, glm::vec4(1)))
+            pieces[line.Cables > 1 ? SpanAt(line, glm::dvec3(chord.Transform[3])) : 0].Add(chord);
+        return pieces;
     }
 
     std::string StationSign(u64 record, const Line& line)

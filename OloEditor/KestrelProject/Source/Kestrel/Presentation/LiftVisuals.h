@@ -115,6 +115,9 @@ namespace Kestrel::LiftVisuals
     // The same CPU path is used by the headless contract tests. loadModels
     // controls only asset and GPU access, never the pose or simulation.
     void Present(OloEngine::Scene& scene, World& world, f64 displayed, bool loadModels);
+    // The cable's chords (RopePath::Strands) by the piece they are drawn in,
+    // Line::Cables of them.
+    [[nodiscard]] OloEngine::TArray<OloEngine::TArray<OloEngine::InstanceData>> CablePieces(const Line& line);
     // The sign over a lift's valley station, readable at any distance: the lift by the
     // name its panel has, who waits and how long, or why it takes no riders. "!" first
     // when the wait is past what guests accept.

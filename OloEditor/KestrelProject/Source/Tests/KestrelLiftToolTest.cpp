@@ -715,6 +715,31 @@ namespace Kestrel::Tests
         const auto& supports = line.Layout.Supports;
         ASSERT_EQ(line.Cables, supports.Num());
         const auto anchor = line.Rope.Points()[0].Position;
+        // Every chord is drawn once, with the span it hangs in, on both runs.
+        const auto pieces = LiftVisuals::CablePieces(line);
+        ASSERT_EQ(pieces.Num(), line.Cables);
+        i32 chords = 0;
+        for (i32 piece = 0; piece < pieces.Num(); ++piece)
+        {
+            u32 up = 0;
+            u32 down = 0;
+            for (const auto& chord : pieces[piece])
+            {
+                ++chords;
+                ++(chord.Transform[3].x > 40.0f ? up : down);
+                const f32 half = 0.5f * std::abs(chord.Transform[2].z);
+                if (piece == 0)
+                {
+                    EXPECT_TRUE(chord.Transform[3].z < 20.0f || chord.Transform[3].z > 220.0f) << chord.Transform[3].z;
+                    continue;
+                }
+                EXPECT_GE(chord.Transform[3].z - half, 20.0 + supports[piece - 1].Distance - 1e-3) << "piece " << piece;
+                EXPECT_LE(chord.Transform[3].z + half, 20.0 + supports[piece].Distance + 1e-3) << "piece " << piece;
+            }
+            EXPECT_GT(up, 0u) << "piece " << piece;
+            EXPECT_GT(down, 0u) << "piece " << piece;
+        }
+        EXPECT_EQ(chords, line.Rope.Points().Num() - 1);
         // The line runs along +Z, so the crosswind and the sway are along X.
         f32 furthest = 0.0f;
         const auto check = [&](f64 displayed)

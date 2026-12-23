@@ -1607,6 +1607,9 @@ namespace Kestrel::Tests
             {
                 for (u32 i = 0; i < framesBetween; ++i)
                     ASSERT_NO_FATAL_FAILURE(step(run));
+                // Show places the lift before the frame's wind is published.
+                // The same instant once more gives it the wind of the picture.
+                ASSERT_NO_FATAL_FAILURE(run.Show(elapsed));
                 std::vector<u8> pixels;
                 ASSERT_NO_FATAL_FAILURE(ReadPixels(pixels));
                 const f32 speed = glm::length(scene->GetWindField().VelocityAt(focus));
