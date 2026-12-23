@@ -94,7 +94,7 @@ def of_logs(snow: bool) -> art.Builder:
                 kit.bench(b, 4.35, 0.0, 0.12, 2.0, rng)
                 if snow:
                     kit.snow_cap(b, 4.35, 6.35, 0.11, 0.45, 0.466, 0.10, 2.0)
-                    village.trodden(b, 0.4, 3.0, 1.30, 3.0, 6.3, [((1.5, 1.3), (1.9, 2.9)), ((1.4, 1.3), (2.7, 2.4))])
+                    village.trodden(b, 0.4, 3.0, 1.30, 2.2, 6.3, [((1.5, 1.3), (1.8, 2.1)), ((1.4, 1.3), (2.6, 1.9))])
                 for x, z, size in ((3.25, 0.42, 1.0), (3.62, 0.36, 0.9)):
                     village.milk_can(b, x, 0.0, z, size, 0.05 if snow else 0.0)
             elif name == "left":
