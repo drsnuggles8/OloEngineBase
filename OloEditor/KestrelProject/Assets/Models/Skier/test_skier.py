@@ -6,7 +6,7 @@ import struct
 import unittest
 from math import acos, atan, atan2, cos, degrees, hypot, isfinite, sin, sqrt, tau
 
-from build_skier import FORMAT, HERE, WIDTH, carriers
+from build_skier import FORMAT, HERE, PREVIEW_STEM, WIDTH, carriers
 from skier_mesh import LOD_SEGMENTS, OUTFITS, build_skier
 from skier_motion import (
     CLIPS, JOINTS, PREVIEW_SECONDS, RUN_END, RUN_START, SIDES, add, clip_style,
@@ -544,6 +544,12 @@ class SkierAuthoringTest(unittest.TestCase):
             self.assertLess(step(pose(board, 1), pose(ride, 0)), 1e-6, board)
             self.assertLess(step(pose(board, 0), queue), 1e-6, board)
         # Each has a hand on what draws it up, on the side where that is.
+        # Getting on, the hand is on it before it takes the rider along: it comes up from behind (LiftBoarding::Taking).
+        for clip, side, beside, ahead, reach, takes in (("BoardBar", "Left", -.28, .12, 1.8, .87), ("BoardBarRight", "Right", .28, .12, 1.8, .87), ("BoardRope", "Right", .29, -.26, 1.25, .74)):
+            for k in range(int(240 * takes), 241):
+                x, _, z = pose(clip, k / 240)[side + "Pole"][0]
+                still = 1 - (k / 120 - 1)
+                self.assertLess(hypot(x + beside, z + ahead + reach * still * still), .06, (clip, k / 240))
         # Where the game puts the rider: that far beside and ahead of the carrier (PlaceRider in LiftVisuals.cpp), and
         # on a slope tilted with it, the skis ahead by the height they are held at (MapRider in GuestCrowd.cpp).
         for clip, side, beside, ahead, held, low, high in (("TBar", "Left", -.28, .12, .95, .95, 1.35), ("TBarRight", "Right", .28, .12, .95, .95, 1.35), ("RopeTow", "Right", .29, -.26, .80, .66, .96)):
@@ -576,6 +582,10 @@ class SkierAuthoringTest(unittest.TestCase):
                 self.assertAlmostEqual(pelvis[0] + lane, carrier[0], places=3)
                 self.assertTrue(.04 < pelvis[1] - carrier[1] < .16)
                 self.assertTrue(-.24 < pelvis[2] - carrier[2] < .06)
+                if name == "TBar":
+                    glove = skier_pose(style, root, heading)["LeftPole"][0]
+                    gap = [g + aside - c - s for g, aside, c, s in zip(glove, (lane, 0, 0), carrier, PREVIEW_STEM)]
+                    self.assertLess(hypot(*gap), .05, t)
 
     def test_empty_carriers_clear_the_departing_skiers(self):
         for frame in range(9 * 24, 13 * 24):

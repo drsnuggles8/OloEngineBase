@@ -193,7 +193,7 @@ def chair(phase):
                  right_arm=Arm(x=-.190, y=-.215, z=.345 + .004 * late, px=-.20, py=-.74, pz=.64, elbow=.05))
 
 
-BAR_STEM = (.275, 1.085, -.115)  # the bar is 0.12 m behind the rider's feet, its stem between the two
+BAR_STEM = (.280, 1.085, -.120)  # the bar is 0.12 m behind the rider's feet, its stem between the two
 
 
 def t_bar(phase):
@@ -219,8 +219,26 @@ def rope_tow(phase):
     x, y, z = TOW_HANDLE
     return Style(height=.858 + .004 * bump, x=.010, z=-.075, hip_pitch=.10, hip_yaw=.06, pitch=.215 - .014 * late, yaw=-.16, roll=.035, nod=.03 - .010 * late, look=.10 + .07 * sin(tau * phase), tilt=.02,
                  left=Leg(x=.120, z=.085 + .010 * bump, knee=.02), right=Leg(x=-.110, z=.015 - .010 * bump),
-                 right_arm=Arm(hx=x, hy=y + .004 * bump, hz=z, hold=1, px=-.42, py=-.50, pz=-.76, elbow=.0),
+                 right_arm=Arm(hx=x, hy=y, hz=z, hold=1, px=-.42, py=-.50, pz=-.76, elbow=.0),
                  left_arm=Arm(x=.335, y=-.395 + .008 * late, z=.235, px=.30, py=-.62, pz=-.72, elbow=.10))
+
+
+def follows(style, side, phase, at, reach, takes, opens=.10, elbow=None):
+    """The hand on what comes up from behind, along the way the game brings it (LiftBoarding::Taking): in the second half
+    of a board clip the rider gets up to the rope's speed over `reach` metres either side of where they stood. It opens
+    towards it before `takes`, and from there on it has it."""
+    s = 2 * phase - 1
+    has = ease((phase - takes + opens) / opens)
+    if not has:
+        return style
+    arm = getattr(style, side)
+    arm = arm.blend(replace(arm, hx=at[0], hy=at[1], hz=at[2] - reach * (1 - s) ** 2), has)
+    if elbow is not None:  # out to the side while the hand is far back
+        arm = replace(arm, elbow=mix(arm.elbow, elbow, pulse(phase, takes - opens - .02, takes - .02, takes + .02, .98)))
+    return style.but(**{side: arm})
+
+
+BAR_REACH, TOW_REACH = 1.8, 1.25  # half the rope's speed times TakeSeconds in PlanValley: 3 m/s and 1.2 s, 2.5 m/s and 1 s
 
 
 def lift_ready(kind):
@@ -254,18 +272,20 @@ def board(name, phase):
     if name == "BoardRope":
         # The hand closes on the handle as it comes past, the arm gives, and then it draws the hips along.
         grasp = ready.blend(rope_tow(0), .5).but(look=-.95, nod=.24, right_arm=replace(ready.right_arm, hx=-.370, hy=.800, hz=.120))
-        tug = pulse(phase, .68, .76, .79, .95)
-        return poses(phase, (HALF, ready), (.68, grasp), (.85, rope_tow(0).add(look=-.10)), (1, rope_tow(0))).add(
+        tug = pulse(phase, .74, .81, .83, .97)
+        body = poses(phase, (HALF, ready), (.70, grasp), (.86, rope_tow(0).add(look=-.10)), (1, rope_tow(0))).add(
             pitch=-.15 * tug, hip_pitch=-.06 * tug, z=.030 * tug, height=-.030 * tug, left_arm_y=.09 * tug, left_arm_x=.05 * tug)
+        return follows(body, "right_arm", phase, TOW_HANDLE, TOW_REACH, .74)
     if name == "BoardBarRight":
         # The same as at the other end of the bar, but for the way everybody stands before it.
         return board("BoardBar", phase).mirror()
     if name == "BoardBar":
         # The hand sets the bar under the seat, then it pulls: the trunk stays behind, the knees give.
-        under = ready.blend(t_bar(0), .45).but(look=1.05, nod=.26, yaw=.42, left_arm=replace(ready.left_arm, hx=.385, hy=.975, hz=-.120))
-        tug = pulse(phase, .66, .74, .77, .94)
-        return poses(phase, (HALF, ready), (.66, under), (.84, t_bar(0).add(look=.10)), (1, t_bar(0))).add(
+        under = ready.blend(t_bar(0), .45).but(look=1.05, nod=.26, yaw=.74, left_arm=replace(ready.left_arm, hx=.385, hy=.950, hz=-.220))
+        tug = pulse(phase, .80, .87, .89, .99)
+        body = poses(phase, (HALF, ready), (.76, under), (.93, t_bar(0).add(look=.10)), (1, t_bar(0))).add(
             pitch=-.17 * tug, hip_pitch=-.07 * tug, nod=-.10 * tug, height=-.045 * tug, z=.030 * tug, right_arm_y=.09 * tug, right_arm_z=.05 * tug)
+        return follows(body, "left_arm", phase, BAR_STEM, BAR_REACH, .87, .16, 1.0)
     # Sits down into the seat before the feet leave the snow.
     seated = chair(0)
     onto = ready.blend(seated, .5).but(height=.640, z=-.230, pitch=.30, look=.45, nod=.12, left=Leg(x=.120, z=.120), right=Leg(x=-.115, z=.100),

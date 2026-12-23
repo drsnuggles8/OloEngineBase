@@ -92,6 +92,13 @@ namespace Kestrel::GuestMotion
                     throw std::runtime_error(std::format("nothing plays a clip for '{}'", use));
                 set.Clips[static_cast<sizet>(known - kClipNames.begin())] = name.get<std::string>();
             }
+            for (const auto& [use, name] : document.at("clips").items())
+            {
+                // What stands in for another is played for itself, or neither its length would be right.
+                const auto known = std::ranges::find(kClipNames, name.get<std::string>());
+                if (known != kClipNames.end() && set.Clips[static_cast<sizet>(known - kClipNames.begin())] != *known)
+                    throw std::runtime_error(std::format("'{}' stands in for '{}', but has another clip itself", *known, use));
+            }
 
             set.FromSkill = document.at("fromSkill").get<std::array<u32, kAbilities>>();
             if (set.FromSkill[0] != 0 || !std::ranges::is_sorted(set.FromSkill))

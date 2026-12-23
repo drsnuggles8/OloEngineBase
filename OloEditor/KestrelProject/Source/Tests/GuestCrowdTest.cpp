@@ -262,6 +262,7 @@ namespace Kestrel::Tests
         refused("share", -1.0);
         refused("turns", nlohmann::json::array());
         refused("clips", { { "Queu", "StandOneFootOut" } });
+        refused("clips", { { "FallSpin", "FallForward" }, { "FallForward", "Fall" } });
         refused("fromSkill", { 0, 500, 250, 820 });
         std::filesystem::remove(assets / "Models/Board/Movement.json");
         EXPECT_FALSE(GuestMotion::Load(assets, reason));
@@ -644,6 +645,22 @@ namespace Kestrel::Tests
             EXPECT_LT(widest, 0.07f);
         }
         EXPECT_EQ(seen, (std::set{ GC::Clip::Fall, GC::Clip::FallBack, GC::Clip::FallSlide, GC::Clip::FallSpin, GC::Clip::FallLoseSki })) << "too slow to go over the front";
+
+        // On a run of a few seconds it falls early enough to be down before the end, when the
+        // patrol has it back on its feet.
+        for (const u16 skill : { u16{ 100 }, u16{ 500 } })
+        {
+            for (u64 serial = 1; serial <= 24; ++serial)
+            {
+                guest = Skier(serial, skill, 7, 2);
+                guest.WakeAt = guest.Since + 5;
+                guest.Day.Injured = 1;
+                GC::Proxy last;
+                ASSERT_TRUE(GC::MapGuest(guest, world, static_cast<f64>(guest.WakeAt), 0.0f, last));
+                EXPECT_TRUE(IsFall(last.Pose)) << "guest " << serial << ", skill " << skill;
+                EXPECT_GT(last.Hold, 0.99f) << "guest " << serial << ", skill " << skill << ", clip " << static_cast<u32>(last.Pose);
+            }
+        }
 
         // Where a set plays the common fall's clip for a rare one, it is the common fall in all:
         // a clip of 0.9 s drawn out to 3.6 s would be a fall in slow motion.

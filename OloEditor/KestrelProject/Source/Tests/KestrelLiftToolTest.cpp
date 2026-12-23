@@ -1344,7 +1344,7 @@ namespace Kestrel::Tests
                             const i32 its = line.Machine.Aerial ? 1 : line.Bottom.Type == LiftBoarding::Kind::RopeTow ? 4
                                                                   : pose.Seat == 1                                    ? 3
                                                                                                                       : 2;
-                            ASSERT_TRUE(held == its || (held == 0 && pose.FromTop >= line.Top.Release)) << "guest " << id << " at " << seconds << " s, seat " << pose.Seat << ", clip " << static_cast<u32>(proxy.Pose);
+                            ASSERT_TRUE(held == its || (held == 0 && pose.FromTop >= line.Top.Release + (LiftBoarding::kLeaveSeconds - 0.05f) * line.Bottom.RopeSpeed * static_cast<f32>(line.ArcScale))) << "guest " << id << " at " << seconds << " s, seat " << pose.Seat << ", clip " << static_cast<u32>(proxy.Pose);
                             if (!line.Machine.Aerial && pose.Grip >= 0 && proxy.Ground.y < 0.99999f)
                             {
                                 // However steep it is, what it holds stays under the rope.

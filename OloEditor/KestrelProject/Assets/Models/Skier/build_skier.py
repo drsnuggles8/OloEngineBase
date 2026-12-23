@@ -214,6 +214,9 @@ def carriers(seconds):
     return world
 
 
+PREVIEW_STEM = (.280, .300, -.178)
+
+
 def build_lift_fixture():
     rig = {"Root": (None, (0, 0, 0))}
     rig.update({name: ("Root", (0, 0, 0)) for name, _, _ in CARRIERS})
@@ -239,8 +242,9 @@ def build_lift_fixture():
         paint.rod((0, 2.07, -.340), (0, 2.60, .050), .022, chair)
         paint.rod((0, 2.60, .050), (0, 3.17, .050), .024, chair)
     tbar = rigid("TBar")
-    paint.rod((.27, -.018, -.047), (.27, .19, -.078), .018, tbar)
-    paint.rod((.27, .19, -.078), (.27, 2.87, .83), .014, tbar)
+    # Through the rider's hand (test_carrier_contact_during_the_ride), then up to the rope.
+    paint.rod((.28, -.018, -.095), PREVIEW_STEM, .018, tbar)
+    paint.rod(PREVIEW_STEM, (.27, 2.87, .83), .014, tbar)
     paint.rod((-.56, 0, -.095), (.56, 0, -.095), .017, tbar)
     wood.block((-.56, -.020, -.131), (.56, .023, -.056), tbar)
     cable = Surface()
