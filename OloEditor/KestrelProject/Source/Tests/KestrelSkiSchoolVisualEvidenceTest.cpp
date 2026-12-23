@@ -157,7 +157,8 @@ namespace Kestrel::Tests
             (void)checks.InvokeMethod(nullptr, prepareStage, args, &threw);
             ASSERT_FALSE(threw);
             // Every frame: at the screen's edge the hidden cursor pans the camera away.
-            const auto aim = [&, distance = stage == 14 ? 75.0f : 300.0f]() mutable
+            f32 distance = stage == 14 ? 75.0f : 300.0f;
+            const auto aim = [&]
             {
                 glm::vec3 at = centre;
                 void* place[4] = { &at.x, &at.y, &at.z, &distance };
