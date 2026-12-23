@@ -148,7 +148,7 @@ LOD 0 triangles, memory of a part's own maps and LOD levels per kind, in
 
 | Kind | Triangles | Reference uses | Own maps | Library maps the reference names | LOD levels | Change from #1930 |
 |---|---:|---:|---:|---:|---:|---|
-| Building | 80,000 | 22,286; snow 30,273 | 24 MiB | 84; snow 96 MiB | 3 (had 5; not measured since) | triangles 40,000 → 80,000 for the closest level only (owner, 2026-12-22: more finish up close). With snow: Gasthof 79,685, restaurant 53,410, ski school 46,767, church 39,879, farmhouses up to 26,735. Their cost and their far levels are not measured yet |
+| Building | 80,000 | 22,286; snow 30,393 | 24 MiB | 84; snow 96 MiB | 3 (had 5; not measured since) | triangles 40,000 → 80,000 for the closest level only (owner, 2026-12-22: more finish up close). With snow: Gasthof 79,809, restaurant 53,462, ski school 46,895, church 40,227, farmhouses up to 26,855. Their cost and their far levels are not measured yet |
 | LiftStation | 48,000 | 29,860 and 25,402; snow 47,588 | 24 MiB | 84 MiB; snow 96 MiB | 3 (had 4) | 24,000 → 48,000 for the closest level only (owner's quality pass, 2026-12-22): wheels, joints and snow at arm's length |
 | LiftTower | 12,000 | 8,722 | 12 MiB | 12 MiB | 3 (has 6) | none |
 | LiftCarrier | 3,000 | 1,766 | 12 MiB | 12 MiB | 2 (has 4) | none |

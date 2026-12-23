@@ -595,10 +595,10 @@
   {
    "bufferView": 28,
    "componentType": 5126,
-   "count": 5062,
+   "count": 5191,
    "max": [
     4.980000019073486,
-    4.86802864074707,
+    4.87617826461792,
     3.9829001426696777
    ],
    "min": [
@@ -611,19 +611,19 @@
   {
    "bufferView": 29,
    "componentType": 5126,
-   "count": 5062,
+   "count": 5191,
    "type": "VEC3"
   },
   {
    "bufferView": 30,
    "componentType": 5126,
-   "count": 5062,
+   "count": 5191,
    "type": "VEC2"
   },
   {
    "bufferView": 31,
    "componentType": 5123,
-   "count": 21330,
+   "count": 22134,
    "type": "SCALAR"
   },
   {
@@ -663,7 +663,7 @@
   {
    "bufferView": 36,
    "componentType": 5126,
-   "count": 582,
+   "count": 668,
    "max": [
     -0.9000000953674316,
     0.10161462426185608,
@@ -671,7 +671,7 @@
    ],
    "min": [
     -3.549999952316284,
-    -0.029999999329447746,
+    -1.600000023841858,
     2.3999998569488525
    ],
    "type": "VEC3"
@@ -679,13 +679,13 @@
   {
    "bufferView": 37,
    "componentType": 5126,
-   "count": 582,
+   "count": 668,
    "type": "VEC3"
   },
   {
    "bufferView": 38,
    "componentType": 5126,
-   "count": 582,
+   "count": 668,
    "type": "VEC2"
   },
   {
@@ -866,80 +866,80 @@
   },
   {
    "buffer": 0,
-   "byteLength": 60744,
+   "byteLength": 62292,
    "byteOffset": 555716,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 60744,
-   "byteOffset": 616460,
+   "byteLength": 62292,
+   "byteOffset": 618008,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 40496,
-   "byteOffset": 677204,
+   "byteLength": 41528,
+   "byteOffset": 680300,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 42660,
-   "byteOffset": 717700,
+   "byteLength": 44268,
+   "byteOffset": 721828,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 11040,
-   "byteOffset": 760360,
+   "byteOffset": 766096,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 11040,
-   "byteOffset": 771400,
+   "byteOffset": 777136,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 7360,
-   "byteOffset": 782440,
+   "byteOffset": 788176,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 2760,
-   "byteOffset": 789800,
+   "byteOffset": 795536,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteLength": 6984,
-   "byteOffset": 792560,
+   "byteLength": 8016,
+   "byteOffset": 798296,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 6984,
-   "byteOffset": 799544,
+   "byteLength": 8016,
+   "byteOffset": 806312,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 4656,
-   "byteOffset": 806528,
+   "byteLength": 5344,
+   "byteOffset": 814328,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 6072,
-   "byteOffset": 811184,
+   "byteOffset": 819672,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 817256,
+   "byteLength": 825744,
    "uri": "PumpHouseSnow.bin"
   }
  ],

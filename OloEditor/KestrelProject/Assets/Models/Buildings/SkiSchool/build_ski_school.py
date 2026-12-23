@@ -64,7 +64,7 @@ def school(snow: bool) -> art.Builder:
             elif name == "left":
                 kit.firewood(b, 4.95, 0.02, 0.10, 0.92, 1.0, rng)
     kit.roof_frame(b, ROOF, W / 2, rear, front, rng, purlins=(0.0, 0.42, 0.97), rafter=0.86)
-    kit.shingles(b, ROOF, rng, covered=snow, piece=0.62)
+    kit.shingles(b, ROOF, rng, covered=snow, ridge_boards=not snow, piece=0.62)
     kit.snow_guard(b, ROOF, ROOF.length - 0.72, rng)
     for x, z in CHIMNEYS:
         kit.chimney(b, x, z, ROOF.y(x) - 0.12, ROOF.y(x) + 1.15, size=0.60)
