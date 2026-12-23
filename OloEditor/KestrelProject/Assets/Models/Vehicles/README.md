@@ -5,10 +5,10 @@ that says what keeps the shape from being anybody's real vehicle.
 
 | Folder | Models | Length | Triangles, whole and bare |
 |---|---|---:|---:|
-| [RoundSaloon](RoundSaloon/README.md) | `RoundSaloon`: round two-door saloon, **the reference for all others** | 3.73 m | 34,700 |
+| [RoundSaloon](RoundSaloon/README.md) | `RoundSaloon`: round two-door saloon, **the reference for all others** | 3.73 m | 35,000 |
 | [BubbleCar](BubbleCar/README.md) | `BubbleCar`: egg-shaped two-seater | 2.59 m | 31,600 |
-| [FamilyCar](FamilyCar/README.md) | `FamilySaloon`, `FamilyEstate`: one four-door car with two tails | 4.39 m | 35,000 |
-| [PostCoach](PostCoach/README.md) | `PostCoach`: bonneted mountain coach with a door of its own | 8.25 m | 57,200 |
+| [FamilyCar](FamilyCar/README.md) | `FamilySaloon`, `FamilyEstate`: one four-door car with two tails | 4.39 m | 35,000 and 35,200 |
+| [PostCoach](PostCoach/README.md) | `PostCoach`: bonneted mountain coach with a door of its own | 8.25 m | 56,900 |
 
 These are the closest level's figures.
 
@@ -58,16 +58,16 @@ The engine makes them from the import settings beside each model and changes lev
 
 | Model | Second level | Third level |
 |---|---|---|
-| RoundSaloon | 17,400 from 83 m | 8,700 from 211 m |
-| BubbleCar | 15,800 from 74 m | 7,900 from 197 m |
-| FamilySaloon | 17,500 from 99 m | 8,700 from 264 m |
-| FamilyEstate | 17,500 from 109 m | 8,800 from 316 m |
-| PostCoach | 28,600 from 255 m | 14,300 from 821 m |
+| RoundSaloon | 17,500 from 85 m | 8,700 from 210 m |
+| BubbleCar | 15,800 from 68 m | 7,900 from 217 m |
+| FamilySaloon | 17,500 from 96 m | 8,700 from 247 m |
+| FamilyEstate | 17,600 from 101 m | 8,800 from 284 m |
+| PostCoach | 28,500 from 264 m | 14,200 from 842 m |
 
 - At each change silhouette, wheels, windows and colours stay. Drawn at that distance from three sides (seven models, two changes
   each), at most 3.1 % of a vehicle's pixels change by more than a tenth, mostly under 1 %: single pixels along edges.
 - **The levels begin later than the shapes need.** One halving moves the surface by 5 mm. What holds it back is the engine's charge for
-  changed patches of colour, not the model.
+  changed patches of colour, not the model. #2196 changes that.
 - **Shadows always draw the closest level**, however far away the vehicle is.
 - A panel and its own rolled edges share one patch of the sheet (`BodyShell.strip_uv`). As separate patches they counted as a change of
   colour when they melted together, and the third level began at 534 m instead of 211 m.

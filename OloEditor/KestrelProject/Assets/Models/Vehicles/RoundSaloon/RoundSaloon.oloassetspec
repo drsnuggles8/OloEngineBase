@@ -22,7 +22,7 @@ AssetSpec:
         Not there yet: >-
           Lamps do not light; the doors do not open; no tyre chains.
         Made in: >-
-          about 3 hours 40 minutes of agent session, with the surface kernel, the vehicle kit, the texture sheets and two rounds of review.
+          about 5 hours of agent session, with the surface kernel, the vehicle kit, the texture sheets and four rounds of review.
     - Mesh: RoundSaloonSnowWine.gltf
       Kind: Car
       Size: [1.64, 1.56, 3.73]

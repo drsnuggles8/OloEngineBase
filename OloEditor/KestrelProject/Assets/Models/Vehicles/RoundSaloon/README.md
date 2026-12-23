@@ -7,9 +7,10 @@ What makes it its own shape: a front engine behind a low, wide mouth with four l
 the wings; a one-piece screen; a bright line that starts at the lamp and **falls** across the door to the rear wheel; rear wheels half
 covered by a flat-topped arch; a small boot of its own below the rear window instead of one line from roof to bumper. The period's
 small cars have each some of this, none has it together: the rear-engined ones have no mouth, the front-engined ones no covered
-wheels, the fastbacks no boot. In two blind reviews of its pictures
-(by language models, not by people) it was named an invented car that recalls the DKW 3=6 by its barred oval mouth, the Austin A30 and
-Morris Minor by its small boot with outside hinges, and the Škoda 440 by its bright line and two-tone paint, without being a copy of any.
+wheels, the fastbacks no boot. In four blind reviews of its pictures
+(by language models, not by people) nobody took it for a certain real car. What it recalled: the Austin A30 four times, by its round
+tail, the small boot with outside hinges and the tall cabin; the Škoda 440 three times, by the two doors, the light roof and the bright
+line; the DKW 3=6 and the Morris Minor once each. If one of these likenesses is too close, the tail is the place to change.
 Reference: [the car park at the Patscherkofel cable car, January 1960](../../../../docs/content/reference/parking-patscherkofel-1960.jpg): the size, stance and
 glass area of small saloons of the time, their bumpers with horns, the black plates, bars and skis on the roof.
 
