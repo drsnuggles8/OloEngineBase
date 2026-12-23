@@ -96,8 +96,10 @@ void main()
     float lodDist = distance(lodPivot, u_MeshViewPos.xyz);
     float lodPrevDist = distance(lodPivotPrev, u_PrevMeshViewPos.xyz);
     float instanceSeed = foliageLodInstanceHash(plant.positionScale.xyz);
-    float densityAlpha = foliageDensityAlphaAt(u_LodTransition0, u_LodTransition1, instanceSeed, lodDist);
-    scale *= foliageDensityScaleAt(u_LodTransition0, u_LodTransition1, lodDist);
+    vec2 lodFade = foliageLodFadeAt(u_LodTransition0, u_LodTransition1, instanceSeed, lodDist, u_MeshViewPos.w,
+                                    u_PrevMeshViewPos.w);
+    float densityAlpha = lodFade.x;
+    scale *= lodFade.y;
     v_LodSeedFade = vec2(instanceSeed, densityAlpha * foliageInstanceFade(a_RotationHeight.z));
 
     // A mesh layer's far card faces the MAIN view and is scaled like the mesh,
@@ -120,9 +122,13 @@ void main()
     // origin rather than the camera for exactly the reason this stage exists:
     // u_CameraPosition is the LIGHT's here, and a hand-over keyed on it would
     // shadow the card where the lit frame drew the mesh.
-    v_MeshCoverage = foliageMeshCoverageLod(lodDist, lodPrevDist, u_MeshParams.y, u_MeshParams.z,
-                                            instanceSeed, foliageLodSpread(u_LodTransition1),
-                                            foliageLodHysteresis(u_LodTransition1));
+    float meshShare = foliageMeshCoverageLod(lodDist, lodPrevDist, u_MeshParams.y, u_MeshParams.z,
+                                             instanceSeed, foliageLodSpread(u_LodTransition1),
+                                             foliageLodHysteresis(u_LodTransition1));
+    // The solid hand-over's line, seen from the MAIN view like the share itself.
+    v_MeshCoverage = foliageSolidFade(u_LodTransition0)
+                         ? foliageSweepMargin(meshShare, foliageSweepCoordinate(worldPos, lodPivot, u_MeshViewPos.xyz, height * scale))
+                         : meshShare;
 
     v_TexCoord = a_TexCoord;
     v_AlphaCutoff = u_AlphaCutoff;
@@ -135,7 +141,7 @@ void main()
     // Collapse whole instances this draw does not own — see the same guard in
     // FoliageInstanceVertexStage.glsl.
     bool outsideCasterRange = u_ViewDistance > 0.0 && lodDist > u_ViewDistance;
-    if (outsideCasterRange || (isAuthoredMesh ? (v_MeshCoverage <= 0.0) : (v_MeshCoverage >= 1.0)) || densityAlpha <= 0.0)
+    if (outsideCasterRange || (isAuthoredMesh ? (meshShare <= 0.0) : (meshShare >= 1.0)) || densityAlpha <= 0.0)
     {
         gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
     }

@@ -1,10 +1,10 @@
 #pragma once
 
-// The windowless 1920x1080 render host of KESTREL's visual evidence tests (#2071, #1759): an
-// OpenGL context on a hidden 1x1 GLFW window, or a windowless Vulkan context, and a read of the
-// UI composite into a PNG. Nothing is shown on screen and no display mode, monitor or window size
-// is touched: the frames render into the renderer's own targets. One device per test process
-// (run each test that uses it in its own process, as its env gate says).
+// The windowless render host of KESTREL's visual evidence tests (#2071, #1759), 1920x1080 unless a
+// test asks for another size: an OpenGL context on a hidden 1x1 GLFW window, or a windowless Vulkan
+// context, and a read of the UI composite into a PNG. Nothing is shown on screen and no display mode,
+// monitor or window size is touched: the frames render into the renderer's own targets. One device
+// per test process (run each test that uses it in its own process, as its env gate says).
 
 #include "Kestrel/Presentation/LiftVisuals.h"
 
@@ -64,14 +64,14 @@ namespace Kestrel::Tests
         VisualCaptureDevice(const VisualCaptureDevice&) = delete;
         VisualCaptureDevice& operator=(const VisualCaptureDevice&) = delete;
 
-        void Start(const bool vulkan, const char* title)
+        void Start(const bool vulkan, const char* title, const u32 width = kCaptureWidth, const u32 height = kCaptureHeight)
         {
             using namespace OloEngine;
             if (vulkan)
             {
 #if OLO_WITH_VULKAN
                 ASSERT_NO_FATAL_FAILURE(SelectVulkan());
-                Context = GraphicsContext::CreateWindowless(kCaptureWidth, kCaptureHeight);
+                Context = GraphicsContext::CreateWindowless(width, height);
 #else
                 FAIL() << "Vulkan visual capture requested in a build without Vulkan";
 #endif
@@ -160,41 +160,42 @@ namespace Kestrel::Tests
 
     // The UI composite (the frame as the player sees it) as RGBA rows top-down, or nothing when it
     // could not be read.
-    inline std::vector<u8> ReadUIComposite()
+    inline std::vector<u8> ReadUIComposite(const u32 width = kCaptureWidth, const u32 height = kCaptureHeight)
     {
         using namespace OloEngine;
         const auto target = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::UIComposite);
         EXPECT_TRUE(target);
         if (!target)
             return {};
-        EXPECT_EQ(target->GetSpecification().Width, kCaptureWidth);
-        EXPECT_EQ(target->GetSpecification().Height, kCaptureHeight);
-        if (target->GetSpecification().Width != kCaptureWidth || target->GetSpecification().Height != kCaptureHeight)
+        EXPECT_EQ(target->GetSpecification().Width, width);
+        EXPECT_EQ(target->GetSpecification().Height, height);
+        if (target->GetSpecification().Width != width || target->GetSpecification().Height != height)
             return {};
-        constexpr u32 row = kCaptureWidth * 4;
-        std::vector<u8> pixels(static_cast<sizet>(row) * kCaptureHeight);
+        const u32 row = width * 4;
+        std::vector<u8> pixels(static_cast<sizet>(row) * height);
         const bool read = RenderCommand::ReadTextureImage(target->GetColorAttachmentHandle(0), 0, RHI::Format::RGBA8UNorm, pixels.size(), pixels.data());
         EXPECT_TRUE(read);
         if (!read)
             return {};
         if (RHI::RenderTargetRowsAreBottomUp())
         {
-            for (u32 y = 0; y < kCaptureHeight / 2; ++y)
+            for (u32 y = 0; y < height / 2; ++y)
                 std::swap_ranges(pixels.data() + static_cast<sizet>(row) * y, pixels.data() + static_cast<sizet>(row) * (y + 1),
-                                 pixels.data() + static_cast<sizet>(row) * (kCaptureHeight - 1 - y));
+                                 pixels.data() + static_cast<sizet>(row) * (height - 1 - y));
         }
         return pixels;
     }
 
     // Reads the UI composite and writes it to `file`. No PNG is written when it could not be read,
-    // so a good screenshot is never overwritten by bytes that are not the frame.
-    inline std::vector<u8> CaptureUIComposite(const std::filesystem::path& file)
+    // so a good screenshot is never overwritten by bytes that are not the frame. An empty `file` only reads.
+    inline std::vector<u8> CaptureUIComposite(const std::filesystem::path& file, const u32 width = kCaptureWidth,
+                                              const u32 height = kCaptureHeight)
     {
-        const auto pixels = ReadUIComposite();
-        if (pixels.empty())
-            return {};
+        const auto pixels = ReadUIComposite(width, height);
+        if (pixels.empty() || file.empty())
+            return pixels;
         std::filesystem::create_directories(file.parent_path());
-        EXPECT_NE(stbi_write_png(file.string().c_str(), kCaptureWidth, kCaptureHeight, 4, pixels.data(), kCaptureWidth * 4), 0);
+        EXPECT_NE(stbi_write_png(file.string().c_str(), static_cast<int>(width), static_cast<int>(height), 4, pixels.data(), static_cast<int>(width * 4)), 0);
         return pixels;
     }
 

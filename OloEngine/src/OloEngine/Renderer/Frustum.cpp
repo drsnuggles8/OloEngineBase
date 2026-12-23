@@ -54,19 +54,34 @@ namespace OloEngine
         return IsSphereVisible(sphere.Center, sphere.Radius);
     }
 
+    // The box's farthest corner along the plane's normal: behind the plane, all of it is.
+    bool Frustum::IsBoxInFrontOf(const Plane& plane, const glm::vec3& min, const glm::vec3& max)
+    {
+        glm::vec3 p = min;
+        if (plane.Normal.x >= 0.0f)
+            p.x = max.x;
+        if (plane.Normal.y >= 0.0f)
+            p.y = max.y;
+        if (plane.Normal.z >= 0.0f)
+            p.z = max.z;
+        return plane.GetSignedDistance(p) >= 0.0f;
+    }
+
     bool Frustum::IsBoxVisible(const glm::vec3& min, const glm::vec3& max) const
     {
         for (const auto& plane : m_Planes)
         {
-            glm::vec3 p = min;
-            if (plane.Normal.x >= 0.0f)
-                p.x = max.x;
-            if (plane.Normal.y >= 0.0f)
-                p.y = max.y;
-            if (plane.Normal.z >= 0.0f)
-                p.z = max.z;
+            if (!IsBoxInFrontOf(plane, min, max))
+                return false;
+        }
+        return true;
+    }
 
-            if (plane.GetSignedDistance(p) < 0.0f)
+    bool Frustum::IsBoxVisibleFromAnyDistance(const glm::vec3& min, const glm::vec3& max) const
+    {
+        for (sizet i = 0; i < m_Planes.size(); ++i)
+        {
+            if (i != static_cast<sizet>(std::to_underlying(Planes::Near)) && !IsBoxInFrontOf(m_Planes[i], min, max))
                 return false;
         }
         return true;

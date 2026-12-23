@@ -571,6 +571,11 @@ namespace OloEngine
         // Casters with NoBounds always pass (are included).
         [[nodiscard]] static bool ShouldCull(const BoundingBox& worldBounds, const Frustum& frustum);
 
+        // The same for terrain in a cascade, which is never culled for standing too
+        // far toward the light: its depth stage presses that ground onto the
+        // cascade's near plane, so a ridge a kilometre away still casts (#2204).
+        [[nodiscard]] static bool ShouldCullCascadeTerrain(const BoundingBox& worldBounds, const Frustum& frustum);
+
         // Does any virtualized-geometry instance submitted this frame cast a shadow?
         //
         // The cascade-skip check treats virtual geometry as an UNBOUNDED caster (like terrain /
@@ -738,6 +743,9 @@ namespace OloEngine
         TArray64<u8> m_FoliageStaticCascades;
         // This frame's static-set changes, world boxes; `All` for an unbounded one.
         TArray64<BoundingBox> m_CsmInvalidations;
+        // Terrain's own, which reach a cascade from any distance toward the light
+        // (ShouldCullCascadeTerrain).
+        TArray64<BoundingBox> m_CsmTerrainInvalidations;
         bool m_CsmInvalidateAll = false;
         CascadeShadowCache::StaticCasterTracker m_StaticMeshTracker;
         // Terrain, voxels and virtual geometry, as the static layers last saw them.

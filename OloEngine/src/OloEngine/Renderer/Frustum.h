@@ -67,6 +67,9 @@ namespace OloEngine
         [[nodiscard]] bool IsBoundingSphereVisible(const BoundingSphere& sphere) const;
         [[nodiscard]] bool IsBoxVisible(const glm::vec3& min, const glm::vec3& max) const;
         [[nodiscard]] bool IsBoundingBoxVisible(const BoundingBox& box) const;
+        // Visible, or hidden only by the near plane. For an orthographic light view:
+        // the box can cast a shadow into it from any distance toward the light.
+        [[nodiscard]] bool IsBoxVisibleFromAnyDistance(const glm::vec3& min, const glm::vec3& max) const;
 
         // Moves every plane out by `metres`, for geometry that can leave its bounds that far.
         void Expand(f32 metres)
@@ -81,6 +84,8 @@ namespace OloEngine
         }
 
       private:
+        [[nodiscard]] static bool IsBoxInFrontOf(const Plane& plane, const glm::vec3& min, const glm::vec3& max);
+
         std::array<Plane, static_cast<sizet>(std::to_underlying(Planes::Count))> m_Planes;
     };
 } // namespace OloEngine

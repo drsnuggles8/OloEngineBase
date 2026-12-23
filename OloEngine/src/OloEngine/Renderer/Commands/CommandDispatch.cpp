@@ -3773,7 +3773,9 @@ namespace OloEngine
             const auto wind = WindSystem::GetGPUData();
             foliageData.WindDirection = wind.DirectionAndSpeed;
             foliageData.WindGust = wind.GustAndTurbulence;
-            foliageData.PrevMeshViewPos = glm::vec4(MakePositionRelative(Renderer3D::GetPreviousViewPosition(), Renderer3D::GetRenderOrigin()), 0.0f);
+            // The two view positions' w lanes carry the layer's far fade to the
+            // vertex stages (issue #2204): ViewDistance here, FadeStart below.
+            foliageData.PrevMeshViewPos = glm::vec4(MakePositionRelative(Renderer3D::GetPreviousViewPosition(), Renderer3D::GetRenderOrigin()), cmd->viewDistance);
             foliageData.WindFlags = glm::vec4(Renderer3D::GetRenderOrigin(), wind.TimeAndFlags.y);
             foliageData.WindHistoryValid = WindSystem::HasStableParameters() ? 1.0f : 0.0f;
             foliageData.ViewDistance = cmd->viewDistance;
@@ -3804,7 +3806,7 @@ namespace OloEngine
             foliageData.MeshParams =
                 glm::vec4(cmd->isAuthoredMesh, cmd->meshHandoverStart, cmd->meshHandoverEnd, cmd->cardNormalLane);
             foliageData.MeshViewPos =
-                glm::vec4(MakePositionRelative(Data().View.ViewPosition, Data().View.RenderOrigin), 0.0f);
+                glm::vec4(MakePositionRelative(Data().View.ViewPosition, Data().View.RenderOrigin), cmd->fadeStart);
             // LOD transition + coverage-preserving density (issue #1237).
             // Carried on the command rather than read here, unlike the wind and
             // interaction snapshots above: these are per-LAYER authored numbers,

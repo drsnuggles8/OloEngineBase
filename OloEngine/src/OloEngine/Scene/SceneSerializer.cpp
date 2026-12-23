@@ -1742,6 +1742,7 @@ namespace OloEngine
                     layer.LodHysteresis = std::clamp(v, 0.0f, 0.5f);
                 layer.LodStochasticCoverage =
                     layerNode["LodStochasticCoverage"].as<bool>(layer.LodStochasticCoverage);
+                layer.LodSolidFade = layerNode["LodSolidFade"].as<bool>(layer.LodSolidFade);
                 layer.UseDensityLod = layerNode["UseDensityLod"].as<bool>(layer.UseDensityLod);
                 if (const f32 v = layerNode["DensityLodStartDistance"].as<f32>(layer.DensityLodStartDistance);
                     std::isfinite(v))
@@ -5822,6 +5823,7 @@ namespace OloEngine
                     out << YAML::Key << "LodTransitionSpread" << YAML::Value << layer.LodTransitionSpread;
                     out << YAML::Key << "LodHysteresis" << YAML::Value << layer.LodHysteresis;
                     out << YAML::Key << "LodStochasticCoverage" << YAML::Value << layer.LodStochasticCoverage;
+                    out << YAML::Key << "LodSolidFade" << YAML::Value << layer.LodSolidFade;
                     out << YAML::Key << "UseDensityLod" << YAML::Value << layer.UseDensityLod;
                     out << YAML::Key << "DensityLodStartDistance" << YAML::Value << layer.DensityLodStartDistance;
                     out << YAML::Key << "DensityLodEndDistance" << YAML::Value << layer.DensityLodEndDistance;

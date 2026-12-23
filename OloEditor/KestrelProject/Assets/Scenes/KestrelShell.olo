@@ -34,6 +34,7 @@ SnowSettings:
     GroomerWidth: 5.5
     TreeSnow: 1
     TreeAlbedo: [0.90, 0.92, 0.94]
+PrecipitationSettings: { ScreenStreaksEnabled: false, LensImpactsEnabled: false }
 Entities:
   - Entity: 184600000000001
     TagComponent:

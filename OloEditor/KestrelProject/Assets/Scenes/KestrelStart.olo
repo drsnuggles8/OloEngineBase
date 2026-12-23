@@ -13,7 +13,7 @@ PostProcessSettings:
   AutoExposureMaxExposure: 2.5
   Gamma: 2.2
   # The strategy camera flies above the cloud deck: keep the resort visible from there (#2151).
-  # KestrelShell.olo carries the same value, so the menu stays on screen while this scene loads.
+  # KestrelShell.olo carries the same render settings, so the menu stays on screen while this scene loads.
   CloudGroundFade: 1.0
 # The mountain's snow comes from the simulation (#2165, OloEditor/KestrelProject/docs/experience/winter-look.md).
 # Surface.Enabled switches on that map; the procedural height-and-slope cover stays off.
@@ -37,6 +37,8 @@ SnowSettings:
     GroomerWidth: 5.5
     TreeSnow: 1
     TreeAlbedo: [0.90, 0.92, 0.94]
+# The strategy camera has no lens that gets wet: no flakes or streaks across the picture (#2204).
+PrecipitationSettings: { ScreenStreaksEnabled: false, LensImpactsEnabled: false }
 Entities:
   - Entity: 173000000000001
     TagComponent:
@@ -159,6 +161,7 @@ Entities:
           FadeStartDistance: 2200
           LodTransitionSpread: 12
           LodStochasticCoverage: true
+          LodSolidFade: true
           UseDensityLod: true
           DensityLodStartDistance: 550
           DensityLodEndDistance: 2600
@@ -205,6 +208,7 @@ Entities:
           FadeStartDistance: 2200
           LodTransitionSpread: 12
           LodStochasticCoverage: true
+          LodSolidFade: true
           UseDensityLod: true
           DensityLodStartDistance: 550
           DensityLodEndDistance: 2600
@@ -251,6 +255,7 @@ Entities:
           FadeStartDistance: 2200
           LodTransitionSpread: 12
           LodStochasticCoverage: true
+          LodSolidFade: true
           UseDensityLod: true
           DensityLodStartDistance: 550
           DensityLodEndDistance: 2600
@@ -297,6 +302,7 @@ Entities:
           FadeStartDistance: 2200
           LodTransitionSpread: 12
           LodStochasticCoverage: true
+          LodSolidFade: true
           UseDensityLod: true
           DensityLodStartDistance: 550
           DensityLodEndDistance: 2600

@@ -363,7 +363,9 @@ namespace OloEngine
         // Padding beyond the cascade's own depth extent, so shadow casters
         // OUTSIDE the camera frustum (tall walls/columns/ceilings above the
         // viewer) still register in the depth map. It must comfortably exceed
-        // the tallest caster in the scene.
+        // the tallest caster in the scene. Terrain is exempt: a mountain further
+        // toward the light than this is pressed onto the near plane
+        // (TerrainDepthTess_EvaluationStage.glsl, #2204).
         constexpr f32 zPadding = 200.0f;
 
         for (u32 cascade = 0; cascade < MAX_CSM_CASCADES; ++cascade)

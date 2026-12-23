@@ -107,5 +107,26 @@ void main()
     gl_Position = u_ViewProjection * worldPos;
 #ifdef OLO_VSM_FAMILY
     gl_Position = vsmFamilyPosition(gl_Position);
+#else
+    // A MOUNTAIN IN FRONT OF THE CASCADE STILL CASTS INTO IT (issue #2204). A
+    // cascade's depth range starts 200 m before the ground it covers
+    // (ShadowMap::ComputeCSMCascades). In a valley the ridge that hides a low sun
+    // stands a kilometre or more before that, was clipped away, and the ground
+    // behind it was lit wherever no bump close by shaded it: dark blotches where
+    // there is no light at all. Such a vertex is pressed onto the near plane,
+    // where it is still nearer the light than every receiver. Only under a
+    // directional light's orthographic view: a lamp has nothing behind it.
+    bool orthographic =
+        abs(u_ViewProjection[0][3]) + abs(u_ViewProjection[1][3]) + abs(u_ViewProjection[2][3]) < 1.0e-6;
+    if (orthographic)
+    {
+        // The rasterizer flavour of the matrix: NDC depth starts at 0 on Vulkan
+        // and at -1 on OpenGL.
+#ifdef OLO_VULKAN
+        gl_Position.z = max(gl_Position.z, 0.0);
+#else
+        gl_Position.z = max(gl_Position.z, -gl_Position.w);
+#endif
+    }
 #endif
 }

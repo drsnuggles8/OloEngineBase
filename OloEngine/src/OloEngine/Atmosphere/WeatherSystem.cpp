@@ -272,6 +272,11 @@ namespace OloEngine
             defaults.FrameBudgetMs = precip.FrameBudgetMs;
             defaults.MaxParticlesNearField = precip.MaxParticlesNearField;
             defaults.MaxParticlesFarField = precip.MaxParticlesFarField;
+            // Whether this scene's camera has a lens that gets wet is the scene's
+            // decision, not the weather's: the first change from rain to snow used to
+            // switch both back on (#2204).
+            defaults.ScreenStreaksEnabled = precip.ScreenStreaksEnabled;
+            defaults.LensImpactsEnabled = precip.LensImpactsEnabled;
             precip = defaults;
         }
         precip.Enabled = b.PrecipitationEnabled;
