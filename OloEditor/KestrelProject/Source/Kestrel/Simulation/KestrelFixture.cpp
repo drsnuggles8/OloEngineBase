@@ -570,7 +570,7 @@ namespace Kestrel
             for (u32 i = 0; i < 2 * groups; ++i)
             {
                 const f32 x = 20.0f + 12.0f * static_cast<f32>(i % kGuestLinesPerRow);
-                const f32 z = 20.0f + 850.0f * static_cast<f32>(i / kGuestLinesPerRow);
+                const f32 z = 22.0f + 850.0f * static_cast<f32>(i / kGuestLinesPerRow);
                 const std::array<glm::vec2, 2> line{ glm::vec2{ x, z }, glm::vec2{ x, z + static_cast<f32>(liftLength(i)) } };
                 auto construction = Construction::ShapeAt(Construction::Kind::Lift, ContentRef::FromId(liftType(i)), 0, line, kFixtureLiftCorridor);
                 construction.QuotedCost = Construction::QuotePlacement(scene, construction).Cost;
@@ -580,12 +580,12 @@ namespace Kestrel
             }
 
             // Lunch near a group's base lift (#1746), at the same load. The
-            // 20 x 16 m restaurant ends at z = 16, clear of the lifts' corridors
-            // (kFixtureLiftCorridor past their stations at z = 20), and the groups'
-            // base stations stand 400 m apart.
+            // 20 x 16 m restaurant and its metre of level ground reach from the parcel's
+            // edge to z = 18, clear of the lifts' corridors (kFixtureLiftCorridor past
+            // their stations at z = 22), and the groups' base stations stand 400 m apart.
             for (u32 g = 0; g < std::min(region.Restaurants, groups); ++g)
             {
-                auto restaurant = Construction::BuildingAt(ContentRef::FromId("kestrel.building.restaurant"), 0, 40.0f + 400.0f * static_cast<f32>(g), 8.0f);
+                auto restaurant = Construction::BuildingAt(ContentRef::FromId("kestrel.building.restaurant"), 0, 40.0f + 400.0f * static_cast<f32>(g), 9.0f);
                 restaurant.QuotedCost = Construction::QuotePlacement(scene, restaurant).Cost;
                 ApplyNetworkEdit(scene, Construction::kPlace, restaurant);
                 objects.Add(Construction::Find(scene)->Records.Last().Id);
