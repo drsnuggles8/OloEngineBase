@@ -384,7 +384,10 @@ function readRecords(dir: string): { files: string[]; entries: Map<string, Entry
       const entries = new Map<string, Entry>()
       const liveInFiles = new Set<string>()
       for (const name of names) {
-        for (const entry of parseRecord(join(dir, name))) {
+        const file = join(dir, name)
+        const record = parseRecord(file)
+        refusedSince.delete(file)
+        for (const entry of record) {
           if (entry.kind !== 'deleted') {
             liveInFiles.add(JSON.stringify(entry.path))
           }
@@ -395,10 +398,13 @@ function readRecords(dir: string): { files: string[]; entries: Map<string, Entry
     } catch (error) {
       const now = performance.now()
       const { code, path = '' } = error as NodeJS.ErrnoException
-      if (code !== 'ENOENT' && !refusedSince.has(path)) {
-        refusedSince.set(path, now)
+      let isRefusedTooLong = false // never for ENOENT: gone after a refusal, it was being deleted
+      if (code !== 'ENOENT') {
+        const since = refusedSince.get(path) ?? now
+        refusedSince.set(path, since)
+        isRefusedTooLong = now - since >= REFUSED_PATIENCE_MS
       }
-      if (!vanished(error) || now - started >= READ_PATIENCE_MS || now - (refusedSince.get(path) ?? now) >= REFUSED_PATIENCE_MS) {
+      if (!vanished(error) || now - started >= READ_PATIENCE_MS || isRefusedTooLong) {
         throw error // An unreadable record is reported, never written over or deleted.
       }
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.min(5 * attempt, 40))
