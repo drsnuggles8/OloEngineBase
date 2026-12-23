@@ -106,6 +106,30 @@ namespace OloEngine::Tests
             return square;
         }
 
+        // The mean colour of an sRGB texture, in linear light. 1 for a file that does not
+        // load: the caller reports a missing file itself.
+        [[nodiscard]] glm::vec3 MeanLinearAlbedo(const fs::path& file)
+        {
+            int w = 0;
+            int h = 0;
+            int channels = 0;
+            stbi_uc* pixels = stbi_load(file.string().c_str(), &w, &h, &channels, 3);
+            if (!pixels)
+                return glm::vec3(1.0f);
+            std::array<f64, 256> linear{};
+            for (sizet i = 0; i < linear.size(); ++i)
+            {
+                const f64 c = static_cast<f64>(i) / 255.0;
+                linear[i] = c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);
+            }
+            const sizet texels = static_cast<sizet>(w) * static_cast<sizet>(h);
+            glm::dvec3 sum{ 0.0 };
+            for (sizet i = 0; i < texels; ++i)
+                sum += glm::dvec3(linear[pixels[i * 3]], linear[pixels[i * 3 + 1]], linear[pixels[i * 3 + 2]]);
+            stbi_image_free(pixels);
+            return glm::vec3(sum / static_cast<f64>(texels));
+        }
+
         // Every "Island - <name>" terrain, with its maps decoded. A map that is
         // missing or malformed is reported through `problems`, not skipped: an
         // island that silently dropped out would pass every loop below.
@@ -181,6 +205,8 @@ namespace OloEngine::Tests
                     glm::vec3 c{ 0.5f };
                     if (const YAML::Node bc = layer["BaseColor"]; bc && bc.size() == 3)
                         c = { bc[0].as<f32>(0.5f), bc[1].as<f32>(0.5f), bc[2].as<f32>(0.5f) };
+                    // The layer's colour tints its texture (#2166).
+                    c *= MeanLinearAlbedo(ProjectDir() / layer["AlbedoPath"].as<std::string>("<unset>"));
                     isl.LayerColours.push_back(c);
                     for (const char* key : { "AlbedoPath", "NormalPath", "ARMPath" })
                     {

@@ -2981,6 +2981,19 @@ namespace OloEngine
         f32 m_ShadowNormalBias = 0.01f;
         f32 m_MaxShadowDistance = 200.0f;
         f32 m_CascadeSplitLambda = 0.5f;
+        // The normal offset that DOES scale with the cascade: in texels of the
+        // cascade sampled, times the sine of the angle to the light (#2215).
+        // About 2 clears the self-shadowing of flat ground under any sun, so
+        // the depth bias above can stay near 1 and small things close to a wall
+        // keep their shadow. 0 leaves the pair above alone.
+        OLO_SERIALIZE(Clamp, Min = 0.0f, Max = 8.0f)
+        f32 m_ShadowNormalBiasTexels = 0.0f;
+        // How far the first and finest cascade reaches for a viewer on the
+        // ground, in metres; it grows with the viewer's height above the
+        // terrain (Renderer/Shadow/CascadeLayout.h). 0: the splits follow
+        // m_CascadeSplitLambda from the near plane instead.
+        OLO_SERIALIZE(Clamp, Min = 0.0f, Max = 1000.0f)
+        f32 m_FirstCascadeDistance = 0.0f;
 
         DirectionalLightComponent() = default;
         DirectionalLightComponent(const DirectionalLightComponent&) = default;
@@ -2990,7 +3003,7 @@ namespace OloEngine
             return Math::BitwiseEqual(*this, other);
         }
     };
-    static_assert(sizeof(DirectionalLightComponent) == 48, "DirectionalLightComponent must have no padding: see BitwiseEqualLayoutTest");
+    static_assert(sizeof(DirectionalLightComponent) == 56, "DirectionalLightComponent must have no padding: see BitwiseEqualLayoutTest");
 
     struct PointLightComponent
     {

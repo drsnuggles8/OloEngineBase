@@ -14,6 +14,7 @@
 // ticket offices are built through the player's commands, and the game places and draws the lifts'
 // stations. This test's own are the snow-covered office and the racks, which nothing in the game places.
 //
+// KestrelPairs, at the end, is the game's half of the Blender pairs (#2215).
 // KestrelVillageInGame is the second case: ski school, Gasthof, church, farmhouses and a hay barn under snow in
 // the same valley, which the game does not place yet. It reads the same variable; run one case at a time.
 //
@@ -45,11 +46,16 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <filesystem>
+#include <format>
+#include <fstream>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -428,6 +434,23 @@ namespace Kestrel::Tests
                 } }));
         }
 
+        // The village's plot without its trees, before every frame. The player's clearing is recorded but not drawn on the full
+        // mountain yet (#1855), so the terrain is asked itself.
+        void ClearTheVillagePlot(Scene& scene)
+        {
+            for (const auto entity : scene.GetAllEntitiesWith<TerrainComponent, TransformComponent>())
+            {
+                Entity ground{ entity, &scene };
+                Ref<TerrainData> data = ground.GetComponent<TerrainComponent>().m_TerrainData;
+                if (!data)
+                    continue; // made with the first frame
+                const glm::vec3 origin = scene.RebasedToAbsolute(ground.GetComponent<TransformComponent>().Translation);
+                const auto row = [&](f32 z, f32 width)
+                { return ForestCorridor{ { 560.0f - origin.x, z - origin.z }, { 730.0f - origin.x, z - origin.z }, width }; };
+                EXPECT_TRUE(data->SetForestClearings(std::array{ row(-1600.0f, 80.0f), row(-1560.0f, 80.0f) }));
+            }
+        }
+
         // The valley's houses under snow, by day: what the owner judges them by. Each house stands on the
         // flattest spot near its place and keeps its own foundation. The plot is the valley floor 270 m east of the start
         // camera: 2.3 m of fall over 120 by 60 m, the levellest near the base, cleared of its trees.
@@ -443,22 +466,6 @@ namespace Kestrel::Tests
             ASSERT_NO_FATAL_FAILURE(device.Start(vulkan, "KESTREL village in the start valley"));
             auto scene = Scene::Create();
             ASSERT_NO_FATAL_FAILURE(OpenStartValley(*scene, 30'000'000));
-
-            // The player's clearing is recorded but not drawn on the full mountain yet (#1855), so the terrain is asked itself.
-            const auto clearTheVillage = [&]()
-            {
-                for (const auto entity : scene->GetAllEntitiesWith<TerrainComponent, TransformComponent>())
-                {
-                    Entity ground{ entity, scene.Raw() };
-                    Ref<TerrainData> data = ground.GetComponent<TerrainComponent>().m_TerrainData;
-                    if (!data)
-                        continue; // made with the first frame
-                    const glm::vec3 origin = scene->RebasedToAbsolute(ground.GetComponent<TransformComponent>().Translation);
-                    const auto row = [&](f32 z, f32 width)
-                    { return ForestCorridor{ { 560.0f - origin.x, z - origin.z }, { 730.0f - origin.x, z - origin.z }, width }; };
-                    EXPECT_TRUE(data->SetForestClearings(std::array{ row(-1600.0f, 80.0f), row(-1560.0f, 80.0f) }));
-                }
-            };
 
             const auto groundAt = [&](f32 x, f32 z)
             {
@@ -542,21 +549,8 @@ namespace Kestrel::Tests
                 { "Farmhouse_3_WithBarn", beside(farm, 13.0f, 16.0f, 4.6f), up(farm, 0.0f, 3.0f) },
                 { "Farmhouse_4_BarnDoorstep", beside(farm, 1.0f, 13.0f, 1.7f), up(farm, -1.4f, 1.7f, 7.0f) },
             };
-            // Pictures to lay beside a Blender render of the same model: the camera in the house's own space, its lens and the
-            // direction to the sun go into the log, for a render with exactly these (scratch, not part of the tools).
-            const auto pair = [&](const char* name, const House& house, glm::vec3 eye, glm::vec3 target, f32 fov)
-            {
-                if (eye.y < 5.0f) // a person's eyes, above the ground where they stand
-                    eye.y += groundAt(house.At.x + eye.x, house.At.z + eye.z) - house.At.y;
-                views.push_back({ name, house.At + eye, house.At + target, fov });
-                std::cout << "[InGame] pair " << name << " " << house.Model << " eye " << eye.x << ' ' << eye.y << ' ' << eye.z << " target " << target.x
-                          << ' ' << target.y << ' ' << target.z << " fov " << fov << '\n';
-            };
-            pair("Pair_SkiSchool", school, { -6.5f, 1.7f, 15.5f }, { 0.3f, 2.7f, 0.0f }, 44.0f);
-            pair("Pair_Gasthof", gasthof, { -12.0f, 1.8f, 22.0f }, { 0.3f, 5.6f, 0.0f }, 48.0f);
-            pair("Pair_GasthofDoor", gasthof, { 2.2f, 1.7f, 9.8f }, { -0.3f, 1.45f, 4.9f }, 46.0f);
-            pair("Pair_GasthofGameDistance", gasthof, strategy(glm::vec3(0.0f), 80.0f), { 0.0f, 0.0f, 0.0f }, 45.0f);
-            ASSERT_NO_FATAL_FAILURE(TakePictures(*scene, device, vulkan, views, clearTheVillage));
+            ASSERT_NO_FATAL_FAILURE(TakePictures(*scene, device, vulkan, views, [&]()
+                                                 { ClearTheVillagePlot(*scene); }));
             // After the pictures: the clock turns the light only when a frame is drawn; before that the scene's authored one stands here.
             for (const auto entity : scene->GetAllEntitiesWith<DirectionalLightComponent>())
             {
@@ -826,6 +820,276 @@ namespace Kestrel::Tests
                         entity->GetComponent<UIPanelComponent>().m_BackgroundColor.a = 0.0f;
                     }
                 } }));
+        }
+
+        // =============================================================================================================
+        // The pairs of #2215: every subject of Tools/ArtPipeline/pairs.json alone on the village plot, at the hours and
+        // under the skies the list names, with the camera, the ground and the sun it really had in a file beside the
+        // pictures. pairs.py starts this, renders the same in Blender from that file and measures the difference
+        // (docs/guides/kestrel-blender-pairs.md).
+        //
+        // OLO_KESTREL_PAIRS=vulkan or gl. OLO_KESTREL_PAIRS_ONLY=<part of a name>,... takes a selection; the others stay in
+        // the file. OLO_KESTREL_PAIRS_PATH=Forward, ForwardPlus or Deferred and OLO_KESTREL_PAIRS_PRESET=High or Ultra
+        // replace the scene's path and the project's preset, and stand in the pictures' names.
+        // =============================================================================================================
+        struct PairPicture
+        {
+            std::string Name;
+            glm::vec3 Eye{};    // in the subject's space, the ground under the eye included
+            glm::vec3 Target{}; // in the subject's space
+            f32 Fov = 45.0f;    // vertical, degrees
+        };
+
+        glm::vec3 ReadVector(const nlohmann::json& node)
+        {
+            return { node.at(0).get<f32>(), node.at(1).get<f32>(), node.at(2).get<f32>() };
+        }
+
+        nlohmann::json WriteVector(glm::vec3 v)
+        {
+            return { v.x, v.y, v.z };
+        }
+
+        TEST(KestrelPairs, InTheStartValley)
+        {
+            const auto mode = Env::Get("OLO_KESTREL_PAIRS");
+            if (!mode || mode->empty())
+                GTEST_SKIP() << "Set OLO_KESTREL_PAIRS=vulkan or gl to take the game's half of the Blender pairs";
+            ASSERT_TRUE(*mode == "vulkan" || *mode == "gl") << *mode;
+            const bool vulkan = *mode == "vulkan";
+            std::vector<std::string> only;
+            {
+                std::istringstream list(Env::Get("OLO_KESTREL_PAIRS_ONLY").value_or(""));
+                for (std::string part; std::getline(list, part, ',');)
+                    if (!part.empty())
+                        only.push_back(part);
+            }
+            const auto wanted = [&](const std::string& name)
+            {
+                return only.empty() || std::ranges::any_of(only, [&](const std::string& part)
+                                                           { return name.find(part) != std::string::npos; });
+            };
+
+            std::ifstream listFile(ProjectDirectory() / "Tools/ArtPipeline/pairs.json");
+            ASSERT_TRUE(listFile) << "pairs.json is missing";
+            const nlohmann::json list = nlohmann::json::parse(listFile);
+            const f32 gameDistance = list.at("GameDistance").get<f32>();
+
+            VisualCaptureDevice device;
+            ASSERT_NO_FATAL_FAILURE(device.Start(vulkan, "KESTREL pairs in the start valley"));
+            auto scene = Scene::Create();
+            ASSERT_NO_FATAL_FAILURE(OpenStartValley(*scene, 30'000'000));
+
+            const auto groundAt = [&](f32 x, f32 z)
+            {
+                const auto ground = C::GroundHeight(*scene, { x, z });
+                EXPECT_TRUE(ground) << x << ", " << z;
+                return ground.value_or(0.0f);
+            };
+            const f32 placeX = list.at("Place").at(0).get<f32>(), placeZ = list.at("Place").at(1).get<f32>();
+            const glm::vec3 place(placeX, groundAt(placeX, placeZ), placeZ);
+
+            // The subjects this tree has, with the pictures asked for. A model that is missing is said, not skipped quietly.
+            struct Subject
+            {
+                std::string Name;
+                std::string Model;
+                Ref<MeshSource> Source; // kept, so that each light does not load it again
+                std::vector<PairPicture> Pictures;
+            };
+            const auto lightName = [](const nlohmann::json& light)
+            { return std::format("{:02}_{}", light.at(0).get<int>(), light.at(1).get<std::string>()); };
+            std::vector<Subject> subjects;
+            for (const auto& node : list.at("Subjects"))
+            {
+                Subject subject{ node.at("Name"), node.at("Model"), nullptr, {} };
+                for (const char* camera : { "Door", "Street" })
+                {
+                    const auto& view = node.at(camera);
+                    PairPicture picture{ subject.Name + "_" + camera, ReadVector(view.at("Eye")), ReadVector(view.at("Target")), view.at("Fov") };
+                    if (picture.Eye.y < 5.0f) // a person's eyes, above the ground where they stand
+                        picture.Eye.y += groundAt(place.x + picture.Eye.x, place.z + picture.Eye.z) - place.y;
+                    subject.Pictures.push_back(picture);
+                }
+                subject.Pictures.push_back({ subject.Name + "_Game", gameDistance * glm::vec3(0.0f, std::sin(kStrategyPitch), std::cos(kStrategyPitch)), glm::vec3(0.0f), 45.0f });
+                std::erase_if(subject.Pictures, [&](const PairPicture& picture)
+                              { return std::ranges::none_of(list.at("Lights"), [&](const auto& light)
+                                                            { return wanted(picture.Name + "_" + lightName(light)); }); });
+                if (subject.Pictures.empty())
+                    continue;
+                if (!std::filesystem::exists(ProjectDirectory() / ("Assets/Models/" + subject.Model + ".gltf")))
+                {
+                    std::cout << "[Pairs] NOT IN THIS TREE: " << subject.Name << " (Assets/Models/" << subject.Model << ".gltf)\n";
+                    continue;
+                }
+                subjects.push_back(std::move(subject));
+            }
+            ASSERT_FALSE(subjects.empty()) << "nothing to take";
+
+            // The scene's own render settings, then the project's preset, both replaceable for the matrix.
+            scene->SetGridVisible(false);
+            scene->SetWorldAxisHelperVisible(false);
+            scene->SetLightGizmosVisible(false);
+            scene->SetIs3DModeEnabled(true);
+            scene->OnViewportResize(kCaptureWidth, kCaptureHeight);
+            Renderer3D::OnWindowResize(kCaptureWidth, kCaptureHeight);
+            std::string suffix;
+            if (const auto path = Env::Get("OLO_KESTREL_PAIRS_PATH"); path && !path->empty())
+            {
+                const auto parsed = TryParseRenderingPath(*path);
+                ASSERT_TRUE(parsed) << *path;
+                scene->SetRenderingPath(*parsed);
+                suffix += "_" + *path;
+            }
+            auto tier = Project::GetActive()->GetConfig().QualityTiering;
+            if (const auto preset = Env::Get("OLO_KESTREL_PAIRS_PRESET"); preset && !preset->empty())
+            {
+                tier = GetPresetSettings(QualityPresetFromString(*preset));
+                ASSERT_EQ(std::string(QualityPresetToString(tier.Preset)), *preset);
+                suffix += "_" + *preset;
+            }
+            SceneTransition::ApplySceneRenderSettings(*scene, &tier);
+            suffix += vulkan ? "_Vulkan" : "_OpenGL";
+
+            const auto directory = ProjectDirectory().parent_path() / "assets/tests/visual/pairs";
+            std::filesystem::create_directories(directory);
+            const auto sidecar = directory / ("pairs" + suffix + ".json");
+            nlohmann::json record = nlohmann::json::object();
+            if (std::ifstream before(sidecar); before && !only.empty())
+                record = nlohmann::json::parse(before);
+            record["Backend"] = vulkan ? "Vulkan" : "OpenGL";
+            record["Path"] = ToToken(Renderer3D::GetRendererSettings().Path);
+            record["Preset"] = QualityPresetToString(tier.Preset);
+            // The ground round the subject, relative to its foot: every metre near by, every ten metres further out.
+            const auto grid = [&](f32 half, f32 step)
+            {
+                nlohmann::json rows = nlohmann::json::array();
+                const int count = static_cast<int>(std::lround(2.0f * half / step)) + 1;
+                for (int j = 0; j < count; ++j)
+                {
+                    nlohmann::json line = nlohmann::json::array();
+                    for (int i = 0; i < count; ++i)
+                    {
+                        const f32 x = -half + static_cast<f32>(i) * step, z = -half + static_cast<f32>(j) * step;
+                        line.push_back(std::round((groundAt(place.x + x, place.z + z) - place.y) * 1000.0f) / 1000.0f);
+                    }
+                    rows.push_back(std::move(line));
+                }
+                return nlohmann::json{ { "Half", half }, { "Step", step }, { "Rows", std::move(rows) } };
+            };
+            record["Ground"] = { grid(40.0f, 1.0f), grid(300.0f, 10.0f) };
+
+            const auto takeAll = [&](const std::string& light, const std::string& date, f32 cloud)
+            {
+                Entity camera = scene->GetPrimaryCameraEntity();
+                ASSERT_TRUE(camera);
+                auto& lens = camera.GetComponent<CameraComponent>().Camera;
+                for (Subject& subject : subjects)
+                {
+                    const std::string file = "Assets/Models/" + subject.Model + ".gltf";
+                    std::vector<OloEngine::UUID> before;
+                    for (const auto entity : scene->GetAllEntitiesWith<IDComponent>())
+                        before.push_back(Entity{ entity, scene.Raw() }.GetUUID());
+                    std::ranges::sort(before, {}, [](OloEngine::UUID id)
+                                      { return static_cast<u64>(id); });
+                    ASSERT_NO_FATAL_FAILURE(PlaceModel(*scene, *device.Assets, file, place, 0.0f));
+                    subject.Source = AssetManager::GetAsset<MeshSource>(device.Assets->GetAssetHandleFromFilePath(file));
+                    for (const PairPicture& picture : subject.Pictures)
+                    {
+                        const std::string name = picture.Name + "_" + light;
+                        if (!wanted(name))
+                            continue;
+                        const glm::vec3 eye = place + picture.Eye, target = place + picture.Target;
+                        lens.SetPerspectiveVerticalFOV(glm::radians(picture.Fov));
+                        // The exposure follows the picture over seconds: twenty long steps first, so that it has arrived.
+                        for (int i = 0; i < kWarmupFrames; ++i)
+                        {
+                            ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
+                                                                 {
+                                auto& transform = camera.GetComponent<TransformComponent>();
+                                transform.Translation = scene->AbsoluteToRebased(eye);
+                                transform.SetRotation(glm::quatLookAt(glm::normalize(target - eye), glm::vec3(0, 1, 0)));
+                                ClearTheVillagePlot(*scene);
+                                scene->OnUpdateRuntime(Timestep{ i < 20 ? 0.2f : 1.0f / 60.0f }); }));
+                        }
+                        const std::string png = name + suffix + ".png";
+                        const auto pixels = CaptureUIComposite(directory / png);
+                        ASSERT_FALSE(pixels.empty()) << png;
+                        const f64 luminance = MeanLuminance(pixels, 0, 0, kCaptureWidth, kCaptureHeight);
+                        EXPECT_GT(luminance, 10.0) << png << " is black";
+                        EXPECT_LT(luminance, 250.0) << png << " is blown out";
+
+                        // The clock turns the light only when a frame is drawn, so it is read here.
+                        nlohmann::json entry{ { "File", png }, { "Subject", subject.Name }, { "Model", subject.Model }, { "Eye", WriteVector(picture.Eye) }, { "Target", WriteVector(picture.Target) }, { "Fov", picture.Fov }, { "Light", light }, { "Date", date }, { "Cloud", cloud } };
+                        for (const auto entity : scene->GetAllEntitiesWith<DirectionalLightComponent>())
+                        {
+                            const auto& sun = Entity{ entity, scene.Raw() }.GetComponent<DirectionalLightComponent>();
+                            entry["Sun"] = { { "Towards", WriteVector(-sun.m_Direction) }, { "Intensity", sun.m_Intensity }, { "Color", WriteVector(sun.m_Color) } };
+                            break;
+                        }
+                        record["Pictures"][name] = std::move(entry);
+                        std::cout << "[Pairs] " << png << " mean " << luminance << '\n';
+                        // After every picture: a run that is stopped leaves what it has.
+                        std::ofstream(sidecar) << record.dump(1) << '\n';
+                    }
+                    std::vector<Entity> placed;
+                    for (const auto entity : scene->GetAllEntitiesWith<IDComponent>())
+                    {
+                        Entity candidate{ entity, scene.Raw() };
+                        if (!std::ranges::binary_search(before, static_cast<u64>(candidate.GetUUID()), {}, [](OloEngine::UUID id)
+                                                        { return static_cast<u64>(id); }))
+                            placed.push_back(candidate);
+                    }
+                    for (Entity entity : placed)
+                        scene->DestroyEntity(entity);
+                }
+            };
+
+            // One pass forward through the calendar, in the campaign's own weather: each light on the first day that has it.
+            std::vector<nlohmann::json> open;
+            for (const auto& light : list.at("Lights"))
+            {
+                if (std::ranges::any_of(subjects, [&](const Subject& subject)
+                                        { return std::ranges::any_of(subject.Pictures, [&](const PairPicture& picture)
+                                                                     { return wanted(picture.Name + "_" + lightName(light)); }); }))
+                    open.push_back(light);
+            }
+            std::ranges::sort(open, {}, [](const nlohmann::json& light)
+                              { return light.at(0).get<int>(); });
+            for (u64 day = kFirstDay; day < kFirstDay + 40 && !open.empty(); ++day)
+            {
+                for (sizet i = 0; i < open.size();)
+                {
+                    const int hour = open[i].at(0).get<int>();
+                    const u64 now = day * kDay + static_cast<u64>(hour) * 3600;
+                    if (Clock::Now(*scene) < now)
+                        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, now, 0));
+                    const auto sky = Weather::Sample(*scene, place);
+                    ASSERT_TRUE(sky);
+                    const bool dry = Climate::Kind(*sky) == Climate::Precipitation::None;
+                    const bool clear = open[i].at(1) == "clear";
+                    ASSERT_TRUE(clear || open[i].at(1) == "overcast") << open[i].dump();
+                    if (Clock::Now(*scene) != now || !dry || (clear ? sky->CloudFraction >= 0.2f : sky->CloudFraction <= 0.9f))
+                    {
+                        ++i;
+                        continue;
+                    }
+                    scene->SetRenderingEnabled(true);
+                    // The shown sun follows a time jump at a capped pace, and the weather blends in.
+                    for (int step = 0; step < 12; ++step)
+                    {
+                        ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
+                                                             { scene->OnUpdateRuntime(Timestep{ 1.0f }); }));
+                    }
+                    ASSERT_FALSE(Clock::Ensure(*scene).Rate.SolarHandoff);
+                    const auto date = Calendar::DateOf(Clock::Now(*scene), Clock::ConfigOf(Clock::Ensure(*scene)));
+                    ASSERT_NO_FATAL_FAILURE(takeAll(lightName(open[i]), std::format("{}-{:02}-{:02}", date.Year, date.Month, date.Day), sky->CloudFraction));
+                    scene->SetRenderingEnabled(false);
+                    open.erase(open.begin() + static_cast<std::ptrdiff_t>(i));
+                }
+            }
+            for (const auto& light : open)
+                ADD_FAILURE() << "no such sky in 40 days: " << light.dump();
         }
     } // namespace
 } // namespace Kestrel::Tests

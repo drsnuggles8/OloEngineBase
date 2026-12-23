@@ -4269,8 +4269,20 @@ namespace OloEngine
                 if (ImGui::IsItemHovered())
                     ImGui::SetTooltip("Receiver offset along the shading normal, in world METRES. Does not\n"
                                       "scale with the cascade.");
+                ImGui::DragFloat("Normal Bias in Texels##DirLight", &component.m_ShadowNormalBiasTexels, 0.05f, 0.0f, 8.0f, "%.2f texels");
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("The same offset in TEXELS of the cascade doing the lookup, times the sine\n"
+                                      "of the angle to the light. About 2 clears flat ground under any sun, so\n"
+                                      "Depth Bias can stay near 1 and small things keep their shadow (#2215).");
                 ImGui::DragFloat("Max Shadow Distance##DirLight", &component.m_MaxShadowDistance, 1.0f, 10.0f, 1000.0f);
+                ImGui::DragFloat("First Cascade##DirLight", &component.m_FirstCascadeDistance, 0.5f, 0.0f, 1000.0f, "%.1f m");
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("How far the finest cascade reaches for a viewer on the ground. It grows\n"
+                                      "with the camera's height above the terrain, and the other cascades follow\n"
+                                      "by one factor up to Max Shadow Distance. 0: splits by the lambda below.");
+                ImGui::BeginDisabled(component.m_FirstCascadeDistance > 0.0f);
                 ImGui::DragFloat("Cascade Split Lambda##DirLight", &component.m_CascadeSplitLambda, 0.01f, 0.0f, 1.0f, "%.2f");
+                ImGui::EndDisabled();
                 ImGui::Checkbox("Cascade Debug Visualization##DirLight", &component.m_CascadeDebugVisualization);
                 ImGui::Unindent();
             } });
@@ -6743,9 +6755,26 @@ namespace OloEngine
                         ImGui::SetItemTooltip("Repeats of the layer textures across the whole tile.");
                         ImGui::DragFloat("Blend Sharpness", &layer.HeightBlendSharpness, 0.1f, 0.1f, 32.0f);
                         ImGui::DragFloat("Triplanar Sharpness", &layer.TriplanarSharpness, 0.1f, 1.0f, 32.0f);
+                        ImGui::DragFloat("Ledge Height", &layer.LedgeHeight, 0.1f, 0.0f, 60.0f, "%.1f m", ImGuiSliderFlags_AlwaysClamp);
+                        ImGui::SetItemTooltip("Rock only: metres between horizontal ledges. 0 = none. The tallest layer's height counts for all.");
+                        // These three are baked into the layer arrays, so an edit takes a
+                        // rebuild; on release, because a rebuild decodes every layer's files.
                         ImGui::ColorEdit3("Base Color", &layer.BaseColor.x);
+                        component.m_MaterialNeedsRebuild |= ImGui::IsItemDeactivatedAfterEdit();
+                        ImGui::SetItemTooltip("Multiplies the albedo texture; without one it is the layer's colour.");
+                        const bool hasARM = !layer.ARMPath.IsEmpty();
+                        ImGui::BeginDisabled(hasARM);
+                        const char* const armTooltip = hasARM ? "The ARM texture supplies this value."
+                                                              : "Used while no ARM texture is assigned.";
                         ImGui::DragFloat("Roughness", &layer.Roughness, 0.01f, 0.0f, 1.0f);
+                        component.m_MaterialNeedsRebuild |= ImGui::IsItemDeactivatedAfterEdit();
+                        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled))
+                            ImGui::SetTooltip("%s", armTooltip);
                         ImGui::DragFloat("Metallic", &layer.Metallic, 0.01f, 0.0f, 1.0f);
+                        component.m_MaterialNeedsRebuild |= ImGui::IsItemDeactivatedAfterEdit();
+                        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled))
+                            ImGui::SetTooltip("%s", armTooltip);
+                        ImGui::EndDisabled();
 
                         ImGui::TreePop();
                     }
@@ -6845,6 +6874,8 @@ namespace OloEngine
                         if (ImGui::DragFloatRange2("Slope (deg)", &rule.MinSlopeDeg, &rule.MaxSlopeDeg, 0.5f, 0.0f, 90.0f))
                             component.m_AutoSplatNeedsRebuild = true;
                         if (ImGui::DragFloat("Slope Blend (deg)", &rule.SlopeBlend, 0.2f, 0.0f, 45.0f))
+                            component.m_AutoSplatNeedsRebuild = true;
+                        if (ImGui::DragFloat("Slope Noise (deg)", &rule.SlopeNoiseDeg, 0.1f, 0.0f, 45.0f))
                             component.m_AutoSplatNeedsRebuild = true;
                         if (ImGui::DragFloat("Strength", &rule.Strength, 0.02f, 0.0f, 4.0f))
                             component.m_AutoSplatNeedsRebuild = true;
@@ -7418,6 +7449,11 @@ namespace OloEngine
                             if (ImGui::DragFloat("Clump Scale", &layer.ClumpScale, 0.1f, 0.01f, 500.0f))
                                 component.m_NeedsRebuild = true;
                             ImGui::SetItemTooltip("Roughly one patch across, in world units.");
+                            if (ImGui::DragFloat("Cover Radius", &layer.CoverRadius, 0.5f, 0.0f, 500.0f))
+                                component.m_NeedsRebuild = true;
+                            ImGui::SetItemTooltip(
+                                "Above 0 the layer grows only this many metres around the camera and "
+                                "follows it: for grass far too dense for the whole terrain.");
                             if (ImGui::DragFloat("Clump Falloff", &layer.ClumpFalloff, 0.01f, 0.05f, 16.0f))
                                 component.m_NeedsRebuild = true;
                             ImGui::SetItemTooltip("Above 1 tightens patches; below 1 diffuses their edges.");

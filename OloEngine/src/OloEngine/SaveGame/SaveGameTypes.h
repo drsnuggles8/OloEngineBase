@@ -80,7 +80,10 @@ namespace OloEngine
     // v58 (#1929): authored runtime UI bindings, styles and tooltips.
     // v59: UI shapes, vector icons and segmented bars (#2078).
     // v60 (#2086): CrowdAnimationComponent::m_ShadowCascadeMask.
-    static constexpr u32 kSaveGameFormatVersion = 60;
+    // v61 (#2166): TerrainLayerRule::SlopeNoiseDeg.
+    // v62 (#2166): FoliageLayer::CoverRadius.
+    // v65 (#2215): the directional light's texel normal bias and first cascade (63 and 64 belong to open branches).
+    static constexpr u32 kSaveGameFormatVersion = 65;
     static constexpr u32 kSaveGameHeaderSize = 128;
 
     // Compression flags (stored in Header.Flags)

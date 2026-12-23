@@ -177,13 +177,14 @@ TEST(PCSSShadow, CSMNormalBiasOffsetsTheReceiverInWorldSpace)
     // The body lives in the ...Layer variant since #1533 (a groom reads the
     // opaque copies from the upper layers); the plain name is it at layer 0.
     EXPECT_NE(source.find("return calculateCascadedShadowFactorCSMLayer(shadowMap, rawShadowMap, worldPos, surfaceNormal, "
-                          "viewDepth, lightSpaceMatrices, cascadePlaneDistances, shadowParams, shadowMapResolution, "
+                          "viewDepth, lightSpaceMatrices, cascadePlaneDistances, shadowParams, normalBiasTexels, shadowMapResolution, "
                           "softMode, 0);"),
               std::string::npos)
         << "calculateCascadedShadowFactorCSM is no longer the layered lookup at layer 0";
-    const std::size_t biasAssignment = csm.find("vec3 biasedWorldPos = worldPos + normalize(surfaceNormal) * shadowParams.y;");
-    ASSERT_NE(biasAssignment, std::string::npos)
-        << "CSM stopped consuming ShadowParams.y as a world-space normal offset";
+    // The offset is metres plus texels of the cascade sampled, times the sine
+    // to the light (#2215); CascadeLayoutTest has the numbers.
+    EXPECT_NE(source.find("return worldPos + unitNormal * (metres + normalBiasTexels * texelMetres * sine);"), std::string::npos)
+        << "the CSM receiver is no longer offset along its normal";
     // The cascade matrix is bound to a local (M / nextM) so the bias conversion
     // can read its rows (#1119); what this test pins is the ORDER — the offset
     // receiver is what gets projected, in both the primary and the blended tap.
@@ -193,17 +194,14 @@ TEST(PCSSShadow, CSMNormalBiasOffsetsTheReceiverInWorldSpace)
     // also occurs inside "nextM * vec4(...)", so a primary tap that stopped
     // projecting the offset receiver would still resolve — against the blended
     // tap — and the ordering assertion below would pass anyway.
-    const std::size_t primaryProjection = csm.find("vec4 lightSpacePos = M * vec4(biasedWorldPos, 1.0);");
+    const std::size_t primaryProjection =
+        csm.find("vec4 lightSpacePos = M * vec4(oloCascadeReceiver(worldPos, unitNormal, M, shadowParams.y, normalBiasTexels,");
     const std::size_t nextCascadeProjection =
-        csm.find("vec4 nextLightSpacePos = nextM * vec4(biasedWorldPos, 1.0);");
+        csm.find("vec4 nextLightSpacePos = nextM * vec4(oloCascadeReceiver(worldPos, unitNormal, nextM, shadowParams.y,");
     EXPECT_NE(primaryProjection, std::string::npos)
         << "the primary CSM cascade does not project the biased receiver";
     EXPECT_NE(nextCascadeProjection, std::string::npos)
-        << "the blended next CSM cascade does not project the biased receiver";
-    if (primaryProjection != std::string::npos)
-        EXPECT_LT(biasAssignment, primaryProjection) << "the primary CSM projection precedes receiver bias";
-    if (nextCascadeProjection != std::string::npos)
-        EXPECT_LT(biasAssignment, nextCascadeProjection) << "the next CSM projection precedes receiver bias";
+        << "the blended next CSM cascade does not project the receiver biased with its own matrix";
 }
 
 TEST(PCSSShadow, CSMDepthBiasIsScaledByTheCascadeTexelSize)

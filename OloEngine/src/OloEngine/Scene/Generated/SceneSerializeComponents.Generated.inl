@@ -370,6 +370,8 @@ if (entity.HasComponent<DirectionalLightComponent>())
     out << YAML::Key << "ShadowNormalBias" << YAML::Value << comp.m_ShadowNormalBias;
     out << YAML::Key << "MaxShadowDistance" << YAML::Value << comp.m_MaxShadowDistance;
     out << YAML::Key << "CascadeSplitLambda" << YAML::Value << comp.m_CascadeSplitLambda;
+    out << YAML::Key << "ShadowNormalBiasTexels" << YAML::Value << comp.m_ShadowNormalBiasTexels;
+    out << YAML::Key << "FirstCascadeDistance" << YAML::Value << comp.m_FirstCascadeDistance;
     out << YAML::EndMap; // DirectionalLightComponent
 }
 

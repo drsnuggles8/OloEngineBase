@@ -8,6 +8,7 @@
 #include "OloEngine/Terrain/TerrainData.h"
 #include "OloEngine/Terrain/TerrainGenerator.h"
 #include "OloEngine/Terrain/TerrainLayer.h"
+#include "OloEngine/Terrain/TerrainMaterial.h"
 #include "OloEngine/Terrain/TerrainTile.h"
 #include "OloEngine/Terrain/TerrainStreamer.h"
 #include "TestTempDir.h"
@@ -706,6 +707,78 @@ TEST(TerrainGeneratorTest, LayerWeightsAreNormalized)
     for (const f32 v : w)
         sum += v;
     EXPECT_NEAR(sum, 1.0f, kEps);
+}
+
+TEST(TerrainGeneratorTest, SlopeNoiseFraysAnEdgeAndLeavesTheRestAlone)
+{
+    TArray<TerrainLayerRule> rules;
+    rules.Add({ 0, 0.0f, 1.0f, 0.0f, 0.0f, 35.0f, 1.0f, 1.0f, 8.0f });
+    rules.Add({ 1, 0.0f, 1.0f, 0.0f, 36.0f, 90.0f, 1.0f, 1.0f, 8.0f });
+
+    std::array<f32, MAX_TERRAIN_LAYERS> w{};
+    u32 meadowPastTheEdge = 0;
+    u32 rockBeforeTheEdge = 0;
+    f32 lowest = 0.0f;
+    f32 highest = 0.0f;
+    for (u32 i = 0; i < 4000; ++i)
+    {
+        const f32 noise = TerrainGenerator::SlopeNoise(static_cast<f32>(i % 200) * 7.0f, static_cast<f32>(i / 200) * 31.0f);
+        ASSERT_TRUE(std::isfinite(noise));
+        lowest = std::min(lowest, noise);
+        highest = std::max(highest, noise);
+        TerrainGenerator::EvaluateLayerWeights(0.5f, 38.0f, rules, w, noise);
+        meadowPastTheEdge += w[0] > 0.5f ? 1 : 0;
+        TerrainGenerator::EvaluateLayerWeights(0.5f, 33.0f, rules, w, noise);
+        rockBeforeTheEdge += w[1] > 0.5f ? 1 : 0;
+        // Further from the edge than the noise reaches, nothing changes.
+        TerrainGenerator::EvaluateLayerWeights(0.5f, 20.0f, rules, w, noise);
+        ASSERT_NEAR(w[0], 1.0f, kEps);
+        TerrainGenerator::EvaluateLayerWeights(0.5f, 60.0f, rules, w, noise);
+        ASSERT_NEAR(w[1], 1.0f, kEps);
+    }
+    EXPECT_GE(lowest, -1.05f);
+    EXPECT_LE(highest, 1.05f);
+    EXPECT_GT(meadowPastTheEdge, 200u);
+    EXPECT_GT(rockBeforeTheEdge, 200u);
+}
+
+// The extent is (width, depth, height). Reading the height as the depth stretched every
+// patch of a wide, low terrain several times over in one direction.
+TEST(TerrainGeneratorTest, SlopeNoisePatchesAreAsLongAsTheyAreWide)
+{
+    constexpr u32 kSamples = 129;
+    TArray<f32> heights;
+    heights.Init(0.5f, static_cast<i32>(kSamples * kSamples));
+    const auto field = TerrainData::FromCPUHeights(kSamples, std::move(heights));
+    ASSERT_TRUE(field);
+
+    // Flat ground, so what the second rule claims is the noise alone.
+    TArray<TerrainLayerRule> rules;
+    rules.Add({ 0, 0.0f, 1.0f, 0.0f, 0.0f, 10.0f, 1.0f, 1.0f, 60.0f });
+    rules.Add({ 1, 0.0f, 1.0f, 0.0f, 11.0f, 90.0f, 1.0f, 1.0f, 60.0f });
+
+    constexpr u32 kSplat = 512;
+    TerrainMaterial material;
+    TerrainGenerator::GenerateSplatmap(material, *field, rules, kSplat, 2000.0f, 2000.0f, 100.0f);
+
+    const TArray<u8>& splat = material.GetSplatmapData(0);
+    ASSERT_EQ(splat.Num(), static_cast<i32>(kSplat * kSplat * 4));
+    const auto claimed = [&](u32 x, u32 z)
+    { return splat[static_cast<i32>((z * kSplat + x) * 4 + 1)] > 127; };
+    u32 edgesAlongX = 0;
+    u32 edgesAlongZ = 0;
+    for (u32 z = 0; z + 1 < kSplat; ++z)
+    {
+        for (u32 x = 0; x + 1 < kSplat; ++x)
+        {
+            edgesAlongX += claimed(x, z) != claimed(x + 1, z) ? 1 : 0;
+            edgesAlongZ += claimed(x, z) != claimed(x, z + 1) ? 1 : 0;
+        }
+    }
+    ASSERT_GT(edgesAlongX, 1000u);
+    const f64 ratio = static_cast<f64>(edgesAlongZ) / static_cast<f64>(edgesAlongX);
+    EXPECT_GT(ratio, 0.8);
+    EXPECT_LT(ratio, 1.25);
 }
 
 TEST(TerrainGeneratorTest, NoMatchingRuleFallsBackToLayerZero)

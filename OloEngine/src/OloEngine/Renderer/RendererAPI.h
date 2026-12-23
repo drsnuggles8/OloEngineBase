@@ -820,9 +820,11 @@ namespace OloEngine
         // width are explicit rather than hard-coded to triangles / u32.
         virtual void DrawBoundIndexed(RHI::PrimitiveTopology topology, u32 indexCount,
                                       RHI::IndexType indexType, u32 baseIndex) = 0;
+        // `firstInstance` offsets the per-instance vertex streams on GL and gl_InstanceIndex on
+        // Vulkan. GL's own instance index does NOT include it.
         virtual void DrawBoundIndexedInstanced(RHI::PrimitiveTopology topology, u32 indexCount,
                                                RHI::IndexType indexType, u32 baseIndex,
-                                               u32 instanceCount) = 0;
+                                               u32 instanceCount, u32 firstInstance = 0) = 0;
         virtual void DrawBoundArrays(RHI::PrimitiveTopology topology, u32 firstVertex, u32 vertexCount) = 0;
         // Split out rather than folded into a patch-draw variant: the
         // tessellation call sites set the count once and then draw many times.

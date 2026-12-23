@@ -1409,6 +1409,7 @@ set(SOURCES
 		"OloEngine/Renderer/Shadow/ShadowTechnique.h"
 		"OloEngine/Renderer/Shadow/ShadowMap.h"
 		"OloEngine/Renderer/Shadow/ShadowMap.cpp"
+		"OloEngine/Renderer/Shadow/CascadeLayout.h"
 		"OloEngine/Renderer/Shadow/CascadeShadowCache.h"
 		"OloEngine/Renderer/Shadow/CascadeShadowCache.cpp"
 		"OloEngine/Renderer/Shadow/VirtualShadowMap.h"
@@ -1546,6 +1547,10 @@ set(SOURCES
 		"OloEngine/Snow/Snowpack.cpp"
 		"OloEngine/Snow/SnowGrid.h"
 		"OloEngine/Snow/SnowGrid.cpp"
+		"OloEngine/Snow/SnowRelief.h"
+		"OloEngine/Snow/SnowRelief.cpp"
+		"OloEngine/Snow/SnowSurfaceMap.h"
+		"OloEngine/Snow/SnowSurfaceMap.cpp"
 		"OloEngine/Snow/SnowEjectaSystem.h"
 		"OloEngine/Snow/SnowEjectaSystem.cpp"
 

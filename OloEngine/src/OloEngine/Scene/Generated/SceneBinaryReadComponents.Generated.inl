@@ -438,6 +438,10 @@ case 2327397916u: // DirectionalLightComponent
     comp.m_ShadowNormalBias = std::clamp(comp.m_ShadowNormalBias, static_cast<f32>(0.0f), static_cast<f32>(1.0f));
     if (!SceneBinIO::Read(reader, comp.m_MaxShadowDistance)) return false;
     if (!SceneBinIO::Read(reader, comp.m_CascadeSplitLambda)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_ShadowNormalBiasTexels)) return false;
+    comp.m_ShadowNormalBiasTexels = std::clamp(comp.m_ShadowNormalBiasTexels, static_cast<f32>(0.0f), static_cast<f32>(8.0f));
+    if (!SceneBinIO::Read(reader, comp.m_FirstCascadeDistance)) return false;
+    comp.m_FirstCascadeDistance = std::clamp(comp.m_FirstCascadeDistance, static_cast<f32>(0.0f), static_cast<f32>(1000.0f));
     break;
 }
 case 858810945u: // DiscoverableComponent

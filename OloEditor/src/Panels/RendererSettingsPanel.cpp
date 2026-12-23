@@ -647,6 +647,12 @@ namespace OloEngine
     void RendererSettingsPanel::DrawGroomControls(QualityTieringSettings& qt, bool& changed)
     {
         ImGui::Spacing();
+        ImGui::TextDisabled("Snow");
+        // 0 colour and cover, 1 one scale of relief, 2 everything (#2165).
+        if (ImGui::SliderInt("Snow detail##qt", &qt.SnowDetail, 0, 2, "%d", ImGuiSliderFlags_AlwaysClamp))
+            changed = true;
+
+        ImGui::Spacing();
         ImGui::TextDisabled("Grooms");
         // The same range the console variable and the project file accept (#1616).
         if (ImGui::SliderFloat("Groom detail bias##qt", &qt.GroomDetailBias, kGroomDetailBiasMin, kGroomDetailBiasMax,

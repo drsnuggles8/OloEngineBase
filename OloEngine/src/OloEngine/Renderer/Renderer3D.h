@@ -49,6 +49,7 @@
 #include "OloEngine/Wind/WindSystem.h"
 #include "OloEngine/Snow/SnowAccumulationSystem.h"
 #include "OloEngine/Snow/SnowEjectaSystem.h"
+#include "OloEngine/Snow/SnowSurfaceMap.h"
 #include "OloEngine/Renderer/Water/WaterDisturbanceSystem.h"
 #include "OloEngine/Renderer/Water/WaterFoam.h"
 #include "OloEngine/Renderer/Water/WaterWakeSystem.h"
@@ -1853,7 +1854,8 @@ namespace OloEngine
         static void AddTerrainShadowCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 patchVertexCount,
                                            const glm::mat4& transform, RHI::ResourceHandle heightmapTextureID,
                                            const ShaderBindingLayout::TerrainUBO& terrainUBO,
-                                           const ShadowCasterFootprint& footprint = {});
+                                           const ShadowCasterFootprint& footprint = {},
+                                           RHI::ResourceHandle splatmapTextureID = {}, RHI::ResourceHandle splatmap1TextureID = {});
         // Terrain casters the last rendered frame's shadow pass was handed
         // (ShadowRenderPass::GetTerrainCasterCountLastFrame); 0 with no pass.
         [[nodiscard]] static u32 GetTerrainShadowCasterCountLastFrame();
@@ -2306,7 +2308,9 @@ namespace OloEngine
             // The far card's normal lane (#1533, FoliageLod::CardNormalLane): 0 for
             // a legacy card, whose +Y normal and instance yaw are untouched;
             // otherwise the card is the layer mesh's bake, faced to the eye.
-            f32 cardNormalLane = 0.0f, RHI::ResourceHandle plantParent = {}, RHI::ResourceHandle plantTable = {});
+            f32 cardNormalLane = 0.0f, RHI::ResourceHandle plantParent = {}, RHI::ResourceHandle plantTable = {},
+            // First plant row of a direct draw; an indirect draw reads its own.
+            u32 firstInstance = 0);
 
         // Water rendering parameters (grouped to avoid 25+ parameter function)
         struct WaterDrawParams
@@ -2432,6 +2436,24 @@ namespace OloEngine
         [[nodiscard]] static const CloudscapeRenderState& GetCloudscapeState()
         {
             return s_Data.Scene.Cloudscape;
+        }
+
+        // The snow map of the scene being drawn (issue #2165), or null. Written
+        // every frame by Scene::ProcessScene3DSharedLogic. It has an effect only
+        // while GetSnowSettings().Surface.Enabled.
+        static void SetSnowSurface(Ref<SnowSurfaceMap> surface)
+        {
+            s_Data.Scene.SnowSurface = std::move(surface);
+        }
+        [[nodiscard]] static const Ref<SnowSurfaceMap>& GetSnowSurface()
+        {
+            return s_Data.Scene.SnowSurface;
+        }
+        // The Snow UBO this frame's shading reads. The foliage dispatch copies
+        // the map frame from it, so trees and ground cannot disagree.
+        [[nodiscard]] static const SnowUBOData& GetSnowGPUData()
+        {
+            return s_Data.SceneEffectsGPU.SnowData;
         }
 
         // Shader library access for PBR material shader selection
@@ -3143,6 +3165,7 @@ namespace OloEngine
             // the open scene's edit buffer: the panels write it and a save
             // captures it back (SceneRenderSettings::CaptureRenderer).
             SnowSettings Snow;
+            Ref<SnowSurfaceMap> SnowSurface;
             // Skin scattering (issue #1241). A sibling of Snow rather than a
             // member of it: the two share a UBO BINDING and nothing else — snow
             // blurs the combined scene colour through its own alpha mask, skin

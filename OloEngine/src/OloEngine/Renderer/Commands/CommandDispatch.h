@@ -286,6 +286,13 @@ namespace OloEngine
         // Snow accumulation depth texture — set per-frame
         static void SetSnowDepthTexture(RHI::ResourceHandle texture);
 
+        // The published snow map (issue #2165), set per frame and bound for
+        // terrain draws at TEX_HEIGHT / TEX_AMBIENT / TEX_EMISSIVE and for
+        // foliage draws at TEX_HEIGHT. Neither goes through the material system,
+        // so no material texture occupies those slots under them. Null handles
+        // bind nothing; the Snow UBO's flags keep the shaders off the slots.
+        static void SetSnowSurfaceTextures(RHI::ResourceHandle state, RHI::ResourceHandle runs, RHI::ResourceHandle relief);
+
         // Cloud shadow transmittance map (R8, issue #633) — set per-frame
         // from CloudShadowMap by RenderPipeline::UploadExecutionState; bound
         // at TEX_CLOUD_SHADOW (62) during PBR mesh dispatch (0 = none; bound

@@ -1,0 +1,4 @@
+newmtl Flowers
+Kd 1 1 1
+Ns 10
+map_Kd Flowers.png

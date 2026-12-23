@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <optional>
 #include <string_view>
 #include <unordered_set>
 
@@ -173,6 +174,7 @@
 #include "OloEngine/Terrain/Foliage/FoliageInteraction.h"
 #include "OloEngine/Snow/SnowAccumulationSystem.h"
 #include "OloEngine/Snow/SnowEjectaSystem.h"
+#include "OloEngine/Snow/SnowSurfaceMap.h"
 #include "OloEngine/Precipitation/PrecipitationSystem.h"
 #include "OloEngine/Navigation/NavigationSystem.h"
 #include "OloEngine/AI/AIComponents.h"
@@ -2259,6 +2261,11 @@ namespace OloEngine
             agent.m_HasTarget = true;
             agent.m_HasPath = false;
         }
+    }
+
+    void Scene::SetSnowSurface(Ref<SnowSurfaceMap> surface)
+    {
+        m_SnowSurface = std::move(surface);
     }
 
     void Scene::OnRuntimeStop()
@@ -14594,6 +14601,8 @@ namespace OloEngine
                         settings.NormalBias = dirLight.m_ShadowNormalBias;
                         settings.MaxShadowDistance = dirLight.m_MaxShadowDistance;
                         settings.CascadeSplitLambda = dirLight.m_CascadeSplitLambda;
+                        settings.NormalBiasTexels = dirLight.m_ShadowNormalBiasTexels;
+                        settings.FirstCascadeDistance = dirLight.m_FirstCascadeDistance;
                         shadowMap.SetSettings(settings);
                         shadowMap.SetCascadeDebugEnabled(dirLight.m_CascadeDebugVisualization);
                     }
@@ -14837,12 +14846,23 @@ namespace OloEngine
                 // wrong frustum) is exactly what this tool has to be able to
                 // show. The visible consequence while frozen -- shadows only
                 // inside the frozen frustum -- is the honest picture.
+                //
+                // An authored first cascade grows with that camera's height over
+                // the terrain (#2215); where no terrain answers, the size stays.
+                std::optional<f32> heightAboveGround;
+                if (shadowMap.GetSettings().FirstCascadeDistance > 0.0f)
+                {
+                    const glm::vec3 eye = glm::inverse(Renderer3D::GetCullViewMatrix())[3];
+                    if (const auto ground = SampleTerrainGroundHeight(*this, eye.x, eye.z))
+                        heightAboveGround = eye.y - *ground;
+                }
                 shadowMap.ComputeCSMCascades(
                     directionalLightDir,
                     Renderer3D::GetCullViewMatrix(),
                     Renderer3D::GetCullProjectionMatrix(),
                     Renderer3D::GetCullNearClip(),
-                    Renderer3D::GetCullFarClip());
+                    Renderer3D::GetCullFarClip(),
+                    heightAboveGround);
             }
 
             // ---------------------------------------------------------------
@@ -15206,6 +15226,9 @@ namespace OloEngine
 
                 Renderer3D::SetCloudscapeState(cloudState);
             }
+
+            // Every frame, so a scene without one never draws another's snow.
+            Renderer3D::SetSnowSurface(m_SnowSurface);
 
             // Hand the point/spot/sphere lights gathered above to Forward+ for
             // tile-based culling (no second scene iteration).
@@ -16002,6 +16025,10 @@ namespace OloEngine
                         }
 
                         foliage.m_Renderer->AdvanceRebuild();
+                        foliage.m_Renderer->UpdateGroundCover(foliage.m_Layers, *terrain.m_TerrainData, terrain.m_Material.get(),
+                                                              terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale,
+                                                              Renderer3D::GetSnowSettings().Surface.Enabled ? m_SnowSurface.get() : nullptr,
+                                                              cameraPosition);
 
                         if (foliage.m_Renderer->UpdateStreamingResidency(foliage.m_Layers, cameraPosition))
                         {
@@ -16276,7 +16303,7 @@ namespace OloEngine
                             // position (matches tileModel used for the draw). For the
                             // single-tile path (WorldOrigin = 0) tileModel == the entity
                             // transform, so this is identical to the pre-#613 frustum.
-                            const TerrainLocalCullInputs tileCull =
+                            TerrainLocalCullInputs tileCull =
                                 MakeTerrainLocalCullInputs(tileModel, cullCameraPosition, cullViewProjection);
 
                             RHI::ResourceHandle heightmapID{};
@@ -16324,8 +16351,18 @@ namespace OloEngine
                                 triplanarSharpness);
                             terrainUBOData.HeightmapResolution = static_cast<i32>(res);
 
+                            u32 ledgeMask = 0u;
+                            f32 ledgeHeight = 0.0f;
                             if (effectiveMat)
                             {
+                                for (u32 i = 0; i < std::min(layerCount, 8u); ++i)
+                                {
+                                    if (const f32 height = effectiveMat->GetLayer(i).LedgeHeight; height > 0.0f)
+                                    {
+                                        ledgeMask |= 1u << i;
+                                        ledgeHeight = std::max(ledgeHeight, height);
+                                    }
+                                }
                                 for (u32 i = 0; i < std::min(layerCount, 4u); ++i)
                                 {
                                     terrainUBOData.LayerTilingScales0[i] = effectiveMat->GetLayer(i).TilingScale;
@@ -16347,7 +16384,7 @@ namespace OloEngine
                             // pass creates the virtual texture on), not whether
                             // the cache happens to be ready this frame.
                             const bool shadesThroughVirtualTexture = !horizon && terrain.m_VirtualTextureEnabled && !terrain.m_StreamingEnabled;
-                            terrainUBOData.LayerScale = TerrainSurfaceShading::PackLayerScale(!shadesThroughVirtualTexture);
+                            terrainUBOData.LayerScale = TerrainSurfaceShading::PackLayerScale(!shadesThroughVirtualTexture, TerrainSurfaceShading::PackLedges(ledgeMask, ledgeHeight));
 
                             // The macro map (issue #1721), from the material the
                             // layers come from.
@@ -16397,6 +16434,12 @@ namespace OloEngine
                             // derives each instance's terrain rect and seam
                             // deltas from the list the compute pass built.
                             const auto& gpuQuadtree = chunkMgr.GetGPUQuadtree();
+                            // Rock ledges are cut into a tessellated surface and stand out of the
+                            // bounds the height map gave. A recipe terrain morphs its grid instead.
+                            const bool ledgesInSurface = useTess && ledgeMask != 0u && tileSplatmapID.IsValid() && !fixedRecipeMesh &&
+                                                         !chunkMgr.GetQuadtree().GetConfig().ContinuousLod;
+                            const f32 ledgeReach = ledgesInSurface ? ledgeHeight * TerrainSurfaceShading::kLedgeReach : 0.0f;
+                            tileCull.ViewFrustum.Expand(ledgeReach);
                             // Select on the manager that will draw, once per tile and view.
                             // Streamed tiles own separate quadtrees; the entity-level
                             // manager exists only for single-tile terrain.
@@ -16409,6 +16452,11 @@ namespace OloEngine
                             }
                             const bool gpuDriven = (gpuPatchMesh != nullptr);
                             const auto& tree = chunkMgr.GetQuadtree();
+                            if (ledgesInSurface)
+                            {
+                                const f32 scale = TerrainLodMetric::QuadProjectionScale(tileCull.ViewProjection, viewportHeight);
+                                terrainUBOData.PatchMorph = glm::vec4(tileCull.CameraPos, -targetTrianglePixels / std::max(scale * static_cast<f32>(TerrainLodMetric::kNodeQuads), 1.0f));
+                            }
                             if (tree.GetConfig().ContinuousLod && !tree.GetNodeHeightPyramid().IsEmpty())
                             {
                                 const auto eye = TerrainLodMetric::FootprintEye(tileCull.CameraPos, tree.GetNodeHeightPyramid()[0]);
@@ -16526,7 +16574,16 @@ namespace OloEngine
                                 const auto& snow = Renderer3D::GetSnowAccumulationSettings();
                                 const bool snowDisplaces = snow.Enabled && std::abs(snow.MaxDepth * snow.DisplacementScale) > 0.0f;
                                 ShaderBindingLayout::TerrainUBO shadowUBO = terrainUBOData;
-                                shadowUBO.PatchMorph = glm::vec4(0.0f);
+                                // No eye: a cached shadow must not change as the camera moves.
+                                shadowUBO.PatchMorph = ledgesInSurface ? glm::vec4(0.0f, 0.0f, 0.0f, -1.0e-6f) : glm::vec4(0.0f);
+                                const auto ledgeSplat0 = ledgesInSurface ? tileSplatmapID : RHI::ResourceHandle{};
+                                const auto ledgeSplat1 = ledgesInSurface ? tileSplatmap1ID : RHI::ResourceHandle{};
+                                u64 shadowRevision = terrainData ? terrainData->GetHeightRevision() : 0;
+                                if (ledgesInSurface && effectiveMat)
+                                {
+                                    shadowRevision = shadowRevision * 1099511628211ull + effectiveMat->GetSplatmapRevision();
+                                    shadowRevision = shadowRevision * 1099511628211ull + ((static_cast<u64>(ledgeMask) << 32u) | std::bit_cast<u32>(ledgeHeight));
+                                }
                                 shadowUBO.TessFactors = glm::vec4((useTess && snowDisplaces) ? 4.0f : 1.0f);
                                 shadowUBO.TessFactors2 = glm::vec4(0.0f, useTess ? 0.0f : 1.0f, 0.0f, 1.0f);
                                 if (fixedRecipeMesh)
@@ -16573,8 +16630,8 @@ namespace OloEngine
                                 bool castFromTileMesh = false;
                                 if (useTess && shadowLevels && sourceRange && chunkMgr.GetShadowTileMesh() && shadowLODs.empty())
                                 {
-                                    const BoundingBox tileBounds(glm::vec3(0.0f, minHeight - snowExtent, 0.0f),
-                                                                 glm::vec3(worldSizeX, maxHeight + snowExtent, worldSizeZ));
+                                    const BoundingBox tileBounds(glm::vec3(-ledgeReach, minHeight - snowExtent, -ledgeReach),
+                                                                 glm::vec3(worldSizeX + ledgeReach, maxHeight + snowExtent, worldSizeZ + ledgeReach));
                                     const glm::vec3 nearest = glm::clamp(tileCull.CameraPos, tileBounds.Min, tileBounds.Max);
                                     if (TerrainShadowLod::Select(glm::distance(tileCull.CameraPos, nearest), shadowQuadSize,
                                                                  shadowPixelSizePerMetre, targetTrianglePixels,
@@ -16591,7 +16648,8 @@ namespace OloEngine
                                         Renderer3D::AddTerrainShadowCaster(
                                             handle, chunkMgr.GetShadowTileIndexCount(), 3, tileModel, heightmapID, tileUBO,
                                             { (casterInstanceKey * 1099511628211ull) ^ partKey, tileBounds.Transform(tileModel),
-                                              terrainData ? terrainData->GetHeightRevision() : 0 });
+                                              shadowRevision },
+                                            ledgeSplat0, ledgeSplat1);
                                         castFromTileMesh = true;
                                     }
                                 }
@@ -16607,6 +16665,8 @@ namespace OloEngine
                                     // control vertices. Raw-sample extrema include them.
                                     bounds.Min.y = std::min(bounds.Min.y, minHeight) - snowExtent;
                                     bounds.Max.y = std::max(bounds.Max.y, maxHeight) + snowExtent;
+                                    bounds.Min -= glm::vec3(ledgeReach, 0.0f, ledgeReach);
+                                    bounds.Max += glm::vec3(ledgeReach, 0.0f, ledgeReach);
                                     ShaderBindingLayout::TerrainUBO chunkUBO = shadowUBO;
                                     u32 shadowLevel = 0;
                                     const BoundingBox worldBounds = bounds.Transform(tileModel);
@@ -16638,7 +16698,7 @@ namespace OloEngine
                                     Renderer3D::AddTerrainShadowCaster(chunk->GetShadowVertexArray(shadowLevel)->GetRHIHandle(),
                                                                        chunk->GetShadowIndexCount(shadowLevel), 3,
                                                                        tileModel, heightmapID, chunkUBO,
-                                                                       { casterKey, sourceRange ? worldBounds : NoBounds, terrainData ? terrainData->GetHeightRevision() : 0 });
+                                                                       { casterKey, sourceRange ? worldBounds : NoBounds, shadowRevision }, ledgeSplat0, ledgeSplat1);
                                 }
                             }
                         };
@@ -16808,7 +16868,7 @@ namespace OloEngine
                     foliage.m_Renderer->DispatchMainViewCulling(Renderer3D::GetCullViewProjectionMatrix(),
                                                                 Renderer3D::GetCullViewPosition());
 
-                    auto layerInfos = foliage.m_Renderer->GetActiveLayerDrawInfo();
+                    auto layerInfos = foliage.m_Renderer->GetActiveLayerDrawInfo(&Renderer3D::GetCullViewProjectionMatrix());
                     for (const auto& layer : layerInfos)
                     {
                         Renderer3D::FoliageImpostorParams impostor;
@@ -16866,7 +16926,7 @@ namespace OloEngine
                             // (issue #1237), packed by FoliageRenderer.
                             layer.LodTransition0, layer.LodTransition1,
                             // The far card's normal lane (#1533).
-                            layer.CardNormalLane, layer.PlantParent, layer.PlantTable);
+                            layer.CardNormalLane, layer.PlantParent, layer.PlantTable, layer.FirstInstance);
                     }
                 }
             }

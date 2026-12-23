@@ -64,6 +64,7 @@ namespace OloEngine
     class Material;
     class MaterialOverrideCache;
     class Skeleton;
+    class SnowSurfaceMap;
     class Texture2D;
     class Prefab;
     class JoltScene;
@@ -982,6 +983,16 @@ namespace OloEngine
                 m_LightmapRuntime = Ref<SceneLightmapRuntime>::Create();
             }
             return m_LightmapRuntime;
+        }
+
+        // The snow a game's simulation puts on the ground and in the trees
+        // (issue #2165): presentation, never saved, copied or digested. Null, the
+        // default, leaves snow to the procedural cover. Shown while
+        // GetSnowSettings().Surface.Enabled.
+        void SetSnowSurface(Ref<SnowSurfaceMap> surface);
+        [[nodiscard]] const Ref<SnowSurfaceMap>& GetSnowSurface() const
+        {
+            return m_SnowSurface;
         }
 
         void SetSnowSettings(const SnowSettings& settings)
@@ -1935,6 +1946,7 @@ namespace OloEngine
         PostProcessSettings m_PostProcessSettings;              // Post-processing settings
         RenderingPath m_RenderingPath = RenderingPath::Forward; // Authored rendering path (issue #1601)
         SnowSettings m_SnowSettings;                            // Snow rendering settings
+        Ref<SnowSurfaceMap> m_SnowSurface;                      // Published by the game, runtime only
         FogSettings m_FogSettings;                              // Fog & atmospheric scattering settings
         WindSettings m_WindSettings;                            // Wind simulation settings
         SnowAccumulationSettings m_SnowAccumulationSettings;    // Snow accumulation & deformation
