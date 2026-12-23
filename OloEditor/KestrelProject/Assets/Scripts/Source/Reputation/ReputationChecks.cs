@@ -28,6 +28,8 @@ namespace Kestrel
                     "a driver names how many it touched");
             Require(ReputationText.Line(Cause(ReputationCause.SlowRescue, false, 0.5f, 0.2f), today: false) == "The injured waited for help",
                     "an average wait is not a number of guests");
+            Require(ReputationText.Line(Cause(ReputationCause.LongWaits, false, 0.5f, 0.2f), today: false) == "Long waits at the lifts",
+                    "nor is an average queue");
             Require(ReputationText.Cost(0.42f) == "-0.4" && ReputationText.Cost(0.05f) == "-0.1", "a cost carries its minus sign");
             Require(ReputationText.Cost(0.04f) == "<0.1", "a small cost is not shown as none");
             // The top bar and the panel say the same of every score the module can publish, and it is the

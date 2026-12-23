@@ -39,6 +39,11 @@ namespace Kestrel::Reputation
         u64 SoftRuns = 0;    // slush and wet snow
         u64 TooHardRuns = 0; // harder than the guest wanted, whatever the snow
         u64 CrowdedRuns = 0; // begun on a run past its comfortable number
+        // Lift queues stood in to the end, or turned away from, and the seconds of all of
+        // them past what is no wait worth a word, each up to what is as bad as it gets
+        // (Tuning::kShortWaitSeconds, kWorstWaitSeconds).
+        u64 Waits = 0;
+        u64 LongWaitSeconds = 0;
 
         [[nodiscard]] auto operator==(const Inputs&) const -> bool = default;
     };
@@ -48,6 +53,10 @@ namespace Kestrel::Reputation
 
     // A guest starts down a run.
     void CountRun(Inputs* inputs, Snow::Quality surface, bool tooHard, bool crowded);
+
+    // A guest boards after `seconds` in the queue, or is turned away from it: as bad as a wait gets.
+    void CountWait(Inputs* inputs, u64 seconds);
+    void CountTurnedAway(Inputs* inputs);
 
     // The day that ends at midnight `now` is complete: rates it from the guests' day report,
     // Inputs and the patrol's record. The guests' listener calls it once whoever got home by

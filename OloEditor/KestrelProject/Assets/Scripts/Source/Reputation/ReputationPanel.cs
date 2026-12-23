@@ -198,7 +198,7 @@ namespace Kestrel
             if (m_Presented is { } last && last.Equals(state))
                 return;
             m_Presented = state;
-            SetText(m_Score, m_View.Rated ? ReputationText.Stars(m_View.Stars) + " / 5" : "Not yet");
+            SetText(m_Score, m_View.Rated ? ReputationText.Stars(m_View.Stars) + " / 5 stars" : "Not yet");
             Fill(m_Bar, m_View.Rated ? m_View.Stars : (float?)null);
             SetText(m_Trend, m_View.Rated ? ReputationText.Trend(m_View.Change, m_View.ChangeDays) : "");
             SetText(m_Headline, ReputationText.Headline(m_View.Rated, m_View.GuestsRated, m_View.GuestsNeeded, m_View.GuestsToday));

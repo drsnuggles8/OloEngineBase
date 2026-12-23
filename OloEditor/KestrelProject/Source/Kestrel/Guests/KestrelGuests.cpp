@@ -925,6 +925,7 @@ namespace Kestrel::Guests
                         const u64 arrival = std::max(handoff.ScheduledArrival, handoff.At);
                         const u64 boarded = arrival - std::min(arrival, ride);
                         const u64 wait = boarded - std::min(boarded, joined);
+                        Reputation::CountWait(context.Reported, wait);
                         if (wait > Tuning::kToleratedWaitSeconds)
                         {
                             guest->Day.QueueLift = handoff.Lift;
@@ -935,6 +936,7 @@ namespace Kestrel::Guests
                     case Lifts::HandoffKind::TurnedAway:
                         guest->Where = line ? line->From : 0;
                         ++context.Guests.TurnedAwayToday;
+                        Reputation::CountTurnedAway(context.Reported);
                         guest->Day.QueueLift = handoff.Lift;
                         Complain(context.Guests, *guest, Reason::Queue, static_cast<i32>(Tuning::kTurnedAwayMood));
                         break;

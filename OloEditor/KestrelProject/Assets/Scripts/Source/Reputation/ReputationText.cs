@@ -63,11 +63,11 @@ namespace Kestrel
             return share > 0 && share < 0.01f ? "under 1 %" + of : Steps(Math.Max(0, Math.Min(1, share)), ShareCount, ShareCount / 100).ToString(s_Culture) + " %" + of;
         }
 
-        // An average wait, not a head count: "30 % of guests" would be wrong of it.
+        // An average wait, for help or for a lift, is no head count: "30 % of guests" would be wrong of it.
         public static string Line(CauseReputation cause, bool today)
         {
             string what = Cause(cause.Cause).What;
-            return cause.Cause == ReputationCause.SlowRescue ? what : $"{what}: {Share(today ? cause.TodayShare : cause.Share, cause.OfRuns)}";
+            return cause.Cause is ReputationCause.SlowRescue or ReputationCause.LongWaits ? what : $"{what}: {Share(today ? cause.TodayShare : cause.Share, cause.OfRuns)}";
         }
 
         public static string Cost(float stars) => stars < VisibleStars ? "<0.1" : "-" + Stars(stars);

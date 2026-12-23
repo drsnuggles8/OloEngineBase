@@ -311,6 +311,11 @@ namespace Kestrel::Tests
         using enum Snow::Quality;
         for (const auto surface : { Bare, Powder, Packed, Crud, Ice, Slush, Wet })
             R::CountRun(inputs, surface, surface == Powder, surface == Packed);
+        // Four queues: none, one as short as costs nothing, one half as long as the worst, one turned away.
+        constexpr u64 kShort = R::Tuning::kShortWaitSeconds, kWorst = R::Tuning::kWorstWaitSeconds;
+        for (const u64 seconds : { u64{ 0 }, kShort, (kShort + kWorst) / 2 })
+            R::CountWait(inputs, seconds);
+        R::CountTurnedAway(inputs);
         // The ski patrol's own record of the day: one reached in good time, one by outside help.
         const Patrol::ResponseDay rescues{ .Reached = 2,
                                            .OutsideHelp = 1,
@@ -334,7 +339,7 @@ namespace Kestrel::Tests
             { R::Cause::TooHardRuns, 1 },
             { R::Cause::CrowdedRuns, 1 },
             { R::Cause::NothingToSki, 3 },
-            { R::Cause::LongWaits, 10 + At(Guests::Reason::Queue) },
+            { R::Cause::LongWaits, 75 }, // three eighths of the worst on average, whoever complained
             { R::Cause::Hunger, 10 + At(Guests::Reason::Hunger) },
             { R::Cause::Cold, 10 + At(Guests::Reason::Cold) },
             { R::Cause::Fatigue, 10 + At(Guests::Reason::Fatigue) },
@@ -357,6 +362,20 @@ namespace Kestrel::Tests
         EXPECT_EQ(slow(R::Tuning::kPromptRescueSeconds), 0u);
         EXPECT_EQ(slow(R::Tuning::kSlowRescueSeconds), 200u) << "everybody has heard of it";
         EXPECT_EQ(slow(100'000), 200u) << "and it cannot get worse than that";
+
+        const auto queues = [&](std::initializer_list<u64> waits)
+        {
+            R::Inputs only;
+            for (const u64 seconds : waits)
+                R::CountWait(&only, seconds);
+            return R::CountsOf(&guests, only).Causes[At(R::Cause::LongWaits)];
+        };
+        EXPECT_EQ(queues({}), 0u) << "nobody rode";
+        EXPECT_EQ(queues({ 60, 120, kShort }), 0u);
+        const u64 normal = queues({ 120, 300, 600, 900 });
+        EXPECT_GT(normal, 0u) << "a normal queue costs something";
+        EXPECT_LT(normal, 40u) << "and not much";
+        EXPECT_EQ(queues({ kWorst, 100'000 }), 200u) << "only a really bad one costs everything";
     }
 
     // ── No guest decision reads the stars (G-03) ────────────────────────────
@@ -455,7 +474,7 @@ namespace Kestrel::Tests
         KestrelReputationComponent Sample()
         {
             KestrelReputationComponent reputation;
-            reputation.Today = { .Runs = 100, .BareRuns = 1, .IcyRuns = 2, .CrudRuns = 3, .SoftRuns = 4, .TooHardRuns = 5, .CrowdedRuns = 6 };
+            reputation.Today = { .Runs = 100, .BareRuns = 1, .IcyRuns = 2, .CrudRuns = 3, .SoftRuns = 4, .TooHardRuns = 5, .CrowdedRuns = 6, .Waits = 7, .LongWaitSeconds = 800 };
             reputation.Memory.Guests = 5'000;
             reputation.Memory.Runs = 60'000;
             for (u32 i = 0; i < R::kCauses; ++i)
@@ -514,6 +533,10 @@ namespace Kestrel::Tests
               { r.Today.IcyRuns = 101; } },
             { "more hard runs than runs", [](auto& r)
               { r.Today.TooHardRuns = 101; } },
+            { "queues longer than any", [](auto& r)
+              { r.Today.LongWaitSeconds = r.Today.Waits * R::Tuning::kWorstWaitSeconds + 1; } },
+            { "queues beyond any day", [](auto& r)
+              { r.Today.Waits = R::kMaxDailyCount + 1; } },
             { "runs beyond any day", [](auto& r)
               { r.Today.Runs = R::kMaxDailyCount + 1; } },
             { "evidence beyond any resort", [](auto& r)
@@ -568,9 +591,9 @@ namespace Kestrel::Tests
             EXPECT_EQ(StateDigest::Compute(*m_Scene), before) << name;
         };
         const std::vector<std::pair<const char*, u64 R::Inputs::*>> counts{
-            { "Runs", &R::Inputs::Runs }, { "BareRuns", &R::Inputs::BareRuns }, { "IcyRuns", &R::Inputs::IcyRuns }, { "CrudRuns", &R::Inputs::CrudRuns }, { "SoftRuns", &R::Inputs::SoftRuns }, { "TooHardRuns", &R::Inputs::TooHardRuns }, { "CrowdedRuns", &R::Inputs::CrowdedRuns }
+            { "Runs", &R::Inputs::Runs }, { "BareRuns", &R::Inputs::BareRuns }, { "IcyRuns", &R::Inputs::IcyRuns }, { "CrudRuns", &R::Inputs::CrudRuns }, { "SoftRuns", &R::Inputs::SoftRuns }, { "TooHardRuns", &R::Inputs::TooHardRuns }, { "CrowdedRuns", &R::Inputs::CrowdedRuns }, { "Waits", &R::Inputs::Waits }, { "LongWaitSeconds", &R::Inputs::LongWaitSeconds }
         };
-        static_assert(sizeof(R::Inputs) == 7 * sizeof(u64), "a new count: add it above, to the digest and to the save");
+        static_assert(sizeof(R::Inputs) == 9 * sizeof(u64), "a new count: add it above, to the digest and to the save");
         for (const auto& [name, field] : counts)
             changes(name, [field](auto& r)
                     { ++(r.Today.*field); });
@@ -703,13 +726,13 @@ namespace Kestrel::Tests
         EXPECT_EQ(Text("HUD Rating"), "3.0 / 5");
         Click("Reputation Button");
         ASSERT_TRUE(Shown("Reputation Panel"));
-        EXPECT_EQ(Text("Reputation Score"), "3.0 / 5");
+        EXPECT_EQ(Text("Reputation Score"), "3.0 / 5 stars");
         EXPECT_EQ(Text("Reputation Name 0"), "Snow");
         EXPECT_EQ(Text("Reputation Score 0"), "1.0");
         EXPECT_EQ(Text("Reputation Score 2"), "0.0");
         EXPECT_EQ(Text("Reputation Driver Text 0"), "Icy runs: 100 % of runs");
         EXPECT_EQ(Text("Reputation Driver Cost 0"), "-1.0");
-        EXPECT_EQ(Text("Reputation Driver Text 1"), "Long waits at the lifts: 100 % of guests");
+        EXPECT_EQ(Text("Reputation Driver Text 1"), "Long waits at the lifts");
         EXPECT_FALSE(Shown("Reputation Driver 2")) << "nothing else costs a star";
         EXPECT_NE(Text("Reputation Praise").find("safety"), std::string::npos) << Text("Reputation Praise");
 
@@ -725,7 +748,7 @@ namespace Kestrel::Tests
         Click("Reputation Close");
         EXPECT_FALSE(Shown("Reputation Panel"));
 
-        // Three guests in four waited too long, a score of 850: 4.25 stars read the same in both places.
+        // The average queue took three quarters of the worst, a score of 850: 4.25 stars read the same in both places.
         const auto become = [&](std::initializer_list<std::pair<R::Cause, u64>> causes, u32 rating)
         {
             reputation.Memory = {};
@@ -737,16 +760,16 @@ namespace Kestrel::Tests
         Click("Reputation Button");
         become({ { R::Cause::LongWaits, 750 } }, 850);
         EXPECT_EQ(Text("HUD Rating"), "4.3 / 5");
-        EXPECT_EQ(Text("Reputation Score"), "4.3 / 5");
+        EXPECT_EQ(Text("Reputation Score"), "4.3 / 5 stars");
         // Two causes, each too small for a tenth of a star, take one together: both are named.
         become({ { R::Cause::IcyRuns, 400 }, { R::Cause::LongWaits, 40 } }, 984);
-        EXPECT_EQ(Text("Reputation Score"), "4.9 / 5");
+        EXPECT_EQ(Text("Reputation Score"), "4.9 / 5 stars");
         EXPECT_EQ(Text("Reputation Drivers Caption"), "WHAT COSTS THE MOST STARS");
         ASSERT_TRUE(Shown("Reputation Driver 1"));
         EXPECT_FALSE(Shown("Reputation Driver 2"));
         EXPECT_EQ(Text("Reputation Driver Text 0"), "Icy runs: 4 % of runs");
         EXPECT_EQ(Text("Reputation Driver Cost 0"), "<0.1");
-        EXPECT_EQ(Text("Reputation Driver Text 1"), "Long waits at the lifts: 4 % of guests");
+        EXPECT_EQ(Text("Reputation Driver Text 1"), "Long waits at the lifts");
     }
 #endif
 } // namespace Kestrel::Tests

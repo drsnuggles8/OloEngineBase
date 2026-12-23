@@ -35,6 +35,10 @@ namespace Kestrel::Reputation
         static_assert(kMaxEvidence <= ~0ull / kPerMillion, "a share is worked out without overflow");
         static_assert(kMaxRatedDays > Tuning::kTrendDays);
         static_assert(Tuning::kPromptRescueSeconds < Tuning::kSlowRescueSeconds);
+        static_assert(Tuning::kShortWaitSeconds < Tuning::kWorstWaitSeconds);
+        // What one queue can add to Inputs::LongWaitSeconds.
+        constexpr u64 kMostLongWait = Tuning::kWorstWaitSeconds - Tuning::kShortWaitSeconds;
+        static_assert(kMaxDailyCount * kMostLongWait <= ~0ull / kPerMillion, "the share of the waits is worked out without overflow");
 
         constexpr sizet Index(auto value)
         {
@@ -90,13 +94,15 @@ namespace Kestrel::Reputation
         {
             const Inputs& today = reputation.Today;
             const u64 poorSnow = today.BareRuns + today.IcyRuns + today.CrudRuns + today.SoftRuns;
-            for (const u64 count : { today.Runs, today.BareRuns, today.IcyRuns, today.CrudRuns, today.SoftRuns })
+            for (const u64 count : { today.Runs, today.BareRuns, today.IcyRuns, today.CrudRuns, today.SoftRuns, today.Waits })
             {
                 if (count > kMaxDailyCount)
                     return "a count of today is out of range";
             }
             if (poorSnow > today.Runs || today.TooHardRuns > today.Runs || today.CrowdedRuns > today.Runs)
                 return "today's counts do not fit each other";
+            if (today.LongWaitSeconds > today.Waits * kMostLongWait)
+                return "today's guests waited longer than their queues allow";
             if (reputation.Memory.Guests > kMaxEvidence || reputation.Memory.Runs > kMaxEvidence)
                 return "the evidence is out of range";
             for (u32 i = 0; i < kCauses; ++i)
@@ -139,7 +145,7 @@ namespace Kestrel::Reputation
                 return refuse(std::format("it is format {} and this build reads format {}", version, kSaveVersion));
 
             Inputs& today = reputation.Today;
-            ar << today.Runs << today.BareRuns << today.IcyRuns << today.CrudRuns << today.SoftRuns << today.TooHardRuns << today.CrowdedRuns;
+            ar << today.Runs << today.BareRuns << today.IcyRuns << today.CrudRuns << today.SoftRuns << today.TooHardRuns << today.CrowdedRuns << today.Waits << today.LongWaitSeconds;
             ar << reputation.Memory.Guests << reputation.Memory.Runs;
             for (u64& cause : reputation.Memory.Causes)
                 ar << cause;
@@ -315,6 +321,19 @@ namespace Kestrel::Reputation
         inputs->CrowdedRuns += crowded ? 1 : 0;
     }
 
+    void CountWait(Inputs* inputs, u64 seconds)
+    {
+        if (!inputs)
+            return;
+        ++inputs->Waits;
+        inputs->LongWaitSeconds += std::clamp(seconds, Tuning::kShortWaitSeconds, Tuning::kWorstWaitSeconds) - Tuning::kShortWaitSeconds;
+    }
+
+    void CountTurnedAway(Inputs* inputs)
+    {
+        CountWait(inputs, Tuning::kWorstWaitSeconds);
+    }
+
     void CloseDay(Scene& scene, u64 now)
     {
         Component* reputation = FindWritable(scene);
@@ -437,7 +456,13 @@ namespace Kestrel::Reputation
         at(Cause::TooHardRuns) = inputs.TooHardRuns;
         at(Cause::CrowdedRuns) = inputs.CrowdedRuns;
         at(Cause::NothingToSki) = left(Guests::Departure::NoTerrain);
-        at(Cause::LongWaits) = complaints(Guests::Reason::Queue);
+        // Not Reason::Queue: nearly everybody waits too long once in a day, at a good resort
+        // too. How long the average queue took, as a share of the guests.
+        if (inputs.Waits > 0)
+        {
+            const u64 share = inputs.LongWaitSeconds * kPerMillion / (inputs.Waits * kMostLongWait);
+            at(Cause::LongWaits) = std::min(day.Guests, kMaxDailyCount) * share / kPerMillion;
+        }
         at(Cause::Hunger) = complaints(Guests::Reason::Hunger);
         at(Cause::Cold) = complaints(Guests::Reason::Cold);
         at(Cause::Fatigue) = complaints(Guests::Reason::Fatigue);
@@ -499,7 +524,7 @@ namespace Kestrel::Reputation
         if (!reputation)
             return;
         const Inputs& today = reputation->Today;
-        for (const u64 count : { today.Runs, today.BareRuns, today.IcyRuns, today.CrudRuns, today.SoftRuns, today.TooHardRuns, today.CrowdedRuns })
+        for (const u64 count : { today.Runs, today.BareRuns, today.IcyRuns, today.CrudRuns, today.SoftRuns, today.TooHardRuns, today.CrowdedRuns, today.Waits, today.LongWaitSeconds })
             hasher.WriteU64(count);
         hasher.WriteU64(reputation->Memory.Guests);
         hasher.WriteU64(reputation->Memory.Runs);
