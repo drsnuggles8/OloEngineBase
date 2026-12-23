@@ -117,6 +117,9 @@ At one metre a 1080p picture shows about 1,000 pixels per metre, so that is what
 | **All seventeen** | | | **29 → 204 MiB**, 3.3 % of a 6 GB card |
 
 The ORM map (occlusion, roughness, metal) has half the pixels: nobody can see the difference, and it saves 4 MiB a sheet.
+Occlusion is 1 on the open surface and lower only in joints and hollows. Blender ignores it and the engine does not, so a wrong
+map shows only in the game, as a dull wall; `sky_seen()` in `kestrel_scans.py` measures it for a nearly flat surface, and
+`open_to_the_sky()` sets every strip of a trim sheet to it (painted boards and signs said 0.78 until #2215).
 Compared from the same camera before choosing: 4096-pixel sheets look the same from 0.85 m and a little crisper from 0.45 m, for
 48 MiB a sheet. Detail layers would need a second set of textures in every material shader of the engine, which has none.
 
@@ -145,11 +148,12 @@ LOD 0 triangles, memory of a part's own maps and LOD levels per kind, in
 
 | Kind | Triangles | Reference uses | Own maps | Library maps the reference names | LOD levels | Change from #1930 |
 |---|---:|---:|---:|---:|---:|---|
-| Building | 80,000 | 22,286; snow 30,273 | 24 MiB | 84; snow 96 MiB | 3 (had 5; not measured since) | triangles 40,000 → 80,000 for the closest level only (owner, 2026-12-22: more finish up close). With snow: Gasthof 79,995, restaurant 53,410, ski school 46,767, church 39,879, farmhouses up to 26,735. Their cost and their far levels are not measured yet |
+| Building | 80,000 | 22,286; snow 30,273 | 24 MiB | 84; snow 96 MiB | 3 (had 5; not measured since) | triangles 40,000 → 80,000 for the closest level only (owner, 2026-12-22: more finish up close). With snow: Gasthof 79,685, restaurant 53,410, ski school 46,767, church 39,879, farmhouses up to 26,735. Their cost and their far levels are not measured yet |
 | LiftStation | 48,000 | 29,860 and 25,402; snow 47,588 | 24 MiB | 84 MiB; snow 96 MiB | 3 (had 4) | 24,000 → 48,000 for the closest level only (owner's quality pass, 2026-12-22): wheels, joints and snow at arm's length |
 | LiftTower | 12,000 | 8,722 | 12 MiB | 12 MiB | 3 (has 6) | none |
 | LiftCarrier | 3,000 | 1,766 | 12 MiB | 12 MiB | 2 (has 4) | none |
 | Prop | 16,000 | 13,336 | 8 MiB | 12 MiB | 3 (has 6) | new; a rack full of skis is the ceiling, most props stay under 5,000 |
+| SmallProp | 2,500 | 2,484 (firewood stack) | 8 MiB | 24 MiB | 2 (have 2) | new (#2147 part 2): closed boards, discs and logs the simplifier halves once and not twice |
 | Character | 9,000 | — | 4 MiB | — | 3 | none (#1748) |
 | AnchoredProp, Mast | 15,000; 9,000 | 14,300 (SnowGunIced); 8,418 (FloodlightMastSnow) | 8 MiB | 36 MiB | 2 | new (#2147 part 2): stands on its pivot, not round it |
 | Stake | 80 | 42 (edge pole) | 8 MiB | 12 MiB | 1 | new: hundreds in one view, too few triangles for a chain |

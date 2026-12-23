@@ -13,6 +13,7 @@
 #include "TestPaths.h"
 
 #include <nlohmann/json.hpp>
+#include <stb_image/stb_image.h>
 #include <stb_image/stb_image_write.h>
 #include <yaml-cpp/yaml.h>
 
@@ -98,6 +99,39 @@ namespace
     }
 
     INSTANTIATE_TEST_SUITE_P(KestrelArtPipeline, KestrelArtSpec, ::testing::ValuesIn(CommittedSpecs()), CaseName);
+
+    // The engine takes the occlusion off all light from the sky; Blender ignores it. A map whose open surface is not 1 makes a wall
+    // or a snow field dull in the game and in no render before it.
+    TEST(KestrelArtPipeline, TheOpenSurfaceOfASharedMapSeesTheWholeSky)
+    {
+        u32 maps = 0;
+        for (const auto& entry : fs::directory_iterator(ProjectDir() / "Assets" / "Materials" / "Library"))
+        {
+            const std::string name = entry.path().filename().string();
+            if (!name.ends_with("ORM.png"))
+                continue;
+            i32 width = 0;
+            i32 height = 0;
+            i32 channels = 0;
+            stbi_uc* pixels = stbi_load(entry.path().string().c_str(), &width, &height, &channels, 3);
+            ASSERT_NE(pixels, nullptr) << name;
+            // A trim sheet is a stack of strips, so a dull one hides behind the others in a look at the whole map: painted
+            // boards at 0.78 passed until #2215. The thinnest strip is a sixteenth of the sheet.
+            constexpr i32 kParts = 16;
+            for (i32 part = 0; part < kParts; ++part)
+            {
+                const i32 from = part * height / kParts, to = (part + 1) * height / kParts;
+                sizet open = 0;
+                for (i32 i = from * width; i < to * width; ++i)
+                    open += pixels[static_cast<sizet>(i) * 3] >= 242 ? 1 : 0; // 0.95
+                EXPECT_GE(static_cast<f64>(open) / static_cast<f64>((to - from) * width), 0.05)
+                    << name << ", rows " << from << " to " << to << ": no part of it sees 95 % of the sky";
+            }
+            stbi_image_free(pixels);
+            ++maps;
+        }
+        EXPECT_GE(maps, 18u);
+    }
 
     TEST(KestrelArtPipeline, TheMaterialLibraryFitsItsBudget)
     {
@@ -264,55 +298,57 @@ namespace
 
     // How far `surface` lies behind `front`, in metres, where it covers any part of it and faces the same
     // way; negative when it does not. The part of `front` in the layer just before the surface is cut to
-    // the surface's outline, so a strip is found however narrow it is.
+    // the surface's outline, so a strip is found however narrow it is. In double precision: in single, the two halves of a
+    // 3 m sign overlap by a square millimetre along their common edge.
     f32 DistanceBehind(const PictureTriangle& front, const std::array<glm::vec3, 3>& surface)
     {
-        constexpr f32 kClose = 0.01f;
-        constexpr f32 kSame = 1.0e-5f;    // rounding of a surface that touches the picture's plane
-        constexpr f32 kMinArea = 1.0e-6f; // 1 mm2: neighbours that share an edge overlap by rounding only
-        const glm::vec3 cross = glm::cross(surface[1] - surface[0], surface[2] - surface[0]);
-        if (glm::length(cross) < 2.0f * kMinArea)
+        constexpr f64 kClose = 0.01;
+        constexpr f64 kSame = 1.0e-5;    // rounding of a surface that touches the picture's plane
+        constexpr f64 kMinArea = 1.0e-6; // 1 mm2: neighbours that share an edge overlap by rounding only
+        const std::array<glm::dvec3, 3> back{ glm::dvec3(surface[0]), glm::dvec3(surface[1]), glm::dvec3(surface[2]) };
+        const glm::dvec3 cross = glm::cross(back[1] - back[0], back[2] - back[0]);
+        if (glm::length(cross) < 2.0 * kMinArea)
             return -1.0f;
-        const glm::vec3 normal = glm::normalize(cross);
-        if (glm::dot(normal, front.Normal) < 0.9f)
+        const glm::dvec3 normal = glm::normalize(cross);
+        if (glm::dot(normal, glm::dvec3(front.Normal)) < 0.9)
             return -1.0f;
 
-        std::vector<glm::vec3> piece(front.Corners.begin(), front.Corners.end());
+        std::vector<glm::dvec3> piece(front.Corners.begin(), front.Corners.end());
         // Keep the side of the plane where dot(direction, p) >= offset.
-        const auto cut = [&piece](const glm::vec3& direction, f32 offset)
+        const auto cut = [&piece](const glm::dvec3& direction, f64 offset)
         {
-            std::vector<glm::vec3> kept;
+            std::vector<glm::dvec3> kept;
             for (sizet i = 0; i < piece.size(); ++i)
             {
-                const glm::vec3& a = piece[i];
-                const glm::vec3& b = piece[(i + 1) % piece.size()];
-                const f32 da = glm::dot(direction, a) - offset;
-                const f32 db = glm::dot(direction, b) - offset;
-                if (da >= 0.0f)
+                const glm::dvec3& a = piece[i];
+                const glm::dvec3& b = piece[(i + 1) % piece.size()];
+                const f64 da = glm::dot(direction, a) - offset;
+                const f64 db = glm::dot(direction, b) - offset;
+                if (da >= 0.0)
                     kept.push_back(a);
-                if ((da >= 0.0f) != (db >= 0.0f))
+                if ((da >= 0.0) != (db >= 0.0))
                     kept.push_back(a + (b - a) * (da / (da - db)));
             }
             piece = std::move(kept);
         };
-        const f32 plane = glm::dot(normal, surface[0]);
+        const f64 plane = glm::dot(normal, back[0]);
         cut(normal, plane - kSame);
         cut(-normal, -(plane + kClose));
         for (sizet k = 0; k < 3; ++k)
         {
-            const glm::vec3 inward = glm::normalize(glm::cross(normal, surface[(k + 1) % 3] - surface[k]));
-            cut(inward, glm::dot(inward, surface[k]));
+            const glm::dvec3 inward = glm::normalize(glm::cross(normal, back[(k + 1) % 3] - back[k]));
+            cut(inward, glm::dot(inward, back[k]));
         }
 
-        glm::vec3 area{ 0.0f };
+        glm::dvec3 area{ 0.0 };
         for (sizet i = 2; i < piece.size(); ++i)
-            area += glm::cross(piece[i - 1] - piece[0], piece[i] - piece[0]) * 0.5f;
+            area += glm::cross(piece[i - 1] - piece[0], piece[i] - piece[0]) * 0.5;
         if (glm::length(area) < kMinArea)
             return -1.0f;
-        f32 nearest = kClose;
-        for (const glm::vec3& p : piece)
+        f64 nearest = kClose;
+        for (const glm::dvec3& p : piece)
             nearest = std::min(nearest, glm::dot(normal, p) - plane);
-        return std::max(nearest, 0.0f);
+        return static_cast<f32>(std::max(nearest, 0.0));
     }
 
     // A picture is the front of its board, not a sheet laid on it. Millimetres in front of the board
@@ -336,6 +372,10 @@ namespace
                     for (const PictureTriangle& front : TrianglesOf(*result.Source, picture))
                     {
                         ++checked;
+                        const auto& c = front.Corners;
+                        const glm::vec3 reach(0.02f);
+                        const glm::vec3 low = glm::min(glm::min(c[0], c[1]), c[2]) - reach;
+                        const glm::vec3 high = glm::max(glm::max(c[0], c[1]), c[2]) + reach;
                         for (const Submesh& submesh : result.Source->GetSubmeshes())
                         {
                             for (u32 i = submesh.m_BaseIndex; i + 2 < submesh.m_BaseIndex + submesh.m_IndexCount; i += 3)
@@ -345,6 +385,10 @@ namespace
                                 std::array<glm::vec3, 3> surface;
                                 for (u32 k = 0; k < 3; ++k)
                                     surface[k] = vertices[static_cast<i32>(indices[static_cast<i32>(i + k)])].Position;
+                                // Most surfaces of a building are nowhere near the picture.
+                                if (glm::any(glm::lessThan(glm::max(glm::max(surface[0], surface[1]), surface[2]), low)) ||
+                                    glm::any(glm::greaterThan(glm::min(glm::min(surface[0], surface[1]), surface[2]), high)))
+                                    continue;
                                 const f32 found = DistanceBehind(front, surface);
                                 EXPECT_LT(found, 0.0f) << picture.Name << ": a surface " << found * 1000.0f << " mm behind it";
                             }
@@ -747,12 +791,12 @@ namespace
     {
         const fs::path project = StageProject("catchall");
         const fs::path source = project / "Assets" / "Models" / "Buildings" / "Hut";
-        const fs::path bench = project / "Assets" / "Models" / "Props" / "Bench";
-        fs::create_directories(bench);
+        const fs::path unregistered = project / "Assets" / "Models" / "Props" / "Unregistered";
+        fs::create_directories(unregistered);
         for (const char* file : { "Hut.gltf", "Hut.bin", "Hut.gltf.oloimport", "Hut.oloassetspec" })
-            fs::copy_file(source / file, bench / file);
+            fs::copy_file(source / file, unregistered / file);
         for (const char* part : { "HutSnow.gltf", "HutStone.gltf", "HutStoneSnow.gltf" })
-            Rewrite(bench / "Hut.oloassetspec", part, "Hut.gltf");
+            Rewrite(unregistered / "Hut.oloassetspec", part, "Hut.gltf");
         const fs::path registerFile = RegisterFile(project);
         YAML::Node root = YAML::LoadFile(registerFile.string());
         YAML::Node catchAll;
@@ -760,9 +804,9 @@ namespace
         catchAll["Licence"] = "KESTREL-Proprietary";
         root["Assets"].push_back(catchAll);
         std::ofstream(registerFile) << YAML::Dump(root);
-        const Report report = ValidateFile(bench / "Hut.oloassetspec", Config(project));
+        const Report report = ValidateFile(unregistered / "Hut.oloassetspec", Config(project));
         EXPECT_FALSE(report.Passed());
-        EXPECT_TRUE(Fails(report, "Assets/Models/Props/Bench/Hut.gltf is covered only by the register entry Models/")) << report.Describe().ToView();
+        EXPECT_TRUE(Fails(report, "Assets/Models/Props/Unregistered/Hut.gltf is covered only by the register entry Models/")) << report.Describe().ToView();
         // The committed asset beside it keeps its own entry and still passes.
         EXPECT_TRUE(ValidateFile(source / "Hut.oloassetspec", Config(project)).Passed());
     }
@@ -837,7 +881,7 @@ namespace
     {
         const fs::path project = StageProject("pivot-ground");
         EditRoots(project / "Assets" / kPilots[1].Gltf, [](nlohmann::json& node)
-                  { node["translation"] = { 0.0, -2.5, 0.0 }; });
+                  { node["translation"] = { 0.0, -7.0, 0.0 }; }); // deeper than any building's foundation may reach
         const Report report = ValidateFile(project / "Assets" / kPilots[1].Spec, Config(project));
         EXPECT_FALSE(report.Passed());
         EXPECT_TRUE(Fails(report, "the pivot must be at ground level")) << report.Describe().ToView();

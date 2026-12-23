@@ -269,6 +269,12 @@ namespace Kestrel::LiftBoarding
     void AddAreas(const Valley& plan, glm::vec2 origin, glm::vec2 forward, OloEngine::TArray<Area>& areas);
     void AddAreas(const Summit& plan, glm::vec2 origin, glm::vec2 forward, OloEngine::TArray<Area>& areas);
 
+    // The way over the snow from a place by a valley station to one in its queue (x, z in the
+    // station's frame), round what is built there: behind it, where the queue is, rather than
+    // in front, under the ropes. A queue's head can lie beside the wheel, within the station:
+    // there the way goes along the queue.
+    [[nodiscard]] Way WayToQueue(const Valley& plan, glm::vec2 from, glm::vec2 to);
+
     // A guest's own place by a node: the same whenever it is asked for, and
     // clear of `areas`. Yaw is a world heading.
     struct Place
