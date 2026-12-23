@@ -387,7 +387,8 @@ namespace Kestrel.UI
             }
             if (!tabs)
                 Pole(left + KestrelChrome.Px(17), top - KestrelChrome.Px(20), foot + KestrelChrome.Px(28));
-            float railRight = x + width + shift + longer + KestrelChrome.Px(8);
+            // At the largest text the tools take several columns: a panel then covers the last, but stays on the screen.
+            float railRight = Math.Min(x + width + shift + longer + KestrelChrome.Px(8), 0.4f * HudLayout.Canvas.X);
             if (tabs)
             {
                 LaySlip(state, signTop, top, railRight);

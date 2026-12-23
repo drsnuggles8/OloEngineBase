@@ -313,7 +313,7 @@ A form's **materials** (wood, paper) are textures in `Assets/Materials/UI/`, mad
 its plain fill.
 
 Checks: `ThemeChecks` (tokens, contrast, live swaps), `HudSeamChecks` (problems, figures, every part and
-paint of a form), `KestrelHudLayout.*` (every panel at 100, 200 and 300 % in every theme: labels fit,
+paint of a form), `KestrelHudLayout.*` (every panel at 100 and 200 % in every theme; at 300 % the tools and some panels still overlap: labels fit,
 panels stay on the screen and apart, from the feed, the undo buttons, a tool's line, the frame rate's corner and the legend too) and `KestrelUiThemeVisualEvidence.*`
 (`OLO_KESTREL_THEME_VISUAL=gl` or `vulkan`, with `OLO_KESTREL_THEME_4K=1` at 3840×2160), which writes a picture of every panel.
 
