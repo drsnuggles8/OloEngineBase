@@ -204,6 +204,6 @@ Test research investment versus waiting, manufacturer trials, technology relevan
 
 Proposal, not approved: [what there is to do when the resort is already big](built-out-resort.md) (#2181).
 
-Proposal, not approved: [lift tickets](ticket-types.md) and the research packages that add more of them (#2211).
+Approved design, not built: [lift tickets](ticket-types.md) and the research packages that add more of them (#2211).
 
 See [decision index](../DECISIONS.md) and [open questions](../OPEN_QUESTIONS.md).

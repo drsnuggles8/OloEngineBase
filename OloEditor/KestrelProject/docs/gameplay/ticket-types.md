@@ -1,9 +1,9 @@
 # Lift tickets: what the player sells and why
 
-Status: **proposed, not approved** ([#2211](https://github.com/drsnuggles8/OloEngineBase/issues/2211)). Third version: the
-packages are the owner's ([his words](https://github.com/drsnuggles8/OloEngineBase/issues/2211#issuecomment-8008125682),
+Status: **approved by the owner** on 2026-12-23 ([his words](https://github.com/drsnuggles8/OloEngineBase/issues/2211#issuecomment-8008565819) on
+[#2211](https://github.com/drsnuggles8/OloEngineBase/issues/2211)). No code yet. The packages are his ([packages](https://github.com/drsnuggles8/OloEngineBase/issues/2211#issuecomment-8008125682),
 [more lengths and rest days](https://github.com/drsnuggles8/OloEngineBase/issues/2211#issuecomment-8008206053)). **(P)** marks our
-own proposals. Numbers marked \* are guesses, to be tried out in play. No code before he approves the page.
+own proposals, approved with the page as ideas to try out. Numbers marked \* are guesses, to be tried out in play.
 
 **In short:** a new game sells only day tickets. Three research packages, one after another, add more kinds. Each brings
 people who did not come before, and the player sees where they go.
@@ -90,8 +90,8 @@ stayed at home because of the price.
 - **Guests who come back** are a new person at every visit today. New: with a ticket for several days or a season ticket it is
   the same person, who remembers yesterday, the days left and how tired they are. They come from the village or by coach
   ([#2209](https://github.com/drsnuggles8/OloEngineBase/issues/2209)).
-- **The rule [E-03](economy.md#e-03)** says passes are for the whole resort, not for single lifts. New: one kind pays for a single
-  ride, at the same price on every lift. The owner agreed; we write it into E-03 when the page is approved.
+- **The rule [E-03](economy.md#e-03)** said passes are for the whole resort, not for single lifts. It now adds the single ride: one
+  ride, at the same price on every lift.
 - **Finance** shows the income of each ticket, and spreads a season ticket over the winter.
 
 ## 7. Build order
