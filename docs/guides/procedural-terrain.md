@@ -364,6 +364,9 @@ no projection stretches it and the same ledge stands there from every distance.
   (`include/TerrainLedgeShape.glsl`). The outline breaks up and ledges cast shadows. It needs
   `TessellationEnabled` and a splat map; recipe terrains (`ContinuousLod`) keep the smooth surface. Every pass that draws the terrain must apply the same shift, or shadows and depth
   part from the picture.
+- Level rock has blocks and cracks but no risers: a face needs a direction, and they fade in from 3 to 14 degrees.
+- Chunks are culled against a frustum grown by `TerrainSurfaceShading::kLedgeReach`. A larger term in
+  `oloTerrainLedgeOffset` needs a larger reach.
 - Collision, picking and planting use the height map, without the shift.
 - A ledged layer takes no part in the enlarged far detail (`oloTerrainApplyFarDetail`).
 - If a new layer field seems to do nothing, an older build may have written the scene's `.scenebin` sidecar

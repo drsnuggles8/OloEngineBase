@@ -26,15 +26,17 @@ struct OloTerrainLedge
     float Sky;    // the share of the sky a point sees: least at the foot of a riser
 };
 
-// One size of beds. `outward` is the level direction out of the face.
-OloTerrainLedge oloTerrainLedgeAt(vec3 p, vec3 outward, float bed, int seed)
+// One size of beds. `outward` is the level direction out of the face and `steep` how far there
+// is a face: 0 on level rock, which has no such direction and no risers.
+OloTerrainLedge oloTerrainLedgeAt(vec3 p, vec3 outward, float steep, float bed, int seed)
 {
     OloTerrainBed at = oloTerrainBedAt(p, bed, seed);
     float f = at.Height;
     float h0 = at.Block;
     float h1 = at.Block2;
     vec3 along = vec3(-outward.z, 0.0, outward.x);
-    vec3 riser = normalize(outward + along * (h1 - 0.5) * 1.1 + vec3(0.0, mix(-0.15, 0.55, h0), 0.0));
+    // Never zero: straight up without a face, and with one its level part is.
+    vec3 riser = normalize(mix(vec3(0.0, 1.0, 0.0), outward + along * (h1 - 0.5) * 1.1 + vec3(0.0, mix(-0.15, 0.55, h0), 0.0), steep));
 
     OloTerrainLedge ledge;
     ledge.Tread = smoothstep(at.Start, at.Start + 0.10, f);
@@ -83,16 +85,18 @@ void oloTerrainApplyLedges(OloTerrainLayerCoords c, vec3 worldPosAbs, float pixe
     if (rock <= 0.02)
         return;
 
-    vec2 level = ground.xz / max(length(ground.xz), 1e-3);
+    float lean = length(ground.xz);
+    vec2 level = ground.xz / max(lean, 1e-3);
+    float steep = smoothstep(0.05, 0.25, lean); // 3 to 14 degrees
     vec3 outward = vec3(level.x, 0.0, level.y);
     float large = 1.0 - smoothstep(0.30, 0.90, pixel / height);
     float small = 1.0 - smoothstep(0.30, 0.90, pixel / (0.27 * height));
-    OloTerrainLedge a = oloTerrainLedgeAt(worldPosAbs, outward, height, 1);
-    OloTerrainLedge b = oloTerrainLedgeAt(worldPosAbs, outward, 0.27 * height, 2);
+    OloTerrainLedge a = oloTerrainLedgeAt(worldPosAbs, outward, steep, height, 1);
+    OloTerrainLedge b = oloTerrainLedgeAt(worldPosAbs, outward, steep, 0.27 * height, 2);
     float fine = 1.0 - smoothstep(0.30, 0.90, pixel / (0.075 * height));
     OloTerrainLedge d = OloTerrainLedge(ground, 0.5, 0.0, 0.0, 1.0);
     if (fine > 0.0)
-        d = oloTerrainLedgeAt(worldPosAbs, outward, 0.075 * height, 3);
+        d = oloTerrainLedgeAt(worldPosAbs, outward, steep, 0.075 * height, 3);
 
     float close = 1.0 - smoothstep(0.15, 0.60, pixel); // a pixel can show single tufts and cracks
     // Ragged where a pixel can show it: tufts and bare stone, not a painted stripe.
@@ -136,7 +140,7 @@ void oloTerrainApplyLedges(OloTerrainLayerCoords c, vec3 worldPosAbs, float pixe
     float cleft = oloTerrainCleft(worldPosAbs, height) * large;
     float sky = mix(1.0, a.Sky, large) * mix(1.0, b.Sky, 0.6 * small) * (1.0 - 0.45 * cleft);
     ao *= mix(1.0, sky * (1.0 - 0.6 * dark), share);
-    vec3 form = along * (1.6 * bay) + (a.Normal - ground) * large + 0.6 * (b.Normal - ground) * small * (1.0 - 0.7 * a.Tread * large) +
+    vec3 form = along * (1.6 * bay * steep) + (a.Normal - ground) * large + 0.6 * (b.Normal - ground) * small * (1.0 - 0.7 * a.Tread * large) +
                 0.35 * (d.Normal - ground) * fine;
     normal = normalize(normal + 0.95 * share * form);
 }
