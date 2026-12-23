@@ -126,20 +126,21 @@ Agreed with the owner on 2026-12-22, each from a fault he saw. The kits do all o
 
 ## Budgets
 
-LOD 0 triangles, texture memory and LOD levels per kind, in
+LOD 0 triangles, memory of a part's own maps and LOD levels per kind, in
 [ArtPipeline.yaml](../../Tools/ArtPipeline/ArtPipeline.yaml). Re-checked against the three references on 2026-12-22:
 
-| Kind | Triangles | Reference uses | Maps | Reference uses | LOD levels | Change from #1930 |
+| Kind | Triangles | Reference uses | Own maps | Library maps the reference names | LOD levels | Change from #1930 |
 |---|---:|---:|---:|---:|---:|---|
-| Building | 80,000 | 22,286; snow 29,433 | 132 MiB | 84; snow 96 MiB | 3 (had 5; not measured since) | triangles 40,000 → 80,000 for the closest level only (owner, 2026-12-22: more finish up close). With snow: Gasthof 79,995, restaurant about 51,000, ski school 45,717, church 35,501, farmhouses up to 25,655. Their cost and their far levels are not measured yet. Maps for ten shared sheets and snow |
-| LiftStation | 24,000 | 13,348 and 11,550 | 92 MiB | 72 MiB | 3 (had 4) | maps as for a building |
-| LiftTower | 12,000 | 8,722 | 16 MiB | 12 MiB | 3 (has 6) | one trim sheet, and snow |
-| LiftCarrier | 3,000 | 1,766 | 16 MiB | 12 MiB | 2 (has 4) | one trim sheet, and snow |
-| Prop | 15,000 | 13,336 | 28 MiB | 12 MiB | 3 (has 6) | new; a rack full of skis is the ceiling, most props stay under 2,000 |
+| Building | 80,000 | 22,286; snow 29,433 | 24 MiB | 84; snow 96 MiB | 3 (had 5; not measured since) | triangles 40,000 → 80,000 for the closest level only (owner, 2026-12-22: more finish up close). With snow: Gasthof 79,995, restaurant 51,472, ski school 45,717, church 35,501, farmhouses up to 25,655. Their cost and their far levels are not measured yet |
+| LiftStation | 24,000 | 13,348 and 11,550 | 24 MiB | 72 MiB | 3 (had 4) | none |
+| LiftTower | 12,000 | 8,722 | 12 MiB | 12 MiB | 3 (has 6) | none |
+| LiftCarrier | 3,000 | 1,766 | 12 MiB | 12 MiB | 2 (has 4) | none |
+| Prop | 15,000 | 13,336 | 8 MiB | 12 MiB | 3 (has 6) | new; a rack full of skis is the ceiling, most props stay under 2,000 |
 | Character | 9,000 | — | 4 MiB | — | 3 | none (#1748) |
 
-**Texture memory is shared.** A part's figure is the most it can add: all twelve scan-based sets together take 144 MiB,
-however many assets use them. A new asset that needs a new set has to say why the existing ones will not do. The two
+**The library's maps are counted once, for all parts together:** at most 240 MiB for everything in `Materials/Library`, 4 % of a
+6 GB card. It holds 169 MiB: the twelve scan-based sets with 144 and the older sets with 25. That is what the packed game holds; runs from
+loose files load more ([why](../../../../docs/guides/kestrel-art-pipeline.md#budgets)). A new asset that needs a new set has to say why the existing ones will not do. The two
 newest: TrimVillage holds what only some buildings carry (red shutters, copper, awning, painted window surrounds, signs, the church
 clock), and BoardWall is a boarded wall whose weathering follows its height, which a strip that repeats every 2 m cannot do.
 
@@ -179,7 +180,8 @@ time over the empty scene, mean of two repeats that differ by less than 0.1:
 
 - **Buildings fit, with nothing to spare.** 40 snowy offices take 0.98 of the 1.0 ms, twice the older hut. The slowest
   frames do not fit: at 50 m the 95th percentile is 1.4 ms above the empty scene's, 1.7 ms under snow. So a building
-  heavier than this one needs another to be lighter, and 40,000 triangles is a ceiling, not a target.
+  heavier than this one needs another to be lighter, and the 40,000 triangles of that
+  measurement are what one can afford forty times. Above it now are Gasthof, restaurant and ski school, each a few times in a valley.
 - **Lifts fit.** Towers, chairs and stations add up to about 1.2 ms of the 1.5 ms at worst. The sum is an estimate: each was
   measured alone, and the batches cast no shadows yet.
 - **Splitting the batch pays for towers, not for chairs.** As separate models with levels of detail, towers cost less than

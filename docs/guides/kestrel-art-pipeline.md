@@ -107,7 +107,9 @@ what the engine sees. Each check fails with the file, the measured value and the
   `MeshOptimization::BuildAutoLODChain` and the model's saved settings; authored chains (the
   skier) by `SurfaceDeviation` against LOD 0.
 - **Textures.** Every map exists, is a power of two no larger than `MaxTextureSize`, has saved
-  import settings, and all the part's maps fit `MaxTextureMiB` (block-compressed, with mips). A
+  import settings, and all the part's own maps fit `MaxTextureMiB` (block-compressed, with mips). Maps in the
+  shared library (`Library: Root`) count against `Library`'s two limits instead, once for all parts;
+  `ValidateLibrary` adds up every map in the folder. A
   map embedded in the model (a `data:` URI, a buffer view, any map inside a `.glb`) fails: it
   can be neither budgeted nor licensed, so store maps as files beside the model.
 - **Licence.** Every file the part consists of (descriptor, buffers, maps, import settings, the
@@ -118,17 +120,20 @@ what the engine sees. Each check fails with the file, the measured value and the
 `Tools/ArtPipeline/ArtPipeline.yaml` sets them per kind, sized for the slice's GTX 1660 target
 with 20,000 skiers on screen ([north-star.md](../process/north-star.md)):
 
-| kind | LOD 0 triangles | largest map | maps | LOD levels | height | pivot |
+| kind | LOD 0 triangles | largest own map | own maps | LOD levels | height | pivot |
 |---|---:|---:|---:|---:|---|---|
-| LiftTower | 12,000 | 2048 | 16 MiB | 3 | 2.5–30 m | BaseCentre |
-| LiftCarrier | 3,000 | 2048 | 16 MiB | 2 | 0.3–4 m | TopAnchor |
-| LiftStation | 24,000 | 2048 | 92 MiB | 3 | 1.5–16 m | BaseAnchor |
-| Building | 80,000 | 2048 | 132 MiB | 3 | 0.3–32 m | BaseCentre |
-| Prop | 15,000 | 2048 | 28 MiB | 3 | 0.2–6 m | BaseCentre |
+| LiftTower | 12,000 | 1024 | 12 MiB | 3 | 2.5–30 m | BaseCentre |
+| LiftCarrier | 3,000 | 1024 | 12 MiB | 2 | 0.3–4 m | TopAnchor |
+| LiftStation | 24,000 | 1024 | 24 MiB | 3 | 1.5–16 m | BaseAnchor |
+| Building | 80,000 | 1024 | 24 MiB | 3 | 0.3–32 m | BaseCentre |
+| Prop | 15,000 | 1024 | 8 MiB | 3 | 0.2–6 m | BaseCentre |
 | Character | 9,000 | 512 | 4 MiB | 3 | 1.5–2.1 m | BaseCentre |
 
-Library maps are shared, so a part's map memory is the most it can add, not what it adds: a
-second building with the same materials costs no texture memory.
+Library maps have limits of their own: no map larger than 2048, 240 MiB for the whole folder (169 MiB on 2026-12-23). In
+the packed game a second building with the same materials costs no texture memory, because its maps are found by
+their asset handle, and each handle is loaded once; so every library map must be in `AssetRegistry.oar`. A run from
+loose files (the editor, the test binary) loads a map again for every model that names it, and uncompressed: read in the
+source on 2026-12-23 (`Model::LoadMaterialTextures`, `RealizeTexture`), not measured. Judge texture memory in a packed build.
 
 ## Trim sheets
 
@@ -224,7 +229,7 @@ Measured on 2026-12-13 on the dev box (Debug editor and test binary, OpenGL):
 |---|---|
 | a generator change to a validated asset in the editor | **7 s**: the generator 5 s (Blender start-up 4 s, the build 0.8 s), the editor's hot reload 5 s after the edit, the validator 2 s more |
 | cold KESTREL import in a fresh worktree (no `Assets/cache`), the showcase scene with all 22 models | **7 s** from launch to the last model loaded; 5 s warm |
-| the material library | 48 s to rebuild all eleven sets |
+| the material library | 48 s to rebuild the eleven sets there were |
 
 ## Where it runs
 
