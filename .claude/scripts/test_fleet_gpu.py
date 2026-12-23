@@ -1786,6 +1786,12 @@ class GpuLivenessTest(unittest.TestCase):
             self.assertIn("no live session", self.liveness([]).why_unused(entry))
         self.assertEqual(json.dumps(entry), before)
 
+        # A build that cannot be frozen: named here, unless a saved look has put it on the line already.
+        for saved, why in (({"blocked_since": at(1).isoformat()}, None), ({}, "a build that cannot be frozen runs")):
+            entry = {**{k: v for k, v in entry.items() if k != "blocked_since"}, **saved}
+            with (mock.patch.object(fleet, "local_now", lambda: at(1, 5)), mock.patch.object(fleet.GpuLiveness, "clear", lambda *a: False)):
+                self.assertEqual(self.liveness([]).why_unused(entry), why)
+
     def test_status_says_why_a_waiting_claim_was_passed_over(self):
         def queued(slug, **kw):
             return {"slug": slug, "kind": "correctness", "minutes": 20, "queued_at": at(10).isoformat(), **kw}

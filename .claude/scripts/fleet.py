@@ -2600,10 +2600,13 @@ class GpuLiveness:
 
     def why_unused(self, entry: dict) -> str | None:
         """Why promote() passes a queued claim over for want of someone to use it, or None: it does
-        not, or only until a build that cannot be frozen has ended (`blocked_since` says that)."""
+        not, or its line says so already (`blocked_since`)."""
+        said = entry.get("blocked_since")
         entry = dict(entry)  # startable() writes to it, and `gpu status` asks after the ledger was saved
-        if self.usable(entry) or not self.startable(entry):
+        if self.usable(entry):
             return None
+        if not self.startable(entry):
+            return None if said else "a build that cannot be frozen runs"
         slug = owner(entry)
         paths = self.paths()
         if paths is not None and slug not in paths:
