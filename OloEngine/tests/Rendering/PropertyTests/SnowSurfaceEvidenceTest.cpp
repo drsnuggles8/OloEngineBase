@@ -209,6 +209,8 @@ namespace OloEngine::Tests
         run.Points = { { -kSize * 0.5f, -2.0f }, { 0.0f, 3.0f }, { kSize * 0.5f, -1.0f } };
         run.HalfWidths = { 9.0f, 9.0f, 9.0f };
         m_Map->SetRuns({ &run, 1 }, 512);
+        // Snow on every height beyond the map must not reach the bare strip at its edge.
+        m_Map->SetOutside(-10.0f, 10.0f, { 0.8f, 0.8f, 0.8f, 0.8f, 0.8f, 0.8f, 0.8f, 0.8f }, { .Powder = 1.0f });
 
         struct Pose
         {
@@ -233,11 +235,14 @@ namespace OloEngine::Tests
 
             if (std::string_view(pose.Name) == "Strips")
             {
-                for (u32 strip = 0; strip < kStrips; ++strip)
+                for (u32 place = 0; place <= kStrips; ++place)
                 {
-                    // Well inside the strip and off the run.
+                    // Well inside the strip and off the run. The last place is the map's
+                    // outermost cell, in the bare strip.
+                    const bool atEdge = place == kStrips;
+                    const u32 strip = atEdge ? 0u : place;
                     const f32 x = (static_cast<f32>(strip) + 0.5f) * kSize / static_cast<f32>(kStrips) - kSize * 0.5f;
-                    const glm::ivec2 middle = Project({ x, 0.0f, 55.0f });
+                    const glm::ivec2 middle = atEdge ? Project({ -kSize * 0.5f + 4.0f, 0.0f, -40.0f }) : Project({ x, 0.0f, 55.0f });
                     f64 gained = 0.0;
                     u32 changed = 0;
                     for (i32 dy = -6; dy <= 6; ++dy)
@@ -250,7 +255,7 @@ namespace OloEngine::Tests
                             changed += on[pixel] != off[pixel] || on[pixel + 1] != off[pixel + 1] || on[pixel + 2] != off[pixel + 2];
                         }
                     }
-                    GTEST_LOG_(INFO) << PathName(path) << " strip " << strip << ": " << gained << " luma, " << changed << " of 169 pixels changed";
+                    GTEST_LOG_(INFO) << PathName(path) << (atEdge ? " edge of strip " : " strip ") << strip << ": " << gained << " luma, " << changed << " of 169 pixels changed";
                     if (strip == 0)
                         EXPECT_EQ(changed, 0u) << "bare ground must render exactly as without snow";
                     else

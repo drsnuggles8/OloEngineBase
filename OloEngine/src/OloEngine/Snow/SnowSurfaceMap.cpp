@@ -266,9 +266,25 @@ namespace OloEngine
     SnowSurfaceMap::State SnowSurfaceMap::SampleState(glm::vec2 worldXZ) const
     {
         const auto uv = ToMap(worldXZ);
-        if (!uv)
-            return {};
-        const glm::vec2 cell = *uv * glm::vec2(static_cast<f32>(m_Columns), static_cast<f32>(m_Rows)) - 0.5f;
+        return uv ? SampleCells(*uv) : State{};
+    }
+
+    f32 SnowSurfaceMap::SampleDepth(glm::vec3 world) const
+    {
+        const glm::vec3 p(world.x, world.z, 1.0f);
+        const glm::vec2 uv(glm::dot(m_WorldToU, p), glm::dot(m_WorldToV, p));
+        const glm::vec2 beyond = glm::max(glm::max(-uv, uv - 1.0f), glm::vec2(0.0f)) *
+                                 glm::vec2(static_cast<f32>(m_Columns), static_cast<f32>(m_Rows));
+        const f32 outside = glm::smoothstep(0.0f, kOutsideBlendCells, glm::length(beyond));
+        if (m_Columns == 0 || !(outside < 1.0f)) // not a number is outside too
+            return SampleOutside(world.y);
+        const f32 depth = SampleCells(uv).DepthMetres;
+        return outside > 0.0f ? std::lerp(depth, SampleOutside(world.y), outside) : depth;
+    }
+
+    SnowSurfaceMap::State SnowSurfaceMap::SampleCells(glm::vec2 uv) const
+    {
+        const glm::vec2 cell = uv * glm::vec2(static_cast<f32>(m_Columns), static_cast<f32>(m_Rows)) - 0.5f;
         const glm::vec2 base = glm::floor(cell);
         const auto across = SplineWeights(cell.x - base.x);
         const auto down = SplineWeights(cell.y - base.y);

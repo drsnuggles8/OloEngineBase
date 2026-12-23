@@ -130,6 +130,9 @@ namespace OloEngine
         [[nodiscard]] State SampleState(glm::vec2 worldXZ) const;
         [[nodiscard]] RunSample SampleRun(glm::vec2 worldXZ) const;
         [[nodiscard]] f32 SampleOutside(f32 worldY) const;
+        // The depth drawn on the ground at a point, on the map or beyond it. The map's own
+        // cells are exact up to its edge; past it the edge cells fade into SampleOutside.
+        [[nodiscard]] f32 SampleDepth(glm::vec3 world) const;
         // Share of the ground covered by `depth` metres of snow where the ground's
         // roughness noise is `noise` in [0, 1]. GLSL twin: oloSnowCoverage.
         [[nodiscard]] static f32 Coverage(f32 depthMetres, f32 halfCoverDepth, f32 noise);
@@ -180,6 +183,9 @@ namespace OloEngine
         }
 
       private:
+        // `uv` may lie outside [0, 1]: the edge cells go on there.
+        [[nodiscard]] State SampleCells(glm::vec2 uv) const;
+
         u32 m_Columns = 0;
         u32 m_Rows = 0;
         glm::vec2 m_Origin{ 0.0f };

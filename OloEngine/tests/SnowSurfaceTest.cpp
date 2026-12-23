@@ -122,6 +122,59 @@ TEST(SnowSurfaceMap, ABareCellAmongDeepOnesStaysBare)
     EXPECT_NEAR(map->SampleState(CellCentre(20, 20)).DepthMetres, 2.0f, 0.02f);
 }
 
+// The same at the map's edge, whatever the ground of that height wears beyond it: the two
+// fade into each other outside the map.
+TEST(SnowSurfaceMap, ABareCellAtTheEdgeStaysBareBesideASnowyHorizon)
+{
+    auto map = Mountain();
+    TArray<Map::Cell> cells;
+    cells.Init(Map::Encode({ .DepthMetres = 2.0f }), 160 * 160);
+    for (i32 z = 0; z < 160; ++z)
+        for (i32 x = 0; x < 3; ++x)
+            cells[z * 160 + x] = {};
+    ASSERT_TRUE(map->SetTarget({ cells.GetData(), static_cast<sizet>(cells.Num()) }));
+    map->Settle();
+    map->SetOutside(0.0f, 1000.0f, { 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f }, {});
+    const auto depthAt = [&](f32 cellsIn)
+    { return map->SampleDepth({ -5000.0f + cellsIn * 62.5f, 400.0f, CellCentre(0, 80).y }); };
+    EXPECT_LT(depthAt(0.5f), 1e-6f);
+    EXPECT_LT(depthAt(0.0f), 1e-6f);
+    f32 last = 0.0f;
+    for (f32 out = 0.0f; out <= Map::kOutsideBlendCells; out += 0.125f)
+    {
+        const f32 depth = depthAt(-out);
+        EXPECT_GE(depth, last) << out;
+        EXPECT_LT(depth - last, 0.05f) << "a line " << out << " cells past the border";
+        last = depth;
+    }
+    EXPECT_NEAR(last, 0.5f, 1e-4f);
+    EXPECT_NEAR(depthAt(-40.0f), 0.5f, 1e-4f);
+    EXPECT_NEAR(map->SampleDepth({ CellCentre(20, 20).x, 400.0f, CellCentre(20, 20).y }), 2.0f, 0.02f);
+}
+
+// The ground cover redraws its plants when the revision it saw is not the map's.
+TEST(SnowSurfaceMap, AReplacedMapNeverHasTheRevisionOfTheOldOne)
+{
+    const auto filled = [](f32 depth)
+    {
+        auto map = Mountain();
+        TArray<Map::Cell> cells;
+        cells.Init(Map::Encode({ .DepthMetres = depth }), 160 * 160);
+        EXPECT_TRUE(map->SetTarget({ cells.GetData(), static_cast<sizet>(cells.Num()) }));
+        map->Settle();
+        return map;
+    };
+    const auto deep = filled(2.0f);
+    const auto thin = filled(0.1f);
+    EXPECT_NE(deep->GetRevision(), thin->GetRevision());
+    const u64 before = thin->GetRevision();
+    thin->SetOutside(0.0f, 1000.0f, { 1.0f }, {});
+    const u64 after = thin->GetRevision();
+    EXPECT_NE(after, before) << "the horizon is part of the shown snow";
+    thin->SetOutside(0.0f, 1000.0f, { 1.0f }, {});
+    EXPECT_EQ(thin->GetRevision(), after) << "the same horizon again is no change";
+}
+
 TEST(SnowSurfaceMap, CoverHasAnOutlineAndNoSnowMeansNone)
 {
     EXPECT_FLOAT_EQ(Map::Coverage(0.0f, 0.06f, 0.0f), 0.0f);
@@ -297,6 +350,9 @@ TEST(SnowSurfaceShader, RepeatsTheTileSizesAndTheCoverCurve)
     EXPECT_FLOAT_EQ(ShaderConstant(surface, "OLO_SNOW_TILE_TRACKS"), SnowRelief::kTileMetres[2]);
     EXPECT_FLOAT_EQ(ShaderConstant(surface, "OLO_SNOW_TILE_PITS"), SnowRelief::kTileMetres[3]);
     EXPECT_FLOAT_EQ(ShaderConstant(surface, "OLO_SNOW_MAX_SLOPE"), SnowRelief::kMaxSlope);
+    EXPECT_FLOAT_EQ(ShaderConstant(surface, "OLO_SNOW_OUTSIDE_BLEND_CELLS"), SnowSurfaceMap::kOutsideBlendCells);
+    // SampleDepth(): the two meet beyond the map, never on it.
+    EXPECT_NE(surface.find("vec2 beyond = max(max(-uv, uv - 1.0), vec2(0.0)) * cells;"), std::string::npos);
     // Coverage(): the same two noise ends and the same band.
     EXPECT_NE(surface.find("mix(0.15, 1.85, clamp(noise01, 0.0, 1.0))"), std::string::npos);
     EXPECT_NE(surface.find("smoothstep(0.88, 1.12, depth / middle)"), std::string::npos);

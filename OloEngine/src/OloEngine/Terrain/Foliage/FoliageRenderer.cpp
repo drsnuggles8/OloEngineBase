@@ -3389,8 +3389,7 @@ namespace OloEngine
                     if (snow)
                     {
                         const glm::vec3 foot(m_TerrainTransform * glm::vec4(glm::vec3(row.PositionScale), 1.0f));
-                        const f32 depth = snow->ToMap({ foot.x, foot.z }) ? snow->SampleState({ foot.x, foot.z }).DepthMetres
-                                                                          : snow->SampleOutside(foot.y);
+                        const f32 depth = snow->SampleDepth(foot);
                         // Even a little snow bends the blades down; they rise again when it has gone.
                         row.RotationHeight.y *= glm::mix(1.0f, 0.55f, glm::smoothstep(0.0f, 0.08f, depth));
                         // A tip or two above the snow reads as dirt, not as grass.

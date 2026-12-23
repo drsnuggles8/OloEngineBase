@@ -38,6 +38,8 @@ const float OLO_SNOW_TILE_WIND = 16.0;
 const float OLO_SNOW_TILE_TRACKS = 32.0;
 const float OLO_SNOW_TILE_PITS = 8.0;
 const float OLO_SNOW_MAX_SLOPE = 0.8;
+// C++ twin: SnowSurfaceMap::kOutsideBlendCells.
+const float OLO_SNOW_OUTSIDE_BLEND_CELLS = 3.0;
 
 struct OloSnowGround
 {
@@ -74,10 +76,11 @@ float oloSnowOutsideDepth(float absY)
 OloSnowGround oloSnowGroundAt(vec3 absPos, vec2 uv)
 {
     vec2 cells = vec2(u_SnowMapU.w, u_SnowMapV.w);
-    // Ground beyond the map has a depth by height only. The two meet over the
-    // map's outer three cells, so the border between them is no line.
-    vec2 border = min(uv, 1.0 - uv) * cells;
-    float inside = smoothstep(0.0, 3.0, min(border.x, border.y));
+    // Ground beyond the map has a depth by height only. The map's edge cells go on for
+    // three cells past it and fade into that, so the border between them is no line.
+    // Never on the map itself: a bare cell there is bare. C++ twin: SnowSurfaceMap::SampleDepth.
+    vec2 beyond = max(max(-uv, uv - 1.0), vec2(0.0)) * cells;
+    float inside = 1.0 - smoothstep(0.0, OLO_SNOW_OUTSIDE_BLEND_CELLS, length(beyond));
     vec4 cover = vec4(0.0);
     vec4 use = vec4(0.0);
     if (inside > 0.0)
@@ -191,7 +194,9 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
         return result;
 
     // ---- Which snow -------------------------------------------------------
-    vec4 run = u_SnowMapInfo.w > 0.5 ? textureLod(u_SnowRunMap, clamp(uv, 0.0, 1.0), 0.0) : vec4(0.0, 0.0, -64.0, 0.0);
+    // A run ends with the map: its edge texels must not go on beyond it.
+    bool onMap = all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)));
+    vec4 run = u_SnowMapInfo.w > 0.5 && onMap ? textureLod(u_SnowRunMap, uv, 0.0) : vec4(0.0, 0.0, -64.0, 0.0);
     // SnowSurfaceMap::SampleRun explains the two distances.
     float runDiagonal = u_SnowMapInfo.w > 0.5 ? 1.41421356 / (length(u_SnowMapU.xy) * u_SnowMapInfo.w) : 1.0;
     float runKink = max(runDiagonal - abs(run.x), 0.0);
