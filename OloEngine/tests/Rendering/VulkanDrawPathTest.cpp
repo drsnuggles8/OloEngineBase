@@ -70,6 +70,7 @@ TEST(VulkanDrawPath, SkipsWhenNotCompiledIn)
 #include "Platform/Vulkan/VulkanPipelineCache.h"
 #include "Platform/Vulkan/VulkanRendererAPI.h"
 #include "Platform/Vulkan/VulkanResourceHeap.h"
+#include "Platform/Vulkan/VulkanSamplerHeap.h"
 #include "Platform/Vulkan/VulkanShader.h"
 #include "Platform/Vulkan/VulkanStorageBuffer.h"
 #include "Platform/Vulkan/VulkanTexture.h"
@@ -2048,6 +2049,64 @@ void main()
     EXPECT_EQ(pixels[0], 0x00);
     EXPECT_EQ(pixels[1], 0xFF) << "the indexed draws must have covered the target, not left the red clear";
     EXPECT_EQ(pixels[2], 0x00);
+}
+
+// ADR 0011 amendment (102): a shader reads the heap in whole descriptors from
+// its start, so the slot region must begin on a descriptor. No device needed:
+// the sizes below include reserved ranges that are aligned but are not a
+// multiple of the descriptor size, which real devices are free to report.
+TEST(VulkanDescriptorHeapLayoutTest, ShaderIndexAddressesEverySlotForAnyDeviceSizes)
+{
+    for (const VkDeviceSize alignment : { 0ull, 1ull, 8ull, 16ull, 32ull, 64ull })
+    {
+        for (const VkDeviceSize size : { 16ull, 32ull, 64ull, 128ull, 256ull })
+        {
+            for (const VkDeviceSize reserved : { 0ull, 16ull, 32ull, 96ull, 1024ull, 4112ull, 65568ull })
+            {
+                SCOPED_TRACE(::testing::Message() << "size " << size << ", alignment " << alignment << ", reserved " << reserved);
+                const auto layout = VulkanDescriptorHeapLayout::Compute(size, alignment, reserved);
+                EXPECT_EQ(layout.DescriptorStride, std::max(size, alignment));
+                EXPECT_GE(layout.SlotRegionOffset, reserved);
+                EXPECT_LT(layout.SlotRegionOffset - reserved, layout.DescriptorStride);
+                for (const u32 slot : { 0u, 1u, VulkanResourceHeap::kSlotCapacity - 1u })
+                {
+                    EXPECT_EQ(layout.GetShaderIndex(slot) * layout.DescriptorStride,
+                              layout.SlotRegionOffset + slot * layout.DescriptorStride);
+                }
+            }
+        }
+    }
+}
+
+// The same contract on the device this process runs on, for both live heaps.
+TEST_F(VulkanDrawPath, BothHeapsAddressTheirSlotsInWholeDescriptors)
+{
+    VkPhysicalDeviceDescriptorHeapPropertiesEXT heapProps{ .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_HEAP_PROPERTIES_EXT };
+    VkPhysicalDeviceProperties2 props{ .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &heapProps };
+    vkGetPhysicalDeviceProperties2(m_Device->GetPhysicalDevice(), &props);
+
+    const auto check = [](const auto& heap, VkDeviceSize size, VkDeviceSize alignment, VkDeviceSize reserved)
+    {
+        // OpConstantSizeOfEXT: the descriptor size aligned to the descriptor alignment.
+        ASSERT_GT(alignment, 0u);
+        const VkDeviceSize shaderStride = (size + alignment - 1) / alignment * alignment;
+        EXPECT_EQ(heap.GetDescriptorStride(), shaderStride);
+        EXPECT_GE(heap.GetSlotRegionOffset(), reserved);
+        EXPECT_EQ(heap.GetShaderIndex(0) * shaderStride, heap.GetSlotRegionOffset());
+        EXPECT_EQ(heap.GetShaderIndex(9), heap.GetShaderIndex(0) + 9u);
+    };
+    ASSERT_TRUE(VulkanResourceHeap::Get().EnsureCreated());
+    ASSERT_TRUE(VulkanSamplerHeap::Get().EnsureCreated());
+    {
+        SCOPED_TRACE("resource heap");
+        check(VulkanResourceHeap::Get(), heapProps.imageDescriptorSize, heapProps.imageDescriptorAlignment,
+              heapProps.minResourceHeapReservedRange);
+    }
+    {
+        SCOPED_TRACE("sampler heap");
+        check(VulkanSamplerHeap::Get(), heapProps.samplerDescriptorSize, heapProps.samplerDescriptorAlignment,
+              heapProps.minSamplerHeapReservedRange);
+    }
 }
 
 // #805: the production material shader, table builder and frustum-cull/root

@@ -29,6 +29,7 @@
 
 #if OLO_WITH_VULKAN
 
+#include "Platform/Vulkan/VulkanDescriptorHeapLayout.h"
 #include "Platform/Vulkan/VulkanDevice.h"
 #include "OloEngine/Renderer/RHI/RHIResources.h"
 
@@ -83,17 +84,16 @@ namespace OloEngine
         // samplerHeapOffset / samplerHeapIndexStride).
         [[nodiscard]] VkDeviceSize GetDescriptorStride() const
         {
-            return m_DescriptorStride;
+            return m_Layout.DescriptorStride;
         }
         [[nodiscard]] VkDeviceSize GetSlotRegionOffset() const
         {
-            return m_SlotRegionOffset;
+            return m_Layout.SlotRegionOffset;
         }
-        // The index a `layout(descriptor_heap)` array reads `slot` at: the array
-        // starts at the heap's base, and its stride is the descriptor size.
+        // The index a `layout(descriptor_heap)` array reads `slot` at.
         [[nodiscard]] u32 GetShaderIndex(u32 slot) const
         {
-            return static_cast<u32>(m_SlotRegionOffset / m_DescriptorStride) + slot;
+            return m_Layout.GetShaderIndex(slot);
         }
 
         // Diagnostic/test affordance.
@@ -135,8 +135,7 @@ namespace OloEngine
         VmaAllocation m_Allocation = VK_NULL_HANDLE;
         void* m_Mapped = nullptr;
         VkDeviceAddress m_BaseAddress = 0;
-        VkDeviceSize m_DescriptorStride = 0;
-        VkDeviceSize m_SlotRegionOffset = 0;
+        VulkanDescriptorHeapLayout m_Layout;
         VkDeviceSize m_ReservedRangeSize = 0;
         VkDeviceSize m_TotalSize = 0;
         bool m_NeedsFlush = false; ///< Allocation lacks HOST_COHERENT (the VulkanFrameArena rule).

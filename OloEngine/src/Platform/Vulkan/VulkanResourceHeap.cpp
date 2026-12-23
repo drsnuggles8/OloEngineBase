@@ -66,13 +66,10 @@ namespace OloEngine
         // rounded to its alignment (buffer descriptors are not stored here —
         // §4 addresses buffers by device address, so the resource heap holds
         // only image descriptors, exactly as §1.2a decided).
-        const VkDeviceSize align = std::max<VkDeviceSize>(heapProps.imageDescriptorAlignment, 1);
-        m_DescriptorStride = ((heapProps.imageDescriptorSize + align - 1) / align) * align;
         m_ReservedRangeSize = heapProps.minResourceHeapReservedRange;
-        // A multiple of the stride, not only of the alignment: a shader indexes the
-        // heap in whole descriptors from its start (GetShaderIndex).
-        m_SlotRegionOffset = ((m_ReservedRangeSize + m_DescriptorStride - 1) / m_DescriptorStride) * m_DescriptorStride;
-        m_TotalSize = m_SlotRegionOffset + m_DescriptorStride * kSlotCapacity;
+        m_Layout = VulkanDescriptorHeapLayout::Compute(heapProps.imageDescriptorSize, heapProps.imageDescriptorAlignment,
+                                                       m_ReservedRangeSize);
+        m_TotalSize = m_Layout.SlotRegionOffset + m_Layout.DescriptorStride * kSlotCapacity;
 
         VkBufferCreateInfo bufferInfo{};
         bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
@@ -132,7 +129,7 @@ namespace OloEngine
         }
         m_OwningGeneration = device->GetGeneration();
         OLO_CORE_INFO("[Vulkan] Resource heap created: {} slots x {} B stride (+{} B reserved)", kSlotCapacity,
-                      m_DescriptorStride, m_SlotRegionOffset);
+                      m_Layout.DescriptorStride, m_Layout.SlotRegionOffset);
         return true;
     }
 
@@ -211,8 +208,8 @@ namespace OloEngine
         resourceInfo.data.pImage = &imageInfo;
 
         VkHostAddressRangeEXT dst{};
-        dst.address = static_cast<u8*>(m_Mapped) + m_SlotRegionOffset + slot * m_DescriptorStride;
-        dst.size = static_cast<sizet>(m_DescriptorStride);
+        dst.address = static_cast<u8*>(m_Mapped) + m_Layout.SlotRegionOffset + slot * m_Layout.DescriptorStride;
+        dst.size = static_cast<sizet>(m_Layout.DescriptorStride);
 
         const VkResult result = vkWriteResourceDescriptorsEXT(device->GetDevice(), 1, &resourceInfo, &dst);
         if (result != VK_SUCCESS)

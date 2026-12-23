@@ -109,13 +109,10 @@ namespace OloEngine
         props.pNext = &heapProps;
         vkGetPhysicalDeviceProperties2(device->GetPhysicalDevice(), &props);
 
-        const VkDeviceSize align = std::max<VkDeviceSize>(heapProps.samplerDescriptorAlignment, 1);
-        m_DescriptorStride = ((heapProps.samplerDescriptorSize + align - 1) / align) * align;
         m_ReservedRangeSize = heapProps.minSamplerHeapReservedRange;
-        // A multiple of the stride, not only of the alignment: a shader indexes the
-        // heap in whole descriptors from its start (GetShaderIndex).
-        m_SlotRegionOffset = ((m_ReservedRangeSize + m_DescriptorStride - 1) / m_DescriptorStride) * m_DescriptorStride;
-        m_TotalSize = m_SlotRegionOffset + m_DescriptorStride * kSlotCapacity;
+        m_Layout = VulkanDescriptorHeapLayout::Compute(heapProps.samplerDescriptorSize, heapProps.samplerDescriptorAlignment,
+                                                       m_ReservedRangeSize);
+        m_TotalSize = m_Layout.SlotRegionOffset + m_Layout.DescriptorStride * kSlotCapacity;
 
         VkBufferCreateInfo bufferInfo{};
         bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
@@ -190,7 +187,7 @@ namespace OloEngine
         m_NextSlot = 1;
 
         OLO_CORE_INFO("[Vulkan] Sampler heap created: {} slots x {} B stride (+{} B reserved)", kSlotCapacity,
-                      m_DescriptorStride, m_SlotRegionOffset);
+                      m_Layout.DescriptorStride, m_Layout.SlotRegionOffset);
         return true;
     }
 
@@ -352,8 +349,8 @@ namespace OloEngine
             return false;
         }
         VkHostAddressRangeEXT dst{};
-        dst.address = static_cast<u8*>(m_Mapped) + m_SlotRegionOffset + slot * m_DescriptorStride;
-        dst.size = static_cast<sizet>(m_DescriptorStride);
+        dst.address = static_cast<u8*>(m_Mapped) + m_Layout.SlotRegionOffset + slot * m_Layout.DescriptorStride;
+        dst.size = static_cast<sizet>(m_Layout.DescriptorStride);
 
         // Descriptors are produced from the CREATE INFO — no VkSampler object
         // ever exists on this backend, mirroring how image descriptors come
@@ -368,7 +365,7 @@ namespace OloEngine
         if (m_NeedsFlush)
         {
             vmaFlushAllocation(device->GetAllocator(), m_Allocation,
-                               m_SlotRegionOffset + slot * m_DescriptorStride, m_DescriptorStride);
+                               m_Layout.SlotRegionOffset + slot * m_Layout.DescriptorStride, m_Layout.DescriptorStride);
         }
         return true;
     }
