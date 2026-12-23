@@ -10,7 +10,7 @@ AssetSpec:
       Size: [1.25, 7.25, 0.26]
       Footprint: [-0.15, -0.15, 0.15, 0.15]
       CloseUps:
-        - [4.6, 2.8, 6.6, 0, 3.5, 0, 52]
+        - [1.56, 5.73, 2.03, 0, 6.2, 0, 44]
         - [1.1, 6.4, 1.9, 0, 6.75, 0.05, 42]
       Reference: docs/content/reference/telegraph-pole-schwalbach-1981.jpg
       Notes:
@@ -39,7 +39,7 @@ AssetSpec:
       Size: [3.55, 7.25, 0.27]
       Footprint: [-0.15, -0.15, 2.95, 0.15]
       CloseUps:
-        - [4.6, 2.8, 6.6, 0, 3.5, 0, 52]
+        - [2.12, 5.09, 2.65, 0, 5.8, 0, 46]
       Reference: docs/content/reference/telegraph-pole-schwalbach-1981.jpg
       Notes:
         Good: >-
@@ -53,7 +53,7 @@ AssetSpec:
       Size: [3.96, 7.27, 1.61]
       Footprint: [-0.9, -0.85, 3.1, 0.85]
       CloseUps:
-        - [4.6, 2.8, 6.6, 0, 3.5, 0, 52]
+        - [2.12, 5.09, 2.65, 0, 5.8, 0, 46]
       Reference: docs/content/reference/telegraph-pole-schwalbach-1981.jpg
       Notes:
         Good: >-
@@ -66,8 +66,6 @@ AssetSpec:
       Kind: WireSpan
       Size: [1.17, 0.16, 40.0]
       Footprint: [-0.6, -0.05, 0.6, 40.05]
-      CloseUps:
-        - [5.0, 1.2, -4.0, 0, -0.3, 6, 52]
       Reference: docs/content/reference/telegraph-pole-schwalbach-1981.jpg
       Notes:
         Good: >-

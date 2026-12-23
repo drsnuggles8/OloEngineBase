@@ -10,7 +10,7 @@ AssetSpec:
       Size: [0.68, 1.72, 0.29]
       Footprint: [-0.4, -0.05, 0.35, 0.15]
       CloseUps:
-        - [1.1, 1.55, 2.1, 0, 0.8, 0, 42]
+        - [0.91, 1.42, 1.74, 0, 0.8, 0, 42]
         - [0.4, 1.0, 0.95, 0, 0.7, 0, 40]
       Reference: docs/content/reference/skis-at-a-hut-engelberg-1961.jpg
       Notes:
@@ -25,7 +25,7 @@ AssetSpec:
       Size: [0.68, 1.77, 0.3]
       Footprint: [-0.4, -0.05, 0.35, 0.15]
       CloseUps:
-        - [1.1, 1.55, 2.1, 0, 0.8, 0, 42]
+        - [0.91, 1.42, 1.74, 0, 0.8, 0, 42]
         - [0.4, 1.0, 0.95, 0, 0.7, 0, 40]
       Reference: docs/content/reference/skis-at-a-hut-engelberg-1961.jpg
       Notes:
@@ -40,7 +40,7 @@ AssetSpec:
       Size: [0.68, 1.62, 0.28]
       Footprint: [-0.4, -0.05, 0.35, 0.15]
       CloseUps:
-        - [1.1, 1.55, 2.1, 0, 0.8, 0, 42]
+        - [0.91, 1.42, 1.74, 0, 0.8, 0, 42]
       Reference: docs/content/reference/skis-at-a-hut-engelberg-1961.jpg
       Notes:
         Good: >-
@@ -54,7 +54,7 @@ AssetSpec:
       Size: [0.68, 1.72, 0.29]
       Footprint: [-0.4, -0.05, 0.35, 0.15]
       CloseUps:
-        - [1.1, 1.55, 2.1, 0, 0.8, 0, 42]
+        - [0.91, 1.42, 1.74, 0, 0.8, 0, 42]
       Reference: docs/content/reference/skis-at-a-hut-engelberg-1961.jpg
       Notes:
         Good: >-
@@ -68,7 +68,7 @@ AssetSpec:
       Size: [0.68, 1.77, 0.3]
       Footprint: [-0.4, -0.05, 0.35, 0.15]
       CloseUps:
-        - [1.1, 1.55, 2.1, 0, 0.8, 0, 42]
+        - [0.91, 1.42, 1.74, 0, 0.8, 0, 42]
       Reference: docs/content/reference/skis-at-a-hut-engelberg-1961.jpg
       Notes:
         Good: >-

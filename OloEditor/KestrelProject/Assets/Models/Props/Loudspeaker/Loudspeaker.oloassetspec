@@ -10,7 +10,7 @@ AssetSpec:
       Size: [1.47, 4.8, 0.55]
       Footprint: [-0.1, -0.1, 0.1, 0.15]
       CloseUps:
-        - [2.7, 2.6, 4.1, 0, 2.6, 0, 50]
+        - [1.6, 3.4, 2.2, 0, 3.6, 0, 44]
         - [0.9, 4.0, 1.9, 0, 4.25, 0.1, 42]
       Reference: docs/content/reference/station-front-hinterzarten-1959.jpg
       Notes:

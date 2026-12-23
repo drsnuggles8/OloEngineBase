@@ -10,7 +10,7 @@ AssetSpec:
       Size: [2.57, 9.31, 0.77]
       Footprint: [-0.8, -0.15, 0.8, 0.15]
       CloseUps:
-        - [5.2, 3.4, 8.6, 0, 4.6, 0, 52]
+        - [2.4, 7.6, 3.6, 0, 8.6, 0, 44]
         - [2.2, 7.9, 3.6, 0, 8.6, 0, 40]
         - [-2.4, 9.6, -3.4, 0, 8.4, -0.2, 42]
       Reference: docs/content/reference/lamp-post-hinterzarten-1965.jpg
@@ -26,7 +26,7 @@ AssetSpec:
       Size: [2.96, 9.36, 1.61]
       Footprint: [-1.5, -0.85, 1.5, 0.85]
       CloseUps:
-        - [5.2, 3.4, 8.6, 0, 4.6, 0, 52]
+        - [2.4, 7.6, 3.6, 0, 8.6, 0, 44]
         - [2.2, 7.9, 3.6, 0, 8.6, 0, 40]
       Reference: docs/content/reference/lamp-post-hinterzarten-1965.jpg
       Notes:

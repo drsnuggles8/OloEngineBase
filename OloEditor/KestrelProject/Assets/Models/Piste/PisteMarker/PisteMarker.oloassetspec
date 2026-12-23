@@ -11,7 +11,7 @@ AssetSpec:
       Footprint: [-0.05, -0.05, 0.05, 0.05]
       CloseUps:
         - [0.45, 2.02, 1.05, 0, 1.88, 0, 40]
-        - [-0.7, 0.75, 1.1, 0, 0.5, 0, 45]
+        - [-0.62, 1.92, -1.05, 0, 1.8, 0, 34]
       Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg
       Notes:
         Good: >-
@@ -26,7 +26,7 @@ AssetSpec:
       Footprint: [-0.4, -0.4, 0.4, 0.4]
       CloseUps:
         - [0.45, 2.02, 1.05, 0, 1.88, 0, 40]
-        - [-0.9, 0.9, 1.4, 0, 0.7, 0, 50]
+        - [-0.62, 1.92, -1.05, 0, 1.8, 0, 34]
       Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg
       Notes:
         Good: >-
@@ -41,7 +41,7 @@ AssetSpec:
       Footprint: [-0.05, -0.05, 0.05, 0.05]
       CloseUps:
         - [0.45, 2.02, 1.05, 0, 1.88, 0, 40]
-        - [-0.7, 0.75, 1.1, 0, 0.5, 0, 45]
+        - [-0.62, 1.92, -1.05, 0, 1.8, 0, 34]
       Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg
       Notes:
         Good: >-
@@ -56,7 +56,7 @@ AssetSpec:
       Footprint: [-0.4, -0.4, 0.4, 0.4]
       CloseUps:
         - [0.45, 2.02, 1.05, 0, 1.88, 0, 40]
-        - [-0.9, 0.9, 1.4, 0, 0.7, 0, 50]
+        - [-0.62, 1.92, -1.05, 0, 1.8, 0, 34]
       Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg
       Notes:
         Good: >-
@@ -71,7 +71,7 @@ AssetSpec:
       Footprint: [-0.05, -0.05, 0.05, 0.05]
       CloseUps:
         - [0.45, 2.02, 1.05, 0, 1.88, 0, 40]
-        - [-0.7, 0.75, 1.1, 0, 0.5, 0, 45]
+        - [-0.62, 1.92, -1.05, 0, 1.8, 0, 34]
       Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg
       Notes:
         Good: >-
@@ -86,7 +86,7 @@ AssetSpec:
       Footprint: [-0.4, -0.4, 0.4, 0.4]
       CloseUps:
         - [0.45, 2.02, 1.05, 0, 1.88, 0, 40]
-        - [-0.9, 0.9, 1.4, 0, 0.7, 0, 50]
+        - [-0.62, 1.92, -1.05, 0, 1.8, 0, 34]
       Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg
       Notes:
         Good: >-
