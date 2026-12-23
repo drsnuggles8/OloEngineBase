@@ -77,6 +77,22 @@ namespace OloEngine::Tests
         bool m_Ready = false;
     };
 
+    // Interleaved samples as a 32-bit float WAV at kOfflineRate, bit for bit.
+    inline void WriteWave(const std::filesystem::path& path, std::span<const f32> samples, u32 channels)
+    {
+        const auto config = ::ma_encoder_config_init(ma_encoding_format_wav, ma_format_f32, channels, kOfflineRate);
+        ma_encoder encoder;
+        if (::ma_encoder_init_file(path.string().c_str(), &config, &encoder) != MA_SUCCESS)
+        {
+            ADD_FAILURE() << "could not write " << path;
+            return;
+        }
+        ma_uint64 written = 0;
+        EXPECT_EQ(::ma_encoder_write_pcm_frames(&encoder, samples.data(), samples.size() / channels, &written), MA_SUCCESS);
+        ::ma_encoder_uninit(&encoder);
+        EXPECT_EQ(written, samples.size() / channels);
+    }
+
     // A mono sine clip that loops without a seam (whole cycles per second).
     [[nodiscard]] inline std::filesystem::path WriteSine(const std::string& name, u32 hertz, f32 amplitude, u32 seconds = 1)
     {
@@ -84,17 +100,7 @@ namespace OloEngine::Tests
         std::vector<f32> samples(static_cast<sizet>(kOfflineRate) * seconds);
         for (sizet i = 0; i < samples.size(); ++i)
             samples[i] = amplitude * static_cast<f32>(std::sin(2.0 * std::numbers::pi * hertz * static_cast<f64>(i) / kOfflineRate));
-        const auto config = ::ma_encoder_config_init(ma_encoding_format_wav, ma_format_f32, 1, kOfflineRate);
-        ma_encoder encoder;
-        if (::ma_encoder_init_file(path.string().c_str(), &config, &encoder) != MA_SUCCESS)
-        {
-            ADD_FAILURE() << "could not write " << path;
-            return path;
-        }
-        ma_uint64 written = 0;
-        EXPECT_EQ(::ma_encoder_write_pcm_frames(&encoder, samples.data(), samples.size(), &written), MA_SUCCESS);
-        ::ma_encoder_uninit(&encoder);
-        EXPECT_EQ(written, samples.size());
+        WriteWave(path, samples, 1);
         return path;
     }
 } // namespace OloEngine::Tests

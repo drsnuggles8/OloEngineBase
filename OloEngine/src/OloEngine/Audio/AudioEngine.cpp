@@ -18,6 +18,11 @@
 #include <algorithm>
 #include <cmath>
 
+// Before 0.11.26 a smoothed volume was written on the game thread into state the mixer was
+// using, and a ramp longer than one block ran past its target (see kVolumeRampFrames).
+static_assert(MA_VERSION_MAJOR > 0 || MA_VERSION_MINOR > 11 || (MA_VERSION_MINOR == 11 && MA_VERSION_REVISION >= 26),
+              "miniaudio 0.11.26 or later is required: reconfigure so that vcpkg installs the pinned version");
+
 namespace OloEngine
 {
     // Volume changes ramp over this many frames (21 ms at 48 kHz), just over one frame at

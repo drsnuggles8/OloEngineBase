@@ -168,15 +168,59 @@ TEST(AudioSourceVolume, AChangeRampsInsteadOfStepping)
     config.VolumeMultiplier = 0.9f;
     source->SetConfig(config);
     source->Play();
-    (void)audio.Render(kOfflineRate / 4 + 120); // a quarter second and a quarter cycle: near a peak
+    const auto before = audio.Render(kOfflineRate / 4 + 120); // a quarter second and a quarter cycle
     source->SetVolume(0.05f);
     const auto mix = audio.Render(4096);
+    // A step would be between the last sample before the change and the first one after it.
+    f32 last = before[before.size() - 2];
+    ASSERT_GT(std::abs(last), 0.7f) << "the change comes at a peak, where a step is largest";
     f32 step = 0.0f;
-    for (sizet i = 2; i < mix.size(); i += 2)
-        step = std::max(step, std::abs(mix[i] - mix[i - 2]));
+    for (sizet i = 0; i < mix.size(); i += 2)
+    {
+        step = std::max(step, std::abs(mix[i] - last));
+        last = mix[i];
+    }
     // The sine itself moves by at most 0.72 x 2 pi x 100 / 48000 a sample.
     EXPECT_LT(step, 0.012f);
     EXPECT_LT(audio.Rms(std::span(mix).last(1024), 0), 0.05) << "and it arrives";
+}
+
+// The ramp is longer than a block of the mixer, so it spans several. It must stop at its
+// target: one that runs on past zero turns the wave over and snaps back, which is a click.
+TEST(AudioSourceVolume, AFadeToSilenceStopsAtSilence)
+{
+    const auto path = WriteSine("fade.wav", 100, 0.8f);
+    for (const u32 block : { 256u, 480u, 800u })
+    {
+        const OfflineAudio audio;
+        auto source = Ref<AudioSource>::Create(path.string().c_str());
+        AudioSourceConfig config;
+        config.Looping = true;
+        source->SetConfig(config);
+        source->Play();
+        (void)audio.Render(kOfflineRate / 4); // whole cycles
+        source->SetVolume(0.0f);
+        std::vector<f32> mix;
+        while (mix.size() < sizet{ 2 } * 4096)
+        {
+            const auto next = audio.Render(block);
+            mix.insert(mix.end(), next.begin(), next.end());
+        }
+        f32 lowest = 1.0f;
+        f32 highest = 0.0f;
+        for (sizet frame = 0; frame < mix.size() / 2; ++frame)
+        {
+            const f32 sine = 0.8f * static_cast<f32>(std::sin(2.0 * std::numbers::pi * 100.0 * static_cast<f64>(frame) / kOfflineRate));
+            if (std::abs(sine) < 0.2f)
+                continue; // too small to divide by
+            const f32 gain = mix[2 * frame] / sine;
+            lowest = std::min(lowest, gain);
+            highest = std::max(highest, gain);
+        }
+        EXPECT_GE(lowest, -1e-3f) << "blocks of " << block;
+        EXPECT_GT(highest, 0.8f) << "it starts from where it was";
+        EXPECT_EQ(audio.Rms(std::span(mix).last(1024), 0), 0.0) << "and it arrives";
+    }
 }
 
 TEST(AudioSourceListenerRelative, PlacementPansWithoutChangingTheLoudness)

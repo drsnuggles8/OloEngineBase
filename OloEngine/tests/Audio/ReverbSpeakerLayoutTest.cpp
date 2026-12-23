@@ -8,6 +8,8 @@
 
 #include "OfflineAudio.h"
 
+#include "Functional/FunctionalTest.h"
+
 #include "OloEngine/Audio/AudioSource.h"
 #include "OloEngine/Audio/DSP/DelayLine.h"
 #include "OloEngine/Audio/DSP/Reverb.h"
@@ -136,14 +138,19 @@ TEST_P(ReverbSpeakerLayout, ACentredSoundIsAsWetAsInStereo)
 
 INSTANTIATE_TEST_SUITE_P(Channels, ReverbSpeakerLayout, ::testing::Values(1u, 2u, 6u, 8u));
 
-// The A/B of #2072: the stereo bus against the algorithm it ran before, built here
-// from the same delay line and model.
+// The stereo bus against the algorithm it ran before #2072, built here from the same delay
+// line and model. The bus's own output is written to OloEditor/assets/tests/visual/
+// ReverbStereo_Bus.wav (git-ignored): this test on another revision of Reverb.cpp writes the
+// other side of an A/B.
 TEST(ReverbStereo, TheStereoBusIsUnchanged)
 {
     const auto clip = ReferenceClip(2, kOfflineRate);
     const OfflineAudio audio(2);
     ASSERT_NE(AudioEngine::GetMasterReverb(), nullptr);
     const auto out = ThroughTheBus(audio, clip, 2);
+    const auto evidence = Functional::GetEditorRoot() / "assets" / "tests" / "visual";
+    std::filesystem::create_directories(evidence);
+    WriteWave(evidence / "ReverbStereo_Bus.wav", out, 2);
 
     Audio::DSP::DelayLine delay(static_cast<int>(kOfflineRate) + 1);
     delay.SetConfig(2, kOfflineRate);
