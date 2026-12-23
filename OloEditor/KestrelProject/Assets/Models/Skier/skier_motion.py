@@ -383,21 +383,26 @@ def attendant(phase):
         rub = pulse(phase, .20, .27, .37, .46)
         people = pulse(phase, .29, .35, .43, .49)
         stroke = sin(tau * 14 * phase) * rub
+        round_ = pulse(phase, .195, .23, .235, .275) + pulse(phase, .37, .41, .43, .47)  # the hands go round the hips
         return stand.add(look=.92 * bars - .62 * people, yaw=.30 * bars - .14 * people, hip_yaw=.10 * bars, x=-.045 * people, hip_roll=-.08 * people,
                          roll=.05 * people, nod=.10 * rub * (1 - people), pitch=.05 * rub,
-                         left_arm_x=-.200 * rub, left_arm_y=(.313 + .022 * stroke / max(rub, 1e-3)) * rub, left_arm_z=.235 * rub,
-                         right_arm_x=.200 * rub, right_arm_y=(.331 - .022 * stroke / max(rub, 1e-3)) * rub, right_arm_z=.245 * rub,
+                         left_arm_x=-.200 * rub + .07 * round_, left_arm_y=(.313 + .022 * stroke / max(rub, 1e-3)) * rub, left_arm_z=.235 * rub,
+                         right_arm_x=.200 * rub - .05 * people - .07 * round_, right_arm_y=(.331 - .022 * stroke / max(rub, 1e-3)) * rub, right_arm_z=.245 * rub,
                          left_arm_close=-.6 * rub, right_arm_close=-.6 * rub)
     # Steps in, reaches up for the carrier from its left, draws it down and round, lets go and nods the guest off.
     reach = stand.but(height=.915, x=.050, pitch=.02, yaw=.42, hip_yaw=.16, roll=.04, nod=-.22, look=.85, tilt=.05, hip_roll=.02,
-                      left=Leg(x=.200, z=.050, yaw=.40), right=Leg(x=-.150, z=.020, yaw=-.10),
+                      left=Leg(x=.200, z=.050, yaw=.36),
                       left_arm=Arm(x=.392, y=.200, z=.385, elbow=.10, slack=1), right_arm=Arm(x=-.260, y=-.340, z=.260, elbow=.20, slack=1))
     give = stand.but(height=.850, x=.040, z=-.030, hip_pitch=.18, pitch=.34, yaw=-.22, hip_yaw=-.06, roll=-.02, nod=.18, look=-.12,
-                     left=Leg(x=.200, z=.050, yaw=.30), right=Leg(x=-.170, z=.030, yaw=-.20),
+                     left=Leg(x=.200, z=.050, yaw=.36),
                      left_arm=Arm(x=.150, y=-.310, z=.410, elbow=.20, slack=1), right_arm=Arm(x=-.180, y=-.330, z=.400, elbow=.15, slack=1))
-    off = stand.but(height=.920, x=.015, pitch=.05, yaw=-.12, nod=.16, look=-.30,
+    off = stand.but(height=.920, x=.015, pitch=.05, yaw=-.12, nod=.16, look=-.30, left=Leg(x=.200, z=.050, yaw=.36),
                     left_arm=Arm(x=.260, y=-.420, z=.220, slack=1), right_arm=Arm(x=-.300, y=-.260, z=.330, elbow=.15, slack=1))
-    return poses(phase, (HALF, stand), (.625, reach.add(left_arm_x=-.030, left_arm_y=-.085, left_arm_z=-.020)), (.68, reach.add(height=-.010)), (.80, give), (.90, off), (1, stand))
+    body = poses(phase, (HALF, stand), (.625, reach.add(left_arm_x=-.030, left_arm_y=-.085, left_arm_z=-.020)), (.68, reach.add(height=-.010)), (.80, give), (.90, off), (1, stand))
+    # The right foot stays. The left one is lifted, set further out, and brought back at the end.
+    out = ease((phase - .53) / .07) - ease((phase - .92) / .06)
+    lifts = pulse(phase, .515, .555, .575, .615) + pulse(phase, .905, .94, .96, .995)
+    return body.but(left=replace(stand.left, x=mix(.120, .200, out), z=mix(-.010, .050, out), yaw=mix(.16, .36, out), y=.050 * lifts)).add(left_heel=.12 * lifts, x=-.030 * lifts, hip_roll=-.03 * lifts)
 
 
 

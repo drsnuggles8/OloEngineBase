@@ -24,9 +24,12 @@ namespace Kestrel::LiftBoarding
         // The queue widens from the head's files to four between these places.
         constexpr f32 kWidenFrom = 2.0f;
         constexpr f32 kWidenTo = 10.0f;
-        constexpr f32 kUntidyAcross = 0.24f;
+        // Every other row stands this far to one side, the rest to the other: the tips of the skis
+        // slip in between the tails ahead, and nobody stands on anybody's skis.
+        constexpr f32 kRowAside = 0.24f;
+        constexpr f32 kUntidyAcross = 0.14f;
         constexpr f32 kUntidyAlong = 0.24f;
-        constexpr f32 kUntidyYaw = 0.35f;
+        constexpr f32 kUntidyYaw = 0.22f;
         constexpr f32 kCornerRadius = 0.6f;
         // The row moves up over kShuffleSeconds, each place a moment after the one ahead.
         constexpr f32 kShuffleSeconds = 1.2f;
@@ -299,7 +302,7 @@ namespace Kestrel::LiftBoarding
         // side where four become two.
         constexpr std::array<f32, kFiles> kOrder{ -1.5f, 0.5f, -0.5f, 1.5f };
         const f32 widened = Widened(ahead);
-        const f32 file = kFileWidth * kOrder[ordinal % kFiles];
+        const f32 file = kFileWidth * kOrder[ordinal % kFiles] + (ordinal / kFiles % 2 == 0 ? -kRowAside : kRowAside);
         const f32 atHead = ordinal % 2 == 0 ? -plan.HeadSpread : plan.HeadSpread;
         // Nobody is untidy at the very front: it is where the way in begins.
         const f32 untidy = std::clamp(0.5f * ahead, 0.0f, 1.0f);

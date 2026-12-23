@@ -467,6 +467,47 @@ namespace Kestrel::Tests
         EXPECT_LT(alike, pairs / 3);
     }
 
+    // Every fifth stood on somebody's skis: a row is 1.6 m behind the next one, and a ski is 1.9 m long.
+    TEST(LiftBoarding, NobodyInAQueueStandsOnSomebodysSkis)
+    {
+        const auto valley = LB::PlanValley(Machine(LB::Kind::Chair, 2), 1.2f);
+        constexpr u32 count = 120;
+        u32 crossed = 0, stood = 0;
+        std::vector<LB::Stance> places;
+        for (u32 i = 0; i < count; ++i)
+            places.push_back(LB::QueuePlace(valley, i, static_cast<f32>(i), { LB::Unit(i + 1, 21), LB::Unit(i + 1, 22) }));
+        const auto crosses = [&](const LB::Stance& one, const LB::Stance& other)
+        {
+            // Points along the skis of one, in the frame of the other.
+            for (const f32 side : { -0.12f, 0.12f })
+            {
+                for (f32 along = -0.88f; along <= 1.0f; along += 0.04f)
+                {
+                    const f32 c = std::cos(one.Yaw), s = std::sin(one.Yaw);
+                    const glm::vec2 at(one.At.x + side * c + along * s - other.At.x, one.At.z - side * s + along * c - other.At.z);
+                    const f32 oc = std::cos(other.Yaw), os = std::sin(other.Yaw);
+                    const glm::vec2 local(at.x * oc - at.y * os, at.x * os + at.y * oc);
+                    if (local.y > -0.88f && local.y < 1.0f && std::abs(std::abs(local.x) - 0.12f) < 0.06f)
+                        return true;
+                }
+            }
+            return false;
+        };
+        for (u32 i = 12; i < count; ++i) // behind where four files become two
+        {
+            ++stood;
+            for (u32 other = i - 9; other < i; ++other)
+            {
+                if (crosses(places[i], places[other]))
+                {
+                    ++crossed;
+                    break;
+                }
+            }
+        }
+        EXPECT_LT(crossed, stood / 10);
+    }
+
     // Long gliding steps, as people take on skis: they took five a second, half a metre each.
     TEST(LiftBoarding, NobodyTripsAlongInTinySteps)
     {
