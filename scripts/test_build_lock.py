@@ -13,7 +13,8 @@ import unittest.mock
 WRAPPER = Path(__file__).resolve().parents[1] / '.claude/skills/run-oloengine/build-lock.ps1'
 
 
-def wait_for(predicate, timeout=20):
+# Only a failing test waits this long. On a busy box the lock script alone took up to 31 s to start.
+def wait_for(predicate, timeout=60):
     deadline = time.monotonic() + timeout
     while not predicate():
         if time.monotonic() >= deadline:
