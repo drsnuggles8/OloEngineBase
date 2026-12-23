@@ -87,7 +87,8 @@ namespace OloEngine::Tests
             return kFirstStepSeconds - static_cast<f32>(plan.WarmupFrames - frame) * kWarmupSeconds;
         }
 
-        // Fixed, so a run's entity ids do not depend on a random draw.
+        // Fixed, so a run's entity ids do not depend on a random draw. The next free
+        // one when the scene has an entity with this id.
         constexpr u64 kCameraId = 0x4F4C4F46494C4D31ull; // "OLOFILM1"
 
         // Thrown out of a replay when the last picture is taken.
@@ -367,6 +368,7 @@ namespace OloEngine::Tests
                 }
 
                 TakeCamera();
+                LoadGround(scene);
                 try
                 {
                     ResolveGroundPoints(m_Plan.Camera, [&scene](f32 x, f32 z) -> std::optional<f32>
@@ -544,7 +546,8 @@ namespace OloEngine::Tests
                 const auto cameras = scene.GetAllEntitiesWith<CameraComponent>();
                 for (const auto entity : cameras)
                     cameras.get<CameraComponent>(entity).Primary = false;
-                Entity camera = scene.CreateEntityWithUUID(UUID(kCameraId), "Film Camera");
+                m_CameraId = FreeEntityId(scene, kCameraId);
+                Entity camera = scene.CreateEntityWithUUID(m_CameraId, "Film Camera");
                 scene.MarkRuntimeOwned(camera);
                 auto& component = camera.AddComponent<CameraComponent>();
                 component.Primary = true;
@@ -555,7 +558,7 @@ namespace OloEngine::Tests
             void SetCamera(const CameraPose& pose)
             {
                 auto& scene = *m_Scene;
-                Entity camera = scene.TryGetEntityWithUUID(UUID(kCameraId)).value();
+                Entity camera = scene.TryGetEntityWithUUID(m_CameraId).value();
                 auto& transform = camera.GetComponent<TransformComponent>();
                 transform.Translation = scene.AbsoluteToRebased(pose.Position);
                 transform.SetRotationEuler({ -glm::radians(pose.PitchDegrees), -glm::radians(pose.YawDegrees), 0.0f });
@@ -596,6 +599,7 @@ namespace OloEngine::Tests
             Ref<Scene> m_Scene;
             std::optional<GameTrace> m_Trace;
             const GameReplayHooks* m_Hooks = nullptr;
+            UUID m_CameraId{ kCameraId };
             std::string m_DigestNote;
             Json m_Fingerprint;
             Json m_Replay;
@@ -810,29 +814,11 @@ namespace OloEngine::Tests
         {
             m_Plan = &plan;
             SetScene(scene);
-            auto& settings = Renderer3D::GetRendererSettings();
-            auto& post = Renderer3D::GetPostProcessSettings();
-            if (plan.Quality || Project::GetActive())
-            {
-                const auto tier = plan.Quality ? GetPresetSettings(*plan.Quality) : Project::GetActive()->GetConfig().QualityTiering;
-                auto shadows = Renderer3D::GetShadowMap().GetSettings();
-                ApplyTieringToSettings(tier, post, shadows);
-                ApplyTieringToRendererSettings(tier, settings);
-                Renderer3D::GetShadowMap().SetSettings(shadows);
-            }
-            settings.Path = plan.Path;
-            settings.ShowGrid = false;
-            if (plan.Msaa)
-                settings.Deferred.MSAASampleCount = *plan.Msaa;
-            if (plan.Upscale)
-                post.Upscale = *plan.Upscale;
-            if (plan.Taa)
-                post.TAAEnabled = *plan.Taa;
-            if (plan.Exposure)
-            {
-                post.AutoExposureEnabled = false;
-                post.Exposure = *plan.Exposure;
-            }
+            const auto project = Project::GetActive();
+            auto shadows = Renderer3D::GetShadowMap().GetSettings();
+            ApplyPicture(plan, *scene, project ? &project->GetConfig().QualityTiering : nullptr, Renderer3D::GetRendererSettings(),
+                         Renderer3D::GetPostProcessSettings(), shadows);
+            Renderer3D::GetShadowMap().SetSettings(shadows);
             Renderer3D::ApplyRendererSettings();
             EnableRendering(plan.Width, plan.Height);
 
@@ -849,6 +835,7 @@ namespace OloEngine::Tests
 
         void Tick(Scene&, f32 seconds) override
         {
+            m_FrameBefore = RendererProfiler::GetInstance().GetCurrentFrameNumber();
             RunFramesInFlight(1, seconds);
         }
 
@@ -856,11 +843,8 @@ namespace OloEngine::Tests
         {
             if (!moment.Picture)
                 return;
-            // The profiler publishes a frame when the next one begins: these are the
-            // step before the picture's.
-            const auto& frame = RendererProfiler::GetInstance().GetLastCompletedFrameData();
-            row["frame"] = { { "draw_calls", frame.m_DrawCalls }, { "triangles", frame.m_TrianglesRendered }, { "crowd_members", frame.m_CrowdMembersSubmitted } };
-            row["timing"] = { { "cpu_ms", frame.m_CPUTime }, { "gpu_ms", frame.m_GPUTimeStatus == GpuTimingStatus::Valid ? Json(frame.m_GPUTime) : Json(nullptr) } };
+            if (!ReadFrame(m_FrameBefore, row))
+                throw std::runtime_error(std::format("step {} drew no frame, so picture {} would show an older one", moment.Step, *moment.Picture));
 
             std::vector<u8> pixels;
             u32 width = 0;
@@ -908,6 +892,7 @@ namespace OloEngine::Tests
         std::optional<Plan> m_Loaded;
         fs::path m_Directory;
         const Plan* m_Plan = nullptr;
+        u32 m_FrameBefore = 0;
         std::vector<u8> m_Previous;
     };
 

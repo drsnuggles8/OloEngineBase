@@ -15,6 +15,7 @@
 
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/Ref.h"
+#include "OloEngine/Core/UUID.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
 #include "OloEngine/Renderer/QualityTiering.h"
@@ -36,6 +37,7 @@
 namespace OloEngine
 {
     class Scene;
+    struct ShadowSettings;
 }
 
 namespace OloEngine::Tests::Film
@@ -193,7 +195,28 @@ namespace OloEngine::Tests::Film
     // entity or the instance is not there.
     [[nodiscard]] std::optional<glm::vec3> FindTarget(Scene& scene, const CameraFollow& follow, std::string& reason);
 
+    // `wanted`, or the next id no entity of the scene has: CreateEntityWithUUID
+    // takes the id from an entity that has it, and the game then finds the wrong one.
+    [[nodiscard]] UUID FreeEntityId(const Scene& scene, u64 wanted);
+
+    // ── The picture ─────────────────────────────────────────────────────────
+
+    // The settings a film draws with: the scene's authored post-processing, the
+    // plan's quality preset (else `projectTier`, null without a project), and what
+    // the plan sets itself.
+    void ApplyPicture(const Plan& plan, const Scene& scene, const QualityTieringSettings* projectTier, RendererSettings& renderer,
+                      PostProcessSettings& post, ShadowSettings& shadows);
+
+    // Adds `frame` and `timing` of the frame just drawn. `frameBefore` is the
+    // profiler's frame number before it; false when no frame was drawn since.
+    [[nodiscard]] bool ReadFrame(u32 frameBefore, Json& row);
+
     // ── Clearance ───────────────────────────────────────────────────────────
+
+    // Gives every terrain that is not streamed the height field its first rendered
+    // frame would build (an image, a noise recipe or flat), so the ground is there
+    // before that frame, and in a run that renders none.
+    void LoadGround(Scene& scene);
 
     // Says what a camera position is inside of, from the CPU copies of the world:
     // the terrain's height field, the plants its foliage layers place (the

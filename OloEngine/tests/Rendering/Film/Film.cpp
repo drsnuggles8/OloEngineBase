@@ -6,7 +6,9 @@
 #include "OloEngine/Project/ContentPath.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Project/GameModule/GameStateViews.h"
+#include "OloEngine/Renderer/Debug/RendererProfiler.h"
 #include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
+#include "OloEngine/Renderer/Shadow/ShadowMap.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
@@ -103,7 +105,7 @@ namespace OloEngine::Tests::Film
             [[nodiscard]] u32 Count(const char* key, u32 low, u32 high) const
             {
                 const auto& value = At(key);
-                if (!value.is_number_unsigned() || value.get<u64>() < low || value.get<u64>() > high)
+                if (!IsWhole(value) || value.get<u64>() < low || value.get<u64>() > high)
                     Refuse(Name(key), std::format("must be a whole number from {} to {}", low, high));
                 return value.get<u32>();
             }
@@ -118,7 +120,7 @@ namespace OloEngine::Tests::Film
             [[nodiscard]] u64 Whole(const char* key) const
             {
                 const auto& value = At(key);
-                if (value.is_number_unsigned())
+                if (IsWhole(value))
                     return value.get<u64>();
                 if (value.is_string())
                 {
@@ -203,6 +205,13 @@ namespace OloEngine::Tests::Film
             }
 
           private:
+            // Parsed text holds a whole number as unsigned, a document built in
+            // code as signed: the value decides, not how it is stored.
+            static bool IsWhole(const Json& value)
+            {
+                return value.is_number_unsigned() || (value.is_number_integer() && value.get<i64>() >= 0);
+            }
+
             static f32 ReadNumber(const Json& value, const std::string& where, f32 low, f32 high)
             {
                 if (!value.is_number())
@@ -586,7 +595,79 @@ namespace OloEngine::Tests::Film
         return scene.RebasedToAbsolute(glm::vec3(world[3]));
     }
 
+    UUID FreeEntityId(const Scene& scene, u64 wanted)
+    {
+        while (wanted == 0 || scene.TryGetEntityWithUUID(UUID(wanted)))
+            ++wanted;
+        return UUID(wanted);
+    }
+
+    // ── The picture ─────────────────────────────────────────────────────────
+
+    void ApplyPicture(const Plan& plan, const Scene& scene, const QualityTieringSettings* projectTier, RendererSettings& renderer,
+                      PostProcessSettings& post, ShadowSettings& shadows)
+    {
+        // The hosts' order (SceneTransition::ApplySceneRenderSettings): what the
+        // scene was authored with, the quality tier over it, then the plan.
+        post = scene.GetPostProcessSettings();
+        std::optional<QualityTieringSettings> tier;
+        if (plan.Quality)
+            tier = GetPresetSettings(*plan.Quality);
+        else if (projectTier)
+            tier = *projectTier;
+        if (tier)
+        {
+            ApplyTieringToSettings(*tier, post, shadows);
+            ApplyTieringToRendererSettings(*tier, renderer);
+        }
+        renderer.Path = plan.Path;
+        renderer.ShowGrid = false;
+        if (plan.Msaa)
+            renderer.Deferred.MSAASampleCount = *plan.Msaa;
+        if (plan.Upscale)
+            post.Upscale = *plan.Upscale;
+        if (plan.Taa)
+            post.TAAEnabled = *plan.Taa;
+        if (plan.Exposure)
+        {
+            post.AutoExposureEnabled = false;
+            post.Exposure = *plan.Exposure;
+        }
+    }
+
+    bool ReadFrame(u32 frameBefore, Json& row)
+    {
+        const auto& profiler = RendererProfiler::GetInstance();
+        if (profiler.GetCurrentFrameNumber() == frameBefore)
+            return false;
+        // Not GetLastCompletedFrameData: that one is published when the NEXT frame
+        // begins. The counts stay in the current frame's data until then.
+        const auto& frame = profiler.GetCurrentFrameData();
+        row["frame"] = { { "draw_calls", frame.m_DrawCalls }, { "triangles", frame.m_TrianglesRendered }, { "crowd_members", frame.m_CrowdMembersSubmitted } };
+        // The GPU's timestamps come back some frames late, so this one belongs to
+        // an earlier frame, and its name says so.
+        row["timing"]["cpu_ms"] = frame.m_CPUTime;
+        row["timing"]["gpu_ms_of_an_earlier_frame"] = frame.m_GPUTimeStatus == GpuTimingStatus::Valid ? Json(frame.m_GPUTime) : Json(nullptr);
+        return true;
+    }
+
     // ── Clearance ───────────────────────────────────────────────────────────
+
+    void LoadGround(Scene& scene)
+    {
+        const auto terrains = scene.GetAllEntitiesWith<TerrainComponent>();
+        for (const auto entity : terrains)
+        {
+            auto& terrain = terrains.get<TerrainComponent>(entity);
+            if (terrain.m_StreamingEnabled || terrain.m_TerrainData)
+                continue;
+            TArray<f32> heights;
+            std::span<const f32> samples;
+            u32 resolution = 0;
+            if (Scene::CpuTerrainHeights(terrain, heights, samples, resolution))
+                terrain.m_TerrainData = TerrainData::FromCPUHeights(resolution, std::move(heights));
+        }
+    }
 
     std::vector<f32> CrownRadii(const std::filesystem::path& mesh)
     {
@@ -745,18 +826,34 @@ namespace OloEngine::Tests::Film
         }
 
         // Placing every plant takes seconds on a 10 km terrain, so only for a
-        // camera low enough to meet one.
+        // camera low enough to meet one, or beside the terrain and near its edge.
         constexpr f32 kTallestPlant = 80.0f;
-        if (height && position.y >= *height - 1.0f && position.y < *height + kTallestPlant)
+        constexpr f32 kWidestCrown = 40.0f;
+        bool amongPlants = height && position.y >= *height - 1.0f && position.y < *height + kTallestPlant;
+        const auto terrains = m_Scene.GetAllEntitiesWith<TerrainComponent>();
+        for (const auto entity : terrains)
+        {
+            const auto& terrain = terrains.get<TerrainComponent>(entity);
+            const std::string name = Entity{ entity, &m_Scene }.GetName();
+            if (!terrain.m_StreamingEnabled && (!terrain.m_TerrainData || terrain.m_TerrainData->GetResolution() < 2))
+                Note("the ground of '" + name + "' was not checked: its height field did not load");
+            if (height)
+                continue;
+            if (terrain.m_StreamingEnabled)
+                Note("the ground of '" + name + "' was not checked: its tiles are not loaded without a GPU");
+            else if (terrain.m_TerrainData && terrain.m_TerrainData->GetRecipe() && terrain.m_TerrainData->GetRecipe()->Radius > 0)
+                Note("the camera leaves the height field of '" + name + "', and the distant terrain around it was not checked");
+            const glm::vec3 local = glm::vec3(glm::inverse(m_Scene.ComputeWorldTransform(entity)) * glm::vec4(position, 1.0f));
+            amongPlants |= local.x > -kWidestCrown && local.x < terrain.m_WorldSizeX + kWidestCrown && local.z > -kWidestCrown &&
+                           local.z < terrain.m_WorldSizeZ + kWidestCrown;
+        }
+        if (amongPlants)
         {
             if (!m_Plants)
                 BuildPlants();
             for (const auto& field : m_Plants->Fields)
             {
                 const glm::vec3 local = glm::vec3(glm::inverse(m_Scene.ComputeWorldTransform(field.Terrain)) * glm::vec4(position, 1.0f));
-                // Clearings cut since the plants were placed only take plants away.
-                if (IsForestCleared(field.Data->GetForestClearings(), { local.x, local.z }))
-                    continue;
                 const i32 reach = static_cast<i32>(std::ceil(field.Widest / Plants::kCellMetres));
                 const i32 cx = Plants::Cell(local.x);
                 const i32 cz = Plants::Cell(local.z);
@@ -769,6 +866,8 @@ namespace OloEngine::Tests::Film
                             continue;
                         for (const auto& plant : cell->second)
                         {
+                            // A clearing cut since the plants were placed takes away what is
+                            // rooted in it. A crown from outside still reaches over its edge.
                             const f32 up = (local.y - plant.Base.y) / plant.Height;
                             if (up < 0.0f || up > 1.0f || IsForestCleared(field.Data->GetForestClearings(), { plant.Base.x, plant.Base.z }))
                                 continue;

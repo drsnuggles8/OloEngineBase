@@ -11,8 +11,10 @@
 
 #include "OloEngine/Animation/AnimatedMeshComponents.h"
 #include "OloEngine/Renderer/Camera/EditorCamera.h"
+#include "OloEngine/Renderer/Debug/RendererProfiler.h"
 #include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
 #include "OloEngine/Renderer/MeshSource.h"
+#include "OloEngine/Renderer/Shadow/ShadowMap.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
@@ -21,12 +23,15 @@
 
 #include <gtest/gtest.h>
 #include <glm/gtc/matrix_transform.hpp>
+#include <stb_image/stb_image_write.h>
 
 #include <algorithm>
+#include <array>
 #include <fstream>
 #include <functional>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace OloEngine::Tests::Film
 {
@@ -153,6 +158,10 @@ namespace OloEngine::Tests::Film
         EXPECT_EQ(ParsePlan(document).TotalSteps(), 23u * 15u + 1u);
         document["pictures"] = 1;
         EXPECT_EQ(ParsePlan(document).TotalSteps(), 1u);
+        for (const auto& wrong : { Json(-1), Json(2.5), Json("3") })
+            EXPECT_TRUE(Says(Refusal([&wrong](Json& d)
+                                     { d["pictures"] = wrong; }),
+                             "whole number"));
     }
 
     TEST(FilmCamera, LooksWhereTheEditorCameraWithTheSameAnglesLooks)
@@ -225,6 +234,77 @@ namespace OloEngine::Tests::Film
         EXPECT_TRUE(Says(reason, "did you mean 'Lift carriers'"));
     }
 
+    TEST(FilmCamera, TakesNoEntitysIdWhenTheSceneAlreadyUsesTheFilmsOwn)
+    {
+        auto scene = Scene::Create();
+        EXPECT_EQ(static_cast<u64>(FreeEntityId(*scene, 4242)), 4242u);
+        const Entity guest = scene->CreateEntityWithUUID(UUID(4242), "Guest");
+        const UUID free = FreeEntityId(*scene, 4242);
+        EXPECT_NE(static_cast<u64>(free), 4242u);
+        (void)scene->CreateEntityWithUUID(free, "Film Camera");
+        EXPECT_EQ(scene->TryGetEntityWithUUID(UUID(4242)), guest);
+    }
+
+    TEST(FilmPicture, DrawsWhatTheSceneAuthoredExceptWhatThePlanSets)
+    {
+        auto scene = Scene::Create();
+        PostProcessSettings authored;
+        authored.Exposure = 1.2f;
+        authored.AutoExposureEnabled = true;
+        authored.VignetteEnabled = true;
+        scene->SetPostProcessSettings(authored);
+
+        Plan plan;
+        RendererSettings renderer;
+        PostProcessSettings post; // what the film before this one left
+        post.Exposure = 7.0f;
+        ShadowSettings shadows;
+        ApplyPicture(plan, *scene, nullptr, renderer, post, shadows);
+        EXPECT_NEAR(post.Exposure, 1.2f, 1.0e-6f);
+        EXPECT_TRUE(post.AutoExposureEnabled);
+        EXPECT_TRUE(post.VignetteEnabled);
+        EXPECT_EQ(renderer.Path, plan.Path);
+
+        QualityTieringSettings project = GetPresetSettings(QualityPreset::High);
+        project.VignetteEnabled = false;
+        plan.Exposure = 0.5f;
+        ApplyPicture(plan, *scene, &project, renderer, post, shadows);
+        EXPECT_NEAR(post.Exposure, 0.5f, 1.0e-6f);
+        EXPECT_FALSE(post.AutoExposureEnabled) << "a fixed exposure turns the meter off";
+        EXPECT_FALSE(post.VignetteEnabled) << "the quality tier lies over what the scene authored";
+        EXPECT_EQ(shadows.Resolution, project.ShadowResolution);
+    }
+
+    TEST(FilmPicture, ARowDescribesTheFrameOfItsOwnPicture)
+    {
+        auto& profiler = RendererProfiler::GetInstance();
+        struct ResetProfiler
+        {
+            ~ResetProfiler()
+            {
+                RendererProfiler::GetInstance().Reset();
+            }
+        } resetProfiler;
+        profiler.Reset();
+        const auto draw = [&profiler](u32 calls)
+        {
+            profiler.BeginFrame();
+            profiler.IncrementCounter(RendererProfiler::MetricType::DrawCalls, calls);
+            profiler.RecordCrowdMembers(calls * 10);
+            profiler.EndFrame();
+        };
+        draw(7); // warm-up
+        const u32 before = profiler.GetCurrentFrameNumber();
+        Json row = Json::object();
+        EXPECT_FALSE(ReadFrame(before, row)) << "no frame since";
+        EXPECT_TRUE(row.empty());
+        draw(3);
+        ASSERT_TRUE(ReadFrame(before, row));
+        EXPECT_EQ(row["frame"]["draw_calls"].get<u32>(), 3u);
+        EXPECT_EQ(row["frame"]["crowd_members"].get<u32>(), 30u);
+        EXPECT_TRUE(row["timing"].contains("cpu_ms"));
+    }
+
     TEST(FilmClearance, FindsACameraInTheGroundInATreesCrownAndInAnObjectAndNowhereElse)
     {
         const auto cone = WriteCone();
@@ -258,6 +338,11 @@ namespace OloEngine::Tests::Film
         EXPECT_EQ(at(root + glm::vec3(0, 21, 0)), "") << "above the tree";
         EXPECT_TRUE(clearance.Notes().empty()) << clearance.Notes().front();
 
+        // A clearing beside the tree leaves it: its crown reaches into the clearing.
+        const std::array beside{ ForestCorridor{ { root.x + 5, root.z - 20 }, { root.x + 5, root.z + 20 }, 6.0f } };
+        ASSERT_TRUE(surface.m_TerrainData->SetForestClearings(beside));
+        EXPECT_TRUE(Says(at(root + glm::vec3(5.0f, 2, 0)), "a tree of layer 'Spruce'"));
+
         // A clearing takes the tree away without a new placement.
         const std::array cut{ ForestCorridor{ { root.x - 20, root.z }, { root.x + 20, root.z }, 30.0f } };
         ASSERT_TRUE(surface.m_TerrainData->SetForestClearings(cut));
@@ -284,6 +369,48 @@ namespace OloEngine::Tests::Film
         EXPECT_EQ(at({ 133, 122, 126 }), "");
         Clearance allowed(*scene, 0.5f, { "Hut" });
         EXPECT_TRUE(allowed.Check({ 130, 122, 126 }).empty());
+    }
+
+    TEST(FilmClearance, ChecksTheGroundOfATerrainNoFrameHasBuiltYet)
+    {
+        const auto image = TempFile("heights.png");
+        const std::vector<u8> grey(16 * 16, 128);
+        ASSERT_NE(::stbi_write_png(image.string().c_str(), 16, 16, 1, grey.data(), 16), 0);
+
+        auto scene = Scene::Create();
+        Entity terrain = scene->CreateEntity("Hill");
+        auto& surface = terrain.AddComponent<TerrainComponent>();
+        surface.m_CollisionEnabled = false;
+        surface.m_WorldSizeX = surface.m_WorldSizeZ = kExtent;
+        surface.m_HeightScale = 100.0f;
+        surface.m_HeightmapPath = image.generic_string();
+
+        // Before: no height field, and the check says so instead of passing.
+        Clearance unloaded(*scene, 0.5f, {});
+        EXPECT_TRUE(unloaded.Check({ 100, 20, 100 }).empty());
+        ASSERT_EQ(unloaded.Notes().size(), 1u);
+        EXPECT_TRUE(Says(unloaded.Notes().front(), "the ground of 'Hill' was not checked"));
+
+        LoadGround(*scene);
+        ASSERT_TRUE(surface.m_TerrainData);
+        Clearance clearance(*scene, 0.5f, {});
+        const auto found = clearance.Check({ 100, 20, 100 }); // the surface is at 50.2 m
+        ASSERT_EQ(found.size(), 1u);
+        EXPECT_TRUE(Says(found.front(), "the ground (30.2 m deep)"));
+        EXPECT_TRUE(clearance.Check({ 100, 60, 100 }).empty());
+        EXPECT_TRUE(clearance.Notes().empty());
+    }
+
+    TEST(FilmClearance, SaysThatAStreamedTerrainWasNotChecked)
+    {
+        auto scene = Scene::Create();
+        auto& surface = scene->CreateEntity("Valley").AddComponent<TerrainComponent>();
+        surface.m_StreamingEnabled = true;
+        LoadGround(*scene);
+        Clearance clearance(*scene, 0.5f, {});
+        EXPECT_TRUE(clearance.Check({ 0, -10, 0 }).empty());
+        ASSERT_EQ(clearance.Notes().size(), 1u);
+        EXPECT_TRUE(Says(clearance.Notes().front(), "the ground of 'Valley' was not checked"));
     }
 
     TEST(FilmClearance, SaysWhichPlantsItCouldOnlyCheckRoughly)
