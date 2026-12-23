@@ -4404,7 +4404,7 @@ def gpu_grant_current(base: str, fdir: Path, slug: str, claim: str | None, grant
             h = next((h for h in holders(ledger.get("gpu") or {}) if grant_of(h) == grant), None)
             if h and h["kind"] == "timing" and not is_clocked(h) and not is_reserved(h):
                 now = local_now()  # gpu_claim_view() looked at the build lock, which takes seconds
-                if h.get("acked_at"):  # its run may be going on: start nothing, and leave the grant to reclaim()
+                if h.get("acked_at"):  # past the window no round starts, but a run may go on: reclaim() frees it
                     current = ends_in_window(ledger["gpu"], h, now)
                 else:
                     notes = restart_wait(ledger["gpu"], h, now, launching=True)
