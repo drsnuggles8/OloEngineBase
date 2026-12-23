@@ -289,6 +289,7 @@ The check passes for a correct implementation and for a broken one, so measure t
 | [vulkan-parallel-cascade-recording-fault.md](vulkan-parallel-cascade-recording-fault.md) | A device-fault checkpoint named `ScenePrepassPass` in every report. |
 | [motion-claims-need-runtime-frames.md](motion-claims-need-runtime-frames.md) | The dog's shimmer test "in motion" read back editor frames, where the guide solver never steps. |
 | [automation-build-invocation.md](automation-build-invocation.md) | A build's exit code is 0 three ways without anything having been built: the lock's stand-down, a no-op incremental. |
+| [build-pause.md](build-pause.md) | A build frozen for a timing run inside CTest's test discovery failed on resume with "Process terminated due to timeout". |
 | [incomplete-texture-samples-as-zero.md](incomplete-texture-samples-as-zero.md) | A sampled zero is a value, not an error, so the frame is wrong exactly where the feature is active, on one vendor only. |
 | [water-displaced-once-and-pinned-captures.md](water-displaced-once-and-pinned-captures.md) | A live-clock editor capture compared two wave phases and read as a backend geometry difference. |
 | [std-distributions-are-not-portable.md](std-distributions-are-not-portable.md) | Two platforms disagree about procedural content, or a test passes on one and fails on the other with no GPU difference behind it. |
