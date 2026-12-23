@@ -16001,7 +16001,8 @@ namespace OloEngine
                         foliage.m_Renderer->AdvanceRebuild();
                         foliage.m_Renderer->UpdateGroundCover(foliage.m_Layers, *terrain.m_TerrainData, terrain.m_Material.get(),
                                                               terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale,
-                                                              m_SnowSurface.get(), cameraPosition);
+                                                              Renderer3D::GetSnowSettings().Surface.Enabled ? m_SnowSurface.get() : nullptr,
+                                                              cameraPosition);
 
                         if (foliage.m_Renderer->UpdateStreamingResidency(foliage.m_Layers, cameraPosition))
                         {

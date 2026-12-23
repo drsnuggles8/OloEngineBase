@@ -45,6 +45,7 @@
 #include "OloEngine/Renderer/ResourceHandle.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
+#include "OloEngine/Snow/SnowSurfaceMap.h"
 #include "OloEngine/Terrain/Foliage/FoliageRenderer.h"
 #include "OloEngine/Terrain/TerrainGenerator.h"
 #include "OloEngine/Terrain/TerrainMaterial.h"
@@ -328,5 +329,54 @@ namespace OloEngine::Tests
         for (const auto& draw : foliage.m_Renderer->GetActiveLayerDrawInfo())
             whole += draw.InstanceCount;
         EXPECT_EQ(whole, plants) << "without a view the layer is whole";
+    }
+
+    // Deep snow takes the plants away, and they come back with the ground: when the snow map
+    // is switched off, and when another map takes its place.
+    TEST_F(GroundCoverViewTest, SnowBuriesThePlantsOnlyWhereAndWhileItIsDrawn)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        const auto filled = [](f32 depth)
+        {
+            auto map = Ref<SnowSurfaceMap>::Create();
+            EXPECT_TRUE(map->Configure(4, 4, {}, { 256.0f, 0.0f }, { 0.0f, 256.0f }));
+            std::array<SnowSurfaceMap::Cell, 16> cells;
+            cells.fill(SnowSurfaceMap::Encode({ .DepthMetres = depth }));
+            EXPECT_TRUE(map->SetTarget(cells));
+            map->Settle();
+            return map;
+        };
+        const auto deep = filled(3.0f);
+        const auto dusting = filled(0.01f);
+
+        EditorCamera camera(60.0f, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), 0.1f, 500.0f);
+        camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
+        camera.SetPose({ 128.0f, 3.0f, 128.0f }, 0.0f, 0.1f);
+        auto& foliage = m_TerrainEntity.GetComponent<FoliageComponent>();
+        for (int i = 0; i < 60 && (!foliage.m_Renderer || foliage.m_Renderer->GetTotalInstanceCount() == 0u); ++i)
+            RunEditorFrames(camera, 1);
+        ASSERT_TRUE(foliage.m_Renderer);
+        const u32 plants = foliage.m_Renderer->GetTotalInstanceCount();
+        ASSERT_GT(plants, 1000u);
+
+        struct KeepSnowSettings
+        {
+            SnowSettings Saved = Renderer3D::GetSnowSettings();
+            ~KeepSnowSettings()
+            {
+                Renderer3D::GetSnowSettings() = Saved;
+            }
+        } keepSnowSettings;
+        const auto shown = [&](const Ref<SnowSurfaceMap>& map, bool enabled)
+        {
+            GetScene().SetSnowSurface(map);
+            Renderer3D::GetSnowSettings().Surface.Enabled = enabled;
+            RunEditorFrames(camera, 2);
+            return foliage.m_Renderer->GetTotalInstanceCount();
+        };
+        EXPECT_EQ(shown(deep, true), 0u) << "three metres of snow cover every plant";
+        EXPECT_EQ(shown(deep, false), plants) << "the ground is drawn without the map, so its plants are too";
+        EXPECT_EQ(shown(deep, true), 0u);
+        EXPECT_EQ(shown(dusting, true), plants) << "the plants of the old map's snow stayed buried";
     }
 } // namespace OloEngine::Tests
