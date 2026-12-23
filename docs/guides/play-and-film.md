@@ -83,6 +83,9 @@ Yaw 0 looks along -Z and grows to the right. Pitch is positive looking down, as 
 
 - **`path`**: keys with `at` (0 is the first picture, 1 the last), `position`, and `yaw` and `pitch`
   or `look_at`. `"cut": true` jumps to a key instead of travelling to it. One key is a fixed pose.
+- **`flight`**: at least two places, each with `position`, and `yaw` and `pitch` or `look_at`. One smooth
+  curve through them at one speed with a soft start and stop, lifted over the ground: the flight of
+  KESTREL's [picture mode](kestrel-picture-mode.md).
 - **`zoom`**: `target`, `from` and `to` in metres, `yaw` and `pitch`, each one number or two for the
   first and last picture. The distance changes by the same factor in every picture.
 - **`follow`**: rides on `entity`, or on one `instance` of its instanced mesh (a chair, a skier), at

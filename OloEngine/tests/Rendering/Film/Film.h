@@ -17,6 +17,7 @@
 #include "OloEngine/Core/Ref.h"
 #include "OloEngine/Core/UUID.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
+#include "OloEngine/Renderer/Camera/CameraPath.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
 #include "OloEngine/Renderer/QualityTiering.h"
 #include "OloEngine/Renderer/RenderingPath.h"
@@ -59,12 +60,7 @@ namespace OloEngine::Tests::Film
 
     // Yaw and pitch are the editor camera's (olo_camera_set_pose): yaw 0 looks
     // along -Z and grows to the right, pitch is positive looking down.
-    struct CameraPose
-    {
-        glm::vec3 Position{ 0.0f };
-        f32 YawDegrees = 0.0f;
-        f32 PitchDegrees = 0.0f;
-    };
+    using CameraPose = CameraPath::Pose;
 
     struct CameraKey
     {
@@ -99,12 +95,22 @@ namespace OloEngine::Tests::Film
         f32 PitchDegrees = 0.0f;
     };
 
+    // A game's own camera flight (its picture mode): one smooth curve through the
+    // places, at one speed, with a soft start and stop. It passes them where the
+    // curve does, so they have no times.
+    struct CameraFlight
+    {
+        std::vector<CameraKey> Places;
+        // Made by ResolveGroundPoints, which knows the ground.
+        CameraPath::Flight Path;
+    };
+
     struct CameraPlan
     {
         f32 FovDegrees = 45.0f;
         f32 NearMetres = 0.2f;
         f32 FarMetres = 20'000.0f;
-        std::variant<std::vector<CameraKey>, CameraZoom, CameraFollow> Move;
+        std::variant<std::vector<CameraKey>, CameraZoom, CameraFollow, CameraFlight> Move;
     };
 
     struct ViewColumn
@@ -182,14 +188,15 @@ namespace OloEngine::Tests::Film
 
     using GroundHeight = std::function<std::optional<f32>(f32 x, f32 z)>;
 
-    // Turns every "above ground" point into a world position. Throws
-    // std::invalid_argument when there is no terrain under one.
-    void ResolveGroundPoints(CameraPlan& camera, const GroundHeight& ground);
+    // Turns every "above ground" point into a world position, and lays out a
+    // flight, which stays `clearance` metres above the ground. Throws
+    // std::invalid_argument when there is no terrain under a point.
+    void ResolveGroundPoints(CameraPlan& camera, const GroundHeight& ground, f32 clearance);
 
     // The pose at `t` in [0, 1] of a film. `target` is where a followed entity is
     // (ignored by the other moves). The points must be resolved.
     [[nodiscard]] CameraPose PoseAt(const CameraPlan& camera, f32 t, const glm::vec3& target);
-    [[nodiscard]] CameraPose LookingAt(const glm::vec3& from, const glm::vec3& at);
+    using CameraPath::LookingAt;
 
     // The followed target in absolute metres; nullopt with the reason when the
     // entity or the instance is not there.

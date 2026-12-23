@@ -1,0 +1,86 @@
+# KESTREL picture mode
+
+**F9, or *Picture mode* in the pause menu, stops the mountain, takes every panel away and gives the
+player a free camera** (issue #2183), for pictures and films to share. It changes nothing in the game:
+no simulation state, no save, no state digest.
+
+## For the player
+
+| | |
+| --- | --- |
+| Move | `W A S D`, `Q` and `E` down and up; `Shift` fast, `Ctrl` slow. The higher the camera, the faster it goes. It never goes under the ground or off the map |
+| Look | Right mouse button. The wheel zooms the lens |
+| `P` | Take the picture |
+| `F` | Focus on the middle of the view |
+| `H` | Hide or show the panel, and the pointer with it: a clean view for a recording program |
+| `Esc` | End the film; then show the panel; then leave. `F9` leaves at once |
+
+The panel has four tabs.
+
+- **Picture**: field of view, tilt, blur with a focus distance, and the size: the screen's, twice or
+  four times that. *Open the folder* shows the pictures: `KESTREL-0001.png` and so on, in a `KESTREL`
+  folder in the player's own Pictures. The file holds the picture and nothing else, and its name says
+  nothing about the player, the resort or the day.
+- **Light**: brightness, another time of day and another weather. Both are only for the picture and end
+  with the mode. *The mountain runs* lets the game go on while the player looks: at the watch speed where
+  the build has it (#2182), else at speed 1. The player's own speed comes back afterwards.
+- **Film**: a *flight* through up to 32 views the player added, at one speed; a *turn* round what is in
+  the middle; and *following* a skier or a chair (`N` takes the next one). A flight and a turn stand
+  still for three seconds first, so a recording begins cleanly. The game records no video itself: any
+  recording program does, and the screen holds nothing but the mountain.
+- **Places**: views to come back to, kept for the next time and for every resort on the same mountain.
+
+## How it works
+
+| part | where |
+| --- | --- |
+| The camera: limits, turning, following | `Source/Kestrel/Picture/PictureCamera` |
+| The mode: choices, film, pictures, places | `Source/Kestrel/Picture/PictureMode` |
+| File names, the pictures folder, the places file | `Source/Kestrel/Picture/PictureFiles` |
+| Panel, keys, mouse, pointer | `Source/Kestrel/Playtest/PictureScreen`, called by the shell (`PlaytestShell.cpp`) |
+
+The engine's half is generic and knows no game:
+
+- **`Scene::SetPresentationOverride`** (`Scene/ScenePresentationOverride.h`) draws a running scene from
+  another camera, with its own time of day, weather, brightness and blur, without its interface and
+  without the entities named in `HiddenEntities`. The scene applies it round the drawing of each frame
+  and puts everything back before that call returns. A simulation step, a script or a save never sees
+  it, so there is nothing to undo. **Put a new option for pictures there or in the camera, never in a
+  component, a scene setting or a renderer global.**
+- **`ScenePictureCapture`** draws the picture into a view of its own
+  ([ADR 0026](../adr/0026-a-scene-view-is-one-struct-and-a-frame-is-one-step-of-the-world.md)). The window,
+  its size and the display mode are never touched. It takes the whole picture at once when the memory
+  budget allows it, and otherwise cuts it into tiles with a margin that fade into each other. The scene
+  and the engine's time stand still meanwhile, so all tiles show one instant. When the memory governor
+  had to leave an effect out, the player is told.
+- **`CameraPath`** (`Renderer/Camera/CameraPath.h`) is the flight: a curve through its points, travelled
+  at one speed, lifted over the ground. The play-and-film check has the same flight as its
+  [`flight` move](play-and-film.md#a-plan), so one can be filmed again without a window.
+
+Rules for a change here:
+
+- **The camera follows what is drawn this frame.** `Mode::PresentFrame` runs after the skiers and chairs
+  are placed and before the scene is drawn. A camera moved earlier trails its subject by a frame.
+- **Creating and releasing the picture's view happens between frames** (`Mode::BetweenFrames`, from a
+  game-thread task), never while a scene draws.
+- **A tiled picture has a fixed exposure and no vignette or chromatic aberration.** Each tile would
+  measure its own exposure, and the two effects are measured from the middle of a frame. The capture
+  refuses automatic exposure for a tiled picture and says so.
+- **No path on the screen.** The player may be recording, and a path can hold their name. Reasons that
+  name a file go to `OloEngine.log`.
+
+## Checking it
+
+`KestrelPictureCamera`, `KestrelPictureFiles` and `KestrelPictureMode` (`Kestrel-Tests`) need no GPU; the
+last one holds the state digest and the bytes of a save after a long use of everything against a game
+nobody took pictures of. `CameraPath`, `PictureTiles`, `PngWriter`, `ScenePresentationOverrideTest` and
+`AllPaths/ScenePictureCaptureTest` cover the engine's half. For the look, in a process of its own per
+backend:
+
+```powershell
+$env:OLO_KESTREL_PICTURE_VISUAL = 'gl'      # or 'vulkan'
+Kestrel-Tests.exe --gtest_filter=KestrelPictureVisualEvidence.*
+```
+
+It opens no window and writes the pictures at all three sizes, the panel in every theme and twelve frames
+of a flight to `OloEditor/assets/tests/visual/KestrelPicture_<Backend>/`. Look at them.

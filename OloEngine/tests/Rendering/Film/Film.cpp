@@ -237,6 +237,26 @@ namespace OloEngine::Tests::Film
             out.PitchDegrees = block.Number("pitch", -89.9f, 89.9f, 0.0f);
         }
 
+        CameraFlight ReadFlight(const Json& list)
+        {
+            if (!list.is_array() || list.size() < 2)
+                Refuse("camera.flight", "must be a list of at least two places");
+            CameraFlight flight;
+            for (sizet i = 0; i < list.size(); ++i)
+            {
+                const Block block(list.at(i), std::format("camera.flight[{}]", i),
+                                  { "position", "position_above_ground", "look_at", "look_at_above_ground", "yaw", "pitch" });
+                CameraKey key;
+                const auto place = block.Place("position");
+                if (!place)
+                    Refuse(block.Where(), "needs 'position' or 'position_above_ground'");
+                key.Position = *place;
+                ReadDirection(block, key);
+                flight.Places.push_back(key);
+            }
+            return flight;
+        }
+
         std::vector<CameraKey> ReadKeys(const Json& list)
         {
             if (!list.is_array() || list.empty())
@@ -265,19 +285,24 @@ namespace OloEngine::Tests::Film
 
         CameraPlan ReadCamera(const Json& value)
         {
-            const Block block(value, "camera", { "fov", "near", "far", "path", "zoom", "follow" });
+            const Block block(value, "camera", { "fov", "near", "far", "path", "zoom", "follow", "flight" });
             CameraPlan camera;
             camera.FovDegrees = block.Number("fov", 1.0f, 170.0f, camera.FovDegrees);
             camera.NearMetres = block.Number("near", 0.001f, 1000.0f, camera.NearMetres);
             camera.FarMetres = block.Number("far", 1.0f, 1.0e6f, camera.FarMetres);
             if (!(camera.FarMetres > camera.NearMetres))
                 Refuse("camera.far", "must be beyond camera.near");
-            const int moves = static_cast<int>(block.Has("path")) + static_cast<int>(block.Has("zoom")) + static_cast<int>(block.Has("follow"));
+            const int moves = static_cast<int>(block.Has("path")) + static_cast<int>(block.Has("zoom")) + static_cast<int>(block.Has("follow")) +
+                              static_cast<int>(block.Has("flight"));
             if (moves != 1)
-                Refuse("camera", "needs exactly one of 'path', 'zoom' and 'follow'");
+                Refuse("camera", "needs exactly one of 'path', 'flight', 'zoom' and 'follow'");
             if (block.Has("path"))
             {
                 camera.Move = ReadKeys(block.At("path"));
+            }
+            else if (block.Has("flight"))
+            {
+                camera.Move = ReadFlight(block.At("flight"));
             }
             else if (block.Has("zoom"))
             {
@@ -386,23 +411,10 @@ namespace OloEngine::Tests::Film
                 plan.Exposure = block.Number("exposure", 1.0e-4f, 1.0e4f);
         }
 
-        f32 LerpAngle(f32 from, f32 to, f32 t)
-        {
-            return from + std::remainder(to - from, 360.0f) * t;
-        }
-
         CameraPose PoseOf(const CameraKey& key)
         {
             const auto& at = key.Position.Value;
             return key.LookAt ? LookingAt(at, key.LookAt->Value) : CameraPose{ at, key.YawDegrees, key.PitchDegrees };
-        }
-
-        // The unit vector the editor camera's yaw and pitch look along.
-        glm::vec3 Forward(f32 yawDegrees, f32 pitchDegrees)
-        {
-            const f32 yaw = glm::radians(yawDegrees);
-            const f32 pitch = glm::radians(pitchDegrees);
-            return { std::sin(yaw) * std::cos(pitch), -std::sin(pitch), -std::cos(yaw) * std::cos(pitch) };
         }
 
         u32 EditDistance(std::string_view a, std::string_view b)
@@ -492,7 +504,7 @@ namespace OloEngine::Tests::Film
 
     // ── Camera ──────────────────────────────────────────────────────────────
 
-    void ResolveGroundPoints(CameraPlan& camera, const GroundHeight& ground)
+    void ResolveGroundPoints(CameraPlan& camera, const GroundHeight& ground, const f32 clearance)
     {
         const auto resolve = [&ground](Point& point, std::string_view what)
         {
@@ -505,28 +517,29 @@ namespace OloEngine::Tests::Film
             point.Value.y += *height;
             point.AboveGround = false;
         };
-        if (auto* keys = std::get_if<std::vector<CameraKey>>(&camera.Move))
+        const auto resolveKeys = [&resolve](std::vector<CameraKey>& keys, std::string_view what)
         {
-            for (sizet i = 0; i < keys->size(); ++i)
+            for (sizet i = 0; i < keys.size(); ++i)
             {
-                resolve((*keys)[i].Position, std::format("camera.path[{}].position", i));
-                if ((*keys)[i].LookAt)
-                    resolve(*(*keys)[i].LookAt, std::format("camera.path[{}].look_at", i));
+                resolve(keys[i].Position, std::format("camera.{}[{}].position", what, i));
+                if (keys[i].LookAt)
+                    resolve(*keys[i].LookAt, std::format("camera.{}[{}].look_at", what, i));
             }
+        };
+        if (auto* keys = std::get_if<std::vector<CameraKey>>(&camera.Move))
+            resolveKeys(*keys, "path");
+        else if (auto* flight = std::get_if<CameraFlight>(&camera.Move))
+        {
+            resolveKeys(flight->Places, "flight");
+            std::vector<CameraPath::Point> places;
+            for (const auto& place : flight->Places)
+                places.push_back({ PoseOf(place), camera.FovDegrees });
+            flight->Path = CameraPath::Flight(places, ground, clearance);
         }
         else if (auto* zoom = std::get_if<CameraZoom>(&camera.Move))
             resolve(zoom->Target, "camera.zoom.target");
         else if (auto& follow = std::get<CameraFollow>(camera.Move); follow.LookAt)
             resolve(*follow.LookAt, "camera.follow.look_at");
-    }
-
-    CameraPose LookingAt(const glm::vec3& from, const glm::vec3& at)
-    {
-        const glm::vec3 way = at - from;
-        const f32 flat = std::hypot(way.x, way.z);
-        // Straight up or down keeps yaw 0; the same point keeps the whole pose level.
-        const f32 yaw = flat > 0.0f ? glm::degrees(std::atan2(way.x, -way.z)) : 0.0f;
-        return { from, yaw, glm::degrees(std::atan2(-way.y, flat)) };
     }
 
     CameraPose PoseAt(const CameraPlan& camera, f32 t, const glm::vec3& target)
@@ -544,7 +557,7 @@ namespace OloEngine::Tests::Film
             const f32 u = (t - from.At) / (to.At - from.At);
             const auto a = PoseOf(from);
             const auto b = PoseOf(to);
-            CameraPose pose{ glm::mix(a.Position, b.Position, u), LerpAngle(a.YawDegrees, b.YawDegrees, u), glm::mix(a.PitchDegrees, b.PitchDegrees, u) };
+            CameraPose pose{ glm::mix(a.Position, b.Position, u), CameraPath::LerpAngle(a.YawDegrees, b.YawDegrees, u), glm::mix(a.PitchDegrees, b.PitchDegrees, u) };
             // Two keys that watch the same place watch it all the way between them.
             if (from.LookAt && to.LookAt)
             {
@@ -559,8 +572,10 @@ namespace OloEngine::Tests::Film
             const f32 distance = zoom->FromMetres * std::pow(zoom->ToMetres / zoom->FromMetres, t);
             const f32 yaw = glm::mix(zoom->YawDegrees.x, zoom->YawDegrees.y, t);
             const f32 pitch = glm::mix(zoom->PitchDegrees.x, zoom->PitchDegrees.y, t);
-            return { zoom->Target.Value - Forward(yaw, pitch) * distance, yaw, pitch };
+            return { zoom->Target.Value - CameraPath::Forward(yaw, pitch) * distance, yaw, pitch };
         }
+        if (const auto* flight = std::get_if<CameraFlight>(&camera.Move))
+            return flight->Path.At(t).At;
         const auto& follow = std::get<CameraFollow>(camera.Move);
         const glm::vec3 at = target + follow.Offset;
         return follow.LookAt ? LookingAt(at, follow.LookAt->Value) : CameraPose{ at, follow.YawDegrees, follow.PitchDegrees };
