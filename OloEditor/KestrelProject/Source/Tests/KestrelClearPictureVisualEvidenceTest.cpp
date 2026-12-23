@@ -195,7 +195,7 @@ namespace Kestrel::Tests
             {
                 for (const auto& layer : scene->GetAllEntitiesWith<FoliageComponent>().get<FoliageComponent>(entity).m_Layers)
                 {
-                    EXPECT_TRUE(layer.LodSolidFade) << file << ": " << layer.Name;
+                    EXPECT_TRUE(layer.LodSolidFade) << file << ": " << layer.Name.ToView();
                     ++layers;
                 }
             }
