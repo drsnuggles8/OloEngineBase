@@ -202,8 +202,7 @@ void main()
     // its card draw run this with the same coverage and the same dither, so
     // between them they cover each pixel exactly once — no stretch where a pine
     // and a billboard of that pine are both on screen.
-    if (!foliageLodKeep(u_MeshParams.x > 0.5, v_MeshCoverage, gl_FragCoord.xy, v_InstanceSeed,
-                        foliageStochasticCoverage(u_LodTransition0)))
+    if (!foliageHandoverKeep(u_LodTransition0, u_MeshParams.x > 0.5, v_MeshCoverage, gl_FragCoord.xy, v_InstanceSeed))
         discard;
 
     // Sample albedo
@@ -216,7 +215,7 @@ void main()
 
     // Distance fade
     float dist = distance(v_WorldPos, u_CameraPosition);
-    float fadeFactor = 1.0 - smoothstep(u_FadeStart, u_ViewDistance, dist);
+    float fadeFactor = foliageFragmentFarFade(u_LodTransition0, dist, u_FadeStart, u_ViewDistance);
     if (fadeFactor <= 0.0)
         discard;
 

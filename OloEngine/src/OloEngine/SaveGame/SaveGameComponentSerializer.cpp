@@ -678,7 +678,7 @@ namespace OloEngine
             l.InteractionResponse =
                 std::isfinite(l.InteractionResponse) ? std::clamp(l.InteractionResponse, 0.0f, 8.0f) : 1.0f;
         // LOD transitions + coverage-preserving density (issue #1237).
-        ar << l.LodTransitionSpread << l.LodHysteresis << l.LodStochasticCoverage;
+        ar << l.LodTransitionSpread << l.LodHysteresis << l.LodStochasticCoverage << l.LodSolidFade;
         ar << l.UseDensityLod;
         ar << l.DensityLodStartDistance << l.DensityLodEndDistance;
         ar << l.DensityLodMinFraction << l.DensityLodFadeFraction << l.DensityLodMaxScale;

@@ -160,13 +160,16 @@ void main()
     // consumer downstream (v_Fade in both fragment programs, the alpha the
     // G-Buffer resolves) picks it up with no new plumbing — and a layer with
     // the feature off multiplies by exactly 1.
-    float densityAlpha = foliageDensityAlphaAt(u_LodTransition0, u_LodTransition1, instanceSeed, lodDist);
+    // Under a solid fade (issue #2204) it is 1 or 0 and the fade is in lodScale.
+    vec2 lodFade = foliageLodFadeAt(u_LodTransition0, u_LodTransition1, instanceSeed, lodDist, u_MeshViewPos.w,
+                                    u_PrevMeshViewPos.w);
+    float densityAlpha = lodFade.x;
     fade *= densityAlpha;
     // Coverage preservation: the survivors grow by the factor that keeps the
     // layer covering what it covered unthinned. UNIFORM in `scale`, which is
     // the same lane the card's anisotropy and the mesh's uniform scaling both
     // read, so a grown plant is the same plant — never a stretched one.
-    float lodScale = foliageDensityScaleAt(u_LodTransition0, u_LodTransition1, lodDist);
+    float lodScale = lodFade.y;
     // The PREVIOUS frame's compensation, from the previous eye. Carried so the
     // growth reaches the motion vector: a plant that is being grown is moving,
     // and a velocity computed at this frame's size for both endpoints reports
@@ -175,7 +178,9 @@ void main()
     // density band — so this is a correctness fix rather than a visible one,
     // and it is cheaper than the alternative of zeroing the velocity, which
     // throws away the camera and wind motion that ARE valid.
-    float lodScalePrev = foliageDensityScaleAt(u_LodTransition0, u_LodTransition1, lodPrevDist);
+    float lodScalePrev = foliageLodFadeAt(u_LodTransition0, u_LodTransition1, instanceSeed, lodPrevDist,
+                                          u_MeshViewPos.w, u_PrevMeshViewPos.w)
+                             .y;
     scale *= lodScale;
 
     // The far card of a layer with a mesh faces the main view and is scaled
@@ -235,9 +240,15 @@ void main()
     // not per fragment from its surface: a per-fragment distance puts the trunk
     // of one pine on the mesh side and its canopy on the card side, and the
     // plant tears in half across the band.
-    v_MeshCoverage = foliageMeshCoverageLod(lodDist, lodPrevDist, u_MeshParams.y, u_MeshParams.z,
-                                            instanceSeed, foliageLodSpread(u_LodTransition1),
-                                            foliageLodHysteresis(u_LodTransition1));
+    float meshShare = foliageMeshCoverageLod(lodDist, lodPrevDist, u_MeshParams.y, u_MeshParams.z,
+                                             instanceSeed, foliageLodSpread(u_LodTransition1),
+                                             foliageLodHysteresis(u_LodTransition1));
+    // A solid fade carries this vertex's side of the sweep instead of the share
+    // (foliageSweepMargin), seen from this view's own eye: the card it hands
+    // over to faces that eye.
+    v_MeshCoverage = foliageSolidFade(u_LodTransition0)
+                         ? foliageSweepMargin(meshShare, foliageSweepCoordinate(worldPos, lodPivot, u_CameraPosition, height * scale))
+                         : meshShare;
     v_InstanceSeed = instanceSeed;
 
     v_WorldPos = worldPos;
@@ -262,7 +273,7 @@ void main()
     // makes the UNCOMPACTED path — a layer the cull could not run for, which
     // FoliageRenderer reports rather than hides — cost the same as the culled
     // one instead of shading thousands of fully transparent plants.
-    if ((isAuthoredMesh ? (v_MeshCoverage <= 0.0) : (v_MeshCoverage >= 1.0)) || densityAlpha <= 0.0)
+    if ((isAuthoredMesh ? (meshShare <= 0.0) : (meshShare >= 1.0)) || densityAlpha <= 0.0)
     {
         gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
     }

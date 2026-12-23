@@ -717,6 +717,10 @@ namespace OloEngine
             // world zero, which turns the hand-over into a ring around the
             // world origin instead of a radius around the camera. That is
             // exactly what the first attempt did.
+            //
+            // w = the layer's own FadeStart, for the solid fade (issue #2204).
+            // FadeStart above is not it in the shadow pass, whose range can be
+            // the shorter caster distance.
             glm::vec4 MeshViewPos{ 0.0f };
 
             // ── Leaf material (issue #1234) ─────────────────────────────────
@@ -764,7 +768,9 @@ namespace OloEngine
             glm::vec4 WindDirection{ 0.0f };
             glm::vec4 WindGust{ 0.0f };
             glm::vec4 WindFlags{ 0.0f };       // xyz=absolute render origin, w=enabled
-            glm::vec4 PrevMeshViewPos{ 0.0f }; // previous main eye, relative to this frame origin
+            // xyz = previous main eye, relative to this frame origin; w = the
+            // layer's own ViewDistance, for the solid fade (issue #2204).
+            glm::vec4 PrevMeshViewPos{ 0.0f };
 
             // ── LOD transition + coverage-preserving density (issue #1237) ──
             //
@@ -774,12 +780,12 @@ namespace OloEngine
             // default-constructed FoliageUBO — which the Render() path and
             // several tests upload — is the pre-#1237 ladder exactly.
             //
-            //   LodTransition0 = (densityEnabled, start, end, minFraction)
+            //   LodTransition0 = (FoliageLod::PackFlags, start, end, minFraction)
             //   LodTransition1 = (fadeFraction, maxScale, transitionSpread,
             //                     hysteresis)
             //
-            // `densityEnabled` is a float rather than a bool because the block
-            // is std140 floats; 0 is the off switch. `transitionSpread` and
+            // The flags are a bitfield carried as a float because the block is
+            // std140 floats; 0 switches everything off. `transitionSpread` and
             // `hysteresis` are NOT gated by it — they shape the mesh/card and
             // card/impostor hand-overs, which exist whether or not the layer
             // thins, and both are 0 by default so an unauthored layer's

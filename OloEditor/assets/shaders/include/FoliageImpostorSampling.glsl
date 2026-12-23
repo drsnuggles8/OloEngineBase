@@ -229,8 +229,7 @@ ImpostorSample SampleImpostorCard()
     // partition whose near side is the plant's real geometry, and a forward
     // copy and a deferred copy of that test would drift exactly as the coverage
     // test once did. `false` = this draw is the card side.
-    if (!foliageLodKeep(false, v_MeshCoverage, gl_FragCoord.xy, v_LodSeedFade.x,
-                        foliageStochasticCoverage(u_LodTransition0)))
+    if (!foliageHandoverKeep(u_LodTransition0, false, v_MeshCoverage, gl_FragCoord.xy, v_LodSeedFade.x))
         discard;
 
     // Mip-aware alpha coverage preservation: at coarse tile-safe mips, thin
@@ -244,7 +243,17 @@ ImpostorSample SampleImpostorCard()
     // per-instance thinning fade (issue #1237) and its layer fade — the same
     // product the flat card forms from v_Fade, carried here on v_LodSeedFade.y
     // because this stage never read the instance fade lane.
-    float distFade = (1.0 - smoothstep(u_FadeStart, u_ViewDistance, dist)) * v_LodSeedFade.y;
+#ifdef OLO_FOLIAGE_SHADOW
+    // A caster range shorter than the layer's own view distance still dissolves
+    // the SHADOW at its end (issue #2204): the plant above it is drawn whole, so
+    // its solid fade has nothing to say about where its shadow stops.
+    float farFade = u_ViewDistance < u_PrevMeshViewPos.w
+                        ? 1.0 - smoothstep(u_FadeStart, u_ViewDistance, dist)
+                        : foliageFragmentFarFade(u_LodTransition0, dist, u_FadeStart, u_ViewDistance);
+#else
+    float farFade = foliageFragmentFarFade(u_LodTransition0, dist, u_FadeStart, u_ViewDistance);
+#endif
+    float distFade = farFade * v_LodSeedFade.y;
     if (distFade <= 0.0)
         discard;
 

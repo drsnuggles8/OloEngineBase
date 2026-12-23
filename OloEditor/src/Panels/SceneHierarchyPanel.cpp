@@ -7504,6 +7504,14 @@ namespace OloEngine
                             "deferred G-Buffer and the shadow depth pass) instead of the hard alpha "
                             "cut-off that ends the far field on a line.");
 
+                        if (ImGui::Checkbox("Solid Fade", &layer.LodSolidFade))
+                            component.m_NeedsRebuild = true;
+                        ImGui::SetItemTooltip(
+                            "Never draw a plant with holes in it. A plant that is thinned out or reaches the "
+                            "view distance shrinks away, and the mesh hands over to its card along a line "
+                            "that sweeps the plant. Use it where the view has no temporal anti-aliasing: "
+                            "there the dither above stays visible as see-through plants.");
+
                         if (ImGui::Checkbox("Density LOD", &layer.UseDensityLod))
                             component.m_NeedsRebuild = true;
                         ImGui::SetItemTooltip(
@@ -7552,6 +7560,7 @@ namespace OloEngine
                             OloEngine::FoliageLod::Params authored;
                             authored.Enabled = layer.UseDensityLod;
                             authored.StochasticCoverage = layer.LodStochasticCoverage;
+                            authored.SolidFade = layer.LodSolidFade;
                             authored.Start = layer.DensityLodStartDistance;
                             authored.End = layer.DensityLodEndDistance;
                             authored.MinFraction = layer.DensityLodMinFraction;
@@ -7560,11 +7569,12 @@ namespace OloEngine
                             authored.TransitionSpread = layer.LodTransitionSpread;
                             authored.Hysteresis = layer.LodHysteresis;
                             const auto sane = OloEngine::FoliageLod::Sanitise(authored);
-                            const f32 effective = OloEngine::FoliageLod::EffectiveKeepFraction(
-                                sane.MinFraction, sane.FadeFraction);
+                            const f32 effective =
+                                sane.SolidFade
+                                    ? OloEngine::FoliageLod::SolidEffectiveKeepFraction(sane.MinFraction, sane.FadeFraction)
+                                    : OloEngine::FoliageLod::EffectiveKeepFraction(sane.MinFraction, sane.FadeFraction);
                             const f32 needed = 1.0f / std::sqrt(effective);
-                            const f32 achieved = OloEngine::FoliageLod::CoverageCompensation(
-                                sane.MinFraction, sane.FadeFraction, sane.MaxScale);
+                            const f32 achieved = std::clamp(needed, 1.0f, std::max(sane.MaxScale, 1.0f));
                             if (achieved + 1e-4f < needed)
                             {
                                 ImGui::TextColored(

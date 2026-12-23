@@ -98,8 +98,7 @@ void main()
     // Mesh-to-card hand-over (issue #1233). STOCHASTIC on purpose: the G-Buffer
     // has no alpha to blend, so the two draws partition the pixels between them
     // instead of each fading — see FoliageInstanceGeometry.glsl.
-    if (!foliageLodKeep(u_MeshParams.x > 0.5, v_MeshCoverage, gl_FragCoord.xy, v_InstanceSeed,
-                        foliageStochasticCoverage(u_LodTransition0)))
+    if (!foliageHandoverKeep(u_LodTransition0, u_MeshParams.x > 0.5, v_MeshCoverage, gl_FragCoord.xy, v_InstanceSeed))
         discard;
 
     vec4 texColor = texture(u_DiffuseTexture, v_TexCoord);
@@ -109,7 +108,7 @@ void main()
         discard;
 
     float dist = distance(v_WorldPos, u_CameraPosition);
-    float fadeFactor = 1.0 - smoothstep(u_FadeStart, u_ViewDistance, dist);
+    float fadeFactor = foliageFragmentFarFade(u_LodTransition0, dist, u_FadeStart, u_ViewDistance);
     if (fadeFactor <= 0.001)
         discard;
 
