@@ -243,6 +243,9 @@ Assets:
   - Path: Models/Rock/Crag/
     Licence: CC0-1.0
     Notice: Models/Rock/Crag/NOTICE.txt
+  - Path: Models/Rock/Faces/
+    Licence: CC0-1.0
+    Notice: Models/Rock/Faces/NOTICE.txt
   - Path: Models/Props/SkiRack/
     Licence: KESTREL-Proprietary
   - Path: Models/Skier/
