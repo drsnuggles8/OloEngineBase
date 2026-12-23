@@ -25,6 +25,7 @@
 #include <format>
 #include <glm/gtc/constants.hpp>
 #include <numeric>
+#include <span>
 #include <stdexcept>
 #include <nlohmann/json.hpp>
 
@@ -155,7 +156,7 @@ namespace Kestrel::Stress
         proxy.Yaw = std::atan2(forward.x, forward.z);
         proxy.Pose = forward.x < 0 ? GuestCrowd::Clip::ParallelLeft : GuestCrowd::Clip::ParallelRight;
         proxy.Seconds = seconds + phase;
-        proxy.Body = static_cast<u8>(id % GuestCrowd::kBodyCount);
+        proxy.Body = static_cast<u8>(id % std::max(GuestCrowd::BodyCount(), 1u));
         return proxy;
     }
 
@@ -281,7 +282,9 @@ namespace Kestrel::Stress
         if (!terrain && options.Arm != "NoCrowd")
         {
             GuestCrowd::CreateRenderOwners(view, m_Owners, m_Clips);
-            for (const auto& clips : m_Clips)
+            if (GuestCrowd::BodyCount() == 0)
+                throw std::runtime_error("no stress skiers");
+            for (const auto& clips : std::span(m_Clips).first(GuestCrowd::BodyCount()))
                 if (std::ranges::contains(clips.Index, -1))
                     throw std::runtime_error("missing stress skier model or clip");
         }
@@ -337,9 +340,10 @@ namespace Kestrel::Stress
             return;
         const TerrainGroundSampler ground(view);
         const auto origin = view.RebasedToAbsolute(glm::vec3(0));
-        std::array<TArray<InstanceData>*, GuestCrowd::kBodyCount> instances{};
-        std::array<i32, GuestCrowd::kBodyCount> sizes{};
-        for (u32 i = 0; i < instances.size(); ++i)
+        const u32 bodies = GuestCrowd::BodyCount();
+        std::array<TArray<InstanceData>*, GuestCrowd::kMaxBodies> instances{};
+        std::array<i32, GuestCrowd::kMaxBodies> sizes{};
+        for (u32 i = 0; i < bodies; ++i)
             instances[i] = &view.TryGetEntityWithUUID(m_Owners[i]).value().GetComponent<InstancedMeshComponent>().Instances;
         const auto submit = [&](GuestCrowd::Proxy proxy, u64 id)
         {
@@ -384,7 +388,7 @@ namespace Kestrel::Stress
         else
             for (u32 i = 0; i < m_Options.Population; ++i)
                 submit(m_Paths.Skier(Seed, i, m_Time), i + 1);
-        for (u32 i = 0; i < instances.size(); ++i)
+        for (u32 i = 0; i < bodies; ++i)
             instances[i]->SetNum(sizes[i], EAllowShrinking::No);
     }
 

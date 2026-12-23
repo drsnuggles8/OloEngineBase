@@ -9,6 +9,7 @@
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Playtest/KestrelStress.h"
+#include "Kestrel/Time/KestrelCalendar.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
@@ -43,8 +44,8 @@ namespace Kestrel::GuestCrowd
     struct CrowdState
     {
         ProxyWorld World;
-        std::array<BodyClips, kBodyCount> Clips{};
-        std::array<OloEngine::UUID, kBodyCount> Owners{};
+        std::array<BodyClips, kMaxBodies> Clips{};
+        std::array<OloEngine::UUID, kMaxBodies> Owners{}; // as many as there are bodies
         Frame Scratch;
         f64 Animation = 0.0;
         // The displayed instant: the clock's instant at the last simulation step
@@ -80,62 +81,12 @@ namespace Kestrel::GuestCrowd
 
     namespace
     {
-        constexpr std::array<std::string_view, kClipCount> kClipNames{
-            "Straight",
-            "Snowplough",
-            "SnowploughLeft",
-            "SnowploughRight",
-            "ParallelLeft",
-            "ParallelRight",
-            "Queue",
-            "Chair",
-            "TBar",
-            "Fall",
-            "Shuffle",
-            "Wait",
-            "BoardBar",
-            "BoardChair",
-            "Attendant",
-            "WaitCold",
-            "WaitTalk",
-            "TurnsBeginner",
-            "TurnsIntermediate",
-            "TurnsGood",
-            "TurnsExpert",
-            "TurnsBeginnerSteep",
-            "TurnsIntermediateSteep",
-            "TurnsGoodSteep",
-            "TurnsExpertSteep",
-            "FallBack",
-            "FallForward",
-        };
-        constexpr std::array<std::string_view, kBodyCount> kBodyModels{
-            "Models/Skier/LodenLOD0.gltf",
-            "Models/Skier/GarnetLOD0.gltf",
-            "Models/Skier/SlateLOD0.gltf",
-        };
-        constexpr std::array<std::string_view, kBodyCount> kBodyNames{ "Loden", "Garnet", "Slate" };
-
         // ── Presentation tunables (look only; nothing here reaches the simulation) ──
         // Where across its lane a skier may be, as a share of the run's half width.
         constexpr f32 kLaneShare = 0.6f;
         constexpr f32 kEdgeShare = 0.9f;
         // The turn rhythm: a weave across the line of the run, as long and as wide as
         // the skier's turning clip was made for, a little different for everybody.
-        constexpr std::array<Turns, 8> kTurns{ {
-            { Clip::TurnsBeginner, 14.0f, 2.8f },
-            { Clip::TurnsIntermediate, 20.0f, 3.4f },
-            { Clip::TurnsGood, 24.0f, 3.5f },
-            { Clip::TurnsExpert, 33.0f, 4.0f },
-            { Clip::TurnsBeginnerSteep, 15.0f, 4.6f },
-            { Clip::TurnsIntermediateSteep, 17.0f, 4.0f },
-            { Clip::TurnsGoodSteep, 17.0f, 2.9f },
-            { Clip::TurnsExpertSteep, 9.5f, 0.85f },
-        } };
-        // Skill at which a skier begins to stem, to swing and to look like a racer.
-        constexpr std::array<u32, 3> kTurnsFrom{ 250, 520, 820 };
-        // A run that falls this much on average is steep, metres a metre along it.
-        constexpr f32 kSteepGrade = 0.26f;
         constexpr f32 kRhythmSpread = 0.14f;
         constexpr f32 kWidthSpread = 0.20f;
         // How far either side of a run's centre the terrain's cross slope is read.
@@ -173,8 +124,6 @@ namespace Kestrel::GuestCrowd
         constexpr f32 kJoinSpeed = 3.0f;
         constexpr f32 kJoinLeast = 2.0f;
         constexpr f32 kJoinMost = 6.0f;
-        // The body that works on the lifts.
-        constexpr u8 kAttendantBody = 2;
         // Only network fixtures without a built line need a nominal ride.
         constexpr f32 kSeatMetres = 5.0f;
         constexpr f32 kSeatRampMetres = 20.0f;
@@ -502,7 +451,7 @@ namespace Kestrel::GuestCrowd
         {
             const Path& Run;
             const Guests::Guest& Guest;
-            const Turns& Manner;
+            const GuestMotion::Turns& Manner;
             f32 WaveNumber = 0.0f;
             f32 Phase = 0.0f;
             f32 Width = 0.0f;
@@ -510,8 +459,8 @@ namespace Kestrel::GuestCrowd
             std::optional<Stand> From;
             std::optional<Stand> To;
 
-            RunLine(const Path& run, const Guests::Guest& guest)
-                : Run(run), Guest(guest), Manner(TurnsOf(guest.Skill, GradeOf(run)))
+            RunLine(const Path& run, const Guests::Guest& guest, const GuestMotion::Set& motion)
+                : Run(run), Guest(guest), Manner(motion.TurnsOf(guest.Skill, GradeOf(run)))
             {
                 WaveNumber = 6.2831853f / (Manner.Length * (1.0f + kRhythmSpread * (Unit(guest.Id, 7) - 0.5f)));
                 Width = Manner.Width * (1.0f + kWidthSpread * (Unit(guest.Id, 8) - 0.5f));
@@ -568,7 +517,7 @@ namespace Kestrel::GuestCrowd
         // A heading along a line is measured this far to either side.
         constexpr f32 kHeadingMetres = 0.25f;
 
-        bool MapSkiing(const Guests::Guest& guest, const ProxyWorld& world, f64 now, f32 animation, const Passage& passage, Proxy& out)
+        bool MapSkiing(const Guests::Guest& guest, const ProxyWorld& world, const GuestMotion::Set& motion, f64 now, f32 animation, const Passage& passage, Proxy& out)
         {
             using LookAhead::Came;
             const auto run = world.Runs.find(guest.Where);
@@ -633,7 +582,7 @@ namespace Kestrel::GuestCrowd
             const f32 s = fallen ? crashAt : t * path.Length;
 
             const PathSample sample = SampleAt(path, s);
-            RunLine line(path, guest);
+            RunLine line(path, guest, motion);
             const f32 k = line.WaveNumber;
             const f32 slopeOfWeave = line.Amplitude(sample.HalfWidth) * k * std::cos(k * s + line.Phase);
             // Its places at the two ends, worked out only for the few who are near one.
@@ -667,7 +616,7 @@ namespace Kestrel::GuestCrowd
                     if (const auto at = PassAt(world, path.To, guest.Id))
                     {
                         // Turned into the next run where that one begins.
-                        RunLine ahead(onward->second, next->After);
+                        RunLine ahead(onward->second, next->After, motion);
                         ahead.From = Stand{ *at, 0.0f };
                         line.To = Stand{ *at, YawOf(ahead.At(kHeadingMetres) - ahead.At(0.0f)) };
                     }
@@ -714,7 +663,7 @@ namespace Kestrel::GuestCrowd
                 // Backwards on its seat, over the front, or on its side. A crash is in the
                 // run's even stretch, so its moment follows from its place.
                 const f32 cruising = full * path.Length / static_cast<f32>(moving);
-                const bool beginner = guest.Skill < kTurnsFrom[0];
+                const bool beginner = line.Manner.Ability == 0;
                 out.Pose = beginner ? Clip::FallBack : cruising >= kHeadlongSpeed ? Clip::FallForward
                                                                                   : Clip::Fall;
                 const f32 since = (x - (crashAt / path.Length / full + 0.5f * up)) * static_cast<f32>(moving);
@@ -902,9 +851,12 @@ namespace Kestrel::GuestCrowd
         void CreateOwners(Scene& scene, CrowdState& state, bool loadModels)
         {
             state.Created = true;
-            for (u32 body = 0; body < kBodyCount; ++body)
+            const auto& motion = GuestMotion::Active();
+            for (u32 body = 0; body < motion.Bodies.size(); ++body)
             {
-                Entity owner = scene.CreateEntity(std::string("Kestrel Guest Crowd ") + std::string(kBodyNames[body]));
+                const auto& wears = motion.Bodies[body];
+                const auto& names = motion.Sets[wears.Set].Clips;
+                Entity owner = scene.CreateEntity("Kestrel Guest Crowd " + wears.Name);
                 scene.MarkRuntimeOwned(owner);
                 state.Owners[body] = owner.GetUUID();
                 // The far tier's box splats turn a skier's long skis into a brown
@@ -922,7 +874,7 @@ namespace Kestrel::GuestCrowd
                 if (!loadModels)
                     continue;
 
-                const std::string path = (Project::GetAssetDirectory() / std::string(kBodyModels[body])).generic_string();
+                const std::string path = (Project::GetAssetDirectory() / wears.Model).generic_string();
                 auto model = Ref<AnimatedModel>::Create(path);
                 if (!model || model->GetMeshes().empty() || model->GetAnimations().empty())
                 {
@@ -946,7 +898,7 @@ namespace Kestrel::GuestCrowd
                     for (sizet i = 0; i < animation.m_AvailableClips.size(); ++i)
                     {
                         const auto& available = animation.m_AvailableClips[i];
-                        if (available && available->Name == kClipNames[clip])
+                        if (available && available->Name == names[clip])
                         {
                             clips.Index[clip] = static_cast<i32>(i);
                             clips.Duration[clip] = available->Duration > 0.0f ? available->Duration : 1.0f;
@@ -954,7 +906,7 @@ namespace Kestrel::GuestCrowd
                         }
                     }
                     if (clips.Index[clip] < 0)
-                        OLO_CORE_ERROR("[Kestrel] Guests on screen: the skier '{}' has no clip '{}'; those guests stand in its resting clip", path, kClipNames[clip]);
+                        OLO_CORE_ERROR("[Kestrel] Guests on screen: the skier '{}' has no clip '{}'; those guests stand in its resting clip", path, names[clip]);
                 }
                 // The owner's clock stands still: every member's phase is its own
                 // (InstanceData::Custom), so a paused world freezes its skiers and
@@ -984,21 +936,9 @@ namespace Kestrel::GuestCrowd
         }
     } // namespace
 
-    const Turns& TurnsOf(u32 skill, f32 grade)
+    u32 BodyCount()
     {
-        const auto ability = static_cast<sizet>(std::ranges::count_if(kTurnsFrom, [skill](u32 from)
-                                                                      { return skill >= from; }));
-        return kTurns[ability + (grade >= kSteepGrade ? kTurns.size() / 2 : 0)];
-    }
-
-    std::span<const std::string_view> ClipNames()
-    {
-        return kClipNames;
-    }
-
-    std::span<const std::string_view> BodyModels()
-    {
-        return kBodyModels;
+        return static_cast<u32>(GuestMotion::Active().Bodies.size());
     }
 
     void RecallSeats(const KestrelGuestsComponent& guests, u64 now, ProxyWorld& world)
@@ -1229,6 +1169,8 @@ namespace Kestrel::GuestCrowd
         }
         const auto* clock = Clock::Find(scene);
         world.TickSeconds = clock ? static_cast<f64>(Clock::ConfigOf(*clock).TickSeconds) : 0.0;
+        world.Year = clock ? Calendar::DateOf(clock->State.Now, Clock::ConfigOf(*clock)).Year : 0;
+        world.Motion = &GuestMotion::Active();
         // Once a tick: that is when guests come off a lift's line.
         if (const auto* guests = Guests::Find(scene); guests && clock && world.SeatsAt != clock->State.Now)
         {
@@ -1314,7 +1256,11 @@ namespace Kestrel::GuestCrowd
     bool MapGuest(const Guests::Guest& guest, const ProxyWorld& world, f64 now, f32 animation, Proxy& out, const Passage& passage)
     {
         out = Proxy{};
-        out.Body = static_cast<u8>(Mix(guest.Id) % kBodyCount);
+        const auto& library = world.Motion ? *world.Motion : GuestMotion::Active();
+        const auto body = library.BodyOf(Mix(guest.Id), world.Year);
+        if (!body)
+            return false;
+        out.Body = static_cast<u8>(*body);
         switch (guest.Act)
         {
             case Guests::Activity::Deciding:
@@ -1327,7 +1273,7 @@ namespace Kestrel::GuestCrowd
                 return true;
             }
             case Guests::Activity::Skiing:
-                return MapSkiing(guest, world, now, animation, passage, out);
+                return MapSkiing(guest, world, library.Sets[library.Bodies[*body].Set], now, animation, passage, out);
             case Guests::Activity::WithLift:
                 return MapWithLift(guest, world, now, animation, passage, out);
             case Guests::Activity::Resting:  // inside a restaurant or hut
@@ -1382,7 +1328,7 @@ namespace Kestrel::GuestCrowd
     }
 
     u32 BuildMembers(const Scene& scene, const ProxyWorld& world, f64 now, f32 animation,
-                     const std::array<BodyClips, kBodyCount>& clips, const Frame& previous, Frame& out, f32 reach)
+                     const std::array<BodyClips, kMaxBodies>& clips, const Frame& previous, Frame& out, f32 reach)
     {
         for (auto& members : out.Members)
             members.Reset();
@@ -1391,7 +1337,7 @@ namespace Kestrel::GuestCrowd
             return 0;
         // Absolute world metres to the renderer's rebased frame.
         const glm::vec3 origin = scene.RebasedToAbsolute(glm::vec3(0.0f));
-        std::array<i32, kBodyCount> cursor{};
+        std::array<i32, kMaxBodies> cursor{};
         u32 drawn = 0;
         Proxy proxy;
         const auto draw = [&](const Guests::Guest& guest, const Passage& passage)
@@ -1460,9 +1406,10 @@ namespace Kestrel::GuestCrowd
         while (act < known.size())
             show(known[act].After.Id, nullptr);
         // The people at work: after every guest, by their lift, so the walk above holds for them too.
-        auto& crew = out.Members[kAttendantBody];
+        const u32 attendantBody = (world.Motion ? *world.Motion : GuestMotion::Active()).LiftAttendant;
+        auto& crew = out.Members[attendantBody];
         const i32 guestsOfBody = crew.Num();
-        const auto& before = previous.Members[kAttendantBody];
+        const auto& before = previous.Members[attendantBody];
         for (const auto& attendant : world.Cableways.Attendants)
         {
             proxy = Proxy{};
@@ -1470,7 +1417,7 @@ namespace Kestrel::GuestCrowd
             proxy.Yaw = attendant.Yaw;
             proxy.Pose = Clip::Attendant;
             proxy.Hold = std::clamp(attendant.Share, 0.0f, kLastPhase);
-            proxy.Body = kAttendantBody;
+            proxy.Body = static_cast<u8>(attendantBody);
             const u64 stable = kAttendantIds | (attendant.Lift & (kAttendantIds - 1));
             const glm::mat4* last = nullptr;
             for (i32 i = before.Num() - 1; i >= 0 && before[i].StableID >= kAttendantIds; --i)
@@ -1478,14 +1425,14 @@ namespace Kestrel::GuestCrowd
                 if (before[i].StableID == stable)
                     last = &before[i].Transform;
             }
-            crew.Add(ToMember(proxy, stable, origin, clips[kAttendantBody], last));
+            crew.Add(ToMember(proxy, stable, origin, clips[attendantBody], last));
         }
         std::sort(crew.GetData() + guestsOfBody, crew.GetData() + crew.Num(), [](const InstanceData& a, const InstanceData& b)
                   { return a.StableID < b.StableID; });
         return drawn;
     }
 
-    void CreateRenderOwners(Scene& scene, std::array<UUID, kBodyCount>& owners, std::array<BodyClips, kBodyCount>& clips)
+    void CreateRenderOwners(Scene& scene, std::array<UUID, kMaxBodies>& owners, std::array<BodyClips, kMaxBodies>& clips)
     {
         CrowdState state;
         CreateOwners(scene, state, true);
@@ -1584,9 +1531,9 @@ namespace Kestrel::GuestCrowd
             return;
         Refresh(scene, state.World);
 
-        std::array<InstancedMeshComponent*, kBodyCount> owners{};
+        std::array<InstancedMeshComponent*, kMaxBodies> owners{};
         Frame previous;
-        for (u32 body = 0; body < kBodyCount; ++body)
+        for (u32 body = 0; body < kMaxBodies; ++body)
         {
             auto owner = scene.TryGetEntityWithUUID(state.Owners[body]);
             if (!owner || !owner->HasComponent<InstancedMeshComponent>())
@@ -1597,7 +1544,7 @@ namespace Kestrel::GuestCrowd
         }
         (void)BuildMembers(scene, state.World, displayed, static_cast<f32>(std::fmod(state.Animation, 86'400.0)),
                            state.Clips, previous, state.Scratch, reach);
-        for (u32 body = 0; body < kBodyCount; ++body)
+        for (u32 body = 0; body < kMaxBodies; ++body)
         {
             if (!owners[body])
                 continue;
@@ -1626,14 +1573,14 @@ namespace Kestrel::GuestCrowd
         return &roots.get<CrowdState>(*roots.begin()).World.Cableways;
     }
 
-    std::array<std::span<const InstanceData>, kBodyCount> Members(const Scene& scene)
+    std::array<std::span<const InstanceData>, kMaxBodies> Members(const Scene& scene)
     {
-        std::array<std::span<const InstanceData>, kBodyCount> out{};
+        std::array<std::span<const InstanceData>, kMaxBodies> out{};
         const auto roots = scene.GetAllEntitiesWith<CrowdState>();
         if (roots.begin() == roots.end())
             return out;
         const auto& state = roots.get<CrowdState>(*roots.begin());
-        for (u32 body = 0; body < kBodyCount; ++body)
+        for (u32 body = 0; body < kMaxBodies; ++body)
         {
             const auto owner = scene.TryGetEntityWithUUID(state.Owners[body]);
             if (owner && owner->HasComponent<InstancedMeshComponent>())
@@ -1649,7 +1596,7 @@ namespace Kestrel::GuestCrowd
     {
         registry.SetFramePresentation(&PresentFrame);
         // No scene names the bodies: the module opens them, so Build Game ships them.
-        for (const std::string_view body : kBodyModels)
-            registry.AddPackagedContent(std::string(body));
+        // It follows the list to its sets and from there to the bodies.
+        registry.AddPackagedContent(std::string(GuestMotion::kListPath));
     }
 } // namespace Kestrel::GuestCrowd

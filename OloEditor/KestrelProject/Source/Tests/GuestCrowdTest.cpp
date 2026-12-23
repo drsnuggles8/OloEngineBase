@@ -16,6 +16,7 @@
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
+#include "Kestrel/Presentation/GuestMotion.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
@@ -30,6 +31,7 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <set>
 #include <string>
@@ -147,36 +149,114 @@ namespace Kestrel::Tests
             ASSERT_GT(counted[0], 0u);
             ASSERT_GT(counted[1], 0u);
             const f32 swing = 0.5f * (outermost[0] / static_cast<f32>(counted[0]) - outermost[1] / static_cast<f32>(counted[1]));
-            const f32 width = GC::TurnsOf(row.Skill, 1.0f).Width;
+            const f32 width = GuestMotion::Active().Sets[0].TurnsOf(row.Skill, 1.0f).Width;
             EXPECT_GT(swing, 0.8f * width) << "it leans into the turn it is in";
             EXPECT_LT(swing, 1.2f * width);
         }
     }
 
-    // The game's table of turns is the clip generator's: the line a clip was made for
-    // is the one the skier is put on, or the planted pole slips and the lean is late.
-    TEST(GuestCrowd, TheTurnsHaveTheLinesTheirClipsWereMadeFor)
+    // What the game knows of the bodies, their clips and the lines of their turns comes from
+    // the project's files, which the clip generator writes.
+    TEST(GuestCrowd, TheMovementSetsAreTheProjectsOwn)
     {
-        std::ifstream input(ProjectDirectory() / "Assets/Models/Skier/PreviewSamples.json");
-        const auto rows = nlohmann::json::parse(input).at("turns");
-        ASSERT_EQ(rows.size(), 8u);
-        std::set<std::string> found;
+        const auto& motion = GuestMotion::Active();
+        ASSERT_EQ(motion.Sets.size(), 1u);
+        ASSERT_EQ(motion.Bodies.size(), 3u);
+        EXPECT_EQ(motion.Bodies[motion.LiftAttendant].Name, "Slate");
+        std::set<GC::Clip> found;
         for (const f32 grade : { 0.1f, 0.5f })
         {
             for (const u32 skill : { 0u, 400u, 700u, 1'000u })
             {
-                const GC::Turns& turns = GC::TurnsOf(skill, grade);
-                const std::string name(GC::ClipNames()[static_cast<u32>(turns.Pose)]);
-                const auto row = std::find_if(rows.begin(), rows.end(), [&](const auto& candidate)
-                                              { return candidate.at("clip").template get<std::string>() == name; });
-                ASSERT_NE(row, rows.end()) << name;
-                EXPECT_NEAR(turns.Length, row->at("length").template get<f32>(), 1e-4f) << name;
-                EXPECT_NEAR(turns.Width, row->at("width").template get<f32>(), 1e-4f) << name;
-                EXPECT_EQ(name.ends_with("Steep"), grade > 0.3f) << name;
-                found.insert(name);
+                const auto& turns = motion.Sets[0].TurnsOf(skill, grade);
+                EXPECT_EQ(turns.Steep, grade > 0.3f);
+                EXPECT_EQ(motion.Sets[0].Clips[static_cast<u32>(turns.Pose)].ends_with("Steep"), turns.Steep);
+                found.insert(turns.Pose);
             }
         }
         EXPECT_EQ(found.size(), 8u) << "every ability has its own on either ground";
+        EXPECT_EQ(motion.Sets[0].TurnsOf(249, 0.1f).Ability, 0u);
+        EXPECT_EQ(motion.Sets[0].TurnsOf(250, 0.1f).Ability, 1u);
+    }
+
+    // The owner's decision on #1748: a second set, with a sideways stance, needs files and
+    // no new build. Written here as another game folder would have them.
+    TEST(GuestCrowd, ASecondSetOfMovementsNeedsFilesAndNoNewBuild)
+    {
+        const auto assets = FreshTempDir("movement-sets");
+        const auto write = [&](const char* path, const nlohmann::json& document)
+        {
+            std::filesystem::create_directories((assets / path).parent_path());
+            std::ofstream(assets / path) << document.dump();
+        };
+        std::ifstream input(ProjectDirectory() / "Assets/Models/Skier/Movement.json");
+        const auto skis = nlohmann::json::parse(input);
+        auto board = skis;
+        board["name"] = "Snowboard";
+        board["fromYear"] = 1986;
+        board["share"] = 0.5;
+        board["bodies"] = nlohmann::json::array({ { { "name", "Rider" }, { "model", "Models/Board/RiderLOD0.gltf" } } });
+        board["clips"] = { { "Queue", "StandOneFootOut" } };
+        board.erase("liftAttendant");
+        for (auto& row : board["turns"])
+            row["width"] = 6.0;
+        write("Models/Skier/Movement.json", skis);
+        write("Models/Board/Movement.json", board);
+        write("Models/GuestMovement.json", { { "sets", { "Models/Skier/Movement.json", "Models/Board/Movement.json" } } });
+
+        std::string reason;
+        const auto library = GuestMotion::Load(assets, reason);
+        ASSERT_TRUE(library) << reason;
+        ASSERT_EQ(library->Bodies.size(), 4u);
+        EXPECT_EQ(library->Bodies[3].Model, "Models/Board/RiderLOD0.gltf");
+        EXPECT_EQ(library->Sets[1].Clips[static_cast<u32>(GC::Clip::Queue)], "StandOneFootOut");
+        EXPECT_EQ(library->Sets[1].Clips[static_cast<u32>(GC::Clip::Wait)], "Wait");
+
+        GC::ProxyWorld world = OneRun(7, 1, 2, 900.0f);
+        world.Motion = &*library;
+        std::array<f32, 2> widest{};
+        std::array<u32, 2> people{};
+        for (u64 serial = 1; serial <= 300; ++serial)
+        {
+            G::Guest guest = Skier(serial, 700, 7, 2);
+            guest.Lateral = 0;
+            GC::Proxy before, after;
+            world.Year = 1985;
+            ASSERT_TRUE(GC::MapGuest(guest, world, 1'050.0, 0.0f, before));
+            EXPECT_LT(before.Body, 3) << "nobody rides a board yet";
+            world.Year = 1986;
+            ASSERT_TRUE(GC::MapGuest(guest, world, 1'050.0, 0.0f, after));
+            const bool rides = after.Body == 3;
+            ++people[rides];
+            if (!rides)
+                EXPECT_EQ(after.Body, before.Body) << "who still skis looks the same";
+            for (f64 now = 1'040.0; now < 1'060.0; now += 0.25)
+            {
+                ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, after));
+                widest[rides] = std::max(widest[rides], OffLine(after.Position));
+            }
+        }
+        EXPECT_NEAR(people[1], 100.0f, 30.0f) << "half as many as there are skiers";
+        EXPECT_LT(widest[0], 4.5f);
+        EXPECT_GT(widest[1], 5.0f) << "they ride the lines their own clips were made for";
+
+        // What cannot be used is refused with its reason, never half read.
+        const auto refused = [&](const char* key, const nlohmann::json& value)
+        {
+            auto broken = board;
+            broken[key] = value;
+            write("Models/Board/Movement.json", broken);
+            reason.clear();
+            EXPECT_FALSE(GuestMotion::Load(assets, reason)) << key;
+            EXPECT_NE(reason.find("Models/Board/Movement.json"), std::string::npos) << reason;
+        };
+        refused("bodies", nlohmann::json::array());
+        refused("share", -1.0);
+        refused("turns", nlohmann::json::array());
+        refused("clips", { { "Queu", "StandOneFootOut" } });
+        refused("fromSkill", { 0, 500, 250, 820 });
+        std::filesystem::remove(assets / "Models/Board/Movement.json");
+        EXPECT_FALSE(GuestMotion::Load(assets, reason));
     }
 
     TEST(GuestCrowd, AnInjuredSkierFallsPartWayDownAndStaysDown)
@@ -435,7 +515,7 @@ namespace Kestrel::Tests
         auto& guests = Guests::Ensure(*scene);
         guests.Present.Add(Skier(1, 500, 7, 2));
         const GC::ProxyWorld world = OneRun(7, 1, 2);
-        std::array<GC::BodyClips, GC::kBodyCount> clips{};
+        std::array<GC::BodyClips, GC::kMaxBodies> clips{};
         for (auto& body : clips)
             body.Duration.fill(1.0f);
         const auto build = [&](const GC::Frame& previous, f64 now, f32 reach)
@@ -475,12 +555,14 @@ namespace Kestrel::Tests
     // The clips the mapping plays are in every body, held ones long enough to hold.
     TEST(GuestCrowd, EveryBodyHasEveryClip)
     {
-        for (const std::string_view body : GC::BodyModels())
+        const auto& motion = GuestMotion::Active();
+        ASSERT_FALSE(motion.Bodies.empty());
+        for (const auto& body : motion.Bodies)
         {
-            SCOPED_TRACE(body);
-            std::ifstream input(ProjectDirectory() / "Assets" / body);
+            SCOPED_TRACE(body.Model);
+            std::ifstream input(ProjectDirectory() / "Assets" / body.Model);
             const auto document = nlohmann::json::parse(input);
-            for (const std::string_view name : GC::ClipNames())
+            for (const std::string& name : motion.Sets[body.Set].Clips)
             {
                 const auto& animations = document.at("animations");
                 EXPECT_TRUE(std::any_of(animations.begin(), animations.end(), [&](const auto& clip)
@@ -567,7 +649,7 @@ namespace Kestrel::Tests
             EXPECT_EQ(crowdAnim.m_ShadowCascadeMask, 0xFu);
             ++crowdOwners;
         }
-        EXPECT_EQ(crowdOwners, GC::kBodyCount);
+        EXPECT_EQ(crowdOwners, GC::BodyCount());
 
         // Every guest outdoors is drawn, once, with its serial as its identity.
         const auto members = GC::Members(*scene);

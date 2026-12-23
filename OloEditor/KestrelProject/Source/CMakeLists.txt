@@ -79,6 +79,8 @@ olo_add_game_module(Kestrel
         Kestrel/Presentation/GuestCrowd.h
         Kestrel/Presentation/GuestFlow.cpp
         Kestrel/Presentation/GuestFlow.h
+        Kestrel/Presentation/GuestMotion.cpp
+        Kestrel/Presentation/GuestMotion.h
         Kestrel/Presentation/LiftBoarding.cpp
         Kestrel/Presentation/LiftBoarding.h
         Kestrel/Presentation/LiftVisuals.cpp

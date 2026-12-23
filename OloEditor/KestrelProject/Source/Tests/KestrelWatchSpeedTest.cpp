@@ -84,7 +84,7 @@ namespace Kestrel::Tests
         };
 
         // Everybody's place in the world, by the guest's serial.
-        std::map<u64, glm::vec3> Places(const Scene& scene, const std::array<std::span<const InstanceData>, GC::kBodyCount>& bodies)
+        std::map<u64, glm::vec3> Places(const Scene& scene, const std::array<std::span<const InstanceData>, GC::kMaxBodies>& bodies)
         {
             std::map<u64, glm::vec3> places;
             for (const auto& body : bodies)
@@ -188,7 +188,7 @@ namespace Kestrel::Tests
             world.Watching = true;
             world.Cableways.Joining = &world.Ahead.Joining;
             world.Cableways.ForecastSeconds = 20.0;
-            std::array<GC::BodyClips, GC::kBodyCount> clips{};
+            std::array<GC::BodyClips, GC::kMaxBodies> clips{};
             for (auto& body : clips)
                 body.Duration.fill(1.0f);
             GC::Frame previous, frame;
@@ -205,8 +205,8 @@ namespace Kestrel::Tests
                 LiftVisuals::Present(scene, world.Cableways, now, false);
                 GC::Refresh(scene, world);
                 (void)GC::BuildMembers(scene, world, now, 0.0f, clips, previous, frame);
-                std::array<std::span<const InstanceData>, GC::kBodyCount> bodies;
-                for (u32 body = 0; body < GC::kBodyCount; ++body)
+                std::array<std::span<const InstanceData>, GC::kMaxBodies> bodies;
+                for (u32 body = 0; body < GC::kMaxBodies; ++body)
                     bodies[body] = { frame.Members[body].GetData(), static_cast<sizet>(frame.Members[body].Num()) };
                 auto places = Places(scene, bodies);
                 for (const auto& [id, at] : places)
