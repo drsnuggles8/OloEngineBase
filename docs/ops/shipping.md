@@ -285,14 +285,18 @@ close on its own.
 
 ## KESTREL playtest candidate
 
-One command builds, packs and checks both ZIPs from the checked-out commit and copies them, with the
-symbols, to one folder:
+One command builds, packs and checks both ZIPs from the checked-out commit and puts them where the owner
+plays, `D:/Playtest/KESTREL-<checkpoint>-<date>/` (`-Destination` names another folder):
 
 ```powershell
-./scripts/steam/New-KestrelCandidate.ps1 -Destination D:/Presentations/Kestrel-CP2 -HiddenDesktop
+./scripts/steam/New-KestrelCandidate.ps1 -Checkpoint CP2 -HiddenDesktop
 ```
 
-It needs a clean checkout and stops at the first problem. Nothing is copied before every check has passed: the
+The folder then holds both ZIPs, the playtest unpacked in `Playtest/`, the `symbols/` that read a crash of this
+build, and `READ-ME-FIRST.md`. The script writes the parts of that page that never change and marks the rest
+with *TO WRITE*: what to try, what is new, what is not good yet. Give a finished page with `-Page`.
+
+It needs a clean checkout and an empty target, and stops at the first problem. Nothing is copied before every check has passed: the
 builders' own refusals (below), every texture of an imported material in the pack
 (`check_asset_pack.py`), and `Test-KestrelPlaytest.ps1` and `Test-KestrelBenchmark.ps1` on the ZIPs. About
 45 minutes with a warm compiler cache.

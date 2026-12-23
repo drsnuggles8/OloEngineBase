@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 STEAM = Path(__file__).resolve().parent / "steam"
@@ -344,6 +345,63 @@ class RunBenchmark(unittest.TestCase):
                     self.assertEqual(process.returncode, code, output)
                 finally:
                     process.kill()
+
+
+@unittest.skipUnless(PWSH, "PowerShell 7")
+class Delivery(unittest.TestCase):
+    """What New-KestrelCandidate.ps1 leaves where the owner plays."""
+
+    PUBLISH = """param([string]$Root, [string]$Page)
+#body
+$gaps = Publish-KestrelCandidate -Target "$Root/out" -Playtest "$Root/KESTREL-CP2-abc.zip" -Benchmark "$Root/KESTREL-benchmark-abc.zip" `
+    -Symbols "$Root/symbols" -Page $Page
+"gaps $gaps"
+"""
+
+    def inputs(self, folder: str, game: str = "KESTREL/KESTREL.exe") -> Path:
+        root = Path(folder)
+        for name in ("KESTREL-CP2-abc.zip", "KESTREL-benchmark-abc.zip"):
+            with zipfile.ZipFile(root / name, "w") as archive:
+                archive.writestr(game, "game")
+        (root / "KESTREL-CP2-abc.zip.sha256").write_text("hash")
+        (root / "symbols").mkdir()
+        (root / "symbols/OloRuntime.pdb").write_text("pdb")
+        return root
+
+    def test_the_folder_holds_the_zips_the_unpacked_game_the_page_and_the_symbols(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = self.inputs(folder)
+            done = powershell(self.PUBLISH, str(root), "# finished page")
+            self.assertEqual(done.returncode, 0, done.stderr)
+            found = sorted(p.relative_to(root / "out").as_posix() for p in (root / "out").rglob("*") if p.is_file())
+            self.assertIn("gaps False", done.stdout)
+        self.assertEqual(
+            found,
+            ["KESTREL-CP2-abc.zip", "KESTREL-CP2-abc.zip.sha256", "KESTREL-benchmark-abc.zip"]
+            + ["Playtest/KESTREL/KESTREL.exe", "READ-ME-FIRST.md", "symbols/OloRuntime.pdb"],
+        )
+
+    def test_a_folder_in_use_and_a_zip_without_the_game_are_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = self.inputs(folder)
+            (root / "out").mkdir()
+            (root / "out/old.zip").write_text("an earlier candidate")
+            done = powershell(self.PUBLISH, str(root), "page")
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn("isnotempty", squeezed(done.stderr))
+            self.assertEqual([p.name for p in (root / "out").iterdir()], ["old.zip"])
+        with tempfile.TemporaryDirectory() as folder:
+            done = powershell(self.PUBLISH, str(self.inputs(folder, game="Other/file.txt")), "page")
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn("hasnoKESTREL.exe", squeezed(done.stderr))
+
+    def test_the_written_page_names_this_build_and_says_what_is_missing(self) -> None:
+        page = powershell(
+            "Get-KestrelOwnerPage -Checkpoint CP2 -Commit abc -Playtest p.zip -Benchmark b.zip -Date ([datetime]'2027-01-08')"
+        ).stdout
+        for text in ("# KESTREL CP2: read me first", "Build abc, 8 January 2027", "`p.zip`", "`b.zip`", "`.\\KESTREL.exe --rhi=vulkan`"):
+            self.assertIn(text, page)
+        self.assertEqual(page.count("TO WRITE"), 2)
 
 
 if __name__ == "__main__":

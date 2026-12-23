@@ -10,6 +10,10 @@ param(
     # An owner ZIP needs it: its README says how to start on Vulkan.
     [switch]$IncludeVulkan,
 
+    # Which checkpoint the owner ZIP is for: KESTREL-<checkpoint>-<commit>.zip.
+    [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9.-]*$')]
+    [string]$Checkpoint = 'CP1',
+
     # Regular expressions for cook warnings about missing content that are known to be harmless.
     [string[]]$AcceptCookWarning = @()
 )
@@ -155,7 +159,7 @@ Copy-Item -LiteralPath "$repo/LICENSE" -Destination "$package/OloEngine-LICENSE.
 Get-KestrelPlaytestReadme $buildId $commit | Set-Content -LiteralPath "$package/README.txt" -Encoding ascii
 
 # Stream directly from the fresh cook, excluding the build log and any verification installs.
-$zip = Join-Path $candidate "KESTREL-CP1-$commit.zip"
+$zip = Join-Path $candidate "KESTREL-$Checkpoint-$commit.zip"
 [IO.Compression.ZipFile]::CreateFromDirectory($package, $zip, [IO.Compression.CompressionLevel]::Optimal, $true)
 $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
 "$hash  $([IO.Path]::GetFileName($zip))" | Set-Content -LiteralPath "$zip.sha256" -Encoding ascii

@@ -1,9 +1,12 @@
 #requires -Version 7.0
 <#
 .SYNOPSIS
-    Builds, packs and checks both KESTREL ZIPs from the checked-out commit, and puts them in one folder.
+    Builds, packs and checks both KESTREL ZIPs from the checked-out commit, and puts them where the owner plays.
 .DESCRIPTION
-    ./scripts/steam/New-KestrelCandidate.ps1 -Destination D:/Presentations/Kestrel-CP2
+    ./scripts/steam/New-KestrelCandidate.ps1 -Checkpoint CP2
+
+    The result is D:/Playtest/KESTREL-CP2-<date>/: both ZIPs, the playtest unpacked in Playtest/,
+    READ-ME-FIRST.md and the symbols.
 
     One command for a playtest build: configure, the Release editor and runtime through the build
     lock, the playtest ZIP (both backends) and the benchmark ZIP, their checks, then the copy. It
@@ -15,9 +18,16 @@
     nobody sees. Claim the GPU first (docs/process/task-loop.md, 2c).
 #>
 param(
-    # Must not hold a candidate of this commit yet.
     [Parameter(Mandatory)]
+    [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9.-]*$')]
+    [string]$Checkpoint,
+
+    # A new or empty folder. Default: D:/Playtest/KESTREL-<checkpoint>-<date>.
     [string]$Destination,
+
+    # The owner's page. Without one the script writes the parts that never change and marks what
+    # you have to write.
+    [string]$Page,
 
     # Packing and evidence: several GB. Default: build-cached/candidate-<commit>.
     [string]$WorkFolder,
@@ -36,12 +46,12 @@ Import-Module "$PSScriptRoot/KestrelPackage.psm1" -Force
 $repo = (Resolve-Path "$PSScriptRoot/../..").Path
 $commit = Get-KestrelCommit $repo
 Assert-KestrelCheckout $repo
+if (-not $Destination) { $Destination = "D:/Playtest/KESTREL-$Checkpoint-$(Get-Date -Format yyyy-MM-dd)" }
 $target = [IO.Path]::GetFullPath($Destination)
+Assert-KestrelNewFolder $target
+$pageText = if ($Page) { Get-Content -LiteralPath $Page -Raw }
 $work = if ($WorkFolder) { [IO.Path]::GetFullPath($WorkFolder) } else { Join-Path $repo "build-cached/candidate-$commit" }
 if (Test-Path -LiteralPath $work) { throw "$work exists. Remove it or name another -WorkFolder." }
-if (Get-ChildItem -LiteralPath $target -Filter "KESTREL-*-$commit.zip" -ErrorAction SilentlyContinue) {
-    throw "$target already holds a candidate of $commit."
-}
 
 function Invoke-Step([string]$Name, [scriptblock]$Command) {
     Write-Host "== $Name"
@@ -63,7 +73,8 @@ if (-not $SkipBuild) {
 
 New-Item -ItemType Directory -Path $work | Out-Null
 Write-Host '== Pack'
-$playtest = & "$PSScriptRoot/Build-KestrelPlaytest.ps1" -OutputRoot "$work/playtest" -OwnerZip -IncludeVulkan -AcceptCookWarning $AcceptCookWarning |
+$playtest = & "$PSScriptRoot/Build-KestrelPlaytest.ps1" -OutputRoot "$work/playtest" -OwnerZip -IncludeVulkan -Checkpoint $Checkpoint `
+    -AcceptCookWarning $AcceptCookWarning |
     Select-Object -Last 1
 $benchmark = & "$PSScriptRoot/Build-KestrelBenchmark.ps1" -OutputRoot "$work/benchmark" -AcceptCookWarning $AcceptCookWarning |
     Select-Object -Last 1
@@ -94,13 +105,12 @@ if ($HiddenDesktop) {
     }
 }
 
-New-Item -ItemType Directory -Path "$target/symbols-$commit" -Force | Out-Null
-Copy-Item -LiteralPath $playtest, "$playtest.sha256", $benchmark -Destination $target
-# Without the PDB of this exact executable nobody can read a crash from it.
-Copy-Item -Path (Join-Path (Split-Path -Parent $playtest) 'symbols/*') -Destination "$target/symbols-$commit"
-foreach ($zip in @($playtest, $benchmark)) {
-    $copy = Join-Path $target (Split-Path -Leaf $zip)
-    if ((Get-FileHash -LiteralPath $copy).Hash -ne (Get-FileHash -LiteralPath $zip).Hash) { throw "$copy differs from the checked ZIP." }
+if (-not $pageText) {
+    $pageText = Get-KestrelOwnerPage -Checkpoint $Checkpoint -Commit $commit -Date (Get-Date) `
+        -Playtest (Split-Path -Leaf $playtest) -Benchmark (Split-Path -Leaf $benchmark)
 }
+$gaps = Publish-KestrelCandidate -Target $target -Playtest $playtest -Benchmark $benchmark -Page $pageText `
+    -Symbols (Join-Path (Split-Path -Parent $playtest) 'symbols')
 Write-Host "Candidate $commit is in $target. Evidence: $work/evidence."
+if ($gaps) { Write-Warning "$target/READ-ME-FIRST.md still says TO WRITE. Finish it before the owner reads it." }
 if (-not $HiddenDesktop) { Write-Host 'Not checked on a graphics backend: run again with -HiddenDesktop, or by hand.' }
