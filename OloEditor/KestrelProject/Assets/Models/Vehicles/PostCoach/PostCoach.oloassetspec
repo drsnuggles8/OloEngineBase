@@ -36,6 +36,20 @@ AssetSpec:
           The snow has one shape; the windows are clear, not frosted.
         Made in: >-
           part of the coach.
+    - Mesh: PostCoachSkis.gltf
+      Kind: HeavyVehicle
+      Size: [2.55, 3.26, 8.25]
+      Footprint: [-1.15, -1.95, 1.15, 3.45]
+      CloseUps:
+        - [4.5, 4.6, -7.5, 0, 1.9, -1.2, 32]
+        - [-3.2, 4.2, 3.4, 0, 2.9, -1.0, 36]
+      Notes:
+        Good: >-
+          The same coach with a Saturday's load on the roof: four pairs of wooden skis strapped to the slats and three cases.
+        Not there yet: >-
+          The load has one shape.
+        Made in: >-
+          part of the coach.
     - Mesh: PostCoachDoor.gltf
       Kind: VehicleDoor
       Size: [0.34, 1.61, 0.8]

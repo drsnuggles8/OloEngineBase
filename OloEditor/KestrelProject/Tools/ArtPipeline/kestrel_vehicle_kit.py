@@ -164,6 +164,11 @@ class BodyShell(Shell):
         return body_uv(token, p, n, chart, self.spray(p))
 
     def strip_uv(self, token, p, n, along, across):
+        if token in ("paint", "second", "night", "cloth"):
+            # A panel's own rolled edge: laid out like the panel, so that both are one patch of the sheet and a coarser level of detail may
+            # let them melt together (MeshOptimization charges a level for every patch that grows or shrinks). Only its depth is added.
+            depth = self.field(p)
+            return self.uv(token, p, n, self.chart(p)) + np.stack([np.zeros(len(p)), np.where(np.abs(depth) > 3e-4, depth * 0.02, 0.0)], -1)
         return strip_uv(token, p, n, along, across, self.spray(p))
 
     def __init__(self, *args, **kw):
@@ -1043,7 +1048,7 @@ class VehicleBuilder(art.Builder):
             self._paint([face], named(token, paint), True)
             face[self._explicit] = 1
             for loop, n, t in zip(face.loops, normals, uvs):
-                loop[self._uv].uv = t
+                loop[self._uv].uv = np.round(t, 6)  # so that two pieces that meet agree to the last bit, and weld
                 loop[self._exact] = art.to_blender(n)
 
     def to_object(self, name: str):
@@ -1085,6 +1090,13 @@ def repaint(descriptor: Path, paint: str, name: str) -> Path:
     return out
 
 
+def import_settings(name: str) -> str:
+    """How coarser levels of detail are made. A whole vehicle stops before a step moves its surface by a hundredth of its length:
+    the lining hangs 3 to 5 cm behind the panels, and shows through them where they are cut any flatter. Its wheel or door by
+    itself has nothing behind it and may go on."""
+    return art.MESH_IMPORT_SETTINGS + ("" if "Wheel" in name or "Door" in name else "    MaxStepError: 0.01\n")
+
+
 def run(generator: str, parts: dict[str, VehicleBuilder], paints: dict[str, dict[str, str]]) -> None:
     """kestrel_art.run for vehicles. `paints`: part name -> {further file name: paint} for descriptors that share its buffer."""
     started = time.perf_counter()
@@ -1103,7 +1115,7 @@ def run(generator: str, parts: dict[str, VehicleBuilder], paints: dict[str, dict
             bind(path)
             files = [path] + [repaint(path, paint, other) for other, paint in paints.get(name, {}).items()]
             for f in files:
-                (stage / (f.name + ".oloimport")).write_text(art.MESH_IMPORT_SETTINGS, encoding="utf-8", newline="\n")
+                (stage / (f.name + ".oloimport")).write_text(import_settings(f.stem), encoding="utf-8", newline="\n")
                 names += [f.name, f.name + ".oloimport"]
             names.append(path.with_suffix(".bin").name)
             report.append(f"  {name}: {tris} triangles, {len(builder.materials)} materials, bounds x[{lo.x:.3f}, {hi.x:.3f}] y[{lo.y:.3f}, {hi.y:.3f}] z[{lo.z:.3f}, {hi.z:.3f}] m, {len(files)} paints")

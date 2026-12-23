@@ -2,3 +2,4 @@ MeshImportSettings:
   Version: 1
   AutoLOD:
     PruneIslands: true
+    MaxStepError: 0.01

@@ -125,7 +125,7 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 351,
+   "count": 250,
    "max": [
     0.14380939304828644,
     1.6086302995681763,
@@ -141,13 +141,13 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 351,
+   "count": 250,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 351,
+   "count": 250,
    "type": "VEC2"
   },
   {
@@ -193,7 +193,7 @@
   {
    "bufferView": 8,
    "componentType": 5126,
-   "count": 618,
+   "count": 616,
    "max": [
     0.17426873743534088,
     1.610322117805481,
@@ -209,13 +209,13 @@
   {
    "bufferView": 9,
    "componentType": 5126,
-   "count": 618,
+   "count": 616,
    "type": "VEC3"
   },
   {
    "bufferView": 10,
    "componentType": 5126,
-   "count": 618,
+   "count": 616,
    "type": "VEC2"
   },
   {
@@ -228,80 +228,80 @@
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 4212,
+   "byteLength": 3000,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 4212,
-   "byteOffset": 4212,
+   "byteLength": 3000,
+   "byteOffset": 3000,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 2808,
-   "byteOffset": 8424,
+   "byteLength": 2000,
+   "byteOffset": 6000,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 2034,
-   "byteOffset": 11232,
+   "byteOffset": 8000,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 780,
-   "byteOffset": 13268,
+   "byteOffset": 10036,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 780,
-   "byteOffset": 14048,
+   "byteOffset": 10816,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 520,
-   "byteOffset": 14828,
+   "byteOffset": 11596,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 426,
-   "byteOffset": 15348,
+   "byteOffset": 12116,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteLength": 7416,
-   "byteOffset": 15776,
+   "byteLength": 7392,
+   "byteOffset": 12544,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 7416,
-   "byteOffset": 23192,
+   "byteLength": 7392,
+   "byteOffset": 19936,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 4944,
-   "byteOffset": 30608,
+   "byteLength": 4928,
+   "byteOffset": 27328,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 3516,
-   "byteOffset": 35552,
+   "byteOffset": 32256,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 39068,
+   "byteLength": 35772,
    "uri": "PostCoachDoor.bin"
   }
  ],

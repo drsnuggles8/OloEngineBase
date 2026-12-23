@@ -10,13 +10,13 @@ that says what keeps the shape from being anybody's real vehicle.
 | [FamilyCar](FamilyCar/README.md) | `FamilySaloon`, `FamilyEstate`: one four-door car with two tails | 4.39 m | 35,000 |
 | [PostCoach](PostCoach/README.md) | `PostCoach`: bonneted mountain coach with a door of its own | 8.25 m | 57,200 |
 
-These are the closest level's figures. Each level behind it has about half as many.
+These are the closest level's figures.
 
 ## Names
 
 `<Shape><State><Paint>`, for example `RoundSaloonSnowWine`. The coach has one livery, so its names end with the state.
 
-- **State:** nothing (bare), `Snow` (a night's snow on it), `Skis` (roof bars with two pairs), `Body` (without its wheels; the coach also without its door).
+- **State:** nothing (bare), `Snow` (a night's snow on it), `Skis` (roof bars with two pairs; on the coach four pairs and cases), `Body` (without its wheels; the coach also without its door).
 - **Paint:** `Dove`, `Ivory`, `Wine`, `Reed`, `Fawn`, `Night`. Dove, Reed and Fawn have a roof in a second colour.
 - `<Shape>Wheel` is one wheel. Its pivot is the middle of its axle and its outer side faces +X; turn it by 180 degrees about +Y for the right side.
 
@@ -50,6 +50,28 @@ Few, so that 200 cars need few draw calls:
 - `SnowSettled` or `TrimSki` for the two states. The coach's wings and bumpers wear `CarPaintNight`.
 
 They are painted by `Tools/ArtPipeline/kestrel_vehicle_sheets.py`; rebuild them with `build_vehicle_sheets.py` (`--check` compares).
+
+## Levels of detail
+
+The engine makes them from the import settings beside each model and changes level where the error falls below one pixel. Measured on
+1080 lines at 60 degrees, with a copy of the engine's arithmetic that agrees with the validator's log:
+
+| Model | Second level | Third level |
+|---|---|---|
+| RoundSaloon | 17,400 from 83 m | 8,700 from 211 m |
+| BubbleCar | 15,800 from 74 m | 7,900 from 197 m |
+| FamilySaloon | 17,500 from 99 m | 8,700 from 264 m |
+| FamilyEstate | 17,500 from 109 m | 8,800 from 316 m |
+| PostCoach | 28,600 from 255 m | 14,300 from 821 m |
+
+- At each change silhouette, wheels, windows and colours stay. Drawn at that distance from three sides (seven models, two changes
+  each), at most 3.1 % of a vehicle's pixels change by more than a tenth, mostly under 1 %: single pixels along edges.
+- **The levels begin later than the shapes need.** One halving moves the surface by 5 mm. What holds it back is the engine's charge for
+  changed patches of colour, not the model.
+- **Shadows always draw the closest level**, however far away the vehicle is.
+- A panel and its own rolled edges share one patch of the sheet (`BodyShell.strip_uv`). As separate patches they counted as a change of
+  colour when they melted together, and the third level began at 534 m instead of 211 m.
+- `MaxStepError: 0.01` ends the chain before the panels are cut so flat that the lining behind them shows through.
 
 ## Adding a body
 

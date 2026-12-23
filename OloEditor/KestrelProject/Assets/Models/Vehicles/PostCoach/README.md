@@ -17,7 +17,7 @@ eagle or other sign of a real postal service on it.
 
 | Model | What it is |
 |---|---|
-| `PostCoach`, `PostCoachSnow` | the parked coach, whole; after a night's snow |
+| `PostCoach`, `PostCoachSnow`, `PostCoachSkis` | the parked coach, whole; after a night's snow; with skis and cases on the roof |
 | `PostCoachBody` | without wheels and without the passengers' door: there is the opening, with the step behind it |
 | `PostCoachDoor` | that door, both faces. Its place in the body: x -1.046, y 0.640, z 2.092. It hangs at its front edge: turn it about +Y |
 | `PostCoachWheelFront` | axle z 3.110, half track 0.985, height 0.442 |
