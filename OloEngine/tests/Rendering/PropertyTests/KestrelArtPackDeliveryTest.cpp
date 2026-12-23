@@ -18,6 +18,7 @@
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/Material.h"
 #include "OloEngine/Renderer/MeshSource.h"
+#include "TestPaths.h"
 
 #include <filesystem>
 #include <fstream>

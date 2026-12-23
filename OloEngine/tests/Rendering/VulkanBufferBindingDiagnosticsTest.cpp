@@ -97,6 +97,48 @@ namespace OloEngine::Tests
         }
     } // namespace
 
+    // #2108: a material block's heap offsets are readable only past the range
+    // the driver reserves for itself. The GL path's nulls (0 for a 2D map, 2 for
+    // a cube) went into a Vulkan block and named the driver's own descriptors.
+    TEST(VulkanBufferBindingDiagnostics, MaterialLanesMustNameAnEngineTextureSlot)
+    {
+        constexpr u32 kFirst = 96768u;
+        constexpr u32 kStride = 32u;
+        constexpr ShaderHeapSlotRange kSlots{ .FirstByte = kFirst, .EndByte = kFirst + (8192u * kStride), .Stride = kStride };
+        const auto readable = [&](const ShaderBindingLayout::PBRMaterialUBO& block)
+        { return MaterialHeapLanesAreReadable({ reinterpret_cast<const u8*>(&block), sizeof(block) }, kSlots); };
+
+        ShaderBindingLayout::PBRMaterialUBO good{};
+        good.HeapOffsets[0] = glm::uvec4(kFirst, kFirst + kStride, kFirst + (2u * kStride), kFirst + (8191u * kStride));
+        good.HeapOffsets[1].x = kFirst;
+        EXPECT_TRUE(readable(good));
+
+        // Every lane is checked, and each way of naming no slot is refused.
+        for (u32 lane = 0; lane < 5u; ++lane)
+        {
+            for (const u32 bad : { 0u, 2u, kFirst - kStride, kFirst + 1u, kFirst + (8192u * kStride), 0xFFFFFFFFu })
+            {
+                auto block = good;
+                block.HeapOffsets[lane / 4u][static_cast<glm::length_t>(lane % 4u)] = bad;
+                EXPECT_FALSE(readable(block)) << "lane " << lane << " offset " << bad;
+            }
+        }
+
+        // The thickness lane says "no map" with an offset of its own, so it
+        // counts only where the material samples it.
+        auto thickness = good;
+        ASSERT_FALSE(kSlots.Contains(thickness.ThicknessMapHeapOffset));
+        thickness.UseThicknessMap = 1;
+        EXPECT_FALSE(readable(thickness));
+        thickness.ThicknessMapHeapOffset = kFirst;
+        EXPECT_TRUE(readable(thickness));
+
+        // A block never written, one too short to hold the lanes, and no heap.
+        EXPECT_FALSE(readable(ShaderBindingLayout::PBRMaterialUBO{}));
+        EXPECT_FALSE(MaterialHeapLanesAreReadable({ reinterpret_cast<const u8*>(&good), sizeof(good) - 4u }, kSlots));
+        EXPECT_FALSE(MaterialHeapLanesAreReadable({ reinterpret_cast<const u8*>(&good), sizeof(good) }, {}));
+    }
+
     TEST(VulkanBufferBindingDiagnostics, OnlyReviewedDeclarationsAreOptional)
     {
         EXPECT_EQ(ClassifyMissingVulkanBuffer("PBR_GBuffer", LightmapBinding(), true), Severity::Trace);

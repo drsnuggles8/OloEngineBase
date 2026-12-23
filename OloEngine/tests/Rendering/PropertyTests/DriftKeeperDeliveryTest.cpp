@@ -25,6 +25,7 @@
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scripting/C#/ScriptEngine.h"
 #include "OloEngine/Scripting/Lua/LuaScriptEngine.h"
+#include "TestPaths.h"
 
 #include <algorithm>
 #include <filesystem>
