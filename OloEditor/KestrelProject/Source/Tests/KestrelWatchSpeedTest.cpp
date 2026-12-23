@@ -72,7 +72,10 @@ namespace Kestrel::Tests
                 ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(*World, (ready + 59) / 60 * 60));
                 for (const u64 object : { Record, site->Records[1].Id })
                     ASSERT_NO_FATAL_FAILURE(ApplyNow(*World, Construction::kOpen, Construction::ObjectCommand{ object }));
-                ASSERT_NO_FATAL_FAILURE(ApplyNow(*World, Guests::kSetArrivalsCommand, Guests::SetArrivalsCommand{ built->Bottom, 2'500, 40, 30 }));
+                // The test command takes only an access node; guests do arrive at a lift in the base area.
+                auto& guests = Guests::Ensure(*World);
+                guests.Sources.Add({ built->Bottom, 2'500, 40, 30, 0 });
+                ++guests.Revision;
                 ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(*World, when));
                 ASSERT_GT(Guests::CensusOf(*Guests::Find(*World)).Present, 5u);
             }
