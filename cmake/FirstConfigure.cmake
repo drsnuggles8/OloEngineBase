@@ -121,13 +121,14 @@ function(olo_prepare_fetched_sources)
         endif()
     endif()
 
-    # Every configure: a source this repository cloned itself, still at the commit the CMake files
-    # pin, needs no sub-build. After a pin changes, FetchContent replaces the directory.
+    # Every configure: a source that was seeded and is still at the commit the CMake files pin needs
+    # no sub-build. After a pin changes, FetchContent replaces the directory.
     set(_pins "")
     foreach(_file IN LISTS ARGN)
         file(READ "${_file}" _text)
         string(APPEND _pins "${_text}")
     endforeach()
+    include(FetchContent)
     file(GLOB _markers "${FETCHCONTENT_BASE_DIR}/*-src/.git/olo-pin")
     set(_seeded "")
     foreach(_marker IN LISTS _markers)
@@ -135,15 +136,20 @@ function(olo_prepare_fetched_sources)
         cmake_path(GET _source PARENT_PATH _source)
         cmake_path(GET _source FILENAME _name)
         string(REGEX REPLACE "-src$" "" _name "${_name}")
-        string(TOUPPER "${_name}" _name)
+        string(TOUPPER "${_name}" _upper)
         file(READ "${_marker}" _commit)
-        string(FIND "${_pins}" "${_commit}" _pinned)
         # Someone who points FetchContent at a directory of their own keeps it.
-        if(_pinned EQUAL -1 OR FETCHCONTENT_SOURCE_DIR_${_name})
+        if(NOT _pins MATCHES "GIT_TAG[ \t]+${_commit}" OR FETCHCONTENT_SOURCE_DIR_${_upper})
             continue()
         endif()
-        set(FETCHCONTENT_SOURCE_DIR_${_name} "${_source}" CACHE PATH "" FORCE)
-        list(APPEND _seeded "${_name}")
+        if(_pins MATCHES "CPMAddPackage\\([^()]*GIT_TAG[ \t]+${_commit}[^()]*DOWNLOAD_ONLY YES")
+            # CPM downloads these with a direct FetchContent_Populate() call, which ignores
+            # FETCHCONTENT_SOURCE_DIR_<NAME>. It makes none for content that is there already.
+            FetchContent_SetPopulated(${_name} SOURCE_DIR "${_source}" BINARY_DIR "${FETCHCONTENT_BASE_DIR}/${_name}-build")
+        else()
+            set(FETCHCONTENT_SOURCE_DIR_${_upper} "${_source}" CACHE PATH "" FORCE)
+            list(APPEND _seeded "${_upper}")
+        endif()
     endforeach()
     if(_seeded)
         set(OLO_SEEDED_SOURCES "${_seeded}" CACHE INTERNAL "FETCHCONTENT_SOURCE_DIR_<NAME> set for this configure")
