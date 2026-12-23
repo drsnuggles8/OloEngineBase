@@ -149,7 +149,7 @@ layout(std140, binding = 6) uniform ShadowData {
     int u_CascadeDebugEnabled;
     int u_SoftShadowMode;
     float u_AtlasDepthBiasTexels;
-    int _shadowPad2;
+    float u_ShadowNormalBiasTexels; // cascades' normal offset, in TEXELS of the cascade sampled (#2215)
 };
 
 #ifdef OLO_BINDLESS
@@ -327,7 +327,7 @@ void main()
                 shadow = calculateCascadedShadowFactorCSM(
                     u_ShadowMapCSM, u_ShadowMapCSMRaw, v_WorldPos, Ns, viewDepth,
                     u_DirectionalLightSpaceMatrices, u_CascadePlaneDistances,
-                    u_ShadowParams, u_ShadowMapResolution, u_SoftShadowMode);
+                    u_ShadowParams, u_ShadowNormalBiasTexels, u_ShadowMapResolution, u_SoftShadowMode);
             }
         }
         else if (lightType == SPOT_LIGHT)

@@ -1651,6 +1651,7 @@ namespace OloEngine
         ar << c.m_ShadowDepthBiasTexels;
         ar << c.m_ShadowNormalBias;
         ar << c.m_MaxShadowDistance << c.m_CascadeSplitLambda << c.m_CascadeDebugVisualization;
+        ar << c.m_ShadowNormalBiasTexels << c.m_FirstCascadeDistance; // #2215
         ar << c.m_RayTracedShadows; // #1056
     }
 

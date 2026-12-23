@@ -4269,8 +4269,20 @@ namespace OloEngine
                 if (ImGui::IsItemHovered())
                     ImGui::SetTooltip("Receiver offset along the shading normal, in world METRES. Does not\n"
                                       "scale with the cascade.");
+                ImGui::DragFloat("Normal Bias in Texels##DirLight", &component.m_ShadowNormalBiasTexels, 0.05f, 0.0f, 8.0f, "%.2f texels");
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("The same offset in TEXELS of the cascade doing the lookup, times the sine\n"
+                                      "of the angle to the light. About 2 clears flat ground under any sun, so\n"
+                                      "Depth Bias can stay near 1 and small things keep their shadow (#2215).");
                 ImGui::DragFloat("Max Shadow Distance##DirLight", &component.m_MaxShadowDistance, 1.0f, 10.0f, 1000.0f);
+                ImGui::DragFloat("First Cascade##DirLight", &component.m_FirstCascadeDistance, 0.5f, 0.0f, 1000.0f, "%.1f m");
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("How far the finest cascade reaches for a viewer on the ground. It grows\n"
+                                      "with the camera's height above the terrain, and the other cascades follow\n"
+                                      "by one factor up to Max Shadow Distance. 0: splits by the lambda below.");
+                ImGui::BeginDisabled(component.m_FirstCascadeDistance > 0.0f);
                 ImGui::DragFloat("Cascade Split Lambda##DirLight", &component.m_CascadeSplitLambda, 0.01f, 0.0f, 1.0f, "%.2f");
+                ImGui::EndDisabled();
                 ImGui::Checkbox("Cascade Debug Visualization##DirLight", &component.m_CascadeDebugVisualization);
                 ImGui::Unindent();
             } });

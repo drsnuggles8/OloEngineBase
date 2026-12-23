@@ -640,7 +640,7 @@ vec3 ComputeDeferredLitSplit(
                     viewDepth,
                     u_DirectionalLightSpaceMatrices,
                     u_CascadePlaneDistances,
-                    u_ShadowParams,
+                    u_ShadowParams, u_ShadowNormalBiasTexels,
                     u_ShadowMapResolution,
                     u_SoftShadowMode);
             }

@@ -312,6 +312,8 @@ if (entity.HasComponent<DirectionalLightComponent>())
     SceneBinIO::Write(out, comp.m_ShadowNormalBias);
     SceneBinIO::Write(out, comp.m_MaxShadowDistance);
     SceneBinIO::Write(out, comp.m_CascadeSplitLambda);
+    SceneBinIO::Write(out, comp.m_ShadowNormalBiasTexels);
+    SceneBinIO::Write(out, comp.m_FirstCascadeDistance);
 }
 
 if (entity.HasComponent<DiscoverableComponent>())

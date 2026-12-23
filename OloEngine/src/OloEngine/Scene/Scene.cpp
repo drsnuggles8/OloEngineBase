@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <optional>
 #include <string_view>
 #include <unordered_set>
 
@@ -14594,6 +14595,8 @@ namespace OloEngine
                         settings.NormalBias = dirLight.m_ShadowNormalBias;
                         settings.MaxShadowDistance = dirLight.m_MaxShadowDistance;
                         settings.CascadeSplitLambda = dirLight.m_CascadeSplitLambda;
+                        settings.NormalBiasTexels = dirLight.m_ShadowNormalBiasTexels;
+                        settings.FirstCascadeDistance = dirLight.m_FirstCascadeDistance;
                         shadowMap.SetSettings(settings);
                         shadowMap.SetCascadeDebugEnabled(dirLight.m_CascadeDebugVisualization);
                     }
@@ -14837,12 +14840,23 @@ namespace OloEngine
                 // wrong frustum) is exactly what this tool has to be able to
                 // show. The visible consequence while frozen -- shadows only
                 // inside the frozen frustum -- is the honest picture.
+                //
+                // An authored first cascade grows with that camera's height over
+                // the terrain (#2215); where no terrain answers, the size stays.
+                std::optional<f32> heightAboveGround;
+                if (shadowMap.GetSettings().FirstCascadeDistance > 0.0f)
+                {
+                    const glm::vec3 eye = glm::inverse(Renderer3D::GetCullViewMatrix())[3];
+                    if (const auto ground = SampleTerrainGroundHeight(*this, eye.x, eye.z))
+                        heightAboveGround = eye.y - *ground;
+                }
                 shadowMap.ComputeCSMCascades(
                     directionalLightDir,
                     Renderer3D::GetCullViewMatrix(),
                     Renderer3D::GetCullProjectionMatrix(),
                     Renderer3D::GetCullNearClip(),
-                    Renderer3D::GetCullFarClip());
+                    Renderer3D::GetCullFarClip(),
+                    heightAboveGround);
             }
 
             // ---------------------------------------------------------------

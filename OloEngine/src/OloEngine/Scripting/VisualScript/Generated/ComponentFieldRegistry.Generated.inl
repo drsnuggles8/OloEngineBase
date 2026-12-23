@@ -341,6 +341,8 @@ registry.push_back(OLO_VSF_FIELD_RANGE(DirectionalLightComponent, "ShadowDepthBi
 registry.push_back(OLO_VSF_FIELD_RANGE(DirectionalLightComponent, "ShadowNormalBias", m_ShadowNormalBias, Float, OLO_VSF_BOUND(0.0f), OLO_VSF_BOUND(1.0f)));
 registry.push_back(OLO_VSF_FIELD(DirectionalLightComponent, "MaxShadowDistance", m_MaxShadowDistance, Float));
 registry.push_back(OLO_VSF_FIELD(DirectionalLightComponent, "CascadeSplitLambda", m_CascadeSplitLambda, Float));
+registry.push_back(OLO_VSF_FIELD_RANGE(DirectionalLightComponent, "ShadowNormalBiasTexels", m_ShadowNormalBiasTexels, Float, OLO_VSF_BOUND(0.0f), OLO_VSF_BOUND(8.0f)));
+registry.push_back(OLO_VSF_FIELD_RANGE(DirectionalLightComponent, "FirstCascadeDistance", m_FirstCascadeDistance, Float, OLO_VSF_BOUND(0.0f), OLO_VSF_BOUND(1000.0f)));
 
 // DiscoverableComponent
 registry.push_back(OLO_VSF_FIELD(DiscoverableComponent, "DisplayName", m_DisplayName, String));

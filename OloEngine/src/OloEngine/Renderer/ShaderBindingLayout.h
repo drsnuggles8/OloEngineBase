@@ -863,7 +863,10 @@ namespace OloEngine
             // overwrite it from ShadowSettings::AtlasDepthBiasTexels, which does use the
             // named constant.
             f32 AtlasDepthBiasTexels = 2.0f;
-            i32 Pad2 = 0;
+            // The cascades' normal offset, in TEXELS of the cascade sampled,
+            // times the sine of the angle to the light (#2215): PBRCommon.glsl's
+            // oloCascadeReceiver. Took the former Pad2 int, so no offset moved.
+            f32 NormalBiasTexels = 0.0f;
 
             // Ray-traced shadow technique routing (issue #1056). Which light
             // reads which channel of the RGBA16F mask at
@@ -5215,7 +5218,7 @@ layout(std140, binding = 6) uniform ShadowData {
     int u_CascadeDebugEnabled;
     int u_SoftShadowMode;  // 0 = legacy hardware PCF, 1 = PCSS (contact-hardening)
     float u_AtlasDepthBiasTexels; // local-light atlas depth bias, in TEXELS of the entry's tile (#1533)
-    int _shadowPad2;
+    float u_ShadowNormalBiasTexels; // cascades' normal offset, in TEXELS of the cascade sampled (#2215)
     ivec4 u_RayTracedShadowLightIndices; // light index per mask channel, -1 = unassigned (#1056)
     vec4 u_RayTracedShadowParams;        // x = mask active, yzw reserved (#1056)
 };)";

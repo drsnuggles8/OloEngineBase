@@ -1694,6 +1694,29 @@ float sampleShadowLayer(sampler2DArrayShadow shadowMap, sampler2DArray rawMap,
     return sampleShadowPCF(shadowMap, projCoords, layer, bias, resolution);
 }
 
+// Where a cascade is asked about a receiver: the point moved off its surface along
+// the normal, by a fixed distance in metres and by a number of the cascade's OWN
+// texels (#2215).
+//
+// Why texels. A flat surface at angle t to the light changes its depth by
+// texel * tan(t) from one texel to the next, and a filter of r texels sees r times
+// that. Moving the receiver by r * sin(t) texels along the normal clears exactly
+// that much, at every angle, and shifts the shadow by no more than r texels. A
+// constant depth bias has to be sized for the flattest sun instead: a snow field in
+// a 15 degree sun needs about 8 texels of it, which in a 6 cm texel lets half a
+// metre of light through behind everything that stands close to a wall. The virtual
+// shadow map and the local lights' atlas have their own offset of 1.5 texels.
+vec3 oloCascadeReceiver(vec3 worldPos, vec3 unitNormal, mat4 lightSpaceMatrix, float metres,
+                        float normalBiasTexels, int shadowMapResolution)
+{
+    vec3 row0 = vec3(lightSpaceMatrix[0][0], lightSpaceMatrix[1][0], lightSpaceMatrix[2][0]);
+    vec3 row2 = vec3(lightSpaceMatrix[0][2], lightSpaceMatrix[1][2], lightSpaceMatrix[2][2]);
+    float texelMetres = 2.0 / (float(shadowMapResolution) * max(length(row0), 1e-8));
+    float cosine = dot(unitNormal, row2) / max(length(row2), 1e-12);
+    float sine = sqrt(max(1.0 - cosine * cosine, 0.0));
+    return worldPos + unitNormal * (metres + normalBiasTexels * texelMetres * sine);
+}
+
 // Calculate CSM shadow factor for directional lights
 // shadowMap: sampler2DArrayShadow bound at TEX_SHADOW (binding 8)
 // worldPos: fragment world position
@@ -1703,6 +1726,7 @@ float sampleShadowLayer(sampler2DArrayShadow shadowMap, sampler2DArray rawMap,
 // cascadePlaneDistances: view-space far distances for each cascade
 // shadowParams: x=csmDepthBiasTexels, y=normalBias (world metres),
 //               z=softness, w=maxShadowDistance
+// normalBiasTexels: normal offset in texels of the cascade sampled (oloCascadeReceiver)
 // shadowMapResolution: shadow map size in pixels
 float calculateCascadedShadowFactorCSMLayer(
     sampler2DArrayShadow shadowMap,
@@ -1713,6 +1737,7 @@ float calculateCascadedShadowFactorCSMLayer(
     mat4 lightSpaceMatrices[4],
     vec4 cascadePlaneDistances,
     vec4 shadowParams,
+    float normalBiasTexels,
     int shadowMapResolution,
     int softMode, int layerBase)
 {
@@ -1751,11 +1776,13 @@ float calculateCascadedShadowFactorCSMLayer(
     // normal offset is), so applying it to compare depth would be both the
     // wrong space and wildly over-biased. This prevents a thin receiver from
     // comparing against its own rasterized depth at grazing angles.
-    vec3 biasedWorldPos = worldPos + normalize(surfaceNormal) * shadowParams.y;
+    vec3 unitNormal = normalize(surfaceNormal);
 
     // Transform to light space
     mat4 M = lightSpaceMatrices[cascadeIndex];
-    vec4 lightSpacePos = M * vec4(biasedWorldPos, 1.0);
+    vec4 lightSpacePos = M * vec4(oloCascadeReceiver(worldPos, unitNormal, M, shadowParams.y, normalBiasTexels,
+                                                     shadowMapResolution),
+                                  1.0);
     vec3 projCoords = lightSpacePos.xyz / lightSpacePos.w;
     projCoords = projCoords * 0.5 + 0.5; // NDC [-1,1] -> [0,1]
 
@@ -1815,7 +1842,9 @@ float calculateCascadedShadowFactorCSMLayer(
         {
             // Sample next cascade
             mat4 nextM = lightSpaceMatrices[cascadeIndex + 1];
-            vec4 nextLightSpacePos = nextM * vec4(biasedWorldPos, 1.0);
+            vec4 nextLightSpacePos = nextM * vec4(oloCascadeReceiver(worldPos, unitNormal, nextM, shadowParams.y,
+                                                                     normalBiasTexels, shadowMapResolution),
+                                                  1.0);
             vec3 nextProjCoords = nextLightSpacePos.xyz / nextLightSpacePos.w;
             nextProjCoords = nextProjCoords * 0.5 + 0.5;
             float nextLenRow0 = max(length(vec3(nextM[0][0], nextM[1][0], nextM[2][0])), 1e-8);
@@ -1861,10 +1890,11 @@ float calculateCascadedShadowFactorCSM(
     mat4 lightSpaceMatrices[4],
     vec4 cascadePlaneDistances,
     vec4 shadowParams,
+    float normalBiasTexels,
     int shadowMapResolution,
     int softMode)
 {
-    return calculateCascadedShadowFactorCSMLayer(shadowMap, rawShadowMap, worldPos, surfaceNormal, viewDepth, lightSpaceMatrices, cascadePlaneDistances, shadowParams, shadowMapResolution, softMode, 0);
+    return calculateCascadedShadowFactorCSMLayer(shadowMap, rawShadowMap, worldPos, surfaceNormal, viewDepth, lightSpaceMatrices, cascadePlaneDistances, shadowParams, normalBiasTexels, shadowMapResolution, softMode, 0);
 }
 
 // =============================================================================

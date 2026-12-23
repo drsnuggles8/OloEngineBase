@@ -436,7 +436,7 @@ layout(std140, binding = 6) uniform ShadowData {
     int u_CascadeDebugEnabled;
     int u_SoftShadowMode;  // 0 = legacy hardware PCF, 1 = PCSS (contact-hardening)
     float u_AtlasDepthBiasTexels; // local-light atlas depth bias, in TEXELS of the entry's tile (#1533)
-    int _shadowPad2;
+    float u_ShadowNormalBiasTexels; // cascades' normal offset, in TEXELS of the cascade sampled (#2215)
 };
 
 // Clustered light lists (issue #435). Included AFTER the ShadowData block +
@@ -800,7 +800,7 @@ void main()
                     viewDepth,
                     u_DirectionalLightSpaceMatrices,
                     u_CascadePlaneDistances,
-                    u_ShadowParams,
+                    u_ShadowParams, u_ShadowNormalBiasTexels,
                     u_ShadowMapResolution,
                     u_SoftShadowMode
                 );
