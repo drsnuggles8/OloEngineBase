@@ -2203,6 +2203,8 @@ set_property(SOURCE Core/MonoDebuggerPolicyTest.cpp AppLaunchSmokeTest.cpp APPEN
 # Nor its OLO_DIST: a Dist engine has no assert box, so Log.h must not declare one here.
 set_property(SOURCE CrashDialogGuard.cpp CrashDialogGuardTest.cpp APPEND PROPERTY
     COMPILE_DEFINITIONS $<$<CONFIG:Dist>:OLO_DIST>)
+# The precompiled header has Log.h in it already, without that definition.
+set_property(SOURCE CrashDialogGuard.cpp CrashDialogGuardTest.cpp PROPERTY SKIP_PRECOMPILE_HEADERS ON)
 
 # The absolute paths tests need, for TestPaths.cpp ALONE. They name this worktree,
 # and a definition on the target is part of every test TU's compiler-cache key: with

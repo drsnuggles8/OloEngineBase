@@ -36,8 +36,9 @@ namespace OloEngine::CrashReporterPlatform
 
     /// Windows: writes the minidump in WriteMiniDump's place, to a path of its own;
     /// null for WriteMiniDump itself. The test programs write theirs from a second
-    /// process (OloEngine/tests/CrashDialogGuard.h). The report calls it before it
-    /// builds any text, so a report that blocks has its dump. No effect elsewhere.
+    /// process (OloEngine/tests/CrashDialogGuard.h). Called before the report builds
+    /// any text, so a report that blocks has its dump, and again for the report: the
+    /// second call returns the first one's result. No effect elsewhere.
     using MiniDumpWriterFn = bool (*)(void* platformContext, unsigned long crashedThreadId);
     void SetMiniDumpWriter(MiniDumpWriterFn writer);
 

@@ -43,10 +43,13 @@ namespace OloEngine::CrashReporterPlatform
             EXCEPTION_POINTERS* Exception;
             DWORD CrashedThread;
         };
-        // The process's one overflow report. Static, not on the crashed thread's stack:
-        // that thread stops waiting after a while, and the reporting one may only then
-        // start to read it.
+        // The process's one overflow report, with its own copy of the exception. Static,
+        // not on the crashed thread's stack: that thread stops waiting after a while,
+        // and the reporting one may only then start to read it.
         OverflowReport s_OverflowReport{};
+        EXCEPTION_RECORD s_OverflowRecord{};
+        CONTEXT s_OverflowContext{};
+        EXCEPTION_POINTERS s_OverflowPointers{ &s_OverflowRecord, &s_OverflowContext };
         std::atomic<bool> s_OverflowReported{ false };
         // Set in the reporting thread only, so concurrent crashes cannot mix them up.
         thread_local DWORD t_CrashedThread = 0;
@@ -102,6 +105,14 @@ namespace OloEngine::CrashReporterPlatform
 
         void ReportUnhandledException(EXCEPTION_POINTERS* exceptionPointers)
         {
+            // Before the first allocation: the crash may have happened inside one, and
+            // the text below would then wait for its lock. WriteMiniDump's later call
+            // finds the dump written.
+            if (const auto writer = s_MiniDumpWriter.load(std::memory_order_acquire))
+            {
+                (void)writer(exceptionPointers, t_CrashedThread != 0 ? t_CrashedThread : GetCurrentThreadId());
+            }
+
             const DWORD code = exceptionPointers->ExceptionRecord->ExceptionCode;
             std::string detail;
             if (code == EXCEPTION_ACCESS_VIOLATION && exceptionPointers->ExceptionRecord->NumberParameters >= 2)
@@ -155,7 +166,9 @@ namespace OloEngine::CrashReporterPlatform
                 // the crash dialog, which the user closes.
                 if (!s_OverflowReported.exchange(true, std::memory_order_acq_rel))
                 {
-                    s_OverflowReport = { exceptionPointers, GetCurrentThreadId() };
+                    s_OverflowRecord = *exceptionPointers->ExceptionRecord;
+                    s_OverflowContext = *exceptionPointers->ContextRecord;
+                    s_OverflowReport = { &s_OverflowPointers, GetCurrentThreadId() };
                     if (const HANDLE reporter = CreateThread(nullptr, 0, ReportOverflowThread, &s_OverflowReport, 0, nullptr))
                     {
                         constexpr DWORD kReportTimeoutMs = 30'000;

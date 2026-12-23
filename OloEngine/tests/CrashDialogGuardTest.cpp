@@ -18,6 +18,7 @@
 #include <crtdbg.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -246,20 +247,40 @@ namespace
         UniqueHandle output(::CreateFileW(outputPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit,
                                           CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
 
-        STARTUPINFOA startup{};
-        startup.cb = sizeof(startup);
-        startup.lpDesktop = const_cast<char*>(desktopName.c_str());
-        startup.dwFlags = STARTF_USESTDHANDLES;
-        startup.hStdOutput = output.get();
-        startup.hStdError = output.get();
+        // One job for the child and the process that writes its dump: neither outlives
+        // this call, also when this process is killed. The child starts inside it.
+        const UniqueHandle job(::CreateJobObjectW(nullptr, nullptr));
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        HANDLE jobs[] = { job.get() };
+        alignas(std::max_align_t) std::byte attributeStorage[256] = {};
+        SIZE_T attributeSize = sizeof(attributeStorage);
+        auto* const attributes = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attributeStorage);
+        if (!job || !::SetInformationJobObject(job.get(), JobObjectExtendedLimitInformation, &limits, sizeof(limits)) ||
+            !::InitializeProcThreadAttributeList(attributes, 1, 0, &attributeSize) ||
+            !::UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST, static_cast<void*>(jobs), sizeof(jobs),
+                                         nullptr, nullptr))
+        {
+            outcome.Output = "the child's job object failed: " + std::to_string(::GetLastError());
+            return outcome;
+        }
+
+        STARTUPINFOEXA startup{};
+        startup.StartupInfo.cb = sizeof(startup);
+        startup.StartupInfo.lpDesktop = const_cast<char*>(desktopName.c_str());
+        startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+        startup.StartupInfo.hStdOutput = output.get();
+        startup.StartupInfo.hStdError = output.get();
+        startup.lpAttributeList = attributes;
         PROCESS_INFORMATION child{};
         {
             const OloEngine::Tests::ScopedWithoutGTestSharding noSharding; // the child's filter names one case
             const ScopedVariable environment(kProbeVariable, probe);
             // A static probe opens the engine's log before main() can choose its own.
             const ScopedVariable logFile("OLO_LOG_FILE", (directory / "engine.log").string());
-            if (!::CreateProcessA(nullptr, command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr,
-                                  workingDirectory.c_str(), &startup, &child))
+            if (!::CreateProcessA(nullptr, command.data(), nullptr, nullptr, TRUE,
+                                  CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT, nullptr, workingDirectory.c_str(),
+                                  &startup.StartupInfo, &child))
             {
                 outcome.Output = "CreateProcessA failed: " + std::to_string(::GetLastError());
                 return outcome;
@@ -267,19 +288,6 @@ namespace
         }
         const UniqueHandle process(child.hProcess);
         const UniqueHandle thread(child.hThread);
-        // One job for the child and the process that writes its dump: neither outlives
-        // this call, also when this process is killed.
-        const UniqueHandle job(::CreateJobObjectW(nullptr, nullptr));
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        if (!job || !::SetInformationJobObject(job.get(), JobObjectExtendedLimitInformation, &limits, sizeof(limits)) ||
-            !::AssignProcessToJobObject(job.get(), process.get()))
-        {
-            outcome.Output = "the child's job object failed: " + std::to_string(::GetLastError());
-            ::TerminateProcess(process.get(), 99);
-            return outcome;
-        }
-        ::ResumeThread(thread.get());
         outcome.Launched = true;
 
         const ULONGLONG deadline = ::GetTickCount64() + 180'000;
