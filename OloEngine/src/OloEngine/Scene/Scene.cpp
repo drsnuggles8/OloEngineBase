@@ -2258,6 +2258,7 @@ namespace OloEngine
     {
         m_RejectedPhysicsWritebacks.clear();
         m_LastRenderedRuntimeView.reset();
+        m_ViewDriver.reset();
         TGuardValue<bool> stopping(m_BlockCheckpointLoad, true);
         OLO_PROFILE_SECTION_LEAVE(m_SessionProfileSection);
         m_SessionProfileSection = 0;
@@ -7708,6 +7709,13 @@ namespace OloEngine
         // In the editor's CPU-scope table (#1533): the once-per-frame half of a runtime
         // frame, beside the per-tick System:: scopes the gameplay schedule reports.
         OLO_PERF_SCOPE_AUTO("Scene::RenderRuntime");
+        // The camera's own step first (#2205), with this frame's time and input: everything below,
+        // the game module's presentation included, reads where the camera is now.
+        if (m_ViewDriver)
+        {
+            OLO_PERF_SCOPE_AUTO("Scene::StepViewDriver");
+            m_ViewDriver->StepView(*this, ts.GetSeconds());
+        }
         // The active game module's once-per-displayed-frame presentation (#1863),
         // render state built from its simulation state, which it only reads. A
         // throttled frame renders nothing, so it builds nothing either.
@@ -7731,11 +7739,12 @@ namespace OloEngine
         // Find the primary camera
         Camera const* mainCamera = nullptr;
         glm::mat4 cameraTransform;
-        // Remember the primary camera entity + whether it's the live fly-cam so
-        // the render-interpolation pass (below) can blend a gameplay camera's
-        // view but leave the display-rate fly-cam untouched (issue #502).
+        // Remember the primary camera entity + whether it moves at the display's
+        // rate (the live fly-cam, or a view driver's) so the render-interpolation
+        // pass (below) can blend a gameplay camera's view but leave a
+        // display-rate camera untouched (issue #502, #2205).
         entt::entity primaryCameraEntity = entt::null;
-        bool primaryCameraIsFlyCam = false;
+        bool primaryCameraIsDisplayRate = false;
         {
             for (const auto view = m_Registry.view<TransformComponent, CameraComponent>(); const auto entity : view)
             {
@@ -7808,7 +7817,9 @@ namespace OloEngine
                     mainCamera = &camera.Camera;
                     cameraTransform = transform.GetTransform();
                     primaryCameraEntity = entity;
-                    primaryCameraIsFlyCam = camera.RuntimeControl;
+                    primaryCameraIsDisplayRate = camera.RuntimeControl ||
+                                                 (m_ViewDriver && static_cast<u64>(m_ViewDriver->GetCamera()) ==
+                                                                      static_cast<u64>(Entity{ entity, this }.GetUUID()));
                     break;
                 }
             }
@@ -7858,7 +7869,7 @@ namespace OloEngine
         if (interpolateThisFrame)
         {
             OLO_PERF_SCOPE_AUTO("Scene::InterpolatePoses");
-            if (mainCamera && !primaryCameraIsFlyCam)
+            if (mainCamera && !primaryCameraIsDisplayRate)
             {
                 cameraTransform = GetInterpolatedLocalTransform(primaryCameraEntity);
             }

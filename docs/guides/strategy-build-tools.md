@@ -4,10 +4,11 @@ Open `OloEditor/KestrelProject/Kestrel.oloproj` and enter Play. This scene uses 
 
 | Input | Action |
 | --- | --- |
-| WASD, arrow keys, or viewport edges | Pan |
-| Middle drag | Pan by the pointer displacement |
-| Right drag or Q/E | Orbit. Right drag also changes pitch |
-| Wheel or Page Up/Down | Zoom between 20 m and the full mountain view |
+| Right drag | Turn and tilt round the place under the pointer |
+| Wheel | Zoom to the place under the pointer, between 20 m and the full mountain view |
+| Middle drag | Move the ground with the pointer |
+| WASD, arrow keys, or viewport edges | Move over the mountain, faster the further away |
+| Q/E, Page Up/Down | Turn and zoom round the middle of the view |
 | 1–5 | Select ticket office, ski school, restaurant, parking, or hut |
 | T | Start drawing a piste |
 | L | Select the lift tool's next unlocked lift type; past the last, put it away ([lift tool](#lift-construction)) |
@@ -130,14 +131,31 @@ rebuilds the placed meshes from the construction register. The build menu choose
 
 ## Camera and picking
 
-`StrategyCamera` drives an unparented perspective camera. Supply XZ focus limits, zoom limits, and
-upper and lower bounds that enclose the terrain and colliders. `StepFromInput` reads viewport-local
-input. For scripted motion use `Step`, where pan is a rate and drag, orbit and zoom are per-call
-displacements. The rig follows the terrain with a downwards Jolt ray and keeps the whole near plane
-clear with a sphere sweep around the camera.
+`StrategyCamera` drives an unparented perspective camera. How it should feel, and why:
+[camera-and-pointer.md](../../OloEditor/KestrelProject/docs/experience/camera-and-pointer.md). Supply XZ focus
+limits, zoom limits, and upper and lower bounds that enclose the terrain and colliders, place it with
+`LookFrom` (a cut), and call `Allow` each tick to say what belongs to the camera: the keys and the
+screen's edge, the pointer, the wheel. The engine does the rest once per **displayed** frame, not on the
+script's 60 Hz step, so the camera answers in the same frame and the same at every frame rate.
 
-Supply focus and ground limits in the scene frame at the first step. When floating-origin rebasing
-shifts the scene, the controller moves the focus and those limits by the same amount.
+Four native parts under `OloEngine/Gameplay/Strategy/`, each tested on its own:
+
+| Part | What it does |
+| --- | --- |
+| `StrategyCameraRig` | The math. An **anchor**, the place under the pointer, keeps its position in the camera's own frame while the camera turns, tilts, zooms or slides, so it cannot drift on the screen. Everything that settles uses the exact solution over the frame, never a share per frame. |
+| `StrategyCameraControls` | Buttons, pointer, wheel and keys to one intent per frame. Angles are shares of the screen's height. `StrategyCameraBindings` holds every key and button in one place, for rebinding (#2083). |
+| `StrategyCameraDriver` | Reads the input, steps the rig over the scene's physics, writes the camera's transform and holds the pointer during a turn. |
+| `SceneViewDriver` | The scene's hook: stepped at the top of `Scene::RenderRuntime`, before the game module's presentation; its camera is drawn where it is, not between two steps. |
+
+The camera stays clear of the ground (a sphere sweep around the whole near plane) and of
+**obstacles** the game hands over (`SetObstacles`), for what it draws without physics bodies. KESTREL
+sends its buildings and lift stations (`Kestrel/Presentation/CameraObstacles.cpp`). In the way, the camera
+tilts up round its anchor by as little as it takes and comes back down afterwards; zooming in ends
+where that would take more than 12 degrees. Over the ground it follows the mean height of what is
+in view, so bumps do not shake it.
+
+Supply focus and ground limits in the scene frame of the first step. When floating-origin rebasing
+shifts the scene, the driver moves the camera, its anchor and those limits by the same amount.
 KestrelStart keeps a fixed origin. Tools in a rebasing scene should store placement positions in
 absolute coordinates and resolve them into the current scene frame when applying or reverting.
 

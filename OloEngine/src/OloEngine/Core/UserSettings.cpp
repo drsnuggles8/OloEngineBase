@@ -235,7 +235,9 @@ namespace OloEngine
     bool Equivalent(const UserSettingsData& a, const UserSettingsData& b)
     {
         return a.Display == b.Display && a.Graphics == b.Graphics && a.Interface == b.Interface &&
-               std::abs(a.Audio.MasterVolume - b.Audio.MasterVolume) < 1e-4f;
+               std::abs(a.Audio.MasterVolume - b.Audio.MasterVolume) < 1e-4f &&
+               std::abs(a.Controls.CameraTurnSpeed - b.Controls.CameraTurnSpeed) < 1e-4f &&
+               a.Controls.InvertCameraTurn == b.Controls.InvertCameraTurn && a.Controls.InvertCameraTilt == b.Controls.InvertCameraTilt;
     }
 
     std::filesystem::path UserSettings::DefaultPath(const std::string_view gameName)
@@ -286,6 +288,13 @@ namespace OloEngine
         out << YAML::Key << "Audio" << YAML::Value << YAML::BeginMap;
         // Four decimals: what a slider can set, and what Equivalent() compares to.
         out << YAML::Key << "MasterVolume" << YAML::Value << std::round(settings.Audio.MasterVolume * 10000.0f) / 10000.0f;
+        out << YAML::EndMap;
+
+        const auto& controls = settings.Controls;
+        out << YAML::Key << "Controls" << YAML::Value << YAML::BeginMap;
+        out << YAML::Key << "CameraTurnSpeed" << YAML::Value << std::round(controls.CameraTurnSpeed * 10000.0f) / 10000.0f;
+        out << YAML::Key << "InvertCameraTurn" << YAML::Value << controls.InvertCameraTurn;
+        out << YAML::Key << "InvertCameraTilt" << YAML::Value << controls.InvertCameraTilt;
         out << YAML::EndMap;
 
         out << YAML::Key << "Interface" << YAML::Value << YAML::BeginMap;
@@ -380,6 +389,14 @@ namespace OloEngine
         SectionReader audio(root, "Audio", problems);
         audio.Read("MasterVolume", settings.Audio.MasterVolume, [](f32 v)
                    { return std::isfinite(v) && v >= 0.0f && v <= 1.0f; }, "a number from 0 to 1");
+
+        SectionReader controls(root, "Controls", problems);
+        controls.Read("CameraTurnSpeed", settings.Controls.CameraTurnSpeed, [](f32 v)
+                      { return std::isfinite(v) && v >= UserControlSettings::LeastTurnSpeed && v <= UserControlSettings::LargestTurnSpeed; }, "a number from 0.25 to 3");
+        controls.Read("InvertCameraTurn", settings.Controls.InvertCameraTurn, [](bool)
+                      { return true; }, "true or false");
+        controls.Read("InvertCameraTilt", settings.Controls.InvertCameraTilt, [](bool)
+                      { return true; }, "true or false");
 
         SectionReader ui(root, "Interface", problems);
         ui.Read("Theme", settings.Interface.Theme, [](const std::string& v)

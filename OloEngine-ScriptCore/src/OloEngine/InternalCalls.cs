@@ -89,8 +89,14 @@ namespace OloEngine
         internal static extern double Input_GetMouseScrollYTotal();
 
         [MethodImpl(MethodImplOptions.InternalCall)]
-        internal static extern bool StrategyCamera_Step(ulong cameraID, ref StrategyCameraState state,
-            ref StrategyCameraSettings settings, float dt, ref StrategyCameraIntent intent);
+        internal static extern bool StrategyCamera_LookFrom(ulong cameraID, ref StrategyCameraSettings settings,
+            ref Vector3 focus, float yaw, float pitch, float distance);
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern void StrategyCamera_Allow(bool keyboard, bool pointerOnWorld, bool wheel);
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern int StrategyCamera_GetGesture();
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern void Input_ShowPointer(int shape);
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern void Input_SetCursorMode(int mode);
         [MethodImpl(MethodImplOptions.InternalCall)]

@@ -61,6 +61,7 @@ add_executable(OloEngine-Tests
 		FastRandomTest.cpp
 		RefTest.cpp
 		Core/BuildInfoTest.cpp
+		Core/GamePointerTest.cpp
 		Core/KeyPressConsumeTest.cpp
 		Core/UserSettingsTest.cpp
 		Core/MonoDebuggerPolicyTest.cpp
@@ -1426,6 +1427,7 @@ add_executable(OloEngine-Tests
 		Gameplay/ActiveEffectsCleanupTest.cpp
 		Gameplay/ProgressionSystemTest.cpp
 		Gameplay/PlayerRigTest.cpp
+		Gameplay/StrategyCameraTest.cpp
 		Gameplay/WeaponStateTest.cpp
 		# Content Browser Tests
 		ContentBrowser/DirectoryTreeTest.cpp

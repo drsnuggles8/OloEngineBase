@@ -16,6 +16,7 @@
 #include "OloEngine/Scene/BoneAttachment.h"
 #include "OloEngine/Scene/Pose.h"
 #include "OloEngine/Scene/Streaming/StreamingSettings.h"
+#include "OloEngine/Scene/SceneViewDriver.h"
 #include "OloEngine/Scene/WorldOriginSettings.h"
 #include "OloEngine/Scene/SceneLightmap.h"
 #include "OloEngine/Scene/SpatialAcceleration.h"
@@ -37,6 +38,7 @@
 #include "OloEngine/Groom/GroomBindingBuilder.h"
 
 #include <limits>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <utility>
@@ -1469,6 +1471,17 @@ namespace OloEngine
         [[nodiscard]] GameplayEventBus& GetGameplayEvents();
         [[nodiscard]] const GameplayEventBus& GetGameplayEvents() const;
 
+        // Moves the running scene's camera at the display's rate (SceneViewDriver.h). Stepped at the
+        // top of every runtime frame's rendering half and dropped on OnRuntimeStop.
+        void SetViewDriver(std::unique_ptr<SceneViewDriver> driver)
+        {
+            m_ViewDriver = std::move(driver);
+        }
+        [[nodiscard]] SceneViewDriver* GetViewDriver()
+        {
+            return m_ViewDriver.get();
+        }
+
         // Runtime UI navigation + widget-event state (focus target, OnClick /
         // OnValueChanged / OnSubmit delegates). Runtime-only — never serialized
         // or copied, Clear()ed on OnRuntimeStop. Driven by UINavigationSystem
@@ -1837,6 +1850,7 @@ namespace OloEngine
             glm::vec3 SceneOrigin;
         };
         std::optional<RuntimeCameraView> m_LastRenderedRuntimeView;
+        std::unique_ptr<SceneViewDriver> m_ViewDriver;
         bool m_IsRunning = false;
         StartupScriptCall* m_ActiveStartupScript = nullptr;
         bool m_BlockCheckpointLoad = false;
