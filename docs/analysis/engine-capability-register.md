@@ -7,65 +7,90 @@ sets ([#2162](https://github.com/drsnuggles8/OloEngineBase/issues/2162)) are the
 The [dormant foundation review](dormant-foundation-review.md) traces all 171 files in eleven folders and
 proposes 30 decisions for the owner. Nothing has been approved for removal.
 
-**Checked against `585b0ede2` (2026-12-22).** Line numbers below are at that commit.
+**Snapshots.** The maps and sets pilot, its line references and the original file counts are from
+`585b0ede2` (2026-12-22). Named callers and proposals linked to the dormant review are from
+`4e1394156e` (2026-12-23). They include indirect uses and distinguish compiled dependencies from active calls.
 
 **How users are counted.** Files whose code, with comments removed, names one of the capability's types or functions,
 over `OloEngine/`, `OloEditor/`, `OloRuntime/`, `OloServer/` and the game modules, without vendor code and without the
 capability's own files. `production / foundation / tests`: *foundation* is another file in `Containers/`, `Templates/`,
 `Algo/`, `Memory/`, `Task/`, `Threading/`, `HAL/`, `Misc/` or `Serialization/`. The count is by name only: a file that
-reaches a type through an accessor or `auto` is missed, and a zero is a reason to look, not a finding of "unused". Maps
-and sets were traced further, by hand.
+reaches a type through an accessor or `auto` is missed. A zero calls for tracing the path.
 
 ## The register
 
-`open` means no decision has been prepared yet. The files counted under *Other answers in the engine* are also the ones
-that could use the capability. *Measured by* names a benchmark or an instrument that exists; behaviour tests are not
-listed there. *Look again when* says what brings the row back before or after its decision.
+`open` means no decision has been prepared yet. Linked decisions are proposals for the owner.
+*Other answers* names alternatives whose semantics can differ. *Measured by* names an existing instrument
+or benchmark. Behaviour tests appear under *Users*. *Look again when* gives the trigger for another review.
 
 | Capability | What users rely on | Users | Other answers in the engine | Measured by | Decision | Look again when |
 |---|---|---|---|---|---|---|
-| **Maps and sets** (`TMap`, `TSet`) | [below](#maps-and-sets-2162): six owners with different needs | 6 / 0 / 2 by name; 17 production files traced | `std::unordered_map` / `_set` 374 / 4 / 52, `std::map` / `set` 55 / 1 / 134 | `AssociativeWorkloadBenchmark`; [no baseline yet](#measurements) | **recommendation below; the owner decides after the measurements** | entity lookup shows up in a frame profile, or a user needs to walk thousands of entries |
-| Bit arrays (`TBitArray`) | nothing outside the map and set library | 0 / 0 / 1 | `std::bitset`, `std::vector<bool>` 14 / 0 / 12 | nothing | follows maps and sets | maps and sets are decided |
-| Sparse storage (`TSparseArray`) | nothing outside the map and set library | 0 / 0 / 1 | none | nothing | follows maps and sets | maps and sets are decided |
+| **Maps and sets** (`TMap`, `TSet`) | [below](#maps-and-sets-2162): six owners with different needs | 6 / 0 / 2 at the pilot snapshot. 17 production files traced. The benchmark now names `TMap` too | `std::unordered_map` / `_set` 374 / 4 / 52, `std::map` / `set` 55 / 1 / 134 | `AssociativeWorkloadBenchmark`; [no baseline yet](#measurements) | **recommendation below; the owner decides after the measurements** | entity lookup shows up in a frame profile, or a user needs to walk thousands of entries |
+| Bit arrays (`TBitArray`) | occupancy flags | `SparseArray.h:598` and ContainerTest | `std::bitset` does not track growth here | indirect map benchmark | [live through sets](dormant-foundation-review.md#dependency-inventory) | sparse storage changes |
+| Sparse storage (`TSparseArray`) | holes and stable indices between compactions | `TSparseSet` behind `TSet` and `TMap`, ContainerTest | dense arrays move elements on erase | indirect map benchmark | [live through sets](dormant-foundation-review.md#dependency-inventory) | maps and sets are decided |
 | Sequences (`TArray`, `TArrayView`) | growable contiguous storage; elements must be bitwise relocatable | 516 / 13 / 193 | `std::vector` 663 / 18 / 849 | nothing | in use, stays as CLAUDE.md says (#2159) | a type that must live in an array cannot be made relocatable, or growth shows up in a profile |
-| Inline storage (`TInlineAllocator` and relatives) | no heap block below a fixed count | 0 / 2 / 2 | `std::array` 340 / 5 / 340 | nothing | open | allocation count in a hot loop shows up in a profile |
-| Fixed arrays (`TStaticArray`) | a count known at compile time | 0 / 1 / 0 | `std::array` | nothing | open | its one user changes |
+| Inline storage (`TInlineAllocator`) | avoid small allocations | GPUFluidSolver via `TInlineArray`, task edges, hazard collection and bit storage | fixed `std::array` lacks overflow | nothing isolated | [in use](dormant-foundation-review.md#dependency-inventory) | allocation or object size dominates |
+| Fixed arrays (`TStaticArray`) | compile-time prerequisite count | compiled gate branch, TaskSystemTest and load tests | `std::array` | nothing | [consolidate](dormant-foundation-review.md#fixed-task-arrays) | task prerequisite API changes |
 | Strings (`FString`) | UTF-8 text that is bitwise relocatable | 223 / 1 / 65 | `std::string` 921 / 16 / 811 | nothing | in use, stays as CLAUDE.md says (#2159) | string allocation shows up in a load or frame profile |
 | Double-ended queues (`TDeque`) | push and pop at both ends | 3 / 1 / 0 | `std::deque`, `std::queue` 21 / 0 / 2 | nothing | open | one of its users changes |
 | Linked lists (`TDoubleLinkedList`) | elements keep their address, so they may hold types that cannot be relocated | 16 / 0 / 6 | none | nothing | open | a list walk shows up in a profile, or an element type becomes relocatable |
-| Intrusive list (`TIntrusiveLinkedList` family) | scheduler bookkeeping without allocation | 0 / 1 / 0 | none | nothing | open | tasks and scheduling are worked (#2159, order 3) |
-| Queue for two threads (`TSpscQueue`, `TQueue`) | one producer, one consumer | 0 / 0 / 1 and 0 / 0 / 0 | none | nothing | open | a producer and a consumer thread need a queue without a lock |
-| Many-producer queues (`TMpscQueue`, `TClosableMpscQueue`, `TConsumeAllMpmcQueue`, `FAAArrayQueue`) | the task scheduler uses the last two | 0 / 0 / 1, 0 / 0 / 1, 0 / 1 / 1, 0 / 1 / 0 | mutex plus `std::queue` | nothing | open | queues and synchronization are worked (#2159, order 3) |
-| Safe reclamation (hazard pointers) | blocks of the scheduler's local queue | 0 / 0 / 1, and `FAAArrayQueue` | none | nothing | open | queues and synchronization are worked (#2159, order 3) |
-| Heaps and priority queues (`Algo` heap functions) | reached through `TArray`'s heap members | 0 / 1 / 0 | `std::priority_queue` and heap algorithms 4 / 0 / 0 | nothing | open | heaps are worked (#2159, order 3, first) |
-| Sorting (`Algo::Sort` family) | unstable and stable sort over a range | 2 / 8 / 0 | `std::sort` family 140 / 1 / 101 | nothing | open | a sort shows up in a frame profile, or two platforms must give equal order for equal keys |
+| Intrusive list | no separate allocation for links | scheduler thread records, walk at `Scheduler.cpp:718` | owning list allocates nodes | nothing | [in use](dormant-foundation-review.md#dependency-inventory) | scheduler thread storage changes |
+| General queue (`TQueue`) | single-thread, single- or many-producer modes | none found | local FIFO or specialized queues | nothing | [retire](dormant-foundation-review.md#general-queue) | a client switches modes |
+| One producer (`TSpscQueue`) | one producer and one reader | ConcurrentQueuesTest | server input batch swap | nothing | [reserve](dormant-foundation-review.md#single-producer) | input stalls on the lock |
+| Many producers (`TMpscQueue`) | one consumer drains individual results | ConcurrentQueuesTest | locked editor completion queue | nothing | [reserve](dormant-foundation-review.md#many-producers) | editor load completions contend |
+| Close and drain (`TClosableMpscQueue`) | reject new work after close | ConcurrentQueuesTest | join pending tasks | nothing | [reserve](dormant-foundation-review.md#closing-a-queue) | a final drain races producers |
+| Scheduler queues | batch thread-state updates and shared overflow | `TConsumeAllMpmcQueue` in Scheduler, `FAAArrayQueue` in LocalQueue | locked FIFO has different batch semantics | nothing isolated | [in use](dormant-foundation-review.md#dependency-inventory) | worker contention appears |
+| Safe reclamation | protect shared queue nodes | `FAAArrayQueue` through local queue overflow, HazardPointerTest | none here | nothing isolated | [in use](dormant-foundation-review.md#dependency-inventory) | overflow storage changes |
+| Heaps and priority queues | standard heaps serve routing and guest wakes | GoapPlanner, KestrelGuestRouting, KestrelGuests and KestrelPisteRouting. No public `Algo` or array heap calls | `BinaryHeap` backs introsort, `TArray` has separate sifts | nothing isolated | [consolidate public operations](dormant-foundation-review.md#range-heaps) | an indexed erase is needed |
+| Sorting | `Algo::Sort` reaches introsort | particle bursts, parking buckets and hazards. Stable view and sparse paths have no caller | `TArray` delegates to standard sorts | nothing isolated | [consolidate stable path](dormant-foundation-review.md#stable-range-sorting) | equal keys or temporary space matter |
+| Reverse values | restore duplicate lookup order | `TMultiMap` method bodies only | `std::reverse` | nothing | [consolidate](dormant-foundation-review.md#reverse-and-duplicate-lookup) | ordered duplicate lookup gains a caller |
+| Reverse walks | view and fixed-array iterator types | no `ReverseIterate` caller | standard reverse iterators | nothing | [consolidate](dormant-foundation-review.md#reverse-iteration) | view iteration changes |
 | Binary search (`Algo::LowerBound` family) | position in a sorted range | 1 / 0 / 0 | `std::lower_bound` family 32 / 0 / 5 | nothing | open | sorting is worked |
-| Cancellable loads (`TCancellableLoadSet`) | one load per key, cancel, byte budget | 4 / 0 / 0 | none | nothing | open | asset packing or streaming needs cancellation (#2159, order 3) |
-| Cancellation tokens (`FCancellationToken`) | ask a running task to stop | 0 / 0 / 1 | `std::stop_token` in tests only (7) | nothing | open | asset packing or streaming needs cancellation (#2159, order 3) |
-| Concurrency limit (`FTaskConcurrencyLimiter`) | at most N tasks of a kind | 0 / 0 / 1 | none | nothing | open | asset packing or streaming needs a limit (#2159, order 3) |
+| Cancellable loads (`TCancellableLoadSet`) | one load per key, cancel queued work or abandon results. Owners account for bytes | 4 / 0 / 0 | none | nothing | open | asset packing or streaming needs cancellation (#2159, order 3) |
+| Cancellation tokens (`FCancellationToken`) | running work polls for cancellation | TaskSystemTest | load tickets abandon a running result | nothing | [reserve](dormant-foundation-review.md#cooperative-cancellation) | abandoned decodes consume CPU time |
+| Concurrency limit (`FTaskConcurrencyLimiter`) | limit simultaneous tasks | TaskSystemTest | load budgets count bytes | nothing | [reserve](dormant-foundation-review.md#task-concurrency-cap) | concurrent loads exceed memory limits |
 | Locks (`FMutex` family) | mutual exclusion, shared and recursive forms | 91 / 8 / 6 | `std::mutex` family 85 / 5 / 10 | `MutexLockRateTest`, five disabled benchmarks of lock rate by thread count; no `std::` row | open | a contended lock shows up in a profile |
-| Waiting and signalling (`FEvent`, `FManualResetEvent`, `FSemaphore`, `FEventCount`) | block until signalled | 5 / 7 / 6 | `std::condition_variable` and relatives 11 / 1 / 9 | nothing | open | queues and synchronization are worked (#2159, order 3) |
-| Address-based waiting (`ParkingLot`) | the locks above are built on it | 0 / 1 / 1, and `Threading/` | none | through `MutexLockRateTest` | open | locks are decided |
+| External mutex | borrow lock bits | ExternalMutexTest and rate test | dedicated mutex | MutexLockRateTest | [reserve](dormant-foundation-review.md#external-lock-state) | lock storage dominates a table |
+| Recursive reader lock | re-enter shared access | SharedRecursiveMutexTest and rate test | shared lock or exclusive recursive mutex | MutexLockRateTest | [reserve](dormant-foundation-review.md#recursive-reader-lock) | reader callbacks must re-enter |
+| Waiting and signalling (`FEvent`, `FManualResetEvent`, `FEventCount`) | sleep until notified | parallel workers, parking and named threads | condition variables | nothing isolated | [in use](dormant-foundation-review.md#dependency-inventory) | wake latency matters |
+| Semaphore (`FSemaphore`) | count permits | SemaphoreTest, Windows handle or Linux standard semaphore | condition and stop predicate | nothing | [reserve](dormant-foundation-review.md#counting-permits) | a buffer pool needs permits |
+| Address-based waiting (`ParkingLot`) | intrusive, shared and recursive locks park by address | 0 / 1 / 1, and `Threading/` | none | through `MutexLockRateTest` | open | locks are decided |
 | Threads (`FThread`, `FRunnableThread`) | named threads with a priority | 13 / 3 / 2 | `std::thread`, `std::async` 13 / 1 / 54 | nothing | open | tasks and scheduling are worked (#2159, order 3) |
 | Tasks (`Tasks::`, `ParallelFor`) | run work on the scheduler's workers | 59 / 6 / 38 (`ParallelFor` 23 / 0 / 3) | none | nothing by itself; frame profiles show its scopes | open | worker idle time or launch cost shows up in a frame profile |
+| Serial tasks (`FPipe`) | order tasks on a pipe | TaskPrivate references it, TaskSystemTest supplies it | prerequisites and busy slots | nothing | [reserve](dormant-foundation-review.md#task-pipe) | writes to one slot need sequencing |
+| Async results (`TFuture`) | complete shader preparation on a worker | ShaderWarmup through `Async` | task handles | nothing isolated | [in use](dormant-foundation-review.md#dependency-inventory) | shader preparation changes |
 | Named-thread work (`FNamedThreadManager`, game-thread calls) | run a function on the game or render thread | 21 / 0 / 22 | none | nothing | open | a frame waits for work queued to the game thread |
 | Per-tick order (`SystemScheduler`) | order from declared reads and writes | 8 / 0 / 6 | none | nothing by itself; frame profiles show each system | open | a system that runs in parallel gains nothing over the sequential switch |
 | General allocator (`FMemory`) | allocation behind the containers | 1 / 9 / 1 | global `operator new` | allocation counts in `AssociativeWorkloadBenchmark` | open | memory is worked (#2159, order 3) |
-| Allocator checks (poison, purgatory and verify proxies) | find memory errors | 0 / 1 / 0 | AddressSanitizer build | nothing | open | a memory error that AddressSanitizer does not catch |
-| Allocation tracking (`FLowLevelMemTracker`) | memory by tag | 0 / 0 / 0 | renderer memory accounting | nothing | open | a memory budget needs CPU memory by owner |
-| Stack memory (`FMemStack`) | scratch freed as one | 0 / 2 / 0 | none | nothing | open | memory is worked (#2159, order 3) |
-| Page allocator (`FPageAllocator`) | pages for stack memory | 0 / 0 / 0, and `FMemStack` | none | nothing | open | stack memory is decided |
-| Lock-free lists and fixed-size allocators | recycled small blocks | 0 / 5 / 4 | none | nothing | open | memory is worked (#2159, order 3) |
-| Memory views (`FMemoryView`) | a pointer with a size | 0 / 1 / 1 | `std::span` | nothing | open | archives are worked (#2159, order 3) |
+| Poison allocations | fill bytes with patterns | enable function uncalled | sanitizer build | nothing | [reserve](dormant-foundation-review.md#fill-allocated-memory) | heap history changes a result |
+| Purgatory | delay freed block reuse | enable function uncalled | sanitizer build | nothing | [reserve](dormant-foundation-review.md#delay-reuse) | a late write escapes detection |
+| Verify allocator | check pointer ownership | Debug definition, no instance | allocator tests | nothing | [reserve](dormant-foundation-review.md#verify-allocations) | an unexplained bad free |
+| Allocation tracking | attribute CPU memory by tag | no external tags or allocation events | process totals and renderer budgets | nothing fed | [reserve](dormant-foundation-review.md#memory-by-owner) | reload growth lacks an owner |
+| Array slack | track unused capacity | allocator branches disabled by default | local capacity counts | nothing enabled | [reserve](dormant-foundation-review.md#unused-array-capacity) | arrays explain a memory overrun |
+| Crash allocation | separate storage during a crash | scheduler reads flag, no activation | out-of-memory report | nothing | [reserve](dormant-foundation-review.md#emergency-allocation) | failure reporting itself runs out of memory |
+| Platform memory header | forward the platform alias | MemoryCeiling test helper | generic header and platform backends | process stats | [consolidate](dormant-foundation-review.md#platform-memory-include) | the stats include changes |
+| Stack memory (`FMemStack`) | scoped scratch lifetime | ParallelFor sets a mark, no payload found | local temporary arrays | nothing | [keep mark](dormant-foundation-review.md#dependency-inventory) | a batch needs scoped storage |
+| Scratch copies | stack-backed strings and spans | no MemStackUtils caller | local formatting and spans | nothing | [retire](dormant-foundation-review.md#scratch-copies) | many temporary strings share one lifetime |
+| Page allocator (`FPageAllocator`) | pages for stack memory | MemStack initializes the pool. Page demand depends on payload | ordinary allocation for oversized chunks | nothing | [keep with stack](dormant-foundation-review.md#dependency-inventory) | scratch usage changes |
+| Lock-free lists and fixed blocks | reuse small allocations | event pool, small tasks and page allocator | general allocator | nothing isolated | [in use](dormant-foundation-review.md#dependency-inventory) | task allocation cost becomes visible |
+| Concurrent linear allocator | store large task captures | TaskDelegate (conditional on capture size) | inline delegate storage | nothing isolated | [in use](dormant-foundation-review.md#dependency-inventory) | large captures become frequent |
+| Byte views (`FMemoryView`) | borrow or slice bytes | MemoryViewTest only | checked `std::span` | nothing | [consolidate](dormant-foundation-review.md#byte-views) | a parser needs clamped slicing |
 | Archives (`FArchive`) | one function that reads and writes | 48 / 6 / 53 | `StreamReader` / `StreamWriter` 27 / 0 / 20 | `SceneBinarySidecarTest`, a disabled benchmark of loading 100,000 entities | open | archives are worked (#2159, order 3) |
-| Callables (`TUniqueFunction`, `TFunctionRef`, `TFunction`) | move-only and borrowed callables | 9 / 6 / 2 | `std::function`, `std::move_only_function` 192 / 4 / 89 | nothing | open | a stored callable allocates in a hot loop |
-| Shared ownership (`TSharedPtr` family, `TRefCountPtr`) | used by the task code | 0 / 4 / 1 | `Ref` 745 / 4 / 603; `std::` smart pointers and `Scope` 155 / 9 / 68 | nothing | open | tasks and scheduling are worked (#2159, order 3) |
+| Memory images | describe and freeze object layouts | archive and container declarations, no image producer | explicit archives and codecs | nothing | [retire](dormant-foundation-review.md#memory-images) | startup needs mapped data |
+| Callables (`TUniqueFunction`, `TFunctionRef`, `TFunction`) | move-only, copyable and borrowed callables | 9 / 6 / 2 | `std::function`, `std::move_only_function` 192 / 4 / 89 | nothing | open | a stored callable allocates in a hot loop |
+| Intrusive task ownership (`TRefCountPtr`) | retain task and loop state | Task and ParallelFor. ParkingLot has a separate type | `Ref` has a different contract | nothing | [in use](dormant-foundation-review.md#dependency-inventory) | task lifetimes change |
+| Shared wrappers (`TSharedPtr` family) | shared lifetime and non-null references | WaitAny and limiter in TaskSystemTest | standard shared and weak pointers | nothing | [consolidate](dormant-foundation-review.md#task-shared-pointers) | task wait API changes |
+| Retained reference | borrow an lvalue | none found | `std::reference_wrapper` | nothing | [consolidate](dormant-foundation-review.md#borrowed-references) | stored borrows change |
+| Optional sentinel | encode absence in the object | signature dependencies only | `std::optional` | nothing | [retire](dormant-foundation-review.md#optional-sentinel) | optional storage size matters |
 | Tuples (`TTuple`, `TPair`) | key and value of a map element | 0 / 2 / 1 | `std::tuple`, `std::pair` | nothing | follows maps and sets | maps and sets are decided |
-| Command execution, lazy singleton, process forking (`Misc/`) | allocator interface, event pool, thread start | 0 / 0 / 0, 0 / 1 / 0, 0 / 3 / 0 | none | nothing | open | the allocator, events or threads are decided |
+| Allocator command dispatch | virtual command entry | live `FMalloc` base, no dispatch root | server command registry | nothing | [retire dispatch](dormant-foundation-review.md#allocator-commands) | allocator diagnostics need commands |
+| Lazy singleton | event pool lifetime | `EventPool.h:90,105,113` | local static lacks explicit teardown | nothing | [in use](dormant-foundation-review.md#dependency-inventory) | event pools change |
+| Fork helpers | worker state after a process fork | flag queries, no transition | ordinary thread creation | nothing | [retire](dormant-foundation-review.md#process-forking) | a Linux server needs a forked child |
 | Occlusion culling | hide draws behind others: `OcclusionCuller` + `OcclusionQueryPool` (hardware queries), `GPUDrivenOcclusionPass`, `DeferredGPUOcclusionPass`, over the shared `HZBGenerator` | 4 / 0 / 0, 9 / 0 / 1, 9 / 0 / 3, 6 / 0 / 2, 8 / 0 / 3 | each other | GPU time per pass (`olo_perf_pass_timings`); no run compares the passes | open | one of the passes is changed, or a frame profile shows occluded draws as a cost |
 
-Still to be covered for #2159: `Templates/` type traits and hashing, `HAL/` platform queries, the shared parts of
-`Core/`, and the file-by-file check that nothing in the folders above is missing here.
+The [dependency inventory](dormant-foundation-review.md#dependency-inventory) completes the file check for
+the eleven folders including `Async/` and `Experimental/`. Detailed decisions for active type traits,
+hashing, platform queries and the shared parts of `Core/` remain open under #2159.
 
 ## Maps and sets (#2162)
 
