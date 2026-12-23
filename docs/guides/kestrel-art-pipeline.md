@@ -78,7 +78,9 @@ to be, with three reference assets and the budgets' reasons, in the
    run `Kestrel-Tests --gtest_filter=KestrelReferenceAssetsInGame.*` with `OLO_KESTREL_INGAME=vulkan` or
    `gl`; it also shows the offices and the valley station on a slope. `OLO_KESTREL_INGAME_LIFT=t_bar` or
    `double_chair` shows that lift instead. `KestrelVillageInGame.*`, with the same variable and in a process of its own, puts
-   ski school, Gasthof, church and farmhouses there under snow. The PNGs go to `OloEditor/assets/tests/visual/ingame/`.
+   ski school, Gasthof, church and farmhouses there under snow. `KestrelSlopesInGame.*` takes
+   terrace, signs, groomer and snow gun with the cameras of their Blender pictures, or with
+   `OLO_KESTREL_INGAME_SCENE=rope_tow`, `t_bar`, `single_chair` or `double_chair` that lift with its station models. The PNGs go to `OloEditor/assets/tests/visual/ingame/`.
 5. Register the new models and library maps; a new file's handle comes from its path, so two branches give it the same one.
    Git cannot merge the registry: take one side and join the other with `--merge`.
 

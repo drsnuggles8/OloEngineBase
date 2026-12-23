@@ -539,5 +539,285 @@ namespace Kestrel::Tests
             }
             ASSERT_NO_FATAL_FAILURE(TakePictures(*scene, device, vulkan, views, []() {}));
         }
+
+        // The lifts with their station models under snow, and the slopes' machines, signs and furniture, seen with the
+        // cameras of their Blender pictures (D:/Presentations/Kestrel-assets/slopes), so that the two can lie side by side.
+        // One scene per process: OLO_KESTREL_INGAME_SCENE is rope_tow, t_bar, single_chair, double_chair or, without it, scenery.
+        // The game draws towers, rope and carriers itself; the station models are this test's own until #2175 draws them,
+        // with the rope at the height of their wheels (Assets/Models/Lifts/README.md).
+        struct LiftScene
+        {
+            std::string_view Key;
+            std::string_view Type;
+            f32 Corridor;
+            f32 Wheel;
+            const char* Valley;
+            const char* Top;
+            glm::vec2 End;        // of the line; it begins at kLiftBottom
+            View AtValley, AtTop; // in the station's own space; the eye's height is above the ground under it
+        };
+        const std::array<LiftScene, 4> kLiftScenes{ {
+            { "rope_tow", "kestrel.lift.rope_tow", 2.0f, 1.0f, "RopeTow/RopeTowDriveSnow", "RopeTow/RopeTowReturnSnow", { 367.0f, -1894.0f }, { "RopeTow_Drive", { -3.5f, 1.70f, 4.3f }, { 0.10f, 1.12f, -0.9f }, 44.0f }, { "RopeTow_Return", { 4.0f, 1.75f, -4.6f }, { 0.2f, 1.1f, 0.8f }, 48.0f } },
+            { "t_bar", "kestrel.lift.t_bar", 3.0f, 5.0f, "TBar/TBarValleyStationSnow", "TBar/TBarTopStationSnow", { 461.0f, -2266.0f }, { "TBar_Valley", { 6.6f, 1.75f, 8.2f }, { 0.2f, 3.2f, 0.3f }, 50.0f }, { "TBar_Top", { 6.4f, 1.75f, -8.6f }, { 0.0f, 3.2f, 0.4f }, 50.0f } },
+            { "single_chair", "kestrel.lift.single_chair", 3.0f, 3.2f, "SingleChair/SingleChairValleyStationSnow", "SingleChair/SingleChairTopStationSnow", { 461.0f, -2266.0f }, { "SingleChair_Valley", { 4.6f, 1.75f, 7.0f }, { -0.8f, 2.0f, 0.4f }, 48.0f }, { "SingleChair_Top", { -4.4f, 1.75f, -7.2f }, { 0.5f, 2.0f, -0.3f }, 48.0f } },
+            { "double_chair", "kestrel.lift.double_chair", 3.5f, 3.6f, "DoubleChair/DoubleChairValleyStationSnow", "DoubleChair/DoubleChairTopStationSnow", { 461.0f, -2266.0f }, { "DoubleChair_Valley", { 5.2f, 1.8f, 11.0f }, { 0.0f, 2.7f, 1.2f }, 44.0f }, { "DoubleChair_Top", { -5.0f, 1.8f, -10.8f }, { 0.4f, 2.7f, -1.2f }, 44.0f } },
+        } };
+
+        // A spot of the valley with its own axes, as a Blender scene has them.
+        struct Spot
+        {
+            const Scene* World = nullptr;
+            glm::vec2 At{};
+            f32 Yaw = 0.0f; // radians
+
+            glm::vec2 Plan(f32 x, f32 z) const
+            {
+                return At + glm::vec2(x * std::cos(Yaw) + z * std::sin(Yaw), -x * std::sin(Yaw) + z * std::cos(Yaw));
+            }
+            glm::vec3 Point(f32 x, f32 z, f32 above = 0.0f) const
+            {
+                const glm::vec2 at = Plan(x, z);
+                const auto ground = C::GroundHeight(*World, at);
+                EXPECT_TRUE(ground) << at.x << ", " << at.y;
+                return { at.x, ground.value_or(0.0f) + above, at.y };
+            }
+            View Seen(const std::string& name, glm::vec3 eye, glm::vec3 target, f32 fov) const
+            {
+                return { name, Point(eye.x, eye.z, eye.y), Point(target.x, target.z, target.y), fov };
+            }
+        };
+
+        // `tilted` lays a loose thing on the hill, as a groomer or a deck chair stands; a post or a hut stays upright.
+        void PlaceAt(Scene& scene, EditorAssetManager& assets, const Spot& spot, const std::string& model, f32 x, f32 z, f32 yawDegrees, bool tilted = false)
+        {
+            const glm::vec3 at = spot.Point(x, z);
+            const f32 yaw = spot.Yaw + glm::radians(yawDegrees);
+            const auto handle = assets.GetAssetHandleFromFilePath("Assets/Models/" + model + ".gltf");
+            ASSERT_NE(static_cast<u64>(handle), 0u) << model;
+            const auto source = AssetManager::GetAsset<MeshSource>(handle);
+            ASSERT_TRUE(source) << model;
+            auto entity = scene.CreateEntity(std::filesystem::path(model).filename().string());
+            glm::quat rotation = glm::angleAxis(yaw, glm::vec3(0, 1, 0));
+            if (tilted)
+            {
+                constexpr f32 reach = 0.8f;
+                const glm::vec3 across = spot.Point(x + reach, z) - spot.Point(x - reach, z);
+                const glm::vec3 along = spot.Point(x, z + reach) - spot.Point(x, z - reach);
+                const glm::vec3 normal = glm::normalize(glm::cross(along, across));
+                const glm::vec3 axis = glm::cross(glm::vec3(0, 1, 0), normal);
+                if (const f32 sine = glm::length(axis); sine > 1.0e-5f)
+                    rotation = glm::angleAxis(std::asin(std::min(sine, 1.0f)), axis / sine) * rotation;
+            }
+            auto& transform = entity.GetComponent<TransformComponent>();
+            transform.Translation = scene.AbsoluteToRebased(at);
+            transform.SetRotation(rotation);
+            entity.AddComponent<MeshComponent>(source);
+            (void)ModelImporter::EnsureAutoLODGroup(entity);
+        }
+
+        void Clear(Scene& scene, glm::vec2 at)
+        {
+            const auto clearing = Square(scene, C::Kind::Clear, "kestrel.work.clear", at.x, at.y, 29.5f);
+            const auto quote = C::QuotePlacement(scene, clearing);
+            if (quote.Verdict.Accepted)
+                ASSERT_NO_FATAL_FAILURE(Apply(scene, C::kPlace, clearing));
+            else
+                std::cout << "[InGame] no clearing at " << at.x << ", " << at.y << ": " << quote.Verdict.Reason << '\n';
+        }
+
+        TEST(KestrelSlopesInGame, StartValleyByDay)
+        {
+            const auto mode = Env::Get("OLO_KESTREL_INGAME");
+            if (!mode || mode->empty())
+                GTEST_SKIP() << "Set OLO_KESTREL_INGAME=vulkan or gl to capture the slopes' assets in the start valley";
+            ASSERT_TRUE(*mode == "vulkan" || *mode == "gl") << *mode;
+            const bool vulkan = *mode == "vulkan";
+            const std::string wanted = Env::Get("OLO_KESTREL_INGAME_SCENE").value_or("scenery");
+            const auto kind = std::ranges::find(kLiftScenes, std::string_view(wanted), &LiftScene::Key);
+            ASSERT_TRUE(kind != kLiftScenes.end() || wanted == "scenery") << wanted;
+
+            VisualCaptureDevice device;
+            ASSERT_NO_FATAL_FAILURE(device.Start(vulkan, "KESTREL slopes in the start valley"));
+            auto scene = Scene::Create();
+            ASSERT_NO_FATAL_FAILURE(OpenStartValley(*scene, 30'000'000));
+            const auto strategy = [](glm::vec3 focus, f32 distance)
+            { return focus + distance * glm::vec3(0.0f, std::sin(kStrategyPitch), std::cos(kStrategyPitch)); };
+            std::vector<View> views;
+
+            if (kind == kLiftScenes.end())
+            {
+                // The terrace stands on the valley floor; signs, groomer and snow gun on the hill, which rises towards -Z.
+                const Spot terrace{ scene.Raw(), { 324.0f, -1764.0f }, 0.0f };
+                const Spot yard{ scene.Raw(), { 296.0f, -1766.0f }, 0.0f };
+                const Spot piste{ scene.Raw(), { 404.0f, -1822.0f }, -glm::half_pi<f32>() };
+                const Spot groomer{ scene.Raw(), { 436.0f, -1806.0f }, glm::pi<f32>() };
+                const Spot guns{ scene.Raw(), { 418.0f, -1796.0f }, glm::pi<f32>() };
+                for (const glm::vec2 at : { glm::vec2(290.0f, -1768.0f), glm::vec2(350.0f, -1768.0f), glm::vec2(396.0f, -1812.0f), glm::vec2(434.0f, -1812.0f) })
+                    ASSERT_NO_FATAL_FAILURE(Clear(*scene, at));
+                ASSERT_NO_FATAL_FAILURE(WaitForAClearMorning(*scene, terrace.Point(0, 0), []()
+                                                             { return true; }));
+
+                struct Thing
+                {
+                    const Spot& On;
+                    const char* Model;
+                    f32 X, Z, Yaw;
+                    bool Tilted = false;
+                };
+                const Thing things[] = {
+                    { terrace, "Buildings/SkiSchool/SkiSchoolSnow", 0.0f, -8.5f, 0.0f },
+                    { terrace, "Props/TerraceTable/TerraceTableLaid", -2.6f, 1.0f, 12.0f, true },
+                    { terrace, "Props/TerraceTable/TerraceTable", 1.2f, 0.2f, -6.0f, true },
+                    { terrace, "Props/DeckChair/DeckChairRed", -4.6f, 4.6f, -18.0f, true },
+                    { terrace, "Props/DeckChair/DeckChairBlue", -3.4f, 5.0f, -4.0f, true },
+                    { terrace, "Props/DeckChair/DeckChairGreen", -2.1f, 4.9f, 10.0f, true },
+                    { terrace, "Props/Bench/BenchSnow", 5.4f, 0.6f, -28.0f },
+                    { terrace, "Props/Bench/LogBenchSnow", 5.6f, 5.0f, -60.0f },
+                    { terrace, "Props/SkisInSnow/SkisGroup", 3.6f, 3.6f, -10.0f },
+                    { terrace, "Props/SkisInSnow/SkisHickory", 1.7f, 4.6f, 14.0f },
+                    { terrace, "Props/SkisInSnow/SkisBlack", 0.6f, 5.2f, -8.0f },
+                    { terrace, "Props/Flagpole/Flagpole", -6.8f, 1.5f, 8.0f },
+                    { terrace, "Props/WoodenSled/WoodenSled", 2.9f, 6.2f, 35.0f, true },
+                    { yard, "Buildings/FirstAidHut/FirstAidHutSnow", -6.4f, -1.0f, 62.0f },
+                    { yard, "Props/LampPost/LampPostSnow", 3.9f, 3.6f, -90.0f },
+                    { yard, "Props/LampPost/LampPostCastSnow", -1.2f, -7.4f, 78.0f },
+                    { yard, "Props/Loudspeaker/LoudspeakerPoleSnow", 4.6f, -9.6f, -20.0f },
+                    { yard, "Props/Firewood/FirewoodStackSnow", -2.6f, -3.7f, 28.0f },
+                    { yard, "Props/Firewood/ChoppingBlockSnow", -1.5f, -0.6f, 20.0f },
+                    { yard, "Props/Barrels/BarrelGroupSnow", -4.2f, 3.6f, 40.0f },
+                    { yard, "Props/MilkCans/MilkCanStandSnow", 5.1f, -0.4f, -62.0f },
+                    { yard, "Props/RescueSled/RescueSledPacked", -0.6f, 3.6f, 40.0f, true },
+                    { yard, "Props/WoodenSled/WoodenSledHorned", 1.6f, 1.4f, -25.0f, true },
+                    { piste, "Piste/PisteMarker/PisteMarkerRedSnow", -2.5f, 15.5f, 90.0f },
+                    { piste, "Piste/Signpost/SignpostSnow", 3.0f, 8.6f, 78.0f },
+                    { piste, "Piste/ClosedRope/ClosedRopeSnow", -4.0f, 11.4f, 90.0f },
+                    { piste, "Piste/AvalancheBoard/AvalancheBoardHighSnow", -5.2f, 14.4f, 78.0f },
+                    { piste, "Piste/AvalancheFlag/AvalancheFlagSnow", -7.4f, 15.6f, 70.0f },
+                    { piste, "Piste/EdgePole/EdgePoleRed", -1.0f, 7.2f, 90.0f },
+                    { piste, "Piste/EdgePole/EdgePoleRed", -8.0f, 7.2f, 90.0f },
+                    { groomer, "Machines/Groomer/GroomerSnow", 0.0f, 0.0f, 0.0f, true },
+                    { groomer, "Machines/Groomer/GroomerDragSnow", 0.0f, -3.43f, 0.0f, true },
+                    { guns, "Machines/Hydrant/HydrantSnow", 0.0f, 0.0f, 0.0f },
+                    { guns, "Machines/Hydrant/HoseRunSnow", 0.0f, 2.35f, 0.0f, true },
+                    { guns, "Machines/SnowGun/SnowGunIced", 2.6f, 3.4f, 150.0f, true },
+                };
+                for (const Thing& thing : things)
+                    ASSERT_NO_FATAL_FAILURE(PlaceAt(*scene, *device.Assets, thing.On, thing.Model, thing.X, thing.Z, thing.Yaw, thing.Tilted));
+
+                views = {
+                    terrace.Seen("Terrace_All", { 3.6f, 2.5f, 11.2f }, { -0.6f, 1.1f, 0.4f }, 46.0f),
+                    terrace.Seen("Terrace_DeckChairs", { -6.3f, 1.65f, 7.6f }, { -1.2f, 0.6f, 1.6f }, 48.0f),
+                    yard.Seen("Yard_All", { 2.2f, 2.2f, 12.4f }, { 0.6f, 1.9f, -4.0f }, 48.0f),
+                    yard.Seen("Yard", { 1.8f, 1.7f, 5.6f }, { -3.2f, 0.5f, -1.0f }, 50.0f),
+                    piste.Seen("Signs", { 8.2f, 1.75f, 10.4f }, { -3.0f, 1.0f, 12.2f }, 44.0f),
+                    groomer.Seen("Groomer", { 4.55f, 1.55f, 3.45f }, { 0.0f, 0.98f, -0.25f }, 40.0f),
+                    groomer.Seen("Groomer_Front", { 2.1f, 1.15f, 3.3f }, { 0.72f, 0.52f, 1.35f }, 40.0f),
+                    groomer.Seen("Groomer_Cab", { 1.75f, 1.75f, 1.95f }, { 0.15f, 1.45f, -0.2f }, 52.0f),
+                    groomer.Seen("Groomer_Back", { -3.7f, 1.95f, -7.6f }, { 0.1f, 0.55f, -2.2f }, 42.0f),
+                    guns.Seen("Hydrant", { 1.15f, 1.62f, 2.15f }, { 0.0f, 0.92f, 0.0f }, 46.0f),
+                    guns.Seen("SnowGun", { 0.9f, 1.55f, 5.3f }, { 2.55f, 0.75f, 3.5f }, 44.0f),
+                    { "Terrace_StrategyCamera", strategy(terrace.Point(0, 0), 70.0f), terrace.Point(0, 0) },
+                    { "Groomer_StrategyCamera", strategy(groomer.Point(0, 0), 50.0f), groomer.Point(0, 0) },
+                };
+                ASSERT_NO_FATAL_FAILURE(TakePictures(*scene, device, vulkan, views, []() {}));
+                return;
+            }
+
+            // Build the lift as a player would: research, place, test, open.
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 }));
+            const auto content = GameModuleHost::GetActiveContent();
+            ASSERT_TRUE(content && content->Database);
+            for (const std::string_view tech : { "kestrel.tech.t_bar", "kestrel.tech.chairlift", "kestrel.tech.double_chairlift" })
+            {
+                const auto* definition = content->Database->Find(tech);
+                ASSERT_NE(definition, nullptr) << tech;
+                ASSERT_NO_FATAL_FAILURE(Apply(*scene, Research::kResearchCommand,
+                                              Research::ResearchCommand{ ContentRef::FromId(tech), definition->GetInteger("ResearchCost").value() }));
+            }
+            ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, FirstDescent::kMorning, 0));
+            auto line = Shaped(*scene, C::Kind::Lift, kind->Type, { kLiftBottom, kind->End }, kind->Corridor);
+            const auto quote = C::QuotePlacement(*scene, line);
+            ASSERT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
+            line.Uses = quote.Required;
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, LiftTool::kBuildCommand, line));
+            const u64 lift = C::Find(*scene)->Records.Last().Id;
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kTest, C::ObjectCommand{ lift }));
+            ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, Clock::Now(*scene) + C::Find(*scene)->TestDurationSeconds, 0));
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kOpen, C::ObjectCommand{ lift }));
+            const Spot bottom{ scene.Raw(), kLiftBottom, 0.0f };
+            ASSERT_NO_FATAL_FAILURE(WaitForAClearMorning(*scene, bottom.Point(0, 0), [&]()
+                                                         {
+                const auto* lifts = Lifts::Find(*scene);
+                return lifts && lifts->Operated.Num() == 1 && Lifts::StatusOf(*scene, lifts->Operated[0]).State == Lifts::LiftState::Running; }));
+            for (auto& record : WritableSite(*scene).Records)
+            {
+                if (record.Id != lift)
+                    continue;
+                record.Supports[0].Height = kind->Wheel;
+                record.Supports.Last().Height = kind->Wheel;
+            }
+            const auto layout = C::LiftLineOf(*scene, lift);
+            ASSERT_TRUE(layout);
+            ASSERT_GE(layout->Supports.Num(), 3);
+            const auto heading = static_cast<f32>(layout->Heading());
+            const auto spotOf = [&](const LiftLine::Support& support)
+            {
+                const auto at = layout->PointAt(support.Distance);
+                return Spot{ scene.Raw(), { static_cast<f32>(at.x), static_cast<f32>(at.y) }, heading };
+            };
+            const Spot valley = spotOf(layout->Supports[0]), top = spotOf(layout->Supports.Last()), tower = spotOf(layout->Supports[1]);
+            ASSERT_NO_FATAL_FAILURE(PlaceAt(*scene, *device.Assets, valley, std::string("Lifts/") + kind->Valley, 0, 0, 0));
+            ASSERT_NO_FATAL_FAILURE(PlaceAt(*scene, *device.Assets, top, std::string("Lifts/") + kind->Top, 0, 0, 0));
+
+            // One instant for every frame. A carrier near the valley station, where the rope still runs low.
+            const auto shown = static_cast<f64>(Clock::Now(*scene)) + 1.0;
+            LiftVisuals::World lifts;
+            LiftVisuals::Present(*scene, lifts, shown, true);
+            ASSERT_EQ(lifts.Lines.size(), 1u);
+            const std::string name = kind->AtValley.Name.substr(0, kind->AtValley.Name.find('_'));
+            const f32 towerTop = static_cast<f32>(layout->Supports[1].Height);
+            views = { valley.Seen(kind->AtValley.Name, kind->AtValley.Eye, kind->AtValley.Target, kind->AtValley.FovDegrees),
+                      top.Seen(kind->AtTop.Name, kind->AtTop.Eye, kind->AtTop.Target, kind->AtTop.FovDegrees),
+                      valley.Seen(name + "_UpTheLine", { -7.5f, 2.4f, -9.0f }, { 0.5f, 3.0f, 12.0f }, 50.0f),
+                      tower.Seen(name + "_Tower", { 9.0f, 1.7f, -11.0f }, { 0.0f, 0.6f * towerTop, 0.0f }, 50.0f),
+                      { name + "_StrategyCamera", strategy(valley.Point(0, 0), 70.0f), valley.Point(0, 0) } };
+            glm::vec3 carrier(0.0f);
+            f32 nearest = 1.0e9f;
+            for (const auto& grip : lifts.Lines.begin()->second.Grips)
+            {
+                const f32 along = glm::distance(glm::vec2(grip[3].x, grip[3].z), valley.At);
+                if (along > 9.0f && along < nearest)
+                {
+                    nearest = along;
+                    carrier = glm::vec3(grip[3]);
+                }
+            }
+            if (nearest < 60.0f && kind->Key != "rope_tow")
+            {
+                const glm::vec3 seat = carrier - glm::vec3(0.0f, 1.2f, 0.0f);
+                views.push_back({ name + "_Carrier", seat + glm::vec3(3.4f, 0.4f, 2.0f), seat, 44.0f });
+            }
+            ASSERT_NO_FATAL_FAILURE(TakePictures(*scene, device, vulkan, views, [&]()
+                                                 {
+                LiftVisuals::Present(*scene, lifts, shown, true);
+                // The game's box stations give way to the models; the labels are HUD.
+                for (const u64 id : lifts.SharedOwners)
+                {
+                    auto owner = scene->TryGetEntityWithUUID(OloEngine::UUID(id));
+                    if (owner && owner->GetName() == "Bullwheels and signals")
+                        owner->GetComponent<InstancedMeshComponent>().MeshSource = nullptr;
+                }
+                for (const auto& [id, cable] : lifts.Lines)
+                {
+                    for (const u64 label : cable.Labels)
+                    {
+                        auto entity = scene->TryGetEntityWithUUID(OloEngine::UUID(label));
+                        if (!entity)
+                            continue;
+                        entity->GetComponent<UITextComponent>().m_Text.clear();
+                        entity->GetComponent<UIPanelComponent>().m_BackgroundColor.a = 0.0f;
+                    }
+                } }));
+        }
     } // namespace
 } // namespace Kestrel::Tests
