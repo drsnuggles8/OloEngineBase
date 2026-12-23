@@ -233,8 +233,6 @@ namespace Kestrel
             var focus = m_Valley ? new Vector2(m_Base.X + 20, m_Base.Y - 120) : Vector2.Zero;
             float height = TryTerrainRay(new Vector3(focus.X, GroundTop, focus.Y), s_Down, GroundTop - GroundBottom,
                                          out RaycastHit start) ? start.Position.Y : 150;
-            if (m_Valley)
-                MarkAccess();
             m_Focus = new Vector3(focus.X, height, focus.Y);
             ViewFrom(m_Valley ? OpeningDistance : 600);
             m_Readout = FindEntityByName("Build Readout")?.GetComponent<UIPanelComponent>();
@@ -244,21 +242,6 @@ namespace Kestrel
             ApplyStyle();
             m_Catalog.Load();
             LogCatalogProblem();
-        }
-
-        // The posts mark the access boundary, not a preselected lift line.
-        private void MarkAccess()
-        {
-            Vector3 offset = ConstructionCommands.WorldOrigin;
-            for (int i = 0; i < 16; ++i)
-            {
-                double angle = System.Math.PI * i / 8;
-                var point = new Vector3(m_Base.X + m_AccessRadius * (float)System.Math.Cos(angle), GroundTop,
-                                        m_Base.Y + m_AccessRadius * (float)System.Math.Sin(angle)) + offset * -1.0f;
-                if (TryTerrainRay(point, s_Down, GroundTop - GroundBottom, out RaycastHit ground))
-                    Scene.CreateBuildBox("Valley access", ground.Position + new Vector3(0, 2, 0), new Vector3(1, 5, 1),
-                                         new Vector4(0.03f, 0.32f, 0.85f, 1), runtimeOwned: true);
-            }
         }
 
         // Loose editor Play has no package launcher. F6 explicitly opts an empty
@@ -670,7 +653,7 @@ namespace Kestrel
             if (receipt.HasValue)
                 Track(receipt.Value, completion);
             // A line outside the base can still be a transfer lift.
-            return outside ? "Outside the blue posts   |   No direct guest access here" : status;
+            return outside ? "Guests on foot do not come this far. A piste or another lift can bring them." : status;
         }
 
         private void ShowGhost(Vector3 center, Vector3 buildingSize, bool valid)
