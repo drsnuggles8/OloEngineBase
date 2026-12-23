@@ -4380,9 +4380,14 @@ namespace OloEngine
             const FoliageLod::Params lod = ActiveLod(layer);
             const glm::vec4 lod0 = FoliageLodTransition0(lod);
             const glm::vec4 lod1 = FoliageLodTransition1(lod);
-            const std::array<u8, 4> flags{ static_cast<u8>(layer.CastShadows), static_cast<u8>(layer.UseImpostor),
+            // The last two are what the shadow draw skips or picks its program by: a layer
+            // whose plant table failed to allocate casts nothing, and one whose impostor is
+            // not baked casts its card, until a later retry succeeds.
+            const std::array<u8, 6> flags{ static_cast<u8>(layer.CastShadows), static_cast<u8>(layer.UseImpostor),
                                            static_cast<u8>(layer.MeshVBO != nullptr),
-                                           static_cast<u8>(layer.CardUsesMeshBake) };
+                                           static_cast<u8>(layer.CardUsesMeshBake),
+                                           static_cast<u8>(m_PlantParent && layer.CullLayer.LayerBuffer),
+                                           static_cast<u8>(layer.Impostor.IsValid()) };
             mix(flags.data(), flags.size());
             mix(&layer.InstanceCount, sizeof(layer.InstanceCount));
             mix(&layer.ViewDistance, sizeof(layer.ViewDistance));

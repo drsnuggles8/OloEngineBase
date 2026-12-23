@@ -1,8 +1,9 @@
 // OLO_TEST_LAYER: L8
 // KESTREL's generated models reference one shared material library through "../" paths (#1930).
 // The shipping runtime has only the asset pack: a packed model must still carry every library map
-// its glTF names, and its saved import settings. Covered: the hut, and every part of the three
-// reference assets (#2147), which bring the scan-based sets and the trim sheets. Loose import resolves the maps inside the
+// its glTF names, and its saved import settings. Covered: the hut, every part of the three
+// reference assets (#2147), which bring the scan-based sets and the trim sheets, and the other
+// lifts' towers and carriers (#2150). Loose import resolves the maps inside the
 // project's asset directory; the pack writer must resolve and store the same files. The glTF's
 // material bindings and the sidecar are the references.
 #include "OloEnginePCH.h"
@@ -50,6 +51,8 @@ namespace OloEngine::Tests
             { "Hut", "Models/Buildings/Hut", { "Hut" } },
             { "TicketOffice", "Models/Buildings/TicketOffice", { "TicketOffice", "TicketOfficeSnow" } },
             { "SingleChair", "Models/Lifts/SingleChair", { "SingleChairTower", "SingleChairCarrier", "SingleChairValleyStation", "SingleChairTopStation" } },
+            { "DoubleChair", "Models/Lifts/DoubleChair", { "DoubleChairTower", "DoubleChairCarrier" } },
+            { "TBar", "Models/Lifts/TBar", { "TBarTower", "TBarCarrier" } },
             { "SkiRack", "Models/Props/SkiRack", { "SkiRack" } },
         };
 

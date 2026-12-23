@@ -1,7 +1,7 @@
 # Reference photographs
 
-The photographs the [quality standard](../asset-quality-standard.md) and the three reference assets are
-measured against. They are third-party content, kept under their own licence and **not** part of the game:
+The photographs the [quality standard](../asset-quality-standard.md), the three reference assets and the assets
+made after them are measured against. They are third-party content, kept under their own licence and **not** part of the game:
 no file here is shipped or used as a texture. Each was reduced to 1280 pixels at most, otherwise unchanged,
 except where the table says *cropped*.
 Licence and source were checked on 2026-12-22.
@@ -17,6 +17,9 @@ All are under [Creative Commons Attribution 4.0 International](https://creativec
 | [single-chair-valley-station-nebelhorn-1956.jpg](single-chair-valley-station-nebelhorn-1956.jpg) | *cropped* to the lower station of the chairlift to the Nebelhorn summit: boarded house, first portal, skiers, 16 March 1956 | Willy Pragher; W 134 Nr. 043302 | [Commons](https://commons.wikimedia.org/wiki/File:Oberstdorf-_Nebelhorn;_Sesselbahn_zur_Nebelhornspitze_-_LABW_-_Staatsarchiv_Freiburg_W_134_Nr._043302.jpg) |
 | [chairlift-top-station-niederhorn-1977.jpg](chairlift-top-station-niederhorn-1977.jpg) | top station of the Niederhorn chairlift: boarded house, forecourt, last lattice tower, February 1977 | Willy Pragher; W 134 Nr. 108068n | [Commons](https://commons.wikimedia.org/wiki/File:Niederhorn-_Skisportler_vor_der_Sesselbahn-Bergstation_-_LABW_-_Staatsarchiv_Freiburg_W_134_Nr._108068n.jpg) |
 | [lattice-tower-niederhorn.jpg](lattice-tower-niederhorn.jpg) | lattice tower with raking legs, Niederhorn (undated) | Willy Pragher; W 134 Nr. 108072e | [Commons](https://commons.wikimedia.org/wiki/File:Niederhorn-_Skipisten_am_Niederhorn,_vom_Sessellift_-_LABW_-_Staatsarchiv_Freiburg_W_134_Nr._108072e.jpg) |
+| [double-chair-basel-fair-1952.jpg](double-chair-basel-fair-1952.jpg) | a double chair with its lattice tower and sheave trains, set up at the Basel trade fair, 19 April 1952 | Willy Pragher; W 134 Nr. 022357 | [Commons](https://commons.wikimedia.org/wiki/File:Basel-_(Lutteurs)_Modell_Skilift_-_LABW_-_Staatsarchiv_Freiburg_W_134_Nr._022357.jpeg) |
+| [t-bar-kalte-herberge-1971.jpg](t-bar-kalte-herberge-1971.jpg) | *cropped* to a T-bar on the rope and the drive's tube mast, Kalte Herberge, 18 December 1971 | Willy Pragher; W 134 Nr. 093904 | [Commons](https://commons.wikimedia.org/wiki/File:Kalte_Herberge-_Skilift_-_LABW_-_Staatsarchiv_Freiburg_W_134_Nr._093904.jpg) |
+| [t-bar-bazora-1966.jpg](t-bar-bazora-1966.jpg) | T-bar line at Frastanz: two carriers close by, portal towers, two riders (the archive dates it 1966 with a question mark) | Sammlung Risch-Lau, Vorarlberger Landesbibliothek | [Commons](https://commons.wikimedia.org/wiki/File:Skilift_Bazoras-R_Lau_236962.jpg) |
 | [ski-hut-engelberg-1961.jpg](ski-hut-engelberg-1961.jpg) | snow on a ski hut's roof, Trübsee, 12 March 1961 | Willy Pragher; W 134 Nr. 064692 | [Commons](https://commons.wikimedia.org/wiki/File:Engelberg,_Tr%C3%BCbsee-_M%C3%A4dchen_am_Giebel_der_Skih%C3%BCtte_-_LABW_-_Staatsarchiv_Freiburg_W_134_Nr._064692.jpg) |
 | [skis-at-a-hut-engelberg-1961.jpg](skis-at-a-hut-engelberg-1961.jpg) | lacquered skis parked at the same hut, 12 March 1961 | Willy Pragher; W 134 Nr. 064693 | [Commons](https://commons.wikimedia.org/wiki/File:Engelberg,_Tr%C3%BCbsee-_eingestellte_bunte_Ski_bei_H%C3%BCtte_-_LABW_-_Staatsarchiv_Freiburg_W_134_Nr._064693.jpg) |
 | [timber-hut-notices-thurner-1973.jpg](timber-hut-notices-thurner-1973.jpg) | boarded front with notice boards and visible roof timbers, Thurner, 1973 | Willy Pragher; W 134 Nr. 094107 | [Commons](https://commons.wikimedia.org/wiki/File:Thurner;_St._M%C3%A4rgen-_Skih%C3%BCtte_am_Thurner_-_LABW_-_Staatsarchiv_Freiburg_W_134_Nr._094107.jpeg) |

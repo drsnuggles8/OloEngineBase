@@ -2560,7 +2560,7 @@ namespace OloEngine
             glm::vec4 Light = glm::vec4(1.0f, 1.0f, 0.5f, 1.0f);                 // sun scale, ambient scale, multi-scatter, powder
             glm::vec4 Misc = glm::vec4(0.0f);                                    // temporal blend, frame index, shadow strength, enabled
             glm::vec4 SunDirection = glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);          // xyz toward active body, w = night blend
-            glm::vec4 SunColor = glm::vec4(1.0f, 1.0f, 1.0f, 0.0f);              // rgb = colour * intensity
+            glm::vec4 SunColor = glm::vec4(1.0f, 1.0f, 1.0f, 0.0f);              // rgb = colour * intensity, w = ground fade [0,1] (#2151)
             glm::vec4 Ambient = glm::vec4(0.4f, 0.5f, 0.7f, 0.0f);               // rgb = sky ambient estimate
 
             static constexpr u32 GetSize()

@@ -94,6 +94,13 @@ their line. The wind that is drawn is the valley floor's: it drives the one
 and its gusts peak at that day's gust. The drawn wind does not grow with altitude, so a lift held at
 the summit can stand above trees that move less than its own wind would move them.
 
+The strategy camera enters the cloud deck about 2 km from the valley and flies above it up to
+17 km. `KestrelStart.olo` sets `CloudGroundFade: 1.0` (#2151), so the clouds between the camera
+and the ground fade over the first 5% of the deck's height. The mountain, the buildings and the
+map overlays stay visible at every distance. Clouds beyond the edge of the terrain stay, a view
+from below the deck does not change, and the deck still shades the ground. The setting is
+presentation only: saves do not carry it, and a loaded save takes the scene's value.
+
 ## Verification
 
 `KestrelClimateNormals.StationTemperaturePrecipitationAndSnowVariabilityMatchObservations`
@@ -102,6 +109,10 @@ gradient. Its limits are 0.5 °C for monthly means, 15% for daily SD, 25% for mo
 for seasonal snowfall means and SD, 12% for precipitation means and 5% for wind means. It checks
 December–February inversions within eight percentage points of the measured fraction and
 compares modeled and observed fresh-snow relative spread within 0.20.
+
+`KestrelCloudFadeVisualEvidence` captures the resort from 0.5 to 17 km in clear, overcast and
+snowing weather, with and without the fade. Run it with `OLO_KESTREL_CLOUD_FADE_VISUAL=gl` or
+`vulkan` in its own process.
 
 The weather scene tests cover speed and advance invariance, save/load, the map frame and a
 pinned terrain sample. `ClimateTest` verifies the hourly mass balance and forecast behavior.

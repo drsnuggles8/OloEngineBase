@@ -1375,12 +1375,24 @@ namespace Kestrel::Tests
             }
         }
 
-        // #2147: a part built from one trim sheet keeps that sheet's material in the game. The ten
-        // double chairs above cannot show it, because their parts have several materials and draw
-        // without one. The control is the same frame with the material taken away. Cooked, the
+        struct TrimLift
+        {
+            const char* Name;
+            std::string_view Type;
+            f32 Corridor;     // LiftTypes.olocontent, CorridorHalfWidthMetres
+            u32 CarrierParts; // batches one carrier is drawn from
+        };
+        constexpr std::array<TrimLift, 3> kTrimLifts{ {
+            { "TBar", "kestrel.lift.t_bar", 3.0f, 3 }, // drum, cable and T
+            { "SingleChair", kSingleChair, kSingleChairCorridor, 1 },
+            { "DoubleChair", "kestrel.lift.double_chair", kLiftCorridor, 1 },
+        } };
+
+        // #2147, #2150: a tower or carrier built from one trim sheet keeps that sheet's material in
+        // the game. The control is the same frame with the material taken away. Cooked, the
         // model and its material come from the pack, but a map is read from its loose file while
         // that exists; KestrelArtPackDelivery proves the packed maps with the sources deleted.
-        TEST(LiftVisualBenchmark, SingleChairsDrawTheirTrimSheet)
+        TEST(LiftVisualBenchmark, LiftsDrawTheirTrimSheet)
         {
             const auto backend = Env::Get("OLO_LIFT_BENCH");
             if (!backend)
@@ -1394,75 +1406,107 @@ namespace Kestrel::Tests
             ASSERT_NO_FATAL_FAILURE(gpu.Start(*backend == "vulkan"));
             if (cooked)
                 ASSERT_NO_FATAL_FAILURE(gpu.Cook());
-            auto scene = Scene::Create();
-            ASSERT_NO_FATAL_FAILURE(BuildLines(*scene, 600.0f, false, kSingleChair, kSingleChairCorridor));
-            EnableView(*scene);
-            LiftRun run{ gpu, *scene };
-            run.Length = 600.0f;
             struct Cell
             {
                 RenderingPath Path;
                 u32 Samples;
             };
-            for (const auto [path, samples] : { Cell{ RenderingPath::Forward, 1 }, Cell{ RenderingPath::ForwardPlus, 1 },
-                                                Cell{ RenderingPath::Deferred, 1 }, Cell{ RenderingPath::Deferred, 4 } })
+            for (const auto& lift : kTrimLifts)
             {
-                run.Name = *backend + "_" + std::string(ToToken(path)) + (samples > 1 ? "_MSAA4x" : "");
-                SCOPED_TRACE(run.Name);
-                run.Configure(path);
-                Renderer3D::GetRendererSettings().Deferred.MSAASampleCount = samples;
-                Renderer3D::ApplyRendererSettings();
-                run.Camera.Focus({ kLeft + 65, 6, kFront }, 30.0f, 0.4f, 0.12f);
-                ASSERT_NO_FATAL_FAILURE(run.Show(0.0));
-                ASSERT_NO_FATAL_FAILURE(run.Show(0.0));
-                if (samples > 1)
-                    ASSERT_EQ(Renderer3D::GetUpscaleResolution().SceneSampleCount, samples);
-
-                std::vector<std::pair<InstancedMeshComponent*, Ref<Material>>> painted;
-                std::map<std::string, u32> parts;
-                for (const u64 owner : AllOwners(run.World))
+                SCOPED_TRACE(lift.Name);
+                auto scene = Scene::Create();
+                // With guests on the front line, so the pictures show how a rider fits the carrier.
+                ASSERT_NO_FATAL_FAILURE(BuildLines(*scene, 600.0f, true, lift.Type, lift.Corridor));
+                EnableView(*scene);
+                LiftRun run{ gpu, *scene };
+                run.WithGuests = true;
+                run.Length = 600.0f;
+                constexpr f64 instant = 45.0; // riders are passing the first tower
+                for (const auto [path, samples] : { Cell{ RenderingPath::Forward, 1 }, Cell{ RenderingPath::ForwardPlus, 1 },
+                                                    Cell{ RenderingPath::Deferred, 1 }, Cell{ RenderingPath::Deferred, 4 } })
                 {
-                    auto entity = scene->TryGetEntityWithUUID(OloEngine::UUID(owner));
-                    ASSERT_TRUE(entity);
-                    if (entity->GetName() != "Lift tower" && entity->GetName() != "Lift carriers")
-                        continue;
-                    SCOPED_TRACE(entity->GetName());
-                    auto& batch = entity->GetComponent<InstancedMeshComponent>();
-                    ASSERT_TRUE(batch.OverrideMaterial);
-                    for (const auto& map : { batch.OverrideMaterial->GetAlbedoMap(), batch.OverrideMaterial->GetNormalMap(),
-                                             batch.OverrideMaterial->GetMetallicRoughnessMap() })
-                    {
-                        ASSERT_TRUE(map && map->IsLoaded());
-                        EXPECT_FALSE(PlaceholderAssetManager::IsPlaceholderAsset(map));
-                        EXPECT_GT(map->GetWidth(), 1u);
-                    }
-                    ++parts[entity->GetName()];
-                    painted.emplace_back(&batch, batch.OverrideMaterial);
-                }
-                EXPECT_GE(parts["Lift tower"], 1u);
-                EXPECT_GE(parts["Lift carriers"], 1u);
+                    run.Name = std::string(lift.Name) + "_" + *backend + "_" + std::string(ToToken(path)) + (samples > 1 ? "_MSAA4x" : "");
+                    SCOPED_TRACE(run.Name);
+                    run.Configure(path);
+                    Renderer3D::GetRendererSettings().Deferred.MSAASampleCount = samples;
+                    Renderer3D::ApplyRendererSettings();
+                    ASSERT_NO_FATAL_FAILURE(run.Show(instant));
+                    const u64 record = C::Find(*scene)->Records.Last().Id;
+                    const auto& line = run.Sample->Lines.at(record);
+                    ASSERT_GE(line.Layout.Supports.Num(), 3);
+                    const f32 tower = kLeft + static_cast<f32>(line.Layout.Supports[1].Distance);
+                    run.Camera.Focus({ tower, 6, kFront }, 26.0f, 0.4f, 0.12f);
+                    ASSERT_NO_FATAL_FAILURE(run.Show(instant));
+                    ASSERT_NO_FATAL_FAILURE(run.Show(instant));
+                    if (samples > 1)
+                        ASSERT_EQ(Renderer3D::GetUpscaleResolution().SceneSampleCount, samples);
 
-                std::vector<u8> on, again, off;
-                ASSERT_NO_FATAL_FAILURE(ReadPixels(on));
-                ASSERT_NO_FATAL_FAILURE(run.Show(0.0));
-                ASSERT_NO_FATAL_FAILURE(ReadPixels(again));
-                for (auto& [batch, material] : painted)
-                    batch->OverrideMaterial = {};
-                ASSERT_NO_FATAL_FAILURE(run.Show(0.0));
-                ASSERT_NO_FATAL_FAILURE(run.Show(0.0));
-                ASSERT_NO_FATAL_FAILURE(ReadPixels(off));
-                for (auto& [batch, material] : painted)
-                    batch->OverrideMaterial = material;
-                ASSERT_NO_FATAL_FAILURE(SavePixels(directory / ("LiftTrim_" + run.Name + ".png"), on));
-                ASSERT_NO_FATAL_FAILURE(SavePixels(directory / ("LiftTrimOff_" + run.Name + ".png"), off));
-                const u32 noise = ChangedPixels(on, again);
-                const u32 changed = ChangedPixels(on, off);
-                std::cout << "[LiftTrim] " << run.Name << (cooked ? " cooked" : " loose") << " changed=" << changed << " noise=" << noise << '\n';
-                EXPECT_GT(changed, 2000u);
-                EXPECT_GT(changed, 10u * noise);
+                    std::vector<std::pair<InstancedMeshComponent*, Ref<Material>>> painted;
+                    std::map<std::string, u32> parts;
+                    for (const u64 owner : AllOwners(*run.Sample))
+                    {
+                        auto entity = scene->TryGetEntityWithUUID(OloEngine::UUID(owner));
+                        ASSERT_TRUE(entity);
+                        if (entity->GetName() != "Lift tower" && entity->GetName() != "Lift carriers")
+                            continue;
+                        SCOPED_TRACE(entity->GetName());
+                        auto& batch = entity->GetComponent<InstancedMeshComponent>();
+                        ASSERT_TRUE(batch.MeshSource);
+                        ASSERT_TRUE(batch.OverrideMaterial);
+                        for (const auto& map : { batch.OverrideMaterial->GetAlbedoMap(), batch.OverrideMaterial->GetNormalMap(),
+                                                 batch.OverrideMaterial->GetMetallicRoughnessMap() })
+                        {
+                            ASSERT_TRUE(map && map->IsLoaded());
+                            EXPECT_FALSE(PlaceholderAssetManager::IsPlaceholderAsset(map));
+                            EXPECT_GT(map->GetWidth(), 1u);
+                        }
+                        ++parts[entity->GetName()];
+                        painted.emplace_back(&batch, batch.OverrideMaterial);
+                    }
+                    EXPECT_GE(parts["Lift tower"], 1u);
+                    EXPECT_EQ(parts["Lift carriers"], lift.CarrierParts);
+
+                    std::vector<u8> on, again, off;
+                    ASSERT_NO_FATAL_FAILURE(ReadPixels(on));
+                    ASSERT_NO_FATAL_FAILURE(run.Show(instant));
+                    ASSERT_NO_FATAL_FAILURE(ReadPixels(again));
+                    for (auto& [batch, material] : painted)
+                        batch->OverrideMaterial = {};
+                    ASSERT_NO_FATAL_FAILURE(run.Show(instant));
+                    ASSERT_NO_FATAL_FAILURE(run.Show(instant));
+                    ASSERT_NO_FATAL_FAILURE(ReadPixels(off));
+                    for (auto& [batch, material] : painted)
+                        batch->OverrideMaterial = material;
+                    ASSERT_NO_FATAL_FAILURE(SavePixels(directory / ("LiftTrim_" + run.Name + ".png"), on));
+                    ASSERT_NO_FATAL_FAILURE(SavePixels(directory / ("LiftTrimOff_" + run.Name + ".png"), off));
+                    const u32 noise = ChangedPixels(on, again);
+                    const u32 changed = ChangedPixels(on, off);
+                    std::cout << "[LiftTrim] " << run.Name << (cooked ? " cooked" : " loose") << " changed=" << changed << " noise=" << noise << '\n';
+                    EXPECT_GT(changed, 2000u);
+                    EXPECT_GT(changed, 10u * noise);
+
+                    // Close to the occupied carrier nearest the tower: a picture to look at.
+                    i32 nearest = -1;
+                    for (const auto& [id, rider] : run.Sample->Riders)
+                    {
+                        if (rider.Lift != line.Lift || rider.Grip < 0)
+                            continue;
+                        const auto away = [&](i32 grip)
+                        { return std::abs(line.Grips[grip][3].x - (tower - 8.0f)); };
+                        if (nearest < 0 || away(rider.Grip) < away(nearest))
+                            nearest = rider.Grip;
+                    }
+                    ASSERT_GE(nearest, 0);
+                    const glm::vec3 grip(line.Grips[nearest][3]);
+                    const bool surface = !line.Machine.Aerial;
+                    run.Camera.Focus({ grip.x, surface ? 0.5f * grip.y : grip.y - 1.2f, grip.z }, surface ? 9.0f : 5.0f, 0.75f, 0.10f);
+                    ASSERT_NO_FATAL_FAILURE(run.Show(instant));
+                    ASSERT_NO_FATAL_FAILURE(run.Show(instant));
+                    ASSERT_NO_FATAL_FAILURE(Capture(directory / ("LiftClose_" + run.Name + ".png")));
+                }
+                Renderer3D::GetRendererSettings().Deferred.MSAASampleCount = 1u;
+                Renderer3D::ApplyRendererSettings();
             }
-            Renderer3D::GetRendererSettings().Deferred.MSAASampleCount = 1u;
-            Renderer3D::ApplyRendererSettings();
         }
 
         // One gust crosses a lift that stands in trees while it snows (#2094):

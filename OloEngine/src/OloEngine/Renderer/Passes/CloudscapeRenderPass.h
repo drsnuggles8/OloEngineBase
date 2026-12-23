@@ -34,6 +34,9 @@ namespace OloEngine
     //   Pass C — full-resolution depth-aware upsample + composite
     //            (PostProcess_CloudscapeComposite.glsl) onto the upstream
     //            scene colour: result = scene * transmittance + inscatter.
+    //            PostProcessSettings::CloudGroundFade is applied here, after
+    //            the temporal resolve, so no history ever holds a faded cloud
+    //            (issue #2151).
     //
     // Required bindings (the samplers carry explicit layout(binding=N)
     // qualifiers in the shaders, so no SetInt plumbing is needed):

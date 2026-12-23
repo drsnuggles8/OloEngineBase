@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!--
+  The process's narrow strings are UTF-8 (Windows 10 1903 and later), so a game installed in,
+  or a player named, "Müller" or "Łukasz" works: std::filesystem::path::string(), the environment
+  and every library that opens a narrow path agree on one encoding (#2163). An older Windows
+  ignores this and keeps its code page.
+-->
+<assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>
+    </windowsSettings>
+  </application>
+</assembly>

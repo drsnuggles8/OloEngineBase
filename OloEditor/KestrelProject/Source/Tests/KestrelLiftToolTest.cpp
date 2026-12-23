@@ -22,9 +22,11 @@
 #include "Kestrel/Research/KestrelResearch.h"
 #include "OloEngine/Terrain/TerrainProfile.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "OloEngine/Asset/Interchange/MeshImporterRegistry.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
+#include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/UI/UILayoutSystem.h"
@@ -372,6 +374,135 @@ namespace Kestrel::Tests
             EXPECT_NEAR(root.y, *snow, 1e-4);
         }
         EXPECT_NEAR(frame.Riders.at(12).Transform[3].y - frame.Riders.at(11).Transform[3].y, 0.56 * 0.2, 0.002);
+    }
+
+    // #2150: the drum and the T keep their shape however far the rope is above the snow.
+    TEST_F(KestrelLiftTool, OnlyTheCableOfATBarStretches)
+    {
+        auto& scene = *m_Scene;
+        auto& site = StartSite(scene, true, 5'000'000, 256, [](f32 x, f32 z)
+                               { return 20.0f + 0.2f * x + 0.1f * z; });
+        const auto bar = Build(scene, Line(scene, "kestrel.lift.t_bar", { { 40, 20 }, { 40, 220 } }));
+        ASSERT_NE(bar.Record, 0u);
+        Apply(scene, C::kTest, C::ObjectCommand{ bar.Record });
+        AdvanceTo(scene, site.TestDurationSeconds);
+        Apply(scene, C::kOpen, C::ObjectCommand{ bar.Record });
+        LiftVisuals::World frame;
+        LiftVisuals::Present(scene, frame, site.TestDurationSeconds, false);
+        const auto& line = frame.Lines.at(bar.Record);
+        const auto instances = [&](u64 owner) -> const auto&
+        { return scene.TryGetEntityWithUUID(UUID(owner))->GetComponent<InstancedMeshComponent>().Instances; };
+        ASSERT_NE(line.Drawn[0], 0u);
+        ASSERT_NE(line.Drawn[1], 0u);
+        const auto& drums = instances(line.Moving);
+        const auto& cables = instances(line.Drawn[0]);
+        const auto& bars = instances(line.Drawn[1]);
+        ASSERT_EQ(cables.Num(), drums.Num());
+        ASSERT_EQ(bars.Num(), drums.Num());
+        const auto at = [](const InstanceData& part, f32 y)
+        { return glm::vec3(part.Transform * glm::vec4(0, y, 0, 1)); };
+        i32 paidOut = 0;
+        i32 woundIn = 0;
+        for (i32 i = 0; i < line.Grips.Num(); ++i)
+        {
+            const i32 slot = line.FirstCarrier + i;
+            for (const auto* rigid : { &drums[slot], &bars[slot] })
+            {
+                for (i32 axis = 0; axis < 3; ++axis)
+                    EXPECT_NEAR(glm::length(glm::vec3(rigid->Transform[axis])), 1.0f, 1e-4f);
+            }
+            EXPECT_LT(glm::distance(at(cables[slot], -LiftVisuals::kDrumEnd), at(drums[slot], -LiftVisuals::kDrumEnd)), 1e-3f);
+            EXPECT_LT(glm::distance(at(cables[slot], -LiftVisuals::kShankTop), at(bars[slot], -LiftVisuals::kShankTop)), 1e-3f);
+            const auto end = at(bars[slot], -LiftVisuals::kBarDrop);
+            if (line.Arcs[i] > line.Rope.Outgoing())
+            {
+                EXPECT_LT(glm::distance(end, at(drums[slot], -LiftVisuals::kBarDrop)), 1e-3f);
+                ++woundIn;
+                continue;
+            }
+            const auto snow = C::GroundHeight(scene, { end.x, end.z });
+            ASSERT_TRUE(snow);
+            EXPECT_NEAR(end.y - *snow, 0.83f, 0.02f);
+            ++paidOut;
+        }
+        EXPECT_GT(paidOut, 0);
+        EXPECT_GT(woundIn, 0);
+    }
+
+    // #2150: on a steep side slope the snow under one rope is higher than under the middle of the line, which
+    // is where the clearance is checked. The bar came out below it on whichever side that was.
+    TEST_F(KestrelLiftTool, ATBarStaysOutOfTheSnowOnASideSlope)
+    {
+        auto& scene = *m_Scene;
+        auto& site = StartSite(scene, true, 5'000'000, 256, [](f32 x, f32 z)
+                               { return 5.0f + 0.9f * std::abs(x - 128.0f) + 0.1f * z; });
+        // The rope going up is on +X: over the higher snow on the east side, over the lower on the west.
+        for (const f32 x : { 178.0f, 78.0f })
+        {
+            const auto bar = Build(scene, Line(scene, "kestrel.lift.t_bar", { { x, 20 }, { x, 84 } }));
+            ASSERT_NE(bar.Record, 0u);
+            Apply(scene, C::kTest, C::ObjectCommand{ bar.Record });
+        }
+        AdvanceTo(scene, site.TestDurationSeconds);
+        LiftVisuals::World frame;
+        LiftVisuals::Present(scene, frame, site.TestDurationSeconds, false);
+        ASSERT_EQ(frame.Lines.size(), 2u);
+        i32 raised = 0;
+        i32 raisedOnReturn = 0;
+        for (const auto& [record, line] : frame.Lines)
+        {
+            const auto instances = [&](u64 owner) -> const auto&
+            { return scene.TryGetEntityWithUUID(UUID(owner))->GetComponent<InstancedMeshComponent>().Instances; };
+            for (i32 i = 0; i < line.Grips.Num(); ++i)
+            {
+                const i32 slot = line.FirstCarrier + i;
+                const auto& part = instances(line.Drawn[1])[slot].Transform;
+                const glm::vec3 end(part * glm::vec4(0, -LiftVisuals::kBarDrop, 0, 1));
+                const auto snow = C::GroundHeight(scene, { end.x, end.z });
+                ASSERT_TRUE(snow);
+                const bool uphill = line.Arcs[i] <= line.Rope.Outgoing();
+                SCOPED_TRACE(std::format("lift {}, {} at x {:.2f}, z {:.2f}", record, uphill ? "up" : "back", end.x, end.z));
+                EXPECT_GT(end.y - *snow, 0.80f);
+                if (uphill)
+                    EXPECT_NEAR(end.y - *snow, 0.83f, 0.03f);
+                for (i32 axis = 0; axis < 3; ++axis)
+                    EXPECT_NEAR(glm::length(glm::vec3(part[axis])), 1.0f, 1e-4f);
+                // The cable has no length left, but never turns inside out.
+                const auto& cable = instances(line.Drawn[0])[slot].Transform;
+                EXPECT_GT(cable[1].y, 0.0f);
+                if (line.Grips[i][3].y - end.y < LiftVisuals::kBarDrop - 0.05f)
+                    ++(uphill ? raised : raisedOnReturn);
+            }
+        }
+        EXPECT_GT(raised, 0);
+        EXPECT_GT(raisedOnReturn, 0);
+    }
+
+    // The game cuts the model at two heights and stretches what lies between. A cable that reached
+    // past a cut stood out of the drum by a metre and a half.
+    TEST(KestrelLiftModels, TheTBarModelComesApartAtTheCable)
+    {
+        const auto result = MeshImporterRegistry::Get().Import(ProjectDirectory() / "Assets/Models/Lifts/TBar/TBarCarrier.gltf");
+        ASSERT_TRUE(result.Succeeded()) << result.Error;
+        const auto& vertices = result.Source->GetVertices();
+        const auto& indices = result.Source->GetIndices();
+        constexpr f32 slack = 1e-4f;
+        std::array<u32, 3> triangles{};
+        for (i32 i = 0; i + 2 < indices.Num(); i += 3)
+        {
+            const auto [low, high] = std::minmax({ vertices[indices[i]].Position.y, vertices[indices[i + 1]].Position.y, vertices[indices[i + 2]].Position.y });
+            if (low >= -LiftVisuals::kDrumEnd - slack)
+                ++triangles[0];
+            else if (high <= -LiftVisuals::kDrumEnd + slack && low >= -LiftVisuals::kShankTop - slack)
+                ++triangles[1];
+            else if (high <= -LiftVisuals::kShankTop + slack)
+                ++triangles[2];
+            else
+                ADD_FAILURE() << "a triangle from " << low << " to " << high << " m crosses a cut";
+        }
+        EXPECT_GT(triangles[0], 100u);
+        EXPECT_EQ(triangles[1], 12u) << "six sides of cable";
+        EXPECT_GT(triangles[2], 100u);
     }
 
     TEST_F(KestrelLiftTool, SlopedSupportsAndMotionHistoryFollowTheRebasedOriginOnce)
