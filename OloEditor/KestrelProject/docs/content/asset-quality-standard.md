@@ -138,8 +138,9 @@ LOD 0 triangles, memory of a part's own maps and LOD levels per kind, in
 | Prop | 15,000 | 13,336 | 8 MiB | 12 MiB | 3 (has 6) | new; a rack full of skis is the ceiling, most props stay under 2,000 |
 | Character | 9,000 | — | 4 MiB | — | 3 | none (#1748) |
 
-**The library's maps are counted once, for all parts together:** at most 240 MiB for everything in `Materials/Library`, 4 % of a
-6 GB card. It holds 169 MiB: the twelve scan-based sets with 144 and the older sets with 25. That is what the packed game holds; runs from
+**The library's maps are counted once, for all parts together:** at most 270 MiB for everything in `Materials/Library`, 4.4 % of a
+6 GB card. It holds 195 MiB: the twelve scan-based sets with 144, the vehicles' sheet and paints with 26 and the older sets with 25. The five sets
+of the slopes' furniture bring it to 255, which is why the limit went from 240 to 270 on 2026-12-23. That is what the packed game holds; runs from
 loose files load more ([why](../../../../docs/guides/kestrel-art-pipeline.md#budgets)). A new asset that needs a new set has to say why the existing ones will not do. The two
 newest: TrimVillage holds what only some buildings carry (red shutters, copper, awning, painted window surrounds, signs, the church
 clock), and BoardWall is a boarded wall whose weathering follows its height, which a strip that repeats every 2 m cannot do.

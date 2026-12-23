@@ -17,9 +17,10 @@ ArtPipeline:
   Library:
     Root: Materials/Library/
     # A sheet takes 12 MiB: 2048-pixel colour and relief, 1024-pixel ORM. Every map in the folder counts, used or not: 169 MiB with the
-    # buildings' sheets, about 229 with the five of the slopes' branch (#2147). 240 is 4 % of a 6 GB card.
+    # buildings' sheets, 195 with the vehicles' (TrimVehicle 12, ten paints and their shared relief and ORM 14), 255 with the five of the
+    # slopes' branch (#2147). Raised from 240 on 2026-12-23 for that reason. 270 is 4.4 % of a 6 GB card.
     MaxTextureSize: 2048
-    MaxTextureMiB: 240
+    MaxTextureMiB: 270
   Kinds:
     - Kind: LiftTower
       MaxTriangles: 12000

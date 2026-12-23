@@ -136,7 +136,7 @@ with 20,000 skiers on screen ([north-star.md](../process/north-star.md)):
 | Wheel | 4,500 | 1024 | 8 MiB | 2 | 0.2–0.8 m | BaseAnchor |
 | Character | 9,000 | 512 | 4 MiB | 3 | 1.5–2.1 m | BaseCentre |
 
-Library maps have limits of their own: no map larger than 2048, 240 MiB for the whole folder (169 MiB on 2026-12-23). In
+Library maps have limits of their own: no map larger than 2048, 270 MiB for the whole folder (195 MiB on 2026-12-23). In
 the packed game a second building with the same materials costs no texture memory, because its maps are found by
 their asset handle, and each handle is loaded once; so every library map must be in `AssetRegistry.oar`. A run from
 loose files (the editor, the test binary) loads a map again for every model that names it, and uncompressed: read in the
