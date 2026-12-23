@@ -24,9 +24,12 @@
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
+#include "OloEngine/Asset/AssetManager.h"
 #include "OloEngine/Core/Environment.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
+#include "OloEngine/Renderer/MeshSource.h"
+#include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 
 #include <gtest/gtest.h>
@@ -139,6 +142,18 @@ namespace Kestrel::Tests
                   << static_cast<u32>(SkiSchool::StatusAt(*scene, standing, Clock::Now(*scene))) << '\n';
         ASSERT_GT(standing.Today.Learning, 8u) << "the view must show more than one group";
         const glm::vec3 centre = standing.Center;
+        // Construction draws its buildings only for a running application: the same model, placed
+        // as it places it.
+        {
+            const auto* definition = GameModuleHost::GetActiveContent()->Database->Find(SkiSchool::kBuilding);
+            const auto model = AssetManager::GetAsset<MeshSource>(AssetHandle(std::stoull(std::string(definition->GetString("Mesh").value()))));
+            ASSERT_TRUE(model);
+            auto building = scene->CreateEntity("Ski school in the picture");
+            building.AddComponent<MeshComponent>(model);
+            auto& at = building.GetComponent<TransformComponent>();
+            at.Translation = scene->AbsoluteToRebased(centre) - glm::vec3(0.0f, standing.Size.y * 0.5f, 0.0f);
+            at.Scale = standing.Size / glm::vec3(definition->GetVec3("Size").value());
+        }
 
         ScriptClass checks("Kestrel.UI", "ThemeChecks");
         MonoMethod* prepareStage = checks.GetMethod("PrepareVisualStage", 3);

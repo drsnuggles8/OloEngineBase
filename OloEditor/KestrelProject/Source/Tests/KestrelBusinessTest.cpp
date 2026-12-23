@@ -616,9 +616,11 @@ namespace Kestrel::Tests
         EXPECT_EQ(Text("Route Return Label"), "Lesson 3   /   Set 4");
         EXPECT_EQ(Text("Route Edit Label"), "2 instructors   /   Hire one");
         Click("Route Return");
+        Steps(2); // the clock stands still: the new value comes through the views alone, a frame each
         EXPECT_EQ(SkiSchool::Find(*m_Scene)->LessonPrice, 400);
         EXPECT_EQ(Text("Route Return Label"), "Lesson 4   /   Set 5");
         Click("Route Edit");
+        Steps(2);
         EXPECT_EQ(school().Instructors, 3u);
         EXPECT_EQ(Text("Route Edit Label"), "3 instructors   /   Hire one");
 
