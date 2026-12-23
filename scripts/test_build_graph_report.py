@@ -37,6 +37,19 @@ class NinjaDepsTest(unittest.TestCase):
             self.read(b"# ninjadeps\n" + struct.pack("<i", 9))
 
 
+class NinjaEdgesTest(unittest.TestCase):
+    def test_inputs_stop_at_the_libraries_and_escapes_are_undone(self):
+        graph = ("rule X\n  command = y\n"
+                 "build tests\\T.exe | T.lib$:Debug: LINK__T a\\one.cpp.obj a\\two$ b.cpp.obj | E.lib || order\n"
+                 "build a\\one.cpp.obj: CXX C$:\\repo\\one.cpp || order\n")
+        with tempfile.TemporaryDirectory(prefix="olo-build-graph-") as directory:
+            (Path(directory) / "CMakeFiles").mkdir()
+            (Path(directory) / "CMakeFiles/impl-Debug.ninja").write_text(graph, encoding="utf-8")
+            edges = report.read_ninja_edges(Path(directory), "Debug")
+        self.assertEqual(edges["tests/T.exe"], ["a/one.cpp.obj", "a/two b.cpp.obj"])
+        self.assertEqual(edges["a/one.cpp.obj"], ["C:/repo/one.cpp"])
+
+
 class GraphTest(unittest.TestCase):
     def test_largest_cycle_comes_first(self):
         edges = {"a": ["b"], "b": ["c"], "c": ["a", "d"], "d": ["e"], "e": ["d"], "f": ["a"]}
@@ -48,7 +61,7 @@ class GraphTest(unittest.TestCase):
 class RebuildsTest(unittest.TestCase):
     # hub.h includes leaf.h; both files include hub.h, and direct.cpp includes leaf.h itself.
     INCLUDES = {"leaf.h": [], "hub.h": ["leaf.h"], "through.cpp": ["hub.h"], "direct.cpp": ["hub.h", "leaf.h"]}
-    WEIGHTS = {"through.cpp": 10.0, "direct.cpp": 1.0}
+    WEIGHTS = {"through.cpp": [10.0], "direct.cpp": [1.0]}
 
     def rebuilds(self, *commits):
         return report.Rebuilds(self.WEIGHTS, [set(commit) for commit in commits], {"leaf.h", "hub.h"})
@@ -67,6 +80,11 @@ class RebuildsTest(unittest.TestCase):
 
     def test_a_cut_does_not_save_a_file_the_commit_changed(self):
         self.assertEqual(self.saved(self.rebuilds(["leaf.h", "through.cpp"])), (0, 0.0))
+
+    def test_a_source_of_two_targets_is_two_objects(self):
+        rebuilds = report.Rebuilds({"through.cpp": [10.0, 4.0]}, [{"leaf.h"}, {"through.cpp"}], {"leaf.h", "hub.h"})
+        self.assertEqual(rebuilds.count(rebuilds.bits(self.INCLUDES)), (4, 28.0))
+        self.assertEqual(self.saved(rebuilds), (2, 14.0))
 
     def test_headers_that_include_each_other(self):
         includes = {"a.h": ["b.h"], "b.h": ["a.h"], "x.cpp": ["a.h"], "y.cpp": ["b.h"]}

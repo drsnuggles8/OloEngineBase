@@ -283,20 +283,28 @@ if(OLO_ENABLE_COMPILER_CACHE)
         # cache any compile with a -clang: option it does not know: 27,359 of 27,647 calls on
         # one machine, with nothing in the build log to show it. clang-cl's own spelling of the
         # same standard is cacheable and reaches the frontend as the same -std=c++23. Tested,
-        # not assumed: an older clang-cl ignores the flag with a warning.
+        # not assumed: an older clang-cl ignores the flag with a warning. The compiler is asked
+        # directly, because check_cxx_source_compiles adds CMAKE_CXX_STANDARD and CMAKE_CXX_FLAGS
+        # (CMP0067), and with a C++23 flag from there an ignored one passes.
         if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
-            include(CheckCXXSourceCompiles)
-            set(CMAKE_REQUIRED_FLAGS "-std:c++23preview")
-            check_cxx_source_compiles("
-                #if __cplusplus < 202302L
-                #error the flag did not select C++23
-                #endif
-                int main() { return 0; }" OLO_CLANG_CL_HAS_STD_CXX23PREVIEW)
-            unset(CMAKE_REQUIRED_FLAGS)
-            if(OLO_CLANG_CL_HAS_STD_CXX23PREVIEW)
+            set(_olo_probe_dir "${CMAKE_BINARY_DIR}/CMakeFiles/olo-cxx23-flag-probe")
+            file(WRITE "${_olo_probe_dir}/probe.cpp"
+                "#if __cplusplus < 202302L\n#error the flag did not select C++23\n#endif\n")
+            execute_process(
+                COMMAND "${CMAKE_COMMAND}" -E env --unset=CL --unset=_CL_
+                        "${CMAKE_CXX_COMPILER}" -std:c++23preview -Zs probe.cpp
+                WORKING_DIRECTORY "${_olo_probe_dir}"
+                RESULT_VARIABLE _olo_probe_result
+                OUTPUT_QUIET ERROR_QUIET)
+            if(_olo_probe_result EQUAL 0)
                 set(CMAKE_CXX23_STANDARD_COMPILE_OPTION "-std:c++23preview")
                 set(CMAKE_CXX23_EXTENSION_COMPILE_OPTION "-std:c++23preview")
+                message(STATUS "clang-cl C++23 flag: -std:c++23preview")
+            else()
+                message(STATUS "clang-cl C++23 flag: CMake's own, this compiler does not know -std:c++23preview")
             endif()
+            unset(_olo_probe_dir)
+            unset(_olo_probe_result)
         endif()
 
         # A cache that refuses every compile looks like a slow build. Ask it once, with the

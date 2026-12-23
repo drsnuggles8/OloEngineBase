@@ -75,6 +75,25 @@ def read_ninja_deps(path: Path) -> dict[str, list[str]]:
     return {paths[out]: [paths[i] for i in ids] for out, ids in deps.items()}
 
 
+def read_ninja_edges(build: Path, config: str) -> dict[str, list[str]]:
+    """Output path -> its explicit inputs, as the tree is configured now. The files on disk and
+    .ninja_deps also keep the objects of sources that were removed or moved to another target."""
+    edges: dict[str, list[str]] = {}
+    with open(build / "CMakeFiles" / f"impl-{config}.ninja", encoding="utf-8") as graph:
+        for line in graph:
+            if not line.startswith("build "):
+                continue
+            # A path escapes ':', ' ' and '$' with a '$'; the rule name comes first after the ':'.
+            left, right = [[re.sub(r"\$(.)", r"\1", token).replace("\\", "/")
+                            for token in re.findall(r"(?:\$.|[^\s$])+", side)]
+                           for side in re.split(r"(?<!\$):", line[len("build "):], maxsplit=1)]
+            inputs = right[1:]
+            inputs = inputs[:next((i for i, name in enumerate(inputs) if name in ("|", "||", "|@")), len(inputs))]
+            for output in left:
+                edges[output] = inputs
+    return edges
+
+
 # --- Graphs --------------------------------------------------------------------------------------
 
 def reachable(roots, edges) -> set:
@@ -188,8 +207,14 @@ def report_archives(arguments) -> None:
     cycle = cycles(part, edges)[0]
     print(f"\n{len(part)} objects, {mib(part):.0f} MiB. Largest cycle: {len(cycle)} objects, {mib(cycle):.0f} MiB.")
 
-    tests = build / "OloEngine/tests/CMakeFiles/OloEngine-Tests.dir" / config
-    files = sorted(str(path) for path in tests.rglob("*.obj"))
+    links = [inputs for output, inputs in read_ninja_edges(build, config).items()
+             if output.endswith("/OloEngine-Tests.exe")]
+    if len(links) != 1:
+        raise SystemExit(f"{build} has {len(links)} link steps for OloEngine-Tests.exe in {config}")
+    files = sorted(str(build / name) for name in links[0] if name.endswith(".obj"))
+    missing = [name for name in files if not os.path.exists(name)]
+    if missing:
+        raise SystemExit(f"{len(missing)} objects of OloEngine-Tests are not built, for example {missing[0]}")
     counts = []
     for start in range(0, len(files), 60):
         roots: dict[str, set[str]] = {name: set() for name in files[start:start + 60]}
@@ -258,9 +283,10 @@ def header_bits(includes, header_index) -> dict[str, int]:
 
 
 class Rebuilds:
-    """What a list of commits compiled again, given an include graph."""
+    """What a list of commits compiled again, given an include graph. `weights` has the compile
+    seconds of each object of a source: a source of two targets is two objects."""
 
-    def __init__(self, weights: dict[str, float], commits: list[set[str]], headers: set[str]):
+    def __init__(self, weights: dict[str, list[float]], commits: list[set[str]], headers: set[str]):
         self.weights = weights
         commits = [commit for commit in commits if commit & headers or commit & weights.keys()]
         touched = sorted({name for commit in commits for name in commit if name in headers})
@@ -283,8 +309,8 @@ class Rebuilds:
         for name, seconds in self.weights.items():
             pair = before.get(name, 0), after.get(name, 0)
             if pair[0] != pair[1]:
-                groups[pair][0] += 1
-                groups[pair][1] += seconds
+                groups[pair][0] += len(seconds)
+                groups[pair][1] += sum(seconds)
         objects, total = 0, 0.0
         for mask, commit in self.commits:
             for (old, new), (number, seconds) in groups.items():
@@ -294,11 +320,11 @@ class Rebuilds:
             for name in commit & self.weights.keys():
                 through_header = before.get(name, 0) & mask
                 if sources and not through_header:
-                    objects += 1
-                    total += self.weights[name]
+                    objects += len(self.weights[name])
+                    total += sum(self.weights[name])
                 elif not sources and through_header and not after.get(name, 0) & mask:
-                    objects -= 1  # still compiled: the commit changed the file itself
-                    total -= self.weights[name]
+                    objects -= len(self.weights[name])  # still compiled: the commit changed the file itself
+                    total -= sum(self.weights[name])
         return objects, total
 
 
@@ -327,12 +353,13 @@ def report_headers(arguments) -> None:
     includes = read_includes(root)
     lower = {name.lower(): name for name in includes}
     seconds = read_ninja_log(arguments.build_dir / ".ninja_log")
-    weights = {}
-    for output in read_ninja_deps(arguments.build_dir / ".ninja_deps"):
+    built = read_ninja_deps(arguments.build_dir / ".ninja_deps").keys()
+    weights = collections.defaultdict(list)
+    for output in built & read_ninja_edges(arguments.build_dir, arguments.config).keys():
         match = re.match(rf"(.*)/CMakeFiles/[^/]+\.dir/{arguments.config}/(.*)\.obj$", output)
         name = match and lower.get(os.path.normpath(f"{match.group(1)}/{match.group(2)}").replace("\\", "/").lower())
         if name:
-            weights[name] = seconds.get(output, 0.0)
+            weights[name].append(seconds.get(output, 0.0))
     if not weights:
         raise SystemExit(f"{arguments.build_dir} has no {arguments.config} objects of this repository")
 
@@ -341,7 +368,7 @@ def report_headers(arguments) -> None:
     bits = rebuilds.bits(includes)
     objects, total = rebuilds.count(bits)
     print(f"{len(rebuilds.commits)} commits since {arguments.since} compiled {objects} objects, "
-          f"{total / 3600:.0f} h of compile time ({len(weights)} objects in the tree).")
+          f"{total / 3600:.0f} h of compile time ({sum(map(len, weights.values()))} objects in the tree).")
 
     if arguments.without:
         cuts = []
@@ -359,8 +386,8 @@ def report_headers(arguments) -> None:
     rows = []
     for header, uses in rebuilds.uses.items():
         bit = 1 << rebuilds.header_index[header]
-        users = [name for name in weights if bits.get(name, 0) & bit]
-        rows.append((uses * len(users), uses, len(users), header))
+        users = sum(len(objects) for name, objects in weights.items() if bits.get(name, 0) & bit)
+        rows.append((uses * users, uses, users, header))
     print("\n| objects rebuilt | commits | objects that include it | header |\n|---:|---:|---:|---|")
     for rebuilt, uses, users, header in sorted(rows, reverse=True)[:arguments.limit]:
         print(f"| {rebuilt} | {uses} | {users} | `{header.removeprefix('OloEngine/src/OloEngine/')}` |")

@@ -76,7 +76,7 @@ function(olo_add_game_module name)
     if(NOT arg_SOURCES)
         message(FATAL_ERROR "olo_add_game_module(${name}): SOURCES is required")
     endif()
-    if(arg_TEST_SOURCES AND NOT arg_TEST_MAIN)
+    if(BUILD_TESTS AND arg_TEST_SOURCES AND NOT arg_TEST_MAIN)
         message(FATAL_ERROR
             "olo_add_game_module(${name}): TEST_SOURCES needs TEST_MAIN, the file with main() and the "
             "tests' path functions")
