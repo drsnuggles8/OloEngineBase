@@ -379,7 +379,7 @@ namespace Kestrel::Tests
                 case Queue:
                     return "standing";
                 case AtEase:
-                    return isAt(0.0f) || isAt(1.0f) ? "standing" : "";
+                    return std::abs(std::remainder(proxy.Hold, 1.0f / static_cast<f32>(LiftBoarding::kWays))) < 0.01f ? "standing" : "";
                 case SetOff:
                     return isAt(0.0f) ? "standing" : isAt(1.0f) ? "straight"
                                                                 : "";

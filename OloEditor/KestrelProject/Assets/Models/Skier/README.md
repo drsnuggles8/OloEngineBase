@@ -132,8 +132,8 @@ clip. `lingering()` gives the phase; `LiftBoarding::PassTheTime` does the same i
 | `BoardBar`, `BoardChair` | `Queue`; 0.5 is ready for the carrier | `TBar`, `Chair` |
 | `BoardBarRight`, `BoardRope` | the same, for who has the T-bar's stem on the right, and for the rope tow | `TBarRight`, `RopeTow` |
 | `SetOff` | `Queue` | `Straight`; backwards to run out and stand |
-| `SideStep` | `Queue`; one step of 0.5 m to the left (`SIDE_LENGTH`, `kSideStride` in the game), ski by ski; backwards to the right | `Queue` |
-| `AtEase` | `Queue` at 0 and 1. In between ways to stand: 0.2 on the left leg, 0.42 over both poles, 0.58 to 0.65 a hand on the hip, 0.8 on the right leg. Hold somebody at a phase of their own, never between 0.42 and 0.58 | |
+| `SideStep` | `Queue`; one step of 0.55 m to the left (`SIDE_LENGTH`, `kSideStride` in the game), ski by ski; backwards to the right | `Queue` |
+| `AtEase` | `Queue` at every sixth. Six ways to stand, a sixth of the clip each (`ways`): 0 to 0.34 of a sixth into it, 0.34 to 0.5 a small movement to hold somebody in, then back. Hold each person in one | |
 | `GetOff` | one quarter for each of `LETS_GO`: the ride (`TBar`, `TBarRight`, `RopeTow`, `Chair`) | `Straight` half a quarter later; the second halves are not for use |
 | `GlideOut` | `Straight`; slides on from a lift with loose knees and looks round | `Straight` |
 | `Lie` | one quarter for each of `LIES`: as that fall ends; lifts the head, wipes the snow off | the same, at 0.98 of the quarter |

@@ -297,14 +297,18 @@ namespace Kestrel::LiftBoarding
     inline constexpr f32 kSteadyPeak = 1.25f;
     [[nodiscard]] f32 Steadily(f32 x);
 
-    // The phase of AtEase `share` of the way from standing as everybody does (0 and 1).
+    // AtEase has this many ways to stand, one after the other, each from Queue and back to it: up to
+    // kWayIn of its part into it, from there to the middle a small movement (WAY_IN in skier_motion.py).
+    inline constexpr u32 kWays = 6;
+    inline constexpr f32 kWayIn = 0.34f;
+    // The phase of AtEase `share` of the way from Queue to where it stands at `way`.
     [[nodiscard]] f32 WayTo(f32 way, f32 share);
 
     // Metres a Shuffle cycle covers, two steps (SHUFFLE_LENGTH in skier_motion.py).
     inline constexpr f32 kStride = 1.8f;
 
     // Metres a SideStep cycle covers, one step of both skis (SIDE_LENGTH there).
-    inline constexpr f32 kSideStride = 0.5f;
+    inline constexpr f32 kSideStride = 0.55f;
 
     // How far somebody leans, in radians, whose skis lie on snow that rises `rise` metres a metre
     // ahead: with it all the way on the move, hardly when standing about (`upright` 0 to 1). The

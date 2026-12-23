@@ -71,7 +71,7 @@ namespace Kestrel::GuestMotion
         FallSpin,
         FallTumble,
         FallLoseSki,
-        // Held by phase (skier_motion.py): ways to stand, letting go of a lift, sliding on from it,
+        // Held by phase (skier_motion.py): six ways to stand, letting go of a lift, sliding on from it,
         // and lying in the snow after a fall.
         AtEase,
         GetOff,
