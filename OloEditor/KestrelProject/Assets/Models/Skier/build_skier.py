@@ -214,7 +214,7 @@ def carriers(seconds):
     return world
 
 
-PREVIEW_STEM = (.280, .300, -.205)
+PREVIEW_STEM = (.280, .250, -.205)
 
 
 def build_lift_fixture():

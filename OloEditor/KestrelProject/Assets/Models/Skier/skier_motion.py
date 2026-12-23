@@ -316,19 +316,21 @@ def chair(phase):
                  right_arm=Arm(x=-.190, y=-.215, z=.345 + .004 * late, px=-.20, py=-.74, pz=.64, elbow=.05))
 
 
-BAR_STEM = (.280, 1.090, -.160)  # the bar is 0.16 m behind the rider's feet (CarrierForward in the game), its stem between the two
-BAR_BELOW = (.280, .900, -.160)  # where the other of two has it: one hand over the other
+BAR_STEM = (.280, 1.040, -.160)  # the bar is 0.16 m behind the rider's feet (CarrierForward in the game), its stem between the two
+BAR_BELOW = (.280, .860, -.160)  # where the other of two has it: one hand over the other
 
 
 def t_bar(phase, stem=BAR_STEM):
     """Drawn up the hill: standing straight, leaning a little on the bar behind, the near hand on its stem."""
     bump = ripple(phase, (1, 1.0, .1), (2, .55, .45), (3, .35, .9))
     late = ripple(phase - .06, (1, 1.0, .1), (2, .55, .45), (3, .35, .9))
-    # The bar carries the pelvis, so the snow's bumps go through the knees.
-    return Style(height=.886 + .003 * bump, z=0, hip_pitch=-.02, pitch=.060 - .012 * late, yaw=.09, roll=-.020, hip_roll=-.02,
-                 nod=.02 - .010 * late, look=.07 * sin(tau * phase), tilt=.02,
+    # The bar carries the pelvis, so the snow's bumps go through the knees. The shoulders are turned to the stem, or the
+    # arm would have to reach straight back for it; the one with the hand further up more than the other.
+    turned = .68 if stem is BAR_STEM else .42
+    return Style(height=.886 + .003 * bump, z=0, hip_pitch=-.02, pitch=.060 - .012 * late, yaw=turned, hip_yaw=.12, roll=-.020, hip_roll=-.02,
+                 nod=.02 - .010 * late, look=.02 - turned + .07 * sin(tau * phase), tilt=.02,
                  left=Leg(x=.105, z=.085 + .010 * bump, y=0, knee=.02), right=Leg(x=-.115, z=.045 - .010 * bump),
-                 left_arm=Arm(hx=stem[0], hy=stem[1], hz=stem[2], hold=1, px=.10, **(dict(py=-.93, pz=-.36) if stem is BAR_STEM else dict(py=-.72, pz=-.69)), elbow=-.10, back=1),
+                 left_arm=Arm(hx=stem[0], hy=stem[1], hz=stem[2], hold=1, px=.10, **(dict(py=-.93, pz=-.36) if stem is BAR_STEM else dict(py=-.72, pz=-.69)), elbow=-.10, back=.7 if stem is BAR_STEM else 1),
                  right_arm=Arm(x=-.315, y=-.415 + .008 * late, z=.235, px=-.16, py=-.70, pz=-.64, elbow=.0))
 
 
