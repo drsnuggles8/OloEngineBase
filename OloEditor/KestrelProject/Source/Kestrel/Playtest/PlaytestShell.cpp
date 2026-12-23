@@ -4,6 +4,7 @@
 #include "PlaytestFeedback.h"
 #include "Kestrel/Playtest/MenuFlow.h"
 #include "Kestrel/Playtest/StyledMenu.h"
+#include "Kestrel/Presentation/PointerShapes.h"
 
 #include "OloEngine/Core/Application.h"
 #include "OloEngine/Core/Environment.h"
@@ -1166,8 +1167,13 @@ namespace Kestrel
             // Every frame, with or without a screen, so a mouse button held before a screen opened
             // never reads as a click on it. The feedback form (ImGui) keeps the mouse while open.
             const bool input = !session.Feedback->IsOpen();
-            session.Screens.Begin(window.GetFramebufferWidth(), window.GetFramebufferHeight(),
-                                  Kestrel::Menu::ThemeFor(UserSettings::Get().Interface.Theme), input, CursorPosition());
+            const auto& theme = Kestrel::Menu::ThemeFor(UserSettings::Get().Interface.Theme);
+            session.Screens.Begin(window.GetFramebufferWidth(), window.GetFramebufferHeight(), theme, input, CursorPosition());
+            // KESTREL's own pointer in the player's theme (#2205). In the game the build mode says
+            // which one fits; on a menu it selects.
+            Pointers::Follow(theme);
+            if (session.Screens.WantsInput() || session.OnShell || !input)
+                GamePointer::Show(static_cast<u32>(Pointers::Shape::Select));
             DrawScreens(session);
             if (session.Menu.ClosesAfterSave())
                 session.Screens.Toast("Saving... KESTREL closes when the save is written.", false);
@@ -1278,6 +1284,7 @@ namespace Kestrel
             if (!s_Session)
                 return;
             s_Session->ScreenCapture.reset();
+            Pointers::Clear();
             if (!s_Session->Benchmark)
                 s_Session->Shell.Finish();
             s_Session.reset();

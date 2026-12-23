@@ -85,6 +85,8 @@ namespace Kestrel.UI
             Colour("Accent", t.Accent);
             Colour("AccentHover", t.AccentHover);
             Colour("AccentSoft", t.AccentSoft);
+            Colour("StateClosed", t.StateClosed);
+            Colour("StateTest", t.StateTest);
             Colour("StateTestSoft", t.StateTestSoft);
             Colour("StateTestBorder", t.StateTestBorder);
             Colour("StateTestText", t.StateTestText);

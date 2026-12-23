@@ -194,6 +194,8 @@ namespace Kestrel::Tests
             colour("Accent", theme.Accent);
             colour("AccentHover", theme.AccentHover);
             colour("AccentSoft", theme.AccentSoft);
+            colour("StateClosed", theme.StateClosed);
+            colour("StateTest", theme.StateTest);
             colour("StateTestSoft", theme.StateTestSoft);
             colour("StateTestBorder", theme.StateTestBorder);
             colour("StateTestText", theme.StateTestText);
@@ -211,8 +213,8 @@ namespace Kestrel::Tests
             numbers("PanelPadding", { theme.PanelPadding });
             numbers("SectionGap", { theme.SectionGap });
             numbers("RowGap", { theme.RowGap });
-            // 4 names, 2 flags, 23 colours, 3 fonts, 10 numbers: a token added on one side only fails here.
-            EXPECT_EQ(tokens.size(), 42u) << theme.Key;
+            // 4 names, 2 flags, 25 colours, 3 fonts, 10 numbers: a token added on one side only fails here.
+            EXPECT_EQ(tokens.size(), 44u) << theme.Key;
         }
     }
 

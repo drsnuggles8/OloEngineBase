@@ -36,6 +36,7 @@ The latest owner-approved dispositions supersede older conflicting proposals. Th
 - [The lift tool: a line, its towers, its refusals and its crossings](gameplay/lift-tool.md) — technical contract of the native module (#1741).
 - [Guests: day visitors, routes, needs and satisfaction](gameplay/guests.md) — technical contract of the native module (#1745, #1746).
 - [User experience and interaction](experience/UX.md)
+- [Camera and mouse pointer: how they behave](experience/camera-and-pointer.md) — for the owner's trial (#2205).
 - [Advisors, automation and onboarding](experience/advisors-and-onboarding.md)
 - [Art direction, animation and audio](experience/art-direction.md)
 - [Modding, content integrity and sharing](content/modding-and-sharing.md)

@@ -77,12 +77,16 @@ olo_add_game_module(Kestrel
         Kestrel/Playtest/MenuForm.h
         Kestrel/Playtest/MenuTheme.cpp
         Kestrel/Playtest/MenuTheme.h
+        Kestrel/Presentation/CameraObstacles.cpp
+        Kestrel/Presentation/CameraObstacles.h
         Kestrel/Presentation/GuestCrowd.cpp
         Kestrel/Presentation/GuestCrowd.h
         Kestrel/Presentation/GuestFlow.cpp
         Kestrel/Presentation/GuestFlow.h
         Kestrel/Presentation/LiftVisuals.cpp
         Kestrel/Presentation/LiftVisuals.h
+        Kestrel/Presentation/PointerShapes.cpp
+        Kestrel/Presentation/PointerShapes.h
         Kestrel/Presentation/SkierAnimation.cpp
         Kestrel/Presentation/SkierAnimation.h
         Kestrel/Presentation/KestrelOverlays.cpp
@@ -150,12 +154,14 @@ olo_add_game_module(Kestrel
         Tests/KestrelModuleRegistrationTest.cpp
         Tests/SkierAnimationTest.cpp
         Tests/KestrelOverlaysTest.cpp
+        Tests/KestrelPointerTest.cpp
         Tests/KestrelProbeSceneTest.cpp
         Tests/KestrelProbeSimulationTest.cpp
         Tests/KestrelProbeCommandTest.cpp
         Tests/KestrelProbeScriptTest.cpp
         Tests/KestrelBoundaryTest.cpp
         Tests/KestrelBusinessTest.cpp
+        Tests/KestrelCameraTest.cpp
         Tests/KestrelHudLayoutTest.cpp
         Tests/KestrelContentTest.cpp
         Tests/KestrelEconomyTest.cpp
