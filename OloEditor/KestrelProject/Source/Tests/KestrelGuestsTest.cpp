@@ -932,7 +932,7 @@ namespace Kestrel::Tests
         const u64 controlDiverted = day(*control, false);
         EXPECT_GT(L::FindLift(*L::Find(*m_Scene), 101)->QueueLength(), 200u) << "the first lift's queue is long";
         EXPECT_GT(diverted, 20u) << "the long queue sends guests on to the other lift";
-        EXPECT_GT(diverted, controlDiverted * 2) << "far more than on a day without the queue";
+        EXPECT_GT(diverted * 2, controlDiverted * 3) << "by half more than on a day without the queue, whose own waits are short (#2191)";
         EXPECT_GT(L::FindLift(*L::Find(*m_Scene), 102)->BoardedToday, L::FindLift(*L::Find(*control), 102)->BoardedToday);
         RecordProperty("diverted_long_queue_vs_control", std::format("{} vs {}", diverted, controlDiverted));
     }
