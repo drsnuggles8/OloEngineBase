@@ -124,7 +124,7 @@ def valley(snow: float = 0.0) -> art.Builder:
     st.fence(b, [(-2.74, 2.55), (-2.80, 3.70)], rng, side=1, snow=snow * 0.35)
     with b.push((-0.10, 0, -3.95)):
         walls, roof = st.hut(b, rng, 2.7, 2.3, 2.70, 3.60, 0.36, [("front", 0.75, 1.20, 1.20, 0.90), ("left", 0.70, 1.20, 0.80, 0.85)], ("right", 0.62, 0.30, 0.86, 1.90),
-                             stovepipe=(-0.72, -0.35), snow=snow, limit=(-2.75, -2.55, 2.75, 1.95) if snow else None, seed=11.0)
+                             stovepipe=(-0.72, -0.35), snow=snow, limit=(-2.75, -2.55, 2.75, 1.95) if snow else None, trodden=True, seed=11.0)
         with walls["back"]:
             b.picture(0.72, 1.70, 1.25, 0.25, 0.066, 0.028, "TrimSigns:schlepplift", "TrimJoinery:stain", margin=0.03)
             kit.lamp(b, 1.35, 2.42)
@@ -144,11 +144,11 @@ def valley(snow: float = 0.0) -> art.Builder:
         st.rime(b, WHEEL, RADIUS, top=0.053, wide=0.085, seed=5.0)
         for side in (-1, 1):
             slope.snow_line(b, (side * RADIUS, UNDER - 0.004, 0.35), (side * RADIUS, UNDER - 0.004, GUIDE + 0.32), 0.095, snow * 0.16, 41.0 + side)
-        slope.snow_heap(b, 3.55, -0.9, 0.60, 1.30, 0.46, 23.0, yaw=5.0, below=1.2, rings=14, sides=36)
+        slope.snow_heap(b, 3.85, 1.75, 0.55, 1.25, 0.46, 23.0, yaw=4.0, below=1.2, rings=14, sides=36)  # thrown over the fence, out of the queue's way
         slope.snow_heap(b, -1.75, 3.9, 1.05, 0.50, 0.34, 26.0, yaw=-8.0, below=1.2, rings=11, sides=28)
-        for cx, cz, spread, count, size in ((3.4, -0.6, 1.3, 10, 0.080), (-1.5, 3.6, 1.1, 7, 0.060), (1.5, 1.9, 0.9, 5, 0.045)):
+        for cx, cz, spread, count, size in ((4.0, 1.6, 0.9, 10, 0.080), (-1.7, 3.8, 0.9, 7, 0.060)):
             slope.snow_clods(b, rng, cx, cz, spread, count, size)
-    return b
+    return st.keep_clear(b, "TBarValley")
 
 
 def top(snow: float = 0.0) -> art.Builder:
@@ -220,7 +220,10 @@ def top(snow: float = 0.0) -> art.Builder:
         for z, seed in ((front, 1.0), (back, 4.0)):
             st.snow_on_girder(b, -LEG - 0.27, LEG + 0.27, BEAM + DEPTH / 2, z, 0.23, snow * 0.55, seed)
             for sx in (-1, 1):
-                slope.snow_mound(b, sx * (LEG + 0.10), z, 0.70, 1.20, 0.34, seed + sx, below=st.DEEP * 0.5)
+                if sx > 0:  # riders pass between these two legs, side by side: only what the wind leaves right at the foot
+                    slope.snow_mound(b, LEG + 0.16, z, 0.30, 0.55, 0.12, seed + sx, below=st.DEEP * 0.5)
+                else:
+                    slope.snow_mound(b, -LEG - 0.10, z, 0.70, 1.20, 0.34, seed + sx, below=st.DEEP * 0.5)
         for sx in (-1, 1):
             slope.snow_line(b, (sx * rail, top_y - 0.012, front + 0.25), (sx * rail, top_y - 0.012, back - 0.25), 0.12, snow * 0.35, 6.0 + sx)
             slope.snow_mound(b, -2.84, -2.67 + sx * 0.62, 0.36, 0.40, 0.16, 12.0 + sx, below=0.8)
@@ -230,10 +233,10 @@ def top(snow: float = 0.0) -> art.Builder:
         st.rime(b, WHEEL, RADIUS, top=0.053, wide=0.085, seed=8.0)
         for side in (-1, 1):
             slope.snow_line(b, (side * (RADIUS - 0.40), UNDER - 0.004, front - 0.20), (side * (RADIUS - 0.40), UNDER - 0.004, -GUIDE - 0.30), 0.095, snow * 0.16, 43.0 + side)
-        slope.snow_heap(b, 3.35, 0.9, 0.50, 1.15, 0.42, 31.0, yaw=-6.0, below=1.2, rings=14, sides=36)
-        for cx, cz, spread, count, size in ((3.2, 0.7, 1.2, 9, 0.075), (0.9, -2.8, 1.0, 5, 0.045)):
+        slope.snow_heap(b, -3.55, 0.7, 0.50, 1.15, 0.42, 31.0, yaw=6.0, below=1.2, rings=14, sides=36)  # on the side where nobody leaves
+        for cx, cz, spread, count, size in ((-3.5, 0.8, 1.0, 9, 0.075), (-3.6, -1.3, 0.8, 5, 0.050)):
             slope.snow_clods(b, rng, cx, cz, spread, count, size)
-    return b
+    return st.keep_clear(b, "TBarTop")
 
 
 if __name__ == "__main__":

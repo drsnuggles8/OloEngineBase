@@ -126,6 +126,85 @@ def rime(b: Builder, y: float, radius: float, top: float = 0.060, wide: float = 
         b.sheet(crust, 22, 4, kit.SNOW, facing=(0, 1, 0))
 
 
+# Where people walk and ski, in the station's frame as (x, height of what they stand on, z): the game's own ways, LiftBoarding::PlanValley and PlanSummit
+# in Source/Kestrel/Presentation/LiftBoarding.cpp, as of 2026-12-23. "in" is the walk to the mark, "queue" where people wait, "track" the line under the
+# rope, "out" where riders leave. A change there or here has to be made in both places.
+WAYS = {
+    "TBarValley": {"in": ((1.75, 0, -1.2), (1.70, 0, 0.6), (2.35, 0, 2.1)), "queue": ((1.75, 0, -1.2), (2.10, 0, -2.4), (2.60, 0, -3.6), (3.60, 0, -6.5)), "track": ((1.5, 0, 2.3), (1.5, 0, 9.0))},
+    "TBarTop": {"track": ((1.5, 0, -9.0), (1.5, 0, -1.2)), "out": ((1.5, 0, -1.2), (1.5, 0, 0.2), (2.6, 0, 0.85), (4.7, 0, 1.1))},
+    "RopeTowDrive": {"in": ((1.32, 0, -1.4), (1.32, 0, 1.2), (1.95, 0, 2.6)), "queue": ((1.32, 0, -1.4), (1.50, 0, -3.2), (2.80, 0, -6.5)), "track": ((1.19, 0, 2.2), (1.19, 0, 9.0))},
+    "RopeTowReturn": {"track": ((1.19, 0, -9.0), (1.19, 0, -3.2)), "out": ((1.19, 0, -3.2), (1.19, 0, -2.2), (1.90, 0, -1.55), (3.90, 0, -1.3))},
+    "SingleChairValley": {"in": ((3.3, 0, 5.0), (1.9, 0, 5.2), (1.75, 0.62, 4.1), (1.85, 0.62, 2.7)), "queue": ((3.3, 0, 5.0), (3.6, 0, 2.0), (4.4, 0, -3.0), (4.4, 0, -6.5))},
+    "SingleChairTop": {"out": ((1.2, 0.62, -3.5), (1.4, 0.62, -3.2), (2.55, 0.62, -3.12), (4.7, 0, -3.12), (6.2, 0, -3.1))},
+    "DoubleChairValley": {"in": ((4.9, 0, 0.4), (4.2, 0, 0.73), (3.4, 0.46, 0.73), (2.6, 0.46, 0.80), (2.6, 1.06, 1.50), (2.75, 1.06, 2.10)), "queue": ((4.9, 0, 0.4), (5.3, 0, -1.6), (6.4, 0, -5.0), (6.4, 0, -6.5))},
+    "DoubleChairTop": {"out": ((2.1, 1.06, -2.6), (2.3, 1.06, -2.2), (3.4, 1.06, -2.08), (5.95, 0, -2.08), (7.4, 0, -2.0))},
+}
+# Metres kept free of raised snow to either side: one person walks in, two ski out side by side.
+ROOM = {"in": 0.45, "track": 1.0, "out": 1.0}
+ROOM_AT_END = 1.3  # round the last point of a way out, where the next riders arrive
+RAISED, KNEE = 0.06, 0.55  # what a ski or a boot does not notice, and above which snow lies on a rail, a sill or an eave that stands there anyway
+
+
+def queue_room(seats: int):
+    """(metres along the queue, room to either side): LiftBoarding::QueuePlace waits one or two abreast at the head and widens to four files 0.95 m apart
+    between the second and the tenth place. 0.42 m is half a person and how untidily they stand."""
+    head, tail, spread = 1.6 / seats, 0.4, 0.35 if seats > 1 else 0.0
+    along, across = [], []
+    for ahead in range(0, 41):
+        x = min(1.0, max(0.0, (ahead - 2) / 8))
+        along.append(head * ahead + (tail - head) * (8 * (x**3 - 0.5 * x**4) + max(ahead - 10, 0)))
+        ease = x * x * (3 - 2 * x)
+        across.append(spread + (1.425 - spread) * ease + 0.42)
+    return along, across
+
+
+def blocked(b: Builder, station: str) -> list[str]:
+    """What lies in the ways of `station`: snow between RAISED and KNEE over what people stand on there."""
+    import numpy as np
+    from kestrel_art import from_blender
+
+    snowy = {i for i, name in enumerate(b.materials) if "Snow" in name}
+    faces = [np.array([tuple(from_blender(v.co)) for v in f.verts]) for f in b.bm.faces if f.material_index in snowy]
+    found = []
+    for kind, way in WAYS[station].items():
+        worst, wide = None, queue_room(2 if station.startswith(("TBar", "Double")) else 1) if kind == "queue" else ([0.0], [ROOM[kind]])
+        reach = max(*wide[1], ROOM_AT_END if kind == "out" else 0.0)
+        w = np.array(way, float)
+        for ring in faces:
+            if (ring[:, 0].max() < w[:, 0].min() - reach or ring[:, 0].min() > w[:, 0].max() + reach or ring[:, 2].max() < w[:, 2].min() - reach or ring[:, 2].min() > w[:, 2].max() + reach
+                    or ring[:, 1].max() < RAISED or ring[:, 1].min() > 2.0):
+                continue
+            n = max(1, math.ceil(max(np.linalg.norm(ring - ring[k], axis=1).max() for k in range(len(ring))) / 0.05))
+            points = np.concatenate([[ring[0] + (ring[k] - ring[0]) * i / n + (ring[k + 1] - ring[0]) * j / n for i in range(n + 1) for j in range(n + 1 - i)] for k in range(1, len(ring) - 1)])
+            near, floor, gone, before = np.full(len(points), 99.0), np.zeros(len(points)), np.zeros(len(points)), 0.0
+            for a, c in zip(w, w[1:]):
+                run = (c - a)[[0, 2]]
+                s = np.clip((points[:, [0, 2]] - a[[0, 2]]) @ run / (run @ run), 0, 1)
+                d = np.linalg.norm(points[:, [0, 2]] - a[[0, 2]] - s[:, None] * run, axis=1)
+                closer = d < near
+                near[closer], floor[closer], gone[closer] = d[closer], (a[1] + (c[1] - a[1]) * s)[closer], (before + s * np.linalg.norm(run))[closer]
+                before += np.linalg.norm(run)
+            inside = near < np.interp(gone, *wide)
+            if kind == "out":
+                inside |= np.linalg.norm(points[:, [0, 2]] - w[-1][[0, 2]], axis=1) < ROOM_AT_END
+            up = np.where(inside & (points[:, 1] - floor < KNEE), points[:, 1] - floor, -1.0)
+            k = int(up.argmax())
+            if up[k] > RAISED and (worst is None or up[k] > worst[0]):
+                worst = (up[k], points[k], near[k])
+        if worst:
+            (x, y, z) = worst[1]
+            found.append(f"{station}, {kind}: snow {worst[0]:.2f} m high at x {x:.2f}, z {z:.2f}, {worst[2]:.2f} m from the line")
+    return found
+
+
+def keep_clear(b: Builder, station: str) -> Builder:
+    """Refuses a station whose snow lies where people walk or ski: a heap once lay across the way off the T-bar, and skis went through it."""
+    found = blocked(b, station)
+    if found:
+        raise ValueError("; ".join(found))
+    return b
+
+
 def snow_shovel(b: Builder, foot, head):
     """A sheet-iron shovel leaning where it was left: an ash shaft with a crosspiece, a dished blade held by a socket."""
     length = math.dist(foot, head)
@@ -287,7 +366,7 @@ def snow_blanket(b: Builder, roof: kit.Roof, depth: float, seed: float, holes=()
     kit.snow_roof(b, roof, depth, seed, holes=holes, **(fine if "nz" in known else {}))
 
 
-def hut(b: Builder, rng: random.Random, width: float, depth: float, wall: float, ridge: float, over: float, windows, door, storey: float | None = None, plinth: float = 0.30, stovepipe=None, snow: float = 0.0, limit=None, step: bool = True, guard: bool = False, seed: float = 3.0):
+def hut(b: Builder, rng: random.Random, width: float, depth: float, wall: float, ridge: float, over: float, windows, door, storey: float | None = None, plinth: float = 0.30, stovepipe=None, snow: float = 0.0, limit=None, trodden: bool = False, step: bool = True, guard: bool = False, seed: float = 3.0):
     """An attendant's boarded hut centred on the frame, ridge along Z.
 
     `windows` are (wall, x, y, width, height) and `door` (wall, x, y, width, height), each in its wall's frame.
@@ -340,6 +419,10 @@ def hut(b: Builder, rng: random.Random, width: float, depth: float, wall: float,
             half_w, half_d = width / 2 + 0.05, depth / 2 + 0.05
 
             def height(side: str, x: float) -> float:
+                if trodden and side == "right":  # the queue passes here, and round both corners
+                    return 0.04
+                if trodden and side in ("front", "back"):
+                    return 0.04 + 0.36 * kit.smooth01(((width - x) if side == "front" else x) / 1.5 - 0.15)
                 if door and side == door[0]:
                     clear = min(1.0, max(0.0, (abs(x - door[1] - door[3] / 2) - door[3] * 0.55) / 0.35))
                     return 0.05 + 0.34 * kit.smooth01(clear)

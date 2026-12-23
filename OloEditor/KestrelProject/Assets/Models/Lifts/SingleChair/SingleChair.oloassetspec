@@ -52,8 +52,8 @@ AssetSpec:
           part of the lift's 12 minutes.
     - Mesh: SingleChairValleyStationSnow.gltf
       Kind: LiftStation
-      Size: [11.26, 4.92, 9.87]
-      Footprint: [-7.45, -4.05, 3.85, 5.85]
+      Size: [10.41, 4.92, 9.6]
+      Footprint: [-7.45, -4.85, 3.0, 4.75]
       CloseUps:
         - [1.6, 3.1, 4.4, -0.6, 1.9, 0, 50]
         - [-1.5, 1.7, 5.6, -4.2, 1.7, 1.6, 44]

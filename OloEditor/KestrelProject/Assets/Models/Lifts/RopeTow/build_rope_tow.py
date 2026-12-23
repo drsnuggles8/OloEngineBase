@@ -545,10 +545,10 @@ def drive(snow: float = 0.0) -> art.Builder:
         for cx, cz, spread, count, size in ((-1.45, 0.70, 1.00, 11, 0.070), (0.35, 1.95, 0.65, 4, 0.045), (-0.95, -0.92, 0.42, 3, 0.045)):
             slope.snow_clods(b, rng, cx, cz, spread, count, size)
         for k, (x, z) in enumerate(fence):
-            slope.snow_mound(b, x, z, 0.36, 0.40, 0.12, 12.0 + 3.3 * k, below=0.8, rings=9, sides=18)
+            slope.snow_mound(b, x + 0.05, z, 0.28, 0.36, 0.070, 12.0 + 3.3 * k, below=0.8, rings=9, sides=18)
         with b.push((SHED_X, 0, SHED_Z)):
-            slope.snow_bank(b, (-1.20, -1.125, 1.20, 1.125), (-2.45, -2.45, 2.25, 1.55), lambda side, x: 0.03 if side == "front" else 0.13 if side == "right" else 0.27, 6.0, step=0.34, rows=11)
-    return b
+            slope.snow_bank(b, (-1.20, -1.125, 1.20, 1.125), (-2.45, -2.45, 2.25, 1.55), lambda side, x: 0.03 if side in ("front", "right") else 0.03 + 0.24 * kit.smooth01(x / 1.6 - 0.45) if side == "back" else 0.27, 6.0, step=0.34, rows=11)
+    return st.keep_clear(b, "RopeTowDrive")
 
 
 def ret(snow: float = 0.0) -> art.Builder:
@@ -627,19 +627,19 @@ def ret(snow: float = 0.0) -> art.Builder:
         x, y = 0.70 + 1.00 * u, 0.84 - 4 * 0.09 * u * (1 - u)
         b.sheet(lambda s, t, x=x, y=y, k=k: (x - 0.05 + 0.10 * s, y - 0.16 * t, STOP + 0.018 * math.sin(3.0 * t + 5.0 * s + k) * t), 3, 3, "TrimJoinery:red", facing=(0, 0, -1))
         b.sheet(lambda s, t, x=x, y=y, k=k: (x - 0.05 + 0.10 * s, y - 0.16 * t, STOP + 0.001 + 0.018 * math.sin(3.0 * t + 5.0 * s + k) * t), 3, 3, "TrimJoinery:red", facing=(0, 0, 1))
-    slope.round_post(b, 1.96, NOTICE, 1.86, 0.055, below=st.DEEP, material=WOOD)
-    with b.push((1.96, 1.42, NOTICE - 0.055), 180):
+    slope.round_post(b, 2.00, NOTICE, 1.86, 0.055, below=st.DEEP, material=WOOD)
+    with b.push((2.00, 1.42, NOTICE - 0.055), 180):
         b.picture(-0.375, 0.0, 0.75, 0.25, 0.026, 0.026, "TrimSigns:loslassen", st.PLANKS[1], margin=0.018)
     if snow:
         slope.snow_pad(b, base_x - 0.86, base_x + 0.86, z - 0.075, z + 0.075, 2.885, snow * 0.45, 3.0)
         slope.snow_pad(b, cx - w / 2, cx + w / 2, cz - d / 2, cz + d / 2, cy + h + 0.02, snow * 0.6, 4.0)
         slope.snow_mound(b, base_x, 0.1, 1.30, 1.95, 0.26, 5.0, below=st.DEEP * 0.35)
         slope.snow_mound(b, base_x, z, 1.05, 0.70, 0.30, 7.0, below=st.DEEP * 0.4)
-        for k, (x, zz) in enumerate(((0.68, STOP), (1.72, STOP), (1.96, NOTICE))):
-            slope.snow_mound(b, x, zz, 0.34, 0.34, 0.15, 9.0 + k, below=0.8)
+        for k, (x, zz) in enumerate(((0.68, STOP), (1.72, STOP), (2.00, NOTICE))):
+            slope.snow_mound(b, x, zz, 0.28, 0.28, 0.080, 9.0 + k, below=0.8)
             slope.snow_ball(b, x, (1.16, 1.16, 1.86)[k], zz, 0.055, snow * 0.28, k)
-        slope.snow_line(b, (1.585, 1.69, NOTICE - 0.068), (2.335, 1.69, NOTICE - 0.068), 0.040, snow * 0.22, 2.0)
-    return b
+        slope.snow_line(b, (1.625, 1.69, NOTICE - 0.068), (2.375, 1.69, NOTICE - 0.068), 0.040, snow * 0.22, 2.0)
+    return st.keep_clear(b, "RopeTowReturn")
 
 
 def handle() -> art.Builder:

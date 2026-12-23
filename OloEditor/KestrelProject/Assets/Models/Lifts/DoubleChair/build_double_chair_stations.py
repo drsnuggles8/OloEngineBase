@@ -122,7 +122,7 @@ def valley(snow: float = 0.0) -> art.Builder:
         slope.snow_heap(b, HALF + 1.55, 2.35, 0.55, 1.05, 0.44, 33.0, yaw=-5.0, below=1.4, rings=14, sides=36)
         for cx, cz, spread, count, size in ((HALF + 1.4, 2.2, 1.2, 9, 0.080), (0.5, z1 + 0.75, 1.6, 7, 0.055)):
             slope.snow_clods(b, rng, cx, cz, spread, count, size)
-    return b
+    return st.keep_clear(b, "DoubleChairValley")
 
 
 def top(snow: float = 0.0) -> art.Builder:
@@ -202,7 +202,7 @@ def top(snow: float = 0.0) -> art.Builder:
         slope.snow_heap(b, 4.6, z0 - 1.25, 1.25, 0.50, 0.42, 36.0, yaw=4.0, below=1.4, rings=14, sides=36)
         for cx, cz, spread, count, size in ((4.4, z0 - 1.1, 1.3, 9, 0.075), (0.0, z0 - 0.6, 1.5, 6, 0.050)):
             slope.snow_clods(b, rng, cx, cz, spread, count, size)
-    return b
+    return st.keep_clear(b, "DoubleChairTop")
 
 
 if __name__ == "__main__":

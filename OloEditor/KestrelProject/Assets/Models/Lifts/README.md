@@ -48,11 +48,13 @@ inside a timber hall.
 
 ## Where people stand
 
-In a station's own space, on level ground. A level or the boarding code must keep these ways clear of other things.
+In a station's own space, on level ground. A level or the boarding code must keep these ways clear of other things. The stations keep them clear of
+their own snow: `WAYS` in `Tools/ArtPipeline/kestrel_station_kit.py` holds the game's ways (`LiftBoarding::PlanValley` and `PlanSummit`), and a station
+with snow higher than 6 cm in one of them is not exported. A change of a way has to be made in both places.
 
 | station | way in, and where the guest waits | where the guest gets off, and the way out |
 |---|---|---|
-| T-bar | from behind on the +x side, past the hut's door and between wheel and leg; waits at (1.5, 2.2). Clear: x 0.9 to 2.3 at z = 0 | lets go under the notice at z = -1.2, leaves to +x under the brace at z = 0.8. Clear: x 2.0 to 3.6, z 0.2 to 1.4, up to 2.2 m |
+| T-bar | from behind on the +x side, past the hut's door and between wheel and leg; waits at (1.5, 2.2). Clear: x 0.9 to 2.3 at z = 0 | lets go under the notice at z = -1.2, leaves to +x under the brace by (2.6, 0.85) to (4.7, 1.1). Clear: 1.0 m to each side and 1.3 m round the end, up to 2.2 m |
 | Double chair | the side door, the steps, the deck; waits at (2.1, 2.3) | on the deck at the front, then down the ramp on +x |
 | Single chair | up the front steps; waits at (1.2, 2.6) | the deck behind the wheel |
 | Rope tow | between the wheel and the plank fence at x = 1.3; waits at (1.19, 2.0) | lets go at z = -3.2, leaves by (1.19, -2.2), (1.9, -1.55), (3.9, -1.3). Clear: 0.4 m to each side |

@@ -144,16 +144,16 @@ def valley(snow: float = 0.0) -> art.Builder:
         slope.snow_line(b, (-WHEEL_RADIUS + 0.20, WHEEL_HEIGHT + st.PIN_OFF + 0.080, GUIDE - 0.085), (WHEEL_RADIUS - 0.05, WHEEL_HEIGHT + st.PIN_OFF + 0.080, GUIDE - 0.085), 0.050, 0.035, 5.0)
         for k, (x0, x1, z0, z1, deep) in enumerate(((-1.80, -1.05, -2.25, -1.30, 0.13), (-1.80, -1.25, 0.90, 1.55, 0.10), (0.95, 1.80, -2.25, -1.55, 0.12), (-0.50, 0.70, -2.28, -1.75, 0.09))):
             slope.snow_pad(b, x0, x1, z0, z1, slab, deep, 10.0 + k)
-        for k, (x0, x1, z0, z1, y, deep) in enumerate(((1.80, 2.29, 1.70, 2.60, 0.622, 0.07), (0.12, 0.42, 1.68, 2.70, 0.622, 0.06), (1.90, 2.29, 3.30, 4.12, 0.622, 0.08), (0.46, 0.80, 4.20, 4.44, 0.415, 0.05), (1.55, 1.94, 4.50, 4.74, 0.205, 0.06))):
+        for k, (x0, x1, z0, z1, y, deep) in enumerate(((1.80, 2.29, 1.70, 2.60, 0.622, 0.07), (0.12, 0.42, 1.68, 2.70, 0.622, 0.06), (0.46, 0.80, 4.20, 4.44, 0.415, 0.05), (1.55, 1.94, 4.50, 4.74, 0.205, 0.06))):
             slope.snow_pad(b, x0, x1, z0, z1, y, deep, 20.0 + k)
         for k, (a, c) in enumerate((((2.24, 1.623, 1.80), (2.24, 1.623, 2.90)), ((1.75, 1.373, 1.40), (1.75, 1.373, -0.30)), ((1.75, 1.373, -0.60), (1.75, 1.373, -2.10)), ((-1.40, 1.373, -2.2), (0.10, 1.373, -2.2)))):
             slope.snow_line(b, a, c, 0.036, 0.022, 30.0 + k)
         slope.snow_bank(b, (-1.86, -2.31, 1.86, 1.61), (-2.9, -3.5, 3.0, 2.0), lambda side, x: 0.05 if side == "front" else 0.20, 7.0, step=0.26, rows=11, below=1.4)
-        slope.snow_heap(b, 3.05, 1.6, 0.62, 1.45, 0.50, 15.0, yaw=8.0, below=1.2, rings=14, sides=36)
+        slope.snow_heap(b, -0.1, -4.15, 1.45, 0.60, 0.50, 15.0, yaw=5.0, below=1.2, rings=14, sides=36)  # thrown off the slab's back: the queue waits on the other sides
         slope.snow_heap(b, -0.95, 3.3, 0.55, 1.05, 0.34, 18.0, yaw=-14.0, below=1.2, rings=11, sides=28)
-        for cx, cz, spread, count, size in ((2.85, 1.9, 1.30, 11, 0.080), (-0.8, 3.4, 1.0, 7, 0.065), (1.2, 5.3, 0.9, 5, 0.050)):
+        for cx, cz, spread, count, size in ((-0.1, -4.0, 1.30, 11, 0.080), (-0.9, 3.4, 0.9, 7, 0.065)):
             slope.snow_clods(b, rng, cx, cz, spread, count, size)
-    return b
+    return st.keep_clear(b, "SingleChairValley")
 
 
 def top(snow: float = 0.0) -> art.Builder:
@@ -221,13 +221,13 @@ def top(snow: float = 0.0) -> art.Builder:
             slope.snow_pad(b, sx * 0.98 - 0.19, sx * 0.98 + 0.19, 1.25, 2.45, 0.342, 0.09, 14.0 + sx)
         slope.snow_pad(b, -0.47, 0.47, 3.05 - 0.29, 3.05 + 0.29, 1.15 + 4 * 0.30 - 0.008, 0.11, 17.0)
         slope.snow_mound(b, 0.0, 3.05, 1.15, 0.95, 0.34, 6.0, below=1.2)
-        for k, (x0, x1, z0, z1, deep) in enumerate(((0.58, 0.95, -4.26, -3.20, 0.08), (2.10, 2.52, -2.45, -1.98, 0.07), (0.60, 0.86, -2.60, -2.00, 0.06))):
+        for k, (x0, x1, z0, z1, deep) in enumerate(((0.58, 0.95, -4.26, -3.20, 0.08), (2.05, 2.52, -2.11, -1.97, 0.05), (0.60, 0.86, -2.60, -2.00, 0.06))):
             slope.snow_pad(b, x0, x1, z0, z1, 0.622, deep, 40.0 + k)
         slope.snow_line(b, (0.62, 1.643, -4.15), (0.62, 1.643, -2.15), 0.036, 0.022, 50.0)
         slope.snow_heap(b, 3.5, -4.75, 1.35, 0.50, 0.42, 19.0, yaw=6.0, below=1.2)
         for cx, cz, spread, count, size in ((3.4, -4.6, 1.2, 13, 0.075), (-1.9, -1.0, 0.8, 7, 0.055)):
             slope.snow_clods(b, rng, cx, cz, spread, count, size)
-    return b
+    return st.keep_clear(b, "SingleChairTop")
 
 
 if __name__ == "__main__":
