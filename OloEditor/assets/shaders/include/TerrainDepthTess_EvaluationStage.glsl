@@ -50,6 +50,8 @@ layout(binding = 30) uniform sampler2D u_SnowDepthMap;
 
 #include "TerrainHeightSampling.glsl"
 #include "TerrainDisplacedHeight.glsl"
+#define OLO_TERRAIN_LEDGE_GEOMETRY
+#include "TerrainLedgeShape.glsl"
 
 // Snow Accumulation UBO (binding 16)
 layout(std140, binding = 16) uniform SnowAccumulationParams {
@@ -99,7 +101,10 @@ void main()
                      + gl_TessCoord.z * tc_Position[2].y;
     pos.y = oloTerrainDisplacedHeight(sampledHeight, snowDisplacement, meshHeight, morphFactor);
 
-    gl_Position = u_ViewProjection * instances[0].Transform * vec4(pos, 1.0);
+    vec4 worldPos = instances[0].Transform * vec4(pos, 1.0);
+    if (morphFactor >= 0.0)
+        worldPos.xyz += oloTerrainLedgeOffset(uv, worldPos.xyz + u_RenderOrigin); // rock casts the shadow of its ledges
+    gl_Position = u_ViewProjection * worldPos;
 #ifdef OLO_VSM_FAMILY
     gl_Position = vsmFamilyPosition(gl_Position);
 #endif

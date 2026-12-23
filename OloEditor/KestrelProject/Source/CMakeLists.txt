@@ -85,6 +85,8 @@ olo_add_game_module(Kestrel
         Kestrel/Presentation/SkierAnimation.h
         Kestrel/Presentation/KestrelOverlays.cpp
         Kestrel/Presentation/KestrelOverlays.h
+        Kestrel/Presentation/WinterLook.cpp
+        Kestrel/Presentation/WinterLook.h
         Kestrel/Presentation/OverlayPlacement.cpp
         Kestrel/Presentation/OverlayPlacement.h
         Kestrel/Probe/KestrelProbeComponent.h
@@ -148,6 +150,8 @@ olo_add_game_module(Kestrel
         Tests/KestrelModuleRegistrationTest.cpp
         Tests/SkierAnimationTest.cpp
         Tests/KestrelOverlaysTest.cpp
+        Tests/WinterLookTest.cpp
+        Tests/WinterLookVisualEvidenceTest.cpp
         Tests/KestrelProbeSceneTest.cpp
         Tests/KestrelProbeSimulationTest.cpp
         Tests/KestrelProbeCommandTest.cpp
@@ -190,6 +194,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelReferenceAssetsInGameTest.cpp
         Tests/KestrelMenuVisualEvidenceTest.cpp
         Tests/KestrelCloudFadeVisualEvidenceTest.cpp
+        Tests/KestrelEnvironmentInGameTest.cpp
         Tests/KestrelVisualCapture.h
 )
 

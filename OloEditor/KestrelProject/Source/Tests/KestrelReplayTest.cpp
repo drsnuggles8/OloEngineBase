@@ -1979,7 +1979,8 @@ namespace Kestrel::Tests
         for (u32 frame = 0; frame < 60; ++frame)
             EditorFrame(*played, frame);
         ASSERT_NE(Snow::Find(*played), nullptr);
-        const std::vector<std::string> expected{ "Winter meadow 0.78 0.84 0.91 1200", "Rock 0.31 0.28 0.26 800", "Snow 0.88 0.91 0.96 1600" };
+        const std::vector<std::string> expected{ "Meadow 0.52 0.80 0.38 5000", "Cliff 0.80 0.83 0.80 1250", "Scree 0.70 0.70 0.58 5555",
+                                                 "DryMeadow 0.76 0.86 0.52 3300", "Heath 0.46 0.62 0.36 2700" };
         ASSERT_EQ(layers(*played), expected);
         const auto save = SaveGameSerializer::CaptureSceneState(*played);
         ASSERT_FALSE(save.empty());
@@ -1989,7 +1990,7 @@ namespace Kestrel::Tests
         ASSERT_TRUE(continued);
         ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*continued, save));
         EXPECT_EQ(StateDigest::Compute(*continued), savedDigest) << "the simulated world, its snow included";
-        EXPECT_EQ(layers(*continued), expected) << "the ground is drawn without its snow";
+        EXPECT_EQ(layers(*continued), expected) << "the ground is drawn with other layers";
         // The weather fades back in after a load and the interface is built again, so the worlds run on first.
         SceneSession continuing(*continued);
         for (u32 frame = 60; frame < 360; ++frame)

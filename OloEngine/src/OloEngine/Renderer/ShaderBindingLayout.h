@@ -569,7 +569,8 @@ namespace OloEngine
             // from the GPU-built visible-node list at SSBO 59.
             i32 GpuDrivenMode = 0;
             i32 GpuPatchGridRes = 0; // vertices per patch edge (K) in GPU-driven mode
-            i32 Pad2 = 0;
+            // 0 = colour pass, 1 = depth prepass that also writes the view normal, 2 = depth only.
+            i32 Prepass = 0;
             glm::vec4 TessFactors;          // x = inner, y = +X edge, z = -X edge, w = +Z edge
             glm::vec4 TessFactors2;         // x = -Z edge, y = morphFactor, z = LODLevel, w = tessEnabled flag
             glm::vec4 LayerTilingScales0;   // Tiling scales for layers 0-3
@@ -806,6 +807,13 @@ namespace OloEngine
             //       overlapping actors can push a plant out of its own bound.
             glm::vec4 InteractionParams{ 0.0f };
             FoliageInteractionSlot Interactions[kFoliageInteractionSlots]{};
+
+            // Snow in the trees (issue #2165): the published map's frame, copied
+            // from the Snow block, and rgb = the crown's snow colour, a = how much
+            // of the published canopy load shows. a = 0 is the off switch.
+            glm::vec4 SnowMapU{ 0.0f };
+            glm::vec4 SnowMapV{ 0.0f };
+            glm::vec4 SnowTree{ 0.0f };
 
             static constexpr u32 GetSize()
             {
@@ -3039,9 +3047,9 @@ namespace OloEngine
     // influence array (-> 1312). The array is why this number jumped: four
     // vec4 per slot, sized from kFoliageInteractionSlots so the C++ block,
     // include/FoliageParams.glsl and the CPU field cannot disagree about how
-    // many influences one frame carries.
+    // many influences one frame carries. #2165 appended the three snow lanes.
     static_assert(sizeof(FoliageInteractionSlot) == 64, "FoliageInteractionSlot must stay four std140 vec4");
-    static_assert(sizeof(UBOStructures::FoliageUBO) == 1328, "FoliageUBO unexpected size — update GLSL layout");
+    static_assert(sizeof(UBOStructures::FoliageUBO) == 1376, "FoliageUBO unexpected size — update GLSL layout");
     static_assert(sizeof(UBOStructures::DecalUBO) % 16 == 0, "DecalUBO size must be 16-byte aligned for std140");
     static_assert(sizeof(UBOStructures::DecalUBO) == 160, "DecalUBO unexpected size — update GLSL layout");
     static_assert(sizeof(UBOStructures::LightProbeVolumeUBO) % 16 == 0, "LightProbeVolumeUBO size must be 16-byte aligned for std140");
@@ -4789,6 +4797,10 @@ namespace OloEngine
                            name == "u_Reservoir2";
                 case TEX_HEIGHT:
                     return name.contains("Height") || name.contains("height") ||
+                           // The published snow map (issue #2165) on terrain and
+                           // foliage, which no material is bound under. Its run and
+                           // relief maps take the next two slots.
+                           name == "u_SnowStateMap" ||
                            name.contains("Displacement") || name.contains("displacement") ||
                            // SSGI shared moments history (#976), pass-local
                            // fullscreen reuse with no material bound.
@@ -4831,7 +4843,8 @@ namespace OloEngine
                            name == "u_RawCandidate" ||
                            name == "u_Surface";
                 case TEX_AMBIENT:
-                    return name.contains("AO") || name.contains("Ambient") ||
+                    return name == "u_SnowRunMap" || // see TEX_HEIGHT
+                           name.contains("AO") || name.contains("Ambient") ||
                            name.contains("ambient") || name.contains("Occlusion") ||
                            name.contains("occlusion") ||
                            // SSGI shared moments history (#976), pass-local
@@ -4853,7 +4866,8 @@ namespace OloEngine
                            name == "u_HistoryReservoir0" ||
                            name == "u_Validity";
                 case TEX_EMISSIVE:
-                    return name.contains("Emissive") || name.contains("emissive") ||
+                    return name == "u_SnowReliefMap" || // see TEX_HEIGHT
+                           name.contains("Emissive") || name.contains("emissive") ||
                            name.contains("Emission") || name.contains("emission") ||
                            // Compute dispatch pass-local reuse (issue #627).
                            name == "u_HilbertLUT" ||

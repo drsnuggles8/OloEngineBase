@@ -175,3 +175,32 @@ ArtPipeline:
       Height: [0.05, 0.5]
       MaxBelowGround: 0.05
       Pivot: BaseAnchor
+    # A foliage layer scales the mesh by the tree's height, so trees are written at unit height (#2166).
+    - Kind: Tree
+      MaxTriangles: 13000
+      MaxTextureSize: 2048
+      MaxTextureMiB: 12
+      # The middle level is a mesh of its own (<Tree>Mid): edge collapse cannot thin alpha cards.
+      MinLodLevels: 1
+      Height: [0.95, 1.05]
+      MaxBelowGround: 0.05
+      Pivot: BaseAnchor
+    # Tufts and cushions a foliage layer scatters around the camera, tens of thousands at a time (#2166).
+    - Kind: GroundCover
+      MaxTriangles: 450
+      MaxTextureSize: 256
+      MaxTextureMiB: 1
+      # The far tuft is a mesh of its own (GrassFar).
+      MinLodLevels: 1
+      Height: [0.95, 1.05]
+      MaxBelowGround: 0.05
+      Pivot: BaseAnchor
+    # Rock faces stand in a slope and reach below it; all crags share one pair of 4096 sheets.
+    - Kind: Rock
+      MaxTriangles: 15000
+      MaxTextureSize: 4096
+      MaxTextureMiB: 48
+      MinLodLevels: 3
+      Height: [0.8, 16]
+      MaxBelowGround: 2.6
+      Pivot: BaseAnchor

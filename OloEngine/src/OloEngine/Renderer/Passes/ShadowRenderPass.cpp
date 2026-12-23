@@ -1787,6 +1787,7 @@ namespace OloEngine
 
                     const bool sameState =
                         stateOwner != nullptr && stateOwner->heightmapTextureID == caster.heightmapTextureID &&
+                        stateOwner->splatmapTextureID == caster.splatmapTextureID && stateOwner->splatmap1TextureID == caster.splatmap1TextureID &&
                         std::memcmp(&stateOwner->transform, &caster.transform, sizeof(caster.transform)) == 0 &&
                         std::memcmp(&stateOwner->terrainUBO, &caster.terrainUBO, sizeof(caster.terrainUBO)) == 0;
                     if (!sameState)
@@ -1801,6 +1802,17 @@ namespace OloEngine
                             // (issue #691).
                             HeapBinding::BindTextureOrOffset(ShaderBindingLayout::TEX_TERRAIN_HEIGHTMAP,
                                                              caster.heightmapTextureID,
+                                                             RHI::HeapSlotLifetime::Persistent);
+                        }
+
+                        if (caster.splatmapTextureID.IsValid())
+                        {
+                            HeapBinding::BindTextureOrOffset(ShaderBindingLayout::TEX_TERRAIN_SPLATMAP, caster.splatmapTextureID,
+                                                             RHI::HeapSlotLifetime::Persistent);
+                        }
+                        if (caster.splatmap1TextureID.IsValid())
+                        {
+                            HeapBinding::BindTextureOrOffset(ShaderBindingLayout::TEX_TERRAIN_SPLATMAP_1, caster.splatmap1TextureID,
                                                              RHI::HeapSlotLifetime::Persistent);
                         }
 
@@ -2988,9 +3000,10 @@ namespace OloEngine
     void ShadowRenderPass::AddTerrainCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 patchVertexCount,
                                             const glm::mat4& transform, RHI::ResourceHandle heightmapTextureID,
                                             const ShaderBindingLayout::TerrainUBO& terrainUBO,
-                                            const ShadowCasterFootprint& footprint)
+                                            const ShadowCasterFootprint& footprint,
+                                            RHI::ResourceHandle splatmapTextureID, RHI::ResourceHandle splatmap1TextureID)
     {
-        m_TerrainCasters.Add({ vaoID, indexCount, patchVertexCount, transform, heightmapTextureID, terrainUBO, footprint.Bounds, footprint.Revision, footprint.Key });
+        m_TerrainCasters.Add({ vaoID, indexCount, patchVertexCount, transform, heightmapTextureID, terrainUBO, footprint.Bounds, footprint.Revision, footprint.Key, splatmapTextureID, splatmap1TextureID });
     }
 
     void ShadowRenderPass::AddVoxelCaster(RHI::ResourceHandle vaoID, u32 indexCount, const glm::mat4& transform,

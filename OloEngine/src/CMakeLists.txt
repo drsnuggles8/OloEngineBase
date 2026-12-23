@@ -1547,6 +1547,10 @@ set(SOURCES
 		"OloEngine/Snow/Snowpack.cpp"
 		"OloEngine/Snow/SnowGrid.h"
 		"OloEngine/Snow/SnowGrid.cpp"
+		"OloEngine/Snow/SnowRelief.h"
+		"OloEngine/Snow/SnowRelief.cpp"
+		"OloEngine/Snow/SnowSurfaceMap.h"
+		"OloEngine/Snow/SnowSurfaceMap.cpp"
 		"OloEngine/Snow/SnowEjectaSystem.h"
 		"OloEngine/Snow/SnowEjectaSystem.cpp"
 

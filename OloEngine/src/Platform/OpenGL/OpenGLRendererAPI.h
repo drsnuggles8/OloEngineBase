@@ -200,7 +200,7 @@ namespace OloEngine
         void DrawBoundIndexed(RHI::PrimitiveTopology topology, u32 indexCount,
                               RHI::IndexType indexType, u32 baseIndex) override;
         void DrawBoundIndexedInstanced(RHI::PrimitiveTopology topology, u32 indexCount,
-                                       RHI::IndexType indexType, u32 baseIndex, u32 instanceCount) override;
+                                       RHI::IndexType indexType, u32 baseIndex, u32 instanceCount, u32 firstInstance) override;
         void DrawBoundArrays(RHI::PrimitiveTopology topology, u32 firstVertex, u32 vertexCount) override;
         void SetPatchVertexCount(u32 patchVertices) override;
 

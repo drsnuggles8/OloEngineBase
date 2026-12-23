@@ -1,9 +1,41 @@
 Scene: KestrelStart
 Version: 2
 GameModule: Kestrel
-# The strategy camera flies above the cloud deck: keep the resort visible from there (#2151).
-# KestrelShell.olo carries the same value, so the menu stays on screen while this scene loads.
-PostProcessSettings: { CloudGroundFade: 1.0 }
+# Sunlit snow has to reach white and the forest's shade has to stay dark (#2166).
+PostProcessSettings:
+  TonemapOperator: 2
+  Exposure: 0.75
+  # A white mountain and a green one are six times apart: the exposure follows, within limits that keep night dark.
+  AutoExposureEnabled: true
+  AutoExposureCompensation: 2.5
+  AutoExposureMinExposure: 0.55
+  AutoExposureMaxExposure: 1.8
+  Gamma: 2.2
+  # The strategy camera flies above the cloud deck: keep the resort visible from there (#2151).
+  # KestrelShell.olo carries the same value, so the menu stays on screen while this scene loads.
+  CloudGroundFade: 1.0
+# The mountain's snow comes from the simulation (#2165, OloEditor/KestrelProject/docs/experience/winter-look.md).
+# Surface.Enabled switches on that map; the procedural height-and-slope cover stays off.
+SnowSettings:
+  Enabled: false
+  SparkleIntensity: 0.8
+  SparkleDensity: 80
+  Surface:
+    Enabled: true
+    Powder: { Albedo: [0.93, 0.94, 0.95], Roughness: 0.90, Relief: 1 }
+    Packed: { Albedo: [0.87, 0.89, 0.91], Roughness: 0.78, Relief: 1 }
+    Groomed: { Albedo: [0.90, 0.91, 0.92], Roughness: 0.70, Relief: 1 }
+    Tracked: { Albedo: [0.83, 0.85, 0.88], Roughness: 0.80, Relief: 1 }
+    Ice: { Albedo: [0.66, 0.73, 0.79], Roughness: 0.24, Relief: 1 }
+    Wet: { Albedo: [0.74, 0.76, 0.78], Roughness: 0.46, Relief: 1 }
+    SlopeStart: 0.66
+    SlopeFull: 0.50
+    HalfCoverDepth: 0.06
+    WindDirectionDegrees: 70
+    CorduroySpacing: 0.045
+    GroomerWidth: 5.5
+    TreeSnow: 1
+    TreeAlbedo: [0.90, 0.92, 0.94]
 Entities:
   - Entity: 173000000000001
     TagComponent:
@@ -48,26 +80,205 @@ Entities:
       TargetTriangleSize: 10
       VirtualTextureEnabled: true
       VTAdaptiveEnabled: true
-      VTCacheTilesWide: 16
-      VTMaxTileBakesPerFrame: 8
+      # 10 km in 8 sectors of 512 pages: 2 cm texels; closer the shader reads the layers themselves. 64 pages gave 15 cm.
+      VTVirtualPagesWide: 1024
+      VTMaxImagePagesWide: 512
+      VTCacheTilesWide: 32
+      VTMaxTileBakesPerFrame: 16
       VTCompressedCache: true
       AutoMaterial: true
-      SplatmapGenResolution: 1024
-      LayerResolution: 256
+      # 2.4 m cells: at 5 m the edges between grass, stones and rock are smooth blobs.
+      SplatmapGenResolution: 4096
+      LayerResolution: 1024
+      # Meadow, rock where it is too steep for soil, scree in the band between them and above the trees.
       LayerRules:
-        - { LayerIndex: 0, MinHeight: 0, MaxHeight: 1, MinSlopeDeg: 0, MaxSlopeDeg: 34, SlopeBlend: 9, Strength: 1 }
-        - { LayerIndex: 1, MinHeight: 0, MaxHeight: 1, MinSlopeDeg: 34, MaxSlopeDeg: 90, SlopeBlend: 9, Strength: 1 }
-        - { LayerIndex: 2, MinHeight: 0.60, MaxHeight: 1, HeightBlend: 0.1, MinSlopeDeg: 0, MaxSlopeDeg: 48, SlopeBlend: 8, Strength: 5 }
+        - { LayerIndex: 0, MinHeight: 0, MaxHeight: 1, HeightBlend: 0.08, MinSlopeDeg: 0, MaxSlopeDeg: 40, SlopeBlend: 2, Strength: 1, SlopeNoiseDeg: 20 }
+        - { LayerIndex: 2, MinHeight: 0, MaxHeight: 1, HeightBlend: 0.08, MinSlopeDeg: 39, MaxSlopeDeg: 43, SlopeBlend: 2, Strength: 0.35, SlopeNoiseDeg: 20 }
+        - { LayerIndex: 1, MinHeight: 0, MaxHeight: 1, HeightBlend: 0.08, MinSlopeDeg: 44, MaxSlopeDeg: 90, SlopeBlend: 2, Strength: 1, SlopeNoiseDeg: 20 }
+        - { LayerIndex: 2, MinHeight: 0.74, MaxHeight: 1, HeightBlend: 0.12, MinSlopeDeg: 14, MaxSlopeDeg: 43, SlopeBlend: 6, Strength: 3, SlopeNoiseDeg: 20 }
+        # Dry and dark growth in patches, by the noise alone: a mountainside is not one green.
+        - { LayerIndex: 3, MinHeight: 0, MaxHeight: 1, HeightBlend: 0.08, MinSlopeDeg: 0, MaxSlopeDeg: 20, SlopeBlend: 5, Strength: 1.6, SlopeNoiseDeg: 45 }
+        - { LayerIndex: 4, MinHeight: 0, MaxHeight: 1, HeightBlend: 0.08, MinSlopeDeg: 30, MaxSlopeDeg: 42, SlopeBlend: 4, Strength: 1.6, SlopeNoiseDeg: 45 }
       Layers:
-        - { Name: Winter meadow, BaseColor: [0.78, 0.84, 0.91], Roughness: 0.94, TilingScale: 1200 }
-        - { Name: Rock, BaseColor: [0.31, 0.28, 0.26], Roughness: 0.87, TilingScale: 800 }
-        - { Name: Snow, BaseColor: [0.88, 0.91, 0.96], Roughness: 0.71, TilingScale: 1600 }
+        - Name: Meadow
+          AlbedoPath: Assets/Terrain/Ground/Meadow_Color.jpg
+          NormalPath: Assets/Terrain/Ground/Meadow_Normal.jpg
+          ARMPath: Assets/Terrain/Ground/Meadow_ARM.png
+          BaseColor: [0.52, 0.80, 0.38]
+          TilingScale: 5000
+        - Name: Cliff
+          AlbedoPath: Assets/Terrain/Ground/Cliff_Color.jpg
+          NormalPath: Assets/Terrain/Ground/Cliff_Normal.jpg
+          ARMPath: Assets/Terrain/Ground/Cliff_ARM.png
+          BaseColor: [0.80, 0.83, 0.80]
+          TilingScale: 1250
+          LedgeHeight: 7
+        - Name: Scree
+          AlbedoPath: Assets/Terrain/Ground/Scree_Color.jpg
+          NormalPath: Assets/Terrain/Ground/Scree_Normal.jpg
+          ARMPath: Assets/Terrain/Ground/Scree_ARM.png
+          BaseColor: [0.70, 0.70, 0.58]
+          TilingScale: 5555
+        - Name: DryMeadow
+          AlbedoPath: Assets/Terrain/Ground/Meadow_Color.jpg
+          NormalPath: Assets/Terrain/Ground/Meadow_Normal.jpg
+          ARMPath: Assets/Terrain/Ground/Meadow_ARM.png
+          BaseColor: [0.76, 0.86, 0.52]
+          TilingScale: 3300
+        - Name: Heath
+          AlbedoPath: Assets/Terrain/Ground/Meadow_Color.jpg
+          NormalPath: Assets/Terrain/Ground/Meadow_Normal.jpg
+          ARMPath: Assets/Terrain/Ground/Meadow_ARM.png
+          BaseColor: [0.46, 0.62, 0.36]
+          TilingScale: 2700
     FoliageComponent:
       Enabled: true
       Layers:
-        - Name: Spruce
-          MeshPath: Assets/Models/Conifers/Spruce.obj
-          Density: 0.009
+        # Spruce carries the density of larch and stone pine too, until those have new models.
+        - Name: SpruceStand
+          MeshPath: Assets/Models/Conifers/Spruce/SpruceStand.gltf
+          NormalMapPath: Assets/Models/Conifers/Spruce/SpruceAtlasNormal.png
+          ThicknessMapPath: Assets/Models/Conifers/Spruce/SpruceAtlasThickness.png
+          AlphaCutoff: 0.5
+          Density: 0.0095
+          MaxSlopeAngle: 43
+          SlopeFeather: 6
+          UseAltitudeBand: true
+          MinAltitude: -500
+          MaxAltitude: 1080
+          AltitudeFeather: 165
+          ClumpScale: 45
+          ClumpScaleInfluence: 0.30
+          MinHeight: 20
+          MaxHeight: 27
+          GroundOffset: 0
+          MinScale: 0.95
+          MaxScale: 1.05
+          ViewDistance: 3000
+          FadeStartDistance: 2200
+          LodTransitionSpread: 12
+          LodStochasticCoverage: true
+          UseDensityLod: true
+          DensityLodStartDistance: 550
+          DensityLodEndDistance: 2600
+          DensityLodMinFraction: 0.30
+          DensityLodFadeFraction: 0.15
+          DensityLodMaxScale: 1.25
+          UseAuthoredMesh: true
+          MeshViewDistance: 120
+          MeshFadeStartDistance: 85
+          WindStrength: 0.12
+          WindStiffness: 0.85
+          BaseColor: [0.64, 0.84, 0.70]
+          Roughness: 1.0
+          TransmissionStrength: 0.12
+          TransmissionColor: [0.30, 0.40, 0.10]
+          Thickness: 0.45
+          TransmissionAmbient: 0.12
+          UseImpostor: true
+          ImpostorStartDistance: 80
+          ImpostorTransitionBand: 35
+          ImpostorFramesPerAxis: 8
+          ImpostorAtlasResolution: 2048
+          CastShadows: true
+        - Name: SpruceEdge
+          MeshPath: Assets/Models/Conifers/Spruce/SpruceEdge.gltf
+          NormalMapPath: Assets/Models/Conifers/Spruce/SpruceAtlasNormal.png
+          ThicknessMapPath: Assets/Models/Conifers/Spruce/SpruceAtlasThickness.png
+          AlphaCutoff: 0.5
+          Density: 0.0126
+          MaxSlopeAngle: 43
+          SlopeFeather: 6
+          UseAltitudeBand: true
+          MinAltitude: -500
+          MaxAltitude: 1080
+          AltitudeFeather: 165
+          ClumpScale: 45
+          ClumpScaleInfluence: 0.30
+          MinHeight: 16
+          MaxHeight: 25
+          GroundOffset: 0
+          MinScale: 0.95
+          MaxScale: 1.05
+          ViewDistance: 3000
+          FadeStartDistance: 2200
+          LodTransitionSpread: 12
+          LodStochasticCoverage: true
+          UseDensityLod: true
+          DensityLodStartDistance: 550
+          DensityLodEndDistance: 2600
+          DensityLodMinFraction: 0.30
+          DensityLodFadeFraction: 0.15
+          DensityLodMaxScale: 1.25
+          UseAuthoredMesh: true
+          MeshViewDistance: 120
+          MeshFadeStartDistance: 85
+          WindStrength: 0.12
+          WindStiffness: 0.85
+          BaseColor: [0.64, 0.84, 0.70]
+          Roughness: 1.0
+          TransmissionStrength: 0.12
+          TransmissionColor: [0.30, 0.40, 0.10]
+          Thickness: 0.45
+          TransmissionAmbient: 0.12
+          UseImpostor: true
+          ImpostorStartDistance: 80
+          ImpostorTransitionBand: 35
+          ImpostorFramesPerAxis: 8
+          ImpostorAtlasResolution: 2048
+          CastShadows: true
+        - Name: SpruceYoung
+          MeshPath: Assets/Models/Conifers/Spruce/SpruceYoung.gltf
+          NormalMapPath: Assets/Models/Conifers/Spruce/SpruceAtlasNormal.png
+          ThicknessMapPath: Assets/Models/Conifers/Spruce/SpruceAtlasThickness.png
+          AlphaCutoff: 0.5
+          Density: 0.0043
+          MaxSlopeAngle: 43
+          SlopeFeather: 6
+          UseAltitudeBand: true
+          MinAltitude: -500
+          MaxAltitude: 1080
+          AltitudeFeather: 165
+          ClumpScale: 45
+          ClumpScaleInfluence: 0.30
+          MinHeight: 3
+          MaxHeight: 9
+          GroundOffset: 0
+          MinScale: 0.95
+          MaxScale: 1.05
+          ViewDistance: 3000
+          FadeStartDistance: 2200
+          LodTransitionSpread: 12
+          LodStochasticCoverage: true
+          UseDensityLod: true
+          DensityLodStartDistance: 550
+          DensityLodEndDistance: 2600
+          DensityLodMinFraction: 0.30
+          DensityLodFadeFraction: 0.15
+          DensityLodMaxScale: 1.25
+          UseAuthoredMesh: true
+          MeshViewDistance: 120
+          MeshFadeStartDistance: 85
+          WindStrength: 0.12
+          WindStiffness: 0.85
+          BaseColor: [0.64, 0.84, 0.70]
+          Roughness: 1.0
+          TransmissionStrength: 0.12
+          TransmissionColor: [0.30, 0.40, 0.10]
+          Thickness: 0.45
+          TransmissionAmbient: 0.12
+          UseImpostor: true
+          ImpostorStartDistance: 80
+          ImpostorTransitionBand: 35
+          ImpostorFramesPerAxis: 8
+          ImpostorAtlasResolution: 2048
+          CastShadows: true
+        - Name: SpruceSnag
+          MeshPath: Assets/Models/Conifers/Spruce/SpruceSnag.gltf
+          NormalMapPath: Assets/Models/Conifers/Spruce/SpruceAtlasNormal.png
+          ThicknessMapPath: Assets/Models/Conifers/Spruce/SpruceAtlasThickness.png
+          AlphaCutoff: 0.5
+          Density: 0.0005
           MaxSlopeAngle: 43
           SlopeFeather: 6
           UseAltitudeBand: true
@@ -77,18 +288,18 @@ Entities:
           ClumpScale: 45
           ClumpScaleInfluence: 0.30
           MinHeight: 11
-          MaxHeight: 24
-          GroundOffset: -0.45
-          MinScale: 0.80
-          MaxScale: 1.22
-          ViewDistance: 1400
-          FadeStartDistance: 900
+          MaxHeight: 17
+          GroundOffset: 0
+          MinScale: 0.95
+          MaxScale: 1.05
+          ViewDistance: 3000
+          FadeStartDistance: 2200
           LodTransitionSpread: 12
           LodStochasticCoverage: true
           UseDensityLod: true
           DensityLodStartDistance: 550
-          DensityLodEndDistance: 1350
-          DensityLodMinFraction: 0.35
+          DensityLodEndDistance: 2600
+          DensityLodMinFraction: 0.30
           DensityLodFadeFraction: 0.15
           DensityLodMaxScale: 1.25
           UseAuthoredMesh: true
@@ -96,104 +307,205 @@ Entities:
           MeshFadeStartDistance: 85
           WindStrength: 0.12
           WindStiffness: 0.85
-          BaseColor: [1, 1, 1]
-          Roughness: 0.84
-          TransmissionStrength: 0.14
-          TransmissionColor: [0.18, 0.36, 0.14]
+          BaseColor: [0.64, 0.84, 0.70]
+          Roughness: 1.0
+          TransmissionStrength: 0.12
+          TransmissionColor: [0.30, 0.40, 0.10]
           Thickness: 0.45
           TransmissionAmbient: 0.12
           UseImpostor: true
           ImpostorStartDistance: 80
           ImpostorTransitionBand: 35
           ImpostorFramesPerAxis: 8
-          ImpostorAtlasResolution: 1024
+          ImpostorAtlasResolution: 2048
           CastShadows: true
-        - Name: Larch
-          MeshPath: Assets/Models/Conifers/Larch.obj
-          Density: 0.003
-          MaxSlopeAngle: 43
+        # What stands on the ground around the camera (Tools/ArtPipeline/build_ground_cover.py).
+        - Name: Grass
+          MeshPath: Assets/Models/GroundCover/Grass.obj
+          AlphaCutoff: 0.3
+          Density: 16
+          SplatmapChannel: 0
+          CoverRadius: 26
+          MaxSlopeAngle: 48
           SlopeFeather: 6
-          UseAltitudeBand: true
-          MinAltitude: -500
-          MaxAltitude: 1230
-          AltitudeFeather: 165
-          ClumpScale: 45
-          ClumpScaleInfluence: 0.25
-          MinHeight: 10
-          MaxHeight: 22
-          GroundOffset: -0.45
-          MinScale: 0.80
-          MaxScale: 1.20
-          ViewDistance: 1400
-          FadeStartDistance: 900
-          LodTransitionSpread: 12
-          LodStochasticCoverage: true
-          UseDensityLod: true
-          DensityLodStartDistance: 550
-          DensityLodEndDistance: 1350
-          DensityLodMinFraction: 0.35
-          DensityLodFadeFraction: 0.15
-          DensityLodMaxScale: 1.25
+          SlopeSinkFactor: 0
+          ClumpStrength: 0.0
+          ClumpScale: 6
+          ClumpScaleInfluence: 0.5
+          MinHeight: 0.24
+          MaxHeight: 0.44
+          MinScale: 0.8
+          MaxScale: 1.25
+          ViewDistance: 26
+          FadeStartDistance: 18
           UseAuthoredMesh: true
-          MeshViewDistance: 120
-          MeshFadeStartDistance: 85
-          WindStrength: 0.12
-          WindStiffness: 0.85
-          BaseColor: [1, 1, 1]
-          Roughness: 0.84
-          TransmissionStrength: 0.14
-          TransmissionColor: [0.28, 0.38, 0.14]
-          Thickness: 0.45
-          TransmissionAmbient: 0.12
-          UseImpostor: true
-          ImpostorStartDistance: 80
-          ImpostorTransitionBand: 35
-          ImpostorFramesPerAxis: 8
-          ImpostorAtlasResolution: 1024
-          CastShadows: true
-        - Name: Pine
-          MeshPath: Assets/Models/Conifers/Pine.obj
-          Density: 0.003
-          MaxSlopeAngle: 43
+          MeshViewDistance: 82
+          MeshFadeStartDistance: 72
+          LodStochasticCoverage: true
+          WindStrength: 0.1
+          WindStiffness: 0.3
+          BaseColor: [0.66, 0.68, 0.84]
+          Roughness: 1.0
+          TransmissionStrength: 0.2
+          TransmissionColor: [0.42, 0.55, 0.14]
+          Thickness: 0.25
+          TransmissionAmbient: 0.1
+          CastShadows: false
+        - Name: GrassFar
+          MeshPath: Assets/Models/GroundCover/GrassFar.obj
+          AlphaCutoff: 0.3
+          Density: 5
+          SplatmapChannel: 0
+          CoverRadius: 80
+          MaxSlopeAngle: 48
           SlopeFeather: 6
-          UseAltitudeBand: true
-          MinAltitude: -500
-          MaxAltitude: 1300
-          AltitudeFeather: 165
-          ClumpScale: 40
-          ClumpScaleInfluence: 0.25
-          MinHeight: 8
-          MaxHeight: 18
-          GroundOffset: -0.45
-          MinScale: 0.82
-          MaxScale: 1.22
-          ViewDistance: 1400
-          FadeStartDistance: 900
-          LodTransitionSpread: 12
-          LodStochasticCoverage: true
-          UseDensityLod: true
-          DensityLodStartDistance: 550
-          DensityLodEndDistance: 1350
-          DensityLodMinFraction: 0.35
-          DensityLodFadeFraction: 0.15
-          DensityLodMaxScale: 1.25
+          SlopeSinkFactor: 0
+          ClumpStrength: 0.0
+          ClumpScale: 6
+          ClumpScaleInfluence: 0.5
+          MinHeight: 0.26
+          MaxHeight: 0.44
+          MinScale: 0.8
+          MaxScale: 1.25
+          ViewDistance: 80
+          FadeStartDistance: 55
           UseAuthoredMesh: true
-          MeshViewDistance: 120
+          MeshViewDistance: 145
+          MeshFadeStartDistance: 135
+          LodStochasticCoverage: true
+          WindStrength: 0.1
+          WindStiffness: 0.3
+          BaseColor: [0.66, 0.68, 0.84]
+          Roughness: 1.0
+          TransmissionStrength: 0.2
+          TransmissionColor: [0.42, 0.55, 0.14]
+          Thickness: 0.25
+          TransmissionAmbient: 0.1
+          CastShadows: false
+        - Name: DryGrass
+          MeshPath: Assets/Models/GroundCover/DryGrass.obj
+          AlphaCutoff: 0.3
+          Density: 7
+          SplatmapChannel: 3
+          CoverRadius: 40
+          MaxSlopeAngle: 48
+          SlopeFeather: 6
+          SlopeSinkFactor: 0
+          ClumpStrength: 0.0
+          ClumpScale: 6
+          ClumpScaleInfluence: 0.5
+          MinHeight: 0.28
+          MaxHeight: 0.5
+          MinScale: 0.8
+          MaxScale: 1.25
+          ViewDistance: 40
+          FadeStartDistance: 24
+          UseAuthoredMesh: true
+          MeshViewDistance: 90
+          MeshFadeStartDistance: 80
+          LodStochasticCoverage: true
+          WindStrength: 0.1
+          WindStiffness: 0.3
+          BaseColor: [0.62, 0.66, 0.70]
+          Roughness: 1.0
+          TransmissionStrength: 0.2
+          TransmissionColor: [0.42, 0.55, 0.14]
+          Thickness: 0.25
+          TransmissionAmbient: 0.1
+          CastShadows: false
+        - Name: DryGrassFar
+          MeshPath: Assets/Models/GroundCover/GrassFar.obj
+          AlphaCutoff: 0.3
+          Density: 3.5
+          SplatmapChannel: 3
+          CoverRadius: 80
+          MaxSlopeAngle: 48
+          SlopeFeather: 6
+          SlopeSinkFactor: 0
+          ClumpStrength: 0.0
+          ClumpScale: 6
+          ClumpScaleInfluence: 0.5
+          MinHeight: 0.18
+          MaxHeight: 0.32
+          MinScale: 0.8
+          MaxScale: 1.25
+          ViewDistance: 80
+          FadeStartDistance: 45
+          UseAuthoredMesh: true
+          MeshViewDistance: 145
+          MeshFadeStartDistance: 135
+          LodStochasticCoverage: true
+          WindStrength: 0.1
+          WindStiffness: 0.3
+          BaseColor: [1.0, 0.84, 1.0]
+          Roughness: 1.0
+          TransmissionStrength: 0.2
+          TransmissionColor: [0.42, 0.55, 0.14]
+          Thickness: 0.25
+          TransmissionAmbient: 0.1
+          CastShadows: false
+        - Name: Heath
+          MeshPath: Assets/Models/GroundCover/Heath.obj
+          AlphaCutoff: 0.3
+          Density: 3
+          SplatmapChannel: 4
+          CoverRadius: 45
+          MaxSlopeAngle: 48
+          SlopeFeather: 6
+          SlopeSinkFactor: 0.05
+          ClumpStrength: 0.0
+          ClumpScale: 6
+          ClumpScaleInfluence: 0.5
+          MinHeight: 0.16
+          MaxHeight: 0.3
+          MinScale: 0.8
+          MaxScale: 1.25
+          ViewDistance: 45
+          FadeStartDistance: 27
+          UseAuthoredMesh: true
+          MeshViewDistance: 95
           MeshFadeStartDistance: 85
-          WindStrength: 0.12
-          WindStiffness: 0.85
-          BaseColor: [1, 1, 1]
-          Roughness: 0.84
-          TransmissionStrength: 0.14
-          TransmissionColor: [0.16, 0.36, 0.22]
-          Thickness: 0.45
-          TransmissionAmbient: 0.12
-          UseImpostor: true
-          ImpostorStartDistance: 80
-          ImpostorTransitionBand: 35
-          ImpostorFramesPerAxis: 8
-          ImpostorAtlasResolution: 1024
-          CastShadows: true
+          LodStochasticCoverage: true
+          WindStrength: 0.1
+          WindStiffness: 0.3
+          BaseColor: [0.95, 0.85, 1.0]
+          Roughness: 1.0
+          TransmissionStrength: 0.2
+          TransmissionColor: [0.42, 0.55, 0.14]
+          Thickness: 0.25
+          TransmissionAmbient: 0.1
+          CastShadows: false
+        - Name: Flowers
+          MeshPath: Assets/Models/GroundCover/Flowers.obj
+          AlphaCutoff: 0.3
+          Density: 0.9
+          SplatmapChannel: 0
+          CoverRadius: 30
+          MaxSlopeAngle: 48
+          SlopeFeather: 6
+          SlopeSinkFactor: 0
+          ClumpStrength: 0.9
+          ClumpScale: 9
+          ClumpScaleInfluence: 0.5
+          MinHeight: 0.2
+          MaxHeight: 0.34
+          MinScale: 0.8
+          MaxScale: 1.25
+          ViewDistance: 30
+          FadeStartDistance: 18
+          UseAuthoredMesh: true
+          MeshViewDistance: 80
+          MeshFadeStartDistance: 70
+          LodStochasticCoverage: true
+          WindStrength: 0.1
+          WindStiffness: 0.3
+          BaseColor: [1.0, 1.0, 1.0]
+          Roughness: 1.0
+          TransmissionStrength: 0.2
+          TransmissionColor: [0.42, 0.55, 0.14]
+          Thickness: 0.25
+          TransmissionAmbient: 0.1
+          CastShadows: false
     KestrelGeoReferenceComponent:
       LatitudeDegrees: 47.36
       LongitudeDegrees: 12.68
@@ -218,18 +530,21 @@ Entities:
     DirectionalLightComponent:
       Direction: [-0.50, -0.77, -0.39]
       Color: [1, 0.95, 0.86]
-      Intensity: 2.1
+      Intensity: 6.5
       CastShadows: true
       MaxShadowDistance: 1800
       ShadowDepthBiasTexels: 8
-      ShadowNormalBias: 0.1
+      ShadowNormalBias: 0.3
       CascadeSplitLambda: 0.8
     ProceduralSkyComponent:
       EnableSkybox: true
       EnableIBL: true
+      IBLIntensity: 0.7
+      Turbidity: 2
       CubemapResolution: 128
     TimeOfDayComponent:
-      SunIntensityMax: 2.1
+      SunIntensityMax: 6.5
+      SkyExposureDay: 0.07
       RebakeQuantumGameMinutes: 10
       LatitudeDegrees: 47.36
       NorthOffsetDegrees: 180.0

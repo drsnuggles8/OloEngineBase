@@ -503,6 +503,83 @@ namespace OloEngine
         }
     }
 
+    static void SerializeSnowSurface(YAML::Emitter& out, const SnowSurfaceSettings& surface)
+    {
+        out << YAML::Key << "Surface" << YAML::Value << YAML::BeginMap;
+        out << YAML::Key << "Enabled" << YAML::Value << surface.Enabled;
+        const auto look = [&out](const char* key, const SnowSurfaceLook& value)
+        {
+            out << YAML::Key << key << YAML::Value << YAML::BeginMap;
+            out << YAML::Key << "Albedo" << YAML::Value << value.Albedo;
+            out << YAML::Key << "Roughness" << YAML::Value << value.Roughness;
+            out << YAML::Key << "Relief" << YAML::Value << value.Relief;
+            out << YAML::EndMap;
+        };
+        look("Powder", surface.Powder);
+        look("Packed", surface.Packed);
+        look("Groomed", surface.Groomed);
+        look("Tracked", surface.Tracked);
+        look("Ice", surface.Ice);
+        look("Wet", surface.Wet);
+        out << YAML::Key << "SlopeStart" << YAML::Value << surface.SlopeStart;
+        out << YAML::Key << "SlopeFull" << YAML::Value << surface.SlopeFull;
+        out << YAML::Key << "HalfCoverDepth" << YAML::Value << surface.HalfCoverDepth;
+        out << YAML::Key << "WindDirectionDegrees" << YAML::Value << surface.WindDirectionDegrees;
+        out << YAML::Key << "CorduroySpacing" << YAML::Value << surface.CorduroySpacing;
+        out << YAML::Key << "GroomerWidth" << YAML::Value << surface.GroomerWidth;
+        out << YAML::Key << "TreeSnow" << YAML::Value << surface.TreeSnow;
+        out << YAML::Key << "TreeAlbedo" << YAML::Value << surface.TreeAlbedo;
+        out << YAML::EndMap;
+    }
+
+    static void DeserializeSnowSurface(const YAML::Node& node, SnowSurfaceSettings& surface)
+    {
+        if (!node || !node.IsMap())
+            return;
+        // Every number reaches a shader as a divisor, a smoothstep edge or a
+        // material: a non-finite one keeps the default, the rest are bounded.
+        const auto number = [](const YAML::Node& from, const char* key, f32& value, f32 low, f32 high)
+        {
+            f32 read = value;
+            TrySet(read, from[key]);
+            if (std::isfinite(read))
+                value = std::clamp(read, low, high);
+        };
+        const auto colour = [](const YAML::Node& from, const char* key, glm::vec3& value)
+        {
+            glm::vec3 read = value;
+            TrySet(read, from[key]);
+            if (std::isfinite(read.x) && std::isfinite(read.y) && std::isfinite(read.z))
+                value = glm::clamp(read, glm::vec3(0.0f), glm::vec3(1.0f));
+        };
+        const auto look = [&](const char* key, SnowSurfaceLook& value)
+        {
+            const auto from = node[key];
+            if (!from || !from.IsMap())
+                return;
+            colour(from, "Albedo", value.Albedo);
+            number(from, "Roughness", value.Roughness, 0.05f, 1.0f);
+            number(from, "Relief", value.Relief, 0.0f, 4.0f);
+        };
+        TrySet(surface.Enabled, node["Enabled"]);
+        look("Powder", surface.Powder);
+        look("Packed", surface.Packed);
+        look("Groomed", surface.Groomed);
+        look("Tracked", surface.Tracked);
+        look("Ice", surface.Ice);
+        look("Wet", surface.Wet);
+        number(node, "SlopeStart", surface.SlopeStart, 0.01f, 1.0f);
+        number(node, "SlopeFull", surface.SlopeFull, 0.0f, 0.99f);
+        // smoothstep needs its first edge below its second.
+        surface.SlopeFull = std::min(surface.SlopeFull, surface.SlopeStart - 0.01f);
+        number(node, "HalfCoverDepth", surface.HalfCoverDepth, 0.001f, 2.0f);
+        number(node, "WindDirectionDegrees", surface.WindDirectionDegrees, -360.0f, 360.0f);
+        number(node, "CorduroySpacing", surface.CorduroySpacing, 0.01f, 1.0f);
+        number(node, "GroomerWidth", surface.GroomerWidth, 1.0f, 20.0f);
+        number(node, "TreeSnow", surface.TreeSnow, 0.0f, 1.0f);
+        colour(node, "TreeAlbedo", surface.TreeAlbedo);
+    }
+
     static void SerializeSnowSettings(YAML::Emitter& out, const SnowSettings& snow)
     {
         out << YAML::Key << "SnowSettings";
@@ -524,6 +601,7 @@ namespace OloEngine
         out << YAML::Key << "SSSBlurEnabled" << YAML::Value << snow.SSSBlurEnabled;
         out << YAML::Key << "SSSBlurRadius" << YAML::Value << snow.SSSBlurRadius;
         out << YAML::Key << "SSSBlurFalloff" << YAML::Value << snow.SSSBlurFalloff;
+        SerializeSnowSurface(out, snow.Surface);
         out << YAML::EndMap;
     }
 
@@ -548,6 +626,7 @@ namespace OloEngine
             TrySet(snow.SSSBlurEnabled, snowNode["SSSBlurEnabled"]);
             TrySet(snow.SSSBlurRadius, snowNode["SSSBlurRadius"]);
             TrySet(snow.SSSBlurFalloff, snowNode["SSSBlurFalloff"]);
+            DeserializeSnowSurface(snowNode["Surface"], snow.Surface);
         }
     }
 
@@ -1321,6 +1400,7 @@ namespace OloEngine
                 rule.MaxSlopeDeg = ruleNode["MaxSlopeDeg"].as<f32>(rule.MaxSlopeDeg);
                 rule.SlopeBlend = ruleNode["SlopeBlend"].as<f32>(rule.SlopeBlend);
                 rule.Strength = ruleNode["Strength"].as<f32>(rule.Strength);
+                rule.SlopeNoiseDeg = ruleNode["SlopeNoiseDeg"].as<f32>(rule.SlopeNoiseDeg);
                 terrain.m_LayerRules.Add(rule);
             }
         }
@@ -1355,6 +1435,7 @@ namespace OloEngine
                 sanitize(r.MaxSlopeDeg, 0.0f, 90.0f, 90.0f);
                 sanitize(r.SlopeBlend, 0.0f, 90.0f, 0.0f);
                 sanitize(r.Strength, 0.0f, 16.0f, 1.0f);
+                sanitize(r.SlopeNoiseDeg, 0.0f, 45.0f, 0.0f);
                 if (r.MinHeight > r.MaxHeight)
                     std::swap(r.MinHeight, r.MaxHeight);
                 if (r.MinSlopeDeg > r.MaxSlopeDeg)
@@ -1469,6 +1550,8 @@ namespace OloEngine
                 layer.TilingScale = layerNode["TilingScale"].as<f32>(layer.TilingScale);
                 layer.HeightBlendSharpness = layerNode["HeightBlendSharpness"].as<f32>(layer.HeightBlendSharpness);
                 layer.TriplanarSharpness = layerNode["TriplanarSharpness"].as<f32>(layer.TriplanarSharpness);
+                if (const f32 ledges = layerNode["LedgeHeight"].as<f32>(layer.LedgeHeight); std::isfinite(ledges))
+                    layer.LedgeHeight = std::clamp(ledges, 0.0f, 60.0f);
                 layer.BaseColor = layerNode["BaseColor"].as<glm::vec3>(layer.BaseColor);
                 layer.Roughness = layerNode["Roughness"].as<f32>(layer.Roughness);
                 layer.Metallic = layerNode["Metallic"].as<f32>(layer.Metallic);
@@ -1549,6 +1632,8 @@ namespace OloEngine
                     layer.GroundOffset = v;
                 if (const f32 v = layerNode["SlopeSinkFactor"].as<f32>(layer.SlopeSinkFactor); std::isfinite(v))
                     layer.SlopeSinkFactor = std::clamp(v, 0.0f, 4.0f);
+                if (const f32 v = layerNode["CoverRadius"].as<f32>(layer.CoverRadius); std::isfinite(v))
+                    layer.CoverRadius = std::clamp(v, 0.0f, 500.0f);
                 // Removed in #1502: every layer now draws from the decorrelated
                 // hash. `true` was that hash already, so such a layer places
                 // exactly as before and the key just drops on the next save.
@@ -5559,6 +5644,7 @@ namespace OloEngine
                     out << YAML::Key << "MaxSlopeDeg" << YAML::Value << rule.MaxSlopeDeg;
                     out << YAML::Key << "SlopeBlend" << YAML::Value << rule.SlopeBlend;
                     out << YAML::Key << "Strength" << YAML::Value << rule.Strength;
+                    out << YAML::Key << "SlopeNoiseDeg" << YAML::Value << rule.SlopeNoiseDeg;
                     out << YAML::EndMap;
                 }
                 out << YAML::EndSeq;
@@ -5635,6 +5721,7 @@ namespace OloEngine
                     out << YAML::Key << "TilingScale" << YAML::Value << layer.TilingScale;
                     out << YAML::Key << "HeightBlendSharpness" << YAML::Value << layer.HeightBlendSharpness;
                     out << YAML::Key << "TriplanarSharpness" << YAML::Value << layer.TriplanarSharpness;
+                    out << YAML::Key << "LedgeHeight" << YAML::Value << layer.LedgeHeight;
                     out << YAML::Key << "BaseColor" << YAML::Value << layer.BaseColor;
                     out << YAML::Key << "Roughness" << YAML::Value << layer.Roughness;
                     out << YAML::Key << "Metallic" << YAML::Value << layer.Metallic;
@@ -5696,6 +5783,7 @@ namespace OloEngine
                     out << YAML::Key << "ClumpGroup" << YAML::Value << layer.ClumpGroup;
                     out << YAML::Key << "GroundOffset" << YAML::Value << layer.GroundOffset;
                     out << YAML::Key << "SlopeSinkFactor" << YAML::Value << layer.SlopeSinkFactor;
+                    out << YAML::Key << "CoverRadius" << YAML::Value << layer.CoverRadius;
                     out << YAML::Key << "ViewDistance" << YAML::Value << layer.ViewDistance;
                     out << YAML::Key << "FadeStartDistance" << YAML::Value << layer.FadeStartDistance;
                     out << YAML::Key << "UseAuthoredMesh" << YAML::Value << layer.UseAuthoredMesh;
