@@ -979,6 +979,9 @@ namespace OloEngine
         {
             data.View.PrevViewProjectionMatrix = data.View.ViewProjectionMatrix;
             data.View.PrevJitterUV = data.View.CurrJitterUV;
+            // Foliage scales, turns and fades its previous position by the
+            // previous eye: that is this frame's too.
+            data.View.HasPreviousViewPosition = false;
             data.View.MotionHistoryResetPending = false;
         }
         const glm::mat4 relativePrevViewProjection = MakeViewProjectionRelative(data.View.PrevViewProjectionMatrix, renderOrigin);

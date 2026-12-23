@@ -12,6 +12,8 @@
 #include "OloEngine/Particle/ParticleSystem.h"
 #include "OloEngine/Precipitation/ScreenSpacePrecipitation.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
+#include "OloEngine/Renderer/Debug/RenderGraphDebugRuntime.h"
+#include "OloEngine/Renderer/RenderGraph.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
@@ -23,6 +25,7 @@
 
 #include <cmath>
 #include <optional>
+#include <string_view>
 
 namespace OloEngine::Tests
 {
@@ -160,6 +163,28 @@ namespace OloEngine::Tests
         Frame();
         EXPECT_EQ(Renderer3D::GetSceneAdvanceCounters().SceneClockSteps, steps + 1);
         EXPECT_NEAR(scene.GetWindField().Time, m_Now, 1e-4f);
+    }
+
+    // Foliage places its previous position by the previous eye. A reset of the
+    // motion history has to forget that eye with the camera matrices.
+    TEST_F(WindFrameOrderTest, AMotionHistoryResetForgetsThePreviousEye)
+    {
+        auto camera = GetScene().GetPrimaryCameraEntity();
+        Frame();
+        auto* graph = const_cast<RenderGraph*>(RenderGraphDebugRuntime::GetActiveGraph().Raw());
+        ASSERT_NE(graph, nullptr);
+        f32 eyeMoved = -1.0f;
+        constexpr std::string_view kHook = "WindFrameOrder";
+        graph->AddPostPassHook(kHook, [&eyeMoved, camera](std::string_view, RenderGraph&) mutable
+                               { eyeMoved = glm::distance(Renderer3D::GetPreviousViewPosition(), camera.GetComponent<TransformComponent>().Translation); });
+        camera.GetComponent<TransformComponent>().Translation.x += 40.0f;
+        Frame();
+        EXPECT_NEAR(eyeMoved, 40.0f, 1e-3f) << "the control: an ordinary cut keeps last frame's eye";
+        camera.GetComponent<TransformComponent>().Translation.x += 40.0f;
+        Renderer3D::ResetFrameSequences();
+        Frame();
+        EXPECT_NEAR(eyeMoved, 0.0f, 1e-3f);
+        graph->RemovePostPassHook(kHook);
     }
 
     // The streaks and the flakes' launch used the speed of a wind that was
