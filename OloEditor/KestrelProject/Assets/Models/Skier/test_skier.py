@@ -9,7 +9,7 @@ from math import acos, atan, atan2, cos, degrees, hypot, isfinite, sin, sqrt, ta
 from build_skier import FORMAT, HERE, PREVIEW_STEM, WIDTH, carriers
 from skier_mesh import LOD_SEGMENTS, OUTFITS, build_skier
 from skier_motion import (
-    CLIPS, JOINTS, LETS_GO, LIES, PREVIEW_SECONDS, RUN_END, RUN_START, SHUFFLE_LENGTH, SIDES, add, clip_style,
+    CLIPS, JOINTS, LETS_GO, LIES, PREVIEW_SECONDS, RUN_END, RUN_START, SHUFFLE_LENGTH, SIDE_LENGTH, SIDES, add, clip_style,
     descent_path, dot, preview_sample, rotate, skier_pose, sub,
 )
 from skier_moves import ACROSS, AIR, SITS_AT, flight_height
@@ -593,10 +593,24 @@ class SkierAuthoringTest(unittest.TestCase):
             self.assertGreater(lifted[side], .08)
             self.assertGreater(stands[side], 40)
 
+    def test_a_side_step_leaves_no_ski_dragging(self):
+        # Onto the mark of a lift: people slid a metre sideways with both skis on the snow.
+        rests = {"Left": 0, "Right": 0}
+        for k in range(120):
+            now, later = (pose("SideStep", (k + i) / 120) for i in (0, 1))
+            for side, _ in SIDES:
+                a, b = now[side + "Ski"][0], later[side + "Ski"][0]
+                if max(a[1], b[1]) < .006:
+                    self.assertLess(abs(b[0] - a[0] + SIDE_LENGTH / 120), .006, (side, k))
+                    rests[side] += 1
+            self.assertLess(min(now[side + "Ski"][0][1] for side, _ in SIDES), .006, k)
+        self.assertGreater(min(rests.values()), 55)
+
     def test_the_clips_held_by_phase_begin_and_end_in_their_neighbours(self):
         queue, straight = pose("Queue", 0), pose("Straight", 0)
         for phase in (0, 1):
             self.assertLess(step(pose("AtEase", phase), queue), 1e-6)
+            self.assertLess(step(pose("SideStep", phase), queue), 1e-6)
             self.assertLess(step(pose("GlideOut", phase), straight), 1e-6)
         for k, ride in enumerate(LETS_GO):
             self.assertLess(step(pose("GetOff", k / 4), pose(ride, 0)), 1e-6, ride)

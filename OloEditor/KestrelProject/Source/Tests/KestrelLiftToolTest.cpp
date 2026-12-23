@@ -1320,6 +1320,8 @@ namespace Kestrel::Tests
             {
                 case Queue:
                     return 0;
+                case SideStep:
+                    return isAt(0.0f) || isAt(1.0f) ? std::optional(0) : std::nullopt;
                 case Shuffle:
                     return isAt(0.0f) || isAt(0.5f) || isAt(1.0f) ? std::optional(0) : std::nullopt;
                 case Wait:
