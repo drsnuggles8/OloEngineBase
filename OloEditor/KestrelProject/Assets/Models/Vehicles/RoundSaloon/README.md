@@ -14,6 +14,8 @@ anew. Asked afterwards which real car it is, a reviewer without any knowledge of
 
 Reference: [the car park at the Patscherkofel cable car, January 1960](../../../../docs/content/reference/parking-patscherkofel-1960.jpg): the size, stance and
 glass area of small saloons of the time, their bumpers with horns, the black plates, bars and skis on the roof.
+One photograph of a real car, a [Fiat 1100 of 1955 on Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Fiat_1100_De_Luxe_4-Door_Sedan_1955.jpg) (CC BY-SA 3.0), was looked at as the measure for the
+finish: how deep lamps, seams, bright trim and paint look on a real car. It is not stored here and its shape is not copied.
 
 Rebuild from this directory (Blender 5.3), then validate:
 
