@@ -256,7 +256,7 @@ class BatchTest(unittest.TestCase):
 
     def test_the_gap_ends_when_the_next_run_would_no_longer_fit_and_names_its_worktree(self):
         gpu = fleet.empty_gpu()
-        claim(gpu, "a", 20, at(7))
+        claim(gpu, "a", 35, at(7))
         claim(gpu, "b", 25, at(7), for_slug="tree")
         start(gpu, "a", at(7))
         fleet.gpu_release(gpu, "a", at(7, 30), usable=lambda e: False)
@@ -302,6 +302,37 @@ class BatchTest(unittest.TestCase):
         fleet.promote(gpu, at(1, 25), lambda e: False)
         self.assertNotIn("quiet", gpu)
 
+    def stale_start(self, gpu: dict, now: datetime) -> dict:
+        """a's session runs its start command once more, after its claim is gone. The ledger it leaves."""
+        with tempfile.TemporaryDirectory() as tmp:
+            fleet.save(Path(tmp) / "ledger.json", {"holds": {}, "launches": {}, "gpu": gpu})
+            with mock.patch.object(fleet, "local_now", lambda: now), mock.patch("sys.stderr", io.StringIO()):
+                self.assertEqual(fleet.start_run(Path(tmp), "base", "a", "gone", 0), fleet.GPU_NO_CLAIM)
+            return fleet.load(Path(tmp) / "ledger.json", {})["gpu"]
+
+    def test_a_command_that_does_not_know_the_builds_freezes_none_for_a_claim_that_has_to_wait(self):
+        # c's last start (07:07) is over, and b, still due, waits for its own worktree's build.
+        gpu = fleet.empty_gpu()
+        claim(gpu, "a", 20, at(6, 50))
+        claim(gpu, "b", 10, at(6, 50))
+        claim(gpu, "c", 53, at(6, 50))
+        start(gpu, "a", at(6, 50))
+        measuring = json.loads(json.dumps(gpu))
+        fleet.gpu_release(gpu, "a", at(7, 5), usable=lambda e: False, clear=lambda e: e["slug"] != "b")
+        self.assertEqual((gpu["quiet"]["slug"], gpu["quiet"]["until"]), ("c", at(7, 7).isoformat()))
+        self.assertNotIn("quiet", self.stale_start(gpu, at(7, 8)))
+
+        measuring["holder"] = None  # a's process died, and its start command is the first to see it
+        self.assertNotIn("quiet", self.stale_start(measuring, at(7, 5)))
+
+    def test_the_gap_counts_from_the_end_of_a_reservation_nobody_saw_end(self):
+        for seen, until in ((at(1, 35), at(1, 40).isoformat()), (at(1, 40), None)):
+            gpu = self.two()
+            fleet.gpu_release(gpu, "a", at(1, 20), hold_for=10)
+            fleet.expire(gpu, seen, lambda pid, s: True)
+            fleet.promote(gpu, seen, lambda e: False, clear=lambda e: True)
+            self.assertEqual((gpu.get("quiet") or {}).get("until"), until)
+
     def test_a_command_that_does_not_know_the_builds_keeps_the_gaps_run(self):
         # b (53 min, last start 07:07) is first but has to wait for its own worktree's build, so c is next.
         gpu = fleet.empty_gpu()
@@ -312,12 +343,11 @@ class BatchTest(unittest.TestCase):
         fleet.gpu_release(gpu, "a", at(7, 5), usable=lambda e: False, clear=lambda e: e["slug"] != "b")
         c_next = dict(gpu["quiet"])
         self.assertEqual((c_next["slug"], c_next["until"]), ("c", at(7, 15).isoformat()))
-        with tempfile.TemporaryDirectory() as tmp:  # a's session runs its start command once more
-            fleet.save(Path(tmp) / "ledger.json", {"holds": {}, "launches": {}, "gpu": gpu})
-            with mock.patch.object(fleet, "local_now", lambda: at(7, 6)), mock.patch("sys.stderr", io.StringIO()):
-                self.assertEqual(fleet.start_run(Path(tmp), "base", "a", "gone", 0), fleet.GPU_NO_CLAIM)
-            gpu = fleet.load(Path(tmp) / "ledger.json", {})["gpu"]
+        gpu = self.stale_start(gpu, at(7, 6))
         self.assertEqual(gpu["quiet"], c_next)
+        gone = json.loads(json.dumps(gpu))
+        gone["queue"] = [e for e in gone["queue"] if e["slug"] == "b"]
+        self.assertNotIn("quiet", self.stale_start(gone, at(7, 6)), "b may have to wait: nobody looked")
 
         # b's build ended: b is next, to its own last start. When it leaves, c has the gap's whole time again.
         fleet.promote(gpu, at(7, 6), lambda e: False, clear=lambda e: True)
