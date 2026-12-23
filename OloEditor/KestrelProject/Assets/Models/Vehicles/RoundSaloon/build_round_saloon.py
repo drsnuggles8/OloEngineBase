@@ -20,7 +20,7 @@ RADIUS, RIM, TRACK = 0.302, 0.186, 0.640
 AXLE = RADIUS - kit.SUNK
 ARCH = 0.352  # the front wheel arch's radius
 LAMP = (0.560, 0.690)  # the headlamps' middle, seen from the front
-CHORD, TURN = 0.0013, 0.31
+CHORD, TURN = 0.0015, 0.34
 CHART = dict(axis=(-1.10, 1.12), height=0.32, radius=0.66)
 NOSE = Spline((0.15, 1.655), (0.35, 1.722), (0.58, 1.748), (0.76, 1.732), (0.90, 1.650))  # the front from the side, one line from wing to wing
 BELT = Spline((-1.7, 0.795), (-1.0, 0.838), (-0.3, 0.852), (0.4, 0.850), (1.0, 0.832), (1.72, 0.782))  # the pressed line under the windows
@@ -66,7 +66,7 @@ def skin() -> tuple[kit.BodyShell, Faces]:
     s.wheels = (FRONT, REAR)
     # The lower edge in one line: apron, front arch, sill, the half-covered rear arch, apron.
     hub = AXLE + 0.012
-    line = [(FRONT + ARCH + 0.030, 0.262), *arc((FRONT, hub), ARCH, -4, 184), (FRONT - ARCH - 0.004, 0.232, 0.035), (REAR + 0.345, 0.232, 0.045), (REAR + 0.305, 0.530, 0.150), (REAR - 0.305, 0.522, 0.150), (REAR - 0.340, 0.275, 0.045), (REAR - 0.420, 0.275)]
+    line = [(FRONT + ARCH + 0.030, 0.262), *arc((FRONT, hub), ARCH, -4, 184), (FRONT - ARCH - 0.004, 0.232, 0.055), (REAR + 0.345, 0.232, 0.045), (REAR + 0.305, 0.530, 0.150), (REAR - 0.305, 0.522, 0.150), (REAR - 0.340, 0.275, 0.045), (REAR - 0.420, 0.275)]
     low = s.side(line, closed=False)
     rear, front = s.ends
     nose = s.lift("around", [(x, 0.262) for x in np.linspace(front, s.around(low[0]), 200)[:-1]])
@@ -120,7 +120,7 @@ def fittings(s: kit.BodyShell) -> tuple[Faces, Faces]:
     left.extend(kit.small_lamp(p, unit(n + (0, 0, -0.8)), 0.034, "tail", (1.0, 1.75), stand=0.030, segments=24))
     # The falling line: from the headlamp down over the door to the rear arch, in three strips with pointed ends at the lamp and the wheel.
     line = flowing([(1.560, 0.742), (1.05, 0.727), (0.45, 0.662), (-0.15, 0.566), (-0.690, 0.468)])
-    for ahead, behind in ((1.560, 0.560), (0.512, -0.480), (-0.515, -0.690)):
+    for ahead, behind in ((1.560, 0.578), (0.551, -0.4865), (-0.5115, -0.690)):
         piece = line[(line[:, 0] <= ahead) & (line[:, 0] >= behind)]
         c = s.curve("line", s.lift("side", piece), kit.moulding(0.018, 0.0075), 0, closed=False, cuts=False, inside=(0.7, 0.1, 0), chord=0.0010, longest=0.09)
         walked = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(c.points, axis=0), axis=1))])
@@ -140,7 +140,9 @@ def fittings(s: kit.BodyShell) -> tuple[Faces, Faces]:
     left.extend(kit.door_handle(p, n, (0, 0, 1)))
     left.extend(kit.hinges(s, 0.548, (0.400, 0.730)))
     left.extend(kit.quarter_light(s, (0.235, 0.950), (0.190, 1.335)))
-    left.extend(kit.wipers(s, (0.115, 0.968), (0.245, 1.012), (0.500, 1.030)))
+    # Two wipers, both parked to the driver's right.
+    once.extend(kit.wipers(s, (0.400, 0.968), (0.225, 1.030), (0.010, 1.034)))
+    once.extend(kit.wipers(s, (-0.075, 0.970), (-0.250, 1.030), (-0.460, 1.026)))
     # Grille: four level bars before the core. They follow the nose and end behind the frame.
     for y in (0.518, 0.549, 0.580, 0.611):
         x = 0.352 * np.sin(np.linspace(-1, 1, 15) * np.pi / 2)
@@ -148,7 +150,11 @@ def fittings(s: kit.BodyShell) -> tuple[Faces, Faces]:
         bar[:, 0] = x
         bar[:, 2] -= 0.007 + 0.022 * np.abs(x / 0.352) ** 8
         once.extend(kit.swept(bar, (0, 0, 1), (0, 1, 0), [(-0.016, -0.0050), (-0.002, -0.0078), (0.0050, -0.0062), (0.0082, 0.0), (0.0050, 0.0062), (-0.002, 0.0078), (-0.016, 0.0050)], "chrome", caps=False))
-    once.extend(kit.plate([(-0.36, 0.440, 1.664), (0.36, 0.440, 1.664), (0.36, 0.672, 1.664), (-0.36, 0.672, 1.664)], "radiator", (0, 0, 1), (0.0, 0.0, 1.0, 1.0)))
+    once.extend(kit.plate([(-0.355, 0.450, 1.688), (0.355, 0.450, 1.688), (0.355, 0.668, 1.688), (-0.355, 0.668, 1.688)], "radiator", (0, 0, 1), (0.0, 0.0, 1.0, 1.0)))
+    for x in (-0.115, 0.115):  # two uprights hold the bars
+        q = s.lift("front", [(abs(x), 0.498), (abs(x), 0.634)])
+        q[:, 0], q[:, 2] = x, q[:, 2] - 0.022
+        once.extend(kit.swept(q, (0, 0, 1), (1, 0, 0), [(-0.010, 0.0045), (0.004, 0.0035), (0.004, -0.0035), (-0.010, -0.0045)][::-1], "chrome", caps=False))
     # Down the middle of the bonnet: a bright spear that begins as a rounded head over the bonnet's lip and ends before the screen.
     z = np.concatenate([np.linspace(1.705, 1.66, 6), np.linspace(1.63, 0.925, 22)])
     crown = s.lift("top", np.stack([np.zeros_like(z), z], -1))
@@ -173,7 +179,7 @@ def fittings(s: kit.BodyShell) -> tuple[Faces, Faces]:
     once.extend(kit.plate_lamp(p, n))
     p, n = s.place("rear", 0.0, 0.532)
     once.extend(kit.door_handle(p, n, (1, 0, 0), length=0.085))
-    once.extend(kit.tail_pipe((-0.34, 0.215, -1.30), (-0.34, 0.205, -1.735), 0.019))
+    once.extend(kit.tail_pipe((-0.34, 0.215, -1.30), (-0.34, 0.205, -1.745), 0.0155))
     p, n = s.place("front", 0.0, 0.712)  # a round badge of nobody's, over the mouth
     once.extend(kit.badge(p, n))
     once.extend(kit.mirror(s, 0.425, 0.905))
@@ -191,7 +197,7 @@ def fittings(s: kit.BodyShell) -> tuple[Faces, Faces]:
     for y, way in ((0.268, -1), (0.271, 1)):
         once.extend(kit.sheet([(x, y, z) for x, z in pan], "black", (0, way, 0)))
     for z in (FRONT, REAR):
-        left.extend(kit.wheel_well(0.36, 0.715, AXLE + 0.012, z, 0.372, segments=20))
+        left.extend(kit.wheel_well(0.36, 0.735, AXLE + 0.012, z, 0.384, segments=20))
     return left, once
 
 
@@ -223,7 +229,7 @@ def build() -> None:
     # A night's snow: thick on the roof, thinner on the sloping lids, slipped off the glass.
     snow = kit.night_of_snow(body(), CHART, shell,
         ((0.0, -0.36), (0.530, 0.660), 0.075, 3.4, ((3, 0.018, 0.4), (5, 0.012, 2.0), (8, 0.010, 1.0))),
-        ((0.0, 1.250), (0.655, 0.420), 0.042, 3.8, ((2, 0.020, 1.2), (5, 0.030, 0.3), (7, 0.020, 2.2), (11, 0.012, 1.1))),
+        ((0.0, 1.225), (0.650, 0.385), 0.046, 3.6, ((2, 0.020, 1.2), (5, 0.030, 0.3), (7, 0.020, 2.2), (11, 0.012, 1.1))),
         ((0.0, -1.590), (0.500, 0.120), 0.032, 2.8, ((3, 0.05, 0.8), (6, 0.03, 0.2))))
     skis = ((-0.27, 2.00, "redLacquer", 0.010), (-0.18, 2.00, "redLacquer", -0.006), (0.15, 1.90, "honey", 0.008), (0.24, 1.90, "honey", -0.012))
     kit.states(__file__, "RoundSaloon", whole, kit.set_of_wheels((FRONT, REAR), (TRACK, TRACK), AXLE, wheel), wheel, snow,

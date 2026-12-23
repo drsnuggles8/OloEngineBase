@@ -253,9 +253,16 @@ def tyre_wall(rng, height, width) -> Surface:
     x = np.arange(width, dtype=np.float32)[None, :] / width
     knobs = np.clip(np.sin(x * math.tau * 60) * 4, 0, 1) * ((v > 0.04) & (v < 0.22))
     height_map = (0.0032 * ribs + 0.0034 * knobs) * np.ones((height, width), np.float32)
+    # The tyre's size, moulded twice round the wall. No maker's name: there is none.
+    words = np.zeros((height, width), np.float32)
+    for left in (0.10, 0.60):
+        words = np.maximum(words, scans.lettering("5.20-13  WINTER", height, width, 6.6, 1.0, y=0.62, spacing=2.2, left=left))
+    height_map = height_map + 0.0016 * words
     s.slope = s.slope + np.clip(gradient(blur(height_map, 2), working_pixel()), -1, 1)
     dust = np.clip(0.55 * (1 - v) + 0.34 + 0.8 * (noise(height, width, 10, rng, 5) - 0.5), 0, 1) * (1 - 0.35 * knobs)
-    s.color = s.color * (1 - 0.45 * dust[..., None]) + np.array([0.33, 0.33, 0.325], np.float32) * 0.45 * dust[..., None]
+    raised = np.clip(ribs + words, 0, 1)[..., None]
+    s.color = s.color * (1 - 0.55 * dust[..., None]) + np.array([0.33, 0.33, 0.325], np.float32) * 0.55 * dust[..., None]
+    s.color = np.clip(s.color * (1 + 0.55 * raised), 0, 1)
     snow = np.clip((noise(height, width, 26, rng, 4) - 0.60) * 7, 0, 1) * np.clip(1.0 - v * 3.2, 0, 1)
     s.color = s.color * (1 - 0.8 * snow[..., None]) + np.array([0.80, 0.82, 0.85], np.float32) * 0.8 * snow[..., None]
     s.rough = np.clip(s.rough + 0.2 * dust, 0, 1)
@@ -287,8 +294,8 @@ def tyre_tread(rng, height, width) -> Surface:
 def wheel_enamel(rng, height, width) -> Surface:
     """Ivory stove enamel on a wheel disc; brake dust and salt."""
     s = blank(height, width, (0.780, 0.745, 0.640), 0.24)
-    grime = np.clip((noise(height, width, 9, rng, 5) - 0.40) * 2.2, 0, 1)
-    s.color = s.color * (1 - 0.42 * grime[..., None]) + np.array([0.33, 0.29, 0.24], np.float32) * 0.42 * grime[..., None]
+    grime = np.clip((noise(height, width, 11, rng, 5) - 0.30) * 1.9, 0, 1)
+    s.color = s.color * (1 - 0.55 * grime[..., None]) + np.array([0.36, 0.335, 0.30], np.float32) * 0.55 * grime[..., None]
     s.rough = np.clip(0.24 + 0.45 * grime, 0, 1)
     return s
 
@@ -306,12 +313,12 @@ def lamp_glass(rng, height: int, width: int) -> Surface:
     y, x = np.mgrid[0:height, 0:width].astype(np.float32)
     u, v = (x + 0.5) / width * 2 - 1, (y + 0.5) / height * 2 - 1
     r = np.hypot(u, v)
-    s = blank(height, width, (0.62, 0.64, 0.64), 0.04, 0.6)
+    s = blank(height, width, (0.86, 0.875, 0.87), 0.05, 0.30)
     middle = np.clip((0.30 - np.abs(v)) * 30, 0, 1)
     broad, fine = np.abs(np.sin(u * math.pi * 13)), np.abs(np.sin(u * math.pi * 26))
     ribs = (broad * (1 - middle) + 0.6 * fine * middle) * np.clip((0.985 - r) * 60, 0, 1)
-    s.slope = np.clip(gradient(0.0011 * ribs, 0.18 / width), -0.40, 0.40)
-    s.color = np.clip(s.color * (0.86 + 0.14 * ribs)[..., None], 0, 1)
+    s.slope = np.clip(gradient(0.0021 * ribs, 0.18 / width), -0.55, 0.55)
+    s.color = np.clip(s.color * (0.70 + 0.30 * ribs)[..., None], 0, 1)
     return s
 
 
@@ -374,7 +381,7 @@ def grille_mesh(rng, height: int, width: int) -> Surface:
 
 def radiator(rng, height: int, width: int) -> Surface:
     """A radiator's core for a mouth three times as wide as high: upright gills a few millimetres apart, soldered to level tubes."""
-    s = blank(height, width, (0.105, 0.105, 0.108), 0.48, 0.55)
+    s = blank(height, width, (0.190, 0.190, 0.192), 0.42, 0.45)
     x = np.arange(width, dtype=np.float32)[None, :] / width
     v = np.arange(height, dtype=np.float32)[:, None] / height
     gill = 0.5 + 0.5 * np.cos(x * math.tau * 78)

@@ -66,67 +66,67 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 437,
+   "count": 1724,
    "max": [
-    0.07500000298023224,
-    0.316742867231369,
-    0.3199999928474426
+    0.08132000267505646,
+    0.32199999690055847,
+    0.32199999690055847
    ],
    "min": [
-    -0.07500000298023224,
-    -0.316742867231369,
-    -0.3199999928474426
+    -0.07599999755620956,
+    -0.32199999690055847,
+    -0.32199999690055847
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 437,
+   "count": 1724,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 437,
+   "count": 1724,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 1560,
+   "count": 6828,
    "type": "SCALAR"
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 5244,
+   "byteLength": 20688,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 5244,
-   "byteOffset": 5244,
+   "byteLength": 20688,
+   "byteOffset": 20688,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 3496,
-   "byteOffset": 10488,
+   "byteLength": 13792,
+   "byteOffset": 41376,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 3120,
-   "byteOffset": 13984,
+   "byteLength": 13656,
+   "byteOffset": 55168,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 17104,
+   "byteLength": 68824,
    "uri": "FamilyEstateWheel.bin"
   }
  ],
