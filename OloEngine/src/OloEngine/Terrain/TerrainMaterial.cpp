@@ -745,6 +745,10 @@ namespace OloEngine
 
     void TerrainMaterial::CreateSplatmapTexturesFromCPU()
     {
+        // A server has no device. The weights stay readable on the CPU.
+        if (!RenderCommand::IsDeviceAvailable())
+            return;
+
         for (u32 i = 0; i < 2; ++i)
         {
             // Weights, so a LINEAR format: an sRGB one would decode them on
