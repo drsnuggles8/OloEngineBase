@@ -62,7 +62,7 @@ def tuck(phase):
     """Fast and straight: down behind the knees, hands ahead of the shins, poles along the hips."""
     bump = ripple(phase, (2, .8, .1), (3, .5, .45), (5, .35, .8))
     late = ripple(phase - .04, (2, .8, .1), (3, .5, .45), (5, .35, .8))
-    arm = Arm(hx=.165, hy=.535 + .010 * late, hz=.330, hold=1, px=.17, py=-.10, pz=-.97, elbow=.05)
+    arm = Arm(hx=.185, hy=.545 + .010 * late, hz=.350, hold=1, px=.40, py=-.08, pz=-.91, elbow=.05)
     leg = Leg(x=.095, knee=.03)
     return Style(height=.560 + .012 * bump, z=-.195, hip_pitch=.58, pitch=1.12 - .02 * late, nod=.06, look=.03 * ripple(phase, (1, 1, 0)),
                  roll=.010 * ripple(phase, (1, 1, .3)), left=leg.but(z=.030 + .008 * bump), right=leg.but(z=-.010 - .008 * bump).mirror(),

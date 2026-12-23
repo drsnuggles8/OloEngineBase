@@ -300,6 +300,30 @@ class SkierAuthoringTest(unittest.TestCase):
                 for side, _ in SIDES:
                     self.assertGreater(abs(dot(joints[side + "Pole"][1], joints[side + "Hand"][1])), 1 - 1e-9, (clip.name, eighth))
 
+    def test_no_pole_goes_through_a_leg(self):
+        def apart(a, b, c, d):
+            # Between two shafts, sampled along the first.
+            line = sub(d, c)
+            least = 9
+            for k in range(41):
+                point = add(a, mul(sub(b, a), k / 40))
+                along = max(0, min(1, dot(sub(point, c), line) / dot(line, line)))
+                least = min(least, dot(*[sub(point, add(c, mul(line, along)))] * 2) ** .5)
+            return least
+
+        for clip in CLIPS:
+            if clip.name in ON_FOOT:
+                continue
+            down = clip.name in ("Fall", "FallBack", "FallForward", "JumpBad", "GetUp")
+            for k in range(int(clip.seconds * 12) + 1):
+                joints = pose(clip.name, k / int(clip.seconds * 12))
+                for side, _ in SIDES:
+                    grip, tip = joints[side + "Pole"][0], pole_point(joints, side)
+                    for leg, _ in SIDES:
+                        for upper, lower, radius in (("UpLeg", "Leg", .075), ("Leg", "Foot", .050)):
+                            least = apart(grip, tip, joints[leg + upper][0], joints[leg + lower][0])
+                            self.assertGreater(least, radius - (.015 if down else 0), (clip.name, k, side, leg + upper))
+
     def test_a_planted_pole_stands_still_while_the_skier_passes_it(self):
         # On the line the game puts the skier on: across the run as well as down it, and turned the way it goes.
         def slips(name, steep, size):

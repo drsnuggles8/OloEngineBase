@@ -187,7 +187,7 @@ def lift_ready(kind):
         return Style(.850, x=.02, z=-.040, hip_pitch=.10, hip_yaw=.30, pitch=.20, yaw=.74, roll=-.06, nod=.12, look=1.80, tilt=-.08,
                      left=Leg(x=.125, z=.050), right=Leg(x=-.115, z=-.010),
                      left_arm=Arm(hx=.500, hy=1.090, hz=-.020, hold=1, px=.22, py=-.78, pz=-.58, elbow=.20),
-                     right_arm=Arm(x=-.300, y=-.350, z=.330, px=-.20, py=-.80, pz=-.52, elbow=.10))
+                     right_arm=Arm(x=-.335, y=-.350, z=.330, px=-.40, py=-.78, pz=-.46, elbow=.10))
     # Bent at the knees, a glove back to catch the seat's edge.
     return Style(.795, x=.015, z=-.110, hip_pitch=.24, hip_yaw=.16, pitch=.42, yaw=.46, roll=-.06, nod=.16, look=1.18, tilt=-.06,
                  left=Leg(x=.120, z=.040), right=Leg(x=-.110, z=-.005),
