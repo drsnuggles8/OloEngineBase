@@ -1202,8 +1202,8 @@ Rules distilled:
 **Sample before the first `discard`, or take the UV's `dFdx`/`dFdy` before it and call
 `textureGrad`.** `texture()` picks its mip level from the difference between the four UVs of a
 2x2 quad. A `discard` ends some of those lanes, and a UV computed after it does not exist in them,
-so the level is undefined. NVIDIA keeps the lanes running and hides the mistake. Mesa on Radeon
-does not: it read the smallest mip level.
+so the level is undefined. No vendor is safe: Mesa on Radeon read the smallest mip level at the edge
+of a decal, where NVIDIA showed nothing, and NVIDIA drew wrong leaf pixels in the foliage.
 
 The six decal shaders took `dFdx(worldPos)` before their box `discard` for this reason, but still
 computed the decal's UV and sampled its map after it. On the Radeon every quad that straddled the
@@ -1213,8 +1213,12 @@ terrain the map leaves bare. The nightly reported it as 169 wrong pixels against
 noise. The pictures from the run's `gpu_amd_golden_diffs` artifact showed that all 169 pixels lay on
 that line and that the strip itself matched. Look at the pictures before widening a limit.
 
-Pinned by `DecalReceiverFacing.EveryDecalShaderSamplesBeforeItsFirstDiscard`. The foliage
-cutout is held to the same order by
+The foliage cutout was sampled after the mesh-to-card dither's `discard`. On an RTX 4090 that moved
+500 to 770 pixels of a 960x540 frame, single dots on the trees in the hand-over band. The control that
+settled which picture is right: the old order with `textureGrad` and derivatives taken before the
+`discard` came within 18 pixels of the new order, and stayed 500 or more away from the old one.
+
+Pinned by `DecalReceiverFacing.EveryDecalShaderSamplesBeforeItsFirstDiscard` and
 `FoliageDepthNormalPrepassShader.TheCutoutIsSampledBeforeTheFirstDiscard`. The leaf surface maps and
 the masked PBR, water and fluid shaders still sample after a `discard`; whether any of them shows it
 is open (#2198).
