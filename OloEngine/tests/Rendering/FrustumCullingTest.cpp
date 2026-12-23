@@ -9,6 +9,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <cmath>
 #include <random>
+#include <utility>
 
 using namespace OloEngine; // NOLINT(google-build-using-namespace) — test file, brevity preferred
 
@@ -271,6 +272,29 @@ TEST(Plane, ConstructFromNormalAndDistance)
     Plane p(glm::vec3(0, 1, 0), -5.0f);
     EXPECT_EQ(p.Normal, glm::vec3(0, 1, 0));
     EXPECT_FLOAT_EQ(p.Distance, -5.0f);
+}
+
+// A light's view takes the shadow of ground that stands any distance toward the
+// light (#2204): the near plane alone does not hide it. Every other plane still does.
+TEST(Frustum, ABoxInFrontOfTheNearPlaneIsVisibleFromAnyDistance)
+{
+    const Frustum light = MakeOrthoFrustum(-10.0f, 10.0f, -10.0f, 10.0f, 50.0f, 100.0f); // looks down -Z
+    const auto box = [](glm::vec3 centre)
+    { return std::pair{ centre - glm::vec3(1.0f), centre + glm::vec3(1.0f) }; };
+
+    const auto [ridgeMin, ridgeMax] = box({ 0.0f, 0.0f, 4'000.0f });
+    EXPECT_FALSE(light.IsBoxVisible(ridgeMin, ridgeMax));
+    EXPECT_TRUE(light.IsBoxVisibleFromAnyDistance(ridgeMin, ridgeMax));
+
+    const auto [insideMin, insideMax] = box({ 0.0f, 0.0f, -75.0f });
+    EXPECT_TRUE(light.IsBoxVisibleFromAnyDistance(insideMin, insideMax));
+
+    for (const glm::vec3 centre : { glm::vec3(0.0f, 0.0f, -120.0f), glm::vec3(30.0f, 0.0f, 4'000.0f), glm::vec3(-30.0f, 0.0f, -75.0f),
+                                    glm::vec3(0.0f, 30.0f, 0.0f), glm::vec3(0.0f, -30.0f, 4'000.0f) })
+    {
+        const auto [min, max] = box(centre);
+        EXPECT_FALSE(light.IsBoxVisibleFromAnyDistance(min, max)) << centre.x << ", " << centre.y << ", " << centre.z;
+    }
 }
 
 TEST(Plane, ConstructFromNormalAndPoint)

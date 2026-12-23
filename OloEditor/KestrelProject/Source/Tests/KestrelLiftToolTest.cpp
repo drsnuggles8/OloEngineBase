@@ -619,10 +619,8 @@ namespace Kestrel::Tests
         const auto& line = frame.Lines.at(built.Record);
         EXPECT_EQ(line.Occupied, 1u);
         EXPECT_LT(glm::distance(line.Grips[grip][3], bottom), 1e-4f);
-        // The chair takes the guest before the next tick; until then the sign and the panel both
-        // say, at one instant, that it waits and nobody rides.
+        // The chair takes the guest before the next tick.
         EXPECT_EQ(line.Queue, 0u);
-        EXPECT_EQ(LiftVisuals::StationSign(built.Record, line), std::format("Lift #{} open   1 waiting, 0 min   0 riding", built.Record));
         LiftVisuals::Present(scene, frame, tick + 2.76, false);
         EXPECT_EQ(frame.Riders.at(rider).Grip, grip);
     }
@@ -889,6 +887,17 @@ namespace Kestrel::Tests
         EXPECT_NEAR(end[3].y, 0.0f, 1e-4f);
         EXPECT_LT(glm::distance(glm::vec3(end[3]), clear), 0.4f);
         EXPECT_NEAR(glm::distance(end[3], frame.Riders.at(12).Transform[3]), 0.56f, 1e-3f);
+
+        // Of two rides that end inside a tick the later one says where a guest sat, in whichever
+        // order the lifts are drawn (#2191).
+        ASSERT_TRUE(frame.Seats.contains(11));
+        const auto own = frame.Seats.at(11);
+        for (const f64 later : { 5.0, -5.0 })
+        {
+            frame.Seats[11] = { own.Lift + 1, 1u - own.Index, own.Delivery + later };
+            sample(contact + 6.0);
+            EXPECT_EQ(frame.Seats.at(11).Lift, later > 0.0 ? own.Lift + 1 : own.Lift);
+        }
     }
 
     TEST_F(KestrelLiftTool, RidersOnASlopeBoardOverTheDeckAndMeetTheSnowAfterAStop)
@@ -1275,7 +1284,6 @@ namespace Kestrel::Tests
         const auto& line = watch.View.Cableways.Lines.at(built.Record);
         const auto* lifts = Lifts::Find(scene);
         const auto expected = LiftBoarding::Forecast(*Lifts::FindLift(*lifts, built.Segment), line.Machine, line.Bottom, true, kNineOClock,
-                                                     Lifts::RideSeconds(line.Machine, Lifts::FindLift(*lifts, built.Segment)->LengthMetres),
                                                      static_cast<f64>(kNineOClock), 1.0e4);
         ASSERT_EQ(expected.Num(), 24);
         const u32 ride = Lifts::RideSeconds(line.Machine, Lifts::FindLift(*lifts, built.Segment)->LengthMetres);
@@ -1663,10 +1671,20 @@ namespace Kestrel::Tests
         camera.GetComponent<TransformComponent>().Translation = last + glm::vec3(10.0f, 2.0f, 0.0f);
         Watched behind{ scene, built.Segment, count };
         u32 moving = 0;
-        for (u32 second = 0; second < 60; ++second)
+        std::map<u64, GuestCrowd::Proxy> earlier;
+        for (u32 i = 0; i < 60 * 10; ++i)
         {
-            for (const auto& [id, proxy] : behind.At(second))
-                moving += id > count - 100 && proxy.Pose == GuestCrowd::Clip::Shuffle;
+            auto now = behind.At(i * 0.1);
+            for (const auto& [id, proxy] : now)
+            {
+                if (const auto was = earlier.find(id); id > count - 100 && was != earlier.end() && proxy.Pose == GuestCrowd::Clip::Shuffle)
+                {
+                    // A little at a time, in step with its legs.
+                    const f32 step = glm::distance(proxy.Position, was->second.Position);
+                    moving += step > 0.005f && step < 0.3f;
+                }
+            }
+            earlier = std::move(now);
         }
         const auto& stations = behind.View.Cableways.Lines.at(built.Record).Stations;
         ASSERT_GT(glm::distance(stations[0].Origin, last), LiftVisuals::kNearMetres + 20.0f) << "control";
@@ -1863,12 +1881,12 @@ namespace Kestrel::Tests
         // lift never runs downhill.
         ExpectRefusal(*m_Scene, Line(*m_Scene, "kestrel.lift.rope_tow", { { 20, 10 }, { 20, 246 } }), LL::Refusal::Gradient, "% steep");
         ExpectRefusal(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 30, 246 }, { 30, 10 } }), LL::Refusal::Gradient,
-                      "must not be lower than the bottom station");
+                      "lies lower than the bottom one");
         // Clearance: a single chair across the pit. Its towers cannot reach down
         // into it without the rope cutting its rim, and spanning it leaves the
         // rope more than 30 m above its floor.
         ExpectRefusal(*m_Scene, Line(*m_Scene, "kestrel.lift.single_chair", { { 200, 10 }, { 200, 246 } }), LL::Refusal::Clearance,
-                      "Single chairlift");
+                      "single chairlift");
         // Clearance: the towers cannot be raised past the type's tallest.
         ExpectRefusal(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 60, 10 }, { 60, 246 } }, 15.0f), LL::Refusal::Clearance,
                       "cannot be raised");
@@ -1879,16 +1897,16 @@ namespace Kestrel::Tests
                       "No tower can stand");
         // Crossing: two surface lifts never cross.
         ExpectRefusal(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 80, 60 }, { 118, 70 } }), LL::Refusal::Crossing,
-                      "two surface lifts cannot cross");
+                      "stand on the snow");
         // Land: off the parcel, and through a building.
         ExpectRefusal(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 40, 10 }, { 40, 300 } }), LL::Refusal::Land,
-                      "leaves the construction parcel");
+                      "over the edge");
         Apply(*m_Scene, C::kPlace, Request(140.0f, "kestrel.building.hut"));
         ExpectRefusal(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 140, 10 }, { 140, 200 } }), LL::Refusal::Land,
-                      "overlaps an existing building");
+                      "A building already stands here");
         // The line itself: a pinned tower off the line between the stations.
         ExpectRefusal(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 60, 10 }, { 65, 100 }, { 60, 246 } }), LL::Refusal::Shape,
-                      "on the line between the two stations");
+                      "beside the line");
 
         // Cost: a double chair costs more than a small resort has once it has paid
         // for the 45,000 of lift research.
@@ -1896,7 +1914,7 @@ namespace Kestrel::Tests
         poor->SetRenderingEnabled(false);
         poor->PinGameContent();
         StartSite(*poor, false, 80'000);
-        ExpectRefusal(*poor, Line(*poor, "kestrel.lift.double_chair", { { 40, 20 }, { 40, 230 } }), LL::Refusal::Cost, "Insufficient funds");
+        ExpectRefusal(*poor, Line(*poor, "kestrel.lift.double_chair", { { 40, 20 }, { 40, 230 } }), LL::Refusal::Cost, "not enough money");
     }
 
     // Acceptance (AUD-23): a crossing is allowed when the 3D clearance check
@@ -1910,7 +1928,7 @@ namespace Kestrel::Tests
         const auto tBar = Build(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 128, 20 }, { 128, 236 } }));
         ASSERT_NE(tBar.Record, 0u) << "the build must succeed";
         ExpectRefusal(*m_Scene, Line(*m_Scene, "kestrel.lift.single_chair", { { 116, 60 }, { 246, 60 } }), LL::Refusal::Crossing,
-                      "a crossing needs 3.0 m");
+                      "needs 3.0 m");
 
         const auto chair = Build(*m_Scene, Line(*m_Scene, "kestrel.lift.single_chair", { { 10, 60 }, { 118, 60 }, { 246, 60 } }, 8.0f));
         ASSERT_NE(chair.Record, 0u) << "the build must succeed";
@@ -1981,7 +1999,7 @@ namespace Kestrel::Tests
         Apply(*m_Scene, C::kOpen, C::ObjectCommand{ built.Record });
         EXPECT_NE(LiftCause(*m_Scene, built.Segment), static_cast<u32>(Lifts::StopCause::TestRun));
         EXPECT_NE(LiftCause(*m_Scene, built.Segment), static_cast<u32>(Lifts::StopCause::UnderConstruction));
-        ExpectRefusal(*m_Scene, C::kUndo, built.Record, "has opened");
+        ExpectRefusal(*m_Scene, C::kUndo, built.Record, "has been open");
 
         const glm::vec3 middle(60.0f, 0.0f, 120.0f);
         const GuestFlow::Reading picture = GuestFlow::Read(*m_Scene);
@@ -2192,7 +2210,7 @@ namespace Kestrel::Tests
         const std::array<glm::vec2, 2> points{ glm::vec2(0.0f, 0.0f), glm::vec2(0.0f, 19'990.0f) };
         const auto result = LL::Engineer(chair, points, 0.0, ramp, {});
         EXPECT_EQ(result.Kind, LL::Refusal::Shape);
-        EXPECT_NE(result.Reason.find("on the ground"), std::string::npos) << result.Reason;
+        EXPECT_NE(result.Reason.find("at most 20 km"), std::string::npos) << result.Reason;
     }
 
     // Bands that come within reach where no crossing sample lands: the gap
@@ -2221,7 +2239,7 @@ namespace Kestrel::Tests
         const LL::Layout b = layout({ -100.0, 0.125 }, { 100.0, 0.125 });
         const auto reason = LL::CheckCrossing({ &a, &narrow, 0.05 }, { &b, &narrow, 0.05 }, "the other", Flat);
         ASSERT_TRUE(reason.has_value());
-        EXPECT_NE(reason->find("too narrowly"), std::string::npos) << *reason;
+        EXPECT_NE(reason->find("too closely"), std::string::npos) << *reason;
     }
 
     // Under a surface lift's riders the crossing check reads the ground on every
@@ -2269,7 +2287,7 @@ namespace Kestrel::Tests
         // With no cell lines at all the riders' ground cannot be bounded: refused.
         const auto unbounded = LL::CheckCrossing(chairCrossing, towCrossing, "the tow", peak);
         ASSERT_TRUE(unbounded.has_value());
-        EXPECT_NE(unbounded->find("cannot be bounded"), std::string::npos) << *unbounded;
+        EXPECT_NE(unbounded->find("cannot be measured"), std::string::npos) << *unbounded;
         // With them the riders stand 6 m up at the peak, 0.4 m under the chair.
         const auto reason = LL::CheckCrossing(chairCrossing, towCrossing, "the tow", peak, cells);
         ASSERT_TRUE(reason.has_value());
@@ -2408,7 +2426,7 @@ namespace Kestrel::Tests
         const std::array<glm::vec2, 2> points{ glm::vec2(0.0f, 0.0f), glm::vec2(0.0f, 20.0f) };
         const auto refused = LL::Engineer(chair, points, 0.0, Flat, {});
         EXPECT_EQ(refused.Kind, LL::Refusal::Clearance) << refused.Reason;
-        EXPECT_NE(refused.Reason.find("station to station"), std::string::npos) << refused.Reason;
+        EXPECT_NE(refused.Reason.find("needs none"), std::string::npos) << refused.Reason;
         chair.MaxTowerHeight = 5.000001;
         const auto built = LL::Engineer(chair, points, 0.0, Flat, {});
         ASSERT_TRUE(built.Accepted()) << built.Reason;
@@ -2506,7 +2524,7 @@ namespace Kestrel::Tests
         const auto before = StateDigest::Compute(*m_Scene);
         const auto receipt = Submit(*m_Scene, C::kModify, moved);
         EXPECT_FALSE(receipt.Accepted);
-        EXPECT_NE(receipt.Reason.find("A lift line in the piste network follows this lift"), std::string::npos) << receipt.Reason;
+        EXPECT_NE(receipt.Reason.find("A lift cannot be moved"), std::string::npos) << receipt.Reason;
         EXPECT_EQ(StateDigest::Compute(*m_Scene), before);
     }
 
@@ -2568,7 +2586,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(second.Segment, built.Segment + 1);
         const auto nodes = network->GetNodes().size();
         ExpectRefusal(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 100, 20 }, { 100, 400 } }), LL::Refusal::Land,
-                      "leaves the construction parcel");
+                      "over the edge");
         EXPECT_EQ(N::Find(*m_Scene)->GetNodes().size(), nodes);
     }
 
@@ -2676,8 +2694,8 @@ namespace Kestrel::Tests
         ASSERT_EQ(N::Find(*m_Scene)->GetNodes().size(), 4u);
         EXPECT_EQ(N::Find(*m_Scene)->GetGraph().Nodes.at(first.Top).Outgoing.size(), 1u);
         EXPECT_EQ(N::Find(*m_Scene)->GetGraph().Nodes.at(second.Bottom).Incoming.size(), 1u);
-        ExpectRefusal(*m_Scene, C::kUndo, first.Record, "joined");
-        ExpectRefusal(*m_Scene, C::kUndo, second.Record, "joined");
+        ExpectRefusal(*m_Scene, C::kUndo, first.Record, "starts or ends here");
+        ExpectRefusal(*m_Scene, C::kUndo, second.Record, "starts or ends here");
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{}));
         EXPECT_EQ(Cash(*m_Scene), before);
         EXPECT_EQ(N::Find(*m_Scene)->GetNodes().size(), 4u);
@@ -2741,7 +2759,9 @@ namespace Kestrel::Tests
                     const auto rejected = liftFirst ? Submit(*scene, N::kBuildTrail, trail) : Submit(*scene, LiftTool::kBuildCommand, chair);
                     EXPECT_FALSE(rejected.Accepted);
                     EXPECT_EQ(rejected.Reason, check.Reason);
-                    EXPECT_NE(rejected.Reason.find("clearance"), std::string::npos) << rejected.Reason;
+                    // A rope with no room at all over a skier has no number to give.
+                    EXPECT_TRUE(rejected.Reason.find("above the skiers") != std::string::npos || rejected.Reason.find("too low here to ski under") != std::string::npos)
+                        << rejected.Reason;
                     EXPECT_EQ(StateDigest::Compute(*scene), before);
                     continue;
                 }
@@ -2762,8 +2782,8 @@ namespace Kestrel::Tests
                 const auto type = GeometryFor("kestrel.lift.single_chair");
                 const LL::CrossingLine lift{ &*line, &type, kLiftCorridor };
                 const auto missing = N::CheckTrailCrossing(records[liftFirst ? 1 : 0], lift, {}, {});
-                ASSERT_TRUE(missing);
-                EXPECT_NE(missing->find("cannot be bounded"), std::string::npos) << *missing;
+                ASSERT_TRUE(missing.Found());
+                EXPECT_EQ(missing.Conflict.What, LL::TrailConflict::Kind::Unmeasured) << missing.Text;
             }
         }
     }
@@ -2802,7 +2822,7 @@ namespace Kestrel::Tests
                 EXPECT_EQ(verdict.Accepted, !ridge) << verdict.Reason;
                 if (ridge)
                 {
-                    EXPECT_NE(verdict.Reason.find("clearance"), std::string::npos) << verdict.Reason;
+                    EXPECT_NE(verdict.Reason.find(liftFirst ? "too low here to ski under" : "above the skiers"), std::string::npos) << verdict.Reason;
                     const auto before = StateDigest::Compute(*scene);
                     const auto rejected = liftFirst ? Submit(*scene, N::kBuildTrail, trail) : Submit(*scene, LiftTool::kBuildCommand, chair);
                     EXPECT_FALSE(rejected.Accepted);
@@ -2829,7 +2849,8 @@ namespace Kestrel::Tests
         trail.Name[0] = 'A';
         const auto denied = C::GetTrailPreview(*m_Scene, trail);
         EXPECT_FALSE(denied.Verdict.Accepted);
-        EXPECT_NE(denied.Verdict.Reason.find("clearance"), std::string::npos) << denied.Verdict.Reason;
+        EXPECT_EQ(denied.Problem.What, N::TrailProblem::Kind::Lift) << denied.Verdict.Reason;
+        EXPECT_EQ(denied.Problem.Conflict.What, LL::TrailConflict::Kind::LowRope) << denied.Verdict.Reason;
         trail.WidthsCm = { 800, 800 };
         const auto accepted = C::GetTrailPreview(*m_Scene, trail);
         ASSERT_TRUE(accepted.Verdict.Accepted) << accepted.Verdict.Reason;
@@ -2930,7 +2951,7 @@ namespace Kestrel::Tests
                 const f32 halfGauge = line.Gauge * 0.5f;
                 const f32 wheelRadius = halfGauge;
                 const glm::vec3 wheelUp(0.0f, 1.0f, 0.0f); // every wheel lies level
-                // The sign shows whether a lift runs. Nothing else is added to the station's model:
+                // A symbol shows when a lift needs the player. Nothing else is added to the station's model:
                 // the owner saw the old signal arm as a red thing sticking out of the lift.
                 for (const u64 id : world.SharedOwners)
                 {
@@ -3137,6 +3158,57 @@ namespace Kestrel::Tests
     }
 
     // A queue longer than the ground that is read at first stands on the snow to its end.
+    // At an empty lift the next carrier is the guest's own (#2191), and who has only just come out of
+    // a building may have to be on its way to the mark at once: from beside it, never first out of
+    // the station and back in.
+    TEST_F(KestrelLiftTool, WhoComesLateToAnEmptyChairliftGoesStraightToItsChair)
+    {
+        for (const std::string_view type : { "kestrel.lift.single_chair", "kestrel.lift.double_chair" })
+        {
+            SCOPED_TRACE(type);
+            m_Scene = Scene::Create();
+            m_Scene->SetRenderingEnabled(false);
+            m_Scene->PinGameContent();
+            const auto built = OpenWithQueue(*m_Scene, type, 1);
+            GuestCrowd::ProxyWorld world;
+            world.Watching = true;
+            const auto present = [&](f64 now)
+            {
+                LiftVisuals::Present(*m_Scene, world.Cableways, now, false);
+                GuestCrowd::Refresh(*m_Scene, world);
+            };
+            present(static_cast<f64>(kNineOClock));
+            Guests::Guest guest;
+            guest.Id = Lifts::kGuestRiderBit | 1;
+            guest.Act = Guests::Activity::WithLift;
+            guest.Where = built.Segment;
+            GuestCrowd::Passage passage;
+            passage.From = LookAhead::Came::Other;
+            u32 late = 0;
+            for (u64 second = 0; second < 8; ++second)
+            {
+                guest.Since = kNineOClock + second;
+                const f64 since = static_cast<f64>(guest.Since);
+                present(since);
+                const auto& leaving = world.Cableways.Lines.at(built.Record).Leaving;
+                if (leaving.IsEmpty() || leaving[0].Leave > since || leaving[0].Pass < since + 1.0)
+                    continue;
+                ++late;
+                const f64 pass = leaving[0].Pass;
+                GuestCrowd::Proxy proxy, last;
+                for (u32 i = 0; since + i / 60.0 < pass; ++i)
+                {
+                    present(since + i / 60.0);
+                    ASSERT_TRUE(GuestCrowd::MapGuest(guest, world, since + i / 60.0, 0.0f, proxy, passage));
+                    if (i > 0)
+                        ASSERT_LT(glm::distance(proxy.Position, last.Position), 0.12f) << i / 60.0 << " s after it came, in second " << second;
+                    last = proxy;
+                }
+            }
+            EXPECT_GT(late, 0u) << "control: somebody came when it was time to go to the mark";
+        }
+    }
+
     // Films showed guests flying over the hut to the back of a queue that stands on a hillside.
     TEST_F(KestrelLiftTool, TheWayToTheBackOfAQueueIsOverTheSnow)
     {
@@ -3236,7 +3308,8 @@ namespace Kestrel::Tests
         EXPECT_GT(off, 10u);
     }
 
-    TEST_F(KestrelLiftTool, StationLabelsUseReadableScreenSpaceUIAndSurviveRebase)
+    // The symbol over a valley station (#2207), with the view's size and the text's.
+    TEST_F(KestrelLiftTool, AClosedLiftHasOneSymbolThatGoesWhenItIsTestedAndSurvivesARebase)
     {
         auto& scene = *m_Scene;
         StartSite(scene, false);
@@ -3245,46 +3318,39 @@ namespace Kestrel::Tests
         LiftVisuals::World world;
         LiftVisuals::Present(scene, world, 0.0, true);
         ASSERT_TRUE(world.Lines.contains(built.Record));
-        const auto& line = world.Lines.at(built.Record);
-        for (i32 end = 0; end < 2; ++end)
-        {
-            const auto entity = scene.TryGetEntityWithUUID(UUID(line.Labels[end]));
-            ASSERT_TRUE(entity);
-            ASSERT_TRUE(entity->HasComponent<UICanvasComponent>());
-            ASSERT_TRUE(entity->HasComponent<UIRectTransformComponent>());
-            ASSERT_TRUE(entity->HasComponent<UIWorldAnchorComponent>());
-            ASSERT_TRUE(entity->HasComponent<UIPanelComponent>());
-            ASSERT_TRUE(entity->HasComponent<UITextComponent>());
-            EXPECT_FALSE(entity->HasComponent<TextComponent>());
-            const auto& canvas = entity->GetComponent<UICanvasComponent>();
-            EXPECT_EQ(canvas.m_RenderMode, UICanvasRenderMode::ScreenSpaceOverlay);
-            EXPECT_EQ(canvas.m_ScaleMode, UICanvasScaleMode::ConstantPixelSize);
-            EXPECT_LT(canvas.m_SortOrder, 0);
-            const auto& text = entity->GetComponent<UITextComponent>();
-            EXPECT_GE(text.m_FontSize, 14.0f);
-            EXPECT_FALSE(text.m_Text.empty());
-            const auto& rect = entity->GetComponent<UIRectTransformComponent>();
-            EXPECT_GE(rect.m_SizeDelta.x, 72.0f);
-            EXPECT_GE(rect.m_SizeDelta.y, 24.0f);
-            EXPECT_EQ(entity->GetComponent<UIWorldAnchorComponent>().m_TargetEntity, entity->GetUUID());
-        }
-        Apply(scene, C::kTest, C::ObjectCommand{ built.Record });
-        LiftVisuals::Present(scene, world, 1.0, true);
-        const auto bottom = scene.TryGetEntityWithUUID(UUID(world.Lines.at(built.Record).Labels[0]));
-        ASSERT_TRUE(bottom);
-        EXPECT_NE(bottom->GetComponent<UITextComponent>().m_Text.find("Test run"), std::string::npos);
-        const glm::vec3 beforePos = bottom->GetComponent<TransformComponent>().Translation;
+        const u64 id = world.Lines.at(built.Record).Symbol;
+        const auto entity = scene.TryGetEntityWithUUID(UUID(id));
+        ASSERT_TRUE(entity);
+        ASSERT_TRUE(entity->HasComponent<UIWorldAnchorComponent>());
+        ASSERT_TRUE(entity->HasComponent<UIPanelComponent>());
+        ASSERT_TRUE(entity->HasComponent<UIImageComponent>());
+        EXPECT_FALSE(entity->HasComponent<UITextComponent>()) << "no block of text over a lift";
+        const auto& canvas = entity->GetComponent<UICanvasComponent>();
+        EXPECT_EQ(canvas.m_RenderMode, UICanvasRenderMode::ScreenSpaceOverlay);
+        EXPECT_LT(canvas.m_SortOrder, 0) << "under the HUD";
+        // Built and not opened yet: closed, and a barred disc says so.
+        EXPECT_EQ(entity->GetComponent<UIImageComponent>().m_IconName, "no");
+        EXPECT_GT(entity->GetComponent<UIPanelComponent>().m_BackgroundColor.a, 0.5f);
+        EXPECT_EQ(entity->GetComponent<UIWorldAnchorComponent>().m_TargetEntity, entity->GetUUID());
+        EXPECT_GE(entity->GetComponent<UIRectTransformComponent>().m_SizeDelta.x, 24.0f);
+
+        const glm::vec3 beforePos = entity->GetComponent<TransformComponent>().Translation;
         const glm::vec3 shift(-120.0f, 5.0f, 340.0f);
         scene.RebaseOrigin(shift);
-        EXPECT_LT(glm::distance(bottom->GetComponent<TransformComponent>().Translation, beforePos + shift), 1e-4f);
-        const auto labelIds = world.Lines.at(built.Record).Labels;
+        EXPECT_LT(glm::distance(entity->GetComponent<TransformComponent>().Translation, beforePos + shift), 1e-4f);
+
+        Apply(scene, C::kTest, C::ObjectCommand{ built.Record });
+        LiftVisuals::Present(scene, world, 1.0, true);
+        ASSERT_EQ(world.Lines.at(built.Record).Symbol, id);
+        EXPECT_TRUE(entity->GetComponent<UIImageComponent>().m_IconName.empty()) << "a lift being tested needs nobody";
+        EXPECT_LE(entity->GetComponent<UIPanelComponent>().m_BackgroundColor.a, 1e-4f);
+
         Apply(scene, C::kUndo, C::ObjectCommand{ built.Record });
         LiftVisuals::Present(scene, world, 2.0, true);
-        for (const u64 id : labelIds)
-            EXPECT_FALSE(scene.TryGetEntityWithUUID(UUID(id)));
+        EXPECT_FALSE(scene.TryGetEntityWithUUID(UUID(id)));
     }
 
-    TEST_F(KestrelLiftTool, StationLabelsCullOverlappingDistantStationsAndRecoverWhenCameraMoves)
+    TEST_F(KestrelLiftTool, SymbolsNeverOverlapKeepTheirShareOfTheViewAndAreFoundUnderThePointer)
     {
         auto& scene = *m_Scene;
         StartSite(scene, false);
@@ -3297,8 +3363,7 @@ namespace Kestrel::Tests
             records[static_cast<sizet>(i)] = built.Record;
         }
 
-        // Primary camera looking along the row of bottom stations so distant labels
-        // project directly behind nearer ones, matching the 10-lift station view.
+        // Looking along the row of valley stations, so far symbols lie behind nearer ones.
         Entity camEntity = scene.CreateEntity("Camera");
         auto& camComp = camEntity.AddComponent<CameraComponent>();
         camComp.Primary = true;
@@ -3314,98 +3379,42 @@ namespace Kestrel::Tests
             camXform.Translation = eye;
             camXform.SetRotationEuler(glm::eulerAngles(glm::quat_cast(look)));
         };
-        aimCamera({ 36.0f, 16.0f, 150.0f }, { 40.0f, 11.0f, 20.0f });
-        scene.OnViewportResize(1920, 1080);
 
         LiftVisuals::World world;
-        LiftVisuals::Present(scene, world, 0.0, true);
-        const glm::mat4 vp = camComp.Camera.GetProjection() * glm::inverse(scene.GetWorldTransform(static_cast<entt::entity>(camEntity)));
-        UILayoutSystem::ResolveLayout(scene, 1920, 1080, vp);
-
-        struct VisibleBox
+        const auto check = [&](u32 width, u32 height, u64 nearest)
         {
-            u64 Record = 0;
-            i32 End = 0;
-            glm::vec2 Pos{ 0.0f };
-            glm::vec2 Size{ 0.0f };
-        };
-        const auto collectVisible = [&](const glm::mat4& activeVP, i32& outInViewportCulled) -> std::vector<VisibleBox>
-        {
-            std::vector<VisibleBox> boxes;
-            outInViewportCulled = 0;
-            for (const u64 rec : records)
+            scene.OnViewportResize(width, height);
+            LiftVisuals::Present(scene, world, 0.0, true);
+            const glm::mat4 vp = camComp.Camera.GetProjection() * glm::inverse(scene.GetWorldTransform(static_cast<entt::entity>(camEntity)));
+            UILayoutSystem::ResolveLayout(scene, width, height, vp);
+            ASSERT_GT(world.PlacedSymbols.Num(), 0);
+            EXPECT_LT(world.PlacedSymbols.Num(), world.SymbolCandidates.Num()) << "symbols behind others wait";
+            bool nearestShown = false;
+            for (i32 a = 0; a < world.PlacedSymbols.Num(); ++a)
             {
-                const auto& line = world.Lines.at(rec);
-                for (i32 end = 0; end < 2; ++end)
+                const auto& slot = world.PlacedSymbols[a];
+                nearestShown |= slot.Record == nearest;
+                const auto entity = scene.TryGetEntityWithUUID(UUID(slot.Entity));
+                ASSERT_TRUE(entity && entity->HasComponent<UIResolvedRectComponent>());
+                const auto& rect = entity->GetComponent<UIResolvedRectComponent>();
+                // Where it is drawn is where the pointer finds it.
+                EXPECT_LT(glm::distance(rect.m_Position, slot.Min), 1.5f);
+                EXPECT_NEAR(rect.m_Size.y / static_cast<f32>(height), 28.0f / 1080.0f, 0.002f);
+                EXPECT_EQ(LiftVisuals::SymbolAt(world, rect.m_Position + rect.m_Size * 0.5f), slot.Record);
+                for (i32 b = 0; b < a; ++b)
                 {
-                    const auto entity = scene.TryGetEntityWithUUID(UUID(line.Labels[end]));
-                    EXPECT_TRUE(entity);
-                    if (!entity)
-                        continue;
-                    const auto& text = entity->GetComponent<UITextComponent>();
-                    const auto& panel = entity->GetComponent<UIPanelComponent>();
-                    const auto& anchor = entity->GetComponent<UIWorldAnchorComponent>();
-                    if (text.m_Text.empty())
-                    {
-                        EXPECT_EQ(static_cast<u64>(anchor.m_TargetEntity), 0u);
-                        EXPECT_LE(panel.m_BackgroundColor.a, 1e-4f);
-                        const glm::vec3 wp = scene.ComputeWorldPosition(*entity) + anchor.m_WorldOffset;
-                        const glm::vec4 clip = activeVP * glm::vec4(wp, 1.0f);
-                        if (clip.w > 0.0f)
-                        {
-                            const glm::vec3 ndc = glm::vec3(clip) / clip.w;
-                            if (ndc.x >= -1.0f && ndc.x <= 1.0f && ndc.y >= -1.0f && ndc.y <= 1.0f &&
-                                ndc.z >= -1.0f && ndc.z <= 1.0f)
-                                ++outInViewportCulled;
-                        }
-                        continue;
-                    }
-                    EXPECT_EQ(anchor.m_TargetEntity, entity->GetUUID());
-                    EXPECT_GT(panel.m_BackgroundColor.a, 0.5f);
-                    const bool hasResolved = entity->HasComponent<UIResolvedRectComponent>();
-                    EXPECT_TRUE(hasResolved);
-                    if (!hasResolved)
-                        continue;
-                    const auto& resolved = entity->GetComponent<UIResolvedRectComponent>();
-                    boxes.push_back(VisibleBox{ rec, end, resolved.m_Position, resolved.m_Size });
+                    const auto& other = world.PlacedSymbols[b];
+                    EXPECT_FALSE(slot.Min.x < other.Max.x && other.Min.x < slot.Max.x && slot.Min.y < other.Max.y && other.Min.y < slot.Max.y);
                 }
             }
-            for (sizet a = 0; a < boxes.size(); ++a)
-            {
-                for (sizet b = a + 1; b < boxes.size(); ++b)
-                {
-                    const bool overlaps = boxes[a].Pos.x < boxes[b].Pos.x + boxes[b].Size.x &&
-                                          boxes[a].Pos.x + boxes[a].Size.x > boxes[b].Pos.x &&
-                                          boxes[a].Pos.y < boxes[b].Pos.y + boxes[b].Size.y &&
-                                          boxes[a].Pos.y + boxes[a].Size.y > boxes[b].Pos.y;
-                    EXPECT_FALSE(overlaps) << "Labels overlap between record " << boxes[a].Record << ":" << boxes[a].End
-                                           << " and " << boxes[b].Record << ":" << boxes[b].End;
-                }
-            }
-            return boxes;
+            EXPECT_TRUE(nearestShown) << "of lifts that need the same, the nearest keeps its symbol";
+            EXPECT_EQ(LiftVisuals::SymbolAt(world, glm::vec2(1.0f)), 0u);
         };
-
-        i32 culledCount = 0;
-        const auto visibleFirst = collectVisible(vp, culledCount);
-        EXPECT_GT(culledCount, 0);
-        // The closest bottom station (records[5] at z=130) must stay visible and unobstructed.
-        const auto frontLabel = scene.TryGetEntityWithUUID(UUID(world.Lines.at(records[5]).Labels[0]));
-        ASSERT_TRUE(frontLabel);
-        EXPECT_FALSE(frontLabel->GetComponent<UITextComponent>().m_Text.empty());
-        EXPECT_GT(visibleFirst.size(), 0u);
-
-        // Move the camera directly in front of the farthest station (records[0] at z=20):
-        // its label must recover with intact text and remain non-overlapping.
+        aimCamera({ 36.0f, 16.0f, 150.0f }, { 40.0f, 11.0f, 20.0f });
+        ASSERT_NO_FATAL_FAILURE(check(1920, 1080, records[5]));
+        ASSERT_NO_FATAL_FAILURE(check(3840, 2160, records[5]));
+        // From the other end of the row the far station's symbol is back.
         aimCamera({ 36.0f, 16.0f, 0.0f }, { 40.0f, 11.0f, 130.0f });
-        LiftVisuals::Present(scene, world, 1.0, true);
-        const glm::mat4 vp2 = camComp.Camera.GetProjection() * glm::inverse(scene.GetWorldTransform(static_cast<entt::entity>(camEntity)));
-        UILayoutSystem::ResolveLayout(scene, 1920, 1080, vp2);
-        i32 culledSecond = 0;
-        const auto visibleSecond = collectVisible(vp2, culledSecond);
-        EXPECT_GT(culledSecond, 0);
-        EXPECT_GT(visibleSecond.size(), 0u);
-        const auto backLabel = scene.TryGetEntityWithUUID(UUID(world.Lines.at(records[0]).Labels[0]));
-        ASSERT_TRUE(backLabel);
-        EXPECT_FALSE(backLabel->GetComponent<UITextComponent>().m_Text.empty());
+        ASSERT_NO_FATAL_FAILURE(check(1920, 1080, records[0]));
     }
 } // namespace Kestrel::Tests

@@ -19,6 +19,8 @@
 #include "Kestrel/Presentation/LiftBoarding.h"
 #include "Kestrel/Presentation/LiftVisuals.h"
 #include "Kestrel/Presentation/LookAhead.h"
+#include "Kestrel/Presentation/PisteMarks.h"
+#include "Kestrel/Signs/PisteSigns.h"
 
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Core/Base.h"
@@ -233,6 +235,10 @@ namespace Kestrel::GuestCrowd
 
     // The sample the current crowd members were built from, until the next Present.
     [[nodiscard]] const LiftVisuals::World* LiftFrame(const OloEngine::Scene& scene);
+    // The built pistes' marks as the last Present left them (#2206).
+    [[nodiscard]] const PisteMarks::World* MarkFrame(const OloEngine::Scene& scene);
+    // The signs on the slopes as the last Present left them (#2186).
+    [[nodiscard]] const Signs::World* SignFrame(const OloEngine::Scene& scene);
 
     // The crowd members the owners hold now, per body (0 before the first Present).
     [[nodiscard]] std::array<std::span<const OloEngine::InstanceData>, kMaxBodies> Members(const OloEngine::Scene& scene);

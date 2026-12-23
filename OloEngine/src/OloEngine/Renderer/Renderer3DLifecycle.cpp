@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Core/LaunchProgress.h"
+#include "OloEngine/Snow/SnowRelief.h"
 #include "OloEngine/Math/Math.h"
 #include "OloEngine/Core/CVar.h"
 #include "OloEngine/Core/DebugLevers.h"
@@ -792,6 +793,7 @@ namespace OloEngine
         note("LightmapUBO", s_Data.LightmapUBO != nullptr); // #1541
         note("DecalReceiverIntersectionQueries", s_Data.DecalReceiverIntersectionQueries[0].IsValid());
         note("DecalVisibilityQueries", s_Data.DecalVisibilityQueries[0].IsValid());
+        note("SnowSurface", s_Data.Scene.SnowSurface != nullptr); // #2165
         // Reflection-probe cubemap arrays + UBO + cluster-mask SSBO (#705).
         note("ReflectionProbeArray", s_Data.ReflectionProbes.IsInitialized());
         // The GPU path tracer's by-address tables (#1055).
@@ -839,6 +841,7 @@ namespace OloEngine
         census.ScenePublications += scene.GlobalBRDFLutMapID.IsValid() ? 1u : 0u;
         census.ScenePublications += scene.GlobalEnvironmentMapID.IsValid() ? 1u : 0u;
         census.ScenePublications += scene.Cloudscape.Enabled ? 1u : 0u;
+        census.ScenePublications += scene.SnowSurface ? 1u : 0u;
 
         const auto& frame = s_Data.Frame;
         census.FrameHandOffs = static_cast<u32>(frame.RayTracedShadowLightRequests.Num() + frame.GroomStrandRequests.Num() +
@@ -959,6 +962,8 @@ namespace OloEngine
         // Shutdown snow systems
         SnowEjectaSystem::Shutdown();
         SnowAccumulationSystem::Shutdown();
+        SnowRelief::Shutdown();
+        s_Data.Scene.SnowSurface = nullptr;
 
         // Water-disturbance field (issue #967)
         WaterDisturbanceSystem::Shutdown();

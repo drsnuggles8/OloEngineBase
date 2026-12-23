@@ -395,23 +395,37 @@ namespace Kestrel::Tests
         EXPECT_TRUE(found);
     }
 
-    // The sign over a valley station, read from any distance without the overlay.
-    TEST(KestrelGuestFlow, TheStationSignGivesTheLiftItsQueueAndItsWait)
+    // The symbol over a valley station (#2207): only a lift that needs the player has one.
+    TEST(KestrelGuestFlow, OnlyALiftThatNeedsThePlayerHasASymbol)
     {
+        using LiftVisuals::Attention;
         LiftVisuals::Line line;
         line.Status = { Lifts::LiftState::Running, Lifts::StopCause::None };
-        line.Waiting = 120;
-        line.Riding = 30;
-        line.WaitSeconds = 14 * 60;
-        EXPECT_EQ(LiftVisuals::StationSign(1, line), "!  Lift #1 open   120 waiting, 14 min   30 riding");
+        EXPECT_EQ(LiftVisuals::AttentionOf(line), Attention::None);
         line.WaitSeconds = Guests::Tuning::kToleratedWaitSeconds;
-        EXPECT_EQ(LiftVisuals::StationSign(1, line), "Lift #1 open   120 waiting, 10 min   30 riding") << "a wait guests accept is no alarm";
+        EXPECT_EQ(LiftVisuals::AttentionOf(line), Attention::None) << "a wait guests accept is no alarm";
+        line.WaitSeconds = 14 * 60;
+        EXPECT_EQ(LiftVisuals::AttentionOf(line), Attention::Queue);
         line.Status = { Lifts::LiftState::Closing, Lifts::StopCause::AfterHours };
-        EXPECT_EQ(LiftVisuals::StationSign(1, line), "Lift #1 closing   120 waiting, 10 min");
-        line.WaitSeconds = 90 * 60;
-        EXPECT_EQ(LiftVisuals::StationSign(1, line), "!  Lift #1 closing   120 waiting, 90 min") << "its last riders still wait";
-        line.Status = { Lifts::LiftState::Stopped, Lifts::StopCause::NoOperators };
-        EXPECT_EQ(LiftVisuals::StationSign(1, line), Lifts::Describe(Lifts::StopCause::NoOperators));
+        EXPECT_EQ(LiftVisuals::AttentionOf(line), Attention::Queue) << "its last riders still wait";
+        line.WaitSeconds = 0;
+        line.Status = { Lifts::LiftState::TestRun, Lifts::StopCause::TestRun };
+        EXPECT_EQ(LiftVisuals::AttentionOf(line), Attention::None) << "the player is testing it";
+        const std::array<std::pair<Lifts::StopCause, Attention>, 7> causes{ { { Lifts::StopCause::AfterHours, Attention::None },
+                                                                              { Lifts::StopCause::OutOfSeason, Attention::None },
+                                                                              { Lifts::StopCause::UnderConstruction, Attention::Closed },
+                                                                              { Lifts::StopCause::TemporaryClosure, Attention::Closed },
+                                                                              { Lifts::StopCause::NoOperators, Attention::Fault },
+                                                                              { Lifts::StopCause::NotInNetwork, Attention::Fault },
+                                                                              { Lifts::StopCause::LineRebound, Attention::Fault } } };
+        for (const auto& [cause, attention] : causes)
+        {
+            line.Status = { Lifts::LiftState::Stopped, cause };
+            EXPECT_EQ(LiftVisuals::AttentionOf(line), attention) << Lifts::Describe(cause);
+        }
+        // Each state says one thing in one sentence at most, never "it is this or that".
+        for (u32 cause = 0; cause <= static_cast<u32>(Lifts::StopCause::LineRebound); ++cause)
+            EXPECT_EQ(Lifts::Describe(static_cast<Lifts::StopCause>(cause)).find("or closed by"), std::string_view::npos);
     }
 
     TEST(KestrelGuestFlow, AQueueIsExplainedByItsCause)

@@ -177,15 +177,15 @@ New-Item -ItemType Directory -Force ../build-cached | Out-Null
 ## First Descent lab
 
 Run the [playable fixture](../../Fixtures/cp1-first-descent.json) against the same
-`Scenes/KestrelStart.olo` as a new sandbox. The 10 km Slice Valley DEM supplies the
-ground for every quote. Neither the scene nor the launcher builds anything. In the
-**First Descent lab**, the launcher submits the test staffing command and advances
-to 08:25 on 1 January 1950. F6 offers the same opt-in in an empty valley before
-that instant in loose Play. New sandbox [hires operators automatically](../gameplay/lifts.md).
+`Scenes/KestrelStart.olo` as a new game. The 10 km Slice Valley DEM supplies the
+ground for every quote. Neither the scene nor the launcher builds anything. The fixture,
+and the launcher's scripted check `--playtest-cp1`, submit the test staffing command and
+advance to 08:25 on 1 January 1950. No player can: a new game
+[hires operators automatically](../gameplay/lifts.md).
 An eligible lift without coverage under the resort limit stops with `NoOperators`.
 Continue restores the saved policy. Both use the native economy's morning visitors.
 
-At this site a valley station inside the blue posts also serves as its own access
+At this site a valley station inside the base area also serves as its own access
 node. The 45 m radius around (342, −1816) metres is a map layout choice for this
 experiment. A lift outside can still be a transfer. The lab builds the unlocked
 rope tow from the centre to (342, −2070), then Larch Meadow from the top via
@@ -322,6 +322,10 @@ line, and the lifts hold no other guest), `guest_revenue_posted`, `guest_peak_re
 `lift_costs_posted`. The CPU per simulated hour is `performance.cpu_seconds` over the run's simulated
 hours. `KestrelGuestsScale` runs the 1k rung inside `Kestrel-Tests`.
 
+The [wait batch](../../Fixtures/cp1-guests-waits.json) runs the same day in a quiet and in a crowded resort on eight
+lifts. Compare `metrics.lifts.average_wait_seconds` and `boarded` between two builds: a change to who boards when shows in
+the quiet one as the wait, and must leave the crowded one's riders alone.
+
 Run each rung in its own process for isolated peak memory, from `OloEditor/` with a Release build:
 
 ```powershell
@@ -332,4 +336,7 @@ New-Item -ItemType Directory -Force ../build-cached | Out-Null
 ../bin/Release/OloServer/OloServer.exe --project KestrelProject/Kestrel.oloproj `
   --run-fixture KestrelProject/Fixtures/cp1-guests.json --seeds 42 `
   --config KestrelProject/Fixtures/cp1-guests-speeds.json --report ../build-cached/cp1-guests-speeds.json
+../bin/Release/OloServer/OloServer.exe --project KestrelProject/Kestrel.oloproj `
+  --run-fixture KestrelProject/Fixtures/cp1-guests.json --seeds 42 `
+  --config KestrelProject/Fixtures/cp1-guests-waits.json --report ../build-cached/cp1-guests-waits.json
 ```

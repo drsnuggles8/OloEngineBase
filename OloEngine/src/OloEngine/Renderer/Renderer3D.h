@@ -49,6 +49,7 @@
 #include "OloEngine/Wind/WindSystem.h"
 #include "OloEngine/Snow/SnowAccumulationSystem.h"
 #include "OloEngine/Snow/SnowEjectaSystem.h"
+#include "OloEngine/Snow/SnowSurfaceMap.h"
 #include "OloEngine/Renderer/Water/WaterDisturbanceSystem.h"
 #include "OloEngine/Renderer/Water/WaterFoam.h"
 #include "OloEngine/Renderer/Water/WaterWakeSystem.h"
@@ -910,8 +911,9 @@ namespace OloEngine
         // Used by Scene's InstancedMeshComponent loop to plumb authored
         // per-instance tints + free-float data end-to-end. When supplied,
         // drawLinks names one GPU Scene record per source before culling.
+        // frustumCull false draws every instance, on the CPU and the GPU route.
         static CommandPacket* DrawMeshInstanced(const Ref<Mesh>& mesh, std::span<const InstanceData> instances, const Material& material, bool isStatic = true, u64 ownerKey = 0,
-                                                std::span<const u32> drawLinks = {});
+                                                std::span<const u32> drawLinks = {}, bool frustumCull = true);
         static bool SubmitCrowdTiers(const std::array<Ref<Mesh>, 3>& meshes, const Material& material,
                                      u32 memberCount, const CrowdCull& cull);
         static std::span<const InstanceData> CommitCrowdRaster(u64 owner, std::span<const InstanceData> placements,
@@ -1853,7 +1855,8 @@ namespace OloEngine
         static void AddTerrainShadowCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 patchVertexCount,
                                            const glm::mat4& transform, RHI::ResourceHandle heightmapTextureID,
                                            const ShaderBindingLayout::TerrainUBO& terrainUBO,
-                                           const ShadowCasterFootprint& footprint = {});
+                                           const ShadowCasterFootprint& footprint = {},
+                                           RHI::ResourceHandle splatmapTextureID = {}, RHI::ResourceHandle splatmap1TextureID = {});
         // Terrain casters the last rendered frame's shadow pass was handed
         // (ShadowRenderPass::GetTerrainCasterCountLastFrame); 0 with no pass.
         [[nodiscard]] static u32 GetTerrainShadowCasterCountLastFrame();
@@ -2177,6 +2180,17 @@ namespace OloEngine
             RHI::ResourceHandle albedoTextureID,
             i32 entityID = -1);
 
+        // A transparent decal that is a ground mark (Terrain/GroundMark.h): drawn after every
+        // other decal, a higher Order over a lower one, because the distance of two projection
+        // boxes does not say which picture lies on top. Dye multiplies the lit ground by the
+        // mark's premultiplied colour instead of covering it.
+        struct DecalMark
+        {
+            u8 Order = 0;
+            bool Dye = false;
+            bool Active = false;
+        };
+
         // Extended decal rendering — mode picks the G-Buffer channel (0=Albedo,
         // 1=Normal, 2=RMA) and the corresponding shader variant. Pass the matching
         // texture for that mode in the relevant slot; unused slots can be 0.
@@ -2194,7 +2208,23 @@ namespace OloEngine
             RHI::ResourceHandle rmaTextureID,
             DrawDecalCommand::DecalMode mode,
             bool transparent,
-            i32 entityID = -1);
+            i32 entityID,
+            const DecalMark& mark);
+        static CommandPacket* DrawDecal(
+            const glm::mat4& decalTransform,
+            const glm::mat4& inverseDecalTransform,
+            const glm::vec4& decalColor,
+            const glm::vec4& decalParams,
+            RHI::ResourceHandle albedoTextureID,
+            RHI::ResourceHandle normalTextureID,
+            RHI::ResourceHandle rmaTextureID,
+            DrawDecalCommand::DecalMode mode,
+            bool transparent,
+            i32 entityID = -1)
+        {
+            return DrawDecal(decalTransform, inverseDecalTransform, decalColor, decalParams, albedoTextureID, normalTextureID, rmaTextureID, mode,
+                             transparent, entityID, DecalMark{});
+        }
 
         // Octahedral impostor parameters for a foliage layer (issue #433).
         // Enabled == false selects the flat-billboard path (all other fields
@@ -2306,7 +2336,9 @@ namespace OloEngine
             // The far card's normal lane (#1533, FoliageLod::CardNormalLane): 0 for
             // a legacy card, whose +Y normal and instance yaw are untouched;
             // otherwise the card is the layer mesh's bake, faced to the eye.
-            f32 cardNormalLane = 0.0f, RHI::ResourceHandle plantParent = {}, RHI::ResourceHandle plantTable = {});
+            f32 cardNormalLane = 0.0f, RHI::ResourceHandle plantParent = {}, RHI::ResourceHandle plantTable = {},
+            // First plant row of a direct draw; an indirect draw reads its own.
+            u32 firstInstance = 0);
 
         // Water rendering parameters (grouped to avoid 25+ parameter function)
         struct WaterDrawParams
@@ -2432,6 +2464,24 @@ namespace OloEngine
         [[nodiscard]] static const CloudscapeRenderState& GetCloudscapeState()
         {
             return s_Data.Scene.Cloudscape;
+        }
+
+        // The snow map of the scene being drawn (issue #2165), or null. Written
+        // every frame by Scene::ProcessScene3DSharedLogic. It has an effect only
+        // while GetSnowSettings().Surface.Enabled.
+        static void SetSnowSurface(Ref<SnowSurfaceMap> surface)
+        {
+            s_Data.Scene.SnowSurface = std::move(surface);
+        }
+        [[nodiscard]] static const Ref<SnowSurfaceMap>& GetSnowSurface()
+        {
+            return s_Data.Scene.SnowSurface;
+        }
+        // The Snow UBO this frame's shading reads. The foliage dispatch copies
+        // the map frame from it, so trees and ground cannot disagree.
+        [[nodiscard]] static const SnowUBOData& GetSnowGPUData()
+        {
+            return s_Data.SceneEffectsGPU.SnowData;
         }
 
         // Shader library access for PBR material shader selection
@@ -2829,7 +2879,7 @@ namespace OloEngine
         static CommandPacket* BuildDrawMeshInstancedPacket(const Ref<Mesh>& mesh, std::span<const InstanceData> instances,
                                                            const Material& material, bool isStatic,
                                                            bool& outOverlayRoute, TArray64<u32>& visibleIndices,
-                                                           std::span<const u32> drawLinks);
+                                                           std::span<const u32> drawLinks, bool frustumCull);
 
         // Submission spans can point into temporary placement arrays. Own the
         // inputs until EndScene commits the links for this view.
@@ -3143,6 +3193,7 @@ namespace OloEngine
             // the open scene's edit buffer: the panels write it and a save
             // captures it back (SceneRenderSettings::CaptureRenderer).
             SnowSettings Snow;
+            Ref<SnowSurfaceMap> SnowSurface;
             // Skin scattering (issue #1241). A sibling of Snow rather than a
             // member of it: the two share a UBO BINDING and nothing else — snow
             // blurs the combined scene colour through its own alpha mask, skin

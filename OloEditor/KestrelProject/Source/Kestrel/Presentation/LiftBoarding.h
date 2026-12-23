@@ -5,8 +5,6 @@
 // at the top and the way out. Presentation only (G-17). The simulation decides
 // who boards which carrier and when; everything here is a function of that and
 // of the instant, so a pause, any speed and a loaded save show the same picture.
-// Forecast takes the last one as a hint, for the one thing the simulation's state
-// can leave open.
 //
 // Positions are in a station's own frame, metres: +X towards the rope going up,
 // +Y up from the station's ground, +Z up the line, the wheel's axle at the
@@ -130,21 +128,18 @@ namespace Kestrel::LiftBoarding
     struct Joiner
     {
         u64 Id = 0;
-        u64 Since = 0; // the second it joins
-        u64 From = 0;  // the end of that tick: carriers after it have a seat for it
+        u64 Since = 0; // the second it joins: carriers after it have a seat for it
         Lifts::Skill Level = Lifts::Skill::Expert;
     };
 
     // Exactly what the machine will do with the queue it has now and with those
     // who are known to join it, in order from the queue's head, for everyone who
     // leaves its place within `horizon` seconds of `time` (Lifts' Dispatch over
-    // the seconds from `now` on). `tickSeconds` is the clock's tick: who joined inside
-    // the last one has been offered nothing yet. `before` are the departures last
-    // shown; they are read only where the lift's own state leaves open whether its
-    // front rider has missed a seat already.
+    // the seconds from `now` on).
     [[nodiscard]] OloEngine::TArray<Departure> Forecast(const Lifts::Lift& lift, const Lifts::Machine& machine, const Valley& plan, bool disruption,
-                                                        u64 now, u32 rideSeconds, f64 time, f64 horizon, std::span<const Joiner> joining = {},
-                                                        u64 tickSeconds = 60, std::span<const Departure> before = {});
+                                                        u64 now, f64 time, f64 horizon, std::span<const Joiner> joining = {});
+    // Who is `index`-th in line at the lift: from its queue, then from those who will join it.
+    [[nodiscard]] Lifts::Rider InLine(const Lifts::Lift& lift, std::span<const Joiner> joining, u32 index);
 
     // How long before its first carrier a rider leaves the queue.
     [[nodiscard]] f32 LeadSeconds(const Valley& plan, u32 slot);

@@ -435,7 +435,6 @@ namespace OloEngine::Tests
             // which is proportional to the albedo the assertions predict from.
             layer.Roughness = 1.0f;
             layer.Metallic = 0.0f;
-            layer.BaseColor = glm::vec3(0.5f);
             return layer;
         }
     } // namespace
@@ -869,6 +868,8 @@ namespace OloEngine::Tests
         // light's or the geometry's, not the texture's.
         Material().GetLayer(0).AlbedoPath = FString();
         Material().GetLayer(1).AlbedoPath = FString();
+        Material().GetLayer(0).BaseColor = glm::vec3(0.5f);
+        Material().GetLayer(1).BaseColor = glm::vec3(0.5f);
         RebuildMaterial();
         std::vector<u8> solid;
         Capture(solid);
@@ -885,6 +886,8 @@ namespace OloEngine::Tests
         // would be 4 m: 13 px.
         Material().GetLayer(0).AlbedoPath = FString(m_Checker.generic_string());
         Material().GetLayer(1).AlbedoPath = FString(m_Stripes.generic_string());
+        Material().GetLayer(0).BaseColor = glm::vec3(1.0f);
+        Material().GetLayer(1).BaseColor = glm::vec3(1.0f);
         RebuildMaterial();
         LookDown(32.0f, 32.0f, 220.0f, 20.0f);
         std::vector<u8> distant;

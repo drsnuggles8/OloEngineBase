@@ -231,6 +231,44 @@ namespace OloEngine
         }
     }
 
+    // Narrows what is visible of every widget under `entity` to the rect from `min` to `max`.
+    static void ClipChildren(Scene& scene, entt::entity entity, const glm::vec2& min, const glm::vec2& max)
+    {
+        Entity ent{ entity, &scene };
+        if (!ent.HasComponent<RelationshipComponent>())
+        {
+            return;
+        }
+        for (const UUID childUUID : ent.GetComponent<RelationshipComponent>().m_Children)
+        {
+            auto childOpt = scene.TryGetEntityWithUUID(childUUID);
+            if (!childOpt || childOpt->HasComponent<UICanvasComponent>())
+            {
+                continue;
+            }
+            if (childOpt->HasComponent<UIResolvedRectComponent>())
+            {
+                auto& rect = childOpt->GetComponent<UIResolvedRectComponent>();
+                rect.m_ViewMin = rect.m_InScrollView ? glm::max(rect.m_ViewMin, min) : min;
+                rect.m_ViewMax = rect.m_InScrollView ? glm::min(rect.m_ViewMax, max) : max;
+                rect.m_InScrollView = true;
+                if (!rect.m_Clipped)
+                {
+                    rect.m_VisibleMin = rect.m_Position;
+                    rect.m_VisibleMax = rect.m_Position + rect.m_Size;
+                }
+                // A widget the view shows whole, to a hundredth of a pixel, keeps drawing without a clip
+                // of its own.
+                constexpr f32 slack = 0.01f;
+                rect.m_Clipped = rect.m_Clipped || glm::any(glm::greaterThan(min, rect.m_VisibleMin + slack)) ||
+                                 glm::any(glm::lessThan(max, rect.m_VisibleMax - slack));
+                rect.m_VisibleMin = glm::max(rect.m_VisibleMin, min);
+                rect.m_VisibleMax = glm::min(rect.m_VisibleMax, max);
+            }
+            ClipChildren(scene, static_cast<entt::entity>(*childOpt), min, max);
+        }
+    }
+
     void UILayoutSystem::ResolveLayout(Scene& scene, u32 viewportWidth, u32 viewportHeight,
                                        const glm::mat4& cameraVP)
     {
@@ -374,6 +412,13 @@ namespace OloEngine
             // during the canvas tree walk
             const glm::vec2 delta = resolved.m_Position - oldPosition;
             OffsetSubtree(scene, entity, delta);
+        }
+
+        // Last, on the final pixel rects: what each scroll view shows of the widgets in it.
+        for (const auto entity : scene.GetAllEntitiesWith<UIScrollViewComponent, UIResolvedRectComponent>())
+        {
+            const auto view = scene.GetAllEntitiesWith<UIResolvedRectComponent>().get<UIResolvedRectComponent>(entity);
+            ClipChildren(scene, entity, view.m_Position, view.m_Position + view.m_Size);
         }
     }
 

@@ -931,101 +931,6 @@ namespace Kestrel::Tests
         }
     }
 
-    // At the watch speed what a guest does next becomes known a tick or two before it does it,
-    // in the middle of a long run. If that is another run it does not stop, and that must not
-    // move it on the run it is on.
-    TEST(GuestCrowd, AGuestWhoSkisOnIsWhereItWasWhenThatBecomesKnown)
-    {
-        GC::ProxyWorld world = OneRun(7, 1, 2, 1'500.0f);
-        world.TickSeconds = 60.0;
-        world.Watching = true;
-        world.Runs.at(7).From = 1;
-        world.Runs.at(7).To = 2;
-        auto onward = OneRun(8, 2, 3, 600.0f).Runs.at(8);
-        for (auto& point : onward.Points)
-            point += glm::vec3(0.0f, -100.0f, 1'500.0f);
-        onward.From = 2;
-        onward.To = 3;
-        world.Runs.emplace(8, onward);
-        world.Nodes.emplace(3, glm::vec3(0.0f, -100.0f, 2'100.0f));
-        G::Guest guest = Skier(21, 700, 7, 2);
-        guest.WakeAt = 1'300;
-        LookAhead::Act next;
-        next.At = guest.WakeAt;
-        next.From = LookAhead::Came::Run;
-        next.After = guest;
-        next.After.Where = 8;
-        next.After.Destination = 3;
-        next.After.Since = guest.WakeAt;
-        next.After.WakeAt = guest.WakeAt + 100;
-        const GC::Passage unknown{ LookAhead::Came::Lift, nullptr };
-        const GC::Passage known{ LookAhead::Came::Lift, &next };
-        GC::Proxy last, proxy;
-        for (const f64 left : { 120.0, 60.0, 31.0 })
-        {
-            ASSERT_TRUE(GC::MapGuest(guest, world, 1'300.0 - left, 0.0f, last, unknown));
-            ASSERT_TRUE(GC::MapGuest(guest, world, 1'300.0 - left, 0.0f, proxy, known));
-            EXPECT_LT(glm::distance(last.Position, proxy.Position), 1e-3f) << left << " s before the end";
-        }
-        // And it is at the junction in its second, without a step on the way.
-        for (f64 now = 1'200.0; now <= 1'300.0; now += 1.0 / 60.0)
-        {
-            ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy, known));
-            if (now > 1'200.0)
-                ASSERT_LT(glm::distance(proxy.Position, last.Position), 0.3f) << now;
-            last = proxy;
-        }
-        ASSERT_TRUE(GC::MapGuest(next.After, world, 1'300.0, 0.0f, proxy, { LookAhead::Came::Run, nullptr }));
-        EXPECT_LT(glm::distance(proxy.Position, last.Position), 0.3f);
-        // It crosses the junction at a skier's pace: 1,503 m in 300 s, on both sides of it.
-        for (const f64 before : { 1.0 / 60.0, 0.5 })
-        {
-            GC::Proxy here, there;
-            ASSERT_TRUE(GC::MapGuest(guest, world, 1'300.0 - before, 0.0f, here, known));
-            ASSERT_TRUE(GC::MapGuest(guest, world, 1'300.0, 0.0f, there, known));
-            EXPECT_GT(glm::distance(here.Position, there.Position), 3.0f * static_cast<f32>(before));
-            const GC::Passage came{ LookAhead::Came::Run, nullptr };
-            ASSERT_TRUE(GC::MapGuest(next.After, world, 1'300.0, 0.0f, here, came));
-            ASSERT_TRUE(GC::MapGuest(next.After, world, 1'300.0 + before, 0.0f, there, came));
-            EXPECT_GT(glm::distance(here.Position, there.Position), 3.0f * static_cast<f32>(before));
-        }
-        // Control: a guest who stops there is somewhere else shortly before.
-        GC::Proxy stops;
-        ASSERT_TRUE(GC::MapGuest(guest, world, 1'296.0, 0.0f, proxy, known));
-        ASSERT_TRUE(GC::MapGuest(guest, world, 1'296.0, 0.0f, stops, unknown));
-        EXPECT_GT(glm::distance(proxy.Position, stops.Position), 1.0f);
-    }
-
-    // At the watch speed a guest is done with looking round when it sets off, and begins
-    // nothing in the middle when it comes.
-    TEST(GuestCrowd, WhoDecidesSetsOffFromStandingAtTheWatchSpeed)
-    {
-        GC::ProxyWorld world = OneRun(7, 1, 2);
-        world.TickSeconds = 60.0;
-        world.Watching = true;
-        u32 busy = 0;
-        for (u64 serial = 1; serial <= 60; ++serial)
-        {
-            G::Guest guest = Skier(serial, 500, 7, 2);
-            guest.Act = G::Activity::Deciding;
-            guest.Where = 1;
-            guest.WakeAt = guest.Since + 25;
-            for (const f64 now : { 1'000.0, 1'025.0 - 1e-3 })
-            {
-                GC::Proxy proxy;
-                ASSERT_TRUE(GC::MapGuest(guest, world, now, static_cast<f32>(serial), proxy));
-                EXPECT_TRUE(proxy.Pose == GC::Clip::Queue || std::abs(std::remainder(proxy.Hold, 0.5f)) < 0.01f) << "guest " << serial << " at " << now;
-            }
-            for (f64 now = 1'000.0; now < 1'025.0; now += 1.0)
-            {
-                GC::Proxy proxy;
-                ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy));
-                busy += proxy.Pose != GC::Clip::Queue;
-            }
-        }
-        EXPECT_GT(busy, 100u) << "control: they do something in between";
-    }
-
     // A run can end soon after it becomes known, or have begun long before that for its
     // length: it still starts at the top, and nobody races down it to be in time.
     TEST(GuestCrowd, AShortRunStartsAtItsTopWhenItBecomesKnown)
@@ -1080,43 +985,65 @@ namespace Kestrel::Tests
         }
     }
 
-    // The place a guest sets off from, or goes to, can lie metres along the run as well as
-    // beside it: on the way there or from there nobody skis backwards, and it is exactly there.
-    TEST(GuestCrowd, NobodySkisBackwardsOnTheWayFromAPlaceOrToOne)
+    // The way out of a lift ends metres along the run that begins there, or against it: a short
+    // run still never goes backwards, and it begins exactly there.
+    TEST(GuestCrowd, NobodySkisBackwardsOnTheWayOutOfALift)
     {
-        for (const f32 length : { 20.0f, 40.0f, 200.0f })
+        Lifts::Machine machine;
+        machine.CarrierCapacity = 2;
+        machine.RopeSpeedMm = 2'200;
+        machine.Aerial = true;
+        for (const f32 length : { 16.0f, 20.0f, 40.0f, 200.0f })
         {
-            GC::ProxyWorld world;
-            GC::Path path;
-            path.Points.Add({ 0.0f, 10.0f, 0.0f });
-            path.Points.Add({ 0.0f, 10.0f, length });
-            path.HalfWidth.Add(6.0f);
-            path.HalfWidth.Add(6.0f);
-            path.Along.Add(0.0f);
-            path.Along.Add(length);
-            path.Length = length;
-            path.From = 1;
-            path.To = 2;
-            world.Runs.emplace(7, std::move(path));
-            world.Nodes.emplace(1, glm::vec3(0.0f, 10.0f, 0.0f));
-            world.Nodes.emplace(2, glm::vec3(0.0f, 10.0f, length));
-            world.Watching = true;
-            world.TickSeconds = 60.0;
-            for (u64 serial = 1; serial <= 40; ++serial)
+            for (const f32 side : { 1.0f, -1.0f })
             {
-                SCOPED_TRACE(std::to_string(length) + " m, guest " + std::to_string(serial));
-                G::Guest guest = Skier(serial, static_cast<u16>(25 * serial), 7, 2);
-                guest.WakeAt = guest.Since + static_cast<u64>(length / 5.0f);
-                GC::Passage passage;
-                passage.From = LookAhead::Came::Other;
-                GC::Proxy proxy, last;
-                const auto from = static_cast<f64>(guest.Since), to = static_cast<f64>(guest.WakeAt);
-                ASSERT_TRUE(GC::MapGuest(guest, world, from, 0.0f, last, passage));
-                for (f64 now = from; now <= to; now += 1.0 / 60.0)
+                GC::ProxyWorld world;
+                world.Watching = true;
+                world.TickSeconds = 60.0;
+                GC::Path path;
+                path.Points.Add({ 0.0f, 10.0f, 0.0f });
+                path.Points.Add({ side * length, 10.0f, 0.0f });
+                path.HalfWidth.Add(6.0f);
+                path.HalfWidth.Add(6.0f);
+                path.Along.Add(0.0f);
+                path.Along.Add(length);
+                path.Length = length;
+                path.From = 1;
+                path.To = 2;
+                world.Runs.emplace(7, std::move(path));
+                world.Nodes.emplace(1, glm::vec3(0.0f, 10.0f, 0.0f));
+                world.Nodes.emplace(2, glm::vec3(side * length, 10.0f, 0.0f));
+                auto& line = world.Cableways.Lines[50];
+                line.Lift = 9;
+                line.Machine = machine;
+                line.Top = LiftBoarding::PlanSummit(machine, 2.1f);
+                line.Stations[1].Origin = world.Nodes.at(1);
+                world.Cableways.Records.emplace(9, 50);
+                world.Lifts[9].From = 2;
+                world.Lifts[9].To = 1;
+                const auto exit = line.Stations[1].PointAt(LiftBoarding::ClearPlace(line.Top, 2, 0), line.Yaw);
+                ASSERT_GT(exit.x, 6.0f) << "control: metres along the run";
+                for (u64 serial = 1; serial <= 20; ++serial)
                 {
-                    ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy, passage));
-                    ASSERT_GE(proxy.Position.z, last.Position.z - 1e-3f) << now - from << " s";
-                    last = proxy;
+                    SCOPED_TRACE(std::to_string(side * length) + " m, guest " + std::to_string(serial));
+                    G::Guest guest = Skier(serial, static_cast<u16>(50 * serial), 7, 2);
+                    guest.Recent = { 9, 0 };
+                    guest.WakeAt = guest.Since + static_cast<u64>(length / 4.0f);
+                    world.Cableways.Seats[guest.Id] = { 9, 0, static_cast<f64>(guest.Since) };
+                    GC::Passage passage;
+                    passage.From = LookAhead::Came::Lift;
+                    GC::Proxy proxy, last;
+                    const auto from = static_cast<f64>(guest.Since), to = static_cast<f64>(guest.WakeAt);
+                    ASSERT_TRUE(GC::MapGuest(guest, world, from, 0.0f, last, passage));
+                    EXPECT_LT(glm::distance(last.Position, exit), 1e-3f) << "where the way out ends";
+                    for (f64 now = from; now <= to; now += 1.0 / 60.0)
+                    {
+                        ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy, passage));
+                        ASSERT_GE(side * proxy.Position.x, side * last.Position.x - 1e-3f) << now - from << " s";
+                        ASSERT_LT(glm::distance(proxy.Position, last.Position), 0.3f) << now - from << " s";
+                        last = proxy;
+                    }
+                    EXPECT_LE(glm::distance(last.Position, world.Nodes.at(2)), 6.1f);
                 }
             }
         }
@@ -1233,6 +1160,101 @@ namespace Kestrel::Tests
             EXPECT_GT(most, 0.01f) << "control: it skis";
             EXPECT_LT(most, 0.1f) << "100 m in 100 s";
         }
+    }
+
+    // At the watch speed what a guest does next becomes known a tick or two before it does it,
+    // in the middle of a long run. If that is another run it does not stop, and that must not
+    // move it on the run it is on.
+    TEST(GuestCrowd, AGuestWhoSkisOnIsWhereItWasWhenThatBecomesKnown)
+    {
+        GC::ProxyWorld world = OneRun(7, 1, 2, 1'500.0f);
+        world.TickSeconds = 60.0;
+        world.Watching = true;
+        world.Runs.at(7).From = 1;
+        world.Runs.at(7).To = 2;
+        auto onward = OneRun(8, 2, 3, 600.0f).Runs.at(8);
+        for (auto& point : onward.Points)
+            point += glm::vec3(0.0f, -100.0f, 1'500.0f);
+        onward.From = 2;
+        onward.To = 3;
+        world.Runs.emplace(8, onward);
+        world.Nodes.emplace(3, glm::vec3(0.0f, -100.0f, 2'100.0f));
+        G::Guest guest = Skier(21, 700, 7, 2);
+        guest.WakeAt = 1'300;
+        LookAhead::Act next;
+        next.At = guest.WakeAt;
+        next.From = LookAhead::Came::Run;
+        next.After = guest;
+        next.After.Where = 8;
+        next.After.Destination = 3;
+        next.After.Since = guest.WakeAt;
+        next.After.WakeAt = guest.WakeAt + 100;
+        const GC::Passage unknown{ LookAhead::Came::Lift, nullptr };
+        const GC::Passage known{ LookAhead::Came::Lift, &next };
+        GC::Proxy last, proxy;
+        for (const f64 left : { 120.0, 60.0, 31.0 })
+        {
+            ASSERT_TRUE(GC::MapGuest(guest, world, 1'300.0 - left, 0.0f, last, unknown));
+            ASSERT_TRUE(GC::MapGuest(guest, world, 1'300.0 - left, 0.0f, proxy, known));
+            EXPECT_LT(glm::distance(last.Position, proxy.Position), 1e-3f) << left << " s before the end";
+        }
+        // And it is at the junction in its second, without a step on the way.
+        for (f64 now = 1'200.0; now <= 1'300.0; now += 1.0 / 60.0)
+        {
+            ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy, known));
+            if (now > 1'200.0)
+                ASSERT_LT(glm::distance(proxy.Position, last.Position), 0.3f) << now;
+            last = proxy;
+        }
+        ASSERT_TRUE(GC::MapGuest(next.After, world, 1'300.0, 0.0f, proxy, { LookAhead::Came::Run, nullptr }));
+        EXPECT_LT(glm::distance(proxy.Position, last.Position), 0.3f);
+        // It crosses the junction at a skier's pace: 1,503 m in 300 s, on both sides of it.
+        for (const f64 before : { 1.0 / 60.0, 0.5 })
+        {
+            GC::Proxy here, there;
+            ASSERT_TRUE(GC::MapGuest(guest, world, 1'300.0 - before, 0.0f, here, known));
+            ASSERT_TRUE(GC::MapGuest(guest, world, 1'300.0, 0.0f, there, known));
+            EXPECT_GT(glm::distance(here.Position, there.Position), 3.0f * static_cast<f32>(before));
+            const GC::Passage came{ LookAhead::Came::Run, nullptr };
+            ASSERT_TRUE(GC::MapGuest(next.After, world, 1'300.0, 0.0f, here, came));
+            ASSERT_TRUE(GC::MapGuest(next.After, world, 1'300.0 + before, 0.0f, there, came));
+            EXPECT_GT(glm::distance(here.Position, there.Position), 3.0f * static_cast<f32>(before));
+        }
+        // Control: a guest who stops there is somewhere else shortly before.
+        GC::Proxy stops;
+        ASSERT_TRUE(GC::MapGuest(guest, world, 1'296.0, 0.0f, proxy, known));
+        ASSERT_TRUE(GC::MapGuest(guest, world, 1'296.0, 0.0f, stops, unknown));
+        EXPECT_GT(glm::distance(proxy.Position, stops.Position), 1.0f);
+    }
+
+    // At the watch speed a guest is done with looking round when it sets off, and begins
+    // nothing in the middle when it comes.
+    TEST(GuestCrowd, WhoDecidesSetsOffFromStandingAtTheWatchSpeed)
+    {
+        GC::ProxyWorld world = OneRun(7, 1, 2);
+        world.TickSeconds = 60.0;
+        world.Watching = true;
+        u32 busy = 0;
+        for (u64 serial = 1; serial <= 60; ++serial)
+        {
+            G::Guest guest = Skier(serial, 500, 7, 2);
+            guest.Act = G::Activity::Deciding;
+            guest.Where = 1;
+            guest.WakeAt = guest.Since + 25;
+            for (const f64 now : { 1'000.0, 1'025.0 - 1e-3 })
+            {
+                GC::Proxy proxy;
+                ASSERT_TRUE(GC::MapGuest(guest, world, now, static_cast<f32>(serial), proxy));
+                EXPECT_TRUE(proxy.Pose == GC::Clip::Queue || std::abs(std::remainder(proxy.Hold, 0.5f)) < 0.01f) << "guest " << serial << " at " << now;
+            }
+            for (f64 now = 1'000.0; now < 1'025.0; now += 1.0)
+            {
+                GC::Proxy proxy;
+                ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy));
+                busy += proxy.Pose != GC::Clip::Queue;
+            }
+        }
+        EXPECT_GT(busy, 100u) << "control: they do something in between";
     }
 
     // Two who shared a carrier are handed back in the same second and may both set off at

@@ -89,8 +89,8 @@ the line's point at `Distance` on `Ground`, face up the line (`Layout::Heading`)
 
 ## Refusals
 
-Every refusal names its kind (`LiftLine::Refusal`, the preview's `LiftRefusal`) and says where and by how
-much. The order is the order they are checked:
+Every refusal has a kind for the code (`LiftLine::Refusal`, the preview's `LiftRefusal`). The player reads only its
+text: in plain words what is wrong, where and by how much, and what to do about it. The order is the order they are checked:
 
 | kind | refused when |
 |---|---|
@@ -122,8 +122,8 @@ conservative:
   cannot be read there, nor a surface lift's ground when the height field's cell lines are not given,
   and the crossing is refused.
 
-The reason says by how much it misses ("with 1.8 m between the upper line's carriers and the lower line;
-a crossing needs 3.0 m"). A pinned tower beside the crossing and raised towers are how a player makes
+The reason says by how much it misses ("The line crosses Lift #4 with 1.8 m between them and needs 3.0 m.
+Raise the towers with ], or cross somewhere else."). A pinned tower beside the crossing and raised towers are how a player makes
 one pass.
 
 A [named trail](piste-network.md#building-a-named-trail) uses the same check in both build orders.
@@ -182,9 +182,9 @@ corridor is a separate clear-kind record (#1855 draws it).
 The build mode's tool (`LiftTool.cs`): **L** picks the next unlocked lift type (cheapest first; past the
 last, the tool is put away), as does the build menu's Lifts tab. A click places the bottom station; the
 line then follows the cursor, the native preview (`Construction_GetLiftQuote`, the command's own
-validation with a preview terrain read) places the towers, and the status line shows the stats and
-either "Valid" or, on a line of its own, the refusal with its kind ("Land: The footprint leaves the
-construction parcel."); a line refused before its towers were placed shows its towers, clearance and
+validation with a preview terrain read) places the towers, and the tool's line shows the price, length,
+rise and capacity, or the refusal ("This reaches over the edge of the resort's land. Move it inside.").
+Its tooltip holds all the stats; a line refused before its towers were placed shows its towers, clearance and
 price as "-". The
 tool asks for a new quote only when the line, its pins, the raise or the type change, before a click
 submits, and every 30 frames otherwise, since the engineering samples the whole line.
@@ -210,19 +210,21 @@ A station is its model (#2147, #2175). The type carries the rope at the height o
 disagrees with its model is an error in the log. The wheel is cut out of the model and turns at the rope's
 speed; the game adds nothing to the model. A model may stand outside the corridor the tool reserved, which is still the line's alone.
 
-The [machine](lifts.md) sets the speed, seats and dispatch interval. The two runs keep this spacing.
+The [machine](lifts.md) sets the speed, seats and dispatch interval. The two runs keep this spacing. The drawn rope is 28 mm thick, a tow's 22 mm; far away the renderer widens it to a pixel.
 The turns take up the remainder of an interval so a whole number of carriers can circulate. The
 rope tow has handles clamped to its rope and a return strand that rises from the guide wheels to 1.25 m above the other on its posts. A T-bar is drawn down only behind its riders and is wound in on
-the rest of its way. The signs over the stations show the operating cause, queue and rider counts. A closing lift drains its queue. A gate that shuts the line stops travel
+the rest of its way. No text stands over a lift (#2207): a symbol over
+the valley station asks for the player when the lift is closed, its queue too long, or it cannot run, and its
+name, state and queue are under the pointer and in its panel. A closing lift drains its queue. A gate that shuts the line stops travel
 and the machine releases its riders at the next tick.
 
 The lift and its [riders](guests.md) share one displayed instant. Between ticks the presentation
-projects only people already in the queue, using the machine's loading credit. The next tick replaces
+projects people already in the queue, and at the [watch speed](guests.md#at-the-watch-speed) those about to join it, using the machine's loading credit. The next tick replaces
 that projection with the actual FIFO. The render entities, motion history and projected seats are
 transient. A restored game builds them again from the register and the operated lifts.
 If a gate closes and reopens between ticks, the first second back in service advances a double
-chair by 2.2 m. The drive and its passengers skip the time spent on hold. The station signs turn
-with the gameplay camera so players can read the cause from either side of the line.
+chair by 2.2 m. The drive and its passengers skip the time spent on hold. The symbols keep
+their size on the screen, so they read at any distance and from either side of the line.
 
 ## State, saves and the digest
 

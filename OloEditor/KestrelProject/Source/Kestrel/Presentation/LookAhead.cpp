@@ -149,9 +149,7 @@ namespace Kestrel::LookAhead
             state.Acts.Add({ record.At, Came::Unknown, record.After });
             if (record.After.Act != Activity::WithLift)
                 continue;
-            // The machine loads who was in the queue when its tick began.
-            const u64 from = (record.At / config.TickSeconds + 1) * config.TickSeconds;
-            state.Joining[record.After.Where].Add({ record.After.Id, record.At, from, Guests::LiftSkillOf(record.After.Skill) });
+            state.Joining[record.After.Where].Add({ record.After.Id, record.At, Guests::LiftSkillOf(record.After.Skill) });
         }
         std::stable_sort(state.Acts.begin(), state.Acts.end(), [](const Act& a, const Act& b)
                          { return a.After.Id < b.After.Id; });

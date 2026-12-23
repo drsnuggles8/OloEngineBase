@@ -118,7 +118,7 @@ namespace Kestrel::BusinessAudit
         const auto content = Content::ForScene(scene);
         if (!economy || !clock || !book || !content)
         {
-            invariants["business_present"] = "the lab has no economy, clock, book or content";
+            invariants["business_present"] = "the world has no economy, clock, book or content";
             return;
         }
         const CalendarConfig calendar = Clock::ConfigOf(*clock);

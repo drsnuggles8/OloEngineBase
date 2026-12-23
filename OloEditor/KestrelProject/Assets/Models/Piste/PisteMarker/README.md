@@ -8,8 +8,9 @@ that a skier coming down sees the disc. The numbers are painted: blue 1, red 3, 
 
 **For the names of the player's runs** ([#2186](https://github.com/drsnuggles8/OloEngineBase/issues/2186)) there are
 `PisteMarkerBlueBlank`, `PisteMarkerRedBlank` and `PisteMarkerBlackBlank`: the same marker with an empty disc, all of
-one material (TrimBoards), so a thousand can be one batch. Where the number goes is in the spec's `TextFields`; [the
-arrow boards' README](../ArrowBoard/README.md#text-fields) explains them.
+one material (TrimBoards), so a thousand can be one batch. The game writes the run's number on it, large, and the run's
+name below. Where they go is in the spec's `TextFields`; [the arrow boards' README](../ArrowBoard/README.md#text-fields)
+explains them. Both fields lie between the two screws and inside the ivory ring; the disc is domed, so they have a `Bow`.
 
 Each `…Snow` part is the same thing after a snowfall. The game does not switch to it yet.
 

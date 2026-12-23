@@ -44,6 +44,7 @@ namespace Kestrel
         // The construction command in flight; its outcome is the status line's message.
         private readonly BuildRequest m_Request = new BuildRequest();
         private readonly TrailTool m_Trail = new TrailTool();
+        private readonly SignTool m_Signs = new SignTool();
         // A hint from the build mode itself ("Select a building ..."), shown instead of the outcome.
         private string m_Hint;
         // The placed building the request in flight concerns, or 0.
@@ -53,28 +54,31 @@ namespace Kestrel
         private Entity m_Terrain, m_Ghost;
         private UIPanelComponent m_Readout;
         private UITextComponent m_Status;
-        private UITextComponent m_Controls;
         private int m_StyledVersion = -1;
-        private string m_OrdinaryControls;
-        private bool m_TrailControls;
         private Vector2 m_Base;
         private float m_AccessRadius;
         private bool m_Valley;
-        private uint[] m_Staffing;
-        private ulong[] m_ClockNow;
         private int m_PreviousControls;
         private bool m_LeftWasDown;
-        private string m_LastStatus;
+        // The tool would do nothing at the pointer; the pointer says so.
+        private bool m_ClickRefused;
+        // The active tool's line (what to do next), and what else it knows, for the line's tooltip.
+        private string m_Line = "", m_LineInfo = "";
         private KestrelHud m_Hud;
 
         /// <summary>True when a map click places a building, lift or trail point.</summary>
-        public bool IsToolActive => m_Catalog.Selected >= 0 || m_Trail.Active || m_Lifts.IsActive;
+        public bool IsToolActive => m_Catalog.Selected >= 0 || m_Trail.Active || m_Lifts.IsActive || m_Signs.Active;
         private bool m_NameInputAtStart;
         // The HUD may poll either side of our update. Keep ownership on
         // the closing tick even after Enter or Escape clears the field.
         internal bool NamingOwnsTick(int tick) => UpdateCount == tick ? m_NameInputAtStart || m_Trail.Naming : m_Trail.WantsKeyboard;
         internal ulong TrailRating => m_Trail.Rating;
         internal bool DrawingTrail => m_Trail.Active;
+        /// <summary>The numbers of the piste being drawn and what is wrong with it, for the card on the map, and the
+        /// place it belongs to: null for the pointer.</summary>
+        internal string TrailCard => m_Trail.Active && !m_Trail.Naming ? m_Trail.Card : null;
+        internal Vector3? TrailCardPlace => m_Trail.CardPlace;
+        internal bool MovingSigns => m_Signs.Active;
 
         internal bool SelectBuiltRoute(ulong id)
         {
@@ -84,6 +88,7 @@ namespace Kestrel
             m_Trail.Cancel();
             HideGhost();
             m_Lifts.Cancel();
+            m_Signs.Cancel();
             m_Hud.SelectConstruction(id);
             return true;
         }
@@ -124,11 +129,12 @@ namespace Kestrel
                     }
                     m_Catalog.Cancel();
                     m_Lifts.Cancel();
+                    m_Signs.Cancel();
                     HideGhost();
                     m_Hint = null;
                     m_RequestSubject = id;
                     m_Hud?.SelectConstruction(0);
-                    m_Hud?.Notice("X selects a point. Click inserts after it. Enter replaces the piste.");
+                    m_Hud?.Notice("Drag a point to move it, or click the piste to add one. Enter changes it.");
                     break;
             }
         }
@@ -141,7 +147,23 @@ namespace Kestrel
             HideGhost();
             m_Hud?.SelectConstruction(0);
             m_Lifts.Cancel();
+            m_Signs.Cancel();
             m_Trail.Start();
+            m_Hint = null;
+            m_RequestSubject = 0;
+        }
+
+        // The build menu's row for moving and removing the slopes' signs.
+        internal void SelectSigns()
+        {
+            if (m_Request.IsPending)
+                return;
+            m_Catalog.Cancel();
+            HideGhost();
+            m_Hud?.SelectConstruction(0);
+            m_Trail.Cancel();
+            m_Lifts.Cancel();
+            m_Signs.Start();
             m_Hint = null;
             m_RequestSubject = 0;
         }
@@ -174,6 +196,7 @@ namespace Kestrel
                 return false;
             m_Trail.Cancel();
             m_Lifts.Cancel();
+            m_Signs.Cancel();
             // A hint about choosing a tool no longer applies once one is chosen.
             m_Hint = null;
             return true;
@@ -186,6 +209,7 @@ namespace Kestrel
             if (!m_Lifts.Select(definitionId))
                 return false;
             m_Trail.Cancel();
+            m_Signs.Cancel();
             m_Catalog.Cancel();
             m_Hint = null;
             return true;
@@ -201,10 +225,21 @@ namespace Kestrel
         internal const float OpeningDistance = 500;
         private Vector3 m_Focus;
 
+        /// <summary>Turns the camera to a place on the mountain, at the opening view's distance. A look, not
+        /// a command: nothing the simulation reads changes.</summary>
+        internal void LookAt(Vector3 absolute)
+        {
+            Vector3 origin = ConstructionCommands.WorldOrigin;
+            Vector3 focus = m_Focus;
+            m_Focus = new Vector3(absolute.X - origin.X, absolute.Y - origin.Y, absolute.Z - origin.Z);
+            ViewFrom(OpeningDistance);
+            m_Focus = focus;
+        }
+
         /// <summary>Looks at the opening view's place from <paramref name="distance"/> metres.</summary>
         internal void ViewFrom(float distance)
         {
-            m_Camera = new StrategyCamera(new StrategyCameraSettings
+            m_Camera ??= new StrategyCamera(this, new StrategyCameraSettings
             {
                 MinFocus = new Vector2(-4990),
                 MaxFocus = new Vector2(4990),
@@ -212,7 +247,8 @@ namespace Kestrel
                 MaxDistance = 17000,
                 GroundBottom = GroundBottom,
                 GroundTop = GroundTop
-            }, new Vector2(m_Focus.X, m_Focus.Z), m_Focus.Y, 0, 1.0f, distance);
+            });
+            m_Camera.LookFrom(m_Focus, 0, 1.0f, distance);
         }
 
         private void OnCreate()
@@ -222,53 +258,13 @@ namespace Kestrel
             var focus = m_Valley ? new Vector2(m_Base.X + 20, m_Base.Y - 120) : Vector2.Zero;
             float height = TryTerrainRay(new Vector3(focus.X, GroundTop, focus.Y), s_Down, GroundTop - GroundBottom,
                                          out RaycastHit start) ? start.Position.Y : 150;
-            if (m_Valley)
-                MarkAccess();
             m_Focus = new Vector3(focus.X, height, focus.Y);
             ViewFrom(m_Valley ? OpeningDistance : 600);
             m_Readout = FindEntityByName("Build Readout")?.GetComponent<UIPanelComponent>();
             m_Status = FindEntityByName("Build Status")?.GetComponent<UITextComponent>();
-            m_Controls = FindEntityByName("Build Controls")?.GetComponent<UITextComponent>();
-            m_OrdinaryControls = m_Controls?.Text;
             ApplyStyle();
             m_Catalog.Load();
             LogCatalogProblem();
-        }
-
-        // The posts mark the access boundary, not a preselected lift line.
-        private void MarkAccess()
-        {
-            Vector3 offset = ConstructionCommands.WorldOrigin;
-            for (int i = 0; i < 16; ++i)
-            {
-                double angle = System.Math.PI * i / 8;
-                var point = new Vector3(m_Base.X + m_AccessRadius * (float)System.Math.Cos(angle), GroundTop,
-                                        m_Base.Y + m_AccessRadius * (float)System.Math.Sin(angle)) + offset * -1.0f;
-                if (TryTerrainRay(point, s_Down, GroundTop - GroundBottom, out RaycastHit ground))
-                    Scene.CreateBuildBox("Valley access", ground.Position + new Vector3(0, 2, 0), new Vector3(1, 5, 1),
-                                         new Vector4(0.03f, 0.32f, 0.85f, 1), runtimeOwned: true);
-            }
-        }
-
-        // Loose editor Play has no package launcher. F6 explicitly opts an empty
-        // valley into the same lab before the first morning.
-        private string ValleyStatus(bool active)
-        {
-            bool lab = GameState.ReadColumn("Kestrel.LiftPolicy", "Staffing", ref m_Staffing) == 1 && m_Staffing[0] == 1;
-            if (lab)
-                return "First Descent lab   ·   Test operators   ·   Guests arrive 08:30 to 11:30";
-            if (GameState.GetRowCount("Kestrel.ConstructionRecords") != 0 ||
-                GameState.ReadColumn("Kestrel.Clock", "Now", ref m_ClockNow) != 1 || m_ClockNow[0] >= 30300)
-                return "Sandbox   ·   Lift details show operator coverage";
-            if (active && Input.IsKeyJustPressed(KeyCode.F6) && !m_Request.IsPending)
-            {
-                // SatisfyStaffingCommand is two u32s, enabled followed by reserved.
-                var staff = GameCommands.Submit("Kestrel.Test.SatisfyLiftStaffing", 1UL);
-                Track(staff, "First Descent lab");
-                if (staff.Accepted)
-                    GameCommands.Submit("Kestrel.AdvanceTo", new AdvanceRequest(30300, 0));
-            }
-            return "Sandbox   ·   F6 start First Descent lab with test operators";
         }
 
         // Refused or absent content is an error once per distinct reason, not once a frame.
@@ -316,13 +312,96 @@ namespace Kestrel
         private void ApplyStyle()
         {
             m_StyledVersion = KestrelStyle.Version;
-            // A compact card in the mockups' type scale (#2071): the status over the key help.
-            KestrelChrome.Card(m_Readout);
+            // A compact card in the mockups' type scale (#2071).
+            if (KestrelChrome.HasForm)
+                KestrelChrome.Dress(m_Readout, UiPart.Station, UiPaint.Title);
+            else
+                KestrelChrome.Card(m_Readout);
             KestrelChrome.Strong(m_Status);
-            KestrelChrome.Small(m_Controls);
-            SetRect(m_Readout?.Entity, new Vector2(12, -12), new Vector2(520, 80));
-            SetRect(m_Status?.Entity, new Vector2(24, -50), new Vector2(496, 28));
-            SetRect(m_Controls?.Entity, new Vector2(24, -18), new Vector2(496, 30));
+            if (KestrelChrome.HasForm && m_Status != null)
+                m_Status.Color = KestrelChrome.Paint(UiPart.Station, UiPaint.Title).Ink;
+            m_LaidReadout = default;
+            LayReadout();
+        }
+
+        private (string Line, float Growth, int Layout) m_LaidReadout;
+        private readonly WidgetVisibility m_Visibility = new WidgetVisibility();
+
+        // A tool's last line says what to do next; what stands before it is for the tooltip.
+        private void ShowLine(string detail)
+        {
+            int cut = detail.LastIndexOf('\n');
+            m_LineInfo = cut < 0 ? "" : detail.Substring(0, cut);
+            string line = cut < 0 ? detail : detail.Substring(cut + 1);
+            if (line != m_Line)
+            {
+                m_Line = line;
+                if (m_Status != null)
+                    m_Status.Text = line;
+            }
+            LayReadout();
+        }
+
+        // The active tool's one line (#2207), at the lower left between the tools and what is open at the right
+        // edge, as wide as its words; it wraps only where they do not fit. Without a tool it is not there.
+        private void LayReadout()
+        {
+            var now = (m_Line, UiText.Growth, HudLayout.Revision);
+            if (now.Equals(m_LaidReadout))
+                return;
+            bool shown = m_Line.Length > 0;
+            m_Visibility.SetShown(m_Readout?.Entity, shown);
+            m_Visibility.SetShown(m_Status?.Entity, shown);
+            float top = HudLayout.StripTop, right = HudLayout.StripRight;
+            if (shown)
+            {
+                float pad = KestrelChrome.HasForm ? 14 : 12, bottom = HudLayout.CornerBand;
+                float left = System.Math.Max(HudLayout.StripRight, HudLayout.RailRight) + KestrelStyle.PanelGap;
+                float width = System.Math.Max(120, System.Math.Min(UiText.Width(m_Status) + 2 * pad, HudLayout.FreeRight - left));
+                float words = UiText.Wrap(m_Status, width - 2 * pad), height = System.Math.Max(KestrelStyle.UndoButton * UiText.Growth, words + 8);
+                m_Visibility.Place(m_Readout?.Entity, new Vector2(left, -bottom), new Vector2(width, height));
+                m_Visibility.Place(m_Status?.Entity, new Vector2(left + pad, -bottom - 4), new Vector2(width - 2 * pad, height - 8));
+                top = System.Math.Min(top, HudLayout.Canvas.Y - bottom - height);
+                right = left + width;
+            }
+            HudLayout.Set(readoutTop: top, readoutRight: right);
+            m_LaidReadout = (m_Line, UiText.Growth, HudLayout.Revision);
+        }
+
+        internal bool IsPointerOverLine(Vector2 cursor, Vector2 viewport) =>
+            m_Line.Length > 0 && CanvasRect.Contains(m_Readout?.Entity, cursor, viewport, KestrelStyle.CanvasSize);
+
+        /// <summary>What the line leaves out while the pointer is on it: the numbers and the tool's keys.</summary>
+        internal string LineTooltip(Vector2 cursor, Vector2 viewport)
+        {
+            if (!IsPointerOverLine(cursor, viewport))
+                return null;
+            string keys = (m_Trail.Active ? HudTooltips.Piste : m_Lifts.IsActive ? HudTooltips.Lift : m_Signs.Active ? HudTooltips.Signs : HudTooltips.Building).Text;
+            return m_LineInfo.Length > 0 ? $"{m_LineInfo}\n{keys}" : keys;
+        }
+
+        /// <summary>Puts every tool away, as Esc does.</summary>
+        internal void CancelTools()
+        {
+            m_Trail.Cancel();
+            m_Catalog.Cancel();
+            m_Lifts.Cancel();
+            m_Signs.Cancel();
+            HideGhost();
+        }
+
+        internal void UndoStep()
+        {
+            if (m_Request.IsPending)
+                return;
+            ulong selected = IsToolActive ? 0 : m_Hud?.SelectedBuildingId ?? 0;
+            Track(ConstructionCommands.Undo(selected), "Construction undone", selected);
+        }
+
+        internal void RedoStep()
+        {
+            if (!m_Request.IsPending)
+                Track(ConstructionCommands.Redo(), "Construction redone at current price");
         }
 
         private void OnUpdate(float dt)
@@ -345,12 +424,11 @@ namespace Kestrel
                 Input.ConsumeKeyPress(KeyCode.Escape);
             Vector2 cursor = Input.GetMousePosition();
             Vector2 viewport = Input.GetWindowSize();
-            if (viewport.X <= 0 || viewport.Y <= 0)
-                return;
-
+            // Without a window (a minimised game, a headless run) nothing is pointed at; the tool's line still stands.
+            bool onScreen = viewport.X > 0 && viewport.Y > 0;
             if (m_Hud == null)
                 m_Hud = FindEntityByName("Kestrel HUD")?.As<KestrelHud>();
-            bool overViewport = StrategyCamera.IsOverViewport(cursor, viewport);
+            bool overViewport = onScreen && StrategyCamera.IsOverViewport(cursor, viewport);
             // A click on a HUD widget belongs to the HUD, never to the world.
             bool overWorld = overViewport && !(m_Hud?.IsPointerOverHud(cursor, viewport) ?? false);
             bool left = Input.IsMouseButtonDown(0);
@@ -362,18 +440,37 @@ namespace Kestrel
             // the next tick should cancel the rename only, not the sketch.
             UpdateToolAndHistory(overViewport && !naming);
 
-            string detail = m_Valley && !IsToolActive ? ValleyStatus(overViewport && !naming) : m_Catalog.ToolList + "   L Lift";
+            m_ClickRefused = false;
+            string detail = "";
             if (m_Trail.Active)
             {
                 Vector3? hitPoint = null;
                 var uv = new Vector2(cursor.X / viewport.X, 1 - cursor.Y / viewport.Y);
-                if (overWorld && Camera.RenderedScreenToWorldRay(uv, out Vector3 origin, out Vector3 direction) &&
-                    TryTerrainRay(origin, direction, 40000, out RaycastHit hit))
-                    hitPoint = hit.Position + ConstructionCommands.WorldOrigin;
+                if (overWorld && Camera.RenderedScreenToWorldRay(uv, out Vector3 origin, out Vector3 direction))
+                {
+                    m_Trail.Eye = origin + ConstructionCommands.WorldOrigin;
+                    if (TryTerrainRay(origin, direction, 40000, out RaycastHit hit))
+                        hitPoint = hit.Position + ConstructionCommands.WorldOrigin;
+                }
+                // A sketch may be impossible as it is and still take the next point.
+                m_ClickRefused = !hitPoint.HasValue;
                 detail = m_Trail.Update(hitPoint, confirm, overViewport, m_Request);
                 // Undo or redo can change the subject while a sketch stays active.
                 if (m_Trail.SubmittedSubject is ulong subject)
-                    TrackSubject(subject);
+                    TrackSubject(subject, inLine: true);
+            }
+            else if (m_Signs.Active)
+            {
+                HideGhost();
+                Vector3? ground = null;
+                var uv = new Vector2(cursor.X / viewport.X, 1 - cursor.Y / viewport.Y);
+                if (overWorld && Camera.RenderedScreenToWorldRay(uv, out Vector3 origin, out Vector3 direction) &&
+                    TryTerrainRay(origin, direction, 40000, out RaycastHit terrain))
+                    ground = terrain.Position + ConstructionCommands.WorldOrigin;
+                m_ClickRefused = !ground.HasValue;
+                detail = m_Signs.Update(ground, confirm, overViewport, m_Request);
+                if (m_Signs.Submitted)
+                    TrackSubject(0, inLine: true);
             }
             else if (m_Lifts.IsActive)
             {
@@ -385,27 +482,12 @@ namespace Kestrel
             else
                 HideGhost();
 
-            // The undo count is what an undo can still reverse, not the stack's depth:
-            // opened steps and steps something relies on are passed over.
-            string status = m_Trail.Active || (m_Lifts.IsActive && detail.Contains("\n")) ? detail :
-                $"Undo {m_Construction.Undoable}   Redo {m_Construction.Redo}   {m_Hint ?? m_Request.Message}\n{detail}";
-            if (m_Status != null && status != m_LastStatus)
-            {
-                m_Status.Text = status;
-                m_LastStatus = status;
-            }
-            if (m_Controls != null && m_TrailControls != m_Trail.Active)
-            {
-                m_TrailControls = m_Trail.Active;
-                m_Controls.Text = m_TrailControls
-                    ? "Click add   ·   X select   ·   Shift-click move   ·   Delete remove   ·   [ ] width\n" +
-                      "F2 name   ·   R rating   ·   Enter confirm   ·   Esc cancel\n" +
-                      "Snap top to base. Leave each station sideways, clear of the tow."
-                    : m_OrdinaryControls;
-            }
+            ShowLine(IsToolActive ? detail : "");
 
-            if (!naming && !m_Trail.Naming)
-                m_Camera.StepFromInput(this, dt, cursor, viewport);
+            // The engine moves the camera once per displayed frame; here it learns what belongs to it.
+            m_Camera.Allow(keyboard: onScreen && !naming && !m_Trail.Naming, pointerOnWorld: overWorld,
+                           wheel: onScreen && m_Hud?.TakesWheel(cursor, viewport) != true, zoomKeys: m_Hud?.TakesPageKeys != true);
+            Input.ShowPointer((int)PointerChoice.For(m_Camera.Gesture, IsToolActive, overWorld, m_ClickRefused));
         }
 
         private void UpdateToolAndHistory(bool active)
@@ -458,13 +540,15 @@ namespace Kestrel
                     m_Trail.Cancel();
                     m_Catalog.PressKey(key);
                     m_Lifts.Cancel();
+                    m_Signs.Cancel();
                 }
             }
             if ((pressed & LiftBit) != 0)
             {
                 m_Trail.Cancel();
                 m_Catalog.Cancel();
-                m_Hint = m_Lifts.Cycle();
+                m_Signs.Cancel();
+                Hint(m_Lifts.Cycle());
             }
             // The same bracket keys edit a piste's width. Keep that edit
             // from changing the height of the next lift.
@@ -479,17 +563,19 @@ namespace Kestrel
             }
             if ((pressed & EscapeBit) != 0)
             {
-                m_Trail.Cancel();
-                m_Catalog.Cancel();
-                m_Lifts.Cancel();
+                // The sign in hand goes back first.
+                if (m_Signs.Active)
+                    m_Signs.StepBack();
+                else
+                    CancelTools();
             }
             if (m_Request.IsPending)
                 return;
             ulong selected = m_Hud?.SelectedBuildingId ?? 0;
             if ((pressed & UndoBit) != 0)
-                Track(ConstructionCommands.Undo(IsToolActive ? 0 : selected), "Construction undone", IsToolActive ? 0 : selected);
+                UndoStep();
             else if ((pressed & RedoBit) != 0)
-                Track(ConstructionCommands.Redo(), "Construction redone at current price");
+                RedoStep();
             else if ((pressed & TestBit) != 0)
                 RouteAction("Test", selected);
             else if ((pressed & OpenBit) != 0)
@@ -507,7 +593,7 @@ namespace Kestrel
             RefreshBuildingsIfStale();
             if (m_Catalog.SelectedBuilding == null || selected == 0)
             {
-                m_Hint = "Select a building and a replacement tool";
+                Hint("Select a building and a replacement tool");
                 return;
             }
             foreach (BuildingRecord record in m_Construction.Records())
@@ -518,7 +604,14 @@ namespace Kestrel
                 Track(ConstructionCommands.Place(m_Catalog.SelectedBuilding, record.Center, uses, selected), "Building modified", selected);
                 return;
             }
-            m_Hint = "Select a building to modify";
+            Hint("Select a building to modify");
+        }
+
+        private void Hint(string text)
+        {
+            m_Hint = text;
+            if (text != null)
+                m_Hud?.Notice(text);
         }
 
         private void Track(CommandReceipt receipt, string completion, ulong subject = 0)
@@ -528,9 +621,13 @@ namespace Kestrel
             TrackSubject(subject);
         }
 
-        private void TrackSubject(ulong subject)
+        // The active tool sent the request in flight, and its own line says why it is refused.
+        private bool m_RefusalInLine;
+
+        private void TrackSubject(ulong subject, bool inLine = false)
         {
             m_RequestSubject = subject;
+            m_RefusalInLine = inLine;
             m_Hint = null;
             // A refusal at submission is an outcome already.
             if (m_Request.State == BuildRequestState.Refused)
@@ -547,10 +644,10 @@ namespace Kestrel
                 if (m_Request.State == BuildRequestState.Applied)
                     m_Hud?.TestStarted(m_RequestSubject);
                 else
-                    m_Hud?.Notice("Test failed. " + ConstructionCommands.Advice(m_Request.Message));
+                    m_Hud?.Notice("Test failed. " + m_Request.Message);
             }
-            else if (m_Request.State == BuildRequestState.Refused && m_RequestSubject != 0)
-                m_Hud?.Notice(ConstructionCommands.Advice(m_Request.Message));
+            else if (m_Request.State == BuildRequestState.Refused && !(m_RefusalInLine && (m_Trail.Active || m_Signs.Active)))
+                m_Hud?.Notice(m_Request.Message);
             if (m_RequestSubject == 0)
                 return;
             if (m_Request.State == BuildRequestState.Refused)
@@ -572,7 +669,8 @@ namespace Kestrel
                 !TryTerrainRay(origin, direction, 40000, out RaycastHit hit))
             {
                 HideGhost();
-                return $"{definition.Name}   Cost {KestrelMoney.FormatMoney(definition.Cost)}   |   Point at terrain";
+                m_ClickRefused = true;
+                return $"{definition.Name}: point at the ground where it should stand";
             }
 
             Vector3 worldOrigin = ConstructionCommands.WorldOrigin;
@@ -584,7 +682,7 @@ namespace Kestrel
                 if (definition == null)
                 {
                     HideGhost();
-                    return m_Catalog.ToolList;
+                    return m_Catalog.Problem ?? "";
                 }
                 // The quote names the grading and forest clearing under the footprint; the
                 // placement sends them, and the module refuses it if they no longer match.
@@ -593,11 +691,12 @@ namespace Kestrel
             }
 
             string refusal = ConstructionCommands.PlacementRefusal(definition, absoluteHit, out float centerY, out _);
+            m_ClickRefused = refusal != null;
             centerY = refusal == null ? centerY - worldOrigin.Y : hit.Position.Y + definition.Size.Y * 0.5f;
             ShowGhost(new Vector3(hit.Position.X, centerY, hit.Position.Z), definition.Size, refusal == null);
-            string verdict = ConstructionCommands.Advice(refusal) ??
-                             (BuildingService.ServesFood(definition.Id) ? BuildingService.SiteHint(FoodStop.At(absoluteHit)) : "Valid");
-            return $"{definition.Name}   Cost {KestrelMoney.FormatMoney(definition.Cost)}   |   {verdict}";
+            string build = $"Click to build the {definition.Name.ToLowerInvariant()} for {KestrelMoney.FormatMoney(definition.Cost)}";
+            string site = BuildingService.ServesFood(definition.Id) ? BuildingService.SiteHint(FoodStop.At(absoluteHit)) : null;
+            return refusal != null ? $"{definition.Name}\n{refusal}" : string.IsNullOrEmpty(site) ? build : $"{build}   ·   {site}";
         }
 
         // The lift tool's frame: the cursor's terrain point (absolute), Shift for fine-tuning, and a
@@ -618,10 +717,11 @@ namespace Kestrel
             }
             bool shift = Input.IsKeyDown(KeyCode.LeftShift) || Input.IsKeyDown(KeyCode.RightShift);
             string status = m_Lifts.Update(hit, worldOrigin, confirm, shift, m_Request.IsPending, out CommandReceipt? receipt, out string completion);
+            m_ClickRefused = !hit.HasValue || m_Lifts.ClickRefused;
             if (receipt.HasValue)
                 Track(receipt.Value, completion);
             // A line outside the base can still be a transfer lift.
-            return outside ? "Outside the blue posts   |   No direct guest access here" : status;
+            return outside ? "Guests on foot do not come this far. A piste or another lift can bring them." : status;
         }
 
         private void ShowGhost(Vector3 center, Vector3 buildingSize, bool valid)

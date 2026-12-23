@@ -58,6 +58,7 @@ namespace OloEngine::Tests
             layer.ClumpGroup = 3;
             layer.GroundOffset = -0.09375f;
             layer.SlopeSinkFactor = 0.84375f;
+            layer.CoverRadius = 27.5f;
             return layer;
         }
 
@@ -114,6 +115,7 @@ namespace OloEngine::Tests
         EXPECT_EQ(got.ClumpGroup, want.ClumpGroup);
         EXPECT_TRUE(Math::BitwiseEqual(got.GroundOffset, want.GroundOffset));
         EXPECT_TRUE(Math::BitwiseEqual(got.SlopeSinkFactor, want.SlopeSinkFactor));
+        EXPECT_TRUE(Math::BitwiseEqual(got.CoverRadius, want.CoverRadius));
 
         // operator== is the editor-undo path, and a field missing from it means
         // undo silently skips that value. A full round-trip must compare equal.
@@ -135,6 +137,7 @@ namespace OloEngine::Tests
         hostile.ClumpScale = 0.0f;
         hostile.ClumpFalloff = nan;
         hostile.SlopeSinkFactor = 1.0e9f;
+        hostile.CoverRadius = std::numeric_limits<f32>::infinity();
         hostile.AltitudeFeather = -5.0f;
         seed.m_Layers.Add(hostile);
 
@@ -148,5 +151,7 @@ namespace OloEngine::Tests
         EXPECT_GE(got.ClumpScale, 0.01f) << "a zero clump scale is a division by zero in ClumpField";
         EXPECT_GE(got.AltitudeFeather, 0.0f);
         EXPECT_LE(got.SlopeSinkFactor, 4.0f);
+        EXPECT_TRUE(std::isfinite(got.CoverRadius));
+        EXPECT_LE(got.CoverRadius, 500.0f);
     }
 } // namespace OloEngine::Tests

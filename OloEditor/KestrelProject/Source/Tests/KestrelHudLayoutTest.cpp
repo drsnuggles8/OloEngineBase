@@ -1,0 +1,458 @@
+// OLO_TEST_LAYER: Functional
+
+// The HUD at every text size a player can choose (#2097): in each theme, at 100, 200 and 300 % UI text,
+// every open panel stays on the screen and off the readouts, the speeds and the tools, the feed, the undo
+// buttons, a tool's line, the frame rate's corner and what stands at the right edge stay apart, and every label that is shown fits the
+// room its layout gave it. The start scene with its real HUD scripts, a
+// few business days in; no GPU.
+
+#include "OloEnginePCH.h"
+
+#include "KestrelSceneSession.h"
+#include "KestrelTestSupport.h"
+
+#include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Playtest/FrameRateCounter.h"
+
+#include "OloEngine/Accessibility/AccessibilitySettings.h"
+#include "OloEngine/Project/GameModule/GameFixture.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/Scene.h"
+#include "OloEngine/UI/UILayoutSystem.h"
+#include "OloEngine/UI/UITextLayout.h"
+
+#if OLO_ENABLE_CSHARP_SCRIPTING
+#include "OloEngine/Scripting/C#/ScriptEngine.h"
+#endif
+
+#include <nlohmann/json.hpp>
+
+#include <gtest/gtest.h>
+
+#include <array>
+#include <format>
+#include <fstream>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace Kestrel::Tests
+{
+#if OLO_ENABLE_CSHARP_SCRIPTING
+    namespace
+    {
+        using namespace OloEngine;
+        using Json = nlohmann::json;
+
+        constexpr u32 kWidth = 1280, kHeight = 720; // the HUD canvas' reference: one unit is one pixel
+        constexpr f32 kFixedStep = 1.0f / 60.0f;
+
+        Json LoadDocument(const char* name)
+        {
+            std::ifstream file(ProjectDirectory() / "Fixtures" / name);
+            return Json::parse(file);
+        }
+
+        struct Stage
+        {
+            i32 Id;
+            const char* Name;
+            const char* Panel; // the panel it opens, or null
+        };
+        // KestrelHud.SetVisualStage's numbers.
+        constexpr std::array<Stage, 12> kStages{ {
+            { 14, "Normal", nullptr },
+            { 15, "Events", nullptr },
+            { 16, "Events and a tool", nullptr },
+            { 17, "Snow depth", nullptr },
+            { 8, "Lift", "Lift Panel" },
+            { 0, "Build menu", "Build Menu" },
+            { 1, "Research", "Research Panel" },
+            { 2, "Resort", "Resort Panel" },
+            { 3, "Advance", "Advance Dialog" },
+            { 5, "Finance results", "Finance Panel" },
+            { 6, "Finance prices", "Finance Panel" },
+            { 13, "Problems", "Problems Panel" },
+        } };
+
+        struct Box
+        {
+            std::string Name;
+            glm::vec2 Min{ 0.0f }, Max{ 0.0f };
+        };
+
+        class KestrelHudLayout : public ::testing::Test
+        {
+          protected:
+            void SetUp() override
+            {
+                ASSERT_TRUE(StartScriptRuntimeOnce());
+                Json configuration = LoadDocument("cp2-first-business-season.json").at("configurations").at(0);
+                m_Scene = PrepareGameFixtureScene(LoadDocument("cp2-first-business.json"), configuration, 42);
+                ResetWaterSystems();
+                m_Scene->OnViewportResize(kWidth, kHeight);
+                m_Session.emplace(*m_Scene);
+                Steps(3 * 24 + 4);
+                m_Accessibility = Accessibility::Get();
+            }
+
+            void TearDown() override
+            {
+                Accessibility::Set(m_Accessibility);
+                if (m_Session)
+                    Show(0, 14);
+                m_Session.reset();
+                m_Scene.Reset();
+            }
+
+            void Steps(u32 count)
+            {
+                for (u32 i = 0; i < count; ++i)
+                    m_Scene->OnUpdateRuntimeFixed(Timestep{ kFixedStep }, kFixedStep);
+            }
+
+            void Show(i32 theme, i32 stage)
+            {
+                u64 lift = 0;
+                if (const auto* site = Construction::Find(*m_Scene); site && !site->Records.IsEmpty())
+                    lift = site->Records[0].Id;
+                ScriptClass checks("Kestrel.UI", "ThemeChecks");
+                MonoMethod* prepare = checks.GetMethod("PrepareVisualStage", 3);
+                ASSERT_NE(prepare, nullptr);
+                void* args[3] = { &lift, &theme, &stage };
+                bool threw = false;
+                (void)checks.InvokeMethod(nullptr, prepare, args, &threw);
+                ASSERT_FALSE(threw);
+                Settle();
+            }
+
+            // The edges settle over a few steps: what one part takes moves where the next starts.
+            void Settle()
+            {
+                Steps(8);
+                UILayoutSystem::ResolveLayout(*m_Scene, kWidth, kHeight);
+            }
+
+            void SetTextSize(const f32 scale, const f32 minimum = 0.0f)
+            {
+                auto settings = m_Accessibility;
+                settings.UITextScale = scale;
+                settings.MinimumFontSize = minimum;
+                Accessibility::Set(settings);
+            }
+
+            void Hold(const char* name, const UIButtonState state)
+            {
+                Entity widget = m_Scene->FindEntityByName(name);
+                ASSERT_TRUE(static_cast<bool>(widget)) << name;
+                widget.GetComponent<UIButtonComponent>().m_State = state;
+                Steps(1);
+                UILayoutSystem::ResolveLayout(*m_Scene, kWidth, kHeight);
+            }
+
+            // A press and a release over the button, one script tick each. What is there on the tick the
+            // click completes, before anything settled, goes to `first`.
+            template<typename First>
+            void Click(const char* name, const First& first)
+            {
+                ASSERT_NO_FATAL_FAILURE(Hold(name, UIButtonState::Pressed));
+                ASSERT_NO_FATAL_FAILURE(Hold(name, UIButtonState::Hovered));
+                first();
+                ASSERT_NO_FATAL_FAILURE(Hold(name, UIButtonState::Normal));
+                Settle();
+            }
+
+            void Click(const char* name)
+            {
+                Click(name, [] {});
+            }
+
+            // The corner the app shell draws the frame rate in (Menu::Ui::Corner), the widest text it can have,
+            // from the shell's mockup pixels at 1080 lines to the canvas' units.
+            [[nodiscard]] static Box FrameRateCorner()
+            {
+                constexpr f32 unit = static_cast<f32>(kHeight) / 1080.0f;
+                const f32 width = 24.0f * Accessibility::ResolveFontSize(FrameRateCounter::kType) * 0.6f;
+                const glm::vec2 low(FrameRateCounter::kInset * unit, kHeight - (FrameRateCounter::kInset + FrameRateCounter::BoxHeight()) * unit);
+                return { "the frame rate", low, low + glm::vec2(width, FrameRateCounter::BoxHeight()) * unit };
+            }
+
+            // The undo buttons, a tool's line, and the rows of the feed that are shown.
+            [[nodiscard]] std::vector<Box> LowerEdge()
+            {
+                std::vector<Box> boxes;
+                for (const char* name : { "Undo Button", "Redo Button", "Build Readout", "Feed Row 0", "Feed Row 1", "Feed Row 2", "Feed Row 3" })
+                {
+                    if (const auto box = BoxOf(name))
+                        boxes.push_back(*box);
+                }
+                return boxes;
+            }
+
+            [[nodiscard]] std::optional<Box> BoxOf(const char* name)
+            {
+                Entity entity = m_Scene->FindEntityByName(name);
+                if (!entity || !entity.HasComponent<UIResolvedRectComponent>())
+                    return std::nullopt;
+                const auto& rect = entity.GetComponent<UIResolvedRectComponent>();
+                // WidgetVisibility parks what it hides far to the right.
+                if (rect.m_Position.x > 50'000.0f)
+                    return std::nullopt;
+                return Box{ name, rect.m_Position, rect.m_Position + rect.m_Size };
+            }
+
+            void ExpectOnScreen(const Box& box)
+            {
+                constexpr f32 slack = 1.0f;
+                EXPECT_GE(box.Min.x, -slack) << box.Name;
+                EXPECT_GE(box.Min.y, -slack) << box.Name;
+                EXPECT_LE(box.Max.x, kWidth + slack) << box.Name;
+                EXPECT_LE(box.Max.y, kHeight + slack) << box.Name;
+            }
+
+            static void ExpectApart(const Box& a, const Box& b)
+            {
+                constexpr f32 slack = 1.0f;
+                const bool overlap = a.Min.x < b.Max.x - slack && b.Min.x < a.Max.x - slack && a.Min.y < b.Max.y - slack && b.Min.y < a.Max.y - slack;
+                EXPECT_FALSE(overlap) << a.Name << " [" << a.Min.x << ", " << a.Min.y << ", " << a.Max.x << ", " << a.Max.y << "] covers " << b.Name << " ["
+                                      << b.Min.x << ", " << b.Min.y << ", " << b.Max.x << ", " << b.Max.y << "]";
+            }
+
+            // Every shown label of the HUD takes no more room than its rect, at the size it is drawn.
+            void ExpectLabelsFit(f32 slack)
+            {
+                TArray<entt::entity> order;
+                UILayoutSystem::CollectDrawOrder(*m_Scene, order);
+                Entity hud = m_Scene->FindEntityByName("Kestrel HUD");
+                ASSERT_TRUE(static_cast<bool>(hud));
+                u32 checked = 0;
+                for (const entt::entity id : order)
+                {
+                    Entity entity{ id, m_Scene.Raw() };
+                    if (!entity.HasComponent<UITextComponent>())
+                        continue;
+                    Entity root = entity;
+                    while (Entity parent = root.GetParent())
+                        root = parent;
+                    const auto& rect = entity.GetComponent<UIResolvedRectComponent>();
+                    const auto& text = entity.GetComponent<UITextComponent>();
+                    if (root != hud || rect.m_Position.x > 50'000.0f || text.m_Text.empty())
+                        continue;
+                    ++checked;
+                    const glm::vec2 need = UITextLayout::Measure(text, text.m_WordWrap ? rect.m_Size.x : 0.0f);
+                    const f32 line = Accessibility::ResolveFontSize(text.m_FontSize) * 1.36f;
+                    EXPECT_LE(need.x, rect.m_Size.x + slack) << entity.GetName() << " '" << text.m_Text << "' is wider than its room";
+                    // A line may stand a little out of its box above and below: letters do not fill a line.
+                    EXPECT_LE(need.y, rect.m_Size.y + 0.4f * line) << entity.GetName() << " '" << text.m_Text << "' is taller than its room";
+                }
+                EXPECT_GT(checked, 20u) << "the HUD's labels were found";
+            }
+
+            Ref<Scene> m_Scene;
+            std::optional<SceneSession> m_Session;
+            AccessibilitySettings m_Accessibility;
+        };
+
+        TEST_F(KestrelHudLayout, EveryPanelFitsItsWordsAndTheScreenAtEveryTextSize)
+        {
+            const i32 themes = 4;
+            for (i32 theme = 0; theme < themes; ++theme)
+            {
+                for (const f32 scale : { 1.0f, 2.0f, 3.0f })
+                {
+                    SetTextSize(scale);
+                    for (const Stage& stage : kStages)
+                    {
+                        SCOPED_TRACE(std::format("theme {} at {} %, {}", theme, static_cast<int>(scale * 100), stage.Name));
+                        ASSERT_NO_FATAL_FAILURE(Show(theme, stage.Id));
+                        std::vector<Box> edges;
+                        std::vector<const char*> names{ "HUD Bar", "Dock Build", "Finance Button", "Research Button", "Resort Button", "Dock Slope", "Dock Runs",
+                                                        "Dock Depth", "Dock Quality", "Dock Guests", "Problems Button" };
+                        // Timber & Brass hangs its beam and its dial over the window's edges, and stands Advance
+                        // and the problems sign beside the dial, inside the speed controls' own rect.
+                        const bool boards = theme == 2;
+                        if (boards)
+                            names.insert(names.end(), { "Speed Dial", "Speed Track", "Advance Button" });
+                        else
+                            names.push_back("HUD Speed");
+                        for (const char* name : names)
+                        {
+                            auto box = BoxOf(name);
+                            ASSERT_TRUE(box) << name << " is shown at every text size";
+                            if (boards && (std::string_view(name) == "HUD Bar" || std::string_view(name) == "Speed Dial"))
+                                box->Min = glm::max(box->Min, glm::vec2(0.0f));
+                            ExpectOnScreen(*box);
+                            for (const Box& other : edges)
+                                ExpectApart(*box, other);
+                            edges.push_back(*box);
+                        }
+                        if (stage.Panel)
+                        {
+                            const auto panel = BoxOf(stage.Panel);
+                            ASSERT_TRUE(panel) << stage.Panel << " is open";
+                            ExpectOnScreen(*panel);
+                            for (const Box& edge : edges)
+                                ExpectApart(*panel, edge);
+                        }
+                        // What stands at the lower edge keeps clear of itself, of the tools and of a panel at the
+                        // right edge, and nothing at all stands in the frame rate's corner.
+                        const auto lower = LowerEdge();
+                        const bool tool = BoxOf("Build Readout").has_value(), events = BoxOf("Feed Row 0").has_value();
+                        ASSERT_TRUE(BoxOf("Undo Button") && BoxOf("Redo Button"));
+                        EXPECT_EQ(tool, stage.Id == 16) << "the box at the lower left is there only while a tool is active (#2207)";
+                        EXPECT_EQ(events, stage.Id == 15 || stage.Id == 16) << "the feed is there only when something happened";
+                        const Box corner = FrameRateCorner();
+                        for (const Box& edge : edges)
+                        {
+                            ExpectApart(edge, corner);
+                            for (const Box& box : lower)
+                                ExpectApart(box, edge);
+                        }
+                        for (const Box& box : lower)
+                            ExpectApart(box, corner);
+                        if (stage.Panel)
+                        {
+                            ExpectApart(*BoxOf(stage.Panel), corner);
+                            for (const Box& box : lower)
+                                ExpectApart(box, *BoxOf(stage.Panel));
+                        }
+                        for (sizet i = 0; i < lower.size(); ++i)
+                        {
+                            ExpectOnScreen(lower[i]);
+                            for (sizet k = 0; k < i; ++k)
+                                ExpectApart(lower[i], lower[k]);
+                            for (const char* right : { "Lift Panel", "Problems Panel", "Advance Dialog" })
+                            {
+                                if (const auto panel = BoxOf(right))
+                                    ExpectApart(lower[i], *panel);
+                            }
+                        }
+                        // At 100 % a few authored boxes in Glacier Instrument are a hair tight.
+                        ExpectLabelsFit(scale < 1.5f ? 6.0f : 1.5f);
+                    }
+                }
+            }
+        }
+
+        // Advance stands where the selection's panel does in a theme with a form, so opening it lets go of
+        // the selection; in Glacier Instrument at 100 % the two stand side by side.
+        TEST_F(KestrelHudLayout, OfTwoPanelsInOnePlaceTheOneOpenedLastStays)
+        {
+            for (i32 theme = 0; theme < 4; ++theme)
+            {
+                for (const f32 scale : { 1.0f, 3.0f })
+                {
+                    SCOPED_TRACE(std::format("theme {} at {} %", theme, static_cast<int>(scale * 100)));
+                    SetTextSize(scale);
+                    ASSERT_NO_FATAL_FAILURE(Show(theme, 8));
+                    ASSERT_TRUE(BoxOf("Lift Panel"));
+                    const auto neverTogether = [&]
+                    {
+                        const auto advance = BoxOf("Advance Dialog"), lift = BoxOf("Lift Panel");
+                        if (advance && lift)
+                            ExpectApart(*advance, *lift);
+                    };
+                    ASSERT_NO_FATAL_FAILURE(Click("Advance Button", neverTogether));
+                    const auto advance = BoxOf("Advance Dialog"), lift = BoxOf("Lift Panel");
+                    ASSERT_TRUE(advance);
+                    EXPECT_EQ(lift.has_value(), theme == 0 && scale < 1.5f);
+                    if (lift)
+                        ExpectApart(*advance, *lift);
+                }
+            }
+        }
+
+        // The legend grows upwards from the lower edge: under a lift's panel it takes the room that is left,
+        // and where there is none it waits until the panel closes.
+        TEST_F(KestrelHudLayout, TheOverlayLegendNeverCoversTheSelectionsPanel)
+        {
+            for (i32 theme = 0; theme < 4; ++theme)
+            {
+                for (const f32 scale : { 1.0f, 2.0f, 3.0f })
+                {
+                    SCOPED_TRACE(std::format("theme {} at {} %", theme, static_cast<int>(scale * 100)));
+                    SetTextSize(scale);
+                    ASSERT_NO_FATAL_FAILURE(Show(theme, 9)); // the Guests overlay with a selected lift
+                    if (scale > 1.5f)
+                    {
+                        ASSERT_NO_FATAL_FAILURE(Click("Lift Details Button")); // as long as it gets
+                    }
+                    const auto lift = BoxOf("Lift Panel");
+                    ASSERT_TRUE(lift);
+                    ExpectOnScreen(*lift);
+                    if (const auto legend = BoxOf("Overlay Legend"))
+                    {
+                        ExpectOnScreen(*legend);
+                        ExpectApart(*legend, *lift);
+                    }
+                    else
+                    {
+                        EXPECT_GT(scale, 1.5f) << "at 100 % both have room";
+                    }
+                    ASSERT_NO_FATAL_FAILURE(Click("Lift Close"));
+                    EXPECT_FALSE(BoxOf("Lift Panel"));
+                    EXPECT_TRUE(BoxOf("Overlay Legend")) << "the legend is back once the panel is closed";
+                }
+            }
+        }
+
+        // The engine's largest minimum font size draws the words nine times as large at 100 % scale. No
+        // layout shows all of that, but the readouts and the speeds still stand clear of each other.
+        TEST_F(KestrelHudLayout, TheLargestMinimumFontSizeKeepsTheSpeedsOffTheReadouts)
+        {
+            SetTextSize(1.0f, kMaxMinimumFontSize);
+            for (i32 theme = 0; theme < 4; ++theme)
+            {
+                SCOPED_TRACE(std::format("theme {}", theme));
+                ASSERT_NO_FATAL_FAILURE(Show(theme, 14));
+                const auto bar = BoxOf("HUD Bar"), speeds = BoxOf("HUD Speed");
+                ASSERT_TRUE(bar && speeds);
+                ExpectApart(*bar, *speeds);
+                // The clock's state goes under the row where it has no room in it. In Glacier Instrument the
+                // track is the row itself, so the state is measured there.
+                const auto state = BoxOf(theme == 0 ? "HUD Clock" : "Speed Track"), button = BoxOf("Advance Button");
+                ASSERT_TRUE(state && button);
+                ExpectApart(*state, *button);
+            }
+        }
+
+        // A minimum font size above three times the authored one changes no panel's growth, only its words:
+        // the layout must follow all the same.
+        TEST_F(KestrelHudLayout, AnotherMinimumFontSizeLaysTheHudOutAgain)
+        {
+            SetTextSize(1.0f, 48.0f);
+            ASSERT_NO_FATAL_FAILURE(Show(0, 14));
+            const auto before = BoxOf("Advance Button");
+            SetTextSize(1.0f, kMaxMinimumFontSize);
+            Settle();
+            const auto after = BoxOf("Advance Button");
+            ASSERT_TRUE(before && after);
+            EXPECT_GT(after->Max.x - after->Min.x, 1.5f * (before->Max.x - before->Min.x)) << "its word is drawn twice as wide";
+        }
+
+        // The middle scrolls and says so, and what is out of view cannot be pressed (#2097).
+        TEST_F(KestrelHudLayout, ALongPanelScrollsItsMiddleAndKeepsItsTitleAndButtonsInView)
+        {
+            SetTextSize(3.0f);
+            ASSERT_NO_FATAL_FAILURE(Show(1, 5)); // the finance results: eighteen rows
+            const auto panel = BoxOf("Finance Panel"), close = BoxOf("Finance Close"), note = BoxOf("Finance Note"), more = BoxOf("Finance Panel More");
+            ASSERT_TRUE(panel && close && note);
+            ASSERT_TRUE(more) << "\"More below\" is shown";
+            EXPECT_GE(close->Min.y, panel->Min.y - 8.0f);
+            EXPECT_LE(note->Max.y, panel->Max.y);
+            Entity body = m_Scene->FindEntityByName("Finance Panel Body");
+            auto& scroll = body.GetComponent<UIScrollViewComponent>();
+            const f32 view = body.GetComponent<UIResolvedRectComponent>().m_Size.y;
+            EXPECT_GT(scroll.m_ContentSize.y, view);
+            EXPECT_FALSE(m_Scene->FindEntityByName("Finance Cell 17 0").GetComponent<UIResolvedRectComponent>().IsVisible()) << "the last row starts out of view";
+            // Scrolled to the end, the hint goes and the last row is there.
+            scroll.m_ScrollPosition.y = scroll.m_ContentSize.y - view;
+            Steps(2);
+            UILayoutSystem::ResolveLayout(*m_Scene, kWidth, kHeight);
+            EXPECT_FALSE(BoxOf("Finance Panel More"));
+            EXPECT_TRUE(m_Scene->FindEntityByName("Finance Cell 17 0").GetComponent<UIResolvedRectComponent>().IsVisible());
+        }
+    } // namespace
+#endif
+} // namespace Kestrel::Tests

@@ -15,8 +15,14 @@
 set(_kestrel_windows_sources)
 if(WIN32)
     list(APPEND _kestrel_windows_sources
+        Kestrel/Playtest/MenuBackdrop.cpp
+        Kestrel/Playtest/MenuBackdrop.h
+        Kestrel/Playtest/MenuFiles.cpp
+        Kestrel/Playtest/MenuFiles.h
         Kestrel/Playtest/MenuFlow.cpp
         Kestrel/Playtest/MenuFlow.h
+        Kestrel/Playtest/MenuGamepad.cpp
+        Kestrel/Playtest/MenuGamepad.h
         Kestrel/Playtest/PlaytestFeedback.cpp
         Kestrel/Playtest/PlaytestFeedback.h
         Kestrel/Playtest/PlaytestShell.cpp
@@ -41,6 +47,8 @@ olo_add_game_module(Kestrel
         Kestrel/Construction/KestrelConstructionSave.cpp
         Kestrel/Construction/KestrelConstructionShape.cpp
         Kestrel/Construction/KestrelConstructionShape.h
+        Kestrel/Construction/KestrelTrailLine.cpp
+        Kestrel/Construction/KestrelTrailLine.h
         Kestrel/Content/KestrelContent.cpp
         Kestrel/Content/KestrelContent.h
         Kestrel/Economy/KestrelEconomy.cpp
@@ -69,12 +77,20 @@ olo_add_game_module(Kestrel
         Kestrel/Network/KestrelPisteNetworkComponent.h
         Kestrel/Network/KestrelPisteRouting.cpp
         Kestrel/Network/KestrelPisteState.cpp
+        Kestrel/Network/KestrelTrailFit.cpp
+        Kestrel/Network/KestrelTrailFit.h
         Kestrel/Network/KestrelTrailTool.h
         Kestrel/Network/KestrelTrailTool.cpp
+        Kestrel/Playtest/FrameRateCounter.cpp
+        Kestrel/Playtest/FrameRateCounter.h
         Kestrel/Playtest/KestrelStress.cpp
         Kestrel/Playtest/KestrelStress.h
+        Kestrel/Playtest/MenuForm.cpp
+        Kestrel/Playtest/MenuForm.h
         Kestrel/Playtest/MenuTheme.cpp
         Kestrel/Playtest/MenuTheme.h
+        Kestrel/Presentation/CameraObstacles.cpp
+        Kestrel/Presentation/CameraObstacles.h
         Kestrel/Presentation/GuestCrowd.cpp
         Kestrel/Presentation/GuestCrowd.h
         Kestrel/Presentation/GuestFlow.cpp
@@ -87,10 +103,16 @@ olo_add_game_module(Kestrel
         Kestrel/Presentation/LiftVisuals.h
         Kestrel/Presentation/LookAhead.cpp
         Kestrel/Presentation/LookAhead.h
+        Kestrel/Presentation/PointerShapes.cpp
+        Kestrel/Presentation/PointerShapes.h
+        Kestrel/Presentation/PisteMarks.cpp
+        Kestrel/Presentation/PisteMarks.h
         Kestrel/Presentation/SkierAnimation.cpp
         Kestrel/Presentation/SkierAnimation.h
         Kestrel/Presentation/KestrelOverlays.cpp
         Kestrel/Presentation/KestrelOverlays.h
+        Kestrel/Presentation/WinterLook.cpp
+        Kestrel/Presentation/WinterLook.h
         Kestrel/Presentation/OverlayPlacement.cpp
         Kestrel/Presentation/OverlayPlacement.h
         Kestrel/Probe/KestrelProbeComponent.h
@@ -99,6 +121,17 @@ olo_add_game_module(Kestrel
         Kestrel/Research/KestrelResearch.cpp
         Kestrel/Research/KestrelResearch.h
         Kestrel/Research/KestrelResearchComponent.h
+        Kestrel/Signs/KestrelSignEditsComponent.h
+        Kestrel/Signs/PisteSigns.cpp
+        Kestrel/Signs/PisteSigns.h
+        Kestrel/Signs/SignEdits.cpp
+        Kestrel/Signs/SignEdits.h
+        Kestrel/Signs/SignLayout.cpp
+        Kestrel/Signs/SignLayout.h
+        Kestrel/Signs/SignLettering.cpp
+        Kestrel/Signs/SignLettering.h
+        Kestrel/Signs/SignModels.cpp
+        Kestrel/Signs/SignModels.h
         Kestrel/Simulation/KestrelBusinessAudit.cpp
         Kestrel/Simulation/KestrelBusinessAudit.h
         Kestrel/Simulation/KestrelFixture.cpp
@@ -138,6 +171,8 @@ olo_add_game_module(Kestrel
         Tests/KestrelStressTest.cpp
         Tests/KestrelNamedSaveTest.cpp
         Tests/KestrelResortSavesTest.cpp
+        Tests/KestrelPlayerTextTest.cpp
+        Tests/KestrelMenuBackdropTest.cpp
         Tests/GuestCrowdCostTest.cpp
         Tests/GuestCrowdTest.cpp
         Tests/KestrelGuestFlowTest.cpp
@@ -149,18 +184,29 @@ olo_add_game_module(Kestrel
         Tests/KestrelConstructionTest.cpp
         Tests/KestrelConstructionRecordsTest.cpp
         Tests/KestrelTrailToolTest.cpp
+        Tests/KestrelTrailFitTest.cpp
+        Tests/KestrelPisteVisualEvidenceTest.cpp
+        Tests/PisteMarksTest.cpp
         Tests/KestrelConstructionTestSupport.h
         Tests/KestrelSceneTestGuardTest.cpp
         Tests/KestrelTestSupport.h
         Tests/KestrelModuleRegistrationTest.cpp
         Tests/SkierAnimationTest.cpp
+        Tests/PisteSignsTest.cpp
+        Tests/PisteSignsVisualEvidenceTest.cpp
         Tests/KestrelOverlaysTest.cpp
+        Tests/WinterLookTest.cpp
+        Tests/WinterLookVisualEvidenceTest.cpp
+        Tests/KestrelPointerTest.cpp
         Tests/KestrelProbeSceneTest.cpp
         Tests/KestrelProbeSimulationTest.cpp
         Tests/KestrelProbeCommandTest.cpp
         Tests/KestrelProbeScriptTest.cpp
         Tests/KestrelBoundaryTest.cpp
         Tests/KestrelBusinessTest.cpp
+        Tests/KestrelCameraTest.cpp
+        Tests/KestrelHudLayoutTest.cpp
+        Tests/KestrelKeysTest.cpp
         Tests/KestrelContentTest.cpp
         Tests/KestrelEconomyTest.cpp
         Tests/KestrelLedgerTestSupport.h
@@ -180,6 +226,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelCalendarTest.cpp
         Tests/KestrelClockTest.cpp
         Tests/KestrelClockSceneTest.cpp
+        Tests/KestrelFrameRateCounterTest.cpp
         Tests/KestrelMenuThemeTest.cpp
         Tests/KestrelStyledMenuTest.cpp
         Tests/KestrelClockCostTest.cpp
@@ -199,8 +246,16 @@ olo_add_game_module(Kestrel
         Tests/KestrelReferenceAssetsInGameTest.cpp
         Tests/KestrelMenuVisualEvidenceTest.cpp
         Tests/KestrelCloudFadeVisualEvidenceTest.cpp
+        Tests/KestrelEnvironmentInGameTest.cpp
+        Tests/KestrelClearPictureVisualEvidenceTest.cpp
         Tests/KestrelVisualCapture.h
 )
+
+# Until the first release every build is a playtest build. It differs in one thing: the frame-rate
+# display is on until the player chooses (Kestrel/Playtest/FrameRateCounter.h).
+option(KESTREL_PLAYTEST_BUILD "KESTREL is built for a playtest: the frame rate is shown by default" ON)
+set_source_files_properties(Kestrel/Playtest/FrameRateCounter.cpp PROPERTIES
+    COMPILE_DEFINITIONS "KESTREL_PLAYTEST_BUILD=$<BOOL:${KESTREL_PLAYTEST_BUILD}>")
 
 # A dedicated process selects just the requested evidence cell. Ordinary engine
 # tests never register a game module, even in a KESTREL build.

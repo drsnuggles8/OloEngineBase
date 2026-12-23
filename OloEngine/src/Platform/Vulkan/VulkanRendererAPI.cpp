@@ -5222,12 +5222,12 @@ namespace OloEngine
         }
     }
 
-    void VulkanRendererAPI::DrawBoundIndexedInstanced(RHI::PrimitiveTopology topology, u32 indexCount, RHI::IndexType /*indexType*/, u32 baseIndex, u32 instanceCount)
+    void VulkanRendererAPI::DrawBoundIndexedInstanced(RHI::PrimitiveTopology topology, u32 indexCount, RHI::IndexType /*indexType*/, u32 baseIndex, u32 instanceCount, u32 firstInstance)
     {
         auto& ctx = Ctx();
         if (PrepareDraw(ctx.BoundVertexArray, ToVkTopology(topology)) && BindIndexBufferFor(ctx.BoundVertexArray))
         {
-            vkCmdDrawIndexed(ctx.Cmd, indexCount, instanceCount, baseIndex, 0, 0);
+            vkCmdDrawIndexed(ctx.Cmd, indexCount, instanceCount, baseIndex, 0, firstInstance);
             CensusDrawIssued();
         }
     }

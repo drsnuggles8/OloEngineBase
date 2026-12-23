@@ -64,6 +64,7 @@ add_executable(OloEngine-Tests
 		FastRandomTest.cpp
 		RefTest.cpp
 		Core/BuildInfoTest.cpp
+		Core/GamePointerTest.cpp
 		Core/KeyPressConsumeTest.cpp
 		Core/UserSettingsTest.cpp
 		Core/MonoDebuggerPolicyTest.cpp
@@ -84,6 +85,7 @@ add_executable(OloEngine-Tests
 		ContainerTest.cpp
 		SnowSettingsTest.cpp
 		SnowpackTest.cpp
+		SnowSurfaceTest.cpp
 		WindSettingsTest.cpp
 		PrecipitationSettingsTest.cpp
 		PrecipitationEmitterTest.cpp
@@ -457,6 +459,7 @@ add_executable(OloEngine-Tests
 		Atmosphere/AtmosphereSkyMathTest.cpp
 		Rendering/PropertyTests/AtmosphereVisualEvidenceTest.cpp
 		Rendering/PropertyTests/CloudGroundFadeEvidenceTest.cpp
+		Rendering/PropertyTests/SmallShadowEvidenceTest.cpp
 		Rendering/PropertyTests/TimeOfDaySkyEvidenceTest.cpp
 		Rendering/PropertyTests/DriftWeatherVisualEvidenceTest.cpp
 		Rendering/PropertyTests/VolumetricShadowVisualEvidenceTest.cpp
@@ -645,6 +648,7 @@ add_executable(OloEngine-Tests
 		# #2091 the cached directional cascades: the stable matrices, the
 		# static-caster bookkeeping and the per-frame decision (pure math), and
 		# their rendered contract beside it.
+		Rendering/Shadow/CascadeLayoutTest.cpp
 		Rendering/Shadow/CascadeShadowCacheTest.cpp
 		Rendering/PropertyTests/CachedShadowCascadeEvidenceTest.cpp
 		Rendering/PropertyTests/RayTracedShadowVisualEvidenceTest.cpp
@@ -736,6 +740,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/OcclusionCullDeferredVisualEvidenceTest.cpp
 		Rendering/PropertyTests/DeferredInstancedShadingEvidenceTest.cpp
 		Rendering/PropertyTests/InstanceColourEvidenceTest.cpp
+		Rendering/PropertyTests/InstancedCullSettingsTest.cpp
 		Rendering/PropertyTests/MultiViewRenderingTest.cpp
 		Rendering/PropertyTests/LightProbeRasterBakeTest.cpp
 		Rendering/PropertyTests/ProbeBakeVisualEvidenceTest.cpp
@@ -794,6 +799,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/LightingSignalCompositionEvidenceTest.cpp
 		Rendering/PropertyTests/ForwardScreenSpaceAOEvidenceTest.cpp
 		Rendering/PropertyTests/SnowLayerEvidenceTest.cpp
+		Rendering/PropertyTests/SnowSurfaceEvidenceTest.cpp
 		Rendering/PropertyTests/DebugLinePathParityTest.cpp
 		Rendering/PropertyTests/DeferredPointLightParityEvidenceTest.cpp
 		# #1347: every declared {backend x path} arm renders the same scene rows and
@@ -1153,6 +1159,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/GLCubeMapSeamlessTest.cpp
 		Rendering/PropertyTests/DecalOITLifecycleEvidenceTest.cpp
 		Rendering/PropertyTests/TerrainDataOverlayEvidenceTest.cpp
+		Rendering/PropertyTests/GroundMarkEvidenceTest.cpp
 		Rendering/PropertyTests/ForestEvidenceTest.cpp
 		Rendering/PropertyTests/MountainTerrainEvidenceTest.cpp
 		Rendering/PropertyTests/GPUReadbackStatsEvidenceTest.cpp
@@ -1331,6 +1338,8 @@ add_executable(OloEngine-Tests
 		Terrain/TerrainProfileTest.cpp
 		Terrain/TerrainShadowLodTest.cpp
 		Terrain/TerrainDataOverlayTest.cpp
+		Rendering/DecalPatternContractTest.cpp
+		Terrain/GroundMarkTest.cpp
 		Rendering/DecalReceiverFacingContractTest.cpp
 		Terrain/TerrainVirtualTextureTest.cpp
 		Terrain/TerrainAuthoringReadbackTest.cpp
@@ -1436,6 +1445,7 @@ add_executable(OloEngine-Tests
 		Gameplay/ActiveEffectsCleanupTest.cpp
 		Gameplay/ProgressionSystemTest.cpp
 		Gameplay/PlayerRigTest.cpp
+		Gameplay/StrategyCameraTest.cpp
 		Gameplay/WeaponStateTest.cpp
 		# Content Browser Tests
 		ContentBrowser/DirectoryTreeTest.cpp

@@ -1375,7 +1375,7 @@ namespace Kestrel::Tests
                 // This refusal occurs at submission, before the journal's command point.
                 const auto early = scene.GetGameState().Commands.Submit(scene, Construction::kOpen, Construction::ObjectCommand{ id });
                 EXPECT_FALSE(early.Accepted);
-                EXPECT_NE(early.Reason.find("Complete the test run"), std::string::npos);
+                EXPECT_NE(early.Reason.find("has not finished its test"), std::string::npos);
             }
             ASSERT_EQ(Clock::Now(scene), FirstDescent::kMorning);
             if (which == CP1Trace::DuringTest)
@@ -1989,7 +1989,8 @@ namespace Kestrel::Tests
         for (u32 frame = 0; frame < 60; ++frame)
             EditorFrame(*played, frame);
         ASSERT_NE(Snow::Find(*played), nullptr);
-        const std::vector<std::string> expected{ "Winter meadow 0.78 0.84 0.91 1200", "Rock 0.31 0.28 0.26 800", "Snow 0.88 0.91 0.96 1600" };
+        const std::vector<std::string> expected{ "Meadow 0.52 0.80 0.38 5000", "Cliff 0.80 0.83 0.80 1250", "Scree 0.70 0.70 0.58 5555",
+                                                 "DryMeadow 0.76 0.86 0.52 3300", "Heath 0.46 0.62 0.36 2700" };
         ASSERT_EQ(layers(*played), expected);
         const auto save = SaveGameSerializer::CaptureSceneState(*played);
         ASSERT_FALSE(save.empty());
@@ -1999,7 +2000,7 @@ namespace Kestrel::Tests
         ASSERT_TRUE(continued);
         ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*continued, save));
         EXPECT_EQ(StateDigest::Compute(*continued), savedDigest) << "the simulated world, its snow included";
-        EXPECT_EQ(layers(*continued), expected) << "the ground is drawn without its snow";
+        EXPECT_EQ(layers(*continued), expected) << "the ground is drawn with other layers";
         // The weather fades back in after a load and the interface is built again, so the worlds run on first.
         SceneSession continuing(*continued);
         for (u32 frame = 60; frame < 360; ++frame)
@@ -2157,6 +2158,7 @@ namespace Kestrel::Tests
         // v11 excludes yellow pistes in construction 8 (#2068).
         // v12 adds snow operations to snowpack 3 (#1738).
         // v13 adds the market size and business days to economy 2 (#1866).
+        // v14 added signs 1 (#2186) and the seat the front of the queue missed to lifts 3 (#2191).
         const std::map<std::string, u32> pinned = {
             { "KestrelClockComponent", 3 },
             { "KestrelConstructionComponent", 8 },
@@ -2164,15 +2166,16 @@ namespace Kestrel::Tests
             { "KestrelGeoReferenceComponent", kUnversioned },
             { "KestrelGuestsComponent", 2 },
             { "KestrelLedgerComponent", 4 },
-            { "KestrelLiftsComponent", 2 },
+            { "KestrelLiftsComponent", 3 },
             { "KestrelPisteNetworkComponent", 2 },
             { "KestrelProbeComponent", 2 },
             { "KestrelResearchComponent", 1 },
+            { "KestrelSignEditsComponent", 1 },
             { "KestrelSimulationComponent", 2 },
             { "KestrelSnowpackComponent", 3 },
             { "KestrelWeatherComponent", 2 },
         };
-        ASSERT_EQ(kSaveVersion, 13u) << "a bump: update the table above with the blocks that changed, then this line";
+        ASSERT_EQ(kSaveVersion, 14u) << "a bump: update the table above with the blocks that changed, then this line";
         ASSERT_EQ(GameModuleHost::GetActive()->GetSaveVersion(), kSaveVersion);
 
         std::map<std::string, u32> found;

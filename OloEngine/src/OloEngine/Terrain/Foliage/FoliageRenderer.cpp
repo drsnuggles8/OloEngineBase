@@ -42,6 +42,7 @@
 #include "OloEngine/Renderer/ShaderBindingLayout.h"
 #include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
 #include "OloEngine/Terrain/TerrainData.h"
+#include "OloEngine/Snow/SnowSurfaceMap.h"
 #include "OloEngine/Terrain/TerrainMaterial.h"
 #include "OloEngine/Renderer/BoundingVolume.h"
 #include "OloEngine/Renderer/Frustum.h"
@@ -1667,7 +1668,8 @@ namespace OloEngine
                 state.Key = s_FoliageStreamingKey.fetch_add(1u, std::memory_order_relaxed);
                 state.Path = layer.MeshPath;
             }
-            f32 nearest = std::numeric_limits<f32>::max();
+            // Ground cover surrounds the camera and has no groups.
+            f32 nearest = layer.CoverRadius > 0.0f ? 0.0f : std::numeric_limits<f32>::max();
             for (const auto& group : m_Canonical->Registry.GetGroups())
             {
                 if (group.m_LayerIndex != i)
@@ -2139,6 +2141,7 @@ namespace OloEngine
             FoliageLod::Params authored;
             authored.Enabled = layer.UseDensityLod;
             authored.StochasticCoverage = layer.LodStochasticCoverage;
+            authored.SolidFade = layer.LodSolidFade;
             authored.Start = layer.DensityLodStartDistance;
             authored.End = layer.DensityLodEndDistance;
             authored.MinFraction = layer.DensityLodMinFraction;
@@ -3289,6 +3292,138 @@ namespace OloEngine
         return surfaceChanged;
     }
 
+    void FoliageRenderer::UpdateGroundCover(const TArray<FoliageLayer>& layers, const TerrainData& terrainData,
+                                            const TerrainMaterial* material, f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
+                                            const SnowSurfaceMap* snow, const glm::vec3& cameraPosition)
+    {
+        const bool any = std::ranges::any_of(layers, [](const FoliageLayer& layer)
+                                             { return layer.Enabled && layer.Density > 0.0f && layer.CoverRadius > 0.0f; });
+        // Until a rebuild publishes, the layers on screen are the old ones.
+        if ((!any && m_Cover.empty()) || layers.Num() != m_Layers.Num() || m_PublishedLayers != layers)
+            return;
+        OLO_PROFILE_FUNCTION();
+        const TerrainSource source(terrainData, material, { worldSizeX, worldSizeZ, heightScale }, m_ExclusionRevision);
+        if (m_CoverSource != source || m_CoverLayers != layers)
+        {
+            for (const auto& [index, cover] : m_Cover)
+                if (index < m_Layers.Num() && layers[index].CoverRadius > 0.0f)
+                    m_Layers[index].InstanceCount = 0;
+            m_Cover.clear();
+            m_CoverSource = source;
+            m_CoverLayers = layers;
+        }
+        const glm::vec3 camera(glm::inverse(m_TerrainTransform) * glm::vec4(cameraPosition, 1.0f));
+        TArray<FoliagePlacement::Placement> placements;
+        TArray<FoliageInstanceData> rows;
+        for (i32 index = 0; index < layers.Num(); ++index)
+        {
+            const auto& layer = layers[index];
+            if (!layer.Enabled || layer.Density <= 0.0f || layer.CoverRadius <= 0.0f)
+                continue;
+            auto& data = m_Layers[index];
+            auto& cover = m_Cover[index];
+            const f32 spacing = FoliagePlacement::SpacingForDensity(layer.Density);
+            const i32 cells = std::max(1, static_cast<i32>(std::lround(8.0f / spacing)));
+            const f32 tile = spacing * static_cast<f32>(cells);
+            const glm::vec2 centre(camera.x, camera.z);
+            const auto distanceTo = [&](i32 x, i32 z)
+            {
+                const glm::vec2 low = glm::vec2(static_cast<f32>(x), static_cast<f32>(z)) * tile;
+                return glm::distance(centre, glm::clamp(centre, low, low + tile));
+            };
+            // A tile stays a little longer than it is wanted, so a camera swaying on
+            // an edge does not grow it again and again.
+            bool changed = std::erase_if(cover.Tiles, [&](const auto& entry)
+                                         { return distanceTo(entry.first.first, entry.first.second) > layer.CoverRadius + tile; }) > 0;
+            const glm::ivec2 first(glm::floor((centre - layer.CoverRadius) / tile));
+            const glm::ivec2 last(glm::floor((centre + layer.CoverRadius) / tile));
+            for (i32 z = std::max(first.y, 0); z <= last.y; ++z)
+            {
+                for (i32 x = std::max(first.x, 0); x <= last.x; ++x)
+                {
+                    if (distanceTo(x, z) > layer.CoverRadius || cover.Tiles.contains({ x, z }))
+                        continue;
+                    const glm::uvec2 begin(static_cast<u32>(x * cells), static_cast<u32>(z * cells));
+                    FoliagePlacement::GenerateCover(layer, static_cast<u32>(index), terrainData, material, m_ExclusionChannel, m_ExclusionWeights,
+                                                    worldSizeX, worldSizeZ, heightScale, { begin, begin + static_cast<u32>(cells) }, placements);
+                    auto& plants = cover.Tiles[{ x, z }];
+                    plants.Reserve(placements.Num());
+                    for (const auto& placement : placements)
+                    {
+                        auto row = placement.m_Row;
+                        const u32 hash = FoliagePlacement::HashCell(placement.m_CellX, placement.m_CellZ, static_cast<u32>(index) + 23u);
+                        // No two tufts are the same green.
+                        const f32 tone = static_cast<f32>(hash & 0xFFu) / 255.0f;
+                        const f32 warmth = static_cast<f32>((hash >> 8u) & 0xFFu) / 255.0f;
+                        const glm::vec3 tint = glm::vec3(row.ColorAlpha) * glm::mix(0.84f, 1.14f, tone) *
+                                               glm::vec3(glm::mix(0.90f, 1.08f, warmth), 1.0f, glm::mix(1.04f, 0.92f, warmth));
+                        row.ColorAlpha = glm::vec4(tint, 0.0f);
+                        row.RotationHeight.w = FoliageWindPhase(hash);
+                        // The ground's normal, for foliageGroundLitNormal in the vertex stage.
+                        const glm::vec3 normal = TerrainData::SampleNormal(terrainData.GetHeightData(), terrainData.GetResolution(),
+                                                                           row.PositionScale.x / worldSizeX, row.PositionScale.z / worldSizeZ,
+                                                                           worldSizeX, worldSizeZ, heightScale);
+                        const glm::vec2 side = glm::round((glm::vec2(normal.x, normal.z) + 1.0f) * 127.5f);
+                        row.RotationHeight.z = 2.0f + side.x + 256.0f * side.y;
+                        plants.Add(row);
+                    }
+                    changed = true;
+                }
+            }
+            // Another map has another revision, so a replaced one is noticed too.
+            const u64 snowRevision = snow ? snow->GetRevision() : 0u;
+            if (!changed && cover.SnowRevision == snowRevision && data.InstanceCount == cover.Shown)
+                continue;
+            cover.SnowRevision = snowRevision;
+            rows.Reset();
+            cover.Squares.Reset();
+            glm::vec3 low(std::numeric_limits<f32>::max());
+            glm::vec3 high(std::numeric_limits<f32>::lowest());
+            f32 reach = 0.0f;
+            for (const auto& [key, plants] : cover.Tiles)
+            {
+                const u32 firstRow = static_cast<u32>(rows.Num());
+                glm::vec3 squareLow(std::numeric_limits<f32>::max());
+                glm::vec3 squareHigh(std::numeric_limits<f32>::lowest());
+                for (FoliageInstanceData row : plants)
+                {
+                    if (snow)
+                    {
+                        const glm::vec3 foot(m_TerrainTransform * glm::vec4(glm::vec3(row.PositionScale), 1.0f));
+                        const f32 depth = snow->SampleDepth(foot);
+                        // Even a little snow bends the blades down; they rise again when it has gone.
+                        row.RotationHeight.y *= glm::mix(1.0f, 0.55f, glm::smoothstep(0.0f, 0.08f, depth));
+                        // A tip or two above the snow reads as dirt, not as grass.
+                        if (depth >= 0.6f * row.PositionScale.w * row.RotationHeight.y)
+                            continue;
+                        row.PositionScale.y -= depth;
+                    }
+                    row.ColorAlpha.w = static_cast<f32>(rows.Num());
+                    const glm::vec3 root(row.PositionScale);
+                    const auto box = FoliageInstanceBounds(root, row.PositionScale.w, row.RotationHeight.y, data.BoundsProfile);
+                    squareLow = glm::min(squareLow, box.Min);
+                    squareHigh = glm::max(squareHigh, box.Max);
+                    const glm::vec3 fromRoot = glm::max(box.Max - root, root - box.Min);
+                    reach = std::max({ reach, fromRoot.x, fromRoot.y, fromRoot.z });
+                    rows.Add(row);
+                }
+                if (const u32 count = static_cast<u32>(rows.Num()) - firstRow; count > 0)
+                {
+                    low = glm::min(low, squareLow);
+                    high = glm::max(high, squareHigh);
+                    cover.Squares.Add({ firstRow, count, BoundingBox(squareLow, squareHigh) });
+                }
+            }
+            data.Bounds = rows.IsEmpty() ? BoundingBox(glm::vec3(0.0f), glm::vec3(0.0f)) : BoundingBox(low, high);
+            data.PlantReach = reach;
+            const RendererMemoryOwnerScope memoryOwner("Foliage pinned representations", MemoryLifetime::Asset);
+            UploadInstances(data, rows);
+            cover.Shown = data.InstanceCount;
+            // No canonical records, so no cull table: the draw reads the rows themselves.
+            m_Culler.BuildLayer(data.CullLayer, m_Canonical->Registry, static_cast<u32>(index), data.InstanceCount, data.BoundsProfile);
+        }
+    }
+
     bool FoliageRenderer::RequestRebuild(const TArray<FoliageLayer>& layers, const TerrainData& terrainData,
                                          const TerrainMaterial* material, f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
                                          const TerrainStreamer* streamer, bool synchronous)
@@ -4275,7 +4410,8 @@ namespace OloEngine
                 foliageUBOData.BaseColor = glm::vec4(layer.BaseColor, 0.0f);
                 foliageUBOData.MeshParams = glm::vec4(draw.IsAuthoredMesh ? 1.0f : 0.0f,
                                                       draw.HandoverStart, draw.HandoverEnd, draw.CardNormalLane);
-                foliageUBOData.MeshViewPos = glm::vec4(renderRelativeViewPos, 0.0f);
+                foliageUBOData.MeshViewPos = glm::vec4(renderRelativeViewPos, draw.FadeStart);
+                foliageUBOData.PrevMeshViewPos.w = draw.ViewDistance;
                 // The #1237 lanes, from the draw the enumeration packed them on.
                 foliageUBOData.LodTransition0 = draw.LodTransition0;
                 foliageUBOData.LodTransition1 = draw.LodTransition1;
@@ -4646,7 +4782,11 @@ namespace OloEngine
                 // the light. Without it the shadow pass would pick the mesh where
                 // the lit frame drew the card and the plant's shadow would be a
                 // different shape than the plant (issue #1233, fourth criterion).
-                foliageUBOData.MeshViewPos = glm::vec4(renderRelativeViewPos, 0.0f);
+                // The w lanes are the layer's OWN far fade, whatever range casts
+                // here: a solid fade shrinks the plant by it, and its shadow with
+                // it (issue #2204).
+                foliageUBOData.MeshViewPos = glm::vec4(renderRelativeViewPos, draw.FadeStart);
+                foliageUBOData.PrevMeshViewPos.w = draw.ViewDistance;
                 // The #1237 lanes, from the draw the enumeration packed them on.
                 foliageUBOData.LodTransition0 = draw.LodTransition0;
                 foliageUBOData.LodTransition1 = draw.LodTransition1;
@@ -5188,10 +5328,13 @@ namespace OloEngine
         data.ImpostorBakedHemi = layer.ImpostorHemiOctahedral;
     }
 
-    TArray<FoliageLayerDrawInfo> FoliageRenderer::GetActiveLayerDrawInfo() const
+    TArray<FoliageLayerDrawInfo> FoliageRenderer::GetActiveLayerDrawInfo(const glm::mat4* viewProjection) const
     {
         TArray<FoliageLayerDrawInfo> result;
         result.Reserve(m_Layers.Num());
+        // The squares' boxes are in terrain space, so the view is brought there.
+        const Frustum view = viewProjection ? Frustum(*viewProjection * m_TerrainTransform) : Frustum();
+        TArray<std::pair<u32, u32>> runs;
 
         TArray<LayerDraw> draws;
         for (u32 layerIndex = 0; layerIndex < static_cast<u32>(m_Layers.Num()); ++layerIndex)
@@ -5207,6 +5350,22 @@ namespace OloEngine
             // list, because CullForView built the args from this same call.
             EnumerateLayerDraws(layer, draws);
             const auto& mainView = layer.CullViews[static_cast<u32>(FoliageGPUCuller::ViewSlot::Main)];
+            // One draw per unbroken run of ground-cover squares in view.
+            const auto cover = m_Cover.find(static_cast<i32>(layerIndex));
+            const bool bySquare = viewProjection && cover != m_Cover.end() && cover->second.Shown == layer.InstanceCount;
+            runs.Reset();
+            if (bySquare)
+            {
+                for (const auto& square : cover->second.Squares)
+                {
+                    if (!view.IsBoundingBoxVisible(square.Bounds))
+                        continue;
+                    if (!runs.IsEmpty() && runs.Last().first + runs.Last().second == square.First)
+                        runs.Last().second += square.Count;
+                    else
+                        runs.Add({ square.First, square.Count });
+                }
+            }
             u32 partIndex = 0;
             for (const auto& draw : draws)
             {
@@ -5291,7 +5450,17 @@ namespace OloEngine
                     info.ImpostorRadius = layer.Impostor.Radius;
                 }
 
-                result.Add(info);
+                if (!bySquare)
+                {
+                    result.Add(info);
+                    continue;
+                }
+                for (const auto& [first, count] : runs)
+                {
+                    info.FirstInstance = first;
+                    info.InstanceCount = count;
+                    result.Add(info);
+                }
             }
         }
 

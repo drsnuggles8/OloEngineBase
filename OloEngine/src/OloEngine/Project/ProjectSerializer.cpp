@@ -260,6 +260,7 @@ namespace OloEngine
         out << YAML::Key << "AnimalSchedulingEnabled" << YAML::Value << qt.AnimalSchedulingEnabled;
         out << YAML::Key << "AnimalFrameBudgetUnits" << YAML::Value << qt.AnimalFrameBudgetUnits;
         out << YAML::Key << "GroomDetailBias" << YAML::Value << qt.GroomDetailBias;
+        out << YAML::Key << "SnowDetail" << YAML::Value << qt.SnowDetail;
         out << YAML::EndMap;
     }
 
@@ -334,6 +335,7 @@ namespace OloEngine
         readFloat("AnimalFrameBudgetUnits", qt.AnimalFrameBudgetUnits, 0.0f, 1.0e6f);
         // A missing key keeps the preset's bias (1 on High and Custom).
         readFloat("GroomDetailBias", qt.GroomDetailBias, kGroomDetailBiasMin, kGroomDetailBiasMax);
+        readInt("SnowDetail", qt.SnowDetail, 0, 2);
     }
 
     ProjectSerializer::ProjectSerializer(Ref<Project> project)

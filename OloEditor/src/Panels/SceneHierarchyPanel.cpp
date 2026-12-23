@@ -4269,8 +4269,20 @@ namespace OloEngine
                 if (ImGui::IsItemHovered())
                     ImGui::SetTooltip("Receiver offset along the shading normal, in world METRES. Does not\n"
                                       "scale with the cascade.");
+                ImGui::DragFloat("Normal Bias in Texels##DirLight", &component.m_ShadowNormalBiasTexels, 0.05f, 0.0f, 8.0f, "%.2f texels");
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("The same offset in TEXELS of the cascade doing the lookup, times the sine\n"
+                                      "of the angle to the light. About 2 clears flat ground under any sun, so\n"
+                                      "Depth Bias can stay near 1 and small things keep their shadow (#2215).");
                 ImGui::DragFloat("Max Shadow Distance##DirLight", &component.m_MaxShadowDistance, 1.0f, 10.0f, 1000.0f);
+                ImGui::DragFloat("First Cascade##DirLight", &component.m_FirstCascadeDistance, 0.5f, 0.0f, 1000.0f, "%.1f m");
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("How far the finest cascade reaches for a viewer on the ground. It grows\n"
+                                      "with the camera's height above the terrain, and the other cascades follow\n"
+                                      "by one factor up to Max Shadow Distance. 0: splits by the lambda below.");
+                ImGui::BeginDisabled(component.m_FirstCascadeDistance > 0.0f);
                 ImGui::DragFloat("Cascade Split Lambda##DirLight", &component.m_CascadeSplitLambda, 0.01f, 0.0f, 1.0f, "%.2f");
+                ImGui::EndDisabled();
                 ImGui::Checkbox("Cascade Debug Visualization##DirLight", &component.m_CascadeDebugVisualization);
                 ImGui::Unindent();
             } });
@@ -6034,11 +6046,27 @@ namespace OloEngine
             ImGui::DragFloat2("Shadow Offset", glm::value_ptr(component.m_ShadowOffset), 0.25f);
             ImGui::DragFloat("Shadow Blur", &component.m_ShadowBlur, 0.25f, 0.0f, 4096.0f);
             ImGui::ColorEdit4("Shadow", glm::value_ptr(component.m_ShadowColor));
+
+            constexpr const char* outlineStrings[] = { "Rounded", "Notched", "Cut", "Arrow Right", "Arrow Left", "Pennant", "Triangle", "Diamond", "Ellipse",
+                                                       "Arc", "Needle", "Line", "Arched", "Gabled", "Scalloped", "Perforated", "Torn", "Tag" };
+            static_assert(std::size(outlineStrings) == static_cast<sizet>(UIOutline::Tag) + 1);
+            if (int outline = static_cast<int>(component.m_Outline); ImGui::Combo("Outline", &outline, outlineStrings, static_cast<int>(std::size(outlineStrings))))
+                component.m_Outline = static_cast<UIOutline>(outline);
+            ImGui::DragFloat("Outline Size", &component.m_OutlineSize, 0.25f, 0.0f, 4096.0f);
+            ImGui::DragFloat2("Outline Angles", glm::value_ptr(component.m_OutlineAngles), 1.0f, -360.0f, 360.0f);
+            ImGui::ColorEdit4("Painted Line", glm::value_ptr(component.m_LineColor));
+            ImGui::DragFloat("Line Width", &component.m_LineWidth, 0.1f, 0.0f, 4096.0f);
+            ImGui::DragFloat("Line Inset", &component.m_LineInset, 0.1f, 0.0f, 4096.0f);
+            ImGui::SliderFloat("Sheen", &component.m_Sheen, 0.0f, 1.0f);
+            ImGui::DragFloat("Depth", &component.m_Depth, 0.1f, 0.0f, 4096.0f);
+            ImGui::DragFloat("Hatch", &component.m_Hatch, 0.25f, -4096.0f, 4096.0f);
+            ImGui::Checkbox("Radial Gradient", &component.m_Radial);
         };
 
         DrawComponent<UIPanelComponent>("UI Panel", entity, [drawShape](auto& component)
                                         {
             drawShape(component);
+            ImGui::DragFloat("Texture Tile", &component.m_TextureTile, 1.0f, 0.0f, 4096.0f);
             ImGui::ColorEdit4("Background Color", glm::value_ptr(component.m_BackgroundColor)); });
 
         DrawComponent<UIImageComponent>("UI Image", entity, [](auto& component)
@@ -6081,7 +6109,8 @@ namespace OloEngine
             }
 
             ImGui::DragFloat("Kerning", &component.m_Kerning, 0.025f);
-            ImGui::DragFloat("Line Spacing", &component.m_LineSpacing, 0.025f); });
+            ImGui::DragFloat("Line Spacing", &component.m_LineSpacing, 0.025f);
+            ImGui::Checkbox("Word Wrap", &component.m_WordWrap); });
 
         DrawComponent<DiscoveryObjectiveMarkerComponent>("Discovery Objective Marker", entity, [](auto& component)
                                                          { ImGui::Checkbox("Enabled", &component.m_Enabled); });
@@ -6142,6 +6171,7 @@ namespace OloEngine
             ImGui::DragInt("Segments", &component.m_Segments, 1, 1, 256);
             ImGui::DragFloat("Segment Gap", &component.m_SegmentGap, 0.25f, 0.0f, 4096.0f);
             ImGui::DragFloat("Corner Radius", &component.m_CornerRadius, 0.25f, 0.0f, 4096.0f);
+            ImGui::InputText("Segment Icon", &component.m_SegmentIcon);
             const char* fillMethodStrings[] = { "Horizontal", "Vertical" };
             if (const char* current = fillMethodStrings[static_cast<int>(component.m_FillMethod)]; ImGui::BeginCombo("Fill Method", current))
             {
@@ -6743,9 +6773,26 @@ namespace OloEngine
                         ImGui::SetItemTooltip("Repeats of the layer textures across the whole tile.");
                         ImGui::DragFloat("Blend Sharpness", &layer.HeightBlendSharpness, 0.1f, 0.1f, 32.0f);
                         ImGui::DragFloat("Triplanar Sharpness", &layer.TriplanarSharpness, 0.1f, 1.0f, 32.0f);
+                        ImGui::DragFloat("Ledge Height", &layer.LedgeHeight, 0.1f, 0.0f, 60.0f, "%.1f m", ImGuiSliderFlags_AlwaysClamp);
+                        ImGui::SetItemTooltip("Rock only: metres between horizontal ledges. 0 = none. The tallest layer's height counts for all.");
+                        // These three are baked into the layer arrays, so an edit takes a
+                        // rebuild; on release, because a rebuild decodes every layer's files.
                         ImGui::ColorEdit3("Base Color", &layer.BaseColor.x);
+                        component.m_MaterialNeedsRebuild |= ImGui::IsItemDeactivatedAfterEdit();
+                        ImGui::SetItemTooltip("Multiplies the albedo texture; without one it is the layer's colour.");
+                        const bool hasARM = !layer.ARMPath.IsEmpty();
+                        ImGui::BeginDisabled(hasARM);
+                        const char* const armTooltip = hasARM ? "The ARM texture supplies this value."
+                                                              : "Used while no ARM texture is assigned.";
                         ImGui::DragFloat("Roughness", &layer.Roughness, 0.01f, 0.0f, 1.0f);
+                        component.m_MaterialNeedsRebuild |= ImGui::IsItemDeactivatedAfterEdit();
+                        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled))
+                            ImGui::SetTooltip("%s", armTooltip);
                         ImGui::DragFloat("Metallic", &layer.Metallic, 0.01f, 0.0f, 1.0f);
+                        component.m_MaterialNeedsRebuild |= ImGui::IsItemDeactivatedAfterEdit();
+                        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled))
+                            ImGui::SetTooltip("%s", armTooltip);
+                        ImGui::EndDisabled();
 
                         ImGui::TreePop();
                     }
@@ -6845,6 +6892,8 @@ namespace OloEngine
                         if (ImGui::DragFloatRange2("Slope (deg)", &rule.MinSlopeDeg, &rule.MaxSlopeDeg, 0.5f, 0.0f, 90.0f))
                             component.m_AutoSplatNeedsRebuild = true;
                         if (ImGui::DragFloat("Slope Blend (deg)", &rule.SlopeBlend, 0.2f, 0.0f, 45.0f))
+                            component.m_AutoSplatNeedsRebuild = true;
+                        if (ImGui::DragFloat("Slope Noise (deg)", &rule.SlopeNoiseDeg, 0.1f, 0.0f, 45.0f))
                             component.m_AutoSplatNeedsRebuild = true;
                         if (ImGui::DragFloat("Strength", &rule.Strength, 0.02f, 0.0f, 4.0f))
                             component.m_AutoSplatNeedsRebuild = true;
@@ -7418,6 +7467,11 @@ namespace OloEngine
                             if (ImGui::DragFloat("Clump Scale", &layer.ClumpScale, 0.1f, 0.01f, 500.0f))
                                 component.m_NeedsRebuild = true;
                             ImGui::SetItemTooltip("Roughly one patch across, in world units.");
+                            if (ImGui::DragFloat("Cover Radius", &layer.CoverRadius, 0.5f, 0.0f, 500.0f))
+                                component.m_NeedsRebuild = true;
+                            ImGui::SetItemTooltip(
+                                "Above 0 the layer grows only this many metres around the camera and "
+                                "follows it: for grass far too dense for the whole terrain.");
                             if (ImGui::DragFloat("Clump Falloff", &layer.ClumpFalloff, 0.01f, 0.05f, 16.0f))
                                 component.m_NeedsRebuild = true;
                             ImGui::SetItemTooltip("Above 1 tightens patches; below 1 diffuses their edges.");
@@ -7505,6 +7559,14 @@ namespace OloEngine
                             "deferred G-Buffer and the shadow depth pass) instead of the hard alpha "
                             "cut-off that ends the far field on a line.");
 
+                        if (ImGui::Checkbox("Solid Fade", &layer.LodSolidFade))
+                            component.m_NeedsRebuild = true;
+                        ImGui::SetItemTooltip(
+                            "Never draw a plant with holes in it. A plant that is thinned out or reaches the "
+                            "view distance shrinks away, and the mesh hands over to its card along a line "
+                            "that sweeps the plant. Use it where the view has no temporal anti-aliasing: "
+                            "there the dither above stays visible as see-through plants.");
+
                         if (ImGui::Checkbox("Density LOD", &layer.UseDensityLod))
                             component.m_NeedsRebuild = true;
                         ImGui::SetItemTooltip(
@@ -7553,6 +7615,7 @@ namespace OloEngine
                             OloEngine::FoliageLod::Params authored;
                             authored.Enabled = layer.UseDensityLod;
                             authored.StochasticCoverage = layer.LodStochasticCoverage;
+                            authored.SolidFade = layer.LodSolidFade;
                             authored.Start = layer.DensityLodStartDistance;
                             authored.End = layer.DensityLodEndDistance;
                             authored.MinFraction = layer.DensityLodMinFraction;
@@ -7561,11 +7624,12 @@ namespace OloEngine
                             authored.TransitionSpread = layer.LodTransitionSpread;
                             authored.Hysteresis = layer.LodHysteresis;
                             const auto sane = OloEngine::FoliageLod::Sanitise(authored);
-                            const f32 effective = OloEngine::FoliageLod::EffectiveKeepFraction(
-                                sane.MinFraction, sane.FadeFraction);
+                            const f32 effective =
+                                sane.SolidFade
+                                    ? OloEngine::FoliageLod::SolidEffectiveKeepFraction(sane.MinFraction, sane.FadeFraction)
+                                    : OloEngine::FoliageLod::EffectiveKeepFraction(sane.MinFraction, sane.FadeFraction);
                             const f32 needed = 1.0f / std::sqrt(effective);
-                            const f32 achieved = OloEngine::FoliageLod::CoverageCompensation(
-                                sane.MinFraction, sane.FadeFraction, sane.MaxScale);
+                            const f32 achieved = std::clamp(needed, 1.0f, std::max(sane.MaxScale, 1.0f));
                             if (achieved + 1e-4f < needed)
                             {
                                 ImGui::TextColored(

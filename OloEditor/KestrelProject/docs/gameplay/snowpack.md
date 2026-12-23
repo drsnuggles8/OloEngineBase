@@ -118,17 +118,15 @@ include orders and reports. The hourly collector has no independent timer.
 
 ## Bare ground and rendering
 
-The start scene's automatic material can paint alpine snow on bare columns.
-Disabling visual accumulation in the weather director does not switch off
-that layer. For #1736, bound **all** snow material contributions by simulated
-cover, including the automatic layer, procedural snow and clipmap. A zero
-depth means zero final snow weight and displacement. Taking the maximum of
-any of those masks with simulated cover fails this case. Renormalize the
-remaining ground layers. Keep the two inspection maps independent.
+The simulated depth is the only source of snow in the picture (#2165). Ground materials carry no
+white, the procedural height-and-slope cover and the camera's accumulation clipmap stay off in the start
+scene, and a zero depth means zero snow weight. Never combine another mask with the simulated cover by
+its maximum. How a column becomes a look: [Winter look](../experience/winter-look.md). The two inspection maps
+are independent of it.
 
 Run `KestrelSnowpack.BareGroundRendersBare` per backend and path. It checks
-the bare start and the authored high-altitude counterexample today. To
-activate the render comparison in #1736, set `OLO_KESTREL_COVER_MASKS` to a
+the bare start and an authored layer rule that covers high ground at any depth. To
+activate the render comparison, set `OLO_KESTREL_COVER_MASKS` to a
 directory containing `start.r8` and `noon.r8` from the default KestrelStart
 world at second 0 and 43,200. Read the final snow weight before lighting,
 160 × 160 unsigned bytes per file, one per fine cell centre, terrain UV row-major with X fastest.

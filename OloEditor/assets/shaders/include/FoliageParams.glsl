@@ -1,6 +1,6 @@
 #ifndef OLO_FOLIAGE_PARAMS_GLSL
 #define OLO_FOLIAGE_PARAMS_GLSL
-// ShaderBindingLayout::FoliageUBO, 1328 bytes. One declaration for every stage,
+// ShaderBindingLayout::FoliageUBO, 1376 bytes. One declaration for every stage,
 // including depth and impostors, prevents cross-stage block-link mismatches.
 layout(std140, binding = 12) uniform FoliageParams
 {
@@ -20,7 +20,7 @@ layout(std140, binding = 12) uniform FoliageParams
     vec4 u_ImpostorParams0;
     vec4 u_ImpostorParams1;
     vec4 u_MeshParams;
-    vec4 u_MeshViewPos;
+    vec4 u_MeshViewPos; // xyz = the main view, w = the layer's own FadeStart (issue #2204)
     vec4 u_LeafSurface;
     vec4 u_LeafTransmit;
     vec4 u_LeafLobe;
@@ -29,7 +29,7 @@ layout(std140, binding = 12) uniform FoliageParams
     vec4 u_WindDirection;
     vec4 u_WindGust;
     vec4 u_WindFlags; // absolute render origin, field enabled
-    vec4 u_PrevMeshViewPos;
+    vec4 u_PrevMeshViewPos; // xyz = the main view last frame, w = the layer's own ViewDistance
     // LOD transition + coverage-preserving density (issue #1237).
     //   0 = (densityEnabled, start, end, minFraction)
     //   1 = (fadeFraction, maxScale, transitionSpread, hysteresis)
@@ -47,5 +47,10 @@ layout(std140, binding = 12) uniform FoliageParams
     // PrevCenter/height, PrevPush. Flat vec4[] rather than a struct array
     // because std140's vec4 stride is already the struct's own.
     vec4 u_Interactions[64];
+    // Snow in the trees (issue #2165), read by include/FoliageSnow.glsl:
+    // the published map's frame and rgb = snow colour, a = strength (0 = off).
+    vec4 u_FoliageSnowMapU;
+    vec4 u_FoliageSnowMapV;
+    vec4 u_FoliageSnowTree;
 };
 #endif

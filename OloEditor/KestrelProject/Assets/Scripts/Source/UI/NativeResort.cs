@@ -100,13 +100,14 @@ namespace Kestrel.UI
         public WeatherView? Weather { get; private set; }
         public long? Money { get; private set; }
         public int? Guests { get; private set; }
-        public string GuestFeedback { get; private set; }
+        /// <summary>How today is going for its guests; null before the first one came.</summary>
+        public GuestDay Today { get; private set; }
         /// <summary>Meals sold today and what they brought in, at every kitchen; null without guests.</summary>
         internal ulong? MealsToday { get; private set; }
         internal long? FoodIncomeToday { get; private set; }
         public float? Rating => null; // #1860
         public IReadOnlyList<ILiftView> Lifts => m_Lifts.Available ? m_Lifts.Rows : null;
-        public IReadOnlyList<ResortNotification> Notifications => null; // #1864 supplies the first lift disruption alerts.
+        public IReadOnlyList<ResortNotification> Notifications => null; // #1864; ResortEvents names what the other views show
         public ILiftView FindLift(int id) => m_Lifts.ById.TryGetValue(id, out ILiftView lift) ? lift : null;
         public IReadOnlyList<IBuildingView> Buildings => m_Buildings;
 
@@ -172,17 +173,17 @@ namespace Kestrel.UI
             {
                 m_GuestVersion = guestVersion;
                 int? guests = ReadGuests();
-                string feedback = guests.HasValue ? ReadGuestFeedback() : null;
                 bool food = guests.HasValue && GameState.ReadColumn(GuestsView, "MealsToday", ref m_GuestTotal) == 1 &&
                             GameState.ReadColumn(GuestsView, "FoodRevenueToday", ref m_FoodIncome) == 1;
                 ulong? meals = food ? m_GuestTotal[0] : (ulong?)null;
                 long? income = food ? m_FoodIncome[0] : (long?)null;
-                if (Guests != guests || GuestFeedback != feedback || MealsToday != meals || FoodIncomeToday != income)
+                GuestDay today = guests.HasValue ? ReadToday(income) : null;
+                if (Guests != guests || !Equals(Today, today) || MealsToday != meals || FoodIncomeToday != income)
                 {
                     MealsToday = meals;
                     FoodIncomeToday = income;
                     Guests = guests;
-                    GuestFeedback = feedback;
+                    Today = today;
                     ++Revision;
                 }
             }
@@ -223,36 +224,21 @@ namespace Kestrel.UI
             return m_Ledger.Complete ? m_Ledger.Balance(book.Resort, book.Owner, LedgerAccount.Cash) : null;
         }
 
-        private static readonly (string Column, string Label)[] s_Complaints =
-        {
-            ("QueueComplaints", "Queues"), ("RunComplaints", "Runs"), ("CrowdingComplaints", "Crowds"),
-            ("CrashComplaints", "Crashes"), ("PriceComplaints", "Prices"), ("WeatherComplaints", "Weather"),
-            ("HungerComplaints", "Hunger"), ("ColdComplaints", "Cold"), ("FatigueComplaints", "Fatigue")
-        };
-
         // One aggregate row. No individual skier crosses the script boundary.
-        private string ReadGuestFeedback()
+        private GuestDay ReadToday(long? foodIncome)
         {
             if (GameState.ReadColumn(GuestsView, "ArrivedToday", ref m_GuestTotal) != 1 || m_GuestTotal[0] == 0 ||
                 GameState.ReadColumn(GuestsView, "Satisfaction", ref m_GuestColumn) != 1 ||
                 GameState.ReadColumn(GuestsView, "MealsToday", ref m_GuestTotal) != 1)
                 return null;
-            uint score = m_GuestColumn[0];
-            ulong meals = m_GuestTotal[0];
-            ulong most = 0;
-            string cause = null;
-            foreach (var reason in s_Complaints)
+            var today = new GuestDay { SatisfactionPercent = (int)((m_GuestColumn[0] + 5) / 10), Meals = m_GuestTotal[0], FoodIncome = foodIncome };
+            for (int i = 0; i < GuestDay.Reasons.Length; ++i)
             {
-                if (GameState.ReadColumn(GuestsView, reason.Column, ref m_GuestTotal) != 1)
+                if (GameState.ReadColumn(GuestsView, GuestDay.Reasons[i].Column, ref m_GuestTotal) != 1)
                     return null;
-                if (m_GuestTotal[0] > most)
-                {
-                    most = m_GuestTotal[0];
-                    cause = reason.Label;
-                }
+                today.Complaints[i] = m_GuestTotal[0];
             }
-            string line = $"Satisfaction {(score + 5) / 10}%   |   Meals {meals}";
-            return cause == null ? line : $"{line}   |   {cause} ({most})";
+            return today;
         }
 
         // The guests on the mountain (#1745), or null when no guest view is published.
