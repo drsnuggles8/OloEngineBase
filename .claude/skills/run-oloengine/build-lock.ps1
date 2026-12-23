@@ -929,7 +929,13 @@ function Publish-PauseState([string] $Problem) {
     try {
         [void] [System.IO.Directory]::CreateDirectory($pauseStateDir)
         [System.IO.File]::WriteAllText("$pauseStateFile.tmp", $record)
-        [System.IO.File]::Move("$pauseStateFile.tmp", $pauseStateFile, $true)
+        try { [System.IO.File]::Move("$pauseStateFile.tmp", $pauseStateFile, $true) }
+        catch {
+            # Windows replaces no file that someone reads, but it deletes one: a build that goes on must
+            # not be on record as frozen until the next look.
+            [System.IO.File]::Delete($pauseStateFile)
+            [System.IO.File]::Move("$pauseStateFile.tmp", $pauseStateFile, $true)
+        }
         $script:publishedState = $record
     } catch {
         Write-GateNoteOnce 'state' "[build-lock] WARNING: cannot publish the pause state ($($_.Exception.Message)); a timing run will wait for this build"

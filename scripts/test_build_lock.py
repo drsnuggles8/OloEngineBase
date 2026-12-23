@@ -362,6 +362,23 @@ class BuildPauses(unittest.TestCase):
         self.assertLess(record['paused_s'], record['hold_s'])
         self.assertEqual([p['for'] for p in record['pauses']], ['foliage'])
 
+    def test_a_reader_does_not_keep_a_resumed_build_on_record_as_frozen(self):
+        self.build()
+        self.measuring()
+        self.wait_frozen()
+        record = self.locks / 'olo-build-state' / f'{self.wrapper.pid}.json'
+        reader = subprocess.Popen(
+            ['pwsh', '-NoProfile', '-Command', f"$f = [IO.File]::Open('{record}', 'Open', 'Read', 'ReadWrite, Delete'); 'open'; [void] [Console]::In.ReadLine()"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, creationflags=HIDDEN)
+        self.addCleanup(reader.communicate)
+        self.assertEqual(reader.stdout.readline().strip(), 'open')
+        self.write_ledger({'holder': None, 'queue': []})
+        wait_for(self.ticking)
+        self.assertIsNone(self.slot()['paused_grant'])
+        self.assertTrue(self.slot()['pausable'])
+        self.assertIsNone(reader.poll(), 'the record was open all along')
+        self.finish()
+
     def test_the_end_of_the_claim_resumes_it_with_no_fleet_script_running(self):
         # A crashed watcher, dispatcher or timing session changes nothing in the ledger any more.
         self.build()
@@ -647,6 +664,43 @@ try {
     "ticking=$(Test-Ticking)"; "expired=$($pause.LeaseExpired)"; "state=$(Test-Path state)"
 """)
         self.assertEqual(out, ['frozen=True', 'state=True', 'ticking=True', 'expired=True', 'state=False'])
+
+    def test_a_record_that_is_open_when_the_lease_ends_is_deleted_as_soon_as_it_can_be(self):
+        out = self.run_helper("""
+    & $python orphan.py; Start-Sleep 1
+    Set-Content state paused
+    $reader = [IO.File]::Open((Join-Path $PWD 'state'), 'Open', 'Read', 'ReadWrite')
+    [void] $pause.Freeze(2, (Join-Path $PWD 'state'))
+    Start-Sleep 4
+    "expired=$($pause.LeaseExpired)"; "state=$(Test-Path state)"
+    $reader.Dispose(); Start-Sleep 2
+    "state=$(Test-Path state)"
+    # The lock script is back: what it publishes from now on is not the old pause's.
+    Set-Content state again
+    $reader = [IO.File]::Open((Join-Path $PWD 'state'), 'Open', 'Read', 'ReadWrite')
+    [void] $pause.Freeze(1, (Join-Path $PWD 'state')); Start-Sleep 3
+    $pause.Thaw(); $reader.Dispose(); Start-Sleep 2
+    "state=$(Test-Path state)"
+""")
+        self.assertEqual(out, ['expired=True', 'state=True', 'state=False', 'state=True'])
+
+    def test_reading_the_lock_does_not_keep_a_record_from_being_deleted(self):
+        # The other way round: beside a handle with delete access, only a reader that shares deleting can open it.
+        out = self.run_helper("""
+    [void] (New-Item -ItemType Directory locks/olo-build-state)
+    $record = Join-Path $PWD "locks/olo-build-state/$PID.json"
+    @{ pausable = $true; paused_grant = 'g1'; startTicks = (Get-Process -Id $PID).StartTime.Ticks } | ConvertTo-Json | Set-Content $record
+    $slot = [IO.File]::Open((Join-Path $PWD 'locks/olo-build.lock'), 'Create', 'Write', 'Read')
+    $text = [Text.Encoding]::UTF8.GetBytes("{`"pid`":$PID}"); $slot.Write($text, 0, $text.Length); $slot.Flush()
+    Add-Type -Namespace Test -Name Kernel -MemberDefinition @'
+[DllImport("kernel32", CharSet = CharSet.Unicode)] public static extern IntPtr CreateFileW(string name, uint access, uint share, IntPtr security, uint how, uint flags, IntPtr template);
+'@
+    $deleter = [Test.Kernel]::CreateFileW($record, 0x10000, 7, 0, 3, 0, 0)
+    "open=$($deleter -ne -1)"
+    "grant=$((& '@STATUS@' -CommonDir (Join-Path $PWD 'locks') | ConvertFrom-Json).slots[0].paused_grant)"
+    $slot.Dispose()
+""".replace('@STATUS@', str(LOCK_STATUS)))
+        self.assertEqual(out, ['open=True', 'grant=g1'])
 
     def test_a_step_with_a_timeout_is_not_frozen(self):
         # CMake kills a test binary that lists its tests for longer than DISCOVERY_TIMEOUT.

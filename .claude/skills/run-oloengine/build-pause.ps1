@@ -77,6 +77,7 @@ public sealed class OloBuildPause : IDisposable
     Timer timer;
     long leaseEnd;
     string leaseFile;
+    string revoke;      // the record of a pause whose lease ended, until it is deleted
 
     public bool LeaseExpired { get; private set; }
     public int Count { get { lock (gate) { return frozen.Count; } } }
@@ -203,6 +204,7 @@ public sealed class OloBuildPause : IDisposable
         {
             LeaseExpired = false;
             leaseFile = deleteWhenLeaseEnds;
+            revoke = null;
             leaseEnd = Environment.TickCount64 + leaseSeconds * 1000L;
             if (timer == null) timer = new Timer(_ => CheckLease(), null, 1000, 1000);
             try
@@ -277,6 +279,7 @@ public sealed class OloBuildPause : IDisposable
         foreach (var f in frozen.Values) Release(f);
         frozen.Clear();
         leaseEnd = 0;
+        revoke = null;      // the lock script is here, and publishes the state itself
     }
 
     public void Thaw() { lock (gate) { ThawLocked(); } }
@@ -285,13 +288,17 @@ public sealed class OloBuildPause : IDisposable
     {
         lock (gate)
         {
-            if (leaseEnd == 0 || Environment.TickCount64 < leaseEnd) return;
-            ThawLocked();
-            LeaseExpired = true;
-            // The published "paused" record must not outlive the pause.
-            // Nothing may escape a timer thread: it would end the lock script. A record that cannot be
-            // deleted still names a pid whose slot shows whether the build runs.
-            try { if (!string.IsNullOrEmpty(leaseFile)) File.Delete(leaseFile); } catch (Exception) { }
+            if (leaseEnd != 0 && Environment.TickCount64 >= leaseEnd)
+            {
+                ThawLocked();
+                LeaseExpired = true;
+                revoke = leaseFile;
+            }
+            // The published "paused" record must not outlive the pause: `gpu start` would take the
+            // running build for a frozen one. Another program can have the file open, so every tick
+            // tries again until it is gone. Nothing may escape a timer thread: it would end the lock script.
+            if (string.IsNullOrEmpty(revoke)) return;
+            try { File.Delete(revoke); revoke = null; } catch (Exception) { }
         }
     }
 

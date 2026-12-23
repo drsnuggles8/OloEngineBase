@@ -6,7 +6,8 @@
   Held-ness is the OS handle, not the file (build-lock.ps1: every slot file outlives its
   holder), so a slot is probed the way build-lock.ps1 probes it: an open that refuses to
   share writing fails while a holder has its write handle open. The probe closes at once.
-  The holder record is read with FileShare.ReadWrite, which never disturbs the holder.
+  Records are read with every kind of sharing, so a read never blocks the build that writes,
+  replaces or deletes one.
 
   A queue ticket is live when its pid is running and was started when the ticket says
   (pids are recycled on Windows). Everything fails soft: an unreadable file is reported,
@@ -18,7 +19,7 @@ $ErrorActionPreference = 'Stop'
 
 function Read-Shared([string] $Path) {
     try {
-        $fs = [System.IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite')
+        $fs = [System.IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite, Delete')
         try { return (New-Object System.IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Dispose() }
     } catch { return $null }
 }
