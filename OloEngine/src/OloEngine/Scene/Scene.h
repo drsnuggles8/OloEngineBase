@@ -1677,7 +1677,7 @@ namespace OloEngine
         // frame's first reader: GPU emitters simulate, a game module presents
         // and foliage is queued for ray tracing before the frame is rendered.
         // `eye` is the camera, for the turbulence volume. Nothing happens in a
-        // frame that draws no 3D.
+        // frame that draws no 3D: its GPU emitters keep the last drawn wind.
         void BeginDisplayedFrame(const glm::vec3& eye);
         void StepDisplayedInstant(const glm::vec3& eye);
         [[nodiscard]] glm::vec3 PrimaryCameraPosition() const; // world space; the origin without a camera

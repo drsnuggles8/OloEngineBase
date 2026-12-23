@@ -2852,10 +2852,13 @@ namespace OloEngine
 
             // Update precipitation system (always run so disabled particles can drain)
             {
-                glm::vec3 windXZ = glm::vec3(data.Scene.Wind.Direction.x, 0.0f, data.Scene.Wind.Direction.z);
+                // The frame's one wind, which has no speed while it is switched off.
+                const auto published = WindSystem::GetGPUData();
+                const glm::vec4 wind = published.TimeAndFlags.y > 0.5f ? published.DirectionAndSpeed : glm::vec4(1.0f, 0.0f, 0.0f, 0.0f);
+                glm::vec3 windXZ = glm::vec3(wind.x, 0.0f, wind.z);
                 f32 windXZLen = glm::length(windXZ);
                 glm::vec3 windDir = (windXZLen > 1e-6f) ? (windXZ / windXZLen) : glm::vec3(1.0f, 0.0f, 0.0f);
-                f32 windSpeed = data.Scene.Wind.Speed;
+                f32 windSpeed = wind.w;
                 if (primaryView)
                     PrecipitationSystem::Update(data.Scene.Precipitation, data.View.ViewPos, windDir, windSpeed, Timestep(dt));
 
@@ -2921,11 +2924,16 @@ namespace OloEngine
                 if (primaryView)
                 {
                     const f32 cloudDt = SampleMockableDt(data.Clock.CloudPrevTimeSeconds, 0.1f);
-                    const glm::vec2 cloudWindXZ(data.Scene.Wind.Direction.x, data.Scene.Wind.Direction.z);
+                    // The frame's one wind; the clouds drift at the authored
+                    // speed even while the wind near the ground is switched off.
+                    const auto published = WindSystem::GetGPUData();
+                    const glm::vec4 cloudWind = published.TimeAndFlags.y > 0.5f ? published.DirectionAndSpeed
+                                                                                : glm::vec4(data.Scene.Wind.Direction, data.Scene.Wind.Speed);
+                    const glm::vec2 cloudWindXZ(cloudWind.x, cloudWind.z);
                     if (const f32 cloudWindLen = glm::length(cloudWindXZ); cloudWindLen > 1e-6f)
                     {
                         data.Clock.CloudWindOffset += (cloudWindXZ / cloudWindLen) *
-                                                      (data.Scene.Wind.Speed * cloudState.WindAnimationScale * cloudDt);
+                                                      (cloudWind.w * cloudState.WindAnimationScale * cloudDt);
                     }
                     data.Clock.CloudTime += cloudDt;
                 }

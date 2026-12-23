@@ -39,8 +39,9 @@ render graph executes. While the wind was published in the graph's prologue, tho
 last frame's, and on the first frame none.
 
 The settings have two copies. Scripts, the weather and a loaded save edit the scene's; the editor's
-panel edits the renderer's (`Renderer3D::GetWindSettings()`). At the start of a frame an edited scene
-copy replaces the renderer's, so the last edit of either is what everything draws, and
+panel edits the renderer's (`Renderer3D::GetWindSettings()`). At the start of a frame a scene copy
+whose values have changed replaces the renderer's; until then an edit in the panel stands, also
+against a script that sets the same values again. Everything drawn takes the result, and
 `Scene::GetWindField()` returns that same snapshot. An edit made during a frame shows in the next
 one, for every reader. The panel never changes the scene's copy, which physics reads.
 
@@ -49,7 +50,7 @@ rate. A sail or a cloth flag can therefore be at another point of the gust than 
 
 ## The turbulence volume
 
-GPU particles add turbulence: curl noise in a camera-centred volume (`Wind_Generate.comp`,
+GPU particles add turbulence: curl noise in a volume centred on the camera as the frame begins (`Wind_Generate.comp`,
 `WindSettings::GridWorldSize` wide, 64 or 128 voxels per axis). The sustained wind and its gusts are
 not in it, so they do not change with the grid or the camera.
 
@@ -78,7 +79,7 @@ Ray-traced vegetation does not use the reach: its snapshots already refresh by t
 
 - `WindFieldTest.cpp`: gusts travel downwind, never reverse, and read the same in both coordinate frames.
 - `WindFrameOrderTest.cpp`: a frame's presentation, foliage and particles take one wind of that
-  frame, the last edit of either settings copy reaches all of them, and an emitter and the snow share
+  frame, an edit of either settings copy reaches all of them, and an emitter and the snow share
   one volume.
 - `FoliageWindShaderTest.cpp`: the GLSL and C++ formulas agree, the volume is made only for its
   readers, a 64-voxel grid holds the same turbulence as a 128-voxel one, a plant past the reach

@@ -10,6 +10,7 @@
 #include "RendererStateCheck.h"
 
 #include "OloEngine/Particle/ParticleSystem.h"
+#include "OloEngine/Precipitation/ScreenSpacePrecipitation.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Scene/Components.h"
@@ -120,8 +121,8 @@ namespace OloEngine::Tests
     }
 
     // The settings have two copies: scripts and saves write the scene's, the
-    // editor's panel the renderer's. The last edit is what everybody draws.
-    TEST_F(WindFrameOrderTest, TheLastEditOfEitherCopyReachesEveryReader)
+    // editor's panel the renderer's. An edit of either is what everybody draws.
+    TEST_F(WindFrameOrderTest, AnEditOfEitherCopyReachesEveryReader)
     {
         auto& scene = GetScene();
         const auto expectSpeed = [&](f32 speed)
@@ -141,6 +142,43 @@ namespace OloEngine::Tests
         EXPECT_NEAR(scene.GetWindSettings().Speed, 7.0f, 1e-5f) << "drawing changed what the simulation reads";
         scene.GetWindSettings().Speed = 9.0f;
         expectSpeed(9.0f);
+    }
+
+    // A frame without a camera draws nothing. It must not leave an instant behind
+    // for the next render to take as its own.
+    TEST_F(WindFrameOrderTest, AFrameWithoutACameraStepsNothing)
+    {
+        auto& scene = GetScene();
+        scene.GetWindSettings().Enabled = true;
+        Frame();
+        const auto steps = Renderer3D::GetSceneAdvanceCounters().SceneClockSteps;
+        scene.GetPrimaryCameraEntity().GetComponent<CameraComponent>().Primary = false;
+        Frame();
+        EXPECT_EQ(Renderer3D::GetSceneAdvanceCounters().SceneClockSteps, steps);
+        for (auto entity : scene.GetAllEntitiesWith<CameraComponent>())
+            Entity{ entity, &scene }.GetComponent<CameraComponent>().Primary = true;
+        Frame();
+        EXPECT_EQ(Renderer3D::GetSceneAdvanceCounters().SceneClockSteps, steps + 1);
+        EXPECT_NEAR(scene.GetWindField().Time, m_Now, 1e-4f);
+    }
+
+    // The streaks and the flakes' launch used the speed of a wind that was
+    // switched off, over trees that stood still.
+    TEST_F(WindFrameOrderTest, PrecipitationFallsWithoutAWindThatIsSwitchedOff)
+    {
+        auto& wind = GetScene().GetWindSettings();
+        auto& rain = Renderer3D::GetPrecipitationSettings();
+        rain = PrecipitationSettings::GetDefaultsForType(PrecipitationType::Rain);
+        rain.Enabled = true;
+        ASSERT_TRUE(rain.ScreenStreaksEnabled);
+        wind.Speed = 20.0f; // the speed at which a streak has its full length
+        for (const bool enabled : { true, false })
+        {
+            wind.Enabled = enabled;
+            Frame();
+            EXPECT_NEAR(ScreenSpacePrecipitation::GetStreakParams().w, rain.ScreenStreakLength * (enabled ? 1.0f : 0.5f), 1e-5f)
+                << (enabled ? "wind on" : "wind off");
+        }
     }
 
     TEST_F(WindFrameOrderTest, AnEmitterAndTheSnowShareOneTurbulenceVolume)

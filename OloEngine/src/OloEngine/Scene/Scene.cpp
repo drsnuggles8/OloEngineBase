@@ -4414,7 +4414,8 @@ namespace OloEngine
 
         // After the origin rebase in there, before the first tick.
         UpdateStreaming();
-        BeginDisplayedFrame(PrimaryCameraPosition());
+        if (GetPrimaryCameraEntity())
+            BeginDisplayedFrame(PrimaryCameraPosition());
 
         // Advance the gameplay simulation by exactly `ts`. This single-step
         // contract is relied on by the Functional-test harness, the headless
@@ -4440,6 +4441,7 @@ namespace OloEngine
         }
 
         RenderRuntime(ts);
+        m_DisplayedInstantStepped = false; // a tick that destroyed the camera drew nothing
     }
 
     void Scene::UpdateRuntimeFixedTick(Timestep const frameTs, f32 const fixedDt)
@@ -4491,7 +4493,8 @@ namespace OloEngine
 
         // After the origin rebase in there, before the first tick.
         UpdateStreaming();
-        BeginDisplayedFrame(PrimaryCameraPosition());
+        if (GetPrimaryCameraEntity())
+            BeginDisplayedFrame(PrimaryCameraPosition());
 
         // Sanitize the incoming frame delta before it ever reaches the
         // accumulator. A non-finite (NaN/Inf) or negative value must not get in:
@@ -4601,6 +4604,7 @@ namespace OloEngine
         }
 
         RenderRuntime(safeFrameTs);
+        m_DisplayedInstantStepped = false; // a tick that destroyed the camera drew nothing
     }
 
     void Scene::CaptureLocalTransforms(std::unordered_map<u32, InterpTransform>& out)
