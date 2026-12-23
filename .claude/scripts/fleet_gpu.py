@@ -48,6 +48,7 @@ Added by #2158, the quiet box. On a TIMING claim:
     clock           "quiet": the claim's minutes count from the start of its run, not from its grant.
                     Absent on a claim made by an older fleet.py, which keeps the old rules
     start_asked_at  `gpu start` asked the builds to stand still for this run
+    start_id        names that request: two can be made in the same second
     quiet_at        they did: the run measures, and `since` is rewritten to this moment, so every
                     reader of `since + minutes`, older scripts included, sees the run's real end
     blocked_since   (queued) it was due, but a build that cannot be frozen was running
@@ -158,7 +159,7 @@ def _new_grant(holder: dict, now: datetime) -> None:
 
 
 def _stop_clock(entry: dict) -> None:
-    for key in ("start_asked_at", "quiet_at", "waited_at", "unused_since"):
+    for key in ("start_asked_at", "start_id", "quiet_at", "waited_at", "unused_since"):
         entry.pop(key, None)
 
 
@@ -396,7 +397,8 @@ def ask_quiet(gpu: dict, slug: str, grant: str | None, now: datetime) -> tuple[i
         return GPU_GRANTED, f"{slug} is measuring already"
     if h.get("quiet_at"):  # it overran and the builds went on: a new start, with all its minutes
         _stop_clock(h)
-    h.setdefault("start_asked_at", now.isoformat())
+    if not h.get("start_asked_at"):
+        h["start_asked_at"], h["start_id"] = now.isoformat(), uuid4().hex
     h.setdefault("acked_at", now.isoformat())
     gpu["quiet"] = {"slug": slug, "grant": grant_of(h), "until": (now + timedelta(seconds=SETTLE_LEASE_SECONDS)).isoformat()}
     return GPU_GRANTED, f"{slug} asks for a quiet box"
@@ -438,7 +440,7 @@ def start_clock(gpu: dict, slug: str, grant: str, now: datetime, asked: str | No
     """Every build stands still: the run's minutes start now. A run that no longer fits before the
     window closes does not start (it would lose minutes): its claim goes back to the queue.
 
-    `asked`: the claim's `start_asked_at` when its caller looked at the builds. The caller looked
+    `asked`: the claim's `start_id` when its caller looked at the builds. The caller looked
     outside the ledger lock, so the claim and its request are checked again here. GPU_QUEUED: the
     request is not the one the builds stand still for (its lease ran out, or the claim was renewed), so
     the box is not known to be quiet: ask and look again."""
@@ -455,7 +457,7 @@ def start_clock(gpu: dict, slug: str, grant: str, now: datetime, asked: str | No
         return GPU_REFUSED, late
     quiet = gpu.get("quiet") or {}
     if quiet.get("grant") != grant or now >= parse_time(quiet["until"]) or not h.get("start_asked_at") \
-            or (asked is not None and h["start_asked_at"] != asked):
+            or (asked is not None and h.get("start_id") != asked):
         return GPU_QUEUED, f"{slug}'s request for a quiet box has lapsed"
     h["quiet_at"] = h["since"] = now.isoformat()
     gpu["quiet"] = {"slug": slug, "grant": grant, "started": True, "until": claim_end(h).isoformat()}
@@ -825,6 +827,8 @@ def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime, *, e
                 entry[key] = value
         if estimate is not None:
             entry["estimate"] = elapsed + estimate
+
+    def set_owner(entry: dict) -> None:
         # `for` is kept unless given: a renewal from another directory (the base repo, a baseline
         # worktree) must not turn a side claim into someone else's mid-run.
         if for_slug == slug:
@@ -839,15 +843,16 @@ def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime, *, e
         if h and h["slug"] == slug:
             elapsed = max(0, int((now - parse_time(h["since"])).total_seconds() // 60))
             previous = owner(h)
-            reserved = is_reserved(h)
-            # A run that is measuring keeps its clock. A claim that is not (reserved, not started, or
-            # of another kind until now) starts its run afresh, with all its minutes.
-            fresh = clocked and kind == "timing" and (reserved or owner(h) != previous or not is_measuring(gpu, h, now))
+            set_owner(h)
+            moved, reserved = owner(h) != previous, is_reserved(h)
+            # A run that is measuring keeps its clock. A claim that is not (reserved, not started, of
+            # another kind or another worktree's until now) starts its run afresh, with all its minutes.
+            fresh = clocked and kind == "timing" and (reserved or moved or not is_measuring(gpu, h, now))
             apply(h, 0 if fresh else elapsed)
             if fresh:
                 h["since"] = now.isoformat()
                 _stop_clock(h)
-            if reserved or owner(h) != previous:
+            if reserved or moved:
                 _new_grant(h, now)
             elif not is_clocked(h):
                 _stop_clock(h)
@@ -865,6 +870,7 @@ def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime, *, e
     if entry is None:
         entry = {"slug": slug, "queued_at": now.isoformat()}
         queue.append(entry)
+    set_owner(entry)
     apply(entry)
     promote(gpu, now, usable, clear=clear)
     for key, role in (("holder", "holds"), ("co_holder", "shares")):

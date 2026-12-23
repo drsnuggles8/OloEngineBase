@@ -92,18 +92,24 @@ class ClockTest(unittest.TestCase):
         def renew(gpu, kind, clocked):
             fleet.gpu_claim(gpu, "x", kind, 30, at(1, 1), clocked=clocked)
 
+        def ask_again(gpu):  # the builds ran in between, and it all fits in one second: no time tells the requests apart
+            for kind in ("correctness", "timing"):
+                fleet.gpu_claim(gpu, "x", kind, 30, NIGHT, clocked=True)
+            fleet.ask_quiet(gpu, "x", gpu["holder"]["grant_id"], NIGHT)
+
         for change, code in ((lambda gpu: renew(gpu, "correctness", True), fleet.GPU_NO_CLAIM),
                              (lambda gpu: renew(gpu, "timing", False), fleet.GPU_NO_CLAIM),
                              (lambda gpu: renew(gpu, "timing", True), fleet.GPU_QUEUED),
                              (lambda gpu: gpu.pop("quiet"), fleet.GPU_QUEUED),
                              (lambda gpu: gpu["quiet"].update(until=at(1, 1).isoformat()), fleet.GPU_QUEUED),
-                             (lambda gpu: gpu["holder"].update(start_asked_at=at(1, 1).isoformat()), fleet.GPU_QUEUED)):
+                             (ask_again, fleet.GPU_QUEUED)):
             gpu = fleet.empty_gpu()
             h = claim(gpu, "x", 30, NIGHT)
             fleet.ask_quiet(gpu, "x", h["grant_id"], NIGHT)
+            asked = h["start_id"]
             change(gpu)
             before = json.dumps(gpu, sort_keys=True)
-            self.assertEqual(fleet.start_clock(gpu, "x", h["grant_id"], at(1, 1), NIGHT.isoformat())[0], code)
+            self.assertEqual(fleet.start_clock(gpu, "x", h["grant_id"], at(1, 1), asked)[0], code)
             self.assertEqual(json.dumps(gpu, sort_keys=True), before, "no quiet_at, no quiet on another claim")
 
     def test_extending_moves_the_end_of_the_quiet_and_an_overrun_needs_a_new_start(self):
@@ -140,6 +146,19 @@ class ClockTest(unittest.TestCase):
         fleet.gpu_claim(gpu, "x", "correctness", 30, at(1, 5), clocked=True)
         self.assertNotIn("quiet", gpu)
         self.assertFalse(fleet.is_clocked(gpu["holder"]))
+
+    def test_a_measuring_claim_handed_to_another_worktree_gets_only_the_minutes_it_asks_for(self):
+        gpu = fleet.empty_gpu()
+        h = claim(gpu, "x", 30, NIGHT, for_slug="a")
+        start(gpu, "x", NIGHT)
+        first = h["grant_id"]
+        claim(gpu, "x", 30, at(1, 20), for_slug="a")
+        self.assertEqual((h["minutes"], h["grant_id"]), (50, first), "the same run goes on: 30 min from now")
+        claim(gpu, "x", 30, at(1, 20), for_slug="b")
+        self.assertNotEqual(h["grant_id"], first)
+        self.assertTrue(fleet.not_started(h))
+        start(gpu, "x", at(1, 25))
+        self.assertEqual(fleet.claim_end(h), at(1, 55), "not the 20 minutes of the run before as well")
 
     def test_a_killed_start_lets_the_builds_go_on(self):
         gpu = fleet.empty_gpu()
@@ -595,6 +614,18 @@ class StartRunTest(unittest.TestCase):
         self.assertIn("measures nothing", text)
         self.assertEqual(self.run_start([], clocked=False)[0], 0)
         self.assertEqual(self.run_start([OPEN], clocked=False)[0], fleet.GPU_QUEUED, "an old claim freezes nothing, so it waits")
+
+
+    def test_an_old_claim_that_ended_during_the_look_is_not_told_to_start(self):
+        def let_go(gpu, look):
+            fleet.gpu_release(gpu, "x", at(1, 20))
+            fleet.gpu_claim(gpu, "y", "correctness", 30, at(1, 20))
+        code, text, gpu = self.run_start([], clocked=False, wait=1, during=let_go)
+        self.assertEqual((code, gpu["holder"]["slug"]), (fleet.GPU_NO_CLAIM, "y"), text)
+        self.assertNotIn("granted", text)
+        code, text, _ = self.run_start([], clocked=False, now=at(1, 40))
+        self.assertEqual(code, fleet.GPU_QUEUED, "its 30 minutes were over at 01:30: " + text)
+        self.assertIn("ended at 01:30", text)
 
 
 class IdleSessionTest(unittest.TestCase):

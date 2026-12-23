@@ -2898,8 +2898,11 @@ def start_run(fdir: Path, base: str, slug: str, grant: str | None, wait_minutes:
                 print(f"not quiet: {error or describe_builds(ahead)}; this claim was made by an older fleet.py, so no "
                       "build is frozen for it. Release it and claim again", file=sys.stderr)
                 return GPU_QUEUED
-            print(f"{slug} holds the GPU ({claim['kind']}); start now")
-            return GPU_GRANTED
+            # The builds were looked at outside the ledger lock: the claim may have ended meanwhile.
+            code = report_grant(fdir, claim)
+            if code is None:
+                continue  # it no longer holds the box like that: the next look says what became of it
+            return code
         blockers = cannot_freeze(claim, ahead)
         if error:
             state = f"{error}: running builds unknown"
@@ -2914,7 +2917,7 @@ def start_run(fdir: Path, base: str, slug: str, grant: str | None, wait_minutes:
             with ledger_lock(fdir):
                 ledger = load_ledger(fdir)
                 gpu = ledger.setdefault("gpu", empty_gpu())
-                code, message = start_clock(gpu, slug, grant, local_now(), claim.get("start_asked_at"))
+                code, message = start_clock(gpu, slug, grant, local_now(), claim.get("start_id"))
                 save_ledger(fdir, ledger)
             if code != GPU_QUEUED:
                 for line in paused_lines(slots, slug_at):
@@ -2965,7 +2968,7 @@ def build_check_key(claim: dict) -> tuple:
 
 
 def report_grant(fdir: Path, checked: dict) -> int | None:
-    """The final step of `--wait`, all under the ledger lock: re-read the ledger, and report the
+    """The final step of `--wait`, and of `gpu start` on a claim of an older fleet.py, all under the ledger lock: re-read the ledger, and report the
     grant only while the claim holds the box exactly as `checked` (build_check_key) and has not
     ended. Every release, expiry, promotion and renewal takes this lock, so none can land between
     the check and the report. Returns the exit code, or None when the claim no longer holds the
