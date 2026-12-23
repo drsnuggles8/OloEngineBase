@@ -1,8 +1,8 @@
 # Snow parks: what the player builds and why
 
-Status: **changed after the owner's notes** of 2026-12-23 ([notes](https://github.com/drsnuggles8/OloEngineBase/issues/2203#issuecomment-8008566412),
-[packages](https://github.com/drsnuggles8/OloEngineBase/issues/2203#issuecomment-8008634917)). "I think the plan looks pretty good." Not
-approved as a whole yet, so no code. Issue: [#2203](https://github.com/drsnuggles8/OloEngineBase/issues/2203).
+Status: **changed after the owner's notes** of 2026-12-23. "It looks great so far"
+([his latest words](https://github.com/drsnuggles8/OloEngineBase/issues/2203#issuecomment-8009112499)). Not approved as a whole
+yet, so no code. Issue: [#2203](https://github.com/drsnuggles8/OloEngineBase/issues/2203).
 **\*** marks a guess, **(P)** a proposal the owner has not spoken about.
 
 **In short:** the player puts small jumps at the edge of a ski run, or marks an area for a real snow park with several
@@ -19,9 +19,13 @@ stays free, so beginners ski past (P).
 
 ### A snow park
 
+A park may stand in three places. The rule is always the same: **people must get in at the top and out at the bottom.**
+
+<img src="snow-parks/places.jpg" width="800" alt="Seen from above: a park beside a ski run, on part of a wide run, and between the stations of a lift">
+
 | | The player | The game shows |
 |---|---|---|
-| <img src="snow-parks/step1.jpg" width="430" alt="A coloured area with four numbered corners and three lines beside a ski run"> | **1. Marks the area:** picks *Snow park* and clicks the corners on the snow, beside a ski run. Pulls an edge for more room (P). | The area fills with colour, and lines from top to bottom appear in it: about one for every 15 m of width\*. Where people come in from the ski run and go out again. Slope and price. |
+| <img src="snow-parks/step1.jpg" width="430" alt="A coloured area with four numbered corners and three lines beside a ski run"> | **1. Marks the area:** picks *Snow park* and clicks the corners on the snow: beside a run, on a wide run, or below a lift. Pulls an edge for more room (P). | The area fills with colour, and lines from top to bottom appear in it: about one for every 15 m of width\*. Where people get in and out, or that they cannot. On a wide run: how much of the run is left, red under 10 m\*. Slope and price. |
 | <img src="snow-parks/step2.jpg" width="430" alt="Three lines side by side: small jumps, boxes and rails, a big jump and a half-pipe"> | **2. Fills the lines:** drops pieces on them. For example small jumps on the left, rails in the middle, big jumps or a half-pipe on the right. | A sign for each line: easy, medium or hard, in the colours of the ski runs (P). A way round **every** piece; a piece that would block it cannot stand there. |
 | <img src="snow-parks/step3.jpg" width="430" alt="Handles on a big jump, a good and a too long flight line"> | **3. Shapes them:** pulls a jump higher, its landing longer. Sends test riders. | The flight as a line: turquoise lands well, red too hard. Who dares what, and who falls. |
 | <img src="snow-parks/step4.jpg" width="430" alt="The open park with riders on all three lines, a queue and people watching"> | **4. Opens it** with a name, and a place to watch. | People choose a line, change lines between pieces, go round what they do not like, fall, laugh and go again. |
@@ -34,29 +38,29 @@ stays free, so beginners ski past (P).
 
 ## 2. The pieces
 
-<img src="snow-parks/pieces.jpg" width="800" alt="The eight pieces: waves, small jump, banked curve, big jump, box, rail, half-pipe, giant jump">
+<img src="snow-parks/pieces.jpg" width="800" alt="All 24 pieces in groups, each with its package">
 
-The badges are the research packages of part 6. *Ski run:* the small jump needs no park.
+| Group | Who rides it |
+|---|---|
+| **Jumps** | The small one brave beginners, the big ones experts |
+| **Slide and touch** | The wide box beginners, the others intermediates and experts |
+| **Walls and pipes** | Experts |
+| **Waves and curves** | Everybody |
+| **For families** | Children, families, people who do not want to jump |
+| **Natural** | Everybody on the snow banks, experts on the rest |
 
-| Piece | Speed and flight\* | Who rides it | Snow on the ground needed\* | Work to build: shovels / machine\* |
-|---|---|---|---|---|
-| **Waves,** 40 cm high | 15 to 25 km/h; a hop of about 20 cm | Everybody, children too | 10 cm | 1 hour / minutes |
-| **Small jump,** 50 cm | 25 to 35 km/h; 2 to 6 m far, 25 cm up | Brave beginners, intermediates | 15 cm | 1½ hours / minutes |
-| **Banked curve** | Keeps the speed for the next piece | Everybody | 40 cm | ½ day / ½ hour |
-| **Big jump,** 1.3 m | 36 to 42 km/h; 7 to 12 m far, 1 second in the air | Good intermediates, experts | 35 cm | 1 day / 1½ hours |
-| **Box,** wide and low | 15 to 25 km/h; people slide over it | Intermediates | 10 cm | Bought; 1 hour |
-| **Rail,** narrow | As the box, harder to stay on | Experts | 10 cm | Bought; 1 hour |
-| **Half-pipe,** walls 3 m, 60 m long | 30 to 35 km/h; up to 1 m above the wall | Experts | 75 cm | 9 days / 1 day |
-| **Giant jump,** 3 m | About 50 km/h; 20 to 25 m far | The best few, with a crowd | 75 cm | 8 days / 1 day |
-
-Work is for a crew of four. As with the toboggan run, the player pays for it but does not wait.
+- **24 pieces that ride or look different.** Real parks sell many more, but most are shapes of the same thing. Here the
+  player bends **one** rail flat, down, curved or into an arch.
+- **What each needs:** speed, snow, work, shapes, what we left out and the real parks we looked at are in
+  [the full list](snow-park-pieces.md).
+- The player pays for the building work but does not wait, as at the toboggan run.
 
 ### The natural park
 
 <img src="snow-parks/natural.jpg" width="800" alt="A park in the forest: a tree trunk to slide on, a stump, a rock to drop from and a snow bank">
 
 The same area, drawn through forest. The trees stay, and the lines lead between them (P). People slide along tree trunks,
-hop over stumps, jump down from rocks (1 to 2 m\*), and ride up snow banks (P).
+hop over stumps, jump down from rocks, and ride up snow banks and log walls (P).
 
 **The snow decides what is there** (P): with little snow a trunk stands high and is hard, with deep snow it is covered and
 the line gets easier. The crew has little to shape and only repairs the landings.
@@ -97,13 +101,13 @@ the line gets easier. The crew has little to shape and only repairs the landings
 
 <img src="snow-parks/packages.jpg" width="800" alt="Snow rollers lead to Snow park I; from there either the natural park or Snow park II, which leads to Snow park III">
 
-| Package | Why it is good to get | Price\* |
-|---|---|---|
-| **Snow rollers** (in the game) | The first jump, without a park. The toboggan run gets its jump too (P). | Nothing extra (P) |
-| **Snow park I** | The first real park, for families and beginners | 2,500 (P) |
-| **Natural park** | A park of its own kind, with little work for the crew | 5,000 (P) |
-| **Snow park II** | First long flights. Experts come for the park. | 8,000 |
-| **Snow park III** | Somersaults, and a crowd that comes to watch | 20,000 |
+| Package | New pieces | Why it is good to get | Price\* |
+|---|---|---|---|
+| **Snow rollers** (in the game) | 1, and the jump for the toboggan run (P) | The first jump, without a park | Nothing extra (P) |
+| **Snow park I** | 7: waves, banked curve, wide box, all family pieces (P) | A whole park for families and beginners | 2,500 (P) |
+| **Natural park** | 5 | A park of its own kind, with little work for the crew | 5,000 (P) |
+| **Snow park II** | 7: big and side jump, box, rail, tube, post, wall | First long flights. Experts come for the park. | 8,000 |
+| **Snow park III** | 4: giant jump, air cushion, both pipes; and contests | Somersaults, and a crowd that comes to watch | 20,000 |
 
 - **From the owner:** [packages](https://github.com/drsnuggles8/OloEngineBase/issues/2203#issuecomment-8006638908),
   without years. After Snow park I comes either II or the cheaper natural park. Snow park I may cost something too.
@@ -114,13 +118,14 @@ the line gets easier. The crew has little to shape and only repairs the landings
 - **There is always a next size:** guests get better and want it.
 - **Room for more:** pull the area wider, and the next line fits.
 - **New guests:** young people and experts who come for the park, others who come to watch.
-- **Contests** (Snow park III): the player picks a day and a piece\*. The best riders come, and a crowd.
+- **Contests** (Snow park III): tricks on a jump or in the pipe, or a race of four on a line of waves, curves and jumps (P).
+  The player picks the day. The best riders come, and a crowd.
 - **Riding is free. Money comes from** more lift passes, longer stays, food and drinks where people watch, and contests.
 
 ## 8. What we build, in this order
 
 1. Jumps on a ski run, with flight, landings, accidents, the warning, wear and repair
-2. Snow park I
+2. Snow park I, first beside a ski run, then on a wide run and from a lift (P)
 3. The natural park and Snow park II
 4. Snow park III
 
@@ -137,8 +142,14 @@ line with one start and one finish, and its walls and waves belong to its points
 - an **area** with corners that holds several lines and can grow later;
 - **pieces of their own** on a line, each with its place, size, wear and warning, also at the edge of a ski run;
 - a check that a **way round** each piece stays free;
-- **riders from the ski run** who choose a line, change it, and ski on afterwards;
+- **a way in and a way out:** from a ski run beside it, on the same run, or from a lift's stations;
+- **a ski run that gives up a strip** and knows how much width is left;
+- **riders** who choose a line, change it, and ski on afterwards;
 - an area **in the forest** that keeps its trees.
+
+**New movements for the riders** ([#1748](https://github.com/drsnuggles8/OloEngineBase/issues/1748) has jumps, bad landings and
+falls): legs apart, full turn and somersault in the air; sliding sideways on a box, rail, tube or trunk; touching a post;
+up a wall or pipe and down again; into the air cushion and out; crouching in a tunnel; clapping the big hand.
 
 ## 9. The owner's answers
 
@@ -149,18 +160,8 @@ line with one start and one finish, and its walls and waves belong to its points
 
 Sources: [answers](https://github.com/drsnuggles8/OloEngineBase/issues/2203#issuecomment-8007719327),
 [notes on building](https://github.com/drsnuggles8/OloEngineBase/issues/2203#issuecomment-8008566412),
-[notes on packages](https://github.com/drsnuggles8/OloEngineBase/issues/2203#issuecomment-8008634917).
-
-## Real parks we measure against
-
-| What | Real | How sure |
-|---|---|---|
-| Size and landings | [Swiss guide for snow parks](https://www.bfu.ch/api/publications/bfu_2.081.01_Snowparks.pdf): flat top up to 4.5 m is small, 9 m medium, 13.5 m large; above that only for professionals. Ours: 3, 8 and 16 m\*. Landings on medium jumps: at most like a drop of 1.5 m. | Sure; modern |
-| Half-pipe, care | Same guide: walls from 1.5 m to more than 6.7 m. Parks are repaired every day and always have something for beginners. | Sure; modern |
-| Natural park | [The Stash, Avoriaz](https://avoriaz.com/en/fiche/the-stash), which the owner named: three slopes of different levels through the forest, with trunks, wooden slides and jumps from rocks. We copy no piece and no name. | Sure; modern |
-| Jumping on skis in the 1950s | [Jumps over natural bumps](https://retro-skiing.com/2017/02/gelandesprung/) got bigger in the 1950s and 1960s. [Stein Eriksen](https://en.wikipedia.org/wiki/Stein_Eriksen), Olympic champion of 1952, showed a somersault on skis every Sunday. | Fairly sure; in America |
-
-Speeds and flights are our own rough calculation, without wind, on a slope of 10 degrees (about 18 %).
+[notes on packages](https://github.com/drsnuggles8/OloEngineBase/issues/2203#issuecomment-8008634917),
+[notes on places and pieces](https://github.com/drsnuggles8/OloEngineBase/issues/2203#issuecomment-8009112499).
 
 Decisions this rests on: [D-21](../VISION.md#d-21) (the snow is real), [AUD-09](progression-and-research.md#aud-09)
 (research brings new things to do), [P-02](progression-and-research.md#p-02) (no resort levels),
