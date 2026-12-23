@@ -27,6 +27,7 @@
 #include <Windows.h>
 #include <DbgHelp.h>
 #include <shellapi.h>
+#include <ShlObj.h>
 
 #include <atomic>
 #include <crtdbg.h>
@@ -74,16 +75,68 @@ namespace
             }
             ::LocalFree(static_cast<HLOCAL>(argv));
         }
-        if (requested[0] == L'\0')
+        const bool explicitDir = requested[0] != L'\0';
+        if (!explicitDir)
         {
-            const DWORD length = ::ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\CrashDumps", requested, kPathChars);
-            if (length == 0 || length > kPathChars)
-                requested[0] = L'\0';
+            const DWORD length = ::GetEnvironmentVariableW(L"LOCALAPPDATA", requested, kPathChars);
+            if (length == 0 || length >= kPathChars || ::wcscat_s(requested, L"\\CrashDumps") != 0)
+                return; // no directory: WriteDump says so
         }
         // Absolute now: a test main may change the working directory.
         const DWORD length = ::GetFullPathNameW(requested, kPathChars, s_DumpDir, nullptr);
         if (length == 0 || length >= kPathChars)
             s_DumpDir[0] = L'\0';
+        // With its parents, and now: a crash is no place to walk a path.
+        else if (explicitDir)
+            (void)::SHCreateDirectoryExW(nullptr, s_DumpDir, nullptr);
+    }
+
+    // What one dump needs. Static: a stack overflow leaves no room for it.
+    struct DumpJob
+    {
+        EXCEPTION_POINTERS* Exception;
+        DWORD ThreadId;
+        wchar_t Module[kPathChars];
+        wchar_t Path[kPathChars + 300];
+        char Message[2 * kPathChars];
+    };
+    DumpJob s_Job = {};
+
+    DWORD WINAPI RunDumpJob(void*)
+    {
+        BOOL ok = FALSE;
+        DWORD error = ERROR_PATH_NOT_FOUND;
+        if (s_DumpDir[0] != L'\0')
+        {
+            (void)::GetModuleFileNameW(nullptr, s_Job.Module, kPathChars - 1);
+            const wchar_t* const slash = std::wcsrchr(s_Job.Module, L'\\');
+            (void)::_snwprintf_s(s_Job.Path, _TRUNCATE, L"%ls\\%ls.%lu.dmp", s_DumpDir,
+                                 slash != nullptr ? slash + 1 : s_Job.Module, ::GetCurrentProcessId());
+
+            (void)::CreateDirectoryW(s_DumpDir, nullptr);
+            const HANDLE file = ::CreateFileW(s_Job.Path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+            error = ::GetLastError();
+            if (file != INVALID_HANDLE_VALUE)
+            {
+                MINIDUMP_EXCEPTION_INFORMATION info{ s_Job.ThreadId, s_Job.Exception, FALSE };
+                const auto type = static_cast<MINIDUMP_TYPE>(MiniDumpNormal | MiniDumpWithThreadInfo |
+                                                             MiniDumpWithIndirectlyReferencedMemory);
+                ok = ::MiniDumpWriteDump(::GetCurrentProcess(), ::GetCurrentProcessId(), file, type, &info, nullptr, nullptr);
+                error = ::GetLastError();
+                ::CloseHandle(file);
+            }
+        }
+
+        const DWORD code = s_Job.Exception->ExceptionRecord->ExceptionCode;
+        if (ok != FALSE)
+            (void)::_snprintf_s(s_Job.Message, _TRUNCATE, "[ CRASH DUMP ] exception 0x%08lX on thread %lu: %ls\n", code,
+                                s_Job.ThreadId, s_Job.Path);
+        else
+            (void)::_snprintf_s(s_Job.Message, _TRUNCATE,
+                                "[ CRASH DUMP ] exception 0x%08lX on thread %lu: NOT WRITTEN to '%ls' (error %lu)\n", code,
+                                s_Job.ThreadId, s_Job.Path, error);
+        WriteStderr(s_Job.Message);
+        return 0;
     }
 
     void WriteDump(EXCEPTION_POINTERS* exception) noexcept
@@ -103,46 +156,35 @@ namespace
             return;
         }
 
-        wchar_t module[kPathChars] = {};
-        (void)::GetModuleFileNameW(nullptr, module, kPathChars - 1);
-        const wchar_t* const slash = std::wcsrchr(module, L'\\');
-        wchar_t path[kPathChars + 300] = {};
-        (void)::_snwprintf_s(path, _TRUNCATE, L"%ls\\%ls.%lu.dmp", s_DumpDir, slash != nullptr ? slash + 1 : module,
-                             ::GetCurrentProcessId());
-
-        (void)::CreateDirectoryW(s_DumpDir, nullptr);
-        const HANDLE file = ::CreateFileW(path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-        BOOL ok = FALSE;
-        DWORD error = ::GetLastError();
-        if (file != INVALID_HANDLE_VALUE)
+        s_Job.Exception = exception;
+        s_Job.ThreadId = self;
+        // A stack overflow left this thread a page or two; borrow another's stack.
+        // Only then: a new thread needs the loader lock, which a crash may hold.
+        HANDLE helper = nullptr;
+        if (exception->ExceptionRecord->ExceptionCode == EXCEPTION_STACK_OVERFLOW)
+            helper = ::CreateThread(nullptr, 0, RunDumpJob, nullptr, 0, nullptr);
+        if (helper != nullptr)
         {
-            MINIDUMP_EXCEPTION_INFORMATION info{ self, exception, FALSE };
-            const auto type = static_cast<MINIDUMP_TYPE>(MiniDumpNormal | MiniDumpWithThreadInfo |
-                                                         MiniDumpWithIndirectlyReferencedMemory);
-            ok = ::MiniDumpWriteDump(::GetCurrentProcess(), ::GetCurrentProcessId(), file, type, &info, nullptr, nullptr);
-            error = ::GetLastError();
-            ::CloseHandle(file);
+            (void)::WaitForSingleObject(helper, 60'000);
+            ::CloseHandle(helper);
         }
-
-        char message[2 * kPathChars] = {};
-        if (ok != FALSE)
-            (void)::_snprintf_s(message, _TRUNCATE, "[ CRASH DUMP ] exception 0x%08lX on thread %lu: %ls\n",
-                                exception->ExceptionRecord->ExceptionCode, self, path);
         else
-            (void)::_snprintf_s(message, _TRUNCATE,
-                                "[ CRASH DUMP ] exception 0x%08lX on thread %lu: NOT WRITTEN to %ls (error %lu)\n",
-                                exception->ExceptionRecord->ExceptionCode, self, path, error);
-        WriteStderr(message);
+        {
+            (void)RunDumpJob(nullptr);
+        }
         s_DumpDone.store(true);
     }
 
     LONG WINAPI OnUnhandledException(EXCEPTION_POINTERS* exception)
     {
-        constexpr DWORD kCppException = 0xE06D7363;
         WriteDump(exception);
-        // The CRT's own filter turns a C++ exception into std::terminate.
-        if (exception->ExceptionRecord->ExceptionCode == kCppException && s_PreviousFilter != nullptr)
-            return s_PreviousFilter(exception);
+        // The CRT's filter turns a C++ exception into std::terminate, and
+        // AddressSanitizer's writes its report and ends the process.
+        if (s_PreviousFilter != nullptr)
+        {
+            if (const LONG action = s_PreviousFilter(exception); action != EXCEPTION_CONTINUE_SEARCH)
+                return action;
+        }
         return EXCEPTION_EXECUTE_HANDLER; // ends the process with the exception's code
     }
 

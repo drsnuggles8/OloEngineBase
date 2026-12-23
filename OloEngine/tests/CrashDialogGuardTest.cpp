@@ -46,6 +46,26 @@ namespace
         return value != nullptr ? value : "";
     }
 
+    // Never returns: every call keeps a frame alive until the stack is gone.
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Winfinite-recursion"
+#elif defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4717) // recursive on all control paths
+#endif
+    int Recurse(int depth)
+    {
+        volatile char frame[1024] = {};
+        frame[depth % 1024] = 1;
+        return Recurse(depth + 1) + frame[0];
+    }
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#elif defined(_MSC_VER)
+#pragma warning(pop)
+#endif
+
     void RunProbe(std::string_view probe)
     {
         if (probe == "abort")
@@ -63,6 +83,10 @@ namespace
         if (probe == "fault")
             std::thread([]
                         { *static_cast<volatile int*>(nullptr) = 1; })
+                .join();
+        if (probe == "overflow")
+            std::thread([]
+                        { (void)Recurse(1); })
                 .join();
         if (probe == "box")
             ::MessageBoxW(nullptr, L"the crash probe's box", L"crash probe", MB_OK);
@@ -112,7 +136,8 @@ namespace
     {
         void operator()(HANDLE handle) const
         {
-            ::CloseHandle(handle);
+            if (handle != INVALID_HANDLE_VALUE)
+                ::CloseHandle(handle);
         }
     };
     struct DesktopCloser
@@ -124,6 +149,28 @@ namespace
     };
     using UniqueHandle = std::unique_ptr<void, HandleCloser>;
     using UniqueDesktop = std::unique_ptr<std::remove_pointer_t<HDESK>, DesktopCloser>;
+
+    // A fresh directory under the system's temporary one, removed at the end.
+    class ScopedDirectory
+    {
+      public:
+        explicit ScopedDirectory(const std::string& name)
+            : Path(std::filesystem::path(::testing::TempDir()) / name)
+        {
+            std::error_code ec;
+            std::filesystem::remove_all(Path, ec);
+            std::filesystem::create_directories(Path);
+        }
+        ~ScopedDirectory()
+        {
+            std::error_code ec;
+            std::filesystem::remove_all(Path, ec);
+        }
+        ScopedDirectory(const ScopedDirectory&) = delete;
+        ScopedDirectory& operator=(const ScopedDirectory&) = delete;
+
+        const std::filesystem::path Path;
+    };
 
     // The environment variable for the guard's lifetime, for the child to inherit.
     class ScopedProbe
@@ -147,10 +194,9 @@ namespace
     {
         Outcome outcome;
         const std::string tag = std::to_string(::GetCurrentProcessId()) + "_" + probe;
-        const std::filesystem::path directory = std::filesystem::path(::testing::TempDir()) / ("OloCrashProbe_" + tag);
-        std::error_code ec;
-        std::filesystem::remove_all(directory, ec);
-        std::filesystem::create_directories(directory);
+        const ScopedDirectory scratch("OloCrashProbe_" + tag);
+        const std::filesystem::path& directory = scratch.Path;
+        const std::string workingDirectory = directory.string(); // the child's log lands here
 
         const std::string desktopName = "OloCrashProbe_" + tag;
         const UniqueDesktop desktop(::CreateDesktopA(desktopName.c_str(), nullptr, nullptr, 0, GENERIC_ALL, nullptr));
@@ -163,7 +209,7 @@ namespace
         char self[MAX_PATH] = {};
         ::GetModuleFileNameA(nullptr, self, MAX_PATH);
         std::string command = "\"" + std::string(self) + "\" --gtest_filter=CrashDialogGuardProbe.Runs";
-        command += " \"--olo-crash-dump-dir=" + (directory / "dumps").string() + "\"";
+        command += " \"--olo-crash-dump-dir=" + (directory / "nested" / "dumps").string() + "\"";
 
         SECURITY_ATTRIBUTES inherit{ sizeof(inherit), nullptr, TRUE };
         const std::filesystem::path outputPath = directory / "output.txt";
@@ -180,8 +226,8 @@ namespace
         {
             const OloEngine::Tests::ScopedWithoutGTestSharding noSharding; // the child's filter names one case
             const ScopedProbe environment(probe);
-            if (!::CreateProcessA(nullptr, command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr,
-                                  &startup, &child))
+            if (!::CreateProcessA(nullptr, command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr,
+                                  workingDirectory.c_str(), &startup, &child))
             {
                 outcome.Output = "CreateProcessA failed: " + std::to_string(::GetLastError());
                 return outcome;
@@ -208,7 +254,8 @@ namespace
         ::GetExitCodeProcess(process.get(), &outcome.ExitCode);
         output.reset();
 
-        for (const auto& entry : std::filesystem::directory_iterator(directory / "dumps", ec))
+        std::error_code ec;
+        for (const auto& entry : std::filesystem::directory_iterator(directory / "nested" / "dumps", ec))
         {
             std::ifstream file(entry.path(), std::ios::binary);
             char signature[4] = {};
@@ -216,7 +263,6 @@ namespace
                 outcome.Dumps.push_back(entry.path().filename());
         }
         outcome.Output = OloEngine::Tests::ReadCapturedOutput(outputPath);
-        std::filesystem::remove_all(directory, ec);
         return outcome;
     }
 
@@ -289,6 +335,7 @@ TEST(CrashDialogGuard, AFaultInAWorkerThreadOpensNoWindow)
     GTEST_SKIP() << "AddressSanitizer reports the fault and ends the process itself";
 #else
     ExpectSilentFailure("fault", EXCEPTION_ACCESS_VIOLATION);
+    ExpectSilentFailure("overflow", EXCEPTION_STACK_OVERFLOW);
 #endif
 }
 
