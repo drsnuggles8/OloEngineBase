@@ -64,7 +64,7 @@ LIMITS = {
     "slides backwards s": (.1, .4, "faster than 1 m/s with the skis more than 100 degrees off the way"),
     "off an even way cm": (5, 10, "between two pictures of a film with 20 a second: 10 is four times the earth's pull"),
     # Many at once.
-    "same pose beside % ": (8, 20, "of neighbours within 1.7 m who play one movement within a twentieth of each other"),
+    "same pose beside % ": (8, 20, "of neighbours within 1.7 m who play one movement within a twentieth of each other; in a film of the game, of whom no part is 10 cm apart"),
 }
 
 

@@ -25,6 +25,8 @@ LOOPS = measure.BODY.loops
 FALLEN = ("Fall", "Lie", "GetUp", "RestOnBack", "StepBackIn")
 LEAST = 1.0   # seconds somebody has to be in the film
 AXES = ("side", "up", "ahead")
+SEEN = ("Head", "Chest", "Hips", "LeftHand", "RightHand", "LeftForeArm", "RightForeArm", "LeftLeg", "RightLeg", "LeftFoot", "RightFoot")
+ALIKE = .10   # metres: nothing of two people is further apart than three pixels at the game's usual distance of 45 m
 
 
 class Person:
@@ -127,7 +129,8 @@ def jumping(p):
 
 
 def together(people, every=1.7):
-    """Of those who stand within 1.7 m of each other: how many do the same at the same moment; how many skis lie across others'."""
+    """Of those who stand within 1.7 m of each other: how many look the same at the same moment, whatever clip it is; how
+    many skis lie across others'."""
     same = pairs = crossed = standing = 0
     nearest, doing = 9.0, Counter()
 
@@ -146,17 +149,17 @@ def together(people, every=1.7):
             place, turn = measure.BODY.pose(p.clips[k], p.phases[k])
             f = p.frame(k)
             skis = [[(f[:3, :3] @ (place[0, J[s + "Ski"]] + turned(turn[0, J[s + "Ski"]], end)) + f[:3, 3])[[0, 2]] for end in (TAIL, TIP)] for s in ("Left", "Right")]
-            rows.append((p.at[k][[0, 2]], p.clips[k], p.phases[k], skis))
+            rows.append((p.at[k][[0, 2]], p.clips[k], place[0, [J[part] for part in SEEN]], skis))
         doing.update(r[1] for r in rows)
         standing += len(rows)
-        for i, (a, clip, phase, skis) in enumerate(rows):
+        for i, (a, _, body, skis) in enumerate(rows):
             near = [r for j, r in enumerate(rows) if j != i and np.hypot(*(a - r[0])) < 2.6]
             crossed += any(cut(*mine, *theirs) for r in near for mine in skis for theirs in r[3])
-            for b, other, second, _ in rows[i + 1:]:
+            for b, _, other, _ in rows[i + 1:]:
                 if (gap := np.hypot(*(a - b))) < 1.7:
                     pairs += 1
                     nearest = min(nearest, gap)
-                    same += clip == other and (clip == "Queue" or abs((phase - second + .5) % 1 - .5) < .05)
+                    same += np.linalg.norm(body - other, axis=1).max() < ALIKE
     return 100 * same / max(pairs, 1), 100 * crossed / max(standing, 1), nearest, pairs, doing
 
 
@@ -186,7 +189,7 @@ def report(film, jobs):
         print("   out of an even way, two pictures:", "; ".join(f"{d:.0f} cm ({p.guest}, {p.clips[k]}, at {p.times[k]:.1f} s)" for d, k, p in jumps))
         same, crossed, nearest, pairs, doing = together(people)
         if pairs:
-            print(f"   standing: {same:.0f} % of {pairs} neighbours in the same pose, {crossed:.0f} % with a ski across somebody's, the closest two {nearest:.2f} m; {dict(doing.most_common(5))}")
+            print(f"   standing: {same:.0f} % of {pairs} neighbours look the same, {crossed:.0f} % with a ski across somebody's, the closest two {nearest:.2f} m; {dict(doing.most_common(5))}")
     with ProcessPoolExecutor(jobs, initializer=measure.rig.give_way) as pool:
         rows = list(pool.map(whole, [(where, p) for where, people in film.items() for p in people]))
     print("\n== every limit, over everybody: how many are beyond it, and the worst")
@@ -243,12 +246,14 @@ def controls():
         p.clips = ["Queue"] * len(p.clips)
     apart = [rows(k, lambda t, k=k: valley.moment(k, 20), 8) for k in range(24)]
     for k, p in enumerate(apart):
-        p.clips, p.phases = [("Wait", "Queue", "WaitCold", "WaitTalk")[k % 4]] * len(p.clips), p.phases * 0 + (k * .37) % 1
+        # Seven people who do something else each, whether it belongs in a queue or not.
+        clip, phase = (("Queue", 0), ("AtEase", .6), ("StopSignal", .5), ("Shovel", .3), ("Tuck", 0), ("Shuffle", .33), ("GetUp", .78))[(k + 2 * (k // 4)) % 7]
+        p.clips, p.phases = [clip] * len(p.clips), p.phases * 0 + phase
     checks = (("skis on the ground", max(v[0] for v in on_the_ground([good]).values()), max(v[0] for v in on_the_ground([high]).values()), LIMITS["above the snow cm"][1]),
               ("turns fastest, degrees a second", spinning(good)[0], spinning(spun)[0], LIMITS["whole person turns deg/s"][1]),
               ("slides backwards, seconds", spinning(good)[2], spinning(spun)[2], LIMITS["slides backwards s"][1]),
               ("out of an even way, cm", jumping(good)[0], jumping(hopped)[0], LIMITS["off an even way cm"][1]),
-              ("neighbours in the same pose, %", together(apart)[0], together(copies)[0], LIMITS["same pose beside % "][1]))
+              ("neighbours who look the same, %", together(apart)[0], together(copies)[0], LIMITS["same pose beside % "][1]))
     failed = 0
     for name, right, broken, limit in checks:
         ok = right <= limit < broken
