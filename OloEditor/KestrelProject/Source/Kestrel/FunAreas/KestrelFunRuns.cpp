@@ -439,10 +439,23 @@ namespace Kestrel::FunRuns
             auto& views = scene.GetGameState().Views;
             const auto* guests = Guests::Find(std::as_const(scene));
             const auto* field = Kestrel::Snow::Find(std::as_const(scene));
+            const auto* lifts = Lifts::Find(std::as_const(scene));
+            const auto* weather = Weather::Find(std::as_const(scene));
+            const auto* clock = Clock::Find(std::as_const(scene));
+            const auto content = Content::ForScene(std::as_const(scene));
+            const u64 simNow = Clock::Now(std::as_const(scene));
+            const OperatingPhase phase = Calendar::PhaseAt(simNow, clock ? Clock::ConfigOf(*clock) : CalendarConfig{});
             CanonicalHasher key;
             key.WriteU64(site->Revision);
             key.WriteU64(guests ? guests->Revision : 0);
             key.WriteU64(field ? field->Revision : 0);
+            key.WriteU64(lifts ? lifts->Revision : 0);
+            key.WriteU64(PisteNetwork::RevisionOf(std::as_const(scene)));
+            key.WriteU64(simNow);
+            key.WriteU32(static_cast<u32>(phase));
+            key.WriteU64(weather ? weather->DayStart : kNoWeatherDay);
+            key.WriteU32(weather && weather->Microclimate ? 1u : 0u);
+            key.WriteU64(content ? content->GetFingerprint().Value : 0);
             const u64 now = key.Finish();
             if (now == site->PublishedRuns && views.GetVersion(kView) != 0)
                 return;
@@ -696,6 +709,9 @@ namespace Kestrel::FunRuns
             .Reads("Kestrel.ConstructionState")
             .Reads(Guests::kStateChannel)
             .Reads(Kestrel::Snow::kChannel)
+            .Reads(Lifts::kStateChannel)
+            .Reads(Clock::kClockChannel)
+            .Reads(Weather::kChannel)
             .Writes("Kestrel.FunRunsView");
 #if OLO_ENABLE_CSHARP_SCRIPTING
         registry.AddScriptBinding("Kestrel.InternalCalls::FunRun_GetPreview", reinterpret_cast<const void*>(&GetPreview));

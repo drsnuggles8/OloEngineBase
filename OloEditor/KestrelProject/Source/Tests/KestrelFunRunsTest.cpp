@@ -384,6 +384,48 @@ namespace Kestrel::Tests
         }
     }
 
+    // Lift staffing and operating hours update the run's Lift column even with no guest activity.
+    TEST_F(KestrelFunRuns, TheViewTracksLiftOperatingStateWithoutGuestActivity)
+    {
+        ASSERT_NO_FATAL_FAILURE(StartHill(*m_Scene));
+        const auto content = Content::ForScene(*m_Scene);
+        for (const std::string_view tech : { "kestrel.tech.t_bar", "kestrel.tech.chairlift" })
+            ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Research::kResearchCommand,
+                                          Research::ResearchCommand{ ContentRef::FromId(tech), content->Find(tech)->GetInteger("ResearchCost").value() }));
+        const std::array<glm::vec2, 2> line{ glm::vec2{ 490.0f, 460.0f }, glm::vec2{ 110.0f, 460.0f } };
+        auto lift = C::ShapeAt(C::Kind::Lift, ContentRef::FromId("kestrel.lift.single_chair"), 0, line, kLiftCorridor);
+        const auto quote = C::QuotePlacement(*m_Scene, lift);
+        ASSERT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
+        lift.QuotedCost = quote.Cost;
+        lift.Uses = quote.Required;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, LiftTool::kBuildCommand, lift));
+        const u64 record = Last(*m_Scene).Id;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kTest, C::ObjectCommand{ record }));
+        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*m_Scene, (Clock::Now(*m_Scene) + C::Find(*m_Scene)->TestDurationSeconds + 59) / 60 * 60));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ record }));
+        (void)OpenRun(*m_Scene, Winding(*m_Scene));
+
+        const auto liftColumn = [&]() -> u32
+        {
+            const auto col = m_Scene->GetGameState().Views.GetColumn<u32>(F::kView, "Lift");
+            EXPECT_EQ(col.size(), 1u);
+            return col.empty() ? 99u : col[0];
+        };
+        // During operating hours but unstaffed: lift is not running.
+        ASSERT_NO_FATAL_FAILURE(Forward(*m_Scene, 9 * kHour));
+        EXPECT_EQ(liftColumn(), 0u);
+        // Satisfying staffing updates the view while paused with no guests.
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 }));
+        m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
+        EXPECT_EQ(liftColumn(), 1u);
+        // After closing time: lift stops.
+        ASSERT_NO_FATAL_FAILURE(Forward(*m_Scene, 17 * kHour));
+        EXPECT_EQ(liftColumn(), 0u);
+        // Next morning after opening time: lift runs again.
+        ASSERT_NO_FATAL_FAILURE(Forward(*m_Scene, 24 * kHour + 9 * kHour));
+        EXPECT_EQ(liftColumn(), 1u);
+    }
+
     // ── Snow, wear and the evening ──────────────────────────────────────────
 
     TEST_F(KestrelFunRuns, LittleSnowMakesLowWallsAndNoneClosesTheRun)
