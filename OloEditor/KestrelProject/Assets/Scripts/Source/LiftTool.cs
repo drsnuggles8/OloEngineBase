@@ -50,8 +50,6 @@ namespace Kestrel
         public const string BuildCommand = "Kestrel.BuildLift";
         private const int MaxPins = 4;
         private const float MaxMargin = 30.0f;
-        // The refusal kinds, value for value Kestrel::LiftLine::Refusal.
-        private static readonly string[] s_RefusalKinds = { "", "Line", "Land", "Gradient", "Span", "Clearance", "Crossing", "Cost" };
 
         private readonly IBuildAvailability m_Availability;
         private LiftTypeDefinition[] m_Types = Array.Empty<LiftTypeDefinition>();
@@ -260,7 +258,7 @@ namespace Kestrel
             string refusal = quote.Refusal;
             long cost = quote.Cost;
             float halfWidth = quote.HalfWidth, length = quote.Length, rise = quote.Rise, least = quote.Least;
-            int capacity = quote.Capacity, towers = quote.Towers, kind = quote.Kind;
+            int capacity = quote.Capacity, towers = quote.Towers;
             ulong terrain = quote.Terrain, forest = quote.Forest;
 
             if (click && refusal == null && !requestPending)
@@ -284,8 +282,7 @@ namespace Kestrel
             if (refusal == null)
                 return $"{stats}   |   Valid: click to build";
             // The reason on a line of its own, so a narrow window does not cut it off.
-            string label = kind > 0 && kind < s_RefusalKinds.Length ? s_RefusalKinds[kind] + ": " : "";
-            return $"{stats}\n{label}{ConstructionCommands.Advice(refusal)}";
+            return $"{stats}\n{refusal}";
         }
 
         private Quote QuoteLine(LiftTypeDefinition type, Vector3 top, Vector3 worldOrigin, bool fresh)

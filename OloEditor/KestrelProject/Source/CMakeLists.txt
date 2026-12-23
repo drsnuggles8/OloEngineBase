@@ -41,6 +41,8 @@ olo_add_game_module(Kestrel
         Kestrel/Construction/KestrelConstructionSave.cpp
         Kestrel/Construction/KestrelConstructionShape.cpp
         Kestrel/Construction/KestrelConstructionShape.h
+        Kestrel/Construction/KestrelTrailLine.cpp
+        Kestrel/Construction/KestrelTrailLine.h
         Kestrel/Content/KestrelContent.cpp
         Kestrel/Content/KestrelContent.h
         Kestrel/Economy/KestrelEconomy.cpp
@@ -69,6 +71,8 @@ olo_add_game_module(Kestrel
         Kestrel/Network/KestrelPisteNetworkComponent.h
         Kestrel/Network/KestrelPisteRouting.cpp
         Kestrel/Network/KestrelPisteState.cpp
+        Kestrel/Network/KestrelTrailFit.cpp
+        Kestrel/Network/KestrelTrailFit.h
         Kestrel/Network/KestrelTrailTool.h
         Kestrel/Network/KestrelTrailTool.cpp
         Kestrel/Playtest/KestrelStress.cpp

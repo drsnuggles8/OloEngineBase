@@ -82,19 +82,19 @@ namespace Kestrel::LiftTool
         {
             if (command.Kind != static_cast<u32>(Construction::Kind::Lift) || command.Object != 0 || command.PointCount < 2 ||
                 command.PointCount > Construction::kMaxShapePoints)
-                return Verdict::Refuse("The lift tool builds a new lift line from a bottom station to a top station.");
+                return Construction::Fault("a lift command carries a bottom and a top station and no record ID");
             const ContentDefinition* type = TypeOf(scene, command.Definition);
             const auto machine = type ? Lifts::MachineOf(*type) : std::nullopt;
             if (!machine)
-                return Verdict::Refuse("This lift type's machine is unavailable.");
+                return Verdict::Refuse("This lift cannot be built in this resort. Choose another one from the menu.");
             // The registration's own limit, before anything is paid for.
             if (const auto* lifts = Lifts::Find(scene); lifts && lifts->Operated.Num() >= static_cast<i32>(Lifts::kMaxLifts))
-                return Verdict::Refuse(std::format("A world operates at most {} lifts.", Lifts::kMaxLifts));
+                return Verdict::Refuse(std::format("A resort has at most {} lifts. Demolish one first.", Lifts::kMaxLifts));
             // The network edit as it will be made, its binding left out: the record
             // does not exist until the placement.
             const auto edit = EditFor(scene, command, *machine, 0, 1);
             if (const auto reason = PisteNetwork::CheckLiftLine(scene, edit); !reason.empty())
-                return Verdict::Refuse(std::string(reason));
+                return Construction::Fault(reason);
             return Verdict::Accept();
         }
     } // namespace
@@ -115,7 +115,7 @@ namespace Kestrel::LiftTool
         auto* site = const_cast<KestrelConstructionComponent*>(Construction::Find(scene));
         auto* ledger = Ledger::Find(scene);
         if (!site || !ledger)
-            return Verdict::Refuse("The construction site or its ledger is unavailable.");
+            return Construction::Fault("the site or its ledger is missing");
         // What a refused later step restores: the placement commits the site and
         // the ledger together, so both go back together.
         KestrelConstructionComponent siteBefore = *site;
@@ -135,13 +135,13 @@ namespace Kestrel::LiftTool
         if (!line || !machine)
         {
             restore();
-            return Verdict::Refuse("The built lift line could not be measured.");
+            return Verdict::Refuse("The ground under this line cannot be measured. Move the line.");
         }
         const auto edit = EditFor(scene, command, *machine, record, Metres(line->Length));
         if (const auto reason = PisteNetwork::AddLiftLine(scene, edit); !reason.empty())
         {
             restore();
-            return Verdict::Refuse(std::string(reason));
+            return Construction::Fault(reason);
         }
         Lifts::RegisterLiftCommand lift;
         lift.Segment = edit.Line.Key;
@@ -223,10 +223,10 @@ namespace Kestrel::LiftTool
             LastPreview().Valid = false;
             const Scene* scene = ScriptEngine::GetSceneContext();
             if (!scene)
-                return ScriptEngine::CreateString("There is no active construction scene.");
+                return ScriptEngine::CreateString("Nothing can be built here. Start a new game.");
             const ContentDefinition* definition = TypeOf(*scene, ContentRef{ type });
             if (!definition)
-                return ScriptEngine::CreateString("This lift type is unavailable.");
+                return ScriptEngine::CreateString("This lift cannot be built in this resort. Choose another one from the menu.");
             std::string reason;
             const auto geometry = LiftLine::GeometryOf(*definition, &reason);
             if (!geometry)
