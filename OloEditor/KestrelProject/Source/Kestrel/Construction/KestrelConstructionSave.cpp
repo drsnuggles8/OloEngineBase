@@ -2,6 +2,7 @@
 
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionShape.h"
+#include "Kestrel/Construction/KestrelTrailLine.h"
 #include "Kestrel/FunAreas/KestrelFunRunState.h"
 
 #include "OloEngine/Core/CanonicalHasher.h"
@@ -196,7 +197,8 @@ namespace Kestrel::Construction
             const bool corridor = record.Shape.IsCorridor();
             if ((record.Kind == Kind::Building && (corridor || record.Shape.Points.Num() != 4)) ||
                 ((record.Kind == Kind::Lift || record.Kind == Kind::Trail || record.Kind == Kind::Run) && !corridor) || !std::isfinite(record.TargetHeight) ||
-                (record.Kind != Kind::Grade && record.Kind != Kind::Lift && !Math::BitwiseEqual(record.TargetHeight, 0.0f)) ||
+                (record.Kind != Kind::Grade && record.Kind != Kind::Lift && !Math::BitwiseEqual(record.TargetHeight, 0.0f) &&
+                 !(record.Kind == Kind::Trail && record.Trail.Piste && Math::BitwiseEqual(record.TargetHeight, kSmoothSections))) ||
                 (record.Kind == Kind::Lift && (record.TargetHeight < 0.0f || record.TargetHeight > LiftLine::kMaxClearanceMargin)))
                 return false;
             // A present lift carries its stations and towers, bottom first, the

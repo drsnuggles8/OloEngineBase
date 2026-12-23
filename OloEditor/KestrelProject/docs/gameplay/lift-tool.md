@@ -89,8 +89,8 @@ the line's point at `Distance` on `Ground`, face up the line (`Layout::Heading`)
 
 ## Refusals
 
-Every refusal names its kind (`LiftLine::Refusal`, the preview's `LiftRefusal`) and says where and by how
-much. The order is the order they are checked:
+Every refusal has a kind for the code (`LiftLine::Refusal`, the preview's `LiftRefusal`). The player reads only its
+text: in plain words what is wrong, where and by how much, and what to do about it. The order is the order they are checked:
 
 | kind | refused when |
 |---|---|
@@ -122,8 +122,8 @@ conservative:
   cannot be read there, nor a surface lift's ground when the height field's cell lines are not given,
   and the crossing is refused.
 
-The reason says by how much it misses ("with 1.8 m between the upper line's carriers and the lower line;
-a crossing needs 3.0 m"). A pinned tower beside the crossing and raised towers are how a player makes
+The reason says by how much it misses ("The line crosses Lift #4 with 1.8 m between them and needs 3.0 m.
+Raise the towers with ], or cross somewhere else."). A pinned tower beside the crossing and raised towers are how a player makes
 one pass.
 
 A [named trail](piste-network.md#building-a-named-trail) uses the same check in both build orders.
@@ -183,8 +183,8 @@ The build mode's tool (`LiftTool.cs`): **L** picks the next unlocked lift type (
 last, the tool is put away), as does the build menu's Lifts tab. A click places the bottom station; the
 line then follows the cursor, the native preview (`Construction_GetLiftQuote`, the command's own
 validation with a preview terrain read) places the towers, and the status line shows the stats and
-either "Valid" or, on a line of its own, the refusal with its kind ("Land: The footprint leaves the
-construction parcel."); a line refused before its towers were placed shows its towers, clearance and
+either "Valid" or, on a line of its own, the refusal ("This reaches over the edge of the resort's land. Move it
+inside."); a line refused before its towers were placed shows its towers, clearance and
 price as "-". The
 tool asks for a new quote only when the line, its pins, the raise or the type change, before a click
 submits, and every 30 frames otherwise, since the engineering samples the whole line.

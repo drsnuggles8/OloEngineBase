@@ -74,10 +74,10 @@ namespace Kestrel::Tests
         run.Count = 6;
         run.Points[4] = run.Points[5] = { 23000, 10000 };
         run.WidthsCm[4] = run.WidthsCm[5] = 1000;
-        Refuses(*m_Scene, run, "Move point 6 away from point 5");
+        Refuses(*m_Scene, run, "on top of each other");
         // Distinct centimetres can land less than 1 cm apart in the footprint.
         ++run.Points[5].X;
-        Refuses(*m_Scene, run, "Move point 6 away from point 5");
+        Refuses(*m_Scene, run, "on top of each other");
     }
 
     TEST_F(KestrelTrails, AnEditOnlySnapsToOlderJunctions)
@@ -127,7 +127,7 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, run));
         EXPECT_EQ(Cash(*m_Scene), cash - run.QuotedCost);
         EXPECT_EQ(Trails::Find(*m_Scene)->GetGraph().Segments.size(), 2u);
-        ExpectRefusal(*m_Scene, C::kUndo, run.Edit, "has opened");
+        ExpectRefusal(*m_Scene, C::kUndo, run.Edit, "has been open");
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ run.Edit }));
         const auto saved = SaveGameSerializer::CaptureSceneState(*m_Scene);
         auto copy = Scene::Create();
@@ -181,7 +181,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(piste.Current.ToView(), piste.Assessed.ToView());
         EXPECT_EQ(network->GetCorridors().at(1).Samples[5].Width, 700u);
         EXPECT_FALSE(network->FindPath({ 1, 4 }, Trails::MakeAvailabilitySnapshot(*m_Scene, *network)));
-        ExpectRefusal(*m_Scene, C::kUndo, 1, "joined");
+        ExpectRefusal(*m_Scene, C::kUndo, 1, "starts or ends here");
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{}));
         EXPECT_EQ(Cash(*m_Scene), cash - main.QuotedCost);
         EXPECT_EQ(Trails::Find(*m_Scene)->GetGraph().Segments.size(), 3u);
@@ -339,7 +339,7 @@ namespace Kestrel::Tests
         const auto grade = Square(*m_Scene, C::Kind::Grade, "kestrel.work.grade", 100, 100, 8, 1.0f, C::SiteUse{ 1 });
         const auto result = Submit(*m_Scene, C::kPlace, grade);
         EXPECT_FALSE(result.Accepted);
-        EXPECT_NE(result.Reason.find("assessed profile"), std::string::npos) << result.Reason;
+        EXPECT_NE(result.Reason.find("A piste runs over this ground"), std::string::npos) << result.Reason;
         EXPECT_EQ(StateDigest::Compute(*m_Scene), before);
     }
 
@@ -348,7 +348,7 @@ namespace Kestrel::Tests
         SetupConstructionSite(*m_Scene);
         auto trail = DrawRun(*m_Scene);
         trail.From = 404;
-        Refuses(*m_Scene, trail, "Dangling");
+        Refuses(*m_Scene, trail, "has moved or is gone");
         trail.From = 0;
         trail.WidthsCm[1] = 100;
         Refuses(*m_Scene, trail, "narrower");
@@ -364,7 +364,7 @@ namespace Kestrel::Tests
         ASSERT_TRUE(first.Accepted && duplicate.Accepted);
         m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
         const auto outcome = m_Scene->GetGameState().Commands.GetOutcome(duplicate.Id);
-        EXPECT_NE(outcome.Reason.find("overlap"), std::string::npos) << outcome.Reason;
+        EXPECT_NE(outcome.Reason.find("runs into"), std::string::npos) << outcome.Reason;
         EXPECT_EQ(C::Find(*m_Scene)->Records.Num(), 1);
         EXPECT_EQ(Trails::Find(*m_Scene)->GetPistes().size(), 1u);
         EXPECT_EQ(Cash(*m_Scene), 1'000'000 - trail.QuotedCost);
@@ -378,10 +378,10 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kPlace, lift));
         const Trails::Node station{ 81, run.Points[0], Trails::NodeKind::LiftStation, 1 };
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kEditNode, station));
-        Refuses(*m_Scene, run, "clearance");
+        Refuses(*m_Scene, run, "A station of the rope tow is in the way");
         run.From = station.Key;
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, run));
-        ExpectRefusal(*m_Scene, C::kUndo, 1, "joined");
+        ExpectRefusal(*m_Scene, C::kUndo, 1, "starts or ends here");
         const auto* network = Trails::Find(*m_Scene);
         ASSERT_TRUE(network);
         EXPECT_EQ(network->GetGraph().Nodes.at(station.Key).Outgoing.size(), 1u);
@@ -438,7 +438,7 @@ namespace Kestrel::Tests
         const auto before = StateDigest::Compute(*m_Scene);
         const auto last = Submit(*m_Scene, Trails::kRemove, Trails::Removal{ 1, Trails::ElementKind::Segment });
         EXPECT_FALSE(last.Accepted);
-        EXPECT_NE(last.Reason.find("last way"), std::string::npos) << last.Reason;
+        EXPECT_NE(last.Reason.find("only way on"), std::string::npos) << last.Reason;
         EXPECT_FALSE(Submit(*m_Scene, Trails::kEditCorridor, corridor(1, 40, 42)).Accepted);
         for (const auto id : { 50u, 51u })
         {
@@ -465,14 +465,14 @@ namespace Kestrel::Tests
         };
         EXPECT_EQ(undoable(), 1u) << "the feeder can go while the free corridor still feeds the junction";
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kRemove, Trails::Removal{ 1, Trails::ElementKind::Segment }));
-        ExpectRefusal(*m_Scene, C::kUndo, 2, "last way");
+        ExpectRefusal(*m_Scene, C::kUndo, 2, "only way on");
 
         // PR #2034 review: a network-only edit refreshes the count, and an
         // automatic undo passes over the feeder the network still needs.
         EXPECT_EQ(undoable(), 0u);
         const auto automatic = Submit(*m_Scene, C::kUndo, C::ObjectCommand{});
         EXPECT_FALSE(automatic.Accepted);
-        EXPECT_NE(automatic.Reason.find("piste network still needs it"), std::string::npos) << automatic.Reason;
+        EXPECT_NE(automatic.Reason.find("something else needs it"), std::string::npos) << automatic.Reason;
 
         // Editing the feeder succeeds when the replacement keeps feeding the junction,
         // and is refused if the replacement disconnects it.
@@ -490,8 +490,8 @@ namespace Kestrel::Tests
         detach.To = 0;
         detach.Points[1] = { 4000, 9000 };
         detach.QuotedCost = C::GetTrailPreview(*m_Scene, detach).Cost;
-        Refuses(*m_Scene, detach, "last way");
-        ExpectRefusal(*m_Scene, C::kUndo, 2, "last way");
+        Refuses(*m_Scene, detach, "only way on");
+        ExpectRefusal(*m_Scene, C::kUndo, 2, "only way on");
     }
 
     TEST_F(KestrelTrails, GuestOccupancyBlocksEditingUndoingAndDemolishingAPiste)
@@ -512,14 +512,14 @@ namespace Kestrel::Tests
         edit.Edit = 1;
         edit.Name = {};
         std::ranges::copy(std::string_view("Clear Ridge"), edit.Name.begin());
-        Refuses(*m_Scene, edit, "Wait for skiers");
-        ExpectRefusal(*m_Scene, C::kUndo, 1, "Wait for skiers");
+        Refuses(*m_Scene, edit, "wait until they are down");
+        ExpectRefusal(*m_Scene, C::kUndo, 1, "wait until they are down");
 
         // Opening and closing preserves the occupancy check for paid edits and demolition.
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ 1 }));
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kClose, C::ObjectCommand{ 1 }));
-        Refuses(*m_Scene, edit, "Wait for skiers");
-        ExpectRefusal(*m_Scene, C::kDemolish, 1, "Wait for skiers");
+        Refuses(*m_Scene, edit, "wait until they are down");
+        ExpectRefusal(*m_Scene, C::kDemolish, 1, "wait until they are down");
 
         guests.Occupancy.erase(segment);
         const auto quote = C::GetTrailPreview(*m_Scene, edit);
@@ -557,7 +557,7 @@ namespace Kestrel::Tests
         m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
         auto run = DrawRun(*m_Scene);
         run.Advertised = ContentRef::FromId("kestrel.piste_rule.eu_blue");
-        Refuses(*m_Scene, run, "Too steep");
+        Refuses(*m_Scene, run, "too steep here for Blue");
         run.Advertised = ContentRef::FromId("kestrel.piste_rule.eu_red");
         const auto red = C::GetTrailPreview(*m_Scene, run);
         ASSERT_TRUE(red.Verdict.Accepted) << red.Verdict.Reason;

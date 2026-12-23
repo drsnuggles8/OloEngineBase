@@ -343,7 +343,7 @@ namespace Kestrel.UI
                     return BuildMenuModel.Buildings(catalog, m_Resort.Money);
                 case BuildMenuTab.Pistes:
                     return new[] { new BuildMenuRow("kestrel.work.trail", "Draw a piste", "T", m_BuildMode != null,
-                        m_BuildMode?.DrawingTrail == true, "Snap the first and last points to the stations.") };
+                        m_BuildMode?.DrawingTrail == true, "Click the top station, then down the mountain, then the bottom station.") };
                 case BuildMenuTab.Lifts:
                     if (m_LiftRevision != GameContent.Revision)
                     {

@@ -418,7 +418,7 @@ namespace OloEngine
 
     bool SetGroundMarkOpacity(Scene& scene, UUID id, f32 opacity)
     {
-        const auto mark = scene.TryGetEntityWithUUID(id);
+        auto mark = scene.TryGetEntityWithUUID(id);
         if (!mark || !IsMark(scene, *mark) || !std::isfinite(opacity))
             return false;
         opacity = std::clamp(opacity, 0.0f, 1.0f);

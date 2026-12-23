@@ -2,6 +2,7 @@
 
 #include "Kestrel/Snow/KestrelSnowOperations.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Construction/KestrelTrailLine.h"
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/FunAreas/KestrelFunRuns.h"
 #include "Kestrel/Guests/KestrelGuests.h"
@@ -196,11 +197,20 @@ namespace Kestrel::Snow
         template<typename Visit>
         void Sweep(const Record& run, const MicroclimateGrid& terrain, Visit visit)
         {
-            const auto& points = run.Shape.Points;
-            const auto& widths = run.Trail.WidthsCm;
+            TArray<glm::vec2> points = run.Shape.Points;
+            TArray<f32> halfWidths;
             // Named pistes reserve the widest envelope for construction only.
+            if (run.Trail.WidthsCm.Num() == points.Num())
+            {
+                points.Reset();
+                for (const auto& knot : Construction::TraceTrail(run).Knots)
+                {
+                    points.Add(knot.Position);
+                    halfWidths.Add(knot.HalfWidth);
+                }
+            }
             const auto halfWidth = [&](i32 index)
-            { return widths.Num() == points.Num() ? static_cast<f32>(widths[index]) / 200.0f : run.Shape.HalfWidth; };
+            { return halfWidths.IsEmpty() ? run.Shape.HalfWidth : halfWidths[index]; };
             const auto sample = [&](glm::vec2 vertex, glm::vec2 offset)
             {
                 if (const auto uv = Weather::TerrainUV(terrain, vertex, offset))
@@ -390,7 +400,7 @@ namespace Kestrel::Snow
             {
                 if (run->Kind != Construction::Kind::Trail || !Open(*run))
                     continue;
-                const auto& points = run->Shape.Points;
+                const auto points = Construction::TracedShape(*run).Points;
                 for (i32 i = 1; i < points.Num(); ++i)
                 {
                     const auto delta = points[i] - points[i - 1];

@@ -6,6 +6,7 @@
 #include "OloEnginePCH.h"
 
 #include "KestrelConstructionTestSupport.h"
+#include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Network/KestrelTrailTool.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/PisteMarks.h"

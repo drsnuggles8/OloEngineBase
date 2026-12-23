@@ -52,7 +52,7 @@ namespace Kestrel::Construction
             case Kind::Lift:
                 return "lift";
             case Kind::Trail:
-                return "trail";
+                return "piste";
             case Kind::Grade:
                 return "grading";
             case Kind::Clear:
@@ -158,6 +158,11 @@ namespace Kestrel::Construction
         // The ground's height at the last point less its height at the first.
         f64 Rise = 0.0;
     };
+
+    // Every refusal the player can meet is one or two short sentences in plain words: what is wrong, and
+    // what to do about it (#2206, KestrelRefusals). A command no tool of the game sends, or a scenario
+    // that was authored wrong, is a fault instead: those words are for whoever wrote it.
+    [[nodiscard]] OloEngine::GameCommandVerdict Fault(std::string_view reason);
 
     [[nodiscard]] const KestrelConstructionComponent* Find(const OloEngine::Scene& scene);
     [[nodiscard]] std::optional<Availability> QueryAvailability(const OloEngine::Scene& scene, u64 id);

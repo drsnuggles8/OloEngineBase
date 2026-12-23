@@ -5,6 +5,7 @@
 #include "Kestrel/Arrival/KestrelArrival.h"
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
 #include "Kestrel/Construction/KestrelConstructionShape.h"
+#include "Kestrel/Construction/KestrelTrailLine.h"
 #include "OloEngine/Core/CanonicalHasher.h"
 #include "OloEngine/Core/Hash.h"
 #include "OloEngine/Math/Math.h"
@@ -544,22 +545,22 @@ namespace Kestrel::Construction
         {
             const auto entity = FindTerrain(scene, site);
             if (!entity)
-                return Verdict::Refuse("The construction parcel has no terrain.");
+                return Fault("the construction parcel has no terrain");
             const auto& terrain = entity->GetComponent<TerrainComponent>();
             const auto frame = AuthoredFrame(scene, *entity, site);
             if (!frame || !ValidMapping(*frame, terrain))
-                return Verdict::Refuse("The construction parcel needs a vertical height field with valid dimensions.");
+                return Fault("the construction parcel needs a vertical height field with valid dimensions");
             if (NeedsBakedTerrain(terrain))
-                return Verdict::Refuse("Bake the procedural construction terrain to a heightmap before construction.");
+                return Fault("the procedural terrain must be baked to a height map before anything is built on it");
             if (!site.Ground)
-                return Verdict::Refuse("The construction site has not read its ground yet.");
+                return Verdict::Refuse("The mountain is still loading. Try again in a moment.");
 
             auto& ground = *site.Ground;
             std::scoped_lock lock(ground.Mutex);
             if (!ReadForPlacement(terrain, ground, read))
-                return Verdict::Refuse("The terrain surface is unavailable.");
+                return Verdict::Refuse("The mountain is still loading. Try again in a moment.");
             if (!site.TerrainFingerprint || *site.TerrainFingerprint != TerrainFingerprint(*frame, terrain, ground))
-                return Verdict::Refuse("The construction terrain differs from the terrain pinned when this world started.");
+                return Verdict::Refuse("The mountain is not the one this game began on. Load the save in the version that made it.");
 
             Parcel parcel;
             parcel.Terrain = &terrain;
@@ -567,7 +568,7 @@ namespace Kestrel::Construction
             parcel.Frame = *frame;
             parcel.Inverse = glm::inverse(frame->Model);
             if (!Math::IsFinite(parcel.Inverse))
-                return Verdict::Refuse("The construction parcel has an invalid transform.");
+                return Fault("the construction parcel has an invalid transform");
             parcel.Resolution = ground.Resolution;
             parcel.Extent = { terrain.m_WorldSizeX, terrain.m_WorldSizeZ };
             const auto cellsAcross = static_cast<f32>(parcel.Resolution - 1);
@@ -604,7 +605,7 @@ namespace Kestrel::Construction
                 const glm::vec2 high = uv + reach;
                 if (!Math::IsFinite(low) || !Math::IsFinite(high) || glm::any(glm::lessThan(low, glm::vec2(0.0f))) ||
                     glm::any(glm::greaterThan(high, glm::vec2(1.0f))))
-                    return Verdict::Refuse("The footprint leaves the construction parcel.");
+                    return Verdict::Refuse("This reaches over the edge of the resort's land. Move it inside.");
                 lowUv = glm::min(lowUv, low);
                 highUv = glm::max(highUv, high);
             }
@@ -693,10 +694,10 @@ namespace Kestrel::Construction
                 for (f32 sample : samples)
                 {
                     if (!std::isfinite(sample))
-                        return Verdict::Refuse("The construction footprint has invalid ground.");
+                        return Verdict::Refuse("Nothing can be built on this ground. Choose another place.");
                 }
                 if (query.CheckSlope && !IsBuildableCell(samples, gradientScale, normalMatrix))
-                    return Verdict::Refuse("The construction footprint is too steep or has invalid ground.");
+                    return Verdict::Refuse("The ground is too steep here. Choose a flatter place.");
                 signature.WriteU32(x);
                 signature.WriteU32(z);
                 for (f32 sample : samples)
@@ -729,11 +730,11 @@ namespace Kestrel::Construction
                 }
             }
             if (!parcel.Uv(query.Anchor))
-                return Verdict::Refuse("The footprint leaves the construction parcel.");
+                return Verdict::Refuse("This reaches over the edge of the resort's land. Move it inside.");
             result.Height = parcel.WorldHeight(overlay, query.Anchor);
             result.Signature = signature.Finish();
             if (!std::isfinite(result.Height))
-                return Verdict::Refuse("The construction footprint has invalid ground.");
+                return Verdict::Refuse("Nothing can be built on this ground. Choose another place.");
             return Verdict::Accept();
         }
     } // namespace
@@ -743,7 +744,7 @@ namespace Kestrel::Construction
     {
         result = {};
         if (!query.Shape || query.Shape->Points.IsEmpty())
-            return Verdict::Refuse("The construction footprint has invalid dimensions.");
+            return Fault("the footprint has no points or no size");
         return WithParcel(scene, site, read, [&](const Parcel& parcel, GroundCache& ground)
                           {
             const Overlay overlay = MakeOverlay(site, ground, query.Exclude);
@@ -779,7 +780,7 @@ namespace Kestrel::Construction
                 if (!record.Present || record.Id == exclude || record.Parcel != site.Parcel)
                     continue;
                 bool reads = false;
-                const auto verdict = ForEachCoveredCell(parcel, record.Shape, [&](u32 x, u32 z)
+                const auto verdict = ForEachCoveredCell(parcel, TracedShape(record), [&](u32 x, u32 z)
                                                         {
                     for (const u32 index : { parcel.Index(x, z), parcel.Index(x + 1, z), parcel.Index(x, z + 1), parcel.Index(x + 1, z + 1) })
                         reads = reads || std::binary_search(samples.begin(), samples.end(), index);
@@ -799,7 +800,7 @@ namespace Kestrel::Construction
         moved = 0.0;
         changed.Reset();
         if (!std::isfinite(target))
-            return Verdict::Refuse("The grading's target height is invalid.");
+            return Fault("the grading's target height is not finite");
         return WithParcel(scene, site, read, [&](const Parcel& parcel, GroundCache& ground)
                           {
             const Overlay overlay = MakeOverlay(site, ground, exclude);
@@ -807,7 +808,7 @@ namespace Kestrel::Construction
             if (const auto verdict = ForEachInsideSample(parcel, footprint, [&](u32 x, u32 z) { inside.Add({ x, z }); }); !verdict.Accepted)
                 return verdict;
             if (inside.IsEmpty())
-                return Verdict::Refuse("The grading covers no ground sample. Draw a larger area.");
+                return Verdict::Refuse("This area is too small to level. Draw a larger one.");
             glm::uvec2 low = inside[0], high = inside[0];
             for (const glm::uvec2 sample : inside)
             {
@@ -829,7 +830,7 @@ namespace Kestrel::Construction
                 const auto wanted = static_cast<f32>((static_cast<f64>(target) - base) / unit);
                 const f32 offset = wanted - parcel.Height(overlay, sample.x, sample.y);
                 if (!std::isfinite(offset))
-                    return Verdict::Refuse("The grading's target height is outside the terrain's range.");
+                    return Verdict::Refuse("The ground cannot be brought that high or that low. Choose a height nearer to it.");
                 delta.Offsets[static_cast<i32>((sample.y - low.y) * delta.Width + (sample.x - low.x))] = offset;
                 moved += std::abs(static_cast<f64>(offset) * unit) * cellArea;
                 if (offset > 0.0f || offset < 0.0f)
@@ -850,7 +851,7 @@ namespace Kestrel::Construction
                 !verdict.Accepted)
                 return verdict;
             if (delta.Samples.IsEmpty())
-                return Verdict::Refuse("The clearing covers no ground sample. Draw a larger area.");
+                return Verdict::Refuse("This area is too small to clear. Draw a larger one.");
             std::sort(delta.Samples.begin(), delta.Samples.end());
             const f64 cellArea = std::abs(static_cast<f64>(parcel.StepX.x) * parcel.StepZ.y - static_cast<f64>(parcel.StepX.y) * parcel.StepZ.x);
             area = static_cast<f64>(delta.Samples.Num()) * cellArea;
@@ -930,7 +931,7 @@ namespace Kestrel::Construction
                         {
                             const f64 h = parcel.SampleWorldHeight(ix, iz, parcel.Height(overlay, ix, iz));
                             if (!std::isfinite(h))
-                                return Verdict::Refuse("The crossing has invalid ground.");
+                                return Fault("the ground under the crossing is not finite");
                             highest = std::max(highest, h);
                         }
                     return Verdict::Accept();
@@ -1032,12 +1033,11 @@ namespace Kestrel::Construction
                     continue;
                 if (field.IsEmpty())
                     field.Init(0.0f, count);
-                std::array<CorridorMask::Knot, kMaxShapePoints> knots{};
-                const i32 n = row.Shape.Points.Num();
+                auto knots = TraceTrail(row).Knots;
+                const i32 n = knots.Num();
                 f64 taper = 0.0;
                 for (i32 i = 0; i < n; ++i)
                 {
-                    knots[i] = { row.Shape.Points[i], static_cast<f32>(row.Trail.WidthsCm[i]) / 200.0f };
                     const f64 run = i ? glm::length(glm::dvec2(knots[i].Position) - glm::dvec2(knots[i - 1].Position)) : 0.0;
                     if (run > 0.0)
                         taper = std::max(taper, std::abs(static_cast<f64>(knots[i].HalfWidth) - knots[i - 1].HalfWidth) / run);
@@ -1045,8 +1045,8 @@ namespace Kestrel::Construction
                 const auto pad = static_cast<f32>(corner * (1.0 + taper));
                 for (i32 i = 0; i < n; ++i)
                     knots[i].HalfWidth += pad;
-                if (!CorridorMask::Rasterize(grid, { field.GetData(), static_cast<sizet>(count) }, { knots.data(), static_cast<sizet>(n) }))
-                    return Verdict::Refuse("Invalid trail projection.");
+                if (!CorridorMask::Rasterize(grid, { field.GetData(), static_cast<sizet>(count) }, { knots.GetData(), static_cast<sizet>(n) }))
+                    return Fault("a trail could not be projected onto the forest mask");
             }
             for (const Record& row : site.Records)
             {
@@ -1093,10 +1093,9 @@ namespace Kestrel::Construction
             {
                 if (!row.Present || !row.Trail.Piste)
                     continue;
-                const auto knot = [&](i32 i)
-                { return CorridorMask::Knot{ row.Shape.Points[i], static_cast<f32>(row.Trail.WidthsCm[i]) / 200.0f }; };
-                for (i32 i = 1, n = row.Shape.Points.Num(); !cleared && i < n; ++i)
-                    cleared = CorridorMask::DistanceToEdge(point, knot(i - 1), knot(i)) <= 0.0;
+                const auto knots = TraceTrail(row).Knots;
+                for (i32 i = 1, n = knots.Num(); !cleared && i < n; ++i)
+                    cleared = CorridorMask::DistanceToEdge(point, knots[i - 1], knots[i]) <= 0.0;
             }
             for (const Record& row : site.Records)
             {
@@ -1136,14 +1135,14 @@ namespace Kestrel::Construction
         const auto entity = FindTerrain(scene, site);
         if (!entity)
         {
-            reason = "The construction parcel has no terrain.";
+            reason = "There is no ground here to measure.";
             return false;
         }
         const auto& terrain = entity->GetComponent<TerrainComponent>();
         const auto frame = AuthoredFrame(scene, *entity, site);
         if (NeedsBakedTerrain(terrain) || !frame || !ValidMapping(*frame, terrain))
         {
-            reason = "The parcel terrain has no usable height field.";
+            reason = "The ground here cannot be measured.";
             return false;
         }
         // Gradients are measured in the world, as placement measures them: the local
@@ -1152,7 +1151,7 @@ namespace Kestrel::Construction
         const glm::mat4 inverse = glm::inverse(frame->Model);
         if (!Math::IsFinite(inverse))
         {
-            reason = "The construction parcel has an invalid transform.";
+            reason = "The ground here cannot be measured.";
             return false;
         }
         const glm::mat3 normalMatrix = glm::transpose(glm::mat3(inverse));
@@ -1160,14 +1159,14 @@ namespace Kestrel::Construction
         constexpr f32 kVerticalGradientPercent = 1.0e6f;
         if (!site.Ground)
         {
-            reason = "The construction site has not read its ground yet.";
+            reason = "The mountain is still loading. Try again in a moment.";
             return false;
         }
         auto& ground = *site.Ground;
         std::scoped_lock lock(ground.Mutex);
         if (!ReadForPlacement(terrain, ground, TerrainRead::Preview))
         {
-            reason = "The terrain surface is unavailable.";
+            reason = "The mountain is still loading. Try again in a moment.";
             return false;
         }
         const u32 resolution = ground.Resolution;

@@ -75,6 +75,10 @@ namespace Kestrel
         internal bool NamingOwnsTick(int tick) => UpdateCount == tick ? m_NameInputAtStart || m_Trail.Naming : m_Trail.WantsKeyboard;
         internal ulong TrailRating => m_Trail.Rating;
         internal bool DrawingTrail => m_Trail.Active;
+        /// <summary>The numbers of the piste being drawn and what is wrong with it, for the card on the map, and the
+        /// place it belongs to: null for the pointer.</summary>
+        internal string TrailCard => m_Trail.Active && !m_Trail.Naming ? m_Trail.Card : null;
+        internal Vector3? TrailCardPlace => m_Trail.CardPlace;
 
         internal bool SelectBuiltRoute(ulong id)
         {
@@ -128,7 +132,7 @@ namespace Kestrel
                     m_Hint = null;
                     m_RequestSubject = id;
                     m_Hud?.SelectConstruction(0);
-                    m_Hud?.Notice("X selects a point. Click inserts after it. Enter replaces the piste.");
+                    m_Hud?.Notice("Drag a point to move it, or click the piste to add one. Enter changes it.");
                     break;
             }
         }
@@ -398,9 +402,12 @@ namespace Kestrel
             {
                 Vector3? hitPoint = null;
                 var uv = new Vector2(cursor.X / viewport.X, 1 - cursor.Y / viewport.Y);
-                if (overWorld && Camera.RenderedScreenToWorldRay(uv, out Vector3 origin, out Vector3 direction) &&
-                    TryTerrainRay(origin, direction, 40000, out RaycastHit hit))
-                    hitPoint = hit.Position + ConstructionCommands.WorldOrigin;
+                if (overWorld && Camera.RenderedScreenToWorldRay(uv, out Vector3 origin, out Vector3 direction))
+                {
+                    m_Trail.Eye = origin + ConstructionCommands.WorldOrigin;
+                    if (TryTerrainRay(origin, direction, 40000, out RaycastHit hit))
+                        hitPoint = hit.Position + ConstructionCommands.WorldOrigin;
+                }
                 detail = m_Trail.Update(hitPoint, confirm, overViewport, m_Request);
                 // Undo or redo can change the subject while a sketch stays active.
                 if (m_Trail.SubmittedSubject is ulong subject)
@@ -429,9 +436,9 @@ namespace Kestrel
             {
                 m_TrailControls = m_Trail.Active;
                 m_Controls.Text = m_TrailControls
-                    ? "Click add   ·   X select   ·   Shift-click move   ·   Delete remove   ·   [ ] width\n" +
-                      "F2 name   ·   R rating   ·   Enter confirm   ·   Esc cancel\n" +
-                      "Snap top to base. Leave each station sideways, clear of the tow."
+                    ? "Click adds a point   ·   F finish at the bottom station   ·   Backspace takes back   ·   Enter build\n" +
+                      "Drag a point or a side   ·   X next point   ·   Del remove   ·   [ ] width\n" +
+                      "R difficulty   ·   F2 name   ·   Esc cancel"
                     : m_OrdinaryControls;
             }
             LayReadout();
@@ -579,10 +586,10 @@ namespace Kestrel
                 if (m_Request.State == BuildRequestState.Applied)
                     m_Hud?.TestStarted(m_RequestSubject);
                 else
-                    m_Hud?.Notice("Test failed. " + ConstructionCommands.Advice(m_Request.Message));
+                    m_Hud?.Notice("Test failed. " + m_Request.Message);
             }
             else if (m_Request.State == BuildRequestState.Refused && m_RequestSubject != 0)
-                m_Hud?.Notice(ConstructionCommands.Advice(m_Request.Message));
+                m_Hud?.Notice(m_Request.Message);
             if (m_RequestSubject == 0)
                 return;
             if (m_Request.State == BuildRequestState.Refused)
@@ -627,7 +634,7 @@ namespace Kestrel
             string refusal = ConstructionCommands.PlacementRefusal(definition, absoluteHit, out float centerY, out _);
             centerY = refusal == null ? centerY - worldOrigin.Y : hit.Position.Y + definition.Size.Y * 0.5f;
             ShowGhost(new Vector3(hit.Position.X, centerY, hit.Position.Z), definition.Size, refusal == null);
-            string verdict = ConstructionCommands.Advice(refusal) ??
+            string verdict = refusal ??
                              (BuildingService.ServesFood(definition.Id) ? BuildingService.SiteHint(FoodStop.At(absoluteHit)) : "Valid");
             return $"{definition.Name}   Cost {KestrelMoney.FormatMoney(definition.Cost)}   |   {verdict}";
         }

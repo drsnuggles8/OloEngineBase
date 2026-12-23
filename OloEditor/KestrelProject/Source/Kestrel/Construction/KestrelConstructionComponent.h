@@ -181,7 +181,8 @@ namespace Kestrel::Construction
         OloEngine::FString Definition;
         Footprint Shape;
         // Grade: the absolute world height the footprint is brought to. Lift: the
-        // metres the player raised every tower above its type's lowest (C-03).
+        // metres the player raised every tower above its type's lowest (C-03). Trail:
+        // kSmoothSections or kStraightSections (KestrelTrailLine.h).
         f32 TargetHeight = 0.0f;
         // Building: the box drawn and published. Other kinds: the ground under
         // the first point, and the footprint's horizontal extent.
