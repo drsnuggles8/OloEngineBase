@@ -267,9 +267,7 @@ namespace Kestrel
         bool m_ShowCredits = false;
         bool m_ShowSaves = false;
         bool m_ShowNewSandbox = false;
-        // Any save is in the folder, readable or not: this is not the player's first game.
-        bool m_PlayedBefore = false;
-        u64 m_Winter = WinterNumber::kFirst;
+        u64 m_Winter = 0;
         std::string m_WinterText;
         bool m_WinterSelected = false;
         bool m_WinterInvalid = false;

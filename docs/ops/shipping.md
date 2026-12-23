@@ -352,7 +352,7 @@ The launcher is KESTREL's code: it lives in the game module
 
 Start `KESTREL.exe` from the installed game directory. It opens borderless fullscreen at the
 desktop's resolution (the owner's CP1 decision on #1759) on the main menu. Choose **New sandbox**
-to open the current KESTREL start scene on 1 November 1950 (its page shows the number of the winter,
+to open the current KESTREL start scene at 08:00 on 1 November 1950 (its page offers the number of a snowy winter,
 which can be changed: the same number always brings the same weather; the pause menu shows it too), or **First Descent lab** for the same scene
 at 08:25 on 1 January 1950 with the snow since October and test operators. The benchmark's start view
 opens on that 1 January too. Press **F5** in the game to quick-save, or choose **Save** in the

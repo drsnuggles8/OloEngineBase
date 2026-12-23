@@ -34,9 +34,12 @@
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Simulation/FirstDescent.h"
 #include "Kestrel/Simulation/KestrelWorld.h"
+#include "Kestrel/Snow/KestrelFairWinter.h"
+#include "Kestrel/Snow/KestrelRunSnow.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
+#include "Kestrel/Weather/KestrelWeather.h"
 
 #if OLO_WITH_VULKAN
 #include "Platform/Vulkan/VulkanDevice.h"
@@ -564,9 +567,19 @@ namespace Kestrel
     void PlaytestShell::ShowNewSandbox()
     {
         RefreshSaves();
-        // Which winter is offered is the player's luck, outside the simulation.
+        // Which winter is offered is the player's luck, outside the simulation, and always a
+        // good one (#2169).
         std::random_device device;
-        m_Winter = WinterNumber::Offer(m_PlayedBefore, device());
+        const auto content = GameModuleHost::GetActiveContent();
+        const auto* database = content ? content->Database.get() : nullptr;
+        const auto normals = database ? Weather::ReadSliceNormals(*database) : std::nullopt;
+        if (!normals)
+            OLO_CORE_ERROR("[Playtest] The climate content is not loaded: the offered winter is any winter, not a good one");
+        const auto need = Snow::NeedOf(database, "kestrel.piste_rule.eu_blue");
+        m_Winter = WinterNumber::Offer([&device]() -> u32
+                                       { return device(); },
+                                       [&](u64 number)
+                                       { return !normals || Snow::IsGoodFirstWinter(*normals, number, FirstDescent::kBaseAltitudeMetres, need); });
         m_WinterText = std::to_string(m_Winter);
         m_WinterSelected = true;
         m_WinterInvalid = false;
@@ -582,7 +595,7 @@ namespace Kestrel
         bool start = ui.TextField("Winter number", m_WinterText, m_WinterSelected, WinterNumber::kMaxDigits);
         if (m_WinterInvalid)
             ui.Warning("Type a number, for example 1950.");
-        ui.Note("Every number is a different winter. The same number always brings the same weather.");
+        ui.Note("The offered number starts with a snowy winter. Any other number is left to chance.\nThe same number always brings the same weather.");
         ui.Spacing();
         ui.BeginRow(2);
         start |= ui.Button("Start", true, /*primary=*/true);
@@ -688,7 +701,6 @@ namespace Kestrel
     {
         m_Newest.reset();
         auto saves = SaveGameManager::EnumerateSaves();
-        m_PlayedBefore = !saves.empty();
         for (auto& save : saves)
         {
             if (save.Compatible && (!m_Newest || save.IsNewerThan(*m_Newest)))
@@ -876,6 +888,14 @@ namespace Kestrel
             bool Smoke = false;
             bool SmokeDescent = false;
             bool StartDescent = false;
+            enum class Morning : u8
+            {
+                None,
+                Due,     // a new sandbox opens: run its clock to the morning
+                Running, // then let time go on
+            };
+            Morning NewGame = Morning::None;
+            u32 StepBudget = 0; // the clock's own, while the night runs
             bool LoadFailed = false;
             u32 DescentFrames = 0;
             bool Benchmark = false;
@@ -995,6 +1015,7 @@ namespace Kestrel
                 }
                 s_Session->Shell.ShowLoadError(s_Session->OpeningSave);
                 s_Session->StartDescent = false;
+                s_Session->NewGame = PlaytestSession::Morning::None;
                 s_Session->LoadFailed = true;
                 return;
             }
@@ -1096,6 +1117,27 @@ namespace Kestrel
                 if (!staff.Accepted || !morning.Accepted)
                     return GameAppShellRequest::Fail("[Playtest] First Descent lab setup refused.");
             }
+            if (session.OnSandbox && session.NewGame != PlaytestSession::Morning::None)
+            {
+                auto& commands = running.GetGameState().Commands;
+                auto& clock = Clock::Ensure(running);
+                if (session.NewGame == PlaytestSession::Morning::Due)
+                {
+                    session.NewGame = PlaytestSession::Morning::Running;
+                    // The whole night in one step, so no dark frame is drawn.
+                    session.StepBudget = std::exchange(clock.StepBudgetMicroseconds, 0u);
+                    if (!commands.Submit(running, Clock::kAdvanceToCommand, AdvanceToCommand{ FirstDescent::kNewGameMorning, 0, 0 }).Accepted)
+                        return GameAppShellRequest::Fail("[Playtest] The new sandbox could not start in the morning.");
+                }
+                else if (clock.State.Now >= FirstDescent::kNewGameMorning && !clock.Pacing.Advancing)
+                {
+                    // An advance ends paused; a new game runs.
+                    session.NewGame = PlaytestSession::Morning::None;
+                    clock.StepBudgetMicroseconds = session.StepBudget;
+                    const auto run = commands.Submit(running, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ clock.StartSpeed, 0 });
+                    OLO_CORE_INFO("[Playtest] The new sandbox starts at second {} at speed {} ({})", clock.State.Now, clock.StartSpeed, run.Accepted ? "running" : run.Reason);
+                }
+            }
             if (session.OnSandbox && session.SmokeDescent)
             {
                 const auto* site = Construction::Find(running);
@@ -1110,7 +1152,10 @@ namespace Kestrel
                 }
             }
             if (choice == Choice::NewSandbox || choice == Choice::FirstDescent || choice == Choice::Continue)
+            {
                 session.OpeningSave = choice == Choice::Continue;
+                session.NewGame = choice == Choice::NewSandbox ? PlaytestSession::Morning::Due : PlaytestSession::Morning::None;
+            }
             if (choice == Choice::Continue)
                 session.Resort.Continue(session.Shell.SaveSlot());
             else if (choice == Choice::NewSandbox || choice == Choice::FirstDescent)

@@ -17,6 +17,7 @@
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Simulation/KestrelWorld.h"
+#include "Kestrel/Snow/KestrelFairWinter.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
 #include "Kestrel/Time/KestrelCalendar.h"
@@ -119,6 +120,9 @@ namespace Kestrel::Tests
         EXPECT_LT(glm::distance(view.Translation, FirstDescent::kOverlook), 0.01f) << "the game opens above its base";
         EXPECT_GT(glm::dot(view.GetRotation() * glm::vec3(0.0f, 0.0f, -1.0f), glm::normalize(FirstDescent::OverlookTarget() - FirstDescent::kOverlook)), 0.9999f);
         EXPECT_FALSE(Clock::Find(*scene)->State.StartDelivered);
+        // The offered winters are tested from the same dates (KestrelFairWinter.h).
+        EXPECT_EQ(Clock::ConfigOf(*Clock::Find(*scene)), Snow::kNewGameCalendar);
+        EXPECT_EQ(Weather::Find(*scene)->SnowFromMonth, Snow::kNewGameSnowFromMonth);
         const u64 october = Part(*scene, "Kestrel.Snowpack");
 
         scene->OnUpdateRuntime(Timestep{ 0.0f });

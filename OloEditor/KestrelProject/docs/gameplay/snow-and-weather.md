@@ -176,9 +176,9 @@ Delivered by #2169 ([runs need snow](snowpack.md#runs-need-snow)). Provenance: [
 
 **Disposition:** Accepted (owner decision, 2026-12-22).
 
-Every winter is different, from year to year, from game to game and from region to region. A new game gets its own seed, shown and enterable. The very first game gets a fair, normal winter. The choice between realistic, historical and random weather is #2184.
+Every winter is different, from year to year, from game to game and from region to region. A new game gets its own seed, shown and enterable. The first winter of a new game is an easy one, with enough snow that the first run opens in reasonable time ([the rule](../validation/first-winter.md#the-first-game)); a number the player types counts as it is, and later winters are left to chance. The choice between realistic, historical and random weather is #2184.
 
-Delivered by #2169 for new games ([packaged start](../../../../docs/ops/shipping.md)). Provenance: [owner decision of 2026-12-22 on #2169](https://github.com/drsnuggles8/OloEngineBase/issues/2169#issuecomment-7962347875).
+Delivered by #2169 for new games ([packaged start](../../../../docs/ops/shipping.md)). Provenance: [owner decision of 2026-12-22 on #2169](https://github.com/drsnuggles8/OloEngineBase/issues/2169#issuecomment-7962347875), changed from "a fair, normal winter" by the [owner decision of 2026-12-23](https://github.com/drsnuggles8/OloEngineBase/issues/2169#issuecomment-7991261523).
 
 ## Validation and acceptance (proposed test focus)
 

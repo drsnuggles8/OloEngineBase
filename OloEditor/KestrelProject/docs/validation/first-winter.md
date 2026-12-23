@@ -35,10 +35,23 @@ run is open or not. In every winter that opens the run by the middle of January,
 
 ## The first game
 
-A player's first game offers winter 1908 (`WinterNumber::kFirst`). The run opens with the season on 15 December and stays
-open for 113 days, the cash never falls below the 5,514 left after building, and 78,000 guests come. It is one of the
-better winters, not the middle one, so a new player learns the game before meeting a bad winter. Every later game offers
-a random number.
+The owner decided on 2026-12-23 that the first winter of a new game is an easy one. So the New sandbox page offers a random
+number whose first winter is good, in every new game. A number the player types counts as it is, and the winters after
+the first are left to chance.
+
+**Good** means: the seed's own weather, falling on one column of level ground at 1,543 m, gives twice the snow the run
+needs by New Year and holds it for 80 days of the season (`Snow::IsGoodFirstWinter`). The test takes about 1 ms in Debug, and three
+numbers in ten pass. It needs twice the snow because the column has no wind, no sunny slope and no skiers.
+
+What the full simulation makes of the winters the rule accepts:
+
+| | 35 of the 131 winters it was set with | 42 winters it had not seen |
+|---|---|---|
+| Run opens | by 25 December | by 26 December, 31 of them on 15 December |
+| Open days, worst and middle | 82 and 113 | 50 and 114 |
+| Lowest cash | 4,736 | 4,577 |
+
+The game opens at 08:00 on 1 November, in daylight. The launcher runs the clock through the night as the game opens.
 
 ## Cost
 
@@ -46,6 +59,6 @@ Simulating October before the first day takes 32 to 36 ms in a Release build and
 
 ## Open for the owner
 
-The [depths](content-definitions.md#pisterule), the first winter's number, the estimate and the exact spot of the start
+The [depths](content-definitions.md#pisterule), the rule for a good winter, the estimate and the exact spot of the start
 area are proposals, judged at a playtest. In the 7% of winters without a run the player still builds higher, makes snow
 or borrows; the game must tell a beginner so before the money runs out.

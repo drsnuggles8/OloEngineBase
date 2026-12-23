@@ -112,6 +112,8 @@ olo_add_game_module(Kestrel
         Kestrel/Simulation/KestrelWinterAudit.h
         Kestrel/Simulation/KestrelWorld.cpp
         Kestrel/Simulation/KestrelWorld.h
+        Kestrel/Snow/KestrelFairWinter.cpp
+        Kestrel/Snow/KestrelFairWinter.h
         Kestrel/Snow/KestrelRunSnow.cpp
         Kestrel/Snow/KestrelRunSnow.h
         Kestrel/Snow/KestrelSnowOperations.cpp

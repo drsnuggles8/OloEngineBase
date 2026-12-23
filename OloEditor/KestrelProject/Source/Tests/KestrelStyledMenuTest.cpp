@@ -399,12 +399,23 @@ namespace Kestrel::Tests
         EXPECT_TRUE(topClicked) << "Page Up scrolled it back";
     }
 
-    TEST(KestrelWinterNumber, TheFirstGameHasAnOrdinaryWinterAndEveryLaterOneItsOwn)
+    TEST(KestrelWinterNumber, TheOfferIsTheFirstRandomNumberWithAGoodWinter)
     {
-        EXPECT_EQ(WinterNumber::Offer(false, 123'456'789), WinterNumber::kFirst);
-        EXPECT_EQ(WinterNumber::Offer(true, 0), 1u);
-        EXPECT_NE(WinterNumber::Offer(true, 41), WinterNumber::Offer(true, 42));
-        EXPECT_LE(WinterNumber::Offer(true, ~0ull), WinterNumber::kLargestOffered);
+        u32 next = 0;
+        const auto roll = [&next]
+        { return next++; };
+        EXPECT_EQ(WinterNumber::Offer(roll, [](u64 number)
+                                      { return number % 10 == 0; }),
+                  10u);
+        EXPECT_EQ(WinterNumber::Offer([]
+                                      { return ~0u; }, [](u64)
+                                      { return true; }),
+                  1 + ~0u % WinterNumber::kLargestOffered);
+        next = 0;
+        EXPECT_EQ(WinterNumber::Offer(roll, [](u64)
+                                      { return false; }),
+                  WinterNumber::kMostRolls)
+            << "it gives up and still offers a number";
     }
 
     TEST(KestrelWinterNumber, ATypedNumberIsDigitsOnly)

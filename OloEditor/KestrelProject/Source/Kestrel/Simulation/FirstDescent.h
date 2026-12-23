@@ -17,9 +17,12 @@
 namespace Kestrel::FirstDescent
 {
     inline constexpr u64 kMorning = (8 * 60 + 25) * 60;
+    // A new sandbox opens on its first morning, not in the dark of its first midnight (#2169).
+    inline constexpr u64 kNewGameMorning = 8 * 3600;
     inline constexpr u64 kParcel = 173'000'000'000'003;
     // A level shelf at 1,543 m, with 300 m of mountain above it (D-28).
     inline constexpr PisteNetwork::Point kBase{ 354'500, -280'500 };
+    inline constexpr f32 kBaseAltitudeMetres = 1'543.0f;
     inline constexpr i32 kRadius = 4'500;
     // The sketch of the lab: the tow's top, then the piste beside the tow back to the base.
     inline constexpr PisteNetwork::Point kTowTop{ 354'500, -305'900 };

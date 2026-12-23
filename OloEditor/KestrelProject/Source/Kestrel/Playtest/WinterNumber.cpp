@@ -2,10 +2,25 @@
 
 #include "Kestrel/Playtest/WinterNumber.h"
 
+#include "OloEngine/Core/Log.h"
+
 #include <charconv>
 
 namespace Kestrel::WinterNumber
 {
+    u64 Offer(const std::function<u32()>& roll, const std::function<bool(u64)>& isGood)
+    {
+        u64 number = 0;
+        for (u32 i = 0; i < kMostRolls; ++i)
+        {
+            number = 1 + roll() % kLargestOffered;
+            if (isGood(number))
+                return number;
+        }
+        OLO_CORE_WARN("[Kestrel] No good first winter among {} random numbers; winter {} is offered as it is", kMostRolls, number);
+        return number;
+    }
+
     std::optional<u64> Parse(std::string_view typed)
     {
         std::string digits;

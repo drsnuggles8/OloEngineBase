@@ -19,7 +19,6 @@
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
 #include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Network/KestrelTrailTool.h"
-#include "Kestrel/Playtest/WinterNumber.h"
 #include "Kestrel/Presentation/WinterLook.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
@@ -169,7 +168,7 @@ namespace Kestrel::Tests
         clock.StartMonth = 11;
         const bool firstView = Env::Get("OLO_KESTREL_WINTER_FIRST_VIEW").has_value();
         if (firstView)
-            scene->PrepareNewGameWorld({ .Seed = WinterNumber::kFirst, .Data = {} });
+            scene->PrepareNewGameWorld({ .Seed = 1908, .Data = {} });
         scene->OnRuntimeStart();
         struct StopRuntimeOnExit
         {
