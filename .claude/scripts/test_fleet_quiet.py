@@ -691,7 +691,9 @@ class DispatcherPassTest(unittest.TestCase):
     """The same rules through a whole applied pass, with only the launch, the lock and the clock faked."""
 
     def setUp(self):
-        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
         self.trees = {}
         for slug, kind in (("x", "timing"), ("y", "correctness")):
             tree = self.root / slug

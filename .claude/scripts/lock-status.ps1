@@ -25,9 +25,10 @@ function Read-Shared([string] $Path) {
 }
 
 # ConvertFrom-Json turns an ISO timestamp into a DateTime; hand it back as ISO, not in the
-# locale's format, so the reader can parse it.
+# locale's format, so the reader can parse it. In whole seconds: the 7 fraction digits of 'o' are an
+# error to Python before 3.11, and `gpu start` died of it with its clock already running.
 function Format-Stamp($Value) {
-    if ($Value -is [datetime]) { return $Value.ToString('o') }
+    if ($Value -is [datetime]) { return $Value.ToString('yyyy-MM-ddTHH:mm:sszzz', [cultureinfo]::InvariantCulture) }
     return [string]$Value
 }
 

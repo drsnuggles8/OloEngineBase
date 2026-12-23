@@ -355,6 +355,8 @@ class BuildPauses(unittest.TestCase):
         self.wait_frozen()
         slot = self.slot()
         self.assertEqual((slot['paused_for'], slot['paused_grant'], slot['pid']), ('foliage', 'g1', self.wrapper.pid))
+        for key in ('acquired', 'paused_at', 'paused_until'):  # what every Python that runs fleet.py can parse
+            self.assertRegex(slot[key], r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$', key)
         self.write_ledger({'holder': None, 'queue': []})  # `fleet.py gpu release`
         wait_for(self.ticking)
         self.assertIsNone(self.slot()['paused_grant'])
@@ -369,7 +371,8 @@ class BuildPauses(unittest.TestCase):
         self.wait_frozen()
         record = self.locks / 'olo-build-state' / f'{self.wrapper.pid}.json'
         reader = subprocess.Popen(
-            ['pwsh', '-NoProfile', '-Command', f"$f = [IO.File]::Open('{record}', 'Open', 'Read', 'ReadWrite, Delete'); 'open'; [void] [Console]::In.ReadLine()"],
+            ['pwsh', '-NoProfile', '-Command', f"$ErrorActionPreference = 'Stop'; $f = [IO.File]::Open('{record}', 'Open', 'Read', 'ReadWrite, Delete'); 'open'; "
+             "[void] [Console]::In.ReadLine()"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, creationflags=HIDDEN)
         self.addCleanup(reader.communicate)
         self.assertEqual(reader.stdout.readline().strip(), 'open')
@@ -441,7 +444,12 @@ fleet.cmd_watch(type('Args', (), dict(max_age=None, b_provider=None, interval=30
         self.build()
         process = self.fleet_process('measure')
         self.wait_frozen()
-        wait_for(lambda: '\n--- ' in (self.root / 'fleet.log').read_text(), timeout=20)  # it watches now
+
+        def watches():
+            log = (self.root / 'fleet.log').read_text()
+            self.assertIsNone(process.poll(), 'the fleet process died:\n' + log)
+            return '\n--- ' in log
+        wait_for(watches)
         self.assertIn('exit 0', (self.root / 'fleet.log').read_text())
         process.kill()
         process.wait()
@@ -638,7 +646,7 @@ class BuildPauseHelper(unittest.TestCase):
             (root / 'orphan.py').write_text('import subprocess, sys\nsubprocess.Popen([sys.executable, "tick.py", *sys.argv[1:]])\n')
             (root / 'cmake.exe').write_bytes(Path(sys._base_executable).read_bytes())
             script = root / 'test.ps1'
-            script.write_text(f". '{HELPER}'\n$python = '{sys.executable}'\n" + """
+            script.write_text(f"$ErrorActionPreference = 'Stop'\n. '{HELPER}'\n$python = '{sys.executable}'\n" + """
 $pause = [OloBuildPause]::new()
 function Ticks { (Get-Item ticks).Length }
 function Test-Ticking { $a = Ticks; Start-Sleep -Milliseconds 600; (Ticks) -gt $a }
