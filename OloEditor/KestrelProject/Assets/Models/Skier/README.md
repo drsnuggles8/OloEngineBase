@@ -135,8 +135,22 @@ clip. `lingering()` gives the phase; `LiftBoarding::PassTheTime` does the same i
 | `Fall`, `FallForward`, `JumpBad` | `Straight` | `GetUp` |
 | `FallBack` | `Snowplough` | `GetUp` at `SITS_AT` (0.24) |
 | `GetUp` | lying | `Queue` |
+| `RunsInto` | `Straight`; they touch at 0.24 | `GetUp` |
+| `IsRunInto` | `Straight`, in the same second and half a metre ahead | `GetUpFront` |
+| `FallSpin` | `Straight` | `GetUp` at `SITS_AT` |
+| `FallOffLift` | `Queue`, or a lift's board clip at its end | `GetUp` at `SITS_AT` |
+| `FallSlide`, `FallTumble` | `Straight` | `RestOnBack` |
+| `RestOnBack` | on the back, and laughs | `GetUp` at `SITS_AT` |
+| `FallLoseSki` | `Straight` | `StepBackIn` |
+| `StepBackIn`, `GetUpFront` | beside the lost ski; face down | `Queue` |
+| `ShakeOff` | `Queue` | `Queue` |
 | `SitDown` | `Stand` | `Sit`; backwards to get up. The root stays at the feet |
 | `StopSignal` | `Attendant` | `Attendant` |
+
+**Falling.** Each fall has a cause of its own. Who falls slides on, slower and slower, for the seconds in
+`GuestCrowd.cpp` (`kFalls`, `kFastFalls`); the lost ski of `FallLoseSki` lies still in the snow where the slide is
+1.9 s from 5 m/s. The yardstick for `FallTumble` and for lying is a soldier's fall in *Ski Safety* (US Army, 1942,
+CC0, Internet Archive `gov.dod.dimoc.29754`, frames 12232 to 12353), looked at and not copied.
 
 **Walking.** `step_on` in `people_motion.py` makes every walk: the carrying leg nearly straight, a long push
 off behind the body, the knee bent as the leg swings through, the hips sinking and turning against the

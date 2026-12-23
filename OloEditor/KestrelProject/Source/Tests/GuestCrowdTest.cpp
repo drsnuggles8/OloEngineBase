@@ -269,6 +269,12 @@ namespace Kestrel::Tests
 
     namespace
     {
+        bool IsFall(GC::Clip clip)
+        {
+            using enum GC::Clip;
+            return std::ranges::contains(std::array{ Fall, FallBack, FallForward, FallSlide, FallSpin, FallTumble, FallLoseSki }, clip);
+        }
+
         // What the skier looks like where two clips meet, by the names of the poses they
         // share (Assets/Models/Skier/README.md; test_skier.py compares the poses). Nothing
         // where the clip is between two of them.
@@ -302,6 +308,10 @@ namespace Kestrel::Tests
                     return "";
                 case Fall:
                 case FallForward:
+                case FallSlide:
+                case FallSpin:
+                case FallTumble:
+                case FallLoseSki:
                     return isAt(0.0f) ? "straight" : "";
                 case FallBack:
                     return isAt(0.0f) ? "ploughing" : "";
@@ -358,6 +368,7 @@ namespace Kestrel::Tests
             }
         }
         for (const auto clip : { GC::Clip::SetOff, GC::Clip::Straight, GC::Clip::JoinGentle, GC::Clip::JoinSteep, GC::Clip::Fall, GC::Clip::FallBack, GC::Clip::FallForward,
+                                 GC::Clip::FallSpin, GC::Clip::FallTumble, GC::Clip::FallLoseSki,
                                  GC::Clip::TurnsExpert, GC::Clip::TurnsExpertSteep })
             EXPECT_TRUE(seen.contains(clip)) << "control: clip " << static_cast<u32>(clip) << " was played";
     }
@@ -475,7 +486,7 @@ namespace Kestrel::Tests
                     {
                         EXPECT_EQ(Meets(proxy, 0.05f), Meets(last, 0.05f)) << "guest " << serial << ", clip " << static_cast<u32>(last.Pose) << " at " << last.Hold << " to "
                                                                            << static_cast<u32>(proxy.Pose) << " at " << proxy.Hold;
-                        shortFalls += last.Pose == GC::Clip::Straight && (proxy.Pose == GC::Clip::Fall || proxy.Pose == GC::Clip::FallForward);
+                        shortFalls += last.Pose == GC::Clip::Straight && IsFall(proxy.Pose);
                     }
                     last = proxy;
                 }
@@ -498,7 +509,7 @@ namespace Kestrel::Tests
                 GC::Proxy proxy;
                 ASSERT_TRUE(GC::MapGuest(guest, steep, now, 0.0f, proxy));
                 const glm::vec3 way = proxy.Position - last.Position;
-                if (last.Pose == GC::Clip::FallForward && glm::length(way) > 0.05f)
+                if (IsFall(last.Pose) && glm::length(way) > 0.05f)
                 {
                     EXPECT_NEAR(std::atan2(way.x, way.z), proxy.Yaw, 0.02f) << "guest " << serial;
                     ++slides;
@@ -565,11 +576,11 @@ namespace Kestrel::Tests
         guest.Day.Injured = 1;
         GC::Proxy start, down, end;
         ASSERT_TRUE(GC::MapGuest(guest, world, 1'000.0, 0.0f, start));
-        EXPECT_NE(start.Pose, GC::Clip::Fall) << "it sets off skiing";
+        EXPECT_FALSE(IsFall(start.Pose)) << "it sets off skiing";
         ASSERT_TRUE(GC::MapGuest(guest, world, 1'095.0, 0.0f, down));
         ASSERT_TRUE(GC::MapGuest(guest, world, 1'100.0, 0.0f, end));
-        EXPECT_EQ(down.Pose, GC::Clip::Fall);
-        EXPECT_EQ(end.Pose, GC::Clip::Fall);
+        EXPECT_TRUE(IsFall(down.Pose));
+        EXPECT_EQ(end.Pose, down.Pose);
         EXPECT_GE(end.Hold, 0.0f) << "a held pose, not a looping fall";
         EXPECT_TRUE(Same(down.Position, end.Position)) << "it lies where it fell";
         EXPECT_GT(end.Position.z, 25.0f);
@@ -577,23 +588,27 @@ namespace Kestrel::Tests
 
         guest.Day.Injured = 0;
         ASSERT_TRUE(GC::MapGuest(guest, world, 1'095.0, 0.0f, down));
-        EXPECT_NE(down.Pose, GC::Clip::Fall) << "control: uninjured, it skis on";
+        EXPECT_FALSE(IsFall(down.Pose)) << "control: uninjured, it skis on";
 
-        // It goes down, it is not down at once; and a beginner sits down backwards.
+        // It goes down, it is not down at once; a beginner sits down backwards, and the
+        // others do not all fall alike.
         guest.Day.Injured = 1;
         std::set<GC::Clip> seen;
-        for (const u16 skill : { u16{ 100 }, u16{ 500 } })
+        for (u64 serial = 12; serial < 36; ++serial)
         {
-            guest.Skill = skill;
+            guest = Skier(serial, serial % 6 ? 500 : 100, 7, 2);
+            guest.Day.Injured = 1;
+            SCOPED_TRACE(serial);
             f32 before = -1.0f;
             f32 widest = 0.0f;
             for (u32 step = 0; step <= 2'000; ++step)
             {
                 GC::Proxy proxy;
                 ASSERT_TRUE(GC::MapGuest(guest, world, 1'000.0 + 0.05 * step, 0.0f, proxy));
-                if (proxy.Pose != GC::Clip::Fall && proxy.Pose != GC::Clip::FallBack)
+                if (!IsFall(proxy.Pose))
                     continue;
                 seen.insert(proxy.Pose);
+                EXPECT_EQ(proxy.Pose == GC::Clip::FallBack, guest.Skill == 100);
                 if (before < 0.0f)
                 {
                     EXPECT_LT(proxy.Hold, 0.1f) << "from the beginning";
@@ -607,7 +622,7 @@ namespace Kestrel::Tests
             EXPECT_GT(before, 0.99f) << "and it stays down";
             EXPECT_LT(widest, 0.07f);
         }
-        EXPECT_EQ(seen, (std::set{ GC::Clip::Fall, GC::Clip::FallBack }));
+        EXPECT_EQ(seen, (std::set{ GC::Clip::Fall, GC::Clip::FallBack, GC::Clip::FallSlide, GC::Clip::FallSpin, GC::Clip::FallLoseSki })) << "too slow to go over the front";
     }
 
     TEST(GuestCrowd, QueueingAndRidingGuestsAreAtTheirLift)

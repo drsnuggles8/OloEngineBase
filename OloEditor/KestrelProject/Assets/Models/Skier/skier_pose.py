@@ -269,8 +269,16 @@ class Style(Blendable):
     stuck: float = 0       # both poles in the snow by the left hand
     planted: float = 0     # skis and poles stuck in the snow beside
     turn: float = 0        # the whole person against the way they travel: skis across the hill
+    over: float = 0        # the whole person head over heels, forwards, about a point `middle` above the snow
+    middle: float = .45
+    lost: float = 0        # the right ski is off the boot and lies or runs here
+    lost_x: float = 0
+    lost_y: float = 0
+    lost_z: float = 0
+    lost_yaw: float = 0
+    lost_tip: float = 0
 
-    MIRRORED = ("x", "hip_yaw", "hip_roll", "yaw", "roll", "look", "tilt", "turn")
+    MIRRORED = ("x", "hip_yaw", "hip_roll", "yaw", "roll", "look", "tilt", "turn")  # a lost ski is always the right one
 
     def mirror(self):
         swapped = super().mirror()
@@ -335,8 +343,11 @@ def solve_leg(joints, style, side, sign, hips, hips_rot):
     knee = rotate(axis_angle((0, 1, 0), leg.yaw), (leg.knee + sign * .10, 0, 1))
     # A raised knee points up as well as forwards: straight ahead is along a level thigh.
     knee = add(knee, (0, .55 * clamp((hip[1] - ankle[1] - .75) / -.35), 0))
-    # Face down it bends the way the pelvis faces.
-    knee = mix3(knee, rotate(hips_rot, (0, 0, 1)), ease((style.hip_pitch - .6) / .5))
+    # Face down, or on the back with the legs in the air, it bends about the hips' own axis: forwards of the
+    # leg, wherever the leg points. The way the pelvis faces would turn the knee over as the leg passes it.
+    across = rotate(hips_rot, (1, 0, 0))
+    hinged = add(cross(unit(sub(ankle, hip)), across), mul(across, leg.knee + sign * .10))
+    knee = mix3(knee, hinged, max(ease((style.hip_pitch - .6) / .5), ease((-style.hip_pitch - .35) / .35), ease(style.over / .3)))
     foot = limb(joints, side, ("UpLeg", "Leg", "Foot"), hip, ankle, knee, (0, 0, 1), mix(.985, .994, boots))  # who walks stands on a nearly straight leg
     foot_rot = qmul(ski_rot, heel)
     joints[side + "Foot"] = (foot, foot_rot)
@@ -407,6 +418,7 @@ def solve_arm(joints, style, side, sign, chest, chest_rot):
     joints[side + "Pole"] = (add(reached, rotate(hand_rot, line)), hand_rot)
 
 
+SOFT_SNOW = .08  # how far a tip digs in
 LAID = .340  # a ski on the snow beside its boot, from the middle
 UPRIGHT = (-.300, .975, .330)  # skis on end: where the bindings are, for the hand that holds them
 
@@ -469,6 +481,22 @@ def skier_pose(style, root=(0, 0, 0), heading=IDENTITY):
             top = unit((.05 * sign, 1, -.06))
             joints[side + "Pole"] = (add((.72 + .20 * sign, -.10, -.44), mul(top, POLE_LENGTH)),
                                      frame_turn(POLE_SHAFT, (1, 0, 0), top, (1, 0, 0)))
+    if style.over:
+        somersault = axis_angle((1, 0, 0), style.over)
+        for name in JOINTS:
+            if name != "Root":
+                position, rotation = joints[name]
+                joints[name] = add(rotate(somersault, sub(position, (0, style.middle, 0))), (0, style.middle, 0)), qmul(somersault, rotation)
+        # The tips dig in a hand's breadth, and then the body is thrown over them.
+        ends = [add(joints[side + "Ski"][0], rotate(joints[side + "Ski"][1], (0, 0, z))) for side in ("Left", "Right") for z in (SKI_PROFILE[0][0], SKI_PROFILE[-1][0])]
+        ends += [add(joints[side + "Pole"][0], mul(rotate(joints[side + "Pole"][1], POLE_SHAFT), -POLE_LENGTH)) for side in ("Left", "Right")]
+        thrown = ease(style.over / .3) * ease((tau - style.over) / .3) * soft_max(0, -SOFT_SNOW - min(end[1] for end in ends), .04)
+        for name in JOINTS:
+            if name != "Root":
+                joints[name] = add(joints[name][0], (0, thrown, 0)), joints[name][1]
+    if style.lost:
+        position, rotation = joints["RightSki"]
+        joints["RightSki"] = (mix3(position, (style.lost_x, style.lost_y, style.lost_z), style.lost), slerp(rotation, angles(-style.lost_tip, style.lost_yaw), style.lost))
     if style.carry or style.under or style.upright or style.apart or style.laid:
         carry_skis(joints, style, chest, chest_rot)
     if style.both or style.stuck:

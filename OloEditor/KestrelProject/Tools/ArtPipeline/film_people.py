@@ -645,6 +645,70 @@ def film_falls(scene, camera, bodies, fps):
     return side_by_side(scene, camera, bodies, lanes, 14, 3.4, ((9.4, 25, 14),), fps)
 
 
+def film_more_falls(scene, camera, bodies, fps):
+    """The other ways down and up again, each with its own cause. Everybody slides on the way they were going."""
+    def down(speed, slide, *rows):
+        def path(t):
+            u = min(max(t - 1.0, 0) / slide, 1)
+            return 0, speed * min(t, 1.0) + speed * slide * (u - .5 * u * u), 0
+        at, all_rows = 1.0, [("Straight", -8, 0, None)]
+        for name, first in rows:
+            all_rows.append((name, at, first, None if name == "Queue" else 1))
+            at += CLIPS[name].seconds * (1 - first)
+        return sequence(*all_rows), path
+
+    lanes = [Lane("Slides on the back", *down(6.0, 2.9, ("FallSlide", 0), ("RestOnBack", 0), ("GetUp", SITS_AT), ("Queue", 0))),
+             Lane("Spun round", *down(5.0, 1.8, ("FallSpin", 0), ("GetUp", SITS_AT), ("ShakeOff", 0), ("Queue", 0))),
+             Lane("Tumbles at speed", *down(9.0, 1.7, ("FallTumble", 0), ("RestOnBack", 0), ("GetUp", SITS_AT), ("Queue", 0))),
+             Lane("Loses a ski", *down(5.0, 1.9, ("FallLoseSki", 0), ("StepBackIn", 0), ("Queue", 0)))]
+    # The same falls three times: from the front, from the side and from behind.
+    whole = 12.4
+    for lane in lanes:
+        act, path = lane.act, lane.path
+        lane.act = lambda t, act=act: act(t % whole)
+        # Each time on fresh snow, further down.
+        lane.path = lambda t, path=path: (0, path(t % whole)[1] + 500 * int(t / whole), 0) if t >= 0 else path(t)
+    return side_by_side(scene, camera, bodies, lanes, 14, 3.2, ((whole, 24, 16), (whole, 72, 14), (whole, 158, 18)), fps)
+
+
+def film_collision(scene, camera, bodies, fps):
+    """One runs into another; and one who falls getting off the lift."""
+    slope = math.radians(12)
+    world = tilt(slope)
+    made, _ = snow_material()
+    strip(-60, 60, -60, 60, slope).data.materials.append(made)
+    crash, whole = 1.6, 12.4
+    acts = (("GarnetSky", sequence(("Straight", -8, 0, None), ("RunsInto", crash, 0, 1), ("GetUp", crash + 2.6, 0, 1), ("ShakeOff", crash + 6.8, 0, 1)), 6.0, 1.1, .16, -1.0),
+            ("", sequence(("Straight", -7.4, 0, None), ("IsRunInto", crash, 0, 1), ("GetUpFront", crash + 3.0, 0, 1), ("ShakeOff", crash + 8.0, 0, 1)), 3.4, 1.5, -.10, .0),
+            ("HarrowOat", sequence(("Queue", -8, 0, None), ("FallOffLift", crash + .6, 0, 1), ("GetUp", crash + 3.0, SITS_AT, 1), ("Queue", crash + 3.0 + .76 * 4.2, 0, None)), 1.5, 1.2, 4.2, .4))
+    rows = []
+    for which, act, speed, slide, aside, gap in acts:
+        body = bodies(which, False)
+        rows.append((act, body, body.person(), speed, slide, aside, gap))
+    struck = 1.6 + .24 * 2.2  # the second in which they touch
+
+    def show(frame):
+        t = frame / fps
+        shot, t = min(int(t / whole), 2), t % whole
+        for act, body, thing, speed, slide, aside, gap in rows:
+            # Both are at one place when they touch, and slide on from there.
+            stops = struck if aside < 4 else crash + 1.4
+            u = min(max(t - stops, 0) / slide, 1)
+            pace = speed if aside > 4 else mix_speed(t, struck, speed, 4.2)
+            along = pace * min(t - stops, 0) + (4.2 if aside < 4 else speed) * slide * (u - .5 * u * u)
+            place = np.eye(4)
+            place[:3, 3] = (aside + (.42 * u if gap < 0 else 0), 0, along + (0 if aside > 4 else (-.42 if gap < 0 else .10)))
+            body.pose(thing, act(t), world @ place)
+        target = (1.9, 1.1 - 1.6 * math.sin(slope), 1.6)
+        aim(camera, around(target, (24, 72, 158)[shot], 15, 15), target, 21)
+
+    return show, int(3 * whole * fps)
+
+
+def mix_speed(t, struck, speed, after):
+    return speed if t < struck else after
+
+
 def film_run(scene, camera, bodies, fps):
     """A whole short run: sets off, turns twice there and back, runs out and stands."""
     def lane(name, speed):
@@ -768,7 +832,7 @@ def films(name, scene, camera, bodies, fps, models):
         ability, _, steep = name.removeprefix("close-").partition("-")
         row = [lane for lane in abilities(bool(steep)) if lane.title.lower() == ability]
         return side_by_side(scene, camera, bodies, row, 28 if steep else 11, 4.4, ((3.3, 12, 7), (3.3, 84, 6), (3.3, 168, 44 if steep else 16)), fps)  # from behind over the slope, not under it
-    groups = {"flat-and-speed": film_flat, "stop-and-jump": film_air, "falls": film_falls, "whole-run": film_run, "queue": film_queue, "lifts": film_lifts, "on-foot": film_foot, "walks": film_walk, "puts-skis-on": film_put_on, "at-work": film_work}
+    groups = {"flat-and-speed": film_flat, "stop-and-jump": film_air, "falls": film_falls, "whole-run": film_run, "more-falls": film_more_falls, "collision": film_collision, "queue": film_queue, "lifts": film_lifts, "on-foot": film_foot, "walks": film_walk, "puts-skis-on": film_put_on, "at-work": film_work}
     if name in groups:
         return groups[name](scene, camera, bodies, fps)
     if name == "hill":

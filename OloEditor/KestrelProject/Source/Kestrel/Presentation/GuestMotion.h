@@ -66,6 +66,11 @@ namespace Kestrel::GuestMotion
         BoardBarRight,
         RopeTow,
         BoardRope,
+        // More ways down, each from riding straight (#1748).
+        FallSlide,
+        FallSpin,
+        FallTumble,
+        FallLoseSki,
         Count
     };
     inline constexpr u32 kClipCount = static_cast<u32>(Clip::Count);

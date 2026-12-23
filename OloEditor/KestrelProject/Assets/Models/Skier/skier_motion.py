@@ -16,7 +16,8 @@ from skier_pose import (
     dot, ease, inverse, loop, mix, mul, poses, pulse, qmul, ripple, rotate, skier_pose, sub, track, unit,
 )
 from skier_moves import (
-    double_pole, fall, get_up, head_over, hop, jump, jump_badly, set_off, side_slip, sit_down_backwards, skate, stop, tuck,
+    double_pole, fall, get_up, get_up_from_the_front, head_over, hop, is_run_into, jump, jump_badly, lose_a_ski, off_the_lift, rest_on_back, runs_into,
+    set_off, shake_off, step_back_in, side_slip, sit_down_backwards, skate, slide_on_back, spin_round, stop, tuck, tumble,
 )
 from skier_turns import (
     ABILITIES, APEX, MANNERS, POWDER, carve, held_turn, join, linked_turns, plough, snowplough, straight, swing,
@@ -87,6 +88,18 @@ CLIPS = (
     Clip("JumpBad", 2.20, False, FAST),
     Clip("FallBack", 1.70, False, FAST),
     Clip("FallForward", 1.70, False, FAST),
+    # More ways down, and up again (#1748). What each begins and ends as is in skier_moves.py.
+    Clip("FallSlide", 3.60, False, FAST),
+    Clip("FallSpin", 2.60, False, FAST),
+    Clip("FallTumble", 2.40, False, FAST),
+    Clip("FallLoseSki", 2.60, False, FAST),
+    Clip("FallOffLift", 2.40, False, FAST),
+    Clip("StepBackIn", 8.00, False, FAST),
+    Clip("RunsInto", 2.20, False, FAST),
+    Clip("IsRunInto", 2.20, False, FAST),
+    Clip("RestOnBack", 5.00, False, FAST),
+    Clip("GetUpFront", 5.00, False, FAST),
+    Clip("ShakeOff", 4.00, False, FAST),
     # In the queue: two short scenes each, as Wait has.
     Clip("WaitCold", 6.00, True),
     Clip("WaitTalk", 6.00, True),
@@ -303,12 +316,13 @@ def clip_style(name, phase):
         return held_turn(side, phase, swing(APEX, MANNERS["Good", 0]), .012, .7)
     if name in ("CarveLeft", "CarveRight"):
         return held_turn(side, phase, carve(phase), .010, .6)
-    from_queue = {"GetUp": get_up, "Stop": stop, "SetOff": set_off, "WaitCold": wait_cold, "WaitTalk": wait_talk, "Instruct": instruct, "PutOnSkis": put_on_skis}
+    from_queue = {"GetUp": get_up, "Stop": stop, "SetOff": set_off, "WaitCold": wait_cold, "WaitTalk": wait_talk, "Instruct": instruct, "PutOnSkis": put_on_skis, "FallOffLift": off_the_lift, "GetUpFront": get_up_from_the_front, "ShakeOff": shake_off, "StepBackIn": step_back_in}
     if name in from_queue:
         return from_queue[name](phase, queue(0))
     if name == "StopSignal":
         return stop_signal(phase, attendant(0))
-    simple = {"RopeTow": rope_tow, "TBarRight": lambda t: t_bar(t).mirror(), "Skate": skate, "DoublePole": double_pole, "Tuck": tuck, "SideSlip": side_slip, "Hop": hop, "Jump": jump, "JumpBad": jump_badly,
+    simple = {"FallSlide": slide_on_back, "FallSpin": spin_round, "FallTumble": tumble, "FallLoseSki": lose_a_ski, "RunsInto": runs_into, "IsRunInto": is_run_into, "RestOnBack": rest_on_back,
+              "RopeTow": rope_tow, "TBarRight": lambda t: t_bar(t).mirror(), "Skate": skate, "DoublePole": double_pole, "Tuck": tuck, "SideSlip": side_slip, "Hop": hop, "Jump": jump, "JumpBad": jump_badly,
               "WalkShoes": walk_shoes, "Stand": stand, "Talk": talk, "SitDown": sit_down, "Sit": sit, "SitTalk": sit_talk, "Eat": eat,
               "Sled": sled, "PullRoller": pull_roller, "Shovel": shovel, "FallBack": sit_down_backwards, "FallForward": head_over, "Straight": straight, "Snowplough": snowplough, "Fall": fall, "Queue": queue, "Shuffle": shuffle,
               "Wait": wait, "Chair": chair, "TBar": t_bar, "Walk": lambda t: walk_with_skis(t, "carry"), "WalkUnderArm": lambda t: walk_with_skis(t, "under"), "WalkUpright": lambda t: walk_with_skis(t, "upright"), "Attendant": attendant}

@@ -260,6 +260,192 @@ def head_over(phase):
     return settling(phase, (0, start), (.15, trips), (.29, flies), (.41, lands), (.60, slides), (.80, 1))
 
 
+def free(x, y, z, px, py, pz, elbow=.2):
+    """A glove somewhere over the snow and the way its pole points."""
+    return Arm(hx=x, hy=y, hz=z, hold=1, px=px, py=py, pz=pz, elbow=elbow)
+
+
+def on_back():
+    """On the back in the snow, the head uphill, the skis down the hill and up in the air a little."""
+    return Style(height=.150, x=.02, z=-.300, hip_pitch=-1.34, pitch=-1.42, nod=-.92, look=.10, left=Leg(x=.170, y=.060, z=.330, tip=.10, yaw=.10), right=Leg(x=-.190, y=.090, z=.420, tip=.16, yaw=-.14),
+                 left_arm=free(.700, .085, -.420, .92, -.05, -.30), right_arm=free(-.720, .085, -.560, -.92, -.05, -.25))
+
+
+def on_front():
+    """Face down, head downhill, one ski flat and turned out, the other standing up behind on its tip."""
+    return Style(height=.165, x=.0, z=-.250, hip_pitch=1.36, pitch=1.46, yaw=.05, nod=1.10, look=.75, left=Leg(x=.330, y=.030, z=-.950, yaw=1.15, edge=.35), right=Leg(x=-.200, y=.022, z=-.960, tip=-.62, yaw=-.10),
+                 left_arm=free(.560, .085, .640, .80, -.05, .60), right_arm=free(-.480, .085, .720, -.85, -.05, .50))
+
+
+def slide_on_back(phase):
+    """The skis shoot ahead, down on the back, and a long way on down the hill feet first, until the snow has had
+    enough. Begins as Straight, ends on_back."""
+    start = straight(0)
+    slips = start.add(height=-.100, z=-.180, pitch=-.42, hip_pitch=-.26, nod=.10, left_z=.14, right_z=.20, left_tip=.05, right_tip=.08, left_arm_y=.42, right_arm_y=.52, left_arm_x=.14, right_arm_x=-.18,
+                      left_arm_z=-.10, right_arm_z=-.06, left_arm_elbow=.4, right_arm_elbow=.4)
+    drops = Style(height=.360, z=-.420, hip_pitch=-.80, pitch=-.62, nod=.05, left=Leg(x=.150, y=.10, z=.240, tip=.22), right=Leg(x=-.170, y=.16, z=.300, tip=.30),
+                  left_arm=free(.640, .780, -.300, .85, .20, -.30, .5), right_arm=free(-.660, .860, -.260, -.85, .30, -.25, .5))
+    lands = on_back().add(height=-.010, pitch=.04, left_y=.32, right_y=.40, left_tip=.42, right_tip=.55, nod=.20, left_arm_hy=.30, right_arm_hy=.36)
+    rocks = on_back().add(left_y=.20, right_y=.13, left_tip=.24, right_tip=.12, left_arm_hy=.10, right_arm_hy=.18, left_arm_hz=-.10, nod=-.05, roll=.06)
+    looks = on_back().add(pitch=.30, nod=.72, left_y=.05, right_y=.02, left_arm_hz=.10, right_arm_hz=.12)
+    slides = poses(phase, (0, start), (.10, slips), (.19, drops), (.26, lands), (.40, rocks), (.56, rocks.add(left_y=-.10, right_y=.12, roll=-.10)), (.72, looks), (.84, looks), (1, on_back()))
+    shakes = pulse(phase, .24, .30, .55, .78)
+    return slides.add(height=.012 * shakes * abs(ripple(phase, (23, 1, 0))), left_y=.03 * shakes * abs(ripple(phase, (19, 1, .3))), right_y=.03 * shakes * abs(ripple(phase, (21, 1, .6))))
+
+
+def spin_round(phase):
+    """An edge bites and swings him round: once about himself, lower and lower, and down on the seat. Begins as
+    Straight, ends as GetUp at SITS_AT."""
+    start = straight(0)
+    bites = start.add(height=-.070, x=-.05, pitch=.10, yaw=-.45, look=-.60, left_edge=-.25, right_edge=-.20, left_arm_x=.16, right_arm_x=-.20, left_arm_y=.26, right_arm_y=.34, left_arm_elbow=.4, right_arm_elbow=.4)
+    whirls = bites.add(height=-.150, z=-.120, pitch=-.20, look=.75, yaw=.80, left_x=.10, right_x=-.10, left_arm_y=.22, right_arm_y=.16, left_z=.06, right_z=-.06)
+    sinks = Style(height=.360, z=-.420, hip_pitch=-.20, pitch=.10, nod=.12, look=.40, yaw=.20, left=Leg(x=.230, z=.110, yaw=-.10, tip=.10), right=Leg(x=-.230, z=.180, yaw=.10, tip=.14),
+                  left_arm=free(.700, .640, -.260, .85, -.10, -.40, .4), right_arm=free(-.700, .700, -.220, -.85, -.10, -.40, .4))
+    sits = Style(height=.145, z=-.520, hip_pitch=-.34, pitch=.06, nod=.20, left=Leg(x=.210, z=.060, tip=.10), right=Leg(x=-.210, z=.110, tip=.15),
+                 left_arm=free(.480, .110, -.760, .85, -.08, -.40, .1), right_arm=free(-.480, .110, -.740, -.85, -.08, -.40, .1))
+    body = poses(phase, (0, start), (.12, bites), (.34, whirls), (.54, sinks), (.68, sits), (.77, sits.add(look=.45, nod=-.12)), (.88, sits.blend(sitting_on_the_hip(), .5).but(right_arm=free(.020, .600, .020, -.80, .12, -.10, .4))), (1, sitting_on_the_hip()))
+    return body.but(turn=-tau * track_ease(phase, .05, .72))
+
+
+def track_ease(x, a, b):
+    return ease((x - a) / (b - a))
+
+
+def tumble(phase):
+    """At speed the tips dig in: right over the head, skis and poles flying, onto the back, and a slide. After a soldier
+    in a training film of 1942 (README). Begins as Straight, ends on_back."""
+    start = straight(0)
+    digs = start.add(height=-.060, z=.170, hip_pitch=.42, pitch=.66, nod=.30, left_heel=.50, right_heel=.58, left_arm_z=.20, right_arm_z=.22, left_arm_y=.36, right_arm_y=.30, left_arm_elbow=.3, right_arm_elbow=.4)
+    ball = Style(height=.640, z=-.060, hip_pitch=.72, pitch=1.10, nod=1.10, left=Leg(x=.130, y=.10, z=.040, tip=-.10, yaw=.12), right=Leg(x=-.170, y=.20, z=-.060, tip=-.20, yaw=-.20),
+                 left_arm=Arm(x=.420, y=-.120, z=.330, elbow=.5, px=.70, py=-.20, pz=.40), right_arm=Arm(x=-.480, y=-.020, z=.260, elbow=.6, px=-.72, py=.20, pz=.30))
+    opens = Style(height=.420, z=-.180, hip_pitch=-.45, pitch=-.36, nod=-.10, left=Leg(x=.200, y=.30, z=.240, tip=.40, yaw=.14), right=Leg(x=-.240, y=.18, z=.420, tip=.20, yaw=-.20),
+                  left_arm=free(.780, .560, -.240, .85, .20, -.20, .5), right_arm=free(-.800, .700, -.180, -.85, .35, -.10, .5))
+    lands = on_back().add(left_y=.30, right_y=.22, left_tip=.35, right_tip=.22, left_arm_hy=.12, right_arm_hy=.20, nod=.12)
+    body = poses(phase, (0, start), (.12, digs), (.26, ball), (.38, ball.add(yaw=.12, left_y=.05)), (.48, opens), (.57, lands), (.72, on_back().add(left_y=.12, right_y=.05, left_tip=.10, roll=.06)), (1, on_back()))
+    # Round the shoulders, high enough that the head goes over the snow and not through it.
+    return body.but(over=tau * track_ease(phase, .13, .50), middle=mix(.45, .74, pulse(phase, .10, .22, .40, .52)))
+
+
+def lose_a_ski(phase):
+    """The binding of the right ski opens: it runs on ahead by itself, he hops on the other leg, and falls over the
+    side. Begins as Straight, ends as GetUp begins, but for that ski."""
+    start = straight(0)
+    opens = start.add(height=.020, x=.050, pitch=.10, look=-.30, nod=.35, right_y=.060, right_heel=.35, left_arm_x=.12, right_arm_x=-.14, left_arm_y=.18, right_arm_y=.24)
+    hops = opens.but(right=Leg(x=-.200, y=.260, z=-.180, yaw=-.20)).add(height=-.050, x=.060, roll=-.22, pitch=.12, left_arm_y=.30, right_arm_y=.36, left_arm_elbow=.6, right_arm_elbow=.6, left_edge=.12)
+    tips = lying().but(height=.480, x=.230, z=-.160, hip_roll=-.62, roll=-.70, pitch=.40, tilt=-.40, nod=.10, look=.30, left=Leg(x=-.080, z=.080, yaw=.14, edge=.40, knee=.30), right=Leg(x=-.440, y=.260, z=.000, yaw=-.30),
+                       left_arm=free(.800, .380, .260, .75, -.20, .55, .1), right_arm=free(.080, 1.040, .380, -.75, .25, .45, .8))
+    rest = beside_the_ski()
+    body = poses(phase, (0, start), (.10, opens), (.24, hops), (.32, hops.add(height=.035, left_y=.045, roll=-.05)), (.46, tips), (.60, rest.add(height=.020, right_y=.12, right_arm_hy=.20, nod=-.20)), (.76, rest), (1, rest))
+    # Seen from him: it runs away from who is already slowing down, sticks in the snow, and he slides up to it.
+    seconds = phase * LOSE_SECONDS
+    slows = 5.0 / LOSE_SLIDES
+    runs = .5 * .9 * slows * max(seconds - .18, 0) ** 2
+    stuck = .5 * slows * max(LOSE_SLIDES - seconds, 0) ** 2
+    ahead = runs * stuck / (runs ** 3 + stuck ** 3) ** (1 / 3) if stuck else 0
+    aside = track_ease(seconds, .18, 1.2)
+    return body.but(lost=ease((phase - .07) / .02), lost_x=mix(start.right.x, LOST[0], aside), lost_z=mix(start.right.z, LOST[1], aside) + ahead, lost_yaw=LOST[2] * aside)
+
+
+LOSE_SECONDS, LOSE_SLIDES = 2.6, 1.9  # the clip, and how long he slides on after the fall began
+LOST = (-.560, .260, -.14)  # where the ski ends beside him, and how it is turned
+
+
+def beside_the_ski():
+    return lying().but(right=Leg(x=-.300, y=.0, z=.180, yaw=-.35, knee=.3)).add(nod=-.12, look=.10, left_arm_hy=.012)
+
+
+def step_back_in(phase, standing):
+    """Up on the one ski, and with the other boot back into the binding of the ski that came off. Begins as
+    FallLoseSki ends, ends as Queue."""
+    up = .56
+    if phase < up:
+        rises = get_up(phase / up, standing)
+        body = beside_the_ski().blend(rises, ease(phase / .10))
+    else:
+        there = Leg(x=LOST[0], z=LOST[1], yaw=LOST[2])
+        wide = free(-.800, .960, .060, -.38, -.92, -.10, .2)  # the pole out of the leg's way
+        over = standing.add(x=-.200, height=-.060, pitch=.16, nod=.30, look=-.35).but(right=replace(there, y=.150, heel=.10), right_arm=wide)
+        down = standing.add(x=-.270, height=-.075, pitch=.22, nod=.34, look=-.40).but(right=replace(there, heel=.12), right_arm=wide)
+        treads = standing.add(x=-.330, height=-.090, pitch=.20, nod=.32, look=-.40).but(right=there, right_arm=wide)
+        body = poses((phase - up) / (1 - up), (0, standing), (.16, standing.add(height=-.02, nod=.32, look=-.45, x=.03).but(right_arm=replace(wide, hx=-.600))), (.36, over), (.50, down), (.60, treads), (.68, treads.add(height=.03)), (1, standing))
+    # From the click on it is on the boot again.
+    return body.but(lost=1 - ease((phase - (up + .52 * (1 - up))) / .02), lost_x=LOST[0], lost_z=LOST[1], lost_yaw=LOST[2])
+
+
+def off_the_lift(phase, standing):
+    """Just let go of by the lift: the skis cross, the arms go round, and down on the seat beside the way. Begins as
+    Queue, ends as GetUp at SITS_AT."""
+    loose = dict(plant=0, hold=0, close=0)
+    left, right = replace(standing.left_arm, **loose, px=.40, py=-.70, pz=-.50), replace(standing.right_arm, **loose, px=-.40, py=-.70, pz=-.50)
+    wobbles = standing.but(left_arm=left, right_arm=right).add(height=-.050, z=.040, pitch=.22, roll=.16, x=-.05, left_yaw=-.16, right_yaw=.10, left_arm_x=.22, right_arm_x=-.10, left_arm_y=.34, right_arm_y=.08, left_arm_elbow=.6, nod=.25)
+    back = wobbles.add(height=-.040, z=-.140, pitch=-.52, roll=-.36, x=.10, left_arm_y=-.16, right_arm_y=.46, right_arm_x=-.16, right_arm_elbow=.6, left_z=.08, right_z=.02, left_yaw=-.10, nod=-.15)
+    drops = Style(height=.360, x=.120, z=-.380, hip_pitch=-.24, hip_roll=-.30, pitch=.10, roll=-.24, nod=.26, look=.30, left=Leg(x=.060, z=.090, yaw=-.24, tip=.06), right=Leg(x=-.150, z=.150, yaw=.16, tip=.12),
+                  left_arm=free(.700, .420, -.380, .85, -.30, -.30, .3), right_arm=free(-.420, .820, -.160, -.80, -.10, -.40, .5))
+    sits = sitting_on_the_hip().add(height=-.010, pitch=-.24, nod=-.10, left_arm_hz=-.10)
+    return poses(phase, (0, standing), (.18, wobbles), (.36, back), (.54, drops), (.68, sits), (.84, sits.add(nod=-.22, look=-.40, pitch=.10)), (1, sitting_on_the_hip()))
+
+
+def runs_into(phase):
+    """Runs into somebody ahead: arms out too late, the chest against their back, and down beside them. The one ahead
+    plays is_run_into from the same second, half a metre before and a hand's breadth to the left. Begins as Straight, ends as GetUp begins."""
+    start = straight(0)
+    sees = start.add(height=-.090, z=-.120, pitch=-.20, nod=-.10, left_yaw=-.20, right_yaw=.20, left_x=.10, right_x=-.10, left_edge=-.10, right_edge=.10, left_arm_z=.24, right_arm_z=.24, left_arm_y=.36, right_arm_y=.36, left_arm_elbow=.4, right_arm_elbow=.4)
+    hits = start.add(height=-.060, z=.120, pitch=.34, hip_pitch=.10, look=-.70, roll=-.10, left_arm_z=.16, right_arm_z=.22, left_arm_y=.40, right_arm_y=.44, right_arm_x=.14, left_arm_elbow=.6, right_arm_elbow=.6)
+    turns = lying().but(height=.500, x=.200, z=-.060, hip_roll=-.56, roll=-.62, pitch=.40, tilt=-.35, nod=.05, look=.10, left=Leg(x=-.060, z=.080, yaw=.12, edge=.40, knee=.30), right=Leg(x=-.330, y=.140, z=.160, yaw=.36, edge=.2, tip=.18, knee=.3),
+                       left_arm=free(.780, .420, .260, .75, -.20, .55, .1), right_arm=free(-.060, 1.000, .420, -.75, .10, .50, .8))
+    return settling(phase, (0, start), (.13, sees), (.24, hits), (.30, hits.add(z=-.05, pitch=-.12)), (.48, turns), (.66, 1))
+
+
+def is_run_into(phase):
+    """Skiing along, and somebody runs into the back: thrown forwards onto the knees and the chest. Begins as Straight,
+    ends on_front."""
+    start = straight(0)
+    struck = start.add(height=-.040, z=.130, pitch=-.24, hip_pitch=.26, nod=-.30, left_arm_y=.40, right_arm_y=.46, left_arm_z=-.24, right_arm_z=-.20, left_arm_x=.16, right_arm_x=-.16, left_arm_elbow=.5, right_arm_elbow=.5)
+    throws = Style(height=.560, z=.180, hip_pitch=.66, pitch=.98, nod=.30, look=.10, left=Leg(x=.120, z=-.180, heel=.62), right=Leg(x=-.130, z=-.240, heel=.70), left_arm=free(.420, .560, .800, .70, -.35, .40, .3), right_arm=free(-.420, .620, .780, -.70, -.35, .40, .3))
+    knees = Style(height=.360, z=.060, hip_pitch=1.02, pitch=1.24, nod=.70, look=.30, left=Leg(x=.200, y=.05, z=-.560, heel=.85, yaw=.50), right=Leg(x=-.180, y=.08, z=-.580, tip=-.30, yaw=-.10),
+                  left_arm=free(.520, .090, .800, .80, -.05, .60, .2), right_arm=free(-.500, .100, .820, -.80, -.05, .60, .2))
+    return poses(phase, (0, start), (.225, start.add(nod=-.06)), (.30, struck), (.46, throws), (.60, knees), (.76, on_front().add(height=.015, right_tip=-.16, nod=.12)), (1, on_front()))
+
+
+def rest_on_back(phase):
+    """Lies there for a moment, laughs, and rolls over to sit. Begins on_back, ends as GetUp at SITS_AT."""
+    lies = on_back()
+    laughs = pulse(phase, .24, .32, .52, .62)
+    shake = ripple(phase, (26, 1, 0)) * laughs
+    knees = lies.but(height=.150, pitch=-1.20, nod=-.60, left=Leg(x=.150, z=.100, tip=.0, edge=.05), right=Leg(x=-.160, z=.140, tip=.0, edge=.05), left_arm=free(.620, .100, -.560, .92, -.05, -.20), right_arm=free(-.380, .420, -.300, -.80, -.20, .40, .4))
+    rolls = sitting_on_the_hip().add(height=-.020, pitch=-.70, hip_pitch=-.36, nod=-.20, z=-.080, left_arm_hz=-.26).but(right_arm=free(.160, .420, .160, -.80, -.10, .50, .3))
+    body = poses(phase, (0, lies), (.22, lies.add(nod=.03)), (.30, lies.add(pitch=.10, nod=.26, right_arm_hx=.14, right_arm_hy=.20)), (.54, lies.add(pitch=.10, nod=.20, right_arm_hx=.14, right_arm_hy=.16)), (.70, knees), (.86, rolls), (1, sitting_on_the_hip()))
+    return body.add(pitch=.030 * shake, nod=.045 * shake, shrug=.010 * shake, height=.004 * shake)
+
+
+def get_up_from_the_front(phase, standing):
+    """Lifts the head, up on hands and knees, draws the skis in under him, one after the other, and stands with a push off
+    the knee. Begins on_front, ends as Queue."""
+    lies = on_front()
+    looks = lies.add(pitch=-.20, nod=-.55, look=-.75, left_arm_hz=-.10, right_arm_hz=-.10)
+    fours = Style(height=.500, z=-.320, hip_pitch=1.16, pitch=1.18, nod=.50, look=.10, left=Leg(x=.170, y=.02, z=-.700, yaw=.40, heel=.95), right=Leg(x=-.180, y=.02, z=-.700, yaw=-.10, heel=.95),
+                  left_arm=free(.300, .090, .260, .80, -.05, .60, .1), right_arm=free(-.300, .090, .280, -.80, -.05, .60, .1))
+    one = Style(height=.500, z=-.330, hip_pitch=.72, pitch=.92, nod=.42, look=.10, left=Leg(x=.130, z=-.020, knee=.10), right=Leg(x=-.170, y=.02, z=-.700, yaw=-.10, heel=.95),
+                left_arm=free(.190, .560, .170, .75, -.30, .50, .2), right_arm=free(-.330, .110, .240, -.80, -.05, .60, .1))
+    both = Style(height=.500, z=-.200, hip_pitch=.62, pitch=.92, nod=.42, left=Leg(x=.110, z=.030), right=Leg(x=-.120, z=-.060), left_arm=free(.200, .600, .200, .75, -.35, .45, .2), right_arm=free(-.230, .620, .160, -.90, -.30, .35, .2))
+    rises = standing.add(height=-.090, pitch=.42, hip_pitch=.20, z=-.060, nod=.20, x=.02).but(left_arm=replace(standing.left_arm, plant=0, x=.300, y=-.350, z=.250, px=.30, py=-.85, pz=-.30), right_arm=replace(standing.right_arm, plant=0, x=-.340, y=-.350, z=.250, px=-.42, py=-.85, pz=-.30))
+    return poses(phase, (0, lies), (.12, looks), (.19, looks.add(height=.030, left_y=.03)), (.27, looks.blend(fours, .5).add(height=.060)), (.36, fours), (.46, fours.add(look=.30, nod=-.15)), (.60, one), (.72, both), (.86, rises), (1, standing))
+
+
+def shake_off(phase, standing):
+    """Beats the snow off the sleeve and the thigh, shakes the head and laughs. Begins and ends as Queue."""
+    def off(arm, **to):
+        return replace(arm, plant=0, hold=1, close=.3, **to)
+    left, right = standing.left_arm, standing.right_arm
+    beat = ripple(phase, (9, 1, 0))
+    sleeve = standing.but(left_arm=off(left, hx=.250, hy=1.020, hz=.300, px=.34, py=-.90, pz=-.10), right_arm=off(right, hx=.130, hy=1.160, hz=.300, px=-.52, py=-.80, pz=-.06, elbow=.2)).add(look=.45, nod=.26, pitch=.05)
+    thigh = standing.but(left_arm=off(left, hx=.260, hy=.800, hz=.190, px=.36, py=-.72, pz=-.50), right_arm=off(right, hx=-.245, hy=.770, hz=.190, px=-.50, py=-.72, pz=-.42)).add(pitch=.36, hip_pitch=.12, height=-.020, nod=.34, z=-.03)
+    laughs = standing.but(left_arm=off(left, hx=.340, hy=.920, hz=.230, px=.24, py=-.94, pz=-.20), right_arm=off(right, hx=-.340, hy=.920, hz=.250, px=-.24, py=-.94, pz=-.20)).add(pitch=-.10, nod=-.22, look=.20)
+    body = poses(phase, (0, standing), (.12, sleeve), (.30, sleeve.add(right_arm_hy=-.10, left_arm_hy=-.02)), (.42, thigh), (.60, thigh.add(right_arm_hy=-.05, left_arm_hy=.03)), (.72, laughs), (.88, laughs), (1, standing))
+    at_sleeve, at_thigh, shakes = pulse(phase, .10, .14, .28, .33), pulse(phase, .40, .45, .57, .62), pulse(phase, .68, .73, .80, .87)
+    return body.add(right_arm_hy=.060 * beat * at_sleeve + .055 * beat * at_thigh, left_arm_hy=-.055 * beat * at_thigh, look=.20 * shakes * ripple(phase, (14, 1, 0)), shrug=.012 * shakes * ripple(phase, (17, 1, 0)))
+
+
 def get_up(phase, standing):
     """Skis across the hill, up on the hip, both poles into the snow, and up with a push. Ends as Queue begins."""
     crouch = Style(height=.445, x=.115, z=-.235, hip_pitch=.45, hip_roll=-.20, pitch=.78, yaw=-.04, roll=-.10, nod=.42, look=-.05,

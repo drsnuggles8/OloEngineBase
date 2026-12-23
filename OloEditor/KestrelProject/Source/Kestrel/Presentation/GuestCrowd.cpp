@@ -36,6 +36,7 @@
 #include <map>
 #include <numbers>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 
@@ -105,14 +106,19 @@ namespace Kestrel::GuestCrowd
         // An injured skier falls between these shares of its run.
         constexpr f32 kCrashFrom = 0.3f;
         constexpr f32 kCrashSpan = 0.4f;
-        // How long the falls take, and from which speed one goes over the front.
-        constexpr f32 kFallSeconds = 0.9f;
-        constexpr f32 kLongFallSeconds = 1.7f;
+        // A way to fall: its clip, how long that takes, and how long who falls slides on.
+        struct Tumble
+        {
+            Clip Pose = Clip::Fall;
+            f32 Seconds = 0.9f;
+            f32 Slide = 1.2f;
+        };
+        // A beginner's, out of the snowplough; at speed, from kHeadlongSpeed; and everybody else's.
+        constexpr Tumble kBeginnerFall{ Clip::FallBack, 1.7f, 0.9f };
+        constexpr std::array kFastFalls{ Tumble{ Clip::FallForward, 1.7f, 1.6f }, Tumble{ Clip::FallTumble, 2.4f, 1.7f } };
+        constexpr std::array kFalls{ Tumble{ Clip::Fall, 0.9f, 1.2f }, Tumble{ Clip::FallSlide, 3.6f, 2.9f },
+                                     Tumble{ Clip::FallSpin, 2.6f, 1.8f }, Tumble{ Clip::FallLoseSki, 2.6f, 1.9f } };
         constexpr f32 kHeadlongSpeed = 7.0f;
-        // Who falls slides on, for this long: on the seat, on the side, over the front.
-        constexpr f32 kSlideOnSeat = 0.9f;
-        constexpr f32 kSlideOnSide = 1.2f;
-        constexpr f32 kSlideHeadlong = 1.6f;
         // A held phase stays short of 1: the sampler would wrap it to the start.
         constexpr f32 kLastPhase = 0.9995f;
         // A run begins and ends at the skier's own place by the node, joined to the
@@ -820,11 +826,13 @@ namespace Kestrel::GuestCrowd
             if (!fallen)
                 return true;
 
-            // Backwards on its seat, over the front, or on its side. A run too short for a
-            // turn has nothing that leads into a beginner's fall.
+            // One of the falls there are for its skill and speed. A run too short for a turn
+            // has nothing that leads into a beginner's fall.
             const bool turned = line.Cycles > 0.0f;
             const bool beginner = line.Manner.Ability == 0 && turned;
-            const bool headlong = !beginner && cruising >= kHeadlongSpeed;
+            const std::span<const Tumble> falls = cruising >= kHeadlongSpeed ? std::span<const Tumble>(kFastFalls) : std::span<const Tumble>(kFalls);
+            const auto which = static_cast<sizet>(Unit(guest.Id ^ guest.Since, 6) * static_cast<f32>(falls.size()));
+            const Tumble& fall = beginner ? kBeginnerFall : falls[std::min(which, falls.size() - 1)];
             const f32 crash = crashAt / std::max(path.Length, 1e-3f);
             // The second it began, from its place: the inverse of the above.
             const f32 began = crash < 0.5f * full * up            ? std::sqrt(2.0f * crash * up / full)
@@ -840,15 +848,12 @@ namespace Kestrel::GuestCrowd
             }
             else
             {
-                out.Pose = beginner ? Clip::FallBack : headlong ? Clip::FallForward
-                                                                : Clip::Fall;
-                out.Hold = std::clamp((after - caught) / (out.Pose == Clip::Fall ? kFallSeconds : kLongFallSeconds), 0.0f, kLastPhase);
+                out.Pose = fall.Pose;
+                out.Hold = std::clamp((after - caught) / fall.Seconds, 0.0f, kLastPhase);
             }
             // Straight on, the way it was going, until the snow has stopped it.
-            const f32 slide = beginner ? kSlideOnSeat : headlong ? kSlideHeadlong
-                                                                 : kSlideOnSide;
-            const f32 slid = std::clamp((after - caught) / slide, 0.0f, 1.0f);
-            const f32 gone = cruising * (std::min(after, caught) + 0.5f * slide * (1.0f - (1.0f - slid) * (1.0f - slid)));
+            const f32 slid = std::clamp((after - caught) / fall.Slide, 0.0f, 1.0f);
+            const f32 gone = cruising * (std::min(after, caught) + 0.5f * fall.Slide * (1.0f - (1.0f - slid) * (1.0f - slid)));
             // Its heading is seen from above, and the run's own metres lie on the slope.
             const f32 seen = out.Yaw - YawOf(RunLine::Flat(sample));
             const f32 bearing = std::atan2(std::sin(seen) * glm::length(glm::vec2(sample.Tangent.x, sample.Tangent.z)), std::cos(seen));

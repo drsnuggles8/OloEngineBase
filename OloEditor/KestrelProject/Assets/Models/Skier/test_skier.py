@@ -108,6 +108,11 @@ def pole_point(joints, side):
 ON_FOOT = ("WalkShoes", "Stand", "Talk", "SitDown", "Sit", "SitTalk", "Eat", "PullRoller", "Shovel", "Attendant", "StopSignal")
 
 
+# Clips in which somebody is down in the snow.
+DOWN = {"Fall", "FallBack", "FallForward", "JumpBad", "GetUp", "FallSlide", "FallSpin", "FallTumble", "FallLoseSki", "FallOffLift",
+        "RunsInto", "IsRunInto", "RestOnBack", "GetUpFront", "StepBackIn"}
+
+
 class SkierAuthoringTest(unittest.TestCase):
     def test_signed_turn_detects_reversed_steering(self):
         # A good skier's hips are inside the turn.
@@ -197,12 +202,19 @@ class SkierAuthoringTest(unittest.TestCase):
     def test_clips_end_in_the_pose_the_next_one_begins_with(self):
         # The crowd renderer blends nothing where the game changes clips.
         straight = pose("Straight", 0)
-        for name in ("Fall", "JumpBad", "FallForward"):
+        for name in ("Fall", "JumpBad", "FallForward", "RunsInto"):
             self.assertLess(step(pose(name, 1), pose("GetUp", 0)), 1e-6, name)
-        self.assertLess(step(pose("FallBack", 1), pose("GetUp", SITS_AT)), 1e-6)
+        for name in ("FallBack", "FallSpin", "FallOffLift", "RestOnBack"):
+            self.assertLess(step(pose(name, 1), pose("GetUp", SITS_AT)), 1e-6, name)
+        for name, after in (("FallSlide", "RestOnBack"), ("FallTumble", "RestOnBack"), ("FallLoseSki", "StepBackIn"), ("IsRunInto", "GetUpFront")):
+            self.assertLess(step(pose(name, 1), pose(after, 0)), 1e-6, name)
+        for name in ("StepBackIn", "GetUpFront", "ShakeOff"):
+            self.assertLess(step(pose(name, 1), pose("Queue", 0)), 1e-6, name)
+        for name in ("FallOffLift", "ShakeOff"):
+            self.assertLess(step(pose(name, 0), pose("Queue", 0)), 1e-6, name)
         self.assertLess(step(pose("FallBack", 0), pose("Snowplough", 0)), 1e-6)
         self.assertLess(step(pose("GetUp", 1), pose("Queue", 0)), 1e-6)
-        for name in ("Jump", "Hop", "JumpBad", "FallForward", "Fall", "Stop"):
+        for name in ("Jump", "Hop", "JumpBad", "FallForward", "Fall", "Stop", "FallSlide", "FallSpin", "FallTumble", "FallLoseSki", "RunsInto", "IsRunInto"):
             self.assertLess(step(pose(name, 0), straight), 1e-6, name)
         for name in ("Jump", "Hop", "SetOff"):
             self.assertLess(step(pose(name, 1), straight), 1e-6, name)
@@ -278,7 +290,7 @@ class SkierAuthoringTest(unittest.TestCase):
                            for joint, weight in weights) for position, weights in points)
 
         for clip in CLIPS:
-            down = clip.name in ("Fall", "FallBack", "FallForward", "JumpBad", "GetUp")
+            down = clip.name in DOWN
             for eighth in range(8 + (not clip.cycle)):
                 joints = pose(clip.name, eighth / 8)
                 with self.subTest(clip=clip.name, eighth=eighth):
@@ -286,7 +298,7 @@ class SkierAuthoringTest(unittest.TestCase):
                     self.assertGreater(lowest(joints, figure), -.05 if down else -.12 if clip.name == "TurnsPowder" else -.008)
                     if clip.name not in ON_FOOT:
                         # Poles stuck in the snow stand on their baskets.
-                        self.assertGreater(lowest(joints, gear), {"TurnsPowder": -.15, "PutOnSkis": -.115}.get(clip.name, -.012))
+                        self.assertGreater(lowest(joints, gear), {"TurnsPowder": -.15, "PutOnSkis": -.115, "FallTumble": -.15}.get(clip.name, -.012))
 
     def test_the_pole_never_turns_in_the_fist(self):
         for clip in CLIPS:
@@ -332,7 +344,7 @@ class SkierAuthoringTest(unittest.TestCase):
         for clip in CLIPS:
             if clip.name in ON_FOOT:
                 continue
-            down = clip.name in ("Fall", "FallBack", "FallForward", "JumpBad", "GetUp")
+            down = clip.name in DOWN
             turns = clip.name.startswith(("Turns", "Join", "Straight", "Snowplough", "Parallel"))
             clear = .10 if turns else -.015 if down else 0
             for k in range(int(clip.seconds * 12) + 1):
