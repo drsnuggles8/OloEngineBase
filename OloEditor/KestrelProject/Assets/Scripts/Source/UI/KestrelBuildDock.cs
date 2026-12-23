@@ -47,19 +47,19 @@ namespace Kestrel.UI
         private readonly Entity[] m_RowBadge = new Entity[MenuRows];
         private readonly UITextComponent[] m_RowBadgeLabel = new UITextComponent[MenuRows];
         private readonly UITextComponent[] m_RowExtra = new UITextComponent[MenuRows];
-        private static readonly string[] s_ToolKeys = { "Build", "Slope", "Runs", "Depth", "Quality" };
+        private static readonly string[] s_ToolKeys = { "Build", "Slope", "Runs", "Depth", "Quality", "Guests" };
         private ButtonClick m_MenuCloseClick;
         private UITextComponent m_MenuEyebrow, m_MenuHeading, m_Section, m_SectionNote;
 
         private ButtonClick m_BuildClick, m_SlopeClick, m_RunsClick, m_NotesMoreClick;
-        private ButtonClick m_DepthClick, m_QualityClick;
+        private ButtonClick m_DepthClick, m_QualityClick, m_GuestsClick;
         private Entity m_NotesMore;
         private UITextComponent m_NotesMoreLabel;
         private List<string> m_NoteLines = new List<string>();
         private int m_NotePage;
         private UIButtonComponent m_BuildButton, m_SlopeButton, m_RunsButton;
-        private UIButtonComponent m_DepthButton, m_QualityButton;
-        private UITextComponent m_BuildLabel, m_SlopeLabel, m_RunsLabel, m_DepthLabel, m_QualityLabel;
+        private UIButtonComponent m_DepthButton, m_QualityButton, m_GuestsButton;
+        private UITextComponent m_BuildLabel, m_SlopeLabel, m_RunsLabel, m_DepthLabel, m_QualityLabel, m_GuestsLabel;
         private int m_StyledVersion = -1;
         private (bool MenuOpen, MapOverlay Overlay, int StyleVersion) m_PresentedDock = (false, MapOverlay.None, -1);
         private Entity m_Menu, m_Legend;
@@ -106,23 +106,26 @@ namespace Kestrel.UI
             m_MapTools = FindEntityByName("Map Tools");
             KestrelStyle.Panel(m_MapTools?.GetComponent<UIPanelComponent>(), KestrelStyle.Surface);
             KestrelStyle.ActionLabel(Text("Map Tools Title"));
-            foreach (var key in new[] { "Build", "Slope", "Runs", "Depth", "Quality" })
+            foreach (var key in s_ToolKeys)
                 KestrelStyle.ActionLabel(Text($"Dock {key} Label"));
             m_BuildButton = Button("Dock Build", out m_BuildClick);
             m_SlopeButton = Button("Dock Slope", out m_SlopeClick);
             m_RunsButton = Button("Dock Runs", out m_RunsClick);
             m_DepthButton = Button("Dock Depth", out m_DepthClick);
             m_QualityButton = Button("Dock Quality", out m_QualityClick);
+            m_GuestsButton = Button("Dock Guests", out m_GuestsClick);
             m_BuildLabel = Text("Dock Build Label");
             m_SlopeLabel = Text("Dock Slope Label");
             m_RunsLabel = Text("Dock Runs Label");
             m_DepthLabel = Text("Dock Depth Label");
             m_QualityLabel = Text("Dock Quality Label");
+            m_GuestsLabel = Text("Dock Guests Label");
             SetText(m_BuildLabel, "Build");
             SetText(m_SlopeLabel, "Slope");
             SetText(m_RunsLabel, "Runs");
             SetText(m_DepthLabel, "Depth");
             SetText(m_QualityLabel, "Quality");
+            SetText(m_GuestsLabel, "Guests");
 
             m_Menu = FindEntityByName("Build Menu");
             KestrelStyle.DockSizes(this, m_MapTools, m_Menu);
@@ -205,6 +208,8 @@ namespace Kestrel.UI
                 m_Overlays.Toggle(MapOverlay.SnowDepth);
             if (m_QualityClick.Poll())
                 m_Overlays.Toggle(MapOverlay.SnowQuality);
+            if (m_GuestsClick.Poll())
+                m_Overlays.Toggle(MapOverlay.Guests);
             for (int i = 0; i < m_TabClicks.Length; ++i)
             {
                 if (m_TabClicks[i].Poll())
@@ -234,7 +239,7 @@ namespace Kestrel.UI
             m_Overlays.Update(dt);
             if (m_NotesMoreClick.Poll())
             {
-                m_NotePage = (m_NotePage + 1) % Math.Max(1, PagesFor(m_NoteLines.Count));
+                m_NotePage = (m_NotePage + 1) % Math.Max(1, PagesFor(m_NoteLines.Count, m_NoteRoom));
                 PresentNotes();
             }
 
@@ -265,7 +270,9 @@ namespace Kestrel.UI
             if (m_Overlays.Version != m_PresentedLegend)
             {
                 m_PresentedLegend = m_Overlays.Version;
-                PresentLegend();
+                // The same overlay with newer numbers: keep the notes page the player is on.
+                PresentLegend(keepPage: m_Overlays.Active != MapOverlay.None && m_Overlays.Active == m_LegendOverlay);
+                m_LegendOverlay = m_Overlays.Active;
             }
         }
 
@@ -278,6 +285,21 @@ namespace Kestrel.UI
                    (m_MenuOpen && CanvasRect.Contains(m_Menu, cursor, viewport, s_Reference)) ||
                    (IsLegendShown && CanvasRect.Contains(m_Legend, cursor, viewport, s_Reference));
         }
+
+        /// <summary>Where the panel above the legend ends, in canvas units, or 0 without one. The
+        /// legend's notes take the room that is left; the More button turns their pages.</summary>
+        internal void LeaveRoomBelow(float panelBottom)
+        {
+            if (Math.Abs(panelBottom - m_PanelBottom) < 0.5f)
+                return;
+            m_PanelBottom = panelBottom;
+            if (IsLegendShown)
+                PresentLegend(keepPage: true);
+        }
+
+        private float m_PanelBottom;
+        private int m_NoteRoom = NoteLines;
+        private MapOverlay m_LegendOverlay = MapOverlay.None;
 
         /// <summary>Open or close the build menu (the Build button).</summary>
         public void SetMenuOpen(bool open)
@@ -332,6 +354,7 @@ namespace Kestrel.UI
             StyleTool("Runs", m_RunsButton, m_RunsLabel, m_Overlays.Active == MapOverlay.RunDifficulty);
             StyleTool("Depth", m_DepthButton, m_DepthLabel, m_Overlays.Active == MapOverlay.SnowDepth);
             StyleTool("Quality", m_QualityButton, m_QualityLabel, m_Overlays.Active == MapOverlay.SnowQuality);
+            StyleTool("Guests", m_GuestsButton, m_GuestsLabel, m_Overlays.Active == MapOverlay.Guests);
         }
 
         // A rail tool: an icon over its name; the active one is filled and outlined in the accent.
@@ -604,16 +627,39 @@ namespace Kestrel.UI
                 lines.AddRange(OverlayDescription.Wrap(note, NoteColumns));
             // A new description starts at its first page; every run's reasons stay reachable.
             m_NoteLines = lines;
-            m_NotePage = keepPage ? Math.Min(m_NotePage, PagesFor(lines.Count) - 1) : 0;
+            int rows = Math.Min(LegendRows, description.Legend.Length);
+            m_NoteRoom = NoteRoom(rows, m_PanelBottom, CanvasHeight);
+            m_NotePage = keepPage ? Math.Min(m_NotePage, PagesFor(lines.Count, m_NoteRoom) - 1) : 0;
             PresentNotes();
-            FitLegend(Math.Min(LegendRows, description.Legend.Length), Math.Min(NoteLines, lines.Count));
+            FitLegend(rows, Math.Min(m_NoteRoom, lines.Count));
+        }
+
+        private static float NoteLineHeight => KestrelChrome.SmallType * 1.25f;
+
+        private static float CanvasHeight
+        {
+            get
+            {
+                Vector2 viewport = Input.GetWindowSize();
+                return viewport.Y > 0 ? viewport.Y / CanvasRect.Scale(viewport, s_Reference) : s_Reference.Y;
+            }
+        }
+
+        /// <summary>The note lines that fit between a panel ending at <paramref name="panelBottom"/>
+        /// and the bottom of the canvas under <paramref name="rows"/> legend rows: 1 to NoteLines.</summary>
+        internal static int NoteRoom(int rows, float panelBottom, float canvasHeight)
+        {
+            if (panelBottom <= 0)
+                return NoteLines;
+            float room = canvasHeight - 11 - (panelBottom + KestrelStyle.PanelGap) - (30 + rows * 18 + 6) - 10;
+            return Math.Max(1, Math.Min(NoteLines, (int)(room / NoteLineHeight)));
         }
 
         // The legend card ends under its notes, so a short legend is a short card.
         private void FitLegend(int rows, int noteLines)
         {
             float notesTop = 30 + rows * 18 + 6;
-            float notesHeight = Math.Max(1, noteLines) * KestrelChrome.SmallType * 1.25f;
+            float notesHeight = Math.Max(1, noteLines) * NoteLineHeight;
             m_Visibility.Place(m_LegendNotes?.Entity, new Vector2(10, notesTop), new Vector2(280, notesHeight));
             var rect = m_Legend?.GetComponent<UIRectTransformComponent>();
             if (rect == null)
@@ -624,20 +670,20 @@ namespace Kestrel.UI
             LegendInset = new Vector2(rect.SizeDelta.X - rect.AnchoredPosition.X, rect.SizeDelta.Y - rect.AnchoredPosition.Y);
         }
 
-        /// <summary>Pages of NoteLines lines; at least one.</summary>
-        internal static int PagesFor(int lines) => Math.Max(1, (lines + NoteLines - 1) / NoteLines);
+        /// <summary>Pages of <paramref name="room"/> lines; at least one.</summary>
+        internal static int PagesFor(int lines, int room = NoteLines) => Math.Max(1, (lines + room - 1) / room);
 
         /// <summary>The lines on one page of the notes.</summary>
-        internal static List<string> NotesPage(List<string> lines, int page)
+        internal static List<string> NotesPage(List<string> lines, int page, int room = NoteLines)
         {
-            int start = Math.Min(page * NoteLines, lines.Count);
-            return lines.GetRange(start, Math.Min(NoteLines, lines.Count - start));
+            int start = Math.Min(page * room, lines.Count);
+            return lines.GetRange(start, Math.Min(room, lines.Count - start));
         }
 
         private void PresentNotes()
         {
-            int pages = PagesFor(m_NoteLines.Count);
-            SetText(m_LegendNotes, string.Join("\n", NotesPage(m_NoteLines, m_NotePage)));
+            int pages = PagesFor(m_NoteLines.Count, m_NoteRoom);
+            SetText(m_LegendNotes, string.Join("\n", NotesPage(m_NoteLines, m_NotePage, m_NoteRoom)));
             m_Visibility.SetShown(m_NotesMore, pages > 1);
             SetText(m_NotesMoreLabel, $"More {m_NotePage + 1}/{pages}");
         }

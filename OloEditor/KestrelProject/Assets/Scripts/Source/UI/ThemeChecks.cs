@@ -130,12 +130,20 @@ namespace Kestrel.UI
                 throw new InvalidOperationException($"Visual stage {stage}: hudBound={hud != null}, dockBound={dock != null}");
             string expected = stage switch
             {
-                0 => "menu=True lift=True research=False theme=False advance=False overlay=None",
-                1 => "menu=False lift=False research=True theme=False advance=False overlay=Slope",
-                2 => "menu=False lift=False research=False theme=True advance=False overlay=None",
-                3 => "menu=False lift=False research=False theme=False advance=True overlay=None",
-                4 => "menu=False lift=True research=False theme=False advance=False overlay=None",
-                _ => throw new ArgumentOutOfRangeException(nameof(stage), stage, "the HUD has visual stages 0-4; the pause menu is the app shell's (#1759)")
+                0 => "menu=True lift=True research=False finance=False theme=False advance=False overlay=None",
+                1 => "menu=False lift=False research=True finance=False theme=False advance=False overlay=Slope",
+                2 => "menu=False lift=False research=False finance=False theme=True advance=False overlay=None",
+                3 => "menu=False lift=False research=False finance=False theme=False advance=True overlay=None",
+                4 => "menu=False lift=True research=False finance=False theme=False advance=False overlay=None",
+                5 => "menu=False lift=False research=False finance=Results theme=False advance=False overlay=None",
+                6 => "menu=False lift=False research=False finance=Prices theme=False advance=False overlay=None",
+                7 => "menu=False lift=False research=False finance=Loans theme=False advance=False overlay=None",
+                8 => "menu=False lift=True research=False finance=False theme=False advance=False overlay=None",
+                9 => "menu=False lift=True research=False finance=False theme=False advance=False overlay=Guests",
+                10 => "menu=False lift=True research=False finance=False theme=False advance=False overlay=Guests",
+                11 => "menu=False lift=True research=False finance=False theme=False advance=False overlay=None",
+                12 => "menu=False lift=True research=False finance=False theme=False advance=False overlay=None",
+                _ => throw new ArgumentOutOfRangeException(nameof(stage), stage, "the HUD has visual stages 0-12; the pause menu is the app shell's (#1759)")
             };
             if (stage == 4 && !hud.ShowsGroomingOrder())
                 throw new InvalidOperationException("The selected piste has no grooming control or shift report");

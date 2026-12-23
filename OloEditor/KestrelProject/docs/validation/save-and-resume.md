@@ -14,8 +14,8 @@ Each system saves its component in its own block, and each block also refuses a 
 | RNG domains and reseed lineage | `KestrelSimulationComponent` | 2 | [deterministic core](deterministic-core.md#saving-loading-and-reseeding) |
 | Probes (CP0 workload) | `KestrelProbeComponent` | 2 | [deterministic core](deterministic-core.md) |
 | Ledger | `KestrelLedgerComponent` | 4 | [ledger](../gameplay/ledger.md) |
-| Construction records | `KestrelConstructionComponent` | 7 | [construction transactions](../gameplay/construction-transactions.md#state-saves-and-the-digest) |
-| Economy, demand, loans and distress | `KestrelEconomyComponent` | 1 | [economy](../gameplay/economy.md#native-module-contract-1751) |
+| Construction records | `KestrelConstructionComponent` | 8 | [construction transactions](../gameplay/construction-transactions.md#state-saves-and-the-digest) |
+| Economy, demand, loans and distress | `KestrelEconomyComponent` | 2 | [economy](../gameplay/economy.md#native-module-contract-1751) |
 | Research and unlocks | `KestrelResearchComponent` | 1 | [research](../gameplay/research.md) |
 | Piste network | `KestrelPisteNetworkComponent` | 2 | [piste network](../gameplay/piste-network.md) |
 | Lifts | `KestrelLiftsComponent` | 2 | [lifts](../gameplay/lifts.md) |
@@ -28,7 +28,7 @@ The world's content IDs and fingerprint travel in the engine's `GameContent` blo
 
 ## The KESTREL save version
 
-`Kestrel::kSaveVersion` (`KestrelModule.h`, now 12) is the version of all those blocks together. A PR changing, adding or removing blocks normally bumps it once. The owner requested a second bump in [the #1737 history review](https://github.com/drsnuggles8/OloEngineBase/pull/2029#discussion_r4903585161) so the earlier snowpack prototype is refused. The table in `KestrelSaveResume.EveryBlockVersionChangeBumpsTheKestrelSaveVersion` pins every block's version and fails until the bump is made.
+`Kestrel::kSaveVersion` (`KestrelModule.h`, now 13) is the version of all those blocks together. A PR changing, adding or removing blocks normally bumps it once. The owner requested a second bump in [the #1737 history review](https://github.com/drsnuggles8/OloEngineBase/pull/2029#discussion_r4903585161) so the earlier snowpack prototype is refused. The table in `KestrelSaveResume.EveryBlockVersionChangeBumpsTheKestrelSaveVersion` pins every block's version and fails until the bump is made.
 
 | KESTREL save version | Change |
 |---|---|
@@ -44,10 +44,27 @@ The world's content IDs and fingerprint travel in the engine's `GameContent` blo
 | 10 | Lift block 2 stores the operator limit, fractional wages and unposted payroll (#1750) |
 | 11 | Construction block 8 excludes the test state for pistes (#2068) |
 | 12 | Snowpack block 3 adds snow service orders, water and shift reports (#1738) |
+| 13 | Economy block 2 adds the map's market size, the day pass price today's visitors were asked and the business day log (#1866) |
 
 The save records the module's name and save version twice:
 - **in the file header,** with a hash of the content the world is pinned to: so the load list marks an incompatible save, with the reason, without reading its payload, and a save about to overwrite such a file keeps a copy;
 - **at the head of the payload:** with the state digest of the world as saved ([deterministic core](deterministic-core.md#the-state-digest)).
+
+## Which file a save goes to
+
+Implemented by [#2163](https://github.com/drsnuggles8/OloEngineBase/issues/2163) (`ResortSaves.h`), without a change to the save format.
+
+- **Every new game gets a resort ID** (`sandbox-4`, `lab-5`), numbered after every resort in the `Saves` folder, when it saves for the first time. A marker file in `Saves/Reserved` reserves it then, so two games running from one folder never start the same resort. A save that fails gives the number back. When no marker can be made, nothing is saved and the player is told: another game could have the same number. The ID is in the file names, and **Continue** and **Load** keep it.
+- **F5 makes a quick save.** It rotates over the three files of its own resort, `quicksave_<id>_0` to `_2`: an empty one first, then the oldest, never the newest. Another resort's saves are never replaced.
+- **Save in the pause menu makes a named save**, `save_<id>_<n>`. Their number is not limited. The name is text in the save's metadata and never a file name. A name the resort already uses replaces that save only after the player says yes, and only while the file is still the save the question showed; nothing else overwrites or deletes a named save.
+- **A save from before the IDs** (`quicksave_0`) is listed under *Earlier saves* and loads as before. The game continued from it gets a new ID, so the old file is not replaced.
+- **The Load page** groups the saves by resort, the resort saved last first. Each row shows the kind or the name, the local date and time, and for a quick save the simulated date and the number of lifts. The time shown is when the save was made: after the computer's clock was set back, the stamp in a quick save, which keeps them in order, is later than that, and the file's own time is shown. **Delete** asks first, and deletes nothing when the file is no longer the save that was shown. A save is recognised by its file time and the checksum in its header together.
+- **Every save shows its result on screen**: *Saved ...*, or *Not saved* with the reason. Quitting or closing the window waits for a save being written, also one asked for the moment before and also while minimized. A save that still needs an answer, such as a name already used, keeps the game open until the question was on screen for 30 frames. If a save failed, the game stays open with the reason on screen, and closes when asked again after the reason was on screen for two seconds. Time under the open feedback form does not count.
+
+Known limits:
+- Two games that both continue the same resort share its three quick saves: each F5 replaces the oldest, whichever game made it.
+- With two games running from one folder, the other game can replace a save in the moment between the check that a deleted, loaded or replaced save is still the listed one and the deletion, load or replacement.
+- Two saves written within the resolution of the file system's times (2 seconds on FAT and exFAT) under different resorts can be listed in either order. Within one resort the quick saves' own times always increase.
 
 ## Loading
 
@@ -62,4 +79,5 @@ The save records the module's name and save version twice:
 - `KestrelSaveResume.AMidRunSaveFileReloadsAndRunsOnToTheUnsavedRunsDigests`: the run is saved mid-way to a file, loaded into a fresh world and run on. It reaches the unsaved run's digest at every checkpoint of a trace recorded from the instant of the save ([command traces](deterministic-core.md#command-traces-and-the-foundation-invariance-suite)).
 - `KestrelSaveResume.ASaveOfAnotherSaveVersionIsRefusedBackedUpAndLeavesTheWorldAlone`: covers the refusal, the unchanged digest, the byte-identical single backup and the message.
 - `KestrelSaveResume.EveryBlockVersionChangeBumpsTheKestrelSaveVersion`: the pinned block table.
+- `QuickSaveSlot.*` (engine), `KestrelResortSaves.*` and `KestrelNamedSave.*`: the slot rule across a restart, resort IDs, and the pause menu's named saves with the replace question, odd names and a folder that cannot be written.
 - Each system's own save test, and every replay test that starts from a save: they now pass the version and digest checks on load.

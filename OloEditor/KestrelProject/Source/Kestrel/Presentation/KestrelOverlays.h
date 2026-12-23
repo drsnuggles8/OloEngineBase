@@ -30,6 +30,8 @@ namespace Kestrel::Overlays
         RunDifficulty = 2,
         SnowDepth = 3,
         SnowQuality = 4,
+        // How full each run is, which way guests move, and each lift's queue (GuestFlow.h, #1861).
+        Guests = 5,
         Count
     };
 
@@ -52,7 +54,8 @@ namespace Kestrel::Overlays
 
     // Changes whenever what `kind` shows may have changed: the piste network or
     // the content for run difficulty, the content for slope, the hourly
-    // snowpack or new traffic for snow depth and surface quality.
+    // snowpack or new traffic for snow depth and surface quality, a class or level
+    // of a run or queue for guests.
     [[nodiscard]] u64 Revision(const OloEngine::Scene& scene, Kind kind);
 
     // How a run's advertised grade compares with the grade it is assessed at. Only a

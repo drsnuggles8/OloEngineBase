@@ -24,8 +24,8 @@ namespace Kestrel::Lifts
         bool Valid = false;
     };
 
-    // How well a rider boards (G-07). Mirrored by RiderSkill in
-    // Assets/Scripts/Source/UI/ResortStateView.cs.
+    // How well a rider boards (G-07). The Kestrel.Lifts view publishes a queue's
+    // beginners and intermediates; the rest are experts.
     enum class Skill : u8
     {
         Beginner,
@@ -158,6 +158,10 @@ namespace Kestrel::Lifts
         mutable u32 OperatorSlot = 0; // one-based in the resort pool, zero if uncovered
         mutable std::optional<Machine> CachedMachine;
         mutable std::optional<u64> CachedContent;
+        // Seconds this lift has cost its rate since the world was made, for the First
+        // Business audit: a count the ledger never sees. A load starts it at zero, and
+        // the audit's runs load nothing.
+        u64 CostedSeconds = 0;
 
         [[nodiscard]] u32 QueueLength() const
         {
@@ -217,6 +221,10 @@ namespace Kestrel
         bool WageErrorReported = false;
         OLO_SERIALIZE(Skip)
         mutable Lifts::OperatorRoster Roster;
+        // Seconds paid operators have worked, all lifts together: the audit's count,
+        // neither saved nor digested (Lift::CostedSeconds).
+        OLO_SERIALIZE(Skip)
+        u64 OperatorSeconds = 0;
 
         // G-07's skill disruption: beginners and intermediates miss seats. The
         // player may switch it off; on is the designed default.

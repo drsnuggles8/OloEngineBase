@@ -198,6 +198,23 @@ namespace Kestrel
         /// <summary>Whether a tool was active when this tick's input arrived.</summary>
         public bool ToolActiveBeforeInput { get; private set; }
 
+        internal const float OpeningDistance = 500;
+        private Vector3 m_Focus;
+
+        /// <summary>Looks at the opening view's place from <paramref name="distance"/> metres.</summary>
+        internal void ViewFrom(float distance)
+        {
+            m_Camera = new StrategyCamera(new StrategyCameraSettings
+            {
+                MinFocus = new Vector2(-4990),
+                MaxFocus = new Vector2(4990),
+                MinDistance = 20,
+                MaxDistance = 17000,
+                GroundBottom = GroundBottom,
+                GroundTop = GroundTop
+            }, new Vector2(m_Focus.X, m_Focus.Z), m_Focus.Y, 0, 1.0f, distance);
+        }
+
         private void OnCreate()
         {
             m_Terrain = FindEntityByName("Prototype Massif");
@@ -207,15 +224,8 @@ namespace Kestrel
                                          out RaycastHit start) ? start.Position.Y : 150;
             if (m_Valley)
                 MarkAccess();
-            m_Camera = new StrategyCamera(new StrategyCameraSettings
-            {
-                MinFocus = new Vector2(-4990),
-                MaxFocus = new Vector2(4990),
-                MinDistance = 20,
-                MaxDistance = 17000,
-                GroundBottom = GroundBottom,
-                GroundTop = GroundTop
-            }, focus, height, 0, 1.0f, m_Valley ? 500 : 600);
+            m_Focus = new Vector3(focus.X, height, focus.Y);
+            ViewFrom(m_Valley ? OpeningDistance : 600);
             m_Readout = FindEntityByName("Build Readout")?.GetComponent<UIPanelComponent>();
             m_Status = FindEntityByName("Build Status")?.GetComponent<UITextComponent>();
             m_Controls = FindEntityByName("Build Controls")?.GetComponent<UITextComponent>();
@@ -585,7 +595,9 @@ namespace Kestrel
             string refusal = ConstructionCommands.PlacementRefusal(definition, absoluteHit, out float centerY, out _);
             centerY = refusal == null ? centerY - worldOrigin.Y : hit.Position.Y + definition.Size.Y * 0.5f;
             ShowGhost(new Vector3(hit.Position.X, centerY, hit.Position.Z), definition.Size, refusal == null);
-            return $"{definition.Name}   Cost {KestrelMoney.FormatMoney(definition.Cost)}   |   {ConstructionCommands.Advice(refusal) ?? "Valid"}";
+            string verdict = ConstructionCommands.Advice(refusal) ??
+                             (BuildingService.ServesFood(definition.Id) ? BuildingService.SiteHint(FoodStop.At(absoluteHit)) : "Valid");
+            return $"{definition.Name}   Cost {KestrelMoney.FormatMoney(definition.Cost)}   |   {verdict}";
         }
 
         // The lift tool's frame: the cursor's terrain point (absolute), Shift for fine-tuning, and a

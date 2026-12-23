@@ -129,7 +129,7 @@ void main()
     vec4 worldFar = u_InverseViewProjection * ndc;
     worldFar.xyz /= worldFar.w;
     vec3 cameraPos = u_CameraPosition + u_RenderOrigin;
-    vec3 rayDir = normalize((worldFar.xyz + u_RenderOrigin) - cameraPos);
+    vec3 rayDir = normalize(worldFar.xyz - cameraPos);
     vec2 slab = cloudLayerIntersect(cameraPos, rayDir);
     float tMid = (slab.y > slab.x) ? 0.5 * (slab.x + slab.y) : 20000.0;
     vec3 worldMid = cameraPos + rayDir * tMid;

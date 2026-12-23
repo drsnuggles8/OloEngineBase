@@ -90,8 +90,9 @@ namespace Kestrel::Lifts
     //   Kind u32 (0 surface, 1 aerial), State u32 (LiftState), Cause u32 (StopCause),
     //   RatedPerHour u32, ActualPerHour u32 (boarded in the whole-minute buckets of the
     //   last 60 minutes; exact on a 60 s grid, the oldest bucket whole at a sub-minute instant),
-    //   QueueLength u32, QueueBeginners u32, WaitSeconds u32 (0 unless a rider can join
-    //   now; then an estimate: the next carrier, then the seats the queue ahead needs; the joining
+    //   QueueLength u32, QueueBeginners u32, QueueIntermediates u32 (the rest are experts), WaitSeconds u32 (0 unless the lift
+    //   serves its queue; then an estimate for a rider joining behind it, or while closing for the
+    //   last rider in it: the next carrier, then the seats the queue ahead needs; the joining
     //   rider's own missed seats and the loading credit are not counted), OnLine u32, LengthMetres u32, RiseMetres u32, RideSeconds u32,
     //   BoardedToday u64, TurnedAwayToday u64, SeatsOfferedToday u64, SeatsMissedToday u64,
     //   AverageWaitSecondsToday u32, CostToday i64, CostPerHour i64 (minor units),
@@ -110,6 +111,13 @@ namespace Kestrel::Lifts
         TestRun, // yellow: running empty for its test (#1850)
         Stopped, // a gate is shut; Cause says which
     };
+
+    // Whether riders in the queue are being boarded: the lift runs, or it is closing and
+    // carries the ones already waiting.
+    [[nodiscard]] constexpr bool ServesQueue(LiftState state)
+    {
+        return state == LiftState::Running || state == LiftState::Closing;
+    }
 
     // The first shut gate, in the order they are checked. Mirrored by LiftCause
     // in Assets/Scripts/Source/UI/ResortStateView.cs.
@@ -228,10 +236,21 @@ namespace Kestrel::Lifts
     // A rider whose ID carries kGuestRiderBit is handed back (GuestHandoffs).
     [[nodiscard]] bool JoinAt(OloEngine::Scene& scene, u64 lift, u64 rider, Skill skill, u64 at, std::string* outReason = nullptr);
 
-    // The view's WaitSeconds for a running lift: the wait a rider joining now
-    // would have, estimated (KestrelLifts.cpp, ExpectedWaitSeconds). 0 for a lift
-    // whose type is not in the content.
+    // The wait a rider joining a running lift now would have, estimated (KestrelLifts.cpp,
+    // ExpectedWaitSeconds). 0 for a lift whose type is not in the content.
     [[nodiscard]] u32 WaitEstimateSeconds(const OloEngine::Scene& scene, const Lift& lift);
+    // The view's WaitSeconds for a lift in `state` (its StatusOf): that estimate while it runs,
+    // the last waiting rider's while it closes, and 0 otherwise.
+    [[nodiscard]] u32 QueueWaitSeconds(const OloEngine::Scene& scene, const Lift& lift, LiftState state);
+
+    // The percent, to the nearest, of the seats they are offered that the riders waiting now
+    // will miss at the machine's loading shares (G-07): 0 with the disruption off, and without a queue.
+    [[nodiscard]] u32 QueueMissedPercent(const OloEngine::Scene& scene, const Lift& lift);
+
+    // The view's RatedPerHour and ActualPerHour: the machine's catalogue figure (0 for a
+    // lift whose type is not in the content), and the riders boarded in the last hour.
+    [[nodiscard]] u32 RatedPerHour(const OloEngine::Scene& scene, const Lift& lift);
+    [[nodiscard]] u32 ActualPerHour(const Lift& lift, u64 now);
 
     // Today's average wait of the riders boarded so far (the view's
     // AverageWaitSecondsToday): what the resort posts at its lifts.
