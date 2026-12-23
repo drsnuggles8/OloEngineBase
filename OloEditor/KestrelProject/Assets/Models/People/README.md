@@ -21,8 +21,10 @@ colour in its name.
 The crowd renderer draws each material once per body and per level, makes its middle level from LOD 0, and turns each
 material into up to eight boxes far away. So:
 
-- **Three materials**, against ten on the stand-ins: `Outfit`, `Head`, `Gear`. `SkierGear*.png` (boots, mittens, socks,
-  goggles, skis, poles) is one sheet for every body.
+- **Three materials**, against ten on the stand-ins: `Outfit`, `Head`, `Gear`. The gear sheet holds boots, socks, gloves,
+  goggles, skis and poles, and several bodies share one: `SkierGear*.png` (brown boots, leather mittens; Loden, Garnet),
+  `SkierGearWool*.png` (black boots, knitted mittens; Fjord, Harrow) and `SkierGearSixties*.png` (piped boots, leather gloves with
+  fingers; Comet, Alpine). A further kit costs 1 MiB, however many people wear it.
 - **Folds, weave and faces are in the maps.** Sleeves and trouser legs share their place on the sheet left and right,
   which gives the outfit about 350 texels a metre on one 512-pixel sheet. A body loads 3 MiB of maps, 1 MiB of them shared.
 - LOD 1 and 2 are authored for whoever draws a single figure. The crowd does not read them yet.
@@ -42,11 +44,16 @@ material into up to eight boxes far away. So:
 4. `kestrel_people_paint.py`: cloth, knitting, leather and skin, texel by texel, in metres.
 5. `kestrel_people_outfits.py`: one recipe per outfit, with its colours.
 
-`test_people.py` checks the exported files. Beyond what it checks, three things go wrong easily, so look at them after a change:
+`test_people.py` checks the exported files. Beyond what it checks, five things go wrong easily, so look at them after a change:
 
 - **Cloth between limbs.** Where the body faces itself, `kestrel_people_cloth._between` keeps the garment's two sides
   apart. Without it trousers and sleeves grow webs at crotch and armpit.
 - **Texture borders.** `Part.seams` lets folds run out toward a cut edge. Without it the light jumps along the armhole.
+- **Heads.** The head moves as one piece onto the rig. Its joint sits at the ears, so chin and jaw lie between neck and head joint;
+  squeezed with the neck, every face turns into a child's. Compare with real sizes: a head is 22 to 23 cm high, the eyes sit at half
+  of that, the body is about 7.5 heads tall.
+- **Women on a man's joints.** The rig's shoulder joints fit a man. A woman's arms therefore lie 3 cm inside them in the bind pose
+  (`Person.build`). The joints stay; an arm raised straight up would show it.
 - **Lips.** A light mesh cannot keep two open edges shut, so `closed_lips` sews them together. It stops with an error when
   it does not find exactly one edge.
 
