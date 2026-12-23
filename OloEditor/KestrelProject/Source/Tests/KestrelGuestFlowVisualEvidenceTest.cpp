@@ -148,6 +148,11 @@ namespace Kestrel::Tests
         crowd.WindowTo = crowd.WindowFrom + 3'600;
         ASSERT_GT(Guests::AdmitDemandVisitors(*scene, Simulation::Rng(*scene, RngDomain::Guests), crowd).Admitted, 200u);
         ASSERT_NO_FATAL_FAILURE(runUntil(10 * 3'600 + 30 * 60));
+        // The clock jumped, and the shown sun follows at its own pace. A picture before it arrives is too
+        // dark, and the light then changed between a view and its control.
+        for (u32 i = 0; i < 1'000 && clock.Rate.SolarHandoff; ++i)
+            frame();
+        ASSERT_FALSE(clock.Rate.SolarHandoff);
         const auto flow = GuestFlow::ReadLift(*scene, built->Segment);
         ASSERT_TRUE(flow);
         ASSERT_GT(flow->Waiting, 50u) << "the view must show a queue to explain";
