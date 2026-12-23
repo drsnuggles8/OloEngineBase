@@ -398,16 +398,17 @@ void main()
     OloSurfaceLighting ambientSplit = evaluateAmbientLadderSplitEx(
         vec4(0.0), v_WorldPos, N, V, albedo, metallic, roughness, u_IrradianceMap, u_BRDFLutMap,
         terrainPrefiltered, terrainEnableIBL, u_TerrainAmbientLadder.y > 0.5, u_TerrainAmbientLadder.z);
-    vec3 ambient = oloSurfaceLightingSum(ambientSplit);
     // AO is visibility for the AMBIENT term only (issue #1336) — see
     // Terrain_PBR.glsl, which composes the same way.
     // The material AO times the SCREEN-SPACE AO (issue #1452), on the ambient
     // term alone — the same product DeferredLighting multiplies its ambient
     // split by.
-    float ambientVisibility = ao * oloForwardScreenSpaceAO(gl_FragCoord.xy);
-    vec3 color = ambient * ambientVisibility + Lo;
-    oloRecordLightingTapTerms(LoDiffuse, Lo - LoDiffuse, ambientSplit.Diffuse * ambientVisibility,
-                              ambientSplit.Specular * ambientVisibility, vec3(0.0));
+    float ambientVisibility = oloAmbientVisibility(ao, oloForwardScreenSpaceAO(gl_FragCoord.xy));
+    OloSurfaceLighting seenAmbient =
+        OloSurfaceLighting(ambientSplit.Diffuse * oloBouncedVisibility(ambientVisibility, albedo * (1.0 - metallic)),
+                           ambientSplit.Specular * ambientVisibility);
+    vec3 color = oloSurfaceLightingSum(seenAmbient) + Lo;
+    oloRecordLightingTapTerms(LoDiffuse, Lo - LoDiffuse, seenAmbient.Diffuse, seenAmbient.Specular, vec3(0.0));
 
     o_Color = vec4(oloLightingTapOutput(color, u_LightingTap), 1.0);
     o_EntityID = instances[v_InstanceIndex].EntityID;

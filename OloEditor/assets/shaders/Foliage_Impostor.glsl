@@ -299,7 +299,6 @@ void main()
     OloSurfaceLighting ambientSplit = evaluateAmbientLadderSplitEx(
         vec4(0.0), v_CardWorld, N, V, card.Albedo, metallic, roughness, u_IrradianceMap, u_BRDFLutMap, prefilteredColor,
         foliageEnableIBL, u_LeafIds.w > 0.5, u_LeafIds.z);
-    vec3 ambient = oloSurfaceLightingSum(ambientSplit);
 
     if (isLeaf && u_LeafIds.y > 0.5)
     {
@@ -308,15 +307,16 @@ void main()
     }
 
     // Screen-space AO on the ambient term only, as DeferredLighting applies it
-    // to the G-Buffer twin: ambient * (ao * screenAO), with direct light and
+    // to the G-Buffer twin (oloComposeReflectedLighting), with direct light and
     // both halves of the transmission untouched (issue #1474).
-    float ambientVisibility = ao * oloForwardScreenSpaceAO(gl_FragCoord.xy);
-    vec3 litColor = ambient * ambientVisibility + oloSurfaceLightingSum(Lo) + transmitted;
+    float ambientVisibility = oloAmbientVisibility(ao, oloForwardScreenSpaceAO(gl_FragCoord.xy));
+    OloSurfaceLighting seenAmbient = OloSurfaceLighting(ambientSplit.Diffuse * oloBouncedVisibility(ambientVisibility, card.Albedo),
+                                                        ambientSplit.Specular * ambientVisibility);
+    vec3 litColor = oloSurfaceLightingSum(seenAmbient) + oloSurfaceLightingSum(Lo) + transmitted;
     // The lighting tap's terms (issue #1526): this shader composes its own sum,
     // so it records the partition from its halves (transmission is the
     // remainder) and swaps the tapped term in at the output below.
-    oloRecordLightingTapTerms(Lo.Diffuse, Lo.Specular, ambientSplit.Diffuse * ambientVisibility,
-                              ambientSplit.Specular * ambientVisibility, transmitted);
+    oloRecordLightingTapTerms(Lo.Diffuse, Lo.Specular, seenAmbient.Diffuse, seenAmbient.Specular, transmitted);
 
     // Foliage blends are OFF (opaque alpha-tested), so this alpha is never
     // seen; the visible fade is the discard SampleImpostorCard applies.

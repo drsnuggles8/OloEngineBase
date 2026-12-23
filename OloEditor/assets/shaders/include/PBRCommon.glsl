@@ -379,9 +379,11 @@ vec3 oloSurfaceLightingSum(OloSurfaceLighting lighting)
 //   `ambient`  — the ladder rung's indirect diffuse + indirect specular
 //                (BRDF-weighted, with iblIntensity), which ASSUMED an
 //                unoccluded hemisphere.
-//   `ambientVisibility` — material AO times, on the deferred path, the
-//                screen-space AO. The ONLY term it multiplies is `ambient`:
-//                visibility belongs to the estimate that assumed none.
+//   `ambientVisibility` — oloAmbientVisibility: the material's map and the
+//                screen pass, together. The ONLY term it multiplies is
+//                `ambient`: visibility belongs to the estimate that assumed none.
+//   `diffuseAlbedo` — the surface's diffuse colour. The diffuse half gets back
+//                what the occluders throw on it (oloBouncedVisibility).
 //   `tracedIndirectDiffuse` — a traced tier's indirect estimate (ReSTIR GI /
 //                PT). It traced its own occlusion, so no AO touches it; it
 //                joins the diffuse half.
@@ -492,17 +494,42 @@ vec3 oloLightingTapPassThrough(vec3 radiance, float lane)
     return vec3(0.0);
 }
 
-OloSurfaceLighting oloComposeReflectedLighting(OloSurfaceLighting direct, OloSurfaceLighting ambient,
-                                               float ambientVisibility, vec3 tracedIndirectDiffuse)
+// How much of the surroundings a point sees, from the two estimates a frame has
+// (#2215): the material's occlusion map and the screen-space pass. Often both saw
+// the same hollow (a door's panel, the joint of two boards), and multiplied it
+// counted twice. The lower one is the answer: it is right when they saw the same,
+// and off by the weaker of the two when they did not.
+float oloAmbientVisibility(float materialAO, float screenAO)
 {
-    OloSurfaceLighting lighting = oloSurfaceLightingAdd(oloSurfaceLightingScale(ambient, vec3(ambientVisibility)),
-                                                        direct);
-    lighting.Diffuse += tracedIndirectDiffuse;
+    return min(materialAO, screenAO);
+}
+
+// The share of the DIFFUSE ambient light that still arrives at that visibility
+// (#2215). What hides the sky is not black: it is lit and throws light back, and
+// near a crease it has about the surface's own colour. The cubic is the fit of
+// Jimenez, Wu, Pesce and Jarabo, "Practical Realtime Strategies for Accurate
+// Indirect Occlusion" (2016), to path-traced hollows of one albedo. Dark ground
+// keeps its occlusion as it was; the inside of a white lamp shade that sees a
+// quarter of the surroundings gets half of their light, not a quarter.
+vec3 oloBouncedVisibility(float visibility, vec3 diffuseAlbedo)
+{
+    vec3 a = 2.0404 * diffuseAlbedo - 0.3324;
+    vec3 b = -4.7951 * diffuseAlbedo + 0.6417;
+    vec3 c = 2.7552 * diffuseAlbedo + 0.6903;
+    vec3 bounced = ((visibility * a + b) * visibility + c) * visibility;
+    return clamp(bounced, vec3(visibility), vec3(1.0));
+}
+
+OloSurfaceLighting oloComposeReflectedLighting(OloSurfaceLighting direct, OloSurfaceLighting ambient,
+                                               float ambientVisibility, vec3 diffuseAlbedo,
+                                               vec3 tracedIndirectDiffuse)
+{
+    vec3 diffuseVisibility = oloBouncedVisibility(ambientVisibility, diffuseAlbedo);
     g_OloTapDirectDiffuse = direct.Diffuse;
     g_OloTapDirectSpecular = direct.Specular;
-    g_OloTapIndirectDiffuse = ambient.Diffuse * ambientVisibility + tracedIndirectDiffuse;
+    g_OloTapIndirectDiffuse = ambient.Diffuse * diffuseVisibility + tracedIndirectDiffuse;
     g_OloTapIndirectSpecular = ambient.Specular * ambientVisibility;
-    return lighting;
+    return OloSurfaceLighting(direct.Diffuse + g_OloTapIndirectDiffuse, direct.Specular + g_OloTapIndirectSpecular);
 }
 
 vec3 oloComposeSurfaceRadiance(OloSurfaceLighting lighting, vec3 unsplitDirect, vec3 transmitted, vec3 emissive)

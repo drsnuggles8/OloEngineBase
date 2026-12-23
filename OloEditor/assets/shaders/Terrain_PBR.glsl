@@ -796,7 +796,6 @@ void main()
     OloSurfaceLighting ambientSplit = evaluateAmbientLadderSplitEx(
         vec4(0.0), v_WorldPos, N, V, albedo, metallic, roughness, u_IrradianceMap, u_BRDFLutMap,
         terrainPrefiltered, terrainEnableIBL, u_TerrainAmbientLadder.y > 0.5, u_TerrainAmbientLadder.z);
-    vec3 ambient = oloSurfaceLightingSum(ambientSplit);
 
     // AO is visibility for the AMBIENT term only (issue #1336), exactly as the
     // deferred path composes this surface (Terrain_GBuffer writes the same `ao`
@@ -806,14 +805,16 @@ void main()
     // The material AO times the SCREEN-SPACE AO (issue #1452), on the ambient
     // term alone — the same product DeferredLighting multiplies its ambient
     // split by.
-    float ambientVisibility = ao * oloForwardScreenSpaceAO(gl_FragCoord.xy);
-    vec3 color = ambient * ambientVisibility + Lo;
+    float ambientVisibility = oloAmbientVisibility(ao, oloForwardScreenSpaceAO(gl_FragCoord.xy));
+    OloSurfaceLighting seenAmbient =
+        OloSurfaceLighting(ambientSplit.Diffuse * oloBouncedVisibility(ambientVisibility, albedo * (1.0 - metallic)),
+                           ambientSplit.Specular * ambientVisibility);
+    vec3 color = oloSurfaceLightingSum(seenAmbient) + Lo;
     // The lighting tap's terms (issue #1526). This shader sums its own light
     // rather than going through oloComposeReflectedLighting, so it records the
     // same partition from its halves: the specular half of the direct light is
     // what the combined sum holds beyond its diffuse twin.
-    oloRecordLightingTapTerms(LoDiffuse, Lo - LoDiffuse, ambientSplit.Diffuse * ambientVisibility,
-                              ambientSplit.Specular * ambientVisibility, vec3(0.0));
+    oloRecordLightingTapTerms(LoDiffuse, Lo - LoDiffuse, seenAmbient.Diffuse, seenAmbient.Specular, vec3(0.0));
 
     // Brush preview overlay
     if (v_BrushParams.x > 0.5)
@@ -864,7 +865,7 @@ void main()
     // Not skin (#1241); a snow pixel hands its diffuse half to the snow blur
     // in the lane's negative range (issue #1451).
     o_SkinDiffuse = oloSnowLayerActive(snowWeight)
-                        ? vec4(LoDiffuse + ambientSplit.Diffuse * ambientVisibility,
+                        ? vec4(LoDiffuse + seenAmbient.Diffuse,
                                oloSnowDiffusionEncodeWeight(snowWeight))
                         : vec4(0.0);
 }

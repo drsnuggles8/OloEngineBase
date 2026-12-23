@@ -938,8 +938,8 @@ void main()
     // A BLENDED surface is not in the forward depth-normal prepass, so the AO
     // buffer holds the occlusion of what is behind it: it takes none (#1452).
     float screenAO = (u_AlphaMode == 2) ? 1.0 : oloForwardScreenSpaceAO(gl_FragCoord.xy);
-    OloSurfaceLighting lighting = oloComposeReflectedLighting(Lo, ambient, ao * screenAO,
-                                                              vec3(0.0));
+    OloSurfaceLighting lighting = oloComposeReflectedLighting(Lo, ambient, oloAmbientVisibility(ao, screenAO),
+                                                              albedo * (1.0 - metallic), vec3(0.0));
     lighting = oloApplySkinProfile(lighting, u_MaterialKind, u_SkinEvaluationModel,
                                    vec3(u_SkinSpecularTintR, u_SkinSpecularTintG, u_SkinSpecularTintB));
     // `transmitted` joins OUTSIDE the diffuse/specular split (issue #1242),
