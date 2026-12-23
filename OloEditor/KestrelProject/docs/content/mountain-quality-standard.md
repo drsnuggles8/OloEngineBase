@@ -107,6 +107,37 @@ Now has half the haze of round one, as the owner asked. That is the clear end of
 clearest. The settings: 1.75 · 10⁻⁵ per metre at 1500 m, three times that on the valley floor, up to 2.2 times that with the sun
 below 25°, and 55 % of it clean air (`KestrelStart.olo`).
 
+## Sun and sky
+
+**A proposal, seen only in previews.** The game does not have it, and the owner has not judged it.
+
+What the start scene uses on 2026-12-23 (`KestrelStart.olo`): the engine's day sky (Preetham's formulas of 1999) with its default
+turbidity 2.5 and sky exposure 0.1, a sun of strength 2.1, and no tone curve or exposure of its own, so the engine's
+defaults: the Reinhard curve at exposure 1. Worked out from those formulas for a sun 27° high:
+
+| | In the game today | A clear day | Proposal |
+|---|---|---|---|
+| Snow facing the sun: light from the sun over light from the sky | 0.9 | 7 to 10 | 8 |
+| Sky 15° up, away from the sun, on screen | 139, 157, 175 | 68 to 98, 122 to 141, 163 to 226 in three photographs | 89, 134, 181 |
+| Sky at the horizon | grey with a pink edge | bright, white to pale blue | bright, pale blue |
+
+7 is the photographers' [rule](https://en.wikipedia.org/wiki/Sunny_16_rule) that open shade is three stops darker than sunlight. 10 follows from a
+[measurement at the Jungfraujoch](https://link.springer.com/article/10.1007/BF00864899): 11 % of a clear day's radiation comes from the sky with the sun
+at 50°.
+
+So the snow looks flat because the sun is about eight times too weak against the sky, and the sky looks pale because the curve lifts it
+and the formulas have no deep blue. Two steps, each useful alone:
+
+1. **Settings.** Sun 6.5, turbidity 2, sky exposure 0.07, ACES curve, exposure 0.75. Light and shade come back at once. The sky stays pale
+   and keeps its pink edge: no setting of this model removes it. Every material in the game gets more sun, so all of them need a look.
+2. **A sky computed from the air**, as in `tools/kestrel-terrain/clear_air.py`: light scattered by air, haze and ozone along the line
+   of sight. One formula gives the blue overhead, the bright horizon, the glow round the sun, the evening colours and the sun's own strength and colour.
+   It is an engine feature and more than this issue. The engine paints its sky into a cube map only when the hour has moved on, so
+   the cost falls there and not in every frame.
+
+With either, the haze must take the sky's colour in its own direction. One fixed `FogColor` leaves far mountains brighter than the sky behind
+them opposite a low sun.
+
 ## Bare ground
 
 What grows where follows rules measured on the real mountain: the survey office's orthophoto, sorted by colour and infrared into
@@ -198,6 +229,7 @@ just below the crests, which shape alone does not give away.
   size has 7 %.
 - **The forest in the previews is a stand-in**: cones placed by a rule of their own. The real one belongs to #2092 and #2093.
 - **Snow edges in the game**: [see above](#snow).
+- **Sun and sky in the game**: [see above](#sun-and-sky).
 - **The forest still follows the old slope.** Trees are planted by the slope of the satellite model, so false steep edges leave
   bald spots in a wood. Planting by the surveyed slope is a change to the forest and belongs to #2166.
 - The scree layer: up close the shares get their own material once #2166 brings a scree layer.

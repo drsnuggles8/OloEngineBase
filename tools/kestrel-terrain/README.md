@@ -60,7 +60,7 @@ python tools/kestrel-terrain/build_form.py                    # fetch, build, wr
 python tools/kestrel-terrain/build_form.py --check            # build and compare with the committed files
 python tools/kestrel-terrain/build_form.py --play-area-only   # the relief and form of the 10 km square only
 python tools/kestrel-terrain/build_ground_detail.py           # the tile of open ground: half a minute; also --check
-python tools/kestrel-terrain/preview_form.py --out <folder>   # pictures without the engine
+python tools/kestrel-terrain/preview_form.py --out <folder>   # pictures without the engine; --light today|settings|air
 ```
 
 1. **Fetch.** Reads the parts it needs of six files of the Austrian laser survey (BEV ALS DTM, 1 m,

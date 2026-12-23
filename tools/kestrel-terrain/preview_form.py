@@ -6,8 +6,11 @@
 It repeats what the terrain shaders do with these files (TerrainPixelNormal.glsl, TerrainRelief.glsl,
 TerrainOpenGround.glsl, the shade of the mountains and the haze) and builds the horizon's real triangles
 (TerrainHorizonMesh). Everything else is a stand-in and the same in every picture:
-the forest stands by a rule of its own, snow falls by height, the sky is a gradient, and there are no objects.
+the forest stands by a rule of its own, snow falls by height, and there are no objects.
 Judge the mountain, its ground and its depth by it, not the trees.
+
+`--light` chooses the sun and the sky: `today`, what the start scene sets; `settings`, the best the engine's own sky can do;
+`air`, the sky of clear_air.py, which the engine has not. See the mountain quality standard, "Sun and sky".
 
 `--before <folder>` takes the horizon from an older checkout's SliceValley folder and draws without the form: what the
 game showed before. Needs what build_form.py needs.
@@ -26,6 +29,7 @@ from PIL import Image, ImageDraw
 from scipy.ndimage import map_coordinates
 
 import build_form as bf
+import clear_air
 
 # Eye and target in game metres (x east, z south, y up from 800 m above the sea).
 VIEWS = {
@@ -372,6 +376,113 @@ def open_ground(x, y, z, sx, sz, foot, cell, grown, rock, scree, fields, slopes,
     return ax, az, seen_sky, stand
 
 
+# ---- The sun and the sky: ProceduralSky.cpp, AtmosphereSky.glsl, Ephemeris.cpp ------------------------
+
+PEREZ = np.array([  # A to E for x, y and luminance: slope over the turbidity, and offset
+    [[-0.0193, -0.2592], [-0.0665, 0.0008], [-0.0004, 0.2125], [-0.0641, -0.8989], [-0.0033, 0.0452]],
+    [[-0.0167, -0.2608], [-0.0950, 0.0092], [-0.0079, 0.2102], [-0.0441, -1.6537], [-0.0109, 0.0529]],
+    [[0.1787, -1.4630], [-0.3554, 0.4275], [-0.0227, 5.3251], [0.1206, -2.5771], [-0.0670, 0.3703]]])
+
+
+@nb.njit
+def perez(c, cos_theta, cos_gamma, gamma):
+    return (1 + c[0] * math.exp(c[1] / max(cos_theta, 1e-3))) * (1 + c[2] * math.exp(c[3] * gamma) + c[4] * cos_gamma * cos_gamma)
+
+
+@nb.njit
+def sky_colour(day, sun, x, y, z, out):
+    """The day sky towards a direction. `day` is day_sky's."""
+    cos_gamma = min(max(x * sun[0] + y * sun[1] + z * sun[2], -1.0), 1.0)
+    gamma = math.acos(cos_gamma)
+    cx = day[3, 0] * perez(day[0], max(y, 0.0), cos_gamma, gamma)
+    cy = day[3, 1] * perez(day[1], max(y, 0.0), cos_gamma, gamma)
+    light = 1 - math.exp(-day[3, 3] * day[3, 2] * perez(day[2], max(y, 0.0), cos_gamma, gamma))
+    u, v = cx / cy * light, (1 - cx - cy) / cy * light
+    out[0] = max(3.2404542 * u - 1.5371385 * light - 0.4985314 * v, 0.0)
+    out[1] = max(-0.9692660 * u + 1.8760108 * light + 0.0415560 * v, 0.0)
+    out[2] = max(0.0556434 * u - 0.2040259 * light + 1.0572252 * v, 0.0)
+
+
+def day_sky(sun, turbidity, exposure):
+    """The model's numbers for one place of the sun: three rows of coefficients, then zenith x, y, luminance, and the exposure."""
+    day = np.zeros((4, 5))
+    day[:3] = PEREZ[..., 0] * turbidity + PEREZ[..., 1]
+    t = math.acos(min(max(sun[1], math.sin(math.radians(2.0))), 1.0))
+    cubes = np.array([t**3, t**2, t, 1.0])
+    x = turbidity**2 * (np.array([0.00166, -0.00375, 0.00209, 0]) @ cubes) + turbidity * (np.array([-0.02903, 0.06377, -0.03202, 0.00394]) @ cubes) \
+        + np.array([0.11693, -0.21196, 0.06052, 0.25886]) @ cubes
+    y = turbidity**2 * (np.array([0.00275, -0.00610, 0.00317, 0]) @ cubes) + turbidity * (np.array([-0.04214, 0.08970, -0.04153, 0.00516]) @ cubes) \
+        + np.array([0.15346, -0.26756, 0.06670, 0.26688]) @ cubes
+    chi = (4 / 9 - turbidity / 120) * (math.pi - 2 * t)
+    zenith = max((4.0453 * turbidity - 4.9710) * math.tan(chi) - 0.2155 * turbidity + 2.4192, 0.0)
+    overhead = [perez(day[i], 1.0, math.cos(t), t) for i in range(3)]
+    day[3] = [x / overhead[0], y / overhead[1], zenith / overhead[2], exposure, 0]
+    return day
+
+
+@nb.njit(parallel=True)
+def todays_sky(day, sun):
+    """The engine's sky all round, as clear_air.clear_day's table. Below the horizon it goes on in its lowest colour."""
+    table = np.zeros((160, 256, 3))
+    for i in nb.prange(160):
+        v = 2 * (i + 0.5) / 160 - 1
+        height = max(v * abs(v) * math.pi / 2, 0.0)
+        for j in range(256):
+            turn = 2 * math.pi * (j + 0.5) / 256
+            sky_colour(day, sun, math.cos(height) * math.cos(turn), math.sin(height), math.cos(height) * math.sin(turn), table[i, j])
+    return table
+
+
+@nb.njit
+def sky_at(table, x, y, z, out):
+    height = math.asin(min(max(y, -1.0), 1.0)) / (math.pi / 2)
+    row = (math.copysign(math.sqrt(abs(height)), height) + 1) / 2 * table.shape[0] - 0.5
+    column = (math.atan2(z, x) / (2 * math.pi)) % 1.0 * table.shape[1] - 0.5
+    i, j = min(max(int(math.floor(row)), 0), table.shape[0] - 2), int(math.floor(column))
+    u, v = min(max(row - i, 0.0), 1.0), column - j
+    for c in range(3):
+        low = table[i, j % table.shape[1], c] * (1 - v) + table[i, (j + 1) % table.shape[1], c] * v
+        high = table[i + 1, j % table.shape[1], c] * (1 - v) + table[i + 1, (j + 1) % table.shape[1], c] * v
+        out[c] = low * (1 - u) + high * u
+
+
+HARMONICS = lambda x, y, z: np.stack([np.ones_like(x), y, z, x, x * y, y * z, 3 * z * z - 1, x * z, x * x - y * y], -1)  # noqa: E731
+
+
+def sky_light(table):
+    """What the sky lends a white surface by the way it faces, as nine weights a colour: the irradiance map of the engine."""
+    around = clear_air.directions(6000)
+    seen = np.zeros_like(around)
+    for d, colour in zip(around, seen):
+        sky_at(table, *d, colour)
+    norm = np.array([0.282095, 0.488603, 0.488603, 0.488603, 1.092548, 1.092548, 0.315392, 1.092548, 0.546274])
+    spread = np.array([1, 2 / 3, 2 / 3, 2 / 3, 1 / 4, 1 / 4, 1 / 4, 1 / 4, 1 / 4])
+    weights = (HARMONICS(*around.T)[..., None] * seen[:, None]).mean(0) * 4 * math.pi
+    return weights * (norm**2 * spread)[:, None]
+
+
+def sun_light(elevation, strongest):
+    """Ephemeris::SunColorForElevation times SunIntensityFactor, over pi: what a white surface facing the sun gives back."""
+    low = np.array([1.0, 0.45, 0.20]) + (np.array([1.0, 0.80, 0.55]) - np.array([1.0, 0.45, 0.20])) * bf.smoothstep(0.0, 10.0, elevation)
+    colour = low + (np.array([1.0, 0.98, 0.95]) - low) * bf.smoothstep(10.0, 25.0, elevation)
+    return colour * strongest * bf.smoothstep(-3.0, 6.0, elevation) * (0.35 + 0.65 * max(math.sin(math.radians(elevation)), 0.0)) / math.pi
+
+
+# The light of a scene. TODAY is KestrelStart.olo on 2026-12-23: the engine's defaults but for the sun's strength.
+# SETTINGS is what the same engine can do; CLEAR_AIR needs the sky of clear_air.py, which it has not.
+TODAY = {"turbidity": 2.5, "sky": 0.10, "sun": 2.1, "exposure": 1.0, "curve": "reinhard", "veil": (0.56, 0.68, 0.84)}
+SETTINGS = {"turbidity": 2.0, "sky": 0.07, "sun": 6.5, "exposure": 0.75, "curve": "aces"}
+CLEAR_AIR = {"haze": 25.0, "ground": 0.6, "exposure": 4.4, "curve": "aces"}
+LIGHTS = {"today": TODAY, "settings": SETTINGS, "air": CLEAR_AIR}
+SNOW = {"winter": 0.8, "thaw": 0.22, "bare": 0.0}  # metres at 2100 m above the sea
+
+
+def on_screen(image, exposure, curve):
+    image = image * exposure
+    image = image / (1 + image) if curve == "reinhard" else image * (2.51 * image + 0.03) / (image * (2.43 * image + 0.59) + 0.14)
+    return np.clip(image, 0, 1) ** (1 / 2.2)
+
+
 # ---- Snow -------------------------------------------------------------------------------------------
 
 
@@ -565,7 +676,7 @@ def haze_depth(eye_y, y, distance, density, falloff, offset):
 
 
 @nb.njit(parallel=True)
-def shade(distance, near, far, eye, right, up, forward, tangent, sun, light, sky, air, snow, look, near_shade, far_shade,
+def shade(distance, near, far, eye, right, up, forward, tangent, sun, light, sky, dome_light, veil, air, snow, look, near_shade, far_shade,
           n_maps, f_maps, fields, slopes, meadow, woods, image):
     height, width = distance.shape
     aspect = width / height
@@ -577,17 +688,16 @@ def shade(distance, near, far, eye, right, up, forward, tangent, sun, light, sky
         work = np.zeros((8, 4), np.float32)
         colour, turf_near = np.zeros(3), np.zeros(3, np.float32)
         turf_spare = np.zeros(3, np.float32)
-        raw, crown_look, hit = np.zeros(2), np.zeros(5), np.zeros(5)
+        raw, crown_look, hit, before = np.zeros(2), np.zeros(5), np.zeros(5), np.zeros(3)
         for col in range(width):
             a = (2 * (col + 0.5) / width - 1) * tangent * aspect
             b = (1 - 2 * (row + 0.5) / height) * tangent
             d = forward + right * a + up * b
             d = d / math.sqrt((d * d).sum())
             t = distance[row, col]
-            toward = max((d * sun).sum(), 0.0)
             if t < 0:
-                back = sky[1] + (sky[0] - sky[1]) * min(max(d[1], 0.0) * 2.2, 1.0) ** 0.6
-                image[row, col] = back + light * (0.16 * toward**8 + 0.05 * toward**2)
+                sky_at(sky, d[0], d[1], d[2], colour)
+                image[row, col] = colour
                 continue
             p = eye + d * t
             inside = abs(p[0]) < 5000.0 and abs(p[2]) < 5000.0
@@ -697,14 +807,26 @@ def shade(distance, near, far, eye, right, up, forward, tangent, sun, light, sky
             direct = max((nx * sun[0] + ny * sun[1] + nz * sun[2]) / size, 0.0) * sunlit
             if near_shade.shape[0] > 2 and direct > 0:
                 direct *= mountain_light(near_shade, far_shade, p[0], p[1], p[2])
-            dome = (0.5 + 0.5 * ny / size) * open_sky * own_sky
+            fx, fy, fz = nx / size, ny / size, nz / size
+            facing_sky = (1.0, fy, fz, fx, fx * fy, fy * fz, 3 * fz * fz - 1, fx * fz, fx * fx - fy * fy)
             depth_of_air = haze_depth(eye[1], p[1], t, density, falloff, offset)
+            # The haze takes the colour of the sky it stands before, a few degrees up. One colour all round would leave
+            # the mountains opposite a low sun brighter than the sky behind them.
+            before[:] = veil
+            if veil[0] < 0:
+                # Four degrees up, and as far from the sun as this line of sight is: the glow round the sun belongs to
+                # the angle, and a look down into a valley is a look away from it.
+                level_sun = max(math.sqrt(sun[0] * sun[0] + sun[2] * sun[2]), 1e-3)
+                away = ((d * sun).sum() - 0.0698 * sun[1]) / (0.9976 * level_sun)
+                turn = math.atan2(sun[2], sun[0]) + math.acos(min(max(away, -1.0), 1.0))
+                sky_at(sky, 0.9976 * math.cos(turn), 0.0698, 0.9976 * math.sin(turn), before)
             for c in range(3):
-                lit = colour[c] * (light[c] * direct + (sky[0, c] * 0.75 + sky[1, c] * 0.35) * dome)
+                dome = 0.0
+                for k in range(9):
+                    dome += dome_light[k, c] * facing_sky[k]
+                lit = colour[c] * (light[c] * direct + max(dome, 0.0) * open_sky * own_sky)
                 clear = max(math.exp(-depth_of_air * (fade_r, fade_g, fade_b)[c]), 0.1)
-                # KestrelStart.olo, PresetClear.FogColor, as bright as the sky at its foot.
-                veil = (0.56, 0.68, 0.84)[c] * (sky[1, 0] * 0.21 + sky[1, 1] * 0.72 + sky[1, 2] * 0.07) / 0.666
-                image[row, col, c] = lit * clear + veil * (1 - clear)
+                image[row, col, c] = lit * clear + before[c] * (1 - clear)
 
 
 def linear(image):
@@ -779,7 +901,7 @@ CLEAR = (0.0000175, 0.0018, 700.0, 0.55)
 LOW_SUN = 2.2
 
 
-def render(world: World, view: str, hour: str, snow: float, air, size=(1600, 900), shadows=True, samples=2):
+def render(world: World, view: str, hour: str, snow: float, air, size=(1600, 900), shadows=True, samples=2, scene=CLEAR_AIR):
     eye, target = (np.array(v) for v in VIEWS[view])
     floor = ground_at(world.near, world.far, eye[0], eye[2])
     eye[1] = max(eye[1], floor + 12.0)
@@ -789,9 +911,16 @@ def render(world: World, view: str, hour: str, snow: float, air, size=(1600, 900
     up = np.cross(right, forward)
     azimuth, elevation = np.radians(sun_at(hour))
     sun = np.array([np.cos(elevation) * np.sin(azimuth), np.sin(elevation), -np.cos(elevation) * np.cos(azimuth)])
-    low = 1 - min(np.degrees(elevation) / 30.0, 1.0)
-    light = np.array([2.9, 2.75 - 0.75 * low, 2.5 - 1.45 * low]) * (1 - 0.35 * low)
-    sky = np.array([[0.20, 0.36, 0.72], [0.60 + 0.05 * low, 0.72 - 0.08 * low, 0.88 - 0.16 * low]]) * (1 - 0.35 * low)
+    degrees = float(np.degrees(elevation))
+    if "haze" in scene:
+        sky, arrives = clear_air.clear_day(sun, scene["haze"], scene["ground"], 1.5)
+        light = arrives / math.pi
+    else:
+        sky, light = todays_sky(day_sky(sun, scene["turbidity"], scene["sky"]), sun), sun_light(degrees, scene["sun"])
+    dome_light = sky_light(sky)
+    veil = np.array(scene.get("veil", (-1.0, 0.0, 0.0)))  # negative: the sky's own colour, direction by direction
+    # A camera, or the engine's automatic exposure, opens up for a low sun.
+    exposure = scene["exposure"] * (1 + 0.8 * (1 - float(bf.smoothstep(5.0, 25.0, degrees))))
     # Ephemeris::HazeFactor
     thicker = 1 + (LOW_SUN - 1) * (1 - float(bf.smoothstep(4.0, 25.0, np.degrees(elevation))))
     air = (air[0] * thicker, *air[1:]) if air[0] > 0 else (0.0, 0.0, 0.0, 0.0)
@@ -802,10 +931,9 @@ def render(world: World, view: str, hour: str, snow: float, air, size=(1600, 900
     none = np.zeros((2, 2, 2), np.float32)
     near_shade, far_shade = sun_visibility(world.near, world.far, sun) if shadows else (none, none)
     image = np.zeros((height, width, 3))
-    shade(distance, world.near, world.far, eye, right, up, forward, tangent, sun, light, sky, air, snow, world.look, near_shade, far_shade,
+    shade(distance, world.near, world.far, eye, right, up, forward, tangent, sun, light, sky, dome_light, veil, air, snow, world.look, near_shade, far_shade,
           world.near_maps, world.far_maps, world.fields, world.slopes, world.meadow, world.woods, image)
-    image = image.reshape(size[1], samples, size[0], samples, 3).mean((1, 3)) * 0.62 * (1 + 0.45 * low)  # a camera opens up for a low sun
-    image = np.clip(image * (2.51 * image + 0.03) / (image * (2.43 * image + 0.59) + 0.14), 0, 1) ** (1 / 2.2)
+    image = on_screen(image.reshape(size[1], samples, size[0], samples, 3).mean((1, 3)), exposure, scene["curve"])
     image += (np.random.default_rng(1).random(image.shape[:2])[..., None] - 0.5) / 255
     return Image.fromarray((np.clip(image, 0, 1) * 255 + 0.5).astype(np.uint8))
 
@@ -822,7 +950,8 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--view", nargs="*", default=list(VIEWS), choices=list(VIEWS))
     parser.add_argument("--hour", nargs="*", default=list(HOURS), help="morning, noon, evening or day:solar time, such as 355:9.5")
-    parser.add_argument("--ground", nargs="*", default=["winter", "bare"], choices=["winter", "bare"])
+    parser.add_argument("--ground", nargs="*", default=["winter", "bare"], choices=list(SNOW))
+    parser.add_argument("--light", default="air", choices=list(LIGHTS))
     parser.add_argument("--before", type=Path, help="an older SliceValley folder")
     parser.add_argument("--size", type=int, nargs=2, default=(1600, 900))
     parser.add_argument("--no-shadows", action="store_true", help="leave the shadows between mountains out")
@@ -840,8 +969,8 @@ def main():
             for ground in args.ground:
                 for name, world, air in worlds:
                     stem = f"{view}_{ground}_{hour.replace(':', '-')}_{name}"
-                    picture = render(world, view, hour, 0.8 if ground == "winter" else 0.0, air, tuple(args.size),
-                                     name == "after" and not args.no_shadows, args.samples)
+                    picture = render(world, view, hour, SNOW[ground], air, tuple(args.size),
+                                     name == "after" and not args.no_shadows, args.samples, LIGHTS[args.light])
                     label(picture, stem.replace("_", "  ")).save(args.out / f"{stem}.png")
                     print(stem, flush=True)
 
