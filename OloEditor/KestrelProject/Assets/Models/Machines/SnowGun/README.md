@@ -3,6 +3,8 @@
 `SnowGun`: compressed air and water meet in a brass nozzle on a tripod, as in the first guns of the 1950s.
 `SnowGunIced` is the same after a night's work, with collars of ice and hoses half drifted over.
 
+- **On a slope:** it is a loose thing on three legs, so tilt it with the ground, as the groomer. Set down level on 5 degrees its downhill foot already
+  stands 6 cm above the snow, on 18 degrees 21 cm.
 - **Nozzle mouth:** (0, 1.19, 0.24); the plume leaves along (0, 0.62, 0.79), 38 degrees above level, towards +Z.
 - **Pivot:** the ground under the swivel.
 - **Hoses:** they lie on the snow and end behind the gun, water at x 0.36 and air at x 0.06, z -2.44, pointing to -Z,
