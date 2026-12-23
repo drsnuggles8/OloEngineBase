@@ -244,6 +244,48 @@ namespace Kestrel::Tests
         EXPECT_EQ(strangers, 0u) << "nobody talks to somebody who is not known to be there";
     }
 
+    // At a lift whose carriers come every 25 s nobody leaves within the next 5 s for a while,
+    // and the forecast is empty. That is still a forecast: people go on with what they are doing,
+    // and it is not the same as knowing nothing, which is a lift far from the camera.
+    TEST(LiftBoarding, AnEmptyForecastIsNotTheSameAsNone)
+    {
+        auto machine = Machine(LB::Kind::Chair, 1);
+        machine.IntervalMs = 25'000;
+        const auto valley = LB::PlanValley(machine, 1.2f);
+        Lifts::Lift lift;
+        constexpr u32 count = 30;
+        for (u32 i = 0; i < count; ++i)
+            lift.Queue.Add({ i + 1, 0, Lifts::Skill::Expert });
+        u32 empty = 0, busyWhileEmpty = 0, turned = 0;
+        std::vector<LB::Moment> last;
+        for (f64 time = 100.0; time < 190.0; time += 0.05)
+        {
+            const auto departures = LB::Forecast(lift, machine, valley, false, 100, 60, time, 5.0);
+            const std::span<const LB::Departure> all(departures.GetData(), static_cast<sizet>(departures.Num()));
+            const bool wasEmpty = all.empty();
+            empty += wasEmpty;
+            std::vector<LB::Moment> now;
+            for (u32 i = 0; i < count; ++i)
+            {
+                now.push_back(LB::Waiting(valley, all, i, i, i + 1, time, { true }));
+                busyWhileEmpty += wasEmpty && now[i].Look != LB::Pose::Stand;
+                EXPECT_EQ(LB::Waiting(valley, {}, i, i, i + 1, time).Look, LB::Pose::Stand) << "control: with none, everybody just stands";
+                if (last.empty() || now[i].Look == last[i].Look)
+                    continue;
+                ++turned;
+                for (const auto& moment : { last[i], now[i] })
+                {
+                    if (moment.Look == LB::Pose::Wait || moment.Look == LB::Pose::WaitCold)
+                        EXPECT_LT(std::abs(std::remainder(moment.Share, 0.5f)), 0.06f) << i << " is in the middle of a scene at " << time << " s";
+                }
+            }
+            last = std::move(now);
+        }
+        EXPECT_GT(empty, 200u);
+        EXPECT_GT(busyWhileEmpty, 500u);
+        EXPECT_GT(turned, 30u);
+    }
+
     // Who comes or goes in the middle of something does it standing: only what fits between
     // the two is begun.
     TEST(LiftBoarding, NobodyBeginsWhatTheyCannotFinish)
