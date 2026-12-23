@@ -154,6 +154,9 @@ namespace Kestrel::GuestCrowd
 
     // Every patroller wears this body; the guests wear all three.
     inline constexpr u8 kPatrolBody = 1; // Garnet
+    // Their members' StableIDs, above every guest serial: the crew by place, then the rescuers by call.
+    inline constexpr u64 kPatrolMember = 1ull << 62;
+    inline constexpr u64 kRescuerMember = kPatrolMember | (1ull << 61);
     // A patroller standing by at its node or skiing the run it sweeps, `index`
     // its place in the crew. False while it is on its way (the state holds no
     // route) and on a call, where MapRescuer draws it.
