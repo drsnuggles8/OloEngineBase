@@ -18,6 +18,7 @@
 #include <array>
 #include <charconv>
 #include <chrono>
+#include <cmath>
 #include <ctime>
 #include <filesystem>
 #include <format>
@@ -32,32 +33,39 @@ namespace Kestrel::ResortSaves
 
     namespace
     {
-        constexpr std::string_view kSandbox = "sandbox-";
-        constexpr std::string_view kLab = "lab-";
+        // Every new resort's ID, and the two kinds there were before #2208, which no new resort gets.
+        // One row of numbers for all three, so "4" is one resort.
+        constexpr std::string_view kResort = "resort-";
+        constexpr std::array<std::string_view, 3> kIdKinds{ kResort, "sandbox-", "lab-" };
         constexpr std::string_view kNamed = "save_";
+        // Between the parts of a Caption.
+        constexpr std::string_view kCaptionBreak = ": ";
 
-        struct Resort
+        struct ResortId
         {
-            Kind Of = Kind::Sandbox;
             u32 Number = 0;
+            bool IsNewId = false;
         };
 
-        [[nodiscard]] std::optional<Resort> ParseId(const std::string_view id)
+        [[nodiscard]] std::optional<ResortId> ParseId(const std::string_view id)
         {
-            Resort resort;
-            std::string_view digits;
-            if (id.starts_with(kSandbox))
-                digits = id.substr(kSandbox.size());
-            else if (id.starts_with(kLab))
-            {
-                resort.Of = Kind::Lab;
-                digits = id.substr(kLab.size());
-            }
+            const auto kind = std::ranges::find_if(kIdKinds, [id](const std::string_view known)
+                                                   { return id.starts_with(known); });
+            if (kind == kIdKinds.end())
+                return std::nullopt;
+            ResortId resort;
+            resort.IsNewId = *kind == kResort;
+            const std::string_view digits = id.substr(kind->size());
             const char* const end = digits.data() + digits.size();
             const auto [at, error] = std::from_chars(digits.data(), end, resort.Number);
             if (digits.empty() || error != std::errc{} || at != end)
                 return std::nullopt;
             return resort;
+        }
+
+        [[nodiscard]] std::string NumberedName(const u32 number)
+        {
+            return std::format("Resort {}", number);
         }
 
         [[nodiscard]] std::filesystem::path MarkerPath(const std::string& name)
@@ -125,7 +133,7 @@ namespace Kestrel::ResortSaves
         // the folder said.
         [[nodiscard]] bool InUse(const u32 number)
         {
-            for (const auto kind : { kSandbox, kLab })
+            for (const auto kind : kIdKinds)
             {
                 const std::string id = std::format("{}{}", kind, number);
                 if (MayExist("quicksave_" + id + "_0") || MayExist("quicksave_" + id + "_1") || MayExist("quicksave_" + id + "_2") ||
@@ -142,6 +150,45 @@ namespace Kestrel::ResortSaves
 
         // More than any folder holds; a loop that gets here is not finding free names.
         constexpr u32 kMaxAttempts = 100'000;
+
+        // The next number no resort on this machine has or is about to save under.
+        [[nodiscard]] u32 FreeNumber()
+        {
+            u32 number = NextNumber(SlotsOnDisk());
+            std::error_code ec;
+            while (number < kMaxAttempts && (InUse(number) || std::filesystem::exists(MarkerPath(ResortMarker(number)), ec)))
+                ++number;
+            return number;
+        }
+
+        // `typed` without what a menu cannot show or a player cannot see, at most `most` characters.
+        [[nodiscard]] std::string Clean(const std::string_view typed, const u32 most)
+        {
+            std::string name;
+            u32 length = 0;
+            for (sizet at = 0; at < typed.size() && length < most;)
+            {
+                u32 codepoint = 0;
+                sizet advance = 1;
+                UTF8::DecodeCodepoint(typed, at, codepoint, advance);
+                at += std::max<sizet>(advance, 1);
+                const bool control = codepoint < 0x20 || (codepoint >= 0x7F && codepoint <= 0x9F) || codepoint == 0xFFFD;
+                if (control || (codepoint == ' ' && name.empty()))
+                    continue;
+                UTF8::EncodeCodepoint(codepoint, name);
+                ++length;
+            }
+            while (name.ends_with(' '))
+                name.pop_back();
+            return name;
+        }
+
+        // The time a file says its resort was played, or 0.
+        [[nodiscard]] f32 PlayedSecondsOf(const SaveFileInfo& save)
+        {
+            const f32 seconds = save.Metadata.PlaytimeSeconds;
+            return std::isfinite(seconds) ? std::max(seconds, 0.0f) : 0.0f;
+        }
 
         [[nodiscard]] std::string Counted(const sizet count, const std::string_view one)
         {
@@ -189,12 +236,75 @@ namespace Kestrel::ResortSaves
         return slots;
     }
 
-    std::string ResortName(const std::string_view slot)
+    std::string DefaultName(const std::string_view slot)
     {
         const auto resort = ParseId(IdOf(slot));
+        return resort ? NumberedName(resort->Number) : std::string("Earlier saves");
+    }
+
+    std::string NextDefaultName()
+    {
+        return NumberedName(FreeNumber());
+    }
+
+    std::string ToDisplayName(const Caption& caption)
+    {
+        std::string text = caption.Resort;
+        if (!caption.State.empty() || !caption.Name.empty())
+            text += std::string(kCaptionBreak) + caption.State;
+        if (!caption.Name.empty())
+            text += std::string(kCaptionBreak) + caption.Name;
+        return text;
+    }
+
+    Caption CaptionOf(const SaveFileInfo& save)
+    {
+        const std::string slot = save.FilePath.stem().string();
+        const std::string_view text = save.Metadata.DisplayName;
+        const bool named = IsNamed(slot);
+        Caption caption;
+        caption.Resort = DefaultName(slot);
+        const auto resort = ParseId(IdOf(slot));
         if (!resort)
-            return "Earlier saves";
-        return std::format("{} {}", resort->Of == Kind::Lab ? "First Descent lab" : "Sandbox", resort->Number);
+        {
+            if (named)
+                caption.Name = text;
+            return caption;
+        }
+        // A save of another format has no text; its resort and its kind still tell it apart.
+        if (text.empty())
+            return caption;
+
+        const auto first = text.find(kCaptionBreak);
+        const std::string_view rest = first == std::string_view::npos ? std::string_view{} : text.substr(first + kCaptionBreak.size());
+        // As ToDisplayName wrote it. A resort from before #2208 can hold both: what it saves now
+        // starts with its name of today.
+        if (resort->IsNewId || text.substr(0, first) == caption.Resort)
+        {
+            const auto second = named ? rest.find(kCaptionBreak) : std::string_view::npos;
+            if (!named || second != std::string_view::npos)
+            {
+                if (first != 0)
+                    caption.Resort = text.substr(0, first);
+                caption.State = rest.substr(0, second);
+                if (named)
+                    caption.Name = rest.substr(second + kCaptionBreak.size());
+                return caption;
+            }
+        }
+        // Before #2208 a quick save said "Sandbox 4: 3 January 1950, 09:20", and a named save was
+        // offered "Sandbox 4, 3 January 1950, 09:20". What the player typed is kept as it is.
+        std::string kept(text);
+        for (const std::string_view kind : { "Sandbox", "First Descent lab" })
+        {
+            const std::string old = std::format("{} {}", kind, resort->Number);
+            if (kept == old)
+                kept = caption.Resort;
+            else if (kept.starts_with(old + ", ") || kept.starts_with(old + std::string(kCaptionBreak)))
+                kept.erase(0, old.size() + 2);
+        }
+        (named ? caption.Name : caption.State) = std::move(kept);
+        return caption;
     }
 
     std::string GameDate(const Scene& scene)
@@ -242,50 +352,49 @@ namespace Kestrel::ResortSaves
 
     std::string CleanName(const std::string_view typed)
     {
-        std::string name;
-        u32 length = 0;
-        for (sizet at = 0; at < typed.size() && length < kMaxNameCharacters;)
-        {
-            u32 codepoint = 0;
-            sizet advance = 1;
-            UTF8::DecodeCodepoint(typed, at, codepoint, advance);
-            at += std::max<sizet>(advance, 1);
-            const bool control = codepoint < 0x20 || (codepoint >= 0x7F && codepoint <= 0x9F) || codepoint == 0xFFFD;
-            if (control || (codepoint == ' ' && name.empty()))
-                continue;
-            UTF8::EncodeCodepoint(codepoint, name);
-            ++length;
-        }
-        while (name.ends_with(' '))
-            name.pop_back();
-        return name;
+        return Clean(typed, kMaxNameCharacters);
+    }
+
+    std::string CleanResortName(const std::string_view typed)
+    {
+        std::string text(typed);
+        std::erase(text, ':');
+        return Clean(text, kMaxResortNameCharacters);
+    }
+
+    std::string PlayedText(const f32 seconds)
+    {
+        if (!std::isfinite(seconds) || seconds < 1.0f)
+            return {};
+        constexpr f32 longest = 1.0e8f; // Three years: beyond it the file is wrong, not the player.
+        const u32 minutes = static_cast<u32>(std::min(seconds, longest)) / 60;
+        if (minutes == 0)
+            return "less than a minute played";
+        return minutes < 60 ? std::format("{} min played", minutes) : std::format("{} h {} min played", minutes / 60, minutes % 60);
     }
 
     Row Describe(const SaveFileInfo& save)
     {
         const std::string slot = save.FilePath.stem().string();
-        const auto& metadata = save.Metadata;
+        Caption caption = CaptionOf(save);
+        const std::string time = LocalTime(save.ShownTimestampUTC());
         Row row;
-        // A save of another format has no readable name; its kind and time still tell it apart.
-        if (IsNamed(slot) && !metadata.DisplayName.empty())
+        if (!caption.Name.empty())
         {
-            row.Label = metadata.DisplayName;
-            row.Detail = "Named save, " + LocalTime(save.ShownTimestampUTC());
+            row.Label = std::move(caption.Name);
+            row.Detail = std::format("Named save, {}{}{}", time, caption.State.empty() ? "" : ". ", caption.State);
             return row;
         }
         // Another file in the folder is named by its slot.
         const bool quick = slot.starts_with("quicksave_");
         row.Label = std::format("{}, {}", quick ? "Quick save" : IsNamed(slot) ? "Named save"
                                                                                : slot,
-                                LocalTime(save.ShownTimestampUTC()));
-        // The display name repeats the resort for readers without this page (the editor's list).
-        const std::string prefix = ResortName(slot) + ": ";
-        if (metadata.DisplayName.starts_with(prefix))
-            row.Detail = metadata.DisplayName.substr(prefix.size());
+                                time);
+        row.Detail = std::move(caption.State);
         return row;
     }
 
-    void SortByResort(std::vector<SaveFileInfo>& saves)
+    std::vector<Resort> ByResort(std::vector<SaveFileInfo> saves)
     {
         const auto isNewer = [](const SaveFileInfo& a, const SaveFileInfo& b)
         {
@@ -294,19 +403,38 @@ namespace Kestrel::ResortSaves
             return atA != atB ? atA > atB : a.WrittenAt > b.WrittenAt;
         };
         std::ranges::stable_sort(saves, isNewer);
-        // Newest first now, so a resort's place is where its first save is.
+        // Newest first now, so a resort's place is where its first save is. By ID: two resorts can
+        // have the same name.
+        std::vector<Resort> resorts;
         std::unordered_map<std::string, sizet> place;
-        const auto resort = [](const SaveFileInfo& save)
-        { return ResortName(save.FilePath.stem().string()); };
-        for (const auto& save : saves)
-            place.try_emplace(resort(save), place.size());
-        std::ranges::stable_sort(saves, [&](const SaveFileInfo& a, const SaveFileInfo& b)
-                                 { return place[resort(a)] < place[resort(b)]; });
+        for (auto& save : saves)
+        {
+            const std::string slot = save.FilePath.stem().string();
+            const std::string id = IdOf(slot);
+            const auto [at, added] = place.try_emplace(id, resorts.size());
+            if (added)
+                resorts.push_back({ id, DefaultName(slot), {}, 0.0f, {} });
+            Resort& resort = resorts[at->second];
+            // The saves from before the IDs are of any number of games.
+            if (!id.empty())
+            {
+                Caption caption = CaptionOf(save);
+                if (resort.Name == DefaultName(slot))
+                    resort.Name = std::move(caption.Resort);
+                if (resort.State.empty())
+                    resort.State = std::move(caption.State);
+                if (resort.PlayedSeconds <= 0.0f)
+                    resort.PlayedSeconds = PlayedSecondsOf(save);
+            }
+            resort.Saves.push_back(std::move(save));
+        }
+        return resorts;
     }
 
-    void CurrentResort::StartNew(const Kind kind)
+    void CurrentResort::StartNew(const std::string_view name)
     {
-        m_Kind = kind;
+        m_Name = CleanResortName(name);
+        m_PlayedSeconds = 0.0;
         m_Id.clear();
         m_Held = std::make_shared<bool>(false);
         m_IdMarker.clear();
@@ -315,21 +443,29 @@ namespace Kestrel::ResortSaves
 
     void CurrentResort::Continue(const std::string& slot)
     {
-        StartNew(Kind::Sandbox);
+        StartNew();
         m_Id = IdOf(slot);
         *m_Held = !m_Id.empty();
+        SaveFileInfo save;
+        if (!SaveGameManager::GetSaveInfo(slot, save))
+            return;
+        m_PlayedSeconds = PlayedSecondsOf(save);
+        // A resort called by its number keeps following it, as one without a name does.
+        if (const Caption caption = CaptionOf(save); !m_Id.empty() && caption.Resort != DefaultName(slot))
+            m_Name = CleanResortName(caption.Resort);
+    }
+
+    void CurrentResort::AddPlayed(const f64 seconds)
+    {
+        if (std::isfinite(seconds) && seconds > 0.0)
+            m_PlayedSeconds += seconds;
     }
 
     const std::string& CurrentResort::Id()
     {
         if (!m_Id.empty())
             return m_Id;
-        // One number for both kinds, so "4" is one resort.
-        u32 number = NextNumber(SlotsOnDisk());
-        std::error_code ec;
-        while (number < kMaxAttempts && (InUse(number) || std::filesystem::exists(MarkerPath(ResortMarker(number)), ec)))
-            ++number;
-        m_Id = std::format("{}{}", m_Kind == Kind::Lab ? kLab : kSandbox, number);
+        m_Id = std::format("{}{}", kResort, FreeNumber());
         return m_Id;
     }
 
@@ -348,7 +484,7 @@ namespace Kestrel::ResortSaves
             if (reservation == Reservation::Failed)
                 return false;
             m_IdMarker = MarkerPath(ResortMarker(number));
-            m_Id = std::format("{}{}", m_Kind == Kind::Lab ? kLab : kSandbox, number);
+            m_Id = std::format("{}{}", kResort, number);
             *m_Held = true;
             OLO_CORE_INFO("[Playtest] This game's saves are {}", m_Id);
             return true;
@@ -377,23 +513,25 @@ namespace Kestrel::ResortSaves
 
     std::string CurrentResort::Name()
     {
-        return ResortName("quicksave_" + Id() + "_0");
+        return m_Name.empty() ? DefaultName("quicksave_" + Id() + "_0") : m_Name;
     }
 
     std::optional<QuickSaveOptions> CurrentResort::QuickSave(const Scene& scene)
     {
         if (!ReserveId())
             return std::nullopt;
-        const std::string progress = Progress(scene);
-        const std::string name = Name();
-        return QuickSaveOptions{ Id(), progress.empty() ? name : name + ": " + progress };
+        return QuickSaveOptions{ Id(), ToDisplayName({ Name(), Progress(scene), {} }), PlayedSeconds() };
     }
 
-    std::string CurrentResort::DefaultName(const Scene& scene)
+    std::string CurrentResort::OfferedSaveName(const Scene& scene)
     {
         const std::string date = GameDate(scene);
-        const std::string name = Name();
-        return CleanName(date.empty() ? name : name + ", " + date);
+        return CleanName(date.empty() ? Name() : date);
+    }
+
+    std::string CurrentResort::NamedSaveText(const Scene& scene, const std::string& name)
+    {
+        return ToDisplayName({ Name(), Progress(scene), name });
     }
 
     std::optional<SaveFileInfo> CurrentResort::FindNamed(const std::string& name)
@@ -405,7 +543,7 @@ namespace Kestrel::ResortSaves
         for (auto& save : SaveGameManager::EnumerateSaves())
         {
             const std::string slot = save.FilePath.stem().string();
-            if (IsNamed(slot) && IdOf(slot) == Id() && save.Metadata.DisplayName == name)
+            if (IsNamed(slot) && IdOf(slot) == Id() && CaptionOf(save).Name == name)
                 return std::move(save);
         }
         return std::nullopt;

@@ -60,8 +60,6 @@ namespace Kestrel
         private Vector2 m_Base;
         private float m_AccessRadius;
         private bool m_Valley;
-        private uint[] m_Staffing;
-        private ulong[] m_ClockNow;
         private int m_PreviousControls;
         private bool m_LeftWasDown;
         private string m_LastStatus;
@@ -261,27 +259,6 @@ namespace Kestrel
             }
         }
 
-        // Loose editor Play has no package launcher. F6 explicitly opts an empty
-        // valley into the same lab before the first morning.
-        private string ValleyStatus(bool active)
-        {
-            bool lab = GameState.ReadColumn("Kestrel.LiftPolicy", "Staffing", ref m_Staffing) == 1 && m_Staffing[0] == 1;
-            if (lab)
-                return "First Descent lab   ·   Test operators   ·   Guests arrive 08:30 to 11:30";
-            if (GameState.GetRowCount("Kestrel.ConstructionRecords") != 0 ||
-                GameState.ReadColumn("Kestrel.Clock", "Now", ref m_ClockNow) != 1 || m_ClockNow[0] >= 30300)
-                return "Sandbox   ·   Lift details show operator coverage";
-            if (active && Input.IsKeyJustPressed(KeyCode.F6) && !m_Request.IsPending)
-            {
-                // SatisfyStaffingCommand is two u32s, enabled followed by reserved.
-                var staff = GameCommands.Submit("Kestrel.Test.SatisfyLiftStaffing", 1UL);
-                Track(staff, "First Descent lab");
-                if (staff.Accepted)
-                    GameCommands.Submit("Kestrel.AdvanceTo", new AdvanceRequest(30300, 0));
-            }
-            return "Sandbox   ·   F6 start First Descent lab with test operators";
-        }
-
         // Refused or absent content is an error once per distinct reason, not once a frame.
         private void LogCatalogProblem()
         {
@@ -410,7 +387,7 @@ namespace Kestrel
             // the next tick should cancel the rename only, not the sketch.
             UpdateToolAndHistory(overViewport && !naming);
 
-            string detail = m_Valley && !IsToolActive ? ValleyStatus(overViewport && !naming) : m_Catalog.ToolList + "   L Lift";
+            string detail = m_Valley && !IsToolActive ? "Lift details show operator coverage" : m_Catalog.ToolList + "   L Lift";
             if (m_Trail.Active)
             {
                 Vector3? hitPoint = null;

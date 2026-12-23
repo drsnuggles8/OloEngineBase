@@ -50,11 +50,6 @@ namespace Kestrel
         // for together with the save does not go through before the question is on screen.
         constexpr u32 kAnswerFrames = 30;
 
-        [[nodiscard]] const char* EntryName(const u32 entry)
-        {
-            return entry % 2 == 0 ? "New sandbox" : "First Descent lab";
-        }
-
         [[nodiscard]] u64 EntityCount(const Scene& scene)
         {
             return static_cast<u64>(scene.GetAllEntitiesWith<IDComponent>().size());
@@ -113,13 +108,12 @@ namespace Kestrel
         m_EscReleased = false;
         if (onGame)
         {
-            // Before the first update: the state the scene file and the module give it, so two
-            // entries into the same mode compare equal unless something leaked between them.
+            // Before the first update: the state the scene file and the module give it, so two new
+            // games compare equal unless something leaked between them.
             const auto digest = StateDigest::Compute(started).ToString();
             m_StartDigests.push_back(digest);
             m_StartEntities.push_back(EntityCount(started));
-            OLO_CORE_INFO("[Menu] Round trip {}: {} started with {} entities, state {}", m_Entry + 1, EntryName(m_Entry),
-                          m_StartEntities.back(), digest);
+            OLO_CORE_INFO("[Menu] Round trip {}: the game started with {} entities, state {}", m_Entry + 1, m_StartEntities.back(), digest);
         }
         else if (onShell)
         {
@@ -141,10 +135,10 @@ namespace Kestrel
             step = SaveLoadFrame(running, onShell, onGame);
         else if (m_HoldPause)
         {
-            // A player's path to the pause menu: New sandbox from the menu, then Esc.
+            // A player's path to the pause menu: New game from the menu, then Esc.
             ++m_Frames;
             if (onShell && m_Frames == kSettleFrames)
-                step.Choose = Choice::NewSandbox;
+                step.Choose = Choice::NewGame;
             else if (onGame && !m_Paused && m_Frames == kSettleFrames * 4)
                 Input::OnKeyAction(Key::Escape, true);
             else if (onGame && !m_Paused && m_Frames == kSettleFrames * 4 + 1)
@@ -172,7 +166,7 @@ namespace Kestrel
                 break;
             case PauseAction::OpenSave:
                 m_Page = Page::Save;
-                m_Name = m_Resort->DefaultName(running);
+                m_Name = m_Resort->OfferedSaveName(running);
                 m_NameSelected = true;
                 m_NameError.clear();
                 break;
@@ -369,7 +363,7 @@ namespace Kestrel
             ResortSaves::Refuse(std::move(ended));
             return;
         }
-        const auto queued = SaveGameManager::Save(running, slot, m_Name, {}, std::move(ended));
+        const auto queued = SaveGameManager::Save(running, slot, m_Resort->NamedSaveText(running, m_Name), {}, std::move(ended), m_Resort->PlayedSeconds());
         if (queued != SaveLoadResult::Pending)
             OLO_CORE_WARN("[Menu] Could not queue the save to {} ({})", slot, ToString(queued));
     }
@@ -438,7 +432,7 @@ namespace Kestrel
             if (m_Entry < kRoundTripEntries)
             {
                 if (m_Frames == kSettleFrames)
-                    step.Choose = m_Entry % 2 == 0 ? Choice::NewSandbox : Choice::FirstDescent;
+                    step.Choose = Choice::NewGame;
                 return step;
             }
             if (m_Frames != kSettleFrames)
@@ -459,8 +453,8 @@ namespace Kestrel
                                 m_StartDigests.size(), sameStart ? "no" : "some", sameShell ? "equal" : "differ"))));
                 return step;
             }
-            OLO_CORE_INFO("[Menu] Round trip passed: {} entries (New sandbox, First Descent lab, twice), each started at {} with {} entities; "
-                          "the main menu had {} entities each time; the state held while paused, and the sandbox's changed while running",
+            OLO_CORE_INFO("[Menu] Round trip passed: {} new games, each started at {} with {} entities; "
+                          "the main menu had {} entities each time; the state held while paused and changed while running",
                           kRoundTripEntries, m_StartDigests.front(), m_StartEntities.front(), m_ShellEntities.front());
             step.Request = GameAppShellRequest::Quit();
             return step;
@@ -472,9 +466,8 @@ namespace Kestrel
         {
             // A player's Esc, through the window's key callback: the HUD sees it in its tick,
             // no panel is open, so nobody consumes it and the pause menu opens.
-            // The control: a running sandbox's state must change, or a held state while paused
-            // would prove nothing. The lab's clock waits at its morning (its advance stops
-            // there), so its state may hold while running; that is reported, not failed.
+            // The control: a running game's state must change, or a held state while paused
+            // would prove nothing.
             const auto now = WallClock::now();
             if (m_Frames == kSettleFrames)
             {
@@ -483,11 +476,10 @@ namespace Kestrel
             }
             else if (m_Frames > kSettleFrames && m_EscAt == WallClock::time_point{} && now - m_Sampled >= kRunningSpan)
             {
-                m_StateMoved = StateDigest::Compute(running).ToString() != m_RunningDigest;
-                if (!m_StateMoved && m_Entry % 2 == 0)
+                if (StateDigest::Compute(running).ToString() == m_RunningDigest)
                 {
                     step.Request = GameAppShellRequest::Fail(
-                        "[Menu] The running sandbox's state did not change in a second, so a paused state would prove nothing");
+                        "[Menu] The running game's state did not change in a second, so a paused state would prove nothing");
                     return step;
                 }
                 Input::OnKeyAction(Key::Escape, true);
@@ -517,10 +509,8 @@ namespace Kestrel
                     "[Menu] The game ran while paused: second {} became {}, state {} became {}", m_PausedAt, now, m_PausedDigest, digest))));
                 return step;
             }
-            OLO_CORE_INFO("[Menu] Round trip {}: {} kept second {} and state {} for {} paused frames over {} s ({}); returning to the main menu",
-                          m_Entry + 1, EntryName(m_Entry), now, digest, m_PausedFrames,
-                          std::chrono::duration<f64>(WallClock::now() - m_Sampled).count(),
-                          m_StateMoved ? "it changed while running" : "it was already still while running: the clock waits");
+            OLO_CORE_INFO("[Menu] Round trip {}: the game kept second {} and state {} for {} paused frames over {} s; returning to the main menu",
+                          m_Entry + 1, now, digest, m_PausedFrames, std::chrono::duration<f64>(WallClock::now() - m_Sampled).count());
             ++m_Entry;
             m_Requested = PauseAction::MainMenu;
         }
@@ -534,7 +524,7 @@ namespace Kestrel
         if (onShell)
         {
             if (m_Frames == kSettleFrames)
-                step.Choose = m_SaveLoad ? Choice::NewSandbox : Choice::Continue;
+                step.Choose = m_SaveLoad ? Choice::NewGame : Choice::Continue;
             return step;
         }
         if (!onGame)
@@ -546,7 +536,7 @@ namespace Kestrel
             return step;
         }
 
-        // Let the sandbox run, then save it paused, so the saved state is the logged one.
+        // Let the game run, then save it paused, so the saved state is the logged one.
         if (m_Frames == kSettleFrames)
             m_Sampled = WallClock::now();
         else if (m_Frames > kSettleFrames && !m_SaveQueued && WallClock::now() - m_Sampled >= kRunningSpan)

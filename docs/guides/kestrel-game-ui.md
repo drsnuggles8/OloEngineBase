@@ -25,7 +25,7 @@ word, the active speed is underlined and named, and every overlay class has a pa
 ## Main menu, settings and pause menu
 
 The front end around the game is the module's app shell in `Source/Kestrel/Playtest/` (#1759): the
-main menu with its Credits and Load pages (`PlaytestShell`), the Settings screen (`SettingsScreen`)
+main menu with its New game, Load and Credits pages (`PlaytestShell`), the Settings screen (`SettingsScreen`)
 and the pause menu (`MenuFlow`). They are drawn in the game's styled UI, not ImGui: `StyledMenu`
 (`Menu::Ui`) is an immediate-mode kit of the same rounded, bordered, shadowed cards and controls as
 `KestrelChrome` ([ui-shapes.md](ui-shapes.md)), in the active theme's colours and fonts. The shell
@@ -46,6 +46,12 @@ theme is one setting, `UserSettings` `Interface.Theme`: the Settings screen's In
 HUD's Theme popover both change it (the HUD through the engine's C# `PlayerSettings.SaveUiTheme`,
 which saves the theme alone), and the HUD follows a change made in Settings on its next update
 (`PlayerSettings.Revision`).
+**New game is one page** (`PlaytestShell::DrawNewGame`, #2208): one row for each choice, kept in
+`NewGameSettings`. There is no second kind of game. A new choice (winters, region, difficulty) is one
+more row and one more field; a start that only a check needs is a command-line argument, as
+`--playtest-cp1` is, never an entry in the menu. `KestrelPlayerText` fails when a text of the game, its
+content or the package guide says "sandbox" or "lab".
+
 What each screen offers and where settings are kept:
 [shipping.md](../ops/shipping.md#kestrel-playtest-candidate).
 

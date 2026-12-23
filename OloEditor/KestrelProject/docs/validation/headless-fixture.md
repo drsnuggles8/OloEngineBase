@@ -177,11 +177,11 @@ New-Item -ItemType Directory -Force ../build-cached | Out-Null
 ## First Descent lab
 
 Run the [playable fixture](../../Fixtures/cp1-first-descent.json) against the same
-`Scenes/KestrelStart.olo` as a new sandbox. The 10 km Slice Valley DEM supplies the
-ground for every quote. Neither the scene nor the launcher builds anything. In the
-**First Descent lab**, the launcher submits the test staffing command and advances
-to 08:25 on 1 January 1950. F6 offers the same opt-in in an empty valley before
-that instant in loose Play. New sandbox [hires operators automatically](../gameplay/lifts.md).
+`Scenes/KestrelStart.olo` as a new game. The 10 km Slice Valley DEM supplies the
+ground for every quote. Neither the scene nor the launcher builds anything. The fixture,
+and the launcher's scripted check `--playtest-cp1`, submit the test staffing command and
+advance to 08:25 on 1 January 1950. No player can: a new game
+[hires operators automatically](../gameplay/lifts.md).
 An eligible lift without coverage under the resort limit stops with `NoOperators`.
 Continue restores the saved policy. Both use the native economy's morning visitors.
 

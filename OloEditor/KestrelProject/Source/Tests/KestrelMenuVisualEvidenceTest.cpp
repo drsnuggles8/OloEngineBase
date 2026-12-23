@@ -1,8 +1,8 @@
 // OLO_TEST_LAYER: L6
 
 // Headless 1920x1080 captures of KESTREL's front-end screens (#1759) in all three UI themes:
-// the main menu (keyboard focus on its first button), Settings on each of its five tabs, Credits
-// and Load (a fixed list of saves) over the launcher scene, and the pause menu, its Save page,
+// the main menu before and after the first save (keyboard focus on its first button), New game,
+// Settings on each of its five tabs, Credits and Load (a fixed list of saves) over the launcher scene, and the pause menu, its Save page,
 // the save notices and Settings opened from it over a paused
 // KestrelStart.olo. Run in its own process with OLO_KESTREL_MENU_VISUAL=gl or
 // OLO_KESTREL_MENU_VISUAL=vulkan. Writes KestrelMenu_<Backend>_<Theme>_<screen>.png into the
@@ -125,23 +125,24 @@ namespace Kestrel::Tests
         }
         constexpr VideoMode kCaptureDesktop{ 2560, 1440, 144 };
 
-        // What the Load page lists: two resorts, each kind of save, one this build cannot load and
-        // one from before the resort IDs.
+        // What the Load page lists: a resort with a name, one from before the names (#2208), each
+        // kind of save, one this build cannot load and one from before the resort IDs.
         std::vector<SaveFileInfo> CaptureSaves()
         {
             constexpr i64 noon = 1'797'940'800; // 22 December 2026, 12:00 UTC
-            const auto save = [](const std::string& slot, const i64 at, const std::string& name)
+            const auto save = [](const std::string& slot, const i64 at, const std::string& name, const f32 played = 0.0f)
             {
                 SaveFileInfo info;
                 info.FilePath = "Saves/" + slot + ".olosave";
                 info.Metadata.TimestampUTC = at;
                 info.Metadata.DisplayName = name;
+                info.Metadata.PlaytimeSeconds = played;
                 return info;
             };
             std::vector<SaveFileInfo> saves{
-                save("quicksave_sandbox-4_0", noon, "Sandbox 4: 3 January 1950, 09:20, 2 lifts"),
-                save("save_sandbox-4_1", noon - 1800, "Before the Zürich lift – second try"),
-                save("quicksave_sandbox-4_1", noon - 7200, "Sandbox 4: 2 January 1950, 14:05, 1 lift"),
+                save("quicksave_resort-4_0", noon, "Falkenalm: 3 January 1950, 09:20, 2 lifts", 22'800.0f),
+                save("save_resort-4_1", noon - 1800, "Falkenalm: 3 January 1950, 08:10, 2 lifts: Before the Zürich lift – second try", 21'000.0f),
+                save("quicksave_resort-4_1", noon - 7200, "Falkenalm: 2 January 1950, 14:05, 1 lift", 15'600.0f),
                 save("quicksave_lab-3_2", noon - 86'400, "First Descent lab 3: 1 January 1950, 10:15"),
                 save("quicksave_0", noon - 500'000, "Quick Save"),
             };
@@ -263,8 +264,10 @@ namespace Kestrel::Tests
                     bool Credits = false;
                     bool Load = false;
                 };
-                const std::array<ShellScreen, 8> screens{ {
+                const std::array<ShellScreen, 10> screens{ {
                     { "main", std::nullopt },
+                    { "main-continue", std::nullopt },
+                    { "new-game", std::nullopt },
                     { "settings-graphics", SettingsScreen::Tab::Graphics },
                     { "settings-display", SettingsScreen::Tab::Display },
                     { "settings-audio", SettingsScreen::Tab::Audio },
@@ -289,9 +292,13 @@ namespace Kestrel::Tests
                             shell.ShowCredits();
                         if (screen.Load)
                             shell.ShowSaves(CaptureSaves());
+                        if (screen.Name == "main-continue")
+                            shell.RefreshSaves(CaptureSaves());
+                        if (screen.Name == "new-game")
+                            shell.ShowNewGame();
                         PlaytestShell::Choice chosen = PlaytestShell::Choice::None;
                         captureScreen(scene, &themes[t], [&]()
-                                      { chosen = shell.Draw(ui); }, screen.Name == "main");
+                                      { chosen = shell.Draw(ui); }, screen.Name.starts_with("main"));
                         EXPECT_EQ(chosen, PlaytestShell::Choice::None) << "a capture chose " << screen.Name;
                         save(screen.Name, t);
                     }
@@ -303,7 +310,7 @@ namespace Kestrel::Tests
             // ── The pause menu and Settings from it, over a paused Scenes/KestrelStart.olo ──
             std::vector<u8> gameBaseline;
             {
-                RunningScene gameScene(ProjectDirectory() / "Assets" / PlaytestShell::SandboxScene);
+                RunningScene gameScene(ProjectDirectory() / "Assets" / PlaytestShell::GameScene);
                 ASSERT_TRUE(gameScene.Instance);
                 Scene& scene = *gameScene.Instance;
                 for (int frame = 0; frame < 8; ++frame)
@@ -314,7 +321,7 @@ namespace Kestrel::Tests
                 // A player's way in: Esc that no script consumed pauses after the tick that saw it.
                 MenuFlow menu;
                 ResortSaves::CurrentResort resort;
-                resort.StartNew(ResortSaves::Kind::Sandbox);
+                resort.StartNew("Falkenalm");
                 ResortSaves::Notice notice;
                 menu.UseResort(resort, notice);
                 SettingsScreen settings;
@@ -351,11 +358,11 @@ namespace Kestrel::Tests
                     // What F5 and Save say, over the menu they are pressed on.
                     captureScreen(scene, &themes[t], [&]()
                                   { EXPECT_TRUE(menu.Draw(ui, true, settings));
-                                    ui.Toast(ResortSaves::ResultText(SaveLoadResult::Success, "Sandbox 4"), false); }, false);
+                                    ui.Toast(ResortSaves::ResultText(SaveLoadResult::Success, "Falkenalm"), false); }, false);
                     save("pause-saved", t);
                     captureScreen(scene, &themes[t], [&]()
                                   { EXPECT_TRUE(menu.Draw(ui, true, settings));
-                                    ui.Toast(ResortSaves::ResultText(SaveLoadResult::IOError, "Sandbox 4"), true); }, false);
+                                    ui.Toast(ResortSaves::ResultText(SaveLoadResult::IOError, "Falkenalm"), true); }, false);
                     save("pause-not-saved", t);
 
                     // The Save page, opened by keyboard: Resume, Save, Enter.

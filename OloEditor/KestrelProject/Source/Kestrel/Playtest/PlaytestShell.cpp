@@ -379,6 +379,17 @@ namespace Kestrel
         }
     }
 
+    namespace
+    {
+        // What the menus say under a resort's name: "14 January 1956, 10:42, 3 lifts. 6 h 20 min
+        // played".
+        [[nodiscard]] std::string ResortLine(const ResortSaves::Resort& resort)
+        {
+            const std::string played = ResortSaves::PlayedText(resort.PlayedSeconds);
+            return std::format("{}{}{}", resort.State, resort.State.empty() || played.empty() ? "" : ". ", played);
+        }
+    } // namespace
+
     PlaytestShell::Choice PlaytestShell::Draw(Menu::Ui& ui)
     {
         if (m_Settings.IsOpen())
@@ -386,78 +397,88 @@ namespace Kestrel
             m_Settings.Draw(ui, /*overGame=*/false);
             return Choice::None;
         }
-        Choice choice = Choice::None;
         if (m_ShowCredits)
         {
-            // The Credits page uses the screen's height and scrolls when the notices do not fit.
-            ui.BeginWindow("Credits", 1280.0f, /*fillHeight=*/true);
-            ui.Title("Credits");
-            ui.BeginRow(4);
-            if (ui.Button("Back"))
-                m_ShowCredits = false;
-            ui.EndRow();
-            ui.BeginScroll("Notices");
-            if (m_Credits.empty())
-                ui.Text("The credits could not be read. See OloEngine.log for details.");
-            for (const auto& credit : m_Credits)
-            {
-                ui.Text(credit.Notice);
-                if (!credit.Disclaimer.empty())
-                    ui.Note(credit.Disclaimer);
-                if (!credit.SourceUrl.empty())
-                    ui.Note("Source: " + credit.SourceUrl);
-                if (!credit.LicenceUrl.empty())
-                    ui.Note("Licence: " + credit.LicenceUrl);
-                ui.Separator();
-            }
-            ui.EndScroll();
-            ui.EndWindow();
-            // The scroll range comes from the previous frame's layout, so report on the second frame.
-            if (++m_CreditsFrames == 2)
-                OLO_CORE_INFO("[Playtest] Credits page shows {} entries, {}", m_Credits.size(), ui.LastScrollOverflowed() ? "scrolling" : "all visible");
-            return choice;
+            DrawCredits(ui);
+            return Choice::None;
         }
         if (m_ShowSaves && m_Deleting)
         {
             DrawDelete(ui);
-            return choice;
+            return Choice::None;
         }
         if (m_ShowSaves)
+            return DrawLoad(ui);
+        if (m_ShowNewGame)
+            return DrawNewGame(ui);
+        return DrawMain(ui);
+    }
+
+    void PlaytestShell::DrawCredits(Menu::Ui& ui)
+    {
+        // The Credits page uses the screen's height and scrolls when the notices do not fit.
+        ui.BeginWindow("Credits", 1280.0f, /*fillHeight=*/true);
+        ui.Title("Credits");
+        ui.BeginRow(4);
+        if (ui.Button("Back"))
+            m_ShowCredits = false;
+        ui.EndRow();
+        ui.BeginScroll("Notices");
+        if (m_Credits.empty())
+            ui.Text("The credits could not be read. See OloEngine.log for details.");
+        for (const auto& credit : m_Credits)
         {
-            ui.BeginWindow("Load", 900.0f);
-            ui.Title("Load");
-            ui.BeginRow(4);
-            if (ui.Button("Back"))
-                m_ShowSaves = false;
-            ui.EndRow();
-            if (m_LoadError)
+            ui.Text(credit.Notice);
+            if (!credit.Disclaimer.empty())
+                ui.Note(credit.Disclaimer);
+            if (!credit.SourceUrl.empty())
+                ui.Note("Source: " + credit.SourceUrl);
+            if (!credit.LicenceUrl.empty())
+                ui.Note("Licence: " + credit.LicenceUrl);
+            ui.Separator();
+        }
+        ui.EndScroll();
+        ui.EndWindow();
+        // The scroll range comes from the previous frame's layout, so report on the second frame.
+        if (++m_CreditsFrames == 2)
+            OLO_CORE_INFO("[Playtest] Credits page shows {} entries, {}", m_Credits.size(), ui.LastScrollOverflowed() ? "scrolling" : "all visible");
+    }
+
+    PlaytestShell::Choice PlaytestShell::DrawLoad(Menu::Ui& ui)
+    {
+        Choice choice = Choice::None;
+        ui.BeginWindow("Load", 900.0f);
+        ui.Title("Load");
+        ui.BeginRow(4);
+        if (ui.Button("Back"))
+            m_ShowSaves = false;
+        ui.EndRow();
+        if (m_LoadError)
+        {
+            // The manager's reason names the versions and where the save was
+            // copied (#1755); the generic line covers a failure it did not see.
+            ui.Warning(LoadFailure() + " Choose another save or start a new game.");
+        }
+        if (!m_DeleteResult.empty())
+        {
+            if (m_DeleteFailed)
+                ui.Warning(m_DeleteResult);
+            else
+                ui.Note(m_DeleteResult);
+        }
+        ui.BeginScroll("Saves", 560.0f);
+        if (m_Resorts.empty())
+            ui.Text("There are no saves yet. Start a new game, or put saves from another copy of KESTREL into the Saves folder.");
+        bool changed = false;
+        for (const auto& resort : m_Resorts)
+        {
+            if (&resort != &m_Resorts.front())
+                ui.Spacing();
+            ui.Text(resort.Name, Menu::Ink::Accent);
+            if (const std::string line = ResortLine(resort); !line.empty())
+                ui.Note(line);
+            for (const auto& save : resort.Saves)
             {
-                // The manager's reason names the versions and where the save was
-                // copied (#1755); the generic line covers a failure it did not see.
-                ui.Warning(LoadFailure() + " Choose another save or start a new sandbox.");
-            }
-            if (!m_DeleteResult.empty())
-            {
-                if (m_DeleteFailed)
-                    ui.Warning(m_DeleteResult);
-                else
-                    ui.Note(m_DeleteResult);
-            }
-            ui.BeginScroll("Saves", 560.0f);
-            if (m_Saves.empty())
-                ui.Text("No readable saves found. Start a new sandbox or place a supported save in the Saves folder.");
-            std::string resort;
-            bool changed = false;
-            for (const auto& save : m_Saves)
-            {
-                const auto slot = save.FilePath.stem().string();
-                if (std::string name = ResortSaves::ResortName(slot); name != resort)
-                {
-                    if (!resort.empty())
-                        ui.Spacing();
-                    resort = std::move(name);
-                    ui.Caps(resort);
-                }
                 const auto row = ResortSaves::Describe(save);
                 ui.BeginRow(2, 0.8f);
                 if (ui.Button(save.Compatible ? row.Label : row.Label + ": cannot be loaded", save.Compatible))
@@ -465,7 +486,7 @@ namespace Kestrel
                     // A save that ended since the list was read can have replaced it under the same name.
                     if (save.IsUnchanged())
                     {
-                        m_SaveSlot = slot;
+                        m_SaveSlot = save.FilePath.stem().string();
                         choice = Choice::Continue;
                     }
                     else
@@ -483,42 +504,71 @@ namespace Kestrel
                 // The lines above belong to the save over them, not to the next one.
                 ui.Spacing(8.0f);
             }
-            ui.EndScroll();
-            ui.EndWindow();
-            if (changed)
-            {
-                ShowSaves();
-                m_DeleteFailed = true;
-                m_DeleteResult = "That save has changed since this page was opened. The list is up to date now.";
-            }
-            return choice;
         }
+        ui.EndScroll();
+        ui.EndWindow();
+        if (changed)
+        {
+            ShowSaves();
+            m_DeleteFailed = true;
+            m_DeleteResult = "That save has changed since this page was opened. The list is up to date now.";
+        }
+        return choice;
+    }
 
+    PlaytestShell::Choice PlaytestShell::DrawNewGame(Menu::Ui& ui)
+    {
+        ui.BeginWindow("NewGame", 760.0f);
+        ui.Title("New game");
+        bool start = ui.TextField("Resort", m_TypedName, m_NameSelected, ResortSaves::kMaxResortNameCharacters);
+        ui.Note("The name of your resort. You find its saves under this name.");
+        ui.Spacing();
+        ui.Note("You start in 1950, in an empty valley. In the game, F5 makes a quick save and Esc opens the menu.");
+        ui.Spacing();
+        ui.BeginRow(2);
+        start |= ui.Button("Start", true, /*primary=*/true);
+        const bool back = ui.Button("Back");
+        ui.EndRow();
+        ui.EndWindow();
+        if (back)
+        {
+            m_ShowNewGame = false;
+            return Choice::None;
+        }
+        if (!start)
+            return Choice::None;
+        // The offered name is the number, which another game can take before this one saves.
+        const std::string name = ResortSaves::CleanResortName(m_TypedName);
+        m_NewGame.ResortName = name == m_OfferedName ? std::string{} : name;
+        return Choice::NewGame;
+    }
+
+    PlaytestShell::Choice PlaytestShell::DrawMain(Menu::Ui& ui)
+    {
+        Choice choice = Choice::None;
         ui.BeginWindow("Main", 620.0f);
         ui.Title("KESTREL", 1.6f);
         ui.Caps("Vertical slice playtest");
         ui.Spacing();
-        if (ui.Button("New sandbox", true, /*primary=*/true))
-            choice = Choice::NewSandbox;
-        if (ui.Button("First Descent lab"))
-            choice = Choice::FirstDescent;
-        ui.Note("The lab starts in 1950 with test operators provided. F5 quick-saves in game.");
         if (m_LoadError)
             ui.Warning(m_LoadErrorFromSave ? LoadFailure() + " Open Load to choose another save."
                                            : std::string("The game could not be started. See OloEngine.log for details."));
-        if (ui.Button("Continue", m_Newest.has_value()))
-        {
-            // The newest save now, not when the launcher opened.
-            RefreshSaves();
-            if (SelectNewestSave())
-                choice = Choice::Continue;
-        }
+        // The first entry is what most players want now: their resort, or their first one.
         if (m_Newest)
         {
-            const std::string resort = ResortSaves::ResortName(m_Newest->FilePath.stem().string());
-            const auto row = ResortSaves::Describe(*m_Newest);
-            ui.Note(std::format("{}: {}{}{}", resort, row.Label, row.Detail.empty() ? "" : ". ", row.Detail));
+            const bool clicked = ui.Button("Continue", true, /*primary=*/true);
+            const std::string line = ResortLine(*m_Newest);
+            ui.Note(std::format("{}{}{}", m_Newest->Name, line.empty() ? "" : ": ", line));
+            if (clicked)
+            {
+                // The newest save now, not when the launcher opened.
+                RefreshSaves();
+                if (SelectNewestSave())
+                    choice = Choice::Continue;
+            }
         }
+        if (ui.Button("New game", true, /*primary=*/!m_Newest))
+            ShowNewGame();
         if (ui.Button("Load"))
         {
             ShowSaves();
@@ -556,6 +606,15 @@ namespace Kestrel
         return choice;
     }
 
+    void PlaytestShell::ShowNewGame()
+    {
+        m_OfferedName = ResortSaves::NextDefaultName();
+        m_TypedName = m_OfferedName;
+        m_NameSelected = true;
+        m_ShowNewGame = true;
+        m_LoadError = false;
+    }
+
     void PlaytestShell::ShowSaves()
     {
         ShowSaves(SaveGameManager::EnumerateSaves());
@@ -563,8 +622,7 @@ namespace Kestrel
 
     void PlaytestShell::ShowSaves(std::vector<SaveFileInfo> saves)
     {
-        m_Saves = std::move(saves);
-        ResortSaves::SortByResort(m_Saves);
+        m_Resorts = ResortSaves::ByResort(std::move(saves));
         m_ShowSaves = true;
         m_Deleting.reset();
         m_DeleteResult.clear();
@@ -572,11 +630,10 @@ namespace Kestrel
 
     void PlaytestShell::DrawDelete(Menu::Ui& ui)
     {
-        const std::string slot = m_Deleting->FilePath.stem().string();
         const auto row = ResortSaves::Describe(*m_Deleting);
         ui.BeginWindow("DeleteSave", 760.0f);
         ui.Title("Delete this save?");
-        ui.Caps(ResortSaves::ResortName(slot));
+        ui.Text(ResortSaves::CaptionOf(*m_Deleting).Resort, Menu::Ink::Accent);
         ui.Text(row.Label);
         if (!row.Detail.empty())
             ui.Note(row.Detail);
@@ -629,6 +686,7 @@ namespace Kestrel
 
     void PlaytestShell::LeftLauncher()
     {
+        m_ShowNewGame = false;
         m_ShowSaves = false;
         m_Deleting.reset();
         m_ShowCredits = false;
@@ -637,19 +695,30 @@ namespace Kestrel
 
     void PlaytestShell::RefreshSaves()
     {
-        m_Newest.reset();
-        for (auto& save : SaveGameManager::EnumerateSaves())
+        RefreshSaves(SaveGameManager::EnumerateSaves());
+    }
+
+    void PlaytestShell::RefreshSaves(std::vector<SaveFileInfo> saves)
+    {
+        std::optional<SaveFileInfo> newest;
+        for (auto& save : saves)
         {
-            if (save.Compatible && (!m_Newest || save.IsNewerThan(*m_Newest)))
-                m_Newest = std::move(save);
+            if (save.Compatible && (!newest || save.IsNewerThan(*newest)))
+                newest = std::move(save);
         }
+        m_Newest.reset();
+        if (!newest)
+            return;
+        std::vector<SaveFileInfo> one;
+        one.push_back(std::move(*newest));
+        m_Newest = std::move(ResortSaves::ByResort(std::move(one)).front());
     }
 
     bool PlaytestShell::SelectNewestSave()
     {
         if (!m_Newest)
             return false;
-        m_SaveSlot = m_Newest->FilePath.stem().string();
+        m_SaveSlot = m_Newest->Saves.front().FilePath.stem().string();
         return true;
     }
 
@@ -663,6 +732,8 @@ namespace Kestrel
             ShowSaves();
         else if (m_ShowSaves)
             m_ShowSaves = false;
+        else if (m_ShowNewGame)
+            m_ShowNewGame = false;
         else
             return false;
         return true;
@@ -672,6 +743,8 @@ namespace Kestrel
     {
         m_LoadError = true;
         m_LoadErrorFromSave = continued;
+        // The main page says why a new game did not start.
+        m_ShowNewGame = false;
     }
 
     void BenchmarkSettings::Enter()
@@ -817,10 +890,11 @@ namespace Kestrel
             PlaytestShell::Choice LastChoice = PlaytestShell::Choice::None;
             u32 LauncherFrames = 0;
             bool OnShell = false;
-            bool OnSandbox = false;
+            bool OnGame = false;
             bool OnStress = false;
             bool Opening = false;
             bool Smoke = false;
+            // --playtest-cp1: the first new game starts with test operators at opening time.
             bool SmokeDescent = false;
             bool StartDescent = false;
             bool LoadFailed = false;
@@ -831,6 +905,10 @@ namespace Kestrel
         };
 
         std::optional<PlaytestSession> s_Session;
+
+        // The most one frame adds to the time played: a minimized game or a computer that slept
+        // was not played.
+        constexpr f64 kLongestPlayedFrame = 1.0;
 
         // The window and the settings a benchmark runs with, or the player's again.
         // GLFW calls the resize callbacks synchronously on Windows. Run them
@@ -891,7 +969,7 @@ namespace Kestrel
             if (launch.HasArgument("--playtest-credits"))
                 session.Shell.ShowCredits();
             // --playtest-page=<screen> opens the launcher on one screen, for captures (#1759):
-            // credits, load, settings-<graphics|display|audio|controls|interface>. The pause
+            // new, load, credits, settings-<graphics|display|audio|controls|interface>. The pause
             // menu is MenuFlow's (--playtest-page=pause).
             for (const auto argument : launch.Arguments)
             {
@@ -901,6 +979,8 @@ namespace Kestrel
                 const auto page = argument.substr(prefix.size());
                 if (page == "credits")
                     session.Shell.ShowCredits();
+                else if (page == "new")
+                    session.Shell.ShowNewGame();
                 else if (page == "load")
                     session.Shell.ShowSaves();
                 else if (page.starts_with("settings-") && SettingsScreen::TabNamed(page.substr(9)))
@@ -945,12 +1025,12 @@ namespace Kestrel
             }
             s_Session->OnStress = IsScene(scene, Stress::ScenePath);
             s_Session->OnShell = IsScene(scene, PlaytestShell::ShellScene);
-            s_Session->OnSandbox = IsScene(scene, PlaytestShell::SandboxScene);
+            s_Session->OnGame = IsScene(scene, PlaytestShell::GameScene);
             if (s_Session->OnShell)
                 s_Session->Shell.RefreshSaves();
             else
                 s_Session->Shell.LeftLauncher();
-            s_Session->Menu.SceneStarted(*started, s_Session->OnShell, s_Session->OnSandbox);
+            s_Session->Menu.SceneStarted(*started, s_Session->OnShell, s_Session->OnGame);
         }
 
         GameAppShellRequest NextRequest(Scene& running)
@@ -964,6 +1044,9 @@ namespace Kestrel
             if (session.OnShell && std::exchange(session.SavesSeen, session.SaveNotice.Finished()) != session.SaveNotice.Finished())
                 session.Shell.SavesChanged();
             auto choice = std::exchange(session.LastChoice, Choice::None);
+            // The benchmark's runs are not the player's, and neither is the time in the pause menu.
+            if (session.OnGame && !session.Shell.BenchmarkActive() && !session.Menu.IsPaused())
+                session.Resort.AddPlayed(std::min(session.Shell.FrameSeconds(), kLongestPlayedFrame));
             // An Esc pressed while a scene opens is dropped by MenuFlow::SceneStarted, so it never
             // pauses the scene that opens.
             if (session.Opening)
@@ -973,7 +1056,7 @@ namespace Kestrel
                 session.Shell.StartBenchmark();
                 QueueBenchmarkSetup(true);
                 session.Opening = true;
-                return GameAppShellRequest::Open(PlaytestShell::SandboxScene);
+                return GameAppShellRequest::Open(PlaytestShell::GameScene);
             }
             if (session.LauncherFailed)
                 return GameAppShellRequest::Fail("[Playtest] Could not return to the launcher. See OloEngine.log for the report path.");
@@ -982,7 +1065,7 @@ namespace Kestrel
                 const bool start = session.Shell.GetBenchmarkResult() == Result::StartView;
                 try
                 {
-                    if (start ? !session.OnSandbox : !session.OnStress)
+                    if (start ? !session.OnGame : !session.OnStress)
                         throw std::runtime_error("Unexpected scene during benchmark");
                     session.Shell.BenchmarkFrame(running);
                 }
@@ -1010,13 +1093,11 @@ namespace Kestrel
                 return GameAppShellRequest::Open(PlaytestShell::ShellScene);
             }
             // The pause menu, and the scripted menu checks, which choose like a click would.
-            const auto menu = session.Menu.Frame(running, session.OnShell, session.OnSandbox, session.Shell.Settings());
+            const auto menu = session.Menu.Frame(running, session.OnShell, session.OnGame, session.Shell.Settings());
             if (menu.Request)
                 return *menu.Request;
-            if (menu.Choose == MenuFlow::Choice::NewSandbox)
-                choice = Choice::NewSandbox;
-            else if (menu.Choose == MenuFlow::Choice::FirstDescent)
-                choice = Choice::FirstDescent;
+            if (menu.Choose == MenuFlow::Choice::NewGame)
+                choice = Choice::NewGame;
             else if (menu.Choose == MenuFlow::Choice::Continue)
             {
                 if (!session.Shell.SelectNewestSave())
@@ -1030,17 +1111,17 @@ namespace Kestrel
                 return GameAppShellRequest::Quit();
             if (session.SmokeDescent && session.LoadFailed)
                 return GameAppShellRequest::Fail("[Playtest] First Descent could not load.");
-            if (session.OnSandbox && std::exchange(session.StartDescent, false))
+            if (session.OnGame && std::exchange(session.StartDescent, false))
             {
-                // Only an explicit lab start bypasses paid staffing. Continue restores
-                // the saved policy. Advance through the night with all listeners.
+                // Only this check bypasses paid staffing: a player's new game hires its operators.
+                // Advance through the night with all listeners.
                 auto& commands = running.GetGameState().Commands;
                 const auto staff = commands.Submit(running, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
                 const auto morning = commands.Submit(running, Clock::kAdvanceToCommand, AdvanceToCommand{ FirstDescent::kMorning, 0, 0 });
                 if (!staff.Accepted || !morning.Accepted)
-                    return GameAppShellRequest::Fail("[Playtest] First Descent lab setup refused.");
+                    return GameAppShellRequest::Fail("[Playtest] The First Descent check's start was refused.");
             }
-            if (session.OnSandbox && session.SmokeDescent)
+            if (session.OnGame && session.SmokeDescent)
             {
                 const auto* site = Construction::Find(running);
                 const auto* lifts = Lifts::Find(running);
@@ -1052,20 +1133,19 @@ namespace Kestrel
                     return GameAppShellRequest::Quit();
                 }
             }
-            if (choice == Choice::NewSandbox || choice == Choice::FirstDescent || choice == Choice::Continue)
-                session.OpeningSave = choice == Choice::Continue;
-            if (choice == Choice::Continue)
-                session.Resort.Continue(session.Shell.SaveSlot());
-            else if (choice == Choice::NewSandbox || choice == Choice::FirstDescent)
-                session.Resort.StartNew(choice == Choice::FirstDescent ? ResortSaves::Kind::Lab : ResortSaves::Kind::Sandbox);
-            if (choice == Choice::FirstDescent)
+            if (choice == Choice::NewGame)
             {
-                session.StartDescent = true;
-                return GameAppShellRequest::Open(PlaytestShell::SandboxScene, {});
+                session.OpeningSave = false;
+                session.StartDescent = session.SmokeDescent;
+                session.Resort.StartNew(session.Shell.TakeNewGame().ResortName);
+                return GameAppShellRequest::Open(PlaytestShell::GameScene);
             }
-            if (choice == Choice::NewSandbox || choice == Choice::Continue)
-                return GameAppShellRequest::Open(PlaytestShell::SandboxScene,
-                                                 choice == Choice::Continue ? FString(std::string_view(session.Shell.SaveSlot())) : FString{});
+            if (choice == Choice::Continue)
+            {
+                session.OpeningSave = true;
+                session.Resort.Continue(session.Shell.SaveSlot());
+                return GameAppShellRequest::Open(PlaytestShell::GameScene, FString(std::string_view(session.Shell.SaveSlot())));
+            }
             return {};
         }
 
@@ -1074,7 +1154,7 @@ namespace Kestrel
         // player meant to keep.
         [[nodiscard]] bool MayClose(PlaytestSession& session)
         {
-            const auto answer = session.Menu.AskToClose(session.Screens, session.OnSandbox, session.Shell.Settings());
+            const auto answer = session.Menu.AskToClose(session.Screens, session.OnGame, session.Shell.Settings());
             if (answer == MenuFlow::CloseAnswer::Stay)
             {
                 // A minimized game draws nothing: bring it back, so the reason can be read. No frame
@@ -1120,9 +1200,9 @@ namespace Kestrel
             }
             if (!session.OnShell)
             {
-                if (session.OnSandbox && session.SmokeDescent)
+                if (session.OnGame && session.SmokeDescent)
                     ++session.DescentFrames;
-                (void)session.Menu.Draw(session.Screens, session.OnSandbox, session.Shell.Settings());
+                (void)session.Menu.Draw(session.Screens, session.OnGame, session.Shell.Settings());
                 return;
             }
             if (session.Benchmark && session.LauncherFrames == 0)
@@ -1133,7 +1213,7 @@ namespace Kestrel
                 session.Feedback->Open();
             ++session.LauncherFrames;
             if (session.LauncherFrames == SmokeTestTickCount && session.SmokeDescent)
-                session.LastChoice = PlaytestShell::Choice::FirstDescent;
+                session.LastChoice = PlaytestShell::Choice::NewGame;
             else if (session.LauncherFrames == SmokeTestTickCount && session.Smoke)
             {
                 OLO_CORE_INFO("[Playtest] Launcher rendered and exiting");
@@ -1260,11 +1340,11 @@ namespace Kestrel
             // its layered meaning below).
             if (s_Session && s_Session->Screens.OnKey(key))
                 return true;
-            if (s_Session && s_Session->Menu.KeyPressed(key, running, s_Session->OnSandbox, s_Session->Shell.Settings()))
+            if (s_Session && s_Session->Menu.KeyPressed(key, running, s_Session->OnGame, s_Session->Shell.Settings()))
                 return true;
             if (s_Session && key == Key::Escape && s_Session->OnShell && s_Session->Shell.OnEscape())
                 return true;
-            if (!s_Session || key != Key::F5 || !s_Session->OnSandbox)
+            if (!s_Session || key != Key::F5 || !s_Session->OnGame)
                 return false;
             // One save at a time: the notice on screen says the last one is still being written.
             if (s_Session->SaveNotice.Saving())

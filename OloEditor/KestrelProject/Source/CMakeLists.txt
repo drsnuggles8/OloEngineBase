@@ -133,6 +133,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelStressTest.cpp
         Tests/KestrelNamedSaveTest.cpp
         Tests/KestrelResortSavesTest.cpp
+        Tests/KestrelPlayerTextTest.cpp
         Tests/GuestCrowdCostTest.cpp
         Tests/GuestCrowdTest.cpp
         Tests/KestrelGuestFlowTest.cpp

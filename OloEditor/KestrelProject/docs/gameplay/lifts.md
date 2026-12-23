@@ -53,7 +53,7 @@ A lift runs when every gate is open. The first shut one, in this order, is its `
 | `NoOperators` | the staffing policy is satisfied |
 | `OutOfSeason`, `AfterHours` | the clock is in the operating day of the ski season |
 
-**Operator coverage (#1750).** New sandbox hires one operator per eligible lift automatically.
+**Operator coverage (#1750).** A new game hires one operator per eligible lift automatically.
 A lift qualifies when its machine resolves, its line matches the construction record and the
 record is green with no temporary closure. Testing a line pays only the construction test fee.
 Permission to open a record does not guarantee public service. The resort fills its pool up to
