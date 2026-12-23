@@ -626,6 +626,14 @@ class StartRunTest(unittest.TestCase):
         self.assertEqual(code, fleet.GPU_QUEUED, "its 30 minutes were over at 01:30: " + text)
         self.assertIn("ended at 01:30", text)
 
+    def test_an_old_claim_renewed_during_the_look_gets_its_quiet_start(self):
+        def renew(gpu, look):
+            if look == 1:  # by a current fleet.py: the same grant, but its minutes count from `gpu start` now
+                fleet.gpu_claim(gpu, "x", "timing", 30, at(1, 20), clocked=True)
+        code, text, gpu = self.run_start([], clocked=False, wait=1, during=renew)
+        self.assertEqual(code, 0, text)
+        self.assertEqual((gpu["holder"].get("quiet_at"), gpu["quiet"]["until"]), (at(1, 20).isoformat(), at(1, 50).isoformat()))
+
 
 class IdleSessionTest(unittest.TestCase):
     """Part 5: an idle session in the worktree made the dispatcher wait beside a granted round."""

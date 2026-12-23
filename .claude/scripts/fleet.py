@@ -2963,8 +2963,8 @@ def wait_deadline(args, now: datetime) -> float:
 def build_check_key(claim: dict) -> tuple:
     """Every field builds_ahead() reads, plus the claim's identity: a grant is valid only
     for the claim the build check was made for. A renewal by the same owner keeps its ID
-    but can change the kind or reservation."""
-    return claim["slug"], grant_of(claim), claim["kind"], owner(claim), is_reserved(claim)
+    but can change the kind or reservation, or make it a claim that `gpu start` has to start."""
+    return claim["slug"], grant_of(claim), claim["kind"], owner(claim), is_reserved(claim), is_clocked(claim)
 
 
 def report_grant(fdir: Path, checked: dict) -> int | None:
