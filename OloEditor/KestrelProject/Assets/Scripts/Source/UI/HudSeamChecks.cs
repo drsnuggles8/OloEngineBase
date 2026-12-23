@@ -254,13 +254,14 @@ namespace Kestrel.UI
             var commands = new RecordingCommands();
             SpeedControl.Step(view, commands, +1);
             SpeedControl.TogglePause(view, commands);
-            SpeedControl.Step(view, commands, -1); // already at the slowest level: nothing to send
+            SpeedControl.Step(view, commands, -1);
 
-            ExpectEqual(2, commands.Requests.Count, "two commands sent");
-            if (commands.Requests.Count == 2)
+            ExpectEqual(3, commands.Requests.Count, "three commands sent");
+            if (commands.Requests.Count == 3)
             {
                 ExpectEqual(SimSpeed.Speed2, commands.Requests[0], "faster asks for speed 2");
                 ExpectEqual(SimSpeed.Paused, commands.Requests[1], "pause asks for a pause");
+                ExpectEqual(SimSpeed.Watch, commands.Requests[2], "slower than speed 1 is the watch speed");
             }
             ExpectEqual(SimSpeed.Speed1, view.Speed, "the UI never sets the speed itself");
             ExpectEqual(0, resort.AppliedSpeedRequests, "the simulation saw no write");
@@ -274,6 +275,25 @@ namespace Kestrel.UI
             ExpectEqual(SimSpeed.Speed1, resort.Speed, "a request waits for the tick");
             resort.Advance(0);
             ExpectEqual(SimSpeed.Speed3, resort.Speed, "the tick applies it");
+            // The watch speed (#2182): the slowest, between pause and speed 1 on the track.
+            resort.RequestSpeed(SimSpeed.Watch);
+            resort.Advance(0);
+            ExpectEqual(SimSpeed.Watch, resort.Speed, "the watch speed is a speed");
+            ExpectEqual("Watch", HudFormat.ClockState(resort), "and named");
+            var commands = new RecordingCommands();
+            SpeedControl.Step(resort, commands, -1);
+            ExpectEqual(0, commands.Requests.Count, "nothing is slower");
+            SpeedControl.Step(resort, commands, +1);
+            ExpectEqual(SimSpeed.Speed1, commands.Requests[0], "faster than watching is speed 1");
+            SpeedControl.TogglePause(resort, resort);
+            resort.Advance(0);
+            SpeedControl.TogglePause(resort, resort);
+            resort.Advance(0);
+            ExpectEqual(SimSpeed.Watch, resort.Speed, "resuming goes back to watching");
+            ExpectEqual(1, SpeedControl.Slot(SimSpeed.Watch), "beside pause");
+            ExpectEqual(6, SpeedControl.Slot(SimSpeed.Speed5), "speed 5 ends the track");
+            resort.RequestSpeed(SimSpeed.Speed3);
+            resort.Advance(0);
             resort.RequestSpeed((SimSpeed)9);
             resort.Advance(0);
             ExpectEqual(SimSpeed.Speed3, resort.Speed, "an out-of-range level is refused");
@@ -489,7 +509,12 @@ namespace Kestrel.UI
             ExpectEqual("Testing   60 sim s left", InfoPanel.TestStatus(60), "the clock owns the countdown");
             ExpectEqual("Test complete   Ctrl+G open", InfoPanel.TestStatus(0), "open only when ready");
             ExpectEqual("Missing piste from top to base", InfoPanel.Connection(1, LiftCause.None), "no return");
-            ExpectEqual("No base access at bottom station", InfoPanel.Connection(2, LiftCause.None), "missing access");
+            ExpectEqual("Too far to walk, and no run leads here", InfoPanel.Connection(2, LiftCause.None), "missing access");
+            ExpectEqual("", ValleyWalk.Text(ValleyWalk.Way.NoCoach, 0), "no coach, no minutes");
+            ExpectEqual("1 min on foot from the coach", ValleyWalk.Text(ValleyWalk.Way.OnFoot, 12), "a short walk is a minute");
+            ExpectEqual("5 min on foot from the coach", ValleyWalk.Text(ValleyWalk.Way.OnFoot, 241), "minutes round up");
+            ExpectEqual("16 min on foot from the coach: too far. Guests come here only by a run.", ValleyWalk.Text(ValleyWalk.Way.TooFar, 901), "too far to walk");
+            ExpectEqual("Nobody walks up here. Guests come only by a run.", ValleyWalk.Text(ValleyWalk.Way.None, 0), "no way on foot");
             ExpectEqual("Return piste closed", InfoPanel.Connection(3, LiftCause.None), "closed return");
             ExpectEqual("NoOperators   No lift staff", InfoPanel.Connection(0, LiftCause.NoOperators), "sandbox hold");
             ExpectEqual("Closed", InfoPanel.BuildingBadge(BuildingLifecycle.Closed, BuildingClosures.None).Label, "red is closed");

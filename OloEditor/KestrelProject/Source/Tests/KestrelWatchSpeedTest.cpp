@@ -1,0 +1,469 @@
+// OLO_TEST_LAYER: Functional
+//
+// The watch speed (#2182): one simulated second takes a real one, and people and
+// lifts do not wait for the clock's 60 s tick. On First Descent's tow and piste,
+// whose run is three segments on, so guests pass junctions, queue, ride and set
+// off again: what the presentation sees coming is what the simulation then does,
+// nobody jumps between two frames, an order shows at once, a loaded save looks the
+// same, and none of it reaches the digest.
+
+#include "OloEnginePCH.h"
+
+#include "KestrelGuestFlowTestSupport.h"
+#include "KestrelTestSupport.h"
+
+#include "Kestrel/Guests/KestrelGuests.h"
+#include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Presentation/GuestCrowd.h"
+#include "Kestrel/Presentation/LookAhead.h"
+#include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
+
+#include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
+#include "OloEngine/SaveGame/SaveGameSerializer.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <map>
+#include <tuple>
+#include <vector>
+
+namespace Kestrel::Tests
+{
+    using namespace OloEngine;
+    namespace GC = GuestCrowd;
+
+    namespace
+    {
+        constexpr f32 kFrame = 1.0f / 60.0f;
+        constexpr u64 kQuiet = (8 * 60 + 32) * 60; // the lift has just opened
+        constexpr u64 kBusy = (9 * 60 + 20) * 60;  // more guests than the tow carries
+
+        void AdvanceClockTo(Scene& scene, u64 when)
+        {
+            if (Clock::Now(scene) >= when)
+                return;
+            ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Clock::kAdvanceToCommand, AdvanceToCommand{ when, 0, 0 }));
+            for (u32 i = 0; i < 10'000 && Clock::Now(scene) < when; ++i)
+                scene.OnUpdateRuntime(Timestep{ kFrame });
+            ASSERT_EQ(Clock::Now(scene), when);
+        }
+
+        // The tow and its piste, open, with a steady stream of day visitors.
+        struct Resort
+        {
+            Ref<Scene> World;
+            u64 Tow = 0;    // the operated lift
+            u64 Record = 0; // its construction record
+
+            void Open(u64 when)
+            {
+                ASSERT_NO_FATAL_FAILURE(BuildFirstDescent(World));
+                Clock::Find(*World)->StepBudgetMicroseconds = 0;
+                const auto* site = Construction::Find(*World);
+                const auto built = LiftTool::FindBuilt(*World, site->Records[0].Id);
+                ASSERT_TRUE(built);
+                Tow = built->Segment;
+                Record = built->Record;
+                ASSERT_NO_FATAL_FAILURE(ApplyNow(*World, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 }));
+                ASSERT_NO_FATAL_FAILURE(ApplyNow(*World, Construction::kTest, Construction::ObjectCommand{ Record }));
+                const u64 ready = Clock::Now(*World) + site->TestDurationSeconds;
+                ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(*World, (ready + 59) / 60 * 60));
+                for (const u64 object : { Record, site->Records[1].Id })
+                    ASSERT_NO_FATAL_FAILURE(ApplyNow(*World, Construction::kOpen, Construction::ObjectCommand{ object }));
+                ASSERT_NO_FATAL_FAILURE(ApplyNow(*World, Guests::kSetArrivalsCommand, Guests::SetArrivalsCommand{ built->Bottom, 2'500, 40, 30 }));
+                ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(*World, when));
+                ASSERT_GT(Guests::CensusOf(*Guests::Find(*World)).Present, 5u);
+            }
+
+            void Watch()
+            {
+                ASSERT_NO_FATAL_FAILURE(ApplyNow(*World, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ Clock::kWatchSpeed, 0 }));
+            }
+        };
+
+        // Everybody's place in the world, by the guest's serial.
+        std::map<u64, glm::vec3> Places(const Scene& scene, const std::array<std::span<const InstanceData>, GC::kBodyCount>& bodies)
+        {
+            std::map<u64, glm::vec3> places;
+            for (const auto& body : bodies)
+            {
+                for (const auto& member : body)
+                {
+                    if (member.StableID < GC::kAttendantIds)
+                        places.emplace(member.StableID, scene.RebasedToAbsolute(glm::vec3(member.Transform[3])));
+                }
+            }
+            return places;
+        }
+
+        auto Summary(const Guests::Guest& guest)
+        {
+            return std::tuple{ guest.Act, guest.Where, guest.Destination, guest.Target, guest.Since, guest.WakeAt, guest.Runs, guest.Rides, guest.Mood, guest.Budget };
+        }
+
+        auto Summary(const LookAhead::Act& act)
+        {
+            return std::tuple{ act.After.Id, act.At, act.After.Act, act.After.Where, act.After.WakeAt, act.From };
+        }
+    } // namespace
+
+    // The heart of it: what is shown before the clock gets there is what it then does,
+    // for every guest, one tick ahead and two; and looking changes nothing.
+    TEST(KestrelWatchSpeed, WhatIsSeenComingIsWhatHappens)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open(kQuiet));
+        auto& scene = *resort.World;
+        LookAhead::State ahead;
+        std::vector<LookAhead::Act> second; // the acts foreseen for the tick after the next
+        u32 acts = 0, joined = 0, arrived = 0;
+        for (u32 minute = 0; minute < 40; ++minute)
+        {
+            SCOPED_TRACE(minute);
+            const auto digest = StateDigest::Compute(scene);
+            const u32 runs = ahead.Runs;
+            LookAhead::Refresh(scene, ahead);
+            LookAhead::Refresh(scene, ahead);
+            EXPECT_EQ(ahead.Runs, runs + 1) << "once an instant, not once a frame";
+            ASSERT_EQ(StateDigest::Compute(scene), digest) << "the world is only read";
+            const u64 now = Clock::Now(scene);
+            ASSERT_EQ(ahead.From, now);
+            ASSERT_EQ(ahead.Until, now + 120);
+
+            std::map<u64, Guests::Guest> expected;
+            for (const auto& guest : Guests::Find(scene)->Present)
+                expected.insert_or_assign(guest.Id, guest);
+            std::vector<LookAhead::Act> first;
+            std::vector<LookAhead::Act> later;
+            for (const auto& act : ahead.Known())
+            {
+                (act.At < now + 60 ? first : later).push_back(act);
+                if (act.At >= now + 60)
+                    continue;
+                arrived += expected.contains(act.After.Id) ? 0u : 1u;
+                joined += act.After.Act == Guests::Activity::WithLift;
+                expected.insert_or_assign(act.After.Id, act.After);
+                ++acts;
+            }
+            if (minute > 0)
+            {
+                ASSERT_EQ(first.size(), second.size());
+                for (sizet i = 0; i < first.size(); ++i)
+                    EXPECT_EQ(Summary(first[i]), Summary(second[i])) << "foreseen two ticks ahead as well";
+            }
+            second = std::move(later);
+
+            ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, now + 60));
+            for (const auto& guest : Guests::Find(scene)->Present)
+            {
+                // Handed back at the very second the tick ended: its first act is in the next.
+                if (guest.Act == Guests::Activity::Deciding && guest.Since == now + 60)
+                    continue;
+                const auto known = expected.find(guest.Id);
+                ASSERT_NE(known, expected.end()) << "guest " << guest.Id << " came unseen";
+                EXPECT_EQ(Summary(guest), Summary(known->second)) << "guest " << guest.Id;
+            }
+        }
+        EXPECT_GT(acts, 200u);
+        EXPECT_GT(joined, 50u);
+        EXPECT_GT(arrived, 50u);
+    }
+
+    // Acceptance: at the watch speed and 60 frames a second nobody moves more than
+    // 0.3 m between two frames, from the run into the queue, onto the lift, off it and
+    // down again, over four ticks. This is the mapping alone: nothing here holds
+    // anybody back. And who skis on does not stop where one run meets the next.
+    TEST(KestrelWatchSpeed, NobodyJumpsAndNobodyWaitsForTheTick)
+    {
+        for (const u64 when : { kQuiet, kBusy })
+        {
+            SCOPED_TRACE(when == kQuiet ? "quiet" : "busy");
+            Resort resort;
+            ASSERT_NO_FATAL_FAILURE(resort.Open(when));
+            auto& scene = *resort.World;
+            ASSERT_NO_FATAL_FAILURE(resort.Watch());
+            GC::ProxyWorld world;
+            world.Watching = true;
+            world.Cableways.Joining = &world.Ahead.Joining;
+            world.Cableways.ForecastSeconds = 20.0;
+            std::array<GC::BodyClips, GC::kBodyCount> clips{};
+            for (auto& body : clips)
+                body.Duration.fill(1.0f);
+            GC::Frame previous, frame;
+            std::map<u64, glm::vec3> before;
+            std::map<u64, f32> pace; // the last frame's step
+            u32 jumps = 0, onward = 0, stopped = 0, boarded = 0;
+            f32 widest = 0.0f;
+            const u64 from = Clock::Now(scene);
+            for (u32 i = 0; i < 4 * 60 * 60; ++i)
+            {
+                scene.OnUpdateRuntime(Timestep{ kFrame });
+                const f64 now = GC::PresentationSeconds(scene);
+                LookAhead::Refresh(scene, world.Ahead);
+                LiftVisuals::Present(scene, world.Cableways, now, false);
+                GC::Refresh(scene, world);
+                (void)GC::BuildMembers(scene, world, now, 0.0f, clips, previous, frame);
+                std::array<std::span<const InstanceData>, GC::kBodyCount> bodies;
+                for (u32 body = 0; body < GC::kBodyCount; ++body)
+                    bodies[body] = { frame.Members[body].GetData(), static_cast<sizet>(frame.Members[body].Num()) };
+                auto places = Places(scene, bodies);
+                for (const auto& [id, at] : places)
+                {
+                    const auto last = before.find(id);
+                    if (last == before.end())
+                        continue;
+                    const f32 step = glm::distance(at, last->second);
+                    pace[id] = step;
+                    widest = std::max(widest, step);
+                    if (step >= 0.3f && ++jumps < 20)
+                        ADD_FAILURE() << "guest " << id << " moves " << step << " m at " << now - static_cast<f64>(from) << " s";
+                }
+                // The frame in which somebody passes a junction, or joins the queue.
+                for (const auto& act : world.Ahead.Known())
+                {
+                    if (static_cast<f64>(act.At) > now || static_cast<f64>(act.At) <= now - kFrame || act.From != LookAhead::Came::Run)
+                        continue;
+                    const u64 id = act.After.Id & ~Lifts::kGuestRiderBit;
+                    boarded += act.After.Act == Guests::Activity::WithLift;
+                    if (act.After.Act != Guests::Activity::Skiing || !pace.contains(id))
+                        continue;
+                    ++onward;
+                    stopped += pace[id] < 0.02f;
+                }
+                before = std::move(places);
+                std::swap(previous, frame);
+            }
+            EXPECT_EQ(Clock::Now(scene), from + 4 * 60) << "a second is a second";
+            EXPECT_EQ(jumps, 0u);
+            EXPECT_GT(widest, 0.05f) << "control: they do move";
+            EXPECT_LT(widest, GC::kWatchMetresPerSecond * kFrame) << "slower than anybody is ever held back to";
+            EXPECT_GT(onward, 5u);
+            EXPECT_EQ(stopped, 0u) << "of " << onward << " who ski on";
+            EXPECT_GT(boarded, 5u);
+        }
+    }
+
+    // What the player orders shows in the next frame, though the simulation acts on it
+    // at its next tick; the ticks ahead are run again with it. People then go to where
+    // the order has them, none faster than the acceptance allows. And the outcome is
+    // the one of the same order in a world nobody looked at.
+    TEST(KestrelWatchSpeed, AnOrderShowsAtOnceAndTheDigestDoesNotSeeTheWatching)
+    {
+        Resort watched, unseen;
+        ASSERT_NO_FATAL_FAILURE(watched.Open(kBusy));
+        ASSERT_NO_FATAL_FAILURE(unseen.Open(kBusy));
+        auto& scene = *watched.World;
+        ASSERT_EQ(StateDigest::Compute(scene), StateDigest::Compute(*unseen.World));
+        const auto* tow = Lifts::FindLift(*Lifts::Find(scene), watched.Tow);
+        ASSERT_GT(tow->QueueLength(), 10u);
+        std::vector<u64> waiting;
+        for (u32 i = 4; i < 10; ++i)
+            waiting.push_back(tow->Queue[static_cast<i32>(tow->QueueHead + i)].Id & ~Lifts::kGuestRiderBit);
+        const auto drawn = [&](const std::map<u64, glm::vec3>& places)
+        { return std::ranges::count_if(waiting, [&](u64 id)
+                                       { return places.contains(id); }); };
+
+        ASSERT_NO_FATAL_FAILURE(watched.Watch());
+        std::map<u64, glm::vec3> before;
+        const auto run = [&](u32 frames)
+        {
+            for (u32 i = 0; i < frames; ++i)
+            {
+                scene.OnUpdateRuntime(Timestep{ kFrame });
+                GC::Present(scene, kFrame, false);
+                auto places = Places(scene, GC::Members(scene));
+                for (const auto& [id, at] : places)
+                {
+                    if (const auto last = before.find(id); last != before.end())
+                        ASSERT_LT(glm::distance(at, last->second), 0.3f) << "guest " << id << ", frame " << i;
+                }
+                before = std::move(places);
+            }
+        };
+        ASSERT_NO_FATAL_FAILURE(run(2 * 60));
+        ASSERT_EQ(drawn(before), std::ssize(waiting));
+        const u32 looked = GC::LookAheadRuns(scene);
+        const u64 instant = Clock::Now(scene);
+        ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Construction::kSetClosures, Construction::ClosuresCommand{ watched.Record, Construction::Safety }));
+        ASSERT_NO_FATAL_FAILURE(run(1));
+        EXPECT_EQ(Clock::Now(scene), instant) << "still inside the same tick";
+        EXPECT_EQ(GC::LookAheadRuns(scene), looked + 1);
+        EXPECT_EQ(drawn(before), 0) << "turned away where they came in, they go home: at once, not at the end of the minute";
+        ASSERT_NO_FATAL_FAILURE(run(2 * 60 * 60));
+
+        ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(*unseen.World, instant));
+        ASSERT_NO_FATAL_FAILURE(ApplyNow(*unseen.World, Construction::kSetClosures, Construction::ClosuresCommand{ unseen.Record, Construction::Safety }));
+        const u64 end = Clock::Now(scene);
+        ASSERT_GT(end, instant);
+        ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(*unseen.World, end));
+        EXPECT_EQ(StateDigest::Compute(scene), StateDigest::Compute(*unseen.World));
+    }
+
+    // An order can leave somebody metres from where it should be now, and it walks there. A
+    // pause stops that as well: nobody moves until the clock does, also when the next order
+    // is given in the pause.
+    TEST(KestrelWatchSpeed, NobodyMovesInAPauseWhateverIsOrdered)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open(kBusy));
+        auto& scene = *resort.World;
+        ASSERT_NO_FATAL_FAILURE(resort.Watch());
+        const auto run = [&](u32 frames, const auto& check)
+        {
+            for (u32 i = 0; i < frames; ++i)
+            {
+                scene.OnUpdateRuntime(Timestep{ kFrame });
+                GC::Present(scene, kFrame, false);
+                ASSERT_NO_FATAL_FAILURE(check(i));
+            }
+        };
+        const auto pause = [&](bool on)
+        { return SetSimulationSpeedCommand{ on ? 0u : Clock::kWatchSpeed, 0 }; };
+        ASSERT_NO_FATAL_FAILURE(run(60, [](u32) {}));
+        ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Clock::kSetSpeedCommand, pause(true)));
+        GC::Present(scene, kFrame, false);
+
+        // Somebody well back in the queue is five metres from its place, as after an order.
+        const auto* tow = Lifts::FindLift(*Lifts::Find(scene), resort.Tow);
+        ASSERT_GT(tow->QueueLength(), 10u);
+        const u64 astray = tow->Queue[static_cast<i32>(tow->QueueHead + 8)].Id & ~Lifts::kGuestRiderBit;
+        const glm::vec3 home = Places(scene, GC::Members(scene)).at(astray);
+        for (const auto entity : scene.GetAllEntitiesWith<InstancedMeshComponent>())
+        {
+            auto& instances = Entity{ entity, &scene }.GetComponent<InstancedMeshComponent>().Instances;
+            for (const auto& body : GC::Members(scene))
+            {
+                for (i32 i = 0; !body.empty() && body.data() == instances.GetData() && i < instances.Num(); ++i)
+                {
+                    if (instances[i].StableID == astray)
+                        instances[i].Transform[3].x += 5.0f;
+                }
+            }
+        }
+        auto held = Places(scene, GC::Members(scene));
+        ASSERT_NEAR(glm::distance(held.at(astray), home), 5.0f, 1e-3f);
+        const auto still = [&](u32 frame)
+        {
+            for (const auto& [id, at] : Places(scene, GC::Members(scene)))
+            {
+                if (const auto last = held.find(id); last != held.end())
+                    ASSERT_LT(glm::distance(at, last->second), 1e-4f) << "guest " << id << ", frame " << frame << " of the pause";
+            }
+        };
+        ASSERT_NO_FATAL_FAILURE(run(60, still));
+
+        // The clock runs again: it walks over, no faster than anybody may.
+        ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Clock::kSetSpeedCommand, pause(false)));
+        auto before = held;
+        ASSERT_NO_FATAL_FAILURE(run(60, [&](u32 frame)
+                                    {
+            auto places = Places(scene, GC::Members(scene));
+            for (const auto& [id, at] : places)
+            {
+                if (const auto last = before.find(id); last != before.end())
+                    ASSERT_LT(glm::distance(at, last->second), 0.3f) << "guest " << id << ", frame " << frame;
+            }
+            before = std::move(places); }));
+        EXPECT_LT(glm::distance(before.at(astray), home), 2.0f) << "control: it was held back by the pause alone";
+
+        // An order given in a pause shows, but moves nobody.
+        ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Clock::kSetSpeedCommand, pause(true)));
+        GC::Present(scene, kFrame, false);
+        held = Places(scene, GC::Members(scene));
+        const u32 looked = GC::LookAheadRuns(scene);
+        ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Construction::kSetClosures, Construction::ClosuresCommand{ resort.Record, Construction::Safety }));
+        ASSERT_NO_FATAL_FAILURE(run(60, still));
+        EXPECT_EQ(GC::LookAheadRuns(scene), looked + 1) << "the order was seen";
+        EXPECT_FALSE(Places(scene, GC::Members(scene)).contains(astray)) << "and turned the queue away";
+    }
+
+    // A game saved while it is watched, in the middle of a tick, comes back at the watch
+    // speed and with everybody where they were.
+    TEST(KestrelWatchSpeed, ASaveInsideATickComesBackAsItWas)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open(kBusy));
+        auto& scene = *resort.World;
+        ASSERT_NO_FATAL_FAILURE(resort.Watch());
+        for (u32 i = 0; i < 90 * 60; ++i)
+        {
+            scene.OnUpdateRuntime(Timestep{ kFrame });
+            if (i % 60 == 0)
+                GC::Present(scene, 1.0f, false);
+        }
+        // Pausing keeps the picture as well: it is still the watched one.
+        ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 0, 0 }));
+        EXPECT_TRUE(Clock::IsWatching(*Clock::Find(scene)));
+        ASSERT_GT(Clock::Find(scene)->Pacing.OwedMicroseconds, 20'000'000u);
+
+        auto restored = Scene::Create();
+        restored->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, SaveGameSerializer::CaptureSceneState(scene)));
+        const auto& pacing = Clock::Find(*restored)->Pacing;
+        EXPECT_EQ(pacing.LastRunningSpeed, Clock::kWatchSpeed) << "resuming goes back to watching";
+        EXPECT_EQ(pacing.OwedMicroseconds, Clock::Find(scene)->Pacing.OwedMicroseconds);
+        GC::Present(scene, 1.0f, false);
+        GC::Present(*restored, 0.0f, false);
+        const auto here = Places(scene, GC::Members(scene));
+        const auto there = Places(*restored, GC::Members(*restored));
+        ASSERT_EQ(here.size(), there.size());
+        ASSERT_GT(here.size(), 100u);
+        u32 apart = 0;
+        for (const auto& [id, at] : here)
+        {
+            ASSERT_TRUE(there.contains(id));
+            apart += glm::distance(at, there.at(id)) > 0.05f;
+        }
+        EXPECT_EQ(apart, 0u) << "of " << here.size();
+    }
+
+    // Day visitors who come in at the end of a tick are still on their way to the queue when
+    // it is saved. The save does not say how they came; that they have not skied yet does.
+    TEST(KestrelWatchSpeed, WhoHasJustArrivedIsStillOnItsWayToTheQueueAfterALoad)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open(kBusy));
+        auto& scene = *resort.World;
+        ASSERT_NO_FATAL_FAILURE(resort.Watch());
+        u32 arrivals = 0, onTheirWay = 0;
+        for (u32 minute = 0; minute < 6; ++minute)
+        {
+            const u64 next = Clock::Now(scene) + 60;
+            for (u32 i = 0; i < 120 && Clock::Now(scene) < next; ++i)
+            {
+                scene.OnUpdateRuntime(Timestep{ 0.5f });
+                GC::Present(scene, 0.5f, false);
+            }
+            ASSERT_EQ(Clock::Now(scene), next);
+            auto restored = Scene::Create();
+            restored->SetRenderingEnabled(false);
+            ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, SaveGameSerializer::CaptureSceneState(scene)));
+            GC::Present(*restored, 0.0f, false);
+            const auto here = Places(scene, GC::Members(scene));
+            const auto there = Places(*restored, GC::Members(*restored));
+            std::vector<u64> fresh;
+            for (const auto& guest : Guests::Find(scene)->Present)
+            {
+                const u64 id = guest.Id & ~Lifts::kGuestRiderBit;
+                if (guest.Act != Guests::Activity::WithLift || guest.Runs != 0 || guest.Rides != 0 || guest.Since + 2 <= next || !here.contains(id))
+                    continue;
+                ++arrivals;
+                fresh.push_back(id);
+                ASSERT_TRUE(there.contains(id));
+                EXPECT_LT(glm::distance(here.at(id), there.at(id)), 0.05f) << "guest " << id << ", in the queue since " << next - guest.Since << " s";
+            }
+            for (u32 i = 0; i < 16; ++i)
+            {
+                scene.OnUpdateRuntime(Timestep{ 0.5f });
+                GC::Present(scene, 0.5f, false);
+            }
+            const auto later = Places(scene, GC::Members(scene));
+            for (const u64 id : fresh)
+                onTheirWay += later.contains(id) && glm::distance(later.at(id), here.at(id)) > 1.0f;
+        }
+        EXPECT_GT(arrivals, 2u);
+        EXPECT_GT(onTheirWay, 0u) << "control: they were still on their way when it was saved";
+    }
+} // namespace Kestrel::Tests

@@ -251,6 +251,7 @@ Status: consolidated v1.0 draft. Each source decision has one canonical topic ho
 | D-22 | Accepted; owner decision 2026-12-22, first round owed by #2170 after CP1 | [D-22](VISION.md#d-22) |
 | D-23 | Accepted; owner decision 2026-12-22 | [D-23](experience/advisors-and-onboarding.md#d-23) |
 | D-24 | Accepted; owner decision 2026-12-22 | [D-24](validation/playtesting.md#d-24) |
+| D-25 | Accepted; owner decision 2026-12-23 | [D-25](gameplay/guests-and-networks.md#d-25) |
 
 AUD-21 to AUD-28 are owner decisions of 2026-11-28 from the EXP-17 backlog reconciliation, recorded [on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7241796309).
 

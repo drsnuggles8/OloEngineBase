@@ -6,15 +6,21 @@
 // is touched: the frames render into the renderer's own targets. One device per test process
 // (run each test that uses it in its own process, as its env gate says).
 
+#include "Kestrel/Presentation/LiftVisuals.h"
+
 #include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/Ref.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/Framebuffer.h"
 #include "OloEngine/Renderer/GraphicsContext.h"
+#include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
+#include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/Renderer.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
+#include "OloEngine/Scene/Entity.h"
+#include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Task/Scheduler.h"
 
 #include <GLFW/glfw3.h>
@@ -137,10 +143,24 @@ namespace Kestrel::Tests
         }
     };
 
-    // Reads the UI composite (the frame as the player sees it) and writes it to `file`; returns
-    // its RGBA rows top-down, or nothing when the frame could not be read (no PNG is written then,
-    // so a good screenshot is never overwritten by bytes that are not the frame).
-    inline std::vector<u8> CaptureUIComposite(const std::filesystem::path& file)
+    // Every part of every lift has its model. One that did not load leaves an empty batch with
+    // its instances in place: a hole in the picture and an error in the log, no failure.
+    inline void CheckLiftModels(OloEngine::Scene& scene, const LiftVisuals::World& lifts)
+    {
+        ASSERT_FALSE(lifts.SharedOwners.IsEmpty());
+        for (const u64 owner : lifts.SharedOwners)
+        {
+            auto entity = scene.TryGetEntityWithUUID(OloEngine::UUID(owner));
+            ASSERT_TRUE(entity);
+            const auto& batch = entity->GetComponent<OloEngine::InstancedMeshComponent>();
+            ASSERT_TRUE(batch.MeshSource) << entity->GetName();
+            ASSERT_FALSE(batch.MeshSource->GetIndices().IsEmpty()) << entity->GetName();
+        }
+    }
+
+    // The UI composite (the frame as the player sees it) as RGBA rows top-down, or nothing when it
+    // could not be read.
+    inline std::vector<u8> ReadUIComposite()
     {
         using namespace OloEngine;
         const auto target = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::UIComposite);
@@ -163,8 +183,18 @@ namespace Kestrel::Tests
                 std::swap_ranges(pixels.data() + static_cast<sizet>(row) * y, pixels.data() + static_cast<sizet>(row) * (y + 1),
                                  pixels.data() + static_cast<sizet>(row) * (kCaptureHeight - 1 - y));
         }
+        return pixels;
+    }
+
+    // Reads the UI composite and writes it to `file`. No PNG is written when it could not be read,
+    // so a good screenshot is never overwritten by bytes that are not the frame.
+    inline std::vector<u8> CaptureUIComposite(const std::filesystem::path& file)
+    {
+        const auto pixels = ReadUIComposite();
+        if (pixels.empty())
+            return {};
         std::filesystem::create_directories(file.parent_path());
-        EXPECT_NE(stbi_write_png(file.string().c_str(), kCaptureWidth, kCaptureHeight, 4, pixels.data(), row), 0);
+        EXPECT_NE(stbi_write_png(file.string().c_str(), kCaptureWidth, kCaptureHeight, 4, pixels.data(), kCaptureWidth * 4), 0);
         return pixels;
     }
 

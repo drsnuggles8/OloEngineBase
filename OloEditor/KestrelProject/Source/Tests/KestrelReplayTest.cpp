@@ -854,8 +854,8 @@ namespace Kestrel::Tests
         std::string error;
         auto scene = CreateGameTraceScene(trace, &error);
         ASSERT_TRUE(scene) << error;
-        // Level 0 is a pause, and 6 is past the top speed: neither can replay.
-        for (const u32 level : { 0u, Clock::kMaxSpeed + 1 })
+        // Level 0 is a pause, and past the watch speed there is none: neither can replay.
+        for (const u32 level : { 0u, Clock::kWatchSpeed + 1 })
         {
             GameReplayOptions options;
             options.Pace = GameReplayPace::Level;
@@ -1479,9 +1479,11 @@ namespace Kestrel::Tests
             // The Guests overlay (#1861) placed on the terrain and taken off again, over and
             // over, with everything the HUD reads of it.
             bool GuestFlow = false;
+            // Real seconds an engine step.
+            f32 StepSeconds = 1.0f / 60.0f;
         };
 
-        // Every speed (1 to Clock::kMaxSpeed), every way of pacing that must not matter.
+        // Every speed (1 to Clock::kMaxSpeed, and the watch speed), every way of pacing that must not matter.
         const InvarianceVariant kVariants[] = {
             { "Headless" },
             { "Speed1", GameReplayPace::Level, 1 },
@@ -1489,6 +1491,9 @@ namespace Kestrel::Tests
             { "Speed3", GameReplayPace::Level, 3 },
             { "Speed4", GameReplayPace::Level, 4 },
             { "SpeedMax", GameReplayPace::Level, Clock::kMaxSpeed },
+            // With people on screen, who look two ticks ahead of the clock (#2182). A second a step
+            // is a simulated second, as in Speed1.
+            { "WatchSpeed", GameReplayPace::Level, Clock::kWatchSpeed, std::nullopt, false, std::nullopt, false, true, false, 1.0f },
             { "RecordedPacing", GameReplayPace::Own },
             { "Budget0", GameReplayPace::AsFastAsPossible, 0, 0u },
             { "Budget1us", GameReplayPace::AsFastAsPossible, 0, 1u },
@@ -1678,6 +1683,7 @@ namespace Kestrel::Tests
         GameReplayOptions options;
         options.Pace = variant.Pace;
         options.Level = variant.Level;
+        options.StepSeconds = variant.StepSeconds;
         if (scenario.FirstDescent)
         {
             options.BeforeCheckpoint = [](Scene& stepped, const GameTraceCheckpoint& checkpoint)
@@ -1720,13 +1726,15 @@ namespace Kestrel::Tests
         // The guest crowd presents before every step (the editor presents once per
         // displayed frame), on top of whatever the variant already does there.
         sizet mostDrawn = 0;
+        u32 lookedAhead = 0;
         if (variant.GuestCrowd)
         {
-            options.BeforeStep = [before = options.BeforeStep, &mostDrawn](Scene& stepped)
+            options.BeforeStep = [before = options.BeforeStep, &mostDrawn, &lookedAhead, seconds = variant.StepSeconds](Scene& stepped)
             {
                 if (before)
                     before(stepped);
-                GuestCrowd::Present(stepped, kFixedStep, false);
+                GuestCrowd::Present(stepped, seconds, false);
+                lookedAhead = std::max(lookedAhead, GuestCrowd::LookAheadRuns(stepped));
                 sizet drawn = 0;
                 for (const auto& members : GuestCrowd::Members(stepped))
                     drawn += members.size();
@@ -1784,6 +1792,8 @@ namespace Kestrel::Tests
         EXPECT_EQ(report.CheckpointsCompared, trace.Checkpoints.size());
         if (variant.GuestCrowd && scenario.ExpectGuests)
             EXPECT_GT(mostDrawn, 0u) << "the crowd drew guests, so the case is not vacuous";
+        if (variant.Level == Clock::kWatchSpeed && scenario.ExpectGuests)
+            EXPECT_GT(lookedAhead, 10u) << "the crowd was watched, tick after tick";
         if (variant.GuestFlow)
             EXPECT_GT(framesOn, 0u) << "the overlay was on the terrain";
         if (variant.GuestFlow && scenario.ExpectGuests)
@@ -2057,12 +2067,13 @@ namespace Kestrel::Tests
         // v11 excludes yellow pistes in construction 8 (#2068).
         // v12 adds snow operations to snowpack 3 (#1738).
         // v13 adds the market size and business days to economy 2 (#1866).
+        // v14 adds the guests' way in and out to guests 3 (#2209).
         const std::map<std::string, u32> pinned = {
             { "KestrelClockComponent", 3 },
             { "KestrelConstructionComponent", 8 },
             { "KestrelEconomyComponent", 2 },
             { "KestrelGeoReferenceComponent", kUnversioned },
-            { "KestrelGuestsComponent", 2 },
+            { "KestrelGuestsComponent", 3 },
             { "KestrelLedgerComponent", 4 },
             { "KestrelLiftsComponent", 2 },
             { "KestrelPisteNetworkComponent", 2 },
@@ -2072,7 +2083,7 @@ namespace Kestrel::Tests
             { "KestrelSnowpackComponent", 3 },
             { "KestrelWeatherComponent", 2 },
         };
-        ASSERT_EQ(kSaveVersion, 13u) << "a bump: update the table above with the blocks that changed, then this line";
+        ASSERT_EQ(kSaveVersion, 14u) << "a bump: update the table above with the blocks that changed, then this line";
         ASSERT_EQ(GameModuleHost::GetActive()->GetSaveVersion(), kSaveVersion);
 
         std::map<std::string, u32> found;

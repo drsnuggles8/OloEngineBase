@@ -499,7 +499,60 @@ namespace Kestrel::Tests
                   std::string::npos);
         AdvanceTo(*scene, 600, 0, k60Hz);
         EXPECT_NE(Refusal(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ 600, 0, 0 }).find("not in the future"), std::string::npos);
-        EXPECT_NE(Refusal(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 6, 0 }).find("speed"), std::string::npos);
+        EXPECT_NE(Refusal(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 7, 0 }).find("speed"), std::string::npos);
+    }
+
+    // The watch speed (#2182): a simulated second takes a real one. The clock ticks once
+    // a minute, the sun moves between the ticks, the rate it reports is its own, a save
+    // inside a minute keeps the part that has passed, and the state is any speed's.
+    TEST_F(KestrelClockScene, TheWatchSpeedRunsAtThePaceOfLife)
+    {
+        Ref<Scene> scene = NewScene();
+        auto& timeOfDay = scene->CreateEntity("Sun").AddComponent<TimeOfDayComponent>();
+        AdvanceTo(*scene, At(1950, 1, 1, 9), 0, k60Hz);
+        const u64 from = Clock::Now(*scene);
+        Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ Clock::kWatchSpeed, 0 });
+        ScopedLogCapture log;
+        const KestrelClockComponent& clock = *Clock::Find(*scene);
+        for (u32 i = 1; i <= 150 * 60; ++i)
+        {
+            scene->OnUpdateRuntime(Timestep{ k60Hz });
+            const f64 seconds = static_cast<f64>(clock.State.Now - from) + static_cast<f64>(clock.Pacing.OwedMicroseconds) * 1e-6;
+            ASSERT_NEAR(seconds, i / 60.0, 0.01) << "frame " << i;
+            ASSERT_NEAR(timeOfDay.m_TimeOfDayHours, 9.0 + seconds / 3600.0, 1e-3);
+        }
+        EXPECT_EQ(clock.State.Now, from + 120);
+        EXPECT_EQ(ViewValue<u32>(*scene, Clock::kViewSpeed), Clock::kWatchSpeed);
+        EXPECT_EQ(ViewValue<u32>(*scene, Clock::kViewLastRunningSpeed), Clock::kWatchSpeed);
+        EXPECT_EQ(ViewValue<u32>(*scene, Clock::kViewMaxSpeed), 5u) << "it is not one of the numbered speeds";
+        EXPECT_EQ(ViewValue<f32>(*scene, Clock::kViewTargetRate), 1.0f);
+        EXPECT_NEAR(ViewValue<f32>(*scene, Clock::kViewAchievedRate), 1.0f, 0.02f) << "over a minute, not 0 for 59 seconds of it";
+        EXPECT_EQ(log.Count("saturated"), 0u);
+
+        const std::vector<u8> save = SaveGameSerializer::CaptureSceneState(*scene);
+        Ref<Scene> loaded = NewScene();
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*loaded, save));
+        EXPECT_EQ(Clock::Find(*loaded)->Pacing, clock.Pacing);
+        for (Ref<Scene> world : { scene, loaded })
+        {
+            for (u32 i = 0; i < 31 * 60; ++i)
+                world->OnUpdateRuntime(Timestep{ k60Hz });
+            EXPECT_EQ(Clock::Now(*world), from + 180) << "the half minute that had passed counts";
+        }
+        Ref<Scene> fast = NewScene();
+        AdvanceTo(*fast, from + 180, 0, k60Hz);
+        EXPECT_EQ(Clock::Find(*fast)->State, clock.State);
+        EXPECT_EQ(StateDigest::Compute(*fast), StateDigest::Compute(*scene));
+
+        // An advance is not watched, and what stops it leaves the player watching again.
+        Submit(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ from + 600, 0, 0 });
+        ASSERT_TRUE(RunUntilStopped(*scene, k60Hz));
+        EXPECT_EQ(clock.Pacing.Speed, 0u);
+        EXPECT_EQ(clock.Pacing.LastRunningSpeed, Clock::kWatchSpeed);
+        EXPECT_TRUE(Clock::IsWatching(clock));
+        Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 1, 0 });
+        scene->OnUpdateRuntime(Timestep{ k60Hz });
+        EXPECT_FALSE(Clock::IsWatching(clock));
     }
 
     // When the step budget cannot keep up with the speed, the clock reports the
@@ -633,10 +686,15 @@ namespace Kestrel::Tests
                 { c.State.Now = 61; });
         refused("a calendar delivered past the clock", [](KestrelClockComponent& c)
                 { c.State.CalendarCursor = 120; });
-        refused("a speed above 5", [](KestrelClockComponent& c)
-                { c.Pacing.Speed = 6; });
-        refused("a last running speed above 5", [](KestrelClockComponent& c)
-                { c.Pacing.LastRunningSpeed = 6; });
+        refused("a speed that is none", [](KestrelClockComponent& c)
+                { c.Pacing.Speed = Clock::kWatchSpeed + 1; });
+        refused("a last running speed that is none", [](KestrelClockComponent& c)
+                { c.Pacing.LastRunningSpeed = Clock::kWatchSpeed + 1; });
+        refused("an advance at the watch speed", [](KestrelClockComponent& c)
+                {
+                    c.Pacing.Advancing = true;
+                    c.Pacing.AdvanceTarget = 600;
+                    c.Pacing.AdvanceSpeed = Clock::kWatchSpeed; });
         refused("a clock that ran without delivering its first instant", [](KestrelClockComponent& c)
                 {
                     c.State.Now = 600;
@@ -1111,6 +1169,18 @@ namespace Kestrel::Tests
         RunFrames(2);
         EXPECT_EQ(Clock::Find(*m_Scene)->Pacing.Speed, 5u);
         EXPECT_EQ(restoredStatus->GetComponent<UITextComponent>().m_Text, "Speed 5");
+
+        // Watching (#2182), an advance that stops says why, and resuming goes back to it.
+        Submit(*m_Scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ Clock::kWatchSpeed, 0 });
+        RunFrames(2);
+        EXPECT_EQ(restoredStatus->GetComponent<UITextComponent>().m_Text, "Watch");
+        AdvanceTo(*m_Scene, Clock::Now(*m_Scene) + kMinute, 0, k60Hz);
+        EXPECT_EQ(restoredStatus->GetComponent<UITextComponent>().m_Text, "Stopped: target reached");
+        EXPECT_EQ(probe->GetFieldValue<i32>("LastRunningSpeed"), static_cast<i32>(Clock::kWatchSpeed));
+        probe->SetFieldValue<bool>("Resume", true);
+        RunFrames(2);
+        EXPECT_EQ(Clock::Find(*m_Scene)->Pacing.Speed, Clock::kWatchSpeed);
+        EXPECT_EQ(restoredStatus->GetComponent<UITextComponent>().m_Text, "Watch");
     }
 
     // A widget hidden when the game was saved is saved at its parked position. The

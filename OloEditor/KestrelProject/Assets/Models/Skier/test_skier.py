@@ -177,6 +177,32 @@ class SkierAuthoringTest(unittest.TestCase):
                 self.assertEqual(moves, expected.name == "Walk" or not expected.cycle)
         self.assertEqual(clip_style("Fall", 1), clip_style("GetUp", 0))
 
+    def test_lift_clips_join_the_poses_they_come_between(self):
+        # The game holds a phase of these clips, so nothing blends their ends.
+        def step(first, second):
+            return max(sqrt(dot(sub(first[name][0], second[name][0]), sub(first[name][0], second[name][0])))
+                       for name in first)
+
+        def pose(name, phase):
+            return skier_pose(clip_style(name, phase))
+
+        queue = pose("Queue", 0)
+        for name, phase in (("Shuffle", 0), ("Shuffle", .5), ("Shuffle", 1), ("Wait", 0), ("Wait", .5), ("Wait", 1),
+                            ("BoardBar", 0), ("BoardChair", 0)):
+            self.assertLess(step(queue, pose(name, phase)), 1e-6, (name, phase))
+        self.assertLess(step(pose("BoardBar", 1), pose("TBar", 0)), 1e-6)
+        self.assertLess(step(pose("BoardChair", 1), pose("Chair", 0)), 1e-6)
+        self.assertLess(step(pose("Attendant", 0), pose("Attendant", .5)), 1e-6)
+        # Each says something: its middle is not the pose it starts from.
+        for name, phase in (("Shuffle", .25), ("Wait", .15), ("Wait", .65), ("BoardBar", .5), ("BoardChair", .5)):
+            self.assertGreater(step(queue, pose(name, phase)), .05, (name, phase))
+        self.assertGreater(step(pose("Attendant", 0), pose("Attendant", .625)), .4)
+        for clip in CLIPS[-5:]:
+            frames = int(clip.seconds * 60)
+            for frame in range(frames):
+                self.assertLess(step(pose(clip.name, frame / frames), pose(clip.name, (frame + 1) / frames)), .03,
+                                (clip.name, frame))
+
     def test_carrier_contact_during_the_ride(self):
         self.assertGreater(carriers(7)["TBar"][0][1], carriers(4.5)["TBar"][0][1])
         for t in (4.5, 5, 6, 7):

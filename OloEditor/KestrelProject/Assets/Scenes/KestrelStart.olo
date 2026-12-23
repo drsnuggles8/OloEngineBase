@@ -415,6 +415,7 @@ Entities:
         - 173000000001011
         - 173000000001013
         - 173000000001015
+        - 174000000000084
         - 173000000001017
         - 173000000001018
         - 173000000001019
@@ -423,7 +424,7 @@ Entities:
       AnchorMin: [1, 0]
       AnchorMax: [1, 0]
       AnchoredPosition: [-11, 9]
-      SizeDelta: [272, 32]
+      SizeDelta: [293, 32]
       Pivot: [1, 0]
     UIPanelComponent:
       BackgroundColor: [0.08, 0.1, 0.12, 0.8]
@@ -473,7 +474,7 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [90, 6]
+      AnchoredPosition: [111, 6]
       SizeDelta: [20, 20]
       Pivot: [0, 0]
     UIButtonComponent:
@@ -509,7 +510,7 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [111, 6]
+      AnchoredPosition: [132, 6]
       SizeDelta: [20, 20]
       Pivot: [0, 0]
     UIButtonComponent:
@@ -545,7 +546,7 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [132, 6]
+      AnchoredPosition: [153, 6]
       SizeDelta: [20, 20]
       Pivot: [0, 0]
     UIButtonComponent:
@@ -581,7 +582,7 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [153, 6]
+      AnchoredPosition: [174, 6]
       SizeDelta: [20, 20]
       Pivot: [0, 0]
     UIButtonComponent:
@@ -617,7 +618,7 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [174, 6]
+      AnchoredPosition: [195, 6]
       SizeDelta: [20, 20]
       Pivot: [0, 0]
     UIButtonComponent:
@@ -643,6 +644,42 @@ Entities:
       FontSize: 14
       Color: [1, 1, 1, 1]
       Alignment: 4
+  - Entity: 174000000000084
+    TagComponent:
+      Tag: Speed Button 6
+    RelationshipComponent:
+      ParentHandle: 173000000001004
+      Children:
+        - 174000000000085
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [90, 6]
+      SizeDelta: [20, 20]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 174000000000085
+    TagComponent:
+      Tag: Speed Label 6
+    RelationshipComponent:
+      ParentHandle: 174000000000084
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [20, 20]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "W"
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 4
   - Entity: 173000000001017
     TagComponent:
       Tag: Speed Marker
@@ -652,7 +689,7 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [97, 27]
+      AnchoredPosition: [118, 27]
       SizeDelta: [6, 1.5]
       Pivot: [0, 0]
     UIPanelComponent:
@@ -701,7 +738,7 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [204, 4]
+      AnchoredPosition: [225, 4]
       SizeDelta: [62, 24]
       Pivot: [0, 0]
     UIButtonComponent:
@@ -8402,7 +8439,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [66, 4]
-      SizeDelta: [132, 24]
+      SizeDelta: [153, 24]
       Pivot: [0, 0]
     UIPanelComponent:
       BackgroundColor: [0.08, 0.1, 0.12, 0.9]

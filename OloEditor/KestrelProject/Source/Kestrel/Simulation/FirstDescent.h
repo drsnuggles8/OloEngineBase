@@ -4,11 +4,9 @@
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 
 #include <algorithm>
-#include <cstdlib>
 
-// The Slice Valley base area. A valley station here doubles as the access
-// node itself. Guests need no fictitious downhill path from a car park and
-// their way home is the exact station the player joined, even after a save.
+// The Slice Valley site: its parcel, and where the guided first lift stands. A lift may
+// start anywhere; which valley stations guests come to on foot is Arrival's to say (#2209).
 namespace Kestrel::FirstDescent
 {
     inline constexpr u64 kMorning = (8 * 60 + 25) * 60;
@@ -16,16 +14,10 @@ namespace Kestrel::FirstDescent
     inline constexpr PisteNetwork::Point kBase{ 34'200, -181'600 };
     inline constexpr i32 kRadius = 4'500;
 
-    inline bool InBase(PisteNetwork::Point point)
+    // The lower station of a built lift.
+    inline bool IsValleyStation(const PisteNetwork::Network& network, const PisteNetwork::Node& node)
     {
-        const i64 dx = static_cast<i64>(point.X) - kBase.X;
-        const i64 dz = static_cast<i64>(point.Z) - kBase.Z;
-        return std::abs(dx) <= kRadius && std::abs(dz) <= kRadius && dx * dx + dz * dz <= kRadius * kRadius;
-    }
-
-    inline bool HasAccess(const PisteNetwork::Network& network, const PisteNetwork::Node& node)
-    {
-        if (node.Kind != PisteNetwork::NodeKind::LiftStation || !node.ConstructionObject || !InBase(node.Position))
+        if (node.Kind != PisteNetwork::NodeKind::LiftStation || !node.ConstructionObject)
             return false;
         const auto& graph = network.GetGraph();
         return std::ranges::any_of(graph.Nodes.at(node.Key).Outgoing, [&](u64 id)

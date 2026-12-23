@@ -15,7 +15,10 @@
 // (section "On screen").
 
 #include "Kestrel/Guests/KestrelGuestsComponent.h"
+#include "Kestrel/Presentation/LiftBoarding.h"
 #include "Kestrel/Presentation/LiftVisuals.h"
+#include "Kestrel/Presentation/LookAhead.h"
+#include "Kestrel/Presentation/ValleyVisuals.h"
 
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Core/Base.h"
@@ -51,6 +54,12 @@ namespace Kestrel::GuestCrowd
         Chair,
         TBar,
         Fall,
+        // At the lifts (#2175): held at a phase, never left running.
+        Shuffle,
+        Wait,
+        BoardBar,
+        BoardChair,
+        Attendant,
         Count
     };
     inline constexpr u32 kClipCount = static_cast<u32>(Clip::Count);
@@ -88,10 +97,12 @@ namespace Kestrel::GuestCrowd
         OloEngine::TArray<f32> Bend;       // the run's change of heading per metre at each point
         OloEngine::TArray<f32> Along;      // cumulative length at each point
         f32 Length = 0.0f;
+        u64 From = 0; // the nodes it starts and ends at; 0 in a path without a network
+        u64 To = 0;
     };
 
-    // Queue positions and the fallback for a network-only fixture with no
-    // engineered construction record. Built lifts use the carrier frame.
+    // A lift as the network has it. Alone it draws a network-only fixture with no
+    // engineered construction record; built lifts use the carrier frame and stations.
     struct Line
     {
         glm::vec3 Bottom{ 0.0f };
@@ -100,6 +111,27 @@ namespace Kestrel::GuestCrowd
         OloEngine::TArray<f32> QueueGround; // ground height behind the bottom station, every kQueueGroundStep metres
         u32 RideSeconds = 0;                // loading point to clear of the top station
         bool Aerial = false;
+        u64 From = 0; // the nodes its stations are
+        u64 To = 0;
+        LiftBoarding::Valley Queue; // the queue's shape for a lift without a construction record
+    };
+
+    // What stands by a node, for the people who wait there.
+    struct Surroundings
+    {
+        OloEngine::TArray<LiftBoarding::Area> Areas; // ground kept free: stations, queues, tracks
+        u64 Record = 0;                              // a built line whose station's snow they stand on, or 0
+        i32 End = 0;                                 // that station: 0 the valley's, 1 the top one
+        // Everybody who sets off from here came up that one lift, so a guest who
+        // was handed back a moment ago is still on its way out of it.
+        bool ByLift = false;
+    };
+
+    // A restaurant or hut, for those who walk over to it from their stop: its box on the ground.
+    struct Shelter
+    {
+        glm::vec3 Middle{ 0.0f };
+        glm::vec2 Half{ 0.0f };
     };
 
     inline constexpr f32 kQueueGroundStep = 4.0f;
@@ -113,6 +145,8 @@ namespace Kestrel::GuestCrowd
         u64 Arrival = 0;   // on the line: the second it is clear of the top station
         f32 Across = 0.0f; // on the line: metres beside the line, for riders sharing a carrier
         bool OnLine = false;
+        u64 Ordinal = 0; // in the queue: its number among the lift's riders today, which no boarding changes
+        u64 Since = 0;   // of one who will join (ProxyWorld::Joining): the second it does
     };
 
     // Everything MapGuest reads besides the guest: derived from the piste
@@ -123,13 +157,32 @@ namespace Kestrel::GuestCrowd
         LiftVisuals::World Cableways;
         std::unordered_map<u64, Path> Runs;
         std::unordered_map<u64, Line> Lifts;
-        std::unordered_map<u64, glm::vec3> Nodes; // node positions, metres, with their heights
-        OloEngine::TArray<RiderPlace> Riders;     // sorted by Rider
+        std::unordered_map<u64, glm::vec3> Nodes;     // node positions, metres, with their heights
+        std::unordered_map<u64, Surroundings> Places; // of the nodes that are stations
+        std::unordered_map<u64, Shelter> Shelters;    // by construction record
+        ValleyVisuals::World Valley;                  // the way in and out (#2209)
+        CalendarConfig Calendar;
+        // The clock's tick. What a guest decides inside one is known, and shown,
+        // from its end. 0: shown from the second it happens (fixtures).
+        f64 TickSeconds = 0.0;
+        // The watch speed (Clock::IsWatching): what a guest decides is known, and
+        // shown, at the second it happens (LookAhead).
+        bool Watching = false;
+        LookAhead::State Ahead;
+        OloEngine::TArray<RiderPlace> Riders;  // sorted by Rider
+        OloEngine::TArray<RiderPlace> Joining; // who joins a queue within Ahead, sorted by Rider and Since
         u64 NetworkRevision = ~0ull;
         u64 GroundKey = ~0ull;
         u64 ContentFingerprint = ~0ull;
         u64 LiftsKey = ~0ull;
+        u64 SeatsAt = ~0ull; // the tick RecallSeats last ran at
     };
+
+    // Gives everybody who came off a lift a moment ago a seat it had there, if nobody saw
+    // it ride: a loaded save, or a speed that skipped it. Who was handed back in one second
+    // shared a carrier, so they get one each; which side was whose is not recorded. Reads
+    // the world's lifts, runs and drawn lines.
+    void RecallSeats(const KestrelGuestsComponent& guests, u64 now, ProxyWorld& world);
 
     // Rebuilds what changed. Reads only.
     void Refresh(const OloEngine::Scene& scene, ProxyWorld& world);
@@ -140,10 +193,24 @@ namespace Kestrel::GuestCrowd
 
     // ── The seam (#1928) ────────────────────────────────────────────────────
 
+    // What is known around a guest's record at the watch speed: how it came to be
+    // where it began, and what it does next.
+    struct Passage
+    {
+        LookAhead::Came From = LookAhead::Came::Unknown;
+        const LookAhead::Act* Next = nullptr;
+        std::span<const ValleyVisuals::Coach> Coaches{}; // on the map at that instant
+    };
+
     // How guest `guest` is drawn at presentation second `now`, with `animation`
     // seconds of real playback time on its clips. False for a guest that is not
-    // on the snow: resting inside a building or gone home.
-    [[nodiscard]] bool MapGuest(const Guests::Guest& guest, const ProxyWorld& world, f64 now, f32 animation, Proxy& out);
+    // on the snow: inside a building or a coach, or gone home.
+    [[nodiscard]] bool MapGuest(const Guests::Guest& guest, const ProxyWorld& world, f64 now, f32 animation, Proxy& out, const Passage& passage = {});
+
+    // At the watch speed nobody moves faster than this, metres a real second: 0.29 m
+    // in a frame of 1/60 s. Skiing and riding stay below it. It only holds back a
+    // guest whose place an order has just changed, who then goes there.
+    inline constexpr f32 kWatchMetresPerSecond = 17.4f;
 
     // ── Crowd members ───────────────────────────────────────────────────────
 
@@ -160,15 +227,24 @@ namespace Kestrel::GuestCrowd
     [[nodiscard]] OloEngine::InstanceData ToMember(const Proxy& proxy, u64 stableId, const glm::vec3& rebasedOrigin,
                                                    const BodyClips& clips, const glm::mat4* previous);
 
-    // Every guest's member, per body, sorted by StableID (the guest's serial).
+    // Every guest's member, per body, sorted by StableID (the guest's serial; the
+    // lifts' attendants follow, numbered from kAttendantIds, and whoever leads a rescue
+    // sled, from kHelperIds).
     // `previous` holds last frame's members per body (same order) for motion
     // vectors. Returns the number of guests drawn.
+    inline constexpr u64 kAttendantIds = 1ull << 62;
+    inline constexpr u64 kHelperIds = kAttendantIds | 1ull << 61;
     struct Frame
     {
         std::array<OloEngine::TArray<OloEngine::InstanceData>, kBodyCount> Members;
+        // What some of them ride in or lie on.
+        OloEngine::TArray<ValleyVisuals::Coach> Coaches;
+        OloEngine::TArray<ValleyVisuals::Sled> Sleds;
     };
+    // `reach` is how far anybody may be from where `previous` had them, metres;
+    // negative: anywhere. 0: whoever was there stays exactly as they were.
     u32 BuildMembers(const OloEngine::Scene& scene, const ProxyWorld& world, f64 now, f32 animation,
-                     const std::array<BodyClips, kBodyCount>& clips, const Frame& previous, Frame& out);
+                     const std::array<BodyClips, kBodyCount>& clips, const Frame& previous, Frame& out, f32 reach = -1.0f);
 
     // Runs the whole presentation for one frame: refreshes the world, builds the
     // members and writes them to the crowd owners, creating the owners on first
@@ -179,6 +255,9 @@ namespace Kestrel::GuestCrowd
     void CreateRenderOwners(OloEngine::Scene& scene, std::array<OloEngine::UUID, kBodyCount>& owners,
                             std::array<BodyClips, kBodyCount>& clips);
     void Present(OloEngine::Scene& scene, f32 realSeconds, bool loadModels);
+
+    // How often the current crowd was looked ahead for (0 at the numbered speeds).
+    [[nodiscard]] u32 LookAheadRuns(const OloEngine::Scene& scene);
 
     // The sample the current crowd members were built from, until the next Present.
     [[nodiscard]] const LiftVisuals::World* LiftFrame(const OloEngine::Scene& scene);

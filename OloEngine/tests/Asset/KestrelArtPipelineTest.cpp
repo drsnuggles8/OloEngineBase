@@ -98,6 +98,15 @@ namespace
 
     INSTANTIATE_TEST_SUITE_P(KestrelArtPipeline, KestrelArtSpec, ::testing::ValuesIn(CommittedSpecs()), CaseName);
 
+    TEST(KestrelArtPipeline, TheMaterialLibraryFitsItsBudget)
+    {
+        const fs::path project = StageProject("library");
+        const LibraryReport report = ValidateLibrary(Config(project));
+        std::cout << report.Describe().ToView();
+        EXPECT_TRUE(report.Passed()) << report.Describe().ToView();
+        EXPECT_GT(report.TextureCount, 0u);
+    }
+
     TEST(KestrelArtPipeline, EveryPilotAssetHasASpec)
     {
         const std::vector<std::string> specs = CommittedSpecs();
@@ -131,8 +140,8 @@ namespace
         EXPECT_GE(parts, 20u);
     }
 
-    // The pictures of the trim sheets: signs, notices and window panes, by their cell in pixels of
-    // the 1024 px sheet (TRIMS in Tools/ArtPipeline/kestrel_scans.py).
+    // The pictures of the trim sheets: signs, notices and window panes, by their cell in the sheet's 1024
+    // layout units, whatever its maps' size (TRIMS in Tools/ArtPipeline/kestrel_scans.py).
     struct Picture
     {
         const char* Material;
@@ -148,12 +157,76 @@ namespace
         { "TrimJoinery", "map", { 768, 640 }, { 1024, 896 } },
         { "TrimJoinery", "signTickets", { 0, 896 }, { 640, 1024 } },
         { "TrimJoinery", "signLift", { 640, 896 }, { 1024, 1024 } },
+        { "TrimVillage", "clock", { 0, 480 }, { 192, 672 } },
+        { "TrimVillage", "leaded", { 256, 480 }, { 384, 736 } },
+        { "TrimWindow", "room0", { 0, 0 }, { 341, 400 } },
+        { "TrimWindow", "room1", { 341, 0 }, { 682, 400 } },
+        { "TrimWindow", "room2", { 682, 0 }, { 1023, 400 } },
+        { "TrimWindow", "room3", { 0, 400 }, { 341, 800 } },
+        { "TrimWindow", "room4", { 341, 400 }, { 682, 800 } },
+        { "TrimWindow", "room5", { 682, 400 }, { 1023, 800 } },
+        { "TrimWindow", "innName", { 0, 800 }, { 1024, 928 } },
+        { "TrimVillage", "menu", { 384, 480 }, { 560, 736 } },
+        { "TrimVillage", "courses", { 560, 480 }, { 736, 736 } },
+        { "TrimVillage", "rescue", { 736, 480 }, { 880, 736 } },
+        { "TrimVillage", "poster", { 880, 480 }, { 1024, 736 } },
+        { "TrimVillage", "signRestaurant", { 0, 736 }, { 512, 832 } },
+        { "TrimVillage", "signSkiSchool", { 512, 736 }, { 1024, 832 } },
+        { "TrimVillage", "signFirstAid", { 0, 832 }, { 480, 928 } },
+        { "TrimVillage", "signGasthof", { 480, 832 }, { 1024, 928 } },
+        { "TrimVillage", "signKiosk", { 0, 928 }, { 240, 1024 } },
+        { "TrimVillage", "signPump", { 240, 928 }, { 560, 1024 } },
+        { "TrimVillage", "signMeeting", { 560, 928 }, { 928, 1024 } },
+        { "TrimVillage", "signParking", { 928, 928 }, { 1024, 1024 } },
         { "TrimLift", "plate", { 0, 960 }, { 128, 1024 } },
         { "TrimLift", "danger", { 128, 960 }, { 256, 1024 } },
+        { "TrimSigns", "schlepplift", { 0, 0 }, { 640, 128 } },
+        { "TrimSigns", "seillift", { 640, 0 }, { 1024, 128 } },
+        { "TrimSigns", "doppellift", { 0, 128 }, { 640, 256 } },
+        { "TrimSigns", "loslassen", { 640, 128 }, { 1024, 256 } },
+        { "TrimSigns", "arrowBlue", { 0, 256 }, { 448, 352 } },
+        { "TrimSigns", "arrowRed", { 448, 256 }, { 896, 352 } },
+        { "TrimSigns", "arrowBlack", { 0, 352 }, { 448, 448 } },
+        { "TrimSigns", "arrowHut", { 448, 352 }, { 896, 448 } },
+        { "TrimSigns", "arrowLift", { 0, 448 }, { 448, 544 } },
+        { "TrimSigns", "arrowExit", { 448, 448 }, { 896, 544 } },
+        { "TrimSigns", "levelLow", { 896, 256 }, { 1024, 320 } },
+        { "TrimSigns", "levelMid", { 896, 320 }, { 1024, 384 } },
+        { "TrimSigns", "levelHigh", { 896, 384 }, { 1024, 448 } },
+        { "TrimSigns", "hydrant", { 896, 448 }, { 1024, 544 } },
+        { "TrimSigns", "discBlue", { 0, 544 }, { 192, 736 } },
+        { "TrimSigns", "discRed", { 192, 544 }, { 384, 736 } },
+        { "TrimSigns", "discBlack", { 384, 544 }, { 576, 736 } },
+        { "TrimSigns", "clock", { 576, 544 }, { 768, 736 } },
+        { "TrimSigns", "avalanche", { 0, 736 }, { 288, 960 } },
+        { "TrimSigns", "closed", { 288, 736 }, { 608, 960 } },
+        { "TrimSigns", "queue", { 608, 736 }, { 832, 960 } },
+        { "TrimSigns", "gauge", { 832, 736 }, { 1024, 960 } },
+        { "TrimBoards", "arrowBlue", { 0, 320 }, { 512, 408 } },
+        { "TrimBoards", "arrowRed", { 512, 320 }, { 1024, 408 } },
+        { "TrimBoards", "arrowBlack", { 0, 408 }, { 512, 496 } },
+        { "TrimBoards", "arrowPlain", { 512, 408 }, { 1024, 496 } },
+        { "TrimBoards", "discBlue", { 0, 496 }, { 256, 752 } },
+        { "TrimBoards", "discRed", { 256, 496 }, { 512, 752 } },
+        { "TrimBoards", "discBlack", { 512, 496 }, { 768, 752 } },
+        { "TrimMachine", "lamp", { 256, 864 }, { 416, 1024 } },
+        { "TrimMachine", "dash", { 672, 864 }, { 896, 1024 } },
+        { "TrimMachine", "tail", { 896, 864 }, { 1024, 1024 } },
     };
 
-    constexpr const char* kReferenceSpecs[] = { "Models/Buildings/TicketOffice/TicketOffice.oloassetspec", "Models/Lifts/SingleChair/SingleChair.oloassetspec",
-                                                "Models/Props/SkiRack/SkiRack.oloassetspec" };
+    constexpr const char* kPictureSpecs[] = { "Models/Buildings/TicketOffice/TicketOffice.oloassetspec", "Models/Lifts/SingleChair/SingleChair.oloassetspec",
+                                              "Models/Props/SkiRack/SkiRack.oloassetspec", "Models/Buildings/Hut/Hut.oloassetspec",
+                                              "Models/Buildings/FirstAidHut/FirstAidHut.oloassetspec", "Models/Buildings/SkiSchool/SkiSchool.oloassetspec",
+                                              "Models/Buildings/Restaurant/Restaurant.oloassetspec", "Models/Buildings/PumpHouse/PumpHouse.oloassetspec",
+                                              "Models/Buildings/Kiosk/Kiosk.oloassetspec", "Models/Buildings/Farmhouse/Farmhouse.oloassetspec",
+                                              "Models/Buildings/Church/Church.oloassetspec", "Models/Buildings/Gasthof/Gasthof.oloassetspec",
+                                              "Models/Lifts/TBar/TBar.oloassetspec", "Models/Lifts/DoubleChair/DoubleChair.oloassetspec",
+                                              "Models/Lifts/RopeTow/RopeTow.oloassetspec", "Models/Piste/PisteMarker/PisteMarker.oloassetspec",
+                                              "Models/Piste/ArrowBoard/ArrowBoard.oloassetspec",
+                                              "Models/Piste/Signpost/Signpost.oloassetspec", "Models/Piste/ClosedRope/ClosedRope.oloassetspec",
+                                              "Models/Piste/AvalancheBoard/AvalancheBoard.oloassetspec", "Models/Machines/SnowGun/SnowGun.oloassetspec",
+                                              "Models/Machines/Hydrant/Hydrant.oloassetspec", "Models/Machines/Groomer/Groomer.oloassetspec",
+                                              "Models/Props/FloodlightMast/FloodlightMast.oloassetspec", "Models/Props/StationClock/StationClock.oloassetspec" };
 
     struct PictureTriangle
     {
@@ -248,7 +321,7 @@ namespace
     {
         const fs::path project = StageProject("pictures-behind");
         sizet checked = 0;
-        for (const char* spec : kReferenceSpecs)
+        for (const char* spec : kPictureSpecs)
         {
             for (const PartSpec& part : LoadAssetSpec(project / "Assets" / spec).Parts)
             {
@@ -320,7 +393,7 @@ namespace
     TEST(KestrelArtPipeline, TheReportGivesTheHeightAboveTheGround)
     {
         const fs::path project = StageProject("report-height");
-        const AssetSpec spec = LoadAssetSpec(project / "Assets" / kReferenceSpecs[1]);
+        const AssetSpec spec = LoadAssetSpec(project / "Assets" / kPictureSpecs[1]);
         const Report report = Validate(spec, Config(project));
         ASSERT_EQ(report.Parts.Num(), spec.Parts.Num());
         const PartReport& tower = report.Parts[0];
@@ -476,8 +549,8 @@ namespace
         return out;
     }
 
-    // True when a FAIL line of the report contains `needle`.
-    bool Fails(const Report& report, std::string_view needle)
+    // True when a FAIL line of the report (a Report or a LibraryReport) contains `needle`.
+    bool Fails(const auto& report, std::string_view needle)
     {
         const std::string text = report.Describe().ToStdString();
         sizet start = 0;
@@ -541,12 +614,12 @@ namespace
 
     TEST_P(KestrelArtNegativeControl, RejectsOverBudgetTexture)
     {
-        // A 2048 x 2048 colour map with saved import settings: over every kind's size budget.
+        // A colour map 4096 pixels long, with saved import settings: over every kind's size budget.
         const fs::path project = StageProject("texture");
         const fs::path gltf = project / "Assets" / GetParam().Gltf;
         const fs::path image = gltf.parent_path() / "Oversized.png";
-        std::vector<unsigned char> pixels(static_cast<sizet>(2048) * 2048 * 3, 128);
-        ASSERT_NE(stbi_write_png(image.string().c_str(), 2048, 2048, 3, pixels.data(), 2048 * 3), 0);
+        std::vector<unsigned char> pixels(static_cast<sizet>(4096) * 64 * 3, 128);
+        ASSERT_NE(stbi_write_png(image.string().c_str(), 4096, 64, 3, pixels.data(), 4096 * 3), 0);
         std::ofstream(image.string() + ".oloimport") << "TextureImportSettings:\n  Version: 2\n  Format: BC7\n  ColorSpace: sRGB\n  GenerateMips: true\n";
         nlohmann::json doc = ReadJson(gltf);
         if (!doc.contains("images"))
@@ -559,7 +632,7 @@ namespace
         WriteJson(gltf, doc);
         const Report report = ValidateFile(project / "Assets" / GetParam().Spec, Config(project));
         EXPECT_FALSE(report.Passed()) << report.Describe().ToView();
-        EXPECT_TRUE(Fails(report, "Oversized.png is 2048x2048, over the")) << report.Describe().ToView();
+        EXPECT_TRUE(Fails(report, "Oversized.png is 4096x64, over the")) << report.Describe().ToView();
     }
 
     INSTANTIATE_TEST_SUITE_P(KestrelArtPipeline, KestrelArtNegativeControl, ::testing::ValuesIn(kPilots),
@@ -677,7 +750,8 @@ namespace
         fs::create_directories(bench);
         for (const char* file : { "Hut.gltf", "Hut.bin", "Hut.gltf.oloimport", "Hut.oloassetspec" })
             fs::copy_file(source / file, bench / file);
-        Rewrite(bench / "Hut.oloassetspec", "HutSnow.gltf", "Hut.gltf");
+        for (const char* part : { "HutSnow.gltf", "HutStone.gltf", "HutStoneSnow.gltf" })
+            Rewrite(bench / "Hut.oloassetspec", part, "Hut.gltf");
         const fs::path registerFile = RegisterFile(project);
         YAML::Node root = YAML::LoadFile(registerFile.string());
         YAML::Node catchAll;
@@ -847,28 +921,77 @@ namespace
 
     // --- maps -----------------------------------------------------------------------------------
 
+    // Give a staged glTF's first material a colour map of its own, saved import settings included.
+    void AddOwnMap(const fs::path& gltf, const char* name, int width, int height)
+    {
+        const fs::path image = gltf.parent_path() / name;
+        const std::vector<unsigned char> png = PngBytes(width, height);
+        WriteText(image, std::string(png.begin(), png.end()));
+        std::ofstream(image.string() + ".oloimport") << "TextureImportSettings:\n  Version: 2\n  Format: BC7\n  ColorSpace: sRGB\n  GenerateMips: true\n";
+        nlohmann::json doc = ReadJson(gltf);
+        doc["images"].push_back({ { "uri", name } });
+        doc["textures"].push_back({ { "source", doc["images"].size() - 1 } });
+        doc["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"] = { { "index", doc["textures"].size() - 1 } };
+        WriteJson(gltf, doc);
+    }
+
+    // A part's limit covers its own maps: 1024 x 1024 in BC7 with mips is 1.3 MiB.
     TEST(KestrelArtPipeline, RejectsMapsOverTheMemoryBudget)
     {
         const fs::path project = StageProject("mib");
         EditKind(project, "LiftTower", "MaxTextureMiB", YAML::Node(0.5));
+        const Report clean = ValidateFile(project / "Assets" / kPilots[0].Spec, Config(project));
+        EXPECT_TRUE(clean.Passed()) << "the tower has only library maps\n"
+                                    << clean.Describe().ToView();
+        ASSERT_FALSE(clean.Parts.IsEmpty());
+        EXPECT_GT(clean.Parts[0].LibraryTextureMiB, 0.5) << clean.Describe().ToView();
+        AddOwnMap(project / "Assets" / kPilots[0].Gltf, "Own.png", 1024, 1024);
         const Report report = ValidateFile(project / "Assets" / kPilots[0].Spec, Config(project));
         EXPECT_FALSE(report.Passed());
-        EXPECT_TRUE(Fails(report, "MiB, over the LiftTower budget of 0.5 MiB")) << report.Describe().ToView();
+        EXPECT_TRUE(Fails(report, "its own maps take 1.3 MiB, over the LiftTower budget of 0.5 MiB")) << report.Describe().ToView();
+    }
+
+    // Edit the Library entry of the staged ArtPipeline.yaml.
+    void EditLibrary(const fs::path& project, const char* key, const YAML::Node& value)
+    {
+        const fs::path file = project / "Tools" / "ArtPipeline" / "ArtPipeline.yaml";
+        YAML::Node root = YAML::LoadFile(file.string());
+        root["ArtPipeline"]["Library"][key] = value;
+        std::ofstream(file) << YAML::Dump(root);
+    }
+
+    TEST(KestrelArtPipeline, RejectsALibraryOverItsMemoryBudget)
+    {
+        const fs::path project = StageProject("library-mib");
+        EditLibrary(project, "MaxTextureMiB", YAML::Node(20.0));
+        const LibraryReport report = ValidateLibrary(Config(project));
+        EXPECT_FALSE(report.Passed());
+        EXPECT_TRUE(Fails(report, "MiB, over its budget of 20.0 MiB")) << report.Describe().ToView();
+    }
+
+    TEST(KestrelArtPipeline, RejectsALibraryMapOverTheLibrarysSize)
+    {
+        const fs::path project = StageProject("library-size");
+        EditLibrary(project, "MaxTextureSize", YAML::Node(512));
+        EXPECT_TRUE(Fails(ValidateLibrary(Config(project)), "over the library budget of 512"));
+        // A part that names the map fails with it, by the library's limit and not its kind's.
+        const Report report = ValidateFile(project / "Assets" / kPilots[0].Spec, Config(project));
+        EXPECT_TRUE(Fails(report, "over the library budget of 512")) << report.Describe().ToView();
+        EXPECT_FALSE(Fails(report, "over the LiftTower budget of")) << report.Describe().ToView();
+    }
+
+    TEST(KestrelArtPipeline, RejectsAMissingLibraryFolder)
+    {
+        const fs::path project = StageProject("library-missing");
+        EditLibrary(project, "Root", YAML::Node("Materials/Nowhere/"));
+        EXPECT_TRUE(Fails(ValidateLibrary(Config(project)), "the library"));
     }
 
     TEST(KestrelArtPipeline, RejectsANonPowerOfTwoMap)
     {
         const fs::path project = StageProject("npot");
         const fs::path gltf = project / "Assets" / kPilots[0].Gltf;
-        const fs::path image = gltf.parent_path() / "Odd.png";
-        const std::vector<unsigned char> png = PngBytes(1000, 1000);
-        WriteText(image, std::string(png.begin(), png.end()));
-        std::ofstream(image.string() + ".oloimport") << "TextureImportSettings:\n  Version: 2\n  Format: BC7\n  ColorSpace: sRGB\n  GenerateMips: true\n";
-        nlohmann::json doc = ReadJson(gltf);
-        doc["images"].push_back({ { "uri", "Odd.png" } });
-        doc["textures"].push_back({ { "source", doc["images"].size() - 1 } });
-        doc["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"] = { { "index", doc["textures"].size() - 1 } };
-        WriteJson(gltf, doc);
+        AddOwnMap(gltf, "Odd.png", 1000, 1000);
         const Report report = ValidateFile(project / "Assets" / kPilots[0].Spec, Config(project));
         EXPECT_FALSE(report.Passed());
         EXPECT_TRUE(Fails(report, "Odd.png is 1000x1000, not a power of two")) << report.Describe().ToView();

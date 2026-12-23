@@ -1,0 +1,255 @@
+#pragma once
+
+// How people move at a lift's two stations (issue #2175): the queue behind the
+// valley station, the way to the boarding mark, taking the carrier, letting go
+// at the top and the way out. Presentation only (G-17). The simulation decides
+// who boards which carrier and when; everything here is a function of that and
+// of the instant, so a pause, any speed and a loaded save show the same picture.
+// Forecast takes the last one as a hint, for the one thing the simulation's state
+// can leave open.
+//
+// Positions are in a station's own frame, metres: +X towards the rope going up,
+// +Y up from the station's ground, +Z up the line, the wheel's axle at the
+// origin. The marks follow the station models (Assets/Models/Lifts/README.md).
+
+#include "Kestrel/Lifts/KestrelLiftsComponent.h"
+
+#include "OloEngine/Containers/Array.h"
+#include "OloEngine/Core/Base.h"
+
+#include <glm/glm.hpp>
+
+#include <array>
+#include <span>
+
+namespace Kestrel::LiftBoarding
+{
+    enum class Kind : u8
+    {
+        RopeTow,
+        TBar,
+        Chair,
+    };
+
+    [[nodiscard]] Kind KindOf(const Lifts::Machine& machine);
+
+    // A point on a way. Floor 1 stands on something built, At.y above the
+    // station's ground; 0 on the snow, wherever that is.
+    struct Waypoint
+    {
+        glm::vec3 At{ 0.0f };
+        f32 Floor = 0.0f;
+    };
+
+    // Where somebody is and which way they face.
+    struct Stance
+    {
+        glm::vec3 At{ 0.0f };
+        f32 Floor = 0.0f;
+        f32 Yaw = 0.0f; // from the station's +Z towards its +X
+    };
+
+    // A polyline whose corners are rounded and whose ends are exact.
+    struct Way
+    {
+        std::array<Waypoint, 8> Points{};
+        std::array<f32, 8> Along{};
+        u32 Count = 0;
+
+        void Add(const Waypoint& point);
+        [[nodiscard]] f32 Length() const
+        {
+            return Count ? Along[Count - 1] : 0.0f;
+        }
+        [[nodiscard]] Stance At(f32 distance) const;
+    };
+
+    // ── The valley station ──────────────────────────────────────────────────
+
+    struct Valley
+    {
+        Kind Type = Kind::Chair;
+        u32 Seats = 1;
+        f32 RopeSpeed = 2.0f; // metres a second
+        f32 HalfGauge = 1.0f;
+        Way Queue;                 // the middle of the queue, from its head backwards
+        Way Path;                  // from the queue's head to the place beside the mark
+        glm::vec3 Mark{ 0.0f };    // where the carrier takes the rider (seat offset added)
+        f32 MarkFloor = 0.0f;      // as Waypoint::Floor
+        f32 CarrierForward = 0.0f; // a rider ahead of the grip, metres
+        f32 TakeSeconds = 1.0f;    // from standing still to the rope's speed
+        f32 HeadSpread = 0.0f;     // half the distance between two people at the head
+        glm::vec3 Attendant{ 0.0f };
+        f32 AttendantFloor = 0.0f;
+        f32 AttendantYaw = 0.0f;
+        glm::vec4 Footprint{ 0.0f }; // x0, z0, x1, z1 of what is built
+
+        // Metres the rope runs while a rider gets up to its speed, halved.
+        [[nodiscard]] f32 TakeReach() const
+        {
+            return 0.5f * RopeSpeed * TakeSeconds;
+        }
+        // Seconds after its carrier passed the wheel at which the rider is on it for good.
+        [[nodiscard]] f32 TakenAfter() const
+        {
+            return (Mark.z + TakeReach() - CarrierForward) / RopeSpeed;
+        }
+    };
+
+    [[nodiscard]] Valley PlanValley(const Lifts::Machine& machine, f32 halfGauge);
+
+    // Metres behind the queue's head for the person with `ahead` others before
+    // it (a fraction while it moves up).
+    [[nodiscard]] f32 QueueDistance(const Valley& plan, f32 ahead);
+
+    // The place of that person. `ordinal` is its number in the lift's day
+    // (boarded today + its place in the queue): it never changes, so it keeps
+    // its file; `look` in [0, 1)^2 is its own untidiness.
+    [[nodiscard]] Stance QueuePlace(const Valley& plan, u64 ordinal, f32 ahead, glm::vec2 look);
+
+    // Across the carrier's middle for the rider in `seat`.
+    [[nodiscard]] f32 SeatAcross(Kind kind, u32 seats, u32 seat);
+
+    // ── Who boards what, and when ───────────────────────────────────────────
+
+    // One rider from the front of the queue whose turn is coming or has just
+    // been. Seconds are the lift's own drive time.
+    struct Departure
+    {
+        u64 Rider = 0;
+        f64 First = 0.0; // the first carrier that offered it a seat
+        f64 Pass = 0.0;  // the one it gets (a beginner misses seats, G-07)
+        f64 Leave = 0.0; // when it leaves its place in the queue
+        u32 Seat = 0;
+        u32 Slot = 0; // the seat of First it was offered: the second of two sets off a moment later
+    };
+
+    // Somebody who will join the queue before the clock's coming ticks end (LookAhead).
+    struct Joiner
+    {
+        u64 Id = 0;
+        u64 Since = 0; // the second it joins
+        u64 From = 0;  // the end of that tick: carriers after it have a seat for it
+        Lifts::Skill Level = Lifts::Skill::Expert;
+    };
+
+    // Exactly what the machine will do with the queue it has now and with those
+    // who are known to join it, in order from the queue's head, for everyone who
+    // leaves its place within `horizon` seconds of `time` (Lifts' Dispatch over
+    // the seconds from `now` on). `tickSeconds` is the clock's tick: who joined inside
+    // the last one has been offered nothing yet. `before` are the departures last
+    // shown; they are read only where the lift's own state leaves open whether its
+    // front rider has missed a seat already.
+    [[nodiscard]] OloEngine::TArray<Departure> Forecast(const Lifts::Lift& lift, const Lifts::Machine& machine, const Valley& plan, bool disruption,
+                                                        u64 now, u32 rideSeconds, f64 time, f64 horizon, std::span<const Joiner> joining = {},
+                                                        u64 tickSeconds = 60, std::span<const Departure> before = {});
+
+    // How long before its first carrier a rider leaves the queue.
+    [[nodiscard]] f32 LeadSeconds(const Valley& plan, u32 slot);
+
+    // How many are still ahead of the queue's `index`-th person at `time`: whole
+    // while it stands, a fraction while the row moves up, which it does as a wave.
+    [[nodiscard]] f32 Ahead(std::span<const Departure> departures, u32 index, f64 time);
+    // Whether the row moves under that person anywhere in [from, to].
+    [[nodiscard]] bool Moves(std::span<const Departure> departures, u32 index, f64 from, f64 to);
+
+    // ── Poses ───────────────────────────────────────────────────────────────
+
+    // Phases of the skier's lift clips (Assets/Models/Skier/README.md).
+    enum class Pose : u8
+    {
+        Stand,    // Queue, running freely
+        Shuffle,  // Share: a phase of the clip
+        Wait,     // likewise
+        BoardBar, // 0 standing, 0.5 ready for the carrier, 1 on it
+        BoardChair,
+    };
+
+    struct Moment
+    {
+        Stance Place;
+        Pose Look = Pose::Stand;
+        f32 Share = 0.0f;
+        f32 Carried = 0.0f; // 0 on its own skis, 1 where the carrier puts it
+    };
+
+    // The person at `index` in the queue at `time`, from its place there until
+    // its carrier passes the wheel. `forecast` may be empty (a lift far from the
+    // camera): then it stands in its place.
+    [[nodiscard]] Moment Waiting(const Valley& plan, std::span<const Departure> departures, u32 index, u64 ordinal, u64 rider, f64 time);
+
+    // A rider whose carrier passed the wheel `since` seconds ago and would put
+    // it at `carried` metres along the line. Past TakenAfter Carried is 1.
+    [[nodiscard]] Moment Taking(const Valley& plan, u32 seat, f64 since, f32 carried);
+
+    // The attendant's phase of its clip. `since` and `until` are the seconds from
+    // the last and to the next carrier passing the wheel that somebody boards;
+    // `time` is the drive's own, to look round by when there is nobody to help.
+    [[nodiscard]] f32 AttendantShare(const Valley& plan, f64 since, f64 until, f64 time);
+
+    // How far a T-bar is drawn down at `along` metres past the lower wheel.
+    [[nodiscard]] f32 BarDrawn(f32 along);
+
+    // ── The top station ─────────────────────────────────────────────────────
+
+    struct Summit
+    {
+        Kind Type = Kind::Chair;
+        f32 RopeSpeed = 2.0f;
+        f32 HalfGauge = 1.0f;
+        f32 Release = 0.0f; // where riders let go, metres from the wheel along the line
+        Way Path;           // from there to clear of the station
+        glm::vec3 Clear{ 0.0f };
+        glm::vec4 Footprint{ 0.0f };
+
+        [[nodiscard]] f32 ExitSeconds() const
+        {
+            return 2.0f * Path.Length() / RopeSpeed;
+        }
+    };
+
+    [[nodiscard]] Summit PlanSummit(const Lifts::Machine& machine, f32 halfGauge);
+
+    // `since` seconds after letting go: from the rope's speed to a stop at the
+    // end of the way, two riders side by side.
+    [[nodiscard]] Moment Leaving(const Summit& plan, u32 seats, u32 seat, f64 since);
+    // Where that ends: two who rode together stand beside each other there too.
+    [[nodiscard]] Stance ClearPlace(const Summit& plan, u32 seats, u32 seat);
+
+    // Seconds from the handover to the guest's own place beside the station.
+    inline constexpr f32 kSettleSeconds = 6.0f;
+    // Seconds a pose takes to go from the carrier back to standing.
+    inline constexpr f32 kLeaveSeconds = 1.2f;
+
+    // ── Beside a station ────────────────────────────────────────────────────
+
+    // Ground nobody waits on: a rectangle in a station's frame.
+    struct Area
+    {
+        glm::vec2 Origin{ 0.0f }; // world XZ
+        glm::vec2 Forward{ 0.0f, 1.0f };
+        glm::vec4 Bounds{ 0.0f }; // x0, z0, x1, z1
+
+        [[nodiscard]] bool Contains(glm::vec2 world) const;
+    };
+
+    // The queue, the tracks and the buildings of a lift, for people who wait by it.
+    void AddAreas(const Valley& plan, glm::vec2 origin, glm::vec2 forward, OloEngine::TArray<Area>& areas);
+    void AddAreas(const Summit& plan, glm::vec2 origin, glm::vec2 forward, OloEngine::TArray<Area>& areas);
+
+    // A guest's own place by a node: the same whenever it is asked for, and
+    // clear of `areas`. Yaw is a world heading.
+    struct Place
+    {
+        glm::vec2 Offset{ 0.0f };
+        f32 Yaw = 0.0f;
+    };
+    [[nodiscard]] Place PlaceBeside(u64 guest, glm::vec2 node, std::span<const Area> areas);
+
+    // ── Small helpers the mapping shares ────────────────────────────────────
+
+    [[nodiscard]] f32 Ease(f32 x);
+    [[nodiscard]] f32 MixAngle(f32 from, f32 to, f32 weight);
+    // A value in [0, 1) from an ID and a salt; the same on every machine.
+    [[nodiscard]] f32 Unit(u64 id, u64 salt);
+} // namespace Kestrel::LiftBoarding

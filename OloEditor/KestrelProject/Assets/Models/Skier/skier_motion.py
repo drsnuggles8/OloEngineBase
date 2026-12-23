@@ -125,6 +125,15 @@ CLIPS = (
     Clip("Chair", 2.40, True),
     Clip("TBar", 2.00, True),
     Clip("Walk", 1.20, True),
+    # At the lifts (#2175). The game holds a phase of these instead of playing them
+    # freely, so each part begins and ends in a pose another clip also has.
+    # The crowd's middle distance keeps nine samples a clip: a pose that must be
+    # exact lies on an eighth.
+    Clip("Shuffle", .80, True),
+    Clip("Wait", 6.00, True),
+    Clip("BoardBar", 2.00, False),
+    Clip("BoardChair", 2.00, False),
+    Clip("Attendant", 6.00, True),
 )
 
 
@@ -144,9 +153,82 @@ class Style:
     recovery: float = 0
     chair: float = 0
     tbar: float = 0
+    look: float = 0  # the head turned towards +X, radians
+    twist: float = 0  # the shoulders with it
+    slide: float = 0  # the left ski ahead of the right, metres
+    lift_left: float = 0
+    lift_right: float = 0
+    left_x: float = 0  # each glove away from where the pose puts it
+    left_y: float = 0
+    left_z: float = 0
+    right_x: float = 0
+    right_y: float = 0
+    right_z: float = 0
+    planted: float = 0  # in boots, with skis and poles stuck in the snow beside
 
     def blend(self, other, weight):
         return Style(**{key: mix(value, getattr(other, key), weight) for key, value in vars(self).items()})
+
+
+def pulse(x, start, rise, fall, end):
+    """0 outside start..end, 1 between rise and fall, eased."""
+    return ease((x - start) / (rise - start)) * (1 - ease((x - fall) / (end - fall)))
+
+
+# Where Wait and Attendant go from their first part to their second. The board
+# clips are ready for the carrier here and on it at their end.
+HALF = .5
+
+
+def lift_style(name, phase):
+    """Poses at the lifts. Phase 0 is the pose Queue starts with."""
+    still = Style(.935, hand_forward=.13, hand_height=1.00)
+    if name == "Shuffle":
+        # One ski slides ahead, then the other. Neither leaves the snow.
+        wave = sin(tau * phase)
+        bend = .5 - .5 * cos(2 * tau * phase)
+        return still.blend(Style(.905, .14, hand_forward=.21, hand_height=.99), bend).blend(
+            Style(.935, hand_forward=.13, hand_height=1.00, slide=.30 if wave > 0 else -.30), abs(wave) * .5)
+    if name == "Wait":
+        if phase < HALF:
+            # Looks along the queue, then up the line.
+            look = .95 * pulse(phase, .02, .11, .19, .28) - .70 * pulse(phase, .26, .34, .41, .49)
+            return Style(.935, .04 + .02 * abs(look), hand_forward=.13, hand_height=1.00, look=look, twist=.28 * look)
+        # Leans on the poles, then stamps the snow off.
+        lean = pulse(phase, .51, .59, .71, .79)
+        left = pulse(phase, .79, .825, .84, .875)
+        right = pulse(phase, .87, .905, .92, .955)
+        return Style(.935 - .035 * lean, .04 + .26 * lean, .03 * (right - left), hand_forward=.13 + .23 * lean,
+                     hand_height=1.00 - .02 * lean, lift_left=.09 * left, lift_right=.09 * right)
+    if name == "BoardBar":
+        # Knees soft, looking back past the inside shoulder, a glove back for the stem.
+        ready = Style(.865, .20, stance=.140, hand_forward=.20, hand_height=1.02, look=1.05, twist=.40,
+                      left_x=.06, left_y=-.04, left_z=-.30)
+        if phase < HALF:
+            return still.blend(ready, ease(phase / .375))
+        return ready.blend(clip_style("TBar", 0), ease((phase - HALF) / HALF))
+    if name == "BoardChair":
+        # Bent at the knees, a glove back to catch the seat's edge.
+        ready = Style(.825, .26, stance=.130, hand_forward=.18, hand_height=.98, look=.95, twist=.34,
+                      left_x=.05, left_y=-.10, left_z=-.34)
+        if phase < HALF:
+            return still.blend(ready, ease(phase / .375))
+        return ready.blend(clip_style("Chair", 0), ease((phase - HALF) / HALF))
+    if name == "Attendant":
+        stand = Style(.905, .03, stance=.150, hand_forward=.12, hand_height=.98, planted=1)
+        if phase < HALF:
+            # Watches the bars come in, then the queue.
+            look = .85 * pulse(phase, .03, .11, .22, .30) - .60 * pulse(phase, .30, .36, .43, .49)
+            return stand.blend(Style(.905, .03, stance=.150, hand_forward=.12, hand_height=.98, planted=1,
+                                     look=look, twist=.25 * look), 1)
+        # Reaches up to the carrier from its left, draws it down and in, lets go.
+        reach = Style(.915, .02, .05, stance=.170, hand_forward=.16, hand_height=1.02, planted=1, look=.80, twist=.35,
+                      left_x=.14, left_y=.62, left_z=.12)
+        hand_over = Style(.875, .20, stance=.170, hand_forward=.24, hand_height=1.00, planted=1, look=.10, twist=-.10,
+                          left_x=-.12, left_y=-.06, left_z=.20, right_x=.06, right_z=.16)
+        return stand.blend(reach, ease((phase - HALF) / .125)).blend(
+            hand_over, ease((phase - .65) / .15)).blend(stand, ease((phase - .84) / .15))
+    raise ValueError(f"Unknown lift clip {name}")
 
 
 def clip_style(name, phase):
@@ -169,6 +251,8 @@ def clip_style(name, phase):
         kneel = Style(.51, .53, .07, .19, hand_forward=.43, hand_height=.55, recovery=1)
         return (fallen.blend(kneel, ease(phase / .52)) if phase < .52
                 else kneel.blend(still, ease((phase - .52) / .48)))
+    if name in ("Shuffle", "Wait", "BoardBar", "BoardChair", "Attendant"):
+        return lift_style(name, phase)
     if name == "Straight":
         return straight
     turn = (1 if name.endswith("Right") else -1) if name.endswith(("Left", "Right")) else 0
@@ -237,7 +321,7 @@ def skier_pose(style, root=(0, 0, 0), heading=IDENTITY):
     fall = style.fall
     hips = (style.lean + .22 * fall, style.height, -.20 * fall - .20 * style.chair)
     hips_rot = angles(style.pitch * .28, roll=-style.lean * 1.55 - 1.04 * fall)
-    chest_rot = angles(style.pitch, yaw=style.lean * -.5, roll=-style.lean * 1.32 - 1.26 * fall)
+    chest_rot = angles(style.pitch, yaw=style.lean * -.5 + style.twist, roll=-style.lean * 1.32 - 1.26 * fall)
     spine = add(hips, rotate(hips_rot, (0, .114, 0)))
     chest = add(spine, rotate(chest_rot, (0, .194, 0)))
     neck = add(chest, rotate(chest_rot, (0, .216, 0)))
@@ -248,12 +332,13 @@ def skier_pose(style, root=(0, 0, 0), heading=IDENTITY):
         "Spine": (spine, chest_rot),
         "Chest": (chest, chest_rot),
         "Neck": (neck, chest_rot),
-        "Head": (head, angles(style.pitch * .28, roll=-style.lean * .66 - 1.12 * fall)),
+        "Head": (head, angles(style.pitch * .28, yaw=style.look, roll=-style.lean * .66 - 1.12 * fall)),
     }
     for side, sign in SIDES:
         step = sign * style.walk
-        ankle = (sign * style.stance + .28 * fall, .143 + .115 * max(step, 0) + .11 * fall,
-                 .11 + .13 * sign * style.lean + .21 * step + .43 * style.chair + .34 * fall)
+        lifted = style.lift_left if sign > 0 else style.lift_right
+        ankle = (sign * style.stance + .28 * fall, .143 + .115 * max(step, 0) + .11 * fall + lifted - .030 * style.planted,
+                 .11 + .13 * sign * style.lean + .21 * step + .43 * style.chair + .34 * fall + .5 * sign * style.slide)
         hip = add(hips, rotate(hips_rot, (sign * .1, 0, 0)))
         knee_bend = (sign * .30, .95 * fall + .35 * style.recovery, 1)
         foot = limb(joints, side, ("UpLeg", "Leg", "Foot"), hip, ankle, knee_bend)
@@ -268,9 +353,11 @@ def skier_pose(style, root=(0, 0, 0), heading=IDENTITY):
         # beside its stem while the outside hand keeps the poles clear.
         bar_hand_x = .275 if sign > 0 else -.172
         bar_hand_z = .026 if sign > 0 else style.hand_forward
+        moved = ((style.left_x, style.left_y, style.left_z) if sign > 0
+                 else (style.right_x, style.right_y, style.right_z))
         hand = limb(joints, side, ("Arm", "ForeArm", "Hand"), shoulder,
-                    (mix(sign * .288, bar_hand_x, style.tbar) + .16 * fall, style.hand_height,
-                     mix(style.hand_forward, bar_hand_z, style.tbar) - .105 * step),
+                    (mix(sign * .288, bar_hand_x, style.tbar) + .16 * fall + moved[0], style.hand_height + moved[1],
+                     mix(style.hand_forward, bar_hand_z, style.tbar) - .105 * step - .3 * sign * style.slide + moved[2]),
                     (sign, 0, -.18))
         hand_rot = angles(-.15 - .39 * style.chair + .25 * step, .15 * sign)
         joints[side + "Hand"] = (hand, hand_rot)
@@ -282,6 +369,10 @@ def skier_pose(style, root=(0, 0, 0), heading=IDENTITY):
         ski_rot = angles(-1.39 * style.carry - .13 * step + style.chair * .09 + .24 * fall,
                          -sign * style.wedge + .14 * fall, -style.ski_edge - .38 * fall)
         joints[side + "Ski"] = (ski, ski_rot)
+        if style.planted:
+            # Stuck in the snow behind the left shoulder: tips up, poles beside them.
+            joints[side + "Ski"] = ((.72 + .055 * sign, .84, -.42), angles(-1.5708, roll=.035 * sign))
+            joints[side + "Pole"] = ((.72 + .20 * sign, .88, -.44), angles(.51 + .04 * sign, roll=.04 * sign))
     for name in JOINTS:
         if name != "Root":
             position, rotation = joints[name]

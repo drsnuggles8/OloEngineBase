@@ -1,0 +1,94 @@
+#pragma once
+
+// What people do before the clock's next ticks (issue #2182). The simulation moves
+// in ticks of a minute. At the numbered speeds a minute passes in a second or less;
+// at the watch speed it takes a minute, and people who are done with a run or a ride
+// would stand about until its end. So the presentation runs the coming ticks ahead,
+// on a copy of the world's simulation state that it throws away, and notes each
+// guest's record at every second it acts. The simulation does exactly the same when
+// the clock gets there, unless a command changes it: then the ticks are run again
+// from the same instant, with the command in them, and what the player ordered
+// shows at once.
+//
+// Presentation only (G-17): the world is read and never written. #1928 decides how
+// the numbered speeds look ahead or behind; this is the watch speed's.
+
+#include "Kestrel/Guests/KestrelGuestsComponent.h"
+#include "Kestrel/Presentation/LiftBoarding.h"
+
+#include "OloEngine/Containers/Array.h"
+#include "OloEngine/Core/Base.h"
+
+#include <span>
+#include <unordered_map>
+
+namespace OloEngine
+{
+    class Scene;
+} // namespace OloEngine
+
+namespace Kestrel::LookAhead
+{
+    // How a guest came to where it now sets off or queues.
+    enum class Came : u8
+    {
+        Unknown, // before anyone looked (a loaded save): GuestCrowd's rule decides
+        Run,     // skiing: it goes on without stopping
+        Lift,    // off a lift, at its top
+        Other,   // out of a building, turned away by a lift, or just arrived
+    };
+
+    struct Act
+    {
+        u64 At = 0;
+        Came From = Came::Unknown;
+        Guests::Guest After; // the guest's record from At until its next act
+    };
+
+    struct State
+    {
+        // Known acts of [From, Until), by guest and then by time. Empty when From == Until.
+        u64 From = 0;
+        u64 Until = 0;
+        OloEngine::TArray<Act> Acts;
+        // Who joins which lift's queue, in the order they join.
+        std::unordered_map<u64, OloEngine::TArray<LiftBoarding::Joiner>> Joining;
+
+        // How the guests came who acted before From: the act each did last.
+        struct Arrival
+        {
+            u64 Since = 0;
+            Came From = Came::Unknown;
+        };
+        std::unordered_map<u64, Arrival> Arrivals;
+
+        // What the ticks were run from. Anything else, and they are run again.
+        struct Key
+        {
+            u64 Now = ~0ull;
+            u64 DeliveredAtNow = 0;
+            u64 Commands = 0;
+            u64 Epoch = 0;
+            u64 Guests = 0;
+            u64 Lifts = 0;
+            [[nodiscard]] bool operator==(const Key&) const = default;
+        };
+        Key Seen;
+        u32 Runs = 0; // how often, for tests
+
+        [[nodiscard]] std::span<const Act> Known() const
+        {
+            return { Acts.GetData(), static_cast<sizet>(Acts.Num()) };
+        }
+        // Nothing known: what the numbered speeds show.
+        void Clear();
+    };
+
+    // Two ticks: a guest near the end of a run is on its way to what it does next,
+    // which can lie past the next tick.
+    inline constexpr u64 kTicks = 2;
+
+    // Brings `state` up to the scene's instant. Runs the ticks only when that
+    // instant, or the world at it, is not the one last looked at.
+    void Refresh(OloEngine::Scene& scene, State& state);
+} // namespace Kestrel::LookAhead

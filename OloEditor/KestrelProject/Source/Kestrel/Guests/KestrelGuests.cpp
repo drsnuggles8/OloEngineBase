@@ -3,6 +3,7 @@
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "OloEngine/Core/PerformanceProfiler.h"
 
+#include "Kestrel/Arrival/KestrelArrival.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
@@ -26,11 +27,13 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdlib>
 #include <format>
 #include <functional>
 #include <limits>
 #include <numeric>
+#include <optional>
 #include <queue>
 #include <string>
 #include <tuple>
@@ -68,9 +71,13 @@ namespace Kestrel::Guests
 
         // 1: the policy, the arrival sources, every guest on the mountain (#1745).
         // 2: needs, breaks, incidents, daily satisfaction and meal sales (#1746).
-        constexpr u32 kSaveVersion = 2;
-        constexpr u32 kGuestBytes = 7 * 8 + 2 * 8 + 8 + 2 * 4 + 7 * 2 + 4 + 3 * 8 + 3 * 4 + 2 + 2;
+        // 3: the way in and out and the coaches' runs (#2209).
+        constexpr u32 kSaveVersion = 3;
+        constexpr u32 kGuestBytes = 7 * 8 + 2 * 8 + 8 + 2 * 4 + 7 * 2 + 4 + 3 + 8 + 3 * 8 + 3 * 4 + 2 + 2;
         constexpr u32 kSourceBytes = 8 + 3 * 4 + 8;
+        constexpr u32 kCoachRunBytes = 8 + 3 * 4;
+        // More runs than two days have: nobody waits for one farther ahead.
+        constexpr u32 kMaxCoachRuns = 128;
 
         // ── Weighted choice ─────────────────────────────────────────────────
 
@@ -208,7 +215,8 @@ namespace Kestrel::Guests
             TArray<u32>& Options;
             Snow::Field* Snowpack = Snow::Find(World);
             const KestrelWeatherComponent* Climate = Weather::Find(World);
-            std::array<u32, 24> Exposure{}; // shared hourly weather, lazy within the tick
+            const Arrival::Valley* Valley = Arrival::Of(std::as_const(World)); // null where guests have no place to come from
+            std::array<u32, 24> Exposure{};                                    // shared hourly weather, lazy within the tick
         };
 
         // Accrue the interval exactly once, including waits. A sheltered
@@ -282,12 +290,327 @@ namespace Kestrel::Guests
             ++context.Guests.LeftToday[static_cast<u32>(reason)];
         }
 
+        // ── The way in and out (#2209) ──────────────────────────────────────
+        //
+        // In the start valley a guest comes over the edge of the map in a coach, or out of
+        // a house of the village, and leaves the same way; nobody's record begins or ends
+        // anywhere else. Every other network has no places (Context::Valley is null):
+        // there a guest begins and ends its day at its access node.
+
+        bool OnTheWay(Activity act)
+        {
+            return act == Activity::Travelling || act == Activity::Walking || act == Activity::Waiting || act == Activity::Brought;
+        }
+
+        void Set(Guest& guest, u64 from, u64 to, u64 at, u64 until, Errand about)
+        {
+            guest.Where = from;
+            guest.Destination = to;
+            guest.Since = at;
+            guest.WakeAt = std::max(until, at + 1);
+            guest.About = about;
+        }
+
+        void StartWay(Context& context, Guest& guest, Activity act, u64 from, u64 to, u64 at, u64 until, Errand about)
+        {
+            SetActivity(context.Guests, guest, act);
+            Set(guest, from, to, at, until, about);
+            PushWake(context.Guests, guest);
+        }
+
+        const PisteNetwork::Point* PlaceOf(const PisteNetwork::Network* network, u64 node)
+        {
+            if (!network)
+                return nullptr;
+            const auto found = network->GetNodes().find(node);
+            return found != network->GetNodes().end() ? &found->second.Position : nullptr;
+        }
+
+        constexpr u64 kStopPlace = Arrival::Pack(Arrival::Places::kStop);
+
+        // Seconds on foot. Where nobody walks (a lift built away under a guest), as the crow flies.
+        u64 OnFootSeconds(const Arrival::Valley& valley, u64 from, u64 to)
+        {
+            const auto a = Arrival::Unpack(from), b = Arrival::Unpack(to);
+            return Arrival::WalkSeconds(valley, a, b).value_or(4 * Arrival::SledSeconds(a, b));
+        }
+
+        // The first leg from `from` to the guest's station: past the ticket office when one is
+        // on the way and it still needs a pass.
+        std::pair<u64, Errand> NextLeg(const Scene& scene, const Arrival::Valley& valley, const Guest& guest, u64 from, PisteNetwork::Point station)
+        {
+            if (!guest.HoldsPass)
+            {
+                if (const auto office = Arrival::OfficeOnTheWay(scene, valley, Arrival::Unpack(from), station))
+                    return { Arrival::Pack(*office), Errand::Office };
+            }
+            return { Arrival::Pack(station), Errand::Station };
+        }
+
+        CoachRun& RunOf(Component& guests, u64 at)
+        {
+            auto run = std::lower_bound(guests.Coaches.begin(), guests.Coaches.end(), at, [](const CoachRun& known, u64 key)
+                                        { return known.At < key; });
+            const auto index = static_cast<i32>(run - guests.Coaches.begin());
+            if (run == guests.Coaches.end() || run->At != at)
+                guests.Coaches.Insert(CoachRun{ at }, index);
+            return guests.Coaches[index];
+        }
+
+        // A run that is on the map already came with one coach, unless somebody had to do with it.
+        CoachRun& RunSeenAt(Component& guests, const Arrival::Run& run, u64 now)
+        {
+            CoachRun& known = RunOf(guests, run.At);
+            if (known.Coaches == 0 && run.Enters() <= now)
+                known.Coaches = 1;
+            return known;
+        }
+
+        // Down from the station it came to, with nothing left to do on the mountain.
+        void SetOffHome(Context& context, Guest& guest, u64 at)
+        {
+            if (!context.Valley)
+            {
+                Depart(context, guest, guest.Leaving);
+                return;
+            }
+            const u64 home = guest.FromVillage ? Arrival::Pack(Arrival::HouseOf(guest.Id).At) : kStopPlace;
+            StartWay(context, guest, Activity::Walking, guest.Spot, home, at, at + OnFootSeconds(*context.Valley, guest.Spot, home), Errand::Home);
+        }
+
+        // Staff bring it down whatever it can pay (G-14): from its Spot to its station, and on to the stop.
+        void Bring(Context& context, Guest& guest, u64 at, Departure reason)
+        {
+            guest.Leaving = reason;
+            guest.Target = 0;
+            if (!context.Valley || guest.Spot == 0)
+            {
+                Depart(context, guest, reason);
+                return;
+            }
+            const auto* station = PlaceOf(context.Network, guest.Home);
+            const u64 to = station ? Arrival::Pack(*station) : kStopPlace;
+            const u64 down = Arrival::SledSeconds(Arrival::Unpack(guest.Spot), Arrival::Unpack(to));
+            const u64 on = to == kStopPlace ? 0 : OnFootSeconds(*context.Valley, to, kStopPlace) / 2;
+            StartWay(context, guest, Activity::Brought, guest.Spot, to, at, at + down + on, Errand::Home);
+        }
+
+        // At the coach stop: the next run with a seat left. One that is not on the map yet
+        // brings as many coaches as it needs.
+        void WaitForCoach(Context& context, Guest& guest, u64 at)
+        {
+            u64 from = at + Arrival::Tuning::kBoardSeconds;
+            while (const auto run = Arrival::NextLeaving(from, context.Config))
+            {
+                CoachRun& known = RunSeenAt(context.Guests, *run, at);
+                if (known.Coaches == 0 || known.Out < known.Coaches * Arrival::Tuning::kCoachSeats)
+                {
+                    ++known.Out;
+                    StartWay(context, guest, Activity::Waiting, kStopPlace, run->At, at, run->Leaves, Errand::Coach);
+                    return;
+                }
+                from = run->Leaves + 1;
+            }
+            Depart(context, guest, guest.Leaving); // a calendar whose days have no room for a run
+        }
+
+        void Decide(Context& context, Guest& guest, u64 at);
+
+        void EnterMountain(Context& context, Guest& guest, u64 at)
+        {
+            SetActivity(context.Guests, guest, Activity::Deciding);
+            Set(guest, guest.Home, 0, at, at, Errand::None);
+            Decide(context, guest, at);
+        }
+
+        void GoToStation(Context& context, Guest& guest, u64 at, u64 from)
+        {
+            guest.Spot = from;
+            if (const auto* station = PlaceOf(context.Network, guest.Home))
+            {
+                const auto [to, about] = NextLeg(context.World, *context.Valley, guest, from, *station);
+                StartWay(context, guest, Activity::Walking, from, to, at, at + OnFootSeconds(*context.Valley, from, to), about);
+                return;
+            }
+            // Its lift was built away while it was on the way: it turns back.
+            guest.Leaving = Departure::NoTerrain;
+            SetOffHome(context, guest, at);
+        }
+
+        // One leg of the way is over.
+        void EndWay(Context& context, Guest& guest, u64 at)
+        {
+            using namespace Arrival::Tuning;
+            if (!context.Valley)
+            {
+                Depart(context, guest, guest.Leaving != Departure::None ? guest.Leaving : Departure::NoTerrain);
+                return;
+            }
+            const bool rode = guest.Act == Activity::Travelling;
+            if (guest.Leaving == Departure::None && !rode)
+                AccrueNeeds(context, guest, at);
+            switch (guest.About)
+            {
+                case Errand::Skis:
+                    if (rode)
+                        StartWay(context, guest, Activity::Waiting, kStopPlace, 0, at, at + kSkisSeconds, Errand::Skis);
+                    else
+                        GoToStation(context, guest, at, kStopPlace);
+                    return;
+                case Errand::Office:
+                    guest.Spot = guest.Destination;
+                    StartWay(context, guest, Activity::Waiting, guest.Spot, 0, at, at + kPaySeconds, Errand::Paying);
+                    return;
+                case Errand::Paying:
+                    guest.HoldsPass = 1; // for today
+                    GoToStation(context, guest, at, guest.Where);
+                    return;
+                case Errand::Station:
+                {
+                    guest.Spot = guest.Destination;
+                    if (!PlaceOf(context.Network, guest.Home))
+                    {
+                        // Its lift was built away while it walked there.
+                        guest.Leaving = Departure::NoTerrain;
+                        SetOffHome(context, guest, at);
+                        return;
+                    }
+                    const u64 open = at - at % kSecondsPerDay + context.Config.LiftsOpenSecond;
+                    if (at < open)
+                        StartWay(context, guest, Activity::Waiting, guest.Spot, 0, at, open, Errand::Opening);
+                    else
+                        EnterMountain(context, guest, at);
+                    return;
+                }
+                case Errand::Opening:
+                    EnterMountain(context, guest, at);
+                    return;
+                case Errand::Home:
+                    // Hurt or fetched, it goes with the coach wherever it lives.
+                    if (guest.Act == Activity::Brought || guest.Destination == kStopPlace)
+                        WaitForCoach(context, guest, at);
+                    else
+                        Depart(context, guest, guest.Leaving);
+                    return;
+                case Errand::Coach:
+                    if (const auto run = rode ? std::nullopt : Arrival::RunAt(guest.Destination, context.Config))
+                        StartWay(context, guest, Activity::Travelling, run->At, 0, at, run->Gone(), Errand::Coach);
+                    else
+                        Depart(context, guest, guest.Leaving);
+                    return;
+                case Errand::None:
+                case Errand::Count:
+                    break;
+            }
+            Depart(context, guest, Departure::NoTerrain);
+        }
+
+        // How many coaches come over the edge of the map in this tick: enough for those who
+        // sit in them and for those who will want to leave with them. The evening run and
+        // those after it take everybody who came by coach and is not in one yet.
+        void SendCoaches(Context& context, u64 start, u64 end)
+        {
+            Component& guests = context.Guests;
+            for (auto run = Arrival::NextEntering(start, context.Config); run && run->Enters() < end; run = Arrival::NextEntering(run->Enters() + 1, context.Config))
+            {
+                const bool last = run->At >= CloseOf(context.Config, run->At);
+                u32 owed = 0;
+                for (const Guest& guest : guests.Present)
+                {
+                    const bool byCoach = !guest.FromVillage || guest.Act == Activity::Brought;
+                    if (guest.Act != Activity::Departed && byCoach && guest.About != Errand::Coach && (last || guest.About == Errand::Home))
+                        ++owed;
+                }
+                const auto known = std::ranges::find(guests.Coaches, run->At, &CoachRun::At);
+                if (known == guests.Coaches.end() && owed == 0)
+                    continue; // the one coach that always comes
+                CoachRun& sent = RunOf(guests, run->At);
+                const auto coaches = [](u32 people)
+                { return (people + Arrival::Tuning::kCoachSeats - 1) / Arrival::Tuning::kCoachSeats; };
+                sent.Coaches = std::max({ 1u, coaches(sent.In), coaches(sent.Out + owed) });
+            }
+            i32 gone = 0;
+            while (gone < guests.Coaches.Num())
+            {
+                const auto run = Arrival::RunAt(guests.Coaches[gone].At, context.Config);
+                if (run && run->Gone() > start)
+                    break;
+                ++gone;
+            }
+            if (gone > 0)
+                guests.Coaches.RemoveAt(0, gone, EAllowShrinking::No);
+        }
+
+        // The second of the day staff fetch whoever is still on the mountain.
+        constexpr u64 kFetchSecond = kSecondsPerDay - Arrival::Tuning::kFetchBefore;
+
+        void FetchStragglers(Context& context, u64 at)
+        {
+            u32 fetched = 0;
+            // By index: SetActivity and PushWake leave the array alone.
+            for (Guest& guest : context.Guests.Present)
+            {
+                if (guest.Act == Activity::Departed || OnTheWay(guest.Act))
+                    continue;
+                if (guest.Act == Activity::WithLift)
+                    (void)Lifts::Release(context.World, guest.Where, guest.Id);
+                if (guest.Act == Activity::Skiing)
+                {
+                    auto occupied = context.Guests.Occupancy.find(guest.Where);
+                    if (occupied != context.Guests.Occupancy.end() && --occupied->second == 0)
+                        context.Guests.Occupancy.erase(occupied);
+                }
+                guest.Day.Facility = 0;
+                guest.Day.Injured = 0;
+                Bring(context, guest, at, Departure::Recovered);
+                ++fetched;
+            }
+            if (fetched > 0)
+                OLO_WARN("[Kestrel.Guests] {} guests were still on the mountain late at night and were fetched by staff.", fetched);
+        }
+
+        // Where it fell: its Spot, on the middle of the run it skis.
+        u64 FallSpot(const Context& context, const Guest& guest)
+        {
+            if (!context.Network)
+                return guest.Spot;
+            const auto corridor = context.Network->GetCorridors().find(guest.Where);
+            if (corridor == context.Network->GetCorridors().end() || corridor->second.Samples.Num() < 2)
+                return guest.Spot;
+            const auto& samples = corridor->second.Samples;
+            const auto span = [&](i32 i)
+            {
+                const f64 x = static_cast<f64>(samples[i].Position.X) - samples[i - 1].Position.X;
+                const f64 z = static_cast<f64>(samples[i].Position.Z) - samples[i - 1].Position.Z;
+                return std::sqrt(x * x + z * z);
+            };
+            f64 length = 0.0;
+            for (i32 i = 1; i < samples.Num(); ++i)
+                length += span(i);
+            f64 left = length * FallPermille(guest) / 1'000.0;
+            for (i32 i = 1; i < samples.Num(); ++i)
+            {
+                const f64 here = span(i);
+                if (left <= here || i + 1 == samples.Num())
+                {
+                    const f64 share = here > 0.0 ? std::min(left / here, 1.0) : 0.0;
+                    const auto a = samples[i - 1].Position, b = samples[i].Position;
+                    return Arrival::Pack({ static_cast<i32>(std::lround(a.X + share * (static_cast<f64>(b.X) - a.X))),
+                                           static_cast<i32>(std::lround(a.Z + share * (static_cast<f64>(b.Z) - a.Z))) });
+                }
+                left -= here;
+            }
+            return guest.Spot;
+        }
+
         // Patrol seam (#1857). A run or a future lift fall (#2015) can
         // request recovery once the passenger is clear of the line. No bill.
-        void RecoverInjury(Context& context, Guest& guest)
+        void RecoverInjury(Context& context, Guest& guest, u64 at)
         {
             guest.Day.Injured = 0;
-            Depart(context, guest, Departure::Injured);
+            if (context.Valley)
+                guest.Spot = FallSpot(context, guest);
+            Bring(context, guest, at, Departure::Injured);
         }
 
         Snow::Quality SkiSurface(Context& context, const RoutingSegment& segment, u64 guestId)
@@ -317,6 +640,8 @@ namespace Kestrel::Guests
             // The run ends where it ended when the guest set off, even if the
             // corridor is edited under it.
             guest.Destination = context.Guests.Routing.NodeIds[static_cast<i32>(segment.To)];
+            if (const auto* end = context.Valley ? PlaceOf(context.Network, guest.Destination) : nullptr)
+                guest.Spot = Arrival::Pack(*end);
             guest.Since = at;
             guest.WakeAt = at + SpeedTravel(guest, segment.Travel);
             const Snow::Quality surface = SkiSurface(context, segment, guest.Id);
@@ -366,9 +691,10 @@ namespace Kestrel::Guests
         void HeadHome(Context& context, Guest& guest, u64 at, u32 node, u32 home, u32 homeNode)
         {
             const RoutingCache& cache = context.Guests.Routing;
-            if (node == homeNode)
+            if (cache.SharedHome ? IsHomeNode(cache, node) : node == homeNode)
             {
-                Depart(context, guest, guest.Leaving);
+                guest.Home = cache.NodeIds[static_cast<i32>(node)];
+                SetOffHome(context, guest, at);
                 return;
             }
             const u32 tier = TierOf(guest.Skill);
@@ -427,7 +753,7 @@ namespace Kestrel::Guests
                     return;
             }
             // Stranded: no ordinary way home. Recovery is independent of payment (G-14).
-            Depart(context, guest, Departure::Recovered);
+            Bring(context, guest, at, Departure::Recovered);
         }
 
         // Whether a guest at the top of `lift` can still get home: down a run it
@@ -728,13 +1054,15 @@ namespace Kestrel::Guests
             if (static_cast<u8>(Calendar::PhaseAt(at, context.Config)) != context.Guests.Routing.Phase)
                 RefreshRouting(context.World, context.Guests.Routing, at);
             const RoutingCache& cache = context.Guests.Routing;
+            if (const auto* here = context.Valley ? PlaceOf(context.Network, guest.Where) : nullptr)
+                guest.Spot = Arrival::Pack(*here);
             const u32 node = NodeIndex(cache, guest.Where);
             const u32 homeNode = NodeIndex(cache, guest.Home);
-            const u32 home = homeNode == kUnreachable ? kUnreachable : HomeSlot(cache, homeNode);
+            const u32 home = homeNode == kUnreachable && !cache.SharedHome ? kUnreachable : HomeSlot(cache, homeNode);
             if (node == kUnreachable || home == kUnreachable)
             {
                 // Its node or its way out was removed from the network under it.
-                Depart(context, guest, Departure::Recovered);
+                Bring(context, guest, at, Departure::Recovered);
                 return;
             }
             if (guest.Leaving == Departure::None)
@@ -771,7 +1099,7 @@ namespace Kestrel::Guests
             AccrueNeeds(context, guest, at);
             if (guest.Day.Injured)
             {
-                RecoverInjury(context, guest);
+                RecoverInjury(context, guest, at);
                 return;
             }
             guest.SkiedSeconds += static_cast<u32>(std::min<u64>(guest.WakeAt - guest.Since, std::numeric_limits<u32>::max() - guest.SkiedSeconds));
@@ -865,7 +1193,7 @@ namespace Kestrel::Guests
                 // A source whose access node was removed from the network sells nothing:
                 // nobody could enter there. Said once; it is removed by setting 0 visitors.
                 const u32 entrance = NodeIndex(guests.Routing, source.Node);
-                if (entrance == kUnreachable || HomeSlot(guests.Routing, entrance) == kUnreachable)
+                if (entrance == kUnreachable || !IsHomeNode(guests.Routing, entrance))
                 {
                     if (!std::exchange(guests.StaleSourceReported, true))
                         OLO_WARN("[Kestrel.Guests] Arrival source at node {} is not an access node of the piste network: no visitors arrive there.",
@@ -980,10 +1308,17 @@ namespace Kestrel::Guests
             if ((lifts && !lifts->GuestHandoffs.IsEmpty()) || guests->UnpostedRevenue > 0 || guests->UnpostedFood > 0)
                 return from;
             u64 next = Clock::kNever;
+            const auto noLaterThan = [&](u64 at)
+            { next = std::min(next, std::max(from, at - at % config.TickSeconds)); };
             if (!guests->Wakes.IsEmpty())
+                noLaterThan(guests->Wakes[0].At);
+            const bool anybody = static_cast<u32>(guests->Present.Num()) > guests->Departed;
+            if ((anybody || !guests->Coaches.IsEmpty()) && Arrival::Of(scene))
             {
-                const u64 at = guests->Wakes[0].At;
-                next = std::max(from, at - at % config.TickSeconds);
+                if (const auto run = Arrival::NextEntering(from, config))
+                    noLaterThan(run->Enters());
+                if (const u64 fetch = from - from % kSecondsPerDay + kFetchSecond; anybody && from <= fetch)
+                    noLaterThan(fetch);
             }
             const bool arriving = std::ranges::any_of(guests->Sources, [](const ArrivalSource& source)
                                                       { return source.VisitorsPerDay > 0; });
@@ -1009,6 +1344,8 @@ namespace Kestrel::Guests
             const u64 at = std::max(wake.At, floor);
             if (guest->Act == Activity::Skiing)
                 FinishRun(context, *guest, at);
+            else if (OnTheWay(guest->Act))
+                EndWay(context, *guest, at);
             else
             {
                 if (guest->Act == Activity::Resting)
@@ -1019,6 +1356,8 @@ namespace Kestrel::Guests
                 }
                 Decide(context, *guest, at);
             }
+            if (context.Guests.RecordActs)
+                context.Guests.Acts.Add({ at, *guest });
         }
 
         void Tick(Scene& scene, const CalendarConfig& config, ClockState&, u64 start, u32 seconds)
@@ -1027,6 +1366,7 @@ namespace Kestrel::Guests
             Component* guests = FindWritable(scene);
             if (!guests)
                 return;
+            Arrival::Prepare(scene);
             {
                 const auto routing = OloEngine::ScopedHeadlessProfiler::Zone("Guests::RefreshRouting");
                 RefreshRouting(scene, guests->Routing, start);
@@ -1034,6 +1374,12 @@ namespace Kestrel::Guests
             Context context{ scene, *guests, const_cast<KestrelLiftsComponent*>(Lifts::Find(scene)), PisteNetwork::Find(scene), config, Simulation::Rng(scene, RngDomain::Guests), guests->ScratchUtilities,
                              guests->ScratchOptions };
             TakeHandoffs(context);
+            if (context.Valley)
+            {
+                SendCoaches(context, start, start + seconds);
+                if (const u64 fetch = start - start % kSecondsPerDay + kFetchSecond; fetch >= start && fetch < start + seconds)
+                    FetchStragglers(context, fetch);
+            }
             // The guests admitted this tick are on the mountain from their own
             // arrival second, which their first wake marks: the peak is taken in
             // time order, arrivals and departures as they happen.
@@ -1051,7 +1397,7 @@ namespace Kestrel::Guests
                 {
                     arrived[static_cast<i32>(serial - firstNew)] = 1;
                     --pending;
-                    const u32 out = guests->Active[0] + guests->Active[1] + guests->Active[2] + guests->Active[3] - pending;
+                    const u32 out = std::accumulate(guests->Active.begin(), guests->Active.end(), 0u) - pending;
                     guests->PeakToday = std::max(guests->PeakToday, out);
                 }
                 WakeOne(context, start);
@@ -1142,8 +1488,11 @@ namespace Kestrel::Guests
                 return Verdict::Accept();
             const auto* network = PisteNetwork::Find(scene);
             const auto node = network ? network->GetNodes().find(command.Node) : decltype(network->GetNodes().end()){};
-            if (!network || node == network->GetNodes().end() || node->second.Kind != PisteNetwork::NodeKind::Access)
-                return Verdict::Refuse("Guests arrive at an access node of the piste network.");
+            const auto* valley = Arrival::Of(scene);
+            const bool comes = network && node != network->GetNodes().end() &&
+                               (valley ? Arrival::OnFoot(*valley, *network, node->second) : node->second.Kind == PisteNetwork::NodeKind::Access);
+            if (!comes)
+                return Verdict::Refuse("Guests arrive at an access node of the piste network, or in the start valley at a station they can walk to.");
             if (command.VisitorsPerDay > kMaxVisitorsPerDay || command.BeginnerPercent + command.IntermediatePercent > 100)
                 return Verdict::Refuse(std::format("At most {} visitors a day, and the beginner and intermediate shares add up to at most 100 %.",
                                                    kMaxVisitorsPerDay));
@@ -1193,12 +1542,15 @@ namespace Kestrel::Guests
             ar << guest.Recent[0] << guest.Recent[1] << guest.Budget << guest.SkiedSeconds << guest.StaminaSeconds;
             ar << guest.Skill << guest.Challenge << guest.Patience << guest.Variety << guest.Mood << guest.Runs << guest.Rides;
             ar << guest.Lateral << act << leaving << guest.Committed;
+            u8 about = static_cast<u8>(guest.About);
+            ar << about << guest.FromVillage << guest.HoldsPass << guest.Spot;
             auto& day = guest.Day;
             ar << day.QueueLift << day.PoorRun << day.Facility << day.Hunger << day.Cold << day.Fatigue << day.Complaints << day.Ate << day.Injured;
             if (ar.IsLoading())
             {
                 guest.Act = static_cast<Activity>(act);
                 guest.Leaving = static_cast<Departure>(leaving);
+                guest.About = static_cast<Errand>(about);
             }
         }
 
@@ -1210,8 +1562,19 @@ namespace Kestrel::Guests
             if ((guest.Id & Lifts::kGuestRiderBit) == 0 || (guest.Id & ~Lifts::kGuestRiderBit) == 0 || (guest.Id & ~Lifts::kGuestRiderBit) >= nextSerial)
                 return "a guest's ID is not one this world gave";
             if (static_cast<u8>(guest.Act) >= static_cast<u8>(Activity::Departed) || static_cast<u8>(guest.Leaving) >= kDepartureCount ||
-                guest.Leaving == Departure::Recovered || guest.Leaving == Departure::Injured)
+                ((guest.Leaving == Departure::Recovered || guest.Leaving == Departure::Injured) && !OnTheWay(guest.Act)))
                 return "a guest's activity or departure is out of range";
+            if (static_cast<u8>(guest.About) >= static_cast<u8>(Errand::Count) || guest.FromVillage > 1 || guest.HoldsPass > 1 ||
+                OnTheWay(guest.Act) != (guest.About != Errand::None))
+                return "a guest's errand is out of range";
+            if (OnTheWay(guest.Act))
+            {
+                const bool out = guest.About == Errand::Home || guest.About == Errand::Coach;
+                const bool goes = guest.Act == Activity::Walking || guest.Act == Activity::Brought;
+                if (guest.WakeAt <= guest.Since || guest.WakeAt - guest.Since > kSecondsPerDay || out != (guest.Leaving != Departure::None) ||
+                    (goes && guest.Destination == 0))
+                    return "a guest's way in or out is inconsistent";
+            }
             if (guest.Home == 0 || guest.Where == 0 || guest.Skill > 1'000 || guest.Mood > 1'000 || guest.Budget < 0 || guest.StaminaSeconds == 0)
                 return "a guest's characteristics are out of range";
             const auto& day = guest.Day;
@@ -1295,6 +1658,22 @@ namespace Kestrel::Guests
             }
             for (ArrivalSource& source : guests.Sources)
                 ar << source.Node << source.VisitorsPerDay << source.BeginnerPercent << source.IntermediatePercent << source.Credit;
+            u32 runs = static_cast<u32>(guests.Coaches.Num());
+            ar << runs;
+            if (ar.IsLoading())
+            {
+                if (ar.IsError() || runs > kMaxCoachRuns || !CountFitsRemainingBytes(ar, static_cast<u64>(runs) * kCoachRunBytes))
+                {
+                    OLO_ERROR("[Kestrel.Guests] The save's guest block is truncated or out of range ({} coach runs); the load is refused.", runs);
+                    guests = {};
+                    ar.SetError();
+                    return;
+                }
+                guests.Coaches.Reset();
+                guests.Coaches.SetNum(static_cast<i32>(runs));
+            }
+            for (CoachRun& run : guests.Coaches)
+                ar << run.At << run.In << run.Out << run.Coaches;
             // Departed records are not state: only the guests still out are written.
             u32 count = static_cast<u32>(guests.Present.Num()) - (ar.IsLoading() ? 0 : guests.Departed);
             ar << count;
@@ -1348,6 +1727,12 @@ namespace Kestrel::Guests
                     source.VisitorsPerDay > kMaxVisitorsPerDay || static_cast<u64>(source.BeginnerPercent) + source.IntermediatePercent > 100 ||
                     source.Credit >= Tuning::kArrivalWindowSeconds)
                     problem = std::format("arrival source {} is out of range", i);
+            }
+            for (i32 i = 0; problem.empty() && i < guests.Coaches.Num(); ++i)
+            {
+                const CoachRun& run = guests.Coaches[i];
+                if ((i > 0 && guests.Coaches[i - 1].At >= run.At) || run.In > kMaxGuests || run.Out > kMaxGuests || run.Coaches > kMaxGuests)
+                    problem = std::format("coach run {} is out of range", i);
             }
             for (i32 i = 0; problem.empty() && i < guests.Present.Num(); ++i)
             {
@@ -1436,6 +1821,7 @@ namespace Kestrel::Guests
             row.Column<i64>("UnpostedRevenue")[0] = guests.UnpostedRevenue;
             row.Column<u64>("RecoveredLastNight")[0] = guests.RecoveredOvernight;
             row.Column<u32>("Resting")[0] = census.Resting;
+            row.Column<u32>("OnTheWay")[0] = census.OnTheWay;
             row.Column<u64>("MealsToday")[0] = guests.Day.Meals;
             row.Column<i64>("FoodRevenueToday")[0] = guests.Day.FoodRevenue;
             row.Column<i64>("UnpostedFood")[0] = guests.UnpostedFood;
@@ -1479,6 +1865,10 @@ namespace Kestrel::Guests
             hasher.WriteU8(static_cast<u8>(guest.Act));
             hasher.WriteU8(static_cast<u8>(guest.Leaving));
             hasher.WriteU8(guest.Committed);
+            hasher.WriteU8(static_cast<u8>(guest.About));
+            hasher.WriteU8(guest.FromVillage);
+            hasher.WriteU8(guest.HoldsPass);
+            hasher.WriteU64(guest.Spot);
             const auto& day = guest.Day;
             hasher.WriteU64(day.QueueLift);
             hasher.WriteU64(day.PoorRun);
@@ -1517,6 +1907,16 @@ namespace Kestrel::Guests
         return -std::abs(challenge - wanted) / static_cast<i32>(Tuning::kFitStep);
     }
 
+    u32 FallPermille(const Guest& guest)
+    {
+        // Between 30 and 70 % of the way, fixed by the guest and the run it began.
+        // SplitMix64's finaliser, no draw: nothing else in the world shifts.
+        u64 value = (guest.Id ^ guest.Since) + 0x9E3779B97F4A7C15ull;
+        value = (value ^ (value >> 30)) * 0xBF58476D1CE4E5B9ull;
+        value = (value ^ (value >> 27)) * 0x94D049BB133111EBull;
+        return 300 + static_cast<u32>((value ^ (value >> 31)) % 401);
+    }
+
     Census CountGuests(const KestrelGuestsComponent& guests)
     {
         Census census;
@@ -1536,6 +1936,12 @@ namespace Kestrel::Guests
                 case Activity::Resting:
                     ++census.Resting;
                     break;
+                case Activity::Travelling:
+                case Activity::Walking:
+                case Activity::Waiting:
+                case Activity::Brought:
+                    ++census.OnTheWay;
+                    break;
                 case Activity::Departed:
                     continue;
             }
@@ -1552,7 +1958,9 @@ namespace Kestrel::Guests
         census.Skiing = guests.Active[static_cast<u32>(Activity::Skiing)];
         census.WithLifts = guests.Active[static_cast<u32>(Activity::WithLift)];
         census.Resting = guests.Active[static_cast<u32>(Activity::Resting)];
-        census.Present = census.Deciding + census.Skiing + census.WithLifts + census.Resting;
+        for (const Activity act : { Activity::Travelling, Activity::Walking, Activity::Waiting, Activity::Brought })
+            census.OnTheWay += guests.Active[static_cast<u32>(act)];
+        census.Present = census.Deciding + census.Skiing + census.WithLifts + census.Resting + census.OnTheWay;
         census.MoodSum = guests.MoodSum;
         return census;
     }
@@ -1565,10 +1973,99 @@ namespace Kestrel::Guests
     void Recount(KestrelGuestsComponent& guests)
     {
         const Census census = CountGuests(guests);
-        guests.Active = { census.Deciding, census.Skiing, census.WithLifts, census.Resting };
+        guests.Active = {};
+        for (const Guest& guest : guests.Present)
+        {
+            if (guest.Act != Activity::Departed)
+                ++guests.Active[static_cast<u32>(guest.Act)];
+        }
         guests.MoodSum = census.MoodSum;
         guests.Departed = static_cast<u32>(guests.Present.Num()) - census.Present;
     }
+
+    namespace
+    {
+        // The valley station a guest makes for: what the lifts there offer it, as at any
+        // node, minus the walk from the coach stop. A draw only when it has a choice.
+        u64 ChooseStation(const Scene& scene, Component& guests, const Arrival::Valley& valley, const DemandArrivalBatch& batch, KestrelRng& rng,
+                          const Guest& guest, u64 at)
+        {
+            const auto* network = PisteNetwork::Find(scene);
+            const auto* lifts = Lifts::Find(scene);
+            if (!batch.Stations || !network || !lifts)
+                return batch.AccessNode;
+            const RoutingCache& cache = *batch.Stations;
+            const u32 tier = TierOf(guest.Skill);
+            const auto nodes = static_cast<u32>(cache.NodeIds.Num());
+            const u64 close = at - at % kSecondsPerDay + (Clock::Find(scene) ? Clock::ConfigOf(*Clock::Find(scene)) : CalendarConfig{}).LiftsCloseSecond;
+            guests.ScratchUtilities.Reset();
+            guests.ScratchOptions.Reset();
+            for (const u32 station : cache.Homes)
+            {
+                const auto* place = PlaceOf(network, cache.NodeIds[static_cast<i32>(station)]);
+                const auto walk = place ? Arrival::WalkSeconds(valley, Arrival::Places::kStop, *place) : std::nullopt;
+                if (!walk)
+                    continue;
+                std::optional<i32> best;
+                const auto row = static_cast<i32>((tier - 1) * nodes + station);
+                for (u32 i = cache.ReachStart[row]; i < cache.ReachStart[row + 1]; ++i)
+                {
+                    const u32 index = cache.ReachLifts[static_cast<i32>(i)];
+                    const RoutingLift& lift = cache.Lifts[static_cast<i32>(index)];
+                    const Lifts::Lift* record = Lifts::FindLift(*lifts, lift.Id);
+                    if (!record || lift.TopRanks[tier - 1] == 0)
+                        continue;
+                    const u64 skiing = SpeedTravel(guest, SkiToLift(cache, tier, index, station));
+                    const u64 wait = Lifts::AverageWaitSecondsToday(*record);
+                    const u64 top = at + Arrival::LongestWayIn(*walk) + skiing + wait + lift.Ride;
+                    if (!GetsHome(cache, tier, 0, lift.Top, top, close, Tuning::kReturnMarginSeconds))
+                        continue;
+                    const i32 utility = TerrainFit(guest, lift.TopRanks[tier - 1]) - TravelPoints(skiing) - WaitPoints(guest, wait);
+                    best = best ? std::max(*best, utility) : utility;
+                }
+                if (!best)
+                    continue;
+                guests.ScratchUtilities.Add(*best - TravelPoints(*walk));
+                guests.ScratchOptions.Add(station);
+            }
+            if (guests.ScratchOptions.IsEmpty())
+                return batch.AccessNode;
+            const u32 chosen = guests.ScratchOptions.Num() == 1 ? 0 : Choose(rng, guests.ScratchUtilities);
+            return cache.NodeIds[static_cast<i32>(guests.ScratchOptions[static_cast<i32>(chosen)])];
+        }
+
+        // A guest who decided at `guest.Since` to come: with the next coach, or out of a house.
+        void SetOff(const Scene& scene, Component& guests, const Arrival::Valley& valley, const DemandArrivalBatch& batch, KestrelRng& rng,
+                    const CalendarConfig& config, Guest& guest)
+        {
+            const u64 at = guest.Since;
+            guest.HoldsPass = batch.SeasonPassHolder ? 1 : 0;
+            guest.FromVillage = rng.UniformU32(100) < Arrival::Tuning::kVillagePercent ? 1 : 0;
+            guest.Home = ChooseStation(scene, guests, valley, batch, rng, guest, at);
+            const auto* station = PlaceOf(PisteNetwork::Find(scene), guest.Home);
+            const auto run = guest.FromVillage ? std::nullopt : Arrival::NextEntering(at, config);
+            // Its own few seconds: people do not leave a coach or their houses all at once.
+            const u64 own = (guest.Id * 0x9E3779B97F4A7C15ull) >> 40;
+            if (run)
+            {
+                ++RunOf(guests, run->At).In;
+                guest.Act = Activity::Travelling;
+                Set(guest, run->At, 0, run->Enters(), run->At + 5 + own % (Arrival::Tuning::kAlightSeconds - 5), Errand::Skis);
+                guest.Spot = kStopPlace;
+                return;
+            }
+            guest.FromVillage = 1;
+            const u64 house = Arrival::Pack(Arrival::HouseOf(guest.Id).At);
+            const u64 open = at - at % kSecondsPerDay + config.LiftsOpenSecond;
+            const u64 earliest = open - std::min<u64>(open % kSecondsPerDay, Arrival::Tuning::kEarliestWalkBefore);
+            // Time to put the boots on, which also makes the walk known before it begins.
+            const u64 leaves = std::max(at + 120, earliest + own % 600);
+            const auto [to, about] = station ? NextLeg(scene, valley, guest, house, *station) : std::pair{ kStopPlace, Errand::Station };
+            guest.Act = Activity::Walking;
+            Set(guest, house, to, leaves, leaves + OnFootSeconds(valley, house, to), about);
+            guest.Spot = house;
+        }
+    } // namespace
 
     DemandArrivalResult AdmitDemandVisitors(Scene& scene, KestrelRng& rng, const DemandArrivalBatch& batch)
     {
@@ -1823,6 +2320,9 @@ namespace Kestrel::Guests
             }
         }
 
+        const auto* valley = Arrival::Of(std::as_const(scene));
+        const auto* clock = Clock::Find(scene);
+        const CalendarConfig config = clock ? Clock::ConfigOf(*clock) : CalendarConfig{};
         for (u32 k = 0; k < commitCount; ++k)
         {
             Guest& guest = pending[k];
@@ -1834,8 +2334,10 @@ namespace Kestrel::Guests
                     ++guests.Day.Complaints[static_cast<u32>(Reason::Price)];
             }
             guest.Id = Lifts::kGuestRiderBit | guests.NextSerial++;
+            if (valley)
+                SetOff(scene, guests, *valley, batch, rng, config, guest);
             guests.Present.Add(guest);
-            ++guests.Active[static_cast<u32>(Activity::Deciding)];
+            ++guests.Active[static_cast<u32>(guest.Act)];
             guests.MoodSum += guest.Mood;
             ++guests.ArrivedToday;
             ++result.Admitted;
@@ -1921,6 +2423,14 @@ namespace Kestrel::Guests
             hasher.WriteU32(source.BeginnerPercent);
             hasher.WriteU32(source.IntermediatePercent);
             hasher.WriteU64(source.Credit);
+        }
+        hasher.WriteU64(static_cast<u64>(guests.Coaches.Num()));
+        for (const CoachRun& run : guests.Coaches)
+        {
+            hasher.WriteU64(run.At);
+            hasher.WriteU32(run.In);
+            hasher.WriteU32(run.Out);
+            hasher.WriteU32(run.Coaches);
         }
         hasher.WriteU64(static_cast<u64>(guests.Present.Num()) - guests.Departed);
         for (const Guest& guest : guests.Present)
@@ -2008,6 +2518,7 @@ namespace Kestrel::Guests
                                   { "HungerComplaints", GameViewColumnType::U64 },
                                   { "ColdComplaints", GameViewColumnType::U64 },
                                   { "FatigueComplaints", GameViewColumnType::U64 },
-                                  { "RecoveredLastNight", GameViewColumnType::U64 } } });
+                                  { "RecoveredLastNight", GameViewColumnType::U64 },
+                                  { "OnTheWay", GameViewColumnType::U32 } } });
     }
 } // namespace Kestrel::Guests

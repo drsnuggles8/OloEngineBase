@@ -1,0 +1,36 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#1930, #2147).
+# Size is kestrel.building.reservoir's Size in Content/Buildings.olocontent: the bounding box, roof overhang included, in metres (x, y up, z).
+# Footprint is the definition's ground rectangle, +/- Size/2 in x and z, which placement reserves.
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: PumpHouse.gltf
+      Kind: Building
+      Size: [10, 5, 8]
+      Footprint: [-5, -4, 5, 4]
+      CloseUps:
+        - [1.7, 1.6, 4.6, 0.2, 0.7, 0.6, 50]
+        - [6.8, 2.8, 9.2, 0.2, 1.7, 0, 42]
+        - [-7, 4.5, -7, -1, 1.8, 0, 42]
+      Reference: docs/content/reference/reservoir-front-1971.jpg
+      Notes:
+        Good: >-
+          Reads as water works: a rendered pump house with louvres and a power supply on insulators, the
+          reservoir's concrete roof with hatch, vents and rail, two mains with valves.
+        Not there yet: >-
+          The reservoir's depth is not modelled; no pump noise or light.
+    - Mesh: PumpHouseSnow.gltf
+      Kind: Building
+      Size: [10, 5, 8]
+      Footprint: [-5, -4, 5, 4]
+      CloseUps:
+        - [6.5, 2.6, 9, 0.2, 1.7, 0, 42]
+        - [1.9, 1.7, 4.8, 0.2, 0.8, 0.6, 50]
+      Reference: docs/content/reference/reservoir-front-1971.jpg
+      Notes:
+        Good: >-
+          Snow lies on tank, hatch and vents; the ways to gate and valves are trodden.
+        Not there yet: >-
+          One fixed depth of snow.

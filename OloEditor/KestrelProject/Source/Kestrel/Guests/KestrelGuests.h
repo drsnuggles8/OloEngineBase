@@ -33,6 +33,7 @@
 
 #include "OloEngine/Project/GameModule/GameCommands.h"
 
+#include <algorithm>
 #include <array>
 #include <limits>
 #include <string_view>
@@ -75,7 +76,8 @@ namespace Kestrel::Guests
     //   RecoveredLastNight u64 (guests still out at the last midnight),
     //   Resting u32, MealsToday u64, FoodRevenueToday i64, UnpostedFood i64,
     //   CrashesToday u64, InjuriesRecoveredToday u64, Satisfaction u32,
-    //   <reason>Complaints u64 (distinct visitors today, departed included).
+    //   <reason>Complaints u64 (distinct visitors today, departed included),
+    //   OnTheWay u32 (of Present: in a coach, on foot, waiting or on a sled, #2209).
     inline constexpr std::string_view kView = "Kestrel.Guests";
 
     // The most guests a world holds, and the largest daily demand of one source.
@@ -173,8 +175,8 @@ namespace Kestrel::Guests
     };
     static_assert(sizeof(SetDayPassPriceCommand) == 8);
 
-    // Test-only. VisitorsPerDay day visitors arrive at access node Node over the
-    // arrival window of each operating day, the given shares beginners and
+    // Test-only. VisitorsPerDay day visitors stand at access node Node (in the start valley:
+    // at a station guests walk to, without the way there) over the arrival window of each operating day, the given shares beginners and
     // intermediates and the rest experts. 0 visitors removes the source.
     struct SetArrivalsCommand
     {
@@ -197,6 +199,8 @@ namespace Kestrel::Guests
     [[nodiscard]] Lifts::Skill LiftSkillOf(u32 skill);
     // Utility points of a run of `rank` for a guest (0 at a perfect fit, negative otherwise).
     [[nodiscard]] i32 FitPoints(const Guest& guest, u32 rank);
+    // How far down its run, per mille, an injured guest falls.
+    [[nodiscard]] u32 FallPermille(const Guest& guest);
 
     // Guests not departed, and how many of them do what.
     struct Census
@@ -206,6 +210,7 @@ namespace Kestrel::Guests
         u32 Skiing = 0;
         u32 WithLifts = 0;
         u32 Resting = 0;
+        u32 OnTheWay = 0; // between the edge of the map, the village and the lifts (#2209)
         u64 MoodSum = 0;
     };
     // From the counts the module keeps as guests change: no scan.
@@ -235,6 +240,9 @@ namespace Kestrel::Guests
         u64 WindowFrom = 0;
         u64 WindowTo = 0;
         i32 AccountingMonthIndex = -1;
+        // The start valley (#2209): the tables each guest picks its valley station by, on
+        // foot from the stop. Without them everybody goes to AccessNode.
+        const RoutingCache* Stations = nullptr;
         // Optional cap for tests; clamped to kMaxGuests.
         u32 MaxActiveGuests = kMaxGuests;
     };
@@ -300,6 +308,15 @@ namespace Kestrel::Guests
         f32 Metres = 0.0f;
     };
     [[nodiscard]] FoodStop FindFoodStop(const OloEngine::Scene& scene, f32 x, f32 z, u64 building = 0);
-    // The index of `home` (a dense node index) in cache.Homes, or kUnreachable.
+    // The rows of the home tables, and the row of a guest whose home is `homeNode` (a dense
+    // node index), or kUnreachable: its own node's, or the one row the start valley's
+    // stations share (RoutingCache::SharedHome).
+    [[nodiscard]] inline u32 HomeRows(const RoutingCache& cache)
+    {
+        const auto homes = static_cast<u32>(cache.Homes.Num());
+        return cache.SharedHome ? std::min(homes, 1u) : homes;
+    }
     [[nodiscard]] u32 HomeSlot(const RoutingCache& cache, u32 homeNode);
+    // Whether guests come and leave at this node.
+    [[nodiscard]] bool IsHomeNode(const RoutingCache& cache, u32 node);
 } // namespace Kestrel::Guests
