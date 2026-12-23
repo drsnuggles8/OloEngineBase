@@ -268,12 +268,23 @@ repos:
       description: >-
         Runs the offline unit tests of .claude/scripts/worktree_status.py (the gate
         /cleanup-worktree deletes by: a regression deletes a standby worktree) and
-        .claude/scripts/fleet.py (what /orchestrate launches and reports). Also runs when
-        start-work's SKILL.md changes, because fleet.py reads its one /goal line.
+        .claude/scripts/fleet.py (what /orchestrate launches and reports). Also runs when a file
+        the tests read changes: start-work's SKILL.md for its one /goal line, the model roster and
+        the process documents. test_stop_check.py pins that list.
       entry: python -m unittest discover -s .claude/scripts -p "test_fleet*.py"
       language: system
       pass_filenames: false
-      files: '^(\.claude/scripts/((test_fleet\w*|fleet\w*|worktree_status)\.py|testdata/.*\.(json|txt))|\.claude/skills/start-work/SKILL\.md)$'
+      files: '^(\.claude/scripts/((test_fleet\w*|fleet\w*|worktree_status|sync_umbrella_checklists)\.py|lock-status\.ps1|testdata/.*\.(json|txt))|\.claude/fleet/models\.json|\.claude/skills/start-work/SKILL\.md|AGENTS\.md|docs/process/(model-guidelines|stage-goals|task-loop)\.md)$'
+
+    - id: stop-check-tests
+      name: the end-of-turn check skips only what cannot have changed
+      description: >-
+        Runs the offline unit tests of .claude/hooks/claude-stop-check.py, which decides what the
+        Stop hook leaves out: a regression there reports a turn clean that nothing checked.
+      entry: python -m unittest discover -s .claude/scripts -p test_stop_check.py
+      language: system
+      pass_filenames: false
+      files: '^(\.claude/(hooks/claude-(stop-check|push-format-guard)|scripts/test_stop_check)\.py|\.github/workflows/pre-commit\.yml)$'
 
     - id: codex-adapter-tests
       name: Codex hooks reach the olo mods' guards

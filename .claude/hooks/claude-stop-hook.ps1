@@ -1,10 +1,9 @@
-# Runs pre-commit at the end of a Claude Code turn.
+# Runs the end-of-turn check of a Claude Code turn.
 # Wired up via .claude/settings.json (Stop hook).
 #
-# Uses --all-files (not --files <changed>) so pre-existing formatting drift
-# in untouched files is also caught — the whole point of the hook is "I never
-# have to think about pre-commit", and a scoped run leaves drift unfixed.
-# At ~3 seconds on this repo (vendor/mono excluded), the cost is negligible.
+# The check is `pre-commit run --all-files` (not --files <changed>), so formatting drift in
+# untouched files is caught too. claude-stop-check.py skips what cannot have changed since the
+# last run that passed; without Python everything runs.
 
 $ErrorActionPreference = 'Continue'
 
@@ -16,22 +15,20 @@ if (-not $repoRoot) {
 
 Set-Location $repoRoot
 
-# Check availability BEFORE announcing the run — otherwise the output reads
-# "running pre-commit..." immediately followed by "skipping", which is worse than
-# either message alone. On a box without pre-commit this would otherwise emit a raw
-# CommandNotFoundException at the end of every turn, reading like a broken hook
-# rather than a missing tool.
+# Always exit 0: pre-commit exits non-zero when it auto-fixes files. That is expected, and its own
+# output already says what it fixed; a non-zero Stop hook would show as an error in the Claude UI.
+$python = Get-Command python, python3 -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($python) {
+    & $python.Source (Join-Path $PSScriptRoot 'claude-stop-check.py') | Out-Host
+    exit 0
+}
+
 if (-not (Get-Command pre-commit -ErrorAction SilentlyContinue)) {
     Write-Host "[claude-stop-hook] pre-commit not found on PATH, skipping (install it with: pip install pre-commit)"
     exit 0
 }
 
-Write-Host "[claude-stop-hook] running pre-commit on all files..."
-
-# Pre-commit exits non-zero when it auto-fixes files — that's expected, not a
-# failure. Always exit 0 so the hook doesn't surface as an error in Claude UI;
-# pre-commit's own output already tells the user what was fixed.
+Write-Host "[claude-stop-hook] no Python on PATH: running pre-commit on all files..."
 pre-commit run --all-files | Out-Host
-
 Write-Host "[claude-stop-hook] done"
 exit 0

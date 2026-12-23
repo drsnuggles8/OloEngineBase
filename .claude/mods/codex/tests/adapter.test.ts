@@ -2443,6 +2443,28 @@ test('Stop: clean pre-commit, or a checkout without the Stop hook, says nothing'
   assert.equal(other.calls.filter(c => c.argv[0] === 'pre-commit').length, 0)
 })
 
+test('Stop: a checkout with claude-stop-check.py runs that, and everything when Python is missing', async () => {
+  const isCheck = (argv: string[]) => argv[1]?.endsWith('claude-stop-check.py') === true
+  const withScript = (respond: Responder) => {
+    const made = setup({ stopHook: true, respond })
+    writeFileSync(join(made.top, '.claude', 'hooks', 'claude-stop-check.py'), '# stand-in\n')
+    return made
+  }
+  const skipped = withScript(argv => (isCheck(argv) ? ok('nothing changed') : undefined))
+  assert.equal(await stop({ cwd: skipped.top, stop_hook_active: false }, skipped.deps), undefined)
+  assert.equal(skipped.calls.find(c => isCheck(c.argv))?.options.cwd, skipped.top)
+  assert.equal(skipped.calls.filter(c => c.argv[0] === 'pre-commit').length, 0)
+
+  const unclean = withScript(argv => (isCheck(argv) ? { exitCode: 1, stdout: 'clang-format....Failed', stderr: '' } : undefined))
+  const out = (await stop({ cwd: unclean.top, stop_hook_active: false }, unclean.deps)) as { decision?: string; reason?: string }
+  assert.equal(out.decision, 'block')
+  assert.match(out.reason ?? '', /clang-format\.\.\.\.Failed/)
+
+  const noPython = withScript(argv => (isCheck(argv) ? missing : argv[0] === 'pre-commit' ? ok('all Passed') : undefined))
+  assert.equal(await stop({ cwd: noPython.top, stop_hook_active: false }, noPython.deps), undefined)
+  assert.equal(noPython.calls.filter(c => c.argv[0] === 'pre-commit').length, 1)
+})
+
 // ------------------------------------------------------------------------ main ---
 
 test('unparseable input is reported, not passed as clean', async () => {

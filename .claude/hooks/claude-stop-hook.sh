@@ -1,18 +1,16 @@
 #!/usr/bin/env sh
-# POSIX companion to claude-stop-hook.ps1 — runs pre-commit at the end of a
-# Claude Code turn on Linux/macOS (and Windows via Git Bash). Wired up via
-# .claude/settings.json (Stop hook), which prefers pwsh + the .ps1 when pwsh is
-# available and falls back to this script otherwise.
+# POSIX companion to claude-stop-hook.ps1: runs the end-of-turn check on Linux/macOS (and Windows
+# via Git Bash). Wired up via .claude/settings.json (Stop hook), which prefers pwsh + the .ps1 when
+# pwsh is available and falls back to this script otherwise.
 #
-# Uses --all-files (not --files <changed>) so pre-existing formatting drift in
-# untouched files is also caught — the whole point of the hook is "I never have
-# to think about pre-commit", and a scoped run leaves drift unfixed. At a few
-# seconds on this repo (vendor/mono excluded), the cost is negligible.
+# The check is `pre-commit run --all-files` (not --files <changed>), so formatting drift in
+# untouched files is caught too. claude-stop-check.py skips what cannot have changed since the last
+# run that passed; without Python everything runs.
+#
+# Always exit 0: pre-commit exits non-zero when it auto-fixes files. That is expected, and its own
+# output already says what it fixed; a non-zero Stop hook would show as an error in the Claude UI.
 
-# Always exit 0: pre-commit exits non-zero when it auto-fixes files — that's
-# expected, not a failure — and a non-zero Stop hook surfaces as an error in the
-# Claude UI. pre-commit's own output already reports what it fixed.
-
+here=$(cd "$(dirname "$0")" && pwd)
 repo_root=$(git rev-parse --show-toplevel 2>/dev/null)
 if [ -z "$repo_root" ]; then
     echo "[claude-stop-hook] not in a git repo, skipping"
@@ -21,12 +19,19 @@ fi
 
 cd "$repo_root" || exit 0
 
+for python in python python3; do
+    if command -v "$python" >/dev/null 2>&1; then
+        "$python" "$here/claude-stop-check.py"
+        exit 0
+    fi
+done
+
 if ! command -v pre-commit >/dev/null 2>&1; then
     echo "[claude-stop-hook] pre-commit not installed, skipping"
     exit 0
 fi
 
-echo "[claude-stop-hook] running pre-commit on all files..."
+echo "[claude-stop-hook] no Python on PATH: running pre-commit on all files..."
 pre-commit run --all-files
 echo "[claude-stop-hook] done"
 exit 0
