@@ -76,13 +76,40 @@
    "name": "CarGlass",
    "pbrMetallicRoughness": {
     "baseColorFactor": [
-     0.02,
-     0.028,
-     0.026,
-     0.42
+     0.235,
+     0.25,
+     0.245,
+     0.38
     ],
-    "metallicFactor": 0.0,
-    "roughnessFactor": 0.03
+    "roughnessFactor": 0.02,
+    "metallicFactor": 1.0
+   },
+   "alphaMode": "BLEND"
+  },
+  {
+   "doubleSided": true,
+   "name": "CarLens",
+   "pbrMetallicRoughness": {
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0,
+    "baseColorFactor": [
+     1.0,
+     1.0,
+     1.0,
+     0.4
+    ],
+    "baseColorTexture": {
+     "index": 3
+    },
+    "metallicRoughnessTexture": {
+     "index": 4
+    }
+   },
+   "normalTexture": {
+    "index": 5
+   },
+   "occlusionTexture": {
+    "index": 4
    },
    "alphaMode": "BLEND"
   }
@@ -117,6 +144,15 @@
      },
      "indices": 11,
      "material": 2
+    },
+    {
+     "attributes": {
+      "POSITION": 12,
+      "NORMAL": 13,
+      "TEXCOORD_0": 14
+     },
+     "indices": 15,
+     "material": 3
     }
    ]
   }
@@ -125,183 +161,241 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 2357,
+   "count": 6976,
    "max": [
-    0.6920778751373291,
-    1.3266245126724243,
-    1.306868553161621
+    0.6634591817855835,
+    1.3156400918960571,
+    1.2822761535644531
    ],
    "min": [
-    -0.6920778751373291,
-    0.19440336525440216,
-    -1.3015837669372559
+    -0.6634591817855835,
+    0.19229350984096527,
+    -1.2623008489608765
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 2357,
+   "count": 6976,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 2357,
+   "count": 6976,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 8454,
+   "count": 22758,
    "type": "SCALAR"
   },
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 5283,
+   "count": 18979,
    "max": [
-    0.767664909362793,
-    1.3834083080291748,
-    1.3263294696807861
+    0.7214704155921936,
+    1.348030686378479,
+    1.2891261577606201
    ],
    "min": [
-    -0.7015218138694763,
-    -0.014976682141423225,
-    -1.3205833435058594
+    -0.7056282758712769,
+    -0.014999999664723873,
+    -1.2998870611190796
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 5283,
+   "count": 18979,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 5283,
+   "count": 18979,
    "type": "VEC2"
   },
   {
    "bufferView": 7,
    "componentType": 5123,
-   "count": 16782,
+   "count": 68910,
    "type": "SCALAR"
   },
   {
    "bufferView": 8,
    "componentType": 5126,
-   "count": 208,
+   "count": 346,
    "max": [
-    0.6289817094802856,
-    1.243442177772522,
-    1.0977059602737427
+    0.5858047008514404,
+    1.2286041975021362,
+    0.9527729153633118
    ],
    "min": [
-    -0.6289817094802856,
-    0.8265987634658813,
-    -1.0687271356582642
+    -0.5858047008514404,
+    0.8479917645454407,
+    -1.0327818393707275
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 9,
    "componentType": 5126,
-   "count": 208,
+   "count": 346,
    "type": "VEC3"
   },
   {
    "bufferView": 10,
    "componentType": 5126,
-   "count": 208,
+   "count": 346,
    "type": "VEC2"
   },
   {
    "bufferView": 11,
    "componentType": 5123,
-   "count": 756,
+   "count": 1326,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 12,
+   "componentType": 5126,
+   "count": 322,
+   "max": [
+    0.5000180006027222,
+    0.6700180172920227,
+    1.2829186916351318
+   ],
+   "min": [
+    -0.5000180006027222,
+    0.53398197889328,
+    1.260868787765503
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 13,
+   "componentType": 5126,
+   "count": 322,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 14,
+   "componentType": 5126,
+   "count": 322,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 15,
+   "componentType": 5123,
+   "count": 1680,
    "type": "SCALAR"
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 28284,
+   "byteLength": 83712,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 28284,
-   "byteOffset": 28284,
+   "byteLength": 83712,
+   "byteOffset": 83712,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 18856,
-   "byteOffset": 56568,
+   "byteLength": 55808,
+   "byteOffset": 167424,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 16908,
-   "byteOffset": 75424,
+   "byteLength": 45516,
+   "byteOffset": 223232,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteLength": 63396,
-   "byteOffset": 92332,
+   "byteLength": 227748,
+   "byteOffset": 268748,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 63396,
-   "byteOffset": 155728,
+   "byteLength": 227748,
+   "byteOffset": 496496,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 42264,
-   "byteOffset": 219124,
+   "byteLength": 151832,
+   "byteOffset": 724244,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 33564,
-   "byteOffset": 261388,
+   "byteLength": 137820,
+   "byteOffset": 876076,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteLength": 2496,
-   "byteOffset": 294952,
+   "byteLength": 4152,
+   "byteOffset": 1013896,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 2496,
-   "byteOffset": 297448,
+   "byteLength": 4152,
+   "byteOffset": 1018048,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 1664,
-   "byteOffset": 299944,
+   "byteLength": 2768,
+   "byteOffset": 1022200,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 1512,
-   "byteOffset": 301608,
+   "byteLength": 2652,
+   "byteOffset": 1024968,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteLength": 3864,
+   "byteOffset": 1027620,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 3864,
+   "byteOffset": 1031484,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 2576,
+   "byteOffset": 1035348,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 3360,
+   "byteOffset": 1037924,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 303120,
+   "byteLength": 1041284,
    "uri": "BubbleCarIvory.bin"
   }
  ],

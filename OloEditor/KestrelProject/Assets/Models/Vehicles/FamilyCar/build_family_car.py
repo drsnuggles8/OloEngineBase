@@ -69,7 +69,7 @@ def windows(s: kit.BodyShell, estate: bool) -> dict:
 
 
 def skin(estate: bool) -> tuple[kit.BodyShell, Faces]:
-    s = kit.BodyShell(body(estate), chord=CHORD, sizes=(0.018, 0.170), turn=TURN, **CHART)
+    s = kit.BodyShell(body(estate), chord=CHORD * (1.2 if estate else 1.0), sizes=(0.018, 0.170), turn=TURN, **CHART)
     s.wheels = (FRONT, REAR)
     hub = AXLE + 0.012
     line = [(FRONT + ARCH + 0.028, 0.270), *arc((FRONT, hub), ARCH, -4, 184), (FRONT - ARCH - 0.004, 0.238, 0.055), (REAR + ARCH + 0.004, 0.238, 0.055), *arc((REAR, hub), ARCH, -4, 184), (REAR - ARCH - 0.028, 0.280)]
@@ -135,7 +135,7 @@ def fittings(s: kit.BodyShell, estate: bool) -> tuple[Faces, Faces]:
     left.extend(kit.small_lamp(p, unit(n + (0, 0, -1.2)), 0.034, "tail", (1.0, 2.2), stand=0.030, segments=24))
     # The flank's bright line runs level from the lamp and drops in one step behind the front door.
     line = flowing([(1.88, 0.768), (1.0, 0.764), (0.15, 0.752), (-0.20, 0.728), (-0.52, 0.690), (-0.88, 0.728), (-1.30, 0.752), (-1.93, 0.748)])
-    left.extend(kit.flank_line(s, line, (0.662, -0.2800, -0.951 if not estate else -0.957), 0.020, 0.007))
+    left.extend(kit.flank_line(s, line, (0.662, -0.2800, -0.951 if not estate else -0.957), 0.020, 0.0075, tips=(0.16, 0.16)))
     for z in (-0.165, -0.885):
         p, n = s.place("side", z, 0.855)
         left.extend(kit.door_handle(p, n, (0, 0, 1)))
@@ -182,7 +182,7 @@ def fittings(s: kit.BodyShell, estate: bool) -> tuple[Faces, Faces]:
     p, n = s.place("near", 0.700, 0.850, -1.560)
     once.extend(kit.filler_cap(p * (-1, 1, 1), n * (-1, 1, 1)))
     if estate:
-        for y in (0.700, 1.000):  # the tailgate hangs on its left side
+        for y in (0.860, 1.180):  # the tailgate hangs on its left side
             p, n = s.place("rear", 0.572 - 0.10 * (y - 0.56), y)
             once.extend(kit.lid_hinge(p, n, np.cross(n, (0, 1.0, 0))))
     pan = [(-0.68, -1.60), (-0.46, -1.95), (0.46, -1.95), (0.68, -1.60), (0.69, 1.62), (0.46, 1.92), (-0.46, 1.92), (-0.69, 1.62)]
@@ -223,7 +223,7 @@ def build(estate: bool) -> None:
     half.extend(left).extend(lining(estate)).extend(inside)
     whole = Faces().extend(half).extend(half.mirrored()).extend(once).extend(furniture)
     wheel = kit.wheel(RADIUS, 0.152, RIM)
-    lids = [((0.0, 1.560), (0.690, 0.440), 0.042, 4.0, ((2, 0.020, 0.7), (5, 0.026, 1.3), (7, 0.018, 0.2), (11, 0.010, 1.1)))]
+    lids = [((0.0, 1.500), (0.690, 0.385), 0.046, 3.6, ((2, 0.020, 0.7), (5, 0.026, 1.3), (7, 0.018, 0.2), (11, 0.010, 1.1)))]
     if estate:
         lids.append(((0.0, -0.760), (0.575, 1.090), 0.075, 4.4, ((3, 0.012, 1.9), (5, 0.012, 1.0), (9, 0.010, 0.4))))
     else:

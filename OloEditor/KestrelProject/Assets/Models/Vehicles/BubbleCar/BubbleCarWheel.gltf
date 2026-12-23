@@ -66,15 +66,15 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 444,
+   "count": 1691,
    "max": [
-    0.057500001043081284,
-    0.2355775088071823,
+    0.061524998396635056,
+    0.23800000548362732,
     0.23800000548362732
    ],
    "min": [
     -0.057500001043081284,
-    -0.2355775088071823,
+    -0.23800000548362732,
     -0.23800000548362732
    ],
    "type": "VEC3"
@@ -82,51 +82,51 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 444,
+   "count": 1691,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 444,
+   "count": 1691,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 1560,
+   "count": 6828,
    "type": "SCALAR"
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 5328,
+   "byteLength": 20292,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 5328,
-   "byteOffset": 5328,
+   "byteLength": 20292,
+   "byteOffset": 20292,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 3552,
-   "byteOffset": 10656,
+   "byteLength": 13528,
+   "byteOffset": 40584,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 3120,
-   "byteOffset": 14208,
+   "byteLength": 13656,
+   "byteOffset": 54112,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 17328,
+   "byteLength": 67768,
    "uri": "BubbleCarWheel.bin"
   }
  ],

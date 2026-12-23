@@ -161,10 +161,10 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 8299,
+   "count": 7785,
    "max": [
     0.822461724281311,
-    1.5482922792434692,
+    1.548398494720459,
     2.144713878631592
    ],
    "min": [
@@ -177,25 +177,25 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 8299,
+   "count": 7785,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 8299,
+   "count": 7785,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 27534,
+   "count": 25584,
    "type": "SCALAR"
   },
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 406,
+   "count": 385,
    "max": [
     0.6915121674537659,
     1.4512887001037598,
@@ -211,25 +211,25 @@
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 406,
+   "count": 385,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 406,
+   "count": 385,
    "type": "VEC2"
   },
   {
    "bufferView": 7,
    "componentType": 5123,
-   "count": 1506,
+   "count": 1386,
    "type": "SCALAR"
   },
   {
    "bufferView": 8,
    "componentType": 5126,
-   "count": 13488,
+   "count": 14232,
    "max": [
     0.8893431425094604,
     1.514715313911438,
@@ -245,19 +245,19 @@
   {
    "bufferView": 9,
    "componentType": 5126,
-   "count": 13488,
+   "count": 14232,
    "type": "VEC3"
   },
   {
    "bufferView": 10,
    "componentType": 5126,
-   "count": 13488,
+   "count": 14232,
    "type": "VEC2"
   },
   {
    "bufferView": 11,
    "componentType": 5123,
-   "count": 46884,
+   "count": 49290,
    "type": "SCALAR"
   },
   {
@@ -298,104 +298,104 @@
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 99588,
+   "byteLength": 93420,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 99588,
-   "byteOffset": 99588,
+   "byteLength": 93420,
+   "byteOffset": 93420,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 66392,
-   "byteOffset": 199176,
+   "byteLength": 62280,
+   "byteOffset": 186840,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 55068,
-   "byteOffset": 265568,
+   "byteLength": 51168,
+   "byteOffset": 249120,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteLength": 4872,
-   "byteOffset": 320636,
+   "byteLength": 4620,
+   "byteOffset": 300288,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 4872,
-   "byteOffset": 325508,
+   "byteLength": 4620,
+   "byteOffset": 304908,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 3248,
-   "byteOffset": 330380,
+   "byteLength": 3080,
+   "byteOffset": 309528,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 3012,
-   "byteOffset": 333628,
+   "byteLength": 2772,
+   "byteOffset": 312608,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteLength": 161856,
-   "byteOffset": 336640,
+   "byteLength": 170784,
+   "byteOffset": 315380,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 161856,
-   "byteOffset": 498496,
+   "byteLength": 170784,
+   "byteOffset": 486164,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 107904,
-   "byteOffset": 660352,
+   "byteLength": 113856,
+   "byteOffset": 656948,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 93768,
-   "byteOffset": 768256,
+   "byteLength": 98580,
+   "byteOffset": 770804,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 3864,
-   "byteOffset": 862024,
+   "byteOffset": 869384,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 3864,
-   "byteOffset": 865888,
+   "byteOffset": 873248,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 2576,
-   "byteOffset": 869752,
+   "byteOffset": 877112,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 3360,
-   "byteOffset": 872328,
+   "byteOffset": 879688,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 875688,
+   "byteLength": 883048,
    "uri": "FamilyEstateBodyFawn.bin"
   }
  ],

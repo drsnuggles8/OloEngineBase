@@ -120,22 +120,7 @@ def fittings(s: kit.BodyShell) -> tuple[Faces, Faces]:
     left.extend(kit.small_lamp(p, unit(n + (0, 0, -0.8)), 0.034, "tail", (1.0, 1.75), stand=0.030, segments=24))
     # The falling line: from the headlamp down over the door to the rear arch, in three strips with pointed ends at the lamp and the wheel.
     line = flowing([(1.560, 0.742), (1.05, 0.727), (0.45, 0.662), (-0.15, 0.566), (-0.690, 0.468)])
-    for ahead, behind in ((1.560, 0.578), (0.551, -0.4865), (-0.5115, -0.690)):
-        piece = line[(line[:, 0] <= ahead) & (line[:, 0] >= behind)]
-        c = s.curve("line", s.lift("side", piece), kit.moulding(0.018, 0.0075), 0, closed=False, cuts=False, inside=(0.7, 0.1, 0), chord=0.0010, longest=0.09)
-        walked = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(c.points, axis=0), axis=1))])
-        size = np.ones(len(walked))
-        ends = np.array([c.points[0][2], c.points[-1][2]])
-        order = walked if ends[0] > ends[1] else walked[-1] - walked  # from the front
-        if ahead == 1.560:
-            size = np.minimum(size, 0.12 + np.sqrt(np.clip(order / 0.16, 0, 1)))
-        if behind == -0.690:
-            size = np.minimum(size, 0.12 + np.sqrt(np.clip((order.max() - order) / 0.12, 0, 1)))
-        left.extend(s.strip(c, np.minimum(size, 1.0)))
-        for k in (0, -1):  # clips' ends closed with a cap
-            if size[k] > 0.5:
-                w = [s.edge(c, leg.a[0], leg.a[1])[k] for leg in c.legs] + [s.edge(c, c.legs[-1].b[0], c.legs[-1].b[1])[k]]
-                left.extend(kit.sheet(w, "chrome", unit(c.points[k] - c.points[1 if k == 0 else -2])))
+    left.extend(kit.flank_line(s, line, (0.5645, -0.499), 0.018, 0.0075, tips=(0.16, 0.12)))
     p, n = s.place("side", -0.395, 0.780)
     left.extend(kit.door_handle(p, n, (0, 0, 1)))
     left.extend(kit.hinges(s, 0.548, (0.400, 0.730)))

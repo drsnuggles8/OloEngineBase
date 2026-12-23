@@ -366,11 +366,12 @@ class Curve:
 class Shell:
     """The triangles of a body: pieces between curves, strips along them."""
 
-    def __init__(self, field: Field, axis=(-1.0, 1.0), height: float = 0.5, radius: float = 0.55, chord: float = 0.0012, sizes=(0.03, 0.15), turn: float = 0.45):
+    def __init__(self, field: Field, axis=(-1.0, 1.0), height: float = 0.5, radius: float = 0.55, chord: float = 0.0012, sizes=(0.03, 0.15), turn: float = 0.45, far: float = 2.6):
         """`axis`, `height`, `radius`: see `chart`. `chord`: how far a triangle may lie off the surface; `turn`: how far the normal may
-        swing along one edge, in radians (a highlight breaks up over a triangle that bends further); `sizes`: the shortest and longest edge."""
+        swing along one edge, in radians (a highlight breaks up over a triangle that bends further); `sizes`: the shortest and longest edge;
+        `far`: no point of the body is further than this from its middle, for the views from the front and the rear."""
         self.field, self.z0, self.z1, self.height, self.radius = field, axis[0], axis[1], height, radius
-        self.chord, self.sizes, self.turn = chord, sizes, turn
+        self.chord, self.sizes, self.turn, self.far = chord, sizes, turn, far
         self.curves: list[Curve] = []
         self.seeds: list[tuple[np.ndarray, str, float, bool]] = []
         self.guides: list[np.ndarray] = []
@@ -423,7 +424,7 @@ class Shell:
             return self.from_chart(ab)
         else:
             raise ValueError(view)
-        return self.field.trace(o, np.broadcast_to(d, (n, 3)).copy(), 2.6)
+        return self.field.trace(o, np.broadcast_to(d, (n, 3)).copy(), self.far)
 
     @property
     def ends(self) -> tuple[float, float]:

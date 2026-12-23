@@ -161,10 +161,10 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 8299,
+   "count": 7785,
    "max": [
     0.822461724281311,
-    1.5482922792434692,
+    1.548398494720459,
     2.144713878631592
    ],
    "min": [
@@ -177,25 +177,25 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 8299,
+   "count": 7785,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 8299,
+   "count": 7785,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 27534,
+   "count": 25584,
    "type": "SCALAR"
   },
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 405,
+   "count": 385,
    "max": [
     0.6915121674537659,
     1.4512887001037598,
@@ -211,25 +211,25 @@
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 405,
+   "count": 385,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 405,
+   "count": 385,
    "type": "VEC2"
   },
   {
    "bufferView": 7,
    "componentType": 5123,
-   "count": 1506,
+   "count": 1386,
    "type": "SCALAR"
   },
   {
    "bufferView": 8,
    "componentType": 5126,
-   "count": 20404,
+   "count": 21150,
    "max": [
     0.8893431425094604,
     1.514715313911438,
@@ -245,19 +245,19 @@
   {
    "bufferView": 9,
    "componentType": 5126,
-   "count": 20404,
+   "count": 21150,
    "type": "VEC3"
   },
   {
    "bufferView": 10,
    "componentType": 5126,
-   "count": 20404,
+   "count": 21150,
    "type": "VEC2"
   },
   {
    "bufferView": 11,
    "componentType": 5123,
-   "count": 74196,
+   "count": 76602,
    "type": "SCALAR"
   },
   {
@@ -298,104 +298,104 @@
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 99588,
+   "byteLength": 93420,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 99588,
-   "byteOffset": 99588,
+   "byteLength": 93420,
+   "byteOffset": 93420,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 66392,
-   "byteOffset": 199176,
+   "byteLength": 62280,
+   "byteOffset": 186840,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 55068,
-   "byteOffset": 265568,
+   "byteLength": 51168,
+   "byteOffset": 249120,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteLength": 4860,
-   "byteOffset": 320636,
+   "byteLength": 4620,
+   "byteOffset": 300288,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 4860,
-   "byteOffset": 325496,
+   "byteLength": 4620,
+   "byteOffset": 304908,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 3240,
-   "byteOffset": 330356,
+   "byteLength": 3080,
+   "byteOffset": 309528,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 3012,
-   "byteOffset": 333596,
+   "byteLength": 2772,
+   "byteOffset": 312608,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteLength": 244848,
-   "byteOffset": 336608,
+   "byteLength": 253800,
+   "byteOffset": 315380,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 244848,
-   "byteOffset": 581456,
+   "byteLength": 253800,
+   "byteOffset": 569180,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 163232,
-   "byteOffset": 826304,
+   "byteLength": 169200,
+   "byteOffset": 822980,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 148392,
-   "byteOffset": 989536,
+   "byteLength": 153204,
+   "byteOffset": 992180,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 3864,
-   "byteOffset": 1137928,
+   "byteOffset": 1145384,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 3864,
-   "byteOffset": 1141792,
+   "byteOffset": 1149248,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 2576,
-   "byteOffset": 1145656,
+   "byteOffset": 1153112,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 3360,
-   "byteOffset": 1148232,
+   "byteOffset": 1155688,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 1151592,
+   "byteLength": 1159048,
    "uri": "FamilyEstateFawn.bin"
   }
  ],

@@ -120,6 +120,7 @@ def body_uv(token: str, p: np.ndarray, n: np.ndarray, chart: np.ndarray, spray=0
         return chart / 2.0
     u0, v0, u1, v1 = rect(token)
     t = np.maximum(p[:, 1] - spray, sheets.SILL - 0.02 + 0.02 * p[:, 1]) + 0.35 * np.maximum(0, chart[:, 1] - 0.2)
+    t = np.where(t > 2.6, 5.2 - t, t)  # a coach is taller than the strip: back down over its clean part
     if token in ("paint", "second"):
         rows = sheets.PAINT_TRIM["body"].y1
         clean = 1 - sheets.CLEAN_ROW / rows  # where the clean part begins, as a share from the foot
@@ -131,7 +132,8 @@ def body_uv(token: str, p: np.ndarray, n: np.ndarray, chart: np.ndarray, spray=0
 def strip_uv(token: str, p: np.ndarray, n: np.ndarray, along: np.ndarray, across: np.ndarray, spray=0.0) -> np.ndarray:
     if token in ("paint", "second"):
         u0, v0, u1, v1 = rect(token)
-        k = np.interp(np.maximum(p[:, 1] - spray, sheets.SILL - 0.02 + 0.02 * p[:, 1]) + across * 0.5, [sheets.SILL - 0.05, sheets.DIRT_TOP, 2.6], [0.0, 1 - sheets.CLEAN_ROW / 600, 1.0])
+        t = np.maximum(p[:, 1] - spray, sheets.SILL - 0.02 + 0.02 * p[:, 1]) + across * 0.5
+        k = np.interp(np.where(t > 2.6, 5.2 - t, t), [sheets.SILL - 0.05, sheets.DIRT_TOP, 2.6], [0.0, 1 - sheets.CLEAN_ROW / 600, 1.0])
         return np.stack([along / 2, v0 + (v1 - v0) * k], -1)
     if token == "snow":
         return np.stack([along / 2, across / 2], -1)
@@ -397,6 +399,45 @@ def wheel(radius: float = 0.300, width: float = 0.135, rim: float = 0.195, disc:
     a = math.radians(30)  # between two slots
     out.extend(rod([(w * 0.42, math.cos(a) * (rim - 0.022), math.sin(a) * (rim - 0.022)), (w * 0.72, math.cos(a) * (rim - 0.030), math.sin(a) * (rim - 0.030))], 0.0038, "rubber", 6))
     return out.extend(turned((0, 0, 0), (-1, 0, 0), [("black", [(rim + 0.004, w * 0.60), (0.0, w * 0.45)])], 12)).extend(turned((0, 0, 0), x, [("black", [(rim - 0.020, -w * 0.02), (0.0, -w * 0.02)])], 12))
+
+
+def heavy_wheel(radius: float, width: float, rim: float, twin: float = 0.0, disc: str = "wheel", segments: int = 36, nuts: int = 8) -> Faces:
+    """A lorry's or coach's wheel round the origin, its outer side to +X: a heavy tyre on a three-part rim, a dished disc with round
+    holes and its ring of nuts, the hub. `twin`: a second tyre this far further in, and the disc is dished inwards as on a rear axle."""
+    w, r, x = width / 2, radius, (1, 0, 0)
+    h = r - rim
+
+    def tyre(at: float) -> Faces:
+        return turned((at, 0, 0), x, [
+            ("tyre", [(rim, -w * 0.66), (rim + h * 0.5, -w), (r - 0.022, -w * 0.88), (r - 0.007, -w * 0.78)]),
+            ("tread", [(r - 0.007, -w * 0.78), (r, -w * 0.45), (r, w * 0.45), (r - 0.007, w * 0.78)]),
+            ("tyre", [(r - 0.007, w * 0.78), (r - 0.024, w * 0.90), (rim + h * 0.78, w * 0.965), (rim + h * 0.74, w * 1.005), (rim + h * 0.67, w * 1.010), (rim + h * 0.63, w * 0.985), (rim + h * 0.45, w * 0.995), (rim + h * 0.24, w * 0.915), (rim + h * 0.20, w * 0.925), (rim + h * 0.15, w * 0.86), (rim + 0.006, w * 0.70), (rim + 0.002, w * 0.60)]),
+        ], segments)
+
+    out = tyre(0.0)
+    dish = -0.030 if twin else 0.75 * w  # how far out the disc's middle stands
+    out.extend(turned((0, 0, 0), x, [
+        (disc, [(rim + 0.010, w * 0.62), (rim + 0.016, w * 0.74), (rim + 0.010, w * 0.82), (rim - 0.004, w * 0.80), (rim - 0.012, w * 0.66), (rim - 0.020, w * 0.30), (rim - 0.034, w * 0.20)]),
+        (disc, [(rim - 0.034, w * 0.20), (rim * 0.80, (w * 0.20 + dish) / 2), (rim * 0.62, dish), (rim * 0.40, dish)]),
+    ], segments))
+    # Holes in the slope of the disc: dark plates in rolled rings, on the disc's own lean.
+    slope = unit(np.array([rim * 0.86 - rim * 0.66, dish - w * 0.20]))
+    for k in range(6):
+        a = math.tau * (k + 0.5) / 6
+        out_dir = np.array([0, math.cos(a), math.sin(a)])
+        n = unit(np.array([1.0, 0, 0]) * abs(slope[0]) + out_dir * slope[1])
+        c = np.array([(w * 0.20 + dish) / 2, 0, 0]) + out_dir * rim * 0.79
+        out.extend(turned(c, n, [(disc, [(0.034, -0.002), (0.031, 0.005), (0.026, 0.004)]), ("gap", [(0.026, 0.004), (0.0, 0.0035)])], 12))
+    for k in range(nuts):
+        a = math.tau * k / nuts
+        c = np.array([dish, math.cos(a) * rim * 0.52, math.sin(a) * rim * 0.52])
+        out.extend(turned(c, x, [("steel", [(0.0135, -0.002), (0.0135, 0.014)]), ("steel", [(0.0135, 0.014), (0.0075, 0.0145)]), ("steel", [(0.0075, 0.0145), (0.0072, 0.024), (0.0, 0.0245)])], 6))
+    hub = dish + (0.115 if twin else 0.035)
+    out.extend(turned((0, 0, 0), x, [("black", [(rim * 0.40, dish - 0.002), (rim * 0.385, dish + 0.010), (rim * 0.30, dish + 0.016), (rim * 0.27, hub * 0.6 + dish * 0.4), (rim * 0.265, hub - 0.012), (rim * 0.24, hub), (0.0, hub + 0.004)])], 20))
+    if twin:
+        out.extend(tyre(-twin))
+        out.extend(turned((-twin, 0, 0), x, [("black", [(rim + 0.004, w * 0.60), (rim - 0.03, -w * 0.2)])], segments // 2))
+    return out.extend(turned((-twin, 0, 0), (-1, 0, 0), [("black", [(rim + 0.004, w * 0.60), (0.0, w * 0.45)])], 14))
 
 
 def slotted(outer, inner, segments: int, token: str, depth: float = 0.007) -> Faces:
@@ -856,17 +897,39 @@ def quarter_light(shell: Shell, low, high) -> Faces:
     return out.extend(swept((p + n * GLASS_IN)[::-1], np.cross(-t, -n)[::-1], -n[::-1], [(0.0095, -0.004), (0.0035, 0.0060), (-0.0035, 0.0060), (-0.0095, -0.004)], "rubber", caps=False))
 
 
+def on_glass(shell: Shell, view: str, line, width: float = 0.022, token: str = "chrome", off: float = GLASS_IN) -> Faces:
+    """A bar on a pane, along a line of (a, b) places in a view: the rail of a sliding window, the post of a divided screen."""
+    p = shell.lift(view, line)
+    n = shell.field.normal(p)
+    p = p + n * off
+    side = unit(np.cross(unit(np.gradient(p, axis=0)), n))
+    w = width / 2
+    return swept(p, side, n, [(w, -0.003), (w * 0.92, 0.0065), (w * 0.45, 0.0105), (-w * 0.45, 0.0105), (-w * 0.92, 0.0065), (-w, -0.003)], token)
+
+
 def plate_lamp(p, n) -> Faces:
     return swept([p + np.array([-0.045, 0, 0]), p + np.array([0.045, 0, 0])], n, np.cross(n, (1, 0, 0)) * -1, [(-0.004, -0.014), (0.026, -0.010), (0.034, 0.002), (0.022, 0.014), (-0.004, 0.018)], "chrome")
 
 
-def flank_line(shell: Shell, line: np.ndarray, breaks, width: float = 0.017, height: float = 0.006) -> Faces:
-    """A bright strip along the flank, `line` its (z, y) places from front to back, broken 13 mm either side of each z in `breaks`."""
+def flank_line(shell: Shell, line: np.ndarray, breaks, width: float = 0.017, height: float = 0.0065, tips=(0.0, 0.0), clear: float = 0.011) -> Faces:
+    """A bright strip along the flank, `line` its (z, y) places from front to back, broken `clear` metres either side of each z in
+    `breaks`. `tips`: over how many metres it runs out to a point in front and behind; without, and at each break, a clip closes it."""
     out = Faces()
     edges = [line[0, 0] + 1, *breaks, line[-1, 0] - 1]
-    for ahead, behind in zip(edges, edges[1:]):
-        piece = line[(line[:, 0] <= ahead - 0.013) & (line[:, 0] >= behind + 0.013)]
-        out.extend(shell.strip(shell.curve("line", shell.lift("side", piece), moulding(width, height), 0, closed=False, cuts=False, inside=(0.7, 0.2, 0))))
+    for k, (ahead, behind) in enumerate(zip(edges, edges[1:])):
+        piece = line[(line[:, 0] <= ahead - clear) & (line[:, 0] >= behind + clear)]
+        c = shell.curve("line", shell.lift("side", piece), moulding(width, height), 0, closed=False, cuts=False, inside=(0.7, 0.1, 0), chord=0.0010, longest=0.09)
+        walked = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(c.points, axis=0), axis=1))])
+        size = np.ones(len(walked))
+        from_front = walked if c.points[0][2] > c.points[-1][2] else walked[-1] - walked
+        for wanted, d, tip in ((k == 0, from_front, tips[0]), (k == len(edges) - 2, from_front.max() - from_front, tips[1])):
+            if wanted and tip > 0:
+                size = np.minimum(size, 0.12 + np.sqrt(np.clip(d / tip, 0, 1)))
+        out.extend(shell.strip(c, size))
+        for e in (0, -1):
+            if size[e] > 0.5:
+                rim = [shell.edge(c, leg.a[0], leg.a[1])[e] for leg in c.legs] + [shell.edge(c, c.legs[-1].b[0], c.legs[-1].b[1])[e]]
+                out.extend(sheet(rim, "chrome", unit(c.points[e] - c.points[1 if e == 0 else -2])))
     return out
 
 
