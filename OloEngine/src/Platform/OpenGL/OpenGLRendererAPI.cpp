@@ -2906,6 +2906,15 @@ namespace OloEngine
         BindStorageBuffer(bindingPoint, Utils::ResolveNativeAs(buffer, RHI::ResourceKind::Buffer));
     }
 
+    void OpenGLRendererAPI::BindStorageBufferRange(u32 bindingPoint, RHI::ResourceHandle buffer, u64 offsetBytes, u64 sizeBytes)
+    {
+        OLO_PROFILE_FUNCTION();
+
+        OLO_CORE_ASSERT(offsetBytes % kStorageRangeAlignment == 0u, "BindStorageBufferRange: unaligned offset");
+        glBindBufferRange(GL_SHADER_STORAGE_BUFFER, bindingPoint, Utils::ResolveNativeAs(buffer, RHI::ResourceKind::Buffer),
+                          static_cast<GLintptr>(offsetBytes), static_cast<GLsizeiptr>(sizeBytes));
+    }
+
     void OpenGLRendererAPI::BindShaderProgram(RHI::ResourceHandle program)
     {
         BindShaderProgram(Utils::ResolveNativeAs(program, RHI::ResourceKind::ShaderProgram));

@@ -794,6 +794,15 @@ namespace OloEngine
         {
         }
         virtual void BindStorageBuffer(u32 bindingPoint, RHI::ResourceHandle buffer) = 0;
+        // Bind `sizeBytes` of a buffer from `offsetBytes` on: the shader's
+        // element zero is the range's first byte. Draws that share one buffer
+        // need it because the engine's GL route has no base instance
+        // (gl_InstanceIndex compiles to gl_InstanceID). The offset is a multiple
+        // of kStorageRangeAlignment. Only for buffers written by the GPU or by
+        // recorded transfers (StorageBufferUsage::DynamicCopy): a Vulkan draw
+        // reads the persistent allocation here, never a frame snapshot.
+        static constexpr u64 kStorageRangeAlignment = 256; // the largest value a supported device may ask for
+        virtual void BindStorageBufferRange(u32 bindingPoint, RHI::ResourceHandle buffer, u64 offsetBytes, u64 sizeBytes) = 0;
         // Bind a transient read-only range. Issue its consumers before
         // replacing the same binding. Vulkan compute stages in the frame
         // arena for the frame's lifetime (#1543). GL streams mesh instances through fenced

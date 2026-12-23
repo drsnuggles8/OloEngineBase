@@ -851,6 +851,13 @@ namespace OloEngine
         // threshold; left at 0 for the regular CPU-cull / upload path.
         RHI::ResourceHandle cullOutputInstanceBufferID{};
         RHI::ResourceHandle cullIndirectBufferID{};
+        // The part of the output buffer this draw reads and its command within
+        // the indirect buffer, for producers that share both between draws (the
+        // crowd's lists lie in front of its pose store). A zero range binds the
+        // whole buffer.
+        u64 cullOutputInstanceOffsetBytes = 0;
+        u64 cullOutputInstanceRangeBytes = 0;
+        u32 cullIndirectOffsetBytes = 0;
         // ADR 0011 §4.2: the frustum compute wrote the binding-15 address at
         // this reflected offset. The dispatcher completes the shader-specific
         // root struct around that field and hands the GPU buffer to the

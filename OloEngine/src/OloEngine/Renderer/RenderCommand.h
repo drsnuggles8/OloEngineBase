@@ -743,6 +743,11 @@ namespace OloEngine
             s_RendererAPI->BindStorageBuffer(bindingPoint, buffer);
         }
 
+        static void BindStorageBufferRange(u32 bindingPoint, RHI::ResourceHandle buffer, u64 offsetBytes, u64 sizeBytes)
+        {
+            s_RendererAPI->BindStorageBufferRange(bindingPoint, buffer, offsetBytes, sizeBytes);
+        }
+
         [[nodiscard]] static bool BindTransientStorage(u32 bindingPoint, const void* data, u32 size)
         {
             return s_RendererAPI->BindTransientStorage(bindingPoint, data, size);

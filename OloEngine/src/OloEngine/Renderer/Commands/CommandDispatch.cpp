@@ -2834,7 +2834,11 @@ namespace OloEngine
             // Rebind slot 15 to the per-submission output buffer. The engine-
             // wide `Data().Uploads.ModelInstanceBuffer` is unchanged so it can be
             // reused by subsequent CPU-path draws in the same frame.
-            api.BindStorageBuffer(ShaderBindingLayout::SSBO_INSTANCE_DATA, cmd->cullOutputInstanceBufferID);
+            if (cmd->cullOutputInstanceRangeBytes != 0u)
+                api.BindStorageBufferRange(ShaderBindingLayout::SSBO_INSTANCE_DATA, cmd->cullOutputInstanceBufferID,
+                                           cmd->cullOutputInstanceOffsetBytes, cmd->cullOutputInstanceRangeBytes);
+            else
+                api.BindStorageBuffer(ShaderBindingLayout::SSBO_INSTANCE_DATA, cmd->cullOutputInstanceBufferID);
 
             // Shadow/snow textures (per-frame, outside material diffing).
             // Depth-only prepass draws never sample shadows.
@@ -2881,7 +2885,7 @@ namespace OloEngine
             }
             // The VAO is already bound by BindVAOIfNeeded above — draw from it
             // rather than re-binding behind the redundant-bind cache's back.
-            api.DrawBoundElementsIndirect(cmd->cullIndirectBufferID, RHI::PrimitiveTopology::TriangleList, 0);
+            api.DrawBoundElementsIndirect(cmd->cullIndirectBufferID, RHI::PrimitiveTopology::TriangleList, cmd->cullIndirectOffsetBytes);
 
             // Profiler stats — we DON'T know the surviving instance count
             // without a CPU readback (which would stall the GPU pipeline),

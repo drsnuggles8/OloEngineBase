@@ -458,6 +458,16 @@ namespace OloEngine::Testing
         {
             BindStorageBuffer(bindingPoint, Native(buffer, RHI::ResourceKind::Buffer));
         }
+        void BindStorageBufferRange(u32 bindingPoint, RHI::ResourceHandle buffer, u64 offsetBytes, u64 sizeBytes) override
+        {
+            RecordedCall c{ "BindStorageBufferRange" };
+            c.ParamU32_0 = bindingPoint;
+            c.ParamU32_1 = Native(buffer, RHI::ResourceKind::Buffer);
+            c.ParamU32_2 = static_cast<u32>(offsetBytes);
+            c.ParamU32_3 = static_cast<u32>(sizeBytes);
+            m_Calls.push_back(c);
+            ++m_BindCount;
+        }
         void BindShaderProgram(RHI::ResourceHandle program) override
         {
             BindShaderProgram(Native(program, RHI::ResourceKind::ShaderProgram));

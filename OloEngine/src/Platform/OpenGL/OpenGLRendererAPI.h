@@ -189,6 +189,7 @@ namespace OloEngine
         void DistrustUniformBufferOccupancy() override;
         void BindStorageBuffer(u32 bindingPoint, u32 bufferID);
         void BindStorageBuffer(u32 bindingPoint, RHI::ResourceHandle buffer) override;
+        void BindStorageBufferRange(u32 bindingPoint, RHI::ResourceHandle buffer, u64 offsetBytes, u64 sizeBytes) override;
         [[nodiscard]] bool BindTransientStorage(u32 bindingPoint, const void* data, u32 size) override;
         void BindShaderProgram(u32 programID);
         void BindShaderProgram(RHI::ResourceHandle program) override;

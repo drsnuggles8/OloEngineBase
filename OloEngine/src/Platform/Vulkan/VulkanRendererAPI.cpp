@@ -5155,6 +5155,23 @@ namespace OloEngine
         }
     }
 
+    void VulkanRendererAPI::BindStorageBufferRange(u32 bindingPoint, RHI::ResourceHandle buffer, u64 offsetBytes, u64 sizeBytes)
+    {
+        OLO_CORE_ASSERT(offsetBytes % kStorageRangeAlignment == 0u, "BindStorageBufferRange: unaligned offset");
+        auto& bindingState = VulkanBindingState::Get();
+        // The occupant is a raw address into the persistent allocation, as for
+        // the vertex and raw buffers above. An object occupant would win over it.
+        bindingState.SetStorageBuffer(bindingPoint, nullptr);
+        const auto view = ResolveVulkanBufferView(buffer);
+        if (view.Address == 0 || sizeBytes == 0u || !view.Contains(offsetBytes, sizeBytes))
+        {
+            bindingState.SetStorageBufferAddress(bindingPoint, 0);
+            UnimplementedStub("BindStorageBufferRange(unresolvable buffer or range)", StubKind::PreconditionFailure);
+            return;
+        }
+        bindingState.SetStorageBufferAddress(bindingPoint, view.Address + offsetBytes);
+    }
+
     void VulkanRendererAPI::BindShaderProgram(RHI::ResourceHandle program)
     {
         // The null handle is glUseProgram(0): several passes unbind their
