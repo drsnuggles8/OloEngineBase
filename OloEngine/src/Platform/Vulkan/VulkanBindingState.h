@@ -105,9 +105,13 @@ namespace OloEngine
 
         // --- buffer bind points (glBindBufferBase mirror) --------------------
         void SetUniformBuffer(u32 binding, VulkanUniformBuffer* buffer);
-        void SetStorageBuffer(u32 binding, VulkanStorageBuffer* buffer);
+        // `offsetBytes` is where a bound range starts (BindStorageBufferRange).
+        // It belongs to the occupant: the object stays named, so its destructor
+        // clears the point through ClearBuffer whatever part of it was bound.
+        void SetStorageBuffer(u32 binding, VulkanStorageBuffer* buffer, u64 offsetBytes = 0);
         [[nodiscard]] VulkanUniformBuffer* GetUniformBuffer(u32 binding) const;
         [[nodiscard]] VulkanStorageBuffer* GetStorageBuffer(u32 binding) const;
+        [[nodiscard]] u64 GetStorageBufferOffset(u32 binding) const;
         // A raw buffer (CreateBufferHandle) bound to an SSBO binding point:
         // there is no engine object to point at, so the bind stages the ADDRESS
         // (issue #1052). Set to 0 to clear. Only consulted when the same binding
@@ -177,6 +181,7 @@ namespace OloEngine
       private:
         std::array<VulkanUniformBuffer*, kMaxBufferBindings> m_UniformBuffers{};
         std::array<VulkanStorageBuffer*, kMaxBufferBindings> m_StorageBuffers{};
+        std::array<u64, kMaxBufferBindings> m_StorageBufferOffsets{};
         std::array<u64, kMaxBufferBindings> m_StorageBufferAddresses{};
         std::array<u32, kMaxTextureSlots> m_TextureHeapSlots{};
         std::array<u32, kMaxTextureSlots> m_TextureSamplerSlots{}; ///< Zero-init IS DefaultSlot.

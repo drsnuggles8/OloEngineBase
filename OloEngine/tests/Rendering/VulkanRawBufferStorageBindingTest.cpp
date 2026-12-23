@@ -51,12 +51,14 @@ TEST(VulkanRawBufferStorageBinding, SkipsWhenNotCompiledIn)
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/RendererAPI.h"
 #include "OloEngine/Renderer/ShaderBindingLayout.h"
+#include "OloEngine/Renderer/StorageBuffer.h"
 
 #include "Platform/Vulkan/VulkanBindingState.h"
 #include "Platform/Vulkan/VulkanBufferResources.h"
 #include "Platform/Vulkan/VulkanDeferredReclaim.h"
 #include "Platform/Vulkan/VulkanDevice.h"
 #include "Platform/Vulkan/VulkanFrameArena.h"
+#include "Platform/Vulkan/VulkanStorageBuffer.h"
 
 #include "VulkanTestSupport.h"
 
@@ -190,6 +192,34 @@ namespace OloEngine::Tests
             << "the bind point still points at the orphaned allocation";
 
         RenderCommand::DeleteBuffer(handle);
+    }
+
+    // A bound range names its buffer and where it starts (#1928). Binding the
+    // whole buffer again starts at its first byte, and a destroyed buffer leaves
+    // no address behind, whichever part of it was bound.
+    TEST_F(VulkanRawBufferStorageBinding, ARangeKeepsItsBufferAsTheOccupantAndEndsWithIt)
+    {
+        ScopedVulkanRenderCommandSelection vulkan;
+
+        auto buffer = Ref<VulkanStorageBuffer>::Create(static_cast<u32>(kBytes), StorageBuffer::kNoBinding, StorageBufferUsage::DynamicCopy);
+        const auto& state = VulkanBindingState::Get();
+        constexpr u64 kOffset = 17u * RendererAPI::kStorageRangeAlignment;
+        RenderCommand::BindStorageBufferRange(kBinding, buffer->GetRHIHandle(), kOffset, kBytes - kOffset);
+        EXPECT_EQ(state.GetStorageBuffer(kBinding), buffer.Raw());
+        EXPECT_EQ(state.GetStorageBufferOffset(kBinding), kOffset);
+        EXPECT_EQ(state.GetStorageBufferAddress(kBinding), 0u);
+
+        RenderCommand::BindStorageBuffer(kBinding, buffer->GetRHIHandle());
+        EXPECT_EQ(state.GetStorageBufferOffset(kBinding), 0u);
+
+        // Past the end: nothing is bound, rather than something shorter.
+        RenderCommand::BindStorageBufferRange(kBinding, buffer->GetRHIHandle(), kOffset, kBytes);
+        EXPECT_EQ(state.GetStorageBuffer(kBinding), nullptr);
+
+        RenderCommand::BindStorageBufferRange(kBinding, buffer->GetRHIHandle(), kOffset, kBytes - kOffset);
+        buffer.Reset();
+        EXPECT_EQ(state.GetStorageBuffer(kBinding), nullptr);
+        EXPECT_EQ(state.GetStorageBufferAddress(kBinding), 0u);
     }
 } // namespace OloEngine::Tests
 

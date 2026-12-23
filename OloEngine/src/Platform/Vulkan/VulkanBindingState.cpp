@@ -87,7 +87,7 @@ namespace OloEngine
         m_UniformBuffers[binding] = buffer;
     }
 
-    void VulkanBindingState::SetStorageBuffer(u32 binding, VulkanStorageBuffer* buffer)
+    void VulkanBindingState::SetStorageBuffer(u32 binding, VulkanStorageBuffer* buffer, u64 offsetBytes)
     {
         if (binding >= kMaxBufferBindings)
         {
@@ -95,6 +95,12 @@ namespace OloEngine
             return;
         }
         m_StorageBuffers[binding] = buffer;
+        m_StorageBufferOffsets[binding] = offsetBytes;
+    }
+
+    u64 VulkanBindingState::GetStorageBufferOffset(u32 binding) const
+    {
+        return binding < kMaxBufferBindings ? m_StorageBufferOffsets[binding] : 0;
     }
 
     void VulkanBindingState::SetStorageBufferAddress(u32 binding, u64 address)

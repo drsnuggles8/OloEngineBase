@@ -3011,6 +3011,8 @@ namespace OloEngine
                     // resolve, and the culler's slot pool already gives each
                     // dispatch fresh buffers.
                     address = commandOrderedBufferReads ? ssbo->GetRootDataAddress() : ssbo->GetDeviceAddress();
+                    if (address != 0)
+                        address += bindingState.GetStorageBufferOffset(binding.Binding);
                 }
                 else if (isStorage)
                 {
@@ -5159,17 +5161,18 @@ namespace OloEngine
     {
         OLO_CORE_ASSERT(offsetBytes % kStorageRangeAlignment == 0u, "BindStorageBufferRange: unaligned offset");
         auto& bindingState = VulkanBindingState::Get();
-        // The occupant is a raw address into the persistent allocation, as for
-        // the vertex and raw buffers above. An object occupant would win over it.
-        bindingState.SetStorageBuffer(bindingPoint, nullptr);
-        const auto view = ResolveVulkanBufferView(buffer);
-        if (view.Address == 0 || sizeBytes == 0u || !view.Contains(offsetBytes, sizeBytes))
+        bindingState.SetStorageBufferAddress(bindingPoint, 0);
+        // The object and an offset, not the offset address: a bare address would
+        // stay bound after the buffer is gone (issue #1052).
+        const auto* entry = VulkanRootObjectRegistry::Get().Lookup(buffer);
+        if (entry == nullptr || entry->Kind != VulkanRootObjectKind::StorageBuffer || sizeBytes == 0u ||
+            !ResolveVulkanBufferView(buffer).Contains(offsetBytes, sizeBytes))
         {
-            bindingState.SetStorageBufferAddress(bindingPoint, 0);
-            UnimplementedStub("BindStorageBufferRange(unresolvable buffer or range)", StubKind::PreconditionFailure);
+            bindingState.SetStorageBuffer(bindingPoint, nullptr);
+            UnimplementedStub("BindStorageBufferRange(not a storage buffer, or out of range)", StubKind::PreconditionFailure);
             return;
         }
-        bindingState.SetStorageBufferAddress(bindingPoint, view.Address + offsetBytes);
+        bindingState.SetStorageBuffer(bindingPoint, static_cast<VulkanStorageBuffer*>(entry->Object), offsetBytes);
     }
 
     void VulkanRendererAPI::BindShaderProgram(RHI::ResourceHandle program)
