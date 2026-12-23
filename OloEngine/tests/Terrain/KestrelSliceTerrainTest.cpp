@@ -15,6 +15,7 @@
 #include "OloEngine/Terrain/Import/ElevationImport.h"
 #include "OloEngine/Terrain/Import/GeoTiff.h"
 #include "OloEngine/Terrain/TerrainData.h"
+#include "TestPaths.h"
 
 #include <nlohmann/json.hpp>
 #include <yaml-cpp/yaml.h>

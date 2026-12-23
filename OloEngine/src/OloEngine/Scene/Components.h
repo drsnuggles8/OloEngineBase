@@ -16,7 +16,6 @@
 #include "OloEngine/Renderer/Font.h"
 #include "OloEngine/Audio/AudioSource.h"
 #include "OloEngine/Audio/AudioListener.h"
-#include "OloEngine/Audio/SoundGraph/SoundGraphSound.h"
 #include "OloEngine/Audio/AudioEvents/CommandID.h"
 #include "OloEngine/Video/VideoPlayer.h"
 #include "OloEngine/Animation/AnimatedMeshComponents.h"
@@ -48,7 +47,6 @@
 #include "OloEngine/Terrain/Voxel/MarchingCubes.h"
 #include "OloEngine/Terrain/Voxel/VoxelGreedyMeshBuilder.h"
 #include "OloEngine/Terrain/Foliage/FoliageLayer.h"
-#include "OloEngine/Terrain/Foliage/FoliageRenderer.h"
 #include "OloEngine/Renderer/LOD.h"
 #include "OloEngine/Renderer/SphericalHarmonics.h"
 #include "OloEngine/Scene/Streaming/StreamingVolumeComponent.h"
@@ -85,6 +83,14 @@
 
 namespace OloEngine
 {
+    // Runtime objects two components hold by Ref. Their headers change often and most of the
+    // engine and its tests include this file, so they stay out of it (#1574): each component's
+    // special members, which need the complete type, are in its own .cpp.
+    class FoliageRenderer;
+    namespace Audio::SoundGraph
+    {
+        class SoundGraphSound;
+    }
 
     struct IDComponent
     {
@@ -2666,31 +2672,15 @@ namespace OloEngine
         OLO_SERIALIZE(Skip)
         Ref<Audio::SoundGraph::SoundGraphSound> Sound = nullptr;
 
-        AudioSoundGraphComponent() = default;
-
-        AudioSoundGraphComponent(const AudioSoundGraphComponent& other)
-            : SoundGraphHandle(other.SoundGraphHandle),
-              VolumeMultiplier(other.VolumeMultiplier),
-              PitchMultiplier(other.PitchMultiplier),
-              Looping(other.Looping),
-              PlayOnAwake(other.PlayOnAwake),
-              Sound(nullptr) // Don't share live audio state across copies.
-        {
-        }
-
-        auto operator=(const AudioSoundGraphComponent& other) -> AudioSoundGraphComponent&
-        {
-            if (this != &other)
-            {
-                SoundGraphHandle = other.SoundGraphHandle;
-                VolumeMultiplier = other.VolumeMultiplier;
-                PitchMultiplier = other.PitchMultiplier;
-                Looping = other.Looping;
-                PlayOnAwake = other.PlayOnAwake;
-                Sound = nullptr;
-            }
-            return *this;
-        }
+        // Defined in AudioSoundGraphComponent.cpp, where SoundGraphSound is complete.
+        AudioSoundGraphComponent();
+        ~AudioSoundGraphComponent();
+        AudioSoundGraphComponent(const AudioSoundGraphComponent& other);
+        auto operator=(const AudioSoundGraphComponent& other) -> AudioSoundGraphComponent&;
+        // A move keeps the live Sound. entt moves a pool's last element into the place of a removed
+        // one, and through the copy that element would fall silent.
+        AudioSoundGraphComponent(AudioSoundGraphComponent&&) noexcept;
+        auto operator=(AudioSoundGraphComponent&&) noexcept -> AudioSoundGraphComponent&;
 
         // Equality for undo/redo — compares serialized/editor-visible fields only.
         // Float fields use Math::BitwiseEqual per cpp-coding-quality §2a.
@@ -2757,6 +2747,10 @@ namespace OloEngine
             return *this;
         }
 
+        // A move keeps the live Player: entt moves a pool's last element into the place of a removed one.
+        VideoOverlayComponent(VideoOverlayComponent&&) noexcept = default;
+        auto operator=(VideoOverlayComponent&&) noexcept -> VideoOverlayComponent& = default;
+
         // Equality for undo/redo — compares serialized/editor-visible fields only.
         auto operator==(const VideoOverlayComponent& other) const -> bool
         {
@@ -2805,6 +2799,10 @@ namespace OloEngine
             }
             return *this;
         }
+
+        // A move keeps the live Player: entt moves a pool's last element into the place of a removed one.
+        VideoSurfaceComponent(VideoSurfaceComponent&&) noexcept = default;
+        auto operator=(VideoSurfaceComponent&&) noexcept -> VideoSurfaceComponent& = default;
 
         auto operator==(const VideoSurfaceComponent& other) const -> bool
         {
@@ -5150,25 +5148,13 @@ namespace OloEngine
         OLO_SERIALIZE(Skip)
         bool m_NeedsRebuild = true;
 
-        FoliageComponent() = default;
-        FoliageComponent(const FoliageComponent& other)
-            : m_Layers(other.m_Layers), m_Enabled(other.m_Enabled)
-        {
-            // Runtime state intentionally NOT copied — force rebuild
-        }
-        FoliageComponent& operator=(const FoliageComponent& other)
-        {
-            if (this != &other)
-            {
-                m_Layers = other.m_Layers;
-                m_Enabled = other.m_Enabled;
-                m_Renderer = nullptr;
-                m_NeedsRebuild = true;
-            }
-            return *this;
-        }
-        FoliageComponent(FoliageComponent&&) noexcept = default;
-        FoliageComponent& operator=(FoliageComponent&&) noexcept = default;
+        // Defined in FoliageComponent.cpp, where FoliageRenderer is complete.
+        FoliageComponent();
+        ~FoliageComponent();
+        FoliageComponent(const FoliageComponent& other);
+        FoliageComponent& operator=(const FoliageComponent& other);
+        FoliageComponent(FoliageComponent&&) noexcept;
+        FoliageComponent& operator=(FoliageComponent&&) noexcept;
 
         // Compares serialized state only — runtime renderer is rebuild-on-load.
         auto operator==(const FoliageComponent& other) const -> bool

@@ -108,7 +108,7 @@ If a feature touches multiple surfaces, write one test per surface — and write
 
 **Working directory: prefer `OloEditor/`.** That is what `ctest` uses — every
 discovery pass in [OloEngine/tests/CMakeLists.txt](../../OloEngine/tests/CMakeLists.txt)
-(the two `gtest_discover_tests` calls and `cmake/OloSuiteDiscovery.cmake`)
+(the three `gtest_discover_tests` calls and `cmake/OloSuiteDiscovery.cmake`)
 passes `WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/OloEditor`, because many tests call
 `Shader::Create("assets/shaders/...")`.
 

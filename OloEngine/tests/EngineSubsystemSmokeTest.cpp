@@ -23,13 +23,10 @@
 #include "TestTempDir.h"
 
 #include "OloEngine/Project/Project.h"
+#include "TestPaths.h"
 
 #include <filesystem>
 #include <fstream>
-
-#ifndef OLO_TEST_EDITOR_ROOT
-#error "OLO_TEST_EDITOR_ROOT must be defined by the test target's CMake — see OloEngine/tests/CMakeLists.txt"
-#endif
 
 namespace OloEngine::Tests
 {

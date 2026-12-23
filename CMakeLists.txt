@@ -764,14 +764,15 @@ set_target_properties(OloEngine-LuaScriptCore PROPERTIES FOLDER "Scripting")
 set_target_properties(OloServer PROPERTIES FOLDER "Applications")
 set_target_properties(oloctl PROPERTIES FOLDER "Applications")
 
-# App-launch smoke test wiring (issue #303). Hand OloEngine-Tests the on-disk
-# paths of the three shipped executables so AppLaunchSmokeTest can spawn each one
+# App-launch smoke test wiring (issue #303). Hand OloEngine-Tests (its TestPaths.cpp
+# only, see OloEngine/tests/CMakeLists.txt) the on-disk paths of the shipped
+# executables so AppLaunchSmokeTest can spawn each one
 # with `--smoke-test` and assert a clean exit. Done here — after every app target
 # exists — because OloEngine/tests is configured before the app subdirectories,
 # so an `if(TARGET ...)` check inside tests/CMakeLists.txt would be premature.
 # $<PATH:CMAKE_PATH,...> normalises the native path to forward slashes so it
 # stays a valid C string literal on Windows. A target absent on this platform
-# simply leaves its macro undefined and the matching test SKIPs at runtime.
+# simply has an empty path and the matching test SKIPs at runtime.
 if(TARGET OloEngine-Tests)
     # oloctl alone gets a real build edge (#1125). $<TARGET_FILE:...> supplies a PATH to
     # the compile definition and nothing more, so a targeted `--target OloEngine-Tests`
@@ -784,11 +785,21 @@ if(TARGET OloEngine-Tests)
     foreach(_olo_app OloServer OloEditor OloRuntime oloctl)
         if(TARGET ${_olo_app})
             string(TOUPPER ${_olo_app} _olo_app_uc)
-            target_compile_definitions(OloEngine-Tests PRIVATE
-                "OLO_TEST_${_olo_app_uc}_EXE=\"$<PATH:CMAKE_PATH,$<TARGET_FILE:${_olo_app}>>\"")
+            set_property(SOURCE OloEngine/tests/TestPaths.cpp TARGET_DIRECTORY OloEngine-Tests
+                APPEND PROPERTY COMPILE_DEFINITIONS
+                "OLO_TEST_PATH_${_olo_app_uc}_EXE=\"$<PATH:CMAKE_PATH,$<TARGET_FILE:${_olo_app}>>\"")
         endif()
     endforeach()
 endif()
+
+# After every target has its definitions: none of these may name the worktree.
+olo_refuse_worktree_paths_in_definitions(
+    OloEngine OloEngineRenderer OloEngineContent OloEditorCore OloEngine-Tests)
+get_property(_olo_game_module GLOBAL PROPERTY OLO_GAME_MODULE_TARGET)
+get_property(_olo_game_module_tests GLOBAL PROPERTY OLO_GAME_MODULE_TESTS_TARGET)
+olo_refuse_worktree_paths_in_definitions(${_olo_game_module} ${_olo_game_module_tests})
+unset(_olo_game_module)
+unset(_olo_game_module_tests)
 
 # Auto-run OloHeaderTool before compiling targets that consume its output.
 # OloEngine includes the generated .inl files. OloEngine-ScriptCore compiles

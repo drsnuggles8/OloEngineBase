@@ -56,16 +56,13 @@
 #include "OloEngine/Serialization/MeshBinarySerializer.h"
 
 #include "OloEngine/Animation/MorphTargets/MorphTarget.h"
+#include "TestPaths.h"
 
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <limits>
 #include <string>
-
-#ifndef OLO_TEST_EDITOR_ROOT
-#error "OLO_TEST_EDITOR_ROOT must be defined by the test target's CMake — see OloEngine/tests/CMakeLists.txt"
-#endif
 
 namespace OloEngine::Tests
 {

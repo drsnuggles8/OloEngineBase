@@ -14,6 +14,7 @@
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Scene/Entity.h"
+#include "TestPaths.h"
 
 #include <filesystem>
 #include <fstream>
