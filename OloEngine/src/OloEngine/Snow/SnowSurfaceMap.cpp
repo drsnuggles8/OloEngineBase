@@ -336,12 +336,17 @@ namespace OloEngine
         // least three texels apart never touch.
         const f32 diagonal = std::numbers::sqrt2_v<f32> * glm::length(m_EdgeU) / static_cast<f32>(m_RunColumns);
         const f32 kink = std::max(diagonal - std::abs(value.x), 0.0f);
-        return { value.x, value.y, std::min(value.y - std::abs(value.x), value.z + kink * kink / (2.0f * diagonal)), value.w };
+        // Where no run is near nothing has a width, and on a coarse map the kink's bound alone
+        // would reach further than kRunFar.
+        const f32 edge = value.y > 0.0f ? std::min(value.y - std::abs(value.x), value.z + kink * kink / (2.0f * diagonal)) : -kRunFar;
+        return { value.x, value.y, edge, value.w };
     }
 
     f32 SnowSurfaceMap::SampleOutside(f32 worldY) const
     {
-        const f32 t = std::clamp((worldY - m_OutsideRange.x) / (m_OutsideRange.y - m_OutsideRange.x), 0.0f, 1.0f) * 7.0f;
+        if (!std::isfinite(worldY))
+            return 0.0f;
+        const f32 t = std::clamp((worldY - m_OutsideRange.x) / std::max(m_OutsideRange.y - m_OutsideRange.x, 1e-3f), 0.0f, 1.0f) * 7.0f;
         const auto index = std::min(static_cast<sizet>(t), sizet{ 6 });
         return std::lerp(m_OutsideDepth[index], m_OutsideDepth[index + 1], t - static_cast<f32>(index));
     }

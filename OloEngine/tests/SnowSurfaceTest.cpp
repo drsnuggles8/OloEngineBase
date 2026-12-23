@@ -256,6 +256,9 @@ TEST(SnowSurfaceMap, NoRunAppearsBetweenTwoRuns)
     EXPECT_GT(first.Seed, 0.0f);
     EXPECT_GT(second.Edge, 5.0f);
     EXPECT_LT(second.Seed, 0.0f) << "no machine works the second run";
+    // 156 m texels: far from both runs there is still none.
+    map->SetRuns(runs, 64);
+    EXPECT_LT(map->SampleRun({ 3000.0f, 3000.0f }).Edge, 0.0f);
     map->SetRuns({});
     EXPECT_LT(map->SampleRun({ 0.0f, 0.0f }).Edge, 0.0f);
 }
@@ -299,6 +302,9 @@ TEST(SnowSurfaceMap, GroundOutsideTheMapTakesItsHeightsDepth)
     EXPECT_FLOAT_EQ(map->SampleOutside(4000.0f), Map::kMaxDepthMetres);
     EXPECT_NEAR(map->GetOutsideTypical().x, 0.5f, 0.01f);
     EXPECT_FLOAT_EQ(map->GetOutsideTypical().z, 1.0f);
+    const f32 nan = std::numeric_limits<f32>::quiet_NaN();
+    EXPECT_FLOAT_EQ(map->SampleDepth({ 90000.0f, nan, 0.0f }), 0.0f);
+    EXPECT_NEAR(map->SampleDepth({ nan, 600.0f, 0.0f }), 0.3f, 1e-4f);
 }
 
 // Slopes must neither jump at the tile's border nor clip, and alpha must stay the
