@@ -518,8 +518,9 @@ def plaited(m):
     hair = wear.hairdo(m, length=0.0, volume=0.016, under=0.75, part_side=0.0)
     s = strands.Strips(wear.Dome(m, [hair], tuck=True), 7)
     strands.parted(s)
+    scarf = wear.head_scarf(m, hair)
     plait = wear.plait(m)
-    return [("hair", hair), ("hair", plait), ("hair", wear.mirrored(plait)), *(("cloth", g) for g in wear.head_scarf(m, hair).values())], s
+    return [("hair", hair), ("hair", plait), ("hair", wear.mirrored(plait)), *(("cloth", g) for g in scarf.values())], s
 
 
 def short(m):
@@ -710,8 +711,8 @@ def comet() -> Figurine:
     f.say("jacket draped")
     folds = dict(bend=1.30, fold=0.16, seams=0.022)
     f.add(Part("jacket", "Outfit", ja, (1620, 780, 390), jacket_panels, paint.racing_jacket, cut_side={2: (-1, -0.35, -0.1)}, both_sides=(2,), reach=0.045, keep=armpits, **folds))
-    f.add(Part("collar", "Outfit", wear.neck_band(m, ja, high=0.040, wide=0.0070), (330, 90, 32), front_back, paint.stand_collar, reach=0.010))
-    cap = wear.knit_cap(m, low=-0.034, cuff=0.046, tall=0.000, pompom=0.0, air=0.010)
+    f.add(Part("collar", "Outfit", wear.neck_band(m, ja, high=0.040, wide=0.0045, lean=0.018), (330, 90, 32), front_back, paint.stand_collar, reach=0.010))
+    cap = wear.knit_cap(m, low=-0.034, cuff=0.046, tall=0.000, pompom=0.0, air=0.016, peak=1.25)
     s = wear.Skull(m, tilt=13)
     f.add(Part("crown", "Outfit", cap["crown"], (500, 140, 50), quarters(s.centre, s.up), paint.knit_crown, fields=around_head()))
     f.add(Part("band", "Outfit", cap["band"], (240, 80, 34), quarters(s.centre, s.up), paint.knit_band, fields=around_head()))
@@ -739,13 +740,13 @@ def alpine() -> Figurine:
                 [(0.90, 0.02), (1.0, 0.05), (1.2, 0.05), (1.4, 0.03)], 0.08, hem=0.90, waist=None, hem_hold=0.6, bend=2.6, under=[(tr.points, tr.tris)])
     f.say("jacket draped")
     folds = dict(bend=1.20, fold=0.12, seams=0.022)
-    f.add(Part("jacket", "Outfit", ja, (1620, 780, 390), jacket_panels, paint.quilted_jacket, cut_side={2: (-1, -0.35, -0.1)}, both_sides=(2,), reach=0.045, keep=armpits, **folds))
-    f.add(Part("collar", "Outfit", wear.neck_band(m, ja, high=0.044, wide=0.0090), (330, 90, 32), front_back, partial(paint.stand_collar, key="trim"), reach=0.012))
+    f.add(Part("jacket", "Outfit", ja, (1490, 740, 380), jacket_panels, paint.quilted_jacket, cut_side={2: (-1, -0.35, -0.1)}, both_sides=(2,), reach=0.045, keep=armpits, **folds))
+    f.add(Part("collar", "Outfit", wear.neck_band(m, ja, high=0.040, wide=0.0075, lean=0.024), (330, 90, 32), front_back, partial(paint.stand_collar, key="trim"), reach=0.012))
     f.add(Part("trousers", "Outfit", wear.trimmed(tr, lambda c: c[:, 1] < 0.945, lambda p: 0.022 * step(0.868, 0.908, p[:, 1])), (760, 410, 220), legs, paint.ski_trousers, both_sides=(0, 1), keep=crotch, **folds))
     ((_, hair), (_, bun), (_, band)), f.strips = HAIR["alpine"](m)
-    f.add(Part("bun", "Head", bun, (170, 80, 34), lambda c, n, p: (n[:, 2] < 0).astype(int), paint.twisted_hair, share={"all": 0.55}, reach=0.010, fold=0.3))
+    f.add(Part("bun", "Head", bun, (260, 110, 44), lambda c, n, p: (n[:, 2] < 0).astype(int), paint.twisted_hair, share={"all": 0.55}, reach=0.010, fold=0.3))
     f.add(Part("hairband", "Outfit", band, (320, 110, 44), quarters((0, 1.66, 0), (0, 0.95, -0.31)), paint.headband, fields=around_head(BAND[0])))
-    f.add(Part("hair", "Head", hair, (1080, 420, 170), quarters((0, 1.655, -0.006)), paint.hair_piece, share={"all": 0.66}, reach=0.012, fold=0.35))
+    f.add(Part("hair", "Head", hair, (960, 400, 165), quarters((0, 1.655, -0.006)), paint.hair_piece, share={"all": 0.66}, reach=0.012, fold=0.35))
     f.lips = 0.80
     dress_head(f, hair=0.0, counts=(1480, 660, 320), tuck=0.55, under=[hair, band])
     gear(f, "red", goggles=False, kit="Sixties")

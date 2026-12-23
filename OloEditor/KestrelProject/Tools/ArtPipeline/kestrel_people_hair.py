@@ -236,6 +236,8 @@ def swept_back(s: Strips, band: tuple) -> None:
     for turn, low in ((66, -12), (73, -18), (80, -14)):  # before the ear, drawn back
         s.both([(turn + 16, edge(turn + 16) - 0.5, 0.0006), (turn + 7, (edge(turn) + low) / 2 + 3, 0.0032), (turn - 1, low, 0.0012)], 0.020, "short", 4, 1.0)
     s.both([(70, edge(70) - 1, 0.001), (67, -16, 0.003), (71, -28, 0.004), (66, -40, 0.007)], 0.010, "wisp", 5, 0.8)
+    for start, rise in ((100, -4), (108, -16), (118, -30)):  # drawn back into the knot
+        s.both([(start, rise, 0.0014), ((start + 172) / 2, rise * 0.55 - 14, 0.0040), (164, -28 + 0.1 * rise, 0.0075), (173, -30, 0.0130)], 0.024, "lock", 4, 0.75)
     for turn in (118, 130, 142, 154, 166, 177):  # up from the nape
         s.both([(turn + 5, -30, 0.0035), (turn + 2, -44, 0.0035), (turn, -57, 0.0010)], 0.026, "short", 3, 1.0)
 
@@ -257,4 +259,4 @@ def cropped(s: Strips, ear: float = 1.612, nape: float = 1.567) -> None:
         s.both([(turn + 3, low + 13, 0.0064), (turn + 1, low + 5, 0.0052), (turn - 1, low - 3, 0.0012)], 0.015, "short", 3, 1.0)
     for turn in (112, 122, 132, 142, 152, 162, 172):
         low = s.height(turn, nape + 0.020 * max(0.0, (142 - turn) / 30))
-        s.both([(turn + 1, low + 7, 0.0030), (turn + 1, low + 2, 0.0050), (turn, low - 6, 0.0016)], 0.026, "short", 3, 1.0)  # its roots below the hair: seen, they are steps
+        s.both([(turn + 1, low + 4, -0.0006), (turn + 1, low - 1, 0.0010), (turn, low - 7, 0.0014)], 0.026, "short", 3, 1.0)  # out from below the hair: a root one can see is a step
