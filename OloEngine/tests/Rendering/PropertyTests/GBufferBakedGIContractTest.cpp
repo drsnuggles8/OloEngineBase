@@ -40,6 +40,7 @@
 #include "OloEnginePCH.h"
 
 #include "OloEngine/Renderer/ShaderBindingLayout.h"
+#include "TestPaths.h"
 
 #include <gtest/gtest.h>
 

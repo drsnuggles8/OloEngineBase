@@ -6,8 +6,9 @@ Each is a set of static parts; placing them along a line and running the rope an
 #1744 (functional lift visuals) and #1741 (the lift tool). This is the interface they consume.
 
 - **Line axis.** A part's local +Z points up the line (uphill). Units are metres, +Y up.
-- **Tower pivot.** The middle of the footing at ground level. The footing reaches up to 0.5 m
-  below ground so a tower stands on uneven terrain; sink it, don't float it.
+- **Tower pivot.** The middle of the footing at ground level. The new parts' footings reach 1.3 m
+  below ground and their stations 2.1 m, the older parts 0.5 m: the game levels nothing
+  ([ground and snow](../../../docs/content/asset-quality-standard.md#ground-and-snow)).
 - **Rope attachment points.** On a tower the ropes rest on the sheave trains at
   `(±gauge/2, rope height, 0)`: the uphill rope at +x, the returning one at -x.
 - **Station pivot.** The bullwheel axis at ground level; the wheel turns about +Y at its

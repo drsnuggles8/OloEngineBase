@@ -267,6 +267,7 @@ namespace OloEngine::Tests
                            {
                                RenderCommand::DisableCulling();
                            }
+                           RenderCommand::SetColorMask(true, true, true, true);
                            RenderCommand::SetDepthMask(true);
                            RenderCommand::SetDepthFunc(RHI::CompareOp::Less);
                            RenderCommand::SetDepthTest(depthTest);
@@ -322,6 +323,9 @@ namespace OloEngine::Tests
             EXPECT_NEAR(other.BrdfLut, plain.BrdfLut, plain.BrdfLut * 1e-4) << label << ": the BRDF table";
         };
 
+        expectSame(bake("closed colour writes", []()
+                        { RenderCommand::SetColorMask(false, false, false, false); }),
+                   "closed colour writes");
         expectSame(bake("back-face culling", []()
                         {
                             RenderCommand::EnableCulling();

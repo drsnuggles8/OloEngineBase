@@ -43,6 +43,7 @@ namespace Kestrel
             CheckMenuAndAvailability();
             CheckBuiltRows();
             CheckOverlayControl();
+            CheckLiveNotes();
             Require(Marshal.SizeOf<ConstructionCommands.Placement>() == 192, "native placement payload size");
         }
 
@@ -172,7 +173,9 @@ namespace Kestrel
 
             public string Describe(MapOverlay overlay) => overlay == MapOverlay.Slope
                 ? "Slope\n0\tsolid\t0 0 1\tUp to 25 %: Blue grade\n4\tdots\t0.5 0.1 0.7\tOver 100 %: steeper than any grade\n--"
-                : "Run difficulty\n--";
+                : overlay == MapOverlay.Guests ? "Guests\n0\tsolid\t0 0 1\tQuiet run\n--\n" + Queue : "Run difficulty\n--";
+
+            public string Queue = "Lift #1: 120 waiting, 14 min.";
 
             public bool ChangeWhileBuilding;
 
@@ -242,6 +245,34 @@ namespace Kestrel
             Require(KestrelBuildDock.NotesPage(lines, 2).Count == 30 - 2 * KestrelBuildDock.NoteLines &&
                         KestrelBuildDock.NotesPage(lines, 2)[0] == "line " + 2 * KestrelBuildDock.NoteLines,
                     "the last page holds the rest: every note stays reachable");
+        }
+
+        // The Guests overlay's numbers follow the queue while its picture stands still: the notes
+        // are read again, and nothing is built or drawn for them (#1861).
+        private static void CheckLiveNotes()
+        {
+            var source = new FakeOverlaySource();
+            var control = new MapOverlayControl(source, new FakeOverlayDisplay());
+            control.Set(MapOverlay.Guests);
+            int version = control.Version, fields = source.Fields;
+            for (int i = 0; i < 4; ++i)
+                control.Update(0.5f);
+            Require(control.Version == version && source.Fields == fields, "the same notes redraw nothing");
+            source.Queue = "Lift #1: 121 waiting, 14 min.";
+            for (int i = 0; i < 4; ++i)
+                control.Update(0.5f);
+            Require(control.Version == version + 1 && source.Fields == fields && control.Description.Notes[0] == source.Queue &&
+                        control.Active == MapOverlay.Guests,
+                    "a longer queue changes the notes and builds no new picture");
+            control.Set(MapOverlay.Guests);
+            fields = source.Fields;
+            ++source.Rev;
+            for (float t = 0; t < MapOverlayControl.GuestsPictureSeconds - 1; t += 0.5f)
+                control.Update(0.5f);
+            Require(source.Fields == fields, "a crowd's picture is not redrawn every second");
+            for (int i = 0; i < 4; ++i)
+                control.Update(0.5f);
+            Require(source.Fields == fields + 1, "a new class redraws it after a few seconds, once");
         }
 
         // Overlays are presentation: the module only describes and builds one (read-only getters),

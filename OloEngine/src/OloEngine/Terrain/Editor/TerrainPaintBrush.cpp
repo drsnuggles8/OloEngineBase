@@ -52,6 +52,7 @@ namespace OloEngine
         const i32 maxZ = static_cast<i32>(rect.Y + rect.Height) - 1;
 
         f32 strengthDt = settings.Strength * deltaTime;
+        material.SetHandPainted(true);
 
         for (i32 z = minZ; z <= maxZ; ++z)
         {

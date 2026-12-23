@@ -83,6 +83,7 @@
 #include "OloEngine/Asset/SoundConfigAsset.h"
 #include "OloEngine/Audio/SoundGraph/GraphGeneration.h"
 #include "OloEngine/Audio/SoundGraph/SoundGraph.h"
+#include "OloEngine/Audio/SoundGraph/SoundGraphSound.h"
 #include "OloEngine/Animation/MorphTargets/MorphTargetSystem.h"
 #include "OloEngine/Cinematic/CinematicSystem.h"
 #include "OloEngine/Animation/AnimationGraphComponent.h"
@@ -628,8 +629,14 @@ namespace OloEngine
 
         // The copy is a separate world: a Play-mode voxel edit must not reach the
         // edit scene, nor an edit-scene undo reach the running copy (#1561).
-        for (auto&& [entity, terrain] : dstSceneRegistry.view<TerrainComponent>().each())
-            terrain.DetachVoxelVolume();
+        // The weights the layer rules generate for the copy must not overwrite
+        // paint the edit scene has not saved (#2193).
+        for (auto&& [entity, id, terrain] : srcSceneRegistry.view<IDComponent, TerrainComponent>().each())
+        {
+            auto& copied = dstSceneRegistry.get<TerrainComponent>(enttMap.FindChecked(id.ID));
+            copied.DetachVoxelVolume();
+            copied.TakeMaterialOf(terrain);
+        }
 
         // Propagate navmesh so NavigationSystem works in the copied scene
         if (other->m_NavMesh)
@@ -1174,7 +1181,7 @@ namespace OloEngine
         return id;
     }
 
-    void Scene::ScriptSetTerrainOverlay(UUID terrainID, Ref<Texture2D> texture, const glm::vec3& settings)
+    void Scene::ScriptSetTerrainOverlay(UUID terrainID, Ref<Texture2D> texture, const TerrainOverlayPresentation& presentation)
     {
         if (!terrainID)
             return;
@@ -1183,7 +1190,8 @@ namespace OloEngine
         cmd.m_Kind = PendingEntityCommand::Kind::SetTerrainOverlay;
         cmd.m_EntityID = terrainID;
         cmd.m_Texture = std::move(texture);
-        cmd.m_OverlaySettings = settings;
+        cmd.m_OverlaySettings = { presentation.NormalThreshold, presentation.HeightMargin, presentation.Brightness };
+        cmd.m_OverlayRegion = glm::vec4(presentation.Region.Min, presentation.Region.Max);
         m_PendingEntityCommands.Add(std::move(cmd));
     }
 
@@ -1486,6 +1494,7 @@ namespace OloEngine
                 presentation.NormalThreshold = cmd.m_OverlaySettings.x;
                 presentation.HeightMargin = cmd.m_OverlaySettings.y;
                 presentation.Brightness = cmd.m_OverlaySettings.z;
+                presentation.Region = { glm::vec2(cmd.m_OverlayRegion), glm::vec2(cmd.m_OverlayRegion.z, cmd.m_OverlayRegion.w) };
                 (void)PlaceTerrainOverlay(*this, *terrain, cmd.m_Texture, presentation);
                 return;
             }
@@ -9999,7 +10008,7 @@ namespace OloEngine
         if (terrain.m_ChunkManager && terrain.m_ChunkManager->IsBuilt() && !terrain.m_NeedsRebuild)
             terrain.m_ChunkManager->QueueHeightEdit({ x, z, x + width, z + depth });
         else
-            terrain.m_NeedsRebuild = true;
+            terrain.m_NeedsRebuild = terrain.m_AutoSplatNeedsRebuild = true;
         if (auto* foliage = m_Registry.try_get<FoliageComponent>(terrainEntity))
             foliage->m_NeedsRebuild = true;
         if (terrain.m_VirtualTexture)
@@ -15609,7 +15618,8 @@ namespace OloEngine
                         }
 
                         // Build chunks + quadtree
-                        if (!terrain.m_ChunkManager)
+                        const bool firstBuild = !terrain.m_ChunkManager;
+                        if (firstBuild)
                         {
                             terrain.m_ChunkManager = Ref<TerrainChunkManager>::Create();
                         }
@@ -15625,8 +15635,12 @@ namespace OloEngine
 
                         terrain.m_NeedsRebuild = false;
                         // The height field changed, so any auto-material splatmap
-                        // (derived from height/slope) must be regenerated too.
-                        terrain.m_AutoSplatNeedsRebuild = true;
+                        // (derived from height/slope) must be regenerated too. A
+                        // first build only realises the authored heights: the flag
+                        // says whether the weights already belong to them
+                        // (TerrainComponent::TakeMaterialOf).
+                        if (!firstBuild)
+                            terrain.m_AutoSplatNeedsRebuild = true;
 
                         // Foliage is PLACED on the height field — its x/z jitter,
                         // its slope gate and its ground height all sample the data

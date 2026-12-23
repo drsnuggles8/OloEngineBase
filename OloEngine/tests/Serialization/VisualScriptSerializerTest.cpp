@@ -24,6 +24,7 @@
 #include "OloEngine/Scripting/VisualScript/VisualScriptSerializer.h"
 #include "OloEngine/Scripting/VisualScript/VisualScriptVM.h"
 #include "TestTempDir.h"
+#include "TestPaths.h"
 
 #include <filesystem>
 #include <string>
@@ -216,10 +217,6 @@ Functions: []
     EXPECT_TRUE(asset->m_Variables[0].m_DefaultValue.IsFinite());
     EXPECT_FLOAT_EQ(asset->m_Variables[0].m_DefaultValue.AsFloat(), 0.0f);
 }
-
-#ifndef OLO_TEST_EDITOR_ROOT
-#error "OLO_TEST_EDITOR_ROOT must be defined by the test target's CMake — see OloEngine/tests/CMakeLists.txt"
-#endif
 
 TEST_F(VisualScriptSerializerTest, ShippedSampleGraphLoadsAndCompiles)
 {

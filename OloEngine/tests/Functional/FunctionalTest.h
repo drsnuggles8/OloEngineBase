@@ -33,8 +33,7 @@ namespace OloEngine::Functional
 
     /// Absolute path to the editor asset root (`OloEditor/`), independent of
     /// the test binary's current working directory. Resolved from the
-    /// `OLO_TEST_EDITOR_ROOT` compile-define injected by
-    /// `OloEngine/tests/CMakeLists.txt`. See ADR 0003.
+    /// `OLO_TEST_EDITOR_ROOT` (TestPaths.h). See ADR 0003.
     [[nodiscard]] std::filesystem::path GetEditorRoot();
 
     class FunctionalTest : public ::testing::Test

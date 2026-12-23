@@ -8,6 +8,7 @@
 #include "OloEngine/Renderer/Shader.h"
 #include "OloEngine/Renderer/ShaderSourceScan.h"
 #include "Platform/OpenGL/OpenGLShader.h"
+#include "TestPaths.h"
 
 #include <gtest/gtest.h>
 

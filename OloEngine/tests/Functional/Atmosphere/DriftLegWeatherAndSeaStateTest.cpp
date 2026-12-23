@@ -49,6 +49,7 @@
 
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
+#include "TestPaths.h"
 
 #include <cmath>
 #include <filesystem>

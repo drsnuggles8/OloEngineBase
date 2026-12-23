@@ -56,7 +56,7 @@ push or comment.
    `HANDOVER.md`'s *Design context*; a missing or wrong classification is a finding. For gameplay work,
    also read the decision records the section cites (look IDs up in `DECISIONS.md`). Findings: the
    guide's ten design-acceptance fields missing from *Design context* or, once a PR exists, from its
-   *Design validation* section (in Phase 3, before the PR, there is no PR body to check); agent runs described as human playtesting; behaviour that contradicts a cited decision. Human
+   *Design validation* section (in Phase 3, before the PR, there is no PR body to check); a new player-facing feature whose second field leaves one of the guide's three questions unanswered; agent runs described as human playtesting; behaviour that contradicts a cited decision. Human
    validation still owed, and stated, is not a finding.
 
 Do **not** report style preferences, naming opinions, speculative hardening, extra tests for cases

@@ -15,9 +15,10 @@
 // check runs without a GPU / GL 4.6 context (CI runners have none); it does not
 // claim to validate the GL rendering path. See docs/agent-rules and CLAUDE.md.
 //
-// The binary paths are injected by CMake (OLO_TEST_OLO*_EXE); the subprocess
-// working directory is the editor asset root (OLO_TEST_EDITOR_ROOT) so shaders /
-// assets / Mono assemblies resolve exactly as they do for a normal run. When a
+// The binary paths come from TestPaths.h, empty for a target this platform does
+// not configure; the subprocess working directory is the editor asset root
+// (OLO_TEST_EDITOR_ROOT) so shaders / assets / Mono assemblies resolve exactly as
+// they do for a normal run. When a
 // target isn't built on this platform (or its binary is simply absent), the
 // matching test SKIPs cleanly rather than failing — mirroring the renderer
 // suite's "skip when the prerequisite is missing" convention.
@@ -26,6 +27,7 @@
 #include "OloEnginePCH.h"
 #include <gtest/gtest.h>
 
+#include "OloEngine/Core/Environment.h"
 #include "TestTempDir.h"
 
 #include <chrono>
@@ -37,31 +39,14 @@
 #include <string_view>
 #include <vector>
 
-// CMake injects each shipped binary's on-disk path (forward-slashed). A target
-// that isn't configured/built on this platform leaves its macro undefined; fall
-// back to an empty string and SKIP at runtime.
-#ifndef OLO_TEST_OLOSERVER_EXE
-#define OLO_TEST_OLOSERVER_EXE ""
-#endif
-#ifndef OLO_TEST_OLOEDITOR_EXE
-#define OLO_TEST_OLOEDITOR_EXE ""
-#endif
-#ifndef OLO_TEST_OLORUNTIME_EXE
-#define OLO_TEST_OLORUNTIME_EXE ""
-#endif
-#ifndef OLO_TEST_OLOCTL_EXE
-#define OLO_TEST_OLOCTL_EXE ""
-#endif
-#ifndef OLO_TEST_EDITOR_ROOT
-#define OLO_TEST_EDITOR_ROOT ""
-#endif
-
+#include "TestPaths.h"
 #include "TestProcessLaunch.h"
 
 namespace
 {
     using OloEngine::Tests::LaunchResult;
     using OloEngine::Tests::RunProcessWithTimeout;
+    namespace Paths = OloEngine::Tests::Paths;
 
     // Generous per-process cap. A real launch (DLL load + subsystem init + a few
     // ticks + shutdown) is seconds; this only fires on a genuine startup hang,
@@ -138,7 +123,7 @@ namespace
 // with a developer's running server on the default 7777.
 TEST(AppLaunchSmoke, OloServerLaunchesCleanly)
 {
-    RunLaunchSmoke(OLO_TEST_OLOSERVER_EXE, { "--smoke-test", "--port", "28777" }, "Mono debugging disabled");
+    RunLaunchSmoke(Paths::ServerApp(), { "--smoke-test", "--port", "28777" }, "Mono debugging disabled");
 }
 
 TEST(AppLaunchSmoke, OloServerStopsAHeadlessSceneCleanly)
@@ -149,7 +134,7 @@ TEST(AppLaunchSmoke, OloServerStopsAHeadlessSceneCleanly)
     std::ofstream(scene) << "Scene: HeadlessShutdown\nVersion: 2\nEntities: []\n";
     // Runtime stop releases cursor capture even in an empty scene. A real
     // headless Application exists here but intentionally owns no Window.
-    RunLaunchSmoke(OLO_TEST_OLOSERVER_EXE,
+    RunLaunchSmoke(Paths::ServerApp(),
                    { "--smoke-test", "--port", "28777", "--project", project.string(), "--scene", scene.string() },
                    "Mono debugging disabled", "[Server] Scene loaded and started");
 }
@@ -164,27 +149,49 @@ TEST(AppLaunchSmoke, OloEditorLaunchesCleanly)
 #else
     constexpr std::string_view monoPolicy = "Mono debugging disabled";
 #endif
-    RunLaunchSmoke(OLO_TEST_OLOEDITOR_EXE, { "--smoke-test" }, monoPolicy);
+    RunLaunchSmoke(Paths::EditorApp(), { "--smoke-test" }, monoPolicy);
 }
 
 TEST(AppLaunchSmoke, OloRuntimeLaunchesCleanly)
 {
-    RunLaunchSmoke(OLO_TEST_OLORUNTIME_EXE, { "--smoke-test" }, "Mono debugging disabled");
+    RunLaunchSmoke(Paths::RuntimeApp(), { "--smoke-test" }, "Mono debugging disabled");
+}
+
+// The log file is opened before main() has any error handling: where it could not be, the
+// process ended without a message (#2163). It says so now; a run with a player shows a dialog
+// and stops, and a scripted one like this goes on without the file.
+TEST(AppLaunchSmoke, OloRuntimeSaysWhyItHasNoLogFile)
+{
+    const auto file = OloEngine::Tests::TempDir("runtime-unwritable-log") / "a-file";
+    std::ofstream(file) << "not a folder";
+    const std::string log = (file / "OloEngine.log").string();
+    const auto set = [](const std::string& value)
+    {
+#ifdef OLO_PLATFORM_WINDOWS
+        _putenv_s("OLO_LOG_FILE", value.c_str());
+#else
+        setenv("OLO_LOG_FILE", value.c_str(), 1);
+#endif
+    };
+    const std::string previous = OloEngine::Env::Get("OLO_LOG_FILE").value_or(std::string{});
+    set(log);
+    RunLaunchSmoke(OloEngine::Tests::Paths::RuntimeApp(), { "--smoke-test" }, {}, "The log file could not be opened");
+    set(previous); // Empty is the same as unset to the log.
 }
 
 TEST(AppLaunchSmoke, OloServerAcceptsMonoDebugOptIn)
 {
-    RunLaunchSmoke(OLO_TEST_OLOSERVER_EXE, { "--smoke-test", "--port", "28777", "--mono-debug" }, "Mono debugging enabled");
+    RunLaunchSmoke(Paths::ServerApp(), { "--smoke-test", "--port", "28777", "--mono-debug" }, "Mono debugging enabled");
 }
 
 TEST(AppLaunchSmoke, OloEditorAcceptsMonoDebugOptIn)
 {
-    RunLaunchSmoke(OLO_TEST_OLOEDITOR_EXE, { "--smoke-test", "--mono-debug" }, "Mono debugging enabled");
+    RunLaunchSmoke(Paths::EditorApp(), { "--smoke-test", "--mono-debug" }, "Mono debugging enabled");
 }
 
 TEST(AppLaunchSmoke, OloRuntimeAcceptsMonoDebugOptIn)
 {
-    RunLaunchSmoke(OLO_TEST_OLORUNTIME_EXE, { "--smoke-test", "--mono-debug" }, "Mono debugging enabled");
+    RunLaunchSmoke(Paths::RuntimeApp(), { "--smoke-test", "--mono-debug" }, "Mono debugging enabled");
 }
 
 // oloctl has no --smoke-test: it is not an engine app and starts no subsystems.
@@ -193,5 +200,5 @@ TEST(AppLaunchSmoke, OloRuntimeAcceptsMonoDebugOptIn)
 // check that would have caught a new app target broken on master with CI green.
 TEST(AppLaunchSmoke, OloCtlLaunchesCleanly)
 {
-    RunLaunchSmoke(OLO_TEST_OLOCTL_EXE, { "version" });
+    RunLaunchSmoke(Paths::ControlApp(), { "version" });
 }
