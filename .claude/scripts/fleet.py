@@ -2749,7 +2749,7 @@ def gpu_command(gpu: dict, args, now: datetime, kw: dict, usable=None, clear=Non
     if args.gpu_cmd == "release":
         return gpu_release(gpu, args.slug, now, args.hold_for, grant=args.grant, usable=usable, clear=clear)
     if args.gpu_cmd == "extend":
-        return gpu_extend(gpu, args.slug, args.minutes, now, grant=args.grant)
+        return gpu_extend(gpu, args.slug, args.minutes, now, grant=args.grant, clear=clear)
     if args.gpu_cmd == "ack":
         if args.grant is not None:
             return gpu_ack_grant(gpu, args.slug, args.grant, now)

@@ -333,6 +333,16 @@ class BatchTest(unittest.TestCase):
             fleet.promote(gpu, seen, lambda e: False, clear=lambda e: True)
             self.assertEqual((gpu.get("quiet") or {}).get("until"), until)
 
+    def test_a_reservation_taken_back_while_its_own_worktree_builds_lets_the_others_go_on(self):
+        for clear, frozen_on in ((True, True), (False, False)):
+            gpu = fleet.empty_gpu()
+            claim(gpu, "a", 20, NIGHT)
+            start(gpu, "a", NIGHT)
+            fleet.gpu_release(gpu, "a", at(1, 15), hold_for=20)
+            args = mock.Mock(gpu_cmd="extend", slug="a", minutes=30, grant=None)
+            self.assertEqual(fleet.gpu_command(gpu, args, at(1, 20), {}, None, lambda e: clear)[0], 0)
+            self.assertEqual("quiet" in gpu, frozen_on)
+
     def test_a_command_that_does_not_know_the_builds_keeps_the_gaps_run(self):
         # b (53 min, last start 07:07) is first but has to wait for its own worktree's build, so c is next.
         gpu = fleet.empty_gpu()

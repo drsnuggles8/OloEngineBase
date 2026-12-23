@@ -331,9 +331,9 @@ def settle_quiet(gpu: dict, now: datetime, clear=None) -> None:
     would stand still for one that may have to wait.
 
     A run whose claim ended hands its quiet to the next due timing claim, whoever that is by then, for
-    HANDOVER_MINUTES from the claim's end (also when that is seen late): the builds stay frozen in
+    HANDOVER_MINUTES from its release or its end time, whichever was first: the builds stay frozen in
     between instead of running for a minute and freezing again. With none due, the entry goes and the
-    builds go on."""
+    builds go on. (A dead `--pid` process counts as a release when expire() sees it.)"""
     quiet = gpu.get("quiet")
     if not quiet:
         return
@@ -904,11 +904,11 @@ def _keep_for(gpu: dict, h: dict, minutes: int, now: datetime, what: str) -> tup
     return None
 
 
-def gpu_extend(gpu: dict, slug: str, minutes: int, now: datetime, grant: str | None = None) -> tuple[int, str]:
+def gpu_extend(gpu: dict, slug: str, minutes: int, now: datetime, grant: str | None = None, clear=None) -> tuple[int, str]:
     """Mutates gpu. The holder keeps the box `minutes` more from now, with its kind and flags
     (#1920 item 2: chained runs without a gap). Ends a reservation: the box is in use again.
     `grant`: only the holder under that grant, and not reserved (GPU_NO_CLAIM and nothing changed
-    otherwise)."""
+    otherwise). `clear`: see _next_run(); its worktree may have started a build in the reservation."""
     h = next((h for h in holders(gpu) if h["slug"] == slug), None)
     why = _other_grant(slug, h, grant) if grant is not None else None
     if why:
@@ -931,7 +931,7 @@ def gpu_extend(gpu: dict, slug: str, minutes: int, now: datetime, grant: str | N
         _new_grant(h, now)
         if is_clocked(h):
             h["minutes"], h["since"] = minutes, now.isoformat()
-    settle_quiet(gpu, now)
+    settle_quiet(gpu, now, clear)
     if not_started(h):
         return GPU_GRANTED, f"extended: {slug} holds the GPU ({h['kind']}, {minutes} min){START_HINT.format(slug=slug)}"
     return GPU_GRANTED, f"extended: {slug} holds the GPU ({h['kind']}) until ~{claim_end(h):%H:%M}"
