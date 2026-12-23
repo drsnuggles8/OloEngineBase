@@ -170,6 +170,11 @@ if(CMAKE_TOOLCHAIN_FILE MATCHES "vcpkg\\.cmake$")
     unset(_olo_overlay_dir)
 endif()
 
+# Windows development trees: vcpkg's children run at this configure's priority, and a tree without
+# packages links them from another worktree that has the same ones (#2212).
+include(cmake/FirstConfigure.cmake)
+olo_prepare_vcpkg_packages()
+
 # No CSharp language here, under any generator: the C# assemblies are built by `dotnet build`
 # (cmake/CSharpAssembly.cmake, #1405), because CMake's CSharp exists only for Visual Studio.
 project(OloEngineBase
