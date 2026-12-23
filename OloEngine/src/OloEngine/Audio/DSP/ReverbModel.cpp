@@ -108,12 +108,21 @@ namespace OloEngine::Audio::DSP
 
     void ReverbModel::ProcessReplace(const float* inputL, const float* inputR, float* outputL, float* outputR, i64 numSamples, int skip)
     {
-        // Snapshot parameters once per buffer from the active (published) slot
-        const auto& p = m_Params[m_ActiveParamIndex.load(std::memory_order_acquire)];
-        const float gain = p.Gain;
-        const float wet1 = p.Wet1;
-        const float wet2 = p.Wet2;
-        const float dry = p.Dry;
+        // Snapshot parameters once per buffer
+        constexpr auto relaxed = std::memory_order_relaxed;
+        const float gain = m_Params.Gain.load(relaxed);
+        const float wet1 = m_Params.Wet1.load(relaxed);
+        const float wet2 = m_Params.Wet2.load(relaxed);
+        const float dry = m_Params.Dry.load(relaxed);
+        const float feedback = m_Params.RoomSize1.load(relaxed);
+        const float damp = m_Params.Damp1.load(relaxed);
+        for (int i = 0; i < NumCombs; ++i)
+        {
+            m_CombL[i].SetFeedback(feedback);
+            m_CombR[i].SetFeedback(feedback);
+            m_CombL[i].SetDamp(damp);
+            m_CombR[i].SetDamp(damp);
+        }
 
         float outL;
         float outR;
@@ -172,19 +181,13 @@ namespace OloEngine::Audio::DSP
             gain = FixedGain;
         }
 
-        // Write to inactive param slot, then publish atomically
-        int writeIdx = 1 - m_ActiveParamIndex.load(std::memory_order_relaxed);
-        m_Params[writeIdx] = { gain, roomSize1, damp1, wet1, wet2, m_Dry };
-        m_ActiveParamIndex.store(writeIdx, std::memory_order_release);
-
-        // Update per-filter coefficients (CombFilter::SetFeedback/SetDamp are simple float assignments)
-        for (int i = 0; i < NumCombs; ++i)
-        {
-            m_CombL[i].SetFeedback(roomSize1);
-            m_CombR[i].SetFeedback(roomSize1);
-            m_CombL[i].SetDamp(damp1);
-            m_CombR[i].SetDamp(damp1);
-        }
+        constexpr auto relaxed = std::memory_order_relaxed;
+        m_Params.Gain.store(gain, relaxed);
+        m_Params.RoomSize1.store(roomSize1, relaxed);
+        m_Params.Damp1.store(damp1, relaxed);
+        m_Params.Wet1.store(wet1, relaxed);
+        m_Params.Wet2.store(wet2, relaxed);
+        m_Params.Dry.store(m_Dry, relaxed);
     }
 
     void ReverbModel::SetRoomSize(float value)

@@ -40,20 +40,18 @@ namespace OloEngine::Audio::DSP
       private:
         void Update();
 
-        // Thread-safe parameter block: Update() writes to inactive slot, then swaps.
-        // ProcessReplace() reads from active slot without locks.
+        // Written by Update() on the game thread, read once per buffer by ProcessReplace() on
+        // the mixing thread, which alone touches the filters.
         struct ParamBlock
         {
-            float Gain = 0.0f;
-            float RoomSize1 = 0.0f;
-            float Damp1 = 0.0f;
-            float Wet1 = 0.0f;
-            float Wet2 = 0.0f;
-            float Dry = 0.0f;
+            std::atomic<float> Gain{ 0.0f };
+            std::atomic<float> RoomSize1{ 0.0f };
+            std::atomic<float> Damp1{ 0.0f };
+            std::atomic<float> Wet1{ 0.0f };
+            std::atomic<float> Wet2{ 0.0f };
+            std::atomic<float> Dry{ 0.0f };
         };
-
-        ParamBlock m_Params[2]{};
-        std::atomic<int> m_ActiveParamIndex{ 0 };
+        ParamBlock m_Params;
 
         // Authoring-side state (only modified by game thread via setters)
         float m_RoomSize = 0.0f;
