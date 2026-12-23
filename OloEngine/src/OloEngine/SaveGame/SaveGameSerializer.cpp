@@ -1348,9 +1348,12 @@ namespace OloEngine
         RestoreAuthoredFields(*staging, scene, &UIInputFieldComponent::m_FontAsset);
         RestoreAuthoredFields(*staging, scene, &UIDropdownComponent::m_FontAsset);
         // What the ground is painted with. The save has no layers, and without them the terrain
-        // draws the built-in grass: a winter resort came back green (#2163). With its build state, as a
-        // copy of the component takes it: a built material keeps its unsaved paint.
-        RestoreAuthoredFields(*staging, scene, &TerrainComponent::m_Material, &TerrainComponent::m_MaterialNeedsRebuild);
+        // draws the built-in grass: a winter resort came back green (#2163).
+        for (auto [handle, id, terrain] : staging->GetAllEntitiesWith<IDComponent, TerrainComponent>().each())
+        {
+            if (const auto original = scene.TryGetEntityWithUUID(id.ID); original && original->HasComponent<TerrainComponent>())
+                terrain.TakeMaterialOf(original->GetComponent<TerrainComponent>());
+        }
 
         // The staged world must reproduce the digest the save recorded (#1755),
         // checked before it replaces the world in play so a mismatch changes
