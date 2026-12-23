@@ -59,6 +59,10 @@ namespace Kestrel::GuestMotion
             "FallSpin",
             "FallTumble",
             "FallLoseSki",
+            "AtEase",
+            "GetOff",
+            "GlideOut",
+            "Lie",
         };
 
         [[nodiscard]] nlohmann::json ReadJson(const std::filesystem::path& path)

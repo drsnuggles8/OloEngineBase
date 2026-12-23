@@ -178,6 +178,7 @@ namespace Kestrel::LiftBoarding
         f32 Share = 0.0f;
         f32 Carried = 0.0f; // 0 on its own skis, 1 where the carrier puts it
         f64 Into = 0.0;     // seconds since it began to look round, stamp or talk; 0 if it does not
+        f32 Way = 0.0f;     // the phase of AtEase it stands in where Look is Stand; 0 is Queue
     };
 
     // What is known about the row around somebody in the queue.
@@ -200,7 +201,7 @@ namespace Kestrel::LiftBoarding
 
     // How somebody who stands about alone passes the time, by their own clock: on one leg,
     // leaning on the poles, stamping, beating the gloves, mostly in a way of their own.
-    // Sets Look, Share and Into, and leaves them alone in between. Only what begins at or
+    // Sets Look, Share and Into; in between only Way, a stance of its own. Only what begins at or
     // after `from` and is over by `until`: who comes or goes then does it standing.
     void PassTheTime(u64 person, f64 seconds, Moment& out, f64 from = -std::numeric_limits<f64>::infinity(),
                      f64 until = std::numeric_limits<f64>::infinity());
@@ -282,6 +283,17 @@ namespace Kestrel::LiftBoarding
     // ── Small helpers the mapping shares ────────────────────────────────────
 
     [[nodiscard]] f32 Ease(f32 x);
+
+    // Ease for whoever walks: 0 to 1 at one pace, but for a fifth of the time at either end.
+    // At its fastest kSteadyPeak times the average.
+    inline constexpr f32 kSteadyPeak = 1.25f;
+    [[nodiscard]] f32 Steadily(f32 x);
+
+    // The phase of AtEase `share` of the way from standing as everybody does (0 and 1).
+    [[nodiscard]] f32 WayTo(f32 way, f32 share);
+
+    // Metres a Shuffle cycle covers, two steps (SHUFFLE_LENGTH in skier_motion.py).
+    inline constexpr f32 kStride = 1.8f;
 
     // How far somebody leans, in radians, whose skis lie on snow that rises `rise` metres a metre
     // ahead: with it all the way on the move, hardly when standing about (`upright` 0 to 1). The

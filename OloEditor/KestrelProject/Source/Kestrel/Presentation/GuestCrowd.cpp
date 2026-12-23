@@ -169,8 +169,8 @@ namespace Kestrel::GuestCrowd
         // Guests who set off in one tick leave over a few seconds, not at once.
         constexpr f32 kSetOffSpread = 5.0f;
         // Going over to the queue, metres a second and the seconds it may take.
-        constexpr f32 kJoinSpeed = 2.2f;
-        constexpr f32 kStepMetres = 1.3f; // a cycle of Shuffle on the way
+        constexpr f32 kJoinSpeed = 1.8f;
+        constexpr f32 kStepMetres = LiftBoarding::kStride;
         constexpr f32 kJoinLeast = 2.0f;
         constexpr f32 kJoinMost = 6.0f;
         // How long the clips of sitting in a chair and of being drawn up are.
@@ -180,7 +180,7 @@ namespace Kestrel::GuestCrowd
         // seconds it takes. Glide is this much faster in the middle than on average.
         constexpr f32 kJoinSpare = 1.6f;
         constexpr f32 kJoinQuick = 0.3f;
-        constexpr f32 kJoinPeak = 1.5f;
+        constexpr f32 kJoinPeak = LiftBoarding::kSteadyPeak;
         // Only network fixtures without a built line need a nominal ride.
         constexpr f32 kSeatMetres = 5.0f;
         constexpr f32 kSeatRampMetres = 20.0f;
@@ -440,7 +440,7 @@ namespace Kestrel::GuestCrowd
         // Upright on its skis from one place to another, `share` of the way there.
         void Glide(const SnowField& snow, const Stand& from, const Stand& to, f32 share, f32 animation, u64 id, Proxy& out)
         {
-            const f32 w = Ease(share);
+            const f32 w = LiftBoarding::Steadily(share);
             const glm::vec3 way = to.Position - from.Position;
             Standing(glm::mix(from.Position, to.Position, w), to.Yaw, animation, id, out);
             // Over the snow between them; both ends keep the height they have over a last step.
@@ -470,7 +470,7 @@ namespace Kestrel::GuestCrowd
         // and through the air where the queue stands on a hillside.
         void Walk(const LiftVisuals::Line& line, const LiftBoarding::Way& way, const Stand& from, const Stand& to, f32 share, f32 animation, u64 id, Proxy& out)
         {
-            const f32 w = Ease(share);
+            const f32 w = LiftBoarding::Steadily(share);
             const f32 length = way.Length();
             const auto& station = line.Stations[0];
             const auto stance = way.At(w * length);
@@ -497,8 +497,8 @@ namespace Kestrel::GuestCrowd
             switch (moment.Look)
             {
                 case LiftBoarding::Pose::Stand:
-                    out.Pose = Clip::Queue;
-                    out.Hold = -1.0f;
+                    out.Pose = moment.Way > 0.0f ? Clip::AtEase : Clip::Queue;
+                    out.Hold = moment.Way > 0.0f ? std::min(moment.Way, kLastPhase) : -1.0f;
                     break;
                 case LiftBoarding::Pose::Shuffle:
                     out.Pose = Clip::Shuffle;
@@ -911,6 +911,25 @@ namespace Kestrel::GuestCrowd
             }
         };
 
+        // Which quarter of Lie begins and ends as that fall ends (LIES in skier_motion.py).
+        constexpr f32 kLieSeconds = 4.0f;
+        [[nodiscard]] constexpr u32 LiesAs(Clip fall)
+        {
+            switch (fall)
+            {
+                case Clip::FallSlide:
+                case Clip::FallTumble:
+                    return 1;
+                case Clip::FallBack:
+                case Clip::FallSpin:
+                    return 2;
+                case Clip::FallLoseSki:
+                    return 3;
+                default:
+                    return 0;
+            }
+        }
+
         // Of the falls there are for the speed, the one drawn by `share`. A set may play another
         // fall's clip for it: then it is that one altogether, in its length and its slide.
         [[nodiscard]] Tumble FallOf(const GuestMotion::Set& motion, bool beginner, f32 speed, f32 seconds, f32 share)
@@ -1164,10 +1183,20 @@ namespace Kestrel::GuestCrowd
             {
                 out.Pose = fall.Pose;
                 out.Hold = std::clamp((after - caught) / fall.Seconds, 0.0f, kLastPhase);
+                // Down, and still alive: it lifts its head and wipes the snow off now and then.
+                if (const f32 lies = after - caught - std::max(fall.Lasts(), fall.Seconds) - 0.6f; lies > 0.0f)
+                {
+                    const f32 every = kLieSeconds * (1.3f + 0.9f * Unit(guest.Id, 16));
+                    const f32 stirs = std::min(std::fmod(lies, every) / kLieSeconds, 0.98f); // short of the next quarter
+                    out.Pose = Clip::Lie;
+                    out.Hold = 0.25f * (static_cast<f32>(LiesAs(motion.PlayedFor(fall.Pose))) + stirs);
+                }
             }
             // Straight on, the way it was going, until the snow has stopped it.
             const f32 slid = std::clamp((after - caught) / fall.Slide, 0.0f, 1.0f);
-            const f32 gone = cruising * (std::min(after, caught) + 0.5f * fall.Slide * (1.0f - (1.0f - slid) * (1.0f - slid)));
+            // As fast as it went over the snow, from side to side as well: more than along the run.
+            const f32 went = std::max(cruising * glm::distance(line.At(s + 0.25f), line.At(s - 0.25f)) / 0.5f, cruising);
+            const f32 gone = went * (std::min(after, caught) + 0.5f * fall.Slide * (1.0f - (1.0f - slid) * (1.0f - slid)));
             // Its heading is seen from above, and the run's own metres lie on the slope.
             const f32 seen = out.Yaw - YawOf(RunLine::Flat(sample));
             const f32 bearing = std::atan2(std::sin(seen) * glm::length(glm::vec2(sample.Tangent.x, sample.Tangent.z)), std::cos(seen));
@@ -1452,7 +1481,12 @@ namespace Kestrel::GuestCrowd
             out.Position = queue.At;
             out.Yaw = queue.Yaw;
             OnSnow(built ? built->Stations[0].NormalAt(queue.Moment.Place, built->Yaw) : QueueNormalAt(line, forward, -queue.Moment.Place.At.z), out);
-            Pose(queue.Moment, animation, guest.Id, out);
+            // It comes to its place standing as everybody does.
+            LiftBoarding::Moment moment = queue.Moment;
+            const f64 stands = now - KnownFrom(world, guest.Since) - std::max(settling, cameYaw ? static_cast<f64>(kTurnOnFootSeconds) : 0.0);
+            if (moment.Way > 0.0f)
+                moment.Way = LiftBoarding::WayTo(moment.Way, Ease(static_cast<f32>(stands / 1.6)));
+            Pose(moment, animation, guest.Id, out);
             if (const f64 since = now - KnownFrom(world, guest.Since); cameYaw && since < kTurnOnFootSeconds && queue.Moment.Look != LiftBoarding::Pose::BoardBar &&
                                                                        queue.Moment.Look != LiftBoarding::Pose::BoardChair)
             {

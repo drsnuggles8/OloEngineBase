@@ -9,7 +9,7 @@ from math import acos, atan, atan2, cos, degrees, hypot, isfinite, sin, sqrt, ta
 from build_skier import FORMAT, HERE, PREVIEW_STEM, WIDTH, carriers
 from skier_mesh import LOD_SEGMENTS, OUTFITS, build_skier
 from skier_motion import (
-    CLIPS, JOINTS, PREVIEW_SECONDS, RUN_END, RUN_START, SIDES, add, clip_style,
+    CLIPS, JOINTS, LETS_GO, LIES, PREVIEW_SECONDS, RUN_END, RUN_START, SHUFFLE_LENGTH, SIDES, add, clip_style,
     descent_path, dot, preview_sample, rotate, skier_pose, sub,
 )
 from skier_moves import ACROSS, AIR, SITS_AT, flight_height
@@ -109,7 +109,7 @@ ON_FOOT = ("WalkShoes", "Stand", "Talk", "SitDown", "Sit", "SitTalk", "Eat", "Pu
 
 
 # Clips in which somebody is down in the snow.
-DOWN = {"Fall", "FallBack", "FallForward", "JumpBad", "GetUp", "FallSlide", "FallSpin", "FallTumble", "FallLoseSki", "FallOffLift",
+DOWN = {"Lie", "Fall", "FallBack", "FallForward", "JumpBad", "GetUp", "FallSlide", "FallSpin", "FallTumble", "FallLoseSki", "FallOffLift",
         "RunsInto", "IsRunInto", "RestOnBack", "GetUpFront", "StepBackIn"}
 
 
@@ -286,6 +286,9 @@ class SkierAuthoringTest(unittest.TestCase):
             previous = first = pose(clip.name, 0)
             for frame in range(1, frames + 1):
                 current = first if clip.cycle and frame == frames else pose(clip.name, frame / frames)
+                if clip.name == "Lie" and frame % (frames // 4) == 0:
+                    previous = current  # four ways to lie, of which the game plays one
+                    continue
                 self.assertLess(step(previous, current) * frames / clip.seconds, 10, (clip.name, frame))
                 for joint in current:
                     self.assertGreater(abs(dot(current[joint][1], previous[joint][1])), .975, (clip.name, frame, joint))
@@ -570,8 +573,45 @@ class SkierAuthoringTest(unittest.TestCase):
         for clip in (clip for clip in CLIPS if clip.name in ("Shuffle", "Wait", "BoardBar", "BoardChair", "BoardBarRight", "BoardRope", "Attendant")):
             frames = int(clip.seconds * 60)
             for frame in range(frames):
-                self.assertLess(step(pose(clip.name, frame / frames), pose(clip.name, (frame + 1) / frames)), .03,
+                self.assertLess(step(pose(clip.name, frame / frames), pose(clip.name, (frame + 1) / frames)), .040 if clip.name == "Shuffle" else .03,  # a pole swung ahead
                                 (clip.name, frame))
+
+    def test_a_step_is_long_and_the_poles_stand(self):
+        # It was half a metre a cycle, five steps a second, with both points dragged through the snow.
+        self.assertGreaterEqual(SHUFFLE_LENGTH, 1.5)
+        lifted = {"Left": 0, "Right": 0}
+        stands = {"Left": 0, "Right": 0}
+        for k in range(120):
+            now, later = (pose("Shuffle", (k + i) / 120) for i in (0, 1))
+            for side, _ in SIDES:
+                a, b = pole_point(now, side), pole_point(later, side)
+                lifted[side] = max(lifted[side], a[1])
+                if max(a[1], b[1]) < .0045:
+                    self.assertLess(abs(b[2] - a[2] + SHUFFLE_LENGTH / 120), .004, (side, k))  # where it is, in the snow
+                    stands[side] += 1
+        for side, _ in SIDES:
+            self.assertGreater(lifted[side], .08)
+            self.assertGreater(stands[side], 40)
+
+    def test_the_clips_held_by_phase_begin_and_end_in_their_neighbours(self):
+        queue, straight = pose("Queue", 0), pose("Straight", 0)
+        for phase in (0, 1):
+            self.assertLess(step(pose("AtEase", phase), queue), 1e-6)
+            self.assertLess(step(pose("GlideOut", phase), straight), 1e-6)
+        for k, ride in enumerate(LETS_GO):
+            self.assertLess(step(pose("GetOff", k / 4), pose(ride, 0)), 1e-6, ride)
+            self.assertLess(step(pose("GetOff", (k + .5) / 4), straight), 1e-6, ride)
+        for k, fall in enumerate(LIES):
+            for u in (0, .98):
+                self.assertLess(step(pose("Lie", (k + u) / 4), pose(fall, 1)), .01, (fall, u))
+            self.assertGreater(max(step(pose("Lie", (k + u / 20) / 4), pose(fall, 1)) for u in range(20)), .05, fall)
+        for fall, k in (("FallForward", 0), ("FallTumble", 1), ("FallSpin", 2)):  # LiesAs in GuestCrowd.cpp
+            self.assertLess(step(pose(fall, 1), pose(LIES[k], 1)), .01, fall)
+        # Stances, each clearly another one.
+        stances = [pose("AtEase", phase) for phase in (0, .20, .41, .62, .80)]
+        for i, one in enumerate(stances):
+            for other in stances[:i]:
+                self.assertGreater(step(one, other), .07)
 
     def test_carrier_contact_during_the_ride(self):
         self.assertGreater(carriers(7)["TBar"][0][1], carriers(4.5)["TBar"][0][1])
