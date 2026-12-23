@@ -595,10 +595,10 @@
   {
    "bufferView": 28,
    "componentType": 5126,
-   "count": 5173,
+   "count": 5191,
    "max": [
     4.980000019073486,
-    4.86802864074707,
+    4.87617826461792,
     3.9829001426696777
    ],
    "min": [
@@ -611,13 +611,13 @@
   {
    "bufferView": 29,
    "componentType": 5126,
-   "count": 5173,
+   "count": 5191,
    "type": "VEC3"
   },
   {
    "bufferView": 30,
    "componentType": 5126,
-   "count": 5173,
+   "count": 5191,
    "type": "VEC2"
   },
   {
@@ -866,80 +866,80 @@
   },
   {
    "buffer": 0,
-   "byteLength": 62076,
+   "byteLength": 62292,
    "byteOffset": 555716,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 62076,
-   "byteOffset": 617792,
+   "byteLength": 62292,
+   "byteOffset": 618008,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 41384,
-   "byteOffset": 679868,
+   "byteLength": 41528,
+   "byteOffset": 680300,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 44268,
-   "byteOffset": 721252,
+   "byteOffset": 721828,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 11040,
-   "byteOffset": 765520,
+   "byteOffset": 766096,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 11040,
-   "byteOffset": 776560,
+   "byteOffset": 777136,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 7360,
-   "byteOffset": 787600,
+   "byteOffset": 788176,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 2760,
-   "byteOffset": 794960,
+   "byteOffset": 795536,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 8016,
-   "byteOffset": 797720,
+   "byteOffset": 798296,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 8016,
-   "byteOffset": 805736,
+   "byteOffset": 806312,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 5344,
-   "byteOffset": 813752,
+   "byteOffset": 814328,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 6072,
-   "byteOffset": 819096,
+   "byteOffset": 819672,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 825168,
+   "byteLength": 825744,
    "uri": "PumpHouseSnow.bin"
   }
  ],

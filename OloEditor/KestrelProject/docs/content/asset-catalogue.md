@@ -75,7 +75,7 @@ and not by the slice.
 | Farmhouses (3) | the valley is inhabited, approved 2026-12-22 ([D-001](../VISION.md#d-001), [U-01](../experience/art-direction.md#u-01)) | 1950 | P1 | CP5 | 30–80 | slope | snow, lit | none | kit | 15,000 | M for three | **made**: log, rendered, with barn, each with snow |
 | Hay barns (2) | approved 2026-12-22; on every slope in the period photographs | 1950 | P1 | CP5 | 40–120 | station | snow | none | kit | 5,000 | S | **made**: log and boards, each with snow |
 | Village church | approved 2026-12-22 | 1950 | P2 | CP5 | 1–2 | slope | snow, lit | none | kit | 20,000 | M | **made**, with snow |
-| Gasthof (scenery only) | approved 2026-12-22; functional hotels are full-game ([C-07](../gameplay/construction.md#c-07)) | 1950 | P2 | CP5 | 2–5 | station | snow, lit | none | kit | 40,000 | M | **made**, with snow |
+| Gasthof (scenery only) | approved 2026-12-22; functional hotels are full-game ([C-05](../gameplay/construction.md#c-05)) | 1950 | P2 | CP5 | 2–5 | station | snow, lit | none | kit | 40,000 | M | **made**, with snow |
 
 ## Lifts and carriers
 
