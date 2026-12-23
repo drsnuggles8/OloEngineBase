@@ -1213,8 +1213,11 @@ terrain the map leaves bare. The nightly reported it as 169 wrong pixels against
 noise. The pictures from the run's `gpu_amd_golden_diffs` artifact showed that all 169 pixels lay on
 that line and that the strip itself matched. Look at the pictures before widening a limit.
 
-Pinned by `DecalReceiverFacing.EveryDecalShaderSamplesBeforeItsFirstDiscard`. The foliage, masked PBR, water and
-fluid shaders still sample after a `discard`; whether any of them shows it is open (#2198).
+Pinned by `DecalReceiverFacing.EveryDecalShaderSamplesBeforeItsFirstDiscard`. The foliage
+cutout is held to the same order by
+`FoliageDepthNormalPrepassShader.TheCutoutIsSampledBeforeTheFirstDiscard`. The leaf surface maps and
+the masked PBR, water and fluid shaders still sample after a `discard`; whether any of them shows it
+is open (#2198).
 
 ### Per-stage SPIR-V optimization opt-out
 

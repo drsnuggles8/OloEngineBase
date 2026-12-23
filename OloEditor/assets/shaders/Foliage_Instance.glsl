@@ -198,6 +198,10 @@ layout(binding = 12) uniform sampler2D u_BRDFLutMap;       // TEX_USER_2
 
 void main()
 {
+    // Sampled before the first discard: after it, texture()'s mip level is undefined
+    // where a lane of the quad has left (glsl-shaders.md rule 31).
+    vec4 texColor = texture(u_DiffuseTexture, v_TexCoord);
+
     // Mesh-to-card hand-over (issue #1233). The layer's authored-mesh draw and
     // its card draw run this with the same coverage and the same dither, so
     // between them they cover each pixel exactly once — no stretch where a pine
@@ -206,8 +210,6 @@ void main()
                         foliageStochasticCoverage(u_LodTransition0)))
         discard;
 
-    // Sample albedo
-    vec4 texColor = texture(u_DiffuseTexture, v_TexCoord);
     vec4 color = vec4(texColor.rgb * v_Color, texColor.a);
 
     // Alpha test

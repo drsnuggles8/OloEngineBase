@@ -95,6 +95,10 @@ layout(location = 5) out vec4 o_GBufferBakedGI;
 
 void main()
 {
+    // Sampled before the first discard: after it, texture()'s mip level is undefined
+    // where a lane of the quad has left (glsl-shaders.md rule 31).
+    vec4 texColor = texture(u_DiffuseTexture, v_TexCoord);
+
     // Mesh-to-card hand-over (issue #1233). STOCHASTIC on purpose: the G-Buffer
     // has no alpha to blend, so the two draws partition the pixels between them
     // instead of each fading — see FoliageInstanceGeometry.glsl.
@@ -102,7 +106,6 @@ void main()
                         foliageStochasticCoverage(u_LodTransition0)))
         discard;
 
-    vec4 texColor = texture(u_DiffuseTexture, v_TexCoord);
     vec3 albedo = texColor.rgb * v_Color;
 
     if (texColor.a < v_AlphaCutoff)

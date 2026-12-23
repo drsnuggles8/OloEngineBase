@@ -20,6 +20,10 @@ layout(binding = 0) uniform sampler2D u_DiffuseTexture;
 
 void main()
 {
+    // Sampled before the first discard: after it, texture()'s mip level is undefined
+    // where a lane of the quad has left (glsl-shaders.md rule 31).
+    float alpha = texture(u_DiffuseTexture, v_TexCoord).a;
+
     // The same partition rule, over the same per-instance coverage, so the
     // caster set tracks the drawn set as the hand-over crosses (issue #1233).
     // The dither is keyed on gl_FragCoord, which is the SHADOW MAP's here — so
@@ -39,7 +43,6 @@ void main()
         !foliageDensityKeep(v_LodSeedFade.y, gl_FragCoord.xy, v_LodSeedFade.x))
         discard;
 
-    float alpha = texture(u_DiffuseTexture, v_TexCoord).a;
     if (alpha < v_AlphaCutoff)
         discard;
 
