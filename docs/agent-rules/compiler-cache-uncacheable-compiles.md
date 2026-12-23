@@ -31,6 +31,17 @@ subset, not over the build.
 Fix: `CCACHE_SLOPPINESS` in both self-hosted setups, `-fpch-preprocess` for GCC in
 `olo_enable_pch`.
 
+**On a Clang CI runner, turn the PCH off instead: `-DOLO_ENABLE_PCH=OFF`** (#2213). The compile
+counts as cacheable then, and still hits on nothing. Clang stores each header's timestamp in the
+PCH, so ccache reuses a PCH only while every header in it keeps its timestamp, and every file that
+uses the PCH hashes its bytes. A CI run unpacks vcpkg's headers fresh, so each run makes a new PCH.
+Measured on a toy project with clang 19 and ccache 4.11.3, the box's version: headers rewritten
+with the same content, 0 of 5 hits with the PCH and 4 of 4 without. On the box, builds took 4-7
+minutes before #1314 turned the PCH on and 45-47 after, from 2026-09-18 to 2026-12-23. A cold build
+took the same time either way, and without the PCH the two runner slots share their objects.
+`setup-linux-build` passes the option to every self-hosted job that uses it. GCC keeps its PCH:
+the AMD nightly's producers run in ccache's dependency mode and its build hits as expected.
+
 ## 2. A per-commit macro on every translation unit
 
 `OLO_BUILD_GIT_HASH` and `OLO_BUILD_TIMESTAMP` were target-wide compile definitions on
@@ -59,6 +70,8 @@ shared directory.
   job's 31 minutes for a shader edit).
 - The cache is small relative to its limit after weeks of runs.
 - The hit rate is steady at a fraction that matches "everything without a PCH".
+- Hits per build stay at one small constant (60 of 2300 on the box, whatever the change was): those
+  are the files without a PCH.
 - A "cacheable calls" count that exceeds the build's compile count, or differs between two runs of the same build: the counters are being shared with another job.
 
 Related: [ci-cache-that-looks-alive.md](ci-cache-that-looks-alive.md) for the Actions

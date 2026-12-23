@@ -212,6 +212,47 @@ one evening, the store crossed the 25 GB cap, and GitHub evicted almost every ma
 LFS objects among them. Four jobs then pulled ~1 GB each from a 10 GiB monthly LFS quota. The
 full timeline is in [ci-lfs-bandwidth-details.md](ci-lfs-bandwidth-details.md#why-the-master-entry-disappeared).
 
+## 2026-12-23: what one week of measurements changed
+
+Measured for #2213; [ci-times-2213.md](../analysis/ci-times-2213.md) has the run times. The table
+in the next section is from September; this one replaces its totals.
+
+| Entry | 2026-12-23 | Expected after #2213 | Most it can be |
+|---|---:|---:|---:|
+| `vcpkg-Windows-x64-windows-static-md` | 4452 | 820 | 1640, two manifests |
+| `vcpkg-Linux-x64-linux` | 1678 | 330 | 660, two manifests |
+| `sccache-windows-2025-release` | 3431 | 3431 | 3712, its budget |
+| `sccache-asan-windows-2025` | 1497 | 1500 | 1900, its budget |
+| `sccache-{asan-lsan,ubsan,tsan}-linux` | 3876 | 4400 | 5540, three budgets of 2400 on disk at the 0.77 these entries compress to |
+| `kestrel-sccache-windows-2025-release` | none | 170 | 400, its budget |
+| `codeql-trap` | 1294, two of them | 650 | 1300 |
+| LFS, Vulkan SDKs, shader toolchain, FFmpeg, `cflite-vcpkg` | 1392 | 1392 | 1392 |
+| **sum, MiB** | **17620** | **12693** | **16544** |
+| a second Windows toolchain during an image roll | deleted | 3431 | 3712 |
+| **sum during a roll** | | **16124** | **20256** |
+
+The last figure is over the 20000 MiB ceiling, which is why `cache-prune.yml` keeps the second
+toolchain only when it fits and says so when it does not.
+
+**The vcpkg entries never forgot anything.** A manifest or image change restores the previous
+archives, builds the changed ports and saves all of it. One generation is ~720 MiB on Windows and
+327 on Linux; the entries held about six and five. The sweep could not see it, because each entry
+was the newest of its lineage. The trim deletes an archive only when the run installed the same
+package under another ABI hash, so a package only another job configures survives, and it deletes
+nothing when it cannot read the installed set. `scripts/vcpkg_archive_trim.py` is part of the
+cache key: an exact match is never saved again, so a change to the script would otherwise wait for
+the next manifest bump.
+
+**An image roll needs two Windows entries for a few days.** On 2026-12-16 the sweep deleted the
+older toolchain's snapshot two hours after its last read, GitHub kept handing out the older image
+until the evening, and two builds of 214 and 277 minutes ran from nothing. The room for the second
+entry comes from the vcpkg trim. No limit was raised.
+
+**The KESTREL objects are a separate small entry** because the main snapshot is saved before that
+configuration builds. Moving the one save behind both builds would have put it half an hour closer
+to the job limit on exactly the runs that are cold, and a run that never saves leaves the next one
+cold too.
+
 ## The arithmetic, so the next person does not have to re-derive it
 
 Re-measured 2026-09-13 (#1084), after #1170, #1205, #1207, #1208, #1209 and #1204.
