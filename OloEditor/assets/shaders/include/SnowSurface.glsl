@@ -193,7 +193,7 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
     float footing = 0.9 * swell + 0.9 * wide + 0.45 * (fine.z - 0.5);
     footing = 0.5 + footing / (1.0 + 2.0 * abs(footing)); // inside (0, 1)
     float holds = mix(u_SnowSurfaceShape.y, u_SnowSurfaceShape.x, footing);
-    float outline = 0.012 + 0.03 * smoothstep(0.3, 3.0, footprint);
+    float outline = min(0.012 + 0.03 * smoothstep(0.3, 3.0, footprint), 0.25 * (u_SnowSurfaceShape.x - u_SnowSurfaceShape.y) + 1e-4);
     float shed = smoothstep(holds - outline, holds + outline, geoN.y);
     result.Weight = oloSnowCoverage(ground.Depth, u_SnowSurfaceShape.z, roughGround) * shed * (1.0 - canopy);
     if (result.Weight <= 0.0)
@@ -214,10 +214,11 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
     float runKink = max(runDiagonal - abs(run.x), 0.0);
     float edge = min(run.y - abs(run.x), run.z + runKink * runKink / (2.0 * runDiagonal));
     float inRun = smoothstep(-0.4, 0.4, edge + 0.7 * swell);
-    // A cell is far wider than its run, and its neighbours are smoothed into it, so a fully
-    // groomed run reads as a third of that. The run map knows the place; the cell only has to
-    // say that the combed snow still lies open. A negative seed: no machine works here.
-    float groomed = run.w >= 0.0 ? smoothstep(0.06, 0.32, ground.Groomed) * inRun : 0.0;
+    // A cell is far wider than its run, and the spline smooths its neighbours into it, so a
+    // fully groomed run reads as a half. The run map knows the place; the cell only has to say
+    // that the combed snow still lies open. A cell the crew left out, between two it groomed,
+    // reads 2/9: none. A negative seed: no machine works here.
+    float groomed = run.w >= 0.0 ? smoothstep(0.23, 0.46, ground.Groomed) * inRun : 0.0;
     // For the same reason what was skied was mostly the run.
     float worn = ground.Worn * mix(0.3, 1.0, inRun);
     float powder = ground.Powder * (1.0 - groomed) * (1.0 - worn);
@@ -280,7 +281,7 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
 
         // Which way people ski here: along the run inside one, down the slope elsewhere.
         vec3 lateral = vec3(run.x, 0.0, 0.0);
-        bool combed = groomed > 0.02 && footprint < 1.5;
+        bool combed = groomed > 0.02 && footprint < 5.0;
         if (inRun > 0.01 && (combed || worn > 0.02))
             lateral = oloSnowRunLateral(uv);
         float lateralLength = length(lateral.yz);
@@ -329,12 +330,12 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
             float lane = lateral.x / u_SnowSurfaceShape.w + run.w;
             float toSeam = (fract(lane + 0.5) - 0.5) * u_SnowSurfaceShape.w;
             slope += across * (relief * clamp(0.55 + 2.2 * swell, 0.0, 1.0) * oloSnowRidgeSlope(toSeam, 0.024, 0.16) * (1.0 - smoothstep(0.08, 0.3, width)));
-            albedo *= 1.0 + 0.05 * relief * (mod(floor(lane + 0.5), 2.0) * 2.0 - 1.0) * (1.0 - smoothstep(1.2, 3.5, width));
+            albedo *= 1.0 + 0.05 * relief * (mod(floor(lane + 0.5), 2.0) * 2.0 - 1.0) * (1.0 - smoothstep(1.2, 3.5, footprint));
             // The bank the blade leaves along the edge.
             slope -= across * (sign(lateral.x) * relief * oloSnowRidgeSlope(edge + 0.2, 0.20, 0.55) * (1.0 - smoothstep(0.3, 1.2, width)));
             // Its shaded foot outlines the run from further off, where the slope no longer shows.
             float foot = (edge - 0.2) / (0.7 + 0.5 * width);
-            albedo *= 1.0 - 0.14 * relief * exp(-foot * foot);
+            albedo *= 1.0 - 0.14 * relief * exp(-foot * foot) * (1.0 - smoothstep(2.0, 5.0, footprint));
         }
     }
 
