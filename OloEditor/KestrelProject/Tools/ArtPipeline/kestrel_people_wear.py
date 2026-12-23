@@ -112,7 +112,7 @@ def jacket(model: Model, ease, sleeve, grow_body, grow_sleeve: float, under: lis
     arm = b.group(*ARMS)
     room = np.interp(y, *zip(*ease)) * (1 - arm) + np.interp(y, *zip(*sleeve)) * arm
     room = np.where(b.group("LeftHand", "RightHand") > 0.6, 0.002, room)
-    obj = shell(b, room, voxel=voxel, smooth=6)
+    obj = shell(b, room, voxel=voxel, smooth=6, above=1.02)
     cut(obj, (0, hem, 0), (0, -1, 0), lambda c: c[1] < hem + 0.2 and abs(c[0]) < 0.36 and c[1] > hem - 0.35)
     for side, s in (("Left", 1), ("Right", -1)):
         at = np.array(JOINTS[side + "Hand"][1]) + np.array([-s * 0.0023, 0.0205, 0]) * (cuff - 0.864) / 0.0205
@@ -287,7 +287,7 @@ def knit_cap(model: Model, seed: int = 1, pompom: float = 0.030, tall: float = 0
     return out
 
 
-def goggles(model: Model, bits, cells: dict, detail: int = 0, tilt: float = 13.0, height: float = 0.004, stand: float = 0.0155) -> None:
+def goggles(model: Model, bits, cells: dict, detail: int = 0, tilt: float = 13.0, height: float = 0.004, stand: float = 0.0180) -> None:
     """Round goggles of the period pushed up over the cap: glass in metal rims on a leather pad, an elastic band."""
     s = Skull(model, tilt=tilt)
     full = 72
@@ -470,7 +470,7 @@ def anorak_trimmings(bits, cells: dict, under: Garment, detail: int = 0, waist: 
     m = 8 if detail == 0 else 5
     v = 2 * math.pi * np.arange(m) / m
     for x, y in ((-0.085, 1.240), (0.085, 1.240), (0.0, 1.352), (0.0, 1.390), (0.0, 1.428)):  # horn buttons: flap and neck
-        q, d = on(x, y, 0.0006)
+        q, d = on(x, y, 0.0024)
         right = np.cross([0, 1.0, 0], d)
         right /= np.linalg.norm(right)
         up = np.cross(d, right)
@@ -629,7 +629,7 @@ def mitten(model: Model, cuff: float = 0.916) -> Garment:
     m = obj.modifiers.new("even", "REMESH")
     m.mode, m.voxel_size = "VOXEL", 0.0040
     s = obj.modifiers.new("relax", "SMOOTH")
-    s.factor, s.iterations = 0.5, 7
+    s.factor, s.iterations = 0.5, 12
     apply(obj)
     cut(obj, (0.2505, cuff, 0), (0.108, 0.994, 0))
     largest_piece(obj)
@@ -666,7 +666,7 @@ def wrist_cuff(model: Model, low: float = 0.868, high: float = 0.935, wide: floa
     g = np.cross(up, e)
     v = 2 * math.pi * np.arange(28) / 28
     rows = []
-    for k, r in ((0.0, 0.92), (0.03, 1.0), (0.35, 1.02), (0.62, 0.97), (1.0, 0.90)):
+    for k, r in ((0.05, 0.70), (0.0, 0.90), (0.03, 1.0), (0.35, 1.02), (1.0, 0.90)):
         c = wrist + up * (low + (high - low) * k - wrist[1])
         rows.append(c + (e * np.cos(v)[:, None] + g * np.sin(v)[:, None] * 0.96) * wide * r)
     p, f = rings(np.array(rows))
@@ -703,6 +703,46 @@ def mirrored(g: Garment) -> Garment:
 
 
 # --- the head -----------------------------------------------------------------------------------------------------
+def closed_lips(bind: np.ndarray, faces: np.ndarray, mesh) -> tuple[np.ndarray, np.ndarray]:
+    """Sews the open edges of both lips together: a light mesh cannot keep them shut, and one sees through the head."""
+    import kestrel_people_bake as bake
+
+    teeth = [mesh.points[np.unique(mesh.quads[mesh.parts[part]])].mean(0) for part in ("upper-teeth", "lower-teeth")]
+    mouth = (teeth[0] + teeth[1]) / 2
+    tris = np.concatenate([faces[:, [0, 1, 2]], faces[:, [0, 2, 3]]])
+    tris = tris[(tris[:, 0] != tris[:, 1]) & (tris[:, 1] != tris[:, 2]) & (tris[:, 2] != tris[:, 0])]
+    rims = [q for q in bake.loops(tris) if len(q) > 11 and np.linalg.norm((bind[q].mean(0) - mouth)[:2]) < 0.015 and bind[q][:, 2].mean() > 0.05]
+    if len(rims) != 1:
+        raise RuntimeError(f"expected one open edge at the mouth, found {len(rims)}")
+    rim = rims[0]
+    first, last = int(np.argmin(bind[rim][:, 0])), int(np.argmax(bind[rim][:, 0]))
+    rim = rim[first:] + rim[:first]
+    last = (last - first) % len(rim)
+    one, two = rim[1:last], rim[last + 1 :][::-1]
+    if len(one) > len(two):
+        one, two = two, one
+    old = bind[rim].copy()
+    out, into = bind.copy(), np.arange(len(bind))
+    middle = {i: [bind[i]] for i in one}
+    for j in two:
+        i = one[int(np.argmin(np.abs(bind[one][:, 0] - bind[j][0])))]
+        into[j] = i
+        middle[i].append(bind[j])
+    for i, q in middle.items():
+        out[i] = np.mean(q, 0)
+    for j in two:
+        out[j] = out[into[j]]
+    move = out[rim] - old
+    near = np.nonzero(np.linalg.norm(bind - mouth, axis=1) < 0.06)[0]
+    fixed = set(rim)
+    for v in near.tolist():  # the lips follow their edges
+        if v not in fixed:
+            d = np.linalg.norm(old - bind[v], axis=1)
+            k = int(np.argmin(d))
+            out[v] = bind[v] + move[k] * math.exp(-((d[k] / 0.0045) ** 2))
+    return out, into[faces]
+
+
 def head(model: Model, hair: float = 0.006, low: float = 1.452) -> dict[str, Garment]:
     """Face, scalp and neck down to the collar, and the two eyes. `hair` is how far cropped hair stands off the scalp."""
     r = model.rest
@@ -732,11 +772,12 @@ def head(model: Model, hair: float = 0.006, low: float = 1.452) -> dict[str, Gar
     rim[faces[seen]] = True
     seen |= rim[faces].any(1)
     faces = faces[seen]
+    bind, faces = closed_lips(r.bind, faces, model.rest.mesh)
     used = np.unique(faces)
     remap = -np.ones(len(y), int)
     remap[used] = np.arange(len(used))
-    k = scalp(r.bind[used], model.person.head_scale)
-    p = r.bind[used] + r.normal[used] * (hair * k)[:, None]
+    k = scalp(bind[used], model.person.head_scale)
+    p = bind[used] + r.normal[used] * (hair * k)[:, None]
     w = r.weights[used]
     face = Garment(skin(p, w, FIT), [list(dict.fromkeys(q)) for q in remap[faces].tolist()], w, p, {"hair": k})
     mesh = model.rest.mesh
@@ -967,7 +1008,7 @@ class Bits:
     def __init__(self):
         self.points, self.tris, self.uv, self.joints, self.count = [], [], [], [], 0
 
-    def grid(self, grid: np.ndarray, cell, joint: str, around: bool = True, ends: bool = False, centre=None, turn: bool = False, slide=(0.0, 1.0)):
+    def grid(self, grid: np.ndarray, cell, joint: str | dict, around: bool = True, ends: bool = False, centre=None, turn: bool = False, slide=(0.0, 1.0)):
         """A skin over rings of points; the cell's height runs along the rows, its width round the columns."""
         n, m, _ = grid.shape
         p, f = rings(grid, around, ends)
@@ -1035,6 +1076,8 @@ class Bits:
         x0, y0, x1, y1 = cell
         for axis in range(3):
             for sign in (-1, 1):
+                if axis == 1 and sign < 0:
+                    continue  # it stands on something
                 u, v = np.eye(3)[(axis + 1) % 3], np.eye(3)[(axis + 2) % 3]
                 q = [np.eye(3)[axis] * sign * s[axis] + (u * i + v * j) * s for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
                 q = q if sign > 0 else q[::-1]
@@ -1050,7 +1093,9 @@ class Bits:
     def light(self, size: int) -> dict:
         p, t = np.concatenate(self.points), np.array(self.tris)
         w = np.zeros((len(p), len(JOINT_NAMES)))
-        w[np.arange(len(p)), [INDEX[j] for j in self.joints]] = 1
+        for i, joint in enumerate(self.joints):
+            for name, share in ({joint: 1.0} if isinstance(joint, str) else joint).items():
+                w[i, INDEX[name]] = share
         uv = np.array(self.uv, float) / size
         uv[..., 1] = 1 - uv[..., 1]
         q = skin(p, w, FIT)
@@ -1080,7 +1125,7 @@ def skis(bits: Bits, cells: dict, lacquer: str, detail: int = 0) -> None:
     from skier_motion import SKI_PROFILE  # the clips keep this outline on the snow
 
     zs, half, mid = (np.array(c) for c in zip(*SKI_PROFILE))
-    stations = [np.array([-0.91, -0.88, -0.55, -0.18, 0.18, 0.50, 0.77, 0.86, 0.92, 0.965, 1.01]),
+    stations = [np.array([-0.91, -0.86, -0.51, 0.0, 0.48, 0.77, 0.86, 0.92, 0.965, 1.01]),
                 np.array([-0.91, -0.86, -0.51, 0.0, 0.48, 0.77, 0.88, 0.95, 1.01]), np.array([-0.91, -0.51, 0.48, 0.88, 1.01])][detail]
     for side, s in (("Left", 1), ("Right", -1)):
         x = JOINTS[side + "Ski"][1][0]
@@ -1122,7 +1167,7 @@ def poles(bits: Bits, cells: dict, detail: int = 0) -> None:
         joint = side + "Pole"
         at = lambda k: o + d * k  # noqa: B023,E731
         bits.rod([at(-1.010), at(-0.955), at(-0.950)], (0.0012, 0.0055, 0.0070), cells["steel"], joint, sides=5 if detail == 0 else 3)
-        bits.rod([at(-0.955), at(-0.62), at(-0.30), at(-0.055)] if detail == 0 else [at(-0.955), at(-0.055)], (0.0075, 0.0082, 0.0090, 0.0100) if detail == 0 else (0.0075, 0.0100), cells["bamboo"], joint, sides=sides)
+        bits.rod([at(-0.955), at(-0.055)], (0.0070, 0.0092), cells["bamboo"], joint, sides=sides)
         grip = [(-0.070, 0.0140), (-0.020, 0.0145), (0.040, 0.0150), (0.058, 0.0180), (0.068, 0.0120)]
         grip = grip if detail == 0 else grip[::2]
         bits.rod([at(k) for k, _ in grip], [r for _, r in grip], cells["grip"], joint, sides=sides)
@@ -1134,7 +1179,7 @@ def poles(bits: Bits, cells: dict, detail: int = 0) -> None:
         m = (12, 8, 5)[detail]
         a = 2 * math.pi * np.arange(m) / m
         ring = c + 0.066 * (np.cos(a)[:, None] * x + np.sin(a)[:, None] * z)
-        bits.rod(ring, 0.0048 if detail < 2 else 0.006, cells["cane"], joint, sides=4 if detail == 0 else 3, closed=True)
+        bits.rod(ring, 0.0048 if detail < 2 else 0.006, cells["cane"], joint, sides=3, closed=True)
         if detail < 2:
             for k in range(2):
                 e = math.cos(k * math.pi / 2 + 0.4) * x + math.sin(k * math.pi / 2 + 0.4) * z
@@ -1152,8 +1197,8 @@ def poles(bits: Bits, cells: dict, detail: int = 0) -> None:
             g = np.cross(up, e)
             n = 12 if detail == 0 else 8
             v = 2 * math.pi * np.arange(n) / n
-            sag = up * (0.010 * np.cos(v - 0.6))[:, None]
-            ring = q + e * (np.cos(v) * 0.0400)[:, None] + g * (np.sin(v) * 0.0385)[:, None] + sag
-            bits.grid(np.array([ring - up * 0.0065, ring + (ring - q) * 0.05, ring + up * 0.0065]), cells["strap"], side + "Hand", centre=q)
+            sag = up * (0.006 * np.cos(v - 0.6))[:, None]
+            ring = q + e * (np.cos(v) * 0.0392)[:, None] + g * (np.sin(v) * 0.0377)[:, None] + sag
+            bits.grid(np.array([ring - up * 0.0065, ring + (ring - q) * 0.03, ring + up * 0.0065]), cells["strap"], {side + "Hand": 0.35, side + "ForeArm": 0.65}, centre=q)
             nearest = ring[np.argmin(np.linalg.norm(ring - at(0.060), axis=1))]
             bits.rod([at(0.058), (at(0.058) + nearest) / 2 + d * 0.008, nearest], 0.0048, cells["strap"], joint, sides=3, flat=0.45)

@@ -11,6 +11,7 @@ import numpy as np
 
 import kestrel_people_bake as bake
 import kestrel_people_body as people
+import kestrel_people_cloth as cloth
 import kestrel_people_paint as paint
 import kestrel_people_wear as wear
 from kestrel_people import CELLS, FINE, SIZE, Figurine, Part, front_back, head_panels, jacket_panels, legs, quarters, sides
@@ -21,12 +22,16 @@ DRAPED = people.CACHE / "draped"
 
 
 def draped(make, model, *args, **kw) -> wear.Garment:
-    """A garment from the cloth solver, kept on disk: the same cut on the same body is only draped once."""
+    """A garment from the cloth solver, kept on disk: the same cut on the same body is only draped once.
+
+    The key covers everything the result depends on: the cut, the solver's module, the body and the clothes below."""
     code = Path(wear.__file__).read_text(encoding="utf-8")
-    cut = code[code.index("def " + make.__name__) :].split("\n\n\ndef ")[0]
+    cut = "".join(code[code.index("def " + name) :].split("\n\n\ndef ")[0] for name in (make.__name__, "push_out", "_finish"))
+    cut += Path(cloth.__file__).read_text(encoding="utf-8")
     plain = [a for a in args]
     text = repr((make.__name__, cut, model.person, plain, sorted((k, v) for k, v in kw.items() if k != "under")))
-    key = hashlib.sha256(text.encode() + np.round(model.rest.bind, 4).tobytes()).hexdigest()[:20]
+    below = b"".join(np.round(p, 4).tobytes() for p, _ in kw.get("under", []))
+    key = hashlib.sha256(text.encode() + np.round(model.rest.bind, 4).tobytes() + below).hexdigest()[:20]
     file = DRAPED / f"{make.__name__}-{key}.npz"
     if file.is_file():
         d = np.load(file)
@@ -37,6 +42,16 @@ def draped(make, model, *args, **kw) -> wear.Garment:
     file.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(file, points=g.points, faces=np.array([f + [-1] * (wide - len(f)) for f in g.faces]), weights=g.weights, bind=g.bind)
     return g
+
+
+def crotch(b):
+    """Fine triangles where the legs part."""
+    return 0.80 * np.exp(-((np.hypot(b[:, 0], np.minimum(b[:, 1] - 0.76, 0) * 0.6) / 0.045) ** 2)) * (b[:, 1] < 0.90)
+
+
+def armpits(b):
+    """Fine triangles under the arms, where cloth gathers."""
+    return 0.70 * np.exp(-((np.linalg.norm((np.abs(b[:, [0]]) - 0.155, b[:, [1]] - 1.30, b[:, [2]] * 0.6), axis=0)[:, 0] / 0.070) ** 2))
 
 
 # --- what painters need to know about round things ---------------------------------------------------------------------
@@ -172,7 +187,7 @@ def dress_head(f: Figurine, hair: float = 0.006, counts=(1760, 740, 350)) -> Non
     keep = np.maximum(keep, 0.9 * np.exp(-(np.hypot(b[:, 0] * 0.6, b[:, 1] - marks["mouth"]) / 0.017) ** 4) * (b[:, 2] > 0.07))
     keep = np.maximum(keep, 0.45 * (np.abs(b[:, 0]) < 0.075) * (b[:, 2] > 0.05))
     ear = (np.abs(b[:, 0]) > 0.070) & (np.abs(b[:, 1] - marks["eye"] + 0.004) < 0.042) & (b[:, 2] < 0.035) & (b[:, 2] > -0.045)
-    keep = np.maximum(keep, 0.75 * ear)
+    keep = np.maximum(keep, 0.95 * ear)
     part = Part("face", "Head", face, counts, head_panels, paint.skin_and_hair, share={0: 1.0, 1: 0.42, 2: 0.42}, keep=keep * 0.85, fields=face_fields, reach=0.012)
     part.hair = hair
     f.add(part)
@@ -189,12 +204,12 @@ def gear_set() -> Figurine:
         f = Figurine("Gear", people.Person("Gear", 1.0, muscle=0.55), {})
         boot = wear.boot(f.model)
         bottom = lambda c, n, p: np.where(n[:, 1] < -0.6, 0, np.where(n[:, 1] > 0.75, 1, 2 + (c[:, 0] < 0.105)))  # noqa: E731
-        f.add(Part("boot", "Gear", boot["upper"], (196, 110, 60), sides, paint.boot_upper, mirror=True, reach=0.012, subdivide=0))
+        f.add(Part("boot", "Gear", boot["upper"], (196, 104, 56), sides, paint.boot_upper, mirror=True, reach=0.012, subdivide=0))
         f.add(Part("sole", "Gear", boot["sole"], (92, 48, 28), bottom, paint.boot_sole, mirror=True, share={0: 0.35, 1: 0.25}, reach=0.006, subdivide=0))
         f.add(Part("sock", "Gear", boot["sock"], (72, 36, 20), front_back, paint.sock, mirror=True, reach=0.012, fields=around(0.102, -0.012, 0.052), subdivide=0))
-        f.add(Part("strap", "Gear", wear.boot_strap(f.model, boot["upper"]), (84, 36, 16), sides, paint.ankle_strap, mirror=True, reach=0.008, subdivide=0))
+        f.add(Part("strap", "Gear", wear.boot_strap(f.model, boot["upper"]), (64, 32, 14), sides, paint.ankle_strap, mirror=True, reach=0.008, subdivide=0))
         f.add(Part("cuff", "Gear", wear.wrist_cuff(f.model), (56, 30, 16), front_back, paint.hand_cuff, mirror=True, reach=0.006, subdivide=0))
-        f.add(Part("glove", "Gear", wear.mitten(f.model), (260, 120, 60), hand_sides(f.model), paint.leather_glove, mirror=True, reach=0.010, fields=crest))
+        f.add(Part("glove", "Gear", wear.mitten(f.model), (350, 130, 60), hand_sides(f.model), paint.leather_glove, mirror=True, reach=0.010, fields=crest))
         f.lay("Gear")
         _GEAR.append(f)
     return _GEAR[0]
@@ -377,7 +392,7 @@ SMILE = (("expression/units/caucasian/mouth-corner-puller", 0.14), ("expression/
 
 LODEN = {
     # name: jacket, cap, band, pompom, trousers
-    "": ("#566040", "#8c2b26", "#d9cfb8", "#d9cfb8", "#252a35"),
+    "": ("#4d563b", "#8c2b26", "#d9cfb8", "#d9cfb8", "#252a35"),
     "Rust": ("#94492a", "#d8cdb4", "#2c3c55", "#2c3c55", "#33291f"),
     "Sand": ("#b09a70", "#2f4a39", "#cfc3a6", "#2f4a39", "#23262d"),
     "Gentian": ("#2d4c7c", "#c59a3c", "#e0d6bf", "#c59a3c", "#3f4145"),
@@ -390,7 +405,7 @@ def loden() -> Figurine:
     """A man in a roomy gabardine anorak over a roll-neck, wool cap and goggles."""
     man = people.Person("Loden", 1.0, muscle=0.55, weight=0.5, face=(("head/head-rectangular", 0.35), ("chin/chin-width-incr", 0.35), ("nose/nose-scale-depth-incr", 0.15), ("cheek/l-cheek-bones-incr", 0.4), ("cheek/r-cheek-bones-incr", 0.4), *SMILE),
                         skin="young_caucasian_male/young_lightskinned_male_diffuse.png", brow="eyebrow001", eye="blue")
-    base = dict(eyes=srgb("#4f6675"), hair=srgb("#3b2a1c"), stubble=0.30, skin_tint=np.array([0.90, 0.76, 0.64]), sweater=srgb("#d9cfb8"))
+    base = dict(eyes=srgb("#4f6675"), hair=srgb("#3b2a1c"), stubble=0.32, skin_tint=np.array([0.78, 0.62, 0.50]), brow_lift=-0.0034, brow_arch=0.0026, brow_width=0.0056, sweater=srgb("#d9cfb8"))
     looks = {}
     for name, (coat, cap, band, pom, legs_) in LODEN.items():
         looks[name] = {**base, "jacket": srgb(coat), "cap": srgb(cap), "band": srgb(band), "pompom": srgb(pom), "trousers": srgb(legs_)}
@@ -402,19 +417,19 @@ def loden() -> Figurine:
     ja = draped(wear.jacket, m, [(0.84, 0.040), (0.95, 0.036), (1.02, 0.026), (1.055, 0.016), (1.09, 0.030), (1.18, 0.040), (1.32, 0.036), (1.42, 0.020), (1.48, 0.012)], [(0.87, 0.007), (0.90, 0.009), (0.93, 0.020), (1.12, 0.030), (1.35, 0.030), (1.42, 0.022)],
                 [(0.86, 0.10), (1.0, 0.09), (1.08, 0.17), (1.2, 0.15), (1.4, 0.07)], 0.21, bend=0.45, under=[(tr.points, tr.tris)])
     f.say("jacket draped")
-    cloth = dict(bend=1.45, fold=0.20)
-    f.add(Part("jacket", "Outfit", ja, (1640, 780, 390), jacket_panels, paint.anorak, cut_side={2: (-1, -0.35, -0.1)}, fields=wrist, both_sides=(2,), reach=0.045, **cloth))
-    f.add(Part("hood", "Outfit", wear.hood_down(m, ja), (320, 116, 44), lambda c, n, p: (n[:, 1] < -0.15).astype(int), paint.anorak_hood, share={1: 0.5}, **cloth))
-    f.add(Part("neckband", "Outfit", wear.neck_band(m, ja), (120, 56, 24), front_back, paint.anorak_hood, share={"all": 0.8}))
+    folds = dict(bend=1.45, fold=0.20)
+    f.add(Part("jacket", "Outfit", ja, (1580, 780, 390), jacket_panels, paint.anorak, cut_side={2: (-1, -0.35, -0.1)}, fields=wrist, both_sides=(2,), reach=0.045, keep=armpits, **folds))
+    f.add(Part("hood", "Outfit", wear.hood_down(m, ja), (290, 116, 44), lambda c, n, p: (n[:, 1] < -0.15).astype(int), paint.anorak_hood, share={1: 0.5}, **folds))
+    f.add(Part("neckband", "Outfit", wear.neck_band(m, ja), (96, 48, 24), front_back, paint.anorak_hood, share={"all": 0.8}))
     for k in range(3):
         wear.anorak_trimmings(f.bits[k], CELLS, ja, k)
     cap = wear.knit_cap(m, low=-0.034, cuff=0.056, tall=0.012)
     s = wear.Skull(m, tilt=13)
-    f.add(Part("crown", "Outfit", cap["crown"], (440, 130, 48), quarters(s.centre, s.up), paint.knit_crown, fields=around_head()))
+    f.add(Part("crown", "Outfit", cap["crown"], (480, 130, 48), quarters(s.centre, s.up), paint.knit_crown, fields=around_head()))
     f.add(Part("band", "Outfit", cap["band"], (240, 80, 34), quarters(s.centre, s.up), paint.knit_band, fields=around_head()))
-    f.add(Part("pompom", "Outfit", cap["pompom"], (190, 56, 18), lambda c, n, p: (n @ s.up < 0).astype(int), paint.pompom, share={0: 1.5, 1: 1.0}))
-    f.add(Part("collar", "Outfit", wear.roll_neck(m), (128, 60, 32), front_back, paint.roll_collar, fields=neck_axis))
-    f.add(Part("trousers", "Outfit", wear.trimmed(tr, lambda c: c[:, 1] < 0.900, lambda p: 0.024 * step(0.830, 0.872, p[:, 1])), (800, 420, 220), legs, paint.ski_trousers, both_sides=(0, 1), **cloth))
+    f.add(Part("pompom", "Outfit", cap["pompom"], (150, 56, 18), lambda c, n, p: (n @ s.up < 0).astype(int), paint.pompom, share={0: 1.5, 1: 1.0}))
+    f.add(Part("collar", "Outfit", wear.roll_neck(m), (112, 56, 30), front_back, paint.roll_collar, fields=neck_axis))
+    f.add(Part("trousers", "Outfit", wear.trimmed(tr, lambda c: c[:, 1] < 0.900, lambda p: 0.024 * step(0.830, 0.872, p[:, 1])), (680, 400, 210), legs, paint.ski_trousers, both_sides=(0, 1), keep=crotch, **folds))
     dress_head(f)
     gear(f, "hickory")
     return f
@@ -453,15 +468,15 @@ def garnet() -> Figurine:
     ja = draped(wear.jacket, m, [(0.88, 0.026), (0.95, 0.026), (1.02, 0.017), (1.055, 0.010), (1.09, 0.016), (1.18, 0.022), (1.32, 0.022), (1.42, 0.016), (1.48, 0.012)], [(0.87, 0.008), (0.90, 0.010), (0.93, 0.017), (1.12, 0.022), (1.35, 0.022), (1.42, 0.018)],
                 [(0.90, 0.05), (1.0, 0.05), (1.08, 0.10), (1.2, 0.07), (1.4, 0.04)], 0.13, hem=0.90, bend=1.6, under=[(tr.points, tr.tris)])
     f.say("jacket draped")
-    cloth = dict(bend=1.30, fold=0.18)
-    f.add(Part("jacket", "Outfit", ja, (1500, 760, 380), jacket_panels, paint.wool_jacket, cut_side={2: (-1, -0.35, -0.1)}, both_sides=(2,), reach=0.045, **cloth))
+    folds = dict(bend=1.30, fold=0.18)
+    f.add(Part("jacket", "Outfit", ja, (1500, 760, 380), jacket_panels, paint.wool_jacket, cut_side={2: (-1, -0.35, -0.1)}, both_sides=(2,), reach=0.045, keep=armpits, **folds))
     col = wear.fold_collar(m, ja)
     f.add(Part("collar", "Outfit", col, (230, 100, 44), lambda c, n, p: np.where(n[:, 1] + 0.5 * (n[:, 0] * np.sign(c[:, 0]) - n[:, 2] * np.sign(c[:, 2] - 0.01)) * 0 > 0.05, 0, 1), paint.wool_collar, share={0: 1.0, 1: 0.6}, reach=0.012))
     waist = wear.belt(m, ja)
     f.add(Part("belt", "Outfit", waist["belt"], (150, 70, 36), front_back, paint.wool_collar, share={"all": 0.8}, reach=0.010))
     f.add(Part("buckle", "Outfit", waist["buckle"], (40, 20, 12), lambda c, n, p: np.zeros(len(c), int), paint.brass, share={"all": 1.2}, reach=0.006, subdivide=0))
     f.add(Part("roll", "Outfit", wear.roll_neck(m, high=1.522), (128, 60, 32), front_back, paint.roll_collar, fields=neck_axis))
-    f.add(Part("trousers", "Outfit", wear.trimmed(tr, lambda c: c[:, 1] < 0.945, lambda p: 0.020 * step(0.875, 0.915, p[:, 1])), (780, 410, 220), legs, paint.ski_trousers, both_sides=(0, 1), **cloth))
+    f.add(Part("trousers", "Outfit", wear.trimmed(tr, lambda c: c[:, 1] < 0.945, lambda p: 0.020 * step(0.875, 0.915, p[:, 1])), (780, 410, 220), legs, paint.ski_trousers, both_sides=(0, 1), keep=crotch, **folds))
     hair = wear.hairdo(m, length=0.45, volume=0.020)
     band = wear.head_band(m, hair)
     f.add(Part("hairband", "Outfit", band, (190, 80, 36), quarters((0, 1.66, 0), (0, 0.94, -0.34)), paint.headband, fields=around_head(20.0)))

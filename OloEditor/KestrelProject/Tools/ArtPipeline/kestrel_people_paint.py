@@ -500,7 +500,7 @@ def sock(tx, look):
 def leather_glove(tx, look):
     b, f = tx.bind, tx.fields
     h, tone, rough = leather(b, 47, 0.0038)
-    color = np.tile(srgb("#6e4526"), (len(b), 1))
+    color = np.tile(srgb("#4e3320"), (len(b), 1))
     sh, st = np.zeros(len(b)), np.ones(len(b))
     fold = creases(b, 0.016, 61)
     h, tone = h + 0.0010 * fold, tone * (1 + 0.16 * (fold - 0.35))
@@ -598,13 +598,13 @@ def skin_and_hair(tx, look):
     rough = rough * (1 - k) + 0.46 * k
     # Brows: short hairs that rise from the nose and lie down towards the temple.
     s = (side - 0.0135) / 0.034
-    arch = m["eye"] + 0.0128 + look.get("brow_lift", 0.0) + 0.0050 * np.sin(np.clip(s * 1.25, 0, 1.25) * 2.0) - 0.0050 * np.clip(s - 0.55, 0, 1) ** 2 * 4
+    arch = m["eye"] + 0.0128 + look.get("brow_lift", 0.0) + look.get("brow_arch", 0.0050) * np.sin(np.clip(s * 1.25, 0, 1.25) * 2.0) - 0.0050 * np.clip(s - 0.55, 0, 1) ** 2 * 4
     thick = look.get("brow_width", 0.0046) * np.interp(s, [-0.05, 0.12, 0.55, 0.85, 1.05], [0.55, 1.0, 0.85, 0.45, 0.10])
-    inside = step(1.0, 0.45, np.abs(y - arch) / np.maximum(thick, 1e-4)) * step(-0.07, 0.03, s) * step(1.08, 0.95, s) * ahead
+    inside = step(1.15, 0.15, np.abs(y - arch) / np.maximum(thick, 1e-4)) * step(-0.12, 0.16, s) * step(1.10, 0.80, s) * ahead
     lean = np.interp(s, [0, 0.35, 1], [1.2, 0.45, 0.12])
     hairs = noise(np.stack([(side - lean * (y - arch)) * 1.0, (y - arch) * 0.16 + side * 0.05], 1), 0.00090, 31)
     ragged = inside + 0.55 * noise(b, 0.0024, 32) * inside * (1 - inside) * 4
-    brow = np.clip(ragged * (1.30 + 0.24 * hairs), 0, 1) * look.get("brow", 0.92)
+    brow = np.clip(ragged * (1.15 + 0.42 * hairs), 0, 1) * look.get("brow", 0.92)
     color = color * (1 - brow)[:, None] + look["hair"] * (0.48 * brow)[:, None]
     height += 0.00045 * brow * (0.5 + hairs)
     rough = rough * (1 - brow) + 0.6 * brow

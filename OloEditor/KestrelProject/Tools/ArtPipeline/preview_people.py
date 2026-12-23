@@ -1,8 +1,8 @@
-"""Pictures of KESTREL's people in Blender, on the processor only: any body in any clip (#1748).
+"""Pictures of KESTREL's people in Blender: any body in any clip (#1748).
 
     blender -b --factory-startup --offline-mode -t 4 --python preview_people.py -- job.json
 
-job: {"out": folder, "samples": 32, "res": [960, 540], "threads": 4, "sun": [elevation, azimuth],
+job: {"out": folder, "samples": 32, "res": [960, 540], "threads": 4, "gpu": false, "sun": [elevation, azimuth],
       "hdri": a photographed sky (file), "hdri_yaw": degrees, "sunlight": 0 with a sky that has its own sun, "exposure": 0,
       "tracks": [[x, z, yaw], ...] ski tracks ending under a skier,
       "people": [{"file": gltf, "clip": "Queue", "time": 0.2, "at": [x, y, z], "yaw": degrees,
@@ -190,6 +190,13 @@ camera.data.sensor_fit, camera.data.clip_start = "VERTICAL", 0.02
 scene.render.engine = "CYCLES"
 c = scene.cycles
 c.device, c.samples, c.use_denoising, c.max_bounces, c.use_adaptive_sampling = "CPU", job.get("samples", 32), True, 4, True
+if job.get("gpu"):  # claim the card first (docs/process/task-loop.md, 2c)
+    settings = bpy.context.preferences.addons["cycles"].preferences
+    settings.compute_device_type = "OPTIX"
+    settings.get_devices()
+    for device in settings.devices:
+        device.use = device.type == "OPTIX"
+    c.device = "GPU"
 scene.render.threads_mode, scene.render.threads = "FIXED", job.get("threads", 4)
 scene.render.use_persistent_data = True
 scene.render.resolution_x, scene.render.resolution_y = job.get("res", (960, 540))

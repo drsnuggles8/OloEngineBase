@@ -226,8 +226,31 @@ def normals_to_bind(normal: np.ndarray, weights: np.ndarray, pose: np.ndarray = 
 
 
 # --- shells --------------------------------------------------------------------------------------------------------
-def shell(figure: Figure, ease: np.ndarray, voxel: float = 0.011, smooth: int = 4):
-    """The body swollen by `ease` metres at each point, as one even mesh (quads) without folds or overlaps."""
+def _between(figure: Figure, ease: np.ndarray, gap: float) -> np.ndarray:
+    """Less room where the body faces itself, between the legs and under the arms, so that `gap` metres stay open.
+
+    Without it both sides melt into one mesh and the cloth hangs like a web between them when they part."""
+    tree = BVHTree.FromPolygons(figure.points.tolist(), figure.tris.tolist())
+    most = np.full(len(ease), 1.0)
+    for i in np.nonzero(ease > 0.002)[0]:
+        n = figure.normal[i]
+        away = tree.ray_cast((figure.points[i] + n * 0.002).tolist(), n.tolist(), 2 * float(ease[i]) + gap)[3]
+        if away is not None:
+            most[i] = max((away - gap) / 2, 0.001)
+    e = edges_of(figure.tris)
+    for _ in range(3):  # and a gentle way back to the full room
+        near = most.copy()
+        np.minimum.at(near, e[:, 0], most[e[:, 1]] + 0.004)
+        np.minimum.at(near, e[:, 1], most[e[:, 0]] + 0.004)
+        most = near
+    return np.minimum(ease, most)
+
+
+def shell(figure: Figure, ease: np.ndarray, voxel: float = 0.011, smooth: int = 4, above: float = 0.0):
+    """The body swollen by `ease` metres at each point, as one even mesh (quads) without folds or overlaps.
+
+    Limbs stay apart from the height `above` (bind pose) up; below it a skirt may close over both legs."""
+    ease = np.where(figure.bind[:, 1] > above, _between(figure, ease, 1.7 * voxel), ease)
     points = figure.points + smooth_field(figure.normal * ease[:, None], edges_of(figure.tris), 6)
     obj = make("shell", points, figure.quads)
     m = obj.modifiers.new("even", "REMESH")

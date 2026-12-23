@@ -50,7 +50,7 @@ class Part:
     paint: object
     cut_side: dict = field(default_factory=dict)  # panel -> direction its tube is cut along
     share: dict = field(default_factory=dict)  # panel -> density against the sheet's
-    keep: np.ndarray | None = None  # per garment point, 0..1
+    keep: object = None  # 0..1 for each garment point, or a function of the bind positions
     mirror: bool = False
     along: object = None  # function(bind points) -> height that V follows
     subdivide: int = 1
@@ -213,14 +213,16 @@ class Figurine:
         g = part.garment
         t = g.tris
         own = None
+        keep = part.keep(g.bind) if callable(part.keep) else part.keep
         if part.both_sides is not None:
             p, tris = left_half(g)
-            p, tris = bake.decimate(p, tris, part.counts[0] // 2)
+            near = None if keep is None else bake.carry(p, g.points, t, keep[:, None])[0][0][:, 0]
+            p, tris = bake.decimate(p, tris, part.counts[0] // 2, near)
             p, tris = bake.compact(p, tris)
             p, tris = doubled(p, tris, g.points[np.unique(bake.boundary(t))])
             own = np.arange(len(tris)) < len(tris) // 2
         else:
-            p, tris = bake.decimate(g.points, t, part.counts[0], part.keep)
+            p, tris = bake.decimate(g.points, t, part.counts[0], keep)
             p, tris = bake.compact(p, tris)
         (w,), _ = bake.carry(p, g.points, t, g.weights)
         w = limit_weights(w)
