@@ -21,6 +21,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -484,19 +485,8 @@ namespace Kestrel::Snow
             TArray<Operation> report;
             for (const auto& record : site->Records)
             {
-                const auto kind = KindOf(record);
-                if (kind == Service::None)
-                    continue;
-                auto op = Read(*field, record, kind);
-                // A piste reports the last shift. Construction shows its current status.
-                if (kind != Service::Piste)
-                {
-                    if (!Open(record))
-                        op.Result = Outcome::Closed;
-                    else if (op.Result == Outcome::Closed)
-                        op.Result = Outcome::Waiting;
-                }
-                report.Add(op);
+                if (const auto op = OperationOf(*field, record))
+                    report.Add(*op);
             }
             auto rows = views.BeginPublish(kOperationsView, static_cast<u32>(report.Num()));
             if (!rows.IsValid())
@@ -525,6 +515,67 @@ namespace Kestrel::Snow
             field->PublishedSite = site->Revision;
         }
     } // namespace
+
+    std::string_view Describe(Outcome outcome)
+    {
+        switch (outcome)
+        {
+            case Outcome::Waiting:
+                return "It waits for its next shift.";
+            case Outcome::Packed:
+                return "Groomed.";
+            case Outcome::Natural:
+                return "Left natural, as you ordered.";
+            case Outcome::Steep:
+                return "Parts of it were too steep to groom.";
+            case Outcome::NoShift:
+                return "The night shift ended before it was done.";
+            case Outcome::NoSnow:
+                return "There was no dry snow to groom.";
+            case Outcome::NoFunds:
+                return "There was no money to pay for it.";
+            case Outcome::Warm:
+                return "It is too warm to make snow.";
+            case Outcome::NoRun:
+                return "No open piste is within its reach.";
+            case Outcome::NoCoverage:
+                return "No open reservoir is within its reach.";
+            case Outcome::Dry:
+                return "The reservoir is empty.";
+            case Outcome::Producing:
+                return "Making snow.";
+            case Outcome::Stocked:
+                return "Collecting rain and melt water.";
+            case Outcome::Working:
+                return "Its crew works at night.";
+            case Outcome::Closed:
+                return Construction::Describe(Construction::Lifecycle::Red);
+            case Outcome::Locked:
+                return "It needs research first.";
+            case Outcome::Deep:
+                return "The snow is deep enough here.";
+            case Outcome::Count:
+                break;
+        }
+        return {};
+    }
+
+    std::optional<Operation> OperationOf(const Field& field, const Construction::Record& record)
+    {
+        const auto kind = KindOf(record);
+        if (kind == Service::None)
+            return std::nullopt;
+        auto op = Read(field, record, kind);
+        // A piste reports the last shift. Construction shows its current status.
+        if (kind != Service::Piste)
+        {
+            if (!Open(record))
+                op.Result = Outcome::Closed;
+            else if (op.Result == Outcome::Closed)
+                op.Result = Outcome::Waiting;
+        }
+        return op;
+    }
 
     i32 OutputPermille(f32 wetBulbC)
     {

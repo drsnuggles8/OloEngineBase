@@ -8,7 +8,7 @@ namespace Kestrel.UI
     // The HUD's state view over the native module (#1976, #1989): every value comes
     // from a published state view, and a value no view holds is null, never a
     // default the game did not produce. Commands are the only way out.
-    internal sealed class NativeResort : IResortStateView, IResortCommands
+    internal sealed class NativeResort : IResortStateView, IResortCommands, IResortProblems
     {
         private const string ClockView = "Kestrel.Clock";
         private const string WeatherStateView = "Kestrel.Weather";
@@ -129,6 +129,21 @@ namespace Kestrel.UI
         public uint DefaultStopMask { get; private set; }
         public long Revision { get; private set; }
         internal long ConstructionVersion => m_ConstructionVersion;
+        private readonly NativeProblems m_Problems = new NativeProblems();
+        /// <summary>What does not work (#2177), once RefreshProblems has read it.</summary>
+        public IReadOnlyList<ResortProblem> Problems => m_Problems.List;
+        public IReadOnlyList<ResortProblem> About(ulong construction) =>
+            ProblemList.Parse(InternalCalls.Problems_GetAbout(construction), m_Lifts.HudId);
+
+        /// <summary>Once per frame, after Refresh, by whoever shows the list.</summary>
+        /// <returns>True when the list changed.</returns>
+        internal bool RefreshProblems(float dt)
+        {
+            if (!m_Problems.Refresh(dt, m_Lifts.HudId))
+                return false;
+            ++Revision;
+            return true;
+        }
         /// <summary>The book the construction site publishes, once the funds have been read.</summary>
         internal (ulong Resort, ulong Owner)? Book => m_Book;
 

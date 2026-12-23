@@ -114,6 +114,19 @@ The words come from the module (`GuestFlow::DescribeQueue`, `DescribeRemedy`), s
 overlay's notes, the pointer text and the sign cannot disagree. The skill mix is
 `Kestrel.Lifts`' `QueueBeginners` and `QueueIntermediates`; the rest of the queue is experts.
 
+### What does not work
+
+Every lift, piste and building says in its panel why it does not work and what helps, in the module's
+words ([problems](../../OloEditor/KestrelProject/docs/gameplay/problems.md), #2177). Point at one on the mountain, with no
+tool active, and the pointer gives its name and the same sentence; it says nothing about a thing that works. The
+**Built** tab shows it under the name. A serious new problem gives one short notice; what was wrong when the game was
+loaded gives none.
+
+`ProblemList.Collect(view)` is the list for a panel to draw: `ResortProblem` holds the level, what, why, what helps
+and the lift or building to show. `NativeResort` reads it from the module about once a second and
+moves the view's revision when it changed. Draw it, and never word a cause in C#: a state's sentence comes from
+`ProblemList.Describe`, or from `About` for one thing.
+
 ## The state seam
 
 The UI reads one interface and sends one: `IResortStateView` (date, the clock's second and calendar,

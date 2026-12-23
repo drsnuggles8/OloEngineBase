@@ -1434,6 +1434,31 @@ namespace Kestrel::Construction
         return result;
     }
 
+    std::string_view Describe(Lifecycle status)
+    {
+        switch (status)
+        {
+            case Lifecycle::Red:
+                return "It is not open.";
+            case Lifecycle::Yellow:
+                return "It is on its test run, so it takes no guests yet.";
+            case Lifecycle::Green:
+                break;
+        }
+        return {};
+    }
+
+    std::string DescribeClosures(u32 closures)
+    {
+        std::string causes;
+        for (const auto& [closure, cause] : { std::pair{ Daily, "daily closure" }, std::pair{ Weather, "weather" }, std::pair{ Safety, "safety" } })
+        {
+            if ((closures & closure) != 0)
+                causes += std::string(causes.empty() ? "" : ", ") + cause;
+        }
+        return causes.empty() ? causes : "Closed for now: " + causes + ".";
+    }
+
     std::optional<Availability> QueryAvailability(const Scene& scene, u64 id)
     {
         if (const Site* site = Find(scene))

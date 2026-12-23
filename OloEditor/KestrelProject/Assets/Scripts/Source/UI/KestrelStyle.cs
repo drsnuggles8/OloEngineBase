@@ -51,6 +51,9 @@ namespace Kestrel.UI
 
         // Two lines: what it is, then its numbers (the Guests overlay).
         public const float HoverHeightTwoLines = 38;
+        // Each line more, and the characters that fit one (why a thing does not work, #2177).
+        public const float HoverLineHeight = 16;
+        public const int HoverColumns = 44;
 
         public static Vector2 HoverPosition(Vector2 cursor, Vector2 viewport, float scale, Vector2 legendInset, float hoverHeight = HoverHeight)
         {

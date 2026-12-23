@@ -23,14 +23,23 @@
 // The replay hooks key everything by the clock's simulated second, and drive the
 // clock through its KestrelClockRate drive fields.
 
+#include "Kestrel/Lifts/KestrelLifts.h"
+
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Project/GameModule/GameWorld.h"
+
+#include <optional>
 
 namespace OloEngine
 {
     class GameModuleRegistry;
     class Scene;
 } // namespace OloEngine
+
+namespace Kestrel::Construction
+{
+    struct Record;
+}
 
 namespace Kestrel::World
 {
@@ -39,6 +48,38 @@ namespace Kestrel::World
 
     // Throws std::invalid_argument for a malformed data value.
     void NewWorld(OloEngine::Scene& scene, const OloEngine::GameNewWorldParams& params);
+
+    // Whether guests get to a valley lift or piste and back down again (First Descent).
+    // The values are Construction_GetOperation's result.
+    enum class Link : u32
+    {
+        Connected,
+        Missing,  // no way down leads back to the bottom station, built or not
+        NoAccess, // the bottom station is out of reach of the base area
+        Closed,   // there is a way, and part of it is closed
+        Count
+    };
+
+    struct ReturnStatus
+    {
+        Link State = Link::Missing;
+        Lifts::StopCause Cause = Lifts::StopCause::None; // of the lift it goes through
+
+        // For equal routes prefer a running lift. Otherwise its stopped
+        // neighbour's cause can hide the closure of their shared piste.
+        [[nodiscard]] constexpr bool BetterThan(ReturnStatus other) const
+        {
+            if (State == other.State)
+                return Cause == Lifts::StopCause::None && other.Cause != Lifts::StopCause::None;
+            if (State == Link::Connected || other.State == Link::Missing)
+                return true;
+            return State == Link::Closed && other.State == Link::NoAccess;
+        }
+    };
+
+    // The return of a present lift or named piste, its lift read at `at`. Empty for any
+    // other record, and in a world other than the valley, which has no base area.
+    [[nodiscard]] std::optional<ReturnStatus> ReturnOf(const OloEngine::Scene& scene, const Construction::Record& record, u64 at);
 
     // Registers NewWorld and the replay hooks.
     void Register(OloEngine::GameModuleRegistry& registry);

@@ -72,27 +72,6 @@ namespace Kestrel.UI
         public CommandReceipt Cycle(ulong id) => GameCommands.Submit("Kestrel.SetGrooming",
             new GroomingCommand { Id = id, Priority = (m_Order[Row(id)] + 1) % 3, Reserved = 0 });
 
-        private static string Result(Outcome outcome) => outcome switch
-        {
-            Outcome.Packed => "Packed",
-            Outcome.Natural => "Left natural",
-            Outcome.Steep => "Steep cells skipped",
-            Outcome.NoShift => "Shift exhausted",
-            Outcome.NoSnow => "No dry snow to pack",
-            Outcome.NoFunds => "Payment refused",
-            Outcome.Warm => "Too warm or humid",
-            Outcome.NoRun => "No open piste in reach",
-            Outcome.NoCoverage => "No open reservoir in reach",
-            Outcome.Dry => "Not enough stored water",
-            Outcome.Producing => "Making snow",
-            Outcome.Stocked => "Collecting runoff",
-            Outcome.Working => "Crew dispatched",
-            Outcome.Closed => "Out of service",
-            Outcome.Locked => "Research needed",
-            Outcome.Deep => "Base deep enough",
-            _ => "Awaiting shift"
-        };
-
         public InfoPanelContent Describe(IBuildingView row, InfoPanelContent original)
         {
             int i = Row(row.Id);
@@ -100,7 +79,7 @@ namespace Kestrel.UI
                 return original;
             var kind = (Service)m_Kind[i];
             var outcome = (Outcome)m_Result[i];
-            string result = Result(outcome);
+            string result = ProblemList.Describe(ProblemText.Snow, (uint)outcome);
             string cost = KestrelMoney.FormatMoney(m_Cost[i]);
             if (kind == Service.Piste)
             {

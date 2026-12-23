@@ -307,28 +307,8 @@ namespace Kestrel.UI
             ? "Test complete   Ctrl+G open"
             : $"Testing   {remaining} sim s left";
 
-        internal static string Connection(uint link, LiftCause cause)
-        {
-            if (link == 2)
-                return "No base access at bottom station";
-            if (link == 1)
-                return "Missing piste from top to base";
-            if (cause == LiftCause.NoOperators)
-                return "NoOperators   No lift staff";
-            if (cause == LiftCause.TestRun)
-                return "Lift testing   No public riders";
-            if (cause == LiftCause.UnderConstruction)
-                return "Lift closed";
-            if (cause == LiftCause.AfterHours)
-                return "Lift outside operating hours";
-            if (cause == LiftCause.LineRebound)
-                return "Lift bound to another line";
-            if (cause != LiftCause.None)
-                return LiftCauses.Describe(cause);
-            return link == 3 ? "Return piste closed" : "Connected   Morning arrivals";
-        }
-
-        internal static InfoPanelContent ForRoute(IBuildingView row, bool lift, uint link, ulong remaining, LiftCause cause, bool committed, long testCost, ILiftView line)
+        /// <param name="about">What the lift or piste does not do now, in the module's words (#2177).</param>
+        internal static InfoPanelContent ForRoute(IBuildingView row, bool lift, IReadOnlyList<ResortProblem> about, ulong remaining, bool committed, long testCost, ILiftView line)
         {
             StatusBadge badge = BuildingBadge(row.Lifecycle, row.Closures);
             string state = row.Lifecycle == BuildingLifecycle.TestRun ? TestStatus(remaining) : badge.Label;
@@ -336,7 +316,8 @@ namespace Kestrel.UI
             string action = row.Lifecycle == BuildingLifecycle.Closed
                 ? lift ? $"Test {KestrelMoney.FormatMoney(testCost)} before opening   {correction}" : $"Open directly   {correction}"
                 : row.Lifecycle == BuildingLifecycle.TestRun ? "No guests during testing" : "Ctrl+L close   Ctrl+Del remove";
-            string summary = $"{state}\n{Connection(link, cause)}\n{action}";
+            string service = ProblemList.PanelCause(about) ?? "Connected   Morning arrivals";
+            string summary = ProblemList.PanelSummary($"{state}\n{service}\n{action}", about);
             string cost = $"Build cost {KestrelMoney.FormatMoney(row.BuildCost)}";
             if (line != null)
             {
@@ -371,8 +352,8 @@ namespace Kestrel.UI
             return new InfoPanelContent(building.Name, "Building", badge, summary, detail);
         }
 
-        /// <summary>The lifecycle (AUD-01) in words, and why an open building is
-        /// closed for now. Never colour alone (U-21).</summary>
+        /// <summary>The lifecycle (AUD-01) in words, never colour alone (U-21). Why an open one is closed
+        /// for now is the module's sentence (Construction::DescribeClosures).</summary>
         public static StatusBadge BuildingBadge(BuildingLifecycle? lifecycle, BuildingClosures closures)
         {
             switch (lifecycle)
@@ -380,7 +361,7 @@ namespace Kestrel.UI
                 case BuildingLifecycle.Open when closures == BuildingClosures.None:
                     return new StatusBadge(">", "Open", BadgeTone.Good);
                 case BuildingLifecycle.Open:
-                    return new StatusBadge("=", $"Closed for now: {ClosureCauses(closures)}", BadgeTone.Caution);
+                    return new StatusBadge("=", "Closed for now", BadgeTone.Caution);
                 case BuildingLifecycle.TestRun:
                     return new StatusBadge("~", "Test run", BadgeTone.Caution);
                 case BuildingLifecycle.Closed:
@@ -388,18 +369,6 @@ namespace Kestrel.UI
                 default:
                     return new StatusBadge("?", "Status unavailable", BadgeTone.Neutral);
             }
-        }
-
-        private static string ClosureCauses(BuildingClosures closures)
-        {
-            var causes = new List<string>(3);
-            if ((closures & BuildingClosures.Daily) != 0)
-                causes.Add("for the day");
-            if ((closures & BuildingClosures.Weather) != 0)
-                causes.Add("weather");
-            if ((closures & BuildingClosures.Safety) != 0)
-                causes.Add("safety");
-            return causes.Count == 0 ? "closure" : string.Join(", ", causes);
         }
     }
 

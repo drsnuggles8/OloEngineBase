@@ -3,6 +3,7 @@
 
 #include "KestrelConstructionTestSupport.h"
 #include "Kestrel/Network/KestrelTrailTool.h"
+#include "Kestrel/Presentation/Problems.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Snow/KestrelSnowOperations.h"
@@ -19,10 +20,12 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <fstream>
 #include <limits>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -198,6 +201,16 @@ namespace Kestrel::Tests
         EXPECT_EQ(field.Operations[0].Result, Snow::Outcome::NoShift);
         EXPECT_EQ(field.Operations[1].Units, 16);
         EXPECT_EQ(field.Operations[2].Result, Snow::Outcome::Natural);
+        // The piste and the list say what the shift did not do, and nothing about an order kept (#2177).
+        const auto told = [&](u64 piste)
+        {
+            const auto about = Problems::About(scene, piste);
+            const auto found = std::ranges::find(about, Problems::Cause::NotGroomed, &Problems::Problem::Cause);
+            return found != about.end() ? std::string(found->Why.ToView()) : std::string();
+        };
+        EXPECT_EQ(told(1), Snow::Describe(Snow::Outcome::NoShift));
+        EXPECT_EQ(told(2), "");
+        EXPECT_EQ(told(3), "");
         EXPECT_EQ(QualityAt(scene, Address(scene, 60, 30)), Snow::Quality::Packed);
         EXPECT_EQ(QualityAt(scene, Address(scene, 30, 30)), Snow::Quality::Crud);
         EXPECT_EQ(QualityAt(scene, Address(scene, 90, 30)), Snow::Quality::Crud);

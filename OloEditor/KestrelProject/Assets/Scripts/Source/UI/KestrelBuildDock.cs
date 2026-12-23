@@ -195,6 +195,9 @@ namespace Kestrel.UI
                 m_BuildMode = FindEntityByName("Strategy Camera")?.As<StrategyBuildMode>();
             }
             m_Resort.Refresh();
+            // The Built tab says why a thing does not work.
+            if (m_MenuOpen && m_Tab == BuildMenuTab.Built && m_Resort.RefreshProblems(dt))
+                m_MenuPresented = false;
 
             if (m_BuildClick.Poll())
                 SetMenuOpen(!m_MenuOpen);

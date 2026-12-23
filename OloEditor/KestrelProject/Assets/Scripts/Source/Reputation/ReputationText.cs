@@ -5,7 +5,8 @@ using Kestrel.UI;
 
 namespace Kestrel
 {
-    /// <summary>Every sentence and figure of the rating panel (#1860). Pure.</summary>
+    /// <summary>Every sentence and figure of the rating panel (#1860). Pure, but for the causes' words,
+    /// which are the module's.</summary>
     internal static class ReputationText
     {
         private static readonly CultureInfo s_Culture = CultureInfo.InvariantCulture;
@@ -35,27 +36,37 @@ namespace Kestrel
             _ => null
         };
 
-        /// <summary>What happened, what the player can do, and the map that shows where.</summary>
-        public static (string What, string Remedy, MapOverlay Map) Cause(ReputationCause cause) => cause switch
+        /// <summary>What happened and what the player can do, in the module's words (Reputation::Describe),
+        /// and the map that shows where.</summary>
+        public static (string What, string Remedy, MapOverlay Map) Cause(ReputationCause cause)
         {
-            ReputationCause.BareRuns => ("Bare ground on the runs", "Make snow there, or close the run until it snows", MapOverlay.SnowDepth),
-            ReputationCause.IcyRuns => ("Icy runs", "Groom them overnight", MapOverlay.SnowQuality),
-            ReputationCause.CrudRuns => ("Cut-up snow", "Groom the busy runs overnight", MapOverlay.SnowQuality),
-            ReputationCause.SoftRuns => ("Slush and wet snow", "Warm days do this: open higher runs", MapOverlay.SnowQuality),
-            ReputationCause.TooHardRuns => ("Runs too hard for the guest", "Open an easier way down beside them", MapOverlay.RunDifficulty),
-            ReputationCause.CrowdedRuns => ("Crowded runs", "Open another run beside them", MapOverlay.Guests),
-            ReputationCause.NothingToSki => ("Left with nothing to ski", "Open a run and lift for their level", MapOverlay.RunDifficulty),
-            ReputationCause.LongWaits => ("Long waits at the lifts", "Add or replace lifts where they queue", MapOverlay.Guests),
-            ReputationCause.Hunger => ("Went hungry", "Build a hut or restaurant where they pass", MapOverlay.None),
-            ReputationCause.Cold => ("Got too cold", "A hut on the way warms them up", MapOverlay.None),
-            ReputationCause.Fatigue => ("Got too tired", "A hut on the way lets them rest", MapOverlay.None),
-            ReputationCause.DearPass => ("The pass took half their budget", "Lower the day pass", MapOverlay.None),
-            ReputationCause.Crashes => ("Crashes", "Groom ice, and rate steep runs honestly", MapOverlay.SnowQuality),
-            ReputationCause.Injuries => ("Injuries", "Groom ice, and rate steep runs honestly", MapOverlay.SnowQuality),
-            ReputationCause.SlowRescue => ("The injured waited for help", "Hire more patrollers in a piste's details", MapOverlay.None),
-            ReputationCause.Stranded => ("Brought home by staff", "Keep a way home open until closing", MapOverlay.RunDifficulty),
-            _ => (null, null, MapOverlay.None)
-        };
+            string[] words = ProblemList.Describe(ProblemText.Reputation, (uint)cause).Split('\n');
+            return words.Length == 2 && words[0].Length > 0 ? (words[0], words[1], Map(cause)) : (null, null, MapOverlay.None);
+        }
+
+        private static MapOverlay Map(ReputationCause cause)
+        {
+            switch (cause)
+            {
+                case ReputationCause.BareRuns:
+                    return MapOverlay.SnowDepth;
+                case ReputationCause.IcyRuns:
+                case ReputationCause.CrudRuns:
+                case ReputationCause.SoftRuns:
+                case ReputationCause.Crashes:
+                case ReputationCause.Injuries:
+                    return MapOverlay.SnowQuality;
+                case ReputationCause.TooHardRuns:
+                case ReputationCause.NothingToSki:
+                case ReputationCause.Stranded:
+                    return MapOverlay.RunDifficulty;
+                case ReputationCause.CrowdedRuns:
+                case ReputationCause.LongWaits:
+                    return MapOverlay.Guests;
+                default:
+                    return MapOverlay.None;
+            }
+        }
 
         public static string Share(float share, bool ofRuns)
         {

@@ -1,0 +1,510 @@
+// OLO_TEST_LAYER: Functional
+//
+// What does not work in the resort, why, and what helps (#2177). First every state in which
+// a lift, a piste, a building or a crew does not work, walked through one by one: each has a
+// named cause, one short sentence and, unless it is as the player or the hour wants it, a
+// remedy. Then resorts in some of those states, driven through the game's commands: the
+// list and the thing itself say the same sentence, equal causes are one row, the worst come
+// first, and reading them changes nothing. That holds at every speed in the GuestFlow
+// variants of KestrelInvariance (KestrelReplayTest.cpp). What a script shows of these rows
+// is HudSeamChecks (KestrelHudSeam).
+
+#include "OloEnginePCH.h"
+
+#include "KestrelGuestFlowTestSupport.h"
+#include "KestrelTestSupport.h"
+
+#include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Patrol/KestrelPatrol.h"
+#include "Kestrel/Presentation/GuestFlow.h"
+#include "Kestrel/Presentation/Problems.h"
+#include "Kestrel/Reputation/KestrelReputation.h"
+#include "Kestrel/Research/KestrelResearch.h"
+#include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/Snow/KestrelSnowOperations.h"
+#include "Kestrel/Time/KestrelClockComponent.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
+
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
+#include "OloEngine/Project/GameModule/GameSceneState.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <array>
+#include <format>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+
+namespace Kestrel::Tests
+{
+    using namespace OloEngine;
+    namespace C = Construction;
+    namespace L = Lifts;
+    namespace N = PisteNetwork;
+    namespace P = Patrol;
+    using Problems::Cause;
+    using Problems::Level;
+    using Problems::Problem;
+
+    namespace
+    {
+        // Characters that fit a line of the status card (ProblemList.PanelColumns).
+        constexpr sizet kPanelColumns = 56;
+
+        // The state `label` does not work, and says so.
+        void ExpectNamed(const std::optional<Problem>& problem, const std::string& label)
+        {
+            SCOPED_TRACE(label);
+            ASSERT_TRUE(problem) << "it counts as working";
+            const auto why = problem->Why.ToView();
+            EXPECT_FALSE(why.empty()) << "a state without a cause";
+            EXPECT_TRUE(why.ends_with('.')) << why;
+            EXPECT_LE(why.size(), kPanelColumns) << why;
+            EXPECT_FALSE(problem->What.IsEmpty());
+            EXPECT_LT(problem->Cause, Cause::Count);
+            EXPECT_LT(problem->Level, Level::Count);
+            if (problem->Level == Level::Expected)
+                return;
+            EXPECT_FALSE(problem->Helps.IsEmpty()) << why << " What helps?";
+            EXPECT_TRUE(problem->Helps.ToView().ends_with('.')) << problem->Helps.ToView();
+        }
+
+        // Every value of a state: the ones in `works` have no problem, every other one is named.
+        // A new value lands in neither until somebody words it.
+        template<typename State, typename Of>
+        void WalkThrough(std::string_view name, const std::set<State>& works, Of of)
+        {
+            for (u32 value = 0; value < static_cast<u32>(State::Count); ++value)
+            {
+                const auto state = static_cast<State>(value);
+                const std::string label = std::format("{} {}", name, value);
+                if (works.contains(state))
+                {
+                    EXPECT_FALSE(of(state)) << label << " works";
+                }
+                else
+                {
+                    ExpectNamed(of(state), label);
+                }
+            }
+            // What the walk makes of a state nobody has worded.
+            const auto unnamed = of(State::Count);
+            ASSERT_TRUE(unnamed) << name;
+            EXPECT_TRUE(unnamed->Why.IsEmpty()) << name;
+        }
+
+        constexpr u64 At(u32 hour, u32 minute = 0)
+        {
+            return static_cast<u64>(hour) * 3'600 + static_cast<u64>(minute) * 60;
+        }
+
+        void RunUntil(Scene& scene, u64 when)
+        {
+            ApplyNow(scene, Clock::kAdvanceToCommand, AdvanceToCommand{ when, 0, 0 });
+            for (int i = 0; i < 100'000 && Clock::Now(scene) < when; ++i)
+                scene.OnUpdateRuntime(Timestep{ 1.0f });
+            ASSERT_EQ(Clock::Now(scene), when);
+            scene.OnUpdateRuntime(Timestep{ 0.0f });
+        }
+
+        constexpr u64 kTerrainId = 22177001;
+        constexpr u64 kSiteId = 22177002;
+        constexpr N::Id kHome = 1;
+
+        // The records of one T-bar mountain: its lift, still to be tested, and its piste.
+        struct Mountain
+        {
+            u64 Lift = 0;
+            u64 Run = 0;
+            N::Id Line = 0;
+        };
+
+        // A flat 8 km parcel without snow or weather, from 00:00 on Monday 6 January 1958,
+        // with operators from the test fixture.
+        void StartWorld(Scene& scene)
+        {
+            auto& ground = scene.CreateEntityWithUUID(UUID(kTerrainId), "Ground").AddComponent<TerrainComponent>();
+            ground.m_WorldSizeX = ground.m_WorldSizeZ = 8192.0f;
+            auto& site = scene.CreateEntityWithUUID(UUID(kSiteId), "Site").AddComponent<KestrelConstructionComponent>();
+            site.Parcel = kTerrainId;
+            site.OpeningCapital = 1'000'000;
+            auto& clock = Clock::Ensure(scene);
+            clock.StartYear = 1958;
+            clock.StartMonth = 1;
+            clock.StartDay = 6;
+            scene.PrepareNewGameWorld({});
+            auto& started = Clock::Ensure(scene);
+            started.Pacing.Speed = 0;
+            started.DriveTimeOfDay = false;
+            started.StepBudgetMicroseconds = 0;
+            scene.OnUpdateRuntime(Timestep{ 0.0f });
+            constexpr std::string_view kTech = "kestrel.tech.t_bar";
+            const auto cost = GameModuleHost::GetActiveContent()->Database->Find(kTech)->GetInteger("ResearchCost").value();
+            ApplyNow(scene, Research::kResearchCommand, Research::ResearchCommand{ ContentRef::FromId(kTech), cost });
+            ApplyNow(scene, L::kSatisfyStaffingCommand, L::SatisfyStaffingCommand{ 1, 0 });
+            ApplyNow(scene, N::kEditNode, N::Node{ kHome, { 0, 0 }, N::NodeKind::Access });
+        }
+
+        u64 Place(Scene& scene, C::Kind kind, std::string_view definition, f32 x)
+        {
+            const std::array<glm::vec2, 2> line{ glm::vec2{ x, 20.0f }, glm::vec2{ x, 620.0f } };
+            auto command = C::ShapeAt(kind, ContentRef::FromId(definition), 0, line, kind == C::Kind::Lift ? kLiftCorridor : 3.0f);
+            command.QuotedCost = C::QuotePlacement(scene, command).Cost;
+            ApplyNow(scene, C::kPlace, command);
+            return C::Find(scene)->Records.Last().Id;
+        }
+
+        void AddRun(Scene& scene, N::Id id, N::Id from, N::Id to, u64 record)
+        {
+            N::CorridorEdit corridor;
+            corridor.Edge = { id, from, to, 300, 200, record };
+            corridor.SampleCount = 2;
+            const auto& nodes = N::Find(scene)->GetNodes();
+            corridor.Samples[0] = { nodes.at(from).Position, 100'000, 3'000 };
+            corridor.Samples[1] = { nodes.at(to).Position, 80'000, 3'000 };
+            ApplyNow(scene, N::kEditCorridor, corridor);
+        }
+
+        // Mountain i, 1 or 2: a lift with its line and a piste from its top to its bottom,
+        // both built and not open, and the ways to and from the entrance.
+        Mountain Build(Scene& scene, u32 i)
+        {
+            Mountain mountain;
+            mountain.Line = 100 + i;
+            mountain.Lift = Place(scene, C::Kind::Lift, "kestrel.lift.t_bar", 50.0f * static_cast<f32>(i));
+            mountain.Run = Place(scene, C::Kind::Trail, "kestrel.work.trail", 50.0f * static_cast<f32>(i) + 25.0f);
+            const N::Id bottom = 10 * i, top = bottom + 1;
+            const i32 x = static_cast<i32>(i) * 100'000;
+            ApplyNow(scene, N::kEditNode, N::Node{ bottom, { x, 10'000 }, N::NodeKind::LiftStation });
+            ApplyNow(scene, N::kEditNode, N::Node{ top, { x, 70'000 }, N::NodeKind::LiftStation });
+            ApplyNow(scene, N::kEditLift, N::Link{ mountain.Line, bottom, top, 300, 200, mountain.Lift });
+            ApplyNow(scene, L::kRegisterCommand, L::RegisterLiftCommand{ mountain.Line, ContentRef::FromId("kestrel.lift.t_bar"), mountain.Lift, 600, 0 });
+            AddRun(scene, 200 + i, kHome, bottom, 0);
+            AddRun(scene, 210 + i, bottom, kHome, 0);
+            AddRun(scene, 220 + i, top, bottom, mountain.Run);
+            return mountain;
+        }
+
+        void Open(Scene& scene, const Mountain& mountain)
+        {
+            ApplyNow(scene, C::kTest, C::ObjectCommand{ mountain.Lift });
+            RunUntil(scene, (Clock::Now(scene) + C::Find(scene)->TestDurationSeconds + 59) / 60 * 60);
+            ApplyNow(scene, C::kOpen, C::ObjectCommand{ mountain.Lift });
+            ApplyNow(scene, C::kOpen, C::ObjectCommand{ mountain.Run });
+        }
+
+        const Problem* FindCause(const TArray<Problem>& problems, Cause cause)
+        {
+            const auto found = std::ranges::find(problems, cause, &Problem::Cause);
+            return found != problems.end() ? &*found : nullptr;
+        }
+
+        // The thing says it, first, and the list says the same in the same words.
+        void ExpectSaid(const Scene& scene, u64 record, Cause cause, Level level, std::string_view why)
+        {
+            SCOPED_TRACE(why);
+            const auto about = Problems::About(scene, record);
+            ASSERT_FALSE(about.IsEmpty());
+            EXPECT_EQ(about[0].Cause, cause) << about[0].Why.ToView();
+            EXPECT_EQ(about[0].Level, level);
+            EXPECT_EQ(about[0].Why.ToView(), why);
+            const auto list = Problems::Collect(scene);
+            const auto row = std::ranges::find_if(list, [&](const Problem& listed)
+                                                  { return listed.Cause == cause && listed.Things.Contains(record); });
+            if (level == Level::Expected)
+            {
+                EXPECT_TRUE(row == list.end()) << "as the player or the hour wants it: not listed";
+                return;
+            }
+            ASSERT_TRUE(row != list.end()) << "the list does not name it";
+            EXPECT_EQ(row->Why, about[0].Why);
+            EXPECT_EQ(row->Helps, about[0].Helps);
+        }
+    } // namespace
+
+    using KestrelProblems = KestrelSceneTest;
+
+    // ── Every state ─────────────────────────────────────────────────────────
+
+    TEST(KestrelProblemStates, EveryWayALiftDoesNotWorkIsNamed)
+    {
+        WalkThrough<L::StopCause>("stop cause", { L::StopCause::None }, [](L::StopCause cause)
+                                  { return Problems::Of(cause); });
+        for (const bool lift : { true, false })
+            WalkThrough<World::Link>(lift ? "a lift's return" : "a piste's return", { World::Link::Connected }, [lift](World::Link link)
+                                     { return Problems::Of(link, lift); });
+        // A closing lift stops for the night too, and says it serves its queue first.
+        EXPECT_EQ(L::Describe({ L::LiftState::Closing, L::StopCause::AfterHours }, 0), "Closing: it serves this queue, then stops.");
+    }
+
+    TEST(KestrelProblemStates, EveryLifecycleAndClosureIsNamed)
+    {
+        for (const auto kind : { C::Kind::Building, C::Kind::Lift, C::Kind::Trail })
+        {
+            for (const bool opened : { false, true })
+            {
+                for (const bool tested : { false, true })
+                {
+                    ExpectNamed(Problems::Of(C::Lifecycle::Red, kind, opened, tested), std::format("closed {}", C::KindName(kind)));
+                    ExpectNamed(Problems::Of(C::Lifecycle::Yellow, kind, opened, tested), std::format("testing {}", C::KindName(kind)));
+                    EXPECT_FALSE(Problems::Of(C::Lifecycle::Green, kind, opened, tested));
+                }
+            }
+            EXPECT_EQ(Problems::Of(C::Lifecycle::Red, kind, true, false)->Level, Level::Expected) << "the player closed it";
+            EXPECT_EQ(Problems::Of(C::Lifecycle::Red, kind, false, false)->Level, Level::Note) << "built and forgotten";
+            EXPECT_EQ(Problems::Of(C::Lifecycle::Yellow, kind, false, true)->Level, Level::Note) << "tested and forgotten";
+        }
+        EXPECT_FALSE(Problems::OfClosures(0));
+        for (u32 closures = 1; closures <= C::kClosureMask; ++closures)
+            ExpectNamed(Problems::OfClosures(closures), std::format("closures {}", closures));
+        EXPECT_EQ(Problems::OfClosures(C::Daily)->Level, Level::Expected);
+        EXPECT_EQ(Problems::OfClosures(C::Daily | C::Safety)->Level, Level::Warning);
+    }
+
+    TEST(KestrelProblemStates, EveryIdleCrewAndPlantIsNamed)
+    {
+        using enum Snow::Outcome;
+        for (const bool piste : { true, false })
+            WalkThrough<Snow::Outcome>(piste ? "night shift" : "snow plant", { Waiting, Packed, Natural, Producing, Stocked, Working }, [piste](Snow::Outcome outcome)
+                                       { return Problems::Of(outcome, piste); });
+        for (u32 value = 0; value < static_cast<u32>(Snow::Outcome::Count); ++value)
+            EXPECT_FALSE(Snow::Describe(static_cast<Snow::Outcome>(value)).empty()) << "the panel shows every report: " << value;
+
+        for (const bool crewless : { false, true })
+        {
+            for (const bool liftsOpen : { false, true })
+            {
+                WalkThrough<P::SweepState>("a held run", { P::SweepState::Closed, P::SweepState::Swept }, [&](P::SweepState state)
+                                           { return Problems::Of(state, true, crewless, liftsOpen); });
+                WalkThrough<P::SweepState>("an open run", { P::SweepState::Closed, P::SweepState::Swept, P::SweepState::Sweeping }, [&](P::SweepState state)
+                                           { return Problems::Of(state, false, crewless, liftsOpen); });
+            }
+        }
+        EXPECT_EQ(Problems::Of(P::SweepState::Pending, false, true, true)->Level, Level::Warning) << "nobody hired";
+        EXPECT_EQ(Problems::Of(P::SweepState::Pending, true, false, false)->Level, Level::Expected) << "before the lifts open nobody misses it";
+        EXPECT_EQ(Problems::Of(P::SweepState::Pending, true, false, true)->Level, Level::Warning);
+    }
+
+    TEST(KestrelProblemStates, EveryIdleBuildingIsNamed)
+    {
+        WalkThrough<SkiSchool::Status>("ski school", { SkiSchool::Status::Teaching }, [](SkiSchool::Status status)
+                                       { return Problems::Of(status); });
+        WalkThrough<Guests::FoodStopState>("food stop", { Guests::FoodStopState::Open }, [](Guests::FoodStopState state)
+                                           { return Problems::Of(state, 79.6f); });
+        EXPECT_EQ(Guests::Describe(Guests::FoodStopState::Closed, 11.6f), "The stop 12 m away is closed.");
+        EXPECT_FALSE(Guests::Describe(Guests::FoodStopState::Open, 34.6f).empty()) << "the panel says where the guests come from";
+    }
+
+    TEST(KestrelProblemStates, EveryMoneyTroubleAndEveryTroubleOfGuestsIsNamed)
+    {
+        using enum Economy::DistressStage;
+        EXPECT_FALSE(Problems::OfMoney(0, Healthy));
+        for (const auto stage : { Healthy, Illiquid, Restructuring })
+            ExpectNamed(Problems::OfMoney(-1'234'500, stage), "cash below zero");
+        for (const auto stage : { Illiquid, Restructuring })
+            ExpectNamed(Problems::OfMoney(500, stage), "in distress with cash in hand");
+        EXPECT_EQ(Problems::OfMoney(-1'234'500, Healthy)->Why.ToView(), "Cash is -12,345.");
+        EXPECT_EQ(Problems::OfMoney(-99'900, Healthy)->Why.ToView(), "Cash is -999.");
+        for (u32 i = 0; i < Reputation::kCauses; ++i)
+        {
+            const auto words = Reputation::Describe(static_cast<Reputation::Cause>(i));
+            EXPECT_FALSE(words.What.empty() || words.Helps.empty()) << "cause " << i;
+        }
+        EXPECT_TRUE(Reputation::Describe(Reputation::Cause::Count).What.empty());
+    }
+
+    // ── In the resort ───────────────────────────────────────────────────────
+
+    TEST_F(KestrelProblems, ALiftAndItsPisteSayWhyThroughTheirWholeLife)
+    {
+        Scene& scene = *m_Scene;
+        ASSERT_NO_FATAL_FAILURE(StartWorld(scene));
+        EXPECT_TRUE(Problems::Collect(scene).IsEmpty()) << "nothing built, nothing wrong";
+        const Mountain mountain = Build(scene, 1);
+        const auto closed = C::Describe(C::Lifecycle::Red), testing = C::Describe(C::Lifecycle::Yellow);
+        ExpectSaid(scene, mountain.Lift, Cause::NotOpen, Level::Note, closed);
+        ExpectSaid(scene, mountain.Run, Cause::NotOpen, Level::Note, closed);
+        EXPECT_EQ(Problems::About(scene, mountain.Lift)[0].What.ToView(), std::format("Lift #{} is not open", mountain.Lift));
+        EXPECT_EQ(Problems::About(scene, mountain.Lift)[0].Lift, mountain.Line);
+
+        ApplyNow(scene, C::kTest, C::ObjectCommand{ mountain.Lift });
+        ExpectSaid(scene, mountain.Lift, Cause::TestRun, Level::Expected, testing);
+        RunUntil(scene, At(0, 5));
+        ExpectSaid(scene, mountain.Lift, Cause::TestRun, Level::Note, testing);
+        ApplyNow(scene, C::kOpen, C::ObjectCommand{ mountain.Lift });
+        ApplyNow(scene, C::kOpen, C::ObjectCommand{ mountain.Run });
+        ExpectSaid(scene, mountain.Lift, Cause::OutOfHours, Level::Expected, L::Describe(L::StopCause::AfterHours));
+
+        RunUntil(scene, At(9));
+        EXPECT_TRUE(Problems::About(scene, mountain.Lift).IsEmpty()) << "it runs";
+        EXPECT_TRUE(Problems::About(scene, mountain.Run).IsEmpty()) << "it is skied";
+        EXPECT_TRUE(Problems::Collect(scene).IsEmpty());
+        EXPECT_TRUE(Problems::About(scene, 987'654).IsEmpty()) << "no such record";
+
+        for (const u64 thing : { mountain.Lift, mountain.Run })
+        {
+            ApplyNow(scene, C::kSetClosures, C::ClosuresCommand{ thing, C::Weather | C::Safety });
+            ExpectSaid(scene, thing, Cause::ClosedForNow, Level::Warning, "Closed for now: weather, safety.");
+            ApplyNow(scene, C::kSetClosures, C::ClosuresCommand{ thing, C::Daily });
+            ExpectSaid(scene, thing, Cause::ClosedForNow, Level::Expected, "Closed for now: daily closure.");
+            ApplyNow(scene, C::kSetClosures, C::ClosuresCommand{ thing, 0 });
+        }
+        ApplyNow(scene, C::kClose, C::ObjectCommand{ mountain.Run });
+        ExpectSaid(scene, mountain.Run, Cause::NotOpen, Level::Expected, closed);
+    }
+
+    TEST_F(KestrelProblems, LiftsWithoutOperatorsAreOneRowAheadOfEverythingLess)
+    {
+        Scene& scene = *m_Scene;
+        ASSERT_NO_FATAL_FAILURE(StartWorld(scene));
+        const Mountain first = Build(scene, 1), second = Build(scene, 2);
+        Open(scene, first);
+        Open(scene, second);
+        const u64 forgotten = Place(scene, C::Kind::Trail, "kestrel.work.trail", 400.0f);
+        RunUntil(scene, At(9));
+        ApplyNow(scene, L::kSetOperatorLimitCommand, L::SetOperatorLimitCommand{ 0 });
+        ApplyNow(scene, L::kSatisfyStaffingCommand, L::SatisfyStaffingCommand{ 0, 0 });
+        ExpectSaid(scene, first.Lift, Cause::NoOperator, Level::Serious, L::Describe(L::StopCause::NoOperators));
+        ExpectSaid(scene, second.Lift, Cause::NoOperator, Level::Serious, L::Describe(L::StopCause::NoOperators));
+
+        const auto list = Problems::Collect(scene);
+        ASSERT_EQ(list.Num(), 2);
+        EXPECT_EQ(list[0].What.ToView(), std::format("Lift #{} and Lift #{} do not run", first.Lift, second.Lift));
+        EXPECT_EQ(list[0].Things.Num(), 2);
+        EXPECT_EQ(list[0].Lift, first.Line) << "Show goes to the first";
+        EXPECT_EQ(list[1].Level, Level::Note);
+        EXPECT_TRUE(list[1].Things.Contains(forgotten));
+        // The station sign and the Guests overlay say it in the same words.
+        const auto flow = GuestFlow::ReadLift(scene, first.Line);
+        ASSERT_TRUE(flow);
+        EXPECT_EQ(L::Describe(flow->Cause), list[0].Why.ToView());
+    }
+
+    TEST_F(KestrelProblems, ALongQueueIsSaidAsItsPanelSaysIt)
+    {
+        Scene& scene = *m_Scene;
+        ASSERT_NO_FATAL_FAILURE(StartWorld(scene));
+        const Mountain mountain = Build(scene, 1);
+        Open(scene, mountain);
+        ApplyNow(scene, L::kSetDemandCommand, L::SetDemandCommand{ mountain.Line, 3'000, 0, 0 });
+        RunUntil(scene, At(10, 30));
+        const auto flow = GuestFlow::ReadLift(scene, mountain.Line);
+        ASSERT_TRUE(flow);
+        ASSERT_EQ(GuestFlow::ReasonOf(*flow), GuestFlow::QueueReason::Full);
+        ExpectSaid(scene, mountain.Lift, Cause::LongQueue, Level::Warning, GuestFlow::DescribeQueue(*flow));
+        const auto about = Problems::About(scene, mountain.Lift);
+        EXPECT_EQ(about[0].Helps.ToView(), GuestFlow::DescribeRemedy(*flow));
+        EXPECT_EQ(about[0].What.ToView(), std::format("Lift #{}: {}", mountain.Lift, GuestFlow::QueueLine(flow->Waiting, flow->WaitSeconds, true)));
+    }
+
+    TEST_F(KestrelProblems, APisteSaysWhatThePatrolOwesIt)
+    {
+        Scene& scene = *m_Scene;
+        ASSERT_NO_FATAL_FAILURE(StartWorld(scene));
+        const Mountain mountain = Build(scene, 1);
+        Open(scene, mountain);
+        ApplyNow(scene, P::kSetPatrolCommand, P::SetPatrolCommand{ 0, 0, static_cast<u32>(P::SweepPolicy::Automatic), 0 });
+        RunUntil(scene, At(9));
+        ASSERT_TRUE(P::IsUnswept(*P::Find(scene), 221));
+        ExpectSaid(scene, mountain.Run, Cause::Unswept, Level::Warning, P::Describe(P::SweepState::Pending, false));
+        // The player's word that it need not wait: said at the piste, no problem.
+        ApplyNow(scene, P::kSetRunSweepCommand, P::SetRunSweepCommand{ 221, static_cast<u32>(P::SweepOrder::Waived), 0 });
+        ExpectSaid(scene, mountain.Run, Cause::Unswept, Level::Expected, P::Describe(P::SweepState::Pending, false));
+        ApplyNow(scene, P::kSetRunSweepCommand, P::SetRunSweepCommand{ 221, static_cast<u32>(P::SweepOrder::Normal), 0 });
+        ApplyNow(scene, P::kSetPatrolCommand, P::SetPatrolCommand{ 1, 0, static_cast<u32>(P::SweepPolicy::Automatic), 0 });
+        const auto about = Problems::About(scene, mountain.Run);
+        ASSERT_FALSE(about.IsEmpty());
+        EXPECT_EQ(about[0].Cause, Cause::SweepPending) << about[0].Why.ToView();
+        EXPECT_EQ(about[0].Level, Level::Warning) << "guests are kept off it while the lifts run";
+    }
+
+    // The slice valley on a new game's first day: bare ground, a tow and its piste.
+    TEST(KestrelProblemsInTheValley, TheFirstTowSaysWhatIsMissingStepByStep)
+    {
+        Ref<Scene> world;
+        ASSERT_NO_FATAL_FAILURE(BuildFirstDescent(world));
+        Scene& scene = *world;
+        const auto& records = C::Find(scene)->Records;
+        const u64 tow = records[0].Id, run = records.Last().Id;
+        ExpectSaid(scene, tow, Cause::NotOpen, Level::Note, C::Describe(C::Lifecycle::Red));
+
+        ApplyNow(scene, C::kTest, C::ObjectCommand{ tow });
+        RunUntil(scene, At(0, 5));
+        ApplyNow(scene, C::kOpen, C::ObjectCommand{ tow });
+        const auto closed = Problems::About(scene, tow);
+        const auto* way = FindCause(closed, Cause::ReturnClosed);
+        ASSERT_NE(way, nullptr) << "an open tow, and its piste is closed";
+        EXPECT_EQ(way->Level, Level::Warning);
+
+        ApplyNow(scene, C::kOpen, C::ObjectCommand{ run });
+        EXPECT_EQ(FindCause(Problems::About(scene, tow), Cause::ReturnClosed), nullptr);
+        const auto piste = Problems::About(scene, run);
+        const auto* bare = FindCause(piste, Cause::NoSnow);
+        ASSERT_NE(bare, nullptr) << "a new January game starts without snow";
+        EXPECT_EQ(bare->Why.ToView(), "There is no snow on it.");
+        EXPECT_EQ(bare->What.ToView(), "Larch Meadow lacks snow");
+        const auto list = Problems::Collect(scene);
+        ASSERT_NE(FindCause(list, Cause::NoSnow), nullptr);
+
+        // Undone, the piste is gone from the list and the tow has no way back at all.
+        ApplyNow(scene, C::kClose, C::ObjectCommand{ run });
+        ApplyNow(scene, C::kDemolish, C::ObjectCommand{ run });
+        EXPECT_TRUE(Problems::About(scene, run).IsEmpty());
+        ExpectSaid(scene, tow, Cause::NoReturn, Level::Serious, Problems::Of(World::Link::Missing, true)->Why.ToView());
+    }
+
+    TEST_F(KestrelProblems, DebtComesFirstAndHasNoPlace)
+    {
+        Scene& scene = *m_Scene;
+        ASSERT_NO_FATAL_FAILURE(StartWorld(scene));
+        (void)Build(scene, 1);
+        auto& ledger = *Ledger::Find(scene);
+        const auto cash = Ledger::Balance(*Ledger::FindBook(ledger, C::kBook), Ledger::Account::Cash);
+        ASSERT_EQ(Ledger::RecordExpense(ledger, C::kBook, { 1958, 1 }, Ledger::ExpenseCategory::OtherExpense, cash + 50'000), Ledger::PostingError::None);
+        const auto list = Problems::Collect(scene);
+        ASSERT_GE(list.Num(), 2);
+        EXPECT_EQ(list[0].Cause, Cause::Debt);
+        EXPECT_EQ(list[0].Level, Level::Serious);
+        EXPECT_EQ(list[0].Why.ToView(), "Cash is -500.");
+        EXPECT_TRUE(list[0].Things.IsEmpty());
+    }
+
+    // Nothing reads the list but the player (G-17).
+    TEST_F(KestrelProblems, ReadingTheListChangesNothing)
+    {
+        const auto day = [](Scene& scene, bool read)
+        {
+            StartWorld(scene);
+            const Mountain mountain = Build(scene, 1);
+            Open(scene, mountain);
+            ApplyNow(scene, P::kSetPatrolCommand, P::SetPatrolCommand{ 1, 0, static_cast<u32>(P::SweepPolicy::Automatic), 0 });
+            ApplyNow(scene, L::kSetDemandCommand, L::SetDemandCommand{ mountain.Line, 2'000, 30, 30 });
+            u32 rows = 0;
+            for (u64 at = At(7); at <= At(18); at += 1'800)
+            {
+                RunUntil(scene, at);
+                if (!read)
+                    continue;
+                const auto before = StateDigest::Compute(scene);
+                rows += static_cast<u32>(Problems::Collect(scene).Num());
+                for (const u64 thing : { mountain.Lift, mountain.Run })
+                    rows += static_cast<u32>(Problems::About(scene, thing).Num());
+                EXPECT_EQ(StateDigest::Compute(scene), before);
+            }
+            EXPECT_EQ(rows > 0, read);
+            return StateDigest::Compute(scene);
+        };
+        const auto open = day(*m_Scene, true);
+        auto other = Scene::Create();
+        other->SetRenderingEnabled(false);
+        other->PinGameContent();
+        ResetWaterSystems();
+        EXPECT_EQ(day(*other, false), open) << "the list open all day, or closed";
+    }
+} // namespace Kestrel::Tests

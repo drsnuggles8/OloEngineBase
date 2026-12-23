@@ -10,6 +10,7 @@
 #include <array>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 
 namespace OloEngine
@@ -127,6 +128,11 @@ namespace Kestrel::Construction
             return AcceptsOrdinaryGuests();
         }
     };
+
+    // Why something that is not green takes no guests, one sentence; empty for green.
+    [[nodiscard]] std::string_view Describe(Lifecycle status);
+    // The same for the temporary closures of a green one: "Closed for now: weather."; empty without any.
+    [[nodiscard]] std::string DescribeClosures(u32 closures);
 
     // What a placement would cost and rely on, or why it is refused.
     struct PlacementQuote

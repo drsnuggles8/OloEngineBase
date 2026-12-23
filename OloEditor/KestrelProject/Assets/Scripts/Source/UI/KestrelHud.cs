@@ -85,7 +85,11 @@ namespace Kestrel.UI
         private Entity m_Notice, m_Hover;
         private UITextComponent m_NoticeText, m_HoverText;
         private float m_NoticeTime;
-        private ulong m_Return, m_HoverId;
+        private ulong m_Return;
+        // What the pointer says about the thing under it, and its height.
+        private string m_HoverThing;
+        private float m_HoverThingAge, m_HoverThingHeight;
+        private readonly ProblemNotices m_News = new ProblemNotices(); // #2177
         private LiftQueueCard m_QueueCard; // #1861
         private string m_HoverGuests;
         private float m_HoverAge;
@@ -343,27 +347,49 @@ namespace Kestrel.UI
         {
             if (UpdateGuestsHover(dt, cursor, viewport))
             {
-                m_HoverId = 0;
+                m_HoverThing = null;
                 return;
             }
-            ulong id = 0;
-            if (m_Dock?.ActiveOverlay == MapOverlay.RunDifficulty && TryGetGround(cursor, viewport, out Vector3 absolute))
-                id = InternalCalls.Trail_GetAt(ref absolute);
-            if (id == 0)
+            m_HoverThingAge += dt;
+            if (m_HoverThingAge >= 0.1f)
             {
-                if (m_HoverId != 0)
-                    m_Visibility.SetShown(m_Hover, false);
-            }
-            else
-            {
-                if (id != m_HoverId)
+                m_HoverThingAge = 0;
+                string text = ThingAtPointer(cursor, viewport);
+                if (text != m_HoverThing)
                 {
-                    m_Visibility.SetShown(m_Hover, true);
-                    SetText(m_HoverText, m_View.FindBuilding(id)?.Name ?? $"Piste #{id}");
+                    m_HoverThing = text;
+                    m_Visibility.SetShown(m_Hover, text != null);
+                    if (text != null)
+                        SetText(m_HoverText, text);
+                    int lines = text == null ? 0 : text.Split('\n').Length;
+                    m_HoverThingHeight = lines <= 1 ? KestrelStyle.HoverHeight : KestrelStyle.HoverHeightTwoLines + (lines - 2) * KestrelStyle.HoverLineHeight;
                 }
-                PlaceHover(cursor, viewport, KestrelStyle.HoverHeight);
             }
-            m_HoverId = id;
+            if (m_HoverThing != null)
+                PlaceHover(cursor, viewport, m_HoverThingHeight);
+        }
+
+        // Why the thing a click would select does not work (#2177); with the Runs overlay a piste's name
+        // too when it works. Null over anything else, and while a tool builds.
+        private string ThingAtPointer(Vector2 cursor, Vector2 viewport)
+        {
+            bool runs = m_Dock?.ActiveOverlay == MapOverlay.RunDifficulty;
+            ulong id = 0;
+            if (runs && TryGetGround(cursor, viewport, out Vector3 onRun))
+                id = InternalCalls.Trail_GetAt(ref onRun);
+            bool piste = id != 0;
+            if (!piste)
+            {
+                if (m_BuildMode?.IsToolActive != false || !StrategyCamera.IsOverViewport(cursor, viewport) || IsPointerOverHud(cursor, viewport) ||
+                    !TryPick(cursor, viewport, out id, out Vector3? ground))
+                    return null;
+                if (id == 0 && ground is Vector3 absolute)
+                    id = InternalCalls.Trail_GetAt(ref absolute);
+                if (id == 0)
+                    return null;
+            }
+            string name = m_View.FindBuilding(id)?.Name ?? $"Piste #{id}";
+            return ProblemList.Hover(name, m_Resort.About(id), KestrelStyle.HoverColumns) ?? (piste ? name : null);
         }
         private int m_SelectedLift = -1;
         private ulong m_SelectedBuilding;
@@ -598,7 +624,10 @@ namespace Kestrel.UI
                 }
             }
             m_Resort.Refresh();
+            m_Resort.RefreshProblems(dt);
             UpdateTests(dt);
+            if (m_News.Next(m_Resort.Problems, (long)(m_View.Now / ResortCalendar.SecondsPerDay)) is string news)
+                Notice(news);
             FindDock();
             // Esc closes one thing at a time: the build menu, research, finance, the rating, the theme switcher, the advance dialog,
             // then the selection. A build tool cancels first (StrategyBuildMode), read from
@@ -996,17 +1025,20 @@ namespace Kestrel.UI
             m_SelectedBuilding = buildingId;
         }
 
-        // The nearest placed building under the cursor, in front of the terrain.
-        // A click on empty ground clears the selection.
-        private void Pick(Vector2 cursor, Vector2 viewport)
+        // The nearest placed building under the cursor, in front of the terrain; else 0 and the point on
+        // the ground, absolute metres, when there is one. False without a camera ray.
+        private bool TryPick(Vector2 cursor, Vector2 viewport, out ulong bestBuilding, out Vector3? ground)
         {
+            bestBuilding = 0;
+            ground = null;
+            if (viewport.X <= 0 || viewport.Y <= 0)
+                return false;
             var uv = new Vector2(cursor.X / viewport.X, 1 - cursor.Y / viewport.Y);
             if (!Camera.RenderedScreenToWorldRay(uv, out Vector3 origin, out Vector3 direction))
-                return;
+                return false;
             float terrainDistance = Physics.Raycast(origin, direction, 40000, out RaycastHit hit) && hit.EntityID == m_Terrain?.ID
                 ? hit.Distance
                 : float.MaxValue;
-            ulong bestBuilding = 0;
             float bestDistance = terrainDistance;
             Vector3 absoluteOrigin = origin + ConstructionCommands.WorldOrigin;
             foreach (IBuildingView building in m_View.Buildings)
@@ -1022,8 +1054,17 @@ namespace Kestrel.UI
                 }
             }
             if (bestBuilding == 0 && terrainDistance < float.MaxValue)
+                ground = hit.Position + ConstructionCommands.WorldOrigin;
+            return true;
+        }
+
+        // A click on empty ground clears the selection.
+        private void Pick(Vector2 cursor, Vector2 viewport)
+        {
+            if (!TryPick(cursor, viewport, out ulong bestBuilding, out Vector3? ground))
+                return;
+            if (ground is Vector3 absolute)
             {
-                var absolute = hit.Position + ConstructionCommands.WorldOrigin;
                 // With the Guests overlay on, a queue's mark opens its lift: from strategy
                 // distance the station itself is a few pixels wide.
                 ulong queue = m_Dock?.ActiveOverlay == MapOverlay.Guests ? InternalCalls.Overlay_GetLiftAt((uint)MapOverlay.Guests, ref absolute) : 0;
@@ -1169,8 +1210,8 @@ namespace Kestrel.UI
         internal static InfoPanelContent RoutePanel(IResortStateView view, IBuildingView row, bool isLift, bool expanded)
         {
             ILiftView line = expanded && isLift ? LineFor(view, row.Id) : null;
-            uint link = InternalCalls.Construction_GetOperation(row.Id, out ulong remaining, out uint cause, out uint committed, out long testCost);
-            return InfoPanel.ForRoute(row, isLift, link, remaining, (LiftCause)cause, committed != 0, testCost, line);
+            InternalCalls.Construction_GetOperation(row.Id, out ulong remaining, out _, out uint committed, out long testCost);
+            return InfoPanel.ForRoute(row, isLift, (view as IResortProblems)?.About(row.Id), remaining, committed != 0, testCost, line);
         }
 
         private void PresentInfoPanel()
@@ -1214,6 +1255,8 @@ namespace Kestrel.UI
                     : BuildingService.Describe(building, content, left, testCost, food ? FoodStop.At(building.Center, building.Id) : (FoodStop?)null,
                                                m_Resort.MealsToday, m_Resort.FoodIncomeToday);
             }
+            if (building != null && !route)
+                content = new InfoPanelContent(content.Title, content.Subtitle, content.Badge, ProblemList.PanelSummary(content.Summary, m_Resort.About(building.Id)), content.Detail);
             SetText(m_LiftEyebrow, plant ? "SNOW SERVICE" : food ? "FOOD AND SHELTER" : school ? "SKI SCHOOL" : PanelEyebrow(route, isLift, lift != null));
             SetText(m_LiftTitle, content.Title);
             SetText(m_LiftSubtitle, content.Subtitle);
@@ -1267,7 +1310,11 @@ namespace Kestrel.UI
             }
             m_Visibility.SetShown(m_LiftProgressEntity, testing);
             KestrelChrome.Progress(m_LiftProgress, BadgeTone.Caution, progress);
-            float cardHeight = testing ? 62 : 50;
+            // The card holds four lines; why it does not work and what helps can take more.
+            float more = Math.Max(0, content.Summary.Split('\n').Length - 4) * KestrelChrome.SmallType * 1.25f;
+            float cardHeight = (testing ? 62 : 50) + more;
+            m_Visibility.Place(m_LiftSummary?.Entity, new Vector2(27, 4), new Vector2(198, 42 + more));
+            m_Visibility.Place(m_LiftProgressEntity, new Vector2(9, 50 + more), new Vector2(213, 5));
             m_Visibility.Place(m_LiftCard, new Vector2(x, y), new Vector2(width, cardHeight));
             y += cardHeight + 6;
 

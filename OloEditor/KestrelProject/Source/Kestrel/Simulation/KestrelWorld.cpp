@@ -149,7 +149,6 @@ namespace Kestrel::World
             };
         }
 
-#if OLO_ENABLE_CSHARP_SCRIPTING
         // A junction can be reached both via the selected piste and via a
         // bypass. Keep those visits distinct, even when the bypass is shorter.
         bool HasReturn(const PisteNetwork::Graph& graph, const PisteNetwork::Segment& line, u64 requiredTrail,
@@ -185,73 +184,7 @@ namespace Kestrel::World
             return false;
         }
 
-        enum class Link : u32
-        {
-            Connected,
-            Missing,
-            NoAccess,
-            Closed
-        };
-
-        struct ReturnStatus
-        {
-            Link State = Link::Missing;
-            Lifts::StopCause Cause = Lifts::StopCause::None;
-
-            // For equal routes prefer a running lift. Otherwise its stopped
-            // neighbour's cause can hide the closure of their shared piste.
-            constexpr bool BetterThan(ReturnStatus other) const
-            {
-                if (State == other.State)
-                    return Cause == Lifts::StopCause::None && other.Cause != Lifts::StopCause::None;
-                if (State == Link::Connected || other.State == Link::Missing)
-                    return true;
-                return State == Link::Closed && other.State == Link::NoAccess;
-            }
-        };
-
-        static_assert(ReturnStatus{ Link::Closed }.BetterThan({ Link::Closed, Lifts::StopCause::UnderConstruction }));
-        static_assert(!ReturnStatus{ Link::Closed, Lifts::StopCause::UnderConstruction }.BetterThan({ Link::Closed }));
-
-        ReturnStatus ValleyLink(const Scene& scene, const Construction::Record& selected, u64 at)
-        {
-            const auto* network = PisteNetwork::Find(scene);
-            if (!network)
-                return {};
-            const auto& graph = network->GetGraph();
-            const auto availability = PisteNetwork::MakeAvailabilitySnapshot(scene, *network);
-            const auto* lifts = Lifts::Find(scene);
-            const u64 requiredTrail = selected.Trail.Piste ? selected.Id : 0;
-            ReturnStatus best;
-            for (const auto& [id, line] : graph.Segments)
-            {
-                if (line.Kind != PisteNetwork::SegmentKind::Lift || !line.ConstructionObject ||
-                    (!requiredTrail && line.ConstructionObject != selected.Id))
-                    continue;
-                const auto& bottom = network->GetNodes().at(line.From);
-                if (bottom.ConstructionObject != line.ConstructionObject || network->GetNodes().at(line.To).ConstructionObject != line.ConstructionObject)
-                    continue;
-                const bool access = FirstDescent::HasAccess(*network, bottom);
-                if (!access && !requiredTrail)
-                    return { Link::NoAccess };
-                const bool connected = access && HasReturn(graph, line, requiredTrail, availability);
-                if (!connected && !HasReturn(graph, line, requiredTrail))
-                    continue;
-
-                const auto* lift = lifts ? Lifts::FindLift(*lifts, id) : nullptr;
-                ReturnStatus candidate;
-                candidate.State = access ? Link::Closed : Link::NoAccess;
-                if (connected)
-                    candidate.State = Link::Connected;
-                candidate.Cause = lift ? Lifts::StatusAt(scene, *lift, at).Cause : Lifts::StopCause::NotInNetwork;
-                if (connected && candidate.Cause == Lifts::StopCause::None)
-                    return candidate;
-                if (candidate.BetterThan(best))
-                    best = candidate;
-            }
-            return best;
-        }
-
+#if OLO_ENABLE_CSHARP_SCRIPTING
         // Follow only downhill edges on a complete return path. On a
         // multi-piste descent the next click opens the next closed section.
         u64 ClosedReturn(u64 object)
@@ -339,11 +272,10 @@ namespace Kestrel::World
             const bool trail = found->Trail.Piste != 0;
             if (!trail && found->Kind != Construction::Kind::Lift)
                 return 0;
-            if (site->Parcel == FirstDescent::kParcel)
+            if (const auto result = ReturnOf(*scene, *found, at))
             {
-                const auto result = ValleyLink(*scene, *found, at);
-                *cause = static_cast<u32>(result.Cause);
-                return static_cast<u32>(result.State);
+                *cause = static_cast<u32>(result->Cause);
+                return static_cast<u32>(result->State);
             }
             const auto built = LiftTool::FindBuilt(*scene, trail ? found->Trail.FromOwner : id);
             if (!built)
@@ -410,6 +342,51 @@ namespace Kestrel::World
             return { { "world_seed", std::to_string(simulation.WorldSeed) }, { "rng_seeded", simulation.RngSeeded }, { "domains", domains } };
         }
     } // namespace
+
+    static_assert(ReturnStatus{ Link::Closed }.BetterThan({ Link::Closed, Lifts::StopCause::UnderConstruction }));
+    static_assert(!ReturnStatus{ Link::Closed, Lifts::StopCause::UnderConstruction }.BetterThan({ Link::Closed }));
+
+    std::optional<ReturnStatus> ReturnOf(const Scene& scene, const Construction::Record& selected, u64 at)
+    {
+        const auto* site = Construction::Find(scene);
+        if (!site || site->Parcel != FirstDescent::kParcel || (!selected.Trail.Piste && selected.Kind != Construction::Kind::Lift))
+            return std::nullopt;
+        const auto* network = PisteNetwork::Find(scene);
+        if (!network)
+            return ReturnStatus{};
+        const auto& graph = network->GetGraph();
+        const auto availability = PisteNetwork::MakeAvailabilitySnapshot(scene, *network);
+        const auto* lifts = Lifts::Find(scene);
+        const u64 requiredTrail = selected.Trail.Piste ? selected.Id : 0;
+        ReturnStatus best;
+        for (const auto& [id, line] : graph.Segments)
+        {
+            if (line.Kind != PisteNetwork::SegmentKind::Lift || !line.ConstructionObject ||
+                (!requiredTrail && line.ConstructionObject != selected.Id))
+                continue;
+            const auto& bottom = network->GetNodes().at(line.From);
+            if (bottom.ConstructionObject != line.ConstructionObject || network->GetNodes().at(line.To).ConstructionObject != line.ConstructionObject)
+                continue;
+            const bool access = FirstDescent::HasAccess(*network, bottom);
+            if (!access && !requiredTrail)
+                return ReturnStatus{ Link::NoAccess };
+            const bool connected = access && HasReturn(graph, line, requiredTrail, availability);
+            if (!connected && !HasReturn(graph, line, requiredTrail))
+                continue;
+
+            const auto* lift = lifts ? Lifts::FindLift(*lifts, id) : nullptr;
+            ReturnStatus candidate;
+            candidate.State = access ? Link::Closed : Link::NoAccess;
+            if (connected)
+                candidate.State = Link::Connected;
+            candidate.Cause = lift ? Lifts::StatusAt(scene, *lift, at).Cause : Lifts::StopCause::NotInNetwork;
+            if (connected && candidate.Cause == Lifts::StopCause::None)
+                return candidate;
+            if (candidate.BetterThan(best))
+                best = candidate;
+        }
+        return best;
+    }
 
     void NewWorld(Scene& scene, const GameNewWorldParams& params)
     {

@@ -193,6 +193,9 @@ namespace Kestrel.UI
             AQueueIsExplainedWithSharesThatAddUp();
             TheLegendsNotesTakeTheRoomThePanelLeaves();
             ThePatrolSaysWhatIsMostUrgent();
+            TheProblemListIsTheModulesRows();
+            ThePanelAndThePointerSayTheListsSentence();
+            OnlyANewSeriousProblemIsAnnounced();
             ThemeChecks.Run();
             if (s_Failures.Length > 0)
                 throw new InvalidOperationException("KestrelHud seam checks failed:\n" + s_Failures);
@@ -245,13 +248,77 @@ namespace Kestrel.UI
             run.State = PatrolView.Sweep.Pending;
             run.Held = false;
             run.CoverSeconds = uint.MaxValue;
+            run.Why = "Nobody has checked it today, so more guests get hurt.";
             details = PatrolView.Details(watch, run, calendar);
-            Expect(details.Contains("Open unswept") && details.Contains("No patroller on duty"), $"an unswept piste says so: '{details}'");
+            Expect(details.Contains(run.Why) && details.Contains("No patroller on duty"), $"an unswept piste says so in the module's words: '{details}'");
 
             Expect(PatrolView.NextCrew(watch, KeyCode.PageUp, out bool automatic, out uint crew) && !automatic && crew == 4, "up from automatic adds to the crew hired now");
             Expect(PatrolView.NextCrew(watch, KeyCode.PageDown, out automatic, out crew) && !automatic && crew == 2, "down takes one away");
             Expect(!PatrolView.NextCrew(watch, KeyCode.Home, out _, out _), "already automatic: nothing to send");
             Expect(!PatrolView.NextCrew(new PatrolView.Watch(), KeyCode.PageDown, out _, out _), "nobody left to take away");
+        }
+
+        // The list of problems (#2177): the module's rows as they come, words and order untouched.
+        private static void TheProblemListIsTheModulesRows()
+        {
+            const string rows = "3\t5\t301\t12 14\t2\tLift #12 and Lift #14 do not run\tIt has no operator.\tRaise the operator limit in its details, or set it to auto.\n" +
+                                "2\t13\t0\t7\t0\tA\\tB \\\\ C lacks snow\tThere is no snow on it.\tMake snow with guns beside it, or close it until it snows.\n" +
+                                "1\t21\t0\t\t120\tGuests: went hungry\t9 % of today's guests, and it costs 0.6 stars.\tBuild a hut or restaurant where they pass.";
+            List<ResortProblem> problems = ProblemList.Parse(rows, line => line == 301 ? 4 : -1);
+            ExpectEqual(3, problems.Count, "one problem a row");
+            ExpectEqual("Lift #12 and Lift #14 do not run", problems[0].What, "what does not work");
+            ExpectEqual("It has no operator.", problems[0].Why, "why, in the module's words");
+            Expect(problems[0].Level == ProblemLevel.Serious && problems[0].Lift == 4 && problems[0].Building == 12 && problems[0].HasPlace, "Show goes to the first of them");
+            ExpectEqual("A\tB \\ C lacks snow", problems[1].What, "a piste's name can hold anything");
+            Expect(problems[1].Lift == -1 && problems[1].Building == 7, "a piste has no lift");
+            Expect(!problems[2].HasPlace && problems[2].Things.Length == 0, "the guests' trouble has no place");
+            ExpectEqual("It has no operator.", ProblemList.WhyOf(problems, 14), "the Built tab names every one of them");
+            Expect(ProblemList.WhyOf(problems, 15) == null && ProblemList.WhyOf(null, 14) == null, "and nothing about a thing that works");
+            ExpectEqual(0, ProblemList.Parse("", line => -1).Count, "nothing is wrong");
+            ExpectEqual(0, ProblemList.Collect(new ClockOnly()).Count, "a view that knows of no problems has none");
+            foreach (ProblemLevel level in new[] { ProblemLevel.Note, ProblemLevel.Warning, ProblemLevel.Serious })
+                Expect(ProblemList.LevelName(level).Length > 0, $"{level} has a word, not only a colour");
+        }
+
+        private static void ThePanelAndThePointerSayTheListsSentence()
+        {
+            var noOperator = new ResortProblem(ProblemLevel.Serious, "Lift #1 does not run", "It has no operator.", "Raise the operator limit in its details, or set it to auto.", 1, 1, 0, 5, new[] { 1UL });
+            var queue = new ResortProblem(ProblemLevel.Warning, "Lift #1: 90 waiting, 25 min", "At its limit.", "A second lift here.", 1, 1, 416, 7, new[] { 1UL });
+            var closed = new ResortProblem(ProblemLevel.Note, "Lift #1 is not open", "It is not open.", "Test it, then open it.", 1, 1, 0, 0, new[] { 1UL });
+            var resort = new PlaceholderResort(() => 0, () => new List<BuildingRecord> { PlacedTicketOfficeFixture() });
+            resort.Advance(0);
+            IBuildingView row = resort.FindBuilding(42);
+            string[] stopped = InfoPanel.ForRoute(row, true, new[] { noOperator }, 0, true, 1_000, null).Summary.Split('\n');
+            ExpectEqual(noOperator.Why, stopped[1], "the panel's second line says why");
+            Expect(string.Join(" ", stopped).Contains("Helps: " + noOperator.Helps), "and what helps");
+            foreach (string line in stopped)
+                Expect(line.Length <= 60, $"a line fits the card: '{line}'");
+            Expect(InfoPanel.ForRoute(row, true, new[] { queue }, 0, true, 1_000, null).Summary.Contains("Connected"), "a queue is told by its own card");
+            Expect(InfoPanel.ForRoute(row, true, null, 0, true, 1_000, null).Summary.Contains("Connected"), "a lift without a problem runs");
+            string shut = ProblemList.PanelSummary("Closed\nIt is not open.\nTest 10 before opening", new[] { closed });
+            ExpectEqual("Closed\nIt is not open.\nTest 10 before opening", shut, "nothing is said twice, and the buttons say what to do");
+            ExpectEqual("Lift #1\nIt has no operator.", ProblemList.Hover("Lift #1", new[] { noOperator, queue }, 44), "the pointer names the thing and says why");
+            Expect(ProblemList.Hover("Lift #1", new ResortProblem[0], 44) == null, "nothing to say about a lift that works");
+        }
+
+        private static void OnlyANewSeriousProblemIsAnnounced()
+        {
+            ResortProblem Of(ProblemLevel level, uint cause, params ulong[] things) =>
+                new ResortProblem(level, $"Lift #{things[0]} does not run", "It has no operator.", "Hire.", 1, things[0], 0, cause, things);
+            var news = new ProblemNotices();
+            Expect(news.Next(null, 0) == null, "no list yet");
+            var start = new[] { Of(ProblemLevel.Serious, 5, 1) };
+            Expect(news.Next(start, 0) == null, "what is wrong when the game starts waits in the list");
+            Expect(news.Next(start, 0) == null && news.Next(start, 40) == null, "a problem that stays is not told again, however long");
+            Expect(news.Next(new[] { Of(ProblemLevel.Serious, 5, 1), Of(ProblemLevel.Warning, 7, 2) }, 40) == null, "a warning is no notice");
+            var joined = new[] { Of(ProblemLevel.Serious, 5, 1, 3) };
+            ExpectEqual("Lift #1 does not run. It has no operator.", news.Next(joined, 41), "another lift with the same cause is news");
+            Expect(news.Next(joined, 41) == null, "once");
+            Expect(news.Next(start, 41) == null && news.Next(joined, 41) == null, "one that comes and goes is told once a day");
+            Expect(news.Next(start, 42) == null && news.Next(joined, 42) != null, "and again another day");
+            Expect(news.Next(new ResortProblem[0], 42) == null, "nothing wrong, nothing said");
+            string text = ProblemNotices.Text(new ResortProblem(ProblemLevel.Serious, "Lift #1, Lift #2 and 14 more do not run", "Its line is not in the piste network.", ""));
+            ExpectEqual("Lift #1, Lift #2 and 14 more do not run.", text, "a notice is one line; the list has the rest");
         }
 
         public static void ChangeGrooming()
@@ -534,16 +601,11 @@ namespace Kestrel.UI
             ExpectEqual(BadgeTone.Alert, InfoPanel.BuildingBadge(BuildingLifecycle.Closed, BuildingClosures.None).Tone, "closed is red");
             ExpectEqual("Testing   60 sim s left", InfoPanel.TestStatus(60), "the clock owns the countdown");
             ExpectEqual("Test complete   Ctrl+G open", InfoPanel.TestStatus(0), "open only when ready");
-            ExpectEqual("Missing piste from top to base", InfoPanel.Connection(1, LiftCause.None), "no return");
-            ExpectEqual("No base access at bottom station", InfoPanel.Connection(2, LiftCause.None), "missing access");
-            ExpectEqual("Return piste closed", InfoPanel.Connection(3, LiftCause.None), "closed return");
-            ExpectEqual("NoOperators   No lift staff", InfoPanel.Connection(0, LiftCause.NoOperators), "sandbox hold");
             ExpectEqual("Closed", InfoPanel.BuildingBadge(BuildingLifecycle.Closed, BuildingClosures.None).Label, "red is closed");
             ExpectEqual("Test run", InfoPanel.BuildingBadge(BuildingLifecycle.TestRun, BuildingClosures.None).Label, "yellow is a test run");
             ExpectEqual("Open", InfoPanel.BuildingBadge(BuildingLifecycle.Open, BuildingClosures.None).Label, "green is open");
-            ExpectEqual("Closed for now: weather, safety",
-                        InfoPanel.BuildingBadge(BuildingLifecycle.Open, BuildingClosures.Weather | BuildingClosures.Safety).Label,
-                        "an open building closed for now names why");
+            ExpectEqual("Closed for now", InfoPanel.BuildingBadge(BuildingLifecycle.Open, BuildingClosures.Weather | BuildingClosures.Safety).Label,
+                        "an open building can be closed for now; the module says why");
             ExpectEqual("Status unavailable", InfoPanel.BuildingBadge(null, BuildingClosures.None).Label, "no lifecycle is said, not guessed");
             var glyphs = new HashSet<string>();
             foreach (BuildingLifecycle? lifecycle in new BuildingLifecycle?[] { BuildingLifecycle.Closed, BuildingLifecycle.TestRun, BuildingLifecycle.Open, null })
@@ -669,8 +731,6 @@ namespace Kestrel.UI
             ExpectEqual(LiftStatus.Stopped, LiftCauses.Status(LiftOperation.TestRun, LiftCause.TestRun), "a test run carries no public riders");
             ExpectEqual(LiftStatus.Stopped, LiftCauses.Status(LiftOperation.Stopped, LiftCause.NoOperators), "no operators stops it");
             ExpectEqual(LiftStatus.Closed, LiftCauses.Status(LiftOperation.Stopped, LiftCause.AfterHours), "after hours it is closed");
-            foreach (LiftCause cause in Enum.GetValues(typeof(LiftCause)))
-                Expect(cause == LiftCause.None || !string.IsNullOrEmpty(LiftCauses.Describe(cause)), $"cause {cause} is said in words");
             ExpectEqual("No lifts built yet", HudFormat.LiftOperations(new List<ILiftView>()), "an empty lift list is a fact, not unavailable");
 
             var resort = new PlaceholderResort(() => 0);

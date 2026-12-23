@@ -132,6 +132,9 @@ namespace Kestrel::Patrol
     [[nodiscard]] bool HoldsRun(const KestrelPatrolComponent& patrol, u64 segment);
     // Whether nobody has checked the run today. Its hidden rocks and ice hurt more guests.
     [[nodiscard]] bool IsUnswept(const KestrelPatrolComponent& patrol, u64 segment);
+    // Why a run waits, or what an unswept one costs, one short sentence; empty for a run
+    // that is closed or swept. `held` is HoldsRun's answer.
+    [[nodiscard]] std::string_view Describe(SweepState state, bool held);
     // When somebody is with the guest of a rescue: the patroller on the way, else the
     // mountain rescue, and at midnight at the latest, which takes everybody home.
     struct Help

@@ -149,7 +149,8 @@ namespace Kestrel.UI
         }
 
         /// <summary>Each built object with its lifecycle as a glyph and words (red, yellow and green
-        /// never by colour alone), and the build mode's last refusal when it concerned that object.
+        /// never by colour alone), and the build mode's last refusal when it concerned that object, else why
+        /// it does not work when the list of problems names it (#2177).
         /// The row ID is the construction record, including for lift lines and named pistes.</summary>
         internal static BuildMenuRow[] Built(IEnumerable<BuildingRecord> records, IResortStateView view,
                                              IReadOnlyDictionary<ulong, string> refusals = null)
@@ -161,7 +162,8 @@ namespace Kestrel.UI
                 StatusBadge badge = InfoPanel.BuildingBadge(building?.Lifecycle, building?.Closures ?? BuildingClosures.None);
                 string refusal = null;
                 refusals?.TryGetValue(record.Id, out refusal);
-                string note = !string.IsNullOrEmpty(refusal) ? $"Refused: {refusal}" : $"Paid {KestrelMoney.FormatMoney(record.Cost)}";
+                string note = !string.IsNullOrEmpty(refusal) ? $"Refused: {refusal}"
+                    : ProblemList.WhyOf((view as IResortProblems)?.Problems, record.Id) ?? $"Paid {KestrelMoney.FormatMoney(record.Cost)}";
                 rows.Add(new BuildMenuRow(record.Id.ToString(), record.Name, badge.Label, true, false, note, badge.Glyph, badge.Tone));
             }
             return rows.ToArray();
