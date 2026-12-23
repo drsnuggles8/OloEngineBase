@@ -183,6 +183,8 @@ namespace Kestrel::Tests
         EXPECT_EQ(found.size(), 8u) << "every ability has its own on either ground";
         EXPECT_EQ(motion.Sets[0].TurnsOf(249, 0.1f).Ability, 0u);
         EXPECT_EQ(motion.Sets[0].TurnsOf(250, 0.1f).Ability, 1u);
+        EXPECT_EQ(motion.Sets[0].TurnsOf(600, 0.1f, 1.6f).Pose, GC::Clip::TurnsExpertSteep) << "where nothing wider fits";
+        EXPECT_EQ(motion.Sets[0].TurnsOf(100, 0.1f, 1.6f).Pose, GC::Clip::TurnsBeginner) << "who plants no pole";
     }
 
     // The owner's decision on #1748: a second set, with a sideways stance, needs files and
@@ -372,14 +374,23 @@ namespace Kestrel::Tests
         clips.Duration.fill(1.0f);
         const auto& names = GuestMotion::Active().Sets[0].Clips;
         u32 planted = 0;
-        for (const f32 along : { 100.0f, 200.0f, 500.0f })
+        struct Place
         {
-            const GC::ProxyWorld world = OneRun(7, 1, 2, along);
+            f32 Along;
+            f32 HalfWidth;
+        };
+        // The last ones are as narrow as a run may be built, where their usual turns do not fit.
+        for (const auto [along, halfWidth] : { Place{ 100.0f, 15.0f }, Place{ 200.0f, 15.0f }, Place{ 500.0f, 15.0f }, Place{ 100.0f, 2.0f }, Place{ 500.0f, 2.0f } })
+        {
+            GC::ProxyWorld world = OneRun(7, 1, 2, along);
+            for (auto& half : world.Runs.at(7).HalfWidth)
+                half = halfWidth;
+            world.Runs.at(7).Narrowest = halfWidth;
             for (const u16 skill : { u16{ 600 }, u16{ 950 } })
             {
                 for (const u64 serial : { 78u, 79u, 80u, 81u })
                 {
-                    SCOPED_TRACE(std::format("{} m, skill {}, guest {}", along, skill, serial));
+                    SCOPED_TRACE(std::format("{} m, {} m to either side, skill {}, guest {}", along, halfWidth, skill, serial));
                     G::Guest guest = Skier(serial, skill, 7, 2);
                     std::vector<glm::vec3> points; // of the plant it passes
                     // The first and the last turn swing in and out, so their line is not the
@@ -428,6 +439,123 @@ namespace Kestrel::Tests
             }
         }
         EXPECT_GT(planted, 40u) << "control: poles were planted";
+    }
+
+    // The same on a run too short for a turn, whichever of its ends the skier stands at, and
+    // whoever falls slides the way the skis point, seen from above, on the steepest ground too.
+    TEST(GuestCrowd, AFallBeginsInTheRightPoseOnAShortRunAndSlidesTheWayTheSkisPoint)
+    {
+        u32 shortFalls = 0;
+        for (const bool through : { false, true })
+        {
+            GC::ProxyWorld world = OneRun(7, 1, 2, 30.0f);
+            for (auto& point : world.Runs.at(7).Points)
+                point.y *= 0.03f;
+            auto& run = world.Runs.at(7);
+            for (i32 i = 1; i < run.Points.Num(); ++i)
+                run.Along[i] = run.Along[i - 1] + glm::distance(run.Points[i - 1], run.Points[i]);
+            run.Length = run.Along.Last();
+            run.From = 1;
+            run.To = 2;
+            world.TickSeconds = 60.0;
+            world.Watching = true;
+            const GC::Passage passage{ through ? LookAhead::Came::Run : LookAhead::Came::Lift, nullptr };
+            for (u64 serial = 1; serial <= 40; ++serial)
+            {
+                G::Guest guest = Skier(serial, 600, 7, 2);
+                guest.WakeAt = guest.Since + 4 + serial % 5;
+                guest.Day.Injured = 1;
+                GC::Proxy last;
+                ASSERT_TRUE(GC::MapGuest(guest, world, 1'000.0, 0.0f, last, passage));
+                for (f64 now = 1'000.0; now <= static_cast<f64>(guest.WakeAt); now += 1.0 / 120.0)
+                {
+                    GC::Proxy proxy;
+                    ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy, passage));
+                    if (proxy.Pose != last.Pose)
+                    {
+                        EXPECT_EQ(Meets(proxy, 0.05f), Meets(last, 0.05f)) << "guest " << serial << ", clip " << static_cast<u32>(last.Pose) << " at " << last.Hold << " to "
+                                                                           << static_cast<u32>(proxy.Pose) << " at " << proxy.Hold;
+                        shortFalls += last.Pose == GC::Clip::Straight && (proxy.Pose == GC::Clip::Fall || proxy.Pose == GC::Clip::FallForward);
+                    }
+                    last = proxy;
+                }
+            }
+        }
+        EXPECT_GT(shortFalls, 5u) << "control: some fell without a turn before";
+
+        const GC::ProxyWorld steep = OneRun(7, 1, 2);
+        u32 slides = 0;
+        for (u64 serial = 10; serial < 30; ++serial)
+        {
+            G::Guest guest = Skier(serial, 600, 7, 2);
+            guest.WakeAt = guest.Since + 20;
+            guest.Day.Injured = 1;
+            guest.Lateral = 0;
+            GC::Proxy last;
+            ASSERT_TRUE(GC::MapGuest(guest, steep, 1'000.0, 0.0f, last));
+            for (f64 now = 1'000.0; now < 1'020.0; now += 0.05)
+            {
+                GC::Proxy proxy;
+                ASSERT_TRUE(GC::MapGuest(guest, steep, now, 0.0f, proxy));
+                const glm::vec3 way = proxy.Position - last.Position;
+                if (last.Pose == GC::Clip::FallForward && glm::length(way) > 0.05f)
+                {
+                    EXPECT_NEAR(std::atan2(way.x, way.z), proxy.Yaw, 0.02f) << "guest " << serial;
+                    ++slides;
+                }
+                last = proxy;
+            }
+        }
+        EXPECT_GT(slides, 100u);
+    }
+
+    // Who comes to a queue does not begin in the middle of something, and a lift that stops
+    // meanwhile holds what they do like everything else about it.
+    TEST(GuestCrowd, AStoppedLiftStartsNobodyInTheMiddleOfSomething)
+    {
+        Lifts::Machine machine;
+        machine.Aerial = true;
+        machine.CarrierCapacity = 1;
+        machine.RopeSpeedMm = 2'200;
+        machine.IntervalMs = 60'000;
+        GC::ProxyWorld world;
+        world.TickSeconds = 60.0;
+        GC::Line lift;
+        lift.Top = { 0.0f, 20.0f, 100.0f };
+        lift.Queue = LiftBoarding::PlanValley(machine, 1.2f);
+        world.Lifts.emplace(9, lift);
+        auto& line = world.Cableways.Lines[50];
+        line.Lift = 9;
+        line.Machine = machine;
+        line.Bottom = lift.Queue;
+        line.Foreseen = true;
+        world.Cableways.Records.emplace(9, 50);
+        constexpr f64 came = 32'400.0;
+        constexpr f64 stops = came + 1.0;
+        u32 would = 0;
+        for (u64 serial = 1; serial <= 200; ++serial)
+        {
+            const u64 id = Lifts::kGuestRiderBit | serial;
+            world.Riders.Reset();
+            world.Riders.Add({ id, 9, 12, 0, 0.0f, false, 12 }); // in an outer file: nobody to talk to
+            G::Guest guest;
+            guest.Id = id;
+            guest.Act = G::Activity::WithLift;
+            guest.Where = 9;
+            guest.Since = static_cast<u64>(came);
+            for (f64 now = stops; now < stops + 6.0; now += 0.5)
+            {
+                line.RiderTime = stops;
+                GC::Proxy proxy;
+                ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy));
+                EXPECT_TRUE(proxy.Pose == GC::Clip::Queue || proxy.Hold < 0.17f || (proxy.Hold >= 0.5f && proxy.Hold < 0.67f)) << "guest " << serial << " at " << now;
+            }
+            guest.Since -= 600;
+            GC::Proxy proxy;
+            ASSERT_TRUE(GC::MapGuest(guest, world, stops, 0.0f, proxy));
+            would += proxy.Pose != GC::Clip::Queue && std::fmod(proxy.Hold, 0.5f) > 0.2f;
+        }
+        EXPECT_GT(would, 5u) << "control: who has stood there for long is in the middle of something";
     }
 
     TEST(GuestCrowd, AnInjuredSkierFallsPartWayDownAndStaysDown)
@@ -656,6 +784,18 @@ namespace Kestrel::Tests
         }
         ASSERT_TRUE(GC::MapGuest(next.After, world, 1'300.0, 0.0f, proxy, { LookAhead::Came::Run, nullptr }));
         EXPECT_LT(glm::distance(proxy.Position, last.Position), 0.3f);
+        // It crosses the junction at a skier's pace: 1,503 m in 300 s, on both sides of it.
+        for (const f64 before : { 1.0 / 60.0, 0.5 })
+        {
+            GC::Proxy here, there;
+            ASSERT_TRUE(GC::MapGuest(guest, world, 1'300.0 - before, 0.0f, here, known));
+            ASSERT_TRUE(GC::MapGuest(guest, world, 1'300.0, 0.0f, there, known));
+            EXPECT_GT(glm::distance(here.Position, there.Position), 3.0f * static_cast<f32>(before));
+            const GC::Passage came{ LookAhead::Came::Run, nullptr };
+            ASSERT_TRUE(GC::MapGuest(next.After, world, 1'300.0, 0.0f, here, came));
+            ASSERT_TRUE(GC::MapGuest(next.After, world, 1'300.0 + before, 0.0f, there, came));
+            EXPECT_GT(glm::distance(here.Position, there.Position), 3.0f * static_cast<f32>(before));
+        }
         // Control: a guest who stops there is somewhere else shortly before.
         GC::Proxy stops;
         ASSERT_TRUE(GC::MapGuest(guest, world, 1'296.0, 0.0f, proxy, known));

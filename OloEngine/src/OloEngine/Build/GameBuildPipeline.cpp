@@ -878,7 +878,16 @@ namespace OloEngine
                         {
                             consider(scalar, name);
                             if (scalar.ends_with(".json"))
-                                documents.push_back(scalar); });
+                                documents.push_back(scalar);
+                            // A file it names and nobody has would be missed only in the game.
+                            // consider() reports the two rooted spellings itself.
+                            const std::filesystem::path path = std::filesystem::path(scalar).lexically_normal();
+                            if (scalar.find('/') == std::string::npos || scalar.find_first_of(" :\r\n") != std::string::npos || !path.has_extension() ||
+                                path.is_absolute() || *path.begin() == ".." || *path.begin() == "assets" || StartsWithComponents(path, assetDirectoryName))
+                                return;
+                            std::error_code missing;
+                            if (!std::filesystem::exists(projectDir / assetDirectoryName / path, missing) && !std::filesystem::exists(engineRoot / path, missing))
+                                report(name + ": " + scalar + " (no such file in the project or the engine)"); });
         }
 
         // What the game module opens by path itself, no scene naming it.

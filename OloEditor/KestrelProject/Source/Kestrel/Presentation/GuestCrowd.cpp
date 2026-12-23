@@ -32,6 +32,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <numbers>
 #include <optional>
@@ -491,9 +492,11 @@ namespace Kestrel::GuestCrowd
             f32 Width = 0.0f;
             std::optional<Stand> From;
             std::optional<Stand> To;
+            bool Through = false; // it comes through From, and through To, without a stop
+            bool Passes = false;
 
             RunLine(const Path& run, const Guests::Guest& guest, const GuestMotion::Set& motion, f32 cruising)
-                : Run(run), Guest(guest), Manner(motion.TurnsOf(guest.Skill, GradeOf(run))), Cruising(cruising)
+                : Run(run), Guest(guest), Manner(motion.TurnsOf(guest.Skill, GradeOf(run), RoomOn(run))), Cruising(cruising)
             {
                 Join = std::max(std::min(kJoinRunMetres, 0.45f * run.Length), 1e-3f);
                 Upright = kUprightShare * Join;
@@ -524,6 +527,12 @@ namespace Kestrel::GuestCrowd
             [[nodiscard]] static f32 GradeOf(const Path& run)
             {
                 return run.Points.IsEmpty() || run.Length <= 0.0f ? 0.0f : (run.Points[0].y - run.Points.Last().y) / run.Length;
+            }
+
+            // How far to either side it can swing where the run is narrowest.
+            [[nodiscard]] static f32 RoomOn(const Path& run)
+            {
+                return run.Narrowest > 0.0f ? kEdgeShare * run.Narrowest / kWidestTurns : std::numeric_limits<f32>::max();
             }
 
             // The phase of its turning clip there: the weave's own, so the skier leans
@@ -564,10 +573,17 @@ namespace Kestrel::GuestCrowd
                 distance = std::clamp(distance, 0.0f, Run.Length);
                 const PathSample at = SampleAt(Run, distance);
                 glm::vec3 point = Beside(at, Aside(distance, at.HalfWidth));
+                // Who stands at an end comes to rest there. Who does not is only moved
+                // over to the place, and keeps its pace along the run.
+                const auto join = [&](const glm::vec3& place, f32 end, f32 weight, bool moving)
+                {
+                    const PathSample there = SampleAt(Run, end);
+                    return moving ? point + (place - Beside(there, Aside(end, there.HalfWidth))) * (1.0f - weight) : glm::mix(place, point, weight);
+                };
                 if (From)
-                    point = glm::mix(From->Position, point, Ease(distance / Join));
+                    point = join(From->Position, 0.0f, Ease(distance / Join), Through);
                 if (To)
-                    point = glm::mix(To->Position, point, Ease((Run.Length - distance) / Join));
+                    point = join(To->Position, Run.Length, Ease((Run.Length - distance) / Join), Passes);
                 return point;
             }
 
@@ -622,7 +638,7 @@ namespace Kestrel::GuestCrowd
                 {
                     out.Pose = Clip::Straight;
                     const bool before = Cycles > 0.0f && distance < Begin;
-                    const f32 from = before || Cycles <= 0.0f ? (sets ? Upright : 0.0f) : End + Lead;
+                    const f32 from = before || Cycles <= 0.0f ? (sets ? Upright : 0.0f) : End + Lead; // FallsAt too
                     const f32 to = before ? Begin - Lead : Run.Length - (stops ? Upright : 0.0f);
                     out.Hold = StraightPhase(distance, from, to);
                 }
@@ -630,14 +646,16 @@ namespace Kestrel::GuestCrowd
 
             // Where a fall begins that should begin near `distance`: only where it can be
             // joined to the pose before it.
-            [[nodiscard]] f32 FallsAt(f32 distance) const
+            [[nodiscard]] f32 FallsAt(f32 distance, bool sets, bool stops) const
             {
                 if (Cycles > 0.0f)
                     return Begin + Length * std::clamp(std::round((distance - Begin) / Length), 0.0f, Cycles);
                 // On a run too short for a turn, a whole cycle of riding straight after its beginning.
-                const f32 cycles = std::round((Run.Length - 2.0f * Upright) / std::max(Cruising * kStraightSeconds, 1e-3f));
-                const f32 cycle = (Run.Length - 2.0f * Upright) / std::max(cycles, 1.0f);
-                return cycles > 0.0f ? Upright + cycle * std::round((distance - Upright) / cycle) : distance;
+                const f32 from = sets ? Upright : 0.0f;
+                const f32 way = Run.Length - (stops ? Upright : 0.0f) - from;
+                const f32 cycles = std::round(way / std::max(Cruising * kStraightSeconds, 1e-3f));
+                const f32 cycle = way / std::max(cycles, 1.0f);
+                return cycles > 0.0f ? from + cycle * std::round((distance - from) / cycle) : distance;
             }
         };
 
@@ -713,10 +731,16 @@ namespace Kestrel::GuestCrowd
 
             const f32 cruising = full * path.Length / static_cast<f32>(moving);
             RunLine line(path, guest, motion, cruising);
+            line.Through = through;
+            line.Passes = passes;
+
+            // Whether it stands at the ends of its run: the same all the way down it.
+            const bool sets = !through && path.From && world.Nodes.contains(path.From);
+            const bool stops = !passes && path.To && world.Nodes.contains(path.To);
 
             // An injured skier falls part-way down and lies there until the
             // patrol's abstract recovery at the run's end (guests.md).
-            const f32 crashAt = line.FallsAt(path.Length * (kCrashFrom + kCrashSpan * Unit(guest.Id ^ guest.Since, 5)));
+            const f32 crashAt = line.FallsAt(path.Length * (kCrashFrom + kCrashSpan * Unit(guest.Id ^ guest.Since, 5)), sets, stops);
             const bool fallen = injured && t * path.Length >= crashAt;
             const f32 s = fallen ? crashAt : t * path.Length;
 
@@ -754,6 +778,7 @@ namespace Kestrel::GuestCrowd
                         // Turned into the next run where that one begins.
                         RunLine ahead(onward->second, next->After, motion, cruising);
                         ahead.From = Stand{ *at, 0.0f };
+                        ahead.Through = true;
                         line.To = Stand{ *at, YawOf(ahead.At(kHeadingMetres) - ahead.At(0.0f)) };
                     }
                 }
@@ -771,9 +796,6 @@ namespace Kestrel::GuestCrowd
                         line.To = WithinReach(world, path.To, *line.To);
                 }
             }
-            // Whether it stands at the ends of its run: the same all the way down it.
-            const bool sets = !through && path.From && world.Nodes.contains(path.From);
-            const bool stops = !passes && path.To && world.Nodes.contains(path.To);
             out.Position = line.At(s);
             out.Yaw = line.Heading(s, sample);
             const f32 left = path.Length - s;
@@ -827,7 +849,9 @@ namespace Kestrel::GuestCrowd
                                                                  : kSlideOnSide;
             const f32 slid = std::clamp((after - caught) / slide, 0.0f, 1.0f);
             const f32 gone = cruising * (std::min(after, caught) + 0.5f * slide * (1.0f - (1.0f - slid) * (1.0f - slid)));
-            const f32 bearing = out.Yaw - YawOf(RunLine::Flat(sample));
+            // Its heading is seen from above, and the run's own metres lie on the slope.
+            const f32 seen = out.Yaw - YawOf(RunLine::Flat(sample));
+            const f32 bearing = std::atan2(std::sin(seen) * glm::length(glm::vec2(sample.Tangent.x, sample.Tangent.z)), std::cos(seen));
             const PathSample stopped = SampleAt(path, crashAt + gone * std::cos(bearing));
             const f32 aside = line.Aside(crashAt, sample.HalfWidth);
             const f32 edge = std::max(kEdgeShare * stopped.HalfWidth, std::abs(aside));
@@ -842,7 +866,7 @@ namespace Kestrel::GuestCrowd
         [[nodiscard]] f32 RidePhase(const LiftVisuals::Line& line, const LiftVisuals::RiderPose& pose)
         {
             const f64 speed = static_cast<f64>(line.Bottom.RopeSpeed) * line.ArcScale;
-            const f64 taken = static_cast<f64>(line.Bottom.TakenAfter()) / line.ArcScale;
+            const f64 taken = line.TakenAt / speed;
             const f64 released = pose.Since + static_cast<f64>(line.Top.Release - pose.FromTop) / speed;
             if (released <= taken)
                 return 0.0f;
@@ -868,7 +892,7 @@ namespace Kestrel::GuestCrowd
                 out.Hold = RidePhase(*line, pose);
             const f32 speed = line->Bottom.RopeSpeed * static_cast<f32>(line->ArcScale);
             const f32 letGo = line->Top.Release;
-            if (line->Near && pose.Grip >= 0 && pose.Since <= line->Bottom.TakenAfter() + 0.1f)
+            if (line->Near && pose.Grip >= 0 && pose.Since <= line->TakenAt / speed + 0.1)
             {
                 // Where the carrier has it, along the line and beside where it stands.
                 const auto& station = line->Stations[0];
@@ -1019,7 +1043,8 @@ namespace Kestrel::GuestCrowd
             out.Yaw = queue.Yaw;
             Pose(queue.Moment, animation, guest.Id, out);
             // What it would have been doing already when it came is not begun in the middle.
-            if (queue.Moment.Into > 0.0 && queue.Moment.Into > now - KnownFrom(world, guest.Since) - settling)
+            // By the lift's own time, as what it does: a stop holds both.
+            if (queue.Moment.Into > 0.0 && queue.Moment.Into > (built ? built->RiderTime : now) - KnownFrom(world, guest.Since) - settling)
                 Standing(queue.At, queue.Yaw, animation, guest.Id, out);
             return true;
         }
@@ -1188,6 +1213,7 @@ namespace Kestrel::GuestCrowd
                         path.Along.Add(path.Points.IsEmpty() ? 0.0f : path.Along.Last() + glm::distance(path.Points.Last(), point));
                         path.Points.Add(point);
                         path.HalfWidth.Add(static_cast<f32>(sample.Width) * 0.005f);
+                        path.Narrowest = path.Points.Num() == 1 ? path.HalfWidth.Last() : std::min(path.Narrowest, path.HalfWidth.Last());
                     }
                     path.Length = path.Along.IsEmpty() ? 0.0f : path.Along.Last();
                     path.From = corridor.Edge.From;

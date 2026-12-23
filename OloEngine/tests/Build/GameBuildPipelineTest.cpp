@@ -838,6 +838,20 @@ TEST(GameBuildPipelineTest, ModuleContentFollowsItsJsonFiles)
         EXPECT_TRUE(fs::exists(output / "Assets" / file)) << file;
     EXPECT_FALSE(fs::exists(output / "Assets/Models/Board/Other.gltf")) << "control: only what is named";
     EXPECT_TRUE(unresolved.empty()) << (unresolved.empty() ? std::string{} : unresolved[0]);
+
+    // What one of them names and nobody has is reported, at every depth.
+    std::ofstream(project / "Assets/Models/Sets.json") << R"({"sets": ["Models/Board/Set.json", "Models/Sled/Set.json"]})";
+    std::ofstream(project / "Assets/Models/Board/Set.json") << R"({"name": "Board and/or skis", "bodies": [{"model": "Models/Board/Gone.gltf"}]})";
+    const auto broken = OloEngine::Tests::TempDir("module-json-broken");
+    unresolved.clear();
+    ASSERT_TRUE(StageSceneReferencedContent({ scene }, project, "Assets", engine, broken, copiedCount, unresolved, errorMessage,
+                                            moduleContent))
+        << errorMessage;
+    ASSERT_EQ(unresolved.size(), 2u);
+    for (const char* gone : { "Models/Sled/Set.json", "Models/Board/Gone.gltf" })
+        EXPECT_TRUE(std::ranges::any_of(unresolved, [&](const std::string& line)
+                                        { return line.find(gone) != std::string::npos; }))
+            << gone;
 }
 
 // A module names its content explicitly, so a path with no slash or dot (an

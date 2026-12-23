@@ -127,11 +127,21 @@ namespace Kestrel::GuestMotion
         return kClipNames;
     }
 
-    const Turns& Set::TurnsOf(u32 skill, f32 grade) const
+    const Turns& Set::TurnsOf(u32 skill, f32 grade, f32 room) const
     {
         const auto reached = static_cast<u32>(std::ranges::count_if(FromSkill, [skill](u32 from)
                                                                     { return skill >= from; }));
-        return Rows[std::max(reached, 1u) - 1 + (grade >= SteepGrade ? kAbilities : 0)];
+        const Turns& usual = Rows[std::max(reached, 1u) - 1 + (grade >= SteepGrade ? kAbilities : 0)];
+        constexpr u32 plantsFrom = 2;
+        if (usual.Ability < plantsFrom || usual.Width <= room)
+            return usual;
+        const Turns* narrowest = &usual;
+        for (const Turns& row : Rows)
+        {
+            if (row.Ability >= plantsFrom && row.Width < narrowest->Width)
+                narrowest = &row;
+        }
+        return *narrowest;
     }
 
     std::optional<u32> Library::BodyOf(u64 hash, i32 year) const

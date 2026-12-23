@@ -1206,7 +1206,8 @@ namespace Kestrel::Tests
                 case TBar:
                     // Getting on ends, and getting off begins, in the first pose of these: at
                     // any other moment of the swing the legs would jump.
-                    return isAt(0.0f) || isAt(1.0f) ? std::optional(1) : std::nullopt;
+                    // Two frames of 1/30 s, no more: these are not in a hurry.
+                    return std::abs(std::remainder(phase, 1.0f)) < 0.034f ? std::optional(1) : std::nullopt;
                 default:
                     return std::nullopt;
             }

@@ -105,6 +105,7 @@ namespace Kestrel::LiftVisuals
         bool Tow = false;
         f64 Travel = 0.0;
         f64 ArcScale = 1.0; // sampled cable metres per machine metre
+        f64 TakenAt = 0.0;  // cable metres past the lower wheel where a carrier has its rider for good
         f64 Displayed = -1.0;
         f64 RiderTime = -1.0;
         f64 Started = -1.0;

@@ -76,7 +76,8 @@ namespace Kestrel::GuestCrowd
         OloEngine::TArray<f32> CrossGrade; // rise per metre towards the skier's +X, from the terrain; 0 without it
         OloEngine::TArray<f32> Along;      // cumulative length at each point
         f32 Length = 0.0f;
-        u64 From = 0; // the nodes it starts and ends at; 0 in a path without a network
+        f32 Narrowest = 0.0f; // the least half width; 0: not known, so wide enough for everybody
+        u64 From = 0;         // the nodes it starts and ends at; 0 in a path without a network
         u64 To = 0;
     };
 

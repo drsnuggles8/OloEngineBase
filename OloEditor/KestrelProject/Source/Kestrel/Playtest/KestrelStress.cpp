@@ -156,7 +156,6 @@ namespace Kestrel::Stress
         proxy.Yaw = std::atan2(forward.x, forward.z);
         proxy.Pose = forward.x < 0 ? GuestCrowd::Clip::ParallelLeft : GuestCrowd::Clip::ParallelRight;
         proxy.Seconds = seconds + phase;
-        proxy.Body = static_cast<u8>(id % std::max(GuestCrowd::BodyCount(), 1u));
         return proxy;
     }
 
@@ -387,7 +386,11 @@ namespace Kestrel::Stress
         }
         else
             for (u32 i = 0; i < m_Options.Population; ++i)
-                submit(m_Paths.Skier(Seed, i, m_Time), i + 1);
+            {
+                auto proxy = m_Paths.Skier(Seed, i, m_Time);
+                proxy.Body = static_cast<u8>(i % bodies);
+                submit(proxy, i + 1);
+            }
         for (u32 i = 0; i < bodies; ++i)
             instances[i]->SetNum(sizes[i], EAllowShrinking::No);
     }

@@ -1327,6 +1327,18 @@ namespace Kestrel::LiftVisuals
             }
             line.Bottom = LiftBoarding::PlanValley(line.Machine, 0.5f * line.Gauge);
             line.Top = LiftBoarding::PlanSummit(line.Machine, 0.5f * line.Gauge);
+            // Seen from above, that is a set way from the wheel. The rope may climb on it.
+            const f64 way = line.Bottom.Mark.z + line.Bottom.TakeReach() - line.Bottom.CarrierForward;
+            const glm::vec3 wheel(line.Rope.Grip(0.0)[3]);
+            f64 low = 0.0;
+            f64 high = std::min(4.0 * way, line.Rope.Outgoing());
+            for (u32 step = 0; step < 40; ++step)
+            {
+                const f64 middle = 0.5 * (low + high);
+                const glm::vec3 offset = glm::vec3(line.Rope.Grip(middle)[3]) - wheel;
+                (glm::length(glm::vec2(offset.x, offset.z)) < way ? low : high) = middle;
+            }
+            line.TakenAt = high;
         }
 
         // The snow at both stations and under the queue. Read again after every

@@ -12,6 +12,7 @@
 
 #include <array>
 #include <filesystem>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -112,8 +113,11 @@ namespace Kestrel::GuestMotion
         f32 SteepGrade = 0.26f;                  // a run that falls this much on average is steep, metres a metre
         std::array<Turns, 2 * kAbilities> Rows;  // gentle ground, then steep
 
-        // `skill` 0 to 1000 as in the guest's record; `grade` is the run's mean fall, metres a metre.
-        [[nodiscard]] const Turns& TurnsOf(u32 skill, f32 grade) const;
+        // `skill` 0 to 1000 as in the guest's record; `grade` is the run's mean fall, metres a
+        // metre; `room` is how far to either side they can swing. Good skiers and racers plant
+        // a pole for every turn, which would slide on a narrower line than its clip's: where
+        // theirs does not fit they make the narrowest turns those two have.
+        [[nodiscard]] const Turns& TurnsOf(u32 skill, f32 grade, f32 room = std::numeric_limits<f32>::max()) const;
     };
 
     struct Body
