@@ -92,16 +92,17 @@ namespace Kestrel::Tests
             std::string_view Key;
             const char* Name; // of its pictures
             std::string_view Type;
-            f32 Corridor;  // LiftTypes.olocontent, CorridorHalfWidthMetres
-            glm::vec2 Top; // of the line from level ground, which begins at kLiftBottom
-            f32 LooksAt;   // metres below the grip: the middle of what a rider sits on or holds
+            f32 Corridor;       // LiftTypes.olocontent, CorridorHalfWidthMetres
+            glm::vec2 Top;      // of the line from level ground, which begins at kLiftBottom
+            glm::vec2 SlopeTop; // of the second one, which begins at kSlopeBottom
+            f32 LooksAt;        // metres below the grip: the middle of what a rider sits on or holds
         };
         // A rope tow is a short lift for a gentle slope.
         constexpr std::array<LiftKind, 4> kLiftKinds{ {
-            { "single_chair", "SingleChair", "kestrel.lift.single_chair", 3.0f, kLiftTop, 1.2f },
-            { "t_bar", "TBar", "kestrel.lift.t_bar", 3.0f, kLiftTop, 1.2f },
-            { "double_chair", "DoubleChair", "kestrel.lift.double_chair", 3.5f, kLiftTop, 1.2f },
-            { "rope_tow", "RopeTow", "kestrel.lift.rope_tow", 2.0f, { 367.0f, -1894.0f }, 0.2f },
+            { "single_chair", "SingleChair", "kestrel.lift.single_chair", 3.0f, kLiftTop, kSlopeTop, 1.2f },
+            { "t_bar", "TBar", "kestrel.lift.t_bar", 3.0f, kLiftTop, kSlopeTop, 1.2f },
+            { "double_chair", "DoubleChair", "kestrel.lift.double_chair", 3.5f, kLiftTop, kSlopeTop, 1.2f },
+            { "rope_tow", "RopeTow", "kestrel.lift.rope_tow", 2.0f, { 367.0f, -1894.0f }, { 433.0f, -1905.0f }, 0.2f }, // 101 m up that slope it is too steep for it
         } };
 
         KestrelConstructionComponent& WritableSite(Scene& scene)
@@ -266,7 +267,7 @@ namespace Kestrel::Tests
             };
             u64 lift = 0, slopeLift = 0;
             ASSERT_NO_FATAL_FAILURE(build(kLiftBottom, kind->Top, lift));
-            ASSERT_NO_FATAL_FAILURE(build(kSlopeBottom, kSlopeTop, slopeLift));
+            ASSERT_NO_FATAL_FAILURE(build(kSlopeBottom, kind->SlopeTop, slopeLift));
             std::array<glm::vec3, 4> offices{};
             const std::array sites{ kOffice, kSnowyOffice, kSlopeOffice, kSlopeSnowyOffice };
             const auto* office = content->Database->Find("kestrel.building.ticket_office");
@@ -349,7 +350,7 @@ namespace Kestrel::Tests
             for (sizet end = 0; end < slope.size(); ++end)
             {
                 slope[end] = slopeLine.Stations[end].Origin;
-                const glm::vec2 up(glm::normalize(kSlopeTop - kSlopeBottom));
+                const glm::vec2 up(glm::normalize(kind->SlopeTop - kSlopeBottom));
                 const f32 fall = groundAt(slope[end].x + 4.0f * up.x, slope[end].z + 4.0f * up.y) - groundAt(slope[end].x - 4.0f * up.x, slope[end].z - 4.0f * up.y);
                 std::cout << "[InGame] slope " << (end == 0 ? "valley" : "top") << " station at " << slope[end].x << ", " << slope[end].z << ", ground " << slope[end].y
                           << ", falls " << fall << " m in 8\n";
