@@ -90,9 +90,9 @@ namespace Kestrel::Tests
             std::string_view Key;
             const char* Name; // of its pictures
             std::string_view Type;
-            f32 Corridor;    // LiftTypes.olocontent, CorridorHalfWidthMetres
-            glm::vec2 Top;   // of the line from level ground, which begins at kLiftBottom
-            f32 LooksAt;     // metres below the grip: the middle of what a rider sits on or holds
+            f32 Corridor;  // LiftTypes.olocontent, CorridorHalfWidthMetres
+            glm::vec2 Top; // of the line from level ground, which begins at kLiftBottom
+            f32 LooksAt;   // metres below the grip: the middle of what a rider sits on or holds
         };
         // A rope tow is a short lift for a gentle slope.
         constexpr std::array<LiftKind, 4> kLiftKinds{ {
