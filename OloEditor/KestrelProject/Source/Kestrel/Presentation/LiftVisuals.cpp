@@ -1071,9 +1071,14 @@ namespace Kestrel::LiftVisuals
             // Off one lift and on the next inside a tick (#2191): the later ride is the one it is on.
             if (const auto [ridden, first] = world.Riders.try_emplace(rider.Id, pose); !first && ridden->second.Delivery <= delivery)
                 ridden->second = pose;
-            // Who rode on which side stays known a while after the lift has handed them back.
+            // Who rode on which side stays known a while after the lift has handed them back: of two
+            // rides that end inside a tick the later one, whichever lift comes first here.
             if (pose.FromTop >= line.Top.Release)
-                world.Seats.insert_or_assign(rider.Id, World::Seat{ line.Lift, seat, delivery });
+            {
+                const World::Seat own{ line.Lift, seat, delivery };
+                if (const auto [known, first] = world.Seats.try_emplace(rider.Id, own); !first && known->second.Delivery <= delivery)
+                    known->second = own;
+            }
         }
 
         // Places everybody who is on the lift at the shown instant. Returns how many of those
