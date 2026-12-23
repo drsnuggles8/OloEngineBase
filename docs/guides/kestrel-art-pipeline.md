@@ -75,8 +75,14 @@ to be, with three reference assets and the budgets' reasons, in the
    `gl`; it also shows the offices and the valley station on a slope. `OLO_KESTREL_INGAME_LIFT=t_bar` or
    `double_chair` shows that lift instead. `KestrelVillageInGame.*`, with the same variable and in a process of its own, puts
    ski school, Gasthof, church and farmhouses there under snow. The PNGs go to `OloEditor/assets/tests/visual/ingame/`.
-5. A building gets its model handle in `Buildings.olocontent` (`Mesh:`) once the editor has
-   registered the file in `AssetRegistry.oar`.
+5. Register the new models and library maps; a new file's handle comes from its path, so two branches give it the same one.
+   Git cannot merge the registry: take one side and join the other with `--merge`.
+
+   ```powershell
+   python OloEditor/KestrelProject/Tools/ArtPipeline/register_assets.py
+   ```
+
+   A building gets its model handle in `Buildings.olocontent` (`Mesh:`).
 
 A model that is not generated (a scan, a purchased model) skips step 1 and needs a register
 entry and a `NOTICE` before it is committed.
