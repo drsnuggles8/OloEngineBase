@@ -141,6 +141,41 @@ def fill(table, r, sun, haze, albedo, glow):
             look(r, math.cos(height) * math.cos(turn), math.sin(height), math.cos(height) * math.sin(turn), sun, haze, albedo, glow, table[i, j])
 
 
+def slant(x, up):
+    """Chapman's function: how many times the vertical column a slanted way out holds. `x`: distance from the earth's middle over
+    the height in which the matter thins to a third. The scaled error function is taken by its rational bound."""
+    z = up * math.sqrt(x / 2)
+    return math.sqrt(2 * x) / (z + math.sqrt(z * z + 4 / math.pi))
+
+
+def column(height, up, thins):
+    x = (GROUND + height) / thins
+    if up >= 0:
+        return thins * math.exp(-height / thins) * slant(x, up)
+    lowest = x * math.sqrt(max(1 - up * up, 0.0))  # down to the lowest point of the way, and out from there on both sides
+    return thins * (2 * math.exp(-max(lowest * thins - GROUND, 0.0) / thins) * slant(lowest, 0.0) - math.exp(-height / thins) * slant(x, -up))
+
+
+def ozone_above(height):
+    if height <= 10:
+        return 15.0
+    return 15 - (height - 10) ** 2 / 30 if height <= 25 else max(40 - height, 0.0) ** 2 / 30
+
+
+def sunlight_closed(height, up, haze):
+    """sunlight() without its loop, for a shader that asks for it at every step."""
+    r = GROUND + height
+    if reach(r, up)[1]:
+        return np.zeros(3)
+    across = lambda h, s: 1 / math.sqrt(max(1 - (s / (GROUND + max(25.0, h))) ** 2, 2e-3))  # noqa: E731
+    level = r * math.sqrt(max(1 - up * up, 0.0))
+    ozone = ozone_above(height) * across(height, level)
+    if up < 0:
+        lowest = level - GROUND
+        ozone = max(2 * ozone_above(max(lowest, 0.0)) * across(lowest, level) - ozone, 0.0)
+    return np.exp(-(AIR * column(height, up, 8.0) + 4.44e-3 * haze * column(height, up, 1.2) + OZONE * ozone))
+
+
 def clear_day(sun, haze, albedo, altitude_km):
     """The sky all round as a table (rows by height, finest at the horizon), and the sunlight that arrives."""
     r = GROUND + altitude_km
@@ -148,3 +183,19 @@ def clear_day(sun, haze, albedo, altitude_km):
     fill(table, r, sun, haze, albedo, even_glow(r, haze, albedo))
     sunlight(r, sun[1], haze, arrives)
     return table * BALANCE, arrives * BALANCE
+
+
+def main():
+    """The closed form against the summed one, below the ozone where nearly all of the scattering is."""
+    summed, worst = np.zeros(3), 0.0
+    for height in (0.0, 0.5, 1.5, 3.0, 5.0, 8.0, 12.0):
+        for degrees in (-3, -1, 0, 1, 2, 3, 5, 8, 12, 20, 45, 90):
+            up = math.sin(math.radians(degrees))
+            sunlight(GROUND + height, up, 25.0, summed, 300)
+            worst = max(worst, float(np.abs(summed - sunlight_closed(height, up, 25.0)).max()))
+    print(f"share of the sun that arrives, closed form against 300 steps: largest difference {worst:.3f}")
+    return 0 if worst < 0.03 else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

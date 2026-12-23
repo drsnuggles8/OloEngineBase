@@ -110,6 +110,7 @@ contract docs before claiming support; read the issues before claiming a gap is 
 - [design/soundgraph-metasounds.md](design/soundgraph-metasounds.md) — SoundGraph / MetaSounds-style audio graph refactor.
 - [design/restir-gi-reconnection-shift.md](design/restir-gi-reconnection-shift.md) — ReSTIR GI (#1169): the measure convention, the reconnection shift and its Jacobian, the DDGI hand-off, and why the DI chain is not renameable. **Cited from source as `restir-gi-reconnection-shift.md §X`** — keep the section numbering stable.
 - [design/restir-pt-shift-mappings.md](design/restir-pt-shift-mappings.md) — ReSTIR PT (#1211): suffix measures, reversible shifts and resampling, written before the code. The prototype it describes is experimental and off by default.
+- [design/clear-air-sky.md](design/clear-air-sky.md) — a day sky computed from the air (#2190): model, constants, what reads it, and what the previews measured. Written before the code.
 - [design/vulkan-rt-vegetation.md](design/vulkan-rt-vegetation.md) — Vulkan ray-query vegetation: ray geometry comes from canonical plants and the shared raster wind producer, never a rest-pose canopy or a camera-facing card.
 
 > Roadmap docs describe intended/future work — verify "doneness" against the **code**, not these files.
