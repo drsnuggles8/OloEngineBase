@@ -3,6 +3,7 @@
 #include "PlaytestShell.h"
 #include "PlaytestFeedback.h"
 #include "Kestrel/Playtest/MenuFlow.h"
+#include "Kestrel/Playtest/MenuGamepad.h"
 #include "Kestrel/Playtest/StyledMenu.h"
 
 #include "OloEngine/Core/Application.h"
@@ -873,6 +874,7 @@ namespace Kestrel
             MenuFlow Menu;
             // The styled screens: recorded in PlaytestDraw, drawn in each scene's UI pass.
             Kestrel::Menu::Ui Screens;
+            Kestrel::Menu::PadKeys Pad;
             // Held while a screen with controls is up: the game under it sees no polled click,
             // key or wheel (the wheel would otherwise zoom the camera on resume).
             std::optional<ScopedGameplayInputCapture> ScreenCapture;
@@ -1166,10 +1168,25 @@ namespace Kestrel
             return answer == MenuFlow::CloseAnswer::Close;
         }
 
+        bool PlaytestKeyPressed(KeyCode key, Scene& running);
+
+        // A gamepad on a screen with controls. Every frame, so a button held from before the screen
+        // opened never reads as a press on it. Unlike keys, a gamepad reaches a window without focus.
+        void TakeGamepad(PlaytestSession& session, Scene& running)
+        {
+            const auto keys = session.Pad.Press(Kestrel::Menu::PadKeys::Read(), session.Shell.FrameSeconds());
+            auto* window = static_cast<GLFWwindow*>(Application::Get().GetWindow().GetNativeWindow());
+            if (!session.Screens.WantsInput() || session.Feedback->IsOpen() || !window || glfwGetWindowAttrib(window, GLFW_FOCUSED) != GLFW_TRUE)
+                return;
+            for (const KeyCode key : keys)
+                (void)PlaytestKeyPressed(key, running);
+        }
+
         GameAppShellRequest PlaytestFrame(Scene& running)
         {
             if (!s_Session)
                 return {};
+            TakeGamepad(*s_Session, running);
             auto request = NextRequest(running);
             if (request.Action == GameAppShellRequest::Kind::Quit && !MayClose(*s_Session))
                 return {};

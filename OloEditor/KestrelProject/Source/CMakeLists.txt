@@ -17,6 +17,8 @@ if(WIN32)
     list(APPEND _kestrel_windows_sources
         Kestrel/Playtest/MenuFlow.cpp
         Kestrel/Playtest/MenuFlow.h
+        Kestrel/Playtest/MenuGamepad.cpp
+        Kestrel/Playtest/MenuGamepad.h
         Kestrel/Playtest/PlaytestFeedback.cpp
         Kestrel/Playtest/PlaytestFeedback.h
         Kestrel/Playtest/PlaytestShell.cpp

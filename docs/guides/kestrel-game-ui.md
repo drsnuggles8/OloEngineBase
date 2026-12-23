@@ -36,8 +36,9 @@ digest. While a screen with controls is up the shell holds a `ScopedGameplayInpu
 game under it sees no click, key or wheel, and the screens read the mouse as events
 (`GameAppShellHooks::MouseEvent`): a click between two frames still counts. Up, Down and Tab move a
 focus ring over the controls, Enter or Space activates the focused one, and Left and Right step a
-stepper, a switch, the volume slider or the tabs. Controls grow with the player's UI text scale; a
-screen taller than the window is drawn smaller to fit.
+stepper, a switch, the volume slider or the tabs. A gamepad presses the same keys (`MenuGamepad`: the
+D-pad or left stick, A and B), so a screen that works with the keyboard works with it. Controls grow
+with the player's UI text scale; a screen taller than the window is drawn smaller to fit.
 
 The menus' theme tokens (`MenuTheme`) mirror `KestrelThemePresets` token for token;
 `KestrelMenuThemeScript.EveryMenuTokenIsKestrelThemePresetsValue` reads the C# presets and fails on any

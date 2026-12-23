@@ -363,9 +363,9 @@ restore fails. Which file a save goes to:
 windowed or exclusive fullscreen, the window size or video mode, and vertical sync), Audio
 (master volume), Controls (the key reference; rebinding is #2083) and Interface (the UI theme:
 Glacier Instrument, Alpine Enamel or Timber & Brass, the same setting as the HUD's Theme popover).
-The menus are drawn in the chosen theme and work with the mouse or the keyboard (Up, Down or Tab
-to move, Enter or Space to choose, Left and Right to change a value, Page Up and Page Down to
-scroll a long page such as Controls). **Apply** takes effect at once and saves the choice per user in
+The menus are drawn in the chosen theme and work with the mouse, a gamepad (D-pad or left stick, A to
+choose, B to go back) or the keyboard (Up, Down or Tab to move, Enter or Space to choose, Left and
+Right to change a value, Page Up and Page Down to scroll a long page such as Controls). **Apply** takes effect at once and saves the choice per user in
 `%LOCALAPPDATA%\KESTREL\Settings.yaml` ([UserSettings.h](../../OloEngine/src/OloEngine/Core/UserSettings.h)). Game scripts read and write the UI theme
 through the engine's C# `PlayerSettings` (`UiTheme`, `SaveUiTheme`, which saves the theme alone, and
 `Revision`).
