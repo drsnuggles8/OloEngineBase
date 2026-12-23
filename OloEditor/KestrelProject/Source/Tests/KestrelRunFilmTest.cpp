@@ -19,8 +19,8 @@
 //
 //     ffmpeg -framerate 20 -i bend_%04d.jpg -pix_fmt yuv420p bend.mp4
 //
-// people.csv beside them has where everybody near the filmed place was in each frame, and how far the two ends
-// of their skis were from the ground.
+// people.csv beside them has everybody near the filmed place in each frame: the three axes and the place of their
+// transform, the model's clip and its phase, and how far the two ends of their skis were from the ground.
 
 #include "OloEnginePCH.h"
 
@@ -320,7 +320,7 @@ namespace Kestrel::Tests
             std::filesystem::create_directories(directory);
             std::ofstream people(directory / "people.csv");
             ASSERT_TRUE(people);
-            people << "place,frame,second,guest,skill,x,y,z,ahead_x,ahead_y,ahead_z,up_x,up_y,up_z,clip,phase,tip_over_ground,boot_over_ground,tail_over_ground\n";
+            people << "place,frame,second,guest,skill,x,y,z,side_x,side_y,side_z,up_x,up_y,up_z,ahead_x,ahead_y,ahead_z,clip,phase,tip_over_ground,boot_over_ground,tail_over_ground\n";
 
             const auto ground = [&](const glm::vec3& at)
             { return C::ReadGroundHeight(*scene, *C::Find(*scene), { at.x, at.z }).value_or(at.y); };
@@ -381,10 +381,10 @@ namespace Kestrel::Tests
                            {
                     if (glm::distance(boot, at) > kNear)
                         return;
-                    const glm::vec3 ahead(member.Transform[2]), up(member.Transform[1]);
+                    const glm::vec3 side(member.Transform[0]), up(member.Transform[1]), ahead(member.Transform[2]);
                     const auto over = [&](f32 metres) { const glm::vec3 end = boot + metres * ahead; return end.y - ground(end); };
-                    people << std::format("{},{},{:.2f},{},{},{:.3f},{:.3f},{:.3f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{},{:.4f},{:.3f},{:.3f},{:.3f}\n", place, frame,
-                                          static_cast<f32>(frame) * kStep, member.StableID, guest.Skill, boot.x, boot.y, boot.z, ahead.x, ahead.y, ahead.z, up.x, up.y, up.z,
+                    people << std::format("{},{},{:.2f},{},{},{:.3f},{:.3f},{:.3f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{},{:.4f},{:.3f},{:.3f},{:.3f}\n", place, frame,
+                                          static_cast<f32>(frame) * kStep, member.StableID, guest.Skill, boot.x, boot.y, boot.z, side.x, side.y, side.z, up.x, up.y, up.z, ahead.x, ahead.y, ahead.z,
                                           member.GetCrowdClipIndex(), member.Custom, over(kSkiTip), over(0.0f), over(kSkiTail)); });
             };
 
