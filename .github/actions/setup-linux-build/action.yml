@@ -382,6 +382,9 @@ runs:
         mkdir -p "$dir"
         {
           echo "CCACHE_DIR=$dir"
+          # One line per ccache call of THIS job. The counters in CCACHE_DIR belong to every
+          # job on the box, so the statistics steps read this file instead (--show-log-stats).
+          echo "CCACHE_STATSLOG=$RUNNER_TEMP/ccache-stats-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB.log"
           # PCH-using compiles are uncacheable without this (ccache manual,
           # "Precompiled headers"); every engine target uses one. See
           # docs/agent-rules/compiler-cache-uncacheable-compiles.md.

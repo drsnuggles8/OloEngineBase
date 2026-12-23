@@ -82,7 +82,8 @@ and two different counts for the same build.
 
 Set `CCACHE_STATSLOG` to a per-run path and report it with `ccache --show-log-stats -v`
 (ccache 4.3+). That summarises only the invocations this job made. Never `ccache -z` in a
-shared directory.
+shared directory. `.github/actions/setup-linux-build` sets the path for every job on our own Linux
+machines, and their statistics steps read it.
 
 ## How to tell
 

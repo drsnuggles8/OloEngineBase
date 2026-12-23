@@ -1800,7 +1800,12 @@ jobs:
         if [ "${RUNNER_ENVIRONMENT}" = "github-hosted" ]; then
           sccache --show-stats
         else
-          ccache --show-stats
+          # This job's own calls; --show-stats would add the other runner's (setup-linux-build).
+          if [ -s "${CCACHE_STATSLOG:-}" ]; then
+            ccache --show-log-stats -v
+          else
+            echo "::warning::This job logged no ccache call."
+          fi
         fi
 
     # THE LOCAL FOOTPRINT, measured off the directory rather than asked of sccache --
@@ -2352,7 +2357,12 @@ jobs:
         if [ "${RUNNER_ENVIRONMENT}" = "github-hosted" ]; then
           sccache --show-stats
         else
-          ccache --show-stats
+          # This job's own calls; --show-stats would add the other runner's (setup-linux-build).
+          if [ -s "${CCACHE_STATSLOG:-}" ]; then
+            ccache --show-log-stats -v
+          else
+            echo "::warning::This job logged no ccache call."
+          fi
         fi
 
     # THE LOCAL FOOTPRINT, measured off the directory rather than asked of sccache --
@@ -2923,7 +2933,12 @@ jobs:
         if [ "${RUNNER_ENVIRONMENT}" = "github-hosted" ]; then
           sccache --show-stats
         else
-          ccache --show-stats
+          # This job's own calls; --show-stats would add the other runner's (setup-linux-build).
+          if [ -s "${CCACHE_STATSLOG:-}" ]; then
+            ccache --show-log-stats -v
+          else
+            echo "::warning::This job logged no ccache call."
+          fi
         fi
 
     # THE LOCAL FOOTPRINT, measured off the directory rather than asked of sccache --

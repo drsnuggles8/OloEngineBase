@@ -417,7 +417,12 @@ jobs:
         shell: bash
         run: |
           if command -v ccache >/dev/null 2>&1 && [ -n "${CCACHE_DIR:-}" ]; then
-            ccache --show-stats
+            # This job's own calls; --show-stats would add the other runner's (setup-linux-build).
+            if [ -s "${CCACHE_STATSLOG:-}" ]; then
+              ccache --show-log-stats -v
+            else
+              echo "::warning::This job logged no ccache call."
+            fi
           else
             echo "no compiler cache on this runner (hosted arm)"
           fi
