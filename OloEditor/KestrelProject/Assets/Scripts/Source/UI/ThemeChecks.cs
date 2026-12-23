@@ -65,6 +65,7 @@ namespace Kestrel.UI
             Text("DisplayName", t.DisplayName);
             Text("Summary", t.Summary);
             Text("IsLight", t.IsLight ? "1" : "0");
+            Text("Form", ((int)t.Form).ToString());
             Colour("Surface", t.Surface);
             Colour("SurfaceRaised", t.SurfaceRaised);
             Colour("SurfaceInset", t.SurfaceInset);
@@ -87,8 +88,10 @@ namespace Kestrel.UI
             Colour("StateTestSoft", t.StateTestSoft);
             Colour("StateTestBorder", t.StateTestBorder);
             Colour("StateTestText", t.StateTestText);
+            Colour("StateNeutralBorder", t.StateNeutralBorder);
             Text("DisplayFont", t.DisplayFont);
             Text("BodyFont", t.BodyFont);
+            Text("NumericFont", t.NumericFont);
             Number("HeadingSize", t.HeadingSize);
             Number("BodySize", t.BodySize);
             Number("MicroLabelSize", t.MicroLabelSize);
@@ -102,13 +105,46 @@ namespace Kestrel.UI
             return text.ToString();
         }
 
+        /// <summary>One part of a theme's form in one paint, in mockup pixels, in DescribeMenuTokens' format:
+        /// the menus cut the same parts natively (Kestrel/Playtest/MenuForm.cpp, #2095).</summary>
+        public static string DescribeMenuPart(int id, string part, string paint)
+        {
+            KestrelTheme theme = KestrelThemePresets.Get((KestrelThemeId)id);
+            var kind = (UiPart)Enum.Parse(typeof(UiPart), part);
+            PartShape shape = KestrelForms.Shape(theme.Form, kind);
+            PartPaint coat = KestrelForms.Paint(theme, kind, (UiPaint)Enum.Parse(typeof(UiPaint), paint));
+            var text = new StringBuilder();
+            void Numbers(string name, params float[] values) => text.Append(name).Append('=')
+                .Append(string.Join(",", values.Select(v => v.ToString("R", System.Globalization.CultureInfo.InvariantCulture)))).Append(';');
+            void Colour(string name, Vector4 c) => Numbers(name, c.X, c.Y, c.Z, c.W);
+            Numbers("Outline", (int)shape.Outline);
+            Numbers("Size", shape.Size);
+            Colour("Corners", shape.Corners);
+            Numbers("Rim", shape.Rim);
+            Numbers("Line", shape.LineInset, shape.LineWidth);
+            Numbers("Light", shape.Sheen, shape.Depth, shape.Radial ? 1 : 0);
+            Numbers("Shadow", shape.ShadowDrop, shape.ShadowBlur, shape.ShadowAlpha);
+            Colour("Fill", coat.Fill);
+            Colour("Hover", coat.Hover);
+            Colour("Pressed", coat.Pressed);
+            Colour("RimColour", coat.Rim);
+            Colour("LineColour", coat.Line);
+            Colour("Ink", coat.Ink);
+            Colour("End", coat.End);
+            text.Append("Material=").Append(coat.Material).Append(';');
+            text.Append("Lettering=").Append(KestrelForms.Lettering(theme, kind, false)).Append(';');
+            text.Append("LetteringOn=").Append(KestrelForms.Lettering(theme, kind, true)).Append(';');
+            return text.ToString();
+        }
+
         private sealed class SceneLookup : Entity
         {
             public Entity Find(string name) => FindEntityByName(name);
         }
 
         /// <summary>Helper invoked by the visual evidence test: applies a theme and puts the HUD in one
-        /// of its stages (KestrelHud.SetVisualStage: 0 mockup view, 1 Research + legend, 2 Theme, 3 Advance).</summary>
+        /// of its stages (KestrelHud.SetVisualStage: 0 mockup view, 1 Research + legend, 2 Theme, 3 Advance,
+        /// 13 the problems, 14 nothing open).</summary>
         public static void PrepareVisualStage(ulong liftConstructionId, int themeId, int stage)
         {
             KestrelStyle.SetTheme((KestrelThemeId)themeId);
@@ -143,7 +179,9 @@ namespace Kestrel.UI
                 10 => "menu=False lift=True research=False finance=False theme=False advance=False overlay=Guests",
                 11 => "menu=False lift=True research=False finance=False theme=False advance=False overlay=None",
                 12 => "menu=False lift=True research=False finance=False theme=False advance=False overlay=None",
-                _ => throw new ArgumentOutOfRangeException(nameof(stage), stage, "the HUD has visual stages 0-12; the pause menu is the app shell's (#1759)")
+                13 => "menu=False lift=False research=False finance=False theme=False problems=True advance=False overlay=None",
+                14 => "menu=False lift=False research=False finance=False theme=False advance=False overlay=None",
+                _ => throw new ArgumentOutOfRangeException(nameof(stage), stage, "the HUD has visual stages 0-14; the pause menu is the app shell's (#1759)")
             };
             if (stage == 4 && !hud.ShowsGroomingOrder())
                 throw new InvalidOperationException("The selected piste has no grooming control or shift report");
@@ -285,7 +323,7 @@ namespace Kestrel.UI
         private static void EveryPresetDefinesEveryToken()
         {
             ExpectEqual(KestrelThemeId.GlacierInstrument, KestrelThemePresets.Default.Id, "Glacier Instrument is the default theme");
-            ExpectEqual(3, KestrelThemePresets.All.Count, "all three approved directions exist as presets");
+            ExpectEqual(4, KestrelThemePresets.All.Count, "every approved theme exists as a preset");
 
             var ids = new HashSet<KestrelThemeId>();
             var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -433,14 +471,15 @@ namespace Kestrel.UI
                 ExpectPositive(preset.EdgeMargin, $"{tag}.EdgeMargin");
             }
 
-            ExpectEqual(3, surfaces.Count, "all three presets have distinct surface colours");
-            ExpectEqual(3, accents.Count, "all three presets have distinct brand accents");
-            ExpectEqual(3, displayFonts.Count, "all three presets map to distinct display fonts");
-            Expect(KestrelThemePresets.TimberAndBrass.DisplayFont.IndexOf("Caladea", StringComparison.OrdinalIgnoreCase) >= 0,
-                   "Timber & Brass DisplayFont maps to the bundled Caladea transitional serif");
+            ExpectEqual(KestrelThemePresets.All.Count, surfaces.Count, "every preset has its own surface colour");
+            ExpectEqual(KestrelThemePresets.All.Count, accents.Count, "every preset has its own accent");
+            ExpectEqual(KestrelThemePresets.All.Count, displayFonts.Count, "every preset has its own display font");
+            Expect(KestrelThemePresets.TimberAndBrass.DisplayFont.IndexOf("Vollkorn", StringComparison.OrdinalIgnoreCase) >= 0,
+                   "Timber & Brass is lettered in the bundled Vollkorn");
             Expect(KestrelThemePresets.AlpineEnamel.IsLight, "Alpine Enamel is a light theme");
             Expect(!KestrelThemePresets.GlacierInstrument.IsLight, "Glacier Instrument is a dark theme");
             Expect(!KestrelThemePresets.TimberAndBrass.IsLight, "Timber & Brass is a dark theme");
+            Expect(KestrelThemePresets.MapAndNotebook.IsLight, "Map & Notebook is a light theme");
         }
 
         // The mockup chrome (#2071): a state tile's label keeps WCAG 4.5:1 over its rest, hover and
