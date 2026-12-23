@@ -135,7 +135,7 @@ namespace Kestrel::GuestCrowd
         constexpr f32 kStationAgreement = 2.0f;
         // Guests deciding at a node stand around it within this ring.
         constexpr f32 kGatherInner = 2.0f;
-        constexpr f32 kGatherOuter = 6.0f;
+        constexpr f32 kGatherOuter = kSurroundingsRadius;
         // LOD tier thresholds of the guest owners, projected diameter in pixels.
         constexpr f32 kNearPixels = 28.0f;
         constexpr f32 kFarPixels = 6.0f;
@@ -255,18 +255,21 @@ namespace Kestrel::GuestCrowd
             out.Seconds = animation + 10.0f * Unit(id, 3);
         }
 
-        // Beside a station, `radius` metres off in direction `angle`, on the ground: its slope
-        // carries whoever stands uphill up and whoever stands downhill down.
-        void StandingAround(const glm::vec3& centre, glm::vec2 slope, f32 angle, f32 radius, f32 animation, u64 id, Proxy& out)
+        // Beside a station, `radius` metres off in direction `angle`, on the ground: on a slope
+        // whoever stands uphill stands higher and whoever stands downhill lower.
+        void StandingAround(const glm::vec3& centre, const Surroundings& around, f32 angle, f32 radius, f32 animation, u64 id, Proxy& out)
         {
-            const glm::vec2 off = glm::vec2(std::sin(angle), std::cos(angle)) * radius;
-            Standing(centre + glm::vec3(off.x, glm::dot(off, slope), off.y), angle, animation, id, out);
+            const f32 at = std::fmod(angle, 6.2831853f) / 6.2831853f * static_cast<f32>(around.size());
+            const sizet before = static_cast<sizet>(at) % around.size();
+            const f32 rise = glm::mix(around[before], around[(before + 1) % around.size()], at - std::floor(at)) * radius / kSurroundingsRadius;
+            Standing(centre + glm::vec3(std::sin(angle) * radius, rise, std::cos(angle) * radius), angle, animation, id, out);
         }
 
-        glm::vec2 SlopeAt(const ProxyWorld& world, u64 node)
+        const Surroundings& AroundOf(const ProxyWorld& world, u64 node)
         {
-            const auto slope = world.Slopes.find(node);
-            return slope != world.Slopes.end() ? slope->second : glm::vec2(0.0f);
+            static constexpr Surroundings level{};
+            const auto around = world.Around.find(node);
+            return around != world.Around.end() ? around->second : level;
         }
 
         // How far down its run, 0 to 1, a casualty lies or its sled is.
@@ -398,7 +401,7 @@ namespace Kestrel::GuestCrowd
                     // tick: standing around the top station, not piled on its end.
                     const f32 angle = 6.2831853f * Unit(guest.Id, 1);
                     const f32 radius = glm::mix(kGatherInner, kGatherOuter, Unit(guest.Id, 2));
-                    StandingAround(line.Top, line.TopSlope, angle, radius, animation, guest.Id, out);
+                    StandingAround(line.Top, line.TopRise, angle, radius, animation, guest.Id, out);
                     return true;
                 }
                 glm::vec3 at = glm::mix(line.Bottom, line.Top, f) + across * place->Across;
@@ -564,7 +567,7 @@ namespace Kestrel::GuestCrowd
             world.GroundKey = groundKey;
             world.Runs.clear();
             world.Nodes.clear();
-            world.Slopes.clear();
+            world.Around.clear();
             if (network)
             {
                 // A node's height is where the runs that meet it start or end.
@@ -642,12 +645,14 @@ namespace Kestrel::GuestCrowd
                     const glm::vec3 at = world.Nodes.emplace(id, Metres(node.Position, height)).first->second;
                     if (site)
                     {
-                        const auto ground = [&](f32 x, f32 z)
-                        { return Construction::ReadGroundHeight(scene, *site, { at.x + x, at.z + z }); };
-                        const auto west = ground(-kGatherOuter, 0.0f), east = ground(kGatherOuter, 0.0f);
-                        const auto north = ground(0.0f, -kGatherOuter), south = ground(0.0f, kGatherOuter);
-                        if (west && east && north && south)
-                            world.Slopes.emplace(id, glm::vec2(*east - *west, *south - *north) / (2.0f * kGatherOuter));
+                        Surroundings around{};
+                        for (sizet i = 0; i < around.size(); ++i)
+                        {
+                            const f32 angle = 6.2831853f * static_cast<f32>(i) / static_cast<f32>(around.size());
+                            const auto ground = Construction::ReadGroundHeight(scene, *site, glm::vec2(at.x, at.z) + glm::vec2(std::sin(angle), std::cos(angle)) * kSurroundingsRadius);
+                            around[i] = ground ? *ground - at.y : 0.0f;
+                        }
+                        world.Around.emplace(id, around);
                     }
                 }
             }
@@ -675,7 +680,7 @@ namespace Kestrel::GuestCrowd
                     Line line;
                     line.Bottom = bottom->second;
                     line.Top = top->second;
-                    line.TopSlope = SlopeAt(world, segment->second.To);
+                    line.TopRise = AroundOf(world, segment->second.To);
                     const ContentDefinition* type = content ? content->Find(lift.Type.ToView()) : nullptr;
                     const auto machine = type ? Lifts::MachineOf(*type) : std::nullopt;
                     line.Aerial = machine && machine->Aerial;
@@ -775,7 +780,7 @@ namespace Kestrel::GuestCrowd
             if (const auto node = world.Nodes.find(patroller.At); node != world.Nodes.end())
             {
                 // The golden angle keeps any number of neighbours in the crew apart.
-                StandingAround(node->second, SlopeAt(world, patroller.At), 2.3999632f * (static_cast<f32>(index) + 0.5f), kGatherOuter, animation, id, out);
+                StandingAround(node->second, AroundOf(world, patroller.At), 2.3999632f * (static_cast<f32>(index) + 0.5f), kSurroundingsRadius, animation, id, out);
                 drawn = true;
             }
         }
@@ -846,7 +851,7 @@ namespace Kestrel::GuestCrowd
                     return false;
                 const f32 angle = 6.2831853f * Unit(guest.Id, 1);
                 const f32 radius = glm::mix(kGatherInner, kGatherOuter, Unit(guest.Id, 2));
-                StandingAround(node->second, SlopeAt(world, guest.Where), angle, radius, animation, guest.Id, out);
+                StandingAround(node->second, AroundOf(world, guest.Where), angle, radius, animation, guest.Id, out);
                 return true;
             }
             case Guests::Activity::Skiing:

@@ -92,13 +92,18 @@ namespace Kestrel::GuestCrowd
         f32 Length = 0.0f;
     };
 
+    // How much higher than a station the ground is around it, metres, in even steps of a circle
+    // that starts at +Z and turns to +X.
+    inline constexpr f32 kSurroundingsRadius = 6.0f;
+    using Surroundings = std::array<f32, 16>;
+
     // Queue positions and the fallback for a network-only fixture with no
     // engineered construction record. Built lifts use the carrier frame.
     struct Line
     {
         glm::vec3 Bottom{ 0.0f };
         glm::vec3 Top{ 0.0f };
-        glm::vec2 TopSlope{ 0.0f };         // the ground's rise per metre along X and Z at the top station
+        Surroundings TopRise{};             // the ground around the top station
         OloEngine::TArray<f32> Ground;      // ground height at evenly spaced points, bottom to top
         OloEngine::TArray<f32> QueueGround; // ground height behind the bottom station, every kQueueGroundStep metres
         u32 RideSeconds = 0;                // loading point to clear of the top station
@@ -127,7 +132,7 @@ namespace Kestrel::GuestCrowd
         std::unordered_map<u64, Path> Runs;
         std::unordered_map<u64, Line> Lifts;
         std::unordered_map<u64, glm::vec3> Nodes; // node positions, metres, with their heights
-        std::unordered_map<u64, glm::vec2> Slopes; // the ground's rise per metre along X and Z there; none: level
+        std::unordered_map<u64, Surroundings> Around; // the ground around them; none: level
         OloEngine::TArray<RiderPlace> Riders;     // sorted by Rider
         SkiClass::World Classes;                  // the ski schools and their pupils (#1859)
         u64 NetworkRevision = ~0ull;

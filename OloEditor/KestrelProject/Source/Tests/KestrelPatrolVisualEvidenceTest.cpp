@@ -5,7 +5,7 @@
 //   Posts         the crew at the head of the lift, the piste's details with its sweep and crew
 //   ValleyRescue  nobody hired and somebody hurt: the casualty on the piste, the feed's countdown
 //   HelpIsThere   a patroller beside a casualty
-//   Resort        the same from the camera's opening distance
+//   Resort        the same with the piste around it
 // Run in its own process with OLO_KESTREL_PATROL_VISUAL=gl or vulkan. No window is shown.
 // The PNGs (KestrelPatrol_<Backend>_<View>.png) go to git-ignored OloEditor/assets/tests/visual/;
 // look at them: the assertions only say that whoever the picture is about is drawn there and that
@@ -40,7 +40,6 @@
 #include <algorithm>
 #include <filesystem>
 #include <iostream>
-#include <optional>
 #include <string>
 #include <string_view>
 
@@ -186,8 +185,8 @@ namespace Kestrel::Tests
             }
             return count;
         };
-        // Selects the piste (stage 4: with its details; 8: its summary) and looks at `spot`, or at the opening view.
-        const auto capture = [&](std::string_view view, i32 stage, std::optional<glm::vec2> spot, f32 distance)
+        // Selects the piste (stage 4: with its details; 8: its summary) and looks at `spot`.
+        const auto capture = [&](std::string_view view, i32 stage, glm::vec2 spot, f32 distance)
         {
             SCOPED_TRACE(view);
             u64 selected = piste;
@@ -196,18 +195,23 @@ namespace Kestrel::Tests
             bool threw = false;
             (void)checks.InvokeMethod(nullptr, prepareStage, args, &threw);
             ASSERT_FALSE(threw);
-            if (spot)
+            // Every frame: at the screen's edge the hidden cursor pans the camera away.
+            const auto aim = [&]
             {
-                f32 height = Construction::ReadGroundHeight(*scene, *Construction::Find(*scene), *spot).value_or(0.0f);
-                void* place[4] = { &spot->x, &height, &spot->y, &distance };
+                f32 height = Construction::ReadGroundHeight(*scene, *Construction::Find(*scene), spot).value_or(0.0f);
+                void* place[4] = { &spot.x, &height, &spot.y, &distance };
                 (void)checks.InvokeMethod(nullptr, lookAt, place, &threw);
                 ASSERT_FALSE(threw);
-            }
+            };
             for (int i = 0; i < 4; ++i)
+            {
+                aim();
                 frame();
+            }
             scene->SetRenderingEnabled(true);
             for (int i = 0; i < 90; ++i) // until the exposure has settled on the new view
             {
+                aim();
                 device.Frame([&]
                              {
                     GuestCrowd::Present(*scene, 1.0f / 60.0f, true);
@@ -248,7 +252,7 @@ namespace Kestrel::Tests
         ASSERT_EQ(patrol.Tasks[0].State, Patrol::TaskState::Working);
         ASSERT_NO_FATAL_FAILURE(capture("HelpIsThere", 4, placeOf(patrol.Tasks[0]), 45.0f));
         EXPECT_EQ(patrollersNear(placeOf(patrol.Tasks[0]), 4.0f, true), 1u) << "a patroller is beside the casualty";
-        ASSERT_NO_FATAL_FAILURE(capture("Resort", 15, std::nullopt, 0.0f));
+        ASSERT_NO_FATAL_FAILURE(capture("Resort", 8, placeOf(patrol.Tasks[0]), 220.0f));
 #else
         GTEST_SKIP() << "C# scripting disabled in this build";
 #endif

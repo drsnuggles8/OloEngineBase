@@ -2,7 +2,7 @@
 
 // Headless 1920x1080 captures of a ski school at work (#1859) on the real start scene: First
 // Descent's tow and piste, a ski school beside the bottom station, and its classes on the snow
-// at half past nine, close to and from the camera's opening distance, with the school's panel.
+// at half past nine, close to and with the piste around it, with the school's panel.
 // Run in its own process with OLO_KESTREL_SKI_SCHOOL_VISUAL=gl or vulkan. No window is shown.
 // The PNGs (KestrelSkiSchool_<Backend>_<View>.png) go to git-ignored
 // OloEditor/assets/tests/visual/; look at them: the assertions only say that pupils stand where
@@ -143,9 +143,11 @@ namespace Kestrel::Tests
         ScriptClass checks("Kestrel.UI", "ThemeChecks");
         MonoMethod* prepareStage = checks.GetMethod("PrepareVisualStage", 3);
         MonoMethod* assertStageReady = checks.GetMethod("AssertVisualStageReady", 1);
+        MonoMethod* lookAt = checks.GetMethod("LookAt", 4);
+        ASSERT_NE(lookAt, nullptr);
         ASSERT_NE(prepareStage, nullptr);
         ASSERT_NE(assertStageReady, nullptr);
-        for (const auto& [view, stage] : { std::pair{ "Near", 14 }, std::pair{ "OpeningDistance", 15 } })
+        for (const auto& [view, stage] : { std::pair{ "Near", 14 }, std::pair{ "WithThePiste", 15 } })
         {
             SCOPED_TRACE(view);
             u64 selected = school;
@@ -154,14 +156,26 @@ namespace Kestrel::Tests
             bool threw = false;
             (void)checks.InvokeMethod(nullptr, prepareStage, args, &threw);
             ASSERT_FALSE(threw);
+            // Every frame: at the screen's edge the hidden cursor pans the camera away.
+            const auto aim = [&, distance = stage == 14 ? 75.0f : 300.0f]() mutable
+            {
+                glm::vec3 at = centre;
+                void* place[4] = { &at.x, &at.y, &at.z, &distance };
+                (void)checks.InvokeMethod(nullptr, lookAt, place, &threw);
+                ASSERT_FALSE(threw);
+            };
             for (int i = 0; i < 4; ++i)
+            {
+                aim();
                 frame();
+            }
             void* ready[1] = { &wanted };
             (void)checks.InvokeMethod(nullptr, assertStageReady, ready, &threw);
             ASSERT_FALSE(threw) << "panel state diverged";
             scene->SetRenderingEnabled(true);
-            for (int i = 0; i < 6; ++i)
+            for (int i = 0; i < 90; ++i) // until the exposure has settled on the new view
             {
+                aim();
                 device.Frame([&]
                              {
                     GuestCrowd::Present(*scene, 1.0f / 60.0f, true);

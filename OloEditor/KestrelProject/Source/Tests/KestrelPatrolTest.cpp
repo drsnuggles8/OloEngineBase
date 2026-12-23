@@ -33,6 +33,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -895,12 +896,20 @@ namespace Kestrel::Tests
         ASSERT_TRUE(GuestCrowd::MapPatroller(patroller, 0, world, 5.0, 0.0f, helper));
         EXPECT_EQ(helper.Pose, GuestCrowd::Clip::Queue);
         // On a slope they stand on the snow, apart from each other, uphill of the station too.
-        world.Slopes.emplace(1, glm::vec2(0.1f, -0.5f));
+        const auto ground = [](f32 x, f32 z)
+        { return 500.0f + 0.1f * x - 0.5f * z; };
+        GuestCrowd::Surroundings around{};
+        for (sizet i = 0; i < around.size(); ++i)
+        {
+            const f32 angle = 6.2831853f * static_cast<f32>(i) / static_cast<f32>(around.size());
+            around[i] = ground(std::sin(angle) * GuestCrowd::kSurroundingsRadius, std::cos(angle) * GuestCrowd::kSurroundingsRadius) - 500.0f;
+        }
+        world.Around.emplace(1, around);
         std::vector<glm::vec3> places;
         for (u32 i = 0; i < 6; ++i)
         {
             ASSERT_TRUE(GuestCrowd::MapPatroller(patroller, i, world, 5.0, 0.0f, helper));
-            EXPECT_NEAR(helper.Position.y, 500.0f + 0.1f * helper.Position.x - 0.5f * helper.Position.z, 1e-3f) << i;
+            EXPECT_NEAR(helper.Position.y, ground(helper.Position.x, helper.Position.z), 0.15f) << i;
             for (const glm::vec3& other : places)
                 EXPECT_GT(glm::distance(other, helper.Position), 3.0f) << i;
             places.push_back(helper.Position);
