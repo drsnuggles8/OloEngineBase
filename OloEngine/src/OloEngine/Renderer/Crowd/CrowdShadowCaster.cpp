@@ -43,9 +43,15 @@ namespace OloEngine
             glm::vec4 Clock;
             glm::uvec4 Layout;
             glm::uvec4 Views;
+            glm::uvec4 Clips; // only CrowdBodyShadowCull.comp's block has it
         };
         static_assert(offsetof(ShadowCullParams, Sphere) == 384);
-        static_assert(sizeof(ShadowCullParams) == 464);
+        static_assert(offsetof(ShadowCullParams, Clips) == 464);
+        static_assert(sizeof(ShadowCullParams) == 480);
+        [[nodiscard]] constexpr u32 ParamsBytes(bool store)
+        {
+            return static_cast<u32>(store ? sizeof(ShadowCullParams) : offsetof(ShadowCullParams, Clips));
+        }
 
         Ref<StorageBuffer> MakeStorage(u32 bytes)
         {
@@ -85,7 +91,9 @@ namespace OloEngine
     bool CrowdShadowCaster::PrepareBuffers()
     {
         const u32 parts = static_cast<u32>(m_Parts.Num());
-        const u32 lists = parts * kMaxViews;
+        const u32 commands = parts * kMaxViews * kLevels;
+        const bool store = m_Members.UsesStore();
+        const u32 lists = (store ? 1u : parts) * kMaxViews;
         const RendererMemoryOwnerScope allocationOwner("Crowd shadow cull buffers", MemoryLifetime::Pooled);
         if (m_Members.Count > m_RowsPerList || lists > m_RowLists || !m_Rows)
         {
@@ -104,13 +112,13 @@ namespace OloEngine
         }
         if (parts > m_ArgsParts || !m_Args)
         {
-            auto args = MakeStorage(lists * kLevels * static_cast<u32>(sizeof(DrawArgs)));
+            auto args = MakeStorage(commands * static_cast<u32>(sizeof(DrawArgs)));
             if (!args)
                 return false;
             m_Args = std::move(args);
             m_ArgsParts = parts;
         }
-        if (parts > m_PartTableParts || !m_PartTable)
+        if (!store && (parts > m_PartTableParts || !m_PartTable))
         {
             auto table = MakeStorage(parts * 2u * static_cast<u32>(sizeof(glm::uvec4)));
             if (!table)
@@ -119,7 +127,8 @@ namespace OloEngine
             m_PartTableParts = parts;
         }
         if (!m_Parameters)
-            m_Parameters = UniformBuffer::Create(sizeof(ShadowCullParams), ShaderBindingLayout::UBO_INSTANCE_CULL, "CrowdShadowInstanceCullParams");
+            m_Parameters = UniformBuffer::Create(ParamsBytes(store), ShaderBindingLayout::UBO_INSTANCE_CULL,
+                                                 store ? "CrowdBodyShadowInstanceCullParams" : "CrowdShadowInstanceCullParams");
         return m_Parameters != nullptr;
     }
 
@@ -127,11 +136,12 @@ namespace OloEngine
     {
         m_Culled = false;
         const u32 views = static_cast<u32>(std::min<sizet>(worldViewProjections.size(), kMaxViews));
+        const bool store = m_Members.UsesStore();
         if (views == 0u || m_Parts.IsEmpty() || m_Members.Count == 0u || !m_Members.Records.IsValid() || !m_Members.Tiers.IsValid() ||
-            m_Members.FrameCount < 2u || m_Members.BoneCount == 0u || !std::isfinite(m_Members.Clock))
+            (store ? !m_Members.Clips.IsValid() : m_Members.FrameCount < 2u) || m_Members.BoneCount == 0u || !std::isfinite(m_Members.Clock))
             return false;
         if (!m_Shader)
-            m_Shader = ComputeShader::Create("assets/shaders/compute/CrowdShadowCull.comp");
+            m_Shader = ComputeShader::Create(store ? "assets/shaders/compute/CrowdBodyShadowCull.comp" : "assets/shaders/compute/CrowdShadowCull.comp");
         if (!m_Shader || !m_Shader->IsValid())
             return Fail("the CrowdShadowCull program is not valid");
         if (!PrepareBuffers())
@@ -165,7 +175,7 @@ namespace OloEngine
                 }
         }
         if (!RenderCommand::TryUploadBufferSubData(m_Args->GetRHIHandle(), 0u, static_cast<u32>(seeds.Num() * sizeof(DrawArgs)), seeds.GetData()) ||
-            !RenderCommand::TryUploadBufferSubData(m_PartTable->GetRHIHandle(), 0u, static_cast<u32>(table.Num() * sizeof(glm::uvec4)), table.GetData()))
+            (!store && !RenderCommand::TryUploadBufferSubData(m_PartTable->GetRHIHandle(), 0u, static_cast<u32>(table.Num() * sizeof(glm::uvec4)), table.GetData())))
             return Fail("its draw arguments could not be uploaded");
 
         ShadowCullParams params{};
@@ -183,19 +193,20 @@ namespace OloEngine
         params.Sphere = m_Members.Sphere;
         params.Origin = glm::vec4(renderOrigin, 0.0f);
         params.Clock = glm::vec4(m_Members.Clock, m_Members.Loop ? 1.0f : 0.0f, 0.0f, 0.0f);
-        params.Layout = glm::uvec4(m_Members.Count, m_RowsPerList, m_Members.FrameCount, m_Members.BoneCount);
-        params.Views = glm::uvec4(views, kMaxViews, parts, CrowdCoarseIntervals);
-        m_Parameters->SetData(&params, sizeof(params));
+        params.Layout = glm::uvec4(m_Members.Count, m_RowsPerList, store ? CrowdCoarseIntervals : m_Members.FrameCount, m_Members.BoneCount);
+        params.Views = glm::uvec4(views, kMaxViews, parts, store ? 0u : CrowdCoarseIntervals);
+        params.Clips = glm::uvec4(m_Members.ClipLookup, 0u, 0u);
+        m_Parameters->SetData(&params, ParamsBytes(store));
         m_Parameters->Bind();
         RenderCommand::BindStorageBuffer(kMembersSlot, m_Members.Records);
         RenderCommand::BindStorageBuffer(kTiersSlot, m_Members.Tiers);
-        RenderCommand::BindStorageBuffer(kPartsSlot, m_PartTable->GetRHIHandle());
+        RenderCommand::BindStorageBuffer(kPartsSlot, store ? m_Members.Clips : m_PartTable->GetRHIHandle());
         RenderCommand::BindStorageBuffer(kRowsSlot, m_Rows->GetRHIHandle());
         RenderCommand::BindStorageBuffer(kArgsSlot, m_Args->GetRHIHandle());
         CommandDispatch::InvalidateGPUSceneMaterialBinding(); // the material table also uses slot 17
         m_Shader->Bind();
         const u64 recorded = m_Shader->GetRecordedDispatchCount();
-        RenderCommand::DispatchCompute((m_Members.Count + kGroupSize - 1u) / kGroupSize, parts, 1u);
+        RenderCommand::DispatchCompute((m_Members.Count + kGroupSize - 1u) / kGroupSize, store ? 1u : parts, 1u);
         if (RendererAPI::GetAPI() == RendererAPI::API::Vulkan && m_Shader->GetRecordedDispatchCount() == recorded)
             return Fail("the shadow cull dispatch was not recorded");
         // BufferUpdate: rows and arguments are also read back (the L4 cull
@@ -213,12 +224,13 @@ namespace OloEngine
             return 0;
         u32 draws = 0;
         bool cullingDisabled = false;
+        const bool store = m_Members.UsesStore();
         RenderCommand::BindStorageBuffer(ShaderBindingLayout::SSBO_INSTANCE_CULL_INPUT, m_Members.Records);
         RenderCommand::BindStorageBuffer(kRowsSlot, m_Rows->GetRHIHandle());
         for (u32 part = 0; part < static_cast<u32>(m_Parts.Num()); ++part)
         {
             const auto& entry = m_Parts[static_cast<i32>(part)];
-            if (!entry.Cull)
+            if (!entry.Cull && !store)
                 continue;
             if (entry.TwoSided != cullingDisabled)
             {
@@ -238,13 +250,14 @@ namespace OloEngine
                 const auto& mesh = entry.Meshes[level];
                 if (!mesh || !mesh->GetVertexArray())
                     continue;
-                const glm::uvec2 first = FirstRow(part, slot, level, m_RowsPerList);
+                const glm::uvec2 first = FirstRow(store ? 0u : part, slot, level, m_RowsPerList);
                 const glm::uvec4 block(first.x, first.y, 0u, 0u);
                 drawParams.SetData(&block, sizeof(block));
                 drawParams.Bind();
-                // The camera cull's tier output: its tail holds the clip palette
-                // the pose addresses point into (mid level: tier 1, far: tier 2).
-                RenderCommand::BindStorageBuffer(ShaderBindingLayout::SSBO_INSTANCE_DATA, entry.Cull->Instances(level + 1u));
+                // What the pose addresses point into: the pose store, or the clip
+                // palette in the tail of the camera cull's tier output (mid level:
+                // tier 1, far: tier 2).
+                RenderCommand::BindStorageBuffer(ShaderBindingLayout::SSBO_INSTANCE_DATA, store ? m_Members.Store : entry.Cull->Instances(level + 1u));
                 // BindVertexArrayRaw, not VertexArray::Bind(), which is a no-op
                 // on Vulkan (see FoliageRenderer's indirect shadow draw).
                 RenderCommand::BindVertexArrayRaw(mesh->GetVertexArray()->GetRHIHandle());

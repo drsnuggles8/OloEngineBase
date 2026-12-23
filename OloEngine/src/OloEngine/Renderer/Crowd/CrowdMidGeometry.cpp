@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Renderer/Crowd/CrowdGeometry.h"
 #include "OloEngine/Core/LaunchTimeline.h"
+#include "OloEngine/Renderer/Crowd/CrowdPoseStore.h"
 
 #include "OloEngine/Math/Math.h"
 #include "OloEngine/Renderer/ShaderBindingLayout.h"
@@ -11,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cmath>
 #include <limits>
 
@@ -94,6 +96,51 @@ namespace OloEngine
             return true;
         }
 
+        // The streams of a reduced mesh, holding only vertices a triangle names,
+        // in the order the triangles name them.
+        struct CompactStreams
+        {
+            TArray<Vertex> Vertices;
+            TArray<BoneInfluence> Influences;
+            TArray<glm::vec2> LightmapUVs;
+        };
+
+        // Rewrites `indices` and the vertex ranges of `parts` to the streams.
+        [[nodiscard]] CompactStreams CompactVertices(const MeshSource& source, TArray<Submesh>& parts, TArray<u32>& indices)
+        {
+            constexpr u32 kUnused = std::numeric_limits<u32>::max();
+            const auto& vertices = source.GetVertices();
+            const auto& influences = source.GetBoneInfluences();
+            const auto& uvs = source.GetLightmapUVs();
+            const bool hasUVs = uvs.Num() == vertices.Num();
+            CompactStreams out;
+            TArray<u32> remap;
+            for (Submesh& part : parts)
+            {
+                // Per part: two parts that share a vertex range get a copy each,
+                // because a part's range must stay contiguous.
+                remap.Init(kUnused, static_cast<i32>(part.m_VertexCount));
+                const u32 base = static_cast<u32>(out.Vertices.Num());
+                for (u32 i = 0; i < part.m_IndexCount; ++i)
+                {
+                    u32& index = indices[static_cast<i32>(part.m_BaseIndex + i)];
+                    u32& target = remap[static_cast<i32>(index - part.m_BaseVertex)];
+                    if (target == kUnused)
+                    {
+                        target = static_cast<u32>(out.Vertices.Num());
+                        out.Vertices.Add(vertices[static_cast<i32>(index)]);
+                        out.Influences.Add(influences[static_cast<i32>(index)]);
+                        if (hasUVs)
+                            out.LightmapUVs.Add(uvs[static_cast<i32>(index)]);
+                    }
+                    index = target;
+                }
+                part.m_BaseVertex = base;
+                part.m_VertexCount = static_cast<u32>(out.Vertices.Num()) - base;
+            }
+            return out;
+        }
+
         bool HasPaletteFrames(const CrowdClip& clip)
         {
             return clip.FrameCount > 0 && clip.BoneCount > 0 && clip.BoneCount <= UBOStructures::AnimationConstants::MAX_BONES &&
@@ -150,7 +197,7 @@ namespace OloEngine
         }
     } // namespace
 
-    Ref<MeshSource> MakeCrowdMidGeometry(const Ref<MeshSource>& source)
+    Ref<MeshSource> MakeCrowdMidGeometry(const Ref<MeshSource>& source, bool compact)
     {
         const LaunchTimeline::ScopedActivity bake(LaunchTimeline::Activity::Crowd);
         if (!source || source->GetSubmeshes().IsEmpty())
@@ -177,17 +224,23 @@ namespace OloEngine
         if (indices.Num() >= source->GetIndices().Num())
             return source;
 
-        auto result = Ref<MeshSource>::Create(TArray<Vertex>(source->GetVertices()), MoveTemp(indices));
+        // Morph targets address the source's vertices one for one.
+        CompactStreams streams;
+        if (compact && !source->HasMorphTargets() && source->GetBoneInfluences().Num() == source->GetVertices().Num())
+            streams = CompactVertices(*source, parts, indices);
+        else
+            streams = { TArray<Vertex>(source->GetVertices()), TArray<BoneInfluence>(source->GetBoneInfluences()), TArray<glm::vec2>(source->GetLightmapUVs()) };
+        auto result = Ref<MeshSource>::Create(MoveTemp(streams.Vertices), MoveTemp(indices));
         result->SetSkeleton(source->GetSkeletonRef());
         result->GetBoneInfo() = source->GetBoneInfo();
-        result->GetBoneInfluences() = source->GetBoneInfluences();
+        result->GetBoneInfluences() = MoveTemp(streams.Influences);
         result->SetMorphTargets(source->GetMorphTargets());
-        result->GetLightmapUVs() = source->GetLightmapUVs();
+        result->GetLightmapUVs() = MoveTemp(streams.LightmapUVs);
         result->SetSourceIsRigged(source->IsSourceRigged());
         result->SetSubmeshes(parts);
         CopyMaterialTable(*source, *result);
-        // The indices above address the source's unchanged vertex, bone and
-        // morph streams. Keep that correspondence through GPU upload.
+        // The indices address these vertex, bone and morph streams as they
+        // are. Keep that correspondence through GPU upload.
         result->SetPreOptimized(true);
         result->Build();
         return result;
@@ -282,5 +335,95 @@ namespace OloEngine
         if (invalid.load(std::memory_order_relaxed))
             return {};
         return baked;
+    }
+
+    CrowdStoredVertices BakeCrowdStoredVertices(const MeshSource& geometry, const CrowdClip& clip)
+    {
+        const LaunchTimeline::ScopedActivity bake(LaunchTimeline::Activity::Crowd);
+        const auto& vertices = geometry.GetVertices();
+        const auto& influences = geometry.GetBoneInfluences();
+        const u32 vertexCount = static_cast<u32>(vertices.Num());
+        if (!HasPaletteFrames(clip) || vertexCount == 0u || influences.Num() != vertices.Num() ||
+            static_cast<u64>(vertexCount) * clip.FrameCount > static_cast<u64>(std::numeric_limits<i32>::max()))
+            return {};
+
+        // Pose every frame first: all of them share the bound that quantises them.
+        TArray<CrowdPosedVertex> posed;
+        posed.SetNum(static_cast<i32>(vertexCount * clip.FrameCount));
+        std::atomic_bool invalid = false;
+        const i32 framesPerTask = static_cast<i32>(std::max(1u, 2048u / vertexCount));
+        ParallelFor("CrowdStoredVertices", static_cast<i32>(clip.FrameCount), framesPerTask, [&](i32 frame)
+                    {
+            for (u32 vertex = 0; vertex < vertexCount; ++vertex)
+            {
+                DeformedVertex sample;
+                // The packed position has no homogeneous coordinate.
+                if (!DeformCrowdVertex(vertices[static_cast<i32>(vertex)], influences[static_cast<i32>(vertex)], clip, static_cast<u32>(frame), sample) ||
+                    std::abs(sample.Position.w - 1.0f) > 1.0e-4f)
+                {
+                    invalid.store(true, std::memory_order_relaxed);
+                    return;
+                }
+                posed[static_cast<i32>(static_cast<u32>(frame) * vertexCount + vertex)] = { glm::vec3(sample.Position), sample.Normal };
+            } });
+        if (invalid.load(std::memory_order_relaxed))
+            return {};
+
+        CrowdVertexBound bound{ posed[0].Position, posed[0].Position };
+        for (const CrowdPosedVertex& vertex : posed)
+        {
+            bound.Min = glm::min(bound.Min, vertex.Position);
+            bound.Extent = glm::max(bound.Extent, vertex.Position);
+        }
+        bound.Extent -= bound.Min;
+
+        CrowdStoredVertices table;
+        table.Stride = CrowdStoreLayout::VertexRecords(vertexCount);
+        table.Records.SetNum(static_cast<i32>(clip.FrameCount * table.Stride));
+        for (u32 frame = 0; frame < clip.FrameCount; ++frame)
+        {
+            const u32 first = frame * table.Stride;
+            InstanceData& header = table.Records[static_cast<i32>(first)];
+            header.CrowdPose = { table.Stride, vertexCount, 0u, 0u };
+            header.Color = glm::vec4(bound.Min, 0.0f);
+            header.LightmapScaleOffset = glm::vec4(CrowdPositionStep(bound), 0.0f);
+            for (u32 vertex = 0; vertex < vertexCount; ++vertex)
+            {
+                InstanceData& record = table.Records[static_cast<i32>(first + 1u + vertex / CrowdStoreLayout::kVerticesPerRecord)];
+                const auto column = static_cast<i32>(vertex % CrowdStoreLayout::kVerticesPerRecord / 4u);
+                const auto component = static_cast<i32>(vertex % 4u);
+                const auto words = PackCrowdVertex(posed[static_cast<i32>(frame * vertexCount + vertex)], bound);
+                record.Transform[column][component] = std::bit_cast<f32>(words[0]);
+                record.Normal[column][component] = std::bit_cast<f32>(words[1]);
+                record.PrevTransform[column][component] = std::bit_cast<f32>(words[2]);
+            }
+        }
+        return table;
+    }
+
+    bool MeasureCrowdPoseBounds(const MeshSource& source, u32 boneCount, CrowdPoseBounds& out)
+    {
+        const auto& vertices = source.GetVertices();
+        const auto& influences = source.GetBoneInfluences();
+        if (vertices.IsEmpty() || influences.Num() != vertices.Num())
+            return false;
+        out.Rest = BoundingBox(vertices[0].Position, vertices[0].Position);
+        out.Bones.Init(BoundingBox(glm::vec3(std::numeric_limits<f32>::max()), glm::vec3(std::numeric_limits<f32>::lowest())), static_cast<i32>(boneCount));
+        for (i32 i = 0; i < vertices.Num(); ++i)
+        {
+            const glm::vec3& position = vertices[i].Position;
+            out.Rest.Min = glm::min(out.Rest.Min, position);
+            out.Rest.Max = glm::max(out.Rest.Max, position);
+            for (u32 lane = 0; lane < 4; ++lane)
+            {
+                const u32 bone = influences[i].m_BoneIDs[lane];
+                if (bone >= boneCount || !(influences[i].m_Weights[lane] > 0.0f))
+                    continue;
+                auto& box = out.Bones[static_cast<i32>(bone)];
+                box.Min = glm::min(box.Min, position);
+                box.Max = glm::max(box.Max, position);
+            }
+        }
+        return true;
     }
 } // namespace OloEngine

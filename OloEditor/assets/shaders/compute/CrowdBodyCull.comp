@@ -1,0 +1,101 @@
+#version 450 core
+
+// Culls all members of one crowd body for one view (#1928), whatever clip each
+// plays, and writes one list per tier that every body part draws. CrowdCull.comp
+// is its predecessor: one dispatch and three lists per clip and part.
+layout(local_size_x = 128) in;
+
+#include "../include/CrowdCullCommon.glsl"
+
+layout(std430, binding = 16) readonly buffer CrowdBodyMembers { OloCrowdMember members[]; };
+// The crowd's one buffer: the lists written here, then the pose store.
+layout(std430, binding = 15) writeonly buffer CrowdBodyLists { OloCrowdMember lists[]; };
+// DrawElementsIndirectCommand per part and tier; only instanceCount changes.
+layout(std430, binding = 17) buffer CrowdBodyArgs { uint args[]; };
+layout(std430, binding = 21) readonly buffer CrowdBodyClips { uvec4 clipTable[]; };
+// A member's row in the previous frame plus one, only when rows moved.
+layout(std430, binding = 22) readonly buffer CrowdBodyOldRows { uint oldRows[]; };
+// StableID, tier | clip << 2, phase offset.
+layout(std430, binding = 25) readonly buffer CrowdBodyPreviousHistory { uvec4 previousHistory[]; };
+layout(std430, binding = 26) writeonly buffer CrowdBodyNextHistory { uvec4 nextHistory[]; };
+
+#include "../include/CrowdStoreSampling.glsl"
+
+// UBO_INSTANCE_CULL's slot, named for it (ShaderBindingLayout::IsKnownUBOBinding).
+layout(std140, binding = 71) uniform CrowdBodyInstanceCullParams
+{
+    vec4 u_BodyPlanes[6];     // culling camera, render-origin relative
+    vec4 u_BodyVisualSphere;  // projected size for LOD
+    vec4 u_BodyOrigin;        // xyz render origin, w nonzero enables frustum cull
+    vec4 u_BodyEyeScale;      // xyz relative culling eye, w height * |projection[1][1]|
+    vec4 u_BodyLod;           // near px, far px, hysteresis, orthographic flag
+    vec4 u_BodyClock;         // current and previous cycles, current and previous loop flags
+    uvec4 u_BodyLayout;       // members, previous members (zero on a cut), rows moved, bone count
+    uvec4 u_BodyLists;        // first record of the near, mid and far list, parts
+    uvec4 u_BodyClips;        // start and length of the clip lookup, coarse intervals, unused
+};
+
+bool outsideFrustum(mat4 model, vec4 sphere)
+{
+    if (u_BodyOrigin.w < 0.5)
+        return false;
+    for (int i = 0; i < 6; ++i)
+    {
+        if (oloCrowdSphereBehindPlane(model, sphere, u_BodyPlanes[i]))
+            return true;
+    }
+    return false;
+}
+
+// Twin of SelectCrowdLod. Test both thresholds, even after a two-tier cut.
+uint classify(mat4 model, uint previous)
+{
+    vec3 center = (model * vec4(u_BodyVisualSphere.xyz, 1.0)).xyz;
+    float scale = max(length(model[0].xyz), max(length(model[1].xyz), length(model[2].xyz)));
+    float divisor = u_BodyLod.w > 0.5 ? 1.0 : max(length(center - u_BodyEyeScale.xyz), 0.001);
+    float pixels = u_BodyVisualSphere.w * scale * u_BodyEyeScale.w / divisor;
+    float nearFactor = previous == 0u ? 1.0 - u_BodyLod.z : previous == 3u ? 1.0 : 1.0 + u_BodyLod.z;
+    float farFactor = previous == 2u ? 1.0 + u_BodyLod.z : previous == 3u ? 1.0 : 1.0 - u_BodyLod.z;
+    if (pixels >= u_BodyLod.x * nearFactor) return 0u;
+    return pixels >= u_BodyLod.y * farFactor ? 1u : 2u;
+}
+
+void main()
+{
+    uint row = gl_GlobalInvocationID.x;
+    if (row >= u_BodyLayout.x) return;
+
+    OloCrowdMember m = members[row];
+    m.Transform[3].xyz -= u_BodyOrigin.xyz;
+    m.PrevTransform[3].xyz -= u_BodyOrigin.xyz;
+    uint clip = oloCrowdClipOf(m.CrowdPose.w, u_BodyClips.x, u_BodyClips.y);
+    uvec4 last = uvec4(0u);
+    // A zero old row marks a newcomer (UINT_MAX after subtraction). Read a
+    // separate generation so another invocation cannot overwrite our old row.
+    uint oldRow = u_BodyLayout.z != 0u ? oldRows[row] - 1u : row;
+    if (oldRow < u_BodyLayout.y)
+        last = previousHistory[oldRow];
+    bool known = oldRow < u_BodyLayout.y && all(equal(last.xy, m.StableID));
+    uint lastTier = known ? last.z & 3u : 3u;
+    uint tier = classify(m.Transform, lastTier);
+    float offset = (isnan(m.Custom) || isinf(m.Custom)) ? 0.0 : m.Custom;
+    nextHistory[row] = uvec4(m.StableID, tier | (clip << 2u), floatBitsToUint(offset));
+    if (outsideFrustum(m.Transform, oloCrowdClipSphere(clip))) return;
+
+    // The previous pose is the one the member was drawn with, from its previous
+    // clip too: a guest who starts another clip moves on screen by exactly that.
+    uint base = u_BodyLists[tier];
+    uvec2 pose = oloCrowdStorePose(clip, u_BodyClock.x + offset, tier, u_BodyClock.z > 0.5, tier, base, u_BodyClips.z);
+    uvec2 prev = pose;
+    if (known)
+        prev = oloCrowdStorePose(last.z >> 2u, u_BodyClock.y + uintBitsToFloat(last.w), lastTier, u_BodyClock.w > 0.5, tier, base, u_BodyClips.z);
+    else if (m.CrowdPose.y == 0u)
+        m.PrevTransform = m.Transform;
+    m.CrowdPose = uvec4(pose.x, prev.x, pose.y | (prev.y << 16u), u_BodyLayout.w);
+
+    // The parts share the list, so their commands get the same count.
+    uint slot = atomicAdd(args[tier * 5u + 1u], 1u);
+    for (uint part = 1u; part < u_BodyLists.w; ++part)
+        atomicAdd(args[(part * 3u + tier) * 5u + 1u], 1u);
+    lists[base + slot] = m;
+}

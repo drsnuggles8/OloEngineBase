@@ -969,10 +969,10 @@ namespace OloEngine
     {
         OLO_CORE_ASSERT(m_Impl->m_Extracting, "GPUScene::ExtractRigidInstances requires BeginExtraction");
         // Cache one range per occupied proxy. Map insertions preserve
-        // iterators. A larger palette still uses the same range storage.
+        // iterators. std::vector: a map iterator does not survive a bitwise move
+        // in every standard library's debug mode.
         auto& entries = m_Impl->m_Instances.m_Entries;
-        std::array<decltype(entries.begin()), 32> next;
-        next.fill(entries.end());
+        std::vector<decltype(entries.begin())> next(geometry.size(), entries.end());
         for (sizet row = 0; row < members.size(); ++row)
         {
             if (row >= proxyIndices.size() || proxyIndices[row] >= geometry.size() ||
@@ -984,7 +984,7 @@ namespace OloEngine
             const auto& member = members[row];
             const u32 proxy = proxyIndices[row];
             const GPUSceneInstanceKey key{ owner, *geometry[proxy], 0u };
-            auto cursor = proxy < next.size() ? next[proxy] : entries.end();
+            auto& cursor = next[proxy];
             if (cursor == entries.end())
                 cursor = entries.try_emplace(key).first;
             cursor->second.Stage(member.StableID, { .m_WorldTransform = member.Transform,
@@ -992,8 +992,6 @@ namespace OloEngine
                                                     .m_VisibilityMask = visibilityMask,
                                                     .m_Tint = InstanceTint(member.Color) });
             ++m_Impl->m_CrowdRayRecords;
-            if (proxy < next.size())
-                next[proxy] = cursor;
         }
     }
 

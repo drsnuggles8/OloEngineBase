@@ -90,7 +90,12 @@ layout(std140, binding = 31) uniform OloPrevBoneMatrices
 
 #ifdef INSTANCE_BLOCK_VERTEX_GLSL
 #define OLO_CROWD_VERTEX_FRAMES
+// The tags of a crowd pose address (InstanceData.CrowdPose x and y). Posed
+// vertices instead of bones, and the layout of the pose store all bodies share
+// (#1928, CrowdStoreLayout in CrowdPoseStore.h) instead of one clip's atlas.
 const uint OLO_CROWD_VERTEX_ADDRESS = 0x80000000u;
+const uint OLO_CROWD_STORE_ADDRESS = 0x40000000u;
+const uint OLO_CROWD_ADDRESS_TAGS = 0xc0000000u;
 
 // Where this draw's crowd pose comes from. An instanced draw reads its own
 // instance record; the crowd shadow casters (CrowdShadowDepth.glsl, #2085)
@@ -100,12 +105,52 @@ const uint OLO_CROWD_VERTEX_ADDRESS = 0x80000000u;
 #define OLO_CROWD_INSTANCE_POSE instances[gl_InstanceIndex].CrowdPose
 #endif
 
-// Vertex-space samples are packed four per record. The header locates this
+// A posed vertex of the store: three words, spread over one component of the
+// record's three matrices, so that sixteen vertices share a record and a fetch
+// takes no branch. Two hold the position as 19-bit steps from a corner, one the
+// normal as an octahedron. The twin of UnpackCrowdVertex.
+vec3 OloCrowdStoreVertexAt(uint frame, uint index, bool normal)
+{
+    uint record = frame + 1u + index / 16u;
+    uint column = (index % 16u) / 4u;
+    uint component = index % 4u;
+    if (normal)
+    {
+        uint word = floatBitsToUint(instances[record].PrevTransform[column][component]);
+        vec2 octahedron = vec2(float(word & 0x3fffu), float((word >> 14u) & 0x3fffu)) * (2.0 / 16383.0) - 1.0;
+        vec3 n = vec3(octahedron, 1.0 - abs(octahedron.x) - abs(octahedron.y));
+        if (n.z < 0.0)
+            n.xy = (1.0 - abs(octahedron.yx)) * vec2(octahedron.x >= 0.0 ? 1.0 : -1.0, octahedron.y >= 0.0 ? 1.0 : -1.0);
+        return normalize(n);
+    }
+    uint low = floatBitsToUint(instances[record].Transform[column][component]);
+    uint high = floatBitsToUint(instances[record].Normal[column][component]);
+    vec3 steps = vec3(float(low & 0x7ffffu), float(((low >> 19u) & 0x3ffu) | ((high & 0x1ffu) << 10u)), float((high >> 9u) & 0x7ffffu));
+    return instances[frame].Color.xyz + steps * instances[frame].LightmapScaleOffset.xyz;
+}
+
+// The parts of a body share the table, so it is indexed by the draw's own
+// vertex. The header of a frame names the distance to the next one.
+vec4 OloCrowdStoreVertex(uint frame, uint weight, bool normal)
+{
+    uint index = uint(gl_VertexIndex);
+    vec3 a = OloCrowdStoreVertexAt(frame, index, normal);
+    if (weight != 0u)
+    {
+        vec3 b = OloCrowdStoreVertexAt(frame + instances[frame].CrowdPose.x, index, normal);
+        a += (b - a) * (float(weight) / 65535.0);
+    }
+    return vec4(a, normal ? 0.0 : 1.0);
+}
+
+// Vertex-space samples of a clip's own atlas are packed four per record. The header locates this
 // submesh's first vertex and next frame. Both raster passes use this lookup
 // for positions, including the non-unit homogeneous w of an unnormalized skin.
 vec4 OloCrowdVertexSample(uint address, uint weight, bool normal)
 {
-    uint frame = (address & ~OLO_CROWD_VERTEX_ADDRESS) - 1u;
+    uint frame = (address & ~OLO_CROWD_ADDRESS_TAGS) - 1u;
+    if ((address & OLO_CROWD_STORE_ADDRESS) != 0u)
+        return OloCrowdStoreVertex(frame, weight, normal);
     uvec2 layoutInfo = instances[frame].CrowdPose.xy;
     uint index = uint(gl_VertexIndex) - layoutInfo.x;
     uint record = frame + 1u + index / 4u;
@@ -127,8 +172,30 @@ mat4 OloCrowdMatrix(uint record, uint lane)
     return instances[record].PrevTransform;
 }
 
+// A bone of the store: the upper three rows of its matrix, row r in column
+// bone % 4 of the record's r-th matrix. The twin of UnpackCrowdBone.
+mat4 OloCrowdStoreBone(uint record, uint weight, uint boneCount, uint bone)
+{
+    record += bone / 4u;
+    uint column = bone % 4u;
+    vec4 x = instances[record].Transform[column];
+    vec4 y = instances[record].Normal[column];
+    vec4 z = instances[record].PrevTransform[column];
+    if (weight != 0u)
+    {
+        record += (boneCount + 3u) / 4u;
+        float t = float(weight) / 65535.0;
+        x += (instances[record].Transform[column] - x) * t;
+        y += (instances[record].Normal[column] - y) * t;
+        z += (instances[record].PrevTransform[column] - z) * t;
+    }
+    return transpose(mat4(x, y, z, vec4(0.0, 0.0, 0.0, 1.0)));
+}
+
 mat4 OloCrowdBone(uint addressPlusOne, uint weight, uint boneCount, uint bone)
 {
+    if ((addressPlusOne & OLO_CROWD_STORE_ADDRESS) != 0u)
+        return OloCrowdStoreBone((addressPlusOne & ~OLO_CROWD_ADDRESS_TAGS) - 1u, weight, boneCount, bone);
     uint record = addressPlusOne - 1u + bone / 3u;
     uint lane = bone % 3u;
     mat4 current = OloCrowdMatrix(record, lane);

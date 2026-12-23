@@ -3,7 +3,6 @@
 #include "OloEngine/Math/Math.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 
-#include "OloEngine/Renderer/Crowd/CrowdCull.h"
 #include "OloEngine/Renderer/GPUScene/GPUSceneFoliage.h"
 #include "OloEngine/Renderer/Instancing/InstanceData.h"
 #include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
@@ -475,27 +474,30 @@ namespace OloEngine
         if (!WantsRayTracingRecords())
             return;
 
-        // Two rigid tiers, including both endpoints of each clip. Resolve
-        // buffers, addresses and geometry once per occupied cohort. Keep the
-        // original member order for emissive sampling and last-write wins.
-        std::array<bool, CrowdProxyCount> visited{};
-        std::array<std::optional<GPUSceneGeometryKey>, CrowdProxyCount> geometry{};
+        // Two rigid tiers, including both endpoints of each clip, for every clip
+        // the caller passes. Resolve buffers, addresses and geometry once per
+        // occupied cohort. Keep the original member order for emissive sampling
+        // and last-write wins.
+        TArray<bool> visited;
+        visited.Init(false, static_cast<i32>(proxies.size()));
+        TArray<std::optional<GPUSceneGeometryKey>> geometry;
+        geometry.Init(std::nullopt, static_cast<i32>(proxies.size()));
         auto& scene = s_Data.SceneGPU;
         const bool gathering = s_Data.PathTracerEmissive.IsGathering();
         for (sizet row = 0; row < std::min(members.size(), proxyIndices.size()); ++row)
         {
-            const u32 index = proxyIndices[row];
-            if (index >= proxies.size() || index >= geometry.size())
+            const auto index = static_cast<i32>(proxyIndices[row]);
+            if (proxyIndices[row] >= proxies.size())
                 continue;
             if (!visited[index])
             {
-                geometry[index] = StageCrowdProxy(scene, proxies[index], part);
+                geometry[index] = StageCrowdProxy(scene, proxies[proxyIndices[row]], part);
                 visited[index] = true;
             }
             if (gathering && geometry[index])
-                s_Data.PathTracerEmissive.QueueSubmesh(proxies[index], part, members[row].Transform, material);
+                s_Data.PathTracerEmissive.QueueSubmesh(proxies[proxyIndices[row]], part, members[row].Transform, material);
         }
-        scene.ExtractRigidInstances(owner, material, visibilityMask, members, proxyIndices, geometry);
+        scene.ExtractRigidInstances(owner, material, visibilityMask, members, proxyIndices, { geometry.GetData(), static_cast<sizet>(geometry.Num()) });
     }
 
     u32 Renderer3D::ExtractGPUSceneMesh(u64 stableEntityId, u64 stableInstanceId,

@@ -1537,7 +1537,7 @@ namespace OloEngine
     }
 
     bool Renderer3D::SubmitCrowdTiers(const std::array<Ref<Mesh>, 3>& meshes, const Material& material,
-                                      u32 memberCount, const CrowdCull& cull)
+                                      u32 memberCount, const CrowdTierDraws& draws)
     {
         const auto routing = SelectInstancedShaderRouting(material, true);
         if (!routing.ShaderToUse)
@@ -1552,7 +1552,8 @@ namespace OloEngine
         for (u32 tier = 0; tier < packets.size(); ++tier)
         {
             const auto& mesh = meshes[tier];
-            if (!mesh || !mesh->GetVertexArray() || !cull.Instances(tier).IsValid() || !cull.Indirect(tier).IsValid() ||
+            const auto& draw = draws.Tiers[tier];
+            if (!mesh || !mesh->GetVertexArray() || !draw.Instances.IsValid() || !draw.Indirect.IsValid() ||
                 !ValidateDrawMeshResources("Renderer3D::SubmitCrowdTiers", mesh->GetVertexArray()->GetRHIHandle(), program))
                 return false;
             auto* packet = routing.OverlayRoute ? CreateForwardOverlayDrawCall<DrawMeshInstancedCommand>()
@@ -1560,7 +1561,11 @@ namespace OloEngine
             if (!packet)
                 return false;
             FillIndirectMeshPacket(packet, mesh, routing.ShaderToUse, materialIndex, stateIndex, memberCount,
-                                   cull.Instances(tier), cull.Indirect(tier), {}, 0, true);
+                                   draw.Instances, draw.Indirect, {}, 0, true);
+            auto* command = packet->GetCommandData<DrawMeshInstancedCommand>();
+            command->cullOutputInstanceOffsetBytes = draw.InstanceOffsetBytes;
+            command->cullOutputInstanceRangeBytes = draw.InstanceRangeBytes;
+            command->cullIndirectOffsetBytes = draw.IndirectOffsetBytes;
             auto metadata = packet->GetMetadata();
             metadata.m_SortKey = DrawKey::CreateOpaque(0, ViewLayerType::ThreeD, program.Index & 0xffff, ComputeMaterialID(material), 0);
             metadata.m_DebugName = GetMeshDebugName(mesh);

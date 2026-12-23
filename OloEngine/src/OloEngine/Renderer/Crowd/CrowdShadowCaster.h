@@ -30,7 +30,8 @@ namespace OloEngine
     }
 
     // One crowd batch's guests as a shadow caster family (#2085), for one
-    // camera view. Before it each guest's every body part was a CPU mesh
+    // camera view: those of one clip, or with the pose store (#1928) all guests
+    // of a body. Before it each guest's every body part was a CPU mesh
     // caster, which every cascade culled and batched on the CPU: 431,510 of
     // 437,580 caster instances at the busiest KESTREL view.
     //
@@ -60,7 +61,7 @@ namespace OloEngine
 
         struct Part
         {
-            Ref<CrowdCull> Cull; // the camera cull that drew this part this frame
+            Ref<CrowdCull> Cull; // the camera cull that drew this part this frame; null with the pose store
             std::array<Ref<Mesh>, kLevels> Meshes;
             bool TwoSided = false;
         };
@@ -76,10 +77,23 @@ namespace OloEngine
             f32 Clock = 0.0f; // cycles
             bool Loop = true;
             glm::vec4 Sphere{ 0.0f }; // the posed envelope, local
+
+            // With the pose store (#1928): the buffer the draws read poses from,
+            // the body's clip table (CrowdBodyCull::ClipTable) and where its
+            // lookup lies. Every part then draws the same rows, FrameCount and
+            // Sphere come from each member's clip, and one dispatch serves all parts.
+            RHI::ResourceHandle Store;
+            RHI::ResourceHandle Clips;
+            glm::uvec2 ClipLookup{ 0u };
+            [[nodiscard]] bool UsesStore() const
+            {
+                return Store.IsValid();
+            }
         };
 
-        // `shader` is CrowdShadowCull.comp, shared by every caster of a crowd
-        // renderer; null compiles its own.
+        // `shader` is CrowdShadowCull.comp, or CrowdBodyShadowCull.comp for
+        // members with a pose store, shared by every caster of a crowd renderer;
+        // null compiles its own. A caster keeps to one of the two.
         explicit CrowdShadowCaster(Ref<ComputeShader> shader = nullptr)
             : m_Shader(std::move(shader))
         {
@@ -113,7 +127,8 @@ namespace OloEngine
         // Leaves the pass's front-face cull enabled. Returns the draws issued.
         u32 Draw(u32 slot, UniformBuffer& drawParams) const;
 
-        // Pure layout of the row lists and draw arguments, for the tests.
+        // Pure layout of the row lists and draw arguments, for the tests. With
+        // the pose store all parts draw part zero's lists.
         [[nodiscard]] static constexpr u32 ListIndex(u32 part, u32 slot)
         {
             return part * kMaxViews + slot;

@@ -87,7 +87,7 @@ namespace OloEngine
     class VertexArray;
     class Framebuffer;
     class GPUDrivenOcclusionPass;
-    class CrowdCull;
+    struct CrowdTierDraws;
     class CrowdShadowCaster;
     class DeferredGPUOcclusionPass;
     class DDGIProbeUpdatePass;
@@ -938,7 +938,7 @@ namespace OloEngine
         static CommandPacket* DrawMeshInstanced(const Ref<Mesh>& mesh, std::span<const InstanceData> instances, const Material& material, bool isStatic = true, u64 ownerKey = 0,
                                                 std::span<const u32> drawLinks = {});
         static bool SubmitCrowdTiers(const std::array<Ref<Mesh>, 3>& meshes, const Material& material,
-                                     u32 memberCount, const CrowdCull& cull);
+                                     u32 memberCount, const CrowdTierDraws& draws);
         static std::span<const InstanceData> CommitCrowdRaster(u64 owner, std::span<const InstanceData> placements,
                                                                sizet inlineCount, i32 pickingID, bool reset);
         // Link a conventional skinned draw to its already committed crowd row.

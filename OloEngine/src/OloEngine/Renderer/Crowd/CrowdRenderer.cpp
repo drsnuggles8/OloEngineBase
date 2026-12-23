@@ -2,6 +2,7 @@
 #include "OloEngine/Renderer/Crowd/CrowdRenderer.h"
 
 #include "OloEngine/Animation/AnimationSystem.h"
+#include "OloEngine/Core/Environment.h"
 #include "OloEngine/Core/PerformanceProfiler.h"
 #include "OloEngine/Renderer/Commands/CommandPacket.h"
 #include "OloEngine/Renderer/Crowd/CrowdGeometry.h"
@@ -12,6 +13,7 @@
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/SubmeshMaterialResolve.h"
 #include "OloEngine/Renderer/RayTracing/RayTracingTypes.h"
+#include "OloEngine/Math/Math.h"
 
 #include <array>
 #include <atomic>
@@ -27,15 +29,36 @@ namespace OloEngine
         // The kernels every crowd renderer binds (see PreloadShaders).
         struct SharedCullKernels
         {
-            Ref<ComputeShader> Cull;       // CrowdCull: the camera's members and tiers
-            Ref<ComputeShader> ShadowCull; // CrowdShadowCaster: the members per shadow view
+            Ref<ComputeShader> Cull;           // CrowdCull: the camera's members and tiers
+            Ref<ComputeShader> ShadowCull;     // CrowdShadowCaster: the members per shadow view
+            Ref<ComputeShader> BodyCull;       // CrowdBodyCull: the same for a whole body
+            Ref<ComputeShader> BodyShadowCull; // CrowdShadowCaster with the pose store
         };
         SharedCullKernels s_CullKernels;
         // The physical frame from which an invalid shared kernel may be created
         // again (CrowdRenderer::kKernelRetryFrames); 0 is at once.
         u64 s_NextKernelRetryFrame = 0;
         constexpr const char* kShadowCullSource = "assets/shaders/compute/CrowdShadowCull.comp";
+        constexpr const char* kBodyShadowCullSource = "assets/shaders/compute/CrowdBodyShadowCull.comp";
         std::string s_ShadowCullSourceOverride; // tests only
+
+        [[nodiscard]] CrowdDrawPath DrawPathFromEnvironment()
+        {
+            const auto value = Env::Get("OLO_CROWD_PATH");
+            if (!value || *value == "store")
+                return CrowdDrawPath::PoseStore;
+            if (*value == "clips")
+                return CrowdDrawPath::ClipBatches;
+            if (*value == "clips-near-bones")
+                return CrowdDrawPath::ClipBatchesNearBones;
+            OLO_CORE_ERROR("OLO_CROWD_PATH='{}' is not a crowd path (store, clips, clips-near-bones); drawing with the pose store", *value);
+            return CrowdDrawPath::PoseStore;
+        }
+        [[nodiscard]] CrowdDrawPath& DrawPath()
+        {
+            static CrowdDrawPath s_Path = DrawPathFromEnvironment();
+            return s_Path;
+        }
 
         [[nodiscard]] bool IsLive(const Ref<ComputeShader>& kernel)
         {
@@ -47,7 +70,7 @@ namespace OloEngine
         // compile per frame of a broken one would stall every frame.
         void RetryInvalidKernels()
         {
-            if (IsLive(s_CullKernels.Cull) && IsLive(s_CullKernels.ShadowCull))
+            if (IsLive(s_CullKernels.Cull) && IsLive(s_CullKernels.ShadowCull) && IsLive(s_CullKernels.BodyCull) && IsLive(s_CullKernels.BodyShadowCull))
                 return;
             const u64 frame = Renderer3D::GetPhysicalFrameSerial();
             if (frame < s_NextKernelRetryFrame)
@@ -57,27 +80,51 @@ namespace OloEngine
         }
 
         constexpr u32 kShadowPhases = CrowdCoarseIntervals;
-        struct Surface
-        {
-            Ref<MeshSource> Source;
-            TArray<Ref<Mesh>> Meshes;
 
-            bool Set(Ref<MeshSource> source)
+        // The clip a member names, or -1 for the owner's own.
+        [[nodiscard]] i32 PlayedClipIndex(const AnimationStateComponent& animation, const InstanceData& member)
+        {
+            const i32 clip = member.GetCrowdClipIndex();
+            return clip >= 0 && static_cast<sizet>(clip) < animation.m_AvailableClips.size() && animation.m_AvailableClips[clip] ? clip : -1;
+        }
+
+        // The owner's state as a member with that clip plays it: its own clip at
+        // the owner's normalised phase, never in a cross-fade.
+        [[nodiscard]] AnimationStateComponent StateForClip(const AnimationStateComponent& animation, i32 index)
+        {
+            AnimationStateComponent state = animation;
+            if (index >= 0)
             {
-                if (!source || source->GetSubmeshes().IsEmpty())
-                    return false;
-                Source = std::move(source);
-                for (i32 i = 0; i < Source->GetSubmeshes().Num(); ++i)
-                    Meshes.Add(Ref<Mesh>::Create(Source, static_cast<u32>(i)));
-                return true;
+                const f32 phase = state.m_CurrentClip && state.m_CurrentClip->Duration > 0.0f ? state.m_CurrentTime / state.m_CurrentClip->Duration : 0.0f;
+                state.m_CurrentClipIndex = index;
+                state.m_CurrentClip = state.m_AvailableClips[index];
+                state.m_CurrentTime = phase * state.m_CurrentClip->Duration;
+                state.m_Blending = false;
+                state.m_NextClip = nullptr;
             }
-        };
+            return state;
+        }
 
-        f32 ClipPhase(f32 cycles, bool loop)
+        // A draw the crowd's culls can compact: opaque, and with the shared
+        // program. Blended and transmissive members need their own order.
+        [[nodiscard]] bool IsSortable(const Material& material)
         {
-            if (!std::isfinite(cycles))
-                return 0.0f;
-            return loop ? cycles - std::floor(cycles) : std::clamp(cycles, 0.0f, 1.0f);
+            return !material.GetFlag(MaterialFlag::Blend) && material.GetAlphaMode() != AlphaMode::Blend &&
+                   material.GetTransmissionFactor() <= 0.0f && !material.GetShader();
+        }
+
+        // The settings' cascades. Clamped, not masked: the generated C# setter
+        // stores any value, and YAML, save-games, Lua and the MCP field range all
+        // clamp to 0..15, so 16 means every cascade there; masking would read it
+        // as 0, no shadow.
+        [[nodiscard]] u8 ShadowCascadeMask(const CrowdAnimationComponent& settings)
+        {
+            return static_cast<u8>(std::min(settings.m_ShadowCascadeMask, 0xFu));
+        }
+
+        [[nodiscard]] BoundingBox FiniteOrNoBounds(const BoundingBox& bounds)
+        {
+            return Math::IsFinite(bounds.Min) && Math::IsFinite(bounds.Max) ? bounds : NoBounds;
         }
 
         struct PartMaterial
@@ -133,20 +180,14 @@ namespace OloEngine
         Ref<AnimationClip> Clip;
         Ref<Skeleton> Rig;
         CrowdClip Baked;
-        std::array<Surface, 3> Tiers;
+        std::array<CrowdSurface, 3> Tiers;
         TArray<CrowdVertexFrames> VertexFrames; // three consecutive tier tables per submesh
         std::array<Ref<MeshSource>, CrowdProxyCount> Proxies;
-        struct Caster
-        {
-            u64 ID = 0;
-            CrowdLod Tier = CrowdLod::Unseen;
-        };
         struct View
         {
             i32 CountSource = -1;
             TArray<Ref<CrowdCull>> Cullers;
-            TArray<Caster> Casters;
-            TArray<u32> ProxyIndices;
+            CrowdRayTiers Rays;
             // The guests' shadows in this view (#2085), culled per shadow view on the GPU.
             Ref<CrowdShadowCaster> Shadow;
             u64 LastFrame = std::numeric_limits<u64>::max();
@@ -159,7 +200,9 @@ namespace OloEngine
         f32 Clock = 0.0f, PreviousClock = 0.0f;
         bool Discontinuous = true;
 
-        bool Init(const Ref<MeshSource>& source, const Ref<Skeleton>& rig, const Ref<AnimationClip>& clip)
+        // `posesNear` false leaves out the near tier's posed vertices, which is
+        // the measurement's question (CrowdDrawPath::ClipBatchesNearBones).
+        bool Init(const Ref<MeshSource>& source, const Ref<Skeleton>& rig, const Ref<AnimationClip>& clip, bool posesNear)
         {
             Clip = clip;
             Rig = rig;
@@ -177,6 +220,8 @@ namespace OloEngine
             VertexFrames.SetNum(parts * 3);
             for (u32 tier : { 1u, 2u, 0u })
             {
+                if (tier == 0u && !posesNear)
+                    continue;
                 for (i32 part = 0; part < parts; ++part)
                 {
                     auto& frames = VertexFrames[part * 3 + static_cast<i32>(tier)];
@@ -196,112 +241,20 @@ namespace OloEngine
                         return false;
                 }
             }
-            return CalculateClipBounds(*source);
-        }
-
-        bool CalculateClipBounds(const MeshSource& source)
-        {
-            // Compute the visual diameter from actual vertices. MeshSource's
-            // general-purpose skinned bound includes a large culling margin.
-            const auto& verts = source.GetVertices();
-            if (verts.IsEmpty())
+            CrowdPoseBounds bounds;
+            if (!MeasureCrowdPoseBounds(*source, Baked.BoneCount, bounds))
                 return false;
-            glm::vec3 lo = verts[0].Position, hi = lo;
-            for (const auto& vertex : verts)
-            {
-                lo = glm::min(lo, vertex.Position);
-                hi = glm::max(hi, vertex.Position);
-            }
-            LocalSphere = glm::vec4(0.5f * (lo + hi), 0.5f * glm::length(hi - lo));
-            // Weighted skinning lies inside the union's convex hull. Bound
-            // each bone's influencing vertices once, then transform its box
-            // at every sampled pose. Linear interpolation stays inside this
-            // bound even when a limb swings outside the rest mesh.
-            TArray<BoundingBox> boxes;
-            boxes.Init(BoundingBox(glm::vec3(std::numeric_limits<f32>::max()), glm::vec3(std::numeric_limits<f32>::lowest())), Baked.BoneCount);
-            const auto& influences = source.GetBoneInfluences();
-            if (influences.Num() != verts.Num())
-                return false;
-            for (i32 i = 0; i < verts.Num(); ++i)
-                for (u32 lane = 0; lane < 4; ++lane)
-                {
-                    const u32 bone = influences[i].m_BoneIDs[lane];
-                    if (bone < static_cast<u32>(boxes.Num()) && influences[i].m_Weights[lane] > 0.0f)
-                    {
-                        boxes[bone].Min = glm::min(boxes[bone].Min, verts[i].Position);
-                        boxes[bone].Max = glm::max(boxes[bone].Max, verts[i].Position);
-                    }
-                }
-            for (u32 bone = 0; bone < Baked.BoneCount; ++bone)
-            {
-                const auto& box = boxes[bone];
-                if (box.Min.x > box.Max.x)
-                    continue;
-                for (u32 frame = 0; frame < Baked.FrameCount; ++frame)
-                    for (u32 corner = 0; corner < 8; ++corner)
-                    {
-                        const glm::vec3 v{ corner & 1u ? box.Max.x : box.Min.x,
-                                           corner & 2u ? box.Max.y : box.Min.y,
-                                           corner & 4u ? box.Max.z : box.Min.z };
-                        const glm::vec3 posed = Baked.Bone(frame, bone) * glm::vec4(v, 1.0f);
-                        lo = glm::min(lo, posed);
-                        hi = glm::max(hi, posed);
-                    }
-            }
-            CullSphere = glm::vec4(0.5f * (lo + hi), 0.5f * glm::length(hi - lo));
+            LocalSphere = bounds.RestSphere();
+            CullSphere = bounds.PosedSphere(Baked.FrameCount, [this](u32 frame, u32 bone)
+                                            { return Baked.Bone(frame, bone); });
             return true;
         }
 
-        // Which rigid proxy stands in for each member when a ray hits it: a tier,
-        // with hysteresis, and a pose. Nothing else reads it since the shadow
-        // maps cull on the GPU (#2085), so a frame nobody traces skips the walk
-        // (#2167). The tiers go with it: they are "last frame's", and a later
-        // consumer starts from the thresholds like a new view.
         void UpdateRayProxies(View& view, const CrowdAnimationComponent& settings, bool loop, std::span<const InstanceData> members) const
         {
-            const auto& lodView = Renderer3D::GetLODViewParams();
-            const auto& projection = Renderer3D::GetCullProjectionMatrix();
-            const bool ortho = std::abs(projection[3][3] - 1.0f) < 1.0e-5f;
-            const f32 pixelScale = lodView.ScreenHeight * std::abs(projection[1][1]);
             const bool reset = Discontinuous || view.LastFrame + 1 != Serial;
             view.LastFrame = Serial;
-            if (!Renderer3D::WantsRayTracingRecords())
-            {
-                view.Casters.Reset();
-                view.ProxyIndices.Reset();
-                return;
-            }
-            std::unordered_map<u64, CrowdLod> previousTiers;
-            const bool orderChanged = !reset && (view.Casters.Num() != static_cast<i32>(members.size()) ||
-                                                 !std::equal(view.Casters.begin(), view.Casters.end(), members.begin(),
-                                                             [](const Caster& caster, const InstanceData& member)
-                                                             { return caster.ID == member.StableID; }));
-            if (orderChanged)
-                for (const auto& caster : view.Casters)
-                    previousTiers.emplace(caster.ID, caster.Tier);
-            view.ProxyIndices.SetNum(static_cast<i32>(members.size()), EAllowShrinking::No);
-            view.Casters.SetNum(static_cast<i32>(members.size()), EAllowShrinking::No);
-            for (i32 i = 0; i < static_cast<i32>(members.size()); ++i)
-            {
-                const auto& member = members[i];
-                auto& caster = view.Casters[i];
-                auto lastTier = !reset && caster.ID == member.StableID ? caster.Tier : CrowdLod::Unseen;
-                if (orderChanged)
-                {
-                    const auto prior = previousTiers.find(member.StableID);
-                    lastTier = prior == previousTiers.end() ? CrowdLod::Unseen : prior->second;
-                }
-                const glm::vec3 center = member.Transform * glm::vec4(glm::vec3(LocalSphere), 1.0f);
-                const f32 scale = std::max({ glm::length(glm::vec3(member.Transform[0])), glm::length(glm::vec3(member.Transform[1])), glm::length(glm::vec3(member.Transform[2])) });
-                const f32 distance = ortho ? 1.0f : std::max(glm::length(center - lodView.ViewPosition), 0.001f);
-                const f32 pixels = LocalSphere.w * scale * pixelScale / distance;
-                const f32 offset = std::isfinite(member.Custom) ? member.Custom : 0.0f;
-                const f32 phase = ClipPhase(Clock + offset, loop);
-                caster.ID = member.StableID;
-                caster.Tier = SelectCrowdLod(pixels, lastTier, settings.m_NearPixels, settings.m_FarPixels, settings.m_Hysteresis);
-                const u32 cohort = std::min(static_cast<u32>(phase * kShadowPhases), kShadowPhases);
-                view.ProxyIndices[i] = (caster.Tier == CrowdLod::Far ? kShadowPhases + 1u : 0u) + cohort;
-            }
+            view.Rays.Update({ .Members = members, .ClipOfIndex = {}, .Sphere = LocalSphere, .Clock = Clock, .Loop = loop, .Reset = reset }, settings);
         }
 
         void Prepare(const AnimationStateComponent& animation, u32 memberCount)
@@ -335,6 +288,31 @@ namespace OloEngine
         m_Owners.erase(owner);
         std::erase_if(m_Batches, [owner](const auto& entry)
                       { return entry.first.first == owner; });
+        DropBody(owner);
+    }
+
+    void CrowdRenderer::DropBody(u64 owner)
+    {
+        if (const auto it = m_Bodies.find(owner); it != m_Bodies.end())
+        {
+            it->second->Release(m_Poses, m_Store);
+            m_Bodies.erase(it);
+        }
+    }
+
+    void CrowdRenderer::SetDrawPath(CrowdDrawPath path)
+    {
+        DrawPath() = path;
+    }
+
+    CrowdDrawPath CrowdRenderer::GetDrawPath()
+    {
+        return DrawPath();
+    }
+
+    CrowdRenderer::StoreStats CrowdRenderer::GetStoreStats() const
+    {
+        return { m_Store.GetStats(), m_Poses.Num(), m_TablesMissing };
     }
 
     u32 CrowdRenderer::PreloadShaders()
@@ -345,10 +323,12 @@ namespace OloEngine
                 kernel = ComputeShader::Create(path);
             return kernel && kernel->IsValid() ? 1u : 0u;
         };
-        const char* shadowCull = s_ShadowCullSourceOverride.empty() ? kShadowCullSource : s_ShadowCullSourceOverride.c_str();
+        const bool shipped = s_ShadowCullSourceOverride.empty();
         const u32 valid = ensure(s_CullKernels.Cull, "assets/shaders/compute/CrowdCull.comp") +
-                          ensure(s_CullKernels.ShadowCull, shadowCull);
-        // Both live: a later failure retries at once, not after an old backoff.
+                          ensure(s_CullKernels.ShadowCull, shipped ? kShadowCullSource : s_ShadowCullSourceOverride.c_str()) +
+                          ensure(s_CullKernels.BodyCull, "assets/shaders/compute/CrowdBodyCull.comp") +
+                          ensure(s_CullKernels.BodyShadowCull, shipped ? kBodyShadowCullSource : s_ShadowCullSourceOverride.c_str());
+        // All live: a later failure retries at once, not after an old backoff.
         if (valid == kKernelCount)
             s_NextKernelRetryFrame = 0;
         return valid;
@@ -387,9 +367,28 @@ namespace OloEngine
         // A kept batch still drops the culling buffers of a view that stopped
         // drawing it (a closed viewport, a finished capture).
         constexpr u64 kViewRetainFrames = 600;
+        const auto idle = [serial](const auto& view)
+        { return view.second.LastFrame != std::numeric_limits<u64>::max() && view.second.LastFrame + kViewRetainFrames < serial; };
         for (auto& [key, batch] : m_Batches)
-            std::erase_if(batch->Views, [serial](const auto& view)
-                          { return view.second.LastFrame != std::numeric_limits<u64>::max() && view.second.LastFrame + kViewRetainFrames < serial; });
+            std::erase_if(batch->Views, idle);
+
+        // The same rules for the bodies of the pose store. Their clips go back to
+        // the store, and the store goes with the last body.
+        for (auto it = m_Bodies.begin(); it != m_Bodies.end();)
+        {
+            if (it->second && m_Owners.contains(it->first))
+            {
+                std::erase_if(it->second->Views(), idle);
+                it->second->DropIdleRayProxies(serial, kViewRetainFrames);
+                ++it;
+                continue;
+            }
+            if (it->second)
+                it->second->Release(m_Poses, m_Store);
+            it = m_Bodies.erase(it);
+        }
+        if (m_Bodies.empty())
+            m_Store.Clear();
     }
 
     CrowdVisibilityCounts CrowdRenderer::ReadVisibilityCounts() const
@@ -408,6 +407,22 @@ namespace OloEngine
                     RenderCommand::ReadBufferSubData(view->second.Cullers[view->second.CountSource]->Indirect(tier), sizeof(u32), sizeof(count), &count);
                     result.Visible[tier] += count;
                 }
+        }
+        for (const auto& [owner, body] : m_Bodies)
+        {
+            const auto view = body->Views().find(Renderer3D::GetActiveView().Value);
+            if (view == body->Views().end() || view->second.LastFrame != Renderer3D::GetPhysicalFrameSerial())
+                continue;
+            result.Members += body->MemberCount;
+            if (!view->second.Drew)
+                continue;
+            for (u32 tier = 0; tier < result.Visible.size(); ++tier)
+            {
+                // Every part's command carries the same count.
+                u32 count = 0;
+                RenderCommand::ReadBufferSubData(view->second.Cull->Indirect(), CrowdBodyCull::ArgsOffsetBytes(0u, tier) + sizeof(u32), sizeof(count), &count);
+                result.Visible[tier] += count;
+            }
         }
         return result;
     }
@@ -435,6 +450,18 @@ namespace OloEngine
             for (auto& entry : m_Batches)
                 if (entry.second)
                     entry.second->Serial = std::numeric_limits<u64>::max();
+            for (auto& entry : m_Bodies)
+                if (entry.second)
+                    entry.second->EndHistory();
+        }
+        if (const CrowdDrawPath path = GetDrawPath(); m_Path != path)
+        {
+            // Nothing one path cached serves another.
+            m_Batches.clear();
+            for (auto& entry : m_Bodies)
+                entry.second->Release(m_Poses, m_Store);
+            m_Bodies.clear();
+            m_Path = path;
         }
         const auto [it, fresh] = m_Owners.insert_or_assign(owner, Renderer3D::GetPhysicalFrameSerial());
         // A foreign scene in a later view cannot mutate this world's GPU
@@ -445,6 +472,14 @@ namespace OloEngine
                                                           InstancedMeshComponent::AssetStableIDNamespace, pickingID)
                                        : committed;
         RendererProfiler::GetInstance().RecordCrowdMembers(static_cast<u32>(placements.size()));
+        // Morph evaluation rewrites the active mesh's rest vertices, which
+        // neither path's tiers can follow: SubmitGroup draws those one by one.
+        const bool morphs = source->HasMorphTargets() || source->IsMorphWritten() || materials.MorphStateHash.has_value();
+        if (m_Path == CrowdDrawPath::PoseStore && !morphs)
+        {
+            SubmitBody(owner, pickingID, source, rig, animation, settings, placements, materials, castShadows);
+            return true;
+        }
         if (std::ranges::none_of(placements, [](const InstanceData& m)
                                  { return m.GetCrowdClipIndex() >= 0; }))
             return SubmitGroup(owner, -1, pickingID, source, rig, animation, settings, placements, materials, castShadows);
@@ -455,24 +490,10 @@ namespace OloEngine
         // native playback rates use separate clock owners.
         std::map<i32, TArray<InstanceData>> groups;
         for (sizet i = 0; i < placements.size(); ++i)
-        {
-            const auto& member = placements[i];
-            const i32 clip = member.GetCrowdClipIndex();
-            const bool valid = clip >= 0 && static_cast<sizet>(clip) < animation.m_AvailableClips.size() && animation.m_AvailableClips[clip];
-            groups[valid ? clip : -1].Add(member);
-        }
+            groups[PlayedClipIndex(animation, placements[i])].Add(placements[i]);
         for (auto& [index, group] : groups)
         {
-            AnimationStateComponent state = animation;
-            if (index >= 0)
-            {
-                const f32 phase = state.m_CurrentClip && state.m_CurrentClip->Duration > 0.0f ? state.m_CurrentTime / state.m_CurrentClip->Duration : 0.0f;
-                state.m_CurrentClipIndex = index;
-                state.m_CurrentClip = state.m_AvailableClips[index];
-                state.m_CurrentTime = phase * state.m_CurrentClip->Duration;
-                state.m_Blending = false;
-                state.m_NextClip = nullptr;
-            }
+            const AnimationStateComponent state = StateForClip(animation, index);
             const auto count = static_cast<sizet>(group.Num());
             SubmitGroup(owner, index, pickingID, source, rig, state, settings, { group.GetData(), count }, materials, castShadows);
         }
@@ -484,10 +505,7 @@ namespace OloEngine
                                     std::span<const InstanceData> placements,
                                     const CrowdDrawState& materials, bool castShadows)
     {
-        // Clamped, not masked: the generated C# setter stores any value, and
-        // YAML, save-games, Lua and the MCP field range all clamp to 0..15, so
-        // 16 means every cascade there; masking would read it as 0, no shadow.
-        const u8 shadowCascadeMask = static_cast<u8>(std::min(settings.m_ShadowCascadeMask, 0xFu));
+        const u8 shadowCascadeMask = ShadowCascadeMask(settings);
         const bool effectiveCastShadows = castShadows && shadowCascadeMask != 0u;
         // Morph evaluation rewrites the active mesh's rest vertex stream. The
         // immutable tier meshes, caster proxies and clip bounds cannot follow it.
@@ -500,7 +518,7 @@ namespace OloEngine
         if (!cache || cache->Tiers[0].Source != source || cache->Rig != rig || cache->Clip != animation.m_CurrentClip)
         {
             auto candidate = std::make_unique<Batch>();
-            if (!candidate->Init(source, rig, animation.m_CurrentClip))
+            if (!candidate->Init(source, rig, animation.m_CurrentClip, m_Path != CrowdDrawPath::ClipBatchesNearBones))
             {
                 SubmitIndividual(m_Individual, owner, pickingID, source, rig, animation, placements, materials, effectiveCastShadows, shadowCascadeMask);
                 return true;
@@ -537,11 +555,10 @@ namespace OloEngine
                 cullers[part]->SetShader(s_CullKernels.Cull);
             auto& cull = *cullers[part];
             const auto members = placements;
-            const bool sortable = !material.GetFlag(MaterialFlag::Blend) && material.GetAlphaMode() != AlphaMode::Blend &&
-                                  material.GetTransmissionFactor() <= 0.0f && !material.GetShader();
+            const bool sortable = IsSortable(material);
             const std::array<Ref<Mesh>, 3> meshes{ batch.Tiers[0].Meshes[part], batch.Tiers[1].Meshes[part], batch.Tiers[2].Meshes[part] };
             const bool batched = sortable && cull.Dispatch(members, batch.Baked, batch.Clock, batch.PreviousClock, animation.m_Loop, batch.Discontinuous, settings, batch.LocalSphere, batch.CullSphere, ranges, std::span(batch.VertexFrames.GetData() + part * 3, 3u)) &&
-                                 Renderer3D::SubmitCrowdTiers(meshes, material, static_cast<u32>(members.size()), cull);
+                                 Renderer3D::SubmitCrowdTiers(meshes, material, static_cast<u32>(members.size()), cull.Draws());
             if (batched && view.CountSource < 0)
                 view.CountSource = static_cast<i32>(part);
             if (!batched)
@@ -561,7 +578,7 @@ namespace OloEngine
                 shadowParts.Add({ cullers[part], { batch.Tiers[1].Meshes[part], batch.Tiers[2].Meshes[part] }, material.GetFlag(MaterialFlag::TwoSided) });
 
             Renderer3D::ExtractGPUSceneCrowdPart(owner, part, key, visibilityMask, members,
-                                                 { view.ProxyIndices.GetData(), static_cast<sizet>(view.ProxyIndices.Num()) }, batch.Proxies);
+                                                 view.Rays.ProxyIndices(), batch.Proxies);
         }
         if (!shadowParts.IsEmpty())
         {
@@ -589,12 +606,224 @@ namespace OloEngine
             members.Loop = animation.m_Loop;
             members.Sphere = batch.CullSphere;
             view.Shadow->Set(members, std::move(shadowParts));
-            const bool finite = std::isfinite(bounds.Min.x) && std::isfinite(bounds.Max.x) && std::isfinite(bounds.Min.y) &&
-                                std::isfinite(bounds.Max.y) && std::isfinite(bounds.Min.z) && std::isfinite(bounds.Max.z);
             const u64 shadowKey = (owner * 0x9E3779B97F4A7C15ull) ^ static_cast<u64>(static_cast<u32>(clipIndex));
-            Renderer3D::AddCrowdShadowCaster(view.Shadow, finite ? bounds : NoBounds, shadowKey, shadowCascadeMask);
+            Renderer3D::AddCrowdShadowCaster(view.Shadow, FiniteOrNoBounds(bounds), shadowKey, shadowCascadeMask);
         }
         RendererProfiler::GetInstance().RecordAnimatedSubmission(packets, 0.0);
         return true;
+    }
+
+    void CrowdRenderer::SubmitBody(u64 owner, i32 pickingID, const Ref<MeshSource>& source, const Ref<Skeleton>& rig,
+                                   const AnimationStateComponent& animation, const CrowdAnimationComponent& settings,
+                                   std::span<const InstanceData> placements, const CrowdDrawState& materials, bool castShadows)
+    {
+        const u8 shadowCascadeMask = ShadowCascadeMask(settings);
+        const bool shadows = castShadows && shadowCascadeMask != 0u;
+        const u64 frame = Renderer3D::GetPhysicalFrameSerial();
+        m_Store.BeginFrame(frame);
+        if (m_TablesMissingFrame != frame)
+        {
+            m_TablesMissingFrame = frame;
+            m_TablesMissing = 0;
+        }
+
+        auto& slot = m_Bodies[owner];
+        if (slot && !slot->IsFor(source, rig))
+        {
+            slot->Release(m_Poses, m_Store);
+            slot.reset();
+        }
+        if (!slot)
+        {
+            slot = std::make_unique<CrowdBody>();
+            if (!slot->Init(source, rig))
+            {
+                // Kept out of the map: an owner whose mesh cannot be posed is
+                // asked again next frame, like a clip batch was.
+                m_Bodies.erase(owner);
+                SubmitClipsIndividually(owner, pickingID, source, rig, animation, placements, materials, shadows, shadowCascadeMask);
+                return;
+            }
+        }
+        CrowdBody& body = *slot;
+        body.BeginFrame(animation);
+
+        // Which clip each member index plays, resolved once per index. The walk
+        // is the only per-member CPU work of a frame without shadows and rays.
+        constexpr u32 kUnseen = std::numeric_limits<u32>::max();
+        constexpr u32 kIndividual = kUnseen - 1u;
+        m_ClipOfIndex.Init(kUnseen, static_cast<i32>(animation.m_AvailableClips.size()) + 1);
+        const auto clipSlot = [this](const InstanceData& member)
+        { return static_cast<i32>(member.CrowdPose.w < static_cast<u32>(m_ClipOfIndex.Num()) ? member.CrowdPose.w : 0u); };
+        const auto resolve = [&](i32 index) -> u32
+        {
+            const bool own = index == 0 || !animation.m_AvailableClips[static_cast<sizet>(index - 1)];
+            const auto& clip = own ? animation.m_CurrentClip : animation.m_AvailableClips[static_cast<sizet>(index - 1)];
+            // Clips in a cross-fade and root motion have no single stored pose.
+            if (!clip || animation.m_RootMotion || (own && animation.m_Blending))
+                return kIndividual;
+            bool fresh = false;
+            const i32 use = body.UseClip(clip, m_Poses, m_Store, fresh);
+            s_BatchBuilds.fetch_add(fresh ? 1u : 0u, std::memory_order_relaxed);
+            return use >= 0 ? static_cast<u32>(use) : kIndividual;
+        };
+        sizet individuals = 0;
+        for (const InstanceData& member : placements)
+        {
+            u32& clip = m_ClipOfIndex[clipSlot(member)];
+            if (clip == kUnseen)
+                clip = resolve(clipSlot(member));
+            individuals += clip == kIndividual ? 1u : 0u;
+        }
+        TArray<InstanceData> batched;
+        std::span<const InstanceData> members = placements;
+        if (individuals != 0u)
+        {
+            TArray<InstanceData> apart;
+            apart.Reserve(static_cast<i32>(individuals));
+            batched.Reserve(static_cast<i32>(placements.size() - individuals));
+            for (const InstanceData& member : placements)
+                (m_ClipOfIndex[clipSlot(member)] == kIndividual ? apart : batched).Add(member);
+            SubmitClipsIndividually(owner, pickingID, source, rig, animation, { apart.GetData(), static_cast<sizet>(apart.Num()) }, materials, shadows, shadowCascadeMask);
+            members = { batched.GetData(), static_cast<sizet>(batched.Num()) };
+        }
+        body.MemberCount = static_cast<u32>(members.size());
+        if (members.empty())
+            return;
+        for (u32& clip : m_ClipOfIndex)
+            if (clip >= kIndividual)
+                clip = 0u; // no member of the batch names it
+        const std::span<const u32> clipOfIndex{ m_ClipOfIndex.GetData(), static_cast<sizet>(m_ClipOfIndex.Num()) };
+
+        const auto need = body.PrepareClips(m_Poses, m_Store, m_ClipScratch);
+        m_TablesMissing += need.Missing;
+        if (need.Full && !m_WarnedFullTables)
+        {
+            m_WarnedFullTables = true;
+            OLO_CORE_WARN("CrowdRenderer: the posed vertex tables are at their limit of {} MiB and all in use, so further clips skin their mid and far members from the bones",
+                          CrowdStoreBuffer::kTableLimitBytes >> 20u);
+        }
+
+        auto& view = body.ViewFor(Renderer3D::GetActiveView().Value);
+        const bool resetRays = body.IsDiscontinuous() || view.LastFrame + 1u != frame;
+        view.LastFrame = frame;
+        view.Rays.Update({ .Members = members, .ClipOfIndex = clipOfIndex, .Sphere = body.RestSphere(), .Clock = body.Clock(), .Loop = animation.m_Loop, .Reset = resetRays }, settings);
+        const auto rayProxies = body.RayProxies(m_Poses);
+        RetryInvalidKernels();
+        if (!view.Cull)
+            view.Cull = Ref<CrowdBodyCull>::Create(s_CullKernels.BodyCull);
+        else if (s_CullKernels.BodyCull)
+            view.Cull->SetShader(s_CullKernels.BodyCull);
+
+        // The parts the cull compacts for, then one dispatch for all of them.
+        struct Part
+        {
+            const Material* Surface = nullptr;
+            GPUSceneMaterialKey Key;
+            u32 VisibilityMask = 0;
+            i32 Command = -1; // its place among the culled parts, or drawn one by one
+        };
+        const u32 partCount = static_cast<u32>(source->GetSubmeshes().Num());
+        TArray<Part> parts;
+        parts.Reserve(static_cast<i32>(partCount));
+        TArray<std::array<CrowdDrawRange, 3>> ranges;
+        for (u32 part = 0; part < partCount; ++part)
+        {
+            const auto [material, key, visibilityMask] = ExtractCrowdMaterial(owner, source, part, materials);
+            const bool sortable = IsSortable(material);
+            parts.Add({ &material, key, visibilityMask, sortable ? ranges.Num() : -1 });
+            if (!sortable)
+                continue;
+            auto& range = ranges.Emplace_GetRef();
+            for (u32 tier = 0; tier < range.size(); ++tier)
+            {
+                const auto& mesh = body.Tier(tier).Meshes[static_cast<i32>(part)];
+                range[tier] = { mesh->GetIndexCount(), mesh->GetBaseIndex() };
+            }
+        }
+        const CrowdBodyCull::Input input{
+            .Members = members,
+            .Clips = { m_ClipScratch.GetData(), static_cast<sizet>(m_ClipScratch.Num()) },
+            .ClipOfIndex = clipOfIndex,
+            .BoneCount = body.BoneCount(),
+            .Now = body.Clock(),
+            .Previous = body.PreviousClock(),
+            .Loop = animation.m_Loop,
+            .ResetHistory = body.IsDiscontinuous(),
+            .VisualSphere = body.RestSphere(),
+            .Parts = { ranges.GetData(), static_cast<sizet>(ranges.Num()) },
+        };
+        const bool culled = !ranges.IsEmpty() && view.Cull->Dispatch(input, settings, m_Store);
+        view.Drew = false;
+
+        u32 packets = 0;
+        TArray<CrowdShadowCaster::Part> shadowParts;
+        std::unordered_map<i32, AnimationStateComponent> states; // for parts drawn one by one
+        for (u32 index = 0; index < partCount; ++index)
+        {
+            const Part& part = parts[static_cast<i32>(index)];
+            const std::array<Ref<Mesh>, 3> meshes{ body.Tier(0).Meshes[static_cast<i32>(index)], body.Tier(1).Meshes[static_cast<i32>(index)], body.Tier(2).Meshes[static_cast<i32>(index)] };
+            if (!culled || part.Command < 0 ||
+                !Renderer3D::SubmitCrowdTiers(meshes, *part.Surface, static_cast<u32>(members.size()), view.Cull->Draws(static_cast<u32>(part.Command))))
+            {
+                for (const InstanceData& member : members)
+                {
+                    const i32 clip = PlayedClipIndex(animation, member);
+                    auto state = states.find(clip);
+                    if (state == states.end())
+                        state = states.emplace(clip, StateForClip(animation, clip)).first;
+                    m_Individual.SubmitPart(owner, pickingID, meshes[0], rig, state->second, member, *part.Surface, shadows, part.Key, part.VisibilityMask,
+                                            0, shadowCascadeMask);
+                }
+                continue;
+            }
+            view.Drew = true;
+            packets += 3u;
+
+            const auto extraction = ScopedHeadlessProfiler::Zone("Crowd::ExtractAndRegisterCasters");
+            // As for a clip batch: mid geometry for near and mid guests, far
+            // geometry for far ones, culled per shadow view on the GPU (#2085).
+            if (shadows && part.Surface->GetAlphaMode() == AlphaMode::Opaque && !part.Surface->GetFlag(MaterialFlag::DisableShadowCasting))
+                shadowParts.Add({ nullptr, { meshes[1], meshes[2] }, part.Surface->GetFlag(MaterialFlag::TwoSided) });
+            Renderer3D::ExtractGPUSceneCrowdPart(owner, index, part.Key, part.VisibilityMask, members, view.Rays.ProxyIndices(), rayProxies);
+        }
+        if (!shadowParts.IsEmpty())
+        {
+            const auto registration = ScopedHeadlessProfiler::Zone("Crowd::RegisterShadowCaster");
+            // Casters outside the camera frustum still cast. The bound is the
+            // union of the members' posed envelopes, each in its own clip.
+            BoundingBox bounds{ glm::vec3(std::numeric_limits<f32>::max()), glm::vec3(std::numeric_limits<f32>::lowest()) };
+            for (const InstanceData& member : members)
+                bounds = bounds.Union(CrowdShadowMemberBounds(member.Transform, m_ClipScratch[static_cast<i32>(m_ClipOfIndex[clipSlot(member)])].Sphere));
+            if (!view.Shadow)
+                view.Shadow = Ref<CrowdShadowCaster>::Create(s_CullKernels.BodyShadowCull);
+            else if (s_CullKernels.BodyShadowCull)
+                view.Shadow->SetShader(s_CullKernels.BodyShadowCull);
+            CrowdShadowCaster::Members casters;
+            casters.Records = view.Cull->Members();
+            casters.Tiers = view.Cull->History();
+            casters.Count = static_cast<u32>(members.size());
+            casters.BoneCount = body.BoneCount();
+            casters.Clock = body.Clock();
+            casters.Loop = animation.m_Loop;
+            casters.Store = view.Cull->Store();
+            casters.Clips = view.Cull->ClipTable();
+            casters.ClipLookup = view.Cull->ClipLookup();
+            view.Shadow->Set(casters, std::move(shadowParts));
+            Renderer3D::AddCrowdShadowCaster(view.Shadow, FiniteOrNoBounds(bounds), owner * 0x9E3779B97F4A7C15ull, shadowCascadeMask);
+        }
+        RendererProfiler::GetInstance().RecordAnimatedSubmission(packets, 0.0);
+    }
+
+    void CrowdRenderer::SubmitClipsIndividually(u64 owner, i32 pickingID, const Ref<MeshSource>& source, const Ref<Skeleton>& rig,
+                                                const AnimationStateComponent& animation, std::span<const InstanceData> members,
+                                                const CrowdDrawState& materials, bool shadows, u8 shadowCascadeMask)
+    {
+        std::map<i32, TArray<InstanceData>> groups;
+        for (const InstanceData& member : members)
+            groups[PlayedClipIndex(animation, member)].Add(member);
+        for (const auto& [index, group] : groups)
+            SubmitIndividual(m_Individual, owner, pickingID, source, rig, StateForClip(animation, index), { group.GetData(), static_cast<sizet>(group.Num()) },
+                             materials, shadows, shadowCascadeMask);
     }
 } // namespace OloEngine

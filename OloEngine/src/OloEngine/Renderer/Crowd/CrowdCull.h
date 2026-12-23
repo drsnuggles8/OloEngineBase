@@ -26,6 +26,22 @@ namespace OloEngine
         u32 FirstIndex = 0;
     };
 
+    // What the three draws of one submesh read: the list of a tier's surviving
+    // members and the command whose instance count the cull wrote. A zero
+    // range is the whole buffer.
+    struct CrowdTierDraws
+    {
+        struct Tier
+        {
+            RHI::ResourceHandle Instances;
+            RHI::ResourceHandle Indirect;
+            u64 InstanceOffsetBytes = 0;
+            u64 InstanceRangeBytes = 0;
+            u32 IndirectOffsetBytes = 0;
+        };
+        std::array<Tier, 3> Tiers;
+    };
+
     // A batch owns one for each view and submesh. Each compacted SSBO's
     // prefix is large enough for all inputs and its tail holds the shared
     // clip. View history follows a member's stable ID when a clip group
@@ -61,6 +77,13 @@ namespace OloEngine
         [[nodiscard]] RHI::ResourceHandle Indirect(u32 tier) const
         {
             return m_Indirect[tier]->GetRHIHandle();
+        }
+        [[nodiscard]] CrowdTierDraws Draws() const
+        {
+            CrowdTierDraws draws;
+            for (u32 tier = 0; tier < draws.Tiers.size(); ++tier)
+                draws.Tiers[tier] = { Instances(tier), Indirect(tier) };
+            return draws;
         }
         // What a successful Dispatch leaves for the crowd's shadow views
         // (CrowdShadowCaster, #2085) until the next one: the members as
