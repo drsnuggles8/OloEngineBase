@@ -38,7 +38,7 @@ namespace OloEngine
 {
     class Scene;
     struct ShadowSettings;
-}
+} // namespace OloEngine
 
 namespace OloEngine::Tests::Film
 {
@@ -207,8 +207,9 @@ namespace OloEngine::Tests::Film
     void ApplyPicture(const Plan& plan, const Scene& scene, const QualityTieringSettings* projectTier, RendererSettings& renderer,
                       PostProcessSettings& post, ShadowSettings& shadows);
 
-    // Adds `frame` and `timing` of the frame just drawn. `frameBefore` is the
-    // profiler's frame number before it; false when no frame was drawn since.
+    // Adds `frame` and `timing` of the step just drawn, all its views together.
+    // `frameBefore` is the profiler's frame number before it; false when nothing
+    // was drawn since.
     [[nodiscard]] bool ReadFrame(u32 frameBefore, Json& row);
 
     // ── Clearance ───────────────────────────────────────────────────────────

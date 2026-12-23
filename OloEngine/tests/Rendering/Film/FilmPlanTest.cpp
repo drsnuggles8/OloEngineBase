@@ -303,6 +303,11 @@ namespace OloEngine::Tests::Film
         EXPECT_EQ(row["frame"]["draw_calls"].get<u32>(), 3u);
         EXPECT_EQ(row["frame"]["crowd_members"].get<u32>(), 30u);
         EXPECT_TRUE(row["timing"].contains("cpu_ms"));
+        // A second view of the same step (a picture in picture, drawn after the camera's).
+        draw(5);
+        ASSERT_TRUE(ReadFrame(before, row));
+        EXPECT_EQ(row["frame"]["views"].get<u32>(), 2u);
+        EXPECT_EQ(row["frame"]["draw_calls"].get<u32>(), 8u);
     }
 
     TEST(FilmClearance, FindsACameraInTheGroundInATreesCrownAndInAnObjectAndNowhereElse)
@@ -347,6 +352,14 @@ namespace OloEngine::Tests::Film
         const std::array cut{ ForestCorridor{ { root.x - 20, root.z }, { root.x + 20, root.z }, 30.0f } };
         ASSERT_TRUE(surface.m_TerrainData->SetForestClearings(cut));
         EXPECT_EQ(at(root + glm::vec3(6.0f, 2, 0)), "");
+        // And a clearing given back (an undo) brings back a tree it had when the check began.
+        {
+            Clearance began(*scene, 0.5f, {});
+            EXPECT_TRUE(began.Check(root + glm::vec3(6.0f, 2, 0)).empty());
+            ASSERT_TRUE(surface.m_TerrainData->SetForestClearings({}));
+            EXPECT_FALSE(began.Check(root + glm::vec3(6.0f, 2, 0)).empty());
+            ASSERT_TRUE(surface.m_TerrainData->SetForestClearings(cut));
+        }
 
         TArray<Vertex> corners;
         for (const f32 side : { -1.0f, 1.0f })
@@ -389,7 +402,7 @@ namespace OloEngine::Tests::Film
         Clearance unloaded(*scene, 0.5f, {});
         EXPECT_TRUE(unloaded.Check({ 100, 20, 100 }).empty());
         ASSERT_EQ(unloaded.Notes().size(), 1u);
-        EXPECT_TRUE(Says(unloaded.Notes().front(), "the ground of 'Hill' was not checked"));
+        EXPECT_TRUE(Says(unloaded.Notes().front(), "the ground of 'Hill' and its plants were not checked"));
 
         LoadGround(*scene);
         ASSERT_TRUE(surface.m_TerrainData);
@@ -401,6 +414,41 @@ namespace OloEngine::Tests::Film
         EXPECT_TRUE(clearance.Notes().empty());
     }
 
+    TEST(FilmClearance, AGoodTerrainDoesNotSpeakForOneItCannotRead)
+    {
+        auto scene = Scene::Create();
+        AddForest(*scene, WriteCone().string());
+        scene->CreateEntity("Valley").AddComponent<TerrainComponent>().m_StreamingEnabled = true;
+        Entity ramp = AddForest(*scene, WriteCone().string());
+        ramp.GetComponent<TagComponent>().Tag = "Ramp";
+        ramp.GetComponent<TransformComponent>().SetRotationEuler({ glm::radians(10.0f), 0.0f, 0.0f });
+        Clearance clearance(*scene, 0.5f, {});
+        (void)clearance.Check({ 128, 200, 128 }); // well above the one readable surface
+        const auto& notes = clearance.Notes();
+        EXPECT_EQ(notes.size(), 2u);
+        for (const char* what : { "'Valley' and its plants were not checked", "'Ramp' and its plants were not checked: the terrain is tilted" })
+            EXPECT_TRUE(std::ranges::any_of(notes, [what](const std::string& note)
+                                            { return note.find(what) != std::string::npos; }))
+                << what;
+    }
+
+    TEST(FilmClearance, FindsTheTopOfATreeTallerThanAnyForest)
+    {
+        auto scene = Scene::Create();
+        Entity terrain = AddForest(*scene, "tree.gltf"); // a cylinder, a quarter of its height wide
+        auto& layer = terrain.GetComponent<FoliageComponent>().m_Layers[0];
+        layer.MinHeight = layer.MaxHeight = 50.0f;
+        layer.MinScale = layer.MaxScale = 2.0f;
+        TArray<FoliagePlacement::Placement> trees;
+        auto& surface = terrain.GetComponent<TerrainComponent>();
+        FoliagePlacement::GenerateLayer(layer, 0, surface.m_TerrainData->GetHeightData(), 33, FoliagePlacement::MaskSnapshot{}, kExtent, kExtent, 100.0f, trees);
+        ASSERT_GT(trees.Num(), 0);
+        Clearance clearance(*scene, 0.5f, {});
+        const auto found = clearance.Check(glm::vec3(trees[0].m_Row.PositionScale) + glm::vec3(1.0f, 85.0f, 0.0f));
+        ASSERT_FALSE(found.empty()) << "85 m up in a 100 m tree";
+        EXPECT_TRUE(Says(found.front(), "a tree of layer 'Spruce'"));
+    }
+
     TEST(FilmClearance, SaysThatAStreamedTerrainWasNotChecked)
     {
         auto scene = Scene::Create();
@@ -410,7 +458,7 @@ namespace OloEngine::Tests::Film
         Clearance clearance(*scene, 0.5f, {});
         EXPECT_TRUE(clearance.Check({ 0, -10, 0 }).empty());
         ASSERT_EQ(clearance.Notes().size(), 1u);
-        EXPECT_TRUE(Says(clearance.Notes().front(), "the ground of 'Valley' was not checked"));
+        EXPECT_TRUE(Says(clearance.Notes().front(), "the ground of 'Valley' and its plants were not checked"));
     }
 
     TEST(FilmClearance, SaysWhichPlantsItCouldOnlyCheckRoughly)

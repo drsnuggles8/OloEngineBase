@@ -36,7 +36,7 @@ A world without a game module has no state digest. Its rows still compare the ca
 columns, and the tool then says that the game's state was not compared.
 
 Not compared: frame times and pixels. Both are in the row (`timing`, `image`) for you to read. A row's
-draw counts and CPU time are those of its own picture's frame. The GPU's time comes back some frames
+draw counts and CPU time are those of its own step, all its `views` together. The GPU's time comes back some frames
 late, so it is named `gpu_ms_of_an_earlier_frame`.
 
 ## Commands
@@ -70,7 +70,7 @@ is refused, so a misspelt one cannot film something else.
 | `pace_level` | The clock's speed level while filming. Default: the world's own. |
 | `pictures`, `steps_per_picture`, `step_seconds` | How many pictures, and the steps from one to the next (default 1 step of 1/60 s). Every step is rendered, so motion vectors and temporal effects are those of play. |
 | `warmup_frames` | Frames rendered at the first pose with the world held (default 60). |
-| `picture` | `width`, `height`, `path`, `quality`, `upscale`, `msaa`, `taa`, `exposure`. `path` is Deferred when absent, whatever the scene names. Anything else absent stays as the scene was authored, with the project's quality setting over it. |
+| `picture` | `width`, `height`, `path`, `quality`, `upscale`, `msaa`, `taa`, `exposure`. Absent: 1920 by 1080, Deferred (whatever the scene names) and the renderer's own sample count. The rest then stays as the scene was authored, with the project's quality setting over it. |
 | `camera` | `fov`, `near`, `far` and one move, below. |
 | `ground_clearance` | Metres the camera must stay above the ground (default 0.5). |
 | `may_be_inside` | Objects whose box the camera may be in, such as a sky dome. |
@@ -95,7 +95,7 @@ terrain. Use them: a hand-written height is how a camera ends up in a hill.
 
 It says so in a `note`, never by silence: plants of a layer whose mesh is not an `.obj` are checked as
 plain cylinders, a splat map that thins a layer does not exist without a GPU, a streamed terrain is
-not loaded, the distant terrain around a recipe's own height field is not checked, and neither is an
+not loaded, a tilted one has no height at a place, the distant terrain around a recipe's own height field is not checked, and neither is an
 object whose mesh did not load. It cannot see a camera that looks
 the wrong way or a subject that is too small. That is what looking is for.
 
@@ -106,7 +106,7 @@ the wrong way or a subject that is too small. That is what looking is for.
 game's own camera at each pose and takes a fresh screenshot. Use it for what only the editor shows:
 the C# HUD, the present, a world you built by hand (`--as-is` films the game that is playing). The
 editor has its own scripts and starting steps, so its rows are not held against the check's: each has the
-editor's own clock, digest and frame statistics. It cannot load a fixture, a save or a trace: film those
+editor's own clock and digest, and the statistics of a frame of the same held view. It cannot load a fixture, a save or a trace: film those
 with `run`. It refuses an editor with another project open, and a primary camera that is attached to
 another entity. `views` needs `olo_game_state_views` (#2160).
 The game stays paused at the end.

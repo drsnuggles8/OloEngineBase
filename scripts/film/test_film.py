@@ -98,15 +98,27 @@ class PlanFiles(Case):
         (out / "check/thesis.txt").unlink()
         (out / "check/frames").mkdir()
         (out / "check/film.json").write_text("{}")
+        (out / "check/frames/0000.png").write_text("")
         film.fresh_folder(out / "check")
         self.assertEqual(list((out / "check").iterdir()), [])
+        # However deep the other file lies.
+        (out / "check/frames").mkdir()
+        (out / "check/frames/thesis.txt").write_text("years of work")
+        with self.assertRaisesRegex(film.FilmError, "thesis.txt"):
+            film.fresh_folder(out / "check")
+        self.assertTrue((out / "check/frames/thesis.txt").is_file())
 
-    def test_the_plan_as_played_never_replaces_the_plan(self):
+    def test_the_plan_as_played_never_replaces_a_plan(self):
         before = self.plan_file.read_text()
-        code, text = self.main("check", self.plan_file, "--exe", self.exe, "--out", self.root, "--path", "Forward")
+        with mock.patch.object(film, "play", return_value=report([], "dry-run")):
+            self.main("check", self.plan_file, "--exe", self.exe, "--out", self.root, "--path", "Forward")
+            self.assertEqual(self.plan_file.read_text(), before)
+            played = self.root / "plan-as-played.json"
+            self.assertEqual(film.read_json(played)["picture"], {"path": "Forward"})
+            # Playing the played plan again, into the same folder.
+            code, text = self.main("check", played, "--exe", self.exe, "--out", self.root)
         self.assertEqual(code, 2)
         self.assertIn("--out", text)
-        self.assertEqual(self.plan_file.read_text(), before)
 
     def test_a_build_tree_is_not_the_checkout(self):
         self.assertEqual(film.worktree_of(self.exe), self.root.resolve())
@@ -137,6 +149,7 @@ class Rows(unittest.TestCase):
         self.assertIsNone(film.compare_rows(bare, bare, film.OBSERVED))
         self.assertIn("not compared", film.compared_state(bare, bare))
         self.assertEqual(film.compared_state([row(0)], [row(0)]), "state digests included")
+        self.assertIn("nothing was compared", film.compared_state([], []))
         self.assertIn("1 of 3 rows", film.compared_state([row(0), row(1)], [row(0, digest=None)]))
 
     def test_a_sheet_of_many_keeps_both_ends(self):
@@ -181,6 +194,10 @@ class Runs(Case):
         folder = self.root / film.OUTPUT / "t/opengl_Deferred"
         _, text = self.main("compare", folder, folder)
         self.assertIn("the game's state was not compared", text)
+        (folder / "rows.jsonl").write_text("")
+        code, text = self.main("compare", folder, folder)
+        self.assertEqual(code, 1)
+        self.assertIn("nothing was compared", text)
 
     def test_the_dry_runs_problem_keeps_the_gpu_idle(self):
         def play(exe, plan, out, backend, timeout):
@@ -217,6 +234,7 @@ class Live(Case):
             self.project = project
             self.ticks = 7
             self.frames = 40
+            self.posed = []  # the frame each pose was set after
             self.origin = [0.0, 0.0, 0.0]
             self.digest = {"available": True, "digest": "x", "instant": "9007199254740993"}
             self.parents = {}
@@ -242,11 +260,13 @@ class Live(Case):
                 fields = [] if primary is None else [{"component": "CameraComponent", "fields": [{"field": "Primary", "value": primary}]}]
                 return {"components": fields}
             if name == "olo_scene_summary":
-                return {"hasActiveScene": True, "isPlaying": True, "projectDirectory": str(self.project), "worldOrigin": self.origin}
+                return {"hasActiveScene": True, "isPlaying": True, "projectFile": str(self.project), "worldOrigin": self.origin}
             if name == "olo_editor_pause":
                 return {"paused": True}
             if name == "olo_scene_open":
                 return {"ok": True}
+            if name == "olo_entity_set_field" and arguments["field"] == "Rotation":
+                self.posed.append(self.frames)
             if name in ("olo_scene_play", "olo_entity_set_field"):
                 return {}
             if name == "olo_screenshot":
@@ -256,12 +276,12 @@ class Live(Case):
                 return {"path": str(shot)}
             if name == "olo_perf_snapshot":
                 self.frames += 1
-                return {"renderFrameNumber": self.frames, "drawCalls": 5, "triangles": 6, "crowdMembersSubmitted": 7, "cpuMs": 1.0, "gpuMs": None}
+                return {"renderFrameNumber": self.frames - 1, "drawCalls": self.frames - 1, "triangles": 6, "crowdMembersSubmitted": 7, "cpuMs": 1.0, "gpuMs": None}
             raise RuntimeError(f"unexpected {name}")
 
     def setUp(self):
         super().setUp()
-        self.client = self.Client(self.editor / "P")
+        self.client = self.Client(self.editor / "P/P.oloproj")
         self.client.shots = self.root / "shots"
         self.client.shots.mkdir()
 
@@ -296,12 +316,12 @@ class Live(Case):
         editor.start(plan, as_is=True, project=self.client.project)
 
     def test_another_projects_editor_is_refused_before_it_opens_a_scene(self):
-        self.client.project = self.root / "Q"
+        self.client.project = self.editor / "P/Other.oloproj"  # beside it: the folder alone says nothing
         for arguments in ([], ["--as-is"]):
             with self.subTest(arguments=arguments):
                 code, text, _, _ = self.film_live(*arguments)
                 self.assertEqual(code, 2, text)
-                self.assertIn("the plan was checked in", text)
+                self.assertIn("the plan was checked with", text)
         self.assertEqual(self.client.named("olo_scene_open"), [])
 
     def test_an_editor_that_cannot_say_where_its_origin_is_is_refused(self):
@@ -319,9 +339,11 @@ class Live(Case):
             self.assertAlmostEqual(value[0] + origin, filmed["camera"]["position"][0])
             self.assertAlmostEqual(value[2], filmed["camera"]["position"][2])
 
-    def test_an_attached_camera_is_refused(self):
+    def test_an_attached_camera_is_refused_and_the_last_film_stays(self):
+        self.film_live()
         self.client.parents["3"] = "99"
-        code, text, _, _ = self.film_live()
+        code, text, rows, _ = self.film_live()
+        self.assertEqual(len(rows), 3)
         self.assertEqual(code, 2)
         self.assertIn("attached to the entity 99", text)
 
@@ -332,7 +354,10 @@ class Live(Case):
         self.assertEqual([r["step"] for r in rows], [0, 2, 4])
         self.assertAlmostEqual(rows[2]["seconds"], 4 / 60)
         self.assertEqual(rows[1]["instant"], 9007199254740993)
-        self.assertEqual(rows[1]["frame"], {"draw_calls": 5, "triangles": 6, "crowd_members": 7})
+        self.assertEqual((rows[1]["frame"]["triangles"], rows[1]["frame"]["crowd_members"]), (6, 7))
+        # The stand-in's draw count is the number of the frame it describes.
+        for filmed, posed in zip(rows, self.client.posed, strict=True):
+            self.assertGreater(filmed["frame"]["draw_calls"], posed, "a frame from before the camera was there")
         self.assertEqual(rows[1]["timing"]["cpu_ms"], 1.0)
         self.assertNotIn("no state digest", text)
 

@@ -54,8 +54,8 @@ namespace OloEngine::MCP
 
                 j["hasActiveScene"] = static_cast<bool>(scene);
                 j["isPlaying"] = isPlaying;
-                if (Project::GetActive())
-                    j["projectDirectory"] = std::filesystem::absolute(Project::GetProjectDirectory()).lexically_normal().generic_string();
+                if (Project::GetActive() && !Project::GetProjectFile().empty())
+                    j["projectFile"] = std::filesystem::absolute(Project::GetProjectFile()).lexically_normal().generic_string();
                 if (scene)
                 {
                     j["name"] = scene->GetName();
@@ -933,7 +933,7 @@ namespace OloEngine::MCP
             tool.Description =
                 "Summarise the active scene currently open in the editor: its name, whether the game "
                 "is playing or paused, whether a scene is loaded, the total entity count, the open project's "
-                "folder and the floating world origin. Read "
+                "file and the floating world origin. Read "
                 "directly from the live ECS on the editor's main thread (a consistent frame snapshot).";
             tool.InputSchema = Schema::EmptyObject();
             tool.OutputSchema = Schema::Object()
@@ -942,7 +942,7 @@ namespace OloEngine::MCP
                                     .Prop("name", Schema::String().Desc("Active scene name (only when a scene is loaded)."))
                                     .Prop("isPaused", Schema::Bool().Desc("Whether the playing scene is paused (only when a scene is loaded)."))
                                     .Prop("entityCount", Schema::Int().Min(0).Desc("Total entity count (only when a scene is loaded)."))
-                                    .Prop("projectDirectory", Schema::String().Desc("The open project's folder as an absolute path (only with a project open)."))
+                                    .Prop("projectFile", Schema::String().Desc("The open project's .oloproj as an absolute path (only with a project from a file open)."))
                                     .Prop("worldOrigin", Schema::Vec3("The absolute world position that is (0, 0, 0) to every stored transform now: absolute = stored world position + worldOrigin. Moves when the floating origin rebases (only when a scene is loaded)."))
                                     .Required({ "hasActiveScene", "isPlaying" });
             tool.MainMarshaled = true;

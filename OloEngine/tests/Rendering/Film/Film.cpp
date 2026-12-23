@@ -12,10 +12,10 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
-#include "OloEngine/Scene/TerrainGround.h"
 #include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
 #include "OloEngine/Terrain/Foliage/Forest.h"
 #include "OloEngine/Terrain/TerrainData.h"
+#include "OloEngine/Terrain/TerrainFrame.h"
 #include "OloEngine/Terrain/TerrainMaterial.h"
 
 #include <algorithm>
@@ -638,16 +638,32 @@ namespace OloEngine::Tests::Film
     bool ReadFrame(u32 frameBefore, Json& row)
     {
         const auto& profiler = RendererProfiler::GetInstance();
-        if (profiler.GetCurrentFrameNumber() == frameBefore)
+        const u32 views = profiler.GetCurrentFrameNumber() - frameBefore;
+        if (views == 0)
             return false;
-        // Not GetLastCompletedFrameData: that one is published when the NEXT frame
-        // begins. The counts stay in the current frame's data until then.
-        const auto& frame = profiler.GetCurrentFrameData();
-        row["frame"] = { { "draw_calls", frame.m_DrawCalls }, { "triangles", frame.m_TrianglesRendered }, { "crowd_members", frame.m_CrowdMembersSubmitted } };
+        // The profiler counts every view as a frame of its own, and a scene may ask
+        // for more than the camera's, before or after it: their work is the step's.
+        // Not GetLastCompletedFrameData: that is published when the NEXT one begins.
+        const auto history = profiler.GetFrameHistoryCopy();
+        if (views > static_cast<u32>(history.Num()))
+            return false;
+        u64 drawCalls = 0;
+        u64 triangles = 0;
+        u64 crowdMembers = 0;
+        f64 cpuMs = 0.0;
+        for (i32 i = history.Num() - static_cast<i32>(views); i < history.Num(); ++i)
+        {
+            drawCalls += history[i].m_DrawCalls;
+            triangles += history[i].m_TrianglesRendered;
+            crowdMembers += history[i].m_CrowdMembersSubmitted;
+            cpuMs += history[i].m_CPUTime;
+        }
+        row["frame"] = { { "views", views }, { "draw_calls", drawCalls }, { "triangles", triangles }, { "crowd_members", crowdMembers } };
         // The GPU's timestamps come back some frames late, so this one belongs to
         // an earlier frame, and its name says so.
-        row["timing"]["cpu_ms"] = frame.m_CPUTime;
-        row["timing"]["gpu_ms_of_an_earlier_frame"] = frame.m_GPUTimeStatus == GpuTimingStatus::Valid ? Json(frame.m_GPUTime) : Json(nullptr);
+        const auto& last = history[history.Num() - 1];
+        row["timing"]["cpu_ms"] = cpuMs;
+        row["timing"]["gpu_ms_of_an_earlier_frame"] = last.m_GPUTimeStatus == GpuTimingStatus::Valid ? Json(last.m_GPUTime) : Json(nullptr);
         return true;
     }
 
@@ -765,16 +781,16 @@ namespace OloEngine::Tests::Film
             const auto& foliage = view.get<FoliageComponent>(entity);
             if (!foliage.m_Enabled || foliage.m_Layers.IsEmpty())
                 continue;
-            const std::string name = Entity{ entity, &m_Scene }.GetName();
+            // Check has said so: no ground, no plants.
             if (terrain.m_StreamingEnabled || !terrain.m_TerrainData || terrain.m_TerrainData->GetResolution() < 2)
-            {
-                Note("the plants of '" + name + "' were not checked: its height field is not loaded without a GPU");
                 continue;
-            }
             Plants::Field field;
             field.Terrain = entity;
             field.Data = terrain.m_TerrainData.Raw();
-            const auto masks = FoliagePlacement::SnapshotMasks(terrain.m_Material ? terrain.m_Material.Raw() : nullptr, field.Data);
+            auto masks = FoliagePlacement::SnapshotMasks(terrain.m_Material ? terrain.m_Material.Raw() : nullptr, field.Data);
+            // Every plant the layer can have: Check asks the clearings of the moment,
+            // which a film may cut and give back.
+            masks.Clearings.Reset();
             TArray<FoliagePlacement::Placement> placed;
             for (i32 i = 0; i < foliage.m_Layers.Num(); ++i)
             {
@@ -816,8 +832,57 @@ namespace OloEngine::Tests::Film
     {
         std::vector<std::string> found;
         const glm::vec3 position = m_Scene.AbsoluteToRebased(absolute);
-        const TerrainGroundSampler ground(m_Scene);
-        const auto height = ground.HeightAt(position.x, position.z);
+
+        // Terrain by terrain, not through TerrainGroundSampler: that one answers from
+        // the first terrain it can read, and is silent about the others.
+        std::optional<f32> height;
+        bool amongPlants = false;
+        const auto terrains = m_Scene.GetAllEntitiesWith<TerrainComponent>();
+        for (const auto entity : terrains)
+        {
+            const auto& terrain = terrains.get<TerrainComponent>(entity);
+            const std::string name = Entity{ entity, &m_Scene }.GetName();
+            const TerrainFrame frame{ m_Scene.ComputeWorldTransform(entity) };
+            const auto local = frame.ToLocal(position);
+            if (terrain.m_StreamingEnabled)
+            {
+                Note("the ground of '" + name + "' and its plants were not checked: its tiles are not loaded without a GPU");
+                continue;
+            }
+            if (!terrain.m_TerrainData || terrain.m_TerrainData->GetResolution() < 2)
+            {
+                Note("the ground of '" + name + "' and its plants were not checked: its height field did not load");
+                continue;
+            }
+            if (!local || !frame.SupportsVerticalHeight())
+            {
+                Note("the ground of '" + name + "' and its plants were not checked: the terrain is tilted, so it has no height at a place");
+                continue;
+            }
+            // Placing every plant takes seconds on a 10 km terrain, so only for a
+            // camera low enough to meet one, over the terrain or beside its edge.
+            f32 tallest = 0.0f;
+            if (Entity owner{ entity, &m_Scene }; owner.HasComponent<FoliageComponent>() && owner.GetComponent<FoliageComponent>().m_Enabled)
+            {
+                // A clump's core grows its plants by up to half (GenerateLayer).
+                for (const auto& layer : owner.GetComponent<FoliageComponent>().m_Layers)
+                    tallest = std::max(tallest, 1.5f * std::max(layer.MinHeight, layer.MaxHeight) * std::max(layer.MinScale, layer.MaxScale));
+            }
+            const f32 u = local->x / terrain.m_WorldSizeX;
+            const f32 v = local->z / terrain.m_WorldSizeZ;
+            if (u >= 0.0f && u <= 1.0f && v >= 0.0f && v <= 1.0f)
+            {
+                const f32 surface = terrain.m_TerrainData->GetHeightAt(u, v) * terrain.m_HeightScale;
+                const f32 world = (frame.Model * glm::vec4(local->x, surface, local->z, 1.0f)).y;
+                height = std::max(height.value_or(world), world);
+                // Twice: a tree up to its own height away may stand that much higher.
+                amongPlants |= tallest > 0.0f && local->y >= surface - tallest && local->y <= surface + 2.0f * tallest;
+                continue;
+            }
+            if (const auto& recipe = terrain.m_TerrainData->GetRecipe(); recipe && recipe->Radius > 0)
+                Note("the camera leaves the height field of '" + name + "', and the distant terrain around it was not checked");
+            amongPlants |= local->x > -tallest && local->x < terrain.m_WorldSizeX + tallest && local->z > -tallest && local->z < terrain.m_WorldSizeZ + tallest;
+        }
         if (height && position.y < *height + m_GroundMetres)
         {
             const f32 above = position.y - *height;
@@ -825,28 +890,6 @@ namespace OloEngine::Tests::Film
                                          : std::format("the ground's {:.1f} m clearance ({:.1f} m above it)", m_GroundMetres, above));
         }
 
-        // Placing every plant takes seconds on a 10 km terrain, so only for a
-        // camera low enough to meet one, or beside the terrain and near its edge.
-        constexpr f32 kTallestPlant = 80.0f;
-        constexpr f32 kWidestCrown = 40.0f;
-        bool amongPlants = height && position.y >= *height - 1.0f && position.y < *height + kTallestPlant;
-        const auto terrains = m_Scene.GetAllEntitiesWith<TerrainComponent>();
-        for (const auto entity : terrains)
-        {
-            const auto& terrain = terrains.get<TerrainComponent>(entity);
-            const std::string name = Entity{ entity, &m_Scene }.GetName();
-            if (!terrain.m_StreamingEnabled && (!terrain.m_TerrainData || terrain.m_TerrainData->GetResolution() < 2))
-                Note("the ground of '" + name + "' was not checked: its height field did not load");
-            if (height)
-                continue;
-            if (terrain.m_StreamingEnabled)
-                Note("the ground of '" + name + "' was not checked: its tiles are not loaded without a GPU");
-            else if (terrain.m_TerrainData && terrain.m_TerrainData->GetRecipe() && terrain.m_TerrainData->GetRecipe()->Radius > 0)
-                Note("the camera leaves the height field of '" + name + "', and the distant terrain around it was not checked");
-            const glm::vec3 local = glm::vec3(glm::inverse(m_Scene.ComputeWorldTransform(entity)) * glm::vec4(position, 1.0f));
-            amongPlants |= local.x > -kWidestCrown && local.x < terrain.m_WorldSizeX + kWidestCrown && local.z > -kWidestCrown &&
-                           local.z < terrain.m_WorldSizeZ + kWidestCrown;
-        }
         if (amongPlants)
         {
             if (!m_Plants)
