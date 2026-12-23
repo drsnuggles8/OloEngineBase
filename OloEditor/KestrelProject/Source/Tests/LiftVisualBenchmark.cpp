@@ -1664,8 +1664,8 @@ namespace Kestrel::Tests
             const auto topPt = line.Layout.PointAt(top.Distance);
             const glm::vec3 botWorld(static_cast<f32>(botPt.x), static_cast<f32>(bot.Ground + bot.Height), static_cast<f32>(botPt.y));
             const glm::vec3 topWorld(static_cast<f32>(topPt.x), static_cast<f32>(top.Ground + top.Height), static_cast<f32>(topPt.y));
-            const glm::vec3 botHubWorld = botWorld + glm::vec3(0.0f, 0.625f, 0.0f);
-            const f32 wheelRadius = std::hypot(line.Gauge * 0.5f, 0.625f);
+            const glm::vec3 botHubWorld = botWorld; // the wheel lies level at the rope
+            const f32 wheelRadius = line.Gauge * 0.5f;
 
             // Verify tow handles move along the cable strands strictly outside the bottom
             // bullwheel bounding box so rotating spokes alone cannot pass the check.

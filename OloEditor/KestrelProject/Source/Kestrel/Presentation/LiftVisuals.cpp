@@ -44,7 +44,8 @@ namespace Kestrel::LiftVisuals
         constexpr glm::vec4 kCable(0.055f, 0.045f, 0.04f, 1);
         constexpr glm::vec4 kSteel(0.19f, 0.24f, 0.24f, 1);
         constexpr glm::vec4 kTowHandle(0.86f, 0.58f, 0.20f, 1);
-        constexpr f32 kReturnRise = 1.25f;
+        // The rope tow's return passes this far above the rope going up, on every post.
+        constexpr f64 kReturnRise = 1.25;
         constexpr f32 kChairForward = -0.42f;
         constexpr f32 kSeatDrop = 2.40f;
         constexpr f32 kLabelFontSize = 15.0f;
@@ -65,19 +66,22 @@ namespace Kestrel::LiftVisuals
             u64 CarrierAsset;
             f32 Height;
             f32 Gauge;
-            // The two stations (#2147): the height they carry the rope going up at, and
-            // how far the roof or girder over the wheel reaches above it.
+            // The two stations (#2147): the height their wheel carries both ropes at, how
+            // far from its axle the guide wheels stand up to which the ropes run level
+            // (valley, top), and how far above the wheel the signal's mast has to start:
+            // over the roof, or over people's heads.
             std::array<std::string_view, 2> Station;
             std::array<u64, 2> StationAsset;
             f32 StationRope;
+            std::array<f32, 2> StationLevel;
             f32 StationCrown;
         };
 
         constexpr std::array<Parts, 4> kParts{ {
-            { "Models/Lifts/RopeTow/RopeTowPost.gltf", 3329121325424926832ull, {}, 0, 1.12f, 1.8f, { "Models/Lifts/RopeTow/RopeTowDrive.gltf", "Models/Lifts/RopeTow/RopeTowReturn.gltf" }, { 8445046446818867936ull, 9183208958141294921ull }, 1.0f, 0.0f },
-            { "Models/Lifts/TBar/TBarTower.gltf", 7873262816215073066ull, "Models/Lifts/TBar/TBarCarrier.gltf", 13465312571516695807ull, 7.41f, 3.0f, { "Models/Lifts/TBar/TBarValleyStation.gltf", "Models/Lifts/TBar/TBarTopStation.gltf" }, { 16917885661237776948ull, 14261979164709242931ull }, 5.0f, 1.3f },
-            { "Models/Lifts/SingleChair/SingleChairTower.gltf", 2289705150573591279ull, "Models/Lifts/SingleChair/SingleChairCarrier.gltf", 4762551842555874171ull, 8.91f, 2.4f, { "Models/Lifts/SingleChair/SingleChairValleyStation.gltf", "Models/Lifts/SingleChair/SingleChairTopStation.gltf" }, { 12992788231816620589ull, 3032288956794060256ull }, 3.2f, 0.0f },
-            { "Models/Lifts/DoubleChair/DoubleChairTower.gltf", 11941075941283540225ull, "Models/Lifts/DoubleChair/DoubleChairCarrier.gltf", 16709541330268048486ull, 10.91f, 4.2f, { "Models/Lifts/DoubleChair/DoubleChairValleyStation.gltf", "Models/Lifts/DoubleChair/DoubleChairTopStation.gltf" }, { 1226755941000828329ull, 10570583523669378270ull }, 3.6f, 2.8f },
+            { "Models/Lifts/RopeTow/RopeTowPost.gltf", 3329121325424926832ull, {}, 0, 1.12f, 1.8f, { "Models/Lifts/RopeTow/RopeTowDrive.gltf", "Models/Lifts/RopeTow/RopeTowReturn.gltf" }, { 8445046446818867936ull, 9183208958141294921ull }, 1.0f, { 1.35f, 1.35f }, 1.25f },
+            { "Models/Lifts/TBar/TBarTower.gltf", 7873262816215073066ull, "Models/Lifts/TBar/TBarCarrier.gltf", 13465312571516695807ull, 7.41f, 3.0f, { "Models/Lifts/TBar/TBarValleyStation.gltf", "Models/Lifts/TBar/TBarTopStation.gltf" }, { 16917885661237776948ull, 14261979164709242931ull }, 5.0f, { 2.05f, 2.05f }, 1.3f },
+            { "Models/Lifts/SingleChair/SingleChairTower.gltf", 2289705150573591279ull, "Models/Lifts/SingleChair/SingleChairCarrier.gltf", 4762551842555874171ull, 8.91f, 2.4f, { "Models/Lifts/SingleChair/SingleChairValleyStation.gltf", "Models/Lifts/SingleChair/SingleChairTopStation.gltf" }, { 12992788231816620589ull, 3032288956794060256ull }, 3.2f, { 1.42f, 1.77f }, 0.0f },
+            { "Models/Lifts/DoubleChair/DoubleChairTower.gltf", 11941075941283540225ull, "Models/Lifts/DoubleChair/DoubleChairCarrier.gltf", 16709541330268048486ull, 10.91f, 4.2f, { "Models/Lifts/DoubleChair/DoubleChairValleyStation.gltf", "Models/Lifts/DoubleChair/DoubleChairTopStation.gltf" }, { 1226755941000828329ull, 10570583523669378270ull }, 3.6f, { 2.70f, 2.70f }, 2.8f },
         } };
         // A station stands where its wheel is on the rope: a lift type carries its rope at
         // the height of its model's wheel (LiftTypes.olocontent).
@@ -124,11 +128,29 @@ namespace Kestrel::LiftVisuals
             // Include the exact stored contact on each train. In between, use
             // the same loaded catenary the crossing and clearance checks used.
             const auto& layout = line.Layout;
+            // Between a station's wheel and its guide wheels the rope runs level, or it
+            // would jump out of the wheel's groove: the first and last spans hang from
+            // the guide wheels.
+            const auto& level = PartsFor(line.Machine).StationLevel;
+            LiftLine::Layout hung = layout;
+            hung.Supports[0].Distance += level[0];
+            hung.Supports.Last().Distance -= level[1];
             TArray<glm::dvec3> centres;
-            for (i32 i = 1; i < layout.Supports.Num(); ++i)
+            TArray<f64> rise; // of the tow's return: none at the wheels, all of it on the posts
+            const i32 last = layout.Supports.Num() - 1;
+            const auto add = [&](f64 distance, f64 raised)
             {
-                const auto& a = layout.Supports[i - 1];
-                const auto& b = layout.Supports[i];
+                const auto p = layout.PointAt(distance);
+                centres.Add({ p.x, LiftLine::RopeHeightAt(hung, geometry, distance, true), p.y });
+                rise.Add(line.Tow ? raised : 0.0);
+            };
+            add(layout.Supports[0].Distance, 0.0);
+            for (i32 i = 1; i <= last; ++i)
+            {
+                const auto& a = hung.Supports[i - 1];
+                const auto& b = hung.Supports[i];
+                const f64 from = i == 1 ? 0.0 : kReturnRise;
+                const f64 to = i == last ? 0.0 : kReturnRise;
                 const f64 span = b.Distance - a.Distance;
                 if (!std::isfinite(span) || span <= 0.0 || b.Distance > LiftLine::kMaxLineMetres)
                     return false;
@@ -136,12 +158,12 @@ namespace Kestrel::LiftVisuals
                 for (i32 j = i == 1 ? 0 : 1; j <= n; ++j)
                 {
                     const f64 d = j == n ? b.Distance : a.Distance + span * j / n;
-                    const auto p = layout.PointAt(d);
-                    centres.Add({ p.x, LiftLine::RopeHeightAt(layout, geometry, d, true), p.y });
+                    add(d, glm::mix(from, to, static_cast<f64>(j) / n));
                 }
             }
-            line.Rope = RopePath::Build({ centres.GetData(), static_cast<sizet>(centres.Num()) },
-                                        line.Gauge, line.Tow ? kReturnRise : 0.0);
+            add(layout.Supports[last].Distance, 0.0);
+            line.Rope = RopePath::Build({ centres.GetData(), static_cast<sizet>(centres.Num()) }, line.Gauge,
+                                        { rise.GetData(), static_cast<sizet>(rise.Num()) });
             if (line.Rope.Length() <= 0.0)
                 return false;
             if (!line.Machine.Aerial)
@@ -191,26 +213,16 @@ namespace Kestrel::LiftVisuals
                                static_cast<f32>(line.Layout.Heading()), kUp);
         }
 
-        f32 WheelHalfRise(const Line& line)
-        {
-            return line.Tow ? 0.5f * kReturnRise : 0.0f;
-        }
-
         f32 WheelRadius(const Line& line)
         {
-            return std::hypot(line.Gauge * 0.5f, WheelHalfRise(line));
+            return 0.5f * line.Gauge;
         }
 
-        // The bullwheel in its station's frame:
-        // origin at hub, +X toward outgoing strand, +Y along wheel axle, +Z uphill.
-        glm::mat4 WheelInStation(const Line& line, f32 height)
+        // The bullwheel in its station's frame, level on an upright axle:
+        // origin at hub, +X toward outgoing strand, +Z uphill.
+        glm::mat4 WheelInStation(f32 height)
         {
-            const f32 halfGauge = line.Gauge * 0.5f;
-            const f32 halfRise = WheelHalfRise(line);
-            glm::mat4 frame = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, height + halfRise, 0.0f));
-            if (halfRise > 0.0f)
-                frame = glm::rotate(frame, -std::atan2(halfRise, halfGauge), glm::vec3(0.0f, 0.0f, 1.0f));
-            return frame;
+            return glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, height, 0.0f));
         }
 
         const LiftLine::Support& SupportAt(const Line& line, i32 end)
@@ -222,13 +234,13 @@ namespace Kestrel::LiftVisuals
         glm::mat4 WheelFrame(const Line& line, i32 end)
         {
             const auto& support = SupportAt(line, end);
-            return SupportFrame(line, support) * WheelInStation(line, static_cast<f32>(support.Height));
+            return SupportFrame(line, support) * WheelInStation(static_cast<f32>(support.Height));
         }
 
-        // Above the station's ground: clear of the higher rope and of the roof over it.
+        // Above the station's ground: clear of the wheel and of the roof over it.
         f32 MastTop(const Line& line, i32 end)
         {
-            return static_cast<f32>(SupportAt(line, end).Height) + (line.Tow ? kReturnRise : 0.0f) + PartsFor(line.Machine).StationCrown +
+            return static_cast<f32>(SupportAt(line, end).Height) + PartsFor(line.Machine).StationCrown +
                    kMastClearanceAboveWheel;
         }
 
@@ -691,7 +703,7 @@ namespace Kestrel::LiftVisuals
         InstanceData SignalMast(const Line& line, i32 end)
         {
             const auto& support = SupportAt(line, end);
-            const f32 foot = static_cast<f32>(support.Height) + WheelHalfRise(line) + 0.08f;
+            const f32 foot = static_cast<f32>(support.Height) + 0.08f;
             const f32 head = MastTop(line, end);
             const auto place = glm::translate(SupportFrame(line, support), glm::vec3(0.0f, 0.5f * (foot + head), 0.0f));
             return MakeRopeInstance(1, glm::scale(place, glm::vec3(0.10f, head - foot, 0.10f)), kSteel);
@@ -805,7 +817,7 @@ namespace Kestrel::LiftVisuals
                     const u64 asset = parts.StationAsset[end];
                     const auto [found, fresh] = models.try_emplace(asset);
                     if (fresh)
-                        found->second = CutStation(asset, loadModels, WheelInStation(line, parts.StationRope), WheelRadius(line));
+                        found->second = CutStation(asset, loadModels, WheelInStation(parts.StationRope), WheelRadius(line));
                     const auto place = [&](const PieceList& pieces, f32 key, const char* name, const glm::mat4& at, bool turns)
                     {
                         for (i32 piece = 0; piece < pieces.Meshes.Num(); ++piece)

@@ -197,7 +197,9 @@ the bottom station; **Escape** puts the tool away. The preview keeps the simple 
 ## Built lines on screen
 
 The frame callback draws the stored supports and the loaded catenary (#1744). Both rope runs pass
-over the tower sheaves and wrap around the station wheels. The shafts adjust to the stored heights.
+over the tower sheaves and wrap around the station wheels, which lie level. From a wheel to the guide wheels in front
+of it (1.35 to 2.7 m, `StationLevel`) both ropes run level, and only then climb to the first tower: a rope that left the wheel
+climbing would jump out of its groove. The clearance check above still takes the span straight from the wheel. The shafts adjust to the stored heights.
 The [1950s parts](../../Assets/Models/Lifts/README.md) set the gauge and grip pivots. The lift leaves
 the ground, ownership and existing rights unchanged.
 
@@ -208,7 +210,7 @@ speed; the game adds the signal, on a mast through the roof. A model may stand o
 
 The [machine](lifts.md) sets the speed, seats and dispatch interval. The two runs keep this spacing.
 The turns take up the remainder of an interval so a whole number of carriers can circulate. The
-rope tow has coloured bindings and a high return strand. A T-bar is drawn down only behind its riders and is wound in on
+rope tow has coloured bindings and a return strand that rises from the guide wheels to 1.25 m above the other on its posts. A T-bar is drawn down only behind its riders and is wound in on
 the rest of its way. The station arm is horizontal when
 stopped, diagonal on an empty test run and upright in service. Stations show the operating cause,
 queue and rider counts. A closing lift drains its queue. A gate that shuts the line stops travel

@@ -1469,16 +1469,15 @@ namespace Kestrel::Tests
             const char* File;
             std::string_view Type;
             f32 HalfGauge;
-            f32 Rise;
         };
-        for (const auto& [file, type, halfGauge, rise] : { Case{ "TBar/TBarValleyStation.gltf", "kestrel.lift.t_bar", 1.5f, 0.0f },
-                                                           Case{ "TBar/TBarTopStation.gltf", "kestrel.lift.t_bar", 1.5f, 0.0f },
-                                                           Case{ "SingleChair/SingleChairValleyStation.gltf", "kestrel.lift.single_chair", 1.2f, 0.0f },
-                                                           Case{ "SingleChair/SingleChairTopStation.gltf", "kestrel.lift.single_chair", 1.2f, 0.0f },
-                                                           Case{ "DoubleChair/DoubleChairValleyStation.gltf", "kestrel.lift.double_chair", 2.1f, 0.0f },
-                                                           Case{ "DoubleChair/DoubleChairTopStation.gltf", "kestrel.lift.double_chair", 2.1f, 0.0f },
-                                                           Case{ "RopeTow/RopeTowDrive.gltf", "kestrel.lift.rope_tow", 0.9f, 1.25f },
-                                                           Case{ "RopeTow/RopeTowReturn.gltf", "kestrel.lift.rope_tow", 0.9f, 1.25f } })
+        for (const auto& [file, type, radius] : { Case{ "TBar/TBarValleyStation.gltf", "kestrel.lift.t_bar", 1.5f },
+                                                           Case{ "TBar/TBarTopStation.gltf", "kestrel.lift.t_bar", 1.5f },
+                                                           Case{ "SingleChair/SingleChairValleyStation.gltf", "kestrel.lift.single_chair", 1.2f },
+                                                           Case{ "SingleChair/SingleChairTopStation.gltf", "kestrel.lift.single_chair", 1.2f },
+                                                           Case{ "DoubleChair/DoubleChairValleyStation.gltf", "kestrel.lift.double_chair", 2.1f },
+                                                           Case{ "DoubleChair/DoubleChairTopStation.gltf", "kestrel.lift.double_chair", 2.1f },
+                                                           Case{ "RopeTow/RopeTowDrive.gltf", "kestrel.lift.rope_tow", 0.9f },
+                                                           Case{ "RopeTow/RopeTowReturn.gltf", "kestrel.lift.rope_tow", 0.9f } })
         {
             SCOPED_TRACE(file);
             const auto rope = static_cast<f32>(GeometryFor(type).StationRopeHeight);
@@ -1486,9 +1485,7 @@ namespace Kestrel::Tests
             ASSERT_TRUE(result.Succeeded()) << result.Error;
             const auto& vertices = result.Source->GetVertices();
             const auto& indices = result.Source->GetIndices();
-            const f32 radius = std::hypot(halfGauge, 0.5f * rise);
-            const glm::mat4 wheel = glm::rotate(glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, rope + 0.5f * rise, 0.0f)), -std::atan2(0.5f * rise, halfGauge), glm::vec3(0, 0, 1));
-            const glm::mat4 toWheel = glm::inverse(wheel);
+            const glm::mat4 toWheel = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -rope, 0.0f)); // it lies level
             const auto inside = [&](u32 index)
             {
                 const auto at = glm::vec3(toWheel * glm::vec4(vertices[static_cast<i32>(index)].Position, 1.0f));
@@ -2636,9 +2633,8 @@ namespace Kestrel::Tests
                 const auto& line = world.Lines.at(built.Record);
                 ASSERT_EQ(line.Status.State, expectedState);
                 const f32 halfGauge = line.Gauge * 0.5f;
-                const f32 halfRise = line.Tow ? 0.625f : 0.0f;
-                const f32 wheelRadius = std::hypot(halfGauge, halfRise);
-                const glm::vec3 wheelUp = glm::normalize(glm::vec3(halfRise, halfGauge, 0.0f));
+                const f32 wheelRadius = halfGauge;
+                const glm::vec3 wheelUp(0.0f, 1.0f, 0.0f); // every wheel lies level
                 const auto batchEntity = scene.TryGetEntityWithUUID(UUID(line.Signals));
                 ASSERT_TRUE(batchEntity);
                 const auto& instances = batchEntity->GetComponent<InstancedMeshComponent>().Instances;
@@ -2649,8 +2645,8 @@ namespace Kestrel::Tests
                 {
                     const auto& support = end == 0 ? line.Layout.Supports[0] : line.Layout.Supports.Last();
                     const auto pt = line.Layout.PointAt(support.Distance);
-                    const glm::vec3 hub(static_cast<f32>(pt.x), static_cast<f32>(support.Ground + support.Height) + halfRise, static_cast<f32>(pt.y));
-                    const f32 maxWheelY = static_cast<f32>(support.Ground + support.Height) + (line.Tow ? 1.25f : 0.0f);
+                    const glm::vec3 hub(static_cast<f32>(pt.x), static_cast<f32>(support.Ground + support.Height), static_cast<f32>(pt.y));
+                    const f32 maxWheelY = static_cast<f32>(support.Ground + support.Height);
 
                     // 1. Every rope point on this station's turnaround arc lies on the exact bullwheel plane and circle.
                     i32 arcSamples = 0;
@@ -2676,7 +2672,7 @@ namespace Kestrel::Tests
                         EXPECT_LT(glm::distance(glm::vec3(wheel[3]), hub), 1e-3f);
                         EXPECT_GT(glm::dot(glm::vec3(wheel[1]), wheelUp), 0.9999f);
                         const auto angle = static_cast<f32>(-line.Travel * line.ArcScale / wheelRadius);
-                        const glm::vec3 across = glm::normalize(glm::vec3(halfGauge, -halfRise, 0.0f));
+                        const glm::vec3 across(1.0f, 0.0f, 0.0f);
                         const glm::vec3 turned = glm::mat3(glm::rotate(glm::mat4(1.0f), angle, wheelUp)) * across;
                         EXPECT_GT(glm::dot(glm::vec3(wheel[0]), turned), 0.999f);
                     }
@@ -2707,6 +2703,66 @@ namespace Kestrel::Tests
             checkState(static_cast<f64>(openAt) + 1.0, Lifts::LiftState::Running);
             Apply(scene, C::kDemolish, C::ObjectCommand{ built.Record });
             LiftVisuals::Present(scene, world, static_cast<f64>(openAt) + 2.0, false);
+        }
+    }
+
+    // The rope leaves a station's wheel level and climbs only after the guide wheels, which
+    // stand where the models have them (#2147); the rope tow's return climbs from there to its
+    // place high on the first post. A carrier there is level with the wheel.
+    TEST_F(KestrelLiftTool, TheRopeRunsLevelFromEveryWheelToItsGuideWheels)
+    {
+        auto& scene = *m_Scene;
+        StartSite(scene, false);
+        struct Case
+        {
+            std::string_view Type;
+            f64 Valley, Top; // metres from the axle, Assets/Models/Lifts/README.md
+        };
+        for (const auto& [type, valley, top] : { Case{ "kestrel.lift.rope_tow", 1.35, 1.35 }, Case{ "kestrel.lift.t_bar", 2.05, 2.05 },
+                                                 Case{ "kestrel.lift.single_chair", 1.42, 1.77 }, Case{ "kestrel.lift.double_chair", 2.70, 2.70 } })
+        {
+            SCOPED_TRACE(type);
+            const auto built = Build(scene, Line(scene, type, { { 60, 20 }, { 60, 220 } }));
+            ASSERT_NE(built.Record, 0u);
+            LiftVisuals::World world;
+            LiftVisuals::Present(scene, world, 0.0, false);
+            const auto& line = world.Lines.at(built.Record);
+            const auto& supports = line.Layout.Supports;
+            ASSERT_GE(supports.Num(), 3);
+            const f64 wheel = supports[0].Ground + supports[0].Height;
+            // The height of the run on one side at a place along the line, between its samples.
+            const auto height = [&](f64 along, bool outgoing)
+            {
+                const auto& points = line.Rope.Points();
+                for (i32 i = 1; i < points.Num(); ++i)
+                {
+                    const auto& a = points[i - 1];
+                    const auto& b = points[i];
+                    if (outgoing ? b.Arc > line.Rope.Outgoing() + 1e-6 : a.Arc < line.Rope.ReturnFrom() - 1e-6 || b.Arc > line.Rope.ReturnTo() + 1e-6)
+                        continue;
+                    const f64 from = a.Position.z - 20.0, to = b.Position.z - 20.0;
+                    if (along >= std::min(from, to) - 1e-6 && along <= std::max(from, to) + 1e-6)
+                        return glm::mix(a.Position.y, b.Position.y, (along - from) / (to - from));
+                }
+                ADD_FAILURE() << "no rope at " << along;
+                return 0.0;
+            };
+            for (const bool outgoing : { true, false })
+            {
+                for (const f64 along : { 0.01, 0.5 * valley, valley, 200.0 - top, 200.0 - 0.5 * top, 199.99 })
+                    EXPECT_NEAR(height(along, outgoing), wheel, 1e-4) << along << (outgoing ? " going up" : " coming back");
+                // Beyond them it climbs, to the post.
+                for (const auto& [guide, post] : { std::pair{ valley, supports[1] }, std::pair{ 200.0 - top, supports[supports.Num() - 2] } })
+                {
+                    const f64 raised = line.Tow && !outgoing ? 1.25 : 0.0;
+                    EXPECT_NEAR(height(post.Distance, outgoing), post.Ground + post.Height + raised, 1e-3);
+                    EXPECT_GT(height(glm::mix(guide, post.Distance, 0.5), outgoing), wheel - 0.6) << "it hangs, and no lower than its own sag";
+                }
+            }
+            if (line.Tow)
+                EXPECT_NEAR(height(glm::mix(valley, supports[1].Distance, 0.5), false) - height(glm::mix(valley, supports[1].Distance, 0.5), true), 0.625, 0.02)
+                    << "straight from the guide wheels to the post";
+            Apply(scene, C::kUndo, C::ObjectCommand{ built.Record });
         }
     }
 
