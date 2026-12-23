@@ -109,7 +109,8 @@ below 25°, and 55 % of it clean air (`KestrelStart.olo`).
 
 ## Sun and sky
 
-**A proposal, seen only in previews.** The game does not have it, and the owner has not judged it.
+**A proposal, seen only in previews.** The game does not have it, and the owner has not judged it. The settings belong to #2166, the new sky
+to #2190 ([design note](../../../../docs/design/clear-air-sky.md)).
 
 What the start scene uses on 2026-12-23 (`KestrelStart.olo`): the engine's day sky (Preetham's formulas of 1999) with its default
 turbidity 2.5 and sky exposure 0.1, a sun of strength 2.1, and no tone curve or exposure of its own, so the engine's
@@ -117,7 +118,7 @@ defaults: the Reinhard curve at exposure 1. Worked out from those formulas for a
 
 | | In the game today | A clear day | Proposal |
 |---|---|---|---|
-| Snow facing the sun: light from the sun over light from the sky | 0.9 | 7 to 10 | 8 |
+| Snow facing the sun: light from the sun over light from the sky | 0.9 | 7 to 10 | 9 |
 | Sky 15° up, away from the sun, on screen | 139, 157, 175 | 68 to 98, 122 to 141, 163 to 226 in three photographs | 89, 134, 181 |
 | Sky at the horizon | grey with a pink edge | bright, white to pale blue | bright, pale blue |
 
@@ -132,8 +133,8 @@ and the formulas have no deep blue. Two steps, each useful alone:
    and keeps its pink edge: no setting of this model removes it. Every material in the game gets more sun, so all of them need a look.
 2. **A sky computed from the air**, as in `tools/kestrel-terrain/clear_air.py`: light scattered by air, haze and ozone along the line
    of sight. One formula gives the blue overhead, the bright horizon, the glow round the sun, the evening colours and the sun's own strength and colour.
-   It is an engine feature and more than this issue. The engine paints its sky into a cube map only when the hour has moved on, so
-   the cost falls there and not in every frame.
+   The engine paints its sky into a cube map of 6 × 128 × 128 pixels in every frame while
+   the clock runs, so what it costs there has to be measured first.
 
 With either, the haze must take the sky's colour in its own direction. One fixed `FogColor` leaves far mountains brighter than the sky behind
 them opposite a low sun.
