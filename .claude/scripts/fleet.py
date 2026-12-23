@@ -45,7 +45,8 @@ Subcommands:
   gpu start <slug> [--grant G]       a timing run is ready to measure: freeze other worktrees'
             [--wait-minutes N]       builds, wait until the box is quiet, start the claim's clock.
                                      Exit 0: measure now. 3: not quiet in time (default 8 min);
-                                     4: too late for the window, queued again; 1: no such grant
+                                     4: too late for the window, queued again; 1: no such grant,
+                                     or no timing claim any more
   gpu window --open-until HH:MM --reason TEXT | --close
                                      the owner's one-night override of the timing window
   gpu status [--no-ack] | gpu queue  who holds the box, and who waits
@@ -584,9 +585,9 @@ from fleet_gpu import (  # noqa: E402  (named for readers and linters)
     GPU_GRANTED, GPU_KINDS, GPU_NO_CLAIM, GPU_PLACES, GPU_QUEUED, GPU_REFUSED, HOLD_FOR_MAX_MINUTES, TIMING_END_HOUR,
     TIMING_START_HOUR, active_window, builds_ahead, can_share, claim_allowed, claim_end, describe_builds, empty_gpu, expire, gpu_ack, gpu_ack_grant, gpu_claim, grant_of,
     gpu_events, gpu_extend, gpu_lines, gpu_release, gpu_schedule, gpu_standing, holders, is_empty, is_reserved,
-    DRAIN_AFTER_MINUTES, ask_quiet, cannot_freeze, settle_quiet, drop_quiet, in_handover, is_clocked, is_measuring, may_start,
-    next_timing_start, not_started, open_window, owner, parse_time, paused_lines, promote, reclaim, requeue_grant,
-    server_run_message, start_clock, timing_allowed,
+    DRAIN_AFTER_MINUTES, ask_quiet, cannot_freeze, settle_quiet, drop_quiet, in_handover, is_clocked, is_measuring, max_minutes, may_start,
+    next_timing_start, not_started, not_this_run, open_window, owner, parse_time, paused_lines, promote, put_back_late, reclaim,
+    requeue_grant, restart_wait, server_run_message, start_clock, timing_allowed,
     timing_window_end,
 )
 
@@ -1486,7 +1487,7 @@ def ledger_for_status(fdir: Path, now: datetime, no_save: bool,
         notes = expire(gpu, now, process_alive)
         if liveness is not None:
             liveness.ledger = ledger
-        promote(gpu, now, liveness.usable if liveness else None)
+        promote(gpu, now, liveness.usable if liveness else None, clear=liveness.clear if liveness else None)
         return ledger, notes + (liveness.notes() if liveness else [])
     with ledger_lock(fdir):
         ledger = load_ledger(fdir)
@@ -1495,7 +1496,7 @@ def ledger_for_status(fdir: Path, now: datetime, no_save: bool,
         notes = expire(gpu, now, process_alive)
         if liveness is not None:
             liveness.ledger = ledger
-        promote(gpu, now, liveness.usable if liveness else None)
+        promote(gpu, now, liveness.usable if liveness else None, clear=liveness.clear if liveness else None)
         if json.dumps(ledger, sort_keys=True) != before:
             save_ledger(fdir, ledger)
     return ledger, notes + (liveness.notes() if liveness else [])
@@ -2562,16 +2563,23 @@ class GpuLiveness:
         for it, or it has waited its share for one that cannot (may_start, #2158). An unreadable
         build lock counts as such a build. Any other claim: True."""
         now, gpu = local_now(), (self.ledger or {}).get("gpu") or {}
-        if not is_clocked(entry) or not claim_allowed(entry, now, active_window(gpu, now)):
+        if not is_clocked(entry):
             return True
+        if not claim_allowed(entry, now, active_window(gpu, now)):
+            entry.pop("blocked_since", None)  # not due: the 15 min count afresh in the next window
+            return True
+        return may_start(entry, not self.clear(entry), now)
 
+    def clear(self, entry: dict) -> bool:
+        """No build runs that this clocked claim would have to wait out: every one can be frozen for it
+        and none is its own worktree's. False when the build lock cannot be read."""
         def read():
             slots, error, slug_at = live_slots(self.base)
             if slots is None:
                 raise RuntimeError(error)
             return slots, slug_at
         found = self._once("slots", read)
-        return may_start(entry, found is None or bool(builds_ahead(entry, *found)), now)
+        return found is not None and not builds_ahead(entry, *found)
 
     def usable(self, entry: dict) -> bool:
         if not self.startable(entry):
@@ -2733,13 +2741,13 @@ def claim_options(args, now: datetime, me: str | None = None, worktrees: set[str
     return kw
 
 
-def gpu_command(gpu: dict, args, now: datetime, kw: dict, usable=None) -> tuple[int, str | None]:
-    """The one subcommand's change to the GPU state (status and queue change nothing). `usable`:
-    promote()'s predicate for every promotion the command causes (#2100)."""
+def gpu_command(gpu: dict, args, now: datetime, kw: dict, usable=None, clear=None) -> tuple[int, str | None]:
+    """The one subcommand's change to the GPU state (status and queue change nothing). `usable`,
+    `clear`: promote()'s predicates for every promotion the command causes (#2100, #2158)."""
     if args.gpu_cmd == "claim":
-        return gpu_claim(gpu, args.slug, args.kind, args.minutes, now, after_grant=args.after_grant, usable=usable, **kw)
+        return gpu_claim(gpu, args.slug, args.kind, args.minutes, now, after_grant=args.after_grant, usable=usable, clear=clear, **kw)
     if args.gpu_cmd == "release":
-        return gpu_release(gpu, args.slug, now, args.hold_for, grant=args.grant, usable=usable)
+        return gpu_release(gpu, args.slug, now, args.hold_for, grant=args.grant, usable=usable, clear=clear)
     if args.gpu_cmd == "extend":
         return gpu_extend(gpu, args.slug, args.minutes, now, grant=args.grant)
     if args.gpu_cmd == "ack":
@@ -2752,9 +2760,11 @@ def gpu_command(gpu: dict, args, now: datetime, kw: dict, usable=None) -> tuple[
         return GPU_NO_CLAIM, f"{args.slug} does not hold the GPU; nothing to acknowledge"
     if args.gpu_cmd == "window":
         if args.close:
-            return 0, "timing window override closed" if gpu.pop("window", None) else "no override was open"
+            closed = gpu.pop("window", None)
+            promote(gpu, now, usable, clear=clear)  # a claim that was next is not due any more: builds go on
+            return 0, "timing window override closed" if closed else "no override was open"
         message = open_window(gpu, next_clock_time(args.open_until, now), args.reason or "", now)
-        promote(gpu, now, usable)
+        promote(gpu, now, usable, clear=clear)
         return 0, message
     return 0, None
 
@@ -2770,14 +2780,14 @@ def gpu_transaction(fdir: Path, args, now: datetime, kw: dict, me: str | None,
         gpu = ledger.setdefault("gpu", empty_gpu())
         before = json.dumps(ledger, sort_keys=True)
         out += expire(gpu, now, process_alive)
-        usable = None
+        usable = clear = None
         if liveness is not None:
             liveness.ledger = ledger
-            usable = liveness.usable
+            usable, clear = liveness.usable, liveness.clear
         held_before = holder_slugs(gpu)
-        promote(gpu, now, usable)
+        promote(gpu, now, usable, clear=clear)
         try:
-            code, message = gpu_command(gpu, args, now, kw, usable)
+            code, message = gpu_command(gpu, args, now, kw, usable, clear)
         except ValueError as err:
             code, message = 1, f"refused: {err}"
         # A scoped command must never acknowledge a sibling or a new promotion after release.
@@ -2806,13 +2816,14 @@ def start_run(fdir: Path, base: str, slug: str, grant: str | None, wait_minutes:
     """`gpu start` (#2158): the holder is ready to measure. Asks every other worktree's build to stand
     still, waits until each one does (or has ended), and starts the claim's clock. Exit 0: measure now.
     3: not quiet within `wait_minutes`; the builds go on and no minute is used. 4: the run no longer
-    fits the window, its claim is queued again. 1: `slug` does not hold that grant.
+    fits the window, its claim is queued again. 1: `slug` does not hold that grant, or the claim was
+    renewed as another kind while this waited.
 
     While a build that cannot be frozen runs, the others are not kept frozen for it. The request is a
     short lease this loop renews, so a killed `gpu start` lets the builds go on by itself."""
     deadline = time.monotonic() + wait_minutes * 60
     blocked_from = said = None
-    ask = False
+    ask = timed = False
     while True:
         with ledger_lock(fdir):
             ledger = load_ledger(fdir)
@@ -2826,12 +2837,19 @@ def start_run(fdir: Path, base: str, slug: str, grant: str | None, wait_minutes:
                 grant = grant_of(h)
             code, message = GPU_GRANTED, None
             held = h is not None and grant_of(h) == grant and not is_reserved(h)
-            if not held or (is_clocked(h) and (ask or is_measuring(gpu, h, now))):
+            late = put_back_late(gpu, h, now) if held and not_started(h) else None
+            if late:
+                code, message = GPU_REFUSED, late
+            elif held and timed and not is_clocked(h):
+                code, message = GPU_NO_CLAIM, not_this_run(slug, h)
+            elif not held or (is_clocked(h) and (ask or is_measuring(gpu, h, now))):
                 code, message = ask_quiet(gpu, slug, grant, now)  # says why when it is not held
             elif not is_clocked(h):  # correctness, or a claim of an older fleet.py: nothing to freeze
                 gpu_ack(gpu, slug, now, (slug, grant))
             claim = dict(h) if h is not None else None
+            timed = timed or is_clocked(h)
             measuring = bool(h) and is_measuring(gpu, h, now)
+            kept_quiet = (gpu.get("quiet") or {}).get("slug") == slug  # asked for, or handed over by the run before
             if json.dumps(ledger, sort_keys=True) != before:
                 save_ledger(fdir, ledger)
         for line in notes:
@@ -2865,16 +2883,17 @@ def start_run(fdir: Path, base: str, slug: str, grant: str | None, wait_minutes:
             with ledger_lock(fdir):
                 ledger = load_ledger(fdir)
                 gpu = ledger.setdefault("gpu", empty_gpu())
-                code, message = start_clock(gpu, slug, grant, local_now())
+                code, message = start_clock(gpu, slug, grant, local_now(), claim.get("start_asked_at"))
                 save_ledger(fdir, ledger)
-            frozen = paused_lines(slots, slug_at)
-            for line in frozen:
-                print(line)
-            print(message, file=sys.stderr if code else sys.stdout, flush=True)
-            return code
+            if code != GPU_QUEUED:
+                for line in paused_lines(slots, slug_at):
+                    print(line)
+                print(message, file=sys.stderr if code else sys.stdout, flush=True)
+                return code
+            state, blocked_from = f"{message}: asking again", None
         if error or blockers:
             blocked_from = blocked_from or time.monotonic()
-            if ask and time.monotonic() - blocked_from >= BLOCKER_GRACE_SECONDS:
+            if kept_quiet and time.monotonic() - blocked_from >= BLOCKER_GRACE_SECONDS:
                 ask = False
                 _drop_quiet(fdir, slug, grant)
         if state != said:
@@ -2957,7 +2976,7 @@ def wait_for_grant(fdir: Path, base: str, slug: str, deadline: float, poll: floa
             before = json.dumps(ledger, sort_keys=True)
             notes = expire(gpu, now, process_alive)
             liveness = GpuLiveness(base, ledger, me=slug)  # read afresh each poll: sessions come and go
-            promote(gpu, now, liveness.usable)
+            promote(gpu, now, liveness.usable, clear=liveness.clear)
             notes += liveness.notes()
             mine = next((h for h in holders(gpu) if h["slug"] == slug), None)
             queued = next((e for e in gpu.get("queue", []) if e["slug"] == slug), None)
@@ -3954,7 +3973,7 @@ def dispatch_pass(base: str, repo: str, apply: bool, max_age: int | None,
             liveness.launchable = launchable  # the claims whose round starts in this pass
             held_before = set(holder_slugs(gpu))
             skipped: list[str] = []
-            promote(gpu, now, liveness.usable, skipped)
+            promote(gpu, now, liveness.usable, skipped, liveness.clear)
             promoted_now = {owner(h) for h in holders(gpu) if (h["slug"], grant_of(h)) not in held_before}
             # Only promoted here: dispatch_one reports the launch, and gives the grant back when the
             # launch is refused before any worker starts.
@@ -3964,7 +3983,7 @@ def dispatch_pass(base: str, repo: str, apply: bool, max_age: int | None,
             for h in holders(gpu):  # an older fleet.py's claim waits for builds on its own time: give it back
                 if h["kind"] == "timing" and not is_clocked(h) and not h.get("acked_at") and not is_reserved(h) \
                         and gpu_run_waits(base, gpu, h):
-                    h["since"] = h["waited_at"] = now.isoformat()
+                    log += restart_wait(gpu, h, now)
             for slug in skipped:
                 if next((e for e in gpu["queue"] if e["slug"] == slug), {}).get("blocked_since"):
                     log.append(f"gpu-waits {slug}: a build that cannot be frozen runs; the box stays usable, and the "
@@ -4383,7 +4402,9 @@ def gpu_grant_current(base: str, fdir: Path, slug: str, claim: str | None, grant
         with ledger_lock(fdir):  # an older fleet.py's timing claim: its round starts now, with all its minutes
             ledger = load_ledger(fdir)
             h = next((h for h in holders(ledger.get("gpu") or {}) if grant_of(h) == grant), None)
-            if h and h["kind"] == "timing" and not is_clocked(h) and not h.get("acked_at"):
+            # One that no longer fits keeps the end it had: a pass earlier, minutes shorter, inside the window.
+            if h and h["kind"] == "timing" and not is_clocked(h) and not h.get("acked_at") and not is_reserved(h) \
+                    and timing_allowed(now, max_minutes(h), active_window(ledger["gpu"], now)):
                 h["since"] = now.isoformat()
                 save_ledger(fdir, ledger)
     return current

@@ -87,6 +87,25 @@ class ClockTest(unittest.TestCase):
         self.assertNotIn("quiet", gpu)
         self.assertEqual([(e["slug"], e["minutes"], e.get("requeued_at")) for e in gpu["queue"]], [("x", 60, None)])
 
+    def test_a_claim_renewed_or_let_go_while_the_builds_were_looked_at_starts_no_clock(self):
+        # `gpu start` reads the build lock outside the ledger lock: anything can happen in between.
+        def renew(gpu, kind, clocked):
+            fleet.gpu_claim(gpu, "x", kind, 30, at(1, 1), clocked=clocked)
+
+        for change, code in ((lambda gpu: renew(gpu, "correctness", True), fleet.GPU_NO_CLAIM),
+                             (lambda gpu: renew(gpu, "timing", False), fleet.GPU_NO_CLAIM),
+                             (lambda gpu: renew(gpu, "timing", True), fleet.GPU_QUEUED),
+                             (lambda gpu: gpu.pop("quiet"), fleet.GPU_QUEUED),
+                             (lambda gpu: gpu["quiet"].update(until=at(1, 1).isoformat()), fleet.GPU_QUEUED),
+                             (lambda gpu: gpu["holder"].update(start_asked_at=at(1, 1).isoformat()), fleet.GPU_QUEUED)):
+            gpu = fleet.empty_gpu()
+            h = claim(gpu, "x", 30, NIGHT)
+            fleet.ask_quiet(gpu, "x", h["grant_id"], NIGHT)
+            change(gpu)
+            before = json.dumps(gpu, sort_keys=True)
+            self.assertEqual(fleet.start_clock(gpu, "x", h["grant_id"], at(1, 1), NIGHT.isoformat())[0], code)
+            self.assertEqual(json.dumps(gpu, sort_keys=True), before, "no quiet_at, no quiet on another claim")
+
     def test_extending_moves_the_end_of_the_quiet_and_an_overrun_needs_a_new_start(self):
         gpu = fleet.empty_gpu()
         h = claim(gpu, "x", 10, NIGHT)
@@ -191,6 +210,46 @@ class BatchTest(unittest.TestCase):
             fleet.gpu_release(gpu, "a", at(1, 15), usable=lambda e: False)
             self.assertNotIn("quiet", gpu, change)
 
+    def test_a_next_run_that_has_to_wait_for_a_build_gets_no_gap(self):
+        # b's own build, frozen for a, is one b waits for: held frozen for b, neither would ever end.
+        for clear, quiet, holder in ((lambda e: e["slug"] != "b", None, "sweep"), (lambda e: True, "b", None)):
+            gpu = self.two()
+            fleet.gpu_release(gpu, "a", at(1, 15), usable=lambda e: e["slug"] == "sweep", clear=clear)
+            self.assertEqual((gpu.get("quiet") or {}).get("slug"), quiet)
+            self.assertEqual((gpu["holder"] or {}).get("slug"), holder, "a ready correctness claim takes the box")
+        fleet.promote(gpu, at(1, 16), lambda e: e["slug"] == "sweep", clear=lambda e: False)  # its build started since
+        self.assertEqual((gpu.get("quiet"), gpu["holder"]["slug"]), (None, "sweep"))
+
+    def test_a_handover_to_a_claim_that_leaves_lets_the_builds_go_on(self):
+        gpu = self.two()
+        fleet.gpu_release(gpu, "a", at(1, 15), usable=lambda e: False)
+        fleet.gpu_release(gpu, "b", at(1, 16), usable=lambda e: e["slug"] == "sweep")
+        self.assertNotIn("quiet", gpu, "b withdrew, and no later command may come")
+        self.assertEqual(gpu["holder"]["slug"], "sweep")
+
+        day, gpu = at(12), fleet.empty_gpu()  # due only by the owner's override, which he closes
+        fleet.open_window(gpu, at(15), "owner", day)
+        claim(gpu, "a", 20, day)
+        claim(gpu, "b", 20, day)
+        start(gpu, "a", day)
+        fleet.gpu_release(gpu, "a", at(12, 15), usable=lambda e: False)
+        self.assertTrue(fleet.in_handover(gpu, at(12, 16)))
+        fleet.gpu_command(gpu, mock.Mock(gpu_cmd="window", close=True), at(12, 16), {}, lambda e: False)
+        self.assertNotIn("quiet", gpu)
+
+        gpu = self.two()  # b holds, and its round could not be launched
+        fleet.gpu_release(gpu, "a", at(1, 15), usable=lambda e: e["slug"] == "b")
+        fleet.requeue_grant(gpu, "b", gpu["holder"]["grant_id"], at(1, 16), "launch refused")
+        self.assertNotIn("quiet", gpu)
+
+    def test_the_gap_ends_when_the_next_run_would_no_longer_fit_and_names_its_worktree(self):
+        gpu = fleet.empty_gpu()
+        claim(gpu, "a", 20, at(7))
+        claim(gpu, "b", 25, at(7), for_slug="tree")
+        start(gpu, "a", at(7))
+        fleet.gpu_release(gpu, "a", at(7, 30), usable=lambda e: False)
+        self.assertEqual((gpu["quiet"]["until"], gpu["quiet"]["for"]), (at(7, 35).isoformat(), "tree"))
+
     def test_a_run_that_never_started_hands_nothing_over(self):
         gpu = fleet.empty_gpu()
         h = claim(gpu, "a", 20, NIGHT)
@@ -216,6 +275,16 @@ class ReclaimClockedTest(unittest.TestCase):
         self.assertEqual(fleet.reclaim(gpu, at(1, 50), lambda s: True, lambda c: False, lambda c: False), [], "10 min since")
         self.assertEqual(fleet.reclaim(gpu, at(2, 30), lambda s: True, lambda c: True, lambda c: False), [])
         self.assertTrue(fleet.reclaim(gpu, at(2, 41), lambda s: True, lambda c: True, lambda c: False))
+
+    def test_a_run_that_waited_too_long_for_the_window_leaves_the_box(self):
+        # Waiting for a build used to keep the grant without a limit, into the day.
+        gpu = fleet.empty_gpu()
+        claim(gpu, "x", 30, at(7, 25))
+        self.assertEqual(fleet.reclaim(gpu, at(7, 30), lambda s: True, lambda c: False, lambda c: True), [])
+        notes = fleet.reclaim(gpu, at(7, 31), lambda s: True, lambda c: False, lambda c: True)
+        self.assertIn("would run past 08:00", notes[0])
+        self.assertIsNone(gpu["holder"])
+        self.assertEqual((gpu["queue"][0]["minutes"], gpu["queue"][0].get("requeued_at")), (30, None))
 
     def test_a_crashed_run_is_released_long_before_its_end(self):
         gpu = fleet.empty_gpu()
@@ -284,7 +353,8 @@ class WaitingClaimTest(unittest.TestCase):
             self.assertEqual(gpu["holder"]["slug"], holder)
 
     def test_a_claim_that_is_not_due_reads_no_lock(self):
-        entry = {"slug": "x", "kind": "timing", "clock": "quiet", "minutes": 30}
+        # Nor does last night's wait count in the next one.
+        entry = {"slug": "x", "kind": "timing", "clock": "quiet", "minutes": 30, "blocked_since": at(7, 20).isoformat()}
         live = self.liveness(fleet.empty_gpu(), ([CONFIGURE], None, slug_at), now=at(12))
         self.assertTrue(live.startable(entry))
         self.assertNotIn("blocked_since", entry)
@@ -315,12 +385,13 @@ class WaitingClaimTest(unittest.TestCase):
 class StartRunTest(unittest.TestCase):
     """`fleet.py gpu start` against a scripted build lock."""
 
-    def run_start(self, *looks, wait=0.0, kind="timing", clocked=True):
-        """`looks`: what the lock shows, look by look (the last one repeats); a callable gets the grant."""
+    def run_start(self, *looks, wait=0.0, kind="timing", clocked=True, now=at(1, 20), during=None, clock=None):
+        """`looks`: what the lock shows, look by look (the last one repeats); a callable gets the grant.
+        `during(gpu, look number)`: another command's change to the ledger while the lock is read."""
         with tempfile.TemporaryDirectory() as tmp:
             fdir = Path(tmp)
             gpu = fleet.empty_gpu()
-            fleet.gpu_claim(gpu, "x", kind, 30, NIGHT, clocked=clocked)
+            fleet.gpu_claim(gpu, "x", kind, 30, min(now, NIGHT), clocked=clocked)
             grant = gpu["holder"]["grant_id"]
             fleet.save(fdir / "ledger.json", {"holds": {}, "launches": {}, "gpu": gpu})
             self.asked = []
@@ -328,10 +399,15 @@ class StartRunTest(unittest.TestCase):
 
             def live_slots(base):
                 self.asked.append(bool(fleet.load(fdir / "ledger.json", {})["gpu"].get("quiet")))
+                if during is not None:
+                    ledger = fleet.load(fdir / "ledger.json", {})
+                    during(ledger["gpu"], len(self.asked))
+                    fleet.save(fdir / "ledger.json", ledger)
                 look = left.pop(0) if len(left) > 1 else left[0]
                 return ([s(grant) if callable(s) else s for s in look], None, slug_at) if look is not None else (None, "no pwsh", None)
             out, err = io.StringIO(), io.StringIO()
-            with (mock.patch.object(fleet, "local_now", lambda: at(1, 20)), mock.patch.object(fleet, "live_slots", live_slots),
+            with (mock.patch.object(fleet, "local_now", lambda: now), mock.patch.object(fleet, "live_slots", live_slots),
+                  mock.patch.object(fleet.time, "monotonic", clock or time.monotonic),
                   mock.patch("sys.stdout", out), mock.patch("sys.stderr", err)):
                 code = fleet.start_run(fdir, "base", "x", grant, wait, poll=0, sleep=lambda s: None)
             return code, out.getvalue() + err.getvalue(), fleet.load(fdir / "ledger.json", {})["gpu"]
@@ -365,6 +441,37 @@ class StartRunTest(unittest.TestCase):
         code, text, _ = self.run_start(None)
         self.assertEqual(code, fleet.GPU_QUEUED)
         self.assertIn("running builds unknown", text)
+
+    def test_a_claim_renewed_as_correctness_meanwhile_is_not_told_to_start(self):
+        def renew(at_look):
+            return lambda gpu, look: fleet.gpu_claim(gpu, "x", "correctness", 30, at(1, 20), clocked=True) if look == at_look else None
+        for look in (2, 1):  # in the last look before the clock, and earlier
+            code, text, gpu = self.run_start([], wait=1, during=renew(look))
+            self.assertEqual(code, fleet.GPU_NO_CLAIM, text)
+            self.assertIn("measure nothing", text)
+            self.assertFalse("quiet" in gpu or "quiet_at" in gpu["holder"])
+
+    def test_a_request_that_lapsed_during_the_look_is_made_again(self):
+        def lapse(gpu, look):
+            if look == 2:
+                fleet.drop_quiet(gpu, "x", gpu["holder"]["grant_id"])
+        code, text, gpu = self.run_start([], wait=1, during=lapse)
+        self.assertEqual((code, self.asked), (0, [False, True, True]), text)
+        self.assertEqual(gpu["quiet"]["grant"], gpu["holder"]["grant_id"])
+
+    def test_a_start_that_no_longer_fits_asks_no_build_to_stand_still(self):
+        code, text, gpu = self.run_start([OPEN], wait=1, now=at(7, 40), during=lambda gpu, look: self.fail("it looked at the builds"))
+        self.assertEqual(code, fleet.GPU_REFUSED, text)
+        self.assertEqual((gpu["holder"], gpu["queue"][0]["slug"]), (None, "x"))
+
+    def test_a_handed_over_quiet_is_not_kept_for_a_start_that_has_to_wait(self):
+        def handover(gpu, look):
+            if look == 1:
+                gpu["quiet"] = {"slug": "x", "grant": None, "handover": True, "until": at(1, 30).isoformat()}
+        ticks = iter(range(0, 10_000, 5))
+        code, _, _ = self.run_start([CONFIGURE], wait=1, during=handover, clock=lambda: float(next(ticks)))
+        self.assertEqual(code, fleet.GPU_QUEUED)
+        self.assertEqual((self.asked[1], self.asked[-1]), (True, False), "the other builds went on before it gave up")
 
     def test_other_claims(self):
         self.assertEqual(self.run_start([OPEN], kind="correctness")[0], 0)
@@ -480,6 +587,22 @@ class DispatcherPassTest(unittest.TestCase):
         self.assertEqual(gpu["holder"]["since"][11:16], "23:30", log)
         self.assertEqual(gpu["holder"]["grant_id"], "g1", "29 min after the promotion, but it could not answer before")
         self.assertIn("gpu ack x --grant g1", self.launched[0][1])
+
+
+    LEGACY = {"slug": "x", "kind": "timing", "minutes": 30, "since": "2026-12-14T07:25:00+01:00", "grant_id": "g1",
+              "promoted_at": "2026-12-14T07:25:00+01:00"}
+
+    def test_an_older_worktrees_claim_never_runs_past_the_window(self):
+        gpu, _ = self.run_pass({"holder": dict(self.LEGACY), "queue": []}, [OPEN], now="2026-12-14T07:29:00+01:00")
+        self.assertEqual(gpu["holder"]["since"][11:16], "07:29")
+        # Its build ends: started at 07:33 with all its minutes it would run to 08:03. It keeps its end.
+        started, _ = self.run_pass(gpu, [], now="2026-12-14T07:33:00+01:00")
+        self.assertEqual((started["holder"]["since"][11:16], len(self.launched)), ("07:29", 1))
+        # Its build runs on instead: it goes back to the queue for the next night.
+        gpu, log = self.run_pass(gpu, [OPEN], now="2026-12-14T07:50:00+01:00")
+        self.assertEqual((gpu["holder"], [(e["slug"], e["minutes"], e.get("requeued_at")) for e in gpu["queue"]]), (None, [("x", 30, None)]))
+        self.assertTrue(any("too late to run in this window" in line for line in log), log)
+        self.assertEqual(len(self.launched), 1)
 
 
 class WatcherWakeTest(unittest.TestCase):

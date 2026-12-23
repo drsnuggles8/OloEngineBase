@@ -51,11 +51,11 @@ Added by #2158, the quiet box. On a TIMING claim:
     waited_at       last seen waiting for such a build while it held the box
     unused_since    its run looks over: no session and no GPU process in its worktree
 
-and `gpu["quiet"]`, what every build-lock.ps1 obeys: {slug, grant, until, handover}. A running build
-of another worktree is frozen and a waiting one held off until `until`, or until the entry or its
-claim is gone. It exists only while a run settles or measures, plus a bounded `handover` when the
-next timing claim is due already, so due runs share one quiet period. settle_quiet() derives it from
-the claims after every change; nothing else may keep it alive.
+and `gpu["quiet"]`, what every build-lock.ps1 obeys: {slug, for, grant, until, handover}. A running
+build of another worktree is frozen, and a waiting one of any worktree held off, until `until`, or
+until the entry or its claim is gone. It exists only while a run settles or measures, plus a bounded
+`handover` when the next timing claim is due already, so due runs share one quiet period.
+settle_quiet() derives it from the claims after every change; nothing else may keep it alive.
 """
 
 from __future__ import annotations
@@ -291,14 +291,22 @@ def _holder_of_grant(gpu: dict, grant: str | None) -> dict | None:
     return next((h for h in holders(gpu) if grant and grant_of(h) == grant), None)
 
 
-def _next_run(gpu: dict, now: datetime) -> dict | None:
+def _next_run(gpu: dict, now: datetime, clear=None) -> dict | None:
     """The clocked timing claim that could measure next: one that holds the box and has not started,
     else the first one due in the queue. A claim sent back for an unused grant does not count: builds
-    would stand still for a worker that has shown it does not answer."""
-    held = next((h for h in holders(gpu) if not_started(h)), None)
+    would stand still for a worker that has shown it does not answer.
+
+    `clear(claim)`: no build runs that this claim would have to wait out (GpuLiveness.clear). One that
+    has to wait, for its own worktree's build or for one that cannot be frozen, is no next run: the
+    others would stand still, and the box idle, for a run that cannot start. None: every claim counts."""
     window = active_window(gpu, now)
-    return held or next((e for e in gpu.get("queue", []) if is_clocked(e) and not e.get("requeued_at")
-                         and claim_allowed(e, now, window)), None)
+
+    def could(e: dict) -> bool:
+        return claim_allowed(e, now, window) and (clear is None or clear(e))
+    held = next((h for h in holders(gpu) if not_started(h)), None)
+    if held:
+        return held if could(held) else None
+    return next((e for e in gpu.get("queue", []) if is_clocked(e) and not e.get("requeued_at") and could(e)), None)
 
 
 def is_measuring(gpu: dict, h: dict, now: datetime) -> bool:
@@ -313,9 +321,11 @@ def in_handover(gpu: dict, now: datetime) -> bool:
     return bool(quiet and quiet.get("handover") and now < parse_time(quiet["until"]))
 
 
-def settle_quiet(gpu: dict, now: datetime) -> None:
-    """Make `gpu["quiet"]` match the claims. Called by promote(), so after every release, expiry,
-    reclaim and requeue, and by the commands that move a claim's end.
+def settle_quiet(gpu: dict, now: datetime, clear=None) -> None:
+    """Make `gpu["quiet"]` match the claims. Called by promote() and requeue_grant(), so after every
+    release, withdrawal, expiry, reclaim and requeue, and by the commands that move a claim's end.
+    Whatever takes a claim away must end here: the builds obey what is saved, and with no further
+    fleet command nothing else lets them go on before `until`. `clear`: see _next_run().
 
     A run that ended hands its quiet to the next due timing claim, once, for HANDOVER_MINUTES: the
     builds stay frozen in between instead of running for a minute and freezing again. With none due,
@@ -324,7 +334,7 @@ def settle_quiet(gpu: dict, now: datetime) -> None:
     if not quiet:
         return
     if quiet.get("handover"):
-        if now >= parse_time(quiet["until"]) or _next_run(gpu, now) is None:
+        if now >= parse_time(quiet["until"]) or _next_run(gpu, now, clear) is None:
             gpu.pop("quiet")
         return
     claim = _holder_of_grant(gpu, quiet.get("grant"))
@@ -340,12 +350,15 @@ def settle_quiet(gpu: dict, now: datetime) -> None:
             claim.pop("start_asked_at", None)
             gpu.pop("quiet")
             return
-    nxt = _next_run(gpu, now) if quiet.get("started") else None
+    nxt = _next_run(gpu, now, clear) if quiet.get("started") else None
     if nxt is None:
         gpu.pop("quiet")
-    else:
-        gpu["quiet"] = {"slug": nxt["slug"], "grant": None, "handover": True,
-                        "until": (now + timedelta(minutes=HANDOVER_MINUTES)).isoformat()}
+        return
+    # Not past the last moment that run could still start in the window.
+    end = timing_window_end(now, active_window(gpu, now))
+    until = min(now + timedelta(minutes=HANDOVER_MINUTES), (end or now) - timedelta(minutes=max_minutes(nxt)))
+    gpu["quiet"] = {"slug": nxt["slug"], **({"for": nxt["for"]} if nxt.get("for") else {}), "grant": None,
+                    "handover": True, "until": until.isoformat()}
 
 
 def ask_quiet(gpu: dict, slug: str, grant: str | None, now: datetime) -> tuple[int, str]:
@@ -370,34 +383,73 @@ def ask_quiet(gpu: dict, slug: str, grant: str | None, now: datetime) -> tuple[i
 
 
 def drop_quiet(gpu: dict, slug: str, grant: str) -> None:
-    """Let the builds go on: `gpu start` cannot start this run now. A measuring run keeps its quiet."""
+    """Let the builds go on: `gpu start` cannot start this run now. That goes for the request it made
+    and for the quiet the run before handed over to it. A measuring run keeps its quiet."""
     h = _holder_of_grant(gpu, grant)
     if h is not None and h["slug"] == slug and not h.get("quiet_at"):
         h.pop("start_asked_at", None)
-        if (gpu.get("quiet") or {}).get("grant") == grant:
+        quiet = gpu.get("quiet") or {}
+        if quiet.get("grant") == grant or (quiet.get("handover") and quiet.get("slug") == slug):
             gpu.pop("quiet")
 
 
-def start_clock(gpu: dict, slug: str, grant: str, now: datetime) -> tuple[int, str]:
+def put_back_late(gpu: dict, h: dict, now: datetime) -> str | None:
+    """A holder whose timing run has not started and no longer fits before the window closes: back to
+    the queue for the next one, with all its minutes, and its quiet request dropped. Returns why, or
+    None when it still fits. Every place that starts or restarts a timing claim's minutes, or lets it
+    go on waiting for its start, asks this first: past the window it would hold the box in the daytime."""
+    window, slug, grant = active_window(gpu, now), h["slug"], grant_of(h)
+    if timing_allowed(now, max_minutes(h), window):
+        return None
+    drop_quiet(gpu, slug, grant)
+    requeue_grant(gpu, slug, grant, now, "too late to start", keep_place=True)
+    gpu.setdefault("released", {})[slug] = grant
+    return _refusal(max_minutes(h), now, window, "") + f" {slug} is queued again for then"
+
+
+def not_this_run(slug: str, h: dict) -> str:
+    """Why `gpu start` stops when its claim was renewed as another kind (which keeps the grant)."""
+    return f"{slug}'s claim is {h['kind']} without a quiet start now, no longer the timing claim this start was for: measure nothing"
+
+
+def start_clock(gpu: dict, slug: str, grant: str, now: datetime, asked: str | None = None) -> tuple[int, str]:
     """Every build stands still: the run's minutes start now. A run that no longer fits before the
-    window closes does not start (it would lose minutes): its claim goes back to the queue."""
+    window closes does not start (it would lose minutes): its claim goes back to the queue.
+
+    `asked`: the claim's `start_asked_at` when its caller looked at the builds. The caller looked
+    outside the ledger lock, so the claim and its request are checked again here. GPU_QUEUED: the
+    request is not the one the builds stand still for (its lease ran out, or the claim was renewed), so
+    the box is not known to be quiet: ask and look again."""
     h = next((h for h in holders(gpu) if h["slug"] == slug), None)
     why = _other_grant(slug, h, grant)
     if why:
         return GPU_NO_CLAIM, why
+    if not is_clocked(h):
+        return GPU_NO_CLAIM, not_this_run(slug, h)
     if is_measuring(gpu, h, now):
         return GPU_GRANTED, f"{slug} is measuring already, until ~{claim_end(h):%H:%M}"
-    window = active_window(gpu, now)
-    if not timing_allowed(now, max_minutes(h), window):
-        drop_quiet(gpu, slug, grant)
-        requeue_grant(gpu, slug, grant, now, "too late to start", keep_place=True)
-        gpu.setdefault("released", {})[slug] = grant
-        promote(gpu, now, lambda entry: False)  # settles what is left; the next pass promotes
-        return GPU_REFUSED, _refusal(max_minutes(h), now, window, "") + f" {slug} is queued again for then"
+    late = put_back_late(gpu, h, now)
+    if late:
+        return GPU_REFUSED, late
+    quiet = gpu.get("quiet") or {}
+    if quiet.get("grant") != grant or now >= parse_time(quiet["until"]) or not h.get("start_asked_at") \
+            or (asked is not None and h["start_asked_at"] != asked):
+        return GPU_QUEUED, f"{slug}'s request for a quiet box has lapsed"
     h["quiet_at"] = h["since"] = now.isoformat()
     gpu["quiet"] = {"slug": slug, "grant": grant, "started": True, "until": claim_end(h).isoformat()}
     return GPU_GRANTED, (f"quiet: {slug} may measure now, its {max_minutes(h)} min run until ~{claim_end(h):%H:%M}; "
                          f"`fleet.py gpu release {slug}` the moment the last cell is done")
+
+
+def restart_wait(gpu: dict, h: dict, now: datetime) -> list[str]:
+    """A held timing claim of an older fleet.py (no `clock`) still waits for builds: its minutes count
+    from now, so that the wait costs it none. One that would then run past the window goes back to
+    the queue instead (one line for the log)."""
+    if timing_allowed(now, max_minutes(h), active_window(gpu, now)):
+        h["since"] = now.isoformat()
+        return []
+    return requeue_grant(gpu, h["slug"], grant_of(h), now, "it waited for builds until too late to run in this window",
+                         keep_place=True)
 
 
 def can_share(holder: dict | None, entry: dict) -> bool:
@@ -417,17 +469,18 @@ def _as_holder(entry: dict, now: datetime, promoted: bool) -> dict:
     return holder
 
 
-def promote(gpu: dict, now: datetime, usable=None, skipped: list[str] | None = None) -> dict | None:
+def promote(gpu: dict, now: datetime, usable=None, skipped: list[str] | None = None, clear=None) -> dict | None:
     """Fill the free places: with the box free, the claim pick_next() chooses becomes the holder;
     beside a shareable holder, the first shareable correctness claim allowed now becomes the
     co-holder (one requeued for an unacknowledged grant only when no other one is). A timing claim that no longer fits before 08:00 stays queued for the next night,
     and the correctness claims behind it go first. Returns the first claim promoted, or None.
 
     `usable` (#2100, see pick_next): a claim it refuses keeps its place and is not promoted; each
-    such claim that would otherwise have been eligible for a free place is named in `skipped`."""
+    such claim that would otherwise have been eligible for a free place is named in `skipped`.
+    `clear`: see _next_run()."""
     queue = gpu.setdefault("queue", [])
     window = active_window(gpu, now)
-    settle_quiet(gpu, now)
+    settle_quiet(gpu, now, clear)
     first = None
     if not gpu.get("holder") and gpu.get("co_holder"):
         gpu["holder"], gpu["co_holder"] = gpu["co_holder"], None
@@ -518,6 +571,7 @@ def requeue_grant(gpu: dict, slug: str, grant: str, now: datetime, why: str, kee
                 gpu["queue"][0].pop("requeued_at", None)
             if gpu.get("co_holder") is None:
                 gpu.pop("co_holder", None)
+            settle_quiet(gpu, now)  # not every caller promotes after
             return [f"gpu-requeued {slug}: grant {grant} went back to the head of the queue: {why}"]
     return []
 
@@ -528,11 +582,15 @@ def _reclaim_clocked(gpu: dict, key: str, now: datetime, live_owner, gpu_process
     - Not started ACK_TIMEOUT_MINUTES after it could have been, with no GPU process of its worktree:
       back to the queue, acknowledged or not (a session may acknowledge and then go idle). After
       START_LIMIT_MINUTES in any case. A build it has to wait for stops that count.
+    - Not started and too late for the window: back to the queue for the next one, whatever it waits for.
     - Measuring, but its worktree has had neither a live session nor a GPU process for
       UNUSED_GRACE_MINUTES: the run crashed. Released, so frozen builds need not wait for its end."""
     h = gpu[key]
     slug, grant = h["slug"], grant_of(h)
     if not_started(h):
+        late = put_back_late(gpu, h, now)
+        if late:
+            return f"gpu-requeued {slug}: grant {grant} started no run in time: {late}"
         if run_waits is not None and run_waits(h) is not False:
             h["waited_at"] = now.isoformat()
             return None
@@ -644,7 +702,7 @@ def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime, *, e
               not_before_at: datetime | None = None, pid: int | None = None, pid_start: str | None = None,
               shareable: bool = False, for_slug: str | None = None, inferred_for: str | None = None,
               after_grant: str | None = None, ready: list[str] | None = None, usable=None,
-              clocked: bool = False) -> tuple[int, str]:
+              clocked: bool = False, clear=None) -> tuple[int, str]:
     """Mutates gpu. Returns (exit code, message). `minutes` is the max; `estimate` (<= max) is what
     the queue estimates use. A holder's re-claim sets its time left from now, keeping its start, and
     ends a `release --hold-for` reservation: the next run of a chain. `for_slug` names the worktree
@@ -660,7 +718,7 @@ def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime, *, e
     `ready`: the prebuilt binaries a timing run measures (`gpu claim --ready`, checked by the CLI,
     #2082), kept on the claim so `gpu status` and the grant's round name them.
 
-    `usable`: promote()'s predicate (#2100); the caller counts its own claim as usable.
+    `usable`, `clear`: promote()'s predicates (#2100, #2158); the caller counts its own claim as usable.
 
     `clocked` (#2158): the claim's worktree has a fleet.py with `gpu start`, so a timing claim's
     minutes count from there and the grant alone holds no build off."""
@@ -748,7 +806,7 @@ def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime, *, e
                 _new_grant(h, now)
             elif not is_clocked(h):
                 _stop_clock(h)
-            settle_quiet(gpu, now)
+            settle_quiet(gpu, now, clear)
             h.pop("not_before", None)
             role = "holds" if key == "holder" else "shares"
             if fresh:
@@ -763,7 +821,7 @@ def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime, *, e
         entry = {"slug": slug, "queued_at": now.isoformat()}
         queue.append(entry)
     apply(entry)
-    promote(gpu, now, usable)
+    promote(gpu, now, usable, clear=clear)
     for key, role in (("holder", "holds"), ("co_holder", "shares")):
         h = gpu.get(key)
         if h and h["slug"] == slug:
@@ -849,7 +907,7 @@ def gpu_extend(gpu: dict, slug: str, minutes: int, now: datetime, grant: str | N
 
 
 def gpu_release(gpu: dict, slug: str, now: datetime, hold_for: int | None = None,
-                grant: str | None = None, usable=None) -> tuple[int, str]:
+                grant: str | None = None, usable=None, clear=None) -> tuple[int, str]:
     """Mutates gpu. Returns (exit code, message). The holder releasing hands the box to the next
     allowed claim. A slug with no claim is an error (GPU_NO_CLAIM): a typo would otherwise leave the
     real claim held while its worker believes it let the box go (#1890).
@@ -860,8 +918,8 @@ def gpu_release(gpu: dict, slug: str, now: datetime, hold_for: int | None = None
     extend`) takes the box straight back; with neither, expire() releases it at the end.
 
     `grant`: only the holder under that grant, and not reserved; a replacement grant of the same
-    slug, its queued claim, or a reservation is left untouched (GPU_NO_CLAIM). `usable`: promote()'s
-    predicate for the claim that takes the box next (#2100)."""
+    slug, its queued claim, or a reservation is left untouched (GPU_NO_CLAIM). `usable`, `clear`:
+    promote()'s predicates for the claim that takes the box next (#2100, #2158)."""
     if grant is not None:
         why = _other_grant(slug, next((h for h in holders(gpu) if h["slug"] == slug), None), grant)
         if why:
@@ -895,7 +953,7 @@ def gpu_release(gpu: dict, slug: str, now: datetime, hold_for: int | None = None
             if grant is not None:
                 gpu.setdefault("released", {})[slug] = grant
             gpu[key] = None
-            promoted = promote(gpu, now, usable)
+            promoted = promote(gpu, now, usable, clear=clear)
             if "co_holder" in gpu and not gpu["co_holder"]:
                 gpu.pop("co_holder")
             rest = [f"{x['slug']} now holds it ({x['kind']})" for x in holders(gpu) if x is promoted]
@@ -906,6 +964,7 @@ def gpu_release(gpu: dict, slug: str, now: datetime, hold_for: int | None = None
     for i, entry in enumerate(queue):
         if entry["slug"] == slug:
             del queue[i]
+            promote(gpu, now, usable, clear=clear)  # builds may have stood still for it alone, and the box been kept for it
             return 0, f"released: {slug} left the GPU queue"
     holder = gpu.get("holder")
     held = f"the holder is {holder['slug']}" if holder else "nobody holds the box"
@@ -998,7 +1057,8 @@ def builds_ahead(claim: dict, slots: list[dict], slug_of_path) -> list[dict]:
 
     A clocked claim (#2158) waits for the builds that are not standing still for it: before
     `gpu start` asks them to, those that cannot be frozen; after, every one not frozen for this grant,
-    its own worktree's included, since that would compile into its run as well.
+    its own worktree's included, since that would compile into its run as well (the lock starts no
+    further build of it from then on).
 
     A claim of an older fleet.py waits for every held slot not in its owner's worktree to end (#1920)."""
     if claim.get("kind") != "timing" or is_reserved(claim):

@@ -591,19 +591,21 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
   worktree built in a 5-minute gap between one worker's runs. An unused reservation ends by itself.
 - **A side check claims under its own name `--for` your worktree**: `gpu claim <slug>-check --for
   <slug> ...` (inferred when you run it from that worktree). The claim is your worktree's: your
-  builds still run, your status line reads `GPU: YOURS`, and the orchestrator asks your session.
+  status line reads `GPU: YOURS`, and the orchestrator asks your session.
 - **While you measure, other worktrees' builds stand still** (`build-lock.ps1` reads the ledger);
-  your own worktree's builds do not, so `gpu start` waits for one that still runs. Release promptly.
+  `gpu start` waits for one of your own worktree's that still runs, and a new one of yours waits for your
+  release. Release promptly.
 - **Due timing claims run back to back** (#2158). When a timing run ends and the next timing claim is
   due, the builds stay frozen for up to 10 min until it starts, no correctness claim slips in, and the
   watcher starts its round within seconds instead of at its next 5-min pass.
 - **A timing claim that cannot start leaves the box usable** (#2158). While a build that cannot be
   frozen runs, it stays queued (`gpu status`: `due since HH:MM behind a build that cannot be frozen`),
   so correctness claims and builds go on. After 15 min it takes the box: the lock then starts no
-  further build of that kind, and the wait ends with the ones already running.
+  further build of that kind, and the wait ends with the ones already running. If its minutes no longer
+  fit the window by then, it goes back to the queue for the next one.
 - **A claim made from a worktree older than #2158** has no `gpu start`. It keeps the old rules: builds
   are held off from its grant, running ones are waited for, not frozen, and the dispatcher counts its
-  minutes from the launch of its round. Merge master to get the new ones.
+  minutes from the launch of its round, never past the window's end. Merge master to get the new ones.
 - **A short correctness run may skip the claim** when it takes under ~15 min and no
   `OloEngine-Tests`, `OloEditor` or `OloRuntime` process runs. A full sweep or anything longer
   claims.
@@ -632,7 +634,7 @@ builds run on and no minute is used.
      the moment the last cell is done, then write `holds: none`.
    - **3**, not quiet in 8 minutes: release, and queue the claim again as the last step.
    - **4**, it no longer fits the window: it is queued again already. Do nothing, keep `holds:`.
-   - **1**, this grant no longer holds (the message says how): run no cell and release nothing. Queue
+   - **1**, this grant no longer holds, or not as a timing claim (the message says how): run no cell and release nothing. Queue
      the claim again only if the message says it holds no grant at all.
 3. `gpu status --no-ack` reads `NOT QUIET` when a build runs beside the measurement: discard that cell
    and run it again.
