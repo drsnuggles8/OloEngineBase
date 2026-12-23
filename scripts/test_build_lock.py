@@ -446,8 +446,9 @@ fleet.cmd_watch(type('Args', (), dict(max_age=None, b_provider=None, interval=30
         self.wait_frozen()
 
         def watches():
+            ended = process.poll()  # before the log is read: a process that ended has written all of it
             log = (self.root / 'fleet.log').read_text()
-            self.assertIsNone(process.poll(), 'the fleet process died:\n' + log)
+            self.assertIsNone(ended, 'the fleet process died:\n' + log)
             return '\n--- ' in log
         wait_for(watches)
         self.assertIn('exit 0', (self.root / 'fleet.log').read_text())
