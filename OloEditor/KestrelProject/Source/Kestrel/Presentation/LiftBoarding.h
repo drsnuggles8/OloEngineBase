@@ -149,6 +149,12 @@ namespace Kestrel::LiftBoarding
     // How long before its first carrier a rider leaves the queue.
     [[nodiscard]] f32 LeadSeconds(const Valley& plan, u32 slot);
 
+    // A forecast forgets a rider at the first tick after it boarded, and with it the move of
+    // the row it caused. What people do in the queue is worked out from the forecast, so
+    // everybody has to leave the queue at least this long before their carrier: by then the
+    // row stood still when anything began that is still going on.
+    [[nodiscard]] f32 ForgottenAfterSeconds();
+
     // How many are still ahead of the queue's `index`-th person at `time`: whole
     // while it stands, a fraction while the row moves up, which it does as a wave.
     [[nodiscard]] f32 Ahead(std::span<const Departure> departures, u32 index, f64 time);
@@ -176,6 +182,7 @@ namespace Kestrel::LiftBoarding
         Pose Look = Pose::Stand;
         f32 Share = 0.0f;
         f32 Carried = 0.0f; // 0 on its own skis, 1 where the carrier puts it
+        f64 Into = 0.0;     // seconds since it began to look round, stamp or talk; 0 if it does not
     };
 
     // What is known about the row around somebody in the queue.
@@ -198,8 +205,10 @@ namespace Kestrel::LiftBoarding
 
     // How somebody who stands about alone passes the time, by their own clock: on one leg,
     // leaning on the poles, stamping, beating the gloves, mostly in a way of their own.
-    // Sets Look and Share, and leaves them alone in between.
-    void PassTheTime(u64 person, f64 seconds, Moment& out);
+    // Sets Look, Share and Into, and leaves them alone in between. Only what begins at or
+    // after `from` and is over by `until`: who comes or goes then does it standing.
+    void PassTheTime(u64 person, f64 seconds, Moment& out, f64 from = -std::numeric_limits<f64>::infinity(),
+                     f64 until = std::numeric_limits<f64>::infinity());
 
     // A rider whose carrier passed the wheel `since` seconds ago and would put
     // it at `carried` metres along the line. Past TakenAfter Carried is 1.

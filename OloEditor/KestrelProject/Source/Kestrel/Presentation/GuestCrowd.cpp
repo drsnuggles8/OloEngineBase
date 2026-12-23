@@ -346,12 +346,17 @@ namespace Kestrel::GuestCrowd
             }
         }
 
-        // Standing about, with something to do now and then, in real time.
-        void PassTheTime(f32 animation, u64 id, Proxy& out)
+        // Standing about while it decides, with something to do now and then, in real time.
+        // At the watch speed that is the world's own time, and nothing is begun that it could
+        // not finish before it sets off.
+        void PassTheTime(const Guests::Guest& guest, const ProxyWorld& world, f64 now, f32 animation, Proxy& out)
         {
             LiftBoarding::Moment moment;
-            LiftBoarding::PassTheTime(id, animation, moment);
-            Pose(moment, animation, id, out);
+            if (world.Watching)
+                LiftBoarding::PassTheTime(guest.Id, now, moment, static_cast<f64>(guest.Since), static_cast<f64>(guest.WakeAt));
+            else
+                LiftBoarding::PassTheTime(guest.Id, animation, moment);
+            Pose(moment, animation, guest.Id, out);
         }
 
         // Clear of a lift's top station, where that guest's way out ends: beside whoever
@@ -995,6 +1000,7 @@ namespace Kestrel::GuestCrowd
     }
 
     void Refresh(const Scene& scene, ProxyWorld& world)
+            f64 settling = 0.0; // seconds it takes to get to its place
     {
         const auto* network = PisteNetwork::Find(scene);
         const u64 revision = PisteNetwork::RevisionOf(scene);
@@ -1002,6 +1008,7 @@ namespace Kestrel::GuestCrowd
         const u64 fingerprint = content ? content->GetFingerprint().Value : 0;
         const auto* lifts = Lifts::Find(scene);
 
+                settling = seconds;
         // The ground the runs' cross slope and the stations' heights are read from.
         u64 groundKey = 0;
         if (const auto* site = Construction::Find(scene))
@@ -1011,6 +1018,9 @@ namespace Kestrel::GuestCrowd
         // on (construction records and grading): a cheap key read every frame.
         u64 liftsKey = 0x6A09E667F3BCC909ull;
         if (lifts)
+            // What it would have been doing already when it came is not begun in the middle.
+            if (queue.Moment.Into > 0.0 && queue.Moment.Into > now - KnownFrom(world, guest.Since) - settling)
+                Standing(queue.At, queue.Yaw, animation, guest.Id, out);
         {
             for (const auto& lift : lifts->Operated)
             {
@@ -1301,7 +1311,7 @@ namespace Kestrel::GuestCrowd
                 if (!stand)
                     return false;
                 Standing(stand->Position, stand->Yaw, animation, guest.Id, out);
-                PassTheTime(animation, guest.Id, out);
+                PassTheTime(guest, world, now, animation, out);
                 return true;
             }
             case Guests::Activity::Skiing:

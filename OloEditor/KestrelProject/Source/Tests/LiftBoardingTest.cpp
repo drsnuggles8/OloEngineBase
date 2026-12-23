@@ -244,6 +244,46 @@ namespace Kestrel::Tests
         EXPECT_EQ(strangers, 0u) << "nobody talks to somebody who is not known to be there";
     }
 
+    // Who comes or goes in the middle of something does it standing: only what fits between
+    // the two is begun.
+    TEST(LiftBoarding, NobodyBeginsWhatTheyCannotFinish)
+    {
+        u32 whole = 0, kept = 0;
+        for (u64 person = 1; person <= 20; ++person)
+        {
+            for (const f64 from : { 0.0, 7.0, 31.0 })
+            {
+                LB::Moment before;
+                for (f64 time = from; time <= from + 40.0; time += 0.05)
+                {
+                    LB::Moment free, moment;
+                    LB::PassTheTime(person, time, free);
+                    LB::PassTheTime(person, time, moment, from, from + 40.0);
+                    whole += free.Look != LB::Pose::Stand;
+                    kept += moment.Look != LB::Pose::Stand;
+                    if (time > from && moment.Look == before.Look)
+                    {
+                        if (moment.Look != LB::Pose::Stand)
+                            ASSERT_LT(std::abs(moment.Share - before.Share), 0.06f) << person << " at " << time;
+                    }
+                    else
+                    {
+                        // At the first instant, and wherever it changes.
+                        for (const auto& either : { before, moment })
+                        {
+                            if (either.Look != LB::Pose::Stand)
+                                ASSERT_LT(std::abs(std::remainder(either.Share, 0.5f)), 0.06f) << person << " at " << time;
+                        }
+                    }
+                    before = moment;
+                }
+                EXPECT_TRUE(before.Look == LB::Pose::Stand || std::abs(std::remainder(before.Share, 0.5f)) < 0.06f) << person << " sets off in the middle";
+            }
+        }
+        EXPECT_GT(kept, 0u);
+        EXPECT_LT(kept, whole) << "control: some are cut without it";
+    }
+
     // Who stands about has a way of standing: at any moment they do different things.
     TEST(LiftBoarding, PeopleWhoStandAboutStandDifferently)
     {
@@ -324,6 +364,78 @@ namespace Kestrel::Tests
             }
         };
     } // namespace
+
+    // A tick takes who has boarded off the queue, and the forecast made then no longer knows
+    // of the move of the row they caused a moment before. What people are doing in the queue
+    // comes from the forecast, so nobody may begin in the middle of a scene because of that,
+    // or drop out of one.
+    TEST(LiftBoarding, ATickThatTakesWhoBoardedOffTheQueueStartsNobodyInTheMiddleOfAScene)
+    {
+        const auto isScene = [](LB::Pose pose)
+        { return pose == LB::Pose::Wait || pose == LB::Pose::WaitCold || pose == LB::Pose::WaitTalk; };
+        struct Type
+        {
+            LB::Kind Kind;
+            u32 Seats;
+            u32 IntervalMs;
+            f32 HalfGauge;
+        };
+        for (const auto& type : { Type{ LB::Kind::TBar, 2, 8'000, 1.5f }, Type{ LB::Kind::Chair, 1, 7'500, 1.2f }, Type{ LB::Kind::Chair, 2, 8'182, 2.1f },
+                                  Type{ LB::Kind::RopeTow, 1, 6'000, 0.9f } })
+        {
+            SCOPED_TRACE(std::to_string(type.IntervalMs) + " ms");
+            Drive drive;
+            drive.Machine = Machine(type.Kind, type.Seats);
+            drive.Machine.IntervalMs = type.IntervalMs;
+            drive.Now = 9 * 3'600;
+            for (u64 id = 1; id <= 140; ++id)
+                drive.Lift.Queue.Add({ id, 0, Lifts::Skill::Expert });
+            const auto valley = LB::PlanValley(drive.Machine, type.HalfGauge);
+            for (u32 slot = 0; slot < type.Seats; ++slot)
+                EXPECT_GE(LB::LeadSeconds(valley, slot), LB::ForgottenAfterSeconds()) << "slot " << slot;
+            std::map<u64, LB::Moment> last;
+            const auto watch = [&](f64 from, f64 until)
+            {
+                for (f64 time = from; time < until; time += 0.05)
+                {
+                    const auto departures = LB::Forecast(drive.Lift, drive.Machine, valley, false, drive.Now, drive.Ride, time, 5.0);
+                    const std::span<const LB::Departure> all(departures.GetData(), static_cast<sizet>(departures.Num()));
+                    std::map<u64, LB::Moment> now;
+                    for (u32 i = 0; i < drive.Lift.QueueLength(); ++i)
+                    {
+                        const u64 id = drive.Lift.Queue[static_cast<i32>(drive.Lift.QueueHead + i)].Id;
+                        now[id] = LB::Waiting(valley, all, i, drive.Lift.BoardedToday + i, id, time, { true, 0.0 });
+                    }
+                    for (const auto& [id, moment] : now)
+                    {
+                        const auto before = last.find(id);
+                        if (before == last.end())
+                            continue;
+                        if (moment.Look == before->second.Look)
+                        {
+                            if (isScene(moment.Look))
+                                EXPECT_LT(std::abs(moment.Share - before->second.Share), 0.06f) << id << " at " << time << " s";
+                            continue;
+                        }
+                        for (const auto& either : { before->second, moment })
+                        {
+                            if (isScene(either.Look))
+                                EXPECT_LT(std::abs(std::remainder(either.Share, 0.5f)), 0.06f) << id << " is in the middle of a scene at " << time << " s";
+                        }
+                    }
+                    last = std::move(now);
+                }
+            };
+            for (u32 minute = 0; minute < 8; ++minute)
+            {
+                last.clear();
+                watch(static_cast<f64>(drive.Now) + 56.0, static_cast<f64>(drive.Now) + 60.0);
+                drive.Tick();
+                watch(static_cast<f64>(drive.Now), static_cast<f64>(drive.Now) + 4.0);
+            }
+            EXPECT_GT(drive.Lift.BoardedToday, 50u) << "control: people boarded";
+        }
+    }
 
     // At every tick the forecast is made anew from the lift's state, which does not say who
     // was offered a seat and missed it. Whoever is in front must stay where the last forecast

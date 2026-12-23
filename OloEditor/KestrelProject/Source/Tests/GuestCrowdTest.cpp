@@ -492,6 +492,36 @@ namespace Kestrel::Tests
         EXPECT_GT(glm::distance(proxy.Position, stops.Position), 1.0f);
     }
 
+    // At the watch speed a guest is done with looking round when it sets off, and begins
+    // nothing in the middle when it comes.
+    TEST(GuestCrowd, WhoDecidesSetsOffFromStandingAtTheWatchSpeed)
+    {
+        GC::ProxyWorld world = OneRun(7, 1, 2);
+        world.TickSeconds = 60.0;
+        world.Watching = true;
+        u32 busy = 0;
+        for (u64 serial = 1; serial <= 60; ++serial)
+        {
+            G::Guest guest = Skier(serial, 500, 7, 2);
+            guest.Act = G::Activity::Deciding;
+            guest.Where = 1;
+            guest.WakeAt = guest.Since + 25;
+            for (const f64 now : { 1'000.0, 1'025.0 - 1e-3 })
+            {
+                GC::Proxy proxy;
+                ASSERT_TRUE(GC::MapGuest(guest, world, now, static_cast<f32>(serial), proxy));
+                EXPECT_TRUE(proxy.Pose == GC::Clip::Queue || std::abs(std::remainder(proxy.Hold, 0.5f)) < 0.01f) << "guest " << serial << " at " << now;
+            }
+            for (f64 now = 1'000.0; now < 1'025.0; now += 1.0)
+            {
+                GC::Proxy proxy;
+                ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy));
+                busy += proxy.Pose != GC::Clip::Queue;
+            }
+        }
+        EXPECT_GT(busy, 100u) << "control: they do something in between";
+    }
+
     // Two who shared a carrier are handed back in the same second and may both set off at
     // once: each from its own side of the way out, at any speed.
     TEST(GuestCrowd, TwoWhoRodeTogetherSetOffBesideEachOther)

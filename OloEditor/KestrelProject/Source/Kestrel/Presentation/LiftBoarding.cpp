@@ -31,7 +31,7 @@ namespace Kestrel::LiftBoarding
         // The row moves up over kShuffleSeconds, each place a moment after the one ahead.
         constexpr f32 kShuffleSeconds = 1.2f;
         constexpr f32 kWavePerPlace = 0.12f;
-        constexpr f32 kWaveMost = 3.5f;
+        constexpr f32 kWaveMost = 2.6f; // no more: ForgottenAfterSeconds
         constexpr f32 kWalkSpeed = 1.1f; // metres a second, on skis among others
         constexpr f32 kStride = 0.55f;   // metres a Shuffle cycle covers
         // Before the carrier passes the wheel: at the place beside the mark, stepping
@@ -448,6 +448,11 @@ namespace Kestrel::LiftBoarding
         return kBesideBefore + walk - (slot ? kSecondLater : 0.0f);
     }
 
+    f32 ForgottenAfterSeconds()
+    {
+        return kWaveMost + kShuffleSeconds + kFidgetSeconds;
+    }
+
     TArray<Departure> Forecast(const Lifts::Lift& lift, const Lifts::Machine& machine, const Valley& plan, bool disruption,
                                u64 now, u32 rideSeconds, f64 time, f64 horizon, std::span<const Joiner> joining, u64 tickSeconds,
                                std::span<const Departure> before)
@@ -612,6 +617,7 @@ namespace Kestrel::LiftBoarding
             const f64 at = (time - episode.Start) / kClipSeconds;
             const f64 inside = at - static_cast<f64>(what.LingerFrom - what.From);
             out.Look = what.Look;
+            out.Into = time - episode.Start;
             if (episode.Turns == 0 || inside <= 0.0)
                 out.Share = what.From + static_cast<f32>(at);
             else if (inside >= (2 * episode.Turns + 1) * wide)
@@ -648,9 +654,9 @@ namespace Kestrel::LiftBoarding
         return ordinal % kFiles == 1 ? std::optional(ordinal + 1) : std::nullopt;
     }
 
-    void PassTheTime(u64 person, f64 seconds, Moment& out)
+    void PassTheTime(u64 person, f64 seconds, Moment& out, f64 from, f64 until)
     {
-        if (const Episode episode = EpisodeAt(person, seconds); seconds >= episode.Start && seconds < episode.End())
+        if (const Episode episode = EpisodeAt(person, seconds); episode.Start >= from && episode.End() <= until && seconds >= episode.Start && seconds < episode.End())
             Play(episode, seconds, out);
     }
 
@@ -673,7 +679,7 @@ namespace Kestrel::LiftBoarding
             // While the row stands still it talks to its neighbour or does something of its own.
             // This is worked out anew each frame and must come out the same while it lasts, so
             // no scene lingers here: `departures` knows only 5 s ahead, and it forgets a rider
-            // who has boarded, with the move of the row that rider caused.
+            // who has boarded, with the move of the row that rider caused (ForgottenAfterSeconds).
             if (!row.Foreseen)
                 return out;
             Episode scene = EpisodeAt(rider, time);
