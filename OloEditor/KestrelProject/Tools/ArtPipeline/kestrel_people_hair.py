@@ -42,7 +42,7 @@ def _cell(width: int, height: int, seed: int, strands: int, sway: float, thick: 
         round_ = np.sqrt(np.clip(1 - (np.abs(x - middle) / np.maximum(half, 1e-4)) ** 2, 0, 1)) * (v < long) * (v > start)
         lift = round_ * (0.62 + 0.38 * i / strands)
         over = lift > top
-        tone = np.where(over & (inside > 0.3), rng.uniform(0.80, 1.14), tone)
+        tone = np.where(over & (inside > 0.3), rng.uniform(0.87, 1.09), tone)
         top = np.maximum(top, lift)
         cover = np.maximum(cover, inside)
     return cover, top, tone * (0.78 + 0.26 * top)
@@ -54,13 +54,13 @@ def sheet() -> dict[str, np.ndarray]:
     color = np.concatenate([np.full((fine, fine, 3), 0.80), np.zeros((fine, fine, 1))], 2)
     normal, orm = np.zeros((fine, fine, 3)), np.zeros((fine, fine, 3))
     normal[..., 2], orm[...] = 1, (1.0, 0.66, 0.0)
-    makes = {"lock": (11, 64, 0.08, 0.055, 0.42, 0.02), "wave": (12, 64, 0.13, 0.066, 0.24, 0.05), "wisp": (13, 15, 0.24, 0.062, 0.75, 0.10), "short": (14, 80, 0.05, 0.030, 0.75, 0.03, 0.55)}  # single hairs that begin and end anywhere
+    makes = {"lock": (11, 90, 0.08, 0.042, 0.42, 0.02), "wave": (12, 64, 0.13, 0.066, 0.24, 0.05), "wisp": (13, 15, 0.24, 0.062, 0.75, 0.10), "short": (14, 80, 0.05, 0.030, 0.75, 0.03, 0.55)}  # single hairs that begin and end anywhere
     for kind, (seed, *shape) in makes.items():
         a, b = (round(u * fine) for u in CELLS[kind])
         cover, top, tone = _cell(b - a, fine, seed, *shape)
         color[:, a:b, :3] = np.clip(0.80 * tone, 0, 1)[..., None]
         color[:, a:b, 3] = cover
-        dx = np.gradient(top, axis=1) * 2.6
+        dx = np.gradient(top, axis=1) * 1.7
         n = np.stack([-dx, np.zeros_like(dx), np.ones_like(dx)], -1)
         normal[:, a:b] = n / np.linalg.norm(n, axis=-1, keepdims=True)
         orm[:, a:b, 0] = 0.55 + 0.45 * top
@@ -232,6 +232,7 @@ def swept_back(s: Strips, band: tuple) -> None:
     for turn in np.arange(5, 62, 9.0):
         top = edge(turn)
         s.both([(turn + 8, top - 0.3, 0.0008), (turn + 4, top - 3.0, 0.0018), (turn, top - 7.0, 0.0006)], 0.022, "short", 3, 1.0)
+    s.both([(44, edge(44) - 0.8, 0.0010), (54, edge(54) - 8, 0.0040), (60, -14, 0.0050), (57, -30, 0.0050), (61, -40, 0.0070)], 0.024, "wave", 6, 0.62, hang=0.012)  # a lock left out on either side
     for turn, low in ((66, -12), (73, -18), (80, -14)):  # before the ear, drawn back
         s.both([(turn + 16, edge(turn + 16) - 0.5, 0.0006), (turn + 7, (edge(turn) + low) / 2 + 3, 0.0032), (turn - 1, low, 0.0012)], 0.020, "short", 4, 1.0)
     s.both([(70, edge(70) - 1, 0.001), (67, -16, 0.003), (71, -28, 0.004), (66, -40, 0.007)], 0.010, "wisp", 5, 0.8)
@@ -241,8 +242,8 @@ def swept_back(s: Strips, band: tuple) -> None:
 
 def parted(s: Strips) -> None:
     """Under a scarf: parted in the middle and drawn to both sides."""
-    for k, (start, rise) in enumerate(((3, 27), (4, 22), (6, 17))):
-        s.both([(start, rise, 0.0015), (26, rise - 4, 0.0030), (48, rise - 14, 0.0028), (66, rise - 28, 0.0020)], 0.025, "lock", 5, 0.85)
+    for start, rise in ((2, 30), (3, 24), (4, 18), (6, 13)):  # down to the temples in a bow, not straight across like straw
+        s.both([(start, rise, 0.0012), (16, rise - 3, 0.0026), (34, rise - 13, 0.0028), (50, rise - 28, 0.0020)], 0.026, "lock", 5, 0.90)
     for turn in (5, 16, 27, 38, 48):  # the hairline itself
         rise = float(np.interp(turn, [0, 30, 47], [8, 4, -7]))
         s.both([(turn + 9, rise + 9, 0.0016), (turn + 5, rise + 3, 0.0016), (turn + 1, rise - 2, 0.0006)], 0.022, "short", 3, 1.0)
@@ -256,4 +257,4 @@ def cropped(s: Strips, ear: float = 1.612, nape: float = 1.567) -> None:
         s.both([(turn + 3, low + 13, 0.0064), (turn + 1, low + 5, 0.0052), (turn - 1, low - 3, 0.0012)], 0.015, "short", 3, 1.0)
     for turn in (112, 122, 132, 142, 152, 162, 172):
         low = s.height(turn, nape + 0.020 * max(0.0, (142 - turn) / 30))
-        s.both([(turn + 2, low + 15, 0.0064), (turn + 1, low + 5, 0.0052), (turn, low - 5, 0.0014)], 0.026, "short", 3, 1.0)
+        s.both([(turn + 1, low + 7, 0.0030), (turn + 1, low + 2, 0.0050), (turn, low - 6, 0.0016)], 0.026, "short", 3, 1.0)  # its roots below the hair: seen, they are steps

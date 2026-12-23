@@ -283,11 +283,11 @@ def _round(values: np.ndarray, rounds: int) -> np.ndarray:
 KNEE = 0.022  # where a knitted cap's side turns into its dome, above the skull's axis point
 
 
-def knit_cap(model: Model, seed: int = 1, pompom: float = 0.030, tall: float = 0.014, cuff: float = 0.052, tilt: float = 13.0, low: float = -0.022) -> dict[str, Garment]:
+def knit_cap(model: Model, seed: int = 1, pompom: float = 0.030, tall: float = 0.014, cuff: float = 0.052, tilt: float = 13.0, low: float = -0.022, air: float = 0.022) -> dict[str, Garment]:
     """A hand-knitted wool cap with a turned-up rib and a pompom."""
     s = Skull(model, tilt=tilt)
     m = 72
-    high = s.top + 0.022  # the head in it, and some air above it
+    high = s.top + air  # the head in it, and some air above it
     angle = 2 * math.pi * np.arange(m) / m
     heights = np.concatenate([np.linspace(low, KNEE, 9), KNEE + (high - KNEE) * np.sin(np.linspace(0, math.pi / 2, 12)[1:])])
     outline = np.array([_round(s.outline(min(h, KNEE), m), 6) for h in heights])
@@ -308,7 +308,7 @@ def knit_cap(model: Model, seed: int = 1, pompom: float = 0.030, tall: float = 0
     away = (p - s.centre) / np.linalg.norm(p - s.centre, axis=1, keepdims=True)
     p = p + away * ((ripple(p, seed, 0.050) * 0.0045 + ripple(p, seed + 1, 0.024) * 0.0018) * dome)[:, None]
     crown = rigid(p, outward(p, f), "Head", {"turn": np.tile(angle, len(grid)), "rise": np.repeat(np.arange(len(grid)) / (len(grid) - 1.0), m)})
-    layers = [(0.03, 0.0060), (0.0, 0.0105), (0.10, 0.0138), (0.50, 0.0150), (0.90, 0.0142), (1.0, 0.0108), (0.96, 0.0075)]
+    layers = [(0.03, 0.0040), (0.0, 0.0080), (0.10, 0.0112), (0.50, 0.0128), (0.90, 0.0122), (1.0, 0.0096), (0.96, 0.0070)]
     wave = 0.0018 * np.sin(3 * angle + seed) + 0.0012 * np.sin(5 * angle + 2 * seed)
     grid = np.array([s.at(angle, low - 0.004 + cuff * k + wave * (k > 0.4), ring + off) for k, off in layers])
     p, f = rings(grid)
@@ -886,9 +886,9 @@ def closed_lips(bind: np.ndarray, faces: np.ndarray, mesh) -> tuple[np.ndarray, 
     return out, faces, np.exp(-((np.min(np.linalg.norm(out[:, None] - out[sewn][None], axis=2), axis=1) / 0.0036) ** 2)), out[sewn][np.argsort(out[sewn][:, 0])]
 
 
-def head(model: Model, hair: float = 0.006, low: float = 1.452, tuck: bool = False, under: list | None = None) -> dict[str, Garment]:
+def head(model: Model, hair: float = 0.006, low: float = 1.452, tuck: float = 1.0, under: list | None = None) -> dict[str, Garment]:
     """Face, scalp and neck down to the collar, and the two eyes. `hair` is how far cropped hair stands off the scalp;
-    `tuck` lays the ears flat below hair or a scarf that covers them, `under` is what hides the scalp: what lies well below it is left out."""
+    `tuck` is how far the ears stand out still, below hair or a scarf that lays them flat, `under` is what hides the scalp: what lies well below it is left out."""
     r = model.rest
     y, z = r.bind[:, 1], r.bind[:, 2]
     near = (r.group("Head", "Neck", "Chest", "Spine") > 0.6) & (y > low)
@@ -925,8 +925,8 @@ def head(model: Model, hair: float = 0.006, low: float = 1.452, tuck: bool = Fal
     remap[used] = np.arange(len(used))
     k = scalp(bind[used] - [0, 0, _ahead(model)], model.person.head_scale)
     p = bind[used] + r.normal[used] * (hair * k)[:, None]
-    if tuck:
-        p = tucked(p, model)
+    if tuck < 1:
+        p = tucked(p, model, tuck)
     w = r.weights[used]
     faces = remap[faces]
     if under:
@@ -965,12 +965,12 @@ def head(model: Model, hair: float = 0.006, low: float = 1.452, tuck: bool = Fal
     return out
 
 
-def tucked(p: np.ndarray, model: Model) -> np.ndarray:
-    """The head with its ears laid flat, as they lie below hair or a scarf."""
+def tucked(p: np.ndarray, model: Model, share: float = 0.15) -> np.ndarray:
+    """The head with its ears laid flat, as they lie below hair or a scarf. `share` of what they stand out stays."""
     side, edge = np.abs(p[:, 0]), 0.0715 * model.person.head_scale
     ear = (p[:, 1] > 1.560) & (p[:, 1] < 1.660) & (np.abs(p[:, 2] - _ahead(model)) < 0.05)
     out = p.copy()
-    out[:, 0] = np.where(ear & (side > edge), np.sign(p[:, 0]) * (edge + 0.15 * (side - edge)), p[:, 0])
+    out[:, 0] = np.where(ear & (side > edge), np.sign(p[:, 0]) * (edge + share * (side - edge)), p[:, 0])
     return out
 
 
@@ -1091,7 +1091,7 @@ def plait(model: Model, thick: float = 0.0135, turns: int = 8) -> Garment:
     ahead = _ahead(model)
     body = model.rest
     front = lambda x, y, lift: np.array([x, y, max(q[2] for q in [body.tree.ray_cast((x, y, 0.5), (0, 0, -1.0), 1.0)[0] or (0, 0, 0.06)]) + lift])  # noqa: E731
-    way = np.array([[0.044, 1.592, -0.020 + ahead], [0.050, 1.562, -0.004 + ahead], [0.061, 1.534, 0.018 + ahead], [0.070, 1.505, 0.050 + ahead * 0.5], front(0.076, 1.455, 0.046), front(0.080, 1.405, 0.044), front(0.080, 1.360, 0.042), front(0.078, 1.330, 0.040)])
+    way = np.array([[0.036, 1.580, -0.020 + ahead], [0.043, 1.553, -0.004 + ahead], [0.057, 1.526, 0.020 + ahead], [0.070, 1.505, 0.050 + ahead * 0.5], front(0.076, 1.455, 0.046), front(0.080, 1.405, 0.044), front(0.080, 1.360, 0.042), front(0.078, 1.330, 0.040)])
     k = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(way, axis=0), axis=1))])
     n, m = 6 * turns + 1, 10
     s = np.linspace(0, k[-1], n)
