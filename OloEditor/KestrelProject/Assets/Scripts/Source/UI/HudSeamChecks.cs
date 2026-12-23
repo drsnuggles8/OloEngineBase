@@ -248,9 +248,8 @@ namespace Kestrel.UI
             run.State = PatrolView.Sweep.Pending;
             run.Held = false;
             run.CoverSeconds = uint.MaxValue;
-            run.Why = "Nobody has checked it today, so more guests get hurt.";
             details = PatrolView.Details(watch, run, calendar);
-            Expect(details.Contains(run.Why) && details.Contains("No patroller on duty"), $"an unswept piste says so in the module's words: '{details}'");
+            Expect(details.Contains("Not swept yet") && details.Contains("No patroller on duty"), $"an unswept piste says so: '{details}'");
 
             Expect(PatrolView.NextCrew(watch, KeyCode.PageUp, out bool automatic, out uint crew) && !automatic && crew == 4, "up from automatic adds to the crew hired now");
             Expect(PatrolView.NextCrew(watch, KeyCode.PageDown, out automatic, out crew) && !automatic && crew == 2, "down takes one away");

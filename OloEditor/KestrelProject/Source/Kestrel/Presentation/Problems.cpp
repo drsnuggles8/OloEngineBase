@@ -860,8 +860,6 @@ namespace Kestrel::Problems
             Snow,       // Snow::Outcome
             School,     // SkiSchool::Status
             FoodStop,   // Guests::FoodStopState, with its metres
-            Sweep,      // Patrol::SweepState of a run that is held
-            SweepOpen,  // and of one that is not
             Reputation, // Reputation::Cause: what happened, a line break, what helps
         };
 
@@ -880,9 +878,6 @@ namespace Kestrel::Problems
                     return ScriptText::ToMono(SkiSchool::Describe(static_cast<SkiSchool::Status>(value)));
                 case Text::FoodStop:
                     return ScriptText::ToMono(Guests::Describe(static_cast<Guests::FoodStopState>(value), std::isfinite(metres) ? metres : 0.0f));
-                case Text::Sweep:
-                case Text::SweepOpen:
-                    return ScriptText::ToMono(Patrol::Describe(static_cast<Patrol::SweepState>(value), static_cast<Text>(text) == Text::Sweep));
                 case Text::Reputation:
                 {
                     const auto words = Reputation::Describe(static_cast<Reputation::Cause>(value));

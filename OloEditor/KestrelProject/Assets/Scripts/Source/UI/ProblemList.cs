@@ -42,8 +42,6 @@ namespace Kestrel.UI
         Snow,
         School,
         FoodStop,
-        Sweep,
-        SweepOpen,
         Reputation
     }
 

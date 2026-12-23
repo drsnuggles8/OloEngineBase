@@ -36,8 +36,6 @@ namespace Kestrel.UI
             public ulong At;
             public bool Held;
             public uint CoverSeconds;
-            /// <summary>Why it waits, or what it costs that it does not: the module's words.</summary>
-            public string Why;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -157,11 +155,6 @@ namespace Kestrel.UI
                 if (!(found is RunState known) || run.State < known.State || (run.State == known.State && run.At > known.At))
                     found = run;
             }
-            if (found is RunState least && least.State == Sweep.Pending)
-            {
-                least.Why = ProblemList.Describe(least.Held ? ProblemText.Sweep : ProblemText.SweepOpen, (uint)least.State);
-                found = least;
-            }
             return found;
         }
 
@@ -177,7 +170,7 @@ namespace Kestrel.UI
                 Sweep.Closed => "Swept once it opens",
                 Sweep.Sweeping => time == null ? "Being swept" : run.Held ? $"Being swept, opens {time}" : $"Being swept until {time}",
                 Sweep.Swept => time == null ? "Swept today" : $"Swept at {time}",
-                _ => run.Why
+                _ => "Not swept yet" // why that matters is the panel's summary (#2177)
             };
             string cover = run.CoverSeconds == NoCover ? "No patroller on duty" : $"Help in {Minutes(run.CoverSeconds)}";
             string order = run.Order == Order.First ? "first" : run.Order == Order.Waived ? "do not wait" : "in turn";
