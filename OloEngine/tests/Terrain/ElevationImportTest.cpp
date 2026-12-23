@@ -9,6 +9,7 @@
 #include "OloEngine/Terrain/Import/GeoTiff.h"
 #include "OloEngine/Terrain/TerrainData.h"
 #include "OloEngine/Math/Math.h"
+#include "TestPaths.h"
 
 #include <zlib.h>
 

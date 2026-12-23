@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 #include <chrono>
 #include <limits>
+#include <memory>
 #include <thread>
 
 using namespace OloEngine; // NOLINT(google-build-using-namespace)
@@ -53,6 +54,17 @@ namespace
         }
         return predicate();
     }
+
+    // Opens a start gate when it goes out of scope, on a failed assertion too, so
+    // the queue's shutdown never waits on a load behind a gate left closed.
+    struct OpensOnExit
+    {
+        Tasks::FTaskEvent& Gate;
+        ~OpensOnExit()
+        {
+            Gate.Trigger();
+        }
+    };
 
     class RepresentationStreamingTest : public ::testing::Test
     {
@@ -168,6 +180,49 @@ TEST_F(RepresentationStreamingTest, CancelledQueuedWorkNeverRunsPreparation)
     EXPECT_EQ(queue.GetStats().StagingBytes, 0u);
 }
 
+// #2108: a load cancelled before it started never runs its work, so what the
+// work captured goes with the cancel. It stayed in the task's closure until a
+// worker reached the trivial body: on a busy pool much later, behind a closed
+// gate never, and a world reset kept the old world's grooms alive through it.
+TEST_F(RepresentationStreamingTest, CancellingQueuedWorkReleasesWhatItCapturedWithoutRunningIt)
+{
+    Tasks::FTaskEvent gate("RepresentationQueuedCancelReleases");
+    FRepresentationLoadQueue queue;
+    // Declared after the queue, so destroyed before it: the gate is open by the
+    // time the queue's destructor waits for every task, on a failed assertion too.
+    const OpensOnExit open{ gate };
+    queue.SetStartGate(gate);
+    auto captured = std::make_shared<u64>(7);
+    const std::weak_ptr<u64> watch = captured;
+    ASSERT_EQ(queue.Request(7, Descriptor(), [captured]() -> Ref<FRepresentationPayload>
+                            { return Ref<TestRepresentationPayload>::Create(*captured); }),
+              ERepresentationRequestResult::Queued);
+    captured.reset();
+    ASSERT_FALSE(watch.expired()) << "the queued load holds its capture";
+    EXPECT_EQ(queue.Cancel(7), EAssetLoadCancelResult::CancelledBeforeStart);
+    EXPECT_TRUE(watch.expired()) << "a load cancelled behind a closed gate kept what its work captured";
+    gate.Trigger();
+    queue.Shutdown();
+    EXPECT_EQ(queue.GetStats().Cancellation.CancelledBeforeStart, 1u);
+}
+
+// #2108: a load that ran gives back what its work captured when the work
+// finishes, as a task body did, not when its owner extracts the result.
+TEST_F(RepresentationStreamingTest, FinishedWorkReleasesWhatItCapturedBeforeItsResultIsTaken)
+{
+    FRepresentationLoadQueue queue;
+    auto captured = std::make_shared<u64>(7);
+    const std::weak_ptr<u64> watch = captured;
+    ASSERT_EQ(queue.Request(7, Descriptor(), [captured]() -> Ref<FRepresentationPayload>
+                            { return Ref<TestRepresentationPayload>::Create(*captured); }),
+              ERepresentationRequestResult::Queued);
+    captured.reset();
+    ASSERT_TRUE(Until([&queue]
+                      { return queue.GetStats().CompletedUnretrievedCount == 1u; }));
+    EXPECT_TRUE(watch.expired()) << "a finished load kept what its work captured until its result is taken";
+    EXPECT_EQ(queue.Cancel(7), EAssetLoadCancelResult::DiscardedCompleted);
+}
+
 TEST_F(RepresentationStreamingTest, CancelCompletedWorkDropsItsPayloadAndReservation)
 {
     FRepresentationLoadQueue queue;
@@ -263,6 +318,38 @@ TEST_F(RepresentationStreamingTest, UnknownAndUnderestimatedPreparationDoNotPubl
     EXPECT_EQ(queue.Request(7, Descriptor(), []() -> Ref<FRepresentationPayload>
                             { return Ref<TestRepresentationPayload>::Create(7); }),
               ERepresentationRequestResult::Failed);
+    EXPECT_EQ(queue.GetStats().StagingBytes, 0u);
+}
+
+// #2108: a world reset forgets the failures, because the next world's content
+// can carry the same key and a failed key is never requested again.
+TEST_F(RepresentationStreamingTest, ForgettingTheFailuresLetsAFailedKeyBeRequestedAgain)
+{
+    FRepresentationLoadQueue queue;
+    ASSERT_EQ(queue.Request(7, Descriptor(1), []() -> Ref<FRepresentationPayload>
+                            { return Ref<TestRepresentationPayload>::Create(7); }),
+              ERepresentationRequestResult::Queued);
+    TArray<FCompletedRepresentationLoad> results;
+    ASSERT_TRUE(Until([&]
+                      {
+                          queue.RetrieveCompleted(results);
+                          return results.Num() == 1; }));
+    ASSERT_TRUE(queue.HasFailed(7));
+
+    queue.ClearFailures();
+    EXPECT_FALSE(queue.HasFailed(7));
+    results.Reset();
+    ASSERT_EQ(queue.Request(7, Descriptor(), []() -> Ref<FRepresentationPayload>
+                            { return Ref<TestRepresentationPayload>::Create(7); }),
+              ERepresentationRequestResult::Queued);
+    ASSERT_TRUE(Until([&]
+                      {
+                          queue.RetrieveCompleted(results);
+                          return results.Num() == 1; }));
+    EXPECT_TRUE(results[0].Payload);
+    const u64 ticket = results[0].StagingTicket;
+    results.Reset();
+    queue.ReleaseStaging(ticket);
     EXPECT_EQ(queue.GetStats().StagingBytes, 0u);
 }
 

@@ -295,6 +295,7 @@ The check passes for a correct implementation and for a broken one, so measure t
 | [procedural-generator-golden-coupling.md](procedural-generator-golden-coupling.md) | A red that recurs every run gets normalised and blinds the suite. |
 | [rhi-abstraction-boundary.md](rhi-abstraction-boundary.md) | A `glXxx(` grep is wrong three different ways. |
 | [volumetric-cloud-debugging.md](volumetric-cloud-debugging.md) | Capture targets show the editor camera, include-only shader edits do not hot-reload. |
+| [a-quiet-process-is-not-a-hung-one.md](a-quiet-process-is-not-a-hung-one.md) | A log that stopped for 13 minutes was a 4 KB stdout buffer, and a capture that stopped for 14 fits a minimized window; both were filed as Vulkan stalls. |
 | [timed-wait-test-assertions.md](timed-wait-test-assertions.md) | `duration_cast<milliseconds>` truncates toward zero. |
 | [shared-temp-dir-test-isolation.md](shared-temp-dir-test-isolation.md) | A CI comment asserted a safety property nobody had measured. |
 | [cross-test-renderer-state.md](cross-test-renderer-state.md) | A visual test passed 10/10 in isolation and drew nothing in the full run. |
@@ -318,6 +319,7 @@ The check passes for a correct implementation and for a broken one, so measure t
 | [self-hosted-ccache-slot-multiplier.md](self-hosted-ccache-slot-multiplier.md) | A cumulative 76.40% hit rate over a cache pinned at its cap averaged the warm era with the thrash. |
 | [cache-entry-version-is-the-path-string.md](cache-entry-version-is-the-path-string.md) | The vcpkg key matched exactly and the entry was still invisible. |
 | [compiler-cache-uncacheable-compiles.md](compiler-cache-uncacheable-compiles.md) | A shader-only change took compile time on a warm cache. |
+| [compiler-cache-uncacheable-compiles.md](compiler-cache-uncacheable-compiles.md) | A new worktree took the engine's objects from the cache and compiled the tests. |
 
 ## 5. Ordering and lifetime
 
@@ -347,6 +349,7 @@ The logic is right, but when it runs or how long it lives is wrong.
 | [draw-order-is-the-scenes-not-the-registrys.md](draw-order-is-the-scenes-not-the-registrys.md) | Two overlapping texts or sprites swap which is on top when the editor goes from Edit to Simulate or Play: they were drawn in registry order, and the copy those modes run on iterates the other way. |
 | [a-lookup-table-is-read-at-its-texel-centres.md](a-lookup-table-is-read-at-its-texel-centres.md) | A faint bright disc on a rough wall where it faces the camera, under an environment: the BRDF table's sampler repeats and a tap at `NdotV = 1` read the grazing column. |
 | [render-graph-out-of-band-work.md](render-graph-out-of-band-work.md) | Edges that existed only as registration order, `DependsOnPass` strings or `NeverCull` made the occlusion pyramid read correct only because of `AddNode` order. |
+| [vulkan-heap-offset-zero-is-the-drivers.md](vulkan-heap-offset-zero-is-the-drivers.md) | A skipped OpenGL test shut the engine heap down in the Vulkan process; every later material sampled the driver's own descriptor, and the device was lost 6,000 tests on. |
 | [vulkan-descriptor-heap-rebind-after-execute-commands.md](vulkan-descriptor-heap-rebind-after-execute-commands.md) | A primary's heap binding is undefined after `vkCmdExecuteCommands`. |
 | [transparent-draw-order.md](transparent-draw-order.md) | An inverted depth in the least significant field ordered blended draws only within one shader+material bucket and composited the rest by shader ID then material ID. |
 | [registries-must-outlive-their-registrants.md](registries-must-outlive-their-registrants.md) | A lazily-created registry is destroyed before the namespace-scope statics whose destructors unregister from it. |

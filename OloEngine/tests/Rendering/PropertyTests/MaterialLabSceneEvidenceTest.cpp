@@ -59,6 +59,7 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Utils/PlatformUtils.h"
+#include "TestPaths.h"
 
 #include <glm/glm.hpp>
 #include <gtest/gtest.h>
@@ -72,10 +73,6 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
-
-#ifndef OLO_TEST_EDITOR_ROOT
-#error "OLO_TEST_EDITOR_ROOT must be defined by the test target's CMake — see OloEngine/tests/CMakeLists.txt"
-#endif
 
 namespace OloEngine::Tests
 {

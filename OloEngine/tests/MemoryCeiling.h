@@ -40,7 +40,7 @@ namespace OloEngine::Tests
     // What ReleaseFreeHeap saw in the C heap before it released the free part.
     struct HeapRelease
     {
-        bool Supported = false;       // false off glibc, and under a sanitizer that owns the heap
+        bool Supported = false;       // released: false off glibc, and under a sanitizer that owns the heap
         std::optional<u64> UsedBytes; // bytes in live allocations, mmapped blocks included
         std::optional<u64> FreeBytes; // freed bytes the allocator still held
     };
@@ -49,7 +49,11 @@ namespace OloEngine::Tests
     // and reports what the heap held just before. glibc keeps freed memory in
     // its per-thread arenas, so a single process running thousands of cases
     // carries every earlier case's high-water mark as resident set (#1649).
-    // The listener calls it after every test; a no-op elsewhere.
+    // The listener calls it after every test. On Windows it releases nothing
+    // (the process heap decommits freed blocks itself) and reports the CRT
+    // heap's live and committed-free bytes (HeapSummary), so a report can tell
+    // a test that kept heap allocations from one whose growth is elsewhere
+    // (#2108); elsewhere it is a no-op.
     HeapRelease ReleaseFreeHeap();
 
     // Starts the polling thread. Call once, from main. ceilingMb applies from
@@ -73,8 +77,14 @@ namespace OloEngine::Tests
 
     // --olo-rss-report=<path>: also write one tab-separated row per finished test
     // (test, start_mb, end_mb, peak_mb, retained_mb, heap_used_mb, heap_free_mb,
-    // released_mb). end_mb, and so retained_mb, is taken after ReleaseFreeHeap;
-    // the three heap columns are empty where that is a no-op. Each row is flushed,
+    // released_mb, tracked_cpu_mb, tracked_gpu_mb, tracked_gpu_top). end_mb, and
+    // so retained_mb, is taken after ReleaseFreeHeap; the heap columns are empty
+    // where it reports nothing, released_mb where it releases nothing. The
+    // tracked columns are what the renderer's memory tracker counts as resident,
+    // live and retiring (#2108); tracked_gpu_top names the three owners holding
+    // the most of it, each with its largest allocation names summed, a retiring
+    // one marked "(retiring)" ("Owner:MB[name:MB/count]").
+    // Growth the tracker does not see is untracked engine memory or the driver's. Each row is flushed,
     // so a process the watchdog stops keeps every row before it. Starts the polling thread even
     // with no ceiling, for the peaks. Call before StartMemoryCeilingWatchdog.
     // Returns false, having said why on stderr, when the file cannot be opened.

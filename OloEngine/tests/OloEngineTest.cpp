@@ -161,6 +161,13 @@ namespace
 
 int main(int argc, char** argv)
 {
+    // A redirected stdout is block-buffered by the CRT, so a tool run printed
+    // nothing for minutes, then 4 KB at once: a slow run looked exactly like a
+    // hung one, and its last visible line named work long finished (#2028).
+    // Unbuffered rather than line-buffered, which the Windows CRT does not have.
+    // Before the first write, as setvbuf requires.
+    (void)std::setvbuf(stdout, nullptr, _IONBF, 0);
+
     KeepImplicitVulkanLayersOut();
 
     // Consume the `--olo-*` flags before gtest's parser sees them, so an

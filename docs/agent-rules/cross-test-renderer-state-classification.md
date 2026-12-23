@@ -20,7 +20,11 @@ pass-owned cache built from the scene's content (issues #1689, #1665;
    `ResetSceneState` calls `RenderGraphNode::DropWorldCache` on every view's pipeline. A cache
    that only converges over many frames (DDGI probes) otherwise keeps the old scene's light for
    the first frames of the new one.
-4. **The guard tests are `RendererSceneStateContract.*`.** They fail when a `Get*Settings()`
+4. **A pass cache's release never waits for that pass's own next frame.** An idle timeout or a
+   budget counted in the pass's frames stops when the last scene that used the pass is gone, so
+   whatever it holds stays until a later scene happens to draw the same kind of thing. Drop it in
+   `DropWorldCache` (#2108: the groom pass kept 1-1.4 GB after every furred test).
+5. **The guard tests are `RendererSceneStateContract.*`.** They fail when a `Get*Settings()`
    accessor returns neither a `RendererSceneState` member nor a listed configuration struct,
    when a reset leaves a scene-published struct off its default, or when a pass with a frame
    sequence of its own does not say whether it holds a world cache.
@@ -55,13 +59,18 @@ copies the buffer into the runtime copy before `OnRuntimeStart` publishes from i
 | `DDGIProbeUpdatePass` | probe irradiance, visibility, radiance and hit atlases, probe data, capture records | per view | `DropWorldCache` → `DestroyResources`; the next volume recreates them cleared |
 | `ShadowRenderPass` + `VirtualShadowMap` | VSM pages of the scene's caster depth; the per-family caster sets they are diffed against | per view | `DropWorldCache` → `VirtualShadowMap::InvalidateAllPages` (the full invalidate Init takes) and `ShadowFamilyCache::Clear` |
 | `SnowAccumulationSystem` | snow depth field (snowfall, melt, footprints) | process-wide | `SnowAccumulationSystem::Reset`, called from `ResetSceneState` (before #1665 only the test fixture called it) |
+| `GroomRenderPass` | strand cache, shared rest streams and coat bakes, rest walks and body bakes, streaming details and their representation-budget admissions, worker preparations and failed preparation keys, the streaming figures, card fibre tables, clump growth, the per-entity tiers, arrivals and demotions, and the CPU scratch | per view, outlives every scene | `DropWorldCache` (#2108; before it, only the demotions and tiers). Per-entity entries are keyed by entity id, which the next scene reuses, and their idle release counts groom frames |
+| `RendererFrameState::GroomStrandRequests` + the root-transform pool | the last frame's groom submissions, each holding its groom asset, binding and simulation buffers by Ref | process-wide | `ResetSceneState` (#2108; before it, the next `BeginScene` recycled them, so a world followed by no frame kept its assets) |
+| GPU Scene records + the ray-traced scene (the vegetation, groom and deformed surface caches, the acceleration structures) | records keyed by entity, and what is built over them; the groom proxies hold their groom asset by Ref and are keyed by entity id and asset handle | process-wide, Vulkan only for the ray-traced half | `ResetSceneState` → `ResetGPUScene` (#2108; before it, only an asset reload). Everything goes with the records and at once, because no frame need follow (#2130): each cache's `ReleaseWorld` keeps its shaders, and `RayTracingScene::ReleaseWorld` retires every BLAS, the TLAS, its instance buffers and the build scratch, publishes no TLAS address until an `Update` records a build, and starts the vegetation hysteresis over. `GPUScene::Reset` retires the Vulkan instance table as one unit (#2041) and keeps one tombstone record in its place. The by-address tables filled from the world's materials and emitters (`PathTracerEmissive`, `PathTracerMaterialTextures`, `RasterMaterialTextures`) are released with them |
 
 Looked at and not world caches: the ReSTIR GI/PT reservoirs, the path tracer sum, FSR2, GTAO and
 the volumetric-fog froxels (screen or camera space, invalidated through
 `TemporalHistoryRegistry`); the cloud and volumetric shadow maps (rebuilt every frame); the
 reflection probe array (an upload cache keyed by environment map, resubmitted every frame); the
 shadow atlas allocator (layout, not content); impostor atlases and lightmaps (baked assets); the
-water and foliage simulation fields (static `Reset()`s, already called on a run start).
+water and foliage simulation fields (static `Reset()`s, already called on a run start); the
+foliage crown-colour means (keyed by file path, size and write time, a few bytes each); and the
+impostor VRAM budget pool (accounting only, each atlas's owner frees its claim).
 
 Each pass reports what it holds through `HoldsWorldCache()`.
 `DDGIVisualEvidenceTest.ASceneSwitchDropsTheProbeVolume` converges a DDGI scene, resets and checks
