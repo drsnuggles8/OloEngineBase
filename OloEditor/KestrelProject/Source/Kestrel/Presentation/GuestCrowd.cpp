@@ -435,9 +435,16 @@ namespace Kestrel::GuestCrowd
         [[nodiscard]] InQueue QueueAt(const ProxyWorld& world, const Line& line, u64 lift, const RiderPlace* place, u64 guest, f64 time, f64 now)
         {
             const LiftVisuals::Line* built = BuiltLine(world, lift);
-            const auto leaving = LeavingOf(built);
+            auto leaving = LeavingOf(built);
             InQueue out;
             out.Index = place ? place->Index : 0;
+            // The end of a long queue is kilometres from its head and the camera there.
+            if (!leaving.empty() && world.Cableways.Eye)
+            {
+                const LiftBoarding::Stance behind{ { 0.0f, 0.0f, -LiftBoarding::QueueDistance(built->Bottom, static_cast<f32>(out.Index)) } };
+                if (glm::distance(built->Stations[0].PointAt(behind, built->Yaw), *world.Cableways.Eye) >= LiftVisuals::kNearMetres)
+                    leaving = {};
+            }
             if (leaving.empty())
             {
                 // Nobody is near enough to see them move: whoever boarded since the tick is just gone.
@@ -543,11 +550,18 @@ namespace Kestrel::GuestCrowd
             // It set off inside a tick, and that is known only since the tick's end.
             // It leaves then, not part-way down the run, and still arrives in its
             // own second: a little faster than it is simulated, never twice as fast.
+            // A run so short that this is not enough ends later instead: what the guest
+            // does after it is known only from the end of another tick.
             // Watched, it is known at once and it leaves at once.
             f64 begin = since;
+            f64 end = since + duration;
             if (path.From && world.TickSeconds > 0.0 && !world.Watching)
-                begin = std::min(std::max(KnownFrom(world, guest.Since), since + LiftBoarding::kSettleSeconds) + kSetOffSpread * Unit(guest.Id ^ guest.Since, 9),
-                                 since + 0.5 * duration);
+            {
+                const f64 known = KnownFrom(world, guest.Since);
+                begin = std::max(known, std::min(std::max(known, since + LiftBoarding::kSettleSeconds) + kSetOffSpread * Unit(guest.Id ^ guest.Since, 9),
+                                                 since + 0.5 * duration));
+                end = std::max(end, std::min(begin + 0.5 * duration, KnownFrom(world, guest.WakeAt)));
+            }
             if (now < begin)
             {
                 const auto from = StandBeside(world, path.From, guest.Id);
@@ -561,7 +575,7 @@ namespace Kestrel::GuestCrowd
                     Standing(from->Position, from->Yaw, animation, guest.Id, out);
                 return true;
             }
-            const f64 moving = std::max(duration - (begin - since), 1.0);
+            const f64 moving = std::max(end - begin, 1.0);
             const LookAhead::Act* next = world.Watching && passage.Next && passage.Next->At == guest.WakeAt ? passage.Next : nullptr;
             const auto onward = next && next->After.Act == Guests::Activity::Skiing ? world.Runs.find(next->After.Where) : world.Runs.end();
             const bool passes = onward != world.Runs.end() && !onward->second.Points.IsEmpty();
@@ -1406,6 +1420,10 @@ namespace Kestrel::GuestCrowd
                 const auto arrival = world.Ahead.Arrivals.find(id);
                 if (arrival != world.Ahead.Arrivals.end() && arrival->second.Since == shown->Since)
                     passage.From = arrival->second.From;
+                // Nobody saw it come (a loaded save): who has neither ridden nor skied
+                // today has just arrived.
+                else if (shown->Runs == 0 && shown->Rides == 0)
+                    passage.From = LookAhead::Came::Other;
             }
             for (; act < known.size() && known[act].After.Id == id; ++act)
             {
