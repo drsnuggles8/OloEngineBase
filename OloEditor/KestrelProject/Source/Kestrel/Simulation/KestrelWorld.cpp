@@ -393,6 +393,12 @@ namespace Kestrel::World
             return OloEngine::Accessibility::ResolveFontSize(authoredFontSize);
         }
 
+        // The longest wait at a lift that guests accept, for the panel's limit sign.
+        u32 ReadToleratedWaitMinutes()
+        {
+            return Guests::Tuning::kToleratedWaitSeconds / 60;
+        }
+
         // Where a restaurant or hut at an absolute X/Z point finds its guests, as
         // Guests::FoodStopState. The build tool and the building panel ask before the
         // player pays; `building` is the placed one that asks, or 0.
@@ -507,6 +513,7 @@ namespace Kestrel::World
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetBase", reinterpret_cast<const void*>(&ReadBase));
         registry.AddScriptBinding("Kestrel.InternalCalls::Guests_GetFoodStop", reinterpret_cast<const void*>(&ReadFoodStop));
         registry.AddScriptBinding("Kestrel.InternalCalls::Guests_GetWalk", reinterpret_cast<const void*>(&ReadWalk));
+        registry.AddScriptBinding("Kestrel.InternalCalls::Guests_GetToleratedWaitMinutes", reinterpret_cast<const void*>(&ReadToleratedWaitMinutes));
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetTestDuration", reinterpret_cast<const void*>(&ReadTestDuration));
         registry.AddScriptBinding("Kestrel.InternalCalls::Ui_GetRenderedFontSize", reinterpret_cast<const void*>(&ResolveUiFontSize));
 #endif

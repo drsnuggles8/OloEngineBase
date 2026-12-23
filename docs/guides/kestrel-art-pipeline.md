@@ -17,6 +17,7 @@ to be, with three reference assets and the budgets' reasons, in the
 | material library | `Tools/ArtPipeline/kestrel_materials.py` → `Assets/Materials/Library/` | seeded tiling PBR sets, each with its import settings |
 | scan-based sets | `Tools/ArtPipeline/kestrel_scans.py`, `build_scans.py` → the same folder | tiles and trim sheets composed from CC0 scans; what new assets use |
 | slope sheets | `Tools/ArtPipeline/kestrel_slope_sheets.py`, `build_slope_sheets.py` → the same folder | TrimSlope, TrimSigns, TrimBoards, TrimProps, TrimMachine; importing the module adds them to `TRIMS` and the library |
+| UI materials, fonts | `Tools/ArtPipeline/build_ui_textures.py`, `build_fonts.py` → `Assets/Materials/UI/`, `OloEditor/assets/fonts/` | what the HUD themes are made of and lettered in ([kestrel-game-ui.md](kestrel-game-ui.md#style-and-layout)) |
 | part kits | `kestrel_alpine_kit.py`, `kestrel_lift_kit.py`, `kestrel_ski_kit.py` | walls, roofs, joinery, snow; towers, sheaves, bullwheels, chairs; skis, bindings, poles |
 | more kits | `kestrel_village_kit.py`, `kestrel_station_kit.py`, `kestrel_slope_kit.py`, `kestrel_machine_kit.py`, `kestrel_prop_kit.py` | village buildings; lift halls, drives, tension gear; poles, planks, signs, flags, snow on the ground; valves and hoses; canvas, porcelain, horns |
 | import settings | `<map>.png.oloimport`, `<model>.gltf.oloimport` | BC7/BC5 and colour space per map; auto-LOD settings per model |

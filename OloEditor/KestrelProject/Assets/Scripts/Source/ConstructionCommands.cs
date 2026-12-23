@@ -22,6 +22,8 @@ namespace Kestrel
         internal static extern uint Construction_GetTestDuration();
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern float Ui_GetRenderedFontSize(float authoredFontSize);
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern uint Guests_GetToleratedWaitMinutes();
     }
 
     internal static class ConstructionCommands

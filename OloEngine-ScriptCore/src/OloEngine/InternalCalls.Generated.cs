@@ -2231,6 +2231,46 @@ namespace OloEngine
 		internal static extern bool UIButtonComponent_GetDisabledDashed(ulong entityID);
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern void UIButtonComponent_SetDisabledDashed(ulong entityID, bool value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern int UIButtonComponent_GetOutline(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIButtonComponent_SetOutline(ulong entityID, int value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern float UIButtonComponent_GetOutlineSize(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIButtonComponent_SetOutlineSize(ulong entityID, float value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIButtonComponent_GetOutlineAngles(ulong entityID, out Vector2 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIButtonComponent_SetOutlineAngles(ulong entityID, ref Vector2 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIButtonComponent_GetLineColor(ulong entityID, out Vector4 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIButtonComponent_SetLineColor(ulong entityID, ref Vector4 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern float UIButtonComponent_GetLineWidth(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIButtonComponent_SetLineWidth(ulong entityID, float value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern float UIButtonComponent_GetLineInset(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIButtonComponent_SetLineInset(ulong entityID, float value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern float UIButtonComponent_GetSheen(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIButtonComponent_SetSheen(ulong entityID, float value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern float UIButtonComponent_GetDepth(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIButtonComponent_SetDepth(ulong entityID, float value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern float UIButtonComponent_GetHatch(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIButtonComponent_SetHatch(ulong entityID, float value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern bool UIButtonComponent_GetRadial(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIButtonComponent_SetRadial(ulong entityID, bool value);
 		#endregion
 
 		#region UICanvasComponent
@@ -2407,6 +2447,50 @@ namespace OloEngine
 		internal static extern bool UIPanelComponent_GetPill(ulong entityID);
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern void UIPanelComponent_SetPill(ulong entityID, bool value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern int UIPanelComponent_GetOutline(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIPanelComponent_SetOutline(ulong entityID, int value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern float UIPanelComponent_GetOutlineSize(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIPanelComponent_SetOutlineSize(ulong entityID, float value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIPanelComponent_GetOutlineAngles(ulong entityID, out Vector2 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIPanelComponent_SetOutlineAngles(ulong entityID, ref Vector2 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIPanelComponent_GetLineColor(ulong entityID, out Vector4 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIPanelComponent_SetLineColor(ulong entityID, ref Vector4 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern float UIPanelComponent_GetLineWidth(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIPanelComponent_SetLineWidth(ulong entityID, float value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern float UIPanelComponent_GetLineInset(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIPanelComponent_SetLineInset(ulong entityID, float value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern float UIPanelComponent_GetSheen(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIPanelComponent_SetSheen(ulong entityID, float value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern float UIPanelComponent_GetDepth(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIPanelComponent_SetDepth(ulong entityID, float value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern float UIPanelComponent_GetHatch(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIPanelComponent_SetHatch(ulong entityID, float value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern bool UIPanelComponent_GetRadial(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIPanelComponent_SetRadial(ulong entityID, bool value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern float UIPanelComponent_GetTextureTile(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIPanelComponent_SetTextureTile(ulong entityID, float value);
 		#endregion
 
 		#region UIProgressBarComponent
@@ -2446,6 +2530,10 @@ namespace OloEngine
 		internal static extern float UIProgressBarComponent_GetCornerRadius(ulong entityID);
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern void UIProgressBarComponent_SetCornerRadius(ulong entityID, float value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern string UIProgressBarComponent_GetSegmentIcon(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIProgressBarComponent_SetSegmentIcon(ulong entityID, string value);
 		#endregion
 
 		#region UIRectTransformComponent
@@ -2504,6 +2592,14 @@ namespace OloEngine
 		internal static extern bool UIScrollViewComponent_GetShowVerticalScrollbar(ulong entityID);
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern void UIScrollViewComponent_SetShowVerticalScrollbar(ulong entityID, bool value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIScrollViewComponent_GetScrollbarColor(ulong entityID, out Vector4 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIScrollViewComponent_SetScrollbarColor(ulong entityID, ref Vector4 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIScrollViewComponent_GetScrollbarTrackColor(ulong entityID, out Vector4 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIScrollViewComponent_SetScrollbarTrackColor(ulong entityID, ref Vector4 value);
 		#endregion
 
 		#region UISliderComponent
@@ -2550,6 +2646,10 @@ namespace OloEngine
 		internal static extern float UITextComponent_GetLineSpacing(ulong entityID);
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern void UITextComponent_SetLineSpacing(ulong entityID, float value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern bool UITextComponent_GetWordWrap(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UITextComponent_SetWordWrap(ulong entityID, bool value);
 		#endregion
 
 		#region UIToggleComponent

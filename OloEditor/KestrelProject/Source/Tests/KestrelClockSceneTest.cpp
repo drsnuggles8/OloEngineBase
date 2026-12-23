@@ -1471,7 +1471,7 @@ namespace Kestrel::Tests
             EXPECT_LT(glm::length(themeButton.GetComponent<UIButtonComponent>().m_NormalColor - closedBtnFill), 1e-3f);
         }
 
-        // Direction 1 — Alpine Enamel (light porcelain + dark ink + Alpine cobalt + Roboto Bold)
+        // Direction 1 — Alpine Enamel (cream signs + dark ink + Alpine cobalt + Barlow Semi Condensed, #2095)
         setTheme(1);
         RunFrames(1);
         const glm::vec4 enamelBg = bar.GetComponent<UIPanelComponent>().m_BackgroundColor;
@@ -1481,21 +1481,26 @@ namespace Kestrel::Tests
         EXPECT_LT(enamelText.r, 0.20f);
         EXPECT_GT(enamelAccent.b, 0.45f);
         EXPECT_LT(enamelAccent.r, 0.20f);
-        EXPECT_NE(liftTitle.GetComponent<UITextComponent>().m_FontAsset->GetPath().find("Roboto-Bold"), std::string::npos);
+        EXPECT_NE(liftTitle.GetComponent<UITextComponent>().m_FontAsset->GetPath().find("BarlowSemiCondensed-Bold"), std::string::npos);
+        // Its parts are cut, not rounded: a notched board, and nothing of it left on the way back.
+        EXPECT_EQ(themePanel.GetComponent<UIPanelComponent>().m_Outline, UIOutline::Notched);
+        EXPECT_EQ(themeOption1.GetComponent<UIButtonComponent>().m_Outline, UIOutline::ArrowRight);
+        EXPECT_GT(themeOption1.GetComponent<UIButtonComponent>().m_Sheen, 0.0f);
         EXPECT_EQ(themeOptionLabel0.GetComponent<UITextComponent>().m_Text, "  Glacier Instrument");
         EXPECT_EQ(themeOptionLabel1.GetComponent<UITextComponent>().m_Text, "> Alpine Enamel");
-        // Active toggle retains ActiveFill while pressed so white ActiveText stays legible; inactive keeps beige Pressed.
+        // The chosen sign darkens while pressed, so its cream ink stays legible; the others keep their own Pressed.
         {
             const auto& activeBtn = themeOption1.GetComponent<UIButtonComponent>();
             const auto& inactiveBtn = themeOption0.GetComponent<UIButtonComponent>();
-            EXPECT_LT(glm::length(activeBtn.m_PressedColor - activeBtn.m_NormalColor), 1e-3f)
+            EXPECT_LT(activeBtn.m_PressedColor.g, activeBtn.m_NormalColor.g)
                 << "active toggle pressed fill must stay legible under ActiveText in Alpine Enamel";
             EXPECT_GT(glm::length(inactiveBtn.m_PressedColor - activeBtn.m_NormalColor), 0.30f)
                 << "inactive toggle must keep its own Pressed fill";
         }
-        EXPECT_NEAR(themeSubtitle.GetComponent<UITextComponent>().m_Kerning, 0.08f, 1e-3f);
-        EXPECT_NEAR(themeOption0.GetComponent<UIRectTransformComponent>().m_AnchoredPosition.x, 13.0f, 1e-3f);
-        EXPECT_LT(themePanel.GetComponent<UIRectTransformComponent>().m_SizeDelta.y, glacierPanelH);
+        EXPECT_NEAR(themeSubtitle.GetComponent<UITextComponent>().m_Kerning, 0.0f, 1e-3f);
+        // The form's own margins: 20 mockup px, and rows as tall as their signs need.
+        EXPECT_NEAR(themeOption0.GetComponent<UIRectTransformComponent>().m_AnchoredPosition.x, 20.0f / 1.5f, 1e-3f);
+        EXPECT_GT(std::abs(themePanel.GetComponent<UIRectTransformComponent>().m_SizeDelta.y - glacierPanelH), 1.0f);
 
         // A selected non-interactable row in Alpine Enamel must keep dark readable ink on pale DisabledFill.
         {
@@ -1512,28 +1517,41 @@ namespace Kestrel::Tests
                 << "disabled selected row must not receive near-white ActiveText on Alpine's pale DisabledFill";
         }
 
-        // Direction 2 — Timber & Brass (dark timber + warm parchment + brass accent + Caladea Bold serif)
+        // Direction 2 — Timber & Brass (larch boards + cream lettering + brass + Vollkorn, #2095)
         setTheme(2);
         RunFrames(1);
-        const glm::vec4 timberBg = bar.GetComponent<UIPanelComponent>().m_BackgroundColor;
+        const UIPanelComponent timberBeam = bar.GetComponent<UIPanelComponent>();
         const glm::vec4 timberText = indicators.GetComponent<UITextComponent>().m_Color;
         const glm::vec4 timberAccent = speedMarker.GetComponent<UIPanelComponent>().m_BackgroundColor;
-        EXPECT_GT(timberBg.r, timberBg.b);
-        EXPECT_LT(timberBg.r, 0.25f);
+        // A beam with a cut end. The wood's texture brings its colour; without one the fill is its average.
+        EXPECT_EQ(timberBeam.m_Outline, UIOutline::ArrowRight);
+        if (timberBeam.m_BackgroundTexture)
+        {
+            EXPECT_GT(timberBeam.m_TextureTile, 0.0f);
+            EXPECT_GT(timberBeam.m_BackgroundColor.r, 0.99f) << "a tinted fill would darken the wood's own colour";
+        }
+        else
+        {
+            EXPECT_GT(timberBeam.m_BackgroundColor.r, timberBeam.m_BackgroundColor.b);
+            EXPECT_LT(timberBeam.m_BackgroundColor.r, 0.25f);
+        }
         EXPECT_GT(timberText.r, 0.90f);
         EXPECT_GT(timberAccent.r, 0.70f);
         EXPECT_GT(timberAccent.g, 0.55f);
-        EXPECT_NE(liftTitle.GetComponent<UITextComponent>().m_FontAsset->GetPath().find("Caladea-Bold"), std::string::npos);
+        EXPECT_NE(liftTitle.GetComponent<UITextComponent>().m_FontAsset->GetPath().find("Vollkorn-Bold"), std::string::npos);
         EXPECT_EQ(themeOptionLabel2.GetComponent<UITextComponent>().m_Text, "> Timber & Brass");
+        EXPECT_EQ(themePanel.GetComponent<UIPanelComponent>().m_Outline, UIOutline::Scalloped) << "the sign's cut does not outlive its theme";
+        EXPECT_EQ(themeOption1.GetComponent<UIButtonComponent>().m_Outline, UIOutline::Pennant);
         {
             const auto& activeBtn = themeOption2.GetComponent<UIButtonComponent>();
             const auto& inactiveBtn = themeOption1.GetComponent<UIButtonComponent>();
-            EXPECT_LT(glm::length(activeBtn.m_PressedColor - activeBtn.m_NormalColor), 1e-3f)
-                << "active toggle pressed fill must stay legible under dark ActiveText in Timber & Brass";
-            EXPECT_GT(glm::length(inactiveBtn.m_PressedColor - activeBtn.m_NormalColor), 0.30f)
-                << "inactive toggle must keep its own Pressed fill in Timber & Brass";
+            // The chosen plank is lighter wood in a brass edge, and keeps cream lettering.
+            EXPECT_GT(activeBtn.m_NormalColor.r, inactiveBtn.m_NormalColor.r);
+            EXPECT_GT(activeBtn.m_BorderColor.r, 0.85f);
+            EXPECT_LT(activeBtn.m_PressedColor.r, activeBtn.m_NormalColor.r) << "a pressed plank darkens under its cream lettering";
+            EXPECT_GT(themeOptionLabel2.GetComponent<UITextComponent>().m_Color.r, 0.90f);
         }
-        EXPECT_NEAR(themeSubtitle.GetComponent<UITextComponent>().m_Kerning, 0.05f, 1e-3f);
+        EXPECT_NEAR(themeSubtitle.GetComponent<UITextComponent>().m_Kerning, 0.0f, 1e-3f);
         ASSERT_NO_FATAL_FAILURE(styleBadge(2)); // Caution in Timber & Brass
         EXPECT_LT(badgeGlyphProbe.GetComponent<UITextComponent>().m_Color.r, 0.20f)
             << "Timber & Brass Caution badge glyph must use dark ink";
@@ -1565,7 +1583,7 @@ namespace Kestrel::Tests
         }
     }
 
-    // #2071: idle KestrelBuildDock frames must not re-run PresentDock/ApplyFont, and
+    // #2071: idle KestrelBuildDock frames must not re-run ApplyStyle/ApplyFont, and
     // UITextComponent.SetFont's loaded-font fast path must preserve the loaded font on
     // repeated relative paths without falsely matching bare unresolvable filenames.
     TEST_F(KestrelHudScript, IdleBuildDockSkipsFontRestyleAndSetFontFastPathValidatesBoundaries)
@@ -1573,9 +1591,9 @@ namespace Kestrel::Tests
         Entity dock = m_Scene->CreateEntity("Build Dock");
         dock.AddComponent<UIPanelComponent>();
         dock.AddComponent<ScriptComponent>().ClassName = "Kestrel.UI.KestrelBuildDock";
-        Entity dockBuild = m_Scene->CreateEntity("Dock Build");
-        dockBuild.AddComponent<UIButtonComponent>();
-        Entity dockBuildLabel = MakeLabel("Dock Build Label");
+        Entity dockTab = m_Scene->CreateEntity("Build Tab 0");
+        dockTab.AddComponent<UIButtonComponent>();
+        Entity dockTabLabel = MakeLabel("Build Tab Label 0");
 
         ScriptClass themeChecks("Kestrel.UI", "ThemeChecks");
         MonoMethod* applyPreset = themeChecks.GetMethod("ApplyPreset", 1);
@@ -1605,31 +1623,31 @@ namespace Kestrel::Tests
         ASSERT_TRUE(StartScript(dock.GetUUID()));
         RunFrames(1);
 
-        auto& labelText = dockBuildLabel.GetComponent<UITextComponent>();
+        auto& labelText = dockTabLabel.GetComponent<UITextComponent>();
         ASSERT_TRUE(labelText.m_FontAsset);
         const Font* initialFont = labelText.m_FontAsset.Raw();
         EXPECT_NE(labelText.m_FontAsset->GetPath().find("OpenSans-Regular"), std::string::npos);
 
-        // Clear the native font handle and step several idle frames: if PresentDock ran
+        // Clear the native font handle and step several idle frames: if ApplyStyle ran
         // every frame it would immediately reload OpenSans-Regular.
         labelText.m_FontAsset.Reset();
         RunFrames(5);
-        EXPECT_FALSE(labelText.m_FontAsset) << "idle dock frames must not re-invoke PresentDock / ApplyFont";
+        EXPECT_FALSE(labelText.m_FontAsset) << "idle dock frames must not re-invoke ApplyStyle / ApplyFont";
 
-        // Switching themes invalidates m_PresentedDock and restyles the dock button label.
+        // Switching themes restyles the dock's labels.
         setTheme(1);
         RunFrames(1);
         ASSERT_TRUE(labelText.m_FontAsset);
-        EXPECT_NE(labelText.m_FontAsset->GetPath().find("Roboto-Regular"), std::string::npos);
-        const Ref<Font> robotoFont = labelText.m_FontAsset;
-        EXPECT_NE(robotoFont.Raw(), initialFont);
+        EXPECT_NE(labelText.m_FontAsset->GetPath().find("BarlowSemiCondensed-Medium"), std::string::npos);
+        const Ref<Font> signFont = labelText.m_FontAsset;
+        EXPECT_NE(signFont.Raw(), initialFont);
 
         // Fast path: re-applying the same relative path (including Windows backslash/case
         // variation) succeeds and retains the exact Font instance; a bare unresolvable
         // filename must NOT falsely match the loaded path.
         auto checkSetFont = [&](const char* path, bool expectOk)
         {
-            MonoString* entityName = ScriptEngine::CreateString("Dock Build Label");
+            MonoString* entityName = ScriptEngine::CreateString("Build Tab Label 0");
             MonoString* fontPath = ScriptEngine::CreateString(path);
             bool expected = expectOk;
             void* args[3] = { entityName, fontPath, &expected };
@@ -1638,37 +1656,37 @@ namespace Kestrel::Tests
             EXPECT_FALSE(threw) << "path=" << path << " expectOk=" << expectOk;
         };
 
-        checkSetFont("assets/fonts/roboto/Roboto-Regular.ttf", true);
-        EXPECT_EQ(labelText.m_FontAsset.Raw(), robotoFont.Raw());
+        checkSetFont("assets/fonts/barlow-semi-condensed/BarlowSemiCondensed-Medium.ttf", true);
+        EXPECT_EQ(labelText.m_FontAsset.Raw(), signFont.Raw());
 #ifdef OLO_PLATFORM_WINDOWS
-        checkSetFont("ASSETS\\FONTS\\ROBOTO\\roboto-regular.ttf", true);
-        EXPECT_EQ(labelText.m_FontAsset.Raw(), robotoFont.Raw());
+        checkSetFont("ASSETS\\FONTS\\BARLOW-SEMI-CONDENSED\\barlowsemicondensed-medium.ttf", true);
+        EXPECT_EQ(labelText.m_FontAsset.Raw(), signFont.Raw());
 #endif
-        checkSetFont("Roboto-Regular.ttf", false);
-        checkSetFont("assets/fonts/roboto/NoSuchFont.ttf", false);
-        EXPECT_EQ(labelText.m_FontAsset.Raw(), robotoFont.Raw()) << "failed SetFont must leave existing font intact";
+        checkSetFont("BarlowSemiCondensed-Medium.ttf", false);
+        checkSetFont("assets/fonts/barlow-semi-condensed/NoSuchFont.ttf", false);
+        EXPECT_EQ(labelText.m_FontAsset.Raw(), signFont.Raw()) << "failed SetFont must leave existing font intact";
 
         // Suffix collision: a different file with the same trailing path segments must NOT
         // short-circuit the fast path when requesting the real bundled font.
         {
-            const std::filesystem::path altDir = FreshTempDir("set-font-suffix") / "assets" / "fonts" / "roboto";
+            const std::filesystem::path altDir = FreshTempDir("set-font-suffix") / "assets" / "fonts" / "barlow-semi-condensed";
             std::error_code ec;
             std::filesystem::create_directories(altDir, ec);
             ASSERT_FALSE(ec);
-            const std::filesystem::path altFont = altDir / "Roboto-Regular.ttf";
-            const std::filesystem::path caladeaSrc = RepositoryRoot() / "OloEditor" / "assets" / "fonts" / "caladea" / "Caladea-Bold.ttf";
-            ASSERT_TRUE(std::filesystem::copy_file(caladeaSrc, altFont, std::filesystem::copy_options::overwrite_existing, ec)) << ec.message();
+            const std::filesystem::path altFont = altDir / "BarlowSemiCondensed-Medium.ttf";
+            const std::filesystem::path otherSrc = RepositoryRoot() / "OloEditor" / "assets" / "fonts" / "vollkorn" / "Vollkorn-Bold.ttf";
+            ASSERT_TRUE(std::filesystem::copy_file(otherSrc, altFont, std::filesystem::copy_options::overwrite_existing, ec)) << ec.message();
 
             const std::string altFontStr = altFont.string();
             checkSetFont(altFontStr.c_str(), true);
             ASSERT_TRUE(labelText.m_FontAsset);
-            EXPECT_NE(labelText.m_FontAsset.Raw(), robotoFont.Raw());
-            EXPECT_NE(labelText.m_FontAsset->GetPath(), robotoFont->GetPath());
+            EXPECT_NE(labelText.m_FontAsset.Raw(), signFont.Raw());
+            EXPECT_NE(labelText.m_FontAsset->GetPath(), signFont->GetPath());
 
-            checkSetFont("assets/fonts/roboto/Roboto-Regular.ttf", true);
-            EXPECT_EQ(labelText.m_FontAsset.Raw(), robotoFont.Raw())
-                << "requesting assets/fonts/roboto/Roboto-Regular.ttf must resolve to the bundled file, not match an external suffix";
-            EXPECT_EQ(labelText.m_FontAsset->GetPath(), robotoFont->GetPath());
+            checkSetFont("assets/fonts/barlow-semi-condensed/BarlowSemiCondensed-Medium.ttf", true);
+            EXPECT_EQ(labelText.m_FontAsset.Raw(), signFont.Raw())
+                << "requesting assets/fonts/barlow-semi-condensed/BarlowSemiCondensed-Medium.ttf must resolve to the bundled file, not match an external suffix";
+            EXPECT_EQ(labelText.m_FontAsset->GetPath(), signFont->GetPath());
         }
 
         // Default-font failure: SetFont("") when Font::GetDefault() cannot load must preserve the current font.
@@ -1694,7 +1712,7 @@ namespace Kestrel::Tests
             Font::ShutdownDefault();
 
             checkSetFont("", false);
-            EXPECT_EQ(labelText.m_FontAsset.Raw(), robotoFont.Raw())
+            EXPECT_EQ(labelText.m_FontAsset.Raw(), signFont.Raw())
                 << "failed default-font lookup must not clobber an existing loaded font with an unloaded sentinel";
         }
 
@@ -1761,6 +1779,23 @@ namespace Kestrel::Tests
                 { "Build Tab Strip", "Build Tab 0" },
                 { "Lift Panel", "Theme Panel" },
                 { "Route Notice", "Theme Panel" },
+                // The parts of a theme with a form (#2095): plates under their words, the chosen tool's
+                // mark under its arm, the fade over the scrolling middle.
+                { "HUD Plate 0", "HUD Date" },
+                { "HUD Plate 1", "HUD Funds" },
+                { "HUD Clock Face", "HUD Clock Hours" },
+                { "HUD Clock Tick 0", "HUD Clock Minutes" },
+                { "Rail Pole", "Dock Build" },
+                { "Rail Mark 0", "Dock Build" },
+                { "Rail Mark 2", "Dock Guests" },
+                { "Lift Panel Plate", "Lift Title" },
+                { "Lift Panel Badge", "Lift Panel Badge Icon" },
+                { "Lift Queue Why", "Lift Panel Fade" },
+                { "Lift Panel Fade", "Lift Panel More" },
+                { "Build Row Mark 1", "Build Row 0" },
+                { "Finance Cell 17 3", "Finance Panel Fade" },
+                { "Problem Sign 0", "Problem Number 0" },
+                { "Problems Button", "Problems Badge" },
             };
             for (const auto& [below, above] : under)
             {

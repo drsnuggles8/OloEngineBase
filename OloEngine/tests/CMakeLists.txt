@@ -1146,6 +1146,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/GLCubeMapSeamlessTest.cpp
 		Rendering/PropertyTests/DecalOITLifecycleEvidenceTest.cpp
 		Rendering/PropertyTests/TerrainDataOverlayEvidenceTest.cpp
+		Rendering/PropertyTests/GroundMarkEvidenceTest.cpp
 		Rendering/PropertyTests/ForestEvidenceTest.cpp
 		Rendering/PropertyTests/MountainTerrainEvidenceTest.cpp
 		Rendering/PropertyTests/GPUReadbackStatsEvidenceTest.cpp
@@ -1323,6 +1324,7 @@ add_executable(OloEngine-Tests
 		Terrain/TerrainProfileTest.cpp
 		Terrain/TerrainShadowLodTest.cpp
 		Terrain/TerrainDataOverlayTest.cpp
+		Terrain/GroundMarkTest.cpp
 		Rendering/DecalReceiverFacingContractTest.cpp
 		Terrain/TerrainVirtualTextureTest.cpp
 		Terrain/TerrainAuthoringReadbackTest.cpp

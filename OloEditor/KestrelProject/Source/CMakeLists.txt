@@ -76,6 +76,8 @@ olo_add_game_module(Kestrel
         Kestrel/Network/KestrelTrailTool.cpp
         Kestrel/Playtest/KestrelStress.cpp
         Kestrel/Playtest/KestrelStress.h
+        Kestrel/Playtest/MenuForm.cpp
+        Kestrel/Playtest/MenuForm.h
         Kestrel/Playtest/MenuTheme.cpp
         Kestrel/Playtest/MenuTheme.h
         Kestrel/Presentation/GuestCrowd.cpp
@@ -88,6 +90,8 @@ olo_add_game_module(Kestrel
         Kestrel/Presentation/LiftVisuals.h
         Kestrel/Presentation/LookAhead.cpp
         Kestrel/Presentation/LookAhead.h
+        Kestrel/Presentation/PisteMarks.cpp
+        Kestrel/Presentation/PisteMarks.h
         Kestrel/Presentation/SkierAnimation.cpp
         Kestrel/Presentation/ValleyVisuals.cpp
         Kestrel/Presentation/ValleyVisuals.h
@@ -152,6 +156,8 @@ olo_add_game_module(Kestrel
         Tests/KestrelConstructionTest.cpp
         Tests/KestrelConstructionRecordsTest.cpp
         Tests/KestrelTrailToolTest.cpp
+        Tests/KestrelPisteVisualEvidenceTest.cpp
+        Tests/PisteMarksTest.cpp
         Tests/KestrelConstructionTestSupport.h
         Tests/KestrelSceneTestGuardTest.cpp
         Tests/KestrelTestMain.cpp
@@ -165,6 +171,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelProbeScriptTest.cpp
         Tests/KestrelBoundaryTest.cpp
         Tests/KestrelBusinessTest.cpp
+        Tests/KestrelHudLayoutTest.cpp
         Tests/KestrelContentTest.cpp
         Tests/KestrelEconomyTest.cpp
         Tests/KestrelLedgerTestSupport.h

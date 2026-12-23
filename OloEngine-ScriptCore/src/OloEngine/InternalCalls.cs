@@ -867,6 +867,20 @@ namespace OloEngine
 		internal static extern bool TerrainOverlay_IsShown(ulong terrain);
 		#endregion
 
+		#region Ground marks (GroundMark.cs)
+		// Null when queued, the reason otherwise.
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern ulong GroundMark_NewId();
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern string GroundMark_SetBand(ulong id, float[] line, uint first, uint last, ref GroundBandStyle style, float start,
+		                                                 byte blend, byte order, float low, float high);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern string GroundMark_SetDisc(ulong id, ref Vector3 centre, float radius, ref GroundDiscStyle style, bool repaint,
+		                                                 byte blend, byte order);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void GroundMark_Remove(ulong id);
+		#endregion
+
 		#region Native game module (issue #1731)
 		// Null when accepted (id is the receipt), the refusal reason otherwise.
 		[MethodImpl(MethodImplOptions.InternalCall)]
@@ -921,6 +935,12 @@ namespace OloEngine
 		internal static extern string UITextComponent_GetFont(ulong entityID);
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern bool UITextComponent_SetFont(ulong entityID, string fontPath);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UITextComponent_Measure(ulong entityID, float maxWidth, out Vector2 size);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern ulong UIPanelComponent_GetBackgroundTexture(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern bool UIPanelComponent_SetBackgroundTexture(ulong entityID, ulong handle);
 		#endregion
 	}
 }
