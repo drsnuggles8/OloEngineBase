@@ -354,7 +354,7 @@ namespace Kestrel::Tests
                 for (u64 serial = 1; serial <= 24; ++serial)
                 {
                     G::Guest guest = Skier(serial, static_cast<u16>(40 * serial), 7, 2);
-                    guest.Since = 1'020;
+                    guest.Since = 1'019; // known from 1 020
                     guest.WakeAt = guest.Since + static_cast<u64>(world.Runs.at(7).Length / (2.0f + 0.35f * static_cast<f32>(serial))) + 10;
                     for (const u8 injured : { u8{ 0 }, u8{ 1 } })
                     {
@@ -662,8 +662,8 @@ namespace Kestrel::Tests
             }
         }
 
-        // Setting off late in a clock tick leaves it half of that, before its first turn even: it
-        // falls as soon as it has set off, from the pose that ends in.
+        // Setting off when its run becomes known leaves it half of that, before its first turn
+        // even: it falls as soon as it has set off, from the pose that ends in.
         for (const f32 along : { 9.0f, 100.0f })
         {
             GC::ProxyWorld late = OneRun(7, 1, 2, along);
@@ -676,11 +676,12 @@ namespace Kestrel::Tests
                 {
                     SCOPED_TRACE(std::format("{} m, guest {}, skill {}", along, serial, skill));
                     guest = Skier(serial, skill, 7, 2);
+                    guest.Since = 1'018; // known from 1 020
                     guest.WakeAt = guest.Since + 5;
                     guest.Day.Injured = 1;
                     GC::Proxy last;
-                    ASSERT_TRUE(GC::MapGuest(guest, late, 1'000.0, 0.0f, last));
-                    for (f64 now = 1'000.0; now <= static_cast<f64>(guest.WakeAt); now += 1.0 / 240.0)
+                    ASSERT_TRUE(GC::MapGuest(guest, late, 1'018.0, 0.0f, last));
+                    for (f64 now = 1'018.0; now <= static_cast<f64>(guest.WakeAt); now += 1.0 / 240.0)
                     {
                         GC::Proxy proxy;
                         ASSERT_TRUE(GC::MapGuest(guest, late, now, 0.0f, proxy));
