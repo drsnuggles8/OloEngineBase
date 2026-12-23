@@ -1259,7 +1259,13 @@ namespace OloEngine
                     }
                     std::filesystem::path currentDir =
                         m_DirectoryTree.GetAssetRoot() / (m_CurrentDirectory ? m_CurrentDirectory->RelativePath : "");
-                    const std::filesystem::path matPath = currentDir / (std::string(matName) + ".olomaterial");
+                    const std::string baseName = matName;
+                    std::filesystem::path matPath = currentDir / (baseName + ".olomaterial");
+                    int counter = 1;
+                    while (std::filesystem::exists(matPath))
+                    {
+                        matPath = currentDir / (baseName + "_" + std::to_string(counter++) + ".olomaterial");
+                    }
                     // Through the asset manager, so the file has the format the
                     // material serializer reads and is registered at once.
                     auto assetManager = Project::GetAssetManager().As<EditorAssetManager>();
