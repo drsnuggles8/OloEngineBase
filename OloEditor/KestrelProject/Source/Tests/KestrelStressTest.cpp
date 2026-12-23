@@ -39,6 +39,16 @@ namespace Kestrel::Tests
     using namespace OloEngine;
 
 #ifdef _WIN32
+    TEST(KestrelStress, AReportNamesTheComputerItWasMadeOn)
+    {
+        const MachineIdentity machine = ReadMachineIdentity();
+        EXPECT_FALSE(machine.Processor.empty());
+        EXPECT_FALSE(machine.Processor.starts_with(' ') || machine.Processor.ends_with(' ')) << '[' << machine.Processor << ']';
+        EXPECT_GT(machine.LogicalProcessors, 0u);
+        EXPECT_GT(machine.PhysicalRamBytes, 1ull << 30);
+        EXPECT_TRUE(machine.Windows.starts_with("10.0.")) << machine.Windows;
+    }
+
     TEST(KestrelStress, EachViewExcludesItsOwnLoadAndWarmupIntervals)
     {
         BenchmarkPass start;

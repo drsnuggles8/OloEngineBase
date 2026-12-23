@@ -262,6 +262,18 @@ repos:
       pass_filenames: false
       files: '^scripts/film/(test_)?film\.py$'
 
+    - id: kestrel-package-tests
+      name: a KESTREL package with missing content or an unnamed build is refused
+      description: >-
+        Runs the offline unit tests of the KESTREL package scripts: the checks
+        scripts/steam/KestrelPackage.psm1 makes before a playtest ZIP is accepted (a changed
+        checkout, missing cooked content, no symbols, no Vulkan shaders) and, on Windows,
+        RunBenchmark.cmd with a stub game (#2163).
+      entry: python -m unittest discover -s scripts -p test_kestrel_package.py
+      language: system
+      pass_filenames: false
+      files: '^scripts/(test_kestrel_package\.py|steam/(KestrelPackage\.psm1|Build-Kestrel\w+\.ps1|RunBenchmark\.cmd))$'
+
     - id: fleet-tests
       name: worktree gate and fleet decisions stay pinned
       description: >-

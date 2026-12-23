@@ -1,0 +1,23 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#1930, #2147).
+# Size is the bounding box in metres (x, y up, z), skis included. Footprint is the ground rectangle.
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: SkiRack.gltf
+      Kind: Prop
+      Size: [2.6, 2.12, 0.98]
+      Footprint: [-1.3, -0.49, 1.3, 0.55]
+      CloseUps:
+        - [0.75, 1.35, 1.5, 0.25, 1.05, 0.1, 40]
+        - [-0.4, 0.55, 1.35, -0.6, 0.35, 0.4, 44]
+        - [1.15, 1.75, 1.35, 0.75, 1.62, 0.0, 40]
+      Reference: docs/content/reference/skis-at-a-hut-engelberg-1961.jpg
+      Notes:
+        Good: >-
+          Skis with camber, steel edges, worn lacquer and cable bindings with springs; bamboo poles with leather baskets; holds up at arm's length.
+        Not there yet: >-
+          No snow on the rail or half-empty version; leather plates are flat; the game places no props yet.
+        Made in: >-
+          about 6 minutes of agent session with its ski kit.
