@@ -657,7 +657,17 @@ runs:
           # jobs, which already pass it -- a repeated -D with the same value is
           # harmless -- and a real win for vulkan-off and steam-stub, which had no
           # compiler cache at all and paid a cold full build every run.
-          extra="-DCMAKE_PREFIX_PATH=${VULKAN_SDK} -DVulkan_LIBRARY=${OLO_VULKAN_LIBRARY} -DOLO_ENABLE_COMPILER_CACHE=ON"
+          #
+          # NO PRECOMPILED HEADER HERE, OR THE CACHE HITS ON NOTHING (#2213). Clang records
+          # each header's timestamp in the PCH, so ccache reuses one only while every
+          # header in it keeps its timestamp. A CI run unpacks its dependencies fresh, so
+          # each run builds a new PCH, and every file that uses it hashes differently.
+          # cmake/CompilerCache.cmake turned the PCH on for this box in #1314 because
+          # setup sets the sloppiness ccache asks for, and noted that it was a prediction.
+          # The same build went from 4-7 minutes to 45-47 on the branch that first had it,
+          # and no build on the box ran warm again until this line. A cold build takes the
+          # same time either way. docs/agent-rules/compiler-cache-uncacheable-compiles.md
+          extra="-DCMAKE_PREFIX_PATH=${VULKAN_SDK} -DVulkan_LIBRARY=${OLO_VULKAN_LIBRARY} -DOLO_ENABLE_COMPILER_CACHE=ON -DOLO_ENABLE_PCH=OFF"
         fi
         # THE SYMBOLIZER, BESIDE WHICHEVER COMPILER THE LADDER ABOVE CHOSE.
         #
