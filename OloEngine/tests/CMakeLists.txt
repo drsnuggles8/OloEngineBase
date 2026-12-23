@@ -1246,6 +1246,7 @@ add_executable(OloEngine-Tests
 		Serialization/StreamHelpersTest.cpp
 		Serialization/MeshBinarySerializerTest.cpp
 		Serialization/SceneBinarySidecarTest.cpp
+		Serialization/AtmosphereComponentsPersistenceTest.cpp
 		Serialization/MeshAssetSerializerTest.cpp
 		Serialization/SoundGraphSerializerTest.cpp
 		Serialization/VisualScriptSerializerTest.cpp
