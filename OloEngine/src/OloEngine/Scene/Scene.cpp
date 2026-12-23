@@ -14522,16 +14522,23 @@ namespace OloEngine
             // not — EnTT yields the newest entity first — and then nothing cast
             // at all: a sun created before its rim light threw no shadow. With
             // no casting light the order is the view's, as it always was.
-            entt::entity cascadeOwner = entt::null;
-            f32 cascadeOwnerIntensity = 0.0f;
-            for (auto entity : dirLightView)
+            //
+            // Under a clock it is the light the clock drives: the fog, the clouds
+            // and the sky have one sun, and that light's brightness, which changes
+            // with the hour, must not decide.
+            entt::entity cascadeOwner = TimeOfDaySystem::FindClockLight(*this);
+            if (cascadeOwner == entt::null)
             {
-                const auto& dirLight = dirLightView.get<DirectionalLightComponent>(entity);
-                if (dirLight.m_CastShadows &&
-                    (cascadeOwner == entt::null || dirLight.m_Intensity > cascadeOwnerIntensity))
+                f32 cascadeOwnerIntensity = 0.0f;
+                for (auto entity : dirLightView)
                 {
-                    cascadeOwner = entity;
-                    cascadeOwnerIntensity = dirLight.m_Intensity;
+                    const auto& dirLight = dirLightView.get<DirectionalLightComponent>(entity);
+                    if (dirLight.m_CastShadows &&
+                        (cascadeOwner == entt::null || dirLight.m_Intensity > cascadeOwnerIntensity))
+                    {
+                        cascadeOwner = entity;
+                        cascadeOwnerIntensity = dirLight.m_Intensity;
+                    }
                 }
             }
             TArray<entt::entity> directionalOrder;

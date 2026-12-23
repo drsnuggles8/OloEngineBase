@@ -77,6 +77,33 @@ namespace OloEngine
         }
     }
 
+    entt::entity TimeOfDaySystem::FindClockLight(Scene& scene)
+    {
+        bool hasClock = false;
+        auto clocks = scene.GetAllEntitiesWith<TimeOfDayComponent>();
+        for (auto entity : clocks)
+            hasClock = hasClock || clocks.get<TimeOfDayComponent>(entity).m_Enabled;
+        if (!hasClock)
+            return entt::null;
+
+        entt::entity best = entt::null;
+        bool bestCasts = false;
+        u64 bestId = 0;
+        auto lights = scene.GetAllEntitiesWith<IDComponent, TransformComponent, DirectionalLightComponent>();
+        for (auto entity : lights)
+        {
+            const bool casts = lights.get<DirectionalLightComponent>(entity).m_CastShadows;
+            const u64 id = static_cast<u64>(lights.get<IDComponent>(entity).ID);
+            if (best == entt::null || (casts && !bestCasts) || (casts == bestCasts && id < bestId))
+            {
+                best = entity;
+                bestCasts = casts;
+                bestId = id;
+            }
+        }
+        return best;
+    }
+
     ClearAir::Air TimeOfDaySystem::GatherAir(Scene& scene, f32 viewerHeightMetres)
     {
         f32 turbidity = 2.5f;
@@ -159,10 +186,9 @@ namespace OloEngine
                 Ephemeris::MoonIntensityFactor(state.MoonElevationRadians, state.MoonIlluminatedFraction) *
                 std::max(tod.m_MoonIntensityMax, 0.0f) * dimFactor;
 
-            auto lightView = scene.GetAllEntitiesWith<DirectionalLightComponent>();
-            if (auto it = lightView.begin(); it != lightView.end())
+            if (const entt::entity driven = FindClockLight(scene); driven != entt::null)
             {
-                auto& light = lightView.get<DirectionalLightComponent>(*it);
+                auto& light = scene.GetAllEntitiesWith<DirectionalLightComponent>().get<DirectionalLightComponent>(driven);
                 if (sunIntensity >= moonIntensity)
                 {
                     light.m_Direction = -state.SunDirection;

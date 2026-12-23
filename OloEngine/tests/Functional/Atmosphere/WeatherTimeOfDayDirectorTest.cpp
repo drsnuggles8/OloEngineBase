@@ -236,6 +236,43 @@ namespace OloEngine::Functional
         EXPECT_NEAR(TimeOfDaySystem::GatherAir(GetScene(), 0.0f).Haze, ClearAir::HazeFromTurbidity(2.2f) * weather.m_Blended.Haze, 1.0e-3f);
     }
 
+    TEST_F(WeatherTimeOfDayDirectorTest, TheClockDrivesTheLightThatOwnsTheShadows)
+    {
+        // A fill light made after the sun. A view yields the newest entity first, so
+        // the clock used to drive the fill light, while the shadows, the clouds and
+        // the fog followed the sun.
+        m_Sun.GetComponent<DirectionalLightComponent>().m_CastShadows = true;
+        Entity fill = GetScene().CreateEntity("Fill");
+        auto& fillLight = fill.AddComponent<DirectionalLightComponent>();
+        fillLight.m_CastShadows = false;
+        fillLight.m_Intensity = 0.25f;
+
+        auto& tod = m_Director.GetComponent<TimeOfDayComponent>();
+        for (const f32 hour : { 12.0f, 19.5f, 0.0f })
+        {
+            tod.m_TimeOfDayHours = hour;
+            TimeOfDaySystem::Apply(GetScene());
+            EXPECT_TRUE(TimeOfDaySystem::FindClockLight(GetScene()) == static_cast<entt::entity>(m_Sun)) << hour << " h, whatever the sun's brightness is";
+            EXPECT_FLOAT_EQ(fillLight.m_Intensity, 0.25f) << hour;
+        }
+
+        // Two that cast: the choice is the same in a copy, which is what Play mode runs.
+        fillLight.m_CastShadows = true;
+        const auto idOf = [](Scene& scene)
+        {
+            const entt::entity found = TimeOfDaySystem::FindClockLight(scene);
+            return found == entt::null ? UUID(0) : scene.GetAllEntitiesWith<IDComponent>().get<IDComponent>(found).ID;
+        };
+        Ref<Scene> copy = Scene::Copy(GetSceneRef());
+        ASSERT_TRUE(copy);
+        EXPECT_NE(static_cast<u64>(idOf(GetScene())), 0u);
+        EXPECT_EQ(static_cast<u64>(idOf(*copy)), static_cast<u64>(idOf(GetScene())));
+
+        // Without a clock there is none, and the renderer picks by itself.
+        tod.m_Enabled = false;
+        EXPECT_TRUE(TimeOfDaySystem::FindClockLight(GetScene()) == entt::null);
+    }
+
     TEST_F(WeatherTimeOfDayDirectorTest, AtmosphereComponentsSurviveSaveGameRoundTrip)
     {
         // Author distinctly non-default values on all three components (a

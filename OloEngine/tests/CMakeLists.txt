@@ -457,6 +457,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/CloudGroundFadeEvidenceTest.cpp
 		Rendering/PropertyTests/TimeOfDaySkyEvidenceTest.cpp
 		Rendering/PropertyTests/ClearAirSkyEvidenceTest.cpp
+		Rendering/PropertyTests/ComputedSkySceneTest.cpp
 		Rendering/PropertyTests/ComputedSkyPerfProbe.cpp
 		Rendering/PropertyTests/DriftWeatherVisualEvidenceTest.cpp
 		Rendering/PropertyTests/VolumetricShadowVisualEvidenceTest.cpp
