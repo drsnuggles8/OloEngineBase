@@ -522,6 +522,23 @@ namespace Kestrel::GuestCrowd
                 case LiftBoarding::Pose::WaitTalk:
                     out.Pose = Clip::WaitTalk;
                     break;
+                // The boarding clips backwards, as far as the bent knees a skier slides with.
+                case LiftBoarding::Pose::GetOffBar:
+                    out.Pose = Clip::BoardBar;
+                    out.Hold = std::min(1.0f - 0.5f * moment.Share, kLastPhase);
+                    break;
+                case LiftBoarding::Pose::GetOffChair:
+                    out.Pose = Clip::BoardChair;
+                    out.Hold = std::min(1.0f - 0.5f * moment.Share, kLastPhase);
+                    break;
+                case LiftBoarding::Pose::Slide:
+                    out.Pose = Clip::Straight;
+                    out.Hold = -1.0f;
+                    break;
+                case LiftBoarding::Pose::Settle:
+                    out.Pose = Clip::BoardBar;
+                    out.Hold = 0.5f * (1.0f - moment.Share);
+                    break;
             }
         }
 
@@ -1422,8 +1439,8 @@ namespace Kestrel::GuestCrowd
                     const Proxy before = out;
                     Glide(SnowBy(world, top), { out.Position, out.Yaw }, *stand, static_cast<f32>(settled / LiftBoarding::kSettleSeconds), animation, guest.Id, out);
                     out.Roll = before.Roll * (1.0f - Ease(static_cast<f32>(settled / LiftBoarding::kSettleSeconds)));
-                    // Handed back moments after its chair came in: it is still getting up.
-                    if (before.Pose == Clip::BoardChair || before.Pose == Clip::BoardBar || before.Pose == Clip::BoardBarRight || before.Pose == Clip::BoardRope)
+                    // Handed back while it still gets up or slides: it goes on with that.
+                    if (before.Pose == Clip::BoardChair || before.Pose == Clip::BoardBar || before.Pose == Clip::BoardBarRight || before.Pose == Clip::BoardRope || before.Pose == Clip::Straight)
                     {
                         out.Pose = before.Pose;
                         out.Hold = before.Hold;

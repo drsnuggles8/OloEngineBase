@@ -247,7 +247,7 @@ has now, a few seconds ahead, and everything below is timed backwards from the c
 | going to the carrier | 8 to 13 s before it: past the wheel (up a ramp or steps to a chair's deck) to a place beside the boarding mark, and onto the mark once the riders before have gone |
 | a missed seat (G-07) | the guest is beside the mark, its carrier goes by without it, and it waits there for the next one. An empty T-bar stays wound in, so it shows on the line too |
 | getting on | knees bent, looking back; the carrier comes up from behind and they meet at the rope's speed |
-| getting off | under the notice of the station (T-bar, rope tow) or on the deck (chairs), then out to one side, slower and upright, and over to its own place once the lift has handed it back |
+| getting off | under the notice of the station (T-bar, rope tow) or on the deck (chairs): up while they go straight on for a metre, then out to one side on bent knees, slower, upright at the end, and over to its own place once the lift has handed it back |
 | the attendant | beside the mark; reaches for each carrier somebody boards, looks round otherwise |
 
 ### At the watch speed
@@ -275,7 +275,7 @@ queue a scene lasts 3 s: the forecast of the row knows 5 s ahead, and it forgets
 Between two scenes everybody stands in a way of their own: `Moment::Way` is a phase of the clip `AtEase`, another one after each scene, and 0 (as `Queue`) whenever anything else begins or ends. Whoever walks takes long sliding steps of 0.9 m, two or three a second at most (`kStride`, `Steadily`).
 
 The poses are the clips `Shuffle`, `AtEase`, `Wait`, `WaitCold`, `WaitTalk`, `BoardBar`, `BoardChair` and `Attendant` of the skier, held at a phase. The second rider of a T-bar has its stem on the right and plays `BoardBarRight` and `TBarRight`; the rope tow has `BoardRope` and `RopeTow`, a hand on its handle.
-Getting off plays the boarding clip backwards. Each begins and ends in a pose of the clip next to it, because the crowd
+Getting off plays the first half of the boarding clip backwards, then `Straight` while the guest slides. Each begins and ends in a pose of the clip next to it, because the crowd
 renderer does not blend two clips of a member. The crowd bakes a clip for a body only when somebody first plays it.
 
 Beyond 400 m from the camera a guest stands in its place in the queue until its carrier has it; nothing else changes.
