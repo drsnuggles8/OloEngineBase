@@ -654,11 +654,11 @@ TEST(McpRenderedView, ShowsOnlyTheSameLiveSceneThroughTheSameCamera)
     McpRenderedView rendered = requested;
     rendered.Pose.Position.x += 0.5f;
     EXPECT_FALSE(Shows(rendered, requested));
-    McpRenderedView far = requested;
-    far.Pose.Position.x = 10000.0f;
-    rendered = far;
+    McpRenderedView distant = requested;
+    distant.Pose.Position.x = 10000.0f;
+    rendered = distant;
     rendered.Pose.Position.x += 0.5f;
-    EXPECT_FALSE(Shows(rendered, far)) << "half a unit off is another picture, however far out the scene is";
+    EXPECT_FALSE(Shows(rendered, distant)) << "half a unit off is another picture, however far out the scene is";
     McpRenderedView turned = requested;
     turned.Pose.YawRadians = glm::radians(10'000'000.0f);
     rendered = turned;
