@@ -383,12 +383,12 @@ class FirstConfigure(unittest.TestCase):
         self.assertEqual(retried.returncode, 0, output)
         self.assertIn(f'declared={custom.as_posix()}', output)
 
-    def test_seed_opt_out_and_added_patch_skip_marker_reuse(self):
+    def test_seed_opt_out_disables_marker_reuse(self):
         commit = self.upstream_commit('first')
         for name in ('declared', 'downloaded'):
             self.seeded_source(name, commit)
         self.install(self.donor)
-        tree = self.worktree('opt-out-and-patch')
+        tree = self.worktree('opt-out')
         self.cmake_tree(tree, commit)
         vendor = tree / 'OloEngine/vendor/clang'
         first_run = self.configure(tree)
@@ -401,24 +401,42 @@ class FirstConfigure(unittest.TestCase):
         self.assertEqual(opt_out.returncode, 0, opt_out.stdout + opt_out.stderr)
         self.assertTrue((vendor / 'declared-subbuild').is_dir())
 
-        # Adding PATCH_COMMAND while keeping the same GIT_TAG skips marker reuse and runs the patch.
-        shutil.rmtree(vendor / 'declared-subbuild')
-        patched_marker = (vendor / 'declared-src/patched.txt').as_posix()
+    def test_added_patch_skips_marker_reuse(self):
+        commit = self.upstream_commit('first')
+        for name in ('declared', 'downloaded'):
+            self.seeded_source(name, commit)
+        self.install(self.donor)
+        tree = self.worktree('added-patch')
+        self.cmake_tree(tree, commit)
+        vendor = tree / 'OloEngine/vendor/clang'
+        first_run = self.configure(tree)
+        self.assertEqual(first_run.returncode, 0, first_run.stdout + first_run.stderr)
+        self.assertTrue((vendor / 'declared-src/.git/olo-pin').is_file())
+        self.assertTrue((vendor / 'downloaded-src/.git/olo-pin').is_file())
+        self.assertFalse((vendor / 'declared-subbuild').exists())
+        self.assertFalse((vendor / 'downloaded-subbuild').exists())
+
+        # Adding PATCH_COMMAND while keeping the same GIT_TAG and existing olo-pin markers skips
+        # marker reuse for both FetchContent_Declare and CPMAddPackage, so the patches run.
+        declared_patch = (vendor / 'declared-src/patched.txt').as_posix()
+        downloaded_patch = (vendor / 'downloaded-src/patched.txt').as_posix()
         write(tree / 'pins.cmake', f'''FetchContent_Declare(
     declared
     GIT_REPOSITORY {(self.root / 'upstream').as_posix()}
     GIT_TAG {commit}
-    PATCH_COMMAND ${{CMAKE_COMMAND}} -E touch "{patched_marker}"
+    PATCH_COMMAND ${{CMAKE_COMMAND}} -E touch "{declared_patch}"
 )
 FetchContent_MakeAvailable(declared)
 CPMAddPackage(NAME downloaded
     GIT_REPOSITORY {(self.root / 'upstream').as_posix()}
     GIT_TAG {commit}
-    DOWNLOAD_ONLY YES)
+    DOWNLOAD_ONLY YES
+    PATCH_COMMAND ${{CMAKE_COMMAND}} -E touch "{downloaded_patch}")
 ''')
-        patched = self.configure(tree, extra_args=('-DVCPKG_MANIFEST_INSTALL=OFF', '-DOLO_SEED_FROM_WORKTREES=ON'))
+        patched = self.configure(tree, extra_args=('-DVCPKG_MANIFEST_INSTALL=OFF',))
         self.assertEqual(patched.returncode, 0, patched.stdout + patched.stderr)
         self.assertTrue((vendor / 'declared-src/patched.txt').is_file())
+        self.assertTrue((vendor / 'downloaded-src/patched.txt').is_file())
 
     def test_two_vendored_source_seeders_at_once(self):
         commit = self.upstream_commit('concurrent')
