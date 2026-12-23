@@ -36,6 +36,9 @@ They use the same building system ([#2185](https://github.com/drsnuggles8/OloEng
 the door** (owner, 2026-12-23): once a resort can groom, it can also shape snow, so the player can build small jumps.
 Bigger jumps, rails and half-pipes follow with later machines and decades.
 
+The design page is a proposal and not approved: [snow parks](snow-parks.md)
+([#2203](https://github.com/drsnuggles8/OloEngineBase/issues/2203)). It suggests research packages instead of decades.
+
 ## Limits from earlier decisions
 
 - No resort levels ([P-02](progression-and-research.md#p-02)), no difficulty that punishes success
