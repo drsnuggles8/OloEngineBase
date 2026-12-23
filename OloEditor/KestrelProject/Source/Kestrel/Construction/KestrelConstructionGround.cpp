@@ -3,6 +3,7 @@
 #include "Kestrel/Construction/KestrelConstructionGround.h"
 
 #include "Kestrel/Arrival/KestrelArrival.h"
+#include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
 #include "Kestrel/Construction/KestrelConstructionShape.h"
 #include "Kestrel/Construction/KestrelTrailLine.h"
