@@ -154,27 +154,29 @@ namespace Kestrel::LiftVisuals
             // middle of the line; across a slope one rope runs lower than that.
             TArray<Reading> readings;
             (void)Construction::WithGroundHeights(scene, *site, Construction::TerrainRead::Preview,
-                                                  [&](const auto& ground, const auto&, const auto&)
+                                                  [&](const auto& ground, const auto& cells, const auto&)
                                                   {
                 const auto direction = layout.Direction();
                 const auto across = glm::dvec2(direction.y, -direction.x) * (0.5 * line.Gauge);
-                const auto read = [&](f64 at)
+                const f64 first = layout.Supports[1].Distance;
+                const f64 last = layout.Supports[layout.Supports.Num() - 2].Distance;
+                for (const f64 side : { 1.0, -1.0 })
                 {
-                    for (const f64 side : { 1.0, -1.0 })
+                    // Where the ground bends, too: a crest lies on a cell line of the height field.
+                    TArray<f64> places;
+                    cells(layout.Bottom + side * across, layout.Top + side * across, places);
+                    places.Add(level[0]);
+                    places.Add(layout.Horizontal - level[1]);
+                    constexpr f64 step = 0.25;
+                    for (i32 i = 1; i * step < layout.Horizontal; ++i)
+                        places.Add(i * step);
+                    for (const f64 at : places)
                     {
+                        if (at <= 0.0 || at >= layout.Horizontal || (at > first && at < last))
+                            continue;
                         if (const auto height = ground(glm::vec2(layout.PointAt(at) + side * across)))
                             readings.Add({ at, *height });
                     }
-                };
-                constexpr f64 step = 0.25;
-                const f64 first = layout.Supports[1].Distance;
-                const f64 last = layout.Supports[layout.Supports.Num() - 2].Distance;
-                read(level[0]);
-                read(layout.Horizontal - level[1]);
-                for (i32 i = 1; i * step < layout.Horizontal; ++i)
-                {
-                    if (i * step < first || i * step > last)
-                        read(i * step);
                 } });
             const auto clearance = [&](const Reading& reading)
             { return LiftLine::RopeHeightAt(hung, geometry, reading.At, true) - reading.Ground; };
@@ -1346,16 +1348,43 @@ namespace Kestrel::LiftVisuals
                     grid.Down = static_cast<i32>((reach - grid.First.y) / grid.Step) + 1;
                     grid.Heights.SetNum(grid.Across * grid.Down);
                     const f32 c = std::cos(line.Yaw), s = std::sin(line.Yaw);
-                    // From the station outwards: past the edge of the land it goes on level.
-                    for (i32 row = grid.Down; row-- > 0;)
+                    const auto heightAt = [&](f32 x, f32 z) -> std::optional<f32>
                     {
-                        for (i32 column = 0; column < grid.Across; ++column)
+                        return ground ? ground(glm::vec2(station.Origin.x + x * c + z * s, station.Origin.z - x * s + z * c)) : std::nullopt;
+                    };
+                    for (i32 column = 0; column < grid.Across; ++column)
+                    {
+                        const f32 x = grid.First.x + grid.Step * static_cast<f32>(column);
+                        // From the station outwards. Past the edge of the land it goes on level,
+                        // at the height the edge itself has.
+                        f32 shown = station.Origin.y;
+                        f32 land = 0.0f;
+                        bool onLand = false;
+                        for (i32 row = grid.Down; row-- > 0;)
                         {
-                            const f32 x = grid.First.x + grid.Step * static_cast<f32>(column);
                             const f32 z = grid.First.y + grid.Step * static_cast<f32>(row);
-                            const glm::vec2 at(station.Origin.x + x * c + z * s, station.Origin.z - x * s + z * c);
-                            const auto height = ground ? ground(at) : std::nullopt;
-                            grid.Heights[row * grid.Across + column] = height.value_or(row + 1 < grid.Down ? grid.Heights[(row + 1) * grid.Across + column] : station.Origin.y);
+                            if (const auto height = heightAt(x, z))
+                            {
+                                shown = *height;
+                                land = z;
+                                onLand = true;
+                            }
+                            else if (std::exchange(onLand, false))
+                            {
+                                f32 beyond = z;
+                                for (i32 halving = 0; halving < 10; ++halving)
+                                {
+                                    const f32 middle = 0.5f * (land + beyond);
+                                    if (const auto edge = heightAt(x, middle))
+                                    {
+                                        shown = *edge;
+                                        land = middle;
+                                    }
+                                    else
+                                        beyond = middle;
+                                }
+                            }
+                            grid.Heights[row * grid.Across + column] = shown;
                         }
                     }
                 }

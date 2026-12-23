@@ -29,6 +29,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -954,22 +955,50 @@ namespace Kestrel::GuestCrowd
 
     void RecallSeats(const KestrelGuestsComponent& guests, u64 now, ProxyWorld& world)
     {
-        std::map<std::pair<u64, u64>, u32> taken; // by lift and by the second it handed them back
         auto& cableways = world.Cableways;
+        // Who shared a carrier: the lift, and the second it handed them back. Bits are seats.
+        using Carrier = std::pair<u64, u64>;
+        std::map<Carrier, u32> taken;
+        struct Unseated
+        {
+            u64 Guest;
+            u64 Lift;
+            u64 Since;
+        };
+        TArray<Unseated> without;
         for (const auto& guest : guests.Present)
         {
             const u64 lift = guest.Recent[0];
-            if (lift == 0 || guest.Since + LiftVisuals::kSeatKnownSeconds < now || guest.Act == Guests::Activity::Resting || guest.Act == Guests::Activity::Departed)
+            if (lift == 0 || guest.Since + LiftVisuals::kSeatKnownSeconds < now)
                 continue;
-            const auto record = cableways.Records.find(lift);
-            const auto line = record == cableways.Records.end() ? cableways.Lines.end() : cableways.Lines.find(record->second);
-            if (line == cableways.Lines.end() || line->second.Machine.CarrierCapacity < 2)
+            const auto ridden = world.Lifts.find(lift);
+            const LiftVisuals::Line* built = BuiltLine(world, lift);
+            if (ridden == world.Lifts.end() || !built || built->Machine.CarrierCapacity < 2)
                 continue;
+            // Its record begins with the end of that ride only if it is, or sets off from,
+            // where the lift let it off. Later it began with something else.
+            u64 from = 0;
+            if (guest.Act == Guests::Activity::Deciding)
+                from = guest.Where;
+            else if (const auto run = guest.Act == Guests::Activity::Skiing ? world.Runs.find(guest.Where) : world.Runs.end(); run != world.Runs.end())
+                from = run->second.From;
+            else if (const auto next = guest.Act == Guests::Activity::WithLift ? world.Lifts.find(guest.Where) : world.Lifts.end(); next != world.Lifts.end())
+                from = next->second.From;
+            if (from == 0 || from != ridden->second.To)
+                continue;
+            const Carrier carrier{ lift, guest.Since };
             const auto seat = cableways.Seats.find(guest.Id);
-            if (seat != cableways.Seats.end() && seat->second.Lift == lift)
-                continue;
-            const u32 index = taken[{ lift, guest.Since }]++ % line->second.Machine.CarrierCapacity;
-            cableways.Seats.insert_or_assign(guest.Id, LiftVisuals::World::Seat{ lift, index, static_cast<f64>(guest.Since) });
+            if (seat != cableways.Seats.end() && seat->second.Lift == lift && std::abs(seat->second.Delivery - static_cast<f64>(guest.Since)) < 0.5)
+                taken[carrier] |= 1u << seat->second.Index;
+            else
+                without.Add({ guest.Id, lift, guest.Since });
+        }
+        for (const auto& [guest, lift, since] : without)
+        {
+            u32& seats = taken[{ lift, since }];
+            const u32 index = std::min(static_cast<u32>(std::countr_one(seats)), BuiltLine(world, lift)->Machine.CarrierCapacity - 1);
+            seats |= 1u << index;
+            cableways.Seats.insert_or_assign(guest, LiftVisuals::World::Seat{ lift, index, static_cast<f64>(since) });
         }
     }
 

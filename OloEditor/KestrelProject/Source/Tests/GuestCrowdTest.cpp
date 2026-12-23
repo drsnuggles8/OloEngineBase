@@ -297,6 +297,8 @@ namespace Kestrel::Tests
                 line.Top = LiftBoarding::PlanSummit(machine, 1.5f);
                 line.Stations[1].Origin = world.Nodes.at(1);
                 world.Cableways.Records.emplace(9, 50);
+                world.Lifts[9].From = 2;
+                world.Lifts[9].To = 1;
                 auto& place = world.Places[1];
                 place.Record = 50;
                 place.End = 1;
@@ -327,9 +329,24 @@ namespace Kestrel::Tests
                     guests.Present.Add(Skier(serial, 500, 7, 2));
                     guests.Present.Last().Recent = { 9, 0 };
                 }
+                // With them somebody who joins that lift's queue again in the same second.
+                guests.Present.EmplaceAt(1, Skier(5, 500, 9, 0));
+                guests.Present[1].Act = G::Activity::WithLift;
+                guests.Present[1].Recent = { 9, 0 };
                 world.Cableways.Seats.clear();
                 GC::RecallSeats(guests, 1'000, world);
                 EXPECT_NEAR(glm::distance(start(4), start(6)), 0.56f, 0.03f);
+                EXPECT_FALSE(world.Cableways.Seats.contains(Lifts::kGuestRiderBit | 5)) << "it came off no lift just now";
+                // A seat from an earlier ride on the same lift says nothing about this one.
+                world.Cableways.Seats.clear();
+                world.Cableways.Seats[Lifts::kGuestRiderBit | 6] = { 9, 0, 800.0 };
+                GC::RecallSeats(guests, 1'000, world);
+                EXPECT_NEAR(glm::distance(start(4), start(6)), 0.56f, 0.03f);
+                // One seat is known: the other gets the one that is left.
+                world.Cableways.Seats.clear();
+                world.Cableways.Seats[Lifts::kGuestRiderBit | 6] = { 9, 0, 1'000.0 };
+                GC::RecallSeats(guests, 1'000, world);
+                EXPECT_LT(glm::distance(start(4), right), 1e-3f);
                 // Seats somebody did see stay.
                 world.Cableways.Seats[Lifts::kGuestRiderBit | 4] = { 9, 1, 1'000.0 };
                 world.Cableways.Seats[Lifts::kGuestRiderBit | 6] = { 9, 0, 1'000.0 };

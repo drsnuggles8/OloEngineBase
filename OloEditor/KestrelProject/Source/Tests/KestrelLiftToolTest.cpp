@@ -2928,25 +2928,32 @@ namespace Kestrel::Tests
             f32 (*Ground)(f32, f32);
             f64 Grade;
             std::array<bool, 2> Level; // whether a single and a double chair have room for the level piece in the valley
+            f32 Start = 40.0f;
         };
-        for (const auto& [name, ground, grade, level] : { Case{ "10 %", [](f32, f32 z)
-                                                                { return 5.0f + 0.10f * z; },
-                                                                0.10,
-                                                                { true, true } },
-                                                          Case{ "60 %", [](f32, f32 z)
-                                                                { return 5.0f + 0.60f * std::min(z, 180.0f); },
-                                                                0.60,
-                                                                { false, false } },
-                                                          // Too low by a centimetre, at the guide wheels alone.
-                                                          Case{ "26.3 %", [](f32, f32 z)
-                                                                { return 5.0f + 0.263f * z; },
-                                                                0.263,
-                                                                { true, false } },
-                                                          // The uphill rope runs over higher ground than the middle of the line.
-                                                          Case{ "25 % and 26 % across", [](f32 x, f32 z)
-                                                                { return 5.0f + 0.25f * std::min(z, 120.0f) + 0.26f * x; },
-                                                                0.25,
-                                                                { false, false } } })
+        for (const auto& [name, ground, grade, level, start] : { Case{ "10 %", [](f32, f32 z)
+                                                                       { return 5.0f + 0.10f * z; },
+                                                                       0.10,
+                                                                       { true, true } },
+                                                                 Case{ "60 %", [](f32, f32 z)
+                                                                       { return 5.0f + 0.60f * std::min(z, 180.0f); },
+                                                                       0.60,
+                                                                       { false, false } },
+                                                                 // Too low by a centimetre, at the guide wheels alone.
+                                                                 Case{ "26.3 %", [](f32, f32 z)
+                                                                       { return 5.0f + 0.263f * z; },
+                                                                       0.263,
+                                                                       { true, false } },
+                                                                 // The uphill rope runs over higher ground than the middle of the line.
+                                                                 Case{ "25 % and 26 % across", [](f32 x, f32 z)
+                                                                       { return 5.0f + 0.25f * std::min(z, 120.0f) + 0.26f * x; },
+                                                                       0.25,
+                                                                       { false, false } },
+                                                                 // A crest a metre in front of the wheel, between two readings a quarter apart.
+                                                                 Case{ "a crest", [](f32, f32 z)
+                                                                       { return 20.0f + (z < 43.0f ? 0.44f * std::max(0.0f, 1.0f - std::abs(z - 42.0f)) : 0.10f * (z - 43.0f)); },
+                                                                       0.10,
+                                                                       { false, true },
+                                                                       40.88f } })
         {
             for (const sizet chair : { sizet{ 0 }, sizet{ 1 } })
             {
@@ -2958,7 +2965,7 @@ namespace Kestrel::Tests
                 auto& scene = *m_Scene;
                 StartSite(scene, true, 5'000'000, 256.0f, ground);
                 // 30 m: one span from station to station.
-                const auto built = Build(scene, Line(scene, type, { { 128, 40 }, { 128, 70 } }));
+                const auto built = Build(scene, Line(scene, type, { { 128.0f, start }, { 128.0f, start + 30.0f } }));
                 ASSERT_NE(built.Record, 0u);
                 LiftVisuals::World world;
                 LiftVisuals::Present(scene, world, 0.0, false);
@@ -2972,12 +2979,12 @@ namespace Kestrel::Tests
                         // Under this rope, not under the middle of the line.
                         const auto snow = C::GroundHeight(scene, glm::vec2(line.Layout.PointAt(along)) + glm::vec2((outgoing ? 0.5f : -0.5f) * line.Gauge, 0.0f));
                         ASSERT_TRUE(snow);
-                        const f64 drawn = DrawnRopeHeight(line, 40.0, along, outgoing) - *snow;
+                        const f64 drawn = DrawnRopeHeight(line, start, along, outgoing) - *snow;
                         const f64 checked = LL::RopeHeightAt(line.Layout, geometry, along, true) - *snow;
                         EXPECT_GT(drawn, geometry.CarrierDrop) << along << (outgoing ? " going up" : " coming back");
                         EXPECT_GE(drawn, std::min(geometry.CarrierDrop + LL::kCarrierGap, checked) - 0.01) << along << (outgoing ? " going up" : " coming back");
                     }
-                    const f64 guide = DrawnRopeHeight(line, 40.0, 1.4, outgoing);
+                    const f64 guide = DrawnRopeHeight(line, start, 1.4, outgoing);
                     if (level[chair])
                         EXPECT_NEAR(guide, wheel, 1e-4) << "control: where there is room it runs level";
                     else
@@ -2991,17 +2998,18 @@ namespace Kestrel::Tests
     TEST_F(KestrelLiftTool, ALongQueueStandsOnTheSnowToItsEnd)
     {
         auto& scene = *m_Scene;
-        // The ground falls towards 128 m behind the station, and is level beyond.
+        // It falls all the way to the edge of the land, 201 m behind the station: past the
+        // 128 m that are read at first, and not on the two-metre grid.
         auto& site = StartSite(scene, true, 5'000'000, 256.0f, [](f32, f32 z)
-                               { return 20.0f + 0.15f * std::max(z - 72.0f, 0.0f); });
-        const auto built = Build(scene, Line(scene, "kestrel.lift.t_bar", { { 128, 200 }, { 128, 240 } }));
+                               { return 20.0f + 0.10f * z; });
+        const auto built = Build(scene, Line(scene, "kestrel.lift.t_bar", { { 128, 201 }, { 128, 241 } }));
         ASSERT_NE(built.Record, 0u);
         Apply(scene, C::kTest, C::ObjectCommand{ built.Record });
         AdvanceTo(scene, site.TestDurationSeconds);
         Apply(scene, C::kOpen, C::ObjectCommand{ built.Record });
         AdvanceUnstaffedTo(scene, kNineOClock);
         Apply(scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
-        constexpr u32 count = 700; // the last of them off the land, whose edge is 200 m back
+        constexpr u32 count = 700; // the last of them off the land
         for (u32 i = 0; i < count; ++i)
             ASSERT_TRUE(Lifts::Join(scene, built.Segment, Lifts::kGuestRiderBit | (i + 1), Lifts::Skill::Expert));
         Watched watch{ scene, built.Segment, count };
@@ -3014,11 +3022,11 @@ namespace Kestrel::Tests
             if (!snow)
             {
                 ++off;
-                EXPECT_NEAR(proxy.Position.y, 20.0f, 0.1f) << "guest " << id << ": past the edge of the land it goes on level";
+                EXPECT_NEAR(proxy.Position.y, 20.0f, 0.06f) << "guest " << id << ": past the edge of the land it goes on level";
                 continue;
             }
-            beyond += proxy.Position.z < 72.0f;
-            EXPECT_NEAR(proxy.Position.y, *snow, 0.05f) << "guest " << id << " at " << proxy.Position.z;
+            beyond += proxy.Position.z < 70.0f;
+            EXPECT_NEAR(proxy.Position.y, *snow, 0.06f) << "guest " << id << " at " << proxy.Position.z;
         }
         EXPECT_GT(beyond, 50u) << "control: the queue is longer than 128 m";
         EXPECT_GT(off, 10u);

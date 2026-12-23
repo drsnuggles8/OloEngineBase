@@ -169,7 +169,8 @@ namespace Kestrel::GuestCrowd
 
     // Gives everybody who came off a lift a moment ago a seat it had there, if nobody saw
     // it ride: a loaded save, or a speed that skipped it. Who was handed back in one second
-    // shared a carrier, so they get one each; which side was whose is not recorded.
+    // shared a carrier, so they get one each; which side was whose is not recorded. Reads
+    // the world's lifts, runs and drawn lines.
     void RecallSeats(const KestrelGuestsComponent& guests, u64 now, ProxyWorld& world);
 
     // Rebuilds what changed. Reads only.
