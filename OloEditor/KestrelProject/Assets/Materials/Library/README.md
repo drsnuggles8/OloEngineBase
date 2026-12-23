@@ -16,9 +16,26 @@ python OloEditor/KestrelProject/Tools/ArtPipeline/build_materials.py
 python OloEditor/KestrelProject/Tools/ArtPipeline/build_materials.py --check
 ```
 
+## Scan-based sets (#2147)
+
+`RubbleStone`, `LimeRender`, `ShingleRoof` and `SnowSettled` tile; `TrimTimber`, `TrimJoinery`,
+`TrimLift` and `TrimSki` are trim sheets: stacks of strips that repeat along U, plus cells used once
+(panes, signs, plates). The layout is `TRIMS` in `Tools/ArtPipeline/kestrel_scans.py`, and a
+generator names a strip as `TrimLift:green`. They are what the
+[quality standard](../../../docs/content/asset-quality-standard.md) asks new assets to use.
+
+```powershell
+python OloEditor/KestrelProject/Tools/ArtPipeline/build_scans.py          # needs numpy, scipy, Pillow
+python OloEditor/KestrelProject/Tools/ArtPipeline/build_scans.py --check
+```
+
+The scans (about 200 MB) are downloaded once into `~/.cache/kestrel-scans`, checked against the
+pinned hashes, and never committed.
+
 The pipeline: [kestrel-art-pipeline.md](../../../../../docs/guides/kestrel-art-pipeline.md).
 
 ## Provenance
 
-KESTREL original: every map is synthesised from seeded noise by the script above, under the
-[project licence](../../../LICENSE). No photographs, scans or third-party textures were used.
+The sets of #1930 are KESTREL originals: every map is synthesised from seeded noise by
+`build_materials.py`, under the [project licence](../../../LICENSE). The scan-based sets derive from
+CC0 scans by Poly Haven, listed with their authors in [NOTICE.txt](NOTICE.txt).

@@ -1,21 +1,66 @@
-# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#1930).
-# Size is each part's bounding box in metres (x, y up, z along the line). Footprint is the ground
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#1930, #2147).
+# Size is each part's bounding box in metres (x, y above ground, z along the line). Footprint is the ground
 # rectangle [x0, z0, x1, z1] the part stands in, which the lift tool reserves (#1741); a carrier hangs.
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
 AssetSpec:
   Version: 1
   Parts:
     - Mesh: SingleChairTower.gltf
       Kind: LiftTower
-      Size: [3.2, 9.3, 2.2]
+      Size: [2.68, 8.93, 2.36]
       Footprint: [-1.2, -1.2, 1.2, 1.2]
+      CloseUps:
+        - [3.0, 9.3, 3.4, 0.4, 8.5, 0, 42]
+        - [2.6, 1.7, 3.6, 0, 1.5, 0, 48]
+      Reference: docs/content/reference/lattice-tower-niederhorn.jpg
+      Notes:
+        Good: >-
+          Angle sections, gussets, spoked sheaves on working bogies, raking legs, telephone insulators; one material, so the game draws it textured.
+        Not there yet: >-
+          No snow on the arms; sheaves do not turn; every tower carries the number 7; the game draws it without levels of detail or a shadow.
+        Made in: >-
+          about 12 minutes of agent session for all four lift parts with their kit.
     - Mesh: SingleChairCarrier.gltf
       Kind: LiftCarrier
-      Size: [0.58, 2.44, 0.93]
+      Size: [0.58, 2.02, 0.78]
+      CloseUps:
+        - [1.5, -1.3, 1.6, 0, -1.55, 0.25, 34]
+        - [0.75, 0.25, 0.85, -0.05, -0.2, 0.05, 40]
+      Reference: docs/content/reference/single-chair-hirschegg-1952-side.jpg
+      Notes:
+        Good: >-
+          The 1952 chair's real shape: sleeve, straight and S-bent tubes behind the rider, loop armrests, slatted seat.
+        Not there yet: >-
+          The hanger leans further back than the photograph, because the game seats its riders 35 cm behind the rope; no blanket, no snow on the seat.
+        Made in: >-
+          part of the lift's 12 minutes.
     - Mesh: SingleChairValleyStation.gltf
       Kind: LiftStation
-      Size: [9.25, 4.52, 7.1]
-      Footprint: [-6.3, -2.9, 2.7, 1.9]
+      Size: [9.0, 4.92, 7.91]
+      Footprint: [-6.4, -2.9, 2.35, 4.8]
+      CloseUps:
+        - [1.6, 3.1, 4.4, -0.6, 1.9, 0, 50]
+        - [-1.5, 1.7, 5.6, -4.2, 1.7, 1.6, 44]
+      Reference: docs/content/reference/single-chair-valley-station-nebelhorn-1956.jpg
+      Notes:
+        Good: >-
+          The drive can be followed from the machine house through shaft and gearbox to the bullwheel; platform, rails, signal post and sign.
+        Not there yet: >-
+          The game still draws its stations from boxes and does not use this model; no lit windows, no snow variant; the wheel is not a moving part. The photograph confirms the low boarded house beside the line, from far away; the drive itself is reasoned, not copied.
+        Made in: >-
+          part of the lift's 12 minutes.
     - Mesh: SingleChairTopStation.gltf
       Kind: LiftStation
-      Size: [8.3, 5.81, 7.65]
-      Footprint: [-2.7, -2, 5.4, 3.8]
+      Size: [6.16, 5.12, 8.02]
+      Footprint: [-1.3, -4.35, 4.95, 3.8]
+      CloseUps:
+        - [4.6, 3.4, 5.4, 0.2, 1.8, 1.6, 46]
+      Reference: docs/content/reference/chairlift-top-station-niederhorn-1977.jpg
+      Notes:
+        Good: >-
+          The hanging weight, its tower and the carriage on rails show how the rope is kept tight; ramp and shelter.
+        Not there yet: >-
+          Not used by the game yet, as the valley station; no snow variant. The photograph is of 1977 and shows a larger house than this shelter, and neither the return wheel nor the weight, so that machinery is reasoned, not copied.
+        Made in: >-
+          part of the lift's 12 minutes.

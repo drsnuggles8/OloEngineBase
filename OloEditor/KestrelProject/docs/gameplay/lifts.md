@@ -132,20 +132,22 @@ place the record, bind its own network line and register the lift with these com
 object exists) and `BuiltAt`,
 `Kind` (0 surface, 1 aerial), `State` (`Running`, `Closing`, `TestRun`, `Stopped`), `Cause`,
 `RatedPerHour`, `ActualPerHour` (boarded in the whole-minute buckets of the last 60 minutes: exact on
-the 60 s grid; at a sub-minute instant the oldest bucket counts whole), `QueueLength`, `QueueBeginners`,
-`WaitSeconds` (0 unless the lift is running; then an estimate for a rider joining now: the next carrier, then the seats the queue ahead
-needs at its loading shares; the joining rider's own missed seats and the lift's loading credit are not
+the 60 s grid; at a sub-minute instant the oldest bucket counts whole), `QueueLength`, `QueueBeginners`, `QueueIntermediates` (the rest are experts),
+`WaitSeconds` (0 unless the lift is running or closing; then an estimate for a rider joining now, or while closing for the last rider in the
+queue: the next carrier, then the seats the queue ahead needs at its loading shares; the joining rider's own missed seats and the lift's loading credit are not
 counted), `OnLine`,
 `LengthMetres`, `RiseMetres`, `RideSeconds`, and today's `BoardedToday`, `TurnedAwayToday`,
 `SeatsOfferedToday`, `SeatsMissedToday`, `AverageWaitSecondsToday` and `CostToday`, with `CostPerHour` and
 `PowerWatts` and `Staff` (0 or 1 assigned).
 `Kestrel.LiftPolicy` publishes `Staffing`, `OperatorLimit`, `Hired`, `OnDuty` (currently paid),
 `HourlyWage`, `UnpostedWages`, `LoadingDisruption` and `UnpostedCost` (machine costs only). The day's figures
-reset at midnight. The queue overlay (#1861) reads the same view.
+reset at midnight. The [Guests overlay and the panel's queue section](guests.md#flow-overlay) (#1861) show the same figures.
 
 The HUD's services line reads them: lifts running, riders an hour against capacity, and the longest
-queue with its wait. The lift panel names the cause in words, including slow loading ("less skilled
-riders missed 18 % of the seats today") and demand above capacity. Condition (#1864) remains unavailable.
+queue with its wait. The lift panel gives the queue's skill mix, the guests on their way, the cause in
+words (at its limit, or the share of seats the less skilled riders in the queue miss when it is 5 % or
+more, or getting shorter, each with the riders who joined and boarded in the last five minutes) and what
+shortens it. Condition (#1864) remains unavailable.
 The lift has no revenue line because passes are sold for the domain (#1751).
 
 ## Save and digest

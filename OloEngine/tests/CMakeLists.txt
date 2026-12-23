@@ -456,6 +456,7 @@ add_executable(OloEngine-Tests
 		Atmosphere/CloudDensityMathTest.cpp
 		Atmosphere/AtmosphereSkyMathTest.cpp
 		Rendering/PropertyTests/AtmosphereVisualEvidenceTest.cpp
+		Rendering/PropertyTests/CloudGroundFadeEvidenceTest.cpp
 		Rendering/PropertyTests/TimeOfDaySkyEvidenceTest.cpp
 		Rendering/PropertyTests/DriftWeatherVisualEvidenceTest.cpp
 		Rendering/PropertyTests/VolumetricShadowVisualEvidenceTest.cpp
@@ -1267,6 +1268,7 @@ add_executable(OloEngine-Tests
 		SaveGame/SaveGameStartupTest.cpp
 		SaveGame/SaveGameInTickLoadTest.cpp
 		SaveGame/SaveGameIncompatibleSaveTest.cpp
+		SaveGame/QuickSaveSlotTest.cpp
 		SaveGame/SaveGameFormatGuardTest.cpp
 		SaveGame/SaveGameComponentSerializerCoverageTest.cpp
 		SaveGame/BoidComponentSaveLoadSanitizeTest.cpp

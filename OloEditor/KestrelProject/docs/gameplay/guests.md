@@ -249,6 +249,41 @@ member writes a GPU Scene record and a shadow caster per mesh part every frame (
 cannot ship at 20,000: #1928's compact member stream replaces it, and #2040 (Vulkan's frame arena overflows from
 5,000 members) and #2041 record what it breaks on Vulkan today.
 
+## Flow overlay
+
+Presentation only ([G-15](guests-and-networks.md#g-15), G-17,
+[AUD-14](../experience/art-direction.md#aud-14); #1861). Code: `Source/Kestrel/Presentation/GuestFlow.h`, read
+through const references by the **Guests** map overlay, the text under the pointer, the lift panel's queue
+section and the station sign. It answers why a queue forms: how full the runs are, where guests are going,
+and how the riders arriving at a lift compare with what it carries.
+
+| shown | read from |
+|---|---|
+| a run's band | the guests skiing it now against its capacity: quiet under 10 %, 10 to 39 %, busy from 40 %, full at 100 %, where route choice starts to avoid it. A closed run is not drawn once it is empty. Where runs meet, the fullest is on top, and the pointer reads that one |
+| arrows along runs and lift lines | guests an hour: each skier on a run passes once per its own run time, so the rate is the sum of 3,600 / run seconds; a lift's is its last hour's boardings. One arrow every 240 m, every 120 m from 300 an hour, every 60 m from 900 |
+| a mark at a lift's bottom station | its queue. It grows with each doubling from 10 waiting, and changes class when the wait passes the 10 minutes after which guests lose mood. A closing lift's wait is the time until the last of its queue boards |
+| on their way | guests whose chosen lift it is and who are skiing to it or deciding |
+| the cause | nobody waits; a wait guests accept; a lift at its limit; the same with 5 % or more of the seats missed by the riders waiting now (G-07's loading; none with the disruption off); a queue getting shorter; or a lift that takes no riders |
+| joined, boarded | the riders who joined the queue and those who left it for a seat in the last five minutes, both counted from the start of a minute, so after a clock tick that ends inside one the sentence says 5 min 30 s. With under 80 joined for each 100 boarded the queue is getting shorter and nothing needs fixing |
+
+The four run bands, the arrow steps, the mark's sizes and the 80 % are inspection aids, like the snow bands
+([EXP-05](../OPEN_QUESTIONS.md) tunables); the capacity and the tolerated wait are the simulation's own.
+The remedies name what the game offers today: a second lift, a type that carries more or that less skilled
+riders load more easily, or a run to another lift. Whether a player finds the cause of a queue from this
+without help is the human-validation question of #1867.
+
+The pointer reads what is on top where shapes meet: a queue's mark, then a lift with arrows if its line is
+nearer than the run's, then the run. The picture is drawn again at most every four seconds. Until then what
+is under the pointer, and the lift a click opens, are what the picture shows, and the numbers are those of now.
+After an edit of the network the pointer finds nothing until the next picture, and a demolished lift is never found.
+
+The station sign gives the queue, its wait and the riders on the line as of the last clock tick, like the
+panel, while the chairs under it fill between ticks.
+
+`KestrelInvariance` replays every scenario to the recorded digest while the overlay is placed on the terrain
+and taken off again every few frames, and its texts are read before each step (`*_GuestFlow`,
+`*_GuestFlowSpeed1MovingCamera`).
+
 ## Scale
 
 The `kestrel.cp1.guests` [headless fixture](../validation/headless-fixture.md#guest-fixture) builds a

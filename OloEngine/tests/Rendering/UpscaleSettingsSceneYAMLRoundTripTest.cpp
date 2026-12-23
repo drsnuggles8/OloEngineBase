@@ -21,6 +21,7 @@
 
 #include "OloEngine/Renderer/PostProcessSettings.h"
 #include "OloEngine/Renderer/QualityTiering.h"
+#include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 
@@ -133,6 +134,39 @@ TEST(UpscaleSettingsSceneYAMLRoundTripTest, AnOlderSceneWithNoUpscaleKeysLoadsAs
            "exactly as they did before the feature existed";
     EXPECT_EQ(loaded.Upscale, UpscaleMode::Quality)
         << "removing the new keys disturbed the FSR1 render-scale preset next to them";
+}
+
+TEST(UpscaleSettingsSceneYAMLRoundTripTest, CloudGroundFadeIsAuthoredInTheSceneAndKeptOutOfSaves)
+{
+    PostProcessSettings authored;
+    authored.CloudGroundFade = 0.625f;
+    Ref<Scene> restored = RoundTrip(authored);
+    ASSERT_TRUE(restored);
+    EXPECT_FLOAT_EQ(restored->GetPostProcessSettings().CloudGroundFade, 0.625f);
+
+    // Off unless a scene asks for it, and never outside [0, 1].
+    const auto load = [](const std::string& value) -> f32
+    {
+        Ref<Scene> scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        const std::string settings = value.empty() ? "{ Exposure: 1.0 }" : "{ CloudGroundFade: " + value + " }";
+        EXPECT_TRUE(SceneSerializer(scene).DeserializeFromYAML("Scene: Fade\nVersion: 2\nPostProcessSettings: " + settings + "\nEntities: []\n")) << value;
+        return scene->GetPostProcessSettings().CloudGroundFade;
+    };
+    EXPECT_EQ(load(""), 0.0f);
+    EXPECT_EQ(load("7"), 1.0f);
+    EXPECT_EQ(load("-1"), 0.0f);
+    EXPECT_EQ(load(".nan"), 0.0f);
+    EXPECT_EQ(load(".inf"), 0.0f);
+
+    // A save made before the setting existed, or with another value, loads with
+    // the value of the scene it is loaded into (SerializePostProcessSettings).
+    Ref<Scene> saved = Scene::Create();
+    saved->SetRenderingEnabled(false);
+    const auto payload = SaveGameSerializer::CaptureSceneState(*saved);
+    ASSERT_FALSE(payload.empty());
+    ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, payload));
+    EXPECT_FLOAT_EQ(restored->GetPostProcessSettings().CloudGroundFade, 0.625f);
 }
 
 TEST(UpscaleSettingsSceneYAMLRoundTripTest, ExplicitNoAOSurvivesSaveReopenAndSceneCopy)

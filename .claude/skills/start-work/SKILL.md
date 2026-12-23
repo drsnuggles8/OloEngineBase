@@ -233,7 +233,8 @@ this conversation:
   milestone, or files under `OloEditor/KestrelProject/`): classify the task as
   [AGENT_GUIDE.md](../../../OloEditor/KestrelProject/docs/AGENT_GUIDE.md#when-this-guide-applies)
   defines it. For gameplay work, write the guide's design-acceptance block, all ten fields, among them
-  the decision IDs applied, the player experience, technical and player-facing acceptance, and a
+  the decision IDs applied, the player experience (with the three questions answered for a new
+  player-facing feature), technical and player-facing acceptance, and a
   validation plan that keeps technical verification apart from human design validation; fill it from
   the guide's *What to read* list. Otherwise write the guide's one-line `engine-only` or `mechanical doc
   edit` form. Leave the section out of every other task, and do not open the design documents for one.

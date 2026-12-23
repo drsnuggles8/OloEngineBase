@@ -74,6 +74,13 @@ the render-relative `u_CameraPosition` from the camera UBO — lift *that* to
 absolute with `+ u_RenderOrigin` so its difference terms match the absolute
 `worldPos` (volumetric fog does exactly this).
 
+The cloud raymarch and its temporal resolve added `u_RenderOrigin` to the
+reconstructed position as well until #2151. No test or golden saw it, because all of
+them kept the camera inside the first grid cell. A camera 6 km up got every ray skewed
+and a geometry distance of 2.2 km, so the march stopped in front of the deck and the
+clouds vanished. `CloudGroundFadeEvidence.TheDeckDoesNotMoveWithTheRenderOrigin`
+compares the frame with the origin on and off.
+
 ### B′. Depth-reconstruction whose OTHER inputs are relative → subtract `O` back to RELATIVE
 Family B works only when *every* other input the pass combines with `worldPos`
 is world-space (fog-volume `WorldToLocal`, decal `WorldToLocal`, underwater water
