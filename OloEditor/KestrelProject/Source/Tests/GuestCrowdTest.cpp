@@ -660,6 +660,7 @@ namespace Kestrel::Tests
                 }
                 last = proxy;
             }
+            EXPECT_GT(most, least + 0.1f) << "it lifts its head";
         }
         EXPECT_GT(lying, 5'000u);
     }

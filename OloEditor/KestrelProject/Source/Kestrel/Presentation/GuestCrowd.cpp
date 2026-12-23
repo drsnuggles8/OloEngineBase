@@ -522,22 +522,21 @@ namespace Kestrel::GuestCrowd
                 case LiftBoarding::Pose::WaitTalk:
                     out.Pose = Clip::WaitTalk;
                     break;
-                // The boarding clips backwards, as far as the bent knees a skier slides with.
+                // The first half of a quarter of GetOff: MapRider finds the quarter of a bar.
                 case LiftBoarding::Pose::GetOffBar:
-                    out.Pose = Clip::BoardBar;
-                    out.Hold = std::min(1.0f - 0.5f * moment.Share, kLastPhase);
+                    out.Pose = Clip::GetOff;
+                    out.Hold = 0.125f * moment.Share;
                     break;
                 case LiftBoarding::Pose::GetOffChair:
-                    out.Pose = Clip::BoardChair;
-                    out.Hold = std::min(1.0f - 0.5f * moment.Share, kLastPhase);
+                    out.Pose = Clip::GetOff;
+                    out.Hold = 0.75f + 0.125f * moment.Share;
                     break;
                 case LiftBoarding::Pose::Slide:
-                    out.Pose = Clip::Straight;
-                    out.Hold = -1.0f;
+                    out.Pose = Clip::GlideOut;
                     break;
                 case LiftBoarding::Pose::Settle:
-                    out.Pose = Clip::BoardBar;
-                    out.Hold = 0.5f * (1.0f - moment.Share);
+                    out.Pose = Clip::SetOff; // backwards
+                    out.Hold = std::min(1.0f - moment.Share, kLastPhase);
                     break;
             }
         }
@@ -1135,7 +1134,7 @@ namespace Kestrel::GuestCrowd
             const bool turns = line.Cycles > 0.0f;
             const f32 least = (turns ? kJoinSeconds : 0.0f) + (turns && line.Manner.Ability == 0 ? kBeginnerFall : kFalls[0]).Lasts();
             const f32 latest = path.Length * covered(std::max(1.0f - least / static_cast<f32>(moving), 0.0f));
-            const auto [crashAt, turned] = line.FallsAt(path.Length * (kCrashFrom + kCrashSpan * Unit(guest.Id ^ guest.Since, 5)), latest, sets, stops);
+            const auto [crashAt, turned] = line.FallsAt(path.Length * (kCrashFrom + (down > 0.0 ? 0.5f : 1.0f) * kCrashSpan * Unit(guest.Id ^ guest.Since, 5)), latest, sets, stops);
             const bool fallen = injured && t * path.Length >= crashAt;
             const f32 s = fallen ? crashAt : t * path.Length;
 
@@ -1260,8 +1259,8 @@ namespace Kestrel::GuestCrowd
                 {
                     const f32 every = kLieSeconds * (1.3f + 0.9f * Unit(guest.Id, 16));
                     const f32 into = std::fmod(lies, every);
-                    // Only what is over before it gets up. Short of the next quarter.
-                    const f32 stirs = after - into + kLieSeconds < rises ? std::min(into / kLieSeconds, 0.98f) : 0.0f;
+                    // Only what is over before it gets up. It ends a little before the next quarter begins.
+                    const f32 stirs = after - into + kLieSeconds < rises && into < 0.98f * kLieSeconds ? into / kLieSeconds : 0.0f;
                     out.Pose = Clip::Lie;
                     out.Hold = 0.25f * (static_cast<f32>(lying) + stirs);
                 }
@@ -1320,7 +1319,7 @@ namespace Kestrel::GuestCrowd
             const PathSample here = SampleAt(path, at);
             const glm::vec3 lay = out.Position - onwards.At(start);
             const f32 yaw = out.Yaw;
-            const f32 rejoins = std::max(12.0f, 4.0f * glm::length(glm::vec2(lay.x, lay.z)));
+            const f32 rejoins = std::min(std::max(12.0f, 4.0f * glm::length(glm::vec2(lay.x, lay.z))), 0.8f * room);
             const glm::vec3 onLine = onwards.At(at);
             const f32 above = onLine.y - over(here, onLine, std::numeric_limits<f32>::max()).y;
             out.Position = over(here, onLine + lay * (1.0f - Ease((at - start) / rejoins)), std::numeric_limits<f32>::max()) + glm::vec3(0.0f, above, 0.0f);
@@ -1427,7 +1426,10 @@ namespace Kestrel::GuestCrowd
                 out.Yaw = MixAngle(out.Yaw, line->Yaw + moment.Place.Yaw, w);
                 out.Roll *= 1.0f - w;
                 Pose(moment, animation, guest.Id, out);
-                out.Pose = OnThisSide(out.Pose, line->Bottom.Type, pose.Seat);
+                // Which quarter of the clip (LETS_GO in skier_motion.py).
+                if (out.Pose == Clip::GetOff && line->Bottom.Type != LiftBoarding::Kind::Chair)
+                    out.Hold += line->Bottom.Type == LiftBoarding::Kind::RopeTow ? 0.5f : pose.Seat == 1 ? 0.25f
+                                                                                                         : 0.0f;
             }
             // Handed back, though the guest's next move is only known at the end of
             // the tick: over to its own place, out of the way of the next riders.
@@ -1439,8 +1441,8 @@ namespace Kestrel::GuestCrowd
                     const Proxy before = out;
                     Glide(SnowBy(world, top), { out.Position, out.Yaw }, *stand, static_cast<f32>(settled / LiftBoarding::kSettleSeconds), animation, guest.Id, out);
                     out.Roll = before.Roll * (1.0f - Ease(static_cast<f32>(settled / LiftBoarding::kSettleSeconds)));
-                    // Handed back while it still gets up or slides: it goes on with that.
-                    if (before.Pose == Clip::BoardChair || before.Pose == Clip::BoardBar || before.Pose == Clip::BoardBarRight || before.Pose == Clip::BoardRope || before.Pose == Clip::Straight)
+                    // Handed back while it still slides or gets up: it goes on with that.
+                    if (before.Pose == Clip::GetOff || before.Pose == Clip::GlideOut || before.Pose == Clip::SetOff)
                     {
                         out.Pose = before.Pose;
                         out.Hold = before.Hold;
@@ -1617,7 +1619,7 @@ namespace Kestrel::GuestCrowd
                 out.Pose = OnThisSide(out.Pose, built->Bottom.Type, leaving[queue.Index].Seat);
             // What it would have been doing already when it came is not begun in the middle.
             // By the lift's own time, as what it does: a stop holds both.
-            if (queue.Moment.Into > 0.0 && queue.Moment.Into > (built ? built->RiderTime : now) - KnownFrom(world, guest.Since) - settling)
+            if (queue.Moment.Into > 0.0 && queue.Moment.Into > (built ? built->RiderTime : now) - KnownFrom(world, guest.Since) - std::max(settling, cameYaw ? static_cast<f64>(kTurnOnFootSeconds) : 0.0))
                 Standing(queue.At, queue.Yaw, animation, guest.Id, out);
             return true;
         }

@@ -210,7 +210,7 @@ def lying():
     return Style(
         height=.170, x=.300, z=-.200, hip_pitch=.10, hip_yaw=.15, hip_roll=-1.30, pitch=.42, yaw=.30, roll=-1.16,
         nod=.34, look=.50, tilt=-1.36,
-        left=Leg(x=-.200, z=.120, yaw=.12, edge=.62, knee=.55), right=Leg(x=-.430, z=.300, yaw=.30, edge=.50, knee=.55),
+        left=Leg(x=-.200, z=.120, yaw=.12, edge=1.05, knee=.55), right=Leg(x=-.430, y=.060, z=.300, yaw=.30, edge=1.05, knee=.55),
         left_arm=Arm(hx=.98, hy=.075, hz=.33, hold=1, px=.88, py=-.05, pz=.45, elbow=-.2),
         right_arm=Arm(hx=.42, hy=.14, hz=.36, hold=1, px=-.75, py=-.10, pz=.55, elbow=.4))
 
@@ -236,7 +236,7 @@ SITS_AT = .24  # the phase of GetUp in which somebody sits on the hip
 def sitting_on_the_hip():
     return Style(height=.205, x=.330, z=-.180, hip_pitch=.14, hip_yaw=.10, hip_roll=-.72, pitch=.44, yaw=.26, roll=-.50,
                  nod=.50, look=.30, tilt=-.30,
-                 left=Leg(x=-.040, z=.10, edge=.50, knee=.40), right=Leg(x=-.225, z=.15, edge=.45, knee=.40),
+                 left=Leg(x=-.040, z=.10, edge=.85, knee=.40), right=Leg(x=-.225, y=.020, z=.15, edge=.70, knee=.40),
                  left_arm=Arm(hx=.86, hy=.115, hz=-.12, hold=1, px=.90, py=-.10, pz=.10, elbow=.0),
                  right_arm=Arm(hx=.70, hy=.135, hz=.30, hold=1, px=-.80, py=-.08, pz=.60, elbow=.15))
 

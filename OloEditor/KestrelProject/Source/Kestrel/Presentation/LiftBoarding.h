@@ -171,7 +171,7 @@ namespace Kestrel::LiftBoarding
         WaitTalk,
         GetOffBar, // 0 on the carrier, 1 sliding with bent knees
         GetOffChair,
-        Slide,  // running freely
+        Slide,  // 0 where it was let go, 1 where it begins to stand up
         Settle, // 0 sliding, 1 standing
     };
 

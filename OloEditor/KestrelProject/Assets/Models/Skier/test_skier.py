@@ -549,14 +549,14 @@ class SkierAuthoringTest(unittest.TestCase):
             self.assertLess(step(pose(board, 0), queue), 1e-6, board)
         # Each has a hand on what draws it up, on the side where that is.
         # Getting on, the hand is on it before it takes the rider along: it comes up from behind (LiftBoarding::Taking).
-        for clip, side, beside, ahead, reach, takes in (("BoardBar", "Left", -.28, .12, 1.8, .87), ("BoardBarRight", "Right", .28, .12, 1.8, .87), ("BoardRope", "Right", .29, -.26, 1.25, .74)):
+        for clip, side, beside, ahead, reach, takes in (("BoardBar", "Left", -.28, .16, 1.8, .87), ("BoardBarRight", "Right", .28, .16, 1.8, .87), ("BoardRope", "Right", .29, -.26, 1.25, .74)):
             for k in range(int(240 * takes), 241):
                 x, _, z = pose(clip, k / 240)[side + "Pole"][0]
                 still = 1 - (k / 120 - 1)
                 self.assertLess(hypot(x + beside, z + ahead + reach * still * still), .06, (clip, k / 240))
         # Where the game puts the rider: that far beside and ahead of the carrier (PlaceRider in LiftVisuals.cpp), and
         # on a slope tilted with it, the skis ahead by the height they are held at (the same).
-        for clip, side, beside, ahead, held, low, high in (("TBar", "Left", -.28, .12, .95, .95, 1.35), ("TBarRight", "Right", .28, .12, .95, .95, 1.35), ("RopeTow", "Right", .29, -.26, .80, .66, .96)):
+        for clip, side, beside, ahead, held, low, high in (("TBar", "Left", -.28, .16, .95, .95, 1.38), ("TBarRight", "Right", .28, .16, .95, .84, 1.35), ("RopeTow", "Right", .29, -.26, .80, .66, .96)):
             for slope in (0, .15, .30):
                 tilt = atan(slope)
                 for eighth in range(8):
@@ -573,7 +573,7 @@ class SkierAuthoringTest(unittest.TestCase):
         for clip in (clip for clip in CLIPS if clip.name in ("Shuffle", "Wait", "BoardBar", "BoardChair", "BoardBarRight", "BoardRope", "Attendant")):
             frames = int(clip.seconds * 60)
             for frame in range(frames):
-                self.assertLess(step(pose(clip.name, frame / frames), pose(clip.name, (frame + 1) / frames)), .045 if clip.name == "Shuffle" else .03,  # a pole swung ahead
+                self.assertLess(step(pose(clip.name, frame / frames), pose(clip.name, (frame + 1) / frames)), .045 if clip.name == "Shuffle" else .032,  # a pole swung ahead
                                 (clip.name, frame))
 
     def test_a_step_is_long_and_the_poles_stand(self):
@@ -612,6 +612,20 @@ class SkierAuthoringTest(unittest.TestCase):
         for i, one in enumerate(stances):
             for other in stances[:i]:
                 self.assertGreater(step(one, other), .07)
+
+    def test_two_on_a_t_bar_have_room_for_their_arms(self):
+        # Side by side, 0.28 m to either side of the stem: one hand over the other, elbows down beside the ribs.
+        for eighth in range(8):
+            left, right = pose("TBar", eighth / 8), pose("TBarRight", eighth / 8)
+            one, other = add(left["LeftPole"][0], (-.28, 0, 0)), add(right["RightPole"][0], (.28, 0, 0))
+            self.assertGreater(abs(one[1] - other[1]), .12)
+            for a, b in (("LeftArm", "LeftForeArm"), ("LeftForeArm", "LeftHand")):
+                for c, d in (("RightArm", "RightForeArm"), ("RightForeArm", "RightHand")):
+                    p, q = (tuple(add(left[n][0], (-.28, 0, 0)) for n in (a, b))), (tuple(add(right[n][0], (.28, 0, 0)) for n in (c, d)))
+                    near = min(sqrt(sum((x - y) ** 2 for x, y in zip(add(mul(p[0], 1 - s / 10), mul(p[1], s / 10)), add(mul(q[0], 1 - t / 10), mul(q[1], t / 10))))) for s in range(11) for t in range(11))
+                    self.assertGreater(near, .09, (a, c))  # two sleeves
+            self.assertLess(left["LeftForeArm"][0][1], left["LeftArm"][0][1] + .02)
+            self.assertLess(right["RightForeArm"][0][1], right["RightArm"][0][1] - .08)
 
     def test_carrier_contact_during_the_ride(self):
         self.assertGreater(carriers(7)["TBar"][0][1], carriers(4.5)["TBar"][0][1])

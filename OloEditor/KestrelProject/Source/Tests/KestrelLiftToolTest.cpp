@@ -1283,15 +1283,15 @@ namespace Kestrel::Tests
             }
         };
 
-        // The pose a clip's phase stands for where clips meet: 0 standing, 1 to 4 on the
-        // carrier, by what the hand holds, kSliding with bent knees (one arm differs
-        // there); nothing in between.
-        constexpr i32 kSliding = 5;
-        [[nodiscard]] i32 HeldBy(GuestCrowd::Clip clip)
+        // The pose a clip's phase stands for where clips meet: 0 standing, from 1 on
+        // the carrier, by what the hand holds; 5 sliding straight on; nothing in between.
+        [[nodiscard]] i32 HeldBy(const GuestCrowd::Proxy& proxy)
         {
             using enum GuestCrowd::Clip;
-            switch (clip)
+            switch (proxy.Pose)
             {
+                case GetOff: // four quarters, by what lets go
+                    return std::array{ 2, 3, 4, 1 }[std::min(static_cast<sizet>(4.0f * proxy.Hold), sizet{ 3 })];
                 case Chair:
                 case BoardChair:
                     return 1;
@@ -1330,11 +1330,24 @@ namespace Kestrel::Tests
                 case BoardChair:
                 case BoardBarRight:
                 case BoardRope:
-                    return isAt(0.0f) ? std::optional(0) : isAt(0.5f) ? std::optional(kSliding)
-                                                       : isAt(1.0f)   ? std::optional(HeldBy(proxy.Pose))
+                    return isAt(0.0f) ? std::optional(0) : isAt(1.0f) ? std::optional(HeldBy(proxy))
                                                                       : std::nullopt;
+                case AtEase:
+                    return isAt(0.0f) || isAt(1.0f) ? std::optional(0) : std::nullopt;
+                case SetOff:
+                    return isAt(0.0f) ? std::optional(0) : isAt(1.0f) ? std::optional(5)
+                                                                      : std::nullopt;
+                case GlideOut:
+                    return isAt(0.0f) || isAt(1.0f) ? std::optional(5) : std::nullopt;
+                case GetOff:
+                {
+                    // In the middle of its quarter it slides.
+                    const f32 into = 4.0f * phase - std::floor(4.0f * phase);
+                    return into < 0.07f ? std::optional(HeldBy(proxy)) : std::abs(into - 0.5f) < 0.07f ? std::optional(5)
+                                                                                                       : std::nullopt;
+                }
                 case Straight:
-                    return kSliding;
+                    return 5;
                 case Chair:
                 case TBar:
                 case TBarRight:
@@ -1345,7 +1358,7 @@ namespace Kestrel::Tests
                     // Held by the ride: a clip that runs by itself (-1) meets nothing.
                     if (phase < 0.0f)
                         return std::nullopt;
-                    return std::abs(std::remainder(phase, 1.0f)) < 0.034f ? std::optional(HeldBy(proxy.Pose)) : std::nullopt;
+                    return std::abs(std::remainder(phase, 1.0f)) < 0.034f ? std::optional(HeldBy(proxy)) : std::nullopt;
                 default:
                     return std::nullopt;
             }
@@ -1453,7 +1466,7 @@ namespace Kestrel::Tests
                             const auto& pose = rider->second;
                             (pose.Grip >= 0 ? boarded : left).insert(id);
                             // Everybody holds what draws them up, with the hand on that side.
-                            const i32 held = HeldBy(proxy.Pose);
+                            const i32 held = HeldBy(proxy);
                             const i32 its = line.Machine.Aerial ? 1 : line.Bottom.Type == LiftBoarding::Kind::RopeTow ? 4
                                                                   : pose.Seat == 1                                    ? 3
                                                                                                                       : 2;
