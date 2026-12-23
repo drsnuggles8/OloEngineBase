@@ -9,6 +9,8 @@
 
 #include "OloEnginePCH.h"
 
+#include "StubTexture2D.h"
+
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
@@ -20,6 +22,7 @@
 
 #include <array>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace OloEngine::Tests
@@ -65,6 +68,48 @@ namespace OloEngine::Tests
             EXPECT_TRUE(terrain.m_TerrainData->ReplaceRegion(2, 3, 2, 2, dug));
             EXPECT_TRUE(terrain.m_TerrainData->ReplaceRegion(8, 9, 1, 1, peak));
             return glm::uvec4(2, 3, 9, 10);
+        }
+
+        constexpr u32 kSplatRes = 4;
+        constexpr u32 kSplatBytes = kSplatRes * kSplatRes * 4;
+
+        TArray<u8> Weights(const u8 value)
+        {
+            TArray<u8> weights;
+            weights.Init(value, static_cast<i32>(kSplatBytes));
+            return weights;
+        }
+
+        // A splatmap that a GPU brush filled with `Painted`. Its readback returns
+        // `Bytes` bytes, or fails without any.
+        class PaintedSplatmap final : public StubTexture2D
+        {
+          public:
+            PaintedSplatmap(const u8 painted, const u32 bytes)
+                : StubTexture2D(0), Painted(painted), Bytes(bytes)
+            {
+            }
+            bool GetData(TArray64<u8>& outData, u32) const override
+            {
+                if (Bytes == 0)
+                    return false;
+                outData.Init(Painted, static_cast<i64>(Bytes));
+                return true;
+            }
+
+            u8 Painted;
+            u32 Bytes;
+        };
+
+        // Weights of 10 in the mirror, and a stroke of 20 and 30 on the GPU. The
+        // readback of the second plane returns `secondBytes` bytes.
+        Ref<PaintedSplatmap> AddStroke(TerrainMaterial& material, const u32 secondBytes)
+        {
+            auto second = Ref<PaintedSplatmap>::Create(u8{ 30 }, secondBytes);
+            material.SetSplatmapsForTesting({ Ref<PaintedSplatmap>::Create(u8{ 20 }, kSplatBytes), second },
+                                            { Weights(10), Weights(10) }, kSplatRes);
+            material.MarkSplatmapsGPUModified();
+            return second;
         }
     } // namespace
 
@@ -187,6 +232,13 @@ namespace OloEngine::Tests
         auto play = Scene::Copy(scene);
         EXPECT_NE(playedTerrain(play).m_Material.Raw(), edited.m_Material.Raw());
         EXPECT_FALSE(playedTerrain(play).m_AutoSplatNeedsRebuild) << "Play drops the unsaved paint";
+        EXPECT_FALSE(playedTerrain(play).m_AutoSplatRefreshRegion);
+
+        // Play builds the ground from its source, without the grade.
+        const auto graded = Grade(edited);
+        play = Scene::Copy(scene);
+        EXPECT_FALSE(playedTerrain(play).m_AutoSplatNeedsRebuild);
+        EXPECT_TRUE(playedTerrain(play).m_AutoSplatRefreshRegion == graded) << "Play keeps the graded ground's weights";
 
         // Nothing painted: the rules write the copy's weights, into its own maps.
         edited.m_Material->SetHandPainted(false);
@@ -219,5 +271,61 @@ namespace OloEngine::Tests
         terrain = snapshot;
         EXPECT_TRUE(terrain.m_AutoSplatNeedsRebuild);
         EXPECT_FALSE(terrain.m_AutoSplatRefreshRegion);
+    }
+
+    // One plane without the other is a state the terrain never had (#2193).
+    TEST(TerrainMaterialSaveLoad, AFailedReadbackLeavesTheWeightsStale)
+    {
+        for (const u32 secondBytes : { 0u, kSplatBytes / 2 })
+        {
+            SCOPED_TRACE(secondBytes);
+            auto material = Ref<TerrainMaterial>::Create();
+            auto second = AddStroke(*material, secondBytes);
+
+            EXPECT_FALSE(material->SyncSplatmapsFromGPU());
+            EXPECT_TRUE(material->AreCPUSplatmapsStale());
+            EXPECT_TRUE(std::as_const(*material).GetSplatmapData(0) == Weights(10)) << "half of the stroke arrived";
+            EXPECT_TRUE(std::as_const(*material).GetSplatmapData(1) == Weights(10));
+            EXPECT_FALSE(material->CopyWithOwnSplatmaps(true)) << "the weights from before the stroke are copied as paint";
+
+            // An upload of one part does not bring the rest of the stroke back.
+            material->UploadSplatmapRegion(0, 0, 0, 1, 1);
+            EXPECT_TRUE(material->AreCPUSplatmapsStale());
+
+            second->Bytes = kSplatBytes;
+            EXPECT_TRUE(material->SyncSplatmapsFromGPU());
+            EXPECT_FALSE(material->AreCPUSplatmapsStale());
+            EXPECT_TRUE(std::as_const(*material).GetSplatmapData(0) == Weights(20));
+            EXPECT_TRUE(std::as_const(*material).GetSplatmapData(1) == Weights(30));
+        }
+    }
+
+    TEST(TerrainMaterialSaveLoad, PlayAndALoadLetTheRulesWriteWeightsWhenThePaintCannotBeRead)
+    {
+        auto scene = Scene::Create();
+        Ref<TerrainMaterial> editorsMaterial = AddPaintedAutoGround(*scene).m_Material;
+        (void)AddStroke(*editorsMaterial, 0);
+        const std::vector<u8> save = SaveGameSerializer::CaptureSceneState(*scene);
+        const auto expectRulesWrite = [&editorsMaterial](Scene& world)
+        {
+            const auto& terrain = world.TryGetEntityWithUUID(UUID(kGround))->GetComponent<TerrainComponent>();
+            ASSERT_TRUE(terrain.m_Material);
+            EXPECT_NE(terrain.m_Material.Raw(), editorsMaterial.Raw());
+            EXPECT_EQ(terrain.m_Material->GetLayerCount(), 1u);
+            EXPECT_FALSE(terrain.m_Material->IsHandPainted());
+            EXPECT_FALSE(terrain.m_Material->HasCPUSplatmaps());
+            EXPECT_TRUE(terrain.m_AutoSplatNeedsRebuild) << "nothing writes the new terrain's weights";
+            EXPECT_TRUE(editorsMaterial->IsHandPainted());
+            EXPECT_TRUE(editorsMaterial->AreCPUSplatmapsStale()) << "the stroke cannot be read later";
+        };
+
+        auto play = Scene::Copy(scene);
+        {
+            SCOPED_TRACE("Play");
+            expectRulesWrite(*play);
+        }
+        SCOPED_TRACE("load");
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*scene, save));
+        expectRulesWrite(*scene);
     }
 } // namespace OloEngine::Tests

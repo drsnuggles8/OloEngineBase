@@ -212,8 +212,8 @@ namespace OloEngine
         // The same material for a terrain in another world: it shares the layer
         // arrays and the macro map and has splatmaps of its own, so weights
         // written there never reach this one. With `keepWeights` they start as a
-        // copy of these. Without it there are none until they are generated or
-        // loaded.
+        // copy of these, or the result is null when they cannot be read back from
+        // the GPU. Without it there are none until they are generated or loaded.
         [[nodiscard]] Ref<TerrainMaterial> CopyWithOwnSplatmaps(bool keepWeights) const;
 
         [[nodiscard]] u64 GetSplatmapRevision() const
@@ -221,14 +221,21 @@ namespace OloEngine
             return m_SplatmapRevision;
         }
 
-        // The one splatmap readback left on the authoring path.
-        void SyncSplatmapsFromGPU() const;
+        // The one splatmap readback left on the authoring path. False when a plane
+        // could not be read: the mirror then keeps both planes as they were and
+        // stays stale.
+        [[nodiscard]] bool SyncSplatmapsFromGPU() const;
 
         [[nodiscard]] bool AreCPUSplatmapsStale() const
         {
             return m_CPUSplatmapsStale;
         }
         void UploadSplatmapRegion(u32 splatmapIndex, u32 x, u32 y, u32 w, u32 h);
+
+        // Weights and their textures without a GPU, so that a test's texture can
+        // refuse a readback.
+        void SetSplatmapsForTesting(std::array<Ref<Texture2D>, 2> textures, std::array<TArray<u8>, 2> weights, u32 resolution);
+
         [[nodiscard]] bool HasCPUSplatmaps() const
         {
             return m_SplatmapResolution > 0 && !m_CPUSplatmaps[0].IsEmpty();

@@ -96,7 +96,9 @@ The brush can paint over generated weights. The strokes last until the rules run
 again: after a changed height field, rule or resolution. Play and a loaded save
 build the terrain in another world, with splatmaps of its own, and keep the
 strokes when the ground and the rules are the same
-(`TerrainComponent::TakeMaterialOf`). Where the other world was graded with
+(`TerrainComponent::TakeMaterialOf`). If the strokes cannot be read back from the
+GPU, the log says so and the rules write the new world's weights; the terrain that
+was painted keeps its strokes. Where the other world was graded with
 `Scene::EditTerrainHeights`, the rules write the weights again for the ungraded
 ground, so strokes on the graded part are lost
 (`TerrainComponent::m_AutoSplatRefreshRegion`).

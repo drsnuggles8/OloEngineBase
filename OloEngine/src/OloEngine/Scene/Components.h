@@ -5122,8 +5122,10 @@ namespace OloEngine
                                            m_Material && m_Material->GetLayerCount() > 0;
             if (!rulesWriteWeights)
                 return;
-            const bool keepPaint = m_Material->IsHandPainted() && !source.m_AutoSplatNeedsRebuild && GeneratesSameSplatmap(source);
-            m_Material = m_Material->CopyWithOwnSplatmaps(keepPaint);
+            const bool wantsPaint = m_Material->IsHandPainted() && !source.m_AutoSplatNeedsRebuild && GeneratesSameSplatmap(source);
+            const Ref<TerrainMaterial> painted = wantsPaint ? m_Material->CopyWithOwnSplatmaps(true) : nullptr;
+            const bool keepPaint = painted != nullptr; // null also when the paint could not be read back
+            m_Material = keepPaint ? painted : m_Material->CopyWithOwnSplatmaps(false);
             m_AutoSplatNeedsRebuild = !keepPaint;
             if (keepPaint)
                 m_AutoSplatRefreshRegion = source.RegionOfReplacedHeights();
