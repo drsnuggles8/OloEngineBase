@@ -939,7 +939,7 @@ namespace Kestrel::GuestCrowd
                 const Stand there{ queue.At, queue.Yaw };
                 LiftBoarding::Way way;
                 if (built)
-                    way = LiftBoarding::WayRound(built->Bottom.Footprint, InStation(*built, stand->Position), InStation(*built, queue.At));
+                    way = LiftBoarding::WayToQueue(built->Bottom, InStation(*built, stand->Position), InStation(*built, queue.At));
                 const f32 length = built ? way.Length() : glm::distance(stand->Position, queue.At);
                 f32 seconds = std::clamp(length / kJoinSpeed, kJoinLeast, world.Watching ? 60.0f : kJoinMost);
                 // A carrier that comes at once does not wait.

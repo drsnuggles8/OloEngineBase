@@ -752,8 +752,10 @@ namespace Kestrel::LiftBoarding
         return Leaving(plan, seats, seat, plan.ExitSeconds()).Place;
     }
 
-    Way WayRound(const glm::vec4& built, glm::vec2 from, glm::vec2 to)
+    Way WayToQueue(const Valley& plan, glm::vec2 from, glm::vec2 to)
     {
+        const glm::vec4& built = plan.Footprint;
+        const glm::vec2 place = to;
         constexpr f32 clear = 0.3f;   // nobody brushes the wall
         constexpr f32 corner = 1.0f;  // and corners are taken this wide
         constexpr f32 inFront = 8.0f; // metres of detour that are better than crossing the line
@@ -776,6 +778,14 @@ namespace Kestrel::LiftBoarding
             }
             return enter < leave;
         };
+        const auto within = [&](glm::vec2 at)
+        { return at.x > built.x - clear && at.y > built.y - clear && at.x < built.z + clear && at.y < built.w + clear; };
+        for (f32 back = 0.0f; within(to) && back < 20.0f; back += 0.25f)
+        {
+            const auto gate = plan.Queue.At(back).At;
+            if (!within({ gate.x, gate.z }))
+                to = { gate.x, gate.z };
+        }
         // Clockwise from behind on the left; the last two are in front.
         const std::array<glm::vec2, 4> corners{ glm::vec2(built.x - corner, built.y - corner), glm::vec2(built.z + corner, built.y - corner),
                                                 glm::vec2(built.z + corner, built.w + corner), glm::vec2(built.x - corner, built.w + corner) };
@@ -813,6 +823,8 @@ namespace Kestrel::LiftBoarding
                 way.Add(Snow(corners[at].x, corners[at].y));
         }
         way.Add(Snow(to.x, to.y));
+        if (glm::distance(place, to) > 0.0f)
+            way.Add(Snow(place.x, place.y));
         return way;
     }
 
