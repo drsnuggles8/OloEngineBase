@@ -22,6 +22,7 @@
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/Material.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
+#include "OloEngine/Renderer/MeshOptimization.h"
 #include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/Vertex.h"
@@ -390,7 +391,8 @@ namespace OloEngine::Tests
                     continue;
                 const f32 own = ProjectedPixels(*source, pose.Target, pose.Distance, pose.Pitch, pose.Yaw, pose.Fov);
                 ASSERT_GT(own, 0.0f) << pose.Name;
-                pose.MinPixels = std::min(pose.MinPixels, static_cast<sizet>(own / 3.0f));
+                // A pole a fifth of a pixel wide meets a whole column of pixel centres or none: below a dozen pixels chance decides.
+                pose.MinPixels = own < 12.0f ? 0 : std::min(pose.MinPixels, static_cast<sizet>(own / 3.0f));
             }
 
             std::vector<std::vector<u8>> references;
@@ -404,7 +406,9 @@ namespace OloEngine::Tests
             Entity subject = GetScene().CreateEntity(name);
             subject.AddComponent<MeshComponent>(source);
             ModelImporter::EnsureAutoLODGroup(subject);
-            EXPECT_TRUE(subject.HasComponent<LODGroupComponent>()) << "the saved import settings should give it an LOD chain";
+            // A clock hand's dozen triangles are fewer than any level may have, so there is nothing to build.
+            if (static_cast<u32>(source->GetIndices().Num()) / 3 > MeshOptimization::AutoLODSettings{}.MinTriangleCount)
+                EXPECT_TRUE(subject.HasComponent<LODGroupComponent>()) << "the saved import settings should give it an LOD chain";
 
             for (sizet i = 0; i < poses.size(); ++i)
             {
