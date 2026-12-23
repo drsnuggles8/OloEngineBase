@@ -13,6 +13,10 @@
 // tests, the fuzzers), so it includes neither gtest nor an engine header.
 // Nothing calls it: it installs itself before any ordinary static initialiser.
 //
+// A second process writes the dump. MiniDumpWriteDump called in the crashing process
+// suspends every other thread and then waits for a lock one of them may hold: 1 of
+// 30 children that crashed during start-up hung that way.
+//
 // The dump is <exe>.<pid>.dmp in --olo-crash-dump-dir=<dir>, else in
 // %LOCALAPPDATA%\CrashDumps, where Windows puts its own.
 
@@ -60,12 +64,60 @@ namespace
             (void)::WriteFile(handle, text.data(), static_cast<DWORD>(text.size()), &written, nullptr);
     }
 
-    void ResolveDumpDir()
+    // The command line of the process that writes the dump: this program again, with
+    // the crashed process, its thread and the address of its EXCEPTION_POINTERS.
+    constexpr std::wstring_view kDumperFlag = L"--olo-write-crash-dump-of=";
+
+    // What one dump needs. Static: a stack overflow leaves no room for it.
+    struct DumpJob
+    {
+        EXCEPTION_POINTERS* Exception;
+        DWORD ThreadId;
+        STARTUPINFOW Startup;
+        PROCESS_INFORMATION Dumper;
+        wchar_t Module[kPathChars];
+        wchar_t Path[kPathChars + 300];
+        wchar_t Command[4 * kPathChars];
+        char Message[2 * kPathChars];
+    };
+    DumpJob s_Job = {};
+
+    // In the second process: write the dump and end, before anything else of the
+    // program runs. Returns when this is not that process.
+    void DumpOtherProcessIfAsked(int argc, wchar_t** argv)
+    {
+        if (argc != 3 || !std::wstring_view(argv[1]).starts_with(kDumperFlag))
+            return;
+        DWORD processId = 0;
+        DWORD threadId = 0;
+        void* exception = nullptr;
+        DWORD error = ERROR_INVALID_PARAMETER;
+        if (::swscanf_s(argv[1] + kDumperFlag.size(), L"%lu,%lu,%p", &processId, &threadId, &exception) == 3)
+        {
+            const HANDLE process = ::OpenProcess(PROCESS_ALL_ACCESS, FALSE, processId);
+            const HANDLE file = ::CreateFileW(argv[2], GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+            error = ::GetLastError();
+            if (process != nullptr && file != INVALID_HANDLE_VALUE)
+            {
+                MINIDUMP_EXCEPTION_INFORMATION info{ threadId, static_cast<EXCEPTION_POINTERS*>(exception), TRUE };
+                const auto type = static_cast<MINIDUMP_TYPE>(MiniDumpNormal | MiniDumpWithThreadInfo |
+                                                             MiniDumpWithIndirectlyReferencedMemory);
+                error = ::MiniDumpWriteDump(process, processId, file, type, &info, nullptr, nullptr) != FALSE
+                            ? ERROR_SUCCESS
+                            : ::GetLastError();
+            }
+        }
+        // Not ExitProcess: no static of this program has been constructed yet.
+        (void)::TerminateProcess(::GetCurrentProcess(), error);
+    }
+
+    void ReadCommandLine()
     {
         wchar_t requested[kPathChars] = {};
         int argc = 0;
         if (wchar_t** const argv = ::CommandLineToArgvW(::GetCommandLineW(), &argc))
         {
+            DumpOtherProcessIfAsked(argc, argv);
             constexpr std::wstring_view kFlag = L"--olo-crash-dump-dir=";
             for (int i = 1; i < argc; ++i)
             {
@@ -91,20 +143,8 @@ namespace
             (void)::SHCreateDirectoryExW(nullptr, s_DumpDir, nullptr);
     }
 
-    // What one dump needs. Static: a stack overflow leaves no room for it.
-    struct DumpJob
-    {
-        EXCEPTION_POINTERS* Exception;
-        DWORD ThreadId;
-        wchar_t Module[kPathChars];
-        wchar_t Path[kPathChars + 300];
-        char Message[2 * kPathChars];
-    };
-    DumpJob s_Job = {};
-
     DWORD WINAPI RunDumpJob(void*)
     {
-        BOOL ok = FALSE;
         DWORD error = ERROR_PATH_NOT_FOUND;
         if (s_DumpDir[0] != L'\0')
         {
@@ -112,23 +152,29 @@ namespace
             const wchar_t* const slash = std::wcsrchr(s_Job.Module, L'\\');
             (void)::_snwprintf_s(s_Job.Path, _TRUNCATE, L"%ls\\%ls.%lu.dmp", s_DumpDir,
                                  slash != nullptr ? slash + 1 : s_Job.Module, ::GetCurrentProcessId());
-
             (void)::CreateDirectoryW(s_DumpDir, nullptr);
-            const HANDLE file = ::CreateFileW(s_Job.Path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-            error = ::GetLastError();
-            if (file != INVALID_HANDLE_VALUE)
+            (void)::_snwprintf_s(s_Job.Command, _TRUNCATE, L"\"%ls\" %ls%lu,%lu,%p \"%ls\"", s_Job.Module, kDumperFlag.data(),
+                                 ::GetCurrentProcessId(), s_Job.ThreadId, static_cast<void*>(s_Job.Exception), s_Job.Path);
+
+            s_Job.Startup.cb = sizeof(s_Job.Startup);
+            if (::CreateProcessW(s_Job.Module, s_Job.Command, nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr,
+                                 &s_Job.Startup, &s_Job.Dumper))
             {
-                MINIDUMP_EXCEPTION_INFORMATION info{ s_Job.ThreadId, s_Job.Exception, FALSE };
-                const auto type = static_cast<MINIDUMP_TYPE>(MiniDumpNormal | MiniDumpWithThreadInfo |
-                                                             MiniDumpWithIndirectlyReferencedMemory);
-                ok = ::MiniDumpWriteDump(::GetCurrentProcess(), ::GetCurrentProcessId(), file, type, &info, nullptr, nullptr);
+                if (::WaitForSingleObject(s_Job.Dumper.hProcess, 60'000) != WAIT_OBJECT_0)
+                    (void)::TerminateProcess(s_Job.Dumper.hProcess, ERROR_TIMEOUT);
+                (void)::WaitForSingleObject(s_Job.Dumper.hProcess, 5'000);
+                (void)::GetExitCodeProcess(s_Job.Dumper.hProcess, &error);
+                ::CloseHandle(s_Job.Dumper.hThread);
+                ::CloseHandle(s_Job.Dumper.hProcess);
+            }
+            else
+            {
                 error = ::GetLastError();
-                ::CloseHandle(file);
             }
         }
 
         const DWORD code = s_Job.Exception->ExceptionRecord->ExceptionCode;
-        if (ok != FALSE)
+        if (error == ERROR_SUCCESS)
             (void)::_snprintf_s(s_Job.Message, _TRUNCATE, "[ CRASH DUMP ] exception 0x%08lX on thread %lu: %ls\n", code,
                                 s_Job.ThreadId, s_Job.Path);
         else
@@ -165,7 +211,7 @@ namespace
             helper = ::CreateThread(nullptr, 0, RunDumpJob, nullptr, 0, nullptr);
         if (helper != nullptr)
         {
-            (void)::WaitForSingleObject(helper, 60'000);
+            (void)::WaitForSingleObject(helper, 90'000);
             ::CloseHandle(helper);
         }
         else
@@ -238,7 +284,7 @@ namespace
 
     bool Install()
     {
-        ResolveDumpDir();
+        ReadCommandLine();
         (void)::SetErrorMode(::GetErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
         s_PreviousFilter = ::SetUnhandledExceptionFilter(OnUnhandledException);
         (void)_set_error_mode(_OUT_TO_STDERR);

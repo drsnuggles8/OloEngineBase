@@ -35,6 +35,9 @@ namespace OloEngine::CrashReporterPlatform
         LPTOP_LEVEL_EXCEPTION_FILTER s_PreviousFilter = nullptr;
         std::terminate_handler s_PreviousTerminateHandler = nullptr;
         std::atomic<WriteCrashReportFn> s_WriteCrashReport{ nullptr };
+        // The thread whose exception is being reported, 0 for none. The report of a
+        // stack overflow is written by another thread than the one that crashed.
+        std::atomic<DWORD> s_CrashedThread{ 0 };
 
         const char* ExceptionCodeToString(DWORD code)
         {
@@ -85,20 +88,9 @@ namespace OloEngine::CrashReporterPlatform
             }
         }
 
-        LONG WINAPI UnhandledExceptionHandler(EXCEPTION_POINTERS* exceptionPointers)
+        void ReportUnhandledException(EXCEPTION_POINTERS* exceptionPointers)
         {
             const DWORD code = exceptionPointers->ExceptionRecord->ExceptionCode;
-
-            // Skip breakpoints in debug builds
-            if (code == EXCEPTION_BREAKPOINT || code == EXCEPTION_SINGLE_STEP)
-            {
-                if (s_PreviousFilter)
-                {
-                    return s_PreviousFilter(exceptionPointers);
-                }
-                return EXCEPTION_CONTINUE_SEARCH;
-            }
-
             std::string detail;
             if (code == EXCEPTION_ACCESS_VIOLATION && exceptionPointers->ExceptionRecord->NumberParameters >= 2)
             {
@@ -118,6 +110,47 @@ namespace OloEngine::CrashReporterPlatform
             {
                 Cb("Windows SEH Exception", detail, exceptionPointers);
             }
+        }
+
+        DWORD WINAPI ReportUnhandledExceptionThread(void* exceptionPointers)
+        {
+            ReportUnhandledException(static_cast<EXCEPTION_POINTERS*>(exceptionPointers));
+            return 0;
+        }
+
+        LONG WINAPI UnhandledExceptionHandler(EXCEPTION_POINTERS* exceptionPointers)
+        {
+            const DWORD code = exceptionPointers->ExceptionRecord->ExceptionCode;
+
+            // Skip breakpoints in debug builds
+            if (code == EXCEPTION_BREAKPOINT || code == EXCEPTION_SINGLE_STEP)
+            {
+                if (s_PreviousFilter)
+                {
+                    return s_PreviousFilter(exceptionPointers);
+                }
+                return EXCEPTION_CONTINUE_SEARCH;
+            }
+
+            s_CrashedThread.store(GetCurrentThreadId(), std::memory_order_release);
+            // A stack overflow leaves this thread a page or two, less than formatting
+            // one string takes: the report would fault again and be lost. Another
+            // thread writes it. Only then, since a new thread needs the loader lock.
+            HANDLE reporter = nullptr;
+            if (code == EXCEPTION_STACK_OVERFLOW)
+            {
+                reporter = CreateThread(nullptr, 0, ReportUnhandledExceptionThread, exceptionPointers, 0, nullptr);
+            }
+            if (reporter)
+            {
+                WaitForSingleObject(reporter, INFINITE);
+                CloseHandle(reporter);
+            }
+            else
+            {
+                ReportUnhandledException(exceptionPointers);
+            }
+            s_CrashedThread.store(0, std::memory_order_release);
 
             // Chain to the previous handler if one existed
             if (s_PreviousFilter)
@@ -210,7 +243,8 @@ namespace OloEngine::CrashReporterPlatform
         const HANDLE hFile = hFileGuard.get();
 
         MINIDUMP_EXCEPTION_INFORMATION mdei{};
-        mdei.ThreadId = GetCurrentThreadId();
+        const DWORD crashedThread = s_CrashedThread.load(std::memory_order_acquire);
+        mdei.ThreadId = crashedThread != 0 ? crashedThread : GetCurrentThreadId();
         mdei.ExceptionPointers = exceptionPointers;
         mdei.ClientPointers = FALSE;
 
