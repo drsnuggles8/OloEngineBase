@@ -485,6 +485,9 @@ namespace OloEngine::RayTracing
             GeometryClass Class = GeometryClass::Unsupported;
             // Vegetation or a coat: its build may be left out for its budget.
             bool Budgeted = false;
+            // The last build asked for was not recorded, so a structure still
+            // resident shows an older pose or older triangles until one is.
+            bool Outdated = false;
             u32 ConsecutiveRefits = 0;
             // The pose the resident structure was built from. `HasDeformation`
             // separates "built at revision 0" from "never built with a

@@ -609,6 +609,7 @@ namespace OloEngine::RayTracing
                     // structure that failed to appear.
                     state.Class = buildClass;
                     state.GeometryFingerprint = entry.Fingerprint;
+                    state.Outdated = false;
                 }
                 // A vegetation record whose deformed output was never written this
                 // frame must not be built over: the buffer still holds the previous
@@ -744,10 +745,12 @@ namespace OloEngine::RayTracing
         // retain the conservative all-or-nothing acknowledgement.
         for (const PendingBlasCommit& commit : m_PendingBlasCommits)
         {
-            if (!everyBuildRecorded && !m_Backend->WasBlasBuildRecorded(commit.Key))
-                continue;
+            const bool built = everyBuildRecorded || m_Backend->WasBlasBuildRecorded(commit.Key);
             if (auto found = m_Blas.find(commit.Key); found != m_Blas.end())
             {
+                found->second.Outdated = !built;
+                if (!built)
+                    continue;
                 found->second.Class = commit.Class;
                 found->second.GeometryFingerprint = commit.GeometryFingerprint;
                 found->second.DeformationRevision = commit.DeformationRevision;
@@ -771,9 +774,10 @@ namespace OloEngine::RayTracing
         // A failed refit or rebuild leaves the previous structure resident, so its
         // instances stay in the TLAS at the old pose or with the old triangles.
         // The backend caps only the budgeted classes, so this is always a failure.
-        const auto stale = everyBuildRecorded ? 0 : std::count_if(m_PendingBuilds.begin(), m_PendingBuilds.end(), [this](const BlasBuildRequest& build)
-                                                                  { return !build.Vegetation && !build.Groom && !m_Backend->WasBlasBuildRecorded(build.Key) &&
-                                                                           m_Backend->IsBlasResident(build.Key); });
+        // Remembered per structure: a frame whose deformed stream is untrusted asks
+        // for no build, and must not pass for a frame that caught up.
+        const auto stale = std::ranges::count_if(m_Blas, [this](const auto& entry)
+                                                 { return entry.second.Outdated && !entry.second.Budgeted && m_Backend->IsBlasResident(entry.first); });
 
         const u32 instanceCount = static_cast<u32>(m_Instances.Num());
         const TlasBuildReason requested = DecideTlasBuild(m_PreviousInstanceCount, instanceCount, topologyChanged,
