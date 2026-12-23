@@ -21,7 +21,7 @@ namespace OloEngine
 // Pause menu. Esc that no panel or tool consumed (Input::ConsumeKeyPress, the hook the HUD and
 // the build mode call) opens it after the simulation tick that saw the press. It pauses the
 // scene, so the simulation, its clock and every script stop, and offers Resume, Save (a save the
-// player names; a name the resort already uses is replaced only after a question), Settings,
+// player names; a name the resort already uses is replaced only after a question), Settings, Keys,
 // Return to main menu and Quit. Return to main menu opens the launcher scene; the game scene is
 // stopped and released like any scene switch, so the next mode starts from its file.
 namespace Kestrel
@@ -132,10 +132,13 @@ namespace Kestrel
             Menu,
             Save,
             // "This name is already used": the save it would replace is m_Replacing.
-            Replace
+            Replace,
+            // The keys and what the mouse does.
+            Keys
         };
         void DrawSavePage(Menu::Ui& ui);
         void DrawReplacePage(Menu::Ui& ui);
+        void DrawKeysPage(Menu::Ui& ui);
         void SubmitName();
         void SaveNamed(OloEngine::Scene& running);
 

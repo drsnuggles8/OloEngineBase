@@ -102,6 +102,11 @@ namespace OloEngine
             YAML::Node m_Node;
         };
 
+        constexpr std::array<std::pair<std::string_view, FrameRateDisplay>, 4> kFrameRateTokens{ { { "Default", FrameRateDisplay::GameDefault },
+                                                                                                   { "Off", FrameRateDisplay::Off },
+                                                                                                   { "Fps", FrameRateDisplay::Fps },
+                                                                                                   { "FpsAndTime", FrameRateDisplay::FpsAndTime } } };
+
         [[nodiscard]] bool ValidSize(const u32 value)
         {
             return value == 0 || (value >= kMinSize && value <= kMaxSize);
@@ -182,6 +187,21 @@ namespace OloEngine
             return text(tier) == text(GetPresetSettings(tier.Preset));
         }
     } // namespace
+
+    std::string_view ToString(const FrameRateDisplay display)
+    {
+        const auto at = std::ranges::find(kFrameRateTokens, display, &std::pair<std::string_view, FrameRateDisplay>::second);
+        return at != kFrameRateTokens.end() ? at->first : kFrameRateTokens[0].first;
+    }
+
+    bool TryParseFrameRateDisplay(const std::string_view token, FrameRateDisplay& out)
+    {
+        const auto at = std::ranges::find(kFrameRateTokens, token, &std::pair<std::string_view, FrameRateDisplay>::first);
+        if (at == kFrameRateTokens.end())
+            return false;
+        out = at->second;
+        return true;
+    }
 
     void UserGraphicsSettings::SelectPreset(const QualityPreset preset)
     {
@@ -290,6 +310,7 @@ namespace OloEngine
 
         out << YAML::Key << "Interface" << YAML::Value << YAML::BeginMap;
         out << YAML::Key << "Theme" << YAML::Value << settings.Interface.Theme;
+        out << YAML::Key << "FrameRate" << YAML::Value << std::string(ToString(settings.Interface.FrameRate));
         out << YAML::EndMap;
 
         out << YAML::EndMap << YAML::EndMap;
@@ -384,6 +405,11 @@ namespace OloEngine
         SectionReader ui(root, "Interface", problems);
         ui.Read("Theme", settings.Interface.Theme, [](const std::string& v)
                 { return v.size() <= 64; }, "a theme name");
+        if (const auto frameRate = ui.Node("FrameRate"))
+        {
+            if (!frameRate.IsScalar() || !TryParseFrameRateDisplay(frameRate.Scalar(), settings.Interface.FrameRate))
+                ui.Report("FrameRate", "Default, Off, Fps or FpsAndTime");
+        }
         return result;
     }
 
@@ -647,19 +673,19 @@ namespace OloEngine
             return written;
         }
 
-        struct ThemeEdit
+        struct InterfaceEdit
         {
-            // The file with only Interface.Theme changed; empty when the document cannot be edited.
+            // The file with only the interface settings changed; empty when the document cannot be edited.
             std::string Text;
             // The file has an Interface value that is not a section (another version's, a hand
-            // edit): a theme save would replace it, so nothing may be written.
+            // edit): an interface save would replace it, so nothing may be written.
             bool Refused = false;
         };
 
-        // `text` (a readable settings file) with only Interface.Theme set to `theme`: every other
+        // `text` (a readable settings file) with only the interface settings set to `ui`: every other
         // value keeps its written form, and keys this version does not know are kept. A missing
-        // Interface section is added.
-        [[nodiscard]] ThemeEdit WithTheme(const std::string& text, const std::string& theme)
+        // Interface section is added; a choice the player never made is not.
+        [[nodiscard]] InterfaceEdit WithInterface(const std::string& text, const UserInterfaceSettings& ui)
         {
             try
             {
@@ -672,7 +698,9 @@ namespace OloEngine
                     return { {}, true };
                 if (!section.IsMap())
                     root["Interface"] = YAML::Node(YAML::NodeType::Map);
-                root["Interface"]["Theme"] = theme;
+                root["Interface"]["Theme"] = ui.Theme;
+                if (ui.FrameRate != FrameRateDisplay::GameDefault || root["Interface"]["FrameRate"].IsDefined())
+                    root["Interface"]["FrameRate"] = std::string(ToString(ui.FrameRate));
                 YAML::Emitter out;
                 out << document;
                 if (!out.good())
@@ -719,12 +747,12 @@ namespace OloEngine
             return false;
         if (readable)
         {
-            // Only the theme changes in a readable file: its other values stay as written.
-            const auto edit = WithTheme(readable->Text, ui.Theme);
+            // Only the interface settings change in a readable file: its other values stay as written.
+            const auto edit = WithInterface(readable->Text, ui);
             if (edit.Refused)
             {
-                OLO_CORE_ERROR("[Settings] Not saving the theme: Interface in {} is not a section this version can add a theme to; "
-                               "the file is left as it is (the theme applies for this session)",
+                OLO_CORE_ERROR("[Settings] Not saving the interface settings: Interface in {} is not a section this version can write to; "
+                               "the file is left as it is (the change applies for this session)",
                                live.Path.string());
                 return false;
             }

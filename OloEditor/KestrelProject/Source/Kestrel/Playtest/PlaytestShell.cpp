@@ -2,6 +2,7 @@
 
 #include "PlaytestShell.h"
 #include "PlaytestFeedback.h"
+#include "Kestrel/Playtest/FrameRateCounter.h"
 #include "Kestrel/Playtest/MenuFlow.h"
 #include "Kestrel/Playtest/StyledMenu.h"
 
@@ -809,6 +810,7 @@ namespace Kestrel
             // Whose slots F5 saves to, and what it did (#2163).
             ResortSaves::CurrentResort Resort;
             ResortSaves::Notice SaveNotice;
+            FrameRateCounter FrameRate;
             // How many saves had ended when the launcher last read them.
             u32 SavesSeen = 0;
             // The scene being opened restores a save.
@@ -1178,6 +1180,10 @@ namespace Kestrel
                 session.SaveNotice.Covered();
             else
                 session.SaveNotice.Drawn();
+            // Not in a benchmark, whose report and pictures are its own.
+            session.FrameRate.Add(session.Shell.FrameMs());
+            if (!session.Shell.BenchmarkActive())
+                session.Screens.Corner(session.FrameRate.Text(FrameRateCounter::Shown(UserSettings::Get().Interface.FrameRate)));
             session.Screens.End();
             // Held while a screen with controls is up, the feedback form open over it included: a
             // gap when the form closes would let the wheel reach the camera.
@@ -1256,6 +1262,16 @@ namespace Kestrel
             }
             if (s_Session && s_Session->Feedback->IsOpen())
                 return true;
+            if (s_Session && key == Key::F3)
+            {
+                auto choice = UserSettings::Get().Interface;
+                choice.FrameRate = FrameRateCounter::Next(FrameRateCounter::Shown(choice.FrameRate));
+                (void)UserSettings::SaveInterface(choice); // a failed save is logged, and the choice still applies
+                // An open Settings screen edits a copy: it must not put the old choice back.
+                if (auto& settings = s_Session->Shell.Settings(); settings.IsOpen())
+                    settings.Edited().Interface.FrameRate = choice.FrameRate;
+                return true;
+            }
             // Up / Down / Tab / Enter / Space / Left / Right on a screen with controls (Esc keeps
             // its layered meaning below).
             if (s_Session && s_Session->Screens.OnKey(key))

@@ -18,11 +18,14 @@ Open `OloEditor/KestrelProject/Kestrel.oloproj` and enter Play. This scene uses 
 | Space, - / = | Pause or resume, slower or faster ([kestrel-game-ui.md](kestrel-game-ui.md)) |
 | Left click a lift (no tool active) | Open its info panel |
 
+While a tool is active, one line at the lower left says what to do next or why it cannot be done here. Rest the
+pointer on it for the numbers and the tool's keys. A command refused without a tool's line is a notice at the top.
+
 ## Trail construction
 
 Choose **Build → Pistes → Draw a piste** or press **T**. Use **Slope** to plan a descent. Click the mountain from start to finish. The two rails mark the corridor edges and the yellow post marks the selected point. Use **X** to cycle through points, **Shift-click** to move one, **[** and **]** to adjust its width and **Delete** to remove it. New points inherit the selected width.
 
-Press **F2**, type a name and press **Enter** to keep it. Text follows the active keyboard layout. Hold Backspace to delete repeatedly. A rejected purchase keeps its reason visible until the next edit or retry. **R** cycles the loaded rating choices. Check the advertised and assessed ratings, steepest gradient, cost and any refusal on the status line. Press **Enter** to build when the line is valid. **Esc** cancels the sketch. Editing a sketch is free.
+Press **F2**, type a name and press **Enter** to keep it. Text follows the active keyboard layout. Hold Backspace to delete repeatedly. A rejected purchase keeps its reason visible until the next edit or retry. **R** cycles the loaded rating choices. Check the cost and any refusal on the tool's line, and the advertised and assessed ratings in its tooltip. Press **Enter** to build when the line is valid. **Esc** cancels the sketch. Editing a sketch is free.
 
 Open **Runs** to inspect the named piste. To branch, press **T** again and move close to an existing control point or station. **Snap** shows the node number. Start there and snap the other end to a downstream point to rejoin. Two trails need a junction where they cross. Passing under an aerial lift requires enough clearance above the skiers across the full overlap. The preview explains a refusal. **Ctrl+Z** refunds an eligible placement, **Ctrl+Y** rebuilds it. Undo a dependent branch first.
 
@@ -37,8 +40,8 @@ To reproduce the forest check, run `python OloEditor/KestrelProject/Fixtures/mak
 ## Lift construction
 
 Press L (or choose a row on the build menu's **Lifts** tab) to pick a lift type. Click the bottom
-station; the line follows the cursor, the native engineering places the towers, and the status line
-shows the line's length, rise, capacity, towers, least rope clearance and price, or the reason it
+station; the line follows the cursor, the native engineering places the towers, and the tool's line
+shows the price, length, rise and capacity (its tooltip adds the towers and the least rope clearance), or the reason it
 cannot be built with its kind (gradient, span, clearance, crossing, land, cost). A second click on a
 valid line submits `Kestrel.BuildLift`, which builds the lift's construction record, its two stations
 and its segment in the piste network and the operated lift in one transaction; an invalid line is
@@ -58,14 +61,14 @@ clearing the footprint lies on; the tool sends those as the command's `Uses`, so
 dependency checks run on the game's own path. The command checks the current price, land rights,
 terrain, footprint, dependencies and ledger again before committing the building. When both funds
 and terrain would prevent a placement, the quote reports insufficient funds first. A refusal shows
-its reason on the build status line. The HUD reads cash from the resort ledger.
+its reason on the tool's line. The HUD reads cash from the resort ledger.
 
 Press Esc to leave placement mode and click a building to select it. Ctrl+T starts a paid test
 run, Ctrl+G opens the building after the test duration, and Ctrl+L closes it. A temporary daily,
 weather or safety closure is tracked independently. Ctrl+Z can undo a safe placement before the
 first opening; with no building selected it undoes the newest step that can still be undone,
-passing over opened steps and steps another relies on. The status line's undo count is the number
-of such steps. That pays back the configured share of its recorded payment. Test-run expenses
+passing over opened steps and steps another relies on. The **Undo** button at the lower left does the
+same and is dimmed while there is no such step. That pays back the configured share of its recorded payment. Test-run expenses
 stay in the ledger. Ctrl+Y quotes the current definition and checks the site again.
 
 After the first opening, select a replacement tool and press Ctrl+M to pay for a replacement at
@@ -97,7 +100,7 @@ follow that shape:
 
 - **`BuildRequest`** follows one command from its receipt: submitted, then `Pending`, then `Applied`
   or `Refused` with the module's reason. Hand it the receipt from `GameCommands.Submit` with the text
-  to show on success, and call `Poll()` each frame. `Message` is what the status line shows. A tool
+  to show on success, and call `Poll()` each frame. `Message` is what the player is told. A tool
   submits one decision at a time: `Track` refuses a second while the first is pending.
 
   ```csharp

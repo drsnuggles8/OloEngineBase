@@ -134,6 +134,11 @@ namespace Kestrel
 
         void Start(std::string buildId, std::string commit, const std::filesystem::path& creditsFile);
         void OnFrame(const OloEngine::Scene& scene);
+        // The wall-clock time from the frame before last to the last one; 0 before there were two.
+        [[nodiscard]] f32 FrameMs() const
+        {
+            return m_FrameMs;
+        }
         void Finish();
         void StartBenchmark();
         void BenchmarkFrame(OloEngine::Scene& scene);

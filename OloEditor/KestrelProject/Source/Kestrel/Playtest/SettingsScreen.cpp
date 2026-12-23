@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 
 #include "Kestrel/Playtest/SettingsScreen.h"
+#include "Kestrel/Playtest/FrameRateCounter.h"
 #include "Kestrel/Playtest/StyledMenu.h"
 
 #include "OloEngine/Core/Application.h"
@@ -24,13 +25,8 @@ namespace Kestrel
         // larger ones would cover the screen.
         constexpr std::array<VideoMode, 9> kWindowSizes{ { { 960, 540, 0 }, { 1024, 576, 0 }, { 1152, 648, 0 }, { 1280, 720, 0 }, { 1366, 768, 0 }, { 1600, 900, 0 }, { 1920, 1080, 0 }, { 2560, 1440, 0 }, { 3840, 2160, 0 } } };
 
-        // The keys KESTREL reads today. Rebinding them waits for input actions (#2083).
-        struct KeyRow
-        {
-            const char* Keys;
-            const char* Action;
-        };
-        constexpr std::array<KeyRow, 26> kKeys{ {
+        // Rebinding them waits for input actions (#2083).
+        constexpr std::array<SettingsScreen::KeyRow, 28> kKeys{ {
             { "W A S D / arrow keys", "Move the camera" },
             { "Mouse at the screen edge", "Move the camera" },
             { "Middle mouse drag", "Drag the view" },
@@ -53,7 +49,9 @@ namespace Kestrel
             { "Ctrl+T", "Test run the selected construction" },
             { "Ctrl+G / Ctrl+L", "Open / close the selected construction" },
             { "Ctrl+M / Ctrl+Delete", "Modify / demolish the selected construction" },
-            { "N", "Open the newest notification" },
+            { "Home", "Lift details: hire operators automatically; Page Up / Page Down change their limit" },
+            { "N", "Go to the newest notification" },
+            { "F3", "Frame rate: off, on, with frame time" },
             { "F5", "Quick save" },
             { "F8", "Send feedback" },
             { "Esc", "Cancel the tool or close the panel, then the pause menu" },
@@ -65,6 +63,18 @@ namespace Kestrel
                                                     : std::format("{} x {}", mode.Width, mode.Height);
         }
     } // namespace
+
+    std::span<const SettingsScreen::KeyRow> SettingsScreen::Keys()
+    {
+        return kKeys;
+    }
+
+    void SettingsScreen::DrawKeys(Menu::Ui& ui)
+    {
+        // Wrapped at each column's edge: a long row is never cut off in a small window.
+        for (const auto& row : kKeys)
+            ui.TableRow(row.Keys, row.Action);
+    }
 
     const char* SettingsScreen::ModeLabel(const WindowMode mode)
     {
@@ -353,9 +363,7 @@ namespace Kestrel
     {
         ui.Note("Rebinding keys is not available yet (#2083). These are KESTREL's keys (Page Up / Page Down scroll the list):");
         ui.Spacing();
-        // Wrapped at each column's edge: a long row is never cut off in a small window.
-        for (const auto& row : kKeys)
-            ui.TableRow(row.Keys, row.Action);
+        DrawKeys(ui);
     }
 
     void SettingsScreen::DrawInterface(Menu::Ui& ui)
@@ -370,6 +378,13 @@ namespace Kestrel
             ui.Warning(std::format("The saved theme \"{}\" is not one of KESTREL's themes, so {} is shown.", m_Edit.Interface.Theme,
                                    current.DisplayName));
         ui.Spacing();
-        ui.Note("The theme styles these menus and the in-game HUD. The HUD's own theme switcher changes the same setting.");
+        ui.Note("The theme styles these menus and the game's panels.");
+        ui.Spacing();
+        constexpr std::array<FrameRateDisplay, 3> displays{ FrameRateDisplay::Off, FrameRateDisplay::Fps, FrameRateDisplay::FpsAndTime };
+        const FrameRateDisplay shown = FrameRateCounter::Shown(m_Edit.Interface.FrameRate);
+        const auto at = static_cast<sizet>(std::ranges::find(displays, shown) - displays.begin());
+        if (const i32 step = ui.Stepper("Frame rate", FrameRateCounter::Label(shown), at > 0, at + 1 < displays.size()); step != 0)
+            m_Edit.Interface.FrameRate = displays[static_cast<sizet>(static_cast<i32>(at) + step)];
+        ui.Note("Shown in the lower left corner. F3 switches it while you play.");
     }
 } // namespace Kestrel

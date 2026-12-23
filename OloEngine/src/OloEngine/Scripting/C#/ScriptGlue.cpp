@@ -43,6 +43,7 @@
 #include <cmath>
 #include <cstring>
 #include <span>
+#include "OloEngine/UI/UITextLayout.h"
 #include "OloEngine/Animation/MorphTargets/FacialExpressionLibrary.h"
 #include "OloEngine/AI/AIComponents.h"
 #include "OloEngine/Gameplay/Inventory/InventoryComponents.h"
@@ -4811,6 +4812,59 @@ namespace OloEngine
         return ScriptEngine::CreateString(font ? font->GetPath().c_str() : "");
     }
 
+    // The canvas units a label takes at the size it is drawn, wrapped at `maxWidth` (0: only at
+    // its newlines).
+    static void UITextComponent_Measure(UUID entityID, f32 maxWidth, glm::vec2* outSize)
+    {
+        *outSize = { 0.0f, 0.0f };
+        Scene* scene = ScriptEngine::GetSceneContext();
+        if (!scene)
+            return;
+        if (auto entityOpt = scene->TryGetEntityWithUUID(entityID); entityOpt && entityOpt->HasComponent<UITextComponent>())
+            *outSize = UITextLayout::Measure(entityOpt->GetComponent<UITextComponent>(), maxWidth);
+    }
+
+    static u64 UIPanelComponent_GetBackgroundTexture(UUID entityID)
+    {
+        Scene* scene = ScriptEngine::GetSceneContext();
+        if (!scene)
+            return 0;
+        auto entityOpt = scene->TryGetEntityWithUUID(entityID);
+        if (!entityOpt || !entityOpt->HasComponent<UIPanelComponent>())
+            return 0;
+        const auto& texture = entityOpt->GetComponent<UIPanelComponent>().m_BackgroundTexture;
+        return texture ? static_cast<u64>(texture->GetHandle()) : 0;
+    }
+
+    static bool UIPanelComponent_SetBackgroundTexture(UUID entityID, u64 handle)
+    {
+        Scene* scene = ScriptEngine::GetSceneContext();
+        if (!scene)
+            return false;
+        auto entityOpt = scene->TryGetEntityWithUUID(entityID);
+        if (!entityOpt || !entityOpt->HasComponent<UIPanelComponent>())
+            return false;
+        auto& panel = entityOpt->GetComponent<UIPanelComponent>();
+        if (handle == 0)
+        {
+            panel.m_BackgroundTexture = nullptr;
+            return true;
+        }
+        if (panel.m_BackgroundTexture && static_cast<u64>(panel.m_BackgroundTexture->GetHandle()) == handle)
+            return true;
+        const AssetHandle asset{ handle };
+        if (!AssetManager::IsAssetHandleValid(asset) || AssetManager::GetAssetType(asset) != AssetType::Texture2D)
+        {
+            OLO_CORE_WARN("[ScriptGlue] UIPanelComponent_SetBackgroundTexture: {} is not a texture asset", handle);
+            return false;
+        }
+        auto texture = AssetManager::GetAsset<Texture2D>(asset);
+        if (!texture)
+            return false;
+        panel.m_BackgroundTexture = std::move(texture);
+        return true;
+    }
+
     static bool UITextComponent_SetFont(UUID entityID, MonoString* fontPath)
     {
         Scene* scene = ScriptEngine::GetSceneContext();
@@ -5044,6 +5098,9 @@ namespace OloEngine
         ///////////////////////////////////////////////////////////////
         OLO_ADD_INTERNAL_CALL(UITextComponent_GetFont);
         OLO_ADD_INTERNAL_CALL(UITextComponent_SetFont);
+        OLO_ADD_INTERNAL_CALL(UITextComponent_Measure);
+        OLO_ADD_INTERNAL_CALL(UIPanelComponent_GetBackgroundTexture);
+        OLO_ADD_INTERNAL_CALL(UIPanelComponent_SetBackgroundTexture);
         OLO_ADD_INTERNAL_CALL(LightProbeVolumeComponent_Dirty);
         OLO_ADD_INTERNAL_CALL(LightProbeVolumeComponent_GetTotalProbeCount);
 

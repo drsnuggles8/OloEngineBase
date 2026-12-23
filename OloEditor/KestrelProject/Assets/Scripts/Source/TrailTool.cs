@@ -423,7 +423,7 @@ namespace Kestrel
             if (m_Line.Count < 2)
             {
                 Draw(cursor.HasValue ? hit : (Vector3?)null, true);
-                return $"{m_Title}\nClick the mountain to {(m_Line.Count == 0 ? "start" : "extend")}   F2 name   R rating   [ ] width   Esc cancel";
+                return $"{m_Title}\nClick the mountain to {(m_Line.Count == 0 ? "start" : "extend")} the piste";
             }
 
             if (build)
@@ -439,9 +439,10 @@ namespace Kestrel
             }
             if (Refusal != null && Refusal.Contains("tower stands inside the trail"))
                 return $"{m_Title}\nTower inside piste. Move the marked bend out or use [ to narrow it.";
-            string action = m_Edit == 0 ? "build" : $"replace   Credit {KestrelMoney.FormatMoney(m_Credit)}";
+            string action = m_Edit == 0 ? $"build it for {KestrelMoney.FormatMoney(m_Quote.Cost)}"
+                                        : $"replace it for {KestrelMoney.FormatMoney(m_Quote.Cost)}, {KestrelMoney.FormatMoney(m_Credit)} back";
             string verdict = Refusal == null
-                ? $"{KestrelMoney.FormatMoney(m_Quote.Cost)}   Enter {action}   X select   Shift-click move   Del remove"
+                ? $"Enter to {action}, or click to extend it"
                 : ConstructionCommands.Advice(Refusal);
             return $"{m_Title}   Assessed {m_Assessed ?? "—"}\n{verdict}";
         }

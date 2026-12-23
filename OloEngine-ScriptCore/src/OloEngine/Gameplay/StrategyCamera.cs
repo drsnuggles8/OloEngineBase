@@ -76,8 +76,10 @@ namespace OloEngine
             cursor.X >= 0 && cursor.Y >= 0 && cursor.X < viewport.X && cursor.Y < viewport.Y;
 
         /// <summary>Drive the camera from WASD or the arrows, viewport edges, middle drag,
-        /// right drag, wheel, Q/E and Page Up/Down. Keyboard and mouse controls require the pointer over Play.</summary>
-        public bool StepFromInput(Entity camera, float dt, Vector2 cursor, Vector2 viewport)
+        /// right drag, wheel, Q/E and Page Up/Down. Keyboard and mouse controls require the pointer over Play.
+        /// With <paramref name="wheelTaken"/> the wheel turns something else (a scrolling panel under the
+        /// pointer) and does not zoom.</summary>
+        public bool StepFromInput(Entity camera, float dt, Vector2 cursor, Vector2 viewport, bool wheelTaken = false)
         {
             bool inside = IsOverViewport(cursor, viewport);
             bool orbiting = inside && Input.IsMouseButtonDown(1);
@@ -106,7 +108,7 @@ namespace OloEngine
                 }
                 orbit.X += dt * (Down(KeyCode.Q) - Down(KeyCode.E));
                 zoom = dt * (Down(KeyCode.PageDown) - Down(KeyCode.PageUp)) * 2.5f;
-                if (m_HadPointer)
+                if (m_HadPointer && !wheelTaken)
                     zoom -= (float)(wheel - m_PreviousWheel) * 0.22f;
             }
 

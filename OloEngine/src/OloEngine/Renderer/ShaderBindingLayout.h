@@ -1159,7 +1159,7 @@ namespace OloEngine
             glm::mat4 InverseDecalTransform;
             glm::mat4 InverseViewProjection; // Precomputed on CPU to avoid per-fragment inverse()
             glm::vec4 DecalColor;
-            glm::vec4 DecalParams; // x = fadeDistance, y = normalAngleThreshold, z/w = unused
+            glm::vec4 DecalParams; // x = fadeDistance, y = normalAngleThreshold, z = receiver query, w = class pattern spacing
 
             static constexpr u32 GetSize()
             {
@@ -5252,7 +5252,7 @@ layout(std140, binding = 21) uniform DecalData {
     mat4 u_InverseDecalTransform;
     mat4 u_InverseViewProjection;
     vec4 u_DecalColor;
-    vec4 u_DecalParams; // x = fadeDistance, y = normalAngleThreshold, z/w = unused
+    vec4 u_DecalParams; // x = fadeDistance, y = normalAngleThreshold, z = receiver query, w = class pattern spacing
 };)";
         }
 

@@ -372,6 +372,22 @@ namespace Kestrel::Tests
                     save("pause-save-page", t);
                     (void)menu.KeyPressed(Key::Escape, scene, true, settings);
 
+                    // The Keys page (#2207), with the frame rate in its corner: Resume, Save, Settings, Keys.
+                    const auto drawWithRate = [&]()
+                    {
+                        EXPECT_TRUE(menu.Draw(ui, true, settings));
+                        ui.Corner("144 FPS   6.9 ms");
+                    };
+                    captureScreen(scene, &themes[t], drawWithRate, false, /*input=*/true);
+                    for (const auto key : { Key::Down, Key::Down, Key::Down, Key::Down, Key::Enter })
+                    {
+                        EXPECT_TRUE(ui.OnKey(key));
+                        captureScreen(scene, &themes[t], drawWithRate, false, /*input=*/true);
+                    }
+                    captureScreen(scene, &themes[t], drawWithRate, false, /*input=*/true);
+                    save("pause-keys", t);
+                    (void)menu.KeyPressed(Key::Escape, scene, true, settings);
+
                     settings.Open(SettingsScreen::Tab::Graphics, CaptureModes(), kCaptureDesktop);
                     PrepareEdit(settings, themes[t]);
                     captureScreen(scene, &themes[t], drawMenu, false);
@@ -413,21 +429,20 @@ namespace Kestrel::Tests
                 }
             }
 
-            // Alpine Enamel is the light theme: its main menu card is lighter than the dark two.
+            // A light theme's main menu card is lighter than a dark one's.
             // The card is centred; sample its middle band below the title.
-            std::array<f64, 3> card{};
-            for (sizet t = 0; t < themes.size(); ++t)
-                card[t] = MeanLuminance(find("main", t), 760, 380, 1160, 700);
-            std::cout << "[KestrelMenu] main card luminance: " << card[0] << ' ' << card[1] << ' ' << card[2] << '\n';
+            std::vector<f64> card(themes.size());
             for (sizet t = 0; t < themes.size(); ++t)
             {
-                if (themes[t].Key == "alpine-enamel")
+                card[t] = MeanLuminance(find("main", t), 760, 380, 1160, 700);
+                std::cout << "[KestrelMenu] main card luminance " << themes[t].Key << ": " << card[t] << '\n';
+            }
+            for (sizet t = 0; t < themes.size(); ++t)
+            {
+                for (sizet o = 0; o < themes.size(); ++o)
                 {
-                    for (sizet o = 0; o < themes.size(); ++o)
-                    {
-                        if (o != t)
-                            EXPECT_GT(card[t], card[o] + 40.0) << "Alpine Enamel's card should be the light one";
-                    }
+                    if (themes[t].IsLight && !themes[o].IsLight)
+                        EXPECT_GT(card[t], card[o] + 40.0) << themes[t].Key << " is a light theme, " << themes[o].Key << " a dark one";
                 }
             }
 

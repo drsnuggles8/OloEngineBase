@@ -1414,6 +1414,23 @@ if (auto node = entity["UIButtonComponent"]; node)
     comp.m_Selected = node["Selected"].as<bool>(comp.m_Selected);
     comp.m_SelectedColor = node["SelectedColor"].as<glm::vec4>(comp.m_SelectedColor);
     comp.m_DisabledDashed = node["DisabledDashed"].as<bool>(comp.m_DisabledDashed);
+    if (const int v = node["Outline"].as<int>(static_cast<int>(comp.m_Outline)); v >= static_cast<int>(0) && v <= static_cast<int>(17))
+        comp.m_Outline = static_cast<decltype(comp.m_Outline)>(v);
+    if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["OutlineSize"], v))
+        comp.m_OutlineSize = std::clamp(v, static_cast<f32>(0), static_cast<f32>(4096));
+    comp.m_OutlineAngles = node["OutlineAngles"].as<glm::vec2>(comp.m_OutlineAngles);
+    comp.m_LineColor = node["LineColor"].as<glm::vec4>(comp.m_LineColor);
+    if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["LineWidth"], v))
+        comp.m_LineWidth = std::clamp(v, static_cast<f32>(0), static_cast<f32>(4096));
+    if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["LineInset"], v))
+        comp.m_LineInset = std::clamp(v, static_cast<f32>(0), static_cast<f32>(4096));
+    if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["Sheen"], v))
+        comp.m_Sheen = std::clamp(v, static_cast<f32>(0), static_cast<f32>(1));
+    if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["Depth"], v))
+        comp.m_Depth = std::clamp(v, static_cast<f32>(0), static_cast<f32>(4096));
+    if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["Hatch"], v))
+        comp.m_Hatch = std::clamp(v, static_cast<f32>(-4096), static_cast<f32>(4096));
+    comp.m_Radial = node["Radial"].as<bool>(comp.m_Radial);
 }
 
 if (auto node = entity["UICanvasComponent"]; node)
@@ -1535,6 +1552,25 @@ if (auto node = entity["UIPanelComponent"]; node)
         comp.m_ShadowBlur = std::clamp(v, static_cast<f32>(0), static_cast<f32>(4096));
     comp.m_ShadowColor = node["ShadowColor"].as<glm::vec4>(comp.m_ShadowColor);
     comp.m_Pill = node["Pill"].as<bool>(comp.m_Pill);
+    if (const int v = node["Outline"].as<int>(static_cast<int>(comp.m_Outline)); v >= static_cast<int>(0) && v <= static_cast<int>(17))
+        comp.m_Outline = static_cast<decltype(comp.m_Outline)>(v);
+    if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["OutlineSize"], v))
+        comp.m_OutlineSize = std::clamp(v, static_cast<f32>(0), static_cast<f32>(4096));
+    comp.m_OutlineAngles = node["OutlineAngles"].as<glm::vec2>(comp.m_OutlineAngles);
+    comp.m_LineColor = node["LineColor"].as<glm::vec4>(comp.m_LineColor);
+    if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["LineWidth"], v))
+        comp.m_LineWidth = std::clamp(v, static_cast<f32>(0), static_cast<f32>(4096));
+    if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["LineInset"], v))
+        comp.m_LineInset = std::clamp(v, static_cast<f32>(0), static_cast<f32>(4096));
+    if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["Sheen"], v))
+        comp.m_Sheen = std::clamp(v, static_cast<f32>(0), static_cast<f32>(1));
+    if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["Depth"], v))
+        comp.m_Depth = std::clamp(v, static_cast<f32>(0), static_cast<f32>(4096));
+    if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["Hatch"], v))
+        comp.m_Hatch = std::clamp(v, static_cast<f32>(-4096), static_cast<f32>(4096));
+    comp.m_Radial = node["Radial"].as<bool>(comp.m_Radial);
+    if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["TextureTile"], v))
+        comp.m_TextureTile = std::clamp(v, static_cast<f32>(0), static_cast<f32>(4096));
 }
 
 if (auto node = entity["UIProgressBarComponent"]; node)
@@ -1555,6 +1591,7 @@ if (auto node = entity["UIProgressBarComponent"]; node)
         comp.m_SegmentGap = std::clamp(v, static_cast<f32>(0), static_cast<f32>(4096));
     if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["CornerRadius"], v))
         comp.m_CornerRadius = std::clamp(v, static_cast<f32>(0), static_cast<f32>(4096));
+    comp.m_SegmentIcon = node["SegmentIcon"].as<std::string>(comp.m_SegmentIcon);
 }
 
 if (auto node = entity["UIRectTransformComponent"]; node)
@@ -1615,6 +1652,7 @@ if (auto node = entity["UITextComponent"]; node)
         comp.m_Kerning = v;
     if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["LineSpacing"], v))
         comp.m_LineSpacing = v;
+    comp.m_WordWrap = node["WordWrap"].as<bool>(comp.m_WordWrap);
 }
 
 if (auto node = entity["UIToggleComponent"]; node)

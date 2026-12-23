@@ -921,6 +921,12 @@ namespace OloEngine
 		internal static extern string UITextComponent_GetFont(ulong entityID);
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern bool UITextComponent_SetFont(ulong entityID, string fontPath);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UITextComponent_Measure(ulong entityID, float maxWidth, out Vector2 size);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern ulong UIPanelComponent_GetBackgroundTexture(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern bool UIPanelComponent_SetBackgroundTexture(ulong entityID, ulong handle);
 		#endregion
 	}
 }

@@ -619,10 +619,8 @@ namespace Kestrel::Tests
         const auto& line = frame.Lines.at(built.Record);
         EXPECT_EQ(line.Occupied, 1u);
         EXPECT_LT(glm::distance(line.Grips[grip][3], bottom), 1e-4f);
-        // The chair takes the guest before the next tick; until then the sign and the panel both
-        // say, at one instant, that it waits and nobody rides.
+        // The chair takes the guest before the next tick.
         EXPECT_EQ(line.Queue, 0u);
-        EXPECT_EQ(LiftVisuals::StationSign(built.Record, line), std::format("Lift #{} open   1 waiting, 0 min   0 riding", built.Record));
         LiftVisuals::Present(scene, frame, tick + 2.76, false);
         EXPECT_EQ(frame.Riders.at(rider).Grip, grip);
     }
@@ -2923,7 +2921,7 @@ namespace Kestrel::Tests
                 const f32 halfGauge = line.Gauge * 0.5f;
                 const f32 wheelRadius = halfGauge;
                 const glm::vec3 wheelUp(0.0f, 1.0f, 0.0f); // every wheel lies level
-                // The sign shows whether a lift runs. Nothing else is added to the station's model:
+                // A symbol shows when a lift needs the player. Nothing else is added to the station's model:
                 // the owner saw the old signal arm as a red thing sticking out of the lift.
                 for (const u64 id : world.SharedOwners)
                 {
@@ -3167,7 +3165,8 @@ namespace Kestrel::Tests
         EXPECT_GT(off, 10u);
     }
 
-    TEST_F(KestrelLiftTool, StationLabelsUseReadableScreenSpaceUIAndSurviveRebase)
+    // The symbol over a valley station (#2207), with the view's size and the text's.
+    TEST_F(KestrelLiftTool, AClosedLiftHasOneSymbolThatGoesWhenItIsTestedAndSurvivesARebase)
     {
         auto& scene = *m_Scene;
         StartSite(scene, false);
@@ -3176,46 +3175,39 @@ namespace Kestrel::Tests
         LiftVisuals::World world;
         LiftVisuals::Present(scene, world, 0.0, true);
         ASSERT_TRUE(world.Lines.contains(built.Record));
-        const auto& line = world.Lines.at(built.Record);
-        for (i32 end = 0; end < 2; ++end)
-        {
-            const auto entity = scene.TryGetEntityWithUUID(UUID(line.Labels[end]));
-            ASSERT_TRUE(entity);
-            ASSERT_TRUE(entity->HasComponent<UICanvasComponent>());
-            ASSERT_TRUE(entity->HasComponent<UIRectTransformComponent>());
-            ASSERT_TRUE(entity->HasComponent<UIWorldAnchorComponent>());
-            ASSERT_TRUE(entity->HasComponent<UIPanelComponent>());
-            ASSERT_TRUE(entity->HasComponent<UITextComponent>());
-            EXPECT_FALSE(entity->HasComponent<TextComponent>());
-            const auto& canvas = entity->GetComponent<UICanvasComponent>();
-            EXPECT_EQ(canvas.m_RenderMode, UICanvasRenderMode::ScreenSpaceOverlay);
-            EXPECT_EQ(canvas.m_ScaleMode, UICanvasScaleMode::ConstantPixelSize);
-            EXPECT_LT(canvas.m_SortOrder, 0);
-            const auto& text = entity->GetComponent<UITextComponent>();
-            EXPECT_GE(text.m_FontSize, 14.0f);
-            EXPECT_FALSE(text.m_Text.empty());
-            const auto& rect = entity->GetComponent<UIRectTransformComponent>();
-            EXPECT_GE(rect.m_SizeDelta.x, 72.0f);
-            EXPECT_GE(rect.m_SizeDelta.y, 24.0f);
-            EXPECT_EQ(entity->GetComponent<UIWorldAnchorComponent>().m_TargetEntity, entity->GetUUID());
-        }
-        Apply(scene, C::kTest, C::ObjectCommand{ built.Record });
-        LiftVisuals::Present(scene, world, 1.0, true);
-        const auto bottom = scene.TryGetEntityWithUUID(UUID(world.Lines.at(built.Record).Labels[0]));
-        ASSERT_TRUE(bottom);
-        EXPECT_NE(bottom->GetComponent<UITextComponent>().m_Text.find("Test run"), std::string::npos);
-        const glm::vec3 beforePos = bottom->GetComponent<TransformComponent>().Translation;
+        const u64 id = world.Lines.at(built.Record).Symbol;
+        const auto entity = scene.TryGetEntityWithUUID(UUID(id));
+        ASSERT_TRUE(entity);
+        ASSERT_TRUE(entity->HasComponent<UIWorldAnchorComponent>());
+        ASSERT_TRUE(entity->HasComponent<UIPanelComponent>());
+        ASSERT_TRUE(entity->HasComponent<UIImageComponent>());
+        EXPECT_FALSE(entity->HasComponent<UITextComponent>()) << "no block of text over a lift";
+        const auto& canvas = entity->GetComponent<UICanvasComponent>();
+        EXPECT_EQ(canvas.m_RenderMode, UICanvasRenderMode::ScreenSpaceOverlay);
+        EXPECT_LT(canvas.m_SortOrder, 0) << "under the HUD";
+        // Built and not opened yet: closed, and a barred disc says so.
+        EXPECT_EQ(entity->GetComponent<UIImageComponent>().m_IconName, "no");
+        EXPECT_GT(entity->GetComponent<UIPanelComponent>().m_BackgroundColor.a, 0.5f);
+        EXPECT_EQ(entity->GetComponent<UIWorldAnchorComponent>().m_TargetEntity, entity->GetUUID());
+        EXPECT_GE(entity->GetComponent<UIRectTransformComponent>().m_SizeDelta.x, 24.0f);
+
+        const glm::vec3 beforePos = entity->GetComponent<TransformComponent>().Translation;
         const glm::vec3 shift(-120.0f, 5.0f, 340.0f);
         scene.RebaseOrigin(shift);
-        EXPECT_LT(glm::distance(bottom->GetComponent<TransformComponent>().Translation, beforePos + shift), 1e-4f);
-        const auto labelIds = world.Lines.at(built.Record).Labels;
+        EXPECT_LT(glm::distance(entity->GetComponent<TransformComponent>().Translation, beforePos + shift), 1e-4f);
+
+        Apply(scene, C::kTest, C::ObjectCommand{ built.Record });
+        LiftVisuals::Present(scene, world, 1.0, true);
+        ASSERT_EQ(world.Lines.at(built.Record).Symbol, id);
+        EXPECT_TRUE(entity->GetComponent<UIImageComponent>().m_IconName.empty()) << "a lift being tested needs nobody";
+        EXPECT_LE(entity->GetComponent<UIPanelComponent>().m_BackgroundColor.a, 1e-4f);
+
         Apply(scene, C::kUndo, C::ObjectCommand{ built.Record });
         LiftVisuals::Present(scene, world, 2.0, true);
-        for (const u64 id : labelIds)
-            EXPECT_FALSE(scene.TryGetEntityWithUUID(UUID(id)));
+        EXPECT_FALSE(scene.TryGetEntityWithUUID(UUID(id)));
     }
 
-    TEST_F(KestrelLiftTool, StationLabelsCullOverlappingDistantStationsAndRecoverWhenCameraMoves)
+    TEST_F(KestrelLiftTool, SymbolsNeverOverlapKeepTheirShareOfTheViewAndAreFoundUnderThePointer)
     {
         auto& scene = *m_Scene;
         StartSite(scene, false);
@@ -3228,8 +3220,7 @@ namespace Kestrel::Tests
             records[static_cast<sizet>(i)] = built.Record;
         }
 
-        // Primary camera looking along the row of bottom stations so distant labels
-        // project directly behind nearer ones, matching the 10-lift station view.
+        // Looking along the row of valley stations, so far symbols lie behind nearer ones.
         Entity camEntity = scene.CreateEntity("Camera");
         auto& camComp = camEntity.AddComponent<CameraComponent>();
         camComp.Primary = true;
@@ -3245,98 +3236,42 @@ namespace Kestrel::Tests
             camXform.Translation = eye;
             camXform.SetRotationEuler(glm::eulerAngles(glm::quat_cast(look)));
         };
-        aimCamera({ 36.0f, 16.0f, 150.0f }, { 40.0f, 11.0f, 20.0f });
-        scene.OnViewportResize(1920, 1080);
 
         LiftVisuals::World world;
-        LiftVisuals::Present(scene, world, 0.0, true);
-        const glm::mat4 vp = camComp.Camera.GetProjection() * glm::inverse(scene.GetWorldTransform(static_cast<entt::entity>(camEntity)));
-        UILayoutSystem::ResolveLayout(scene, 1920, 1080, vp);
-
-        struct VisibleBox
+        const auto check = [&](u32 width, u32 height, u64 nearest)
         {
-            u64 Record = 0;
-            i32 End = 0;
-            glm::vec2 Pos{ 0.0f };
-            glm::vec2 Size{ 0.0f };
-        };
-        const auto collectVisible = [&](const glm::mat4& activeVP, i32& outInViewportCulled) -> std::vector<VisibleBox>
-        {
-            std::vector<VisibleBox> boxes;
-            outInViewportCulled = 0;
-            for (const u64 rec : records)
+            scene.OnViewportResize(width, height);
+            LiftVisuals::Present(scene, world, 0.0, true);
+            const glm::mat4 vp = camComp.Camera.GetProjection() * glm::inverse(scene.GetWorldTransform(static_cast<entt::entity>(camEntity)));
+            UILayoutSystem::ResolveLayout(scene, width, height, vp);
+            ASSERT_GT(world.PlacedSymbols.Num(), 0);
+            EXPECT_LT(world.PlacedSymbols.Num(), world.SymbolCandidates.Num()) << "symbols behind others wait";
+            bool nearestShown = false;
+            for (i32 a = 0; a < world.PlacedSymbols.Num(); ++a)
             {
-                const auto& line = world.Lines.at(rec);
-                for (i32 end = 0; end < 2; ++end)
+                const auto& slot = world.PlacedSymbols[a];
+                nearestShown |= slot.Record == nearest;
+                const auto entity = scene.TryGetEntityWithUUID(UUID(slot.Entity));
+                ASSERT_TRUE(entity && entity->HasComponent<UIResolvedRectComponent>());
+                const auto& rect = entity->GetComponent<UIResolvedRectComponent>();
+                // Where it is drawn is where the pointer finds it.
+                EXPECT_LT(glm::distance(rect.m_Position, slot.Min), 1.5f);
+                EXPECT_NEAR(rect.m_Size.y / static_cast<f32>(height), 28.0f / 1080.0f, 0.002f);
+                EXPECT_EQ(LiftVisuals::SymbolAt(world, rect.m_Position + rect.m_Size * 0.5f), slot.Record);
+                for (i32 b = 0; b < a; ++b)
                 {
-                    const auto entity = scene.TryGetEntityWithUUID(UUID(line.Labels[end]));
-                    EXPECT_TRUE(entity);
-                    if (!entity)
-                        continue;
-                    const auto& text = entity->GetComponent<UITextComponent>();
-                    const auto& panel = entity->GetComponent<UIPanelComponent>();
-                    const auto& anchor = entity->GetComponent<UIWorldAnchorComponent>();
-                    if (text.m_Text.empty())
-                    {
-                        EXPECT_EQ(static_cast<u64>(anchor.m_TargetEntity), 0u);
-                        EXPECT_LE(panel.m_BackgroundColor.a, 1e-4f);
-                        const glm::vec3 wp = scene.ComputeWorldPosition(*entity) + anchor.m_WorldOffset;
-                        const glm::vec4 clip = activeVP * glm::vec4(wp, 1.0f);
-                        if (clip.w > 0.0f)
-                        {
-                            const glm::vec3 ndc = glm::vec3(clip) / clip.w;
-                            if (ndc.x >= -1.0f && ndc.x <= 1.0f && ndc.y >= -1.0f && ndc.y <= 1.0f &&
-                                ndc.z >= -1.0f && ndc.z <= 1.0f)
-                                ++outInViewportCulled;
-                        }
-                        continue;
-                    }
-                    EXPECT_EQ(anchor.m_TargetEntity, entity->GetUUID());
-                    EXPECT_GT(panel.m_BackgroundColor.a, 0.5f);
-                    const bool hasResolved = entity->HasComponent<UIResolvedRectComponent>();
-                    EXPECT_TRUE(hasResolved);
-                    if (!hasResolved)
-                        continue;
-                    const auto& resolved = entity->GetComponent<UIResolvedRectComponent>();
-                    boxes.push_back(VisibleBox{ rec, end, resolved.m_Position, resolved.m_Size });
+                    const auto& other = world.PlacedSymbols[b];
+                    EXPECT_FALSE(slot.Min.x < other.Max.x && other.Min.x < slot.Max.x && slot.Min.y < other.Max.y && other.Min.y < slot.Max.y);
                 }
             }
-            for (sizet a = 0; a < boxes.size(); ++a)
-            {
-                for (sizet b = a + 1; b < boxes.size(); ++b)
-                {
-                    const bool overlaps = boxes[a].Pos.x < boxes[b].Pos.x + boxes[b].Size.x &&
-                                          boxes[a].Pos.x + boxes[a].Size.x > boxes[b].Pos.x &&
-                                          boxes[a].Pos.y < boxes[b].Pos.y + boxes[b].Size.y &&
-                                          boxes[a].Pos.y + boxes[a].Size.y > boxes[b].Pos.y;
-                    EXPECT_FALSE(overlaps) << "Labels overlap between record " << boxes[a].Record << ":" << boxes[a].End
-                                           << " and " << boxes[b].Record << ":" << boxes[b].End;
-                }
-            }
-            return boxes;
+            EXPECT_TRUE(nearestShown) << "of lifts that need the same, the nearest keeps its symbol";
+            EXPECT_EQ(LiftVisuals::SymbolAt(world, glm::vec2(1.0f)), 0u);
         };
-
-        i32 culledCount = 0;
-        const auto visibleFirst = collectVisible(vp, culledCount);
-        EXPECT_GT(culledCount, 0);
-        // The closest bottom station (records[5] at z=130) must stay visible and unobstructed.
-        const auto frontLabel = scene.TryGetEntityWithUUID(UUID(world.Lines.at(records[5]).Labels[0]));
-        ASSERT_TRUE(frontLabel);
-        EXPECT_FALSE(frontLabel->GetComponent<UITextComponent>().m_Text.empty());
-        EXPECT_GT(visibleFirst.size(), 0u);
-
-        // Move the camera directly in front of the farthest station (records[0] at z=20):
-        // its label must recover with intact text and remain non-overlapping.
+        aimCamera({ 36.0f, 16.0f, 150.0f }, { 40.0f, 11.0f, 20.0f });
+        ASSERT_NO_FATAL_FAILURE(check(1920, 1080, records[5]));
+        ASSERT_NO_FATAL_FAILURE(check(3840, 2160, records[5]));
+        // From the other end of the row the far station's symbol is back.
         aimCamera({ 36.0f, 16.0f, 0.0f }, { 40.0f, 11.0f, 130.0f });
-        LiftVisuals::Present(scene, world, 1.0, true);
-        const glm::mat4 vp2 = camComp.Camera.GetProjection() * glm::inverse(scene.GetWorldTransform(static_cast<entt::entity>(camEntity)));
-        UILayoutSystem::ResolveLayout(scene, 1920, 1080, vp2);
-        i32 culledSecond = 0;
-        const auto visibleSecond = collectVisible(vp2, culledSecond);
-        EXPECT_GT(culledSecond, 0);
-        EXPECT_GT(visibleSecond.size(), 0u);
-        const auto backLabel = scene.TryGetEntityWithUUID(UUID(world.Lines.at(records[0]).Labels[0]));
-        ASSERT_TRUE(backLabel);
-        EXPECT_FALSE(backLabel->GetComponent<UITextComponent>().m_Text.empty());
+        ASSERT_NO_FATAL_FAILURE(check(1920, 1080, records[0]));
     }
 } // namespace Kestrel::Tests

@@ -1223,7 +1223,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(L::Find(*m_Scene)->OperatorLimit, L::kMaxLifts);
     }
 
-    TEST_F(KestrelLiftsHud, TheServicesLineShowsTheLiftsQueueAndWait)
+    TEST_F(KestrelLiftsHud, TheResortsPanelShowsHowTheLiftsRunAndTheLongestQueue)
     {
         StartWorld(*m_Scene);
         AddLift(*m_Scene, 120, "kestrel.lift.t_bar", 0);
@@ -1235,13 +1235,26 @@ namespace Kestrel::Tests
         m_Scene->CreateEntity("Strategy Camera").AddComponent<CameraComponent>();
         Entity feed = m_Scene->CreateEntity("Feed Text 0");
         feed.AddComponent<UITextComponent>();
-        Entity hud = m_Scene->CreateEntity("Kestrel.UI.KestrelHud");
+        Entity lifts = m_Scene->CreateEntity("Resort Text 3");
+        lifts.AddComponent<UITextComponent>();
+        Entity hud = m_Scene->CreateEntity("Kestrel HUD");
         hud.AddComponent<ScriptComponent>().ClassName = "Kestrel.UI.KestrelHud";
         ScriptEngine::OnCreateEntity(hud);
         ASSERT_TRUE(ScriptEngine::GetEntityScriptInstance(hud.GetUUID()));
         RunFrames(2, 0.0f);
 
-        const std::string& line = feed.GetComponent<UITextComponent>().m_Text;
+        ScriptClass checks("Kestrel.UI", "ThemeChecks");
+        MonoMethod* open = checks.GetMethod("SetResortPanelOpen", 1);
+        ASSERT_NE(open, nullptr);
+        bool shown = true;
+        void* args[] = { &shown };
+        bool threw = false;
+        (void)checks.InvokeMethod(nullptr, open, args, &threw);
+        ASSERT_FALSE(threw);
+        RunFrames(1, 0.0f);
+        EXPECT_EQ(feed.GetComponent<UITextComponent>().m_Text, "") << "how the lifts run is a state: it is not in the feed (#2207)";
+
+        const std::string& line = lifts.GetComponent<UITextComponent>().m_Text;
         const u32 queue = LiftOf(*m_Scene, 120).QueueLength();
         ASSERT_GT(queue, 0u);
         EXPECT_TRUE(line.starts_with("Lifts 1 of 2 running")) << line;

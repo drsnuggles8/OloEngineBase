@@ -1292,6 +1292,16 @@ registry.push_back(OLO_GFW_FIELD(UIButtonComponent, "Pill", m_Pill));
 registry.push_back(OLO_GFW_FIELD(UIButtonComponent, "Selected", m_Selected));
 registry.push_back(OLO_GFW_FIELD(UIButtonComponent, "SelectedColor", m_SelectedColor));
 registry.push_back(OLO_GFW_FIELD(UIButtonComponent, "DisabledDashed", m_DisabledDashed));
+registry.push_back(OLO_GFW_FIELD_RANGE(UIButtonComponent, "Outline", m_Outline, OLO_GFW_BOUND(0), OLO_GFW_BOUND(17)));
+registry.push_back(OLO_GFW_FIELD_RANGE(UIButtonComponent, "OutlineSize", m_OutlineSize, OLO_GFW_BOUND(0), OLO_GFW_BOUND(4096)));
+registry.push_back(OLO_GFW_FIELD(UIButtonComponent, "OutlineAngles", m_OutlineAngles));
+registry.push_back(OLO_GFW_FIELD(UIButtonComponent, "LineColor", m_LineColor));
+registry.push_back(OLO_GFW_FIELD_RANGE(UIButtonComponent, "LineWidth", m_LineWidth, OLO_GFW_BOUND(0), OLO_GFW_BOUND(4096)));
+registry.push_back(OLO_GFW_FIELD_RANGE(UIButtonComponent, "LineInset", m_LineInset, OLO_GFW_BOUND(0), OLO_GFW_BOUND(4096)));
+registry.push_back(OLO_GFW_FIELD_RANGE(UIButtonComponent, "Sheen", m_Sheen, OLO_GFW_BOUND(0), OLO_GFW_BOUND(1)));
+registry.push_back(OLO_GFW_FIELD_RANGE(UIButtonComponent, "Depth", m_Depth, OLO_GFW_BOUND(0), OLO_GFW_BOUND(4096)));
+registry.push_back(OLO_GFW_FIELD_RANGE(UIButtonComponent, "Hatch", m_Hatch, OLO_GFW_BOUND(-4096), OLO_GFW_BOUND(4096)));
+registry.push_back(OLO_GFW_FIELD(UIButtonComponent, "Radial", m_Radial));
 
 }
 
@@ -1368,6 +1378,17 @@ registry.push_back(OLO_GFW_FIELD(UIPanelComponent, "ShadowOffset", m_ShadowOffse
 registry.push_back(OLO_GFW_FIELD_RANGE(UIPanelComponent, "ShadowBlur", m_ShadowBlur, OLO_GFW_BOUND(0), OLO_GFW_BOUND(4096)));
 registry.push_back(OLO_GFW_FIELD(UIPanelComponent, "ShadowColor", m_ShadowColor));
 registry.push_back(OLO_GFW_FIELD(UIPanelComponent, "Pill", m_Pill));
+registry.push_back(OLO_GFW_FIELD_RANGE(UIPanelComponent, "Outline", m_Outline, OLO_GFW_BOUND(0), OLO_GFW_BOUND(17)));
+registry.push_back(OLO_GFW_FIELD_RANGE(UIPanelComponent, "OutlineSize", m_OutlineSize, OLO_GFW_BOUND(0), OLO_GFW_BOUND(4096)));
+registry.push_back(OLO_GFW_FIELD(UIPanelComponent, "OutlineAngles", m_OutlineAngles));
+registry.push_back(OLO_GFW_FIELD(UIPanelComponent, "LineColor", m_LineColor));
+registry.push_back(OLO_GFW_FIELD_RANGE(UIPanelComponent, "LineWidth", m_LineWidth, OLO_GFW_BOUND(0), OLO_GFW_BOUND(4096)));
+registry.push_back(OLO_GFW_FIELD_RANGE(UIPanelComponent, "LineInset", m_LineInset, OLO_GFW_BOUND(0), OLO_GFW_BOUND(4096)));
+registry.push_back(OLO_GFW_FIELD_RANGE(UIPanelComponent, "Sheen", m_Sheen, OLO_GFW_BOUND(0), OLO_GFW_BOUND(1)));
+registry.push_back(OLO_GFW_FIELD_RANGE(UIPanelComponent, "Depth", m_Depth, OLO_GFW_BOUND(0), OLO_GFW_BOUND(4096)));
+registry.push_back(OLO_GFW_FIELD_RANGE(UIPanelComponent, "Hatch", m_Hatch, OLO_GFW_BOUND(-4096), OLO_GFW_BOUND(4096)));
+registry.push_back(OLO_GFW_FIELD(UIPanelComponent, "Radial", m_Radial));
+registry.push_back(OLO_GFW_FIELD_RANGE(UIPanelComponent, "TextureTile", m_TextureTile, OLO_GFW_BOUND(0), OLO_GFW_BOUND(4096)));
 
 }
 
@@ -1383,6 +1404,7 @@ registry.push_back(OLO_GFW_FIELD(UIProgressBarComponent, "FillColor", m_FillColo
 registry.push_back(OLO_GFW_FIELD_RANGE(UIProgressBarComponent, "Segments", m_Segments, OLO_GFW_BOUND(1), OLO_GFW_BOUND(256)));
 registry.push_back(OLO_GFW_FIELD_RANGE(UIProgressBarComponent, "SegmentGap", m_SegmentGap, OLO_GFW_BOUND(0), OLO_GFW_BOUND(4096)));
 registry.push_back(OLO_GFW_FIELD_RANGE(UIProgressBarComponent, "CornerRadius", m_CornerRadius, OLO_GFW_BOUND(0), OLO_GFW_BOUND(4096)));
+registry.push_back(OLO_GFW_FIELD(UIProgressBarComponent, "SegmentIcon", m_SegmentIcon));
 
 // UIRectTransformComponent
 registry.push_back(OLO_GFW_FIELD(UIRectTransformComponent, "AnchorMin", m_AnchorMin));
@@ -1420,6 +1442,7 @@ registry.push_back(OLO_GFW_FIELD(UITextComponent, "Color", m_Color));
 registry.push_back(OLO_GFW_FIELD_RANGE(UITextComponent, "Alignment", m_Alignment, OLO_GFW_BOUND(0), OLO_GFW_BOUND(8)));
 registry.push_back(OLO_GFW_FIELD(UITextComponent, "Kerning", m_Kerning));
 registry.push_back(OLO_GFW_FIELD(UITextComponent, "LineSpacing", m_LineSpacing));
+registry.push_back(OLO_GFW_FIELD(UITextComponent, "WordWrap", m_WordWrap));
 
 // UIToggleComponent
 registry.push_back(OLO_GFW_FIELD(UIToggleComponent, "IsOn", m_IsOn));

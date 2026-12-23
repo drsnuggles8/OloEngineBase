@@ -19,6 +19,9 @@ namespace Kestrel.UI
         /// <summary>The currently active theme token set.</summary>
         public static KestrelTheme Theme => s_Active;
 
+        /// <summary>How the active theme cuts its parts and lays the HUD out.</summary>
+        public static KestrelForm Form => s_Active.Form;
+
         /// <summary>The currently active theme preset ID.</summary>
         public static KestrelThemeId ActiveId => s_Active.Id;
 
@@ -27,13 +30,9 @@ namespace Kestrel.UI
 
         public static readonly Vector2 CanvasSize = new Vector2(1280, 720);
         // The 2026-12 mockup grid (#2071), in canvas units (mockup pixels / 1.5).
-        public const float LiftPanelTop = 52;
         public const float LiftPanelWidth = 255;
-        public const float LiftStateTop = 59;
         public const float TileGap = 6;
         public const float TileHeight = 50;
-        public const float DetailLineHeight = 10;
-        public const float FeedRowHeight = 28;
         public const float PanelInset = 12;
         public const float DisabledIntensity = 0.65f;
         public const float PanelGap = 8;
@@ -43,17 +42,15 @@ namespace Kestrel.UI
         public static readonly Vector4 Invalid = new Vector4(0.96f, 0.15f, 0.04f, 1);
         public static readonly Vector4 Selected = new Vector4(1, 0.76f, 0.06f, 1);
 
-        // The speed track's 20-unit segments start at 69, 21 apart; the marker is under the running one's centre.
-        public static float SpeedSegmentX(SimSpeed speed) => 69 + SpeedControl.Slot(speed) * 21;
-        public static float SpeedMarkerX(SimSpeed speed) => SpeedSegmentX(speed) + 7;
-
         internal const float HoverWidth = 250;
+        /// <summary>The side of the undo and redo buttons.</summary>
+        public const float UndoButton = 22;
         internal const float HoverHeight = 30;
 
         // Two lines: what it is, then its numbers (the Guests overlay).
         public const float HoverHeightTwoLines = 38;
 
-        public static Vector2 HoverPosition(Vector2 cursor, Vector2 viewport, float scale, Vector2 legendInset, float hoverHeight = HoverHeight)
+        public static Vector2 HoverPosition(Vector2 cursor, Vector2 viewport, float scale, Vector2 legendInset, float hoverHeight = HoverHeight, float hoverWidth = HoverWidth)
         {
             float x = cursor.X / scale, y = cursor.Y / scale;
             float width = viewport.X / scale, height = viewport.Y / scale;
@@ -63,9 +60,9 @@ namespace Kestrel.UI
             // The legend is anchored to the bottom right and draws over the label.
             float right = top + hoverHeight + PanelGap > height - legendInset.Y ? width - legendInset.X : width;
             float left = x + PanelGap;
-            if (left + HoverWidth + PanelGap > right)
-                left = x - HoverWidth - PanelGap;
-            float maxLeft = Math.Max(0, right - HoverWidth - PanelGap);
+            if (left + hoverWidth + PanelGap > right)
+                left = x - hoverWidth - PanelGap;
+            float maxLeft = Math.Max(0, right - hoverWidth - PanelGap);
             return new Vector2(Math.Max(0, Math.Min(left, maxLeft)), top);
         }
 
@@ -81,31 +78,6 @@ namespace Kestrel.UI
             var rect = entity?.GetComponent<UIRectTransformComponent>();
             if (rect != null)
                 rect.SizeDelta = new Vector2(width, height);
-        }
-
-        public static void RouteWidget(Entity entity, string key)
-        {
-            float width = key switch
-            {
-                "Return" => 182,
-                "Edit" => 182,
-                "Remove" => 126,
-                _ => 100
-            };
-            Size(entity, width, ActionHeight);
-        }
-
-        public static void PanelSizes(Entity notice, Entity hover)
-        {
-            Size(notice, 428, 32);
-            Size(hover, HoverWidth, HoverHeight);
-        }
-
-        public static void DockSizes(Entity dock, Entity maps, Entity menu)
-        {
-            Size(dock, 56, 64);
-            Size(maps, 56, 227);
-            Size(menu, 248, 354);
         }
 
         // Surface tokens
@@ -162,7 +134,7 @@ namespace Kestrel.UI
         public static float MicroLabelSize => s_Active.MicroLabelSize;
         public static float MicroLabelTracking => s_Active.MicroLabelTracking;
 
-        // Metrics tokens (PanelPadding, SectionGap, RowGap drive live layout in ThemePanel;
+        // Metrics tokens (PanelPadding drives live layout in ResortPanel;
         // PanelRadius, ControlRadius, BorderWidth shape every panel through KestrelChrome).
         public static float PanelRadius => s_Active.PanelRadius;
         public static float ControlRadius => s_Active.ControlRadius;
@@ -189,18 +161,11 @@ namespace Kestrel.UI
         }
 
         /// <summary>Load the saved player theme preference and apply it.</summary>
-        public static KestrelThemeId LoadSavedTheme(string preferencesPath = null)
+        public static KestrelThemeId LoadSavedTheme()
         {
-            KestrelThemeId saved = KestrelThemePreferences.Load(preferencesPath);
+            KestrelThemeId saved = KestrelThemePreferences.Load();
             SetTheme(saved);
             return saved;
-        }
-
-        /// <summary>Switch theme immediately and persist the choice to player preferences.</summary>
-        public static bool SelectAndSaveTheme(KestrelThemeId id, string preferencesPath = null)
-        {
-            SetTheme(id);
-            return KestrelThemePreferences.Save(id, preferencesPath);
         }
 
         // Tones back up a badge's glyph and label; they never carry the meaning alone (U-21).

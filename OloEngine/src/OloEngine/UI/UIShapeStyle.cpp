@@ -3,7 +3,9 @@
 
 #include "OloEngine/Scene/Components.h"
 
+#include <array>
 #include <cmath>
+#include <string_view>
 #include <yaml-cpp/yaml.h>
 
 namespace OloEngine
@@ -39,6 +41,28 @@ namespace OloEngine
             return true;
         }
 
+        // The Outline token's names, in UIOutline order.
+        constexpr std::array<std::string_view, 18> kOutlineNames{
+            "Rounded", "Notched", "Cut", "ArrowRight", "ArrowLeft", "Pennant", "Triangle", "Diamond", "Ellipse",
+            "Arc", "Needle", "Line", "Arched", "Gabled", "Scalloped", "Perforated", "Torn", "Tag"
+        };
+        static_assert(kOutlineNames.size() == static_cast<sizet>(UIOutline::Tag) + 1);
+
+        bool ReadOutline(const YAML::Node& value, std::optional<UIOutline>& field)
+        {
+            if (!value)
+                return true;
+            const auto name = value.as<std::string>();
+            for (sizet i = 0; i < kOutlineNames.size(); ++i)
+            {
+                if (kOutlineNames[i] != name)
+                    continue;
+                field = static_cast<UIOutline>(i);
+                return true;
+            }
+            return false;
+        }
+
         bool ReadState(const YAML::Node& node, UIShapeStyle::State& state)
         {
             return !node || (node.IsMap() && ReadTuple(node["Background"], state.Background) && ReadTuple(node["Border"], state.Border));
@@ -54,6 +78,16 @@ namespace OloEngine
             widget.m_ShadowColor = style.ShadowColor.value_or(widget.m_ShadowColor);
             widget.m_ShadowOffset = style.ShadowOffset.value_or(widget.m_ShadowOffset);
             widget.m_ShadowBlur = style.ShadowBlur.value_or(widget.m_ShadowBlur);
+            widget.m_Outline = style.Outline.value_or(widget.m_Outline);
+            widget.m_OutlineSize = style.OutlineSize.value_or(widget.m_OutlineSize);
+            widget.m_OutlineAngles = style.OutlineAngles.value_or(widget.m_OutlineAngles);
+            widget.m_LineColor = style.Line.value_or(widget.m_LineColor);
+            widget.m_LineWidth = style.LineWidth.value_or(widget.m_LineWidth);
+            widget.m_LineInset = style.LineInset.value_or(widget.m_LineInset);
+            widget.m_Sheen = style.Sheen.value_or(widget.m_Sheen);
+            widget.m_Depth = style.Depth.value_or(widget.m_Depth);
+            widget.m_Hatch = style.Hatch.value_or(widget.m_Hatch);
+            widget.m_Radial = style.Radial.value_or(widget.m_Radial);
             if (style.GradientEnd)
             {
                 widget.m_Gradient = true;
@@ -78,8 +112,26 @@ namespace OloEngine
                 !ReadTuple(node["ShadowColor"], style.ShadowColor) ||
                 !ReadTuple(node["Accent"], style.Accent) ||
                 !ReadMetric(node["SegmentGap"], style.SegmentGap) ||
-                !ReadMetric(node["CornerRadius"], style.CornerRadius))
+                !ReadMetric(node["CornerRadius"], style.CornerRadius) ||
+                !ReadOutline(node["Outline"], style.Outline) ||
+                !ReadMetric(node["OutlineSize"], style.OutlineSize) ||
+                !ReadTuple(node["OutlineAngles"], style.OutlineAngles, -3600, 3600) ||
+                !ReadTuple(node["Line"], style.Line) ||
+                !ReadMetric(node["LineWidth"], style.LineWidth) ||
+                !ReadMetric(node["LineInset"], style.LineInset) ||
+                !ReadMetric(node["Sheen"], style.Sheen) ||
+                !ReadMetric(node["Depth"], style.Depth))
                 return std::nullopt;
+            if (node["Hatch"])
+            {
+                // Negative slants the strokes the other way.
+                const auto pitch = node["Hatch"].as<f32>();
+                if (!std::isfinite(pitch) || std::abs(pitch) > 4096.0f)
+                    return std::nullopt;
+                style.Hatch = pitch;
+            }
+            if (node["Radial"])
+                style.Radial = node["Radial"].as<bool>();
             if (node["Segments"])
             {
                 const auto n = node["Segments"].as<i32>();

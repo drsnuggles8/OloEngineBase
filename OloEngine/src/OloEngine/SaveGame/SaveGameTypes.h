@@ -83,8 +83,9 @@ namespace OloEngine
     // v61 (#2166): TerrainLayerRule::SlopeNoiseDeg.
     // v62 (#2166): FoliageLayer::CoverRadius.
     // v65 (#2215): the directional light's texel normal bias and first cascade (63 and 64 belong to open branches).
-    // v66 (#2204): FoliageLayer::LodSolidFade. An older save would also bring back
-    //     the precipitation lens effects its scene now turns off.
+    // v66 (#2204, #2095): FoliageLayer::LodSolidFade; UI outlines, painted lines, wrapped text
+    //     and counted icons. An older save would also bring back the precipitation lens
+    //     effects its scene now turns off.
     static constexpr u32 kSaveGameFormatVersion = 66;
     static constexpr u32 kSaveGameHeaderSize = 128;
 

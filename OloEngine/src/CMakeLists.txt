@@ -1921,6 +1921,7 @@ set(SOURCES
 		"OloEngine/UI/UIShapeStyle.h"
 		"OloEngine/UI/UIShapeStyle.cpp"
 		"OloEngine/UI/UIShapes.h"
+		"OloEngine/UI/UITextLayout.cpp"
 		"OloEngine/UI/UIShapes.cpp"
 		"OloEngine/UI/UIIconAtlas.h"
 		"OloEngine/UI/UIIconAtlas.cpp"

@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 
 #include "Kestrel/Playtest/StyledMenu.h"
+#include "Kestrel/Playtest/FrameRateCounter.h"
 
 #include "OloEngine/Accessibility/AccessibilitySettings.h"
 #include "OloEngine/Core/Log.h"
@@ -845,6 +846,20 @@ namespace Kestrel::Menu
                     caution ? m_Theme->StateTestText : m_Theme->Text, UITextAlignment::MiddleCenter);
             y += line;
         }
+    }
+
+    void Ui::Corner(const std::string_view text)
+    {
+        OLO_CORE_ASSERT(!m_InWindow, "[Menu] the corner is drawn between windows");
+        if (text.empty())
+            return;
+        constexpr f32 size = FrameRateCounter::kType;
+        const f32 pad = Px(6.0f), height = Px(FrameRateCounter::BoxHeight());
+        const glm::vec2 min{ Px(FrameRateCounter::kInset), m_Screen.y - Px(FrameRateCounter::kInset) - height };
+        const Rect area{ min, { min.x + TextWidth(text, Font::Body, size) + 2.0f * pad + 2.0f, min.y + height } };
+        auto plate = Control(m_Theme->Surface, m_Theme->BorderSubtle);
+        AddPanel(area, plate);
+        AddText({ { area.Min.x + pad, area.Min.y }, { area.Max.x - pad, area.Max.y } }, text, Font::Body, size, m_Theme->Text, UITextAlignment::MiddleLeft);
     }
 
     void Ui::Caps(const std::string_view text)

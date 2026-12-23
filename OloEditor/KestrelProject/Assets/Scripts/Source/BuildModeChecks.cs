@@ -283,7 +283,7 @@ namespace Kestrel
                 "Run difficulty\n0\tsolid\t0.100 0.350 0.850\tBlue: as advertised\n4\tdots\t1 0.15 0.55\tInvalid: see the run's reasons\n--\n" +
                 "Panorama: advertised Blue, assessed Red. Advertised easier than it is: guests expect an easier run.\nWidth not checked");
             Require(parsed.Title == "Run difficulty" && parsed.Legend.Length == 2 && parsed.Legend[1].Pattern == "dots" &&
-                    parsed.Legend[1].Kind == TerrainOverlayPattern.Dots && parsed.Legend[1].Glyph == "::" &&
+                    parsed.Legend[1].Kind == TerrainOverlayPattern.Dots && parsed.Legend[1].Icon == "dots" && parsed.Legend[0].Icon == "" &&
                     Math.Abs(parsed.Legend[0].Color.Z - 0.85f) < 1e-4f && parsed.Notes.Length == 2 &&
                     parsed.Notes[0].StartsWith("Panorama: advertised Blue, assessed Red"),
                     "the legend keeps pattern, colour and label; the notes keep each run's reasons");

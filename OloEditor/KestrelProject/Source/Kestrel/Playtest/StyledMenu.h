@@ -127,6 +127,9 @@ namespace Kestrel::Menu
         // ends no window's focus. Call between windows. `caution` draws it in the
         // colours Warning uses; its words must say what is wrong (U-21).
         void Toast(std::string_view text, bool caution);
+        // The frame-rate display's text in the lower left corner, small, over everything and taking
+        // no input (FrameRateCounter.h). Call between windows; empty text draws nothing.
+        void Corner(std::string_view text);
         // Small tracked capitals over a section.
         void Caps(std::string_view text);
         void Separator();

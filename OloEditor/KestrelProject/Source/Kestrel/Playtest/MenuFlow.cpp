@@ -259,6 +259,11 @@ namespace Kestrel
             DrawReplacePage(ui);
             return true;
         }
+        if (m_Page == Page::Keys)
+        {
+            DrawKeysPage(ui);
+            return true;
+        }
 
         // The mountain is dimmed behind the menu, so the menu reads as the focus.
         ui.BeginWindow("Pause", 520.0f, /*fillHeight=*/false, /*dim=*/true);
@@ -273,6 +278,8 @@ namespace Kestrel
             m_Requested = PauseAction::OpenSave;
         if (ui.Button("Settings"))
             m_Requested = PauseAction::Settings;
+        if (ui.Button("Keys and mouse"))
+            m_Page = Page::Keys;
         if (ui.Button("Return to main menu"))
             m_Requested = PauseAction::MainMenu;
         if (ui.Button("Quit to desktop"))
@@ -281,6 +288,20 @@ namespace Kestrel
         ui.Note("Progress since your last save is lost when you leave. F5 makes a quick save.");
         ui.EndWindow();
         return true;
+    }
+
+    void MenuFlow::DrawKeysPage(Menu::Ui& ui)
+    {
+        ui.BeginWindow("PauseKeys", 900.0f, /*fillHeight=*/false, /*dim=*/true);
+        ui.Title("Keys and mouse");
+        ui.BeginRow(4);
+        if (ui.Button("Back"))
+            m_Page = Page::Menu;
+        ui.EndRow();
+        ui.BeginScroll("Keys", 700.0f);
+        SettingsScreen::DrawKeys(ui);
+        ui.EndScroll();
+        ui.EndWindow();
     }
 
     void MenuFlow::DrawSavePage(Menu::Ui& ui)
@@ -419,7 +440,7 @@ namespace Kestrel
                 settings.OnEscape();
             else if (m_Page == Page::Replace)
                 m_Page = Page::Save;
-            else if (m_Page == Page::Save)
+            else if (m_Page == Page::Save || m_Page == Page::Keys)
                 m_Page = Page::Menu;
             else
                 Resume(running);

@@ -89,11 +89,25 @@ namespace OloEngine
         f32 MasterVolume = 1.0f;
     };
 
+    // The frame rate a player wants to see while they play. The game draws it.
+    enum class FrameRateDisplay : u8
+    {
+        // The player has not chosen: the game decides (a playtest build may show it).
+        GameDefault,
+        Off,
+        Fps,
+        FpsAndTime,
+    };
+    // The token the settings file holds ("Default", "Off", "Fps", "FpsAndTime").
+    [[nodiscard]] std::string_view ToString(FrameRateDisplay display);
+    [[nodiscard]] bool TryParseFrameRateDisplay(std::string_view token, FrameRateDisplay& out);
+
     struct UserInterfaceSettings
     {
         // The game's UI theme by its key; empty means the game's default theme. The engine
         // stores it and does not interpret it.
         std::string Theme;
+        FrameRateDisplay FrameRate = FrameRateDisplay::GameDefault;
 
         [[nodiscard]] bool operator==(const UserInterfaceSettings&) const = default;
     };
@@ -175,9 +189,9 @@ namespace OloEngine
         [[nodiscard]] static bool Save();
         // Make `ui` the live interface settings and write only them: every other value is kept as
         // the file has it (as written, keys this version does not know included), so a change of
-        // the UI theme neither saves a session-only choice (a command-line window mode) nor
+        // the UI theme or the frame-rate display neither saves a session-only choice (a command-line window mode) nor
         // queues a display apply. Without a readable file it writes the live settings, as Save
-        // does. Fails as Save does, and writes nothing (the theme stays live for the session) when
+        // does. Fails as Save does, and writes nothing (the change stays live for the session) when
         // the file's Interface value is not a section, so it is never replaced.
         [[nodiscard]] static bool SaveInterface(const UserInterfaceSettings& ui);
         // The runtime's half of Set(): the settings to apply, once.
