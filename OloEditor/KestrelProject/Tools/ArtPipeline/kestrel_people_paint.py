@@ -167,6 +167,95 @@ def button(x, y, cx, cy, r=0.0085):
     return h - 0.0008 * holes * on, on, 1 - 0.75 * np.clip(holes, 0, 1)
 
 
+# --- more cloth and hair ----------------------------------------------------------------------------------------------
+def hair_piece(tx, look):
+    """Combed waves: strands along the comb, light on the crests, dark in the parting and under the curls."""
+    b, f = tx.bind, tx.fields
+    d = b - np.array([0, 1.655, -0.006])
+    high = np.arctan2(d[:, 1], np.hypot(d[:, 0], d[:, 2]))
+    across = np.arctan2(d[:, 2], d[:, 0])
+    # Strands run from the parting down and back; they bend with the waves.
+    lie = across * 0.085 + 0.006 * np.sin(high * 6.4 * 1.9 + 0.5) + 0.004 * noise(b, 0.035, 5)
+    grid = np.stack([lie, high * 0.012], 1)
+    strand = 0.45 * noise(grid, 0.0012, 12) + 0.55 * noise(grid, 0.0030, 13)
+    lock = noise(grid * np.array([1.0, 0.5]), 0.0085, 14)
+    shine = ridge(np.sin(high * 6.4 * 1.9 + 0.55 * np.sin(2 * across + 1)) - 0.65, 0.35)
+    tone = 0.66 + 0.40 * strand + 0.20 * lock + 0.42 * shine
+    deep = np.clip(-tx.fold, 0, 1)
+    color = look["hair"] * np.maximum(tone, 0.12)[:, None] * (1 - 0.45 * deep)[:, None]
+    return Coat(np.maximum(color, 0.003), 0.46 - 0.10 * shine + 0.06 * strand, 0.0010 * strand + 0.0014 * lock)
+
+
+def wool_jacket(tx, look, hem=0.90, waist=1.055, cuff=0.885):
+    """A short belted jacket of milled wool: yoke cut to a point, two slanted pockets with welts, a fly front with buttons."""
+    c, b, f = tx.cloth, tx.bind, tx.fields
+    x, y, z = b.T
+    arm = f["arm"]
+    front = (1 - step(0.3, 0.6, arm)) * step(-0.01, 0.015, f["bind_normal"][:, 2])
+    trunk = 1 - step(0.35, 0.6, arm)
+    h, tone, rough = loden(c, 3)
+    color = np.tile(look["jacket"], (len(c), 1))
+    ring = creases(b, 0.036, 31, (0.55, 1.5, 0.55), 2.4)
+    slant = creases(np.stack([x + 0.45 * y * np.sign(x), y, z], 1), 0.052, 35, (1.25, 0.60, 1.0), 2.4)
+    much = arm * (0.30 + 0.9 * ridge(y - 1.12, 0.09) + 0.6 * ridge(y - 1.36, 0.06) + 0.5 * ridge(y - 0.93, 0.05))
+    less = trunk * (0.22 + 0.8 * ridge(y - waist - 0.03, 0.035) + 0.5 * ridge(y - waist + 0.05, 0.035) + 0.6 * ridge(y - 1.30, 0.10) * step(0.09, 0.16, np.abs(x)))
+    fold = ring * much + slant * less
+    h += 0.0022 * fold
+    tone *= 1 + 0.09 * (fold - 0.30)
+    middle = np.interp(y, [0.86, 1.05, 1.30, 1.44], [0.004, 0.008, 0.006, -0.012])
+    side = np.where(np.abs(f["bind_normal"][:, 0]) > 0.6, z - middle, 1.0)
+    for d, k in ((side, trunk), ((arm - 0.50) * 0.055, step(1.18, 1.24, y))):
+        sh, st = seam(d, y + z)
+        h, tone = h + k * sh, tone * (1 - k * (1 - st))
+    # The yoke comes to a point on each side of the front and in the middle of the back.
+    point = np.where(front > 0.5, 1.330 + 0.55 * np.abs(np.abs(x) - 0.075), 1.300 + 0.42 * np.abs(x))
+    sh, st = seam(y - np.minimum(point, 1.372), x)
+    h += trunk * (sh + 0.0013 * step(-0.001, 0.0018, y - np.minimum(point, 1.372)))
+    tone *= 1 - trunk * (1 - st)
+    # Fly front, left over right, with four covered buttons.
+    lap = x - 0.020
+    h += front * (0.0018 * step(0.0012, -0.0012, lap) - 0.0009 * ridge(lap, 0.0020))
+    tone *= 1 - front * (0.50 * ridge(lap - 0.0008, 0.0018) + 0.18 * ridge(lap + 0.0065, 0.0013))
+    # Slanted welt pockets above the belt, flapped ones below.
+    for s in (-1, 1):
+        u, v = s * x - 0.088, y - 1.165
+        along, off = u * 0.42 + v * 0.91, u * 0.91 - v * 0.42
+        welt = np.maximum(np.abs(along) - 0.058, np.abs(off) - 0.0085)
+        h += front * (0.0018 * step(0.0010, -0.0010, welt) - 0.0014 * ridge(off + 0.0085, 0.0014) * step(0.060, 0.056, np.abs(along)))
+        tone *= 1 - front * (0.55 * ridge(off + 0.0088, 0.0016) * step(0.060, 0.056, np.abs(along)) + 0.25 * ridge(welt + 0.0032, 0.0011))
+        flap = np.maximum(np.abs(s * x - 0.090) - 0.055, np.maximum(y - 1.005, 0.962 - y - 0.10 * np.abs(s * x - 0.090)))
+        h += front * 0.0021 * step(0.0010, -0.0010, flap)
+        tone *= 1 - front * (0.45 * ridge(flap - 0.0014, 0.0020) + 0.18 * ridge(flap + 0.0055, 0.0013))
+    band = arm * step(cuff + 0.046, cuff + 0.040, y)
+    h += 0.0012 * band
+    tone *= (1 - 0.32 * ridge(y - cuff - 0.043, 0.0017) * step(0.5, 0.8, arm)) * (1 - 0.30 * trunk * ridge(y - hem - 0.024, 0.0014))
+    rub = 0.35 * arm * ridge(y - 1.118, 0.05) * step(0.0, -0.02, z) + 0.30 * trunk * ridge(y - hem, 0.010)
+    tone *= (1 + 0.25 * rub) * (1 + 0.05 * grain(b, 0.14, 15)) * (1 - 0.10 * trunk * step(hem + 0.05, hem, y))
+    under = front * 0.40 * ridge(np.abs(y - waist) - 0.019, 0.0050)  # the belt's shade
+    return Coat(color * (tone * (1 - under))[:, None], rough, h)
+
+
+def wool_collar(tx, look, key="jacket"):
+    b = tx.bind
+    h, tone, rough = loden(tx.cloth, 6)
+    e = tx.fields["edge"]
+    tone = tone * (1 - 0.22 * ridge(e - 0.0065, 0.0013)) * (1 + 0.05 * grain(b, 0.05, 3))
+    return Coat(look.get(key, look["jacket"]) * tone[:, None], rough, h - 0.0003 * ridge(e - 0.0065, 0.0013))
+
+
+def brass(tx, look):
+    n = grain(tx.bind, 0.004, 201)
+    return Coat(srgb("#a98a4e") * (1 + 0.15 * n)[:, None], 0.34 + 0.10 * n, 0.0 * n, np.full(len(n), 0.92))
+
+
+def headband(tx, look, key="band"):
+    f = tx.fields
+    h, tone, rough = rib_knit(f["turn_m"], f["rise_m"], 0.0088, 0.0060, 5)
+    stripe = step(0.0075, 0.0060, np.abs(f["rise_m"] - 0.004))[:, None]
+    color = look[key] * (1 - stripe) + look.get("stripe", look[key]) * stripe
+    return Coat(color * (tone * (1 + 0.06 * grain(tx.bind, 0.03, 6)))[:, None], rough, h)
+
+
 # --- parts -----------------------------------------------------------------------------------------------------------
 def anorak(tx, look, hem=0.86, waist=1.055, cuff=0.885):
     """A gabardine pull-over anorak: yoke, chest pouch with a flap, laced neck, drawcord, buttoned cuffs."""
@@ -212,10 +301,10 @@ def anorak(tx, look, hem=0.86, waist=1.055, cuff=0.885):
     h += front * (0.0022 * step(0.0010, -0.0010, flap) - 0.00035 * row)
     tone *= 1 - front * (0.20 * row + 0.45 * ridge(flap - 0.0014, 0.0020))
     # Neck placket with a cord through eyelets.
-    slit = np.where(y > 1.335, np.abs(x), np.hypot(x, y - 1.335))
-    wing = np.maximum(np.abs(x) - 0.026, 1.318 - y)
-    h += front * (0.0010 * step(0.0012, -0.0012, wing) - 0.0016 * ridge(slit, 0.0028))
-    tone *= 1 - front * (0.65 * ridge(slit, 0.0030) + 0.30 * ridge(wing - 0.001, 0.0015) + 0.18 * ridge(wing + 0.005, 0.0013))
+    slit = np.where(y > 1.335, np.abs(x - 0.017), np.hypot(x - 0.017, y - 1.335))  # one edge laps over the other
+    wing = np.maximum(np.abs(x) - 0.0175, 1.318 - y)
+    h += front * (0.0016 * step(0.0012, -0.0012, wing) - 0.0010 * ridge(slit, 0.0020))
+    tone *= 1 - front * (0.55 * ridge(slit - 0.0008, 0.0020) + 0.32 * ridge(wing - 0.001, 0.0016) + 0.20 * ridge(wing + 0.0050, 0.0013))
     # Waist cord in its channel, hem band.
     for at, wide in ((waist, 0.0125), (hem + 0.020, 0.0)):
         for off in ((-wide, wide) if wide else (0.0,)):
@@ -239,16 +328,10 @@ def anorak(tx, look, hem=0.86, waist=1.055, cuff=0.885):
     tone *= 1 - 0.22 * np.clip(soil * (0.6 + 0.6 * grain(b, 0.03, 12)), 0, 1)
     tone *= 1 + 0.06 * grain(b, 0.16, 15)
     color = color * tone[:, None]
-    # What sits on the cloth (laces, cord, buttons) is built; here are only its eyelets and the shade it throws.
-    for cy in (1.345, 1.372, 1.399, 1.426):
-        for s in (-1, 1):
-            d = np.hypot(x - s * 0.0135, y - cy)
-            on = front * ridge(d, 0.0034)
-            color = color * (1 - on)[:, None] + srgb("#5c5648") * on[:, None]
-            h += 0.0007 * front * ridge(d - 0.0030, 0.0012)
-    under = front * (0.30 * ridge(x, 0.012) * step(1.338, 1.344, y) * step(1.432, 1.426, y) + sum(0.35 * ridge(x - s * (0.013 + 0.010 * step(1.05, 0.96, y)) - 0.002, 0.0045) * step(waist, waist - 0.006, y) * step(0.945, 0.955, y) for s in (-1, 1)))
-    for cx in (-0.085, 0.085):
-        d = np.hypot(x - cx, y - 1.2385)
+    # What sits on the cloth (cord, buttons) is built; here is only the shade it throws.
+    under = front * (sum(0.35 * ridge(x - s * (0.013 + 0.010 * step(1.05, 0.96, y)) - 0.002, 0.0045) * step(waist, waist - 0.006, y) * step(0.945, 0.955, y) for s in (-1, 1)))
+    for cx, cy in ((-0.085, 1.2385), (0.085, 1.2385), (0.0, 1.3505), (0.0, 1.3885), (0.0, 1.4265)):
+        d = np.hypot(x - cx, y - cy)
         under = under + front * 0.55 * ridge(d - 0.0075, 0.0038)
         h -= 0.0008 * front * ridge(d, 0.012)  # the thread pulls the cloth in
     color = color * (1 - np.clip(under, 0, 0.6))[:, None]
@@ -309,7 +392,7 @@ def ski_trousers(tx, look, cloth=gabardine, waist=1.055, foot=0.235):
     h, tone = h + sh, tone * st
     # Creases behind the knee, across the lap, and stacked above the boot.
     back = step(0.02, -0.03, z)
-    fold = creases(b, 0.034, 51, (0.60, 1.35, 0.60)) * (0.25 + 0.8 * back * ridge(y - 0.55, 0.09) + 0.55 * ridge(y - 0.90, 0.07) + 0.9 * ridge(y - 0.30, 0.07))
+    fold = creases(b, 0.034, 51, (0.60, 1.35, 0.60)) * (0.40 + 1.0 * back * ridge(y - 0.55, 0.09) + 0.7 * ridge(y - 0.86, 0.09) + 1.2 * ridge(y - 0.30, 0.08) + 0.5 * ridge(y - 0.66, 0.08))
     h += 0.0021 * fold
     tone *= 1 + 0.12 * (fold - 0.25)
     leg = np.abs(x) - 0.1
@@ -327,7 +410,8 @@ def ski_trousers(tx, look, cloth=gabardine, waist=1.055, foot=0.235):
     tone *= 1 - 0.30 * wet
     rough = rough - 0.10 * wet
     snow = step(0.52, 0.80, grain(b, 0.012, 31) + 0.55 * step(foot + 0.09, foot, y) - 0.25) * step(foot + 0.16, foot + 0.02, y)
-    color = np.tile(look.get("trousers", np.ones(3)), (len(c), 1)) * tone[:, None]
+    rough = 0.90 + 0.10 * (rough - 0.70)  # wool gabardine is matt, whatever the light does
+    color = np.tile(look.get("trousers", np.ones(3)), (len(c), 1)) * (0.88 * tone)[:, None]
     color = color * (1 - 0.0 * snow)[:, None]
     return Coat(color, rough, h)
 
@@ -467,7 +551,10 @@ def skin_and_hair(tx, look):
     freckle = step(0.60, 0.85, noise(b, 0.0030, 23)) * ridge(np.hypot(side - 0.030, y - m["cheek"] - 0.006), 0.026) * ahead * look.get("freckles", 0.25)
     color = color * (1 - freckle[:, None] * np.array([0.22, 0.34, 0.42]))
     lips = f["lips"]
-    tone = look.get("lips", np.array([0.90, 0.60, 0.58]))
+    tone = look.get("lips", np.array([0.80, 0.66, 0.64]))
+    grey = color @ np.array([0.2126, 0.7152, 0.0722])
+    calm = look.get("lip_calm", 0.45) * lips  # weathered lips are nearly the colour of the skin
+    color = color * (1 - calm)[:, None] + (grey[:, None] * np.array([1.22, 0.95, 0.86])) * calm[:, None]
     crease = 0.5 + 0.5 * np.sin(x / 0.0017 + 1.3 * noise(b, 0.004, 6))
     color = color * (1 - lips[:, None]) + color * tone * ((0.90 + 0.16 * crease) * lips)[:, None]
     # The line where the lips meet, and the corners.
@@ -517,7 +604,7 @@ def skin_and_hair(tx, look):
     lean = np.interp(s, [0, 0.35, 1], [1.2, 0.45, 0.12])
     hairs = noise(np.stack([(side - lean * (y - arch)) * 1.0, (y - arch) * 0.16 + side * 0.05], 1), 0.00090, 31)
     ragged = inside + 0.55 * noise(b, 0.0024, 32) * inside * (1 - inside) * 4
-    brow = np.clip(ragged * (1.02 + 0.30 * hairs), 0, 1) * look.get("brow", 0.92)
+    brow = np.clip(ragged * (1.30 + 0.24 * hairs), 0, 1) * look.get("brow", 0.92)
     color = color * (1 - brow)[:, None] + look["hair"] * (0.48 * brow)[:, None]
     height += 0.00045 * brow * (0.5 + hairs)
     rough = rough * (1 - brow) + 0.6 * brow
@@ -550,7 +637,7 @@ def eyeball(tx, look):
     fibre = 0.6 * noise(ring, 0.00085, 3) + 0.4 * noise(ring, 0.0019, 4)
     corner = step(0.0055, 0.0135, np.abs(p[:, 0]))
     vein = step(0.55, 0.85, 1 - np.abs(noise(np.stack([p[:, 0] * 0.5, p[:, 1]], 1), 0.0016, 5))) * corner
-    white = srgb("#cdc4b8") * (1 - 0.30 * corner)[:, None] * (1 - vein[:, None] * np.array([0.02, 0.22, 0.24]))
+    white = srgb("#a69c92") * (1 - 0.30 * corner)[:, None] * (1 - vein[:, None] * np.array([0.02, 0.22, 0.24]))
     inner = ridge(np.abs(p[:, 0]) - 0.0150, 0.0022)
     white = white * (1 - inner[:, None]) + srgb("#a8625a") * inner[:, None]
     colour = look["eyes"] * (0.85 + 0.75 * fibre + 0.75 * ridge(r - 0.0032, 0.0010))[:, None]
@@ -560,8 +647,25 @@ def eyeball(tx, look):
     out = white * (1 - k) + colour * k
     out = out * (1 - step(pupil + 0.0003, pupil - 0.0003, r))[:, None] + 0.003
     # The upper lid and its lashes shade the top of the eye; the snow lights the lower half.
-    lid = step(-0.0010, 0.0052, p[:, 1])
-    out = out * (1 - 0.62 * lid)[:, None] * (1 + 0.12 * step(0.0, -0.004, p[:, 1]))[:, None]
-    glint = ridge(np.hypot(p[:, 0] + 0.0019 * look.get("glint", 1.0), p[:, 1] - 0.0021), 0.00075)
-    out = out + 0.80 * glint[:, None]
+    lid = step(-0.0022, 0.0040, p[:, 1])
+    out = out * (1 - 0.74 * lid)[:, None] * (1 + 0.12 * step(0.0, -0.004, p[:, 1]))[:, None]
+    glint = ridge(np.hypot(p[:, 0] + 0.0021 * look.get("glint", 1.0), p[:, 1] - 0.0014), 0.00085)
+    out = out + 0.95 * glint[:, None]
     return Coat(out, np.full(len(r), 0.09), np.zeros(len(r)))
+
+
+def hand_cuff(tx, look):
+    """The knitted cuff of a mitten."""
+    h, tone, rough = rib_knit(tx.fields["turn"] * 0.038, tx.bind[:, 1], 0.0080, 0.0058, 9)
+    return Coat(srgb("#4a4238") * (tone * (1 + 0.06 * grain(tx.bind, 0.02, 6)))[:, None], rough, h * 0.9)
+
+
+def ankle_strap(tx, look):
+    b = tx.bind
+    h, tone, rough = leather(b, 49)
+    e = tx.fields["edge"]
+    buckle = np.maximum(np.abs(b[:, 2] - 0.012) - 0.011, np.abs(b[:, 1] - 0.157) - 0.013) + 10 * (b[:, 0] < 0.12)
+    frame = ridge(buckle + 0.002, 0.0018)
+    color = srgb("#3a2115") * (tone * (1 - 0.3 * ridge(e - 0.0035, 0.0010)))[:, None]
+    color = color * (1 - frame)[:, None] + srgb("#8f8c84") * frame[:, None]
+    return Coat(color, rough * (1 - frame) + 0.35 * frame, h + 0.0012 * frame, 0.9 * frame)

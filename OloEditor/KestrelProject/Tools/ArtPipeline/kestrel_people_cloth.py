@@ -219,6 +219,8 @@ def to_bind(points: np.ndarray, weights: np.ndarray, pose: np.ndarray = FIT) -> 
 
 def normals_to_bind(normal: np.ndarray, weights: np.ndarray, pose: np.ndarray = FIT) -> np.ndarray:
     blend = np.einsum("vj,jab->vab", weights, pose[:, :, :3])
+    # A point whose triangles have all collapsed has no direction of its own: any unit vector will do, not a zero.
+    normal = np.where(np.linalg.norm(normal, axis=1, keepdims=True) > 1e-6, normal, [[0.0, 1.0, 0.0]])
     out = np.linalg.solve(blend, normal[:, :, None])[:, :, 0]
     return out / np.linalg.norm(out, axis=1, keepdims=True)
 

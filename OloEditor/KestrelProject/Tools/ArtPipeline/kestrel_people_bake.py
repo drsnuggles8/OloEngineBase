@@ -36,7 +36,48 @@ def decimate(points: np.ndarray, tris: np.ndarray, count: int, keep: np.ndarray 
         m.vertex_group, m.vertex_group_factor = "keep", 1.0
     p, t = read(obj)
     bpy.data.objects.remove(obj)
-    return p, t
+    return without_slivers(p, t)
+
+
+def without_slivers(p: np.ndarray, t: np.ndarray, thin: float = 0.0035, rounds: int = 4):
+    """Turns the long edge of needle-thin triangles: they shade as dark slashes across the cloth."""
+    tris = [list(q) for q in t.tolist()]
+
+    def measure(q):
+        """Height over the longest edge, and the normal."""
+        a, b, c = p[q[0]], p[q[1]], p[q[2]]
+        n = np.cross(b - a, c - a)
+        twice = float(np.linalg.norm(n))
+        long = max(float(np.linalg.norm(b - a)), float(np.linalg.norm(c - b)), float(np.linalg.norm(a - c)))
+        return twice / max(long, 1e-9), n / max(twice, 1e-15)
+
+    for _ in range(rounds):
+        owner = {}
+        for i, q in enumerate(tris):
+            for k in range(3):
+                owner[(q[k], q[(k + 1) % 3])] = i
+        heights = [measure(q)[0] for q in tris]
+        touched, turned = set(), 0
+        for i in sorted((i for i, h in enumerate(heights) if h < thin), key=lambda i: heights[i]):
+            q = tris[i]
+            k = max(range(3), key=lambda k: float(np.linalg.norm(p[q[k]] - p[q[(k + 1) % 3]])))
+            a, b, c = q[k], q[(k + 1) % 3], q[(k + 2) % 3]
+            j = owner.get((b, a))
+            if j is None or i in touched or j in touched or j == i:
+                continue
+            d = next(v for v in tris[j] if v not in (a, b))
+            if (c, d) in owner or (d, c) in owner:
+                continue
+            first, second = [a, d, c], [d, b, c]
+            (h1, n1), (h2, n2) = measure(first), measure(second)
+            facing = measure(tris[j])[1]
+            if min(h1, h2) > min(heights[i], heights[j]) and n1 @ facing > 0.2 and n2 @ facing > 0.2:
+                tris[i], tris[j] = first, second
+                touched |= {i, j}
+                turned += 1
+        if not turned:
+            break
+    return p, np.array(tris, int)
 
 
 def boundary(tris: np.ndarray) -> np.ndarray:
@@ -49,6 +90,9 @@ def boundary(tris: np.ndarray) -> np.ndarray:
 
 
 def compact(points, tris, *fields):
+    """Only the points in use, and no triangle without area."""
+    a, b, c = (points[tris[:, k]] for k in range(3))
+    tris = tris[np.linalg.norm(np.cross(b - a, c - a), axis=1) > 1e-10]
     used = np.unique(tris)
     remap = -np.ones(len(points), int)
     remap[used] = np.arange(len(used))
@@ -260,9 +304,11 @@ def reduce(level: dict, count: int) -> dict:
         for g in v.groups:
             w[i, index[g.group]] = g.weight
     w /= np.maximum(w.sum(1, keepdims=True), 1e-9)
-    t = c.reshape(-1, 3)
+    t, u = c.reshape(-1, 3), u.reshape(-1, 3, 2)
     bpy.data.objects.remove(obj)
-    return {**level, "p": q, "t": t, "uv": u.reshape(-1, 3, 2), "w": w, "n": normals(q, t)}
+    area = np.linalg.norm(np.cross(q[t[:, 1]] - q[t[:, 0]], q[t[:, 2]] - q[t[:, 0]]), axis=1) > 1e-10
+    t, u = t[area], u[area]
+    return {**level, "p": q, "t": t, "uv": u, "w": w, "n": normals(q, t)}
 
 
 # --- a light mesh with maps ----------------------------------------------------------------------------------------
