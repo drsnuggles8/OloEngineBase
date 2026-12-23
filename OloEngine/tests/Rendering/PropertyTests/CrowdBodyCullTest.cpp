@@ -320,7 +320,7 @@ namespace OloEngine::Tests
             Clips[0].Tables[level] = Store.UseTable(names[level]);
         };
         ASSERT_TRUE(Dispatch(members, 0.25f, 0.25f, true)); // makes the clips
-        StoreFrames(3, [&] // tables wait until the lists and poses stopped growing
+        StoreFrames(3, [&]                                  // tables wait until the lists and poses stopped growing
                     { place(0); place(1); });
         ASSERT_NE(Clips[0].Tables[0].Stride, 0u);
         ASSERT_NE(Clips[0].Tables[1].Stride, 0u);

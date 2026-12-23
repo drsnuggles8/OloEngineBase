@@ -33,7 +33,7 @@ namespace OloEngine
         // One of the ray proxies cannot be made, so while something traces rays
         // the clip's members are drawn one by one, with records of their own.
         bool NoRayProxies = false;
-        glm::vec4 Sphere{ 0.0f };           // contains the body in every frame
+        glm::vec4 Sphere{ 0.0f }; // contains the body in every frame
         u64 LastFrame = 0;
     };
 
