@@ -341,24 +341,24 @@ namespace Kestrel::Tests
         };
         Apply(*m_Scene, C::kPlace, Request(30.0f));
         Apply(*m_Scene, C::kPlace, LiftLine(*m_Scene, 80.0f));
-        refusal(Shaped(*m_Scene, C::Kind::Lift, "kestrel.lift.test_line", { { 30, 20 }, { 30, 100 } }, 2.0f), "overlaps an existing building");
-        refusal(Shaped(*m_Scene, C::Kind::Lift, "kestrel.lift.test_line", { { 60, 60 }, { 100, 60 } }, 2.0f), "two surface lifts cannot cross");
-        refusal(Shaped(*m_Scene, C::Kind::Trail, "kestrel.work.trail", { { 30, 20 }, { 30, 100 } }, 3.0f), "overlaps an existing building");
+        refusal(Shaped(*m_Scene, C::Kind::Lift, "kestrel.lift.test_line", { { 30, 20 }, { 30, 100 } }, 2.0f), "building already stands here");
+        refusal(Shaped(*m_Scene, C::Kind::Lift, "kestrel.lift.test_line", { { 60, 60 }, { 100, 60 } }, 2.0f), "riders of both stand on the snow");
+        refusal(Shaped(*m_Scene, C::Kind::Trail, "kestrel.work.trail", { { 30, 20 }, { 30, 100 } }, 3.0f), "building already stands here");
         // A trail passes under a lift.
         Apply(*m_Scene, C::kPlace, Shaped(*m_Scene, C::Kind::Trail, "kestrel.work.trail", { { 60, 60 }, { 100, 60 } }, 3.0f));
         refusal(Shaped(*m_Scene, C::Kind::Lift, "kestrel.lift.test_line", { { 120, 40 } }, 2.0f), "at least two points");
-        refusal(Shaped(*m_Scene, C::Kind::Trail, "kestrel.lift.test_line", { { 120, 40 }, { 120, 80 } }, 2.0f), "trail definition is unavailable");
+        refusal(Shaped(*m_Scene, C::Kind::Trail, "kestrel.lift.test_line", { { 120, 40 }, { 120, 80 } }, 2.0f), "piste cannot be built");
         refusal(Shaped(*m_Scene, C::Kind::Clear, "kestrel.work.clear", { { 120, 40 }, { 130, 50 }, { 120, 60 }, { 125, 50 } }), "convex");
         refusal(Shaped(*m_Scene, C::Kind::Grade, "kestrel.work.grade", { { 300, 40 }, { 320, 40 }, { 310, 60 } }), "over the edge");
         auto stale = LiftLine(*m_Scene, 200.0f);
         stale.QuotedCost += 1;
-        refusal(stale, "price changed");
+        refusal(stale, "price has just changed");
         auto payload = LiftLine(*m_Scene, 200.0f);
         payload.Points[5] = { 1.0f, 1.0f };
         refusal(payload, "payload are invalid");
         Apply(*m_Scene, C::kPlace, Square(*m_Scene, C::Kind::Clear, "kestrel.work.clear", 200, 200, 10)); // 4
         refusal(Square(*m_Scene, C::Kind::Clear, "kestrel.work.clear", 205, 205, 10), "must name that clearing");
-        refusal(Square(*m_Scene, C::Kind::Clear, "kestrel.work.clear", 205, 205, 10, 0.0f, { 0, 0, 4 }), "overlaps an existing forest clearing");
+        refusal(Square(*m_Scene, C::Kind::Clear, "kestrel.work.clear", 205, 205, 10, 0.0f, { 0, 0, 4 }), "forest here is already cleared");
     }
 
     // ── Terrain and forest deltas, transactionally ────────────────────────────

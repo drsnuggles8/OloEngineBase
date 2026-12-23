@@ -1583,7 +1583,7 @@ namespace Kestrel::Tests
         // With no cell lines at all the riders' ground cannot be bounded: refused.
         const auto unbounded = LL::CheckCrossing(chairCrossing, towCrossing, "the tow", peak);
         ASSERT_TRUE(unbounded.has_value());
-        EXPECT_NE(unbounded->find("cannot be bounded"), std::string::npos) << *unbounded;
+        EXPECT_NE(unbounded->find("cannot be measured"), std::string::npos) << *unbounded;
         // With them the riders stand 6 m up at the peak, 0.4 m under the chair.
         const auto reason = LL::CheckCrossing(chairCrossing, towCrossing, "the tow", peak, cells);
         ASSERT_TRUE(reason.has_value());
