@@ -94,7 +94,7 @@ Each brings several pieces at once, and people doing something new.
 - **Decided already:** the first grooming opens small jumps. So Snow park I comes by itself with the rollers.
 - **II and III have no year** (owner), only a price and the package before them. What slows the player down is money,
   snow and the crew's time, not the calendar.
-- Lights come with the package *Evenings on the mountain* from the page on tickets
+- Lights come with the package *Evening rides* from the page on tickets
   ([#2211](https://github.com/drsnuggles8/OloEngineBase/issues/2211)).
 
 ## 7. Why make it bigger and cooler
