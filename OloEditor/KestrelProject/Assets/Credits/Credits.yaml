@@ -300,6 +300,8 @@ Assets:
     Licence: KESTREL-Proprietary
   - Path: Models/Vehicles/FamilyCar/
     Licence: KESTREL-Proprietary
+  - Path: Models/Vehicles/FarmTractor/
+    Licence: KESTREL-Proprietary
   - Path: Models/Vehicles/PostCoach/
     Licence: KESTREL-Proprietary
   - Path: Models/Vehicles/README.md

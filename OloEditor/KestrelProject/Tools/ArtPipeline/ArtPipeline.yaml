@@ -126,10 +126,10 @@ ArtPipeline:
       MaxBelowGround: 0.05
       Pivot: BaseAnchor
       RequireFootprint: true
-    # A wheel by itself, to turn: the pivot is its axle's middle, so half of it lies below. The largest is a coach's rear wheel with
-    # two tyres, eight nuts and a hub.
+    # A wheel by itself, to turn: the pivot is its axle's middle, so half of it lies below. A coach's rear wheel with two
+    # tyres, eight nuts and a hub is 4,100; the tractor's has lugs and a snow chain, link by link, and is the largest.
     - Kind: Wheel
-      MaxTriangles: 4500
+      MaxTriangles: 8500
       MaxTextureSize: 1024
       MaxTextureMiB: 8
       MinLodLevels: 2

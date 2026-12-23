@@ -17,7 +17,9 @@ screen; a cab without a corner; red wheels. `TALFRACHT` is an invented haulier.
 | `DeliveryLorryWheelFront` | axle z 2.230, half track 0.790, height 0.377 |
 | `DeliveryLorryWheelRear` | twin tyres; axle z -1.280, half track 0.845, height 0.377 |
 
-Drawn from general knowledge of the period's lorries; no photograph of one was used and none is copied.
+Drawn from general knowledge of the period's lorries; no photograph of one was used and none is copied. Asked which real lorry it is, a
+reviewer without any knowledge of this project (a language model, not a person) answered "none", 82 % sure; closest came the Steyr 380 (50
+of 100) and the bonneted Borgward B 2500 (40), as members of the same kind.
 
 Rebuild from this directory (Blender 5.3), then validate:
 

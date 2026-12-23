@@ -14,7 +14,9 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "Tools" / "ArtPipeline"))
 
+import kestrel_load_kit as loads  # noqa: E402
 import kestrel_vehicle_kit as kit  # noqa: E402
+from kestrel_load_kit import bar, barrel, churn, crate, sack  # noqa: E402
 from kestrel_shell import Faces, Field, Leg, Solid, Spline, arc, flat, flowing, rounded, unit  # noqa: E402
 
 FRONT, REAR = 1.950, -1.560  # the axles
@@ -134,27 +136,6 @@ def lining() -> Faces:
     return s.build()
 
 
-SHIFTS = iter(np.random.default_rng(1950).uniform(0, 1, 4000))
-
-
-def bar(a, b, up, width: float, thick: float, token: str = "wood", soft: float = 0.004) -> Faces:
-    """A board or beam from `a` to `b`: `width` along `up`, `thick` across, its edges broken. Every board has its own piece of grain."""
-    a, b = np.asarray(a, float), np.asarray(b, float)
-    along = unit(b - a)
-    up = unit(np.asarray(up, float) - along * (np.asarray(up, float) @ along))
-    side = np.cross(up, along)
-    x, y, c = thick / 2, width / 2, min(soft, thick * 0.3)
-    ring = [(-x + c, -y), (x - c, -y), (x, -y + c), (x, y - c), (x - c, y), (-x + c, y), (-x, y - c), (-x, -y + c), (-x + c, -y)] if soft else [(-x, -y), (x, -y), (x, y), (-x, y), (-x, -y)]
-    if np.cross(side, up) @ along < 0:  # the ring runs round the other way as seen along the board
-        side = -side
-    out = kit.swept([a, b], side, up, ring, token, smooth=False)
-    if token == "wood":
-        shift = next(SHIFTS)
-        for uv in out.uvs:
-            uv[:, 0] += shift
-    return out
-
-
 def platform() -> tuple[Faces, Faces]:
     """Frame, floor and boards behind the cab: (the left half, to be mirrored; what stands once)."""
     left, once = Faces(), Faces()
@@ -162,9 +143,9 @@ def platform() -> tuple[Faces, Faces]:
     left.extend(bar((0.360, 0.590, 2.45), (0.360, 0.590, P1 + 0.06), (0, 1, 0), 0.150, 0.060, "black", 0.006))
     for z in (0.90, -0.40, -2.35, P1 + 0.10):
         once.extend(bar((-0.360, 0.590, z), (0.360, 0.590, z), (0, 1, 0), 0.110, 0.060, "black", 0.006))
-    left.extend(bar((0.360, 0.740, P0 - 0.02), (0.360, 0.740, P1 + 0.03), (0, 1, 0), 0.150, 0.075))
+    left.extend(bar((0.360, 0.799, P0 - 0.02), (0.360, 0.799, P1 + 0.03), (0, 1, 0), 0.267, 0.075))
     for z in np.linspace(P0 - 0.07, P1 + 0.07, 7):
-        once.extend(bar((-WIDE + 0.03, 0.930 - 0.030, z), (WIDE - 0.03, 0.930 - 0.030, z), (0, 1, 0), 0.170, 0.075))
+        once.extend(bar((-WIDE + 0.03, 0.984, z), (WIDE - 0.03, 0.984, z), (0, 1, 0), 0.105, 0.080))
     for z in (-0.62, -2.50):  # bolts that hold it to the frame
         left.extend(kit.rod([(0.405, 0.500, z), (0.405, 0.830, z)], 0.0080, "steel", 6))
         left.extend(bar((0.330, 0.505, z), (0.430, 0.505, z), (0, 1, 0), 0.012, 0.050, "steel", 0.002))
@@ -217,7 +198,7 @@ def platform() -> tuple[Faces, Faces]:
     r = 0.468
     path = np.stack([np.full(len(a), 0.845 - TWIN / 2), HUB + r * np.sin(a), REAR + r * np.cos(a)], -1)
     radial = np.stack([np.zeros(len(a)), np.sin(a), np.cos(a)], -1)
-    left.extend(kit.swept(path, (-1, 0, 0), radial, [(-0.235, -0.030), (-0.232, -0.030), (-0.222, -0.003), (0.222, -0.003), (0.222, 0.0), (-0.224, 0.0), (-0.235, -0.030)][::1], "night"))
+    left.extend(kit.swept(path, (-1, 0, 0), radial, [(-0.235, -0.030), (-0.232, -0.030), (-0.222, -0.003), (-0.216, -0.003), (0.218, -0.003), (0.222, -0.003), (0.222, 0.0), (0.218, 0.0), (-0.218, 0.0), (-0.224, 0.0), (-0.235, -0.030)], "night"))
     for z in (REAR + 0.33, REAR - 0.33):
         left.extend(kit.rod([(0.400, 0.640, z), (0.900, HUB + math.sqrt(r * r - 0.33**2) + 0.004, z)], 0.011, "black", 6))
     z = REAR + r * math.cos(a[-1]) - 0.004
@@ -233,9 +214,9 @@ def platform() -> tuple[Faces, Faces]:
     p = np.array([-0.795, 0.665, -0.410])
     once.extend(kit.door_handle(p, np.array([-1.0, 0, 0]), (0, 0, 1), "steel", 0.09))
     left.extend(bar((0.0, 0.520, P1 + 0.020), (0.860, 0.520, P1 + 0.020), (0, 1, 0), 0.090, 0.050, "black", 0.006))
-    left.extend(bar((0.360, 0.480, P1 + 0.055), (0.360, 0.900, P1 + 0.055), (0, 0, 1), 0.060, 0.030, "black", 0.004))
+    left.extend(bar((0.360, 0.480, P1 + 0.055), (0.360, 0.700, P1 + 0.055), (0, 0, 1), 0.060, 0.030, "black", 0.004))
     left.extend(kit.small_lamp((0.760, 0.640, P1 + 0.004), (0, 0, -1), 0.042, "tail", stand=0.034, segments=20))
-    left.extend(bar((0.760, 0.570, P1 + 0.020), (0.760, 0.900, P1 + 0.020), (1, 0, 0), 0.075, 0.016, "black", 0.003))
+    left.extend(bar((0.760, 0.570, P1 + 0.020), (0.760, 1.000, P1 + 0.020), (1, 0, 0), 0.075, 0.016, "black", 0.003))
     left.extend(kit.small_lamp((0.880, 0.640, P1 + 0.004), (0, 0, -1), 0.030, "amber", stand=0.030, segments=16))
     left.extend(bar((0.860, 0.640, P1 + 0.018), (0.915, 0.640, P1 + 0.018), (0, 1, 0), 0.060, 0.012, "black", 0.003))
     once.extend(kit.lens_plate((-0.330, 0.640, P1 - 0.012), (0, 0, -1.0), (0, 1, 0), "plate0", (0.46, 0.105)))
@@ -253,29 +234,12 @@ def platform() -> tuple[Faces, Faces]:
     return left, once
 
 
-def lettering(s: kit.BodyShell, token: str, z: float, y: float, half: float, tall: float) -> Faces:
-    """A painted sign on both flanks round (z, y): it follows the panel, and it reads forwards on either side."""
-    u0, v0, u1, v1 = kit.rect(token)
-    a, b = np.linspace(0, 1, 9), np.linspace(0, 1, 4)
-    out = Faces()
-    for sign in (1, -1):
-        place = np.array([[(z - sign * (2 * p - 1) * half, y + (2 * q - 1) * tall) for p in a] for q in b])
-        p = s.lift("side", place.reshape(-1, 2))
-        n = s.field.normal(p)
-        p = p + n * 0.0016
-        uv = np.array([[(u0 + (u1 - u0) * f, v0 + (v1 - v0) * g) for f in a] for g in b])
-        turn = np.array([sign, 1, 1])
-        out.grid((p * turn).reshape(4, 9, 3), (n * turn).reshape(4, 9, 3), uv, token)
-    return out
-
-
 def outside(s: kit.BodyShell, n: kit.BodyShell) -> tuple[Faces, Faces]:
     """What is bolted to cab and bonnet: (the left half, to be mirrored; what stands once)."""
     left, once = Faces(), Faces()
     # --- the front: lamps on feet, the bar down the mouth, the bumper
     r = 0.098
-    left.extend(kit.headlamp(LAMP, (0, 0, 1.0), r, stand=0.018))
-    left.extend(kit.turned(LAMP, (0, 0, 1.0), [("paint", [(0.0, -0.170), (r * 0.30, -0.166), (r * 0.66, -0.142), (r * 0.94, -0.098), (r * 1.08, -0.052), (r * 1.118, -0.028)])], 24))
+    left.extend(kit.free_lamp(LAMP, (0, 0, 1.0), r))
     p, m = n.place("top", LAMP[0], LAMP[2] - 0.050)
     left.extend(kit.rod([p - m * 0.004, (LAMP[0], LAMP[1] - r * 0.90, LAMP[2] - 0.050)], 0.0170, "night", 10, caps=False))
     left.extend(kit.turned(p, m, [("night", [(0.046, -0.004), (0.044, 0.007), (0.030, 0.012), (0.018, 0.026)])], 16))
@@ -335,7 +299,7 @@ def outside(s: kit.BodyShell, n: kit.BodyShell) -> tuple[Faces, Faces]:
         p, m = s.place("side", 1.178, y)
         left.extend(kit.rod([p + m * 0.010 - (0, 0.045, 0), p + m * 0.010 + (0, 0.045, 0)], 0.0095, "paint", 8))
     for token, mid, half, tall in (("plate1", 1.000, 0.265, 0.0600), ("plate3", 0.830, 0.105, 0.0240)):  # painted on the doors
-        once.extend(lettering(s, token, 0.745, mid, half, tall))
+        once.extend(kit.lettering(s, token, 0.745, mid, half, tall))
     # --- steps and wells
     left.extend(kit.swept([(0.830, 0.420, 1.400), (0.830, 0.420, 0.260)], (1, 0, 0), (0, 1, 0), [(-0.170, -0.014), (0.115, -0.014), (0.128, -0.002), (0.118, 0.014), (-0.170, 0.014)], "steel"))
     left.extend(kit.sheet([(0.665, 0.425, 1.400), (0.665, 0.425, 0.200), (0.800, 0.625, 0.200), (0.800, 0.625, 1.400)], "black", (1, 0.4, 0)))
@@ -366,93 +330,12 @@ def cab() -> Faces:
     return once
 
 
-def barrel(radius: float = 0.225, height: float = 0.600, staves: int = 15) -> Faces:
-    """A beer barrel standing on the origin: oak staves along its height, four hoops, a head let in below the rim."""
-    u0, v0, u1, v1 = kit.rect("wood")
-    out = Faces()
-    y = np.linspace(0, height, 5)
-    r = radius * (1 - 0.17 * (2 * y / height - 1) ** 2)
-    slope = -np.gradient(r, y)
-    for k in range(staves):
-        a = math.tau * (np.array([k, k + 1.0]) / staves)
-        ring = np.stack([np.sin(a), np.zeros(2), np.cos(a)], -1)
-        p = r[:, None, None] * ring[None] + y[:, None, None] * np.array([0, 1.0, 0])
-        n = unit(ring[None] + slope[:, None, None] * np.array([0, 1.0, 0]))
-        shift = next(SHIFTS)
-        uv = np.stack(np.broadcast_arrays(y[:, None] / 2 + shift, np.array([v0 + (v1 - v0) * 0.06, v0 + (v1 - v0) * 0.94])[None]), -1)
-        out.grid(p, n, uv, "wood")
-    for f, wide in ((0.035, 0.034), (0.240, 0.030), (0.760, 0.030), (0.965, 0.034)):
-        at = np.array([f * height - wide / 2, f * height + wide / 2])
-        at = np.clip(at, 0.002, height - 0.002)
-        q = np.interp(at, y, r) + 0.0035
-        out.extend(kit.turned((0, 0, 0), (0, 1, 0), [("black", [(q[0], at[0]), (q[1], at[1]), (q[1] - 0.004, at[1])])], staves))
-    inner = r[-1] - 0.024
-    out.extend(kit.turned((0, 0, 0), (0, 1, 0), [("wood", [(r[-1], height), (inner, height)]), ("wood", [(inner, height), (inner, height - 0.035)]), ("wood", [(inner, height - 0.035), (0.0, height - 0.035)])], staves))
-    p = np.array([0, height * 0.5, radius])
-    return out.extend(kit.dome(p, (0, 0, 1), 0.026, "wood", 10))
-
-
-def crate(bottles: bool) -> Faces:
-    """A crate of beer, 50 x 32 x 27 cm, standing on the origin: boards with gaps, and on the upper ones the bottles' necks."""
-    w, d, h = 0.250, 0.160, 0.270
-    out = Faces()
-    for k, y in enumerate((0.042, 0.135, 0.228)):
-        for way in (-1, 1):
-            out.extend(bar((-w, y, way * (d - 0.007)), (w, y, way * (d - 0.007)), (0, 1, 0), 0.078, 0.014, soft=0))
-            out.extend(bar((way * (w - 0.009), y, -d + 0.014), (way * (w - 0.009), y, d - 0.014), (0, 1, 0), 0.078, 0.018, soft=0))
-    out.extend(kit.sheet([(-w + 0.01, 0.150, d - 0.01), (w - 0.01, 0.150, d - 0.01), (w - 0.01, 0.150, -d + 0.01), (-w + 0.01, 0.150, -d + 0.01)], "black", (0, 1, 0)))
-    for x in range(5 if bottles else 0):
-        for z in range(3):
-            c = np.array([(x - 2) * 0.092, 0.0, (z - 1) * 0.094])
-            out.extend(kit.turned(c, (0, 1, 0), [("bakelite", [(0.035, 0.180), (0.017, 0.230), (0.0140, 0.264)]), ("steel", [(0.0155, 0.262), (0.0, 0.276)])], 6))
-    return out
-
-
-def churn() -> Faces:
-    """A milk churn standing on the origin: 40 litres, a lid with its grip, two handles."""
-    out = kit.turned((0, 0, 0), (0, 1, 0), [
-        ("black", [(0.150, 0.0), (0.158, 0.010), (0.158, 0.034)]), ("steel", [(0.153, 0.034), (0.154, 0.360), (0.146, 0.405), (0.100, 0.475), (0.094, 0.500), (0.094, 0.540)]),
-        ("steel", [(0.094, 0.540), (0.112, 0.546), (0.116, 0.562), (0.110, 0.578), (0.060, 0.590), (0.0, 0.592)])], 16)
-    for a in (0, math.pi):
-        d = np.array([math.sin(a), 0, math.cos(a)])
-        out.extend(kit.rod([d * 0.118 + (0, 0.450, 0), d * 0.172 + (0, 0.462, 0), d * 0.178 + (0, 0.400, 0), d * 0.150 + (0, 0.385, 0)], 0.0085, "steel", 6))
-    return out.extend(kit.rod([(-0.045, 0.588, 0), (-0.040, 0.618, 0), (0.040, 0.618, 0), (0.045, 0.588, 0)], 0.0080, "steel", 6))
-
-
-def sack(size, seed: int) -> Faces:
-    """A full sack of potatoes or flour lying down: soft in the middle, sewn flat at both ends, so that it has four ears."""
-    w, h, d = size
-    u0, v0, u1, v1 = kit.rect("cloth")
-    f, a = np.array([-1.0, -0.955, -0.86, -0.66, -0.36, 0.0, 0.36, 0.66, 0.86, 0.955, 1.0]), np.linspace(0, math.tau, 15)
-    r = np.random.default_rng(seed).uniform(0, 6, 6)
-    full = np.clip(1 - np.abs(f) ** 3.4, 0, 1) ** 0.62
-    tall, broad = 0.045 + 0.955 * full, 0.90 + 0.10 * full - 0.05 * np.exp(-(((np.abs(f) - 0.86) / 0.07) ** 2))
-    c, s_ = np.cos(a), np.sin(a)
-    x, y = np.sign(c) * np.abs(c) ** 0.80, np.sign(s_) * np.abs(s_) ** 0.72
-    lumps = 1 + full[:, None] * (0.050 * np.sin(3 * a[None] + 4 * f[:, None] + r[0]) + 0.045 * np.sin(5 * f[:, None] + r[1]) + 0.035 * np.sin(2 * a[None] - 7 * f[:, None] + r[2]))
-    level = h * 0.42 + h * 0.06 * np.sin(2.2 * f + r[4])  # the seams hang between top and bottom, not quite level
-    up = np.where(y[None] > 0, (h - level[:, None]) * y[None] * tall[:, None], level[:, None] * y[None] * tall[:, None])
-    length = 1 - 0.035 * np.abs(c)[None] * np.abs(f[:, None]) ** 6 * -1  # the ears stand out a little
-    p = np.stack([f[:, None] * w / 2 * length, np.maximum(level[:, None] + up * lumps, 0.0), x[None] * d / 2 * broad[:, None] * lumps], -1)
-    p[:, -1] = p[:, 0]
-    du, dv = np.gradient(p, axis=0), np.gradient(p, axis=1)
-    dv[:, 0] = dv[:, -1] = p[:, 1] - p[:, -2]
-    n = unit(np.cross(dv, du))
-    if n[5, 4] @ np.array([0, 1.0, 0]) < 0:
-        n = -n
-    uv = np.stack(np.broadcast_arrays(f[:, None] * w / 4 + r[3], v0 + (v1 - v0) * (0.04 + 0.92 * np.abs(np.linspace(-1, 1, 15)))[None]), -1)
-    out = Faces()
-    out.grid(p, n, uv, "cloth")
-    return out
-
-
 def load() -> Faces:
     """What goes up to the restaurant on a Friday. It stands on the platform's floor, its pivot in the middle of it."""
     out = Faces()
 
-    def put(thing: Faces, x: float, y: float, z: float, yaw: float = 0.0):
-        a = math.radians(yaw)
-        out.extend(thing.moved((x, y, z), np.array([[math.cos(a), 0, math.sin(a)], [0, 1, 0], [-math.sin(a), 0, math.cos(a)]])))
+    def put(thing: Faces, *at: float):
+        out.extend(loads.stood(thing, *at))
 
     for x, z, yaw in ((-0.780, 1.250, 20), (-0.290, 1.262, 75), (0.205, 1.245, 160), (-0.540, 0.790, 210), (-0.040, 0.800, 300)):
         put(barrel(), x, 0, z, yaw)

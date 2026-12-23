@@ -409,16 +409,17 @@ def wheel(radius: float = 0.300, width: float = 0.135, rim: float = 0.195, disc:
     return out.extend(turned((0, 0, 0), (-1, 0, 0), [("black", [(rim + 0.004, w * 0.60), (0.0, w * 0.45)])], 12)).extend(turned((0, 0, 0), x, [("black", [(rim - 0.020, -w * 0.02), (0.0, -w * 0.02)])], 12))
 
 
-def heavy_wheel(radius: float, width: float, rim: float, twin: float = 0.0, disc: str = "wheel", segments: int = 36, nuts: int = 8) -> Faces:
+def heavy_wheel(radius: float, width: float, rim: float, twin: float = 0.0, disc: str = "wheel", segments: int = 36, nuts: int = 8, tread: str = "tread", drum: bool = False) -> Faces:
     """A lorry's or coach's wheel round the origin, its outer side to +X: a heavy tyre on a three-part rim, a dished disc with round
-    holes and its ring of nuts, the hub. `twin`: a second tyre this far further in, and the disc is dished inwards as on a rear axle."""
+    holes and its ring of nuts, the hub. `twin`: a second tyre this far further in, and the disc is dished inwards as on a rear axle.
+    `drum`: the back is modelled too, rim, disc and brake drum, for a wheel that nothing covers."""
     w, r, x = width / 2, radius, (1, 0, 0)
     h = r - rim
 
     def tyre(at: float) -> Faces:
         return turned((at, 0, 0), x, [
             ("tyre", [(rim, -w * 0.66), (rim + h * 0.5, -w), (r - 0.022, -w * 0.88), (r - 0.007, -w * 0.78)]),
-            ("tread", [(r - 0.007, -w * 0.78), (r, -w * 0.45), (r, w * 0.45), (r - 0.007, w * 0.78)]),
+            (tread, [(r - 0.007, -w * 0.78), (r, -w * 0.45), (r, w * 0.45), (r - 0.007, w * 0.78)]),
             ("tyre", [(r - 0.007, w * 0.78), (r - 0.024, w * 0.90), (rim + h * 0.78, w * 0.965), (rim + h * 0.74, w * 1.005), (rim + h * 0.67, w * 1.010), (rim + h * 0.63, w * 0.985), (rim + h * 0.45, w * 0.995), (rim + h * 0.24, w * 0.915), (rim + h * 0.20, w * 0.925), (rim + h * 0.15, w * 0.86), (rim + 0.006, w * 0.70), (rim + 0.002, w * 0.60)]),
         ], segments)
 
@@ -445,6 +446,11 @@ def heavy_wheel(radius: float, width: float, rim: float, twin: float = 0.0, disc
     if twin:
         out.extend(tyre(-twin))
         out.extend(turned((-twin, 0, 0), x, [("black", [(rim + 0.004, w * 0.60), (rim - 0.03, -w * 0.2)])], segments // 2))
+    if drum:
+        back = [(disc, [(rim + 0.006, w * 0.60), (rim + 0.002, w * 0.74), (rim - 0.010, w * 0.76), (rim - 0.016, w * 0.60)]), (disc, [(rim - 0.016, w * 0.60), (rim - 0.026, w * 0.02), (rim - 0.036, -w * 0.16)]),
+                (disc, [(rim - 0.036, -w * 0.16), (rim * 0.80, (-w * 0.20 - dish) / 2), (rim * 0.64, 0.012 - dish), (rim * 0.56, 0.012 - dish)]),
+                ("black", [(rim * 0.56, -dish), (rim * 0.56, w * 0.18), (rim * 0.53, w * 0.26)]), ("black", [(rim * 0.53, w * 0.26), (rim * 0.24, w * 0.32), (0.0, w * 0.32)])]
+        return out.extend(turned((0, 0, 0), (-1, 0, 0), back, segments * 3 // 4))
     return out.extend(turned((-twin, 0, 0), (-1, 0, 0), [("black", [(rim + 0.004, w * 0.60), (0.0, w * 0.45)])], 14))
 
 
@@ -527,6 +533,29 @@ def headlamp(centre, axis, radius: float = 0.085, stand: float = 0.017, segments
     out.extend(turned(c, axis, [("bakelite", [(0.012, -depth * 0.90), (0.014, -depth * 0.70), (0.010, -depth * 0.55), (0.0, -depth * 0.50)])], 8))
     out.extend(turned(c, axis, [("silver", [(0.0130, -depth * 0.52), (0.0140, -depth * 0.36), (0.010, -depth * 0.24), (0.0, -depth * 0.20)])], 10))
     return out.extend(dome(c - m[1] * r * 1.050 + m[2] * stand * 0.96, m[2] - m[1] * 0.3, 0.0042))
+
+
+def free_lamp(at, axis, radius: float, token: str = "paint") -> Faces:
+    """A headlamp in a bowl of its own, as it stands on a foot or an arm: `at` the middle of its rim."""
+    r = radius
+    out = headlamp(at, axis, r, stand=0.018)
+    return out.extend(turned(at, axis, [(token, [(0.0, -r * 1.735), (r * 0.30, -r * 1.694), (r * 0.66, -r * 1.449), (r * 0.94, -r), (r * 1.08, -r * 0.531), (r * 1.118, -0.028)])], 24))
+
+
+def lettering(s: BodyShell, token: str, z: float, y: float, half: float, tall: float) -> Faces:
+    """A painted sign on both flanks round (z, y): it follows the panel, and it reads forwards on either side."""
+    u0, v0, u1, v1 = rect(token)
+    a, b = np.linspace(0, 1, 9), np.linspace(0, 1, 4)
+    out = Faces()
+    for sign in (1, -1):
+        place = np.array([[(z - sign * (2 * p - 1) * half, y + (2 * q - 1) * tall) for p in a] for q in b])
+        p = s.lift("side", place.reshape(-1, 2))
+        n = s.field.normal(p)
+        p = p + n * 0.0016
+        uv = np.array([[(u0 + (u1 - u0) * f, v0 + (v1 - v0) * g) for f in a] for g in b])
+        turn = np.array([sign, 1, 1])
+        out.grid((p * turn).reshape(4, 9, 3), (n * turn).reshape(4, 9, 3), uv, token)
+    return out
 
 
 def dome(at, axis, radius: float, token: str = "chrome", segments: int = 8) -> Faces:
@@ -665,13 +694,14 @@ def dashboard(half: float, z: float, y: float, height: float, depth: float, half
     return out.extend(plate([(x1, y0, z - 0.029), (x0, y0, z - 0.029), (x0, y1, z - 0.030), (x1, y1, z - 0.030)], "instruments", (0, 0, -1), (0, 0.1, 1, 0.9)))
 
 
-def steering_wheel(centre, axis, radius: float = 0.200) -> Faces:
+def steering_wheel(centre, axis, radius: float = 0.200, segments: int = 12) -> Faces:
+    """`segments`: more for one that stands in the open."""
     m = frame(axis)
-    a = np.linspace(0, math.tau, 13)
+    a = np.linspace(0, math.tau, segments + 1)
     path = np.asarray(centre, float) + np.stack([np.cos(a), np.sin(a), np.zeros_like(a)], -1) @ m * radius
     out_dir = np.stack([np.cos(a), np.sin(a), np.zeros_like(a)], -1) @ m
     r = 0.0105
-    faces = swept(path, out_dir, m[2], [(r, 0), (0, r), (-r, 0), (0, -r), (r, 0)], "bakelite", caps=False)
+    faces = swept(path, out_dir, m[2], [(r * math.cos(t), r * math.sin(t)) for t in np.linspace(0, math.tau, 5 if segments < 20 else 7)], "bakelite", caps=False)
     for k in (20, 160, 270):
         d = np.array([math.cos(math.radians(k)), math.sin(math.radians(k)), 0]) @ m
         faces.extend(rod([np.asarray(centre) - m[2] * 0.03 + d * 0.02, np.asarray(centre) + d * (radius - 0.004)], 0.006, "chrome", 4, caps=False))

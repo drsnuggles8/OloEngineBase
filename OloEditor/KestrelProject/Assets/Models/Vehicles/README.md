@@ -9,13 +9,14 @@ that says what keeps the shape from being anybody's real vehicle.
 | [BubbleCar](BubbleCar/README.md) | `BubbleCar`: egg-shaped two-seater | 2.59 m | 30,600 |
 | [FamilyCar](FamilyCar/README.md) | `FamilySaloon`, `FamilyEstate`: one four-door car with two tails | 4.39 m | 35,000 and 35,200 |
 | [PostCoach](PostCoach/README.md) | `PostCoach`: bonneted mountain coach with a door of its own | 8.25 m | 57,500 |
-| [DeliveryLorry](DeliveryLorry/README.md) | `DeliveryLorry`: bonneted lorry with a timber platform | 6.10 m | 38,800 |
+| [DeliveryLorry](DeliveryLorry/README.md) | `DeliveryLorry`: bonneted lorry with a timber platform | 6.10 m | 39,000 |
+| [FarmTractor](FarmTractor/README.md) | `FarmTractor`: small tractor in snow chains | 2.72 m | 39,800 |
 
 These are the closest level's figures.
 
 ## Names
 
-`<Shape><State><Paint>`, for example `RoundSaloonSnowWine`. Coach and lorry have one livery each, so their names end with the state.
+`<Shape><State><Paint>`, for example `RoundSaloonSnowWine`. Coach, lorry and tractor have one livery each, so their names end with the state.
 
 - **State:** nothing (bare), `Snow` (a night's snow on it), `Skis` (roof bars with two pairs), `Body` (without its wheels; the coach also without its door).
 - **Load:** `PostCoachLoad` and `DeliveryLorryLoad` are what the vehicle carries, by itself. The place on the vehicle is in its README.
@@ -34,6 +35,7 @@ A parked vehicle is one model with its wheels on. One that drives is `Body` plus
 | FamilySaloon, FamilyEstate | 1.330, -1.240 | 0.700 | 0.294 m | 0.322 m |
 | PostCoach | 3.110, -1.620 | 0.985, 1.030 | 0.442 m | 0.470 m |
 | DeliveryLorry | 2.230, -1.280 | 0.790, 0.845 | 0.377 m | 0.405 m |
+| FarmTractor | 1.030, -0.690 | 0.610, 0.665 | 0.302, 0.587 m | 0.330, 0.615 m |
 
 - **Pivot:** the ground under the middle of the vehicle, which drives to **+Z**. Its left side, with the steering wheel, is +X.
 - **Ground:** the tyres are pressed flat at the foot and stand 1.5 cm deep, as in trodden snow. A vehicle has to stand on level ground: nothing
@@ -66,7 +68,8 @@ The engine makes them from the import settings beside each model and changes lev
 | FamilySaloon | 17,500 from 96 m | 8,700 from 247 m |
 | FamilyEstate | 17,600 from 101 m | 8,800 from 284 m |
 | PostCoach | 28,500 from 264 m | 14,200 from 842 m |
-| DeliveryLorry | 19,400 from 85 m | 9,700 from 264 m |
+| DeliveryLorry | 19,500 from 86 m | 9,700 from 274 m |
+| FarmTractor | 19,900 from 165 m | 9,900 from 339 m |
 
 - At each change silhouette, wheels, windows and colours stay. Drawn at that distance from three sides (seven models, two changes
   each), at most 3.1 % of a vehicle's pixels change by more than a tenth, mostly under 1 %: single pixels along edges.
@@ -90,5 +93,7 @@ side, the front or the rear. Every corner gets the surface's exact normal, so th
 4. The surface is seen from an axis inside the body, `CHART`. What a wing hides from that axis is bridged by long triangles, and the paint
    there ripples. Lower the axis, or fill the valley as a real car does with a closing panel. A steep windscreen over a bonnet
    cannot be seen at all: make two bodies that meet at the bulkhead, as the coach does.
-5. Move the fittings, then give the snow and the ski bars their places. The snow fills valleys and thins out at a frayed edge; what lies
+5. The section of a thin sheet (a guard, a visor) needs a point a few millimetres before each of its edges. Without it the normal leans by
+   45 degrees at the edge and the gloss tilts across the whole sheet, in steps.
+6. Move the fittings, then give the snow and the ski bars their places. The snow fills valleys and thins out at a frayed edge; what lies
    under it is left out of the model.
