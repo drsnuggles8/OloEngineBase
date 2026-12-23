@@ -68,6 +68,15 @@ jobs:
       - name: Test the scheduled-run red-streak alert
         run: python -m unittest discover -s scripts -p test_nightly_red_streak.py -v
 
+      # What decides which builds a pull request starts, what the compiler and vcpkg caches
+      # keep, and how the KESTREL tests are split. They run here because the workflows that
+      # use them do not start for a change to a test_*.py alone.
+      - name: Test the CI helper scripts
+        run: |
+          for suite in ci_path_filters ci_times sccache_snapshot_prune vcpkg_archive_trim run_gtest_parallel; do
+            python -m unittest discover -s scripts -p "test_${suite}.py" -v
+          done
+
       - name: Test case-duration accounting
         run: python -m unittest discover -s OloEngine/tests/scripts -p test_generate_test_catalogue.py -v
 
