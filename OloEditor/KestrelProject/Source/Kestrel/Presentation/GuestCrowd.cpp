@@ -31,6 +31,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <map>
 #include <optional>
 #include <string>
 #include <utility>
@@ -399,14 +400,18 @@ namespace Kestrel::GuestCrowd
             Pose(moment, animation, id, out);
         }
 
-        // Clear of a lift's top station, where its way out ends.
-        [[nodiscard]] std::optional<Stand> ClearOf(const LiftVisuals::World& cableways, u64 record)
+        // Clear of a lift's top station, where that guest's way out ends: beside whoever
+        // shared its carrier.
+        [[nodiscard]] std::optional<Stand> ClearOf(const LiftVisuals::World& cableways, u64 record, u64 guest)
         {
             const auto line = cableways.Lines.find(record);
             if (line == cableways.Lines.end())
                 return std::nullopt;
-            const auto& top = line->second.Top;
-            return Stand{ line->second.Stations[1].PointAt({ top.Clear, 0.0f, 0.0f }, line->second.Yaw), line->second.Yaw + top.Path.At(top.Path.Length()).Yaw };
+            const u32 seats = std::max(line->second.Machine.CarrierCapacity, 1u);
+            const auto seat = cableways.Seats.find(guest);
+            const u32 index = seat != cableways.Seats.end() && seat->second.Lift == line->second.Lift ? seat->second.Index : 0u;
+            const auto place = LiftBoarding::ClearPlace(line->second.Top, seats, index);
+            return Stand{ line->second.Stations[1].PointAt(place, line->second.Yaw), line->second.Yaw + place.Yaw };
         }
 
         // `stand`, or the point towards it that is within reach of a run's end at `node`,
@@ -599,7 +604,7 @@ namespace Kestrel::GuestCrowd
                 if (!from)
                     return false;
                 // On its way out of the lift it came up with, or already in its place.
-                const auto clear = byLift && now - since < LiftBoarding::kSettleSeconds ? ClearOf(world.Cableways, place->second.Record) : std::nullopt;
+                const auto clear = byLift && now - since < LiftBoarding::kSettleSeconds ? ClearOf(world.Cableways, place->second.Record, guest.Id) : std::nullopt;
                 if (clear)
                     Glide(*clear, *from, static_cast<f32>((now - since) / LiftBoarding::kSettleSeconds), animation, guest.Id, out);
                 else
@@ -644,7 +649,7 @@ namespace Kestrel::GuestCrowd
                     // From where the lift's way out ends. More than one lift can end
                     // there: the one it rode last.
                     const auto ridden = world.Cableways.Records.find(guest.Recent[0]);
-                    line.From = offLift && ridden != world.Cableways.Records.end() ? ClearOf(world.Cableways, ridden->second) : std::nullopt;
+                    line.From = offLift && ridden != world.Cableways.Records.end() ? ClearOf(world.Cableways, ridden->second, guest.Id) : std::nullopt;
                     if (!line.From)
                     {
                         line.From = StandBeside(world, path.From, guest.Id);
@@ -864,7 +869,7 @@ namespace Kestrel::GuestCrowd
                 if (world.Watching && passage.From == Came::Lift)
                 {
                     const auto ridden = sample.Records.find(guest.Recent[0]);
-                    stand = ridden == sample.Records.end() ? std::nullopt : ClearOf(sample, ridden->second);
+                    stand = ridden == sample.Records.end() ? std::nullopt : ClearOf(sample, ridden->second, guest.Id);
                 }
                 else if (world.Watching && passage.From != Came::Other)
                     stand = WithinReach(world, line.From, { queue.At, queue.Yaw });
@@ -994,6 +999,27 @@ namespace Kestrel::GuestCrowd
     std::span<const std::string_view> BodyModels()
     {
         return kBodyModels;
+    }
+
+    void RecallSeats(const KestrelGuestsComponent& guests, u64 now, ProxyWorld& world)
+    {
+        std::map<std::pair<u64, u64>, u32> taken; // by lift and by the second it handed them back
+        auto& cableways = world.Cableways;
+        for (const auto& guest : guests.Present)
+        {
+            const u64 lift = guest.Recent[0];
+            if (lift == 0 || guest.Since + LiftVisuals::kSeatKnownSeconds < now || guest.Act == Guests::Activity::Resting || guest.Act == Guests::Activity::Departed)
+                continue;
+            const auto record = cableways.Records.find(lift);
+            const auto line = record == cableways.Records.end() ? cableways.Lines.end() : cableways.Lines.find(record->second);
+            if (line == cableways.Lines.end() || line->second.Machine.CarrierCapacity < 2)
+                continue;
+            const auto seat = cableways.Seats.find(guest.Id);
+            if (seat != cableways.Seats.end() && seat->second.Lift == lift)
+                continue;
+            const u32 index = taken[{ lift, guest.Since }]++ % line->second.Machine.CarrierCapacity;
+            cableways.Seats.insert_or_assign(guest.Id, LiftVisuals::World::Seat{ lift, index, static_cast<f64>(guest.Since) });
+        }
     }
 
     void Refresh(const Scene& scene, ProxyWorld& world)
@@ -1203,6 +1229,12 @@ namespace Kestrel::GuestCrowd
         }
         const auto* clock = Clock::Find(scene);
         world.TickSeconds = clock ? static_cast<f64>(Clock::ConfigOf(*clock).TickSeconds) : 0.0;
+        // Once a tick: that is when guests come off a lift's line.
+        if (const auto* guests = Guests::Find(scene); guests && clock && world.SeatsAt != clock->State.Now)
+        {
+            RecallSeats(*guests, clock->State.Now, world);
+            world.SeatsAt = clock->State.Now;
+        }
 
         world.Riders.Reset();
         if (lifts)
@@ -1374,7 +1406,15 @@ namespace Kestrel::GuestCrowd
             while (at < before.Num() && before[at].StableID < stable)
                 ++at;
             const glm::mat4* last = at < before.Num() && before[at].StableID == stable ? &before[at].Transform : nullptr;
-            if (last && reach >= 0.0f)
+            if (last && reach >= 0.0f && reach <= 0.0f)
+            {
+                // The instant stands still, and so does everybody in it.
+                out.Members[body].Add(before[at]);
+                out.Members[body].Last().PrevTransform = before[at].Transform;
+                ++drawn;
+                return;
+            }
+            if (last && reach > 0.0f)
             {
                 const glm::vec3 there = glm::vec3((*last)[3]) + origin;
                 const f32 way = glm::distance(there, proxy.Position);
@@ -1522,6 +1562,7 @@ namespace Kestrel::GuestCrowd
             const f64 limit = static_cast<f64>(clock->State.Now) + static_cast<f64>(Clock::ConfigOf(*clock).TickSeconds);
             displayed = std::min(base + state.Carried, limit);
         }
+        const f64 passed = state.Displayed < 0.0 ? 0.0 : displayed - state.Displayed;
         state.Displayed = displayed;
 
         // At the watch speed nobody waits for the end of a tick (#2182).
@@ -1533,6 +1574,10 @@ namespace Kestrel::GuestCrowd
         state.World.Cableways.Joining = &state.World.Ahead.Joining;
         state.World.Cableways.ForecastSeconds = state.World.Watching ? kWatchForecastSeconds : LiftVisuals::kForecastSeconds;
         const bool watched = std::exchange(state.Watched, state.World.Watching) && state.World.Watching;
+        // How far anybody may have come since the last frame goes by the time shown, not by
+        // the real time: in a pause nobody moves, whatever is ordered in it. An instant
+        // before the last one is another game's: that is a cut.
+        const f32 reach = watched && passed >= 0.0 ? static_cast<f32>(passed) * kWatchMetresPerSecond : -1.0f;
 
         LiftVisuals::Present(scene, state.World.Cableways, displayed, loadModels);
         if (!state.Created)
@@ -1551,7 +1596,7 @@ namespace Kestrel::GuestCrowd
             previous.Members[body] = std::move(owners[body]->Instances);
         }
         (void)BuildMembers(scene, state.World, displayed, static_cast<f32>(std::fmod(state.Animation, 86'400.0)),
-                           state.Clips, previous, state.Scratch, watched ? realSeconds * kWatchMetresPerSecond : -1.0f);
+                           state.Clips, previous, state.Scratch, reach);
         for (u32 body = 0; body < kBodyCount; ++body)
         {
             if (!owners[body])

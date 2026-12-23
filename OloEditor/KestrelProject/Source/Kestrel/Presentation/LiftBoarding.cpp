@@ -106,6 +106,148 @@ namespace Kestrel::LiftBoarding
             return std::min(kWaveMost, kWavePerPlace * static_cast<f32>(behind));
         }
 
+        // A seat somebody was offered and did not take.
+        struct Miss
+        {
+            f64 First = -1.0; // the pass of the first carrier that offered one; negative: none did
+            u32 Slot = 0;
+            [[nodiscard]] bool Same(const Miss& other) const
+            {
+                return Slot == other.Slot && std::abs(First - other.First) < 1.0e-6;
+            }
+        };
+
+        // The seat the queue's front was first offered before `now`, if it still waits
+        // because it missed one. The simulation does not record it, but what it does
+        // record allows only one answer nearly always: walk back from the credit of now,
+        // seat by seat, over the carriers whose riders are still on the line. Each seat
+        // was either taken by the next rider or missed by whoever was then in front, and
+        // the credit stays in [0, 100). Taken for granted: a rider already on the line
+        // had no empty seats before it. On a line too short to decide it, `before`, the
+        // departures as last shown, does.
+        [[nodiscard]] Miss MissedByFront(const Lifts::Lift& lift, const Lifts::Machine& machine, bool disruption, u64 now, u32 rideSeconds,
+                                         u64 tickSeconds, std::span<const Departure> before)
+        {
+            if (!disruption || lift.QueueLength() == 0 || tickSeconds == 0)
+                return {};
+            const Lifts::Rider& front = lift.Queue[static_cast<i32>(lift.QueueHead)];
+            const auto shareOf = [&](const Lifts::Rider& rider)
+            { return machine.LoadingPercent[static_cast<u32>(rider.Level)]; };
+            if (lift.LoadCredit < shareOf(front))
+                return {}; // the last seat offered was taken
+
+            struct State
+            {
+                u32 Credit = 0;
+                u32 Share = 0;     // of whoever is in front
+                bool Front = true; // which is the queue's front still
+                Miss Offer;
+                // Whether the front was in the queue when its first tick loaded: only the
+                // second that tick began in leaves it open.
+                enum class Came : u8
+                {
+                    Open,
+                    Before,
+                    After
+                } When = Came::Open;
+                i32 Left = 0;           // riders of this carrier yet to be seated
+                bool OnlyEmpty = false; // no seat of this carrier was offered so far
+            };
+            constexpr u32 kCarriers = 64;
+            const u64 interval = machine.IntervalMs;
+            const u64 phase = lift.CarrierPhaseMs % machine.IntervalMs;
+            TArray<State> states;
+            states.Add({ lift.LoadCredit, shareOf(front), true, {}, State::Came::Open, 0, false });
+            i32 last = lift.Line.Num() - 1;
+            u32 seen = 0;
+            for (; seen < kCarriers; ++seen)
+            {
+                const u64 age = phase + seen * interval;
+                if (age > now * 1'000)
+                    break;
+                const u64 arrives = (now * 1'000 - age) / 1'000 + rideSeconds;
+                // Its riders are off the line, or a line that changed holds them up.
+                if (arrives <= now || (last >= static_cast<i32>(lift.LineHead) && lift.Line[last].Since > arrives))
+                    break;
+                i32 first = last;
+                while (first >= static_cast<i32>(lift.LineHead) && lift.Line[first].Since == arrives)
+                    --first;
+                // A tick loads who was in the queue when it began. A guest who joins in its
+                // first second comes after that, with the same Since.
+                const u64 begun = (age / (tickSeconds * 1'000) + 1) * tickSeconds;
+                const bool surely = front.Since + begun < now;
+                const bool perhaps = front.Since + begun <= now;
+                const f64 pass = static_cast<f64>(now) - static_cast<f64>(age) * 0.001;
+                TArray<State> open(states);
+                for (State& state : open)
+                {
+                    state.Left = last - first;
+                    state.OnlyEmpty = true;
+                }
+                for (u32 slot = machine.CarrierCapacity; slot-- > 0;)
+                {
+                    TArray<State> earlier;
+                    for (const State& state : open)
+                    {
+                        if (state.Front && !surely && state.When != State::Came::Before && state.OnlyEmpty)
+                        {
+                            State empty = state;
+                            empty.When = State::Came::After;
+                            earlier.Add(empty);
+                        }
+                        if ((!state.Front || (perhaps && state.When != State::Came::After)) && state.Credit >= state.Share)
+                        {
+                            State missed = state;
+                            missed.Credit -= state.Share;
+                            missed.OnlyEmpty = false;
+                            if (state.Front)
+                            {
+                                missed.Offer = { pass, slot };
+                                missed.When = State::Came::Before;
+                            }
+                            earlier.Add(missed);
+                        }
+                        if (state.Left > 0)
+                        {
+                            const u32 share = shareOf(lift.Line[first + state.Left]);
+                            if (state.Credit < share)
+                                earlier.Add({ state.Credit + 100 - share, share, false, state.Offer, state.When, state.Left - 1, false });
+                        }
+                    }
+                    open = std::move(earlier);
+                }
+                TArray<State> kept;
+                for (const State& state : open)
+                {
+                    const bool known = std::ranges::any_of(kept, [&](const State& other)
+                                                           { return state.Credit == other.Credit && state.Share == other.Share && state.Front == other.Front && state.When == other.When && state.Offer.Same(other.Offer); });
+                    if (state.Left == 0 && !known)
+                        kept.Add(state);
+                }
+                if (kept.IsEmpty())
+                    break;
+                states = std::move(kept);
+                last = first;
+                if (std::ranges::all_of(states, [&](const State& state)
+                                        { return !state.Front && state.Offer.Same(states[0].Offer); }))
+                {
+                    ++seen;
+                    break;
+                }
+            }
+            if (seen == 0)
+                return {};
+            Miss shown;
+            for (const Departure& departure : before)
+            {
+                if (departure.Rider == front.Id && departure.First <= static_cast<f64>(now) - static_cast<f64>(phase) * 0.001 + 1.0e-6)
+                    shown = { departure.First, departure.Slot };
+            }
+            const auto agrees = std::ranges::find_if(states, [&](const State& state)
+                                                     { return state.Offer.Same(shown); });
+            return agrees == states.end() ? states[0].Offer : agrees->Offer;
+        }
+
         // How the queue widens at its `ahead`-th place: 0 the head's files, 1 all four.
         [[nodiscard]] f32 Widened(f32 ahead)
         {
@@ -277,7 +419,13 @@ namespace Kestrel::LiftBoarding
         const f32 untidy = std::clamp(0.5f * ahead, 0.0f, 1.0f);
         const f32 across = glm::mix(atHead, file, widened) + untidy * kUntidyAcross * (look.x - 0.5f);
         const f32 distance = QueueDistance(plan, ahead) + untidy * kUntidyAlong * (look.y - 0.5f);
-        const Stance middle = plan.Queue.At(distance);
+        Stance middle = plan.Queue.At(distance);
+        // A queue longer than its way goes straight on: nobody stands in another at its end.
+        if (const f32 beyond = distance - plan.Queue.Length(); beyond > 0.0f && plan.Queue.Count > 1)
+        {
+            const glm::vec3 along = plan.Queue.Points[plan.Queue.Count - 1].At - plan.Queue.Points[plan.Queue.Count - 2].At;
+            middle.At += beyond * glm::normalize(along);
+        }
         Stance out = middle;
         out.Yaw = middle.Yaw + std::numbers::pi_v<f32>; // the way runs backwards
         out.At.x += across * std::cos(out.Yaw);
@@ -301,7 +449,8 @@ namespace Kestrel::LiftBoarding
     }
 
     TArray<Departure> Forecast(const Lifts::Lift& lift, const Lifts::Machine& machine, const Valley& plan, bool disruption,
-                               u64 now, u32 rideSeconds, f64 time, f64 horizon, std::span<const Joiner> joining)
+                               u64 now, u32 rideSeconds, f64 time, f64 horizon, std::span<const Joiner> joining, u64 tickSeconds,
+                               std::span<const Departure> before)
     {
         TArray<Departure> out;
         const u32 queued = lift.QueueLength();
@@ -312,22 +461,11 @@ namespace Kestrel::LiftBoarding
         const u32 seats = machine.CarrierCapacity;
         u32 credit = lift.LoadCredit;
         u32 index = 0;
-        // The front rider may have missed a seat of the last carrier before now:
-        // then it already waits by the mark. A carrier that left with an empty
-        // seat while people queued is that miss (Dispatch offers every seat).
-        f64 offered = -1.0;
-        u32 offeredSlot = 0;
-        {
-            const u64 passed = now * 1'000 >= phase ? (now * 1'000 - phase) / 1'000 : 0;
-            u32 taken = 0;
-            for (i32 i = lift.Line.Num() - 1; i >= static_cast<i32>(lift.LineHead) && lift.Line[i].Since == passed + rideSeconds; --i)
-                ++taken;
-            if (queued > 0 && disruption && credit > 0 && taken < seats && lift.SeatsMissedToday > 0)
-            {
-                offered = static_cast<f64>(now) - static_cast<f64>(phase) * 0.001;
-                offeredSlot = taken;
-            }
-        }
+        // The front rider may have missed a seat before now: then it already waits by
+        // the mark.
+        const Miss missed = MissedByFront(lift, machine, disruption, now, rideSeconds, tickSeconds, before);
+        f64 offered = missed.First;
+        u32 offeredSlot = missed.Slot;
         for (u64 ms = machine.IntervalMs - phase;; ms += machine.IntervalMs)
         {
             const f64 pass = static_cast<f64>(now) + static_cast<f64>(ms) * 0.001;
@@ -750,6 +888,11 @@ namespace Kestrel::LiftBoarding
         if (since >= kLeaveSeconds)
             out.Look = Pose::Stand;
         return out;
+    }
+
+    Stance ClearPlace(const Summit& plan, u32 seats, u32 seat)
+    {
+        return Leaving(plan, seats, seat, plan.ExitSeconds()).Place;
     }
 
     bool Area::Contains(glm::vec2 world) const

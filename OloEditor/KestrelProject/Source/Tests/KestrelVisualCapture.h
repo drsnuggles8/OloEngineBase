@@ -6,15 +6,21 @@
 // is touched: the frames render into the renderer's own targets. One device per test process
 // (run each test that uses it in its own process, as its env gate says).
 
+#include "Kestrel/Presentation/LiftVisuals.h"
+
 #include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/Ref.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/Framebuffer.h"
 #include "OloEngine/Renderer/GraphicsContext.h"
+#include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
+#include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/Renderer.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
+#include "OloEngine/Scene/Entity.h"
+#include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Task/Scheduler.h"
 
 #include <GLFW/glfw3.h>
@@ -136,6 +142,21 @@ namespace Kestrel::Tests
             ASSERT_TRUE(completed);
         }
     };
+
+    // Every part of every lift has its model. One that did not load leaves an empty batch with
+    // its instances in place: a hole in the picture and an error in the log, no failure.
+    inline void CheckLiftModels(OloEngine::Scene& scene, const LiftVisuals::World& lifts)
+    {
+        ASSERT_FALSE(lifts.SharedOwners.IsEmpty());
+        for (const u64 owner : lifts.SharedOwners)
+        {
+            auto entity = scene.TryGetEntityWithUUID(OloEngine::UUID(owner));
+            ASSERT_TRUE(entity);
+            const auto& batch = entity->GetComponent<OloEngine::InstancedMeshComponent>();
+            ASSERT_TRUE(batch.MeshSource) << entity->GetName();
+            ASSERT_FALSE(batch.MeshSource->GetIndices().IsEmpty()) << entity->GetName();
+        }
+    }
 
     // The UI composite (the frame as the player sees it) as RGBA rows top-down, or nothing when it
     // could not be read.

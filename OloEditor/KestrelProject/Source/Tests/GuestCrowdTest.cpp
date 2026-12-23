@@ -359,6 +359,119 @@ namespace Kestrel::Tests
         }
     }
 
+    // Two who shared a carrier are handed back in the same second and may both set off at
+    // once: each from its own side of the way out, at any speed.
+    TEST(GuestCrowd, TwoWhoRodeTogetherSetOffBesideEachOther)
+    {
+        Lifts::Machine machine;
+        machine.CarrierCapacity = 2;
+        machine.RopeSpeedMm = 3'000;
+        for (const bool aerial : { false, true })
+        {
+            machine.Aerial = aerial;
+            for (const bool watching : { false, true })
+            {
+                SCOPED_TRACE(std::string(aerial ? "double chair" : "T-bar") + (watching ? ", watched" : ""));
+                GC::ProxyWorld world = OneRun(7, 1, 2);
+                world.TickSeconds = 60.0;
+                world.Watching = watching;
+                world.Runs.at(7).From = 1;
+                world.Runs.at(7).To = 2;
+                auto& line = world.Cableways.Lines[50];
+                line.Lift = 9;
+                line.Machine = machine;
+                line.Top = LiftBoarding::PlanSummit(machine, 1.5f);
+                line.Stations[1].Origin = world.Nodes.at(1);
+                world.Cableways.Records.emplace(9, 50);
+                auto& place = world.Places[1];
+                place.Record = 50;
+                place.End = 1;
+                place.ByLift = true;
+                const auto start = [&](u64 serial)
+                {
+                    G::Guest guest = Skier(serial, 500, 7, 2);
+                    guest.Recent = { 9, 0 };
+                    GC::Passage passage;
+                    passage.From = LookAhead::Came::Lift;
+                    GC::Proxy proxy;
+                    EXPECT_TRUE(GC::MapGuest(guest, world, static_cast<f64>(guest.Since), 0.0f, proxy, passage));
+                    return proxy.Position;
+                };
+                // The right seat's rider has the lower number: it is the seat that counts.
+                world.Cableways.Seats[Lifts::kGuestRiderBit | 4] = { 9, 1, 1'000.0 };
+                world.Cableways.Seats[Lifts::kGuestRiderBit | 6] = { 9, 0, 1'000.0 };
+                const glm::vec3 right = start(4);
+                const glm::vec3 left = start(6);
+                EXPECT_NEAR(glm::distance(right, left), 0.56f, 0.03f);
+                const auto own = line.Stations[1].PointAt(LiftBoarding::ClearPlace(line.Top, 2, 1), line.Yaw);
+                EXPECT_LT(glm::distance(right, own), 0.05f) << "where the lift's way out left it";
+
+                // A save loaded at this moment: nobody saw them ride, and still they are two.
+                KestrelGuestsComponent guests;
+                for (const u64 serial : { 4u, 6u })
+                {
+                    guests.Present.Add(Skier(serial, 500, 7, 2));
+                    guests.Present.Last().Recent = { 9, 0 };
+                }
+                world.Cableways.Seats.clear();
+                GC::RecallSeats(guests, 1'000, world);
+                EXPECT_NEAR(glm::distance(start(4), start(6)), 0.56f, 0.03f);
+                // Seats somebody did see stay.
+                world.Cableways.Seats[Lifts::kGuestRiderBit | 4] = { 9, 1, 1'000.0 };
+                world.Cableways.Seats[Lifts::kGuestRiderBit | 6] = { 9, 0, 1'000.0 };
+                GC::RecallSeats(guests, 1'000, world);
+                EXPECT_LT(glm::distance(start(4), right), 1e-3f);
+            }
+        }
+    }
+
+    // Who is not where the picture would have it, because an order changed that, goes there
+    // no faster than `reach`; and with none, in a pause, it does not move at all.
+    TEST(GuestCrowd, ReachIsHowFarAnybodyMovesAndNoneIsNowhere)
+    {
+        auto scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        scene->PinGameContent();
+        auto& guests = Guests::Ensure(*scene);
+        guests.Present.Add(Skier(1, 500, 7, 2));
+        const GC::ProxyWorld world = OneRun(7, 1, 2);
+        std::array<GC::BodyClips, GC::kBodyCount> clips{};
+        for (auto& body : clips)
+            body.Duration.fill(1.0f);
+        const auto build = [&](const GC::Frame& previous, f64 now, f32 reach)
+        {
+            GC::Frame frame;
+            EXPECT_EQ(GC::BuildMembers(*scene, world, now, 0.3f, clips, previous, frame, reach), 1u);
+            return frame;
+        };
+        const auto only = [](GC::Frame& frame) -> InstanceData&
+        {
+            for (auto& members : frame.Members)
+            {
+                if (members.Num() > 0)
+                    return members[0];
+            }
+            ADD_FAILURE() << "nobody is drawn";
+            frame.Members[0].Add({});
+            return frame.Members[0][0];
+        };
+        auto there = build({}, 1'050.0, -1.0f);
+        const glm::vec3 place = glm::vec3(only(there).Transform[3]);
+        auto astray = there;
+        only(astray).Transform[3].x += 5.0f;
+        only(astray).Custom = 0.125f;
+        const auto was = only(astray);
+
+        auto held = build(astray, 1'050.0, 0.0f);
+        EXPECT_TRUE(Same(only(held).Transform, was.Transform));
+        EXPECT_TRUE(Same(only(held).PrevTransform, was.Transform)) << "and leaves no motion behind";
+        EXPECT_FLOAT_EQ(only(held).Custom, 0.125f) << "nor does its pose change";
+        auto walking = build(astray, 1'050.0, 0.29f);
+        EXPECT_NEAR(glm::distance(glm::vec3(only(walking).Transform[3]), glm::vec3(was.Transform[3])), 0.29f, 1e-4f);
+        auto cut = build(astray, 1'050.0, -1.0f);
+        EXPECT_LT(glm::distance(glm::vec3(only(cut).Transform[3]), place), 1e-4f);
+    }
+
     // The clips the mapping plays are in every body, held ones long enough to hold.
     TEST(GuestCrowd, EveryBodyHasEveryClip)
     {

@@ -21,6 +21,9 @@ namespace Kestrel::LiftVisuals
     // How far ahead of its own time a queue's departures are worked out.
     inline constexpr f64 kForecastSeconds = 5.0;
 
+    // A seat is asked for until its rider has set off from the top station.
+    inline constexpr u64 kSeatKnownSeconds = 300;
+
     // One sample per displayed world frame. All positions here are absolute,
     // including the attachment shared by the carrier and its occupants.
     struct RiderPose
@@ -45,7 +48,7 @@ namespace Kestrel::LiftVisuals
         i32 Down = 0;
         OloEngine::TArray<f32> Heights;
 
-        // Carried on along the last cell outside it.
+        // Outside it, the height at its edge.
         [[nodiscard]] f32 At(glm::vec2 local) const;
     };
 
@@ -114,6 +117,7 @@ namespace Kestrel::LiftVisuals
         std::array<Station, 2> Stations;     // valley, top
         f32 Yaw = 0.0f;                      // the line's heading
         u64 GroundRevision = ~0ull;          // the construction site's when Stations were read
+        f32 GroundBehind = 0.0f;             // metres behind the valley station they were read
         LiftBoarding::Valley Bottom;
         LiftBoarding::Summit Top;
         // Whether the camera is near enough to a station to see how people move there.
@@ -150,8 +154,16 @@ namespace Kestrel::LiftVisuals
         std::unordered_map<u64, Line> Lines;       // construction object
         OloEngine::TArray<u64> SharedOwners;       // one owner per compatible mesh batch
         std::unordered_map<u64, RiderPose> Riders; // guest or fixture rider ID
-        std::unordered_map<u64, u32> Boarded;      // queue entries projected since this tick
-        std::unordered_map<u64, u64> Records;      // the construction object of each operated lift drawn
+        // Where on its carrier each rider sat who came to the top a moment ago.
+        struct Seat
+        {
+            u64 Lift = 0;
+            u32 Index = 0;
+            f64 Delivery = 0.0;
+        };
+        std::unordered_map<u64, Seat> Seats;
+        std::unordered_map<u64, u32> Boarded; // queue entries projected since this tick
+        std::unordered_map<u64, u64> Records; // the construction object of each operated lift drawn
         // Who is known to join which operated lift's queue, set before Present, and how
         // far ahead of its own time each queue's departures are worked out.
         const std::unordered_map<u64, OloEngine::TArray<LiftBoarding::Joiner>>* Joining = nullptr;
