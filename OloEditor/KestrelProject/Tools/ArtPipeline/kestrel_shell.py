@@ -409,9 +409,9 @@ class Shell:
         if view == "side":
             o, d = np.stack([zero, ab[:, 1], ab[:, 0]], -1), np.array([1.0, 0, 0])
         elif view == "front":
-            o, d = np.stack([ab[:, 0], ab[:, 1], zero], -1), np.array([0, 0, 1.0])
+            o, d = np.stack([ab[:, 0], ab[:, 1], zero + min(0.0, self.z1)], -1), np.array([0, 0, 1.0])  # from inside the body, also where it lies all behind the origin
         elif view == "rear":
-            o, d = np.stack([ab[:, 0], ab[:, 1], zero], -1), np.array([0, 0, -1.0])
+            o, d = np.stack([ab[:, 0], ab[:, 1], zero + max(0.0, self.z0)], -1), np.array([0, 0, -1.0])
         elif view == "top":
             o, d = np.stack([ab[:, 0], np.full(n, self.height), ab[:, 1]], -1), np.array([0, 1.0, 0])
         elif view == "around":

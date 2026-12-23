@@ -9,14 +9,16 @@ that says what keeps the shape from being anybody's real vehicle.
 | [BubbleCar](BubbleCar/README.md) | `BubbleCar`: egg-shaped two-seater | 2.59 m | 30,600 |
 | [FamilyCar](FamilyCar/README.md) | `FamilySaloon`, `FamilyEstate`: one four-door car with two tails | 4.39 m | 35,000 and 35,200 |
 | [PostCoach](PostCoach/README.md) | `PostCoach`: bonneted mountain coach with a door of its own | 8.25 m | 57,500 |
+| [DeliveryLorry](DeliveryLorry/README.md) | `DeliveryLorry`: bonneted lorry with a timber platform | 6.10 m | 38,800 |
 
 These are the closest level's figures.
 
 ## Names
 
-`<Shape><State><Paint>`, for example `RoundSaloonSnowWine`. The coach has one livery, so its names end with the state.
+`<Shape><State><Paint>`, for example `RoundSaloonSnowWine`. Coach and lorry have one livery each, so their names end with the state.
 
-- **State:** nothing (bare), `Snow` (a night's snow on it), `Skis` (roof bars with two pairs; on the coach four pairs and cases), `Body` (without its wheels; the coach also without its door).
+- **State:** nothing (bare), `Snow` (a night's snow on it), `Skis` (roof bars with two pairs), `Body` (without its wheels; the coach also without its door).
+- **Load:** `PostCoachLoad` and `DeliveryLorryLoad` are what the vehicle carries, by itself. The place on the vehicle is in its README.
 - **Paint:** `Dove`, `Ivory`, `Wine`, `Reed`, `Fawn`, `Night`. Dove, Reed and Fawn have a roof in a second colour.
 - `<Shape>Wheel` is one wheel. Its pivot is the middle of its axle and its outer side faces +X; turn it by 180 degrees about +Y for the right side.
 
@@ -31,6 +33,7 @@ A parked vehicle is one model with its wheels on. One that drives is `Body` plus
 | BubbleCar | 0.795, -0.785 | 0.580, 0.560 | 0.210 m | 0.238 m |
 | FamilySaloon, FamilyEstate | 1.330, -1.240 | 0.700 | 0.294 m | 0.322 m |
 | PostCoach | 3.110, -1.620 | 0.985, 1.030 | 0.442 m | 0.470 m |
+| DeliveryLorry | 2.230, -1.280 | 0.790, 0.845 | 0.377 m | 0.405 m |
 
 - **Pivot:** the ground under the middle of the vehicle, which drives to **+Z**. Its left side, with the steering wheel, is +X.
 - **Ground:** the tyres are pressed flat at the foot and stand 1.5 cm deep, as in trodden snow. A vehicle has to stand on level ground: nothing
@@ -47,7 +50,7 @@ Few, so that 200 cars need few draw calls:
 - `TrimVehicle`: chrome, rubber, tyres, black, cloth, wood, lamps, instruments. One sheet for the vehicles of all decades.
 - `CarGlass`: windows, see-through, no maps. The cabin behind them is modelled.
 - `CarLens`: the ribbed glass of the headlamps, see-through, on TrimVehicle's maps. Behind it are a bowl and a bulb.
-- `SnowSettled` or `TrimSki` for the two states. The coach's wings and bumpers wear `CarPaintNight`.
+- `SnowSettled` or `TrimSki` for the two states. The coach's and the lorry's wings and bumpers wear `CarPaintNight`.
 
 They are painted by `Tools/ArtPipeline/kestrel_vehicle_sheets.py`; rebuild them with `build_vehicle_sheets.py` (`--check` compares).
 
@@ -63,6 +66,7 @@ The engine makes them from the import settings beside each model and changes lev
 | FamilySaloon | 17,500 from 96 m | 8,700 from 247 m |
 | FamilyEstate | 17,600 from 101 m | 8,800 from 284 m |
 | PostCoach | 28,500 from 264 m | 14,200 from 842 m |
+| DeliveryLorry | 19,400 from 85 m | 9,700 from 264 m |
 
 - At each change silhouette, wheels, windows and colours stay. Drawn at that distance from three sides (seven models, two changes
   each), at most 3.1 % of a vehicle's pixels change by more than a tenth, mostly under 1 %: single pixels along edges.

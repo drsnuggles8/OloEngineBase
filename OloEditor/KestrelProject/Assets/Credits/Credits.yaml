@@ -296,6 +296,8 @@ Assets:
     Licence: KESTREL-Proprietary
   - Path: Models/Vehicles/BubbleCar/
     Licence: KESTREL-Proprietary
+  - Path: Models/Vehicles/DeliveryLorry/
+    Licence: KESTREL-Proprietary
   - Path: Models/Vehicles/FamilyCar/
     Licence: KESTREL-Proprietary
   - Path: Models/Vehicles/PostCoach/
