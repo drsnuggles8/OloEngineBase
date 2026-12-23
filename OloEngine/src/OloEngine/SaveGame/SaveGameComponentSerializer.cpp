@@ -18,6 +18,7 @@
 #include "OloEngine/Core/Hash.h"
 #include "OloEngine/Core/UUID.h"
 #include "OloEngine/Particle/EmissionShape.h"
+#include "OloEngine/Particle/EmissionShapeUtils.h"
 #include "OloEngine/Particle/ParticleCollision.h"
 #include "OloEngine/Particle/ParticleCurve.h"
 #include "OloEngine/Particle/ParticleEmitter.h"
@@ -311,9 +312,12 @@ namespace OloEngine
                 }
                 case EmissionShapeType::Mesh:
                 {
+                    // The triangles it emits from are built from the primitive,
+                    // as the scene reader does. An unknown type becomes the cube.
                     EmitMesh s;
                     ar << s.PrimitiveType;
-                    shape = s;
+                    BuildEmitMeshFromPrimitive(s, s.PrimitiveType);
+                    shape = std::move(s);
                     break;
                 }
                 default:
