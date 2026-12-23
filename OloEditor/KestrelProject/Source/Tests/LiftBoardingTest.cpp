@@ -831,7 +831,8 @@ namespace Kestrel::Tests
                 const f32 speed = glm::distance(now.Place.At, last.Place.At) / static_cast<f32>(frame);
                 const f32 turn = std::abs(std::remainder(now.Place.Yaw - last.Place.Yaw, 6.2831853f)) / static_cast<f32>(frame);
                 turned = std::max(turned, std::abs(now.Place.Yaw));
-                ASSERT_LT(speed, 1.1f * summit.RopeSpeed) << since << " s";
+                // The outer one of two goes the longer way round.
+                ASSERT_LT(speed, (valley.Seats > 1 ? 1.35f : 1.1f) * summit.RopeSpeed) << since << " s";
                 ASSERT_LT(glm::degrees(turn), chair ? 170.0f : 260.0f) << since << " s";
                 const bool gettingUp = now.Look == LB::Pose::GetOffBar || now.Look == LB::Pose::GetOffChair;
                 if (chair && gettingUp && now.Share < 0.5f)
