@@ -30,6 +30,7 @@
 
 #include <gtest/gtest.h>
 #include "TestTempDir.h"
+#include "TestPaths.h"
 
 #include <algorithm>
 #include <array>
@@ -49,10 +50,6 @@
 #include <spawn.h>
 #include <sys/wait.h>
 extern char** environ;
-#endif
-
-#ifndef OLO_TEST_EDITOR_ROOT
-#error "OLO_TEST_EDITOR_ROOT must be defined by the test target's CMake — see OloEngine/tests/CMakeLists.txt"
 #endif
 
 namespace OloEngine::Tests

@@ -197,8 +197,28 @@ namespace OloEngine
         void MarkSplatmapsGPUModified()
         {
             m_CPUSplatmapsStale = true;
+            m_HandPainted = true;
             ++m_SplatmapRevision;
         }
+
+        // Whether the weights hold brush strokes that no file and no layer rule
+        // gives back. A brush sets it, a load from file or a generated splatmap
+        // clears it.
+        [[nodiscard]] bool IsHandPainted() const
+        {
+            return m_HandPainted;
+        }
+        void SetHandPainted(bool painted)
+        {
+            m_HandPainted = painted;
+        }
+
+        // The same material for a terrain in another world: it shares the layer
+        // arrays and the macro map and has splatmaps of its own, so weights
+        // written there never reach this one. With `keepWeights` they start as a
+        // copy of these. Without it there are none until they are generated or
+        // loaded.
+        [[nodiscard]] Ref<TerrainMaterial> CopyWithOwnSplatmaps(bool keepWeights) const;
 
         [[nodiscard]] u64 GetSplatmapRevision() const
         {
@@ -243,6 +263,7 @@ namespace OloEngine
         // it from the const read accessor.
         mutable std::array<TArray<u8>, 2> m_CPUSplatmaps;
         mutable bool m_CPUSplatmapsStale = false;
+        bool m_HandPainted = false;
         u64 m_SplatmapRevision = 0;
         u32 m_SplatmapResolution = 0;
     };

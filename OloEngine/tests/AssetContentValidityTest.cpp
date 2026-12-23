@@ -45,6 +45,7 @@
 #include "OloEngine/Renderer/ShaderCachePaths.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Scene/Streaming/StreamingRegionSerializer.h"
+#include "TestPaths.h"
 
 #include <algorithm>
 #include <array>
@@ -61,10 +62,6 @@
 #include <string_view>
 #include <unordered_map>
 #include <vector>
-
-#ifndef OLO_TEST_EDITOR_ROOT
-#error "OLO_TEST_EDITOR_ROOT must be defined by the test target's CMake — see OloEngine/tests/CMakeLists.txt"
-#endif
 
 namespace OloEngine::Tests
 {

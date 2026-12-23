@@ -30,6 +30,7 @@
 #include <gtest/gtest.h>
 
 #include "OloEngine/Scene/AnimalScheduler.h"
+#include "TestPaths.h"
 
 #include <algorithm>
 #include <filesystem>

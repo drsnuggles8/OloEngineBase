@@ -330,6 +330,12 @@ void main()
             RHI::IDescriptorHeapBackend* EngineBackend = nullptr;
             RHI::HeapDesc EngineDesc;
             bool EngineHeapWasEnabled = false;
+            // The process's heap was shut down or replaced by this test, so
+            // TearDown has one to put back. False for a test that skipped
+            // before BringUp installed anything: every test here in the
+            // `--olo-rhi=vulkan` process. Those once shut the engine's heap
+            // down for the rest of that process (#2108).
+            bool DisplacedEngineHeap = false;
 
             [[nodiscard]] bool BringUp(bool poison)
             {
@@ -349,6 +355,7 @@ void main()
                 desc.SamplerSlotCapacity = 8u;
                 desc.FrameTransientRingSlots = 16u;
                 desc.PoisonOnFree = poison;
+                DisplacedEngineHeap = true;
                 RHI::DescriptorHeap::Get().Initialize(desc, &Backend);
                 RHI::DescriptorHeap::Get().SetEnabled(true);
 
@@ -492,7 +499,8 @@ void main()
                 // against this fixture's backend so the global stays live and
                 // enabled for whoever runs next; the next fixture's BringUp
                 // re-initialises it again anyway.
-                RHI::DescriptorHeap::Get().Shutdown();
+                if (DisplacedEngineHeap)
+                    RHI::DescriptorHeap::Get().Shutdown();
                 Backend.Shutdown();
 
                 // Retire before deleting the GL objects, and before the next test
@@ -546,7 +554,7 @@ void main()
             // tests that expect the slot path.
             void RestoreProcessHeap()
             {
-                if (EngineBackend == nullptr)
+                if (!DisplacedEngineHeap || EngineBackend == nullptr)
                 {
                     return;
                 }

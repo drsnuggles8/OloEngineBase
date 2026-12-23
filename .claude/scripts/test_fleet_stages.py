@@ -191,13 +191,13 @@ class GoalTest(unittest.TestCase):
     def test_the_timing_rule_is_in_the_goals_and_the_loop(self):
         # #2082: build and verify before a timing claim, measure within 2 minutes, never build in a grant.
         self.assertIn("`fleet.py gpu claim --kind timing --ready <binaries>` (task-loop 2c)", self.goals["A"])
-        self.assertIn("a timing grant used only to measure: started within 2 minutes of its ack with the claim's "
+        self.assertIn("a timing grant used only to measure: started within 2 minutes of its start (or ack) with the claim's "
                       "`--ready` binaries, nothing compiled or linked while it holds", self.goals["D"])
         loop = (REPO / st.LOOP_DOC).read_text(encoding="utf-8")
         self.assertIn("**A timing grant is for measuring, never for building.**", loop)
-        self.assertIn(f"Start measuring within {st.TIMING_START_MINUTES} minutes of the grant", loop)
+        self.assertIn(f"Start measuring within {st.TIMING_START_MINUTES} minutes of `gpu start`", loop)
         # CodeRabbit on #2084: a whole-loop `--wait` grant rechecks the binaries, as a stage D round does.
-        self.assertIn("run `fleet.py gpu ready` on the same binaries once it returns and before measuring", loop)
+        self.assertIn("run `fleet.py gpu ready` on the same binaries as soon as it returns", " ".join(loop.split()))
         # The owner's 2026-12-17 addition beside it: no visible window on the owner's PC (#2059's CMD pop-ups).
         self.assertIn("**Open no visible window on the owner's PC.**", loop)
         agents = (REPO / "AGENTS.md").read_text(encoding="utf-8")
@@ -1282,11 +1282,17 @@ class DispatchTest(unittest.TestCase):
         self.assertNotIn("--ready", correctness)
         # The round's timing branch, which the event points to.
         section = grant_round_section()
-        self.assertIn("**A timing grant is for measuring only:** compile and link nothing while it holds. Before (f) "
-                      "runs a cell, `fleet.py gpu ready` on the binaries the line names after `measures` must exit 0, "
+        self.assertIn("**A timing grant is for measuring only:** compile and link nothing while it holds. In an "
+                      "older worktree's timing round, before (f) runs a cell, `fleet.py gpu ready` on the binaries the line names after `measures` must exit 0, "
                       "and the first measurement starts within 2 minutes of the ack", section)
         self.assertIn("run no cell, release at once, build and verify the binaries after the release, then queue the "
                       "claim again as the last step with `--ready` naming them", section)
+        # #2158: a claim whose clock starts with `gpu start` checks its binaries first, while builds still run.
+        started = decide({**self.c_done, "holds": "gpu pc timing"}, pr=pr(), gpu_grant=grant, gpu_start=True).text
+        self.assertLess(started.index("`fleet.py gpu ready` on its binaries first"), started.index("then the start"))
+        self.assertLess(section.index("1. `fleet.py gpu ready`"), section.index("2. The event's start command"))
+        for code in ("**0**: measure now", "**3**, not quiet", "**4**, it no longer fits", "**1**, this grant no longer holds"):
+            self.assertIn(code, section)
 
     def test_the_grant_names_the_claim_that_gpu_release_takes(self):
         grant = "2026-12-14T23:05:00+01:00"
@@ -2174,6 +2180,11 @@ class DispatchPassTest(unittest.TestCase):
                 self.assertIsNone(json.loads(ledger.read_text(encoding="utf-8"))["gpu"]["holder"])
                 self.assertIn("gpu-not-promoted x: no live session in its worktree, and its GPU round cannot start "
                               "now: Claude capacity is full (load 6 + 1 > 6)", log)
+                entry = json.loads(ledger.read_text(encoding="utf-8"))["gpu"]["queue"][0]
+                self.assertEqual(entry["passed_over"]["why"], "Claude capacity is full (load 6 + 1 > 6)", "`gpu status` shows it")
+                with mock.patch.object(fleet.ws, "list_worktrees", return_value=[mock.Mock(branch="feature/x", path=tree)]):
+                    self.assertIn("could not start at the watcher's last look: Claude capacity is full",
+                                  fleet.GpuLiveness("base", live=[]).why_unused(entry))
                 order.clear()
                 _, log = self.run_pass(fdir, True, trees=trees, load=0.0)
             self.assertEqual(json.loads(ledger.read_text(encoding="utf-8"))["gpu"]["holder"]["slug"], "x")

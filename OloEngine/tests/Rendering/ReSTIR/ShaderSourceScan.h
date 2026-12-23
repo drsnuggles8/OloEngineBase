@@ -19,6 +19,7 @@
 // =============================================================================
 
 #include "OloEngine/Core/Base.h"
+#include "TestPaths.h"
 
 #include <filesystem>
 #include <fstream>

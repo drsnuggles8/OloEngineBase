@@ -713,7 +713,34 @@ namespace OloEngine
         // The GPU textures are uploaded from the mirror just below, so the two
         // agree and nothing needs reading back.
         m_CPUSplatmapsStale = false;
+        m_HandPainted = false;
         CreateSplatmapTexturesFromCPU();
+    }
+
+    Ref<TerrainMaterial> TerrainMaterial::CopyWithOwnSplatmaps(bool keepWeights) const
+    {
+        OLO_PROFILE_FUNCTION();
+
+        auto copy = Ref<TerrainMaterial>::Create();
+        copy->m_Layers = m_Layers;
+        copy->m_LayerCount = m_LayerCount;
+        copy->m_SplatmapPaths = m_SplatmapPaths;
+        copy->m_MacroMapPath = m_MacroMapPath;
+        copy->m_MacroMap = m_MacroMap;
+        copy->m_LayerArrays = m_LayerArrays;
+        copy->m_LayerResolution = m_LayerResolution;
+        if (keepWeights)
+        {
+            copy->m_HandPainted = m_HandPainted;
+            if (HasCPUSplatmaps())
+            {
+                SyncSplatmapsFromGPU();
+                copy->m_CPUSplatmaps = m_CPUSplatmaps;
+                copy->m_SplatmapResolution = m_SplatmapResolution;
+                copy->CreateSplatmapTexturesFromCPU();
+            }
+        }
+        return copy;
     }
 
     void TerrainMaterial::CreateSplatmapTexturesFromCPU()

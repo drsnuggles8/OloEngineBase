@@ -83,6 +83,7 @@
 #include "OloEngine/Asset/SoundConfigAsset.h"
 #include "OloEngine/Audio/SoundGraph/GraphGeneration.h"
 #include "OloEngine/Audio/SoundGraph/SoundGraph.h"
+#include "OloEngine/Audio/SoundGraph/SoundGraphSound.h"
 #include "OloEngine/Animation/MorphTargets/MorphTargetSystem.h"
 #include "OloEngine/Cinematic/CinematicSystem.h"
 #include "OloEngine/Animation/AnimationGraphComponent.h"
@@ -629,8 +630,14 @@ namespace OloEngine
 
         // The copy is a separate world: a Play-mode voxel edit must not reach the
         // edit scene, nor an edit-scene undo reach the running copy (#1561).
-        for (auto&& [entity, terrain] : dstSceneRegistry.view<TerrainComponent>().each())
-            terrain.DetachVoxelVolume();
+        // The weights the layer rules generate for the copy must not overwrite
+        // paint the edit scene has not saved (#2193).
+        for (auto&& [entity, id, terrain] : srcSceneRegistry.view<IDComponent, TerrainComponent>().each())
+        {
+            auto& copied = dstSceneRegistry.get<TerrainComponent>(enttMap.FindChecked(id.ID));
+            copied.DetachVoxelVolume();
+            copied.TakeMaterialOf(terrain);
+        }
 
         // Propagate navmesh so NavigationSystem works in the copied scene
         if (other->m_NavMesh)
@@ -10007,7 +10014,7 @@ namespace OloEngine
         if (terrain.m_ChunkManager && terrain.m_ChunkManager->IsBuilt() && !terrain.m_NeedsRebuild)
             terrain.m_ChunkManager->QueueHeightEdit({ x, z, x + width, z + depth });
         else
-            terrain.m_NeedsRebuild = true;
+            terrain.m_NeedsRebuild = terrain.m_AutoSplatNeedsRebuild = true;
         if (auto* foliage = m_Registry.try_get<FoliageComponent>(terrainEntity))
             foliage->m_NeedsRebuild = true;
         if (terrain.m_VirtualTexture)
@@ -15620,7 +15627,8 @@ namespace OloEngine
                         }
 
                         // Build chunks + quadtree
-                        if (!terrain.m_ChunkManager)
+                        const bool firstBuild = !terrain.m_ChunkManager;
+                        if (firstBuild)
                         {
                             terrain.m_ChunkManager = Ref<TerrainChunkManager>::Create();
                         }
@@ -15636,8 +15644,12 @@ namespace OloEngine
 
                         terrain.m_NeedsRebuild = false;
                         // The height field changed, so any auto-material splatmap
-                        // (derived from height/slope) must be regenerated too.
-                        terrain.m_AutoSplatNeedsRebuild = true;
+                        // (derived from height/slope) must be regenerated too. A
+                        // first build only realises the authored heights: the flag
+                        // says whether the weights already belong to them
+                        // (TerrainComponent::TakeMaterialOf).
+                        if (!firstBuild)
+                            terrain.m_AutoSplatNeedsRebuild = true;
 
                         // Foliage is PLACED on the height field — its x/z jitter,
                         // its slope gate and its ground height all sample the data

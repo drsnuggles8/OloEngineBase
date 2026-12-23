@@ -3,6 +3,8 @@
 // rasteriser, the baked reliefs, and the numbers its shaders repeat.
 #include "OloEnginePCH.h"
 
+#include "TestPaths.h"
+
 #include "OloEngine/Renderer/PostProcessSettings.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Scene/SceneSerializer.h"
