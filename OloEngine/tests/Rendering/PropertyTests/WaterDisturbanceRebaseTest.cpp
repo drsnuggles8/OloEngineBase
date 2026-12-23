@@ -201,6 +201,25 @@ namespace OloEngine::Tests
         EXPECT_GT(wake, 0.5f);
     }
 
+    // The first ticks can queue splats before anything has been drawn.
+    TEST_F(WaterDisturbanceRebaseTest, SplatsQueuedByATickMoveWithASceneThatWasNeverDrawn)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        ASSERT_TRUE(WaterDisturbanceSystem::IsInitialized());
+        WaterDisturbanceSystem::Reset();
+        Ref<Scene> undrawn = Scene::Create();
+        undrawn->SetRenderingEnabled(false);
+        undrawn->OnUpdateRuntime(1.0f / 60.0f);
+        const glm::vec2 queued{ 10.0f, 20.0f };
+        const glm::vec2 shift{ -64.0f, 0.0f };
+        ASSERT_NO_FATAL_FAILURE(Splash(queued));
+        undrawn->RebaseOrigin({ shift.x, 0.0f, shift.y });
+        UpdateField(shift);
+        f32 wake = 0.0f;
+        ASSERT_NO_FATAL_FAILURE(ReadWake(queued + shift, wake));
+        EXPECT_GT(wake, 0.5f);
+    }
+
     // The field also stores last frame's ocean displacement, to get the speed
     // of the water. After a rebase the ocean is sampled somewhere else, so the
     // difference is not a speed and must not drag the foam.

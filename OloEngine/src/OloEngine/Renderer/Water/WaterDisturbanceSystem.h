@@ -182,12 +182,16 @@ namespace OloEngine
         /// invisible in any test that only ever loads one scene.
         static void Reset();
 
-        /// Follow a floating-origin rebase (Scene::RebaseOrigin): the field and
-        /// the queued splats hold world positions, which all move by `shiftXZ`.
+        /// Follow a floating-origin rebase (Scene::RebaseOrigin) of the scene
+        /// drawn last: the field holds world positions, which move by `shiftXZ`.
         /// A shift of whole field extents, which the default 1024 m grid always
         /// gives, keeps the field. Any other shift clears it, since the texels
         /// would have to move in storage.
         static void Rebase(glm::vec2 shiftXZ);
+
+        /// The same for the queued splats. Separate, because a tick queues them
+        /// before the scene has ever been drawn.
+        static void RebaseQueuedSplats(glm::vec2 shiftXZ);
 
         /// Splats queued for the next dispatch. Diagnostics and tests.
         [[nodiscard]] static u32 GetQueuedSplatCount();

@@ -424,15 +424,18 @@ namespace OloEngine
         s_Data.m_DroppedSplats = 0;
     }
 
-    void WaterDisturbanceSystem::Rebase(glm::vec2 shiftXZ)
+    void WaterDisturbanceSystem::RebaseQueuedSplats(glm::vec2 shiftXZ)
     {
-        OLO_PROFILE_FUNCTION();
-
         for (u32 i = 0; i < s_Data.m_SplatCount; ++i)
         {
             s_Data.m_Splats[i].m_From += shiftXZ;
             s_Data.m_Splats[i].m_To += shiftXZ;
         }
+    }
+
+    void WaterDisturbanceSystem::Rebase(glm::vec2 shiftXZ)
+    {
+        OLO_PROFILE_FUNCTION();
 
         if (!s_Data.m_HasValidWindow)
             return; // the next Update clears the field anyway

@@ -198,8 +198,8 @@ Three more places held positions from before the rebase (#2162):
   around an actor stood up and bent again.
 
 The foam field, the hull records and the grass influences are process-wide. `RebaseOrigin` moves the
-hulls only for the scene that ticked last (`s_WakeHullOwner` in `Scene.cpp`), and the foam and the
-grass only for the scene that rendered last (`s_RenderedFieldOwner`). Live
+hulls and the queued splats only for the scene that ticked last (`s_TickedFieldOwner` in `Scene.cpp`),
+and the foam and the grass only for the scene that rendered last (`s_RenderedFieldOwner`). Live
 world-space particles and the water's wave pattern do not follow a rebase yet (#2214).
 
 - `OloEngine/tests/Functional/AnimationPhysics/BoatWakeTrailHistoryTest.cpp` — a boat's arm samples

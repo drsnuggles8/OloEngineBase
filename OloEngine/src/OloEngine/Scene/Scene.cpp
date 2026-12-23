@@ -4778,9 +4778,9 @@ namespace OloEngine
 
     // The scenes that last wrote the process-wide world-space fields, by
     // GetGPUSceneOwnerToken. RebaseOrigin moves a field for its own scene only.
-    // Two owners, because a scene that ticks without rendering publishes hulls
-    // but touches neither the foam nor the grass of the scene on screen.
-    static u64 s_WakeHullOwner = 0;
+    // Two owners, because a scene that ticks without rendering writes hulls
+    // and splats but touches neither the foam nor the grass of the scene on screen.
+    static u64 s_TickedFieldOwner = 0;
     static u64 s_RenderedFieldOwner = 0;
 
     void Scene::RebaseOrigin(const glm::vec3& shift)
@@ -4846,11 +4846,14 @@ namespace OloEngine
             trail.Rebase({ shift.x, shift.z });
         for (auto& [id, trail] : m_EditorBoatWakeTrails)
             trail.Rebase({ shift.x, shift.z });
-        // World-space state that one process-wide service holds: the hulls
-        // published last tick, and the foam on the water and the bent grass of
-        // the scene drawn last. Rebasing any other scene must not touch it.
-        if (s_WakeHullOwner == GetGPUSceneOwnerToken())
+        // World-space state that one process-wide service holds: the hulls and
+        // splats of the last tick, and the foam on the water and the bent grass
+        // of the scene drawn last. Rebasing any other scene must not touch it.
+        if (s_TickedFieldOwner == GetGPUSceneOwnerToken())
+        {
             WaterWakeSystem::Rebase(shift);
+            WaterDisturbanceSystem::RebaseQueuedSplats({ shift.x, shift.z });
+        }
         if (s_RenderedFieldOwner == GetGPUSceneOwnerToken())
         {
             WaterDisturbanceSystem::Rebase({ shift.x, shift.z });
@@ -5139,7 +5142,7 @@ namespace OloEngine
 
     void Scene::StepPhysics(Timestep const ts)
     {
-        s_WakeHullOwner = GetGPUSceneOwnerToken();
+        s_TickedFieldOwner = GetGPUSceneOwnerToken();
 
         // Guard against ticking before OnPhysics2DStart created a world —
         // the Jolt path below already does this; matching it keeps the
@@ -6116,7 +6119,7 @@ namespace OloEngine
 
     void Scene::SimulateRuntimeStep(Timestep const ts)
     {
-        s_WakeHullOwner = GetGPUSceneOwnerToken();
+        s_TickedFieldOwner = GetGPUSceneOwnerToken();
 
         // A Lua command can regenerate between two fixed ticks in a frame.
         PinTerrainFields(*this, m_TerrainCollisionFrames, m_TerrainCollisionRetryTicks);
