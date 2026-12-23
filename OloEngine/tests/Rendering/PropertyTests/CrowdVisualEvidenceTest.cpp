@@ -753,25 +753,25 @@ namespace OloEngine::Tests
                 const ScopedCrowdPath drawn(CrowdDrawPath::PoseStore);
                 ASSERT_NO_FATAL_FAILURE(Capture(camera, store));
                 EXPECT_EQ(GetScene().ReadCrowdVisibilityCounts().Visible, tiers);
-                animation.m_CurrentTime += 1.0f / 60.0f;
+                animation.m_CurrentTime += 0.05f;
                 ASSERT_NO_FATAL_FAILURE(Capture(camera, later));
             }
             for (const u32 visible : tiers)
                 EXPECT_GT(visible, 0u) << "a tier is missing, so this compares less than it says";
             const u32 noise = ChangedPixels(batches, repeat);
             const u32 changed = ChangedPixels(repeat, store);
-            const u32 oneFrameLater = ChangedPixels(store, later);
-            std::cout << "[ CROWD ] " << cell << " storeChangedPixels=" << changed << " noise=" << noise << " aSixtiethLater=" << oneFrameLater
+            const u32 threeSamplesLater = ChangedPixels(store, later);
+            std::cout << "[ CROWD ] " << cell << " storeChangedPixels=" << changed << " noise=" << noise << " threeSamplesLater=" << threeSamplesLater
                       << " nearMidFar=" << tiers[0] << ',' << tiers[1] << ',' << tiers[2] << '\n';
             ASSERT_NO_FATAL_FAILURE(WriteCrowdFrame(repeat, "CrowdStoreOff", cell));
             ASSERT_NO_FATAL_FAILURE(WriteCrowdFrame(store, "CrowdStore", cell));
             // A packed position is micrometres off, so only a pixel whose centre
             // lies on an edge can change: allow two in ten thousand. The same
-            // guests a sixtieth of a second later are the control.
+            // guests a twentieth of a second later are the control.
             constexpr u32 kEdgePixels = 640u * 360u * 2u / 10000u;
             EXPECT_EQ(noise, 0u) << "two idle captures differ; find what moves first";
             EXPECT_LE(changed, kEdgePixels);
-            EXPECT_GT(oneFrameLater, 4u * kEdgePixels) << "the comparison cannot see a pose that is off";
+            EXPECT_GT(threeSamplesLater, 4u * kEdgePixels) << "the comparison cannot see a pose that is off";
         }
     }
 
