@@ -583,7 +583,13 @@ namespace Kestrel::Tests
             };
             ASSERT_GT(frontOf(chest, 0.15f), -1.0f) << "control: there is a backrest";
             EXPECT_GT(forward + chest.Back, frontOf(chest, 0.15f)) << "the chest is in front of the planks";
-            EXPECT_GT(forward + head.Back, frontOf(head, 0.12f)) << "and the head in front of the hanger";
+            if (seats == 1)
+            {
+                ASSERT_GT(frontOf(head, 0.12f), -1.0f) << "control: the hanger goes up behind the head";
+                EXPECT_GT(forward + head.Back, frontOf(head, 0.12f)) << "and the head in front of the hanger";
+            }
+            else
+                EXPECT_LT(frontOf(head, 0.12f), -1.0f) << "the hanger goes up between the two";
             EXPECT_LT(forward + chest.Back, frontOf(chest, 0.15f) + 0.20f) << "but near enough to lean back";
             f32 seatFront = -10.0f, seatBack = 10.0f;
             for (const auto& vertex : vertices)

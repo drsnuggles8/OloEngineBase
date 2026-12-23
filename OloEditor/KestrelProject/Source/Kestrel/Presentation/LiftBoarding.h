@@ -225,7 +225,7 @@ namespace Kestrel::LiftBoarding
     // Seconds from the handover to the guest's own place beside the station.
     inline constexpr f32 kSettleSeconds = 6.0f;
     // Seconds it takes to get up from the carrier, and to stand up straight at the end.
-    inline constexpr f32 kGetOffSeconds = 0.6f;
+    inline constexpr f32 kGetOffSeconds = 0.5f;
     inline constexpr f32 kSettleUpSeconds = 1.2f;
 
     // ── Beside a station ────────────────────────────────────────────────────
