@@ -1269,7 +1269,7 @@ namespace Kestrel::GuestCrowd
             }
             // In the queue, or on the way from it to the carrier. A guest the lift has
             // just handed back within this tick stands at the head until the guests take it.
-            const auto queue = QueueAt(world, line, guest.Where, place, guest.Id, now, now);
+            auto queue = QueueAt(world, line, guest.Where, place, guest.Id, now, now);
             const auto leaving = LeavingOf(built);
             // It comes over from where it stood when it chose this lift, which is
             // known since the end of that tick. Watched, it comes over from where its
@@ -1292,45 +1292,45 @@ namespace Kestrel::GuestCrowd
                 if (world.Watching && stand && glm::distance(stand->Position, queue.At) < 0.1f)
                     stand.reset();
             }
+            const auto wayBetween = [&](const glm::vec3& from, const glm::vec3& to)
+            {
+                return built ? LiftBoarding::WayToQueue(built->Bottom, InStation(*built, from), InStation(*built, to)) : LiftBoarding::Way{};
+            };
+            // Who has just arrived, or comes out of a building, was not in the picture before. If it is
+            // too late for the way round the station it comes into the picture on the way every
+            // passenger takes to the carrier, a little behind, and catches up.
+            const bool unseen = world.Watching && passage.From == Came::Other;
+            if (stand && built && unseen && queue.Index < leaving.size())
+            {
+                const auto& own = leaving[queue.Index];
+                const f64 known = KnownFrom(world, guest.Since);
+                const f64 left = own.Pass - known;
+                // By where it would be when it came, so that the answer stays the same all the way.
+                if (own.Leave <= known &&
+                    wayBetween(stand->Position, QueueAt(world, line, guest.Where, place, guest.Id, known, now).At).Length() / kJoinSpeed > left - kJoinSpare)
+                {
+                    const f64 behind = std::min(known - own.Leave, 0.5 * std::max(left, 0.0));
+                    const f64 caught = std::clamp((now - known) / std::max(0.8 * left, 1e-3), 0.0, 1.0);
+                    queue = QueueAt(world, line, guest.Where, place, guest.Id, now - behind * (1.0 - caught), now);
+                    stand.reset();
+                }
+            }
             f64 settling = 0.0; // seconds it takes to get to its place
             if (stand)
             {
                 const f64 known = KnownFrom(world, guest.Since);
                 const f64 since = now - known;
                 const Stand there{ queue.At, queue.Yaw };
-                const auto wayFrom = [&](const glm::vec3& from)
-                {
-                    return built ? LiftBoarding::WayToQueue(built->Bottom, InStation(*built, from), InStation(*built, queue.At)) : LiftBoarding::Way{};
-                };
-                LiftBoarding::Way way = wayFrom(stand->Position);
+                const LiftBoarding::Way way = wayBetween(stand->Position, queue.At);
                 const f32 length = built ? way.Length() : glm::distance(stand->Position, queue.At);
                 f32 seconds = std::clamp(length / kJoinSpeed, kJoinLeast, world.Watching ? 60.0f : kJoinMost);
                 // At a lift with nobody waiting the next carrier is its own (#2191), and it does not wait.
                 if (queue.Index < leaving.size())
                 {
-                    const auto& own = leaving[queue.Index];
-                    const f32 left = static_cast<f32>(own.Pass - known);
-                    // Who has just arrived, or comes out of a building, was not in the picture
-                    // before: it comes into it as near as it has to be. Others hurry.
-                    const bool unseen = world.Watching && passage.From == Came::Other;
+                    // Others hurry.
+                    const f32 left = static_cast<f32>(leaving[queue.Index].Pass - known);
                     const f32 quickest = unseen ? kJoinQuick : kJoinPeak * length / kFastestSkiing;
                     seconds = std::min(seconds, std::max(left - kJoinSpare, std::min(left, quickest)));
-                    if (unseen && own.Leave <= known)
-                    {
-                        const glm::vec3 first = QueueAt(world, line, guest.Where, place, guest.Id, known, now).At;
-                        const glm::vec3 off = stand->Position - first;
-                        const f32 most = kJoinSpeed * seconds;
-                        if (glm::length(off) > most)
-                            stand->Position = first + off * (most / glm::length(off));
-                        // It is on its way to the carrier already, past the queue: straight on, not
-                        // out of the station and in again.
-                        way = {};
-                        for (const auto& at : { stand->Position, queue.At })
-                        {
-                            const glm::vec2 local = built ? InStation(*built, at) : glm::vec2(0.0f);
-                            way.Add({ { local.x, 0.0f, local.y } });
-                        }
-                    }
                 }
                 settling = seconds;
                 if (since < seconds)

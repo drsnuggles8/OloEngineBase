@@ -3161,7 +3161,7 @@ namespace Kestrel::Tests
     // At an empty lift the next carrier is the guest's own (#2191), and who has only just come out of
     // a building may have to be on its way to the mark at once: from beside it, never first out of
     // the station and back in.
-    TEST_F(KestrelLiftTool, WhoComesLateToAnEmptyChairliftGoesStraightToItsChair)
+    TEST_F(KestrelLiftTool, WhoComesLateToAnEmptyChairliftIsOnTheWayToItsChair)
     {
         for (const std::string_view type : { "kestrel.lift.single_chair", "kestrel.lift.double_chair" })
         {
@@ -3184,7 +3184,7 @@ namespace Kestrel::Tests
             guest.Where = built.Segment;
             GuestCrowd::Passage passage;
             passage.From = LookAhead::Came::Other;
-            u32 late = 0;
+            u32 late = 0, tooLate = 0;
             for (u64 second = 0; second < 8; ++second)
             {
                 guest.Since = kNineOClock + second;
@@ -3194,7 +3194,15 @@ namespace Kestrel::Tests
                 if (leaving.IsEmpty() || leaving[0].Leave > since || leaving[0].Pass < since + 1.0)
                     continue;
                 ++late;
+                tooLate += leaving[0].Pass < since + 5.0;
                 const f64 pass = leaving[0].Pass;
+                const glm::vec4 hut = world.Cableways.Lines.at(built.Record).Bottom.Footprint;
+                const auto inside = [&](const glm::vec3& at, f32 room)
+                {
+                    const glm::vec3 offset = at - world.Cableways.Lines.at(built.Record).Stations[0].Origin;
+                    return offset.x > hut.x - room && offset.x < hut.z + room && offset.z > hut.y - room && offset.z < hut.w + room;
+                };
+                bool entered = false;
                 GuestCrowd::Proxy proxy, last;
                 for (u32 i = 0; since + i / 60.0 < pass; ++i)
                 {
@@ -3202,10 +3210,13 @@ namespace Kestrel::Tests
                     ASSERT_TRUE(GuestCrowd::MapGuest(guest, world, since + i / 60.0, 0.0f, proxy, passage));
                     if (i > 0)
                         ASSERT_LT(glm::distance(proxy.Position, last.Position), 0.12f) << i / 60.0 << " s after it came, in second " << second;
+                    ASSERT_FALSE(entered && !inside(proxy.Position, 0.5f)) << "out of the station again after " << i / 60.0 << " s, in second " << second;
+                    entered |= inside(proxy.Position, 0.0f);
                     last = proxy;
                 }
             }
             EXPECT_GT(late, 0u) << "control: somebody came when it was time to go to the mark";
+            EXPECT_GT(tooLate, 0u) << "control: and somebody with no time for the way round";
         }
     }
 
