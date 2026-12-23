@@ -1495,9 +1495,9 @@ namespace Kestrel::Tests
             { "Speed3", GameReplayPace::Level, 3 },
             { "Speed4", GameReplayPace::Level, 4 },
             { "SpeedMax", GameReplayPace::Level, Clock::kMaxSpeed },
-            // With people on screen, who look two ticks ahead of the clock (#2182). A second a step
-            // is a simulated second, as in Speed1.
-            { "WatchSpeed", GameReplayPace::Level, Clock::kWatchSpeed, std::nullopt, false, std::nullopt, false, true, false, 1.0f },
+            // With people on screen, who look two ticks ahead of the clock (#2182). At its one
+            // simulated second a real one, a trace of days would be millions of display frames.
+            { "WatchSpeed", GameReplayPace::Level, Clock::kWatchSpeed, std::nullopt, false, std::nullopt, false, true, false, 4.0f },
             { "RecordedPacing", GameReplayPace::Own },
             { "Budget0", GameReplayPace::AsFastAsPossible, 0, 0u },
             { "Budget1us", GameReplayPace::AsFastAsPossible, 0, 1u },

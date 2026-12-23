@@ -1017,7 +1017,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(status.GetComponent<UITextComponent>().m_Text, "Speed 4");
 
         probe->SetFieldValue<bool>("SendToHud", true);
-        probe->SetFieldValue<i32>("Request", 6);
+        probe->SetFieldValue<i32>("Request", static_cast<i32>(Clock::kWatchSpeed) + 1);
         RunFrames(2);
         EXPECT_TRUE(probe->GetFieldValue<bool>("Refused"));
         EXPECT_TRUE(availability.GetComponent<UITextComponent>().m_Text.starts_with("Speed refused: the speed is 0"));
