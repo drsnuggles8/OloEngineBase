@@ -229,7 +229,10 @@ namespace Kestrel::GuestCrowd
                 out.CrossGrade = glm::mix(path.CrossGrade[previous], path.CrossGrade[next], f);
             if (path.Bend.Num() == count)
                 out.Bend = glm::mix(path.Bend[previous], path.Bend[next], f);
-            const glm::vec3 delta = path.Points[next] - path.Points[previous];
+            // Turned gradually from corner to corner: whoever skis metres beside the middle
+            // would jump where two stretches meet.
+            const glm::vec3 delta = path.Direction.Num() == count ? glm::mix(path.Direction[previous], path.Direction[next], f)
+                                                                  : path.Points[next] - path.Points[previous];
             if (glm::dot(delta, delta) > 1e-8f)
                 out.Tangent = glm::normalize(delta);
             return out;
@@ -1130,6 +1133,18 @@ namespace Kestrel::GuestCrowd
                         const f32 span = 0.5f * (path.Along[i + 1] - path.Along[i - 1]);
                         if (span > 1e-3f)
                             path.Bend[i] = std::remainder(YawOf(out) - YawOf(in), 6.2831853f) / span;
+                    }
+                    path.Direction.Init(glm::vec3(0.0f), points);
+                    for (i32 i = 0; i < points && points > 1; ++i)
+                    {
+                        for (const i32 stretch : { i - 1, i })
+                        {
+                            if (stretch < 0 || stretch + 1 >= points)
+                                continue;
+                            const glm::vec3 delta = path.Points[stretch + 1] - path.Points[stretch];
+                            if (glm::dot(delta, delta) > 1e-8f)
+                                path.Direction[i] += glm::normalize(delta);
+                        }
                     }
                     if (!corridor.Samples.IsEmpty())
                     {

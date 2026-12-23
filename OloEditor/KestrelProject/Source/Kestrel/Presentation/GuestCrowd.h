@@ -91,10 +91,11 @@ namespace Kestrel::GuestCrowd
     struct Path
     {
         OloEngine::TArray<glm::vec3> Points;
-        OloEngine::TArray<f32> HalfWidth;  // metres, per point
-        OloEngine::TArray<f32> CrossGrade; // rise per metre towards the skier's +X, from the terrain; 0 without it
-        OloEngine::TArray<f32> Bend;       // the run's change of heading per metre at each point
-        OloEngine::TArray<f32> Along;      // cumulative length at each point
+        OloEngine::TArray<f32> HalfWidth;       // metres, per point
+        OloEngine::TArray<f32> CrossGrade;      // rise per metre towards the skier's +X, from the terrain; 0 without it
+        OloEngine::TArray<f32> Bend;            // the run's change of heading per metre at each point
+        OloEngine::TArray<f32> Along;           // cumulative length at each point
+        OloEngine::TArray<glm::vec3> Direction; // the way it goes at each point; without it, each stretch its own
         f32 Length = 0.0f;
         u64 From = 0; // the nodes it starts and ends at; 0 in a path without a network
         u64 To = 0;
