@@ -821,6 +821,15 @@ namespace Kestrel::GuestCrowd
                 return point;
             }
 
+            // 0 to 1, evenly but for a soft beginning: with a corner there the skis turned by 10 degrees
+            // within half a metre. Nowhere steeper than 1.22.
+            [[nodiscard]] static f32 Evened(f32 x)
+            {
+                constexpr f32 soft = 0.35f;
+                x = std::max(x, 0.0f);
+                return (x < soft ? 0.5f * x * x / soft : x - 0.5f * soft) / (1.0f - 0.5f * soft);
+            }
+
             [[nodiscard]] glm::vec3 At(f32 distance) const
             {
                 distance = std::clamp(distance, 0.0f, Run.Length);
@@ -833,16 +842,16 @@ namespace Kestrel::GuestCrowd
                 // How far along the run each place lies past its end of it.
                 f32 ahead = From ? glm::dot(From->Position - Run.Points[0], SampleAt(Run, 0.0f).Tangent) : 0.0f;
                 f32 beyond = To ? glm::dot(To->Position - Run.Points.Last(), SampleAt(Run, Run.Length).Tangent) : 0.0f;
-                constexpr f32 share = 0.48f; // of the way over which it is evened out, at most
+                constexpr f32 share = 0.4f; // of the way over which it is evened out, at most
                 const f32 first = From ? std::max(Join, std::abs(ahead) / share) : 0.0f;
                 const f32 last = To ? std::max(Join, std::abs(beyond) / share) : 0.0f;
                 f32 along = distance;
                 if (first + last <= Run.Length)
                 {
                     if (From)
-                        along += ahead * std::max(1.0f - distance / first, 0.0f);
+                        along += ahead * Evened(1.0f - distance / first);
                     if (To)
-                        along += beyond * std::max(1.0f - (Run.Length - distance) / last, 0.0f);
+                        along += beyond * Evened(1.0f - (Run.Length - distance) / last);
                 }
                 else if (Run.Length + beyond - ahead > 0.0f)
                     along = glm::mix(ahead, Run.Length + beyond, distance / Run.Length); // too short for that: evenly from place to place

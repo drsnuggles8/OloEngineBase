@@ -520,7 +520,7 @@ namespace Kestrel::Tests
         constexpr f64 frame = 1.0 / 60.0;
         std::vector<LB::Moment> last;
         u32 walking = 0;
-        for (f64 time = 100.0; time < 130.0; time += frame)
+        for (f64 time = 2.0; time < 60.0; time += frame)
         {
             const auto departures = LB::Forecast(lift, machine, valley, false, 0, time, 8.0);
             const std::span<const LB::Departure> all(departures.GetData(), static_cast<sizet>(departures.Num()));
