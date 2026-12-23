@@ -122,7 +122,8 @@ namespace Kestrel.UI
             return string.Join("   |   ", parts);
         }
 
-        public static string SpeedButtonLabel(SimSpeed speed) => speed == SimSpeed.Paused ? "||" : ((int)speed).ToString(s_Culture);
+        public static string SpeedButtonLabel(SimSpeed speed) =>
+            speed == SimSpeed.Paused ? "||" : speed == SimSpeed.Watch ? "W" : ((int)speed).ToString(s_Culture);
 
         /// <summary>What the clock is doing, in words: the active speed is never
         /// told by the button highlight alone.</summary>
@@ -132,6 +133,8 @@ namespace Kestrel.UI
                 return "Clock unavailable";
             if (view.Advancing)
                 return view.Speed == SimSpeed.Paused ? "Advancing at maximum rate" : $"Advancing at speed {(int)view.Speed}";
+            if (view.Speed == SimSpeed.Watch)
+                return "Watch";
             if (view.Speed != SimSpeed.Paused)
                 return $"Speed {(int)view.Speed}";
             return string.IsNullOrEmpty(view.StopReason) ? "Paused" : $"Stopped: {view.StopReason}";
@@ -455,17 +458,21 @@ namespace Kestrel.UI
                 commands.RequestSpeed(SimSpeed.Paused);
         }
 
-        /// <summary>One level slower or faster. Paused (by the player or by a stop
+        /// <summary>Where a level stands on the speed track: pause, watch, then the numbers.</summary>
+        public static int Slot(SimSpeed speed) => speed == SimSpeed.Paused ? 0 : speed == SimSpeed.Watch ? 1 : (int)speed + 1;
+
+        /// <summary>One level slower or faster, down to the watch speed. Paused (by the player or by a stop
         /// condition) stays paused: resuming is TogglePause's job, so neither key
         /// can clear a stop reason by accident.</summary>
         public static void Step(IResortStateView view, IResortCommands commands, int delta)
         {
             if (!view.ClockAvailable || view.Speed == SimSpeed.Paused)
                 return;
-            int current = (int)view.Speed;
-            int next = Math.Max(1, Math.Min((int)view.MaxSpeed, current + delta));
-            if (next != (int)view.Speed)
-                commands.RequestSpeed((SimSpeed)next);
+            // The watch speed is the level below speed 1.
+            int current = view.Speed == SimSpeed.Watch ? 0 : (int)view.Speed;
+            int next = Math.Max(0, Math.Min((int)view.MaxSpeed, current + delta));
+            if (next != current)
+                commands.RequestSpeed(next == 0 ? SimSpeed.Watch : (SimSpeed)next);
         }
     }
 }

@@ -79,8 +79,12 @@ olo_add_game_module(Kestrel
         Kestrel/Presentation/GuestCrowd.h
         Kestrel/Presentation/GuestFlow.cpp
         Kestrel/Presentation/GuestFlow.h
+        Kestrel/Presentation/LiftBoarding.cpp
+        Kestrel/Presentation/LiftBoarding.h
         Kestrel/Presentation/LiftVisuals.cpp
         Kestrel/Presentation/LiftVisuals.h
+        Kestrel/Presentation/LookAhead.cpp
+        Kestrel/Presentation/LookAhead.h
         Kestrel/Presentation/SkierAnimation.cpp
         Kestrel/Presentation/SkierAnimation.h
         Kestrel/Presentation/KestrelOverlays.cpp
@@ -137,6 +141,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelGuestFlowTestSupport.h
         Tests/KestrelGuestFlowCostTest.cpp
         Tests/KestrelGuestFlowVisualEvidenceTest.cpp
+        Tests/LiftBoardingTest.cpp
         Tests/LiftVisualBenchmark.cpp
         Tests/KestrelConstructionTest.cpp
         Tests/KestrelConstructionRecordsTest.cpp
@@ -176,6 +181,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelMenuThemeTest.cpp
         Tests/KestrelStyledMenuTest.cpp
         Tests/KestrelClockCostTest.cpp
+        Tests/KestrelWatchSpeedTest.cpp
         Tests/KestrelWeatherTest.cpp
         Tests/KestrelSnowOperationsTest.cpp
         Tests/KestrelSnowpackTest.cpp
@@ -187,6 +193,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelLiftToolTest.cpp
         Tests/KestrelLiftsScaleTest.cpp
         Tests/KestrelUiThemeVisualEvidenceTest.cpp
+        Tests/KestrelLiftFilmTest.cpp
         Tests/KestrelReferenceAssetsInGameTest.cpp
         Tests/KestrelMenuVisualEvidenceTest.cpp
         Tests/KestrelCloudFadeVisualEvidenceTest.cpp

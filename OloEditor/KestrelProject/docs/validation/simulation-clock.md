@@ -48,6 +48,14 @@ The calendar fields are rules: they are in the state digest and in every save. A
 
 Pause and five speeds (T-01). A speed is a rate of simulated seconds per real second and nothing else (T-04):
 
+Below speed 1 stands the **watch speed** (#2182, owner decision of 2026-12-22): one simulated second per real second,
+to look at people and lifts. `Clock::kWatchSpeed` (6) is its ID in the speed command, the view and the save; its rate is
+no tunable. A player's speed only: an advance and a replay's drive run at 1 to 5. The clock still ticks once a minute;
+between ticks people and lifts are shown from [a look ahead](../gameplay/guests.md#at-the-watch-speed). Numbers and the
+clock on screen are those of the last whole minute.
+
+The numbered speeds:
+
 | speed | rate | one operating day (8 h) | one year |
 |---|---|---|---|
 | 1 | 60 | 8 min | 146 h |

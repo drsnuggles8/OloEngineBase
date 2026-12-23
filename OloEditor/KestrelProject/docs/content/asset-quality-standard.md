@@ -120,7 +120,7 @@ time over the empty scene, mean of two repeats that differ by less than 0.1:
 | 190 towers as separate models with levels of detail | 0.20 | 0.05 | 0.13 | 0.03 |
 | 800 chairs, one batch as the game draws them | 0.46 | 0.30 | 0.46 | 0.55 |
 | 800 chairs as separate models with levels of detail | 0.73 | 0.34 | 0.59 | 0.66 |
-| 20 stations (the game still draws boxes) | 0.37 | 0.38 | 0.23 | 0.21 |
+| 20 stations (measured before the game drew them) | 0.37 | 0.38 | 0.23 | 0.21 |
 | 60 ski racks | 0.49 | 0.36 | 0.16 | 0.11 |
 
 - **Buildings fit, with nothing to spare.** 40 snowy offices take 0.98 of the 1.0 ms, twice the older hut. The slowest

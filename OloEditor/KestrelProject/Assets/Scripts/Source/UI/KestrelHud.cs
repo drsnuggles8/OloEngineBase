@@ -19,7 +19,7 @@ namespace Kestrel.UI
         public bool ShowGuests = true;
         public bool ShowRating = true;
 
-        private const int SpeedButtons = 6; // pause + five levels (#1842)
+        private const int SpeedButtons = 7; // by SimSpeed: pause, five levels (#1842), watch (#2182)
         private const int FeedRows = 4;
         private const int DateButtons = 6; // day, month, year: back and forward
         // "<" and ">", not "-" and "+": at the HUD's smallest scale a hyphen's one
@@ -1034,7 +1034,7 @@ namespace Kestrel.UI
 
             int maxSpeed = (int)m_View.MaxSpeed;
             for (int i = 0; i < SpeedButtons; ++i)
-                m_Visibility.SetShown(m_SpeedButtons[i], m_View.ClockAvailable && i <= maxSpeed);
+                m_Visibility.SetShown(m_SpeedButtons[i], m_View.ClockAvailable && (i <= maxSpeed || (SimSpeed)i == SimSpeed.Watch));
             bool showMarker = m_View.ClockAvailable && (!m_View.Advancing || m_View.Speed != SimSpeed.Paused);
             m_Visibility.SetShown(m_SpeedMarker, showMarker);
             var marker = showMarker ? m_SpeedMarker?.GetComponent<UIRectTransformComponent>() : null;
@@ -1302,14 +1302,14 @@ namespace Kestrel.UI
             if (Math.Abs(shift - m_SpeedShift) < 0.5f)
                 return;
             m_SpeedShift = shift;
-            m_Visibility.Place(FindEntityByName("Speed Track"), new Vector2(66 + shift, 4), new Vector2(132, 24));
+            m_Visibility.Place(FindEntityByName("Speed Track"), new Vector2(66 + shift, 4), new Vector2(153, 24));
             for (int i = 0; i < SpeedButtons; ++i)
-                m_Visibility.Place(m_SpeedButtons[i], new Vector2(69 + 21 * i + shift, 6), new Vector2(20, 20));
-            m_Visibility.Place(m_AdvanceButton, new Vector2(204 + shift, 4), new Vector2(62, 24));
+                m_Visibility.Place(m_SpeedButtons[i], new Vector2(KestrelStyle.SpeedSegmentX((SimSpeed)i) + shift, 6), new Vector2(20, 20));
+            m_Visibility.Place(m_AdvanceButton, new Vector2(225 + shift, 4), new Vector2(62, 24));
             SetRect(m_Clock?.Entity, 19, 0, 46 + shift, 32);
             var panel = m_Speed?.GetComponent<UIRectTransformComponent>();
             if (panel != null)
-                panel.SizeDelta = new Vector2(272 + shift, panel.SizeDelta.Y);
+                panel.SizeDelta = new Vector2(293 + shift, panel.SizeDelta.Y);
         }
 
         // The speed control is a segmented track: the running speed's segment is filled.

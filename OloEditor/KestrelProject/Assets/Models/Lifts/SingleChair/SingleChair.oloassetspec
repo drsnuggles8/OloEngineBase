@@ -47,7 +47,7 @@ AssetSpec:
         Good: >-
           The drive can be followed from the machine house through shaft and gearbox to the bullwheel; platform, rails, signal post and sign.
         Not there yet: >-
-          The game still draws its stations from boxes and does not use this model; no lit windows, no snow variant; the wheel is not a moving part. The photograph confirms the low boarded house beside the line, from far away; the drive itself is reasoned, not copied.
+          No lit windows, no snow variant. The photograph confirms the low boarded house beside the line, from far away; the drive itself is reasoned, not copied.
         Made in: >-
           part of the lift's 12 minutes.
     - Mesh: SingleChairTopStation.gltf
