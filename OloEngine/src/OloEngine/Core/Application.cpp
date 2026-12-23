@@ -947,10 +947,17 @@ namespace OloEngine
 
         if ((0 == e.GetWidth()) || (0 == e.GetHeight()))
         {
+            // Said once per minimise: the frame loop is parked from here while
+            // tasks and automation reads still run, and a log that just goes
+            // quiet reads as a hung renderer (#1871).
+            if (!m_Minimized)
+                OLO_CORE_INFO("Application: window minimised, no frames are rendered until it is restored");
             m_Minimized = true;
             return false;
         }
 
+        if (m_Minimized)
+            OLO_CORE_INFO("Application: window restored, rendering resumes");
         m_Minimized = false;
 
         // Get the framebuffer size which might be different on high DPI displays
