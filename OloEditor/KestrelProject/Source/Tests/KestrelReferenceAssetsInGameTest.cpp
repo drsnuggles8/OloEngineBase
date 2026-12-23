@@ -53,6 +53,7 @@
 #include <array>
 #include <cmath>
 #include <iostream>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -414,6 +415,28 @@ namespace Kestrel::Tests
                 } }));
         }
 
+        // The player's clearing is recorded but not drawn on the full mountain yet (#1855), so the terrain is asked itself.
+        // Called before every frame: the terrain's data is made with the first.
+        void ClearForest(Scene& scene, std::span<const ForestCorridor> corridors)
+        {
+            for (const auto entity : scene.GetAllEntitiesWith<TerrainComponent, TransformComponent>())
+            {
+                Entity ground{ entity, &scene };
+                Ref<TerrainData> data = ground.GetComponent<TerrainComponent>().m_TerrainData;
+                if (!data)
+                    continue;
+                const glm::vec3 absolute = scene.RebasedToAbsolute(ground.GetComponent<TransformComponent>().Translation);
+                const glm::vec2 origin(absolute.x, absolute.z);
+                std::vector<ForestCorridor> local(corridors.begin(), corridors.end());
+                for (ForestCorridor& corridor : local)
+                {
+                    corridor.From -= origin;
+                    corridor.To -= origin;
+                }
+                EXPECT_TRUE(data->SetForestClearings(local));
+            }
+        }
+
         // The valley's houses under snow, by day: what the owner judges them by. Each house stands on the
         // flattest spot near its place and keeps its own foundation. The plot is the valley floor 270 m east of the start
         // camera: 2.3 m of fall over 120 by 60 m, the levellest near the base, cleared of its trees.
@@ -430,21 +453,8 @@ namespace Kestrel::Tests
             auto scene = Scene::Create();
             ASSERT_NO_FATAL_FAILURE(OpenStartValley(*scene, 30'000'000));
 
-            // The player's clearing is recorded but not drawn on the full mountain yet (#1855), so the terrain is asked itself.
             const auto clearTheVillage = [&]()
-            {
-                for (const auto entity : scene->GetAllEntitiesWith<TerrainComponent, TransformComponent>())
-                {
-                    Entity ground{ entity, scene.Raw() };
-                    Ref<TerrainData> data = ground.GetComponent<TerrainComponent>().m_TerrainData;
-                    if (!data)
-                        continue; // made with the first frame
-                    const glm::vec3 origin = scene->RebasedToAbsolute(ground.GetComponent<TransformComponent>().Translation);
-                    const auto row = [&](f32 z, f32 width)
-                    { return ForestCorridor{ { 560.0f - origin.x, z - origin.z }, { 730.0f - origin.x, z - origin.z }, width }; };
-                    EXPECT_TRUE(data->SetForestClearings(std::array{ row(-1600.0f, 80.0f), row(-1560.0f, 80.0f) }));
-                }
-            };
+            { ClearForest(*scene, std::array{ ForestCorridor{ { 560.0f, -1600.0f }, { 730.0f, -1600.0f }, 80.0f }, ForestCorridor{ { 560.0f, -1560.0f }, { 730.0f, -1560.0f }, 80.0f } }); };
 
             const auto groundAt = [&](f32 x, f32 z)
             {
@@ -627,16 +637,6 @@ namespace Kestrel::Tests
             (void)ModelImporter::EnsureAutoLODGroup(entity);
         }
 
-        void Clear(Scene& scene, glm::vec2 at)
-        {
-            const auto clearing = Square(scene, C::Kind::Clear, "kestrel.work.clear", at.x, at.y, 29.5f);
-            const auto quote = C::QuotePlacement(scene, clearing);
-            if (quote.Verdict.Accepted)
-                ASSERT_NO_FATAL_FAILURE(Apply(scene, C::kPlace, clearing));
-            else
-                std::cout << "[InGame] no clearing at " << at.x << ", " << at.y << ": " << quote.Verdict.Reason << '\n';
-        }
-
         TEST(KestrelSlopesInGame, StartValleyByDay)
         {
             const auto mode = Env::Get("OLO_KESTREL_INGAME");
@@ -665,8 +665,6 @@ namespace Kestrel::Tests
                 const Spot piste{ scene.Raw(), { 404.0f, -1822.0f }, -glm::half_pi<f32>() };
                 const Spot groomer{ scene.Raw(), { 436.0f, -1806.0f }, glm::pi<f32>() };
                 const Spot guns{ scene.Raw(), { 418.0f, -1796.0f }, glm::pi<f32>() };
-                for (const glm::vec2 at : { glm::vec2(382.0f, -1751.0f), glm::vec2(416.0f, -1706.0f), glm::vec2(396.0f, -1812.0f), glm::vec2(434.0f, -1812.0f) })
-                    ASSERT_NO_FATAL_FAILURE(Clear(*scene, at));
                 ASSERT_NO_FATAL_FAILURE(WaitForAClearMorning(*scene, terrace.Point(0, 0), []()
                                                              { return true; }));
 
@@ -732,7 +730,10 @@ namespace Kestrel::Tests
                     { "Terrace_StrategyCamera", strategy(terrace.Point(0, 0), 70.0f), terrace.Point(0, 0) },
                     { "Groomer_StrategyCamera", strategy(groomer.Point(0, 0), 50.0f), groomer.Point(0, 0) },
                 };
-                ASSERT_NO_FATAL_FAILURE(TakePictures(*scene, device, vulkan, views, []() {}));
+                ASSERT_NO_FATAL_FAILURE(TakePictures(*scene, device, vulkan, views, [&]()
+                                                     { ClearForest(*scene, std::array{ ForestCorridor{ { 382.0f, -1770.0f }, { 382.0f, -1720.0f }, 50.0f },
+                                                                                       ForestCorridor{ { 416.0f, -1722.0f }, { 416.0f, -1692.0f }, 36.0f },
+                                                                                       ForestCorridor{ { 396.0f, -1812.0f }, { 446.0f, -1812.0f }, 50.0f } }); }));
                 return;
             }
 
@@ -748,8 +749,6 @@ namespace Kestrel::Tests
                                               Research::ResearchCommand{ ContentRef::FromId(tech), definition->GetInteger("ResearchCost").value() }));
             }
             ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, FirstDescent::kMorning, 0));
-            // The top stands in the forest. The game is to clear and level the ground of a station (#2157); here the clearing is this test's.
-            ASSERT_NO_FATAL_FAILURE(Clear(*scene, kind->End));
             auto line = Shaped(*scene, C::Kind::Lift, kind->Type, { kLiftBottom, kind->End }, kind->Corridor);
             const auto quote = C::QuotePlacement(*scene, line);
             ASSERT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
@@ -812,8 +811,11 @@ namespace Kestrel::Tests
                 const glm::vec3 seat = carrier - glm::vec3(0.0f, 1.2f, 0.0f);
                 views.push_back({ name + "_Carrier", seat + glm::vec3(3.4f, 0.4f, 2.0f), seat, 44.0f });
             }
+            // The game is to clear and level the ground of a station (#2157); until then the test clears it.
+            const glm::vec2 along = glm::normalize(kind->End - kLiftBottom);
             ASSERT_NO_FATAL_FAILURE(TakePictures(*scene, device, vulkan, views, [&]()
                                                  {
+                ClearForest(*scene, std::array{ ForestCorridor{ kLiftBottom, kind->End, 16.0f }, ForestCorridor{ kind->End - 14.0f * along, kind->End + 12.0f * along, 32.0f } });
                 LiftVisuals::Present(*scene, lifts, shown, true);
                 // The game's box stations give way to the models; the labels are HUD.
                 for (const u64 id : lifts.SharedOwners)
