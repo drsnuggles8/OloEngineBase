@@ -144,9 +144,10 @@ def alone():
             return Moment(np.array([radius * (1 - cos(a)), 0, radius * sin(a)]), a, name, (t / SECONDS[name]) % 1)
         rows.append(Movement(f"clip {name}", "preview scene", 3.2, bend, None))
     rows += [clip("Queue"), clip("Chair", tags=("seated", "drawn"), used="chairs"), clip("TBar", 3.0, tags=("drawn",), used="T-bar"), clip("TBarRight", 3.0, tags=("drawn",), used="T-bar"), clip("RopeTow", 2.5, tags=("drawn",), used="rope tow"),
-             clip("Shuffle", .55 / .8, used="lifts", steps=2 / .8), clip("Wait", used="queues"), clip("WaitCold", used="queues"), clip("WaitTalk", used="queues"),
+             clip("Shuffle", 1.8, used="lifts", seconds=3.0, phase=lambda t: t % 1, steps=2), clip("Wait", used="queues"), clip("WaitCold", used="queues"), clip("WaitTalk", used="queues"),
              clip("BoardBar", tags=("drawn",), used="T-bar"), clip("BoardBarRight", tags=("drawn",), used="T-bar"), clip("BoardRope", tags=("drawn",), used="rope tow"), clip("BoardChair", tags=("drawn",), used="chairs"),
-             clip("Attendant", used="lifts", tags=("bare", "boots"))]
+             clip("Attendant", used="lifts", tags=("bare", "boots")), clip("AtEase", used="queues"), clip("GetOff", used="lifts", tags=("drawn",)), clip("GlideOut", 2.0, used="lifts"),
+             clip("Lie", used="falls", down=((0, 99),))]
     rows += [clip("SetOff", grade=GENTLE, way=lambda t: .5 * 1.5 * t * t, used="every run")]
     powder = dict(length=15, width=1.7)
 

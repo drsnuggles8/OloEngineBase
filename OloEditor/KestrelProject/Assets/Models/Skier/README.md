@@ -203,6 +203,7 @@ python measure.py --controls           # each measure on a good movement and on 
 python lean.py                         # the lean a turn needs and the lean it shows
 python crowd.py                        # neighbours in one pose, skis across each other
 python sheets.py <folder> "gets off"   # picture sheets; films.py makes the films
+python played.py <people.csv>          # the same limits on people in the running game, as KestrelRunFilm.* filmed them
 ```
 
 ## Provenance
