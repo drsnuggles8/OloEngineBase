@@ -96,7 +96,7 @@ class DecisionTest(unittest.TestCase):
         ['OloEditor/KestrelProject/docs/content/reference/lattice-tower-niederhorn.jpg'],
         ['scripts/ci_times.py', 'scripts/issue_scores.py', 'scripts/check_docs_consistency.py'],
         ['scripts/build_graph_report.py'],
-        ['OloEditor/SandboxProject/Assets/Scenes/TEST_SCENES.md'],
+        ['OloEditor/SandboxProject/Assets/Scenes/TEST_SCENES.md', 'OloEditor/SandboxProject/Assets/Models/DriftBoat/README.md'],
         ['scripts/split-glb-nodes.py', 'scripts/cross-path-matrix-live.py', 'scripts/lifecycle-soak.ps1'],
         ['scripts/test_measure_link.py', 'scripts/test_build_graph_report.py', 'scripts/test_sccache_health.py'],
         ['scripts/perf/report-kestrel.py', 'scripts/steam/KestrelPackage.psm1', 'scripts/setup-olo-ci-host.sh'],
@@ -113,9 +113,6 @@ class DecisionTest(unittest.TestCase):
         ['scripts/check_sccache_health.py'],
         ['docs/guides/real-terrain-import.md'],
         ['.claude/skills/run-oloengine/link-semaphore.ps1'],
-        ['OloEditor/assets/models/InfiniteScanHead/LICENSE.md'],
-        ['OloEditor/SandboxProject/Assets/Models/Vegetation/fern/LICENSE.md'],
-        ['OloEditor/SandboxProject/Assets/Models/Vegetation/fern/README.md'],
         ['scripts/perf/acceptance-ground.json', 'scripts/perf/fixtures/RuntimeDogAndFern.olo'],
         ['tools/OloHeaderTool/main.cpp'],
         ['OloEngine/tests/scripts/generate_test_catalogue.py'],
@@ -138,10 +135,16 @@ class DecisionTest(unittest.TestCase):
                         self.assertFalse(starts(triggers(path.stem)[event]['paths'], changed))
         self.assertLessEqual({*SHARED, 'build-memory', 'clusterfuzzlite-pr'}, checked)
 
-    def test_the_documents_a_test_reads_exist_under_these_names(self):
-        # The asset tests join these paths from a manifest, so the comparison below cannot see them.
-        documents = [name for changed in self.PRODUCT[1:] for name in changed if name.endswith('.md')]
-        self.assertEqual(sorted(tracked(*documents)), sorted(documents))
+    def test_every_notice_an_asset_test_looks_for_starts_the_builds(self):
+        # VegetationAssetContractTest and ImportedCorpusImportTest join these paths from a directory
+        # listing or a manifest, so the comparison below cannot see them.
+        notices = tracked('OloEditor/*/LICENSE.md', 'OloEditor/SandboxProject/Assets/Models/Vegetation/*/README.md')
+        self.assertIn('OloEditor/SandboxProject/Assets/Models/Vegetation/fern/README.md', notices)
+        self.assertIn('OloEditor/assets/models/DamagedHelmet/LICENSE.md', notices)
+        for workflow, (events, _) in SHARED.items():
+            paths = triggers(workflow)[events[0]]['paths']
+            with self.subTest(workflow=workflow):
+                self.assertEqual([name for name in notices if not starts(paths, [name])], [])
 
     def test_anything_a_build_or_a_test_reads_starts_them(self):
         for workflow, (events, _) in SHARED.items():
