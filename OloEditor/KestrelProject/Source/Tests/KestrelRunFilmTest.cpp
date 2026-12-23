@@ -354,8 +354,7 @@ namespace Kestrel::Tests
             };
             const auto update = [&](f32 seconds, const std::function<void()>& aim)
             {
-                GuestCrowd::Present(*scene, seconds, true);
-                HideLiftSymbols(*scene);
+                Show(*scene, seconds);
                 aim();
                 scene->OnUpdateRuntime(Timestep{ seconds > 0.0f ? seconds : 1.0f / 60.0f });
             };
