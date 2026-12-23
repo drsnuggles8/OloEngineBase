@@ -141,6 +141,9 @@ namespace Kestrel::Construction
         // the ground they move; 0 where it is level already.
         OloEngine::TArray<GroundPad> Pads;
         Ledger::Money Earthworks = 0;
+        // Lift: the price of the forest cleared at its two stations, in Cost too;
+        // 0 where other constructions have cleared it already.
+        Ledger::Money Clearing = 0;
         // Lift: the engineered line (stations, towers, length, rise, least
         // clearance) once the engineering accepted it, and which of its checks
         // refused it, if one did (#1741).

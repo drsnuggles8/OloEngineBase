@@ -140,7 +140,8 @@ Beyond the approach a wide departure must clear the cable like any other crossin
 ## Price
 
 `BaseCost` + `CostPerMetre` × the line's length in whole metres (station to station on the ground) +
-`CostPerTower` × towers + the [earthworks](construction-transactions.md#level-ground) of its two level pads. The preview shows it with the length, rise, capacity (the machine's hourly
+`CostPerTower` × towers + the [earthworks](construction-transactions.md#level-ground) of its two level pads +
+the [clearing](construction-transactions.md#station-clearing) of the trees at both stations. The preview shows it with the length, rise, capacity (the machine's hourly
 capacity), towers and least clearance.
 
 ## The command

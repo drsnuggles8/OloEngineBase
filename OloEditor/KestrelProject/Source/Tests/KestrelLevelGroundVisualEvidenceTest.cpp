@@ -22,6 +22,7 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Scene/SceneTransition.h"
+#include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
 #include "OloEngine/Terrain/TerrainData.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -168,6 +169,34 @@ namespace Kestrel::Tests
             for (const View& view : views)
                 before.push_back(capture(view, "Off"));
 
+            // The game's own tree layers on the ground the stations will use.
+            const auto treesAtStations = [&]()
+            {
+                auto parcel = *scene->TryGetEntityWithUUID(OloEngine::UUID(FirstDescent::kParcel));
+                const auto& terrain = parcel.GetComponent<TerrainComponent>();
+                const auto& layers = parcel.GetComponent<FoliageComponent>().m_Layers;
+                const glm::vec3 absolute = scene->RebasedToAbsolute(parcel.GetComponent<TransformComponent>().Translation);
+                const auto masks = FoliagePlacement::SnapshotMasks(terrain.m_Material.get(), terrain.m_TerrainData.get());
+                std::array<i32, kLifts.size() * 2> trees{};
+                for (i32 layer = 0; layer < layers.Num(); ++layer)
+                {
+                    TArray<FoliagePlacement::Placement> placed;
+                    FoliagePlacement::GenerateLayer(layers[layer], static_cast<u32>(layer), terrain.m_TerrainData->GetHeightData(), terrain.m_TerrainData->GetResolution(),
+                                                    masks, terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale, placed);
+                    for (const auto& tree : placed)
+                    {
+                        const glm::vec2 at(tree.m_Row.PositionScale.x + absolute.x, tree.m_Row.PositionScale.z + absolute.z);
+                        for (sizet i = 0; i < kLifts.size(); ++i)
+                        {
+                            trees[2 * i] += glm::distance(at, kLifts[i].Bottom) < 4.0f;
+                            trees[2 * i + 1] += glm::distance(at, kLifts[i].Top) < 4.0f;
+                        }
+                    }
+                }
+                return trees;
+            };
+            const auto treesBefore = treesAtStations();
+
             auto office = C::BuildingAt(ContentRef::FromId("kestrel.building.ticket_office"), 0, kOffice.x, kOffice.y);
             const auto price = C::QuotePlacement(*scene, office);
             ASSERT_TRUE(price.Verdict.Accepted) << price.Verdict.Reason;
@@ -188,9 +217,19 @@ namespace Kestrel::Tests
                 ASSERT_TRUE(quote.Verdict.Accepted) << lift.Type << ": " << quote.Verdict.Reason;
                 line.Uses = quote.Required;
                 ASSERT_NO_FATAL_FAILURE(Apply(*scene, LiftTool::kBuildCommand, line));
-                std::cout << "[LevelGround] " << lift.Type << " cost=" << quote.Cost << " earthworks=" << quote.Earthworks << " cut=" << quote.Pads[0].Cut << '/'
+                std::cout << "[LevelGround] " << lift.Type << " cost=" << quote.Cost << " earthworks=" << quote.Earthworks << " clearing=" << quote.Clearing << " cut=" << quote.Pads[0].Cut << '/'
                           << quote.Pads[1].Cut << " fill=" << quote.Pads[0].Fill << '/' << quote.Pads[1].Fill << '\n';
             }
+
+            const auto treesAfter = treesAtStations();
+            i32 cut = 0;
+            for (sizet i = 0; i < treesAfter.size(); ++i)
+            {
+                std::cout << "[LevelGround] " << kLifts[i / 2].Type << (i % 2 ? " top" : " bottom") << " trees within 4 m: " << treesBefore[i] << " -> " << treesAfter[i] << '\n';
+                EXPECT_EQ(treesAfter[i], 0);
+                cut += treesBefore[i];
+            }
+            EXPECT_GT(cut, 0) << "no station stands in the forest: these pictures show no clearing";
 
             // What the frame draws under every wall and deck, from the renderer's own field.
             const auto& records = C::Find(*scene)->Records;

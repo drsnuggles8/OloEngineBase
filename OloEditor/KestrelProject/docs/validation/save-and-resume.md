@@ -45,7 +45,7 @@ The world's content IDs and fingerprint travel in the engine's `GameContent` blo
 | 11 | Construction block 8 excludes the test state for pistes (#2068) |
 | 12 | Snowpack block 3 adds snow service orders, water and shift reports (#1738) |
 | 13 | Economy block 2 adds the map's market size, the day pass price today's visitors were asked and the business day log (#1866) |
-| 14 | Construction block 9 stores the level ground under buildings and lift stations: a list of terrain deltas and the ground sources of each record (#2157) |
+| 14 | Construction block 9 stores the level ground under buildings and lift stations: a list of terrain deltas and the ground sources of each record, and the ground cleared of trees at lift stations (#2157) |
 
 The save records the module's name and save version twice:
 - **in the file header,** with a hash of the content the world is pinned to: so the load list marks an incompatible save, with the reason, without reading its payload, and a save about to overwrite such a file keeps a copy;

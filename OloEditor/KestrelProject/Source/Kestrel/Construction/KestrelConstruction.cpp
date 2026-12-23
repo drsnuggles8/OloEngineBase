@@ -133,6 +133,7 @@ namespace Kestrel::Construction
             TArray<u64> GroundSources;
             TArray<GroundPad> Pads;
             Money Earthworks = 0;
+            Money Clearing = 0;
             Neighbours Around;
             ForestDelta Forest;
             // Lift: the engineered line, its supports as the record stores them,
@@ -716,6 +717,46 @@ namespace Kestrel::Construction
             return CheckNeighbours(scene, site, { id, &quote.Terrain }, result.Changed, quote.Around);
         }
 
+        // Clears the ground a lift's two stations and their guests use (owner
+        // decision on #2157) and prices what is not cleared yet.
+        Verdict ClearStations(const Scene& scene, const Site& site, u64 id, const Request& request, Quote& quote)
+        {
+            const auto content = Content::ForScene(scene);
+            const auto pads = content ? content->GetDefinitions(Content::kPad) : TArray<const ContentDefinition*>{};
+            const auto works = pads.IsEmpty() ? std::span<const FString>{} : pads[0]->GetReferences("Clearing");
+            const ContentDefinition* work = works.empty() ? nullptr : content->Find(works[0].ToView());
+            if (!work || !DefinitionFits(*work, Kind::Clear))
+                return Verdict::Refuse("This world's content has no price for clearing forest (a Pad definition with its clearing).");
+            const ContentDefinition& type = *request.Definition;
+            const glm::dvec2 bottom(quote.Shape.Points[0]);
+            const glm::dvec2 top(quote.Shape.Points.Last());
+            const glm::dvec2 up = (top - bottom) / glm::length(top - bottom);
+            // Looking up the line with +Y up, +X east and +Z south, right is up
+            // turned a quarter: (-z, x).
+            const glm::dvec2 right(-up.y, up.x);
+            for (const auto& [station, name] : { std::pair{ bottom, std::string_view("Bottom") }, std::pair{ top, std::string_view("Top") } })
+            {
+                const auto metres = [&](std::string_view side)
+                { return type.GetNumber(std::format("{}Clear{}Metres", name, side)).value(); };
+                const glm::dvec2 low = station - up * metres("Downhill");
+                const glm::dvec2 high = station + up * metres("Uphill");
+                const f64 toLeft = metres("Left");
+                const f64 toRight = metres("Right");
+                Footprint area;
+                for (const glm::dvec2 corner : { low - right * toLeft, low + right * toRight, high + right * toRight, high - right * toLeft })
+                    area.Points.Add(glm::vec2(glm::round(corner * 100.0) / 100.0));
+                if (const auto reason = Shape::Normalize(area); !reason.empty())
+                    return Verdict::Refuse(std::string(reason));
+                quote.Forest.Areas.Add(std::move(area));
+            }
+            const f64 uncleared = MeasureUncleared(scene, site, { quote.Forest.Areas.GetData(), static_cast<sizet>(quote.Forest.Areas.Num()) }, id, quote.Read);
+            const auto price = PriceBySize(0, work->GetInteger("UnitCost").value(), uncleared);
+            if (!price)
+                return Verdict::Refuse(Named("This {} is too large to price.", request.Kind));
+            quote.Clearing = *price;
+            return Verdict::Accept();
+        }
+
         // The price of a building, a lift or a trail; grading and clearing are
         // priced from the delta they quote.
         std::optional<Money> PriceOf(const Request& request, const Quote& quote)
@@ -831,6 +872,8 @@ namespace Kestrel::Construction
                     return lift(LiftLine::Refusal::Land, verdict);
                 if (quote.Required.TerrainSource)
                     quote.GroundSources.RemoveSingle(quote.Required.TerrainSource);
+                if (const auto verdict = ClearStations(scene, site, id, request, quote); !verdict.Accepted)
+                    return lift(LiftLine::Refusal::Land, verdict);
             }
             // Only a replacement can meet newer ground: undo and demolition count on
             // sources being older.
@@ -862,9 +905,9 @@ namespace Kestrel::Construction
             }
             if (!cost)
                 return Verdict::Refuse(Named("This {} is too large to price.", request.Kind));
-            if (quote.Earthworks > kMaxPrice - *cost)
+            if (quote.Earthworks > kMaxPrice - *cost || quote.Clearing > kMaxPrice - *cost - quote.Earthworks)
                 return Verdict::Refuse(Named("This {} is too large to price.", request.Kind));
-            quote.Cost = *cost + quote.Earthworks;
+            quote.Cost = *cost + quote.Earthworks + quote.Clearing;
             if (const auto verdict = CheckCash(scene, quote.Cost - credit); !verdict.Accepted)
                 return lift(LiftLine::Refusal::Cost, verdict);
             if (auto reason = Overlapped(site, id, request.Kind, quote.Shape))
@@ -1567,11 +1610,15 @@ namespace Kestrel::Construction
             ProjectTrails(scene, *site);
         }
 
-        // Without a window too: a server's physics stands on the same ground.
+        // Without a window too: a server's physics stands on the same ground. The
+        // forest goes with it, so both changes rebuild the trees once.
         void ProjectTerrain(Scene& scene, Timestep)
         {
             if (Site* site = FindWritable(scene))
+            {
                 ProjectGround(scene, *site);
+                ProjectForest(scene, *site);
+            }
         }
 
         u32 CountUndoable(const Scene& scene, const Site& site)
@@ -1850,6 +1897,7 @@ namespace Kestrel::Construction
         result.Required = quote.Required;
         result.Pads = std::move(quote.Pads);
         result.Earthworks = quote.Earthworks;
+        result.Clearing = quote.Clearing;
         result.Line = std::move(quote.Line);
         result.LiftRefusal = quote.LiftRefusal;
         return result;

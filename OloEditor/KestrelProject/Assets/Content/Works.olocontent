@@ -44,6 +44,7 @@ Definitions:
     SchemaVersion: 1
     Name: Level ground
     Grading: [kestrel.work.grade]
+    Clearing: [kestrel.work.clear]
     MarginMetres: 1.0
     MaxBankPercent: 100
     MaxCutMetres: 3.0

@@ -24,6 +24,11 @@
 # plus the earthworks of the two level pads (Works.olocontent, #2157): each station
 # stands on StationPadWidthMetres across the line by StationPadLengthMetres along it,
 # on ground no steeper than MaxStationSlopePercent.
+# Building the lift clears the trees around each station, and the price includes it
+# (kestrel.work.clear per square metre not cleared yet): Bottom/TopClear*Metres are the
+# distances from the station to the four edges of that ground, looking up the line. They
+# take in the building, the way to the boarding mark and out, and the head of the queue
+# (#2175), and at least the level ground with its margin.
 #
 # PLACEHOLDER VALUES. Research reads RequiresTech (the Kestrel.Unlocks view,
 # #1752). Every number here is an unselected tunable (OPEN_QUESTIONS.md: prices
@@ -67,6 +72,14 @@ Definitions:
     StationPadWidthMetres: 4.0
     StationPadLengthMetres: 4.0
     MaxStationSlopePercent: 50
+    BottomClearDownhillMetres: 7.0
+    BottomClearUphillMetres: 3.9
+    BottomClearLeftMetres: 4.8
+    BottomClearRightMetres: 3.0
+    TopClearDownhillMetres: 3.9
+    TopClearUphillMetres: 4.6
+    TopClearLeftMetres: 5.3
+    TopClearRightMetres: 3.0
     CostPerTower: 50
     RequiresTech: [kestrel.tech.rope_tow]
 
@@ -105,6 +118,14 @@ Definitions:
     StationPadWidthMetres: 6.0
     StationPadLengthMetres: 7.0
     MaxStationSlopePercent: 50
+    BottomClearDownhillMetres: 7.0
+    BottomClearUphillMetres: 4.5
+    BottomClearLeftMetres: 5.6
+    BottomClearRightMetres: 4.0
+    TopClearDownhillMetres: 4.5
+    TopClearUphillMetres: 5.0
+    TopClearLeftMetres: 6.1
+    TopClearRightMetres: 4.0
     CostPerTower: 600
     RequiresTech: [kestrel.tech.t_bar]
 
@@ -143,6 +164,14 @@ Definitions:
     StationPadWidthMetres: 6.0
     StationPadLengthMetres: 7.0
     MaxStationSlopePercent: 60
+    BottomClearDownhillMetres: 7.0
+    BottomClearUphillMetres: 5.8
+    BottomClearLeftMetres: 6.4
+    BottomClearRightMetres: 6.9
+    TopClearDownhillMetres: 4.9
+    TopClearUphillMetres: 4.5
+    TopClearLeftMetres: 7.6
+    TopClearRightMetres: 4.0
     CostPerTower: 1500
     RequiresTech: [kestrel.tech.chairlift]
 
@@ -181,5 +210,13 @@ Definitions:
     StationPadWidthMetres: 7.0
     StationPadLengthMetres: 8.0
     MaxStationSlopePercent: 60
+    BottomClearDownhillMetres: 7.0
+    BottomClearUphillMetres: 5.0
+    BottomClearLeftMetres: 8.4
+    BottomClearRightMetres: 4.5
+    TopClearDownhillMetres: 5.0
+    TopClearUphillMetres: 5.5
+    TopClearLeftMetres: 8.8
+    TopClearRightMetres: 4.5
     CostPerTower: 2000
     RequiresTech: [kestrel.tech.double_chairlift]

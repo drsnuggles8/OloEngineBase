@@ -113,6 +113,13 @@ namespace OloEngine
 {
     // Here, before a record holds an array of them.
     template<>
+    struct TIsTriviallyRelocatable<Kestrel::Construction::Footprint>
+    {
+        using Shape = Kestrel::Construction::Footprint;
+        static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(Shape::Points)> && TIsTriviallyRelocatable_V<decltype(Shape::HalfWidth)>;
+    };
+
+    template<>
     struct TIsTriviallyRelocatable<Kestrel::Construction::TerrainDelta>
     {
         using Delta = Kestrel::Construction::TerrainDelta;
@@ -125,11 +132,14 @@ namespace OloEngine
 namespace Kestrel::Construction
 {
     // The forest change of a clear-kind record: the parcel height-field samples
-    // (z * resolution + x) it clears, ascending. The forest is cleared where a
-    // present record's delta says so (#1855 draws it).
+    // (z * resolution + x) it clears, ascending (#1855 draws them). A lift-kind
+    // record's is the exact ground cleared at its two stations, bottom first
+    // (#2157): a station is smaller than the space between two samples. The forest
+    // is cleared where a present record's delta says so.
     struct ForestDelta
     {
         OloEngine::TArray<u32> Samples;
+        OloEngine::TArray<Footprint> Areas;
     };
 
     // A named trail keeps its design on undo. The graph holds the assessed
@@ -165,6 +175,15 @@ namespace Kestrel::Construction
         u64 Field = 0;
         u64 Stamp = 0;
         OloEngine::TArray<glm::uvec4> Regions;
+    };
+
+    // The cleared ground the terrain entity's own height field carries: the field
+    // and the effects it was written for.
+    struct ForestProjection
+    {
+        u64 Field = 0;
+        u64 Stamp = 0;
+        auto operator==(const ForestProjection&) const -> bool = default;
     };
 
     // One support of a lift-kind record's line (#1741): a station at either end
@@ -227,16 +246,10 @@ namespace Kestrel::Construction
 namespace OloEngine
 {
     template<>
-    struct TIsTriviallyRelocatable<Kestrel::Construction::Footprint>
-    {
-        using Shape = Kestrel::Construction::Footprint;
-        static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(Shape::Points)> && TIsTriviallyRelocatable_V<decltype(Shape::HalfWidth)>;
-    };
-
-    template<>
     struct TIsTriviallyRelocatable<Kestrel::Construction::ForestDelta>
     {
-        static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(Kestrel::Construction::ForestDelta::Samples)>;
+        static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(Kestrel::Construction::ForestDelta::Samples)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Kestrel::Construction::ForestDelta::Areas)>;
     };
 
     template<>
@@ -316,6 +329,8 @@ namespace Kestrel
         Construction::TrailProjection ProjectedTrails;
         OLO_SERIALIZE(Skip)
         Construction::GroundProjection ProjectedGround;
+        OLO_SERIALIZE(Skip)
+        Construction::ForestProjection ProjectedForest;
         // The authorized terrain identity survives checkpoints. The decoded
         // heightfield cache comes from the current authored terrain source.
         OLO_SERIALIZE(Skip)

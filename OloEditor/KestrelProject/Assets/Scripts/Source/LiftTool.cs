@@ -11,7 +11,7 @@ namespace Kestrel
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern string Construction_GetLiftQuote(ulong type, float bottomX, float bottomZ, float topX, float topZ, float margin,
                                                                 float pin0, float pin1, float pin2, float pin3, int pinCount, out long cost,
-                                                                out long earthworks, out float halfWidth, out float length, out float rise, out int capacity,
+                                                                out long earthworks, out long clearing, out float halfWidth, out float length, out float rise, out int capacity,
                                                                 out int towers, out float leastClearance, out int refusal,
                                                                 out ulong terrainSource, out ulong forestSource);
         [MethodImpl(MethodImplOptions.InternalCall)]
@@ -89,7 +89,7 @@ namespace Kestrel
         private struct Quote
         {
             public string Refusal;
-            public long Cost, Earthworks;
+            public long Cost, Earthworks, Clearing;
             public float HalfWidth, Length, Rise, Least;
             public int Capacity, Towers, Kind;
             public ulong Terrain, Forest;
@@ -284,7 +284,7 @@ namespace Kestrel
             bool engineered = towers >= 0;
             string stats = $"{type.Name}   Length {length:0} m   Rise {rise:0} m   Capacity {capacity}/h   " +
                            (engineered ? $"Towers {towers}   Clearance {least:0.0} m" : "Towers -   Clearance -") + $"{margin}{pinsNote}   " +
-                           (engineered && cost > 0 ? ConstructionCommands.PriceText(cost, quote.Earthworks) : "Cost -");
+                           (engineered && cost > 0 ? ConstructionCommands.PriceText(cost, quote.Earthworks, quote.Clearing) : "Cost -");
             if (refusal == null)
                 return $"{stats}   |   Valid: click to build";
             // The reason on a line of its own, so a narrow window does not cut it off.
@@ -302,7 +302,7 @@ namespace Kestrel
                 pins[i] = m_Pins[i];
             var quote = new Quote();
             quote.Refusal = InternalCalls.Construction_GetLiftQuote(type.Reference, m_Bottom.X, m_Bottom.Z, top.X, top.Z, m_Margin, pins[0], pins[1],
-                                                                    pins[2], pins[3], m_Pins.Count, out quote.Cost, out quote.Earthworks, out quote.HalfWidth,
+                                                                    pins[2], pins[3], m_Pins.Count, out quote.Cost, out quote.Earthworks, out quote.Clearing, out quote.HalfWidth,
                                                                     out quote.Length, out quote.Rise, out quote.Capacity, out quote.Towers,
                                                                     out quote.Least, out quote.Kind, out quote.Terrain, out quote.Forest);
             m_Quote = quote;

@@ -16,6 +16,7 @@
 #include "OloEngine/Physics3D/SceneQueries.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/Entity.h"
+#include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
 #include "OloEngine/Terrain/TerrainData.h"
 
 #include <gtest/gtest.h>
@@ -176,6 +177,25 @@ namespace Kestrel::Tests
                 }
             }
             EXPECT_LT(worst, 1.0e-3f);
+        }
+
+        // The trees a plain layer puts on the parcel's own height field, as the renderer
+        // places them.
+        std::vector<glm::vec2> TreesOn(Scene& scene)
+        {
+            const auto& terrain = scene.TryGetEntityWithUUID(UUID(kTerrainId))->GetComponent<TerrainComponent>();
+            std::vector<glm::vec2> trees;
+            if (!terrain.m_TerrainData)
+                return trees;
+            FoliageLayer layer;
+            layer.Density = 0.25f;
+            layer.MaxSlopeAngle = 80.0f;
+            TArray<FoliagePlacement::Placement> placed;
+            FoliagePlacement::GenerateLayer(layer, 0, terrain.m_TerrainData->GetHeightData(), terrain.m_TerrainData->GetResolution(),
+                                            FoliagePlacement::SnapshotMasks(nullptr, terrain.m_TerrainData.get()), kParcel, kParcel, kHeightScale, placed);
+            for (const auto& tree : placed)
+                trees.emplace_back(tree.m_Row.PositionScale.x, tree.m_Row.PositionScale.z);
+            return trees;
         }
 
         Trails::TrailCommand Piste(const Scene& scene, std::string_view rating, std::initializer_list<glm::vec2> points)
@@ -363,6 +383,96 @@ namespace Kestrel::Tests
                 EXPECT_EQ(Cash(*scene), cash);
             }
         }
+    }
+
+    TEST_F(KestrelLevelGround, ALiftClearsTheTreesAtItsStationsAndChargesForThem)
+    {
+        const auto& site = StartSlope(*m_Scene, Slope(0.0f, 0.2f), kFine);
+        const Ledger::Money perMetre = Definition("kestrel.work.clear").GetInteger("UnitCost").value();
+        for (const std::string_view id : { "kestrel.lift.rope_tow", "kestrel.lift.t_bar", "kestrel.lift.single_chair", "kestrel.lift.double_chair" })
+        {
+            SCOPED_TRACE(id);
+            const auto& type = Definition(id);
+            const auto edge = [&](std::string_view name)
+            { return static_cast<f32>(type.GetNumber(name).value()); };
+            // Up the line is +Z here, so left of it is +X.
+            const glm::vec2 bottom{ 101, 43 };
+            const glm::vec2 top{ 101, 203 };
+            const std::array low{ bottom - glm::vec2(edge("BottomClearRightMetres"), edge("BottomClearDownhillMetres")),
+                                  top - glm::vec2(edge("TopClearRightMetres"), edge("TopClearDownhillMetres")) };
+            const std::array high{ bottom + glm::vec2(edge("BottomClearLeftMetres"), edge("BottomClearUphillMetres")),
+                                   top + glm::vec2(edge("TopClearLeftMetres"), edge("TopClearUphillMetres")) };
+            const auto inside = [&](glm::vec2 point, f32 margin)
+            {
+                return std::ranges::any_of(std::array{ 0, 1 }, [&](int end)
+                                           { return glm::all(glm::greaterThan(point, low[end] - margin)) && glm::all(glm::lessThan(point, high[end] + margin)); });
+            };
+            const glm::vec2 pad(type.GetNumber("StationPadWidthMetres").value(), type.GetNumber("StationPadLengthMetres").value());
+            EXPECT_TRUE(inside(bottom - 0.5f * pad - 0.9f, 0.0f) && inside(top + 0.5f * pad + 0.9f, 0.0f)) << "the level ground is cleared";
+            f64 area = 0.0;
+            for (const int end : { 0, 1 })
+                area += static_cast<f64>(high[end].x - low[end].x) * (high[end].y - low[end].y);
+
+            const auto cash = Cash(*m_Scene);
+            const auto command = Lift(*m_Scene, id, bottom, top);
+            const auto quote = C::QuotePlacement(*m_Scene, command);
+            ASSERT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
+            EXPECT_NEAR(static_cast<f64>(quote.Clearing), area * static_cast<f64>(perMetre), static_cast<f64>(perMetre));
+            EXPECT_FALSE(C::IsForestCleared(*m_Scene, bottom));
+            Apply(*m_Scene, LiftTool::kBuildCommand, command);
+            EXPECT_EQ(cash - Cash(*m_Scene), quote.Cost) << "the clearing is a part of the price shown before";
+            EXPECT_EQ(site.Records.Last().Forest.Areas.Num(), 2);
+            const auto built = TreesOn(*m_Scene);
+            for (const glm::vec2 tree : built)
+                ASSERT_FALSE(inside(tree, -0.01f)) << "a tree at " << tree.x << ", " << tree.y;
+            for (const int end : { 0, 1 })
+            {
+                EXPECT_TRUE(C::IsForestCleared(*m_Scene, low[end] + 0.1f) && C::IsForestCleared(*m_Scene, high[end] - 0.1f));
+                EXPECT_FALSE(C::IsForestCleared(*m_Scene, low[end] - 0.1f) || C::IsForestCleared(*m_Scene, high[end] + 0.1f));
+            }
+            EXPECT_FALSE(C::IsForestCleared(*m_Scene, 0.5f * (bottom + top))) << "the line itself stays the player's order";
+
+            // A world that loads the save shows the same forest.
+            auto loaded = Scene::Create();
+            loaded->SetRenderingEnabled(false);
+            SaveGameSerializer::RestoreSceneState(*loaded, SaveGameSerializer::CaptureSceneState(*m_Scene));
+            loaded->OnUpdateRuntime(Timestep{ 0.0f });
+            EXPECT_EQ(StateDigest::Compute(*loaded), StateDigest::Compute(*m_Scene));
+            EXPECT_TRUE(C::IsForestCleared(*loaded, bottom));
+
+            Apply(*m_Scene, C::kUndo, C::ObjectCommand{ site.Records.Last().Id });
+            EXPECT_EQ(Cash(*m_Scene), cash);
+            EXPECT_FALSE(C::IsForestCleared(*m_Scene, bottom));
+            const auto restored = TreesOn(*m_Scene);
+            const auto standing = [&](const std::vector<glm::vec2>& trees)
+            { return std::ranges::count_if(trees, [&](glm::vec2 tree)
+                                           { return inside(tree, 0.0f); }); };
+            EXPECT_GT(standing(restored), 10) << "the trees come back with the undo";
+            // Nothing farther out than half a strip was touched.
+            const auto outside = [&](const std::vector<glm::vec2>& trees)
+            { return std::ranges::count_if(trees, [&](glm::vec2 tree)
+                                           { return !inside(tree, 2.0f); }); };
+            EXPECT_EQ(outside(built), outside(restored));
+        }
+    }
+
+    TEST_F(KestrelLevelGround, GroundClearedAlreadyIsNotChargedAgain)
+    {
+        (void)StartSlope(*m_Scene, Slope(0.0f, 0.2f), kFine);
+        const auto alone = C::QuotePlacement(*m_Scene, Lift(*m_Scene, "kestrel.lift.t_bar", { 101, 43 }, { 101, 203 }));
+        ASSERT_TRUE(alone.Verdict.Accepted) << alone.Verdict.Reason;
+        // A clearing around the bottom station only.
+        auto clearing = Quoted(*m_Scene, Square(*m_Scene, C::Kind::Clear, "kestrel.work.clear", 101, 43, 20));
+        Apply(*m_Scene, C::kPlace, clearing);
+        const auto after = C::QuotePlacement(*m_Scene, Lift(*m_Scene, "kestrel.lift.t_bar", { 101, 43 }, { 101, 203 }));
+        ASSERT_TRUE(after.Verdict.Accepted) << after.Verdict.Reason;
+        const auto& type = Definition("kestrel.lift.t_bar");
+        const auto edge = [&](std::string_view name)
+        { return type.GetNumber(name).value(); };
+        const f64 top = (edge("TopClearLeftMetres") + edge("TopClearRightMetres")) * (edge("TopClearDownhillMetres") + edge("TopClearUphillMetres"));
+        EXPECT_LT(after.Clearing, alone.Clearing);
+        EXPECT_NEAR(static_cast<f64>(after.Clearing), top * static_cast<f64>(Definition("kestrel.work.clear").GetInteger("UnitCost").value()), 100.0)
+            << "only the top station still has trees to cut";
     }
 
     TEST_F(KestrelLevelGround, ANeighbourJoinsTheLevelGroundAndHoldsIt)

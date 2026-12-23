@@ -127,6 +127,14 @@ namespace Kestrel::Content
             schema.Fields.Add(F::Number("StationPadWidthMetres").Range(1.0, 50.0));
             schema.Fields.Add(F::Number("StationPadLengthMetres").Range(1.0, 50.0));
             schema.Fields.Add(F::Number("MaxStationSlopePercent").Range(1.0, 300.0));
+            // The ground cleared of trees at each station, where its guests queue,
+            // board and leave: metres from the station to each edge, looking up the
+            // line. The queue and the way out make them uneven.
+            for (const std::string_view station : { "Bottom", "Top" })
+            {
+                for (const std::string_view side : { "Downhill", "Uphill", "Left", "Right" })
+                    schema.Fields.Add(F::Number(std::format("{}Clear{}Metres", station, side)).Range(1.0, 100.0));
+            }
             schema.Fields.Add(F::ReferenceList("RequiresTech", kTechNode).Optional(ContentValue::MakeReferenceList()));
             return schema;
         }
@@ -160,6 +168,9 @@ namespace Kestrel::Content
             schema.Fields.Add(F::String("Name").Presentation());
             // One Work of kind Grade, whose UnitCost prices each cubic metre.
             schema.Fields.Add(F::ReferenceList("Grading", kWork));
+            // One Work of kind Clear, whose UnitCost prices each square metre of
+            // forest cleared at a lift's stations.
+            schema.Fields.Add(F::ReferenceList("Clearing", kWork));
             // Level metres around the footprint.
             schema.Fields.Add(F::Number("MarginMetres").Range(0.0, 20.0));
             // The steepest bank between the level ground and the mountain.

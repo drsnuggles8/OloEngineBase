@@ -79,15 +79,17 @@ namespace Kestrel::Tests
                        "  - Type: LiftType\n    Id: kestrel.lift.test_line\n    SchemaVersion: 5\n    Name: Test line\n    Kind: Surface\n"
                        "    CarrierCapacity: 1\n    RopeSpeed: 2.5\n    CarrierSpacing: 15.0\n    RatedCapacity: 600\n"
                        "    BeginnerLoading: 70\n    IntermediateLoading: 90\n    ExpertLoading: 100\n    UnloadSeconds: 2\n"
-                       "    PowerKilowatts: 20\n    EnergyCostPerHour: 1\n    MaintenanceCostPerHour: 1\n    BaseCost: 1000\n    CostPerMetre: 10\n"
+                       "    PowerKilowatts: 20\n    EnergyCostPerHour: 1\n    MaintenanceCostPerHour: 1\n    BaseCost: 928\n    CostPerMetre: 10\n"
                        "    MaxGradientPercent: 50\n    MinSpanMetres: 10\n    MaxSpanMetres: 150\n    StationRopeHeightMetres: 5\n"
                        "    MinTowerHeightMetres: 5\n    MaxTowerHeightMetres: 10\n    MinRopeClearanceMetres: 1\n    MaxRopeClearanceMetres: 12\n"
                        "    CatenaryMetres: 1000\n    CarrierDropMetres: 2\n    SwingDegrees: 0\n    CrossingClearanceMetres: 3\n"
                        "    MaxTowerSlopePercent: 100\n    CorridorHalfWidthMetres: 2\n    CostPerTower: 0\n"
                        "    StationPadWidthMetres: 4\n    StationPadLengthMetres: 4\n    MaxStationSlopePercent: 50\n"
+                       "    BottomClearDownhillMetres: 3\n    BottomClearUphillMetres: 3\n    BottomClearLeftMetres: 3\n    BottomClearRightMetres: 3\n"
+                       "    TopClearDownhillMetres: 3\n    TopClearUphillMetres: 3\n    TopClearLeftMetres: 3\n    TopClearRightMetres: 3\n"
                        "  - Type: Work\n    Id: kestrel.work.trail\n    SchemaVersion: 1\n    Name: Trail\n    Kind: Trail\n    BaseCost: 100\n    UnitCost: 2\n"
                        "  - Type: Work\n    Id: kestrel.work.grade\n    SchemaVersion: 1\n    Name: Grading\n    Kind: Grade\n    BaseCost: 200\n    UnitCost: 4\n"
-                       "  - Type: Pad\n    Id: kestrel.pad.standard\n    SchemaVersion: 1\n    Name: Level ground\n    Grading: [kestrel.work.grade]\n"
+                       "  - Type: Pad\n    Id: kestrel.pad.standard\n    SchemaVersion: 1\n    Name: Level ground\n    Grading: [kestrel.work.grade]\n    Clearing: [kestrel.work.clear]\n"
                        "    MarginMetres: 1\n    MaxBankPercent: 100\n    MaxCutMetres: 3\n    MaxFillMetres: 3\n"
                        "  - Type: Work\n    Id: kestrel.work.clear\n    SchemaVersion: 1\n    Name: Clearing\n    Kind: Clear\n    BaseCost: 50\n    UnitCost: 1\n";
                 EXPECT_TRUE(Project::Load(m_Directory / "Kestrel.oloproj"));
@@ -228,7 +230,7 @@ namespace Kestrel::Tests
         auto& site = SetupConstructionSite(*m_Scene);
         ASSERT_EQ(Cash(*m_Scene), 1'000'000);
         const auto lift = LiftLine(*m_Scene, 40.0f);
-        EXPECT_EQ(lift.QuotedCost, 200'000) << "BaseCost 1,000 and 100 m at 10, in minor units";
+        EXPECT_EQ(lift.QuotedCost, 200'000) << "BaseCost 928, 100 m at 10 and 72 square metres of forest at its stations, in minor units";
         Apply(*m_Scene, C::kPlace, lift);
         ASSERT_EQ(site.Records.Num(), 1);
         const C::Record& record = site.Records[0];

@@ -63,6 +63,8 @@ engineering, read by the [lift tool](../gameplay/lift-tool.md#the-engineering), 
 | `CostPerTower` | integer ≥ 0 | whole currency units per tower, added to the lift record's price |
 | `StationPadWidthMetres`, `StationPadLengthMetres` | number 1–50 | the level ground a station stands on, across and along the line, before the margin |
 | `MaxStationSlopePercent` | number 1–300 | the steepest ground a station is levelled on |
+| `BottomClearDownhillMetres`, `BottomClearUphillMetres`, `BottomClearLeftMetres`, `BottomClearRightMetres` | number 1–100 | from the bottom station to the edges of the ground [cleared of trees](../gameplay/construction-transactions.md#station-clearing), looking up the line |
+| `TopClearDownhillMetres`, `TopClearUphillMetres`, `TopClearLeftMetres`, `TopClearRightMetres` | number 1–100 | the same at the top station |
 | `RequiresTech` | list of `TechNode` IDs | optional, default none; published as available or not in `Kestrel.Unlocks` ([research](../gameplay/research.md)) |
 
 ### Work
@@ -91,6 +93,7 @@ without one cannot place either. The values are first values for the owner's pla
 |---|---|---|
 | `Name` | string | presentation |
 | `Grading` | list of `Work` IDs | the first one is a `Grade` work, whose `UnitCost` prices each cubic metre of cut and fill |
+| `Clearing` | list of `Work` IDs | the first one is a `Clear` work, whose `UnitCost` prices each square metre of forest cleared at a lift's stations |
 | `MarginMetres` | number 0–20 | level metres around the footprint |
 | `MaxBankPercent` | number 10–300 | the steepest bank between the level ground and the mountain; 100 is 45 degrees |
 | `MaxCutMetres`, `MaxFillMetres` | number 0.1–50 | the deepest cut and the highest fill inside the margin; a site that needs more is refused |

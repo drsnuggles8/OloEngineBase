@@ -1560,6 +1560,52 @@ namespace Kestrel::Construction
         projected.Regions = std::move(present);
     }
 
+    void ProjectForest(Scene& scene, KestrelConstructionComponent& site)
+    {
+        auto entity = FindTerrain(scene, site);
+        if (!entity)
+            return;
+        auto& field = entity->GetComponent<TerrainComponent>().m_TerrainData;
+        const ForestProjection projection{ field ? field->GetRuntimeId() : u64{ 0 }, site.EffectStamp };
+        if (!field || site.ProjectedForest == projection)
+            return;
+        TArray<ForestCorridor> corridors;
+        const auto read = WithParcel(scene, site, TerrainRead::Preview, [&](const Parcel& parcel, GroundCache&)
+                                     {
+            const auto& terrain = entity->GetComponent<TerrainComponent>();
+            const glm::dvec2 size(terrain.m_WorldSizeX, terrain.m_WorldSizeZ);
+            for (const Record& record : site.Records)
+            {
+                if (!record.Present)
+                    continue;
+                for (const Footprint& area : record.Forest.Areas)
+                {
+                    // Strips along the longer side. They end on the rectangle's edge, so
+                    // only their round ends reach past it, by half a strip.
+                    std::array<glm::dvec2, 4> corner{};
+                    for (sizet i = 0; i < corner.size(); ++i)
+                        corner[i] = glm::dvec2(parcel.LocalUv(area.Points[static_cast<i32>(i)])) * size;
+                    if (glm::length(corner[1] - corner[0]) < glm::length(corner[3] - corner[0]))
+                        corner = { corner[1], corner[2], corner[3], corner[0] };
+                    const glm::dvec2 along = corner[1] - corner[0];
+                    const glm::dvec2 across = corner[3] - corner[0];
+                    constexpr f64 kWidestStrip = 4.0;
+                    const f64 strips = std::max(1.0, std::ceil(glm::length(across) / kWidestStrip));
+                    for (f64 strip = 0.5; strip < strips; strip += 1.0)
+                    {
+                        const glm::dvec2 from = corner[0] + across * (strip / strips);
+                        corridors.Add({ glm::vec2(from), glm::vec2(from + along), static_cast<f32>(glm::length(across) / strips) });
+                    }
+                }
+            }
+            return Verdict::Accept(); });
+        if (!read.Accepted)
+            return; // The terrain is not readable yet: the next step asks again.
+        if (!field->SetForestClearings({ corridors.GetData(), static_cast<sizet>(corridors.Num()) }))
+            OLO_CORE_ERROR("[Kestrel.Construction] The terrain refused the ground cleared at the lift stations: its trees stay.");
+        site.ProjectedForest = projection;
+    }
+
     GameCommandVerdict BuildClear(const Scene& scene, const KestrelConstructionComponent& site, const Footprint& footprint,
                                   ForestDelta& delta, f64& area, TerrainRead read)
     {
@@ -1731,29 +1777,83 @@ namespace Kestrel::Construction
         return true;
     }
 
+    namespace
+    {
+        // Whether a present record other than `without` cleared the point, which
+        // lies on the parcel at `uv`.
+        bool IsCleared(const Parcel& parcel, const Overlay& overlay, const KestrelConstructionComponent& site, glm::vec2 point, glm::vec2 uv, u64 without)
+        {
+            const auto cell = glm::uvec2(glm::round(uv * static_cast<f32>(parcel.Resolution - 1)));
+            const u32 index = parcel.Index(cell.x, cell.y);
+            for (const Record* clear : overlay.Set->Clears)
+            {
+                if (clear->Id != without && Clears(*clear, index))
+                    return true;
+            }
+            for (const Record& row : site.Records)
+            {
+                if (!row.Present || row.Id == without)
+                    continue;
+                for (const Footprint& area : row.Forest.Areas)
+                {
+                    if (Shape::Contains(area, point))
+                        return true;
+                }
+                if (!row.Trail.Piste)
+                    continue;
+                const auto knot = [&](i32 i)
+                { return CorridorMask::Knot{ row.Shape.Points[i], static_cast<f32>(row.Trail.WidthsCm[i]) / 200.0f }; };
+                for (i32 i = 1, n = row.Shape.Points.Num(); i < n; ++i)
+                {
+                    if (CorridorMask::DistanceToEdge(point, knot(i - 1), knot(i)) <= 0.0)
+                        return true;
+                }
+            }
+            return false;
+        }
+    } // namespace
+
     bool ReadForestCleared(const Scene& scene, const KestrelConstructionComponent& site, glm::vec2 point)
     {
         bool cleared = false;
         (void)WithParcel(scene, site, TerrainRead::Preview, [&](const Parcel& parcel, GroundCache& ground)
                          {
-            const auto uv = parcel.Uv(point);
-            if (!uv)
-                return Verdict::Accept();
-            const auto cell = glm::uvec2(glm::round(*uv * static_cast<f32>(parcel.Resolution - 1)));
-            const u32 index = parcel.Index(cell.x, cell.y);
-            for (const Record* clear : MakeOverlay(site, ground, {}).Set->Clears)
-                cleared = cleared || Clears(*clear, index);
-            for (const Record& row : site.Records)
-            {
-                if (!row.Present || !row.Trail.Piste)
-                    continue;
-                const auto knot = [&](i32 i)
-                { return CorridorMask::Knot{ row.Shape.Points[i], static_cast<f32>(row.Trail.WidthsCm[i]) / 200.0f }; };
-                for (i32 i = 1, n = row.Shape.Points.Num(); !cleared && i < n; ++i)
-                    cleared = CorridorMask::DistanceToEdge(point, knot(i - 1), knot(i)) <= 0.0;
-            }
+            if (const auto uv = parcel.Uv(point))
+                cleared = IsCleared(parcel, MakeOverlay(site, ground, {}), site, point, *uv, 0);
             return Verdict::Accept(); });
         return cleared;
+    }
+
+    f64 MeasureUncleared(const Scene& scene, const KestrelConstructionComponent& site, std::span<const Footprint> rectangles, u64 record, TerrainRead read)
+    {
+        f64 area = 0.0;
+        (void)WithParcel(scene, site, read, [&](const Parcel& parcel, GroundCache& ground)
+                         {
+            const auto overlay = MakeOverlay(site, ground, {});
+            for (sizet index = 0; index < rectangles.size(); ++index)
+            {
+                const auto& corners = rectangles[index].Points;
+                const glm::dvec2 origin(corners[0]);
+                const glm::dvec2 u = glm::dvec2(corners[1]) - origin;
+                const glm::dvec2 v = glm::dvec2(corners[3]) - origin;
+                const f64 across = std::max(1.0, std::ceil(glm::length(u)));
+                const f64 along = std::max(1.0, std::ceil(glm::length(v)));
+                const f64 square = std::abs(u.x * v.y - u.y * v.x) / (across * along);
+                for (f64 j = 0.5; j < along; j += 1.0)
+                {
+                    for (f64 i = 0.5; i < across; i += 1.0)
+                    {
+                        const glm::vec2 point(origin + u * (i / across) + v * (j / along));
+                        const auto uv = parcel.Uv(point);
+                        const bool counted = std::ranges::any_of(rectangles.first(index), [&](const Footprint& earlier)
+                                                                 { return Shape::Contains(earlier, point); });
+                        if (uv && !counted && !IsCleared(parcel, overlay, site, point, *uv, record))
+                            area += square;
+                    }
+                }
+            }
+            return Verdict::Accept(); });
+        return area;
     }
 
     u64 ReadHeightFingerprint(const Scene& scene, const KestrelConstructionComponent& site)

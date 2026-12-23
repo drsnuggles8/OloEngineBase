@@ -89,10 +89,16 @@ namespace Kestrel
             return quote;
         }
 
-        /// <summary>The price as the build tools show it: the earthworks on their own when there are any.</summary>
-        public static string PriceText(long cost, long earthworks) => earthworks > 0
-            ? $"Cost {KestrelMoney.FormatMoney(cost)} (earthworks {KestrelMoney.FormatMoney(earthworks)})"
-            : $"Cost {KestrelMoney.FormatMoney(cost)}";
+        /// <summary>The price as the build tools show it: the earthworks and the forest clearing in it on their
+        /// own when there are any.</summary>
+        public static string PriceText(long cost, long earthworks, long clearing = 0)
+        {
+            string text = $"Cost {KestrelMoney.FormatMoney(cost)}";
+            string parts = earthworks > 0 ? $"earthworks {KestrelMoney.FormatMoney(earthworks)}" : "";
+            if (clearing > 0)
+                parts += (parts.Length > 0 ? ", " : "") + $"clearing {KestrelMoney.FormatMoney(clearing)}";
+            return parts.Length > 0 ? $"{text} ({parts})" : text;
+        }
 
         /// <summary>Places a building at the hit point, or replaces `replacement` with it, at the quoted price
         /// and on the quoted sources, so the module checks both against the ground as it is then.</summary>

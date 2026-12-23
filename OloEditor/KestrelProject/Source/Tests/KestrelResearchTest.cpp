@@ -525,6 +525,8 @@ namespace Kestrel::Tests
                    "    CatenaryMetres: 1000\n    CarrierDropMetres: 2\n    SwingDegrees: 0\n    CrossingClearanceMetres: 3\n"
                    "    MaxTowerSlopePercent: 100\n    CorridorHalfWidthMetres: 2\n    CostPerTower: 0\n"
                    "    StationPadWidthMetres: 4\n    StationPadLengthMetres: 4\n    MaxStationSlopePercent: 50\n"
+                   "    BottomClearDownhillMetres: 3\n    BottomClearUphillMetres: 3\n    BottomClearLeftMetres: 3\n    BottomClearRightMetres: 3\n"
+                   "    TopClearDownhillMetres: 3\n    TopClearUphillMetres: 3\n    TopClearLeftMetres: 3\n    TopClearRightMetres: 3\n"
                    "    RequiresTech: [kestrel.tech.funicular]\n";
         };
 

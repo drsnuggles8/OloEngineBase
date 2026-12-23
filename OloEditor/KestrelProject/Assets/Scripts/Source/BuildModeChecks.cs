@@ -575,6 +575,9 @@ namespace Kestrel
             Require(quote.Cost == hut.Cost && quote.Earthworks == 0 && ConstructionCommands.PriceText(quote.Cost, quote.Earthworks) == "Cost 250",
                     "level ground adds nothing to the price");
             Require(ConstructionCommands.PriceText(37_000, 12_000) == "Cost 370 (earthworks 120)", "earthworks are named beside the whole price");
+            Require(ConstructionCommands.PriceText(37_000, 12_000, 7_200) == "Cost 370 (earthworks 120, clearing 72)" &&
+                        ConstructionCommands.PriceText(37_000, 0, 7_200) == "Cost 370 (clearing 72)",
+                    "and so is the forest cleared at a lift's stations");
             Require(InternalCalls.Construction_GetPreviewPad(0, out Vector3 pad, out Vector2 padSize, out float heading) && Math.Abs(pad.Y) < 0.001f &&
                         padSize.X >= 9 && padSize.Y >= 9 && Math.Abs(heading) < 0.001f && !InternalCalls.Construction_GetPreviewPad(1, out _, out _, out _),
                     "the preview outlines one pad, the hut and its margin");
@@ -615,7 +618,7 @@ namespace Kestrel
             Require(tool.Select("kestrel.lift.t_bar") && tool.IsActive, "the T-bar can be selected");
             ulong tBar = tool.Selected.Reference;
 
-            string refusal = InternalCalls.Construction_GetLiftQuote(tBar, 60, 20, 60, 220, 0, 0, 0, 0, 0, 0, out long cost, out long earthworks, out float halfWidth,
+            string refusal = InternalCalls.Construction_GetLiftQuote(tBar, 60, 20, 60, 220, 0, 0, 0, 0, 0, 0, out long cost, out long earthworks, out long clearing, out float halfWidth,
                                                                      out float length, out float rise, out int capacity, out int towers,
                                                                      out float least, out int kind, out _, out _);
             Require(refusal == null, refusal ?? "");
@@ -630,10 +633,11 @@ namespace Kestrel
             }
             Require(supports == towers + 2, "the preview lists both stations and every tower");
 
+            Require(clearing > 0 && clearing < cost, $"the price includes the forest cleared at both stations: {clearing} of {cost}");
             Require(earthworks == 0 && InternalCalls.Construction_GetPreviewPad(1, out _, out _, out _) &&
                         !InternalCalls.Construction_GetPreviewPad(2, out _, out _, out _),
                     "both stations have a pad, and level ground costs nothing");
-            refusal = InternalCalls.Construction_GetLiftQuote(tBar, 60, 20, 60, 400, 0, 0, 0, 0, 0, 0, out _, out _, out _, out _, out _, out _, out _,
+            refusal = InternalCalls.Construction_GetLiftQuote(tBar, 60, 20, 60, 400, 0, 0, 0, 0, 0, 0, out _, out _, out _, out _, out _, out _, out _, out _,
                                                               out _, out _, out _, out _);
             Require(refusal != null && refusal.Contains("leaves the construction parcel"), refusal ?? "a line off the parcel was accepted");
 

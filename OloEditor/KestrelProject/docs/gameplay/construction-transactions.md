@@ -40,7 +40,7 @@ replacement and demolition are the same for every kind.
 | kind | definition | footprint | price | effect |
 |---|---|---|---|---|
 | building | `Building` | the definition's `Size` as a rectangle around one anchor point | `Cost` + [earthworks](#level-ground) | a level pad under it |
-| lift | `LiftType` | a corridor along a straight line from its bottom station to its top station, with any pinned towers on it (2 to 16 points) | `BaseCost` + `CostPerMetre` × metres of line (station to station on the ground) + `CostPerTower` × towers + [earthworks](#level-ground) | a level pad under each station; the line's engineered supports ([lift tool](lift-tool.md)) |
+| lift | `LiftType` | a corridor along a straight line from its bottom station to its top station, with any pinned towers on it (2 to 16 points) | `BaseCost` + `CostPerMetre` × metres of line (station to station on the ground) + `CostPerTower` × towers + [earthworks](#level-ground) + [clearing](#station-clearing) | a level pad under each station; the trees around each station; the line's engineered supports ([lift tool](lift-tool.md)) |
 | trail | `Work` (`Kind: Trail`) | a corridor along a centre line | `BaseCost` + `UnitCost` × metres of centre line | named designs add a network route and mask trees |
 | grade | `Work` (`Kind: Grade`) | a convex polygon or a corridor, and a target height | `BaseCost` + `UnitCost` × cubic metres moved (cut plus fill) | a terrain delta |
 | clear | `Work` (`Kind: Clear`) | a convex polygon or a corridor | `BaseCost` + `UnitCost` × square metres cleared | a forest delta |
@@ -62,6 +62,25 @@ X/Z coordinates, as authored.
   the foliage exclusion channel.
 - **Asset ids** come from the ledger (`Ledger::AllocateAssetId`), so every system that capitalizes assets draws
   from one id space that rolls back with the ledger draft it was taken from.
+
+### Station clearing
+
+Building a lift clears the trees on the ground its two stations use, including where guests queue, board and leave, and
+the clearing is a part of the lift's price (owner decision of 2026-12-23,
+[#2157](https://github.com/drsnuggles8/OloEngineBase/issues/2157)). The line between the stations stays the player's own order.
+
+- **The ground** is one rectangle per station. `LiftType` gives its four edges as metres from the station, looking up the
+  line (`BottomClearLeftMetres` and so on), because the queue and the way out make it uneven. It covers the station's level
+  ground and margin. A line of guests longer than about 7 m reaches past it.
+- **The price** is the `UnitCost` of the `Clear` work the `Pad` definition names, per square metre that no present trail,
+  clearing or other lift has cleared yet, measured on squares of at most a metre. There is no `BaseCost`. Whether trees stand
+  there is not asked: an open meadow costs the same, as it does for an ordered clearing.
+- **The record** keeps both rectangles in its forest delta, so undo, demolition, a save and the digest treat them like any
+  other clearing, and `Construction::IsForestCleared` knows them. They are exact shapes, not samples: a station is smaller
+  than the space between two samples of the mountain.
+- **The trees** go because `ProjectForest` gives the rectangles to the terrain (`TerrainData::SetForestClearings`) in the same
+  step as the levelled ground. Every tree layer and the distant forest leave them. Each rectangle becomes strips up to 4 m
+  wide whose round ends reach up to 2 m past it.
 
 ### Level ground
 
@@ -228,10 +247,10 @@ Anything that runs on a construction binds to its record ID and reads `QueryAvai
 
 C# reads a building's placement preview through `Construction_GetPlacementQuote` and a lift's through
 `Construction_GetLiftQuote` ([lift tool](lift-tool.md)), each running the same validation as the command with a
-preview terrain read and returning the price, the earthworks in it, and the grading and clearing the footprint lies on.
+preview terrain read and returning the price, the earthworks and the clearing in it, and the grading and clearing the footprint lies on.
 `Construction_GetPreviewPad` lists the last preview's pads. The build tools draw each as a string at the pad's height
 around four stakes (`PadOutline.cs`): where the string hangs over the slope the ground will be filled, where it runs into the
-slope it will be cut. The price line reads "Cost 710 (earthworks 260)". C++ callers use `QuotePlacement`
+slope it will be cut. The price line reads "Cost 710 (earthworks 260)", for a lift "Cost 15,282 (earthworks 256, clearing 206)". C++ callers use `QuotePlacement`
 for any kind, which reports the current price rather than refusing a stale one, and for a lift the engineered line
 and the kind of any refusal. Buildings appear as boxes and lifts as stand-in stations, towers and rope until #1744.
 The trail preview draws both corridor edges. The Runs overlay shows named pistes and the foliage exclusion channel

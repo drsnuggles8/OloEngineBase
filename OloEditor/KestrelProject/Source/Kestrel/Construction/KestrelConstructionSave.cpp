@@ -22,18 +22,20 @@ namespace Kestrel::Construction
         //    asset ids from the ledger (#1990).
         // 6: engineered supports (#1741).
         // 7: trail design and join identities, including undone trails.
-        // 9: a list of terrain deltas and the ground sources of level pads (#2157).
+        // 9: a list of terrain deltas and the ground sources of level pads, and the
+        //    ground cleared at lift stations (#2157).
         constexpr u32 kSaveVersion = 9;
         constexpr u32 kMaxRecords = 1u << 20;
         // A delta's samples: far above any parcel's height field.
         constexpr u32 kMaxDeltaSamples = 1u << 26;
         // A lift has one per station.
         constexpr u32 kMaxDeltas = 2;
+        constexpr u32 kStationAreas = 2;
         // A lift line's supports: one per profile sample at most.
         constexpr u32 kMaxSupports = 1u << 14;
         // Fixed fields (including the piste ID) and length prefixes. A named
         // design has additional fields, bounded separately when read.
-        constexpr u32 kMinRecordBytes = 2 * 8 + 1 + 4 + 4 + 4 + 4 + 6 * 4 + 8 + 3 * 8 + 3 * 8 + 4 + 4 + 4 + 4 + 8 + 8 + 8 + 4 + 3;
+        constexpr u32 kMinRecordBytes = 2 * 8 + 1 + 4 + 4 + 4 + 4 + 6 * 4 + 8 + 3 * 8 + 3 * 8 + 4 + 4 + 4 + 4 + 4 + 8 + 8 + 8 + 4 + 3;
 
         template<typename T, typename Write>
         void SerializeRows(FArchive& ar, TArray<T>& rows, u32 maximum, u32 minimumBytes, Write write)
@@ -81,6 +83,9 @@ namespace Kestrel::Construction
                           { ar << id; });
             SerializeRows(ar, record.Forest.Samples, kMaxDeltaSamples, 4, [&](u32& sample)
                           { ar << sample; });
+            SerializeRows(ar, record.Forest.Areas, kStationAreas, 4 + 4 * 8, [&](Footprint& area)
+                          { SerializeRows(ar, area.Points, 4, 8, [&](glm::vec2& point)
+                                          { ar << point; }); });
             auto& trail = record.Trail;
             ar << trail.Piste;
             if (trail.Piste)
@@ -194,6 +199,17 @@ namespace Kestrel::Construction
             if (!std::is_sorted(record.Forest.Samples.begin(), record.Forest.Samples.end()) ||
                 std::adjacent_find(record.Forest.Samples.begin(), record.Forest.Samples.end()) != record.Forest.Samples.end())
                 return false;
+            // A present lift clears one rectangle at each station, and nothing else does.
+            if (record.Forest.Areas.Num() != (record.Present && record.Kind == Kind::Lift ? static_cast<i32>(kStationAreas) : 0))
+                return false;
+            for (const Footprint& area : record.Forest.Areas)
+            {
+                Footprint normal = area;
+                if (area.Points.Num() != 4 || !Shape::Normalize(normal).empty() ||
+                    !std::ranges::equal(area.Points, normal.Points, [](glm::vec2 a, glm::vec2 b)
+                                        { return Math::BitwiseEqual(a, b); }))
+                    return false;
+            }
             // A present grade carries one terrain delta and a present clear a forest
             // delta. A present building levels at most one pad and a lift two; either
             // may have found its ground level. An undone record carries nothing.
@@ -408,6 +424,16 @@ namespace Kestrel::Construction
             hasher.WriteU32(static_cast<u32>(record.Forest.Samples.Num()));
             for (const u32 sample : record.Forest.Samples)
                 hasher.WriteU32(sample);
+            hasher.WriteU32(static_cast<u32>(record.Forest.Areas.Num()));
+            for (const Footprint& area : record.Forest.Areas)
+            {
+                hasher.WriteU32(static_cast<u32>(area.Points.Num()));
+                for (const glm::vec2 point : area.Points)
+                {
+                    hasher.WriteF32(point.x);
+                    hasher.WriteF32(point.y);
+                }
+            }
             const auto& trail = record.Trail;
             hasher.WriteU64(trail.Piste);
             if (trail.Piste)

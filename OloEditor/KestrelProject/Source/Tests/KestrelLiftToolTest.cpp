@@ -1319,7 +1319,8 @@ namespace Kestrel::Tests
         EXPECT_NEAR(quote.Line->Rise, 0.0, 1.0e-3);
         EXPECT_EQ(quote.Line->TowerCount(), 2u);
         EXPECT_EQ(quote.Cost, ContentInteger("kestrel.lift.t_bar", "BaseCost") + 200 * ContentInteger("kestrel.lift.t_bar", "CostPerMetre") +
-                                  2 * ContentInteger("kestrel.lift.t_bar", "CostPerTower"));
+                                  2 * ContentInteger("kestrel.lift.t_bar", "CostPerTower") + quote.Clearing);
+        EXPECT_GT(quote.Clearing, 0) << "the trees at both stations";
 
         const auto built = Build(*m_Scene, command);
         ASSERT_NE(built.Record, 0u) << "the build must succeed";

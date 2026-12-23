@@ -58,7 +58,7 @@ clearing the footprint lies on; the tool sends the price as `QuotedCost` and tho
 `Uses`, so the module's checks run on the game's own path. On a slope the placement
 [levels the ground](../../OloEditor/KestrelProject/docs/gameplay/construction-transactions.md#level-ground):
 a string around four stakes marks the level ground at its height, and the price names its earthworks
-("Cost 710 (earthworks 260)"). The lift tool shows both stations the same way. The command checks the current price, land rights,
+("Cost 710 (earthworks 260)"). The lift tool shows both stations the same way and also names the trees it clears there. The command checks the current price, land rights,
 terrain, footprint, dependencies and ledger again before committing the building. When both funds
 and terrain would prevent a placement, the quote reports the terrain, since the price depends on it. A refusal shows
 its reason on the build status line. The HUD reads cash from the resort ledger.

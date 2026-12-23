@@ -213,8 +213,20 @@ namespace Kestrel::Construction
                                                                   TerrainRead read,
                                                                   const GroundVisitor& body, const GroundChange& change = {});
 
-    // Whether a named trail covers the point or a clearing covers its nearest sample.
+    // Whether a named trail or a lift station's clearing covers the point or a
+    // clearing covers its nearest sample.
     [[nodiscard]] bool ReadForestCleared(const OloEngine::Scene& scene, const KestrelConstructionComponent& site, glm::vec2 point);
+
+    // Square metres of the rectangles (four corners in order) on the parcel that
+    // no present record other than `record` has cleared, ground two of them share
+    // counted once. Measured on squares of at most a metre.
+    [[nodiscard]] f64 MeasureUncleared(const OloEngine::Scene& scene, const KestrelConstructionComponent& site,
+                                       std::span<const Footprint> rectangles, u64 record, TerrainRead read);
+
+    // Give the terrain the ground present lift stations have cleared, so its trees
+    // and the distant forest leave it. Named trails and ordered clearings do not
+    // clear a forested mountain yet (#1855).
+    void ProjectForest(OloEngine::Scene& scene, KestrelConstructionComponent& site);
 
     // Project the present designs onto the foliage exclusion splat channel.
     void ProjectTrails(const OloEngine::Scene& scene, KestrelConstructionComponent& site);
