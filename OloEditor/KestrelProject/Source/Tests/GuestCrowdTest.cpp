@@ -1122,6 +1122,87 @@ namespace Kestrel::Tests
         }
     }
 
+    // As fast as anybody skis there is no room for turns: whoever plants a pole in them rides
+    // straight, and gets going and stops as evenly as ever.
+    TEST(GuestCrowd, AtFullPaceNobodyPlantsAPoleOrSnapsUpright)
+    {
+        GC::ProxyWorld world = OneRun(7, 1, 2, 57.0f); // 115 m
+        world.Runs.at(7).From = 1;
+        world.Runs.at(7).To = 2;
+        world.Watching = true;
+        world.TickSeconds = 60.0;
+        for (const u16 skill : { u16{ 600 }, u16{ 950 } })
+        {
+            for (u64 serial = 1; serial <= 12; ++serial)
+            {
+                SCOPED_TRACE(std::format("guest {}, skill {}", serial, skill));
+                G::Guest guest = Skier(serial, skill, 7, 2);
+                guest.WakeAt = guest.Since + 8;
+                GC::Passage passage;
+                passage.From = LookAhead::Came::Other;
+                GC::Proxy last, proxy;
+                ASSERT_TRUE(GC::MapGuest(guest, world, 1'000.0, 0.0f, last, passage));
+                for (f64 now = 1'000.0; now <= 1'008.0; now += 1.0 / 60.0)
+                {
+                    ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy, passage));
+                    ASSERT_TRUE(proxy.Pose == GC::Clip::SetOff || proxy.Pose == GC::Clip::Straight) << "clip " << static_cast<u32>(proxy.Pose) << " at " << now;
+                    if (proxy.Pose == last.Pose && proxy.Pose == GC::Clip::SetOff)
+                        ASSERT_LT(std::abs(proxy.Hold - last.Hold), 0.06f) << now;
+                    last = proxy;
+                }
+            }
+        }
+    }
+
+    // Round a bend the skis turn without a jerk, and whoever falls there slides where they point.
+    TEST(GuestCrowd, RoundABendTheSkisTurnEvenlyAndAFallSlidesWhereTheyPoint)
+    {
+        GC::ProxyWorld world;
+        GC::Path path;
+        // 60 m straight, a right angle within 60 m of arc, 60 m straight, a point every 5 m.
+        glm::vec3 at(0.0f, 60.0f, 0.0f);
+        for (u32 i = 0; i <= 36; ++i)
+        {
+            path.Along.Add(path.Points.IsEmpty() ? 0.0f : path.Along.Last() + glm::distance(path.Points.Last(), at));
+            path.Points.Add(at);
+            path.HalfWidth.Add(15.0f);
+            const f32 turned = std::clamp((static_cast<f32>(i) - 11.5f) / 12.0f, 0.0f, 1.0f) * 1.5707963f;
+            at += glm::vec3(5.0f * std::sin(turned), -1.0f, 5.0f * std::cos(turned));
+        }
+        path.Length = path.Along.Last();
+        path.Direction = GC::DirectionsOf({ path.Points.GetData(), static_cast<sizet>(path.Points.Num()) });
+        world.Runs.emplace(7, std::move(path));
+        u32 slides = 0;
+        for (const u8 injured : { u8{ 0 }, u8{ 1 } })
+        {
+            for (u64 serial = 1; serial <= 24; ++serial)
+            {
+                SCOPED_TRACE(std::format("guest {}{}", serial, injured ? ", falls" : ""));
+                G::Guest guest = Skier(serial, static_cast<u16>(300 + 28 * serial), 7, 2);
+                guest.WakeAt = guest.Since + 40;
+                guest.Day.Injured = injured;
+                guest.Lateral = 0;
+                GC::Proxy last, proxy;
+                constexpr f64 frame = 1.0 / 60.0;
+                ASSERT_TRUE(GC::MapGuest(guest, world, 1'000.0, 0.0f, last));
+                for (f64 now = 1'000.0 + frame; now < 1'040.0; now += frame)
+                {
+                    ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy));
+                    ASSERT_LT(std::abs(std::remainder(proxy.Yaw - last.Yaw, 6.2831853f)), 0.12f) << now;
+                    const glm::vec3 way = proxy.Position - last.Position;
+                    ASSERT_LT(glm::length(way), 0.35f) << now;
+                    if (IsFall(proxy.Pose) && IsFall(last.Pose) && glm::length(way) > 0.02f)
+                    {
+                        EXPECT_NEAR(std::remainder(std::atan2(way.x, way.z) - proxy.Yaw, 6.2831853f), 0.0f, 0.05f) << now;
+                        ++slides;
+                    }
+                    last = proxy;
+                }
+            }
+        }
+        EXPECT_GT(slides, 100u) << "control";
+    }
+
     // In an outer lane a corner of the run is metres away: it is skied round, not jumped.
     TEST(GuestCrowd, NobodyJumpsAtACornerOfARun)
     {

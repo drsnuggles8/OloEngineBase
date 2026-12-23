@@ -1254,6 +1254,9 @@ namespace Kestrel::Tests
                     // Getting on ends, and getting off begins, in the first pose of these: at
                     // any other moment of the swing the legs would jump.
                     // Two frames of 1/30 s, no more: these are not in a hurry.
+                    // Held by the ride: a clip that runs by itself (-1) meets nothing.
+                    if (phase < 0.0f)
+                        return std::nullopt;
                     return std::abs(std::remainder(phase, 1.0f)) < 0.034f ? std::optional(HeldBy(proxy.Pose)) : std::nullopt;
                 default:
                     return std::nullopt;
@@ -1365,6 +1368,7 @@ namespace Kestrel::Tests
                             const i32 its = line.Machine.Aerial ? 1 : line.Bottom.Type == LiftBoarding::Kind::RopeTow ? 4
                                                                   : pose.Seat == 1                                    ? 3
                                                                                                                       : 2;
+                            ASSERT_TRUE(held == 0 || (proxy.Hold >= 0.0f && proxy.Hold < 1.0f)) << "guest " << id << " at " << seconds << " s";
                             ASSERT_TRUE(held == its || (held == 0 && pose.FromTop >= line.Top.Release + (LiftBoarding::kLeaveSeconds - 0.05f) * line.Bottom.RopeSpeed * static_cast<f32>(line.ArcScale))) << "guest " << id << " at " << seconds << " s, seat " << pose.Seat << ", clip " << static_cast<u32>(proxy.Pose);
                             if (!line.Machine.Aerial && pose.Grip >= 0 && proxy.Ground.y < 0.99999f)
                             {
@@ -1627,7 +1631,7 @@ namespace Kestrel::Tests
         Watched watch{ scene, built.Segment, count };
         auto before = watch.At(0.0);
         ASSERT_TRUE(watch.View.Cableways.Lines.at(built.Record).Near);
-        u32 lively = 0, distant = 0;
+        u32 lively = 0, distant = 0, waiting = 0;
         for (u32 second = 1; second < 60; ++second)
         {
             auto now = watch.At(second);
@@ -1636,7 +1640,9 @@ namespace Kestrel::Tests
                 const f32 away = glm::distance(proxy.Position, eye);
                 if (away < LiftVisuals::kNearMetres)
                 {
-                    lively += proxy.Pose == GuestCrowd::Clip::Shuffle;
+                    using enum GuestCrowd::Clip;
+                    lively += proxy.Pose == Shuffle;
+                    waiting += proxy.Pose == Wait || proxy.Pose == WaitCold || proxy.Pose == WaitTalk;
                     continue;
                 }
                 if (away < LiftVisuals::kNearMetres + 5.0f)
@@ -1647,7 +1653,8 @@ namespace Kestrel::Tests
             }
             before = std::move(now);
         }
-        EXPECT_GT(lively, 100u) << "control: the others do shuffle and look round";
+        EXPECT_GT(lively, 100u) << "control: the others do shuffle";
+        EXPECT_GT(waiting, 20u) << "control: and look round";
         EXPECT_GT(distant, 1'000u);
         const auto last = watch.At(59.0).at(count).Position;
         EXPECT_GT(glm::distance(last, Watched{ scene, built.Segment, count }.At(0.0).at(count).Position), 1.0f) << "and its end has moved up";
