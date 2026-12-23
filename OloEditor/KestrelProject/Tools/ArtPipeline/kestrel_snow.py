@@ -87,18 +87,19 @@ def snow_film(b: Builder, x0: float, x1: float, z0: float, z1: float, y: float, 
     hides; along `lanes` (x, half width) it is worn through. It is one sheet that dips in and out of the stone, so its patches have the
     ragged edges snow has, never an outline."""
     nx, nz = max(4, round((x1 - x0) / step)), max(3, round((z1 - z0) / step))
+    middle, small = (smooth01((size / step - 1.8) / 1.6) for size in (0.17, 0.06))  # what is finer than the cells would tear the edges
 
     def point(u: float, v: float):
         x, z = x0 + (x1 - x0) * u, z0 + (z1 - z0) * v
-        up = (cover - 0.5) * 1.15 + 0.85 * wild(x / 0.55, z / 0.40, seed) + 0.60 * wild(x / 0.17, z / 0.15, seed + 1) + 0.30 * wild(x / 0.06, z / 0.06, seed + 2)
+        up = (cover - 0.5) * 1.15 + 0.95 * wild(x / 0.55, z / 0.40, seed) + 0.60 * middle * wild(x / 0.17, z / 0.15, seed + 1) + 0.30 * small * wild(x / 0.06, z / 0.06, seed + 2)
         for at, half in lanes:
             up -= 0.55 * smooth01(1.4 - abs(x - at) / half)
         up += 0.45 * smooth01(1 - (z - z0) / 0.16)  # nobody treads close to the wall
         rim = min(x - x0, x1 - x, z1 - z)
-        up -= 1.5 * smooth01(1 - rim / (0.10 + 0.11 * (0.7 + wild(x / 0.13, z / 0.13, seed + 5))))
+        up -= 1.5 * smooth01(1 - rim / (0.10 + 0.11 * (0.7 + wild(x / 0.24, z / 0.24, seed + 5))))
         if min(u, 1 - u, 1 - v) < 1e-6 or v < 1e-6:
             up = -1.0
-        return (x, y + thick * min(1.0, max(-0.8, up)), z)
+        return (x, y + thick * (math.sin(min(1.0, up) * math.pi / 2) if up > 0 else max(-0.8, 1.6 * up)), z)  # steep where it leaves the stone, then level
 
     b.sheet(point, nx, nz, material, facing=(0, 1, 0))
 
@@ -165,18 +166,33 @@ def snow_foot(b: Builder, x: float, z: float, radius: float = 0.34, height: floa
     b.sheet(point, 16, len(rings) - 1, SNOW, facing=(0, 1, 0))
 
 
-def snow_roof(b: Builder, roof, depth: float, seed: float, over: float = 0.07, holes=(), nz: int = 26, ns: int = 34, bare: float = 0.0):
+def snow_drift(b: Builder, x: float, z: float, ix: int, iz: int, reach: float, height: float, seed: float, cells: int = 11):
+    """What the wind blows into the inner corner of two walls at (x, z): highest in the corner, falling away softly. It
+    covers the place where the two walls' banks would cross. `ix`, `iz`: the directions (1 or -1) out of the corner."""
+    def point(u: float, v: float):
+        dx, dz = reach * 1.12 * u**1.25, reach * 1.12 * v**1.25
+        far = (dx**2.4 + dz**2.4) ** (1 / 2.4) * (1 + 0.16 * wild(dx / 0.9, dz / 0.9, seed)) / reach
+        up = height * (1 - smooth01(far)) * (1 + 0.14 * wild(dx / 0.45, dz / 0.45, seed + 1))  # level in the corner: no point stands there
+        return (x + ix * (dx - 0.03), y_out(up, far), z + iz * (dz - 0.03))
+
+    def y_out(up: float, far: float) -> float:
+        return up - 0.012 * min(1.0, far) - 0.10 * max(0.0, far - 1.0)
+
+    b.sheet(point, cells, cells, SNOW, facing=(0, 1, 0))
+
+
+def snow_roof(b: Builder, roof, depth: float, seed: float, over: float = 0.07, holes=(), nz: int = 26, ns: int = 34, bare: float = 0.0, held: float = 0.0):
     """The winter's snow on a roof, about `depth` deep at mid-slope.
 
     Its rim wanders: over the eave it hangs out up to 15 cm and sags, elsewhere it has pulled back and shows the shingles; along the
     rakes the wind has cut it lower. Where it broke, two layers show. `holes` are (x, z, radius) melt rings round chimneys, `bare`
-    metres below the ridge of an iron roof are free of it. `nz` by `ns` cells cover the inside; the rim has its own.
+    metres below the ridge of an iron roof are free of it. With `held` of 1 it has nowhere slid back from the eave. `nz` by `ns` cells cover the inside; the rim has its own.
     """
     two = len(roof.sides) == 2
     inner = max(4, round(ns / 2 if two else ns))
 
     def back(side: int, z: float) -> float:  # 0 where it hangs over the eave, 1 where it has pulled back
-        return smooth01((wild(z / 2.4, side * 5.0, seed + 9) - 0.10) / 0.22)
+        return (1 - held) * smooth01((wild(z / 2.4, side * 5.0, seed + 9) - 0.10) / 0.22)
 
     def eave(side: int, z: float) -> float:
         p = back(side, z)

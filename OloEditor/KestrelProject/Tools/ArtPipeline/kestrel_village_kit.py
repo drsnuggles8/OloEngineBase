@@ -1218,13 +1218,13 @@ def windrow(b: Builder, x0: float, x1: float, z0: float, z1: float, height: floa
         x = x0 + (x1 - x0) * u
         share, up = rows[round(v * (len(rows) - 1))]
         end = min((u if ends[0] else 1.0), (1 - u if ends[1] else 1.0)) * (x1 - x0)
-        shovel = math.floor(x / 0.31)  # every load landed for itself
-        load = kit.wild(shovel * 0.77, 9.0, seed + 6)
+        shovel = x / 0.40  # load beside load, run together
+        load = kit.wild(shovel, 9.0, seed + 6)
         run = 0.45 + 0.35 * kit.wild(share * 1.4, x0, seed + 7)
-        tall = height * math.sin(math.pi / 2 * min(1.0, max(0.0, end - 0.02) / (run + 0.35))) * (0.80 + 0.55 * kit.wild(x / 2.1, 0.0, seed) + 0.38 * load + 0.22 * kit.wild(x / 0.27, share * 2, seed + 1))
-        wander = 0.20 * kit.wild(x / 1.3, 5.0, seed + 2) + 0.16 * kit.wild(shovel * 0.91, 4.0, seed + 3)
+        tall = height * math.sin(math.pi / 2 * min(1.0, max(0.0, end - 0.02) / (run + 0.35))) * (0.80 + 0.55 * kit.wild(x / 2.1, 0.0, seed) + 0.38 * load + 0.12 * kit.wild(x / 0.36, share * 2, seed + 1))
+        wander = 0.20 * kit.wild(x / 1.3, 5.0, seed + 2) + 0.12 * kit.wild(shovel * 0.8, 4.0, seed + 3)
         z = z0 + (z1 - z0) * share + wander * (1.0 if share < 0.5 else 1 - share)
-        lump = 1 + 0.34 * kit.wild(x / 0.19, share * 5, seed + 4)
+        lump = 1 + 0.26 * kit.wild(x / 0.30, share * 3.2, seed + 4)
         base = inner if share < 0.05 else 0.0
         if share < 0.05 or up <= 0:
             return (x, max(base, tall * up * lump) if up > 0 else base + (up * 0.4 if share > 0.5 else -0.03), z)

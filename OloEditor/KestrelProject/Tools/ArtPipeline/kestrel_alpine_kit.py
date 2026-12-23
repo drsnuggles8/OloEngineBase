@@ -18,7 +18,7 @@ import random
 from mathutils import Vector
 
 from kestrel_art import Builder
-from kestrel_snow import snow_cap, snow_disc, snow_dust, snow_film, snow_foot, snow_roof, wild  # noqa: E402,F401 - the kit passes them on
+from kestrel_snow import snow_cap, snow_disc, snow_drift, snow_dust, snow_film, snow_foot, snow_roof, wild  # noqa: E402,F401 - the kit passes them on
 from kestrel_scans import SHINGLE_DAMP, SHINGLE_ROWS, WALL_BOARDS, WALL_STOREY
 
 COURSE = 0.2  # metres of shingle showing per course; ShingleRoof has SHINGLE_ROWS of them in its 2.4 m
@@ -800,8 +800,8 @@ RIM = 0.007  # how far the run-out lies below the pivot's ground where it ends
 SKIRT = ((0.40, 0.022), (0.75, 0.070))
 
 
-def snow_bank(b: Builder, rect, limit, height, seed: float, step: float = 0.42, rows: int = 11, below: float | None = None):
-    """Snow against a building, soft: a hollow the wind keeps open at the wall, a rounded crest, a long run-out to the ground.
+def snow_bank(b: Builder, rect, limit, height, seed: float, step: float = 0.42, rows: int = 11, below: float | None = None, hollow: float = 0.34):
+    """Snow against a building, soft: a `hollow` the wind keeps open at the wall, a rounded crest, a long run-out to the ground.
 
     `rect` and `limit` are (x0, z0, x1, z1), the walls
     and the ground to stay inside; `height(side, x)` is the snow's height in that wall's frame, near 0 where people keep it clear. The heights
@@ -856,7 +856,7 @@ def snow_bank(b: Builder, rect, limit, height, seed: float, step: float = 0.42, 
             return (px + nx * r, -depth, pz + nz * r)
         q = (row / heap) ** 1.05
         r = run * q
-        shape = run_out(q) * (1 - 0.34 * math.exp(-((r / 0.17) ** 2)))  # the hollow at the wall
+        shape = run_out(q) * (1 - hollow * math.exp(-((r / 0.17) ** 2)))  # the hollow at the wall
         # Lumps from what fell off the roof, none at the rim.
         y = h * shape * (1 + 0.20 * wild((px + nx * r) / 0.42, (pz + nz * r) / 0.42, seed) + 0.10 * wild((px + nx * r) / 0.16, (pz + nz * r) / 0.16, seed + 1)) - RIM * q**3
         return (px + nx * r, y, pz + nz * r)

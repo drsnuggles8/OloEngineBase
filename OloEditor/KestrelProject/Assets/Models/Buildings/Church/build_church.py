@@ -85,15 +85,15 @@ def village_foot(b, x0, z0, x1, z1, top, seed, door=None):
 
 def buttress(b, x, snow):
     """A pier against the thrust of the vault: a high step and a low one, each with a sloped stone on it."""
-    for width, deep, low, high in ((0.66, 0.82, -kit.FOUNDATION, 2.35), (0.62, 0.52, 2.35, 4.75)):
+    own = random.Random(round(x * 100) + round(b.world((0, 0, 0))[0]))  # no two of them alike
+    step, head = 2.35 + own.uniform(-0.09, 0.09), 4.75 + own.uniform(-0.07, 0.07)
+    for width, deep, low, high in ((0.66 + own.uniform(-0.03, 0.03), 0.82 + own.uniform(-0.04, 0.05), -kit.FOUNDATION, step), (0.60 + own.uniform(-0.03, 0.03), 0.52, step, head)):
         for left, right in (((x - width / 2, deep), (x + width / 2, deep)), ((x + width / 2, deep), (x + width / 2, 0.0)), ((x - width / 2, 0.0), (x - width / 2, deep))):
             village.lime_face(b, left, right, low, high, 0.0, "LimeRender", along=x * 0.3 + left[1] * 0.5)
         rise, x0, x1 = 0.42, x - width / 2 - 0.05, x + width / 2 + 0.05
         b.plate([(x0, high - 0.02, 0.0), (x0, high - 0.02, deep + 0.06), (x0, high + 0.05, deep + 0.06), (x0, high + rise, 0.0)], (1, 0, 0), x1 - x0, "Granite")  # one sloping slab
-        if snow and low < 0:
-            kit.snow_foot(b, x, deep - 0.05, radius=1.05, height=0.42)
         if snow:
-            village.snow_slope(b, [((x0 + 0.01, high + 0.05, deep + 0.07), (x1 - 0.01, high + 0.05, deep + 0.07)), ((x0 + 0.01, high + rise, 0.0), (x1 - 0.01, high + rise, 0.0))], 0.17, x + deep, hold=1.0)
+            village.snow_slope(b, [((x0 + 0.01, high + 0.05, deep + 0.07), (x1 - 0.01, high + 0.05, deep + 0.07)), ((x0 + 0.01, high + rise, 0.0), (x1 - 0.01, high + rise, 0.0))], 0.17 + own.uniform(-0.05, 0.03), x + deep, hold=own.choice((0.45, 0.7, 1.0)))
 
 
 def choir(b, rng, snow):
@@ -162,11 +162,11 @@ def tower(b, rng, snow):
             if name == "front":
                 entrance(b, portal, rng, snow)
             if name == "right":  # the lightning conductor, down from the spire
-                b.pipe([(w.length - 0.80, TOP - 0.1, 0.16), (w.length - 0.80, 0.70, 0.075), (w.length - 0.80, 0.55, 0.13), (w.length - 0.80, -0.5, 0.13)], 0.007, "TrimJoinery:iron", sides=5, bend=0.05, steps=2)
+                b.pipe([*((w.length - 0.80, y, z) for y, z in ((TOP - 0.1, 0.165), (10.62, 0.065), (10.46, 0.160), (10.22, 0.160), (10.06, 0.065), (5.82, 0.065), (5.66, 0.160), (5.42, 0.160), (5.26, 0.065), (0.75, 0.065), (0.58, 0.130), (-0.5, 0.130)))], 0.010, "TrimJoinery:iron", sides=5, bend=0.05, steps=2)
                 for y in (2.4, 4.4, 7.2, 9.4, 12.2, 14.6):
-                    b.box((w.length - 0.80, y, 0.05), (0.03, 0.02, 0.14), "TrimJoinery:iron")
+                    b.box((w.length - 0.80, y, 0.036), (0.034, 0.030, 0.080), "TrimJoinery:iron")
     village.corner_bands(b, [(T, TZ1, -1, -1), (-T, TZ1, 1, -1), (T, TZ0, -1, 1), (-T, TZ0, 1, 1)], ((0.64, 5.47), (5.63, 10.27), (10.43, TOP - 0.13)), 0.60)
-    village.corner_bands(b, [(W, NZ1, -1, -1), (-W, NZ1, 1, -1)], ((0.64, EAVE - 0.24),), 0.60, wide=0.34)
+    village.corner_bands(b, [(W, NZ1, -1, -1), (-W, NZ1, 1, -1)], ((0.64, EAVE + 0.30),), 0.60, wide=0.34)
     spire(b, rng, snow)
 
 
@@ -247,7 +247,7 @@ def ledge(b, low, high, seed):
 
 def under_snow(b):
     """A steep roof keeps a thin cover; the rest has slid down beside the walls."""
-    kit.snow_roof(b, ROOF, 0.30, seed=7.9, nz=12, ns=16)
+    kit.snow_roof(b, ROOF, 0.26, seed=7.9, nz=12, ns=16, held=1.0)
     kit.icicles(b, ROOF, random.Random(6), count=10, longest=0.40)
 
     def bank(side, x):
@@ -255,9 +255,11 @@ def under_snow(b):
             return 0.05 + 0.36 * kit.smooth01((1.3 - x) / 1.0) + 0.36 * kit.smooth01((x - 2 * W + 1.3) / 1.0)
         return {"right": 0.95, "back": 0.70, "left": 0.95}[side]
 
-    kit.snow_bank(b, (-W - 0.05, NZ0 - 0.05, W + 0.05, NZ1 + 0.05), (-6.6, -11.9, 6.6, 7.4), bank, 5.5, step=1.15, rows=7)
-    kit.snow_bank(b, (-2.2, -10.35, 2.2, NZ0 - 1.0), (-5.2, -12.3, 5.2, NZ0 + 0.2), lambda side, x: 0.75, 8.1, step=1.2, rows=6)
-    kit.snow_bank(b, (-T - 0.05, TZ0, T + 0.05, TZ1 + 0.05), (-4.2, 3.2, 4.2, 11.6), lambda side, x: 0.03 if side == "front" else 0.34, 2.9, step=0.75, rows=7)
+    kit.snow_bank(b, (-W - 0.05, NZ0 - 0.05, W + 0.05, NZ1 + 0.05), (-6.6, -11.9, 6.6, 7.4), bank, 5.5, step=0.62, rows=8, hollow=0.05)
+    kit.snow_bank(b, (-2.2, -10.35, 2.2, NZ0 - 1.0), (-5.2, -12.3, 5.2, NZ0 + 0.2), lambda side, x: 0.75, 8.1, step=0.90, rows=7, hollow=0.05)
+    kit.snow_bank(b, (-T - 0.05, TZ0, T + 0.05, TZ1 + 0.05), (-4.2, 3.2, 4.2, 11.6), lambda side, x: 0.03 if side == "front" else 0.40, 2.9, step=0.55, rows=8, hollow=0.05)
+    for side in (-1, 1):  # between tower and nave
+        kit.snow_drift(b, side * T, NZ1, side, 1, 2.6, 0.56, 3.0 + side)
 
 
 if __name__ == "__main__":

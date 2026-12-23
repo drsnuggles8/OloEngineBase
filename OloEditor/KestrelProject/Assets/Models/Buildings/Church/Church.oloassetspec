@@ -7,7 +7,7 @@ AssetSpec:
   Parts:
     - Mesh: Church.gltf
       Kind: Building
-      Size: [10.61, 30.45, 22.32]
+      Size: [10.65, 30.45, 22.32]
       Footprint: [-5.4, -11.3, 5.4, 11.3]
       CloseUps:
         - [-3.5, 1.8, 17, 0, 3.2, 9, 50]
@@ -23,8 +23,8 @@ AssetSpec:
           night; nothing in the game swaps to snow yet.
     - Mesh: ChurchSnow.gltf
       Kind: Building
-      Size: [13.23, 30.45, 25.88]
-      Footprint: [-6.7, -13.6, 6.7, 13.6]
+      Size: [13.16, 30.45, 25.88]
+      Footprint: [-6.6, -13.6, 6.6, 13.6]
       CloseUps:
         - [24, 7, 22, 0, 11, 0, 55]
         - [-17, 3, 30, 0, 13, 0, 55]
