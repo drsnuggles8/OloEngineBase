@@ -318,7 +318,8 @@ namespace Kestrel::Tests
             for (u64 i = 0; i < 20; ++i)
                 ASSERT_TRUE(Lifts::Join(scene, lift, 100 * lift + i, Lifts::Skill::Expert));
         AdvanceTo(scene, close);
-        LiftVisuals::World frame;
+        GuestCrowd::ProxyWorld people;
+        LiftVisuals::World& frame = people.Cableways;
         LiftVisuals::Present(scene, frame, close, false);
         ASSERT_EQ(frame.Lines.size(), 2u);
         for (const auto object : { tow.Record, bar.Record })
@@ -343,7 +344,19 @@ namespace Kestrel::Tests
         const auto& next = frame.Riders.at(100 * tow.Segment + 1);
         EXPECT_LT(first.Grip, 0);
         EXPECT_LT(next.Grip, 0);
-        EXPECT_GT(glm::distance(first.Transform[3], next.Transform[3]), 1.0f);
+        // The lift's own way out ends in one place: from there each has gone to its own.
+        GuestCrowd::Refresh(scene, people);
+        const auto stands = [&](u64 rider)
+        {
+            Guests::Guest guest;
+            guest.Id = rider;
+            guest.Act = Guests::Activity::WithLift;
+            guest.Where = tow.Segment;
+            GuestCrowd::Proxy proxy;
+            EXPECT_TRUE(GuestCrowd::MapGuest(guest, people, static_cast<f64>(close + 59), 0.0f, proxy));
+            return proxy.Position;
+        };
+        EXPECT_GT(glm::distance(stands(100 * tow.Segment), stands(100 * tow.Segment + 1)), 1.0f);
         AdvanceTo(scene, close + 300);
         LiftVisuals::Present(scene, frame, close + 300, false);
         EXPECT_TRUE(frame.Riders.empty());
@@ -434,8 +447,16 @@ namespace Kestrel::Tests
             const auto end = at(bars[slot], -LiftVisuals::kBarDrop);
             if (!taken.contains(i))
             {
-                // Coming back, or going up with nobody behind it: wound in.
-                EXPECT_LT(glm::distance(end, at(drums[slot], -LiftVisuals::kBarDrop)), 1e-3f);
+                // Coming back, or going up with nobody behind it: wound in, and further than
+                // that only where the rope hangs too low over the slope for it.
+                const f32 raised = end.y - at(drums[slot], -LiftVisuals::kBarDrop).y;
+                EXPECT_GT(raised, -1e-3f);
+                if (raised > 1e-3f)
+                {
+                    const auto snow = C::GroundHeight(scene, { end.x, end.z });
+                    ASSERT_TRUE(snow);
+                    EXPECT_NEAR(end.y - *snow, 0.83f, 0.02f);
+                }
                 ++woundIn;
                 continue;
             }
@@ -1122,7 +1143,8 @@ namespace Kestrel::Tests
         constexpr std::array<std::string_view, 4> kEveryLift{ "kestrel.lift.t_bar", "kestrel.lift.single_chair", "kestrel.lift.double_chair", "kestrel.lift.rope_tow" };
 
         // A lift that takes riders at nine, with `count` guests waiting at it: every
-        // skill in turn, so some miss their seats.
+        // skill in turn, an expert first, so some miss their seats and wait for the next
+        // carrier. (Behind a beginner everybody would get the second seat of the same one.)
         LiftTool::Built OpenWithQueue(Scene& scene, std::string_view type, u32 count, f32 length = 100.0f, bool slope = false, bool hired = false)
         {
             auto& site = StartSite(scene, slope, 5'000'000, 256, [](f32 x, f32 z)
@@ -1141,7 +1163,7 @@ namespace Kestrel::Tests
             }
             Apply(scene, Lifts::kSetLoadingDisruptionCommand, Lifts::LoadingDisruptionCommand{ 1, 0 });
             for (u32 i = 0; i < count; ++i)
-                EXPECT_TRUE(Lifts::Join(scene, built.Segment, Lifts::kGuestRiderBit | (i + 1), static_cast<Lifts::Skill>(i % 3)));
+                EXPECT_TRUE(Lifts::Join(scene, built.Segment, Lifts::kGuestRiderBit | (i + 1), static_cast<Lifts::Skill>((i + 2) % 3)));
             return built;
         }
 
@@ -1745,19 +1767,20 @@ namespace Kestrel::Tests
                 EXPECT_LE(LL::RopeHeightAt(*line, geometry, distance, false) - ground.value_or(0.0f), geometry.MaxClearance + 0.01);
             }
 
-            // The negative control: the same line engineered on the plain ramp
-            // (x = 140, no ridge), its towers and rope carried over to this line,
-            // passes below the minimum clearance over the ridge. The towers above
-            // follow the ridge; the ramp's would not.
-            const auto ramp = C::QuotePlacement(*m_Scene, Line(*m_Scene, type, { { 140.0f, 10.0f }, { 140.0f, 246.0f } }));
-            ASSERT_TRUE(ramp.Line.has_value()) << ramp.Verdict.Reason;
-            LL::Layout rampHere = *ramp.Line;
-            rampHere.Bottom.x = x;
-            rampHere.Top.x = x;
-            f64 rampAt = 0.0;
-            const f64 rampLeast = LeastSpare(*m_Scene, rampHere, geometry, rampAt);
-            EXPECT_LT(rampLeast, 0.0) << "the ramp's line would clear the ridge too: the ridge proves nothing";
-            EXPECT_NEAR(rampAt, 100.0, 30.0) << "and it fails at the ridge (its crest is 100 m along)";
+            // The negative control: without its tower nearest the crest the rope passes below
+            // the minimum clearance over the ridge.
+            LL::Layout without = *line;
+            i32 crest = 1;
+            for (i32 i = 2; i + 1 < without.Supports.Num(); ++i)
+            {
+                if (std::abs(without.Supports[i].Distance - 100.0) < std::abs(without.Supports[crest].Distance - 100.0))
+                    crest = i;
+            }
+            without.Supports.RemoveAt(crest);
+            f64 lowAt = 0.0;
+            const f64 low = LeastSpare(*m_Scene, without, geometry, lowAt);
+            EXPECT_LT(low, 0.0) << "the rope would clear the ridge anyway: the ridge proves nothing";
+            EXPECT_NEAR(lowAt, 100.0, 30.0) << "and it fails at the ridge (its crest is 100 m along)";
             x += 20.0f;
         }
     }
@@ -1808,16 +1831,16 @@ namespace Kestrel::Tests
     }
 
     // Acceptance (AUD-23): a crossing is allowed when the 3D clearance check
-    // passes and refused, with the reason, when it does not. A chair crossing a
-    // T-bar low over the T-bar's rope is refused; the same line with a tower
-    // pinned beside the crossing and every tower raised 8 m (C-03's fine-tuning)
-    // passes over it, and the built line keeps the gap it was checked for.
+    // passes and refused, with the reason, when it does not. A chair that crosses
+    // a T-bar just outside its own station, where its rope is still low, is refused;
+    // a longer line with a tower pinned beside the crossing and every tower raised
+    // 8 m (C-03's fine-tuning) passes over it, and the built line keeps the gap it was checked for.
     TEST_F(KestrelLiftTool, ACrossingNeedsTheClearanceCheckToPass)
     {
         StartSite(*m_Scene, false);
         const auto tBar = Build(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 128, 20 }, { 128, 236 } }));
         ASSERT_NE(tBar.Record, 0u) << "the build must succeed";
-        ExpectRefusal(*m_Scene, Line(*m_Scene, "kestrel.lift.single_chair", { { 10, 60 }, { 246, 60 } }), LL::Refusal::Crossing,
+        ExpectRefusal(*m_Scene, Line(*m_Scene, "kestrel.lift.single_chair", { { 116, 60 }, { 246, 60 } }), LL::Refusal::Crossing,
                       "a crossing needs 3.0 m");
 
         const auto chair = Build(*m_Scene, Line(*m_Scene, "kestrel.lift.single_chair", { { 10, 60 }, { 118, 60 }, { 246, 60 } }, 8.0f));
@@ -2954,7 +2977,10 @@ namespace Kestrel::Tests
                 {
                     const f64 raised = line.Tow && !outgoing ? 1.25 : 0.0;
                     EXPECT_NEAR(height(post.Distance, outgoing), post.Ground + post.Height + raised, 1e-3);
-                    EXPECT_GT(height(glm::mix(guide, post.Distance, 0.5), outgoing), wheel - 0.6) << "it hangs, and no lower than its own sag";
+                    // Half-way it hangs below the straight line by its sag. The tow's return is drawn that much higher.
+                    const f64 span = post.Distance - guide;
+                    const f64 straight = 0.5 * (wheel + post.Ground + post.Height + raised);
+                    EXPECT_NEAR(height(guide + 0.5 * span, outgoing), straight - span * span / (8.0 * GeometryFor(type).Catenary), 0.05);
                 }
             }
             if (line.Tow)

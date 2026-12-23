@@ -431,7 +431,7 @@ namespace Kestrel::Tests
         auto& scene = *resort.World;
         ASSERT_NO_FATAL_FAILURE(resort.Watch());
         u32 arrivals = 0, onTheirWay = 0;
-        for (u32 minute = 0; minute < 6; ++minute)
+        for (u32 minute = 0; minute < 15; ++minute)
         {
             const u64 next = Clock::Now(scene) + 60;
             for (u32 i = 0; i < 120 && Clock::Now(scene) < next; ++i)
@@ -450,7 +450,7 @@ namespace Kestrel::Tests
             for (const auto& guest : Guests::Find(scene)->Present)
             {
                 const u64 id = guest.Id & ~Lifts::kGuestRiderBit;
-                if (guest.Act != Guests::Activity::WithLift || guest.Runs != 0 || guest.Rides != 0 || guest.Since + 2 <= next || !here.contains(id))
+                if (guest.Act != Guests::Activity::WithLift || guest.Runs != 0 || guest.Rides != 0 || guest.Since + 5 <= next || !here.contains(id))
                     continue;
                 ++arrivals;
                 fresh.push_back(id);

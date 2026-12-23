@@ -138,13 +138,16 @@ namespace Kestrel::GuestCrowd
         constexpr f32 kTurnThroughMetres = 6.0f;
         constexpr f32 kPassMetres = 1.5f;
         // Watched, a run starts and ends no further than this from its own end: a place
-        // further away (the back of a long queue) is walked to. Blended into the last
-        // metres of a short run, 40 m aside would be faster than anybody skis.
+        // further away (the back of a long queue) is walked to. Added to the last metres
+        // of a short run, 40 m aside would be faster than anybody skis.
         constexpr f32 kEndReachMetres = 6.0f;
         // How far ahead the queues are worked out at the watch speed: a guest on the
         // last stretch of its run is on its way to its place in one.
         constexpr f64 kWatchForecastSeconds = 20.0;
         constexpr f32 kRunStartSeconds = 5.0f;
+        constexpr f32 kRunStartShare = 0.15f; // of a short run, at most
+        // Metres a second over the snow, turns and all: a fast skier's turns get flatter.
+        constexpr f32 kFastestSkiing = 14.5f;
         // Guests who set off in one tick leave over a few seconds, not at once.
         constexpr f32 kSetOffSpread = 5.0f;
         // Going over to the queue, metres a second and the seconds it may take.
@@ -482,6 +485,7 @@ namespace Kestrel::GuestCrowd
             f32 WaveNumber = 0.0f;
             f32 Phase = 0.0f;
             f32 Join = 0.0f;
+            f32 WidestWeave = kWeaveMaxMetres;
             std::optional<Stand> From;
             std::optional<Stand> To;
 
@@ -492,6 +496,13 @@ namespace Kestrel::GuestCrowd
                 WaveNumber = 6.2831853f / glm::mix(kWavelengthBeginner, kWavelengthExpert, ability);
                 Phase = 6.2831853f * Unit(guest.Id, 6);
                 Join = std::min(kJoinRunMetres, 0.45f * run.Length);
+                if (guest.WakeAt > guest.Since)
+                {
+                    const f32 seconds = static_cast<f32>(guest.WakeAt - guest.Since);
+                    const f32 along = run.Length / (seconds * (1.0f - std::min(kRunStartSeconds / seconds, kRunStartShare)));
+                    const f32 steepest = along < kFastestSkiing ? std::sqrt(kFastestSkiing * kFastestSkiing / std::max(along * along, 1e-6f) - 1.0f) : 0.0f;
+                    WidestWeave = std::min(WidestWeave, steepest / WaveNumber);
+                }
             }
 
             [[nodiscard]] static glm::vec3 Flat(const PathSample& at)
@@ -501,9 +512,9 @@ namespace Kestrel::GuestCrowd
             }
 
             // How wide it weaves where the run is this wide.
-            [[nodiscard]] static f32 Amplitude(f32 halfWidth)
+            [[nodiscard]] f32 Amplitude(f32 halfWidth) const
             {
-                return std::min(std::clamp(kWeaveShare * halfWidth, kWeaveMinMetres, kWeaveMaxMetres), kEdgeShare * halfWidth);
+                return std::min({ std::clamp(kWeaveShare * halfWidth, kWeaveMinMetres, kWeaveMaxMetres), kEdgeShare * halfWidth, WidestWeave });
             }
 
             [[nodiscard]] glm::vec3 At(f32 distance) const
@@ -515,13 +526,17 @@ namespace Kestrel::GuestCrowd
                 const f32 wide = Amplitude(at.HalfWidth);
                 const f32 laneRoom = std::max(kEdgeShare * at.HalfWidth - wide, 0.0f);
                 const f32 lane = std::clamp(static_cast<f32>(Guest.Lateral) / 127.0f * kLaneShare * at.HalfWidth, -laneRoom, laneRoom);
-                const f32 aside = lane + wide * std::sin(WaveNumber * distance + Phase);
+                // Towards each end the lane gives way to the place there, sideways only: a
+                // line drawn to the place itself would stand still in it, and hurry before.
+                const f32 begun = From ? Ease(distance / Join) : 1.0f;
+                const f32 left = To ? Ease((Run.Length - distance) / Join) : 1.0f;
+                const f32 aside = (lane + wide * std::sin(WaveNumber * distance + Phase)) * begun * left;
                 glm::vec3 point = at.Position + across * aside;
                 point.y += at.CrossGrade * aside; // a run across a slope is tilted with it
                 if (From)
-                    point = glm::mix(From->Position, point, Ease(distance / Join));
+                    point += (From->Position - Run.Points[0]) * (1.0f - begun);
                 if (To)
-                    point = glm::mix(To->Position, point, Ease((Run.Length - distance) / Join));
+                    point += (To->Position - Run.Points.Last()) * (1.0f - left);
                 return point;
             }
         };
@@ -586,7 +601,7 @@ namespace Kestrel::GuestCrowd
             // The share of the run behind it: up to speed, along, and to a stop, or
             // without either where it skis on.
             const f32 x = static_cast<f32>(std::clamp((now - begin) / moving, 0.0, 1.0));
-            const f32 ramp = std::min(kRunStartSeconds / static_cast<f32>(moving), 0.25f);
+            const f32 ramp = std::min(kRunStartSeconds / static_cast<f32>(moving), kRunStartShare);
             const f32 up = through ? 0.0f : ramp;
             const f32 down = passes ? 0.0f : ramp;
             const f32 full = 1.0f / (1.0f - 0.5f * (up + down));
@@ -605,7 +620,7 @@ namespace Kestrel::GuestCrowd
 
             const PathSample sample = SampleAt(path, s);
             RunLine line(path, guest);
-            const f32 amplitude = RunLine::Amplitude(sample.HalfWidth);
+            const f32 amplitude = line.Amplitude(sample.HalfWidth);
             const f32 k = line.WaveNumber;
             const f32 angle = k * s + line.Phase;
             const f32 slopeOfWeave = amplitude * k * std::cos(angle);
@@ -684,7 +699,7 @@ namespace Kestrel::GuestCrowd
             }
 
             // Upright where it stands about, before the run proper and after it.
-            if ((sets && s < 0.4f * line.Join) || (stops && left < 0.4f * line.Join))
+            if ((sets && s < 0.15f * line.Join) || (stops && left < 0.15f * line.Join))
             {
                 out.Pose = Clip::Queue;
                 return true;

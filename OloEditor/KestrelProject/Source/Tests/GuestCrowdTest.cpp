@@ -281,7 +281,6 @@ namespace Kestrel::Tests
         world.TickSeconds = 60.0;
         world.Runs.at(7).From = 1;
         world.Runs.at(7).To = 2;
-        const f32 length = world.Runs.at(7).Length;
         for (const u64 since : { 1'020ull, 1'021ull, 1'055ull, 1'060ull, 1'079ull })
         {
             for (const u64 seconds : { 20ull, 60ull, 100ull })
@@ -303,15 +302,24 @@ namespace Kestrel::Tests
                 // Until the end of the tick it wakes in: from then on its next act is known. Who
                 // wakes at a tick's end acts in the next.
                 const f64 until = (std::floor(static_cast<f64>(guest.WakeAt) / 60.0) + 1.0) * 60.0;
-                f32 fastest = 0.0f;
-                for (f64 now = known; now <= until; now += 1.0 / 60.0)
+                const auto fastest = [&](const GC::ProxyWorld& in, f64 from, f64 to)
                 {
-                    ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy));
-                    fastest = std::max(fastest, 60.0f * glm::distance(proxy.Position, last.Position));
-                    last = proxy;
-                }
-                // At most twice the run's own pace; a stop and a start take a quarter of it each, and it weaves.
-                EXPECT_LT(fastest, 2.0f * 1.7f * length / static_cast<f32>(seconds));
+                    f32 most = 0.0f;
+                    EXPECT_TRUE(GC::MapGuest(guest, in, from, 0.0f, last));
+                    for (f64 now = from; now <= to; now += 1.0 / 60.0)
+                    {
+                        EXPECT_TRUE(GC::MapGuest(guest, in, now, 0.0f, proxy));
+                        most = std::max(most, 60.0f * glm::distance(proxy.Position, last.Position));
+                        last = proxy;
+                    }
+                    return most;
+                };
+                // The same run known from its first second.
+                auto open = world;
+                open.TickSeconds = 0.0;
+                const f32 own = fastest(open, static_cast<f64>(since), static_cast<f64>(guest.WakeAt));
+                // At most twice that; getting up to speed takes a larger share of a shorter time.
+                EXPECT_LT(fastest(world, known, until), 2.0f / 0.85f * own);
                 waiting.Where = 2;
                 ASSERT_TRUE(GC::MapGuest(waiting, world, until, 0.0f, place));
                 EXPECT_LT(glm::distance(last.Position, place.Position), 0.05f) << "at the bottom before its next act is known";
