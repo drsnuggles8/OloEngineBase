@@ -5,8 +5,8 @@ it: compiler caches on Linux that served almost nothing, and a hosted runner poo
 This page has the measurements, the first set of fixes, what is still open, and the decisions that
 belong to the owner.
 
-`python scripts/ci_times.py <first day> <last day> --cache <dir>` prints the tables again. Use it
-for the "after" column too, so that both sides count the same way.
+`python scripts/ci_times.py <first day> <last day> --phases --cache <dir>` prints the tables again.
+Use it for the "after" column too, so that both sides count the same way.
 
 ## Before: 2026-12-19 to 2026-12-23, 1418 finished runs
 
@@ -20,19 +20,35 @@ for the "after" column too, so that both sides count the same way.
 | ClusterFuzzLite PR | 67 | 82 min | 156 min | 284 min | open |
 | SonarCloud Scan (master push) | 5 | 218 min | 320 min | 320 min | open |
 
-What the time inside a job is spent on, medians:
+What the time inside a job is spent on, for the six slowest workflows of #2213. Successful jobs of
+the complete days 2026-12-19 to 2026-12-22, medians in minutes. The event is the pull request, except
+for SonarCloud (push) and Vulkan Software Conformance (nightly):
 
-| Job | Setup | Compile and link | Tests | Queue before it |
-|---|---:|---:|---:|---:|
-| Windows `build` | 6 min | 182 min, then 23 min for the KESTREL configuration | 2 min | 12 min |
-| Windows test shards (3) | 1 min | none | 4 min | 17-28 min |
-| ASan Windows build | 6 min | 135 min | none | 21 min |
-| UBSan Linux | 6 min | 80 min, then 6 min for KESTREL | 28 min (KESTREL; 109 at worst) | 31 min |
-| ASan + LSan Linux | 6 min | 77 min | none | 27 min |
-| TSan Linux | 6 min | 78 min | none | 29 min |
-| Linux sanitizer shards (12) | 5 min | none | 16-31 min | 34-64 min |
-| Steam (stub SDK) | 6 min | 56 min | 1 min | 21 min |
-| Vulkan OFF | 1 min | 78 min | 1 min | 1 min |
+| Workflow | Job | Jobs | Queue | Setup | Compile | Link | Tests | Other | Compiler cache hits (lowest to highest) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|
+| Windows | `build` | 56 | 12 | 8 | 196 | 6 | 3 | 1 | 56 % (2-96) |
+| Windows | test shards (3) | 138 | 26 | 1 | | | 4 | 0 | |
+| Sanitizers | ASan Windows build | 56 | 21 | 7 | 132 | 1 | 0 | 0 | 60 % (3-100) |
+| Sanitizers | UBSan Linux | 50 | 34 | 7 | 85 | 0 | 28 | 1 | 0 % (0-0) |
+| Sanitizers | TSan Linux | 61 | 29 | 8 | 77 | 1 | 0 | 1 | 16 % (0-58) |
+| Sanitizers | ASan + LSan Linux | 57 | 29 | 8 | 77 | 1 | 0 | 1 | 6 % (1-27) |
+| Sanitizers | ASan Windows shards (4) | 182 | 44 | 1 | | | 10 | 0 | |
+| Sanitizers | UBSan shards (4) | 140 | 64 | 6 | | | 16 | 0 | |
+| Sanitizers | TSan shards (4) | 173 | 49 | 6 | | | 32 | 0 | |
+| Sanitizers | ASan + LSan shards (4) | 138 | 54 | 6 | | | 26 | 0 | |
+| Vulkan Software Conformance | lavapipe (2 shards) | 6 | 20 | 6 | 18 | 7 | 95 | 1 | 100 % (52-100) |
+| SonarCloud Scan | `build` | 3 | 0 | 6 | 36 | 16 | 0 | 126 (the scan) | none: the build wrapper has to see every compile |
+| Vulkan OFF | build | 42 | 0 | 1 | 78 | 0 | 0 | 0 | 3 % (1-15) |
+| Steam (stub SDK) | build and test | 70 | 22 | 7 | 56 | 0 | 0 | 0 | 3 % (3-5) in the 3 jobs on our machines, the other 67 had no cache |
+
+"Compile" runs from the first to the last compile line of the build steps and "Link" is the rest of
+those steps, so libraries linked in between count as compiling. A build of both the engine and
+KESTREL is one row; its cache figure is the engine's where the log separates them. On our own
+machines the figure is the change of counters another job may have used at the same time; from this
+pull request on, each job logs its own.
+
+The lavapipe nightly was warm on these days because it takes the Windows cache. When that has nothing
+for it, it compiles everything: 74 hits of 2296 and 241 minutes on 2026-12-23.
 
 Runner load: 19 or more of the 20 hosted slots were busy 72 % of the time, 47 % of all hosted
 minutes were pull request sanitizers, and 35 % were spent in runs that a newer push cancelled. The
@@ -40,7 +56,7 @@ two self-hosted machines ran 1.3 jobs at once on average, half of that Vulkan OF
 
 ## Why it was slow
 
-**1. The hosted Linux sanitizer caches hit 0-16 %.** Their 1300M cap had cleared the object sets
+**1. The hosted Linux sanitizer caches hit 0-16 % in the median.** Their 1300M cap had cleared the object sets
 in September (945-1084 MiB). In October the sets outgrew it, and a least-recently-used cache
 smaller than its object set serves nothing, because each miss evicts the entry needed next. On
 2026-10-04 UBSan and TSan hit 100 % and built in 4-5 minutes; on 2026-12-22 a pull request that
@@ -80,10 +96,12 @@ It cost 214-277 minutes per build when it did, on 2026-12-16.
 | KESTREL objects of the Windows build are cached | about 20 minutes less on every Windows run |
 | Superseded vcpkg archives are dropped | 4.4 GiB of the store and of every download |
 | A Windows cache that is still read survives an image roll (#2063) | no cold builds during a roll |
-| A pull request that touches only tools or docs starts no engine build | 10 of the last 144 pull requests |
+| A pull request that touches only tools or docs starts no engine build, with one exception in the owner's list below | 10 of the last 144 pull requests |
 
-No check was dropped. Every test that ran before runs in the same job, except that the KESTREL
-UBSan cases now run in several processes, with a proof that each listed case was reported.
+No check was dropped. Every engine and KESTREL test that ran before runs in the same job, except that
+the KESTREL UBSan cases now run in several processes, with a proof that each listed case was reported.
+The unit tests of our own scripts run on every pull request in `pre-commit.yml`, and the two suites
+that need Windows in `build-tooling-tests.yml` when their scripts change.
 
 ## Next pieces
 
@@ -112,8 +130,8 @@ Then the savings, by measured size:
    1000-1400 files at about 180 minutes on four cores. Helper jobs that each compile a part and hand
    over their cache entries are the only way found so far to bring that under 90 minutes. It needs
    free hosted slots first, so it comes after the numbers above are confirmed.
-2. **Build once for lavapipe.** Both shards of Vulkan Software Conformance compile the same tree for
-   about 150 minutes; the second one can take the first one's test program. The Cross-Vendor nightly
+2. **Build once for lavapipe.** On a pull request both shards of Vulkan Software Conformance compile
+   the same tree for about 150 minutes; the second one can take the first one's test program. The Cross-Vendor nightly
    (190-300 minutes of building, no cache) can take the Windows nightly's.
 3. **Refresh the Linux sanitizer caches on master pushes.** Expected hits 56 % instead of 47 %, for
    about 600 hosted minutes a day. Worth it only if the pool has room.
@@ -133,7 +151,9 @@ per complete run, before any of the changes above.
 | ASan on Windows (build and 4 shards) | 188 | memory errors are still caught by ASan on Linux; Windows-only code is not |
 | ClusterFuzzLite PR | 94 | the nightly fuzzing covers the same harnesses for longer |
 | SonarCloud after every master push | 218 | one scan a night instead of about six a day; new findings appear up to a day later |
+| Build memory census, for a change to `build-lock.ps1` or `link-semaphore.ps1` | three full engine builds | those two scripts are tools, so today a tools-only pull request can still compile the engine (3 of the last 144 changed one). Their unit tests now run without it; the weekly census still builds through them |
 
-Recommendation: decide after the first pull request's effect is measured. If the pool is still full,
-take SonarCloud and ClusterFuzzLite first: SonarCloud does not run on pull requests at all, and
-ClusterFuzzLite failed none in the five days.
+Recommendation: take the last row now, it costs no coverage of the engine. For the others, decide after
+the first pull request's effect is measured. If the pool is still full, take SonarCloud and
+ClusterFuzzLite first: SonarCloud does not run on pull requests at all, and ClusterFuzzLite failed none
+in the five days.
