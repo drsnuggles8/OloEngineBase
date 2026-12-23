@@ -191,6 +191,7 @@ namespace Kestrel::Tests
             const auto way = A::WalkSeconds(*valley, house.At, bottom.Position);
             ASSERT_TRUE(way) << "somebody cannot leave the village";
             EXPECT_LT(*way, 15 * 60u);
+            EXPECT_TRUE(A::WalkSeconds(*valley, house.At, Beside(500, 270))) << "every house walks to any walkable valley station";
         }
 
         // Nobody builds a house on the road, and nothing else is refused because of it.
@@ -263,7 +264,12 @@ namespace Kestrel::Tests
                 return;
             }
             if (after.Act == G::Activity::Brought)
-                return; // from wherever it was: its Spot
+            {
+                EXPECT_NE(after.Spot, 0u);
+                EXPECT_EQ(after.Where, after.Spot) << "rescue starts where the guest is";
+                EXPECT_TRUE(after.Destination == station || after.Destination == stop);
+                return;
+            }
             EXPECT_EQ(place(before, true), place(after, false)) << "guest " << after.Id << " from errand " << static_cast<u32>(before.About) << " to "
                                                                 << static_cast<u32>(after.About);
         };
@@ -348,6 +354,10 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, At(20)));
         auto& guests = G::Ensure(scene);
         ASSERT_EQ(G::CensusOf(guests).Present, 0u);
+        const u64 stop = A::Pack(A::Places::kStop);
+        const u64 station = A::Pack(PisteNetwork::Find(scene)->GetNodes().at(resort.Bottom).Position);
+        const CalendarConfig config = Clock::ConfigOf(*Clock::Find(scene));
+        const u64 fallSpot = A::Pack(Beside(-100, -300));
         G::Guest guest;
         guest.Id = Lifts::kGuestRiderBit | guests.NextSerial++;
         guest.Home = guest.Where = resort.Bottom;
@@ -356,10 +366,12 @@ namespace Kestrel::Tests
         guest.StaminaSeconds = 9'000;
         guest.Since = At(20);
         guest.WakeAt = At(23, 50); // a decision that never comes in time
-        guest.Spot = A::Pack(Beside(-100, -300));
+        guest.Spot = fallSpot;
         guests.Present.Add(guest);
         ++guests.ArrivedToday;
         G::Recount(guests);
+        guests.RecordActs = true;
+        guests.Acts.Reset();
         ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, At(22, 31)));
         const auto* fetched = Known(scene, guest.Id);
         ASSERT_TRUE(fetched);
@@ -368,6 +380,24 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, At(23, 59)));
         EXPECT_EQ(G::CensusOf(guests).Present, 0u);
         EXPECT_EQ(guests.LeftToday[static_cast<u32>(G::Departure::Recovered)], 1u);
+        std::vector<G::Guest> steps;
+        for (const auto& act : guests.Acts)
+        {
+            if (act.After.Id == guest.Id)
+                steps.push_back(act.After);
+        }
+        ASSERT_EQ(steps.size(), 4u) << "Brought -> Waiting -> Travelling -> Departed";
+        EXPECT_EQ(steps[0].Act, G::Activity::Brought);
+        EXPECT_EQ(steps[0].Where, fallSpot);
+        EXPECT_TRUE(steps[0].Destination == station || steps[0].Destination == stop);
+        EXPECT_EQ(steps[1].Act, G::Activity::Waiting);
+        EXPECT_EQ(steps[1].Where, stop);
+        EXPECT_EQ(steps[1].About, G::Errand::Coach);
+        EXPECT_EQ(steps[2].Act, G::Activity::Travelling);
+        EXPECT_EQ(steps[2].Where, steps[1].Destination);
+        ASSERT_TRUE(A::RunAt(steps[2].Where, config));
+        EXPECT_EQ(steps[2].WakeAt, A::RunAt(steps[2].Where, config)->Gone());
+        EXPECT_EQ(steps[3].Act, G::Activity::Departed);
         ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, kSecondsPerDay));
         EXPECT_EQ(guests.RecoveredOvernight, 0u) << "nobody is left to vanish at midnight";
     }
@@ -377,13 +407,25 @@ namespace Kestrel::Tests
         Resort resort;
         ASSERT_NO_FATAL_FAILURE(resort.Open());
         auto& scene = *resort.World;
-        for (const u64 when : { At(8, 40), At(17, 5) })
+        u32 totalWalking = 0;
+        // 08:30: the 08:35 inbound coach is on the road (entered 08:26) and villagers are walking.
+        // 17:20: the 16:35 evening coach is on the road out (left 17:15, gone 17:24:20).
+        for (const u64 when : { At(8, 30), At(17, 20) })
         {
             SCOPED_TRACE(when);
             ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, when));
-            const auto census = G::CensusOf(*G::Find(scene));
+            const auto& guests = *G::Find(scene);
+            const auto census = G::CensusOf(guests);
             ASSERT_GT(census.OnTheWay, 0u);
-            EXPECT_EQ(census.OnTheWay, G::CountGuests(*G::Find(scene)).OnTheWay);
+            EXPECT_EQ(census.OnTheWay, G::CountGuests(guests).OnTheWay);
+            u32 travelling = 0, walking = 0;
+            for (const auto& guest : guests.Present)
+            {
+                travelling += guest.Act == G::Activity::Travelling;
+                walking += guest.Act == G::Activity::Walking;
+            }
+            ASSERT_GT(travelling, 0u) << "checkpoint must exercise a moving coach";
+            totalWalking += walking;
             auto restored = Scene::Create();
             restored->SetRenderingEnabled(false);
             ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, SaveGameSerializer::CaptureSceneState(scene)));
@@ -393,6 +435,7 @@ namespace Kestrel::Tests
             ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, when + 40 * 60));
             EXPECT_EQ(StateDigest::Compute(*restored), StateDigest::Compute(scene));
         }
+        EXPECT_GT(totalWalking, 0u) << "checkpoints must also exercise a guest walking";
     }
 
     // ── The picture ─────────────────────────────────────────────────────────
