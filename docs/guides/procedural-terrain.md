@@ -362,4 +362,6 @@ grass. The layer's splatmap channel, slope, moisture and exclusion rules apply u
 - Mapped snow presses the plants down and buries those it covers by more than 60 %.
 - A plant is lit mostly by the normal of the ground under it, so a meadow and its grass turn dark together. The
   renderer packs that normal into the instance's fade lane (`foliageGroundLitNormal`).
+- The plants are kept in squares of about 8 m, and a view draws only the squares inside it. Each draw starts at
+  its first row through `firstInstance`. GL's `gl_InstanceIndex` does not include that, only its vertex streams do.
 - Cover plants have no identity in the instance registry: nothing can select, hide or fell one.

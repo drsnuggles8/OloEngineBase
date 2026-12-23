@@ -16808,7 +16808,7 @@ namespace OloEngine
                     foliage.m_Renderer->DispatchMainViewCulling(Renderer3D::GetCullViewProjectionMatrix(),
                                                                 Renderer3D::GetCullViewPosition());
 
-                    auto layerInfos = foliage.m_Renderer->GetActiveLayerDrawInfo();
+                    auto layerInfos = foliage.m_Renderer->GetActiveLayerDrawInfo(&Renderer3D::GetCullViewProjectionMatrix());
                     for (const auto& layer : layerInfos)
                     {
                         Renderer3D::FoliageImpostorParams impostor;
@@ -16866,7 +16866,7 @@ namespace OloEngine
                             // (issue #1237), packed by FoliageRenderer.
                             layer.LodTransition0, layer.LodTransition1,
                             // The far card's normal lane (#1533).
-                            layer.CardNormalLane, layer.PlantParent, layer.PlantTable);
+                            layer.CardNormalLane, layer.PlantParent, layer.PlantTable, layer.FirstInstance);
                     }
                 }
             }

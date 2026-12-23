@@ -230,7 +230,7 @@ namespace OloEngine
         u32 indirectOffsetBytes,
         const glm::vec4& lodTransition0,
         const glm::vec4& lodTransition1,
-        f32 cardNormalLane, RHI::ResourceHandle plantParent, RHI::ResourceHandle plantTable)
+        f32 cardNormalLane, RHI::ResourceHandle plantParent, RHI::ResourceHandle plantTable, u32 firstInstance)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -347,6 +347,7 @@ namespace OloEngine
         cmd->meshHandoverStart = meshHandoverStart;
         cmd->meshHandoverEnd = meshHandoverEnd;
         cmd->cardNormalLane = cardNormalLane;
+        cmd->firstInstance = firstInstance;
 
         // Leaf material (issue #1234). Copied for EVERY draw of the layer —
         // the authored mesh, the flat card and the impostor card alike — so a

@@ -1741,15 +1741,15 @@ namespace OloEngine
 
     void OpenGLRendererAPI::DrawBoundIndexedInstanced(RHI::PrimitiveTopology topology, u32 indexCount,
                                                       RHI::IndexType indexType, u32 baseIndex,
-                                                      u32 instanceCount)
+                                                      u32 instanceCount, u32 firstInstance)
     {
         OLO_PROFILE_FUNCTION();
 
         OpenGLBlockContract::ValidateBeforeDraw();
 
-        glDrawElementsInstanced(Utils::ToGL(topology), static_cast<GLsizei>(indexCount),
-                                Utils::ToGL(indexType), IndexByteOffset(indexType, baseIndex),
-                                static_cast<GLsizei>(instanceCount));
+        glDrawElementsInstancedBaseInstance(Utils::ToGL(topology), static_cast<GLsizei>(indexCount),
+                                            Utils::ToGL(indexType), IndexByteOffset(indexType, baseIndex),
+                                            static_cast<GLsizei>(instanceCount), firstInstance);
         RendererProfiler::GetInstance().IncrementCounter(RendererProfiler::MetricType::DrawCalls);
     }
 

@@ -3941,7 +3941,7 @@ namespace OloEngine
         else
         {
             api.DrawBoundIndexedInstanced(RHI::PrimitiveTopology::TriangleList, cmd->indexCount,
-                                          RHI::IndexType::UInt32, cmd->baseIndex, cmd->instanceCount);
+                                          RHI::IndexType::UInt32, cmd->baseIndex, cmd->instanceCount, cmd->firstInstance);
         }
         ++Data().Tally.Stats.DrawCalls;
     }

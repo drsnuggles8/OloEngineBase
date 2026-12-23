@@ -68,6 +68,8 @@ namespace OloEngine
         // the census report, and because it is exactly what the draw falls back
         // to when culling is unavailable.
         u32 InstanceCount = 0;
+        // First plant row of a direct draw: a ground-cover layer draws only the squares in view.
+        u32 FirstInstance = 0;
         // GPU cull result (issue #1235). When valid, VertexArrayID above is the
         // vertex array over the COMPACTED instance stream and the dispatcher
         // issues DrawBoundElementsIndirect from this buffer at this offset
@@ -983,7 +985,9 @@ namespace OloEngine
 
         // Returns draw info for all active layers (InstanceCount > 0 && VAO valid).
         // Used by Scene to create DrawFoliageLayerCommand packets per layer.
-        [[nodiscard]] TArray<FoliageLayerDrawInfo> GetActiveLayerDrawInfo() const;
+        // With a view-projection, a ground-cover layer comes back as one draw per run of
+        // its squares in that view; without one it is whole. Other layers cull on the GPU.
+        [[nodiscard]] TArray<FoliageLayerDrawInfo> GetActiveLayerDrawInfo(const glm::mat4* viewProjection = nullptr) const;
         void QueueRayTracing(u64 owner, const glm::vec3& cameraPosition) const;
 
         // Configure before GenerateInstances. Update once before any consumer
@@ -1121,6 +1125,14 @@ namespace OloEngine
         // One ground-cover layer's plants, by square of the layer's own cells.
         struct FCoverLayer
         {
+            // The rows one square uploaded, and the box around them in terrain space.
+            struct FSquare
+            {
+                u32 First = 0;
+                u32 Count = 0;
+                BoundingBox Bounds;
+            };
+            TArray<FSquare> Squares; // in row order
             std::map<std::pair<i32, i32>, TArray<FoliageInstanceData>> Tiles;
             u64 SnowRevision = ~0ull;
             u32 Shown = 0; // rows uploaded; the layer holds fewer once a rebuild replaced it

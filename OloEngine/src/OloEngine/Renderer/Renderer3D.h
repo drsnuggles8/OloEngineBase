@@ -2305,7 +2305,9 @@ namespace OloEngine
             // The far card's normal lane (#1533, FoliageLod::CardNormalLane): 0 for
             // a legacy card, whose +Y normal and instance yaw are untouched;
             // otherwise the card is the layer mesh's bake, faced to the eye.
-            f32 cardNormalLane = 0.0f, RHI::ResourceHandle plantParent = {}, RHI::ResourceHandle plantTable = {});
+            f32 cardNormalLane = 0.0f, RHI::ResourceHandle plantParent = {}, RHI::ResourceHandle plantTable = {},
+            // First plant row of a direct draw; an indirect draw reads its own.
+            u32 firstInstance = 0);
 
         // Water rendering parameters (grouped to avoid 25+ parameter function)
         struct WaterDrawParams

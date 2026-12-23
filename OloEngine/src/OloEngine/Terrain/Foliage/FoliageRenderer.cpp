@@ -3374,11 +3374,15 @@ namespace OloEngine
                 continue;
             cover.SnowRevision = snowRevision;
             rows.Reset();
+            cover.Squares.Reset();
             glm::vec3 low(std::numeric_limits<f32>::max());
             glm::vec3 high(std::numeric_limits<f32>::lowest());
             f32 reach = 0.0f;
             for (const auto& [key, plants] : cover.Tiles)
             {
+                const u32 firstRow = static_cast<u32>(rows.Num());
+                glm::vec3 squareLow(std::numeric_limits<f32>::max());
+                glm::vec3 squareHigh(std::numeric_limits<f32>::lowest());
                 for (FoliageInstanceData row : plants)
                 {
                     if (snow)
@@ -3396,11 +3400,17 @@ namespace OloEngine
                     row.ColorAlpha.w = static_cast<f32>(rows.Num());
                     const glm::vec3 root(row.PositionScale);
                     const auto box = FoliageInstanceBounds(root, row.PositionScale.w, row.RotationHeight.y, data.BoundsProfile);
-                    low = glm::min(low, box.Min);
-                    high = glm::max(high, box.Max);
+                    squareLow = glm::min(squareLow, box.Min);
+                    squareHigh = glm::max(squareHigh, box.Max);
                     const glm::vec3 fromRoot = glm::max(box.Max - root, root - box.Min);
                     reach = std::max({ reach, fromRoot.x, fromRoot.y, fromRoot.z });
                     rows.Add(row);
+                }
+                if (const u32 count = static_cast<u32>(rows.Num()) - firstRow; count > 0)
+                {
+                    low = glm::min(low, squareLow);
+                    high = glm::max(high, squareHigh);
+                    cover.Squares.Add({ firstRow, count, BoundingBox(squareLow, squareHigh) });
                 }
             }
             data.Bounds = rows.IsEmpty() ? BoundingBox(glm::vec3(0.0f), glm::vec3(0.0f)) : BoundingBox(low, high);
@@ -5307,10 +5317,13 @@ namespace OloEngine
         data.ImpostorBakedHemi = layer.ImpostorHemiOctahedral;
     }
 
-    TArray<FoliageLayerDrawInfo> FoliageRenderer::GetActiveLayerDrawInfo() const
+    TArray<FoliageLayerDrawInfo> FoliageRenderer::GetActiveLayerDrawInfo(const glm::mat4* viewProjection) const
     {
         TArray<FoliageLayerDrawInfo> result;
         result.Reserve(m_Layers.Num());
+        // The squares' boxes are in terrain space, so the view is brought there.
+        const Frustum view = viewProjection ? Frustum(*viewProjection * m_TerrainTransform) : Frustum();
+        TArray<std::pair<u32, u32>> runs;
 
         TArray<LayerDraw> draws;
         for (u32 layerIndex = 0; layerIndex < static_cast<u32>(m_Layers.Num()); ++layerIndex)
@@ -5326,6 +5339,22 @@ namespace OloEngine
             // list, because CullForView built the args from this same call.
             EnumerateLayerDraws(layer, draws);
             const auto& mainView = layer.CullViews[static_cast<u32>(FoliageGPUCuller::ViewSlot::Main)];
+            // One draw per unbroken run of ground-cover squares in view.
+            const auto cover = m_Cover.find(static_cast<i32>(layerIndex));
+            const bool bySquare = viewProjection && cover != m_Cover.end() && cover->second.Shown == layer.InstanceCount;
+            runs.Reset();
+            if (bySquare)
+            {
+                for (const auto& square : cover->second.Squares)
+                {
+                    if (!view.IsBoundingBoxVisible(square.Bounds))
+                        continue;
+                    if (!runs.IsEmpty() && runs.Last().first + runs.Last().second == square.First)
+                        runs.Last().second += square.Count;
+                    else
+                        runs.Add({ square.First, square.Count });
+                }
+            }
             u32 partIndex = 0;
             for (const auto& draw : draws)
             {
@@ -5410,7 +5439,17 @@ namespace OloEngine
                     info.ImpostorRadius = layer.Impostor.Radius;
                 }
 
-                result.Add(info);
+                if (!bySquare)
+                {
+                    result.Add(info);
+                    continue;
+                }
+                for (const auto& [first, count] : runs)
+                {
+                    info.FirstInstance = first;
+                    info.InstanceCount = count;
+                    result.Add(info);
+                }
             }
         }
 
