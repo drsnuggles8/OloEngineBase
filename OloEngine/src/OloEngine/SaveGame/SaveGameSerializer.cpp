@@ -1474,6 +1474,9 @@ namespace OloEngine
             scene.m_GameState->Commands.DiscardForReplacedWorld();
             scene.m_GameState->Views.Clear();
         }
+        // So does the snow the module published (#2165). Its next frame publishes the
+        // restored world's; kept, the old map could pass for it.
+        scene.SetSnowSurface(nullptr);
         if (restoredContent || scene.m_GameState)
             scene.GetGameState().Content = std::move(restoredContent);
 
