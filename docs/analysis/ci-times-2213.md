@@ -85,7 +85,28 @@ It cost 214-277 minutes per build when it did, on 2026-12-16.
 No check was dropped. Every test that ran before runs in the same job, except that the KESTREL
 UBSan cases now run in several processes, with a proof that each listed case was reported.
 
-## Next pieces, by measured size
+## Next pieces
+
+First, a gap instead of a saving:
+
+**A GCC syntax check on pull requests.** Only the GPU nightlies compile with GCC, so #2200 merged with
+every pull request check green and broke the GCC build: an incomplete type in `Components.h`
+(`Ref.h:309: cannot convert 'SoundGraphSound*' to 'RefCounted*'`, GCC 14.3.1, run 51373203958).
+
+- What to compile: the changed `.cpp` files and three includers of each changed header, with
+  `-fsyntax-only`. The error was in each of the first six files compiled, so one includer would have
+  shown it. Compiling every includer is not cheap: `Components.h` has 735, and 21 of the last 60 merges
+  would have meant more than 500 files. With three per header the median merge (2 headers, 5 or 6
+  `.cpp` files) needs about 12.
+- Where: the self-hosted machines, which have the nightly's GCC, for our own pull requests only. The
+  configure and generated headers can follow `clang-tidy.yml`, which already prepares a tree without
+  building the engine. The includers can come from `scripts/build_graph_report.py`'s include scan.
+- Proof before it lands: it must fail on 4c1436b49 and pass on the commit that fixes it. That also
+  answers whether GCC reports this kind of error under `-fsyntax-only`, which is not verified yet.
+- What it does not catch: an error only one particular includer triggers, and link errors. The
+  nightly stays the full GCC build.
+
+Then the savings, by measured size:
 
 1. **Split the Windows compile over several jobs.** A change to a widely included header still means
    1000-1400 files at about 180 minutes on four cores. Helper jobs that each compile a part and hand
