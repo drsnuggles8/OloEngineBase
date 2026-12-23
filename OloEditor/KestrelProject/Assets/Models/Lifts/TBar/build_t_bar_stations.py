@@ -22,6 +22,7 @@ WHEEL = 5.0  # the height the game carries the rope at a T-bar station; the bar 
 BEAM = 5.98  # the middle of the portal's girder
 DEPTH = 0.44
 UNDER = BEAM - DEPTH / 2
+GUIDE = 2.05  # the guide wheels hang this far before the axle: up to there the ropes run level
 LEG = 2.72  # the portal's half width at the head: a bar passes 2.08 m from the wheel's axis
 
 
@@ -31,6 +32,37 @@ def portal(b: art.Builder, z: float, splices=(-1.35, 1.35), stiffeners=(-2.72, -
         st.girder(b, -LEG - 0.28, LEG + 0.28, BEAM, 0.0, DEPTH, 0.24, stiffeners=stiffeners, splices=splices)
         for sx in (-1, 1):
             st.splayed_leg(b, sx * LEG, 0.16, UNDER - 0.022, 0.56, 0.13, lean=0.10)
+
+
+def guide_beams(b: art.Builder, way: int, girder: float, above: bool):
+    """The small wheels before the big one, as in Constam's patent of 1935: they hang from beams that reach out from under the portal's girder at
+    z = `girder`. In the valley they press the rope down to the wheel's level; at the top, where it arrives from below, they carry it."""
+    z, end = way * GUIDE, way * (GUIDE + 0.36)
+    back = girder - way * 0.55
+    for sx in (-1, 1):
+        x = sx * (RADIUS if above else RADIUS - 0.40)
+        b.section((x, UNDER - 0.095, back), (x, UNDER - 0.095, end), lift.i_beam(0.18, 0.11, 0.009, 0.013), lift.GREEN)
+        b.box((x, UNDER - 0.002, girder), (0.19, 0.014, 0.30), lift.GREEN, bevel=0.002)
+        for dx, dz in ((-0.065, -0.10), (0.065, -0.10), (-0.065, 0.10), (0.065, 0.10)):
+            lift.bolt(b, (x + dx, UNDER - 0.009, girder + dz), (0, -1, 0), 0.012)
+        pin = WHEEL + (st.PIN_OFF if above else -st.PIN_OFF)
+        if above:  # two hangers straight down to the pin
+            for side in (-1, 1):
+                b.plate([(x + side * 0.074, UNDER - 0.19, z - 0.085), (x + side * 0.074, UNDER - 0.19, z + 0.085), (x + side * 0.074, pin - 0.045, z + 0.045), (x + side * 0.074, pin - 0.045, z - 0.045)][:: side], (side, 0, 0), 0.010, lift.GREEN, bevel=0.002)
+                lift.bolt(b, (x + side * 0.080, UNDER - 0.225, z), (side, 0, 0), 0.012)
+            b.box((x, UNDER - 0.190, z), (0.160, 0.012, 0.19), lift.GREEN, bevel=0.002)
+        else:  # a hanger inside the rope, and an arm out under it to the pin, so that the bars pass outside
+            b.section((x, UNDER - 0.185, z), (x, pin - 0.07, z), lift.i_beam(0.13, 0.11, 0.008, 0.011), lift.GREEN, up=(0, 0, 1))
+            b.box((x, UNDER - 0.190, z), (0.17, 0.012, 0.17), lift.GREEN, bevel=0.002)
+            for sz in (-1, 1):
+                b.section((x - sx * 0.10, pin, z + sz * 0.075), (sx * (RADIUS + 0.09), pin, z + sz * 0.075), lift.channel(0.11, 0.045, 0.008, flip=sz < 0), lift.GREEN)
+            b.section((x, UNDER - 0.30, z - way * 0.05), (x, UNDER - 0.19, girder), lift.angle(0.05, 0.007), lift.GREEN, up=(sx, 0, 0))
+        st.guide_train(b, sx * RADIUS, WHEEL, z, above)
+    # A tie across keeps the beams' ends apart, a pair of rods keeps them square.
+    x = RADIUS if above else RADIUS - 0.40
+    b.section((-x, UNDER - 0.10, end - way * 0.05), (x, UNDER - 0.10, end - way * 0.05), lift.channel(0.12, 0.05, 0.008), lift.GREEN)
+    for sx in (-1, 1):
+        b.tube((sx * x, UNDER - 0.03, girder + way * 0.20), (-sx * x, UNDER - 0.03, end - way * 0.12), 0.009, lift.ZINC, sides=6)
 
 
 def drive_pedestal(b: art.Builder, rng: random.Random):
@@ -84,6 +116,7 @@ def valley(snow: float = 0.0) -> art.Builder:
             b.section((sx * (LEG - 0.12), UNDER - 0.42, sz * 0.07), (sx * 0.72, UNDER - 0.02, sz * 0.10), lift.angle(0.05, 0.007), lift.GREEN, up=(0, 0, sz))
     st.hung_bearing(b, UNDER, WHEEL)
     st.spoked_wheel(b, WHEEL, RADIUS)
+    guide_beams(b, 1, 0.0, above=True)
     drive_pedestal(b, rng)
     st.switch_cabinet(b, -2.72, 2.05, faces=90, cable_to=[(-2.60, 6.24, 0.05), (-0.95, 6.24, 0.08), (0.36, 6.24, 0.10)], drop=0.55, snow=snow * 0.7)
     # The planks that lead the queue to the track, and the short rail on the other side of it.
@@ -118,6 +151,7 @@ def top(snow: float = 0.0) -> art.Builder:
     for z, splices in ((front, ()), (back, ())):
         portal(b, z, splices=splices, stiffeners=(-2.72, -1.6, -rail, rail, 1.6, 2.72))
     top_y = UNDER
+    guide_beams(b, -1, front, above=False)
     for sx in (-1, 1):
         b.section((sx * rail, top_y - 0.11, front - 0.35), (sx * rail, top_y - 0.11, back + 0.35), lift.i_beam(0.20, 0.12, 0.012, 0.016), lift.GREEN)
         for z in (front, back):

@@ -107,6 +107,56 @@ def spoked_wheel(b: Builder, height: float, radius: float, spokes: int = 10, hub
     b.lathe((0, height, 0), (0, 1, 0), [(0.115, -rise), (0.095, -0.05), (0.095, 0.05), (0.115, rise)], material, segments=16)
 
 
+PIN_OFF = 0.36  # from the rope to the pin of a guide train
+
+
+def guide_train(b: Builder, x: float, rope: float, z: float, above: bool):
+    """Two small wheels on one rocker, on the rope's back (`above`) or under it: they bend the rope so that it runs level into the big wheel."""
+    if above:  # the same train as on a tower, turned over
+        b.push_axes((0, 2 * rope, z), (1, 0, 0), (0, -1, 0))
+    else:
+        b.push((0, 0, z))
+    lift.two_sheave_train(b, x, rope, rope - PIN_OFF)
+    b.pop()
+
+
+def guide_post(b: Builder, half: float, rope: float, z: float, foot: float, above: bool, way: int, rake: float = 0.95, deep: float = 0.0):
+    """The post with a cross arm that carries the guide trains of a chairlift, after the Hoadl lift's top station (1963): one before the
+    big wheel in a valley station, with its wheels on the ropes; the same at the top with its wheels under them.
+
+    `way` is the side the line runs to (+1 or -1 along Z), `half` half the gauge, `deep` how far its own footing reaches below the ground (0: it
+    stands on a floor)."""
+    arm = rope + (PIN_OFF if above else -PIN_OFF)
+    if deep:
+        b.box((0, (foot - deep) / 2, z), (0.80, foot + deep, 0.80), CONCRETE, bevel=0.035)
+        b.box((0, (foot - deep) / 2, z + way * rake), (0.60, foot + deep, 0.60), CONCRETE, bevel=0.035)
+    b.section((0, foot, z), (0, arm + 0.12, z), lift.i_beam(0.20, 0.18, 0.010, 0.014), GREEN, up=(0, 0, 1))
+    b.box((0, foot + 0.011, z), (0.42, 0.022, 0.42), GREEN, bevel=0.003)
+    anchor_bolts(b, 0, foot + 0.022, z, 0.33, 0.33, 0.014)
+    for sx in (-1, 1):  # gussets at the foot
+        b.plate([(sx * 0.092, foot + 0.02, z - 0.006), (sx * 0.200, foot + 0.02, z - 0.006), (sx * 0.105, foot + 0.30, z - 0.006), (sx * 0.092, foot + 0.30, z - 0.006)][:: sx], (0, 0, 1), 0.012, GREEN, bevel=0.002)
+    # The rake takes the ropes' pull.
+    b.section((0, foot + 0.01, z + way * rake), (0, arm - 0.30, z + way * 0.10), lift.i_beam(0.13, 0.12, 0.008, 0.010), GREEN, up=(0, 0, 1))
+    b.box((0, foot + 0.010, z + way * rake), (0.30, 0.020, 0.30), GREEN, bevel=0.003)
+    anchor_bolts(b, 0, foot + 0.02, z + way * rake, 0.22, 0.22, 0.012)
+    b.box((0, arm - 0.30, z + way * 0.104), (0.17, 0.30, 0.012), GREEN, bevel=0.002)
+    for y in (-0.10, 0.10):
+        for sx in (-0.055, 0.055):
+            lift.bolt(b, (sx, arm - 0.30 + y, z + way * 0.110), (0, 0, way), 0.011)
+    # The arm: two channels, deep over the post, with stiffeners and the pins of the trains at their ends.
+    for sz in (-1, 1):
+        b.section((-half - 0.11, arm, z + sz * 0.112), (half + 0.11, arm, z + sz * 0.112), lift.channel(0.16, 0.055, 0.009, flip=sz < 0), GREEN)
+        b.plate([(-0.30, arm - 0.075, z + sz * 0.112), (0.30, arm - 0.075, z + sz * 0.112), (0.11, arm - 0.34, z + sz * 0.112), (-0.11, arm - 0.34, z + sz * 0.112)][:: -sz], (0, 0, sz), 0.010, GREEN, bevel=0.002)
+        for x in (-0.085, 0.085):
+            for y in (-0.04, 0.04):
+                lift.bolt(b, (x, arm + y, z + sz * 0.121), (0, 0, sz), 0.012)
+    for sx in (-1, 1):
+        for x in (half * 0.42, half * 0.72):
+            b.box((sx * x, arm, z), (0.010, 0.142, 0.212), GREEN)
+        b.box((sx * (half + 0.10), arm, z), (0.012, 0.16, 0.224), GREEN, bevel=0.002)
+        guide_train(b, sx * half, rope, z, above)
+
+
 def hung_bearing(b: Builder, beam: float, wheel: float, spread: float = 0.58, material: str = GREEN):
     """The frame that hangs a wheel's shaft from a girder: raking channels, side plates, the bearing housing."""
     low = wheel + 0.30

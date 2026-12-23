@@ -22,15 +22,27 @@ Each is a set of static parts; placing them along a line and running the rope an
   included, and levels no ground. A footprint wider than that corridor (the double chair's
   stations reach 8 m to one side) is not reserved until the parts are placed (#1744).
 
-| lift | gauge | rope height on a tower | wheel height | wheel radius |
-|---|---:|---:|---:|---:|
-| SingleChair | 2.4 m | 8.91 m | 3.2 m | 1.2 m |
-| DoubleChair | 4.2 m | 10.91 m | 3.6 m | 2.1 m |
-| TBar | 3.0 m | 7.41 m | 5.0 m | 1.5 m |
-| RopeTow | 1.8 m | 1.12 m (uphill), 2.37 m (return) | 1.0 m (uphill), 2.25 m (return) | 1.096 m, tilted |
+| lift | gauge | rope height on a tower | wheel height | wheel radius | level up to (valley / top) |
+|---|---:|---:|---:|---:|---:|
+| SingleChair | 2.4 m | 8.91 m | 3.2 m | 1.2 m | 1.42 / 1.77 m |
+| DoubleChair | 4.2 m | 10.91 m | 3.6 m | 2.1 m | 2.70 / 2.70 m |
+| TBar | 3.0 m | 7.41 m | 5.0 m | 1.5 m | 2.05 / 2.05 m |
+| RopeTow | 1.8 m | 1.12 m (uphill), 2.37 m (return) | 1.0 m, both ropes | 0.90 m | 1.35 / 1.35 m |
 
-The T-bar's wheel hangs at the height the game gives its station rope (`LiftTypes.olocontent`). The two chairlifts' wheels do
-not: the game lifts the station rope to 5.0 m (single) and 5.5 m (double), above the wheels here.
+**Level up to:** every big wheel lies level, and small guide wheels stand this far before its axle, on the side of the line. Between
+them and the big wheel both ropes run level at the wheel's height; beyond them they climb to the first tower. A rope that
+left the big wheel already climbing would jump out of its groove. In a valley station the guide wheels press on the rope from
+above, in a top station they carry it from below. The game's rope does not have the level piece yet (#2175).
+
+The game carries the rope at a station at the wheel's height given here (#2175).
+
+Sources for how the stations work: Constam's T-bar, [US patent 2,087,232](https://patents.google.com/patent/US2087232) (filed 1935,
+figure 6: wheel under a frame, guide wheels, carriage and weight at the top); the first chairlift, [US patent
+2,152,235](https://patents.google.com/patent/US2152235) (filed 1937, figures 1 to 4: level wheels, carriage and weight tower, level
+rope up to the first post); [the T-bar drive at Igls, 1960](../../../docs/content/reference/t-bar-drive-igls-1960.jpg); [the Hoadl lift's
+top station, 1963](../../../docs/content/reference/lift-top-station-axamer-lizum-1963.jpg) (wheel on a post, guide wheels on a cross arm).
+**Reasoned**, no source shows it: gearbox and shaft from the chairlifts' machine houses, and that the double chair's machinery stands
+inside a timber hall.
 
 ## Where people stand
 

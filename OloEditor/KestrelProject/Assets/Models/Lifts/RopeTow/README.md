@@ -5,19 +5,28 @@ A rope tow has no carriers of its own: skiers hang a handle on the moving rope. 
 - `RopeTowPost`: a peeled larch pole with a high arm for the returning rope and a low bracket on the skiers' side. The uphill rope
   rests at `(0.9, 1.12, 0)`, the returning one at `(-0.9, 2.37, 0)`. It uses one material (`TrimSlope`), so the game can draw
   all posts of a line as one batch.
-- `RopeTowDrive`: an old lorry engine in a boarded shed with its doors open, a shaft, and the drive wheel outside.
-- `RopeTowReturn`: the same wheel on a skid between logs, hauled tight by a crate of stones on a gallows. A cord across the
-  track stops the engine when a rider forgets to let go; before it stands the notice HIER LOSLASSEN.
+- `RopeTowDrive`: an old lorry engine in a boarded shed, a cardan shaft, and half a lorry axle stood on end that carries the
+  big wheel. It stands on a crib of squared beams, held by stakes. Before the wheel, guide wheels press both ropes level.
+- `RopeTowReturn`: the same wheel, turning freely, on a skid between logs, hauled tight by a crate of stones on a gallows. A
+  cord across the track stops the engine when a rider forgets to let go; before it stands the notice HIER LOSLASSEN.
 - `RopeTowHandle`: a clamp with a wing nut, a strap and a turned crossbar. The pivot is the grip's point on the rope.
 
 Post, drive and return also come as `…Snow`; the game does not switch to them yet.
 
-**The wheels stand tilted**, because the two ropes run at different heights at a station too: the uphill rope at
-`(0.9, 1.0, 0)`, the returning one at `(-0.9, 2.25, 0)`. The hub is at y 1.625, the radius 1.096 m, and the axle leans 34.8 degrees
-towards +x. A wheel that turns must turn about that axle. The shared interface: [../README.md](../README.md).
+**The wheels lie level.** At a station both ropes run at y 1.0, the uphill one at x 0.9, the returning one at x -0.9; the axle
+stands at the pivot and the rope's radius is 0.90 m. They stay level up to the guide wheels, 1.35 m before the axle; from
+there each rope runs straight to the first or last post. A wheel that turns is everything within 0.25 m of its plane and
+0.99 m of its axle; nothing else reaches in there. The shared interface: [../README.md](../README.md).
 
-Photograph: [the top of a rope tow, about 1940](https://commons.wikimedia.org/wiki/File:Photograph_of_Top_of_Hill_by_Ski_Tow_-_NARA_-_2129279.jpg),
-linked, not stored. How the drive is built up, and the crate of stones, are reasoned from descriptions of home-made tows.
+## Where it comes from
+
+| part | source |
+|---|---|
+| level end wheel on an upright axle, small guide wheels, the return rope lifted by the first post, a guard round the wheel, handles on the rope | drawings of [US patent 2,709,966](https://patents.google.com/patent/US2709966), a ski tow filed in 1950 |
+| uphill rope at hand height, return rope overhead | [the top of a rope tow, about 1940](https://commons.wikimedia.org/wiki/File:Photograph_of_Top_of_Hill_by_Ski_Tow_-_NARA_-_2129279.jpg); it shows no wheel |
+| **reasoned**, no source shows it: half a lorry axle as the wheel's bearing, the crib and its stakes, the crate of stones as a weight | how home-made tows are described |
+
+Until 2026-12-22 the wheels were tilted by 35 degrees, worked out from the two rope heights. No source shows that.
 
 Rebuild from this directory (Blender 5.3), then validate:
 

@@ -15,12 +15,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "Tools" / "ArtPipel
 import kestrel_alpine_kit as kit  # noqa: E402
 import kestrel_art as art  # noqa: E402
 import kestrel_lift_kit as lift  # noqa: E402
+import kestrel_station_kit as st  # noqa: E402
 
 GAUGE = 2.4  # rope centre to rope centre, metres
 ROPE = 8.91  # rope contact on a tower
 PIN = 8.46  # the crossarm and the main pins of its sheave trains
 HALF = 0.36  # the mast's half width
 WHEEL_HEIGHT = 3.2  # bullwheel plane above station ground
+GUIDE = 1.42  # the guide wheels stand this far before the axle (0.35 m more at the top, where the wheel moves on its carriage)
 WHEEL_RADIUS = GAUGE / 2
 DEEP = lift.STATION_FOUNDATION
 
@@ -93,6 +95,7 @@ def valley() -> art.Builder:
     slab = 0.35
     lift.pedestal(b, WHEEL_HEIGHT, 0.95, 0.95, slab)
     lift.bullwheel(b, WHEEL_HEIGHT, WHEEL_RADIUS)
+    st.guide_post(b, WHEEL_RADIUS, WHEEL_HEIGHT, GUIDE, slab, above=True, way=1, rake=-0.62)
     # The bevel gearbox at the shaft's foot, and the cardan shaft from the house under its guard.
     b.lathe((0, slab, 0), (0, 1, 0), [(0.34, 0.0), (0.34, 0.05), (0.28, 0.08), (0.27, 0.42), (0.20, 0.52), (0.10, 0.56), (0.10, 0.66), (0.0, 0.66)], lift.GREY, segments=20)
     b.box((-0.38, slab + 0.27, 0), (0.30, 0.34, 0.34), lift.GREY, bevel=0.03)
@@ -145,6 +148,7 @@ def top() -> art.Builder:
         b.section((sx * 0.98, 0.79, -1.0), (sx * 0.98, 0.79, 1.0), lift.i_beam(0.16, 0.12, 0.014, 0.016), lift.GREEN)
     lift.pedestal(b, WHEEL_HEIGHT, 0.80, 0.80, 0.86)
     lift.bullwheel(b, WHEEL_HEIGHT, WHEEL_RADIUS)
+    st.guide_post(b, WHEEL_RADIUS, WHEEL_HEIGHT, -GUIDE - 0.35, 0.16, above=False, way=-1, rake=0.80, deep=DEEP)
     # The weight tower stands uphill of the wheel.
     z = 3.05
     base(b, 0, z, 0.20, 1.75, 1.35, 0.05)

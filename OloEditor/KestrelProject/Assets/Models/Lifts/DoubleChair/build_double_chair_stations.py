@@ -22,6 +22,7 @@ RADIUS = 2.1  # half the gauge
 HALF = 3.36  # the halls' posts: a chair passes 2.85 m from the wheel's axis
 FLOOR = 0.46
 PLATE = 4.42
+GUIDE = 2.70  # the guide wheels stand this far before the axle: up to there the ropes run level
 DECK = 1.06  # the boarding deck: the seat is then 0.62 m above it
 
 
@@ -56,6 +57,7 @@ def valley(snow: float = 0.0) -> art.Builder:
     # The drive in the middle of the floor: motor, brake, bevel gear and the shaft up to the wheel.
     lift.pedestal(b, WHEEL, 0.98, 0.98, FLOOR + 0.03)
     lift.bullwheel(b, WHEEL, RADIUS, spokes=10)
+    st.guide_post(b, RADIUS, WHEEL, GUIDE, FLOOR + 0.03, above=True, way=1, rake=-0.85)
     y = FLOOR + 0.03
     b.lathe((0, y, 0), (0, 1, 0), [(0.40, 0.0), (0.40, 0.05), (0.33, 0.09), (0.31, 0.46), (0.23, 0.58), (0.11, 0.62), (0.11, 0.72), (0.0, 0.72)], lift.GREY, segments=22)
     st.gearbox(b, (0, y + 0.33, -0.52), (0.42, 0.46, 0.44), flange_top=False)
@@ -137,6 +139,7 @@ def top(snow: float = 0.0) -> art.Builder:
     frame = st.tension_carriage(b, 1.02, -1.75, 1.95, FLOOR + 0.02)
     lift.pedestal(b, WHEEL, 0.82, 0.82, frame)
     lift.bullwheel(b, WHEEL, RADIUS, spokes=10)
+    st.guide_post(b, RADIUS, WHEEL, -GUIDE, FLOOR + 0.02, above=False, way=-1, rake=-0.70)
     b.box((0, frame - 0.08, 0.98), (0.10, 0.10, 0.20), lift.GREEN, bevel=0.01)
     st.weight_tower(b, 4.30, 4.55, frame - 0.08, 3.62, 5, 0.95)
     # The shaft's boards: closed to the weather side, open to the south so the weight can be read against its scale.
