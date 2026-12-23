@@ -9,8 +9,7 @@ fall on each other.
 
 Two sections at an angle leave no gap up to about 30 degrees; at a sharper corner put a post where they meet. On a
 slope each section stands level at its own middle and its posts reach 0.44 m below ground. The snow at its posts lies at the pivot's
-height too: seen in the preview, that is right up to about 8 degrees; on 18 degrees the snow at the downhill post stands there as a block, so use the
-bare section on steeper ground. Queues stand at lift stations, where the ground is nearly level.
+height too. Looked at in the preview, lengthwise down the hill: a natural drift on 6 degrees, a knee-high heap at the downhill post on 12. Queues stand at lift stations, where the ground is nearly level.
 
 Each `…Snow` part is the same thing after a snowfall. The game does not switch to it yet.
 

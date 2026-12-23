@@ -51,8 +51,8 @@ AssetSpec:
           part of the small props' session, about 30 minutes for 27 parts.
     - Mesh: ChoppingBlockSnow.gltf
       Kind: AnchoredProp
-      Size: [2.62, 0.83, 1.54]
-      Footprint: [-1.7, -0.75, 1.0, 0.85]
+      Size: [2.81, 0.83, 1.86]
+      Footprint: [-1.9, -0.9, 1.0, 1.0]
       CloseUps:
         - [1.3, 1.35, 1.7, -0.25, 0.25, 0, 44]
       Reference: docs/content/reference/ski-hut-engelberg-1961.jpg

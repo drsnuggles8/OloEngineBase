@@ -135,29 +135,29 @@
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 582,
+   "count": 581,
    "max": [
-    0.38999998569488525,
+    0.7147853374481201,
     2.160783529281616,
-    0.35100001096725464
+    0.6433067917823792
    ],
    "min": [
-    -0.38999998569488525,
-    -0.4399999976158142,
-    -0.35100001096725464
+    -0.7147853374481201,
+    -0.4300000071525574,
+    -0.6433067917823792
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 582,
+   "count": 581,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 582,
+   "count": 581,
    "type": "VEC2"
   },
   {
@@ -194,32 +194,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 6984,
+   "byteLength": 6972,
    "byteOffset": 21736,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 6984,
-   "byteOffset": 28720,
+   "byteLength": 6972,
+   "byteOffset": 28708,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 4656,
-   "byteOffset": 35704,
+   "byteLength": 4648,
+   "byteOffset": 35680,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 5208,
-   "byteOffset": 40360,
+   "byteOffset": 40328,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 45568,
+   "byteLength": 45536,
    "uri": "PisteMarkerRedBlankSnow.bin"
   }
  ],

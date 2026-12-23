@@ -22,8 +22,8 @@ AssetSpec:
           part of the piste group's session, about 40 minutes for 20 parts and their sheets.
     - Mesh: PisteMarkerBlueSnow.gltf
       Kind: Prop
-      Size: [0.78, 2.16, 0.7]
-      Footprint: [-0.4, -0.4, 0.4, 0.4]
+      Size: [1.43, 2.16, 1.29]
+      Footprint: [-0.75, -0.65, 0.75, 0.65]
       CloseUps:
         - [0.45, 2.02, 1.05, 0, 1.88, 0, 40]
         - [-0.62, 1.92, -1.05, 0, 1.8, 0, 34]
@@ -52,8 +52,8 @@ AssetSpec:
           part of the piste group's session, about 40 minutes for 20 parts and their sheets.
     - Mesh: PisteMarkerRedSnow.gltf
       Kind: Prop
-      Size: [0.78, 2.16, 0.7]
-      Footprint: [-0.4, -0.4, 0.4, 0.4]
+      Size: [1.43, 2.16, 1.29]
+      Footprint: [-0.75, -0.65, 0.75, 0.65]
       CloseUps:
         - [0.45, 2.02, 1.05, 0, 1.88, 0, 40]
         - [-0.62, 1.92, -1.05, 0, 1.8, 0, 34]
@@ -82,8 +82,8 @@ AssetSpec:
           part of the piste group's session, about 40 minutes for 20 parts and their sheets.
     - Mesh: PisteMarkerBlackSnow.gltf
       Kind: Prop
-      Size: [0.78, 2.16, 0.7]
-      Footprint: [-0.4, -0.4, 0.4, 0.4]
+      Size: [1.43, 2.16, 1.29]
+      Footprint: [-0.75, -0.65, 0.75, 0.65]
       CloseUps:
         - [0.45, 2.02, 1.05, 0, 1.88, 0, 40]
         - [-0.62, 1.92, -1.05, 0, 1.8, 0, 34]
@@ -114,8 +114,8 @@ AssetSpec:
           part of the piste group's session, about 40 minutes for 20 parts and their sheets.
     - Mesh: PisteMarkerBlueBlankSnow.gltf
       Kind: Prop
-      Size: [0.78, 2.16, 0.7]
-      Footprint: [-0.4, -0.4, 0.4, 0.4]
+      Size: [1.43, 2.16, 1.29]
+      Footprint: [-0.75, -0.65, 0.75, 0.65]
       CloseUps:
         - [0.45, 2.02, 1.05, 0, 1.88, 0, 40]
       Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg
@@ -148,8 +148,8 @@ AssetSpec:
           part of the piste group's session, about 40 minutes for 20 parts and their sheets.
     - Mesh: PisteMarkerRedBlankSnow.gltf
       Kind: Prop
-      Size: [0.78, 2.16, 0.7]
-      Footprint: [-0.4, -0.4, 0.4, 0.4]
+      Size: [1.43, 2.16, 1.29]
+      Footprint: [-0.75, -0.65, 0.75, 0.65]
       CloseUps:
         - [0.45, 2.02, 1.05, 0, 1.88, 0, 40]
       Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg
@@ -182,8 +182,8 @@ AssetSpec:
           part of the piste group's session, about 40 minutes for 20 parts and their sheets.
     - Mesh: PisteMarkerBlackBlankSnow.gltf
       Kind: Prop
-      Size: [0.78, 2.16, 0.7]
-      Footprint: [-0.4, -0.4, 0.4, 0.4]
+      Size: [1.43, 2.16, 1.29]
+      Footprint: [-0.75, -0.65, 0.75, 0.65]
       CloseUps:
         - [0.45, 2.02, 1.05, 0, 1.88, 0, 40]
       Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg

@@ -204,29 +204,29 @@
   {
    "bufferView": 8,
    "componentType": 5126,
-   "count": 719,
+   "count": 715,
    "max": [
-    0.6759999990463257,
+    0.9503791332244873,
     1.7636535167694092,
-    0.6240000128746033
+    0.8772730231285095
    ],
    "min": [
-    -0.6759999990463257,
-    -0.4399999976158142,
-    -0.6240000128746033
+    -0.9503791332244873,
+    -0.4300000071525574,
+    -0.8772730231285095
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 9,
    "componentType": 5126,
-   "count": 719,
+   "count": 715,
    "type": "VEC3"
   },
   {
    "bufferView": 10,
    "componentType": 5126,
-   "count": 719,
+   "count": 715,
    "type": "VEC2"
   },
   {
@@ -287,32 +287,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 8628,
+   "byteLength": 8580,
    "byteOffset": 8660,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 8628,
-   "byteOffset": 17288,
+   "byteLength": 8580,
+   "byteOffset": 17240,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 5752,
-   "byteOffset": 25916,
+   "byteLength": 5720,
+   "byteOffset": 25820,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 5952,
-   "byteOffset": 31668,
+   "byteOffset": 31540,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 37620,
+   "byteLength": 37492,
    "uri": "SignpostExitSnow.bin"
   }
  ],

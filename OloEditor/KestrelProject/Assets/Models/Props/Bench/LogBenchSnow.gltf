@@ -135,29 +135,29 @@
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 1071,
+   "count": 1070,
    "max": [
-    1.25,
+    1.5213327407836914,
     0.525283694267273,
-    0.6240000128746033
+    0.8844794034957886
    ],
    "min": [
-    -1.2699999809265137,
-    -0.4399999976158142,
-    -0.6240000128746033
+    -1.541332721710205,
+    -0.4300000071525574,
+    -0.8844794034957886
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 1071,
+   "count": 1070,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 1071,
+   "count": 1070,
    "type": "VEC2"
   },
   {
@@ -194,32 +194,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 12852,
+   "byteLength": 12840,
    "byteOffset": 9464,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 12852,
-   "byteOffset": 22316,
+   "byteLength": 12840,
+   "byteOffset": 22304,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 8568,
-   "byteOffset": 35168,
+   "byteLength": 8560,
+   "byteOffset": 35144,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 9528,
-   "byteOffset": 43736,
+   "byteOffset": 43704,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 53264,
+   "byteLength": 53232,
    "uri": "LogBenchSnow.bin"
   }
  ],

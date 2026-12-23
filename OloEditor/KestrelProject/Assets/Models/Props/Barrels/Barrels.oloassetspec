@@ -22,8 +22,8 @@ AssetSpec:
           part of the small props' session, about 30 minutes for 27 parts.
     - Mesh: BarrelSnow.gltf
       Kind: Prop
-      Size: [1.92, 1.0, 1.82]
-      Footprint: [-1.0, -0.95, 1.0, 0.95]
+      Size: [2.37, 1.0, 2.24]
+      Footprint: [-1.2, -1.15, 1.2, 1.15]
       CloseUps:
         - [1.0, 1.05, 1.35, 0, 0.42, 0, 42]
       Reference: docs/content/reference/barrel-rothenburg-2022.jpg
@@ -51,8 +51,8 @@ AssetSpec:
           part of the small props' session, about 30 minutes for 27 parts.
     - Mesh: BarrelGroupSnow.gltf
       Kind: Prop
-      Size: [3.64, 1.03, 2.6]
-      Footprint: [-1.8, -1.25, 1.9, 1.35]
+      Size: [3.92, 1.03, 2.8]
+      Footprint: [-1.95, -1.35, 2.05, 1.45]
       CloseUps:
         - [1.8, 1.5, 2.5, 0, 0.4, 0, 44]
       Reference: docs/content/reference/barrel-rothenburg-2022.jpg

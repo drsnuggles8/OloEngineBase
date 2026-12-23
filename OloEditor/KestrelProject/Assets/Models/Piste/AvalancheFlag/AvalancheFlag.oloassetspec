@@ -22,8 +22,8 @@ AssetSpec:
           part of the safety group's session, about 30 minutes for 12 parts.
     - Mesh: AvalancheFlagSnow.gltf
       Kind: AnchoredProp
-      Size: [1.41, 3.6, 1.04]
-      Footprint: [-0.55, -0.55, 0.55, 0.55]
+      Size: [1.7, 3.6, 1.59]
+      Footprint: [-0.85, -0.8, 0.85, 0.8]
       CloseUps:
         - [1.19, 2.25, 2.3, 0.35, 2.6, 0, 48]
       Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg

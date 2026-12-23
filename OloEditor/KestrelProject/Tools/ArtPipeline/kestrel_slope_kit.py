@@ -360,8 +360,11 @@ def snow_mound(b: Builder, x: float, z: float, rx: float, rz: float, height: flo
     out almost flat. Past the rim it goes on falling below the pivot's ground, about as steep as a black run: level snow hides that part, and on a slope
     the drift lies on the hill instead of standing out of it like a saucer."""
     heap = 0.60  # of the radius; the rest is skirt
-    rows = [0.0, *[heap * ((k + 1) / (rings - 3)) ** 0.90 for k in range(rings - 3)], *[heap + (1 - heap) * share for share, _ in SKIRT], 1.0]
-    sunk = [0.0] * (rings - 3) + [RIM, *[RIM + share * (1 - heap) * reach * (rx + rz) / 2 * 0.46 for share, _ in SKIRT], below]
+    wide = reach * (rx + rz) / 2
+    # Two rows as steep as a black run, then as steep as thrown snow holds, and never a wall: at a fence's downhill post the ground lies far below the pivot.
+    drop = max(0.05, min(below, 0.43) - RIM - 0.184 * wide)  # in all no deeper than the thing's own foot
+    rows = [0.0, *[heap * ((k + 1) / (rings - 3)) ** 0.90 for k in range(rings - 3)], 0.80, 1.0, 1.0 + drop / (1.15 * wide)]
+    sunk = [0.0] * (rings - 3) + [RIM, RIM + 0.092 * wide, RIM + 0.184 * wide, RIM + 0.184 * wide + drop]
     lee = math.tau * (0.5 + 0.5 * wild(x * 1.3, z * 1.7, 3.0 + seed))
 
     def reach_at(a: float) -> float:

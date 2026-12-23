@@ -36,8 +36,8 @@ AssetSpec:
           part of the small props' session, about 30 minutes for 27 parts.
     - Mesh: MilkCanStandSnow.gltf
       Kind: Prop
-      Size: [3.13, 1.42, 1.87]
-      Footprint: [-1.6, -0.95, 1.6, 0.95]
+      Size: [3.55, 1.42, 2.36]
+      Footprint: [-1.8, -1.2, 1.8, 1.2]
       CloseUps:
         - [1.7, 1.5, 2.3, 0, 0.75, 0, 44]
       Reference: docs/content/reference/milk-collection-harsberg-1977.jpg
