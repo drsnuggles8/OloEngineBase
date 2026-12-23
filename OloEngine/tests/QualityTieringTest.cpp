@@ -63,6 +63,14 @@ TEST(QualityTiering, ApplyWritesPostProcessSettings)
     EXPECT_EQ(pp.ChromaticAberrationEnabled, tiering.ChromaticAberrationEnabled);
 }
 
+// The focus distance is the scene's. On Ultra the tier once switched depth of field on at the
+// default 10 m, which blurred everything beyond 15 m: a whole mountain in KESTREL (#2183).
+TEST(QualityTiering, NoPresetBlursASceneThatNamesNoFocus)
+{
+    for (const auto preset : { QualityPreset::Low, QualityPreset::Medium, QualityPreset::High, QualityPreset::Ultra, QualityPreset::Custom })
+        EXPECT_FALSE(GetPresetSettings(preset).DOFEnabled) << QualityPresetToString(preset);
+}
+
 TEST(QualityTiering, AuthoredNoAOOverridesThePreset)
 {
     const auto tiering = GetPresetSettings(QualityPreset::High);

@@ -124,7 +124,9 @@ namespace OloEngine
                 s.BloomEnabled = true;
                 s.BloomIterations = 7;
                 s.FXAAEnabled = true;
-                s.DOFEnabled = true;
+                // Off on every tier: what is in focus is the scene's to say, and a scene that
+                // says nothing has the default 10 m, which blurred all of a mountain on Ultra.
+                s.DOFEnabled = false;
                 s.MotionBlurEnabled = true;
                 s.VignetteEnabled = false;
                 s.ChromaticAberrationEnabled = true;
