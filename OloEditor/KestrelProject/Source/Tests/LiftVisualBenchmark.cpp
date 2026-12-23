@@ -375,7 +375,6 @@ namespace Kestrel::Tests
             EXPECT_EQ(counts["Lift station"], std::make_pair(2, 20));
             EXPECT_EQ(counts["Lift station wheel"], std::make_pair(2, 20));
             EXPECT_EQ(counts["Lift rope"], std::make_pair(10, 10));
-            EXPECT_EQ(counts["Lift signals"], std::make_pair(1, 40)); // a mast and an arm at each station
             const auto owners = world.SharedOwners;
             ASSERT_FALSE(owners.IsEmpty());
             const auto carrier = scene->TryGetEntityWithUUID(OloEngine::UUID(world.Lines.begin()->second.Moving));
@@ -562,7 +561,6 @@ namespace Kestrel::Tests
                         }
                     }
                     ASSERT_EQ(groups["Lift rope"], kLines);
-                    ASSERT_EQ(groups["Lift signals"], 1u);
                     ASSERT_EQ(groups["Lift carriers"], 1u);
                     ASSERT_EQ(groups["Lift tower"], heights.size());
                     ASSERT_EQ(groups["Lift station wheel"], wheels.size());
@@ -1266,7 +1264,7 @@ namespace Kestrel::Tests
                 ASSERT_TRUE(frames && passes);
                 frames << "frame,part,pair,on,total_ms,lead_ns,draws,instanced_draws,triangles,live_instances,upload_bytes\n";
                 passes << "frame,pass,subpass,queue,valid,gpu_ms\n";
-                for (const std::string_view part : { "all", "Lift rope", "Lift tower", "Lift carriers", "Lift signals", "Lift station", "Lift station wheel", "Lift station sign" })
+                for (const std::string_view part : { "all", "Lift rope", "Lift tower", "Lift carriers", "Lift station", "Lift station wheel", "Lift station sign" })
                 {
                     ProfileLog log;
                     std::vector<Pair> times(16);

@@ -59,7 +59,7 @@ namespace Kestrel::Tests
         constexpr u64 kDay = 24 * 3600;
         constexpr glm::vec2 kLiftBottom{ 341.0f, -1791.0f };
         constexpr glm::vec2 kLiftTop{ 372.0f, -1914.0f }; // short: who is filmed getting on is filmed getting off
-        constexpr f32 kPisteAside = 39.0f;
+        constexpr f32 kPisteAside = 28.0f;                // 22 % at the steepest; at 39 m it would be 31 and too much for a blue run
         constexpr u32 kGuests = 120;
         constexpr f32 kStep = 0.1f;
         constexpr u32 kFrames = 2'000;    // 200 s: 20 people on the slowest type, some of whom miss a seat
@@ -170,7 +170,7 @@ namespace Kestrel::Tests
                 { return PisteNetwork::Point{ static_cast<i32>(std::lround(100.0f * at.x)), static_cast<i32>(std::lround(100.0f * at.y)) }; };
                 // It has to leave each station away from the lift's own line: square to it, and a little outwards.
                 const glm::vec2 up = glm::normalize(kLiftTop - kLiftBottom);
-                const glm::vec2 aside = kPisteAside * glm::vec2(-up.y, up.x);
+                const glm::vec2 aside = kPisteAside * glm::vec2(up.y, -up.x); // the side people get off on
                 PisteNetwork::TrailCommand piste;
                 piste.Work = ContentRef::FromId("kestrel.work.trail");
                 piste.Advertised = ContentRef::FromId("kestrel.piste_rule.eu_blue");

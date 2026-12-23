@@ -273,6 +273,51 @@ namespace Kestrel::Tests
         }
     }
 
+    // A run can end soon after it becomes known, or have begun long before that for its
+    // length: it still starts at the top, and nobody races down it to be in time.
+    TEST(GuestCrowd, AShortRunStartsAtItsTopWhenItBecomesKnown)
+    {
+        GC::ProxyWorld world = OneRun(7, 1, 2);
+        world.TickSeconds = 60.0;
+        world.Runs.at(7).From = 1;
+        world.Runs.at(7).To = 2;
+        const f32 length = world.Runs.at(7).Length;
+        for (const u64 since : { 1'021ull, 1'055ull, 1'065ull, 1'079ull })
+        {
+            for (const u64 seconds : { 20ull, 60ull, 100ull })
+            {
+                const f64 known = 1'080.0;
+                if (static_cast<f64>(since + seconds) <= known)
+                    continue; // over before anybody could know of it
+                SCOPED_TRACE(std::to_string(since) + " for " + std::to_string(seconds) + " s");
+                G::Guest guest = Skier(3, 500, 7, 2);
+                guest.Since = since;
+                guest.WakeAt = since + seconds;
+                G::Guest waiting = guest;
+                waiting.Act = G::Activity::Deciding;
+                waiting.Where = 1;
+                GC::Proxy place, proxy, last;
+                ASSERT_TRUE(GC::MapGuest(waiting, world, known, 0.0f, place));
+                ASSERT_TRUE(GC::MapGuest(guest, world, known, 0.0f, last));
+                EXPECT_TRUE(Same(last.Position, place.Position)) << "where it stood while it chose";
+                // Until the end of the tick it wakes in: from then on its next act is known.
+                const f64 until = std::ceil(static_cast<f64>(guest.WakeAt) / 60.0) * 60.0;
+                f32 fastest = 0.0f;
+                for (f64 now = known; now <= until; now += 1.0 / 60.0)
+                {
+                    ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy));
+                    fastest = std::max(fastest, 60.0f * glm::distance(proxy.Position, last.Position));
+                    last = proxy;
+                }
+                // At most twice the run's own pace; a stop and a start take a quarter of it each, and it weaves.
+                EXPECT_LT(fastest, 2.0f * 1.7f * length / static_cast<f32>(seconds));
+                waiting.Where = 2;
+                ASSERT_TRUE(GC::MapGuest(waiting, world, until, 0.0f, place));
+                EXPECT_LT(glm::distance(last.Position, place.Position), 0.05f) << "at the bottom before its next act is known";
+            }
+        }
+    }
+
     // Two who shared a carrier are handed back in the same second and may both set off at
     // once: each from its own side of the way out, at any speed.
     TEST(GuestCrowd, TwoWhoRodeTogetherSetOffBesideEachOther)
@@ -297,6 +342,8 @@ namespace Kestrel::Tests
                 line.Top = LiftBoarding::PlanSummit(machine, 1.5f);
                 line.Stations[1].Origin = world.Nodes.at(1);
                 world.Cableways.Records.emplace(9, 50);
+                world.Lifts[9].From = 2;
+                world.Lifts[9].To = 1;
                 auto& place = world.Places[1];
                 place.Record = 50;
                 place.End = 1;
@@ -327,9 +374,24 @@ namespace Kestrel::Tests
                     guests.Present.Add(Skier(serial, 500, 7, 2));
                     guests.Present.Last().Recent = { 9, 0 };
                 }
+                // With them somebody who joins that lift's queue again in the same second.
+                guests.Present.EmplaceAt(1, Skier(5, 500, 9, 0));
+                guests.Present[1].Act = G::Activity::WithLift;
+                guests.Present[1].Recent = { 9, 0 };
                 world.Cableways.Seats.clear();
                 GC::RecallSeats(guests, 1'000, world);
                 EXPECT_NEAR(glm::distance(start(4), start(6)), 0.56f, 0.03f);
+                EXPECT_FALSE(world.Cableways.Seats.contains(Lifts::kGuestRiderBit | 5)) << "it came off no lift just now";
+                // A seat from an earlier ride on the same lift says nothing about this one.
+                world.Cableways.Seats.clear();
+                world.Cableways.Seats[Lifts::kGuestRiderBit | 6] = { 9, 0, 800.0 };
+                GC::RecallSeats(guests, 1'000, world);
+                EXPECT_NEAR(glm::distance(start(4), start(6)), 0.56f, 0.03f);
+                // One seat is known: the other gets the one that is left.
+                world.Cableways.Seats.clear();
+                world.Cableways.Seats[Lifts::kGuestRiderBit | 6] = { 9, 0, 1'000.0 };
+                GC::RecallSeats(guests, 1'000, world);
+                EXPECT_LT(glm::distance(start(4), right), 1e-3f);
                 // Seats somebody did see stay.
                 world.Cableways.Seats[Lifts::kGuestRiderBit | 4] = { 9, 1, 1'000.0 };
                 world.Cableways.Seats[Lifts::kGuestRiderBit | 6] = { 9, 0, 1'000.0 };

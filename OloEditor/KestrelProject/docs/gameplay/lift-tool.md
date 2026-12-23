@@ -208,14 +208,12 @@ the ground, ownership and existing rights unchanged.
 A station is its model (#2147, #2175). The type carries the rope at the height of the model's wheel
 (`StationRopeHeightMetres`): rope tow 1.0 m, T-bar 5.0 m, single chair 3.2 m, double chair 3.6 m. A type that
 disagrees with its model is an error in the log. The wheel is cut out of the model and turns at the rope's
-speed; the game adds the signal, on a mast through the roof. A model may stand outside the corridor the tool reserved, which is still the line's alone.
+speed; the game adds nothing to the model. A model may stand outside the corridor the tool reserved, which is still the line's alone.
 
 The [machine](lifts.md) sets the speed, seats and dispatch interval. The two runs keep this spacing.
 The turns take up the remainder of an interval so a whole number of carriers can circulate. The
 rope tow has coloured bindings and a return strand that rises from the guide wheels to 1.25 m above the other on its posts. A T-bar is drawn down only behind its riders and is wound in on
-the rest of its way. The station arm is horizontal when
-stopped, diagonal on an empty test run and upright in service. Stations show the operating cause,
-queue and rider counts. A closing lift drains its queue. A gate that shuts the line stops travel
+the rest of its way. The signs over the stations show the operating cause, queue and rider counts. A closing lift drains its queue. A gate that shuts the line stops travel
 and the machine releases its riders at the next tick.
 
 The lift and its [riders](guests.md) share one displayed instant. Between ticks the presentation

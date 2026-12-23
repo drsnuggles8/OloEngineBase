@@ -29,6 +29,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -434,9 +435,16 @@ namespace Kestrel::GuestCrowd
         [[nodiscard]] InQueue QueueAt(const ProxyWorld& world, const Line& line, u64 lift, const RiderPlace* place, u64 guest, f64 time, f64 now)
         {
             const LiftVisuals::Line* built = BuiltLine(world, lift);
-            const auto leaving = LeavingOf(built);
+            auto leaving = LeavingOf(built);
             InQueue out;
             out.Index = place ? place->Index : 0;
+            // The end of a long queue is kilometres from its head and the camera there.
+            if (!leaving.empty() && world.Cableways.Eye)
+            {
+                const LiftBoarding::Stance behind{ { 0.0f, 0.0f, -LiftBoarding::QueueDistance(built->Bottom, static_cast<f32>(out.Index)) } };
+                if (glm::distance(built->Stations[0].PointAt(behind, built->Yaw), *world.Cableways.Eye) >= LiftVisuals::kNearMetres)
+                    leaving = {};
+            }
             if (leaving.empty())
             {
                 // Nobody is near enough to see them move: whoever boarded since the tick is just gone.
@@ -542,11 +550,18 @@ namespace Kestrel::GuestCrowd
             // It set off inside a tick, and that is known only since the tick's end.
             // It leaves then, not part-way down the run, and still arrives in its
             // own second: a little faster than it is simulated, never twice as fast.
+            // A run so short that this is not enough ends later instead: what the guest
+            // does after it is known only from the end of another tick.
             // Watched, it is known at once and it leaves at once.
             f64 begin = since;
+            f64 end = since + duration;
             if (path.From && world.TickSeconds > 0.0 && !world.Watching)
-                begin = std::min(std::max(KnownFrom(world, guest.Since), since + LiftBoarding::kSettleSeconds) + kSetOffSpread * Unit(guest.Id ^ guest.Since, 9),
-                                 since + 0.5 * duration);
+            {
+                const f64 known = KnownFrom(world, guest.Since);
+                begin = std::max(known, std::min(std::max(known, since + LiftBoarding::kSettleSeconds) + kSetOffSpread * Unit(guest.Id ^ guest.Since, 9),
+                                                 since + 0.5 * duration));
+                end = std::max(end, std::min(begin + 0.5 * duration, KnownFrom(world, guest.WakeAt)));
+            }
             if (now < begin)
             {
                 const auto from = StandBeside(world, path.From, guest.Id);
@@ -560,7 +575,7 @@ namespace Kestrel::GuestCrowd
                     Standing(from->Position, from->Yaw, animation, guest.Id, out);
                 return true;
             }
-            const f64 moving = std::max(duration - (begin - since), 1.0);
+            const f64 moving = std::max(end - begin, 1.0);
             const LookAhead::Act* next = world.Watching && passage.Next && passage.Next->At == guest.WakeAt ? passage.Next : nullptr;
             const auto onward = next && next->After.Act == Guests::Activity::Skiing ? world.Runs.find(next->After.Where) : world.Runs.end();
             const bool passes = onward != world.Runs.end() && !onward->second.Points.IsEmpty();
@@ -954,22 +969,50 @@ namespace Kestrel::GuestCrowd
 
     void RecallSeats(const KestrelGuestsComponent& guests, u64 now, ProxyWorld& world)
     {
-        std::map<std::pair<u64, u64>, u32> taken; // by lift and by the second it handed them back
         auto& cableways = world.Cableways;
+        // Who shared a carrier: the lift, and the second it handed them back. Bits are seats.
+        using Carrier = std::pair<u64, u64>;
+        std::map<Carrier, u32> taken;
+        struct Unseated
+        {
+            u64 Guest;
+            u64 Lift;
+            u64 Since;
+        };
+        TArray<Unseated> without;
         for (const auto& guest : guests.Present)
         {
             const u64 lift = guest.Recent[0];
-            if (lift == 0 || guest.Since + LiftVisuals::kSeatKnownSeconds < now || guest.Act == Guests::Activity::Resting || guest.Act == Guests::Activity::Departed)
+            if (lift == 0 || guest.Since + LiftVisuals::kSeatKnownSeconds < now)
                 continue;
-            const auto record = cableways.Records.find(lift);
-            const auto line = record == cableways.Records.end() ? cableways.Lines.end() : cableways.Lines.find(record->second);
-            if (line == cableways.Lines.end() || line->second.Machine.CarrierCapacity < 2)
+            const auto ridden = world.Lifts.find(lift);
+            const LiftVisuals::Line* built = BuiltLine(world, lift);
+            if (ridden == world.Lifts.end() || !built || built->Machine.CarrierCapacity < 2)
                 continue;
+            // Its record begins with the end of that ride only if it is, or sets off from,
+            // where the lift let it off. Later it began with something else.
+            u64 from = 0;
+            if (guest.Act == Guests::Activity::Deciding)
+                from = guest.Where;
+            else if (const auto run = guest.Act == Guests::Activity::Skiing ? world.Runs.find(guest.Where) : world.Runs.end(); run != world.Runs.end())
+                from = run->second.From;
+            else if (const auto next = guest.Act == Guests::Activity::WithLift ? world.Lifts.find(guest.Where) : world.Lifts.end(); next != world.Lifts.end())
+                from = next->second.From;
+            if (from == 0 || from != ridden->second.To)
+                continue;
+            const Carrier carrier{ lift, guest.Since };
             const auto seat = cableways.Seats.find(guest.Id);
-            if (seat != cableways.Seats.end() && seat->second.Lift == lift)
-                continue;
-            const u32 index = taken[{ lift, guest.Since }]++ % line->second.Machine.CarrierCapacity;
-            cableways.Seats.insert_or_assign(guest.Id, LiftVisuals::World::Seat{ lift, index, static_cast<f64>(guest.Since) });
+            if (seat != cableways.Seats.end() && seat->second.Lift == lift && std::abs(seat->second.Delivery - static_cast<f64>(guest.Since)) < 0.5)
+                taken[carrier] |= 1u << seat->second.Index;
+            else
+                without.Add({ guest.Id, lift, guest.Since });
+        }
+        for (const auto& [guest, lift, since] : without)
+        {
+            u32& seats = taken[{ lift, since }];
+            const u32 index = std::min(static_cast<u32>(std::countr_one(seats)), BuiltLine(world, lift)->Machine.CarrierCapacity - 1);
+            seats |= 1u << index;
+            cableways.Seats.insert_or_assign(guest, LiftVisuals::World::Seat{ lift, index, static_cast<f64>(since) });
         }
     }
 
@@ -1377,6 +1420,10 @@ namespace Kestrel::GuestCrowd
                 const auto arrival = world.Ahead.Arrivals.find(id);
                 if (arrival != world.Ahead.Arrivals.end() && arrival->second.Since == shown->Since)
                     passage.From = arrival->second.From;
+                // Nobody saw it come (a loaded save): who has neither ridden nor skied
+                // today has just arrived.
+                else if (shown->Runs == 0 && shown->Rides == 0)
+                    passage.From = LookAhead::Came::Other;
             }
             for (; act < known.size() && known[act].After.Id == id; ++act)
             {

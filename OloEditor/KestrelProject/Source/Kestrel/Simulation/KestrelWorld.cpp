@@ -119,10 +119,10 @@ namespace Kestrel::World
                     clock->Rate.DrivePace = kDriveLevelPace;
                     break;
             }
-            if (drive.Pace == GameReplayPace::Level && (drive.Level == 0 || drive.Level > Clock::kMaxSpeed))
-                OLO_CORE_ERROR("[Kestrel] A drive at speed {} is outside speeds 1 to {}; the clock runs at speed {}.", drive.Level, Clock::kMaxSpeed,
-                               std::clamp(drive.Level, 1u, Clock::kMaxSpeed));
-            clock->Rate.DriveLevel = std::clamp(drive.Level, 1u, Clock::kMaxSpeed);
+            if (drive.Pace == GameReplayPace::Level && (drive.Level == 0 || drive.Level > Clock::kWatchSpeed))
+                OLO_CORE_ERROR("[Kestrel] A drive at speed {} is outside speeds 1 to {}; the clock runs at speed {}.", drive.Level, Clock::kWatchSpeed,
+                               std::clamp(drive.Level, 1u, Clock::kWatchSpeed));
+            clock->Rate.DriveLevel = std::clamp(drive.Level, 1u, Clock::kWatchSpeed);
         }
 
         Json DescribePacing(const Scene& scene)
@@ -521,7 +521,7 @@ namespace Kestrel::World
         };
         hooks.SetDrive = &SetDrive;
         hooks.CheckpointInterval = kCheckpointInterval;
-        hooks.MaxPaceLevel = Clock::kMaxSpeed;
+        hooks.MaxPaceLevel = Clock::kWatchSpeed;
         hooks.DescribePacing = &DescribePacing;
         hooks.DescribeSeeds = &DescribeSeeds;
         hooks.DigestParts = &StateDigest::ComputeParts;
