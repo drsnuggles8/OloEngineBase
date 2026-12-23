@@ -140,6 +140,28 @@ TEST_F(AudioRuntimeTicksViaSceneTest, AnAudioPoseTurnsWithItsEntity)
     EXPECT_LT(pitched.Up.z, 0.0f) << "the head tips forward";
 }
 
+// A parent with a zero scale leaves axes that are parallel or gone. The pose must stay a usable
+// pair of directions: the spatializer builds a lookAt from it, which is NaN otherwise.
+TEST_F(AudioRuntimeTicksViaSceneTest, ASquashedParentStillGivesAUsablePose)
+{
+    Entity parent = GetScene().CreateEntity("Squashed");
+    Entity child = GetScene().CreateEntity("Ears");
+    child.SetParent(parent);
+    for (const glm::vec3 scale : { glm::vec3(1.0f, 1.0f, 0.0f), glm::vec3(1.0f, 0.0f, 1.0f), glm::vec3(0.0f, 1.0f, 1.0f), glm::vec3(0.0f) })
+    {
+        for (const glm::vec3 turn : { glm::vec3(0.0f), glm::vec3(glm::quarter_pi<f32>(), 0.0f, 0.0f), glm::vec3(glm::half_pi<f32>(), 0.0f, 0.0f), glm::vec3(0.3f, 0.8f, -0.4f) })
+        {
+            SCOPED_TRACE(::testing::Message() << "scale " << scale.x << ' ' << scale.y << ' ' << scale.z << ", turn " << turn.x << ' ' << turn.y << ' ' << turn.z);
+            parent.GetComponent<TransformComponent>().Scale = scale;
+            child.GetComponent<TransformComponent>().SetRotationEuler(turn);
+            const auto pose = GetScene().GetAudioSourceWorldPose(child);
+            EXPECT_NEAR(glm::length(pose.Orientation), 1.0f, 1.0e-4f);
+            EXPECT_NEAR(glm::length(pose.Up), 1.0f, 1.0e-4f);
+            EXPECT_NEAR(glm::dot(pose.Orientation, pose.Up), 0.0f, 1.0e-4f);
+        }
+    }
+}
+
 // The same through the mix: a sound on the turned listener's right is louder on the right.
 TEST_F(AudioRuntimeTicksViaSceneTest, ATurnedListenerHearsASoundOnTheSideItIsOn)
 {

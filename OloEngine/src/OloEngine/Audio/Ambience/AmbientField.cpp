@@ -14,7 +14,10 @@ namespace OloEngine::Audio
         m_Falloff.ReferenceMetres = std::max(m_Falloff.ReferenceMetres, 0.1f);
         m_Falloff.FullStrength = std::max(m_Falloff.FullStrength, 1e-3f);
 
-        const glm::vec3 right = glm::cross(listener.Forward, listener.Up);
+        glm::vec3 right = glm::cross(listener.Forward, listener.Up);
+        // Up along Forward says nothing: a listener looking straight down.
+        if (!(glm::length(right) > 1e-4f))
+            right = glm::cross(listener.Forward, std::abs(listener.Forward.y) < 0.9f ? glm::vec3(0.0f, 1.0f, 0.0f) : glm::vec3(0.0f, 0.0f, -1.0f));
         if (const f32 length = glm::length(right); std::isfinite(length) && length > 1e-4f)
         {
             m_Right = right / length;

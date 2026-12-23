@@ -87,6 +87,11 @@ TEST(AmbientField, DirectionFollowsTheListenersHeadAndACrowdAllAroundHasNone)
     AmbientField beneath(turned, kNoAir);
     beneath.Add({ 5.0f, 0.0f, 0.5f }, 1.0f);
     EXPECT_LT(beneath.Resolve().Focus, 0.1f) << "right on top of a source it is all around, not to one side";
+
+    // Straight down with the world's up: Up has no part across Forward.
+    AmbientField down(AmbientListener{ .Forward = { 0.0f, -1.0f, 0.0f } }, kNoAir);
+    down.Add({ 0.0f, -80.0f, 0.0f }, 1.0f);
+    EXPECT_NEAR(down.Resolve().Direction.z, -1.0f, 1e-4f) << "what is looked at is ahead, not above";
 }
 
 TEST(AmbientField, NonsenseContributesNothing)

@@ -3202,6 +3202,21 @@ namespace OloEngine
         return { glm::vec3(world[3]), radiusScale };
     }
 
+    // `up` made perpendicular to the unit vector `forward`. A squashed parent can leave an
+    // entity's axes parallel, each valid by itself, and lookAt is NaN for such a pair.
+    static glm::vec3 AudioUpAxis(const glm::vec3& up, const glm::vec3& forward)
+    {
+        constexpr glm::vec3 kUp(0.0f, 1.0f, 0.0f);
+        constexpr glm::vec3 kBack(0.0f, 0.0f, 1.0f);
+        for (const glm::vec3& candidate : { SafeAudioBasis(up, kUp), kUp })
+        {
+            const glm::vec3 across = candidate - forward * glm::dot(candidate, forward);
+            if (glm::length(across) > 1e-3f)
+                return glm::normalize(across);
+        }
+        return glm::normalize(kBack - forward * glm::dot(kBack, forward)); // looking along the vertical
+    }
+
     Audio::Transform Scene::GetAudioSourceWorldPose(entt::entity entity) const
     {
         // Preserve the audio engine's source and listener axis conventions.
@@ -3209,9 +3224,8 @@ namespace OloEngine
         // The axes are columns of the transform itself: a column of its inverse is the
         // same axis turned the other way, which mirrored every sound around the listener.
         const glm::mat4 transform = ComputeWorldTransform(entity);
-        return { glm::vec3(transform[3]),
-                 SafeAudioBasis(glm::vec3(transform[2]), glm::vec3(0.0f, 0.0f, 1.0f)),
-                 SafeAudioBasis(glm::vec3(transform[1]), glm::vec3(0.0f, 1.0f, 0.0f)) };
+        const glm::vec3 orientation = SafeAudioBasis(glm::vec3(transform[2]), glm::vec3(0.0f, 0.0f, 1.0f));
+        return { glm::vec3(transform[3]), orientation, AudioUpAxis(glm::vec3(transform[1]), orientation) };
     }
 
     Scene::LocalLightWorldPose Scene::GetLocalLightWorldPose(entt::entity entity) const
