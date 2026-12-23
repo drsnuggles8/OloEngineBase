@@ -7,6 +7,7 @@
 // OloEditor/assets/tests/visual/environment/.
 // OLO_KESTREL_ENVIRONMENT_SHOTS=name,name takes only those views; OLO_KESTREL_ENVIRONMENT_TIMES=1 also prints
 // the median GPU time of the frame and of its dearest passes (run it alone on the GPU).
+// OLO_KESTREL_ENVIRONMENT_PATH=ForwardPlus or Deferred draws them on that path and says so in the file name.
 
 #include "OloEnginePCH.h"
 
@@ -177,6 +178,48 @@ namespace Kestrel::Tests
             const glm::vec3 crag = groundAt(foot);
             std::cout << "[Environment] crag at " << crag.x << ", " << crag.y << ", " << crag.z << " yaw " << glm::degrees(yaw) << '\n';
 
+            // The steep face the sun shines on most squarely, with no mountain between.
+            glm::vec3 toSun(0, 1, 0);
+            f32 brightest = 0.0f; // the moon is a directional light too
+            for (const auto entity : scene->GetAllEntitiesWith<DirectionalLightComponent>())
+            {
+                const auto& light = Entity{ entity, scene.Raw() }.GetComponent<DirectionalLightComponent>();
+                if (light.m_Intensity <= brightest)
+                    continue;
+                brightest = light.m_Intensity;
+                toSun = -glm::normalize(light.m_Direction);
+            }
+            const auto lit = [&](glm::vec3 at)
+            {
+                for (f32 reach = 30.0f; reach < 2500.0f; reach *= 1.15f)
+                {
+                    const glm::vec3 ray = at + toSun * reach;
+                    if (groundAt({ ray.x, ray.z }).y > ray.y)
+                        return false;
+                }
+                return true;
+            };
+            glm::vec2 sunnyRock = kCragSite;
+            f32 best = 0.0f;
+            for (f32 z = -4000.0f; z <= 4000.0f; z += 50.0f)
+            {
+                for (f32 x = -4000.0f; x <= 4000.0f; x += 50.0f)
+                {
+                    const glm::vec2 down = downhillAt({ x, z }, 20.0f);
+                    if (glm::length(down) < 1.1f)
+                        continue;
+                    const f32 facing = glm::dot(glm::normalize(glm::vec3(down.x, 1.0f, down.y)), toSun);
+                    if (facing > best && lit(groundAt({ x, z })))
+                    {
+                        best = facing;
+                        sunnyRock = { x, z };
+                    }
+                }
+            }
+            const glm::vec2 sunnyOut = glm::normalize(downhillAt(sunnyRock, 20.0f));
+            const glm::vec3 sunny = groundAt(sunnyRock);
+            std::cout << "[Environment] sunny rock at " << sunny.x << ", " << sunny.y << ", " << sunny.z << " facing the sun by " << best << " at a height of " << toSun.y << '\n';
+
             const glm::vec3 up(0, 1, 0);
             const glm::vec3 stand = groundAt(kStand);
             const auto from = [&](glm::vec2 at, f32 above)
@@ -188,6 +231,8 @@ namespace Kestrel::Tests
                 { "Crag_2_25m", from(foot + out * 27.0f + along * 8.0f, 1.7f), crag + up * 5.0f },
                 { "Both_3_500m", crag + up * 230.0f + glm::vec3(out.x, 0, out.y) * 440.0f, 0.5f * (crag + stand) },
                 { "Both_4_5km", crag + up * 1500.0f + glm::vec3(out.x, 0, out.y) * 4700.0f, crag },
+                { "Rock_1_Near", from(sunnyRock + sunnyOut * 16.0f + glm::vec2(sunnyOut.y, -sunnyOut.x) * 8.0f, 9.0f), sunny },
+                { "Rock_2_150m", sunny + up * 45.0f + glm::vec3(sunnyOut.x, 0, sunnyOut.y) * 140.0f + glm::vec3(sunnyOut.y, 0, -sunnyOut.x) * 40.0f, sunny },
                 { "StartCamera", glm::vec3(362.0f, 570.0f, -1666.0f), glm::vec3(362.0f, 570.0f, -1666.0f) - glm::vec3(0.0f, std::sin(1.0f), std::cos(1.0f)) },
             };
 
@@ -200,6 +245,13 @@ namespace Kestrel::Tests
             // What the runtime does when it opens a scene: its own render settings, then the
             // project's quality tier.
             SceneTransition::ApplySceneRenderSettings(*scene);
+            const std::string path = Env::Get("OLO_KESTREL_ENVIRONMENT_PATH").value_or("");
+            if (!path.empty())
+            {
+                ASSERT_TRUE(path == "ForwardPlus" || path == "Deferred") << path;
+                Renderer3D::GetRendererSettings().Path = path == "Deferred" ? RenderingPath::Deferred : RenderingPath::ForwardPlus;
+                Renderer3D::ApplyRendererSettings();
+            }
             scene->SetRenderingEnabled(true);
             std::cout << "[Environment] preset=" << QualityPresetToString(Project::GetActive()->GetConfig().QualityTiering.Preset)
                       << " path=" << ToToken(Renderer3D::GetRendererSettings().Path) << '\n';
@@ -235,7 +287,7 @@ namespace Kestrel::Tests
                 }
                 if (timed)
                     times.Print(view.Name);
-                const auto file = directory / (view.Name + (vulkan ? "_Vulkan.png" : "_OpenGL.png"));
+                const auto file = directory / (view.Name + (path.empty() ? "" : "_" + path) + (vulkan ? "_Vulkan.png" : "_OpenGL.png"));
                 const auto pixels = CaptureUIComposite(file);
                 ASSERT_FALSE(pixels.empty()) << view.Name;
                 const f64 luminance = MeanLuminance(pixels, 0, 0, kCaptureWidth, kCaptureHeight);

@@ -89,8 +89,8 @@ Entities:
       LayerResolution: 1024
       # Meadow, rock where it is too steep for soil, scree in the band between them and above the trees.
       LayerRules:
-        - { LayerIndex: 0, MinHeight: 0, MaxHeight: 1, HeightBlend: 0.08, MinSlopeDeg: 0, MaxSlopeDeg: 36, SlopeBlend: 2, Strength: 1, SlopeNoiseDeg: 20 }
-        - { LayerIndex: 2, MinHeight: 0, MaxHeight: 1, HeightBlend: 0.08, MinSlopeDeg: 37, MaxSlopeDeg: 43, SlopeBlend: 2, Strength: 1, SlopeNoiseDeg: 20 }
+        - { LayerIndex: 0, MinHeight: 0, MaxHeight: 1, HeightBlend: 0.08, MinSlopeDeg: 0, MaxSlopeDeg: 40, SlopeBlend: 2, Strength: 1, SlopeNoiseDeg: 20 }
+        - { LayerIndex: 2, MinHeight: 0, MaxHeight: 1, HeightBlend: 0.08, MinSlopeDeg: 39, MaxSlopeDeg: 43, SlopeBlend: 2, Strength: 0.35, SlopeNoiseDeg: 20 }
         - { LayerIndex: 1, MinHeight: 0, MaxHeight: 1, HeightBlend: 0.08, MinSlopeDeg: 44, MaxSlopeDeg: 90, SlopeBlend: 2, Strength: 1, SlopeNoiseDeg: 20 }
         - { LayerIndex: 2, MinHeight: 0.74, MaxHeight: 1, HeightBlend: 0.12, MinSlopeDeg: 14, MaxSlopeDeg: 43, SlopeBlend: 6, Strength: 3, SlopeNoiseDeg: 20 }
         # Dry and dark growth in patches, by the noise alone: a mountainside is not one green.
@@ -107,8 +107,9 @@ Entities:
           AlbedoPath: Assets/Terrain/Ground/Cliff_Color.jpg
           NormalPath: Assets/Terrain/Ground/Cliff_Normal.jpg
           ARMPath: Assets/Terrain/Ground/Cliff_ARM.png
-          BaseColor: [0.92, 0.93, 0.78]
+          BaseColor: [0.80, 0.83, 0.80]
           TilingScale: 1250
+          LedgeHeight: 7
         - Name: Scree
           AlbedoPath: Assets/Terrain/Ground/Scree_Color.jpg
           NormalPath: Assets/Terrain/Ground/Scree_Normal.jpg
