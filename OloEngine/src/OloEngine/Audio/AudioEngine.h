@@ -1,6 +1,8 @@
 #pragma once
 
 #include "OloEngine/HAL/Thread.h"
+#include <glm/vec3.hpp>
+
 #include <atomic>
 #include <optional>
 #include <span>
@@ -60,6 +62,12 @@ namespace OloEngine
         [[nodiscard("Store this!")]] static Audio::DSP::Reverb* GetMasterReverb();
         static void SetMasterReverbParameter(Audio::DSP::ReverbParameter parameter, float value);
         [[nodiscard("Store this!")]] static std::optional<float> GetMasterReverbParameter(Audio::DSP::ReverbParameter parameter);
+
+        // The gain that undoes what the spatializer takes from a listener-relative sound: with it
+        // the summed power of all speakers does not depend on `direction` (a unit vector in
+        // listener space) or `focus` (0..1). It depends on the device's speakers: 1 on mono, which
+        // loses nothing, and 2 straight ahead in stereo. 1 before Init.
+        [[nodiscard]] static f32 GetPlacementGain(const glm::vec3& direction, f32 focus);
 
         // 3D spatializer
         [[nodiscard("Store this!")]] static Audio::DSP::Spatializer* GetSpatializer();

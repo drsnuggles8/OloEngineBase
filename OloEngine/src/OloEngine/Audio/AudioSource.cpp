@@ -464,13 +464,9 @@ namespace OloEngine
         ::ma_sound_set_directional_attenuation_factor(sound, amount);
         ::ma_sound_set_position(sound, unit.x, unit.y, unit.z);
 
-        // The spatializer gives a speaker in direction s the gain (1 + mix(1, unit.s, focus)) / 2,
-        // no less than 0.2, so a focused sound straight ahead loses 6 dB. Divide that back out
-        // for the stereo pair, or turning the camera would pump the bed.
-        constexpr f32 kMinSpeakerGain = 0.2f;
-        const f32 left = std::max(1.0f - 0.5f * amount * (1.0f + unit.x), kMinSpeakerGain);
-        const f32 right = std::max(1.0f - 0.5f * amount * (1.0f - unit.x), kMinSpeakerGain);
-        m_BedGain = std::sqrt(2.0f / (left * left + right * right));
+        // The spatializer takes gain away as a sound focuses; undone, or turning the camera
+        // would pump the bed.
+        m_BedGain = AudioEngine::GetPlacementGain(unit, amount);
         ::ma_sound_set_volume(sound, m_Config.VolumeMultiplier * m_BedGain);
     }
 

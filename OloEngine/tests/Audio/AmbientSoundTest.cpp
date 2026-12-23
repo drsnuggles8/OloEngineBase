@@ -216,6 +216,41 @@ TEST(AudioSourceListenerRelative, PlacementPansWithoutChangingTheLoudness)
     }
 }
 
+// The same promise on every layout a device can report. A mono device pans nothing, so
+// there is nothing to make up for.
+TEST(AudioSourceListenerRelative, TheLoudnessHoldsOnEverySpeakerLayout)
+{
+    const auto path = WriteSine("bed.wav", 480, 0.5f);
+    for (const u32 channels : { 1u, 2u, 6u, 8u })
+    {
+        const OfflineAudio audio(channels);
+        ASSERT_TRUE(audio.IsReady());
+        auto source = Ref<AudioSource>::Create(path.string().c_str());
+        AudioSourceConfig config;
+        config.Looping = true;
+        config.VolumeMultiplier = 0.25f;
+        source->SetConfig(config);
+        const auto level = [&](const glm::vec3& direction, f32 focus)
+        {
+            source->SetListenerRelative(direction, focus);
+            if (!source->IsPlaying())
+                source->Play();
+            (void)audio.Render(4800); // let the ramps finish
+            return audio.Loudness(audio.Render(4800));
+        };
+        const f64 diffuse = level({ 0.0f, 0.0f, -1.0f }, 0.0f);
+        EXPECT_NEAR(diffuse, 0.125 / std::numbers::sqrt2, 1e-3) << channels << " channels";
+        for (const f32 focus : { 0.5f, 1.0f })
+        {
+            for (const glm::vec3& direction : { glm::vec3(0.0f, 0.0f, -1.0f), glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(-0.7071f, 0.0f, -0.7071f) })
+            {
+                EXPECT_NEAR(Decibels(level(direction, focus) / diffuse), 0.0, 0.1)
+                    << channels << " channels, focus " << focus << ", direction " << direction.x << ' ' << direction.y << ' ' << direction.z;
+            }
+        }
+    }
+}
+
 // ── AmbientBeds ─────────────────────────────────────────────────────────────
 
 TEST(AmbientBeds, ABedFileIsReadWholeOrRefusedWithTheReason)

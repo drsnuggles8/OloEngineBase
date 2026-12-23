@@ -145,9 +145,9 @@ namespace OloEngine
 
         /// Plays the source around the listener instead of at a point in the world: a bed.
         /// `direction` is in listener space (+X right, +Y up, -Z ahead). `focus` runs from
-        /// 0, the same level from every speaker, to 1, a point in that direction. Loudness
-        /// does not change with either (exactly so in stereo), and distance no longer
-        /// attenuates: the caller's volume is the level. Works on any speaker layout.
+        /// 0, the same level from every speaker, to 1, a point in that direction. The summed
+        /// power does not change with either on any speaker layout, and distance no longer
+        /// attenuates: the caller's volume is the level.
         void SetListenerRelative(const glm::vec3& direction, f32 focus) const;
 
         /// False when the clip failed to load; such a source never makes a sound.

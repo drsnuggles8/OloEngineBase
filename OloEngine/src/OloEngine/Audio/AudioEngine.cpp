@@ -255,6 +255,35 @@ namespace OloEngine
         return std::nullopt;
     }
 
+    f32 AudioEngine::GetPlacementGain(const glm::vec3& direction, const f32 focus)
+    {
+        if (!s_Engine)
+            return 1.0f;
+        // ma_spatializer_process_pcm_frames gives a speaker in direction s the gain
+        // (1 + mix(1, direction.s, focus)) / 2, no less than 0.2 (its minSpatializationChannelGain).
+        // One without a direction, such as the only speaker of a mono device, keeps gain 1.
+        constexpr f32 kMinSpeakerGain = 0.2f;
+        const auto& ears = s_Engine->listeners[0].config;
+        f32 speakers = 0.0f;
+        f32 power = 0.0f;
+        for (u32 c = 0; c < ears.channelsOut; ++c)
+        {
+            const ma_channel channel = ::ma_channel_map_get_channel(ears.pChannelMapOut, ears.channelsOut, c);
+            if (channel == MA_CHANNEL_NONE)
+                continue; // plays nothing
+            f32 gain = 1.0f;
+            if (::ma_is_spatial_channel_position(channel))
+            {
+                const ma_vec3f speaker = ::ma_get_channel_direction(channel);
+                const f32 facing = direction.x * speaker.x + direction.y * speaker.y + direction.z * speaker.z;
+                gain = std::max(1.0f + 0.5f * focus * (facing - 1.0f), kMinSpeakerGain);
+            }
+            speakers += 1.0f;
+            power += gain * gain;
+        }
+        return power > 0.0f ? std::sqrt(speakers / power) : 1.0f;
+    }
+
     Audio::DSP::Spatializer* AudioEngine::GetSpatializer()
     {
         return s_Spatializer;

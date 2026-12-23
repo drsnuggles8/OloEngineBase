@@ -44,8 +44,8 @@ does not load is an error in the log and silences only its own bed.
   stays below 0.5, the default of every other sound. Play a response to an event as an ordinary
   `AudioSource` or audio event at its world position, beside the beds.
 - **Place a bed with `AudioSource::SetListenerRelative`, not with a pan.** miniaudio's pan does nothing
-  on a device with more than two channels. The call keeps the loudness constant while the direction
-  changes, exactly so in stereo.
+  on a device with more than two channels. The call keeps the summed power of all speakers constant
+  while the direction changes, on every speaker layout.
 - **Call `SetConfig` before `SetListenerRelative`.** `SetConfig` writes the attenuation model and
   would switch the placement off.
 
