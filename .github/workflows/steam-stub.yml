@@ -124,8 +124,8 @@ on:
       # Read by a test or by the Windows link.
       - 'docs/guides/mcp-diagnostics-server.md'
       - 'docs/guides/real-terrain-import.md'
-      - 'OloEditor/assets/**/*.md'
-      - 'OloEditor/*/Assets/**/*.md'
+      - 'OloEditor/**/LICENSE.md'
+      - 'OloEditor/SandboxProject/Assets/Models/**/README.md'
       - '.claude/skills/run-oloengine/link-semaphore.ps1'
       - '!.github/**'
       - '.github/actions/**'
@@ -176,8 +176,8 @@ on:
       # Read by a test or by the Windows link.
       - 'docs/guides/mcp-diagnostics-server.md'
       - 'docs/guides/real-terrain-import.md'
-      - 'OloEditor/assets/**/*.md'
-      - 'OloEditor/*/Assets/**/*.md'
+      - 'OloEditor/**/LICENSE.md'
+      - 'OloEditor/SandboxProject/Assets/Models/**/README.md'
       - '.claude/skills/run-oloengine/link-semaphore.ps1'
       - '!.github/**'
       - '.github/actions/**'

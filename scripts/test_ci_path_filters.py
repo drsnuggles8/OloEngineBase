@@ -95,6 +95,8 @@ class DecisionTest(unittest.TestCase):
         ['.github/workflows/pre-commit.yml', '.github/ISSUE_TEMPLATE/bug.yml', '.github/renovate.json5'],
         ['OloEditor/KestrelProject/docs/content/reference/lattice-tower-niederhorn.jpg'],
         ['scripts/ci_times.py', 'scripts/issue_scores.py', 'scripts/check_docs_consistency.py'],
+        ['scripts/build_graph_report.py'],
+        ['OloEditor/SandboxProject/Assets/Scenes/TEST_SCENES.md'],
         ['scripts/split-glb-nodes.py', 'scripts/cross-path-matrix-live.py', 'scripts/lifecycle-soak.ps1'],
         ['scripts/test_measure_link.py', 'scripts/test_build_graph_report.py', 'scripts/test_sccache_health.py'],
         ['scripts/perf/report-kestrel.py', 'scripts/steam/KestrelPackage.psm1', 'scripts/setup-olo-ci-host.sh'],
@@ -112,7 +114,8 @@ class DecisionTest(unittest.TestCase):
         ['docs/guides/real-terrain-import.md'],
         ['.claude/skills/run-oloengine/link-semaphore.ps1'],
         ['OloEditor/assets/models/InfiniteScanHead/LICENSE.md'],
-        ['OloEditor/SandboxProject/Assets/Models/Plants/Fern/README.md'],
+        ['OloEditor/SandboxProject/Assets/Models/Vegetation/fern/LICENSE.md'],
+        ['OloEditor/SandboxProject/Assets/Models/Vegetation/fern/README.md'],
         ['scripts/perf/acceptance-ground.json', 'scripts/perf/fixtures/RuntimeDogAndFern.olo'],
         ['tools/OloHeaderTool/main.cpp'],
         ['OloEngine/tests/scripts/generate_test_catalogue.py'],
@@ -134,6 +137,11 @@ class DecisionTest(unittest.TestCase):
                     with self.subTest(workflow=path.stem, event=event, changed=changed):
                         self.assertFalse(starts(triggers(path.stem)[event]['paths'], changed))
         self.assertLessEqual({*SHARED, 'build-memory', 'clusterfuzzlite-pr'}, checked)
+
+    def test_the_documents_a_test_reads_exist_under_these_names(self):
+        # The asset tests join these paths from a manifest, so the comparison below cannot see them.
+        documents = [name for changed in self.PRODUCT[1:] for name in changed if name.endswith('.md')]
+        self.assertEqual(sorted(tracked(*documents)), sorted(documents))
 
     def test_anything_a_build_or_a_test_reads_starts_them(self):
         for workflow, (events, _) in SHARED.items():
@@ -165,7 +173,8 @@ class DecisionTest(unittest.TestCase):
         # Files a build or test names by the path from the root.
         named = {path for _, line in lines for path in re.findall(r'(?:["\'}]|\.\./)/?([.\w][\w./-]+)["\']', line)}
         self.assertIn('docs/guides/mcp-diagnostics-server.md', named)
-        # Named without reading the content: a string to parse, the marker of the repository root, a failure text.
+        # Named without reading the content: a string to parse, the marker of the repository root (only
+        # deleting it matters, and every edit would start the builds), a failure text.
         only_named = {'.gitignore', 'CLAUDE.md', 'docs/agent-rules/vendor-golden-baseline-crosscheck.md'}
         self.assertEqual(sorted((named & set(left_out)) - only_named), [])
         for script in scripts:

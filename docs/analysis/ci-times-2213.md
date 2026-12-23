@@ -96,7 +96,7 @@ It cost 214-277 minutes per build when it did, on 2026-12-16.
 | KESTREL objects of the Windows build are cached | about 20 minutes less on every Windows run |
 | Superseded vcpkg archives are dropped | 4.4 GiB of the store and of every download |
 | A Windows cache that is still read survives an image roll (#2063) | no cold builds during a roll |
-| A pull request that touches only tools or docs starts no engine build. Exceptions: two guides and the asset notices that an engine test reads, and the build lock (the owner's list below) | 6 of the last 144 pull requests; after a merge also Steam and Vulkan OFF, which built for every one |
+| A pull request that touches only tools or docs starts no engine build. Exceptions: two guides and the notices beside the models that an engine test reads, and the build lock (the owner's list below) | 6 of the last 144 pull requests; after a merge also Steam and Vulkan OFF, which built for every one |
 
 No check was dropped. Every engine and KESTREL test that ran before runs in the same job, except that
 the KESTREL UBSan cases now run in several processes, with a proof that each listed case was reported.
