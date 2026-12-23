@@ -8,6 +8,7 @@
 #include "OloEngine/Core/UUID.h"
 #include "OloEngine/Math/Math.h"
 #include "OloEngine/Core/KeyCodes.h"
+#include "OloEngine/Core/GamePointer.h"
 #include "OloEngine/Core/Input.h"
 #include "OloEngine/Core/UTF8.h"
 #include "OloEngine/Core/UserSettings.h"
@@ -58,7 +59,7 @@
 #include "OloEngine/Gameplay/Abilities/Damage/DamageEvent.h"
 #include "OloEngine/Gameplay/Progression/ProgressionComponents.h"
 #include "OloEngine/Gameplay/Progression/ProgressionSystem.h"
-#include "OloEngine/Gameplay/Strategy/StrategyCameraRig.h"
+#include "OloEngine/Gameplay/Strategy/StrategyCameraDriver.h"
 #include "OloEngine/Physics3D/SceneQueries.h"
 #include "OloEngine/Physics3D/JoltScene.h"
 #include "OloEngine/Physics3D/Physics3DScriptApi.h"
@@ -2564,51 +2565,43 @@ namespace OloEngine
         return Input::GetMouseScrollYTotal();
     }
 
-    static bool StrategyCamera_Step(UUID cameraID, StrategyCameraState* state,
-                                    StrategyCameraSettings* settings, f32 dt, const StrategyCameraIntent* intent)
+    static bool StrategyCamera_LookFrom(UUID cameraID, const StrategyCameraSettings* settings, const glm::vec3* focus, f32 yaw, f32 pitch,
+                                        f32 distance)
     {
-        static_assert(sizeof(StrategyCameraState) == 14 * sizeof(f32) + sizeof(u32));
         static_assert(sizeof(StrategyCameraSettings) == 8 * sizeof(f32));
-        static_assert(sizeof(StrategyCameraIntent) == 7 * sizeof(f32));
-
         Scene* scene = ScriptEngine::GetSceneContext();
-        if (!scene || !scene->GetPhysicsScene() || !std::isfinite(dt) || dt <= 0.0f ||
-            !Math::IsFinite(intent->Pan) || !Math::IsFinite(intent->Drag) ||
-            !Math::IsFinite(intent->Orbit) || !std::isfinite(intent->LogZoom) ||
-            !Math::IsFinite(settings->MinFocus) || !Math::IsFinite(settings->MaxFocus) ||
-            glm::any(glm::greaterThan(settings->MinFocus, settings->MaxFocus)) ||
-            !std::isfinite(settings->MinDistance) || !std::isfinite(settings->MaxDistance) ||
-            settings->MinDistance <= 0.0f || settings->MaxDistance < settings->MinDistance ||
-            !std::isfinite(settings->GroundTop) || !std::isfinite(settings->GroundBottom) ||
-            settings->GroundTop <= settings->GroundBottom)
+        return scene && StrategyCameraDriver::LookFrom(*scene, cameraID, *settings, *focus, yaw, pitch, distance);
+    }
+
+    // The driver's functions do nothing without one: the scene may be stopping.
+    static StrategyCameraDriver* FindStrategyCamera()
+    {
+        Scene* scene = ScriptEngine::GetSceneContext();
+        return scene ? StrategyCameraDriver::Find(*scene) : nullptr;
+    }
+
+    static void StrategyCamera_Allow(bool keyboard, bool pointerOnWorld, bool wheel)
+    {
+        if (auto* camera = FindStrategyCamera())
+            camera->Allow(keyboard, pointerOnWorld, wheel);
+    }
+
+    static i32 StrategyCamera_GetGesture()
+    {
+        const auto* camera = FindStrategyCamera();
+        if (!camera)
+            return static_cast<i32>(StrategyCameraGesture::None);
+        return static_cast<i32>(camera->IsTurning() ? StrategyCameraGesture::Turn : camera->GetGesture());
+    }
+
+    static void Input_ShowPointer(i32 shape)
+    {
+        if (shape < 0)
         {
-            return false;
+            OLO_CORE_WARN("[ScriptGlue] Input.ShowPointer: {} is not a pointer shape; ignored", shape);
+            return;
         }
-
-        auto entity = scene->TryGetEntityWithUUID(cameraID);
-        if (!entity || !entity->HasComponent<CameraComponent>() || entity->GetParent())
-            return false;
-
-        const SceneCamera& camera = entity->GetComponent<CameraComponent>().Camera;
-        if (camera.GetProjectionType() != SceneCamera::ProjectionType::Perspective)
-            return false;
-
-        const f32 tangent = std::tan(camera.GetPerspectiveVerticalFOV() * 0.5f);
-        const f32 aspect = camera.GetAspectRatio();
-        const f32 nearRadius = camera.GetPerspectiveNearClip() *
-                               glm::length(glm::vec3(tangent * aspect, tangent, 1.0f));
-        if (!std::isfinite(nearRadius) || nearRadius <= 0.0f)
-            return false;
-        SyncStrategyCameraOrigin(*state, *settings, scene->GetWorldOrigin());
-        const auto ground = [&](glm::vec2 xz, f32 radius)
-        {
-            return QueryStrategyGround(*scene->GetPhysicsScene(), xz, radius, settings->GroundBottom, settings->GroundTop);
-        };
-        const auto pose = StepStrategyCamera(*state, *settings, dt, *intent, nearRadius, ground);
-        auto& transform = entity->GetComponent<TransformComponent>();
-        transform.Translation = pose.Position;
-        transform.SetRotationEuler(pose.Rotation);
-        return true;
+        GamePointer::Show(static_cast<u32>(shape));
     }
 
     static void Input_SetCursorMode(i32 mode)
@@ -5429,7 +5422,10 @@ namespace OloEngine
         OLO_ADD_INTERNAL_CALL(Input_IsMouseButtonDown);
         OLO_ADD_INTERNAL_CALL(Input_GetMouseScrollDelta);
         OLO_ADD_INTERNAL_CALL(Input_GetMouseScrollYTotal);
-        OLO_ADD_INTERNAL_CALL(StrategyCamera_Step);
+        OLO_ADD_INTERNAL_CALL(StrategyCamera_LookFrom);
+        OLO_ADD_INTERNAL_CALL(StrategyCamera_Allow);
+        OLO_ADD_INTERNAL_CALL(StrategyCamera_GetGesture);
+        OLO_ADD_INTERNAL_CALL(Input_ShowPointer);
         OLO_ADD_INTERNAL_CALL(Input_SetCursorMode);
         OLO_ADD_INTERNAL_CALL(Input_GetCursorMode);
 

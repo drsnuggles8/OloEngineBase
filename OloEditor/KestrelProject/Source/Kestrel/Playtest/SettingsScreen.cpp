@@ -27,11 +27,11 @@ namespace Kestrel
 
         // Rebinding them waits for input actions (#2083).
         constexpr std::array<SettingsScreen::KeyRow, 28> kKeys{ {
-            { "W A S D / arrow keys", "Move the camera" },
-            { "Mouse at the screen edge", "Move the camera" },
-            { "Middle mouse drag", "Drag the view" },
-            { "Right mouse drag, Q / E", "Turn the view" },
-            { "Mouse wheel, Page Up / Page Down", "Zoom" },
+            { "Right mouse drag", "Turn and tilt the view round the place under the pointer" },
+            { "Mouse wheel", "Zoom to the place under the pointer" },
+            { "Middle mouse drag", "Move the ground with the pointer" },
+            { "W A S D / arrow keys, screen edge", "Move over the mountain" },
+            { "Q / E, Page Up / Page Down", "Turn and zoom round the middle of the view" },
             { "Space", "Pause or resume the clock" },
             { "- / =", "Slower / faster" },
             { "1 - 9", "Choose a building in the build menu" },
@@ -157,6 +157,8 @@ namespace Kestrel
         OLO_CORE_INFO("[Menu] Settings applied: {} {}x{}, vsync {}, graphics {}, master volume {:.2f}, theme {}, saved {}", ToString(m_Edit.Display.Mode),
                       m_Edit.Display.Width, m_Edit.Display.Height, m_Edit.Display.VSync, QualityPresetToString(m_Edit.Graphics.Preset),
                       m_Edit.Audio.MasterVolume, Menu::ThemeFor(m_Edit.Interface.Theme).Key, saved);
+        OLO_CORE_INFO("[Menu] Camera controls: turning speed {:.2f}, sideways {}, up and down {}", m_Edit.Controls.CameraTurnSpeed,
+                      m_Edit.Controls.InvertCameraTurn ? "inverted" : "normal", m_Edit.Controls.InvertCameraTilt ? "inverted" : "normal");
         return saved;
     }
 
@@ -361,6 +363,16 @@ namespace Kestrel
 
     void SettingsScreen::DrawControls(Menu::Ui& ui)
     {
+        auto& controls = m_Edit.Controls;
+        constexpr auto percentOf = [](const f32 speed)
+        { return static_cast<i32>(std::lround(speed * 100.0f)); };
+        constexpr i32 least = static_cast<i32>(UserControlSettings::LeastTurnSpeed * 100.0f);
+        constexpr i32 largest = static_cast<i32>(UserControlSettings::LargestTurnSpeed * 100.0f);
+        if (i32 percent = percentOf(controls.CameraTurnSpeed); ui.Slider("Camera turning speed", percent, least, largest, " %"))
+            controls.CameraTurnSpeed = static_cast<f32>(std::clamp(percent, least, largest)) / 100.0f;
+        ui.Toggle("Turn the other way when dragging sideways", controls.InvertCameraTurn);
+        ui.Toggle("Tilt the other way when dragging up and down", controls.InvertCameraTilt);
+        ui.Spacing();
         ui.Note("Rebinding keys is not available yet (#2083). These are KESTREL's keys (Page Up / Page Down scroll the list):");
         ui.Spacing();
         DrawKeys(ui);

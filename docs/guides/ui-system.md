@@ -145,12 +145,23 @@ All interactive widgets have an `m_Interactable` flag. Set to `false` to disable
 - `m_ScrollPosition`, `m_ContentSize`
 - Everything under it is cut off at its edges, for drawing and for the pointer; an open dropdown list
   too, and a field scrolled out of view closes its list. Its children take its
-  scroll position off their own. `StrategyCamera.StepFromInput` takes a `wheelTaken` flag, so a panel
-  that scrolls under the pointer does not zoom the camera too.
+  scroll position off their own. A script tells its `StrategyCamera` with `Allow(..., wheel: false)` that
+  a panel scrolls under the pointer, so the wheel does not zoom the camera too.
 - `m_ScrollDirection` — `Vertical`, `Horizontal`, `Both`
 - `m_ScrollSpeed`
 - `m_ShowHorizontalScrollbar`, `m_ShowVerticalScrollbar`
 - `m_ScrollbarColor`, `m_ScrollbarTrackColor`
+
+## The game's own mouse pointer
+
+`GamePointer` ([GamePointer.h](../../OloEngine/src/OloEngine/Core/GamePointer.h)) makes system cursors from the
+game's pictures, so the pointer never lags behind the hand. A game registers how many shapes it has and
+a function that draws one at a given scale (`SetPictures`); the engine asks for the window's display
+scaling, so draw from shapes and not from one bitmap. C# and Lua pick a shape with `Input.ShowPointer(n)`.
+A drag that turns something calls `Input::HoldPointer`: the pointer is hidden and, for everybody else,
+rests at that place until `LetPointerGo`.
+Over an ImGui window, the editor's panels included, ImGui keeps its own pointer. KESTREL's shapes:
+[kestrel-game-ui.md](kestrel-game-ui.md#the-mouse-pointer).
 
 ## Management screens
 

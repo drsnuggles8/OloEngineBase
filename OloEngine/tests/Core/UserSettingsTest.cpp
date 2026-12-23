@@ -35,6 +35,9 @@ namespace OloEngine::Tests
             s.Graphics.Bloom = true;
             s.Graphics.Preset = QualityPreset::Custom;
             s.Audio.MasterVolume = 0.35f;
+            s.Controls.CameraTurnSpeed = 1.75f;
+            s.Controls.InvertCameraTurn = true;
+            s.Controls.InvertCameraTilt = true;
             s.Interface.Theme = "glacier-instrument";
             s.Interface.FrameRate = FrameRateDisplay::FpsAndTime;
             return s;
@@ -91,6 +94,9 @@ namespace OloEngine::Tests
         EXPECT_EQ(loaded.Settings.Display, original.Display);
         EXPECT_EQ(loaded.Settings.Graphics, original.Graphics);
         EXPECT_FLOAT_EQ(loaded.Settings.Audio.MasterVolume, 0.35f);
+        EXPECT_FLOAT_EQ(loaded.Settings.Controls.CameraTurnSpeed, 1.75f);
+        EXPECT_TRUE(loaded.Settings.Controls.InvertCameraTurn);
+        EXPECT_TRUE(loaded.Settings.Controls.InvertCameraTilt);
         EXPECT_EQ(loaded.Settings.Interface.Theme, "glacier-instrument");
         EXPECT_EQ(loaded.Settings.Interface.FrameRate, FrameRateDisplay::FpsAndTime);
     }
@@ -214,16 +220,21 @@ namespace OloEngine::Tests
                                                 "  Graphics:\n"
                                                 "    Preset: Medium\n"
                                                 "  Audio:\n"
-                                                "    MasterVolume: .nan\n");
+                                                "    MasterVolume: .nan\n"
+                                                "  Controls:\n"
+                                                "    CameraTurnSpeed: 40\n"
+                                                "    InvertCameraTilt: true\n");
         EXPECT_EQ(loaded.Source, UserSettingsSource::File);
-        // Mode, Width (whose Height then has no partner) and the volume.
-        EXPECT_EQ(loaded.Problems.Num(), 4);
+        // Mode, Width (whose Height then has no partner), the volume and the turning speed.
+        EXPECT_EQ(loaded.Problems.Num(), 5);
         EXPECT_EQ(loaded.Settings.Display.Mode, WindowMode::BorderlessFullscreen);
         EXPECT_EQ(loaded.Settings.Display.Width, 0u);
         EXPECT_EQ(loaded.Settings.Display.Height, 0u);
         EXPECT_TRUE(loaded.Settings.Display.VSync);
         EXPECT_EQ(loaded.Settings.Graphics.Preset, QualityPreset::Medium);
         EXPECT_FLOAT_EQ(loaded.Settings.Audio.MasterVolume, 1.0f);
+        EXPECT_FLOAT_EQ(loaded.Settings.Controls.CameraTurnSpeed, 1.0f);
+        EXPECT_TRUE(loaded.Settings.Controls.InvertCameraTilt);
     }
 
     TEST(UserSettingsTest, ANamedPresetOwnsItsOptionsAndCustomKeepsThePlayers)
@@ -391,6 +402,18 @@ namespace OloEngine::Tests
         b.Audio.MasterVolume = a.Audio.MasterVolume - 0.00001f;
         EXPECT_TRUE(Equivalent(a, b));
         b.Audio.MasterVolume = 0.5f;
+        EXPECT_FALSE(Equivalent(a, b));
+
+        b = a;
+        b.Controls.CameraTurnSpeed = a.Controls.CameraTurnSpeed + 0.00001f;
+        EXPECT_TRUE(Equivalent(a, b));
+        b.Controls.CameraTurnSpeed = 1.5f;
+        EXPECT_FALSE(Equivalent(a, b));
+        b = a;
+        b.Controls.InvertCameraTurn = true;
+        EXPECT_FALSE(Equivalent(a, b)) << "Apply stays available for a switch alone";
+        b = a;
+        b.Controls.InvertCameraTilt = true;
         EXPECT_FALSE(Equivalent(a, b));
     }
 

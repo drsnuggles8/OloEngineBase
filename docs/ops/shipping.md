@@ -337,9 +337,9 @@ checks that the game's state digest changes while it runs and holds while the pa
 **Return to main menu**. It fails unless every entry starts from the same state digest and
 entity count, and the main menu has the same entity count each time: nothing may leak from
 one game into the next. `-Settings` launches three times on one clean profile. The first launch
-changes the window mode and size, vertical sync, the graphics preset and the master volume, and
-applies them. It does not change the UI theme (its save is the unit-tested
-`UserSettings::SaveInterface` path) and the Controls tab has nothing to change. The second must read the same values back and open
+changes the window mode and size, vertical sync, the graphics preset, the master volume, the camera's
+turning speed and its tilt direction, and applies them. It does not change the UI theme (its save is the
+unit-tested `UserSettings::SaveInterface` path). The second must read the same values back and open
 in them. The third starts from a corrupt `Settings.yaml` and must log the error, keep the file as
 `Settings.yaml.unreadable` and open with the defaults. `-SaveLoad` starts a new sandbox from the
 main menu, lets it run, pauses it and quick-saves; a second launch chooses **Continue** and must
@@ -365,7 +365,8 @@ restore fails. Which file a save goes to:
 
 **Settings** has five tabs: Graphics (preset and options), Display (borderless fullscreen,
 windowed or exclusive fullscreen, the window size or video mode, and vertical sync), Audio
-(master volume), Controls (the key reference; rebinding is #2083) and Interface (the UI theme, and
+(master volume), Controls (how fast and which way the right mouse button turns the camera, and the
+key reference; rebinding is #2083) and Interface (the UI theme, and
 the frame rate in the lower left corner: off, FPS, or FPS with frame time; **F3** switches it in the game).
 The menus are drawn in the chosen theme and work with the mouse or the keyboard (Up, Down or Tab
 to move, Enter or Space to choose, Left and Right to change a value, Page Up and Page Down to

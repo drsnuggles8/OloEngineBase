@@ -44,7 +44,21 @@ namespace Kestrel
             CheckBuiltRows();
             CheckOverlayControl();
             CheckLiveNotes();
+            CheckPointer();
             Require(Marshal.SizeOf<ConstructionCommands.Placement>() == 192, "native placement payload size");
+        }
+
+        // The pointer tells what the mouse does now (#2205).
+        private static void CheckPointer()
+        {
+            const StrategyCameraGesture none = StrategyCameraGesture.None;
+            Require(PointerChoice.For(none, false, true, false) == PointerShape.Select, "no tool selects");
+            Require(PointerChoice.For(none, true, true, false) == PointerShape.Build, "a tool that can build here says so");
+            Require(PointerChoice.For(none, true, true, true) == PointerShape.NotAllowed, "and says when a click would do nothing");
+            Require(PointerChoice.For(none, true, false, true) == PointerShape.Select, "over a panel the pointer selects");
+            Require(PointerChoice.For(StrategyCameraGesture.Turn, true, true, true) == PointerShape.Turn &&
+                    PointerChoice.For(StrategyCameraGesture.Grab, true, false, false) == PointerShape.Drag,
+                    "what the hand holds comes first, also when the pointer has run over a panel");
         }
 
         private static void CheckTrail()

@@ -9,6 +9,7 @@
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Presentation/CameraObstacles.h"
 #include "Kestrel/Playtest/KestrelStress.h"
 #include "Kestrel/Time/KestrelCalendar.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
@@ -1272,6 +1273,8 @@ namespace Kestrel::GuestCrowd
         // takes one callback per module: this is the whole module's).
         void PresentFrame(Scene& scene, f32 frameSeconds)
         {
+            // The module's one frame hook, so what the camera must not enter goes out from here too.
+            CameraObstacles::Present(scene);
             const Application* app = Application::TryGet();
             if (!app || app->IsHeadless())
                 return;

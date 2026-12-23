@@ -101,6 +101,8 @@ namespace Kestrel
         }
 
         internal bool NeedsBottom => !m_HasBottom;
+        /// <summary>The line under the pointer cannot be built, so a click there would do nothing.</summary>
+        internal bool ClickRefused { get; private set; }
         public bool IsActive => m_Selected >= 0 && m_Selected < m_Types.Length;
         /// <summary>The pinned towers' distances along the line, nearest the bottom station first.</summary>
         internal IReadOnlyList<float> Pins => m_Pins;
@@ -209,6 +211,7 @@ namespace Kestrel
         {
             receipt = null;
             completion = null;
+            ClickRefused = false;
             RefreshIfStale();
             LiftTypeDefinition type = Selected;
             if (type == null)
@@ -258,6 +261,7 @@ namespace Kestrel
             Quote quote = QuoteLine(type, top, worldOrigin, click);
             ApplyGhosts();
             string refusal = quote.Refusal;
+            ClickRefused = refusal != null;
             long cost = quote.Cost;
             float halfWidth = quote.HalfWidth, length = quote.Length, rise = quote.Rise, least = quote.Least;
             int capacity = quote.Capacity, towers = quote.Towers, kind = quote.Kind;

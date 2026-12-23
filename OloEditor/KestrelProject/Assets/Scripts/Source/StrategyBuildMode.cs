@@ -59,6 +59,8 @@ namespace Kestrel
         private bool m_Valley;
         private int m_PreviousControls;
         private bool m_LeftWasDown;
+        // The tool would do nothing at the pointer; the pointer says so.
+        private bool m_ClickRefused;
         // The active tool's line (what to do next), and what else it knows, for the line's tooltip.
         private string m_Line = "", m_LineInfo = "";
         private KestrelHud m_Hud;
@@ -211,7 +213,7 @@ namespace Kestrel
         /// <summary>Looks at the opening view's place from <paramref name="distance"/> metres.</summary>
         internal void ViewFrom(float distance)
         {
-            m_Camera = new StrategyCamera(new StrategyCameraSettings
+            m_Camera ??= new StrategyCamera(this, new StrategyCameraSettings
             {
                 MinFocus = new Vector2(-4990),
                 MaxFocus = new Vector2(4990),
@@ -219,7 +221,8 @@ namespace Kestrel
                 MaxDistance = 17000,
                 GroundBottom = GroundBottom,
                 GroundTop = GroundTop
-            }, new Vector2(m_Focus.X, m_Focus.Z), m_Focus.Y, 0, 1.0f, distance);
+            });
+            m_Camera.LookFrom(m_Focus, 0, 1.0f, distance);
         }
 
         private void OnCreate()
@@ -427,6 +430,7 @@ namespace Kestrel
             // the next tick should cancel the rename only, not the sketch.
             UpdateToolAndHistory(overViewport && !naming);
 
+            m_ClickRefused = false;
             string detail = "";
             if (m_Trail.Active)
             {
@@ -435,6 +439,8 @@ namespace Kestrel
                 if (overWorld && Camera.RenderedScreenToWorldRay(uv, out Vector3 origin, out Vector3 direction) &&
                     TryTerrainRay(origin, direction, 40000, out RaycastHit hit))
                     hitPoint = hit.Position + ConstructionCommands.WorldOrigin;
+                // A sketch may be impossible as it is and still take the next point.
+                m_ClickRefused = !hitPoint.HasValue;
                 detail = m_Trail.Update(hitPoint, confirm, overViewport, m_Request);
                 // Undo or redo can change the subject while a sketch stays active.
                 if (m_Trail.SubmittedSubject is ulong subject)
@@ -452,8 +458,10 @@ namespace Kestrel
 
             ShowLine(IsToolActive ? detail : "");
 
-            if (onScreen && !naming && !m_Trail.Naming)
-                m_Camera.StepFromInput(this, dt, cursor, viewport, m_Hud?.TakesWheel(cursor, viewport) == true);
+            // The engine moves the camera once per displayed frame; here it learns what belongs to it.
+            m_Camera.Allow(keyboard: onScreen && !naming && !m_Trail.Naming, pointerOnWorld: overWorld,
+                           wheel: onScreen && m_Hud?.TakesWheel(cursor, viewport) != true);
+            Input.ShowPointer((int)PointerChoice.For(m_Camera.Gesture, IsToolActive, overWorld, m_ClickRefused));
         }
 
         private void UpdateToolAndHistory(bool active)
@@ -624,6 +632,7 @@ namespace Kestrel
                 !TryTerrainRay(origin, direction, 40000, out RaycastHit hit))
             {
                 HideGhost();
+                m_ClickRefused = true;
                 return $"{definition.Name}: point at the ground where it should stand";
             }
 
@@ -645,6 +654,7 @@ namespace Kestrel
             }
 
             string refusal = ConstructionCommands.PlacementRefusal(definition, absoluteHit, out float centerY, out _);
+            m_ClickRefused = refusal != null;
             centerY = refusal == null ? centerY - worldOrigin.Y : hit.Position.Y + definition.Size.Y * 0.5f;
             ShowGhost(new Vector3(hit.Position.X, centerY, hit.Position.Z), definition.Size, refusal == null);
             string build = $"Click to build the {definition.Name.ToLowerInvariant()} for {KestrelMoney.FormatMoney(definition.Cost)}";
@@ -670,6 +680,7 @@ namespace Kestrel
             }
             bool shift = Input.IsKeyDown(KeyCode.LeftShift) || Input.IsKeyDown(KeyCode.RightShift);
             string status = m_Lifts.Update(hit, worldOrigin, confirm, shift, m_Request.IsPending, out CommandReceipt? receipt, out string completion);
+            m_ClickRefused = !hit.HasValue || m_Lifts.ClickRefused;
             if (receipt.HasValue)
                 Track(receipt.Value, completion);
             // A line outside the base can still be a transfer lift.

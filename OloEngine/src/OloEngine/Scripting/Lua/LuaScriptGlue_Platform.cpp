@@ -715,6 +715,16 @@ namespace OloEngine
                 pos -= scene->GetViewportOffset();
             return { pos.x, pos.y };
         };
+        // One of the game's own pointers, by its number (Core/GamePointer.h).
+        inputTable["ShowPointer"] = [](i32 shape)
+        {
+            if (shape < 0)
+            {
+                OLO_CORE_WARN("[Lua] Input.ShowPointer: {} is not a pointer shape; ignored", shape);
+                return;
+            }
+            GamePointer::Show(static_cast<u32>(shape));
+        };
         // Cursor capture for FPS mouse-look. Pass a CursorMode.* constant.
         // CursorMode.Locked hides + pins the cursor and makes GetMousePosition
         // report unbounded virtual motion (no window-edge stall).

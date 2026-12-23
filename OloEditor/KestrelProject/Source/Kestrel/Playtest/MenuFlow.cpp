@@ -45,6 +45,7 @@ namespace Kestrel
         constexpr u32 kCheckWidth = 1600;
         constexpr u32 kCheckHeight = 900;
         constexpr f32 kCheckVolume = 0.35f;
+        constexpr f32 kCheckTurnSpeed = 1.5f;
         constexpr auto kStillSaving = "The last save is still being written. Try again in a moment.";
         // Half a second at 60 frames a second, less at a higher rate: long enough that a close asked
         // for together with the save does not go through before the question is on screen.
@@ -631,6 +632,8 @@ namespace Kestrel
                 edit.Display.VSync = true;
                 edit.Graphics.SelectPreset(QualityPreset::Medium);
                 edit.Audio.MasterVolume = kCheckVolume;
+                edit.Controls.CameraTurnSpeed = kCheckTurnSpeed;
+                edit.Controls.InvertCameraTilt = true;
                 if (!settings.Apply())
                     step.Request = GameAppShellRequest::Fail("[Menu] The changed settings could not be saved");
             }
@@ -656,7 +659,8 @@ namespace Kestrel
         const auto& s = UserSettings::Get();
         const bool readBack = loaded.Source == UserSettingsSource::File && loaded.Problems.IsEmpty() && s.Display.Mode == WindowMode::Windowed &&
                               s.Display.Width == kCheckWidth && s.Display.Height == kCheckHeight && s.Display.VSync &&
-                              s.Graphics.Preset == QualityPreset::Medium && std::abs(s.Audio.MasterVolume - kCheckVolume) < 1e-4f;
+                              s.Graphics.Preset == QualityPreset::Medium && std::abs(s.Audio.MasterVolume - kCheckVolume) < 1e-4f &&
+                              std::abs(s.Controls.CameraTurnSpeed - kCheckTurnSpeed) < 1e-4f && s.Controls.InvertCameraTilt;
         if (!readBack || !WindowedAtCheckSize(window) || !window.IsVSync())
         {
             step.Request = GameAppShellRequest::Fail(FString(std::string_view(std::format(
@@ -665,8 +669,8 @@ namespace Kestrel
                 window.GetWidth(), window.GetHeight(), window.IsVSync()))));
             return step;
         }
-        OLO_CORE_INFO("[Menu] Settings read back from {}: Windowed {}x{}, vsync on, Medium, master volume {:.2f}", UserSettings::GetPath().string(),
-                      window.GetWidth(), window.GetHeight(), s.Audio.MasterVolume);
+        OLO_CORE_INFO("[Menu] Settings read back from {}: Windowed {}x{}, vsync on, Medium, master volume {:.2f}, camera turning speed {:.2f}, tilt inverted",
+                      UserSettings::GetPath().string(), window.GetWidth(), window.GetHeight(), s.Audio.MasterVolume, s.Controls.CameraTurnSpeed);
         step.Request = GameAppShellRequest::Quit();
         return step;
     }

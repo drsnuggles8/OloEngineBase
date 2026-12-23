@@ -62,6 +62,9 @@ namespace Kestrel::Menu
         glm::vec4 AccentHover{};
         glm::vec4 AccentSoft{};
 
+        // The Closed and Test states' own colours: the pointers' signs (PointerShapes.h).
+        glm::vec4 StateClosed{};
+        glm::vec4 StateTest{};
         // Warnings use the Test (caution) state colours: a soft fill, a border and readable ink.
         glm::vec4 StateTestSoft{};
         glm::vec4 StateTestBorder{};

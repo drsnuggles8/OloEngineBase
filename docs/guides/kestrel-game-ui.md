@@ -74,6 +74,25 @@ menu, research, the resort's panel, the advance dialog or the selection's panel,
 when a tool or the piste name field was active at the start of the step. A new panel that closes on
 Esc must consume it too. The pause menu is the shell's alone; the HUD has none of its own.
 
+## The mouse pointer
+
+In the packaged game KESTREL has its own pointer (#2205): five shapes, drawn from outlines in the
+player's theme by `Source/Kestrel/Presentation/PointerShapes.cpp`, which take their colours from the
+theme's tokens. The shell registers them and shows **select** on every menu; in the game
+`StrategyBuildMode` says each tick which one fits (`PointerChoice.For`):
+
+| Shape | When |
+| --- | --- |
+| Select (a dart, a signpost's arrow, a brass handle or a pencil, by theme) | No tool, or over a panel |
+| Build (with a plus on a disc) | A tool is chosen and a click does something here |
+| Not allowed (with a bar on an octagon) | A tool is chosen and a click would do nothing here |
+| Drag (four arrows) | The middle button moves the ground |
+| Turn (two arrows round a dot) | The right button is down, or Q or E turns the view. While the hand turns, the pointer is hidden and held |
+
+`KestrelPointer.*` checks contrast, that the shapes differ without colour, and every display scaling, and
+writes `KestrelPointers.png`. In editor Play the editor's own pointer shows. How the camera answers the
+mouse: [camera-and-pointer.md](../../OloEditor/KestrelProject/docs/experience/camera-and-pointer.md).
+
 ## Build menu and map overlays
 
 `Kestrel.UI.KestrelBuildDock` (on the `Build Dock` widget) runs the dock, the menu and the legend (#1754).

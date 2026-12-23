@@ -102,6 +102,18 @@ namespace OloEngine
     [[nodiscard]] std::string_view ToString(FrameRateDisplay display);
     [[nodiscard]] bool TryParseFrameRateDisplay(std::string_view token, FrameRateDisplay& out);
 
+    // What a camera driven by the mouse reads (StrategyCameraDriver).
+    struct UserControlSettings
+    {
+        static constexpr f32 LeastTurnSpeed = 0.25f;
+        static constexpr f32 LargestTurnSpeed = 3.0f;
+        // A share of the game's own turning speed.
+        f32 CameraTurnSpeed = 1.0f;
+        // Turn the sideways, or the up and down, direction of a turning drag round.
+        bool InvertCameraTurn = false;
+        bool InvertCameraTilt = false;
+    };
+
     struct UserInterfaceSettings
     {
         // The game's UI theme by its key; empty means the game's default theme. The engine
@@ -117,11 +129,12 @@ namespace OloEngine
         UserDisplaySettings Display;
         UserGraphicsSettings Graphics;
         UserAudioSettings Audio;
+        UserControlSettings Controls;
         UserInterfaceSettings Interface;
     };
 
-    // Whether two settings would set the game up the same way. Volumes compare within 1e-4 (the
-    // file keeps four decimals), never with == on a float.
+    // Whether two settings would set the game up the same way. Volumes and speeds compare within
+    // 1e-4 (the file keeps four decimals), never with == on a float.
     [[nodiscard]] bool Equivalent(const UserSettingsData& a, const UserSettingsData& b);
 
     enum class UserSettingsSource : u8
