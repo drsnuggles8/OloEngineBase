@@ -547,9 +547,9 @@ namespace Kestrel::Tests
         EXPECT_EQ(beside.Clearing, alone.Clearing);
     }
 
-    // The first command after a load asks for the neighbours before anything else has
-    // read the height field.
-    TEST_F(KestrelLevelGround, DemolishingFirstAfterALoadStillProtectsTheNeighbours)
+    // A command may ask what a record's ground moves before anything else has read the
+    // height field: the first one after a load does.
+    TEST_F(KestrelLevelGround, TheFirstQuestionAfterALoadFindsTheSameMovedGround)
     {
         const auto& site = StartSlope(*m_Scene, Slope(0.0f, 0.12f), kCoarse);
         Apply(*m_Scene, C::kPlace, Building(*m_Scene, "kestrel.building.restaurant", 114.5f, 120)); // 1
@@ -560,6 +560,27 @@ namespace Kestrel::Tests
         Apply(*m_Scene, Trails::kBuildTrail, Piste(*m_Scene, "kestrel.piste_rule.eu_red", { { 100, 200 }, { 100, 40 } })); // 2
         ASSERT_EQ(site.Records.Num(), 2);
         const auto saved = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        const auto load = [&]
+        {
+            auto loaded = Scene::Create();
+            loaded->SetRenderingEnabled(false);
+            EXPECT_TRUE(SaveGameSerializer::RestoreSceneState(*loaded, saved));
+            return loaded;
+        };
+        const auto movedIn = [](const Scene& scene)
+        {
+            const auto& construction = *C::Find(scene);
+            TArray<u32> samples;
+            const auto verdict = C::MovedSamples(scene, construction, construction.Records[0].Terrain, samples);
+            EXPECT_TRUE(verdict.Accepted) << verdict.Reason;
+            return std::vector<u32>(samples.begin(), samples.end());
+        };
+        const auto moved = movedIn(*m_Scene);
+        ASSERT_FALSE(moved.empty());
+        ASSERT_GT(moved.front(), static_cast<u32>(kCoarse)) << "none of them on the parcel's first row";
+        const auto fresh = load();
+        EXPECT_EQ(movedIn(*fresh), moved);
+
         const auto demolished = [&](Scene& scene)
         {
             Apply(scene, C::kDemolish, C::ObjectCommand{ 1 });
@@ -569,9 +590,7 @@ namespace Kestrel::Tests
         const auto expected = demolished(*m_Scene);
         ASSERT_NE(expected, drawn) << "the piste is measured again on the returned ground";
 
-        auto loaded = Scene::Create();
-        loaded->SetRenderingEnabled(false);
-        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*loaded, saved));
+        auto loaded = load();
         EXPECT_EQ(demolished(*loaded), expected);
         EXPECT_EQ(StateDigest::Compute(*loaded), StateDigest::Compute(*m_Scene));
     }
