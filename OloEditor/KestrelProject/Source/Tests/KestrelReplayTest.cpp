@@ -31,6 +31,8 @@
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Network/KestrelTrailTool.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
+#include "Kestrel/Presentation/GuestFlow.h"
+#include "Kestrel/Presentation/KestrelOverlays.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Probe/KestrelProbeSystem.h"
 #include "Kestrel/Research/KestrelResearch.h"
@@ -57,11 +59,14 @@
 #include "OloEngine/Project/GameModule/GameTrace.h"
 #include "OloEngine/Renderer/QualityTiering.h"
 #include "OloEngine/Renderer/Renderer3D.h"
+#include "OloEngine/Renderer/Texture.h"
 #include "OloEngine/SaveGame/SaveGameFile.h"
 #include "OloEngine/SaveGame/SaveGameManager.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/SceneSerializer.h"
+#include "OloEngine/Terrain/TerrainDataOverlay.h"
+#include "OloEngine/Terrain/TerrainMaterial.h"
 
 #include <nlohmann/json.hpp>
 
@@ -76,8 +81,11 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
+#include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace Kestrel::Tests
@@ -1472,6 +1480,9 @@ namespace Kestrel::Tests
             bool EditorSteps = false;
             // Guests on screen (#1863): the crowd presentation runs every frame.
             bool GuestCrowd = false;
+            // The Guests overlay (#1861) placed on the terrain and taken off again, over and
+            // over, with everything the HUD reads of it.
+            bool GuestFlow = false;
         };
 
         // Every speed (1 to Clock::kMaxSpeed), every way of pacing that must not matter.
@@ -1492,6 +1503,75 @@ namespace Kestrel::Tests
             { "EditorFixedStep", GameReplayPace::AsFastAsPossible, 0, std::nullopt, false, std::nullopt, true },
             { "GuestCrowd", GameReplayPace::AsFastAsPossible, 0, std::nullopt, false, std::nullopt, false, true },
             { "GuestCrowdMovingCamera", GameReplayPace::AsFastAsPossible, 0, std::nullopt, true, std::nullopt, false, true },
+            { "GuestFlow", GameReplayPace::AsFastAsPossible, 0, std::nullopt, false, std::nullopt, false, false, true },
+            { "GuestFlowSpeed1MovingCamera", GameReplayPace::Level, 1, std::nullopt, true, std::nullopt, false, false, true },
+        };
+
+        // What a placed overlay projects, without a renderer to make one.
+        class OverlayTextureStandIn final : public Texture2D
+        {
+          public:
+            const TextureSpecification& GetSpecification() const override
+            {
+                return m_Specification;
+            }
+            u32 GetWidth() const override
+            {
+                return 1;
+            }
+            u32 GetHeight() const override
+            {
+                return 1;
+            }
+            u32 GetRendererID() const override
+            {
+                return 0;
+            }
+            RHI::ResourceHandle GetRHIHandle() const override
+            {
+                return {};
+            }
+            std::string_view GetPath() const override
+            {
+                return {};
+            }
+            void SetData(void*, u32) override {}
+            void Invalidate(std::string_view, u32, u32, const void*, u32) override {}
+            void Bind(u32) const override {}
+            bool IsLoaded() const override
+            {
+                return true;
+            }
+            bool HasAlphaChannel() const override
+            {
+                return true;
+            }
+            bool GetData(TArray64<u8>&, u32) const override
+            {
+                return false;
+            }
+            AssetType GetAssetType() const override
+            {
+                return AssetType::Texture2D;
+            }
+            void SubImage(u32, u32, u32, u32, const void*, u32) override {}
+            u32 GetMipLevelCount() const override
+            {
+                return 1;
+            }
+            bool RegenerateMips() override
+            {
+                return true;
+            }
+            void SetAlphaCoverageCutoff(f32) override {}
+            f32 GetAlphaCoverageCutoff() const override
+            {
+                return 0.0f;
+            }
+            void Resize(u32, u32) override {}
+
+          private:
+            TextureSpecification m_Specification;
         };
 
         // The renderer's tier knobs, put back after a preset variant.
@@ -1658,6 +1738,49 @@ namespace Kestrel::Tests
             };
         }
 
+        // Everything the overlay asks of the module: its picture and text (once in sixty
+        // frames, the HUD's once a second), the text under the pointer, the lift a click
+        // opens and a lift panel's queue. The picture is shown as TerrainOverlay.Show queues it
+        // and hidden again two frames later, over and over: a fast replay is a few frames long.
+        // Its texture is a stand-in, so the bake's pixels and the upload are not covered here.
+        u32 mostRead = 0, framesOn = 0, framesOff = 0;
+        if (variant.GuestFlow)
+        {
+            options.BeforeStep = [before = options.BeforeStep, &mostRead, &framesOn, &framesOff, texture = Ref<Texture2D>(Ref<OverlayTextureStandIn>::Create()),
+                                  presentation = TerrainOverlayPresentation{}, shownOn = u64{ 0 }, frames = 0u](Scene& stepped) mutable
+            {
+                if (before)
+                    before(stepped);
+                const u32 at = frames++;
+                const u32 phase = at % 4;
+                const auto ground = shownOn != 0 ? stepped.TryGetEntityWithUUID(UUID(shownOn)) : std::nullopt;
+                const bool on = ground && IsTerrainOverlayShown(stepped, *ground);
+                EXPECT_EQ(on, shownOn != 0 && (phase == 1 || phase == 2)) << "frame " << at;
+                ++(on ? framesOn : framesOff);
+
+                const auto reading = GuestFlow::Read(stepped);
+                mostRead = std::max(mostRead, reading.Guests);
+                (void)GuestFlow::DescribeAt(stepped, reading, glm::vec3(0.0f));
+                (void)GuestFlow::LiftAt(stepped, reading, glm::vec3(0.0f));
+                if (!reading.Lifts.IsEmpty())
+                    (void)GuestFlow::ReadLift(stepped, reading.Lifts[0].Id);
+                if (at % 60 == 0)
+                {
+                    (void)Overlays::Revision(stepped, Overlays::Kind::Guests);
+                    Overlays::Description description;
+                    TerrainOverlayField field;
+                    u64 terrain = 0;
+                    std::string reason;
+                    EXPECT_TRUE(Overlays::Describe(stepped, Overlays::Kind::Guests, description, reason)) << reason;
+                    ASSERT_TRUE(Overlays::BuildField(stepped, Overlays::Kind::Guests, field, terrain, reason)) << reason;
+                    shownOn = terrain;
+                    presentation.Region = CropTerrainOverlay(field).Region;
+                }
+                if (phase % 2 == 0)
+                    stepped.ScriptSetTerrainOverlay(UUID(shownOn), phase == 0 ? texture : nullptr, presentation);
+            };
+        }
+
         const auto report = ReplayGameTrace(*scene, trace, options);
         scene->OnRuntimeStop();
         ASSERT_TRUE(report.Matched) << scenario.Name << " / " << variant.Name << ":\n"
@@ -1665,6 +1788,14 @@ namespace Kestrel::Tests
         EXPECT_EQ(report.CheckpointsCompared, trace.Checkpoints.size());
         if (variant.GuestCrowd && scenario.ExpectGuests)
             EXPECT_GT(mostDrawn, 0u) << "the crowd drew guests, so the case is not vacuous";
+        if (variant.GuestFlow)
+            EXPECT_GT(framesOn, 0u) << "the overlay was on the terrain";
+        if (variant.GuestFlow && scenario.ExpectGuests)
+        {
+            EXPECT_GT(mostRead, 0u) << "the overlay read guests, so the case is not vacuous";
+            EXPECT_GT(framesOff, 1u) << "and the overlay was taken off again";
+        }
+        RecordProperty("overlay_frames_on", std::to_string(framesOn));
         RecordProperty("checkpoints", std::to_string(report.CheckpointsCompared));
         RecordProperty("most_guests_drawn", std::to_string(mostDrawn));
         RecordProperty("engine_steps", std::to_string(report.EngineSteps));
@@ -1809,6 +1940,92 @@ namespace Kestrel::Tests
         EXPECT_EQ(report.CheckpointsCompared, trace->Checkpoints.size());
         EXPECT_EQ(report.CommandsInjected, trace->Commands.size());
         resumed->OnRuntimeStop();
+    }
+
+    // Continue in the game (#2163): the start valley, played, saved and loaded over a fresh copy of its
+    // scene. The simulated snow is in the digest; what the ground is drawn with is not, and it was lost:
+    // the resort came back green. So the two worlds are also compared as scene files.
+    TEST(KestrelSaveResume, TheStartValleyKeepsItsSnowAndItsGround)
+    {
+        const auto open = []
+        {
+            auto scene = Scene::Create();
+            scene->SetRenderingEnabled(false);
+            EXPECT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets/Scenes/KestrelStart.olo"));
+            // Two worlds share one script engine, which refreshes the HUD's clock in only one of them.
+            for (auto [entity, script] : scene->GetAllEntitiesWith<ScriptComponent>().each())
+                script.ClassName.clear();
+            scene->PinGameContent();
+            return scene;
+        };
+        const auto layers = [](Scene& scene)
+        {
+            std::vector<std::string> names;
+            for (auto [entity, terrain] : scene.GetAllEntitiesWith<TerrainComponent>().each())
+            {
+                for (u32 i = 0; terrain.m_Material && i < terrain.m_Material->GetLayerCount(); ++i)
+                {
+                    const auto& layer = terrain.m_Material->GetLayer(i);
+                    names.push_back(std::format("{} {:.2f} {:.2f} {:.2f} {}", layer.Name.ToStdString(), layer.BaseColor.r, layer.BaseColor.g,
+                                                layer.BaseColor.b, layer.TilingScale));
+                }
+            }
+            return names;
+        };
+
+        auto played = open();
+        ASSERT_TRUE(played);
+        SceneSession playing(*played);
+        for (u32 frame = 0; frame < 60; ++frame)
+            EditorFrame(*played, frame);
+        ASSERT_NE(Snow::Find(*played), nullptr);
+        const std::vector<std::string> expected{ "Winter meadow 0.78 0.84 0.91 1200", "Rock 0.31 0.28 0.26 800", "Snow 0.88 0.91 0.96 1600" };
+        ASSERT_EQ(layers(*played), expected);
+        const auto save = SaveGameSerializer::CaptureSceneState(*played);
+        ASSERT_FALSE(save.empty());
+        const auto savedDigest = StateDigest::Compute(*played);
+
+        auto continued = open();
+        ASSERT_TRUE(continued);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*continued, save));
+        EXPECT_EQ(StateDigest::Compute(*continued), savedDigest) << "the simulated world, its snow included";
+        EXPECT_EQ(layers(*continued), expected) << "the ground is drawn without its snow";
+        // The weather fades back in after a load and the interface is built again, so the worlds run on first.
+        SceneSession continuing(*continued);
+        for (u32 frame = 60; frame < 360; ++frame)
+        {
+            EditorFrame(*played, frame);
+            EditorFrame(*continued, frame);
+        }
+        EXPECT_EQ(StateDigest::Compute(*continued), StateDigest::Compute(*played));
+        const auto written = [](const Ref<Scene>& scene)
+        {
+            // The dialogue window is made at run time, with new entity IDs in every world.
+            const auto isId = [](std::string_view line)
+            {
+                line.remove_prefix(std::min(line.find_first_not_of(' '), line.size()));
+                for (const std::string_view key : { "- Entity: ", "ParentHandle: ", "- " })
+                {
+                    if (line.starts_with(key))
+                        return line.find_first_not_of("0123456789", key.size()) == std::string_view::npos;
+                }
+                return false;
+            };
+            std::istringstream file(SceneSerializer(scene).SerializeToYAML());
+            std::multiset<std::string> lines;
+            for (std::string line; std::getline(file, line);)
+            {
+                if (!isId(line))
+                    lines.insert(line);
+            }
+            return lines;
+        };
+        const auto kept = written(played);
+        const auto found = written(continued);
+        EXPECT_GT(kept.size(), 500u);
+        std::vector<std::string> different;
+        std::ranges::set_symmetric_difference(kept, found, std::back_inserter(different));
+        EXPECT_EQ(different, std::vector<std::string>{}) << "the scene file of the loaded world";
     }
 
     // A save written under another KESTREL save version is refused before

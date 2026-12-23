@@ -119,7 +119,7 @@ the exclusions are partial).
 | `gpu-claimed` / `gpu-promoted` | The named worker holds the box. Its own status line says `GPU: YOURS`; message it anyway (`note` it), since it may not poll `gpu status`. |
 | `gpu-unacked` row | A promoted worker has not acknowledged in 10 min. Message it again. At 15 min the watcher puts the claim back at the head of the queue (`gpu-requeued`) unless a GPU process of its worktree runs. |
 | `models-check ... new: <family>-*: trial?` / `vanished:` (watcher log, weekly) | A provider lists a model the roster does not, or stopped listing a runnable one. Put it in the next notification as a decision: trial it ([model-guidelines.md](../../../docs/process/model-guidelines.md#trial-procedure-for-a-new-model)) or stop it. The roster changes only on the owner's word. |
-| `gpu-not-promoted` / `gpu-requeued` / `gpu-reclaimed` (watcher log) | Nothing: the watcher passed over a claim with no live session, or freed a grant nobody used (#2100). Report a worktree that stays `gpu-not-promoted` for an hour: its round never starts. |
+| `gpu-not-promoted` / `gpu-waits` / `gpu-requeued` / `gpu-reclaimed` (watcher log) | Nothing: the watcher passed over a claim with no live session or behind a build that cannot be frozen, or freed a grant nobody used (#2100, #2158). Report a worktree that stays `gpu-not-promoted` for an hour: its round never starts. |
 | `gpu-released` / `gpu-queued` / `gpu-left-queue` / `gpu-window-*` / `gpu-reserved` / `gpu-reservation-ended` | Nothing. The ledger holds the order. |
 | `gpu-overdue` row | Ask the holder whether its run is still going (a claim `for <slug>` is that worktree's). 10 min over, the watcher releases it by itself when its worktree has no live session or runs no GPU process, or it has no worktree and no `--pid` (`gpu-reclaimed`); release by hand (§0) only when the watcher is not running. |
 | `gpu-process-gone` row | Its `--pid` exited: your next `status` releases it. Nothing to do. |
@@ -175,7 +175,7 @@ the exclusions are partial).
   `fleet.py gpu claim <slug> --on pc --kind timing|correctness --minutes MAX
   [--estimate N] [--pid P] [--not-before HH:MM] [--shareable] [--for SLUG] [--wait] [--ready BINARY...]`
   (timing needs `--ready`: the prebuilt binaries it measures, which `gpu ready` checks),
-  `gpu release [--hold-for MIN] [--grant G]`, `gpu extend [--grant G]`, `gpu ack [--grant G]`, `gpu status [--no-ack]`
+  `gpu release [--hold-for MIN] [--grant G]`, `gpu extend [--grant G]`, `gpu ack [--grant G]`, `gpu start [--grant G]` (timing), `gpu status [--no-ack]`
   (`--grant`, and `claim --after-grant`, are for a GPU round: they never touch a replacement grant
   of the same slug). It runs from any
   directory, a checkout or not. Workers claim for themselves
@@ -194,11 +194,15 @@ the exclusions are partial).
     one night, so the runs are booked as timing.
   - Correctness runs claim at any time. One under ~15 min may skip the claim while no
     `OloEngine-Tests`, `OloEditor` or `OloRuntime` process runs.
-  - Compiles count as contention for a timing run, and `build-lock.ps1` enforces it: while a timing
-    claim holds the box, other worktrees' builds wait. Don't message workers to hold builds. The
-    lock gates a build only when it starts, so a build from before the promotion runs on: the
-    holder's `GPU` line then reads `WAITING for N builds still running (<worktrees>)`, and the
-    worker's `gpu claim --wait` returns only once they end. Nothing for you to do.
+  - Compiles count as contention for a timing run, and `build-lock.ps1` enforces it (#2158): from the
+    run's `gpu start` to its release it freezes other worktrees' running builds and holds new ones
+    off, and the claim's minutes count from there. The `GPU` section names each frozen build
+    (`paused: <slug>'s build ... for <claim>, until HH:MM`). Don't message workers to hold builds, and
+    don't chase a frozen one: it goes on by itself, also when the run, the watcher or you crash.
+  - `due since HH:MM behind a build that cannot be frozen` and the watcher's `gpu-waits`: nothing. The
+    box stays usable, and the claim takes it after 15 min. `between timing runs`: the next due one
+    starts within 10 min. A worktree whose scripts predate #2158 is waited for, not frozen: have it
+    merge master when its builds keep holding timing runs up.
   - A chain of runs keeps one claim: `gpu release <slug> --hold-for MIN` (up to 30) leaves the
     box reserved, idle, until the next run's claim, and `gpu extend <slug> --minutes N` lengthens a
     running one. A reservation shows as `reserved between runs` and ends by itself.

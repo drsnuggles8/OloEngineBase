@@ -36,6 +36,7 @@
 #include "OloEngine/Renderer/ShaderSourceScan.h"
 #include "OloEngine/Renderer/MaterialShaderHeapTable.h"
 #include "Platform/OpenGL/OpenGLShader.h"
+#include "TestPaths.h"
 
 #include <gtest/gtest.h>
 #include <shaderc/shaderc.hpp>
@@ -54,10 +55,6 @@
 #include <string>
 #include <string_view>
 #include <vector>
-
-#ifndef OLO_TEST_EDITOR_ROOT
-#error "OLO_TEST_EDITOR_ROOT must be defined by the test target's CMake — see OloEngine/tests/CMakeLists.txt"
-#endif
 
 namespace OloEngine::Tests
 {

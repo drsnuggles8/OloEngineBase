@@ -2,6 +2,7 @@
 #include "OloEngine/Renderer/RayTracing/VegetationDiagnostics.h"
 #include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
 #include "MCP/McpEditorLiveness.h"
+#include "MCP/McpEditorViewSnapshot.h"
 #include "MCP/McpToolsCommon.h"
 #include "MCP/McpCaptureRegion.h"
 #include "MCP/McpPostProcessSettings.h"
@@ -2718,64 +2719,97 @@ namespace OloEngine::MCP
             // Tier 1); the golden FILE write below is unaffected either way.
             const bool deliverLink = args.value("delivery", std::string{ "inline" }) == "resource_link";
 
-            // Save the user's pose and apply the requested one (identical machinery
-            // to Handle_Screenshot — the restore happens in the capture job / the
-            // error path so it runs exactly once).
-            bool posed = false;
-            Json savedPose;
+            // Save the user's pose and apply the requested one, inside the try below so
+            // a failure or a cancellation at any point is followed by the restore.
+            // Identical machinery to Handle_Screenshot.
+            const bool posed = hasCamera || hasOrbit;
+            const auto priorView = std::make_shared<McpEditorViewSnapshot>();
             bool waitTimedOut = false;
-            if (hasCamera || hasOrbit)
-            {
-                const Json applied = host.MarshalRead([&host, request]() -> Json
-                                                      {
-                    const McpCameraPose prior = host.Context().GetCameraPose();
-                    ApplyCameraRequest(host.Context(), request);
-                    Json j;
-                    j["focalPoint"] = Json::array({ prior.FocalPoint.x, prior.FocalPoint.y, prior.FocalPoint.z });
-                    j["distance"] = prior.Distance;
-                    j["yaw"] = prior.YawRadians;
-                    j["pitch"] = prior.PitchRadians;
-                    j["fov"] = prior.FovDegrees;
-                    j["frame"] = host.Context().GetFrameIndex ? host.Context().GetFrameIndex() : 0;
-                    return j; });
-                savedPose = applied;
-                posed = true;
-            }
-            const auto restorePriorPose = [&host, &savedPose]()
-            {
-                McpCameraPose prior;
-                prior.FocalPoint = glm::vec3{ savedPose["focalPoint"][0].get<f32>(),
-                                              savedPose["focalPoint"][1].get<f32>(),
-                                              savedPose["focalPoint"][2].get<f32>() };
-                prior.Distance = savedPose.value("distance", 0.0f);
-                prior.YawRadians = savedPose.value("yaw", 0.0f);
-                prior.PitchRadians = savedPose.value("pitch", 0.0f);
-                prior.FovDegrees = savedPose.value("fov", 45.0f);
-                host.Context().RestoreCameraPose(prior);
-            };
 
             // Capture the viewport PNG (and restore the user's camera in the same
-            // main-thread job). The bytes are written into `capturedPng` by
-            // reference — MarshalRead runs synchronously, so this is safe.
-            std::vector<u8> capturedPng;
+            // main-thread job). Shared with that job: one that outlasts its marshal
+            // timeout still runs, after this call has unwound.
+            struct Capture
+            {
+                std::vector<u8> Png;
+                // Sampled with the readback, so it describes the captured frame.
+                McpEditorLiveness Liveness;
+                McpRenderedView Requested;
+                bool OtherView = false; // the captured frame does not show Requested
+            };
+            const auto capture = std::make_shared<Capture>();
             // Rethrown AFTER the handler, not inside it: under clang-cl + ASan a throw
             // executed lexically inside a catch handler faults in __CxxFrameHandler3
             // (build-trees-and-windows-asan.md §4b, issue #1193). Capture, clean up, rethrow.
             std::exception_ptr captureFailure;
+            std::error_code goldenEc;
+            const bool goldenExists = std::filesystem::exists(goldenPath, goldenEc);
+            if (goldenEc)
+                return ToolResult::Error("Could not check for the golden at " + goldenPath.generic_string() + ": " + goldenEc.message());
+            const bool writesGolden = !goldenExists || rebase;
+            if (writesGolden && !host.Context().GetRenderedView)
+                return ToolResult::Error("No golden written to " + goldenPath.generic_string() +
+                                         ": this host cannot tell which view the viewport frame shows.");
             try
             {
-                if (posed)
-                    waitTimedOut = !AwaitRenderedFrames(host, savedPose.value("frame", static_cast<u64>(0)), settleFrames);
-                const Json cap = host.MarshalRead([&host, maxWidth, posed, &restorePriorPose, &capturedPng]() -> Json
-                                                  {
+                // A golden is written from a frame rendered for this call, also when
+                // no pose was given; a comparison without a pose reads what is there.
+                const bool needsFrame = posed || writesGolden;
+                u64 baseFrame = 0;
+                if (needsFrame)
+                    baseFrame = host.MarshalRead([&host, request, posed, priorView, capture]() -> Json
+                                                 {
+                        if (posed)
+                        {
+                            *priorView = McpEditorViewSnapshot::TakeCamera(host.Context());
+                            ApplyCameraRequest(host.Context(), request);
+                        }
+                        // Unposed in Play: whatever the game shows, through its own camera.
+                        capture->Requested = CurrentView(host.Context(), posed || !host.Context().IsPlaying || !host.Context().IsPlaying());
+                        if (host.Context().GetRenderedView)
+                            capture->Requested.Rendered = host.Context().GetRenderedView().Rendered;
+                        return Json{ { "frame", host.Context().GetFrameIndex ? host.Context().GetFrameIndex() : 0 } }; })
+                                    .value("frame", static_cast<u64>(0));
+                Json cap;
+                // The frame between the wait and the readback can leave the target
+                // unready again (a throttle-skipped frame, a resize), or draw another
+                // view (a second capture borrowing the camera, the user moving it):
+                // go back to the wait. One deadline covers every round; once it has
+                // passed, the readback goes ahead as stale. Checked here too: without the
+                // host's frame hooks the wait returns at once and never times out.
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+                for (;;)
+                {
+                    if (needsFrame)
+                        waitTimedOut = !AwaitRenderedFrames(host, baseFrame, settleFrames,
+                                                            std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()));
+                    if (needsFrame && std::chrono::steady_clock::now() >= deadline)
+                        waitTimedOut = true;
+                    const bool mayRetry = needsFrame && !waitTimedOut;
+                    cap = host.MarshalRead([&host, maxWidth, settleFrames, needsFrame, mayRetry, priorView, capture]() -> Json
+                                           {
+                    if (host.Context().GetEditorLiveness)
+                        capture->Liveness = host.Context().GetEditorLiveness();
+                    if (mayRetry && capture->Liveness.CaptureUnready)
+                        return Json{ { "retry", true } };
+                    if (needsFrame && host.Context().GetRenderedView)
+                    {
+                        const McpRenderedView rendered = host.Context().GetRenderedView();
+                        capture->OtherView = !Shows(rendered, capture->Requested);
+                        // Another view drawn in between, or a resize, restarts the settle frames.
+                        if (mayRetry && (capture->OtherView || SettledFrames(rendered, capture->Requested) < static_cast<u64>(settleFrames)))
+                            return Json{ { "retry", true } };
+                    }
                     // Whole viewport, never a region: a golden was recorded whole,
                     // so comparing a sub-rect against it would be meaningless.
-                    capturedPng = host.Context().CaptureViewportPng(maxWidth, McpCaptureRegion{});
-                    if (posed)
-                        restorePriorPose();
-                    if (capturedPng.empty())
+                    capture->Png = host.Context().CaptureViewportPng(maxWidth, McpCaptureRegion{});
+                    priorView->Restore();
+                    if (capture->Png.empty())
                         return Json{ { "__error", "Viewport capture failed (no framebuffer or empty viewport)." } };
                     return Json{ { "ok", true } }; });
+                    if (!cap.contains("retry"))
+                        break;
+                }
                 if (cap.is_object() && cap.contains("__error"))
                     return ToolResult::Error(cap["__error"].get<std::string>());
             }
@@ -2785,25 +2819,12 @@ namespace OloEngine::MCP
             }
             if (captureFailure)
             {
-                if (posed)
-                {
-                    try
-                    {
-                        (void)host.MarshalRead([&restorePriorPose]() -> Json
-                                               {
-                            restorePriorPose();
-                            return Json{}; });
-                    }
-                    catch (...)
-                    {
-                    }
-                }
+                RestoreEditorView(host, priorView);
                 std::rethrow_exception(captureFailure);
             }
 
             namespace fs = std::filesystem;
             const std::string goldenPathStr = goldenPath.generic_string();
-            const bool goldenExists = fs::exists(goldenPath);
 
             // The second content block for either result shape: an inline base64
             // image, or a published olo://capture resource + resource_link block
@@ -2811,15 +2832,15 @@ namespace OloEngine::MCP
             // is mirrored into the text block).
             // attachCapture runs exactly once per handler execution (the rebase
             // branch and the compare branch are mutually exclusive and each is the
-            // last use of capturedPng), so the link branch may MOVE the buffer.
-            const auto attachCapture = [&host, &capturedPng, deliverLink](Json& verdict) -> Json
+            // last use of capture->Png), so the link branch may MOVE the buffer.
+            const auto attachCapture = [&host, capture, deliverLink](Json& verdict) -> Json
             {
                 if (!deliverLink)
                     return Json{ { "type", "image" },
-                                 { "data", Base64Encode(capturedPng) },
+                                 { "data", Base64Encode(capture->Png) },
                                  { "mimeType", "image/png" } };
                 return PublishCaptureResourceLink(
-                    host, std::move(capturedPng), "golden-capture",
+                    host, std::move(capture->Png), "golden-capture",
                     "Viewport capture from olo_render_compare_golden (verdict in the tool result).",
                     "Captured viewport frame (PNG); fetch via resources/read.", verdict);
             };
@@ -2827,14 +2848,31 @@ namespace OloEngine::MCP
             // Golden-missing / rebase: write the capture as the new golden and
             // report it (a test-artifact write under assets/tests/visual/, never
             // the user's scene/assets — see #316 Tier-0 framing).
-            if (!goldenExists || rebase)
+            if (writesGolden)
             {
+                // Never from a stale frame: the golden would hold another pose or
+                // scene, and every later comparison would agree with it.
+                if (waitTimedOut || capture->OtherView || capture->Liveness.Iconified)
+                {
+                    std::string reason = EditorLiveness::StallReason(capture->Liveness);
+                    if (reason.empty() && capture->OtherView)
+                        reason = "The frame shows another camera or scene than this call asked for: something moved the "
+                                 "camera, opened a scene or started Play during the call.";
+                    if (reason.empty())
+                        reason = "No fresh frame of the requested view was ready within the wait; try again.";
+                    return ToolResult::Error("No golden written to " + goldenPathStr +
+                                             ": the viewport holds a stale frame. " + reason);
+                }
                 std::error_code ec;
+                // Missing when the call began; only 'rebase' may replace one.
+                if (!rebase && fs::exists(goldenPath, ec))
+                    return ToolResult::Error("No golden written to " + goldenPathStr +
+                                             ": it was created while this call waited for a frame. Run again to compare against it.");
                 if (goldenPath.has_parent_path())
                     fs::create_directories(goldenPath.parent_path(), ec);
                 std::ofstream f(goldenPath, std::ios::binary | std::ios::trunc);
                 if (f)
-                    f.write(reinterpret_cast<const char*>(capturedPng.data()), static_cast<std::streamsize>(capturedPng.size()));
+                    f.write(reinterpret_cast<const char*>(capture->Png.data()), static_cast<std::streamsize>(capture->Png.size()));
                 if (!f)
                     return ToolResult::Error("Failed to write golden PNG to: " + goldenPathStr);
 
@@ -2842,12 +2880,10 @@ namespace OloEngine::MCP
                 j["goldenPath"] = goldenPathStr;
                 j["created"] = true;
                 j["rebased"] = goldenExists; // existed AND we overwrote it
-                j["bytes"] = static_cast<u64>(capturedPng.size());
+                j["bytes"] = static_cast<u64>(capture->Png.size());
                 j["message"] = (goldenExists ? "Rebased golden at " : "Golden created at ") + goldenPathStr +
                                " — captured the current frame as the new baseline. Re-run the tool (without 'rebase', "
                                "same capture size) to compare against it.";
-                if (waitTimedOut)
-                    j["warning"] = "Timed out waiting for the new camera pose to render; the golden may be a stale frame.";
 
                 ToolResult result;
                 const Json captureBlock = attachCapture(j);
@@ -2877,7 +2913,7 @@ namespace OloEngine::MCP
             ::stbi_set_flip_vertically_on_load_thread(0);
 
             int aw = 0, ah = 0, ach = 0;
-            stbi_uc* actualRaw = ::stbi_load_from_memory(capturedPng.data(), static_cast<int>(capturedPng.size()), &aw, &ah, &ach, 4);
+            stbi_uc* actualRaw = ::stbi_load_from_memory(capture->Png.data(), static_cast<int>(capture->Png.size()), &aw, &ah, &ach, 4);
             if (actualRaw == nullptr)
                 return ToolResult::Error("Failed to decode the captured frame PNG in memory.");
             std::vector<u8> actual(actualRaw, actualRaw + (static_cast<std::size_t>(aw) * ah * 4));
@@ -2921,6 +2957,8 @@ namespace OloEngine::MCP
             j["message"] = cmp.Message;
             if (waitTimedOut)
                 j["warning"] = "Timed out waiting for the new camera pose to render; the comparison may use a stale frame.";
+            else if (capture->OtherView)
+                j["warning"] = "The compared frame shows another camera or scene than this call asked for.";
 
             ToolResult result;
             const Json captureBlock = attachCapture(j);
@@ -8457,7 +8495,7 @@ namespace OloEngine::MCP
                 "Processing panel as JSON, which no other tool exposes (olo_renderer_settings_set covers only "
                 "upscale/tonemap/renderpath/depthprepass/softshadows). Call with no arguments for every field "
                 "with its current value, type, range and description; 'group' narrows to one block (ao, bloom, "
-                "ssr, ssgi, contactshadow, fog, exposure, dof, antialiasing, motionblur, vignette, sharpen, "
+                "ssr, ssgi, contactshadow, fog, clouds, exposure, dof, antialiasing, motionblur, vignette, sharpen, "
                 "colorgrading, chromaticaberration, debug); 'field' returns one field. Field tokens are the C++ "
                 "field names (ActiveAOTechnique, GTAORadius, SSAOBias, FogDensity), matched case- and "
                 "separator-insensitively. This is the READ half — olo_postprocess_settings_set writes, and is "
@@ -8921,7 +8959,7 @@ namespace OloEngine::MCP
             tool.InputSchema = Schema::Object()
                                    .Prop("goldenPath", Schema::String().Desc("Golden PNG path under assets/tests/visual/ (e.g. 'water_side.png'). A '.png' extension is added if missing. Relative only — no '..' or absolute paths."))
                                    .Prop("threshold", Schema::Number().Min(0).Max(1).Desc("Minimum SSIM similarity in [0,1] to pass (1 = identical). Omit to use the suite's RMSE→SSIM cascade verdict (the default, consistent with the golden test suite)."))
-                                   .Prop("rebase", Schema::Bool().Desc("true = overwrite the golden with the current capture instead of comparing (re-baseline after a deliberate visual change). A missing golden is always created regardless."))
+                                   .Prop("rebase", Schema::Bool().Desc("true = overwrite the golden with the current capture instead of comparing (re-baseline after a deliberate visual change). A missing golden is created regardless. Neither is written from a stale frame (a minimized editor, or a frame that does not show the requested pose and scene in time): the call fails and the file stays as it was."))
                                    .Prop("camera", Schema::Object().Desc("Capture from this pose, then restore the prior camera. Same shape as olo_camera_set_pose: position [x,y,z] plus target [x,y,z] or yaw/pitch (degrees); optional fov."))
                                    .Prop("orbit", Schema::Object().Desc("Capture from this orbit pose, then restore. Same shape as olo_camera_orbit: target [x,y,z], yaw/pitch (degrees), distance; optional fov."))
                                    .Prop("settleFrames", Schema::Int().Min(1).Max(30).Desc("Frames to render at the new pose before capturing (default 2). Raise for temporal effects (TAA, fog history) to settle."))

@@ -16,11 +16,16 @@
 #include <gtest/gtest.h>
 
 #include "OloEngine/Renderer/AssimpSmoothNormals.h"
+#include "TestTempDir.h"
 
+#include <assimp/Importer.hpp>
 #include <assimp/mesh.h>
+#include <assimp/scene.h>
 
 #include <array>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 
 namespace OloEngine::Tests
 {
@@ -152,5 +157,20 @@ namespace OloEngine::Tests
         ASSERT_EQ(mesh.mNumVertices, 8u);
         for (u32 v = 0; v < 8; ++v)
             EXPECT_FLOAT_EQ(mesh.mNormals[v].y, 1.0f);
+    }
+
+    // Assimp reads its paths as UTF-8, not in the process's code page: a game installed under
+    // a user folder with such a name drew no trees, lifts or guests (#2163). The folder mixes
+    // letters no single Windows code page holds.
+    TEST(AssimpSmoothNormalsTest, AModelLoadsFromAFolderWithANonAsciiName)
+    {
+        const std::filesystem::path folder = TempDir("assimp-path") / std::filesystem::path(u8"M\u00FCller \u0141ukasz \u65E5\u672C");
+        std::filesystem::create_directories(folder);
+        const auto file = folder / "triangle.obj";
+        std::ofstream(file) << "v 0 0 0\nv 1 0 0\nv 0 0 1\nf 1 2 3\n";
+        Assimp::Importer importer;
+        const aiScene* scene = ReadSceneWithSmoothNormals(importer, file, 0);
+        ASSERT_NE(scene, nullptr) << importer.GetErrorString();
+        EXPECT_EQ(scene->mNumMeshes, 1u);
     }
 } // namespace OloEngine::Tests

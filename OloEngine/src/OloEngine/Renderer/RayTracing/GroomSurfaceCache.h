@@ -81,6 +81,9 @@ namespace OloEngine::RayTracing
 
         void SetEnabled(bool enabled);
         void Shutdown();
+        /// Everything built from a world's coats, as Shutdown drops it, keeping
+        /// the shader and the enable state (a world reset, #2108).
+        void ReleaseWorld();
 
         /// Stage every groom the frame published. `requests` is the live vector
         /// Renderer3D holds for this frame; nothing is retained past the call,

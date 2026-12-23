@@ -21,6 +21,7 @@
 #include <gtest/gtest.h>
 
 #include "Rendering/PropertyTests/RenderPropertyTest.h"
+#include "TestPaths.h"
 #include "TestProcessLaunch.h"
 #include "TestTempDir.h"
 #include "TestOptions.h"
@@ -34,10 +35,6 @@
 
 #if !defined(_WIN32)
 #include <sys/wait.h> // WIFEXITED / WEXITSTATUS for std::system's return value
-#endif
-
-#ifndef OLO_TEST_SELF_EXE
-#error "OLO_TEST_SELF_EXE must be defined by OloEngine/tests/CMakeLists.txt"
 #endif
 
 namespace fs = std::filesystem;
@@ -78,7 +75,7 @@ namespace OloEngine::Tests
 
             std::string cmd;
             cmd += '"';
-            cmd += OLO_TEST_SELF_EXE;
+            cmd += Paths::TestBinary();
             cmd += "\" ";
             cmd += extraFlags;
             cmd += " --gtest_filter=";

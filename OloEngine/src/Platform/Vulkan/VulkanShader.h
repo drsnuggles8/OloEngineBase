@@ -227,6 +227,15 @@ namespace OloEngine
             return m_RHIHandle.Get().Index;
         }
 
+        // This program indexes the descriptor heap with the material block's
+        // byte offsets (ADR 0011 amendment (96)). The same answer
+        // Shader::ReadsMaterialHeapOffsets() gives for the bound program, asked
+        // of a given one.
+        [[nodiscard]] bool UsesMaterialHeapArm() const
+        {
+            return m_ReadsMaterialHeapOffsets;
+        }
+
         // The shader whose Bind() ran last on the render thread — what the
         // draw-time pipeline lookup consumes. Null when none.
         [[nodiscard]] static VulkanShader* GetCurrentlyBound();
