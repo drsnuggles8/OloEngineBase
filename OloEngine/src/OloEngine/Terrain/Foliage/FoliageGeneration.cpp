@@ -2,6 +2,7 @@
 #include "FoliageGeneration.h"
 #include "OloEngine/Renderer/StorageBuffer.h"
 #include "OloEngine/Renderer/VertexBuffer.h"
+#include "OloEngine/Task/ParallelFor.h"
 #include "OloEngine/Terrain/Foliage/FoliageGPUCuller.h"
 #include "OloEngine/Terrain/Foliage/FoliageWind.h"
 
@@ -104,14 +105,13 @@ namespace OloEngine
             return {};
         registry.EndGeneration();
         finish(result->RegistryMs);
-        for (i32 index = 0; index < result->Layers.Num(); ++index)
-        {
+        ParallelFor("FoliageCullTables", result->Layers.Num(), [&](i32 index)
+                    {
             if (input->Cancelled.load(std::memory_order_relaxed))
-                return {};
+                return;
             auto& layer = result->Layers[index];
             layer.CullTable = FoliageGPUCuller::PrepareLayer(registry, static_cast<u32>(index),
-                                                             static_cast<u32>(layer.Instances.Num()), input->Specs[index].BoundsProfile);
-        }
+                                                             static_cast<u32>(layer.Instances.Num()), input->Specs[index].BoundsProfile); });
         finish(result->CullPreparationMs);
         return input->Cancelled.load(std::memory_order_relaxed) ? Ref<FFoliageGenerationPayload>{} : result;
     }

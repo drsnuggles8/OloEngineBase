@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 #include "FoliagePlacement.h"
 
+#include "OloEngine/Task/ParallelFor.h"
 #include "OloEngine/Terrain/TerrainData.h"
 #include "OloEngine/Terrain/TerrainMaterial.h"
 
@@ -436,8 +437,6 @@ namespace OloEngine::FoliagePlacement
         const SplatSource density = resolve(layer.SplatmapChannel);
         const SplatSource exclusion = resolve(layer.ExclusionSplatmapChannel);
 
-        out.Reserve(static_cast<sizet>(countX) * countZ / 4); // Estimate ~25% coverage
-
         const u32 seed = SeedForLayer(layerIndex);
         const SanitizedRules rules = Sanitize(layer, seed);
         const SlopeGate slopeGate = MakeSlopeGate(layer, rules.m_SlopeFeather);
@@ -447,7 +446,7 @@ namespace OloEngine::FoliagePlacement
             return HashCellUnit(ix, iz, drawSeed);
         };
 
-        for (u32 iz = 0; iz < countZ; ++iz)
+        const auto placeRow = [&](u32 iz, TArray<Placement>& rowOut)
         {
             for (u32 ix = 0; ix < countX; ++ix)
             {
@@ -513,10 +512,6 @@ namespace OloEngine::FoliagePlacement
                 const glm::vec2 root{ worldX, worldZ };
                 if (masks.Forest)
                     suitability *= masks.Forest->Weight(root);
-                if (!masks.Clearings.IsEmpty() &&
-                    IsForestCleared({ masks.Clearings.GetData(), static_cast<sizet>(masks.Clearings.Num()) }, root))
-                    continue;
-
                 if (suitability < 1.0f)
                 {
                     if (suitability <= 0.0f)
@@ -525,6 +520,12 @@ namespace OloEngine::FoliagePlacement
                     if (threshold > suitability)
                         continue;
                 }
+
+                // Last of the gates: it costs a test per clearing, so only a cell
+                // that would grow a plant pays for it.
+                if (!masks.Clearings.IsEmpty() &&
+                    IsForestCleared({ masks.Clearings.GetData(), static_cast<sizet>(masks.Clearings.Num()) }, root))
+                    continue;
 
                 // Randomize scale and height
                 const f32 scaleRand = draw(ix, iz, seed + 3);
@@ -574,8 +575,25 @@ namespace OloEngine::FoliagePlacement
                 placement.m_Row.PositionScale = glm::vec4(worldX, groundY, worldZ, scale);
                 placement.m_Row.RotationHeight = glm::vec4(rotation, instanceHeight, 1.0f, 0.0f); // fade=1 (full)
                 placement.m_Row.ColorAlpha = glm::vec4(instanceColor, layer.AlphaCutoff);
-                out.Add(placement);
+                rowOut.Add(placement);
             }
-        }
+        };
+
+        // Every draw is keyed on the cell, so rows are independent. Joined in
+        // order, the plants come out as one loop over all rows places them.
+        constexpr u32 kRowsPerBand = 32;
+        TArray<TArray<Placement>> bands;
+        bands.SetNum(static_cast<i32>((countZ + kRowsPerBand - 1) / kRowsPerBand));
+        ParallelFor("FoliagePlacementRows", bands.Num(), [&](i32 band)
+                    {
+            const u32 first = static_cast<u32>(band) * kRowsPerBand;
+            for (u32 iz = first; iz < std::min(first + kRowsPerBand, countZ); ++iz)
+                placeRow(iz, bands[band]); });
+        i32 total = 0;
+        for (const auto& band : bands)
+            total += band.Num();
+        out.Reserve(total);
+        for (const auto& band : bands)
+            out.Append(band);
     }
 } // namespace OloEngine::FoliagePlacement

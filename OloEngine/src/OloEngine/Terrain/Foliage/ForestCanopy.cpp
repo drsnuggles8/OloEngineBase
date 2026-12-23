@@ -546,6 +546,7 @@ namespace OloEngine
                 }
                 const auto paintBand = [&](i32 band)
                 {
+                    TArray<ForestCorridor> nearCuts;
                     for (const i32 i : bands[band])
                     {
                         const auto& row = placements[i].m_Row;
@@ -559,12 +560,19 @@ namespace OloEngine
                         const f32 reach = radius * (kCrownMaxStarFactor + 0.02f);
                         const auto lo = texel(root - reach);
                         const auto hi = texel(root + reach);
+                        // Of all the clearings only these can cut into this crown. A
+                        // texel's centre lies up to one texel outside the crown's box.
+                        nearCuts.Reset();
+                        for (const auto& cut : clearings)
+                            if (MayReach(cut, root, reach + std::max(step.x, step.y)))
+                                nearCuts.Add(cut);
+                        const std::span<const ForestCorridor> cuts(nearCuts.GetData(), static_cast<sizet>(nearCuts.Num()));
                         const i32 lastRow = std::min(hi.y, (band + 1) * bandHeight - 1);
                         for (i32 y = std::max(lo.y, band * bandHeight); y <= lastRow; ++y)
                             for (i32 x = lo.x; x <= hi.x; ++x)
                             {
                                 const auto point = (glm::vec2(x, y) + 0.5f) * step;
-                                if (IsForestCleared(clearings, point))
+                                if (IsForestCleared(cuts, point))
                                     continue;
                                 auto* pixel = image.Pixels.GetData() + (y * size + x) * 4;
                                 const glm::vec2 delta = point - root;
