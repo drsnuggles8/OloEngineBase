@@ -15,7 +15,7 @@ namespace OloEngine
             &InstanceData::Transform, &InstanceData::Normal, &InstanceData::PrevTransform
         };
         constexpr u32 kPositionMax = (1u << 19u) - 1u;
-        constexpr u32 kNormalMax = (1u << 14u) - 1u;
+        constexpr i32 kNormalMax = (1 << 9) - 1; // either side of zero, which is exact
         // Bit 29 set and bit 30 clear keep a word's float exponent in 64..127:
         // no zero, denormal, infinity or NaN for a driver to flush or quieten.
         constexpr u32 kFloatGuard = 0x20000000u;
@@ -65,11 +65,6 @@ namespace OloEngine
                 }
             return true;
         }
-
-        [[nodiscard]] glm::vec2 OctahedronWrap(const glm::vec2& v)
-        {
-            return { (1.0f - std::abs(v.y)) * (v.x >= 0.0f ? 1.0f : -1.0f), (1.0f - std::abs(v.x)) * (v.y >= 0.0f ? 1.0f : -1.0f) };
-        }
     } // namespace
 
     void PackCrowdBone(InstanceData& record, u32 lane, const glm::mat4& matrix)
@@ -95,6 +90,11 @@ namespace OloEngine
         return bound.Extent / static_cast<f32>(kPositionMax);
     }
 
+    f32 CrowdNormalStep(const CrowdVertexBound& bound)
+    {
+        return bound.NormalReach / static_cast<f32>(kNormalMax);
+    }
+
     std::array<u32, 3> PackCrowdVertex(const CrowdPosedVertex& vertex, const CrowdVertexBound& bound)
     {
         u64 position = 0;
@@ -104,18 +104,17 @@ namespace OloEngine
             const auto step = static_cast<u64>(std::lround(std::clamp(fraction, 0.0f, 1.0f) * static_cast<f32>(kPositionMax)));
             position |= step << static_cast<u32>(19 * axis);
         }
-        // Skinning leaves the normal unnormalised; only its direction is kept.
-        glm::vec3 normal = vertex.Normal;
-        const f32 reach = std::abs(normal.x) + std::abs(normal.y) + std::abs(normal.z);
-        normal = reach > 1.0e-12f ? normal / reach : glm::vec3(0.0f, 0.0f, 1.0f);
-        glm::vec2 octahedron(normal);
-        if (normal.z < 0.0f)
-            octahedron = OctahedronWrap(octahedron);
-        const auto encode = [](f32 value)
-        { return static_cast<u32>(std::lround(std::clamp(0.5f * value + 0.5f, 0.0f, 1.0f) * static_cast<f32>(kNormalMax))); };
+        const auto encode = [&bound](f32 value)
+        {
+            const f32 fraction = bound.NormalReach > 0.0f ? std::clamp(value / bound.NormalReach, -1.0f, 1.0f) : 0.0f;
+            return static_cast<u32>(static_cast<i32>(std::lround(fraction * static_cast<f32>(kNormalMax))) + kNormalMax);
+        };
+        // Thirty bits in a word with 29 free ones below the guard: the last of
+        // them is the float's sign.
+        const u32 z = encode(vertex.Normal.z);
         return { kFloatGuard | static_cast<u32>(position & kPayload),
                  kFloatGuard | static_cast<u32>((position >> 29u) & kPayload),
-                 kFloatGuard | encode(octahedron.x) | (encode(octahedron.y) << 14u) };
+                 kFloatGuard | encode(vertex.Normal.x) | (encode(vertex.Normal.y) << 10u) | ((z & 0x1FFu) << 20u) | ((z & 0x200u) << 22u) };
     }
 
     // The twin of OloCrowdStoreVertex in include/SkeletalDeformation.glsl.
@@ -124,15 +123,8 @@ namespace OloEngine
         const glm::uvec3 position{ words[0] & kPositionMax,
                                    ((words[0] >> 19u) & 0x3FFu) | ((words[1] & 0x1FFu) << 10u),
                                    (words[1] >> 9u) & kPositionMax };
-        const glm::vec2 octahedron = glm::vec2(words[2] & kNormalMax, (words[2] >> 14u) & kNormalMax) * (2.0f / static_cast<f32>(kNormalMax)) - 1.0f;
-        glm::vec3 normal(octahedron, 1.0f - std::abs(octahedron.x) - std::abs(octahedron.y));
-        if (normal.z < 0.0f)
-        {
-            const glm::vec2 wrapped = OctahedronWrap(octahedron);
-            normal.x = wrapped.x;
-            normal.y = wrapped.y;
-        }
-        return { bound.Min + glm::vec3(position) * CrowdPositionStep(bound), glm::normalize(normal) };
+        const glm::ivec3 normal = glm::ivec3(glm::uvec3{ words[2] & 0x3FFu, (words[2] >> 10u) & 0x3FFu, ((words[2] >> 20u) & 0x1FFu) | ((words[2] >> 22u) & 0x200u) }) - kNormalMax;
+        return { bound.Min + glm::vec3(position) * CrowdPositionStep(bound), glm::vec3(normal) * CrowdNormalStep(bound) };
     }
 
     i32 CrowdPoseStore::Acquire(const Skeleton& rig, const Ref<AnimationClip>& clip)

@@ -2069,6 +2069,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/CrowdBodyCullTest.cpp
 		Rendering/PropertyTests/CrowdCullTest.cpp
 		Rendering/PropertyTests/CrowdMemoryEvidenceTest.cpp
+		Rendering/PropertyTests/CrowdStoreShaderTest.cpp
 		Rendering/PropertyTests/CrowdVisualEvidenceTest.cpp
 		Rendering/PropertyTests/RopePlacementTest.cpp
 		Rendering/PropertyTests/LiftVisualEvidenceTest.cpp

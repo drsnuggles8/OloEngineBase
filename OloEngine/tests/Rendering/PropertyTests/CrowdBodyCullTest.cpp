@@ -9,11 +9,13 @@
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/Renderer3D.h"
+#include "OloEngine/Renderer/StorageBuffer.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <glm/gtc/matrix_transform.hpp>
 #include <optional>
 #include <vector>
@@ -80,6 +82,7 @@ namespace OloEngine::Tests
 
             void TearDown() override
             {
+                StorageBuffer::FailNextTryCreatesForTesting(0u);
                 Culler.Reset();
                 Store.Clear();
                 RendererAttachedTest::TearDown();
@@ -91,6 +94,15 @@ namespace OloEngine::Tests
             std::vector<u32> ClipOfIndex{ 0u };
             // Two parts with index ranges of their own.
             const std::array<std::array<CrowdDrawRange, 3>, 2> Parts{ { { { { 81, 6 }, { 45, 9 }, { 3, 12 } } }, { { { 30, 90 }, { 12, 57 }, { 6, 15 } } } } };
+
+            // The next physical frame's store, for tests that only fill it. `work`
+            // runs inside the frame.
+            void StoreFrames(u32 frames, const std::function<void()>& work)
+            {
+                RunFrames(frames);
+                RunInFrame([&]
+                           { Store.BeginFrame(Renderer3D::GetPhysicalFrameSerial()); work(); });
+            }
 
             // Adds clip number `n` and lets member clip index `n` play it.
             void AddClip()
@@ -308,12 +320,13 @@ namespace OloEngine::Tests
             Clips[0].Tables[level] = Store.UseTable(names[level]);
         };
         ASSERT_TRUE(Dispatch(members, 0.25f, 0.25f, true)); // makes the clips
-        RunInFrame([&]
-                   { place(0); place(1); });
+        StoreFrames(3, [&] // tables wait until the lists and poses stopped growing
+                    { place(0); place(1); });
         ASSERT_NE(Clips[0].Tables[0].Stride, 0u);
         ASSERT_NE(Clips[0].Tables[1].Stride, 0u);
 
-        ASSERT_TRUE(Dispatch(members, 0.25f, 0.25f));
+        ASSERT_TRUE(Dispatch(members, 0.25f, 0.25f, true));
+        ASSERT_TRUE(Dispatch(members, 0.25f, 0.25f)); // the previous pose is one that was drawn
         ExpectCounts({ 0u, 1u, 1u });
         for (const u32 tier : { 1u, 2u })
         {
@@ -367,6 +380,150 @@ namespace OloEngine::Tests
         ExpectSample(Sample(1, midList[0].CrowdPose.x), 0.0f, 2.5f, "coarse bones");
     }
 
+    // A guest starts a clip that has no table while its last one had. The velocity
+    // then needs the vertices of the one and the bones of the other, and each
+    // address says which (CrowdStoreShaderTest reads such pairs).
+    TEST_F(CrowdBodyCullTest, AClipWithoutATableKeepsThePreviousClipsVertices)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        constexpr u32 stride = 3u;
+        std::array<InstanceData, 1> members{ Placed(10, 1.0f, 5.0f, 0.0f, 0) };
+        ASSERT_TRUE(Dispatch(members, 0.25f, 0.25f, true)); // makes the clips
+        StoreFrames(3, [&]
+                    {
+            TArray<InstanceData> records;
+            records.SetNum(static_cast<i32>(9u * stride));
+            for (u32 frame = 0; frame < 9u; ++frame)
+                records[static_cast<i32>(frame * stride)].CrowdPose = { stride, 77u, frame, 0u };
+            Clips[0].Tables[0] = Store.UseTable(Store.StoreTable({ records.GetData(), static_cast<sizet>(records.Num()) }, stride)); });
+        ASSERT_NE(Clips[0].Tables[0].Stride, 0u);
+        ASSERT_TRUE(Dispatch(members, 0.25f, 0.25f, true));
+        for (const i32 clip : { 1, 0 }) // to the clip without a table, and back
+        {
+            SCOPED_TRACE(clip);
+            members[0].SetCrowdClipIndex(clip);
+            ASSERT_TRUE(Dispatch(members, 0.25f, 0.25f));
+            const auto rows = List(1);
+            ASSERT_EQ(rows.size(), 1u);
+            const u32 vertices = clip == 1 ? rows[0].CrowdPose.y : rows[0].CrowdPose.x;
+            const u32 bones = clip == 1 ? rows[0].CrowdPose.x : rows[0].CrowdPose.y;
+            ASSERT_EQ(vertices & kTags, kTags);
+            EXPECT_EQ(ReadRecord(Culler->Store(), Culler->ListStart(1) + (vertices & ~kTags) - 1u).CrowdPose, glm::uvec4(stride, 77u, 2u, 0u));
+            ExpectSample(Sample(1, bones), 1.0f, 2.5f, "clip 1 from the bones");
+        }
+    }
+
+    // A buffer the device has no memory for must cost what needed it, and nothing
+    // the store already holds: the clips keep their places in it.
+    TEST_F(CrowdBodyCullTest, AGrowthWithoutMemoryLeavesTheStoreAsItWas)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        const std::array<InstanceData, 1> one{ Placed(10, 3.0f, 45.0f, 0.0f, 1) };
+        ASSERT_TRUE(Dispatch(one, 0.25f, 0.25f, true));
+        const auto handle = Store.Handle();
+        const u32 records = Store.Records();
+        TArray<InstanceData> big;
+        big.SetNum(static_cast<i32>(records)); // more than any free range
+        StoreFrames(1, [&]
+                    {
+            StorageBuffer::FailNextTryCreatesForTesting(1u);
+            EXPECT_FALSE(Store.StorePoses({ big.GetData(), static_cast<sizet>(big.Num()) }).has_value());
+            // No second try at once: a device without memory is not asked each frame.
+            EXPECT_FALSE(Store.StorePoses({ big.GetData(), static_cast<sizet>(big.Num()) }).has_value()); });
+        EXPECT_EQ(Store.Handle(), handle);
+        EXPECT_EQ(Store.Records(), records);
+        ASSERT_TRUE(Dispatch(one, 0.25f, 0.25f, true));
+        auto rows = List(0);
+        ASSERT_EQ(rows.size(), 1u);
+        ExpectSample(Sample(0, rows[0].CrowdPose.x), 1.0f, 4.0f, "the pose stored before");
+
+        // The cull's own buffers: this frame has no batch, the next one has.
+        std::vector<InstanceData> many(100u, one[0]);
+        for (u64 id = 0; id < many.size(); ++id)
+            many[id].StableID = 1000u + id;
+        StorageBuffer::FailNextTryCreatesForTesting(1u);
+        EXPECT_FALSE(Dispatch(many, 0.25f, 0.25f));
+        ASSERT_TRUE(Dispatch(many, 0.25f, 0.25f));
+        ExpectCounts({ 100u, 0u, 0u });
+
+        // Later the same growth is tried again, and the poses move with it.
+        RunInFrame([&]
+                   {
+            Store.BeginFrame(Renderer3D::GetPhysicalFrameSerial() + CrowdStoreBuffer::kRetryFrames);
+            EXPECT_TRUE(Store.StorePoses({ big.GetData(), static_cast<sizet>(big.Num()) }).has_value()); });
+        EXPECT_NE(Store.Handle(), handle);
+        ASSERT_TRUE(Dispatch(one, 0.25f, 0.25f, true));
+        rows = List(0);
+        ASSERT_EQ(rows.size(), 1u);
+        ExpectSample(Sample(0, rows[0].CrowdPose.x), 1.0f, 4.0f, "the pose after the move");
+    }
+
+    // The limit holds in every frame, with the buffers a growth has just replaced:
+    // a scene opens with all of its bodies and clips in one frame.
+    TEST_F(CrowdBodyCullTest, AGrowingStoreStaysWithinItsLimit)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        constexpr u64 record = sizeof(InstanceData);
+        constexpr u64 limit = 61'680u * record; // 16 MiB
+        constexpr u32 tables = 12u, tableRecords = 9u * 200u;
+        Store.SetResidentLimitForTesting(limit);
+        TArray<InstanceData> poses, table;
+        poses.SetNum(5000);
+        PackCrowdBone(poses[4999], 0u, glm::translate(glm::mat4(1.0f), glm::vec3(7.0f, 8.0f, 9.0f)));
+        table.SetNum(static_cast<i32>(tableRecords));
+        std::optional<u32> kept;
+        std::array<u64, tables> names{};
+        const auto ask = [&]
+        {
+            u32 stored = 0;
+            for (u64& name : names)
+                if (Store.UseTable(name).Stride == 0u && Store.FindTableRoom(tableRecords) == CrowdStoreBuffer::Room::Now)
+                {
+                    name = Store.StoreTable({ table.GetData(), static_cast<sizet>(table.Num()) }, 200u);
+                    ++stored;
+                }
+            return stored;
+        };
+        const auto check = [&](const char* when)
+        { EXPECT_LE(Store.GetStats().PeakResidentBytes, limit) << when; };
+
+        StoreFrames(1, [&]
+                    {
+            ASSERT_TRUE(Store.AllocateLists(64u).has_value());
+            ASSERT_TRUE(Store.StorePoses({ poses.GetData(), 4000u }).has_value());
+            kept = Store.StorePoses({ poses.GetData(), 5000u });
+            ASSERT_TRUE(kept.has_value());
+            EXPECT_EQ(ask(), 0u) << "a table now would be copied by the next growth"; });
+        const auto afterDraws = Store.Handle();
+        StoreFrames(1, [&]
+                    { EXPECT_EQ(ask(), 0u); });
+        EXPECT_EQ(Store.Handle(), afterDraws);
+        StoreFrames(1, [&]
+                    { EXPECT_EQ(ask(), tables) << "one growth, for all that was asked"; });
+        check("the tables came");
+        EXPECT_NE(Store.Handle(), afterDraws);
+        EXPECT_EQ(Store.GetStats().Tables, tables);
+
+        // More lists than fit beside the tables: these go, and the poses stay.
+        const u64 generation = Store.TableGeneration();
+        StoreFrames(CrowdStoreBuffer::kReplacedFrames + 1u, [&]
+                    { ASSERT_TRUE(Store.AllocateLists(16'000u).has_value()); });
+        check("the lists grew");
+        EXPECT_NE(Store.TableGeneration(), generation);
+        EXPECT_EQ(Store.UseTable(names[0]).Stride, 0u);
+        const glm::mat4 pose = UnpackCrowdBone(ReadRecord(Store.Handle(), Store.PoseBase() + *kept + 4999u), 0u);
+        EXPECT_FLOAT_EQ(pose[3].x, 7.0f);
+        EXPECT_FLOAT_EQ(pose[3].z, 9.0f);
+
+        // They come back when the replaced buffer is gone.
+        u32 back = 0;
+        for (u32 frame = 0; frame < 2u * CrowdStoreBuffer::kReplacedFrames; ++frame)
+            StoreFrames(1, [&]
+                        { back += ask(); });
+        EXPECT_GT(back, 0u);
+        check("the tables came back");
+    }
+
     // A second body of the frame can need a larger buffer. The first body's
     // draws keep the old one, and the poses move to the new one.
     TEST_F(CrowdBodyCullTest, AGrowingStoreLeavesTheFramesEarlierDrawsAlone)
@@ -375,7 +532,7 @@ namespace OloEngine::Tests
         const std::array<InstanceData, 1> one{ Placed(10, 3.0f, 45.0f, 0.0f, 1) };
         ASSERT_TRUE(Dispatch(one, 0.25f, 0.25f, true));
         std::vector<InstanceData> many;
-        for (u64 id = 0; id < 600u; ++id)
+        for (u64 id = 0; id < 1500u; ++id) // three lists are more than the store starts with
             many.push_back(Placed(1000u + id, 3.0f, 45.0f, 0.0f, 1));
         auto second = Ref<CrowdBodyCull>::Create();
         bool ran = false;
@@ -405,7 +562,7 @@ namespace OloEngine::Tests
         EXPECT_GE(last.StableID, 1000u);
         std::array<u32, 5> args{};
         RenderCommand::ReadBufferSubData(second->Indirect(), CrowdBodyCull::ArgsOffsetBytes(1u, 0u), sizeof(args), args.data());
-        EXPECT_EQ(args[1], 600u);
+        EXPECT_EQ(args[1], 1500u);
     }
 
     // As CrowdCullTest.ShadowViewsCullEachMemberAtItsCameraTier, for a whole

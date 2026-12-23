@@ -67,6 +67,17 @@ namespace OloEngine
         // limit then keeps what it has instead of rebuilding every frame.
         static constexpr u32 kTableLimitBytes = 96u * 1024u * 1024u;
         static constexpr u64 kTableIdleFrames = 60;
+        // What the store may hold at any moment, with the buffers it has just
+        // replaced: they stay until the frames that drew from them are done, so
+        // every step of a growth counts. The rest of the crowd's 300 MiB
+        // (docs/analysis/crowd-clip-store-1748.md) is the culls'. Tables only
+        // grow within it, and they go when the lists or poses need the room.
+        static constexpr u64 kResidentLimitBytes = 256u * 1024u * 1024u;
+        // Frames until a replaced buffer's memory is back: two held here, two
+        // in flight, one for the frame it was replaced in.
+        static constexpr u64 kReplacedFrames = 5;
+        // After the device had no memory: frames before the store asks again.
+        static constexpr u64 kRetryFrames = 60;
 
         struct Table
         {
@@ -82,21 +93,26 @@ namespace OloEngine
         void Clear();
 
         // Space for `records` list entries of this frame. Growing moves the
-        // store to a new buffer; draws recorded before keep the old one.
+        // store to a new buffer; draws recorded before keep the old one. This
+        // and StorePoses can take every table away to make room (see
+        // TableGeneration). Without memory for the growth they return nothing,
+        // and what the store held stays as it was.
         [[nodiscard]] std::optional<u32> AllocateLists(u32 records);
 
         [[nodiscard]] std::optional<u32> StorePoses(std::span<const InstanceData> records);
         void FreePoses(u32 first, u32 count);
 
         // Whether a table of this size can be stored now, so that nobody poses
-        // vertices that have nowhere to go. Grows the region up to its limit;
-        // above it, pushes out tables nobody draws, whose space is free from the
-        // next frame on.
+        // vertices that have nowhere to go. Grows the region up to its limit,
+        // once a frame, for everything the last frame asked for in vain, and only
+        // when the lists and poses have stopped growing: each step copies the
+        // whole store. Above the limit it pushes out tables nobody draws, whose
+        // space is free from the next frame on. Ask once a frame for a table.
         enum class Room : u8
         {
             Now,
-            NextFrame, // something was pushed out for it
-            Full       // every table is in use
+            Later, // the store is still growing, or a table was pushed out for it
+            Full   // every table is in use, or the device has no memory
         };
         [[nodiscard]] Room FindTableRoom(u32 records);
         // The table's name, or zero when it could not be stored.
@@ -107,6 +123,12 @@ namespace OloEngine
         // the previous one of a member that changed its clip.
         [[nodiscard]] Table PeekTable(u64 table) const;
         void FreeTable(u64 table);
+        // Changes when all tables were dropped at once. A Table read before
+        // then names a place that is gone.
+        [[nodiscard]] u64 TableGeneration() const
+        {
+            return m_TableGeneration;
+        }
 
         [[nodiscard]] RHI::ResourceHandle Handle() const
         {
@@ -130,7 +152,9 @@ namespace OloEngine
             u64 ListBytes = 0; // reserved
             u64 PoseBytes = 0; // in use
             u64 TableBytes = 0;
-            u64 BufferBytes = 0; // the whole allocation
+            u64 BufferBytes = 0;   // the whole allocation
+            u64 ResidentBytes = 0; // with the replaced buffers that are still alive
+            u64 PeakResidentBytes = 0;
             u32 Tables = 0;
             u64 Evictions = 0;
         };
@@ -138,6 +162,10 @@ namespace OloEngine
         void SetTableLimitForTesting(u32 records)
         {
             m_TableLimit = records;
+        }
+        void SetResidentLimitForTesting(u64 bytes)
+        {
+            m_ResidentLimit = bytes;
         }
 
       private:
@@ -155,22 +183,44 @@ namespace OloEngine
             u32 Count = 0;
         };
 
+        struct Replaced
+        {
+            u64 Serial = 0;
+            u64 Bytes = 0;
+        };
+
+        // The lists or the poses need more: what a draw cannot do without. Gives
+        // up the tables when they do not fit beside it.
+        [[nodiscard]] bool GrowDraws(u32 lists, u32 poses);
+        [[nodiscard]] Room GrowTables(u32 records);
         [[nodiscard]] bool Resize(u32 lists, u32 poses, u32 tables);
         void DropTable(std::unordered_map<u64, TableSlot>::iterator table);
+        void DropAllTables();
+        [[nodiscard]] u64 ResidentBytes() const;
 
         Ref<StorageBuffer> m_Buffer;
         // Replaced this frame, so its earlier draws still name them; then one
         // frame more, for whatever holds a handle across the boundary.
         TArray<Ref<StorageBuffer>> m_ReplacedNow, m_ReplacedBefore;
+        TArray<Replaced> m_Dying; // the memory of those, until the device has it back
         TArray<Released> m_Released;
         CrowdRecordRanges m_Poses;
         CrowdRecordRanges m_Tables;
         std::unordered_map<u64, TableSlot> m_TableSlots;
         u64 m_NextTable = 1;
+        u64 m_TableGeneration = 0;
         u64 m_Serial = ~u64{ 0 };
+        u64 m_DrawsGrew = 0;  // the frame the lists or poses last grew in
+        u64 m_TablesGrew = 0; // and the tables
+        u64 m_RetryFrame = 0; // no growth before this frame, after a failure
         u64 m_Evictions = 0;
+        u64 m_PeakResident = 0;
+        u64 m_ResidentLimit = kResidentLimitBytes;
+        u64 m_TablesAsked = 0;  // records of tables this frame had no room for
+        u64 m_TablesWanted = 0; // the same, of the last frame
         u32 m_ListCapacity = 0;
         u32 m_ListCursor = 0;
         u32 m_TableLimit = kTableLimitBytes / static_cast<u32>(sizeof(InstanceData));
+        bool m_WarnedLimit = false;
     };
 } // namespace OloEngine

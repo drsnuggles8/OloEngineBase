@@ -57,7 +57,7 @@ namespace OloEngine
         {
             // GPU-written and GPU-read in the same frame: keep the persistent
             // address on Vulkan (see CrowdCull's MakeStorage).
-            return StorageBuffer::Create(bytes, StorageBuffer::kNoBinding, StorageBufferUsage::DynamicCopy);
+            return StorageBuffer::TryCreate(bytes, StorageBuffer::kNoBinding, StorageBufferUsage::DynamicCopy);
         }
     } // namespace
 

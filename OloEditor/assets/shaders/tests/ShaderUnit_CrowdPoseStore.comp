@@ -1,0 +1,43 @@
+// Layer-2 contract for the crowd's pose store (#1928): runs the SHIPPED decoder,
+// OloDeformSkinnedVertex in include/SkeletalDeformation.glsl, for one vertex and
+// one pose a case, so the test can compare what the shaders read out of the
+// packed records with the bones they were made from. The velocity needs the
+// current and the previous pose, and each can be bones or posed vertices.
+#version 450 core
+layout(local_size_x = 1) in;
+
+#define OLO_INSTANCE_NO_FORWARD 1
+#include "../include/InstanceBlock_Vertex.glsl"
+
+struct CrowdStoreCase
+{
+    uvec4 Pose;   // as a cull writes it into InstanceData.CrowdPose
+    uvec4 Vertex; // x the draw's vertex
+    vec4 RestPosition;
+    vec4 RestNormal;
+    ivec4 BoneIDs;
+    vec4 BoneWeights;
+};
+struct CrowdStoreResult
+{
+    vec4 Position;
+    vec4 Normal;
+    vec4 PrevPosition;
+};
+layout(std430, binding = 25) readonly buffer CrowdStoreCases { CrowdStoreCase cases[]; };
+layout(std430, binding = 26) writeonly buffer CrowdStoreResults { CrowdStoreResult results[]; };
+
+// A compute stage has neither an instance nor a vertex of its own.
+#define OLO_CROWD_INSTANCE_POSE cases[gl_GlobalInvocationID.x].Pose
+#define OLO_CROWD_VERTEX_INDEX cases[gl_GlobalInvocationID.x].Vertex.x
+#define OLO_DEFORM_WANT_PREV
+#include "../include/SkeletalDeformation.glsl"
+
+void main()
+{
+    uint i = gl_GlobalInvocationID.x;
+    OloDeformedSurface surface = OloDeformSkinnedVertex(cases[i].RestPosition.xyz, cases[i].RestNormal.xyz, cases[i].BoneIDs, cases[i].BoneWeights);
+    results[i].Position = surface.Position;
+    results[i].Normal = vec4(surface.Normal, 0.0);
+    results[i].PrevPosition = surface.PrevPosition;
+}

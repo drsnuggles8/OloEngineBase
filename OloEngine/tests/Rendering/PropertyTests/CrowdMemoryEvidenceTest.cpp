@@ -13,6 +13,7 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <algorithm>
 #include <filesystem>
 #include <iostream>
 #include <map>
@@ -103,19 +104,30 @@ namespace OloEngine::Tests
             }
         }
 
-        // Live graphics memory of the crowd's owner scopes, after `frames` frames.
+        // Graphics memory of the crowd's owner scopes once it has settled, and
+        // under "peak" the most it held at the end of any frame on the way: the
+        // buffers a growth replaced stay until the frames that read them are done.
         std::map<std::string, u64> Measure(const char* arm, u32 bodies, u32 clips)
         {
-            RunFrames(6); // the buffers that growing replaced are gone by then
             std::map<std::string, u64> bytes;
-            u64 total = 0;
-            for (const auto& owner : RendererMemoryTracker::GetInstance().BuildReport().Owners)
-                if (const auto name = owner.Owner.ToStdString(); name.starts_with("Crowd "))
-                {
-                    bytes[name] += owner.GpuLiveBytes;
-                    total += owner.GpuLiveBytes;
-                }
-            bytes["total"] = total;
+            u64 peak = 0;
+            for (u32 frame = 0; frame < 16u; ++frame)
+            {
+                RunFrames(1);
+                bytes.clear();
+                u64 total = 0;
+                for (const auto& owner : RendererMemoryTracker::GetInstance().BuildReport().Owners)
+                    if (const auto name = owner.Owner.ToStdString(); name.starts_with("Crowd "))
+                    {
+                        // On Vulkan the small buffers are slices of the heaps' pages.
+                        const u64 held = owner.GpuLiveBytes + owner.GpuRetiringBytes + owner.GpuSuballocatedBytes;
+                        bytes[name] += held;
+                        total += held;
+                    }
+                bytes["total"] = total;
+                peak = std::max(peak, total);
+            }
+            bytes["peak"] = peak;
             for (const auto& [name, size] : bytes)
                 std::cout << "[ CROWD ] " << arm << ' ' << bodies << " bodies " << clips << " clips: " << name << ' ' << static_cast<f64>(size) / static_cast<f64>(kMiB) << " MiB\n";
             const auto counts = GetScene().ReadCrowdVisibilityCounts();
@@ -138,6 +150,10 @@ namespace OloEngine::Tests
         ASSERT_TRUE(bytes.contains("Crowd pose store"));
         EXPECT_LT(bytes.at("Crowd pose store"), kStoreLimit);
         EXPECT_LT(bytes.at("total"), kCrowdLimit);
+        EXPECT_LT(bytes.at("peak"), kCrowdLimit) << "a scene that opens passes the limit on its way";
+        // The members alone are a buffer a body, whatever the backend books it as.
+        ASSERT_TRUE(bytes.contains("Crowd cull buffers"));
+        EXPECT_GE(bytes.at("Crowd cull buffers"), static_cast<u64>(kBodies) * kClips * sizeof(InstanceData));
     }
 
     // The control, and the reason for the store: a batch per body and clip is

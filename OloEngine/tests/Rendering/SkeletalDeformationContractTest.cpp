@@ -122,6 +122,9 @@ namespace OloEngine::Tests
             // skinning, bone palette and baked vertex frames are the producer's.
             std::string_view{ "CrowdShadowDepth.glsl" },
             std::string_view{ "VSM_CrowdShadowDepth.glsl" },
+            // The producer's own test (CrowdStoreShaderTest): it hands the crowd's
+            // packed poses to the entry point and writes out what comes back.
+            std::string_view{ "tests/ShaderUnit_CrowdPoseStore.comp" },
         };
 
         // Every file a shader pulls in, transitively — what the preprocessor

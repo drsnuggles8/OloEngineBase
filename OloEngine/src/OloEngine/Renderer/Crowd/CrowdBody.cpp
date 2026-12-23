@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Renderer/Crowd/CrowdBody.h"
 
+#include "OloEngine/Math/Math.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 
 #include <cmath>
@@ -68,8 +69,17 @@ namespace OloEngine
                 const CrowdStoredClip& stored = poses[use.Stored];
                 use.Sphere = m_Bounds.PosedSphere(stored.FrameCount, [&stored](u32 frame, u32 bone)
                                                   { return stored.Bone(frame, bone); });
+                // A pose so far off that the body has no bound cannot be culled.
+                // The entry is new, so nothing of it is on the GPU yet, or other
+                // bodies hold it.
+                if (!Math::IsFinite(use.Sphere))
+                {
+                    if (const auto range = poses.Release(use.Stored))
+                        store.FreePoses(range->First, range->Count);
+                    use.Stored = CrowdPoseStore::kNone;
+                }
             }
-            else
+            if (use.Stored == CrowdPoseStore::kNone)
             {
                 OLO_CORE_WARN("CrowdRenderer: clip '{}' cannot be held in the crowd's pose store, so its members are skinned one by one", clip->Name);
             }
@@ -83,8 +93,34 @@ namespace OloEngine
             stored.Offset = store.StorePoses({ stored.Records.GetData(), static_cast<sizet>(stored.Records.Num()) });
         if (!stored.Offset)
             return -1; // the upload failed; asked again next frame
+        if (Renderer3D::WantsRayTracingRecords() && !MakeRayProxies(index, stored))
+            return -1;
         use.LastFrame = m_Serial;
         return index;
+    }
+
+    bool CrowdBody::MakeRayProxies(i32 index, const CrowdStoredClip& stored)
+    {
+        CrowdClipUse& use = m_Clips[index];
+        if (use.NoRayProxies)
+            return false;
+        const i32 first = index * static_cast<i32>(CrowdProxyCount);
+        if (m_RayProxies.Num() < m_Clips.Num() * static_cast<i32>(CrowdProxyCount))
+            m_RayProxies.SetNum(m_Clips.Num() * static_cast<i32>(CrowdProxyCount));
+        if (m_RayProxies[first])
+            return true;
+        auto proxies = BakeCrowdProxies(m_Tiers[1].Source, m_Tiers[2].Source, stored.Coarse);
+        if (proxies.IsEmpty())
+        {
+            use.NoRayProxies = true;
+            OLO_CORE_WARN("CrowdRenderer: clip '{}' has a pose that cannot be a mesh for rays (a vertex that is not finite, or without a weight), "
+                          "so its members are skinned one by one while something traces rays",
+                          use.Source->Name);
+            return false;
+        }
+        for (i32 i = 0; i < proxies.Num(); ++i)
+            m_RayProxies[first + i] = MoveTemp(proxies[i]);
+        return true;
     }
 
     CrowdBody::TableNeed CrowdBody::PrepareClips(const CrowdPoseStore& poses, CrowdStoreBuffer& store, TArray<CrowdBodyClip>& out)
@@ -110,12 +146,22 @@ namespace OloEngine
                 clip.Tables[level] = store.UseTable(use.Tables[level]);
                 if (clip.Tables[level].Stride != 0u || use.NoTable[level])
                     continue;
+                // Another view of the frame has asked, and the store counts what
+                // it is asked for.
+                if (use.Refused[level] == m_Serial + 1u)
+                {
+                    ++need.Missing;
+                    need.Full |= use.RefusedFull[level];
+                    continue;
+                }
                 const MeshSource& geometry = *m_Tiers[level + 1u].Source;
                 const u32 records = CrowdStoreLayout::VertexRecords(static_cast<u32>(geometry.GetVertices().Num())) * stored.Coarse.FrameCount;
                 if (const auto room = store.FindTableRoom(records); room != CrowdStoreBuffer::Room::Now)
                 {
+                    use.Refused[level] = m_Serial + 1u;
+                    use.RefusedFull[level] = room == CrowdStoreBuffer::Room::Full;
                     ++need.Missing;
-                    need.Full |= room == CrowdStoreBuffer::Room::Full;
+                    need.Full |= use.RefusedFull[level];
                     continue;
                 }
                 const auto baked = BakeCrowdStoredVertices(geometry, stored.Coarse);
@@ -134,23 +180,11 @@ namespace OloEngine
         return need;
     }
 
-    std::span<const Ref<MeshSource>> CrowdBody::RayProxies(const CrowdPoseStore& poses)
+    std::span<const Ref<MeshSource>> CrowdBody::RayProxies()
     {
         if (!Renderer3D::WantsRayTracingRecords())
             return {};
         m_RayProxiesUsed = m_Serial;
-        m_RayProxies.SetNum(m_Clips.Num() * static_cast<i32>(CrowdProxyCount));
-        for (i32 i = 0; i < m_Clips.Num(); ++i)
-        {
-            const CrowdClipUse& use = m_Clips[i];
-            const i32 first = i * static_cast<i32>(CrowdProxyCount);
-            if (use.LastFrame != m_Serial || use.Stored == CrowdPoseStore::kNone || m_RayProxies[first])
-                continue;
-            for (u32 level = 0; level < 2u; ++level)
-                for (u32 pose = 0; pose <= CrowdCoarseIntervals; ++pose)
-                    m_RayProxies[first + static_cast<i32>(level * (CrowdCoarseIntervals + 1u) + pose)] =
-                        BakeCrowdProxy(m_Tiers[level + 1u].Source, poses[use.Stored].Coarse, pose);
-        }
         return { m_RayProxies.GetData(), static_cast<sizet>(m_RayProxies.Num()) };
     }
 

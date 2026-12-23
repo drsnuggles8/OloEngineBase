@@ -106,7 +106,8 @@ namespace OloEngine
     // the pose store (CrowdStoreLayout). The table is indexed by the draw's
     // absolute vertex, so the parts of a body share one pose address. A frame
     // starts with a header: CrowdPose.x its stride, Color.xyz the corner and
-    // LightmapScaleOffset.xyz the step of the packed positions. Empty for a mesh
+    // LightmapScaleOffset.xyz the step of the packed positions, w that of the
+    // normals. Empty for a mesh
     // whose weights do not sum to one, which only the bones can pose, and for a
     // sample that is not finite.
     struct CrowdStoredVertices
@@ -119,4 +120,9 @@ namespace OloEngine
     // A rigid, posed copy shared by all members of a phase cohort. Existing
     // CSM/VSM instancing and canonical GPU Scene records can consume its VAO.
     [[nodiscard]] Ref<MeshSource> BakeCrowdProxy(const Ref<MeshSource>& geometry, const CrowdClip& clip, u32 frame);
+
+    // CrowdProxyCount of them, one per frame of the coarse clip for the mid and
+    // then the far tier. Empty when any cannot be made: a member picks one by its
+    // phase, so a missing one would drop the member from the rays now and then.
+    [[nodiscard]] TArray<Ref<MeshSource>> BakeCrowdProxies(const Ref<MeshSource>& midTier, const Ref<MeshSource>& farTier, const CrowdClip& coarse);
 } // namespace OloEngine

@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Renderer/Crowd/CrowdGeometry.h"
 #include "OloEngine/Core/LaunchTimeline.h"
+#include "OloEngine/Renderer/Crowd/CrowdCull.h"
 #include "OloEngine/Renderer/Crowd/CrowdPoseStore.h"
 
 #include "OloEngine/Math/Math.h"
@@ -277,6 +278,21 @@ namespace OloEngine
         return proxy;
     }
 
+    TArray<Ref<MeshSource>> BakeCrowdProxies(const Ref<MeshSource>& midTier, const Ref<MeshSource>& farTier, const CrowdClip& coarse)
+    {
+        TArray<Ref<MeshSource>> proxies;
+        proxies.Reserve(static_cast<i32>(CrowdProxyCount));
+        for (const Ref<MeshSource>& tier : { midTier, farTier })
+            for (u32 pose = 0; pose <= CrowdCoarseIntervals; ++pose)
+            {
+                auto proxy = BakeCrowdProxy(tier, coarse, pose);
+                if (!proxy || proxy->GetSubmeshes().IsEmpty())
+                    return {};
+                proxies.Add(MoveTemp(proxy));
+            }
+        return proxies;
+    }
+
     CrowdVertexFrames BakeCrowdVertexFrames(const MeshSource& geometry, u32 submeshIndex, const CrowdClip& clip, u32 maxRecords)
     {
         const LaunchTimeline::ScopedActivity bake(LaunchTimeline::Activity::Crowd);
@@ -369,9 +385,10 @@ namespace OloEngine
         if (invalid.load(std::memory_order_relaxed))
             return {};
 
-        CrowdVertexBound bound{ posed[0].Position, posed[0].Position };
+        CrowdVertexBound bound{ posed[0].Position, posed[0].Position, 0.0f };
         for (const CrowdPosedVertex& vertex : posed)
         {
+            bound.NormalReach = std::max({ bound.NormalReach, std::abs(vertex.Normal.x), std::abs(vertex.Normal.y), std::abs(vertex.Normal.z) });
             bound.Min = glm::min(bound.Min, vertex.Position);
             bound.Extent = glm::max(bound.Extent, vertex.Position);
         }
@@ -386,7 +403,7 @@ namespace OloEngine
             InstanceData& header = table.Records[static_cast<i32>(first)];
             header.CrowdPose = { table.Stride, vertexCount, 0u, 0u };
             header.Color = glm::vec4(bound.Min, 0.0f);
-            header.LightmapScaleOffset = glm::vec4(CrowdPositionStep(bound), 0.0f);
+            header.LightmapScaleOffset = glm::vec4(CrowdPositionStep(bound), CrowdNormalStep(bound));
             for (u32 vertex = 0; vertex < vertexCount; ++vertex)
             {
                 InstanceData& record = table.Records[static_cast<i32>(first + 1u + vertex / CrowdStoreLayout::kVerticesPerRecord)];

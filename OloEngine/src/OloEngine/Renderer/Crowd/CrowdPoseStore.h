@@ -53,9 +53,14 @@ namespace OloEngine
     {
         glm::vec3 Min{ 0.0f };
         glm::vec3 Extent{ 0.0f };
+        f32 NormalReach = 1.0f; // the largest component of any normal
     };
-    // The distance between two neighbouring packed positions, per axis.
+    // The distance between two neighbouring packed positions, per axis, and
+    // between two neighbouring values of a packed normal's component.
     [[nodiscard]] glm::vec3 CrowdPositionStep(const CrowdVertexBound& bound);
+    [[nodiscard]] f32 CrowdNormalStep(const CrowdVertexBound& bound);
+    // The normal as skinning leaves it, NOT normalised: a blend of two bones is
+    // shorter than one, and its share of an interpolated sample is too.
     struct CrowdPosedVertex
     {
         glm::vec3 Position{ 0.0f };

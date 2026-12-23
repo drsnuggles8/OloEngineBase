@@ -46,6 +46,8 @@ terrain at 1080p against a terrain-free control. Run the AMD workflow with
 `mountain_benchmark=true` to retain the paired samples, host traces and zoom frames.
 `memory.owners[].gpuPeakBytes` gives the highest simultaneous live and retiring
 backing for a reported owner and lifetime. Peaks can occur at different times.
+On Vulkan, buffers up to 2 MiB share pages that count for the owner `Vulkan buffer heaps`.
+`gpuSuballocatedBytes` is what an owner uses inside them: add it to compare owners, never to a total.
 
 ## KESTREL crowd performance
 
@@ -61,7 +63,7 @@ in one batch, whatever clip each plays. The bone poses of every clip lie once in
 that all bodies with the same rig share. Near geometry is skinned from it at sixty samples
 a second. Mid and far geometry use eight intervals and read tables of posed vertices, one
 per body, clip and tier, which together stay below 96 MiB. A draw reads the bones instead
-when its table does not fit or when the previous frame used a different sampling rate at
+when its table does not fit, in the first frames of a scene, or when the previous frame used a different sampling rate at
 an LOD transition. The path before (#1928), a batch per clip, is selected with the
 environment variable `OLO_CROWD_PATH=clips` until its measurement is done. Morph-bearing
 meshes use individual skeletal draws against the owner’s current deformed vertex

@@ -116,7 +116,8 @@ namespace OloEngine
 
       private:
         [[nodiscard]] bool PrepareBuffers(u32 members, u32 parts, u32 clipBytes);
-        [[nodiscard]] bool UploadClips(const Input& input, const CrowdStoreBuffer& store);
+        // `tables` false leaves the vertex tables out: every tier reads the bones.
+        [[nodiscard]] bool UploadClips(const Input& input, const CrowdStoreBuffer& store, bool tables);
         // Fills the old-row buffer when the members moved between rows, and says
         // whether it did. Empty when the upload failed.
         [[nodiscard]] std::optional<bool> UploadOldRows(std::span<const InstanceData> members, u32 previousCount, bool sameOrder);

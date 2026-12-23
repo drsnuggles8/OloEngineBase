@@ -1,14 +1,13 @@
 // OLO_TEST_LAYER: L1
 #include "OloEnginePCH.h"
 
-#include "Functional/Helpers/AnimationFixtures.h"
+#include "CrowdStoreFixtures.h"
 #include "OloEngine/Animation/AnimationSystem.h"
 #include "OloEngine/Renderer/Crowd/CrowdCull.h"
 #include "OloEngine/Renderer/Crowd/CrowdGeometry.h"
 #include "OloEngine/Renderer/Crowd/CrowdPoseStore.h"
 #include "OloEngine/Renderer/Crowd/CrowdStoreBuffer.h"
 
-#include <glm/gtc/matrix_transform.hpp>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -22,85 +21,15 @@
 
 namespace OloEngine::Tests
 {
+    using namespace CrowdFixtures;
+
     namespace
     {
-        // Five bones in a chain, so a frame takes two records, each with a
-        // rotation and a translation of its own.
-        Ref<Skeleton> MakeChain(f32 bindLength = 0.4f)
-        {
-            constexpr u32 bones = 5;
-            auto rig = Ref<Skeleton>::Create(bones);
-            for (u32 bone = 0; bone < bones; ++bone)
-            {
-                rig->m_BoneNames[bone] = "bone" + std::to_string(bone);
-                rig->m_ParentIndices[bone] = static_cast<int>(bone) - 1;
-                rig->m_LocalTransforms[bone] = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, bindLength, 0.0f));
-                rig->m_GlobalTransforms[bone] = bone == 0u ? rig->m_LocalTransforms[0] : rig->m_GlobalTransforms[bone - 1u] * rig->m_LocalTransforms[bone];
-            }
-            rig->SetBindPose();
-            return rig;
-        }
-
-        Ref<AnimationClip> MakeSwing(f32 duration = 0.5f, f32 reach = 0.8f)
-        {
-            auto clip = Ref<AnimationClip>::Create();
-            clip->Name = "Swing";
-            clip->Duration = duration;
-            for (u32 bone = 0; bone < 5u; ++bone)
-            {
-                BoneAnimation track;
-                track.BoneName = "bone" + std::to_string(bone);
-                const glm::vec3 axis = glm::normalize(glm::vec3(1.0f, static_cast<f32>(bone), 0.5f));
-                track.PositionKeys = { { 0.0, { 0.0f, 0.4f, 0.0f } }, { duration, { 0.1f * static_cast<f32>(bone), 0.45f, 0.0f } } };
-                track.RotationKeys = { { 0.0, glm::angleAxis(-reach, axis) }, { duration, glm::angleAxis(reach, axis) } };
-                track.ScaleKeys = { { 0.0, glm::vec3(1.0f) }, { duration, glm::vec3(1.1f, 0.9f, 1.0f) } };
-                clip->BoneAnimations.push_back(std::move(track));
-            }
-            clip->InitializeBoneCache();
-            return clip;
-        }
-
         void ExpectNear(const glm::mat4& a, const glm::mat4& b, f32 tolerance, const std::string& what)
         {
             for (i32 column = 0; column < 4; ++column)
                 for (i32 row = 0; row < 4; ++row)
                     EXPECT_NEAR(a[column][row], b[column][row], tolerance) << what << " column " << column << " row " << row;
-        }
-
-        // Two submeshes over disjoint vertex ranges, the second with vertices no
-        // triangle names. Every vertex is weighted to one or two bones.
-        Ref<MeshSource> MakeTwoPartBody()
-        {
-            TArray<Vertex> vertices;
-            TArray<BoneInfluence> weights;
-            for (u32 v = 0; v < 40u; ++v)
-            {
-                const f32 t = static_cast<f32>(v);
-                vertices.Emplace(glm::vec3(std::sin(t), 0.05f * t, std::cos(t)), glm::normalize(glm::vec3(std::sin(t), 0.3f, std::cos(t))), glm::vec2(t / 40.0f, 0.5f));
-                BoneInfluence weight;
-                weight.SetBoneData(0, v % 5u, 0.75f);
-                weight.SetBoneData(1, (v + 1u) % 5u, 0.25f);
-                weights.Add(weight);
-            }
-            TArray<u32> indices;
-            for (u32 v = 0; v + 2u < 18u; ++v)
-                for (const u32 corner : { v, v + 1u, v + 2u })
-                    indices.Add(corner);
-            Submesh first;
-            first.m_VertexCount = 18;
-            first.m_IndexCount = static_cast<u32>(indices.Num());
-            Submesh second;
-            second.m_BaseVertex = 18;
-            second.m_VertexCount = 22;
-            second.m_BaseIndex = first.m_IndexCount;
-            for (u32 v = 18; v + 4u < 40u; v += 2u) // every other vertex
-                for (const u32 corner : { v, v + 2u, v + 4u })
-                    indices.Add(corner);
-            second.m_IndexCount = static_cast<u32>(indices.Num()) - second.m_BaseIndex;
-            auto body = Ref<MeshSource>::Create(MoveTemp(vertices), MoveTemp(indices));
-            body->GetBoneInfluences() = MoveTemp(weights);
-            body->SetSubmeshes({ first, second });
-            return body;
         }
 
         // One vertex of one frame of a table, read as OloCrowdStoreVertexAt does.
@@ -112,8 +41,8 @@ namespace OloEngine::Tests
             const auto component = static_cast<i32>(vertex % 4u);
             const std::array<u32, 3> words{ std::bit_cast<u32>(record.Transform[column][component]), std::bit_cast<u32>(record.Normal[column][component]),
                                             std::bit_cast<u32>(record.PrevTransform[column][component]) };
-            const CrowdPosedVertex unit = UnpackCrowdVertex(words, { glm::vec3(0.0f), glm::vec3(524287.0f) }); // a step of one
-            return { glm::vec3(header.Color) + unit.Position * glm::vec3(header.LightmapScaleOffset), unit.Normal };
+            const CrowdPosedVertex unit = UnpackCrowdVertex(words, { glm::vec3(0.0f), glm::vec3(524287.0f), 511.0f }); // steps of one
+            return { glm::vec3(header.Color) + unit.Position * glm::vec3(header.LightmapScaleOffset), unit.Normal * header.LightmapScaleOffset.w };
         }
     } // namespace
 
@@ -197,8 +126,8 @@ namespace OloEngine::Tests
     {
         std::mt19937 random(1928);
         std::uniform_real_distribution<f32> unit(-1.0f, 1.0f);
-        const CrowdVertexBound bound{ { -1.5f, -0.2f, -1.1f }, { 3.0f, 2.6f, 2.2f } };
-        f32 worstPosition = 0.0f, worstNormal = 1.0f;
+        const CrowdVertexBound bound{ { -1.5f, -0.2f, -1.1f }, { 3.0f, 2.6f, 2.2f }, 3.0f };
+        f32 worstPosition = 0.0f, worstNormal = 0.0f, worstAngle = 0.0f;
         const auto check = [&](const CrowdPosedVertex& vertex)
         {
             const auto words = PackCrowdVertex(vertex, bound);
@@ -206,21 +135,94 @@ namespace OloEngine::Tests
                 ASSERT_TRUE(std::isnormal(std::bit_cast<f32>(word))) << std::hex << word;
             const auto back = UnpackCrowdVertex(words, bound);
             worstPosition = std::max(worstPosition, glm::distance(back.Position, vertex.Position));
-            worstNormal = std::min(worstNormal, glm::dot(back.Normal, glm::normalize(vertex.Normal)));
+            worstNormal = std::max(worstNormal, glm::distance(back.Normal, vertex.Normal));
+            if (glm::length(vertex.Normal) >= bound.NormalReach)
+                worstAngle = std::max(worstAngle, DegreesBetween(back.Normal, vertex.Normal));
         };
         for (u32 i = 0; i < 20000u; ++i)
         {
             const glm::vec3 fraction = 0.5f + 0.5f * glm::vec3(unit(random), unit(random), unit(random));
-            glm::vec3 normal(unit(random), unit(random), unit(random));
-            if (glm::length(normal) < 0.01f)
-                normal = { 0.0f, 0.0f, -1.0f };
-            ASSERT_NO_FATAL_FAILURE(check({ bound.Min + fraction * bound.Extent, normal * 3.0f }));
+            const glm::vec3 normal(unit(random), unit(random), unit(random));
+            ASSERT_NO_FATAL_FAILURE(check({ bound.Min + fraction * bound.Extent, normal * bound.NormalReach }));
         }
         for (const f32 corner : { 0.0f, 1.0f })
-            for (const f32 z : { -1.0f, 1.0f })
+            for (const f32 z : { -3.0f, 0.0f, 3.0f })
+            {
                 ASSERT_NO_FATAL_FAILURE(check({ bound.Min + corner * bound.Extent, { 0.0f, 0.0f, z } }));
+                // Zero and both ends are exact.
+                EXPECT_NEAR(UnpackCrowdVertex(PackCrowdVertex({ bound.Min, { 0.0f, z, -z } }, bound), bound).Normal.y, z, 1.0e-6f);
+            }
         EXPECT_LT(worstPosition, 0.00001f) << "19 bits an axis are 6 micrometres of three metres";
-        EXPECT_GT(worstNormal, std::cos(glm::radians(0.05f)));
+        EXPECT_LT(worstNormal, 0.0051f) << "half a step of 3/511 on each of three axes";
+        EXPECT_LT(worstAngle, 0.1f) << "degrees, for a normal of full length";
+    }
+
+    // Two samples of a normal have to keep their lengths, or their interpolation
+    // points elsewhere than that of the bones, and the shading of a guest jumps
+    // when its table is pushed out.
+    TEST(CrowdPoseStore, AnInterpolatedNormalPointsWhereTheBonesPointIt)
+    {
+        const auto body = MakeFoldedBody();
+        const CrowdClip fold = MakeFold();
+        const auto table = BakeCrowdStoredVertices(*body, fold);
+        ASSERT_FALSE(table.Records.IsEmpty());
+        const auto first = ReadTable(table, 0u, 1u), last = ReadTable(table, 1u, 1u);
+        EXPECT_NEAR(glm::length(first.Normal), 1.0f, 0.002f);
+        EXPECT_NEAR(glm::length(last.Normal), 0.5f, 0.002f);
+        for (const f32 t : { 0.0f, 0.25f, 0.5f, 0.75f, 1.0f })
+        {
+            const auto bones = SkinFromBones(*body, 1u, fold, 0u, t);
+            const glm::vec3 normal = first.Normal + (last.Normal - first.Normal) * t;
+            EXPECT_LT(DegreesBetween(normal, bones.Normal), 1.0f) << "t " << t;
+            EXPECT_LT(glm::distance(first.Position + (last.Position - first.Position) * t, bones.Position), 0.001f) << "t " << t;
+        }
+        // The case is one that directions alone get wrong by 18 degrees.
+        const auto half = SkinFromBones(*body, 1u, fold, 0u, 0.5f);
+        EXPECT_GT(DegreesBetween(glm::normalize(first.Normal) + glm::normalize(last.Normal), half.Normal), 15.0f);
+    }
+
+    // The table against the bones at every interval of a real clip, between the
+    // samples too: that is what a guest shows when its table goes.
+    TEST(CrowdPoseStore, AVertexTableInterpolatesLikeTheBones)
+    {
+        const auto body = MakeTwoPartBody();
+        CrowdPoseStore store;
+        const i32 index = store.Acquire(*MakeChain(), MakeSwing(0.5f, 1.4f));
+        ASSERT_NE(index, CrowdPoseStore::kNone);
+        const CrowdClip& coarse = store[index].Coarse;
+        const auto table = BakeCrowdStoredVertices(*body, coarse);
+        ASSERT_FALSE(table.Records.IsEmpty());
+        f32 worstAngle = 0.0f, worstPosition = 0.0f;
+        for (u32 frame = 0; frame + 1u < coarse.FrameCount; ++frame)
+            for (u32 v = 0; v < 40u; ++v)
+                for (const f32 t : { 0.3f, 0.5f, 0.8f })
+                {
+                    const auto bones = SkinFromBones(*body, v, coarse, frame, t);
+                    const auto a = ReadTable(table, frame, v), b = ReadTable(table, frame + 1u, v);
+                    worstPosition = std::max(worstPosition, glm::distance(a.Position + (b.Position - a.Position) * t, bones.Position));
+                    worstAngle = std::max(worstAngle, DegreesBetween(a.Normal + (b.Normal - a.Normal) * t, bones.Normal));
+                }
+        EXPECT_LT(worstPosition, 0.001f);
+        EXPECT_LT(worstAngle, 1.0f);
+    }
+
+    // A member's phase picks one of a clip's eighteen ray proxies. One missing
+    // pose used to go unnoticed when the first was there.
+    TEST(CrowdPoseStore, RayProxiesOfAClipAreAllThereOrNone)
+    {
+        const auto body = MakeTwoPartBody();
+        CrowdPoseStore store;
+        const i32 index = store.Acquire(*MakeChain(), MakeSwing());
+        ASSERT_NE(index, CrowdPoseStore::kNone);
+        CrowdClip coarse = store[index].Coarse;
+        const auto proxies = BakeCrowdProxies(body, body, coarse);
+        ASSERT_EQ(proxies.Num(), static_cast<i32>(CrowdProxyCount));
+        for (const auto& proxy : proxies)
+            EXPECT_TRUE(proxy);
+        coarse.Atlas[static_cast<i32>(5u * coarse.RecordsPerFrame())].Transform[3].x = std::numeric_limits<f32>::infinity();
+        EXPECT_TRUE(BakeCrowdProxy(body, coarse, 0u)) << "the first pose is fine, which is the point";
+        EXPECT_FALSE(BakeCrowdProxy(body, coarse, 5u));
+        EXPECT_TRUE(BakeCrowdProxies(body, body, coarse).IsEmpty());
     }
 
     // Row 2: the table against the skinning it replaces, for every vertex and
@@ -247,7 +249,7 @@ namespace OloEngine::Tests
                     skin += coarse.Bone(frame, influence.m_BoneIDs[lane]) * influence.m_Weights[lane];
                 const auto stored = ReadTable(table, frame, v);
                 EXPECT_LT(glm::distance(stored.Position, glm::vec3(skin * glm::vec4(vertex.Position, 1.0f))), 0.001f) << "frame " << frame << " vertex " << v;
-                EXPECT_GT(glm::dot(stored.Normal, glm::normalize(glm::mat3(skin) * vertex.Normal)), std::cos(glm::radians(1.0f))) << "frame " << frame << " vertex " << v;
+                EXPECT_LT(DegreesBetween(stored.Normal, glm::mat3(skin) * vertex.Normal), 1.0f) << "frame " << frame << " vertex " << v;
             }
         }
         // Weights that do not sum to one put a w other than one into the

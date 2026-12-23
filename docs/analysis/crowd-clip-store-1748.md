@@ -75,14 +75,23 @@ deformed vertex. Differences from the design above:
 |---|---|---|
 | Clips keyed by rig and clip content | Keyed by the result: every skinning matrix of every frame within 0.00001 | It cannot miss an input. Today's three skiers give the same matrices exactly |
 | 48 bytes a bone, 9.3 MiB for all clips | 68 bytes, *estimate* 15 MiB with the coarse frames | A shader then picks a bone with an index and no branch. 0.09 MiB for a second of clip |
-| 16 bytes a posed vertex, position in 16 bits an axis | 17 bytes: 19 bits an axis, a 28-bit normal | Three words, sixteen vertices a record. No word is a denormal or a NaN, because they are read as floats |
+| 16 bytes a posed vertex, position in 16 bits an axis | 17 bytes: 19 bits an axis, a normal in 10 bits an axis | Three words, sixteen vertices a record. No word is a denormal or a NaN, because they are read as floats |
+| Octahedral normal | The normal as skinning leaves it, not normalised | Skinning shortens a normal between two bones. Two directions without their lengths interpolate up to 18 degrees off the bones, so a guest's shading would jump when its table goes |
+| One buffer that grows | At most 256 MiB at any moment, replaced buffers included (`kResidentLimitBytes`) | A replaced buffer lives until its frames are done. Tables wait until the lists and poses stopped growing, then the region grows once a frame for all that was asked. They are dropped when the lists or poses need the room |
 | One list buffer per tier, a first instance per draw | One buffer for all lists and the store. A draw binds the range from its own list on | OpenGL drops the first instance here (`gl_InstanceIndex` becomes `gl_InstanceID`). It also saves the store's second and third copy |
 | Mid and far keep every source vertex | Only mid did. It leaves them out now; far always had its own | read wrong in the source |
 | A table per part | A table per tier for all parts | The parts share the members' pose addresses, so they need one index |
 | - | A clip change keeps the member's bone motion | The batch per clip took the member for a newcomer |
 
 A tier without a table (over the limit, or a mesh whose weights do not sum to one) is skinned from the store's coarse frames, so it looks
-the same. Only a table that nobody has drawn for 60 frames may be pushed out. Both cases are logged once.
+the same. Only a table that nobody has drawn for 60 frames may be pushed out. Both cases are logged once. The first frames of a scene
+draw every tier from the bones, until the tables have come.
+
+- **A member can have bones for one pose and vertices for the other**, when it starts a clip that has no table. The shader reads each
+  address by its own tag, current and previous (`CrowdStoreShaderTest`).
+- **Without memory** for a larger buffer the store keeps the one it has and asks again after 60 frames. What did not fit is skinned one by
+  one, or from the bones. On both backends the check is `StorageBuffer::TryCreate`.
+- **Ray proxies are all or none.** A clip with a pose that cannot be a mesh is drawn one by one while something traces rays.
 
 ## The seam with other branches
 
@@ -101,10 +110,10 @@ effort 8.
 | # | Step | Proof |
 |---|---|---|
 | 0 | Measure the near tier without posed vertices ([the run](#step-0-the-measurement)). It now comes after the build of 1 to 4 and before the old path is deleted | if near guests then cost more than 0.3 ms, decide with that number whether a small limit for near vertices is worth keeping |
-| 1 | The store and its key; near draws read it | contract test: a store pose equals `Skeleton::m_FinalBoneMatrices` for every bone at key times (`CrowdPoseStoreTest`). GPU read-back as in `CrowdCullTest`, both backends (`CrowdBodyCullTest`) |
+| 1 | The store and its key; near draws read it | contract test: a store pose equals `Skeleton::m_FinalBoneMatrices` for every bone at key times (`CrowdPoseStoreTest`). GPU read-back as in `CrowdCullTest`, both backends (`CrowdBodyCullTest`), and the shaders' own decoder against the bones (`CrowdStoreShaderTest`) |
 | 2 | Compact mid and far tables with a limit | position error below 1 mm, normal below 1 degree against the source. An evicted table changes no pixel: its tier reads the same frames from the bones |
 | 3 | One list buffer per tier for all bodies | `CrowdVisualEvidence` with `OLO_CROWD_MATRIX=1`: OpenGL and Vulkan on Forward, Forward+, Deferred, with MSAA and upscaling. Paused clips give zero velocity |
-| 4 | Memory as a test, not a promise | the owner `Crowd cull buffers` and the store's own stay under 300 MiB with 52 clips on 12 bodies; the old path must fail it (`CrowdMemoryEvidence`: it fails with one clip) |
+| 4 | Memory as a test, not a promise | the owner `Crowd cull buffers` and the store's own stay under 300 MiB with 52 clips on 12 bodies, in every frame from the first; the old path must fail it (`CrowdMemoryEvidence`: it fails with one clip) |
 
 The mean frame cost must not rise in either view on either card. If it does at step 1, step 0's measurement says where.
 

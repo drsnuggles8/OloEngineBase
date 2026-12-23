@@ -413,6 +413,14 @@ namespace OloEngine::Tests
         // let the ground stand in for a missing guest.
         void ExpectWholeCrowdIsTraced(const std::string& cell)
         {
+            const u32 parts = ExpectEveryGuestHasRayRecords(cell);
+            EXPECT_EQ(Renderer3D::GetGPUSceneStats().m_CrowdRayRecords, static_cast<u32>(Placements.Num()) * parts) << cell;
+        }
+
+        // The same whether the guests were batched or drawn one by one. Returns
+        // the body parts.
+        u32 ExpectEveryGuestHasRayRecords(const std::string& cell)
+        {
             const auto& gpuScene = Renderer3D::GetGPUScene();
             const auto parts = static_cast<u32>(Owner.GetComponent<MeshComponent>().m_MeshSource->GetSubmeshes().Num());
             std::vector<u32> found(static_cast<sizet>(Placements.Num()), 0u);
@@ -430,9 +438,9 @@ namespace OloEngine::Tests
             }
             for (sizet guest = 0; guest < found.size(); ++guest)
                 EXPECT_EQ(found[guest], parts) << cell << ": guest " << guest;
-            EXPECT_EQ(Renderer3D::GetGPUSceneStats().m_CrowdRayRecords, static_cast<u32>(Placements.Num()) * parts) << cell;
             if (Renderer3D::GetRayTracingScene().IsAvailable())
                 EXPECT_EQ(Renderer3D::GetRayTracingScene().GetStats().Resident.TlasInstances, traceable) << cell;
+            return parts;
         }
 
         [[nodiscard]] static EditorCamera CrowdCamera(const glm::vec3& offset = glm::vec3(0.0f))
@@ -1188,6 +1196,35 @@ namespace OloEngine::Tests
             ASSERT_NO_FATAL_FAILURE(WriteCrowdFrame(repeat, "CrowdRayRecordsOff", cell));
             ASSERT_NO_FATAL_FAILURE(WriteCrowdFrame(traced, "CrowdRayRecords", cell));
         }
+    }
+
+    // #1928: a clip can have a pose that is no mesh for rays. Its guests are then
+    // skinned one by one while something traces, as a clip batch always did for
+    // them, and no guest is left out of the rays.
+    TEST_F(CrowdVisualEvidence, AClipWithoutRayProxiesKeepsItsGuestsInTheRays)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        const ScopedCrowdPath drawn(CrowdDrawPath::PoseStore);
+        // No bone of the rig moves these vertices, as far as the proxies are
+        // told. The draws have their influences on the GPU already.
+        for (auto& influence : Owner.GetComponent<MeshComponent>().m_MeshSource->GetBoneInfluences())
+            for (u32& bone : influence.m_BoneIDs)
+                bone = 99u;
+        PlaceFrozenCrowd();
+        const auto camera = CrowdCamera();
+        RunEditorFrames(camera, 3);
+        const auto packets = []
+        { return RendererProfiler::GetInstance().GetLastCompletedFrameData().m_AnimatedSubmeshPackets; };
+        EXPECT_EQ(packets(), 3u) << "one batch while nothing traces";
+        {
+            const Renderer3D::ScopedRayTracingRequest request;
+            RunEditorFrames(camera, 2);
+            EXPECT_GT(packets(), 3u) << "one a guest";
+            EXPECT_EQ(Renderer3D::GetGPUSceneStats().m_CrowdRayRecords, 0u);
+            ExpectEveryGuestHasRayRecords("without proxies");
+        }
+        RunEditorFrames(camera, 2);
+        EXPECT_EQ(packets(), 3u);
     }
 
     // #2167: olo_rt_trace_ray's probe is a consumer. On Forward, where nothing

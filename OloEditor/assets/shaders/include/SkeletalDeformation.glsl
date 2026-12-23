@@ -105,10 +105,20 @@ const uint OLO_CROWD_ADDRESS_TAGS = 0xc0000000u;
 #define OLO_CROWD_INSTANCE_POSE instances[gl_InstanceIndex].CrowdPose
 #endif
 
+// The vertex this invocation deforms, for a stage without gl_VertexIndex
+// (tests/ShaderUnit_CrowdPoseStore.comp).
+#ifndef OLO_CROWD_VERTEX_INDEX
+#define OLO_CROWD_VERTEX_INDEX uint(gl_VertexIndex)
+#endif
+
 // A posed vertex of the store: three words, spread over one component of the
 // record's three matrices, so that sixteen vertices share a record and a fetch
-// takes no branch. Two hold the position as 19-bit steps from a corner, one the
-// normal as an octahedron. The twin of UnpackCrowdVertex.
+// takes no branch. Two hold the position as 19-bit steps from a corner. One
+// holds the normal as three 10-bit steps from -511 to 511, not normalised:
+// skinning shortens a normal between two bones, and two samples must keep their
+// lengths to be interpolated as the bones are. Its last bit is the word's sign,
+// because bits 29 and 30 keep the word a normal float. The twin of
+// UnpackCrowdVertex.
 vec3 OloCrowdStoreVertexAt(uint frame, uint index, bool normal)
 {
     uint record = frame + 1u + index / 16u;
@@ -117,11 +127,8 @@ vec3 OloCrowdStoreVertexAt(uint frame, uint index, bool normal)
     if (normal)
     {
         uint word = floatBitsToUint(instances[record].PrevTransform[column][component]);
-        vec2 octahedron = vec2(float(word & 0x3fffu), float((word >> 14u) & 0x3fffu)) * (2.0 / 16383.0) - 1.0;
-        vec3 n = vec3(octahedron, 1.0 - abs(octahedron.x) - abs(octahedron.y));
-        if (n.z < 0.0)
-            n.xy = (1.0 - abs(octahedron.yx)) * vec2(octahedron.x >= 0.0 ? 1.0 : -1.0, octahedron.y >= 0.0 ? 1.0 : -1.0);
-        return normalize(n);
+        ivec3 steps = ivec3(uvec3(word & 0x3ffu, (word >> 10u) & 0x3ffu, ((word >> 20u) & 0x1ffu) | ((word >> 22u) & 0x200u))) - 511;
+        return vec3(steps) * instances[frame].LightmapScaleOffset.w;
     }
     uint low = floatBitsToUint(instances[record].Transform[column][component]);
     uint high = floatBitsToUint(instances[record].Normal[column][component]);
@@ -133,7 +140,7 @@ vec3 OloCrowdStoreVertexAt(uint frame, uint index, bool normal)
 // vertex. The header of a frame names the distance to the next one.
 vec4 OloCrowdStoreVertex(uint frame, uint weight, bool normal)
 {
-    uint index = uint(gl_VertexIndex);
+    uint index = OLO_CROWD_VERTEX_INDEX;
     vec3 a = OloCrowdStoreVertexAt(frame, index, normal);
     if (weight != 0u)
     {
@@ -152,7 +159,7 @@ vec4 OloCrowdVertexSample(uint address, uint weight, bool normal)
     if ((address & OLO_CROWD_STORE_ADDRESS) != 0u)
         return OloCrowdStoreVertex(frame, weight, normal);
     uvec2 layoutInfo = instances[frame].CrowdPose.xy;
-    uint index = uint(gl_VertexIndex) - layoutInfo.x;
+    uint index = OLO_CROWD_VERTEX_INDEX - layoutInfo.x;
     uint record = frame + 1u + index / 4u;
     uint lane = index % 4u;
     vec4 a = normal ? instances[record].Normal[lane] : instances[record].Transform[lane];
@@ -361,6 +368,16 @@ OloDeformedSurface OloDeformSkinnedVertex(vec3 restPosition, vec3 restNormal, iv
 	surface.Position = skinMatrix * vec4(restPosition, 1.0);
 	surface.Normal = mat3(skinMatrix) * restNormal;
 #ifdef OLO_DEFORM_WANT_PREV
+#ifdef OLO_CROWD_VERTEX_FRAMES
+	// A guest that starts a clip without a table still has its last pose in the
+	// table of the clip before. The two addresses can name different layouts,
+	// in either order.
+	if ((pose.y & OLO_CROWD_VERTEX_ADDRESS) != 0u)
+	{
+		surface.PrevPosition = OloCrowdVertexSample(pose.y, pose.z >> 16u, false);
+		return surface;
+	}
+#endif
 	mat4 prevSkinMatrix = OloSkinMatrixPrev(boneIDs, boneWeights);
 	surface.PrevPosition = prevSkinMatrix * vec4(restPosition, 1.0);
 #else

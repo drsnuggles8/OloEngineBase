@@ -54,7 +54,7 @@ namespace OloEngine
             // GPU-written buffers must retain their persistent addresses on
             // Vulkan. An upload snapshot of the palette tail or indirect seed
             // would hide the compute writes from the subsequent draw.
-            return StorageBuffer::Create(bytes, StorageBuffer::kNoBinding, StorageBufferUsage::DynamicCopy);
+            return StorageBuffer::TryCreate(bytes, StorageBuffer::kNoBinding, StorageBufferUsage::DynamicCopy);
         }
     } // namespace
 

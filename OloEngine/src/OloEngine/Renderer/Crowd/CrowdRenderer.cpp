@@ -700,15 +700,16 @@ namespace OloEngine
         if (need.Full && !m_WarnedFullTables)
         {
             m_WarnedFullTables = true;
-            OLO_CORE_WARN("CrowdRenderer: the posed vertex tables are at their limit of {} MiB and all in use, so further clips skin their mid and far members from the bones",
-                          CrowdStoreBuffer::kTableLimitBytes >> 20u);
+            OLO_CORE_WARN("CrowdRenderer: the posed vertex tables are all in use and have no room to grow (at most {} MiB, and {} MiB for the whole store while it grows), "
+                          "so further clips skin their mid and far members from the bones",
+                          CrowdStoreBuffer::kTableLimitBytes >> 20u, CrowdStoreBuffer::kResidentLimitBytes >> 20u);
         }
 
         auto& view = body.ViewFor(Renderer3D::GetActiveView().Value);
         const bool resetRays = body.IsDiscontinuous() || view.LastFrame + 1u != frame;
         view.LastFrame = frame;
         view.Rays.Update({ .Members = members, .ClipOfIndex = clipOfIndex, .Sphere = body.RestSphere(), .Clock = body.Clock(), .Loop = animation.m_Loop, .Reset = resetRays }, settings);
-        const auto rayProxies = body.RayProxies(m_Poses);
+        const auto rayProxies = body.RayProxies();
         RetryInvalidKernels();
         if (!view.Cull)
             view.Cull = Ref<CrowdBodyCull>::Create(s_CullKernels.BodyCull);

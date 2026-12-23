@@ -21,7 +21,9 @@ actor and reading both palettes. `AnimatedModelDedup.SharedSourcePathReusesModel
 exercises that case. The crowd renderer keeps immutable samples in one pose store behind its
 instance lists, shared by every body with the same skinning matrices (#1928), and each member's
 current and previous sample addresses in its instance record. `SkeletalDeformation.glsl` decodes
-them; `CrowdStoreLayout` in `CrowdPoseStore.h` is the CPU twin, so change both together.
+them; `CrowdStoreLayout` in `CrowdPoseStore.h` is the CPU twin, so change both together. An address
+names bones or posed vertices by its tag, and the current and the previous one of a member can differ
+in that: test each tag where it is read (`CrowdStoreShaderTest`).
 A draw whose instance record is not the member's (the crowd shadow casters, #2085) defines
 `OLO_CROWD_INSTANCE_POSE` before the include, so it still skins through the same producer.
 

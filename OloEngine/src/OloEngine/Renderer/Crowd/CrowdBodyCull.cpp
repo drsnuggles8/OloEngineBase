@@ -58,7 +58,7 @@ namespace OloEngine
         [[nodiscard]] Ref<StorageBuffer> MakeStorage(u32 bytes)
         {
             // See CrowdCull: the persistent address must survive on Vulkan.
-            return StorageBuffer::Create(bytes, StorageBuffer::kNoBinding, StorageBufferUsage::DynamicCopy);
+            return StorageBuffer::TryCreate(bytes, StorageBuffer::kNoBinding, StorageBufferUsage::DynamicCopy);
         }
     } // namespace
 
@@ -107,7 +107,7 @@ namespace OloEngine
         return m_Parameters != nullptr;
     }
 
-    bool CrowdBodyCull::UploadClips(const Input& input, const CrowdStoreBuffer& store)
+    bool CrowdBodyCull::UploadClips(const Input& input, const CrowdStoreBuffer& store, bool tables)
     {
         const u32 stride = CrowdStoreLayout::BoneRecords(input.BoneCount);
         const i32 lookup = static_cast<i32>(input.Clips.size() * kVectorsPerClip);
@@ -115,8 +115,8 @@ namespace OloEngine
         i32 at = 0;
         for (const CrowdBodyClip& clip : input.Clips)
         {
-            const auto table = [&store](const CrowdStoreBuffer::Table& entry)
-            { return entry.Stride != 0u ? glm::uvec2(store.TableBase() + entry.Offset, entry.Stride) : glm::uvec2(0u); };
+            const auto table = [&store, tables](const CrowdStoreBuffer::Table& entry)
+            { return tables && entry.Stride != 0u ? glm::uvec2(store.TableBase() + entry.Offset, entry.Stride) : glm::uvec2(0u); };
             m_ClipScratch[at++] = { store.PoseBase() + clip.PoseOffset, clip.FrameCount, stride, 0u };
             m_ClipScratch[at++] = glm::uvec4(table(clip.Tables[0]), table(clip.Tables[1]));
             m_ClipScratch[at++] = glm::floatBitsToUint(clip.Sphere);
@@ -167,7 +167,9 @@ namespace OloEngine
         const u64 frame = Renderer3D::GetPhysicalFrameSerial();
         store.BeginFrame(frame);
         // One list per tier with room for every member. Reserve them before
-        // reading the store's bases: this is what may still move them.
+        // reading the store's bases: this is what may still move them, and it can
+        // take away the tables the clips were prepared with.
+        const u64 tables = store.TableGeneration();
         const u32 listRecords = (count + CrowdStoreBuffer::kListAlignment - 1u) / CrowdStoreBuffer::kListAlignment * CrowdStoreBuffer::kListAlignment;
         const auto lists = store.AllocateLists(listRecords * 3u);
         if (!lists)
@@ -189,7 +191,7 @@ namespace OloEngine
         }
         RendererProfiler::GetInstance().RecordCrowdInputBytes(input.Members.size_bytes());
         const auto moved = UploadOldRows(input.Members, previousCount, sameOrder);
-        if (!moved || !UploadClips(input, store))
+        if (!moved || !UploadClips(input, store, store.TableGeneration() == tables))
             return false;
         TArray<DrawArgs> seeds;
         seeds.Reserve(static_cast<i32>(parts * 3u));

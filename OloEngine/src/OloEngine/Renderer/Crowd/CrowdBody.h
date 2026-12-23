@@ -28,6 +28,11 @@ namespace OloEngine
         i32 Stored = CrowdPoseStore::kNone; // kNone for a clip the store cannot hold
         std::array<u64, 2> Tables{};        // CrowdStoreBuffer names, zero for none
         std::array<bool, 2> NoTable{};      // the tier's vertices cannot be tabled
+        std::array<u64, 2> Refused{};       // the last frame a table found no room, plus one
+        std::array<bool, 2> RefusedFull{};  // and whether it was for good
+        // One of the ray proxies cannot be made, so while something traces rays
+        // the clip's members are drawn one by one, with records of their own.
+        bool NoRayProxies = false;
         glm::vec4 Sphere{ 0.0f };           // contains the body in every frame
         u64 LastFrame = 0;
     };
@@ -40,6 +45,9 @@ namespace OloEngine
                                       TIsTriviallyRelocatable_V<decltype(Record::Stored)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::Tables)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::NoTable)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::Refused)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::RefusedFull)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::NoRayProxies)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::Sphere)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::LastFrame)>;
     };
@@ -82,16 +90,17 @@ namespace OloEngine
 
         // The index of `clip` among the body's clips, with its poses on the GPU;
         // -1 for one that has to be drawn individually. `fresh` counts a clip
-        // the body had not played before.
+        // the body had not played before. While something traces rays it makes
+        // the clip's ray proxies too.
         [[nodiscard]] i32 UseClip(const Ref<AnimationClip>& clip, CrowdPoseStore& poses, CrowdStoreBuffer& store, bool& fresh);
         // The clips as this frame's cull reads them. Makes the missing vertex
         // tables of clips in use.
         [[nodiscard]] TableNeed PrepareClips(const CrowdPoseStore& poses, CrowdStoreBuffer& store, TArray<CrowdBodyClip>& out);
 
-        // The rigid posed copies rays hit: CrowdProxyCount per clip, made for
-        // the clips in use the first time something traces them, and dropped
-        // when nothing has for a while.
-        [[nodiscard]] std::span<const Ref<MeshSource>> RayProxies(const CrowdPoseStore& poses);
+        // The rigid posed copies rays hit: CrowdProxyCount per clip, all or none
+        // of them. UseClip makes them the first time something traces the clip,
+        // and they are dropped when nothing has for a while.
+        [[nodiscard]] std::span<const Ref<MeshSource>> RayProxies();
         void DropIdleRayProxies(u64 frame, u64 retainFrames);
 
         [[nodiscard]] View& ViewFor(u64 id)
@@ -142,6 +151,9 @@ namespace OloEngine
         u32 MemberCount = 0; // this frame's batched members
 
       private:
+        // False when the clip cannot be traced.
+        [[nodiscard]] bool MakeRayProxies(i32 index, const CrowdStoredClip& stored);
+
         Ref<Skeleton> m_Rig;
         std::array<CrowdSurface, 3> m_Tiers;
         CrowdPoseBounds m_Bounds;

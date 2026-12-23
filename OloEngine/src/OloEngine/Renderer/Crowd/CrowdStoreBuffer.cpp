@@ -14,13 +14,19 @@ namespace OloEngine
     namespace
     {
         constexpr u64 kRecordBytes = sizeof(InstanceData);
-        constexpr u32 kFirstPoses = 4096;  // 1.1 MiB: about six clips of a 22-bone rig
+        constexpr u32 kFirstLists = 4096;  // 1.1 MiB: 1,300 members in one view
+        constexpr u32 kFirstPoses = 4096;  // the same: about six clips of a 22-bone rig
         constexpr u32 kFirstTables = 8192; // 2.1 MiB
 
         [[nodiscard]] u32 Doubled(u32 capacity, u64 needed, u32 least)
         {
             const u64 wanted = std::max({ static_cast<u64>(capacity) * 2u, needed, static_cast<u64>(least) });
             return static_cast<u32>(std::min<u64>(wanted, std::numeric_limits<u32>::max() / 2u));
+        }
+
+        [[nodiscard]] u64 Bytes(u32 lists, u32 poses, u32 tables)
+        {
+            return (static_cast<u64>(lists) + poses + tables) * kRecordBytes;
         }
     } // namespace
 
@@ -104,10 +110,17 @@ namespace OloEngine
     {
         if (m_Serial == serial)
             return;
+        m_ReplacedBefore.Reset();
+        if (serial == m_Serial + 1u)
+            m_ReplacedBefore = MoveTemp(m_ReplacedNow);
+        m_ReplacedNow.Reset();
         m_Serial = serial;
         m_ListCursor = 0;
-        m_ReplacedBefore = MoveTemp(m_ReplacedNow);
-        m_ReplacedNow.Reset();
+        for (i32 i = m_Dying.Num() - 1; i >= 0; --i)
+            if (m_Dying[i].Serial + kReplacedFrames <= serial)
+                m_Dying.RemoveAt(i);
+        m_TablesWanted = m_TablesAsked;
+        m_TablesAsked = 0;
         // Freed only now: a draw recorded in the frame that released a range
         // may still read it, and an upload into it would come first.
         for (const Released& range : m_Released)
@@ -117,14 +130,61 @@ namespace OloEngine
 
     void CrowdStoreBuffer::Clear()
     {
-        const u32 limit = m_TableLimit;
-        *this = CrowdStoreBuffer{};
-        m_TableLimit = limit;
+        CrowdStoreBuffer empty;
+        empty.m_TableLimit = m_TableLimit;
+        empty.m_ResidentLimit = m_ResidentLimit;
+        // Names stay unique, and the memory is not back yet.
+        empty.m_NextTable = m_NextTable;
+        empty.m_TableGeneration = m_TableGeneration + 1u;
+        empty.m_RetryFrame = m_RetryFrame;
+        empty.m_PeakResident = m_PeakResident;
+        empty.m_Dying = MoveTemp(m_Dying);
+        if (m_Buffer)
+            empty.m_Dying.Add({ m_Serial, m_Buffer->GetSize() });
+        *this = MoveTemp(empty);
+    }
+
+    u64 CrowdStoreBuffer::ResidentBytes() const
+    {
+        u64 bytes = m_Buffer ? m_Buffer->GetSize() : 0u;
+        for (const Replaced& buffer : m_Dying)
+            bytes += buffer.Bytes;
+        return bytes;
+    }
+
+    bool CrowdStoreBuffer::GrowDraws(u32 lists, u32 poses)
+    {
+        if (m_Serial < m_RetryFrame)
+            return false;
+        lists = std::max({ lists, m_ListCapacity, kFirstLists });
+        poses = std::max({ poses, m_Poses.Capacity(), kFirstPoses });
+        const auto fits = [&]
+        { return ResidentBytes() + Bytes(lists, poses, m_Tables.Capacity()) <= m_ResidentLimit; };
+        // The tables can be made again, and until then the bones give the same
+        // picture. The lists and poses have no such stand-in.
+        if (m_Tables.Capacity() != 0u && !fits())
+            DropAllTables();
+        if (!fits() && !m_WarnedLimit)
+        {
+            m_WarnedLimit = true;
+            OLO_CORE_WARN("CrowdStoreBuffer: the lists and poses alone take the store over its {} MiB while it grows", m_ResidentLimit >> 20u);
+        }
+        bool grown = Resize(lists, poses, m_Tables.Capacity());
+        if (!grown && m_Tables.Capacity() != 0u)
+        {
+            DropAllTables();
+            grown = Resize(lists, poses, 0u);
+        }
+        if (grown)
+            m_DrawsGrew = m_Serial;
+        else
+            m_RetryFrame = m_Serial + kRetryFrames;
+        return grown;
     }
 
     bool CrowdStoreBuffer::Resize(u32 lists, u32 poses, u32 tables)
     {
-        const u64 bytes = (static_cast<u64>(lists) + poses + tables) * kRecordBytes;
+        const u64 bytes = Bytes(lists, poses, tables);
         if (bytes > std::numeric_limits<u32>::max())
         {
             OLO_CORE_ERROR("CrowdStoreBuffer: {} MiB of lists and poses do not fit one buffer", bytes >> 20u);
@@ -132,8 +192,9 @@ namespace OloEngine
         }
         const RendererMemoryOwnerScope allocationOwner("Crowd pose store", MemoryLifetime::Pooled);
         // GPU-written, and rewritten by recorded transfers: the persistent
-        // address must reach the draws on Vulkan, not a frame snapshot.
-        auto buffer = StorageBuffer::Create(static_cast<u32>(bytes), StorageBuffer::kNoBinding, StorageBufferUsage::DynamicCopy);
+        // address must reach the draws on Vulkan, not a frame snapshot. Checked,
+        // because the old buffer still holds every pose the clips point at.
+        auto buffer = StorageBuffer::TryCreate(static_cast<u32>(bytes), StorageBuffer::kNoBinding, StorageBufferUsage::DynamicCopy);
         if (!buffer)
             return false;
         if (m_Buffer)
@@ -146,9 +207,11 @@ namespace OloEngine
             RenderCommand::MemoryBarrier(MemoryBarrierFlags::BufferUpdate);
             move(PoseBase(), lists, m_Poses.End());
             move(TableBase(), lists + poses, m_Tables.End());
+            m_Dying.Add({ m_Serial, m_Buffer->GetSize() });
             m_ReplacedNow.Add(MoveTemp(m_Buffer));
         }
         m_Buffer = MoveTemp(buffer);
+        m_PeakResident = std::max(m_PeakResident, ResidentBytes());
         m_ListCapacity = lists;
         m_ListCursor = 0; // a new buffer: no draw reads its lists yet
         m_Poses.Grow(poses);
@@ -164,7 +227,7 @@ namespace OloEngine
         if (!m_Buffer || m_ListCursor + aligned > m_ListCapacity)
         {
             const u32 lists = Doubled(m_ListCapacity, aligned, kListAlignment) / kListAlignment * kListAlignment;
-            if (!Resize(lists, std::max(m_Poses.Capacity(), kFirstPoses), m_Tables.Capacity()))
+            if (!GrowDraws(lists, m_Poses.Capacity()))
                 return std::nullopt;
         }
         const u32 first = m_ListCursor;
@@ -181,7 +244,7 @@ namespace OloEngine
         if (!first)
         {
             const u32 poses = Doubled(m_Poses.Capacity(), static_cast<u64>(m_Poses.Capacity()) + count, kFirstPoses);
-            if (!Resize(m_ListCapacity, poses, m_Tables.Capacity()))
+            if (!GrowDraws(m_ListCapacity, poses))
                 return std::nullopt;
             first = m_Poses.Allocate(count);
         }
@@ -207,19 +270,54 @@ namespace OloEngine
         m_TableSlots.erase(table);
     }
 
+    void CrowdStoreBuffer::DropAllTables()
+    {
+        // Earlier draws of the frame keep the buffer their tables lie in, so
+        // the region need not wait for the next frame.
+        m_Evictions += m_TableSlots.size();
+        m_TableSlots.clear();
+        m_Tables = CrowdRecordRanges{};
+        for (i32 i = m_Released.Num() - 1; i >= 0; --i)
+            if (m_Released[i].IsTable)
+                m_Released.RemoveAt(i);
+        ++m_TableGeneration;
+    }
+
+    CrowdStoreBuffer::Room CrowdStoreBuffer::GrowTables(u32 records)
+    {
+        if (m_Serial < m_RetryFrame)
+            return Room::Full;
+        // A scene that has just opened grows its lists and poses several times.
+        // Tables in the buffer by then would be copied, and held, each time.
+        if (m_Serial <= m_DrawsGrew + 1u || m_Serial == m_TablesGrew)
+            return Room::Later;
+        const u32 capacity = m_Tables.Capacity();
+        const u64 needed = static_cast<u64>(capacity) + std::max<u64>(records, m_TablesWanted);
+        const u64 taken = ResidentBytes() + Bytes(m_ListCapacity, m_Poses.Capacity(), 0u);
+        const u64 left = taken < m_ResidentLimit ? (m_ResidentLimit - taken) / kRecordBytes : 0u;
+        const u32 tables = static_cast<u32>(std::min<u64>({ Doubled(capacity, needed, kFirstTables), m_TableLimit, left }));
+        if (tables < capacity + records)
+            return m_Dying.IsEmpty() ? Room::Full : Room::Later;
+        if (!Resize(m_ListCapacity, m_Poses.Capacity(), tables))
+        {
+            m_RetryFrame = m_Serial + kRetryFrames;
+            return Room::Full;
+        }
+        m_TablesGrew = m_Serial;
+        return Room::Now;
+    }
+
     CrowdStoreBuffer::Room CrowdStoreBuffer::FindTableRoom(u32 records)
     {
         if (records == 0u || records > m_TableLimit)
             return Room::Full;
         if (m_Tables.Fits(records))
             return Room::Now;
-        if (m_Tables.Capacity() < m_TableLimit)
+        m_TablesAsked += records;
+        if (m_Buffer && static_cast<u64>(m_Tables.Capacity()) + records <= m_TableLimit)
         {
-            const u32 tables = std::min(m_TableLimit, Doubled(m_Tables.Capacity(), static_cast<u64>(m_Tables.Capacity()) + records, kFirstTables));
-            if (!Resize(m_ListCapacity, std::max(m_Poses.Capacity(), kFirstPoses), tables))
-                return Room::Full;
-            if (m_Tables.Fits(records))
-                return Room::Now;
+            if (const Room room = GrowTables(records); room != Room::Full)
+                return room;
         }
         // Full: the tables undrawn for the longest time go first.
         u64 waiting = 0;
@@ -237,7 +335,7 @@ namespace OloEngine
             DropTable(oldest);
             ++m_Evictions;
         }
-        return Room::NextFrame;
+        return Room::Later;
     }
 
     u64 CrowdStoreBuffer::StoreTable(std::span<const InstanceData> records, u32 stride)
@@ -282,6 +380,6 @@ namespace OloEngine
     CrowdStoreBuffer::Stats CrowdStoreBuffer::GetStats() const
     {
         return { m_ListCapacity * kRecordBytes, m_Poses.Used() * kRecordBytes, m_Tables.Used() * kRecordBytes,
-                 Records() * kRecordBytes, static_cast<u32>(m_TableSlots.size()), m_Evictions };
+                 Records() * kRecordBytes, ResidentBytes(), m_PeakResident, static_cast<u32>(m_TableSlots.size()), m_Evictions };
     }
 } // namespace OloEngine
