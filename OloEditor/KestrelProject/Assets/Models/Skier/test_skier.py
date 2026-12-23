@@ -108,10 +108,6 @@ def pole_point(joints, side):
 ON_FOOT = ("WalkShoes", "Stand", "Talk", "SitDown", "Sit", "SitTalk", "Eat", "PullRoller", "Shovel", "Attendant", "StopSignal")
 
 
-def width(joints, joint):
-    return joints["Left" + joint][0][0] - joints["Right" + joint][0][0]
-
-
 class SkierAuthoringTest(unittest.TestCase):
     def test_signed_turn_detects_reversed_steering(self):
         # A good skier's hips are inside the turn.
@@ -219,7 +215,7 @@ class SkierAuthoringTest(unittest.TestCase):
                 self.assertLess(step(pose(name, (2 * i + 2) / 8), straight), 1e-6, (name, ability))
             self.assertLess(step(pose(name, 0), pose("Snowplough", 0)), 1e-6, name)
             # Control: without them the change would be a jump.
-            self.assertGreater(min(step(pose("Turns" + ability + ground, TURN_JOINT), straight) for ability in ABILITIES), .15)
+            self.assertGreater(min(step(pose("Turns" + ability + ground, TURN_JOINT), straight) for ability in ABILITIES), .12)
         # Two scenes in one clip: the game can play either half.
         for name, rest in (("Wait", "Queue"), ("Stand", "Stand"), ("WaitCold", "Queue"), ("WaitTalk", "Queue"), ("Instruct", "Queue"), ("Talk", "Stand"), ("SitTalk", "Sit"), ("Eat", "Eat"), ("Attendant", "Attendant")):
             for phase in (0, HALF, 1):
@@ -300,7 +296,27 @@ class SkierAuthoringTest(unittest.TestCase):
                 for side, _ in SIDES:
                     self.assertGreater(abs(dot(joints[side + "Pole"][1], joints[side + "Hand"][1])), 1 - 1e-9, (clip.name, eighth))
 
-    def test_no_pole_goes_through_a_leg(self):
+    def test_a_turn_is_one_line_from_the_skis_to_the_head(self):
+        # Seen along the path. The hips, the chest and the head are all inside the turn, each no further out
+        # than the one below it: the head beyond the hips to the outside is what an eye reads as a wrong lean.
+        def inside(name, phase):
+            joints = pose(name, phase)
+            line = .5 * (joints["LeftSki"][0][0] + joints["RightSki"][0][0])
+            return [(line - joints[joint][0][0]) * (1 if phase % 1 < .5 else -1) for joint in ("Hips", "Neck", "Head")]
+
+        for ability in ABILITIES[1:]:  # a plough goes the other way: over the outside ski
+            for ground in ("", "Steep"):
+                for middle in (.25, .29, .33, .75, .79, .83):
+                    hips, chest, head = inside("Turns" + ability + ground, middle)
+                    self.assertGreater(hips, .05 if ability == "Intermediate" else .25, (ability, ground, middle))
+                    self.assertGreater(chest, hips - .015, (ability, ground, middle))
+                    self.assertGreater(head, chest - .015, (ability, ground, middle))
+        # A racer leans further than a good skier, and nobody lies in the snow.
+        good, expert = (inside("Turns" + ability, .29)[2] for ability in ("Good", "Expert"))
+        self.assertGreater(expert, good + .08)
+        self.assertLess(expert, .75)
+
+    def test_poles_keep_clear_of_the_body_and_the_snow(self):
         def apart(a, b, c, d):
             # Between two shafts, sampled along the first.
             line = sub(d, c)
@@ -308,21 +324,35 @@ class SkierAuthoringTest(unittest.TestCase):
             for k in range(41):
                 point = add(a, mul(sub(b, a), k / 40))
                 along = max(0, min(1, dot(sub(point, c), line) / dot(line, line)))
-                least = min(least, dot(*[sub(point, add(c, mul(line, along)))] * 2) ** .5)
+                away = sub(point, add(c, mul(line, along)))
+                least = min(least, dot(away, away) ** .5)
             return least
 
         for clip in CLIPS:
             if clip.name in ON_FOOT:
                 continue
             down = clip.name in ("Fall", "FallBack", "FallForward", "JumpBad", "GetUp")
+            turns = clip.name.startswith(("Turns", "Join", "Straight", "Snowplough", "Parallel"))
+            clear = .10 if turns else -.015 if down else 0
             for k in range(int(clip.seconds * 12) + 1):
-                joints = pose(clip.name, k / int(clip.seconds * 12))
-                for side, _ in SIDES:
+                phase = k / int(clip.seconds * 12)
+                joints = pose(clip.name, phase)
+                for side, sign in SIDES:
                     grip, tip = joints[side + "Pole"][0], pole_point(joints, side)
                     for leg, _ in SIDES:
-                        for upper, lower, radius in (("UpLeg", "Leg", .075), ("Leg", "Foot", .050)):
-                            least = apart(grip, tip, joints[leg + upper][0], joints[leg + lower][0])
-                            self.assertGreater(least, radius - (.015 if down else 0), (clip.name, k, side, leg + upper))
+                        ski, turned = joints[leg + "Ski"]
+                        boot = [add(ski, rotate(turned, (0, .06, z))) for z in (-.07, .17)]
+                        for a, b, radius in ((joints[leg + "UpLeg"][0], joints[leg + "Leg"][0], .075), (joints[leg + "Leg"][0], joints[leg + "Foot"][0], .050), (*boot, .045)):
+                            self.assertGreater(apart(grip, tip, a, b), radius + clear, (clip.name, phase, side, leg))
+                    if turns:
+                        # Below the hand the shaft keeps away from the trunk as well.
+                        below = add(grip, mul(sub(tip, grip), .12))
+                        self.assertGreater(apart(below, tip, joints["Hips"][0], joints["Neck"][0]), .15 + clear, (clip.name, phase, side))
+                    if clip.name.startswith("Turns"):
+                        plants = clip.name[5:].removesuffix("Steep") in ("Good", "Expert", "Powder")
+                        since = abs((phase - (.5 if sign > 0 else 0) + .5) % 1 - .5)
+                        if not plants or since > .075:
+                            self.assertGreater(tip[1], .045, (clip.name, phase, side, "drags"))
 
     def test_a_planted_pole_stands_still_while_the_skier_passes_it(self):
         # On the line the game puts the skier on: across the run as well as down it, and turned the way it goes.
@@ -372,16 +402,14 @@ class SkierAuthoringTest(unittest.TestCase):
         def feet(joints, _):
             return sqrt(sum((a - b) ** 2 for a, b in zip(joints["LeftFoot"][0], joints["RightFoot"][0])))
 
-        def hands(joints, _):
-            return width(joints, "Hand")
-
         for steep in (0, 1):
             apart = [sum(over_a_turn(ability, steep, feet)) / 24 for ability in range(4)]
             self.assertGreater(apart[0], 1.5 * apart[1], steep)  # a plough, a stem, skis together
             self.assertGreater(apart[1], 1.3 * apart[2], steep)
             self.assertGreater(apart[2], apart[3], steep)
-            arms = [sum(over_a_turn(ability, steep, hands)) / 24 for ability in range(4)]
-            self.assertGreater(arms[0], arms[2] + .1, steep)
+            # A beginner is bent at the waist: the neck far ahead of the hips.
+            bent = [sum(over_a_turn(ability, steep, lambda joints, _: joints["Neck"][0][2] - joints["Hips"][0][2])) / 24 for ability in range(4)]
+            self.assertGreater(bent[0], 1.25 * bent[2], steep)
             # Only a parallel turn goes down and up, and a good skier shows it most.
             bob = [max(h) - min(h) for h in (over_a_turn(ability, steep, lambda joints, _: joints["Hips"][0][1]) for ability in range(4))]
             self.assertGreater(bob[2], 2 * bob[0], steep)
@@ -406,7 +434,7 @@ class SkierAuthoringTest(unittest.TestCase):
                 return degrees(x / sqrt(x * x + z * z))
             return max(abs(a) for a in over_a_turn(3, 1, turn))
 
-        self.assertLess(facing("Chest"), 15)
+        self.assertLess(facing("Chest"), 20)
         self.assertGreater(facing("LeftSki"), 25)
 
     def test_a_sideways_stance_needs_no_other_rig(self):

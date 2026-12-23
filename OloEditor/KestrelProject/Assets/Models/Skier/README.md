@@ -101,6 +101,13 @@ their odd eighths they are `Turns<Ability>` there, at the even ones `Straight`, 
 | Good | parallel swings, deep down and up, a pole for each | deeper, more edge, skis further across |
 | Expert | long, tall, leaning with the whole body | quick short swings straight down the hill |
 
+But for the beginner's plough, everybody leans INTO the turn in one line from the skis to the head: the trunk
+a little more upright than the legs, never past them to the outside. The poles point back and outward,
+the baskets off the snow, and swing forward for one short plant beside the boot. The yardstick is a film of
+the Middlebury College ski team, about 1940 (Middlebury Special Collections, CC BY 4.0, on the Internet
+Archive as `middfilms_clip_s6ff.late30searly40sskiteamsnowbowl`; frames 784 to 832). It was looked at,
+nothing in it is copied.
+
 **Turning sides:** a clip named `...Left` or `...Right` follows the graph's steering:
 Right turns towards +X, the skier's own left.
 
