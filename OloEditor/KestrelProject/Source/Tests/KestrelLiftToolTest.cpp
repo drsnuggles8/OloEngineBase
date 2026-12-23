@@ -1471,13 +1471,13 @@ namespace Kestrel::Tests
             f32 HalfGauge;
         };
         for (const auto& [file, type, radius] : { Case{ "TBar/TBarValleyStation.gltf", "kestrel.lift.t_bar", 1.5f },
-                                                           Case{ "TBar/TBarTopStation.gltf", "kestrel.lift.t_bar", 1.5f },
-                                                           Case{ "SingleChair/SingleChairValleyStation.gltf", "kestrel.lift.single_chair", 1.2f },
-                                                           Case{ "SingleChair/SingleChairTopStation.gltf", "kestrel.lift.single_chair", 1.2f },
-                                                           Case{ "DoubleChair/DoubleChairValleyStation.gltf", "kestrel.lift.double_chair", 2.1f },
-                                                           Case{ "DoubleChair/DoubleChairTopStation.gltf", "kestrel.lift.double_chair", 2.1f },
-                                                           Case{ "RopeTow/RopeTowDrive.gltf", "kestrel.lift.rope_tow", 0.9f },
-                                                           Case{ "RopeTow/RopeTowReturn.gltf", "kestrel.lift.rope_tow", 0.9f } })
+                                                  Case{ "TBar/TBarTopStation.gltf", "kestrel.lift.t_bar", 1.5f },
+                                                  Case{ "SingleChair/SingleChairValleyStation.gltf", "kestrel.lift.single_chair", 1.2f },
+                                                  Case{ "SingleChair/SingleChairTopStation.gltf", "kestrel.lift.single_chair", 1.2f },
+                                                  Case{ "DoubleChair/DoubleChairValleyStation.gltf", "kestrel.lift.double_chair", 2.1f },
+                                                  Case{ "DoubleChair/DoubleChairTopStation.gltf", "kestrel.lift.double_chair", 2.1f },
+                                                  Case{ "RopeTow/RopeTowDrive.gltf", "kestrel.lift.rope_tow", 0.9f },
+                                                  Case{ "RopeTow/RopeTowReturn.gltf", "kestrel.lift.rope_tow", 0.9f } })
         {
             SCOPED_TRACE(file);
             const auto rope = static_cast<f32>(GeometryFor(type).StationRopeHeight);
