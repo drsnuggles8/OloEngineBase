@@ -7,7 +7,10 @@
 #include "OloEngine/Renderer/ShaderBindingLayout.h"
 #include "Platform/Vulkan/VulkanShader.h"
 
+#include <cstddef>
+#include <cstring>
 #include <format>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -19,6 +22,48 @@ namespace OloEngine
         Warning,
         Error,
     };
+
+    // The byte ranges a shader may index the two descriptor heaps in: past the
+    // range the driver reserves for itself, and on a slot boundary.
+    struct ShaderHeapSlotRange
+    {
+        u64 FirstByte = 0;
+        u64 EndByte = 0;
+        u64 Stride = 0;
+
+        [[nodiscard]] constexpr bool Contains(const u32 byteOffset) const
+        {
+            return Stride != 0 && byteOffset >= FirstByte && byteOffset < EndByte && (byteOffset - FirstByte) % Stride == 0;
+        }
+    };
+
+    // Whether every heap byte offset in a material block names one of the
+    // engine's own texture slots (#2108). A shader on the material heap arm
+    // samples whatever descriptor the offset names, and the layers do not check
+    // it: an offset in the reserved range names the image the driver's last copy
+    // read, and an offset past the end is undefined behaviour. The five map
+    // lanes always hold an offset, the null texture's where the material has no
+    // map. The thickness lane says "no map" with its own invalid value, so it
+    // counts only when the material uses it.
+    [[nodiscard]] inline bool MaterialHeapLanesAreReadable(const std::span<const u8> block, const ShaderHeapSlotRange& textures)
+    {
+        using Block = ShaderBindingLayout::PBRMaterialUBO;
+        if (block.size() < sizeof(Block))
+            return false;
+        const auto word = [&block](const sizet offset)
+        {
+            u32 value = 0;
+            std::memcpy(&value, block.data() + offset, sizeof(value));
+            return value;
+        };
+        constexpr sizet kMapLanes = 5; // HeapOffsets[0].xyzw, [1].x
+        for (sizet lane = 0; lane < kMapLanes; ++lane)
+        {
+            if (!textures.Contains(word(offsetof(Block, HeapOffsets) + (lane * sizeof(u32)))))
+                return false;
+        }
+        return word(offsetof(Block, UseThicknessMap)) == 0u || textures.Contains(word(offsetof(Block, ThicknessMapHeapOffset)));
+    }
 
     // Optional means a reviewed shader declaration with a gate before its read,
     // not a binding number: 17 also holds indirect arguments, 63 also holds

@@ -25,6 +25,7 @@
 #include "Rendering/Oracles/BsdfOracleChecks.h"
 #include "Rendering/Oracles/IndependentBsdfOracle.h"
 #include "Rendering/Oracles/OracleStatistics.h"
+#include "TestPaths.h"
 
 #include <gtest/gtest.h>
 
@@ -33,10 +34,6 @@
 #include <regex>
 #include <string>
 #include <vector>
-
-#ifndef OLO_TEST_EDITOR_ROOT
-#error "OLO_TEST_EDITOR_ROOT must be defined by the test target's CMake — see OloEngine/tests/CMakeLists.txt"
-#endif
 
 namespace OloEngine::Tests::Oracle
 {
