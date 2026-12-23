@@ -369,6 +369,28 @@ test('many writer processes at once lose no run, and each key keeps its latest: 
   }
 })
 
+test('a record that stays unreadable is reported soon, also when the clock is set back', { skip: process.platform !== 'win32' }, async () => {
+  const { base } = setup()
+  const dir = join(base, 'state', 'm')
+  await new RecordStore(dir).set('k', 1)
+  const record = join(dir, readdirSync(dir)[0]!)
+  const everyone = '*S-1-1-0'
+  const icacls = (...args: string[]) => assert.equal(spawnSync('icacls', [record, ...args]).status, 0)
+  icacls('/deny', `${everyone}:(RD)`)
+  const realNow = Date.now
+  const start = performance.now()
+  let calls = 0
+  Date.now = () => realNow() - (calls++ > 1 ? 20_000 : 0) // set back in the middle of the wait
+  try {
+    await assert.rejects(new RecordStore(dir).get('k'), { code: 'EPERM' })
+  } finally {
+    Date.now = realNow
+    icacls('/remove:d', everyone)
+  }
+  assert.ok(performance.now() - start < 5000, `took ${Math.round(performance.now() - start)} ms`)
+  assert.equal(await new RecordStore(dir).get('k'), 1)
+})
+
 test('RecordStore compacts past 32 committed records without competing writers, preserving all values', async () => {
   const { base } = setup()
   const dir = join(base, 'state', 'm')
@@ -2419,6 +2441,37 @@ test('Stop: clean pre-commit, or a checkout without the Stop hook, says nothing'
   const other = setup()
   assert.equal(await stop({ cwd: other.top, stop_hook_active: false }, other.deps), undefined)
   assert.equal(other.calls.filter(c => c.argv[0] === 'pre-commit').length, 0)
+})
+
+test('Stop: a checkout with claude-stop-check.py runs that, and everything when Python is missing', async () => {
+  const isCheck = (argv: string[]) => argv[1]?.endsWith('claude-stop-check.py') === true
+  const isProbe = (argv: string[]) => argv[1] === '-c'
+  const withScript = (respond: Responder, probe = ok('')) => {
+    const made = setup({ stopHook: true, respond: (argv, options) => (isProbe(argv) ? probe : respond(argv, options)) })
+    writeFileSync(join(made.top, '.claude', 'hooks', 'claude-stop-check.py'), '# stand-in\n')
+    return made
+  }
+  const skipped = withScript(argv => (isCheck(argv) ? ok('nothing changed') : undefined))
+  assert.equal(await stop({ cwd: skipped.top, stop_hook_active: false }, skipped.deps), undefined)
+  assert.equal(skipped.calls.find(c => isCheck(c.argv))?.options.cwd, skipped.top)
+  assert.equal(skipped.calls.filter(c => c.argv[0] === 'pre-commit').length, 0)
+
+  const unclean = withScript(argv => (isCheck(argv) ? { exitCode: 1, stdout: 'clang-format....Failed', stderr: '' } : undefined))
+  const out = (await stop({ cwd: unclean.top, stop_hook_active: false }, unclean.deps)) as { decision?: string; reason?: string }
+  assert.equal(out.decision, 'block')
+  assert.match(out.reason ?? '', /clang-format\.\.\.\.Failed/)
+
+  // Not on PATH, the Microsoft Store's stand-in, an old Python.
+  for (const probe of [missing, { ...missing, exitCode: 9009 }, { ...missing, exitCode: 1 }]) {
+    const noPython = withScript(argv => (argv[0] === 'pre-commit' ? ok('all Passed') : undefined), probe)
+    assert.equal(await stop({ cwd: noPython.top, stop_hook_active: false }, noPython.deps), undefined)
+    assert.equal(noPython.calls.filter(c => c.argv[0] === 'pre-commit').length, 1)
+    assert.equal(noPython.calls.filter(c => isCheck(c.argv)).length, 0)
+  }
+
+  const noPreCommit = withScript(argv => (isCheck(argv) ? missing : undefined))
+  const told = (await stop({ cwd: noPreCommit.top, stop_hook_active: false }, noPreCommit.deps)) as { systemMessage?: string }
+  assert.match(told.systemMessage ?? '', /pre-commit is not on PATH/)
 })
 
 // ------------------------------------------------------------------------ main ---
