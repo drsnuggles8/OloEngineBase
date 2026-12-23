@@ -91,8 +91,12 @@ def write_png(path: Path, picture: np.ndarray) -> None:
 class Strips:
     """Ribbons over a head. A place on it is an angle from the nose (positive to the person's left) and an elevation, in degrees."""
 
-    def __init__(self, dome, seed: int = 1):
+    def __init__(self, dome, seed: int = 1, hair=None):
         self.dome = dome
+        if hair is not None:  # where the closed hair ends, by angle: its locks reach that far and hang over the edge
+            d = hair.bind - dome.centre
+            turn, rise = np.degrees(np.arctan2(d[:, 0], d[:, 2])) % 360, np.degrees(np.arcsin(d[:, 1] / np.linalg.norm(d, axis=1)))
+            self.ends = np.array([rise[np.abs((turn - t + 180) % 360 - 180) < 6].min() for t in np.arange(0, 360, 6.0)])
         self.rng = np.random.default_rng(seed)
         self.turns, self.rises = np.arange(0, 360, 6.0), np.arange(-78, 91, 6.0)
         t, e = np.radians(self.turns)[None], np.radians(self.rises)[:, None]
@@ -114,6 +118,10 @@ class Strips:
         t, e = np.radians(turn), np.radians(rise)
         return self.dome.centre + np.stack([np.cos(e) * np.sin(t), np.sin(e), np.cos(e) * np.cos(t)], -1) * (r + lift)[..., None]
 
+    def bottom(self, turn: float) -> float:
+        """The elevation at which the closed hair ends."""
+        return float(np.interp(turn % 360, np.arange(0, 366, 6.0), np.append(self.ends, self.ends[0])))
+
     def height(self, turn: float, y: float) -> float:
         """The elevation at which the surface has the height `y`."""
         rises = np.linspace(-76, 80, 79)
@@ -127,8 +135,8 @@ class Strips:
         high = (self.at(turn, rises) - self.dome.centre) @ np.array([0, math.cos(tilt), -math.sin(tilt)])
         return float(np.interp(band[1] - band[2] / 2, np.maximum.accumulate(high), rises))
 
-    def lock(self, way, wide: float, kind: str = "lock", steps: int = 5, slim: float = 0.55, flip: bool = False) -> None:
-        """A strip along `way`: rows of (turn, rise, lift in metres) from root to tip."""
+    def lock(self, way, wide: float, kind: str = "lock", steps: int = 5, slim: float = 0.55, flip: bool = False, hang: float = 0.0) -> None:
+        """A strip along `way`: rows of (turn, rise, lift in metres) from root to tip. Its last `hang` metres fall free of the head."""
         way = np.asarray(way, float)
         k = np.concatenate([[0], np.cumsum(np.hypot(np.diff(way[:, 0]), np.diff(way[:, 1])) + 1e-6)])
         s = np.linspace(0, 1, steps + 1)
@@ -152,6 +160,13 @@ class Strips:
         if self.ceiling:  # the upper corner of a slanting strip would stand out over the band
             high = np.minimum(high, np.vectorize(self.ceiling)(there) - 0.4)
         under = self.at(there, high, lift[:, None] * ([1.0, 1.0] if kind == "short" else [0.75, 1.0]) + (0.0 if kind == "short" else 0.0014))
+        if hang:
+            on = under[-1] - under[-2]
+            on = on / np.linalg.norm(on, axis=1, keepdims=True) * 0.45 + np.array([0, -0.75, 0]) - out[-1] * [0.18, 0, 0.18]
+            under = np.concatenate([under, [under[-1] + on * hang]])
+            out = np.concatenate([out, [out[-1]]])
+            long = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(under.mean(1), axis=0), axis=1))])
+            s, steps = long / long[-1], steps + 1
         p = under.reshape(-1, 3)
         uv = np.stack([np.stack([np.full(len(s), left), 1 - s], 1), np.stack([np.full(len(s), right), 1 - s], 1)], 1).reshape(-1, 2)
         n = np.repeat(out, 2, 0)
@@ -165,12 +180,12 @@ class Strips:
             t = t[:, ::-1]
         self.rows.append(dict(p=p, n=n, uv=uv, t=t))
 
-    def both(self, way, wide: float, kind: str = "lock", steps: int = 5, slim: float = 0.55) -> None:
+    def both(self, way, wide: float, kind: str = "lock", steps: int = 5, slim: float = 0.55, hang: float = 0.0) -> None:
         """The same strip on both sides, a little different on each."""
         for sign in (1, -1):
             w = np.asarray(way, float) * [sign, 1, 1]
             w[1:, :2] += self.rng.normal(0, 1.0, (len(w) - 1, 2))
-            self.lock(w, wide * self.rng.uniform(0.92, 1.08), kind, steps, slim, flip=sign < 0)
+            self.lock(w, wide * self.rng.uniform(0.92, 1.08), kind, steps, slim, flip=sign < 0, hang=hang * self.rng.uniform(0.45, 1.35))
 
     def count(self) -> int:
         return sum(len(r["t"]) for r in self.rows)
@@ -196,12 +211,12 @@ def waves(s: Strips, band: tuple) -> None:
     for k, (start, end) in enumerate(((3, 44), (14, 62), (28, 78))):  # off the brow
         s.both([(start, edge(start) - 0.8, 0.0008), (start + 10, edge(start + 10) - 3.0 - k, 0.0035), ((start + end) / 2 + 6, edge((start + end) / 2) - 9 - 2 * k, 0.0040), (end, edge(end) - 17 - 3 * k, 0.0026)], 0.022, "lock", 5, 0.75)
     for k, turn in enumerate((52, 64, 76, 88, 100, 112, 124)):  # one long lock beside the other, all the same way
-        top, low = edge(turn), -45 - 1.6 * k
+        top, low = edge(turn), s.bottom(turn + 27) + 4
         way = lambda q: top + (low - top) * q  # noqa: E731
-        s.both([(turn, top - 1.0, 0.0010), (turn + 5, way(0.22), 0.0026), (turn + 13, way(0.48), 0.0034), (turn + 22, way(0.76), 0.0038), (turn + 27, low, 0.0026)], 0.034, "wave", 6, 0.80)
+        s.both([(turn, top - 1.0, 0.0010), (turn + 5, way(0.22), 0.0026), (turn + 13, way(0.48), 0.0034), (turn + 22, way(0.76), 0.0038), (turn + 27, low, 0.0026)], 0.034, "wave", 6, 0.80, hang=0.018)
     for turn in (140, 154, 168):
         top = edge(turn)
-        s.both([(turn, top - 1.0, 0.0010), (turn + 3, top - 12, 0.0028), (turn + 6, -44, 0.0040), (turn + 7, -58, 0.0028)], 0.036, "wave", 5, 0.85)
+        s.both([(turn, top - 1.0, 0.0010), (turn + 3, top - 12, 0.0028), (turn + 6, -44, 0.0040), (turn + 7, s.bottom(turn + 7) + 5, 0.0028)], 0.036, "wave", 5, 0.85, hang=0.021)
     s.both([(58, edge(58) - 2, 0.001), (62, -14, 0.003), (60, -28, 0.004), (65, -37, 0.006)], 0.011, "wisp", 5, 0.8)
 
 

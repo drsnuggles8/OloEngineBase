@@ -1250,7 +1250,7 @@ def fold_collar(model: Model, under: Garment, low: float = 1.470, stand: float =
                     continue
                 n = look[under.tris[k]].mean(0)
                 n /= np.linalg.norm(n)
-                need = 0.0068 + 0.0050 * math.sin(math.pi * min(down[i], 1.0)) - float((grid[i, j] - np.array(at)) @ n)
+                need = 0.0054 + 0.0056 * math.sin(math.pi * min(down[i], 1.0)) - float((grid[i, j] - np.array(at)) @ n)
                 move[i, j] = n * need * (1.0 if need > 0 else pull * down[i] ** 2)
                 at, _, k, _ = knit.find_nearest(grid[i, j].tolist(), 0.03) if knit and not pull else (None,) * 4
                 if k is not None:
@@ -1265,7 +1265,8 @@ def fold_collar(model: Model, under: Garment, low: float = 1.470, stand: float =
     # The underside follows the upper one at the thickness of the cloth.
     out = normals(grid.reshape(-1, 3), Garment(grid.reshape(-1, 3), outward(grid.reshape(-1, 3), f), None, grid.reshape(-1, 3)).tris).reshape(grid.shape)
     out *= np.sign((out[-1] * (ways + [0, 1.0, 0])).sum(1).mean())
-    grid = np.concatenate([grid, [grid[-1] - out[-1] * 0.0025, grid[-3] - out[-3] * 0.0030]])
+    # Its edge reaches down into the jacket: a slit below it would show as a black line.
+    grid = np.concatenate([grid, [grid[-1] - out[-1] * 0.0072, grid[-3] - out[-3] * 0.0060]])
     p, f = rings(grid, around=False)
     p = p + (0.0012 * ripple(p, 4, 0.030))[:, None] * np.array([0, 1.0, 0])
     # What lies on the jacket moves as the jacket below it does; hung from the chest alone, it would sink in when a shoulder turns.

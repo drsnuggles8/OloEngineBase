@@ -499,7 +499,7 @@ BAND = (17.0, 0.021, 0.050)  # a knitted band over hairline and ears: tilt, heig
 
 def waved(m):
     hair = wear.hairdo(m, length=0.70, volume=0.0140, wave=0.0014, band=BAND)
-    s = strands.Strips(wear.Dome(m, [hair], ears=True), 1)
+    s = strands.Strips(wear.Dome(m, [hair], ears=True), 1, hair)
     strands.waves(s, BAND)
     return [("hair", hair), ("knit", wear.head_band(m, hair, tilt=BAND[0], height=BAND[1], wide=BAND[2]))], s
 
