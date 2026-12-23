@@ -256,9 +256,12 @@ TEST(SnowSurfaceMap, NoRunAppearsBetweenTwoRuns)
     EXPECT_GT(first.Seed, 0.0f);
     EXPECT_GT(second.Edge, 5.0f);
     EXPECT_LT(second.Seed, 0.0f) << "no machine works the second run";
-    // 156 m texels: far from both runs there is still none.
-    map->SetRuns(runs, 64);
-    EXPECT_LT(map->SampleRun({ 3000.0f, 3000.0f }).Edge, 0.0f);
+    // 156 m texels, the run through the centres of one column: it stays on its own line.
+    runs[0].Points = { { 78.125f, -2000.0f }, { 78.125f, 2000.0f } };
+    map->SetRuns({ runs.data(), 1 }, 64);
+    EXPECT_NEAR(map->SampleRun({ 78.125f, 78.125f }).Edge, 6.0f, 0.1f);
+    for (f32 x = 90.0f; x < 1200.0f; x += 13.0f)
+        EXPECT_LT(map->SampleRun({ x, 78.125f }).Edge, 0.0f) << x;
     map->SetRuns({});
     EXPECT_LT(map->SampleRun({ 0.0f, 0.0f }).Edge, 0.0f);
 }
@@ -304,6 +307,7 @@ TEST(SnowSurfaceMap, GroundOutsideTheMapTakesItsHeightsDepth)
     EXPECT_FLOAT_EQ(map->GetOutsideTypical().z, 1.0f);
     const f32 nan = std::numeric_limits<f32>::quiet_NaN();
     EXPECT_FLOAT_EQ(map->SampleDepth({ 90000.0f, nan, 0.0f }), 0.0f);
+    EXPECT_FLOAT_EQ(map->SampleDepth({ 90000.0f, std::numeric_limits<f32>::infinity(), 0.0f }), Map::kMaxDepthMetres);
     EXPECT_NEAR(map->SampleDepth({ nan, 600.0f, 0.0f }), 0.3f, 1e-4f);
 }
 

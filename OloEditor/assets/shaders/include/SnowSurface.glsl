@@ -196,7 +196,7 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
     // ---- Which snow -------------------------------------------------------
     // A run ends with the map: its edge texels must not go on beyond it.
     bool onMap = all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)));
-    vec4 run = vec4(0.0, 0.0, -64.0, 0.0);
+    vec4 run = vec4(0.0, 0.0, -1.0e6, 0.0); // further than any texel's rounding below
     if (u_SnowMapInfo.w > 0.5 && onMap)
     {
         // At its texel centres: the texture repeats, and the far side's runs are not here.
@@ -206,7 +206,7 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
     // SnowSurfaceMap::SampleRun explains the two distances.
     float runDiagonal = u_SnowMapInfo.w > 0.5 ? 1.41421356 / (length(u_SnowMapU.xy) * u_SnowMapInfo.w) : 1.0;
     float runKink = max(runDiagonal - abs(run.x), 0.0);
-    float edge = run.y > 0.0 ? min(run.y - abs(run.x), run.z + runKink * runKink / (2.0 * runDiagonal)) : -64.0;
+    float edge = min(run.y - abs(run.x), run.z + runKink * runKink / (2.0 * runDiagonal));
     float inRun = smoothstep(-0.4, 0.4, edge + 0.7 * swell);
     float groomed = run.w >= 0.0 ? ground.Groomed * inRun : 0.0; // a negative seed: no machine works here
     // A cell is far wider than its run. What was skied was mostly the run.
