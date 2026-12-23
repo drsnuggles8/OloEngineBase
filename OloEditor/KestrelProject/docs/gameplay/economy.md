@@ -224,4 +224,6 @@ Test liquidity versus profit, shared income, seasonal stress, debt, assistance a
 
 The native module's ledger, its default chart of accounts and its posting rules: [ledger.md](ledger.md).
 
+Proposal, not approved: [lift tickets](ticket-types.md), with a single ride that would change [E-03](#e-03) (#2211).
+
 See [decision index](../DECISIONS.md) and [open questions](../OPEN_QUESTIONS.md).
