@@ -101,6 +101,9 @@ namespace Kestrel::GuestCrowd
         u64 To = 0;
     };
 
+    // Path::Direction for these points: at a corner, between the two stretches that meet there.
+    [[nodiscard]] OloEngine::TArray<glm::vec3> DirectionsOf(std::span<const glm::vec3> points);
+
     // A lift as the network has it. Alone it draws a network-only fixture with no
     // engineered construction record; built lifts use the carrier frame and stations.
     struct Line

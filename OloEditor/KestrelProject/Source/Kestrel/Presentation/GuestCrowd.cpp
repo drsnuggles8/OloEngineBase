@@ -1017,6 +1017,21 @@ namespace Kestrel::GuestCrowd
         return kBodyModels;
     }
 
+    TArray<glm::vec3> DirectionsOf(std::span<const glm::vec3> points)
+    {
+        TArray<glm::vec3> out;
+        out.Init(glm::vec3(0.0f), static_cast<i32>(points.size()));
+        for (sizet i = 1; i < points.size(); ++i)
+        {
+            const glm::vec3 stretch = points[i] - points[i - 1];
+            if (glm::dot(stretch, stretch) <= 1e-8f)
+                continue;
+            out[static_cast<i32>(i - 1)] += glm::normalize(stretch);
+            out[static_cast<i32>(i)] += glm::normalize(stretch);
+        }
+        return out;
+    }
+
     void RecallSeats(const KestrelGuestsComponent& guests, u64 now, ProxyWorld& world)
     {
         auto& cableways = world.Cableways;
@@ -1134,18 +1149,7 @@ namespace Kestrel::GuestCrowd
                         if (span > 1e-3f)
                             path.Bend[i] = std::remainder(YawOf(out) - YawOf(in), 6.2831853f) / span;
                     }
-                    path.Direction.Init(glm::vec3(0.0f), points);
-                    for (i32 i = 0; i < points && points > 1; ++i)
-                    {
-                        for (const i32 stretch : { i - 1, i })
-                        {
-                            if (stretch < 0 || stretch + 1 >= points)
-                                continue;
-                            const glm::vec3 delta = path.Points[stretch + 1] - path.Points[stretch];
-                            if (glm::dot(delta, delta) > 1e-8f)
-                                path.Direction[i] += glm::normalize(delta);
-                        }
-                    }
+                    path.Direction = DirectionsOf({ path.Points.GetData(), static_cast<sizet>(points) });
                     if (!corridor.Samples.IsEmpty())
                     {
                         auto& from = heights[corridor.Edge.From];

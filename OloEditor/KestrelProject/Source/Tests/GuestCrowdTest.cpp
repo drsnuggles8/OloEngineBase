@@ -369,6 +369,38 @@ namespace Kestrel::Tests
         }
     }
 
+    // In an outer lane a corner of the run is metres away: it is skied round, not jumped.
+    TEST(GuestCrowd, NobodyJumpsAtACornerOfARun)
+    {
+        GC::ProxyWorld world;
+        GC::Path path;
+        for (const glm::vec3 point : { glm::vec3(0.0f, 10.0f, 0.0f), glm::vec3(0.0f, 10.0f, 50.0f), glm::vec3(50.0f, 10.0f, 50.0f) })
+        {
+            path.Along.Add(path.Points.IsEmpty() ? 0.0f : path.Along.Last() + glm::distance(path.Points.Last(), point));
+            path.Points.Add(point);
+            path.HalfWidth.Add(15.0f);
+        }
+        path.Length = path.Along.Last();
+        path.Direction = GC::DirectionsOf({ path.Points.GetData(), static_cast<sizet>(path.Points.Num()) });
+        world.Runs.emplace(7, std::move(path));
+        for (const i8 lateral : { i8{ -127 }, i8{ 127 } })
+        {
+            G::Guest guest = Skier(5, 900, 7, 2);
+            guest.Lateral = lateral;
+            GC::Proxy proxy, last;
+            ASSERT_TRUE(GC::MapGuest(guest, world, static_cast<f64>(guest.Since), 0.0f, last));
+            f32 most = 0.0f;
+            for (f64 now = static_cast<f64>(guest.Since); now <= static_cast<f64>(guest.WakeAt); now += 1.0 / 60.0)
+            {
+                ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy));
+                most = std::max(most, glm::distance(proxy.Position, last.Position));
+                last = proxy;
+            }
+            EXPECT_GT(most, 0.01f) << "control: it skis";
+            EXPECT_LT(most, 0.1f) << "100 m in 100 s";
+        }
+    }
+
     // Two who shared a carrier are handed back in the same second and may both set off at
     // once: each from its own side of the way out, at any speed.
     TEST(GuestCrowd, TwoWhoRodeTogetherSetOffBesideEachOther)
