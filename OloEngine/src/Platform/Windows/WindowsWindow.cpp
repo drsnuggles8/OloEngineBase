@@ -319,7 +319,7 @@ namespace OloEngine
 			// fields, which run off Input rather than the event stream) see it.
 			Input::OnCharTyped(static_cast<u32>(keycode));
 
-			KeyTypedEvent event(static_cast<OloEngine::KeyCode>(keycode));
+			KeyTypedEvent event(static_cast<u32>(keycode));
 			data.EventCallback(event); });
 
         GLFWAPI::glfwSetMouseButtonCallback(m_Window, [](GLFWwindow* const window, const int button, const int action, const int)
