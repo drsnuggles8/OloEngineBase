@@ -724,6 +724,23 @@ namespace OloEngine::Tests
         }
     }
 
+    // The first unresolved material used to hang the caller: the placeholder set holds
+    // its non-recursive mutex while it constructs one, and the material's constructor
+    // asked the same set for the texture placeholder.
+    TEST(AssetSceneLoad, AnUnresolvedMaterialGetsAPlaceholder)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+
+        OloEngine::Tests::EnsureProcessRendererInitialized();
+
+        GLStateGuard glGuard("AssetSceneLoad.PlaceholderMaterial", GLStateGuard::Policy::Restore);
+
+        const RuntimeAssetManager manager(/*autoLoadDefaultPack=*/false);
+        const auto placeholder = PlaceholderAssetManager::GetPlaceholderAsset(AssetType::Material).As<PlaceholderMaterial>();
+        ASSERT_TRUE(placeholder);
+        EXPECT_TRUE(placeholder->GetMaterial());
+    }
+
     // -------------------------------------------------------------------------------
     // Issue #887: DecalComponent texture references were lost on a scene round-trip
     // (empty path via YAML, dropped via .scenebin) because EditorAssetManager::ImportAsset

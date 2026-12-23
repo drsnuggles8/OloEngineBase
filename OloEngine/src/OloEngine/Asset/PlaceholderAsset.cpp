@@ -121,13 +121,8 @@ namespace OloEngine
         m_Material->SetRoughness(0.8f);
         m_Material->SetEmission(0.1f); // Slight glow to make it obvious
 
-        // Use placeholder texture if available
-        auto placeholderTexture = PlaceholderAssetManager::GetPlaceholderAsset(AssetType::Texture2D);
-        if (auto texPlaceholder = placeholderTexture.As<PlaceholderTexture>())
-        {
-            // Note: SetAlbedoMap may need AssetHandle instead of Ref<Texture2D>
-            // m_Material->SetAlbedoMap(texPlaceholder->GetTexture());
-        }
+        // No lookup of another placeholder here: GetPlaceholderAsset holds its
+        // mutex while it constructs this one, and the mutex is not recursive.
 
         OLO_CORE_TRACE("PlaceholderMaterial: Created placeholder material with magenta color");
     }
