@@ -393,7 +393,7 @@
   {
    "bufferView": 19,
    "componentType": 5123,
-   "count": 5091,
+   "count": 5343,
    "type": "SCALAR"
   },
   {
@@ -548,38 +548,38 @@
   },
   {
    "buffer": 0,
-   "byteLength": 10182,
+   "byteLength": 10686,
    "byteOffset": 273056,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 3120,
-   "byteOffset": 283240,
+   "byteOffset": 283744,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 3120,
-   "byteOffset": 286360,
+   "byteOffset": 286864,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 2080,
-   "byteOffset": 289480,
+   "byteOffset": 289984,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 780,
-   "byteOffset": 291560,
+   "byteOffset": 292064,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 292340,
+   "byteLength": 292844,
    "uri": "HayBarnBoardsSnow.bin"
   }
  ],

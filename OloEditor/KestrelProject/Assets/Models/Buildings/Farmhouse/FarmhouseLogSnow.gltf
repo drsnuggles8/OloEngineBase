@@ -625,7 +625,7 @@
   {
    "bufferView": 23,
    "componentType": 5123,
-   "count": 20541,
+   "count": 21009,
    "type": "SCALAR"
   },
   {
@@ -699,7 +699,7 @@
   {
    "bufferView": 32,
    "componentType": 5126,
-   "count": 998,
+   "count": 990,
    "max": [
     6.300000190734863,
     0.8010233640670776,
@@ -707,7 +707,7 @@
    ],
    "min": [
     4.1513991355896,
-    -0.44999998807907104,
+    -1.600000023841858,
     0.7000000476837158
    ],
    "type": "VEC3"
@@ -715,13 +715,13 @@
   {
    "bufferView": 33,
    "componentType": 5126,
-   "count": 998,
+   "count": 990,
    "type": "VEC3"
   },
   {
    "bufferView": 34,
    "componentType": 5126,
-   "count": 998,
+   "count": 990,
    "type": "VEC2"
   },
   {
@@ -974,158 +974,158 @@
   },
   {
    "buffer": 0,
-   "byteLength": 41082,
+   "byteLength": 42018,
    "byteOffset": 1114568,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 27504,
-   "byteOffset": 1155652,
+   "byteOffset": 1156588,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 27504,
-   "byteOffset": 1183156,
+   "byteOffset": 1184092,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 18336,
-   "byteOffset": 1210660,
+   "byteOffset": 1211596,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 6816,
-   "byteOffset": 1228996,
+   "byteOffset": 1229932,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 2304,
-   "byteOffset": 1235812,
+   "byteOffset": 1236748,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 2304,
-   "byteOffset": 1238116,
+   "byteOffset": 1239052,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 1536,
-   "byteOffset": 1240420,
+   "byteOffset": 1241356,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 936,
-   "byteOffset": 1241956,
+   "byteOffset": 1242892,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteLength": 11976,
-   "byteOffset": 1242892,
+   "byteLength": 11880,
+   "byteOffset": 1243828,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 11976,
-   "byteOffset": 1254868,
+   "byteLength": 11880,
+   "byteOffset": 1255708,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 7984,
-   "byteOffset": 1266844,
+   "byteLength": 7920,
+   "byteOffset": 1267588,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 8940,
-   "byteOffset": 1274828,
+   "byteOffset": 1275508,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 8784,
-   "byteOffset": 1283768,
+   "byteOffset": 1284448,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 8784,
-   "byteOffset": 1292552,
+   "byteOffset": 1293232,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 5856,
-   "byteOffset": 1301336,
+   "byteOffset": 1302016,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 2016,
-   "byteOffset": 1307192,
+   "byteOffset": 1307872,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 192,
-   "byteOffset": 1309208,
+   "byteOffset": 1309888,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 192,
-   "byteOffset": 1309400,
+   "byteOffset": 1310080,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 128,
-   "byteOffset": 1309592,
+   "byteOffset": 1310272,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 48,
-   "byteOffset": 1309720,
+   "byteOffset": 1310400,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 6960,
-   "byteOffset": 1309768,
+   "byteOffset": 1310448,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 6960,
-   "byteOffset": 1316728,
+   "byteOffset": 1317408,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 4640,
-   "byteOffset": 1323688,
+   "byteOffset": 1324368,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 1740,
-   "byteOffset": 1328328,
+   "byteOffset": 1329008,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 1330068,
+   "byteLength": 1330748,
    "uri": "FarmhouseLogSnow.bin"
   }
  ],

@@ -732,7 +732,7 @@
   {
    "bufferView": 40,
    "componentType": 5126,
-   "count": 5628,
+   "count": 5682,
    "max": [
     3.609077215194702,
     4.227486610412598,
@@ -748,19 +748,19 @@
   {
    "bufferView": 41,
    "componentType": 5126,
-   "count": 5628,
+   "count": 5682,
    "type": "VEC3"
   },
   {
    "bufferView": 42,
    "componentType": 5126,
-   "count": 5628,
+   "count": 5682,
    "type": "VEC2"
   },
   {
    "bufferView": 43,
    "componentType": 5123,
-   "count": 22560,
+   "count": 23004,
    "type": "SCALAR"
   }
  ],
@@ -1007,32 +1007,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 67536,
+   "byteLength": 68184,
    "byteOffset": 1072928,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 67536,
-   "byteOffset": 1140464,
+   "byteLength": 68184,
+   "byteOffset": 1141112,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 45024,
-   "byteOffset": 1208000,
+   "byteLength": 45456,
+   "byteOffset": 1209296,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 45120,
-   "byteOffset": 1253024,
+   "byteLength": 46008,
+   "byteOffset": 1254752,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 1298144,
+   "byteLength": 1300760,
    "uri": "HutSnow.bin"
   }
  ],

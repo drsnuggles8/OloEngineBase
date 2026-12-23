@@ -800,8 +800,8 @@ def run_out(q: float) -> float:
 
 
 RIM = 0.007  # how far the run-out lies below the pivot's ground where it ends
-# Past the run-out the ground may lie lower than at the pivot: the rim follows it down in steps (share of the way, depth).
-SKIRT = ((0.40, 0.022), (0.75, 0.070))
+# Past the run-out the ground may lie lower than at the pivot: the rim bends down like the side of a drift (share of the way, depth).
+SKIRT = ((0.30, 0.035), (0.62, 0.180), (0.88, 0.480))
 
 
 def snow_bank(b: Builder, rect, limit, height, seed: float, step: float = 0.42, rows: int = 11, below: float | None = None, hollow: float = 0.34):
@@ -810,7 +810,7 @@ def snow_bank(b: Builder, rect, limit, height, seed: float, step: float = 0.42, 
     `rect` and `limit` are (x0, z0, x1, z1), the walls
     and the ground to stay inside; `height(side, x)` is the snow's height in that wall's frame, near 0 where people keep it clear. The heights
     are smoothed along the wall and the crest wanders, so no crease runs across the bank. It is one piece round all corners
-    and bends down below the pivot's level at its rim, for ground that falls away. `rows` is at least 5: three of them are that skirt.
+    and bends down below the pivot's level at its rim, for ground that falls away: four more rows than the `rows` - 3 above the ground.
     """
     x0, z0, x1, z1 = rect
     deep = below if below is not None else STEEPEST * math.hypot(max(map(abs, limit[::2])), max(map(abs, limit[1::2]))) + 0.05  # the lowest ground at a corner of `limit`
@@ -841,6 +841,7 @@ def snow_bank(b: Builder, rect, limit, height, seed: float, step: float = 0.42, 
 
     levels = [soft(s) for *_, s in foot]
     heap = rows - 3
+    rows = heap + len(SKIRT) + 1
 
     def point(u: float, v: float):
         k = round(u * len(foot)) % len(foot)

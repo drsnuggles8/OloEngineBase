@@ -393,7 +393,7 @@
   {
    "bufferView": 19,
    "componentType": 5123,
-   "count": 4911,
+   "count": 5127,
    "type": "SCALAR"
   },
   {
@@ -548,38 +548,38 @@
   },
   {
    "buffer": 0,
-   "byteLength": 9822,
+   "byteLength": 10254,
    "byteOffset": 234164,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 3120,
-   "byteOffset": 243988,
+   "byteOffset": 244420,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 3120,
-   "byteOffset": 247108,
+   "byteOffset": 247540,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 2080,
-   "byteOffset": 250228,
+   "byteOffset": 250660,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 780,
-   "byteOffset": 252308,
+   "byteOffset": 252740,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 253088,
+   "byteLength": 253520,
    "uri": "HayBarnLogSnow.bin"
   }
  ],
