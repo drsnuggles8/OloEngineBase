@@ -165,7 +165,7 @@ void main()
     // The impostor stage never read the instance fade lane, so the thinning
     // alpha is carried explicitly alongside the seed the dither needs. The
     // layer's own fade rides with it so the card honours both.
-    v_LodSeedFade = vec2(instanceSeed, densityAlpha * a_RotationHeight.z);
+    v_LodSeedFade = vec2(instanceSeed, densityAlpha * foliageInstanceFade(a_RotationHeight.z));
 
     float radius = u_ImpostorParams1.y * height * scale;
 

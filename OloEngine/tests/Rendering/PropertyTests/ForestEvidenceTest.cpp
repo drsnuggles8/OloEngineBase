@@ -1103,8 +1103,11 @@ namespace OloEngine::Tests
         ASSERT_TRUE(terrainEntity);
         const auto& terrainComp = terrainEntity.GetComponent<TerrainComponent>();
         ASSERT_TRUE(terrainComp.m_Material && terrainComp.m_Material->GetLayerCount() >= 3u);
-        // Confirm KestrelStart.olo's winter snow meadow (not Benchmark/Forest.olo's summer green).
-        EXPECT_GT(terrainComp.m_Material->GetLayer(0).BaseColor.b, 0.7f);
+        // Confirm the ground is KestrelStart.olo's own (Benchmarks/Forest.olo has three plain layers).
+        // Its snow comes from the simulation (#2165), which this extract leaves out.
+        const auto& meadow = terrainComp.m_Material->GetLayer(0);
+        EXPECT_EQ(meadow.Name, "Meadow");
+        EXPECT_FALSE(meadow.AlbedoPath.IsEmpty());
 
         EditorCamera camera(startFovDeg, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), nearClip, farClip);
         camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
@@ -1115,6 +1118,10 @@ namespace OloEngine::Tests
         };
 
         auto& foliage = terrainEntity.GetComponent<FoliageComponent>();
+        // Ground cover grows around the camera and is never culled per view: only the trees count here.
+        foliage.m_Layers.RemoveAll([](const FoliageLayer& layer)
+                                   { return layer.CoverRadius > 0.0f; });
+        foliage.m_NeedsRebuild = true;
         foliage.m_Enabled = false;
         std::vector<u8> startOff;
         std::vector<u8> highZoomOff;

@@ -52,6 +52,7 @@
 #include <gtest/gtest.h>
 #include <stb_image/stb_image_write.h>
 
+#include <array>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -85,6 +86,25 @@ namespace OloEngine::Tests
             return gi > 40 && gi > ri + 12 && gi > bi + 12;
         }
     } // namespace
+
+    static void WritePng(const std::string& name, const std::vector<u8>& px)
+    {
+        std::vector<u8> flipped(px); // GL readback is bottom-up
+        const std::size_t rowBytes = static_cast<std::size_t>(kWidth) * 4u;
+        for (u32 y = 0; y < kHeight / 2u; ++y)
+        {
+            u8* a = flipped.data() + static_cast<std::size_t>(y) * rowBytes;
+            u8* b = flipped.data() + static_cast<std::size_t>(kHeight - 1u - y) * rowBytes;
+            std::vector<u8> tmp(a, a + rowBytes);
+            std::memcpy(a, b, rowBytes);
+            std::memcpy(b, tmp.data(), rowBytes);
+        }
+        const fs::path dir = fs::path("assets") / "tests" / "visual";
+        std::error_code ec;
+        fs::create_directories(dir, ec);
+        ::stbi_write_png((dir / name).string().c_str(), static_cast<int>(kWidth), static_cast<int>(kHeight), 4,
+                         flipped.data(), static_cast<int>(kWidth) * 4);
+    }
 
     class FoliageGenerationEvidenceTest : public RendererAttachedTest
     {
@@ -158,25 +178,6 @@ namespace OloEngine::Tests
             ASSERT_EQ(outPixels.size(), static_cast<std::size_t>(kWidth) * kHeight * 4u);
         }
 
-        static void WritePng(const std::string& name, const std::vector<u8>& px)
-        {
-            std::vector<u8> flipped(px); // GL readback is bottom-up
-            const std::size_t rowBytes = static_cast<std::size_t>(kWidth) * 4u;
-            for (u32 y = 0; y < kHeight / 2u; ++y)
-            {
-                u8* a = flipped.data() + static_cast<std::size_t>(y) * rowBytes;
-                u8* b = flipped.data() + static_cast<std::size_t>(kHeight - 1u - y) * rowBytes;
-                std::vector<u8> tmp(a, a + rowBytes);
-                std::memcpy(a, b, rowBytes);
-                std::memcpy(b, tmp.data(), rowBytes);
-            }
-            const fs::path dir = fs::path("assets") / "tests" / "visual";
-            std::error_code ec;
-            fs::create_directories(dir, ec);
-            ::stbi_write_png((dir / name).string().c_str(), static_cast<int>(kWidth), static_cast<int>(kHeight), 4,
-                             flipped.data(), static_cast<int>(kWidth) * 4);
-        }
-
         [[nodiscard]] static int CountGrassGreen(const std::vector<u8>& px)
         {
             int n = 0;
@@ -227,5 +228,104 @@ namespace OloEngine::Tests
         const int grassPixels = CountGrassGreen(frame);
         EXPECT_GT(grassPixels, static_cast<int>(kWidth * kHeight) / 200)
             << "only " << grassPixels << " grass-green pixels — the generated world did not come out vegetated";
+    }
+
+    // Ground cover grows around the camera and each view draws only the squares it
+    // sees. A draw that lost its first row would show another square's plants, so
+    // the plants would be missing in some of the four directions.
+    class GroundCoverViewTest : public RendererAttachedTest
+    {
+      protected:
+        // Both ways a plant row reaches the vertex stage: GL streams it, Vulkan pulls it.
+        [[nodiscard]] bool RunsInVulkanProcess() const override
+        {
+            return true;
+        }
+
+        void BuildScene() override
+        {
+            Scene& scene = GetScene();
+            EnableRendering(kWidth, kHeight);
+            Entity light = scene.CreateEntity("Sun");
+            auto& sun = light.AddComponent<DirectionalLightComponent>();
+            sun.m_Direction = glm::normalize(glm::vec3(-0.3f, -0.9f, -0.2f));
+            sun.m_Intensity = 3.0f;
+
+            m_TerrainEntity = scene.CreateEntity("Terrain");
+            auto& terrain = m_TerrainEntity.AddComponent<TerrainComponent>();
+            terrain.m_ProceduralEnabled = true;
+            terrain.m_ProceduralResolution = 64;
+            terrain.m_WorldSizeX = 256.0f;
+            terrain.m_WorldSizeZ = 256.0f;
+            terrain.m_HeightScale = 1.0f;
+            terrain.m_TessellationEnabled = false;
+
+            FoliageLayer layer;
+            layer.Name = "Cover";
+            layer.CoverRadius = 40.0f;
+            layer.Density = 1.0f;
+            layer.ViewDistance = 60.0f;
+            layer.FadeStartDistance = 50.0f;
+            layer.AlbedoPath = "assets/textures/grass.png";
+            layer.BaseColor = glm::vec3(4.0f, 0.0f, 4.0f); // no green at all
+            auto& foliage = m_TerrainEntity.AddComponent<FoliageComponent>();
+            foliage.m_Enabled = true;
+            foliage.m_Layers.Add(layer);
+            foliage.m_NeedsRebuild = true;
+        }
+
+        Entity m_TerrainEntity;
+    };
+
+    TEST_F(GroundCoverViewTest, EveryDirectionDrawsItsOwnSquaresAndNotTheOnesBehind)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        EditorCamera camera(60.0f, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), 0.1f, 500.0f);
+        camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
+        const glm::vec3 eye(128.0f, 3.0f, 128.0f);
+        camera.SetPose(eye, 0.0f, 0.1f);
+        auto& foliage = m_TerrainEntity.GetComponent<FoliageComponent>();
+        for (int i = 0; i < 60 && (!foliage.m_Renderer || foliage.m_Renderer->GetTotalInstanceCount() == 0u); ++i)
+            RunEditorFrames(camera, 1);
+        ASSERT_TRUE(foliage.m_Renderer);
+        const u32 plants = foliage.m_Renderer->GetTotalInstanceCount();
+        ASSERT_GT(plants, 1000u);
+
+        for (int quarter = 0; quarter < 4; ++quarter)
+        {
+            camera.SetPose(eye, static_cast<f32>(quarter) * glm::half_pi<f32>(), 0.1f);
+            RunEditorFrames(camera, 3);
+            const glm::mat4 view = camera.GetViewProjection();
+            u32 drawn = 0;
+            u32 next = 0;
+            for (const auto& draw : foliage.m_Renderer->GetActiveLayerDrawInfo(&view))
+            {
+                EXPECT_GE(draw.FirstInstance, next) << "two draws share a plant";
+                next = draw.FirstInstance + draw.InstanceCount;
+                drawn += draw.InstanceCount;
+            }
+            EXPECT_LE(next, plants);
+            EXPECT_GT(drawn, plants / 8u) << "quarter " << quarter;
+            EXPECT_LT(drawn, plants * 3u / 4u) << "quarter " << quarter << " also draws the plants behind the camera";
+
+            auto fb = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::SceneColor);
+            ASSERT_TRUE(fb);
+            std::vector<u8> pixels;
+            ReadbackRgba8(fb->GetColorAttachmentHandle(0), kWidth, kHeight, pixels);
+            if (GoldenRebaseRequested())
+                WritePng("GroundCoverView_" + std::to_string(quarter) + ".png", pixels);
+            // The plants are red and the ground is green. Both halves of the picture need some.
+            std::array<int, 2> plantPixels{};
+            for (sizet i = 0; i + 3 < pixels.size(); i += 4)
+                if (pixels[i] > pixels[i + 1] + 8)
+                    ++plantPixels[(i / 4u) % kWidth < kWidth / 2u ? 0u : 1u];
+            EXPECT_GT(plantPixels[0], 20000) << "quarter " << quarter;
+            EXPECT_GT(plantPixels[1], 20000) << "quarter " << quarter;
+        }
+
+        u32 whole = 0;
+        for (const auto& draw : foliage.m_Renderer->GetActiveLayerDrawInfo())
+            whole += draw.InstanceCount;
+        EXPECT_EQ(whole, plants) << "without a view the layer is whole";
     }
 } // namespace OloEngine::Tests

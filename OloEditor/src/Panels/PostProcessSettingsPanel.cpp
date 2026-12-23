@@ -195,6 +195,7 @@ namespace OloEngine
             AppendChange(changes, "ChromaticAberrationIntensity", before.ChromaticAberrationIntensity, after.ChromaticAberrationIntensity);
 
             AppendChange(changes, "FXAAEnabled", before.FXAAEnabled, after.FXAAEnabled);
+            AppendChange(changes, "CloudGroundFade", before.CloudGroundFade, after.CloudGroundFade);
 
             AppendChange(changes, "DOFEnabled", before.DOFEnabled, after.DOFEnabled);
             AppendChange(changes, "DOFFocusDistance", before.DOFFocusDistance, after.DOFFocusDistance);
@@ -338,6 +339,7 @@ namespace OloEngine
         DrawChromaticAberrationSection();
         DrawColorGradingSection();
         DrawFXAASection();
+        DrawCloudSection();
         DrawTAASection();
         DrawUpscaleSection();
         DrawCASSection();
@@ -1403,6 +1405,25 @@ namespace OloEngine
         }
     }
 
+    void PostProcessSettingsPanel::DrawCloudSection() const
+    {
+        auto& settings = Renderer3D::GetPostProcessSettings();
+
+        if (ImGui::CollapsingHeader("Clouds"))
+        {
+            ImGui::Indent();
+
+            // Ctrl+click text entry is not bounded by the drag range.
+            if (ImGui::DragFloat("Ground Fade##Clouds", &settings.CloudGroundFade, 0.01f, 0.0f, 1.0f, "%.2f"))
+                SanitizeCloudGroundFade(settings);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Fades the volumetric clouds between a camera inside or above the cloud layer and the scene.\n"
+                                  "Clouds against the sky stay, and a camera below the layer sees no change.");
+
+            ImGui::Unindent();
+        }
+    }
+
     void PostProcessSettingsPanel::DrawDOFSection() const
     {
         auto& settings = Renderer3D::GetPostProcessSettings();
@@ -1825,6 +1846,41 @@ namespace OloEngine
                 if (ImGui::IsItemHovered())
                     ImGui::SetTooltip("How much wind direction affects snow coverage.\n"
                                       "Windward surfaces accumulate more snow, leeward less.");
+            }
+
+            // Snow from a map the game publishes (issue #2165). Independent of
+            // the procedural cover above.
+            auto& surface = settings.Surface;
+            ImGui::SeparatorText("Simulated Snow");
+            ImGui::Checkbox("Use the game's snow map##SnowSurface", &surface.Enabled);
+            if (surface.Enabled)
+            {
+                if (!Renderer3D::GetSnowSurface())
+                    ImGui::TextDisabled("The open scene publishes no snow map right now.");
+                const auto look = [](const char* name, SnowSurfaceLook& value)
+                {
+                    if (!ImGui::TreeNode(name))
+                        return;
+                    ImGui::ColorEdit3("Albedo", &value.Albedo.x);
+                    ImGui::DragFloat("Roughness", &value.Roughness, 0.01f, 0.05f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+                    ImGui::DragFloat("Relief", &value.Relief, 0.01f, 0.0f, 4.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+                    ImGui::TreePop();
+                };
+                look("Powder##SnowSurface", surface.Powder);
+                look("Packed##SnowSurface", surface.Packed);
+                look("Groomed##SnowSurface", surface.Groomed);
+                look("Tracked##SnowSurface", surface.Tracked);
+                look("Ice##SnowSurface", surface.Ice);
+                look("Wet##SnowSurface", surface.Wet);
+                ImGui::DragFloat("Slope Start##SnowSurface", &surface.SlopeStart, 0.01f, 0.01f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+                ImGui::DragFloat("Slope Full##SnowSurface", &surface.SlopeFull, 0.01f, 0.0f, 0.99f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+                surface.SlopeFull = std::min(surface.SlopeFull, surface.SlopeStart - 0.01f);
+                ImGui::DragFloat("Half Cover Depth (m)##SnowSurface", &surface.HalfCoverDepth, 0.001f, 0.001f, 2.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+                ImGui::DragFloat("Wind Direction##SnowSurface", &surface.WindDirectionDegrees, 1.0f, -360.0f, 360.0f, "%.0f deg", ImGuiSliderFlags_AlwaysClamp);
+                ImGui::DragFloat("Corduroy Spacing (m)##SnowSurface", &surface.CorduroySpacing, 0.001f, 0.01f, 1.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+                ImGui::DragFloat("Groomer Width (m)##SnowSurface", &surface.GroomerWidth, 0.1f, 1.0f, 20.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
+                ImGui::SliderFloat("Snow on Trees##SnowSurface", &surface.TreeSnow, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+                ImGui::ColorEdit3("Tree Snow Albedo##SnowSurface", &surface.TreeAlbedo.x);
             }
 
             ImGui::Unindent();

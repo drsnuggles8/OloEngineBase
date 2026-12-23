@@ -46,6 +46,7 @@
 #include "OloEngine/Renderer/VirtualGeometry/VirtualMeshRegistry.h"
 #include "OloEngine/Renderer/Water/WaterRainRippleSystem.h"
 #include "OloEngine/Renderer/Water/WaterSpraySystem.h"
+#include "OloEngine/Snow/SnowRelief.h"
 
 #include <algorithm>
 #include <array>
@@ -58,6 +59,32 @@ namespace OloEngine
 {
     namespace
     {
+        // The Snow block's lanes for a published map (issue #2165).
+        void PackSnowSurface(SnowUBOData& gpu, const SnowSurfaceSettings& look, const SnowSurfaceMap& map,
+                             const glm::mat4& projection, f32 viewHeight, u32 detail)
+        {
+            gpu.MapU = glm::vec4(map.GetWorldToU(), static_cast<f32>(map.GetColumns()));
+            gpu.MapV = glm::vec4(map.GetWorldToV(), static_cast<f32>(map.GetRows()));
+            // abs: projection[1][1] is negative on Vulkan.
+            const f32 focal = std::max(std::abs(projection[1][1]), 1e-3f);
+            gpu.MapInfo = glm::vec4(SnowSurfaceMap::kMaxDepthMetres, 2.0f / (focal * std::max(viewHeight, 1.0f)), static_cast<f32>(detail),
+                                    static_cast<f32>(map.GetRunColumns()));
+            const f32 wind = glm::radians(look.WindDirectionDegrees);
+            gpu.WindAndOutside = glm::vec4(std::sin(wind), std::cos(wind), map.GetOutsideRange());
+            for (i32 i = 0; i < 8; ++i)
+                gpu.OutsideDepth[i / 4][i % 4] = map.GetOutsideDepth()[static_cast<sizet>(i)];
+            gpu.SurfaceShape = glm::vec4(look.SlopeStart, look.SlopeFull, look.HalfCoverDepth, look.GroomerWidth);
+            gpu.SurfaceShape2 = glm::vec4(look.CorduroySpacing, map.GetOutsideTypical());
+            gpu.TreeSnow = glm::vec4(look.TreeAlbedo, look.TreeSnow);
+            const std::array looks{ &look.Powder, &look.Packed, &look.Groomed, &look.Tracked, &look.Ice, &look.Wet };
+            for (i32 i = 0; i < 6; ++i)
+            {
+                const SnowSurfaceLook& one = *looks[static_cast<sizet>(i)];
+                gpu.Look[i] = glm::vec4(one.Albedo, one.Roughness);
+                gpu.LookRelief[i / 4][i % 4] = one.Relief;
+            }
+        }
+
         // Whether the skin diffusion pass runs this frame. The ONE place the
         // answer is decided, because three sites need the same one: the
         // pass's own settings, the scratch target's declaration and the
@@ -2151,7 +2178,7 @@ namespace OloEngine
                                           cloud.ShadowStrength,
                                           1.0f);
                 cloudUBO.SunDirection = glm::vec4(cloud.SunDirection, cloud.NightBlend);
-                cloudUBO.SunColor = glm::vec4(cloud.SunColor, 0.0f);
+                cloudUBO.SunColor = glm::vec4(cloud.SunColor, data.PostProcess.CloudGroundFade);
                 cloudUBO.Ambient = glm::vec4(cloud.AmbientColor, 0.0f);
                 PostProcessPasses.Cloudscape->SetUBOData(cloudUBO);
             }
@@ -2648,8 +2675,15 @@ namespace OloEngine
             data.SceneEffectsGPU.DRS->SetData(&data.SceneEffectsGPU.DRSData, DRSUBOData::GetSize());
         }
 
+        // The snow map a game published (issue #2165). Uploading does nothing
+        // on a frame that changed nothing.
+        const bool snowMapped = data.Scene.Snow.Surface.Enabled && data.Scene.SnowSurface && data.Scene.SnowSurface->Upload();
+        CommandDispatch::SetSnowSurfaceTextures(snowMapped ? data.Scene.SnowSurface->GetStateHandle() : RHI::ResourceHandle{},
+                                                snowMapped ? data.Scene.SnowSurface->GetRunHandle() : RHI::ResourceHandle{},
+                                                snowMapped ? SnowRelief::GetTexture() : RHI::ResourceHandle{});
+
         // Upload snow settings to GPU
-        if (data.Scene.Snow.Enabled)
+        if (data.Scene.Snow.Enabled || snowMapped)
         {
             const auto& snow = data.Scene.Snow;
             auto& gpu = data.SceneEffectsGPU.SnowData;
@@ -2657,7 +2691,11 @@ namespace OloEngine
             gpu.AlbedoAndRoughness = glm::vec4(snow.Albedo, snow.Roughness);
             gpu.SSSColorAndIntensity = glm::vec4(snow.SSSColor, snow.SSSIntensity);
             gpu.SparkleParams = glm::vec4(snow.SparkleIntensity, snow.SparkleDensity, snow.SparkleScale, snow.NormalPerturbStrength);
-            gpu.Flags = glm::vec4(1.0f, snow.WindDriftFactor, 0.0f, 0.0f);
+            gpu.Flags = glm::vec4(1.0f, snow.WindDriftFactor, snowMapped ? 1.0f : 0.0f, snow.Enabled ? 1.0f : 0.0f);
+            if (snowMapped)
+                PackSnowSurface(gpu, snow.Surface, *data.Scene.SnowSurface, data.View.ProjectionMatrix,
+                                static_cast<f32>(FrameCorePasses.Scene ? FrameCorePasses.Scene->GetFramebufferSpecification().Height : 0u),
+                                data.Settings.SnowDetail);
             data.SceneEffectsGPU.Snow->SetData(&gpu, SnowUBOData::GetSize());
 
             // SSS blur parameters

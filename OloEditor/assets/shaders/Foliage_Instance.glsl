@@ -87,6 +87,7 @@ layout(location = 5) in float v_Fade;
 layout(location = 6) in vec3 v_PrevWorldPos;
 layout(location = 7) in float v_MeshCoverage;
 layout(location = 8) in float v_InstanceSeed; // this plant's own draw (issue #1237)
+layout(location = 9) flat in vec3 v_PlantPivot; // the plant's foot (issue #2165)
 
 // Camera UBO (binding 0)
 // The shared camera block (include/CameraCommon.glsl), identical in every
@@ -194,6 +195,7 @@ layout(binding = 12) uniform sampler2D u_BRDFLutMap;       // TEX_USER_2
 // foliage UBO and the leaf samplers it needs.
 #define OLO_FOLIAGE_SURFACE_SAMPLING 1
 #include "include/FoliageSurface.glsl"
+#include "include/FoliageSnow.glsl"
 #include "include/ViewNormalOutput.glsl"
 
 void main()
@@ -266,6 +268,14 @@ void main()
         o_SkinDiffuse = vec4(0.0);
         return;
     }
+
+    // SNOW IN THE TREES (issue #2165), by the side of the leaf the eye sees and
+    // before its normal map. Every foliage program makes this call.
+    // After the view normal above, which the impostor's prepass writes without snow.
+    float snowLoad = oloFoliageSnowLoad(v_PlantPivot.xz + u_WindFlags.xz);
+    float snowCover = oloFoliageSnowCover(snowLoad,
+                                          oloFoliageFaceNormal(leaf.GeometricNormal, V), V, v_WorldPos - v_PlantPivot, leaf.SnowCatch);
+    oloFoliageSnowApply(snowCover, snowLoad, leaf.Albedo, leaf.Normal, leaf.Roughness, leaf.Thickness);
 
     // Foliage is never metallic and carries no baked AO map. Matching the
     // G-Buffer writer, which writes exactly these two constants.

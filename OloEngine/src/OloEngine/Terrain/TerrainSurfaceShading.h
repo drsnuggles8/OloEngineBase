@@ -70,17 +70,32 @@ namespace OloEngine::TerrainSurfaceShading
         return result;
     }
 
+    // The furthest a ledge moves the surface, in ledge heights: every term of
+    // oloTerrainLedgeOffset at its largest.
+    inline constexpr f32 kLedgeReach = 0.8f;
+
     // ── UBO packing ─────────────────────────────────────────────────────────
 
     // u_TerrainLayerScale: x = far tiling ratio (0 = single scale), y = near
-    // distance, z = far distance, w = unused.
+    // distance, z = far distance, w = the ledges (PackLedges).
     //
     // `twoScale` is false for a terrain that shades through the virtual
     // texture: a baked tile has no view distance, and the per-pixel fallback an
     // unready sector takes has to keep matching the tiles around it.
-    [[nodiscard]] inline glm::vec4 PackLayerScale(const bool twoScale)
+    [[nodiscard]] inline glm::vec4 PackLayerScale(const bool twoScale, const f32 ledges = 0.0f)
     {
-        return twoScale ? glm::vec4(kFarTilingRatio, kNearDistance, kFarDistance, 0.0f) : glm::vec4(0.0f);
+        return twoScale ? glm::vec4(kFarTilingRatio, kNearDistance, kFarDistance, ledges) : glm::vec4(0.0f, 0.0f, 0.0f, ledges);
+    }
+
+    // Which of the eight layers are ledged rock, and one ledge height for all of them, in
+    // one float: the mask is its integer part and height / kMaxLedgeHeight its fraction.
+    // GLSL twin: oloTerrainUnpackLedges.
+    inline constexpr f32 kMaxLedgeHeight = 64.0f;
+    [[nodiscard]] inline f32 PackLedges(const u32 layerMask, const f32 height)
+    {
+        if (layerMask == 0u || !std::isfinite(height) || height <= 0.0f)
+            return 0.0f;
+        return static_cast<f32>(layerMask & 0xFFu) + std::clamp(height / kMaxLedgeHeight, 0.001f, 0.99f);
     }
 
     // u_TerrainMacroParams: x = macro map bound (0/1), y = tint scale, z = wet

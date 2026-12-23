@@ -15,6 +15,7 @@
 #include "OloEngine/Core/InputActionSerializer.h"
 #include "OloEngine/Core/KeyCodes.h"
 #include "OloEngine/Core/UserSettings.h"
+#include "OloEngine/Debug/CrashReporterPlatform.h"
 #include "OloEngine/Events/KeyEvent.h"
 #include "OloEngine/Networking/Core/NetworkManager.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
@@ -64,6 +65,15 @@ namespace OloEngine
         // The open project's tier as authored, before the player's settings replaced it: what a
         // player's graphics choice resolves against (UserGraphicsSettings::Resolve).
         std::optional<QualityTieringSettings> s_ProjectTiering;
+        // The display settings the window last took, none after it refused some.
+        std::optional<UserDisplaySettings> s_AppliedDisplay;
+
+        void ApplyDisplay(const UserDisplaySettings& display)
+        {
+            const bool applied = ApplyUserDisplaySettings(Application::Get().GetWindow(), display, s_AppliedDisplay);
+            UserSettings::ReportDisplayApplied(applied);
+            s_AppliedDisplay = applied ? std::optional(display) : std::nullopt;
+        }
 
         // --windowed, --borderless and --fullscreen choose this session's window mode over the
         // saved one; the menu then shows it, and a save keeps the saved one until the player
@@ -95,7 +105,7 @@ namespace OloEngine
         // recording, which a window resize must not happen inside).
         void ApplyChangedUserSettings(const UserSettingsData& settings)
         {
-            UserSettings::ReportDisplayApplied(ApplyUserDisplaySettings(Application::Get().GetWindow(), settings.Display));
+            ApplyDisplay(settings.Display);
             ApplyUserAudioSettings(settings.Audio);
             if (auto project = Project::GetActive())
             {
@@ -455,7 +465,7 @@ namespace OloEngine
                 return;
 
             const auto& settings = UserSettings::Get();
-            UserSettings::ReportDisplayApplied(ApplyUserDisplaySettings(Application::Get().GetWindow(), settings.Display));
+            ApplyDisplay(settings.Display);
             ApplyUserAudioSettings(settings.Audio);
             OLO_CORE_INFO("[Settings] {} {}x{}, vsync {}, graphics {}, master volume {:.2f}", ToString(settings.Display.Mode),
                           Application::Get().GetWindow().GetWidth(), Application::Get().GetWindow().GetHeight(),
@@ -817,6 +827,12 @@ namespace OloEngine
 
         void OnEvent(Event& e) override
         {
+            if (e.GetEventType() == EventType::WindowClose)
+            {
+                if (const auto* shell = GetAppShell(); shell && shell->CloseRequested && !shell->CloseRequested())
+                    Application::Get().CancelClose();
+                return;
+            }
             if (m_Transition && e.IsInCategory(EventCategory::Input))
             {
                 e.Handled = true;
@@ -839,6 +855,11 @@ namespace OloEngine
             }
 
             EventDispatcher dispatcher(e);
+            if (const auto* shell = GetAppShell(); shell && shell->TextTyped && m_ActiveScene && !m_PendingScene)
+            {
+                dispatcher.Dispatch<KeyTypedEvent>([shell](const KeyTypedEvent& typed)
+                                                   { return shell->TextTyped(typed.GetCodepoint()); });
+            }
             dispatcher.Dispatch<WindowResizeEvent>(OLO_BIND_EVENT_FN(RuntimeLayer::OnWindowResize));
             dispatcher.Dispatch<KeyPressedEvent>(OLO_BIND_EVENT_FN(RuntimeLayer::OnKeyPressed));
         }
@@ -1609,6 +1630,21 @@ namespace OloEngine
             return new OloGameRuntime(spec, /*pushRuntimeLayer=*/false);
         }
 
+        // The log is the first file a launch writes, and the saves go to the same folder. A
+        // game that cannot write there would lose every save, so say so instead (#2163).
+        if (const std::string& error = Log::Get().GetLogFileError(); !error.empty())
+        {
+            std::error_code ec;
+            const std::string folder = std::filesystem::current_path(ec).string();
+            CrashReporterPlatform::ShowCrashDialog(
+                "The game cannot start here",
+                "The game cannot write to its folder:\n" + folder + "\n\n" + error +
+                    "\n\nIt keeps its saves and its log there. Move it to a folder you can write to, for example one in "
+                    "your user folder (not Program Files), and start it again.",
+                /*isHeadless=*/false);
+            return nullptr;
+        }
+
         // Read game name from manifest if available.
         // PreferredRenderer stays as Renderer2D (the default) — Renderer3D is
         // lazily initialized in RuntimeLayer::OnAttach, matching the editor flow.
@@ -1617,6 +1653,9 @@ namespace OloEngine
         // sprite/text overlays.
         if (const std::filesystem::path manifestPath = "game.manifest"; std::filesystem::exists(manifestPath))
         {
+            // A packaged game: a player who presses F3 or F4 gets the game's own keys, not the
+            // engine's developer windows.
+            spec.DebugOverlays = args.Contains("--debug-overlays");
             try
             {
                 YAML::Node manifest = YAML::LoadFile(manifestPath.string());

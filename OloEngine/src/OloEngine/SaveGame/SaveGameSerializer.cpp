@@ -220,6 +220,9 @@ namespace OloEngine
         ar << s.SparkleIntensity << s.SparkleDensity << s.SparkleScale;
         ar << s.NormalPerturbStrength << s.WindDriftFactor;
         ar << s.SSSBlurEnabled << s.SSSBlurRadius << s.SSSBlurFalloff;
+        // NOT SERIALIZED, like the fog fields below: SnowSettings::Surface
+        // (issue #2165). It is authored scene state, so a restore keeps the
+        // loaded scene's, and the map it shows is rebuilt by the game.
     }
 
     static void SerializeFogSettings(FArchive& ar, FogSettings& s)

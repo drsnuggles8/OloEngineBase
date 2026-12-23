@@ -75,6 +75,9 @@ namespace OloEngine
         // above; High is 1, the bias that leaves every coat as authored.
         f32 GroomDetailBias = 1.0f;
 
+        // Snow surface detail 0..2 (issue #2165), see RendererSettings::SnowDetail.
+        i32 SnowDetail = 2;
+
         // Realtime DDGI (issue #632). Applied to RendererSettings via
         // ApplyTieringToRendererSettings — one-directional (not part of the
         // per-scene PP overlay StripTieringOverlay round-trips), since

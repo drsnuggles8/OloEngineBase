@@ -639,7 +639,6 @@ namespace OloEngine::Tests
         ASSERT_TRUE(authored.HasComponent<FoliageComponent>());
         ASSERT_TRUE(reloaded.HasComponent<FoliageComponent>());
         const auto& forest = authored.GetComponent<FoliageComponent>();
-        ASSERT_EQ(forest.m_Layers.Num(), 3);
         EXPECT_TRUE(forest == reloaded.GetComponent<FoliageComponent>());
         auto benchmark = Scene::Create();
         ASSERT_TRUE(SceneSerializer(benchmark).Deserialize(ProjectDir() / "Benchmarks" / "Forest.olo"));
@@ -649,11 +648,20 @@ namespace OloEngine::Tests
         auto copy = fixture.GetComponent<FoliageComponent>();
         for (auto& layer : copy.m_Layers)
         {
-            const std::filesystem::path mesh(layer.MeshPath.ToStdString());
-            ASSERT_EQ(*mesh.begin(), "KestrelProject");
-            layer.MeshPath = mesh.lexically_relative("KestrelProject").generic_string();
+            for (auto* path : { &layer.MeshPath, &layer.NormalMapPath, &layer.ThicknessMapPath })
+            {
+                const std::filesystem::path file(path->ToStdString());
+                ASSERT_EQ(*file.begin(), "KestrelProject");
+                *path = file.lexically_relative("KestrelProject").generic_string();
+            }
         }
-        EXPECT_TRUE(forest == copy) << "the benchmark no longer represents the start scene";
+        // The benchmark measures the trees; the ground cover grows only around a camera on foot.
+        FoliageComponent trees = forest;
+        trees.m_Layers.RemoveAll([](const FoliageLayer& layer)
+                                 { return layer.CoverRadius > 0.0f; });
+        ASSERT_GT(trees.m_Layers.Num(), 0);
+        ASSERT_LT(trees.m_Layers.Num(), forest.m_Layers.Num()) << "the start valley has lost its ground cover";
+        EXPECT_TRUE(trees == copy) << "the benchmark no longer represents the start scene";
         EXPECT_EQ(b.m_HeightmapPath, r.HeightmapContentPath);
         EXPECT_FLOAT_EQ(reloaded.GetComponent<TransformComponent>().Translation.x, static_cast<f32>(-0.5 * r.Import.ExtentEastMetres));
 

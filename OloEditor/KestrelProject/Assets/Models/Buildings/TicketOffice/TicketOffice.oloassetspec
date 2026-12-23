@@ -1,7 +1,9 @@
-# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#1930).
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#1930, #2147).
 # Size is kestrel.building.ticket_office's Size in Content/Buildings.olocontent: the bounding box,
 # roof overhang included, in metres (x, y up, z).
 # Footprint is the definition's ground rectangle, +/- Size/2 in x and z, which placement reserves.
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
 AssetSpec:
   Version: 1
   Parts:
@@ -9,3 +11,30 @@ AssetSpec:
       Kind: Building
       Size: [10, 5, 8]
       Footprint: [-5, -4, 5, 4]
+      CloseUps:
+        - [1.5, 1.7, 6.5, 0.4, 1.9, 2, 48]
+        - [6.2, 2.0, 3.4, 4, 1.7, 0.6, 45]
+        - [7, 8.5, 8, 0.5, 3.2, 0.5, 42]
+      Reference: docs/content/reference/timber-hut-notices-thurner-1973.jpg
+      Notes:
+        Good: >-
+          Real roof structure, laid shingles, windows set into the wall, scanned timber, stone and render; reads as a ticket office from the lift.
+        Not there yet: >-
+          No lit windows for the night and no version swap for snow in the game yet; the price board shows no real prices; the back wall is plain; panes are pictures of a room, not rooms.
+        Made in: >-
+          about 17 minutes of agent session with its kit and snow variant, after about 35 minutes of shared foundations.
+    - Mesh: TicketOfficeSnow.gltf
+      Kind: Building
+      Size: [10, 5.2, 8]
+      Footprint: [-5, -4, 5, 4]
+      CloseUps:
+        - [2.8, 2.2, 6.0, 1.6, 2.4, 2.2, 46]
+        - [8, 7.5, 8, 0.5, 3.2, 0.5, 42]
+      Reference: docs/content/reference/ski-hut-engelberg-1961.jpg
+      Notes:
+        Good: >-
+          The snow has thickness, rounds over the edges, melts at the chimney and drifts against the walls.
+        Not there yet: >-
+          One fixed snow depth; the game cannot vary it with the snowpack or swap to this model yet; icicles are opaque.
+        Made in: >-
+          part of the ticket office's 17 minutes.

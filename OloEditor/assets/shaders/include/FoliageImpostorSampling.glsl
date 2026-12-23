@@ -53,9 +53,41 @@ struct ImpostorSample
     vec3 Albedo;       // atlas albedo, tint already baked in
     float Coverage;    // 3-frame blended coverage (already passed the alpha test)
     vec3 LocalNormal;  // object-space, normalized; rotate by v_Rotation for world
+    float NormalLength; // of the averaged normal: 1 = one side, less = many
     float Dist;        // pivot -> camera distance
     float DistFade;    // 1 at FadeStart, 0 at ViewDistance (> 0 here, or we discarded)
 };
+
+// The light a crown keeps from its own lower half, and its neighbours from it. A far
+// impostor is lit as one open surface and gets no shadow finer than a tree, so a stand
+// without this is one flat colour. The sun goes first and the sky last, so what is
+// left is blue; it shows on snow. Fades in where the real shadows blur out.
+// x: 0 at the foot of the crown to 1 near its top. y: how far the fade has come.
+vec2 oloImpostorCrownHeight()
+{
+    vec3 eye = u_CameraPosition - v_CardWorld;
+    float dist = length(eye);
+    vec3 V = eye / max(dist, 1e-3);
+    vec3 up = vec3(0.0, 1.0, 0.0) - V * V.y; // the stem's direction on the card
+    float along = dot(v_CardWorld - v_PivotWorld, up) / max(dot(up, up), 0.04); // height on the stem
+    return vec2(smoothstep(0.10, 0.80, along / max(2.0 * v_Radius, 1e-3)), smoothstep(100.0, 320.0, dist));
+}
+
+vec3 oloImpostorCrownShade()
+{
+    vec2 crown = oloImpostorCrownHeight();
+    return mix(vec3(1.0), mix(vec3(0.34, 0.39, 0.46), vec3(1.0), crown.x), crown.y);
+}
+
+// Where a far crown keeps its snow. Single boughs are smaller than a pixel there and
+// average to one grey, so what still shows takes over: more on the open top, dark needles
+// low down, lumps a few boughs wide, and no two trees alike. The mean stays about 1.
+float oloImpostorCrownSnow(float cover, float lump, float tree)
+{
+    vec2 crown = oloImpostorCrownHeight();
+    float share = mix(0.45, 2.10, crown.x) * mix(0.55, 1.45, lump) * mix(0.70, 1.30, tree);
+    return min(cover * mix(1.0, share, crown.y), 0.92);
+}
 
 // Samples the card for this fragment and applies the shared discard rule.
 ImpostorSample SampleImpostorCard()
@@ -263,6 +295,7 @@ ImpostorSample SampleImpostorCard()
     s.Albedo = albedo;
     s.Coverage = coverage;
     s.LocalNormal = localNormal;
+    s.NormalLength = normalLen;
     s.Dist = dist;
     s.DistFade = distFade;
     return s;

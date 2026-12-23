@@ -35,6 +35,7 @@ layout(location = 5) in float v_Fade;
 layout(location = 6) in vec3 v_PrevWorldPos;
 layout(location = 7) in float v_MeshCoverage;
 layout(location = 8) in float v_InstanceSeed; // this plant's own draw (issue #1237)
+layout(location = 9) flat in vec3 v_PlantPivot; // the plant's foot (issue #2165)
 
 // The shared camera block (include/CameraCommon.glsl), identical in every
 // stage of every program that includes this — GL links a program only if
@@ -75,6 +76,7 @@ layout(binding = 7) uniform sampler2D u_LeafThicknessMap;  // TEX_METALLIC (repu
 #include "include/PBRCommon.glsl"
 #define OLO_FOLIAGE_SURFACE_SAMPLING 1
 #include "include/FoliageSurface.glsl"
+#include "include/FoliageSnow.glsl"
 
 layout(location = 0) out vec4 o_GBufferAlbedo;
 layout(location = 1) out vec4 o_GBufferNormal;
@@ -151,6 +153,13 @@ void main()
     // different things by "this leaf".
     vec3 V = normalize(u_CameraPosition - v_WorldPos);
     OloFoliageSurface leaf = oloFoliageSampleSurface(v_WorldPos, v_Normal, v_TexCoord, V, v_Color, texColor);
+
+    // SNOW IN THE TREES (issue #2165), by the side of the leaf the eye sees and
+    // before its normal map. Every foliage program makes this call.
+    float snowLoad = oloFoliageSnowLoad(v_PlantPivot.xz + u_WindFlags.xz);
+    float snowCover = oloFoliageSnowCover(snowLoad,
+                                          oloFoliageFaceNormal(leaf.GeometricNormal, V), V, v_WorldPos - v_PlantPivot, leaf.SnowCatch);
+    oloFoliageSnowApply(snowCover, snowLoad, leaf.Albedo, leaf.Normal, leaf.Roughness, leaf.Thickness);
 
     // Foliage is never metallic and carries no baked AO map.
     float metallic = 0.0;

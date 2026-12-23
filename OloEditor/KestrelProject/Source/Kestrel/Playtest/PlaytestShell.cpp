@@ -30,6 +30,7 @@
 
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Scene/Scene.h"
+#include "OloEngine/Scene/SceneTransition.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Simulation/FirstDescent.h"
 #include "Kestrel/Simulation/KestrelWorld.h"
@@ -61,6 +62,13 @@ namespace Kestrel
 
     namespace
     {
+        // Why the last load failed, as the save manager worded it.
+        [[nodiscard]] std::string LoadFailure()
+        {
+            const std::string& reason = SaveGameManager::GetLastLoadFailure().Message;
+            return reason.empty() ? std::string("This save could not be restored.") : reason;
+        }
+
         std::string ReadGLString(GLenum token)
         {
             if (const auto* value = glGetString(token))
@@ -83,7 +91,6 @@ namespace Kestrel
     {
         m_BuildId = std::move(buildId);
         m_Commit = std::move(commit);
-        m_Preset = QualityPresetToString(Project::GetActive()->GetConfig().QualityTiering.Preset);
         if (Renderer::GetAPI() == RendererAPI::API::OpenGL)
         {
             m_Backend = "OpenGL";
@@ -143,6 +150,8 @@ namespace Kestrel
         const auto& window = Application::Get().GetWindow();
         m_Width = window.GetFramebufferWidth();
         m_Height = window.GetFramebufferHeight();
+        m_VSync = window.IsVSync();
+        m_Preset = Project::GetActive()->GetConfig().QualityTiering.Preset;
         m_Path = ToToken(Renderer3D::GetRendererSettings().Path);
         if (const auto* clock = Kestrel::Clock::Find(scene); clock && clock->Pacing.Initialized)
             m_SimulationSpeed = clock->Pacing.Speed;
@@ -309,7 +318,11 @@ namespace Kestrel
             const auto name = std::format("{}-{:016x}", mode, reportId);
             const auto destination = directory / (name + ".json");
 
+            // As the frames were drawn: a benchmark's own preset and vsync, not the saved ones.
+            const auto machine = ReadMachineIdentity();
             nlohmann::json report{
+                // Fields may be added without a new version: the feedback form and its service
+                // read only the version and the mode, and refuse a version they do not know.
                 { "schemaVersion", benchmark ? 3 : 1 },
                 { "mode", mode },
                 { "buildId", m_BuildId },
@@ -318,7 +331,13 @@ namespace Kestrel
                 { "gpu", TextOrNull(m_GPU) },
                 { "driver", TextOrNull(m_Driver) },
                 { "backend", TextOrNull(m_Backend) },
-                { "preset", TextOrNull(m_Preset) },
+                { "preset", QualityPresetToString(m_Preset) },
+                { "vsync", m_VSync },
+                { "machine",
+                  { { "processor", TextOrNull(machine.Processor) },
+                    { "logicalProcessors", machine.LogicalProcessors },
+                    { "physicalRamBytes", BytesOrNull(machine.PhysicalRamBytes) },
+                    { "windows", TextOrNull(machine.Windows) } } },
                 { "renderingPath", TextOrNull(m_Path) },
                 { "resolution", { { "width", m_Width }, { "height", m_Height } } },
                 { "peakProcessLifetimeRamBytes", BytesOrNull(FPlatformMemory::GetStats().PeakUsedPhysical) }
@@ -400,6 +419,11 @@ namespace Kestrel
                 OLO_CORE_INFO("[Playtest] Credits page shows {} entries, {}", m_Credits.size(), ui.LastScrollOverflowed() ? "scrolling" : "all visible");
             return choice;
         }
+        if (m_ShowSaves && m_Deleting)
+        {
+            DrawDelete(ui);
+            return choice;
+        }
         if (m_ShowSaves)
         {
             ui.BeginWindow("Load", 900.0f);
@@ -412,31 +436,63 @@ namespace Kestrel
             {
                 // The manager's reason names the versions and where the save was
                 // copied (#1755); the generic line covers a failure it did not see.
-                const std::string& reason = SaveGameManager::GetLastLoadFailure().Message;
-                ui.Warning(std::format("{} Choose another save or start a new sandbox.",
-                                       reason.empty() ? std::string_view("This save could not be restored.") : std::string_view(reason)));
+                ui.Warning(LoadFailure() + " Choose another save or start a new sandbox.");
+            }
+            if (!m_DeleteResult.empty())
+            {
+                if (m_DeleteFailed)
+                    ui.Warning(m_DeleteResult);
+                else
+                    ui.Note(m_DeleteResult);
             }
             ui.BeginScroll("Saves", 560.0f);
             if (m_Saves.empty())
                 ui.Text("No readable saves found. Start a new sandbox or place a supported save in the Saves folder.");
+            std::string resort;
+            bool changed = false;
             for (const auto& save : m_Saves)
             {
                 const auto slot = save.FilePath.stem().string();
-                const std::string& name = save.Metadata.DisplayName.empty() ? slot : save.Metadata.DisplayName;
+                if (std::string name = ResortSaves::ResortName(slot); name != resort)
+                {
+                    if (!resort.empty())
+                        ui.Spacing();
+                    resort = std::move(name);
+                    ui.Caps(resort);
+                }
+                const auto row = ResortSaves::Describe(save);
+                ui.BeginRow(2, 0.8f);
+                if (ui.Button(save.Compatible ? row.Label : row.Label + ": cannot be loaded", save.Compatible))
+                {
+                    // A save that ended since the list was read can have replaced it under the same name.
+                    if (save.IsUnchanged())
+                    {
+                        m_SaveSlot = slot;
+                        choice = Choice::Continue;
+                    }
+                    else
+                    {
+                        changed = true;
+                    }
+                }
+                if (ui.Button("Delete"))
+                    m_Deleting = save;
+                ui.EndRow();
+                if (!row.Detail.empty())
+                    ui.Note(row.Detail);
                 if (!save.Compatible)
-                {
-                    (void)ui.Button(name + ": cannot be loaded", false);
                     ui.Note(save.IncompatibleReason);
-                    continue;
-                }
-                if (ui.Button("Load " + name))
-                {
-                    m_SaveSlot = slot;
-                    choice = Choice::Continue;
-                }
+                // The lines above belong to the save over them, not to the next one.
+                ui.Spacing(8.0f);
             }
             ui.EndScroll();
             ui.EndWindow();
+            if (changed)
+            {
+                ShowSaves();
+                m_DeleteFailed = true;
+                m_DeleteResult = "That save has changed since this page was opened. The list is up to date now.";
+            }
             return choice;
         }
 
@@ -451,21 +507,24 @@ namespace Kestrel
         ui.Note("A new sandbox starts on 1 November 1950: build before the lifts open on 15 December. "
                 "The lab starts in January with snow and test operators. F5 quick-saves in game.");
         if (m_LoadError)
-            ui.Warning("The game could not be started. See OloEngine.log for details.");
-        if (ui.Button("Continue", m_Newest.has_value()) && m_Newest)
+            ui.Warning(m_LoadErrorFromSave ? LoadFailure() + " Open Load to choose another save."
+                                           : std::string("The game could not be started. See OloEngine.log for details."));
+        if (ui.Button("Continue", m_Newest.has_value()))
         {
-            m_SaveSlot = m_Newest->FilePath.stem().string();
-            choice = Choice::Continue;
+            // The newest save now, not when the launcher opened.
+            RefreshSaves();
+            if (SelectNewestSave())
+                choice = Choice::Continue;
         }
         if (m_Newest)
         {
-            const auto& name = m_Newest->Metadata.DisplayName;
-            ui.Note("Newest save: " + (name.empty() ? m_Newest->FilePath.stem().string() : name));
+            const std::string resort = ResortSaves::ResortName(m_Newest->FilePath.stem().string());
+            const auto row = ResortSaves::Describe(*m_Newest);
+            ui.Note(std::format("{}: {}{}{}", resort, row.Label, row.Detail.empty() ? "" : ". ", row.Detail));
         }
         if (ui.Button("Load"))
         {
-            m_Saves = SaveGameManager::EnumerateSaves();
-            m_ShowSaves = true;
+            ShowSaves();
             m_LoadError = false;
         }
         if (ui.Button("Settings"))
@@ -500,9 +559,81 @@ namespace Kestrel
         return choice;
     }
 
+    void PlaytestShell::ShowSaves()
+    {
+        ShowSaves(SaveGameManager::EnumerateSaves());
+    }
+
+    void PlaytestShell::ShowSaves(std::vector<SaveFileInfo> saves)
+    {
+        m_Saves = std::move(saves);
+        ResortSaves::SortByResort(m_Saves);
+        m_ShowSaves = true;
+        m_Deleting.reset();
+        m_DeleteResult.clear();
+    }
+
+    void PlaytestShell::DrawDelete(Menu::Ui& ui)
+    {
+        const std::string slot = m_Deleting->FilePath.stem().string();
+        const auto row = ResortSaves::Describe(*m_Deleting);
+        ui.BeginWindow("DeleteSave", 760.0f);
+        ui.Title("Delete this save?");
+        ui.Caps(ResortSaves::ResortName(slot));
+        ui.Text(row.Label);
+        if (!row.Detail.empty())
+            ui.Note(row.Detail);
+        ui.Text("The save is removed from the Saves folder. This cannot be undone.");
+        ui.Spacing();
+        ui.BeginRow(2);
+        // The safe answer comes first, so Enter pressed once too often deletes nothing.
+        const bool keep = ui.Button("Keep it");
+        const bool remove = ui.Button("Delete");
+        ui.EndRow();
+        ui.EndWindow();
+        if (keep)
+        {
+            // Read again: a save may have ended while the question was open.
+            ShowSaves();
+        }
+        else if (remove)
+        {
+            DeleteConfirmed();
+        }
+    }
+
+    void PlaytestShell::DeleteConfirmed()
+    {
+        const SaveFileInfo shown = std::move(*m_Deleting);
+        const std::string slot = shown.FilePath.stem().string();
+        const std::string label = ResortSaves::Describe(shown).Label;
+        std::string result;
+        // The yes was for the save on the screen.
+        if (m_SaveRunning)
+            result = "Nothing was deleted: a save is still being written. Try again in a moment.";
+        else if (!shown.IsUnchanged())
+            result = std::format("Nothing was deleted: {} has changed since this page was opened.", label);
+        else if (!SaveGameManager::DeleteSave(slot))
+            result = std::format("{} could not be deleted. See OloEngine.log.", label);
+        const bool failed = !result.empty();
+        ShowSaves();
+        RefreshSaves();
+        m_DeleteFailed = failed;
+        m_DeleteResult = failed ? std::move(result) : std::format("Deleted {}.", label);
+    }
+
+    void PlaytestShell::SavesChanged()
+    {
+        RefreshSaves();
+        // An open question keeps the save it asks about; its answer compares it with the file.
+        if (m_ShowSaves && !m_Deleting)
+            ShowSaves();
+    }
+
     void PlaytestShell::LeftLauncher()
     {
         m_ShowSaves = false;
+        m_Deleting.reset();
         m_ShowCredits = false;
         m_LoadError = false;
     }
@@ -512,7 +643,7 @@ namespace Kestrel
         m_Newest.reset();
         for (auto& save : SaveGameManager::EnumerateSaves())
         {
-            if (save.Compatible && (!m_Newest || save.Metadata.TimestampUTC > m_Newest->Metadata.TimestampUTC))
+            if (save.Compatible && (!m_Newest || save.IsNewerThan(*m_Newest)))
                 m_Newest = std::move(save);
         }
     }
@@ -531,6 +662,8 @@ namespace Kestrel
             m_Settings.OnEscape();
         else if (m_ShowCredits)
             m_ShowCredits = false;
+        else if (m_ShowSaves && m_Deleting)
+            ShowSaves();
         else if (m_ShowSaves)
             m_ShowSaves = false;
         else
@@ -538,9 +671,65 @@ namespace Kestrel
         return true;
     }
 
-    void PlaytestShell::ShowLoadError()
+    void PlaytestShell::ShowLoadError(const bool continued)
     {
         m_LoadError = true;
+        m_LoadErrorFromSave = continued;
+    }
+
+    void BenchmarkSettings::Enter()
+    {
+        auto& window = Application::Get().GetWindow();
+        auto& tiering = Project::GetActive()->GetConfig().QualityTiering;
+        m_Tiering = tiering;
+        m_VSync = window.IsVSync();
+        // The scenes the benchmark opens take their tier from the project's configuration.
+        tiering = GetPresetSettings(Preset);
+        SceneTransition::ApplyQualityTier(tiering);
+        window.SetVSync(false);
+        OLO_CORE_INFO("[Playtest] The benchmark uses the {} preset with vsync off (settings: {}, vsync {})", QualityPresetToString(Preset),
+                      QualityPresetToString(m_Tiering.Preset), m_VSync ? "on" : "off");
+    }
+
+    void BenchmarkSettings::Restore() const
+    {
+        Project::GetActive()->GetConfig().QualityTiering = m_Tiering;
+        SceneTransition::ApplyQualityTier(m_Tiering);
+        Application::Get().GetWindow().SetVSync(m_VSync);
+    }
+
+    MachineIdentity ReadMachineIdentity()
+    {
+        MachineIdentity machine;
+        machine.PhysicalRamBytes = FPlatformMemory::GetConstants().TotalPhysical;
+
+        SYSTEM_INFO system{};
+        GetNativeSystemInfo(&system);
+        machine.LogicalProcessors = system.dwNumberOfProcessors;
+
+        std::array<wchar_t, 128> name{};
+        DWORD size = sizeof(name);
+        if (RegGetValueW(HKEY_LOCAL_MACHINE, L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", L"ProcessorNameString", RRF_RT_REG_SZ, nullptr,
+                         name.data(), &size) == ERROR_SUCCESS)
+        {
+            const std::u8string utf8 = std::filesystem::path(name.data()).u8string();
+            machine.Processor.assign(utf8.begin(), utf8.end());
+            // Intel pads its names with spaces.
+            machine.Processor.erase(machine.Processor.find_last_not_of(' ') + 1);
+            machine.Processor.erase(0, machine.Processor.find_first_not_of(' '));
+        }
+
+        // Not GetVersionEx, which answers what the manifest declares support for.
+        OSVERSIONINFOW version{};
+        version.dwOSVersionInfoSize = sizeof(version);
+        using RtlGetVersionFn = LONG(WINAPI*)(OSVERSIONINFOW*);
+        if (const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll"))
+        {
+            if (const auto rtlGetVersion = reinterpret_cast<RtlGetVersionFn>(GetProcAddress(ntdll, "RtlGetVersion"));
+                rtlGetVersion && rtlGetVersion(&version) == 0)
+                machine.Windows = std::format("{}.{}.{}", version.dwMajorVersion, version.dwMinorVersion, version.dwBuildNumber);
+        }
+        return machine;
     }
 
     void BenchmarkWindow::Enter(GLFWwindow* window)
@@ -618,7 +807,15 @@ namespace Kestrel
             // key or wheel (the wheel would otherwise zoom the camera on resume).
             std::optional<ScopedGameplayInputCapture> ScreenCapture;
             std::optional<BenchmarkWindow> PreviousWindow;
+            std::optional<BenchmarkSettings> PreviousSettings;
             std::unique_ptr<FeedbackPanel> Feedback;
+            // Whose slots F5 saves to, and what it did (#2163).
+            ResortSaves::CurrentResort Resort;
+            ResortSaves::Notice SaveNotice;
+            // How many saves had ended when the launcher last read them.
+            u32 SavesSeen = 0;
+            // The scene being opened restores a save.
+            bool OpeningSave = false;
             // What the launcher drew last frame; the next Frame acts on it.
             PlaytestShell::Choice LastChoice = PlaytestShell::Choice::None;
             u32 LauncherFrames = 0;
@@ -638,9 +835,10 @@ namespace Kestrel
 
         std::optional<PlaytestSession> s_Session;
 
+        // The window and the settings a benchmark runs with, or the player's again.
         // GLFW calls the resize callbacks synchronously on Windows. Run them
         // between frames, outside Vulkan's command recording for the current scene.
-        void QueueBenchmarkResize(bool entering)
+        void QueueBenchmarkSetup(bool entering)
         {
             Tasks::EnqueueGameThreadTask([entering]()
                                          {
@@ -651,13 +849,18 @@ namespace Kestrel
                 if (entering)
                 {
                     previous.emplace().Enter(window);
+                    s_Session->PreviousSettings.emplace().Enter();
                 }
                 else if (previous)
                 {
                     previous->Restore(window);
                     previous.reset();
-                } }, "KestrelBenchmarkResize");
+                    if (auto settings = std::exchange(s_Session->PreviousSettings, std::nullopt))
+                        settings->Restore();
+                } }, "KestrelBenchmarkSetup");
         }
+
+        void PlaytestSaveEnded();
 
         [[nodiscard]] bool IsScene(const std::filesystem::path& path, const char* scene)
         {
@@ -682,6 +885,8 @@ namespace Kestrel
                                 Project::GetAssetDirectory() / "Credits" / "Credits.yaml");
             session.Feedback = CreatePlaytestFeedback();
             session.Menu.Start(launch);
+            session.Menu.UseResort(session.Resort, session.SaveNotice);
+            session.SaveNotice.OnEnded(&PlaytestSaveEnded);
             session.Shell.RefreshSaves();
             session.Smoke = launch.HasArgument("--playtest-smoke");
             session.SmokeDescent = launch.HasArgument("--playtest-cp1");
@@ -722,7 +927,7 @@ namespace Kestrel
                     s_Session->Shell.BenchmarkFailed();
                     if (!s_Session->Benchmark)
                     {
-                        QueueBenchmarkResize(false);
+                        QueueBenchmarkSetup(false);
                         s_Session->ReturnToLauncher = !s_Session->OnShell;
                     }
                     return;
@@ -736,7 +941,7 @@ namespace Kestrel
                     s_Session->LauncherFailed = true;
                     return;
                 }
-                s_Session->Shell.ShowLoadError();
+                s_Session->Shell.ShowLoadError(s_Session->OpeningSave);
                 s_Session->StartDescent = false;
                 s_Session->LoadFailed = true;
                 return;
@@ -751,14 +956,16 @@ namespace Kestrel
             s_Session->Menu.SceneStarted(*started, s_Session->OnShell, s_Session->OnSandbox);
         }
 
-        GameAppShellRequest PlaytestFrame(Scene& running)
+        GameAppShellRequest NextRequest(Scene& running)
         {
-            if (!s_Session)
-                return {};
             auto& session = *s_Session;
             session.Shell.OnFrame(running);
             using Choice = PlaytestShell::Choice;
             using Result = PlaytestShell::BenchmarkResult;
+            // A save the player did not wait for can end after the launcher opened.
+            session.Shell.SetSaveRunning(session.SaveNotice.Saving());
+            if (session.OnShell && std::exchange(session.SavesSeen, session.SaveNotice.Finished()) != session.SaveNotice.Finished())
+                session.Shell.SavesChanged();
             auto choice = std::exchange(session.LastChoice, Choice::None);
             // An Esc pressed while a scene opens is dropped by MenuFlow::SceneStarted, so it never
             // pauses the scene that opens.
@@ -767,7 +974,7 @@ namespace Kestrel
             if (choice == Choice::Benchmark)
             {
                 session.Shell.StartBenchmark();
-                QueueBenchmarkResize(true);
+                QueueBenchmarkSetup(true);
                 session.Opening = true;
                 // Midwinter: the view the reports have always measured, with snow on it.
                 return GameAppShellRequest::OpenNewGame(PlaytestShell::SandboxScene, World::MidwinterStart());
@@ -797,7 +1004,7 @@ namespace Kestrel
                     return {};
                 if (!session.Benchmark)
                 {
-                    QueueBenchmarkResize(false);
+                    QueueBenchmarkSetup(false);
                     session.ReturnToLauncher = true;
                 }
             }
@@ -850,6 +1057,12 @@ namespace Kestrel
                     return GameAppShellRequest::Quit();
                 }
             }
+            if (choice == Choice::NewSandbox || choice == Choice::FirstDescent || choice == Choice::Continue)
+                session.OpeningSave = choice == Choice::Continue;
+            if (choice == Choice::Continue)
+                session.Resort.Continue(session.Shell.SaveSlot());
+            else if (choice == Choice::NewSandbox || choice == Choice::FirstDescent)
+                session.Resort.StartNew(choice == Choice::FirstDescent ? ResortSaves::Kind::Lab : ResortSaves::Kind::Sandbox);
             if (choice == Choice::FirstDescent)
             {
                 session.StartDescent = true;
@@ -859,6 +1072,48 @@ namespace Kestrel
                 return GameAppShellRequest::Open(PlaytestShell::SandboxScene,
                                                  choice == Choice::Continue ? FString(std::string_view(session.Shell.SaveSlot())) : FString{});
             return {};
+        }
+
+        // Whether the game may close now (MenuFlow::AskToClose). False while a save is written,
+        // which asks again when it ends, and when one failed unread: closing would lose what the
+        // player meant to keep.
+        [[nodiscard]] bool MayClose(PlaytestSession& session)
+        {
+            const auto answer = session.Menu.AskToClose(session.Screens, session.OnSandbox, session.Shell.Settings());
+            if (answer == MenuFlow::CloseAnswer::Stay)
+            {
+                // A minimized game draws nothing: bring it back, so the reason can be read. No frame
+                // runs while minimized, so this is never inside one.
+                auto* window = static_cast<GLFWwindow*>(Application::Get().GetWindow().GetNativeWindow());
+                if (window && glfwGetWindowAttrib(window, GLFW_ICONIFIED) == GLFW_TRUE)
+                    glfwRestoreWindow(window);
+            }
+            return answer == MenuFlow::CloseAnswer::Close;
+        }
+
+        GameAppShellRequest PlaytestFrame(Scene& running)
+        {
+            if (!s_Session)
+                return {};
+            auto request = NextRequest(running);
+            if (request.Action == GameAppShellRequest::Kind::Quit && !MayClose(*s_Session))
+                return {};
+            return request;
+        }
+
+        bool PlaytestCloseRequested()
+        {
+            return !s_Session || MayClose(*s_Session);
+        }
+
+        // On the game thread's task queue, which also runs while the window is minimized.
+        void PlaytestSaveEnded()
+        {
+            if (!s_Session)
+                return;
+            const bool wanted = s_Session->Menu.WantsToClose() || s_Session->LastChoice == PlaytestShell::Choice::Quit;
+            if (wanted && MayClose(*s_Session))
+                Application::Get().Close();
         }
 
         void DrawScreens(PlaytestSession& session)
@@ -919,6 +1174,15 @@ namespace Kestrel
             session.Screens.Begin(window.GetFramebufferWidth(), window.GetFramebufferHeight(),
                                   Kestrel::Menu::ThemeFor(UserSettings::Get().Interface.Theme), input, CursorPosition());
             DrawScreens(session);
+            if (session.Menu.ClosesAfterSave())
+                session.Screens.Toast("Saving... KESTREL closes when the save is written.", false);
+            else
+                session.Screens.Toast(session.SaveNotice.Text(), session.SaveNotice.Failed());
+            // The feedback form can cover the notice, so what is shown under it counts as unread.
+            if (session.Feedback->IsOpen())
+                session.SaveNotice.Covered();
+            else
+                session.SaveNotice.Drawn();
             session.Screens.End();
             // Held while a screen with controls is up, the feedback form open over it included: a
             // gap when the form closes would let the wheel reach the camera.
@@ -971,6 +1235,11 @@ namespace Kestrel
             return handled;
         }
 
+        bool PlaytestTextTyped(const u32 codepoint)
+        {
+            return s_Session && !s_Session->Feedback->IsOpen() && s_Session->Screens.OnCharacter(codepoint);
+        }
+
         void PlaytestDrawOverlay(const u32 width, const u32 height)
         {
             if (s_Session)
@@ -980,6 +1249,10 @@ namespace Kestrel
         bool PlaytestKeyPressed(KeyCode key, Scene& running)
         {
             if (s_Session && (s_Session->Shell.BenchmarkActive() || s_Session->Opening || s_Session->ReturnToLauncher))
+                return true;
+            // The engine's rebind panel edits input actions, which KESTREL does not read until
+            // #2083: opening it would offer keys that change nothing.
+            if (s_Session && key == Key::F1)
                 return true;
             if (s_Session && key == Key::F8)
             {
@@ -998,16 +1271,10 @@ namespace Kestrel
                 return true;
             if (!s_Session || key != Key::F5 || !s_Session->OnSandbox)
                 return false;
-            const auto queued = SaveGameManager::QuickSave(running, {},
-                                                           [](SaveLoadResult result, const std::string&)
-                                                           {
-                                                               if (result == SaveLoadResult::Success)
-                                                                   OLO_CORE_INFO("[Playtest] Quick save written");
-                                                               else
-                                                                   OLO_CORE_WARN("[Playtest] Quick save failed ({})", static_cast<int>(result));
-                                                           });
-            if (queued != SaveLoadResult::Pending)
-                OLO_CORE_WARN("[Playtest] Could not queue quick save ({})", static_cast<int>(queued));
+            // One save at a time: the notice on screen says the last one is still being written.
+            if (s_Session->SaveNotice.Saving())
+                return true;
+            ResortSaves::QuickSave(running, s_Session->Resort, s_Session->SaveNotice);
             return true;
         }
 
@@ -1036,7 +1303,9 @@ namespace Kestrel
         };
         hooks.DrawOverlay = &PlaytestDrawOverlay;
         hooks.MouseEvent = &PlaytestMouseEvent;
+        hooks.TextTyped = &PlaytestTextTyped;
         hooks.KeyPressed = &PlaytestKeyPressed;
+        hooks.CloseRequested = &PlaytestCloseRequested;
         hooks.Close = &ClosePlaytest;
         registry.SetAppShell(hooks);
     }

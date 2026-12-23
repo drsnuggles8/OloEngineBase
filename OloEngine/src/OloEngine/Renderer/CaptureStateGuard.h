@@ -26,6 +26,8 @@ namespace OloEngine
     //   had been, and a bake called with culling off (a test, a tool, the first
     //   frames of a process) left it on for everything after. The sky bake drew
     //   its cube under that and lost half of the sky (#1352).
+    // * DEPTH TEST AND BLEND — likewise the caller's. A bake writes data, not
+    //   colour, so it sets both itself instead of drawing under what it finds.
     // * RENDER-STATE CACHE — robustness rather than a live bug:
     //   CommandDispatch::ApplyPODRenderState early-outs when a draw's
     //   renderStateIndex equals the last applied, but ResetState() at
@@ -43,6 +45,8 @@ namespace OloEngine
         Ref<Framebuffer>& m_Fbo;
         Viewport m_PrevViewport;
         bool m_PrevCulling;
+        bool m_PrevDepthTest;
+        bool m_PrevBlend;
         // A capture that rewrote the engine camera UBO (probe bakes) must put
         // it back; one that used its own UBO binding (the impostor bake) must
         // not touch it.
@@ -50,6 +54,7 @@ namespace OloEngine
 
         CaptureStateGuard(Ref<Framebuffer>& fbo, bool restoreCameraUBO)
             : m_Fbo(fbo), m_PrevViewport(RenderCommand::GetViewport()), m_PrevCulling(RenderCommand::IsCullingEnabled()),
+              m_PrevDepthTest(RenderCommand::IsDepthTestEnabled()), m_PrevBlend(RenderCommand::IsBlendEnabled()),
               m_RestoreCameraUBO(restoreCameraUBO)
         {
         }
@@ -68,6 +73,8 @@ namespace OloEngine
             {
                 RenderCommand::DisableCulling();
             }
+            RenderCommand::SetDepthTest(m_PrevDepthTest);
+            RenderCommand::SetBlendState(m_PrevBlend);
             RenderCommand::SetViewport(m_PrevViewport.x, m_PrevViewport.y,
                                        m_PrevViewport.width, m_PrevViewport.height);
             CommandDispatch::InvalidateRenderStateCache();

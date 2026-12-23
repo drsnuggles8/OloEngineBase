@@ -11,6 +11,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <gtest/gtest.h>
 #include <stb_image/stb_image_write.h>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -308,6 +309,63 @@ namespace OloEngine::Tests
         EXPECT_GT(meanG, meanR + 20.0);
         EXPECT_GT(meanG, meanB + 15.0);
         EXPECT_LT(meanR, 140.0);
+
+        // A glTF tree with the same needles bakes the same far forest. Its bark comes first
+        // and must not colour the crown, and its image name is percent-encoded.
+        std::array<u8, 4 * 4 * 4> bark{};
+        for (sizet i = 0; i < bark.size(); ++i)
+            bark[i] = i % 4 == 0 || i % 4 == 3 ? 255 : 10;
+        ASSERT_NE(stbi_write_png((dir / "Bark.png").string().c_str(), 4, 4, 4, bark.data(), 16), 0);
+        std::filesystem::copy_file(dir / "SpruceBough.png", dir / "Spruce Bough.png", std::filesystem::copy_options::overwrite_existing);
+        const auto gltfPath = dir / "Spruce.gltf";
+        std::ofstream(gltfPath) << R"({"asset":{"version":"2.0"},
+            "images":[{"uri":"Bark.png"},{"uri":"Spruce%20Bough.png"}],
+            "textures":[{"source":0},{"source":1}],
+            "materials":[{"name":"Bark","pbrMetallicRoughness":{"baseColorTexture":{"index":0}}},
+                         {"name":"SpruceFoliage","pbrMetallicRoughness":{"baseColorTexture":{"index":1}}}],
+            "meshes":[{"primitives":[{"attributes":{},"material":0},{"attributes":{},"material":1}]}]})";
+        layers[0].MeshPath = gltfPath.string();
+        const auto gltfImage = ForestImage::FromTrees(kSize, glm::vec2(kExtent), layers, trees, {});
+        ASSERT_EQ(gltfImage.Pixels.Num(), image.Pixels.Num());
+        EXPECT_TRUE(std::ranges::equal(gltfImage.Pixels, image.Pixels)) << "the far forest reads another colour from glTF";
+
+        // Bark and needles on one map, as a tree with a single atlas has them: the crown
+        // takes the half its own triangles lie on.
+        std::array<u8, 8 * 4 * 4> atlas{};
+        for (sizet i = 0; i < 32; ++i)
+        {
+            const bool needles = i % 8 >= 4;
+            const std::array<u8, 4> texel = needles ? std::array<u8, 4>{ 40, 160, 50, 255 } : std::array<u8, 4>{ 250, 20, 220, 255 };
+            std::ranges::copy(texel, atlas.begin() + static_cast<std::ptrdiff_t>(i * 4));
+        }
+        ASSERT_NE(stbi_write_png((dir / "Atlas.png").string().c_str(), 8, 4, 4, atlas.data(), 32), 0);
+        const std::array<f32, 15> geometry{ 0, 0, 0, 0, 0, 1, 1, 0, 0, 0.55f, 0.1f, 0.55f, 0.9f, 0.95f, 0.1f };
+        const std::array<u16, 3> corners{ 0, 1, 2 };
+        std::ofstream buffer(dir / "Atlas.bin", std::ios::binary);
+        buffer.write(reinterpret_cast<const char*>(geometry.data()), sizeof(geometry));
+        buffer.write(reinterpret_cast<const char*>(corners.data()), sizeof(corners));
+        buffer.close();
+        const auto atlasMesh = [&](const char* name, bool withGeometry)
+        {
+            std::ofstream(dir / name) << R"({"asset":{"version":"2.0"},"images":[{"uri":"Atlas.png"}],"textures":[{"source":0}],
+                "buffers":[{"uri":"Atlas.bin","byteLength":66}],
+                "bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":24},{"buffer":0,"byteOffset":60,"byteLength":6}],
+                "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},{"bufferView":1,"componentType":5126,"count":3,"type":"VEC2"},
+                             {"bufferView":2,"componentType":5123,"count":3,"type":"SCALAR"}],
+                "materials":[{"name":"SpruceFoliage","pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}],
+                "meshes":[{"primitives":[{"material":0,"attributes":)"
+                                      << (withGeometry ? R"({"POSITION":0,"TEXCOORD_0":1},"indices":2)" : "{}") << "}]}]}";
+            layers[0].MeshPath = (dir / name).string();
+            const auto drawn = ForestImage::FromTrees(kSize, glm::vec2(kExtent), layers, trees, {});
+            glm::uvec3 sum(0);
+            for (i32 i = 0; i + 3 < drawn.Pixels.Num(); i += 4)
+                sum += glm::uvec3(drawn.Pixels[i], drawn.Pixels[i + 1], drawn.Pixels[i + 2]);
+            return sum;
+        };
+        const auto needlesOnly = atlasMesh("Atlas.gltf", true);
+        EXPECT_GT(needlesOnly.g, 5u * needlesOnly.r) << "bark on the shared map tints the far forest";
+        const auto wholeMap = atlasMesh("AtlasNoGeometry.gltf", false);
+        EXPECT_GT(wholeMap.r, wholeMap.g) << "the control reads the whole map";
     }
 
     TEST(Forest, CanopyRespectsObjUsemtlAlphaCutoffAndSunIndependence)
@@ -559,8 +617,8 @@ namespace OloEngine::Tests
         EXPECT_EQ(countOccurrences(samplingSrc, "smoothstep(0.01, 0.25, blend) * fade"), 1u);
         EXPECT_EQ(countOccurrences(samplingSrc, "float normalScale = length(normalMatrix[1]);"), 1u);
         EXPECT_EQ(countOccurrences(samplingSrc, "normal = normalize(normal + (normalMatrix * localRelief) / normalScale);"), 1u);
-        EXPECT_EQ(countOccurrences(pbrSrc, "oloTerrainApplyMacroMap(layerCoords, distance(u_CameraPosition, v_WorldPos), terrainNormalMatrix,"), 1u);
-        EXPECT_EQ(countOccurrences(gbufSrc, "oloTerrainApplyMacroMap(layerCoords, distance(u_CameraPosition, v_WorldPos), terrainNormalMatrix,"), 1u);
+        EXPECT_EQ(countOccurrences(pbrSrc, "oloTerrainApplyMacroMap(layerCoords, viewDistance, normalize(u_CameraPosition - v_WorldPos), terrainNormalMatrix,"), 1u);
+        EXPECT_EQ(countOccurrences(gbufSrc, "oloTerrainApplyMacroMap(layerCoords, distance(u_CameraPosition, v_WorldPos), normalize(u_CameraPosition - v_WorldPos), terrainNormalMatrix,"), 1u);
 
         // Pin the exact GLSL canopy-relief math on a one-axis +U coverage ramp under
         // identity, uniform scale (0.1 and 10), and +90-degree yaw terrain normal matrices.
@@ -572,7 +630,7 @@ namespace OloEngine::Tests
             {
                 const f32 reliefStrength = glm::smoothstep(0.01f, 0.25f, blend) * fade;
                 const glm::vec3 localRelief =
-                    glm::vec3(-(covX - centerCov), 0.0f, -(covZ - centerCov)) * (1.6f * reliefStrength);
+                    glm::vec3(-(covX - centerCov), 0.0f, -(covZ - centerCov)) * reliefStrength;
                 const f32 normalScale = glm::length(normalMatrix[1]);
                 if (normalScale > 1e-8f)
                     n = glm::normalize(n + (normalMatrix * localRelief) / normalScale);

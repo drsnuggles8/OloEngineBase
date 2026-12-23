@@ -156,6 +156,33 @@ namespace OloEngine::Tests
         EXPECT_EQ(out, source);
     }
 
+    // A layer's BaseColor used to be ignored, without a word, once the layer had
+    // an albedo texture.
+    TEST(TerrainLayerTextureContract, ALayersColourTintsItsTextureInLinearLight)
+    {
+        TArray<u8> every;
+        for (u32 byte = 0; byte < 256; ++byte)
+        {
+            every.Append({ static_cast<u8>(byte), static_cast<u8>(byte), static_cast<u8>(byte), static_cast<u8>(byte) });
+        }
+        TArray<u8> white = every;
+        TerrainMaterial::TintRGBA8(white, glm::vec3(1.0f));
+        EXPECT_EQ(white, every) << "white must be the identity, or an untinted texture drifts";
+
+        TArray<u8> tinted = every;
+        const glm::vec3 tint(0.5f, 0.25f, 0.0f);
+        TerrainMaterial::TintRGBA8(tinted, tint);
+        for (u32 byte = 0; byte < 256; ++byte)
+        {
+            const f64 linear = static_cast<f64>(TerrainMaterial::SRGB8ToLinear(static_cast<u8>(byte)));
+            const i32 at = static_cast<i32>(byte) * 4;
+            EXPECT_NEAR(tinted[at + 0], ReferenceEncode(linear * 0.5), 1) << byte;
+            EXPECT_NEAR(tinted[at + 1], ReferenceEncode(linear * 0.25), 1) << byte;
+            EXPECT_EQ(tinted[at + 2], 0) << byte;
+            EXPECT_EQ(tinted[at + 3], byte) << "alpha is not colour";
+        }
+    }
+
     TEST(TerrainLayerTextureContract, TheSRGBEncodeIsTheStandardCurveAndInvertsTheDecode)
     {
         for (u32 byte = 0; byte < 256; ++byte)
@@ -295,6 +322,14 @@ namespace OloEngine::Tests
         EXPECT_FLOAT_EQ(noMacro.x, 0.0f);
 
         const glm::vec4 twoScale = PackLayerScale(true);
+        // The ledges ride the free lane whether or not the two scales do.
+        const f32 ledges = PackLedges(0b10000010u, 8.0f);
+        EXPECT_FLOAT_EQ(std::floor(ledges), 130.0f);
+        EXPECT_NEAR((ledges - std::floor(ledges)) * kMaxLedgeHeight, 8.0f, 0.01f);
+        EXPECT_FLOAT_EQ(PackLayerScale(false, ledges).w, ledges);
+        EXPECT_FLOAT_EQ(PackLayerScale(true, ledges).w, ledges);
+        EXPECT_FLOAT_EQ(PackLedges(0u, 8.0f), 0.0f);
+        EXPECT_FLOAT_EQ(PackLedges(2u, 0.0f), 0.0f);
         EXPECT_FLOAT_EQ(twoScale.x, kFarTilingRatio);
         EXPECT_FLOAT_EQ(twoScale.y, kNearDistance);
         EXPECT_FLOAT_EQ(twoScale.z, kFarDistance);
@@ -369,6 +404,7 @@ namespace OloEngine::Tests
             rock.ARMPath = "Assets/Terrain/Test/Rock_ARM.png";
             rock.TilingScale = 175.0f;
             rock.BaseColor = glm::vec3(0.21f, 0.2f, 0.19f);
+            rock.LedgeHeight = 7.5f;
             terrain.m_Material->AddLayer(rock);
             TerrainLayer turf;
             turf.Name = "Turf";
@@ -396,6 +432,8 @@ namespace OloEngine::Tests
         EXPECT_EQ(material.GetLayer(0).ARMPath.ToStdString(), "Assets/Terrain/Test/Rock_ARM.png");
         EXPECT_FLOAT_EQ(material.GetLayer(0).TilingScale, 175.0f);
         EXPECT_FLOAT_EQ(material.GetLayer(0).BaseColor.g, 0.2f);
+        EXPECT_FLOAT_EQ(material.GetLayer(0).LedgeHeight, 7.5f);
+        EXPECT_FLOAT_EQ(material.GetLayer(1).LedgeHeight, 0.0f);
         EXPECT_FLOAT_EQ(material.GetLayer(1).TilingScale, 120.0f);
 
         // Saved again, the text is the same: nothing is dropped or defaulted on

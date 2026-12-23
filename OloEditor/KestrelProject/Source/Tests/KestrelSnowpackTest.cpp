@@ -86,7 +86,7 @@ namespace Kestrel::Tests
         const auto& terrain = mountain->GetComponent<TerrainComponent>();
         ASSERT_TRUE(terrain.m_AutoMaterial);
         std::array<f32, MAX_TERRAIN_LAYERS> weights{};
-        TerrainGenerator::EvaluateLayerWeights(0.9f, 10.0f, terrain.m_LayerRules, weights);
+        TerrainGenerator::EvaluateLayerWeights(0.9f, 20.0f, terrain.m_LayerRules, weights);
         ASSERT_GT(weights[2], 0.0f) << "The authored alpine snow rule is a counterexample to max(mask, depth).";
 
         const auto directory = Env::Get("OLO_KESTREL_COVER_MASKS");
