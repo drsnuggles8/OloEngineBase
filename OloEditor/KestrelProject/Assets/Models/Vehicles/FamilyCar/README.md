@@ -9,6 +9,7 @@ upright tail lamps at the wings' ends without fins; a rear window that does not 
 set: those with upright bars had a tall radiator shell, those with a wide mouth level or toothed grilles. Asked which real
 car it is, a reviewer without any knowledge of this project (a language model, not a person) answered "none" for both, 85 and 80 % sure; closest
 came the Morris Oxford (45 of 100) and the Renault Frégate (35 to 40).
+
 Reference: [the car park at the Patscherkofel cable car, January 1960](../../../../docs/content/reference/parking-patscherkofel-1960.jpg): the larger
 saloons and the estate at its right edge.
 

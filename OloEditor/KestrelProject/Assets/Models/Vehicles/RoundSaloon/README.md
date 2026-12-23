@@ -11,6 +11,7 @@ lamps that **lie** in the ends of the rear wings, each under a small bright peak
 Its first tail was round, with a small lid on outside hinges, and four of four reviewers were reminded of the Austin A30, so it was drawn
 anew. Asked afterwards which real car it is, a reviewer without any knowledge of this project (a language model, not a person) answered
 "none", 88 % sure. Closest to it came the Škoda 440 (45 of 100), whose lamps, tail and side line do not match, and the Goliath GP 700 (35).
+
 Reference: [the car park at the Patscherkofel cable car, January 1960](../../../../docs/content/reference/parking-patscherkofel-1960.jpg): the size, stance and
 glass area of small saloons of the time, their bumpers with horns, the black plates, bars and skis on the roof.
 

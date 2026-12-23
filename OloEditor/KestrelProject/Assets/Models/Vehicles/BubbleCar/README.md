@@ -11,6 +11,7 @@ front, or one seat behind the other under a dome, or their rear wheels close tog
 Its first version had a rear side window, a small rear window, a louvred lid and a cloth roof, and a reviewer said that a passer-by would
 call it a Fiat 500 or 600. Asked again after the change, a reviewer without any knowledge of this project (a language model, not a person)
 answered "none", 85 % sure; closest came the Champion 400 (45 of 100) and the Vespa 400 (35).
+
 Reference: [the car park at the Patscherkofel cable car, January 1960](../../../../docs/content/reference/parking-patscherkofel-1960.jpg), for the smallest cars in it.
 Drawn from general knowledge of the period's microcars; no photograph of one was used and none is copied.
 
