@@ -10,6 +10,11 @@
 #include <memory>
 #include <optional>
 
+namespace Kestrel::Arrival
+{
+    struct Valley;
+}
+
 namespace Kestrel::Construction
 {
     struct GroundCache;
@@ -300,5 +305,9 @@ namespace Kestrel
         Construction::ParcelRootPosition TerrainRoot;
         OLO_SERIALIZE(Skip)
         std::shared_ptr<Construction::GroundCache> Ground = Construction::CreateGroundCache();
+        // Where people walk in the start valley (Arrival::Prepare): a function of the authored
+        // terrain alone, so not state, and shared by copies of the world.
+        OLO_SERIALIZE(Skip)
+        std::shared_ptr<const Arrival::Valley> Walks;
     };
 } // namespace Kestrel

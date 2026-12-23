@@ -308,7 +308,7 @@ namespace Kestrel.UI
         internal static string Connection(uint link, LiftCause cause)
         {
             if (link == 2)
-                return "No base access at bottom station";
+                return "Too far to walk, and no run leads here";
             if (link == 1)
                 return "Missing piste from top to base";
             if (cause == LiftCause.NoOperators)

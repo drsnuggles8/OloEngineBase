@@ -2,6 +2,7 @@
 
 #include "Kestrel/Simulation/KestrelWorld.h"
 
+#include "Kestrel/Arrival/KestrelArrival.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
 #include "Kestrel/Guests/KestrelGuests.h"
@@ -186,9 +187,34 @@ namespace Kestrel::World
         {
             Connected,
             Missing,
-            NoAccess,
+            NoAccess, // too far to walk to, and no run or lift leads there
             Closed
         };
+
+        // Whether guests come to a lift's lower station: on foot from the coach stop, or down
+        // runs and up lifts from a station they walk to (#2209). A closed way counts here;
+        // HasReturn says what is closed.
+        bool GuestsReach(const Scene& scene, const PisteNetwork::Network& network, const PisteNetwork::Node& station)
+        {
+            const auto* valley = Arrival::Of(scene);
+            if (!valley)
+                return false;
+            const auto& nodes = network.GetNodes();
+            const auto& graph = network.GetGraph();
+            TArray<PisteNetwork::Id> pending;
+            std::set<PisteNetwork::Id> visited;
+            pending.Add(station.Key);
+            for (i32 i = 0; i < pending.Num(); ++i)
+            {
+                if (!visited.insert(pending[i]).second)
+                    continue;
+                if (Arrival::OnFoot(*valley, network, nodes.at(pending[i])))
+                    return true;
+                for (const PisteNetwork::Id id : graph.Nodes.at(pending[i]).Incoming)
+                    pending.Add(graph.Segments.at(id).From);
+            }
+            return false;
+        }
 
         struct ReturnStatus
         {
@@ -228,7 +254,7 @@ namespace Kestrel::World
                 const auto& bottom = network->GetNodes().at(line.From);
                 if (bottom.ConstructionObject != line.ConstructionObject || network->GetNodes().at(line.To).ConstructionObject != line.ConstructionObject)
                     continue;
-                const bool access = FirstDescent::HasAccess(*network, bottom);
+                const bool access = GuestsReach(scene, *network, bottom);
                 if (!access && !requiredTrail)
                     return { Link::NoAccess };
                 const bool connected = access && HasReturn(graph, line, requiredTrail, availability);
@@ -382,6 +408,23 @@ namespace Kestrel::World
             return static_cast<u32>(stop.State);
         }
 
+        // How guests come to a station at an absolute X/Z point: 0 where they have no coach to
+        // come by, 1 on foot, 2 too far on foot, 3 nobody walks there. The build tool says the
+        // minutes; a lift may stand anywhere.
+        u32 ReadWalk(f32 x, f32 z, u32* seconds)
+        {
+            *seconds = 0;
+            const auto* scene = ScriptEngine::GetSceneContext();
+            const auto* valley = scene ? Arrival::Of(*scene) : nullptr;
+            constexpr f32 kFar = 1.0e6f;
+            if (!valley || !std::isfinite(x) || !std::isfinite(z) || std::abs(x) > kFar || std::abs(z) > kFar)
+                return 0;
+            const auto walk = Arrival::WalkSeconds(*valley, Arrival::Places::kStop,
+                                                   { static_cast<i32>(std::lround(x * 100.0f)), static_cast<i32>(std::lround(z * 100.0f)) });
+            *seconds = walk.value_or(0);
+            return !walk ? 3u : *walk <= Arrival::Tuning::kWalkLimitSeconds ? 1u : 2u;
+        }
+
         bool ReadBase(glm::vec2* center, f32* radius)
         {
             *center = glm::vec2(FirstDescent::kBase.X, FirstDescent::kBase.Z) / 100.0f;
@@ -462,6 +505,7 @@ namespace Kestrel::World
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetOperation", reinterpret_cast<const void*>(&ReadOperation));
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetBase", reinterpret_cast<const void*>(&ReadBase));
         registry.AddScriptBinding("Kestrel.InternalCalls::Guests_GetFoodStop", reinterpret_cast<const void*>(&ReadFoodStop));
+        registry.AddScriptBinding("Kestrel.InternalCalls::Guests_GetWalk", reinterpret_cast<const void*>(&ReadWalk));
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetTestDuration", reinterpret_cast<const void*>(&ReadTestDuration));
         registry.AddScriptBinding("Kestrel.InternalCalls::Ui_GetRenderedFontSize", reinterpret_cast<const void*>(&ResolveUiFontSize));
 #endif

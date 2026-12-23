@@ -226,7 +226,8 @@ namespace Kestrel
                     m_HasBottom = true;
                     m_Pins.Clear();
                 }
-                return $"{type.Name}{margin}   |   Click the bottom station";
+                string there = hit.HasValue ? ValleyWalk.Note(hit.Value.X, hit.Value.Z) : "";
+                return $"{type.Name}{margin}   |   Click the bottom station" + (there.Length > 0 ? $"\n{there}" : "");
             }
             if (!m_HasTop && !hit.HasValue)
             {
@@ -281,6 +282,9 @@ namespace Kestrel
             string stats = $"{type.Name}   Length {length:0} m   Rise {rise:0} m   Capacity {capacity}/h   " +
                            (engineered ? $"Towers {towers}   Clearance {least:0.0} m" : "Towers -   Clearance -") + $"{margin}{pinsNote}   " +
                            (engineered && cost > 0 ? $"Cost {KestrelMoney.FormatMoney(cost)}" : "Cost -");
+            string walk = ValleyWalk.Note(m_Bottom.X, m_Bottom.Z);
+            if (walk.Length > 0)
+                stats += $"\n{walk}";
             if (refusal == null)
                 return $"{stats}   |   Valid: click to build";
             // The reason on a line of its own, so a narrow window does not cut it off.

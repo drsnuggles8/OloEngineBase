@@ -2,11 +2,11 @@
 
 #include "Kestrel/Guests/KestrelGuests.h"
 
+#include "Kestrel/Arrival/KestrelArrival.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
-#include "Kestrel/Simulation/FirstDescent.h"
 #include "Kestrel/Time/KestrelCalendar.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -18,6 +18,7 @@
 #include <functional>
 #include <optional>
 #include <queue>
+#include <span>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -59,12 +60,11 @@ namespace Kestrel::Guests
             return rank && *rank >= 1 && *rank <= 3 ? static_cast<u8>(*rank) : 0;
         }
 
-        // Where guests arrive and leave: an access node, or in the valley a node inside
-        // the base area.
-        bool IsHome(const KestrelConstructionComponent* site, const PisteNetwork::Network& network, const PisteNetwork::Node& node)
+        // Where guests come to the network and leave it: an access node, or in the start
+        // valley a station they reach on foot.
+        bool IsHome(const Arrival::Valley* valley, const PisteNetwork::Network& network, const PisteNetwork::Node& node)
         {
-            return node.Kind == PisteNetwork::NodeKind::Access ||
-                   (site && site->Parcel == FirstDescent::kParcel && FirstDescent::HasAccess(network, node));
+            return valley ? Arrival::OnFoot(*valley, network, node) : node.Kind == PisteNetwork::NodeKind::Access;
         }
 
         constexpr f64 kSquaredWalk = Tuning::kWalkMetres * Tuning::kWalkMetres;
@@ -99,8 +99,8 @@ namespace Kestrel::Guests
         {
             const auto& nodes = network.GetNodes();
             const auto& graph = network.GetGraph();
-            const auto* site = Construction::Find(scene);
-            if (IsHome(site, network, nodes.at(stop)))
+            const auto* valley = Arrival::Of(scene);
+            if (IsHome(valley, network, nodes.at(stop)))
                 return FoodStopState::Open;
             const auto* lifts = Lifts::Find(scene);
             const u64 now = Clock::Now(scene);
@@ -138,15 +138,19 @@ namespace Kestrel::Guests
                 }
                 return seen;
             };
-            // A guest goes home to the access node they came in by, not to any other.
+            // A guest goes home to the access node they came in by, not to any other. In the
+            // start valley they walk home from any station they could have come to.
             const auto from = reach(false);
             const auto to = reach(true);
+            const auto home = [&](u64 id)
+            { return IsHome(valley, network, nodes.at(id)); };
+            const bool anyHome = valley && std::ranges::any_of(to, home);
             FoodStopState state = FoodStopState::NoWayThere;
             for (const u64 id : from)
             {
-                if (!IsHome(site, network, nodes.at(id)))
+                if (!home(id))
                     continue;
-                if (to.contains(id))
+                if (anyHome || to.contains(id))
                     return FoodStopState::Open;
                 state = FoodStopState::NoWayHome;
             }
@@ -190,10 +194,10 @@ namespace Kestrel::Guests
             }
         }
 
-        // Shortest times to `targets` over the reversed edges `allowed` admits.
+        // Shortest times to the nearest of `targets` over the reversed edges `allowed` admits.
         // `distance` is one row of N entries.
         template<typename Allowed>
-        void ReverseDijkstra(const RoutingCache& cache, const TArray<u32>& inStart, const TArray<u32>& inSegments, u32 target,
+        void ReverseDijkstra(const RoutingCache& cache, const TArray<u32>& inStart, const TArray<u32>& inSegments, std::span<const u32> targets,
                              u32* distance, Allowed&& allowed, ServiceRoute* services = nullptr)
         {
             const u32 nodes = static_cast<u32>(cache.NodeIds.Num());
@@ -214,8 +218,11 @@ namespace Kestrel::Guests
             }
             else
             {
-                distance[target] = 0;
-                open.emplace(0, target);
+                for (const u32 target : targets)
+                {
+                    distance[target] = 0;
+                    open.emplace(0, target);
+                }
             }
             while (!open.empty())
             {
@@ -255,15 +262,18 @@ namespace Kestrel::Guests
         // its ride and must be boarded at least a second before closing. A way
         // with no lift has no deadline (kNoDeadline plus its runs, below 0). Each
         // step only raises the slack, so a Dijkstra over it is exact.
-        void SlackDijkstra(const RoutingCache& cache, const TArray<u32>& inStart, const TArray<u32>& inSegments, u32 target, u32 tier,
+        void SlackDijkstra(const RoutingCache& cache, const TArray<u32>& inStart, const TArray<u32>& inSegments, std::span<const u32> targets, u32 tier,
                            i64* slack)
         {
             const u32 nodes = static_cast<u32>(cache.NodeIds.Num());
             std::fill(slack, slack + nodes, kNoWayHome);
             using Entry = std::pair<i64, u32>;
             std::priority_queue<Entry, std::vector<Entry>, std::greater<>> open;
-            slack[target] = kNoDeadline;
-            open.emplace(kNoDeadline, target);
+            for (const u32 target : targets)
+            {
+                slack[target] = kNoDeadline;
+                open.emplace(kNoDeadline, target);
+            }
             while (!open.empty())
             {
                 const auto [value, node] = open.top();
@@ -315,11 +325,12 @@ namespace Kestrel::Guests
                 return availability(kind, id).State == PisteNetwork::Availability::Open;
             };
 
-            const auto* site = Construction::Find(scene);
+            const auto* valley = Arrival::Of(scene);
+            cache.SharedHome = valley != nullptr;
             for (const auto& [id, node] : network->GetNodes())
             {
                 cache.NodeIds.Add(id);
-                if (IsHome(site, *network, node))
+                if (IsHome(valley, *network, node))
                     cache.Homes.Add(static_cast<u32>(cache.NodeIds.Num() - 1));
             }
             const u32 nodes = static_cast<u32>(cache.NodeIds.Num());
@@ -425,7 +436,7 @@ namespace Kestrel::Guests
             }
 
             const u32 liftCount = static_cast<u32>(cache.Lifts.Num());
-            const u32 homeCount = static_cast<u32>(cache.Homes.Num());
+            const u32 homeCount = HomeRows(cache);
             cache.SkiToLift.SetNumUninitialized(static_cast<i32>(kTiers * liftCount * nodes));
             cache.HomeSki.SetNumUninitialized(static_cast<i32>(kTiers * homeCount * nodes));
             cache.HomeAny.SetNumUninitialized(static_cast<i32>(kTiers * homeCount * nodes));
@@ -438,21 +449,22 @@ namespace Kestrel::Guests
                 {
                     TArray<u32> distances;
                     distances.SetNumUninitialized(static_cast<i32>(nodes));
-                    ReverseDijkstra(cache, inStart, inSegments, kUnreachable, distances.GetData(), ski,
+                    ReverseDijkstra(cache, inStart, inSegments, {}, distances.GetData(), ski,
                                     &cache.Service[static_cast<i32>((tier - 1) * nodes)]);
                 }
                 const auto any = [tier](const RoutingSegment& segment)
                 { return !segment.Ski || segment.Rank <= tier; };
                 for (u32 lift = 0; lift < liftCount; ++lift)
-                    ReverseDijkstra(cache, inStart, inSegments, cache.Lifts[static_cast<i32>(lift)].Bottom,
+                    ReverseDijkstra(cache, inStart, inSegments, std::span(&cache.Lifts[static_cast<i32>(lift)].Bottom, 1),
                                     &cache.SkiToLift[static_cast<i32>(((tier - 1) * liftCount + lift) * nodes)], ski);
                 for (u32 home = 0; home < homeCount; ++home)
                 {
-                    const u32 target = cache.Homes[static_cast<i32>(home)];
-                    ReverseDijkstra(cache, inStart, inSegments, target, &cache.HomeSki[static_cast<i32>(((tier - 1) * homeCount + home) * nodes)], ski);
+                    const auto targets = cache.SharedHome ? std::span<const u32>(cache.Homes.GetData(), static_cast<sizet>(cache.Homes.Num()))
+                                                          : std::span<const u32>(&cache.Homes[static_cast<i32>(home)], 1);
+                    ReverseDijkstra(cache, inStart, inSegments, targets, &cache.HomeSki[static_cast<i32>(((tier - 1) * homeCount + home) * nodes)], ski);
                     const i32 row = static_cast<i32>(((tier - 1) * homeCount + home) * nodes);
-                    ReverseDijkstra(cache, inStart, inSegments, target, &cache.HomeAny[row], any);
-                    SlackDijkstra(cache, inStart, inSegments, target, tier, &cache.HomeSlack[row]);
+                    ReverseDijkstra(cache, inStart, inSegments, targets, &cache.HomeAny[row], any);
+                    SlackDijkstra(cache, inStart, inSegments, targets, tier, &cache.HomeSlack[row]);
                 }
             }
 
@@ -561,19 +573,19 @@ namespace Kestrel::Guests
     u32 HomeBySkiing(const RoutingCache& cache, u32 tier, u32 home, u32 node)
     {
         const u32 nodes = static_cast<u32>(cache.NodeIds.Num());
-        return cache.HomeSki[static_cast<i32>(((tier - 1) * static_cast<u32>(cache.Homes.Num()) + home) * nodes + node)];
+        return cache.HomeSki[static_cast<i32>(((tier - 1) * HomeRows(cache) + home) * nodes + node)];
     }
 
     u32 HomeByAny(const RoutingCache& cache, u32 tier, u32 home, u32 node)
     {
         const u32 nodes = static_cast<u32>(cache.NodeIds.Num());
-        return cache.HomeAny[static_cast<i32>(((tier - 1) * static_cast<u32>(cache.Homes.Num()) + home) * nodes + node)];
+        return cache.HomeAny[static_cast<i32>(((tier - 1) * HomeRows(cache) + home) * nodes + node)];
     }
 
     i64 HomeSlackOf(const RoutingCache& cache, u32 tier, u32 home, u32 node)
     {
         const u32 nodes = static_cast<u32>(cache.NodeIds.Num());
-        return cache.HomeSlack[static_cast<i32>(((tier - 1) * static_cast<u32>(cache.Homes.Num()) + home) * nodes + node)];
+        return cache.HomeSlack[static_cast<i32>(((tier - 1) * HomeRows(cache) + home) * nodes + node)];
     }
 
     bool GetsHome(const RoutingCache& cache, u32 tier, u32 home, u32 node, u64 at, u64 close, u64 margin)
@@ -584,8 +596,15 @@ namespace Kestrel::Guests
         return slack <= 0 || at + static_cast<u64>(slack) + margin <= close;
     }
 
+    bool IsHomeNode(const RoutingCache& cache, u32 node)
+    {
+        return std::binary_search(cache.Homes.begin(), cache.Homes.end(), node);
+    }
+
     u32 HomeSlot(const RoutingCache& cache, u32 homeNode)
     {
+        if (cache.SharedHome)
+            return cache.Homes.IsEmpty() ? kUnreachable : 0;
         const auto it = std::lower_bound(cache.Homes.begin(), cache.Homes.end(), homeNode);
         return it != cache.Homes.end() && *it == homeNode ? static_cast<u32>(it - cache.Homes.begin()) : kUnreachable;
     }
@@ -650,6 +669,8 @@ namespace Kestrel::Guests
                 Mix(liftKey, Lifts::RideSecondsOf(scene, lift).value_or(0));
             }
         }
+        // The valley's ground is read once, a moment after the world is there.
+        Mix(liftKey, Arrival::Of(scene) ? 1 : 0);
         const auto* clock = Clock::Find(scene);
         cache.Phase = static_cast<u8>(Calendar::PhaseAt(at, clock ? Clock::ConfigOf(*clock) : CalendarConfig{}));
         if (cache.Valid && cache.NetworkRevision == network && cache.ConstructionRevision == construction && cache.Content == fingerprint &&

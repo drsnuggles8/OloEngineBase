@@ -66,7 +66,7 @@ namespace Kestrel::Tests
             std::ranges::sort(probes, {}, &ProbeRow::Id);
             CanonicalHasher hasher(0);
             hasher.WriteString("kestrel-state");
-            hasher.WriteU32(24); // 16, 17: snowpack (#1737); 18: guest experience (#1746); 19: a lift's supports (#1741); 20: trail authoring (#1742); 21: economy (#1751); 22: operator contracts (#1750); 23: snow operations (#1738); 24: market size and business days (#1866)
+            hasher.WriteU32(25); // 16, 17: snowpack (#1737); 18: guest experience (#1746); 19: a lift's supports (#1741); 20: trail authoring (#1742); 21: economy (#1751); 22: operator contracts (#1750); 23: snow operations (#1738); 24: market size and business days (#1866); 25: the guests' coaches (#2209)
             hasher.BeginSection("Kestrel.Clock");
             hasher.WriteI32(clock.StartYear);
             for (const u32 field : { clock.StartMonth, clock.StartDay, clock.TickSeconds, clock.SkiSeasonOpenMonth, clock.SkiSeasonOpenDay,
@@ -99,7 +99,7 @@ namespace Kestrel::Tests
             hasher.WriteU8(0); // The reference scenes have no economy component.
             // Version 15: the guests (#1745), the default record in these scenes:
             // the placeholder day-pass price, the first serial, nothing today, no
-            // arrival source and no guest.
+            // arrival source, no coach run (version 25) and no guest.
             hasher.BeginSection("Kestrel.Guests");
             hasher.WriteI64(500);
             hasher.WriteU64(1);
@@ -116,6 +116,7 @@ namespace Kestrel::Tests
             hasher.WriteI64(0); // food revenue
             for (int reason = 0; reason < 9; ++reason)
                 hasher.WriteU64(0);
+            hasher.WriteU64(0);
             hasher.WriteU64(0);
             hasher.WriteU64(0);
             hasher.BeginSection("Kestrel.Ledger");

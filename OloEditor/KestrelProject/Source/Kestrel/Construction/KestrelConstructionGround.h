@@ -99,6 +99,11 @@ namespace Kestrel::Construction
                                                                   TerrainRead read,
                                                                   const GroundVisitor& body);
 
+    // The same query over the authored heights alone: what the valley was before anybody
+    // graded it, so an answer built from it holds for the whole game (Arrival, #2209).
+    [[nodiscard]] OloEngine::GameCommandVerdict WithAuthoredHeights(const OloEngine::Scene& scene, const KestrelConstructionComponent& site,
+                                                                    const std::function<void(const GroundHeightQuery&)>& body);
+
     // Whether a named trail covers the point or a clearing covers its nearest sample.
     [[nodiscard]] bool ReadForestCleared(const OloEngine::Scene& scene, const KestrelConstructionComponent& site, glm::vec2 point);
 

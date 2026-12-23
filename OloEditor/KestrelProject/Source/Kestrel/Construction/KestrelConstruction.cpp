@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 
+#include "Kestrel/Arrival/KestrelArrival.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Construction/KestrelConstructionShape.h"
@@ -861,6 +862,10 @@ namespace Kestrel::Construction
             }
             if (const auto verdict = QuoteRecord(scene, *site, id, request, quote); !verdict.Accepted)
                 return verdict;
+            // The start valley's road, coach stop and village stay (#2209).
+            if (request.Kind == Kind::Building && Arrival::Of(site) &&
+                Arrival::Blocks({ quote.Center.x, quote.Center.z }, { quote.Size.x, quote.Size.z }))
+                return Verdict::Refuse("The road and the village stay free. Build a few metres farther away.");
             // A preview reports the current price; only a command can be stale.
             if (!quote.AdoptRequiredUses && quote.Cost != command.QuotedCost)
                 return Verdict::Refuse("The construction price changed. Refresh the quote and try again.");
@@ -1124,6 +1129,8 @@ namespace Kestrel::Construction
             Site* site = FindWritable(scene);
             if (site && !site->GroundInitialized)
                 InitializeParcel(scene, *site);
+            if (site)
+                Arrival::Prepare(scene, *site);
             return site;
         }
 
