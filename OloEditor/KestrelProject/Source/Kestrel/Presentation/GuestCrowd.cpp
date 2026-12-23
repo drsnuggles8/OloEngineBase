@@ -668,8 +668,8 @@ namespace Kestrel::GuestCrowd
             [[nodiscard]] Crash FallsAt(f32 distance, f32 latest, bool sets, bool stops) const
             {
                 const f32 from = sets ? Upright : 0.0f;
-                const auto place = [&](f32 from, f32 step)
-                { return std::min(std::round((distance - from) / step), std::floor((latest - from) / step)); };
+                const auto place = [&](f32 first, f32 step)
+                { return std::min(std::round((distance - first) / step), std::floor((latest - first) / step)); };
                 // A run so short that it has to fall before its first turn: as soon as it has set off.
                 if (Cycles > 0.0f)
                     return latest < Begin ? Crash{ from, false } : Crash{ Begin + Length * std::clamp(place(Begin, Length), 0.0f, Cycles), true };
