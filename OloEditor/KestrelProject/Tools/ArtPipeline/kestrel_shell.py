@@ -375,6 +375,7 @@ class Shell:
         self.curves: list[Curve] = []
         self.seeds: list[tuple[np.ndarray, str, float, bool]] = []
         self.guides: list[np.ndarray] = []
+        self.focus: list[tuple] = []  # ((x, y, z), radius, size): no edge longer than `size` within `radius` of the place
 
     # A chart of the half body without a seam: a point is seen from the nearest point of an axis through the car, and its
     # direction, measured from the +X side, gives its place on the chart. The middle plane x = 0 is the chart's edge.
@@ -620,6 +621,8 @@ class Shell:
         bend = np.maximum(self._bend(p, self.field.normal(p)), 1e-6)
         want = np.full(len(net), np.inf)
         want[ok] = np.clip(np.minimum(np.sqrt(8 * self.chord / bend), self.turn / bend), *self.sizes)
+        for at, radius, size in self.focus:
+            want[ok] = np.minimum(want[ok], size + np.maximum(np.linalg.norm(p - np.asarray(at, float), axis=1) - radius, 0) * 0.5)
         want = want.reshape(len(us), len(vs))
         padded = np.pad(want, 1, constant_values=np.inf)
         least = np.min([padded[1 + i : padded.shape[0] - 1 + i, 1 + k : padded.shape[1] - 1 + k] for i in (-1, 0, 1) for k in (-1, 0, 1)], axis=0)

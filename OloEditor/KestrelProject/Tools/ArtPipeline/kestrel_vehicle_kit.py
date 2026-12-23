@@ -147,12 +147,13 @@ class BodyShell(Shell):
     """A Shell that knows the vehicles' materials."""
 
     wheels: tuple = ()  # the axles' z: the road's dirt is thrown up behind each
+    splash: float = 0.0  # how many metres higher it reaches than on a car: larger wheels, a higher sill
 
     def spray(self, p: np.ndarray) -> np.ndarray:
         """How many metres higher than the plain rule the road's film reaches at each point: up behind the wheels and on the tail,
         less in the middle of the doors, little on the nose, which only meets clean air."""
         z = p[:, 2]
-        reach = np.zeros(len(p))
+        reach = np.full(len(p), self.splash)
         for w in self.wheels:
             behind = w - 0.34 - z
             reach += 0.26 * np.exp(-((np.maximum(behind, 0) / 0.42) ** 1.5)) * np.clip((behind + 0.10) / 0.10, 0, 1)
@@ -476,12 +477,12 @@ def slotted(outer, inner, segments: int, token: str, depth: float = 0.020) -> Fa
             walls = [(at(0.18, k), at(0.18, k + 1), -1), (at(0.82, k), at(0.82, k + 1), 1)]
             radial = np.array([0, math.cos((a[k] + a[k + 1]) / 2), math.sin((a[k] + a[k + 1]) / 2)])
             for p, q, way in walls:
-                out.extend(sheet([p, q, q + back, p + back], token, radial * way))
+                out.extend(sheet([p, q, q + back, p + back], "black", radial * way))  # dark: a slot is a hole, not a dent
             for edge, way in ((k, 1), (k + 1, -1)):
                 if (edge - (k - k % 4)) in (0, 2):
                     along = np.array([0, -math.sin(a[edge]), math.cos(a[edge])]) * way
                     p, q = at(0.18, edge), at(0.82, edge)
-                    out.extend(sheet([p, q, q + back, p + back], token, along))
+                    out.extend(sheet([p, q, q + back, p + back], "black", along))
     return out
 
 
@@ -717,7 +718,10 @@ def mound(centre, half, height: float, power: float = 3.0, wobble=(), slope: flo
         lip = min(0.017, height * 0.45) * (1 + 0.8 * downhill * np.clip((p[:, 2] - centre[1]) / half[1], -1, 1) * (downhill * (p[:, 2] - centre[1]) > 0))
         x, z = np.abs(p[:, 0]), p[:, 2]
         lumps = 1 + 0.10 * np.sin(x * 7.1 + 1.0) * np.sin(z * 5.3) + 0.06 * np.sin(z * 11.7 + x * 4.0) + 0.035 * np.sin(x * 23.0 + z * 9.0) * np.sin(z * 19.0 - x * 6.0)
-        return lip * np.sqrt(np.clip(1 - (1 - np.clip(deep / 0.022, 0, 1)) ** 2, 0, 1)) + np.maximum(height - lip, 0) * eased(deep / slope) * lumps
+        return lip * np.sqrt(np.clip(1 - (1 - np.clip(deep / 0.022, 0, 1)) ** 2, 0, 1)) + np.maximum(height - lip, 0) * eased(deep / slope) * lumps + ridge(p) * eased(deep / slope)
+
+    def ridge(p):  # over a bonnet's middle the bright strip still shows as a soft rise
+        return (0.011 if downhill > 0 and centre[0] == 0 else 0.0) * np.exp(-((p[:, 0] / 0.045) ** 2))
 
     def outline(angle, inner: float = 0.997):
         c, s = np.cos(angle), np.sin(angle)
@@ -845,11 +849,12 @@ def lid_hinge(p, n, along, token: str = "chrome") -> Faces:
     """An outside hinge of a boot or a bonnet: two leaves screwed to the panels and a barrel over the gap between them."""
     p, n, a = np.asarray(p, float), unit(n), unit(along)
     across = unit(np.cross(n, a))
-    out = rod([p - across * 0.026 + n * 0.007, p + across * 0.026 + n * 0.007], 0.0062, token, 10)
-    for way, long in ((1, 0.050), (-1, 0.036)):
+    # Slim: a barrel no wider than its leaves, or it looks like a cross from a few metres.
+    out = rod([p - across * 0.0135 + n * 0.006, p + across * 0.0135 + n * 0.006], 0.0068, token, 8)
+    for way, long in ((1, 0.064), (-1, 0.040)):
         q = p + a * way * long * 0.5
-        out.extend(swept([q - a * long * 0.5 + n * 0.0005, q + a * long * 0.5 + n * 0.0005], across, n, [(0.017, -0.004), (0.0160, 0.0028), (0.0120, 0.0042), (-0.0120, 0.0042), (-0.0160, 0.0028), (-0.017, -0.004)], token))
-        out.extend(dome(p + a * way * (long - 0.012) + n * 0.0045, n, 0.0042))
+        out.extend(swept([q - a * long * 0.5 + n * 0.0005, q + a * long * 0.5 + n * 0.0005], across, n, [(0.0120, -0.004), (0.0112, 0.0030), (0.0070, 0.0056), (-0.0070, 0.0056), (-0.0112, 0.0030), (-0.0120, -0.004)], token))
+        out.extend(dome(p + a * way * (long - 0.013) + n * 0.0056, n, 0.0036))
     return out
 
 

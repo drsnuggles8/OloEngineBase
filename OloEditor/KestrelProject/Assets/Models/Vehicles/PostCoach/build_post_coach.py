@@ -80,7 +80,7 @@ LEAF = [Leg((0.0019, -0.0300), (0.0019, -0.0072), "paint", (-1, 0), (-1, 0.05)),
 def passengers(way: str) -> tuple[kit.BodyShell, Faces]:
     """The box's skin on one side. `way`: "shut" with the door in its gap, "open" with the hole, "leaf" the door alone."""
     s = kit.BodyShell(box(), chord=0.0018, sizes=(0.026, 0.320), turn=0.280, **BOX)
-    s.wheels = (FRONT, REAR)
+    s.wheels, s.splash = (FRONT, REAR), 0.42
     door = s.side(DOOR)
     glass = {}
     if way == "leaf":
@@ -122,7 +122,7 @@ def passengers(way: str) -> tuple[kit.BodyShell, Faces]:
 
 def bonnet_and_wings() -> tuple[kit.BodyShell, Faces]:
     s = kit.BodyShell(nose(), chord=0.0015, sizes=(0.019, 0.200), turn=0.250, **NOSE)
-    s.wheels = (FRONT, REAR)
+    s.wheels, s.splash = (FRONT, REAR), 0.30
     line = [(FRONT + ARCH + 0.045, 0.510), *arc((FRONT, HUB), ARCH, 6, 178), (FRONT - ARCH - 0.004, 0.475, 0.020), (BULKHEAD + 0.055, 0.475)]
     low = s.side(line, closed=False)
     front = s.ends[1]

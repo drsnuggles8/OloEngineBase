@@ -64,6 +64,7 @@ def windows(s: kit.BodyShell) -> dict:
 def skin() -> tuple[kit.BodyShell, Faces]:
     s = kit.BodyShell(body(), chord=CHORD, sizes=(0.016, 0.150), turn=TURN, **CHART)
     s.wheels = (FRONT, REAR)
+    s.focus = [((0.50, 0.89, 0.76), 0.17, 0.021)]  # where bonnet, wing and windscreen meet
     # The lower edge in one line: apron, front arch, sill, the half-covered rear arch, apron.
     hub = AXLE + 0.012
     line = [(FRONT + ARCH + 0.030, 0.262), *arc((FRONT, hub), ARCH, -4, 184), (FRONT - ARCH - 0.004, 0.232, 0.055), (REAR + 0.345, 0.232, 0.045), (REAR + 0.305, 0.530, 0.150), (REAR - 0.305, 0.522, 0.150), (REAR - 0.340, 0.275, 0.045), (REAR - 0.420, 0.275)]
