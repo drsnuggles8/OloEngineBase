@@ -32,6 +32,9 @@
 #include "MCP/McpExposure.h"
 #include "MCP/McpServer.h"
 #include "MCP/McpTools.h"
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/Entity.h"
+#include "OloEngine/Scene/Scene.h"
 
 #include <memory>
 #include <set>
@@ -178,6 +181,30 @@ TEST(McpAutomationRegistry, TheProductionCommandSurfaceRegistersAndRunsWithNoSer
     ASSERT_TRUE(outcome.Result.StructuredContent.is_object()) << outcome.Result.Content.dump(2);
     EXPECT_EQ(outcome.Result.StructuredContent["hasActiveScene"], false);
     EXPECT_EQ(outcome.Result.StructuredContent["isPlaying"], false);
+}
+
+// What a caller needs to turn an absolute position into a transform it can write:
+// film.py live placed its camera without the origin and recorded the wrong place.
+TEST(McpAutomationRegistry, TheSceneSummaryReportsTheFloatingOriginAfterARebase)
+{
+    AutomationRegistry registry;
+    OloEngine::MCP::RegisterBuiltinCommands(registry);
+
+    auto scene = OloEngine::Scene::Create();
+    OloEngine::Entity post = scene->CreateEntity("Post");
+    post.GetComponent<OloEngine::TransformComponent>().Translation = { 5000.0f, 10.0f, -200.0f };
+    scene->RebaseOrigin({ -4096.0f, 0.0f, 0.0f });
+
+    EditorMcpContext context;
+    context.GetActiveScene = [scene]()
+    { return scene; };
+    HeadlessHost host(std::move(context));
+    const AutomationInvocation outcome = registry.Invoke(host, "olo_scene_summary", Json::object());
+    ASSERT_TRUE(outcome.Ran()) << outcome.Message;
+    const auto& origin = outcome.Result.StructuredContent.at("worldOrigin");
+    const glm::vec3 stored = post.GetComponent<OloEngine::TransformComponent>().Translation;
+    EXPECT_NEAR(stored.x + origin.at(0).get<f32>(), 5000.0f, 1.0e-3f);
+    EXPECT_NEAR(stored.x, 904.0f, 1.0e-3f) << "the rebase moved the stored transform";
 }
 
 TEST(McpAutomationRegistry, AnUnknownCommandIsReportedRatherThanRun)
