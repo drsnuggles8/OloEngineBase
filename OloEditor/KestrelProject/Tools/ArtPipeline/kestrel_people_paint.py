@@ -197,6 +197,12 @@ def twisted_hair(tx, look):
     return Coat(np.maximum(look["hair"] * np.maximum(tone, 0.10)[:, None], 0.003), 0.74 + 0.08 * strand, 0.0009 * strand)
 
 
+def pearl(tx, look):
+    """A pearl: cream, smooth, a little darker below."""
+    down = 0.5 - 0.5 * tx.fields["bind_normal"][:, 1]
+    return Coat(srgb("#efe6d6") * (1 - 0.22 * down)[:, None], np.full(len(down), 0.20), np.zeros(len(down)))
+
+
 def plaited_hair(tx, look):
     """A braid of three: from either side the strands run inwards and down and pass below one another in the middle."""
     f = tx.fields

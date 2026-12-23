@@ -726,12 +726,12 @@ def comet() -> Figurine:
 def alpine() -> Figurine:
     """A woman of the sixties in a short quilted jacket and stretch trousers, short waved hair under a wide knitted band."""
     woman = people.Person("Alpine", 0.0, muscle=0.32, weight=0.36, cup=0.45, stature=1.71,
-                          head_scale=0.98, face=(("head/head-invertedtriangular", 0.40), ("head/head-scale-vert-incr", 0.15), ("nose/nose-scale-vert-incr", 0.55), ("nose/nose-scale-depth-incr", 0.20), ("mouth/mouth-lowerlip-volume-incr", 0.75), ("mouth/mouth-upperlip-volume-incr", 0.70),
+                          head_scale=0.98, face=(("head/head-invertedtriangular", 0.65), ("head/head-scale-vert-incr", 0.15), ("nose/nose-scale-vert-incr", 0.55), ("nose/nose-scale-depth-incr", 0.20), ("mouth/mouth-lowerlip-volume-incr", 0.75), ("mouth/mouth-upperlip-volume-incr", 0.70),
                                 ("mouth/mouth-cupidsbow-incr", 0.35),
-                                *both("cheek/#-cheek-bones-incr", 0.35), *both("cheek/#-cheek-volume-decr", 0.30), *both("eyes/#-eye-corner2-up", 0.75), *both("eyes/#-eye-scale-incr", 0.20), *GRACE, *WARMTH),
+                                *both("cheek/#-cheek-bones-incr", 0.35), *both("cheek/#-cheek-volume-decr", 0.30), *both("eyes/#-eye-corner2-up", 0.75), *both("eyes/#-eye-scale-incr", 0.45), *GRACE, *WARMTH),
                           skin="young_caucasian_female/young_lightskinned_female_diffuse.png", eye="brown")
     base = dict(eyes=srgb("#5a4632"), hair=srgb("#2c1d14"), stubble=0.0, lines=0.10, freckles=0.15, tan_line=0.12, cold=0.55, skin_tint=np.array([0.66, 0.50, 0.38]),
-                lips=np.array([0.82, 0.44, 0.45]), lip_calm=0.18, brow=0.98, brow_width=0.0042, brow_lift=0.0004)
+                lips=np.array([0.82, 0.44, 0.45]), lip_calm=0.18, lash=1.15, brow=0.96, brow_width=0.0036, brow_lift=0.0004)
     f = dressed("Alpine", woman, base, ALPINE, ("jacket", "trim", "band", "stripe", "trousers"))
     m = f.model
     tr = slim_trousers(f)
@@ -740,13 +740,14 @@ def alpine() -> Figurine:
                 [(0.90, 0.02), (1.0, 0.05), (1.2, 0.05), (1.4, 0.03)], 0.08, hem=0.90, waist=None, hem_hold=0.6, bend=2.6, under=[(tr.points, tr.tris)])
     f.say("jacket draped")
     folds = dict(bend=1.20, fold=0.12, seams=0.022)
-    f.add(Part("jacket", "Outfit", ja, (1490, 740, 380), jacket_panels, paint.quilted_jacket, cut_side={2: (-1, -0.35, -0.1)}, both_sides=(2,), reach=0.045, keep=armpits, **folds))
+    f.add(Part("jacket", "Outfit", ja, (1620, 780, 390), jacket_panels, paint.quilted_jacket, cut_side={2: (-1, -0.35, -0.1)}, both_sides=(2,), reach=0.045, keep=armpits, **folds))
     f.add(Part("collar", "Outfit", wear.neck_band(m, ja, high=0.040, wide=0.0075, lean=0.024), (330, 90, 32), front_back, partial(paint.stand_collar, key="trim"), reach=0.012))
     f.add(Part("trousers", "Outfit", wear.trimmed(tr, lambda c: c[:, 1] < 0.945, lambda p: 0.022 * step(0.868, 0.908, p[:, 1])), (760, 410, 220), legs, paint.ski_trousers, both_sides=(0, 1), keep=crotch, **folds))
     ((_, hair), (_, bun), (_, band)), f.strips = HAIR["alpine"](m)
-    f.add(Part("bun", "Head", bun, (260, 110, 44), lambda c, n, p: (n[:, 2] < 0).astype(int), paint.twisted_hair, share={"all": 0.55}, reach=0.010, fold=0.3))
+    f.add(Part("bun", "Head", bun, (220, 96, 40), lambda c, n, p: (n[:, 2] < 0).astype(int), paint.twisted_hair, share={"all": 0.55}, reach=0.010, fold=0.3))
+    f.add(Part("pearl", "Head", wear.pearl(m, 0.55), (72, 30, 12), lambda c, n, p: np.zeros(len(c), int), paint.pearl, share={"all": 0.9}, mirror=True, reach=0.004, subdivide=0))
     f.add(Part("hairband", "Outfit", band, (320, 110, 44), quarters((0, 1.66, 0), (0, 0.95, -0.31)), paint.headband, fields=around_head(BAND[0])))
-    f.add(Part("hair", "Head", hair, (960, 400, 165), quarters((0, 1.655, -0.006)), paint.hair_piece, share={"all": 0.66}, reach=0.012, fold=0.35))
+    f.add(Part("hair", "Head", hair, (900, 390, 160), quarters((0, 1.655, -0.006)), paint.hair_piece, share={"all": 0.66}, reach=0.012, fold=0.35))
     f.lips = 0.80
     dress_head(f, hair=0.0, counts=(1480, 660, 320), tuck=0.55, under=[hair, band])
     gear(f, "red", goggles=False, kit="Sixties")

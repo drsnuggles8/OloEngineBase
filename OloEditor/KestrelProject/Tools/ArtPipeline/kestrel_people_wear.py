@@ -947,7 +947,7 @@ def head(model: Model, hair: float = 0.006, low: float = 1.452, tuck: float = 1.
             d = (p[i] - middle) / np.linalg.norm(p[i] - middle)
             hits = [t.ray_cast((p[i] + d * 0.0025).tolist(), d.tolist(), 0.06)[3] for t in cover]
             hidden[i] = any(h is not None for h in hits)
-        for _ in range(2):  # two rings stay below the edge of the hair
+        for _ in range(3):  # three rings stay below the edge of the hair
             open_ = np.zeros(len(p), bool)
             open_[faces[(~hidden)[faces].any(1)]] = True
             hidden &= ~open_
@@ -973,6 +973,18 @@ def head(model: Model, hair: float = 0.006, low: float = 1.452, tuck: float = 1.
         eye.fields["pupil"] = p - c
         out[side + "eye"] = eye
     return out
+
+
+def pearl(model: Model, stand: float = 1.0, size: float = 0.0042) -> Garment:
+    """The left one of a pair of pearls on the ear lobes; `stand` is how far the ears stand out (see `tucked`)."""
+    r = model.rest
+    p = tucked(r.bind, model, stand) if stand < 1 else r.bind
+    ear = (np.abs(r.bind[:, 0]) > 0.076 * model.person.head_scale) & (r.bind[:, 0] > 0) & (r.bind[:, 1] > 1.545) & (r.bind[:, 1] < 1.62) & (np.abs(r.bind[:, 2] - _ahead(model)) < 0.045)
+    lobe = p[ear][np.argsort(p[ear][:, 1])[:8]]
+    c = np.array([lobe[:, 0].max() + 0.55 * size, lobe[:, 1].mean() + 0.35 * size, lobe[:, 2].mean() + 0.001])
+    lat, lon = np.linspace(-1.35, 1.35, 5), 2 * math.pi * np.arange(8) / 8
+    q, f = rings(np.array([[c + size * np.array([math.cos(a) * math.cos(b), math.sin(a), math.cos(a) * math.sin(b)]) for b in lon] for a in lat]), ends=True)
+    return rigid(q, outward(q, f, c), "Head")
 
 
 def tucked(p: np.ndarray, model: Model, share: float = 0.15) -> np.ndarray:

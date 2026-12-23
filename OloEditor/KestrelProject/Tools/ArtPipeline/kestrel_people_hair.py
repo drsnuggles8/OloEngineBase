@@ -183,7 +183,16 @@ class Strips:
         t = np.array(t)
         face = np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]])
         if (face * n[t[:, 0]]).sum() < 0:
-            t = t[:, ::-1]
+            t, face = t[:, ::-1], -face
+        kept = (face * n[t[:, 0]]).sum(1) > 0  # where a strip twists over, its back would shade black
+        t, face = t[kept], face[kept]
+        own = np.zeros_like(p)  # shaded as the hair below it, except where the strip itself turns away
+        for k in range(3):
+            np.add.at(own, t[:, k], face)
+        own /= np.maximum(np.linalg.norm(own, axis=1, keepdims=True), 1e-12)
+        flat = np.clip((0.55 - (own * n).sum(1)) / 0.35, 0, 1)[:, None]
+        n = n * (1 - flat) + own * flat
+        n /= np.linalg.norm(n, axis=1, keepdims=True)
         self.rows.append(dict(p=p, n=n, uv=uv, t=t))
 
     def both(self, way, wide: float, kind: str = "lock", steps: int = 5, slim: float = 0.55, hang: float = 0.0) -> None:
@@ -232,7 +241,7 @@ def swept_back(s: Strips, band: tuple) -> None:
     for turn in np.arange(5, 62, 9.0):
         top = edge(turn)
         s.both([(turn + 8, top - 0.3, 0.0008), (turn + 4, top - 3.0, 0.0018), (turn, top - 7.0, 0.0006)], 0.022, "short", 3, 1.0)
-    s.both([(44, edge(44) - 0.8, 0.0010), (54, edge(54) - 8, 0.0040), (60, -14, 0.0050), (57, -30, 0.0050), (61, -40, 0.0070)], 0.024, "wave", 6, 0.62, hang=0.012)  # a lock left out on either side
+    s.both([(50, edge(50) - 1.0, 0.0010), (58, edge(58) - 9, 0.0035), (63, -16, 0.0045), (59, -30, 0.0050), (52, -41, 0.0060)], 0.010, "wisp", 6, 0.70, hang=0.006)  # a loose strand on either side; a whole lock looks like whiskers
     for turn, low in ((66, -12), (73, -18), (80, -14)):  # before the ear, drawn back
         s.both([(turn + 16, edge(turn + 16) - 0.5, 0.0006), (turn + 7, (edge(turn) + low) / 2 + 3, 0.0032), (turn - 1, low, 0.0012)], 0.020, "short", 4, 1.0)
     s.both([(70, edge(70) - 1, 0.001), (67, -16, 0.003), (71, -28, 0.004), (66, -40, 0.007)], 0.010, "wisp", 5, 0.8)
@@ -252,11 +261,9 @@ def parted(s: Strips) -> None:
     s.both([(56, 4, 0.002), (60, -10, 0.003), (57, -24, 0.003), (60, -33, 0.005)], 0.010, "wisp", 4, 0.8)
 
 
-def cropped(s: Strips, ear: float = 1.612, nape: float = 1.567) -> None:
-    """A man's short hair where it ends: a haze of single hairs before the ear and across the nape, no strips one could count."""
+def cropped(s: Strips, ear: float = 1.612) -> None:
+    """A man's short hair where it ends: a haze of single hairs before the ear. Across the nape the painted edge is soft enough; strips
+    there stand apart from it on the neck."""
     for turn, end in ((58, ear + 0.014), (63, ear + 0.006), (68, ear + 0.002)):
         low = s.height(turn, end)
         s.both([(turn + 3, low + 13, 0.0064), (turn + 1, low + 5, 0.0052), (turn - 1, low - 3, 0.0012)], 0.015, "short", 3, 1.0)
-    for turn in (112, 122, 132, 142, 152, 162, 172):
-        low = s.height(turn, nape + 0.020 * max(0.0, (142 - turn) / 30))
-        s.both([(turn + 1, low + 4, -0.0006), (turn + 1, low - 1, 0.0010), (turn, low - 7, 0.0014)], 0.026, "short", 3, 1.0)  # out from below the hair: a root one can see is a step
