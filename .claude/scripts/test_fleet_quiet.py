@@ -615,7 +615,6 @@ class StartRunTest(unittest.TestCase):
         self.assertEqual(self.run_start([], clocked=False)[0], 0)
         self.assertEqual(self.run_start([OPEN], clocked=False)[0], fleet.GPU_QUEUED, "an old claim freezes nothing, so it waits")
 
-
     def test_an_old_claim_that_ended_during_the_look_is_not_told_to_start(self):
         def let_go(gpu, look):
             fleet.gpu_release(gpu, "x", at(1, 20))
