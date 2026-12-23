@@ -1593,10 +1593,20 @@ namespace Kestrel::Tests
         camera.GetComponent<TransformComponent>().Translation = last + glm::vec3(10.0f, 2.0f, 0.0f);
         Watched behind{ scene, built.Segment, count };
         u32 moving = 0;
-        for (u32 second = 0; second < 60; ++second)
+        std::map<u64, GuestCrowd::Proxy> earlier;
+        for (u32 i = 0; i < 60 * 10; ++i)
         {
-            for (const auto& [id, proxy] : behind.At(second))
-                moving += id > count - 100 && proxy.Pose == GuestCrowd::Clip::Shuffle;
+            auto now = behind.At(i * 0.1);
+            for (const auto& [id, proxy] : now)
+            {
+                if (const auto was = earlier.find(id); id > count - 100 && was != earlier.end() && proxy.Pose == GuestCrowd::Clip::Shuffle)
+                {
+                    // A little at a time, in step with its legs.
+                    const f32 step = glm::distance(proxy.Position, was->second.Position);
+                    moving += step > 0.005f && step < 0.3f;
+                }
+            }
+            earlier = std::move(now);
         }
         const auto& stations = behind.View.Cableways.Lines.at(built.Record).Stations;
         ASSERT_GT(glm::distance(stations[0].Origin, last), LiftVisuals::kNearMetres + 20.0f) << "control";

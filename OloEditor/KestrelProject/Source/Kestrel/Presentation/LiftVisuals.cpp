@@ -730,7 +730,8 @@ namespace Kestrel::LiftVisuals
         void CreateOwners(Scene& scene, Line& line, bool loadModels)
         {
             const auto anchor = glm::vec3(line.Rope.Points()[0].Position);
-            constexpr f32 thickness = 0.075f;
+            // A haul rope of 28 mm, a tow's of 22.
+            const f32 thickness = line.Tow ? 0.022f : 0.028f;
             // Keep a single linked record for both runs. The active view
             // widens subpixel chords in the opaque vertex programs.
             const auto mesh = loadModels ? line.Rope.BakeStrands(*MeshPrimitives::CreateSharedDefault(MeshPrimitives::SharedDefault::Cube)->GetMeshSource(),

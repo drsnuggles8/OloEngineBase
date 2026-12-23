@@ -210,7 +210,7 @@ A station is its model (#2147, #2175). The type carries the rope at the height o
 disagrees with its model is an error in the log. The wheel is cut out of the model and turns at the rope's
 speed; the game adds nothing to the model. A model may stand outside the corridor the tool reserved, which is still the line's alone.
 
-The [machine](lifts.md) sets the speed, seats and dispatch interval. The two runs keep this spacing.
+The [machine](lifts.md) sets the speed, seats and dispatch interval. The two runs keep this spacing. The drawn rope is 28 mm thick, a tow's 22 mm; far away the renderer widens it to a pixel.
 The turns take up the remainder of an interval so a whole number of carriers can circulate. The
 rope tow has handles clamped to its rope and a return strand that rises from the guide wheels to 1.25 m above the other on its posts. A T-bar is drawn down only behind its riders and is wound in on
 the rest of its way. The signs over the stations show the operating cause, queue and rider counts. A closing lift drains its queue. A gate that shuts the line stops travel

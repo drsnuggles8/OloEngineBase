@@ -25,7 +25,7 @@ namespace Kestrel::Lifts
         if (!machine.Aerial)
         {
             return machine.CarrierCapacity > 1 ? std::array<StationGround, 2>{ StationGround{ -370, -700, 560, 450 }, StationGround{ -370, -390, 610, 500 } }
-                                               : std::array<StationGround, 2>{ StationGround{ -290, -700, 480, 340 }, StationGround{ -230, -390, 530, 460 } };
+                                               : std::array<StationGround, 2>{ StationGround{ -290, -700, 480, 390 }, StationGround{ -230, -390, 530, 460 } };
         }
         return machine.CarrierCapacity > 1 ? std::array<StationGround, 2>{ StationGround{ -430, -700, 840, 440 }, StationGround{ -430, -410, 880, 550 } }
                                            : std::array<StationGround, 2>{ StationGround{ -690, -700, 640, 580 }, StationGround{ -180, -490, 760, 440 } };
