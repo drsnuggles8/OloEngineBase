@@ -2,9 +2,11 @@
 
 #include "OloEngine/Snow/SnowSurfaceMap.h"
 
+#include "OloEngine/Math/Math.h"
 #include "OloEngine/Renderer/Texture.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <numbers>
 
@@ -16,6 +18,14 @@ namespace OloEngine
         // tenth of the uploads a per-frame ease would make.
         constexpr f32 kStepSeconds = 0.1f;
         constexpr f32 kEasePerSecond = 2.2f;
+
+        // One count for all maps, so a consumer that remembers a revision also sees
+        // that the map behind it was replaced.
+        u64 NextRevision()
+        {
+            static std::atomic<u64> s_Last{ 0 };
+            return ++s_Last;
+        }
 
         u8 EncodeShare(f32 value)
         {
@@ -86,7 +96,7 @@ namespace OloEngine
             m_Presented = m_Target;
             m_Settled = true;
             m_StateDirty = true;
-            ++m_Revision;
+            m_Revision = NextRevision();
         }
         m_Origin = origin;
         m_EdgeU = edgeU;
@@ -112,7 +122,7 @@ namespace OloEngine
         m_Presented = m_Target;
         m_Settled = true;
         m_StateDirty = true;
-        ++m_Revision;
+        m_Revision = NextRevision();
         m_SinceStep = 0.0f;
     }
 
@@ -142,7 +152,7 @@ namespace OloEngine
         }
         m_Settled = settled;
         m_StateDirty = true;
-        ++m_Revision;
+        m_Revision = NextRevision();
     }
 
     void SnowSurfaceMap::SetRuns(std::span<const Run> runs, u32 resolution)
@@ -222,12 +232,21 @@ namespace OloEngine
     {
         if (!std::isfinite(lowestY) || !std::isfinite(highestY) || !(highestY > lowestY))
             return;
-        m_OutsideRange = { lowestY, highestY };
         // Through the cell encoding, which bounds every share.
         const State bounded = Decode(Encode(typical));
-        m_OutsideTypical = { bounded.Powder, bounded.Wet, bounded.Canopy };
-        for (sizet i = 0; i < depthMetres.size(); ++i)
-            m_OutsideDepth[i] = std::isfinite(depthMetres[i]) ? std::clamp(depthMetres[i], 0.0f, kMaxDepthMetres) : 0.0f;
+        const glm::vec2 range(lowestY, highestY);
+        const glm::vec3 shares(bounded.Powder, bounded.Wet, bounded.Canopy);
+        std::array<f32, 8> depths{};
+        for (sizet i = 0; i < depths.size(); ++i)
+            depths[i] = std::isfinite(depthMetres[i]) ? std::clamp(depthMetres[i], 0.0f, kMaxDepthMetres) : 0.0f;
+        // A game may call this every frame.
+        if (Math::BitwiseEqual(range, m_OutsideRange) && Math::BitwiseEqual(shares, m_OutsideTypical) &&
+            Math::BitwiseEqual(depths, m_OutsideDepth))
+            return;
+        m_OutsideRange = range;
+        m_OutsideTypical = shares;
+        m_OutsideDepth = depths;
+        m_Revision = NextRevision();
     }
 
     std::optional<glm::vec2> SnowSurfaceMap::ToMap(glm::vec2 worldXZ) const

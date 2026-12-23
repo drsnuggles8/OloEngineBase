@@ -98,7 +98,9 @@ namespace OloEngine
         // Move the picture toward the target. A simulation that steps once per
         // game hour would otherwise pop.
         void Advance(f32 seconds);
-        // Moves with every change of the shown snow.
+        // Moves with every change of the shown snow, and no two maps ever share a value
+        // but 0, which is a map that holds nothing yet. Its place (Configure) does not count:
+        // a rebase moves the ground with the snow on it.
         [[nodiscard]] u64 GetRevision() const
         {
             return m_Revision;

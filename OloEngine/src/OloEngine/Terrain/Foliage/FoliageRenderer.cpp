@@ -3369,6 +3369,7 @@ namespace OloEngine
                     changed = true;
                 }
             }
+            // Another map has another revision, so a replaced one is noticed too.
             const u64 snowRevision = snow ? snow->GetRevision() : 0u;
             if (!changed && cover.SnowRevision == snowRevision && data.InstanceCount == cover.Shown)
                 continue;
