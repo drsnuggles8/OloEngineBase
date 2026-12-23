@@ -33,6 +33,7 @@
 
 #include "OloEngine/Renderer/GBuffer.h"
 #include "OloEngine/Renderer/Passes/SceneRenderPass.h"
+#include "TestPaths.h"
 
 #include <gtest/gtest.h>
 

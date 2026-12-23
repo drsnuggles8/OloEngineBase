@@ -11,6 +11,7 @@
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/ModelImporter.h"
 #include "OloEngine/Scene/Scene.h"
+#include "TestPaths.h"
 
 #include <array>
 #include <cstdlib>
