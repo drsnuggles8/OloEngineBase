@@ -14,8 +14,15 @@ namespace Kestrel
         // Less than this is no tenth of a star.
         private const float VisibleStars = 0.05f;
 
+        // The module's finest counts: a star is 200 points of 100 hundredths, a share is per million.
+        private const int StarCount = 20_000, ShareCount = 1_000_000;
+
+        // `value` in steps of `step` of the module's counts, a half step up. No float is exactly 4.35,
+        // so the count comes back first and is rounded as the whole number it is.
+        private static long Steps(double value, int count, int step) => ((long)Math.Round(value * count) + step / 2) / step;
+
         /// <summary>The one way a star figure is worded, here and in the top bar.</summary>
-        public static string Stars(float stars) => Math.Round(Math.Max(0, Math.Min(5, stars)), 1, MidpointRounding.AwayFromZero).ToString("0.0", s_Culture);
+        public static string Stars(float stars) => (Steps(Math.Max(0, Math.Min(5, stars)), StarCount, StarCount / 10) / 10.0).ToString("0.0", s_Culture);
 
         public static string Category(ReputationCategory category) => category switch
         {
@@ -53,7 +60,7 @@ namespace Kestrel
         public static string Share(float share, bool ofRuns)
         {
             string of = ofRuns ? " of runs" : " of guests";
-            return share > 0 && share < 0.01f ? "under 1 %" + of : Math.Round(share * 100, MidpointRounding.AwayFromZero).ToString("0", s_Culture) + " %" + of;
+            return share > 0 && share < 0.01f ? "under 1 %" + of : Steps(Math.Max(0, Math.Min(1, share)), ShareCount, ShareCount / 100).ToString(s_Culture) + " %" + of;
         }
 
         // An average wait, not a head count: "30 % of guests" would be wrong of it.

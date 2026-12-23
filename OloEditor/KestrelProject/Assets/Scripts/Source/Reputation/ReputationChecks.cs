@@ -30,10 +30,18 @@ namespace Kestrel
                     "an average wait is not a number of guests");
             Require(ReputationText.Cost(0.42f) == "-0.4" && ReputationText.Cost(0.05f) == "-0.1", "a cost carries its minus sign");
             Require(ReputationText.Cost(0.04f) == "<0.1", "a small cost is not shown as none");
-            // The top bar and the panel say the same of every score the module can publish.
+            // The top bar and the panel say the same of every score the module can publish, and it is the
+            // score's own tenths: 870 is 4.35 stars, a half rounded up.
             for (uint score = 0; score <= 1_000; ++score)
+            {
+                uint tenths = (score + 10) / 20;
+                Require(ReputationText.Stars(score / 200.0f) == $"{tenths / 10}.{tenths % 10}", $"score {score} is {ReputationText.Stars(score / 200.0f)}");
                 Require(HudFormat.Rating(score / 200.0f) == $"Rating {ReputationText.Stars(score / 200.0f)} / 5",
                         $"score {score}: {HudFormat.Rating(score / 200.0f)}, the panel {ReputationText.Stars(score / 200.0f)}");
+            }
+            for (uint thousandths = 10; thousandths <= 1_000; ++thousandths)
+                Require(ReputationText.Share(thousandths * 1_000 / 1_000_000.0f, false) == $"{(thousandths + 5) / 10} % of guests",
+                        $"{thousandths} in a thousand: {ReputationText.Share(thousandths * 1_000 / 1_000_000.0f, false)}");
 
             for (ReputationCategory category = ReputationCategory.Snow; category <= ReputationCategory.Safety; ++category)
                 Require(!string.IsNullOrEmpty(ReputationText.Category(category)), $"{category} has a name");
