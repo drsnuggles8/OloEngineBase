@@ -767,7 +767,7 @@ namespace OloEngine
             glm::vec4 WindWeights{ 0.0f };
             glm::vec4 WindDirection{ 0.0f };
             glm::vec4 WindGust{ 0.0f };
-            glm::vec4 WindFlags{ 0.0f };       // xyz=absolute render origin, w=enabled
+            glm::vec4 WindFlags{ 0.0f }; // xyz=absolute render origin, w=enabled
             // xyz = previous main eye, relative to this frame origin; w = the
             // layer's own ViewDistance, for the solid fade (issue #2204).
             glm::vec4 PrevMeshViewPos{ 0.0f };
