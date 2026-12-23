@@ -220,6 +220,18 @@ class BatchTest(unittest.TestCase):
         fleet.promote(gpu, at(1, 16), lambda e: e["slug"] == "sweep", clear=lambda e: False)  # its build started since
         self.assertEqual((gpu.get("quiet"), gpu["holder"]["slug"]), (None, "sweep"))
 
+    def test_the_gap_ends_when_the_box_goes_to_an_older_worktrees_claim(self):
+        # That claim waits for running builds to end: frozen for the clocked claim behind it, they never would.
+        gpu = fleet.empty_gpu()
+        claim(gpu, "a", 20, NIGHT)
+        fleet.gpu_claim(gpu, "old", "timing", 20, NIGHT)
+        claim(gpu, "c", 20, NIGHT)
+        start(gpu, "a", NIGHT)
+        fleet.gpu_release(gpu, "a", at(1, 15), usable=lambda e: True, clear=lambda e: True)
+        self.assertEqual((gpu["holder"]["slug"], gpu.get("quiet")), ("old", None))
+        fleet.promote(gpu, at(1, 16), lambda e: True, clear=lambda e: True)
+        self.assertNotIn("quiet", gpu)
+
     def test_a_handover_to_a_claim_that_leaves_lets_the_builds_go_on(self):
         gpu = self.two()
         fleet.gpu_release(gpu, "a", at(1, 15), usable=lambda e: False)
@@ -445,10 +457,10 @@ class StartRunTest(unittest.TestCase):
     def test_a_claim_renewed_as_correctness_meanwhile_is_not_told_to_start(self):
         def renew(at_look):
             return lambda gpu, look: fleet.gpu_claim(gpu, "x", "correctness", 30, at(1, 20), clocked=True) if look == at_look else None
-        for look in (2, 1):  # in the last look before the clock, and earlier
+        for look in (2, 1):  # in the last look before the clock, and earlier; before the first: test_other_claims
             code, text, gpu = self.run_start([], wait=1, during=renew(look))
             self.assertEqual(code, fleet.GPU_NO_CLAIM, text)
-            self.assertIn("measure nothing", text)
+            self.assertIn("measures nothing", text)
             self.assertFalse("quiet" in gpu or "quiet_at" in gpu["holder"])
 
     def test_a_request_that_lapsed_during_the_look_is_made_again(self):
@@ -474,7 +486,10 @@ class StartRunTest(unittest.TestCase):
         self.assertEqual((self.asked[1], self.asked[-1]), (True, False), "the other builds went on before it gave up")
 
     def test_other_claims(self):
-        self.assertEqual(self.run_start([OPEN], kind="correctness")[0], 0)
+        code, text, _ = self.run_start([OPEN], kind="correctness")
+        self.assertEqual(code, fleet.GPU_NO_CLAIM, "a timing round whose claim was renewed before it started must not measure")
+        self.assertIn("measures nothing", text)
+        self.assertEqual(self.run_start([], clocked=False)[0], 0)
         self.assertEqual(self.run_start([OPEN], clocked=False)[0], fleet.GPU_QUEUED, "an old claim freezes nothing, so it waits")
 
 
@@ -601,8 +616,16 @@ class DispatcherPassTest(unittest.TestCase):
         # Its build runs on instead: it goes back to the queue for the next night.
         gpu, log = self.run_pass(gpu, [OPEN], now="2026-12-14T07:50:00+01:00")
         self.assertEqual((gpu["holder"], [(e["slug"], e["minutes"], e.get("requeued_at")) for e in gpu["queue"]]), (None, [("x", 30, None)]))
-        self.assertTrue(any("too late to run in this window" in line for line in log), log)
+        self.assertTrue(any("no longer run in this timing window" in line for line in log), log)
         self.assertEqual(len(self.launched), 1)
+
+    def test_an_older_worktrees_round_does_not_start_after_the_owner_closed_his_window(self):
+        holder = {**self.LEGACY, "since": "2026-12-14T12:00:00+01:00", "promoted_at": "2026-12-14T12:00:00+01:00"}
+        window = {"opened_at": "2026-12-14T11:00:00+01:00", "open_until": "2026-12-14T15:00:00+01:00", "reason": "owner"}
+        gpu, _ = self.run_pass({"holder": dict(holder), "queue": [], "window": window}, [], now="2026-12-14T12:02:00+01:00")
+        self.assertEqual((gpu["holder"]["since"][11:16], len(self.launched)), ("12:02", 1))
+        gpu, _ = self.run_pass({"holder": dict(holder), "queue": []}, [], now="2026-12-14T12:02:00+01:00")
+        self.assertEqual((gpu["holder"], gpu["queue"][0]["slug"], len(self.launched)), (None, "x", 1))
 
 
 class WatcherWakeTest(unittest.TestCase):

@@ -380,11 +380,11 @@ sys.path.insert(0, sys.argv[1])
 import fleet, fleet_gpu
 root, never = sys.argv[2], sys.argv[3] == 'never'
 fleet.common_dir = lambda base: str(Path(root) / 'locks')
-fleet_gpu.SETTLE_LEASE_SECONDS = 6
-fleet_gpu.max_minutes = lambda entry: 0.2
-if never:
-    look = fleet.live_slots
-    fleet.live_slots = lambda base: ([{**s, 'paused_grant': None} for s in look(base)[0]], None, lambda path: 'render')
+fleet_gpu.max_minutes = lambda entry: 0.3
+if never:  # no PowerShell in this loop: one slow look must not outlast the short lease
+    fleet_gpu.SETTLE_LEASE_SECONDS = 8
+    slot = dict(held=True, worktree='C:/repos/render', pid=1, pausable=True)
+    fleet.live_slots = lambda base: ([slot], None, lambda path: 'render')
 print('exit', fleet.start_run(Path(root) / 'locks/olo-fleet', root, 'foliage', 'g1', 5), flush=True)
 fleet.st.refresh_roster = lambda: None
 fleet.dispatch = lambda *a, **k: ([], [])
@@ -410,12 +410,12 @@ fleet.cmd_watch(type('Args', (), dict(max_age=None, b_provider=None, interval=30
         process = self.fleet_process('never')
         self.wait_frozen()
         frozen = self.ticks()
-        time.sleep(8)
+        time.sleep(10)
         self.assertIsNone(process.poll(), (self.root / 'fleet.log').read_text())
         self.assertEqual(self.ticks(), frozen, 'alive, it renews its request past the first lease')
         process.kill()
         process.wait()
-        wait_for(self.ticking, timeout=20)
+        wait_for(self.ticking, timeout=30)
         self.assertNotIn('quiet_at', self.ledger.read_text(), 'no minute of the claim was used')
         self.finish()
 
@@ -429,7 +429,7 @@ fleet.cmd_watch(type('Args', (), dict(max_age=None, b_provider=None, interval=30
         process.wait()
         self.assertIsNotNone(json.loads(self.ledger.read_text())['gpu']['quiet'], 'the dead process left its request behind')
         self.assertFalse(self.ticking(1), 'the run it started still measures')
-        wait_for(self.ticking, timeout=30)
+        wait_for(self.ticking, timeout=60)
         self.finish()
 
     def test_killing_the_timing_run_resumes_it(self):

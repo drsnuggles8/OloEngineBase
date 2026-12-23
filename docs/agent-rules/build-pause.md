@@ -59,8 +59,8 @@ resumes it afterwards (#2158). Nothing is killed or restarted.
 | a build started outside the lock | is not seen, as before |
 
 A due claim that has to wait stays queued for up to 15 min, so correctness claims and builds use the
-box. Then it takes the box, and no further build of these kinds starts, however long the running ones
-take. It gives the box back when its minutes no longer fit the window. With no watcher running, the
+box. Then it takes the box, and no further build of another worktree that could not be frozen starts,
+however long the running ones take. It gives the box back when its minutes no longer fit the window. With no watcher running, the
 lock stops waiting for it after an hour.
 
 ## The trial

@@ -46,7 +46,7 @@ Subcommands:
             [--wait-minutes N]       builds, wait until the box is quiet, start the claim's clock.
                                      Exit 0: measure now. 3: not quiet in time (default 8 min);
                                      4: too late for the window, queued again; 1: no such grant,
-                                     or no timing claim any more
+                                     or no timing claim
   gpu window --open-until HH:MM --reason TEXT | --close
                                      the owner's one-night override of the timing window
   gpu status [--no-ack] | gpu queue  who holds the box, and who waits
@@ -585,7 +585,7 @@ from fleet_gpu import (  # noqa: E402  (named for readers and linters)
     GPU_GRANTED, GPU_KINDS, GPU_NO_CLAIM, GPU_PLACES, GPU_QUEUED, GPU_REFUSED, HOLD_FOR_MAX_MINUTES, TIMING_END_HOUR,
     TIMING_START_HOUR, active_window, builds_ahead, can_share, claim_allowed, claim_end, describe_builds, empty_gpu, expire, gpu_ack, gpu_ack_grant, gpu_claim, grant_of,
     gpu_events, gpu_extend, gpu_lines, gpu_release, gpu_schedule, gpu_standing, holders, is_empty, is_reserved,
-    DRAIN_AFTER_MINUTES, ask_quiet, cannot_freeze, settle_quiet, drop_quiet, in_handover, is_clocked, is_measuring, max_minutes, may_start,
+    DRAIN_AFTER_MINUTES, ask_quiet, cannot_freeze, settle_quiet, drop_quiet, in_handover, is_clocked, is_measuring, may_start,
     next_timing_start, not_started, not_this_run, open_window, owner, parse_time, paused_lines, promote, put_back_late, reclaim,
     requeue_grant, restart_wait, server_run_message, start_clock, timing_allowed,
     timing_window_end,
@@ -2816,8 +2816,8 @@ def start_run(fdir: Path, base: str, slug: str, grant: str | None, wait_minutes:
     """`gpu start` (#2158): the holder is ready to measure. Asks every other worktree's build to stand
     still, waits until each one does (or has ended), and starts the claim's clock. Exit 0: measure now.
     3: not quiet within `wait_minutes`; the builds go on and no minute is used. 4: the run no longer
-    fits the window, its claim is queued again. 1: `slug` does not hold that grant, or the claim was
-    renewed as another kind while this waited.
+    fits the window, its claim is queued again. 1: `slug` does not hold that grant, or not as a timing
+    claim (any more).
 
     While a build that cannot be frozen runs, the others are not kept frozen for it. The request is a
     short lease this loop renews, so a killed `gpu start` lets the builds go on by itself."""
@@ -2840,11 +2840,11 @@ def start_run(fdir: Path, base: str, slug: str, grant: str | None, wait_minutes:
             late = put_back_late(gpu, h, now) if held and not_started(h) else None
             if late:
                 code, message = GPU_REFUSED, late
-            elif held and timed and not is_clocked(h):
+            elif held and not is_clocked(h) and (timed or h["kind"] != "timing"):
                 code, message = GPU_NO_CLAIM, not_this_run(slug, h)
             elif not held or (is_clocked(h) and (ask or is_measuring(gpu, h, now))):
                 code, message = ask_quiet(gpu, slug, grant, now)  # says why when it is not held
-            elif not is_clocked(h):  # correctness, or a claim of an older fleet.py: nothing to freeze
+            elif not is_clocked(h):  # a claim of an older fleet.py: nothing is frozen for it
                 gpu_ack(gpu, slug, now, (slug, grant))
             claim = dict(h) if h is not None else None
             timed = timed or is_clocked(h)
@@ -2863,7 +2863,7 @@ def start_run(fdir: Path, base: str, slug: str, grant: str | None, wait_minutes:
         slots, error, slug_at = live_slots(base)
         ahead = builds_ahead(claim, slots, slug_at) if slots is not None else []
         if not is_clocked(claim):
-            if claim["kind"] == "timing" and (error or ahead):
+            if error or ahead:
                 print(f"not quiet: {error or describe_builds(ahead)}; this claim was made by an older fleet.py, so no "
                       "build is frozen for it. Release it and claim again", file=sys.stderr)
                 return GPU_QUEUED
@@ -4402,10 +4402,11 @@ def gpu_grant_current(base: str, fdir: Path, slug: str, claim: str | None, grant
         with ledger_lock(fdir):  # an older fleet.py's timing claim: its round starts now, with all its minutes
             ledger = load_ledger(fdir)
             h = next((h for h in holders(ledger.get("gpu") or {}) if grant_of(h) == grant), None)
-            # One that no longer fits keeps the end it had: a pass earlier, minutes shorter, inside the window.
-            if h and h["kind"] == "timing" and not is_clocked(h) and not h.get("acked_at") and not is_reserved(h) \
-                    and timing_allowed(now, max_minutes(h), active_window(ledger["gpu"], now)):
-                h["since"] = now.isoformat()
+            if h and h["kind"] == "timing" and not is_clocked(h) and not h.get("acked_at") and not is_reserved(h):
+                notes = restart_wait(ledger["gpu"], h, now, launching=True)
+                for line in notes:
+                    print(line, flush=True)
+                current = not notes
                 save_ledger(fdir, ledger)
     return current
 

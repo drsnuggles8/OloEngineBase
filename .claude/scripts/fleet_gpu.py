@@ -209,7 +209,7 @@ def timing_window_end(now: datetime, window: dict | None = None) -> datetime | N
     return end
 
 
-def timing_allowed(now: datetime, minutes: int = 0, window: dict | None = None) -> bool:
+def timing_allowed(now: datetime, minutes: float = 0, window: dict | None = None) -> bool:
     """A timing run may start at `now` only inside the window, and must also end inside it."""
     end = timing_window_end(now, window)
     return end is not None and now + timedelta(minutes=minutes) <= end
@@ -292,8 +292,8 @@ def _holder_of_grant(gpu: dict, grant: str | None) -> dict | None:
 
 
 def _next_run(gpu: dict, now: datetime, clear=None) -> dict | None:
-    """The clocked timing claim that could measure next: one that holds the box and has not started,
-    else the first one due in the queue. A claim sent back for an unused grant does not count: builds
+    """The clocked timing claim that could measure next: the holder when its run has not started, with
+    the box free the first one due in the queue, and none while any other claim holds the box. A claim sent back for an unused grant does not count: builds
     would stand still for a worker that has shown it does not answer.
 
     `clear(claim)`: no build runs that this claim would have to wait out (GpuLiveness.clear). One that
@@ -303,9 +303,9 @@ def _next_run(gpu: dict, now: datetime, clear=None) -> dict | None:
 
     def could(e: dict) -> bool:
         return claim_allowed(e, now, window) and (clear is None or clear(e))
-    held = next((h for h in holders(gpu) if not_started(h)), None)
+    held = gpu.get("holder") or gpu.get("co_holder")
     if held:
-        return held if could(held) else None
+        return held if not_started(held) and could(held) else None
     return next((e for e in gpu.get("queue", []) if is_clocked(e) and not e.get("requeued_at") and could(e)), None)
 
 
@@ -408,8 +408,10 @@ def put_back_late(gpu: dict, h: dict, now: datetime) -> str | None:
 
 
 def not_this_run(slug: str, h: dict) -> str:
-    """Why `gpu start` stops when its claim was renewed as another kind (which keeps the grant)."""
-    return f"{slug}'s claim is {h['kind']} without a quiet start now, no longer the timing claim this start was for: measure nothing"
+    """Why `gpu start` starts nothing under this claim. A renewal as another kind keeps the grant, so a
+    timing round can find its own grant on such a claim, and exit 0 would tell it to measure."""
+    what = "under a timing claim of an older fleet.py" if h["kind"] == "timing" else f"for a {h['kind']} run (`gpu ack` acknowledges it)"
+    return f"{slug} holds the GPU {what}, which has no quiet start: a timing run measures nothing under it"
 
 
 def start_clock(gpu: dict, slug: str, grant: str, now: datetime, asked: str | None = None) -> tuple[int, str]:
@@ -441,15 +443,18 @@ def start_clock(gpu: dict, slug: str, grant: str, now: datetime, asked: str | No
                          f"`fleet.py gpu release {slug}` the moment the last cell is done")
 
 
-def restart_wait(gpu: dict, h: dict, now: datetime) -> list[str]:
-    """A held timing claim of an older fleet.py (no `clock`) still waits for builds: its minutes count
-    from now, so that the wait costs it none. One that would then run past the window goes back to
-    the queue instead (one line for the log)."""
-    if timing_allowed(now, max_minutes(h), active_window(gpu, now)):
+def restart_wait(gpu: dict, h: dict, now: datetime, launching: bool = False) -> list[str]:
+    """A held timing claim of an older fleet.py (no `clock`) still waits for builds, or its round is
+    `launching`: its minutes count from now, so that the wait costs it none. One that would then run
+    past the window goes back to the queue instead (one line for the log). A launch may also keep the
+    end the claim had, a pass earlier and so some minutes shorter, while that lies inside the window."""
+    window = active_window(gpu, now)
+    if timing_allowed(now, max_minutes(h), window):
         h["since"] = now.isoformat()
         return []
-    return requeue_grant(gpu, h["slug"], grant_of(h), now, "it waited for builds until too late to run in this window",
-                         keep_place=True)
+    if launching and timing_allowed(now, (claim_end(h) - now).total_seconds() / 60, window):
+        return []
+    return requeue_grant(gpu, h["slug"], grant_of(h), now, "it can no longer run in this timing window", keep_place=True)
 
 
 def can_share(holder: dict | None, entry: dict) -> bool:
@@ -506,6 +511,8 @@ def promote(gpu: dict, now: datetime, usable=None, skipped: list[str] | None = N
             first = first or gpu["co_holder"]
     if "co_holder" in gpu and not gpu["co_holder"]:
         gpu.pop("co_holder")
+    if first is not None:
+        settle_quiet(gpu, now, clear)  # the box may have gone to another claim than the builds stand still for
     return first
 
 

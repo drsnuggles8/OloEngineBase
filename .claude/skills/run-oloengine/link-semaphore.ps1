@@ -133,20 +133,21 @@ if ($slots -gt 63) {
 }
 
 # Waits for one of $Handles for up to $timeout seconds of time this process was RUNNING, in slices of
-# a second. build-lock.ps1 freezes a whole build while a GPU timing run measures (#2158), and a wait
-# whose time runs out meanwhile would let every frozen waiter link at once on resume. A slice the
-# process slept through comes back long after its second, and does not count at all, or a freeze in the
-# last one would end the wait. One that is only late (a loaded machine) counts.
+# a quarter second. build-lock.ps1 freezes a whole build while a GPU timing run measures (#2158), and a
+# wait whose time runs out meanwhile would let every frozen waiter link at once on resume. A slice the
+# process was frozen in comes back late and does not count at all, or a freeze in the last one would end
+# the wait. Windows does not tell a process that it was suspended, so a freeze shorter than a slice can
+# cost up to that slice.
 # Returns the index, or WaitTimeout; an AbandonedMutexException passes through to the caller.
 function Wait-Permit([System.Threading.WaitHandle[]] $Handles) {
     $waited = 0
     $clock = [System.Diagnostics.Stopwatch]::new()
     while ($true) {
-        $slice = [math]::Max(0, [math]::Min(1, $timeout - $waited))
+        $slice = [math]::Max(0, [math]::Min(0.25, $timeout - $waited))
         $clock.Restart()
         $index = [System.Threading.WaitHandle]::WaitAny($Handles, [TimeSpan]::FromSeconds($slice))
         if ($index -ne [System.Threading.WaitHandle]::WaitTimeout) { return $index }
-        if ($clock.Elapsed.TotalSeconds -lt $slice + 1) { $waited += $slice }
+        if ($clock.Elapsed.TotalSeconds -lt $slice + 0.25) { $waited += $slice }
         if ($waited -ge $timeout) { return $index }
     }
 }
