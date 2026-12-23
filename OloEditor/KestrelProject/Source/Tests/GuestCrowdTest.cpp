@@ -662,6 +662,55 @@ namespace Kestrel::Tests
             }
         }
 
+        // Setting off late in a clock tick leaves it half of that, before its first turn even: it
+        // falls as soon as it has set off, from the pose that ends in.
+        for (const f32 along : { 9.0f, 100.0f })
+        {
+            GC::ProxyWorld late = OneRun(7, 1, 2, along);
+            late.Runs.at(7).From = 1;
+            late.Runs.at(7).To = 2;
+            late.TickSeconds = 60.0;
+            for (const u16 skill : { u16{ 100 }, u16{ 500 } })
+            {
+                for (u64 serial = 1; serial <= 24; ++serial)
+                {
+                    SCOPED_TRACE(std::format("{} m, guest {}, skill {}", along, serial, skill));
+                    guest = Skier(serial, skill, 7, 2);
+                    guest.WakeAt = guest.Since + 5;
+                    guest.Day.Injured = 1;
+                    GC::Proxy last;
+                    ASSERT_TRUE(GC::MapGuest(guest, late, 1'000.0, 0.0f, last));
+                    for (f64 now = 1'000.0; now <= static_cast<f64>(guest.WakeAt); now += 1.0 / 240.0)
+                    {
+                        GC::Proxy proxy;
+                        ASSERT_TRUE(GC::MapGuest(guest, late, now, 0.0f, proxy));
+                        if (IsFall(proxy.Pose) && !IsFall(last.Pose))
+                        {
+                            EXPECT_EQ(Meets(proxy), Meets(last)) << "clip " << static_cast<u32>(last.Pose) << " at " << last.Hold;
+                        }
+                        last = proxy;
+                    }
+                    EXPECT_TRUE(IsFall(last.Pose));
+                    EXPECT_GT(last.Hold, 0.98f) << "clip " << static_cast<u32>(last.Pose);
+                }
+            }
+        }
+
+        // A set whose common fall is the one that leaves a ski behind: not for who is too slow.
+        {
+            GuestMotion::Library loses = every;
+            loses.Sets[0].Clips[static_cast<u32>(GC::Clip::Fall)] = GuestMotion::ClipNames()[static_cast<u32>(GC::Clip::FallLoseSki)];
+            world.Motion = &loses;
+            for (u64 serial = 1; serial <= 24; ++serial)
+            {
+                guest = Skier(serial, 500, 7, 2);
+                guest.Day.Injured = 1;
+                GC::Proxy last;
+                ASSERT_TRUE(GC::MapGuest(guest, world, static_cast<f64>(guest.WakeAt), 0.0f, last));
+                EXPECT_TRUE(last.Pose == GC::Clip::FallSlide || last.Pose == GC::Clip::FallSpin) << "guest " << serial << ", clip " << static_cast<u32>(last.Pose);
+            }
+        }
+
         // Where a set plays the common fall's clip for a rare one, it is the common fall in all:
         // a clip of 0.9 s drawn out to 3.6 s would be a fall in slow motion.
         GuestMotion::Library few = every;

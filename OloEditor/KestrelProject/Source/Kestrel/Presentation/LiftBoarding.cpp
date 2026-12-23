@@ -271,6 +271,13 @@ namespace Kestrel::LiftBoarding
         return static_cast<f32>(Mix(id ^ (salt * 0xD6E8FEB86659FD93ull)) >> 40) / static_cast<f32>(1ull << 24);
     }
 
+    glm::vec3 TowedOver(f32 slope, const glm::vec3& forward, f32 up, f32 left)
+    {
+        constexpr f32 uprightMetres = 4.0f;
+        const f32 tilted = slope * Ease(std::min(up, left) / uprightMetres);
+        return glm::normalize(glm::vec3(-forward.x * tilted, 1.0f, -forward.z * tilted));
+    }
+
     Kind KindOf(const Lifts::Machine& machine)
     {
         return machine.Aerial ? Kind::Chair : machine.CarrierCapacity > 1 ? Kind::TBar

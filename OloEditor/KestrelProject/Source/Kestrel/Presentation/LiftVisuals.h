@@ -37,6 +37,9 @@ namespace Kestrel::LiftVisuals
         f64 Since = 0.0;    // drive seconds since its carrier passed the lower wheel
         f64 Delivery = 0.0; // when the lift hands it back
         f32 FromTop = 0.0f; // where the carrier puts it along the line, metres past the upper wheel's axle
+        // Towed up a slope: from Transform to the skis, and the snow's normal under them.
+        glm::vec3 Ahead{ 0.0f };
+        glm::vec3 Snow{ 0.0f, 1.0f, 0.0f };
     };
 
     // The ground around a station in the station's own frame, one height every Step metres.

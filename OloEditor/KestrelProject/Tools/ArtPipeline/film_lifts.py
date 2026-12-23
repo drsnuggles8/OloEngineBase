@@ -385,7 +385,7 @@ def film_lift(scene, camera, bodies, fps, kind, models):
         grip, yaw = rope.grip(arc)
         place = grip + [seat_across(lift, k % lift["seats"]), -2.40 if chair else 0, lift["forward"]]
         if not chair:
-            # Hand and hips stay at the carrier, so on a slope the skis are ahead (MapRider in GuestCrowd.cpp).
+            # Hand and hips stay at the carrier, so on a slope the skis are ahead (PlaceRider in LiftVisuals.cpp).
             slope = (rope.hill(place[2] + 1) - rope.hill(place[2] - 1)) / 2
             way = place[2] - valley.lift["mark"][2] - valley.reach if rope.sign > 0 else lift["release"] - place[2]
             place[2] += ease(way / 4) * (.80 if lift["folder"] == "RopeTow" else .95) * math.sin(math.atan(slope))

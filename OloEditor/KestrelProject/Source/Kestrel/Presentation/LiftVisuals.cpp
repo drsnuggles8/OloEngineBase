@@ -48,6 +48,10 @@ namespace Kestrel::LiftVisuals
         constexpr f64 kReturnRise = 1.25;
         constexpr f32 kChairForward = -0.42f;
         constexpr f32 kSeatDrop = 2.40f;
+        // How high above the snow a rider has the rope tow's handle, and the T-bar: between bar and hand.
+        constexpr f32 kHandleMetres = 0.80f;
+        constexpr f32 kBarMetres = 0.95f;
+        constexpr f32 kHalfSki = 1.0f;
         constexpr f32 kLabelFontSize = 15.0f;
         constexpr f32 kLabelPanelAlpha = 0.84f;
         constexpr glm::vec3 kLabelPanel{ 0.07f, 0.09f, 0.13f };
@@ -1098,9 +1102,25 @@ namespace Kestrel::LiftVisuals
             }
             if (!line.Machine.Aerial && pose.Grip >= 0)
             {
-                const auto& root = pose.Transform[3];
-                const auto snow = ground ? ground({ root.x, root.z }) : std::nullopt;
-                pose.Transform[3].y = snow ? *snow : GroundAt(line, glm::vec3(root));
+                const glm::vec3 root(pose.Transform[3]);
+                const glm::vec3 way(std::sin(line.Yaw), 0.0f, std::cos(line.Yaw));
+                const auto height = [&](f32 further)
+                {
+                    const glm::vec3 at = root + way * further;
+                    const auto snow = ground ? ground({ at.x, at.z }) : std::nullopt;
+                    return snow ? *snow : GroundAt(line, at);
+                };
+                pose.Transform[3].y = height(0.0f);
+                // Leaning back with the slope the hand and the hips stay where the carrier has them,
+                // so the skis are that much ahead, on the snow there.
+                const f32 hold = line.Tow ? kHandleMetres : kBarMetres;
+                const auto slope = [&](f32 at)
+                { return 0.5f * (height(at + kHalfSki) - height(at - kHalfSki)); };
+                const f32 below = slope(0.0f);
+                const f32 up = glm::dot(root - line.Stations[0].Origin, way) - line.Bottom.Mark.z - line.Bottom.TakeReach();
+                pose.Snow = LiftBoarding::TowedOver(slope(hold * below / std::sqrt(1.0f + below * below)), way, up, line.Top.Release - pose.FromTop);
+                const f32 ahead = -glm::dot(pose.Snow, way) * hold;
+                pose.Ahead = way * ahead + glm::vec3(0.0f, height(ahead) - pose.Transform[3].y, 0.0f);
             }
             world.Riders.insert_or_assign(rider.Id, pose);
             // Who rode on which side stays known a while after the lift has handed them back.

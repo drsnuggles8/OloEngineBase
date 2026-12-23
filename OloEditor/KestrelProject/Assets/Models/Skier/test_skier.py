@@ -551,7 +551,7 @@ class SkierAuthoringTest(unittest.TestCase):
                 still = 1 - (k / 120 - 1)
                 self.assertLess(hypot(x + beside, z + ahead + reach * still * still), .06, (clip, k / 240))
         # Where the game puts the rider: that far beside and ahead of the carrier (PlaceRider in LiftVisuals.cpp), and
-        # on a slope tilted with it, the skis ahead by the height they are held at (MapRider in GuestCrowd.cpp).
+        # on a slope tilted with it, the skis ahead by the height they are held at (the same).
         for clip, side, beside, ahead, held, low, high in (("TBar", "Left", -.28, .12, .95, .95, 1.35), ("TBarRight", "Right", .28, .12, .95, .95, 1.35), ("RopeTow", "Right", .29, -.26, .80, .66, .96)):
             for slope in (0, .15, .30):
                 tilt = atan(slope)
