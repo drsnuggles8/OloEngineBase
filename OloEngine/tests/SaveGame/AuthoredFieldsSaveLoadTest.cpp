@@ -8,7 +8,7 @@
 // fly camera's speed, an audio source's clip and more, one at a time.
 //
 // The scene file defines what is authored, so it is the oracle here. For every
-// component type of the engine this test
+// component type the save or the scene file holds this test
 //   1. writes a default component as a scene file does,
 //   2. changes every value in that text to one that is not the default and
 //      reads it back,
@@ -30,6 +30,7 @@
 #include "TestTempDir.h"
 
 #include "OloEngine/Asset/AssetManager.h"
+#include "OloEngine/Asset/AssetManager/RuntimeAssetManager.h"
 #include "OloEngine/Gameplay/Inventory/ItemDatabase.h"
 #include "OloEngine/Particle/EmissionShapeUtils.h"
 #include "OloEngine/Localization/LocalizationSystem.h"
@@ -81,8 +82,12 @@ namespace OloEngine::Tests
 
         constexpr u64 kEntity = 0x2193;
 
-        // Component types this test does not drive, each with its reason.
+        // Component types the class test does not drive, each with its reason.
+        // Any other type in the save or the scene file must be driven.
         const std::map<std::string, std::string> kSkippedTypes{
+            { "IDComponent", "the entity's identity: no other test here finds its entity without it" },
+            { "TagComponent", "not a block of its own in the scene file; ARenamedEntityKeepsItsName" },
+            { "DialogueStateComponent", "played state without a block in the scene file; AConversationInProgressComesBack" },
             { "RelationshipComponent", "an invented parent is no scene; HierarchyPreservedAcrossSaveLoadTest" },
             { "DebrisComponent", "spawned in play and left out of the save on purpose (#459)" },
         };
@@ -102,9 +107,22 @@ namespace OloEngine::Tests
             { "TerrainComponent.VoxelVolume.Data", "the packed volume itself; TerrainVoxelAuthoredStateTest" },
         };
 
+        // Values a Seed variant sets because they decide which other keys exist.
+        // Changing one would drop the keys the variant is there for.
+        const std::set<std::string> kChosenBySeed{ "ParticleSystemComponent.EmissionShapeType" };
+
         // ---------------------------------------------------------------------
         // Stand-ins for assets. A scene holds them by handle or path.
         // ---------------------------------------------------------------------
+
+        // Only the asset manager gives an asset its handle, and there is none here.
+        struct HandleSetter : Asset
+        {
+            static void Set(Asset& asset, u64 handle)
+            {
+                (asset.*(&HandleSetter::SetHandle))(AssetHandle(handle));
+            }
+        };
 
         class StubTexture2D final : public Texture2D
         {
@@ -193,14 +211,14 @@ namespace OloEngine::Tests
                 for (u64 i = 0; i < 6; ++i)
                     Textures.push_back(Ref<StubTexture2D>::Create(100 + i));
                 Geometry = Ref<MeshSource>::Create();
-                Geometry->SetHandle(AssetHandle(200));
+                HandleSetter::Set(*Geometry, 200);
                 TileMesh = Ref<Mesh>::Create(Geometry, 0u);
                 TextFont = Ref<Font>::Create(std::filesystem::path(OLO_TEST_EDITOR_ROOT) / "assets/fonts/opensans/OpenSans-Regular.ttf");
-                TextFont->SetHandle(AssetHandle(201));
+                HandleSetter::Set(*TextFont, 201);
                 Override = Ref<Material>::Create();
-                Override->SetHandle(AssetHandle(202));
+                HandleSetter::Set(*Override, 202);
                 Sky = EnvironmentMap::CreateFromTextures(nullptr, nullptr, nullptr, nullptr);
-                Sky->SetHandle(AssetHandle(205));
+                HandleSetter::Set(*Sky, 205);
             }
         };
 
@@ -264,7 +282,12 @@ namespace OloEngine::Tests
         void Seed(InstancedMeshComponent& c, int)
         {
             c.Primitive = MeshPrimitive::Cube;
-            c.Instances.Emplace();
+            c.PlacementAssetHandle = AssetHandle(300);
+            auto& instance = c.Instances.Emplace();
+            instance.EntityID = 3;
+            instance.StableID = 4;
+            instance.Custom = 0.25f;
+            instance.SetCrowdClipIndex(5);
         }
 
         ItemInstance SeededItem()
@@ -509,7 +532,12 @@ namespace OloEngine::Tests
             c.ChildSystems.Emplace(50u);
             c.ChildSystems[0].Duration = 9.0f;
             c.ChildTextures.Add(a.Textures[1]);
-            c.System.SubEmitterModule.Entries.Emplace();
+            auto& entry = c.System.SubEmitterModule.Entries.Emplace();
+            entry.Trigger = SubEmitterEvent::OnBirth;
+            entry.EmitCount = 9u;
+            entry.InheritVelocity = true;
+            entry.InheritVelocityScale = 0.75f;
+            entry.ChildSystemIndex = 0;
         }
         void Bind(MaterialComponent& c, const Assets& a)
         {
@@ -714,8 +742,10 @@ namespace OloEngine::Tests
         Filled FillComponent(const ComponentType& type, const YAML::Node& start)
         {
             const Leaves before = LeavesOf(start[type.Name]);
-            const auto isFilled = [&before](const Leaves& leaves, const std::string& path)
+            const auto isFilled = [&before, &type](const Leaves& leaves, const std::string& path)
             {
+                if (kChosenBySeed.contains(type.Name + "." + path))
+                    return true;
                 const auto now = leaves.find(path);
                 return now != leaves.end() && (now->second != before.at(path) || now->second.contains("seeded"));
             };
@@ -800,19 +830,38 @@ namespace OloEngine::Tests
             }
         }
 
+        // An engine source file with \n line ends, whatever the checkout has.
+        std::string EngineSource(const std::string& file)
+        {
+            std::ifstream in(std::filesystem::path{ OLO_TEST_EDITOR_ROOT }.parent_path() / "OloEngine/src/OloEngine" / file, std::ios::binary);
+            std::ostringstream text;
+            text << in.rdbuf();
+            std::string source = text.str();
+            std::erase(source, '\r');
+            return source;
+        }
+
+        // Every component type a save game writes.
+        std::set<std::string> TypesTheSaveHolds()
+        {
+            const std::string source = EngineSource("SaveGame/Generated/SaveGameComponentCapture.Generated.inl");
+            static const std::regex type{ R"(SAVE_COMPONENT\((\w+),)" };
+            std::set<std::string> types;
+            for (auto it = std::sregex_iterator(source.begin(), source.end(), type); it != std::sregex_iterator(); ++it)
+                types.insert((*it)[1].str());
+            return types;
+        }
+
         // Every key SceneSerializer::SerializeEntity names inside each component's block.
         std::map<std::string, std::set<std::string>> KeysTheSceneWriterNames()
         {
-            const auto sceneDir = std::filesystem::path{ OLO_TEST_EDITOR_ROOT }.parent_path() / "OloEngine/src/OloEngine/Scene";
             std::map<std::string, std::set<std::string>> keys;
-            for (const char* file : { "SceneSerializer.cpp", "Generated/SceneSerializeComponents.Generated.inl" })
+            for (const char* file : { "Scene/SceneSerializer.cpp", "Scene/Generated/SceneSerializeComponents.Generated.inl" })
             {
-                std::ifstream in(sceneDir / file, std::ios::binary);
-                std::ostringstream text;
-                text << in.rdbuf();
-                std::string source = text.str();
+                std::string source = EngineSource(file);
+                // Up to the brace that closes the function: the next one writes scene settings.
                 if (const auto begin = source.find("void SceneSerializer::SerializeEntity("); begin != std::string::npos)
-                    source = source.substr(begin, source.find("bool SceneSerializer::Serialize(", begin) - begin);
+                    source = source.substr(begin, source.find("\n    }\n", begin) - begin);
                 static const std::regex key{ R"(YAML::Key << "(\w+)\")" };
                 std::string component;
                 for (auto it = std::sregex_iterator(source.begin(), source.end(), key); it != std::sregex_iterator(); ++it)
@@ -876,6 +925,12 @@ namespace OloEngine::Tests
 
         const auto types = AuthoredComponentTypes();
         ASSERT_GT(types.size(), 100u);
+        const auto isDriven = [&types](const std::string& name)
+        { return kSkippedTypes.contains(name) || std::ranges::find(types, name, &ComponentType::Name) != types.end(); };
+        const auto savedTypes = TypesTheSaveHolds();
+        ASSERT_GT(savedTypes.size(), 100u) << "the scan of the capture list no longer matches its text";
+        for (const auto& name : savedTypes)
+            EXPECT_TRUE(isDriven(name)) << name << " is in the save, but the scene copy does not take it: test it by name and list it in kSkippedTypes";
         for (const auto& type : types)
         {
             for (int variant = 0; variant < type.Variants; ++variant)
@@ -894,8 +949,8 @@ namespace OloEngine::Tests
 
                 // Two copies of the authored scene: one is played and saved, the
                 // save is loaded over the other.
-                const auto played = Read(filled.Written, type);
-                const auto scene = Read(filled.Written, type);
+                Ref<Scene> played = Read(filled.Written, type);
+                Ref<Scene> scene = Read(filled.Written, type);
                 if (!played || !scene)
                 {
                     ADD_FAILURE() << type.Name << ": the scene reader refuses what the writer wrote";
@@ -944,9 +999,10 @@ namespace OloEngine::Tests
         ASSERT_GT(sourceKeys.size(), 100u) << "the scan of SceneSerializer.cpp no longer matches its text";
         for (const auto& [component, keys] : sourceKeys)
         {
+            EXPECT_TRUE(isDriven(component)) << component << " is in the scene file and no test drives it";
             const auto written = writtenKeys.find(component);
             if (written == writtenKeys.end())
-                continue; // skipped, or not a component of the visitor
+                continue; // in kSkippedTypes, or reported above
             for (const auto& key : keys)
             {
                 if (!written->second.contains(key))
@@ -972,7 +1028,7 @@ namespace OloEngine::Tests
             T& Authored = AuthoredScene->CreateEntityWithUUID(UUID(kEntity), "Entity").AddComponent<T>();
 
             // Loads the played scene's save over the authored one.
-            [[nodiscard]] const T* Load() const
+            [[nodiscard]] const T* Load()
             {
                 const std::vector<u8> save = SaveGameSerializer::CaptureSceneState(*PlayedScene);
                 if (save.empty() || !SaveGameSerializer::RestoreSceneState(*AuthoredScene, save))
@@ -1073,18 +1129,74 @@ namespace OloEngine::Tests
         EXPECT_EQ(restored->Triangles.Num(), triangles);
     }
 
-    TEST_F(AuthoredFieldsSaveLoad, AGeneratedLODChainComesBack)
+    // The levels are memory-only meshes, and destroying their entity releases them.
+    TEST_F(AuthoredFieldsSaveLoad, AGeneratedLODChainComesBackWithItsMeshes)
     {
+        Project::SetAssetManager(Ref<RuntimeAssetManager>::Create(false));
         PlayedAndAuthored<LODGroupComponent> scenes;
         scenes.Played.m_AutoGenerated = scenes.Authored.m_AutoGenerated = true;
-        scenes.Authored.m_LODGroup.Levels.Emplace(AssetHandle(1), 10.0f);
-        scenes.Authored.m_LODGroup.Levels.Emplace(AssetHandle(2), 40.0f);
-        scenes.Authored.m_GeneratedLODHandles = { AssetHandle(1), AssetHandle(2) };
+        for (const f32 distance : { 10.0f, 40.0f })
+        {
+            auto mesh = Ref<Mesh>::Create(Ref<MeshSource>::Create(), 0u);
+            const AssetHandle handle = AssetManager::AddMemoryOnlyAsset(mesh);
+            scenes.Authored.m_LODGroup.Levels.Emplace(handle, distance);
+            scenes.Authored.m_GeneratedLODHandles.Add(handle);
+        }
+        const std::vector<u8> save = SaveGameSerializer::CaptureSceneState(*scenes.PlayedScene);
+        ASSERT_EQ(SaveGameSerializer::Validate(*scenes.AuthoredScene, save), SaveGameRestoreResult::Restored);
+        EXPECT_EQ(scenes.Authored.m_GeneratedLODHandles.Num(), 2) << "a check without a load took the scene's meshes";
+
         const auto* group = scenes.Load();
         ASSERT_TRUE(group);
         EXPECT_TRUE(group->m_AutoGenerated);
         ASSERT_EQ(group->m_LODGroup.Levels.Num(), 2) << "the mesh is drawn at full detail at every distance";
-        EXPECT_EQ(group->m_GeneratedLODHandles.Num(), 2);
+        for (const auto& level : group->m_LODGroup.Levels)
+            EXPECT_TRUE(AssetManager::IsMemoryAsset(level.MeshHandle)) << "the load released the mesh of a level it restored";
+
+        // The restored chain owns them now.
+        const TArray<AssetHandle> owned = group->m_GeneratedLODHandles;
+        ASSERT_EQ(owned.Num(), 2);
+        scenes.AuthoredScene->DestroyEntity(TheEntity(scenes.AuthoredScene));
+        for (const AssetHandle handle : owned)
+            EXPECT_FALSE(AssetManager::IsMemoryAsset(handle)) << "the meshes outlive the entity they were made for";
+    }
+
+    TEST_F(AuthoredFieldsSaveLoad, ARenamedEntityKeepsItsName)
+    {
+        auto played = Scene::Create();
+        [[maybe_unused]] const Entity renamed = played->CreateEntityWithUUID(UUID(kEntity), "Chair lift");
+        auto scene = Scene::Create();
+        [[maybe_unused]] const Entity authored = scene->CreateEntityWithUUID(UUID(kEntity), "Lift");
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*scene, SaveGameSerializer::CaptureSceneState(*played)));
+        Entity restored = TheEntity(scene);
+        ASSERT_TRUE(restored);
+        EXPECT_EQ(restored.GetComponent<TagComponent>().Tag, "Chair lift");
+    }
+
+    TEST_F(AuthoredFieldsSaveLoad, AConversationInProgressComesBack)
+    {
+        PlayedAndAuthored<DialogueStateComponent> scenes;
+        auto& talk = scenes.Played;
+        talk.m_CurrentNodeID = UUID(7);
+        talk.m_State = DialogueState::WaitingForChoice;
+        talk.m_CurrentText = "Which way?";
+        talk.m_CurrentSpeaker = "Warden";
+        for (const char* text : { "Left", "Right" })
+        {
+            auto& choice = talk.m_AvailableChoices.Emplace();
+            choice.Text = text;
+            choice.TargetNodeID = UUID(8);
+            choice.Condition = "open";
+        }
+        talk.m_SelectedChoiceIndex = 0;
+        talk.m_HoveredChoiceIndex = 1;
+        talk.m_TextRevealProgress = 0.5f;
+        talk.m_TextRevealSpeed = 12.0f;
+        const DialogueStateComponent expected = talk;
+        const auto* restored = scenes.Load();
+        ASSERT_TRUE(restored);
+        EXPECT_EQ(restored->m_CurrentSpeaker, "Warden");
+        EXPECT_TRUE(*restored == expected);
     }
 
     // Played state, so the save has it: the scene's journal is the start of the game.

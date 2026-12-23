@@ -1106,6 +1106,13 @@ namespace OloEngine
         RestoreAuthoredFields(staging, scene, &CameraComponent::RuntimeControl, &CameraComponent::FlySpeed);
         RestoreAuthoredFields(staging, scene, &TileRendererComponent::TileMesh);
 
+        // Which components of a prefab instance differ from the prefab. The save has its ids.
+        ForEachAuthoredComponent<PrefabComponent>(staging, scene, [](PrefabComponent& target, const PrefabComponent& source, Entity, Entity)
+                                                  {
+            if (static_cast<u64>(target.m_PrefabID) == static_cast<u64>(source.m_PrefabID) &&
+                static_cast<u64>(target.m_PrefabEntityID) == static_cast<u64>(source.m_PrefabEntityID))
+                target = source; });
+
         // The clip and the event a source plays. The save has its playback settings.
         ForEachAuthoredComponent<AudioSourceComponent>(staging, scene, [](AudioSourceComponent& target, const AudioSourceComponent& source, Entity, Entity)
                                                        {
@@ -1142,7 +1149,8 @@ namespace OloEngine
                 target.m_EnvironmentMap = source.m_EnvironmentMap; });
 
         // A generated LOD chain is not in the save (its levels are memory-only
-        // meshes). The scene load generated one for the same geometry.
+        // meshes). The scene load generated one for the same geometry. The
+        // commit hands over their ownership (RestoreOrValidate).
         ForEachAuthoredComponent<LODGroupComponent>(staging, scene, [](LODGroupComponent& target, const LODGroupComponent& source, Entity saved, Entity original)
                                                     {
             const auto geometry = [](Entity entity)
@@ -1461,6 +1469,14 @@ namespace OloEngine
             return SaveGameRestoreResult::Restored;
 
         // --- All parsing succeeded — commit to real scene ---
+
+        // A restored LOD chain draws the generated meshes of the chain it
+        // replaces. Destroying that entity below would release them, so they
+        // belong to the restored one from here on.
+        ForEachAuthoredComponent<LODGroupComponent>(*staging, scene, [](const LODGroupComponent& target, const LODGroupComponent&, Entity, Entity original)
+                                                    {
+            if (!target.m_GeneratedLODHandles.IsEmpty())
+                original.GetComponent<LODGroupComponent>().m_GeneratedLODHandles.Reset(); });
 
         TGuardValue<bool> committing(scene.m_BlockCheckpointLoad, true);
         const bool restart = scene.StopRuntimeForCheckpoint();
