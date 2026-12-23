@@ -21,7 +21,7 @@ AXLE = RADIUS - kit.SUNK
 ARCH = 0.274
 HUB = AXLE + 0.016  # the arches' middle: a little more air above the tyre than before it
 LAMP = (0.432, 0.602)
-CHORD, TURN = 0.0013, 0.32
+CHORD, TURN = 0.0011, 0.235
 CHART = dict(axis=(-0.58, 0.58), height=0.46, radius=0.62)
 NOSE = Spline((0.12, 1.150), (0.32, 1.205), (0.50, 1.222), (0.64, 1.200), (0.80, 1.095))  # both wings and the front between them, from the side
 BELT = Spline((-1.2, 0.728), (-0.6, 0.764), (0.0, 0.776), (0.5, 0.774), (1.15, 0.738))  # the pressed line under the windows
@@ -75,8 +75,12 @@ def skin() -> tuple[kit.BodyShell, Faces]:
     s.curve("folding roof", top, [Leg((-0.0090, 0), (-0.0070, 0.0070), "rubber", (-1, 0.3), (-0.7, 0.7)), Leg((-0.0070, 0.0070), (0.0, 0.0100), "rubber", (-0.7, 0.7), (0.1, 1)), Leg((0.0, 0.0100), (0.0080, 0.0050), "rubber", (0.1, 1), (0.8, 0.6))], -0.0090, 0.0080, closed=False, inside=(0, 1.4, -0.1), chord=0.0007, longest=0.05)
     rail = s.beside(glass["screen"], glass["backlight"], 0.032, 0.710)
     s.curve("drip rail", rail, [Leg((-0.0110, 0), (-0.0096, 0.0028), "gap", (-1, 0.4), (-1, 0.2)), Leg((-0.0096, 0.0028), (-0.0086, 0.0100), "chrome", (-1, 0.1), (-0.8, 0.6)), Leg((-0.0086, 0.0100), (-0.0045, 0.0114), "chrome", (-0.6, 0.8), (0.3, 1)), Leg((-0.0045, 0.0114), (0.0010, 0.0038), "second", (0.6, 0.8), (0.4, 0.9)), Leg((0.0010, 0.0038), (0.0092, 0), "second", (0.3, 1), (0.1, 1))], -0.0110, 0.0092, closed=False, inside=(0, 1.45, -0.1), chord=0.0010)
+    kit.lamp_hole(s, LAMP, 0.071)
     z = np.linspace(-0.97, 0.97, 420)
     s.guide(s.lift("side", np.stack([z, BELT(z)], -1)), chord=0.0009)
+    for off in (-0.036, 0.036):  # where the pressing begins and ends
+        part = z[(z > -0.86) & (z < 0.86)]
+        s.guide(s.lift("side", np.stack([part, BELT(part) + off], -1)), clear=0.006, chord=0.0012)
     for axle, start, stop in ((FRONT, 5, 184), (REAR, -4, 175)):  # the aprons end higher than the sill
         for r in (ARCH + 0.032, ARCH + 0.042):
             s.guide(s.lift("side", np.array(arc((axle, HUB), r, start, stop))), clear=0.005, chord=0.0007)
@@ -103,11 +107,11 @@ def fittings(s: kit.BodyShell) -> tuple[Faces, Faces]:
     left, once = Faces(), Faces()
     f = s.field
     p, n = s.place("front", *LAMP)
-    left.extend(kit.headlamp(p + (0, 0, 0.003), (0.0, 0.0, 1.0), 0.071, stand=0.015))
+    left.extend(kit.headlamp(p - (0, 0, 0.016), (0.0, 0.0, 1.0), 0.071, stand=0.015))
     p, n = s.place("front", 0.520, 0.452)
-    left.extend(kit.small_lamp(p, unit(n + (0, 0, 0.6)), 0.020, "amber", (1.3, 1.0), segments=20))
+    left.extend(kit.small_lamp(p, unit(n + (0, 0, 0.6)), 0.020, "amber", (1.3, 1.0), segments=16))
     p, n = s.place("rear", 0.500, 0.545)
-    left.extend(kit.small_lamp(p, unit(n + (0, 0, -0.8)), 0.030, "tail", (1.0, 1.35), stand=0.026, segments=24))
+    left.extend(kit.small_lamp(p, unit(n + (0, 0, -0.8)), 0.030, "tail", (1.0, 1.35), stand=0.026, segments=18))
     # A bright line between the headlamps: up in the middle, over the lid's lower edge.
     x = np.linspace(-0.318, 0.318, 23)
     line = s.lift("front", np.stack([np.abs(x), np.full_like(x, 0.492)], -1))
@@ -162,7 +166,7 @@ def fittings(s: kit.BodyShell) -> tuple[Faces, Faces]:
     for y, way in ((0.238, -1), (0.241, 1)):
         once.extend(kit.sheet([(x, y, z) for x, z in pan], "black", (0, way, 0)))
     for z in (FRONT, REAR):
-        left.extend(kit.wheel_well(0.34, 0.622, HUB, z, ARCH + 0.030, segments=20))
+        left.extend(kit.wheel_well(0.34, 0.622, HUB, z, ARCH + 0.030, segments=16))
     return left, once
 
 

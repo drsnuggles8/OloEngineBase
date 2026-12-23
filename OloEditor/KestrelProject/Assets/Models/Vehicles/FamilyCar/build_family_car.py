@@ -20,7 +20,7 @@ RADIUS, RIM, TRACK = 0.322, 0.200, 0.700
 AXLE = RADIUS - kit.SUNK
 ARCH = 0.372
 LAMP = (0.612, 0.722)
-CHORD, TURN = 0.0018, 0.36
+CHORD, TURN = 0.0015, 0.260
 CHART = dict(axis=(-1.42, 1.42), height=0.34, radius=0.70)
 NOSE = Spline((0.15, 1.975), (0.38, 2.048), (0.62, 2.076), (0.80, 2.060), (0.95, 1.975))  # the front from the side, one line from wing to wing
 TAIL = Spline((0.15, -2.030), (0.42, -2.105), (0.70, -2.118), (0.86, -2.080), (1.00, -1.960))
@@ -36,8 +36,8 @@ def body(estate: bool) -> Field:
         top=Spline((0.7, 1.022), (1.1, 1.014), (1.5, 0.984), (1.85, 0.932), (2.15, 0.868)), waist=flat(0.62), base=flat(0.10), half=Spline((0.7, 0.535), (1.2, 0.515), (1.6, 0.480), (2.15, 0.410)),
         front=Spline((0.55, 2.025), (0.72, 2.066), (0.86, 2.062), (0.97, 2.010), (1.05, 1.900)), back=flat(-0.1), middle=1.1, side=4.4, up=3.2, down=3.0, nose=7.0, tail=4.0, blend=0.055)
     wing = Solid(
-        top=Spline((-0.2, 0.760), (0.5, 0.868), (1.05, 0.908), (1.6, 0.902), (2.10, 0.850)), waist=flat(0.60), base=flat(-0.20), half=Spline((-0.2, 0.182), (0.6, 0.198), (1.35, 0.205), (2.10, 0.192)), front=NOSE, back=flat(-0.70),
-        middle=1.15, centre=0.602, side=3.4, up=2.9, down=3.0, nose=7.0, tail=2.6, blend=0.110)
+        top=Spline((-0.2, 0.760), (0.5, 0.872), (1.05, 0.920), (1.6, 0.914), (2.10, 0.858)), waist=flat(0.60), base=flat(-0.20), half=Spline((-0.2, 0.184), (0.6, 0.203), (1.35, 0.211), (2.10, 0.197)), front=NOSE, back=flat(-0.70),
+        middle=1.15, centre=0.602, side=2.6, up=2.2, down=3.0, nose=7.0, tail=2.6, blend=0.110)
     hip = Solid(
         top=Spline((-2.15, 0.845), (-1.7, 0.900), (-1.2, 0.902), (-0.7, 0.845), (-0.2, 0.720)), waist=flat(0.58), base=flat(-0.20), half=Spline((-2.15, 0.188), (-1.2, 0.200), (-0.2, 0.175)), front=flat(0.25), back=TAIL,
         middle=-1.25, centre=0.610, side=3.4, up=2.9, down=3.0, nose=2.3, tail=6.5, blend=0.085)
@@ -100,8 +100,12 @@ def skin(estate: bool) -> tuple[kit.BodyShell, Faces]:
         rail = s.beside(glass["screen"], glass["backlight"], 0.034, 0.838)
         s.curve("drip rail", rail, [Leg((-0.0120, 0), (-0.0105, 0.0030), "gap", (-1, 0.4), (-1, 0.2)), Leg((-0.0105, 0.0030), (-0.0095, 0.0110), "chrome", (-1, 0.1), (-0.8, 0.6)), Leg((-0.0095, 0.0110), (-0.0050, 0.0125), "chrome", (-0.6, 0.8), (0.3, 1)), Leg((-0.0050, 0.0125), (0.0010, 0.0040), "second", (0.6, 0.8), (0.4, 0.9)), Leg((0.0010, 0.0040), (0.0100, 0), "second", (0.3, 1), (0.1, 1))], -0.0120, 0.0100, closed=False, inside=(0, 1.6, -0.3), chord=0.0013)
         seeds.append(("top", (0.05, -0.3), "second", 0))
+    kit.lamp_hole(s, LAMP, 0.092)
     z = np.linspace(-1.86, 1.88, 700)
     s.guide(s.lift("side", np.stack([z, BELT(z)], -1)), chord=0.0010)
+    for off in (-0.042, 0.042):  # where the pressing begins and ends
+        part = z[(z > -1.60) & (z < (0.98 if off > 0 else 1.70))]
+        s.guide(s.lift("side", np.stack([part, BELT(part) + off], -1)), clear=0.006, chord=0.0014)
     for axle in (FRONT, REAR):
         for r in (ARCH + 0.040, ARCH + 0.050):
             s.guide(s.lift("side", np.array(arc((axle, hub), r, -6, 186))), clear=0.004, chord=0.0009)
@@ -127,12 +131,12 @@ def fittings(s: kit.BodyShell, estate: bool) -> tuple[Faces, Faces]:
     f = s.field
     plate = "plate3" if estate else "plate2"
     p, n = s.place("front", *LAMP)
-    left.extend(kit.headlamp(p + (0, 0, 0.004), (0.0, 0.0, 1.0), 0.092))
+    left.extend(kit.headlamp(p - (0, 0, 0.020), (0.0, 0.0, 1.0), 0.092))
     p, n = s.place("front", 0.630, 0.515)
-    left.extend(kit.small_lamp(p, unit(n + (0, 0, 0.6)), 0.023, "amber", (1.6, 1.0), segments=20))
+    left.extend(kit.small_lamp(p, unit(n + (0, 0, 0.6)), 0.023, "amber", (1.6, 1.0), segments=16))
     # Tail lamps: upright glasses at the wings' ends, a small amber one under each.
     p, n = s.place("rear", 0.655, 0.705)
-    left.extend(kit.small_lamp(p, unit(n + (0, 0, -1.2)), 0.034, "tail", (1.0, 2.2), stand=0.030, segments=24))
+    left.extend(kit.small_lamp(p, unit(n + (0, 0, -1.2)), 0.034, "tail", (1.0, 2.2), stand=0.030, segments=18))
     # The flank's bright line runs level from the lamp and drops in one step behind the front door.
     line = flowing([(1.88, 0.768), (1.0, 0.764), (0.15, 0.752), (-0.20, 0.728), (-0.52, 0.690), (-0.88, 0.728), (-1.30, 0.752), (-1.93, 0.748)])
     left.extend(kit.flank_line(s, line, (0.662, -0.2800, -0.951 if not estate else -0.957), 0.020, 0.0075, tips=(0.16, 0.16)))
@@ -189,7 +193,7 @@ def fittings(s: kit.BodyShell, estate: bool) -> tuple[Faces, Faces]:
     for y, way in ((0.273, -1), (0.276, 1)):
         once.extend(kit.sheet([(x, y, z) for x, z in pan], "black", (0, way, 0)))
     for z in (FRONT, REAR):
-        left.extend(kit.wheel_well(0.41, 0.778, AXLE + 0.012, z, 0.402, segments=20))
+        left.extend(kit.wheel_well(0.41, 0.778, AXLE + 0.012, z, 0.402, segments=16))
     if estate:  # a drip rail over the doors only: the car is one colour
         rail = s.path(("side", 0.180, 1.462), ("side", -0.4, 1.468), ("side", -1.2, 1.462), ("side", -1.70, 1.440))
         left.extend(s.strip(s.curve("rail", rail, kit.moulding(0.014, 0.010, "paint"), 0, closed=False, cuts=False, inside=(0, 1.6, -0.5), chord=0.003)))

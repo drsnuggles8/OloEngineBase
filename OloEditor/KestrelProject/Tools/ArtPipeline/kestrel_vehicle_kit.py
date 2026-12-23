@@ -30,7 +30,7 @@ from kestrel_publish import publish
 from kestrel_scans import SHEET, TRIMS
 from kestrel_shell import Faces, Field, Leg, Shell, Spline, rounded, unit
 
-ALPHA = {"CarGlass": 0.38, "CarLens": 0.40}
+ALPHA = {"CarGlass": 0.38, "CarLens": 0.30}
 SUNK = 0.028  # how deep a tyre stands in trodden snow
 
 # --- strips along the curves of a body ----------------------------------------------------------
@@ -263,7 +263,7 @@ def turned(centre, axis, profile, segments: int = 24, stretch=(1.0, 1.0), up=(0,
             uv = np.stack([u0 + (u1 - u0) * (0.5 + 0.5 * points[..., 0] / biggest / stretch[0]), v0 + (v1 - v0) * (0.5 + 0.5 * points[..., 1] / biggest / stretch[1])], -1)
         else:
             turns = max(1, round(math.tau * q[:, 0].max() / 2.0 * 2)) / 2
-            across = (v0 + (v1 - v0) * s / s[-1]) if token in ("tyre", "tread") else v0 + s * min(0.5, (v1 - v0) * 0.98 / s[-1])
+            across = (v0 + (v1 - v0) * s / s[-1]) if token in ("tyre", "tread") else v1 - 0.01 - s * 0.5 if token in ("paint", "night") else v0 + s * min(0.5, (v1 - v0) * 0.98 / s[-1])
             uv = np.stack([np.broadcast_to(np.linspace(0, turns, segments + 1)[None], (len(q), segments + 1)), np.broadcast_to(across[:, None], (len(q), segments + 1))], -1)
         out.grid(points @ m + np.asarray(centre, float), normals @ m, uv, token)
         walked += s[-1]
@@ -447,7 +447,7 @@ def heavy_wheel(radius: float, width: float, rim: float, twin: float = 0.0, disc
     return out.extend(turned((-twin, 0, 0), (-1, 0, 0), [("black", [(rim + 0.004, w * 0.60), (0.0, w * 0.45)])], 14))
 
 
-def slotted(outer, inner, segments: int, token: str, depth: float = 0.007) -> Faces:
+def slotted(outer, inner, segments: int, token: str, depth: float = 0.020) -> Faces:
     """The ring of a wheel disc between two (radius, height) circles with a slot through every other pair of its cells: cooling air
     for the drum. Each slot has its rolled edge; behind it the drum is dark."""
     out = Faces()
@@ -463,7 +463,7 @@ def slotted(outer, inner, segments: int, token: str, depth: float = 0.007) -> Fa
     normal = lambda k: np.array([lean[0], math.cos(a[k]) * lean[1], math.sin(a[k]) * lean[1]])  # noqa: E731
     tex = lambda t, k: (a[k] * ra / 2, v0 + 0.004 + t * 0.018)  # noqa: E731
     for k in range(segments):
-        spans = [(0.0, 0.26), (0.74, 1.0)] if k % 4 < 2 else [(0.0, 0.26), (0.26, 0.74), (0.74, 1.0)]
+        spans = [(0.0, 0.18), (0.82, 1.0)] if k % 4 < 2 else [(0.0, 0.18), (0.18, 0.82), (0.82, 1.0)]
         for s, t in spans:
             q = [at(s, k), at(s, k + 1), at(t, k + 1), at(t, k)]
             n = [normal(k), normal(k + 1), normal(k + 1), normal(k)]
@@ -473,14 +473,14 @@ def slotted(outer, inner, segments: int, token: str, depth: float = 0.007) -> Fa
             out.add(q, n, c, token)
         if k % 4 < 2:  # the slot's walls
             back = np.array([-depth, 0, 0])
-            walls = [(at(0.26, k), at(0.26, k + 1), -1), (at(0.74, k), at(0.74, k + 1), 1)]
+            walls = [(at(0.18, k), at(0.18, k + 1), -1), (at(0.82, k), at(0.82, k + 1), 1)]
             radial = np.array([0, math.cos((a[k] + a[k + 1]) / 2), math.sin((a[k] + a[k + 1]) / 2)])
             for p, q, way in walls:
                 out.extend(sheet([p, q, q + back, p + back], token, radial * way))
             for edge, way in ((k, 1), (k + 1, -1)):
                 if (edge - (k - k % 4)) in (0, 2):
                     along = np.array([0, -math.sin(a[edge]), math.cos(a[edge])]) * way
-                    p, q = at(0.26, edge), at(0.74, edge)
+                    p, q = at(0.18, edge), at(0.82, edge)
                     out.extend(sheet([p, q, q + back, p + back], token, along))
     return out
 
@@ -504,19 +504,27 @@ def wheel_well(x_in: float, x_out: float, y: float, z: float, radius: float, seg
 # --- on the body --------------------------------------------------------------------------------
 
 
-def headlamp(centre, axis, radius: float = 0.085, stand: float = 0.017, segments: int = 40, depth: float = 0.052) -> Faces:
-    """A headlamp let into its pod: a rolled bright rim with its screw, ribbed glass, and behind the glass the silvered bowl, the
-    bulb and the cap that shades it. `centre` is where its axis meets the body; the body behind it stays closed and unseen."""
-    r, c = radius, np.asarray(centre, float)
+def lamp_hole(shell: "BodyShell", at, radius: float) -> None:
+    """The hole a headlamp sits in, `at` its middle seen from the front. Without it the panel stands before the lamp's bowl, and one
+    sees paint behind the glass. Draw it with the other curves; the piece inside gets no seed, so it is left out."""
+    ring = [(at[0] + math.cos(a) * radius * 1.03, at[1] + math.sin(a) * radius * 1.03) for a in np.linspace(0, math.tau, 121)[:-1]]
+    line = shell.lift("front", ring)
+    shell.curve(f"lamp {at[0]:.2f} {at[1]:.2f}", line, [Leg((-0.0040, 0), (0.0, -0.0300), "black", (1, 0), (1, 0))], -0.0040, inside=line.mean(0), chord=0.0012)
+
+
+def headlamp(centre, axis, radius: float = 0.085, stand: float = 0.017, segments: int = 32, depth: float = 0.0, painted: bool = True) -> Faces:
+    """A headlamp let into its pod (`lamp_hole`): a rolled bright rim with its screw on a thin rubber ring and a painted barrel (`painted`: in the body's colour), ribbed glass, and behind the glass
+    the silvered bowl, the bulb and the cap that shades it. `centre` is where its axis meets the body."""
+    r, c, depth = radius, np.asarray(centre, float), depth or radius * 0.78
     m = frame(axis)
-    out = turned(c, axis, [("rubber", [(r * 1.125, -0.012), (r * 1.125, stand * 0.20), (r * 1.095, stand * 0.30)]), ("chrome", [(r * 1.098, stand * 0.24), (r * 1.092, stand * 0.66), (r * 1.050, stand), (r * 1.000, stand * 0.98), (r * 0.968, stand * 0.74), (r * 0.960, stand * 0.35)])], segments)
+    out = turned(c, axis, [("paint" if painted else "night", [(r * 1.118, -0.028), (r * 1.118, stand * 0.02)]), ("rubber", [(r * 1.130, stand * 0.0), (r * 1.130, stand * 0.20), (r * 1.095, stand * 0.30)]), ("chrome", [(r * 1.098, stand * 0.24), (r * 1.092, stand * 0.66), (r * 1.050, stand), (r * 1.000, stand * 0.98), (r * 0.968, stand * 0.74), (r * 0.960, stand * 0.35)])], segments)
     # The glass: a dome with a flat rim.
     out.extend(turned(c, axis, [("lens", [(r * 0.958, stand * 0.45), (r * 0.90, stand * 0.80), (r * 0.72, stand * 1.30), (r * 0.42, stand * 1.72), (0.0, stand * 1.92)])], segments))
-    # The bowl is seen from its open side, so its profile runs inwards and back. Its floor stands clear of the pod's skin.
-    bowl = [(r * 0.955 * math.sqrt(1 - t), stand * 0.40 - depth * t) for t in (0.0, 0.12, 0.30, 0.52, 0.74, 0.90)] + [(0.0, stand * 0.40 - depth)]
+    # The bowl is a parabola. It is seen from its open side, so its profile runs inwards and back.
+    bowl = [(r * 0.955 * math.sqrt(1 - t), stand * 0.40 - depth * t) for t in (0.0, 0.14, 0.36, 0.62, 0.86)] + [(0.0, stand * 0.40 - depth)]
     out.extend(turned(c, axis, [("silver", bowl)], segments * 3 // 4))
-    out.extend(turned(c, axis, [("bakelite", [(0.010, -depth * 0.80), (0.013, -depth * 0.55), (0.010, -depth * 0.36), (0.0, -depth * 0.30)])], 12))
-    out.extend(turned(c, axis, [("silver", [(0.0125, -depth * 0.30), (0.0130, -depth * 0.18), (0.009, -depth * 0.10), (0.0, -depth * 0.07)])], 12))
+    out.extend(turned(c, axis, [("bakelite", [(0.012, -depth * 0.90), (0.014, -depth * 0.70), (0.010, -depth * 0.55), (0.0, -depth * 0.50)])], 8))
+    out.extend(turned(c, axis, [("silver", [(0.0130, -depth * 0.52), (0.0140, -depth * 0.36), (0.010, -depth * 0.24), (0.0, -depth * 0.20)])], 10))
     return out.extend(dome(c - m[1] * r * 1.050 + m[2] * stand * 0.96, m[2] - m[1] * 0.3, 0.0042))
 
 
@@ -536,7 +544,7 @@ def small_lamp(centre, axis, radius: float, token: str, stretch=(1.0, 1.0), up=(
     ], segments, stretch, up)
 
 
-def bumper(shell: Shell, front: bool, y: float, off: float, reach: float, count: int = 22, height: float = 0.088, token: str = "chrome", stiff: int = 7) -> tuple[Faces, np.ndarray]:
+def bumper(shell: Shell, front: bool, y: float, off: float, reach: float, count: int = 17, height: float = 0.088, token: str = "chrome", stiff: int = 7) -> tuple[Faces, np.ndarray]:
     """A pressed blade that follows the body at one height, `off` metres before it, round to where the wing's side begins.
 
     `reach` is the z where it ends. Returns the whole blade and its line, middle plane first, on the left side."""
@@ -598,7 +606,7 @@ def on_bumper(path: np.ndarray, y: float, token: str, size=sheets.PLATE) -> Face
     return out
 
 
-def overrider(at, sign: float = 1.0, segments: int = 16, token: str = "chrome") -> Faces:
+def overrider(at, sign: float = 1.0, segments: int = 12, token: str = "chrome") -> Faces:
     """The upright horn on a bumper with a rubber strip down its front. `at`: a point of the blade's line; `sign`: +1 in front."""
     at = np.asarray(at, float)
     out = turned(at, (0, 1, 0), [(token, [(0.0, -0.080), (0.012, -0.077), (0.021, -0.066), (0.027, -0.040), (0.0290, 0.0), (0.0270, 0.040), (0.0205, 0.068), (0.011, 0.082), (0.0, 0.086)])], segments, (1.0, 1.55), up=(0, 0, 1))

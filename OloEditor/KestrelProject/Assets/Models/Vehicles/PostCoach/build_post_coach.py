@@ -79,7 +79,7 @@ LEAF = [Leg((0.0019, -0.0300), (0.0019, -0.0072), "paint", (-1, 0), (-1, 0.05)),
 
 def passengers(way: str) -> tuple[kit.BodyShell, Faces]:
     """The box's skin on one side. `way`: "shut" with the door in its gap, "open" with the hole, "leaf" the door alone."""
-    s = kit.BodyShell(box(), chord=0.0020, sizes=(0.026, 0.320), turn=0.34, **BOX)
+    s = kit.BodyShell(box(), chord=0.0018, sizes=(0.026, 0.320), turn=0.280, **BOX)
     s.wheels = (FRONT, REAR)
     door = s.side(DOOR)
     glass = {}
@@ -121,7 +121,7 @@ def passengers(way: str) -> tuple[kit.BodyShell, Faces]:
 
 
 def bonnet_and_wings() -> tuple[kit.BodyShell, Faces]:
-    s = kit.BodyShell(nose(), chord=0.0018, sizes=(0.020, 0.200), turn=0.33, **NOSE)
+    s = kit.BodyShell(nose(), chord=0.0015, sizes=(0.019, 0.200), turn=0.250, **NOSE)
     s.wheels = (FRONT, REAR)
     line = [(FRONT + ARCH + 0.045, 0.510), *arc((FRONT, HUB), ARCH, 6, 178), (FRONT - ARCH - 0.004, 0.475, 0.020), (BULKHEAD + 0.055, 0.475)]
     low = s.side(line, closed=False)
@@ -134,6 +134,7 @@ def bonnet_and_wings() -> tuple[kit.BodyShell, Faces]:
     s.curve("bonnet", s.path(("near", 0, 1.462, 3.90), ("near", 0.36, 1.455, 3.88), ("near", 0.520, 1.385, 3.78, 0.080), ("near", 0.605, 1.320, 3.20), ("near", 0.672, 1.300, 2.480, 0.070), ("near", 0.48, 1.640, 2.475), ("near", 0, 1.668, 2.475)), kit.GAP, *kit.GAP_AT, closed=False, inside=(0, 1.5, 3.1), chord=0.0010)
     frame = [Leg((-0.0300, 0), (-0.0275, 0.0080), "chrome", (-1, 0.2), (-0.85, 0.5)), Leg((-0.0275, 0.0080), (-0.0180, 0.0150), "chrome", (-0.85, 0.5), (-0.1, 1)), Leg((-0.0180, 0.0150), (-0.0075, 0.0110), "chrome", (-0.1, 1), (0.6, 0.8)), Leg((-0.0075, 0.0110), (0, -0.0070), "chrome", (0.6, 0.8), (1, 0.15)), Leg((0, -0.0070), (0.003, -0.080), "black", (1, 0), (1, 0))]
     s.curve("mouth", s.pane("front", 0.690, 1.300, 0.300, 0.352, 0.105, (-0.006, 0.026), 0.125), frame, -0.0300, closed=False, inside=(0, 1.0, 3.95), chord=0.0007)
+    kit.lamp_hole(s, LAMP, 0.112)
     for r in (ARCH + 0.045, ARCH + 0.060):
         s.guide(s.lift("side", np.array(arc((FRONT, HUB), r, 8, 176))), clear=0.006, chord=0.0006)
     # The wings are bolted to the bonnet's foot and painted dark: triangle edges run along the joint, and a rubber bead covers it.
@@ -182,7 +183,7 @@ def outside(s: kit.BodyShell, n: kit.BodyShell) -> tuple[Faces, Faces, Faces]:
     left, once, right = Faces(), Faces(), Faces()
     # --- the front
     p, _ = n.place("front", *LAMP)
-    left.extend(kit.headlamp(p + (0, 0, 0.004), (0.0, 0.0, 1.0), 0.112, stand=0.020))
+    left.extend(kit.headlamp(p - (0, 0, 0.022), (0.0, 0.0, 1.0), 0.112, stand=0.020, painted=False))
     p, m = n.place("front", 0.985, 0.680)
     left.extend(kit.small_lamp(p, unit(m + (0, 0, 0.6)), 0.030, "amber", (1.0, 1.0), segments=20))
     for x in np.linspace(0.0, 0.312, 8):  # a harp of upright bars

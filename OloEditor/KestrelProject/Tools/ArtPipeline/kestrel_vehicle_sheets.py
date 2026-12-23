@@ -56,7 +56,7 @@ TRIMS = {
 PAINTS = {
     "Dove": ((0.235, 0.385, 0.500), (0.800, 0.770, 0.665), (0.420, 0.405, 0.380)),
     "Ivory": ((0.810, 0.775, 0.655), (0.810, 0.775, 0.655), (0.430, 0.120, 0.090)),
-    "Wine": ((0.340, 0.040, 0.050), (0.340, 0.040, 0.050), (0.560, 0.480, 0.360)),
+    "Wine": ((0.265, 0.038, 0.048), (0.265, 0.038, 0.048), (0.560, 0.480, 0.360)),
     "Reed": ((0.395, 0.540, 0.450), (0.815, 0.795, 0.700), (0.330, 0.375, 0.330)),
     "Fawn": ((0.560, 0.455, 0.325), (0.300, 0.185, 0.120), (0.360, 0.235, 0.160)),
     "Night": ((0.050, 0.064, 0.100), (0.050, 0.064, 0.100), (0.360, 0.080, 0.070)),
@@ -117,13 +117,13 @@ def road_film(rng, height: int, width: int) -> tuple[np.ndarray, np.ndarray, np.
     broad = noise(height, width, 6, rng, 4)
     grain = noise(height, width, 110, rng, 5)
     reach = np.clip((down - 0.30 + 0.30 * (broad - 0.5)) / 0.62, 0, 1) ** 1.15
-    dust = np.clip(reach * (0.90 + 1.0 * (broad - 0.5)) + 0.85 * (grain - 0.5) * np.sqrt(reach) * (0.25 + 0.75 * reach), 0, 1)
+    dust = np.clip(reach * (0.95 + 0.55 * (broad - 0.5)) + 0.26 * (grain - 0.5) * np.sqrt(reach) * (0.25 + 0.75 * reach) + 0.35 * np.clip((down - 0.78) / 0.22, 0, 1), 0, 1)
     # Spray: droplets thrown up behind the wheels, more of them the lower they are, each dried to a ring.
     drops = np.zeros((height, width), np.float32)
     y, x = np.mgrid[0:height, 0:width].astype(np.float32)
-    for _ in range(1500):
+    for _ in range(900):
         cy = height * (1 - rng.random() ** 1.5 * 0.66)
-        cx, r = rng.uniform(0, width), rng.uniform(1.2, 4.6) * width / 2048 * (1 + 0.8 * rng.random() ** 6)
+        cx, r = rng.uniform(0, width), rng.uniform(1.0, 3.0) * width / 2048 * (1 + 0.8 * rng.random() ** 6)
         a, b = int(max(0, cy - 3 * r)), int(min(height, cy + 3 * r + 1))
         c, d = int(max(0, cx - 3 * r)), int(min(width, cx + 3 * r + 1))
         if a >= b or c >= d:
@@ -135,7 +135,7 @@ def road_film(rng, height: int, width: int) -> tuple[np.ndarray, np.ndarray, np.
     track = np.clip((run - 0.60) * 4, 0, 1) * np.clip(down * 2.2 - 0.5, 0, 1)
     crust = np.clip((noise(height, width, 160, rng, 4) - 0.56) * 6, 0, 1) * np.clip((noise(height, width, 8, rng, 4) - 0.42) * 4, 0, 1)
     salt = np.clip(0.75 * crust * reach + 0.5 * np.clip(blur(track, 3 * width / 2048) - 0.8 * track, 0, 1), 0, 1)
-    dust = np.clip(dust * (1 - 0.45 * track), 0, 1)
+    dust = np.clip(dust * (1 - 0.16 * track), 0, 1)
     return np.clip(dust, 0, 1), salt, drops
 
 
@@ -147,11 +147,13 @@ def painted_body(colour, film, rng, height: int, width: int) -> Surface:
     s.color *= (0.985 + 0.03 * noise(height, width, 4, rng, 3))[..., None]
     # The film is thin: on a pale car it darkens a little, on a dark one it greys a lot.
     thin = 0.80 - 0.30 * float(np.dot(colour, (0.2126, 0.7152, 0.0722)))
-    for mask, tone, strength in ((dust, (0.455, 0.425, 0.385), thin), (drops, (0.46, 0.435, 0.40), 0.6 * thin), (salt, (0.735, 0.735, 0.72), 0.55)):
+    for mask, tone, strength in ((dust, (0.500, 0.498, 0.490), thin), (drops, (0.520, 0.515, 0.505), 0.28 * thin), (salt, (0.700, 0.705, 0.705), 0.34)):
         k = (mask * strength)[..., None]
         s.color = s.color * (1 - k) + np.asarray(tone, np.float32) * k
     cover = np.clip(dust * 0.95 + 0.6 * drops + 0.7 * salt, 0, 1)
-    s.rough = np.clip(0.065 + 0.70 * cover, 0, 1)
+    s.rough = np.clip(0.050 + 0.72 * cover, 0, 1)
+    # Waxed enamel throws back more than bare plastic: a little of it is written as metal, which a two-value material has no other way to say.
+    s.metal = np.full((height, width), 0.14, np.float32) * (1 - cover)
     grain = noise(height, width, 220, rng, 3)
     s.slope = gradient((0.00016 * grain + 0.00012 * drops) * cover, SHEET_METRES / width)
     s.ao = 1 - 0.10 * cover
@@ -185,7 +187,7 @@ def number_plate(text: str, ground, colour, film, rng, height: int, width: int) 
     white = np.maximum(rim, ink)[..., None]
     s.color = s.color * (1 - white) + np.asarray(colour, np.float32) * white
     dust = np.clip(film[0][-height:, :width] * 0.55 * np.linspace(0.15, 1, height, dtype=np.float32)[:, None] + 0.35 * film[2][-height:, :width], 0, 1)[..., None]
-    s.color = s.color * (1 - dust) + np.array([0.42, 0.39, 0.35], np.float32) * dust
+    s.color = s.color * (1 - dust) + np.array([0.47, 0.465, 0.455], np.float32) * dust
     s.rough = np.clip(0.30 + 0.45 * dust[..., 0], 0, 1)
     return s
 
@@ -215,7 +217,7 @@ def paint_map(name: str) -> Surface:
 def chrome(rng, height, width) -> Surface:
     s = blank(height, width, (0.86, 0.865, 0.86), 0.055, 1.0)
     haze = np.clip((noise(height, width, 12, rng, 5) - 0.50) * 2.6, 0, 1)
-    pits = np.clip((noise(height, width, 190, rng, 4) - 0.76) * 9, 0, 1) * np.clip((noise(height, width, 7, rng, 3) - 0.52) * 3, 0, 1)
+    pits = 0.6 * np.clip((noise(height, width, 230, rng, 4) - 0.78) * 9, 0, 1) * np.clip((noise(height, width, 7, rng, 3) - 0.55) * 3, 0, 1)
     s.color = np.clip(s.color * (1 - 0.16 * haze)[..., None], 0, 1)
     s.color = s.color * (1 - pits[..., None]) + np.array([0.34, 0.20, 0.12], np.float32) * pits[..., None]
     s.rough = np.clip(0.055 + 0.16 * haze + 0.5 * pits, 0, 1)
@@ -247,7 +249,7 @@ def rubber(rng, height, width, tone=0.030) -> Surface:
 
 def tyre_wall(rng, height, width) -> Surface:
     """A tyre's side from the rim (last row) to the shoulder (row 0): scuff rib, fine ribs, dust thrown up from the road. No maker's name."""
-    s = rubber(rng, height, width, 0.052)
+    s = rubber(rng, height, width, 0.040)
     v = np.arange(height, dtype=np.float32)[:, None] / height
     ribs = np.exp(-(((v - 0.30) / 0.030) ** 2)) + 0.8 * np.exp(-(((v - 0.86) / 0.035) ** 2)) + 0.35 * np.clip(np.sin(v * math.tau * 26), 0, 1) * ((v > 0.38) & (v < 0.52))
     x = np.arange(width, dtype=np.float32)[None, :] / width
@@ -256,13 +258,13 @@ def tyre_wall(rng, height, width) -> Surface:
     # The tyre's size, moulded twice round the wall. No maker's name: there is none.
     words = np.zeros((height, width), np.float32)
     for left in (0.10, 0.60):
-        words = np.maximum(words, scans.lettering("5.20-13  WINTER", height, width, 6.6, 1.0, y=0.62, spacing=2.2, left=left))
-    height_map = height_map + 0.0016 * words
+        words = np.maximum(words, scans.lettering("5.20-13  WINTER", height, width, 11.5, 1.9, y=0.665, spacing=2.4, left=left))
+    height_map = height_map + 0.0022 * words
     s.slope = s.slope + np.clip(gradient(blur(height_map, 2), working_pixel()), -1, 1)
     dust = np.clip(0.55 * (1 - v) + 0.34 + 0.8 * (noise(height, width, 10, rng, 5) - 0.5), 0, 1) * (1 - 0.35 * knobs)
     raised = np.clip(ribs + words, 0, 1)[..., None]
-    s.color = s.color * (1 - 0.55 * dust[..., None]) + np.array([0.33, 0.33, 0.325], np.float32) * 0.55 * dust[..., None]
-    s.color = np.clip(s.color * (1 + 0.55 * raised), 0, 1)
+    s.color = s.color * (1 - 0.36 * dust[..., None]) + np.array([0.29, 0.295, 0.30], np.float32) * 0.36 * dust[..., None]
+    s.color = np.clip(s.color + 0.085 * raised, 0, 1)
     snow = np.clip((noise(height, width, 26, rng, 4) - 0.60) * 7, 0, 1) * np.clip(1.0 - v * 3.2, 0, 1)
     s.color = s.color * (1 - 0.8 * snow[..., None]) + np.array([0.80, 0.82, 0.85], np.float32) * 0.8 * snow[..., None]
     s.rough = np.clip(s.rough + 0.2 * dust, 0, 1)
@@ -294,9 +296,10 @@ def tyre_tread(rng, height, width) -> Surface:
 def wheel_enamel(rng, height, width) -> Surface:
     """Ivory stove enamel on a wheel disc; brake dust and salt."""
     s = blank(height, width, (0.780, 0.745, 0.640), 0.24)
-    grime = np.clip((noise(height, width, 11, rng, 5) - 0.30) * 1.9, 0, 1)
-    s.color = s.color * (1 - 0.55 * grime[..., None]) + np.array([0.36, 0.335, 0.30], np.float32) * 0.55 * grime[..., None]
-    s.rough = np.clip(0.24 + 0.45 * grime, 0, 1)
+    v = np.linspace(0, 1, height, dtype=np.float32)[:, None]
+    grime = np.clip((noise(height, width, 11, rng, 5) - 0.26) * 1.7 + 0.30 * np.abs(2 * v - 1) ** 2 + 0.7 * (noise(height, width, 70, rng, 4) - 0.5), 0, 1)
+    s.color = s.color * (1 - 0.72 * grime[..., None]) + np.array([0.40, 0.392, 0.375], np.float32) * 0.72 * grime[..., None]
+    s.rough = np.clip(0.26 + 0.50 * grime, 0, 1)
     return s
 
 
@@ -313,7 +316,7 @@ def lamp_glass(rng, height: int, width: int) -> Surface:
     y, x = np.mgrid[0:height, 0:width].astype(np.float32)
     u, v = (x + 0.5) / width * 2 - 1, (y + 0.5) / height * 2 - 1
     r = np.hypot(u, v)
-    s = blank(height, width, (0.86, 0.875, 0.87), 0.05, 0.30)
+    s = blank(height, width, (0.66, 0.68, 0.675), 0.05, 0.45)
     middle = np.clip((0.30 - np.abs(v)) * 30, 0, 1)
     broad, fine = np.abs(np.sin(u * math.pi * 13)), np.abs(np.sin(u * math.pi * 26))
     ribs = (broad * (1 - middle) + 0.6 * fine * middle) * np.clip((0.985 - r) * 60, 0, 1)
@@ -411,7 +414,7 @@ def trim_vehicle(rng) -> Surface:
     dark = blank(*sheet.size("bakelite"), (0.70, 0.655, 0.54), 0.22)
     dark.color = np.clip(dark.color * (0.94 + 0.12 * noise(*dark.shape, 10, rng, 4))[..., None], 0, 1)
     sheet.put("bakelite", dark)
-    bright = blank(*sheet.size("silver"), (0.96, 0.965, 0.96), 0.24, 0.12)  # a lamp's silvered bowl: bright whatever it mirrors
+    bright = blank(*sheet.size("silver"), (0.95, 0.955, 0.95), 0.13, 1.0)  # a lamp's silvered bowl
     sheet.put("silver", bright)
     sheet.put("strap", scans.regrade(scans.fit(scan_leather(), *sheet.size("strap")), (0.25, 0.145, 0.085)))
     sheet.put("gap", blank(*sheet.size("gap"), (0.006, 0.006, 0.007), 0.95))
