@@ -161,6 +161,8 @@ TEST_F(BoatWakeTrailHistoryTest, AnOriginRebaseMovesTheTrailWithTheBoat)
     ASSERT_NO_FATAL_FAILURE(ExpectFullTrail(0, "before the rebase"));
 
     GetScene().RebaseOrigin({ -2048.0f, 0.0f, 1024.0f });
+    // A frame without a simulation step draws the hull published before.
+    ASSERT_NO_FATAL_FAILURE(ExpectFullTrail(0, "before the next tick"));
     RunFrames(1);
     ExpectFullTrail(0, "after the rebase");
 }

@@ -4806,6 +4806,13 @@ namespace OloEngine
             if (resolveParent(entity) == entt::null)
             {
                 transformView.get<TransformComponent>(entity).Translation += shift;
+                // Both poses the render blends between (#502): a frame without a
+                // fixed step reuses the pair.
+                const auto id = static_cast<u32>(std::to_underlying(entity));
+                if (const auto it = m_InterpPrev.find(id); it != m_InterpPrev.end())
+                    it->second.Translation += shift;
+                if (const auto it = m_InterpCurr.find(id); it != m_InterpCurr.end())
+                    it->second.Translation += shift;
             }
         }
 
@@ -4827,6 +4834,9 @@ namespace OloEngine
             trail.Rebase({ shift.x, shift.z });
         // The water those boats marked, with their foam still on it.
         WaterDisturbanceSystem::Rebase({ shift.x, shift.z });
+        // Published once per tick, but read by every frame until the next one.
+        WaterWakeSystem::Rebase({ shift.x, shift.z });
+        FoliageInteractionField::Rebase(shift);
 
         // Shift inline InstancedMeshComponent placements in place (issue #2039).
         // Asset-backed placements remain unshifted world-space data in their

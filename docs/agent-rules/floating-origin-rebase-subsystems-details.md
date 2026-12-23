@@ -187,6 +187,16 @@ field when the shift is a whole number of windows on both axes, which the defaul
 gives, and clears it otherwise. Without it, a grid below 256 m left most of the foam at its old
 coordinates, and the default grid wiped it at every rebase.
 
+Three more places held positions from before the rebase (#2162):
+
+- `m_InterpPrev` / `m_InterpCurr`, the two poses render interpolation blends between. A frame
+  without a fixed step drew every entity at its old position while terrain tiles and instance batches
+  had moved.
+- `WaterWakeSystem`'s published hull records. The hull footprint and wake shape stayed
+  behind until the next tick.
+- `FoliageInteractionField`'s influences. The next update took the shift for a teleport, so the grass
+  around an actor stood up and bent again.
+
 - `OloEngine/tests/Functional/AnimationPhysics/BoatWakeTrailHistoryTest.cpp` — a boat's arm samples
   stay in its lane, behind its hull, in the tick after a rebase.
 - `OloEngine/tests/Rendering/PropertyTests/WaterDisturbanceRebaseTest.cpp` — the foam field, read back
