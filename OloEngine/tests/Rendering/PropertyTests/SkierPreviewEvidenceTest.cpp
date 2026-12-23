@@ -350,7 +350,7 @@ namespace OloEngine::Tests
             {
                 const auto row = markers[index];
                 const f32 time = row["time"].as<f32>();
-                const f32 nextTime = index + 1 < markers.size() ? markers[index + 1]["time"].as<f32>() : 22.5f;
+                const f32 nextTime = index + 1 < markers.size() ? markers[index + 1]["time"].as<f32>() : 24.5f;
                 const auto expected = row["state"].as<std::string>();
                 ASSERT_TRUE(std::isfinite(time));
                 ASSERT_TRUE(std::isfinite(nextTime));
@@ -502,7 +502,7 @@ namespace OloEngine::Tests
             EXPECT_GT(changed, 200u);
             std::cout << "[ SKIER ] " << cell.Name << " chair silhouette pixels >12: " << changed << '\n';
 
-            constexpr std::array times{ 1.0f, 10.1f, 13.0f, 18.1f, 20.25f, 22.5f };
+            constexpr std::array times{ 1.0f, 10.1f, 13.0f, 18.1f, 21.2f, 24.5f };
             constexpr std::array names{ "QueueClose", "TurnRightClose", "TurnLeftClose", "CrashClose", "GetUpClose", "RecoveredClose" };
             const auto lodenGreen = [](u32 r, u32 g, u32 b)
             { return g > 30 && 100 * g > 110 * r && 100 * g > 110 * b; };
@@ -587,7 +587,7 @@ namespace OloEngine::Tests
                 const auto& animation = skier.GetComponent<AnimationStateComponent>();
                 ASSERT_TRUE(animation.m_CurrentClip);
                 EXPECT_EQ(animation.m_CurrentClip->Name, clipName);
-                EXPECT_NEAR(animation.m_CurrentClip->Duration, 23.0f, .002f);
+                EXPECT_NEAR(animation.m_CurrentClip->Duration, 25.0f, .002f);
                 EXPECT_EQ(fs::path(animation.m_SourceFilePath), projectRoot / kSkier / (std::string(clipName) + ".gltf"));
                 EXPECT_TRUE(animation.m_RootMotion);
                 EXPECT_FALSE(animation.m_Loop);

@@ -295,7 +295,8 @@ SLOPE = .18
 PATH_FREQUENCY = .86
 RUN_START = 9.0
 RUN_END = 17.0
-PREVIEW_SECONDS = 23.0
+GETS_UP_AFTER = 2.10  # seconds on the snow, the fall included
+PREVIEW_SECONDS = 25.0
 
 
 def snow_height(z):
@@ -398,8 +399,8 @@ def preview_sample(seconds, ability=.54, carving_available=False):
     final_descent = descent_style(progress, rate, ability, carving_available)
     if after_run < .90:
         style = final_descent.blend(clip_style("Fall", after_run / .90), ease(after_run / .25))
-    elif after_run < 2.10:
+    elif after_run < GETS_UP_AFTER:
         style = clip_style("Fall", 1)
     else:
-        style = clip_style("GetUp", clamp((after_run - 2.10) / 2.10))
+        style = clip_style("GetUp", clamp((after_run - GETS_UP_AFTER) / next(clip.seconds for clip in CLIPS if clip.name == "GetUp")))
     return position, slope_heading(yaw), style

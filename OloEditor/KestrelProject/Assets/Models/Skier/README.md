@@ -1,7 +1,7 @@
 # KESTREL skier
 
 Open `Scenes/SkierPreview.olo` in the KESTREL project and press **Play** for the
-23-second run. The centre skier rides the chair and makes parallel turns. The
+25-second run. The centre skier rides the chair and makes parallel turns. The
 Garnet skier in the left lane rides the T-bar and snowploughs. Slate in the
 right lane demonstrates later-era carving. The three lanes queue through 3.2 s,
 board and release by 9 s, descend to the crash at 17 s, and finish recovery at

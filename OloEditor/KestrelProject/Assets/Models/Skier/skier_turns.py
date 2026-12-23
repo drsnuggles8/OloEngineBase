@@ -80,14 +80,16 @@ MANNERS = {
     ("Beginner", 1): Manner(15, 4.6, 6.0, ahead=.10),
     ("Intermediate", 0): Manner(20, 3.4, 3.8, ahead=.13),
     ("Intermediate", 1): Manner(17, 4.0, 4.4, ahead=.13),
-    ("Good", 0): Manner(24, 3.5, 3.2, low=.762, inside=.235, edge=.52, over=.29, hands=.360, drop=-.370, reach=1.1),
+    # Works for its turns: well down, well up, the feet a hand apart, the shoulders swinging along.
+    ("Good", 0): Manner(24, 3.5, 3.2, tall=.898, low=.735, inside=.225, feet=.112, edge=.50, skid=.24, face=.46, over=.25, bow=.45, hop=.045,
+                        hands=.330, drop=-.405, reach=1.0),
     ("Good", 1): Manner(17, 2.9, 2.8, tall=.880, low=.728, inside=.270, feet=.100, edge=.62, skid=.32, face=.74, over=.32,
-                        late=.030, bow=.46, hop=.055, uneven=1.2, reach=1.1, hands=.385, drop=-.350),
-    # As Stein Eriksen skied: the legs far out under a body that stays over the outside ski, the arms open and low.
-    ("Expert", 0): Manner(33, 4.0, 3.4, tall=.893, low=.752, inside=.335, feet=.070, edge=.74, skid=.10, face=.90, over=.34, late=.015,
-                          bow=.36, hop=0, uneven=1.3, reach=.55, hands=.435, drop=-.400, ahead=.20),
+                        late=.030, bow=.46, hop=.055, uneven=1.2, reach=1.1, hands=.350, drop=-.385),
+    # As Stein Eriksen skied: the legs far out, one ski against the other, under a body that hardly moves, the arms open and low.
+    ("Expert", 0): Manner(33, 4.0, 3.4, tall=.893, low=.768, inside=.330, feet=.062, edge=.74, skid=.06, face=.98, over=.36, late=.015,
+                          bow=.27, hop=0, uneven=.75, reach=.95, hands=.365, drop=-.430, ahead=.20),
     ("Expert", 1): Manner(9.5, .85, 1.5, tall=.893, low=.798, inside=.275, feet=.070, edge=.66, skid=.52, face=1.0, over=.40,
-                          bow=.27, hop=.085, uneven=.45, reach=.75, flick=.31, hands=.345, drop=-.385, ahead=.75),
+                          bow=.27, hop=.085, uneven=.45, reach=.75, flick=.31, hands=.325, drop=-.410, ahead=.75),
 }
 # In deep snow a good skier bobs: down into it, up and nearly out of it, the tips held up.
 POWDER = Manner(15, 1.7, 2.4, tall=.925, low=.690, inside=.110, feet=.072, edge=.24, skid=.10, face=.85, over=.12, bow=.34, hop=.050, reach=.9,
@@ -181,8 +183,8 @@ def plough(u, steep=0.0):
         # Across a steep hill the arm above (t = 0) feels for the snow and the one below flies up.
         shiver = ripple(t, (4, .022, .3), (7, .022, .1), (11, .014, .4), (15, .008, .7)) * g(1, 1.5)
         jerk = pulse(t, .115, .135, .150, .200) - .7 * pulse(t, .385, .405, .415, .460) + .8 * pulse(t, .890, .910, .925, .975)
-        return Arm(x=mix(loop(t, (.0, .47), (.27, .45), (.60, .49)), loop(t, (.0, .50), (.25, .53), (.50, .60), (.75, .56)), steep) + .03 * jerk,
-                   y=mix(loop(t, (.0, -.25), (.27, -.31), (.60, -.20)), loop(t, (.0, -.40), (.25, -.24), (.50, -.02), (.72, -.12)), steep) + shiver + .085 * jerk,
+        return Arm(x=mix(loop(t, (.0, .42), (.27, .40), (.60, .44)), loop(t, (.0, .45), (.25, .48), (.50, .54), (.75, .50)), steep) + .03 * jerk,
+                   y=mix(loop(t, (.0, -.31), (.27, -.36), (.60, -.27)), loop(t, (.0, -.42), (.25, -.29), (.50, -.10), (.72, -.19)), steep) + shiver + .085 * jerk,
                    z=mix(loop(t, (.0, .25), (.27, .32), (.60, .20)), loop(t, (.0, .24), (.27, .34), (.52, .12)), steep) + .5 * shiver,
                    elbow=.30, px=.20, py=-.66, pz=-.72)
 
@@ -237,8 +239,8 @@ def stem_turns(u, steep=0.0):
 
     def arm(t):
         # The outside arm swings round with the shoulders.
-        return Arm(x=loop(t, (.0, .40), (.16, .27), (.28, .24), (.44, .32), (.72, .37), (.90, .38)) + g(0, .05),
-                   y=loop(t, (.0, -.36), (.18, -.27), (.42, -.39), (.72, -.35)) + g(0, .06) + ripple(t, (5, .012, .7), (8, .013, .2), (13, .007, .5)),
+        return Arm(x=loop(t, (.0, .35), (.16, .25), (.28, .23), (.44, .29), (.72, .33), (.90, .34)) + g(0, .04),
+                   y=loop(t, (.0, -.40), (.18, -.31), (.42, -.42), (.72, -.39)) + g(0, .04) + ripple(t, (5, .012, .7), (8, .013, .2), (13, .007, .5)),
                    z=loop(t, (.93, .16), (1.0, .20), (1.18, .43), (1.29, .41), (1.45, .30), (1.70, .24)),
                    elbow=.10, px=.14, py=-.64, pz=loop(t, (.0, -.80), (.2, -.60), (.5, -.78)))
 
@@ -263,7 +265,7 @@ def linked_turns(phase, ability, steep):
             return lived_in(plough_turns(phase, s), phase, 1.0, -.6)
         if name == "Intermediate":
             return lived_in(stem_turns(phase, s), phase, 1.0, 1.4)
-        return lived_in(swing(phase, MANNERS[name, s]), phase, .8 + .5 * s, 1.7 if name == "Good" else 1.1)
+        return lived_in(swing(phase, MANNERS[name, s]), phase, (.8 if name == "Good" else .5) + .5 * s, 1.7 if name == "Good" else .7 + .4 * s)
 
     place = max(0.0, min(ability, 1.0)) * (len(ABILITIES) - 1)
     first = min(int(place), len(ABILITIES) - 2)

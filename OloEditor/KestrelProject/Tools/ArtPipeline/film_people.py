@@ -561,6 +561,11 @@ def flight(begins, clip, height):
     return lift
 
 
+def gets_up(begins, phase=0):
+    """The rows of a sequence for getting up and then standing, as long as the clip takes."""
+    return ("GetUp", begins, phase, 1), ("Queue", begins + (1 - phase) * CLIPS["GetUp"].seconds, 0, None)
+
+
 def film_flat(scene, camera, bodies, fps):
     lanes = [Lane("Skating", sequence(("Skate", -9, 0, None)), straight_on(4.0)), Lane("Double poling", sequence(("DoublePole", -9.5, 0, None)), straight_on(POLING_LENGTH / 1.9)),
              Lane("Tuck", sequence(("Tuck", -9, 0, None)), straight_on(15)), Lane("Side slip", sequence(("SideSlip", -9, 0, None)), straight_on(1.3))]
@@ -572,15 +577,15 @@ def film_air(scene, camera, bodies, fps):
         return sequence(("Straight", -9, 0, None), ("Stop", 1.6, 0, 1))(t) if t < 3.1 else then_stands(t, 3.1)
     lanes = [Lane("Stop", stopping, straight_on(7, (1.9, 1.0))), Lane("Bump", sequence(("Straight", -8, 0, None), ("Hop", 1.6, 0, 1), ("Straight", 2.4, 0, None)), straight_on(7)),
              Lane("Jump", sequence(("Straight", -8, 0, None), ("Jump", 1.6, 0, 1), ("Straight", 3.5, 0, None)), straight_on(9), lift=flight(1.6, "Jump", 1.0)),
-             Lane("Jump, landed badly", sequence(("Straight", -8, 0, None), ("JumpBad", 1.6, 0, 1), ("GetUp", 4.6, 0, 1), ("Queue", 6.7, 0, None)), straight_on(9, (2.8, 1.3)), lift=flight(1.6, "JumpBad", .9))]
-    return side_by_side(scene, camera, bodies, lanes, 10, 3.2, ((7.6, 50, 11),), fps)
+             Lane("Jump, landed badly", sequence(("Straight", -8, 0, None), ("JumpBad", 1.6, 0, 1), *gets_up(4.4)), straight_on(9, (2.8, 1.3)), lift=flight(1.6, "JumpBad", .9))]
+    return side_by_side(scene, camera, bodies, lanes, 10, 3.2, ((9.4, 50, 11),), fps)
 
 
 def film_falls(scene, camera, bodies, fps):
-    fast = [(name, sequence(("Straight", -8, 0, None), (name, 1.0, 0, 1), ("GetUp", 3.6, 0, 1), ("Queue", 5.7, 0, None))) for name in ("Fall", "FallForward")]
-    lanes = [Lane("Beginner: sits down", sequence(("Snowplough", -8, 0, None), ("FallBack", 1.0, 0, 1), ("GetUp", 3.6, SITS_AT, 1), ("Queue", 5.2, 0, None)), straight_on(2.6, (1.3, .9))),
+    fast = [(name, sequence(("Straight", -8, 0, None), (name, 1.0, 0, 1), *gets_up(3.5))) for name in ("Fall", "FallForward")]
+    lanes = [Lane("Beginner: sits down", sequence(("Snowplough", -8, 0, None), ("FallBack", 1.0, 0, 1), *gets_up(3.5, SITS_AT)), straight_on(2.6, (1.3, .9))),
              Lane("Caught an edge", fast[0][1], straight_on(6, (1.2, 1.2))), Lane("At speed: over the front", fast[1][1], straight_on(9, (1.3, 1.6)))]
-    return side_by_side(scene, camera, bodies, lanes, 14, 3.4, ((6.6, 25, 14),), fps)
+    return side_by_side(scene, camera, bodies, lanes, 14, 3.4, ((8.6, 25, 14),), fps)
 
 
 def film_queue(scene, camera, bodies, fps):

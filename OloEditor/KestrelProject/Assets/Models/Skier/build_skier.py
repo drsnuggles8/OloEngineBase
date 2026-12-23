@@ -12,7 +12,7 @@ from pathlib import Path
 
 from skier_mesh import LOD_SEGMENTS, OUTFITS, Surface, build_skier, materials, rigid
 from skier_motion import (
-    CLIPS, IDENTITY, JOINTS, PREVIEW_SECONDS, RUN_START, SLOPE, add, clamp, clip_style,
+    CLIPS, IDENTITY, JOINTS, GETS_UP_AFTER, PREVIEW_SECONDS, RUN_END, RUN_START, SLOPE, add, clamp, clip_style,
     MANNERS, descent_path, dot, ease, inverse, preview_sample, qmul, rotate, skier_pose, snow_height, sub,
 )
 
@@ -267,8 +267,8 @@ def presentation_samples():
     # samples at these same points yield those cues.
     markers = (
         (0.0, "Queue", 0), (3.2, "Chair", 1), (RUN_START, "Parallel", 4), (10.1, "Parallel", 4),
-        (13.0, "Parallel", 4), (17.0, "Fall", 6), (19.1, "GetUp", 7),
-        (21.5, "Queue", 0),
+        (13.0, "Parallel", 4), (RUN_END, "Fall", 6), (RUN_END + GETS_UP_AFTER, "GetUp", 7),
+        (23.5, "Queue", 0),
     )
     def descent_input(time):
         pitch = atan(SLOPE)
