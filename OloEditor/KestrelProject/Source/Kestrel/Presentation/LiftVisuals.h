@@ -164,7 +164,7 @@ namespace Kestrel::LiftVisuals
             f64 Delivery = 0.0;
         };
         std::unordered_map<u64, Seat> Seats;
-        std::unordered_map<u64, u32> Boarded; // queue entries projected since this tick
+        std::unordered_map<u64, u32> Boarded; // who boarded each operated lift since this tick, those who joined since too
         std::unordered_map<u64, u64> Records; // the construction object of each operated lift drawn
         // Who is known to join which operated lift's queue, set before Present, and how
         // far ahead of its own time each queue's departures are worked out.

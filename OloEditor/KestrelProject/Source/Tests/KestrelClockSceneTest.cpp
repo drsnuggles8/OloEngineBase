@@ -302,7 +302,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(listeners[3].CloseMonth, nullptr);
         ASSERT_EQ(listeners[3].RngDomains.size(), 1u);
         EXPECT_EQ(listeners[3].RngDomains.front(), RngDomain::Economy);
-        EXPECT_EQ(listeners[4].Name, "Guests") << "after the lifts, whose hand-offs it takes in the same tick";
+        EXPECT_EQ(listeners[4].Name, "Guests") << "after the lifts, whose tick it runs through and ends";
         EXPECT_EQ(listeners[4].CloseMonth, nullptr);
         ASSERT_EQ(listeners[4].RngDomains.size(), 1u);
         EXPECT_EQ(listeners[4].RngDomains.front(), RngDomain::Guests);

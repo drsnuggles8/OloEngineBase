@@ -1068,14 +1068,18 @@ namespace Kestrel::LiftVisuals
                 const auto snow = ground ? ground({ root.x, root.z }) : std::nullopt;
                 pose.Transform[3].y = snow ? *snow : GroundAt(line, glm::vec3(root));
             }
-            world.Riders.insert_or_assign(rider.Id, pose);
+            // Off one lift and on the next inside a tick (#2191): the later ride is the one it is on.
+            if (const auto [ridden, first] = world.Riders.try_emplace(rider.Id, pose); !first && ridden->second.Delivery <= delivery)
+                ridden->second = pose;
             // Who rode on which side stays known a while after the lift has handed them back.
             if (pose.FromTop >= line.Top.Release)
                 world.Seats.insert_or_assign(rider.Id, World::Seat{ line.Lift, seat, delivery });
         }
 
-        void Board(World& world, Line& line, const Lifts::Lift& lift, f64 now, bool disruption,
-                   const Construction::GroundHeightQuery& ground)
+        // Places everybody who is on the lift at the shown instant. Returns how many of those
+        // in its queue at the last tick, or joining it since, have boarded.
+        u32 Board(World& world, Line& line, const Lifts::Lift& lift, std::span<const LiftBoarding::Joiner> joining, f64 now, bool disruption,
+                  const Construction::GroundHeightQuery& ground)
         {
             line.Queue = lift.QueueLength();
             line.Occupied = 0;
@@ -1130,13 +1134,13 @@ namespace Kestrel::LiftVisuals
                 begin = end;
             }
 
-            // Between ticks only project seats already waiting in the FIFO,
-            // using the machine's loading credit. No synthetic arrivals. The
-            // next tick replaces every prediction with the actual passengers.
+            // Between ticks project the seats of those who wait in the FIFO, and
+            // of those known to join it (LookAhead), using the machine's loading
+            // credit. The next tick replaces every prediction with the actual passengers.
             // A hold keeps seats already shown boarding until the next tick.
             const f64 elapsed = line.RiderTime - now;
             if (line.Status.State == Lifts::LiftState::TestRun || elapsed <= 0.0)
-                return;
+                return 0;
             u32 credit = lift.LoadCredit;
             // Match Dispatch's integer milliseconds and whole-second
             // delivery. Only the grip selection uses the exact pass time.
@@ -1144,7 +1148,9 @@ namespace Kestrel::LiftVisuals
             // Later projected passes cannot overtake earlier ones on this
             // machine. Only the last existing rider can delay them.
             const u64 last = lift.OnLine() > 0 ? lift.Line.Last().Since : 0;
-            for (u64 ms = first; line.Queue > 0; ms += machine.IntervalMs)
+            const u32 waiting = lift.QueueLength() + static_cast<u32>(joining.size());
+            u32 gone = 0;
+            for (u64 ms = first; gone < waiting; ms += machine.IntervalMs)
             {
                 const f64 pass = now + static_cast<f64>(ms) / 1000.0;
                 if (pass > line.RiderTime)
@@ -1153,9 +1159,11 @@ namespace Kestrel::LiftVisuals
                 const u64 delivery = std::max(last, nominal);
                 // Dispatch records only successful boardings for this pass.
                 u32 boarded = 0;
-                for (u32 slot = 0; slot < machine.CarrierCapacity && line.Queue > 0; ++slot)
+                for (u32 slot = 0; slot < machine.CarrierCapacity && gone < waiting; ++slot)
                 {
-                    const auto& front = lift.Queue[lift.Queue.Num() - static_cast<i32>(line.Queue)];
+                    const auto front = LiftBoarding::InLine(lift, joining, gone);
+                    if (front.Since * 1'000 >= static_cast<u64>(now) * 1'000 + ms)
+                        break;
                     credit += disruption ? machine.LoadingPercent[static_cast<u32>(front.Level)] : 100u;
                     if (credit < 100)
                         continue;
@@ -1165,9 +1173,11 @@ namespace Kestrel::LiftVisuals
                         line.Delayed.insert_or_assign(front.Id, Line::Boarding{ pass, delivery, boarded });
                     PlaceRider(world, line, front, line.RiderTime - pass, boarded, static_cast<f64>(delivery), ground);
                     ++boarded;
-                    --line.Queue;
+                    ++gone;
                 }
             }
+            line.Queue -= std::min(line.Queue, gone);
+            return gone;
         }
 
         void Publish(Scene& scene, u64 record, Line& line)
@@ -1416,8 +1426,6 @@ namespace Kestrel::LiftVisuals
         const auto* lifts = Lifts::Find(scene);
         const auto content = Content::ForScene(scene);
         const auto now = static_cast<f64>(Clock::Now(scene));
-        const auto* clock = Clock::Find(scene);
-        const u64 tickSeconds = clock ? Clock::ConfigOf(*clock).TickSeconds : 60u;
         std::erase_if(world.Seats, [&](const auto& entry)
                       { return entry.second.Delivery + static_cast<f64>(kSeatKnownSeconds) < displayed; });
         std::unordered_map<u64, const Lifts::Lift*> operated;
@@ -1497,12 +1505,13 @@ namespace Kestrel::LiftVisuals
                 line.WaitSeconds = lift ? Lifts::QueueWaitSeconds(scene, *lift, line.Status.State) : 0;
                 Advance(line, lift, now, displayed, static_cast<f64>(record.TestReadyAt) - site->TestDurationSeconds, scene.GetWindSettings());
                 // As far behind the valley station as the queue reaches, in steps that double.
-                u32 coming = lift ? lift->QueueLength() : 0;
+                std::span<const LiftBoarding::Joiner> joining;
                 if (lift && world.Joining)
                 {
                     if (const auto found = world.Joining->find(lift->Id); found != world.Joining->end())
-                        coming += static_cast<u32>(found->second.Num());
+                        joining = { found->second.GetData(), static_cast<sizet>(found->second.Num()) };
                 }
+                const u32 coming = (lift ? lift->QueueLength() : 0) + static_cast<u32>(joining.size());
                 f32 behind = std::max(line.GroundBehind, 128.0f);
                 while (behind < LiftBoarding::QueueDistance(line.Bottom, static_cast<f32>(coming)) + 10.0f)
                     behind *= 2.0f;
@@ -1527,33 +1536,25 @@ namespace Kestrel::LiftVisuals
                 }
                 line.DrawnDown.Init(0.0f, line.Grips.Num());
                 line.LastBoarded = 1.0e9;
-                const auto shown = std::exchange(line.Leaving, {});
+                line.Leaving.Reset();
                 if (lift)
                 {
                     world.Records.emplace(lift->Id, record.Id);
                     line.Boarded = lift->BoardedToday;
                     if (line.Near && line.Status.State != Lifts::LiftState::TestRun)
-                    {
-                        std::span<const LiftBoarding::Joiner> joining;
-                        if (world.Joining)
-                        {
-                            if (const auto found = world.Joining->find(lift->Id); found != world.Joining->end())
-                                joining = { found->second.GetData(), static_cast<sizet>(found->second.Num()) };
-                        }
                         line.Leaving = LiftBoarding::Forecast(*lift, line.Machine, line.Bottom, lifts->LoadingDisruption, static_cast<u64>(now),
-                                                              Lifts::RideSeconds(line.Machine, lift->LengthMetres), line.RiderTime, world.ForecastSeconds, joining, tickSeconds,
-                                                              { shown.GetData(), static_cast<sizet>(shown.Num()) });
-                    }
+                                                              line.RiderTime, world.ForecastSeconds, joining);
                     // Surface riders share one terrain overlay. A chair needs no ground.
+                    u32 boarded = 0;
                     const auto board = [&](const Construction::GroundHeightQuery& ground)
-                    { Board(world, line, *lift, now, lifts->LoadingDisruption, ground); };
-                    if (line.Machine.Aerial || (lift->QueueLength() == 0 && lift->OnLine() == 0) ||
+                    { boarded = Board(world, line, *lift, joining, now, lifts->LoadingDisruption, ground); };
+                    if (line.Machine.Aerial || (lift->QueueLength() == 0 && lift->OnLine() == 0 && joining.empty()) ||
                         !Construction::WithGroundHeights(scene, *site, Construction::TerrainRead::Preview,
                                                          [&](const auto& query, const auto&, const auto&)
                                                          { board(query); })
                              .Accepted)
                         board({});
-                    world.Boarded.emplace(lift->Id, lift->QueueLength() - line.Queue);
+                    world.Boarded.emplace(lift->Id, boarded);
                     ShowAttendant(world, line, *lift);
                     if (!line.Delayed.empty())
                         std::erase_if(line.Delayed, [&](const auto& entry)

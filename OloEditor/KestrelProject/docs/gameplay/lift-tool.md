@@ -217,7 +217,7 @@ the rest of its way. The signs over the stations show the operating cause, queue
 and the machine releases its riders at the next tick.
 
 The lift and its [riders](guests.md) share one displayed instant. Between ticks the presentation
-projects only people already in the queue, using the machine's loading credit. The next tick replaces
+projects people already in the queue, and at the [watch speed](guests.md#at-the-watch-speed) those about to join it, using the machine's loading credit. The next tick replaces
 that projection with the actual FIFO. The render entities, motion history and projected seats are
 transient. A restored game builds them again from the register and the operated lifts.
 If a gate closes and reopens between ticks, the first second back in service advances a double

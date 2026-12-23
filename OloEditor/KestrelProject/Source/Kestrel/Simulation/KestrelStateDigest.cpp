@@ -98,7 +98,7 @@ namespace Kestrel::StateDigest
             "Kestrel.Lifts:Staffing:u8,LoadingDisruption:bool,NextTestRider:u64,UnpostedEnergy:i64,UnpostedMaintenance:i64,"
             "OperatorLimit:u32,WageRemainder:u64,UnpostedWages:i64,"
             "Lifts:u64[Id:u64,Type:string,ConstructionObject:u64,LengthMetres:u32,RiseMetres:u32,RegisteredAt:u64,"
-            "DemandPerHour:u32,BeginnerPercent:u32,IntermediatePercent:u32,DemandCredit:u64[3],CarrierPhaseMs:u32,LoadCredit:u32,"
+            "DemandPerHour:u32,BeginnerPercent:u32,IntermediatePercent:u32,DemandCredit:u64[3],CarrierPhaseMs:u32,LoadCredit:u32,FrontOfferedMs:u64,FrontOfferedSeat:u32,"
             "Queue:u64[Rider],Line:u64[Rider],EnergyRemainder:u64,MaintenanceRemainder:u64,BoardedToday:u64,DeliveredToday:u64,"
             "TurnedAwayToday:u64,SeatsOfferedToday:u64,SeatsMissedToday:u64,WaitSecondsToday:u64,CostToday:i64,"
             "RecentMinutes:u64[Minute:u64,Riders:u32]],Rider=[Id:u64,Since:u64,Level:u8];"

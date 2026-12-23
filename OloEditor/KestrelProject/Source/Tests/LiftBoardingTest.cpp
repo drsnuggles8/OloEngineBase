@@ -19,7 +19,6 @@
 #include <array>
 #include <cmath>
 #include <fstream>
-#include <map>
 #include <string>
 #include <vector>
 
@@ -194,7 +193,7 @@ namespace Kestrel::Tests
         constexpr u32 count = 24;
         for (u32 i = 0; i < count; ++i)
             lift.Queue.Add({ i + 1, 0, i % 2 ? Lifts::Skill::Beginner : Lifts::Skill::Intermediate });
-        const auto departures = LB::Forecast(lift, machine, valley, true, 0, 60, 0.0, 1.0e4);
+        const auto departures = LB::Forecast(lift, machine, valley, true, 0, 0.0, 1.0e4);
         ASSERT_EQ(departures.Num(), static_cast<i32>(count));
         u32 missed = 0;
         for (i32 i = 0; i < departures.Num(); ++i)
@@ -220,156 +219,64 @@ namespace Kestrel::Tests
                     ASSERT_GT(Flat(there[a], there[b]), 0.3f) << "at " << time << " s";
         }
         // With the disruption off nobody misses.
-        for (const auto& departure : LB::Forecast(lift, machine, valley, false, 0, 60, 0.0, 1.0e4))
+        for (const auto& departure : LB::Forecast(lift, machine, valley, false, 0, 0.0, 1.0e4))
             EXPECT_DOUBLE_EQ(departure.Pass, departure.First);
     }
 
-    namespace
+    // Whoever is in front may have missed a seat before the tick the forecast is made at. The
+    // lift says which (Lift::FrontOfferedMs), so that guest is by the mark and not in the
+    // queue. That the lift says it, and that the forecast made anew is the one of a tick ago:
+    // KestrelLiftTool.TheForecastIsWhatTheMachineThenDoes.
+    TEST(LiftBoarding, WhoMissedASeatIsStillByTheMarkAfterTheTick)
     {
-        // A lift that loads as Lifts' Dispatch does, a tick of a minute at a time, and what
-        // the simulation does not keep: the seat each rider was offered first.
-        struct Drive
-        {
-            struct Offer
-            {
-                f64 First = 0.0;
-                u32 Slot = 0;
-            };
-
-            Lifts::Machine Machine;
-            u32 Ride = 60;
-            Lifts::Lift Lift;
-            u64 Now = 3'600;
-            std::map<u64, Offer> Offers;
-
-            void Tick()
-            {
-                const u64 phase = Lift.CarrierPhaseMs;
-                const u64 total = phase + 60'000;
-                for (u64 at = Machine.IntervalMs; at <= total; at += Machine.IntervalMs)
-                {
-                    const u64 pass = Now * 1'000 + at - phase;
-                    for (u32 slot = 0; slot < Machine.CarrierCapacity && Lift.QueueLength() > 0; ++slot)
-                    {
-                        const auto front = Lift.Queue[static_cast<i32>(Lift.QueueHead)];
-                        Offers.try_emplace(front.Id, Offer{ static_cast<f64>(pass) * 0.001, slot });
-                        Lift.LoadCredit += Machine.LoadingPercent[static_cast<u32>(front.Level)];
-                        if (Lift.LoadCredit < 100)
-                        {
-                            ++Lift.SeatsMissedToday;
-                            continue;
-                        }
-                        Lift.LoadCredit -= 100;
-                        Lift.Line.Add({ front.Id, pass / 1'000 + Ride, front.Level });
-                        ++Lift.QueueHead;
-                        ++Lift.BoardedToday;
-                    }
-                }
-                Lift.CarrierPhaseMs = static_cast<u32>(total % Machine.IntervalMs);
-                Now += 60;
-                while (Lift.OnLine() > 0 && Lift.Line[static_cast<i32>(Lift.LineHead)].Since <= Now)
-                    ++Lift.LineHead;
-            }
-        };
-    } // namespace
-
-    // At every tick the forecast is made anew from the lift's state, which does not say who
-    // was offered a seat and missed it. Whoever is in front must stay where the last forecast
-    // had it: by the mark if a carrier left without it, in the queue if one only left with an
-    // empty seat somebody before it missed, or before it came.
-    TEST(LiftBoarding, WhoMissedASeatIsStillKnownAfterTheTick)
-    {
-        struct Type
-        {
-            LB::Kind Kind;
-            u32 Seats;
-            u32 IntervalMs;
-            std::array<u32, 3> Shares; // LiftTypes.olocontent
-        };
-        for (const auto& type : { Type{ LB::Kind::TBar, 2, 8'000, { 60, 85, 100 } }, Type{ LB::Kind::Chair, 1, 7'500, { 85, 95, 100 } },
-                                  Type{ LB::Kind::Chair, 2, 8'182, { 75, 92, 100 } }, Type{ LB::Kind::RopeTow, 1, 6'000, { 70, 90, 100 } } })
-        {
-            for (const u32 ride : { 24u, 140u })
-            {
-                SCOPED_TRACE(std::to_string(type.IntervalMs) + " ms, a ride of " + std::to_string(ride) + " s");
-                auto machine = Machine(type.Kind, type.Seats);
-                machine.IntervalMs = type.IntervalMs;
-                machine.LoadingPercent = type.Shares;
-                const auto valley = LB::PlanValley(machine, 1.5f);
-                u32 ticks = 0, missed = 0, wrongFromTheStateAlone = 0;
-                for (u64 day = 0; day < 60; ++day)
-                {
-                    Drive drive;
-                    drive.Machine = machine;
-                    drive.Ride = ride;
-                    u64 id = 0;
-                    const auto join = [&](u32 count, u64 since)
-                    {
-                        for (u32 i = 0; i < count; ++i)
-                        {
-                            ++id;
-                            drive.Lift.Queue.Add({ id, since, static_cast<Lifts::Skill>(static_cast<u32>(3.0f * LB::Unit(id, 100 + day))) });
-                        }
-                    };
-                    join(day % 2 ? 30 : 8, 0);
-                    for (u32 minute = 0; minute < 6; ++minute)
-                    {
-                        const auto before = LB::Forecast(drive.Lift, machine, valley, true, drive.Now, ride, static_cast<f64>(drive.Now), 1.0e4);
-                        drive.Tick();
-                        join(static_cast<u32>(12.0f * LB::Unit(minute, 200 + day)), drive.Now - (day % 3 ? 25 : 60)); // from the next tick on, also who came in this one's first second
-                        if (drive.Lift.QueueLength() == 0)
-                            continue;
-                        const auto front = drive.Lift.Queue[static_cast<i32>(drive.Lift.QueueHead)];
-                        const auto offer = drive.Offers.find(front.Id);
-                        const bool waits = offer != drive.Offers.end();
-                        const auto same = [&](const LB::Departure& departure)
-                        {
-                            return waits ? std::abs(departure.First - offer->second.First) < 1.0e-6 && departure.Slot == offer->second.Slot
-                                         : departure.First > static_cast<f64>(drive.Now);
-                        };
-                        const auto now = LB::Forecast(drive.Lift, machine, valley, true, drive.Now, ride, static_cast<f64>(drive.Now), 1.0e4, {}, 60,
-                                                      { before.GetData(), static_cast<sizet>(before.Num()) });
-                        ASSERT_FALSE(now.IsEmpty());
-                        ASSERT_EQ(now[0].Rider, front.Id);
-                        EXPECT_TRUE(same(now[0])) << "day " << day << ", minute " << minute << ": rider " << front.Id << (waits ? " missed a seat at " : " was offered none; not at ")
-                                                  << (waits ? offer->second.First : now[0].First);
-                        const auto loaded = LB::Forecast(drive.Lift, machine, valley, true, drive.Now, ride, static_cast<f64>(drive.Now), 1.0e4);
-                        ASSERT_FALSE(loaded.IsEmpty());
-                        wrongFromTheStateAlone += !same(loaded[0]);
-                        missed += waits;
-                        ++ticks;
-                    }
-                }
-                EXPECT_GT(ticks, 200u);
-                EXPECT_GT(missed, 5u) << "control: some do miss across a tick";
-                EXPECT_LE(wrongFromTheStateAlone, ride > 100 ? 1u : ticks / 50) << "a loaded save has no last forecast; a short line can leave two answers";
-            }
-        }
+        const auto machine = Machine(LB::Kind::TBar, 2);
+        const auto valley = LB::PlanValley(machine, 1.5f);
+        Lifts::Lift lift;
+        lift.Queue.Add({ 1, 1'100, Lifts::Skill::Beginner });
+        lift.Queue.Add({ 2, 1'110, Lifts::Skill::Expert });
+        lift.CarrierPhaseMs = 3'000; // the last carrier passed at 1197 s
+        lift.LoadCredit = 60;
+        auto departures = LB::Forecast(lift, machine, valley, true, 1'200, 1'200.0, 1.0e4);
+        ASSERT_EQ(departures.Num(), 2);
+        EXPECT_NEAR(departures[0].First, 1'205.0, 1e-6) << "offered none so far";
+        lift.FrontOfferedMs = 1'197'000;
+        lift.FrontOfferedSeat = 1;
+        departures = LB::Forecast(lift, machine, valley, true, 1'200, 1'200.0, 1.0e4);
+        ASSERT_EQ(departures.Num(), 2);
+        EXPECT_NEAR(departures[0].First, 1'197.0, 1e-6);
+        EXPECT_EQ(departures[0].Slot, 1u);
+        EXPECT_NEAR(departures[0].Pass, 1'205.0, 1e-6);
+        EXPECT_LT(departures[0].Leave, 1'200.0) << "it left its place in the queue before the tick";
+        EXPECT_NEAR(departures[1].First, 1'205.0, 1e-6) << "the next one has missed nothing";
     }
 
-    // Who is known to come is boarded as the machine will board them: behind the queue,
-    // and not before the end of the tick they join in, however many carriers pass empty.
-    TEST(LiftBoarding, ThoseWhoWillJoinAreForeseenBehindTheQueueAndNotBeforeTheirTickEnds)
+    // Who is known to come is boarded as the machine will board them: behind the queue, on the
+    // first carrier that passes after the second they join in, also inside a tick (#2191).
+    TEST(LiftBoarding, ThoseWhoWillJoinAreForeseenBehindTheQueueOnTheNextCarrier)
     {
         const auto machine = Machine(LB::Kind::TBar, 2); // a carrier every 8 s
         const auto valley = LB::PlanValley(machine, 1.5f);
         Lifts::Lift lift;
         for (u64 id = 1; id <= 3; ++id)
             lift.Queue.Add({ id, 0, Lifts::Skill::Expert });
-        const std::array<LB::Joiner, 3> joining{ { { 11, 1'205, 1'260, Lifts::Skill::Expert },
-                                                   { 12, 1'250, 1'260, Lifts::Skill::Beginner },
-                                                   { 13, 1'261, 1'320, Lifts::Skill::Expert } } };
-        const auto departures = LB::Forecast(lift, machine, valley, false, 1'200, 60, 1'200.0, 1.0e4, joining);
-        ASSERT_EQ(departures.Num(), 6);
-        const std::array<f64, 6> passes{ 1'208.0, 1'208.0, 1'216.0, 1'264.0, 1'264.0, 1'328.0 };
-        for (i32 i = 0; i < 6; ++i)
+        const std::array<LB::Joiner, 5> joining{ { { 11, 1'205, Lifts::Skill::Expert },
+                                                   { 12, 1'217, Lifts::Skill::Beginner },
+                                                   { 13, 1'232, Lifts::Skill::Expert },
+                                                   { 14, 1'233, Lifts::Skill::Expert },
+                                                   { 15, 1'239, Lifts::Skill::Expert } } };
+        const auto departures = LB::Forecast(lift, machine, valley, false, 1'200, 1'200.0, 1.0e4, joining);
+        ASSERT_EQ(departures.Num(), 8);
+        // The third in the queue shares with the first who joins; the one who joins at the very
+        // second a carrier passes has the next one, with whoever joins before that goes.
+        const std::array<f64, 8> passes{ 1'208.0, 1'208.0, 1'216.0, 1'216.0, 1'224.0, 1'240.0, 1'240.0, 1'248.0 };
+        for (i32 i = 0; i < 8; ++i)
         {
             EXPECT_EQ(departures[i].Rider, static_cast<u64>(i < 3 ? i + 1 : i + 8));
             EXPECT_NEAR(departures[i].Pass, passes[static_cast<sizet>(i)], 1e-6) << i;
             EXPECT_NEAR(departures[i].First, passes[static_cast<sizet>(i)], 1e-6) << "no seat is missed that was not theirs to take";
         }
         // Without them the queue alone, as before.
-        EXPECT_EQ(LB::Forecast(lift, machine, valley, false, 1'200, 60, 1'200.0, 1.0e4).Num(), 3);
+        EXPECT_EQ(LB::Forecast(lift, machine, valley, false, 1'200, 1'200.0, 1.0e4).Num(), 3);
     }
 
     TEST(LiftBoarding, RidersLeaveTheTopAtTheRopesSpeedAndStopClearOfIt)

@@ -17,6 +17,12 @@
 //   running cost accrues per second of operation and posts to the ledger every
 //     tick as Energy and Maintenance expense.
 //
+// Inside a tick the lifts and the guests go by the seconds (#2191): a carrier takes
+// whoever joined before it passes, also in the same tick. The lifts' listener opens
+// the tick; the guests' listener runs them on to each second a guest acts in (RunTo)
+// and ends the tick (FinishTick). Second s of the guests comes after every carrier
+// that passes up to s, so a guest who joins at s has the first carrier after s.
+//
 // A lift runs only when every gate is open, and the view names the first one
 // that is shut: its network segment exists, its construction object exists and
 // is green with no temporary closure (yellow: a test run with no public riders,
@@ -49,6 +55,11 @@ namespace OloEngine
     class GameModuleRegistry;
     class Scene;
 } // namespace OloEngine
+
+namespace Kestrel
+{
+    struct CalendarConfig;
+}
 
 namespace Kestrel::Clock
 {
@@ -231,10 +242,30 @@ namespace Kestrel::Lifts
     [[nodiscard]] bool Join(OloEngine::Scene& scene, u64 lift, u64 rider, Skill skill, std::string* outReason = nullptr);
 
     // The seam guests (#1745) join through: as Join, at simulated second `at` of
-    // the tick being simulated (the guest's decision instant, at or after the
-    // clock's Now): the gates are read at `at`, and the rider's wait starts there.
+    // the tick being simulated, the one the lifts have run to (RunTo): the gates are
+    // read at `at`, and the rider's wait starts there.
     // A rider whose ID carries kGuestRiderBit is handed back (GuestHandoffs).
     [[nodiscard]] bool JoinAt(OloEngine::Scene& scene, u64 lift, u64 rider, Skill skill, u64 at, std::string* outReason = nullptr);
+
+    // ── Inside a tick (#2191) ───────────────────────────────────────────────
+
+    // Whether the lifts are in the middle of a tick that FinishTick has to end.
+    [[nodiscard]] inline bool InTick(const KestrelLiftsComponent& lifts)
+    {
+        return lifts.Tick.Open;
+    }
+    // Whether any lift takes its queue up at the second the lifts have run to.
+    [[nodiscard]] inline bool ServesNow(const KestrelLiftsComponent& lifts)
+    {
+        return lifts.Tick.Open && lifts.Tick.Serving > 0;
+    }
+    // Runs every lift on to simulated second `at` of the open tick: the carriers that
+    // pass up to it load, and the riders who arrive by it are handed back. Nothing
+    // happens outside a tick, or at a second already reached.
+    void RunTo(OloEngine::Scene& scene, KestrelLiftsComponent& lifts, const CalendarConfig& config, u64 at);
+    // Runs the lifts to the end of the open tick and posts what it cost. Does nothing
+    // outside a tick.
+    void FinishTick(OloEngine::Scene& scene, const CalendarConfig& config);
 
     // The wait a rider joining a running lift now would have, estimated (KestrelLifts.cpp,
     // ExpectedWaitSeconds). 0 for a lift whose type is not in the content.
@@ -267,7 +298,8 @@ namespace Kestrel::Lifts
     // The Kestrel.Lifts digest section (deterministic-core.md).
     void Digest(const OloEngine::Scene& scene, OloEngine::CanonicalHasher& hasher);
 
-    // The clock listener that runs the lifts tick by tick.
+    // The clock listener that opens the lifts' tick. The guests' listener, which
+    // comes after it, runs it through and ends it, guests or none.
     [[nodiscard]] Clock::SceneListener ClockListener();
 
     // The save-game serializer, the commands, the publisher and the views.
