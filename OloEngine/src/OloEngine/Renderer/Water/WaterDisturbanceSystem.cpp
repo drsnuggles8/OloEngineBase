@@ -223,6 +223,7 @@ namespace OloEngine
                                  : 6.0f;
         s_Data.m_DecayFactor = WaterDisturbance::DecayFactor(halfLife, deltaSeconds);
         // A zero step skips the foam's advection for this frame, not its decay.
+        // It also drops one frame of drift, which is far below a texel.
         s_Data.m_DeltaSeconds = s_Data.m_RebasedSinceUpdate ? 0.0f : deltaSeconds;
         s_Data.m_RebasedSinceUpdate = false;
 
@@ -435,18 +436,18 @@ namespace OloEngine
 
         if (!s_Data.m_HasValidWindow)
             return; // the next Update clears the field anyway
+        if (!(glm::dot(shiftXZ, shiftXZ) > 0.0f))
+            return; // a vertical shift moves nothing in this field
 
         s_Data.m_RebasedSinceUpdate = true;
-        // Far beyond any f32 world position, and far from overflowing.
+        // One shift is at most 2^25 texels, so this keeps the sum in range.
         constexpr i32 kMaxLattice = 1 << 30;
-        if (const auto latticeShift = WaterDisturbance::LatticeShiftKeepingStorage(shiftXZ))
+        const glm::ivec2 lattice = s_Data.m_LatticeMin;
+        const bool inRange = lattice.x > -kMaxLattice && lattice.x < kMaxLattice && lattice.y > -kMaxLattice && lattice.y < kMaxLattice;
+        if (const auto latticeShift = WaterDisturbance::LatticeShiftKeepingStorage(shiftXZ); inRange && latticeShift)
         {
-            const glm::ivec2 shifted = s_Data.m_LatticeMin + *latticeShift;
-            if (glm::max(glm::abs(shifted.x), glm::abs(shifted.y)) < kMaxLattice)
-            {
-                s_Data.m_LatticeMin = shifted;
-                return;
-            }
+            s_Data.m_LatticeMin = lattice + *latticeShift;
+            return;
         }
         s_Data.m_NeedsClear = true;
         s_Data.m_HasValidWindow = false;

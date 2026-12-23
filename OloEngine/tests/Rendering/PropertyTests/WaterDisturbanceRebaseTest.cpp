@@ -18,6 +18,8 @@
 #include "OloEngine/Renderer/Texture2DArray.h"
 #include "OloEngine/Renderer/Water/WaterDisturbanceField.h"
 #include "OloEngine/Renderer/Water/WaterDisturbanceSystem.h"
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
 
 #include <glm/glm.hpp>
@@ -38,7 +40,11 @@ namespace OloEngine::Tests
             return true;
         }
 
-        void BuildScene() override {}
+        void BuildScene() override
+        {
+            EnableRendering(64, 64);
+            GetScene().CreateEntity("Camera").AddComponent<CameraComponent>().Primary = true;
+        }
 
         void TearDown() override
         {
@@ -131,7 +137,7 @@ namespace OloEngine::Tests
         {
             const glm::vec2 stamped{ 10.0f, 20.0f };
             const glm::vec2 queued{ -30.0f, 5.0f };
-            RunFrames(1); // the scene that ticked last owns the field
+            RunFrames(1); // the scene drawn last owns the field
             WaterDisturbanceSystem::Reset();
             ASSERT_NO_FATAL_FAILURE(Splash(stamped));
             UpdateField({ 0.0f, 0.0f });
@@ -183,7 +189,12 @@ namespace OloEngine::Tests
         ASSERT_NO_FATAL_FAILURE(Splash(stamped));
         UpdateField({ 0.0f, 0.0f });
 
+        // One that never ran, and one that ticks but draws nothing.
         Scene::Create()->RebaseOrigin({ -64.0f, 0.0f, 0.0f });
+        Ref<Scene> headless = Scene::Create();
+        headless->SetRenderingEnabled(false);
+        headless->OnUpdateRuntime(1.0f / 60.0f);
+        headless->RebaseOrigin({ -64.0f, 0.0f, 0.0f });
         UpdateField({ 0.0f, 0.0f });
         f32 wake = 0.0f;
         ASSERT_NO_FATAL_FAILURE(ReadWake(stamped, wake));
@@ -216,5 +227,28 @@ namespace OloEngine::Tests
         FieldRow after{};
         ASSERT_NO_FATAL_FAILURE(ReadRow(after));
         EXPECT_LT(LargestFoamChange(before, after), 2.0e-3f) << "the rebase dragged the foam";
+    }
+
+    TEST_F(WaterDisturbanceRebaseTest, AVerticalRebaseDoesNotStopTheFoam)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        ASSERT_TRUE(WaterDisturbanceSystem::IsInitialized());
+        RunFrames(1);
+        WaterDisturbanceSystem::Reset();
+        const Ref<Texture2DArray> folding = MakeSea(true);
+        const Ref<Texture2DArray> calm = MakeSea(false);
+        WaterFoam::WaterFoamSettings drifting = FoamFrom(calm);
+        drifting.m_DriftMetresPerSecond = { 5.0f, 0.0f };
+        constexpr f32 kDt = 0.1f; // one 0.5 m texel per update
+
+        UpdateField({ 0.0f, 0.0f }, FoamFrom(folding), kDt);
+        UpdateField({ 0.0f, 0.0f }, drifting, kDt);
+        FieldRow before{};
+        ASSERT_NO_FATAL_FAILURE(ReadRow(before));
+        GetScene().RebaseOrigin({ 0.0f, 128.0f, 0.0f });
+        UpdateField({ 0.0f, 0.0f }, drifting, kDt);
+        FieldRow after{};
+        ASSERT_NO_FATAL_FAILURE(ReadRow(after));
+        EXPECT_GT(LargestFoamChange(before, after), 0.05f) << "the foam stood still";
     }
 } // namespace OloEngine::Tests
