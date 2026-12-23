@@ -1173,6 +1173,14 @@ python OloEngine/tests/scripts/generate_test_catalogue.py --durations run.xml
 .\build\OloEngine\tests\Debug\OloEngine-Tests.exe --olo-help
 ```
 
+**A crashing test program opens no window (Windows).** `CrashDialogGuard.cpp` is compiled into every
+test executable and installs itself before the static initialisers. `abort()`, a failed CRT assert, a
+CRT error, an exception out of a thread and a fault each print one line to stderr, write
+`<exe>.<pid>.dmp` and end the process with a failure code. The dump goes to
+`--olo-crash-dump-dir=<dir>`, else to `%LOCALAPPDATA%\CrashDumps`. A new test executable adds that
+file to its sources and `CrashDialogGuardTest.cpp` with it. Under a debugger a CRT assert still
+breaks at the failing line.
+
 The duration report excludes the lazy process-wide renderer startup from the case
 that triggers it, using its `olo_process_renderer_init_s` gtest XML property. It
 prints `process renderer init: N s` separately and keeps that time in the suite

@@ -276,7 +276,8 @@ int main(int argc, char** argv)
 
     ::testing::InitGoogleTest(&argc, argv);
     // --olo-crash-dump-dir (#2102): a crash on another thread, or anywhere
-    // gtest does not wrap, otherwise ends the run with no stack and no name.
+    // gtest does not wrap, otherwise ends the run with a dump (CrashDialogGuard.cpp)
+    // but no report: neither the running test's name nor the last log lines.
     OloEngine::Tests::CrashDumps::ArmFromOptions();
     OloEngine::Tests::TestFailureCapture::RegisterFailureListener();
     OloEngine::Tests::RegisterMemoryCeilingListener();

@@ -36,7 +36,9 @@ function(olo_add_fuzzer NAME)
     set(_multiValue SOURCES CORPUS)
     cmake_parse_arguments(F "" "${_oneValue}" "${_multiValue}" ${ARGN})
 
-    add_executable(${NAME} ${F_SOURCES})
+    # CrashDialogGuard: a crash never opens a window. libFuzzer's own handlers replace
+    # its SIGABRT and exception handlers once the fuzzer starts, which is what they are for.
+    add_executable(${NAME} ${F_SOURCES} ${CMAKE_SOURCE_DIR}/OloEngine/tests/CrashDialogGuard.cpp)
     target_link_libraries(${NAME} PRIVATE OloEngine)
     # spdlog's include dir now propagates from OloEngine's vcpkg link interface (#773).
     target_include_directories(${NAME} PRIVATE

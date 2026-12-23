@@ -1,0 +1,295 @@
+// OLO_TEST_LAYER: plumbing
+
+// CrashDialogGuard.cpp, observed from outside: a child of this binary that
+// aborts, fails a CRT assert or throws in a worker thread opens no window,
+// writes its dump and exits as a failure. Built into every test executable that
+// links gtest, so each one proves its own guard.
+//
+// The child runs on a desktop of its own. A box it should not open is then seen
+// by this test and by nobody else, and the control below can open one on purpose.
+
+#ifdef _WIN32
+
+#include "TestProcessLaunch.h"
+
+#include <gtest/gtest.h>
+
+#include <crtdbg.h>
+
+#include <algorithm>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+#if defined(__SANITIZE_ADDRESS__)
+#define OLO_CRASH_PROBE_ASAN
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define OLO_CRASH_PROBE_ASAN
+#endif
+#endif
+
+namespace
+{
+    constexpr const char* kProbeVariable = "OLO_CRASH_PROBE";
+
+    // getenv, not a flag: the static probe runs before any command line is parsed.
+    std::string RequestedProbe()
+    {
+        const char* const value = std::getenv(kProbeVariable);
+        return value != nullptr ? value : "";
+    }
+
+    void RunProbe(std::string_view probe)
+    {
+        if (probe == "abort")
+            std::abort();
+#ifdef _DEBUG
+        if (probe == "assert")
+            _ASSERTE(!"the crash probe's assert");
+        if (probe == "error")
+            (void)_CrtDbgReport(_CRT_ERROR, nullptr, 0, nullptr, "the crash probe's error");
+#endif
+        if (probe == "throw")
+            std::thread([]
+                        { throw std::runtime_error("the crash probe's exception"); })
+                .join();
+        if (probe == "fault")
+            std::thread([]
+                        { *static_cast<volatile int*>(nullptr) = 1; })
+                .join();
+        if (probe == "box")
+            ::MessageBoxW(nullptr, L"the crash probe's box", L"crash probe", MB_OK);
+    }
+
+    // The same probes from a static initialiser, long before main().
+    [[maybe_unused]] const bool s_StaticProbe = []
+    {
+        constexpr std::string_view kPrefix = "static-";
+        if (const std::string probe = RequestedProbe(); probe.starts_with(kPrefix))
+            RunProbe(std::string_view(probe).substr(kPrefix.size()));
+        return true;
+    }();
+
+    struct Outcome
+    {
+        bool Launched = false;
+        bool TimedOut = false;
+        DWORD ExitCode = 0;
+        std::string Window; // class and title of the first visible window, empty for none
+        std::vector<std::filesystem::path> Dumps;
+        std::string Output;
+    };
+
+    struct WindowSearch
+    {
+        DWORD ProcessId = 0;
+        std::string Found;
+    };
+
+    BOOL CALLBACK FindVisibleWindow(HWND window, LPARAM parameter)
+    {
+        auto& search = *reinterpret_cast<WindowSearch*>(parameter);
+        DWORD processId = 0;
+        ::GetWindowThreadProcessId(window, &processId);
+        if (processId != search.ProcessId || !::IsWindowVisible(window))
+            return TRUE;
+        char className[128] = {};
+        char title[256] = {};
+        ::GetClassNameA(window, className, static_cast<int>(std::size(className)));
+        ::GetWindowTextA(window, title, static_cast<int>(std::size(title)));
+        search.Found = std::string(className) + " '" + title + "'";
+        return FALSE;
+    }
+
+    struct HandleCloser
+    {
+        void operator()(HANDLE handle) const
+        {
+            ::CloseHandle(handle);
+        }
+    };
+    struct DesktopCloser
+    {
+        void operator()(HDESK desktop) const
+        {
+            ::CloseDesktop(desktop);
+        }
+    };
+    using UniqueHandle = std::unique_ptr<void, HandleCloser>;
+    using UniqueDesktop = std::unique_ptr<std::remove_pointer_t<HDESK>, DesktopCloser>;
+
+    // The environment variable for the guard's lifetime, for the child to inherit.
+    class ScopedProbe
+    {
+      public:
+        explicit ScopedProbe(const std::string& probe)
+        {
+            ::_putenv_s(kProbeVariable, probe.c_str());
+        }
+        ~ScopedProbe()
+        {
+            ::_putenv_s(kProbeVariable, "");
+        }
+        ScopedProbe(const ScopedProbe&) = delete;
+        ScopedProbe& operator=(const ScopedProbe&) = delete;
+    };
+
+    // Run this binary with one probe on a private desktop until it exits, opens a
+    // window or times out.
+    Outcome RunChild(const std::string& probe)
+    {
+        Outcome outcome;
+        const std::string tag = std::to_string(::GetCurrentProcessId()) + "_" + probe;
+        const std::filesystem::path directory = std::filesystem::path(::testing::TempDir()) / ("OloCrashProbe_" + tag);
+        std::error_code ec;
+        std::filesystem::remove_all(directory, ec);
+        std::filesystem::create_directories(directory);
+
+        const std::string desktopName = "OloCrashProbe_" + tag;
+        const UniqueDesktop desktop(::CreateDesktopA(desktopName.c_str(), nullptr, nullptr, 0, GENERIC_ALL, nullptr));
+        if (!desktop)
+        {
+            outcome.Output = "CreateDesktopA failed: " + std::to_string(::GetLastError());
+            return outcome;
+        }
+
+        char self[MAX_PATH] = {};
+        ::GetModuleFileNameA(nullptr, self, MAX_PATH);
+        std::string command = "\"" + std::string(self) + "\" --gtest_filter=CrashDialogGuardProbe.Runs";
+        command += " \"--olo-crash-dump-dir=" + (directory / "dumps").string() + "\"";
+
+        SECURITY_ATTRIBUTES inherit{ sizeof(inherit), nullptr, TRUE };
+        const std::filesystem::path outputPath = directory / "output.txt";
+        UniqueHandle output(::CreateFileW(outputPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit,
+                                          CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
+
+        STARTUPINFOA startup{};
+        startup.cb = sizeof(startup);
+        startup.lpDesktop = const_cast<char*>(desktopName.c_str());
+        startup.dwFlags = STARTF_USESTDHANDLES;
+        startup.hStdOutput = output.get();
+        startup.hStdError = output.get();
+        PROCESS_INFORMATION child{};
+        {
+            const OloEngine::Tests::ScopedWithoutGTestSharding noSharding; // the child's filter names one case
+            const ScopedProbe environment(probe);
+            if (!::CreateProcessA(nullptr, command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr,
+                                  &startup, &child))
+            {
+                outcome.Output = "CreateProcessA failed: " + std::to_string(::GetLastError());
+                return outcome;
+            }
+        }
+        const UniqueHandle process(child.hProcess);
+        const UniqueHandle thread(child.hThread);
+        outcome.Launched = true;
+
+        const ULONGLONG deadline = ::GetTickCount64() + 180'000;
+        while (::WaitForSingleObject(process.get(), 20) == WAIT_TIMEOUT)
+        {
+            WindowSearch search{ child.dwProcessId, {} };
+            ::EnumDesktopWindows(desktop.get(), FindVisibleWindow, reinterpret_cast<LPARAM>(&search));
+            outcome.Window = search.Found;
+            outcome.TimedOut = ::GetTickCount64() > deadline;
+            if (!outcome.Window.empty() || outcome.TimedOut)
+            {
+                ::TerminateProcess(process.get(), 99);
+                ::WaitForSingleObject(process.get(), 10'000);
+                break;
+            }
+        }
+        ::GetExitCodeProcess(process.get(), &outcome.ExitCode);
+        output.reset();
+
+        for (const auto& entry : std::filesystem::directory_iterator(directory / "dumps", ec))
+        {
+            std::ifstream file(entry.path(), std::ios::binary);
+            char signature[4] = {};
+            if (file.read(signature, sizeof(signature)) && std::string_view(signature, 4) == "MDMP")
+                outcome.Dumps.push_back(entry.path().filename());
+        }
+        outcome.Output = OloEngine::Tests::ReadCapturedOutput(outputPath);
+        std::filesystem::remove_all(directory, ec);
+        return outcome;
+    }
+
+    void ExpectSilentFailure(const std::string& probe, DWORD exitCode)
+    {
+        SCOPED_TRACE("probe " + probe);
+        const Outcome outcome = RunChild(probe);
+        ASSERT_TRUE(outcome.Launched) << outcome.Output;
+        EXPECT_EQ(outcome.Window, "") << "the crashed child opened a window\n"
+                                      << outcome.Output;
+        EXPECT_FALSE(outcome.TimedOut) << outcome.Output;
+        EXPECT_EQ(outcome.ExitCode, exitCode) << outcome.Output;
+        char self[MAX_PATH] = {};
+        ::GetModuleFileNameA(nullptr, self, MAX_PATH);
+        const std::string prefix = std::filesystem::path(self).filename().string() + ".";
+        EXPECT_TRUE(std::ranges::any_of(outcome.Dumps, [&](const std::filesystem::path& dump)
+                                        { return dump.string().starts_with(prefix); }))
+            << "no minidump from the guard\n"
+            << outcome.Output;
+    }
+
+    constexpr DWORD kAbortExitCode = 3;
+} // namespace
+
+// Runs only as the child of the cases below.
+TEST(CrashDialogGuardProbe, Runs)
+{
+    const std::string probe = RequestedProbe();
+    if (probe.empty())
+        GTEST_SKIP() << "runs only in the child CrashDialogGuard.* launches (it crashes)";
+    RunProbe(probe);
+}
+
+// The control: without it, "no window" could mean the watcher sees none.
+TEST(CrashDialogGuard, TheWatcherSeesABoxTheChildOpens)
+{
+    const Outcome outcome = RunChild("static-box");
+    ASSERT_TRUE(outcome.Launched) << outcome.Output;
+    EXPECT_NE(outcome.Window.find("crash probe"), std::string::npos) << "found: " << outcome.Window << "\n"
+                                                                     << outcome.Output;
+}
+
+TEST(CrashDialogGuard, AnAbortOpensNoWindow)
+{
+    ExpectSilentFailure("abort", kAbortExitCode);
+    ExpectSilentFailure("static-abort", kAbortExitCode);
+}
+
+TEST(CrashDialogGuard, AFailedCrtAssertOpensNoWindowAndFailsTheRun)
+{
+#ifdef _DEBUG
+    ExpectSilentFailure("assert", kAbortExitCode);
+    ExpectSilentFailure("static-assert", kAbortExitCode);
+    ExpectSilentFailure("error", kAbortExitCode);
+    ExpectSilentFailure("static-error", kAbortExitCode);
+#else
+    GTEST_SKIP() << "the CRT's asserts exist only in a Debug build";
+#endif
+}
+
+TEST(CrashDialogGuard, AnExceptionInAWorkerThreadOpensNoWindow)
+{
+    ExpectSilentFailure("throw", kAbortExitCode);
+    ExpectSilentFailure("static-throw", kAbortExitCode);
+}
+
+TEST(CrashDialogGuard, AFaultInAWorkerThreadOpensNoWindow)
+{
+#ifdef OLO_CRASH_PROBE_ASAN
+    GTEST_SKIP() << "AddressSanitizer reports the fault and ends the process itself";
+#else
+    ExpectSilentFailure("fault", EXCEPTION_ACCESS_VIOLATION);
+#endif
+}
+
+#endif // _WIN32
