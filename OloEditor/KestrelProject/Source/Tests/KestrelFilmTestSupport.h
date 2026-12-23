@@ -10,8 +10,11 @@
 #include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
+#include "Kestrel/Presentation/WinterLook.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/FirstDescent.h"
+#include "Kestrel/Weather/KestrelWeather.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
 
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Scene/Components.h"
@@ -32,7 +35,7 @@ namespace Kestrel::Tests::Film
     using namespace ConstructionFixture;
 
     inline constexpr u64 kDay = 24 * 3600;
-    inline constexpr int kWarmupFrames = 90;
+    inline constexpr int kWarmupFrames = 180; // the streamed trees, the snow and the exposure settle
 
     // Half the size, as a JPEG: a film has thousands of frames.
     inline void SaveFrame(const std::filesystem::path& file, const std::vector<u8>& pixels)
@@ -93,6 +96,31 @@ namespace Kestrel::Tests::Film
         ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, FirstDescent::kMorning, 0));
     }
 
+    // From now to that hour of day `day`, with fresh snow in the valley: it snows all day two days before, and
+    // after that it is cold and clear.
+    inline void AdvanceToAWinterDay(Scene& scene, u64 day, u64 hour)
+    {
+        ASSERT_NO_FATAL_FAILURE(AdvanceTo(scene, (day - 2) * kDay, 0));
+        for (const u64 before : { 2ull, 1ull, 0ull })
+        {
+            auto* weather = Weather::Find(scene);
+            ASSERT_NE(weather, nullptr);
+            auto& today = weather->Today;
+            const bool snowing = before == 2;
+            today.Station.TemperatureC = -6.0f;
+            today.Summit.TemperatureC = -12.0f;
+            for (auto* sky : { &today.Station, &today.Summit })
+            {
+                sky->PrecipitationMm = snowing ? 30.0f : 0.0f; // of water: about 30 cm of snow
+                sky->CloudFraction = snowing ? 0.95f : 0.05f;
+                sky->WindMetresPerSecond = 2.0f;
+            }
+            today.PrecipitationStartHour = 0;
+            today.PrecipitationHours = snowing ? 24 : 1;
+            ASSERT_NO_FATAL_FAILURE(AdvanceTo(scene, before == 0 ? day * kDay + hour * 3600 : (day - before + 1) * kDay, 0));
+        }
+    }
+
     // Built as the player builds it, with the operator the lift hires, tested and opened, and then eleven
     // o'clock on a winter morning. `line` is priced by Shaped.
     inline void OpenLift(Scene& scene, Construction::PlacementCommand line, u64& record)
@@ -105,7 +133,7 @@ namespace Kestrel::Tests::Film
         ASSERT_NO_FATAL_FAILURE(Apply(scene, C::kTest, C::ObjectCommand{ record }));
         ASSERT_NO_FATAL_FAILURE(AdvanceTo(scene, Clock::Now(scene) + C::Find(scene)->TestDurationSeconds, 0));
         ASSERT_NO_FATAL_FAILURE(Apply(scene, C::kOpen, C::ObjectCommand{ record }));
-        ASSERT_NO_FATAL_FAILURE(AdvanceTo(scene, 55 * kDay + 11 * 3600, 0));
+        ASSERT_NO_FATAL_FAILURE(AdvanceToAWinterDay(scene, 55, 11));
         for (int i = 0; i < 12; ++i)
             scene.OnUpdateRuntime(Timestep{ 1.0f }); // the shown sun follows a time jump at a capped pace
     }
@@ -171,6 +199,15 @@ namespace Kestrel::Tests::Film
                 entity->GetComponent<UIPanelComponent>().m_BackgroundColor.a = 0.0f;
             }
         }
+    }
+
+    // What the game shows in a frame, `seconds` after the last one: the snow, then everybody on it. The module's own
+    // frame hook needs a running application, which a test has not.
+    inline void Show(Scene& scene, f32 seconds)
+    {
+        WinterLook::Present(scene, seconds);
+        GuestCrowd::Present(scene, seconds, true);
+        HideLiftSymbols(scene);
     }
 
     // From and to in absolute metres.

@@ -145,8 +145,7 @@ namespace Kestrel::Tests
             {
                 ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
                                                      {
-                    GuestCrowd::Present(*scene, 0.0f, true);
-                    HideLiftSymbols(*scene);
+                    Show(*scene, 0.0f);
                     scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); }));
             }
             // Resumed without a command: applying one updates the scene, which now renders, outside a frame.
@@ -159,8 +158,7 @@ namespace Kestrel::Tests
             {
                 ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
                                                      {
-                    GuestCrowd::Present(*scene, kStep, true);
-                    HideLiftSymbols(*scene);
+                    Show(*scene, kStep);
                     scene->OnUpdateRuntime(Timestep{ kStep }); }));
                 for (const auto& [id, pose] : GuestCrowd::LiftFrame(*scene)->Riders)
                 {
