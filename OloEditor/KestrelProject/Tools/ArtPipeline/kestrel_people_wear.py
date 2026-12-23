@@ -934,7 +934,18 @@ def head(model: Model, hair: float = 0.006, low: float = 1.452, tuck: float = 1.
     remap = -np.ones(len(y), int)
     remap[used] = np.arange(len(used))
     k = scalp(bind[used] - [0, 0, _ahead(model)], model.person.head_scale)
-    p = bind[used] + r.normal[used] * (hair * k)[:, None]
+    # Hair rises from the skin over about two centimetres; stepping up at once, the light mesh gets steep slivers that shade dark.
+    e = remap[np.concatenate([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 3]], faces[:, [3, 0]]])]
+    rise = k.copy()
+    for a, b in (e.T, e.T[::-1]):
+        np.minimum.at(rise, a, k[b])
+    for _ in range(4):
+        total, count = np.zeros(len(rise)), np.zeros(len(rise))
+        for a, b in (e.T, e.T[::-1]):
+            np.add.at(total, a, rise[b])
+            np.add.at(count, a, 1)
+        rise = np.minimum((rise + total / np.maximum(count, 1)) / 2, k)
+    p = bind[used] + r.normal[used] * (hair * rise)[:, None]
     if tuck < 1:
         p = tucked(p, model, tuck)
     w = r.weights[used]
@@ -1186,7 +1197,7 @@ def head_scarf(model: Model, over: Garment, seed: int = 1) -> dict[str, Garment]
     t = np.linspace(-1, 1, m)
     alpha = math.pi / 2 - t * math.radians(172)  # round the face, in the plane that faces ahead
     # The opening: behind the hairline on top, before the ears at the sides, to the chin below.
-    open_at = np.radians(np.interp(np.abs(t), [0, 0.30, 0.55, 0.80, 1.0], [47, 53, 66, 70, 62]))
+    open_at = np.radians(np.interp(np.abs(t), [0, 0.30, 0.55, 0.80, 1.0], [37, 44, 61, 69, 62]))
     # It ends straight behind the head, never beyond: there left and right change places. What covers the nape comes round from the sides.
     close_at = np.radians(np.interp(np.abs(t), [0, 0.76, 0.86, 0.94, 1.0], [179.4, 179.4, 138, 100, 80]))
     s = np.linspace(0, 1, n)[:, None]
@@ -1203,7 +1214,7 @@ def head_scarf(model: Model, over: Garment, seed: int = 1) -> dict[str, Garment]
     # Folds gather towards the knot and fan out over the crown and behind.
     near = np.abs(t)[None] ** 1.6
     fan = np.sin(psi * 15 + 1.7 * np.sin(3 * t + seed) + 0.8 * np.sin(psi * 5)) * near * (1 - 0.75 * soft_step(math.radians(95), math.radians(140), psi))  # smooth behind
-    r = r + 0.0070 + 0.0050 * fan * soft_step(0, 0.12, s) + 0.0018 * np.sin(psi * 9 + t * 4) * (1 - near)
+    r = r + 0.0050 + 0.0050 * fan * soft_step(0, 0.12, s) + 0.0018 * np.sin(psi * 9 + t * 4) * (1 - near)
     r = r + 0.0035 * np.exp(-((s / 0.035) ** 2))  # the folded edge round the face
     r = r + 0.0030 * np.exp(-(((np.abs(t)[None] - 0.62) / 0.14) ** 2) - ((np.degrees(psi) - 100) / 26) ** 2)  # over the ears
     r[-1] = np.minimum(r[-1], r[-2])  # its hem lies on the hair, without a barb
@@ -1211,8 +1222,8 @@ def head_scarf(model: Model, over: Garment, seed: int = 1) -> dict[str, Garment]
     # Over the brow the edge is drawn tight on the hair; what spans the hollow in front of it would stand off like a visor.
     # At the cheeks it lies against the skin, down to where it gathers for the knot.
     tight = (1 - soft_step(0.84, 0.93, np.abs(t)))[None] * (1 - soft_step(0.0, 0.16 + 0.10 * soft_step(0.4, 0.6, np.abs(t))[None], s))
-    r = r * (1 - tight) + np.minimum(r, bare + 0.0060) * tight
-    r = np.maximum(r, np.minimum(bare + 0.0045, 0.165))  # smoothing wears peaks down, and hair would come through
+    r = r * (1 - tight) + np.minimum(r, bare + 0.0082) * tight
+    r = np.maximum(r, np.minimum(bare + 0.0064, 0.165))  # smoothing wears peaks down, and hair would come through
     grid = dome.centre + d * r[..., None]
     # Both hems run into the knot, gathered; ending beside it they would leave a gap.
     tie = (grid[0, 0] + grid[0, -1]) / 2 + np.array([0, -0.001, -0.002])

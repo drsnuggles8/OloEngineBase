@@ -515,7 +515,7 @@ def knotted(m):
 
 
 def plaited(m):
-    hair = wear.hairdo(m, length=0.0, volume=0.016, under=0.75, part_side=0.0)
+    hair = wear.hairdo(m, length=0.0, volume=0.012, under=0.75, part_side=0.0)
     s = strands.Strips(wear.Dome(m, [hair], tuck=True), 7)
     strands.parted(s)
     scarf = wear.head_scarf(m, hair)

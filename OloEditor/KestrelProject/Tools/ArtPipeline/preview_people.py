@@ -201,6 +201,7 @@ camera.data.sensor_fit, camera.data.clip_start = "VERTICAL", 0.02
 scene.render.engine = "CYCLES"
 c = scene.cycles
 c.device, c.samples, c.use_denoising, c.max_bounces, c.use_adaptive_sampling = "CPU", job.get("samples", 32), True, 4, True
+c.transparent_max_bounces = 64  # strips of hair lie many deep; past the limit Cycles draws black
 if job.get("gpu"):  # claim the card first (docs/process/task-loop.md, 2c)
     settings = bpy.context.preferences.addons["cycles"].preferences
     settings.compute_device_type = "OPTIX"
