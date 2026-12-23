@@ -331,6 +331,17 @@ def gradient(height: np.ndarray, metres_per_pixel: float) -> np.ndarray:
     return np.stack([dx, dy], -1).astype(np.float32)
 
 
+def open_to_the_sky(ao: np.ndarray) -> np.ndarray:
+    """A strip's occlusion with its open surface at 1; joints, grain and hollows stay darker than it by the same share.
+
+    A scan's occlusion and a painter's shading say how deep a place lies against the strip's own surface, not how much of the
+    sky that surface sees: flat painted boards came out at 0.78. An engine takes it off all light from the sky, Blender ignores it,
+    so every door, sign and lamp was 10 to 25 % too dark in the game's shade and in no render (#2215).
+    """
+    open_level = float(np.percentile(ao, 80))
+    return ao if open_level >= 0.995 else np.clip(ao / max(open_level, 0.05), 0, 1)
+
+
 def sky_seen(slope: np.ndarray, width: float, height: float, at: int = 1024) -> np.ndarray:
     """Occlusion of a tiling relief of `width` by `height` metres: the share of the sky each point sees, from its own slopes.
 
@@ -809,6 +820,7 @@ class Sheet:
         self.surface = blank(SHEET * MAP_SCALE, SHEET * MAP_SCALE)
 
     def put(self, band: str, s: Surface) -> None:
+        s = Surface(s.color, s.slope, open_to_the_sky(s.ao), s.rough, s.metal)
         b = self.layout[band]
         x0, x1 = b.cell or (0, SHEET)
         self.surface.paste(s.resized((b.y1 - b.y0) * MAP_SCALE, (x1 - x0) * MAP_SCALE), b.y0 * MAP_SCALE, x0 * MAP_SCALE)

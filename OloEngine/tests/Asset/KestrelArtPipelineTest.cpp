@@ -115,12 +115,19 @@ namespace
             i32 channels = 0;
             stbi_uc* pixels = stbi_load(entry.path().string().c_str(), &width, &height, &channels, 3);
             ASSERT_NE(pixels, nullptr) << name;
-            const sizet count = static_cast<sizet>(width) * static_cast<sizet>(height);
-            sizet open = 0;
-            for (sizet i = 0; i < count; ++i)
-                open += pixels[i * 3] >= 242 ? 1 : 0; // 0.95
+            // A trim sheet is a stack of strips, so a dull one hides behind the others in a look at the whole map: painted
+            // boards at 0.78 passed until #2215. The thinnest strip is a sixteenth of the sheet.
+            constexpr i32 kParts = 16;
+            for (i32 part = 0; part < kParts; ++part)
+            {
+                const i32 from = part * height / kParts, to = (part + 1) * height / kParts;
+                sizet open = 0;
+                for (i32 i = from * width; i < to * width; ++i)
+                    open += pixels[static_cast<sizet>(i) * 3] >= 242 ? 1 : 0; // 0.95
+                EXPECT_GE(static_cast<f64>(open) / static_cast<f64>((to - from) * width), 0.05)
+                    << name << ", rows " << from << " to " << to << ": no part of it sees 95 % of the sky";
+            }
             stbi_image_free(pixels);
-            EXPECT_GE(static_cast<f64>(open) / static_cast<f64>(count), 0.05) << name << ": no part of it sees 95 % of the sky";
             ++maps;
         }
         EXPECT_GE(maps, 18u);
