@@ -17,11 +17,11 @@ AssetSpec:
       Reference: docs/content/reference/tracked-snow-vehicle-2023.jpg
       Notes:
         Good: >-
-          A small two-track machine of our own design: belts that lie on their wheels and sag over return rollers, steel bars with guides, doubled tyres, a cab one can look into with bench, dash and levers behind clear glass, headlamps with bowl, bulb and lens, pressed louvres.
+          A small two-track machine of our own design: belts that lie on their wheels and sag over return rollers, leaf springs clamped to the bogie beam, a cast final drive, a cab one can look into, louvres pressed from the sheet, paint that is pale on top and dirty and chipped at its foot.
         Not there yet: >-
           No maker's machine is copied, so none can be compared; the photograph is of a much later vehicle and shows how belts, bars and wheels go together. How the drive, the springs and the brakes work is reasoned. Tracks and wheels do not turn, the lamps do not light.
         Made in: >-
-          about 100 minutes of agent session with its texture sheet and two rounds with a judge.
+          about 170 minutes of agent session with its texture sheet and three rounds with a judge.
     - Mesh: GroomerSnow.gltf
       Kind: Vehicle
       Size: [2.26, 2.35, 3.41]
@@ -33,7 +33,7 @@ AssetSpec:
       Reference: docs/content/reference/tracked-snow-vehicle-2023.jpg
       Notes:
         Good: >-
-          At work: snow packed between the bars, lumps between the wheels, drifts on deck, roof and flatbed, none on the warm bonnet.
+          At work: snow wedged against the track bars, grey from grease and rubber, drifts on the deck where bonnet and cab shelter it, some on roof and flatbed, none on the warm bonnet.
         Not there yet: >-
           As the clean one. The game cannot switch to a snow variant yet.
         Made in: >-
@@ -47,7 +47,7 @@ AssetSpec:
         - [2.2, 1.35, -2.2, 0.1, 0.22, 0.0, 48]
       Notes:
         Good: >-
-          Slats on edge with steel shoes between two runners, a crate of stones for weight, a comb of steel rods that each cut a groove, and a towing ring that fits the groomer's low pin.
+          Slats on edge with steel shoes between two rusted side plates, a crate of stones held by angle irons, a comb of steel rods that each cut a groove, a drawbar that swings on pins, and a towing ring that fits the groomer's low pin.
         Not there yet: >-
           Reasoned from descriptions of wooden drags; no photograph with a usable licence was found.
         Made in: >-
@@ -61,7 +61,7 @@ AssetSpec:
         - [2.2, 1.35, -2.2, 0.1, 0.22, 0.0, 48]
       Notes:
         Good: >-
-          Snow rolls up before the slats and lies on boards and stones.
+          Snow rolls up before the slats and lies on boards, stones and side plates.
         Not there yet: >-
           As the clean one. The game cannot switch to a snow variant yet.
         Made in: >-

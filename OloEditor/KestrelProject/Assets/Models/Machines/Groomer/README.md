@@ -15,6 +15,8 @@ the wheels, drifts on deck, roof and flatbed, a roll of snow before every slat. 
 - **Pivots:** the ground under the middle of the tracks; for the drag the ground between its runners. In soft snow both sink about 3 cm.
 - **What it leaves:** the drag is as wide as the tracks and wipes out their prints; its rods stand 0.125 m apart.
 - **Headlamps:** at (±0.755, 1.07, 1.40), the work lamp on the roof at (-0.34, 2.27, 0.29), all towards +Z. They do not light.
+- **Paint:** the red strip of the TrimMachine sheet is weathered by height. `by_height` in the generator lays its foot (dirt, chips, rust) along the deck and its rim,
+  its pale top on what faces the sky. A new red part gets this for free.
 - **Glass:** one sees into the cab. The panes are a thin blended surface (`CarGlass`), like the cars'.
 
 Tracks and wheels do not turn. **Reasoned**, no source shows it: springs, drive and brakes, and the drag, which follows descriptions of
