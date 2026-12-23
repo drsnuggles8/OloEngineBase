@@ -290,7 +290,9 @@ Styles:
                                   "test", "open", "demolish", "clock", "snow", "funds", "guests", "close",
                                   "research", "theme", "problems", "pause", "no", "check", "plus", "minus",
                                   "save", "load", "left", "right", "down", "star", "figure", "coin",
-                                  "clear", "cloudy", "rain", "fog", "storm", "chair", "tbar", "rope" })
+                                  "clear", "cloudy", "rain", "fog", "storm", "chair", "tbar", "rope",
+                                  "undo", "redo", "resort", "diagonal", "antidiagonal", "crosshatch", "dots", "horizontal",
+                                  "vertical" })
         {
             const int tile = UIIconAtlas::Find(name);
             ASSERT_EQ(tile, expected) << name;

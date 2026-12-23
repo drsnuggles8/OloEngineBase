@@ -70,7 +70,7 @@ layout(std140, binding = 21) uniform DecalParams {
     mat4 u_InverseDecalTransform;
     mat4 u_InverseViewProjection; // Precomputed on CPU to avoid per-fragment inverse()
     vec4 u_DecalColor;
-    vec4 u_DecalParams; // x = fadeDistance, y = normalAngleThreshold, z = unused, w = unused
+    vec4 u_DecalParams; // x = fadeDistance, y = normalAngleThreshold, z = receiver query, w = class pattern spacing (DecalPattern.glsl)
 };
 
 #include "include/BindlessHeap.glsl"
@@ -86,6 +86,7 @@ layout(binding = 19) uniform sampler2D u_SceneDepth;
 #endif
 
 #include "include/DecalReceiverFacing.glsl"
+#include "include/DecalPattern.glsl"
 
 void main()
 {
@@ -131,6 +132,17 @@ void main()
 
     // Sample decal albedo texture
     vec4 decalColor = texture(u_DecalAlbedo, decalUV) * u_DecalColor;
+
+    // A terrain data overlay's class pattern, in the pixels of the frame (DecalPattern.glsl).
+    if (u_DecalParams.w > 0.0)
+    {
+        ivec2 patternSize = textureSize(u_DecalAlbedo, 0);
+        ivec2 patternTexel = clamp(ivec2(decalUV * vec2(patternSize)), ivec2(0), patternSize - 1);
+        int pattern = oloDecalPatternCode(texelFetch(u_DecalAlbedo, patternTexel, 0).a);
+        vec2 frameSize = vec2(textureSize(u_SceneDepth, 0)) * oloRenderScaleBounds();
+        vec2 pixel = oloDecalPatternPixel(screenUV, frameSize, u_Projection[1][1]);
+        decalColor = oloDecalPatterned(decalColor, oloDecalPatternMark(pattern, pixel, oloDecalPatternPeriod(u_DecalParams.w, frameSize.y)));
+    }
 
     // Edge fade based on distance from box boundaries
     float fadeDistance = max(u_DecalParams.x, 0.001);

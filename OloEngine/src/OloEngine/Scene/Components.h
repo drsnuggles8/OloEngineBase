@@ -8052,6 +8052,11 @@ namespace OloEngine
         // composite over the lit scene colour in the graph-scheduled
         // DecalRenderPass::Execute that runs after DeferredLightingPass.
         bool m_Transparent = false;
+        // A terrain data overlay's class patterns (TerrainDataOverlay.h): the spacing of the
+        // marks in pixels of a 1080-line frame. The albedo's alpha then carries a pattern in its
+        // low bits, so this is set only by the code that baked such a texture. 0: a plain decal.
+        OLO_SERIALIZE(Skip)
+        f32 m_ClassPatternPeriod = 0.0f;
 
         DecalComponent() = default;
         DecalComponent(const DecalComponent&) = default;

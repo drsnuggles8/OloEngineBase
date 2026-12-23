@@ -1323,6 +1323,7 @@ add_executable(OloEngine-Tests
 		Terrain/TerrainProfileTest.cpp
 		Terrain/TerrainShadowLodTest.cpp
 		Terrain/TerrainDataOverlayTest.cpp
+		Rendering/DecalPatternContractTest.cpp
 		Rendering/DecalReceiverFacingContractTest.cpp
 		Terrain/TerrainVirtualTextureTest.cpp
 		Terrain/TerrainAuthoringReadbackTest.cpp

@@ -42,9 +42,11 @@ namespace OloEngine::Tests
             return { image.Rgba[i], image.Rgba[i + 1], image.Rgba[i + 2], image.Rgba[i + 3] };
         }
 
-        u8 Alpha(f32 opacity)
+        // The alpha a covered texel holds: its opacity, with the pattern in the low bits.
+        u8 Alpha(f32 opacity, TerrainOverlayPattern pattern = TerrainOverlayPattern::Solid)
         {
-            return static_cast<u8>(std::lround(opacity * 255.0f));
+            const auto byte = static_cast<u8>(std::lround(opacity * 255.0f));
+            return static_cast<u8>((byte & ~kTerrainOverlayPatternMask) | static_cast<u8>(pattern));
         }
     } // namespace
 
@@ -133,24 +135,22 @@ namespace OloEngine::Tests
         EXPECT_EQ(across, 4) << "a strip along x is 4 m = 4 cells of 1 m across";
     }
 
-    TEST(TerrainDataOverlay, BakeColoursEachClassWithItsPatternAndOutlinesBoundaries)
+    TEST(TerrainDataOverlay, BakeColoursEachClassNamesItsPatternAndOutlinesBoundaries)
     {
-        // Left half class 0 (solid red), right half class 1 (cyan diagonal stripes).
+        // Left half class 0 (red, solid), right half class 1 (cyan, diagonal stripes).
         TerrainOverlayField field = TerrainOverlayField::Empty(4, 4);
         for (u32 y = 0; y < 4; ++y)
             for (u32 x = 0; x < 4; ++x)
                 field.Classes[static_cast<i32>(y * 4 + x)] = x < 2 ? 0 : 1;
         TerrainOverlayBakeSettings settings;
         settings.Resolution = 64;
-        settings.PatternPeriod = 8;
-        settings.PatternWidth = 2;
         settings.OutlineWidth = 1;
         const TerrainOverlayImage image =
             BakeTerrainOverlay(field, TwoClassLegend(TerrainOverlayPattern::Solid, TerrainOverlayPattern::Diagonal), settings);
         ASSERT_EQ(image.Width, 64u);
         ASSERT_EQ(image.Rgba.Num(), 64 * 64 * 4);
 
-        // Solid red: every interior texel is the class colour, sRGB-encoded (1.0 -> 255).
+        // Red on the left: every interior texel is the class colour, sRGB-encoded (1.0 -> 255).
         std::set<u8> leftAlphas;
         for (u32 y = 4; y < 60; ++y)
         {
@@ -162,22 +162,19 @@ namespace OloEngine::Tests
                 leftAlphas.insert(t.A);
             }
         }
-        EXPECT_EQ(leftAlphas, std::set<u8>{ Alpha(settings.Opacity) }) << "a solid class has no pattern marks";
+        EXPECT_EQ(leftAlphas, std::set<u8>{ Alpha(settings.Opacity) });
 
-        // Diagonal stripes on the right: marks where (x + y) % period < width, darker and more opaque.
-        u32 marks = 0;
+        // Cyan on the right, its pattern named in every texel's alpha: the marks themselves are the
+        // decal shader's (DecalPatternContractTest), at the screen's scale and not the image's.
         for (u32 y = 4; y < 60; ++y)
         {
             for (u32 x = 36; x < 60; ++x)
             {
                 const Texel t = At(image, x, y);
-                const bool mark = (x + y) % settings.PatternPeriod < settings.PatternWidth;
-                EXPECT_EQ(t.A, mark ? Alpha(settings.MarkOpacity) : Alpha(settings.Opacity)) << x << "," << y;
-                EXPECT_EQ(t.B < 255, mark) << "a mark darkens the class colour at " << x << "," << y;
-                marks += mark ? 1u : 0u;
+                EXPECT_EQ(t.A, Alpha(settings.Opacity, TerrainOverlayPattern::Diagonal)) << x << "," << y;
+                EXPECT_EQ(t.B, 255) << x << "," << y;
             }
         }
-        EXPECT_GT(marks, 0u);
 
         // The boundary between the classes (texels 31 | 32) is outlined on both sides.
         for (const u32 x : { 31u, 32u })
@@ -237,48 +234,34 @@ namespace OloEngine::Tests
         EXPECT_EQ(At(image, 8, 13).B, 255);
     }
 
-    TEST(TerrainDataOverlay, EveryPatternHasItsOwnMarksAndName)
+    // Colour-independent cues: a class's texels name its pattern and no other's, at the faintest
+    // opacity too, and each pattern has its own name for the legend.
+    TEST(TerrainDataOverlay, EveryPatternIsNamedInItsTexelsAndInWords)
     {
-        // Colour-independent cues: no two patterns mark the same texels, and each has a distinct name.
         TerrainOverlayField field = TerrainOverlayField::Empty(1, 1);
         field.Classes[0] = 0;
-        TerrainOverlayBakeSettings settings;
-        settings.Resolution = 24;
-        settings.PatternPeriod = 6;
-        settings.PatternWidth = 2;
-        settings.OutlineWidth = 0;
-        std::set<std::vector<u8>> masks;
         std::set<std::string> names;
         for (u32 p = 0; p < static_cast<u32>(TerrainOverlayPattern::Count); ++p)
         {
+            const auto pattern = static_cast<TerrainOverlayPattern>(p);
             TerrainOverlayLegend legend;
-            legend.Classes.Add({ "Only", glm::vec3(0.5f), static_cast<TerrainOverlayPattern>(p) });
-            const TerrainOverlayImage image = BakeTerrainOverlay(field, legend, settings);
-            std::vector<u8> mask;
-            for (i32 i = 3; i < image.Rgba.Num(); i += 4)
-                mask.push_back(image.Rgba[i]);
-            masks.insert(mask);
-            names.insert(std::string(DescribePattern(static_cast<TerrainOverlayPattern>(p))));
+            legend.Classes.Add({ "Only", glm::vec3(0.5f), pattern });
+            for (const f32 opacity : { 0.004f, 0.5f, 1.0f })
+            {
+                TerrainOverlayBakeSettings settings;
+                settings.Resolution = 8;
+                settings.OutlineWidth = 0;
+                settings.Opacity = opacity;
+                const TerrainOverlayImage image = BakeTerrainOverlay(field, legend, settings);
+                ASSERT_EQ(image.Width, 8u);
+                const Texel t = At(image, 3, 5);
+                EXPECT_EQ(t.A & kTerrainOverlayPatternMask, p) << "opacity " << opacity;
+                EXPECT_GT(t.A, 0) << "alpha 0 means uncovered";
+                EXPECT_NEAR(static_cast<f32>(t.A) / 255.0f, opacity, 8.0f / 255.0f);
+            }
+            names.insert(std::string(DescribePattern(pattern)));
         }
-        EXPECT_EQ(masks.size(), static_cast<sizet>(TerrainOverlayPattern::Count));
         EXPECT_EQ(names.size(), static_cast<sizet>(TerrainOverlayPattern::Count));
-    }
-
-    TEST(TerrainDataOverlay, MarksOnADarkClassAreLighterSoThePatternStillShows)
-    {
-        TerrainOverlayField field = TerrainOverlayField::Empty(1, 1);
-        field.Classes[0] = 0;
-        TerrainOverlayLegend legend;
-        legend.Classes.Add({ "Black", glm::vec3(0.05f), TerrainOverlayPattern::Horizontal });
-        TerrainOverlayBakeSettings settings;
-        settings.Resolution = 16;
-        settings.PatternPeriod = 4;
-        settings.PatternWidth = 1;
-        settings.OutlineWidth = 0;
-        const TerrainOverlayImage image = BakeTerrainOverlay(field, legend, settings);
-        const Texel mark = At(image, 8, 8);  // y % 4 == 0: a mark
-        const Texel plain = At(image, 8, 9); // between marks
-        EXPECT_GT(mark.R, plain.R + 60) << "a mark on a near-black class must be clearly lighter";
     }
 
     TEST(TerrainDataOverlay, BakeRefusesAnInvalidFieldOrSettings)
@@ -287,9 +270,6 @@ namespace OloEngine::Tests
         EXPECT_EQ(BakeTerrainOverlay({}, legend).Width, 0u);
         const TerrainOverlayField field = TerrainOverlayField::Empty(2, 2);
         TerrainOverlayBakeSettings settings;
-        settings.PatternWidth = settings.PatternPeriod;
-        EXPECT_EQ(BakeTerrainOverlay(field, legend, settings).Width, 0u);
-        settings = {};
         settings.Resolution = 0;
         EXPECT_EQ(BakeTerrainOverlay(field, legend, settings).Width, 0u);
         // Clamping keeps a NaN a NaN: a non-finite setting or colour is refused.
@@ -300,6 +280,9 @@ namespace OloEngine::Tests
         TerrainOverlayLegend nan = legend;
         nan.Classes[0].Color.r = std::numeric_limits<f32>::infinity();
         EXPECT_EQ(BakeTerrainOverlay(field, nan, settings).Width, 0u);
+        TerrainOverlayLegend unknown = legend;
+        unknown.Classes[0].Pattern = TerrainOverlayPattern::Count;
+        EXPECT_EQ(BakeTerrainOverlay(field, unknown, settings).Width, 0u) << "a pattern the shader does not draw";
     }
 
     // A count past the array's i32 index is refused, never wrapped.
@@ -325,7 +308,7 @@ namespace OloEngine::Tests
         TerrainOverlayImage image = BakeTerrainOverlay(field, legend, settings);
         ASSERT_EQ(image.Width, 16u);
         const auto outlined = [&](u32 x, u32 y)
-        { return image.Rgba[static_cast<i32>((y * 16 + x) * 4 + 3)] == static_cast<u8>(std::lround(settings.OutlineOpacity * 255.0f)); };
+        { return image.Rgba[static_cast<i32>((y * 16 + x) * 4 + 3)] == Alpha(settings.OutlineOpacity); };
         // Row 8: x 4..7 are within 4 of the class change at x 8, x 0..3 within 4 of the edge.
         EXPECT_TRUE(outlined(7, 8) && outlined(4, 8) && outlined(0, 8));
         EXPECT_TRUE(outlined(8, 8) && outlined(11, 8)) << "both sides of the change";

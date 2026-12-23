@@ -18147,7 +18147,7 @@ namespace OloEngine
                         decal.m_Mode == DecalMode::RMA ? mapOrFallback(decal.m_RMATexture, white) : RHI::NullResource;
 
                     glm::vec4 decalParams = glm::vec4(
-                        decal.m_FadeDistance, decal.m_NormalAngleThreshold, 0.0f, 0.0f);
+                        decal.m_FadeDistance, decal.m_NormalAngleThreshold, 0.0f, decal.m_ClassPatternPeriod);
 
                     auto* packet = Renderer3D::DrawDecal(
                         decalTransform,

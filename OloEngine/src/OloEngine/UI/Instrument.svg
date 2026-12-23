@@ -41,4 +41,13 @@
   <path id="chair" transform="translate(120 96)" d="M2 6 L22 2 M12 4 L12 11 M7 11 L17 11 M7 11 L7 20 M7 16 L17 16 L17 21 M17 11 L17 16"/>
   <path id="tbar" transform="translate(144 96)" d="M2 6 L22 2 M12 4 L12 18 M5 18 L19 18"/>
   <path id="rope" transform="translate(168 96)" d="M2 7 L22 3 M2 20 L22 20 M13 5 L13 12 L9 13 M15 9 L15 9 L16 9 M14 12 L12 16 L14 20"/>
+  <path id="undo" transform="translate(0 120)" d="M9 4 L4 9 L9 14 M4 9 L15 9 L19 11 L20 14 L19 17 L15 19 L10 19"/>
+  <path id="redo" transform="translate(24 120)" d="M15 4 L20 9 L15 14 M20 9 L9 9 L5 11 L4 14 L5 17 L9 19 L14 19"/>
+  <path id="resort" transform="translate(48 120)" d="M2 20 L8 8 L12 14 L15 10 L22 20 L2 20 M15 10 L15 3 L20 5 L15 7"/>
+  <path id="diagonal" transform="translate(72 120)" d="M2 8 L8 2 M2 15 L15 2 M2 22 L22 2 M9 22 L22 9 M16 22 L22 16"/>
+  <path id="antidiagonal" transform="translate(96 120)" d="M16 2 L22 8 M9 2 L22 15 M2 2 L22 22 M2 9 L15 22 M2 16 L8 22"/>
+  <path id="crosshatch" transform="translate(120 120)" d="M2 8 L8 2 M2 15 L15 2 M2 22 L22 2 M9 22 L22 9 M16 22 L22 16 M16 2 L22 8 M9 2 L22 15 M2 2 L22 22 M2 9 L15 22 M2 16 L8 22"/>
+  <path id="dots" transform="translate(144 120)" d="M3 4 L3 4 L4 4 M9 4 L9 4 L10 4 M14 4 L14 4 L15 4 M20 4 L20 4 L21 4 M3 9 L3 9 L4 9 M9 9 L9 9 L10 9 M14 9 L14 9 L15 9 M20 9 L20 9 L21 9 M3 15 L3 15 L4 15 M9 15 L9 15 L10 15 M14 15 L14 15 L15 15 M20 15 L20 15 L21 15 M3 20 L3 20 L4 20 M9 20 L9 20 L10 20 M14 20 L14 20 L15 20 M20 20 L20 20 L21 20"/>
+  <path id="horizontal" transform="translate(168 120)" d="M2 4 L22 4 M2 9 L22 9 M2 15 L22 15 M2 20 L22 20"/>
+  <path id="vertical" transform="translate(0 144)" d="M4 2 L4 22 M9 2 L9 22 M15 2 L15 22 M20 2 L20 22"/>
 </svg>
