@@ -1420,6 +1420,24 @@ class PromoteOnlyToAUserTest(unittest.TestCase):
         fleet.promote(gpu, at(11), lambda e: e["slug"] == "live", skipped)
         self.assertEqual(gpu["co_holder"]["slug"], "live")
         self.assertEqual(skipped, ["dead", "dead2"])
+        self.assertTrue(all(e.get("passed_over") for e in gpu["queue"]))
+
+    def test_only_a_claim_whose_turn_it_was_counts_as_passed_over(self):
+        for holder in (None, {"slug": "h", "kind": "correctness", "minutes": 30, "since": at(10).isoformat(),
+                              "grant_id": "g", "shareable": True}):
+            gpu = self.queue("again", "first", "live", "behind")
+            gpu["holder"] = holder
+            for e in gpu["queue"]:
+                e["shareable"] = holder is not None
+            gpu["queue"][0]["requeued_at"] = at(10).isoformat()  # goes after every other one
+            place = "co_holder" if holder else "holder"
+            fleet.promote(gpu, at(11), lambda e: e["slug"] == "live")
+            self.assertEqual(gpu[place]["slug"], "live")
+            self.assertEqual([e["slug"] for e in gpu["queue"] if e.get("passed_over")], ["first"], place)
+            if holder:
+                gpu.pop("co_holder")
+                fleet.promote(gpu, at(11, 5), lambda e: False)
+                self.assertTrue(all(e.get("passed_over") for e in gpu["queue"]), "nobody took the place")
 
     def test_nothing_usable_leaves_the_box_free(self):
         gpu = self.queue("dead")
@@ -1732,7 +1750,7 @@ class GpuLivenessTest(unittest.TestCase):
             return self.command(fdir, "claim", slug, "--on", "pc", "--kind", "correctness", "--minutes", "20", *more, **kw)
         with tempfile.TemporaryDirectory() as tmp:
             fdir = Path(tmp)
-            for slug, me, right in (("zip", "snow", "snow"), ("zip", None, "snow"), ("zip", "groom", "snow"), ("typo", "groom", "groom")):
+            for slug, me, right in (("zip", "snow", "snow"), ("zip", None, "snow"), ("OloEngine-zip", None, "snow"), ("zip", "groom", "snow"), ("typo", "groom", "groom")):
                 code, text = claim(fdir, slug, me=me)
                 self.assertEqual(code, 1, text)
                 self.assertIn(f"no worktree has the slug `{slug}`", text)
@@ -1746,6 +1764,12 @@ class GpuLivenessTest(unittest.TestCase):
             self.assertEqual(self.command(fdir, "release", "zip")[0], 0)
             self.assertEqual(claim(fdir, "groom-check", me="groom")[0], 0, "a side claim of the caller's worktree")
             self.assertEqual(claim(fdir, "groom-check")[0], 0, "its renewal from elsewhere keeps the owner")
+            ledger = fleet.load(fdir / "ledger.json", {})  # and when its reservation has run out unseen
+            ledger["gpu"]["holder"].update(reserved_at=at(10).isoformat(), since=at(10).isoformat(), minutes=1)
+            fleet.save(fdir / "ledger.json", ledger)
+            live = [{"id": "s", "status": "busy", "cwd": "C:/repos/OloEngine-groom"}]
+            self.assertEqual(claim(fdir, "groom-check", live=live)[0], 0)
+            self.assertEqual(fleet.load(fdir / "ledger.json", {})["gpu"]["holder"]["for"], "groom")
             self.assertEqual(self.command(fdir, "release", "groom-check")[0], 0)
             self.assertEqual(claim(fdir, "check", "--for", "snow")[0], fleet.GPU_QUEUED, "accepted; snow has no session")
 
@@ -1757,7 +1781,8 @@ class GpuLivenessTest(unittest.TestCase):
             # `zip` and `snow` could have had the box that groom's release frees; `later` is not due.
             later = queued("later", not_before=(fleet.local_now() + timedelta(hours=2)).isoformat())
             gpu = {"holder": dict(queued("groom"), since=fleet.local_now().isoformat(), grant_id="g"),
-                   "queue": [queued("zip"), queued("snow"), queued("groom-2", **{"for": "groom"}), later]}
+                   "queue": [queued("zip"), queued("snow"), queued("groom-2", **{"for": "groom"}), later,
+                             queued("snow-2", **{"for": "snow"})]}  # behind groom-2, so it lost nothing
             fleet.save(fdir / "ledger.json", {"holds": {}, "launches": {}, "gpu": gpu})
             _, text = self.command(fdir, "status")
             self.assertNotIn("PASSED OVER", text, "the box was never free for them")
@@ -1767,7 +1792,7 @@ class GpuLivenessTest(unittest.TestCase):
             lines = {line.split()[2].rstrip(":"): line for line in text.splitlines() if line.startswith("queue ")}
             self.assertRegex(lines["zip"], r"PASSED OVER since 20\d\d-\d\d-\d\d \d\d:\d\d: no worktree has the slug `zip`.*: use `snow`")
             self.assertIn("no live session in its worktree, and its GPU round has not been started", lines["snow"])
-            self.assertNotIn("PASSED OVER", lines["later"])
+            self.assertNotIn("PASSED OVER", lines["later"] + lines["snow-2"])
 
             both = live + [{"id": "t", "status": "busy", "cwd": "C:/repos/OloEngine-zip"}]
             _, text = self.command(fdir, "status", live=both)

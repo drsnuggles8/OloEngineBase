@@ -2723,10 +2723,9 @@ def binary_problem(binary: str) -> str | None:
 def no_worktree(slug: str, me: str | None, paths: dict[str, str]) -> str:
     """What is wrong with a claim for `slug`, which is no worktree's, and the slug it should have: that
     of the worktree whose folder carries the name, else the caller's own (`paths` leaves the base
-    checkout out). Its session could never be
-    found, so every promotion would pass it over (#2158: `cp1-playtest-zip`, a folder on another branch,
-    waited for hours, twice)."""
-    folder = next((s for s, path in paths.items() if Path(path).name.lower().endswith(f"-{slug}".lower())), None)
+    checkout out). Its session could never be found, so every promotion would pass it over (#2158:
+    `cp1-playtest-zip`, a folder on another branch, waited for hours, twice)."""
+    folder = next((s for s, path in paths.items() if f"-{Path(path).name}".lower().endswith(f"-{slug}".lower())), None)
     right = folder or (me if me in paths else None)
     use = f": use `{right}`, or `--for {right}` for a side claim" if right else ""
     return f"no worktree has the slug `{slug}` (it is the branch without feature/, else the folder's name){use}"
@@ -3086,7 +3085,9 @@ def cmd_gpu(args, base: str, repo: str) -> int:
     if args.gpu_cmd == "claim":
         gpu = load_ledger(fdir).get("gpu") or empty_gpu()  # a renewal from elsewhere keeps the claim's owner
         known = next((e.get("for") for e in holders(gpu) + gpu.get("queue", []) if e["slug"] == args.slug), None)
-        tree = kw.get("for_slug") or known or kw.get("inferred_for") or args.slug
+        if known and not kw.get("for_slug"):
+            kw["inferred_for"] = known  # also when its reservation runs out before gpu_claim() looks
+        tree = kw.get("for_slug") or kw.get("inferred_for") or args.slug
         if worktrees is not None and tree not in worktrees and args.pid is None:
             print(f"refused: {no_worktree(tree, me, tree_paths)}. A claim for no worktree needs `--pid`, the "
                   "process that uses the box", file=sys.stderr)
@@ -4026,7 +4027,7 @@ def dispatch_pass(base: str, repo: str, apply: bool, max_age: int | None,
                     continue
                 why = blocked.get(gpu_owner_of(gpu, slug))
                 for e in gpu["queue"]:
-                    if e["slug"] == slug:  # for `gpu status`, which cannot ask this pass
+                    if e["slug"] == slug and e.get("passed_over"):  # for `gpu status`, which cannot ask this pass
                         e["passed_over"].pop("why", None)
                         e["passed_over"].update({"why": why} if why else {})
                 log.append(f"gpu-not-promoted {slug}: no live session in its worktree"

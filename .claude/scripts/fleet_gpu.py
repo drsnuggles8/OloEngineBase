@@ -517,14 +517,17 @@ def promote(gpu: dict, now: datetime, usable=None, skipped: list[str] | None = N
     if not gpu.get("holder") and gpu.get("co_holder"):
         gpu["holder"], gpu["co_holder"] = gpu["co_holder"], None
 
-    def pass_over(entries: list[dict]) -> None:
-        for e in entries:
-            e.setdefault("passed_over", {"since": now.isoformat()})
-            if skipped is not None and e["slug"] not in skipped:  # in queue order, each claim named once
-                skipped.append(e["slug"])
+    def pass_over(entry: dict, its_turn: bool) -> None:
+        if its_turn:  # it would have had this place
+            entry.setdefault("passed_over", {"since": now.isoformat()})
+        if skipped is not None and entry["slug"] not in skipped:  # in queue order, each claim named once
+            skipped.append(entry["slug"])
     if not gpu.get("holder"):
         if usable is not None:
-            pass_over([e for e in queue if claim_allowed(e, now, window) and not usable(e)])
+            timing_only = in_handover(gpu, now)
+            for n, e in enumerate(queue):
+                if claim_allowed(e, now, window) and not usable(e):
+                    pass_over(e, pick_next(queue, now, window, lambda x: x is e or usable(x), timing_only) == n)
         i = pick_next(queue, now, window, usable, timing_only=in_handover(gpu, now))
         if i is not None:
             gpu["holder"] = first = _as_holder(queue.pop(i), now, promoted=True)
@@ -534,9 +537,13 @@ def promote(gpu: dict, now: datetime, usable=None, skipped: list[str] | None = N
     if holder and not gpu.get("co_holder") and not is_reserved(holder):
         candidates = [i for i, e in enumerate(queue) if can_share(holder, e) and claim_allowed(e, now, window)]
         sharers = [i for i in candidates if usable is None or usable(queue[i])]
-        pass_over([queue[i] for i in candidates if i not in sharers])
         # As for the holder: a claim requeued for an unacknowledged grant goes after every other one.
-        i = next((i for i in sharers if not queue[i].get("requeued_at")), sharers[0] if sharers else None)
+        def turn(n: int) -> tuple[bool, int]:
+            return bool(queue[n].get("requeued_at")), n
+        i = min(sharers, key=turn, default=None)
+        for n in candidates:
+            if n not in sharers:
+                pass_over(queue[n], i is None or turn(n) < turn(i))
         if i is not None:
             gpu["co_holder"] = _as_holder(queue.pop(i), now, promoted=True)
             first = first or gpu["co_holder"]
