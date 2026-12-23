@@ -67,8 +67,8 @@ licence itself; the notes give what its public page said.
 
 ## What a person must judge
 
-An agent measured levels, voices and smoothness and has heard none of this. `ResortSoundTest` renders
-these to `OloEditor/assets/tests/visual/` without playing them:
+No person has heard any of this. `ResortSoundTest` checks the levels, the voice count and the smoothness;
+these questions are left. The test renders the files to `OloEditor/assets/tests/visual/` without playing them:
 
 | file | the question |
 |---|---|
