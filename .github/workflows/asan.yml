@@ -306,6 +306,10 @@ jobs:
             # gate (#1083); a change to either has to run the jobs it guards.
             - 'scripts/verify_test_shards.py'
             - 'scripts/check_sanitizer_routing_parity.py'
+            # The cache snapshot, the heavy-compile bound and the KESTREL runner these jobs use (#2213).
+            - 'scripts/sccache_snapshot_prune.py'
+            - 'scripts/heavy-compile-semaphore.py'
+            - 'scripts/run_gtest_parallel.py'
             - 'scripts/Copy-ImportedDlls.ps1'
             - '.github/sanitizer-suppressions/**'
 
@@ -2533,17 +2537,29 @@ jobs:
     - name: Reconfigure with the KESTREL game module
       run: cmake -S . -B build -DOLO_GAME_PROJECT=KestrelProject
 
-    - name: Build Kestrel-Tests and OloServer
-      run: cmake --build build --target Kestrel-Tests OloServer --parallel 2
+    # The prune before a save stopped the server; on a run that does not save it still
+    # answers, and the action accepts that.
+    - name: Start the sccache server for the KESTREL build
+      if: runner.environment == 'github-hosted'
+      uses: ./.github/actions/start-sccache
 
+    - name: Build Kestrel-Tests and OloServer
+      env:
+        OLO_BUILD_JOBS: ${{ steps.linux.outputs.build-jobs }}
+      run: cmake --build build --target Kestrel-Tests OloServer --parallel "${OLO_BUILD_JOBS}"
+
+    # One process per core (#2213): in one process this took 28 minutes in the median and 109
+    # at worst, and the UBSan shards wait for this job. The runner checks that every listed
+    # case is in the merged report, which the fixture verification below reads.
     - name: Run Kestrel-Tests under UBSan
       working-directory: ${{github.workspace}}/OloEditor
       env:
         UBSAN_OPTIONS: external_symbolizer_path=${{ steps.linux.outputs.symbolizer }}:halt_on_error=1:print_stacktrace=1:symbolize=1
       run: |
         set -euo pipefail
-        ../build/GameModule/KestrelProject/Kestrel-Tests \
-          --gtest_output="xml:${GITHUB_WORKSPACE}/test_results/kestrel-tests-ubsan.xml"
+        python3 ../scripts/run_gtest_parallel.py --jobs 4 --solo '*/KestrelInvariance.*' \
+          --binary ../build/GameModule/KestrelProject/Kestrel-Tests \
+          --output "${GITHUB_WORKSPACE}/test_results/kestrel-tests-ubsan.xml"
 
     - name: Verify the KESTREL headless fixture under UBSan
       timeout-minutes: 5
