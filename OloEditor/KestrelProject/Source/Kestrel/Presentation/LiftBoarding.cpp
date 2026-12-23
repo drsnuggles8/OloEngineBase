@@ -31,7 +31,7 @@ namespace Kestrel::LiftBoarding
         // The row moves up over kShuffleSeconds, each place a moment after the one ahead.
         constexpr f32 kShuffleSeconds = 1.2f;
         constexpr f32 kWavePerPlace = 0.12f;
-        constexpr f32 kWaveMost = 2.6f; // no more: ForgottenAfterSeconds
+        constexpr f32 kWaveMost = 2.6f;  // no more: ForgottenAfterSeconds
         constexpr f32 kWalkSpeed = 1.1f; // metres a second, on skis among others
         constexpr f32 kStride = 0.55f;   // metres a Shuffle cycle covers
         // Before the carrier passes the wheel: at the place beside the mark, stepping

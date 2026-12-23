@@ -555,7 +555,7 @@ namespace Kestrel::GuestCrowd
             {
                 const glm::vec3 flat = Flat(at);
                 glm::vec3 point = at.Position + glm::vec3(flat.z, 0.0f, -flat.x) * aside; // the skier's local +X
-                point.y += at.CrossGrade * aside;                                        // a run across a slope is tilted with it
+                point.y += at.CrossGrade * aside;                                         // a run across a slope is tilted with it
                 return point;
             }
 
@@ -805,9 +805,9 @@ namespace Kestrel::GuestCrowd
             const bool headlong = !beginner && cruising >= kHeadlongSpeed;
             const f32 crash = crashAt / std::max(path.Length, 1e-3f);
             // The second it began, from its place: the inverse of the above.
-            const f32 began = crash < 0.5f * full * up      ? std::sqrt(2.0f * crash * up / full)
+            const f32 began = crash < 0.5f * full * up            ? std::sqrt(2.0f * crash * up / full)
                               : crash > 1.0f - 0.5f * full * ramp ? 1.0f - std::sqrt(2.0f * (1.0f - crash) * ramp / full)
-                                                            : crash / full + 0.5f * up;
+                                                                  : crash / full + 0.5f * up;
             const f32 after = std::max((x - began) * static_cast<f32>(moving), 0.0f);
             // It rises out of the turn, still at speed, and then goes down.
             const f32 caught = turned ? kJoinSeconds : 0.0f;
