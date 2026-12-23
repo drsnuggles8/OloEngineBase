@@ -583,26 +583,24 @@ def trim_props(rng) -> Surface:
 
 
 def coachwork(rng, height: int, width: int, color, dirt: float) -> Surface:
-    """Sprayed synthetic enamel on sheet steel after some winters: dull, stone-chipped, with road film low on the strip."""
-    s = scans.enamel(rng, height, width, color, int(rng.integers(0, 1500)), 0.035)
-    s.slope = s.slope * 0.22 + gradient(0.0009 * noise(height, width, 6, rng, 3), working_pixel())
+    """Sprayed synthetic enamel on sheet steel after some winters: dull, a few stone chips, road film that thickens low on the strip."""
+    s = scans.steel_paint(rng, height, width, color, int(rng.integers(0, 1500)), 0.20)
+    s.slope = s.slope * 0.16 + gradient(0.0006 * noise(height, width, 5, rng, 3), working_pixel())
     down = np.linspace(0, 1, height, dtype=np.float32)[:, None]
-    film = np.clip((down - 0.55) * 1.4 + 0.5 * (noise(height, width, 9, rng, 5) - 0.5), 0, 1) * dirt
-    s.color = s.color * (1 - 0.45 * film[..., None]) + np.array([0.36, 0.335, 0.30], np.float32) * (0.45 * film[..., None])
-    s.rough = np.clip(s.rough + 0.02 + 0.35 * film, 0.2, 1)
+    film = np.clip((down - 0.45) * 1.5 + 0.55 * (noise(height, width, 9, rng, 5) - 0.5), 0, 1) * dirt
+    s.color = s.color * (1 - 0.40 * film[..., None]) + np.array([0.33, 0.30, 0.265], np.float32) * (0.40 * film[..., None])
+    s.rough = np.clip(s.rough - 0.04 + 0.34 * film, 0.2, 1)
     return s
 
 
 def track_belt(rng, height: int, width: int) -> Surface:
-    """Rubber belting with cords along it, scuffed grey, with a little old snow left deep in the grooves."""
+    """Rubber with cords along it, scuffed grey where it runs on something. Snow on it is geometry, not paint."""
     s = blank(height, width, (0.062, 0.060, 0.058), 0.80)
     y = np.linspace(0, 1, height, dtype=np.float32)[:, None]
     ribs = np.sqrt(np.clip(np.sin(y * math.pi * 16), 0, 1))
     s.color = np.clip(s.color * (0.75 + 0.35 * ribs + 0.55 * noise(height, width, 60, rng, 4))[..., None], 0, 1)
     scuff = np.clip((noise(height, width, 34, rng, 5) - 0.50) * 2.2, 0, 1) * (0.35 + 0.65 * ribs)
     s.color = s.color * (1 - 0.30 * scuff[..., None]) + np.array([0.20, 0.195, 0.185], np.float32) * (0.30 * scuff[..., None])
-    white = np.clip((noise(height, width, 42, rng, 6) - 0.60) * 5, 0, 1) * (1 - ribs) ** 2
-    s.color = s.color * (1 - 0.40 * white[..., None]) + np.array([0.74, 0.77, 0.81], np.float32) * (0.40 * white[..., None])
     s.slope = np.clip(gradient(0.0022 * ribs, working_pixel()), -1.2, 1.2)
     return s
 
@@ -614,11 +612,8 @@ def trim_machine(rng) -> Surface:
     sheet.put("frame", scans.steel_paint(rng, *sheet.size("frame"), (0.135, 0.14, 0.145), 700, 0.22))
     sheet.put("track", track_belt(rng, *sheet.size("track")))
     sheet.put("grouser", scans.bare_metal(rng, *sheet.size("grouser"), (0.50, 0.49, 0.47), 0.38, 0.20, tarnish=0.42, dark=(0.25, 0.135, 0.07)))
-    ash = fit(scan("fine_grained_wood").turned(), *sheet.size("ash"), 500)
-    ash = scans.regrade(ash, (0.52, 0.42, 0.29), 0.95, 0.8, flatten=px(120))
-    ash.metal[:] = 0
-    ash.rough = np.clip(ash.rough + 0.15, 0.5, 1)
-    sheet.put("ash", edge_worn(ash, 0.6, 9, rng))
+    old = scans._boards("old_planks_02", scans.OLD)  # long straight grain, greyed and wetted by one winter after the other
+    sheet.put("ash", scans.timber(old[1], rng, *sheet.size("ash"), (0.40, 0.335, 0.255), 1.05, 0.75, 0.6))
     h, w = sheet.size("seat")
     hide = scan("brown_leather")
     hide = Surface(*(np.concatenate([a] * math.ceil(w / a.shape[1]), 1)[:, :w] for a in (hide.color, hide.slope, hide.ao, hide.rough, hide.metal)))

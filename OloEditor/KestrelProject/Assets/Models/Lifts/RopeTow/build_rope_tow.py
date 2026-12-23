@@ -182,6 +182,31 @@ def tow_wheel(b: art.Builder, y: float, radius: float, arms: int = 6):
     b.lathe((0, y, 0), (0, 1, 0), [(0.0, -0.100), (hub, -0.100), (hub + 0.006, -0.090), (hub - 0.004, -0.045), (hub - 0.004, 0.045), (hub + 0.006, 0.070), (hub, 0.082), (0.086, 0.086), (0.084, 0.078), (0.0, 0.078)], CAST, segments=36)
 
 
+def rime(b: art.Builder, y: float, radius: float):
+    """What a wheel out in the snow carries: a crust blown on the rim's upper face, scraped off in places, and a little on every arm."""
+    from kestrel_snow import smooth01, wild
+
+    n, r0, r1 = 72, radius - 0.052, radius + 0.022
+    for part in range(3):
+        a0, a1 = math.tau * (part / 3 + 0.02), math.tau * (part / 3 + 0.02) + math.tau * (0.17 + 0.10 * abs(wild(part * 3.1, 1.0, 4.0)))
+
+        def crust(u: float, v: float, a0=a0, a1=a1, part=part):
+            a, c = a0 + (a1 - a0) * u, 2 * v - 1
+            end = smooth01(u * 7) * smooth01((1 - u) * 7)
+            high = 0.0085 * end * (1 - abs(c) ** 3) * (0.55 + 1.3 * wild(u * 9 + part, c * 0.8, 5.0)) - 0.0012
+            r = (r0 + r1) / 2 + c * (r1 - r0) / 2 * (0.82 + 0.28 * wild(u * 14, c + part, 6.0))
+            return (math.cos(a) * r, y + 0.046 + high, math.sin(a) * r)
+
+        b.sheet(crust, n // 3, 4, kit.SNOW, facing=(0, 1, 0))
+    for k in range(6):
+        a = math.tau * (k + 0.5) / 6
+        for side in (-1, 1):
+            if wild(k * 1.7, side * 2.0, 8.0) > -0.12:
+                p, q = 0.30 + 0.05 * k % 0.12, 0.62 + 0.10 * wild(k, side, 9.0)
+                off = side * 0.024
+                slope.snow_line(b, (math.cos(a) * p - math.sin(a) * off, y + 0.017, math.sin(a) * p + math.cos(a) * off), (math.cos(a) * q - math.sin(a) * off, y + 0.015, math.sin(a) * q + math.cos(a) * off), 0.026, 0.012, k + side, n=4)
+
+
 def upright_axle(b: art.Builder, foot: float):
     """Half of a lorry's rear axle stood on end: the shaft from the engine enters its housing, the wheel hub on top carries the rope's wheel.
 
@@ -534,6 +559,7 @@ def drive(snow: float = 0.0) -> art.Builder:
     fence = [(1.72, -0.42), (1.76, 0.62), (1.74, 1.62)]
     slope.plank_fence(b, fence, rng, below=st.DEEP, side=-1, snow=snow * 0.30, planks=st.PLANKS, post=kit.GREY[0], iron="TrimJoinery:iron")
     if snow:
+        rime(b, HUB, RADIUS)
         slope.snow_disc(b, dx, 0.915, dz, 0.288, snow * 0.23, 8.0, over=0.022)
         for x0, x1, z0, z1, k in ((-0.55, -0.35, 0.98, 1.24, 1), (0.36, 0.55, 0.80, 1.20, 2), (0.35, 0.55, -0.72, -0.56, 3), (-0.55, -0.36, -0.10, 0.22, 4), (-0.30, 0.31, 1.33, 1.50, 5)):
             slope.snow_pad(b, x0, x1, z0, z1, slab - (0.022 if k == 5 else 0.0), snow * (0.10 + 0.03 * (k % 3)), 30.0 + k)  # leftovers on the beams

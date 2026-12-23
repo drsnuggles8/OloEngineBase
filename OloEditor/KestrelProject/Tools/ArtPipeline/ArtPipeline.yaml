@@ -103,8 +103,10 @@ ArtPipeline:
       Pivot: BaseAnchor
       RequireFootprint: true
     # The tracked groomer. It stands on its tracks, so nothing of it is below ground.
+    # A tracked machine shows twenty tyres and ninety track bars at arm's length: at 25,000 its wheels had corners. The levels behind
+    # the first are as cheap as before (owner's quality pass, 2026-12-22).
     - Kind: Vehicle
-      MaxTriangles: 25000
+      MaxTriangles: 48000
       MaxTextureSize: 2048
       MaxTextureMiB: 40
       MinLodLevels: 3
@@ -124,7 +126,7 @@ ArtPipeline:
       RequireFootprint: true
     # What a groomer pulls: wide, long and low.
     - Kind: Drag
-      MaxTriangles: 6000
+      MaxTriangles: 14000
       MaxTextureSize: 2048
       MaxTextureMiB: 28
       MinLodLevels: 3
