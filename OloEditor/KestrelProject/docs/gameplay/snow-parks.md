@@ -73,8 +73,8 @@ Work is for a crew of four. As with the toboggan run, the player pays for it but
 
 ## 6. Research: three packages
 
-The owner wants packages, not single pieces (2026-12-23). Each brings several pieces at once, and people doing something
-new.
+The owner wants packages, not single pieces ([his words](https://github.com/drsnuggles8/OloEngineBase/issues/2203#issuecomment-8006638908)).
+Each brings several pieces at once, and people doing something new.
 
 | Package | Brings | Why it is good to get | Price\* |
 |---|---|---|---|
