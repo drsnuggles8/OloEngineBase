@@ -31,12 +31,15 @@ kit.FOUNDATION = kit.foundation(W / 2 + 0.2, D / 2 + 1.6)
 PORTAL = (6.25, BASE, 8.15, 3.28, "arch")
 ARCHED = [(x - 0.74, 1.12, x + 0.74, 3.14, "arch") for x in (1.62, 4.22, 10.18, 12.78)]
 BAYS = (2.92, 11.48)  # middles of the two bay windows
-BALCONY = (3.90, 10.50)
+BALCONY = (2.48, 11.92)  # its five struts come down on the wall between the windows of the second floor
 FRONT = {"first": [(x - 0.45, FIRST + 0.95, x + 0.45, FIRST + 2.30) for x in (5.55, 7.20, 8.85)],
          "second": [(x - 0.46, SECOND + 0.72, x + 0.46, SECOND + 1.86) for x in (1.45, 3.75, 6.05, 8.35, 10.65, 12.95)],
          "gable": [(6.72, EAVE + 0.10, 7.68, EAVE + 2.10), (4.75, EAVE + 0.55, 5.55, EAVE + 1.50), (8.85, EAVE + 0.55, 9.65, EAVE + 1.50)]}
 SIDE = [(x - 0.48, y, x + 0.48, y + h) for y, h in ((1.45, 1.35), (FIRST + 0.95, 1.35), (SECOND + 0.72, 1.14)) for x in (1.70, 4.25, 6.80, 9.30)]
 REAR = [(x - 0.44, y, x + 0.44, y + 1.15) for y in (1.60, FIRST + 1.05, SECOND + 0.75) for x in (2.2, 5.4, 9.0, 12.2) if (x, y) != (5.4, 1.60)]
+# On the left is the kitchen: its door, a small larder window with a grille, and rooms whose windows are not all of one size.
+KITCHEN = (6.45, BASE, 7.40, 2.48)
+SIDE_LEFT = [(1.35, 1.45, 2.25, 2.75), (3.95, 1.85, 4.50, 2.50), (8.75, 1.40, 9.75, 2.75)] + [o for o in SIDE if o[1] > 3]
 YARD = (4.90, BASE, 5.90, 2.45)  # the back door
 
 
@@ -52,14 +55,14 @@ def gasthof(snow: bool) -> art.Builder:
         gabled = name in ("front", "back")
         with wall as w:
             top = EAVE + 0.05 if gabled else ROOF.y(W / 2) - 0.02
-            holes = {"front": [(PORTAL[0] - 0.29, BASE, PORTAL[2] + 0.29, PORTAL[3] + 0.29, "arch", 0.0), *ARCHED, *FRONT["first"], *FRONT["second"]], "back": [*REAR, YARD]}.get(name, SIDE)
-            village.plaster_wall(b, w, BASE, top, holes, reveal=0.24 if name != "front" else 0.30, foot=BASE, cell=0.75 if name == "front" else 1.6)
+            holes = {"left": [KITCHEN, *SIDE_LEFT], "front": [(PORTAL[0] - 0.29, BASE, PORTAL[2] + 0.29, PORTAL[3] + 0.29, "arch", 0.0), *ARCHED, *FRONT["first"], *FRONT["second"]], "back": [*REAR, YARD]}.get(name, SIDE)
+            village.plaster_wall(b, w, BASE, top, holes, reveal=0.24 if name != "front" else 0.30, foot=BASE, cell=0.85 if name == "front" else 1.6)
             if gabled:
                 kit.board_wall(b, w, EAVE, lambda x: ROOF.y(x - W / 2) - 0.015, rng, openings=FRONT["gable"] if name == "front" else [(6.7, EAVE + 0.55, 7.7, EAVE + 1.5)], storey=EAVE - 0.95)
             if name == "front":
                 facade(b, rng, snow)
             else:
-                for box in SIDE if name != "back" else REAR:
+                for box in {"back": REAR, "left": SIDE_LEFT}.get(name, SIDE):
                     low = box[1] < 3 and name != "back"
                     village.plain_window(b, box[0], box[1], box[2] - box[0], box[3] - box[1], reveal=0.24, shutter=GREEN if name != "back" and box[1] > 3 else None, snow=snow)
                     if low:
@@ -71,7 +74,8 @@ def gasthof(snow: bool) -> art.Builder:
                 for x, paint in ((7.4, "TrimJoinery:zinc"), (8.05, "TrimVillage:rust")):
                     village.drum(b, x, 0.0, 0.45, paint)
             elif name == "left":
-                kit.firewood(b, 2.6, 0.02, 0.12, 3.0, 1.15, rng, r=0.115)
+                kitchen(b, rng, snow)
+                kit.firewood(b, 2.45, 0.02, 0.12, 2.55, 1.15, rng, r=0.112)
     kit.roof_frame(b, ROOF, W / 2, rear, front, rng, purlins=(0.0, 0.34, 0.68, 0.98), rafter=0.95, bevel=0.0)
     kit.shingles(b, ROOF, rng, covered=snow, piece=1.3)
     for side in (-1, 1):
@@ -80,7 +84,7 @@ def gasthof(snow: bool) -> art.Builder:
         kit.chimney(b, x, z, ROOF.y(x) - 0.12, ROOF.y(x) + 1.30, size=0.70)
     if snow:
         under_snow(b, walls)
-    b.settle(0.017, seed=4.0)
+    b.settle(0.026, seed=4.0)
     return b
 
 
@@ -108,10 +112,12 @@ def facade(b, rng, snow):
         else:
             village.plain_window(b, x0, y0, x1 - x0, y1 - y0, reveal=0.05, casing="TrimJoinery:stain", shutter=GREEN, snow=snow)
     # Painted on the wall: the inn's name over its door and a garland along the upper floor.
-    b.card([(W / 2 - 2.05, FIRST - 0.17, 0.012), (W / 2 + 2.05, FIRST - 0.17, 0.012), (W / 2 + 2.05, FIRST + 0.3425, 0.012), (W / 2 - 2.05, FIRST + 0.3425, 0.012)], "TrimWindow:innName")
+    for k in range(6):
+        a, c = W / 2 - 2.05 + 4.10 * k / 6, W / 2 - 2.05 + 4.10 * (k + 1) / 6
+        b.card([(a, FIRST - 0.17, 0.034), (c, FIRST - 0.17, 0.034), (c, FIRST + 0.3425, 0.034), (a, FIRST + 0.3425, 0.034)], "TrimWindow:innName", (k / 6, 0.0, (k + 1) / 6, 1.0))
     village.stucco_frame(b, W / 2 - 2.05, FIRST - 0.17, W / 2 + 2.05, FIRST + 0.3425)
-    village.garland_strip(b, 0.45, W - 0.45, SECOND + 0.10, 0.30, 0.012)
-    village.balcony(b, *BALCONY, EAVE + 0.08, 1.15, rng, brackets=1.6, post_top=None)
+    village.garland_strip(b, 0.45, W - 0.45, SECOND + 0.06, 0.36, 0.028)
+    village.balcony(b, *BALCONY, EAVE + 0.08, 1.15, rng, brackets=2.3, post_top=None)
     for x in (5.38, 9.02):
         kit.lamp(b, x, 3.02, reach=0.36)
     star(b, 0.66, 6.02)
@@ -130,6 +136,32 @@ def cornice(b, x0, x1, y):
     kit.member(b, x0 - 0.16, y + 0.128, x1 + 0.16, y + 0.156, -0.01, 0.112, "TrimJoinery:stain", 0.008)
 
 
+def kitchen(b, rng, snow):
+    """The untidy side: the kitchen door with a lamp, the range's pipe up the wall, a grille before the larder, tubs that wait to be washed."""
+    x0, y0, x1, y1 = KITCHEN
+    kit.plank_door(b, x0, y0, x1 - x0, y1 - y0, rng, reveal=0.24, paint="TrimTimber:grey")
+    village.tread(b, x0 - 0.22, x1 + 0.22, 0.02, 0.50, BASE - 0.02, 0.40, 2.2)
+    kit.lamp(b, x1 + 0.34, 2.62, reach=0.30)
+    a, c, e, g = SIDE_LEFT[1]
+    for k in range(4):
+        x = a + (e - a) * (k + 0.5) / 4
+        b.tube((x, c - 0.03, 0.03), (x, g + 0.03, 0.03), 0.008, "TrimJoinery:iron", sides=6)
+    for y in (c + 0.12, g - 0.12):
+        b.box(((a + e) / 2, y, 0.03), (e - a + 0.14, 0.022, 0.010), "TrimJoinery:iron")
+    px = 5.45  # the pipe of the kitchen range, held off the wall, up past the eave of the first floor
+    b.pipe([(px, 1.75, -0.05), (px, 1.75, 0.20), (px, 4.02, 0.20)], 0.062, "TrimVillage:rust", sides=10, bend=0.09, steps=3)
+    b.lathe((px, 4.02, 0.20), (0, 1, 0), [(0.062, 0.0), (0.062, 0.03), (0.125, 0.05), (0.0, 0.13)], "TrimVillage:rust", segments=10)
+    for y in (2.35, 3.55):
+        b.torus((px, y, 0.20), (0, 1, 0), 0.067, 0.007, "TrimJoinery:iron", segments=12, sides=5)
+        b.tube((px, y, 0.13), (px, y, 0.0), 0.007, "TrimJoinery:iron", sides=5)
+    for x, r, h, paint in ((8.10, 0.27, 0.42, "TrimJoinery:zinc"), (8.62, 0.20, 0.34, "TrimTimber:grey0")):
+        b.lathe((x, 0.0, 0.38), (0, 1, 0), [(r * 0.86, -0.1), (r * 0.86, 0.0), (r, h), (r + 0.012, h + 0.012), (r - 0.012, h + 0.012), (r - 0.02, h - 0.03), (0.0, h - 0.05)], paint, segments=16)
+        if snow:
+            kit.snow_disc(b, x, h - 0.045, 0.38, r - 0.03, 0.10, x, over=0.0, sides=16)
+    if snow:
+        kit.snow_cap(b, x0 - 0.16, x0 + 0.12, 0.10, 0.44, BASE - 0.022, 0.05, 1.5)
+
+
 def street(b, rng, snow):
     """Stone slabs along the front, laid by hand and worn, with what the feet of a winter's day leave before the door."""
     m = (PORTAL[0] + PORTAL[2]) / 2
@@ -144,10 +176,10 @@ def street(b, rng, snow):
         b.box(((low + high) / 2, (-0.06 - kit.FOUNDATION) / 2, 0.61), (high - low - 0.06, -0.06 + kit.FOUNDATION, 1.04), "RubbleStone")
     if snow:
         # Shovelled to the edge of the street in a bank that opens before the door; thin remains where the shovel did not scrape.
-        village.windrow(b, -1.55, m - 1.75, 1.12, 2.30, 0.27, 1.0, inner=0.06, ends=(True, True))
-        village.windrow(b, m + 1.75, W + 1.55, 1.12, 2.30, 0.30, 2.0, inner=0.06, ends=(True, True))
+        village.windrow(b, -0.95, m - 1.75, 1.12, 2.30, 0.27, 1.0, inner=0.06, ends=(True, True))
+        village.windrow(b, m + 1.75, W + 0.80, 1.12, 2.30, 0.30, 2.0, inner=0.06, ends=(True, True))
         village.trodden(b, m - 1.95, m + 1.95, 0.98, 2.95, 4.2, [((m - 0.2, 0.95), (m + 0.3, 3.0)), ((m + 0.2, 0.95), (m - 1.2, 2.8)), ((m, 1.0), (m + 1.3, 2.7))])
-        for a, c, z0, z1, depth, seed in ((0.2, 1.7, 0.05, 0.30, 0.05, 5.0), (4.3, 5.0, 0.05, 0.26, 0.045, 5.5), (12.5, 14.3, 0.05, 0.34, 0.06, 6.0), (2.4, 3.9, 0.92, 1.18, 0.05, 7.0), (10.2, 11.2, 0.95, 1.18, 0.04, 8.0)):
+        for a, c, z0, z1, depth, seed in ((0.2, 1.7, 0.05, 0.30, 0.05, 5.0), (12.5, 14.3, 0.05, 0.34, 0.06, 6.0), (2.4, 3.9, 0.92, 1.18, 0.05, 7.0), (10.2, 11.2, 0.95, 1.18, 0.04, 8.0)):
             kit.snow_cap(b, a, c, z0, z1, (0.088 if z0 < 0.09 or z0 > 0.6 else BASE - 0.012), depth, seed)
         rng2 = random.Random(77)
         village.clods(b, [(rng2.uniform(m - 1.6, m + 1.6), rng2.uniform(1.15, 2.6)) for _ in range(5)] + [(rng2.uniform(-1.3, 0.0), rng2.uniform(-1.5, 1.4)) for _ in range(5)], rng2)
@@ -173,17 +205,12 @@ def dining_window(b, x0, y0, x1, y1):
     front = back + 0.105
     for a, c, e, g, z, sides in ((x0, y0, x0 + f, spring, front, "r"), (x1 - f, y0, x1, spring, front, "l"), (x0 + f, y0, x1 - f, y0 + f, front - 0.004, "t"), (x0, spring - 0.055, x1, spring + 0.055, front + 0.022, "tb")):
         kit.member(b, a, c, e, g, back, z, oak, 0.008, sides=sides)
-    n = 14
-    for k in range(n):  # the round head of the frame
-        a, c = math.pi * k / n, math.pi * (k + 1) / n
-        ring = [(m + q * math.cos(t), spring + q * math.sin(t)) for q, t in ((r - f, a), (r, a), (r, c), (r - f, c))]
-        b.poly([(px, py, front) for px, py in ring], oak)
-        b.poly([(*ring[3], back), (*ring[3], front), (*ring[0], front), (*ring[0], back)], oak)
+    village.arc_board(b, m, spring, r - f, r, front, back, oak, n=20)
     # The post: square block, turned shaft with a swelling and two rings, square block.
     b.box((m, y0 + 0.13, front - 0.01), (0.10, 0.26, 0.10), oak, bevel=0.010)
     b.box((m, spring - 0.13, front - 0.01), (0.10, 0.15, 0.10), oak, bevel=0.010)
     low, high = y0 + 0.26, spring - 0.205
-    shape = [(0.036, 0.0), (0.050, 0.025), (0.036, 0.05), (0.034, 0.09), (0.049, 0.45), (0.036, 0.86), (0.034, 0.91), (0.050, 0.945), (0.036, 1.0)]
+    shape = [(0.040, 0.0), (0.046, 0.02), (0.040, 0.045), (0.043, 0.5), (0.038, 0.955), (0.045, 0.98), (0.038, 1.0)]
     b.lathe((m, low, front - 0.01), (0, 1, 0), [(q, (high - low) * h) for q, h in shape], oak, segments=12)
     b.beam((m, spring + 0.05, front - 0.022), (m, y1 - f + 0.01, front - 0.022), 0.055, 0.05, oak)
     for side in (-1, 1):
@@ -199,10 +226,8 @@ def dining_window(b, x0, y0, x1, y1):
         b.box((a0 + 0.018 if side > 0 else a1 - 0.018, (q0 + q1) / 2, z + 0.006), (0.014, 0.075, 0.013), "TrimJoinery:brass", bevel=0.003)
         # The head's quarter light: a sash that follows the curve, one bar fanning out.
         rq = r - f
-        for k in range(7):
-            t0, t1 = (math.pi / 2 * k / 7, math.pi / 2 * (k + 1) / 7)
-            ring = [(m + side * q * math.cos(t), spring + q * math.sin(t)) for q, t in ((rq - s, t0), (rq, t0), (rq, t1), (rq - s, t1))]
-            b.poly([(px, py, z) for px, py in (ring if side > 0 else ring[::-1])], sash)
+        a0, a1 = (0.0, math.pi / 2) if side > 0 else (math.pi / 2, math.pi)
+        village.arc_board(b, m, spring, rq - s, rq, z, back + 0.02, sash, a0, a1, n=9, inner=False)
         kit.member(b, *sorted((m + side * 0.028, m + side * rq))[:1], spring + 0.055, sorted((m + side * 0.028, m + side * rq))[1], spring + 0.055 + s, back + 0.02, z - 0.002, sash, 0.004, sides="t")
         b.beam((m + side * 0.05, spring + 0.075, z - 0.018), (m + side * rq * math.cos(0.80), spring + rq * math.sin(0.80), z - 0.018), 0.022, 0.028, sash, up=(0, 0, 1))
     b.box((m, y0 - 0.055, -0.10), (x1 - x0 + 2 * splay + 0.16, 0.085, 0.42), "LimeRenderGrey", bevel=0.016)  # the stone sill
@@ -275,7 +300,7 @@ def bay(b, x, rng, snow):
     n = 17
     spots = [(x - half - 0.06 + (2 * half + 0.12) * k / (n - 1), out) for k in range(n)] + [(x + side * (half + 0.095), 0.10 + (out - 0.18) * k / 5) for side in (-1, 1) for k in range(6)]
     for px, pz in spots:
-        b.lathe((px, floor + 0.065, pz), (0, 1, 0), [(q, 0.232 * h) for q, h in turned], oak, segments=6)
+        b.lathe((px, floor + 0.065, pz), (0, 1, 0), [(q, 0.232 * h) for q, h in turned], oak, segments=5)
     # The box: posts, sill, head, and in each opening a sash with its own room behind it.
     sill, head = floor + 0.30, floor + 1.62
     for side in (-1, 1):
@@ -309,7 +334,8 @@ def bay(b, x, rng, snow):
         for k in (1, 2):
             village.hip_boards(b, (low[k][0], low[k][1] + 0.012, low[k][2]), (high[k][0], high[k][1] + 0.012, high[k][2]), "TrimTimber:grey1", 0.055)
     if snow:
-        kit.snow_cap(b, x - half - 0.16, x + half + 0.16, deep * 0.60, deep + 0.19, y0 + 0.215, 0.13, x, tilt=-0.42, n=6)
+        for k in range(3):
+            village.snow_slope(b, [(foot[k], foot[k + 1]), (knee[k], knee[k + 1]), (peak[k], peak[k + 1])], 0.085, x + k)
         kit.snow_cap(b, x - half - 0.12, x + half + 0.12, out - 0.036, out + 0.036, top + 0.018, 0.06, x + 1, n=5)
         for side in (-1, 1):
             kit.snow_cap(b, x + side * (half + 0.095) - 0.036, x + side * (half + 0.095) + 0.036, 0.05, out - 0.05, top + 0.018, 0.05, x + side, n=5)
@@ -366,8 +392,8 @@ def star(b, x, y):
 
 
 def under_snow(b, walls):
-    kit.snow_roof(b, ROOF, 0.38, seed=6.1, holes=[(x, z, 0.52) for x, z in CHIMNEYS], nz=28, ns=32)
-    kit.icicles(b, ROOF, random.Random(4), count=17, longest=0.46)
+    kit.snow_roof(b, ROOF, 0.38, seed=6.1, holes=[(x, z, 0.52) for x, z in CHIMNEYS], nz=26, ns=28)
+    kit.icicles(b, ROOF, random.Random(4), count=11, longest=0.46)
     for x, z in CHIMNEYS:
         h = 0.35 + 0.10
         kit.snow_cap(b, x - h, x + h, z - h, z + h, ROOF.y(x) + 1.265, 0.17, 1.1 + x, n=6)
@@ -378,15 +404,15 @@ def under_snow(b, walls):
             return 0.03
         # Beside the slabs it is shovelled away; the sides' frames begin and end at the kerb, 1.24 m before the house.
         open_ = kit.smooth01((x - 1.35) / 0.9) if side == "right" else kit.smooth01((D - 0.10 - x) / 0.9) if side == "left" else 1.0
-        return 0.03 + open_ * {"right": 0.62, "back": 0.80 if x < 3.6 or x > 9.0 else 0.10, "left": 0.62 if x < 2.0 or x > 6.2 else 0.18}[side]
+        return 0.03 + open_ * {"right": 0.62, "back": 0.80 if x < 3.6 or x > 9.0 else 0.10, "left": 0.62 if x < 2.0 else 0.18 if x < 8.9 else 0.45}[side]
 
-    kit.snow_bank(b, (-W / 2, BACK - D / 2, W / 2, BACK + D / 2 + 1.24), (-8.9, -7.7, 8.9, 7.9), bank, 3.8, step=0.70, rows=9)
+    kit.snow_bank(b, (-W / 2, BACK - D / 2, W / 2, BACK + D / 2 + 1.24), (-8.9, -7.7, 8.9, 7.9), bank, 3.8, step=0.80, rows=9)
     with walls["front"]:
         y = EAVE + 0.08
         kit.snow_cap(b, BALCONY[0] + 0.05, BALCONY[1] - 0.05, 0.05, 1.0, y + 0.02, 0.12, 7.0, n=6)
         kit.snow_cap(b, BALCONY[0] + 0.1, BALCONY[1] - 0.1, 1.06, 1.17, y + 0.985, 0.07, 3.0, n=4)
     with walls["left"]:
-        kit.snow_cap(b, 2.59, 5.62, 0.12, 0.48, 1.215, 0.14, 2.7)
+        kit.snow_cap(b, 2.44, 5.02, 0.12, 0.48, 1.215, 0.14, 2.7)
     with walls["back"]:
         for x in (7.4, 8.05):
             kit.snow_cap(b, x - 0.22, x + 0.22, 0.23, 0.67, 0.865, 0.11, x)

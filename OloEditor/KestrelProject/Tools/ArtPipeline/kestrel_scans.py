@@ -538,7 +538,10 @@ def lime_render(rng) -> Surface:
     s.color = s.color * (1 - k) + np.array([0.36, 0.335, 0.275], np.float32) * k
     k = (0.34 * blur(drips, px(2.0)))[..., None]
     s.color = s.color * (1 - k) + np.array([0.47, 0.435, 0.37], np.float32) * k
-    s.color *= (0.965 + 0.07 * broad)[..., None]
+    s.color *= (0.925 + 0.15 * broad)[..., None]
+    # Where the wall was mended, another mason's lime: a little greyer and trowelled smoother.
+    mended = np.clip((noise(size, size, 3, rng, 4) - 0.615) * 26, 0, 1)
+    s.color = s.color * (1 - 0.55 * mended[..., None]) + (s.color.reshape(-1, 3).mean(0) * np.array([0.93, 0.945, 0.965], np.float32)) * (0.55 * mended[..., None])
     # Hand-trowelled unevenness, broad enough to catch a low sun.
     hand = 0.010 * noise(size, size, 7, rng, 4)
     # The last coat was thrown with the trowel: grains of 3 to 8 mm that a low sun picks out one by one.
@@ -1506,7 +1509,7 @@ def room(rng, height: int, width: int, kind: int) -> Surface:
         pot = np.clip((0.070 - 0.20 * (y - 0.885) - np.abs(x - 0.60)) * 130, 0, 1) * np.clip((y - 0.885) * 160, 0, 1) * np.clip((0.985 - y) * 160, 0, 1)
         tone = tone * (1 - pot[..., None]) + np.array([0.40, 0.185, 0.105], np.float32) * ((0.70 + 0.5 * (x - 0.55) / 0.12) * pot)[..., None]
     # Two sheets of glass swallow light on its way in and again on its way out.
-    tone = tone * 0.66
+    tone = tone * 0.52
     # And they mirror the street, bent by the waves of drawn glass: pale sky, a wood across the way, snow in front of it.
     bend = 0.035 * (noise(height, width, 4, rng, 2) - 0.5) + 0.012 * (noise(height, width, 12, rng, 2) - 0.5)
     level = y + bend
@@ -1517,7 +1520,7 @@ def room(rng, height: int, width: int, kind: int) -> Surface:
     is_sky = np.clip((treetops - level) * 60, 0, 1)[..., None]
     is_snow = np.clip((level - 0.66) * 26, 0, 1)[..., None]
     mirrored = (wood * (1 - is_sky) + sky * is_sky) * (1 - is_snow) + snow * is_snow
-    tone = tone + 0.23 * mirrored * (0.75 + 0.5 * broad)[..., None]
+    tone = tone + 0.27 * mirrored * (0.75 + 0.5 * broad)[..., None]
     # The frame throws its shadow a finger deep into the room; the glass itself has dust in its corners.
     rim = np.minimum(np.minimum(x, 1 - x), np.minimum(y, 1 - y) * ratio)
     tone = tone * (0.62 + 0.38 * np.clip(rim / 0.045, 0, 1))[..., None]
@@ -1550,22 +1553,22 @@ def garland(rng, height: int, width: int) -> Surface:
 
     for at, thick in ((0.09, 0.034), (0.15, 0.012), (0.91, 0.034), (0.85, 0.012)):
         shape([(0, (at - thick / 2) * height), (width, (at - thick / 2) * height), (width, (at + thick / 2) * height), (0, (at + thick / 2) * height)], (0.45, 0.13, 0.09))
-    waves = 8
-    line = lambda t: (t * width, height * (0.5 + 0.17 * math.sin(t * waves * math.tau)))  # noqa: E731
+    waves = 5
+    line = lambda t: (t * width, height * (0.5 + 0.19 * math.sin(t * waves * math.tau) + 0.035 * math.sin(t * 2 * math.tau + 1.0)))  # noqa: E731
     for i in range(waves * 60):
         (ax, ay), (cx, cy) = line(i / (waves * 60)), line((i + 1) / (waves * 60))
-        shape([(ax, ay - height * 0.012), (cx, cy - height * 0.012), (cx, cy + height * 0.012), (ax, ay + height * 0.012)], (0.22, 0.27, 0.14))
-    for i in range(waves * 8):
-        t = (i + 0.5) / (waves * 8)
+        shape([(ax, ay - height * 0.022), (cx, cy - height * 0.022), (cx, cy + height * 0.022), (ax, ay + height * 0.022)], (0.17, 0.22, 0.10))
+    for i in range(waves * 9):
+        t = (i + 0.5 + rng.uniform(-0.25, 0.25)) / (waves * 9)
         (ax, ay), (cx, cy) = line(t), line(t + 0.002)
         a = math.atan2(cy - ay, cx - ax) + (1 if i % 2 else -1) * rng.uniform(0.7, 1.05)
-        long = height * rng.uniform(0.17, 0.23)
-        tone = rng.choice(((0.25, 0.34, 0.17), (0.32, 0.38, 0.19), (0.20, 0.29, 0.17)))
+        long = height * rng.uniform(0.24, 0.36)
+        tone = rng.choice(((0.17, 0.27, 0.10), (0.26, 0.33, 0.12), (0.12, 0.21, 0.10)))
         side = [(0.0, 0.0), (0.25, 0.17), (0.55, 0.20), (0.82, 0.11), (1.0, 0.0), (0.82, -0.11), (0.55, -0.20), (0.25, -0.17)]
         shape([(ax + long * (u * math.cos(a) - v * math.sin(a)), ay + long * (u * math.sin(a) + v * math.cos(a))) for u, v in side], tone)
         if i % 4 == 1:
             for j in range(3):
-                bx, by, r = ax + height * 0.10 * math.cos(a + j), ay - height * 0.10 * math.sin(a + j * 2.1), height * 0.035
+                bx, by, r = ax + height * 0.10 * math.cos(a + j), ay - height * 0.10 * math.sin(a + j * 2.1), height * 0.052
                 shape([(bx + r * math.cos(q * 0.785), by + r * math.sin(q * 0.785)) for q in range(8)], (0.55, 0.13, 0.09))
     color = np.asarray(image.resize((width, height), Image.Resampling.BOX), np.float32) / 255
     cover = np.asarray(mask.resize((width, height), Image.Resampling.BOX), np.float32) / 255

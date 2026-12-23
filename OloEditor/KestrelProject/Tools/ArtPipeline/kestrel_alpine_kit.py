@@ -382,7 +382,7 @@ def member(b: Builder, x0: float, y0: float, x1: float, y1: float, back: float, 
     b.poly(face, material)
 
 
-ROOMS = {"glassLace": (0, 1, 3, 4, 0, 1), "glassCheck": (2,), "glassDark": (5,)}
+ROOMS = {"glassLace": (0, 5, 3, 4, 0, 5, 1, 3), "glassCheck": (2,), "glassDark": (5,)}
 
 
 def glazing(b: Builder, x0: float, y0: float, x1: float, y1: float, z: float, glass: str, columns: int = 2, rows: int = 3):
@@ -397,7 +397,7 @@ def glazing(b: Builder, x0: float, y0: float, x1: float, y1: float, z: float, gl
     for i in range(columns):
         for k in range(rows):
             u0, u1, v0, v1 = i / columns, (i + 1) / columns, k / rows, (k + 1) / rows
-            lean = [rng.uniform(-0.0032, 0.0032) for _ in range(3)]
+            lean = [rng.uniform(-0.0046, 0.0046) for _ in range(3)]
             corners = [(u0, v0, lean[0]), (u1, v0, lean[1]), (u1, v1, lean[2]), (u0, v1, lean[0] + lean[2] - lean[1])]
             verts = [b.bm.verts.new(to_blender(b.world((x0 + (x1 - x0) * u, y0 + (y1 - y0) * v, z + d)))) for u, v, d in corners]
             face = b.bm.faces.new(verts)
@@ -504,7 +504,7 @@ def plank_door(b: Builder, x: float, y: float, width: float, height: float, rng:
         member(b, x - 0.07, y + height - 0.02, x + width + 0.07, y + height + 0.09, 0.0, 0.062, "TrimJoinery:stain", 0.006)
     inner, n = width - 2 * f, 5
     w = inner / n
-    b.poly([(x + f, y, d + 0.008), (x + width - f, y, d + 0.008), (x + width - f, y + height - f, d + 0.008), (x + f, y + height - f, d + 0.008)], DARK[2])  # behind the joints
+    b.poly([(x + f, y, d + 0.001), (x + width - f, y, d + 0.001), (x + width - f, y + height - f, d + 0.001), (x + f, y + height - f, d + 0.001)], DARK[2])  # behind the joints
     light = (y + height * 0.60, y + height * 0.60 + 0.42)
     for k in range(n):
         cx = x + f + w * (k + 0.5)

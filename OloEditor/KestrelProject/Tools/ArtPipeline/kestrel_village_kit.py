@@ -800,7 +800,7 @@ def _zip(b: Builder, outer, inner, middle):
     return faces
 
 
-def plaster_wall(b: Builder, wall: kit.Wall, y0: float, y1: float, openings=(), reveal: float = 0.24, splay: float = 0.10, foot: float = 0.0, material: str = "LimeRender", uneven: float = 0.019, cell: float = 0.62, soft: float = 0.055, runs: bool = True):
+def plaster_wall(b: Builder, wall: kit.Wall, y0: float, y1: float, openings=(), reveal: float = 0.24, splay: float = 0.10, foot: float = 0.0, material: str = "LimeRender", uneven: float = 0.019, cell: float = 0.62, soft: float = 0.085, runs: bool = True):
     """A wall as a mason leaves it: a little hollow here and full there, every edge rounded by the trowel, the reveals of arched
     openings (x0, y0, x1, y1, "arch") splayed to let the light in; a sixth value sets one opening's splay. Its right-hand corner is rounded with the next
     wall's by `soft` metres and chipped a little. Under square windows the rain has run down (`runs`). Its map runs up and down again like `rendered_wall(tall=True)`."""
@@ -814,7 +814,7 @@ def plaster_wall(b: Builder, wall: kit.Wall, y0: float, y1: float, openings=(), 
                 m[2] = min(m[2], 0.46 * (p[0] - o[2])) if p[0] >= o[2] else m[2]
                 m[0] = min(m[0], 0.46 * (o[0] - p[2])) if p[2] <= o[0] else m[0]
         if runs and len(o) < 5:
-            m[1] = min(0.85, 0.80 * min([o[1] - y0] + [o[1] - p[3] for p in openings if p[3] <= o[1] and p[2] > o[0] and p[0] < o[2]]))
+            m[1] = max(m[1], min(0.85, o[1] - foot - 0.95, 0.80 * min([o[1] - y0] + [o[1] - p[3] for p in openings if p[3] <= o[1] and p[2] > o[0] and p[0] < o[2]])))
         boxes.append((o[0] - m[0], o[1] - m[1], o[2] + m[2], o[3] + m[3]))
 
     def lines(low, high, fixed):
@@ -912,7 +912,7 @@ def plaster_wall(b: Builder, wall: kit.Wall, y0: float, y1: float, openings=(), 
         line = []
         for k in range(5):
             a = math.pi / 2 * k / 4
-            dent = math.sin(2 * a) * (0.010 * kit.wild(y / 0.7, seed, 2.0) - 0.030 * max(0.0, kit.wild(y / 0.28, seed + 3.0, 5.0) - 0.22) * (1.0 if y - foot < 2.2 else 0.3))
+            dent = math.sin(2 * a) * (0.028 * kit.wild(y / 0.8, seed, 2.0) + 0.012 * kit.wild(y / 0.3, seed, 8.0) - 0.060 * max(0.0, kit.wild(y / 0.33, seed + 3.0, 5.0) - 0.18) * (1.0 if y - foot < 2.2 else 0.3))
             r = soft + dent
             line.append(b.bm.verts.new(to_blender(b.world((length - soft + r * math.sin(a), y, -soft + r * math.cos(a))))))
         grid.append(line)
@@ -927,7 +927,7 @@ def plaster_wall(b: Builder, wall: kit.Wall, y0: float, y1: float, openings=(), 
         b._set_uv(f, {v: (u, kit.lime_v(rows[r] - foot)) for v, u, r in zip(f.verts, us, (j, j, j + 1, j + 1))})
 
 
-def _block(b: Builder, outline, back: float, front: float, cut: float, bevel: float = 0.012):
+def _block(b: Builder, outline, back: float, front: float, cut: float, bevel: float = 0.012, turn: float = 0.0):
     """One dressed stone of any flat `outline` (x, y) from z = back to front, with one stone's grain all over."""
     made = b.plate([(x, y, back) for x, y in outline], (0, 0, 1), front - back, kit.ROCK, bevel=bevel)
     cx, cy = sum(p[0] for p in outline) / len(outline), sum(p[1] for p in outline) / len(outline)
@@ -940,15 +940,17 @@ def _block(b: Builder, outline, back: float, front: float, cut: float, bevel: fl
         n = (p[1] - p[0]).cross(p[2] - p[0])
         axis = max(range(3), key=lambda k: abs(n[k]))
         i, j = ((2, 1), (0, 2), (0, 1))[axis]
-        kit.rock_uv(b, f, {v: ((q[i] - cx * (i == 0)) * flip[0], (q[j] - cy * (j == 1)) * flip[1]) for v, q in local.items()}, cut)
+        spin = (math.cos(turn), math.sin(turn)) if axis == 2 else (1.0, 0.0)
+        flat = {v: (q[i] - cx * (i == 0), q[j] - cy * (j == 1)) for v, q in local.items()}
+        kit.rock_uv(b, f, {v: ((p_ * spin[0] + q_ * spin[1]) * flip[0], (q_ * spin[0] - p_ * spin[1]) * flip[1]) for v, (p_, q_) in flat.items()}, cut)
 
 
 def stone_arch(b: Builder, x0: float, y0: float, x1: float, y1: float, wide: float = 0.32, proud: float = 0.030, back: float = -0.24, stones: int = 11, quarry: float = 0.62):
     """A portal of dressed stone that fits: jambs in courses, wedge-shaped voussoirs with joints as thin as a knife, a keystone, and a
     round moulding along the inner edge."""
     r, m, spring, rng = (x1 - x0) / 2, (x0 + x1) / 2, y1 - (x1 - x0) / 2, random.Random(round((x0 + y1) * 100))
-    gap = 0.0055
-    cut = lambda: quarry + rng.uniform(-0.11, 0.11)  # all from one place along the strip, so of one colour  # noqa: E731
+    gap = 0.0042
+    cut = lambda: quarry + rng.choice((-0.30, -0.12, 0.0, 0.0, 0.12, 0.25)) + rng.uniform(-0.05, 0.05)  # most from one place along the strip, so of one colour  # noqa: E731
     # The lime mortar they lie in, wiped nearly flush.
     for k in range(stones * 2):
         a, c = math.pi * k / (stones * 2), math.pi * (k + 1) / (stones * 2)
@@ -968,7 +970,14 @@ def stone_arch(b: Builder, x0: float, y0: float, x1: float, y1: float, wide: flo
         a0, a1 = math.pi * k / stones + gap / r, math.pi * (k + 1) / stones - gap / r
         far = r + wide + (0.09 if key else rng.uniform(-0.01, 0.02))
         outline = [(m + q * math.cos(t), spring + q * math.sin(t)) for q, t in ((r, a0), (far, a0), (far, (a0 + a1) / 2), (far, a1), (r, a1), (r, (a0 + a1) / 2))]
-        _block(b, outline, back, proud + (0.028 if key else rng.uniform(-0.006, 0.006)), cut())
+        _block(b, outline, back, proud + (0.028 if key else rng.uniform(-0.006, 0.006)), cut(), turn=(a0 + a1) / 2 - math.pi / 2)
+    for k in range(stones * 2):  # the same mortar in the reveal
+        a, c = math.pi * k / (stones * 2), math.pi * (k + 1) / (stones * 2)
+        q = r + 0.006
+        b.poly([(m + q * math.cos(a), spring + q * math.sin(a), back), (m + q * math.cos(c), spring + q * math.sin(c), back), (m + q * math.cos(c), spring + q * math.sin(c), proud - 0.02), (m + q * math.cos(a), spring + q * math.sin(a), proud - 0.02)], "LimeRender")
+    for side in (-1, 1):
+        q = m + side * (r + 0.006)
+        b.poly([(q, y0, back), (q, spring, back), (q, spring, proud - 0.02), (q, y0, proud - 0.02)][:: side], "LimeRender")
     path = [(m + r - 0.006, y0, proud - 0.012), (m + r - 0.006, spring, proud - 0.012)] + [(m + (r - 0.006) * math.cos(math.pi * k / 16), spring + (r - 0.006) * math.sin(math.pi * k / 16), proud - 0.012) for k in range(1, 16)]
     path += [(m - r + 0.006, spring, proud - 0.012), (m - r + 0.006, y0, proud - 0.012)]
     b.pipe(path, 0.015, "TrimJoinery:rock", sides=8, caps=False)
@@ -1046,7 +1055,7 @@ def _shrink(points, by: float):
     return out
 
 
-def trodden(b: Builder, x0: float, x1: float, z0: float, z1: float, seed: float, walks, y: float = 0.0, step: float = 0.082):
+def trodden(b: Builder, x0: float, x1: float, z0: float, z1: float, seed: float, walks, y: float = 0.0, step: float = 0.090):
     """Snow in front of a door that people cross all day, from the threshold at z0 outwards: pressed down, boot prints along `walks`
     ((x, z), (x, z)), its outline a half oval that runs out into the ground."""
     rng = random.Random(round(seed * 1000))
@@ -1081,11 +1090,14 @@ def garland_strip(b: Builder, x0: float, x1: float, y: float, height: float, z: 
     """The painted garland (TrimWindow:garland) along a wall's frame from x0 to x1, `y` its lower edge, at its own proportions."""
     u0, v0, u1, v1 = b._band_rect("TrimWindow:garland")
     long = height * (u1 - u0) / (v1 - v0)
-    verts = [b.bm.verts.new(to_blender(b.world(p))) for p in ((x0, y, z), (x1, y, z), (x1, y + height, z), (x0, y + height, z))]
-    face = b.bm.faces.new(verts)
-    b._paint([face], "TrimWindow:garland")
-    start = 0.37 * x0
-    b._set_uv(face, dict(zip(verts, ((start, v0), (start + (x1 - x0) / long, v0), (start + (x1 - x0) / long, v1), (start, v1)))))
+    start, n = 0.37 * x0, max(1, round((x1 - x0) / 0.6))  # in pieces, so it settles with the wall it is painted on
+    for k in range(n):
+        a, c = x0 + (x1 - x0) * k / n, x0 + (x1 - x0) * (k + 1) / n
+        verts = [b.bm.verts.new(to_blender(b.world(p))) for p in ((a, y, z), (c, y, z), (c, y + height, z), (a, y + height, z))]
+        face = b.bm.faces.new(verts)
+        b._paint([face], "TrimWindow:garland")
+        ua, uc = start + (a - x0) / long, start + (c - x0) / long
+        b._set_uv(face, dict(zip(verts, ((ua, v0), (uc, v0), (uc, v1), (ua, v1)))))
 
 
 def scallops(b: Builder, x0: float, x1: float, top: float, z: float, paint: str, drop: float = 0.115, pitch: float = 0.115):
@@ -1118,20 +1130,24 @@ def scroll(b: Builder, start, turn: float, size: float, way: int, radius: float,
     b.lathe(points[-1], (1, 0, 0) if plane == "zy" else (0, 0, 1), [(0.0, -radius), (radius * 1.5, -radius * 0.5), (radius * 1.5, radius * 0.5), (0.0, radius)], material, segments=8)
 
 
-def stucco_frame(b: Builder, x0: float, y0: float, x1: float, y1: float, wide: float = 0.075, material: str = "LimeRender"):
-    """A moulded plaster frame round something painted on a wall: a fillet, a hollow and a round, mitred at its corners."""
-    profile = [(0.0, 0.004), (0.0, 0.022), (0.22, 0.026), (0.40, 0.016), (0.62, 0.034), (0.82, 0.038), (1.0, 0.026), (1.0, 0.0)]  # (share of the width, height)
+def stucco_frame(b: Builder, x0: float, y0: float, x1: float, y1: float, wide: float = 0.075, material: str = "LimeRender", lift: float = 0.030):
+    """A moulded plaster frame round something painted on a wall, `lift` metres before it: a fillet, a hollow and a round, mitred at its
+    corners and carried to the wall behind."""
+    profile = [(h, lift + d) for h, d in ((0.0, 0.0), (0.0, 0.018), (0.22, 0.022), (0.40, 0.012), (0.62, 0.030), (0.82, 0.034), (1.0, 0.020))] + [(1.0, -0.03)]  # (share of the width, height)
     ring = lambda q: [(x0 - wide * q, y0 - wide * q), (x1 + wide * q, y0 - wide * q), (x1 + wide * q, y1 + wide * q), (x0 - wide * q, y1 + wide * q)]  # noqa: E731
     for (qa, za), (qc, zc) in zip(profile, profile[1:]):
         inner, outer = ring(qa), ring(qc)
         for k in range(4):
             m = (k + 1) % 4
-            b.poly([(*outer[k], zc), (*outer[m], zc), (*inner[m], za), (*inner[k], za)], material)
+            n = max(1, round(math.dist(outer[k], outer[m]) / 0.7))
+            for i in range(n):
+                part = lambda p, q, t: (p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t)  # noqa: E731
+                b.poly([(*part(outer[k], outer[m], i / n), zc), (*part(outer[k], outer[m], (i + 1) / n), zc), (*part(inner[k], inner[m], (i + 1) / n), za), (*part(inner[k], inner[m], i / n), za)], material)
 
 
 def tread(b: Builder, x0: float, x1: float, z0: float, z1: float, top: float, height: float, seed: float, worn: float = 0.014, material: str = "Granite"):
     """A stone step or threshold: its edge rounded by boots, a hollow where they all tread."""
-    nx, nz = max(4, round((x1 - x0) / 0.22)), 5
+    nx, nz = max(4, round((x1 - x0) / 0.27)), 5
     middle, half = (x0 + x1) / 2, (x1 - x0) / 2
 
     def point(u: float, v: float):
@@ -1154,15 +1170,17 @@ def tread(b: Builder, x0: float, x1: float, z0: float, z1: float, top: float, he
 def windrow(b: Builder, x0: float, x1: float, z0: float, z1: float, height: float, seed: float, inner: float = 0.0, ends=(True, True)):
     """What the shovel threw to the side: a broken bank from (x0, z0) to (x1, z1), steep and cut where the shovel stood (towards the
     house, at level `inner`), rough on its crest, running out into the field; `ends` says which of its ends taper."""
-    n = max(6, round((x1 - x0) / 0.14))
+    n = max(6, round((x1 - x0) / 0.165))
     rows = [(0.00, 0.0), (0.02, 0.34), (0.10, 0.66), (0.20, 0.92), (0.31, 1.0), (0.44, 0.82), (0.58, 0.52), (0.72, 0.25), (0.86, 0.075), (1.0, -0.02), (1.10, -0.16)]
 
     def point(u: float, v: float):
         x = x0 + (x1 - x0) * u
         share, up = rows[round(v * (len(rows) - 1))]
         end = min((u if ends[0] else 1.0), (1 - u if ends[1] else 1.0)) * (x1 - x0)
-        tall = height * kit.smooth01(end / 0.9) * (0.80 + 0.55 * kit.wild(x / 0.9, 0.0, seed) + 0.35 * kit.wild(x / 0.27, share * 2, seed + 1))
-        wander = 0.16 * kit.wild(x / 0.7, 5.0, seed + 2) + 0.07 * kit.wild(x / 0.2, 6.0, seed + 3)
+        shovel = math.floor(x / 0.31)  # every load landed for itself
+        load = kit.wild(shovel * 0.77, 9.0, seed + 6)
+        tall = height * kit.smooth01(end / 0.40) * (0.78 + 0.70 * kit.wild(x / 2.1, 0.0, seed) + 0.55 * load + 0.25 * kit.wild(x / 0.27, share * 2, seed + 1))
+        wander = 0.20 * kit.wild(x / 1.3, 5.0, seed + 2) + 0.16 * kit.wild(shovel * 0.91, 4.0, seed + 3)
         z = z0 + (z1 - z0) * share + wander * (1.0 if share < 0.5 else 1 - share)
         lump = 1 + 0.30 * kit.wild(x / 0.15, share * 5, seed + 4)
         base = inner if share < 0.05 else 0.0
@@ -1206,3 +1224,49 @@ def broom(b: Builder, foot, head, rng: random.Random):
     for t in (0.22, 0.27):
         c = Vector(foot) + axis * t
         b.torus(tuple(c), tuple(axis.normalized()), 0.028, 0.005, "TrimTimber:grey1", segments=10, sides=5)
+
+
+def arc_board(b: Builder, m: float, spring: float, r0: float, r1: float, z: float, back: float, band: str, start: float = 0.0, end: float = math.pi, n: int = 18, inner: bool = True):
+    """A curved frame sawn from one plank: between radii `r0` and `r1` round (m, spring), its grain and its paint running through."""
+    _, v0, _, v1 = b._band_rect(band)
+    slide = kit.wild(m, spring, r1)
+
+    def piece(points, uvs):
+        verts = [b.bm.verts.new(to_blender(b.world(p))) for p in points]
+        face = b.bm.faces.new(verts)
+        b._paint([face], band, True)
+        b._set_uv(face, dict(zip(verts, uvs)))
+
+    c = min(0.006, (r1 - r0) * 0.15)
+    for k in range(n):
+        a, e = start + (end - start) * k / n, start + (end - start) * (k + 1) / n
+        ua, ue = slide + a * r1 / 2.0, slide + e * r1 / 2.0
+        at = lambda q, t, d: (m + q * math.cos(t), spring + q * math.sin(t), d)  # noqa: E731
+        share = lambda q: v0 + (v1 - v0) * (0.06 + 0.88 * (q - r0) / (r1 - r0))  # noqa: E731
+        piece([at(r1, a, z), at(r1, e, z), at(r0 + c, e, z), at(r0 + c, a, z)], [(ua, share(r1)), (ue, share(r1)), (ue, share(r0 + c)), (ua, share(r0 + c))])
+        piece([at(r0 + c, a, z), at(r0 + c, e, z), at(r0, e, z - c), at(r0, a, z - c)], [(ua, share(r0 + c)), (ue, share(r0 + c)), (ue, share(r0)), (ua, share(r0))])
+        if inner:
+            piece([at(r0, a, z - c), at(r0, e, z - c), at(r0, e, back), at(r0, a, back)], [(ua, share(r0)), (ue, share(r0)), (ue, share(r1)), (ua, share(r1))])
+
+
+def snow_slope(b: Builder, rows, depth: float, seed: float):
+    """Snow on a small hood or a skirt of shingles: `rows` are its edges from the foot up ((left, right) pairs), and it thins out upwards."""
+    up = Vector((0.0, 1.0, 0.0))
+    points = [[Vector(b.world(p)) for p in row] for row in rows]
+    n = 7
+
+    def point(u: float, v: float):
+        t = v * 6
+        level = (-0.05, -0.06, 0.0, 0.16, 0.40, 0.68, 0.90)[round(t)] * (len(points) - 1)
+        share = (0.0, 0.40, 0.92, 1.0, 0.85, 0.50, 0.06)[round(t)]
+        k = min(len(points) - 2, max(0, int(level)))
+        f = level - k
+        left, right = points[k][0].lerp(points[k + 1][0], f), points[k][1].lerp(points[k + 1][1], f)
+        p = left.lerp(right, u)
+        rough = 1 + 0.45 * kit.wild(p.x / 0.35 + p.z / 0.3, p.y / 0.3, seed)
+        gone = kit.smooth01((0.30 - kit.wild((p.x + p.z) / 0.8, 2.0, seed + 1)) / 0.2)  # here and there it has slid off
+        return tuple(b_local(p + up * (depth * share * rough * gone + 0.020 - 0.05 * (1 - gone))))
+
+    inverse, origin = b._stack[-1][0].transposed(), b._stack[-1][1]
+    b_local = lambda p: inverse @ (p - origin)  # noqa: E731
+    b.sheet(point, n, 6, kit.SNOW, facing=(0, 1, 0.2))

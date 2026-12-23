@@ -40,19 +40,19 @@ def snow_cap(b: Builder, x0: float, x1: float, z0: float, z1: float, y: float, d
     depth = min(depth, 0.70 * wide + 0.010) * (1.0 if whole else rng.uniform(0.62, 1.12))  # sun, wind and sleeves have been at it
     step = 0.074 if n > 4 else 0.16
     count = max(5, min(56, math.ceil(long / step) + 2))
-    gaps = [(rng.uniform(0.18, 0.82) * long, rng.uniform(0.03, 0.12)) for _ in range(0 if whole else int(long / 1.7)) if rng.random() < 0.6]
-    run = [rng.uniform(0.7, 1.5) * max(0.05, min(depth * 1.3, long * 0.3)) for _ in range(2)]  # how the two ends run out
+    gaps = [(rng.uniform(0.18, 0.82) * long, rng.uniform(0.06, 0.24)) for _ in range(0 if whole else int(long / 1.7)) if rng.random() < 0.6]
+    run = [rng.uniform(0.8, 2.2) * max(0.05, min(depth * 1.8, long * 0.3)) for _ in range(2)]  # how the two ends run out
 
     def height(d: float) -> float:
         t = depth * (0.80 + 0.42 * wild(d / 0.55, 0.0, seed) + 0.22 * wild(d / 0.17, 3.0, seed))
         for q in (min(1.0, max(0.0, d) / run[0]), min(1.0, max(0.0, long - d) / run[1])):
             t *= q * (2 - q)
         for middle, half in gaps:
-            t *= smooth01((abs(d - middle) - half) / (0.05 + 1.5 * depth))
+            t *= smooth01((abs(d - middle) - half) / (0.08 + 2.2 * depth))
         return max(0.0, t)
 
     # Across: from under the back rim, over the back, the crest and the front, to under the front rim. (place, height, lump)
-    across = [(-0.62, 0.0, 0.0), (-1.0, 0.24, 0.3), (-0.84, 0.68, 0.7), (-0.42, 0.95, 1.0), (0.10, 1.0, 1.0), (0.52, 0.90, 1.0), (0.86, 0.62, 0.7), (1.0, 0.22, 0.3), (0.62, 0.0, 0.0)]
+    across = [(-0.62, 0.0, 0.0), (-1.0, 0.20, 0.3), (-0.86, 0.66, 0.8), (-0.46, 1.0, 1.0), (0.02, 0.90, 1.0), (0.45, 0.68, 1.0), (0.80, 0.36, 0.8), (1.0, 0.10, 0.3), (0.62, 0.0, 0.0)]
     if n <= 4:
         across = [across[k] for k in (0, 1, 2, 4, 6, 7, 8)]
 
