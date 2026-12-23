@@ -118,7 +118,8 @@ At one metre a 1080p picture shows about 1,000 pixels per metre, so that is what
 
 The ORM map (occlusion, roughness, metal) has half the pixels: nobody can see the difference, and it saves 4 MiB a sheet.
 Occlusion is 1 on the open surface and lower only in joints and hollows. Blender ignores it and the engine does not, so a wrong
-map shows only in the game, as a dull wall; `sky_seen()` in `kestrel_scans.py` measures it for a nearly flat surface.
+map shows only in the game, as a dull wall; `sky_seen()` in `kestrel_scans.py` measures it for a nearly flat surface, and
+`open_to_the_sky()` sets every strip of a trim sheet to it (painted boards and signs said 0.78 until #2215).
 Compared from the same camera before choosing: 4096-pixel sheets look the same from 0.85 m and a little crisper from 0.45 m, for
 48 MiB a sheet. Detail layers would need a second set of textures in every material shader of the engine, which has none.
 
