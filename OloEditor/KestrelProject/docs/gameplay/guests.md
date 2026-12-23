@@ -242,6 +242,7 @@ has now, a few seconds ahead, and everything below is timed backwards from the c
 
 | step | drawn as |
 |---|---|
+| coming to the queue | in steps over the snow from where the guest stood or its run ended, round the station and not through it |
 | the queue | one file (two at a T-bar or double chair) that widens to four, along a way past the station's walls and straight on for as many as there are. A guest's file comes from its number among the day's riders, so nobody changes sides. When one leaves, the rest move up a place as a wave. In between they now and then stand on the other leg, lean on their poles, stamp their skis or beat their gloves, each mostly in a way of their own. Two who have stood side by side in the inner files for a while talk: turned to each other, one telling while the other listens |
 | going to the carrier | 8 to 13 s before it: past the wheel (up a ramp or steps to a chair's deck) to a place beside the boarding mark, and onto the mark once the riders before have gone |
 | a missed seat (G-07) | the guest is beside the mark, its carrier goes by without it, and it waits there for the next one. An empty T-bar stays wound in, so it shows on the line too |

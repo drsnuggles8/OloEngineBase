@@ -117,6 +117,35 @@ namespace Kestrel::Tests
         }
     }
 
+    // From wherever a guest stands beside a station to any place in its queue: never through
+    // what is built there, and no further than it must be.
+    TEST(LiftBoarding, TheWayToTheQueueGoesRoundTheStation)
+    {
+        for (const auto& [name, valley, summit] : Stations())
+        {
+            SCOPED_TRACE(name);
+            const glm::vec4 built = valley.Footprint;
+            u32 round = 0;
+            for (i32 angle = 0; angle < 360; angle += 10)
+            {
+                const glm::vec2 from = 9.0f * glm::vec2(std::sin(glm::radians(static_cast<f32>(angle))), std::cos(glm::radians(static_cast<f32>(angle))));
+                for (const f32 ahead : { 0.0f, 3.0f, 12.0f, 80.0f })
+                {
+                    const auto place = LB::QueuePlace(valley, 0, ahead, glm::vec2(0.5f)).At;
+                    const glm::vec2 to(place.x, place.z);
+                    const auto way = LB::WayRound(built, from, to);
+                    ASSERT_NEAR(glm::distance(glm::vec2(way.At(0.0f).At.x, way.At(0.0f).At.z), from), 0.0f, 1e-3f);
+                    ASSERT_NEAR(glm::distance(glm::vec2(way.At(way.Length()).At.x, way.At(way.Length()).At.z), to), 0.0f, 1e-3f);
+                    EXPECT_LT(way.Length(), glm::distance(from, to) + 24.0f) << "angle " << angle << ", " << ahead << " ahead";
+                    round += way.Length() > glm::distance(from, to) + 0.1f;
+                    for (f32 at = 0.0f; at < way.Length(); at += 0.1f)
+                        ASSERT_FALSE(Inside(way.At(at).At, built)) << "angle " << angle << ", " << ahead << " ahead, " << at << " m along";
+                }
+            }
+            EXPECT_GT(round, 10u) << "control: the straight line often leads through it";
+        }
+    }
+
     TEST(LiftBoarding, TheQueueStandsInOrderAndNobodyInAnother)
     {
         for (const auto& [name, valley, summit] : Stations())
