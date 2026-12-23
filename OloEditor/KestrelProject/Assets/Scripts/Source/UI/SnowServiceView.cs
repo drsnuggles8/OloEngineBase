@@ -9,7 +9,7 @@ namespace Kestrel.UI
     internal sealed class SnowServiceView
     {
         private const string View = "Kestrel.SnowOperations";
-        private enum Service : uint { None, Piste, Depot, Reservoir, Gun }
+        private enum Service : uint { None, Piste, Depot, Reservoir, Gun, TobogganRun }
         private enum Outcome : uint
         {
             Waiting, Packed, Natural, Steep, NoShift, NoSnow, NoFunds, Warm,
@@ -60,7 +60,7 @@ namespace Kestrel.UI
             Service kind = Kind(id);
             return kind == Service.Depot || kind == Service.Reservoir || kind == Service.Gun;
         }
-        public bool HasOrder(ulong id) => Kind(id) == Service.Piste;
+        public bool HasOrder(ulong id) => Kind(id) == Service.Piste || Kind(id) == Service.TobogganRun;
 
         public string OrderLabel(ulong id) => m_Order[Row(id)] switch
         {
@@ -102,6 +102,12 @@ namespace Kestrel.UI
             var outcome = (Outcome)m_Result[i];
             string result = Result(outcome);
             string cost = KestrelMoney.FormatMoney(m_Cost[i]);
+            if (kind == Service.TobogganRun)
+            {
+                string mended = m_Units[i] == 1 ? "1 wall or wave mended" : $"{m_Units[i]} walls and waves mended";
+                return new InfoPanelContent(row.Name, original.Subtitle, original.Badge, original.Summary,
+                    $"Last evening   {(outcome == Outcome.Packed ? mended : result)}   {cost}\n{original.Detail}");
+            }
             if (kind == Service.Piste)
             {
                 string last = $"Last night   {result}\n{m_Units[i]} cells   {cost}";

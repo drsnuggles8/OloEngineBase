@@ -192,7 +192,8 @@ namespace Kestrel.UI
         private void ShowActions(IBuildingView row)
         {
             bool route = row != null && m_BuildMode?.Construction.HasActions(row.Id) == true;
-            bool building = route && m_BuildMode.Construction.IsBuilding(row.Id);
+            bool run = route && m_BuildMode.Construction.IsRun(row.Id);
+            bool building = run || (route && m_BuildMode.Construction.IsBuilding(row.Id));
             bool grooming = route && m_BuildMode.Construction.Snow.HasOrder(row.Id);
             bool lift = route && m_BuildMode.Construction.IsLift(row.Id);
             // Construction publishes on lifecycle and network changes. Clock
@@ -218,7 +219,7 @@ namespace Kestrel.UI
                 {
                     "Test" => lift || building,
                     "Return" => grooming || (lift && m_Return != 0),
-                    "Edit" => !lift && !building,
+                    "Edit" => run || (!lift && !building),
                     _ => true
                 });
                 m_Visibility.SetShown(action.Entity, visible);
@@ -237,7 +238,8 @@ namespace Kestrel.UI
                 {
                     "Remove" => opened == 0 ? "Undo build" : "Demolish",
                     "Return" => grooming ? m_BuildMode.Construction.Snow.OrderLabel(row.Id) : m_ReturnLabel,
-                    "Edit" => closed ? "Edit piste" : "Close to edit",
+                    "Edit" => run ? closed ? "Change the run" : "Close to change" : closed ? "Edit piste" : "Close to edit",
+                    "Test" when run && closed => "Send a test rider",
                     "Close" when closed => "Closed",
                     "Open" when row.Lifecycle == BuildingLifecycle.Open => "Open",
                     "Open" when (lift || building) && closed => "Test first",
@@ -1112,7 +1114,7 @@ namespace Kestrel.UI
             {
                 // A trail's anchor and extents do not form a building box.
                 // Its named row in Built selects it for lifecycle actions.
-                if (m_BuildMode?.Construction.IsNamedTrail(building.Id) == true)
+                if (m_BuildMode?.Construction.IsNamedTrail(building.Id) == true || m_BuildMode?.Construction.IsRun(building.Id) == true)
                     continue;
                 if (RayBox(absoluteOrigin, direction, building.Center, building.Size, out float distance) && distance < bestDistance)
                 {
@@ -1132,6 +1134,8 @@ namespace Kestrel.UI
                     return;
                 }
                 bestBuilding = InternalCalls.Trail_GetAt(ref absolute);
+                if (bestBuilding == 0)
+                    bestBuilding = InternalCalls.FunRun_GetAt(ref absolute);
             }
             Select(-1, bestBuilding);
         }

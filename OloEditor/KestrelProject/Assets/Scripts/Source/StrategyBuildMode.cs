@@ -44,6 +44,7 @@ namespace Kestrel
         // The construction command in flight; its outcome is the status line's message.
         private readonly BuildRequest m_Request = new BuildRequest();
         private readonly TrailTool m_Trail = new TrailTool();
+        private readonly RunTool m_Run = new RunTool();
         // A hint from the build mode itself ("Select a building ..."), shown instead of the outcome.
         private string m_Hint;
         // The placed building the request in flight concerns, or 0.
@@ -56,7 +57,7 @@ namespace Kestrel
         private UITextComponent m_Controls;
         private int m_StyledVersion = -1;
         private string m_OrdinaryControls;
-        private bool m_TrailControls;
+        private bool m_TrailControls, m_RunControls;
         private Vector2 m_Base;
         private float m_AccessRadius;
         private bool m_Valley;
@@ -68,17 +69,19 @@ namespace Kestrel
         private KestrelHud m_Hud;
 
         /// <summary>True when a map click places a building, lift or trail point.</summary>
-        public bool IsToolActive => m_Catalog.Selected >= 0 || m_Trail.Active || m_Lifts.IsActive;
+        public bool IsToolActive => m_Catalog.Selected >= 0 || m_Trail.Active || m_Run.Active || m_Lifts.IsActive;
         private bool m_NameInputAtStart;
         // The HUD may poll either side of our update. Keep ownership on
         // the closing tick even after Enter or Escape clears the field.
-        internal bool NamingOwnsTick(int tick) => UpdateCount == tick ? m_NameInputAtStart || m_Trail.Naming : m_Trail.WantsKeyboard;
+        internal bool NamingOwnsTick(int tick) => UpdateCount == tick ? m_NameInputAtStart || m_Trail.Naming || m_Run.Naming : m_Trail.WantsKeyboard || m_Run.WantsKeyboard;
         internal ulong TrailRating => m_Trail.Rating;
         internal bool DrawingTrail => m_Trail.Active;
+        /// <summary>The kind of toboggan run being drawn, or null.</summary>
+        internal string DrawingRun => m_Run.DefinitionId;
         /// <summary>The numbers of the piste being drawn and what is wrong with it, for the card on the map, and the
         /// place it belongs to: null for the pointer.</summary>
-        internal string TrailCard => m_Trail.Active && !m_Trail.Naming ? m_Trail.Card : null;
-        internal Vector3? TrailCardPlace => m_Trail.CardPlace;
+        internal string TrailCard => m_Trail.Active && !m_Trail.Naming ? m_Trail.Card : m_Run.Card;
+        internal Vector3? TrailCardPlace => m_Run.Active ? m_Run.CardPlace : m_Trail.CardPlace;
 
         internal bool SelectBuiltRoute(ulong id)
         {
@@ -86,6 +89,7 @@ namespace Kestrel
                 return false;
             m_Catalog.Cancel();
             m_Trail.Cancel();
+            m_Run.Cancel();
             HideGhost();
             m_Lifts.Cancel();
             m_Hud.SelectConstruction(id);
@@ -121,6 +125,11 @@ namespace Kestrel
                     Track(ConstructionCommands.Demolish(id), "Construction demolished", id);
                     break;
                 case "Edit":
+                    if (m_Construction.IsRun(id))
+                    {
+                        EditRun(id);
+                        return;
+                    }
                     if (!m_Trail.Edit(id))
                     {
                         m_Hud?.Notice("Piste unavailable. Select it again in Built.");
@@ -137,6 +146,38 @@ namespace Kestrel
             }
         }
 
+        private void EditRun(ulong id)
+        {
+            if (!m_Run.Edit(id))
+            {
+                m_Hud?.Notice("This run is gone. Select it again in Built.");
+                return;
+            }
+            m_Catalog.Cancel();
+            m_Lifts.Cancel();
+            m_Trail.Cancel();
+            HideGhost();
+            m_Hint = null;
+            m_RequestSubject = id;
+            m_Hud?.SelectConstruction(0);
+            m_Hud?.Notice("Drag a point, or click the run to add one. Enter changes it.");
+        }
+
+        /// <summary>Draw a toboggan run of this kind (#2185).</summary>
+        internal void SelectRun(string definitionId)
+        {
+            if (m_Request.IsPending)
+                return;
+            m_Catalog.Cancel();
+            HideGhost();
+            m_Hud?.SelectConstruction(0);
+            m_Lifts.Cancel();
+            m_Trail.Cancel();
+            m_Run.Start(definitionId);
+            m_Hint = null;
+            m_RequestSubject = 0;
+        }
+
         internal void SelectTrail()
         {
             if (m_Request.IsPending)
@@ -145,6 +186,7 @@ namespace Kestrel
             HideGhost();
             m_Hud?.SelectConstruction(0);
             m_Lifts.Cancel();
+            m_Run.Cancel();
             m_Trail.Start();
             m_Hint = null;
             m_RequestSubject = 0;
@@ -177,6 +219,7 @@ namespace Kestrel
             if (!m_Catalog.Select(definitionId))
                 return false;
             m_Trail.Cancel();
+            m_Run.Cancel();
             m_Lifts.Cancel();
             // A hint about choosing a tool no longer applies once one is chosen.
             m_Hint = null;
@@ -190,6 +233,7 @@ namespace Kestrel
             if (!m_Lifts.Select(definitionId))
                 return false;
             m_Trail.Cancel();
+            m_Run.Cancel();
             m_Catalog.Cancel();
             m_Hint = null;
             return true;
@@ -368,13 +412,14 @@ namespace Kestrel
             if (m_Request.Poll())
             {
                 m_Trail.Outcome(m_Request);
+                m_Run.Outcome(m_Request);
                 m_Hint = null;
                 NoteOutcome();
             }
             RefreshBuildingsWhenContentChanges(dt);
             m_Construction.Refresh(m_Catalog);
             ToolActiveBeforeInput = IsToolActive;
-            m_NameInputAtStart = m_Trail.WantsKeyboard;
+            m_NameInputAtStart = m_Trail.WantsKeyboard || m_Run.WantsKeyboard;
             // An Escape a tool or the piste name field takes is not the pause menu's (#1759).
             if ((ToolActiveBeforeInput || m_NameInputAtStart) && Input.IsKeyJustPressed(KeyCode.Escape))
                 Input.ConsumeKeyPress(KeyCode.Escape);
@@ -398,19 +443,19 @@ namespace Kestrel
             UpdateToolAndHistory(overViewport && !naming);
 
             string detail = m_Valley && !IsToolActive ? ValleyStatus(overViewport && !naming) : m_Catalog.ToolList + "   L Lift";
-            if (m_Trail.Active)
+            if (m_Trail.Active || m_Run.Active)
             {
                 Vector3? hitPoint = null;
                 var uv = new Vector2(cursor.X / viewport.X, 1 - cursor.Y / viewport.Y);
                 if (overWorld && Camera.RenderedScreenToWorldRay(uv, out Vector3 origin, out Vector3 direction))
                 {
-                    m_Trail.Eye = origin + ConstructionCommands.WorldOrigin;
+                    m_Trail.Eye = m_Run.Eye = origin + ConstructionCommands.WorldOrigin;
                     if (TryTerrainRay(origin, direction, 40000, out RaycastHit hit))
                         hitPoint = hit.Position + ConstructionCommands.WorldOrigin;
                 }
-                detail = m_Trail.Update(hitPoint, confirm, overViewport, m_Request);
+                detail = m_Run.Active ? m_Run.Update(hitPoint, confirm, overViewport, m_Request) : m_Trail.Update(hitPoint, confirm, overViewport, m_Request);
                 // Undo or redo can change the subject while a sketch stays active.
-                if (m_Trail.SubmittedSubject is ulong subject)
+                if ((m_Trail.SubmittedSubject ?? m_Run.SubmittedSubject) is ulong subject)
                     TrackSubject(subject);
             }
             else if (m_Lifts.IsActive)
@@ -425,17 +470,22 @@ namespace Kestrel
 
             // The undo count is what an undo can still reverse, not the stack's depth:
             // opened steps and steps something relies on are passed over.
-            string status = m_Trail.Active || (m_Lifts.IsActive && detail.Contains("\n")) ? detail :
+            string status = m_Trail.Active || m_Run.Active || (m_Lifts.IsActive && detail.Contains("\n")) ? detail :
                 $"Undo {m_Construction.Undoable}   Redo {m_Construction.Redo}   {m_Hint ?? m_Request.Message}\n{detail}";
             if (m_Status != null && status != m_LastStatus)
             {
                 m_Status.Text = status;
                 m_LastStatus = status;
             }
-            if (m_Controls != null && m_TrailControls != m_Trail.Active)
+            if (m_Controls != null && (m_TrailControls != m_Trail.Active || m_RunControls != m_Run.Active))
             {
                 m_TrailControls = m_Trail.Active;
-                m_Controls.Text = m_TrailControls
+                m_RunControls = m_Run.Active;
+                m_Controls.Text = m_RunControls
+                    ? "Click adds a point   ·   Backspace takes back   ·   Enter build   ·   Drag a point: wider curve\n" +
+                      "Drag its outer handle or [ ]: height of the wall   ·   V waves after the point\n" +
+                      "X next point   ·   Del remove   ·   F2 name   ·   Esc cancel"
+                    : m_TrailControls
                     ? "Click adds a point   ·   F finish at the bottom station   ·   Backspace takes back   ·   Enter build\n" +
                       "Drag a point or a side   ·   X next point   ·   Del remove   ·   [ ] width\n" +
                       "R difficulty   ·   F2 name   ·   Esc cancel"
@@ -443,7 +493,7 @@ namespace Kestrel
             }
             LayReadout();
 
-            if (!naming && !m_Trail.Naming)
+            if (!naming && !m_Trail.Naming && !m_Run.Naming)
                 m_Camera.StepFromInput(this, dt, cursor, viewport, m_Hud?.TakesWheel(cursor, viewport) == true);
         }
 
@@ -458,6 +508,13 @@ namespace Kestrel
             bool control = Input.IsKeyDown(KeyCode.LeftControl) || Input.IsKeyDown(KeyCode.RightControl);
             if (active && !control && !m_Trail.Active && Input.IsKeyJustPressed(KeyCode.T))
                 SelectTrail();
+            // B for toboggans; again for the next kind the content offers.
+            if (active && !control && Input.IsKeyJustPressed(KeyCode.B))
+            {
+                string[] kinds = RunTool.Kinds();
+                if (kinds.Length > (m_Run.Active ? 1 : 0))
+                    SelectRun(kinds[(System.Array.IndexOf(kinds, m_Run.DefinitionId) + 1) % kinds.Length]);
+            }
             if (Input.IsKeyDown(KeyCode.Escape) || Input.IsKeyJustPressed(KeyCode.Escape))
                 controls |= EscapeBit;
             if (control && Input.IsKeyDown(KeyCode.Z))
@@ -495,6 +552,7 @@ namespace Kestrel
                 if ((pressed & (1 << key)) != 0)
                 {
                     m_Trail.Cancel();
+                    m_Run.Cancel();
                     m_Catalog.PressKey(key);
                     m_Lifts.Cancel();
                 }
@@ -502,6 +560,7 @@ namespace Kestrel
             if ((pressed & LiftBit) != 0)
             {
                 m_Trail.Cancel();
+                m_Run.Cancel();
                 m_Catalog.Cancel();
                 m_Hint = m_Lifts.Cycle();
             }
@@ -519,6 +578,7 @@ namespace Kestrel
             if ((pressed & EscapeBit) != 0)
             {
                 m_Trail.Cancel();
+                m_Run.Cancel();
                 m_Catalog.Cancel();
                 m_Lifts.Cancel();
             }

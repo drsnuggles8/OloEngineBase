@@ -86,7 +86,7 @@ namespace Kestrel.UI
             BuildToolCatalog catalog = m_BuildMode?.Catalog;
             // The selected tool: a building's index, or a lift type's after every building's.
             int lift = m_BuildMode?.Lifts.SelectedIndex ?? -1;
-            int selected = m_BuildMode?.DrawingTrail == true ? -2 : catalog?.Selected >= 0 ? catalog.Selected : lift >= 0 ? 10_000 + lift : -1;
+            int selected = m_BuildMode?.DrawingTrail == true ? -2 : m_BuildMode?.DrawingRun != null ? -3 : catalog?.Selected >= 0 ? catalog.Selected : lift >= 0 ? 10_000 + lift : -1;
             return (m_Tab, m_Page, catalog?.Revision ?? 0, selected, catalog?.Buildings.Length ?? 0, m_Resort.Money,
                     m_BuildMode?.Construction.Version ?? 0, GameContent.Revision, m_BuildMode?.Availability.Revision ?? 0,
                     m_BuildMode?.LastCommandMessage, m_BuildMode?.RefusalsVersion ?? 0);
@@ -219,7 +219,10 @@ namespace Kestrel.UI
                     SetMenuOpen(false);
                 else if (m_Tab == BuildMenuTab.Pistes)
                 {
-                    m_BuildMode?.SelectTrail();
+                    if (row == 0)
+                        m_BuildMode?.SelectTrail();
+                    else
+                        m_BuildMode?.SelectRun(m_Shown[row].Id);
                     SetMenuOpen(false);
                 }
                 else if (m_Tab == BuildMenuTab.Buildings)
@@ -342,8 +345,17 @@ namespace Kestrel.UI
                         return Array.Empty<BuildMenuRow>();
                     return BuildMenuModel.Buildings(catalog, m_Resort.Money);
                 case BuildMenuTab.Pistes:
-                    return new[] { new BuildMenuRow("kestrel.work.trail", "Draw a piste", "T", m_BuildMode != null,
-                        m_BuildMode?.DrawingTrail == true, "Click the top station, then down the mountain, then the bottom station.") };
+                {
+                    var rows = new List<BuildMenuRow>
+                    {
+                        new BuildMenuRow("kestrel.work.trail", "Draw a piste", "T", m_BuildMode != null,
+                            m_BuildMode?.DrawingTrail == true, "Click the top station, then down the mountain, then the bottom station.")
+                    };
+                    foreach (string kind in RunTool.Kinds())
+                        rows.Add(new BuildMenuRow(kind, "Draw a " + GameContent.GetString(kind, "Name").ToLowerInvariant(), rows.Count == 1 ? "B" : "",
+                            m_BuildMode != null, m_BuildMode?.DrawingRun == kind, "Click where it starts, then each curve down the hill, then the finish."));
+                    return rows.ToArray();
+                }
                 case BuildMenuTab.Lifts:
                     if (m_LiftRevision != GameContent.Revision)
                     {

@@ -44,7 +44,8 @@ namespace Kestrel
             Lift = 1,
             Trail = 2,
             Grade = 3,
-            Clear = 4
+            Clear = 4,
+            Run = 5
         }
 
         /// <summary>The records a placement relies on: the module's SiteUse.</summary>
@@ -116,12 +117,14 @@ namespace Kestrel
         // A named piste can be edited without changing its construction ID.
         private Dictionary<ulong, string> m_TrailNames = new Dictionary<ulong, string>();
         private Dictionary<ulong, string> m_NextNames = new Dictionary<ulong, string>();
+        private readonly Dictionary<ulong, string> m_RunNames = new Dictionary<ulong, string>();
         private ulong m_CatalogGeneration;
         private int m_Count;
 
         public readonly SnowServiceView Snow = new SnowServiceView();
         /// <summary>A lift, a named piste or any building: what the player tests, opens and closes.</summary>
-        public bool HasActions(ulong id) => IsRouteAsset(id) || IsBuilding(id);
+        public bool HasActions(ulong id) => IsRouteAsset(id) || IsBuilding(id) || IsRun(id);
+        public readonly RunService Runs = new RunService();
         public long Version { get; private set; }
         private ulong m_BuildingVersion;
         public uint Undo => m_Undo?[0] ?? 0;
@@ -184,16 +187,23 @@ namespace Kestrel
                 case ConstructionCommands.Kind.Trail: return "Trail";
                 case ConstructionCommands.Kind.Grade: return "Grading";
                 case ConstructionCommands.Kind.Clear: return "Forest clearing";
+                case ConstructionCommands.Kind.Run: return "Toboggan run";
                 default: return "Building";
             }
         }
 
         private void RefreshTrailNames()
         {
-            string[] column = null;
+            string[] column = null, runs = null;
             m_NextNames.Clear();
+            m_RunNames.Clear();
             for (int i = 0; i < m_Count; ++i)
             {
+                if (m_Kinds[i] == (uint)ConstructionCommands.Kind.Run)
+                {
+                    runs ??= InternalCalls.FunRun_GetNames();
+                    m_RunNames[m_Ids[i]] = runs != null && i < runs.Length ? runs[i] : null;
+                }
                 if (m_Kinds[i] != (uint)ConstructionCommands.Kind.Trail)
                     continue;
                 column ??= InternalCalls.Trail_GetNames();
@@ -207,6 +217,9 @@ namespace Kestrel
 
         /// <summary>A placed building of any definition: it is tested, then opened.</summary>
         public bool IsBuilding(ulong id) => KindOf(id) == ConstructionCommands.Kind.Building;
+
+        /// <summary>A toboggan run (#2185): it is tested, then opened, and can be drawn anew while it is closed.</summary>
+        public bool IsRun(ulong id) => KindOf(id) == ConstructionCommands.Kind.Run;
 
         private ConstructionCommands.Kind? KindOf(ulong id)
         {
@@ -236,6 +249,8 @@ namespace Kestrel
                 string name = m_Names.TryGetValue(m_Definitions[i], out string label) ? label : KindName(m_Kinds[i]);
                 if (m_TrailNames.TryGetValue(m_Ids[i], out string trailName) && trailName != null)
                     name = trailName;
+                if (m_RunNames.TryGetValue(m_Ids[i], out string runName) && runName != null)
+                    name = runName;
                 if (m_Kinds[i] == (uint)ConstructionCommands.Kind.Lift)
                     name = $"Lift #{m_Ids[i]}";
                 yield return new BuildingRecord(m_Ids[i], name, m_Paid[i], m_Centers[i], m_Sizes[i], m_Lifecycle[i], m_Closures[i], m_BuiltAt[i]);

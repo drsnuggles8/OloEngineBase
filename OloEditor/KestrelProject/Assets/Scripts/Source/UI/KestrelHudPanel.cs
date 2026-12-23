@@ -39,16 +39,24 @@ namespace Kestrel.UI
             bool plant = building != null && m_BuildMode?.Construction.Snow.IsPlant(building.Id) == true;
             // Every placed building is tested and opened from its panel, like a lift.
             bool operable = building != null && m_BuildMode?.Construction.IsBuilding(building.Id) == true;
+            bool run = building != null && m_BuildMode?.Construction.IsRun(building.Id) == true;
             bool food = operable && BuildingService.ServesFood(m_BuildMode.Construction.DefinitionOf(building.Id));
             if (plant || (building != null && route && m_BuildMode != null))
                 content = m_BuildMode.Construction.Snow.Describe(building, content);
+            else if (run)
+            {
+                InternalCalls.Construction_GetOperation(building.Id, out ulong left, out _, out _, out long testCost);
+                RunService.Row? today = m_BuildMode.Construction.Runs.Find(building.Id);
+                string warning = today is RunService.Row now ? InternalCalls.FunRun_DescribeWarning(now.Warning) : "";
+                content = m_BuildMode.Construction.Snow.Describe(building, RunService.Describe(building, content, today, left, testCost, warning));
+            }
             else if (operable)
             {
                 InternalCalls.Construction_GetOperation(building.Id, out ulong left, out _, out _, out long testCost);
                 content = BuildingService.Describe(building, content, left, testCost, food ? FoodStop.At(building.Center, building.Id) : (FoodStop?)null,
                                                    m_Resort.MealsToday, m_Resort.FoodIncomeToday);
             }
-            SetText(m_LiftEyebrow, plant ? "SNOW SERVICE" : food ? "FOOD AND SHELTER" : PanelEyebrow(route, isLift, lift != null));
+            SetText(m_LiftEyebrow, run ? "TOBOGGAN RUN" : plant ? "SNOW SERVICE" : food ? "FOOD AND SHELTER" : PanelEyebrow(route, isLift, lift != null));
             SetText(m_LiftTitle, content.Title);
             SetText(m_LiftSubtitle, content.Subtitle);
             SetText(m_LiftSummary, content.Summary);
@@ -73,7 +81,7 @@ namespace Kestrel.UI
             bool form = KestrelChrome.HasForm;
             float g = UiText.Growth, pad = PanelFrame.Pad;
             float panel = HudLayout.Grow(form ? 318 : KestrelStyle.LiftPanelWidth, 0.46f), width = panel - 2 * pad;
-            string badge = isLift || line != null ? "lift" : route ? "piste" : plant ? "snow" : "building";
+            string badge = isLift || line != null ? "lift" : route || run ? "piste" : plant ? "snow" : "building";
             float head = m_LiftFrame.Head(panel, m_LiftEyebrow, m_LiftTitle, m_LiftSubtitle, m_LiftCloseEntity, KestrelChrome.CloseSize, badge);
             KestrelChrome.FitIcon(m_LiftCloseIcon, KestrelChrome.CloseSize, g);
             m_Visibility.SetShown(m_LiftRule, !form);
@@ -81,7 +89,7 @@ namespace Kestrel.UI
 
             // The middle, top to bottom, skipping what this selection does not have.
             float y = form ? 0 : 7;
-            bool states = route || operable;
+            bool states = route || operable || run;
             m_Visibility.SetShown(m_LiftStateHeading?.Entity, states && !form);
             if (states && !form)
             {
