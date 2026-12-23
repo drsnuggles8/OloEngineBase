@@ -818,8 +818,9 @@ namespace OloEngine
     // and the amendment says why: GL_ARB_bindless_texture bakes sampler state into
     // its uvec2 handle, so a GL offset is a complete descriptor drawn from the
     // ENGINE heap; GL_EXT_descriptor_heap splits texture from sampler, and its
-    // offsets are BYTE offsets into the BACKEND's own slot region — the very slots
-    // the raster frame binds this texture through. The two cannot share a resolver
+    // offsets are INDICES into the BACKEND's own heap, counted in descriptors from
+    // the heap's start (amendment (102)) — they name the very slots the raster
+    // frame binds this texture through. The two cannot share a resolver
     // because they do not name the same thing.
     //
     // ONLY THE FIVE MATERIAL-LOCAL MAPS. The environment cubemap and the IBL trio

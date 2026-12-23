@@ -421,8 +421,8 @@ namespace OloEngine
             //   [1] = .x emissive .y environment       .z irradiance .w prefilter
             //   [2] = .x brdfLut  .y unused            .z unused    .w unused
             // ([2].y / [2].z carried the Phong diffuse / specular maps until #1499.)
-            // Vulkan keeps the five map lanes, uses [2].w for the sampler byte
-            // offset, and [1].yzw for the static deferred material table's
+            // Vulkan keeps the five map lanes, uses [2].w for the sampler's
+            // heap index, and [1].yzw for the static deferred material table's
             // address low/high words and record count (ADR 0011 (101)). Zero
             // address/count disables that table; these are not texture offsets.
             // A slot holding kNullHeapOffset means "no map"; the shader's existing

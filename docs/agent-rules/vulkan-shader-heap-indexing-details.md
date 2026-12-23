@@ -72,8 +72,8 @@ frames. `EmissiveTriangleTable` follows the same rule ([gpu-path-tracer.md](gpu-
   with the newer SDK passed. The pin lives in `.github/actions/setup-vulkan/action.yml`; the
   self-hosted runners carry their own SDK. An old SDK fails loudly there, by design: the engine does
   not skip a shader it cannot compile.
-- **The GLSL syntax is `layout(descriptor_heap) uniform texture2D name[]`**, plus
-  `descriptor_stride`. Neither `resourceHeapEXT` built-ins nor `layout(resource_heap)` exist;
+- **The GLSL syntax is `layout(descriptor_heap) uniform texture2D name[]`**, with no
+  `descriptor_stride` (next bullet). Neither `resourceHeapEXT` built-ins nor `layout(resource_heap)` exist;
   glslang reports them as undeclared identifiers, not as an unsupported extension, which reads as a
   typo. The SPIR-V carries `BuiltIn ResourceHeapEXT` and `ArrayStrideIdEXT` and validates for
   Vulkan 1.4; the device needs `descriptorHeap`, `shaderUntypedPointers` and, for the `nonuniformEXT`
@@ -85,8 +85,14 @@ frames. `EmissiveTriangleTable` follows the same rule ([gpu-path-tracer.md](gpu-
   descriptor alignment: "Array stride 1 must satisfy alignment 32", VUID-08737 at
   `vkCreateShaderModule`, 23 device tests red in Debug. `scalarBlockLayout`, which the message
   suggests, does not lift it. Without the qualifier glslang emits `OpConstantSizeOfEXT`, which the
-  driver resolves. `VulkanResourceHeap` and `VulkanSamplerHeap` start their slot region on a multiple
-  of the descriptor size, so `GetShaderIndex(slot)` addresses every slot exactly.
+  spec defines as the descriptor size aligned to the descriptor alignment.
+  `VulkanDescriptorHeapLayout` computes the same stride for both heaps and starts their slot region on
+  a multiple of it, so `GetShaderIndex(slot)` addresses every slot exactly. An older SDK's validator
+  accepts a literal stride, so `ShaderToolchainFloor.NoShaderWritesALiteralDescriptorStride` refuses
+  one in the source.
+- **An index has no free bits.** While the lanes held byte offsets their low bits were always zero;
+  slot 8 and slot 9 now differ in bit 0. A flag packed into an index selects the neighbouring
+  descriptor, which is a plausible wrong texture. Give a flag its own lane.
 
 ## 4. The material arm (amendment (96)) — what makes a PARTIAL conversion legal
 
