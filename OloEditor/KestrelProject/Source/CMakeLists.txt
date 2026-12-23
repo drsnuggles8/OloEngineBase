@@ -73,6 +73,8 @@ olo_add_game_module(Kestrel
         Kestrel/Network/KestrelTrailTool.cpp
         Kestrel/Playtest/KestrelStress.cpp
         Kestrel/Playtest/KestrelStress.h
+        Kestrel/Playtest/MenuForm.cpp
+        Kestrel/Playtest/MenuForm.h
         Kestrel/Playtest/MenuTheme.cpp
         Kestrel/Playtest/MenuTheme.h
         Kestrel/Presentation/GuestCrowd.cpp
@@ -154,6 +156,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelProbeScriptTest.cpp
         Tests/KestrelBoundaryTest.cpp
         Tests/KestrelBusinessTest.cpp
+        Tests/KestrelHudLayoutTest.cpp
         Tests/KestrelContentTest.cpp
         Tests/KestrelEconomyTest.cpp
         Tests/KestrelLedgerTestSupport.h

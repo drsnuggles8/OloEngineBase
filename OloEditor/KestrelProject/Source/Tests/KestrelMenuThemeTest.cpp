@@ -1,14 +1,16 @@
 // OLO_TEST_LAYER: Functional
 
-// The front end's themes (#1759) are KESTREL's three UI themes (#2071): the app shell's native
-// menus mirror KestrelThemePresets token for token, and the player's one theme setting
+// The front end's themes (#1759) are KESTREL's UI themes (#2071, #2095): the app shell's native
+// menus mirror KestrelThemePresets token for token and the forms' parts number for number, and the player's one theme setting
 // (UserSettings' Interface.Theme) drives both the menus and the C# HUD.
 
 #include "OloEnginePCH.h"
 
 #include "KestrelTestSupport.h"
+#include "Kestrel/Playtest/MenuForm.h"
 #include "Kestrel/Playtest/MenuTheme.h"
 
+#include "OloEngine/Asset/AssetRegistry.h"
 #include "OloEngine/Core/UserSettings.h"
 
 #if OLO_ENABLE_CSHARP_SCRIPTING
@@ -19,6 +21,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <charconv>
 #include <filesystem>
 #include <cmath>
@@ -28,19 +31,21 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace Kestrel::Tests
 {
     using namespace OloEngine;
 
-    TEST(KestrelMenuTheme, ThemeKeysNameTheThreeThemesAndAnythingElseIsTheDefault)
+    TEST(KestrelMenuTheme, ThemeKeysNameTheThemesAndAnythingElseIsTheDefault)
     {
         const auto themes = Menu::Themes();
-        ASSERT_EQ(themes.size(), 3u);
+        ASSERT_EQ(themes.size(), 4u);
         EXPECT_EQ(themes[0].Key, "glacier-instrument");
         EXPECT_EQ(themes[1].Key, "alpine-enamel");
         EXPECT_EQ(themes[2].Key, "timber-and-brass");
+        EXPECT_EQ(themes[3].Key, "map-and-notebook");
         EXPECT_EQ(&Menu::ThemeFor("Alpine-Enamel"), &themes[1]) << "keys match case-insensitively, as KestrelThemePresets.TryParseKey";
         EXPECT_EQ(&Menu::ThemeFor(""), &themes[0]) << "no setting is the default theme";
         EXPECT_EQ(&Menu::ThemeFor("neon"), &themes[0]) << "an unknown key is the default theme";
@@ -169,6 +174,7 @@ namespace Kestrel::Tests
             text("DisplayName", theme.DisplayName);
             text("Summary", theme.Summary);
             text("IsLight", theme.IsLight ? "1" : "0");
+            text("Form", std::to_string(std::to_underlying(theme.Style)));
             colour("Surface", theme.Surface);
             colour("SurfaceRaised", theme.SurfaceRaised);
             colour("SurfaceInset", theme.SurfaceInset);
@@ -191,8 +197,10 @@ namespace Kestrel::Tests
             colour("StateTestSoft", theme.StateTestSoft);
             colour("StateTestBorder", theme.StateTestBorder);
             colour("StateTestText", theme.StateTestText);
+            colour("StateNeutralBorder", theme.StateNeutralBorder);
             text("DisplayFont", theme.DisplayFont);
             text("BodyFont", theme.BodyFont);
+            text("NumericFont", theme.NumericFont);
             numbers("HeadingSize", { theme.HeadingSize });
             numbers("BodySize", { theme.BodySize });
             numbers("MicroLabelSize", { theme.MicroLabelSize });
@@ -203,8 +211,110 @@ namespace Kestrel::Tests
             numbers("PanelPadding", { theme.PanelPadding });
             numbers("SectionGap", { theme.SectionGap });
             numbers("RowGap", { theme.RowGap });
-            // 4 names, 1 flag, 22 colours, 2 fonts, 10 numbers: a token added on one side only fails here.
-            EXPECT_EQ(tokens.size(), 39u) << theme.Key;
+            // 4 names, 2 flags, 23 colours, 3 fonts, 10 numbers: a token added on one side only fails here.
+            EXPECT_EQ(tokens.size(), 42u) << theme.Key;
+        }
+    }
+
+    // The menus' parts are the HUD's: every one the kit uses, in every paint, in every theme with a form.
+    TEST_F(KestrelMenuThemeScript, EveryMenuPartIsCutAndPaintedAsTheHudsAre)
+    {
+        ScriptClass checks("Kestrel.UI", "ThemeChecks");
+        MonoMethod* describe = checks.GetMethod("DescribeMenuPart", 3);
+        ASSERT_NE(describe, nullptr);
+        struct Used
+        {
+            Menu::Part Part;
+            const char* Name;
+            std::vector<std::pair<Menu::Paint, const char*>> Paints;
+        };
+        using enum Menu::Paint;
+        const std::vector<Used> used{
+            { Menu::Part::Board, "Board", { { Board, "Board" } } },
+            { Menu::Part::Title, "Title", { { Title, "Title" } } },
+            { Menu::Part::Station, "Station", { { Plain, "Plain" } } },
+            { Menu::Part::Button, "Button", { { Plain, "Plain" }, { Main, "Main" }, { Off, "Off" } } },
+            { Menu::Part::Tab, "Tab", { { Plain, "Plain" }, { Main, "Main" }, { Off, "Off" } } },
+            { Menu::Part::Disc, "Disc", { { Plain, "Plain" }, { Off, "Off" } } },
+            { Menu::Part::Card, "Card", { { Plain, "Plain" }, { Off, "Off" } } },
+        };
+        const auto themes = Menu::Themes();
+        u32 forms = 0;
+        for (i32 id = 0; id < static_cast<i32>(themes.size()); ++id)
+        {
+            const auto& theme = themes[static_cast<sizet>(id)];
+            if (!Menu::HasForm(theme))
+                continue;
+            ++forms;
+            for (const auto& part : used)
+            {
+                for (const auto& [paint, paintName] : part.Paints)
+                {
+                    SCOPED_TRACE(std::format("{} {} {}", theme.Key, part.Name, paintName));
+                    void* args[3] = { &id, ScriptEngine::CreateString(part.Name), ScriptEngine::CreateString(paintName) };
+                    const auto values = Parse(Invoke(checks, describe, args));
+                    const auto style = Menu::StyleOf(theme, part.Part, paint);
+                    const auto& panel = style.Rest;
+                    const auto numbers = [&](const char* name, std::initializer_list<f32> expected)
+                    {
+                        const auto it = values.find(name);
+                        ASSERT_NE(it, values.end()) << name;
+                        const auto read = Numbers(it->second);
+                        ASSERT_EQ(read.size(), expected.size()) << name;
+                        sizet i = 0;
+                        for (const f32 value : expected)
+                            EXPECT_NEAR(read[i++], value, 1e-6f) << name;
+                    };
+                    const auto colour = [&](const char* name, const glm::vec4& c)
+                    { numbers(name, { c.r, c.g, c.b, c.a }); };
+                    const bool line = panel.m_LineColor.a > 0.0f;
+                    numbers("Outline", { static_cast<f32>(std::to_underlying(panel.m_Outline)) });
+                    numbers("Size", { panel.m_OutlineSize });
+                    colour("Corners", panel.m_CornerRadii);
+                    numbers("Rim", { panel.m_BorderWidth });
+                    // A line without paint is not drawn, so its width is not kept.
+                    if (line)
+                        numbers("Line", { panel.m_LineInset, panel.m_LineWidth });
+                    numbers("Light", { panel.m_Sheen, panel.m_Depth, panel.m_Radial ? 1.0f : 0.0f });
+                    numbers("Shadow", { panel.m_ShadowOffset.y, panel.m_ShadowBlur, panel.m_ShadowColor.a });
+                    colour("Fill", panel.m_BackgroundColor);
+                    colour("Hover", style.Hover);
+                    colour("Pressed", style.Pressed);
+                    colour("RimColour", panel.m_BorderColor);
+                    colour("LineColour", panel.m_LineColor);
+                    colour("Ink", style.Ink);
+                    colour("End", panel.m_Gradient ? panel.m_GradientEnd : glm::vec4(0.0f));
+                    static constexpr std::array<const char*, 4> kMaterials{ "None", "WoodDark", "WoodLight", "Paper" };
+                    const auto material = values.find("Material");
+                    ASSERT_NE(material, values.end());
+                    EXPECT_EQ(material->second, kMaterials[std::to_underlying(style.Texture)]);
+                    // The typeface on what is pressed, at rest and chosen.
+                    if (part.Part == Menu::Part::Button || part.Part == Menu::Part::Tab || part.Part == Menu::Part::Disc)
+                    {
+                        for (const auto& [name, on] : { std::pair{ "Lettering", false }, std::pair{ "LetteringOn", true } })
+                        {
+                            const auto lettering = values.find(name);
+                            ASSERT_NE(lettering, values.end());
+                            EXPECT_EQ(lettering->second, Menu::LetteringOf(theme, part.Part, on)) << name;
+                        }
+                    }
+                }
+            }
+        }
+        EXPECT_EQ(forms, 3u);
+    }
+
+    // The menus name their textures by handle: the registry must have the same ones for the same files,
+    // or a menu would be drawn without its wood and paper.
+    TEST(KestrelMenuTheme, MaterialHandlesAreTheRegistrys)
+    {
+        AssetRegistry registry;
+        ASSERT_TRUE(registry.Deserialize(ProjectDirectory() / "AssetRegistry.oar"));
+        for (const auto material : { Menu::Material::WoodDark, Menu::Material::WoodLight, Menu::Material::Paper })
+        {
+            const auto metadata = registry.GetMetadata(AssetHandle{ Menu::HandleOf(material) });
+            EXPECT_EQ(metadata.FilePath.generic_string(), Menu::PathOf(material));
+            EXPECT_EQ(metadata.Type, AssetType::Texture2D);
         }
     }
 

@@ -16,6 +16,7 @@ to be, with three reference assets and the budgets' reasons, in the
 | shared helpers | `OloEditor/KestrelProject/Tools/ArtPipeline/` | `kestrel_art` (builder, export, report), `kestrel_publish` (staged publish with rollback), part kits, `preview.py` |
 | material library | `Tools/ArtPipeline/kestrel_materials.py` → `Assets/Materials/Library/` | seeded tiling PBR sets, each with its import settings |
 | scan-based sets | `Tools/ArtPipeline/kestrel_scans.py`, `build_scans.py` → the same folder | tiles and trim sheets composed from CC0 scans; what new assets use |
+| UI materials, fonts | `Tools/ArtPipeline/build_ui_textures.py`, `build_fonts.py` → `Assets/Materials/UI/`, `OloEditor/assets/fonts/` | what the HUD themes are made of and lettered in ([kestrel-game-ui.md](kestrel-game-ui.md#style-and-layout)) |
 | part kits | `kestrel_alpine_kit.py`, `kestrel_lift_kit.py`, `kestrel_ski_kit.py` | walls, roofs, joinery, snow; towers, sheaves, bullwheels, chairs; skis, bindings, poles |
 | import settings | `<map>.png.oloimport`, `<model>.gltf.oloimport` | BC7/BC5 and colour space per map; auto-LOD settings per model |
 | validate | `OloEngine/src/OloEngine/Asset/Validation/` | `AssetValidation::Validate` against `Tools/ArtPipeline/ArtPipeline.yaml` |

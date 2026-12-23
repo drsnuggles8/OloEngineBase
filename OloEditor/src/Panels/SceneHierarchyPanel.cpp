@@ -6033,11 +6033,27 @@ namespace OloEngine
             ImGui::DragFloat2("Shadow Offset", glm::value_ptr(component.m_ShadowOffset), 0.25f);
             ImGui::DragFloat("Shadow Blur", &component.m_ShadowBlur, 0.25f, 0.0f, 4096.0f);
             ImGui::ColorEdit4("Shadow", glm::value_ptr(component.m_ShadowColor));
+
+            constexpr const char* outlineStrings[] = { "Rounded", "Notched", "Cut", "Arrow Right", "Arrow Left", "Pennant", "Triangle", "Diamond", "Ellipse",
+                                                       "Arc", "Needle", "Line", "Arched", "Gabled", "Scalloped", "Perforated", "Torn", "Tag" };
+            static_assert(std::size(outlineStrings) == static_cast<sizet>(UIOutline::Tag) + 1);
+            if (int outline = static_cast<int>(component.m_Outline); ImGui::Combo("Outline", &outline, outlineStrings, static_cast<int>(std::size(outlineStrings))))
+                component.m_Outline = static_cast<UIOutline>(outline);
+            ImGui::DragFloat("Outline Size", &component.m_OutlineSize, 0.25f, 0.0f, 4096.0f);
+            ImGui::DragFloat2("Outline Angles", glm::value_ptr(component.m_OutlineAngles), 1.0f, -360.0f, 360.0f);
+            ImGui::ColorEdit4("Painted Line", glm::value_ptr(component.m_LineColor));
+            ImGui::DragFloat("Line Width", &component.m_LineWidth, 0.1f, 0.0f, 4096.0f);
+            ImGui::DragFloat("Line Inset", &component.m_LineInset, 0.1f, 0.0f, 4096.0f);
+            ImGui::SliderFloat("Sheen", &component.m_Sheen, 0.0f, 1.0f);
+            ImGui::DragFloat("Depth", &component.m_Depth, 0.1f, 0.0f, 4096.0f);
+            ImGui::DragFloat("Hatch", &component.m_Hatch, 0.25f, -4096.0f, 4096.0f);
+            ImGui::Checkbox("Radial Gradient", &component.m_Radial);
         };
 
         DrawComponent<UIPanelComponent>("UI Panel", entity, [drawShape](auto& component)
                                         {
             drawShape(component);
+            ImGui::DragFloat("Texture Tile", &component.m_TextureTile, 1.0f, 0.0f, 4096.0f);
             ImGui::ColorEdit4("Background Color", glm::value_ptr(component.m_BackgroundColor)); });
 
         DrawComponent<UIImageComponent>("UI Image", entity, [](auto& component)
@@ -6080,7 +6096,8 @@ namespace OloEngine
             }
 
             ImGui::DragFloat("Kerning", &component.m_Kerning, 0.025f);
-            ImGui::DragFloat("Line Spacing", &component.m_LineSpacing, 0.025f); });
+            ImGui::DragFloat("Line Spacing", &component.m_LineSpacing, 0.025f);
+            ImGui::Checkbox("Word Wrap", &component.m_WordWrap); });
 
         DrawComponent<DiscoveryObjectiveMarkerComponent>("Discovery Objective Marker", entity, [](auto& component)
                                                          { ImGui::Checkbox("Enabled", &component.m_Enabled); });
@@ -6141,6 +6158,7 @@ namespace OloEngine
             ImGui::DragInt("Segments", &component.m_Segments, 1, 1, 256);
             ImGui::DragFloat("Segment Gap", &component.m_SegmentGap, 0.25f, 0.0f, 4096.0f);
             ImGui::DragFloat("Corner Radius", &component.m_CornerRadius, 0.25f, 0.0f, 4096.0f);
+            ImGui::InputText("Segment Icon", &component.m_SegmentIcon);
             const char* fillMethodStrings[] = { "Horizontal", "Vertical" };
             if (const char* current = fillMethodStrings[static_cast<int>(component.m_FillMethod)]; ImGui::BeginCombo("Fill Method", current))
             {
