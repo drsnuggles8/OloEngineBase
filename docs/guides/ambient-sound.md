@@ -46,8 +46,9 @@ does not load is an error in the log and silences only its own bed.
 - **Place a bed with `AudioSource::SetListenerRelative`, not with a pan.** miniaudio's pan does nothing
   on a device with more than two channels. The call keeps the summed power of all speakers constant
   while the direction changes, on every speaker layout.
-- **Call `SetConfig` before `SetListenerRelative`.** `SetConfig` writes the attenuation model and
-  would switch the placement off.
+- **Call `SetConfig` before `SetListenerRelative`, and leave a bed's minimum gain alone.** `SetConfig`
+  writes the attenuation model and would switch the placement off. The minimum gain holds what keeps
+  the power constant, and it is why a listener's cone does not mute a bed.
 
 ## The listener
 

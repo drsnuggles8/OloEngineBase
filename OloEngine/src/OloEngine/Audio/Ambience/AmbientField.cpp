@@ -15,9 +15,14 @@ namespace OloEngine::Audio
         m_Falloff.FullStrength = std::max(m_Falloff.FullStrength, 1e-3f);
 
         glm::vec3 right = glm::cross(listener.Forward, listener.Up);
-        // Up along Forward says nothing: a listener looking straight down.
+        // Up along Forward says nothing. Straight up or down, +X is the right, as in the
+        // spatializer; otherwise the world's up decides.
         if (!(glm::length(right) > 1e-4f))
-            right = glm::cross(listener.Forward, std::abs(listener.Forward.y) < 0.9f ? glm::vec3(0.0f, 1.0f, 0.0f) : glm::vec3(0.0f, 0.0f, -1.0f));
+        {
+            constexpr glm::vec3 kRight(1.0f, 0.0f, 0.0f);
+            right = std::abs(listener.Forward.y) < 0.9f ? glm::cross(listener.Forward, glm::vec3(0.0f, 1.0f, 0.0f))
+                                                        : kRight - listener.Forward * glm::dot(kRight, listener.Forward);
+        }
         if (const f32 length = glm::length(right); std::isfinite(length) && length > 1e-4f)
         {
             m_Right = right / length;

@@ -263,7 +263,7 @@ namespace OloEngine
         m_Config = config;
 
         ma_sound* sound = m_Sound.get();
-        ::ma_sound_set_volume(sound, config.VolumeMultiplier * m_BedGain);
+        ::ma_sound_set_volume(sound, config.VolumeMultiplier);
         ::ma_sound_set_pitch(sound, config.PitchMultiplier);
         ::ma_sound_set_looping(sound, config.Looping);
 
@@ -339,7 +339,7 @@ namespace OloEngine
         // re-sync — a source faded to silence should become the next steal victim.
         m_Config.VolumeMultiplier = volume;
         SyncVoiceParams();
-        ::ma_sound_set_volume(m_Sound.get(), volume * m_BedGain);
+        ::ma_sound_set_volume(m_Sound.get(), volume);
     }
 
     void AudioSource::SetPitch(const f32 pitch) const
@@ -464,10 +464,10 @@ namespace OloEngine
         ::ma_sound_set_directional_attenuation_factor(sound, amount);
         ::ma_sound_set_position(sound, unit.x, unit.y, unit.z);
 
-        // The spatializer takes gain away as a sound focuses; undone, or turning the camera
-        // would pump the bed.
-        m_BedGain = AudioEngine::GetPlacementGain(unit, amount);
-        ::ma_sound_set_volume(sound, m_Config.VolumeMultiplier * m_BedGain);
+        // The spatializer takes gain away as a sound focuses; undone, or turning the camera would
+        // pump the bed. As the minimum gain (never below 1, all a bed has without it) it ramps
+        // together with that loss, and a listener's cone cannot mute a bed.
+        ::ma_sound_set_min_gain(sound, AudioEngine::GetPlacementGain(unit, amount));
     }
 
     void AudioSource::InitializeDSP()

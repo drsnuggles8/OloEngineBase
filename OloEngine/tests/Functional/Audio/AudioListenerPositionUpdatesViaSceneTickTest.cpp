@@ -149,7 +149,7 @@ TEST_F(AudioRuntimeTicksViaSceneTest, ASquashedParentStillGivesAUsablePose)
     child.SetParent(parent);
     for (const glm::vec3 scale : { glm::vec3(1.0f, 1.0f, 0.0f), glm::vec3(1.0f, 0.0f, 1.0f), glm::vec3(0.0f, 1.0f, 1.0f), glm::vec3(0.0f) })
     {
-        for (const glm::vec3 turn : { glm::vec3(0.0f), glm::vec3(glm::quarter_pi<f32>(), 0.0f, 0.0f), glm::vec3(glm::half_pi<f32>(), 0.0f, 0.0f), glm::vec3(0.3f, 0.8f, -0.4f) })
+        for (const glm::vec3 turn : { glm::vec3(0.0f), glm::vec3(glm::quarter_pi<f32>(), 0.0f, 0.0f), glm::vec3(-glm::quarter_pi<f32>(), 0.0f, 0.0f), glm::vec3(0.3f, 0.8f, -0.4f) })
         {
             SCOPED_TRACE(::testing::Message() << "scale " << scale.x << ' ' << scale.y << ' ' << scale.z << ", turn " << turn.x << ' ' << turn.y << ' ' << turn.z);
             parent.GetComponent<TransformComponent>().Scale = scale;
@@ -158,6 +158,12 @@ TEST_F(AudioRuntimeTicksViaSceneTest, ASquashedParentStillGivesAUsablePose)
             EXPECT_NEAR(glm::length(pose.Orientation), 1.0f, 1.0e-4f);
             EXPECT_NEAR(glm::length(pose.Up), 1.0f, 1.0e-4f);
             EXPECT_NEAR(glm::dot(pose.Orientation, pose.Up), 0.0f, 1.0e-4f);
+            if (std::abs(pose.Orientation.y) > 0.999f)
+            {
+                // A listener looks along -Orientation. miniaudio's own spatializer hears +X on
+                // the right of one that looks straight up or down.
+                EXPECT_NEAR(glm::cross(-pose.Orientation, pose.Up).x, 1.0f, 1.0e-3f);
+            }
         }
     }
 }
@@ -208,9 +214,10 @@ TEST_F(AudioRuntimeTicksViaSceneTest, EveryChangeOfListenerAppliesItsOwnCone)
 {
     const OloEngine::Tests::OfflineAudio audio;
     ASSERT_TRUE(audio.IsReady());
-    const auto innerAngle = [this]
+    const auto innerAngle = [this, &audio]
     {
         RunFrames(1);
+        (void)audio.Render(480); // the mixer applies the cone after a block
         f32 inner = 0.0f;
         f32 outer = 0.0f;
         f32 gain = 0.0f;

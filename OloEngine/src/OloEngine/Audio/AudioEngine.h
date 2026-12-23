@@ -63,6 +63,11 @@ namespace OloEngine
         static void SetMasterReverbParameter(Audio::DSP::ReverbParameter parameter, float value);
         [[nodiscard("Store this!")]] static std::optional<float> GetMasterReverbParameter(Audio::DSP::ReverbParameter parameter);
 
+        // The one listener's cone, in radians. miniaudio keeps it in plain floats that the mixer
+        // reads, so the mixing thread applies it: it is heard from the next block on. A no-op
+        // before Init.
+        static void SetListenerCone(f32 innerAngle, f32 outerAngle, f32 outerGain);
+
         // The gain that undoes what the spatializer takes from a listener-relative sound: with it
         // the summed power of all speakers does not depend on `direction` (a unit vector in
         // listener space) or `focus` (0..1). It depends on the device's speakers: 1 on mono, which

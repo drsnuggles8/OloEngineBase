@@ -9,8 +9,7 @@ namespace OloEngine
 {
     void AudioListener::SetConfig(const AudioListenerConfig& config) const
     {
-        auto* engine = (ma_engine*)AudioEngine::GetEngine();
-        ::ma_engine_listener_set_cone(engine, m_ListenerIndex, config.ConeInnerAngle, config.ConeOuterAngle, config.ConeOuterGain);
+        AudioEngine::SetListenerCone(config.ConeInnerAngle, config.ConeOuterAngle, config.ConeOuterGain);
     }
 
     void AudioListener::SetPosition(const glm::vec3& position) const

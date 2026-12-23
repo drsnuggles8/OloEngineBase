@@ -147,7 +147,7 @@ namespace OloEngine
         /// `direction` is in listener space (+X right, +Y up, -Z ahead). `focus` runs from
         /// 0, the same level from every speaker, to 1, a point in that direction. The summed
         /// power does not change with either on any speaker layout, and distance no longer
-        /// attenuates: the caller's volume is the level.
+        /// attenuates, nor does a listener's cone: the caller's volume is the level.
         void SetListenerRelative(const glm::vec3& direction, f32 focus) const;
 
         /// False when the clip failed to load; such a source never makes a sound.
@@ -203,8 +203,6 @@ namespace OloEngine
         mutable glm::vec3 m_Position{ 0.0f };
         /// Set by SetListenerRelative: a bed has no distance, so its score has none either.
         mutable bool m_ListenerRelative = false;
-        /// The part of a bed's gain that undoes the spatializer's directional loss.
-        mutable f32 m_BedGain = 1.0f;
         /// Last config applied via SetConfig, kept so a voice can be re-scored without the
         /// owning component (the budget outlives any single frame's component access).
         mutable AudioSourceConfig m_Config;

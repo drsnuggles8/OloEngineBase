@@ -16,7 +16,9 @@
 #include <miniaudio.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <thread>
 
 // Before 0.11.26 a smoothed volume was written on the game thread into state the mixer was
 // using, and a ramp longer than one block ran past its target (see kVolumeRampFrames).
@@ -29,6 +31,30 @@ namespace OloEngine
     // 60 fps, so a volume driven once per frame moves continuously. miniaudio's default is
     // no ramp, which steps the waveform and clicks. A sound's first volume applies at once.
     static constexpr u32 kVolumeRampFrames = 1024;
+
+    // The listener cone on its way from the game thread to the mixer.
+    struct ListenerCone
+    {
+        std::atomic_flag Busy;
+        bool Pending = false; // this and the values below: only while holding Busy
+        f32 InnerAngle = 0.0f;
+        f32 OuterAngle = 0.0f;
+        f32 OuterGain = 0.0f;
+    };
+    static ListenerCone s_ListenerCone;
+
+    // Called by miniaudio on the mixing thread after every block. It never waits.
+    static void ApplyListenerCone(void* engine, float* /*frames*/, ma_uint64 /*frameCount*/)
+    {
+        if (s_ListenerCone.Busy.test_and_set(std::memory_order_acquire))
+            return; // being written: the next block takes it
+        if (s_ListenerCone.Pending)
+        {
+            ::ma_engine_listener_set_cone(static_cast<ma_engine*>(engine), 0, s_ListenerCone.InnerAngle, s_ListenerCone.OuterAngle, s_ListenerCone.OuterGain);
+            s_ListenerCone.Pending = false;
+        }
+        s_ListenerCone.Busy.clear(std::memory_order_release);
+    }
 
     ma_engine* AudioEngine::s_Engine = nullptr;
     bool AudioEngine::s_Offline = false;
@@ -80,6 +106,9 @@ namespace OloEngine
         }
 
         s_Engine = new ::ma_engine();
+        s_ListenerCone.Pending = false; // no mixer yet; one left by an earlier engine is not ours
+        config.onProcess = &ApplyListenerCone;
+        config.pProcessUserData = s_Engine;
         ma_result result = ::ma_engine_init(&config, s_Engine);
 
         if (result == MA_SUCCESS)
@@ -258,6 +287,19 @@ namespace OloEngine
             return s_MasterReverb->GetParameter(parameter);
         }
         return std::nullopt;
+    }
+
+    void AudioEngine::SetListenerCone(const f32 innerAngle, const f32 outerAngle, const f32 outerGain)
+    {
+        if (!s_Engine)
+            return;
+        while (s_ListenerCone.Busy.test_and_set(std::memory_order_acquire))
+            std::this_thread::yield();
+        s_ListenerCone.InnerAngle = innerAngle;
+        s_ListenerCone.OuterAngle = outerAngle;
+        s_ListenerCone.OuterGain = outerGain;
+        s_ListenerCone.Pending = true;
+        s_ListenerCone.Busy.clear(std::memory_order_release);
     }
 
     f32 AudioEngine::GetPlacementGain(const glm::vec3& direction, const f32 focus)

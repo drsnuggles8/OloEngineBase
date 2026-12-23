@@ -3208,14 +3208,15 @@ namespace OloEngine
     static glm::vec3 AudioUpAxis(const glm::vec3& up, const glm::vec3& forward)
     {
         constexpr glm::vec3 kUp(0.0f, 1.0f, 0.0f);
-        constexpr glm::vec3 kBack(0.0f, 0.0f, 1.0f);
         for (const glm::vec3& candidate : { SafeAudioBasis(up, kUp), kUp })
         {
             const glm::vec3 across = candidate - forward * glm::dot(candidate, forward);
             if (glm::length(across) > 1e-3f)
                 return glm::normalize(across);
         }
-        return glm::normalize(kBack - forward * glm::dot(kBack, forward)); // looking along the vertical
+        // Looking straight up or down: +X stays the listener's right (it looks along -forward),
+        // which is what miniaudio's own spatializer falls back to.
+        return glm::normalize(glm::cross(forward, glm::vec3(1.0f, 0.0f, 0.0f)));
     }
 
     Audio::Transform Scene::GetAudioSourceWorldPose(entt::entity entity) const

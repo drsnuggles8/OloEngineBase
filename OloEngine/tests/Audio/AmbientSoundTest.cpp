@@ -88,10 +88,17 @@ TEST(AmbientField, DirectionFollowsTheListenersHeadAndACrowdAllAroundHasNone)
     beneath.Add({ 5.0f, 0.0f, 0.5f }, 1.0f);
     EXPECT_LT(beneath.Resolve().Focus, 0.1f) << "right on top of a source it is all around, not to one side";
 
-    // Straight down with the world's up: Up has no part across Forward.
-    AmbientField down(AmbientListener{ .Forward = { 0.0f, -1.0f, 0.0f } }, kNoAir);
-    down.Add({ 0.0f, -80.0f, 0.0f }, 1.0f);
-    EXPECT_NEAR(down.Resolve().Direction.z, -1.0f, 1e-4f) << "what is looked at is ahead, not above";
+    // Straight up or down with the world's up: Up has no part across Forward.
+    for (const f32 vertical : { -1.0f, 1.0f })
+    {
+        const AmbientListener ears{ .Forward = { 0.0f, vertical, 0.0f } };
+        AmbientField faced(ears, kNoAir);
+        faced.Add({ 0.0f, 80.0f * vertical, 0.0f }, 1.0f);
+        EXPECT_NEAR(faced.Resolve().Direction.z, -1.0f, 1e-4f) << "what is looked at is ahead, not above";
+        AmbientField beside(ears, kNoAir);
+        beside.Add({ 80.0f, 0.0f, 0.0f }, 1.0f);
+        EXPECT_NEAR(beside.Resolve().Direction.x, 1.0f, 1e-4f);
+    }
 }
 
 TEST(AmbientField, NonsenseContributesNothing)
@@ -293,6 +300,44 @@ TEST(AudioSourceListenerRelative, TheLoudnessHoldsOnEverySpeakerLayout)
             }
         }
     }
+}
+
+// Nor on the way: the loss and what makes up for it must move together. Every window is one
+// whole cycle of the clip.
+TEST(AudioSourceListenerRelative, TheLoudnessHoldsWhileABedMovesAhead)
+{
+    const auto path = WriteSine("bed.wav", 480, 0.5f);
+    const OfflineAudio audio;
+    auto source = Ref<AudioSource>::Create(path.string().c_str());
+    AudioSourceConfig config;
+    config.Looping = true;
+    config.VolumeMultiplier = 0.25f;
+    source->SetConfig(config);
+    source->SetListenerRelative({ 0.0f, 0.0f, -1.0f }, 0.0f);
+    source->Play();
+    (void)audio.Render(4800);
+    const f64 diffuse = audio.Loudness(audio.Render(4800));
+    source->SetListenerRelative({ 0.0f, 0.0f, -1.0f }, 1.0f);
+    const auto mix = audio.Render(4800);
+    for (sizet at = 0; at < mix.size(); at += 200)
+        EXPECT_NEAR(Decibels(audio.Loudness(std::span(mix).subspan(at, 200)) / diffuse), 0.0, 0.1) << "frame " << at / 2;
+}
+
+// A listener's cone is for sounds in the world. A bed is around the head.
+TEST(AudioSourceListenerRelative, AListenersConeDoesNotMuteABed)
+{
+    const auto path = WriteSine("bed.wav", 480, 0.5f);
+    const OfflineAudio audio;
+    AudioEngine::SetListenerCone(1.0f, 1.0f, 0.0f);
+    auto source = Ref<AudioSource>::Create(path.string().c_str());
+    AudioSourceConfig config;
+    config.Looping = true;
+    config.VolumeMultiplier = 0.25f;
+    source->SetConfig(config);
+    source->SetListenerRelative({ 0.0f, 0.0f, 1.0f }, 1.0f); // behind
+    source->Play();
+    (void)audio.Render(4800);
+    EXPECT_NEAR(audio.Loudness(audio.Render(4800)), 0.125 / std::numbers::sqrt2, 1e-3);
 }
 
 // ── AmbientBeds ─────────────────────────────────────────────────────────────
