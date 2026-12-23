@@ -41,6 +41,8 @@
 #include "OloEngine/Scene/ModelImporter.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Scene/SceneTransition.h"
+#include "OloEngine/Terrain/Foliage/Forest.h"
+#include "OloEngine/Terrain/TerrainData.h"
 
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -412,9 +414,9 @@ namespace Kestrel::Tests
                 } }));
         }
 
-        // The valley's houses under snow, by day: what the owner judges them by. The forest is cleared through the
-        // player's command; each house stands on the flattest spot near its place and keeps its own foundation. The plot is
-        // the valley floor 270 m east of the start camera: 2.3 m of fall over 120 by 60 m, the levellest near the base.
+        // The valley's houses under snow, by day: what the owner judges them by. Each house stands on the
+        // flattest spot near its place and keeps its own foundation. The plot is the valley floor 270 m east of the start
+        // camera: 2.3 m of fall over 120 by 60 m, the levellest near the base, cleared of its trees.
         TEST(KestrelVillageInGame, StartValleyByDay)
         {
             const auto mode = Env::Get("OLO_KESTREL_INGAME");
@@ -428,15 +430,21 @@ namespace Kestrel::Tests
             auto scene = Scene::Create();
             ASSERT_NO_FATAL_FAILURE(OpenStartValley(*scene, 30'000'000));
 
-            for (const f32 x : { 571.0f, 631.0f, 691.0f })
+            // The player's clearing is recorded but not drawn on the full mountain yet (#1855), so the terrain is asked itself.
+            const auto clearTheVillage = [&]()
             {
-                const auto clearing = Square(*scene, C::Kind::Clear, "kestrel.work.clear", x, -1588.0f, 29.5f);
-                const auto quote = C::QuotePlacement(*scene, clearing);
-                if (quote.Verdict.Accepted)
-                    ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kPlace, clearing));
-                else
-                    std::cout << "[InGame] no clearing at x=" << x << ": " << quote.Verdict.Reason << '\n';
-            }
+                for (const auto entity : scene->GetAllEntitiesWith<TerrainComponent, TransformComponent>())
+                {
+                    Entity ground{ entity, scene.Raw() };
+                    Ref<TerrainData> data = ground.GetComponent<TerrainComponent>().m_TerrainData;
+                    if (!data)
+                        continue; // made with the first frame
+                    const glm::vec3 origin = scene->RebasedToAbsolute(ground.GetComponent<TransformComponent>().Translation);
+                    const auto row = [&](f32 z, f32 width)
+                    { return ForestCorridor{ { 560.0f - origin.x, z - origin.z }, { 730.0f - origin.x, z - origin.z }, width }; };
+                    EXPECT_TRUE(data->SetForestClearings(std::array{ row(-1600.0f, 80.0f), row(-1560.0f, 80.0f) }));
+                }
+            };
 
             const auto groundAt = [&](f32 x, f32 z)
             {
@@ -534,7 +542,7 @@ namespace Kestrel::Tests
             pair("Pair_Gasthof", gasthof, { -12.0f, 1.8f, 22.0f }, { 0.3f, 5.6f, 0.0f }, 48.0f);
             pair("Pair_GasthofDoor", gasthof, { 2.2f, 1.7f, 9.8f }, { -0.3f, 1.45f, 4.9f }, 46.0f);
             pair("Pair_GasthofGameDistance", gasthof, strategy(glm::vec3(0.0f), 80.0f), { 0.0f, 0.0f, 0.0f }, 45.0f);
-            ASSERT_NO_FATAL_FAILURE(TakePictures(*scene, device, vulkan, views, []() {}));
+            ASSERT_NO_FATAL_FAILURE(TakePictures(*scene, device, vulkan, views, clearTheVillage));
             // After the pictures: the clock turns the light only when a frame is drawn; before that the scene's authored one stands here.
             for (const auto entity : scene->GetAllEntitiesWith<DirectionalLightComponent>())
             {
