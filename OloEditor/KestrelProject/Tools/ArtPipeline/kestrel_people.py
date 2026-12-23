@@ -58,6 +58,7 @@ class Part:
     reach: float = 0.03
     both_sides: tuple | None = None  # the light mesh is mirrored left to right, and these panels share their place on the sheet
     bend: float = 1.0  # how far the folds' relief is raised over the draped one
+    crisp: float | None = None  # degrees from which an edge is not smoothed over: a lid that folds inwards would shade black
     seams: float = 0.0  # metres over which folds run out toward a cut edge, so that both sides meet on one surface
     fold: float = 0.0  # how much darker hollows are than ridges
     lights: list = field(default_factory=list)
@@ -230,7 +231,7 @@ class Figurine:
             p, tris = bake.compact(p, tris)
         (w,), _ = bake.carry(p, g.points, t, g.weights)
         w = limit_weights(w)
-        part.lights = [{"p": p, "t": tris, "w": w, "n": normals(p, tris)}]
+        part.lights = [{"p": p, "t": tris, "w": w, "n": normals(p, tris) if part.crisp is None else wear.facets(p, tris, part.crisp)}]
         b = to_bind(p, w)
         bn = normals(b, tris)
         labels = np.asarray(part.labels(b[tris].mean(1), bn[tris].mean(1), part))
@@ -292,6 +293,8 @@ class Figurine:
             level["scale"][twin] = level["scale"][twin - len(part.own) // 2]
             for count in part.counts[1:]:
                 part.lights.append(bake.reduce(part.lights[-1], count))
+                if part.crisp is not None:
+                    part.lights[-1]["n"] = wear.facets(part.lights[-1]["p"], part.lights[-1]["t"], part.crisp)
         self.say(f"{sheet}: {scale:.0f} texels a metre, {len(panels)} panels")
 
     def trees(self):

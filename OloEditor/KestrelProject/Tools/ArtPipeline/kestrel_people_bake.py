@@ -313,11 +313,13 @@ def reduce(level: dict, count: int) -> dict:
 
 # --- a light mesh with maps ----------------------------------------------------------------------------------------
 def split_corners(p, t, uv, w, n):
-    """Vertices with one coordinate each: positions, uv, weights, normals and triangles."""
-    key = np.concatenate([t.reshape(-1, 1), np.round(uv.reshape(-1, 2) * 65536).astype(int)], 1)
+    """Vertices with one coordinate each: positions, uv, weights, normals and triangles. `n` is one a point or one a corner."""
+    corners = n.ndim == 3
+    key = [t.reshape(-1, 1), np.round(uv.reshape(-1, 2) * 65536).astype(int)]
+    key = np.concatenate(key + ([np.round(n.reshape(-1, 3) * 400).astype(int)] if corners else []), 1)
     _, first, inverse = np.unique(key, axis=0, return_index=True, return_inverse=True)
     v = t.ravel()[first]
-    return p[v], uv.reshape(-1, 2)[first], w[v], n[v], inverse.reshape(-1, 3), v
+    return p[v], uv.reshape(-1, 2)[first], w[v], n.reshape(-1, 3)[first] if corners else n[v], inverse.reshape(-1, 3), v
 
 
 def raster(uv: np.ndarray, t: np.ndarray, size: int):

@@ -175,16 +175,16 @@ def hair_piece(tx, look):
     high = np.arctan2(d[:, 1], np.hypot(d[:, 0], d[:, 2]))
     across = np.arctan2(d[:, 2], d[:, 0])
     # Strands run from the parting down and back; they bend with the waves.
-    lie = across * 0.085 + 0.006 * np.sin(high * 6.4 * 1.9 + 0.5) + 0.004 * noise(b, 0.035, 5)
+    lie = across * 0.085 + 0.0028 * np.sin(high * 6.4 * 1.9 + 0.5) + 0.0045 * noise(b, 0.035, 5)
     grid = np.stack([lie, high * 0.012], 1)
     # A strand narrower than two texels is averaged away, and hair without strands looks like leather.
     strand = 0.70 * noise(grid, 0.0029, 12) + 0.30 * noise(grid, 0.0055, 13)
     lock = noise(grid * np.array([1.0, 0.5]), 0.0130, 14)
     shine = ridge(np.sin(high * 6.4 * 1.9 + 0.55 * np.sin(2 * across + 1)) - 0.65, 0.35)
-    tone = 0.76 + 0.36 * strand + 0.12 * lock + 0.12 * shine
+    tone = 0.79 + 0.30 * strand + 0.10 * lock + 0.12 * shine
     deep = np.clip(-tx.fold, 0, 1)
     color = look["hair"] * np.maximum(tone, 0.12)[:, None] * (1 - 0.45 * deep)[:, None]
-    return Coat(np.maximum(color, 0.003), 0.78 - 0.05 * shine + 0.08 * strand, 0.0013 * strand + 0.0009 * lock)
+    return Coat(np.maximum(color, 0.003), 0.78 - 0.05 * shine + 0.08 * strand, 0.0008 * strand + 0.0007 * lock)
 
 
 def wool_jacket(tx, look, hem=0.90, waist=1.055, cuff=0.885, cloth=None, belted=True):
@@ -755,7 +755,7 @@ def skin_and_hair(tx, look):
         rough = rough + 0.08 * beard * look["stubble"]
         height += 0.00012 * dots * beard
     # Lids and lashes: a dark, moist edge above, a softer one below.
-    lash = f["lash"]
+    lash = f["lash"] * look.get("lash", 1.0)
     color = color * (1 - 0.94 * lash)[:, None] + look["hair"] * (0.10 * lash)[:, None]
     crease_lid = ridge(np.hypot((side - m["eye_x"]) * 0.42, y - m["eye"] - 0.0105), 0.0016) * ahead * step(0.018, 0.022, side) * step(0.050, 0.044, side)
     color = color * (1 - 0.42 * crease_lid)[:, None]
