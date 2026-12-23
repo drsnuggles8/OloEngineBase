@@ -137,11 +137,11 @@ with 20,000 skiers on screen ([north-star.md](../process/north-star.md)):
 | Prop | 15,000 | 1024 | 8 MiB | 3 | 0.2–6 m | BaseCentre |
 | Character | 9,000 | 512 | 4 MiB | 3 | 1.5–2.1 m | BaseCentre |
 
-Library maps have limits of their own: no map larger than 2048, 240 MiB for the whole folder (169 MiB on 2026-12-23). In
-the packed game a second building with the same materials costs no texture memory, because its maps are found by
-their asset handle, and each handle is loaded once; so every library map must be in `AssetRegistry.oar`. A run from
-loose files (the editor, the test binary) loads a map again for every model that names it, and uncompressed: read in the
-source on 2026-12-23 (`Model::LoadMaterialTextures`, `RealizeTexture`), not measured. Judge texture memory in a packed build.
+Library maps have limits of their own: no map larger than 2048, 240 MiB for the whole folder (169 MiB on 2026-12-23).
+Every library map must be in `AssetRegistry.oar`: the packed game finds a map by its asset handle and loads each handle
+once, so a second building with the same materials costs no texture memory. In a run from loose files (the editor, the
+test binary), models that name one file also share its texture (`Texture2D::CreateShared`), but the maps are uncompressed
+there and take three to four times the memory. Judge texture memory in a packed build.
 
 ## Trim sheets
 
