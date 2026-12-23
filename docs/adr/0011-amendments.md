@@ -2967,4 +2967,5 @@ carry no `descriptor_stride`: their stride is the descriptor size the driver rep
 `ResolveShaderHeapSampler` and `ResolveShaderHeapNullTexture` return an index in descriptors from the start of the heap.
 Both heaps start their slot region on a multiple of the descriptor size, so that index is exact. Every bit of it is
 significant: a byte offset had low bits that were always zero, an index does not, so no flag may be packed into one.
+The toolchain probe of (97) compiles the `descriptor_heap` qualifier alone, as the shaders now do.
 Everything else in (95) to (97) and (101) stands; where they say "byte offset", read "index".

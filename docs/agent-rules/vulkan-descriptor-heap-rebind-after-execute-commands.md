@@ -77,7 +77,8 @@ hold and `OLO_VULKAN_NO_DEPTH_RECLAIM_HOLD`, and the inline cascades and `OLO_VU
 forked item took the engine-heap arm of `WriteMaterialHeapOffsets` and wrote lane value 0. Aftermath
 mapped the fault to `PBR_MultiLight.glsl` `OLO_MAT_ALBEDO`, which indexes the heap from its
 first byte, where reserved entry #0 is. That is why #1198 was an application fragment shader reading a
-"descriptor nobody wrote": a shader-heap index of 0 is never a null.
+"descriptor nobody wrote": on a device with a reserved range, a shader-heap
+index of 0 is never a null.
 
 ## Traps
 

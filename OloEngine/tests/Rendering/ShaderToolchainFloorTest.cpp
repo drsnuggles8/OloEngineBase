@@ -258,20 +258,25 @@ namespace OloEngine::Tests
     {
         const auto writesStride = [](std::string_view source)
         {
-            for (sizet lineStart = 0; lineStart < source.size();)
+            while (!source.empty())
             {
-                const sizet lineEnd = std::min(source.find('\n', lineStart), source.size());
-                const std::string_view line = source.substr(lineStart, lineEnd - lineStart);
-                if (line.substr(0, line.find("//")).find("descriptor_stride") != std::string_view::npos)
+                // The code up to the next comment, then on past that comment.
+                const sizet comment = std::min(std::min(source.find("//"), source.find("/*")), source.size());
+                if (source.substr(0, comment).find("descriptor_stride") != std::string_view::npos)
                 {
                     return true;
                 }
-                lineStart = lineEnd + 1;
+                source.remove_prefix(comment);
+                const std::string_view terminator = source.starts_with("/*") ? "*/" : "\n";
+                const sizet end = source.find(terminator, std::min<sizet>(2, source.size()));
+                source.remove_prefix(end == std::string_view::npos ? source.size() : end + terminator.size());
             }
             return false;
         };
         ASSERT_TRUE(writesStride("layout(descriptor_heap, descriptor_stride = 32) uniform sampler s[];\n"));
+        ASSERT_TRUE(writesStride("/* // */ layout(descriptor_heap, descriptor_stride = 32) uniform sampler s[];"));
         ASSERT_FALSE(writesStride("// never write a descriptor_stride\n"));
+        ASSERT_FALSE(writesStride("/* never write\n a descriptor_stride */ void main() {}"));
 
         EXPECT_FALSE(writesStride(ShaderToolchainFloor::kLayoutProbeSource));
 
