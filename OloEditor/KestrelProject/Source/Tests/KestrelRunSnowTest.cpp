@@ -157,7 +157,7 @@ namespace Kestrel::Tests
     }
 
     // The rule for a new game's first winter against the full simulation of the same seeds
-    // (Fixtures/run_headless.py --first-winter, docs/validation/first-winter.md): every winter
+    // (Fixtures/run_headless.py --first-winter, OloEditor/KestrelProject/docs/validation/first-winter.md): every winter
     // it ran whose first run opened after New Year, never, or for fewer than 60 days.
     TEST(KestrelRunSnowRules, NoWinterThatIsBadInTheFullSimulationIsOfferedAsAGoodOne)
     {
