@@ -150,6 +150,18 @@ namespace OloEngine
         glm::vec4 Text{ 1.0f };
         glm::vec4 Accent{ 0.34f, 0.71f, 0.91f, 1.0f };
         f32 Radius = 10.0f;
+
+        // A picture that fills the screen while the game loads (issue #2208), in place of the panel;
+        // empty for none. The runtime reads it once the renderer is up and shows the panel until then,
+        // or when the file cannot be read. It covers the screen and keeps its lower edge, whatever the
+        // screen's shape.
+        std::filesystem::path Picture;
+        // Where the progress stands on the picture, in parts of it (left, top, right, bottom), and the
+        // colours it is written in there.
+        glm::vec4 PictureBand{ 0.06f, 0.84f, 0.94f, 0.96f };
+        glm::vec4 PictureText{ 1.0f };
+        glm::vec4 PictureAccent{ 0.34f, 0.71f, 0.91f, 1.0f };
+        glm::vec4 PictureTrack{ 0.0f, 0.0f, 0.0f, 0.25f };
     };
 
     // The table a module registers with GameModuleRegistry::SetAppShell. See the

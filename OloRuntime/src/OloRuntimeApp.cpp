@@ -573,6 +573,8 @@ namespace OloEngine
             m_DeferredRequest.reset();
             // Tears the menu down before the scene it built into goes away.
             StopActiveScene();
+            // Before the renderer goes.
+            m_LoadingPicture = nullptr;
             SaveGameManager::Shutdown();
             UserSettings::Uninstall();
         }
@@ -695,6 +697,7 @@ namespace OloEngine
                         if (!m_Loading)
                         {
                             m_Loading = std::make_unique<RuntimeLoadingScreen>();
+                            m_Loading->SetPicture(m_LoadingPicture);
                         }
                         LaunchProgressChannel::Report({ "Opening scene", 0, 4 });
                         m_Selection.emplace(Selection{ path, std::string(request.SaveSlot.ToView()) });
@@ -877,6 +880,7 @@ namespace OloEngine
         };
         std::optional<Selection> m_Selection;
         std::unique_ptr<RuntimeLoadingScreen> m_Loading;
+        Ref<Texture2D> m_LoadingPicture;
         bool m_Transition = false;
         bool m_DeferFirstUpdate = false;
         LaunchProgress m_GateProgress;
@@ -888,6 +892,9 @@ namespace OloEngine
 
         void FinishLoading()
         {
+            // This frame's ImGui pass still draws the picture, and the next loading screen needs it.
+            if (m_Loading)
+                m_LoadingPicture = m_Loading->GetPicture();
             m_Loading.reset();
         }
 
