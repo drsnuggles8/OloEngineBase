@@ -1,10 +1,0 @@
-Scene: WindFuzz
-Version: 2
-Entities:
-  - Entited: trueÿÿ
-  - Entity: 123
-    GroomWetnessComponent:  1236
-    SnowDeformerComponent: 2418
-    IKTargetComponent:
-      Enabled: true
-    liageC am
