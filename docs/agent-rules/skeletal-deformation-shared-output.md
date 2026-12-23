@@ -18,8 +18,10 @@ the mutable skeleton for each actor. A clip clock lives on the entity, but skinn
 the current and previous matrices from its skeleton. Two independent clocks writing
 one skeleton therefore draw whichever pose ran last. Verify this by advancing one
 actor and reading both palettes. `AnimatedModelDedup.SharedSourcePathReusesModelButKeepsPlaybackStateIndependent`
-exercises that case. The crowd renderer shares immutable clip samples in the instance
-buffer and stores each member's current and previous sample addresses separately.
+exercises that case. The crowd renderer keeps immutable samples in one pose store behind its
+instance lists, shared by every body with the same skinning matrices (#1928), and each member's
+current and previous sample addresses in its instance record. `SkeletalDeformation.glsl` decodes
+them; `CrowdStoreLayout` in `CrowdPoseStore.h` is the CPU twin, so change both together.
 A draw whose instance record is not the member's (the crowd shadow casters, #2085) defines
 `OLO_CROWD_INSTANCE_POSE` before the include, so it still skins through the same producer.
 

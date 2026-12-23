@@ -6,8 +6,13 @@ from growing with the number of guests. Before either, land three changes to the
 input and remove more milliseconds than the input itself.**
 
 Design for [#1928](https://github.com/drsnuggles8/OloEngineBase/issues/1928), written 2026-12-22 against
-master 585b0ede2. Nothing in it is built. The counter that tests its main assumption is written but has not
+master 585b0ede2. The stream itself is not built. The counter that tests its main assumption is written but has not
 been compiled or run ([The counter](#the-counter)). Numbers marked *estimate* are calculated, not measured.
+
+**State on 2026-12-23.** Of [the order of small pull requests](#the-order-of-small-pull-requests), 1 is #2167, and 2 and 3
+are written on this branch together with [the shared pose store](crowd-clip-store-1748.md): one upload, one dispatch
+and one set of lists per body, with the clip as data of the member. None of it has been compiled or measured. "Today" below is
+the code before both.
 
 Design context: engine-only, presentation. Constrained by
 [G-17](../../OloEditor/KestrelProject/docs/gameplay/guests-and-networks.md#g-17) (rendering never changes the
@@ -224,7 +229,7 @@ One view, 21,313 guests; in brackets 200,000. Capacity slack is not included.
 | Culled members, three tiers | 174 MB (1,632) | 174 MB (1,632) | 17 MB (163) |
 | Curves, queues, frames | - | about 1 MB for 50 runs and 10 lifts | the same |
 
-The culled members are a separate problem that the input does not solve. Each part keeps its own list for each
+The culled members are a separate problem that the input does not solve (step 3 solves it, see the last column). Each part keeps its own list for each
 tier, sized for every guest. The guests of a part's ten lists are the same, so one list per body and tier is
 enough if the part's palette address moves from the member to the draw. This matters before the 100,000 rung:
 the busy view's tracked peak was already 4.15 GB on 16 December, on a target card with 6 GB.
@@ -236,9 +241,9 @@ Each lands alone, keeps the picture and has its own evidence. Savings are upper 
 | # | Change | Depends on | Effort | Expected in the close view |
 |---|---|---|---:|---|
 | 0 | Run the counter and take the missing profile ([below](#is-the-existing-profile-baseline-enough)). Put the result in this document | the build gate | 1 | - |
-| 1 | No crowd ray records and no TLAS build without a ray tracing consumer. Keep the ray probe working by making it a consumer | #2135 (same file) | 2 | OpenGL up to 18.7 ms, Vulkan up to 48.1 ms |
-| 2 | One upload and one dispatch per clip group for all ten parts, as `CrowdShadowCull` already does | - | 2 | upload 58 MB to 5.8 MB |
-| 3 | One batch per body with all clips in one palette. The clip becomes data of the member. Culled lists shared by the parts | 2 | 5 | 300 dispatches to 3, 900 draws to 90, 157 MB less |
+| 1 | No crowd ray records and no TLAS build without a ray tracing consumer. Keep the ray probe working by making it a consumer. **#2167** | #2135 (same file) | 2 | OpenGL up to 18.7 ms, Vulkan up to 48.1 ms |
+| 2 | One upload and one dispatch per clip group for all ten parts, as `CrowdShadowCull` already does. **Written, as part of 3** | - | 2 | upload 58 MB to 5.8 MB |
+| 3 | One batch per body with all clips in one palette. The clip becomes data of the member. Culled lists shared by the parts. **Written** | 2 | 5 | 300 dispatches to 3, 900 draws to 90, 157 MB less |
 | 4 | `CrowdStream` with Pose and Move, `CrowdExpand.comp`, `EvaluateCrowdMotion`, slots, previous transforms | 3 | 5 | no matrices on the CPU |
 | 5 | KESTREL writes poses, mapped on the worker threads | 4 | 2 | mapping and commit to about 1 to 2 ms (*estimate*) |
 | 6 | Curves and Path: skiers become movement records | 5, and the counter | 3 | no work for 5,882 skiers between their decisions |

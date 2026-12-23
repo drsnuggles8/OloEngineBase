@@ -1,7 +1,8 @@
 # What a clip costs the crowd, and a store that all bodies share (#1748)
 
-Status: design, 2026-12-22. No code yet. The orchestrator decided the same day: #1928's branch builds it together with its step 3,
-after #2167 has landed, and this document is the first part. Read from the source at `ea1e8d16e`; the target figures are estimates and say so.
+Status: written on #1928's branch on 2026-12-23, together with its steps 2 and 3. **Not built, run or measured yet.** The old path stays
+selectable until [the night measurement](#step-0-the-measurement) has decided, then it goes. [What was built](#what-was-built) says where
+the code differs from this design. "Today" below is the code before, read at `ea1e8d16e`; the target figures are estimates and say so.
 It goes with the input design of #1928 (`docs/analysis/kestrel-crowd-input-1928.md` on its branch until it lands).
 
 ## Today
@@ -64,6 +65,25 @@ draw, the store lies behind it **once**. No shader needs a new binding, and `Ske
 call `OloDeformSkinnedVertex`, so a change in that one place keeps it. A member that changes tier between two frames still
 needs its previous pose from the other table: the store serves both.
 
+## What was built
+
+`CrowdPoseStore` (the clips in CPU memory), `CrowdStoreBuffer` (the buffer the draws bind), `CrowdBody` (one owner's geometry, clips and
+clock) and `CrowdBodyCull` with `CrowdBodyCull.comp` and `CrowdBodyShadowCull.comp`. `SkeletalDeformation.glsl` still decides every
+deformed vertex. Differences from the design above:
+
+| Design | Built | Why |
+|---|---|---|
+| Clips keyed by rig and clip content | Keyed by the result: every skinning matrix of every frame within 0.00001 | It cannot miss an input. Today's three skiers give the same matrices exactly |
+| 48 bytes a bone, 9.3 MiB for all clips | 68 bytes, *estimate* 15 MiB with the coarse frames | A shader then picks a bone with an index and no branch. 0.09 MiB for a second of clip |
+| 16 bytes a posed vertex, position in 16 bits an axis | 17 bytes: 19 bits an axis, a 28-bit normal | Three words, sixteen vertices a record. No word is a denormal or a NaN, because they are read as floats |
+| One list buffer per tier, a first instance per draw | One buffer for all lists and the store. A draw binds the range from its own list on | OpenGL drops the first instance here (`gl_InstanceIndex` becomes `gl_InstanceID`). It also saves the store's second and third copy |
+| Mid and far keep every source vertex | Only mid did. It leaves them out now; far always had its own | read wrong in the source |
+| A table per part | A table per tier for all parts | The parts share the members' pose addresses, so they need one index |
+| - | A clip change keeps the member's bone motion | The batch per clip took the member for a newcomer |
+
+A tier without a table (over the limit, or a mesh whose weights do not sum to one) is skinned from the store's coarse frames, so it looks
+the same. Only a table that nobody has drawn for 60 frames may be pushed out. Both cases are logged once.
+
 ## The seam with other branches
 
 | Branch | What it changes | Agreement |
@@ -80,65 +100,70 @@ effort 8.
 
 | # | Step | Proof |
 |---|---|---|
-| 0 | Measure first: the near tier without posed vertices ([the run](#step-0-the-measurement)) | if near guests then cost more than 0.3 ms, decide with that number whether a small limit for near vertices is worth keeping |
-| 1 | The store and its key; near draws read it | contract test: a store pose equals `Skeleton::m_FinalBoneMatrices` for every bone at key times. GPU read-back as in `CrowdCullTest`, both backends |
-| 2 | Compact mid and far tables with a limit | position error below 1 mm, normal below 1 degree against the source. Evicting a table in use changes no pixel beyond the tier's own error |
+| 0 | Measure the near tier without posed vertices ([the run](#step-0-the-measurement)). It now comes after the build of 1 to 4 and before the old path is deleted | if near guests then cost more than 0.3 ms, decide with that number whether a small limit for near vertices is worth keeping |
+| 1 | The store and its key; near draws read it | contract test: a store pose equals `Skeleton::m_FinalBoneMatrices` for every bone at key times (`CrowdPoseStoreTest`). GPU read-back as in `CrowdCullTest`, both backends (`CrowdBodyCullTest`) |
+| 2 | Compact mid and far tables with a limit | position error below 1 mm, normal below 1 degree against the source. An evicted table changes no pixel: its tier reads the same frames from the bones |
 | 3 | One list buffer per tier for all bodies | `CrowdVisualEvidence` with `OLO_CROWD_MATRIX=1`: OpenGL and Vulkan on Forward, Forward+, Deferred, with MSAA and upscaling. Paused clips give zero velocity |
-| 4 | Memory as a test, not a promise | the owner `Crowd cull buffers` and the store's own stay under 300 MiB with 52 clips on 12 bodies; today's code must fail it |
+| 4 | Memory as a test, not a promise | the owner `Crowd cull buffers` and the store's own stay under 300 MiB with 52 clips on 12 bodies; the old path must fail it (`CrowdMemoryEvidence`: it fails with one clip) |
 
 The mean frame cost must not rise in either view on either card. If it does at step 1, step 0's measurement says where.
 
 ## Step 0: the measurement
 
-One question: what do near guests cost when their vertices are skinned from the bones, and how much memory does that free?
+Two questions. What do near guests cost when their vertices are skinned from the bones? And what does the whole change save? Both sides
+of each pair run in one binary, so the Radeon needs no second branch.
 
-**The change** is [crowd-clip-store-1748.patch](crowd-clip-store-1748.patch). It is for measuring only and never merged. It is not
-compiled yet. With it, `OLO_CROWD_NO_NEAR_VERTICES=1` leaves out the near tier's posed vertices; without the variable nothing
-changes. Every clip that is baked logs `[Crowd] posed near vertices: 0` or `1`: check it in both arms.
+| Probe | Side A | Side B | Answers |
+|---|---|---|---|
+| `ClipBatches` | the pose store | a batch per body and clip, as shipped before | what the change saves |
+| `ClipBatchesNearBones` | a batch per body and clip | the same without posed near vertices | what those vertices are worth |
 
-**Build** once, Release, on the commit #2167 merges as (without its fix the ray records hide the difference), with the module:
+By hand, `OLO_CROWD_PATH=clips` and `clips-near-bones` select the two old variants in any build of the editor or the game.
+
+**Build** once, Release, with the module, on a commit that contains #2167 (without it the ray records hide the difference):
 
 ```powershell
-git apply docs/analysis/crowd-clip-store-1748.patch
 cmake --preset dev-cached -DOLO_GAME_PROJECT=KestrelProject
 pwsh -NoProfile -File .claude/skills/run-oloengine/build-lock.ps1 -Command 'cmake --build build-cached --target OloEngine-Tests --config Release --parallel 6'
 ```
 
-**Run on the RTX 4090** (a timing claim, 23:00 to 08:00). Scene `KestrelStress.olo`, the integrated world of 20,000 guests at 11:30,
-1920 x 1080, Forward, native. `close` is the view that matters: a station with its queue. `mountain` has hardly a near guest and must
-not change. Speed 1 runs 120 frames after 96 to warm up, each cell in a fresh process. A is today's code, B has the variable set.
-A against A is the control: the same command twice, nothing changed.
+**Run on the RTX 4090** (a timing claim, 23:00 to 08:00). Scene `KestrelStress.olo`, 20,000 guests at 11:30, 1920 x 1080, Forward, speed 1,
+each cell in a fresh process, the pairs in the order A, B, B, A. `close` is the view that matters: a station with its queue. `mountain`
+has hardly a near guest. `Full` against itself is the control.
 
 ```powershell
-$arms = 'A','B','B','A','A','B','B','A','A','A'          # four pairs, alternating, then the control
-foreach ($backend in 'opengl','vulkan') { foreach ($pose in 'close','mountain') { for ($i = 0; $i -lt $arms.Count; $i++) {
-    if ($arms[$i] -eq 'B') { $env:OLO_CROWD_NO_NEAR_VERTICES = '1' } else { Remove-Item Env:OLO_CROWD_NO_NEAR_VERTICES -ErrorAction SilentlyContinue }
-    $out = "build-cached/near/$backend-$pose-$i-$($arms[$i])"
-    python scripts/perf/capture-amd-kestrel.py --campaign profile --pose $pose --backend $backend --output $out
+foreach ($backend in 'opengl','vulkan') { foreach ($probe in 'Full','ClipBatches','ClipBatchesNearBones') {
+    $out = "build-cached/crowd-paths/$backend-$probe"
+    python scripts/perf/capture-amd-kestrel.py --campaign probes --arm $probe --pairs 4 --frames 120 --backend $backend --output $out
     python scripts/perf/report-kestrel.py $out > "$out.md"
-} } }
-Remove-Item Env:OLO_CROWD_NO_NEAR_VERTICES -ErrorAction SilentlyContinue
+} }
 ```
 
-That is 40 runs of two cells. Shorten by backend or pose if the night is full, never by frames.
+That is 80 cells. Shorten by backend if the night is full, never by frames.
 
-**Run on the RX 5600 XT** (olo-ci, both slots free, outside 00:47 to 09:00 UTC). The workflow takes no variable, so it needs two branches:
-one with the patch, one with the patch and `posesNearByDefault = false`. Dispatch each twice, in the order A, B, B, A:
+**Run on the RX 5600 XT** (olo-ci, both slots free, outside 00:47 to 09:00 UTC), OpenGL only, because its driver lacks
+`VK_EXT_descriptor_heap`. The branch has to be pushed. The campaign runs every probe:
 
 ```powershell
-gh workflow run gpu-conformance-amd.yml --ref <branch> -f kestrel_benchmark=profile
+gh workflow run gpu-conformance-amd.yml --ref <branch> -f kestrel_benchmark=probes
 ```
 
-The Radeon runs OpenGL only: its driver lacks `VK_EXT_descriptor_heap`.
+The report refuses a pair whose sides did not draw with their own path in every frame (`crowdPath`, and the member uploads: once, or
+once a part).
 
-**Compare** per card, backend and pose, medians of the four pairs beside the spread of the control:
+**Compare** per card, backend and pose, against the spread of the control:
 
 | Number | Where | Expected |
 |---|---|---|
-| Frame p50 and p95 | `report.json` | unchanged within the control |
-| GPU time of depth prepass and scene colour | `report.json`, GPU rows (OpenGL; Vulkan's nested rows can be missing) | at `close` up; the limit is 0.3 ms |
-| Tracked graphics memory, and the owner `Crowd cull buffers` | `trackedBytes`; `memory.owners[].gpuPeakBytes` | down by 17 to 25 MiB for every clip and body in play |
+| Frame p50 and p95 | `paired` in `report.json` | faster with the store: a tenth of the uploads and dispatches |
+| GPU time of depth prepass and scene colour | `report.json`, GPU rows (OpenGL; Vulkan's nested rows can be missing) | `ClipBatchesNearBones` at `close` up; the limit is 0.3 ms |
+| Crowd memory | the crowd path lines of the report; `memory.owners[]` for `Crowd pose store` and `Crowd cull buffers` | far below the batches |
 | The picture | the last frame of each cell | the same but for snowflakes, no shimmer on near guests |
 
-With this branch merged first, the crowd plays the linked turns and the new waiting clips, so the memory difference is larger than on
-master. Say in the report which one was measured.
+**Decide:**
+
+| Result | Then |
+|---|---|
+| near guests cost at most 0.3 ms more from the bones | delete the batches per clip: `CrowdCull`, `CrowdCull.comp`, `CrowdShadowCull.comp`, `BakeCrowdVertexFrames`, `CrowdRenderer::Batch`, `CrowdDrawPath` and the two probes |
+| more than that | first give the near tier tables in the store under a small limit of its own, measure again, then delete |
+| the store is slower in either view on either card | keep the switch and find out why with the GPU rows |

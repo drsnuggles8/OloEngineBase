@@ -56,12 +56,14 @@ a Crowd Animation component. Each placement's `Custom` offsets its phase in cycl
 the owner clip. C# `SetInstanceAnimation(index, clipIndex, phase)` and Lua
 `set_instance_animation` update an inline member while retaining its stable ID.
 
-Depth and color draws share the same animation samples. For meshes that fit the
-32 MiB vertex-sample budget per crowd batch, the renderer bakes each submesh's
-skinned positions and normals once per clip and interpolates them per member.
-Near geometry uses the full-rate clip. Mid and far geometry use eight intervals.
-A draw can read its shared bone palette when a vertex table does not fit or when
-the previous frame used a different sampling rate at an LOD transition. Morph-bearing
+Depth and color draws share the same animation samples. All members of an owner draw
+in one batch, whatever clip each plays. The bone poses of every clip lie once in a store
+that all bodies with the same rig share. Near geometry is skinned from it at sixty samples
+a second. Mid and far geometry use eight intervals and read tables of posed vertices, one
+per body, clip and tier, which together stay below 96 MiB. A draw reads the bones instead
+when its table does not fit or when the previous frame used a different sampling rate at
+an LOD transition. The path before (#1928), a batch per clip, is selected with the
+environment variable `OLO_CROWD_PATH=clips` until its measurement is done. Morph-bearing
 meshes use individual skeletal draws against the owner’s current deformed vertex
 surface, including its active animated mesh LOD. Placements share the owner’s morph expression.
 

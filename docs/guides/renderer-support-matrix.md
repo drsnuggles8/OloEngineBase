@@ -48,13 +48,14 @@ its conservative footprint. Pending GPU height edits use unknown bounds and
 conservative invalidation until the CPU mirror is synchronized.
 
 Crowd guests (`CrowdRenderer`) never enter the CPU mesh caster lists (#2085).
-Each crowd batch is one `CrowdShadowCaster`: `CrowdShadowCull.comp` tests the
+Each crowd body is one `CrowdShadowCaster`: `CrowdBodyShadowCull.comp` tests the
 members the camera's crowd cull uploaded against up to four shadow views per
-dispatch and writes indirect draws per body part. Near and mid guests cast with
+dispatch and writes one pair of row lists per view, which every body part draws
+(#1928). Near and mid guests cast with
 the mid geometry and far guests with the far geometry, posed at their own phase
 of the coarse clip through `SkeletalDeformation.glsl`. The tier is the camera
-cull's for this frame. A batch's VSM footprint is the union of its guests'
-envelopes and is invalidated every frame. `CrowdCullTest.ShadowViewsCullEachMemberAtItsCameraTier`
+cull's for this frame. A body's VSM footprint is the union of its guests'
+envelopes and is invalidated every frame. `CrowdBodyCullTest.ShadowViewsCastABodyFromOneListPerView`
 pins the cull, and `CrowdVisualEvidence.GuestShadows*` measures the shadows
 against a no-guest-shadow control on every path, CSM and VSM.
 
