@@ -370,6 +370,68 @@ class BuildPauses(unittest.TestCase):
         wait_for(self.ticking, timeout=15)
         self.finish()
 
+    # A real fleet process beside the build: `gpu start` against this lock, ledger and pause state, with
+    # its times shortened. `never`: the box never gets quiet, so the start keeps renewing its request.
+    # Otherwise it goes on as the watcher, whose pass is left out (it would ask GitHub).
+    FLEET = """
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import fleet, fleet_gpu
+root, never = sys.argv[2], sys.argv[3] == 'never'
+fleet.common_dir = lambda base: str(Path(root) / 'locks')
+fleet_gpu.SETTLE_LEASE_SECONDS = 6
+fleet_gpu.max_minutes = lambda entry: 0.2
+if never:
+    look = fleet.live_slots
+    fleet.live_slots = lambda base: ([{**s, 'paused_grant': None} for s in look(base)[0]], None, lambda path: 'render')
+print('exit', fleet.start_run(Path(root) / 'locks/olo-fleet', root, 'foliage', 'g1', 5), flush=True)
+fleet.st.refresh_roster = lambda: None
+fleet.dispatch = lambda *a, **k: ([], [])
+fleet.models_check_due = lambda *a, **k: False
+fleet.cmd_watch(type('Args', (), dict(max_age=None, b_provider=None, interval=300, once=False)), root, '')
+"""
+
+    def fleet_process(self, mode):
+        (self.root / 'fleet_process.py').write_text(self.FLEET)
+        window = {'opened_at': iso(-60), 'open_until': iso(3600), 'reason': 'test'}
+        self.write_ledger({'queue': [], 'window': window, 'holder': {'slug': 'foliage', 'kind': 'timing', 'clock': 'quiet', 'minutes': 1,
+                                                                     'since': iso(0), 'grant_id': 'g1'}})
+        log = (self.root / 'fleet.log').open('w')
+        self.addCleanup(log.close)
+        process = subprocess.Popen([sys.executable, 'fleet_process.py', str(LOCK_STATUS.parent), str(self.root), mode], cwd=self.root,
+                                   stdout=log, stderr=subprocess.STDOUT, creationflags=HIDDEN)
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        return process
+
+    def test_killing_gpu_start_while_it_waits_resumes_it(self):
+        self.build()
+        process = self.fleet_process('never')
+        self.wait_frozen()
+        frozen = self.ticks()
+        time.sleep(8)
+        self.assertIsNone(process.poll(), (self.root / 'fleet.log').read_text())
+        self.assertEqual(self.ticks(), frozen, 'alive, it renews its request past the first lease')
+        process.kill()
+        process.wait()
+        wait_for(self.ticking, timeout=20)
+        self.assertNotIn('quiet_at', self.ledger.read_text(), 'no minute of the claim was used')
+        self.finish()
+
+    def test_killing_the_dispatcher_during_the_run_resumes_it_at_the_claims_end(self):
+        self.build()
+        process = self.fleet_process('measure')
+        self.wait_frozen()
+        wait_for(lambda: '\n--- ' in (self.root / 'fleet.log').read_text(), timeout=20)  # it watches now
+        self.assertIn('exit 0', (self.root / 'fleet.log').read_text())
+        process.kill()
+        process.wait()
+        self.assertIsNotNone(json.loads(self.ledger.read_text())['gpu']['quiet'], 'the dead process left its request behind')
+        self.assertFalse(self.ticking(1), 'the run it started still measures')
+        wait_for(self.ticking, timeout=30)
+        self.finish()
+
     def test_killing_the_timing_run_resumes_it(self):
         run = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'], creationflags=HIDDEN)
         self.addCleanup(run.wait)
@@ -462,6 +524,27 @@ class BuildPauses(unittest.TestCase):
         self.assertNotIn('[build-lock] paused', self.log())
         self.finish()
 
+    def test_the_holders_own_waiting_build_does_not_start_into_its_run(self):
+        self.measuring(slug='bench', **{'for': self.root.name})
+        self.build(wait=False)
+        wait_for(lambda: "this worktree's own timing GPU claim by bench" in self.log())
+        time.sleep(2)
+        self.assertEqual(self.ticks(), 0)
+        # Between two runs of a chain the box is its own: it may build.
+        self.measuring(slug='bench', **{'for': self.root.name}, reserved_at=iso(0))
+        wait_for(self.ticking)
+        self.finish()
+
+    def test_the_next_runs_own_build_goes_on_through_the_handover(self):
+        # Frozen for another run, then its own worktree's claim is next: that run waits for this build.
+        self.build()
+        self.measuring()
+        self.wait_frozen()
+        self.write_ledger({'holder': None, 'queue': [], 'quiet': {'slug': 'bench', 'for': self.root.name, 'grant': None, 'handover': True,
+                                                                  'until': iso(60)}})
+        wait_for(self.ticking)
+        self.finish()
+
     def test_a_script_under_the_lock_is_not_frozen_and_says_so(self):
         self.build('cmd /d /c ninja.cmd # build-cached')
         self.measuring()
@@ -485,11 +568,29 @@ class BuildPauses(unittest.TestCase):
         self.assertNotIn('timing GPU claim', self.log())
         self.finish()
 
+    def unstarted(self, since, **claim):
+        self.write_ledger({'queue': [], 'holder': {'slug': 'foliage', 'kind': 'timing', 'clock': 'quiet', 'minutes': 5, 'since': iso(since),
+                                                   'grant_id': 'g1', **claim}})
+
     def test_it_holds_off_a_new_build_it_could_not_freeze(self):
-        claim = {'slug': 'foliage', 'kind': 'timing', 'clock': 'quiet', 'minutes': 60, 'since': iso(0), 'grant_id': 'g1'}
-        self.write_ledger({'holder': claim, 'queue': []})
+        # Its minutes count from its start: 20 min after the grant of a 5-min claim it still waits, and
+        # one more such build after another would make that wait endless.
+        self.unstarted(-20 * 60)
         self.build('cmd /d /c ninja.cmd # build-cached', wait=False)
-        wait_for(lambda: 'timing GPU claim by foliage' in self.log())
+        wait_for(lambda: 'timing GPU claim by foliage waits for builds that cannot be frozen' in self.log())
+        self.unstarted(-120 * 60, waited_at=iso(-60))  # the watcher saw it wait a minute ago
+        time.sleep(2)
+        self.assertEqual(self.ticks(), 0)
+        self.unstarted(-61 * 60)  # nobody has seen it for an hour: a dead claim stalls no build
+        wait_for(self.ticking)
+        self.assertIn('has started no run for 61 min', self.log())
+        self.finish()
+
+    def test_it_holds_off_a_new_build_there_is_no_memory_to_freeze(self):
+        self.unstarted(0)
+        self.build(wait=False, min_free=100_000)
+        wait_for(lambda: 'a frozen build keeps its memory' in self.log())
+        time.sleep(2)
         self.assertEqual(self.ticks(), 0)
         self.write_ledger({'holder': None, 'queue': []})
         wait_for(self.ticking)
@@ -660,23 +761,26 @@ class BigLinkSerialisation(unittest.TestCase):
         self.assertIn('another big link is running', logs[1])
 
     def test_a_link_frozen_while_it_waits_keeps_waiting(self):
-        # #2158: a frozen build's waiting link found its whole wait used up on resume and linked beside
-        # the permit's holder. A freeze may cost the
-        # waiter one 5 s slice, no more: 14 s of wait and a 15 s freeze outlast the holder's 22 s link.
+        # #2158: a frozen build's waiting link found its wait used up on resume and linked beside the
+        # permit's holder. The freeze falls into the last seconds of its wait and outlasts them, and the
+        # holder ends 2 s after the resume, while over 4 s of the wait are left.
         with tempfile.TemporaryDirectory(prefix='olo-link-gate-') as temporary:
             root = Path(temporary)
-            (root / 'link.ps1').write_text('param($Tag, $Seconds)\nSet-Content "$Tag.on" x\nStart-Sleep $Seconds\nSet-Content "$Tag.off" x\n')
+            (root / 'link.ps1').write_text('param($Tag, $Until)\nSet-Content "$Tag.on" x\n'
+                                           'while ($Until -and -not (Test-Path $Until)) { Start-Sleep -Milliseconds 50 }\nSet-Content "$Tag.off" x\n')
             env = {**os.environ, 'OLO_LINK_SEMAPHORE_NAMESPACE': f'OloEngine.Link.test.{os.getpid()}.{time.time_ns()}',
-                   'OLO_LINK_SEMAPHORE_SLOTS': '2', 'OLO_LINK_SEMAPHORE_TIMEOUT': '14'}
+                   'OLO_LINK_SEMAPHORE_SLOTS': '2', 'OLO_LINK_SEMAPHORE_TIMEOUT': '10'}
             link = f"& pwsh -NoProfile -File '{LINK_WRAPPER}' pwsh -NoProfile -File link.ps1"
             (root / 'frozen.ps1').write_text(
                 f". '{HELPER}'\n$pause = [OloBuildPause]::new()\n"
                 "$link = Start-Process -PassThru -NoNewWindow pwsh -ArgumentList '-NoProfile', '-File', 'waiter.ps1' -RedirectStandardOutput waiter.log\n"
                 "while (-not (Select-String -Quiet 'another big link' waiter.log)) { Start-Sleep -Milliseconds 100 }\n"
-                "[void] $pause.Freeze(60, ''); Start-Sleep 15; $pause.Thaw()\n"
+                "Start-Sleep -Milliseconds 5400\n"
+                "[void] $pause.Freeze(60, ''); Start-Sleep 8; $pause.Thaw()\n"
+                "Start-Sleep 2; Set-Content let-go x\n"
                 "$link.WaitForExit()\n")
-            (root / 'waiter.ps1').write_text(f"{link} second 0 /out:OloEditor.exe\n")
-            holder = subprocess.Popen(['pwsh', '-NoProfile', '-Command', f'{link} first 22 /out:OloServer.exe'], cwd=root, env=env,
+            (root / 'waiter.ps1').write_text(f"{link} second link.ps1 /out:OloEditor.exe\n")
+            holder = subprocess.Popen(['pwsh', '-NoProfile', '-Command', f'{link} first let-go /out:OloServer.exe'], cwd=root, env=env,
                                       stdout=subprocess.DEVNULL, creationflags=HIDDEN)
             try:
                 wait_for(lambda: (root / 'first.on').exists())
@@ -688,6 +792,7 @@ class BigLinkSerialisation(unittest.TestCase):
                                         'it linked beside the holder')
                 self.assertNotIn('timed out', (root / 'waiter.log').read_text())
             finally:
+                (root / 'let-go').touch()
                 self.assertEqual(holder.wait(timeout=40), 0)
 
     def test_two_small_links_still_overlap(self):

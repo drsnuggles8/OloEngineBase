@@ -134,10 +134,11 @@ Behaviour worth knowing:
   what cannot be and why: [build-pause.md](../../../docs/agent-rules/build-pause.md).
 - **A waiting build is held off for the same time**: `waiting — a timing GPU claim by <slug> holds the
   box until ~HH:MM`. It steps out of the queue and rejoins at its original place afterwards, and the
-  wait does not count against `-TimeoutMinutes`. A timing claim that has not started holds nothing
-  off, except a new build that could not be frozen (a configure, a script). The holder's own builds (a
-  side claim `--for` this worktree included) and correctness claims do not gate; an unreadable ledger
-  warns and builds. A claim made by a worktree older than #2158 gates from its grant to 30 min past
+  wait does not count against `-TimeoutMinutes`. That includes a build of the measuring worktree itself
+  (a side claim `--for` it too): it would compile into its own run, so release the claim first if the run
+  needs it. A timing claim that has not started holds nothing off, except another worktree's new build
+  that could not be frozen (a configure, a script, too little free memory). Correctness claims do not
+  gate; an unreadable ledger warns and builds. A claim made by a worktree older than #2158 gates from its grant to 30 min past
   its max. `-IgnoreGpuClaim` only on the owner's word: such a build is not frozen either.
 - **One engine-sized link at a time.** `link-semaphore.ps1` (the CMake linker launcher) gives
   OloEditor, OloRuntime, OloServer and OloEngine-Tests links a single extra permit, so a
