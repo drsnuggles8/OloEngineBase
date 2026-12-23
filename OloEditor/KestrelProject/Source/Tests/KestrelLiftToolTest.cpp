@@ -1204,7 +1204,9 @@ namespace Kestrel::Tests
                                                                       : std::nullopt;
                 case Chair:
                 case TBar:
-                    return 1;
+                    // Getting on ends, and getting off begins, in the first pose of these: at
+                    // any other moment of the swing the legs would jump.
+                    return isAt(0.0f) || isAt(1.0f) ? std::optional(1) : std::nullopt;
                 default:
                     return std::nullopt;
             }

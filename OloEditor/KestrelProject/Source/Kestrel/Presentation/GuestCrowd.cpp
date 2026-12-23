@@ -141,6 +141,9 @@ namespace Kestrel::GuestCrowd
         constexpr u32 kGroundPoints = 32;
         constexpr u32 kQueueGroundPoints = 32;
 
+        // How long the clips of sitting in a chair and of being drawn up are.
+        constexpr f64 kChairSeconds = 2.4;
+        constexpr f64 kTBarSeconds = 2.0;
         [[nodiscard]] u64 Mix(u64 value)
         {
             // SplitMix64's finaliser: a guest's look is a pure function of its ID.
@@ -751,7 +754,7 @@ namespace Kestrel::GuestCrowd
                     Glide({ out.Position, out.Yaw }, *stand, static_cast<f32>(settled / LiftBoarding::kSettleSeconds), animation, guest.Id, out);
                     out.Roll = before.Roll * (1.0f - Ease(static_cast<f32>(settled / LiftBoarding::kSettleSeconds)));
                     // Handed back moments after its chair came in: it is still getting up.
-                    if (before.Hold >= 0.0f)
+                    if (before.Pose == Clip::BoardChair || before.Pose == Clip::BoardBar)
                     {
                         out.Pose = before.Pose;
                         out.Hold = before.Hold;
@@ -832,6 +835,23 @@ namespace Kestrel::GuestCrowd
                 }
                 else if (world.Watching && passage.From != Came::Other)
                     stand = WithinReach(world, line.From, { queue.At, queue.Yaw });
+        // The phase of a rider's clip: whole cycles from the moment the carrier has it for good
+        // to the moment it lets go. The clips of getting on and off end and begin in the clip's
+        // first pose, so a clip that ran by itself would jump there. By the lift's own time: when
+        // the lift stops, its riders hang still.
+        [[nodiscard]] f32 RidePhase(const LiftVisuals::Line& line, const LiftVisuals::RiderPose& pose)
+        {
+            const f64 speed = static_cast<f64>(line.Bottom.RopeSpeed) * line.ArcScale;
+            const f64 taken = static_cast<f64>(line.Bottom.TakenAfter()) / line.ArcScale;
+            const f64 released = pose.Since + static_cast<f64>(line.Top.Release - pose.FromTop) / speed;
+            if (released <= taken)
+                return 0.0f;
+            // Counted from the line alone, which does not change from frame to frame.
+            const f64 cycles = std::max(std::round(line.Rope.Outgoing() / speed / (pose.Seated ? kChairSeconds : kTBarSeconds)), 1.0);
+            const f64 phase = cycles * std::clamp((pose.Since - taken) / (released - taken), 0.0, 1.0);
+            return std::min(static_cast<f32>(phase - std::floor(phase)), kLastPhase);
+        }
+
                 else
                     stand = StandBeside(world, line.From, guest.Id);
                 // Already there: it stands and walks as the queue does.
@@ -844,6 +864,8 @@ namespace Kestrel::GuestCrowd
                 f32 seconds = std::clamp(glm::distance(stand->Position, queue.At) / kJoinSpeed, kJoinLeast, world.Watching ? 60.0f : kJoinMost);
                 // A carrier that comes at once does not wait.
                 if (queue.Index < leaving.size())
+            if (pose.Grip >= 0)
+                out.Hold = RidePhase(*line, pose);
                     seconds = std::min(seconds, std::max(0.3f, static_cast<f32>(leaving[queue.Index].Pass - 1.6 - KnownFrom(world, guest.Since))));
                 if (since < seconds)
                 {
