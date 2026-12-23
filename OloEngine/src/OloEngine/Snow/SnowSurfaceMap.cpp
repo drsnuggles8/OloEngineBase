@@ -173,13 +173,14 @@ namespace OloEngine
         const f32 longer = std::max(width, height);
         m_RunColumns = std::max(1u, static_cast<u32>(std::lround(static_cast<f32>(resolution) * width / longer)));
         m_RunRows = std::max(1u, static_cast<u32>(std::lround(static_cast<f32>(resolution) * height / longer)));
-        m_Runs.Init(glm::vec4(0.0f, 0.0f, -kRunFar, 0.0f), static_cast<i32>(m_RunColumns * m_RunRows));
-
         const glm::vec2 texelU = m_EdgeU / static_cast<f32>(m_RunColumns);
         const glm::vec2 texelV = m_EdgeV / static_cast<f32>(m_RunRows);
         const f32 texel = std::max(glm::length(texelU), glm::length(texelV));
         // A filtered read inside the run must touch only texels that know it.
         const f32 margin = 2.5f * texel;
+        // No nearer than the furthest edge distance kept below, or a coarse map drops the
+        // texels around a run and a filtered read finds the run between them.
+        m_Runs.Init(glm::vec4(0.0f, 0.0f, -std::max(kRunFar, margin), 0.0f), static_cast<i32>(m_RunColumns * m_RunRows));
         const glm::vec2 perMetreU(m_WorldToU.x * static_cast<f32>(m_RunColumns), m_WorldToU.y * static_cast<f32>(m_RunColumns));
         const glm::vec2 perMetreV(m_WorldToV.x * static_cast<f32>(m_RunRows), m_WorldToV.y * static_cast<f32>(m_RunRows));
         const auto toTexel = [&](glm::vec2 point)
@@ -336,15 +337,12 @@ namespace OloEngine
         // least three texels apart never touch.
         const f32 diagonal = std::numbers::sqrt2_v<f32> * glm::length(m_EdgeU) / static_cast<f32>(m_RunColumns);
         const f32 kink = std::max(diagonal - std::abs(value.x), 0.0f);
-        // Where no run is near nothing has a width, and on a coarse map the kink's bound alone
-        // would reach further than kRunFar.
-        const f32 edge = value.y > 0.0f ? std::min(value.y - std::abs(value.x), value.z + kink * kink / (2.0f * diagonal)) : -kRunFar;
-        return { value.x, value.y, edge, value.w };
+        return { value.x, value.y, std::min(value.y - std::abs(value.x), value.z + kink * kink / (2.0f * diagonal)), value.w };
     }
 
     f32 SnowSurfaceMap::SampleOutside(f32 worldY) const
     {
-        if (!std::isfinite(worldY))
+        if (std::isnan(worldY))
             return 0.0f;
         const f32 t = std::clamp((worldY - m_OutsideRange.x) / std::max(m_OutsideRange.y - m_OutsideRange.x, 1e-3f), 0.0f, 1.0f) * 7.0f;
         const auto index = std::min(static_cast<sizet>(t), sizet{ 6 });
