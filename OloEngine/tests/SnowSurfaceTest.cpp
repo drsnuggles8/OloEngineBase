@@ -167,7 +167,7 @@ TEST(SnowSurfaceMap, AReplacedMapNeverHasTheRevisionOfTheOldOne)
         return map;
     };
     const auto deep = filled(2.0f);
-    const auto thin = filled(0.1f);
+    auto thin = filled(0.1f);
     EXPECT_NE(deep->GetRevision(), thin->GetRevision());
     const u64 before = thin->GetRevision();
     thin->SetOutside(0.0f, 1000.0f, { 1.0f }, {});
