@@ -964,6 +964,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/WaterProjectedGridVisualEvidenceTest.cpp
 		Rendering/PropertyTests/WaterSurfaceSamplerTest.cpp
 		Rendering/PropertyTests/WaterDisturbanceFieldTest.cpp
+		Rendering/PropertyTests/WaterDisturbanceRebaseTest.cpp
 		Rendering/PropertyTests/WaterRainRippleTest.cpp
 		Rendering/PropertyTests/WaterFoamAdvectionTest.cpp
 		Rendering/PropertyTests/WaterSprayTest.cpp

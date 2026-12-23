@@ -4825,6 +4825,8 @@ namespace OloEngine
             trail.Rebase({ shift.x, shift.z });
         for (auto& [id, trail] : m_EditorBoatWakeTrails)
             trail.Rebase({ shift.x, shift.z });
+        // The water those boats marked, with their foam still on it.
+        WaterDisturbanceSystem::Rebase({ shift.x, shift.z });
 
         // Shift inline InstancedMeshComponent placements in place (issue #2039).
         // Asset-backed placements remain unshifted world-space data in their

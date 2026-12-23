@@ -420,6 +420,25 @@ namespace OloEngine
         s_Data.m_DroppedSplats = 0;
     }
 
+    void WaterDisturbanceSystem::Rebase(glm::vec2 shiftXZ)
+    {
+        OLO_PROFILE_FUNCTION();
+
+        for (u32 i = 0; i < s_Data.m_SplatCount; ++i)
+        {
+            s_Data.m_Splats[i].m_From += shiftXZ;
+            s_Data.m_Splats[i].m_To += shiftXZ;
+        }
+
+        if (const auto latticeShift = WaterDisturbance::LatticeShiftKeepingStorage(shiftXZ))
+        {
+            s_Data.m_LatticeMin += *latticeShift;
+            return;
+        }
+        s_Data.m_NeedsClear = true;
+        s_Data.m_HasValidWindow = false;
+    }
+
     u32 WaterDisturbanceSystem::GetQueuedSplatCount()
     {
         return s_Data.m_SplatCount;
