@@ -86,6 +86,7 @@ namespace Kestrel::Tests
             std::string Name;
             glm::vec3 Eye;
             glm::vec3 Target;
+            f32 FovDegrees = 0.0f; // vertical; 0 keeps the game camera's own
         };
 
         struct LiftKind
@@ -195,9 +196,12 @@ namespace Kestrel::Tests
 
             Entity camera = scene.GetPrimaryCameraEntity();
             ASSERT_TRUE(camera);
+            auto& lens = camera.GetComponent<CameraComponent>().Camera;
+            const f32 gameFov = lens.GetPerspectiveVerticalFOV();
             const auto directory = ProjectDirectory().parent_path() / "assets/tests/visual/ingame";
             for (const View& view : views)
             {
+                lens.SetPerspectiveVerticalFOV(view.FovDegrees > 0.0f ? glm::radians(view.FovDegrees) : gameFov);
                 for (int i = 0; i < kWarmupFrames; ++i)
                 {
                     ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
@@ -499,7 +503,7 @@ namespace Kestrel::Tests
             const auto up = [](const House& house, f32 dx, f32 above, f32 dz = 0.0f)
             { return house.At + glm::vec3(dx, above, dz); };
             const House &log = houses[0], &rendered = houses[1], &school = houses[2], &gasthof = houses[3], &church = houses[4], &farm = houses[5];
-            const std::vector<View> views{
+            std::vector<View> views{
                 { "Village_1_FromTheMeadow", beside(gasthof, -30.0f, 58.0f, 7.0f), up(gasthof, 2.0f, 5.0f) },
                 { "Village_2_StrategyCamera", strategy(gasthof.At, 130.0f), gasthof.At },
                 { "Gasthof_1_AcrossTheStreet", beside(gasthof, -13.0f, 24.0f, 1.7f), up(gasthof, 0.0f, 5.4f) },
@@ -515,6 +519,24 @@ namespace Kestrel::Tests
                 { "Farmhouse_3_WithBarn", beside(farm, 13.0f, 16.0f, 4.6f), up(farm, 0.0f, 3.0f) },
                 { "Farmhouse_4_BarnDoorstep", beside(farm, 1.0f, 13.0f, 1.7f), up(farm, -1.4f, 1.7f, 7.0f) },
             };
+            // Pictures to lay beside a Blender render of the same model: the camera in the house's own space, its lens and the
+            // direction to the sun go into the log, for a render with exactly these (scratch, not part of the tools).
+            const auto pair = [&](const char* name, const House& house, glm::vec3 eye, glm::vec3 target, f32 fov)
+            {
+                views.push_back({ name, house.At + eye, house.At + target, fov });
+                std::cout << "[InGame] pair " << name << " " << house.Model << " eye " << eye.x << ' ' << eye.y << ' ' << eye.z << " target " << target.x
+                          << ' ' << target.y << ' ' << target.z << " fov " << fov << '\n';
+            };
+            pair("Pair_SkiSchool", school, { -6.5f, 1.7f, 15.5f }, { 0.3f, 2.7f, 0.0f }, 44.0f);
+            pair("Pair_Gasthof", gasthof, { -12.0f, 1.8f, 22.0f }, { 0.3f, 5.6f, 0.0f }, 48.0f);
+            pair("Pair_GasthofDoor", gasthof, { 2.2f, 1.7f, 9.8f }, { -0.3f, 1.45f, 4.9f }, 46.0f);
+            pair("Pair_GasthofGameDistance", gasthof, strategy(glm::vec3(0.0f), 80.0f), { 0.0f, 0.0f, 0.0f }, 45.0f);
+            for (const auto entity : scene->GetAllEntitiesWith<DirectionalLightComponent>())
+            {
+                const auto& sun = Entity{ entity, scene.Raw() }.GetComponent<DirectionalLightComponent>();
+                std::cout << "[InGame] light towards " << sun.m_Direction.x << ' ' << sun.m_Direction.y << ' ' << sun.m_Direction.z << " intensity "
+                          << sun.m_Intensity << " color " << sun.m_Color.r << ' ' << sun.m_Color.g << ' ' << sun.m_Color.b << '\n';
+            }
             ASSERT_NO_FATAL_FAILURE(TakePictures(*scene, device, vulkan, views, []() {}));
         }
     } // namespace
