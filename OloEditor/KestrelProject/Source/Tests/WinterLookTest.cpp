@@ -247,11 +247,11 @@ namespace Kestrel::Tests
         EXPECT_GT(map->SampleState(Centre(25, 19)).Groomed, 0.8f);
         EXPECT_LT(map->SampleState({ 40.0f, 60.0f }).Groomed, 0.1f) << "the night ended before the crew came this far";
 
-        scene.RebaseOrigin({ 100.0f, 0.0f, -60.0f });
+        const glm::vec2 heights = map->GetOutsideRange();
+        scene.RebaseOrigin({ 100.0f, 25.0f, -60.0f });
         WinterLook::Present(scene, 1.0f / 60.0f);
         const glm::vec3 moved = scene.AbsoluteToRebased({ 40.0f, 0.0f, 60.0f });
         EXPECT_NEAR(map->SampleRun({ moved.x, moved.z }).Edge, 3.0f, 0.1f);
-    }
         ASSERT_GT(std::abs(moved.y), 1.0f);
         EXPECT_NEAR(map->GetOutsideRange().x, heights.x + moved.y, 0.01f) << "the horizon's snow line stayed behind";
         EXPECT_NEAR(map->GetOutsideRange().y, heights.y + moved.y, 0.01f);
@@ -285,6 +285,7 @@ namespace Kestrel::Tests
         EXPECT_NEAR(depthAfter(bare), 0.0f, 1e-6f);
         EXPECT_EQ(Mountain(*m_Scene).Revision, revision) << "the two games differ in revision, so this test proves nothing";
         EXPECT_NEAR(depthAfter(snowy), 0.6f, 0.01f);
+    }
 
     // The game's own scene shows simulated snow, and no material under it is white (#2165).
     TEST_F(KestrelWinterLookScene, TheStartSceneUsesTheMapOverSnowFreeGround)
