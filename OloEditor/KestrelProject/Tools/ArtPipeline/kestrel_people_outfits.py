@@ -168,7 +168,7 @@ def face_fields(tx, part, figure):
     seam = model.seam
     middle, half = (seam[0, 0] + seam[-1, 0]) / 2, (seam[-1, 0] - seam[0, 0]) / 2
     off = y - np.interp(x, seam[:, 0], seam[:, 1])
-    slim = np.sqrt(np.clip(1 - ((x - middle) / half) ** 2, 0, 1)) * step(0.05, 0.07, z)
+    slim = np.clip(1 - ((x - middle) / half) ** 2, 0, 1) ** 0.8 * step(0.05, 0.07, z)
     full = getattr(figure, "lips", 0.55)
     up, down = (0.0010 + 0.0072 * full * slim) * (1 - 0.16 * np.exp(-((x / 0.0030) ** 2))), 0.0010 + 0.0092 * full * slim
     lips = np.maximum(lips, np.where(off > 0, step(up + 0.0006, up - 0.0006, off), step(down + 0.0008, down - 0.0008, -off)) * step(0.05, 0.35, slim))
@@ -221,7 +221,7 @@ def dress_head(f: Figurine, hair: float = 0.006, counts=(1760, 740, 350)) -> Non
     keep = np.maximum(keep, 0.45 * (np.abs(b[:, 0]) < 0.075) * (b[:, 2] > 0.05))
     ear = (np.abs(b[:, 0]) > 0.070) & (np.abs(b[:, 1] - marks["eye"] + 0.004) < 0.042) & (b[:, 2] < 0.035) & (b[:, 2] > -0.045)
     keep = np.maximum(keep, 0.95 * ear)
-    part = Part("face", "Head", face, counts, head_panels, paint.skin_and_hair, share={0: 1.0, 1: 0.42, 2: 0.42}, keep=keep * 0.85, fields=face_fields, reach=0.012)
+    part = Part("face", "Head", face, counts, head_panels, paint.skin_and_hair, share={0: 1.0, 1: 0.42, 2: 0.42}, keep=keep * 0.85, fields=face_fields, reach=0.0045)  # shorter than a lip is thick: from further out, the skin above the lip is found between the lips
     part.hair = hair
     f.add(part)
     for side in ("leye", "reye"):

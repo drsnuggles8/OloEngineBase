@@ -355,7 +355,7 @@ class Texels:
     rows: np.ndarray
     cols: np.ndarray
     fit: np.ndarray  # on the light surface, fitting pose
-    bind: np.ndarray  # the same point in the bind pose
+    bind: np.ndarray  # the place on the fine mesh that was found for it, bind pose
     normal: np.ndarray  # the fine mesh's normal, fitting pose
     face: np.ndarray  # the light mesh's own normal
     tangent: np.ndarray

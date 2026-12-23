@@ -144,7 +144,11 @@ class Strips:
         half = wide / 2 * (1 - (1 - slim) * s**1.5)[:, None]
         a, b = CELLS[kind]
         left, right = (b, a) if flip else (a, b)
-        p = np.stack([mid - side * half, mid + side * half], 1).reshape(-1, 3)
+        p = np.stack([mid - side * half, mid + side * half], 1)
+        d = p - self.dome.centre  # both edges follow the head; those of a flat strip stand off it and throw a shadow on the next
+        flat = np.linalg.norm(d, axis=2, keepdims=True)
+        under = self.at(np.degrees(np.arctan2(d[..., 0], d[..., 2])), np.degrees(np.arcsin(d[..., 1] / flat[..., 0])), lift[:, None] * ([1.0, 1.0] if kind == "short" else [0.45, 0.85]))
+        p = under.reshape(-1, 3)
         uv = np.stack([np.stack([np.full(len(s), left), 1 - s], 1), np.stack([np.full(len(s), right), 1 - s], 1)], 1).reshape(-1, 2)
         n = np.repeat(out, 2, 0)
         t = []
@@ -191,10 +195,10 @@ def waves(s: Strips, band: tuple) -> None:
         # One soft wave: back over the ear, forward at the jaw, the tip turned in.
         top, low = edge(turn), -46 + 3 * (k % 2)
         way = lambda q: top + (low - top) * q  # noqa: E731
-        s.both([(turn - 2, top - 1.0, 0.0010), (turn + 2, way(0.25), 0.0052), (turn + 4.5, way(0.50), 0.0072), (turn + 1.5, way(0.78), 0.0082), (turn - 4, low, 0.0050)], 0.031, "wave", 6, 0.80)
+        s.both([(turn - 2, top - 1.0, 0.0010), (turn + 2, way(0.25), 0.0026), (turn + 4.5, way(0.50), 0.0034), (turn + 1.5, way(0.78), 0.0040), (turn - 4, low, 0.0030)], 0.034, "wave", 6, 0.80)
     for k, turn in enumerate((122, 136, 150, 164)):
         top = edge(turn)
-        s.both([(turn, top - 1.0, 0.0010), (turn + 3, top - 12, 0.0055), (turn + 2, -44, 0.0080), (turn - 2, -57, 0.0055)], 0.034, "wave", 5, 0.85)
+        s.both([(turn, top - 1.0, 0.0010), (turn + 3, top - 12, 0.0028), (turn + 2, -44, 0.0042), (turn - 2, -57, 0.0030)], 0.037, "wave", 5, 0.85)
     s.both([(58, edge(58) - 2, 0.001), (63, -14, 0.003), (60, -28, 0.004), (66, -37, 0.006)], 0.011, "wisp", 5, 0.8)
 
 
