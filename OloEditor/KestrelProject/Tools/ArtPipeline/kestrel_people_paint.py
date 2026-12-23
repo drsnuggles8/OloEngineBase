@@ -805,7 +805,7 @@ def eyeball(tx, look):
     ahead /= np.linalg.norm(ahead)
     r = np.linalg.norm(p - (p @ ahead)[:, None] * ahead, axis=1)
     a = np.arctan2(p[:, 1], p[:, 0])
-    iris, pupil = 0.0059, 0.0021
+    iris, pupil = 0.0059, 0.0027
     ring = np.stack([a * 0.011, r * 0.30], 1)
     fibre = 0.6 * noise(ring, 0.00085, 3) + 0.4 * noise(ring, 0.0019, 4)
     corner = step(0.0055, 0.0135, np.abs(p[:, 0]))
@@ -822,7 +822,7 @@ def eyeball(tx, look):
     # The upper lid and its lashes shade the top of the eye; the snow lights the lower half.
     lid = step(-0.0022, 0.0040, p[:, 1])
     out = out * (1 - 0.74 * lid)[:, None] * (1 + 0.12 * step(0.0, -0.004, p[:, 1]))[:, None]
-    glint = ridge(np.hypot(p[:, 0] + 0.0021 * look.get("glint", 1.0), p[:, 1] + 0.0010), 0.00135)
+    glint = ridge(np.hypot(p[:, 0] + 0.0034 * look.get("glint", 1.0), p[:, 1] - 0.0004), 0.00080)
     out = out + 0.95 * glint[:, None]
     # Behind the lids it has the colour of skin: a light mesh cuts the lids short here and there.
     hidden = np.maximum(step(-0.0050, -0.0062, p[:, 1]), np.maximum(step(0.0066, 0.0078, p[:, 1]), step(0.0140, 0.0152, np.abs(p[:, 0]))))[:, None]

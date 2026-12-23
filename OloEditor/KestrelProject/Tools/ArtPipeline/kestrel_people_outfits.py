@@ -418,12 +418,13 @@ def neck_axis(tx, part, figure):
     return {"turn_m": np.arctan2(tx.bind[:, 2] - 0.006, tx.bind[:, 0]) * 0.062}
 
 
-SMILE = (("expression/units/caucasian/mouth-corner-puller", 0.14), ("expression/units/caucasian/mouth-compression", 0.27), ("expression/units/caucasian/eye-left-slit", 0.45), ("expression/units/caucasian/eye-right-slit", 0.45), ("expression/units/caucasian/eyebrows-left-down", 0.20), ("expression/units/caucasian/eyebrows-right-down", 0.20))
-
 def both(name: str, weight: float) -> tuple:
     """A morph target on both sides of the face: '#' stands for the side."""
     return tuple((name.replace("#", s), weight) for s in ("l", "r"))
 
+
+BONES = (("forehead/forehead-temple-decr", 0.35), ("chin/chin-bones-incr", 0.35), *both("cheek/#-cheek-inner-decr", 0.30))  # temples, jaw and cheeks of an adult
+SMILE = (("expression/units/caucasian/mouth-corner-puller", 0.14), ("expression/units/caucasian/mouth-compression", 0.40), ("expression/units/caucasian/eye-left-slit", 0.45), ("expression/units/caucasian/eye-right-slit", 0.45), ("expression/units/caucasian/eyebrows-left-down", 0.20), ("expression/units/caucasian/eyebrows-right-down", 0.20))
 
 LODEN = {
     # name: jacket, cap, band, pompom, trousers
@@ -438,7 +439,7 @@ LODEN = {
 
 def loden() -> Figurine:
     """A man in a roomy gabardine anorak over a roll-neck, wool cap and goggles."""
-    man = people.Person("Loden", 1.0, muscle=0.55, weight=0.5, head_scale=1.02, face=(("head/head-rectangular", 0.35), ("chin/chin-width-incr", 0.40), ("nose/nose-scale-depth-incr", 0.55), ("nose/nose-hump-incr", 0.35), ("mouth/mouth-scale-horiz-incr", 0.30), *both("cheek/#-cheek-bones-incr", 0.4), *SMILE),
+    man = people.Person("Loden", 1.0, muscle=0.55, weight=0.5, head_scale=1.02, face=(("head/head-rectangular", 0.35), ("chin/chin-width-incr", 0.40), ("nose/nose-scale-depth-incr", 0.55), ("nose/nose-hump-incr", 0.35), ("mouth/mouth-scale-horiz-incr", 0.30), *both("cheek/#-cheek-bones-incr", 0.4), *BONES, *SMILE),
                         skin="young_caucasian_male/young_lightskinned_male_diffuse.png", brow="eyebrow001", eye="blue")
     base = dict(eyes=srgb("#465b69"), hair=srgb("#3b2a1c"), stubble=0.32, skin_tint=np.array([0.75, 0.61, 0.48]), cold=0.75, brow_lift=-0.0034, brow_arch=0.0026, brow_width=0.0056, sweater=srgb("#d9cfb8"))
     looks = {}
@@ -458,7 +459,7 @@ def loden() -> Figurine:
     f.add(Part("neckband", "Outfit", wear.neck_band(m, ja), (96, 48, 24), front_back, paint.anorak_hood, share={"all": 0.8}))
     for k in range(3):
         wear.anorak_trimmings(f.bits[k], CELLS, ja, k)
-    cap = wear.knit_cap(m, low=-0.034, cuff=0.056, tall=0.012)
+    cap = wear.knit_cap(m, low=-0.034, cuff=0.052, tall=0.006)
     s = wear.Skull(m, tilt=13)
     f.add(Part("crown", "Outfit", cap["crown"], (480, 130, 48), quarters(s.centre, s.up), paint.knit_crown, fields=around_head()))
     f.add(Part("band", "Outfit", cap["band"], (240, 80, 34), quarters(s.centre, s.up), paint.knit_band, fields=around_head()))
@@ -470,7 +471,7 @@ def loden() -> Figurine:
     return f
 
 
-BAND = (36.0, 0.015, 0.060)  # a knitted band: tilted back so that hair shows over the brow, height, width
+BAND = (18.0, 0.018, 0.056)  # a knitted band over hairline and ears: tilt, height, width
 
 GARNET = {
     # name: jacket, headband, its stripe, roll-neck, trousers
@@ -487,7 +488,7 @@ def garnet() -> Figurine:
     """A woman in a belted jacket of milled wool over a roll-neck, slim trousers, waved hair under a knitted headband."""
     woman = people.Person("Garnet", 0.0, muscle=0.45, weight=0.45, cup=0.45, stature=1.70,
                           head_scale=0.98, face=(("head/head-invertedtriangular", 0.40), ("nose/nose-scale-depth-incr", 0.32), ("nose/nose-point-up", 0.25), ("nose/nose-point-width-incr", 0.30), ("nose/nose-scale-horiz-decr", 0.25), ("mouth/mouth-lowerlip-volume-incr", 0.40), ("mouth/mouth-upperlip-volume-incr", 0.40),
-                                *both("cheek/#-cheek-volume-incr", 0.3), *SMILE),
+                                *both("cheek/#-cheek-volume-incr", 0.3), *BONES, *SMILE),
                           skin="young_caucasian_female/young_lightskinned_female_diffuse.png")
     base = dict(eyes=srgb("#5d6a4c"), hair=srgb("#6b3f22"), stubble=0.0, lines=0.12, freckles=0.45, tan_line=0.15, cold=0.85, skin_tint=np.array([0.76, 0.61, 0.50]),
                 lips=np.array([0.86, 0.40, 0.42]), brow=0.92, brow_width=0.0043, brow_lift=0.0)
@@ -508,9 +509,9 @@ def garnet() -> Figurine:
     f.add(Part("buckle", "Outfit", waist["buckle"], (40, 20, 12), lambda c, n, p: np.zeros(len(c), int), paint.brass, share={"all": 1.2}, reach=0.006, subdivide=0))
     f.add(Part("roll", "Outfit", wear.roll_neck(m, high=1.522), (128, 60, 32), front_back, paint.roll_collar, fields=neck_axis))
     f.add(Part("trousers", "Outfit", wear.trimmed(tr, lambda c: c[:, 1] < 0.945, lambda p: 0.024 * step(0.868, 0.908, p[:, 1])), (780, 410, 220), legs, paint.ski_trousers, both_sides=(0, 1), keep=crotch, **folds))
-    hair = wear.hairdo(m, length=0.85, volume=0.030, wave=0.0060, band=BAND)
+    hair = wear.hairdo(m, length=0.70, volume=0.019, wave=0.0040, band=BAND)
     band = wear.head_band(m, hair, tilt=BAND[0], height=BAND[1], wide=BAND[2])
-    f.add(Part("hairband", "Outfit", band, (190, 80, 36), quarters((0, 1.66, 0), (0, 0.81, -0.59)), paint.headband, fields=around_head(BAND[0])))
+    f.add(Part("hairband", "Outfit", band, (190, 80, 36), quarters((0, 1.66, 0), (0, 0.95, -0.31)), paint.headband, fields=around_head(BAND[0])))
     f.add(Part("hair", "Head", hair, (760, 330, 140), quarters((0, 1.655, -0.006)), paint.hair_piece, share={"all": 0.66}, reach=0.012, fold=0.35))
     dress_head(f, hair=0.0)
     gear(f, "red", goggles=False)
@@ -576,7 +577,7 @@ def fjord() -> Figurine:
     """A woman in a hand-knitted patterned sweater, a printed scarf tied under the chin, wool trousers."""
     woman = people.Person("Fjord", 0.0, age=0.12, muscle=0.45, weight=0.52, cup=0.5, stature=1.695,
                           head_scale=0.98, face=(("head/head-round", 0.35), ("nose/nose-scale-depth-incr", 0.30), ("nose/nose-point-up", 0.40), ("nose/nose-volume-incr", 0.30), ("mouth/mouth-scale-horiz-incr", 0.40), ("mouth/mouth-lowerlip-volume-incr", 0.30), ("mouth/mouth-upperlip-volume-incr", 0.30),
-                                *both("cheek/#-cheek-volume-incr", 0.5), *SMILE),
+                                *both("cheek/#-cheek-volume-incr", 0.5), *BONES, *SMILE),
                           skin="young_caucasian_female/young_lightskinned_female_diffuse.png")
     base = dict(eyes=srgb("#4a5f70"), hair=srgb("#a07a46"), stubble=0.0, lines=0.18, freckles=0.30, tan_line=0.15, cold=0.95, skin_tint=np.array([0.76, 0.61, 0.49]),
                 lips=np.array([0.86, 0.46, 0.46]), brow=0.88, brow_width=0.0043, brow_lift=0.0)
@@ -591,7 +592,7 @@ def fjord() -> Figurine:
     f.add(Part("jacket", "Outfit", ja, (1650, 800, 390), jacket_panels, paint.sweater, cut_side={2: (-1, -0.35, -0.1)}, both_sides=(2,), reach=0.045, keep=armpits, **folds))
     f.add(Part("collar", "Outfit", wear.roll_neck(m, low=1.448, high=1.506, out=0.010), (170, 64, 32), front_back, paint.roll_collar, fields=neck_axis))
     f.add(Part("trousers", "Outfit", wear.trimmed(tr, lambda c: c[:, 1] < 0.945, lambda p: 0.026 * step(0.868, 0.908, p[:, 1])), (760, 410, 220), legs, paint.ski_trousers, both_sides=(0, 1), keep=crotch, **folds))
-    hair = wear.hairdo(m, length=0.35, volume=0.022, under=0.75)
+    hair = wear.hairdo(m, length=0.0, volume=0.016, under=0.75)
     cloth_ = wear.head_scarf(m, hair)
     ways = quarters((0, 1.655, -0.006))
     f.add(Part("scarf", "Outfit", cloth_["scarf"], (720, 300, 120), ways, paint.scarf, share={"all": 0.9}, reach=0.012, fold=0.2))
@@ -606,7 +607,7 @@ def fjord() -> Figurine:
 def harrow() -> Figurine:
     """An older man in a tweed jacket, knickerbockers and knee socks, with a felt hat: he has skied since before the lifts."""
     man = people.Person("Harrow", 1.0, age=0.72, muscle=0.45, weight=0.62, stature=1.705,
-                        head_scale=1.0, face=(("head/head-rectangular", 0.30), ("nose/nose-scale-depth-incr", 0.50), ("nose/nose-point-down", 0.35), ("nose/nose-volume-incr", 0.35), ("chin/chin-prominent-incr", 0.30), *both("cheek/#-cheek-volume-decr", 0.45), *both("eyes/#-eye-bag-incr", 0.15), *SMILE),
+                        head_scale=1.0, face=(("head/head-rectangular", 0.30), ("nose/nose-scale-depth-incr", 0.28), ("nose/nose-point-down", 0.12), ("nose/nose-point-width-incr", 0.45), ("nose/nose-flaring-incr", 0.35), ("nose/nose-volume-incr", 0.35), ("chin/chin-prominent-incr", 0.30), *both("cheek/#-cheek-volume-decr", 0.45), *both("eyes/#-eye-bag-incr", 0.15), *BONES, *SMILE),
                         skin="old_caucasian_male/old_lightskinned_male_diffuse.png")
     base = dict(eyes=srgb("#5b5a4c"), hair=srgb("#8d8a84"), stubble=0.22, lines=0.85, tan_line=0.10, cold=0.85, skin_tint=np.array([0.72, 0.58, 0.46]), brow_lift=-0.0030, brow_arch=0.0022, brow_width=0.0062, sweater=srgb("#8a8272"))
     f = dressed("Harrow", man, base, HARROW, ("jacket", "hat", "hatband", "sock", "trousers"))
@@ -633,7 +634,7 @@ def harrow() -> Figurine:
 def comet() -> Figurine:
     """A young man of the sixties: a sleek zipped jacket with racing stripes, stretch trousers, a plain knitted cap and goggles."""
     man = people.Person("Comet", 1.0, muscle=0.62, weight=0.42, stature=1.725,
-                        head_scale=1.0, face=(("head/head-oval", 0.50), ("nose/nose-scale-depth-incr", 0.50), ("nose/nose-scale-horiz-decr", 0.35), ("chin/chin-cleft-incr", 0.60), ("chin/chin-prominent-incr", 0.40), *both("cheek/#-cheek-bones-incr", 0.65), *SMILE),
+                        head_scale=1.0, face=(("head/head-oval", 0.50), ("nose/nose-scale-depth-incr", 0.50), ("nose/nose-scale-horiz-decr", 0.35), ("chin/chin-cleft-incr", 0.60), ("chin/chin-prominent-incr", 0.40), *both("cheek/#-cheek-bones-incr", 0.65), *BONES, *SMILE),
                         skin="young_caucasian_male/young_lightskinned_male_diffuse.png", eye="brown")
     base = dict(eyes=srgb("#5a4030"), hair=srgb("#241a14"), stubble=0.20, cold=0.70, skin_tint=np.array([0.70, 0.54, 0.41]), brow_lift=-0.0030, brow_arch=0.0028, brow_width=0.0054)
     f = dressed("Comet", man, base, COMET, ("jacket", "pattern", "cap", "band", "trousers"))
@@ -646,7 +647,7 @@ def comet() -> Figurine:
     folds = dict(bend=1.30, fold=0.16, seams=0.022)
     f.add(Part("jacket", "Outfit", ja, (1620, 780, 390), jacket_panels, paint.racing_jacket, cut_side={2: (-1, -0.35, -0.1)}, both_sides=(2,), reach=0.045, keep=armpits, **folds))
     f.add(Part("collar", "Outfit", wear.neck_band(m, ja, high=0.040, wide=0.0070), (330, 90, 32), front_back, paint.stand_collar, reach=0.010))
-    cap = wear.knit_cap(m, low=-0.034, cuff=0.050, tall=0.017, pompom=0.0)
+    cap = wear.knit_cap(m, low=-0.034, cuff=0.048, tall=0.006, pompom=0.0)
     s = wear.Skull(m, tilt=13)
     f.add(Part("crown", "Outfit", cap["crown"], (500, 140, 50), quarters(s.centre, s.up), paint.knit_crown, fields=around_head()))
     f.add(Part("band", "Outfit", cap["band"], (240, 80, 34), quarters(s.centre, s.up), paint.knit_band, fields=around_head()))
@@ -660,7 +661,7 @@ def alpine() -> Figurine:
     """A woman of the sixties in a short quilted jacket and stretch trousers, short waved hair under a wide knitted band."""
     woman = people.Person("Alpine", 0.0, muscle=0.50, weight=0.42, cup=0.45, stature=1.71,
                           head_scale=0.98, face=(("head/head-diamond", 0.40), ("nose/nose-scale-depth-incr", 0.42), ("nose/nose-hump-incr", 0.25), ("nose/nose-point-width-incr", 0.25), ("nose/nose-scale-horiz-decr", 0.35), ("chin/chin-prominent-incr", 0.25), ("mouth/mouth-lowerlip-volume-incr", 0.35), ("mouth/mouth-upperlip-volume-incr", 0.45),
-                                *both("cheek/#-cheek-bones-incr", 0.55), *both("eyes/#-eye-corner2-up", 0.35), *SMILE),
+                                *both("cheek/#-cheek-bones-incr", 0.55), *both("eyes/#-eye-corner2-up", 0.35), *BONES, *SMILE),
                           skin="young_caucasian_female/young_lightskinned_female_diffuse.png", eye="brown")
     base = dict(eyes=srgb("#5a4632"), hair=srgb("#2c1d14"), stubble=0.0, lines=0.10, freckles=0.15, tan_line=0.12, cold=0.75, skin_tint=np.array([0.71, 0.56, 0.44]),
                 lips=np.array([0.90, 0.34, 0.36]), brow=0.92, brow_width=0.0040, brow_lift=0.0004)
@@ -675,8 +676,8 @@ def alpine() -> Figurine:
     f.add(Part("jacket", "Outfit", ja, (1620, 780, 390), jacket_panels, paint.quilted_jacket, cut_side={2: (-1, -0.35, -0.1)}, both_sides=(2,), reach=0.045, keep=armpits, **folds))
     f.add(Part("collar", "Outfit", wear.neck_band(m, ja, high=0.044, wide=0.0090), (330, 90, 32), front_back, partial(paint.stand_collar, key="trim"), reach=0.012))
     f.add(Part("trousers", "Outfit", wear.trimmed(tr, lambda c: c[:, 1] < 0.945, lambda p: 0.022 * step(0.868, 0.908, p[:, 1])), (760, 410, 220), legs, paint.ski_trousers, both_sides=(0, 1), keep=crotch, **folds))
-    hair = wear.hairdo(m, length=0.55, volume=0.027, wave=0.0045, part_side=-0.2, seed=4, band=(BAND[0], BAND[1], 0.070))
-    f.add(Part("hairband", "Outfit", wear.head_band(m, hair, tilt=BAND[0], height=BAND[1], wide=0.070), (200, 84, 36), quarters((0, 1.66, 0), (0, 0.81, -0.59)), paint.headband, fields=around_head(BAND[0])))
+    hair = wear.hairdo(m, length=0.35, volume=0.017, wave=0.0030, part_side=-0.2, seed=4, band=(BAND[0], BAND[1], 0.064))
+    f.add(Part("hairband", "Outfit", wear.head_band(m, hair, tilt=BAND[0], height=BAND[1], wide=0.064), (200, 84, 36), quarters((0, 1.66, 0), (0, 0.95, -0.31)), paint.headband, fields=around_head(BAND[0])))
     f.add(Part("hair", "Head", hair, (760, 330, 140), quarters((0, 1.655, -0.006)), paint.hair_piece, share={"all": 0.66}, reach=0.012, fold=0.35))
     dress_head(f, hair=0.0)
     gear(f, "red", goggles=False, kit="Sixties")
