@@ -1,0 +1,11 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+        Actions:
+        - Name: {sthing}
+
+  - Context: Gameplay
+    Map:
+        Actions:
+        - Name: {}
+™™tŽ:s

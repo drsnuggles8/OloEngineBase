@@ -1,0 +1,56 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+  
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+
+  - Con   Nam:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+
+  - Context  Codm:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {ne thing}
+
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+          Bind  $ings:
+            - T    aæ:
+      Nam:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nestething}
+          Bind  $ings:
+             Codm:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+
+  - Context: Gameplay
+    Map:
+      Name: Teêã
+      Actions:
+        - Name: {nested: thing}
+          Bi:
+     

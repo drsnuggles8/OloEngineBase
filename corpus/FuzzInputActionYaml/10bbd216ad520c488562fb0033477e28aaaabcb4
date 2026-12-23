@@ -1,0 +1,16 @@
+InputActionContexts:
+  - ont
+  - Context: Gameplay
+    Mapctions:
+        - Name: e{d:ÿÿÿÿÿÿÿ}
+          BindnputAc/ionContexts:
+  - ont
+  - Context: Gameplay
+    Map:
+      e: Te
+      Actions:
+        - Name: ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿe{d:ÿÿÿÿÿÿÿ}
+          Bindings:
+            -     indings:
+            -      ings:
+            -      Type:   æNa   01

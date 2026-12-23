@@ -1,0 +1,9 @@
+InputActionContexts:
+  -
+  - Context: Gameplay
+    Map:
+      Actions:
+        - Name: e{d:sen g
+          Bindings:
+            T g}
+          BinoaWr 72

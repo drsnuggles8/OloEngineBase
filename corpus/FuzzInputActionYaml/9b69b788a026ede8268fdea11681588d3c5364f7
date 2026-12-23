@@ -1,0 +1,8 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      me: Te
+      Actions:
+        - Name: e{d}
+          Bindings:
+          - Typy
