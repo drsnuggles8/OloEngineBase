@@ -7,7 +7,7 @@ these pictures and their cost has been measured.
 | Body | Who | Triangles, LOD 0 / 1 / 2 | Colours |
 |---|---|---:|---|
 | `Loden` | man, gabardine anorak over a roll-neck, wool cap, goggles | 8,983 / 4,282 / 1,860 | Loden, Rust, Sand, Gentian, Claret, Ivory |
-| `Garnet` | woman, belted jacket of milled wool, waved hair under a knitted band | 8,551 / 4,203 / 1,903 | Garnet, Marine, Moss, Camel, Ink, Sky |
+| `Garnet` | woman, belted jacket of milled wool, short waved hair under a knitted band | 8,551 / 4,203 / 1,903 | Garnet, Marine, Moss, Camel, Ink, Sky |
 | `Fjord` | woman, hand-knitted patterned sweater, printed headscarf | 8,407 / 4,151 / 1,855 | Fjord, Pine, Berry, Smoke, Amber, Night |
 | `Harrow` | older man, tweed jacket, knickerbockers, knee socks, felt hat | 8,360 / 4,043 / 1,822 | Harrow, Heath, Slate, Peat, Oat |
 | `Comet` | man of the 1960s, zipped racing jacket, stretch trousers, plain cap, goggles | 8,639 / 4,054 / 1,796 | Comet, Scarlet, Lemon, Mint, Coal, Snow |
@@ -21,12 +21,15 @@ colour in its name.
 The crowd renderer draws each material once per body and per level, makes its middle level from LOD 0, and turns each
 material into up to eight boxes far away. So:
 
-- **Three materials**, against ten on the stand-ins: `Outfit`, `Head`, `Gear`. The gear sheet holds boots, socks, gloves,
+- **Four materials**, against ten on the stand-ins: `Outfit`, `Head`, `Gear`, `Hair`. The gear sheet holds boots, socks, gloves,
   goggles, skis and poles, and several bodies share one: `SkierGear*.png` (brown boots, leather mittens; Loden, Garnet),
   `SkierGearWool*.png` (black boots, knitted mittens; Fjord, Harrow) and `SkierGearSixties*.png` (piped boots, leather gloves with
   fingers; Comet, Alpine). A further kit costs 1 MiB, however many people wear it.
+- **`Hair` holds only the cut-out strips** that soften the edges of the hair. The crowd casts no shadow for a cut-out material, so the
+  head and the closed volume of the hair stay in `Head`, opaque. All bodies share one 256-pixel sheet of grey strands (`HairStrands*.png`)
+  and give it their hair colour as the material's base colour factor. LOD 2 has no strips.
 - **Folds, weave and faces are in the maps.** Sleeves and trouser legs share their place on the sheet left and right,
-  which gives the outfit about 350 texels a metre on one 512-pixel sheet. A body loads 3 MiB of maps, 1 MiB of them shared.
+  which gives the outfit about 350 texels a metre on one 512-pixel sheet. A body loads 3.25 MiB of maps, 1.25 MiB of them shared.
 - LOD 1 and 2 are authored for whoever draws a single figure. The crowd does not read them yet.
 
 ## How a body is made
@@ -42,9 +45,10 @@ material into up to eight boxes far away. So:
    to the bind pose, so the folds are right in the poses people are seen in.
 3. `kestrel_people_bake.py`: triangle reduction, unwrapping, packing, and baking on the processor.
 4. `kestrel_people_paint.py`: cloth, knitting, leather and skin, texel by texel, in metres.
-5. `kestrel_people_outfits.py`: one recipe per outfit, with its colours.
+5. `kestrel_people_hair.py`: strips of strands over the closed hair, one function per way of wearing it, and the sheet they share.
+6. `kestrel_people_outfits.py`: one recipe per outfit, with its colours.
 
-`test_people.py` checks the exported files. Beyond what it checks, five things go wrong easily, so look at them after a change:
+`test_people.py` checks the exported files. Beyond what it checks, six things go wrong easily, so look at them after a change:
 
 - **Cloth between limbs.** Where the body faces itself, `kestrel_people_cloth._between` keeps the garment's two sides
   apart. Without it trousers and sleeves grow webs at crotch and armpit.
@@ -54,6 +58,8 @@ material into up to eight boxes far away. So:
   of that, the body is about 7.5 heads tall.
 - **Women on a man's joints.** The rig's shoulder joints fit a man. A woman's arms therefore lie 3 cm inside them in the bind pose
   (`Person.build`). The joints stay; an arm raised straight up would show it.
+- **Women's faces.** `BONES` and `SMILE` in the recipes are a man's jaw and brow. Women use `GRACE` and `WARMTH`: widest at the
+  cheekbones, a small chin, a slim neck.
 - **Lips.** A light mesh cannot keep two open edges shut, so `closed_lips` sews them together. It stops with an error when
   it does not find exactly one edge.
 
