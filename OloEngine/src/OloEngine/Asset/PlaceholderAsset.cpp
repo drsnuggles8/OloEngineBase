@@ -2,6 +2,7 @@
 #include "PlaceholderAsset.h"
 
 #include "OloEngine/Core/Log.h"
+#include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/Texture.h"
 #include "OloEngine/Renderer/Material.h"
 #include "OloEngine/Renderer/Mesh.h"
@@ -113,6 +114,11 @@ namespace OloEngine
 
     void PlaceholderMaterial::CreatePlaceholderMaterial()
     {
+        // A material needs a compiled shader, and a host with no graphics device
+        // has none: the placeholder then stays empty, like the texture one.
+        if (!RenderCommand::IsDeviceAvailable())
+            return;
+
         m_Material = Ref<MaterialAsset>::Create();
 
         // Set distinctive placeholder material properties

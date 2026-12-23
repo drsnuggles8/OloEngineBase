@@ -76,6 +76,10 @@
 #include "OloEngine/Renderer/Mesh.h"
 #include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/RendererTypes.h"
+#include "OloEngine/Renderer/Shader.h"
+#include "OloEngine/Renderer/Texture3D.h"
+#include "OloEngine/Renderer/TextureCompression.h"
+#include "OloEngine/Renderer/TextureCubemap.h"
 #include "OloEngine/Renderer/TextureImportSettings.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/SaveGame/SaveGameComponentSerializer.h"
@@ -84,6 +88,7 @@
 #include "OloEngine/Scene/Prefab.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Scene/SceneSerializer.h"
+#include "OloEngine/Terrain/TerrainData.h"
 
 #include "Rendering/PropertyTests/RenderPropertyTest.h"
 #include "Rendering/PropertyTests/RendererAttachedTest.h"
@@ -722,6 +727,51 @@ namespace OloEngine::Tests
             EXPECT_TRUE(placeholderMesh->GetMesh()->IsValid());
             EXPECT_GT(placeholderMesh->GetMesh()->GetIndexCount(), 0u);
         }
+    }
+
+    // A host with no graphics device (OloServer, a film's dry run) loads scenes for their
+    // CPU side. The OpenGL constructors call loader pointers that are null there, so a
+    // scene with one material map crashed it.
+    TEST(AssetSceneLoad, ASceneWithMaterialMapsLoadsWithoutAGraphicsDevice)
+    {
+        if (RendererAPI::GetAPI() != RendererAPI::API::OpenGL || RenderCommand::IsDeviceAvailable())
+            GTEST_SKIP() << "an earlier test in this process brought a graphics device up";
+
+        const auto image = OloEngine::Tests::TempFile("albedo.png");
+        const std::array<u8, 3> pixel{ 200, 100, 50 };
+        ASSERT_NE(::stbi_write_png(image.string().c_str(), 1, 1, 3, pixel.data(), 3), 0);
+
+        auto scene = Scene::Create();
+        ASSERT_TRUE(SceneSerializer(scene).DeserializeFromYAML(
+            "Scene: NoDevice\nVersion: " + std::to_string(SceneSerializer::CurrentVersion) +
+            "\nEntities:\n"
+            "  - Entity: 4242\n"
+            "    TagComponent:\n"
+            "      Tag: Crate\n"
+            "    MaterialComponent:\n"
+            "      Metallic: 0.25\n"
+            "      AlbedoMapPath: '" +
+            image.generic_string() + "'\n"));
+        Entity crate = scene->FindEntityByName("Crate");
+        ASSERT_TRUE(crate && crate.HasComponent<MaterialComponent>());
+        EXPECT_FALSE(crate.GetComponent<MaterialComponent>().m_Material.GetAlbedoMap());
+
+        // Every other GPU object an asset asks for while it loads.
+        TextureSpecification texture;
+        EXPECT_FALSE(Texture2D::Create(texture));
+        EXPECT_FALSE(Texture2D::Create(CompressedTextureImage{}));
+        EXPECT_FALSE(Texture3D::Create(Texture3DSpecification{}));
+        EXPECT_FALSE(TextureCubemap::Create(CubemapSpecification{}));
+        EXPECT_FALSE(Shader::Create("assets/shaders/PBR_MultiLight.glsl"));
+        const RuntimeAssetManager manager(/*autoLoadDefaultPack=*/false);
+        EXPECT_TRUE(PlaceholderAssetManager::GetPlaceholderAsset(AssetType::Texture2D));
+        EXPECT_TRUE(PlaceholderAssetManager::GetPlaceholderAsset(AssetType::Material));
+
+        // Heights stay readable and wait for the first rendered frame.
+        TerrainData ground;
+        ground.CreateFlat(4, 0.5f);
+        EXPECT_FALSE(ground.GetGPUHeightmap());
+        EXPECT_NEAR(ground.GetHeightAt(0.5f, 0.5f), 0.5f, 1.0e-6f);
     }
 
     // The first unresolved material used to hang the caller: the placeholder set holds
