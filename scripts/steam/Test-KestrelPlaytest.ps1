@@ -24,6 +24,10 @@ param(
     # New sandbox, quick save and quit; relaunch, Continue, and the same world (#1759).
     [switch]$SaveLoad,
 
+    # Every start windowed at 1600x900 and silent, for a hidden desktop on a PC in use
+    # (hidden_desktop.py). Settings and Benchmark change the window or vertical sync themselves.
+    [switch]$Windowed,
+
     [ValidatePattern('^[0-9a-fA-F]{64}$')]
     [string]$ExpectedSha256
 )
@@ -47,6 +51,9 @@ if ($FirstDescent -and ($Backend -eq 'Headless' -or $Benchmark)) {
 $menuChecks = @($MenuRoundTrip, $Settings, $SaveLoad) | Where-Object { $_ }
 if ($menuChecks.Count -gt 0 -and ($Backend -eq 'Headless' -or $Benchmark -or $FirstDescent -or $menuChecks.Count -gt 1)) {
     throw 'MenuRoundTrip, Settings and SaveLoad each need a graphics backend and run on their own.'
+}
+if ($Windowed -and ($Backend -eq 'Headless' -or $Benchmark -or $Settings)) {
+    throw 'Windowed needs a graphics backend and does not go with Settings or Benchmark.'
 }
 if ($SoftwareOpenGLDirectory -and $Backend -ne 'OpenGL') {
     throw 'SoftwareOpenGLDirectory applies only to the OpenGL check.'
@@ -117,6 +124,13 @@ foreach ($subdir in @('Local', 'Roaming', 'Temp')) {
     New-Item -ItemType Directory -Path (Join-Path $profile $subdir) | Out-Null
 }
 
+if ($Windowed) {
+    New-Item -ItemType Directory -Path (Join-Path $profile 'Local/KESTREL') | Out-Null
+    @('UserSettings:', '  SchemaVersion: 1', '  Display:', '    Mode: Windowed', '    Width: 1600', '    Height: 900',
+      '  Audio:', '    MasterVolume: 0') |
+        Set-Content -LiteralPath (Join-Path $profile 'Local/KESTREL/Settings.yaml') -Encoding ascii
+}
+
 # One launch of the isolated install, with this script's clean profile. Every launch shares the
 # profile, so a later launch sees what an earlier one saved (the -Settings check relies on it).
 # -BenchmarkCmd starts the package's RunBenchmark.cmd through cmd.exe instead of KESTREL.exe.
@@ -139,7 +153,7 @@ function Invoke-Kestrel([string]$Arguments, [string]$Label, [switch]$BenchmarkCm
         # Mesa's Windows WGL build also offers D3D12. Force the software driver.
         $start.EnvironmentVariables['GALLIUM_DRIVER'] = 'llvmpipe'
     }
-    $start.Arguments = $Arguments
+    $start.Arguments = if ($Windowed) { "$Arguments --windowed" } else { $Arguments }
     $mapBenchmarkShare = $false
     if ($BenchmarkCmd) {
         # With /cmd.exe in the shell path, cmd interprets /c and creates a directory named .exe.

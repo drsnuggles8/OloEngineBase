@@ -1,0 +1,127 @@
+"""Offline tests of what scripts/steam/New-KestrelCandidate.ps1 checks a candidate with:
+check_asset_pack.py, hidden_desktop.py (Windows only) and gtest_sweep.py. No game, no engine.
+
+    python -m unittest discover -s scripts -p test_kestrel_candidate.py -v
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import io
+import json
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE / "steam")]
+
+import check_asset_pack  # noqa: E402
+import gtest_sweep  # noqa: E402
+
+
+def pack(assets: dict[int, bytes], references: list[tuple[int, str]]) -> bytes:
+    """An asset pack with one more asset, 99, whose material names `references`."""
+    material = b"".join(struct.pack("<QBI", i, 1, len(p)) + p.encode() for i, p in references)
+    stored = {**assets, 99: b"\0" * 16 + material}
+    offset = check_asset_pack.TABLE_OFFSET + len(stored) * check_asset_pack.ENTRY.size
+    table = b""
+    for asset, data in stored.items():
+        table += check_asset_pack.ENTRY.pack(asset, offset, len(data), 1, 0)
+        offset += len(data)
+    head = b"OOLP" + struct.pack("<IQQ", 10, 0, check_asset_pack.INDEX_OFFSET) + struct.pack("<IIQQ", len(stored), 0, 0, 0)
+    return head + table + b"".join(stored.values())
+
+
+class AssetPack(unittest.TestCase):
+    def test_a_reference_with_its_asset_in_the_pack_is_fine(self) -> None:
+        for path in ("C:\\repos\\here\\Assets\\Steel.png", "Assets/Steel.png"):
+            self.assertEqual(check_asset_pack.missing(pack({7: b"pixels"}, [(7, path)])), (1, {}), path)
+
+    def test_a_texture_that_only_this_pc_has_is_named(self) -> None:
+        count, lost = check_asset_pack.missing(pack({7: b"pixels", 9: b""}, [(7, "a.png"), (8, "b.png"), (0, "c.png"), (9, "d.png")]))
+        self.assertEqual(count, 4)
+        self.assertEqual(sorted(lost), ["b.png", "c.png", "d.png"])
+
+    def test_a_file_it_cannot_read_never_counts_as_checked(self) -> None:
+        good = pack({7: b"pixels"}, [(7, "a.png")])
+        for name, data in {"cut": good[:60], "other": b"PK" + good[2:], "no references": pack({7: b"pixels"}, [])}.items():
+            with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
+                file = Path(folder) / "AssetPack.olopack"
+                file.write_bytes(data)
+                self.assertEqual(check_asset_pack.main([str(file)]), 1, name)
+
+
+class SweepPlan(unittest.TestCase):
+    LISTING = "Running main()\nFast.\n  A\n  B\nAll/Slow.  # TypeParam = int\n  C/0  # GetParam() = 1\n  D/0\nVulkanX.\n  E\n  F\nOff.\n  DISABLED_G\n"
+
+    def test_the_listing_gives_every_enabled_case_once(self) -> None:
+        suites = gtest_sweep.parse_listing(self.LISTING)
+        self.assertEqual(suites["All/Slow."], ["All/Slow.C/0", "All/Slow.D/0"])
+        self.assertNotIn("Off.", suites)
+
+    def test_every_case_runs_once_in_the_asked_order(self) -> None:
+        suites = gtest_sweep.parse_listing(self.LISTING)
+        chunks = gtest_sweep.plan(suites, {"All/Slow.C/0": 300, "All/Slow.D/0": 300}, single="Vulkan", last="Slow")
+        self.assertEqual(sorted(sum(chunks, [])), sorted(sum(suites.values(), [])))
+        self.assertEqual(chunks[0], ["Fast.A", "Fast.B"])
+        self.assertIn(["VulkanX.E"], chunks)
+        self.assertEqual(chunks[-2:], [["All/Slow.C/0"], ["All/Slow.D/0"]])
+
+
+class SweepResults(unittest.TestCase):
+    def sweep(self, folder: str, repeat: int = 1) -> gtest_sweep.Sweep:
+        return gtest_sweep.Sweep(argparse.Namespace(program="tests.exe", out=folder, repeat=repeat), [])
+
+    def test_a_crash_costs_one_case_and_that_one_gets_two_more_tries(self) -> None:
+        log = "[ RUN      ] S.A\n[       OK ] S.A (3 ms)\n[ RUN      ] S.B\n"
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
+            sweep = self.sweep(folder)
+            sweep.record("p0", ["S.A", "S.B", "S.C"], (-1073741819, False, 1.0, log))
+            self.assertEqual(sweep.cases["S.A"]["status"], "OK")
+            self.assertEqual([cases for _, cases in sweep.queue], [["S.B"], ["S.C"]])
+            for _ in range(2):
+                sweep.record("p1", ["S.B"], (-1073741819, False, 1.0, "[ RUN      ] S.B\n"))
+            self.assertEqual(sweep.cases["S.B"]["status"], "CRASH")
+
+    def test_a_program_that_runs_nothing_fails_every_case_instead_of_looping(self) -> None:
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
+            sweep = self.sweep(folder)
+            sweep.record("p0", ["S.A", "S.B"], (3, False, 0.1, "missing DLL"))
+            self.assertFalse(sweep.queue)
+            self.assertEqual({r["status"] for r in sweep.cases.values()}, {"CRASH"})
+
+
+@unittest.skipUnless(sys.platform == "win32", "Win32 desktops")
+class HiddenDesktop(unittest.TestCase):
+    def start(self, folder: str, program: str, *options: str) -> tuple[int, dict, str]:
+        report, log = Path(folder) / "report.json", Path(folder) / "log.txt"
+        command = [sys.executable, str(HERE / "steam/hidden_desktop.py"), "--report", str(report), "--log", str(log)]
+        done = subprocess.run(
+            [*command, *options, "--", sys.executable, "-c", program],
+            timeout=120, creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True, text=True,
+        )  # fmt: skip
+        self.assertTrue(report.exists(), done.stderr)
+        return done.returncode, json.loads(report.read_text(encoding="utf-8")), log.read_text()
+
+    def test_it_returns_the_programs_exit_code_and_output(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            code, report, log = self.start(folder, "import sys; print('ran'); sys.exit(7)")
+        self.assertEqual((code, report["exit"], log.strip()), (7, 7, "ran"))
+        self.assertEqual((report["seen"], report["desktop_closed"]), ([], True))
+
+    def test_a_program_that_never_ends_is_ended_with_its_children(self) -> None:
+        child = "import subprocess, sys, time; print(subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']).pid, flush=True); time.sleep(60)"
+        with tempfile.TemporaryDirectory() as folder:
+            code, _, log = self.start(folder, child, "--timeout", "4")
+        self.assertEqual(code, 91)
+        listed = subprocess.run(["tasklist", "/FI", f"PID eq {log.strip()}", "/NH"], capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        self.assertNotIn("python", listed.stdout.lower())
+
+
+if __name__ == "__main__":
+    unittest.main()

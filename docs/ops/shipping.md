@@ -285,6 +285,50 @@ close on its own.
 
 ## KESTREL playtest candidate
 
+One command builds, packs and checks both ZIPs from the checked-out commit and copies them, with the
+symbols, to one folder:
+
+```powershell
+./scripts/steam/New-KestrelCandidate.ps1 -Destination D:/Presentations/Kestrel-CP2 -HiddenDesktop
+```
+
+It needs a clean checkout and stops at the first problem. Nothing is copied before every check has passed: the
+builders' own refusals (below), every texture of an imported material in the pack
+(`check_asset_pack.py`), and `Test-KestrelPlaytest.ps1` and `Test-KestrelBenchmark.ps1` on the ZIPs. About
+45 minutes with a warm compiler cache.
+
+- **`-HiddenDesktop`** adds the launcher, save and load, menu round trip and First Descent checks on Vulkan and
+  OpenGL. The game runs windowed on a Win32 desktop that is never switched to (`hidden_desktop.py`), so it does not
+  disturb whoever uses the PC. The run ends itself if a window or the focus reaches the visible desktop. Claim
+  the GPU first.
+- **Not on a hidden desktop:** `-Settings`, the benchmark, full screen, a display mode or vertical sync. They need
+  the word of the person at the PC.
+- **Pictures of the packaged game** work there on Vulkan (`hidden_desktop.py --steps`). On OpenGL the window keeps showing
+  its splash; take those from the windowless captures of `Kestrel-Tests`.
+
+**The tests of a candidate** run on its exact commit, in Release, with [gtest_sweep.py](../../scripts/gtest_sweep.py) under a
+correctness claim. With three processes on the RTX 4090 PC: KESTREL 3 minutes, Vulkan 3, OpenGL about 90.
+
+```powershell
+$tests = 'build-cached/OloEngine/tests/Release/OloEngine-Tests.exe'
+python scripts/gtest_sweep.py build-cached/GameModule/KestrelProject/Release/Kestrel-Tests.exe --out build-cached/sweep/kestrel
+python scripts/gtest_sweep.py $tests --cwd OloEditor --out build-cached/sweep/vk --per-suite `
+    --filter-file OloEngine/tests/vulkan_scene_filter.txt -- --olo-rhi=vulkan --olo-require-vulkan
+python scripts/gtest_sweep.py $tests --cwd OloEditor --out build-cached/sweep/gl --single 'Vulkan|GpuPathTracerDevice' `
+    --last 'Dog|Groom|Breed|Fox|Hair|Fur|Skin|Drift'
+python scripts/gtest_sweep.py $tests --cwd OloEditor --out build-cached/sweep/again --workers 1 --failed build-cached/sweep/gl/results.json --repeat 3
+```
+
+What the CP1 night taught:
+
+- **Look at the packaged game after Continue**, beside a new game. CP1's ground had lost its snow after every load,
+  and no test and no launcher check saw it.
+- **Keep the PC quiet during a sweep.** Tests with a 30 s limit fail beside a compile or a render and pass alone.
+- **A fix changes the commit**, so editor and runtime are built and both ZIPs packed again: plan an hour.
+- **A packed material tries the recorded source path first.** On the PC that cooked it a missing texture therefore looks fine.
+
+### The steps by hand
+
 Build a Windows Release editor and runtime with the KESTREL native module and C# enabled.
 Run these commands from the repository root in an x64 Visual Studio developer shell.
 

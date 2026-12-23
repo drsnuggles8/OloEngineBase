@@ -263,6 +263,17 @@ repos:
       pass_filenames: false
       files: '^scripts/(test_kestrel_package\.py|steam/(KestrelPackage\.psm1|Build-Kestrel\w+\.ps1|RunBenchmark\.cmd))$'
 
+    - id: kestrel-candidate-tests
+      name: the checks of a KESTREL candidate still find a missing texture and a crash
+      description: >-
+        Runs the offline unit tests of the tools scripts/steam/New-KestrelCandidate.ps1
+        and a candidate's test sweep use: check_asset_pack.py, hidden_desktop.py (on
+        Windows) and gtest_sweep.py.
+      entry: python -m unittest discover -s scripts -p test_kestrel_candidate.py
+      language: system
+      pass_filenames: false
+      files: '^scripts/(test_kestrel_candidate\.py|gtest_sweep\.py|steam/(check_asset_pack|hidden_desktop)\.py)$'
+
     - id: fleet-tests
       name: worktree gate and fleet decisions stay pinned
       description: >-
