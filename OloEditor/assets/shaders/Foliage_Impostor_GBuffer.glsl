@@ -135,12 +135,13 @@ void main()
     // to the viewer, is the side the eye sees.
     if (u_WindWeights.w <= 0.5)
     {
-        float snowCover = oloFoliageSnowCoverSpread(oloFoliageSnowLoad(v_PivotWorld.xz + u_WindFlags.xz), worldN, card.NormalLength, V,
+        float snowLoad = oloFoliageSnowLoad(v_PivotWorld.xz + u_WindFlags.xz);
+        float snowCover = oloFoliageSnowCoverSpread(snowLoad, worldN, card.NormalLength, V,
                                               v_CardWorld - v_PivotWorld);
         vec2 foot = v_PivotWorld.xz + u_WindFlags.xz;
         snowCover = oloImpostorCrownSnow(snowCover, oloFoliageSnowLump(v_CardWorld - v_PivotWorld, foot),
                                          oloFoliageSnowNoise(vec3(foot.x, 3.7, foot.y) * 0.9));
-        oloFoliageSnowApply(snowCover, card.Albedo, worldN, roughness, leafThickness);
+        oloFoliageSnowApply(snowCover, snowLoad, card.Albedo, worldN, roughness, leafThickness);
         card.Albedo *= oloImpostorCrownShade();
     }
     o_GBufferAlbedo   = vec4(u_WindWeights.w > 0.5 ? vec3(0.0) : card.Albedo, metallic);

@@ -40,6 +40,9 @@ A cell can be far larger than what is drawn: KESTREL's are 62.5 m. The shader ad
   squares. Read it with `oloSnowReliefScattered`, and fade a tile out before it is a few pixels wide.
 - **A far crown needs its own snow pattern.** Boughs smaller than a pixel average to one grey, so the distance
   impostor puts more snow on the open top, less low down, in lumps, and varies it by tree (`oloImpostorCrownSnow`).
+- **Check the trees from the side as well as from above.** A far texel holds many boughs and one level normal,
+  which holds no snow, so a forest across the valley turned green. Where a pixel holds many boughs the impostor
+  shows at least `oloSnowMeanTreeCover`, in patches. The load also cuts the light that shines through a crown from behind.
 - **Keep the relief in half floats.** Eight bits step the slope, and a low sun draws the steps as facets.
 - **A leaf thickness map also carries snow catch in green** ([foliage-leaf-material.md](foliage-leaf-material.md)).
 - The far forest is a colour on the terrain. `oloSnowMeanTreeCover` keeps it as white as the trees in

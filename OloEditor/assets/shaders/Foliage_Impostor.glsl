@@ -179,11 +179,12 @@ void main()
 
     // Snow, by the call the near tree makes (issue #2165): the atlas normal, turned
     // to the viewer, is the side the eye sees.
-    float snowCover = oloFoliageSnowCoverSpread(oloFoliageSnowLoad(v_PivotWorld.xz + u_WindFlags.xz), N, card.NormalLength, V, v_CardWorld - v_PivotWorld);
+    float snowLoad = oloFoliageSnowLoad(v_PivotWorld.xz + u_WindFlags.xz);
+    float snowCover = oloFoliageSnowCoverSpread(snowLoad, N, card.NormalLength, V, v_CardWorld - v_PivotWorld);
     vec2 foot = v_PivotWorld.xz + u_WindFlags.xz;
     snowCover = oloImpostorCrownSnow(snowCover, oloFoliageSnowLump(v_CardWorld - v_PivotWorld, foot),
                                      oloFoliageSnowNoise(vec3(foot.x, 3.7, foot.y) * 0.9));
-    oloFoliageSnowApply(snowCover, card.Albedo, N, roughness, leafThickness);
+    oloFoliageSnowApply(snowCover, snowLoad, card.Albedo, N, roughness, leafThickness);
     if (u_WindWeights.w <= 0.5)
         card.Albedo *= oloImpostorCrownShade();
 

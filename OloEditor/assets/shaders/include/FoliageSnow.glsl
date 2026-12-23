@@ -109,12 +109,19 @@ float oloFoliageSnowCoverSpread(float load, vec3 meanN, float normalLength, vec3
     float up = meanN.y * kept;
     float clump = oloFoliageSnowClump(plantPos, pixel);
     float facing = smoothstep(0.0, 0.12, dot(meanN, V));
-    return facing * (oloFoliageSnowCoverFromUp(load, up - spread, clump) + oloFoliageSnowCoverFromUp(load, up, clump) +
-                     oloFoliageSnowCoverFromUp(load, up + spread, clump)) / 3.0;
+    float cover = (oloFoliageSnowCoverFromUp(load, up - spread, clump) + oloFoliageSnowCoverFromUp(load, up, clump) +
+                   oloFoliageSnowCoverFromUp(load, up + spread, clump)) / 3.0;
+    // A pixel that holds many boughs has one level normal, which holds no snow, and a forest
+    // seen from the side lost its winter as it receded. There the crown's own share is the
+    // least it shows, still in patches: the plain mean would turn it one flat grey.
+    float share = oloSnowMeanTreeCover(load) * mix(0.2, 1.8, clump);
+    return facing * max(cover, share * smoothstep(0.25, 0.70, pixel));
 }
 
-void oloFoliageSnowApply(float cover, inout vec3 albedo, inout vec3 normal, inout float roughness, inout float thickness)
+void oloFoliageSnowApply(float cover, float load, inout vec3 albedo, inout vec3 normal, inout float roughness, inout float thickness)
 {
+    // Sun behind a loaded crown meets the snow on every bough before it gets here.
+    thickness *= 1.0 - 0.75 * load;
     if (cover <= 0.0)
         return;
     albedo = mix(albedo, u_FoliageSnowTree.rgb, cover);

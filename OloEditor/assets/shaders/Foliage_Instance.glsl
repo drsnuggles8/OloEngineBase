@@ -272,9 +272,10 @@ void main()
     // SNOW IN THE TREES (issue #2165), by the side of the leaf the eye sees and
     // before its normal map. Every foliage program makes this call.
     // After the view normal above, which the impostor's prepass writes without snow.
-    float snowCover = oloFoliageSnowCover(oloFoliageSnowLoad(v_PlantPivot.xz + u_WindFlags.xz),
+    float snowLoad = oloFoliageSnowLoad(v_PlantPivot.xz + u_WindFlags.xz);
+    float snowCover = oloFoliageSnowCover(snowLoad,
                                           oloFoliageFaceNormal(leaf.GeometricNormal, V), V, v_WorldPos - v_PlantPivot, leaf.SnowCatch);
-    oloFoliageSnowApply(snowCover, leaf.Albedo, leaf.Normal, leaf.Roughness, leaf.Thickness);
+    oloFoliageSnowApply(snowCover, snowLoad, leaf.Albedo, leaf.Normal, leaf.Roughness, leaf.Thickness);
 
     // Foliage is never metallic and carries no baked AO map. Matching the
     // G-Buffer writer, which writes exactly these two constants.
