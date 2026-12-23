@@ -932,8 +932,14 @@ namespace OloEngine::Tests::Film
             for (const auto& instance : group.Instances)
                 inside(entity, world * instance.Transform, group.MeshSource->GetBoundingBox());
         }
+        for (const auto id : m_Scene.GetAllEntitiesWith<TransformComponent, VirtualMeshComponent>())
+        {
+            const auto& mesh = Entity{ id, &m_Scene }.GetComponent<VirtualMeshComponent>();
+            if (mesh.m_Enabled && mesh.m_MeshSource != 0)
+                ++unknown;
+        }
         if (unknown > 0)
-            Note("some objects have no mesh loaded without a GPU, so the camera was not checked against them");
+            Note("some objects have no mesh loaded here, so the camera was not checked against them");
         return found;
     }
 

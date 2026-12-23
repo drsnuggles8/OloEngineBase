@@ -70,6 +70,44 @@ class PlanFiles(Case):
         (self.editor / "c.json").write_text("{}")
         self.assertIn("None.olo", film.missing_files(self.plan, self.editor)[0])
 
+    def test_a_plans_id_deletes_nothing_outside_the_output_folder(self):
+        victim = self.root / "victim"
+        (victim / "check").mkdir(parents=True)
+        (victim / "check/thesis.txt").write_text("years of work")
+        for bad in (str(victim), "../victim", "..", "", "Upper", 7, None):
+            self.plan["id"] = bad
+            self.save_plan()
+            with self.subTest(id=bad), mock.patch.object(film.subprocess, "run") as process:
+                code, text = self.main("check", self.plan_file, "--exe", self.exe)
+                self.assertEqual(code, 2, text)
+                self.assertIn("'id'", text)
+                process.assert_not_called()
+        self.assertEqual(sorted(f.name for f in victim.rglob("*")), ["check", "thesis.txt"])
+
+    def test_an_output_folder_with_somebody_elses_files_is_refused(self):
+        out = self.root / "work"
+        (out / "check").mkdir(parents=True)
+        (out / "check/thesis.txt").write_text("years of work")
+        with mock.patch.object(film.subprocess, "run") as process:
+            code, text = self.main("check", self.plan_file, "--exe", self.exe, "--out", out)
+        self.assertEqual(code, 2)
+        self.assertIn("thesis.txt", text)
+        self.assertTrue((out / "check/thesis.txt").is_file())
+        process.assert_not_called()
+        # Its own earlier output is replaced.
+        (out / "check/thesis.txt").unlink()
+        (out / "check/frames").mkdir()
+        (out / "check/film.json").write_text("{}")
+        film.fresh_folder(out / "check")
+        self.assertEqual(list((out / "check").iterdir()), [])
+
+    def test_the_plan_as_played_never_replaces_the_plan(self):
+        before = self.plan_file.read_text()
+        code, text = self.main("check", self.plan_file, "--exe", self.exe, "--out", self.root, "--path", "Forward")
+        self.assertEqual(code, 2)
+        self.assertIn("--out", text)
+        self.assertEqual(self.plan_file.read_text(), before)
+
     def test_a_build_tree_is_not_the_checkout(self):
         self.assertEqual(film.worktree_of(self.exe), self.root.resolve())
 
@@ -94,6 +132,13 @@ class Rows(unittest.TestCase):
         self.assertIn("digest: d1 against other", film.compare_rows(a, b, film.OBSERVED))
         self.assertIn("1 rows against 2", film.compare_rows(a[:1], [row(0), row(1)], film.OBSERVED))
 
+    def test_rows_without_a_digest_never_read_as_an_equal_state(self):
+        bare = [row(0, digest=None), row(1, digest=None)]
+        self.assertIsNone(film.compare_rows(bare, bare, film.OBSERVED))
+        self.assertIn("not compared", film.compared_state(bare, bare))
+        self.assertEqual(film.compared_state([row(0)], [row(0)]), "state digests included")
+        self.assertIn("1 of 3 rows", film.compared_state([row(0), row(1)], [row(0, digest=None)]))
+
     def test_a_sheet_of_many_keeps_both_ends(self):
         shown = film.spread_over(list(range(241)), film.SHEET_PICTURES)
         self.assertEqual((len(shown), shown[0], shown[-1]), (film.SHEET_PICTURES, 0, 240))
@@ -107,10 +152,10 @@ class Runs(Case):
         (directory / "film.json").write_text(json.dumps(data))
         return data
 
-    def player(self, filmed):
+    def player(self, filmed, checked=None):
         def play(exe, plan, out, backend, timeout):
             self.played.append(backend)
-            return self.fake(out, [row(0), row(1), row(2)] if backend is None else filmed, "dry-run" if backend is None else "film")
+            return self.fake(out, checked or [row(0), row(1), row(2)] if backend is None else filmed, "dry-run" if backend is None else "film")
         self.played = []
         return mock.patch.object(film, "play", side_effect=play)
 
@@ -124,6 +169,18 @@ class Runs(Case):
         self.assertEqual((code, self.played), (0, [None, "opengl", "vulkan"]))
         self.assertIn("Nobody has looked", text)
         self.assertNotIn("pass", text.lower())
+        self.assertEqual(text.count("state digests included"), 2)
+
+    def test_a_world_with_no_digest_is_never_reported_as_compared(self):
+        bare = [row(i, digest=None) for i in range(3)]
+        with self.player(bare, bare):
+            code, text = self.main("run", self.plan_file, "--exe", self.exe, "--no-sheet", "--backend", "opengl", "--repeat", 2)
+        self.assertEqual(code, 0, text)
+        self.assertNotIn("digests included", text)
+        self.assertEqual(text.count("the game's state was not compared"), 3)
+        folder = self.root / film.OUTPUT / "t/opengl_Deferred"
+        _, text = self.main("compare", folder, folder)
+        self.assertIn("the game's state was not compared", text)
 
     def test_the_dry_runs_problem_keeps_the_gpu_idle(self):
         def play(exe, plan, out, backend, timeout):
@@ -152,46 +209,141 @@ class Runs(Case):
         self.assertTrue(set(colours) <= seen)
 
 
-class Live(unittest.TestCase):
+class Live(Case):
     """A stand-in editor whose clock moves only when it is stepped."""
 
     class Client:
-        def __init__(self):
+        def __init__(self, project):
+            self.project = project
             self.ticks = 7
+            self.frames = 40
+            self.origin = [0.0, 0.0, 0.0]
+            self.digest = {"available": True, "digest": "x", "instant": "9007199254740993"}
+            self.parents = {}
             self.calls = []
+            self.shots = None
+
+        def named(self, name):
+            return [arguments for called, arguments in self.calls if called == name]
 
         def tool(self, name, **arguments):
             self.calls.append((name, arguments))
             if name == "olo_editor_step":
                 self.ticks += arguments["frames"]
+                self.origin = [100.0 * self.ticks, 0.0, 0.0]  # the floating origin follows the player
                 return {}
             if name == "olo_game_state_digest":
-                return {"simulationTick": self.ticks, "digest": "x"}
+                return {"simulationTick": self.ticks, **self.digest}
             if name == "olo_scene_list_entities":
-                return {"entities": [{"id": "1", "name": "Hut"}, {"id": "2", "name": "Old Camera"}, {"id": "3", "name": "Strategy Camera"}]}
+                return {"entities": [{"id": i, "name": n, **({"parent": self.parents[i]} if i in self.parents else {})}
+                                     for i, n in (("1", "Hut"), ("2", "Old Camera"), ("3", "Strategy Camera"))]}
             if name == "olo_entity_list_fields":
                 primary = {"2": False, "3": True}.get(arguments["entity"])
                 fields = [] if primary is None else [{"component": "CameraComponent", "fields": [{"field": "Primary", "value": primary}]}]
                 return {"components": fields}
             if name == "olo_scene_summary":
-                return {"isPlaying": True}
+                return {"hasActiveScene": True, "isPlaying": True, "projectDirectory": str(self.project), "worldOrigin": self.origin}
             if name == "olo_editor_pause":
                 return {"paused": True}
+            if name == "olo_scene_open":
+                return {"ok": True}
+            if name in ("olo_scene_play", "olo_entity_set_field"):
+                return {}
+            if name == "olo_screenshot":
+                self.frames += 8
+                shot = self.shots / f"{len(self.named(name))}.png"
+                shot.write_text("")
+                return {"path": str(shot)}
+            if name == "olo_perf_snapshot":
+                self.frames += 1
+                return {"renderFrameNumber": self.frames, "drawCalls": 5, "triangles": 6, "crowdMembersSubmitted": 7, "cpuMs": 1.0, "gpuMs": None}
             raise RuntimeError(f"unexpected {name}")
 
+    def setUp(self):
+        super().setUp()
+        self.client = self.Client(self.editor / "P")
+        self.client.shots = self.root / "shots"
+        self.client.shots.mkdir()
+
+    def film_live(self, *arguments, checked=None):
+        """The command itself, with the dry run and the editor stood in for."""
+        def play(exe, plan, out, backend, timeout):
+            out.mkdir(parents=True, exist_ok=True)
+            rows = checked or [row(0), row(1), row(2)]
+            (out / "rows.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+            return report(rows, "dry-run")
+        discovery = self.root / "editor.json"
+        discovery.write_text("{}")
+        with mock.patch.object(film, "play", side_effect=play), \
+             mock.patch.dict(film.sys.modules, {"editor_mcp": mock.Mock(Client=lambda _: self.client)}):
+            code, text = self.main("live", self.plan_file, "--exe", self.exe, "--discovery", discovery, "--no-sheet", *arguments)
+        directory = self.root / film.OUTPUT / "t/live"
+        rows = film.read_rows(directory) if (directory / "rows.jsonl").is_file() else []
+        return code, text, rows, directory
+
     def test_it_steps_exactly_and_finds_the_primary_camera(self):
-        client = self.Client()
-        editor = film.LiveEditor(client)
+        editor = film.LiveEditor(self.client)
         editor.step(150)
-        self.assertEqual(client.ticks, 157)
-        self.assertEqual([a["frames"] for n, a in client.calls if n == "olo_editor_step"], [60, 60, 30])
+        self.assertEqual(self.client.ticks, 157)
+        self.assertEqual([a["frames"] for a in self.client.named("olo_editor_step")], [60, 60, 30])
         self.assertEqual(editor.camera(None), "3")
 
     def test_what_an_editor_cannot_load_is_refused_with_the_way_out(self):
-        editor = film.LiveEditor(self.Client())
+        editor = film.LiveEditor(self.client)
+        plan = {"project": "P", "input": {"fixture": "f"}}
         with self.assertRaisesRegex(film.FilmError, "--as-is"):
-            editor.start({"project": "P", "input": {"fixture": "f"}}, as_is=False)
-        editor.start({"project": "P", "input": {"fixture": "f"}}, as_is=True)
+            editor.start(plan, as_is=False, project=self.client.project)
+        editor.start(plan, as_is=True, project=self.client.project)
+
+    def test_another_projects_editor_is_refused_before_it_opens_a_scene(self):
+        self.client.project = self.root / "Q"
+        for arguments in ([], ["--as-is"]):
+            with self.subTest(arguments=arguments):
+                code, text, _, _ = self.film_live(*arguments)
+                self.assertEqual(code, 2, text)
+                self.assertIn("the plan was checked in", text)
+        self.assertEqual(self.client.named("olo_scene_open"), [])
+
+    def test_an_editor_that_cannot_say_where_its_origin_is_is_refused(self):
+        with mock.patch.object(self.client, "tool", side_effect=lambda name, **a: {"hasActiveScene": True, "isPlaying": True}):
+            code, text, _, _ = self.film_live("--as-is")
+        self.assertEqual(code, 2)
+        self.assertIn("older than this tool", text)
+
+    def test_the_camera_stands_at_the_absolute_place_the_row_names(self):
+        code, text, rows, _ = self.film_live()
+        self.assertEqual(code, 0, text)
+        written = [a["value"] for a in self.client.named("olo_entity_set_field") if a["field"] == "Translation"]
+        # Two steps a picture, from tick 7: the origin is 0, then 900, then 1100 m along x.
+        for value, filmed, origin in zip(written, rows, (0.0, 900.0, 1100.0), strict=True):
+            self.assertAlmostEqual(value[0] + origin, filmed["camera"]["position"][0])
+            self.assertAlmostEqual(value[2], filmed["camera"]["position"][2])
+
+    def test_an_attached_camera_is_refused(self):
+        self.client.parents["3"] = "99"
+        code, text, _, _ = self.film_live()
+        self.assertEqual(code, 2)
+        self.assertIn("attached to the entity 99", text)
+
+    def test_a_live_row_has_the_clock_the_state_and_the_frame(self):
+        code, text, rows, _ = self.film_live()
+        self.assertEqual(code, 0, text)
+        self.assertEqual([r["tick"] for r in rows], [7, 9, 11])
+        self.assertEqual([r["step"] for r in rows], [0, 2, 4])
+        self.assertAlmostEqual(rows[2]["seconds"], 4 / 60)
+        self.assertEqual(rows[1]["instant"], 9007199254740993)
+        self.assertEqual(rows[1]["frame"], {"draw_calls": 5, "triangles": 6, "crowd_members": 7})
+        self.assertEqual(rows[1]["timing"]["cpu_ms"], 1.0)
+        self.assertNotIn("no state digest", text)
+
+    def test_an_editor_without_a_digest_is_not_reported_as_having_one(self):
+        self.client.digest = {"available": False, "reason": "No game module is active"}
+        code, text, rows, directory = self.film_live()
+        self.assertEqual(code, 0, text)
+        self.assertIsNone(rows[0]["digest"])
+        self.assertIsNone(rows[0]["instant"])
+        self.assertIn("no state digest: none: No game module is active", text)
+        self.assertNotIn("every row", film.read_json(directory / "film.json")["digest"])
 
 
 if __name__ == "__main__":

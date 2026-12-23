@@ -32,7 +32,12 @@ The binary is `OloEngine-Tests`, from `build-cached`'s Release configuration. `-
 | Taking pictures did not change the run | The check plays the same steps with rendering off. `run` compares each film's rows, state digests included, with the check's. |
 | Both backends played the same thing | Both are compared with the same check. |
 
-Not compared: frame times and pixels. Both are in the row (`timing`, `image`) for you to read.
+A world without a game module has no state digest. Its rows still compare the camera, the clock and the
+columns, and the tool then says that the game's state was not compared.
+
+Not compared: frame times and pixels. Both are in the row (`timing`, `image`) for you to read. A row's
+draw counts and CPU time are those of its own picture's frame. The GPU's time comes back some frames
+late, so it is named `gpu_ms_of_an_earlier_frame`.
 
 ## Commands
 
@@ -48,7 +53,8 @@ Not compared: frame times and pixels. Both are in the row (`timing`, `image`) fo
 Output goes to `OloEditor/assets/tests/visual/films/<id>/`, which is git-ignored: `check/`,
 `opengl_Deferred/` and so on. Each folder has `frames/0000.png`, `sheet.png`, `rows.jsonl`,
 `film.json` (the build, the problems, the notes) and `run.log`. A sheet holds up to 48 pictures,
-evenly spread, and says when it leaves some out.
+evenly spread, and says when it leaves some out. A run replaces the folders an earlier run wrote, and
+refuses a folder that holds anything else.
 
 ## A plan
 
@@ -64,7 +70,7 @@ is refused, so a misspelt one cannot film something else.
 | `pace_level` | The clock's speed level while filming. Default: the world's own. |
 | `pictures`, `steps_per_picture`, `step_seconds` | How many pictures, and the steps from one to the next (default 1 step of 1/60 s). Every step is rendered, so motion vectors and temporal effects are those of play. |
 | `warmup_frames` | Frames rendered at the first pose with the world held (default 60). |
-| `picture` | `width`, `height`, `path`, `quality`, `upscale`, `msaa`, `taa`, `exposure`. What is absent stays as the project has it. |
+| `picture` | `width`, `height`, `path`, `quality`, `upscale`, `msaa`, `taa`, `exposure`. `path` is Deferred when absent, whatever the scene names. Anything else absent stays as the scene was authored, with the project's quality setting over it. |
 | `camera` | `fov`, `near`, `far` and one move, below. |
 | `ground_clearance` | Metres the camera must stay above the ground (default 0.5). |
 | `may_be_inside` | Objects whose box the camera may be in, such as a sky dome. |
@@ -89,7 +95,8 @@ terrain. Use them: a hand-written height is how a camera ends up in a hill.
 
 It says so in a `note`, never by silence: plants of a layer whose mesh is not an `.obj` are checked as
 plain cylinders, a splat map that thins a layer does not exist without a GPU, a streamed terrain is
-not loaded, and an object whose mesh did not load is not checked. It cannot see a camera that looks
+not loaded, the distant terrain around a recipe's own height field is not checked, and neither is an
+object whose mesh did not load. It cannot see a camera that looks
 the wrong way or a subject that is too small. That is what looking is for.
 
 ## In a running editor
@@ -98,8 +105,10 @@ the wrong way or a subject that is too small. That is what looking is for.
 ([run-oloengine](../../.claude/skills/run-oloengine/SKILL.md)). It pauses the game, steps it, puts the
 game's own camera at each pose and takes a fresh screenshot. Use it for what only the editor shows:
 the C# HUD, the present, a world you built by hand (`--as-is` films the game that is playing). The
-editor has its own scripts and starting steps, so its rows are not held against the check's. It cannot
-load a fixture, a save or a trace: film those with `run`. `views` needs `olo_game_state_views` (#2160).
+editor has its own scripts and starting steps, so its rows are not held against the check's: each has the
+editor's own clock, digest and frame statistics. It cannot load a fixture, a save or a trace: film those
+with `run`. It refuses an editor with another project open, and a primary camera that is attached to
+another entity. `views` needs `olo_game_state_views` (#2160).
 The game stays paused at the end.
 
 ## For a module and its host

@@ -36,6 +36,10 @@ OBSERVED = {"file", "frame", "timing", "image"}
 # Two films of one plan must agree on the frame's work too, and only differ in time and pixels.
 UNREPEATABLE = {"file", "timing", "image"}
 
+# What this tool writes into a folder it owns. Nothing else is ever deleted.
+OWN_FILES = {"rows.jsonl", "film.json", "run.log", "frames", "sheet.png"}
+
+PLAN_ID = re.compile(r"[a-z0-9-]+")  # as ParsePlan has it
 SHEET_PICTURES = 48
 FLAT_SPREAD = 2.0  # luminance steps out of 255
 
@@ -116,11 +120,20 @@ def find_exe(args) -> Path:
     return exe.resolve()
 
 
+def fresh_folder(directory: Path) -> None:
+    """Empties a folder an earlier run wrote. One that holds anything else is somebody's: refused."""
+    if directory.exists():
+        foreign = sorted(entry.name for entry in directory.iterdir() if entry.name not in OWN_FILES) if directory.is_dir() else [directory.name]
+        if foreign:
+            raise FilmError(f"{directory} holds something this tool did not write ({', '.join(foreign[:3])}), so it is not replaced. "
+                            "Give another --out.")
+        shutil.rmtree(directory)
+    directory.mkdir(parents=True)
+
+
 def play(exe: Path, plan_file: Path, out: Path, backend: str | None, timeout: float) -> dict:
     """One process: a dry run (backend None) or a film. Returns its film.json."""
-    if out.exists():
-        shutil.rmtree(out)
-    out.mkdir(parents=True)
+    fresh_folder(out)
     command = [str(exe), f"--olo-film={plan_file}", f"--olo-film-out={out}",
                # One process films one world: the ceiling is for suites that pile them up.
                "--olo-rss-ceiling-mb=0"]
@@ -178,6 +191,17 @@ def compare_rows(a: list[dict], b: list[dict], ignore: set[str]) -> str | None:
         if found:
             return f"picture {left['picture']}: {found}"
     return None if len(a) == len(b) else f"{len(a)} rows against {len(b)}"
+
+
+def compared_state(*runs: list[dict]) -> str:
+    """What equal rows say about the game's state. Two rows without a digest are equal too, and prove nothing about it."""
+    rows = [row for run in runs for row in run]
+    without = sum(1 for row in rows if not row.get("digest"))
+    if not without:
+        return "state digests included"
+    if without == len(rows):
+        return "but no row has a state digest: the camera, the clock and the columns agree, the game's state was not compared"
+    return f"but {without} of {len(rows)} rows have no state digest"
 
 
 # ── Pictures ───────────────────────────────────────────────────────────────
@@ -281,11 +305,18 @@ def prepare(args, exe: Path) -> tuple[Path, dict, Path]:
         known = ", ".join(sorted(p.stem for p in (Path(__file__).parent / "plans").glob("*.json")))
         raise FilmError(f"no plan file {args.plan}, and no plan of that name (there are: {known})")
     plan = read_json(source)
+    if not isinstance(plan, dict) or not isinstance(plan.get("input"), dict):
+        raise FilmError(f"{source} is not a plan: it needs an object with an 'input' object (docs/guides/play-and-film.md)")
+    # Before any path is made of it: the id names the output folder.
+    if not isinstance(plan.get("id"), str) or not PLAN_ID.fullmatch(plan["id"]):
+        raise FilmError(f"{source}: 'id' names the output folder: lowercase letters, digits and '-' only")
     if getattr(args, "path", None):
         plan.setdefault("picture", {})["path"] = args.path
-    out = Path(args.out).resolve() if args.out else worktree_of(exe) / OUTPUT / str(plan.get("id", source.stem))
-    out.mkdir(parents=True, exist_ok=True)
+    out = Path(args.out).resolve() if args.out else worktree_of(exe) / OUTPUT / plan["id"]
     file = out / "plan.json"
+    if file == source.resolve():
+        raise FilmError(f"--out would write the plan as played over {source}. Give another --out.")
+    out.mkdir(parents=True, exist_ok=True)
     file.write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
     return file, plan, out
 
@@ -307,7 +338,7 @@ def film(args, exe: Path, plan_file: Path, out: Path, label: str, backend: str, 
     if baseline is not None and good:
         difference = compare_rows(baseline, rows, OBSERVED)
         print(f"  PROBLEM (capture) the filmed run is not the unfilmed one: {difference}" if difference
-              else f"  rows equal the unfilmed run's: {len(rows)}, digests included")
+              else f"  rows equal the unfilmed run's: {len(rows)}, {compared_state(baseline, rows)}")
         good = good and difference is None
     for fact in picture_facts(rows):
         print(f"  {fact}")
@@ -339,8 +370,10 @@ def command_run(args) -> int:
             if first is None:
                 first = directory
             elif fine:
-                difference = compare_rows(read_rows(first), read_rows(directory), UNREPEATABLE)
-                print(f"  PROBLEM (repeat) {difference}" if difference else f"  rows equal {first.name}'s, the frames' work included")
+                one, other = read_rows(first), read_rows(directory)
+                difference = compare_rows(one, other, UNREPEATABLE)
+                print(f"  PROBLEM (repeat) {difference}" if difference
+                      else f"  rows equal {first.name}'s, the frames' work included, {compared_state(one, other)}")
                 good &= difference is None
     print(f"Output: {out}")
     print("The files are complete. Nobody has looked at the pictures yet." if good else "Not complete: see the problems above.")
@@ -367,7 +400,7 @@ def command_pair(args) -> int:
     before, after = read_rows(made["before"]), read_rows(made["after"])
     difference = compare_rows(before, after, OBSERVED)
     print(f"the two builds play it differently, from {difference}" if difference
-          else "both builds play it the same: equal rows, digests included")
+          else f"both builds play it the same: equal rows, {compared_state(before, after)}")
     both = spread_over(list(zip(before, after)), SHEET_PICTURES // 2)
     if both:
         target = made["after"].parent / f"pair_{backend}.png"
@@ -382,8 +415,9 @@ def command_pair(args) -> int:
 def command_compare(args) -> int:
     a, b = Path(args.a), Path(args.b)
     modes = {read_json(directory / "film.json")["mode"] for directory in (a, b)}
-    difference = compare_rows(read_rows(a), read_rows(b), OBSERVED if modes != {"film"} else UNREPEATABLE)
-    print(difference or f"equal: {len(read_rows(a))} rows")
+    one, other = read_rows(a), read_rows(b)
+    difference = compare_rows(one, other, OBSERVED if modes != {"film"} else UNREPEATABLE)
+    print(difference or f"equal: {len(one)} rows, {compared_state(one, other)}")
     return 1 if difference else 0
 
 
@@ -411,9 +445,23 @@ class LiveEditor:
         except RuntimeError as error:
             raise FilmError(f"{name}: {error}") from error
 
-    def start(self, plan: dict, as_is: bool) -> None:
+    def summary(self) -> dict:
+        """The scene's facts. Without the origin the camera would stand in the wrong place without a word."""
+        found = self.tool("olo_scene_summary")
+        if found["hasActiveScene"] and "worldOrigin" not in found:
+            raise FilmError("the editor's olo_scene_summary has no worldOrigin: the editor is older than this tool. Rebuild OloEditor")
+        return found
+
+    def start(self, plan: dict, as_is: bool, project: Path | None) -> None:
+        """`project`: the folder of the project the check played, None when the plan names none."""
+        summary = self.summary()
+        # Before the scene is opened: a scene name is read against the editor's own project.
+        opened = summary.get("projectDirectory")
+        if project is not None and (not opened or Path(opened).resolve() != project.resolve()):
+            raise FilmError(f"the editor has {f'the project in {opened}' if opened else 'no project'} open, and the plan was checked in "
+                            f"{project.resolve()}. Attach the editor to that one")
         if as_is:
-            if not self.tool("olo_scene_summary")["isPlaying"]:
+            if not summary["isPlaying"]:
                 raise FilmError("--as-is films a game that is playing, and the editor is not in Play")
         else:
             scene = plan["input"].get("scene")
@@ -445,6 +493,11 @@ class LiveEditor:
         for entity in sorted(candidates, key=lambda e: "camera" not in e["name"].lower()):
             for component in self.tool("olo_entity_list_fields", entity=entity["id"], component="CameraComponent")["components"]:
                 if any(field["field"] == "Primary" and field["value"] is True for field in component["fields"]):
+                    # Its transform is then relative to something that moves.
+                    parent = entity.get("parent")
+                    if parent:
+                        raise FilmError(f"the primary camera '{entity['name']}' is attached to the entity {parent}, so it cannot be put at a "
+                                        "world position from outside. Film it windowless with `run`, which has a camera of its own")
                     return entity["id"]
         raise FilmError("the playing scene has no primary camera" + (f" named like '{name}'" if name else ""))
 
@@ -466,10 +519,26 @@ class LiveEditor:
 
     def pose(self, camera: str, pose: dict) -> None:
         # The camera's own script moved it during the steps. The scene is paused, so
-        # this stands until the next ones.
-        self.tool("olo_entity_set_field", entity=camera, component="TransformComponent", field="Translation", value=pose["position"])
+        # this stands until the next ones. The floating origin may have moved too.
+        origin = self.summary()["worldOrigin"]
+        self.tool("olo_entity_set_field", entity=camera, component="TransformComponent", field="Translation",
+                  value=[absolute - zero for absolute, zero in zip(pose["position"], origin)])
         self.tool("olo_entity_set_field", entity=camera, component="TransformComponent", field="Rotation",
                   value=[-math.radians(pose["pitch"]), -math.radians(pose["yaw"]), 0.0])
+
+    def frame_number(self) -> int:
+        return self.tool("olo_perf_snapshot")["renderFrameNumber"]
+
+    def frame(self, before: int) -> tuple[dict, dict]:
+        """The work and the times of a frame drawn at the pose set after frame `before` was the last published one."""
+        # The frame after it may have been drawn before the pose, and only the next one publishes it.
+        deadline = time.monotonic() + 30
+        while (found := self.tool("olo_perf_snapshot"))["renderFrameNumber"] < before + 2:
+            if time.monotonic() > deadline:
+                raise FilmError("the editor draws no frames, so there are no frame statistics (is it minimised?)")
+            time.sleep(0.02)
+        return ({"draw_calls": found["drawCalls"], "triangles": found["triangles"], "crowd_members": found.get("crowdMembersSubmitted")},
+                {"cpu_ms": found["cpuMs"], "gpu_ms_of_an_earlier_frame": found["gpuMs"]})
 
     def views(self, columns: list[dict]) -> dict:
         out = {}
@@ -494,16 +563,19 @@ def command_live(args) -> int:
     if not discovery.is_file():
         raise FilmError(f"no editor is attached: {discovery} does not exist (run-oloengine: driver.ps1 -Action attach -AllowWrites)")
     editor = LiveEditor(Client(discovery))
-    editor.start(plan, args.as_is)
-    camera = editor.camera(args.camera)
+    project = (worktree_of(exe) / "OloEditor" / plan["project"]).parent if plan.get("project") else None
     directory = out / "live"
-    if directory.exists():
-        shutil.rmtree(directory)
-    (directory / "frames").mkdir(parents=True)
+    fresh_folder(directory)
+    (directory / "frames").mkdir()
+    editor.start(plan, args.as_is, project)
+    camera = editor.camera(args.camera)
+    first_tick = editor.tick()
     rows = []
+    no_digest = None
     for checked in read_rows(out / "check"):
         if checked["picture"] > 0:
             editor.step(plan.get("steps_per_picture", 1))
+        drawn = editor.frame_number()
         editor.pose(camera, checked["camera"])
         # Rendered fresh at the new pose, with the world held.
         shot = editor.tool("olo_screenshot", forceFrame=True, settleFrames=args.settle, maxWidth=min(4096, plan.get("picture", {}).get("width", 1920)),
@@ -512,16 +584,28 @@ def command_live(args) -> int:
             raise FilmError(f"picture {checked['picture']}: the editor answered with an old frame (is it minimised?)")
         name = f"frames/{checked['picture']:04}.png"
         shutil.move(shot["path"], directory / name)
+        work, times = editor.frame(drawn)
         state = editor.tool("olo_game_state_digest")
-        rows.append({"picture": checked["picture"], "step": checked["step"], "seconds": checked["seconds"], "instant": None,
-                     "tick": state.get("simulationTick"), "digest": state.get("digest"), "camera": checked["camera"],
-                     "views": editor.views(plan.get("views", [])), "file": name})
+        if not state["available"]:
+            no_digest = state.get("reason", "the editor gives no reason")
+        step = state["simulationTick"] - first_tick
+        rows.append({"picture": checked["picture"], "step": step, "seconds": step * LiveEditor.STEP,
+                     "instant": int(state["instant"]) if "instant" in state else None,
+                     "tick": state["simulationTick"], "digest": state.get("digest"), "camera": checked["camera"],
+                     "views": editor.views(plan.get("views", [])), "frame": work, "timing": times, "file": name})
     (directory / "rows.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
     log = worktree_of(exe) / "OloEditor/OloEngine.log"
     named = re.search(r"\[RHI\] Backend: (\w+)", log.read_text(encoding="utf-8", errors="replace")) if log.is_file() else None
+    notes = ["the lens (fov, near, far) is the game camera's own"]
+    if plan.get("hide") or plan.get("picture"):
+        notes.append("hide and picture settings are the editor's own")
+    if plan.get("entities"):
+        notes.append("the rows do not say where the plan's entities are")
+    if project is None:
+        notes.append("the plan names no project, so nobody checked that the editor plays the world the poses were checked in")
     report = {"schema_version": 1, "mode": "live", "id": plan["id"], "pictures": len(rows), "pictures_planned": plan["pictures"], "complete": True,
               "backend": named.group(1).lower() if named else "unknown", "path": "as the editor has it", "build": {"id": "the running editor"}, "problems": [],
-              "digest": "in every row", "notes": ["hide and picture settings are the editor's own"] if plan.get("hide") or plan.get("picture") else []}
+              "digest": f"none: {no_digest}" if no_digest else "in every row", "notes": notes}
     (directory / "film.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     show_report("live", report)
     if not args.no_sheet:
