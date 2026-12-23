@@ -2056,7 +2056,8 @@ namespace Kestrel::Guests
             const u64 house = Arrival::Pack(Arrival::HouseOf(guest.Id).At);
             const u64 open = at - at % kSecondsPerDay + config.LiftsOpenSecond;
             const u64 earliest = open - std::min<u64>(open % kSecondsPerDay, Arrival::Tuning::kEarliestWalkBefore);
-            const u64 leaves = std::max(at, earliest + own % 600);
+            // Time to put the boots on, which also makes the walk known before it begins.
+            const u64 leaves = std::max(at + 120, earliest + own % 600);
             const auto [to, about] = station ? NextLeg(scene, valley, guest, house, *station) : std::pair{ kStopPlace, Errand::Station };
             guest.Act = Activity::Walking;
             Set(guest, house, to, leaves, leaves + OnFootSeconds(valley, house, to), about);

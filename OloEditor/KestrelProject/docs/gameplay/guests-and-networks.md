@@ -204,6 +204,14 @@ A basic functional ski school is in the vertical slice, after the first external
 
 The rest of G-07's disruption is built after guests: falls happen on surface lifts only, and a slow unload causes a brief rope stop. Their rates are EXP-05 tunables. Provenance: [owner decisions of 2026-12-11 on PR #2016](https://github.com/drsnuggles8/OloEngineBase/pull/2016#issuecomment-7619019634), item 2.
 
+<a id="d-25"></a>
+
+### D-25
+
+**Disposition:** Accepted (owner decision, 2026-12-23); refines [G-01](#g-01) and [G-05](#g-05) for the start valley.
+
+Guests come to the valley from somewhere and go back there: by post coach along a road, or on foot from a village. They walk from the coach stop to a lift. Road, stop and village are fixed from the start. **A lift may start anywhere**; guests on foot come only as far as they can walk (15 minutes is a first guess, EXP-05), and a lift farther up is reached on skis. Whether a car park brings extra guests is not decided. Provenance: [the owner's words of 2026-12-23 on #2209](https://github.com/drsnuggles8/OloEngineBase/issues/2209#issuecomment-7989372743).
+
 ## Validation and acceptance (proposed test focus)
 
 Bottleneck, inaccessible summit, branching routes, group reunions and last-lift tests; camera/speed invariance; no guest or queue duplication.

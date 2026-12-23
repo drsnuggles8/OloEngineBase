@@ -121,9 +121,6 @@ namespace Kestrel::GuestCrowd
         constexpr f32 kCrossProbeMetres = 2.0f;
         // Steering beyond this share of a full turn plays the turning clip.
         constexpr f32 kTurnClipThreshold = 0.33f;
-        // An injured skier falls between these shares of its run.
-        constexpr f32 kCrashFrom = 0.3f;
-        constexpr f32 kCrashSpan = 0.4f;
         // The phase a held fall pose is drawn at (short of the clip's end, so a
         // looping sampler never wraps it back to standing).
         constexpr f32 kFallHold = 0.95f;
@@ -595,7 +592,7 @@ namespace Kestrel::GuestCrowd
 
             // An injured skier falls part-way down and lies there until the
             // patrol's abstract recovery at the run's end (guests.md).
-            const f32 crashAt = path.Length * (kCrashFrom + kCrashSpan * Unit(guest.Id ^ guest.Since, 5));
+            const f32 crashAt = path.Length * static_cast<f32>(Guests::FallPermille(guest)) / 1000.0f;
             const bool fallen = guest.Day.Injured != 0 && t * path.Length >= crashAt;
             const f32 s = fallen ? crashAt : t * path.Length;
 
@@ -871,6 +868,75 @@ namespace Kestrel::GuestCrowd
             return true;
         }
 
+        // Steps on foot: the Shuffle clip until the walking ones are in the game (#1748). At
+        // the watch speed a step is as long as the way it covers.
+        void Step(f32 walked, bool watching, f32 animation, u64 id, Proxy& out)
+        {
+            constexpr f32 kStride = 0.55f;
+            out.Pose = Clip::Shuffle;
+            if (watching)
+                out.Hold = std::min(walked / kStride - std::floor(walked / kStride), kLastPhase);
+            else
+                out.Seconds = animation + 10.0f * Unit(id, 3);
+        }
+
+        // Over to the hut or restaurant from the place it stopped at, and back again before
+        // its break is over. Inside in between.
+        bool MapResting(const Guests::Guest& guest, const ProxyWorld& world, f64 now, f32 animation, Proxy& out)
+        {
+            constexpr f32 kPace = 1.4f;
+            const auto shelter = world.Shelters.find(guest.Day.Facility);
+            const auto stand = shelter != world.Shelters.end() ? StandBeside(world, guest.Where, guest.Id) : std::nullopt;
+            if (!stand)
+                return false;
+            const glm::vec3 way = shelter->second.Middle - stand->Position;
+            const glm::vec2 flat(way.x, way.z);
+            const f32 length = glm::length(flat);
+            // Where that line meets the wall.
+            const glm::vec2 share = shelter->second.Half / glm::max(glm::abs(flat), glm::vec2(1e-3f));
+            const f32 outside = length * std::max(1.0f - std::min(share.x, share.y), 0.0f);
+            const f64 gone = std::max(now - KnownFrom(world, guest.Since), 0.0), left = std::max(static_cast<f64>(guest.WakeAt) - now, 0.0);
+            const f32 done = static_cast<f32>(std::min(gone, left)) * kPace;
+            if (done > outside)
+                return false;
+            const bool back = left < gone;
+            const f32 yaw = back ? YawOf(-way) : YawOf(way);
+            Standing(stand->Position + way * (length > 1e-3f ? done / length : 0.0f), MixAngle(stand->Yaw, yaw, Ease(done / 1.0f)), animation, guest.Id, out);
+            if (done > 0.0f)
+                Step(back ? outside - done : done, world.Watching, animation, guest.Id, out);
+            return true;
+        }
+
+        // In the start valley, between the edge of the map or the village and the lift.
+        bool MapOnTheWay(const Guests::Guest& guest, const ProxyWorld& world, f64 now, f32 animation, const Passage& passage, Proxy& out)
+        {
+            ValleyVisuals::Seen seen;
+            seen.From = KnownFrom(world, guest.Since);
+            seen.AtOnce = world.Watching || world.TickSeconds <= 0.0;
+            seen.Coaches = passage.Coaches;
+            seen.Calendar = world.Calendar;
+            if (const auto stand = StandBeside(world, guest.Home, guest.Id))
+                seen.Station = ValleyVisuals::Spot{ stand->Position, stand->Yaw };
+            const auto figure = ValleyVisuals::Person(world.Valley, guest, now, seen);
+            if (!figure)
+                return false;
+            Standing(figure->At.Position, figure->At.Yaw, animation, guest.Id, out);
+            switch (figure->Pose)
+            {
+                case ValleyVisuals::Look::Stand:
+                    break;
+                case ValleyVisuals::Look::Walk:
+                    Step(figure->Walked, world.Watching, animation, guest.Id, out);
+                    break;
+                case ValleyVisuals::Look::Lie:
+                    out.Position.y += 0.28f; // on the sled
+                    out.Pose = Clip::Fall;
+                    out.Hold = kFallHold;
+                    break;
+            }
+            return true;
+        }
+
         // Each body's owner entity: the crowd renderer's input for that model.
         void CreateOwners(Scene& scene, CrowdState& state, bool loadModels)
         {
@@ -1052,6 +1118,17 @@ namespace Kestrel::GuestCrowd
             world.GroundKey = groundKey;
             world.Runs.clear();
             world.Nodes.clear();
+            world.Shelters.clear();
+            if (const auto* site = Construction::Find(scene))
+            {
+                // Demolished ones too: somebody may still be inside.
+                for (const auto& record : site->Records)
+                {
+                    if (record.Kind == Construction::Kind::Building && Guests::ServesFood(record.Definition.ToView()))
+                        world.Shelters.emplace(record.Id, Shelter{ record.Center - glm::vec3(0.0f, 0.5f * record.Size.y, 0.0f),
+                                                                   0.5f * glm::vec2(record.Size.x, record.Size.z) });
+                }
+            }
             if (network)
             {
                 // A node's height is where the runs that meet it start or end.
@@ -1234,7 +1311,11 @@ namespace Kestrel::GuestCrowd
             }
         }
         const auto* clock = Clock::Find(scene);
-        world.TickSeconds = clock ? static_cast<f64>(Clock::ConfigOf(*clock).TickSeconds) : 0.0;
+        world.Calendar = clock ? Clock::ConfigOf(*clock) : CalendarConfig{};
+        world.TickSeconds = clock ? static_cast<f64>(world.Calendar.TickSeconds) : 0.0;
+        ValleyVisuals::Refresh(scene, world.Valley);
+        if (const auto* guests = Guests::Find(scene))
+            ValleyVisuals::LayWays(scene, world.Valley, *guests);
         // Once a tick: that is when guests come off a lift's line.
         if (const auto* guests = Guests::Find(scene); guests && clock && world.SeatsAt != clock->State.Now)
         {
@@ -1326,7 +1407,13 @@ namespace Kestrel::GuestCrowd
                 return MapSkiing(guest, world, now, animation, passage, out);
             case Guests::Activity::WithLift:
                 return MapWithLift(guest, world, now, animation, passage, out);
-            case Guests::Activity::Resting:  // inside a restaurant or hut
+            case Guests::Activity::Resting:
+                return MapResting(guest, world, now, animation, out);
+            case Guests::Activity::Travelling:
+            case Guests::Activity::Walking:
+            case Guests::Activity::Waiting:
+            case Guests::Activity::Brought:
+                return MapOnTheWay(guest, world, now, animation, passage, out);
             case Guests::Activity::Departed: // gone home
                 return false;
         }
@@ -1370,9 +1457,12 @@ namespace Kestrel::GuestCrowd
     {
         for (auto& members : out.Members)
             members.Reset();
+        out.Sleds.Reset();
         const auto* guests = Guests::Find(scene);
+        ValleyVisuals::PlaceCoaches(world.Valley, guests, world.Calendar, now, out.Coaches);
         if (!guests)
             return 0;
+        const std::span<const ValleyVisuals::Coach> coaches(out.Coaches.GetData(), static_cast<sizet>(out.Coaches.Num()));
         // Absolute world metres to the renderer's rebased frame.
         const glm::vec3 origin = scene.RebasedToAbsolute(glm::vec3(0.0f));
         std::array<i32, kBodyCount> cursor{};
@@ -1407,6 +1497,8 @@ namespace Kestrel::GuestCrowd
             }
             out.Members[body].Add(ToMember(proxy, stable, origin, clips[body], last));
             ++drawn;
+            if (guest.Act == Guests::Activity::Brought)
+                out.Sleds.Add({ stable, { proxy.Position - glm::vec3(0.0f, 0.28f, 0.0f), proxy.Yaw }, 0.0f });
         };
         // Each guest as its record is now, or as it will be from an act the world's
         // clock has yet to reach but the picture has (LookAhead). Both by ID.
@@ -1415,6 +1507,7 @@ namespace Kestrel::GuestCrowd
         const auto show = [&](u64 id, const Guests::Guest* shown)
         {
             Passage passage;
+            passage.Coaches = coaches;
             if (shown && world.Watching)
             {
                 const auto arrival = world.Ahead.Arrivals.find(id);
@@ -1462,6 +1555,24 @@ namespace Kestrel::GuestCrowd
             const u64 stable = kAttendantIds | (attendant.Lift & (kAttendantIds - 1));
             const glm::mat4* last = nullptr;
             for (i32 i = before.Num() - 1; i >= 0 && before[i].StableID >= kAttendantIds; --i)
+            {
+                if (before[i].StableID == stable)
+                    last = &before[i].Transform;
+            }
+            crew.Add(ToMember(proxy, stable, origin, clips[kAttendantBody], last));
+        }
+        // And whoever brings a sled down, a little ahead of it.
+        for (const auto& sled : out.Sleds)
+        {
+            proxy = Proxy{};
+            proxy.Position = sled.At.Position + glm::vec3(std::sin(sled.At.Yaw), 0.0f, std::cos(sled.At.Yaw)) * 2.4f;
+            proxy.Yaw = sled.At.Yaw;
+            proxy.Pose = Clip::Snowplough;
+            proxy.Seconds = animation;
+            proxy.Body = kAttendantBody;
+            const u64 stable = kHelperIds | sled.Guest;
+            const glm::mat4* last = nullptr;
+            for (i32 i = before.Num() - 1; i >= 0 && before[i].StableID >= kHelperIds; --i)
             {
                 if (before[i].StableID == stable)
                     last = &before[i].Transform;
@@ -1568,9 +1679,23 @@ namespace Kestrel::GuestCrowd
         const f32 reach = watched && passed >= 0.0 ? static_cast<f32>(passed) * kWatchMetresPerSecond : -1.0f;
 
         LiftVisuals::Present(scene, state.World.Cableways, displayed, loadModels);
-        if (!state.Created)
-            return;
         Refresh(scene, state.World);
+        if (loadModels)
+            ValleyVisuals::Build(scene, state.World.Valley);
+        const auto drawValley = [&]
+        {
+            const auto& coaches = state.Scratch.Coaches;
+            const auto& sleds = state.Scratch.Sleds;
+            ValleyVisuals::Draw(scene, state.World.Valley, { coaches.GetData(), static_cast<sizet>(coaches.Num()) },
+                                { sleds.GetData(), static_cast<sizet>(sleds.Num()) });
+        };
+        if (!state.Created)
+        {
+            // The coaches drive before the first guest is there.
+            ValleyVisuals::PlaceCoaches(state.World.Valley, nullptr, state.World.Calendar, displayed, state.Scratch.Coaches);
+            drawValley();
+            return;
+        }
 
         std::array<InstancedMeshComponent*, kBodyCount> owners{};
         Frame previous;
@@ -1585,6 +1710,7 @@ namespace Kestrel::GuestCrowd
         }
         (void)BuildMembers(scene, state.World, displayed, static_cast<f32>(std::fmod(state.Animation, 86'400.0)),
                            state.Clips, previous, state.Scratch, reach);
+        drawValley();
         for (u32 body = 0; body < kBodyCount; ++body)
         {
             if (!owners[body])
@@ -1636,6 +1762,7 @@ namespace Kestrel::GuestCrowd
     void Register(GameModuleRegistry& registry)
     {
         registry.SetFramePresentation(&PresentFrame);
+        ValleyVisuals::Register(registry);
         // No scene names the bodies: the module opens them, so Build Game ships them.
         for (const std::string_view body : kBodyModels)
             registry.AddPackagedContent(std::string(body));

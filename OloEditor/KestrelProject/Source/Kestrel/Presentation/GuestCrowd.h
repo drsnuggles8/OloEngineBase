@@ -18,6 +18,7 @@
 #include "Kestrel/Presentation/LiftBoarding.h"
 #include "Kestrel/Presentation/LiftVisuals.h"
 #include "Kestrel/Presentation/LookAhead.h"
+#include "Kestrel/Presentation/ValleyVisuals.h"
 
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Core/Base.h"
@@ -126,6 +127,13 @@ namespace Kestrel::GuestCrowd
         bool ByLift = false;
     };
 
+    // A restaurant or hut, for those who walk over to it from their stop: its box on the ground.
+    struct Shelter
+    {
+        glm::vec3 Middle{ 0.0f };
+        glm::vec2 Half{ 0.0f };
+    };
+
     inline constexpr f32 kQueueGroundStep = 4.0f;
 
     // A guest rider's place at a lift this frame.
@@ -151,6 +159,9 @@ namespace Kestrel::GuestCrowd
         std::unordered_map<u64, Line> Lifts;
         std::unordered_map<u64, glm::vec3> Nodes;     // node positions, metres, with their heights
         std::unordered_map<u64, Surroundings> Places; // of the nodes that are stations
+        std::unordered_map<u64, Shelter> Shelters;    // by construction record
+        ValleyVisuals::World Valley;                  // the way in and out (#2209)
+        CalendarConfig Calendar;
         // The clock's tick. What a guest decides inside one is known, and shown,
         // from its end. 0: shown from the second it happens (fixtures).
         f64 TickSeconds = 0.0;
@@ -188,11 +199,12 @@ namespace Kestrel::GuestCrowd
     {
         LookAhead::Came From = LookAhead::Came::Unknown;
         const LookAhead::Act* Next = nullptr;
+        std::span<const ValleyVisuals::Coach> Coaches{}; // on the map at that instant
     };
 
     // How guest `guest` is drawn at presentation second `now`, with `animation`
     // seconds of real playback time on its clips. False for a guest that is not
-    // on the snow: resting inside a building or gone home.
+    // on the snow: inside a building or a coach, or gone home.
     [[nodiscard]] bool MapGuest(const Guests::Guest& guest, const ProxyWorld& world, f64 now, f32 animation, Proxy& out, const Passage& passage = {});
 
     // At the watch speed nobody moves faster than this, metres a real second: 0.29 m
@@ -216,13 +228,18 @@ namespace Kestrel::GuestCrowd
                                                    const BodyClips& clips, const glm::mat4* previous);
 
     // Every guest's member, per body, sorted by StableID (the guest's serial; the
-    // lifts' attendants follow, numbered from kAttendantIds).
+    // lifts' attendants follow, numbered from kAttendantIds, and whoever leads a rescue
+    // sled, from kHelperIds).
     // `previous` holds last frame's members per body (same order) for motion
     // vectors. Returns the number of guests drawn.
     inline constexpr u64 kAttendantIds = 1ull << 62;
+    inline constexpr u64 kHelperIds = kAttendantIds | 1ull << 61;
     struct Frame
     {
         std::array<OloEngine::TArray<OloEngine::InstanceData>, kBodyCount> Members;
+        // What some of them ride in or lie on.
+        OloEngine::TArray<ValleyVisuals::Coach> Coaches;
+        OloEngine::TArray<ValleyVisuals::Sled> Sleds;
     };
     // `reach` is how far anybody may be from where `previous` had them, metres;
     // negative: anywhere. 0: whoever was there stays exactly as they were.

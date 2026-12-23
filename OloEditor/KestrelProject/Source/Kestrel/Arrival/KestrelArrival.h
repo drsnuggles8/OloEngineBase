@@ -187,4 +187,5 @@ namespace Kestrel::Arrival
     inline constexpr f32 kRoadReach = 4.5f;
     inline constexpr f32 kStopReach = 26.0f;
     inline constexpr f32 kHouseReach = 9.0f;
+    inline constexpr f32 kChurchReach = 14.0f;
 } // namespace Kestrel::Arrival

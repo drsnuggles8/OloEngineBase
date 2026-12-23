@@ -1,0 +1,147 @@
+#pragma once
+
+// The way into the start valley and out of it, as it is seen (issue #2209): the
+// road, the coach stop, the village, the coaches on their way and everybody who
+// walks, waits, gets in or out, or is brought down on a sled. Presentation only
+// (G-17): the simulation says when and where to (KestrelArrival.h, Guests::Errand),
+// and everything here is a function of that and of the instant.
+//
+// Nobody appears or disappears in the open. A coach comes out of a gallery whose far
+// end is closed, 5 km down the valley, and goes back into it; people step out of a
+// coach's door or out of a house, and leave through one.
+//
+// Coach, sled, gallery and stop are plain stand-ins until their models are in the
+// game (#2147). The coach's parts are the model's: a body, and the load on its roof,
+// which is there while its passengers still have their skis up there.
+
+#include "Kestrel/Arrival/KestrelArrival.h"
+#include "Kestrel/Guests/KestrelGuestsComponent.h"
+
+#include "OloEngine/Containers/Array.h"
+#include "OloEngine/Core/Base.h"
+
+#include <glm/glm.hpp>
+
+#include <map>
+#include <optional>
+#include <span>
+#include <utility>
+
+namespace OloEngine
+{
+    class GameModuleRegistry;
+    class Scene;
+} // namespace OloEngine
+
+namespace Kestrel::ValleyVisuals
+{
+    // A line over the ground, absolute metres, with its cumulative length.
+    struct Track
+    {
+        OloEngine::TArray<glm::vec3> Points;
+        OloEngine::TArray<f32> Along;
+
+        void Add(const glm::vec3& point);
+        [[nodiscard]] f32 Length() const
+        {
+            return Along.IsEmpty() ? 0.0f : Along.Last();
+        }
+        struct Place
+        {
+            glm::vec3 Position{ 0.0f };
+            glm::vec3 Forward{ 0.0f, 0.0f, 1.0f };
+        };
+        [[nodiscard]] Place At(f32 distance) const;
+    };
+
+    // Where somebody stands and looks.
+    struct Spot
+    {
+        glm::vec3 Position{ 0.0f };
+        f32 Yaw = 0.0f;
+    };
+
+    struct Coach
+    {
+        u64 Run = 0;
+        u32 Index = 0; // in its convoy, 0 in front
+        Spot At;
+        f32 Pitch = 0.0f;
+        bool Loaded = false; // skis on the roof
+        bool Hidden = false; // all of it inside the gallery
+    };
+
+    struct Sled
+    {
+        u64 Guest = 0;
+        Spot At;
+        f32 Pitch = 0.0f;
+    };
+
+    struct World
+    {
+        // Null outside the start valley: then there is nothing to show.
+        const Arrival::Valley* Valley = nullptr;
+        u64 GroundKey = ~0ull;
+
+        Track Road;         // its middle, from the valley's lower edge upwards
+        f32 StopAlong = 0;  // where the coaches' part of it ends
+        Track Drive;        // a coach's way: in on the right, round the circle, out on the right
+        f32 StandsAt = 0;   // along Drive, at the stop
+        glm::vec3 Circle{ 0.0f };
+        Spot Platform;      // the middle of the people waiting, looking at the coach
+        glm::vec2 PlatformGrade{ 0.0f }; // its ground's rise per metre along world X and Z
+        bool Built = false; // what stands there, on the ground as it is now
+
+        // The ways guests are on, by the places they join (Arrival::Pack).
+        std::map<std::pair<u64, u64>, Track> Ways;
+        std::map<u64, f32> Points; // the ground's height at those places
+        u64 WaysKey = ~0ull;
+
+        OloEngine::TArray<u64> Owners;
+        u64 Boxes = 0;   // coaches and sleds: one batch of boxes, written every frame
+        i32 Standing = 0; // its first boxes, which never move
+    };
+
+    // The coaches on the map at `now`, whether anybody sits in them or not.
+    void PlaceCoaches(const World& world, const KestrelGuestsComponent* guests, const CalendarConfig& config, f64 now,
+                      OloEngine::TArray<Coach>& out);
+
+    // How somebody on the way in or out is drawn.
+    enum class Look : u8
+    {
+        Stand,
+        Walk,
+        Lie, // on a sled
+    };
+    struct Figure
+    {
+        Spot At;
+        Look Pose = Look::Stand;
+        f32 Walked = 0.0f; // metres on this way, for the step
+    };
+
+    // What Person needs besides the record: from which second the picture may show it, the
+    // coaches on the map at that instant, and the guest's own place by its station.
+    struct Seen
+    {
+        f64 From = 0.0;
+        bool AtOnce = false; // the watch speed: nothing is known late
+        std::span<const Coach> Coaches;
+        CalendarConfig Calendar;
+        std::optional<Spot> Station;
+    };
+    // Empty for somebody inside a coach or a house. `guest` is on its way (Guests::Errand).
+    [[nodiscard]] std::optional<Figure> Person(const World& world, const Guests::Guest& guest, f64 now, const Seen& seen);
+
+    // Lays the road and the coaches' way on the ground when it changed. Reads only.
+    void Refresh(const OloEngine::Scene& scene, World& world);
+    // Lays the ways `guests` are on. Before Person.
+    void LayWays(const OloEngine::Scene& scene, World& world, const KestrelGuestsComponent& guests);
+    // Puts road, gallery, stop and village into the scene when they are not there.
+    void Build(OloEngine::Scene& scene, World& world);
+    // Writes the coaches and sleds of this frame.
+    void Draw(OloEngine::Scene& scene, World& world, std::span<const Coach> coaches, std::span<const Sled> sleds);
+
+    void Register(OloEngine::GameModuleRegistry& registry);
+} // namespace Kestrel::ValleyVisuals

@@ -1692,6 +1692,11 @@ namespace Kestrel::Construction
         return ValidatePlacement(scene, command, false, quote);
     }
 
+    void ShareLods(Scene& scene, Entity building, const Ref<MeshSource>& model)
+    {
+        AttachSharedLods(scene, building, model);
+    }
+
     void StartWorld(Scene& scene)
     {
         PrepareSite(scene);

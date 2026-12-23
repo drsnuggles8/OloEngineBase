@@ -465,6 +465,7 @@ namespace Kestrel::Arrival
         disc(Places::kStop, kStopReach + 4.0f);
         for (const auto& house : Places::kHouses)
             disc(house.At, kHouseReach + 5.0f);
+        disc(Places::kChurch.At, kChurchReach + 4.0f);
     }
 
     bool Blocks(glm::vec2 center, glm::vec2 size)
@@ -480,6 +481,8 @@ namespace Kestrel::Arrival
             if (within(SquaredToSegment(at, house.At, house.At), kHouseReach))
                 return true;
         }
+        if (within(SquaredToSegment(at, Places::kChurch.At, Places::kChurch.At), kChurchReach))
+            return true;
         for (sizet i = 1; i < Places::kRoad.size(); ++i)
         {
             if (within(SquaredToSegment(at, Places::kRoad[i - 1], Places::kRoad[i]), kRoadReach))

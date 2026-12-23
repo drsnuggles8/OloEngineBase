@@ -8,8 +8,8 @@ snow. The pivot is at the middle of the footprint at ground level and +Z the fro
 - `FarmhouseBarn`: house and barn under one roof, 8.6 × 13.6 m, 7.2 m high.
 - `…Snow`: each of them under 36 cm of settled snow.
 
-Scenery: it has no definition in `Buildings.olocontent`, the player cannot build it, and nothing in the game places it
-yet.
+Scenery: it has no definition in `Buildings.olocontent`, the player cannot build it, and it stands in the start valley's village
+(`Source/Kestrel/Presentation/ValleyVisuals.cpp`, #2209).
 
 Built to the [quality standard](../../../../docs/content/asset-quality-standard.md) from the kits
 `kestrel_alpine_kit.py` and `kestrel_village_kit.py` in `Tools/ArtPipeline/` (#2147). References: [log houses at

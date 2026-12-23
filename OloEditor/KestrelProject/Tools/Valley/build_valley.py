@@ -143,6 +143,21 @@ def find_houses(heights, road, tangent):
     return chosen[:HOUSES], road[middle]
 
 
+def find_church(heights, road, houses, gate):
+    """The flattest 14 by 24 m near the village's middle, clear of the road and the houses, its door towards the gate."""
+    best = None
+    for x in range(int(gate[0]) - 90, int(gate[0]) + 91, 4):
+        for z in range(int(gate[1]) - 90, int(gate[1]) + 91, 4):
+            if np.hypot(road[:, 0] - x, road[:, 1] - z).min() < 20 or min(math.hypot(h[1] - x, h[2] - z) for h in houses) < 26:
+                continue
+            yaw = math.atan2(gate[0] - x, gate[1] - z)
+            across, along = np.meshgrid([-7, 0, 7], [-12, -6, 0, 6, 12])
+            level = ground(heights, x + along * math.sin(yaw) + across * math.cos(yaw), z + along * math.cos(yaw) - across * math.sin(yaw))
+            site = (round(float(level.max() - level.min()) + 0.01 * math.hypot(gate[0] - x, gate[1] - z), 3), x, z, yaw)
+            best = site if best is None or site < best else best
+    return best
+
+
 def build():
     heights = read_heights()
     _, x, z = find_stop(heights)
@@ -153,6 +168,7 @@ def build():
     tangent = np.diff(road, axis=0)
     tangent /= np.hypot(*tangent.T)[:, None]
     houses, gate = find_houses(heights, road, tangent)
+    church = find_church(heights, road, houses, gate)
 
     def cm(value):
         return int(round(float(value) * 100))
@@ -186,6 +202,8 @@ def build():
         f"    inline constexpr std::array<House, {len(houses)}> kHouses = {{ {{",
         *[f"        {{ {{ {cm(h[1])}, {cm(h[2])} }}, {int(round(h[3] * 1000))} }}," for h in houses],
         "    } };",
+        "    // Nobody lives in the church.",
+        f"    inline constexpr House kChurch{{ {{ {cm(church[1])}, {cm(church[2])} }}, {int(round(church[3] * 1000))} }};",
         "",
         "    // clang-format off",
         f"    inline constexpr std::array<PisteNetwork::Point, {len(knots)}> kRoad = {{ {{",

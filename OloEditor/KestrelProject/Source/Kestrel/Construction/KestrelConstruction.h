@@ -169,6 +169,8 @@ namespace Kestrel::Construction
     // that price.
     [[nodiscard]] PlacementQuote QuotePlacement(const OloEngine::Scene& scene, const PlacementCommand& command);
     void Digest(const OloEngine::Scene& scene, OloEngine::CanonicalHasher& hasher);
+    // Gives a drawn building the one LOD chain all buildings of its model share.
+    void ShareLods(OloEngine::Scene& scene, OloEngine::Entity building, const OloEngine::Ref<OloEngine::MeshSource>& model);
     void RegisterSiteSetup(OloEngine::GameModuleRegistry& registry);
     void StartWorld(OloEngine::Scene& scene);
     void RebaseWorld(OloEngine::Scene& scene, const glm::vec3& shift);

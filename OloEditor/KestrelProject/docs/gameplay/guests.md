@@ -37,7 +37,10 @@ once the snowpack (#1737) gives runs a condition and the game says what scenery 
 
 In normal play, when `KestrelEconomyComponent` is present and no manual test source is set, [economy demand](economy.md#native-module-contract-1751) (#1751) evaluates daily regional, returning and season-pass skiers across the three ability bands and admits visitors over the three-hour morning window through `Guests::AdmitDemandVisitors`. Season-pass holders enter without paying a second pass fee; day-pass buyers pay the active `PassProduct` price (which also updates `DayPassPrice`) and lose arrival mood when the price squeezes their remaining budget or exceeds the product's reference price.
 
-For isolated guest tests, an arrival source (`Kestrel.Test.SetGuestArrivals`) overrides automatic demand and names an access node,
+In the start valley guests do not stand at a node when their day begins: they have [a way in and a way out](#the-way-in-and-out).
+
+For isolated guest tests, an arrival source (`Kestrel.Test.SetGuestArrivals`) overrides automatic demand and names an access node
+(in the start valley a station guests walk to; its visitors stand there at once),
 visitors a day and the skill mix. A source whose node is no longer an access node of the network sells
 nothing (logged once) until it is removed. Visitors arrive evenly over the three hours from the lifts' opening, in
 the ski season only, each at a drawn second within its tick. Every visitor draws the same ten values
@@ -45,6 +48,35 @@ whatever the price. A visitor whose budget is below the day pass (`Kestrel.SetDa
 minor units) does not come (G-03; `DeclinedToday`); the rest pay, and the pass revenue posts to the
 resort book's `PassSales` every tick ([ledger](ledger.md#rules)). A refused posting stays owed
 (`UnpostedRevenue`), is logged once and retried every tick.
+
+## The way in and out
+
+[D-25](guests-and-networks.md#d-25) (#2209). Code: `Source/Kestrel/Arrival/` (`KestrelArrival.h`), `Guests::Errand`. Only the
+start valley has places to come from (`Arrival::Of`); on every other network guests begin and end at their access node.
+Road, coach stop and village are fixed. `KestrelValleyPlaces.h` holds them, written by `Tools/Valley/build_valley.py` from
+the height map: the road follows the flattest ground, the stop is the flattest circle near the guided first lift.
+
+**A guest comes over the edge of the map in a coach or out of a house of the village, and leaves the same way. No record
+begins or ends anywhere else.** Every number is an EXP-05 tunable (`Arrival::Tuning`).
+
+| step | rule |
+|---|---|
+| deciding | the resort's demand runs from 44 minutes before the lifts open until three hours after, by what will run when they do. A visitor needs a lift it can still use after the longest way in |
+| where to | 40 of 100 live in the village, the others come by coach. Each picks its valley station by what the lifts there offer it, minus a point per minute of walking |
+| the coach | stops from 15 minutes before the opening, every 20 minutes, for 5 minutes; 9 minutes from the edge of the map. The evening run comes 5 minutes after the lifts close and leaves 40 minutes later, and more follow for whoever is late |
+| seats | 29 a coach. When a run comes over the edge of the map it has as many coaches as its passengers need, both ways; the evening run and later ones have a seat for everybody who came by coach. Nobody is turned away for want of a seat. A guest who finds the run full takes the next |
+| on foot | 4 km an hour, a minute more for ten metres of climb, never steeper than 30 %, along the flattest way and on the road where there is one. From the parcel's authored heights: what the player grades does not change it |
+| the station | any valley station within 15 minutes of the stop. A lift may start anywhere; one farther up is reached by a run. The build tool says the minutes, the panel says when nobody can come |
+| the ticket office | an open one is passed when that costs no more than five minutes, and takes one. Season-pass holders walk by. The pass itself is paid, and posted, when the guest decides to come |
+| before the opening | whoever is early waits at the station |
+| leaving | from any station it could have come to, not only its own; then on foot to its house or the stop |
+| hurt or stranded | a sled brings it down to its station and on to the stop, and it goes by coach wherever it lives. Whoever is still on the mountain at 22:30 is fetched the same way, so nobody is left at midnight |
+
+Needs count on the way in and stop on the way out. A guest leaves the day's figures (`LeftToday`) when it is off the map.
+Buildings are refused on the road, the stop and the village; lifts and pistes are not. Trees keep clear of all three.
+
+Not built: a second stop, a railway, guests who stay overnight, walking from one lift to another, a queue at the ticket
+office, and whether a car park brings more guests (the owner has not decided).
 
 ## The choice
 
@@ -170,6 +202,8 @@ rider is at the bottom station and makes its own next choice there.
 
 ## State view
 
+`OnTheWay` counts those of `Present` who are in a coach, on foot, waiting or on a sled (#2209).
+
 `Kestrel.Guests`, one row, published also when the world has no guests (0, so the HUD reads "Guests 0").
 `PeakToday` is taken in time order, each admission counted at its own arrival second within a tick:
 `Present`, `PeakToday`, `Deciding`, `Skiing`, `WithLifts` (queuing or riding), `ArrivedToday`,
@@ -184,13 +218,13 @@ count. The native read-only `FindGuest` exposes the individual reasons. Selectin
 
 ## Save and digest
 
-The guests are a save-game block (format 2, including needs, breaks, pending injuries, complaints and the day report): the price, the next serial, the unposted revenue, today's
+The guests are a save-game block (format 3, including needs, breaks, pending injuries, complaints, the day report, each guest's way in or out and the coaches' runs): the price, the next serial, the unposted revenue, today's
 figures and the last night's recoveries, the arrival sources and every guest still out, in ID order. A save from another format, or one
 this module could not have written (out of order, an ID without the rider bit or beyond the next serial,
 an activity, skill or mood out of range, a run that ends before it starts, a source's credit or mix out
 of range), refuses the whole load with an error (D-6). The wake heap, the run occupancy and the routing
 tables are rebuilt on load. The [digest section](../validation/deterministic-core.md#the-state-digest)
-`Kestrel.Guests` (digest version 18) covers the same fields. `KestrelReplayTest`'s `Guests` scenario
+`Kestrel.Guests` (digest version 25) covers the same fields. `KestrelReplayTest`'s `Guests` scenario
 replays guest commands to the same digest at every speed, budget, camera and preset, and on the
 editor's fixed-step path.
 
@@ -218,7 +252,9 @@ and its riders share one grip transform (#1744).
 | queueing for a lift, boarding, getting off | [at the lifts](#at-the-lifts) |
 | riding | The arrival second and carrier phase identify the grip. A seated skier follows its chair's swing with the `Chair` clip. T-bar and rope-tow riders use `TBar` on the snow. Network fixtures without engineered supports have the queue and an approximate station-to-station ride. |
 | at work on a lift | its attendant, while the lift has hired one and takes riders: the Slate body in boots, skis and poles stuck in the snow beside it |
-| resting in a restaurant or hut, gone home | not drawn |
+| resting in a restaurant or hut | walks over from its place and back again before the break ends; inside, not drawn |
+| on the way in or out | [in the valley](#in-the-valley) |
+| gone home | not drawn |
 
 The displayed instant is the clock's second plus the part of a tick it owes (kept through a pause), carried on at
 the player's speed on frames that run no simulation step and never past the next tick, so skiers glide at the display's
@@ -247,6 +283,22 @@ has now, a few seconds ahead, and everything below is timed backwards from the c
 | getting on | knees bent, looking back; the carrier comes up from behind and they meet at the rope's speed |
 | getting off | under the notice of the station (T-bar, rope tow) or on the deck (chairs), then out to one side, slower and upright, and over to its own place once the lift has handed it back |
 | the attendant | beside the mark; reaches for each carrier somebody boards, looks round otherwise |
+
+### In the valley
+
+Presentation only (#2209). Code: `Source/Kestrel/Presentation/ValleyVisuals.h`. It shows the road, the coach stop, the
+village (the models of #2147), the coaches on the map and everybody between them and the lifts.
+
+**Nobody and nothing appears or disappears in the open.** A coach comes out of a gallery at the lower edge of the map whose
+far end is closed, and goes back into it. People step out of its door or out of a house, and leave through one. The coaches
+of a run drive 11 m apart; at most 12 are drawn, and their passengers share them.
+
+Walkers keep to the side of the road the coaches use and go round buildings. The coach, the sled, the gallery and the
+stop's sign are boxes until their models are in the game, and people walk with the `Shuffle` clip until #1748's walking
+clips are. A sled runs straight down to the station.
+
+`KestrelArrival.*` follows every guest of a day and checks, at the watch speed, that people appear and vanish only at a
+coach or a house.
 
 ### At the watch speed
 

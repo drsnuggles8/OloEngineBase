@@ -41,6 +41,8 @@ namespace Kestrel::Arrival::Places
         { { -18630, -211800 }, 3005 },
         { { -4730, -209130 }, 2630 },
     } };
+    // Nobody lives in the church.
+    inline constexpr House kChurch{ { -14200, -207100 }, -2803 };
 
     // clang-format off
     inline constexpr std::array<PisteNetwork::Point, 212> kRoad = { {
