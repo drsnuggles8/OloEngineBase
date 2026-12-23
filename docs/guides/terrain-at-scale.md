@@ -165,6 +165,6 @@ upload keeps the previous generation. A different clearing, layer, mask, scale
 or height field bypasses the failed projection's retry delay.
 
 Construction owns those segments. After undo, redo, load or terrain
-regeneration, #1855 supplies the resulting set again, including an empty
-set for a complete undo. A renderer cache never enters the save. See the
+regeneration, it supplies the resulting set again (`ProjectForest` in the
+KESTREL module), including an empty set for a complete undo. A renderer cache never enters the save. See the
 [forest verification instructions](../../OloEditor/KestrelProject/Benchmarks/README.md#forest).

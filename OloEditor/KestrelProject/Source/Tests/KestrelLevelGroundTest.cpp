@@ -456,6 +456,63 @@ namespace Kestrel::Tests
         }
     }
 
+    TEST_F(KestrelLevelGround, PistesAndOrderedClearingsCutTheirTreesAndUndoReturnsThem)
+    {
+        (void)StartSlope(*m_Scene, Slope(0.0f, 0.2f), kFine);
+        // The grading only gives the terrain its own height field, far from the rest.
+        Apply(*m_Scene, C::kPlace, Quoted(*m_Scene, Square(*m_Scene, C::Kind::Grade, "kestrel.work.grade", 230, 20, 5, 34.0f)));
+        const auto before = TreesOn(*m_Scene);
+        ASSERT_GT(before.size(), 10'000u);
+        const auto expectAllBack = [&]()
+        {
+            EXPECT_TRUE(std::ranges::equal(TreesOn(*m_Scene), before, [](glm::vec2 a, glm::vec2 b)
+                                           { return Math::BitwiseEqual(a, b); }));
+        };
+        const auto expectCut = [&](std::string_view what, const auto& distance)
+        {
+            // `distance`: metres from the footprint's edge, negative inside.
+            const auto after = TreesOn(*m_Scene);
+            const auto deep = [&](const std::vector<glm::vec2>& trees, f32 low, f32 high)
+            { return std::ranges::count_if(trees, [&](glm::vec2 tree)
+                                           { return distance(tree) >= low && distance(tree) < high; }); };
+            constexpr f32 kFar = 1000.0f;
+            EXPECT_GT(deep(before, -kFar, -2.0f), 20) << what;
+            EXPECT_EQ(deep(after, -kFar, -2.0f), 0) << what << " still has trees on it";
+            EXPECT_EQ(deep(after, 2.0f, kFar), deep(before, 2.0f, kFar)) << what << " cut trees beside it";
+        };
+
+        // A piste that widens from 8 to 24 m.
+        auto trail = Piste(*m_Scene, "kestrel.piste_rule.eu_red", { { 60, 200 }, { 60, 60 } });
+        trail.WidthsCm[1] = 2400;
+        Apply(*m_Scene, Trails::kBuildTrail, trail);
+        expectCut("the piste", [](glm::vec2 tree)
+                  {
+            const f32 down = std::clamp((200.0f - tree.y) / 140.0f, 0.0f, 1.0f);
+            return glm::distance(tree, glm::vec2(60.0f, 200.0f - 140.0f * down)) - (4.0f + 8.0f * down); });
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{});
+        expectAllBack();
+
+        // A triangle: strips have to follow slanted edges.
+        const std::array corners{ glm::vec2(100, 100), glm::vec2(180, 110), glm::vec2(130, 170) };
+        Apply(*m_Scene, C::kPlace, Quoted(*m_Scene, C::ShapeAt(C::Kind::Clear, ContentRef::FromId("kestrel.work.clear"), 0, corners, 0.0f)));
+        expectCut("the clearing", [&](glm::vec2 tree)
+                  {
+            f32 outside = std::numeric_limits<f32>::lowest();
+            for (int i = 0; i < 3; ++i)
+            {
+                const glm::vec2 edge = glm::normalize(corners[(i + 1) % 3] - corners[i]);
+                outside = std::max(outside, glm::dot(tree - corners[i], glm::vec2(edge.y, -edge.x)));
+            }
+            return outside; });
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{});
+        expectAllBack();
+
+        const std::array lane{ glm::vec2(100, 60), glm::vec2(180, 60) };
+        Apply(*m_Scene, C::kPlace, Quoted(*m_Scene, C::ShapeAt(C::Kind::Clear, ContentRef::FromId("kestrel.work.clear"), 0, lane, 6.0f)));
+        expectCut("the lane", [](glm::vec2 tree)
+                  { return glm::distance(tree, glm::vec2(std::clamp(tree.x, 100.0f, 180.0f), 60.0f)) - 6.0f; });
+    }
+
     TEST_F(KestrelLevelGround, GroundClearedAlreadyIsNotChargedAgain)
     {
         (void)StartSlope(*m_Scene, Slope(0.0f, 0.2f), kFine);

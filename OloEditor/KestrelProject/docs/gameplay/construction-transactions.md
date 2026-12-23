@@ -58,8 +58,12 @@ X/Z coordinates, as authored.
   shadows and foliage, physics and every engine height query stand on it. The projection is derived: it is neither
   saved nor digested, and a load writes it again. #1855 still owns grading as a player's tool on the full mountain.
 - A **forest delta** is the list of parcel samples strictly inside the footprint whose forest is cleared. The
-  forest is cleared where a present clear's delta says so (`Construction::IsForestCleared`); #1855 writes it to
-  the foliage exclusion channel.
+  forest is cleared where a present clear's delta says so (`Construction::IsForestCleared`).
+- **The trees** of every tree layer and of the distant forest leave the ground that present named trails, clearings and
+  [lift stations](#station-clearing) have cleared: `ProjectForest` gives it to the terrain
+  (`TerrainData::SetForestClearings`) in the same step as the moved ground. A trail's trees follow its local widths and a
+  clearing's its drawn footprint, both to within 2 m; prices keep counting samples. The projection is derived: it is neither
+  saved nor digested, and a load writes it again.
 - **Asset ids** come from the ledger (`Ledger::AllocateAssetId`), so every system that capitalizes assets draws
   from one id space that rolls back with the ledger draft it was taken from.
 
@@ -78,9 +82,7 @@ the clearing is a part of the lift's price (owner decision of 2026-12-23,
 - **The record** keeps both rectangles in its forest delta, so undo, demolition, a save and the digest treat them like any
   other clearing, and `Construction::IsForestCleared` knows them. They are exact shapes, not samples: a station is smaller
   than the space between two samples of the mountain.
-- **The trees** go because `ProjectForest` gives the rectangles to the terrain (`TerrainData::SetForestClearings`) in the same
-  step as the levelled ground. Every tree layer and the distant forest leave them. Each rectangle becomes strips up to 4 m
-  wide whose round ends reach up to 2 m past it.
+- **The trees** may go up to 2 m past the rectangle: it reaches the terrain as strips up to 4 m wide with round ends.
 
 ### Level ground
 
@@ -253,8 +255,7 @@ around four stakes (`PadOutline.cs`): where the string hangs over the slope the 
 slope it will be cut. The price line reads "Cost 710 (earthworks 260)", for a lift "Cost 15,282 (earthworks 256, clearing 206)". C++ callers use `QuotePlacement`
 for any kind, which reports the current price rather than refusing a stale one, and for a lift the engineered line
 and the kind of any refusal. Buildings appear as boxes and lifts as stand-in stations, towers and rope until #1744.
-The trail preview draws both corridor edges. The Runs overlay shows named pistes and the foliage exclusion channel
-masks their trees on forested test parcels. Grading and full-mountain clearing stay with #1855.
+The trail preview draws both corridor edges. The Runs overlay shows named pistes. Grading as a tool on the full mountain stays with #1855.
 
 ## State, saves and the digest
 
