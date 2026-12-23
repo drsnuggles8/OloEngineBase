@@ -1,0 +1,36 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2147).
+# Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: AvalancheFlag.gltf
+      Kind: AnchoredProp
+      Size: [0.94, 3.58, 0.16]
+      Footprint: [-0.1, -0.1, 0.1, 0.1]
+      CloseUps:
+        - [1.19, 2.25, 2.3, 0.35, 2.6, 0, 48]
+        - [0.45, 1.35, 0.65, 0.03, 1.22, 0, 38]
+      Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg
+      Notes:
+        Good: >-
+          A flag that can be run up: halyard, eye, cleat with its turns, toggles in the hoist.
+        Not there yet: >-
+          Plain red, because the black and yellow check is a later standard (sources of 2000 on). The cloth is still.
+        Made in: >-
+          part of the safety group's session, about 30 minutes for 12 parts.
+    - Mesh: AvalancheFlagSnow.gltf
+      Kind: AnchoredProp
+      Size: [1.7, 3.6, 1.59]
+      Footprint: [-0.85, -0.8, 0.85, 0.8]
+      CloseUps:
+        - [1.19, 2.25, 2.3, 0.35, 2.6, 0, 48]
+      Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg
+      Notes:
+        Good: >-
+          As the bare one, snowed at the foot.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.
+        Made in: >-
+          part of the safety group's session, about 30 minutes for 12 parts.

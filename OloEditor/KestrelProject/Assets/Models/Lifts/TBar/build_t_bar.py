@@ -1,4 +1,4 @@
-"""KESTREL 1950s T-bar: tubular tower, T-bar carrier, valley (drive) and top (return) stations.
+"""KESTREL 1950s T-bar: tubular tower and T-bar carrier. The stations are build_t_bar_stations.py's.
 
     blender -b --factory-startup --offline-mode --python-exit-code 1 --python build_t_bar.py
 
@@ -12,13 +12,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "Tools" / "ArtPipel
 
 import kestrel_art as art  # noqa: E402
 import kestrel_lift_kit as lift  # noqa: E402
-import kestrel_lift_parts as parts  # noqa: E402
 
 GAUGE = 3.0  # rope to rope: the uphill and the returning line
 ROPE = 7.41  # rope contact on a tower
 PIN = 7.05  # the crossarm and the pins of its sheave trains
 STRUTS = 0.80  # how far below the arm its struts start
-WHEEL_HEIGHT = 2.8
 
 
 def tower() -> art.Builder:
@@ -44,11 +42,5 @@ def carrier() -> art.Builder:
     return b
 
 
-def station(drive: bool) -> art.Builder:
-    b = art.Builder()
-    parts.station(b, GAUGE, WHEEL_HEIGHT, drive, line=1 if drive else -1, house=(3.2, 3.8, 2.8), platform=3.0)
-    return b
-
-
 if __name__ == "__main__":
-    art.run(__file__, {"TBarTower": tower(), "TBarCarrier": carrier(), "TBarValleyStation": station(True), "TBarTopStation": station(False)})
+    art.run(__file__, {"TBarTower": tower(), "TBarCarrier": carrier()})

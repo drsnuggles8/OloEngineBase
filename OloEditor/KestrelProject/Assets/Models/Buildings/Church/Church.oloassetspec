@@ -1,0 +1,36 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#1930, #2147).
+# Scenery without a definition: Size is each part's own bounding box above the pivot (x, y up, z), Footprint the ground it covers.
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: Church.gltf
+      Kind: Building
+      Size: [10.65, 30.45, 22.32]
+      Footprint: [-5.4, -11.3, 5.4, 11.3]
+      CloseUps:
+        - [-3.5, 1.8, 17, 0, 3.2, 9, 50]
+        - [-17, 3, 30, 0, 13, 0, 55]
+        - [26, 9, -22, 0, 11, 0, 52]
+      Reference: docs/content/reference/church-sistrans-1960.jpg
+      Notes:
+        Good: >-
+          The valley's landmark: a slender tower with four gables and a pointed shingle spire, clock on
+          three sides, sound boards, a nave between buttresses, a three-sided choir.
+        Not there yet: >-
+          No churchyard wall or graves. The clock always shows twenty past ten. No lit windows for the
+          night; nothing in the game swaps to snow yet.
+    - Mesh: ChurchSnow.gltf
+      Kind: Building
+      Size: [13.16, 30.45, 25.88]
+      Footprint: [-6.6, -13.6, 6.6, 13.6]
+      CloseUps:
+        - [24, 7, 22, 0, 11, 0, 55]
+        - [-17, 3, 30, 0, 13, 0, 55]
+      Reference: docs/content/reference/church-sistrans-1960.jpg
+      Notes:
+        Good: >-
+          Snow holds low on the steep roof, on buttresses and string courses, and lies deep beside the nave.
+        Not there yet: >-
+          One fixed depth of snow. The spire stays bare.
