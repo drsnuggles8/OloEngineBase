@@ -3,7 +3,7 @@ on:
   push:
     branches: [ master ]
     # EVERYTHING EXCEPT WHAT NO BUILD OR TEST READS (#2213): docs, agent and editor
-    # configuration, other workflows, and the unit tests of our own scripts. The last
+    # configuration, other workflows, and scripts only people, hooks or releases run. The last
     # matching pattern wins. The same list stands in every workflow that builds the engine;
     # scripts/test_ci_path_filters.py fails when they differ. Leave a path out of the
     # exclusions when in doubt: a build too many costs time, one too few hides a failure.
@@ -22,7 +22,23 @@ on:
       - '!.mcp.json'
       - '!.pre-commit-config.yaml'
       - '!.gitignore'
+      - '!OloEditor/KestrelProject/docs/**'
       - '!scripts/test_*.py'
+      - '!scripts/perf/**'
+      - 'scripts/perf/acceptance-ground.json'
+      - 'scripts/perf/fixtures/**'
+      - '!scripts/steam/**'
+      - '!scripts/ci-host/**'
+      - '!scripts/setup-olo-*.sh'
+      - '!scripts/ci_times.py'
+      - '!scripts/issue_scores.py'
+      - '!scripts/nightly_red_streak.py'
+      - '!scripts/generated-evidence-allowlist.txt'
+      - '!scripts/vendor-golden-twin-waivers.txt'
+      - '!scripts/check_*.py'
+      - 'scripts/check_runtime_names_no_game.py'
+      - 'scripts/check_sanitizer_routing_parity.py'
+      - 'scripts/check_sccache_health.py'
       - '!.github/**'
       - '.github/actions/**'
       - '.github/workflows/SonarCloud.yml'

@@ -6,11 +6,13 @@ for the kinds of change this repository really gets.
 """
 from pathlib import Path
 import re
+import subprocess
 import unittest
 
 import yaml
 
-WORKFLOWS = Path(__file__).resolve().parent.parent / '.github' / 'workflows'
+ROOT = Path(__file__).resolve().parent.parent
+WORKFLOWS = ROOT / '.github' / 'workflows'
 # Workflow -> the events whose `paths` must be the shared list, and patterns only it adds.
 SHARED = {
     'Windows': (('pull_request', 'push'), ()),
@@ -24,6 +26,27 @@ SHARED = {
 def triggers(workflow):
     # PyYAML reads the bare key `on` as the boolean true.
     return yaml.safe_load((WORKFLOWS / f'{workflow}.yml').read_text(encoding='utf-8'))[True]
+
+
+def without_comments(path):
+    return '\n'.join(line for line in path.read_text(encoding='utf-8').splitlines()
+                     if not line.lstrip().startswith(('#', '//', '*')))
+
+
+def tracked(*paths):
+    listing = subprocess.run(['git', 'ls-files', '--', *paths], cwd=ROOT, capture_output=True, text=True, check=True)
+    return listing.stdout.splitlines()
+
+
+def used_actions(text):
+    """Our own actions a workflow uses, and the ones those use."""
+    found, todo = {}, [text]
+    while todo:
+        for name in re.findall(r'uses: \./\.github/actions/([\w-]+)', todo.pop()):
+            if name not in found:
+                found[name] = without_comments(ROOT / '.github' / 'actions' / name / 'action.yml')
+                todo.append(found[name])
+    return list(found.values())
 
 
 def to_regex(pattern):
@@ -70,6 +93,10 @@ class DecisionTest(unittest.TestCase):
         ['.coderabbit.yaml'],
         ['OloEditor/KestrelProject/docs/AGENT_GUIDE.md', 'README.md', 'LICENSE'],
         ['.github/workflows/pre-commit.yml', '.github/ISSUE_TEMPLATE/bug.yml', '.github/renovate.json5'],
+        ['OloEditor/KestrelProject/docs/content/reference/lattice-tower-niederhorn.jpg'],
+        ['scripts/ci_times.py', 'scripts/issue_scores.py', 'scripts/check_docs_consistency.py'],
+        ['scripts/test_measure_link.py', 'scripts/test_build_graph_report.py', 'scripts/test_sccache_health.py'],
+        ['scripts/perf/report-kestrel.py', 'scripts/steam/KestrelPackage.psm1', 'scripts/setup-olo-ci-host.sh'],
     )
     PRODUCT = (
         ['docs/README.md', 'OloEngine/src/OloEngine/Core/Base.h'],
@@ -80,15 +107,28 @@ class DecisionTest(unittest.TestCase):
         ['.gitattributes'],
         ['.github/actions/setup-vcpkg/action.yml'],
         ['scripts/link-semaphore.py'],
+        ['scripts/check_sccache_health.py'],
+        ['scripts/perf/acceptance-ground.json', 'scripts/perf/fixtures/RuntimeDogAndFern.olo'],
         ['tools/OloHeaderTool/main.cpp'],
         ['OloEngine/tests/scripts/generate_test_catalogue.py'],
     )
 
     def test_tooling_and_docs_start_no_build(self):
-        for workflow, (events, _) in SHARED.items():
-            for changed in self.TOOLING:
-                with self.subTest(workflow=workflow, changed=changed):
-                    self.assertFalse(starts(triggers(workflow)[events[0]]['paths'], changed))
+        # Every workflow, not only the ones with the shared list: build-memory.yml has a list of
+        # its own and compiled the engine three times for a change to test_build_lock.py.
+        checked = set()
+        for path in sorted(WORKFLOWS.glob('*.yml')):
+            text = without_comments(path)
+            if 'cmake --build' not in text and 'clusterfuzzlite' not in path.stem:
+                continue
+            for event in ('pull_request', 'push'):
+                if event not in triggers(path.stem):
+                    continue
+                checked.add(path.stem)
+                for changed in self.TOOLING:
+                    with self.subTest(workflow=path.stem, event=event, changed=changed):
+                        self.assertFalse(starts(triggers(path.stem)[event]['paths'], changed))
+        self.assertLessEqual({*SHARED, 'build-memory', 'clusterfuzzlite-pr'}, checked)
 
     def test_anything_a_build_or_a_test_reads_starts_them(self):
         for workflow, (events, _) in SHARED.items():
@@ -96,7 +136,52 @@ class DecisionTest(unittest.TestCase):
                 with self.subTest(workflow=workflow, changed=changed):
                     self.assertTrue(starts(triggers(workflow)[events[0]]['paths'], changed))
 
-    def test_no_script_a_workflow_or_the_build_runs_is_called_a_script_test(self):
+    def test_no_build_or_test_uses_a_script_the_list_leaves_out(self):
+        paths = triggers('Windows')['pull_request']['paths']
+        scripts = [name for name in tracked('scripts') if not re.search(r'/test_[^/]*\.py$', name)]
+        left_out = [name for name in scripts if not starts(paths, [name])]
+        self.assertIn('scripts/ci_times.py', left_out)
+        self.assertNotIn('scripts/build-ffmpeg.sh', left_out)
+        users = []
+        for workflow in SHARED:
+            text = without_comments(WORKFLOWS / f'{workflow}.yml')
+            text = re.sub(r"^\s*- '!?scripts/.*$", '', text, flags=re.MULTILINE)
+            users += [text, *used_actions(text)]
+        sources = tracked(':(glob)**/CMakeLists.txt', ':(glob)cmake/**/*.cmake', 'OloEngine/tests/*.cpp', 'OloEngine/tests/*.h',
+                          'OloEditor/KestrelProject/Source/*.cpp', 'OloEditor/KestrelProject/Source/*.h')
+        self.assertGreater(len(sources), 100)
+        sources += [name for name in scripts if name not in left_out and name.endswith(('.py', '.sh', '.ps1'))]
+        users += [without_comments(ROOT / name) for name in sources]
+        # A provisioning script and a skipped test's message name a script for a person to run.
+        lines = {line.strip() for text in users for line in text.splitlines()
+                 if re.search(r'\.\w|import ', line) and 'setup-olo-' not in line and 'GTEST_SKIP' not in line}
+        self.assertEqual([line for line in lines if 'KestrelProject/docs' in line], [])
+        for script in left_out:
+            name = Path(script)
+            use = re.compile(rf'(?<![\w-]){re.escape(name.name)}|^(?:from|import) {re.escape(name.stem)}\b')
+            with self.subTest(script=script):
+                self.assertEqual([line for line in lines if name.stem in line and use.search(line)], [])
+
+
+class ScriptTestsRunTest(unittest.TestCase):
+    def test_every_script_test_runs_on_a_pull_request(self):
+        # The builds no longer start for a test_*.py, so pre-commit.yml has to run each of them
+        # or leave it to a hook or to the Windows workflow, which must start for that file.
+        job = without_comments(WORKFLOWS / 'pre-commit.yml')
+        self.assertIn('for suite in scripts/test_*.py; do', job)
+        self.assertNotIn('paths', triggers('pre-commit')['pull_request'])
+        hooks = without_comments(ROOT / '.pre-commit-config.yaml')
+        windows = without_comments(WORKFLOWS / 'build-tooling-tests.yml')
+        left_out = set(re.findall(r'scripts/(test_\w+\.py)', job))
+        self.assertTrue(left_out)
+        for name in left_out:
+            with self.subTest(name=name):
+                self.assertTrue((ROOT / 'scripts' / name).exists())
+                run = f'unittest discover -s scripts -p {name}'
+                self.assertTrue(run in hooks or run in windows and starts(
+                    triggers('build-tooling-tests')['pull_request']['paths'], [f'scripts/{name}']))
+
+    def test_a_script_test_is_a_unittest_suite(self):
         # `!scripts/test_*.py` is only safe while nothing but the script tests has that name.
         for name in (path.name for path in Path(__file__).parent.glob('test_*.py')):
             with self.subTest(name=name):
