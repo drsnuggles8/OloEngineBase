@@ -1,7 +1,8 @@
 # Snow parks: what the player builds and why
 
-Status: **proposed, not approved** ([#2203](https://github.com/drsnuggles8/OloEngineBase/issues/2203)). Numbers
-marked \* are our guesses, to be tried out in play.
+Status: **the owner answered the questions** on 2026-12-23 ([his answers](https://github.com/drsnuggles8/OloEngineBase/issues/2203#issuecomment-8007719327)
+on [#2203](https://github.com/drsnuggles8/OloEngineBase/issues/2203)) and the page follows them. His approval of the page as a
+whole is still open, so no code yet. Numbers marked \* are our guesses, to be tried out in play.
 
 **In short:** the player marks a strip beside a ski run, puts jumps on it, shapes them, opens the park, and watches
 people fly over them. Research brings new pieces in three packages. It is the tool of the toboggan run
@@ -69,7 +70,15 @@ Work is for a crew of four. As with the toboggan run, the player pays for it but
 - **Every evening the crew repairs it,** with about a tenth of the building work\*: minutes for a small jump, an hour for
   a big one, a whole evening for a half-pipe. The same crew looks after the ski runs: the player decides what comes first.
 - **A grooming machine** does that half-pipe in an hour. No piece needs the machine, but a park makes it worth more.
-- **A jump that has become dangerous** is closed by the crew, with the reason (question 3).
+- **A jump that has become dangerous stays open.** The crew never closes it. People have accidents until the player reacts.
+
+**How the player notices**
+
+| | |
+|---|---|
+| **On the mountain** | Somebody lies in the landing, the ski patrol comes, others stop. |
+| **A warning pops up** | It names the jump and the reason, and a click goes there: *"Big jump: 3 people hurt today. Ice: they land past the landing."* One warning for each jump, not for each fall\*. |
+| **What they can do** | Make the landing longer, the jump lower, let the crew repair it first, or close it. |
 
 ## 6. Research: three packages
 
@@ -83,7 +92,7 @@ Each brings several pieces at once, and people doing something new.
 | **Snow park III** | Half-pipe, giant jump, contests | Somersaults, and a crowd that comes to watch | 20,000 |
 
 - **Decided already:** the first grooming opens small jumps. So Snow park I comes by itself with the rollers.
-- **Proposed:** II and III have no year, only a price and the package before them. What slows the player down is money,
+- **II and III have no year** (owner), only a price and the package before them. What slows the player down is money,
   snow and the crew's time, not the calendar.
 - Lights come with the package *Evenings on the mountain* from the page on tickets
   ([#2211](https://github.com/drsnuggles8/OloEngineBase/issues/2211)).
@@ -94,26 +103,31 @@ Each brings several pieces at once, and people doing something new.
 - **Several lines under one name:** an easy one for children, a hard one for experts.
 - **New guests:** young people and experts who come for the park, others who come to watch.
 - **Riding is free,** as at the toboggan run. **Money comes from** more lift passes, longer stays, food and drinks where
-  people watch, and later contests and evenings.
+  people watch, and contests.
+- **Contests** (package III): the player picks a day and a piece\*. The best riders come, and a crowd to watch them.
 
 ## 8. The first version
 
-| Now | Later |
+All three packages are in the version for mid-2027 (owner). We build them in this order:
+
+| Step | What is in it |
 |---|---|
-| Snow park I: draw, place, shape, test, open, change | Snow park II next, if the first is fun; then III |
-| Flight, good and bad landings, falls, going round | Contests; evenings with lights |
-| Guests choosing a piece by ability and mood, watching, riding again | Snowboarders |
-| Wear, evening repair, today's snow in the flight line | A jump course at the ski school |
+| **Snow park I** | Draw, place, shape, test, open, change. Waves, small jump, banked curve. Flight, small tricks, landings, falls, accidents and the warning. Guests who choose by ability and mood, go round, watch, ride again. Wear, evening repair, today's snow in the flight line |
+| **Snow park II** | Big jump, several in a row, box, rail, full turns |
+| **Snow park III** | Half-pipe, giant jump, somersaults, contests |
+| **Later** | Evenings with lights, snowboarders, a jump course at the ski school |
 
 It is good enough when somebody new builds a small jump in five minutes, watches people fly over it, and wants a bigger
 one.
 
-## 9. Questions for the owner
+## 9. The owner's answers
 
-1. **Do Snow park II and III need a year?** We recommend no: only research. Then a half-pipe in 1955 is possible.
-2. **How much belongs in the version for mid-2027?** We recommend Snow park I, and II only if I is fun.
-3. **May the crew close a jump by itself when wear or weather has made it dangerous?** We recommend yes, and the player
-   can switch that off. A jump the player opens in spite of the warning stays open.
+From [his comment of 2026-12-23](https://github.com/drsnuggles8/OloEngineBase/issues/2203#issuecomment-8007719327):
+
+1. **Do Snow park II and III need a year?** No: research and money only.
+2. **How much belongs in the version for mid-2027?** All of it. "Snow parks have to in completely, they will be fun."
+3. **May the crew close a dangerous jump by itself?** No. "Just people have accidents or something, the user should need to
+   react, or maybe there should be some toast pop-up with some kind of warning."
 
 ## Real parks we measure against
 
