@@ -70,6 +70,7 @@ CLIPS = (
     Clip("GetOff", 4.80, True, FAST),
     Clip("GlideOut", 4.00, True),
     Clip("Lie", 16.00, True),
+    Clip("SideStep", 1.20, True),
     Clip("RopeTow", 2.00, True),
     # Whole linked turns (#1748), one set of four abilities for gentle and one for steep
     # ground. Phase 0 crosses the run towards +X, the first half turns towards -X, the
@@ -146,6 +147,27 @@ def queue(phase):
                  left_arm=Arm(**PLANTED), right_arm=Arm(**{**PLANTED, "x": .245, "z": .25, "tx": .315, "tz": .370}).mirror())
 
 
+def stays(u, off, on, length):
+    """Where something that stands in the snow is for who goes `length` metres over it in u = 0 to 1: it stays behind,
+    is lifted at `off` and set again at `on`, and is where it began at the end."""
+    return length * ((1 - on + off) * ease((u - off) / (on - off)) - min(u, off) - max(u - on, 0))
+
+
+SIDE_LENGTH = .5  # metres a cycle
+
+
+def side_step(phase):
+    """One step to the left on skis: the left ski is lifted, set out and stood on, and the right one comes after it,
+    each with its pole. Backwards it is a step to the right. Begins and ends as Queue."""
+    u = phase % 1
+    left, right = stays(u, .04, .47, SIDE_LENGTH), stays(u, .53, .96, SIDE_LENGTH)
+    up, after = pulse(u, .04, .17, .32, .47), pulse(u, .53, .66, .81, .96)
+    wide = sin(pi * u) ** 2
+    return queue(0).add(height=-.035 * wide, pitch=.05 * wide, nod=.10 * wide, x=-.035 * up + .070 * after, hip_roll=-.03 * up + .04 * after, roll=.03 * up - .04 * after,
+                        left_x=left, right_x=right, left_y=.075 * up, right_y=.075 * after, left_arm_tx=left, right_arm_tx=right, left_arm_ty=.09 * up, right_arm_ty=.09 * after,
+                        left_arm_x=.5 * left, right_arm_x=.5 * right)
+
+
 SHUFFLE_LENGTH = 1.8  # metres a cycle, two steps
 
 
@@ -160,7 +182,7 @@ def shuffle(phase):
     # The pole across from the leading ski stands first; the other one is on its way ahead meanwhile. Each stays where
     # it is in the snow until it is lifted, and from where it is set again.
     def pole(off, on):
-        return dict(tz=step * ((1 - on + off) * ease((u - off) / (on - off)) - min(u, off) - max(u - on, 0)), ty=.10 * pulse(u, off, off + .15, on - .15, on))
+        return dict(tz=stays(u, off, on, step), ty=.10 * pulse(u, off, off + .15, on - .15, on))
 
     swings, stands = pole(.04, .47), pole(.53, .96)
     left, right = (stands, swings) if second else (swings, stands)
@@ -432,7 +454,7 @@ def clip_style(name, phase):
         return from_queue[name](phase, queue(0))
     if name == "StopSignal":
         return stop_signal(phase, attendant(0))
-    simple = {"AtEase": at_ease, "GetOff": get_off, "GlideOut": glide_out, "Lie": lie, "FallSlide": slide_on_back, "FallSpin": spin_round, "FallTumble": tumble, "FallLoseSki": lose_a_ski, "RunsInto": runs_into, "IsRunInto": is_run_into, "RestOnBack": rest_on_back,
+    simple = {"AtEase": at_ease, "GetOff": get_off, "GlideOut": glide_out, "Lie": lie, "SideStep": side_step, "FallSlide": slide_on_back, "FallSpin": spin_round, "FallTumble": tumble, "FallLoseSki": lose_a_ski, "RunsInto": runs_into, "IsRunInto": is_run_into, "RestOnBack": rest_on_back,
               "RopeTow": rope_tow, "TBarRight": lambda t: t_bar(t, BAR_BELOW).mirror(), "Skate": skate, "DoublePole": double_pole, "Tuck": tuck, "SideSlip": side_slip, "Hop": hop, "Jump": jump, "JumpFar": jump_far, "JumpBad": jump_badly,
               "WalkShoes": walk_shoes, "Stand": stand, "Talk": talk, "SitDown": sit_down, "Sit": sit, "SitTalk": sit_talk, "Eat": eat,
               "Sled": sled, "PullRoller": pull_roller, "Shovel": shovel, "FallBack": sit_down_backwards, "FallForward": head_over, "Straight": straight, "Snowplough": snowplough, "Fall": fall, "Queue": queue, "Shuffle": shuffle,

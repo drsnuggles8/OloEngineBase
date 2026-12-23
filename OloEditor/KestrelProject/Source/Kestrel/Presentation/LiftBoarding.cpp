@@ -38,8 +38,8 @@ namespace Kestrel::LiftBoarding
         constexpr f32 kWalkSpeed = 1.1f; // metres a second, on skis among others
         // Before the carrier passes the wheel: at the place beside the mark, stepping
         // onto it, on it, and ready.
-        constexpr f32 kBesideBefore = 3.6f;
-        constexpr f32 kStepInFrom = 2.6f;
+        constexpr f32 kBesideBefore = 4.2f;
+        constexpr f32 kStepInFrom = 3.4f;
         constexpr f32 kStepInTo = 1.4f;
         constexpr f32 kReadyAt = 0.2f;
         // The second of two leaves a moment after the first.
@@ -649,7 +649,8 @@ namespace Kestrel::LiftBoarding
             at.At.z -= aside * std::sin(at.Yaw);
             return at;
         };
-        const glm::vec3 ahead(0.0f, 0.0f, -side * kBesideSpread);
+        // One beside the mark and the other behind: nobody has to go far back to get onto it.
+        const glm::vec3 ahead(0.0f, 0.0f, plan.Seats > 1 ? -(side + 1.0f) * kBesideSpread : 0.0f);
         if (time < arrive)
         {
             Way way;
@@ -676,13 +677,18 @@ namespace Kestrel::LiftBoarding
         const glm::vec3 beside = end.At + ahead;
         const f32 besideFloor = end.Floor;
         const f32 step = static_cast<f32>((time - stepIn) / (kStepInFrom - kStepInTo));
-        const f32 share = Ease(step);
+        const f32 share = Steadily(step);
         out.Place.At = glm::mix(beside, plan.Mark + glm::vec3(across, 0.0f, 0.0f), share);
         out.Place.Floor = glm::mix(besideFloor, plan.MarkFloor, share);
         if (step > 0.0f && step < 1.0f)
         {
-            out.Look = Pose::Shuffle;
-            out.Share = share;
+            // Aside, ski by ski; +X is to the left.
+            const f32 aside = plan.Mark.x + across - beside.x;
+            const f32 steps = share * std::max(std::round(std::abs(aside) / kSideStride), 1.0f);
+            out.Look = Pose::SideStep;
+            out.Share = steps - std::floor(steps);
+            if (aside < 0.0f)
+                out.Share = 1.0f - out.Share;
         }
         else if (step >= 1.0f)
         {

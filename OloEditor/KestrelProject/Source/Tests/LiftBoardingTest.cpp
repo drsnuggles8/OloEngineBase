@@ -519,7 +519,7 @@ namespace Kestrel::Tests
             lift.Queue.Add({ i + 1, 0, Lifts::Skill::Expert });
         constexpr f64 frame = 1.0 / 60.0;
         std::vector<LB::Moment> last;
-        u32 walking = 0;
+        u32 walking = 0, aside = 0;
         for (f64 time = 2.0; time < 60.0; time += frame)
         {
             const auto departures = LB::Forecast(lift, machine, valley, false, 0, time, 8.0);
@@ -529,7 +529,8 @@ namespace Kestrel::Tests
                 now.push_back(LB::Waiting(valley, all, i, i, i + 1, time, { true }));
             for (u32 i = 0; i < count && !last.empty(); ++i)
             {
-                if (now[i].Look != LB::Pose::Shuffle || last[i].Look != LB::Pose::Shuffle)
+                aside += now[i].Look == LB::Pose::SideStep;
+                if (now[i].Look != last[i].Look || (now[i].Look != LB::Pose::Shuffle && now[i].Look != LB::Pose::SideStep))
                     continue;
                 ++walking;
                 const f32 steps = 2.0f * std::abs(std::remainder(now[i].Share - last[i].Share, 1.0f)) / static_cast<f32>(frame);
@@ -538,6 +539,7 @@ namespace Kestrel::Tests
             last = std::move(now);
         }
         EXPECT_GT(walking, 500u);
+        EXPECT_GT(aside, 100u) << "onto the mark";
         // At one pace, but for its first and its last moments.
         f32 before = 0.0f;
         for (f32 x = 0.01f; x <= 1.0f; x += 0.01f)

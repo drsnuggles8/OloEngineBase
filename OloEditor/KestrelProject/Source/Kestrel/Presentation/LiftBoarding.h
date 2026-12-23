@@ -169,6 +169,7 @@ namespace Kestrel::LiftBoarding
         BoardChair,
         WaitCold, // Share: a phase of the clip
         WaitTalk,
+        SideStep,  // Share: a phase of the clip, one step to the left; backwards to the right
         GetOffBar, // 0 on the carrier, 1 sliding with bent knees
         GetOffChair,
         Slide,  // 0 where it was let go, 1 where it begins to stand up
@@ -301,6 +302,9 @@ namespace Kestrel::LiftBoarding
 
     // Metres a Shuffle cycle covers, two steps (SHUFFLE_LENGTH in skier_motion.py).
     inline constexpr f32 kStride = 1.8f;
+
+    // Metres a SideStep cycle covers, one step of both skis (SIDE_LENGTH there).
+    inline constexpr f32 kSideStride = 0.5f;
 
     // How far somebody leans, in radians, whose skis lie on snow that rises `rise` metres a metre
     // ahead: with it all the way on the move, hardly when standing about (`upright` 0 to 1). The

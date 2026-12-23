@@ -68,6 +68,7 @@ namespace Kestrel::GuestCrowd
         f32 Roll = 0.0f;
         glm::vec3 Ground{ 0.0f, 1.0f, 0.0f };
         f32 Upright = 0.0f;
+        f32 Along = 0.0f; // skiing: metres down its run, for whoever comes to it there
     };
 
     // Which way the body of that member stands up: hands and hips are along it.
@@ -191,10 +192,20 @@ namespace Kestrel::GuestCrowd
         const LookAhead::Act* Next = nullptr;
     };
 
+    // Somebody hurt to whom help comes (#1857): it skis until its WakeAt, falls there and stays
+    // down until help takes it away. Without this whoever is hurt gets up again and skis on,
+    // for nobody would ever come.
+    struct Casualty
+    {
+        f32 Share = 0.5f; // about how far down the run it falls, 0 to 1; Proxy::Along says where it lies
+        f32 Taken = 0.0f; // from there (0) to the run's end (1), lying on a sled
+    };
+
     // How guest `guest` is drawn at presentation second `now`, with `animation`
     // seconds of real playback time on its clips. False for a guest that is not
     // on the snow: resting inside a building or gone home.
-    [[nodiscard]] bool MapGuest(const Guests::Guest& guest, const ProxyWorld& world, f64 now, f32 animation, Proxy& out, const Passage& passage = {});
+    [[nodiscard]] bool MapGuest(const Guests::Guest& guest, const ProxyWorld& world, f64 now, f32 animation, Proxy& out, const Passage& passage = {},
+                                const Casualty* casualty = nullptr);
 
     // At the watch speed nobody moves faster than this, metres a real second: 0.29 m
     // in a frame of 1/60 s. Skiing and riding stay below it. It only holds back a

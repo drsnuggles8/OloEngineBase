@@ -715,6 +715,53 @@ namespace Kestrel::Tests
         EXPECT_TRUE(up.contains(GC::Clip::RestOnBack));
     }
 
+    // With a ski patrol (#1857) nobody hurt gets up: they lie where they fell for as long as it
+    // takes, and are drawn down the run. The simulation's fall is at their WakeAt.
+    TEST(GuestCrowd, AHurtSkierWaitsForThePatrolAndIsTakenDown)
+    {
+        const GuestMotion::Library every = EveryFall();
+        GC::ProxyWorld world = Hillside();
+        world.Motion = &every;
+        const f32 length = world.Runs.at(8).Length;
+        for (u64 serial = 1; serial <= 40; ++serial)
+        {
+            SCOPED_TRACE(serial);
+            GC::Casualty hurt;
+            hurt.Share = 0.3f + 0.01f * static_cast<f32>(serial);
+            G::Guest guest = Skier(serial, static_cast<u16>(serial * 25), 8, 3);
+            guest.WakeAt = guest.Since + static_cast<u64>(hurt.Share * 60.0f);
+            guest.Day.Injured = 1;
+            const GC::Passage passage{ LookAhead::Came::Other, nullptr };
+            const auto at = [&](f64 now)
+            {
+                GC::Proxy proxy;
+                EXPECT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy, passage, &hurt));
+                return proxy;
+            };
+            const f64 falls = static_cast<f64>(guest.WakeAt);
+            EXPECT_FALSE(IsDown(at(falls - 9.0).Pose)) << "still skiing";
+            const GC::Proxy down = at(falls + 14.0);
+            EXPECT_TRUE(IsDown(down.Pose)) << "clip " << static_cast<u32>(down.Pose);
+            EXPECT_NEAR(down.Along, hurt.Share * length, 30.0f);
+            for (const f64 waits : { 60.0, 600.0, 7'200.0 })
+            {
+                const GC::Proxy later = at(falls + waits);
+                EXPECT_EQ(later.Pose, GC::Clip::Lie) << "after " << waits << " s";
+                EXPECT_LT(glm::distance(later.Position, down.Position), 1e-3f);
+            }
+            GC::Proxy last = down;
+            for (u32 i = 1; i <= 1'000; ++i)
+            {
+                hurt.Taken = 0.001f * static_cast<f32>(i);
+                const GC::Proxy sled = at(falls + 700.0 + 0.1 * i);
+                ASSERT_LT(glm::distance(sled.Position, last.Position), 0.5f) << hurt.Taken;
+                ASSERT_GE(sled.Along, last.Along);
+                last = sled;
+            }
+            EXPECT_NEAR(last.Along, length, 0.01f);
+        }
+    }
+
     TEST(GuestCrowd, AnInjuredSkierFallsPartWayDownAndStaysDown)
     {
         // All the falls there are, whichever of them the project's file plays for others.

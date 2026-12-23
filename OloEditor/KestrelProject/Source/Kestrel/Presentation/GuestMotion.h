@@ -81,6 +81,8 @@ namespace Kestrel::GuestMotion
         GetUp,
         RestOnBack,
         StepBackIn,
+        // Aside on skis, one ski after the other; backwards to the right.
+        SideStep,
         Count
     };
     inline constexpr u32 kClipCount = static_cast<u32>(Clip::Count);
