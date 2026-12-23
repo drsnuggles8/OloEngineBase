@@ -11,6 +11,7 @@
 #include "Kestrel/Weather/KestrelWeatherComponent.h"
 
 #include "OloEngine/Core/CanonicalHasher.h"
+#include "OloEngine/Core/PerformanceProfiler.h"
 #include "OloEngine/Math/Math.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Scene.h"
