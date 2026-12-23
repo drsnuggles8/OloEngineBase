@@ -115,7 +115,8 @@ All three packages are in the version for mid-2027 (owner). We build them in thi
 | **Snow park I** | Draw, place, shape, test, open, change. Waves, small jump, banked curve. Flight, small tricks, landings, falls, accidents and the warning. Guests who choose by ability and mood, go round, watch, ride again. Wear, evening repair, today's snow in the flight line |
 | **Snow park II** | Big jump, several in a row, box, rail, full turns |
 | **Snow park III** | Half-pipe, giant jump, somersaults, contests |
-| **Later** | Evenings with lights, snowboarders, a jump course at the ski school |
+| **With *Evening rides*** | Lights and evenings in the park. That ticket package is in the version for mid-2027 too ([his words](https://github.com/drsnuggles8/OloEngineBase/issues/2211#issuecomment-8008125682)); that it includes the parks is our reading |
+| **Later** | Snowboarders, a jump course at the ski school |
 
 It is good enough when somebody new builds a small jump in five minutes, watches people fly over it, and wants a bigger
 one.
