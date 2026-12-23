@@ -92,15 +92,17 @@ The mean frame cost must not rise in either view on either card. If it does at s
 
 One question: what do near guests cost when their vertices are skinned from the bones, and how much memory does that free?
 
-**The change** is [crowd-clip-store-1748.patch](crowd-clip-store-1748.patch). It is for measuring only and never merged. It is not
+**The change** is [at the end of this page](#the-change-to-measure-with). It is for measuring only and never merged. It is not
 compiled yet. With it, `OLO_CROWD_NO_NEAR_VERTICES=1` leaves out the near tier's posed vertices; without the variable nothing
 changes. Every clip that is baked logs `[Crowd] posed near vertices: 0` or `1`: check it in both arms.
 
 **Build** once, Release, on the commit #2167 merges as (without its fix the ray records hide the difference), with the module:
 
 ```powershell
-git apply docs/analysis/crowd-clip-store-1748.patch
 cmake --preset dev-cached -DOLO_GAME_PROJECT=KestrelProject
+$page = Get-Content docs/analysis/crowd-clip-store-1748.md -Raw
+[IO.File]::WriteAllText("$PWD/build-cached/near.patch", [regex]::Match($page, '(?s)```diff\r?\n(.*?)```').Groups[1].Value.Replace("`r`n", "`n"))
+git apply build-cached/near.patch
 pwsh -NoProfile -File .claude/skills/run-oloengine/build-lock.ps1 -Command 'cmake --build build-cached --target OloEngine-Tests --config Release --parallel 6'
 ```
 
@@ -142,3 +144,36 @@ The Radeon runs OpenGL only: its driver lacks `VK_EXT_descriptor_heap`.
 
 With this branch merged first, the crowd plays the linked turns and the new waiting clips, so the memory difference is larger than on
 master. Say in the report which one was measured.
+
+### The change to measure with
+
+```diff
+diff --git a/OloEngine/src/OloEngine/Renderer/Crowd/CrowdRenderer.cpp b/OloEngine/src/OloEngine/Renderer/Crowd/CrowdRenderer.cpp
+index 02515ef75..781450bed 100644
+--- a/OloEngine/src/OloEngine/Renderer/Crowd/CrowdRenderer.cpp
++++ b/OloEngine/src/OloEngine/Renderer/Crowd/CrowdRenderer.cpp
+@@ -14,6 +14,7 @@
+ #include "OloEngine/Renderer/RayTracing/RayTracingTypes.h"
+ 
+ #include <array>
++#include <cstdlib>
+ #include <atomic>
+ #include <cmath>
+ #include <limits>
+@@ -175,8 +176,15 @@ namespace OloEngine
+             if (parts > std::numeric_limits<i32>::max() / 3)
+                 return false;
+             VertexFrames.SetNum(parts * 3);
++            // MEASUREMENT ONLY (docs/analysis/crowd-clip-store-1748.md, step 0): near guests skin from the bones.
++            constexpr bool posesNearByDefault = true; // false on the Radeon's second branch
++            const char* off = std::getenv("OLO_CROWD_NO_NEAR_VERTICES");
++            const bool posesNear = off ? off[0] != '1' : posesNearByDefault;
++            OLO_CORE_INFO("[Crowd] posed near vertices: {}", posesNear);
+             for (u32 tier : { 1u, 2u, 0u })
+             {
++                if (tier == 0u && !posesNear)
++                    continue;
+                 for (i32 part = 0; part < parts; ++part)
+                 {
+                     auto& frames = VertexFrames[part * 3 + static_cast<i32>(tier)];
+```
