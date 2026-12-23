@@ -17,6 +17,7 @@
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Terrain/TerrainData.h"
 #include "OloEngine/Terrain/TerrainMaterial.h"
+#include "UndoRedo/SpecializedCommands.h"
 
 #include <gtest/gtest.h>
 
@@ -327,5 +328,30 @@ namespace OloEngine::Tests
         SCOPED_TRACE("load");
         ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*scene, save));
         expectRulesWrite(*scene);
+    }
+
+    // The rules wrote the weights after the stroke. Undo and redo write the paint
+    // back, and Play or a load must then keep it (#2193).
+    TEST(TerrainMaterialSaveLoad, UndoAndRedoOfABrushStrokeCountAsPaint)
+    {
+        auto material = Ref<TerrainMaterial>::Create();
+        (void)AddStroke(*material, kSplatBytes);
+        TArray<u8> before;
+        before.Init(u8{ 1 }, 4);
+        TArray<u8> after;
+        after.Init(u8{ 2 }, 4);
+        TerrainPaintCommand stroke(material, 1, 1, 0, 1, 1, before, after);
+
+        const auto expectPaint = [&material](const u8 value)
+        {
+            EXPECT_EQ(std::as_const(*material).GetSplatmapData(1)[4], value);
+            EXPECT_TRUE(material->IsHandPainted());
+        };
+        material->SetHandPainted(false);
+        stroke.Execute();
+        expectPaint(2);
+        material->SetHandPainted(false);
+        stroke.Undo();
+        expectPaint(1);
     }
 } // namespace OloEngine::Tests

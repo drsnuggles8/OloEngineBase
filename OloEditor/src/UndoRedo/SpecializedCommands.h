@@ -400,6 +400,9 @@ namespace OloEngine
             }
 
             m_Material->UploadSplatmapRegion(m_SplatmapIndex, m_RegionX, m_RegionY, m_RegionW, m_RegionH);
+            // The layer rules may have written the weights since the stroke, which
+            // clears this, and Play and a load drop weights without it.
+            m_Material->SetHandPainted(true);
         }
 
         Ref<TerrainMaterial> m_Material;
