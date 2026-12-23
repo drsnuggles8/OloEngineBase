@@ -21,7 +21,9 @@
 //
 // A second and a third test cover what a box cannot answer for: a draw without a
 // depth test, vertices a morph moved out of the rest bounds, and two meshes of one
-// entity with the camera between them.
+// entity with the camera between them. A fourth asks the same of the other
+// occlusion culling, the Hi-Z pyramid, which had the first fault too. The last
+// runs the scene in a multisampled G-Buffer, which the boxes are drawn into.
 //
 // Evidence: OloEditor/assets/tests/visual/TemporalOcclusion_<Backend>_<Path>_*.png
 // Runs in the --olo-rhi=vulkan process too. The rule itself is CPU-tested in
@@ -33,10 +35,14 @@
 #include "RendererAttachedTest.h"
 #include "TestRenderBackend.h"
 
+#include "OloEngine/Renderer/GBuffer.h"
+#include "OloEngine/Renderer/Instancing/InstanceData.h"
+#include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
 #include "OloEngine/Renderer/Mesh.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/Model.h"
+#include "OloEngine/Renderer/Passes/SceneRenderPass.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RenderingPath.h"
@@ -45,6 +51,7 @@
 
 #include <gtest/gtest.h>
 #include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include <stb_image/stb_image_write.h>
 
 #include <algorithm>
@@ -354,9 +361,84 @@ namespace OloEngine::Tests
         Renderer3D::ApplyRendererSettings();
     }
 
+    // More instances than the GPU cull's threshold, behind the wall and drawn
+    // through it: the pyramid holds the wall, and would reject every one.
+    TEST_P(TemporalOcclusionEvidence, AnInstancedBatchWithoutADepthTestIsNotCulledByThePyramid)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        struct HZBRestore
+        {
+            bool m_Saved = Renderer3D::IsHZBOcclusionCullingEnabled();
+            ~HZBRestore()
+            {
+                Renderer3D::EnableHZBOcclusionCulling(m_Saved);
+            }
+        } const restore;
+        const std::string cell = std::string(TestRenderBackend::EvidenceName("TemporalOcclusion")) + PathName(GetParam());
+        Renderer3D::GetRendererSettings().Path = GetParam();
+        SetOcclusion(false);
+        Renderer3D::EnableHZBOcclusionCulling(false);
+        RunFrames(8);
+        const std::vector<u8> without = Read();
+
+        constexpr u32 kSide = 36;
+        static_assert(kSide * kSide > 1024u, "below the threshold the batch never reaches the GPU cull");
+        Entity field = GetScene().CreateEntity("SeeThroughField");
+        auto& instanced = field.AddComponent<InstancedMeshComponent>();
+        instanced.MeshSource = m_Cube;
+        instanced.CastShadows = false;
+        for (u32 i = 0; i < kSide * kSide; ++i)
+        {
+            const glm::vec3 position(-1.75f + (0.1f * static_cast<f32>(i % kSide)), -1.75f + (0.1f * static_cast<f32>(i / kSide)), -3.0f);
+            InstanceData instance;
+            instance.Transform = glm::scale(glm::translate(glm::mat4(1.0f), position), glm::vec3(0.06f));
+            instance.PrevTransform = instance.Transform;
+            instanced.Instances.Add(instance);
+        }
+        auto& material = field.AddComponent<MaterialComponent>().m_Material;
+        material.SetBaseColorFactor(glm::vec4(0.9f, 0.1f, 0.8f, 1.0f));
+        material.SetFlag(MaterialFlag::DepthTest, false);
+
+        RunFrames(8);
+        const std::vector<u8> off = Read();
+        ASSERT_GT(ChangedPixels(without, off), 500u) << "the premise: the batch shows through the wall";
+
+        Renderer3D::EnableHZBOcclusionCulling(true);
+        RunFrames(8);
+        const std::vector<u8> on = Read();
+        WriteEvidence(cell + "_Pyramid", on);
+        EXPECT_EQ(ChangedPixels(off, on), 0u) << "the pyramid culled instances that show through what hides them";
+    }
+
     INSTANTIATE_TEST_SUITE_P(AllPaths, TemporalOcclusionEvidence,
                              ::testing::Values(RenderingPath::Forward, RenderingPath::ForwardPlus,
                                                RenderingPath::Deferred),
+                             [](const ::testing::TestParamInfo<RenderingPath>& info)
+                             { return std::string(PathName(info.param)); });
+
+    // Deferred is the only path with a multisampled target.
+    class TemporalOcclusionMsaaEvidence : public TemporalOcclusionEvidence
+    {
+    };
+
+    TEST_P(TemporalOcclusionMsaaEvidence, HiddenDrawsAreCulledInAMultisampledGBuffer)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        if (Renderer3D::GetMaxMSAASamples() < 4u)
+            GTEST_SKIP() << "the device has no 4x targets";
+        const std::string cell = std::string(TestRenderBackend::EvidenceName("TemporalOcclusion")) + PathName(GetParam());
+        Renderer3D::GetRendererSettings().Path = GetParam();
+        Renderer3D::GetRendererSettings().Deferred.MSAASampleCount = 4;
+
+        ExpectOnlyTheHiddenDrawsCulled(cell + "_Msaa4");
+
+        const auto* scene = static_cast<const SceneRenderPass*>(
+            Renderer3D::GetRenderStreamNode(Renderer3D::RenderStreamType::Geometry));
+        ASSERT_TRUE(scene && scene->GetGBuffer());
+        EXPECT_EQ(scene->GetGBuffer()->GetSampleCount(), 4u) << "the scene was not rendered multisampled";
+    }
+
+    INSTANTIATE_TEST_SUITE_P(DeferredOnly, TemporalOcclusionMsaaEvidence, ::testing::Values(RenderingPath::Deferred),
                              [](const ::testing::TestParamInfo<RenderingPath>& info)
                              { return std::string(PathName(info.param)); });
 } // namespace OloEngine::Tests

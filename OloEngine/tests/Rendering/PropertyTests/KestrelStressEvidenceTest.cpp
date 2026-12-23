@@ -358,6 +358,7 @@ namespace OloEngine::Tests
             row["extractionMs"] = scene.m_ExtractionTimeMs;
             row["crowdMappingMs"] = m_Run.MappingMs();
             row["members"] = m_Run.Members();
+            row["parallelMeshes"] = Renderer3D::GetStats().ParallelSubmittedMeshes;
             row["simMs"] = m_Run.World() ? Json(m_Run.SimulationMs()) : Json(nullptr);
             row["second"] = work.Second;
             row["events"] = work.Events;
