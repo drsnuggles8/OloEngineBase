@@ -663,7 +663,7 @@
   {
    "bufferView": 36,
    "componentType": 5126,
-   "count": 582,
+   "count": 665,
    "max": [
     -0.9000000953674316,
     0.10161462426185608,
@@ -671,7 +671,7 @@
    ],
    "min": [
     -3.549999952316284,
-    -0.029999999329447746,
+    -0.44999998807907104,
     2.3999998569488525
    ],
    "type": "VEC3"
@@ -679,13 +679,13 @@
   {
    "bufferView": 37,
    "componentType": 5126,
-   "count": 582,
+   "count": 665,
    "type": "VEC3"
   },
   {
    "bufferView": 38,
    "componentType": 5126,
-   "count": 582,
+   "count": 665,
    "type": "VEC2"
   },
   {
@@ -914,32 +914,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 6984,
+   "byteLength": 7980,
    "byteOffset": 792560,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 6984,
-   "byteOffset": 799544,
+   "byteLength": 7980,
+   "byteOffset": 800540,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 4656,
-   "byteOffset": 806528,
+   "byteLength": 5320,
+   "byteOffset": 808520,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 6072,
-   "byteOffset": 811184,
+   "byteOffset": 813840,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 817256,
+   "byteLength": 819912,
    "uri": "PumpHouseSnow.bin"
   }
  ],

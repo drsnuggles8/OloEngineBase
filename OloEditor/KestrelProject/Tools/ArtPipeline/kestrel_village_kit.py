@@ -1122,7 +1122,8 @@ def trodden(b: Builder, x0: float, x1: float, z0: float, z1: float, seed: float,
             r = math.hypot(along / 0.150, off / 0.058)
             if r < 2.6:
                 up += deep * (0.016 * math.exp(-(((r - 1.5) / 0.40) ** 2)) - 0.046 * max(0.0, 1 - r**4 / 2.0))
-        return (x, y + max(up, 0.004) * edge - 0.030 * (1 - edge), z)
+        # The rim dives, so that the plate does not hover where the ground falls away from the house.
+        return (x, y + max(up, 0.004) * edge - 0.030 * (1 - edge) - 0.42 * (1 - edge) ** 7, z)
 
     b.sheet(point, nx, nz, "SnowPacked", facing=(0, 1, 0))
 
