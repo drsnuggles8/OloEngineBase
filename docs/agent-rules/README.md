@@ -172,6 +172,7 @@ Each entry is one sentence stating the rule. The story that taught it is inside 
 - [vulkan-parallel-cascade-recording-fault.md](vulkan-parallel-cascade-recording-fault.md): bisect a Vulkan parallel-recording fault by forcing one region inline at a time.
 - [shared-uniform-binding-bind-before-dispatch.md](shared-uniform-binding-bind-before-dispatch.md): call `Bind()` on a uniform buffer before every dispatch that reads it when its binding point is shared.
 - [gpuav-rewrites-the-usage-it-judges-you-against.md](gpuav-rewrites-the-usage-it-judges-you-against.md): attribute a validation message to a layer configuration before changing engine code.
+- [vulkan-heap-offset-zero-is-the-drivers.md](vulkan-heap-offset-zero-is-the-drivers.md): no offset below the slot region may reach a shader that indexes the descriptor heap.
 - [vulkan-shader-heap-indexing.md](vulkan-shader-heap-indexing.md): only a shader with no OpenGL twin may index the descriptor heap for any texture.
 - [gpu-path-tracer.md](gpu-path-tracer.md): the GPU reference path tracer mirrors the CPU one term by term, so a change to either tracer's transport is a change to both.
 - [gl-global-setter-resets-indexed-state.md](gl-global-setter-resets-indexed-state.md): `glColorMask` and `glEnable(GL_BLEND)` are indexed calls for every draw buffer; never port one as a fallback.
