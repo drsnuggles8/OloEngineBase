@@ -72,7 +72,7 @@ namespace Kestrel
             Z = action == Action.Move ? checked((int)Math.Round(at.Z * 100.0)) : 0
         };
 
-        // One frame: the cursor's terrain point in absolute metres. Returns the status line.
+        // One frame: the cursor's terrain point in absolute metres. Returns the sign, then the tool's line.
         public string Update(Vector3? cursor, bool click, bool active, BuildRequest request)
         {
             // A refused move leaves the sign in hand, for another try.
@@ -90,7 +90,7 @@ namespace Kestrel
                 if (!cursor.HasValue)
                 {
                     HideGhost();
-                    return $"{m_CarriedName}   |   Point at the ground";
+                    return $"{m_CarriedName}\nPoint at the ground where it should stand";
                 }
                 ShowGhost(cursor.Value, KestrelStyle.Selected);
                 if (click && !request.IsPending)
@@ -98,7 +98,7 @@ namespace Kestrel
                     request.Track(Submit(Action.Move, m_Carried, cursor.Value), $"{m_CarriedName} moved");
                     m_Placing = request.IsPending;
                 }
-                return $"{m_CarriedName}   |   Click puts it down   Esc leaves it where it was";
+                return $"{m_CarriedName}\nClick puts it down here";
             }
 
             ulong sign = 0;
@@ -112,7 +112,7 @@ namespace Kestrel
             if (sign == 0)
             {
                 HideGhost();
-                return "Signs   |   Point at a marker or a signpost   R puts all signs back   Esc done";
+                return "Signs\nPoint at a marker or a signpost";
             }
             ShowGhost(place, KestrelStyle.Preview);
             if (click)
@@ -122,7 +122,7 @@ namespace Kestrel
             }
             else if (active && Input.IsKeyJustPressed(KeyCode.Delete) && !request.IsPending)
                 request.Track(Submit(Action.Remove, sign, Vector3.Zero), $"{name} removed");
-            return $"{name}   |   Click picks it up   Delete removes it   R puts all signs back";
+            return $"{name}\nClick picks it up, Delete takes it away";
         }
 
         private static CommandReceipt Submit(Action action, ulong sign, Vector3 at) =>

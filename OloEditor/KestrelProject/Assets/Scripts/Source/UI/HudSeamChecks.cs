@@ -299,6 +299,8 @@ namespace Kestrel.UI
             ExpectEqual(SimSpeed.Watch, resort.Speed, "resuming goes back to watching");
             ExpectEqual(1, SpeedControl.Slot(SimSpeed.Watch), "beside pause");
             ExpectEqual(6, SpeedControl.Slot(SimSpeed.Speed5), "speed 5 ends the track");
+            for (int slot = 0; slot < HudSpeed.Buttons; ++slot)
+                ExpectEqual(slot, SpeedControl.Slot(SpeedControl.At(slot)), "every place on the track has its level");
             resort.RequestSpeed(SimSpeed.Speed3);
             resort.Advance(0);
             resort.RequestSpeed((SimSpeed)9);

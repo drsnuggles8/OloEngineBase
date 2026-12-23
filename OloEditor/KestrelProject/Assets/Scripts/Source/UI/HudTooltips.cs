@@ -40,8 +40,12 @@ namespace Kestrel.UI
             "L next lift type   [ and ] tower height   Backspace one step back\nShift+click fixes the top station, then pins towers   Esc cancels",
             "L", "[", "]", "Backspace", "Shift+click", "Esc");
         public static readonly HudTooltip Piste = new HudTooltip("Build Readout",
-            "X next point   Shift+click moves it   Delete removes it   [ and ] width\nR rating   F2 name   Enter builds   Esc cancels",
-            "X", "Shift+click", "Delete", "[", "]", "R", "F2", "Enter", "Esc");
+            "Drag a point or a side of the piste   F finishes at the bottom station   Backspace takes the last point back\n" +
+            "X next point   Shift+click moves it   Delete removes it   [ and ] width\nR difficulty   F2 name   Enter builds   Esc cancels",
+            "F", "Backspace", "X", "Shift+click", "Delete", "[", "]", "R", "F2", "Enter", "Esc");
+
+        public static readonly HudTooltip Signs = new HudTooltip("Build Readout",
+            "Delete takes the sign away   R puts all signs back\nEsc leaves the sign where it was, then puts the tool away", "Delete", "R", "Esc");
 
         /// <summary>Every tooltip that names a key. Moving the camera has no control on the screen: its keys
         /// stand on the Keys page alone.</summary>
@@ -51,7 +55,7 @@ namespace Kestrel.UI
         {
             var all = new List<HudTooltip>
             {
-                Building, Lift, Piste,
+                Building, Lift, Piste, Signs,
                 new HudTooltip("Undo Button", "Undo the last step   Ctrl+Z", "Ctrl+Z"),
                 new HudTooltip("Redo Button", "Do it again   Ctrl+Y", "Ctrl+Y"),
                 new HudTooltip("Dock Build", "Lifts, pistes and buildings\nL a lift   T a piste   1 - 9 a building\nCtrl+M puts the chosen building in the selected one's place",
@@ -63,7 +67,7 @@ namespace Kestrel.UI
                 new HudTooltip("Route Remove", "Take it away   Ctrl+Delete", "Ctrl+Delete").In("Lift Panel", "Lift Panel Body")
             };
             for (int speed = 1; speed < HudSpeed.Buttons; ++speed)
-                all.Add(new HudTooltip($"Speed Button {speed}", $"Speed {speed}   - slower   = faster", "-", "=").In("HUD Speed"));
+                all.Add(new HudTooltip($"Speed Button {speed}", (SimSpeed)speed == SimSpeed.Watch ? "Watch, at the pace of life   - slower   = faster" : $"Speed {speed}   - slower   = faster", "-", "=").In("HUD Speed"));
             for (int row = 0; row < KestrelHud.FeedRows; ++row)
                 all.Add(new HudTooltip($"Feed Row {row}", "Click to go there   N opens the newest", "N").In("HUD Feed"));
             return all.ToArray();

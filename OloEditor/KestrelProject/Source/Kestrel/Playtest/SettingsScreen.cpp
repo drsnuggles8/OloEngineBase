@@ -26,7 +26,7 @@ namespace Kestrel
         constexpr std::array<VideoMode, 9> kWindowSizes{ { { 960, 540, 0 }, { 1024, 576, 0 }, { 1152, 648, 0 }, { 1280, 720, 0 }, { 1366, 768, 0 }, { 1600, 900, 0 }, { 1920, 1080, 0 }, { 2560, 1440, 0 }, { 3840, 2160, 0 } } };
 
         // Rebinding them waits for input actions (#2083).
-        constexpr std::array<SettingsScreen::KeyRow, 28> kKeys{ {
+        constexpr std::array<SettingsScreen::KeyRow, 29> kKeys{ {
             { "Right mouse drag", "Turn and tilt the view round the place under the pointer" },
             { "Mouse wheel", "Zoom to the place under the pointer" },
             { "Middle mouse drag", "Move the ground with the pointer" },
@@ -36,14 +36,15 @@ namespace Kestrel
             { "- / =", "Slower / faster" },
             { "1 - 9", "Choose a building in the build menu" },
             { "T", "Draw a piste" },
+            { "F", "Lead the piste to the bottom station" },
             { "X", "Select the next piste point" },
             { "Shift+click", "Move the selected piste point; fix a lift's top station, then pin towers" },
             { "Delete", "Remove the selected piste point" },
-            { "R", "Cycle the piste rating" },
-            { "Enter", "Submit the piste" },
+            { "R", "Sign the piste with its own difficulty, or with one you choose" },
+            { "Enter", "Build the piste" },
             { "F2", "Name the piste" },
             { "L", "Lift tool: the next lift type, put away after the last" },
-            { "Backspace", "Lift tool: undo the last pinned tower, then the top, then the bottom station" },
+            { "Backspace", "Take back the last step: a piste point; a lift's pinned tower, its top, its bottom station" },
             { "[ / ]", "Piste width, lift clearance" },
             { "Ctrl+Z / Ctrl+Y", "Undo / redo construction" },
             { "Ctrl+T", "Test run the selected construction" },

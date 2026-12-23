@@ -235,17 +235,15 @@ namespace Kestrel::Tests
             Entity camera = scene->GetPrimaryCameraEntity();
             ASSERT_TRUE(camera);
 
-            const auto hideLabels = [&]()
+            const auto hideSymbols = [&]()
             {
                 for (const auto& [id, cable] : GuestCrowd::LiftFrame(*scene)->Lines)
                 {
-                    for (const u64 label : cable.Labels)
+                    if (auto entity = scene->TryGetEntityWithUUID(OloEngine::UUID(cable.Symbol)))
                     {
-                        if (auto entity = scene->TryGetEntityWithUUID(OloEngine::UUID(label)))
-                        {
-                            entity->GetComponent<UITextComponent>().m_Text.clear();
-                            entity->GetComponent<UIPanelComponent>().m_BackgroundColor.a = 0.0f;
-                        }
+                        entity->GetComponent<UIImageComponent>().m_IconName.clear();
+                        entity->GetComponent<UIPanelComponent>() = {};
+                        entity->GetComponent<UIPanelComponent>().m_BackgroundColor.a = 0.0f;
                     }
                 }
             };
@@ -276,7 +274,7 @@ namespace Kestrel::Tests
                 ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
                                                      {
                     GuestCrowd::Present(*scene, 0.0f, true);
-                    hideLabels();
+                    hideSymbols();
                     scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); }));
             }
             // Resumed without a command: applying one updates the scene, which now renders, outside a frame.
@@ -290,7 +288,7 @@ namespace Kestrel::Tests
                 ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
                                                      {
                     GuestCrowd::Present(*scene, kStep, true);
-                    hideLabels();
+                    hideSymbols();
                     scene->OnUpdateRuntime(Timestep{ kStep }); }));
                 for (const auto& [id, pose] : GuestCrowd::LiftFrame(*scene)->Riders)
                 {

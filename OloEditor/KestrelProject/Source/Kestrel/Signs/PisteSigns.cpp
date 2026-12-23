@@ -42,18 +42,18 @@ namespace Kestrel::Signs
             u64 Asset;
         };
         constexpr std::array<Part, kRunStyleCount> kMarkerParts{ {
-            { "Models/Piste/PisteMarker/PisteMarkerBlueBlank.gltf", 18432644515476644796ull },
-            { "Models/Piste/PisteMarker/PisteMarkerRedBlank.gltf", 7637912520849141318ull },
-            { "Models/Piste/PisteMarker/PisteMarkerBlackBlank.gltf", 11394839681044339107ull },
+            { "Models/Piste/PisteMarker/PisteMarkerBlueBlank.gltf", 7908621226110116633ull },
+            { "Models/Piste/PisteMarker/PisteMarkerRedBlank.gltf", 11506786581340415502ull },
+            { "Models/Piste/PisteMarker/PisteMarkerBlackBlank.gltf", 16145573080309206953ull },
         } };
         constexpr std::array<Part, kStyleCount> kBoardParts{ {
-            { "Models/Piste/ArrowBoard/ArrowBoardBlue.gltf", 10924541638474743718ull },
-            { "Models/Piste/ArrowBoard/ArrowBoardRed.gltf", 14761931372964179029ull },
-            { "Models/Piste/ArrowBoard/ArrowBoardBlack.gltf", 15536331140589108818ull },
-            { "Models/Piste/ArrowBoard/ArrowBoardPlain.gltf", 9880556211942655641ull },
+            { "Models/Piste/ArrowBoard/ArrowBoardBlue.gltf", 1476725581851103742ull },
+            { "Models/Piste/ArrowBoard/ArrowBoardRed.gltf", 4870063905433200085ull },
+            { "Models/Piste/ArrowBoard/ArrowBoardBlack.gltf", 13302942903302773542ull },
+            { "Models/Piste/ArrowBoard/ArrowBoardPlain.gltf", 11825228959958060822ull },
         } };
-        constexpr Part kPolePart{ "Models/Piste/ArrowBoard/SignpostPole.gltf", 355531397641761326ull };
-        constexpr Part kRopePart{ "Models/Piste/ClosedRope/ClosedRope.gltf", 9521764670276590973ull };
+        constexpr Part kPolePart{ "Models/Piste/ArrowBoard/SignpostPole.gltf", 9545708176030207200ull };
+        constexpr Part kRopePart{ "Models/Piste/ClosedRope/ClosedRope.gltf", 15718193965507120968ull };
         // The closure board hangs in the middle of the rope model (build_closed_rope.py): what of
         // the model lies in this box belongs to it, the rest is rope and pickets.
         constexpr f32 kClosureHalfWidth = 0.35f;

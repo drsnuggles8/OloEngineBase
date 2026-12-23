@@ -304,7 +304,7 @@ namespace Kestrel::Tests
                 const std::filesystem::path pngPath =
                     outDir / ("KestrelUiTheme_" + backendName + "_" + themeCase.Name + "_" + stage.Name +
                               (textScale > 1.0f ? "_Text" + std::to_string(static_cast<int>(textScale * 100.0f)) : "") + (scale > 1 ? "_4K" : "") + ".png");
-                std::vector<u8> pixels = CaptureUIComposite(pngPath, scale);
+                std::vector<u8> pixels = CaptureUIComposite(pngPath, kCaptureWidth * scale, kCaptureHeight * scale);
                 EXPECT_EQ(pixels.size(), static_cast<sizet>(width) * height * 4);
                 std::cout << "[KestrelUiTheme] " << backendName << " " << themeCase.Name << " " << stage.Name
                           << " path=" << pngPath.string() << '\n';

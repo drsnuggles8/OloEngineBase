@@ -471,6 +471,9 @@ namespace Kestrel.UI
         /// <summary>Where a level stands on the speed track: pause, watch, then the numbers.</summary>
         public static int Slot(SimSpeed speed) => speed == SimSpeed.Paused ? 0 : speed == SimSpeed.Watch ? 1 : (int)speed + 1;
 
+        /// <summary>The level at a place on the track: the inverse of <see cref="Slot"/>.</summary>
+        public static SimSpeed At(int slot) => slot <= 0 ? SimSpeed.Paused : slot == 1 ? SimSpeed.Watch : (SimSpeed)(slot - 1);
+
         /// <summary>One level slower or faster, down to the watch speed. Paused (by the player or by a stop
         /// condition) stays paused: resuming is TogglePause's job, so neither key
         /// can clear a stop reason by accident.</summary>

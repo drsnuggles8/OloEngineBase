@@ -420,17 +420,15 @@ namespace Kestrel::Tests
             ASSERT_NO_FATAL_FAILURE(TakePictures(*scene, device, vulkan, views, [&]()
                                                  {
                 LiftVisuals::Present(*scene, lifts, shown, true);
-                // The labels are HUD.
+                // The symbols are HUD.
                 for (const auto& [id, cable] : lifts.Lines)
                 {
-                    for (const u64 label : cable.Labels)
-                    {
-                        auto entity = scene->TryGetEntityWithUUID(OloEngine::UUID(label));
-                        if (!entity)
-                            continue;
-                        entity->GetComponent<UITextComponent>().m_Text.clear();
-                        entity->GetComponent<UIPanelComponent>().m_BackgroundColor.a = 0.0f;
-                    }
+                    auto entity = scene->TryGetEntityWithUUID(OloEngine::UUID(cable.Symbol));
+                    if (!entity)
+                        continue;
+                    entity->GetComponent<UIImageComponent>().m_IconName.clear();
+                    entity->GetComponent<UIPanelComponent>() = {};
+                    entity->GetComponent<UIPanelComponent>().m_BackgroundColor.a = 0.0f;
                 } }));
         }
 
@@ -808,17 +806,15 @@ namespace Kestrel::Tests
             ASSERT_NO_FATAL_FAILURE(TakePictures(*scene, device, vulkan, views, [&]()
                                                  {
                 LiftVisuals::Present(*scene, lifts, shown, true);
-                // The labels are HUD.
+                // The symbols are HUD.
                 for (const auto& [id, cable] : lifts.Lines)
                 {
-                    for (const u64 label : cable.Labels)
-                    {
-                        auto entity = scene->TryGetEntityWithUUID(OloEngine::UUID(label));
-                        if (!entity)
-                            continue;
-                        entity->GetComponent<UITextComponent>().m_Text.clear();
-                        entity->GetComponent<UIPanelComponent>().m_BackgroundColor.a = 0.0f;
-                    }
+                    auto entity = scene->TryGetEntityWithUUID(OloEngine::UUID(cable.Symbol));
+                    if (!entity)
+                        continue;
+                    entity->GetComponent<UIImageComponent>().m_IconName.clear();
+                    entity->GetComponent<UIPanelComponent>() = {};
+                    entity->GetComponent<UIPanelComponent>().m_BackgroundColor.a = 0.0f;
                 } }));
         }
 
