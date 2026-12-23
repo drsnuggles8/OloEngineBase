@@ -344,7 +344,7 @@ namespace Kestrel::Tests
         for (const Layout& layout : layouts)
         {
             SCOPED_TRACE(layout.Name);
-            const auto scene = EmptySite();
+            auto scene = EmptySite();
             const auto nodes = BuildNetwork(*scene, layout);
             ASSERT_FALSE(HasFatalFailure());
 
@@ -710,7 +710,7 @@ namespace Kestrel::Tests
         for (const auto& [firstStretch, roped] : { std::pair{ 2000, 0u }, std::pair{ 1300, 1u } })
         {
             SCOPED_TRACE(firstStretch);
-            const auto scene = EmptySite();
+            auto scene = EmptySite();
             const auto* site = C::Find(*scene);
             auto wide = Trail("Breit", kBlue, { { 4000, 10000 }, { 12000, 10000 }, { 22000, 10000 } });
             std::fill_n(wide.WidthsCm.begin(), wide.Count, 2400u);
