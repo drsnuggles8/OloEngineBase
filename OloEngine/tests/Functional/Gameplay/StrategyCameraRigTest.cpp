@@ -303,6 +303,31 @@ namespace OloEngine::Functional
         EXPECT_FALSE(Input::IsPointerHeld());
     }
 
+    TEST_F(StrategyCameraDriverTest, APanelMayHaveTheZoomKeysAndLeaveItTheOthers)
+    {
+        ASSERT_TRUE(StrategyCameraDriver::LookFrom(GetScene(), m_Camera, kLimits, glm::vec3(0.0f), 0.0f, 1.0f, 200.0f));
+        auto* driver = StrategyCameraDriver::Find(GetScene());
+        ASSERT_NE(driver, nullptr);
+        SyntheticInput::SetMousePosition({ 960.0f, 540.0f });
+        const auto moved = [&](KeyCode key, bool zoomKeys)
+        {
+            driver->Allow(true, true, true, zoomKeys);
+            Frame();
+            const glm::vec3 before = Eye().Translation;
+            SyntheticInput::SetKey(key, true);
+            for (u32 frame = 0; frame < 12; ++frame)
+                Frame();
+            SyntheticInput::SetKey(key, false);
+            const f32 way = glm::distance(before, Eye().Translation);
+            for (u32 frame = 0; frame < 480; ++frame) // to rest
+                Frame();
+            return way;
+        };
+        EXPECT_LT(moved(Key::PageDown, false), 1e-3f);
+        EXPECT_GT(moved(Key::D, false), 0.1f) << "the other keys stay the camera's";
+        EXPECT_GT(moved(Key::PageDown, true), 0.1f) << "control";
+    }
+
     TEST_F(StrategyCameraDriverTest, APauseLetsGoAndTheRuntimesEndDropsIt)
     {
         ASSERT_TRUE(StrategyCameraDriver::LookFrom(GetScene(), m_Camera, kLimits, glm::vec3(0.0f), 0.0f, 1.0f, 200.0f));

@@ -36,7 +36,7 @@ namespace OloEngine
 
         // What belongs to the camera until the next call: the keys and the screen's edge, the
         // pointer (it is on the world and on no panel), and the wheel.
-        void Allow(bool keyboard, bool pointerOnWorld, bool wheel);
+        void Allow(bool keyboard, bool pointerOnWorld, bool wheel, bool zoomKeys = true);
         // What the camera stays out of besides the physics bodies, in absolute positions. The
         // caller's `revision` says which state of its world they are, so it need not send them again.
         void SetObstacles(std::span<const StrategyCameraObstacle> obstacles, u64 revision);
@@ -83,6 +83,7 @@ namespace OloEngine
         TArray<StrategyCameraObstacle> m_LocalObstacles;
         u64 m_ObstacleRevision = ~0ull;
         bool m_Keyboard = false;
+        bool m_ZoomKeys = true;
         bool m_PointerOnWorld = false;
         bool m_Wheel = false;
         bool m_IsTurning = false;

@@ -92,7 +92,7 @@ namespace OloEngine
         internal static extern bool StrategyCamera_LookFrom(ulong cameraID, ref StrategyCameraSettings settings,
             ref Vector3 focus, float yaw, float pitch, float distance);
         [MethodImpl(MethodImplOptions.InternalCall)]
-        internal static extern void StrategyCamera_Allow(bool keyboard, bool pointerOnWorld, bool wheel);
+        internal static extern void StrategyCamera_Allow(bool keyboard, bool pointerOnWorld, bool wheel, bool zoomKeys);
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern int StrategyCamera_GetGesture();
         [MethodImpl(MethodImplOptions.InternalCall)]

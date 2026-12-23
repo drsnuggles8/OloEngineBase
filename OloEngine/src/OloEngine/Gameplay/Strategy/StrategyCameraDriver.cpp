@@ -82,9 +82,10 @@ namespace OloEngine
         return true;
     }
 
-    void StrategyCameraDriver::Allow(const bool keyboard, const bool pointerOnWorld, const bool wheel)
+    void StrategyCameraDriver::Allow(const bool keyboard, const bool pointerOnWorld, const bool wheel, const bool zoomKeys)
     {
         m_Keyboard = keyboard;
+        m_ZoomKeys = zoomKeys;
         m_PointerOnWorld = pointerOnWorld;
         m_Wheel = wheel;
     }
@@ -134,7 +135,7 @@ namespace OloEngine
         sample.Right = Held(m_Bindings.Right) - Held(m_Bindings.Left);
         sample.Forward = Held(m_Bindings.Forward) - Held(m_Bindings.Back);
         sample.TurnRight = Held(m_Bindings.TurnRight) - Held(m_Bindings.TurnLeft);
-        sample.ZoomOut = Held(m_Bindings.ZoomOut) - Held(m_Bindings.ZoomIn);
+        sample.ZoomOut = m_ZoomKeys ? Held(m_Bindings.ZoomOut) - Held(m_Bindings.ZoomIn) : 0.0f;
         return sample;
     }
 

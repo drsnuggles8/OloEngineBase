@@ -53,9 +53,10 @@ namespace OloEngine
         /// <summary>What belongs to the camera until the next call. <paramref name="keyboard"/>: the keys and
         /// the screen's edge, false while a text field has them. <paramref name="pointerOnWorld"/>: the
         /// pointer is on the world and on no panel, so a drag may start there. <paramref name="wheel"/>:
-        /// false while the wheel scrolls something else.</summary>
-        public void Allow(bool keyboard, bool pointerOnWorld, bool wheel) =>
-            InternalCalls.StrategyCamera_Allow(keyboard, pointerOnWorld, wheel);
+        /// false while the wheel scrolls something else. <paramref name="zoomKeys"/>: false while a panel
+        /// uses the camera's zoom keys (Page Up and Page Down).</summary>
+        public void Allow(bool keyboard, bool pointerOnWorld, bool wheel, bool zoomKeys = true) =>
+            InternalCalls.StrategyCamera_Allow(keyboard, pointerOnWorld, wheel, zoomKeys);
 
         /// <summary>What the player does with the camera now, to show the fitting pointer.</summary>
         public StrategyCameraGesture Gesture => (StrategyCameraGesture)InternalCalls.StrategyCamera_GetGesture();
