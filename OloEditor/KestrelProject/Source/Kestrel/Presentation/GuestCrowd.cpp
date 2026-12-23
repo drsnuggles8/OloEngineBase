@@ -1321,9 +1321,14 @@ namespace Kestrel::GuestCrowd
                         const glm::vec3 off = stand->Position - first;
                         const f32 most = kJoinSpeed * seconds;
                         if (glm::length(off) > most)
-                        {
                             stand->Position = first + off * (most / glm::length(off));
-                            way = wayFrom(stand->Position);
+                        // It is on its way to the carrier already, past the queue: straight on, not
+                        // out of the station and in again.
+                        way = {};
+                        for (const auto& at : { stand->Position, queue.At })
+                        {
+                            const glm::vec2 local = built ? InStation(*built, at) : glm::vec2(0.0f);
+                            way.Add({ { local.x, 0.0f, local.y } });
                         }
                     }
                 }

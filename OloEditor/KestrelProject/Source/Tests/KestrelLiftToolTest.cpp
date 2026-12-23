@@ -3158,6 +3158,57 @@ namespace Kestrel::Tests
     }
 
     // A queue longer than the ground that is read at first stands on the snow to its end.
+    // At an empty lift the next carrier is the guest's own (#2191), and who has only just come out of
+    // a building may have to be on its way to the mark at once: from beside it, never first out of
+    // the station and back in.
+    TEST_F(KestrelLiftTool, WhoComesLateToAnEmptyChairliftGoesStraightToItsChair)
+    {
+        for (const std::string_view type : { "kestrel.lift.single_chair", "kestrel.lift.double_chair" })
+        {
+            SCOPED_TRACE(type);
+            m_Scene = Scene::Create();
+            m_Scene->SetRenderingEnabled(false);
+            m_Scene->PinGameContent();
+            const auto built = OpenWithQueue(*m_Scene, type, 1);
+            GuestCrowd::ProxyWorld world;
+            world.Watching = true;
+            const auto present = [&](f64 now)
+            {
+                LiftVisuals::Present(*m_Scene, world.Cableways, now, false);
+                GuestCrowd::Refresh(*m_Scene, world);
+            };
+            present(static_cast<f64>(kNineOClock));
+            Guests::Guest guest;
+            guest.Id = Lifts::kGuestRiderBit | 1;
+            guest.Act = Guests::Activity::WithLift;
+            guest.Where = built.Segment;
+            GuestCrowd::Passage passage;
+            passage.From = LookAhead::Came::Other;
+            u32 late = 0;
+            for (u64 second = 0; second < 8; ++second)
+            {
+                guest.Since = kNineOClock + second;
+                const f64 since = static_cast<f64>(guest.Since);
+                present(since);
+                const auto& leaving = world.Cableways.Lines.at(built.Record).Leaving;
+                if (leaving.IsEmpty() || leaving[0].Leave > since || leaving[0].Pass < since + 1.0)
+                    continue;
+                ++late;
+                const f64 pass = leaving[0].Pass;
+                GuestCrowd::Proxy proxy, last;
+                for (u32 i = 0; since + i / 60.0 < pass; ++i)
+                {
+                    present(since + i / 60.0);
+                    ASSERT_TRUE(GuestCrowd::MapGuest(guest, world, since + i / 60.0, 0.0f, proxy, passage));
+                    if (i > 0)
+                        ASSERT_LT(glm::distance(proxy.Position, last.Position), 0.12f) << i / 60.0 << " s after it came, in second " << second;
+                    last = proxy;
+                }
+            }
+            EXPECT_GT(late, 0u) << "control: somebody came when it was time to go to the mark";
+        }
+    }
+
     // Films showed guests flying over the hut to the back of a queue that stands on a hillside.
     TEST_F(KestrelLiftTool, TheWayToTheBackOfAQueueIsOverTheSnow)
     {
