@@ -192,6 +192,17 @@ namespace OloEngine
         weather.m_PrevTargetSeen = weather.m_TargetState;
     }
 
+    const WeatherStateComponent* WeatherSystem::FindActive(Scene& scene)
+    {
+        auto view = scene.GetAllEntitiesWith<WeatherStateComponent>();
+        for (auto entity : view)
+        {
+            if (const auto& weather = view.get<WeatherStateComponent>(entity); weather.m_Enabled)
+                return weather.m_BlendedValid ? &weather : nullptr;
+        }
+        return nullptr;
+    }
+
     void WeatherSystem::Tick(Scene& scene, Timestep ts)
     {
         OLO_PROFILE_FUNCTION();

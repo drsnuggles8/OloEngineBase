@@ -6271,19 +6271,11 @@ namespace OloEngine
         }
         // The scene's surface wetness (WeatherSystem::Tick integrated it this
         // tick); the coat takes its soak's share of it. Selected exactly as the
-        // renderer selects the SurfaceWetness the ground draws with -- the first
-        // weather entity, enabled and blended -- so a disabled director rains
-        // on neither the ground nor the coat.
+        // renderer selects the SurfaceWetness the ground draws with, so a
+        // disabled director rains on neither the ground nor the coat.
         f32 weatherWetness = 0.0f;
-        auto weatherView = m_Registry.view<WeatherStateComponent>();
-        if (auto weatherIt = weatherView.begin(); weatherIt != weatherView.end())
-        {
-            if (const auto& weather = m_Registry.get<WeatherStateComponent>(*weatherIt);
-                weather.m_Enabled && weather.m_BlendedValid && std::isfinite(weather.m_Wetness))
-            {
-                weatherWetness = std::clamp(weather.m_Wetness, 0.0f, 1.0f);
-            }
-        }
+        if (const WeatherStateComponent* weather = WeatherSystem::FindActive(*this); weather && std::isfinite(weather->m_Wetness))
+            weatherWetness = std::clamp(weather->m_Wetness, 0.0f, 1.0f);
         // The water: the surface buoyancy floats bodies on (WaterProbe), waves
         // and FFT ocean included, so a coat is wet exactly as deep as a boat
         // beside it sits.
@@ -10838,21 +10830,14 @@ namespace OloEngine
         // What the weather and the viewer do to a clock-driven sky. The pattern of
         // clouds painted into it (for ambient light and reflections) comes from the
         // weather director's blend when one is enabled, else from the cloudscape's
-        // authored value. Only the first cloudscape / weather entity is consulted
-        // (one cloudscape drives the scene).
+        // authored value. Only the first cloudscape is consulted (one drives the scene).
         AtmosphereSkyParameters weatherNow;
         f64 clockHours = 0.0;
         if (timeOfDay)
         {
             weatherNow.Air = TimeOfDaySystem::GatherAir(*this, SkyViewerHeight(cameraPosition));
             weatherNow.CloudCover = TimeOfDaySystem::GatherCloudCover(*this);
-            const WeatherStateComponent* weather = nullptr;
-            auto weatherView = m_Registry.view<WeatherStateComponent>();
-            if (auto weatherIt = weatherView.begin(); weatherIt != weatherView.end())
-            {
-                if (const auto& w = m_Registry.get<WeatherStateComponent>(*weatherIt); w.m_Enabled && w.m_BlendedValid)
-                    weather = &w;
-            }
+            const WeatherStateComponent* weather = WeatherSystem::FindActive(*this);
             auto cloudView = m_Registry.view<CloudscapeComponent>();
             if (auto cloudIt = cloudView.begin(); cloudIt != cloudView.end())
             {
@@ -15114,19 +15099,9 @@ namespace OloEngine
             {
                 CloudscapeRenderState cloudState; // defaults = everything off
 
-                // Weather signals apply with or without a cloud layer. Only the
-                // first weather / cloudscape entity is consulted (one of each
-                // drives the scene), so these are single lookups, not loops.
-                const WeatherStateComponent* weather = nullptr;
-                auto weatherView = m_Registry.view<WeatherStateComponent>();
-                if (auto weatherIt = weatherView.begin(); weatherIt != weatherView.end())
-                {
-                    if (const auto& w = m_Registry.get<WeatherStateComponent>(*weatherIt);
-                        w.m_Enabled && w.m_BlendedValid)
-                    {
-                        weather = &w;
-                    }
-                }
+                // Weather signals apply with or without a cloud layer. One
+                // director and one cloudscape (the first entity) drive the scene.
+                const WeatherStateComponent* weather = WeatherSystem::FindActive(*this);
                 if (weather)
                     cloudState.SurfaceWetness = std::clamp(weather->m_Wetness, 0.0f, 1.0f);
 
@@ -15223,13 +15198,15 @@ namespace OloEngine
                     // without one.
                     if (skyLight.Active)
                         cloudState.AmbientColor = skyLight.MeanLight;
-                    // Only the first clock is consulted, matching TimeOfDaySystem.
+                    // The first enabled clock, the one TimeOfDaySystem runs.
                     auto todView = m_Registry.view<TimeOfDayComponent>();
-                    if (auto todIt = todView.begin();
-                        todIt != todView.end() && m_Registry.get<TimeOfDayComponent>(*todIt).m_Enabled)
+                    for (auto todEntity : todView)
                     {
-                        const auto& tod = m_Registry.get<TimeOfDayComponent>(*todIt);
+                        const auto& tod = m_Registry.get<TimeOfDayComponent>(todEntity);
+                        if (!tod.m_Enabled)
+                            continue;
                         cloudState.NightBlend = Ephemeris::NightBlend(glm::radians(tod.m_SunElevationDegrees));
+                        break;
                     }
                 }
 

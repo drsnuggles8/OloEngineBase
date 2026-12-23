@@ -2,6 +2,7 @@
 #include "OloEngine/Atmosphere/TimeOfDaySystem.h"
 
 #include "OloEngine/Atmosphere/Ephemeris.h"
+#include "OloEngine/Atmosphere/WeatherSystem.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Scene.h"
 
@@ -118,13 +119,8 @@ namespace OloEngine
             air.GroundBrightness = sky.m_GroundBrightness;
         }
 
-        f32 haze = 1.0f;
-        auto weatherView = scene.GetAllEntitiesWith<WeatherStateComponent>();
-        if (auto it = weatherView.begin(); it != weatherView.end())
-        {
-            if (const auto& weather = weatherView.get<WeatherStateComponent>(*it); weather.m_Enabled && weather.m_BlendedValid)
-                haze = std::max(weather.m_Blended.Haze, 0.0f);
-        }
+        const WeatherStateComponent* weather = WeatherSystem::FindActive(scene);
+        const f32 haze = weather ? std::max(weather->m_Blended.Haze, 0.0f) : 1.0f;
 
         air.Haze = ClearAir::HazeFromTurbidity(turbidity) * haze;
         air.HeightKm = (altitude + viewerHeightMetres) * 0.001f;
@@ -133,13 +129,8 @@ namespace OloEngine
 
     f32 TimeOfDaySystem::GatherCloudCover(Scene& scene)
     {
-        auto weatherView = scene.GetAllEntitiesWith<WeatherStateComponent>();
-        for (auto weatherEntity : weatherView)
-        {
-            if (const auto& weather = weatherView.get<WeatherStateComponent>(weatherEntity); weather.m_Enabled)
-                return std::isfinite(weather.m_Blended.SunDimming) ? std::clamp(weather.m_Blended.SunDimming, 0.0f, 1.0f) : 0.0f;
-        }
-        return 0.0f;
+        const WeatherStateComponent* weather = WeatherSystem::FindActive(scene);
+        return weather && std::isfinite(weather->m_Blended.SunDimming) ? std::clamp(weather->m_Blended.SunDimming, 0.0f, 1.0f) : 0.0f;
     }
 
     f32 TimeOfDaySystem::SunStrength(f32 authored, f32 sunElevationRadians)

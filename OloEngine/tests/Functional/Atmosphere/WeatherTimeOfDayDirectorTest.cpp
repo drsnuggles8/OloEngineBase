@@ -236,6 +236,28 @@ namespace OloEngine::Functional
         EXPECT_NEAR(TimeOfDaySystem::GatherAir(GetScene(), 0.0f).Haze, ClearAir::HazeFromTurbidity(2.2f) * weather.m_Blended.Haze, 1.0e-3f);
     }
 
+    TEST_F(WeatherTimeOfDayDirectorTest, AllReadTheWeatherThatIsDriven)
+    {
+        // A second director that is switched off. A view yields the newest first, and
+        // the haze and the clouds used to read that one and find no weather, while the
+        // sun was dimmed by the one that runs.
+        auto& weather = m_Director.GetComponent<WeatherStateComponent>();
+        weather.m_CurrentState = weather.m_TargetState = WeatherStateId::Storm;
+        weather.m_PresetStorm.Haze = 3.0f;
+        Entity idle = GetScene().CreateEntity("Idle director");
+        idle.AddComponent<WeatherStateComponent>().m_Enabled = false;
+
+        EXPECT_EQ(WeatherSystem::FindActive(GetScene()), nullptr) << "nothing is blended before the first update";
+        RunFrames(2);
+        auto& driven = m_Director.GetComponent<WeatherStateComponent>();
+        EXPECT_EQ(WeatherSystem::FindActive(GetScene()), &driven);
+        EXPECT_NEAR(TimeOfDaySystem::GatherAir(GetScene(), 0.0f).Haze, 3.0f * ClearAir::HazeFromTurbidity(2.5f), 1.0e-3f);
+        EXPECT_NEAR(TimeOfDaySystem::GatherCloudCover(GetScene()), driven.m_Blended.SunDimming, 1.0e-6f);
+        EXPECT_GT(driven.m_Blended.SunDimming, 0.1f);
+        driven.m_Enabled = false;
+        EXPECT_EQ(WeatherSystem::FindActive(GetScene()), nullptr);
+    }
+
     TEST_F(WeatherTimeOfDayDirectorTest, TheClockDrivesTheLightThatOwnsTheShadows)
     {
         // A fill light made after the sun. A view yields the newest entity first, so
@@ -263,7 +285,8 @@ namespace OloEngine::Functional
             const entt::entity found = TimeOfDaySystem::FindClockLight(scene);
             return found == entt::null ? UUID(0) : scene.GetAllEntitiesWith<IDComponent>().get<IDComponent>(found).ID;
         };
-        Ref<Scene> copy = Scene::Copy(GetSceneRef());
+        Ref<Scene> source = GetSceneRef();
+        Ref<Scene> copy = Scene::Copy(source);
         ASSERT_TRUE(copy);
         EXPECT_NE(static_cast<u64>(idOf(GetScene())), 0u);
         EXPECT_EQ(static_cast<u64>(idOf(*copy)), static_cast<u64>(idOf(GetScene())));

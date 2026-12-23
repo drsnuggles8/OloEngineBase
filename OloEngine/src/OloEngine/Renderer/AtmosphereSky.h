@@ -60,7 +60,7 @@ namespace OloEngine
         glm::vec4 CloudCover;    // rgb = radiance of a closed cover overhead, w = share of the sky behind it
         glm::vec4 CloudTint;     // rgb = radiance of a cloud of the pattern, w = the ground's radiance under a closed cover over the cover's overhead
         glm::vec4 MeanLight;     // rgb = the sky's radiance averaged over all directions, day and night (for the processor; the shader skips it),
-                                 // w = brightness of the moon's disc at its centre, before the night's
+                                 // w = brightness of the moon's disc at its centre, still to be scaled by the night's
         glm::vec4 MoonDirection; // xyz = toward moon (unit), w = cos(angular radius the disk is drawn with)
         glm::vec4 NightParams;   // x = night blend, y = star intensity, z = moon intensity, w = night brightness
         glm::vec4 NightParams2;  // x = star rotation (rad), y = moon illuminated fraction,
