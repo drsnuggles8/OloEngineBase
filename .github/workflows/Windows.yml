@@ -1116,8 +1116,71 @@ jobs:
       shell: bash
       run: cmake -S . -B "${GITHUB_WORKSPACE}/build" -DOLO_GAME_PROJECT=KestrelProject
 
+    # THE KESTREL OBJECTS HAVE THEIR OWN SMALL ENTRY (#2213). The main snapshot is saved
+    # before this build, so the ~110 files of the module and its tests were never banked:
+    # every run compiled them for 20-25 minutes, on the path the test shards wait for.
+    # Saving the main snapshot later instead would put it behind another half hour of a cold
+    # run, and a run that hits the job limit first would leave the next one cold as well.
+    #
+    # The entry is laid over the main cache directory, not used in its place: 40 editor
+    # objects of this build are hits in the main one. The key carries the same toolchain
+    # fingerprint, behind another prefix so that neither restore can match the other's.
+    - name: Restore the KESTREL compiler cache
+      if: runner.environment == 'github-hosted'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ github.workspace }}/.sccache-kestrel
+        key: kestrel-${{ steps.cache_identity.outputs.prefix }}${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: |
+          kestrel-${{ steps.cache_identity.outputs.prefix }}
+
+    - name: Lay the KESTREL objects over the compiler cache
+      if: runner.environment == 'github-hosted'
+      shell: bash
+      run: |
+        set -euo pipefail
+        # The server indexes the directory when it starts. It is already down on a run that
+        # pruned the main snapshot.
+        sccache --stop-server || true
+        python scripts/sccache_snapshot_prune.py mark --known "${SCCACHE_DIR}" \
+          --output "${RUNNER_TEMP}/cache-kestrel-start.json"
+        if [ -d .sccache-kestrel ]; then
+          cp -Rp .sccache-kestrel/. "${SCCACHE_DIR}/"
+          echo "laid $(find .sccache-kestrel -type f | wc -l) restored KESTREL objects over ${SCCACHE_DIR}"
+        else
+          echo "No KESTREL snapshot restored; the module and its tests compile from nothing."
+        fi
+
+    - name: Start the sccache server for the KESTREL build
+      uses: ./.github/actions/start-sccache
+
     - name: Build the game module, its tests and the three apps
+      id: build_kestrel
       run: cmake --build ${{github.workspace}}/build --config ${{env.BUILD_TYPE}} --target Kestrel-Tests OloEditor OloRuntime OloServer
+
+    - name: Show the KESTREL build's compiler cache statistics
+      if: always() && steps.build_kestrel.outcome != 'skipped'
+      run: sccache --show-stats
+
+    - name: Collect the KESTREL objects
+      id: collect_kestrel
+      if: steps.build_kestrel.outcome == 'success' && runner.environment == 'github-hosted' && github.event_name != 'pull_request' && !inputs.cache_probe
+      shell: bash
+      run: |
+        set -euo pipefail
+        sccache --stop-server
+        # ~110 objects at the main snapshot's 1.5 MiB each, with room for the module to double.
+        python scripts/sccache_snapshot_prune.py collect --cache "${SCCACHE_DIR}" \
+          --mark "${RUNNER_TEMP}/cache-kestrel-start.json" --output .sccache-kestrel \
+          --budget-bytes "$((400 * 1048576))"
+
+    - name: Save the KESTREL compiler cache
+      if: steps.collect_kestrel.outcome == 'success'
+      uses: ./.github/actions/save-cache-pruned
+      with:
+        path: ${{ github.workspace }}/.sccache-kestrel
+        key: kestrel-${{ steps.cache_identity.outputs.prefix }}${{ github.run_id }}-${{ github.run_attempt }}
+        token: ${{ secrets.GITHUB_TOKEN }}
 
     # The module's generated sources are tracked (the default configuration compiles
     # the generated C# without running the generator). The build above just ran the
