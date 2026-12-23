@@ -124,7 +124,7 @@ namespace Kestrel::LiftVisuals
         f32 GroundBehind = 0.0f;             // metres behind the valley station they were read
         LiftBoarding::Valley Bottom;
         LiftBoarding::Summit Top;
-        // Whether the camera is near enough to a station to see how people move there.
+        // Whether the camera is near enough to a station or the queue to see how people move there.
         bool Near = true;
         u64 Boarded = 0;                                    // today, as of the last tick: numbers the queue
         OloEngine::TArray<LiftBoarding::Departure> Leaving; // from the queue's head; empty when not Near

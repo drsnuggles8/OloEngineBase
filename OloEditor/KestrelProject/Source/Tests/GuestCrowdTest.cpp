@@ -246,9 +246,9 @@ namespace Kestrel::Tests
         {
             SCOPED_TRACE(serial);
             G::Guest guest = Skier(serial, static_cast<u16>(25 * serial), 7, 2);
-            guest.Since = 1'000 + serial; // known from 1 020 or 1 080
+            guest.Since = 1'000 + serial; // known from 1 020 or 1 080: a tick's last second is the next one's first
             guest.WakeAt = guest.Since + 150;
-            const f64 known = guest.Since <= 1'020 ? 1'020.0 : 1'080.0;
+            const f64 known = guest.Since < 1'020 ? 1'020.0 : 1'080.0;
             G::Guest waiting = guest;
             waiting.Act = G::Activity::Deciding;
             GC::Proxy place, proxy, last;
@@ -282,12 +282,12 @@ namespace Kestrel::Tests
         world.Runs.at(7).From = 1;
         world.Runs.at(7).To = 2;
         const f32 length = world.Runs.at(7).Length;
-        for (const u64 since : { 1'021ull, 1'055ull, 1'065ull, 1'079ull })
+        for (const u64 since : { 1'020ull, 1'021ull, 1'055ull, 1'060ull, 1'079ull })
         {
             for (const u64 seconds : { 20ull, 60ull, 100ull })
             {
                 const f64 known = 1'080.0;
-                if (static_cast<f64>(since + seconds) <= known)
+                if (static_cast<f64>(since + seconds) < known)
                     continue; // over before anybody could know of it
                 SCOPED_TRACE(std::to_string(since) + " for " + std::to_string(seconds) + " s");
                 G::Guest guest = Skier(3, 500, 7, 2);
@@ -300,8 +300,9 @@ namespace Kestrel::Tests
                 ASSERT_TRUE(GC::MapGuest(waiting, world, known, 0.0f, place));
                 ASSERT_TRUE(GC::MapGuest(guest, world, known, 0.0f, last));
                 EXPECT_TRUE(Same(last.Position, place.Position)) << "where it stood while it chose";
-                // Until the end of the tick it wakes in: from then on its next act is known.
-                const f64 until = std::ceil(static_cast<f64>(guest.WakeAt) / 60.0) * 60.0;
+                // Until the end of the tick it wakes in: from then on its next act is known. Who
+                // wakes at a tick's end acts in the next.
+                const f64 until = (std::floor(static_cast<f64>(guest.WakeAt) / 60.0) + 1.0) * 60.0;
                 f32 fastest = 0.0f;
                 for (f64 now = known; now <= until; now += 1.0 / 60.0)
                 {
@@ -384,14 +385,28 @@ namespace Kestrel::Tests
                 EXPECT_FALSE(world.Cableways.Seats.contains(Lifts::kGuestRiderBit | 5)) << "it came off no lift just now";
                 // A seat from an earlier ride on the same lift says nothing about this one.
                 world.Cableways.Seats.clear();
-                world.Cableways.Seats[Lifts::kGuestRiderBit | 6] = { 9, 0, 800.0 };
+                world.Cableways.Seats[Lifts::kGuestRiderBit | 6] = { 9, 1, 800.0 };
                 GC::RecallSeats(guests, 1'000, world);
                 EXPECT_NEAR(glm::distance(start(4), start(6)), 0.56f, 0.03f);
+                EXPECT_NEAR(world.Cableways.Seats.at(Lifts::kGuestRiderBit | 6).Delivery, 1'000.0, 1e-6) << "it got one of this ride";
                 // One seat is known: the other gets the one that is left.
                 world.Cableways.Seats.clear();
                 world.Cableways.Seats[Lifts::kGuestRiderBit | 6] = { 9, 0, 1'000.0 };
                 GC::RecallSeats(guests, 1'000, world);
                 EXPECT_LT(glm::distance(start(4), right), 1e-3f);
+                // A lift that hands back more than one carrier's people at once: nobody in another's place.
+                auto many = guests;
+                for (const u64 serial : { 8ull, 10ull, 12ull })
+                {
+                    many.Present.Add(Skier(serial, 500, 7, 2));
+                    many.Present.Last().Recent = { 9, 0 };
+                }
+                world.Cableways.Seats.clear();
+                GC::RecallSeats(many, 1'000, world);
+                for (const u64 a : { 4ull, 6ull, 8ull, 10ull, 12ull })
+                    for (const u64 b : { 4ull, 6ull, 8ull, 10ull, 12ull })
+                        if (a < b)
+                            EXPECT_GT(glm::distance(start(a), start(b)), 0.3f) << a << " and " << b;
                 // Seats somebody did see stay.
                 world.Cableways.Seats[Lifts::kGuestRiderBit | 4] = { 9, 1, 1'000.0 };
                 world.Cableways.Seats[Lifts::kGuestRiderBit | 6] = { 9, 0, 1'000.0 };

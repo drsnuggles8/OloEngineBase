@@ -1567,6 +1567,19 @@ namespace Kestrel::Tests
         EXPECT_GT(distant, 1'000u);
         const auto last = watch.At(59.0).at(count).Position;
         EXPECT_GT(glm::distance(last, Watched{ scene, built.Segment, count }.At(0.0).at(count).Position), 1.0f) << "and its end has moved up";
+
+        // Beside the end of the queue, more than that from both stations: now it is the end that lives.
+        camera.GetComponent<TransformComponent>().Translation = last + glm::vec3(10.0f, 2.0f, 0.0f);
+        Watched behind{ scene, built.Segment, count };
+        u32 moving = 0;
+        for (u32 second = 0; second < 60; ++second)
+        {
+            for (const auto& [id, proxy] : behind.At(second))
+                moving += id > count - 100 && proxy.Pose != GuestCrowd::Clip::Queue;
+        }
+        const auto& stations = behind.View.Cableways.Lines.at(built.Record).Stations;
+        ASSERT_GT(glm::distance(stations[0].Origin, last), LiftVisuals::kNearMetres + 20.0f) << "control";
+        EXPECT_GT(moving, 20u);
     }
 
     // Acceptance: the digest does not see the camera. Far away nobody's way to the

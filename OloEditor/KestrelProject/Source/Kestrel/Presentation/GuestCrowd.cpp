@@ -29,12 +29,12 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
-#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstring>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 
@@ -320,11 +320,12 @@ namespace Kestrel::GuestCrowd
             return stand;
         }
 
-        // The end of the tick in which second `at` fell: from then on it is known. At
-        // the watch speed it is known before.
+        // The end of the tick in which a guest acted at second `at`: from then on it is
+        // known. A tick's last second belongs to the next one. At the watch speed it is
+        // known before.
         [[nodiscard]] f64 KnownFrom(const ProxyWorld& world, u64 at)
         {
-            return world.TickSeconds > 0.0 && !world.Watching ? std::ceil(static_cast<f64>(at) / world.TickSeconds) * world.TickSeconds : static_cast<f64>(at);
+            return world.TickSeconds > 0.0 && !world.Watching ? (std::floor(static_cast<f64>(at) / world.TickSeconds) + 1.0) * world.TickSeconds : static_cast<f64>(at);
         }
 
         // Upright on its skis from one place to another, `share` of the way there.
@@ -368,7 +369,8 @@ namespace Kestrel::GuestCrowd
         }
 
         // Clear of a lift's top station, where that guest's way out ends: beside whoever
-        // shared its carrier.
+        // shared its carrier. Nowhere for whoever got off without a seat to itself: a lift
+        // that stops for good hands everybody back at once.
         [[nodiscard]] std::optional<Stand> ClearOf(const LiftVisuals::World& cableways, u64 record, u64 guest)
         {
             const auto line = cableways.Lines.find(record);
@@ -377,6 +379,8 @@ namespace Kestrel::GuestCrowd
             const u32 seats = std::max(line->second.Machine.CarrierCapacity, 1u);
             const auto seat = cableways.Seats.find(guest);
             const u32 index = seat != cableways.Seats.end() && seat->second.Lift == line->second.Lift ? seat->second.Index : 0u;
+            if (index >= seats)
+                return std::nullopt;
             const auto place = LiftBoarding::ClearPlace(line->second.Top, seats, index);
             return Stand{ line->second.Stations[1].PointAt(place, line->second.Yaw), line->second.Yaw + place.Yaw };
         }
@@ -843,6 +847,8 @@ namespace Kestrel::GuestCrowd
                 {
                     const auto ridden = sample.Records.find(guest.Recent[0]);
                     stand = ridden == sample.Records.end() ? std::nullopt : ClearOf(sample, ridden->second, guest.Id);
+                    if (!stand)
+                        stand = StandBeside(world, line.From, guest.Id);
                 }
                 else if (world.Watching && passage.From != Came::Other)
                     stand = WithinReach(world, line.From, { queue.At, queue.Yaw });
@@ -970,9 +976,9 @@ namespace Kestrel::GuestCrowd
     void RecallSeats(const KestrelGuestsComponent& guests, u64 now, ProxyWorld& world)
     {
         auto& cableways = world.Cableways;
-        // Who shared a carrier: the lift, and the second it handed them back. Bits are seats.
+        // Who shared a carrier: the lift, and the second it handed them back.
         using Carrier = std::pair<u64, u64>;
-        std::map<Carrier, u32> taken;
+        std::map<Carrier, std::set<u32>> taken;
         struct Unseated
         {
             u64 Guest;
@@ -1003,15 +1009,18 @@ namespace Kestrel::GuestCrowd
             const Carrier carrier{ lift, guest.Since };
             const auto seat = cableways.Seats.find(guest.Id);
             if (seat != cableways.Seats.end() && seat->second.Lift == lift && std::abs(seat->second.Delivery - static_cast<f64>(guest.Since)) < 0.5)
-                taken[carrier] |= 1u << seat->second.Index;
+                taken[carrier].insert(seat->second.Index);
             else
                 without.Add({ guest.Id, lift, guest.Since });
         }
         for (const auto& [guest, lift, since] : without)
         {
-            u32& seats = taken[{ lift, since }];
-            const u32 index = std::min(static_cast<u32>(std::countr_one(seats)), BuiltLine(world, lift)->Machine.CarrierCapacity - 1);
-            seats |= 1u << index;
+            // The first free one. More than a carrier holds came off together: see ClearOf.
+            auto& seats = taken[{ lift, since }];
+            u32 index = 0;
+            while (seats.contains(index))
+                ++index;
+            seats.insert(index);
             cableways.Seats.insert_or_assign(guest, LiftVisuals::World::Seat{ lift, index, static_cast<f64>(since) });
         }
     }
@@ -1420,9 +1429,9 @@ namespace Kestrel::GuestCrowd
                 const auto arrival = world.Ahead.Arrivals.find(id);
                 if (arrival != world.Ahead.Arrivals.end() && arrival->second.Since == shown->Since)
                     passage.From = arrival->second.From;
-                // Nobody saw it come (a loaded save): who has neither ridden nor skied
-                // today has just arrived.
-                else if (shown->Runs == 0 && shown->Rides == 0)
+                // Nobody saw it come (a loaded save). Skiing and riding make cold, and it is
+                // not cold at all: it has just arrived, or comes out of a building.
+                else if (shown->Day.Cold == 0)
                     passage.From = LookAhead::Came::Other;
             }
             for (; act < known.size() && known[act].After.Id == id; ++act)

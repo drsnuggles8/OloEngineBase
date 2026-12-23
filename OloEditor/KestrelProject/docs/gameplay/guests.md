@@ -256,7 +256,7 @@ those acts at their seconds. The world is only read. A command, or the next tick
 the next frame. A guest skis on from run to run without a stop, ends its run in the queue (or walks to the back of a long
 one) and sets off from where the lift's way out ends. Nobody moves faster than 17.4 m a second (0.29 m in a frame of
 1/60 s): that only holds back guests whom an order has just moved. It is measured on the shown time, so in a pause nobody
-moves or changes pose, whatever is ordered in it. Choosing or leaving the watch speed is a cut.
+moves or changes pose, whatever is ordered in it. Choosing or leaving the watch speed is a cut. A save does not record how a guest came to where it is: who is not cold at all has just arrived or comes out of a building, everybody else is taken to have skied there (wrong only for the seconds after a lift has turned somebody away).
 
 Left for #1928: speeds 1 to 5, which still show a guest standing until its tick ends. A guest who joins a queue boards
 from the next tick on, so at an empty lift bars pass it for up to a minute: that is the simulation's rule (#2191 asks whether to change it).
