@@ -80,7 +80,10 @@ namespace OloEngine
     // v58 (#1929): authored runtime UI bindings, styles and tooltips.
     // v59: UI shapes, vector icons and segmented bars (#2078).
     // v60 (#2086): CrowdAnimationComponent::m_ShadowCascadeMask.
-    static constexpr u32 kSaveGameFormatVersion = 60;
+    // v63 (#2190): the sky computed from the air: ProceduralSkyComponent's sun
+    //      strength, ground and altitude instead of an exposure, no
+    //      TimeOfDayComponent::m_SkyExposureDay, WeatherPreset::Haze.
+    static constexpr u32 kSaveGameFormatVersion = 63;
     static constexpr u32 kSaveGameHeaderSize = 128;
 
     // Compression flags (stored in Header.Flags)

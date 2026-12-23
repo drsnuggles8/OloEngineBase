@@ -2492,7 +2492,7 @@ work, without restarting the editor.
 Both tools edit the scene's serialized **`TimeOfDayComponent`** — the astronomical
 clock `TimeOfDaySystem` drives the directional light and the day/night
 `AtmosphereSky` bake from. A change is visible on the next frame (the light and the
-sky move continuously; the ambient light blends between keyframe bakes, see
+sky are computed from the same air; the ambient light blends between keyframe bakes, see
 [time-of-day-sky.md](time-of-day-sky.md)), participates
 in the editor undo stack like any component write, and is gated behind **Agent
 writes** consent. There is nothing to "restore": the component is the authored

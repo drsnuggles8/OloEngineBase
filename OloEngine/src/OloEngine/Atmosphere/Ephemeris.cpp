@@ -4,6 +4,7 @@
 #include <glm/gtc/constants.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace OloEngine
@@ -130,49 +131,45 @@ namespace OloEngine
         return state;
     }
 
-    glm::vec3 Ephemeris::SunColorForElevation(f32 sunElevationRadians)
+    f32 Ephemeris::EyeAdaptation(f32 sunElevationRadians)
     {
-        // Three-band ramp pinned by EphemerisMathTest: deep amber at/below the
-        // horizon, golden through the first ~10 deg, near-white above ~25 deg.
-        // Values chosen against reference golden-hour photography, not a
-        // radiative-transfer model.
-        constexpr glm::vec3 kHorizon = { 1.0f, 0.45f, 0.20f };
-        constexpr glm::vec3 kGolden = { 1.0f, 0.80f, 0.55f };
-        constexpr glm::vec3 kNoon = { 1.0f, 0.98f, 0.95f };
-
-        const f32 elevDeg = sunElevationRadians / kDegToRad;
-        const f32 lowBlend = SmoothStep01(0.0f, 10.0f, elevDeg);
-        const f32 highBlend = SmoothStep01(10.0f, 25.0f, elevDeg);
-        const glm::vec3 low = kHorizon + (kGolden - kHorizon) * lowBlend;
-        return low + (kNoon - low) * highBlend;
-    }
-
-    f32 Ephemeris::SunIntensityFactor(f32 sunElevationRadians)
-    {
-        const f32 elevDeg = sunElevationRadians / kDegToRad;
-        // Ramp on through sunrise (-3 deg → +6 deg), then grow gently with
-        // altitude (crude air-mass attenuation shape).
-        const f32 horizonRamp = SmoothStep01(-3.0f, 6.0f, elevDeg);
-        const f32 altitude = std::clamp(std::sin(std::max(sunElevationRadians, 0.0f)), 0.0f, 1.0f);
-        return horizonRamp * (0.35f + 0.65f * altitude);
+        // (sun and sky on level ground at 25 degrees over the same at this height)
+        // to the power 0.4, for clear air at 1500 m over snow. Computed from
+        // ClearAir; EphemerisMathTest computes it again.
+        struct Step
+        {
+            f32 Degrees;
+            f32 Factor;
+        };
+        constexpr std::array kSteps = {
+            Step{ -8.0f, 81.0f }, Step{ -7.0f, 51.0f }, Step{ -6.0f, 34.0f }, Step{ -5.0f, 20.7f }, Step{ -4.0f, 13.7f }, Step{ -3.0f, 9.7f },
+            Step{ -2.0f, 7.1f }, Step{ -1.0f, 5.6f }, Step{ 0.0f, 4.7f }, Step{ 1.0f, 4.0f }, Step{ 2.0f, 3.4f }, Step{ 3.0f, 2.9f },
+            Step{ 5.0f, 2.3f }, Step{ 8.0f, 1.8f }, Step{ 12.0f, 1.4f }, Step{ 20.0f, 1.1f }, Step{ 25.0f, 1.0f }
+        };
+        if (!std::isfinite(sunElevationRadians))
+            return 1.0f;
+        const f32 degrees = sunElevationRadians / kDegToRad;
+        if (degrees <= kSteps.front().Degrees)
+            return kSteps.front().Factor;
+        for (sizet i = 1; i < kSteps.size(); ++i)
+        {
+            if (const Step& high = kSteps[i]; degrees < high.Degrees)
+            {
+                // The factor changes by ratios: mixed as a power, it has no hump between two steps.
+                const Step& low = kSteps[i - 1];
+                const f32 along = (degrees - low.Degrees) / (high.Degrees - low.Degrees);
+                return low.Factor * std::pow(high.Factor / low.Factor, along);
+            }
+        }
+        return 1.0f;
     }
 
     f32 Ephemeris::NightBlend(f32 sunElevationRadians)
     {
         const f32 elevDeg = sunElevationRadians / kDegToRad;
-        // 0 while the sun is >= +2 deg (Preetham's validity floor), 1 once it
+        // 0 while the sun is >= +2 deg (all of the light is the day's), 1 once it
         // drops below -10 deg (past civil twilight); smooth between.
         return 1.0f - SmoothStep01(-10.0f, 2.0f, elevDeg);
-    }
-
-    f32 Ephemeris::FogLightFactor(f32 sunElevationRadians, f32 moonElevationRadians, f32 moonIlluminatedFraction)
-    {
-        const f32 sun = std::isfinite(sunElevationRadians) ? sunElevationRadians : 0.0f;
-        const f32 moon = std::isfinite(moonElevationRadians) ? moonElevationRadians : -1.0f;
-        const f32 lit = std::isfinite(moonIlluminatedFraction) ? moonIlluminatedFraction : 0.0f;
-        const f32 night = kFogNightLevel + kFogMoonlitLevel * MoonIntensityFactor(moon, lit);
-        const f32 blend = NightBlend(sun);
-        return 1.0f + (night - 1.0f) * blend;
     }
 
     glm::vec3 Ephemeris::MoonColor()

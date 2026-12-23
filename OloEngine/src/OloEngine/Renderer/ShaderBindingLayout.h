@@ -3216,7 +3216,7 @@ namespace OloEngine
         static constexpr u32 UBO_DRS = 33;                  // Dynamic Resolution Scaling bounds
         static constexpr u32 UBO_PREVIEW = 34;              // Content-browser asset thumbnail preview (matrices + material factors)
         static constexpr u32 UBO_SH_COEFFICIENTS = 35;      // L2 spherical-harmonics coefficients (9 vec4) for SH-based IBL irradiance
-        static constexpr u32 UBO_PROCEDURAL_SKY = 36;       // Preetham analytic sky model coefficients (PreethamCoefficientsUBO, 8 vec4)
+        // 36 is free: the Preetham sky had it until #2190.
         static constexpr u32 UBO_UNDERWATER = 37;           // Underwater fog parameters (camera-below-water tint, water-ocean.md §7.2)
         static constexpr u32 UBO_SSR = 38;                  // Screen-space reflections parameters (camera matrices + ray-march settings)
         static constexpr u32 UBO_STAR_NEST_SKY = 39;        // Star Nest raymarched nebula sky parameters (StarNestSkyUBO, 4 vec4)
@@ -3232,7 +3232,7 @@ namespace OloEngine
         static constexpr u32 UBO_VIRTUAL_DRAW = 49;         // Virtualized-geometry per-MDI-call draw info: instance index + command segment base (issue #629)
         static constexpr u32 UBO_VIRTUAL_DEBUG = 50;        // Virtualized-geometry debug-visualization mode (cluster/LOD/overdraw) — issue #629
         static constexpr u32 UBO_DDGI = 51;                 // Realtime DDGI probe volume params (bounds, grid, hysteresis, hybrid blend — issue #632)
-        static constexpr u32 UBO_ATMOSPHERE_SKY = 52;       // Combined day/night atmosphere sky bake params (AtmosphereSkyUBO, 11 vec4 — issue #633)
+        static constexpr u32 UBO_ATMOSPHERE_SKY = 52;       // The computed sky, day and night (AtmosphereSkyUBO, 872 vec4 — issues #633, #2190)
         static constexpr u32 UBO_CLOUDSCAPE = 53;           // Volumetric cloudscape raymarch params (CloudscapeUBO — issue #633)
         static constexpr u32 UBO_ATMOSPHERE_SHADING = 54;   // Surface weather response: wetness + cloud-shadow map transform + enables (AtmosphereShadingUBO — issue #633)
         static constexpr u32 UBO_IMPOSTOR_BAKE = 55;        // Octahedral impostor atlas bake params (view-proj + center/radius/cutoff/tint — issue #433)
@@ -4508,9 +4508,6 @@ namespace OloEngine
                 case UBO_SH_COEFFICIENTS:
                     return name.contains("SHCoefficient") || name.contains("shCoefficient") ||
                            name.contains("SHCoeff") || name.contains("shCoeff");
-                case UBO_PROCEDURAL_SKY:
-                    return name.contains("ProceduralSky") || name.contains("proceduralSky") ||
-                           name.contains("Preetham") || name.contains("preetham");
                 case UBO_UNDERWATER:
                     return name.contains("Underwater") || name.contains("underwater");
                 case UBO_SSR:

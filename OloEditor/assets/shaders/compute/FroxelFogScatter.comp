@@ -444,7 +444,7 @@ void main()
     float heightFalloff = u_FogDistanceParams.z;
     float heightOffset = u_FogDistanceParams.w;
     float absorptionCoeff = u_FogVolumetricParams.y;
-    vec3 fogColor = u_FogColorAndDensity.rgb;
+    vec3 fogColor = fogColorToward(viewDir);
 
     float noiseScale = u_FogNoiseParams.x;
     float noiseSpeed = u_FogNoiseParams.y;

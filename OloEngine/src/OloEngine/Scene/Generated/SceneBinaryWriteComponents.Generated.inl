@@ -1077,7 +1077,6 @@ if (entity.HasComponent<TimeOfDayComponent>())
     SceneBinIO::Write(out, comp.m_SunIntensityMax);
     SceneBinIO::Write(out, comp.m_MoonIntensityMax);
     SceneBinIO::Write(out, comp.m_MoonPhase);
-    SceneBinIO::Write(out, comp.m_SkyExposureDay);
     SceneBinIO::Write(out, comp.m_SkyExposureNight);
     SceneBinIO::Write(out, comp.m_StarIntensity);
     SceneBinIO::Write(out, comp.m_MoonDiskSize);
@@ -1382,6 +1381,7 @@ if (entity.HasComponent<WeatherStateComponent>())
     SceneBinIO::Write(out, comp.m_PresetClear.PrecipitationIntensity);
     SceneBinIO::Write(out, comp.m_PresetClear.SnowAccumulationRate);
     SceneBinIO::Write(out, comp.m_PresetClear.SunDimming);
+    SceneBinIO::Write(out, comp.m_PresetClear.Haze);
     SceneBinIO::Write(out, comp.m_PresetClear.WetnessTarget);
     SceneBinIO::Write(out, comp.m_PresetClear.FogEnabled);
     SceneBinIO::Write(out, comp.m_PresetClear.PrecipitationEnabled);
@@ -1401,6 +1401,7 @@ if (entity.HasComponent<WeatherStateComponent>())
     SceneBinIO::Write(out, comp.m_PresetOvercast.PrecipitationIntensity);
     SceneBinIO::Write(out, comp.m_PresetOvercast.SnowAccumulationRate);
     SceneBinIO::Write(out, comp.m_PresetOvercast.SunDimming);
+    SceneBinIO::Write(out, comp.m_PresetOvercast.Haze);
     SceneBinIO::Write(out, comp.m_PresetOvercast.WetnessTarget);
     SceneBinIO::Write(out, comp.m_PresetOvercast.FogEnabled);
     SceneBinIO::Write(out, comp.m_PresetOvercast.PrecipitationEnabled);
@@ -1420,6 +1421,7 @@ if (entity.HasComponent<WeatherStateComponent>())
     SceneBinIO::Write(out, comp.m_PresetRain.PrecipitationIntensity);
     SceneBinIO::Write(out, comp.m_PresetRain.SnowAccumulationRate);
     SceneBinIO::Write(out, comp.m_PresetRain.SunDimming);
+    SceneBinIO::Write(out, comp.m_PresetRain.Haze);
     SceneBinIO::Write(out, comp.m_PresetRain.WetnessTarget);
     SceneBinIO::Write(out, comp.m_PresetRain.FogEnabled);
     SceneBinIO::Write(out, comp.m_PresetRain.PrecipitationEnabled);
@@ -1439,6 +1441,7 @@ if (entity.HasComponent<WeatherStateComponent>())
     SceneBinIO::Write(out, comp.m_PresetStorm.PrecipitationIntensity);
     SceneBinIO::Write(out, comp.m_PresetStorm.SnowAccumulationRate);
     SceneBinIO::Write(out, comp.m_PresetStorm.SunDimming);
+    SceneBinIO::Write(out, comp.m_PresetStorm.Haze);
     SceneBinIO::Write(out, comp.m_PresetStorm.WetnessTarget);
     SceneBinIO::Write(out, comp.m_PresetStorm.FogEnabled);
     SceneBinIO::Write(out, comp.m_PresetStorm.PrecipitationEnabled);
@@ -1458,6 +1461,7 @@ if (entity.HasComponent<WeatherStateComponent>())
     SceneBinIO::Write(out, comp.m_PresetSnow.PrecipitationIntensity);
     SceneBinIO::Write(out, comp.m_PresetSnow.SnowAccumulationRate);
     SceneBinIO::Write(out, comp.m_PresetSnow.SunDimming);
+    SceneBinIO::Write(out, comp.m_PresetSnow.Haze);
     SceneBinIO::Write(out, comp.m_PresetSnow.WetnessTarget);
     SceneBinIO::Write(out, comp.m_PresetSnow.FogEnabled);
     SceneBinIO::Write(out, comp.m_PresetSnow.PrecipitationEnabled);
@@ -1477,6 +1481,7 @@ if (entity.HasComponent<WeatherStateComponent>())
     SceneBinIO::Write(out, comp.m_PresetFogBank.PrecipitationIntensity);
     SceneBinIO::Write(out, comp.m_PresetFogBank.SnowAccumulationRate);
     SceneBinIO::Write(out, comp.m_PresetFogBank.SunDimming);
+    SceneBinIO::Write(out, comp.m_PresetFogBank.Haze);
     SceneBinIO::Write(out, comp.m_PresetFogBank.WetnessTarget);
     SceneBinIO::Write(out, comp.m_PresetFogBank.FogEnabled);
     SceneBinIO::Write(out, comp.m_PresetFogBank.PrecipitationEnabled);

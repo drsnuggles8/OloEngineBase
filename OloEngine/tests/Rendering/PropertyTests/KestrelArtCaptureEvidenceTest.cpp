@@ -200,6 +200,9 @@ namespace OloEngine::Tests
             // no material reads as what it is.
             auto& sky = sun.AddComponent<ProceduralSkyComponent>();
             sky.m_SunDirection = -dl.m_Direction;
+            sky.m_SunStrength = 3.2f; // the light's 2.6 over what the air leaves of it
+            sky.m_GroundBrightness = 0.6f;
+            sky.m_AltitudeMetres = 800.0f;
             sky.m_EnableSkybox = true;
             sky.m_EnableIBL = true;
             sky.m_CubemapResolution = 128;

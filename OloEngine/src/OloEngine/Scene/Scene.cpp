@@ -69,7 +69,6 @@
 #include "OloEngine/Renderer/AtmosphereSky.h"
 #include "OloEngine/Renderer/TimeOfDaySky.h"
 #include "OloEngine/Core/MonotonicTime.h"
-#include "OloEngine/Renderer/ProceduralSky.h"
 #include "OloEngine/Renderer/StarNestSky.h"
 #include "OloEngine/Renderer/TextureCubemap.h"
 #include "OloEngine/Renderer/WaterSurface.h"
@@ -10757,13 +10756,134 @@ namespace OloEngine
         s_DefaultMaterial.Reset();
     }
 
-    void Scene::LoadAndRenderSkybox()
+    namespace
+    {
+        // The computed sky at a continuous game hour, (day of year - 1) * 24 + hour
+        // of day, under a clock: what the picture, the ambient light, the fog and
+        // the clouds of this frame are made from. `sky` is null when the scene has
+        // a clock but shows another sky; its own defaults light the fog then.
+        [[nodiscard]] AtmosphereSkyParameters ClockSkyParameters(const TimeOfDayComponent& tod, const ProceduralSkyComponent* sky,
+                                                                 const AtmosphereSkyParameters& weather, f64 hours)
+        {
+            const f64 dayIndex = std::floor(hours / 24.0);
+            EphemerisInputs ephemerisIn;
+            ephemerisIn.TimeOfDayHours = static_cast<f32>(hours - dayIndex * 24.0);
+            ephemerisIn.DayOfYear = static_cast<i32>(std::fmod(std::fmod(dayIndex, 365.0) + 365.0, 365.0)) + 1;
+            ephemerisIn.LatitudeDegrees = tod.m_LatitudeDegrees;
+            ephemerisIn.NorthOffsetDegrees = tod.m_NorthOffsetDegrees;
+            ephemerisIn.MoonPhase = tod.m_MoonPhase;
+            ephemerisIn.MirrorAzimuth = tod.m_MirrorAzimuth;
+            const SunMoonState state = Ephemeris::ComputeSunMoon(ephemerisIn);
+
+            // `weather` carries the air, the cloud cover and the cloud pattern of now.
+            AtmosphereSkyParameters ap = weather;
+            ap.SunDirection = state.SunDirection;
+            ap.SunStrength = TimeOfDaySystem::SunStrength(tod.m_SunIntensityMax, state.SunElevationRadians);
+            if (sky)
+            {
+                ap.SunDiskLight = sky->m_SunIntensity;
+                ap.SunDiskSize = sky->m_SunDiskSize;
+                ap.ShowSunDisk = sky->m_ShowSunDisk;
+            }
+            ap.MoonDirection = state.MoonDirection;
+            ap.MoonDiskSize = tod.m_MoonDiskSize;
+            ap.MoonIlluminatedFraction = state.MoonIlluminatedFraction;
+            ap.MoonIntensity = 1.0f;
+            ap.StarIntensity = tod.m_StarIntensity;
+            ap.NightBlendFactor = Ephemeris::NightBlend(state.SunElevationRadians);
+            ap.NightBrightness = tod.m_SkyExposureNight;
+            // Sidereal-ish: the star dome rotates once per game day.
+            ap.StarRotationRadians = ephemerisIn.TimeOfDayHours / 24.0f * 2.0f * glm::pi<f32>();
+            return ap;
+        }
+
+        // Hands the fog and the clouds the light of the sky this frame shows.
+        void PublishSkyLight(const AtmosphereSkyUBO& sky, f32 sunShare)
+        {
+            SkyLightState light;
+            light.Active = true;
+            static_assert(AtmosphereSky::kFogLightSteps == SkyLightState::kFogSteps);
+            light.Fog = AtmosphereSky::FogLight(sky);
+            light.TowardSun = glm::vec3(sky.SunDirection);
+            light.MeanLight = glm::vec3(sky.MeanLight);
+            light.SunShare = std::clamp(sunShare, 0.0f, 1.0f);
+            Renderer3D::SetSkyLight(light);
+        }
+
+        // How much of its strength the sun has now at the ground, for the authored
+        // glow of the sun in fog. 0.8 of it arrives from a high sun through clear air.
+        [[nodiscard]] f32 SunShareNow(const TimeOfDayComponent& tod, const AtmosphereSkyParameters& now)
+        {
+            const f32 authored = std::max(tod.m_SunIntensityMax, 1.0e-4f);
+            const glm::vec3 arrives = ClearAir::Sunlight(now.Air, std::asin(std::clamp(now.SunDirection.y, -1.0f, 1.0f)));
+            return glm::dot(arrives, glm::vec3(0.2126f, 0.7152f, 0.0722f)) * (now.SunStrength / authored) * (1.0f - now.CloudCover) / 0.8f;
+        }
+    } // namespace
+
+    void Scene::LoadAndRenderSkybox(const glm::vec3& cameraPosition)
     {
         OLO_PROFILE_FUNCTION();
 
         // Clear stale global IBL from previous scenes — only the current
         // scene's EnvironmentMap (if any) should provide IBL textures.
         Renderer3D::ClearGlobalIBL();
+        // The same for the sky's light on fog and clouds: a scene without a
+        // computed sky keeps its authored colours.
+        Renderer3D::SetSkyLight({});
+
+        // The scene's TimeOfDayComponent, when enabled, is the single source of the
+        // sun (issue #633): TimeOfDaySystem::Apply drove the directional light from
+        // it BEFORE this runs, through the same air as the sky below (issue #2190).
+        const TimeOfDayComponent* timeOfDay = nullptr;
+        for (auto todEntity : m_Registry.view<TimeOfDayComponent>())
+        {
+            if (const auto& tod = m_Registry.get<TimeOfDayComponent>(todEntity); tod.m_Enabled)
+            {
+                timeOfDay = &tod;
+                break;
+            }
+        }
+
+        // What the weather and the viewer do to a clock-driven sky. The pattern of
+        // clouds painted into it (for ambient light and reflections) comes from the
+        // weather director's blend when one is enabled, else from the cloudscape's
+        // authored value. Only the first cloudscape / weather entity is consulted
+        // (one cloudscape drives the scene).
+        AtmosphereSkyParameters weatherNow;
+        f64 clockHours = 0.0;
+        if (timeOfDay)
+        {
+            weatherNow.Air = TimeOfDaySystem::GatherAir(*this, SkyViewerHeight(cameraPosition));
+            weatherNow.CloudCover = TimeOfDaySystem::GatherCloudCover(*this);
+            const WeatherStateComponent* weather = nullptr;
+            auto weatherView = m_Registry.view<WeatherStateComponent>();
+            if (auto weatherIt = weatherView.begin(); weatherIt != weatherView.end())
+            {
+                if (const auto& w = m_Registry.get<WeatherStateComponent>(*weatherIt); w.m_Enabled && w.m_BlendedValid)
+                    weather = &w;
+            }
+            auto cloudView = m_Registry.view<CloudscapeComponent>();
+            if (auto cloudIt = cloudView.begin(); cloudIt != cloudView.end())
+            {
+                if (const auto& clouds = m_Registry.get<CloudscapeComponent>(*cloudIt); clouds.m_Enabled && clouds.m_AffectIBL)
+                    weatherNow.CloudCoverage = weather ? weather->m_Blended.CloudCoverage : clouds.m_Coverage;
+            }
+            if (weather)
+                weatherNow.CloudWetness = weather->m_Blended.CloudWetness;
+
+            // The hour wrapped as Ephemeris wraps it (24 is 0 of the same day, as
+            // TimeOfDaySystem lights it), so the sky and the light never fall on
+            // different days.
+            const f64 storedHour = std::isfinite(timeOfDay->m_TimeOfDayHours) ? static_cast<f64>(timeOfDay->m_TimeOfDayHours) : 12.0;
+            clockHours = static_cast<f64>(std::max(timeOfDay->m_DayOfYear, 1) - 1) * 24.0 + (storedHour - 24.0 * std::floor(storedHour / 24.0));
+
+            // A clock lights the fog and the clouds whatever sky is shown.
+            if (m_Registry.view<ProceduralSkyComponent>().empty() || !m_Registry.view<StarNestSkyComponent>().empty())
+            {
+                const AtmosphereSkyParameters now = ClockSkyParameters(*timeOfDay, nullptr, weatherNow, clockHours);
+                PublishSkyLight(AtmosphereSky::ComputeUBO(now, 64u), SunShareNow(*timeOfDay, now));
+            }
+        }
 
         // StarNestSkyComponent has the highest precedence: the explicit
         // raymarched nebula (issue #292) bakes its own cubemap and routes
@@ -10844,178 +10964,75 @@ namespace OloEngine
         // the procedural sky so the loops can't both fire.
         if (auto procView = m_Registry.view<ProceduralSkyComponent>(); procView.begin() != procView.end())
         {
-            // The scene's TimeOfDayComponent (when enabled) switches the
-            // procedural sky to the combined day/night AtmosphereSky bake and
-            // becomes the single authoritative sun source (issue #633). The
-            // old m_LinkSunToDirectionalLight pull and the ephemeral MCP sun
-            // override (#316) are retired: TimeOfDaySystem::Apply
-            // drives the directional light BEFORE this runs, and the MCP
-            // tools now write the TimeOfDayComponent's real clock instead.
-            TimeOfDayComponent* timeOfDay = nullptr;
-            for (auto todEntity : m_Registry.view<TimeOfDayComponent>())
-            {
-                if (auto& tod = m_Registry.get<TimeOfDayComponent>(todEntity); tod.m_Enabled)
-                {
-                    timeOfDay = &tod;
-                    break;
-                }
-            }
-
+            // One presenter for both kinds (TimeOfDaySky): under a clock the sky moves
+            // and its picture and ambient light follow it; without one it stands still
+            // with the authored sun and is baked once, until an authored input changes.
             for (auto entity : procView)
             {
                 auto& sky = procView.get<ProceduralSkyComponent>(entity);
 
-                u64 hash = 0;
-                Ref<EnvironmentMap> baked;
-                bool bakeAttempted = false;
+                TimeOfDaySky::Frame frame;
+                frame.PhysicalFrame = Renderer3D::GetPhysicalFrameSerial();
+                // A double clock: the f32 seconds-since-start loses
+                // milliseconds within a day of uptime. A mocked clock
+                // (deterministic captures) is taken as it is.
+                frame.RealSeconds = Time::HasMockTime() ? static_cast<f64>(Time::GetTime())
+                                                        : FMonotonicTimePoint::Now().ToSeconds();
+                frame.Resolution = sky.m_CubemapResolution;
 
+                AtmosphereSkyParameters still;
+                TimeOfDaySky::ParametersAt parametersAt;
+                // The authored inputs: a change shows at once, with a whole bake. The
+                // weather and the viewer's height are left out under a clock (neutral
+                // ones stand for them), since the sky follows those smoothly.
+                u64 inputsHash = 0;
                 if (timeOfDay)
                 {
-                    // Bake inputs other than the clock: the weather's cloud tint
-                    // for IBL/reflections (bucketed so it hash-gates cleanly),
-                    // from the weather director's blend when one is enabled,
-                    // else the cloudscape's authored value. Only the first
-                    // cloudscape / weather entity is consulted (one cloudscape
-                    // drives the scene).
-                    f32 cloudCoverage = 0.0f;
-                    f32 cloudWetness = 0.0f;
-                    {
-                        auto cloudView = m_Registry.view<CloudscapeComponent>();
-                        if (auto cloudIt = cloudView.begin(); cloudIt != cloudView.end())
-                        {
-                            if (const auto& clouds = m_Registry.get<CloudscapeComponent>(*cloudIt);
-                                clouds.m_Enabled && clouds.m_AffectIBL)
-                            {
-                                f32 coverage = clouds.m_Coverage;
-                                f32 wetness = 0.0f;
-                                auto weatherView = m_Registry.view<WeatherStateComponent>();
-                                if (auto weatherIt = weatherView.begin(); weatherIt != weatherView.end())
-                                {
-                                    if (const auto& weather = m_Registry.get<WeatherStateComponent>(*weatherIt);
-                                        weather.m_Enabled && weather.m_BlendedValid)
-                                    {
-                                        coverage = weather.m_Blended.CloudCoverage;
-                                        wetness = weather.m_Blended.CloudWetness;
-                                    }
-                                }
-                                cloudCoverage = std::round(std::clamp(coverage, 0.0f, 1.0f) * 20.0f) / 20.0f;
-                                cloudWetness = std::round(std::clamp(wetness, 0.0f, 1.0f) * 10.0f) / 10.0f;
-                            }
-                        }
-                    }
+                    parametersAt = [timeOfDay, &sky, &weatherNow](f64 hours)
+                    { return ClockSkyParameters(*timeOfDay, &sky, weatherNow, hours); };
+                    frame.ClockHours = clockHours;
+                    frame.MinSpanHours = static_cast<f64>(timeOfDay->m_RebakeQuantumGameMinutes) / 60.0;
 
-                    // The sky at a continuous game hour: (day of year - 1) * 24
-                    // + hour of day. The keyframes ahead of the clock may fall on
-                    // the next day.
-                    const TimeOfDayComponent& tod = *timeOfDay;
-                    const auto parametersAt = [&tod, &sky, cloudCoverage, cloudWetness](f64 hours)
-                    {
-                        const f64 dayIndex = std::floor(hours / 24.0);
-                        EphemerisInputs ephemerisIn;
-                        ephemerisIn.TimeOfDayHours = static_cast<f32>(hours - dayIndex * 24.0);
-                        ephemerisIn.DayOfYear = static_cast<i32>(std::fmod(std::fmod(dayIndex, 365.0) + 365.0, 365.0)) + 1;
-                        ephemerisIn.LatitudeDegrees = tod.m_LatitudeDegrees;
-                        ephemerisIn.NorthOffsetDegrees = tod.m_NorthOffsetDegrees;
-                        ephemerisIn.MoonPhase = tod.m_MoonPhase;
-                        ephemerisIn.MirrorAzimuth = tod.m_MirrorAzimuth;
-                        const SunMoonState state = Ephemeris::ComputeSunMoon(ephemerisIn);
-
-                        AtmosphereSkyParameters ap;
-                        ap.Day.SunDirection = state.SunDirection;
-                        ap.Day.Turbidity = sky.m_Turbidity;
-                        ap.Day.Exposure = tod.m_SkyExposureDay;
-                        ap.Day.SunIntensity = sky.m_SunIntensity;
-                        ap.Day.SunDiskSize = sky.m_SunDiskSize;
-                        ap.Day.ShowSunDisk = sky.m_ShowSunDisk;
-                        ap.MoonDirection = state.MoonDirection;
-                        ap.MoonDiskSize = tod.m_MoonDiskSize;
-                        ap.MoonIlluminatedFraction = state.MoonIlluminatedFraction;
-                        ap.MoonIntensity = 1.0f;
-                        ap.StarIntensity = tod.m_StarIntensity;
-                        ap.NightBlendFactor = Ephemeris::NightBlend(state.SunElevationRadians);
-                        ap.NightBrightness = tod.m_SkyExposureNight;
-                        // Sidereal-ish: the star dome rotates once per game day.
-                        ap.StarRotationRadians = ephemerisIn.TimeOfDayHours / 24.0f * 2.0f * glm::pi<f32>();
-                        ap.CloudCoverage = cloudCoverage;
-                        ap.CloudWetness = cloudWetness;
-                        return ap;
-                    };
-
-                    // Everything the bakes read besides the clock: the sky at a
-                    // fixed reference hour carries the authored sky, exposure,
-                    // cloud and resolution inputs, and the frame's own fields
-                    // follow. A change restarts the keyframes.
-                    u64 inputsHash = AtmosphereSky::HashParameters(parametersAt(0.0), sky.m_CubemapResolution);
-                    for (const f32 value : { tod.m_LatitudeDegrees, tod.m_NorthOffsetDegrees, tod.m_MoonPhase,
-                                             tod.m_MirrorAzimuth ? 1.0f : 0.0f })
+                    AtmosphereSkyParameters authored;
+                    authored.Air.Haze = sky.m_Turbidity;
+                    authored.Air.HeightKm = sky.m_AltitudeMetres;
+                    authored.Air.GroundBrightness = sky.m_GroundBrightness;
+                    // At a fixed hour the clock's own fields count, not the time.
+                    authored = ClockSkyParameters(*timeOfDay, &sky, authored, 12.0);
+                    inputsHash = AtmosphereSky::HashParameters(authored, sky.m_CubemapResolution);
+                    for (const f32 value : { timeOfDay->m_LatitudeDegrees, timeOfDay->m_NorthOffsetDegrees, timeOfDay->m_MoonPhase,
+                                             timeOfDay->m_SunIntensityMax, timeOfDay->m_MirrorAzimuth ? 1.0f : 0.0f })
                     {
                         u32 bits = 0;
                         std::memcpy(&bits, &value, sizeof(bits));
                         inputsHash = (inputsHash ^ bits) * 1099511628211ULL;
                     }
-                    inputsHash = inputsHash == 0 ? 1 : inputsHash; // 0 is the editor's "force a rebake"
-
-                    // The inspector's Force Rebake and a resolution change zero
-                    // the hash: drop the keyframes so the next frame bakes anew.
-                    TimeOfDaySky& timeline = sky.m_TimeOfDaySky.Get();
-                    if (sky.m_LastBakeHash == 0)
-                        timeline.Reset();
-
-                    TimeOfDaySky::Frame frame;
-                    // The hour wrapped as Ephemeris wraps it (24 is 0 of the same
-                    // day, as TimeOfDaySystem lights it), so the sky and the
-                    // light never fall on different days.
-                    const f64 storedHour = std::isfinite(tod.m_TimeOfDayHours) ? static_cast<f64>(tod.m_TimeOfDayHours) : 12.0;
-                    const f64 hourOfDay = storedHour - 24.0 * std::floor(storedHour / 24.0);
-                    frame.ClockHours = static_cast<f64>(std::max(tod.m_DayOfYear, 1) - 1) * 24.0 + hourOfDay;
-                    frame.PhysicalFrame = Renderer3D::GetPhysicalFrameSerial();
-                    // A double clock: the f32 seconds-since-start loses
-                    // milliseconds within a day of uptime. A mocked clock
-                    // (deterministic captures) is taken as it is.
-                    frame.RealSeconds = Time::HasMockTime() ? static_cast<f64>(Time::GetTime())
-                                                            : FMonotonicTimePoint::Now().ToSeconds();
-                    frame.MinSpanHours = static_cast<f64>(tod.m_RebakeQuantumGameMinutes) / 60.0;
-                    frame.InputsHash = inputsHash;
-                    frame.Resolution = sky.m_CubemapResolution;
-                    sky.m_EnvironmentMap = timeline.Present(frame, parametersAt);
-                    sky.m_LastBakeHash = inputsHash;
                 }
                 else
                 {
-                    // No time-of-day driver: the classic authored Preetham bake.
-                    // A clock that was turned off leaves no keyframes resident.
-                    sky.m_TimeOfDaySky.Release();
-                    PreethamParameters params;
-                    params.SunDirection = sky.m_SunDirection;
-                    params.Turbidity = sky.m_Turbidity;
-                    params.Exposure = sky.m_Exposure;
-                    params.SunIntensity = sky.m_SunIntensity;
-                    params.SunDiskSize = sky.m_SunDiskSize;
-                    params.ShowSunDisk = sky.m_ShowSunDisk;
-
-                    hash = ProceduralSky::HashParameters(params, sky.m_CubemapResolution);
-                    if (!sky.m_EnvironmentMap || hash != sky.m_LastBakeHash)
-                    {
-                        baked = ProceduralSky::Generate(params, sky.m_CubemapResolution);
-                        bakeAttempted = true;
-                    }
+                    still.SunDirection = sky.m_SunDirection;
+                    still.Air.Haze = ClearAir::HazeFromTurbidity(sky.m_Turbidity);
+                    still.Air.HeightKm = sky.m_AltitudeMetres * 0.001f;
+                    still.Air.GroundBrightness = sky.m_GroundBrightness;
+                    still.SunStrength = sky.m_SunStrength;
+                    still.SunDiskLight = sky.m_SunIntensity;
+                    still.SunDiskSize = sky.m_SunDiskSize;
+                    still.ShowSunDisk = sky.m_ShowSunDisk;
+                    parametersAt = [&still](f64)
+                    { return still; };
+                    inputsHash = AtmosphereSky::HashParameters(still, sky.m_CubemapResolution);
                 }
+                inputsHash = inputsHash == 0 ? 1 : inputsHash; // 0 is the editor's "force a rebake"
+                frame.InputsHash = inputsHash;
 
-                if (bakeAttempted)
-                {
-                    if (baked)
-                        sky.m_EnvironmentMap = baked;
-                    else
-                        sky.m_EnvironmentMap.Reset(); // drop the stale bake so the cache matches the (failed) current params
-
-                    // Record the attempt regardless of outcome (StarNest
-                    // policy): a persistent bake failure must not re-run the
-                    // expensive Generate — and re-log its error — every frame.
-                    // A real parameter/time-quantum change moves the hash and
-                    // retries; the editor "Force Rebake" resets m_LastBakeHash
-                    // to 0 to force a retry on demand.
-                    sky.m_LastBakeHash = hash;
-                }
+                // The inspector's Force Rebake and a resolution change zero the
+                // hash: drop the keyframes so this frame bakes anew.
+                TimeOfDaySky& timeline = sky.m_TimeOfDaySky.Get();
+                if (sky.m_LastBakeHash == 0)
+                    timeline.Reset();
+                sky.m_EnvironmentMap = timeline.Present(frame, parametersAt);
+                sky.m_LastBakeHash = inputsHash;
+                PublishSkyLight(timeline.GetLiveSky(), timeOfDay ? SunShareNow(*timeOfDay, parametersAt(clockHours)) : 1.0f);
 
                 if (!sky.m_EnvironmentMap)
                     continue;
@@ -11117,6 +11134,20 @@ namespace OloEngine
 
             return; // Only use first environment map
         }
+    }
+
+    f32 Scene::SkyViewerHeight(const glm::vec3& cameraPosition)
+    {
+        // The sun and the sky are the world's, not a view's: the first view of a
+        // physical frame says how high the viewer stands, for all of them.
+        const u64 frame = Renderer3D::GetPhysicalFrameSerial();
+        if (!m_HasSkyViewer || frame != m_SkyViewerFrame)
+        {
+            m_HasSkyViewer = true;
+            m_SkyViewerFrame = frame;
+            m_SkyViewerHeight = RebasedToAbsolute(cameraPosition).y;
+        }
+        return m_SkyViewerHeight;
     }
 
     void Scene::ApplyReflectionProbeOverride(const glm::vec3& cameraPosition)
@@ -15179,9 +15210,13 @@ namespace OloEngine
                         cloudState.SunColor = glm::vec3(primary.Color) * primary.Color.w;
                     }
 
-                    // Ambient estimate + night blend from the time-of-day clock
-                    // when present; a plain day sky estimate otherwise. Only the
-                    // first clock is consulted, matching TimeOfDaySystem.
+                    // The sky's mean light, from the same computed sky the frame
+                    // shows (issue #2190); a plain day sky estimate without one.
+                    const SkyLightState& skyLight = Renderer3D::GetSkyLight();
+                    if (skyLight.Active)
+                        cloudState.AmbientColor = skyLight.MeanLight;
+                    // At night the clouds have the night sky's. Only the first clock
+                    // is consulted, matching TimeOfDaySystem.
                     auto todView = m_Registry.view<TimeOfDayComponent>();
                     if (auto todIt = todView.begin();
                         todIt != todView.end() && m_Registry.get<TimeOfDayComponent>(*todIt).m_Enabled)
@@ -15189,11 +15224,7 @@ namespace OloEngine
                         const auto& tod = m_Registry.get<TimeOfDayComponent>(*todIt);
                         const f32 night = Ephemeris::NightBlend(glm::radians(tod.m_SunElevationDegrees));
                         cloudState.NightBlend = night;
-                        const glm::vec3 dayAmbient = glm::vec3(0.42f, 0.52f, 0.72f) *
-                                                     (0.25f + 0.75f * Ephemeris::SunIntensityFactor(
-                                                                          glm::radians(tod.m_SunElevationDegrees)));
-                        const glm::vec3 nightAmbient = glm::vec3(0.02f, 0.025f, 0.04f);
-                        cloudState.AmbientColor = glm::mix(dayAmbient, nightAmbient, night);
+                        cloudState.AmbientColor = glm::mix(cloudState.AmbientColor, glm::vec3(0.02f, 0.025f, 0.04f), night);
                     }
                 }
 
@@ -19546,10 +19577,10 @@ namespace OloEngine
         // ProcessScene3DSharedLogic, so light, sky, fog sun and shadows all
         // agree within the frame. Runs in edit mode too — scrubbing the
         // inspector's time slider moves the sun live.
-        TimeOfDaySystem::Apply(*this);
+        TimeOfDaySystem::Apply(*this, SkyViewerHeight(camera.GetPosition()));
 
         // Render skybox from EnvironmentMapComponent (first one found)
-        LoadAndRenderSkybox();
+        LoadAndRenderSkybox(camera.GetPosition());
         ApplyReflectionProbeOverride(camera.GetPosition());
 
         ProcessScene3DSharedLogic(
@@ -20171,13 +20202,13 @@ namespace OloEngine
             OLO_PERF_SCOPE_AUTO("TimeOfDaySystem::Apply");
             // Time-of-day drive (issue #633): ephemeris → directional light before
             // the sky bake + light gather (see the editor-path overload above).
-            TimeOfDaySystem::Apply(*this);
+            TimeOfDaySystem::Apply(*this, SkyViewerHeight(cameraPosition));
         }
 
         {
             OLO_PERF_SCOPE_AUTO("Scene::Skybox");
             // Render skybox from EnvironmentMapComponent (first one found)
-            LoadAndRenderSkybox();
+            LoadAndRenderSkybox(cameraPosition);
             ApplyReflectionProbeOverride(cameraPosition);
         }
 

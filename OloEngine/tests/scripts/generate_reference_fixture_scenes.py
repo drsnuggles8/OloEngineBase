@@ -148,7 +148,7 @@ def environment_map(path="assets/textures/hdr/newport_loft.hdr", ibl=0.5,
     )
 
 
-def procedural_sky(sun_direction, turbidity=2.6, ibl=0.9, exposure=0.10):
+def procedural_sky(sun_direction, sun_strength, turbidity=2.6, ibl=0.9):
     """Physically-based sky instead of an HDR probe, for the OUTDOOR fixtures.
 
     Two reasons, and the second is the important one:
@@ -164,12 +164,16 @@ def procedural_sky(sun_direction, turbidity=2.6, ibl=0.9, exposure=0.10):
     The caller passes the negated light direction so the sky's sun disk sits
     where the shadows say it should — otherwise the backlit camera looks into
     an empty patch of sky.
+
+    `sun_strength` is the sun's light above the air (#2190): the directional
+    light's intensity over what the air lets through, which is 0.7 for a high sun
+    and 0.5 for one at 25 to 35 degrees. The sky is then as bright as that light says.
     """
     return (
         "    ProceduralSkyComponent:\n"
         f"      SunDirection: {vec(sun_direction)}\n"
         f"      Turbidity: {f(turbidity)}\n"
-        f"      Exposure: {f(exposure)}\n"
+        f"      SunStrength: {f(sun_strength)}\n"
         "      SunIntensity: 1\n"
         "      SunDiskSize: 1\n"
         "      ShowSunDisk: true\n"
@@ -858,7 +862,7 @@ def build_meadow():
     )
     w.entity("Camera", (0, 2.0, 8.0), (-0.06, 0, 0), (1, 1, 1), camera(far=2000.0),
              comment="── Camera (scene camera; capture manifests pose the EDITOR camera) ──")
-    w.entity("Sky", components=procedural_sky((0.62, 0.42, 0.66), turbidity=2.4, ibl=0.9),
+    w.entity("Sky", components=procedural_sky((0.62, 0.42, 0.66), sun_strength=9.8, turbidity=2.4, ibl=0.9),
              comment="── Procedural sky + IBL; sun disk aligned with the directional light ──")
     w.entity("Sun", components=dir_light((-0.62, -0.42, -0.66), (1, 0.94, 0.82), 5.0,
                                          shadows=True, max_shadow_distance=300, cascade_lambda=0.9),
@@ -900,7 +904,7 @@ def build_woodland():
     )
     w.entity("Camera", (0, 2.2, 10.0), (-0.04, 0, 0), (1, 1, 1), camera(far=2000.0),
              comment="── Camera (scene camera; capture manifests pose the EDITOR camera) ──")
-    w.entity("Sky", components=procedural_sky((0.58, 0.52, 0.63), turbidity=2.8, ibl=0.4),
+    w.entity("Sky", components=procedural_sky((0.58, 0.52, 0.63), sun_strength=4.2, turbidity=2.8, ibl=0.4),
              comment="── Procedural sky + IBL; sun disk aligned with the directional light ──")
     w.entity("Sun", components=dir_light((-0.58, -0.52, -0.63), (1, 0.93, 0.78), 2.2,
                                          shadows=True, max_shadow_distance=400, cascade_lambda=0.92),

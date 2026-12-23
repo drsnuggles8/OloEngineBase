@@ -1,8 +1,8 @@
 // =============================================================================
 // ProceduralSkyVisualTest.cpp
 //
-// Visual evidence (PNG) for the Preetham procedural sky. Bakes the sky to a
-// cubemap via ProceduralSky::Generate, reads the six faces back, applies the
+// Visual evidence (PNG) for the sky computed from the air. Bakes the sky to a
+// cubemap via AtmosphereSky::Generate, reads the six faces back, applies the
 // editor's default tonemap (TONEMAP_NONE: clamp + gamma 2.2) and writes a
 // two-row face grid (skybox + irradiance) to
 //   OloEditor/assets/tests/visual/ProceduralSky_VisualEvidence.png
@@ -13,8 +13,7 @@
 // The PNG is always written, pass or fail. Assertions are deliberately
 // loose (the GPU/driver varies); the contracts that *must* hold regardless
 // of driver are pinned numerically by ProceduralSkyBakeTest (non-black,
-// finite, sane brightness ceiling) and ProceduralSkyMathTest (analytic
-// model). This test exists for the human-readable artifact.
+// finite, sane brightness ceiling) and ClearAirTest (the light itself). This test exists for the human-readable artifact.
 //
 // Runs from OloEditor/ (project convention). On repo-root invocation the
 // PNG lands under <cwd>/assets/tests/visual/ instead — same as the other
@@ -30,7 +29,7 @@
 
 #include <gtest/gtest.h>
 
-#include "OloEngine/Renderer/ProceduralSky.h"
+#include "OloEngine/Renderer/AtmosphereSky.h"
 #include "OloEngine/Renderer/EnvironmentMap.h"
 #include "OloEngine/Renderer/TextureCubemap.h"
 
@@ -72,15 +71,13 @@ namespace OloEngine::Tests
 
     TEST_F(ProceduralSkyVisualTest, WritesFaceGridPng)
     {
-        PreethamParameters params;
+        AtmosphereSkyParameters params;
         params.SunDirection = glm::normalize(glm::vec3(0.35f, 0.55f, 0.75f));
-        params.Turbidity = 3.0f;
-        params.Exposure = 0.1f;
-        params.SunIntensity = 1.0f;
-        params.ShowSunDisk = true;
+        params.Air.Haze = ClearAir::HazeFromTurbidity(3.0f);
+        params.SunStrength = 4.5f;
 
         constexpr u32 kFace = 128;
-        auto envMap = ProceduralSky::Generate(params, kFace);
+        auto envMap = AtmosphereSky::Generate(params, kFace);
         ASSERT_TRUE(envMap && envMap->GetEnvironmentMap());
         ASSERT_TRUE(envMap->GetIrradianceMap());
 

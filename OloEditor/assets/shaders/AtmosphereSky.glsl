@@ -1,14 +1,17 @@
 // =============================================================================
-// AtmosphereSky.glsl - Combined day/night atmosphere sky (issue #633)
+// AtmosphereSky.glsl - the sky, by day and by night (issues #633, #2190)
 //
-// One bake pass renders the Preetham day sky, a procedural starfield, the
-// moon disk + glow, the twilight cross-fade between them, and an optional
-// bake-time cloud tint (so IBL / SSR / water reflections see the cloudscape)
-// into one face of a cubemap. Driven by AtmosphereSkyUBO (AtmosphereSky.h),
-// whose day half is byte-identical to PreethamCoefficientsUBO — the Perez
-// math below matches ProceduralSky.glsl / ProceduralSky.cpp exactly, and the
-// night-layer helpers are mirrored CPU-side in AtmosphereSky.cpp
-// (NightLayer / StarField / CloudFBM) for headless tests.
+// One bake pass paints one face of the sky's cube map: the day sky computed from
+// the air, the sun's disc, a procedural starfield, the moon disk + glow, the
+// twilight cross-fade between them, the weather's cloud cover and an optional
+// pattern of clouds (so IBL / SSR / water reflections see the cloudscape).
+//
+// The day is not computed here. The processor adds up the light along the line of
+// sight once for each step of haze, height and sun height (Atmosphere/ClearAir.h)
+// and hands over a small table for the sun of this moment; a texel reads it and
+// multiplies in how air and haze scatter toward it. The sun's light, the fog and
+// the clouds come from the same table. AtmosphereSky.cpp mirrors every function
+// here for headless tests.
 // =============================================================================
 
 #type vertex
@@ -57,81 +60,94 @@ void main()
 layout(location = 0) in vec3 v_LocalPos;
 layout(location = 0) out vec4 o_Color;
 
-// Must match ShaderBindingLayout::UBO_ATMOSPHERE_SKY (52).
+// ClearAir::SkyTable's shape.
+#define SKY_ROWS 32
+#define GROUND_ROWS 16
+#define SKY_TURNS 6
+#define SKY_TEXELS 288 // (SKY_ROWS + GROUND_ROWS) * SKY_TURNS
+
+#define SKY_PI 3.14159265359
+
+// AtmosphereSkyUBO (AtmosphereSky.h), at ShaderBindingLayout::UBO_ATMOSPHERE_SKY (52).
 layout(std140, binding = 52) uniform AtmosphereSkyData {
-    // Day half — identical layout to ProceduralSkyData (PreethamCoefficientsUBO).
-    vec4 u_SunDirection;  // xyz = toward-sun unit vec, w = cos(angular radius * disk size)
-    vec4 u_ZenithXYY;     // x = chromaticity x, y = chromaticity y, z = luminance Y, w = unused
-    vec4 u_A;
-    vec4 u_B;
-    vec4 u_C;
-    vec4 u_D;
-    vec4 u_E;
-    vec4 u_Params;        // x = exposure, y = sun intensity, z = show sun disk (0/1), w = unused
-    // Night half.
-    vec4 u_MoonDirection; // xyz = toward moon (unit), w = cos(angular radius * disk size)
+    vec4 u_SunDirection;  // xyz = toward-sun unit vec, w = cos(angular radius the disc is drawn with)
+    vec4 u_SunDisk;       // rgb = radiance at the disc's centre, w = the horizon's height (radians, <= 0)
+    vec4 u_CloudCover;    // rgb = radiance of a closed cover overhead, w = share of the sky behind it
+    vec4 u_CloudTint;     // rgb = radiance of a cloud of the pattern, w = the ground's radiance under a closed cover over the cover's overhead
+    vec4 u_MeanLight;     // read by the processor only
+    vec4 u_MoonDirection; // xyz = toward moon (unit), w = cos(angular radius the disk is drawn with)
     vec4 u_NightParams;   // x = night blend, y = star intensity, z = moon intensity, w = night brightness
     vec4 u_NightParams2;  // x = star rotation (rad), y = moon illuminated fraction,
                           // z = cloud coverage, w = cloud wetness
+    vec4 u_SkyAir[SKY_TEXELS];  // rgb = scattered once by air, without its phase function
+    vec4 u_SkyHaze[SKY_TEXELS]; // rgb = scattered once by haze, without its phase function
+    vec4 u_SkyEven[SKY_TEXELS]; // rgb = the even glow and the lit ground
 };
 
-// ── Day half: Perez / xyY — identical to ProceduralSky.glsl ──
-
-float PerezF(float A, float B, float C, float D, float E,
-             float cosTheta, float cosGamma, float gamma)
+// A disc's brightness from its rim (0) to its centre (1). Mirrors DiskShape (AtmosphereSky.cpp).
+float diskShape(float cosAngle, float cosRadius)
 {
-    float safeCos = max(cosTheta, 1e-3);
-    float t1 = 1.0 + A * exp(B / safeCos);
-    float t2 = 1.0 + C * exp(D * gamma) + E * cosGamma * cosGamma;
-    return t1 * t2;
+    return smoothstep(0.0, 1.0, clamp((cosAngle - cosRadius) / max(1.0 - cosRadius, 1e-7), 0.0, 1.0));
 }
 
-vec3 XYYToLinearRGB(float cx, float cy, float Y)
+// ── Day: mirrors ClearAir::SkyRadiance ──
+
+vec3 clearAirSky(vec3 viewDir, float elevation)
 {
-    float safeY = max(cy, 1e-6);
-    float X = (cx / safeY) * Y;
-    float Z = ((1.0 - cx - cy) / safeY) * Y;
-    return vec3(
-         3.2404542 * X - 1.5371385 * Y - 0.4985314 * Z,
-        -0.9692660 * X + 1.8760108 * Y + 0.0415560 * Z,
-         0.0556434 * X - 0.2040259 * Y + 1.0572252 * Z
-    );
+    vec3 sunDir = u_SunDirection.xyz;
+    float horizon = u_SunDisk.w;
+
+    // Rows are finest at the horizon; sky and ground have their own, so that
+    // neither bleeds into the other.
+    bool sky = elevation >= horizon;
+    float span = 0.5 * SKY_PI + (sky ? -horizon : horizon);
+    float share = sqrt(clamp(abs(elevation - horizon) / span, 0.0, 1.0));
+    int rows = sky ? SKY_ROWS : GROUND_ROWS;
+    float row = share * float(rows - 1);
+    int low = min(int(row), rows - 2);
+    float alongRow = row - float(low);
+
+    float lengths = sqrt(dot(viewDir.xz, viewDir.xz) * dot(sunDir.xz, sunDir.xz));
+    float cosTurn = lengths > 1e-6 ? dot(viewDir.xz, sunDir.xz) / lengths : 1.0;
+    float turn = clamp(0.5 - 0.5 * cosTurn, 0.0, 1.0) * float(SKY_TURNS - 1);
+    int left = min(int(turn), SKY_TURNS - 2);
+    float alongTurn = turn - float(left);
+
+    int at = (low + (sky ? 0 : SKY_ROWS)) * SKY_TURNS + left;
+    vec4 w = vec4((1.0 - alongRow) * (1.0 - alongTurn), (1.0 - alongRow) * alongTurn,
+                  alongRow * (1.0 - alongTurn), alongRow * alongTurn);
+    vec3 air = u_SkyAir[at].rgb * w.x + u_SkyAir[at + 1].rgb * w.y +
+               u_SkyAir[at + SKY_TURNS].rgb * w.z + u_SkyAir[at + SKY_TURNS + 1].rgb * w.w;
+    vec3 haze = u_SkyHaze[at].rgb * w.x + u_SkyHaze[at + 1].rgb * w.y +
+                u_SkyHaze[at + SKY_TURNS].rgb * w.z + u_SkyHaze[at + SKY_TURNS + 1].rgb * w.w;
+    vec3 even = u_SkyEven[at].rgb * w.x + u_SkyEven[at + 1].rgb * w.y +
+                u_SkyEven[at + SKY_TURNS].rgb * w.z + u_SkyEven[at + SKY_TURNS + 1].rgb * w.w;
+
+    // Air scatters forward and back alike, haze mostly forward (Cornette-Shanks, g = 0.8).
+    float c = clamp(dot(viewDir, sunDir), -1.0, 1.0);
+    const float g = 0.8;
+    float spread = 1.0 + g * g - 2.0 * g * c;
+    float airPhase = 3.0 / (16.0 * SKY_PI) * (1.0 + c * c);
+    float hazePhase = 3.0 / (8.0 * SKY_PI) * (1.0 - g * g) * (1.0 + c * c) / ((2.0 + g * g) * spread * sqrt(spread));
+    return air * airPhase + haze * hazePhase + even;
+}
+
+// The light under a closed cloud cover: three times as bright overhead as at the
+// horizon (CIE standard overcast sky), and what the ground throws back of it.
+// Mirrors AtmosphereSky::DaylightAtDirection.
+vec3 closedCover(vec3 viewDir, float elevation)
+{
+    return u_CloudCover.rgb * (elevation >= u_SunDisk.w ? (1.0 + 2.0 * max(viewDir.y, 0.0)) / 3.0 : u_CloudTint.w);
 }
 
 vec3 dayLayer(vec3 viewDir)
 {
-    vec3 sunDir = normalize(u_SunDirection.xyz);
-
-    float cosTheta = max(viewDir.y, 0.0);
-    float cosGamma = clamp(dot(viewDir, sunDir), -1.0, 1.0);
-    float gamma = acos(cosGamma);
-
-    float cosThetaS = clamp(sunDir.y, 0.0, 1.0);
-    float thetaS = acos(cosThetaS);
-
-    float FzX = PerezF(u_A.x, u_B.x, u_C.x, u_D.x, u_E.x, 1.0, cosThetaS, thetaS);
-    float FzY = PerezF(u_A.y, u_B.y, u_C.y, u_D.y, u_E.y, 1.0, cosThetaS, thetaS);
-    float FzL = PerezF(u_A.z, u_B.z, u_C.z, u_D.z, u_E.z, 1.0, cosThetaS, thetaS);
-
-    float FX = PerezF(u_A.x, u_B.x, u_C.x, u_D.x, u_E.x, cosTheta, cosGamma, gamma);
-    float FY = PerezF(u_A.y, u_B.y, u_C.y, u_D.y, u_E.y, cosTheta, cosGamma, gamma);
-    float FL = PerezF(u_A.z, u_B.z, u_C.z, u_D.z, u_E.z, cosTheta, cosGamma, gamma);
-
-    float cx = u_ZenithXYY.x * (FX / max(FzX, 1e-6));
-    float cy = u_ZenithXYY.y * (FY / max(FzY, 1e-6));
-    float Y  = u_ZenithXYY.z * (FL / max(FzL, 1e-6));
-
-    float Yt = 1.0 - exp(-u_Params.x * Y);
-    vec3 skyRGB = XYYToLinearRGB(cx, cy, Yt);
-
-    if (u_Params.z > 0.5 && cosGamma > u_SunDirection.w)
-    {
-        float t = clamp((cosGamma - u_SunDirection.w) /
-                        max(1.0 - u_SunDirection.w, 1e-6), 0.0, 1.0);
-        skyRGB += vec3(1.0, 0.95, 0.9) * (8.0 * u_Params.y * smoothstep(0.0, 1.0, t));
-    }
-
-    return max(skyRGB, vec3(0.0));
+    float elevation = asin(clamp(viewDir.y, -1.0, 1.0));
+    vec3 day = mix(clearAirSky(viewDir, elevation), closedCover(viewDir, elevation), u_CloudCover.w);
+    float c = dot(viewDir, u_SunDirection.xyz);
+    if (c > u_SunDirection.w && elevation >= u_SunDisk.w)
+        day += u_SunDisk.rgb * diskShape(c, u_SunDirection.w);
+    return day;
 }
 
 // ── Night half — mirrored CPU-side in AtmosphereSky.cpp ──
@@ -208,6 +224,13 @@ float starField(vec3 dir, float rotation, float intensity)
     return star * intensity * 60.0;
 }
 
+// The night sky without its lights. Mirrors NightGradient (AtmosphereSky.cpp).
+vec3 nightGradient(float up)
+{
+    vec3 night = mix(vec3(0.035, 0.045, 0.085), vec3(0.010, 0.013, 0.026), clamp(up, 0.0, 1.0));
+    return night * (1.0 + 1.5 * u_NightParams2.y * min(u_NightParams.z, 1.0));
+}
+
 // Mirrors NightLayer (AtmosphereSky.cpp).
 vec3 nightLayer(vec3 dir)
 {
@@ -218,19 +241,15 @@ vec3 nightLayer(vec3 dir)
     float starRotation = u_NightParams2.x;
     float moonIllum = u_NightParams2.y;
 
-    float up = clamp(dir.y, 0.0, 1.0);
-    vec3 night = mix(vec3(0.035, 0.045, 0.085), vec3(0.010, 0.013, 0.026), up);
-    night *= 1.0 + 1.5 * moonIllum * min(moonIntensity, 1.0);
+    vec3 night = nightGradient(dir.y);
 
     float cosGamma = clamp(dot(dir, moonDir), -1.0, 1.0);
     night += vec3(0.28, 0.33, 0.42) * (pow(max(cosGamma, 0.0), 24.0) * 0.6 * moonIntensity);
 
     if (cosGamma > u_MoonDirection.w)
     {
-        float t = clamp((cosGamma - u_MoonDirection.w) /
-                        max(1.0 - u_MoonDirection.w, 1e-6), 0.0, 1.0);
         night += vec3(0.95, 0.93, 0.88) *
-                 (4.0 * moonIntensity * (0.2 + 0.8 * moonIllum) * smoothstep(0.0, 1.0, t));
+                 (4.0 * moonIntensity * (0.2 + 0.8 * moonIllum) * diskShape(cosGamma, u_MoonDirection.w));
     }
 
     night += vec3(0.9, 0.95, 1.0) *
@@ -293,10 +312,8 @@ void main()
         float cloud = smoothstep(1.05 - coverage, 1.25 - coverage, fbm) *
                       smoothstep(0.02, 0.12, viewDir.y) *
                       (0.25 + 0.45 * coverage);
-        float wetnessDarken = 1.0 - 0.55 * u_NightParams2.w;
-        vec3 dayCloud = vec3(0.82, 0.83, 0.86) * wetnessDarken;
         vec3 nightCloud = vec3(0.05, 0.06, 0.08) * u_NightParams.w;
-        sky = mix(sky, mix(dayCloud, nightCloud, nightBlend), cloud);
+        sky = mix(sky, mix(u_CloudTint.rgb, nightCloud, nightBlend), cloud);
     }
 
     o_Color = vec4(max(sky, vec3(0.0)), 1.0);

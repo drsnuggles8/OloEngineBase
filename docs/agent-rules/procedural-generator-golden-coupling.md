@@ -56,7 +56,7 @@ The scope of this argument is **narrow**, and getting it wrong is easy: it is *n
 CPU/contract coverage of this code, and none of the existing coverage should be weakened. What already
 guards this path, and stays:
 
-- **`AtmosphereSkyMathTest`** (L4) pins the CPU sky mirror — full-day == Preetham, night dark/finite/
+- **`AtmosphereSkyMathTest`** (L4) pins the CPU sky mirror — the day == `ClearAir`'s table, night dark/finite/
   moonlit, the twilight blend monotone, adversarial params sanitised, and the rebake-gate parameter hash
   moving for every field.
 - **The visual test's own band contracts** assert the driver-independent physics on every capture (noon

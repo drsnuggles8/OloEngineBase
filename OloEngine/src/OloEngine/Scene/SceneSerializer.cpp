@@ -2947,11 +2947,17 @@ namespace OloEngine
             if (std::isfinite(sunDir.x) && std::isfinite(sunDir.y) && std::isfinite(sunDir.z))
                 sky.m_SunDirection = sunDir;
             const f32 turbidity = procSky["Turbidity"].as<f32>(sky.m_Turbidity);
-            if (std::isfinite(turbidity) && turbidity > 0.0f)
+            if (std::isfinite(turbidity) && turbidity >= 1.0f)
                 sky.m_Turbidity = turbidity;
-            const f32 exposure = procSky["Exposure"].as<f32>(sky.m_Exposure);
-            if (std::isfinite(exposure) && exposure >= 0.0f)
-                sky.m_Exposure = exposure;
+            const f32 sunStrength = procSky["SunStrength"].as<f32>(sky.m_SunStrength);
+            if (std::isfinite(sunStrength) && sunStrength >= 0.0f)
+                sky.m_SunStrength = sunStrength;
+            const f32 groundBrightness = procSky["GroundBrightness"].as<f32>(sky.m_GroundBrightness);
+            if (std::isfinite(groundBrightness) && groundBrightness >= 0.0f && groundBrightness <= 1.0f)
+                sky.m_GroundBrightness = groundBrightness;
+            const f32 altitude = procSky["AltitudeMetres"].as<f32>(sky.m_AltitudeMetres);
+            if (std::isfinite(altitude))
+                sky.m_AltitudeMetres = altitude;
             const f32 sunIntensity = procSky["SunIntensity"].as<f32>(sky.m_SunIntensity);
             if (std::isfinite(sunIntensity) && sunIntensity >= 0.0f)
                 sky.m_SunIntensity = sunIntensity;
@@ -5018,7 +5024,9 @@ namespace OloEngine
             auto const& sky = entity.GetComponent<ProceduralSkyComponent>();
             out << YAML::Key << "SunDirection" << YAML::Value << sky.m_SunDirection;
             out << YAML::Key << "Turbidity" << YAML::Value << sky.m_Turbidity;
-            out << YAML::Key << "Exposure" << YAML::Value << sky.m_Exposure;
+            out << YAML::Key << "SunStrength" << YAML::Value << sky.m_SunStrength;
+            out << YAML::Key << "GroundBrightness" << YAML::Value << sky.m_GroundBrightness;
+            out << YAML::Key << "AltitudeMetres" << YAML::Value << sky.m_AltitudeMetres;
             out << YAML::Key << "SunIntensity" << YAML::Value << sky.m_SunIntensity;
             out << YAML::Key << "SunDiskSize" << YAML::Value << sky.m_SunDiskSize;
             out << YAML::Key << "ShowSunDisk" << YAML::Value << sky.m_ShowSunDisk;

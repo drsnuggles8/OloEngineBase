@@ -991,7 +991,9 @@ registry.push_back(OLO_VSF_FIELD(PrefabComponent, "PrefabEntityID", m_PrefabEnti
 // ProceduralSkyComponent
 registry.push_back(OLO_VSF_FIELD(ProceduralSkyComponent, "SunDirection", m_SunDirection, Vec3));
 registry.push_back(OLO_VSF_FIELD(ProceduralSkyComponent, "Turbidity", m_Turbidity, Float));
-registry.push_back(OLO_VSF_FIELD(ProceduralSkyComponent, "Exposure", m_Exposure, Float));
+registry.push_back(OLO_VSF_FIELD(ProceduralSkyComponent, "SunStrength", m_SunStrength, Float));
+registry.push_back(OLO_VSF_FIELD(ProceduralSkyComponent, "GroundBrightness", m_GroundBrightness, Float));
+registry.push_back(OLO_VSF_FIELD(ProceduralSkyComponent, "AltitudeMetres", m_AltitudeMetres, Float));
 registry.push_back(OLO_VSF_FIELD(ProceduralSkyComponent, "SunIntensity", m_SunIntensity, Float));
 registry.push_back(OLO_VSF_FIELD(ProceduralSkyComponent, "SunDiskSize", m_SunDiskSize, Float));
 registry.push_back(OLO_VSF_FIELD(ProceduralSkyComponent, "ShowSunDisk", m_ShowSunDisk, Bool));
@@ -1262,7 +1264,6 @@ registry.push_back(OLO_VSF_FIELD_RANGE(TimeOfDayComponent, "NorthOffsetDegrees",
 registry.push_back(OLO_VSF_FIELD_RANGE(TimeOfDayComponent, "SunIntensityMax", m_SunIntensityMax, Float, OLO_VSF_BOUND(0.0f), OLO_VSF_BOUND(100.0f)));
 registry.push_back(OLO_VSF_FIELD_RANGE(TimeOfDayComponent, "MoonIntensityMax", m_MoonIntensityMax, Float, OLO_VSF_BOUND(0.0f), OLO_VSF_BOUND(10.0f)));
 registry.push_back(OLO_VSF_FIELD_RANGE(TimeOfDayComponent, "MoonPhase", m_MoonPhase, Float, OLO_VSF_BOUND(0.0f), OLO_VSF_BOUND(1.0f)));
-registry.push_back(OLO_VSF_FIELD_RANGE(TimeOfDayComponent, "SkyExposureDay", m_SkyExposureDay, Float, OLO_VSF_BOUND(0.0f), OLO_VSF_BOUND(10.0f)));
 registry.push_back(OLO_VSF_FIELD_RANGE(TimeOfDayComponent, "SkyExposureNight", m_SkyExposureNight, Float, OLO_VSF_BOUND(0.0f), OLO_VSF_BOUND(10.0f)));
 registry.push_back(OLO_VSF_FIELD_RANGE(TimeOfDayComponent, "StarIntensity", m_StarIntensity, Float, OLO_VSF_BOUND(0.0f), OLO_VSF_BOUND(8.0f)));
 registry.push_back(OLO_VSF_FIELD_RANGE(TimeOfDayComponent, "MoonDiskSize", m_MoonDiskSize, Float, OLO_VSF_BOUND(0.1f), OLO_VSF_BOUND(10.0f)));
@@ -1642,6 +1643,7 @@ registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetClear.Precipitati
 registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetClear.PrecipitationIntensity", m_PresetClear.PrecipitationIntensity, Float));
 registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetClear.SnowAccumulationRate", m_PresetClear.SnowAccumulationRate, Float));
 registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetClear.SunDimming", m_PresetClear.SunDimming, Float));
+registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetClear.Haze", m_PresetClear.Haze, Float));
 registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetClear.WetnessTarget", m_PresetClear.WetnessTarget, Float));
 registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetClear.FogEnabled", m_PresetClear.FogEnabled, Bool));
 registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetClear.PrecipitationEnabled", m_PresetClear.PrecipitationEnabled, Bool));
@@ -1661,6 +1663,7 @@ registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetOvercast.Precipit
 registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetOvercast.PrecipitationIntensity", m_PresetOvercast.PrecipitationIntensity, Float));
 registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetOvercast.SnowAccumulationRate", m_PresetOvercast.SnowAccumulationRate, Float));
 registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetOvercast.SunDimming", m_PresetOvercast.SunDimming, Float));
+registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetOvercast.Haze", m_PresetOvercast.Haze, Float));
 registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetOvercast.WetnessTarget", m_PresetOvercast.WetnessTarget, Float));
 registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetOvercast.FogEnabled", m_PresetOvercast.FogEnabled, Bool));
 registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetOvercast.PrecipitationEnabled", m_PresetOvercast.PrecipitationEnabled, Bool));
@@ -1680,6 +1683,7 @@ registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetRain.Precipitatio
 registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetRain.PrecipitationIntensity", m_PresetRain.PrecipitationIntensity, Float));
 registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetRain.SnowAccumulationRate", m_PresetRain.SnowAccumulationRate, Float));
 registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetRain.SunDimming", m_PresetRain.SunDimming, Float));
+registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetRain.Haze", m_PresetRain.Haze, Float));
 registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetRain.WetnessTarget", m_PresetRain.WetnessTarget, Float));
 registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetRain.FogEnabled", m_PresetRain.FogEnabled, Bool));
 registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetRain.PrecipitationEnabled", m_PresetRain.PrecipitationEnabled, Bool));
@@ -1699,6 +1703,7 @@ registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetStorm.Precipitati
 registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetStorm.PrecipitationIntensity", m_PresetStorm.PrecipitationIntensity, Float));
 registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetStorm.SnowAccumulationRate", m_PresetStorm.SnowAccumulationRate, Float));
 registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetStorm.SunDimming", m_PresetStorm.SunDimming, Float));
+registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetStorm.Haze", m_PresetStorm.Haze, Float));
 registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetStorm.WetnessTarget", m_PresetStorm.WetnessTarget, Float));
 registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetStorm.FogEnabled", m_PresetStorm.FogEnabled, Bool));
 registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetStorm.PrecipitationEnabled", m_PresetStorm.PrecipitationEnabled, Bool));
@@ -1718,6 +1723,7 @@ registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetSnow.Precipitatio
 registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetSnow.PrecipitationIntensity", m_PresetSnow.PrecipitationIntensity, Float));
 registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetSnow.SnowAccumulationRate", m_PresetSnow.SnowAccumulationRate, Float));
 registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetSnow.SunDimming", m_PresetSnow.SunDimming, Float));
+registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetSnow.Haze", m_PresetSnow.Haze, Float));
 registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetSnow.WetnessTarget", m_PresetSnow.WetnessTarget, Float));
 registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetSnow.FogEnabled", m_PresetSnow.FogEnabled, Bool));
 registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetSnow.PrecipitationEnabled", m_PresetSnow.PrecipitationEnabled, Bool));
@@ -1737,6 +1743,7 @@ registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetFogBank.Precipita
 registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetFogBank.PrecipitationIntensity", m_PresetFogBank.PrecipitationIntensity, Float));
 registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetFogBank.SnowAccumulationRate", m_PresetFogBank.SnowAccumulationRate, Float));
 registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetFogBank.SunDimming", m_PresetFogBank.SunDimming, Float));
+registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetFogBank.Haze", m_PresetFogBank.Haze, Float));
 registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetFogBank.WetnessTarget", m_PresetFogBank.WetnessTarget, Float));
 registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetFogBank.FogEnabled", m_PresetFogBank.FogEnabled, Bool));
 registry.push_back(OLO_VSF_FIELD(WeatherStateComponent, "PresetFogBank.PrecipitationEnabled", m_PresetFogBank.PrecipitationEnabled, Bool));

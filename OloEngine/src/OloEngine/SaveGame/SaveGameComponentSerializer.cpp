@@ -1777,7 +1777,7 @@ namespace OloEngine
 
     void SaveGameComponentSerializer::Serialize(FArchive& ar, ProceduralSkyComponent& c)
     {
-        ar << c.m_SunDirection << c.m_Turbidity << c.m_Exposure;
+        ar << c.m_SunDirection << c.m_Turbidity << c.m_SunStrength << c.m_GroundBrightness << c.m_AltitudeMetres;
         ar << c.m_SunIntensity << c.m_SunDiskSize << c.m_ShowSunDisk;
         ar << c.m_EnableSkybox << c.m_EnableIBL << c.m_IBLIntensity;
         ar << c.m_CubemapResolution;
@@ -1795,8 +1795,10 @@ namespace OloEngine
                 if (!std::isfinite(c.m_SunDirection[i]))
                     c.m_SunDirection = glm::vec3(0.3f, 0.7f, 0.4f);
             }
-            c.m_Turbidity = std::isfinite(c.m_Turbidity) ? std::clamp(c.m_Turbidity, 1.7f, 10.0f) : 2.5f;
-            c.m_Exposure = std::isfinite(c.m_Exposure) ? std::clamp(c.m_Exposure, 0.0f, 10.0f) : 0.1f;
+            c.m_Turbidity = std::isfinite(c.m_Turbidity) ? std::clamp(c.m_Turbidity, 1.0f, 10.0f) : 2.5f;
+            c.m_SunStrength = std::isfinite(c.m_SunStrength) ? std::clamp(c.m_SunStrength, 0.0f, 1000.0f) : 3.0f;
+            c.m_GroundBrightness = std::isfinite(c.m_GroundBrightness) ? std::clamp(c.m_GroundBrightness, 0.0f, 1.0f) : 0.3f;
+            c.m_AltitudeMetres = std::isfinite(c.m_AltitudeMetres) ? std::clamp(c.m_AltitudeMetres, -500.0f, 12000.0f) : 0.0f;
             c.m_SunIntensity = std::isfinite(c.m_SunIntensity) ? std::clamp(c.m_SunIntensity, 0.0f, 100.0f) : 1.0f;
             c.m_SunDiskSize = std::isfinite(c.m_SunDiskSize) ? std::clamp(c.m_SunDiskSize, 0.01f, 10.0f) : 1.0f;
             c.m_IBLIntensity = std::isfinite(c.m_IBLIntensity) ? std::clamp(c.m_IBLIntensity, 0.0f, 100.0f) : 1.0f;
@@ -1818,7 +1820,7 @@ namespace OloEngine
         if (ar.IsLoading())
         {
             // Sanitise untrusted on-disk data — same boundary policy as the
-            // Preetham sky above: a NaN/inf would poison the baked cubemap and
+            // computed sky above: a NaN/inf would poison the baked cubemap and
             // every IBL-lit draw, and a wild finite value would blow the nebula
             // (or the loop counts) out of range. Clamp into the authoring ranges
             // ComputeUBO expects; NaN/inf fall back to the component default.
@@ -1857,7 +1859,7 @@ namespace OloEngine
             ar << p.WindSpeed << p.WindGustStrength << p.WindTurbulence;
             ar << p.PrecipitationEnabled << p.PrecipitationKind << p.PrecipitationIntensity;
             ar << p.SnowAccumulationEnabled << p.SnowAccumulationRate;
-            ar << p.SunDimming << p.WetnessTarget;
+            ar << p.SunDimming << p.WetnessTarget << p.Haze;
 
             if (ar.IsLoading())
             {
@@ -1888,6 +1890,7 @@ namespace OloEngine
                 p.SnowAccumulationRate = std::isfinite(p.SnowAccumulationRate) ? std::clamp(p.SnowAccumulationRate, 0.0f, 10.0f) : defaults.SnowAccumulationRate;
                 sanitize01(p.SunDimming, defaults.SunDimming);
                 sanitize01(p.WetnessTarget, defaults.WetnessTarget);
+                p.Haze = std::isfinite(p.Haze) ? std::clamp(p.Haze, 0.0f, 20.0f) : defaults.Haze;
             }
         }
     } // namespace
@@ -1898,7 +1901,7 @@ namespace OloEngine
         ar << c.m_DayLengthMinutes << c.m_TimeScale << c.m_Paused << c.m_AdvanceInEditMode;
         ar << c.m_NorthOffsetDegrees;
         ar << c.m_SunIntensityMax << c.m_MoonIntensityMax << c.m_MoonPhase;
-        ar << c.m_SkyExposureDay << c.m_SkyExposureNight << c.m_StarIntensity << c.m_MoonDiskSize;
+        ar << c.m_SkyExposureNight << c.m_StarIntensity << c.m_MoonDiskSize;
         ar << c.m_RebakeQuantumGameMinutes;
 
         if (ar.IsLoading())
@@ -1911,10 +1914,9 @@ namespace OloEngine
             c.m_DayLengthMinutes = std::isfinite(c.m_DayLengthMinutes) ? std::clamp(c.m_DayLengthMinutes, 0.1f, 10080.0f) : 24.0f;
             c.m_TimeScale = std::isfinite(c.m_TimeScale) ? std::clamp(c.m_TimeScale, 0.0f, 1000.0f) : 1.0f;
             c.m_NorthOffsetDegrees = std::isfinite(c.m_NorthOffsetDegrees) ? std::clamp(c.m_NorthOffsetDegrees, -360.0f, 360.0f) : 0.0f;
-            c.m_SunIntensityMax = std::isfinite(c.m_SunIntensityMax) ? std::clamp(c.m_SunIntensityMax, 0.0f, 100.0f) : 3.0f;
+            c.m_SunIntensityMax = std::isfinite(c.m_SunIntensityMax) ? std::clamp(c.m_SunIntensityMax, 0.0f, 100.0f) : 4.5f;
             c.m_MoonIntensityMax = std::isfinite(c.m_MoonIntensityMax) ? std::clamp(c.m_MoonIntensityMax, 0.0f, 10.0f) : 0.12f;
             c.m_MoonPhase = std::isfinite(c.m_MoonPhase) ? std::clamp(c.m_MoonPhase, 0.0f, 1.0f) : 0.5f;
-            c.m_SkyExposureDay = std::isfinite(c.m_SkyExposureDay) ? std::clamp(c.m_SkyExposureDay, 0.0f, 10.0f) : 0.1f;
             c.m_SkyExposureNight = std::isfinite(c.m_SkyExposureNight) ? std::clamp(c.m_SkyExposureNight, 0.0f, 10.0f) : 0.35f;
             c.m_StarIntensity = std::isfinite(c.m_StarIntensity) ? std::clamp(c.m_StarIntensity, 0.0f, 8.0f) : 1.0f;
             c.m_MoonDiskSize = std::isfinite(c.m_MoonDiskSize) ? std::clamp(c.m_MoonDiskSize, 0.1f, 10.0f) : 1.0f;

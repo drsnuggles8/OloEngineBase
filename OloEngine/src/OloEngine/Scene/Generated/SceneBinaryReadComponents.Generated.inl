@@ -1463,8 +1463,6 @@ case 3023319560u: // TimeOfDayComponent
     comp.m_MoonIntensityMax = std::clamp(comp.m_MoonIntensityMax, static_cast<f32>(0.0f), static_cast<f32>(10.0f));
     if (!SceneBinIO::Read(reader, comp.m_MoonPhase)) return false;
     comp.m_MoonPhase = std::clamp(comp.m_MoonPhase, static_cast<f32>(0.0f), static_cast<f32>(1.0f));
-    if (!SceneBinIO::Read(reader, comp.m_SkyExposureDay)) return false;
-    comp.m_SkyExposureDay = std::clamp(comp.m_SkyExposureDay, static_cast<f32>(0.0f), static_cast<f32>(10.0f));
     if (!SceneBinIO::Read(reader, comp.m_SkyExposureNight)) return false;
     comp.m_SkyExposureNight = std::clamp(comp.m_SkyExposureNight, static_cast<f32>(0.0f), static_cast<f32>(10.0f));
     if (!SceneBinIO::Read(reader, comp.m_StarIntensity)) return false;
@@ -1837,6 +1835,7 @@ case 1224072163u: // WeatherStateComponent
     if (!SceneBinIO::Read(reader, comp.m_PresetClear.PrecipitationIntensity)) return false;
     if (!SceneBinIO::Read(reader, comp.m_PresetClear.SnowAccumulationRate)) return false;
     if (!SceneBinIO::Read(reader, comp.m_PresetClear.SunDimming)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_PresetClear.Haze)) return false;
     if (!SceneBinIO::Read(reader, comp.m_PresetClear.WetnessTarget)) return false;
     if (!SceneBinIO::Read(reader, comp.m_PresetClear.FogEnabled)) return false;
     if (!SceneBinIO::Read(reader, comp.m_PresetClear.PrecipitationEnabled)) return false;
@@ -1856,6 +1855,7 @@ case 1224072163u: // WeatherStateComponent
     if (!SceneBinIO::Read(reader, comp.m_PresetOvercast.PrecipitationIntensity)) return false;
     if (!SceneBinIO::Read(reader, comp.m_PresetOvercast.SnowAccumulationRate)) return false;
     if (!SceneBinIO::Read(reader, comp.m_PresetOvercast.SunDimming)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_PresetOvercast.Haze)) return false;
     if (!SceneBinIO::Read(reader, comp.m_PresetOvercast.WetnessTarget)) return false;
     if (!SceneBinIO::Read(reader, comp.m_PresetOvercast.FogEnabled)) return false;
     if (!SceneBinIO::Read(reader, comp.m_PresetOvercast.PrecipitationEnabled)) return false;
@@ -1875,6 +1875,7 @@ case 1224072163u: // WeatherStateComponent
     if (!SceneBinIO::Read(reader, comp.m_PresetRain.PrecipitationIntensity)) return false;
     if (!SceneBinIO::Read(reader, comp.m_PresetRain.SnowAccumulationRate)) return false;
     if (!SceneBinIO::Read(reader, comp.m_PresetRain.SunDimming)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_PresetRain.Haze)) return false;
     if (!SceneBinIO::Read(reader, comp.m_PresetRain.WetnessTarget)) return false;
     if (!SceneBinIO::Read(reader, comp.m_PresetRain.FogEnabled)) return false;
     if (!SceneBinIO::Read(reader, comp.m_PresetRain.PrecipitationEnabled)) return false;
@@ -1894,6 +1895,7 @@ case 1224072163u: // WeatherStateComponent
     if (!SceneBinIO::Read(reader, comp.m_PresetStorm.PrecipitationIntensity)) return false;
     if (!SceneBinIO::Read(reader, comp.m_PresetStorm.SnowAccumulationRate)) return false;
     if (!SceneBinIO::Read(reader, comp.m_PresetStorm.SunDimming)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_PresetStorm.Haze)) return false;
     if (!SceneBinIO::Read(reader, comp.m_PresetStorm.WetnessTarget)) return false;
     if (!SceneBinIO::Read(reader, comp.m_PresetStorm.FogEnabled)) return false;
     if (!SceneBinIO::Read(reader, comp.m_PresetStorm.PrecipitationEnabled)) return false;
@@ -1913,6 +1915,7 @@ case 1224072163u: // WeatherStateComponent
     if (!SceneBinIO::Read(reader, comp.m_PresetSnow.PrecipitationIntensity)) return false;
     if (!SceneBinIO::Read(reader, comp.m_PresetSnow.SnowAccumulationRate)) return false;
     if (!SceneBinIO::Read(reader, comp.m_PresetSnow.SunDimming)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_PresetSnow.Haze)) return false;
     if (!SceneBinIO::Read(reader, comp.m_PresetSnow.WetnessTarget)) return false;
     if (!SceneBinIO::Read(reader, comp.m_PresetSnow.FogEnabled)) return false;
     if (!SceneBinIO::Read(reader, comp.m_PresetSnow.PrecipitationEnabled)) return false;
@@ -1932,6 +1935,7 @@ case 1224072163u: // WeatherStateComponent
     if (!SceneBinIO::Read(reader, comp.m_PresetFogBank.PrecipitationIntensity)) return false;
     if (!SceneBinIO::Read(reader, comp.m_PresetFogBank.SnowAccumulationRate)) return false;
     if (!SceneBinIO::Read(reader, comp.m_PresetFogBank.SunDimming)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_PresetFogBank.Haze)) return false;
     if (!SceneBinIO::Read(reader, comp.m_PresetFogBank.WetnessTarget)) return false;
     if (!SceneBinIO::Read(reader, comp.m_PresetFogBank.FogEnabled)) return false;
     if (!SceneBinIO::Read(reader, comp.m_PresetFogBank.PrecipitationEnabled)) return false;

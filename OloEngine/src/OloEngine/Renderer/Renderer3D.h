@@ -2123,14 +2123,14 @@ namespace OloEngine
         {
             s_Data.Scene.EnvironmentContentChanged = true;
         }
-        // The time of day's scale on the fog colour; see RendererSceneState::FogLightLevel.
-        static void SetFogLightLevel(f32 level)
+        // What a computed sky sheds on fog and clouds; see RendererSceneState::Sky.
+        static void SetSkyLight(const SkyLightState& light)
         {
-            s_Data.Scene.FogLightLevel = std::isfinite(level) ? std::clamp(level, 0.0f, 1.0f) : 1.0f;
+            s_Data.Scene.Sky = light;
         }
-        [[nodiscard]] static f32 GetFogLightLevel()
+        [[nodiscard]] static const SkyLightState& GetSkyLight()
         {
-            return s_Data.Scene.FogLightLevel;
+            return s_Data.Scene.Sky;
         }
 
         static void UploadFogVolumes(const FogVolumesUBOData& data);
@@ -3147,10 +3147,10 @@ namespace OloEngine
             // diffuses the separated diffuse half through an authored profile.
             SkinDiffusionSettings SkinDiffusion;
             FogSettings Fog;
-            // The time of day's scale on the fog colour (issue #1993): a fog
-            // colour is authored for daylight; TimeOfDaySystem::Apply darkens
-            // it at night through Ephemeris::FogLightFactor. 1 without a clock.
-            f32 FogLightLevel = 1.0f;
+            // The light of a computed sky (issue #2190), published each frame by
+            // Scene::LoadAndRenderSkybox. While there is one, fog takes its colour
+            // from it, by day and by night, and FogSettings::Color stands aside.
+            SkyLightState Sky;
             // The scene rewrote the environment's textures in place this frame
             // (a time-of-day sky's live sky and IBL blend, issue #1993): same
             // handles, new content, so the environment record does not change

@@ -40,7 +40,7 @@ namespace OloEngine
     };
 
     // Pure math — no GPU, no Scene. Pinned by EphemerisMathTest.cpp the same
-    // way ProceduralSkyMathTest pins the Preetham model.
+    // way ClearAirTest pins the light of the day.
     class Ephemeris
     {
       public:
@@ -70,26 +70,18 @@ namespace OloEngine
         // All pure functions of sun elevation so the whole light curve is
         // unit-testable without a scene.
 
-        // Linear-RGB sun colour: warm near the horizon, near-white when high.
-        [[nodiscard]] static glm::vec3 SunColorForElevation(f32 sunElevationRadians);
-
-        // [0,1] factor on the directional light's authored max intensity.
-        // 0 a little below the horizon, smooth ramp through sunrise, ~1 high.
-        [[nodiscard]] static f32 SunIntensityFactor(f32 sunElevationRadians);
+        // How much the eye opens for a low sun: a factor on ALL light the sun
+        // gives (directional light, sky, fog, clouds; ClearAir), so the parts
+        // keep their proportions. 1 with the sun above 25 degrees. Below, the
+        // light falls by a factor of several thousand until the stars are out;
+        // the factor takes back the 0.4th power of that, which leaves an evening
+        // that darkens steadily and meets the night at the night's own level.
+        [[nodiscard]] static f32 EyeAdaptation(f32 sunElevationRadians);
 
         // 0 = full day, 1 = full night; smooth through civil twilight
         // (fades over sun elevation +2 deg → -10 deg). Drives the day↔night
         // sky cross-fade and the sun↔moon light swap.
         [[nodiscard]] static f32 NightBlend(f32 sunElevationRadians);
-
-        // How much light the fog scatters toward the eye, relative to day: 1
-        // while the sun is up, falling through twilight with NightBlend to a
-        // starlit floor, raised by a moon that is up and lit. Fog colours are
-        // authored as daylight colours; at night the fog is the night's.
-        static constexpr f32 kFogNightLevel = 0.06f;
-        static constexpr f32 kFogMoonlitLevel = 0.12f; // added by a full moon high in the sky
-        [[nodiscard]] static f32 FogLightFactor(f32 sunElevationRadians, f32 moonElevationRadians,
-                                                f32 moonIlluminatedFraction);
 
         // Cool moonlight tint (constant; the moon doesn't redden much in-game).
         [[nodiscard]] static glm::vec3 MoonColor();

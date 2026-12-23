@@ -1489,9 +1489,17 @@ namespace OloEngine
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern void ProceduralSkyComponent_SetTurbidity(ulong entityID, float value);
 		[MethodImpl(MethodImplOptions.InternalCall)]
-		internal static extern float ProceduralSkyComponent_GetExposure(ulong entityID);
+		internal static extern float ProceduralSkyComponent_GetSunStrength(ulong entityID);
 		[MethodImpl(MethodImplOptions.InternalCall)]
-		internal static extern void ProceduralSkyComponent_SetExposure(ulong entityID, float value);
+		internal static extern void ProceduralSkyComponent_SetSunStrength(ulong entityID, float value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern float ProceduralSkyComponent_GetGroundBrightness(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void ProceduralSkyComponent_SetGroundBrightness(ulong entityID, float value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern float ProceduralSkyComponent_GetAltitudeMetres(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void ProceduralSkyComponent_SetAltitudeMetres(ulong entityID, float value);
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern float ProceduralSkyComponent_GetSunIntensity(ulong entityID);
 		[MethodImpl(MethodImplOptions.InternalCall)]

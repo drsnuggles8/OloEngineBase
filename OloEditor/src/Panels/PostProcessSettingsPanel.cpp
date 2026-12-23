@@ -2179,6 +2179,8 @@ namespace OloEngine
                 }
 
                 ImGui::ColorEdit3("Fog Color", glm::value_ptr(fog.Color));
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Used in a scene without a computed sky. With a Procedural Sky or a Time Of Day component the fog takes the sky's own colour.");
 
                 if (fog.Mode == FogMode::Linear)
                 {

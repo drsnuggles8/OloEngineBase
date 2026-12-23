@@ -193,6 +193,48 @@ namespace OloEngine::Functional
         EXPECT_LT(tod.m_SunElevationDegrees, 0.0f);
     }
 
+    // The directional light is what the air leaves of one sun, and the sky is made of
+    // the rest (issue #2190): haze takes from it, height gives, clouds take their share.
+    TEST_F(WeatherTimeOfDayDirectorTest, TheSunIsWhatTheAirLeavesOfIt)
+    {
+        auto& tod = m_Director.GetComponent<TimeOfDayComponent>();
+        auto& weather = m_Director.GetComponent<WeatherStateComponent>();
+        auto& light = m_Sun.GetComponent<DirectionalLightComponent>();
+        auto& sky = m_Director.AddComponent<ProceduralSkyComponent>();
+        weather.m_Enabled = false;
+        tod.m_TimeOfDayHours = 12.0f;
+        tod.m_SunIntensityMax = 6.5f;
+        sky.m_Turbidity = 2.2f;
+
+        TimeOfDaySystem::Apply(GetScene());
+        const f32 elevation = glm::radians(tod.m_SunElevationDegrees);
+        ASSERT_GT(tod.m_SunElevationDegrees, 25.0f) << "no evening adaptation in this check";
+        const glm::vec3 expected = ClearAir::Sunlight({ .Haze = ClearAir::HazeFromTurbidity(2.2f), .HeightKm = 0.0f }, elevation) * 6.5f;
+        for (int i = 0; i < 3; ++i)
+            EXPECT_NEAR(light.m_Color[i] * light.m_Intensity, expected[i], 1.0e-3f) << "channel " << i;
+        const f32 clear = light.m_Intensity;
+
+        sky.m_Turbidity = 6.0f;
+        TimeOfDaySystem::Apply(GetScene());
+        EXPECT_LT(light.m_Intensity, 0.8f * clear) << "haze keeps the sun from the ground";
+
+        sky.m_Turbidity = 2.2f;
+        sky.m_AltitudeMetres = 800.0f;
+        TimeOfDaySystem::Apply(GetScene(), 1700.0f);
+        EXPECT_GT(light.m_Intensity, clear) << "less air above a viewer at 2500 m";
+
+        sky.m_AltitudeMetres = 0.0f;
+        weather.m_Enabled = true;
+        weather.m_CurrentState = weather.m_TargetState = WeatherStateId::Storm;
+        weather.m_BlendedValid = false;
+        TickFor(0.1f);
+        tod.m_TimeOfDayHours = 12.0f;
+        TimeOfDaySystem::Apply(GetScene());
+        EXPECT_LT(light.m_Intensity, (1.0f - weather.m_Blended.SunDimming) * clear) << "the storm's clouds and its haze";
+        EXPECT_NEAR(TimeOfDaySystem::GatherCloudCover(GetScene()), weather.m_Blended.SunDimming, 1.0e-6f);
+        EXPECT_NEAR(TimeOfDaySystem::GatherAir(GetScene(), 0.0f).Haze, ClearAir::HazeFromTurbidity(2.2f) * weather.m_Blended.Haze, 1.0e-3f);
+    }
+
     TEST_F(WeatherTimeOfDayDirectorTest, AtmosphereComponentsSurviveSaveGameRoundTrip)
     {
         // Author distinctly non-default values on all three components (a
@@ -210,6 +252,7 @@ namespace OloEngine::Functional
         weather.m_TargetState = WeatherStateId::Storm;
         weather.m_TransitionDuration = 42.0f;
         weather.m_PresetStorm.WindSpeed = 21.5f;
+        weather.m_PresetStorm.Haze = 3.25f;
         RunFrames(10); // mid-transition: progress + wetness are live values
 
         auto& clouds = m_Director.AddComponent<CloudscapeComponent>();
@@ -244,6 +287,7 @@ namespace OloEngine::Functional
             EXPECT_EQ(rWeather.m_TargetState, WeatherStateId::Storm);
             EXPECT_FLOAT_EQ(rWeather.m_TransitionDuration, 42.0f);
             EXPECT_FLOAT_EQ(rWeather.m_PresetStorm.WindSpeed, 21.5f);
+            EXPECT_FLOAT_EQ(rWeather.m_PresetStorm.Haze, 3.25f);
             // Save-games persist the LIVE transition + wetness (unlike scene
             // YAML, where the Skip fields reset) — a mid-storm save resumes
             // mid-storm.

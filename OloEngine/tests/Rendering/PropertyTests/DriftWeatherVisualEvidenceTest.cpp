@@ -378,7 +378,7 @@ namespace OloEngine::Tests
                 // for the water to reflect — which is exactly how the first
                 // bake of this golden set came out.
                 tod.m_NorthOffsetDegrees = 120.0f;
-                tod.m_SunIntensityMax = 3.6f;
+                tod.m_SunIntensityMax = 6.0f;
                 tod.m_MoonIntensityMax = 0.22f;
                 tod.m_MoonPhase = 0.5f;
                 tod.m_MoonDiskSize = 1.4f;
@@ -695,8 +695,8 @@ namespace OloEngine::Tests
         // The SEA ratio is deliberately looser, and the reason is not slack: at
         // this grazing angle the water is mostly a mirror, so the night sea's
         // brightness is set by the night SKY — which TimeOfDayComponent
-        // brightens on purpose (m_SkyExposureNight 0.35 against
-        // m_SkyExposureDay 0.1) so that stars read at all. A sea that mirrors a
+        // brightens on purpose (m_SkyExposureNight, far above a real night) so
+        // that stars read at all. A sea that mirrors a
         // deliberately-lifted night sky lands around half of noon, not a fifth,
         // so 0.4 was simply the wrong number for water and failed on a correct
         // frame.

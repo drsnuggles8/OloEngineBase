@@ -319,7 +319,7 @@ namespace OloEngine::Tests
                 auto& ps = sky.AddComponent<ProceduralSkyComponent>();
                 ps.m_SunDirection = -glm::normalize(glm::vec3(-0.15f, -0.32f, 0.94f));
                 ps.m_Turbidity = 2.4f;
-                ps.m_Exposure = 0.1f;
+                ps.m_SunStrength = 7.0f; // the light's 3 over the 0.42 the air leaves of a sun this low
                 ps.m_EnableSkybox = true;
                 ps.m_EnableIBL = true;
                 ps.m_IBLIntensity = 0.9f;

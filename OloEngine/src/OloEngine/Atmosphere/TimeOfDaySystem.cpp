@@ -1,6 +1,5 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Atmosphere/TimeOfDaySystem.h"
-#include "OloEngine/Renderer/Renderer3D.h"
 
 #include "OloEngine/Atmosphere/Ephemeris.h"
 #include "OloEngine/Scene/Components.h"
@@ -78,14 +77,52 @@ namespace OloEngine
         }
     }
 
-    void TimeOfDaySystem::Apply(Scene& scene)
+    ClearAir::Air TimeOfDaySystem::GatherAir(Scene& scene, f32 viewerHeightMetres)
+    {
+        f32 turbidity = 2.5f;
+        f32 altitude = 0.0f;
+        ClearAir::Air air;
+        auto skyView = scene.GetAllEntitiesWith<ProceduralSkyComponent>();
+        if (auto it = skyView.begin(); it != skyView.end())
+        {
+            const auto& sky = skyView.get<ProceduralSkyComponent>(*it);
+            turbidity = sky.m_Turbidity;
+            altitude = sky.m_AltitudeMetres;
+            air.GroundBrightness = sky.m_GroundBrightness;
+        }
+
+        f32 haze = 1.0f;
+        auto weatherView = scene.GetAllEntitiesWith<WeatherStateComponent>();
+        if (auto it = weatherView.begin(); it != weatherView.end())
+        {
+            if (const auto& weather = weatherView.get<WeatherStateComponent>(*it); weather.m_Enabled && weather.m_BlendedValid)
+                haze = std::max(weather.m_Blended.Haze, 0.0f);
+        }
+
+        air.Haze = ClearAir::HazeFromTurbidity(turbidity) * haze;
+        air.HeightKm = (altitude + viewerHeightMetres) * 0.001f;
+        return ClearAir::Sanitize(air);
+    }
+
+    f32 TimeOfDaySystem::GatherCloudCover(Scene& scene)
+    {
+        auto weatherView = scene.GetAllEntitiesWith<WeatherStateComponent>();
+        for (auto weatherEntity : weatherView)
+        {
+            if (const auto& weather = weatherView.get<WeatherStateComponent>(weatherEntity); weather.m_Enabled)
+                return std::isfinite(weather.m_Blended.SunDimming) ? std::clamp(weather.m_Blended.SunDimming, 0.0f, 1.0f) : 0.0f;
+        }
+        return 0.0f;
+    }
+
+    f32 TimeOfDaySystem::SunStrength(f32 authored, f32 sunElevationRadians)
+    {
+        return (std::isfinite(authored) ? std::max(authored, 0.0f) : TimeOfDayComponent{}.m_SunIntensityMax) * Ephemeris::EyeAdaptation(sunElevationRadians);
+    }
+
+    void TimeOfDaySystem::Apply(Scene& scene, f32 viewerHeightMetres)
     {
         OLO_PROFILE_FUNCTION();
-
-        // A scene without an enabled clock draws its fog as authored. Apply
-        // runs on the render path in Edit and Play alike, so this also clears
-        // the level a clock left behind when it is disabled or removed.
-        Renderer3D::SetFogLightLevel(1.0f);
 
         auto view = scene.GetAllEntitiesWith<TimeOfDayComponent>();
         for (auto entity : view)
@@ -108,28 +145,16 @@ namespace OloEngine
             tod.m_MoonDirection = state.MoonDirection;
             tod.m_SunElevationDegrees = state.SunElevationRadians * kRadToDeg;
             tod.m_IsNight = Ephemeris::NightBlend(state.SunElevationRadians) > 0.5f;
-            Renderer3D::SetFogLightLevel(Ephemeris::FogLightFactor(state.SunElevationRadians, state.MoonElevationRadians,
-                                                                   state.MoonIlluminatedFraction));
 
             // Weather director's global sun dimming (cloud cover), if present.
-            f32 dimming = 0.0f;
-            auto weatherView = scene.GetAllEntitiesWith<WeatherStateComponent>();
-            for (auto weatherEntity : weatherView)
-            {
-                if (const auto& weather = weatherView.get<WeatherStateComponent>(weatherEntity);
-                    weather.m_Enabled)
-                {
-                    dimming = std::clamp(weather.m_Blended.SunDimming, 0.0f, 1.0f);
-                    break;
-                }
-            }
-            const f32 dimFactor = 1.0f - dimming;
+            const f32 dimFactor = 1.0f - GatherCloudCover(scene);
 
             // Sun vs moon: whichever contributes more light drives the single
             // directional light this frame. Both ramp to ~0 through the
             // horizon, so the swap is pop-free.
-            const f32 sunIntensity = Ephemeris::SunIntensityFactor(state.SunElevationRadians) *
-                                     std::max(tod.m_SunIntensityMax, 0.0f) * dimFactor;
+            const glm::vec3 sunLight = ClearAir::Sunlight(GatherAir(scene, viewerHeightMetres), state.SunElevationRadians) *
+                                       (SunStrength(tod.m_SunIntensityMax, state.SunElevationRadians) * dimFactor);
+            const f32 sunIntensity = std::max({ sunLight.r, sunLight.g, sunLight.b });
             const f32 moonIntensity =
                 Ephemeris::MoonIntensityFactor(state.MoonElevationRadians, state.MoonIlluminatedFraction) *
                 std::max(tod.m_MoonIntensityMax, 0.0f) * dimFactor;
@@ -141,7 +166,7 @@ namespace OloEngine
                 if (sunIntensity >= moonIntensity)
                 {
                     light.m_Direction = -state.SunDirection;
-                    light.m_Color = Ephemeris::SunColorForElevation(state.SunElevationRadians);
+                    light.m_Color = sunIntensity > 0.0f ? sunLight / sunIntensity : glm::vec3(1.0f);
                     light.m_Intensity = sunIntensity;
                 }
                 else

@@ -7490,17 +7490,17 @@ static void ProceduralSkyComponent_SetTurbidity(UUID entityID, float value)
     comp.m_Turbidity = value;
 }
 
-static float ProceduralSkyComponent_GetExposure(UUID entityID)
+static float ProceduralSkyComponent_GetSunStrength(UUID entityID)
 {
     Scene* scene = ScriptEngine::GetSceneContext();
     OLO_CORE_ASSERT(scene);
     Entity entity = scene->GetEntityByUUID(entityID);
     OLO_CORE_ASSERT(entity);
     auto& comp = entity.GetComponent<ProceduralSkyComponent>();
-    return comp.m_Exposure;
+    return comp.m_SunStrength;
 }
 
-static void ProceduralSkyComponent_SetExposure(UUID entityID, float value)
+static void ProceduralSkyComponent_SetSunStrength(UUID entityID, float value)
 {
     Scene* scene = ScriptEngine::GetSceneContext();
     OLO_CORE_ASSERT(scene);
@@ -7509,7 +7509,51 @@ static void ProceduralSkyComponent_SetExposure(UUID entityID, float value)
     if (!std::isfinite(value))
         return;
     auto& comp = entity.GetComponent<ProceduralSkyComponent>();
-    comp.m_Exposure = value;
+    comp.m_SunStrength = value;
+}
+
+static float ProceduralSkyComponent_GetGroundBrightness(UUID entityID)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<ProceduralSkyComponent>();
+    return comp.m_GroundBrightness;
+}
+
+static void ProceduralSkyComponent_SetGroundBrightness(UUID entityID, float value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    if (!std::isfinite(value))
+        return;
+    auto& comp = entity.GetComponent<ProceduralSkyComponent>();
+    comp.m_GroundBrightness = value;
+}
+
+static float ProceduralSkyComponent_GetAltitudeMetres(UUID entityID)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<ProceduralSkyComponent>();
+    return comp.m_AltitudeMetres;
+}
+
+static void ProceduralSkyComponent_SetAltitudeMetres(UUID entityID, float value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    if (!std::isfinite(value))
+        return;
+    auto& comp = entity.GetComponent<ProceduralSkyComponent>();
+    comp.m_AltitudeMetres = value;
 }
 
 static float ProceduralSkyComponent_GetSunIntensity(UUID entityID)

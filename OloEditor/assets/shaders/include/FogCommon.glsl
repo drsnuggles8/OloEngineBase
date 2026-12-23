@@ -28,6 +28,9 @@
 #define FOG_EXPONENTIAL        1
 #define FOG_EXPONENTIAL_SQ     2
 
+// SkyLightState::kFogSteps
+#define FOG_SKY_STEPS 16
+
 // Fog & Atmospheric Scattering UBO (std140, binding 17)
 layout(std140, binding = 17) uniform FogData
 {
@@ -39,7 +42,24 @@ layout(std140, binding = 17) uniform FogData
     vec4 u_FogFlags;                      // x = enabled, y = mode, z = scatteringEnabled, w = volumetricEnabled
     vec4 u_FogNoiseParams;                // x = noiseScale, y = noiseSpeed, z = noiseIntensity, w = time
     vec4 u_FogVolumetricParams;           // x = volumetricSamples, y = absorptionCoeff, z = lightShaftIntensity, w = lightShaftsEnabled
+    vec4 u_FogSkyLight[FOG_SKY_STEPS];    // rgb = the light on the fog by the angle to the sun, w of the first three = toward the sun
 };
+
+// ---------------------------------------------------------------------------
+// The colour of the fog along a line of sight. Under a computed sky it is that
+// sky four degrees up, at the same angle to the sun as the line of sight: far
+// things end in the colour of the sky behind them, bright toward a low sun and
+// dim away from it. Without one it is the authored colour, whatever the angle.
+// The steps are finest at the sun (AtmosphereSky::FogLight).
+// ---------------------------------------------------------------------------
+vec3 fogColorToward(vec3 viewDir)
+{
+    vec3 towardSun = vec3(u_FogSkyLight[0].w, u_FogSkyLight[1].w, u_FogSkyLight[2].w);
+    float angle = acos(clamp(dot(viewDir, towardSun), -1.0, 1.0));
+    float at = sqrt(angle / PI) * float(FOG_SKY_STEPS - 1);
+    int low = min(int(at), FOG_SKY_STEPS - 2);
+    return u_FogColorAndDensity.rgb * mix(u_FogSkyLight[low].rgb, u_FogSkyLight[low + 1].rgb, at - float(low));
+}
 
 // ---------------------------------------------------------------------------
 // Interleaved Gradient Noise — high quality temporal dithering without a
@@ -213,9 +233,10 @@ vec3 applyFog(vec3 fragColor, vec3 worldPos, vec3 cameraPos)
     float heightFalloff = u_FogDistanceParams.z;
     float heightOffset = u_FogDistanceParams.w;
     float maxOpacity = u_FogRayleighColorAndMaxOpacity.a;
-    vec3 fogColor = u_FogColorAndDensity.rgb;
 
     float dist = distance(worldPos, cameraPos);
+    vec3 viewDir = dist > 1.0e-4 ? (worldPos - cameraPos) / dist : vec3(0.0, 0.0, 1.0);
+    vec3 fogColor = fogColorToward(viewDir);
 
     float distFog = computeDistanceFog(dist, mode, density, fogStart, fogEnd);
     float heightFog = computeHeightFog(worldPos, cameraPos, density, heightFalloff, heightOffset);
@@ -224,7 +245,6 @@ vec3 applyFog(vec3 fragColor, vec3 worldPos, vec3 cameraPos)
     vec3 finalFogColor = fogColor;
     if (u_FogFlags.z > 0.5)
     {
-        vec3 viewDir = normalize(worldPos - cameraPos);
         vec3 sunDir = normalize(u_FogSunDirection.xyz);
         vec3 inscatter = computeInscattering(
             viewDir, sunDir,

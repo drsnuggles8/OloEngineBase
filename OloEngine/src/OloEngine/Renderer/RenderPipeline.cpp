@@ -2685,9 +2685,7 @@ namespace OloEngine
         {
             const auto& fog = data.Scene.Fog;
             auto& gpu = data.SceneEffectsGPU.FogData;
-            gpu.ColorAndDensity = glm::vec4(fog.Color * data.Scene.FogLightLevel, fog.Density);
             gpu.DistanceParams = glm::vec4(fog.Start, fog.End, fog.HeightFalloff, fog.HeightOffset);
-            gpu.ScatterParams = glm::vec4(fog.RayleighStrength, fog.MieStrength, fog.MieDirectionality, fog.SunIntensity);
             gpu.RayleighColorAndMaxOpacity = glm::vec4(fog.RayleighColor, fog.MaxOpacity);
             // Derive sun direction from the scene's primary directional light
             // Guard against zero-length direction to prevent NaN from normalize
@@ -2701,8 +2699,10 @@ namespace OloEngine
             gpu.SunDirection = glm::vec4(sunDir, static_cast<f32>(data.ViewClock.FogFrameIndex));
             data.ViewClock.FogFrameIndex = (data.ViewClock.FogFrameIndex + 1u) & 0x3FFu;
             gpu.Flags = glm::vec4(1.0f, static_cast<f32>(std::to_underlying(fog.Mode)),
-                                  fog.EnableScattering ? 1.0f : 0.0f,
+                                  0.0f, // PackColour
                                   fog.EnableVolumetric ? 1.0f : 0.0f);
+            // The colour: the computed sky's, or the authored one without it.
+            gpu.PackColour(fog, data.Scene.Sky);
 
             // Accumulate time for noise animation. Mockable dt (issue #974) —
             // a fog golden holds still / steps exactly with a mocked clock.

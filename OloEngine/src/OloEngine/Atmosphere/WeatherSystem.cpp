@@ -92,6 +92,7 @@ namespace OloEngine
 
         // Lighting / surface.
         blended.SunDimming = Lerp(from.SunDimming, to.SunDimming, t);
+        blended.Haze = Lerp(from.Haze, to.Haze, t);
         blended.WetnessTarget = Lerp(from.WetnessTarget, to.WetnessTarget, t);
 
         return blended;

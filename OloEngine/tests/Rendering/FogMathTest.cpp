@@ -38,6 +38,7 @@
 
 #include <glm/glm.hpp>
 
+#include <algorithm>
 #include <cmath>
 
 using namespace OloEngine; // NOLINT(google-build-using-namespace) — test brevity
@@ -300,7 +301,7 @@ TEST(FogMathTest, FogUboPackingMirrorsSettings)
     fog.Mode = FogMode::Exponential;
 
     FogUBOData gpu{};
-    gpu.ColorAndDensity = glm::vec4(fog.Color, fog.Density);
+    gpu.PackColour(fog, SkyLightState{});
     gpu.DistanceParams = glm::vec4(fog.Start, fog.End, fog.HeightFalloff, fog.HeightOffset);
     gpu.RayleighColorAndMaxOpacity = glm::vec4(fog.RayleighColor, fog.MaxOpacity);
     gpu.Flags = glm::vec4(1.0f, static_cast<f32>(std::to_underlying(fog.Mode)), 0.0f, 0.0f);
@@ -314,4 +315,68 @@ TEST(FogMathTest, FogUboPackingMirrorsSettings)
     EXPECT_FLOAT_EQ(gpu.RayleighColorAndMaxOpacity.a, fog.MaxOpacity);
     EXPECT_EQ(static_cast<i32>(gpu.Flags.y + 0.5f), std::to_underlying(fog.Mode));
     EXPECT_GT(gpu.Flags.x, 0.5f) << "Enabled flag must read as on";
+}
+
+// The fog's colour under a computed sky (issue #2190): what fogColorToward() in
+// FogCommon.glsl reads back from PackColour.
+namespace
+{
+    [[nodiscard]] glm::vec3 FogColourToward(const FogUBOData& gpu, const glm::vec3& viewDir)
+    {
+        const glm::vec3 towardSun(gpu.SkyLight[0].w, gpu.SkyLight[1].w, gpu.SkyLight[2].w);
+        const f32 angle = std::acos(std::clamp(glm::dot(viewDir, towardSun), -1.0f, 1.0f));
+        const f32 at = std::sqrt(angle / 3.14159265359f) * static_cast<f32>(SkyLightState::kFogSteps - 1);
+        const u32 low = std::min(static_cast<u32>(at), SkyLightState::kFogSteps - 2u);
+        return glm::vec3(gpu.ColorAndDensity) * glm::mix(glm::vec3(gpu.SkyLight[low]), glm::vec3(gpu.SkyLight[low + 1]), at - static_cast<f32>(low));
+    }
+} // namespace
+
+TEST(FogMathTest, FogKeepsItsAuthoredColourWithoutAComputedSky)
+{
+    FogSettings fog;
+    fog.Color = glm::vec3(0.3f, 0.5f, 0.8f);
+    fog.EnableScattering = true;
+    FogUBOData gpu{};
+    gpu.PackColour(fog, SkyLightState{});
+    for (const glm::vec3& direction : { glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, -1.0f) })
+    {
+        const glm::vec3 colour = FogColourToward(gpu, direction);
+        for (int i = 0; i < 3; ++i)
+            EXPECT_NEAR(colour[i], fog.Color[i], 1.0e-6f);
+    }
+    EXPECT_FLOAT_EQ(gpu.ScatterParams.w, fog.SunIntensity);
+    EXPECT_FLOAT_EQ(gpu.Flags.z, 1.0f);
+    // A block nobody packed (a test, a pass before the first upload) behaves the same.
+    const FogUBOData fresh{};
+    EXPECT_NEAR(FogColourToward(fresh, glm::vec3(1.0f, 0.0f, 0.0f)).g, fresh.ColorAndDensity.g, 1.0e-6f);
+}
+
+TEST(FogMathTest, FogTakesTheSkysLightByTheAngleToTheSun)
+{
+    SkyLightState sky;
+    sky.Active = true;
+    sky.TowardSun = glm::vec3(1.0f, 0.0f, 0.0f);
+    sky.SunShare = 0.5f;
+    for (u32 i = 0; i < SkyLightState::kFogSteps; ++i)
+        sky.Fog[i] = glm::vec3(static_cast<f32>(SkyLightState::kFogSteps - i), 1.0f, 2.0f);
+
+    FogSettings fog;
+    fog.Color = glm::vec3(9.0f); // must not show
+    FogUBOData gpu{};
+    gpu.PackColour(fog, sky);
+    EXPECT_NEAR(FogColourToward(gpu, glm::vec3(1.0f, 0.0f, 0.0f)).r, 16.0f, 1.0e-3f) << "toward the sun";
+    EXPECT_NEAR(FogColourToward(gpu, glm::vec3(-1.0f, 0.0f, 0.0f)).r, 1.0f, 1.0e-3f) << "away from it";
+    // 90 degrees: sqrt(1/2) * 15 = step 10.6.
+    EXPECT_NEAR(FogColourToward(gpu, glm::vec3(0.0f, 0.0f, 1.0f)).r, 16.0f - 15.0f * std::sqrt(0.5f), 1.0e-3f);
+
+    // The sky's light has the glow round the sun in it: the authored one is off, except
+    // in the froxel volume, which shadows it. There the sky gives its light from aside.
+    fog.EnableScattering = true;
+    gpu.PackColour(fog, sky);
+    EXPECT_FLOAT_EQ(gpu.Flags.z, 0.0f);
+    fog.EnableVolumetric = true;
+    gpu.PackColour(fog, sky);
+    EXPECT_FLOAT_EQ(gpu.Flags.z, 1.0f);
+    EXPECT_NEAR(FogColourToward(gpu, glm::vec3(1.0f, 0.0f, 0.0f)).r, sky.Fog[11].r, 1.0e-3f);
+    EXPECT_FLOAT_EQ(gpu.ScatterParams.w, 0.5f * fog.SunIntensity) << "and it goes with the sun";
 }

@@ -1,21 +1,21 @@
 // =============================================================================
 // ProceduralSkyBakeTest.cpp
 //
-// End-to-end GPU coverage for the Preetham procedural sky bake
-// (ProceduralSky::Generate). The CPU-side analytic math is pinned by
-// ProceduralSkyMathTest.cpp; this test verifies the *GPU half* actually
-// produces a usable EnvironmentMap:
+// End-to-end GPU coverage for the computed sky's bake (AtmosphereSky::Generate)
+// and for the presenter that repaints it (TimeOfDaySky, issues #1993, #2190).
+// The light itself is pinned on the processor by ClearAirTest and
+// AtmosphereSkyMathTest; this suite verifies the *GPU half*:
 //
-//   - The ProceduralSky.glsl shader compiles, links, and binds the
-//     PreethamCoefficientsUBO at UBO_PROCEDURAL_SKY (36).
-//   - Six cubemap faces render and copy without GL errors.
+//   - AtmosphereSky.glsl paints, texel by texel, what the processor computes.
 //   - The result is non-black (the shader didn't silently emit zeros —
 //     the classic "wrong UBO binding / unbound sampler" regression).
 //   - The IBL pipeline (irradiance / prefilter / BRDF LUT) ran on the
-//     baked cubemap, so the procedural sky lights PBR materials exactly
-//     like a file-based environment map.
-//   - The zenith (sky) is brighter than the nadir (clamped-to-horizon
-//     ground) — confirms orientation wasn't flipped during the bake.
+//     baked cubemap, so the sky lights PBR materials exactly like a file-based
+//     environment map.
+//   - A picture painted face by face over several frames is the one painted whole.
+//   - A sky that does not change draws nothing, and one that changes slowly
+//     draws a fraction of its faces.
+//   - Picture and ambient light follow a change of weather, clock or no clock.
 //
 // Requires a GL 4.6 context; SKIP'd on headless CI via RendererAttachedTest.
 //
@@ -30,16 +30,18 @@
 #include <gtest/gtest.h>
 
 #include "TestRenderBackend.h"
-#include "OloEngine/Renderer/ProceduralSky.h"
 #include "OloEngine/Renderer/AtmosphereSky.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/TimeOfDaySky.h"
 #include "OloEngine/Renderer/EnvironmentMap.h"
 #include "OloEngine/Renderer/IBLPrecompute.h"
 #include "OloEngine/Renderer/RenderCommand.h"
+#include "OloEngine/Renderer/ShaderBindingLayout.h"
+#include "OloEngine/Renderer/SkyCubemapBake.h"
 #include "OloEngine/Renderer/SphericalHarmonics.h"
 #include "OloEngine/Renderer/Texture.h"
 #include "OloEngine/Renderer/TextureCubemap.h"
+#include "OloEngine/Renderer/UniformBuffer.h"
 #include "Platform/OpenGL/OpenGLUtilities.h"
 
 #include <glad/gl.h>
@@ -49,13 +51,14 @@
 #include <cmath>
 #include <cstring>
 #include <functional>
-#include <vector>
 #include <iostream>
+#include <utility>
+#include <vector>
 
 namespace OloEngine::Tests
 {
     // Reuses RendererAttachedTest only for its one-time Renderer::Init (which
-    // loads ProceduralSky.glsl into the shader library). We don't need the
+    // loads AtmosphereSky.glsl into the shader library). We don't need the
     // per-test scene, so BuildScene is a no-op.
     //
     // The suite runs in the --olo-rhi=vulkan process too: the bakes go through
@@ -72,27 +75,25 @@ namespace OloEngine::Tests
 
         void BuildScene() override {}
 
-        Ref<EnvironmentMap> Generate(const PreethamParameters& params, u32 resolution)
+        Ref<EnvironmentMap> Generate(const AtmosphereSkyParameters& params, u32 resolution)
         {
             Ref<EnvironmentMap> envMap;
             RunInFrame([&envMap, &params, resolution]()
-                       { envMap = ProceduralSky::Generate(params, resolution); });
+                       { envMap = AtmosphereSky::Generate(params, resolution); });
             return envMap;
         }
     };
 
     TEST_F(ProceduralSkyBakeTest, GeneratesNonBlackEnvironmentMapWithIBL)
     {
-        PreethamParameters params;
+        AtmosphereSkyParameters params;
         params.SunDirection = glm::normalize(glm::vec3(0.3f, 0.7f, 0.4f));
-        params.Turbidity = 3.0f;
-        params.Exposure = 0.05f;
-        params.ShowSunDisk = true;
+        params.Air.Haze = ClearAir::HazeFromTurbidity(3.0f);
 
         // Small cubemap keeps the bake + IBL convolution fast in CI.
         auto envMap = Generate(params, 64);
 
-        ASSERT_TRUE(envMap) << "ProceduralSky::Generate returned null — shader "
+        ASSERT_TRUE(envMap) << "AtmosphereSky::Generate returned null — shader "
                                "missing or bake failed.";
         ASSERT_TRUE(envMap->GetEnvironmentMap()) << "No sky cubemap produced.";
         EXPECT_TRUE(envMap->HasIBL())
@@ -107,19 +108,17 @@ namespace OloEngine::Tests
         const f32 dcMagnitude = dc.r + dc.g + dc.b;
         EXPECT_GT(dcMagnitude, 0.0f)
             << "Baked sky cubemap is black — the shader likely emitted zeros "
-               "(check the PreethamCoefficientsUBO binding at slot 36).";
+               "(check the AtmosphereSkyUBO binding at slot 52).";
 
         // Upper bound: the average radiance must stay in a sane linear-HDR
-        // range. Regression guard for the "* 1000 kcd->cd" bug, which pushed
-        // sky radiance into the hundreds and crushed the whole scene to white
-        // through the tonemapper (and dragged IBL ambient white with it).
-        // Default exposure (0.1) targets a per-channel sky of ~0.5-2, so the
-        // summed SH DC term sits well under this ceiling.
+        // range. A sky in the hundreds crushes the whole scene to white through
+        // the tonemapper and drags the ambient light white with it. A sun of
+        // strength 3 makes a sky of about 0.2 a channel.
         EXPECT_LT(dcMagnitude, 30.0f)
             << "Baked sky is far too bright — exposure / luminance scaling "
                "regressed; the scene will tonemap to solid white.";
 
-        // All channels finite (no NaN leaking from a bad Perez evaluation).
+        // All channels finite (no NaN leaking from a table).
         EXPECT_TRUE(std::isfinite(dc.r) && std::isfinite(dc.g) && std::isfinite(dc.b));
 
         // CRITICAL: the irradiance map is what actually lights scene objects
@@ -144,15 +143,14 @@ namespace OloEngine::Tests
     {
         // Hazier skies scatter more light, so the average radiance (SH DC
         // term) should rise with turbidity. This catches a regression where
-        // the turbidity parameter stops feeding the coefficient computation.
-        PreethamParameters clear;
+        // the haze stops feeding the tables.
+        AtmosphereSkyParameters clear;
         clear.SunDirection = glm::normalize(glm::vec3(0.2f, 0.8f, 0.3f));
-        clear.Turbidity = 2.0f;
-        clear.Exposure = 0.05f;
+        clear.Air.Haze = ClearAir::HazeFromTurbidity(2.0f);
         clear.ShowSunDisk = false; // Disk would swamp the average
 
-        PreethamParameters hazy = clear;
-        hazy.Turbidity = 8.0f;
+        AtmosphereSkyParameters hazy = clear;
+        hazy.Air.Haze = ClearAir::HazeFromTurbidity(8.0f);
 
         auto clearMap = Generate(clear, 64);
         auto hazyMap = Generate(hazy, 64);
@@ -188,11 +186,9 @@ namespace OloEngine::Tests
         {
             GTEST_SKIP() << "GL-only by nature: the fault is a pending glGetError() value, which Vulkan does not have";
         }
-        PreethamParameters params;
+        AtmosphereSkyParameters params;
         params.SunDirection = glm::normalize(glm::vec3(0.3f, 0.7f, 0.4f));
-        params.Turbidity = 3.0f;
-        params.Exposure = 0.05f;
-        params.ShowSunDisk = true;
+        params.Air.Haze = ClearAir::HazeFromTurbidity(3.0f);
 
         auto envMap = Generate(params, 64);
         ASSERT_TRUE(envMap && envMap->GetEnvironmentMap()) << "sky bake failed";
@@ -224,11 +220,9 @@ namespace OloEngine::Tests
     TEST_F(ProceduralSkyBakeTest, TheBakeIsTheSameUnderWhateverStateItIsCalledWith)
     {
         OLO_ENSURE_GPU_OR_SKIP();
-        PreethamParameters params;
+        AtmosphereSkyParameters params;
         params.SunDirection = glm::normalize(glm::vec3(0.3f, 0.7f, 0.4f));
-        params.Turbidity = 3.0f;
-        params.Exposure = 0.05f;
-        params.ShowSunDisk = true;
+        params.Air.Haze = ClearAir::HazeFromTurbidity(3.0f);
 
         struct Baked
         {
@@ -256,7 +250,7 @@ namespace OloEngine::Tests
                            RenderCommand::SetBlendState(false);
                            callerState();
 
-                           envMap = ProceduralSky::Generate(params, 64);
+                           envMap = AtmosphereSky::Generate(params, 64);
 
                            RenderCommand::BackCull();
                            if (culling)
@@ -448,7 +442,7 @@ namespace OloEngine::Tests
             // A sun that sets through the span: from 10 degrees up to 10 below.
             const f32 elevation = glm::radians(10.0f - 20.0f * static_cast<f32>(hours - 100.0));
             AtmosphereSkyParameters ap;
-            ap.Day.SunDirection = glm::normalize(glm::vec3(std::cos(elevation), std::sin(elevation), 0.0f));
+            ap.SunDirection = glm::normalize(glm::vec3(std::cos(elevation), std::sin(elevation), 0.0f));
             ap.NightBlendFactor = std::clamp(static_cast<f32>(hours - 100.0), 0.0f, 1.0f);
             return ap;
         };
@@ -504,7 +498,7 @@ namespace OloEngine::Tests
         {
             const f32 elevation = glm::radians(20.0f - 10.0f * static_cast<f32>(hours - 100.0));
             AtmosphereSkyParameters ap;
-            ap.Day.SunDirection = glm::normalize(glm::vec3(std::cos(elevation), std::sin(elevation), 0.0f));
+            ap.SunDirection = glm::normalize(glm::vec3(std::cos(elevation), std::sin(elevation), 0.0f));
             return ap;
         };
         Ref<TimeOfDaySky> sky = Ref<TimeOfDaySky>::Create();
@@ -540,5 +534,323 @@ namespace OloEngine::Tests
         // The frame may start preparing the next one (its first stage counts
         // as no bake); no whole bake ran.
         EXPECT_EQ(sky->GetBakeCount(), bakesBefore);
+    }
+
+    // ---------- The computed sky (issue #2190) ----------
+
+    namespace
+    {
+        // The direction a cube map's texel stands for (the GL and Vulkan face layout:
+        // row 0 is t = 0).
+        [[nodiscard]] glm::vec3 TexelDirection(u32 face, u32 x, u32 y, u32 size)
+        {
+            const f32 s = 2.0f * (static_cast<f32>(x) + 0.5f) / static_cast<f32>(size) - 1.0f;
+            const f32 t = 2.0f * (static_cast<f32>(y) + 0.5f) / static_cast<f32>(size) - 1.0f;
+            switch (face)
+            {
+                case 0:
+                    return glm::normalize(glm::vec3(1.0f, -t, -s));
+                case 1:
+                    return glm::normalize(glm::vec3(-1.0f, -t, s));
+                case 2:
+                    return glm::normalize(glm::vec3(s, 1.0f, t));
+                case 3:
+                    return glm::normalize(glm::vec3(s, -1.0f, -t));
+                case 4:
+                    return glm::normalize(glm::vec3(s, -t, 1.0f));
+                default:
+                    return glm::normalize(glm::vec3(-s, -t, -1.0f));
+            }
+        }
+
+        [[nodiscard]] std::vector<glm::vec4> ReadFace(const Ref<TextureCubemap>& cubemap, u32 face)
+        {
+            TArray64<u8> bytes;
+            std::vector<glm::vec4> texels;
+            if (!cubemap->GetFaceData(face, bytes, 0))
+                return texels;
+            texels.resize(static_cast<sizet>(bytes.Num()) / sizeof(glm::vec4));
+            std::memcpy(texels.data(), bytes.GetData(), texels.size() * sizeof(glm::vec4));
+            return texels;
+        }
+
+        [[nodiscard]] f32 Luma(const glm::vec3& c)
+        {
+            return glm::dot(c, glm::vec3(0.2126f, 0.7152f, 0.0722f));
+        }
+
+        [[nodiscard]] AtmosphereSkyParameters SunAt(f32 degrees)
+        {
+            const f32 elevation = glm::radians(degrees);
+            AtmosphereSkyParameters params;
+            params.SunDirection = glm::normalize(glm::vec3(0.8f * std::cos(elevation), std::sin(elevation), -0.6f * std::cos(elevation)));
+            params.Air = { .Haze = 25.0f, .HeightKm = 1.5f, .GroundBrightness = 0.6f };
+            params.SunStrength = 4.5f;
+            return params;
+        }
+
+        // Renders in the frames RunInFrame opens, with its own physical frame number.
+        struct SkyRun
+        {
+            Ref<TimeOfDaySky> Sky = Ref<TimeOfDaySky>::Create();
+            TimeOfDaySky::Frame Frame;
+        };
+    } // namespace
+
+    TEST_F(ProceduralSkyBakeTest, TheShaderPaintsWhatTheProcessorComputes)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        struct Case
+        {
+            const char* Name;
+            AtmosphereSkyParameters Params;
+        };
+        std::vector<Case> cases{ { "noon", SunAt(40.0f) }, { "evening", SunAt(2.5f) }, { "sun just set", SunAt(-1.8f) } };
+        cases.push_back({ "half overcast", SunAt(30.0f) });
+        cases.back().Params.CloudCover = 0.5f;
+        cases.back().Params.CloudWetness = 0.4f;
+        cases.push_back({ "twilight", SunAt(-3.0f) });
+        cases.back().Params.NightBlendFactor = 0.4f;
+        cases.back().Params.MoonDirection = glm::normalize(glm::vec3(-0.6f, 0.4f, 0.2f));
+
+        constexpr u32 kFace = 48;
+        for (Case& c : cases)
+        {
+            c.Params.StarIntensity = 0.0f; // a star is smaller than a texel: position, not light
+            Ref<EnvironmentMap> baked = Generate(c.Params, kFace);
+            ASSERT_TRUE(baked && baked->GetEnvironmentMap()) << c.Name;
+            const AtmosphereSkyUBO ubo = AtmosphereSky::ComputeUBO(c.Params, kFace);
+            const f32 floor = 0.05f * std::max(Luma(glm::vec3(ubo.MeanLight)), 0.02f);
+
+            f32 worst = 0.0f;
+            glm::vec3 worstDirection(0.0f);
+            u32 compared = 0;
+            for (u32 face = 0; face < 6; ++face)
+            {
+                const std::vector<glm::vec4> texels = ReadFace(baked->GetEnvironmentMap(), face);
+                ASSERT_EQ(texels.size(), static_cast<sizet>(kFace) * kFace) << c.Name << ", face " << face;
+                for (u32 y = 0; y < kFace; ++y)
+                    for (u32 x = 0; x < kFace; ++x)
+                    {
+                        const glm::vec3 direction = TexelDirection(face, x, y, kFace);
+                        // At the horizon sky meets ground, and at a disc's rim light meets sky: a
+                        // rounding of the direction decides the side.
+                        if (std::abs(std::asin(direction.y) - ubo.SunDisk.w) < 0.002f ||
+                            std::abs(glm::dot(direction, glm::vec3(ubo.SunDirection)) - ubo.SunDirection.w) < 0.0002f ||
+                            std::abs(glm::dot(direction, glm::vec3(ubo.MoonDirection)) - ubo.MoonDirection.w) < 0.0002f)
+                            continue;
+                        const glm::vec3 expected = AtmosphereSky::EvaluateAtDirection(ubo, direction);
+                        const glm::vec3 apart = glm::abs(glm::vec3(texels[static_cast<sizet>(y) * kFace + x]) - expected);
+                        const f32 off = std::max({ apart.r, apart.g, apart.b }) / std::max(Luma(expected), floor);
+                        ++compared;
+                        if (off > worst)
+                        {
+                            worst = off;
+                            worstDirection = direction;
+                        }
+                    }
+            }
+            std::cout << "[ComputedSky] " << TestRenderBackend::EvidenceName("") << c.Name << ": worst of " << compared << " texels " << worst << "\n";
+            EXPECT_GT(compared, 6u * kFace * kFace * 9u / 10u) << c.Name;
+            EXPECT_LT(worst, 0.01f) << c.Name << ", direction " << worstDirection.x << ' ' << worstDirection.y << ' ' << worstDirection.z;
+        }
+    }
+
+    TEST_F(ProceduralSkyBakeTest, APicturePaintedFaceByFaceIsTheOnePaintedWhole)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        constexpr u32 kFace = 32;
+        const AtmosphereSkyParameters params = SunAt(20.0f);
+        Ref<EnvironmentMap> whole = Generate(params, kFace);
+        ASSERT_TRUE(whole && whole->GetEnvironmentMap());
+
+        CubemapSpecification spec;
+        spec.Width = kFace;
+        spec.Height = kFace;
+        spec.Format = ImageFormat::RGBA32F;
+        spec.GenerateMips = true;
+        Ref<TextureCubemap> picture;
+        SkyBake::RenderTargets targets;
+        const AtmosphereSkyUBO sky = AtmosphereSky::ComputeUBO(params, kFace);
+        // Three frames: two faces, one, three.
+        for (const auto& [first, count] : { std::pair{ 0u, 2u }, std::pair{ 2u, 1u }, std::pair{ 3u, 3u } })
+        {
+            bool painted = false;
+            RunInFrame([&]()
+                       {
+                if (!picture)
+                    picture = TextureCubemap::Create(spec);
+                Ref<UniformBuffer> camera = UniformBuffer::Create(ShaderBindingLayout::CameraUBO::GetSize(), ShaderBindingLayout::UBO_CAMERA, "CameraMatrices", "Camera");
+                Ref<UniformBuffer> block = UniformBuffer::Create(sizeof(AtmosphereSkyUBO), ShaderBindingLayout::UBO_ATMOSPHERE_SKY);
+                block->SetData(&sky, sizeof(AtmosphereSkyUBO));
+                painted = SkyBake::RenderSkyFaces(picture, Renderer3D::GetShaderLibrary().Get("AtmosphereSky"), camera, block, targets, first, count,
+                                                  first + count == 6u); });
+            ASSERT_TRUE(painted) << "faces " << first << " to " << first + count;
+        }
+        for (u32 mip = 0; mip < 3; ++mip)
+            for (u32 face = 0; face < 6; ++face)
+            {
+                const glm::vec3 a = FaceMean(whole->GetEnvironmentMap(), face, mip);
+                const glm::vec3 b = FaceMean(picture, face, mip);
+                EXPECT_NEAR(Luma(a), Luma(b), 1.0e-4f * Luma(a)) << "face " << face << ", level " << mip;
+            }
+    }
+
+    // The rule the issue asks for: no repaint in frames without a change.
+    TEST_F(ProceduralSkyBakeTest, ASkyThatStandsStillDrawsNothingAndASlowOneDrawsAFraction)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        SkyRun run;
+        run.Frame.MinSpanHours = 10.0 / 60.0;
+        run.Frame.InputsHash = 5;
+        run.Frame.Resolution = 64;
+        // Fifteen degrees an hour, from 25 degrees down.
+        const auto parametersAt = [](f64 hours)
+        { return SunAt(25.0f - 15.0f * static_cast<f32>(hours - 40.0)); };
+        const auto present = [&](f64 hours, f64 seconds)
+        {
+            ++run.Frame.PhysicalFrame;
+            run.Frame.ClockHours = hours;
+            run.Frame.RealSeconds = seconds;
+            Ref<EnvironmentMap> shown;
+            RunInFrame([&]()
+                       { shown = run.Sky->Present(run.Frame, parametersAt); });
+            return shown;
+        };
+
+        Ref<EnvironmentMap> first = present(40.0, 0.0);
+        ASSERT_TRUE(first && first->HasIBL());
+        for (u32 i = 1; i <= 60; ++i)
+            EXPECT_EQ(present(40.0, i / 60.0).Raw(), first.Raw());
+        EXPECT_EQ(run.Sky->GetBakeCount(), 1u);
+        EXPECT_EQ(run.Sky->GetPaintedFaceCount(), 0u);
+        EXPECT_EQ(run.Sky->GetBlendCount(), 0u);
+
+        // KESTREL's speed 1, a minute an second, for four seconds.
+        constexpr u32 kFrames = 240;
+        u32 busy = 0;
+        for (u32 i = 1; i <= kFrames; ++i)
+        {
+            const u64 before = run.Sky->GetPaintedFaceCount();
+            ASSERT_TRUE(present(40.0 + i / 3600.0, 1.0 + i / 60.0));
+            busy += run.Sky->GetPaintedFaceCount() != before ? 1u : 0u;
+        }
+        std::cout << "[ComputedSky] speed 1: " << run.Sky->GetPaintedFaceCount() << " faces in " << busy << " of " << kFrames << " frames, "
+                  << run.Sky->GetPictureCount() << " pictures, " << run.Sky->GetBlendCount() << " blends\n";
+        EXPECT_GT(run.Sky->GetPictureCount(), 0u);
+        EXPECT_LT(run.Sky->GetPaintedFaceCount(), 6u * kFrames / 4u) << "painting all of it in every frame would be " << 6u * kFrames;
+        EXPECT_LT(run.Sky->GetBlendCount(), kFrames / 4u);
+
+        // Stopped again: the picture under way is finished at most, then nothing.
+        const f64 stopped = 40.0 + kFrames / 3600.0;
+        for (u32 i = 1; i <= 12; ++i)
+            ASSERT_TRUE(present(stopped, 5.0 + i / 60.0));
+        const u64 faces = run.Sky->GetPaintedFaceCount();
+        const u64 blends = run.Sky->GetBlendCount();
+        for (u32 i = 13; i <= 60; ++i)
+            ASSERT_TRUE(present(stopped, 5.0 + i / 60.0));
+        EXPECT_EQ(run.Sky->GetPaintedFaceCount(), faces);
+        EXPECT_EQ(run.Sky->GetBlendCount(), blends);
+    }
+
+    // Weather and height have no clock to foretell them. The picture and the ambient
+    // light still reach the new weather, without a jump: with the clock standing, and
+    // at speed 1, where the next keyframe of the clock is ready ten seconds ahead and
+    // must not hold the weather up.
+    TEST_F(ProceduralSkyBakeTest, AWeatherChangeIsFollowedWithoutAJumpWhetherTheClockStandsOrRuns)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        for (const f64 rate : { 0.0, 60.0 })
+        {
+            SCOPED_TRACE(rate > 0.0 ? "clock at 60 times real time" : "clock standing");
+            SkyRun run;
+            run.Frame.MinSpanHours = 10.0 / 60.0;
+            run.Frame.InputsHash = 6;
+            run.Frame.Resolution = 32;
+            f32 cover = 0.0f;
+            // The sun stays where it is, so that only the weather changes the light.
+            const auto parametersAt = [&cover](f64)
+            {
+                AtmosphereSkyParameters params = SunAt(35.0f);
+                params.CloudCover = cover;
+                params.Air.Haze = 25.0f + 20.0f * cover;
+                return params;
+            };
+            std::vector<f32> ambient;
+            std::vector<f32> picture;
+            const auto present = [&](f64 seconds)
+            {
+                ++run.Frame.PhysicalFrame;
+                run.Frame.RealSeconds = seconds;
+                run.Frame.ClockHours = 12.0 + seconds * rate / 3600.0;
+                Ref<EnvironmentMap> shown;
+                RunInFrame([&]()
+                           { shown = run.Sky->Present(run.Frame, parametersAt); });
+                if (shown && shown->HasIBL())
+                {
+                    ambient.push_back(Luma(FaceMean(shown->GetIrradianceMap(), 2, 0)));
+                    picture.push_back(Luma(FaceMean(shown->GetEnvironmentMap(), 2, 0)));
+                }
+                return shown;
+            };
+            // Half a second of standing weather first: a running clock has its next
+            // keyframe ready by then.
+            constexpr u32 kBefore = 30;
+            for (u32 i = 0; i <= kBefore; ++i)
+                ASSERT_TRUE(present(i / 60.0));
+
+            // Two and a half seconds to a cover of 0.7, eased as WeatherSystem eases it.
+            constexpr u32 kFrames = 150;
+            for (u32 i = 1; i <= kFrames; ++i)
+            {
+                const f32 t = static_cast<f32>(i) / kFrames;
+                cover = 0.7f * t * t * (3.0f - 2.0f * t);
+                ASSERT_TRUE(present((kBefore + i) / 60.0));
+            }
+            for (u32 i = 1; i <= 60; ++i)
+                ASSERT_TRUE(present((kBefore + kFrames + i) / 60.0));
+            ASSERT_EQ(ambient.size(), kBefore + kFrames + 61u);
+
+            const auto mostStep = [](const std::vector<f32>& series)
+            {
+                f32 most = 0.0f;
+                for (sizet i = 1; i < series.size(); ++i)
+                    most = std::max(most, std::abs(series[i] - series[i - 1]));
+                return most;
+            };
+            const f32 ambientWay = std::abs(ambient.back() - ambient.front());
+            const f32 pictureWay = std::abs(picture.back() - picture.front());
+            std::cout << "[ComputedSky] weather, clock at " << rate << "x: ambient " << ambient.front() << " -> " << ambient.back() << ", most in a frame "
+                      << mostStep(ambient) << "; picture " << picture.front() << " -> " << picture.back() << ", most " << mostStep(picture) << "; bakes "
+                      << run.Sky->GetBakeCount() << ", " << run.Sky->GetPreparedCount() << " of them prepared\n";
+            ASSERT_GT(ambientWay, 0.1f * ambient.front()) << "the weather changed nothing, so this proves nothing";
+            // An even walk would take 1/150 of the way a frame; ease and fades make it uneven.
+            EXPECT_LT(mostStep(ambient), 0.12f * ambientWay);
+            EXPECT_LT(mostStep(picture), 0.05f * pictureWay);
+
+            // Arrived: what a bake for this weather gives.
+            Ref<EnvironmentMap> direct;
+            RunInFrame([&]()
+                       { direct = AtmosphereSky::Generate(parametersAt(12.0), 32); });
+            ASSERT_TRUE(direct && direct->HasIBL());
+            const f32 expected = Luma(FaceMean(direct->GetIrradianceMap(), 2, 0));
+            EXPECT_NEAR(ambient.back(), expected, 0.03f * expected);
+            EXPECT_NEAR(picture.back(), Luma(FaceMean(direct->GetEnvironmentMap(), 2, 0)), 0.02f * picture.back());
+            // Baked whole: the first, and the one a clock needs in the frame it starts.
+            EXPECT_EQ(run.Sky->GetBakeCount() - run.Sky->GetPreparedCount(), rate > 0.0 ? 2u : 1u) << "every other bake was spread over its frames";
+
+            if (rate <= 0.0)
+            {
+                const u64 bakes = run.Sky->GetBakeCount();
+                for (u32 i = 61; i <= 90; ++i)
+                    ASSERT_TRUE(present((kBefore + kFrames + i) / 60.0));
+                EXPECT_EQ(run.Sky->GetBakeCount(), bakes) << "a weather that stands bakes nothing";
+            }
+
+            // Another weather altogether, in one frame: shown at once.
+            cover = 0.0f;
+            ASSERT_TRUE(present((kBefore + kFrames + 91) / 60.0));
+            EXPECT_NEAR(ambient.back(), ambient.front(), 0.02f * ambient.front());
+        }
     }
 } // namespace OloEngine::Tests
