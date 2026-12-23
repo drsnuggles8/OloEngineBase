@@ -1178,7 +1178,8 @@ test executable and installs itself before the static initialisers. `abort()`, a
 CRT error, an exception out of a thread and a fault each print one line to stderr, write
 `<exe>.<pid>.dmp` and end the process with a failure code. The dump goes to
 `--olo-crash-dump-dir=<dir>`, else to `%LOCALAPPDATA%\CrashDumps`. A new test executable adds that
-file to its sources and `CrashDialogGuardTest.cpp` with it. Under a debugger a CRT assert still
+file to its sources and `CrashDialogGuardTest.cpp` with it. What libFuzzer or AddressSanitizer
+catches is reported by them instead, without a dump. Under a debugger a CRT assert still
 breaks at the failing line.
 
 The duration report excludes the lazy process-wide renderer startup from the case

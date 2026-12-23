@@ -10,6 +10,7 @@
 
 #ifdef _WIN32
 
+#include "OloEngine/Core/Assert.h"
 #include "TestProcessLaunch.h"
 
 #include <gtest/gtest.h>
@@ -76,6 +77,10 @@ namespace
         if (probe == "error")
             (void)_CrtDbgReport(_CRT_ERROR, nullptr, 0, nullptr, "the crash probe's error");
 #endif
+#ifdef OLO_ENABLE_ASSERTS
+        if (probe == "engine-assert")
+            OLO_CORE_ASSERT(false, "the crash probe's engine assert");
+#endif
         if (probe == "throw")
             std::thread([]
                         { throw std::runtime_error("the crash probe's exception"); })
@@ -113,16 +118,32 @@ namespace
 
     struct WindowSearch
     {
-        DWORD ProcessId = 0;
+        std::wstring Program;
         std::string Found;
     };
+
+    std::wstring ProgramOf(DWORD processId)
+    {
+        std::wstring path(1024, L'\0');
+        auto length = static_cast<DWORD>(path.size());
+        const HANDLE process = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, processId);
+        if (process == nullptr || !::QueryFullProcessImageNameW(process, 0, path.data(), &length))
+            length = 0;
+        if (process != nullptr)
+            ::CloseHandle(process);
+        path.resize(length);
+        return path;
+    }
+
+    // Any window of this program counts, whichever process has it: the child starts
+    // a second one to write its dump. Windows puts windows of its own on a desktop.
 
     BOOL CALLBACK FindVisibleWindow(HWND window, LPARAM parameter)
     {
         auto& search = *reinterpret_cast<WindowSearch*>(parameter);
         DWORD processId = 0;
         ::GetWindowThreadProcessId(window, &processId);
-        if (processId != search.ProcessId || !::IsWindowVisible(window))
+        if (!::IsWindowVisible(window) || ProgramOf(processId) != search.Program)
             return TRUE;
         char className[128] = {};
         char title[256] = {};
@@ -240,7 +261,7 @@ namespace
         const ULONGLONG deadline = ::GetTickCount64() + 180'000;
         while (::WaitForSingleObject(process.get(), 20) == WAIT_TIMEOUT)
         {
-            WindowSearch search{ child.dwProcessId, {} };
+            WindowSearch search{ ProgramOf(::GetCurrentProcessId()), {} };
             ::EnumDesktopWindows(desktop.get(), FindVisibleWindow, reinterpret_cast<LPARAM>(&search));
             outcome.Window = search.Found;
             outcome.TimedOut = ::GetTickCount64() > deadline;
@@ -320,6 +341,16 @@ TEST(CrashDialogGuard, AFailedCrtAssertOpensNoWindowAndFailsTheRun)
     ExpectSilentFailure("static-error", kAbortExitCode);
 #else
     GTEST_SKIP() << "the CRT's asserts exist only in a Debug build";
+#endif
+}
+
+TEST(CrashDialogGuard, AFailedEngineAssertOpensNoWindow)
+{
+#ifdef OLO_ENABLE_ASSERTS
+    ExpectSilentFailure("engine-assert", EXCEPTION_BREAKPOINT);
+    ExpectSilentFailure("static-engine-assert", EXCEPTION_BREAKPOINT);
+#else
+    GTEST_SKIP() << "the engine's asserts exist only in a Debug build";
 #endif
 }
 

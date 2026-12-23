@@ -34,6 +34,11 @@ namespace OloEngine::CrashReporterPlatform
     /// Returns true on success.
     bool WriteMiniDump(const std::filesystem::path& dumpPath, void* platformContext);
 
+    /// Windows: false leaves the minidump to the exception filter that was installed
+    /// before the reporter's (the test programs' CrashDialogGuard writes it from a
+    /// second process). The text report is unaffected. No effect elsewhere.
+    void SetMiniDumpsEnabled(bool enabled);
+
     /// Gather OS version, CPU, and memory info into a formatted multi-line string.
     std::string CollectSystemInfo();
 

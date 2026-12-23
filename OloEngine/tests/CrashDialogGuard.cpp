@@ -10,7 +10,8 @@
 //   - Windows writes no crash dump for a process without a fault box.
 //
 // Compiled into every test executable (OloEngine-Tests, each game module's
-// tests, the fuzzers), so it includes neither gtest nor an engine header.
+// tests, the fuzzers), so it does not include gtest. libFuzzer and
+// AddressSanitizer report what they catch themselves, without a dump.
 // Nothing calls it: it installs itself before any ordinary static initialiser.
 //
 // A second process writes the dump. MiniDumpWriteDump called in the crashing process
@@ -21,6 +22,8 @@
 // %LOCALAPPDATA%\CrashDumps, where Windows puts its own.
 
 #ifdef _WIN32
+
+#include "OloEngine/Core/Log.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -94,10 +97,21 @@ namespace
         DWORD error = ERROR_INVALID_PARAMETER;
         if (::swscanf_s(argv[1] + kDumperFlag.size(), L"%lu,%lu,%p", &processId, &threadId, &exception) == 3)
         {
-            const HANDLE process = ::OpenProcess(PROCESS_ALL_ACCESS, FALSE, processId);
-            const HANDLE file = ::CreateFileW(argv[2], GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-            error = ::GetLastError();
-            if (process != nullptr && file != INVALID_HANDLE_VALUE)
+            HANDLE file = INVALID_HANDLE_VALUE;
+            const HANDLE process = ::OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ | PROCESS_DUP_HANDLE |
+                                                     PROCESS_SUSPEND_RESUME,
+                                                 FALSE, processId);
+            if (process == nullptr)
+            {
+                error = ::GetLastError();
+            }
+            else
+            {
+                file = ::CreateFileW(argv[2], GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+                if (file == INVALID_HANDLE_VALUE)
+                    error = ::GetLastError();
+            }
+            if (file != INVALID_HANDLE_VALUE)
             {
                 MINIDUMP_EXCEPTION_INFORMATION info{ threadId, static_cast<EXCEPTION_POINTERS*>(exception), TRUE };
                 const auto type = static_cast<MINIDUMP_TYPE>(MiniDumpNormal | MiniDumpWithThreadInfo |
@@ -285,6 +299,9 @@ namespace
     bool Install()
     {
         ReadCommandLine();
+        // The engine's own assert box. The test mains turn it off too, but only
+        // after start-up, and the fuzzers have no main of their own.
+        OloEngine::SetAssertDialogsEnabled(false);
         (void)::SetErrorMode(::GetErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
         s_PreviousFilter = ::SetUnhandledExceptionFilter(OnUnhandledException);
         (void)_set_error_mode(_OUT_TO_STDERR);
