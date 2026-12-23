@@ -236,7 +236,7 @@ namespace OloEngine::MCP::RendererSettings
           "else the frame falls back to spatial at the same render scale, and the reply's upscaler block says so" },
     } };
 
-    inline constexpr std::array<EnumValue, 4> kTonemapValues = { {
+    inline constexpr std::array<EnumValue, 5> kTonemapValues = { {
         { "none", static_cast<i32>(TonemapOperator::None), "No tone mapping (raw HDR clamp)" },
         { "reinhard", static_cast<i32>(TonemapOperator::Reinhard), "Reinhard" },
         { "aces", static_cast<i32>(TonemapOperator::ACES), "ACES filmic" },
