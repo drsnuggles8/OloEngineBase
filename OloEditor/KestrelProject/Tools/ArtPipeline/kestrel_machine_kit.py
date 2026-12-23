@@ -18,7 +18,7 @@ GREY, ZINC, STEEL, RUBBER, RED, WOOD = lift.GREY, lift.ZINC, lift.STEEL, lift.RU
 BRASS, IRON = "TrimLift:brass", "TrimLift:black"
 CANVAS = "TrimLift:concrete"  # the woven jacket of a water hose, bleached grey
 HOSE = 0.031  # a hose's radius
-ALPHA = {"CarGlass": 0.34}  # what one looks through
+ALPHA = {"CarGlass": 0.34, "PaneFrost": 0.62}  # what one looks through
 
 
 def _see_through(bind):
@@ -29,7 +29,7 @@ def _see_through(bind):
         glass = [m for m in doc.get("materials", []) if m["name"] in ALPHA]
         for mat in glass:
             mat["alphaMode"] = "BLEND"
-            mat["pbrMetallicRoughness"]["baseColorFactor"][3] = ALPHA[mat["name"]]
+            mat["pbrMetallicRoughness"].setdefault("baseColorFactor", [1.0, 1.0, 1.0, 1.0])[3] = ALPHA[mat["name"]]
         if glass:
             descriptor.write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8", newline="\n")
 
@@ -57,6 +57,49 @@ def headlamp(b: Builder, at, facing=(0, 0, 1), radius: float = 0.092, bowl: str 
     b.pop()
 
 
+def frost(b: Builder, place, cover, nu: int, nv: int, facing, material: str = "PaneFrost"):
+    """A film on a pane: `place(u, v)` is a point just outside the glass, `cover(u, v)` is above 0 where frost or salt sits. Its outline is cut along
+    cover = 0 inside every cell, because one looks through a pane and would see a sheet that merely dips behind it."""
+    from kestrel_art import from_blender, to_blender
+
+    value = {(i, j): cover(i / nu, j / nv) for i in range(nu + 1) for j in range(nv + 1)}
+    made, faces = {}, []
+
+    def vertex(u: float, v: float):
+        key = (round(u, 5), round(v, 5))
+        if key not in made:
+            made[key] = b.bm.verts.new(to_blender(b.world(place(u, v))))
+        return made[key]
+
+    for i in range(nu):
+        for j in range(nv):
+            ring = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)]
+            if max(value[c] for c in ring) <= 0:
+                continue
+            out = []
+            for p, q in zip(ring, ring[1:] + ring[:1]):
+                a, c = value[p], value[q]
+                if a > 0:
+                    out.append((p[0] / nu, p[1] / nv))
+                if (a > 0) != (c > 0):
+                    t = a / (a - c)
+                    out.append(((p[0] + (q[0] - p[0]) * t) / nu, (p[1] + (q[1] - p[1]) * t) / nv))
+            corners = []
+            for u, v in out:
+                w = vertex(u, v)
+                if w not in corners:
+                    corners.append(w)
+            if len(corners) < 3:
+                continue
+            f = b.bm.faces.new(corners)
+            f.normal_update()
+            if from_blender(f.normal).dot(b.direction(facing)) < 0:
+                f.normal_flip()
+            faces.append(f)
+    b._paint(faces, material, True)
+    return faces
+
+
 def unit(v):
     n = math.sqrt(sum(c * c for c in v))
     return tuple(c / n for c in v)
@@ -69,12 +112,16 @@ def along(p, v, t: float):
 def handwheel(b: Builder, center, axis, radius: float = 0.075, material: str = RED, spokes: int = 4):
     """A cast handwheel on its spindle; `axis` points away from the valve."""
     ax = unit(axis)
-    b.torus(center, ax, radius, 0.0085, material, segments=14, sides=5)
+    b.torus(center, ax, radius, 0.0085, material, segments=26, sides=8)
     b.push_axes(center, (ax[1], ax[2], ax[0]) if abs(ax[1]) < 0.9 else (1, 0, 0), ax)
     for k in range(spokes):
         a = math.tau * k / spokes
-        b.beam((math.cos(a) * 0.010, -0.004, math.sin(a) * 0.010), (math.cos(a) * (radius - 0.004), 0.0, math.sin(a) * (radius - 0.004)), 0.0075, 0.012, material)
-    b.lathe((0, 0, 0), (0, 1, 0), [(0.0, -0.016), (0.016, -0.016), (0.016, 0.006), (0.009, 0.012), (0.0, 0.013)], material, segments=10)
+        # cast spokes: broad at the hub, dished towards the rim
+        at = lambda r, y, turn=0.0: (math.cos(a + turn) * r, y, math.sin(a + turn) * r)  # noqa: E731, B023
+        b.beam(at(0.010, -0.007), at(radius * 0.55, -0.005), 0.0115, 0.0085, material, bevel=0.002)
+        b.beam(at(radius * 0.52, -0.005), at(radius - 0.004, 0.0), 0.0090, 0.0075, material, bevel=0.002)
+    b.lathe((0, 0, 0), (0, 1, 0), [(0.0, -0.016), (0.016, -0.016), (0.017, 0.004), (0.014, 0.008)], material, segments=16)
+    b.tube((0, 0.008, 0), (0, 0.017, 0), 0.0085, STEEL, sides=6)  # the nut
     b.pop()
 
 
@@ -82,8 +129,13 @@ def gate_valve(b: Builder, at, flow, stem, radius: float = 0.040, wheel: float =
     """A flanged gate valve with its middle at `at`: water runs along `flow`, the spindle stands along `stem`."""
     f, s = unit(flow), unit(stem)
     r = radius
-    b.lathe(at, f, [(r * 0.8, -r * 2.2), (r * 1.7, -r * 2.2), (r * 1.7, -r * 1.75), (r * 1.05, -r * 1.7), (r * 1.05, -r * 0.9), (r * 1.35, -r * 0.5), (r * 1.35, r * 0.5), (r * 1.05, r * 0.9), (r * 1.05, r * 1.7), (r * 1.7, r * 1.75), (r * 1.7, r * 2.2), (r * 0.8, r * 2.2)], material, segments=14)
-    b.lathe(at, s, [(r * 0.95, 0.0), (r * 0.95, r * 1.35), (r * 1.30, r * 1.42), (r * 1.30, r * 1.80), (r * 0.62, r * 1.95), (r * 0.48, r * 2.9), (r * 0.34, r * 3.0), (0.0, r * 3.0)], material, segments=12)
+    b.lathe(at, f, [(r * 0.8, -r * 2.2), (r * 1.7, -r * 2.2), (r * 1.7, -r * 1.75), (r * 1.05, -r * 1.7), (r * 1.05, -r * 0.9), (r * 1.35, -r * 0.5), (r * 1.35, r * 0.5), (r * 1.05, r * 0.9), (r * 1.05, r * 1.7), (r * 1.7, r * 1.75), (r * 1.7, r * 2.2), (r * 0.8, r * 2.2)], material, segments=26)
+    b.lathe(at, s, [(r * 0.95, 0.0), (r * 0.95, r * 1.35), (r * 1.30, r * 1.42), (r * 1.30, r * 1.80), (r * 0.62, r * 1.95), (r * 0.48, r * 2.9), (r * 0.34, r * 3.0), (0.0, r * 3.0)], material, segments=22)
+    b.push_axes(along(at, s, r * 1.61), unit((s[1], s[2], s[0])), s)  # the bonnet's bolts
+    for k in range(6):
+        a = math.tau * (k + 0.5) / 6
+        b.tube((math.cos(a) * r * 1.13, r * 0.16, math.sin(a) * r * 1.13), (math.cos(a) * r * 1.13, r * 0.36, math.sin(a) * r * 1.13), 0.0048, ZINC, sides=6)
+    b.pop()
     top = along(at, s, r * 3.0 + 0.055)
     b.tube(along(at, s, r * 2.8), top, 0.0065, STEEL, sides=7)
     handwheel(b, top, s, wheel)
@@ -99,7 +151,7 @@ def gate_valve(b: Builder, at, flow, stem, radius: float = 0.040, wheel: float =
 def hose_coupling(b: Builder, at, axis, radius: float = HOSE):
     """A pair of brass lug couplings where two hoses meet or a hose meets a pipe."""
     r = radius
-    b.lathe(at, axis, [(r * 0.9, -0.055), (r * 1.18, -0.052), (r * 1.18, -0.020), (r * 1.55, -0.017), (r * 1.55, 0.017), (r * 1.18, 0.020), (r * 1.18, 0.052), (r * 0.9, 0.055)], BRASS, segments=14)
+    b.lathe(at, axis, [(r * 0.9, -0.055), (r * 1.18, -0.052), (r * 1.18, -0.020), (r * 1.55, -0.017), (r * 1.55, 0.017), (r * 1.18, 0.020), (r * 1.18, 0.052), (r * 0.9, 0.055)], BRASS, segments=24)
     ax = unit(axis)
     b.push_axes(at, unit((ax[1], ax[2], ax[0])), ax)
     for k in range(3):
@@ -108,9 +160,51 @@ def hose_coupling(b: Builder, at, axis, radius: float = HOSE):
     b.pop()
 
 
-def hose(b: Builder, points, radius: float = HOSE, material: str = RUBBER, bend: float = 0.22, sides: int = 7, steps: int = 5):
+def limp(points, step: float = 0.080, sway: float = 0.0, seed: float = 1.0):
+    """A path as a stiff, cold hose takes it through `points`: one long curve without corners, that also sways a little between them."""
+    from kestrel_snow import wild
+
+    pts = [tuple(p) for p in points]
+    ext = [tuple(2 * a - c for a, c in zip(pts[0], pts[1])), *pts, tuple(2 * a - c for a, c in zip(pts[-1], pts[-2]))]
+    out, walked = [pts[0]], 0.0
+    for p0, p1, p2, p3 in zip(ext, ext[1:], ext[2:], ext[3:]):  # centripetal Catmull-Rom: it does not loop where points lie close together
+        t0 = 0.0
+        t1 = t0 + math.dist(p0, p1) ** 0.5
+        t2 = t1 + math.dist(p1, p2) ** 0.5
+        t3 = t2 + math.dist(p2, p3) ** 0.5
+        n = max(2, round(math.dist(p1, p2) / step))
+        mix = lambda a, c, ta, tc, t: tuple((q * (tc - t) + w * (t - ta)) / (tc - ta) for q, w in zip(a, c))  # noqa: E731
+        for i in range(1, n + 1):
+            t = t1 + (t2 - t1) * i / n
+            a1, a2, a3 = mix(p0, p1, t0, t1, t), mix(p1, p2, t1, t2, t), mix(p2, p3, t2, t3, t)
+            q = mix(mix(a1, a2, t0, t2, t), mix(a2, a3, t1, t3, t), t1, t2, t)
+            walked += math.dist(out[-1], q)
+            out.append(q)
+    if sway:
+        end = len(out) - 1
+        out = [(x + sway * wild(i * step / 0.55, 1.0, seed) * min(1, i / 4, (end - i) / 4), y, z + sway * wild(i * step / 0.55, 7.0, seed) * min(1, i / 4, (end - i) / 4)) for i, (x, y, z) in enumerate(out)]
+    return out
+
+
+def hose(b: Builder, points, radius: float = HOSE, material: str = RUBBER, sway: float = 0.03, sides: int = 12, step: float = 0.080, seed: float = 1.0):
     """A hose lying where it was dropped."""
-    b.pipe(points, radius, material, sides=sides, bend=bend, steps=steps, caps=False)
+    b.pipe(limp(points, step, sway, seed), radius, material, sides=sides, caps=False)
+
+
+def coil(b: Builder, hook, turns: float = 2.868, radius: float = 0.225, thick: float = 0.0245, material: str = RUBBER, seed: float = 5.0):
+    """Spare hose over a hook at `hook`, hanging towards -Z: one length in uneven loops, drawn long by its own weight, tied with a cord."""
+    from kestrel_snow import wild
+
+    n = round(turns * 26)
+    path = []
+    for i in range(n + 1):
+        a = math.tau * (i / 26) + 2.4
+        r = radius * (1 + 0.16 * wild(i / 19, 0.0, seed) + 0.05 * wild(i / 6, 2.0, seed))
+        path.append((hook[0] + r * 0.90 * math.sin(a) + 0.02 * wild(i / 13, 4.0, seed), hook[1] - thick - r * 1.13 * (1 - math.cos(a)), hook[2] - 0.038 - (i / 26) * 0.047 + 0.012 * wild(i / 9, 6.0, seed)))
+    tail = path[-1]  # its end leaves the last loop where that runs straight down
+    path += [(tail[0] - 0.004, tail[1] - 0.09, tail[2] - 0.004), (tail[0] - 0.012, tail[1] - 0.19, tail[2] - 0.002)]
+    b.pipe(limp(path, 0.060), thick, material, sides=10, caps=True)
+    hose_coupling(b, (path[-1][0], path[-1][1] - 0.045, path[-1][2]), (0, 1, 0), thick)
 
 
 def gauge(b: Builder, center, facing, radius: float = 0.034):

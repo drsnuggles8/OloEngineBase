@@ -211,15 +211,20 @@ def group(snow: float = 0.0) -> art.Builder:
         for x, z, k in ((-0.62, -0.10, 1.0), (0.04, -0.22, 2.0)):
             cap(b, x, z, snow, 0.04 * k)
 
-        def saddle(u: float, v: float):
-            """Snow along the lying barrel's back, thinning out to nothing down its flanks and towards its ends."""
-            t, g = 0.03 + 0.94 * u, math.radians(-50 + 100 * v)
-            thick = snow * 0.42 * slope.run_out(abs(2 * v - 1)) * slope.run_out(max(0.0, abs(2 * u - 1) - 0.72) / 0.28) - 0.004
-            r = swell(t) + 0.004 + thick
-            along = -0.43 + HEIGHT * t
-            return (0.30 + c * along + s * math.sin(g) * r, BELLY + 0.012 + math.cos(g) * r, 0.50 - s * along + c * math.sin(g) * r)
+        def back(u: float, v: float):
+            """The lying barrel's upper side: along its length and 58 degrees down each flank."""
+            t, g = 0.02 + 0.96 * u, math.radians(-58 + 116 * v)
+            along, r = -0.43 + HEIGHT * t, swell(t) + 0.003
+            return (0.30 + c * along + s * math.sin(g) * r, BELLY + 0.012 + math.cos(g) * r, 0.50 - s * along + c * math.sin(g) * r), (s * math.sin(g), math.cos(g), c * math.sin(g))
 
-        b.sheet(saddle, 14, 10, "SnowSettled", facing=(0, 1, 0))
+        def lies(u: float, v: float) -> float:
+            """Deep on its back, thin and broken where the staves fall away; a hollow where a hand wiped it off."""
+            side, end = abs(2 * v - 1), min(u, 1 - u) / 0.10
+            wander = 0.30 * slope.wild(u * 3.1, v * 1.7, 8.0) + 0.16 * slope.wild(u * 9.0, v * 5.0, 9.0)
+            full = 1 - (side / (0.80 + wander)) ** 2.4 - max(0.0, 1 - end * (0.75 + slope.wild(v * 4.0, u, 10.0))) ** 2 * 1.3
+            return snow * 0.30 * math.copysign(abs(full) ** 0.62, full) * (1 + 0.35 * slope.wild(u * 5.0, v * 2.6, 11.0)) - 0.003
+
+        slope.snow_field(b, back, lies, 20, 14, sink=0.010)
         slope.snow_pad(b, 0.52, 0.95, -0.35, -0.03, 0.52, snow * 0.40, 4.0)
         slope.snow_mound(b, 0.05, 0.24, 1.40, 1.00, 0.20, 8.0, hollow=0.7)
     b.pop()

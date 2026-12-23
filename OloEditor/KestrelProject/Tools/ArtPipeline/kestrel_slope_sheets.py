@@ -88,6 +88,8 @@ for _name, _what in (("TrimSlope", "Sign paint, poles, planks, rope and cloth of
 # The shared binder writes opaque materials only; kestrel_machine_kit adds the alpha. The cars' kit names the same glass.
 LIBRARY.setdefault("CarGlass", _m("CarGlass", "Vehicle window glass, seen through", color=(0.235, 0.250, 0.245), metallic=1.0, roughness=0.02))
 LIBRARY["SnowWorked"] = _m("SnowWorked", "Snow a track has kneaded: wet, grey with grease and rubber", color=(0.66, 0.665, 0.66), repeat=3.0, size=2048, maps="SnowSettled", scanned=True)
+# Frost and dried salt on a pane: the snow's own relief, thin enough to see through. kestrel_machine_kit adds the alpha, as for the glass.
+LIBRARY["PaneFrost"] = _m("PaneFrost", "Frost and dried salt on a window pane", color=(0.86, 0.89, 0.91), repeat=1.0, size=2048, maps="SnowSettled", scanned=True)
 LIBRARY["Reflector"] = _m("Reflector", "Silvered bowl of a lamp", color=(0.90, 0.90, 0.88), metallic=1.0, roughness=0.12)
 
 

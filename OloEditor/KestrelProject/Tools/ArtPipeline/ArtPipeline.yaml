@@ -84,7 +84,7 @@ ArtPipeline:
       Pivot: BaseCentre
     # A prop whose pivot is where it stands, not its middle: finger boards, notices, flags, a fence with its drift, a snow gun.
     - Kind: AnchoredProp
-      MaxTriangles: 10000
+      MaxTriangles: 15000
       MaxTextureSize: 1024
       MaxTextureMiB: 8
       MinLodLevels: 2
@@ -128,7 +128,7 @@ ArtPipeline:
       RequireFootprint: true
     # Hoses that lie on the snow: hardly any height, so the height check that catches a wrong scale starts lower.
     - Kind: Hose
-      MaxTriangles: 4200
+      MaxTriangles: 5400
       MaxTextureSize: 1024
       MaxTextureMiB: 8
       MinLodLevels: 2

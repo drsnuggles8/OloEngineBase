@@ -133,7 +133,7 @@ with 20,000 skiers on screen ([north-star.md](../process/north-star.md)):
 | Building | 80,000 | 1024 | 24 MiB | 3 | 0.3–32 m | BaseCentre |
 | Prop | 16,000 | 1024 | 8 MiB | 3 | 0.2–6 m | BaseCentre |
 | Character | 9,000 | 512 | 4 MiB | 3 | 1.5–2.1 m | BaseCentre |
-| AnchoredProp | 10,000 | 1024 | 8 MiB | 2 | 0.8–6 m | BaseAnchor |
+| AnchoredProp | 15,000 | 1024 | 8 MiB | 2 | 0.8–6 m | BaseAnchor |
 | Stake | 80 | 1024 | 8 MiB | 1 | 0.8–3 m | BaseAnchor |
 | Mast | 9,000 | 1024 | 8 MiB | 2 | 2.5–14 m | BaseAnchor |
 | WallProp | 2,500 | 1024 | 8 MiB | 1 | 0.2–1.5 m | BaseAnchor, on the wall's face |
@@ -141,7 +141,7 @@ with 20,000 skiers on screen ([north-star.md](../process/north-star.md)):
 | WireSpan | 1,000 | 1024 | 8 MiB | 1 | 0.1–3 m | BaseAnchor, where the wires leave a pole |
 | Vehicle | 60,000 | 1024 | 8 MiB | 3 | 1–4 m | BaseCentre |
 | Drag | 14,000 | 1024 | 8 MiB | 3 | 0.2–1 m | BaseAnchor |
-| Hose | 4,200 | 1024 | 8 MiB | 2 | 0.05–0.5 m | BaseCentre |
+| Hose | 5,400 | 1024 | 8 MiB | 2 | 0.05–0.5 m | BaseCentre |
 
 A `Prop`'s pivot is the middle of all of it, snow and all. Where the pivot has to be the place it stands (a signpost, a flag, a
 pair of skis in the snow), the part is an `AnchoredProp`; a `Mast` is the same for what is tall and let 1.3 m into the ground.

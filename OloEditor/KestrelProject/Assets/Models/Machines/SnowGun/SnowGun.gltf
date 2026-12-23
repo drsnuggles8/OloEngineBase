@@ -101,10 +101,10 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 8308,
+   "count": 13610,
    "max": [
     0.6065999865531921,
-    1.215949296951294,
+    1.2163922786712646,
     0.6657000184059143
    ],
    "min": [
@@ -117,19 +117,19 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 8308,
+   "count": 13610,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 8308,
+   "count": 13610,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 18090,
+   "count": 31872,
    "type": "SCALAR"
   },
   {
@@ -170,56 +170,56 @@
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 99696,
+   "byteLength": 163320,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 99696,
-   "byteOffset": 99696,
+   "byteLength": 163320,
+   "byteOffset": 163320,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 66464,
-   "byteOffset": 199392,
+   "byteLength": 108880,
+   "byteOffset": 326640,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 36180,
-   "byteOffset": 265856,
+   "byteLength": 63744,
+   "byteOffset": 435520,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 192,
-   "byteOffset": 302036,
+   "byteOffset": 499264,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 192,
-   "byteOffset": 302228,
+   "byteOffset": 499456,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 128,
-   "byteOffset": 302420,
+   "byteOffset": 499648,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 84,
-   "byteOffset": 302548,
+   "byteOffset": 499776,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 302632,
+   "byteLength": 499860,
    "uri": "SnowGun.bin"
   }
  ],

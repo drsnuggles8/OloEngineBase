@@ -49,7 +49,7 @@ def valley(snow: float = 0.0) -> art.Builder:
     sides = {
         "front": [(0.0, 2 * HALF + 0.22, PLATE + 0.02, None, ())],
         "back": [(0.0, 2 * HALF + 0.22, FLOOR - 0.10, None, ((0.95, 1.55, 1.30, 1.15), (4.70, 1.55, 1.30, 1.15)))],
-        "left": [(0.0, full, FLOOR - 0.10, None, ((2.75, 1.55, 1.30, 1.15),))],
+        "left": [(0.0, full, FLOOR - 0.10, None, ((1.12, 1.55, 1.30, 1.15),))],
         # The right wall's frame starts at the front: a parapet beside the deck, the way in, then boards to the back.
         "right": [(0.0, 1.98, FLOOR - 0.10, 2.12, ()), (3.42, full, FLOOR - 0.10, None, ((0.95, 1.55, 1.30, 1.15),))],
     }

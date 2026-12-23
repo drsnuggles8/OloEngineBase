@@ -498,6 +498,11 @@ def hall(b: Builder, rng: random.Random, half: float, z0: float, z1: float, plat
         wall = walls[name]
         with wall:
             for x0, x1, y0, y1, windows in fields:
+                if name in ("left", "right"):  # a post in the middle of a window: no carpenter builds that
+                    for post in (0.11, wall.length / 2, wall.length - 0.11):
+                        for x, _, w, _ in windows:
+                            if x0 + x - 0.16 < post < x0 + x + w + 0.16:
+                                raise ValueError(f"{name} wall: the window at {x:.2f} to {x + w:.2f} m stands behind the post at {post - x0:.2f} m")
                 b.push((x0, 0, 0))
                 gable = name in ("front", "back")
                 top = (lambda x, x0=x0: roof.y(x + x0 - wall.length / 2) - 0.02) if y1 is None and gable else (lambda x, y1=y1: roof.y(half + 0.11) - 0.02 if y1 is None else y1)

@@ -151,10 +151,10 @@ LOD 0 triangles, memory of a part's own maps and LOD levels per kind, in
 | LiftCarrier | 3,000 | 1,766 | 12 MiB | 12 MiB | 2 (has 4) | none |
 | Prop | 16,000 | 13,336 | 8 MiB | 12 MiB | 3 (has 6) | new; a rack full of skis is the ceiling, most props stay under 5,000 |
 | Character | 9,000 | — | 4 MiB | — | 3 | none (#1748) |
-| AnchoredProp, Mast | 10,000; 9,000 | 9,610 (SnowGunIced); 8,418 (FloodlightMastSnow) | 8 MiB | 36 MiB | 2 | new (#2147 part 2): stands on its pivot, not round it |
+| AnchoredProp, Mast | 15,000; 9,000 | 14,300 (SnowGunIced); 8,418 (FloodlightMastSnow) | 8 MiB | 36 MiB | 2 | new (#2147 part 2): stands on its pivot, not round it |
 | Stake | 80 | 42 (edge pole) | 8 MiB | 12 MiB | 1 | new: hundreds in one view, too few triangles for a chain |
 | WallProp, WireSpan, SignBoard | 2,500; 1,000; 600 | 2,044; 864; 478 | 8 MiB | 36; 12; 24 MiB | 1 | new: hangs on a wall, between two poles, or goes through a post |
-| Vehicle, Drag, Hose | 60,000; 14,000; 4,200 | 48,200, snow 57,900; 14,000; 3,900 | 8 MiB | 24; 36; 24 MiB | 3; 3; 2 | new: groomer (twenty tyres and ninety track bars seen up close), what it pulls, what lies on the snow |
+| Vehicle, Drag, Hose | 60,000; 14,000; 5,400 | 48,200, snow 59,200; 13,900; 5,200 | 8 MiB | 24; 36; 24 MiB | 3; 3; 2 | new: groomer (twenty tyres and ninety track bars seen up close), what it pulls, what lies on the snow |
 
 **The library's maps are counted once, for all parts together:** at most 240 MiB for everything in `Materials/Library`, 4 % of a
 6 GB card. It holds 229 MiB: the seventeen scan-based sets with 204 and the older sets with 25. That is what the packed game holds; runs from

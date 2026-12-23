@@ -208,7 +208,7 @@ def bonnet(b: art.Builder):
         # Louvres pressed out of the sheet: flush in front, open to the rear, all alike. `skin` is the bonnet's own side at that place.
         skin = lambda z, y: next(ha + (hb - ha) * (z - za) / (zb - za) for (za, ha, _), (zb, hb, _) in zip(rings, rings[1:]) if z <= zb) + 0.004 * max(0.0, 1 - (y - DECK) / 0.25)  # noqa: E731
         low, tall, wide, proud = DECK + 0.090, 0.172, 0.034, 0.0155
-        ups, ins = ((0.0, 0.0), (0.055, 0.62), (0.13, 1.0), (0.87, 1.0), (0.945, 0.62), (1.0, 0.0)), ((0.0, 0.0), (0.35, 0.42), (0.75, 0.86), (1.0, 1.0))
+        ups, ins = ((0.0, 0.0), (0.055, 0.62), (0.13, 1.0), (0.87, 1.0), (0.945, 0.62), (1.0, 0.0)), ((0.0, 0.0), (0.16, 0.62), (0.40, 0.90), (1.0, 1.0))  # round in front, then level with the bonnet: a slanting face would catch the low sun
         for k in range(9):
             zz = 1.150 - 0.052 * k
 
@@ -360,6 +360,44 @@ def cab(b: art.Builder):
     machine.headlamp(b, (-0.34, head + 0.275, front - 0.13), radius=0.078, segments=18)
 
 
+def glazed(b: art.Builder):
+    """Frost and dried salt on the panes: thick in the corners and along the rubber, wiped away in a fan where the blade goes, rubbed clear by a sleeve at the door."""
+    back, front, lean, half, sill, head = -0.74, 0.42, 0.10, 0.80, 1.40, 1.99  # as in cab()
+    front_at = lambda y: front - lean * (y - sill) / (head - sill)  # noqa: E731
+
+    def rim(du: float, dv: float, x: float, y: float, seed: float) -> float:
+        """How much sits at `du`, `dv` metres from a pane's nearest sides."""
+        corner = math.exp(-(du + dv) / 0.085)
+        edge = math.exp(-min(du, dv) / 0.022)
+        ragged = 0.55 * wild(x * 9, y * 9, seed) + 0.32 * wild(x * 26, y * 24, seed + 1)
+        return 0.90 * corner + 0.42 * edge + 0.55 * ragged - 0.30
+
+    for side in (-1, 1):
+        x0, x1 = (-half + 0.075, -0.030) if side < 0 else (0.030, half - 0.075)
+        y0, y1 = sill + 0.035, head - 0.035
+        hub = (x0 + (x1 - x0) * 0.62, y1 + 0.030)
+
+        def screen(u: float, v: float, x0=x0, x1=x1, hub=hub, side=side) -> float:
+            x, y = x0 + (x1 - x0) * u, y0 + (y1 - y0) * v
+            r, a = math.hypot(x - hub[0], y - hub[1]), math.degrees(math.atan2(x - hub[0], hub[1] - y))
+            shaky = 0.010 * wild(a / 9, side, 3.0)
+            wiped = min((r - 0.125 + shaky) / 0.02, (0.425 + shaky - r) / 0.02, (a + 62) / 5, (46 - a) / 5)  # the fan its blade leaves
+            left = rim(min(x - x0, x1 - x), min(y - y0, y1 - y), x, y, 5.0 + side)
+            film = 0.16 + 0.75 * wild(x * 5, y * 4, 9.0 + side) + 0.35 * wild(x * 19, y * 15, 10.0)  # what the blade never reaches is dull with salt
+            return min(max(left, film - 0.10), 0.35 - wiped)
+
+        mk = machine.frost
+        mk(b, lambda u, v, x0=x0, x1=x1: (x0 + (x1 - x0) * u, y0 + (y1 - y0) * v, front_at(y0 + (y1 - y0) * v) - 0.0288), screen, 20, 15, (0, 0.17, 1))
+        z0, z1 = -0.300, front - 0.095  # the door's pane
+
+        def door(u: float, v: float, side=side) -> float:
+            z, y = z0 + (z1 - z0) * u, y0 + (y1 - y0) * v
+            rubbed = 1 - (math.hypot((z - 0.06) / 0.16, (y - 1.72) / 0.13))
+            return rim(min(z - z0, z1 - z), min(y - y0, y1 - y), z, y, 15.0 + side) - max(0.0, rubbed) * 2
+
+        mk(b, lambda u, v, side=side: (side * (half - 0.0188), y0 + (y1 - y0) * v, z0 + (z1 - z0) * u), door, 13, 11, (side, 0, 0))
+
+
 def at_work(b: art.Builder):
     """What hours in the snow leave on it: packed between bars and wheels, thrown on the deck, lying on roof and flatbed, never on the warm bonnet."""
     outer = track_path(WHEEL + 0.0015 + BELT)
@@ -398,6 +436,7 @@ def at_work(b: art.Builder):
         slope.snow_on(b, *sorted((side * 0.56, side * 1.105)), -0.70, 1.56, DECK, 0.034, 20.0 + 7 * side, bare=0.62, foot=lambda x, z, side=side: math.exp(-max(0.0, abs(x) - (0.70 if z < 0.36 else 0.60)) / 0.07) * 0.55)
         slope.snow_line(b, (side * 0.80 - 0.29, DECK + 0.001, -1.612), (side * 0.80 + 0.29, DECK + 0.001, -1.612), 0.030, 0.022, 31.0 + side)
     snow_cap(b, -0.80, 0.78, -0.72, 0.36, 2.083, 0.040, 41.0, over=0.0)
+    glazed(b)
     slope.snow_on(b, -1.045, 1.045, -1.585, -0.80, DECK + 0.029, 0.062, 51.0, bare=0.55, cell=0.10, foot=lambda x, z: 0.75 * math.exp(-min(1.045 - abs(x), z + 1.585) / 0.10))
     slope.snow_line(b, (-0.47, 0.783, 1.610), (0.47, 0.783, 1.610), 0.046, 0.030, 61.0)
 
