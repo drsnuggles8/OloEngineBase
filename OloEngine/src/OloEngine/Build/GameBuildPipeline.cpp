@@ -820,19 +820,20 @@ namespace OloEngine
                 enqueue({ stored, engineRoot, {}, sceneName }); // rooted at the working directory itself
         };
 
-        for (const auto& sceneFile : sceneFiles)
+        // Every scalar of a YAML or JSON document, for `visit`.
+        const auto readScalars = [&](const std::filesystem::path& file, const std::string& kind, const auto& visit)
         {
-            const std::string sceneName = sceneFile.filename().string();
+            const std::string name = file.filename().string();
             YAML::Node document;
             try
             {
-                document = YAML::LoadFile(sceneFile.string());
+                document = YAML::LoadFile(file.string());
             }
             catch (const std::exception& e)
             {
-                report(sceneName + ": the scene did not parse, so its references were not staged (" +
+                report(name + ": the " + kind + " did not parse, so its references were not staged (" +
                        e.what() + ")");
-                continue;
+                return;
             }
 
             std::vector<YAML::Node> stack{ document };
@@ -842,7 +843,7 @@ namespace OloEngine
                 stack.pop_back();
                 if (node.IsScalar())
                 {
-                    consider(node.Scalar(), sceneName);
+                    visit(node.Scalar(), name);
                 }
                 else if (node.IsSequence())
                 {
@@ -855,6 +856,29 @@ namespace OloEngine
                         stack.push_back(entry.second);
                 }
             }
+        };
+
+        for (const auto& sceneFile : sceneFiles)
+            readScalars(sceneFile, "scene", consider);
+
+        // A JSON file the module opens names what it opens next: its content follows it,
+        // through as many files as there are.
+        std::unordered_set<std::string> followed;
+        std::vector<std::string> documents(moduleContent.begin(), moduleContent.end());
+        for (sizet i = 0; i < documents.size(); ++i)
+        {
+            const std::filesystem::path stored = std::filesystem::path(documents[i]).lexically_normal();
+            if (stored.extension() != ".json" || !followed.insert(stored.generic_string()).second)
+                continue;
+            const auto relative = StartsWithComponents(stored, assetDirectoryName) ? stored : assetDirectoryName / stored;
+            std::error_code ec;
+            if (!IsRootedUnder(relative.lexically_normal(), assetDirectoryName) || !std::filesystem::is_regular_file(projectDir / relative, ec))
+                continue;
+            readScalars(projectDir / relative, "module's file", [&](const std::string& scalar, const std::string& name)
+                        {
+                            consider(scalar, name);
+                            if (scalar.ends_with(".json"))
+                                documents.push_back(scalar); });
         }
 
         // What the game module opens by path itself, no scene naming it.

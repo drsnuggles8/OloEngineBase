@@ -807,6 +807,39 @@ TEST(GameBuildPipelineTest, ModuleContentStagesWithItsDependencies)
     EXPECT_FALSE(fs::exists(bare / "Assets/Models/Skier/Body.gltf"));
 }
 
+// A JSON file the module opens names what it opens next (KESTREL's movement sets: a list
+// of files, each with its bodies), so adding a body to one ships it without a new build.
+TEST(GameBuildPipelineTest, ModuleContentFollowsItsJsonFiles)
+{
+    namespace fs = std::filesystem;
+    const auto project = OloEngine::Tests::TempDir("module-json-project");
+    const auto engine = OloEngine::Tests::TempDir("module-json-engine");
+    const auto output = OloEngine::Tests::TempDir("module-json-out");
+    fs::create_directories(project / "Assets/Scenes");
+    fs::create_directories(project / "Assets/Models/Board");
+    std::ofstream(project / "Assets/Models/Sets.json") << R"({"sets": ["Models/Board/Set.json", "Models/Sets.json"]})";
+    std::ofstream(project / "Assets/Models/Board/Set.json")
+        << R"({"name": "Board", "share": 0.5, "bodies": [{"name": "Rider", "model": "Models/Board/Rider.gltf"}]})";
+    std::ofstream(project / "Assets/Models/Board/Rider.gltf")
+        << R"({"asset":{"version":"2.0"},"buffers":[{"uri":"Rider.bin","byteLength":4}]})";
+    std::ofstream(project / "Assets/Models/Board/Rider.bin") << "abcd";
+    std::ofstream(project / "Assets/Models/Board/Other.gltf") << R"({"asset":{"version":"2.0"}})";
+    const fs::path scene = project / "Assets/Scenes/Empty.olo";
+    std::ofstream(scene) << "Scene: Empty.olo\nEntities: []\n";
+
+    const std::vector<std::string> moduleContent{ "Models/Sets.json" };
+    sizet copiedCount = 0;
+    std::vector<std::string> unresolved;
+    std::string errorMessage;
+    ASSERT_TRUE(StageSceneReferencedContent({ scene }, project, "Assets", engine, output, copiedCount, unresolved, errorMessage,
+                                            moduleContent))
+        << errorMessage;
+    for (const char* file : { "Models/Sets.json", "Models/Board/Set.json", "Models/Board/Rider.gltf", "Models/Board/Rider.bin" })
+        EXPECT_TRUE(fs::exists(output / "Assets" / file)) << file;
+    EXPECT_FALSE(fs::exists(output / "Assets/Models/Board/Other.gltf")) << "control: only what is named";
+    EXPECT_TRUE(unresolved.empty()) << (unresolved.empty() ? std::string{} : unresolved[0]);
+}
+
 // A module names its content explicitly, so a path with no slash or dot (an
 // extensionless file at the asset root) still ships: the scene-text heuristic
 // is for scene scalars, not for the module's list.
