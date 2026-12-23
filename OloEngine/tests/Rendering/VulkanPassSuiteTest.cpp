@@ -126,6 +126,7 @@ TEST(VulkanPassSuite, SkipsWhenNotCompiledIn)
 #include "OloEngine/Renderer/Passes/ToneMapRenderPass.h"
 #include "OloEngine/Renderer/DisplayOutput.h"
 #include "OloEngine/Renderer/Passes/UICompositeRenderPass.h"
+#include "OloEngine/Scene/Components.h"
 #include "OloEngine/UI/UIShapes.h"
 #include "OloEngine/Renderer/Passes/VignetteRenderPass.h"
 #include "OloEngine/Renderer/Passes/VolumetricFogPass.h"
@@ -5728,6 +5729,8 @@ TEST_F(VulkanPassSuite, StyledCardUsesThePulledStrideAndTopDownGradient)
     shape.Radii = { 12, 0, 0, 0 };
     shape.Width = 3;
     shape.Border = { 0, 1, 0, 1 };
+    // The outline's numbers sit past the old stride: a wrong one shows as a wrong shape.
+    shape.Outline = UIOutline::Cut;
     batch.Append({ 8, 8 }, { 48, 48 }, shape, 19);
     auto vb = VertexBuffer::Create(8 * sizeof(UIShapeVertex));
     vb->SetData(VertexData{ batch.Data(), 8 * sizeof(UIShapeVertex) });
@@ -5750,6 +5753,7 @@ TEST_F(VulkanPassSuite, StyledCardUsesThePulledStrideAndTopDownGradient)
         shader->Bind();
         camera->Bind();
         RenderCommand::BindTexture(0, atlas->GetRHIHandle());
+        RenderCommand::BindTexture(1, atlas->GetRHIHandle());
         vao->Bind();
         RenderCommand::DrawIndexed(vao, 12);
         RHI::Barrier toRead{};

@@ -1106,6 +1106,16 @@ if (entity.HasComponent<UIButtonComponent>())
     SceneBinIO::Write(out, comp.m_Selected);
     SceneBinIO::Write(out, comp.m_SelectedColor);
     SceneBinIO::Write(out, comp.m_DisabledDashed);
+    SceneBinIO::Write(out, comp.m_Outline);
+    SceneBinIO::Write(out, comp.m_OutlineSize);
+    SceneBinIO::Write(out, comp.m_OutlineAngles);
+    SceneBinIO::Write(out, comp.m_LineColor);
+    SceneBinIO::Write(out, comp.m_LineWidth);
+    SceneBinIO::Write(out, comp.m_LineInset);
+    SceneBinIO::Write(out, comp.m_Sheen);
+    SceneBinIO::Write(out, comp.m_Depth);
+    SceneBinIO::Write(out, comp.m_Hatch);
+    SceneBinIO::Write(out, comp.m_Radial);
 }
 
 if (entity.HasComponent<UICanvasComponent>())
@@ -1219,6 +1229,17 @@ if (entity.HasComponent<UIPanelComponent>())
     SceneBinIO::Write(out, comp.m_ShadowBlur);
     SceneBinIO::Write(out, comp.m_ShadowColor);
     SceneBinIO::Write(out, comp.m_Pill);
+    SceneBinIO::Write(out, comp.m_Outline);
+    SceneBinIO::Write(out, comp.m_OutlineSize);
+    SceneBinIO::Write(out, comp.m_OutlineAngles);
+    SceneBinIO::Write(out, comp.m_LineColor);
+    SceneBinIO::Write(out, comp.m_LineWidth);
+    SceneBinIO::Write(out, comp.m_LineInset);
+    SceneBinIO::Write(out, comp.m_Sheen);
+    SceneBinIO::Write(out, comp.m_Depth);
+    SceneBinIO::Write(out, comp.m_Hatch);
+    SceneBinIO::Write(out, comp.m_Radial);
+    SceneBinIO::Write(out, comp.m_TextureTile);
 }
 
 if (entity.HasComponent<UIProgressBarComponent>())
@@ -1234,6 +1255,7 @@ if (entity.HasComponent<UIProgressBarComponent>())
     SceneBinIO::Write(out, comp.m_Segments);
     SceneBinIO::Write(out, comp.m_SegmentGap);
     SceneBinIO::Write(out, comp.m_CornerRadius);
+    SceneBinIO::Write(out, comp.m_SegmentIcon);
 }
 
 if (entity.HasComponent<UIRectTransformComponent>())
@@ -1288,6 +1310,7 @@ if (entity.HasComponent<UITextComponent>())
     SceneBinIO::Write(out, comp.m_Alignment);
     SceneBinIO::Write(out, comp.m_Kerning);
     SceneBinIO::Write(out, comp.m_LineSpacing);
+    SceneBinIO::Write(out, comp.m_WordWrap);
 }
 
 if (entity.HasComponent<UIToggleComponent>())

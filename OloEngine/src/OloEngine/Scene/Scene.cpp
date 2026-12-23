@@ -10339,11 +10339,19 @@ namespace OloEngine
 
             const auto* presentation = m_UIData->Find(entity);
             const auto* style = presentation && presentation->Style ? &*presentation->Style : nullptr;
+            // A widget with its own presentation is clipped by it, any other by its layout rect.
+            const bool scrolled = !(presentation && presentation->Clipped) && resolved.m_Clipped;
             if (presentation && presentation->Clipped)
             {
                 if (!presentation->Visible())
                     continue;
                 UIRenderer::PushClipRect(presentation->Min, presentation->Max - presentation->Min);
+            }
+            else if (scrolled)
+            {
+                if (!resolved.IsVisible())
+                    continue;
+                UIRenderer::PushClipRect(resolved.m_VisibleMin, resolved.m_VisibleMax - resolved.m_VisibleMin);
             }
             if (m_Registry.all_of<UIPanelComponent>(entity))
             {
@@ -10496,7 +10504,22 @@ namespace OloEngine
                         UIRenderer::PopClipRect();
                         UIRenderer::PushClipRect({ presentation->Min.x, top }, { presentation->Max.x - presentation->Min.x, presentation->ScrollBottom - top });
                     }
+                    else if (resolved.m_InScrollView)
+                    {
+                        // The list hangs below the field, past the field's own clip but not past the view's.
+                        if (resolved.m_ViewMax.x <= resolved.m_ViewMin.x || resolved.m_ViewMax.y <= resolved.m_ViewMin.y)
+                            return;
+                        if (scrolled)
+                            UIRenderer::PopClipRect();
+                        UIRenderer::PushClipRect(resolved.m_ViewMin, resolved.m_ViewMax - resolved.m_ViewMin);
+                    }
                     UIRenderer::DrawDropdownPopup(resolved.m_Position, resolved.m_Size, dropdown, eid, resolved.m_Scale);
+                    if (!clipped && resolved.m_InScrollView)
+                    {
+                        UIRenderer::PopClipRect();
+                        if (scrolled)
+                            UIRenderer::PushClipRect(resolved.m_VisibleMin, resolved.m_VisibleMax - resolved.m_VisibleMin);
+                    }
                     if (clipped)
                     {
                         UIRenderer::PopClipRect();
@@ -10532,7 +10555,7 @@ namespace OloEngine
             }
             if (presentation)
                 m_UIData->Draw(entity, resolved);
-            if (presentation && presentation->Clipped)
+            if ((presentation && presentation->Clipped) || scrolled)
                 UIRenderer::PopClipRect();
         }
         m_UIData->DrawTooltip(*this, { static_cast<f32>(m_ViewportWidth), static_cast<f32>(m_ViewportHeight) });
