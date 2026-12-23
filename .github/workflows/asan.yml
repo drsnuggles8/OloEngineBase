@@ -2319,7 +2319,7 @@ jobs:
         import xml.etree.ElementTree as ET
         report = ET.parse(os.path.join(os.environ['GITHUB_WORKSPACE'], 'test_results/linux-host-startup.xml'))
         cases = list(report.iter('testcase'))
-        assert len(cases) == 11, f'Expected 11 policy/host cases, found {len(cases)}'
+        assert len(cases) == 12, f'Expected 12 policy/host cases, found {len(cases)}'
         assert not list(report.iter('failure')), 'Policy/host startup failed'
         skipped = {case.attrib['name'] for case in cases if case.find('skipped') is not None}
         expected = {'OloEditorLaunchesCleanly', 'OloEditorAcceptsMonoDebugOptIn'}

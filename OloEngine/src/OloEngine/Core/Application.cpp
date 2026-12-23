@@ -293,8 +293,11 @@ namespace OloEngine
                 PushOverlay(std::unique_ptr<Layer>(m_ImGuiLayer));
 
                 // Debug/performance overlay layers (toggle with F3/F4)
-                PushOverlay(std::make_unique<DebugOverlayLayer>());
-                PushOverlay(std::make_unique<PerformanceLayer>());
+                if (m_Specification.DebugOverlays)
+                {
+                    PushOverlay(std::make_unique<DebugOverlayLayer>());
+                    PushOverlay(std::make_unique<PerformanceLayer>());
+                }
             }
             else
             {

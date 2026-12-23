@@ -60,9 +60,15 @@ int main(int argc, char** argv)
         OLO_PROFILE_BEGIN_SESSION("Startup", "OloProfile-Startup.json");
         profileSessionActive = true;
         app = OloEngine::CreateApplication({ argc, argv });
-        OLO_CORE_ASSERT(app, "Client application is null!");
         OLO_PROFILE_END_SESSION();
         profileSessionActive = false;
+        // The application refused to start and has said why (OloRuntime in a folder it
+        // cannot write to).
+        if (!app)
+        {
+            OloEngine::CrashReporter::Shutdown();
+            return EXIT_FAILURE;
+        }
 
         OLO_PROFILE_BEGIN_SESSION("Runtime", "OloProfile-Runtime.json");
         profileSessionActive = true;
