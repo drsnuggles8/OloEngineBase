@@ -13,7 +13,7 @@ from skier_motion import (
     descent_path, dot, preview_sample, rotate, skier_pose, sub,
 )
 from skier_moves import ACROSS, SITS_AT
-from people_motion import BENCH_BEHIND, HANDLES, HALF, SEAT, SHOVEL_GRIP, WALK_LENGTH
+from people_motion import BENCH_BEHIND, HANDLES, HALF, LINGER, SEAT, SHOVEL_GRIP, WALK_LENGTH, lingering
 from skier_pose import POLE_LENGTH, POLE_SHAFT, Leg, Style, axis_angle, mul, qmul, unit
 from skier_turns import ABILITIES, MANNERS, linked_turns
 
@@ -211,7 +211,7 @@ class SkierAuthoringTest(unittest.TestCase):
         for name in ("Jump", "Hop"):
             self.assertLess(step(pose(name, 1), straight), 1e-6, name)
         # Two scenes in one clip: the game can play either half.
-        for name, rest in (("WaitCold", "Queue"), ("WaitTalk", "Queue"), ("Instruct", "Queue"), ("Talk", "Stand"), ("SitTalk", "Sit"), ("Eat", "Eat"), ("Attendant", "Attendant")):
+        for name, rest in (("Wait", "Queue"), ("Stand", "Stand"), ("WaitCold", "Queue"), ("WaitTalk", "Queue"), ("Instruct", "Queue"), ("Talk", "Stand"), ("SitTalk", "Sit"), ("Eat", "Eat"), ("Attendant", "Attendant")):
             for phase in (0, HALF, 1):
                 self.assertLess(step(pose(name, phase), pose(rest, 0)), 1e-6, (name, phase))
         self.assertLess(step(pose("SitDown", 0), pose("Stand", 0)), 1e-6)
@@ -221,6 +221,32 @@ class SkierAuthoringTest(unittest.TestCase):
         # After a stop the game turns the skier's heading by as much and plays Queue.
         turned = skier_pose(clip_style("Queue", 0), (0, 0, 0), axis_angle((0, 1, 0), -ACROSS))
         self.assertLess(step(pose("Stop", 1), turned), 1e-6)
+
+    def test_a_scene_can_linger_and_still_ends_in_its_rest(self):
+        for (name, half), (begins, ends) in LINGER.items():
+            seconds = next(clip.seconds for clip in CLIPS if clip.name == name)
+            for stays in (0, 1, 4):
+                lasts = seconds * (.5 + 2 * stays * (ends - begins))
+                phases = [lingering(name, half, lasts * k / 2000, stays, seconds) for k in range(2001)]
+                self.assertAlmostEqual(phases[0], .5 * half)
+                self.assertAlmostEqual(phases[-1], .5 * half + .5)
+                self.assertLess(max(abs(b - a) for a, b in zip(phases, phases[1:])), 1.01 * lasts / 2000 / seconds)
+        lasts = {name: {round(LINGER[name, half][1] - LINGER[name, half][0], 9) for half in (0, 1)} for name in ("Talk", "WaitTalk")}
+        self.assertTrue(all(len(widths) == 1 for widths in lasts.values()), "two who talk end together")
+
+    def test_people_who_talk_look_at_each_other_and_empty_arms_hang(self):
+        for name in ("Talk", "WaitTalk"):
+            for half, side in ((0, 1), (1, -1)):
+                joints = pose(name, sum(LINGER[name, half]) / 2)
+                for joint, least in (("Head", .85), ("Chest", .5)):
+                    self.assertGreater(side * rotate(joints[joint][1], (0, 0, 1))[0], least, (name, half, joint))
+        for name, phase in (("Stand", 0), ("Talk", 0), ("Attendant", 0), ("WalkShoes", .25), ("WalkShoes", .5)):
+            joints = pose(name, phase)
+            for side in ("Left", "Right"):
+                upper = sub(joints[side + "ForeArm"][0], joints[side + "Arm"][0])
+                lower = sub(joints[side + "Hand"][0], joints[side + "ForeArm"][0])
+                cosine = dot(upper, lower) / (dot(upper, upper) * dot(lower, lower)) ** .5
+                self.assertGreater(cosine, .80, (name, phase, side, "the elbow"))
 
     def test_every_clip_closes_and_nothing_jumps(self):
         # Metres a second of any joint against the skier. Turns pass a planted pole

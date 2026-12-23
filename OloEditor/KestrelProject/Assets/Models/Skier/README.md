@@ -86,11 +86,17 @@ them to the game's test), or the planted pole would slip.
 **Turning sides:** a clip named `...Left` or `...Right` follows the graph's steering:
 Right turns towards +X, the skier's own left.
 
-**Two scenes in a clip.** `Wait`, `WaitCold`, `WaitTalk`, `Talk`, `SitTalk`, `Eat`,
-`Instruct` and `Attendant` have two halves that both begin and end in the same
+**Two scenes in a clip.** `Wait`, `WaitCold`, `WaitTalk`, `Stand`, `Talk`, `SitTalk`,
+`Eat`, `Instruct` and `Attendant` have two halves that both begin and end in the same
 pose (`Queue`, `Stand` or `Sit`), so the game can play one of them. In the talking
 clips the first half speaks to the left, the second listens to the right: two
-neighbours play one each.
+neighbours play one each. On foot, also stand them turned towards each other by
+about 25 degrees.
+
+**So that people stand differently.** `LINGER` in `people_motion.py` names the place in
+such a half where it can stay: on one leg, leaning on both poles, the hands in the
+pockets or behind the back, the arms folded. Going to and fro there costs no further
+clip. `lingering()` gives the phase; `LiftBoarding::PassTheTime` does the same in the game.
 
 | clip | begins | ends |
 |---|---|---|

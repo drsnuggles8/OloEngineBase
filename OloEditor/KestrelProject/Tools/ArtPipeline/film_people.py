@@ -29,7 +29,7 @@ sys.path.insert(0, str(SKIER))
 sys.dont_write_bytecode = True
 
 import skier_motion as motion  # noqa: E402
-from people_motion import BENCH_BEHIND, HANDLES, ROLLER_LENGTH, SEAT, SHOVEL_GRIP, TABLE, WALK_LENGTH  # noqa: E402
+from people_motion import BENCH_BEHIND, HANDLES, LINGER, ROLLER_LENGTH, SEAT, SHOVEL_GRIP, TABLE, WALK_LENGTH, lingering  # noqa: E402
 from skier_moves import ACROSS, LANDING, POLING_LENGTH, SITS_AT, TAKE_OFF  # noqa: E402
 from skier_pose import JOINTS, POLE_SHAFT, axis_angle, ease, skier_pose, unit  # noqa: E402
 from skier_turns import ABILITIES, MANNERS  # noqa: E402
@@ -553,6 +553,26 @@ def sequence(*rows):
     return act
 
 
+def scenes(rest, begins, *halves):
+    """(clip, half, how often it goes to and fro in it) one after another, resting for .8 s in between."""
+    def act(t):
+        at = begins
+        for name, half, stays in halves:
+            a, b = LINGER.get((name, half), (0, 0))
+            lasts = CLIPS[name].seconds * (.5 + 2 * stays * (b - a))
+            if at <= t < at + lasts:
+                phase = lingering(name, half, t - at, stays, CLIPS[name].seconds) if stays else .5 * half + (t - at) / CLIPS[name].seconds
+                return skier_pose(motion.clip_style(name, phase))
+            at += lasts + .8
+        return skier_pose(motion.clip_style(rest, 0))
+    return act
+
+
+def turned(angle):
+    """Standing on the spot, turned towards the lane on the left (more than 0) or on the right."""
+    return lambda t: (0, 0, angle)
+
+
 def flight(begins, clip, height):
     """How high the skis are during a jump clip that begins at a second."""
     def lift(t):
@@ -589,15 +609,9 @@ def film_falls(scene, camera, bodies, fps):
 
 
 def film_queue(scene, camera, bodies, fps):
-    def waits(*halves):
-        # (clip, half) scenes of three seconds with a rest between them.
-        rows, at = [("Queue", -9.6, 0, None)], .6
-        for name, half in halves:
-            rows += [(name, at, .5 * half, .5 * half + .5), ("Queue", at + .5 * CLIPS[name].seconds, 0, None)]
-            at += .5 * CLIPS[name].seconds + .7
-        return sequence(*rows)
-    lanes = [Lane("Looks round", waits(("Wait", 0), ("Wait", 1), ("WaitCold", 0))), Lane("Tells", waits(("WaitTalk", 0), ("WaitTalk", 0), ("Wait", 1))),
-             Lane("Listens", waits(("WaitTalk", 1), ("WaitTalk", 1), ("WaitCold", 1)), body="Garnet"), Lane("Cold", waits(("WaitCold", 0), ("WaitCold", 1), ("Wait", 0)))]
+    lanes = [Lane("On the other leg", scenes("Queue", .5, ("Wait", 0, 5), ("WaitCold", 1, 0))), Lane("Leans on the poles", scenes("Queue", 1.0, ("Wait", 1, 5), ("Wait", 0, 0))),
+             Lane("Tells", scenes("Queue", .3, ("WaitTalk", 0, 2), ("WaitTalk", 0, 1))), Lane("Listens", scenes("Queue", .3, ("WaitTalk", 1, 2), ("WaitTalk", 1, 1)), body="Garnet"),
+             Lane("Cold", scenes("Queue", .8, ("WaitCold", 0, 0), ("WaitCold", 1, 0), ("Wait", 1, 0)))]
     return side_by_side(scene, camera, bodies, lanes, 4, 1.35, ((6.2, 14, 7), (5.4, 35, 9)), fps)
 
 
@@ -616,8 +630,9 @@ MEAL = [((.95, .04, .55), (0, TABLE - .02, .18), WOOD), ((.06, TABLE, .06), (-.4
 def film_foot(scene, camera, bodies, fps):
     seat = (BENCH, still())
     walking = dict(bare=True)
-    lanes = [Lane("Walks", sequence(("WalkShoes", -9, 0, None)), straight_on(WALK_LENGTH / 1.1), **walking), Lane("Waits", sequence(("Stand", -6, 0, None)), body="Garnet", **walking), Lane("Tells", sequence(("Talk", 0, 0, .5), ("Talk", 3.2, 0, .5), ("Talk", 6.4, .5, 1)), **walking),
-             Lane("Listens", sequence(("Talk", 0, .5, 1), ("Talk", 3.2, .5, 1), ("Talk", 6.4, 0, .5)), body="Garnet", **walking),
+    lanes = [Lane("Walks", sequence(("WalkShoes", -9, 0, None)), straight_on(WALK_LENGTH / CLIPS["WalkShoes"].seconds), **walking), Lane("Hands in the pockets", scenes("Stand", .4, ("Stand", 0, 4), ("Stand", 1, 0)), **walking),
+             Lane("Hands behind the back", scenes("Stand", .9, ("Stand", 1, 4), ("Stand", 0, 0)), body="Garnet", **walking),
+             Lane("Tells", scenes("Stand", .2, ("Talk", 0, 3), ("Talk", 0, 0)), turned(.45), **walking), Lane("Listens", scenes("Stand", .2, ("Talk", 1, 3), ("Talk", 1, 0)), turned(-.45), body="Garnet", **walking),
              Lane("Sits down, gets up", lambda t: sequence(("Stand", 0, 0, None), ("SitDown", .8, 0, 1), ("Sit", 2.4, 0, None))(t) if t < 8.4 else skier_pose(motion.clip_style("SitDown", max(0, 1 - (t - 8.4) / 1.6))), props=(seat,), **walking),
              Lane("Eats and drinks", sequence(("Eat", 0, 0, None)), body="Garnet", props=(seat, (MEAL, still())), **walking)]
     return side_by_side(scene, camera, bodies, lanes, 0, 1.5, ((10.4, 18, 9),), fps)

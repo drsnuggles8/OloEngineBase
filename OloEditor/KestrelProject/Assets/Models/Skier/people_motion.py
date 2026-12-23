@@ -9,11 +9,39 @@ does, so the game can play one without the other.
 """
 
 from dataclasses import replace
-from math import cos, sin, tau
+from math import cos, sin, sqrt, tau
 
 from skier_pose import Arm, Leg, Style, add, ease, loop, mix, mul, poses, pulse, ripple, track, unit
 
 HALF = .5
+
+# Where a scene can stay for a while: from here to there in the clip, there and back as often as one likes. This
+# is how two people who play the same clip stand differently. LiftBoarding.cpp has the same places for Wait. The
+# halves of a talk stay equally long, so two people who begin together also end together.
+LINGER = {
+    ("Wait", 0): (.24, .31),      # on the other leg
+    ("Wait", 1): (.60, .69),      # leaning on both poles
+    ("WaitTalk", 0): (.20, .32),  # telling
+    ("WaitTalk", 1): (.61, .73),  # listening
+    ("Stand", 0): (.20, .30),     # the hands in the pockets
+    ("Stand", 1): (.70, .80),     # the hands behind the back
+    ("Talk", 0): (.20, .32),      # telling
+    ("Talk", 1): (.64, .76),      # listening with the arms folded
+}
+
+
+def lingering(clip, half, seconds, stays, length):
+    """The phase of a clip of `length` seconds, `seconds` after one of its halves began, that goes `stays` times
+    back and forth in its lingering place."""
+    a, b = LINGER[clip, half]
+    begins, w = .5 * half, b - a
+    t = seconds / length - (a - begins)
+    if t <= 0:
+        return a + t
+    if t >= (2 * stays + 1) * w:
+        return b + t - (2 * stays + 1) * w
+    t %= 2 * w
+    return a + (t if t <= w else 2 * w - t)
 
 
 # ── Waiting in the queue ─────────────────────────────────────────────────────
@@ -55,9 +83,9 @@ def wait_talk(phase, still):
         late = pulse(phase, .035, .115, .41, .485)
         tells = pulse(phase, .11, .17, .33, .40)
         beat = ripple(phase, (6, .7, .1), (10, .5, .4)) * tells
-        lifted = replace(still.right_arm, plant=0, hold=1, hx=-.170 + .06 * tells - .10 * beat, hy=1.130 + .11 * beat, hz=.370 + .07 * beat, px=-.40, py=-.92, pz=-.16, elbow=.12)
+        lifted = replace(still.right_arm, plant=0, hold=1, hx=-.110 + .05 * tells - .10 * beat, hy=1.120 + .11 * beat, hz=.385 + .07 * beat, px=-.40, py=-.92, pz=-.16, close=.5)
         return still.but(right_arm=still.right_arm.blend(lifted, tells)).add(
-            look=1.02 * turned, yaw=.42 * late, hip_yaw=.16 * late, nod=.08 * beat - .02 * turned, tilt=.05 * turned + .06 * beat, x=.050 * late + .012 * beat,
+            look=1.15 * turned, yaw=.62 * late, hip_yaw=.28 * late, nod=.08 * beat - .02 * turned, tilt=.05 * turned + .06 * beat, x=.050 * late + .012 * beat,
             hip_roll=.090 * late, roll=-.050 * late, pitch=.03 * late + .02 * beat, left_z=-.03 * late, right_z=.03 * late)
     turned = pulse(phase, .52, .60, .90, .98)
     late = pulse(phase, .535, .615, .91, .985)
@@ -65,13 +93,23 @@ def wait_talk(phase, still):
     laughs = pulse(phase, .74, .78, .85, .90)
     shake = sin(tau * 5 * (phase - .74) / .16) * laughs
     rock = sin(tau * 1.5 * (phase - .74) / .16)
-    return still.add(look=-.98 * turned, yaw=-.36 * late, hip_yaw=-.12 * late, tilt=-.07 * turned, nod=.17 * nods - .22 * laughs + .06 * shake, pitch=(-.10 + .07 * rock) * laughs + .035 * shake,
+    return still.add(look=-1.12 * turned, yaw=-.58 * late, hip_yaw=-.26 * late, tilt=-.07 * turned, nod=.17 * nods - .22 * laughs + .06 * shake, pitch=(-.10 + .07 * rock) * laughs + .035 * shake,
                      shrug=.016 * laughs + .016 * shake, x=.012 * late + .020 * rock * laughs, roll=-.03 * late + .03 * rock * laughs, height=.008 * shake - .012 * laughs)
 
 
 # ── On foot ──────────────────────────────────────────────────────────────────
 
-LOOSE = dict(x=.225, y=-.500, z=.060, slack=1)  # an empty hand beside the thigh
+LOOSE = dict(x=.228, y=-.600, z=.030, slack=1, close=1)  # an empty hand beside the thigh
+POCKET = Arm(x=.178, y=-.430, z=.095, slack=1, close=.45)
+BESIDE = Arm(x=.262, y=-.500, z=-.090, slack=1, close=.6)   # on the way round the hip
+BEHIND = Arm(x=.075, y=-.440, z=-.170, slack=1, elbow=.20)
+FOLDED = Arm(x=-.160, y=-.200, z=.225, slack=1, elbow=.25), Arm(x=.150, y=-.265, z=.260, slack=1, elbow=.25)
+
+
+def round_the_hip(arm, to, weight):
+    """From the thigh to the small of the back without going through the body."""
+    beside = BESIDE if to.z < 0 and arm.x > 0 else BESIDE.mirror()
+    return arm.blend(beside, 2 * weight) if weight < .5 else beside.blend(to, 2 * weight - 1)
 
 
 def stride(phase, length, height, stiff=0.0, lean=.05, swing=1.0, front=.30):
@@ -99,30 +137,34 @@ def stride(phase, length, height, stiff=0.0, lean=.05, swing=1.0, front=.30):
                    knee=.02)
 
     def arm(t):
-        # Opposite its own leg.
-        return Arm(x=.230, y=-.515 + swing * .045 * cos(tau * (t - .02)) ** 2, z=.060 - swing * .205 * cos(tau * (t - .02)), slack=1)
+        # Opposite its own leg: it swings from the shoulder like a pendulum, and only bends as it comes forward.
+        way = -cos(tau * (t - .035)) * swing
+        z = .030 + (.215 if way > 0 else .165) * way
+        return Arm(x=.230 - .030 * max(0, way), y=-sqrt(mix(.602, .565, max(0, way)) ** 2 - z * z), z=z, slack=1, close=.9)
 
     other = phase + .5
     bob = -cos(2 * tau * (phase - .02))
     side = sin(tau * (phase - .03))
-    return Style(height=height + .017 * bob, x=.022 * side, z=.010, hip_pitch=lean * .5, hip_yaw=-.11 * cos(tau * phase),
-                 hip_roll=.045 * sin(tau * (phase - .02)), pitch=lean + .012 * bob, yaw=.10 * cos(tau * (phase - .03)), roll=-.020 * side,
+    long = length / 1.24
+    return Style(height=height + .017 * long * bob, x=.026 * side, z=.010, hip_pitch=lean * .5, hip_yaw=-.12 * long * cos(tau * phase),
+                 hip_roll=.050 * sin(tau * (phase - .02)), pitch=lean + .012 * bob, yaw=.12 * long * cos(tau * (phase - .03)), roll=-.026 * side,
                  nod=.04 - .010 * bob, look=.02 * side, boots=1,
                  left=leg(phase), right=leg(other).mirror(), left_arm=arm(phase), right_arm=arm(other).mirror())
 
 
-WALK_LENGTH = 1.24  # metres for the two steps of WalkShoes
+# Metres for the two steps of WalkShoes: 1.25 m a second and 104 steps a minute, an easy walk in heavy boots.
+WALK_LENGTH = 1.44
 
 
 def walk_shoes(phase):
-    return stride(phase, WALK_LENGTH, .912, lean=.06)
+    return stride(phase, WALK_LENGTH, .897, lean=.07)
 
 
 def standing():
     """At ease on foot: the weight on the right leg, the left foot out."""
     return Style(height=.931, x=-.034, z=.004, hip_pitch=-.02, hip_roll=-.065, hip_yaw=.06, pitch=.045, roll=.035, yaw=.02, nod=.06, look=.04, tilt=-.02, boots=1,
                  left=Leg(x=.135, z=.060, yaw=.30), right=Leg(x=-.100, z=-.010, yaw=-.12),
-                 left_arm=Arm(**LOOSE), right_arm=Arm(**{**LOOSE, "z": .075}).mirror())
+                 left_arm=Arm(**LOOSE), right_arm=Arm(**{**LOOSE, "z": .055}).mirror())
 
 
 def breathing(style, phase, times=2):
@@ -131,38 +173,46 @@ def breathing(style, phase, times=2):
 
 
 def stand(phase):
-    """Looks about, changes legs, puts the hands together behind the back for a while."""
-    across = pulse(phase, .22, .32, .72, .84)  # on the other leg
-    left = pulse(phase, .04, .11, .20, .28)
-    right = pulse(phase, .50, .58, .68, .78)
-    behind = pulse(phase, .30, .42, .82, .95)
-    base = breathing(standing(), phase, 2)
-    return base.add(x=.072 * across, hip_roll=.135 * across, roll=-.070 * across, hip_yaw=-.10 * across, left_z=-.045 * across, right_z=.050 * across, left_yaw=-.14 * across,
-                    right_yaw=-.12 * across, look=.75 * left - .80 * right, yaw=.20 * left - .22 * right, nod=-.10 * right + .03 * left, tilt=.03 * left,
-                    pitch=-.05 * behind, left_arm_x=-.150 * behind, left_arm_z=-.225 * behind, left_arm_y=.055 * behind, right_arm_x=.145 * behind,
-                    right_arm_z=-.250 * behind, right_arm_y=.075 * behind, left_arm_elbow=.25 * behind, right_arm_elbow=.25 * behind)
+    """Two ways to stand about. First half: hands into the pockets, the weight on the other leg, a look to the left.
+    Second half: hands behind the back, a look to the right, up on the toes. Both halves begin and end alike."""
+    base = breathing(standing(), phase, 4)
+    if phase < HALF:
+        pockets = pulse(phase, .03, .13, .40, .49)
+        across = pulse(phase, .06, .17, .38, .49)
+        left = pulse(phase, .10, .15, .17, .22)
+        up = pulse(phase, .30, .34, .37, .42)
+        return base.but(left_arm=base.left_arm.blend(POCKET, pockets), right_arm=base.right_arm.blend(POCKET.mirror(), pulse(phase, .05, .15, .39, .48))).add(
+            x=.076 * across, hip_roll=.140 * across, roll=-.080 * across, hip_yaw=-.12 * across, yaw=.16 * left - .05 * across, left_z=-.050 * across, right_z=.070 * across, right_x=-.020 * across,
+            right_yaw=-.16 * across, look=.75 * left - .35 * up, nod=.04 * left - .20 * up, tilt=.05 * across, shrug=.014 * pockets, pitch=.02 * pockets, height=-.004 * across)
+    behind = pulse(phase, .53, .66, .86, .985)
+    right = pulse(phase, .57, .63, .66, .71)
+    toes = pulse(phase, .815, .835, .845, .87)
+    return base.but(left_arm=round_the_hip(base.left_arm, BEHIND, behind), right_arm=round_the_hip(base.right_arm, BEHIND.mirror().but(z=-.195, y=-.420), behind)).add(
+        look=-.80 * right, yaw=-.20 * right, nod=-.08 * right, pitch=-.060 * behind, x=.034 * behind, hip_roll=.065 * behind, roll=-.035 * behind, left_x=-.020 * behind, left_yaw=-.10 * behind,
+        height=.028 * toes, left_heel=.20 * toes, right_heel=.20 * toes)
 
 
 def talk(phase):
-    """Talking on foot. First half: explains something to the one on the left. Second half: listens to the one
-    on the right with the arms folded. Both halves begin and end as Stand."""
+    """Talking on foot. First half: turned to the one on the left, one hand in the pocket, the other explains.
+    Second half: turned to the one on the right, listening with the arms folded. Both halves begin and end as Stand."""
     base = breathing(standing(), phase, 2)
     if phase < HALF:
-        turned = pulse(phase, .02, .09, .41, .49)
-        late = pulse(phase, .03, .11, .42, .49)
+        turned = pulse(phase, .015, .08, .42, .49)
+        late = pulse(phase, .025, .11, .41, .49)
         tells = pulse(phase, .10, .16, .34, .42)
         wide = pulse(phase, .22, .26, .30, .35)
         beat = ripple(phase, (6, .7, .1), (10, .5, .4)) * tells
-        return base.add(look=.86 * turned, yaw=.44 * late, hip_yaw=.16 * late, x=.062 * late, hip_roll=.11 * late, roll=-.06 * late, nod=.05 * beat - .03 * wide,
-                        tilt=.05 * beat, pitch=.03 * tells, right_arm_x=(.11 - .14 * wide) * tells, right_arm_y=(.235 + .05 * wide) * tells + .05 * beat,
-                        right_arm_z=.215 * tells + .03 * beat, left_arm_x=(-.03 + .10 * wide) * tells, left_arm_y=(.175 + .07 * wide) * tells - .03 * beat, left_arm_z=.170 * tells)
-    turned = pulse(phase, .52, .60, .91, .99)
-    late = pulse(phase, .53, .62, .92, .99)
+        speaks = Arm(x=-.115 - .14 * wide - .04 * beat, y=-.285 + .05 * wide + .06 * beat, z=.275 + .04 * beat, slack=1, close=.7)
+        return base.but(left_arm=base.left_arm.blend(POCKET, late), right_arm=base.right_arm.blend(speaks, tells)).add(
+            look=1.05 * turned, yaw=.74 * late, hip_yaw=.46 * late, left_yaw=.26 * late, right_yaw=.42 * late, left_z=-.05 * late, right_z=.05 * late, x=.050 * late, hip_roll=.09 * late,
+            roll=-.05 * late, nod=.06 * beat - .03 * wide, tilt=.06 * beat, pitch=.04 * tells + .015 * beat)
+    turned = pulse(phase, .515, .59, .92, .99)
+    late = pulse(phase, .525, .62, .91, .99)
     folds = pulse(phase, .53, .63, .88, .98)
     nods = pulse(phase, .66, .69, .75, .78) * (.5 - .5 * cos(tau * 3 * (phase - .66) / .12))
-    return base.add(look=-.88 * turned, yaw=-.40 * late, hip_yaw=-.14 * late, nod=.16 * nods, tilt=-.06 * turned, pitch=-.03 * folds, x=.012 * late, roll=-.03 * late,
-                    left_arm_x=-.385 * folds, left_arm_y=.300 * folds, left_arm_z=.165 * folds, right_arm_x=.375 * folds, right_arm_y=.235 * folds, right_arm_z=.200 * folds,
-                    left_arm_elbow=.25 * folds, right_arm_elbow=.25 * folds)
+    return base.but(left_arm=base.left_arm.blend(FOLDED[0], folds), right_arm=base.right_arm.blend(FOLDED[1], folds)).add(
+        look=-1.12 * turned, yaw=-.70 * late, hip_yaw=-.44 * late, left_yaw=-.42 * late, right_yaw=-.20 * late, left_z=.03 * late, right_z=-.04 * late, nod=.16 * nods,
+        tilt=-.08 * turned, pitch=-.05 * folds, x=-.010 * late, hip_roll=-.03 * late, roll=.02 * late)
 
 
 SEAT = .45        # a bench's height
@@ -283,7 +333,7 @@ def instruct(phase, still):
     if phase < HALF:
         shown = pulse(phase, .025, .09, .15, .22) + pulse(phase, .23, .30, .37, .46)
         ready = pulse(phase, .01, .06, .43, .49)
-        arms = dict(plant=0, hold=0, px=.24, py=-.62, pz=-.72)
+        arms = dict(plant=0, hold=0, px=.24, py=-.62, pz=-.72, close=.4)
         lifted = still.but(left_arm=replace(still.left_arm, **arms, x=.400, y=-.330, z=.300, elbow=.25), right_arm=replace(still.right_arm, **{**arms, "px": -.24}, x=-.400, y=-.330, z=.300, elbow=.25),
                            left=Leg(x=.100), right=Leg(x=-.100), x=0, hip_roll=0, roll=0)
         style = still.blend(lifted, ready)
@@ -293,12 +343,11 @@ def instruct(phase, still):
     points = pulse(phase, .53, .60, .70, .76)
     beckons = pulse(phase, .72, .77, .88, .95)
     curl = (.5 - .5 * cos(tau * 3 * (phase - .77) / .12)) if .77 < phase < .89 else 0
-    raised = replace(still.right_arm, plant=0, hold=1, hx=-.360, hy=1.180, hz=.420, px=-.18, py=-.18, pz=.96, elbow=.15)
-    calls = replace(still.right_arm, plant=0, hold=1, hx=-.330 + .08 * curl, hy=1.260 + .06 * curl, hz=.380 - .14 * curl, px=-.62, py=-.62, pz=-.40, elbow=.20)
-    arm = still.right_arm.blend(raised, ease(points)) if phase < .74 else still.right_arm.blend(calls, ease(beckons))
-    share = ease((phase - .70) / .06)
-    if .70 < phase < .76:
-        arm = still.right_arm.blend(raised, ease(points)).blend(still.right_arm.blend(calls, max(ease(beckons), .001)), share)
+    raised = replace(still.right_arm, plant=0, hold=1, close=0, hx=-.360, hy=1.180, hz=.420, px=-.18, py=-.18, pz=.96, elbow=.15)
+    calls = replace(still.right_arm, plant=0, hold=1, close=0, hx=-.330 + .08 * curl, hy=1.260 + .06 * curl, hz=.380 - .14 * curl, px=-.62, py=-.62, pz=-.40, elbow=.20)
+    between = raised.but(hx=-.370, hy=1.140, hz=.400, px=-.46, py=-.62, pz=.42)
+    arm = poses(phase, (HALF, still), *((t, still.but(right_arm=hand)) for t, hand in ((.60, raised), (.70, raised), (.745, between), (.79, calls), (.88, calls))),
+                (.96, still), (1, still)).right_arm
     nods = pulse(phase, .86, .88, .93, .96) * (.5 - .5 * cos(tau * 2 * (phase - .86) / .10))
     return still.but(right_arm=arm).add(look=-.38 * points - .22 * beckons, yaw=-.26 * points - .10 * beckons, nod=.12 * nods - .04 * beckons, pitch=.06 * points, x=.050 * points,
                                         hip_roll=.09 * points, roll=-.04 * points)

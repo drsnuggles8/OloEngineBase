@@ -220,6 +220,7 @@ class Arm(Blendable):
     hy: float = 0
     hz: float = 0
     hold: float = 0
+    close: float = 0   # 1 keeps the elbow by the ribs, as when nobody holds the arm up
     slack: float = 0   # an empty hand: it goes on from the forearm, its pole aside
     long: float = POLE_LENGTH  # what the hand holds, from the grip to its point: kept out of the snow
 
@@ -368,7 +369,7 @@ def solve_arm(joints, style, side, sign, chest, chest_rot):
     line = (sign * GRIP[0], GRIP[1], GRIP[2])
     # An elbow hangs behind the arm and a little out.
     up, down = max(arm.elbow, 0), clamp(-arm.elbow)
-    bend = mix3((sign * (.55 + .9 * up), -.32 + .45 * up, -.80), (sign * .45, -1, -.05), down)
+    bend = mix3((sign * (.55 + .9 * up - .47 * arm.close), -.32 + .45 * up - .25 * arm.close, -.80), (sign * .45, -1, -.05), down)
     bend = rotate(slerp(IDENTITY, chest_rot, .7), bend)
     # An arm stretched back that way has its elbow up and out instead.
     behind = ease((dot(unit(sub(glove, shoulder)), unit(bend)) - .55) / .35)
