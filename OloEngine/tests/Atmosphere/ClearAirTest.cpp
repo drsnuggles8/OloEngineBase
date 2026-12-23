@@ -172,6 +172,38 @@ namespace OloEngine::Tests
         EXPECT_LT(Luma(ClearAir::Sunlight(hazy, elevation)) / Luma(ClearAir::MixSkyTable(hazy, elevation).LevelLight), 5.0f);
     }
 
+    // The seven to ten above are the sun on a surface that faces it over the sky on
+    // open level ground, which is how outdoor measurements give them. The facing surface itself
+    // gets more from the sky, because it looks into the glow round the sun, and the
+    // land in front of it besides.
+    TEST(ClearAir, ASurfaceFacingTheSunGetsMoreOfTheSkyThanLevelGround)
+    {
+        const std::vector<glm::vec3> directions = AllRound(8192);
+        const auto sunOverSky = [&directions](const ClearAir::Air& air, f32 elevation)
+        {
+            const ClearAir::SkyTable table = ClearAir::MixSkyTable(air, elevation);
+            const glm::vec3 sun(std::cos(elevation), std::sin(elevation), 0.0f);
+            f32 sky = 0.0f;
+            for (const glm::vec3& direction : directions)
+            {
+                if (direction.y > 0.0f)
+                    sky += Luma(ClearAir::SkyRadiance(table, direction, sun)) * std::max(glm::dot(direction, sun), 0.0f);
+            }
+            sky *= 4.0f * glm::pi<f32>() / static_cast<f32>(directions.size());
+            return Luma(ClearAir::Sunlight(air, elevation)) / sky;
+        };
+        // From the same sum in a program of its own (docs/guides/clear-air-sky.md).
+        EXPECT_NEAR(sunOverSky(kAlpine, glm::radians(31.0f)), 6.2f, 0.5f);
+        EXPECT_NEAR(sunOverSky(kAlpine, glm::radians(43.0f)), 6.5f, 0.5f);
+        // At the height KESTREL's mountain is seen from, it is 7 to 10 on this measure too.
+        const ClearAir::Air high{ .Haze = 24.4f, .HeightKm = 2.3f, .GroundBrightness = 0.6f };
+        for (const f32 degrees : { 20.0f, 31.0f, 43.0f, 60.0f })
+        {
+            EXPECT_GE(sunOverSky(high, glm::radians(degrees)), 7.0f) << degrees;
+            EXPECT_LE(sunOverSky(high, glm::radians(degrees)), 10.0f) << degrees;
+        }
+    }
+
     TEST(ClearAir, LevelLightIsTheTableAddedUpOverTheSky)
     {
         const f32 elevation = glm::radians(33.3f);

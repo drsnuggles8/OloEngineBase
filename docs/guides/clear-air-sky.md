@@ -18,7 +18,14 @@ sky is painted again is in [time-of-day-sky.md](time-of-day-sky.md).
 | `WeatherPreset::SunDimming` | The share of the sun the clouds keep from the ground. The same share of the blue sky goes behind them, and the light they let through comes from the whole sky. |
 
 There is no separate brightness for the sky. With the sun in the frame the numbers follow from the
-air: on a clear alpine day the sun gives 7 to 10 times the sky's light, as measured outdoors.
+air: on a clear alpine day the sun gives a surface that faces it 7 to 10 times what the sky sheds on
+open level ground, as measured outdoors. The facing surface itself looks into the glow round the sun
+and gets more from the sky, so its own ratio is lower:
+
+| Sun at 31° (43°), clear air | Over the sky on level ground | Over the sky on the surface facing the sun | With the light of snowy land too |
+|---|---|---|---|
+| 1500 m | 8.9 (8.1) | 6.2 (6.5) | 4.3 (4.8) |
+| 2300 m | 11.8 (10.9) | 8.6 (8.8) | 5.3 (5.9) |
 
 `FogSettings::Color` and the weather presets' `FogColor` are used only in a scene that has neither a
 clock nor a `ProceduralSkyComponent`. Otherwise the fog takes the sky's colour.

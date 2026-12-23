@@ -6,10 +6,13 @@
 // A snow field with a wall, a hut and hills at two and nine kilometres, under a
 // clock at 47 N in March. Per rendering path, on the backend of the process:
 //
-//   1. THE RATIO. Snow in the sun against snow in the wall's shade, read from the
-//      frame through a linear curve. On a clear alpine day the sun gives a surface
-//      that faces it 7 to 10 times the sky's light. This is the whole chain at
-//      once: directional light, cube map, convolution and shading.
+//   1. THE RATIO. Snow in the sun against snow in the shade, read from the frame
+//      through a linear curve. On a clear alpine day the sun gives a surface that
+//      faces it 7 to 10 times what the sky sheds on level ground: measured on the
+//      level snow round the wall. Then on a board that faces the sun, half of it in
+//      the shade: that one sees the glow round the sun and the lit land, and must
+//      get what the model's light adds up to on it. This is the whole chain at once:
+//      directional light, cube map, convolution and shading.
 //   2. THE PICTURES at noon, in the evening, under an overcast sky and at night,
 //      with ACES at the strength and exposure the guide names. Loose contracts on
 //      what must be true of any clear day: blue overhead, no pink edge at noon,
@@ -29,6 +32,8 @@
 #include "RendererAttachedTest.h"
 #include "TestRenderBackend.h"
 
+#include "OloEngine/Atmosphere/ClearAir.h"
+#include "OloEngine/Atmosphere/TimeOfDaySystem.h"
 #include "OloEngine/Atmosphere/WeatherSystem.h"
 #include "OloEngine/Renderer/Mesh.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
@@ -41,6 +46,8 @@
 
 #include <gtest/gtest.h>
 #include <glm/glm.hpp>
+#include <glm/gtc/constants.hpp>
+#include <glm/gtc/quaternion.hpp>
 #include <stb_image/stb_image_write.h>
 
 #include <algorithm>
@@ -57,6 +64,7 @@ namespace OloEngine::Tests
         constexpr u32 kWidth = 640;
         constexpr u32 kHeight = 360;
         constexpr f32 kStrength = 5.9f; // times an exposure of 0.75: 4.4
+        constexpr glm::vec3 kSnow(0.9f, 0.915f, 0.935f);
 
         [[nodiscard]] const char* PathName(RenderingPath path)
         {
@@ -169,32 +177,33 @@ namespace OloEngine::Tests
             tod.m_TimeOfDayHours = 12.0f;
             tod.m_SunIntensityMax = kStrength;
 
-            const auto shape = [this](const char* name, MeshPrimitive primitive, glm::vec3 at, glm::vec3 scale, glm::vec3 colour)
-            {
-                Entity entity = GetScene().CreateEntity(name);
-                auto& transform = entity.GetComponent<TransformComponent>();
-                transform.Translation = at;
-                transform.Scale = scale;
-                auto& mesh = entity.AddComponent<MeshComponent>();
-                mesh.m_Primitive = primitive;
-                Ref<Mesh> source = primitive == MeshPrimitive::Plane ? MeshPrimitives::CreatePlane()
-                                                                     : (primitive == MeshPrimitive::Sphere ? MeshPrimitives::CreateSphere() : MeshPrimitives::CreateCube());
-                if (source)
-                    mesh.m_MeshSource = source->GetMeshSource();
-                auto& material = entity.AddComponent<MaterialComponent>().m_Material;
-                material.SetBaseColorFactor(glm::vec4(colour, 1.0f));
-                material.SetMetallicFactor(0.0f);
-                material.SetRoughnessFactor(1.0f);
-            };
-            const glm::vec3 snow(0.9f, 0.915f, 0.935f);
-            shape("Snow", MeshPrimitive::Plane, { 0, 0, 0 }, { 60000, 1, 60000 }, snow);
-            shape("Wall", MeshPrimitive::Cube, { 0, 5, 0 }, { 24, 10, 1 }, { 0.45f, 0.42f, 0.38f });
-            shape("Hut", MeshPrimitive::Cube, { 34, 4, 26 }, { 10, 8, 8 }, { 0.30f, 0.17f, 0.10f });
+            AddShape("Snow", MeshPrimitive::Plane, { 0, 0, 0 }, { 60000, 1, 60000 }, kSnow);
+            AddShape("Wall", MeshPrimitive::Cube, { 0, 5, 0 }, { 24, 10, 1 }, { 0.45f, 0.42f, 0.38f });
+            AddShape("Hut", MeshPrimitive::Cube, { 34, 4, 26 }, { 10, 8, 8 }, { 0.30f, 0.17f, 0.10f });
             // Hills to the south (under the noon sun is -Z) and to the west.
             // The west hill stands beside the evening sun, not before it.
-            shape("Near hill", MeshPrimitive::Sphere, { -900, -650, -2000 }, { 900, 900, 900 }, snow);
-            shape("Far hill", MeshPrimitive::Sphere, { 2600, -3400, -9000 }, { 4300, 4300, 4300 }, snow);
-            shape("West hill", MeshPrimitive::Sphere, { -9000, -3400, -5500 }, { 4300, 4300, 4300 }, snow);
+            AddShape("Near hill", MeshPrimitive::Sphere, { -900, -650, -2000 }, { 900, 900, 900 }, kSnow);
+            AddShape("Far hill", MeshPrimitive::Sphere, { 2600, -3400, -9000 }, { 4300, 4300, 4300 }, kSnow);
+            AddShape("West hill", MeshPrimitive::Sphere, { -9000, -3400, -5500 }, { 4300, 4300, 4300 }, kSnow);
+        }
+
+        Entity AddShape(const char* name, MeshPrimitive primitive, const glm::vec3& at, const glm::vec3& scale, const glm::vec3& colour)
+        {
+            Entity entity = GetScene().CreateEntity(name);
+            auto& transform = entity.GetComponent<TransformComponent>();
+            transform.Translation = at;
+            transform.Scale = scale;
+            auto& mesh = entity.AddComponent<MeshComponent>();
+            mesh.m_Primitive = primitive;
+            Ref<Mesh> source = primitive == MeshPrimitive::Plane ? MeshPrimitives::CreatePlane()
+                                                                 : (primitive == MeshPrimitive::Sphere ? MeshPrimitives::CreateSphere() : MeshPrimitives::CreateCube());
+            if (source)
+                mesh.m_MeshSource = source->GetMeshSource();
+            auto& material = entity.AddComponent<MaterialComponent>().m_Material;
+            material.SetBaseColorFactor(glm::vec4(colour, 1.0f));
+            material.SetMetallicFactor(0.0f);
+            material.SetRoughnessFactor(1.0f);
+            return entity;
         }
 
         void Aim(const glm::vec3& eye, const glm::vec3& target, const glm::vec3& up = glm::vec3(0.0f, 1.0f, 0.0f))
@@ -239,7 +248,7 @@ namespace OloEngine::Tests
         SnowAccumulationSettings m_SavedSnowAccumulation;
     };
 
-    TEST_P(ClearAirSkyEvidence, SnowInTheSunIsSevenToTenTimesTheSkysLightBrighterThanInTheShade)
+    TEST_P(ClearAirSkyEvidence, TheSunGivesSevenToTenTimesTheSkysLight)
     {
         OLO_ENSURE_GPU_OR_SKIP();
         auto& pp = Renderer3D::GetPostProcessSettings();
@@ -271,9 +280,54 @@ namespace OloEngine::Tests
         ASSERT_GT(shade, 0.001) << "no light in the shade";
         ASSERT_LT(lit, 0.95) << "the lit snow is clipped, so its brightness is not known";
         const f64 ratio = (lit / shade - 1.0) / std::sin(elevation);
-        std::cout << "[ClearAirSky] " << name << ": lit " << lit << ", shade " << shade << ", sun over sky on a surface facing the sun " << ratio << '\n';
-        EXPECT_GE(ratio, 6.5) << "10 per cent below the clear day's 7: the wall hides none of the sky's light here, bounced light adds to the shade";
-        EXPECT_LE(ratio, 10.5);
+        std::cout << "[ClearAirSky] " << name << ": lit " << lit << ", shade " << shade << ", sun on a surface facing it over the sky on level ground " << ratio << '\n';
+        EXPECT_GE(ratio, 7.0);
+        EXPECT_LE(ratio, 10.0);
+
+        // ---- The board that faces the sun ----
+        // 8 m up beside the wall. A second one, 14 m toward the sun, shades its right half.
+        const glm::vec3 towardSun = tod.m_SunDirection;
+        const glm::vec3 board(-34.0f, 8.0f, 0.0f);
+        const glm::quat facing = glm::quatLookAt(-towardSun, glm::vec3(0.0f, 1.0f, 0.0f)); // local +Z toward the sun
+        AddShape("Board", MeshPrimitive::Cube, board, { 12.0f, 12.0f, 0.4f }, kSnow).GetComponent<TransformComponent>().SetRotation(facing);
+        AddShape("Shade", MeshPrimitive::Cube, board + towardSun * 14.0f + glm::vec3(6.0f, 0.0f, 0.0f), { 12.0f, 16.0f, 0.4f }, kSnow)
+            .GetComponent<TransformComponent>()
+            .SetRotation(facing);
+        Aim({ board.x, 60.0f, 0.0f }, { board.x, 0.0f, 0.0f }, { 0.0f, 0.0f, -1.0f });
+        ASSERT_NO_FATAL_FAILURE(Render(picture, 6));
+        WriteEvidence(name + "_RatioFacingTheSun", picture);
+        const f32 columnsPerMetre = static_cast<f32>(kHeight) / (2.0f * (60.0f - board.y) * std::tan(glm::radians(25.0f)));
+        const auto patch = [&](f32 metresRight)
+        {
+            const auto column = static_cast<u32>(static_cast<f32>(kWidth) * 0.5f + metresRight * columnsPerMetre);
+            return Region{ column - 7u, kHeight / 2u - 7u, column + 7u, kHeight / 2u + 7u };
+        };
+        const f64 boardLit = Luma(linear(Mean(picture, patch(-3.0f))));
+        const f64 boardShade = Luma(linear(Mean(picture, patch(3.0f))));
+        ASSERT_GT(boardShade, 0.001) << "no light in the shade";
+        ASSERT_LT(boardLit, 0.95) << "clipped";
+        const f64 boardRatio = boardLit / boardShade - 1.0;
+
+        // What the model sheds on it, added up over the sky and over the land.
+        const ClearAir::Air air = TimeOfDaySystem::GatherAir(GetScene(), 60.0f);
+        const ClearAir::SkyTable table = ClearAir::MixSkyTable(air, elevation);
+        constexpr u32 kDirections = 8192;
+        f64 fromSky = 0.0;
+        f64 fromLand = 0.0;
+        for (u32 i = 0; i < kDirections; ++i)
+        {
+            const f32 up = 1.0f - 2.0f * (static_cast<f32>(i) + 0.5f) / static_cast<f32>(kDirections);
+            const f32 turn = (static_cast<f32>(i) + 0.5f) * glm::pi<f32>() * (3.0f - std::sqrt(5.0f));
+            const f32 level = std::sqrt(1.0f - up * up);
+            const glm::vec3 direction(level * std::cos(turn), up, level * std::sin(turn));
+            const f64 light = Luma(glm::dvec3(ClearAir::SkyRadiance(table, direction, towardSun))) * std::max(glm::dot(direction, towardSun), 0.0f);
+            (up > 0.0f ? fromSky : fromLand) += light * 4.0 * glm::pi<f64>() / kDirections;
+        }
+        const f64 fromSun = Luma(glm::dvec3(ClearAir::Sunlight(air, elevation)));
+        const f64 expected = fromSun / (fromSky + fromLand);
+        std::cout << "[ClearAirSky] " << name << ": on a board facing the sun, sun over everything else " << boardRatio << " (the model: " << expected
+                  << "; over the sky without the land " << fromSun / fromSky << ")\n";
+        EXPECT_NEAR(boardRatio, expected, 0.12 * expected);
     }
 
     TEST_P(ClearAirSkyEvidence, NoonEveningOvercastAndNight)

@@ -31,9 +31,12 @@
 #include "OloEngine/Scene/SceneTransition.h"
 
 #include <gtest/gtest.h>
+#include <glm/gtc/constants.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <filesystem>
 #include <format>
 #include <iostream>
@@ -193,18 +196,34 @@ namespace Kestrel::Tests
                 const f32 elevation = glm::radians(day.m_SunElevationDegrees);
                 const ClearAir::Air air = TimeOfDaySystem::GatherAir(*scene, scene->RebasedToAbsolute(camera.GetComponent<TransformComponent>().Translation).y);
                 const glm::vec3 luma(0.2126f, 0.7152f, 0.0722f);
-                const f32 ratio = glm::dot(ClearAir::Sunlight(air, elevation), luma) / glm::dot(ClearAir::MixSkyTable(air, elevation).LevelLight, luma);
-                std::cout << std::format("[KestrelDaySky] sun over sky {:.2f} at {:.0f} m\n", ratio, air.HeightKm * 1000.0f);
+                // The sky's light on a surface that faces the sun, added up over the sky.
+                const ClearAir::SkyTable table = ClearAir::MixSkyTable(air, elevation);
+                const glm::vec3 towardSun(std::cos(elevation), std::sin(elevation), 0.0f);
+                constexpr u32 kDirections = 4096; // of the half sphere above
+                f32 fromSky = 0.0f;
+                for (u32 i = 0; i < kDirections; ++i)
+                {
+                    const f32 up = (static_cast<f32>(i) + 0.5f) / static_cast<f32>(kDirections);
+                    const f32 turn = static_cast<f32>(i) * glm::pi<f32>() * (3.0f - std::sqrt(5.0f));
+                    const f32 level = std::sqrt(1.0f - up * up);
+                    const glm::vec3 direction(level * std::cos(turn), up, level * std::sin(turn));
+                    fromSky += glm::dot(ClearAir::SkyRadiance(table, direction, towardSun), luma) * std::max(glm::dot(direction, towardSun), 0.0f);
+                }
+                fromSky *= 2.0f * glm::pi<f32>() / static_cast<f32>(kDirections);
+                const f32 fromSun = glm::dot(ClearAir::Sunlight(air, elevation), luma);
+                const f32 ratio = fromSun / fromSky;
+                std::cout << std::format("[KestrelDaySky] sun over sky on a surface facing the sun {:.2f}, over the sky on level ground {:.2f}, at {:.0f} m\n", ratio,
+                                         fromSun / glm::dot(table.LevelLight, luma), air.HeightKm * 1000.0f);
                 if (!asSaved)
                 {
                     EXPECT_GE(ratio, 7.0f);
-                    EXPECT_LE(ratio, 13.0f) << "2350 m up in clean air: above the valley's 7 to 10";
+                    EXPECT_LE(ratio, 10.0f);
                 }
             }
         }
         const TimeOfDaySky* presenter = sky.m_TimeOfDaySky.Find();
         ASSERT_NE(presenter, nullptr);
-        std::cout << std::format("[KestrelDaySky] {} pictures, {} faces, {} ambient blends, {} bakes in {} frames with a standing clock\n", presenter->GetPictureCount(),
+        std::cout << std::format("[KestrelDaySky] {} pictures, {} faces, {} ambient blends, {} bakes (the first included) in {} frames with a standing clock\n", presenter->GetPictureCount(),
                                  presenter->GetPaintedFaceCount(), presenter->GetBlendCount(), presenter->GetBakeCount(), kCells.size() * kViews.size() * 40);
     }
 } // namespace Kestrel::Tests
