@@ -1,5 +1,5 @@
 Scene: Samoyed
-Version: 2
+Version: 3
 PostProcessSettings:
   TonemapOperator: 2
   Exposure: 1

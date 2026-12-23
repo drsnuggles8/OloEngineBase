@@ -1,5 +1,5 @@
 Scene: KestrelStress
-Version: 2
+Version: 3
 GameModule: Kestrel
 # Same Copernicus GLO-30 heights, three authored conifers and camera pivot as Forest.olo.
 # See Assets/Terrain/SliceValley/NOTICE.txt and Assets/Credits/Credits.yaml.

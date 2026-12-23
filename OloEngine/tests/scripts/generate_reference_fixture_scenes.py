@@ -97,7 +97,7 @@ class SceneWriter:
 
         header = (
             f"Scene: {self.name}.olo\n"
-            "Version: 2\n"
+            "Version: 3\n"
             "# ─────────────────────────────────────────────────────────────────────────────\n"
             + comment(self.header_note[0])
         )

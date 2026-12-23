@@ -3405,7 +3405,7 @@ namespace OloEngine::Tests
     {
         // Hand-written YAML with the pre-#438 Rigidbody3DComponent key set only.
         const std::string legacyYaml = R"(Scene: Legacy
-Version: 2
+Version: 3
 Entities:
   - Entity: 1234567890123456789
     TagComponent:
@@ -3449,7 +3449,7 @@ Entities:
     TEST(ComponentRoundTrip, MaterialMapPathsWithNullValuesLoadNoMap)
     {
         const std::string yaml = R"(Scene: NullMaps
-Version: 2
+Version: 3
 Entities:
   - Entity: 1234567890123456790
     TagComponent:
@@ -4595,7 +4595,7 @@ Entities:
     {
         auto scene = Scene::Create();
         const std::string yaml =
-            "Scene: Untitled\nVersion: 2\n"
+            "Scene: Untitled\nVersion: 3\n"
             "Entities:\n"
             "  - Entity: 12345\n"
             "    TagComponent:\n"
@@ -4675,7 +4675,7 @@ Entities:
         // corrupt scene a different, plausible, wrong silhouette — the same
         // reasoning behind VehicleComponent::m_DriveMode.
         auto scene = Scene::Create();
-        const std::string yaml = std::string("Scene: Untitled\nVersion: 2\n") +
+        const std::string yaml = std::string("Scene: Untitled\nVersion: 3\n") +
                                  "Entities:\n" +
                                  "  - Entity: 424242\n" +
                                  "    TagComponent:\n" +

@@ -1,5 +1,5 @@
 Scene: ProceduralSkyTest.olo
-Version: 2
+Version: 3
 PostProcessSettings:
   TonemapOperator: 0
   Exposure: 1

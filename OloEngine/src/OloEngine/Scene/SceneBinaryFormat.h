@@ -122,8 +122,10 @@ namespace OloEngine
         // v10 (#1929): UIDataComponent joins the binary component blocks.
         // v11 (#2078): additional fields on four UI widgets.
         // v12 (#2086): CrowdAnimationComponent gains m_ShadowCascadeMask.
-        constexpr u32 CurrentVersion = 12;
-        constexpr u32 MinSupportedVersion = 12;
+        // v14 (#2190): TimeOfDayComponent loses m_SkyExposureDay and every
+        // WeatherPreset gains Haze.
+        constexpr u32 CurrentVersion = 14;
+        constexpr u32 MinSupportedVersion = 14;
 
         // Per-entity storage kind (the u8 that prefixes each EntityRecord).
         enum EntityKind : u8

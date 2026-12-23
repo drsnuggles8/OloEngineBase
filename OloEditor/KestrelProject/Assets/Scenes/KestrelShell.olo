@@ -1,5 +1,5 @@
 Scene: KestrelShell
-Version: 2
+Version: 3
 # Loose project data staged by GameBuildPipeline's scene reference scan once #1732 supplies it.
 Credits: Assets/Credits/Credits.yaml
 # The same render settings as KestrelStart.olo: the runtime keeps this scene on screen while the

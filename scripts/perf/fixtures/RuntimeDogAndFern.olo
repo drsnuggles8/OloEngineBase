@@ -1,7 +1,7 @@
 # Bound existing Dog coat and Poly Haven fern; opt-in Runtime pack evidence fixture.
 # Exported by RuntimeRepresentationStreamingPackTest.ExportAuthoredBoundDogAndFernForRuntimeEvidence.
 Scene: RuntimeDogAndFernResidency
-Version: 2
+Version: 3
 PostProcessSettings:
   TonemapOperator: 2
   Exposure: 1

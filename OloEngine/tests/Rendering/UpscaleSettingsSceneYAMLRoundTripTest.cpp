@@ -150,7 +150,7 @@ TEST(UpscaleSettingsSceneYAMLRoundTripTest, CloudGroundFadeIsAuthoredInTheSceneA
         Ref<Scene> scene = Scene::Create();
         scene->SetRenderingEnabled(false);
         const std::string settings = value.empty() ? "{ Exposure: 1.0 }" : "{ CloudGroundFade: " + value + " }";
-        EXPECT_TRUE(SceneSerializer(scene).DeserializeFromYAML("Scene: Fade\nVersion: 2\nPostProcessSettings: " + settings + "\nEntities: []\n")) << value;
+        EXPECT_TRUE(SceneSerializer(scene).DeserializeFromYAML("Scene: Fade\nVersion: 3\nPostProcessSettings: " + settings + "\nEntities: []\n")) << value;
         return scene->GetPostProcessSettings().CloudGroundFade;
     };
     EXPECT_EQ(load(""), 0.0f);

@@ -1,5 +1,5 @@
 Scene: Mountain
-Version: 2
+Version: 3
 Entities:
   - Entity: 173300000000001
     TagComponent:

@@ -1,5 +1,5 @@
 Scene: Drift.olo
-Version: 2
+Version: 3
 PostProcessSettings:
   TonemapOperator: 1
   Exposure: 1
