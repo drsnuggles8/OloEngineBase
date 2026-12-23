@@ -768,7 +768,7 @@ namespace Kestrel::GuestCrowd
             // the run that place is, the furthest being beside a station.
             [[nodiscard]] f32 Reach() const
             {
-                return std::max(Join, 29.0f) + kHeadingMetres;
+                return std::max(Join, 33.0f) + kHeadingMetres; // 13 m (kRingOuter) over the share in At
             }
 
             // The place on the run's centre line, straight on past its two ends.
@@ -1329,7 +1329,8 @@ namespace Kestrel::GuestCrowd
             out.Along = crashAt + further;
             if (casualty && casualty->Taken > 0.0f)
             {
-                // On the sled, on its back, straight down its lane.
+                // On the sled, on its back, straight down its lane. Whoever lay another way is turned over at
+                // once: the rescuers stand before them.
                 RunLine sled(path, guest, motion, cruising);
                 sled.Cycles = sled.Width = 0.0f;
                 const f32 from = out.Along;
@@ -1337,7 +1338,7 @@ namespace Kestrel::GuestCrowd
                 const f32 joined = Ease((out.Along - from) / std::max(std::min(12.0f, 0.5f * (path.Length - from)), 0.1f));
                 const PathSample here = SampleAt(path, out.Along);
                 const glm::vec3 lane = sled.At(out.Along);
-                out.Position = over(here, lane + (out.Position - sled.At(from)) * (1.0f - joined), std::numeric_limits<f32>::max());
+                out.Position = over(here, lane + (out.Position - sled.At(from)) * (1.0f - joined), std::numeric_limits<f32>::max()) + glm::vec3(0.0f, height * (1.0f - joined), 0.0f);
                 out.Yaw = MixAngle(out.Yaw, YawOf(RunLine::Flat(here)), joined);
                 const glm::vec3 level = RunLine::Flat(here);
                 out.Ground = glm::normalize(glm::cross(here.Tangent, glm::vec3(level.z, here.CrossGrade, -level.x)));
