@@ -29,9 +29,6 @@ def unit(person, salt):
 # half gauge, seats, rope speed and spacing, rope height at the station and on a tower, where the guide wheels stand, the
 # way of the queue and to the mark, the mark, how far a rider is ahead of the grip, how long it is taken, the attendant.
 
-WOOD = (.86, .58, .20)
-
-
 def lifts():
     g = .9
     tow = dict(folder="RopeTow", names=("RopeTowDrive", "RopeTowPost", None, "RopeTowReturn"), g=g, seats=1, speed=2.5, spacing=15.0, rope=1.0, tower=1.12, level=1.35, first=14.0,
@@ -254,10 +251,6 @@ def load(path):
 
 
 def copy_of(root, meshes):
-    if not meshes:
-        twin = root.copy()
-        bpy.context.scene.collection.objects.link(twin)
-        return twin, []
     twin = bpy.data.objects.new(root.name, None)
     bpy.context.scene.collection.objects.link(twin)
     out = []
@@ -356,12 +349,7 @@ def film_lift(scene, camera, bodies, fps, kind, models):
             root, _ = load(snowy if snowy.exists() else folder / (name + ".gltf"))
             film.put(root, frame_at(where))
         carriers = []
-        handle = folder / ((lift["names"][2] or "RopeTowHandle") + ".gltf")
-        if handle.exists():
-            root, meshes = load(handle)
-        else:  # LiftVisuals.cpp builds this one from three boxes
-            root = film.stand_in([((.16, .16, .28), (0, 0, 0), WOOD), ((.06, .30, .06), (0, -.19, 0), WOOD), ((.46, .09, .09), (0, -.35, 0), WOOD)])
-            meshes = []
+        root, meshes = load(folder / ((lift["names"][2] or "RopeTowHandle") + ".gltf"))
         for _ in range(6):
             twin, own = copy_of(root, meshes)
             carriers.append((twin, Bar(own) if lift["folder"] == "TBar" else None))

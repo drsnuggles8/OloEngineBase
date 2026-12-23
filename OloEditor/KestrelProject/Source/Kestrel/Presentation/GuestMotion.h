@@ -81,6 +81,9 @@ namespace Kestrel::GuestMotion
     // First day, holiday skier, good, racer.
     inline constexpr u32 kAbilities = 4;
 
+    // From this one on they plant a pole for every turn.
+    inline constexpr u32 kPlantsFrom = 2;
+
     // How somebody of an ability turns on such ground: the clip, and the line it was
     // made for. Two turns take Length metres of the run and swing Width metres to
     // either side.

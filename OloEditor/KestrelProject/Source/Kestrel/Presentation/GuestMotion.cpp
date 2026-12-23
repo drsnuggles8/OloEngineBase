@@ -153,13 +153,12 @@ namespace Kestrel::GuestMotion
         const auto reached = static_cast<u32>(std::ranges::count_if(FromSkill, [skill](u32 from)
                                                                     { return skill >= from; }));
         const Turns& usual = Rows[std::max(reached, 1u) - 1 + (grade >= SteepGrade ? kAbilities : 0)];
-        constexpr u32 plantsFrom = 2;
-        if (usual.Ability < plantsFrom || usual.Width <= room)
+        if (usual.Ability < kPlantsFrom || usual.Width <= room)
             return usual;
         const Turns* narrowest = &usual;
         for (const Turns& row : Rows)
         {
-            if (row.Ability >= plantsFrom && row.Width < narrowest->Width)
+            if (row.Ability >= kPlantsFrom && row.Width < narrowest->Width)
                 narrowest = &row;
         }
         return *narrowest;
