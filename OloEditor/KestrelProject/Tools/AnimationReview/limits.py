@@ -59,6 +59,10 @@ LIMITS = {
     # Weight. Where the weight presses on the snow, against what stands there.
     "off balance cm": (6, 15, "the weight's line, turning and speeding up included, beside the boots and skis; 15 needs a hand"),
     "falls faster than g": (1.05, 1.25, "down, times the earth's pull"),
+    # In the running game only (played.py), where the whole person is put somewhere sixty times a second.
+    "whole person turns deg/s": (120, 180, "a swing to a stop turns a skier by 90 to 120 in a second"),
+    "slides backwards s": (.1, .4, "faster than 1 m/s with the skis more than 100 degrees off the way"),
+    "off an even way cm": (5, 10, "between two pictures of a film with 20 a second: 10 is four times the earth's pull"),
     # Many at once.
     "same pose beside % ": (8, 20, "of neighbours within 1.7 m who play one movement within a twentieth of each other"),
 }
