@@ -462,7 +462,8 @@ namespace Kestrel::Tests
                                                                      << static_cast<u32>(proxy.Pose) << " at " << proxy.Hold;
                             }
                             else if (proxy.Pose != GC::Clip::Queue)
-                                ASSERT_LT(std::abs(std::remainder(proxy.Hold - last.Hold, 1.0f)), 0.05f) << now << " s: clip " << static_cast<u32>(proxy.Pose);
+                                // A quarter of Lie ends as it begins.
+                                ASSERT_LT(std::abs(std::remainder(proxy.Hold - last.Hold, proxy.Pose == GC::Clip::Lie ? 0.25f : 1.0f)), 0.05f) << now << " s: clip " << static_cast<u32>(proxy.Pose);
                             last = proxy;
                         }
                     }
@@ -660,6 +661,7 @@ namespace Kestrel::Tests
                 }
                 last = proxy;
             }
+            EXPECT_GT(most, least + 0.1f) << "it lifts its head";
         }
         EXPECT_GT(lying, 5'000u);
     }
@@ -823,7 +825,7 @@ namespace Kestrel::Tests
                         last = proxy;
                     }
                     EXPECT_TRUE(IsDown(last.Pose));
-                    EXPECT_GT(last.Hold, 0.98f) << "clip " << static_cast<u32>(last.Pose);
+                    EXPECT_TRUE(last.Pose == GC::Clip::Lie || last.Hold > 0.98f) << "clip " << static_cast<u32>(last.Pose);
                 }
             }
         }
@@ -837,9 +839,17 @@ namespace Kestrel::Tests
             {
                 guest = Skier(serial, 500, 7, 2);
                 guest.Day.Injured = 1;
-                GC::Proxy last;
-                ASSERT_TRUE(GC::MapGuest(guest, world, static_cast<f64>(guest.WakeAt), 0.0f, last));
-                EXPECT_TRUE(last.Pose == GC::Clip::FallSlide || last.Pose == GC::Clip::FallSpin) << "guest " << serial << ", clip " << static_cast<u32>(last.Pose);
+                bool fell = false;
+                for (f64 now = static_cast<f64>(guest.Since); now < static_cast<f64>(guest.WakeAt); now += 0.1)
+                {
+                    GC::Proxy last;
+                    ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, last));
+                    if (!IsFall(last.Pose))
+                        continue;
+                    fell = true;
+                    ASSERT_TRUE(last.Pose == GC::Clip::FallSlide || last.Pose == GC::Clip::FallSpin) << "guest " << serial << ", clip " << static_cast<u32>(last.Pose);
+                }
+                EXPECT_TRUE(fell);
             }
         }
 
@@ -991,7 +1001,8 @@ namespace Kestrel::Tests
             ASSERT_TRUE(GC::MapGuest(guest, world, 1'000.0, static_cast<f32>(second), proxy));
             pastimes.insert(proxy.Pose);
         }
-        EXPECT_EQ(pastimes, (std::set{ GC::Clip::Queue, GC::Clip::Wait, GC::Clip::WaitCold, GC::Clip::AtEase })) << "standing, with something to do now and then, and nobody to talk to";
+        pastimes.erase(GC::Clip::Queue); // for a moment between two of them
+        EXPECT_EQ(pastimes, (std::set{ GC::Clip::Wait, GC::Clip::WaitCold, GC::Clip::AtEase })) << "standing, with something to do now and then, and nobody to talk to";
         const f32 distance = glm::distance(proxy.Position, glm::vec3(0.0f, 100.0f, 0.0f));
         EXPECT_GE(distance, 2.0f - 1e-3f);
         EXPECT_LE(distance, 6.0f + 1e-3f);

@@ -533,6 +533,80 @@ namespace Kestrel::Tests
 
     // The game cuts the model at two heights and stretches what lies between. A cable that reached
     // past a cut stood out of the drum by a metre and a half.
+    // A film showed everybody sitting behind the backrest, a hand's breadth in the hanger. The
+    // body's measures are those of the skier's Chair and TBar clips, metres ahead of its feet's
+    // middle and above the snow (Loden, the roomiest of the three).
+    TEST(KestrelLiftModels, RidersSitOnTheSlatsAndInFrontOfTheBackrest)
+    {
+        constexpr f32 seatDrop = 2.40f; // LiftVisuals: a chair's rider is this far below the grip
+        struct Body
+        {
+            f32 Low, High; // above the snow
+            f32 Back;      // its hindmost point
+        };
+        constexpr Body hips{ 0.53f, 0.64f, -0.31f };
+        constexpr Body chest{ 0.73f, 1.10f, -0.30f };
+        constexpr Body head{ 1.15f, 1.42f, -0.26f };
+        constexpr f32 knees = 0.21f; // the thighs' end
+        for (const auto& [file, seats] : { std::pair{ "SingleChair/SingleChairCarrier.gltf", 1u }, std::pair{ "DoubleChair/DoubleChairCarrier.gltf", 2u } })
+        {
+            SCOPED_TRACE(file);
+            const auto result = MeshImporterRegistry::Get().Import(ProjectDirectory() / "Assets/Models/Lifts" / file);
+            ASSERT_TRUE(result.Succeeded()) << result.Error;
+            Lifts::Machine machine;
+            machine.Aerial = true;
+            machine.CarrierCapacity = seats;
+            machine.RopeSpeedMm = 2'000;
+            const f32 forward = LiftBoarding::PlanValley(machine, 1.2f).CarrierForward;
+            // The game turns the chair round: what is behind the rider has a positive z in the file.
+            // By triangles: a plank has its corners only at its two ends.
+            const auto& vertices = result.Source->GetVertices();
+            const auto& indices = result.Source->GetIndices();
+            const auto frontOf = [&](const Body& body, f32 half)
+            {
+                const f32 middle = seats > 1 ? 0.28f : 0.0f;
+                f32 front = -10.0f;
+                for (i32 i = 0; i + 2 < indices.Num(); i += 3)
+                {
+                    glm::vec3 low(10.0f), high(-10.0f);
+                    for (i32 corner = 0; corner < 3; ++corner)
+                    {
+                        const auto& at = vertices[static_cast<i32>(indices[i + corner])].Position;
+                        const glm::vec3 turned(-at.x, at.y + seatDrop, -at.z);
+                        low = glm::min(low, turned);
+                        high = glm::max(high, turned);
+                    }
+                    if (high.y > body.Low && low.y < body.High && high.x > middle - half && low.x < middle + half && high.z < -0.25f)
+                        front = std::max(front, high.z);
+                }
+                return front;
+            };
+            ASSERT_GT(frontOf(chest, 0.15f), -1.0f) << "control: there is a backrest";
+            EXPECT_GT(forward + chest.Back, frontOf(chest, 0.15f)) << "the chest is in front of the planks";
+            if (seats == 1)
+            {
+                ASSERT_GT(frontOf(head, 0.12f), -1.0f) << "control: the hanger goes up behind the head";
+                EXPECT_GT(forward + head.Back, frontOf(head, 0.12f)) << "and the head in front of the hanger";
+            }
+            else
+                EXPECT_LT(frontOf(head, 0.12f), -1.0f) << "the hanger goes up between the two";
+            EXPECT_LT(forward + chest.Back, frontOf(chest, 0.15f) + 0.20f) << "but near enough to lean back";
+            f32 seatFront = -10.0f, seatBack = 10.0f;
+            for (const auto& vertex : vertices)
+            {
+                if (vertex.Position.y < -1.95f)
+                {
+                    seatFront = std::max(seatFront, -vertex.Position.z);
+                    seatBack = std::min(seatBack, -vertex.Position.z);
+                }
+            }
+            ASSERT_LT(seatBack, seatFront - 0.3f);
+            EXPECT_GT(forward + hips.Back, seatBack) << "the hips are on the seat";
+            EXPECT_LT(forward - 0.09f, seatFront) << "all of them";
+            EXPECT_GT(forward + knees, seatFront) << "and the legs hang over its front";
+        }
+    }
+
     TEST(KestrelLiftModels, TheTBarModelComesApartAtTheCable)
     {
         const auto result = MeshImporterRegistry::Get().Import(ProjectDirectory() / "Assets/Models/Lifts/TBar/TBarCarrier.gltf");
@@ -1080,7 +1154,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(proxy.Pose, GuestCrowd::Clip::Chair) << "1.7 s after its chair passed the wheel it sits";
         EXPECT_LT(glm::distance(proxy.Position, glm::vec3(first.Transform[3])), 1e-5f);
         const auto grip = sample(9.9).Grips[first.Grip];
-        EXPECT_LT(glm::distance(grip * glm::vec4(-0.28f, -2.40f, -0.42f, 1), first.Transform[3]), 1e-4f);
+        EXPECT_LT(glm::distance(grip * glm::vec4(-0.28f, -2.40f, -0.05f, 1), first.Transform[3]), 1e-4f);
         EXPECT_LE(std::abs(proxy.Roll), sample(9.9).SwingLimit);
         auto& wind = scene.GetWindSettings();
         wind.Enabled = true;
@@ -1210,12 +1284,14 @@ namespace Kestrel::Tests
         };
 
         // The pose a clip's phase stands for where clips meet: 0 standing, from 1 on
-        // the carrier, by what the hand holds; nothing in between.
-        [[nodiscard]] i32 HeldBy(GuestCrowd::Clip clip)
+        // the carrier, by what the hand holds; 5 sliding straight on; nothing in between.
+        [[nodiscard]] i32 HeldBy(const GuestCrowd::Proxy& proxy)
         {
             using enum GuestCrowd::Clip;
-            switch (clip)
+            switch (proxy.Pose)
             {
+                case GetOff: // four quarters, by what lets go
+                    return std::array{ 2, 3, 4, 1 }[std::min(static_cast<sizet>(4.0f * proxy.Hold), sizet{ 3 })];
                 case Chair:
                 case BoardChair:
                     return 1;
@@ -1254,8 +1330,24 @@ namespace Kestrel::Tests
                 case BoardChair:
                 case BoardBarRight:
                 case BoardRope:
-                    return isAt(0.0f) ? std::optional(0) : isAt(1.0f) ? std::optional(HeldBy(proxy.Pose))
+                    return isAt(0.0f) ? std::optional(0) : isAt(1.0f) ? std::optional(HeldBy(proxy))
                                                                       : std::nullopt;
+                case AtEase:
+                    return isAt(0.0f) || isAt(1.0f) ? std::optional(0) : std::nullopt;
+                case SetOff:
+                    return isAt(0.0f) ? std::optional(0) : isAt(1.0f) ? std::optional(5)
+                                                                      : std::nullopt;
+                case GlideOut:
+                    return isAt(0.0f) || isAt(1.0f) ? std::optional(5) : std::nullopt;
+                case GetOff:
+                {
+                    // In the middle of its quarter it slides.
+                    const f32 into = 4.0f * phase - std::floor(4.0f * phase);
+                    return into < 0.07f ? std::optional(HeldBy(proxy)) : std::abs(into - 0.5f) < 0.07f ? std::optional(5)
+                                                                                                       : std::nullopt;
+                }
+                case Straight:
+                    return 5;
                 case Chair:
                 case TBar:
                 case TBarRight:
@@ -1266,7 +1358,7 @@ namespace Kestrel::Tests
                     // Held by the ride: a clip that runs by itself (-1) meets nothing.
                     if (phase < 0.0f)
                         return std::nullopt;
-                    return std::abs(std::remainder(phase, 1.0f)) < 0.034f ? std::optional(HeldBy(proxy.Pose)) : std::nullopt;
+                    return std::abs(std::remainder(phase, 1.0f)) < 0.034f ? std::optional(HeldBy(proxy)) : std::nullopt;
                 default:
                     return std::nullopt;
             }
@@ -1374,15 +1466,16 @@ namespace Kestrel::Tests
                             const auto& pose = rider->second;
                             (pose.Grip >= 0 ? boarded : left).insert(id);
                             // Everybody holds what draws them up, with the hand on that side.
-                            const i32 held = HeldBy(proxy.Pose);
+                            const i32 held = HeldBy(proxy);
                             const i32 its = line.Machine.Aerial ? 1 : line.Bottom.Type == LiftBoarding::Kind::RopeTow ? 4
                                                                   : pose.Seat == 1                                    ? 3
                                                                                                                       : 2;
                             ASSERT_TRUE(held == 0 || (proxy.Hold >= 0.0f && proxy.Hold < 1.0f)) << "guest " << id << " at " << seconds << " s";
-                            ASSERT_TRUE(held == its || (held == 0 && pose.FromTop >= line.Top.Release + (LiftBoarding::kLeaveSeconds - 0.05f) * line.Bottom.RopeSpeed * static_cast<f32>(line.ArcScale))) << "guest " << id << " at " << seconds << " s, seat " << pose.Seat << ", clip " << static_cast<u32>(proxy.Pose);
-                            if (!line.Machine.Aerial && pose.Grip >= 0 && proxy.Ground.y < 0.99999f)
+                            ASSERT_TRUE(held == its || (held == 0 && pose.FromTop >= line.Top.Release + (LiftBoarding::kGetOffSeconds - 0.05f) * line.Bottom.RopeSpeed * static_cast<f32>(line.ArcScale))) << "guest " << id << " at " << seconds << " s, seat " << pose.Seat << ", clip " << static_cast<u32>(proxy.Pose);
+                            if (!line.Machine.Aerial && pose.Grip >= 0 && pose.Since > line.Bottom.TakenAfter() && pose.FromTop < line.Top.Release && proxy.Ground.y < 0.99999f)
                             {
-                                // However steep it is, what it holds stays under the rope.
+                                // However steep it is, what it holds stays under the rope. The grip is the
+                                // rider's before the bar comes to where they wait, and after they let it go.
                                 const f32 hold = its == 4 ? 0.80f : 0.95f;
                                 const glm::vec3 off = proxy.Position + GuestCrowd::BodyUp(proxy) * hold - glm::vec3(pose.Transform[3]);
                                 ASSERT_LT(glm::length(glm::vec2(off.x, off.z)), 0.01f) << "guest " << id << " at " << seconds << " s";

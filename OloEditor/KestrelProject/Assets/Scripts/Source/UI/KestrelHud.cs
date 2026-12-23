@@ -100,7 +100,7 @@ namespace Kestrel.UI
         private float m_HoverAge;
         private ulong m_ReturnLift;
         private ulong m_PresentedSnow;
-        private bool m_PresentedLeftPanel;
+        private (bool Open, bool Finance) m_PresentedLeftPanel;
         private long m_ReturnVersion;
         private string m_ReturnLabel;
         private readonly Dictionary<ulong, ulong> m_Tests = new Dictionary<ulong, ulong>();
@@ -865,8 +865,8 @@ namespace Kestrel.UI
             }
             var uiState = (m_SelectedLift, m_SelectedBuilding, m_ShowDetail, shown, m_Feed.DismissedCount, textScale, HudLayout.Revision);
             ulong snow = m_BuildMode?.Construction.Snow.Version ?? 0;
-            bool leftPanel = LeftPanelOpen();
-            if (leftPanel != m_PresentedLeftPanel || snow != m_PresentedSnow || m_View.Revision != m_PresentedRevision || !uiState.Equals(m_PresentedUiState) || m_Advance.Revision != m_PresentedAdvance)
+            var leftPanel = (LeftPanelOpen(), m_Finance.IsOpen);
+            if (!leftPanel.Equals(m_PresentedLeftPanel) || snow != m_PresentedSnow || m_View.Revision != m_PresentedRevision || !uiState.Equals(m_PresentedUiState) || m_Advance.Revision != m_PresentedAdvance)
             {
                 m_PresentedSnow = snow;
                 m_PresentedLeftPanel = leftPanel;
@@ -884,6 +884,7 @@ namespace Kestrel.UI
         // The tools, maps and the problems sign follow what is open and where the readouts end.
         private void LayEdges()
         {
+            HudLayout.Set(barRight: m_TopBar.Right, barBottom: m_TopBar.Bottom);
             m_Rail.Update(new RailState(m_Dock?.IsMenuOpen == true, m_Finance.IsOpen, m_Research.IsOpen, m_ResortPanel.IsOpen, m_Problems.IsOpen,
                                         m_Dock?.ActiveOverlay ?? MapOverlay.None, m_Problems.Problems.Count),
                           m_TopBar.Right, m_TopBar.Bottom, m_SpeedControls.Left, m_SpeedControls.Bottom, m_SpeedControls.SignTop);
@@ -1328,8 +1329,10 @@ namespace Kestrel.UI
             m_SpeedControls.Present(m_View, HudFormat.ClockState(m_View), m_Rail.SignWidth);
             m_TopBar.Present(m_View, shown, m_SpeedControls.Left - HudLayout.Margin - TopBarGap());
             // Words far past 300 % (a large minimum font size) can need more than their share of the row: the
-            // readouts then take all of it, and the speeds the next one.
-            if (m_TopBar.IsBound && m_TopBar.Right > m_SpeedControls.Left)
+            // readouts then take all of it, and the speeds the next one. In Alpine Enamel they do so above
+            // 250 % as well, where the readouts beside the speeds would push the tools a third down the canvas.
+            bool signs = KestrelStyle.Form == KestrelForm.Signs && UiText.Growth > 2.5f;
+            if (m_TopBar.IsBound && (m_TopBar.Right > m_SpeedControls.Left || (signs && m_TopBar.Bottom > 0.3f * HudLayout.Canvas.Y)))
             {
                 m_TopBar.Present(m_View, shown, HudLayout.Canvas.X - 2 * HudLayout.Margin);
                 m_SpeedControls.Present(m_View, HudFormat.ClockState(m_View), m_Rail.SignWidth, m_TopBar.Bottom + KestrelStyle.PanelGap);
@@ -1411,7 +1414,7 @@ namespace Kestrel.UI
             // Else left of the status column, as authored; further left as the panel grows.
             bool atRight = AdvanceAtRight;
             float right = atRight ? HudLayout.Margin : Math.Min(444, Math.Max(HudLayout.Margin, HudLayout.Canvas.X - HudLayout.RailRight - HudLayout.Margin - width));
-            float left = HudLayout.Canvas.X - right - width, top = form ? HudLayout.RightTop : Math.Max(48, HudLayout.RightTop - 4);
+            float left = HudLayout.Canvas.X - right - width, upper = atRight ? HudLayout.TopAtRight(width) : HudLayout.RightTop, top = form ? upper : Math.Max(48, upper - 4);
             float at = atRight ? m_AdvanceFrame.FitAtRight(head, y, foot, top) : m_AdvanceFrame.Fit(head, y, foot, HudLayout.RoomAt(top, left, left + width));
             m_Visibility.Place(status?.Entity, new Vector2(pad, at + 4), new Vector2(inner, words));
             float half = (inner - gap) * 0.5f;
@@ -1445,7 +1448,7 @@ namespace Kestrel.UI
 
         // At the lower left, over the undo buttons and a tool's line, beside the tools; to the right of a panel
         // that stands there. Each row as tall as its words need, the newest on top. The rows that fit two fifths
-        // of the canvas are shown; the others wait.
+        // of the canvas are shown; the others wait, all of them while the finance panel takes the whole height.
         private void LayFeed()
         {
             const float gap = 4;
@@ -1454,7 +1457,7 @@ namespace Kestrel.UI
             float want = 150 * g;
             for (int i = 0; i < m_ShownFeedRows; ++i)
                 want = Math.Max(want, Math.Min(most, UiText.Width(m_FeedText[i]) + textX + 8));
-            bool placed = HudLayout.PlaceFeed(want, Math.Min(want, 130 * g), LeftPanelOpen(), out float left, out float width, out float bottom);
+            bool placed = HudLayout.PlaceFeed(want, Math.Min(want, 130 * g), LeftPanelOpen(), out float left, out float width, out float bottom) && !m_Finance.IsOpen;
             float tall = placed ? Math.Min(HudLayout.Canvas.Y * 0.4f, bottom - HudLayout.LeftTop) : 0, y = 0;
             int rows = 0;
             for (; placed && rows < m_ShownFeedRows; ++rows)

@@ -139,8 +139,8 @@ namespace Kestrel.UI
             float demolish = removes ? Math.Max(78, UiText.Width(remove.Label) + 20) : 0;
             bool stacked = removes && details + demolish + 6 > width;
             float top = form ? KestrelChrome.Px(8) : 7, foot = top + buttonHeight * (stacked ? 2 : 1) + (stacked ? 5 : 0) + (form ? KestrelChrome.Px(20) : 10);
-            float at = m_LiftFrame.FitAtRight(head, y, foot, HudLayout.RightTop);
-            m_LiftFrame.MoveTo(-HudLayout.Margin - (form ? KestrelChrome.Px(14) : 0), HudLayout.RightTop);
+            float upper = HudLayout.TopAtRight(panel), at = m_LiftFrame.FitAtRight(head, y, foot, upper);
+            m_LiftFrame.MoveTo(-HudLayout.Margin - (form ? KestrelChrome.Px(14) : 0), upper);
             m_Visibility.SetShown(m_LiftFooterRule, !form);
             m_Visibility.Place(m_LiftFooterRule, new Vector2(0, at), new Vector2(panel, 1));
             SetRect(m_LiftDetailsLabel?.Entity, 0, 0, details, buttonHeight);
