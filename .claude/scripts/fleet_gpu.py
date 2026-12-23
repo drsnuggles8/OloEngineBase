@@ -51,10 +51,11 @@ Added by #2158, the quiet box. On a TIMING claim:
     waited_at       last seen waiting for such a build while it held the box
     unused_since    its run looks over: no session and no GPU process in its worktree
 
-and `gpu["quiet"]`, what every build-lock.ps1 obeys: {slug, for, grant, until, handover}. A running
+and `gpu["quiet"]`, what every build-lock.ps1 obeys: {slug, for, grant, until, handover, limit}. A running
 build of another worktree is frozen, and a waiting one of any worktree held off, until `until`, or
 until the entry or its claim is gone. It exists only while a run settles or measures, plus a bounded
-`handover` when the next timing claim is due already, so due runs share one quiet period.
+`handover` when the next timing claim is due already, so due runs share one quiet period (`limit`: its
+latest end, whichever claim is next).
 settle_quiet() derives it from the claims after every change; nothing else may keep it alive.
 """
 
@@ -327,15 +328,19 @@ def settle_quiet(gpu: dict, now: datetime, clear=None) -> None:
     Whatever takes a claim away must end here: the builds obey what is saved, and with no further
     fleet command nothing else lets them go on before `until`. `clear`: see _next_run().
 
-    A run that ended hands its quiet to the next due timing claim, for HANDOVER_MINUTES after its end
-    whoever that is by then: the builds stay frozen in between instead of running for a minute and
-    freezing again. With none due, the entry goes and the builds go on."""
+    A run whose claim ended hands its quiet to the next due timing claim, whoever that is by then, for
+    HANDOVER_MINUTES from the claim's end: the builds stay frozen in between instead of running for a
+    minute and freezing again. With none due, the entry goes and the builds go on."""
     quiet = gpu.get("quiet")
     if not quiet:
         return
     if quiet.get("handover"):
-        end = parse_time(quiet["until"])
-        _hand_over(gpu, _next_run(gpu, now, clear) if now < end else None, now, end)
+        limit, nxt = parse_time(quiet["limit"]), None
+        if now < limit:
+            # Without `clear` the first claim due may be one that has to wait for a build: the claim named
+            # before, as a rule by a caller that knew, stays the next one while it can.
+            nxt = _next_run(gpu, now, clear or (lambda e: e["slug"] == quiet["slug"])) or _next_run(gpu, now, clear)
+        _hand_over(gpu, nxt, now, limit)
         return
     claim = _holder_of_grant(gpu, quiet.get("grant"))
     if claim is not None and is_clocked(claim):
@@ -354,19 +359,19 @@ def settle_quiet(gpu: dict, now: datetime, clear=None) -> None:
                now + timedelta(minutes=HANDOVER_MINUTES))
 
 
-def _hand_over(gpu: dict, nxt: dict | None, now: datetime, until: datetime) -> None:
-    """The builds stand still for `nxt` from now, and go on with None. To `until` at most, and not past
+def _hand_over(gpu: dict, nxt: dict | None, now: datetime, limit: datetime) -> None:
+    """The builds stand still for `nxt` from now, and go on with None. To `limit` at most, and not past
     the last moment that run could still start in the window. Written anew at every look, because the
     next run can change (it withdraws, its worktree builds, or the box goes to the one behind it), and
-    the lock and `gpu start` go by the slug and owner named here. A change never moves the end later,
-    or runs that withdraw one after another would keep the builds frozen."""
+    the lock and `gpu start` go by the slug and owner named here. A change never moves `limit`, or runs
+    that withdraw one after another would keep the builds frozen."""
     if nxt is None:
         gpu.pop("quiet")
         return
     window_end = timing_window_end(now, active_window(gpu, now))
-    until = min(until, (window_end or now) - timedelta(minutes=max_minutes(nxt)))
+    until = min(limit, (window_end or now) - timedelta(minutes=max_minutes(nxt)))
     gpu["quiet"] = {"slug": nxt["slug"], **({"for": nxt["for"]} if nxt.get("for") else {}), "grant": None,
-                    "handover": True, "until": until.isoformat()}
+                    "handover": True, "until": until.isoformat(), "limit": limit.isoformat()}
 
 
 def ask_quiet(gpu: dict, slug: str, grant: str | None, now: datetime) -> tuple[int, str]:

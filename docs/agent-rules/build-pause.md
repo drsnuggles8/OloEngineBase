@@ -41,7 +41,7 @@ resumes it afterwards (#2158). Nothing is killed or restarted.
 | the run releases its claim | the next look at the ledger, within 5 s |
 | the run overruns, or `fleet.py`, the watcher or the session crashes | `gpu.quiet` carries its own end time, which the lock checks by itself |
 | the claim's `--pid` process | the lock checks that process on every look |
-| the next timing run withdraws, or turns out to wait for a build | the same command, or the watcher's next pass. With another run due behind it, the builds stay frozen for that one, but no longer than 10 min after the last run ended |
+| the next timing run withdraws, or turns out to wait for a build | the same command, or the watcher's next pass. With another run due behind it, the builds stay frozen for that one, but no longer than 10 min after the last run's claim ended |
 | a timing run without `--pid` crashes with its session | the watcher releases the claim after 5 min; without a watcher, its end time |
 | `gpu start` is killed while it waits | its request is a 2-minute lease |
 | the lock script is killed, or the user signs out | Windows: the suspension belongs to a handle of that script (`NtCreateProcessStateChange`) and ends with it |

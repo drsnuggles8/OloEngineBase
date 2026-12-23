@@ -272,7 +272,8 @@ class BatchTest(unittest.TestCase):
             start(gpu, "a", at(6, 50))
             fleet.gpu_release(gpu, "a", at(7, 5), usable=usable)
             return gpu
-        c_next = {"slug": "c", "for": "tree", "grant": None, "handover": True, "until": at(7, 10).isoformat()}
+        c_next = {"slug": "c", "for": "tree", "grant": None, "handover": True, "until": at(7, 10).isoformat(),
+                  "limit": at(7, 15).isoformat()}
 
         gpu = handed_over(lambda e: e["slug"] == "c")  # b has no session: c takes the box
         self.assertEqual((gpu["holder"]["slug"], gpu["quiet"]), ("c", c_next))
@@ -300,6 +301,29 @@ class BatchTest(unittest.TestCase):
             self.assertNotIn("for", gpu["quiet"])
         fleet.promote(gpu, at(1, 25), lambda e: False)
         self.assertNotIn("quiet", gpu)
+
+    def test_a_command_that_does_not_know_the_builds_keeps_the_gaps_run(self):
+        # b (53 min, last start 07:07) is first but has to wait for its own worktree's build, so c is next.
+        gpu = fleet.empty_gpu()
+        claim(gpu, "a", 20, at(6, 50))
+        claim(gpu, "b", 53, at(6, 50))
+        claim(gpu, "c", 10, at(6, 50))
+        start(gpu, "a", at(6, 50))
+        fleet.gpu_release(gpu, "a", at(7, 5), usable=lambda e: False, clear=lambda e: e["slug"] != "b")
+        c_next = dict(gpu["quiet"])
+        self.assertEqual((c_next["slug"], c_next["until"]), ("c", at(7, 15).isoformat()))
+        with tempfile.TemporaryDirectory() as tmp:  # a's session runs its start command once more
+            fleet.save(Path(tmp) / "ledger.json", {"holds": {}, "launches": {}, "gpu": gpu})
+            with mock.patch.object(fleet, "local_now", lambda: at(7, 6)), mock.patch("sys.stderr", io.StringIO()):
+                self.assertEqual(fleet.start_run(Path(tmp), "base", "a", "gone", 0), fleet.GPU_NO_CLAIM)
+            gpu = fleet.load(Path(tmp) / "ledger.json", {})["gpu"]
+        self.assertEqual(gpu["quiet"], c_next)
+
+        # b's build ended: b is next, to its own last start. When it leaves, c has the gap's whole time again.
+        fleet.promote(gpu, at(7, 6), lambda e: False, clear=lambda e: True)
+        self.assertEqual((gpu["quiet"]["slug"], gpu["quiet"]["until"]), ("b", at(7, 7).isoformat()))
+        fleet.promote(gpu, at(7, 8), lambda e: False, clear=lambda e: True)
+        self.assertEqual(gpu["quiet"], c_next)
 
     def test_a_run_that_never_started_hands_nothing_over(self):
         gpu = fleet.empty_gpu()
@@ -518,7 +542,8 @@ class StartRunTest(unittest.TestCase):
     def test_a_handed_over_quiet_is_not_kept_for_a_start_that_has_to_wait(self):
         def handover(gpu, look):
             if look == 1:
-                gpu["quiet"] = {"slug": "x", "grant": None, "handover": True, "until": at(1, 30).isoformat()}
+                gpu["quiet"] = {"slug": "x", "grant": None, "handover": True, "until": at(1, 30).isoformat(),
+                                "limit": at(1, 30).isoformat()}
         ticks = iter(range(0, 10_000, 5))
         code, _, _ = self.run_start([CONFIGURE], wait=1, during=handover, clock=lambda: float(next(ticks)))
         self.assertEqual(code, fleet.GPU_QUEUED)
