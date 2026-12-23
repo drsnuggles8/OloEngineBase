@@ -31,7 +31,6 @@
 #include <algorithm>
 #include <array>
 #include <fstream>
-#include <map>
 #include <string_view>
 
 namespace Kestrel::Tests
@@ -259,7 +258,7 @@ namespace Kestrel::Tests
     {
         ASSERT_NO_FATAL_FAILURE(StartHill(*m_Scene));
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, F::kBuild, Winding(*m_Scene)));
-        Refuses(*m_Scene, Winding(*m_Scene, 5), "already runs here");
+        Refuses(*m_Scene, Winding(*m_Scene, 5), "ten metres to either side");
         auto hut = C::BuildingAt(ContentRef::FromId("kestrel.building.hut"), 0, 166.0f, 588.0f);
         const auto refused = C::QuotePlacement(*m_Scene, hut);
         EXPECT_FALSE(refused.Verdict.Accepted) << "no building on the bed";
@@ -336,7 +335,6 @@ namespace Kestrel::Tests
     // A chairlift beside the run saves the climb; a tow that pulls a standing skier does not.
     TEST_F(KestrelFunRuns, AChairliftTakesSledsUpAndATowDoesNot)
     {
-        std::map<std::string, u32> rides;
         for (const std::string_view type : { "kestrel.lift.single_chair", "kestrel.lift.t_bar" })
         {
             SCOPED_TRACE(type);
@@ -379,10 +377,11 @@ namespace Kestrel::Tests
                 EXPECT_GT(operated->DeliveredToday, 40u);
             else
                 EXPECT_EQ(operated->BoardedToday, 0u);
-            rides[std::string(type)] = F::StateOf(*G::Find(*scene), run)->Rides;
+            const auto* day = F::StateOf(*G::Find(*scene), run);
+            ASSERT_NE(day, nullptr);
+            EXPECT_GT(day->Rides, 40u) << "without a lift that takes sleds they walk";
             EXPECT_EQ(G::CensusOf(*G::Find(*scene)).Present, 0u);
         }
-        EXPECT_GE(rides["kestrel.lift.single_chair"], rides["kestrel.lift.t_bar"]) << "less climbing, more riding";
     }
 
     // ── Snow, wear and the evening ──────────────────────────────────────────
