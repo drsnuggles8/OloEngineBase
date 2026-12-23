@@ -294,8 +294,7 @@ namespace OloEngine::ClearAir
                                 ground += parts.Ground;
                             }
                             out.Sky[static_cast<sizet>(row)] = sky / static_cast<f32>(kGlowDirections) * rounds;
-                            out.Ground[static_cast<sizet>(row)] = ground / static_cast<f32>(kGlowDirections) * rounds;
-                        });
+                            out.Ground[static_cast<sizet>(row)] = ground / static_cast<f32>(kGlowDirections) * rounds; });
             return glow;
         }
 

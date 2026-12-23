@@ -26,7 +26,7 @@ namespace OloEngine
         std::array<glm::vec3, kProbes> Light{};
         glm::vec3 SunDirection = glm::vec3(0.0f, 1.0f, 0.0f);
         glm::vec3 MoonDirection = glm::vec3(0.0f, -1.0f, 0.0f);
-        f32 StarTurn = 0.0f;  // radians
+        f32 StarTurn = 0.0f; // radians
         // How far each may move before it is seen to; 0 = it is not in the picture.
         f32 SunStep = 0.0f;
         f32 MoonStep = 0.0f;
@@ -52,9 +52,9 @@ namespace OloEngine
       public:
         struct Step
         {
-            bool Starts = false;   // take the sky of now for the picture that begins
+            bool Starts = false; // take the sky of now for the picture that begins
             u32 FirstFace = 0;
-            u32 FaceCount = 0;     // 0 = paint nothing
+            u32 FaceCount = 0;      // 0 = paint nothing
             bool Completes = false; // the picture is whole after these faces: show it
         };
 

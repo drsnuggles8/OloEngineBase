@@ -26,9 +26,9 @@ namespace OloEngine
         // Day.
         glm::vec3 SunDirection = glm::vec3(0.0f, 1.0f, 0.0f); // toward the sun (unit); below the horizon too
         ClearAir::Air Air;
-        f32 SunStrength = 3.0f;   // the sun's light above the air, in the units of a directional light's intensity
-        f32 SunDiskLight = 1.0f;  // multiplier on the drawn disc's brightness
-        f32 SunDiskSize = 1.0f;   // multiplier on the disc's angular radius (0.27 degrees)
+        f32 SunStrength = 3.0f;  // the sun's light above the air, in the units of a directional light's intensity
+        f32 SunDiskLight = 1.0f; // multiplier on the drawn disc's brightness
+        f32 SunDiskSize = 1.0f;  // multiplier on the disc's angular radius (0.27 degrees)
         bool ShowSunDisk = true;
 
         // Night.
