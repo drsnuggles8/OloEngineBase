@@ -141,6 +141,7 @@
 #include "OloEngine/Renderer/DDGI/DDGIProbeUpdatePass.h"
 #include "OloEngine/Renderer/LightProbeVolumeAsset.h"
 #include "OloEngine/Terrain/TerrainData.h"
+#include "OloEngine/Terrain/GroundMark.h"
 #include "OloEngine/Terrain/TerrainDataOverlay.h"
 #include "OloEngine/Terrain/TerrainFrame.h"
 #include "OloEngine/Scene/TerrainGround.h"
@@ -1188,6 +1189,23 @@ namespace OloEngine
         m_PendingEntityCommands.Add(std::move(cmd));
     }
 
+    void Scene::ScriptSetGroundMark(UUID id, Ref<Texture2D> texture, const GroundMarkPlacement& placement)
+    {
+        if (!id)
+            return;
+        std::scoped_lock lock(m_EntityCommandMutex);
+        PendingEntityCommand cmd;
+        cmd.m_Kind = PendingEntityCommand::Kind::SetGroundMark;
+        cmd.m_EntityID = id;
+        cmd.m_Texture = std::move(texture);
+        cmd.m_Translation = placement.Centre;
+        cmd.m_Scale = placement.Size;
+        cmd.m_MarkSettings = glm::vec3(placement.Axis, placement.Opacity);
+        cmd.m_MarkBlend = std::to_underlying(placement.Blend);
+        cmd.m_MarkOrder = placement.Order;
+        m_PendingEntityCommands.Add(std::move(cmd));
+    }
+
     void Scene::ScriptDestroyEntity(UUID entityID)
     {
         if (!entityID)
@@ -1489,6 +1507,18 @@ namespace OloEngine
                 presentation.Brightness = cmd.m_OverlaySettings.z;
                 presentation.Region = { glm::vec2(cmd.m_OverlayRegion), glm::vec2(cmd.m_OverlayRegion.z, cmd.m_OverlayRegion.w) };
                 (void)PlaceTerrainOverlay(*this, *terrain, cmd.m_Texture, presentation);
+                return;
+            }
+            case PendingEntityCommand::Kind::SetGroundMark:
+            {
+                GroundMarkPlacement placement;
+                placement.Centre = cmd.m_Translation;
+                placement.Size = cmd.m_Scale;
+                placement.Axis = glm::vec2(cmd.m_MarkSettings);
+                placement.Opacity = cmd.m_MarkSettings.z;
+                placement.Blend = static_cast<GroundMarkBlend>(cmd.m_MarkBlend);
+                placement.Order = cmd.m_MarkOrder;
+                (void)SetGroundMark(*this, cmd.m_EntityID, cmd.m_Texture, placement);
                 return;
             }
             case PendingEntityCommand::Kind::DestroyEntity:
@@ -18108,6 +18138,11 @@ namespace OloEngine
                 for (auto entity : decalView)
                 {
                     auto const& decal = decalView.get<DecalComponent>(entity);
+                    // A ground mark has a place in the drawing order and may dye the ground
+                    // instead of covering it. One that has faded out costs no draw.
+                    const auto* mark = m_Registry.try_get<GroundMarkDraw>(entity);
+                    if (mark && !(decal.m_Color.a > 0.0f))
+                        continue;
 
                     // Clamp decal size to a minimum epsilon to prevent singular
                     // (non-invertible) transforms that produce NaN/Inf.
@@ -18159,7 +18194,9 @@ namespace OloEngine
                         rmaTextureID,
                         static_cast<DrawDecalCommand::DecalMode>(decal.m_Mode),
                         decal.m_Transparent,
-                        static_cast<i32>(std::to_underlying(entity)));
+                        static_cast<i32>(std::to_underlying(entity)),
+                        mark ? Renderer3D::DecalMark{ .Order = mark->Order, .Dye = mark->Blend == GroundMarkBlend::Dye, .Active = true }
+                             : Renderer3D::DecalMark{});
 
                     if (packet)
                     {

@@ -20,6 +20,7 @@
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Renderer/Font.h"
 #include "OloEngine/Renderer/Texture.h"
+#include "OloEngine/Terrain/GroundMark.h"
 #include "OloEngine/Terrain/TerrainDataOverlay.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Streaming/SceneStreamer.h"
@@ -4512,6 +4513,96 @@ namespace OloEngine
         return terrain && IsTerrainOverlayShown(*scene, *terrain);
     }
 
+    // Ground marks (GroundMark.h): a tool's drawing on the ground. Presentation only. The image is
+    // baked and uploaded here; the entity changes at the scene's next structural drain. Positions are
+    // in the scene's coordinates. Every call returns null when queued, else why not.
+    static_assert(sizeof(GroundBandStyle) == 28 * 4 && sizeof(GroundDiscStyle) == 9 * 4, "GroundMark.cs mirrors these field for field");
+
+    static u64 GroundMark_NewId()
+    {
+        return static_cast<u64>(UUID());
+    }
+
+    // `line` is X, Z and half width per point. The band is its piece from point `first` to point
+    // `last`; the rest of the line only shapes the outline, so the pieces of one line, each a mark
+    // of its own, join without a seam and an edit redraws only what it changed.
+    static MonoString* GroundMark_SetBand(u64 id, MonoArray* line, u32 first, u32 last, GroundBandStyle* style, f32 start, u8 blend, u8 order,
+                                          f32 low, f32 high)
+    {
+        Scene* scene = ScriptEngine::GetSceneContext();
+        if (!scene)
+            return ScriptEngine::CreateString("no scene is running");
+        if (id == 0 || !line || !style || blend > static_cast<u8>(GroundMarkBlend::Dye) || !std::isfinite(low) || !std::isfinite(high) || high < low)
+            return ScriptEngine::CreateString("the band's settings are invalid");
+        const auto values = static_cast<sizet>(mono_array_length(line));
+        const sizet count = values / 3;
+        if (values % 3 != 0 || first >= last || last >= count)
+            return ScriptEngine::CreateString("the band needs X, Z and a half width per point, and a piece inside the line");
+        const auto* xzw = reinterpret_cast<const f32*>(mono_array_addr_with_size(line, sizeof(f32), 0));
+        TArray<GroundBandPoint> points;
+        points.Reserve(static_cast<i32>(count));
+        for (sizet i = 0; i < count; ++i)
+            points.Add({ { xzw[i * 3], xzw[i * 3 + 1] }, xzw[i * 3 + 2] });
+        // Only what lies near the piece can touch it.
+        constexpr sizet kNear = 24;
+        const std::span<const GroundBandPoint> all(points.GetData(), count);
+        const sizet before = first > kNear ? first - kNear : 0, after = std::min(count - 1, static_cast<sizet>(last) + kNear);
+        TArray<GroundBandNeighbour> neighbours;
+        if (before < first)
+            neighbours.Add({ all.subspan(before, first - before + 1), true });
+        if (after > last)
+            neighbours.Add({ all.subspan(last, after - last + 1), false });
+        const auto mode = static_cast<GroundMarkBlend>(blend);
+        const GroundMarkImage image = BakeGroundBand(all.subspan(first, last - first + 1),
+                                                     std::span<const GroundBandNeighbour>(neighbours.GetData(), static_cast<sizet>(neighbours.Num())), *style, mode, start);
+        if (image.IsEmpty())
+            return ScriptEngine::CreateString("the band has a point, width or colour that is not finite, or a width of 0");
+        std::string reason;
+        Ref<Texture2D> texture = CreateGroundMarkTexture(image, reason);
+        if (!texture)
+            return ScriptEngine::CreateString(reason.c_str());
+        scene->ScriptSetGroundMark(UUID(id), std::move(texture), PlacementOf(image, low, high, mode, order));
+        return nullptr;
+    }
+
+    // `repaint` false moves or scales the spot and keeps its image.
+    static MonoString* GroundMark_SetDisc(u64 id, glm::vec3* centre, f32 radius, GroundDiscStyle* style, bool repaint, u8 blend, u8 order)
+    {
+        Scene* scene = ScriptEngine::GetSceneContext();
+        if (!scene)
+            return ScriptEngine::CreateString("no scene is running");
+        if (id == 0 || !centre || !style || blend > static_cast<u8>(GroundMarkBlend::Dye) || !std::isfinite(radius) || radius <= 0.0f)
+            return ScriptEngine::CreateString("the spot's settings are invalid");
+        GroundMarkPlacement placement;
+        placement.Centre = *centre;
+        // The spot's square and the image's border, and room for steep ground inside it.
+        const f32 side = 2.0f * radius * 128.0f / 124.0f;
+        placement.Size = { side, 24.0f + 4.0f * radius, side };
+        placement.Blend = static_cast<GroundMarkBlend>(blend);
+        placement.Order = order;
+        if (!placement.IsValid())
+            return ScriptEngine::CreateString("the spot's position is not finite");
+        Ref<Texture2D> texture;
+        if (repaint)
+        {
+            const GroundMarkImage image = BakeGroundDisc(*style, placement.Blend);
+            std::string reason = "the spot's colours are not finite";
+            if (!image.IsEmpty())
+                texture = CreateGroundMarkTexture(image, reason);
+            if (!texture)
+                return ScriptEngine::CreateString(reason.c_str());
+        }
+        scene->ScriptSetGroundMark(UUID(id), std::move(texture), placement);
+        return nullptr;
+    }
+
+    // Queued behind every earlier change to the mark.
+    static void GroundMark_Remove(u64 id)
+    {
+        if (Scene* scene = ScriptEngine::GetSceneContext(); scene && id != 0)
+            scene->ScriptDestroyEntity(UUID(id));
+    }
+
     // Content definitions (issue #1843): read-only, project-wide, no scene needed.
     // Results of the GameContent_* getters, mirrored by GameContent.cs, which turns
     // each failure into an exception naming the definition and field.
@@ -5497,6 +5588,10 @@ namespace OloEngine
         OLO_ADD_INTERNAL_CALL(TerrainOverlay_Show);
         OLO_ADD_INTERNAL_CALL(TerrainOverlay_Hide);
         OLO_ADD_INTERNAL_CALL(TerrainOverlay_IsShown);
+        OLO_ADD_INTERNAL_CALL(GroundMark_NewId);
+        OLO_ADD_INTERNAL_CALL(GroundMark_SetBand);
+        OLO_ADD_INTERNAL_CALL(GroundMark_SetDisc);
+        OLO_ADD_INTERNAL_CALL(GroundMark_Remove);
         OLO_ADD_INTERNAL_CALL(GameState_GetVersion);
         OLO_ADD_INTERNAL_CALL(GameState_GetRowCount);
         OLO_ADD_INTERNAL_CALL(GameState_ReadColumn);
