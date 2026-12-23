@@ -887,6 +887,17 @@ namespace Kestrel::Tests
         EXPECT_NEAR(end[3].y, 0.0f, 1e-4f);
         EXPECT_LT(glm::distance(glm::vec3(end[3]), clear), 0.4f);
         EXPECT_NEAR(glm::distance(end[3], frame.Riders.at(12).Transform[3]), 0.56f, 1e-3f);
+
+        // Of two rides that end inside a tick the later one says where a guest sat, in whichever
+        // order the lifts are drawn (#2191).
+        ASSERT_TRUE(frame.Seats.contains(11));
+        const auto own = frame.Seats.at(11);
+        for (const f64 later : { 5.0, -5.0 })
+        {
+            frame.Seats[11] = { own.Lift + 1, 1u - own.Index, own.Delivery + later };
+            sample(contact + 6.0);
+            EXPECT_EQ(frame.Seats.at(11).Lift, later > 0.0 ? own.Lift + 1 : own.Lift);
+        }
     }
 
     TEST_F(KestrelLiftTool, RidersOnASlopeBoardOverTheDeckAndMeetTheSnowAfterAStop)
