@@ -67,6 +67,7 @@ namespace Kestrel::PisteNetwork
 
         struct Detour
         {
+            u64 Key = 0;
             glm::dvec2 At;
         };
 
@@ -454,13 +455,20 @@ namespace Kestrel::PisteNetwork
                         width = std::max(width, handle.Width);
                 }
                 f64 side = glm::dot(from.At - at, across) >= 0.0 ? 1.0 : -1.0;
+                const auto existing = std::ranges::find(choice.Detours, key, &Detour::Key);
                 if (tried == 1)
                 {
-                    choice.Detours.pop_back();
-                    side = -side;
+                    if (existing != choice.Detours.end())
+                        side = glm::dot(existing->At - at, across) >= 0.0 ? -1.0 : 1.0;
+                    else
+                        side = -side;
                 }
+                const glm::dvec2 detourAt = at + across * (side * (radius + 0.5 * width + 2.0));
                 ++tried;
-                choice.Detours.push_back({ at + across * (side * (radius + 0.5 * width + 2.0)) });
+                if (existing != choice.Detours.end())
+                    existing->At = detourAt;
+                else
+                    choice.Detours.push_back({ key, detourAt });
                 return true;
             }
 
