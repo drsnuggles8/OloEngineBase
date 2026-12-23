@@ -6,7 +6,12 @@ these pictures and their cost has been measured.
 
 | Body | Who | Triangles, LOD 0 / 1 / 2 | Colours |
 |---|---|---:|---|
-| `Loden` | man, gabardine anorak over a roll-neck, wool cap, goggles | 8,938 / 4,242 / 1,823 | Loden, Rust, Sand, Gentian, Claret, Ivory |
+| `Loden` | man, gabardine anorak over a roll-neck, wool cap, goggles | 8,994 / 4,278 / 1,859 | Loden, Rust, Sand, Gentian, Claret, Ivory |
+| `Garnet` | woman, belted jacket of milled wool, waved hair under a knitted band | 8,535 / 4,199 / 1,906 | Garnet, Marine, Moss, Camel, Ink, Sky |
+| `Fjord` | woman, hand-knitted patterned sweater, printed headscarf | 8,392 / 4,147 / 1,851 | Fjord, Pine, Berry, Smoke, Amber, Night |
+| `Harrow` | older man, tweed jacket, knickerbockers, knee socks, felt hat | 8,343 / 4,038 / 1,818 | Harrow, Heath, Slate, Peat, Oat |
+| `Comet` | man of the 1960s, zipped racing jacket, stretch trousers, plain cap, goggles | 8,459 / 4,016 / 1,791 | Comet, Scarlet, Lemon, Mint, Coal, Snow |
+| `Alpine` | woman of the 1960s, quilted jacket, stretch trousers, wide knitted band | 8,229 / 4,036 / 1,814 | Alpine, Glacier, Tangerine, Fir, Violet, Chalk |
 
 A colour is a descriptor of its own, `<Body><Colour>LOD<k>.gltf`, over the same buffer and relief maps; the first has no
 colour in its name.
@@ -19,7 +24,7 @@ material into up to eight boxes far away. So:
 - **Three materials**, against ten on the stand-ins: `Outfit`, `Head`, `Gear`. `SkierGear*.png` (boots, mittens, socks,
   goggles, skis, poles) is one sheet for every body.
 - **Folds, weave and faces are in the maps.** Sleeves and trouser legs share their place on the sheet left and right,
-  which gives the outfit 350 texels a metre on one 512-pixel sheet. A body loads 3 MiB of maps, 1 MiB of them shared.
+  which gives the outfit about 350 texels a metre on one 512-pixel sheet. A body loads 3 MiB of maps, 1 MiB of them shared.
 - LOD 1 and 2 are authored for whoever draws a single figure. The crowd does not read them yet.
 
 ## How a body is made
@@ -36,6 +41,14 @@ material into up to eight boxes far away. So:
 3. `kestrel_people_bake.py`: triangle reduction, unwrapping, packing, and baking on the processor.
 4. `kestrel_people_paint.py`: cloth, knitting, leather and skin, texel by texel, in metres.
 5. `kestrel_people_outfits.py`: one recipe per outfit, with its colours.
+
+`test_people.py` checks the exported files. Beyond what it checks, three things go wrong easily, so look at them after a change:
+
+- **Cloth between limbs.** Where the body faces itself, `kestrel_people_cloth._between` keeps the garment's two sides
+  apart. Without it trousers and sleeves grow webs at crotch and armpit.
+- **Texture borders.** `Part.seams` lets folds run out toward a cut edge. Without it the light jumps along the armhole.
+- **Lips.** A light mesh cannot keep two open edges shut, so `closed_lips` sews them together. It stops with an error when
+  it does not find exactly one edge.
 
 `preview_people.py` renders any body in any clip.
 

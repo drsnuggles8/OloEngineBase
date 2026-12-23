@@ -4,7 +4,7 @@
 
 job: {"out": folder, "samples": 32, "res": [960, 540], "threads": 4, "gpu": false, "sun": [elevation, azimuth],
       "hdri": a photographed sky (file), "hdri_yaw": degrees, "sunlight": 0 with a sky that has its own sun, "exposure": 0,
-      "tracks": [[x, z, yaw], ...] ski tracks ending under a skier,
+      "tracks": [[x, z, yaw], ...] ski tracks ending under a skier, "ground": 24 metres of modelled snow,
       "people": [{"file": gltf, "clip": "Queue", "time": 0.2, "at": [x, y, z], "yaw": degrees,
                   "copies": [[x, y, z, yaw], ...]}],      copies replace the one at "at": a crowd costs one figure's memory
       "shots": [{"name": ..., "eye": [x, y, z], "target": [x, y, z], "fov": 30}]}       engine space, metres, +Y up
@@ -155,7 +155,8 @@ links.new(grain.outputs["Fac"], both.inputs[0])
 links.new(coarse.outputs["Fac"], both.inputs[1])
 links.new(both.outputs["Value"], bump.inputs["Height"])
 links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
-ground(24, 0.02 if job.get("tracks") else 0.08, "near")
+field = job.get("ground", 24)
+ground(field, (0.02 if job.get("tracks") else 0.08) * field / 24, "near")
 ground(900, 3.0, "far")
 
 elevation, azimuth = job.get("sun", (30, -40))

@@ -320,17 +320,17 @@ def knit_cap(model: Model, seed: int = 1, pompom: float = 0.030, tall: float = 0
 def felt_hat(model: Model, brim: float = 0.050, tall: float = 0.100, tilt: float = 9.0, low: float = 0.002, seed: int = 1) -> Garment:
     """A mountain felt hat: a narrow brim, turned up behind and dipping over the brow, and a crown pinched in front."""
     s = Skull(model, tilt=tilt)
-    m = 72
+    full, m = 72, 28  # drawn as it is built: thinning a thin brim tears its two faces
+    ring = np.stack([_round(s.outline(h, full), 6) for h in (low, low + 0.012, low + 0.024)]).max(0)
+    ring = ring * 0.4 + _round(ring, 40) * 0.6 + 0.0095
     angle = 2 * math.pi * np.arange(m) / m
-    ring = np.stack([_round(s.outline(h, m), 6) for h in (low, low + 0.012, low + 0.024)]).max(0)
-    ring = ring * 0.4 + _round(ring, 40) * 0.6 + 0.0085
+    ring = np.interp(angle, 2 * math.pi * np.arange(full) / full, ring, period=2 * math.pi)
     ahead = np.sin(angle)
     curl = 0.007 * np.cos(2 * angle) - 0.007 * soft_step(0.2, 1.0, ahead) + 0.012 * soft_step(0.1, 1.0, -ahead)
     pinch = sum(np.exp(-(((angle - math.pi / 2 - k * 0.55) / 0.30) ** 2)) for k in (-1, 1))
     top = 0.006 * ahead
-    rows = [(0.004, -0.0025, 0, 0), (-0.002, 0.5 * brim, 0.4, 0), (-0.004, 0.96 * brim, 1, 0), (-0.0015, brim, 1, 0), (0.0008, 0.95 * brim, 1, 0), (0.0020, 0.5 * brim, 0.4, 0),
-            (0.0060, 0.0030, 0, 0), (0.014, 0.0012, 0, 0), (0.30 * tall, 0.0005, 0, 0), (0.60 * tall, -0.006, 0, 0.35), (0.85 * tall, -0.017, 0, 0.9), (0.97 * tall, -0.028, 0, 1.0), (tall, -0.038, 0, 1.0),
-            (0.94 * tall, -0.054, 0, 0.8), (0.88 * tall, -0.070, 0, 0.3)]
+    rows = [(0.003, -0.0040, 0, 0), (-0.0040, 0.55 * brim, 0.45, 0), (-0.0052, 0.97 * brim, 1, 0), (-0.0020, brim, 1, 0), (0.0012, 0.95 * brim, 1, 0), (0.0030, 0.45 * brim, 0.35, 0),
+            (0.0060, 0.0030, 0, 0), (0.30 * tall, 0.0005, 0, 0), (0.62 * tall, -0.007, 0, 0.35), (0.86 * tall, -0.018, 0, 0.9), (0.98 * tall, -0.032, 0, 1.0), (0.93 * tall, -0.056, 0, 0.8)]
     grid = np.array([s.at(angle, low + h + curl * c + top * d, np.maximum((ring + off) * (1 - 0.16 * d * pinch), 0.004)) for h, off, c, d in rows])
     p, f = rings(grid)
     p = np.concatenate([p, [grid[-1].mean(0)]])
@@ -343,7 +343,7 @@ def felt_hat(model: Model, brim: float = 0.050, tall: float = 0.100, tilt: float
     row = np.array([min(q) // m for q in f])
     want = np.where((row < 3)[:, None], -s.up, np.where(((row >= 3) & (row < 6))[:, None], s.up, want))
     f = [q if float(a @ b) > 0 else q[::-1] for q, a, b in zip(f, n, want)]
-    return rigid(p, f, "Head", {"turn": np.concatenate([np.tile(angle, len(rows)), [0]]), "rise": np.append(rise, 0.88 * tall), "reach": np.append(reach, -0.09)})
+    return rigid(p, f, "Head", {"turn": np.concatenate([np.tile(angle, len(rows)), [0]]), "rise": np.append(rise, 0.90 * tall), "reach": np.append(reach, -0.09)})
 
 
 def goggles(model: Model, bits, cells: dict, detail: int = 0, tilt: float = 13.0, height: float = 0.004, stand: float = 0.0180) -> None:
@@ -477,6 +477,7 @@ def neck_band(model: Model, under: Garment, high: float = 0.017, wide: float = 0
     slit = np.exp(-(((angle - math.pi / 2) / 0.10) ** 2))  # it dips where the lacing begins
     rows = []
     for up, out in ((-0.55, 0.0035), (-0.10, 0.0048), (0.60, 0.0040), (0.96, 0.0022), (1.0, -0.0005), (0.70, -0.0028), (-0.4, -0.0030)):
+        out += (wide - 0.0045) * (out > 0)
         rows.append(np.stack([np.cos(angle) * (radius - 0.010 * max(up, 0) + out), level + high * up * (1 - 0.55 * slit), 0.004 + np.sin(angle) * (radius - 0.010 * max(up, 0) + out)], 1))
     p, f = rings(np.array(rows))
     p[:, 1] += 0.0012 * ripple(p, 8, 0.028)
@@ -811,7 +812,7 @@ def closed_lips(bind: np.ndarray, faces: np.ndarray, mesh) -> tuple[np.ndarray, 
     mouth = (teeth[0] + teeth[1]) / 2
     tris = np.concatenate([faces[:, [0, 1, 2]], faces[:, [0, 2, 3]]])
     tris = tris[(tris[:, 0] != tris[:, 1]) & (tris[:, 1] != tris[:, 2]) & (tris[:, 2] != tris[:, 0])]
-    rims = [q for q in bake.loops(tris) if len(q) > 11 and np.linalg.norm((bind[q].mean(0) - mouth)[:2]) < 0.015 and np.ptp(bind[q][:, 2]) < 0.030]
+    rims = [q for q in bake.loops(tris) if len(q) > 11 and np.linalg.norm((bind[q].mean(0) - mouth)[:2]) < 0.015 and np.ptp(bind[q][:, 2]) < 0.030 and bind[q][:, 2].mean() > 0.05]
     if len(rims) != 1:
         raise RuntimeError(f"expected one open edge at the lips, found {len(rims)}")
     rim = rims[0]
@@ -855,7 +856,7 @@ def closed_lips(bind: np.ndarray, faces: np.ndarray, mesh) -> tuple[np.ndarray, 
             np.add.at(count, a, 1)
         out = out + (total / np.maximum(count, 1)[:, None] - out) * pull * (count > 0)[:, None]
     sewn = np.unique(into[rim])
-    out[sewn, 2] -= 0.0035  # the seam lies in the shade behind the lips
+    out[sewn, 2] -= 0.0050  # the seam lies in the shade behind the lips
     return out, faces, np.exp(-((np.min(np.linalg.norm(out[:, None] - out[sewn][None], axis=2), axis=1) / 0.0036) ** 2))
 
 
@@ -941,16 +942,17 @@ class Dome:
         return out
 
 
-def hairdo(model: Model, length: float = 0.55, volume: float = 0.020, wave: float = 0.0045, part_side: float = 0.35, seed: int = 1, under: float = 1.0) -> Garment:
+def hairdo(model: Model, length: float = 0.55, volume: float = 0.020, wave: float = 0.0045, part_side: float = 0.35, seed: int = 1, under: float = 1.0, band: tuple | None = None) -> Garment:
     """A woman's hair of the 1950s: brushed back from the brow in soft waves, turned under at the nape and over the ears.
 
-    `length` 0 ends at the ears, 1 at the collar. `under` < 1 flattens the crown for a hat or a scarf."""
+    `length` 0 ends at the ears, 1 at the collar. `under` < 1 flattens the crown for a hat or a scarf, `band` (tilt, height, width)
+    presses it down where a knitted band runs."""
     dome = Dome(model)
     n, m = 46, 96
     azimuth = 2 * math.pi * np.arange(m) / m  # 0 the person's left, a quarter ahead
     ahead = np.sin(azimuth)
     # How far down it reaches: to the hairline over the brow, past the ears at the sides, to the nape behind.
-    low = np.interp(ahead, [-1.0, -0.4, 0.15, 0.45, 0.68, 0.86, 1.0], [-62 - 16 * length, -58 - 14 * length, -44 - 10 * length, -12, 30, 40, 42])
+    low = np.interp(ahead, [-1.0, -0.4, 0.15, 0.45, 0.68, 0.86, 1.0], [-62 - 16 * length, -58 - 14 * length, -44 - 10 * length, -14, 12, 18, 20])
     rows = np.linspace(0, 1, n)
     polar = np.radians(90 + (low - 90)[None] * rows[:, None] ** 0.94)
     d = np.stack([np.cos(polar) * np.cos(azimuth), np.sin(polar), np.cos(polar) * np.sin(azimuth)], -1)
@@ -968,6 +970,10 @@ def hairdo(model: Model, length: float = 0.55, volume: float = 0.020, wave: floa
     thick = thick + wave * full * np.sin(run * 1.9) * (0.35 + 0.65 * soft_step(0.75, 0.15, height)) * under
     groove = np.exp(-(((np.cos(azimuth) - part_side) / 0.10) ** 2)) * (ahead > 0) * crown
     thick = thick - 0.006 * groove * full * under
+    if band:
+        a = math.radians(band[0])
+        off = np.abs((d * r[..., None]) @ np.array([0, math.cos(a), -math.sin(a)]) - band[1]) / (band[2] / 2)
+        thick = thick * (1 - 0.90 * (1 - soft_step(0.95, 1.55, off)))
     grid = dome.centre + d * (r + 0.0025 + thick)[..., None]
     # Turned under: the last rows roll back towards the head.
     curl = []
@@ -988,7 +994,7 @@ def head_band(model: Model, over: Garment | None = None, wide: float = 0.062, ti
     angle = 2 * math.pi * np.arange(m) / m
     a = math.radians(tilt)
     up, ahead = np.array([0, math.cos(a), -math.sin(a)]), np.array([0, math.sin(a), math.cos(a)])
-    layers = [(-0.5, 0.0005), (-0.47, 0.0040), (-0.25, 0.0056), (0.0, 0.0060), (0.25, 0.0056), (0.47, 0.0040), (0.5, 0.0005)]
+    layers = [(-0.5, 0.0010), (-0.47, 0.0060), (-0.25, 0.0082), (0.0, 0.0088), (0.25, 0.0082), (0.47, 0.0060), (0.5, 0.0010)]
     rows = []
     for k, off in layers:
         h = height + wide * k * (1 + 0.14 * np.sin(angle + math.pi))
@@ -1042,7 +1048,7 @@ def head_scarf(model: Model, over: Garment, seed: int = 1) -> dict[str, Garment]
     ends = []
     for sign, long, turn_ in ((1, 0.088, 0.55), (-1, 0.074, 0.75)):
         k = np.linspace(0, 1, 12)
-        path = c + np.stack([sign * (0.008 + turn_ * long * k), -0.004 - long * k * 0.80, 0.008 + 0.020 * k - 0.008 * k * k], 1)
+        path = c + np.stack([sign * (0.008 + turn_ * long * k), -0.004 - long * k * 0.80, 0.014 + 0.036 * np.sin(np.minimum(k * 2.2, 1.0) * math.pi / 2) - 0.010 * k * k], 1)
         wide = 0.007 + 0.024 * np.sin(np.clip(k * 1.5, 0, math.pi / 2)) * (1 - 0.75 * soft_step(0.55, 1.0, k))
         v = np.linspace(-1, 1, 7)
         side = np.array([0.75, 0.62 * sign, 0.0])
@@ -1084,8 +1090,16 @@ def fold_collar(model: Model, under: Garment, low: float = 1.470, stand: float =
 
 
 def belt(model: Model, under: Garment, height: float = 1.055, wide: float = 0.034, off: float = 0.0035) -> dict[str, Garment]:
-    """A belt drawn in at the waist over the jacket, with a buckle."""
-    tree = BVHTree.FromPolygons(under.bind.tolist(), under.tris.tolist())
+    """A belt drawn in at the waist over the jacket, with a buckle. It moves with the cloth below."""
+    arm = under.weights[:, [INDEX[j] for j in ARMS]].sum(1)
+    trunk = under.tris[(arm[under.tris] < 0.3).all(1)]  # the sleeves hang beside the waist
+    tree = BVHTree.FromPolygons(under.bind.tolist(), trunk.tolist())
+
+    def worn(p, faces, fields=None):
+        near = np.array([trunk[tree.find_nearest(q)[2]] for q in p.tolist()])
+        w = smooth_field(under.weights[near].mean(1), edges_of(Garment(p, faces, None, p).tris), 4)
+        return Garment(skin(p, w, FIT), faces, w, p, fields or {})
+
     m = 56
     a = 2 * math.pi * np.arange(m) / m
     rows = []
@@ -1100,12 +1114,14 @@ def belt(model: Model, under: Garment, height: float = 1.055, wide: float = 0.03
         rows.append(np.stack([np.cos(a) * r, np.full(m, y), 0.004 + np.sin(a) * r], 1))
     grid = np.array(rows)
     p, f = rings(grid)
-    band = rigid(p, outward(p, f), {"Hips": 0.35, "Spine": 0.65}, {"turn": np.tile(a, 4)})
+    band = worn(p, outward(p, f), {"turn": np.tile(a, 4)})
     c = grid[1:3, m // 4].mean(0) + np.array([0, 0, 0.0025])
     w, h, t = 0.024, 0.0215, 0.0045
     loop = [c + np.array([x * w, y * h, 0]) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
     p, f = tube(np.array(loop), t * 0.62, 6, closed=True)
-    buckle = rigid(p, outward(p, f), {"Hips": 0.35, "Spine": 0.65})
+    buckle = worn(p, outward(p, f))
+    buckle.weights[:] = buckle.weights.mean(0)  # metal does not bend
+    buckle = Garment(skin(p, buckle.weights, FIT), buckle.faces, buckle.weights, p)
     return {"belt": band, "buckle": buckle}
 
 

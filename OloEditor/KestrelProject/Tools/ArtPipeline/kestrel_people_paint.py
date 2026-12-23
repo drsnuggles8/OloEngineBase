@@ -177,13 +177,13 @@ def hair_piece(tx, look):
     # Strands run from the parting down and back; they bend with the waves.
     lie = across * 0.085 + 0.006 * np.sin(high * 6.4 * 1.9 + 0.5) + 0.004 * noise(b, 0.035, 5)
     grid = np.stack([lie, high * 0.012], 1)
-    strand = 0.45 * noise(grid, 0.0012, 12) + 0.55 * noise(grid, 0.0030, 13)
-    lock = noise(grid * np.array([1.0, 0.5]), 0.0085, 14)
+    strand = 0.65 * noise(grid, 0.0011, 12) + 0.35 * noise(grid, 0.0021, 13)
+    lock = noise(grid * np.array([1.0, 0.5]), 0.0065, 14)
     shine = ridge(np.sin(high * 6.4 * 1.9 + 0.55 * np.sin(2 * across + 1)) - 0.65, 0.35)
-    tone = 0.66 + 0.40 * strand + 0.20 * lock + 0.42 * shine
+    tone = 0.74 + 0.26 * strand + 0.13 * lock + 0.20 * shine
     deep = np.clip(-tx.fold, 0, 1)
     color = look["hair"] * np.maximum(tone, 0.12)[:, None] * (1 - 0.45 * deep)[:, None]
-    return Coat(np.maximum(color, 0.003), 0.46 - 0.10 * shine + 0.06 * strand, 0.0010 * strand + 0.0014 * lock)
+    return Coat(np.maximum(color, 0.003), 0.62 - 0.08 * shine + 0.06 * strand, 0.0006 * strand + 0.0008 * lock)
 
 
 def wool_jacket(tx, look, hem=0.90, waist=1.055, cuff=0.885, cloth=None, belted=True):
@@ -306,7 +306,7 @@ def quilted_jacket(tx, look, hem=0.90, cuff=0.885, size=0.066):
     u, arm = _round_the_body(tx)
     front = (1 - step(0.3, 0.6, arm)) * step(-0.01, 0.015, f["bind_normal"][:, 2])
     a, c = np.abs(np.sin(np.pi * (u + y) / size)), np.abs(np.sin(np.pi * (u - y) / size))
-    plain = np.maximum(step(1.418, 1.424, y) * (arm < 0.5), front * step(0.026, 0.022, np.abs(x)))
+    plain = np.maximum(step(1.452, 1.458, y) * (arm < 0.5), front * step(0.026, 0.022, np.abs(x)))
     puff = (a * c) ** 0.42 * (1 - plain)
     line = np.maximum(ridge(a, 0.055), ridge(c, 0.055)) * (1 - plain)
     pull = line * (0.5 + 0.5 * np.sin(2 * np.pi * (u * 0.7 + y) / 0.0045))
@@ -357,7 +357,7 @@ def racing_jacket(tx, look, hem=0.90, cuff=0.885):
     h, tone = h + zh, tone * zt * (1 + 0.05 * grain(even, 0.14, 15))
     color = (look["jacket"] * (1 - second) + look["pattern"] * second) * tone[:, None]
     color = color * (1 - metal)[:, None] + srgb("#8d8f92") * metal[:, None]
-    return Coat(color, np.clip(0.60 + 0.06 * fold, 0, 1) - 0.25 * metal, h, 0.85 * metal)
+    return Coat(color, np.clip(0.74 + 0.06 * fold, 0, 1) - 0.30 * metal, h, 0.85 * metal)
 
 
 def stand_collar(tx, look, key="jacket"):
