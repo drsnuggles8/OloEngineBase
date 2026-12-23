@@ -599,14 +599,14 @@
    "componentType": 5126,
    "count": 224,
    "max": [
-    4.217000961303711,
-    4.590000152587891,
+    4.216994285583496,
+    4.588500022888184,
     6.429290294647217
    ],
    "min": [
-    -4.293812274932861,
-    1.117413878440857,
-    -5.854063510894775
+    -4.293825149536133,
+    1.1188743114471436,
+    -5.852553367614746
    ],
    "type": "VEC3"
   },
@@ -699,11 +699,11 @@
   {
    "bufferView": 32,
    "componentType": 5126,
-   "count": 4525,
+   "count": 4796,
    "max": [
     5.53000020980835,
     7.331770420074463,
-    8.053598403930664
+    8.053899765014648
    ],
    "min": [
     -5.53000020980835,
@@ -715,53 +715,53 @@
   {
    "bufferView": 33,
    "componentType": 5126,
-   "count": 4525,
+   "count": 4796,
    "type": "VEC3"
   },
   {
    "bufferView": 34,
    "componentType": 5126,
-   "count": 4525,
+   "count": 4796,
    "type": "VEC2"
   },
   {
    "bufferView": 35,
    "componentType": 5123,
-   "count": 17196,
+   "count": 18480,
    "type": "SCALAR"
   },
   {
    "bufferView": 36,
    "componentType": 5126,
-   "count": 947,
+   "count": 1107,
    "max": [
     -0.10000038146972656,
-    0.29170504212379456,
+    0.29455599188804626,
     9.350000381469727
    ],
    "min": [
     -2.8000001907348633,
     -0.029999999329447746,
-    6.548668384552002
+    6.51862907409668
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 37,
    "componentType": 5126,
-   "count": 947,
+   "count": 1107,
    "type": "VEC3"
   },
   {
    "bufferView": 38,
    "componentType": 5126,
-   "count": 947,
+   "count": 1107,
    "type": "VEC2"
   },
   {
    "bufferView": 39,
    "componentType": 5123,
-   "count": 5184,
+   "count": 5934,
    "type": "SCALAR"
   },
   {
@@ -1028,104 +1028,104 @@
   },
   {
    "buffer": 0,
-   "byteLength": 54300,
+   "byteLength": 57552,
    "byteOffset": 912696,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 54300,
-   "byteOffset": 966996,
+   "byteLength": 57552,
+   "byteOffset": 970248,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 36200,
-   "byteOffset": 1021296,
+   "byteLength": 38368,
+   "byteOffset": 1027800,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 34392,
-   "byteOffset": 1057496,
+   "byteLength": 36960,
+   "byteOffset": 1066168,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteLength": 11364,
-   "byteOffset": 1091888,
+   "byteLength": 13284,
+   "byteOffset": 1103128,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 11364,
-   "byteOffset": 1103252,
+   "byteLength": 13284,
+   "byteOffset": 1116412,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 7576,
-   "byteOffset": 1114616,
+   "byteLength": 8856,
+   "byteOffset": 1129696,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 10368,
-   "byteOffset": 1122192,
+   "byteLength": 11868,
+   "byteOffset": 1138552,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 1056,
-   "byteOffset": 1132560,
+   "byteOffset": 1150420,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 1056,
-   "byteOffset": 1133616,
+   "byteOffset": 1151476,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 704,
-   "byteOffset": 1134672,
+   "byteOffset": 1152532,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 264,
-   "byteOffset": 1135376,
+   "byteOffset": 1153236,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 6960,
-   "byteOffset": 1135640,
+   "byteOffset": 1153500,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 6960,
-   "byteOffset": 1142600,
+   "byteOffset": 1160460,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 4640,
-   "byteOffset": 1149560,
+   "byteOffset": 1167420,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 1740,
-   "byteOffset": 1154200,
+   "byteOffset": 1172060,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 1155940,
+   "byteLength": 1173800,
    "uri": "FarmhouseBarnSnow.bin"
   }
  ],

@@ -103,14 +103,15 @@ def inside(b, rng):
             n = round(length / 0.22)
             for k in range(n):
                 a, c = length * k / n, length * (k + 1) / n
-                b.poly([(a, BASE, 0), (c, BASE, 0), (c, 2.52, 0), (a, 2.52, 0)], rng.choice(("TrimTimber:brown0", "TrimTimber:dark2")))
+                b.poly([(a, BASE, 0), (c, BASE, 0), (c, 1.10, 0), (a, 1.10, 0)], "TrimJoinery:green0")
+                b.poly([(a, 1.10, 0), (c, 1.10, 0), (c, 2.52, 0), (a, 2.52, 0)], "TrimJoinery:cream")  # painted light: the hatch is its only window
     b.poly([(x0, BASE + 0.02, z1), (x1, BASE + 0.02, z1), (x1, BASE + 0.02, z0), (x0, BASE + 0.02, z0)], "TrimTimber:grey1")
     for level in (1.28, 1.70):
-        b.box((-0.05, level, z0 + 0.13), (2.6, 0.026, 0.23), "TrimTimber:brown0")
+        b.box((-0.05, level, z0 + 0.13), (2.6, 0.026, 0.23), "TrimJoinery:white")
         x = -1.22
         while x < 1.15:
             if rng.random() < 0.80:
-                bottle(b, x, level + 0.013, z0 + 0.12 + rng.uniform(-0.02, 0.03), rng.choice(("TrimJoinery:green0", "TrimJoinery:green1", "TrimVillage:oxblood", "TrimJoinery:stain")), rng.uniform(0.85, 1.15))
+                bottle(b, x, level + 0.013, z0 + 0.12 + rng.uniform(-0.02, 0.03), rng.choice(("TrimJoinery:green0", "TrimVillage:oxblood", "TrimVillage:red0", "TrimJoinery:stain", "TrimJoinery:brass")), rng.uniform(0.85, 1.15))
             x += rng.uniform(0.10, 0.17)
     b.tube((0.2, 2.50, z0 + 0.75), (0.2, 2.24, z0 + 0.75), 0.006, "TrimJoinery:iron", sides=5)
     b.lathe((0.2, 2.24, z0 + 0.75), (0, -1, 0), [(0.02, 0.0), (0.04, 0.02), (0.13, 0.085), (0.12, 0.085), (0.03, 0.03), (0.0, 0.03)], "TrimJoinery:white", segments=12)

@@ -28,17 +28,17 @@ def wild(x: float, y: float, seed: float) -> float:
     return noise.noise(Vector((x + 13.7, y - 4.1, seed * 7.31 + 0.5)))
 
 
-def snow_cap(b: Builder, x0: float, x1: float, z0: float, z1: float, y: float, depth: float, seed: float, tilt: float = 0.0, n: int = 6, over: float = 0.015, whole: bool = False):
+def snow_cap(b: Builder, x0: float, x1: float, z0: float, z1: float, y: float, depth: float, seed: float, tilt: float = 0.0, n: int = 6, over: float = 0.015, whole: bool = False, step: float | None = None):
     """Snow on a ledge from (x0, z0) to (x1, z1) at height `y`: a sill, a rail, a bench, a post's head, a chimney's hood.
 
     `tilt` is the ledge's fall along Z. `over` is how far the snow may hang over. `n` of 4 or less is for scenery: half the cells.
-    `whole`: without gaps, for what a shovel or a broom left in one line.
+    `whole`: without gaps, for what a shovel or a broom left in one line. `step`: the length of a cell along the ledge.
     """
     swap = (z1 - z0) > (x1 - x0)  # work along the longer side
     long, wide = (z1 - z0, x1 - x0) if swap else (x1 - x0, z1 - z0)
     rng = random.Random(round(seed * 9973) + round(long * 1000))
     depth = min(depth, 0.70 * wide + 0.010) * (1.0 if whole else rng.uniform(0.62, 1.12))  # sun, wind and sleeves have been at it
-    step = 0.074 if n > 4 else 0.16
+    step = step or (0.074 if n > 4 else 0.16)
     count = max(5, min(56, math.ceil(long / step) + 2))
     gaps = [(rng.uniform(0.18, 0.82) * long, rng.uniform(0.06, 0.24)) for _ in range(0 if whole else int(long / 1.7)) if rng.random() < 0.6]
     run = [rng.uniform(0.8, 2.2) * max(0.05, min(depth * 1.8, long * 0.3)) for _ in range(2)]  # how the two ends run out
@@ -94,11 +94,31 @@ def snow_film(b: Builder, x0: float, x1: float, z0: float, z1: float, y: float, 
         for at, half in lanes:
             up -= 0.55 * smooth01(1.4 - abs(x - at) / half)
         up += 0.45 * smooth01(1 - (z - z0) / 0.16)  # nobody treads close to the wall
+        rim = min(x - x0, x1 - x, z1 - z)
+        up -= 1.5 * smooth01(1 - rim / (0.10 + 0.11 * (0.7 + wild(x / 0.13, z / 0.13, seed + 5))))
         if min(u, 1 - u, 1 - v) < 1e-6 or v < 1e-6:
             up = -1.0
         return (x, y + thick * min(1.0, max(-0.8, up)), z)
 
     b.sheet(point, nx, nz, material, facing=(0, 1, 0))
+
+
+def snow_dust(b: Builder, foot_a, foot_b, top_a, top_b, seed: float, cover: float = 0.4, thick: float = 0.055, step: float = 0.32):
+    """What stays on a steep shingled face: patches caught in the courses, more towards its foot. The face runs from its foot (left to
+    right seen from outside) to its top edge. One sheet that dips in and out of the shingles, like `snow_film`."""
+    fa, fb, ta, tb = (Vector(p) for p in (foot_a, foot_b, top_a, top_b))
+    out = (fb - fa).cross((ta + tb) / 2 - (fa + fb) / 2).normalized()
+    high = ((ta + tb) / 2 - (fa + fb) / 2).length
+    nx, ny = max(3, round(max((fb - fa).length, (tb - ta).length) / step)), max(3, round(high / step))
+
+    def point(u: float, v: float):
+        p = fa.lerp(fb, u).lerp(ta.lerp(tb, u), v)
+        up = (cover - 0.5) * 1.3 + 0.95 * wild(p.x / 0.9 + p.z / 0.7, p.y / 0.7, seed) + 0.45 * wild(p.x / 0.3 + p.z / 0.3, p.y / 0.2, seed + 1) + 0.35 * (0.5 - v)
+        if v < 1e-6 or v > 1 - 1e-6 or min(u, 1 - u) < 1e-6:
+            up = min(up, -0.3)
+        return tuple(p + out * (0.014 + thick * min(1.0, max(-0.7, 2.4 * up))))
+
+    b.sheet(point, nx, ny, SNOW, facing=(out.x, max(0.05, out.y), out.z))
 
 
 def snow_disc(b: Builder, x: float, y: float, z: float, radius: float, depth: float, seed: float, over: float = 0.016, sides: int = 34):
@@ -173,7 +193,7 @@ def snow_roof(b: Builder, roof, depth: float, seed: float, over: float = 0.07, h
         x = side * s
         t = depth * (0.88 + 0.34 * wild(x / 2.1, z / 2.1, seed) + 0.17 * wild(x / 0.75, z / 0.75, seed + 1) + 0.06 * wild(x / 0.24, z / 0.24, seed + 2))
         if bare:
-            t *= smooth01((s - bare * (1 + 0.42 * wild(z / 1.2, side * 3.0, seed + 3)) - 0.10 * wild(z / 0.25, side, seed + 4)) / 0.40)
+            t *= smooth01((s - bare * (1 + 0.42 * wild(z / 1.2, side * 3.0, seed + 3)) - 0.24 * wild(z / 0.45, s / 0.45, seed + 4)) / 0.75)
         if not two:
             t *= 0.35 + 0.65 * smooth01(s / 0.5)
         for hx, hz, r in holes:
@@ -224,15 +244,17 @@ def snow_roof(b: Builder, roof, depth: float, seed: float, over: float = 0.07, h
         from_eave, from_rake = max(0.0, edge - s), max(0.0, min(z - low, high - z))
         ground = (at_eave + (1 - at_eave) * math.sin(math.pi / 2 * min(1.0, from_eave / 0.75))) * (at_rake + (1 - at_rake) * math.sin(math.pi / 2 * min(1.0, from_rake / 0.60)))
         t = full(side, max(0.0, s), z) * ground * share_s * share_z
-        lift = 0.018 + t
+        lift, hidden = 0.018 + t, 0.0
         if (bare or holes) and t < 0.05 and share_s * share_z > 0:
-            lift -= 0.07 * (1 - smooth01(t / 0.045)) if bare else 0.0
+            hidden = 1 - smooth01(t / 0.045) if bare else 0.0
+            lift += (0.009 - lift) * hidden  # between the boards and the iron, never through the boards
+            z += (min(roof.z1 - 0.04, max(roof.z0 + 0.04, z)) - z) * hidden
         x, y, _ = roof.at(side, s, z, lift)
         beyond = max(0.0, s - roof.length)
         y -= 0.55 * beyond + (0.03 * max(0.0, wild(z_mid / 0.3, 1.0, seed + 17)) if beyond > 0 else 0.0)  # what hangs out sags
         y -= 0.35 * max(0.0, z - roof.z1, roof.z0 - z)
         ridge = smooth01(1 - s / 0.60) if two else 0.0  # the ridge is buried and round
-        y += -0.05 * ridge * ridge + 0.05 * ridge * wild(z / 0.9, 0.3, seed + 18)
+        y += (1 - hidden) * (-0.05 * ridge * ridge + 0.05 * ridge * wild(z / 0.9, 0.3, seed + 18))
         return (x if kind != "ridge" else 0.0 if two else x, y, z)
 
     b.sheet(point, len(rows) - 1, len(columns) - 1, SNOW, facing=(0, 1, 0))

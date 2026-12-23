@@ -680,7 +680,14 @@ class Builder:
                 along = {k: begin + reach - (a - begin) for k, a in along.items()}
             # A member longer than the band is stretched over it: its foot is worn once, not again every two metres.
             fit = min(1.0, 0.96 * SHEET_METRES / max(reach, 1e-6))
-            u = {k: (a - begin) * fit / SHEET_METRES for k, a in along.items()}
+            skip = 0.0
+            if abs(axis.y) > 0.7 and reach > 0.5:  # boards side by side must not all be worn at the same height: some are stretched, some lack the worn foot
+                vary = _hash01(centre.y, centre.x, centre.z)
+                fit *= 0.72 + 0.28 * vary
+                if shift > 0.62:
+                    skip = 0.16 + (0.80 - min(0.80, reach * fit / SHEET_METRES)) * vary
+                    fit = min(fit, (0.98 - skip) * SHEET_METRES / reach)
+            u = {k: skip + (a - begin) * fit / SHEET_METRES for k, a in along.items()}
             if high - low < 0.013:  # a chamfer: the band's own worn edge
                 t = {k: 0.07 * (s - low) / max(high - low, 1e-9) for k, s in side.items()}
             else:

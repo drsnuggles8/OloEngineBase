@@ -4,7 +4,7 @@
 
 The landmark every valley picture needs: a slender rendered tower whose four gables carry a pointed shingle spire, as at Sistrans
 and Hirschegg, and behind it a steep-roofed nave between buttresses with a three-sided choir. It copies no church in particular.
-Seen from the pistes, so it stays under 20,000 triangles.
+Seen from the pistes, so it stays under 40,000 triangles with its snow.
 """
 
 import math
@@ -62,7 +62,7 @@ def nave(b, rng, snow):
     for name, wall in walls(-W, NZ0, W, NZ1, b).items():
         with wall as w:
             windows = [(c - 0.58, 2.30, c + 0.58, 5.35, "arch") for c in (2.10, 6.30, 10.50)] if name in ("left", "right") else []
-            village.plaster_wall(b, w, 0.60, EAVE, windows, reveal=0.30, splay=0.09, foot=0.60, cell=0.95, soft=0.10)
+            village.plaster_wall(b, w, 0.60, EAVE, windows, reveal=0.30, splay=0.09, foot=0.60, cell=0.95, soft=0.10, ledges=[(x0 - 0.17, x1 + 0.17, 2.13) for x0, _, x1, _, _ in windows])
             for x0, y0, x1, y1, _ in windows:
                 village.surround(b, x0, y0, x1, y1)
                 village.arched_window(b, x0 + 0.09, y0, x1 - 0.09, y1 - 0.09, reveal=0.30)
@@ -90,11 +90,7 @@ def buttress(b, x, snow):
         rise, x0, x1 = 0.42, x - width / 2 - 0.05, x + width / 2 + 0.05
         b.plate([(x0, high - 0.02, 0.0), (x0, high - 0.02, deep + 0.06), (x0, high + 0.05, deep + 0.06), (x0, high + rise, 0.0)], (1, 0, 0), x1 - x0, "RubbleStone")
         if snow:
-            b.poly([(x0 + 0.02, high + 0.10, deep + 0.03), (x1 - 0.02, high + 0.10, deep + 0.03), (x1 - 0.05, high + rise + 0.12, 0.0), (x0 + 0.05, high + rise + 0.12, 0.0)], kit.SNOW)
-            b.poly([(x0 + 0.02, high + 0.02, deep + 0.05), (x1 - 0.02, high + 0.02, deep + 0.05), (x1 - 0.02, high + 0.10, deep + 0.03), (x0 + 0.02, high + 0.10, deep + 0.03)], kit.SNOW)
-            for a, sign in ((x0 + 0.02, -1), (x1 - 0.02, 1)):
-                side = [(a, high + 0.02, deep + 0.05), (a, high + 0.10, deep + 0.03), (a - sign * 0.03, high + rise + 0.12, 0.0), (a, high + rise - 0.02, 0.0)]
-                b.poly(side if sign > 0 else side[::-1], kit.SNOW)
+            village.snow_slope(b, [((x0 + 0.01, high + 0.05, deep + 0.07), (x1 - 0.01, high + 0.05, deep + 0.07)), ((x0 + 0.01, high + rise, 0.0), (x1 - 0.01, high + rise, 0.0))], 0.15, x + deep)
 
 
 def choir(b, rng, snow):
@@ -136,12 +132,13 @@ def tower(b, rng, snow):
             slits = [(m - 0.20, 6.9, m + 0.20, 8.2, "arch")] if name in ("front", "left", "right") else []
             bells = [(m - 1.02, 13.35, m - 0.16, 15.75, "arch"), (m + 0.16, 13.35, m + 1.02, 15.75, "arch")]
             holes = [*slits, *bells, *([(portal[0] - 0.29, portal[1], portal[2] + 0.29, portal[3] + 0.29, "arch", 0.0)] if name == "front" else [])]
-            village.plaster_wall(b, w, 0.42 if name == "front" else 0.60, TOP, holes, reveal=0.34, splay=0.05, foot=0.60, cell=0.95, soft=0.10)
+            village.plaster_wall(b, w, 0.42 if name == "front" else 0.60, TOP, holes, reveal=0.34, splay=0.05, foot=0.60, cell=0.95, soft=0.0,
+                                 ledges=[(0.0, w.length, 5.46), (0.0, w.length, 10.26), (m - 1.19, m + 1.19, 13.18), *((m - 0.37, m + 0.37, 6.73) for _ in slits)])
             gable(b, w.length, TOP, PEAK - 0.03, 0.60)
             for y in (5.55, 10.35, TOP - 0.05):  # string courses
                 b.box((m, y, 0.045), (w.length + 0.18, 0.17, 0.17), GREY, bevel=0.025)
                 if snow:
-                    b.poly([(-0.07, y + 0.087, 0.125), (w.length + 0.07, y + 0.087, 0.125), (w.length + 0.02, y + 0.16, 0.0), (-0.02, y + 0.16, 0.0)], kit.SNOW)
+                    kit.snow_cap(b, -0.07, w.length + 0.07, 0.0, 0.13, y + 0.085, 0.075, y + len(name), n=3, step=0.46)
             for x0, y0, x1, y1, _ in slits:
                 village.surround(b, x0, y0, x1, y1, width=0.12)
                 village.arched_window(b, x0 + 0.05, y0, x1 - 0.05, y1 - 0.05, reveal=0.34, bars=1, upright=False)
@@ -150,6 +147,8 @@ def tower(b, rng, snow):
                 village.surround(b, x0, y0, x1, y1, width=0.13, sill=False)
             b.lathe((m, 13.35, -0.12), (0, 1, 0), [(0.15, 0.0), (0.15, 0.12), (0.10, 0.18), (0.10, 1.75), (0.16, 1.90), (0.16, 2.02)], GREY, segments=8)  # the column between the twin arches
             b.box((m, 13.28, 0.02), (2.40, 0.14, 0.20), GREY, bevel=0.02)
+            if snow:
+                kit.snow_cap(b, m - 1.16, m + 1.16, 0.0, 0.11, 13.35, 0.09, 3.0 + len(name), n=3)
             if name != "back":
                 village.dial(b, m, 11.85, 0.98)
             x0, y0, y1 = m, TOP + 0.55, TOP + 1.50  # a small light in the gable, blind
@@ -157,6 +156,11 @@ def tower(b, rng, snow):
             b.poly([(x0 - 0.20, y0, 0.006), (x0 + 0.20, y0, 0.006), (x0 + 0.20, y1 - 0.20, 0.006), (x0 + 0.14, y1 - 0.06, 0.006), (x0, y1, 0.006), (x0 - 0.14, y1 - 0.06, 0.006), (x0 - 0.20, y1 - 0.20, 0.006)], "BlackRubber")
             if name == "front":
                 entrance(b, portal, rng, snow)
+            if name == "right":  # the lightning conductor, down from the spire
+                b.pipe([(w.length - 0.80, TOP - 0.1, 0.16), (w.length - 0.80, 0.70, 0.075), (w.length - 0.80, 0.55, 0.13), (w.length - 0.80, -0.5, 0.13)], 0.007, "TrimJoinery:iron", sides=5, bend=0.05, steps=2)
+                for y in (2.4, 4.4, 7.2, 9.4, 12.2, 14.6):
+                    b.box((w.length - 0.80, y, 0.05), (0.03, 0.02, 0.14), "TrimJoinery:iron")
+    village.corner_stones(b, [(T, TZ1, -1, -1), (-T, TZ1, 1, -1), (T, TZ0, -1, 1), (-T, TZ0, 1, 1)], 0.66, TOP - 0.14, 5, clear=((5.46, 5.64), (10.26, 10.44)))
     spire(b, rng, snow)
 
 
@@ -182,10 +186,10 @@ def entrance(b, portal, rng, snow):
             village.tread(b, m + a + 0.004, m + c - 0.004, near, far, top + rng.uniform(-0.004, 0.004), 0.18, 3.0 * top + k, worn=0.018 if a < 0 < c else 0.008)
         b.box((m, (top - 0.14 - kit.FOUNDATION) / 2, (near + far) / 2 - 0.05), (cuts[-1] - cuts[0] - 0.05, top - 0.14 + kit.FOUNDATION, far - near - 0.10), "RubbleStone")
         if snow:
-            kit.snow_film(b, m + cuts[0] + 0.03, m + cuts[-1] - 0.03, near + (0.10 if far < 0.7 else 0.60), far - 0.02, top - 0.002, 31.0 + top, cover=0.50, lanes=((m, 0.60),), step=0.080, thick=0.016)
+            kit.snow_film(b, m + cuts[0] + 0.03, m + cuts[-1] - 0.03, near + (0.10 if far < 0.7 else 0.60), far - 0.02, top - 0.002, 31.0 + top, cover=0.50, lanes=((m, 0.60),), step=0.100, thick=0.016)
     b.approach("steps", (m - 1.3, y0 + 0.15, 0.40), (m + 1.3, y0 + 1.55, 2.1))
     if snow:  # the sexton has shovelled the way to the door
-        village.trodden(b, m - 1.7, m + 1.7, 1.08, 3.0, 5.1, [((m, 1.1), (m + 0.3, 2.9)), ((m + 0.2, 1.1), (m - 0.9, 2.7))])
+        village.trodden(b, m - 1.7, m + 1.7, 1.08, 3.0, 5.1, [((m, 1.1), (m + 0.3, 2.9)), ((m + 0.2, 1.1), (m - 0.9, 2.7))], step=0.115)
         village.windrow(b, m - 3.7, m - 1.55, 0.75, 1.85, 0.34, 6.0)
         village.windrow(b, m + 1.55, m + 3.7, 0.75, 1.85, 0.30, 7.0)
 
@@ -207,11 +211,13 @@ def spire(b, rng, snow):
             for left, right, up_left, up_right in ((c, p, rc, rp), (q, c, rq, rc)):
                 village.shingled_face(b, left, right, up_left, up_right, rng, course=0.29, damp=False)
                 village.shingled_face(b, up_left, up_right, tip, tip, rng, course=0.31, damp=False)
+                if snow:
+                    kit.snow_dust(b, left, right, up_left, up_right, k * 3.1 + left[0], cover=0.52, step=0.42)
             for a, d in ((p, rp), (rp, tip), (rc, tip), (c, rc)):
                 village.hip_boards(b, (a[0], a[1] + 0.03, a[2]), (d[0], d[1] + 0.02, d[2]), width=0.08)
             # Boards along the gable's slopes, where the shingles end.
             for a, d in ((p, c), (q, c)):
-                b.beam((a[0], a[1] - 0.05, a[2]), (d[0], d[1] - 0.05, d[2]), 0.07, 0.14, "TrimTimber:grey1")
+                b.beam((a[0], a[1] - 0.05, a[2]), (d[0], d[1] - 0.05, d[2]), 0.17, 0.14, "TrimTimber:grey1")
         b.lathe((0, TIP - 0.35, 0), (0, 1, 0), [(0.13, 0.0), (0.05, 0.42), (0.05, 0.52), (0.17, 0.60), (0.22, 0.74), (0.17, 0.88), (0.05, 0.96), (0.035, 1.05), (0.0, 1.05)], "TrimJoinery:brass", segments=12)
         y = TIP + 0.70
         b.beam((0, y, 0), (0, y + 1.35, 0), 0.055, 0.055, "TrimJoinery:brass", up=(0, 0, 1), bevel=0.008)
@@ -219,8 +225,8 @@ def spire(b, rng, snow):
 
 
 def under_snow(b):
-    """A steep roof keeps little: a band above the eave and drifts in the valleys; the rest has slid down beside the walls."""
-    kit.snow_roof(b, ROOF, 0.20, seed=4.4, nz=20, ns=26, bare=2.2)
+    """A steep roof keeps a thin cover; the rest has slid down beside the walls."""
+    kit.snow_roof(b, ROOF, 0.19, seed=4.4, nz=14, ns=18)
     kit.icicles(b, ROOF, random.Random(6), count=10, longest=0.40)
 
     def bank(side, x):
@@ -228,9 +234,9 @@ def under_snow(b):
             return 0.05 + 0.65 * kit.smooth01((0.9 - x) / 0.8) + 0.65 * kit.smooth01((x - 2 * W + 0.9) / 0.8)
         return {"right": 0.95, "back": 0.70, "left": 0.95}[side]
 
-    kit.snow_bank(b, (-W - 0.05, NZ0 - 0.05, W + 0.05, NZ1 + 0.05), (-6.6, -11.9, 6.6, 7.4), bank, 5.5, step=1.3, rows=6)
-    kit.snow_bank(b, (-2.2, -10.35, 2.2, NZ0 - 1.0), (-5.2, -12.3, 5.2, NZ0 + 0.2), lambda side, x: 0.75, 8.1, step=1.4, rows=6)
-    kit.snow_bank(b, (-T - 0.05, TZ0, T + 0.05, TZ1 + 0.05), (-4.2, 3.2, 4.2, 11.6), lambda side, x: 0.03 if side == "front" else 0.55, 2.9, step=1.1, rows=6)
+    kit.snow_bank(b, (-W - 0.05, NZ0 - 0.05, W + 0.05, NZ1 + 0.05), (-6.6, -11.9, 6.6, 7.4), bank, 5.5, step=0.95, rows=7)
+    kit.snow_bank(b, (-2.2, -10.35, 2.2, NZ0 - 1.0), (-5.2, -12.3, 5.2, NZ0 + 0.2), lambda side, x: 0.75, 8.1, step=0.95, rows=7)
+    kit.snow_bank(b, (-T - 0.05, TZ0, T + 0.05, TZ1 + 0.05), (-4.2, 3.2, 4.2, 11.6), lambda side, x: 0.03 if side == "front" else 0.55, 2.9, step=0.75, rows=8)
 
 
 if __name__ == "__main__":

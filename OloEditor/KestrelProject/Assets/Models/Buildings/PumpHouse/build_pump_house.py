@@ -38,13 +38,9 @@ def pump_house(snow: bool) -> art.Builder:
         gable = name in ("front", "back")
         with wall as w:
             holes = [*WINDOWS[name], *([GATE] if name == "front" else [])]
-            village.plaster_wall(b, w, 0.10, 3.05, holes, reveal=0.13, uneven=0.008, cell=1.0, foot=0.05, material=GREY)
-            # The gable above the storey, or the strip up to the eave.
+            village.plaster_wall(b, w, 0.10, eave, holes, reveal=0.13, uneven=0.008, cell=1.0, foot=0.05, material=GREY)
             if gable:
-                pts = [(0, 3.05, 0), (w.length, 3.05, 0), (w.length, eave, 0), (w.length / 2, ROOF.ridge - 0.02, 0), (0, eave, 0)]
-            else:
-                pts = [(0, 3.05, 0), (w.length, 3.05, 0), (w.length, eave, 0), (0, eave, 0)]
-            b.poly(pts, GREY)
+                b.poly([(0, eave, 0), (w.length, eave, 0), (w.length / 2, ROOF.ridge - 0.02, 0)], GREY)
             # A footing of rough concrete that goes down into the ground.
             over = 0.16 if gable else -0.56  # the side strips end against the front's and the back's
             b.box((w.length / 2, (0.12 - kit.FOUNDATION) / 2, -0.10), (w.length + over, 0.12 + kit.FOUNDATION, 0.36), CONCRETE, bevel=0.02)
@@ -157,13 +153,16 @@ def under_snow(b, walls):
         kit.snow_cap(b, vx - 0.17, vx + 0.17, vz - 0.17, vz + 0.17, t + 0.70, 0.14, vx)
 
     def bank(side, x):
-        if side == "front":  # trodden to the gate and to the valves
-            return 0.05 + 0.40 * kit.smooth01((0.9 - x) / 0.5) + 0.45 * kit.smooth01((x - 5.9) / 0.6)
-        return {"right": 0.55, "back": 0.75, "left": 0.55}[side]
+        if side == "front":  # trodden to the gate
+            return 0.03 + 0.42 * kit.smooth01((0.9 - x) / 0.5) + 0.20 * kit.smooth01((x - W + 0.7) / 0.5)
+        return {"right": 0.22, "back": 0.75, "left": 0.55}[side]
 
-    kit.snow_bank(b, (HX - W / 2 - 0.06, HZ - D / 2 - 0.10, x1, z1), (-5.0, -4.0, 5.0, 4.0), bank, 7.7)
+    kit.snow_bank(b, (HX - W / 2 - 0.06, HZ - D / 2 - 0.10, HX + W / 2 + 0.06, HZ + D / 2 + 0.08), (-5.0, -4.0, x0 + 0.25, 4.0), bank, 7.7, step=0.50, rows=9)
+    kit.snow_bank(b, (x0, z0, x1, z1), (HX + W / 2 - 0.20, -4.0, 5.0, 4.0), lambda side, x: {"front": 0.34, "right": 0.55, "back": 0.70, "left": 0.24}[side], 3.4, step=0.50, rows=9)
     with walls["front"]:
         kit.snow_cap(b, 1.21, 3.09, 0.0, 0.05, 3.396, 0.05, 1.0, n=3)
+        kit.snow_film(b, 1.02, 3.28, 0.10, 0.76, 0.088, 9.0, cover=0.55, lanes=((2.15, 0.45),), step=0.085, thick=0.016)
+        village.trodden(b, 0.95, 3.6, 0.72, 1.66, 4.2, [((2.1, 0.8), (2.3, 1.6)), ((2.2, 0.8), (3.3, 1.5))])
     with walls["left"]:
         for wx0, y0, wx1, _ in WINDOWS["left"]:
             kit.sill_snow(b, wx0, wx1, y0, wx0)

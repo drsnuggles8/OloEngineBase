@@ -137,6 +137,9 @@ def under_snow(b, walls, windows):
         with wall:
             for x0, y0, x1, _ in windows.get(name, []):
                 kit.sill_snow(b, x0, x1, y0, x0, reveal=0.05)
+            if name == "front":
+                # Packed onto the apron by boots and tracks, scraped off in front of each gate.
+                kit.snow_film(b, 0.27, W - 0.27, 0.16, 0.72, 0.048, 6.0, cover=0.56, lanes=[((q[0] + q[2]) / 2, 0.75) for q in GATES], step=0.10, thick=0.016)
             if name == "right":
                 kit.snow_cap(b, 2.53, 2.97, 0.20, 0.64, 0.865, 0.11, 1.0)
                 kit.snow_cap(b, 3.18, 3.62, 0.16, 0.60, 0.865, 0.10, 2.0)
