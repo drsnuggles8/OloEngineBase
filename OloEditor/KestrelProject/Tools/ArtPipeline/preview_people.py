@@ -58,6 +58,16 @@ for person in job["people"]:
         for b in rig.pose.bones:  # parents first: the list is in hierarchy order
             b.matrix = frozen[b.name]
             bpy.context.view_layer.update()
+    for material in {m for o in new if o.type == "MESH" for m in o.data.materials if m and m.name.split(".")[0] == "Hair"}:
+        # The crowd casts no shadow for a cut-out material; the picture should not show one either.
+        nodes, links = material.node_tree.nodes, material.node_tree.links
+        out = next(n for n in nodes if n.type == "OUTPUT_MATERIAL")
+        shown = out.inputs["Surface"].links[0].from_socket
+        path, clear, mix = nodes.new("ShaderNodeLightPath"), nodes.new("ShaderNodeBsdfTransparent"), nodes.new("ShaderNodeMixShader")
+        links.new(path.outputs["Is Shadow Ray"], mix.inputs[0])
+        links.new(shown, mix.inputs[1])
+        links.new(clear.outputs[0], mix.inputs[2])
+        links.new(mix.outputs[0], out.inputs["Surface"])
     root = [o for o in new if o.parent is None]
     for o in root:
         o.rotation_mode = "XYZ"

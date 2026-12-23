@@ -147,7 +147,7 @@ class Strips:
         p = np.stack([mid - side * half, mid + side * half], 1)
         d = p - self.dome.centre  # both edges follow the head; those of a flat strip stand off it and throw a shadow on the next
         flat = np.linalg.norm(d, axis=2, keepdims=True)
-        under = self.at(np.degrees(np.arctan2(d[..., 0], d[..., 2])), np.degrees(np.arcsin(d[..., 1] / flat[..., 0])), lift[:, None] * ([1.0, 1.0] if kind == "short" else [0.45, 0.85]))
+        under = self.at(np.degrees(np.arctan2(d[..., 0], d[..., 2])), np.degrees(np.arcsin(d[..., 1] / flat[..., 0])), lift[:, None] * ([1.0, 1.0] if kind == "short" else [0.75, 1.0]) + (0.0 if kind == "short" else 0.0014))
         p = under.reshape(-1, 3)
         uv = np.stack([np.stack([np.full(len(s), left), 1 - s], 1), np.stack([np.full(len(s), right), 1 - s], 1)], 1).reshape(-1, 2)
         n = np.repeat(out, 2, 0)
@@ -187,19 +187,18 @@ class Strips:
 
 # --- how it was worn ----------------------------------------------------------------------------------------------------
 def waves(s: Strips, band: tuple) -> None:
-    """The fifties: brushed off the brow from under the band, soft waves over the ears that curl in at the jaw and the nape."""
+    """The fifties: brushed off the brow from under the band, over the ears and back to the nape in one sweep, the ends turned in."""
     edge = lambda turn: s.below(band, turn)  # noqa: E731
-    for k, (start, end) in enumerate(((3, 40), (14, 58), (28, 74), (42, 84))):
-        s.both([(start, edge(start) - 0.8, 0.0008), (start + 10, edge(start + 10) - 3.0 - k, 0.0035), ((start + end) / 2 + 6, edge((start + end) / 2) - 9 - 2 * k, 0.0045), (end, edge(end) - 17 - 3 * k, 0.0030)], 0.021, "lock", 5, 0.75)
-    for k, turn in enumerate((66, 77, 88, 99, 110)):
-        # One soft wave: back over the ear, forward at the jaw, the tip turned in.
-        top, low = edge(turn), -46 + 3 * (k % 2)
+    for k, (start, end) in enumerate(((3, 44), (14, 62), (28, 78))):  # off the brow
+        s.both([(start, edge(start) - 0.8, 0.0008), (start + 10, edge(start + 10) - 3.0 - k, 0.0035), ((start + end) / 2 + 6, edge((start + end) / 2) - 9 - 2 * k, 0.0040), (end, edge(end) - 17 - 3 * k, 0.0026)], 0.022, "lock", 5, 0.75)
+    for k, turn in enumerate((52, 64, 76, 88, 100, 112, 124)):  # one long lock beside the other, all the same way
+        top, low = edge(turn), -45 - 1.6 * k
         way = lambda q: top + (low - top) * q  # noqa: E731
-        s.both([(turn - 2, top - 1.0, 0.0010), (turn + 2, way(0.25), 0.0026), (turn + 4.5, way(0.50), 0.0034), (turn + 1.5, way(0.78), 0.0040), (turn - 4, low, 0.0030)], 0.034, "wave", 6, 0.80)
-    for k, turn in enumerate((122, 136, 150, 164)):
+        s.both([(turn, top - 1.0, 0.0010), (turn + 5, way(0.22), 0.0026), (turn + 13, way(0.48), 0.0034), (turn + 22, way(0.76), 0.0038), (turn + 27, low, 0.0026)], 0.034, "wave", 6, 0.80)
+    for turn in (140, 154, 168):
         top = edge(turn)
-        s.both([(turn, top - 1.0, 0.0010), (turn + 3, top - 12, 0.0028), (turn + 2, -44, 0.0042), (turn - 2, -57, 0.0030)], 0.037, "wave", 5, 0.85)
-    s.both([(58, edge(58) - 2, 0.001), (63, -14, 0.003), (60, -28, 0.004), (66, -37, 0.006)], 0.011, "wisp", 5, 0.8)
+        s.both([(turn, top - 1.0, 0.0010), (turn + 3, top - 12, 0.0028), (turn + 6, -44, 0.0040), (turn + 7, -58, 0.0028)], 0.036, "wave", 5, 0.85)
+    s.both([(58, edge(58) - 2, 0.001), (62, -14, 0.003), (60, -28, 0.004), (65, -37, 0.006)], 0.011, "wisp", 5, 0.8)
 
 
 def swept_back(s: Strips, band: tuple) -> None:

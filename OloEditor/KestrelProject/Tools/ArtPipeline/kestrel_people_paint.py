@@ -181,7 +181,7 @@ def hair_piece(tx, look):
     strand = 0.70 * noise(grid, 0.0029, 12) + 0.30 * noise(grid, 0.0055, 13)
     lock = noise(grid * np.array([1.0, 0.5]), 0.0130, 14)
     shine = ridge(np.sin(high * 6.4 * 1.9 + 0.55 * np.sin(2 * across + 1)) - 0.65, 0.35)
-    tone = 0.79 + 0.24 * strand + 0.10 * lock + 0.12 * shine
+    tone = 0.82 + 0.17 * strand + 0.06 * lock + 0.10 * shine
     deep = np.clip(-tx.fold, 0, 1)
     color = look["hair"] * np.maximum(tone, 0.12)[:, None] * (1 - 0.45 * deep)[:, None]
     return Coat(np.maximum(color, 0.003), 0.78 - 0.05 * shine + 0.08 * strand, 0.0008 * strand + 0.0007 * lock)
@@ -740,7 +740,7 @@ def skin_and_hair(tx, look):
     color = color * (1 - lips[:, None]) + color * tone * ((0.90 + 0.16 * crease) * lips)[:, None]
     # The line where the lips meet, and the corners.
     part = f["seam"]
-    color = color * ((1 - 0.72 * part) * (1 - 0.35 * f["shade"]))[:, None]
+    color = color * ((1 - 0.50 * part) * (1 - 0.14 * f["shade"]))[:, None]
     height = 0.00055 * (detail * 9).clip(-1, 1) + 0.00010 * noise(b, 0.0021, 5) + 0.00012 * noise(b, 0.0040, 7)
     height -= 0.0006 * part - 0.00018 * crease * lips
     # Lines of a life outdoors: brow, corners of the eyes, from nose to mouth.

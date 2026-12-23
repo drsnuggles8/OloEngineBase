@@ -419,7 +419,7 @@ def roll_neck(model: Model, low: float = 1.462, high: float = 1.532, out: float 
     angle = 2 * math.pi * np.arange(m) / m
     rows, bare = [], None
     # Up the outside, over the roll, and down inside.
-    course = [(0.0, 0.010), (0.30, 0.012), (0.55, 0.0135), (0.80, 0.0135), (0.94, 0.0105), (1.0, 0.0055), (0.95, 0.0015), (0.70, 0.0005)]
+    course = [(0.0, 0.0015), (0.30, 0.0080), (0.55, 0.0130), (0.80, 0.0135), (0.94, 0.0105), (1.0, 0.0055), (0.95, 0.0015), (0.70, 0.0005)]
     for k, off in course:
         y = low + (high - low) * k
         radius = np.zeros(m)
@@ -437,7 +437,11 @@ def roll_neck(model: Model, low: float = 1.462, high: float = 1.532, out: float 
     grid = np.array(rows)
     p, f = rings(grid)
     p[:, 1] += folds * np.sin(3 * np.tile(angle, len(rows)) + 0.6)
-    return rigid(p, outward(p, f), {"Neck": 0.65, "Chest": 0.35})
+    # Its foot stays with the jacket it is tucked into, its roll goes with the neck.
+    neck = 0.65 * soft_step(low + 0.15 * (high - low), low + 0.75 * (high - low), p[:, 1])
+    w = np.zeros((len(p), len(JOINT_NAMES)))
+    w[:, INDEX["Neck"]], w[:, INDEX["Chest"]] = neck, 1 - neck
+    return Garment(skin(p, w, FIT), outward(p, f), w, p)
 
 
 def hood_down(model: Model, under: Garment, seed: int = 3) -> Garment:
@@ -869,12 +873,22 @@ def closed_lips(bind: np.ndarray, faces: np.ndarray, mesh) -> tuple[np.ndarray, 
             np.add.at(count, a, 1)
         out = out + (total / np.maximum(count, 1)[:, None] - out) * pull * (count > 0)[:, None]
     sewn = np.unique(into[rim])
-    out[sewn, 2] -= 0.0028  # the seam lies in the shade behind the lips
+    # Lips at rest touch along their fullest line. What dips further in between them reads as an open mouth, most of all in profile.
+    close = np.nonzero((np.linalg.norm(out - mouth, axis=1) < 0.05) & (out[:, 2] > 0.05))[0]
+    for v in sewn.tolist():
+        d = np.linalg.norm((out[close] - out[v])[:, :2], axis=1)
+        lip = close[(d < 0.0075) & (d > 0)]
+        out[v, 2] = max(out[v, 2], np.quantile(out[lip, 2], 0.85) - 0.0012) if len(lip) else out[v, 2]
+    rows = np.isin(faces, sewn).any(1)
+    for v in np.setdiff1d(np.unique(faces[rows]), sewn).tolist():  # the ring next to it, so that no step is left
+        k = sewn[int(np.argmin(np.linalg.norm(out[sewn] - out[v], axis=1)))]
+        out[v, 2] = max(out[v, 2], out[k, 2] - 0.0002)
     return out, faces, np.exp(-((np.min(np.linalg.norm(out[:, None] - out[sewn][None], axis=2), axis=1) / 0.0036) ** 2)), out[sewn][np.argsort(out[sewn][:, 0])]
 
 
-def head(model: Model, hair: float = 0.006, low: float = 1.452) -> dict[str, Garment]:
-    """Face, scalp and neck down to the collar, and the two eyes. `hair` is how far cropped hair stands off the scalp."""
+def head(model: Model, hair: float = 0.006, low: float = 1.452, tuck: bool = False) -> dict[str, Garment]:
+    """Face, scalp and neck down to the collar, and the two eyes. `hair` is how far cropped hair stands off the scalp;
+    `tuck` lays the ears flat below hair or a scarf that covers them."""
     r = model.rest
     y, z = r.bind[:, 1], r.bind[:, 2]
     near = (r.group("Head", "Neck", "Chest", "Spine") > 0.6) & (y > low)
@@ -911,6 +925,10 @@ def head(model: Model, hair: float = 0.006, low: float = 1.452) -> dict[str, Gar
     remap[used] = np.arange(len(used))
     k = scalp(bind[used] - [0, 0, _ahead(model)], model.person.head_scale)
     p = bind[used] + r.normal[used] * (hair * k)[:, None]
+    if tuck:
+        side, edge = np.abs(p[:, 0]), 0.0715 * model.person.head_scale
+        ear = (p[:, 1] > 1.560) & (p[:, 1] < 1.660) & (np.abs(p[:, 2] - _ahead(model)) < 0.05)
+        p[:, 0] = np.where(ear & (side > edge), np.sign(p[:, 0]) * (edge + 0.15 * (side - edge)), p[:, 0])
     w = r.weights[used]
     face = Garment(skin(p, w, FIT), [list(dict.fromkeys(q)) for q in remap[faces].tolist()], w, p, {"hair": k, "inner": inner[used]})
     mesh = model.rest.mesh

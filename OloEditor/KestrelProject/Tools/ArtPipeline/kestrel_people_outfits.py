@@ -171,8 +171,8 @@ def face_fields(tx, part, figure):
     slim = np.clip(1 - ((x - middle) / half) ** 2, 0, 1) ** 0.8 * step(0.05, 0.07, z)
     full = getattr(figure, "lips", 0.55)
     up, down = (0.0010 + 0.0072 * full * slim) * (1 - 0.16 * np.exp(-((x / 0.0030) ** 2))), 0.0010 + 0.0092 * full * slim
-    lips = np.maximum(lips, np.where(off > 0, step(up + 0.0006, up - 0.0006, off), step(down + 0.0008, down - 0.0008, -off)) * step(0.05, 0.35, slim))
-    out = {"skin": skin, "lips": lips, "seam": np.exp(-((off / 0.0011) ** 2)) * step(0.0, 0.25, slim), "shade": np.exp(-((off / 0.0030) ** 2)) * step(0.05, 0.5, slim)}
+    lips = np.maximum(lips, np.where(off > 0, step(up + 0.0018, up - 0.0016, off), step(down + 0.0024, down - 0.0020, -off)) * step(0.05, 0.45, slim))
+    out = {"skin": skin, "lips": lips, "seam": np.exp(-((off / 0.0009) ** 2)) * step(0.0, 0.25, slim), "shade": np.exp(-((off / 0.0030) ** 2)) * step(0.05, 0.5, slim)}
     lash = np.zeros(len(p))
     for side in ("l", "r"):
         for k in ("1", "2"):
@@ -208,8 +208,8 @@ def face_marks(model) -> dict:
 
 
 # --- shared parts -----------------------------------------------------------------------------------------------------
-def dress_head(f: Figurine, hair: float = 0.006, counts=(1760, 740, 350)) -> None:
-    h = wear.head(f.model, hair)
+def dress_head(f: Figurine, hair: float = 0.006, counts=(1760, 740, 350), tuck: bool = False) -> None:
+    h = wear.head(f.model, hair, tuck=tuck)
     marks = face_marks(f.model)
     face = h["face"]
     b = face.bind
@@ -447,7 +447,7 @@ SMILE = (("expression/units/caucasian/mouth-corner-puller", 0.14), ("expression/
 # SMILE are for men; on a woman they make a man's jaw and brow.
 GRACE = (("chin/chin-width-decr", 0.55), ("chin/chin-bones-decr", 0.55), ("chin/chin-prominent-decr", 0.15), ("head/head-fat-decr", 0.35), ("neck/neck-scale-horiz-decr", 0.60), ("neck/neck-scale-depth-decr", 0.45),
          ("nose/nose-width1-decr", 0.35), ("nose/nose-nostrils-width-decr", 0.35), *both("cheek/#-cheek-bones-incr", 0.35), *both("eyes/#-eye-scale-incr", 0.25))
-WARMTH = (("expression/units/caucasian/mouth-corner-puller", 0.30), ("expression/units/caucasian/mouth-compression", 0.30), ("expression/units/caucasian/eye-left-slit", 0.16), ("expression/units/caucasian/eye-right-slit", 0.16))
+WARMTH = (("expression/units/caucasian/mouth-corner-puller", 0.24), ("expression/units/caucasian/mouth-compression", 0.42), ("expression/units/caucasian/eye-left-slit", 0.16), ("expression/units/caucasian/eye-right-slit", 0.16))
 
 LODEN = {
     # name: jacket, cap, band, pompom, trousers
@@ -546,7 +546,7 @@ def garnet() -> Figurine:
                           head_scale=0.98, face=(("head/head-oval", 0.55), ("nose/nose-point-up", 0.45), ("nose/nose-scale-vert-decr", 0.20), ("mouth/mouth-lowerlip-volume-incr", 0.55), ("mouth/mouth-upperlip-volume-incr", 0.60), ("mouth/mouth-cupidsbow-incr", 0.40), *GRACE, *WARMTH),
                           skin="young_caucasian_female/young_lightskinned_female_diffuse.png")
     base = dict(eyes=srgb("#5d6a4c"), hair=srgb("#6b3f22"), stubble=0.0, lines=0.12, freckles=0.45, tan_line=0.15, cold=0.85, skin_tint=np.array([0.76, 0.61, 0.50]),
-                lips=np.array([0.78, 0.26, 0.27]), lip_calm=0.12, brow=0.96, brow_width=0.0044, brow_lift=0.0)
+                lips=np.array([0.84, 0.50, 0.49]), lip_calm=0.22, brow=0.96, brow_width=0.0044, brow_lift=0.0)
     looks = {n: {**base, "jacket": srgb(j), "band": srgb(b), "stripe": srgb(s), "sweater": srgb(r), "trousers": srgb(t)} for n, (j, b, s, r, t) in GARNET.items()}
     f = Figurine("Garnet", woman, looks[""])
     f.looks = looks
@@ -568,8 +568,8 @@ def garnet() -> Figurine:
     ((_, hair), (_, band)), f.strips = HAIR["garnet"](m)
     f.add(Part("hairband", "Outfit", band, (190, 80, 36), quarters((0, 1.66, 0), (0, 0.95, -0.31)), paint.headband, fields=around_head(BAND[0])))
     f.add(Part("hair", "Head", hair, (760, 330, 140), quarters((0, 1.655, -0.006)), paint.hair_piece, share={"all": 0.66}, reach=0.012, fold=0.35))
-    f.lips = 0.92  # lipstick up to the edge
-    dress_head(f, hair=0.0)
+    f.lips = 0.80
+    dress_head(f, hair=0.0, tuck=True)
     gear(f, "red", goggles=False)
     return f
 
@@ -636,7 +636,7 @@ def fjord() -> Figurine:
                                 ("mouth/mouth-lowerlip-volume-incr", 0.45), ("mouth/mouth-upperlip-volume-incr", 0.40), *both("cheek/#-cheek-volume-incr", 0.35), *GRACE, *WARMTH),
                           skin="young_caucasian_female/young_lightskinned_female_diffuse.png")
     base = dict(eyes=srgb("#4a5f70"), hair=srgb("#a07a46"), stubble=0.0, lines=0.18, freckles=0.30, tan_line=0.15, cold=0.95, skin_tint=np.array([0.76, 0.61, 0.49]),
-                lips=np.array([0.80, 0.36, 0.36]), lip_calm=0.20, brow=0.94, brow_width=0.0044, brow_lift=0.0)
+                lips=np.array([0.88, 0.62, 0.60]), lip_calm=0.28, brow=0.94, brow_width=0.0044, brow_lift=0.0)
     f = dressed("Fjord", woman, base, FJORD, ("jacket", "pattern", "scarf", "dots", "trousers"))
     m = f.model
     tr = draped(wear.trousers, m, [(0.10, 0.004), (0.24, 0.010), (0.34, 0.022), (0.55, 0.026), (0.75, 0.028), (0.92, 0.020), (1.02, 0.012), (1.10, 0.008)], [(0.24, 0.9), (0.40, 0.8), (0.55, 0.9), (0.70, 0.6), (0.85, 0.4), (1.0, 0.1)], bend=1.0)
@@ -657,8 +657,8 @@ def fjord() -> Figurine:
     f.add(Part("knot", "Outfit", cloth_["knot"], (80, 32, 12), front_back, paint.scarf, reach=0.008))
     f.add(Part("tails", "Outfit", cloth_["tails"], (110, 48, 20), front_back, paint.scarf, reach=0.006))
     f.add(Part("hair", "Head", hair, (340, 150, 60), ways, paint.hair_piece, share={"all": 0.60}, reach=0.012, fold=0.35))
-    f.lips = 0.92  # lipstick up to the edge
-    dress_head(f, hair=0.0)
+    f.lips = 0.80
+    dress_head(f, hair=0.0, tuck=True)
     gear(f, "honey", goggles=False, kit="Wool")
     return f
 
@@ -726,7 +726,7 @@ def alpine() -> Figurine:
                                 *both("cheek/#-cheek-bones-incr", 0.35), *both("cheek/#-cheek-volume-decr", 0.30), *both("eyes/#-eye-corner2-up", 0.45), *GRACE, *WARMTH),
                           skin="young_caucasian_female/young_lightskinned_female_diffuse.png", eye="brown")
     base = dict(eyes=srgb("#5a4632"), hair=srgb("#2c1d14"), stubble=0.0, lines=0.10, freckles=0.15, tan_line=0.12, cold=0.75, skin_tint=np.array([0.71, 0.56, 0.44]),
-                lips=np.array([0.80, 0.20, 0.22]), lip_calm=0.08, brow=0.98, brow_width=0.0042, brow_lift=0.0004)
+                lips=np.array([0.82, 0.44, 0.45]), lip_calm=0.18, brow=0.98, brow_width=0.0042, brow_lift=0.0004)
     f = dressed("Alpine", woman, base, ALPINE, ("jacket", "trim", "band", "stripe", "trousers"))
     m = f.model
     tr = slim_trousers(f)
@@ -742,7 +742,7 @@ def alpine() -> Figurine:
     f.add(Part("bun", "Head", bun, (170, 80, 34), lambda c, n, p: (n[:, 2] < 0).astype(int), paint.twisted_hair, share={"all": 0.55}, reach=0.010, fold=0.3))
     f.add(Part("hairband", "Outfit", band, (200, 84, 36), quarters((0, 1.66, 0), (0, 0.95, -0.31)), paint.headband, fields=around_head(BAND[0])))
     f.add(Part("hair", "Head", hair, (760, 330, 140), quarters((0, 1.655, -0.006)), paint.hair_piece, share={"all": 0.66}, reach=0.012, fold=0.35))
-    f.lips = 0.92  # lipstick up to the edge
+    f.lips = 0.80
     dress_head(f, hair=0.0)
     gear(f, "red", goggles=False, kit="Sixties")
     return f
