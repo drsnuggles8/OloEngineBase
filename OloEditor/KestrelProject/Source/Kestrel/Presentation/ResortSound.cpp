@@ -211,10 +211,14 @@ namespace Kestrel::ResortSound
 
                 motor.Add(bottom, power * std::clamp(static_cast<f32>(machine->PowerWatts) / kMotorWatts, 0.3f, 3.0f), pitch);
 
-                // Carriers a second at a station, against the clip's one in six.
-                const f32 carriers = std::clamp(6000.0f / static_cast<f32>(std::max(machine->IntervalMs, 1u)), 0.3f, 2.0f);
-                clatter.Add(bottom, power * carriers, speed);
-                clatter.Add(top, power * carriers, speed);
+                // The clip is a chair's seat and bar, which a rope tow or a T-bar does not have.
+                if (machine->Aerial)
+                {
+                    // Carriers a second at a station, against the clip's one in six.
+                    const f32 carriers = std::clamp(6000.0f / static_cast<f32>(std::max(machine->IntervalMs, 1u)), 0.3f, 2.0f);
+                    clatter.Add(bottom, power * carriers, speed);
+                    clatter.Add(top, power * carriers, speed);
+                }
 
                 const i32 towers = std::clamp(static_cast<i32>(glm::distance(bottom, top) / (2.0f * kSampleSpacing)), 1, kMaxTowers);
                 const glm::vec3 rope(0.0f, machine->Aerial ? kRopeHeight : 0.0f, 0.0f);

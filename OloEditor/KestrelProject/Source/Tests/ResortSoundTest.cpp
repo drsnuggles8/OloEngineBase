@@ -326,6 +326,39 @@ namespace Kestrel::Tests
         WriteWav("LiftStopsAndStarts", mix);
     }
 
+    // A resort of rope tows and T-bars must not sound like it already has chairs.
+    TEST_F(ResortSoundTest, OnlyAChairliftRattlesItsChairs)
+    {
+        ASSERT_NO_FATAL_FAILURE(Open("guests-1k", 0));
+        u32 surface = 0;
+        u32 chairs = 0;
+        for (const auto& lift : Lifts::Find(*m_Scene)->Operated)
+        {
+            const std::string_view type = lift.Type.ToView();
+            SCOPED_TRACE(std::string(type));
+            const bool chair = type.find("chair") != std::string_view::npos;
+            ++(chair ? chairs : surface);
+            RS::Memory only; // this lift turns and no other
+            only.Spin[lift.Id] = 1.0f;
+            for (const glm::vec3& station : { m_Map.Lifts.at(lift.Id).Bottom, m_Map.Lifts.at(lift.Id).Top })
+            {
+                const auto mix = RS::Listen(*m_Scene, m_Map, only, LookingAt(station + glm::vec3(8.0f, 6.0f, 12.0f), station), true);
+                EXPECT_GT(mix[RS::Bed::LiftSheaves].Level, 0.0f);
+                EXPECT_GT(mix[RS::Bed::LiftMotor].Level, 0.0f);
+                if (chair)
+                {
+                    EXPECT_GT(mix[RS::Bed::LiftClatter].Level, 0.1f);
+                }
+                else
+                {
+                    EXPECT_EQ(mix[RS::Bed::LiftClatter].Level, 0.0f);
+                }
+            }
+        }
+        EXPECT_GT(surface, 0u) << "the fixture has both kinds";
+        EXPECT_GT(chairs, 0u);
+    }
+
     TEST_F(ResortSoundTest, APausedWorldKeepsOnlyItsWeatherAndTheMenuPauseToo)
     {
         ASSERT_NO_FATAL_FAILURE(Open("guests-1k", 12 * 60 + 30));

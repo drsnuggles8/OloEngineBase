@@ -21,7 +21,7 @@ The code is `Source/Kestrel/Presentation/ResortSound.*` on the engine's
 | Skis | skiers on each run, spread along it | more of them, nearer |
 | LiftMotor | each lift's bottom station, by its electrical power | the lift turns |
 | LiftSheaves | points along each line | the lift turns |
-| LiftClatter | both stations, by carriers per second | the lift turns |
+| LiftClatter | both stations of a chairlift, by chairs per second; rope tows and T-bars have none | the lift turns |
 | Groomer | the runs the night shift packed, one vehicle per crew | from rollers on; crews on foot are not heard |
 
 Rules that hold for all of them:
