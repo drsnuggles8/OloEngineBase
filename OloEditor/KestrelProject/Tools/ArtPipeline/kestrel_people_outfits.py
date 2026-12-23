@@ -651,7 +651,7 @@ def fjord() -> Figurine:
     made, f.strips = HAIR["fjord"](m)
     hair, plait = made[0][1], made[1][1]
     cloth_ = dict(zip(("scarf", "knot", "tails"), (g for _, g in made[3:])))
-    f.add(Part("plait", "Head", plait, (170, 72, 30), front_back, paint.twisted_hair, share={"all": 0.55}, reach=0.008, fold=0.3, mirror=True))
+    f.add(Part("plait", "Head", plait, (250, 96, 36), front_back, paint.plaited_hair, share={"all": 0.55}, reach=0.008, fold=0.3, mirror=True))
     ways = quarters((0, 1.655, -0.006))
     f.add(Part("scarf", "Outfit", cloth_["scarf"], (720, 300, 120), ways, paint.scarf, share={"all": 0.9}, reach=0.012, fold=0.2))
     f.add(Part("knot", "Outfit", cloth_["knot"], (80, 32, 12), front_back, paint.scarf, reach=0.008))

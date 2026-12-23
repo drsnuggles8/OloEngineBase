@@ -419,7 +419,7 @@ def roll_neck(model: Model, low: float = 1.462, high: float = 1.532, out: float 
     angle = 2 * math.pi * np.arange(m) / m
     rows, bare = [], None
     # Up the outside, over the roll, and down inside.
-    course = [(0.0, 0.0015), (0.30, 0.0080), (0.55, 0.0130), (0.80, 0.0135), (0.94, 0.0105), (1.0, 0.0055), (0.95, 0.0015), (0.70, 0.0005)]
+    course = [(0.0, 0.0040), (0.30, 0.0100), (0.55, 0.0130), (0.80, 0.0135), (0.94, 0.0105), (1.0, 0.0055), (0.95, 0.0015), (0.70, 0.0005)]
     for k, off in course:
         y = low + (high - low) * k
         radius = np.zeros(m)
@@ -1091,7 +1091,7 @@ def plait(model: Model, thick: float = 0.0135, turns: int = 8) -> Garment:
     ahead = _ahead(model)
     body = model.rest
     front = lambda x, y, lift: np.array([x, y, max(q[2] for q in [body.tree.ray_cast((x, y, 0.5), (0, 0, -1.0), 1.0)[0] or (0, 0, 0.06)]) + lift])  # noqa: E731
-    way = np.array([[0.050, 1.612, -0.022 + ahead], [0.057, 1.575, -0.002 + ahead], [0.064, 1.542, 0.018 + ahead], [0.070, 1.505, 0.050 + ahead * 0.5], front(0.076, 1.455, 0.046), front(0.080, 1.405, 0.044), front(0.080, 1.360, 0.042), front(0.078, 1.330, 0.040)])
+    way = np.array([[0.044, 1.592, -0.020 + ahead], [0.050, 1.562, -0.004 + ahead], [0.061, 1.534, 0.018 + ahead], [0.070, 1.505, 0.050 + ahead * 0.5], front(0.076, 1.455, 0.046), front(0.080, 1.405, 0.044), front(0.080, 1.360, 0.042), front(0.078, 1.330, 0.040)])
     k = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(way, axis=0), axis=1))])
     n, m = 6 * turns + 1, 10
     s = np.linspace(0, k[-1], n)
@@ -1116,7 +1116,9 @@ def plait(model: Model, thick: float = 0.0135, turns: int = 8) -> Garment:
     down = soft_step(1.575, 1.470, p[:, 1])
     w = np.zeros((len(p), len(JOINT_NAMES)))
     w[:, INDEX["Head"]], w[:, INDEX["Neck"]], w[:, INDEX["Chest"]] = 1 - down, 0.25 * down, 0.75 * down
-    return Garment(skin(p, w, FIT), outward(p, f), w, p, {"across": np.append(np.tile(v, n), [0, 0])})
+    # For the painter: where on the braid a point lies, across, towards the viewer and along (in turns of the braid).
+    ends = lambda a, first, last: np.append(np.tile(a, n), [first, last])  # noqa: E731
+    return Garment(skin(p, w, FIT), outward(p, f), w, p, {"across": ends(np.cos(v), 0, 0), "front": ends(np.sin(v), 0, 0), "turn": np.append(np.repeat(turns * np.arange(n) / (n - 1), m), [0, turns])})
 
 
 def head_band(model: Model, over: Garment | None = None, wide: float = 0.062, tilt: float = 20.0, height: float = 0.012, seed: int = 2) -> Garment:
@@ -1349,7 +1351,7 @@ def scalp(p: np.ndarray, scale: float = 1.05) -> np.ndarray:
     front = 1.672 - 0.30 * np.maximum(x - 0.030, 0) - 1.1 * np.maximum(x - 0.052, 0)
     side = np.where(z > 0.022, front, np.where(z > -0.018, 1.612 - 0.012 * (z < 0.004), 1.545 + 0.20 * np.maximum(z + 0.045, 0)))
     side = np.where((z > 0.022) & (z < 0.050) & (x > 0.055), np.minimum(side, 1.575 + (z - 0.022) * 2.6), side)
-    ear = soft_step(0.0735, 0.0775, x) * (y < 1.640 - 0.012) * (np.abs(z) < 0.045)
+    ear = soft_step(0.0780, 0.0815, x) * (y < 1.622) * (np.abs(z) < 0.045)  # a skull of real width reaches 78 mm above them
     return soft_step(-0.004, 0.008, y - side) * (1 - ear)  # none on the ears themselves
 
 

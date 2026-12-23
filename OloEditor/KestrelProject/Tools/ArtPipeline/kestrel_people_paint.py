@@ -197,6 +197,23 @@ def twisted_hair(tx, look):
     return Coat(np.maximum(look["hair"] * np.maximum(tone, 0.10)[:, None], 0.003), 0.74 + 0.08 * strand, 0.0009 * strand)
 
 
+def plaited_hair(tx, look):
+    """A braid of three: from either side the strands run inwards and down and pass below one another in the middle."""
+    f = tx.fields
+    u, turn = np.clip(f["across"], -1, 1), f["turn"]
+    side = np.where(u * np.sign(f["front"] + 1e-9) >= 0, 1.0, -1.0)
+    lobe = 2.0 * turn - 0.85 * (1 - np.abs(u)) + 0.5 * (side > 0)  # two lobes a turn, half a lobe apart left and right
+    part = lobe - np.floor(lobe)
+    round_ = np.sqrt(np.clip(1 - (2 * part - 1) ** 2, 0, 1))
+    middle = np.exp(-((u / 0.10) ** 2))
+    strand = noise(np.stack([part * 0.011 + 0.003 * side, lobe * 0.05 + np.abs(u) * 0.006], 1), 0.0011, 12)
+    tone = (0.50 + 0.52 * round_**0.7) * (1 - 0.22 * middle) * (1 + 0.16 * strand)
+    tie = step(turn.max() - 0.62, turn.max() - 0.55, turn) * step(turn.max() - 0.36, turn.max() - 0.43, turn)
+    color = look["hair"] * np.maximum(tone, 0.10)[:, None]
+    color = color * (1 - tie)[:, None] + srgb("#8f2f2a") * (0.8 + 0.2 * round_)[:, None] * tie[:, None]
+    return Coat(np.maximum(color, 0.003), 0.70 + 0.08 * strand, 0.0021 * round_ + 0.00025 * strand)
+
+
 def wool_jacket(tx, look, hem=0.90, waist=1.055, cuff=0.885, cloth=None, belted=True):
     """A short belted jacket of milled wool: yoke cut to a point, two slanted pockets with welts, a fly front with buttons."""
     c, b, f = tx.cloth, tx.bind, tx.fields
@@ -775,7 +792,7 @@ def skin_and_hair(tx, look):
     hair = look["hair"] * (0.72 + 0.50 * strand + 0.55 * step(0.35, 0.9, strand) + 0.22 * noise(b, 0.02, 14))[:, None]
     color = color * (1 - k)[:, None] + np.maximum(hair, 0.003) * k[:, None]
     height = height * (1 - k) + 0.0010 * strand * k
-    rough = rough * (1 - k) + 0.46 * k
+    rough = rough * (1 - k) + 0.68 * k  # glossier, it mirrors the sky and turns blue
     # Brows: short hairs that rise from the nose and lie down towards the temple.
     s = (side - 0.0135) / 0.034
     arch = m["eye"] + 0.0128 + look.get("brow_lift", 0.0) + look.get("brow_arch", 0.0050) * np.sin(np.clip(s * 1.25, 0, 1.25) * 2.0) - 0.0050 * np.clip(s - 0.55, 0, 1) ** 2 * 4

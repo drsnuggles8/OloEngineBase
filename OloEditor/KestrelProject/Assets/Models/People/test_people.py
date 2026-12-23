@@ -40,6 +40,42 @@ class Body:
     def primitives(self) -> list:
         return self.doc["meshes"][0]["primitives"]
 
+    def posed(self, primitive: dict, clip: str) -> tuple[list, list]:
+        """Positions and normals of a primitive in the first frame of a clip."""
+        doc = self.doc
+        turn, shift = {}, {}
+        animation = next(a for a in doc["animations"] if a["name"].split("_")[0] == clip)
+        for channel in animation["channels"]:
+            first = self.rows(animation["samplers"][channel["sampler"]]["output"])[0]
+            {"rotation": turn, "translation": shift}.get(channel["target"]["path"], {})[channel["target"]["node"]] = first
+        above = {c: i for i, node in enumerate(doc["nodes"]) for c in node.get("children", [])}
+        world = {}
+
+        def place(i: int) -> list:  # three rows of four
+            if i not in world:
+                x, y, z, w = turn.get(i, doc["nodes"][i].get("rotation", (0, 0, 0, 1)))
+                t = shift.get(i, doc["nodes"][i].get("translation", (0, 0, 0)))
+                own = [[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w), t[0]], [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w), t[1]],
+                       [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y), t[2]]]
+                if i in above:
+                    up = place(above[i])
+                    own = [[sum(r[k] * own[k][c] for k in range(3)) + (r[3] if c == 3 else 0) for c in range(4)] for r in up]
+                world[i] = own
+            return world[i]
+
+        skin = doc["skins"][0]
+        moves = []
+        for joint, inverse in zip(skin["joints"], self.rows(skin["inverseBindMatrices"])):  # the bind poses only shift
+            m = place(joint)
+            moves.append([[*r[:3], r[3] + sum(r[k] * inverse[12 + k] for k in range(3))] for r in m])
+        at = primitive["attributes"]
+        points, normals = [], []
+        for p, n, js, ws in zip(self.rows(at["POSITION"]), self.rows(at["NORMAL"]), self.rows(at["JOINTS_0"]), self.rows(at["WEIGHTS_0"])):
+            m = [[sum(w * moves[j][r][c] for j, w in zip(js, ws)) for c in range(4)] for r in range(3)]
+            points.append(tuple(sum(r[k] * p[k] for k in range(3)) + r[3] for r in m))
+            normals.append(tuple(sum(r[k] * n[k] for k in range(3)) for r in m))
+        return points, normals
+
     def triangles(self) -> int:
         return sum(self.doc["accessors"][p["indices"]]["count"] // 3 for p in self.primitives)
 
@@ -86,7 +122,10 @@ class PeopleTest(unittest.TestCase):
                 continue
             for primitive in body.primitives:
                 material = body.doc["materials"][primitive["material"]]["name"]
-                points, normals = body.rows(primitive["attributes"]["POSITION"]), body.rows(primitive["attributes"]["NORMAL"])
+                # Clothes were shaded for a skier's stance, so that is where they are measured. Creases at hip, knee and elbow fold any
+                # skinned cloth a little: up to 0.36 % of it here. With smoothed hems and collars five of six outfits had 0.58 to 1.34 %;
+                # the sixth, with no loose edge but its collar, had 0.35 %, which this limit does not catch.
+                points, normals = body.posed(primitive, "Snowplough") if material == "Outfit" else (body.rows(primitive["attributes"][a]) for a in ("POSITION", "NORMAL"))
                 index = [i for (i,) in body.rows(primitive["indices"])]
                 behind = total = 0.0
                 for k in range(0, len(index), 3):
@@ -97,10 +136,8 @@ class PeopleTest(unittest.TestCase):
                     total += area
                     if min(sum(x * y for x, y in zip(n, normals[i])) for i in index[k : k + 3]) < 0:
                         behind += area
-                # Clothes are shaded for the stance they were draped in; under the arms the bind pose differs from it a little.
-                most = 0.003 * total if material == "Outfit" else 12
                 with self.subTest(name, material=material):
-                    self.assertLess(behind, most, f"{behind:.0f} of {total:.0f} mm2 shade black")
+                    self.assertLess(behind, 0.0045 * total if material == "Outfit" else 12, f"{behind:.0f} of {total:.0f} mm2 shade black")
 
     def test_a_crowd_can_afford_them(self):
         for name, body in BODIES.items():

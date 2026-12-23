@@ -24,7 +24,7 @@ CELLS = {"lock": (0.01, 0.27), "wave": (0.29, 0.55), "wisp": (0.57, 0.73), "shor
 
 
 # --- the sheet ---------------------------------------------------------------------------------------------------------
-def _cell(width: int, height: int, seed: int, strands: int, sway: float, thick: float, bare: float, spread: float):
+def _cell(width: int, height: int, seed: int, strands: int, sway: float, thick: float, bare: float, spread: float, late: float = 0.10):
     """Cover, height and tone of one strip. `bare` is the share of its length in which the strands end one after another."""
     rng = np.random.default_rng(seed)
     v = np.linspace(0, 1, height)[:, None]  # 0 at the root
@@ -35,7 +35,7 @@ def _cell(width: int, height: int, seed: int, strands: int, sway: float, thick: 
     order = rng.permutation(np.clip(np.where(rng.uniform(size=strands) < 0.55, rng.choice(locks, strands) + rng.normal(0, 0.09, strands), rng.uniform(-1, 1, strands)), -1, 1))
     for i, at in enumerate(order):
         phase, long = rng.uniform(0, 2 * math.pi), 1 - bare * rng.uniform(0, 1) ** 0.8 * (0.35 + 0.65 * abs(at))
-        start = 0.10 * rng.uniform(0, 1) ** 1.5  # no straight edge at the root either
+        start = late * rng.uniform(0, 1) ** (1.5 if late < 0.2 else 0.8)  # no straight edge at the root either
         middle = at * (0.90 + spread * v**2) + sway * np.sin(v * 4.6 + 0.9 * at) * v + rng.uniform(0.02, 0.07) * np.sin(v * rng.uniform(5, 9) + phase) * v
         half = thick * rng.uniform(0.55, 1.35) * np.clip((long - v) / 0.30, 0, 1) ** 0.6 * np.clip((v - start) / 0.05, 0, 1) ** 0.5
         inside = np.clip(1.25 - np.abs(x - middle) / np.maximum(half, 1e-4), 0, 1) * (v < long) * (v > start)
@@ -54,10 +54,10 @@ def sheet() -> dict[str, np.ndarray]:
     color = np.concatenate([np.full((fine, fine, 3), 0.80), np.zeros((fine, fine, 1))], 2)
     normal, orm = np.zeros((fine, fine, 3)), np.zeros((fine, fine, 3))
     normal[..., 2], orm[...] = 1, (1.0, 0.66, 0.0)
-    makes = {"lock": (11, 64, 0.08, 0.055, 0.42, 0.02), "wave": (12, 64, 0.13, 0.066, 0.24, 0.05), "wisp": (13, 15, 0.24, 0.062, 0.75, 0.10), "short": (14, 56, 0.03, 0.040, 0.85, 0.03)}
-    for kind, (seed, strands, sway, thick, bare, spread) in makes.items():
+    makes = {"lock": (11, 64, 0.08, 0.055, 0.42, 0.02), "wave": (12, 64, 0.13, 0.066, 0.24, 0.05), "wisp": (13, 15, 0.24, 0.062, 0.75, 0.10), "short": (14, 80, 0.05, 0.030, 0.75, 0.03, 0.55)}  # single hairs that begin and end anywhere
+    for kind, (seed, *shape) in makes.items():
         a, b = (round(u * fine) for u in CELLS[kind])
-        cover, top, tone = _cell(b - a, fine, seed, strands, sway, thick, bare, spread)
+        cover, top, tone = _cell(b - a, fine, seed, *shape)
         color[:, a:b, :3] = np.clip(0.80 * tone, 0, 1)[..., None]
         color[:, a:b, 3] = cover
         dx = np.gradient(top, axis=1) * 2.6
@@ -231,7 +231,7 @@ def swept_back(s: Strips, band: tuple) -> None:
     s.ceiling = edge = lambda turn: s.below(band, turn)  # noqa: E731
     for turn in np.arange(5, 62, 9.0):
         top = edge(turn)
-        s.both([(turn + 3, top - 0.3, 0.0008), (turn + 1, top - 3.5, 0.0026), (turn - 1, top - 9.5, 0.0010)], 0.020, "short", 3, 1.0)
+        s.both([(turn + 8, top - 0.3, 0.0008), (turn + 4, top - 3.0, 0.0018), (turn, top - 7.0, 0.0006)], 0.022, "short", 3, 1.0)
     for turn, low in ((66, -12), (73, -18), (80, -14)):  # before the ear, drawn back
         s.both([(turn + 16, edge(turn + 16) - 0.5, 0.0006), (turn + 7, (edge(turn) + low) / 2 + 3, 0.0032), (turn - 1, low, 0.0012)], 0.020, "short", 4, 1.0)
     s.both([(70, edge(70) - 1, 0.001), (67, -16, 0.003), (71, -28, 0.004), (66, -40, 0.007)], 0.010, "wisp", 5, 0.8)
@@ -245,18 +245,15 @@ def parted(s: Strips) -> None:
         s.both([(start, rise, 0.0015), (26, rise - 4, 0.0030), (48, rise - 14, 0.0028), (66, rise - 28, 0.0020)], 0.025, "lock", 5, 0.85)
     for turn in (5, 16, 27, 38, 48):  # the hairline itself
         rise = float(np.interp(turn, [0, 30, 47], [8, 4, -7]))
-        s.both([(turn + 5, rise + 9, 0.0022), (turn + 2, rise + 3, 0.0024), (turn, rise - 4, 0.0008)], 0.020, "short", 3, 1.0)
+        s.both([(turn + 9, rise + 9, 0.0016), (turn + 5, rise + 3, 0.0016), (turn + 1, rise - 2, 0.0006)], 0.022, "short", 3, 1.0)
     s.both([(56, 4, 0.002), (60, -10, 0.003), (57, -24, 0.003), (60, -33, 0.005)], 0.010, "wisp", 4, 0.8)
 
 
-def cropped(s: Strips, ear: float = 1.612, nape: float = 1.560) -> None:
-    """A man's short hair where it ends: before the ear, behind it, across the nape."""
-    for turn, end in ((58, ear + 0.014), (65, ear + 0.002), (72, ear - 0.008)):
+def cropped(s: Strips, ear: float = 1.612, nape: float = 1.567) -> None:
+    """A man's short hair where it ends: a haze of single hairs before the ear and across the nape, no strips one could count."""
+    for turn, end in ((59, ear + 0.012), (66, ear + 0.002), (73, ear - 0.008)):
         low = s.height(turn, end)
-        s.both([(turn + 1, low + 15, 0.0070), (turn, low + 6, 0.0060), (turn - 1, low - 3, 0.0020)], 0.016, "short", 2, 1.0)
-    for turn, end in ((110, ear - 0.006), (118, nape + 0.030)):  # round the back of the ear
-        low = s.height(turn, end)
-        s.both([(turn + 4, low + 16, 0.0065), (turn + 2, low + 6, 0.0055), (turn, low - 3, 0.0015)], 0.018, "short", 2, 1.0)
-    for turn in (130, 143, 156, 169):
-        low = s.height(turn, nape + 0.012 * max(0.0, (143 - turn) / 13))
-        s.both([(turn, low + 19, 0.0075), (turn, low + 8, 0.0065), (turn + 1, low - 4, 0.0020)], 0.027, "short", 2, 1.0)
+        s.both([(turn + 3, low + 13, 0.0064), (turn + 1, low + 5, 0.0052), (turn - 1, low - 3, 0.0012)], 0.015, "short", 3, 1.0)
+    for turn in (112, 122, 132, 142, 152, 162, 172):
+        low = s.height(turn, nape + 0.020 * max(0.0, (142 - turn) / 30))
+        s.both([(turn + 2, low + 15, 0.0064), (turn + 1, low + 5, 0.0052), (turn, low - 5, 0.0014)], 0.026, "short", 3, 1.0)
