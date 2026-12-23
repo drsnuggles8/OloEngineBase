@@ -475,6 +475,24 @@ namespace Kestrel.UI
             Expect(!pointer.Rest(TooltipPointer.RestSeconds * 2, "A"), "the pointer has only just arrived");
             Expect(pointer.Rest(TooltipPointer.RestSeconds, "A"), "it has rested on the same control");
             Expect(!pointer.Rest(TooltipPointer.RestSeconds, "B") && !pointer.Rest(1, null), "another control, or none, starts again");
+            Expect(TooltipPointer.IsHovered(1, true, () => false), "an interactable hovered button shows its tooltip");
+            Expect(TooltipPointer.IsHovered(2, true, () => false), "an interactable pressed button keeps its tooltip");
+            Expect(!TooltipPointer.IsHovered(0, true, () => true), "an interactable unhovered button does not bypass UIInputSystem");
+            Expect(TooltipPointer.IsHovered(3, false, () => true), "a disabled button under the pointer still shows its tooltip");
+            Expect(!TooltipPointer.IsHovered(3, false, () => false), "a disabled button away from the pointer shows no tooltip");
+            var (parentPos, parentSize) = CanvasRect.Resolve(
+                new OloEngine.Vector2(0, 0), new OloEngine.Vector2(1280, 720),
+                new OloEngine.Vector2(1, 0), new OloEngine.Vector2(1, 0),
+                new OloEngine.Vector2(-11, 52), new OloEngine.Vector2(255, 300),
+                new OloEngine.Vector2(1, 0), new OloEngine.Vector2(1, 1));
+            var (childPos, childSize) = CanvasRect.Resolve(
+                parentPos, parentSize,
+                new OloEngine.Vector2(0, 0), new OloEngine.Vector2(0, 0),
+                new OloEngine.Vector2(12, 73), new OloEngine.Vector2(73, 50),
+                new OloEngine.Vector2(0, 0), new OloEngine.Vector2(1, 1));
+            Expect(Math.Abs(childPos.X - 1026) < 0.01f && Math.Abs(childPos.Y - 125) < 0.01f &&
+                   Math.Abs(childSize.X - 73) < 0.01f && Math.Abs(childSize.Y - 50) < 0.01f,
+                   "nested button rects resolve in canvas coordinates");
         }
 
         private static void ALiftUnderThePointerIsNamedWithItsQueueOrItsCause()

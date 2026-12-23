@@ -375,7 +375,7 @@ namespace Kestrel.UI
         // The card at the pointer: what a control does, then what the map shows there, then a lift.
         private void UpdateHover(float dt, Vector2 cursor, Vector2 viewport)
         {
-            string tooltip = m_Tooltips.Update(dt, m_BuildMode?.LineTooltip(cursor, viewport));
+            string tooltip = m_Tooltips.Update(dt, m_BuildMode?.LineTooltip(cursor, viewport), cursor, viewport);
             if (tooltip != null || m_Tooltip != null)
             {
                 if (tooltip != m_Tooltip)
