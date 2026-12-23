@@ -117,5 +117,21 @@ namespace OloEngine
         static constexpr u32 kNoBinding = 0xFFFFFFFFu;
 
         static Ref<StorageBuffer> Create(u32 size, u32 binding, StorageBufferUsage usage = StorageBufferUsage::DynamicDraw);
+
+        // The same, but null when the device has no memory for it, on every
+        // backend. Create does not say so: Vulkan throws, and OpenGL hands back
+        // a buffer name without storage. For a caller that can go on without the
+        // buffer. Asks the driver, so not for a hot path.
+        [[nodiscard]] static Ref<StorageBuffer> TryCreate(u32 size, u32 binding, StorageBufferUsage usage = StorageBufferUsage::DynamicDraw);
+        // The next `count` calls of TryCreate find no memory.
+        static void FailNextTryCreatesForTesting(u32 count);
+
+      protected:
+        // Whether the buffer's memory was really allocated. Vulkan throws from
+        // the constructor instead, so an object that exists has it.
+        [[nodiscard]] virtual bool HasStorage() const
+        {
+            return true;
+        }
     };
 } // namespace OloEngine

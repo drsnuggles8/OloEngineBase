@@ -115,6 +115,24 @@ namespace OloEngine
         GPUResourceInspector::GetInstance().RegisterBuffer(m_RendererID, GL_SHADER_STORAGE_BUFFER, "StorageBuffer");
     }
 
+    bool OpenGLStorageBuffer::HasStorage() const
+    {
+        // glNamedBufferData reports a failed allocation as an error and leaves
+        // the name valid, with no size or an undefined one.
+        bool outOfMemory = false;
+        for (GLenum error = glGetError(); error != GL_NO_ERROR; error = glGetError())
+        {
+            outOfMemory |= error == GL_OUT_OF_MEMORY;
+            if (error != GL_OUT_OF_MEMORY)
+                OLO_CORE_WARN("OpenGLStorageBuffer: GL error {} preceded a checked allocation", error);
+        }
+        if (outOfMemory)
+            return false;
+        GLint64 capacity = 0;
+        glGetNamedBufferParameteri64v(m_RendererID, GL_BUFFER_SIZE, &capacity);
+        return glGetError() == GL_NO_ERROR && capacity >= static_cast<GLint64>(m_Size);
+    }
+
     GLenum OpenGLStorageBuffer::ToGLUsage() const
     {
         switch (m_Usage)

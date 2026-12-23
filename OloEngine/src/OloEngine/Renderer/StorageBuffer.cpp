@@ -11,10 +11,16 @@
 #include "Platform/Vulkan/VulkanTransientResources.h"
 #endif
 
+#include <atomic>
+#include <exception>
+#include <stdexcept>
+
 namespace OloEngine
 {
     namespace
     {
+        std::atomic<u32> s_FailNextTryCreates{ 0 };
+
         // Every buffer passes through Create, so this is where the diagnostics
         // registry learns about it (StorageBufferRegistry.h), together with the
         // memory-owner scope the caller opened: a pooled buffer's binding is
@@ -68,5 +74,31 @@ namespace OloEngine
 
         OLO_CORE_ASSERT(false, "Unknown RendererAPI!");
         return nullptr;
+    }
+
+    Ref<StorageBuffer> StorageBuffer::TryCreate(u32 size, u32 binding, StorageBufferUsage usage)
+    {
+        try
+        {
+            if (u32 left = s_FailNextTryCreates.load(); left != 0u)
+            {
+                s_FailNextTryCreates.store(left - 1u);
+                throw std::runtime_error("failed for a test");
+            }
+            Ref<StorageBuffer> buffer = Create(size, binding, usage);
+            if (buffer && buffer->HasStorage())
+                return buffer;
+            OLO_CORE_ERROR("StorageBuffer: no memory for {} KiB", size >> 10u);
+        }
+        catch (const std::exception& e)
+        {
+            OLO_CORE_ERROR("StorageBuffer: no memory for {} KiB ({})", size >> 10u, e.what());
+        }
+        return nullptr;
+    }
+
+    void StorageBuffer::FailNextTryCreatesForTesting(u32 count)
+    {
+        s_FailNextTryCreates.store(count);
     }
 } // namespace OloEngine

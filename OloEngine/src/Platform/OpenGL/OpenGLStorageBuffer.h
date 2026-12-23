@@ -39,6 +39,9 @@ namespace OloEngine
             return m_Binding;
         }
 
+      protected:
+        [[nodiscard]] bool HasStorage() const override;
+
       private:
         [[nodiscard]] GLenum ToGLUsage() const;
 
