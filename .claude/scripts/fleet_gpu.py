@@ -337,7 +337,7 @@ def _requeue(gpu: dict, key: str, now: datetime) -> None:
     """The holder at `key` back at the head of the queue, marked `requeued_at` (every other usable
     claim goes first; its worktree re-claiming clears the mark)."""
     h = gpu[key]
-    entry = {k: v for k, v in h.items() if k not in ("since", "grant_id", "promoted_at", "acked_at", "reserved_at")}
+    entry = {k: v for k, v in h.items() if k not in ("since", "grant_id", "promoted_at", "acked_at", "reserved_at", "waited_at")}
     entry["queued_at"] = h.get("queued_at") or h.get("since")
     entry["requeued_at"] = now.isoformat()
     gpu.setdefault("queue", []).insert(0, entry)
@@ -381,7 +381,7 @@ def reclaim(gpu: dict, now: datetime, live_owner, gpu_process, run_waits=None, g
 
     `run_waits(claim)`: a timing holder's run still waits for builds that started before its
     promotion, so its round cannot have started: True, or None (unknown), keeps it out of the ack
-    timeout.
+    timeout, which counts from the last time that was seen (`waited_at`).
 
     Every callback answers None when it cannot tell: an unknown never reclaims. A reservation
     (`release --hold-for`) is left to expire(). The released grant is recorded in `released`, so a
@@ -409,9 +409,12 @@ def reclaim(gpu: dict, now: datetime, live_owner, gpu_process, run_waits=None, g
                 gpu[key] = None
                 continue
         if h.get("promoted_at") and not h.get("acked_at"):
-            silent = int((now - parse_time(h["promoted_at"])).total_seconds() // 60)
-            if silent >= ACK_TIMEOUT_MINUTES and gpu_process(h) is False and \
-                    (run_waits is None or run_waits(h) is False):
+            if run_waits is not None and run_waits(h) is not False:
+                h["waited_at"] = now.isoformat()
+                continue
+            # From when its round could have started: the time it waited for builds is not silence.
+            silent = int((now - max(parse_time(h[k]) for k in ("promoted_at", "waited_at") if h.get(k))).total_seconds() // 60)
+            if silent >= ACK_TIMEOUT_MINUTES and gpu_process(h) is False:
                 _requeue(gpu, key, now)
                 gpu.setdefault("released", {})[slug] = grant
                 notes.append(f"gpu-requeued {slug}: grant {grant} went unacknowledged for {silent} min; back at the "

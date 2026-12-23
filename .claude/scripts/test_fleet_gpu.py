@@ -1545,6 +1545,14 @@ class ReclaimTest(unittest.TestCase):
         gpu = self.holder(promoted_at=at(10).isoformat(), acked_at=at(10, 1).isoformat())
         self.assertEqual(fleet.reclaim(gpu, at(10, 29), lambda s: False, lambda c: False), [], "acked, inside its max")
 
+    def test_the_ack_timeout_counts_from_the_end_of_the_wait_for_builds(self):
+        # A timing round that waited over 15 min for builds was requeued in the very pass it could start in.
+        gpu = self.holder(kind="timing", promoted_at=at(10).isoformat(), minutes=120)
+        for minute, waits in ((5, True), (20, True), (25, False), (34, False)):
+            self.assertEqual(fleet.reclaim(gpu, at(10, minute), lambda s: True, lambda c: False, lambda c: waits), [], minute)
+        self.assertTrue(fleet.reclaim(gpu, at(10, 35), lambda s: True, lambda c: False, lambda c: False), "15 min after the wait")
+        self.assertNotIn("waited_at", gpu["queue"][0], "the next grant counts from its own promotion")
+
     def test_an_overdue_holder_with_no_worktree_and_no_pid_is_released(self):
         # Stage B's finding: a removed worktree's 30-min grant was still held two hours after it began,
         # because neither the session nor the process callback can answer for a tree that is gone.
