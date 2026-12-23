@@ -30,7 +30,7 @@ layout(std140, binding = 10) uniform TerrainParams {
     int u_HeightmapResolution;
     int u_TerrainGpuDriven;
     int u_TerrainGpuGridRes;
-    int _terrainPad2;
+    int u_TerrainPrepass; // 0 = colour pass, 1 = prepass writing the view normal, 2 = depth only
     vec4 u_TessFactors;
     vec4 u_TessFactors2;
     vec4 u_LayerTilingScales0;

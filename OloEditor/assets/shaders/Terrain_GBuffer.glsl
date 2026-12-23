@@ -359,6 +359,10 @@ layout(location = 7) flat in vec3 v_NormalMatrixX;
 layout(location = 8) flat in vec3 v_NormalMatrixY;
 layout(location = 9) flat in vec3 v_NormalMatrixZ;
 
+// Virtual texturing writes feedback, which turns the hardware's early depth test
+// off: ground behind a hill or a tree would be shaded in full, then thrown away.
+layout(early_fragment_tests) in;
+
 layout(location = 0) out vec4 o_GBufferAlbedo;
 layout(location = 1) out vec4 o_GBufferNormal;
 layout(location = 2) out vec4 o_GBufferEmissive;
@@ -393,6 +397,10 @@ layout(location = 5) out vec4 o_GBufferBakedGI;
 
 void main()
 {
+    // The depth prepass keeps nothing this stage computes.
+    if (u_TerrainPrepass != 0)
+        return;
+
     // Camera-relative (issue #429): absolute world position for the world-
     // anchored brush/snow patterns below (lighting/velocity keep v_WorldPos).
     vec3 worldPosAbs = v_WorldPos + u_RenderOrigin;

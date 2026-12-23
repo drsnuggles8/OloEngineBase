@@ -569,7 +569,8 @@ namespace OloEngine
             // from the GPU-built visible-node list at SSBO 59.
             i32 GpuDrivenMode = 0;
             i32 GpuPatchGridRes = 0; // vertices per patch edge (K) in GPU-driven mode
-            i32 Pad2 = 0;
+            // 0 = colour pass, 1 = depth prepass that also writes the view normal, 2 = depth only.
+            i32 Prepass = 0;
             glm::vec4 TessFactors;          // x = inner, y = +X edge, z = -X edge, w = +Z edge
             glm::vec4 TessFactors2;         // x = -Z edge, y = morphFactor, z = LODLevel, w = tessEnabled flag
             glm::vec4 LayerTilingScales0;   // Tiling scales for layers 0-3

@@ -440,6 +440,10 @@ layout(location = 7) flat in vec3 v_NormalMatrixX;
 layout(location = 8) flat in vec3 v_NormalMatrixY;
 layout(location = 9) flat in vec3 v_NormalMatrixZ;
 
+// Virtual texturing writes feedback, which turns the hardware's early depth test
+// off: ground behind a hill or a tree would be shaded in full, then thrown away.
+layout(early_fragment_tests) in;
+
 layout(location = 0) out vec4 o_Color;
 layout(location = 1) out int o_EntityID;
 layout(location = 2) out vec2 o_ViewNormal;
@@ -480,6 +484,10 @@ vec2 octEncode(vec3 n)
 
 void main()
 {
+    // A depth-only prepass keeps nothing this stage computes.
+    if (u_TerrainPrepass == 2)
+        return;
+
     // Camera-relative (issue #429): v_WorldPos is render-relative. Rebuild the
     // absolute world position for the world-anchored patterns below (editor
     // brush, snow height/clipmap/noise). Lighting/shadow/velocity below keep
@@ -582,6 +590,12 @@ void main()
     oloTerrainApplyStandShade(layerCoords, viewDistance, canopyCover, albedo, ao);
     float sparkleRoughness = roughness;
     vec3 snowFilledN = N;
+    // The prepass wants the normal of the finished surface and no light on it.
+    if (u_TerrainPrepass == 1)
+    {
+        o_ViewNormal = octEncode(normalize(mat3(u_View) * snowFilledN));
+        return;
+    }
     N = oloSnowLayerShadingNormal(snowFilledN, worldPosAbs, snowWeight);
 
     vec3 V = normalize(u_CameraPosition - v_WorldPos);

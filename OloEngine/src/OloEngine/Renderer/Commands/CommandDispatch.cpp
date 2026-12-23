@@ -3317,8 +3317,8 @@ namespace OloEngine
 
         // Resolve and apply render state from table
         ApplyPODRenderState(cmd->renderStateIndex, api);
-        // Terrain runs its whole program in the prepass, which writes the
-        // snow-filled view normal of attachment 2 (issue #1452).
+        // Terrain is its own prepass program, which writes the snow-filled view
+        // normal of attachment 2 (issue #1452) and stops there.
         ApplyPrepassViewNormalWrite(api, cmd->renderStateIndex, true);
 
         // Bind shader
@@ -3351,6 +3351,7 @@ namespace OloEngine
         if (auto terrainUBO = Renderer3D::GetTerrainUBO(); terrainUBO)
         {
             ShaderBindingLayout::TerrainUBO uboData = cmd->terrainUBOData;
+            uboData.Prepass = !s_FrameData.DepthPrepassActive ? 0 : (s_FrameData.DepthPrepassWritesNormals ? 1 : 2);
             BindTerrainAmbientLadder(api, uboData);
             terrainUBO->SetData(&uboData, ShaderBindingLayout::TerrainUBO::GetSize());
             api.BindUniformBuffer(ShaderBindingLayout::UBO_TERRAIN, terrainUBO->GetRHIHandle());
