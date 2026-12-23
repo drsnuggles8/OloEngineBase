@@ -551,14 +551,16 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
   line and with a model the roster allows, one grant per worktree, Claude capacity free, counted per
   round, so two sessionless sharers never get grants for one free worker slot). The claim a
   `gpu claim` command makes is its caller's own and needs neither, even where the session list
-  cannot be read (a runner with no `claude`); a `--for` side claim is its worktree's. A claim made
-  by hand under a name that is no worktree is promoted by its own `gpu claim --wait` poll, or by
-  any pass while its `--pid` process runs; without either, nothing shows anyone will use it. If a
+  cannot be read (a runner with no `claude`); a `--for` side claim is its worktree's. **The slug is
+  the branch without `feature/`**, also in a folder with another name. `gpu claim` refuses a slug that
+  is no worktree's and names the right one, because nothing would show that anyone uses the grant;
+  with `--pid` it is accepted, and promoted while that process runs. If a
   round's launch is refused before any worker starts, its grant goes straight back to the head of
   the queue (`gpu-requeued`); a launch deferred because STATE.md changed meanwhile gives it back
   at the head of the queue too, without the requeue mark, so the next pass promotes it first again if its
   round can still start. A claim
-  passed over keeps its place, and the watcher logs `gpu-not-promoted <slug>` with the reason. The
+  passed over keeps its place, `gpu status` shows `PASSED OVER since` and the reason on its line, and
+  the watcher logs `gpu-not-promoted <slug>`. The
   watcher also frees a grant nobody uses: a timing claim that has not run `gpu start` 15 min after it
   could have (acknowledged or not), a measuring one whose worktree has had neither a live session nor
   a GPU process for 5 min (its run crashed), a correctness promotion unacknowledged for 15 min, with no GPU process

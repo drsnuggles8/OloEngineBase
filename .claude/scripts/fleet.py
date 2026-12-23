@@ -2598,6 +2598,21 @@ class GpuLiveness:
                         and process_alive(int(pid), entry.get("pid_start")))
         return live
 
+    def why_unused(self, entry: dict) -> str | None:
+        """Why promote() passes a queued claim over for want of someone to use it, or None: it does
+        not, or only until a build that cannot be frozen has ended (`blocked_since` says that)."""
+        if self.usable(entry) or not self.startable(entry):
+            return None
+        slug = owner(entry)
+        paths = self.paths()
+        if paths is not None and slug not in paths:
+            return no_worktree(slug, self.me, paths)
+        if self.live_owner(slug) is None:
+            return "whether its worktree has a live session is unknown"
+        why = (entry.get("passed_over") or {}).get("why")
+        return "no live session in its worktree, and its GPU round " + (
+            f"could not start at the watcher's last look: {why}" if why else "has not been started by the watcher")
+
     def gpu_process(self, entry: dict) -> bool | None:
         """A GPU process runs from the claim's worktree, or one of its `--ready` binaries runs."""
         procs = self._once("procs", gpu_processes)
@@ -2703,6 +2718,18 @@ def binary_problem(binary: str) -> str | None:
         return (f"{path} is older than files changed after it was built ({shown}): rebuild it before claiming, "
                 "never inside a grant")
     return None
+
+
+def no_worktree(slug: str, me: str | None, paths: dict[str, str]) -> str:
+    """What is wrong with a claim for `slug`, which is no worktree's, and the slug it should have: that
+    of the worktree whose folder carries the name, else the caller's own (`paths` leaves the base
+    checkout out). Its session could never be
+    found, so every promotion would pass it over (#2158: `cp1-playtest-zip`, a folder on another branch,
+    waited for hours, twice)."""
+    folder = next((s for s, path in paths.items() if Path(path).name.lower().endswith(f"-{slug}".lower())), None)
+    right = folder or (me if me in paths else None)
+    use = f": use `{right}`, or `--for {right}` for a side claim" if right else ""
+    return f"no worktree has the slug `{slug}` (it is the branch without feature/, else the folder's name){use}"
 
 
 def claim_options(args, now: datetime, me: str | None = None, worktrees: set[str] | None = None) -> dict:
@@ -3057,11 +3084,18 @@ def cmd_gpu(args, base: str, repo: str) -> int:
         print(f"refused: {err}", file=sys.stderr)
         return 1
     if args.gpu_cmd == "claim":
-        kw["clocked"] = supports_start(tree_paths.get(kw.get("for_slug") or kw.get("inferred_for") or args.slug))
+        gpu = load_ledger(fdir).get("gpu") or empty_gpu()  # a renewal from elsewhere keeps the claim's owner
+        known = next((e.get("for") for e in holders(gpu) + gpu.get("queue", []) if e["slug"] == args.slug), None)
+        tree = kw.get("for_slug") or known or kw.get("inferred_for") or args.slug
+        if worktrees is not None and tree not in worktrees and args.pid is None:
+            print(f"refused: {no_worktree(tree, me, tree_paths)}. A claim for no worktree needs `--pid`, the "
+                  "process that uses the box", file=sys.stderr)
+            return 1
+        kw["clocked"] = supports_start(tree_paths.get(tree))
     if args.gpu_cmd == "start":
         return start_run(fdir, base, args.slug, args.grant, args.wait_minutes)
-    code, message, out, gpu = gpu_transaction(fdir, args, now, kw, me, GpuLiveness(
-        base, me=me, claimant=args.slug if args.gpu_cmd == "claim" else None))
+    liveness = GpuLiveness(base, me=me, claimant=args.slug if args.gpu_cmd == "claim" else None)
+    code, message, out, gpu = gpu_transaction(fdir, args, now, kw, me, liveness)
     for line in out:
         print(line)
     if message:
@@ -3084,7 +3118,8 @@ def cmd_gpu(args, base: str, repo: str) -> int:
         if gpu.get("quiet"):
             slots, _, slug_at = live_slots(base)
             paused = paused_lines(slots or [], slug_at)
-        lines = gpu_lines(gpu, now, waits, paused)
+        lines = gpu_lines(gpu, now, waits, paused, {e["slug"]: why for e in gpu.get("queue", [])
+                                                    if e.get("passed_over") and (why := liveness.why_unused(e))})
         if args.gpu_cmd == "queue":
             lines = [line for line in lines if line.startswith("queue ")] or ["queue: empty"]
         for line in lines:
@@ -3990,6 +4025,10 @@ def dispatch_pass(base: str, repo: str, apply: bool, max_age: int | None,
                                f"claim takes it after {DRAIN_AFTER_MINUTES} min")
                     continue
                 why = blocked.get(gpu_owner_of(gpu, slug))
+                for e in gpu["queue"]:
+                    if e["slug"] == slug:  # for `gpu status`, which cannot ask this pass
+                        e["passed_over"].pop("why", None)
+                        e["passed_over"].update({"why": why} if why else {})
                 log.append(f"gpu-not-promoted {slug}: no live session in its worktree"
                            + (f", and its GPU round cannot start now: {why}" if why else ""))
             log += liveness.notes()

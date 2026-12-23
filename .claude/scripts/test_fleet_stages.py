@@ -2180,6 +2180,11 @@ class DispatchPassTest(unittest.TestCase):
                 self.assertIsNone(json.loads(ledger.read_text(encoding="utf-8"))["gpu"]["holder"])
                 self.assertIn("gpu-not-promoted x: no live session in its worktree, and its GPU round cannot start "
                               "now: Claude capacity is full (load 6 + 1 > 6)", log)
+                entry = json.loads(ledger.read_text(encoding="utf-8"))["gpu"]["queue"][0]
+                self.assertEqual(entry["passed_over"]["why"], "Claude capacity is full (load 6 + 1 > 6)", "`gpu status` shows it")
+                with mock.patch.object(fleet.ws, "list_worktrees", return_value=[mock.Mock(branch="feature/x", path=tree)]):
+                    self.assertIn("could not start at the watcher's last look: Claude capacity is full",
+                                  fleet.GpuLiveness("base", live=[]).why_unused(entry))
                 order.clear()
                 _, log = self.run_pass(fdir, True, trees=trees, load=0.0)
             self.assertEqual(json.loads(ledger.read_text(encoding="utf-8"))["gpu"]["holder"]["slug"], "x")

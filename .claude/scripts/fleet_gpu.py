@@ -39,6 +39,9 @@ promotion itself takes a `usable(claim)` predicate from fleet.py: a claim is pro
 worktree has a live session or the dispatcher can start one for the grant at once, and `reclaim`
 frees a grant nobody uses. On 2026-12-18 the box sat idle under a grant three times (#1759 promoted
 with no session, #2086's session idle while holding, #2070/#2075 planning to wait for hours).
+`passed_over` on a queued claim, {since, why}: a free place it could have had went by because `usable`
+refused it, first at `since` (#2158); `why` is the watcher's last reason its GPU round could not start.
+`gpu status` says so.
 
 Added by #2158, the quiet box. On a TIMING claim:
 
@@ -488,7 +491,7 @@ def can_share(holder: dict | None, entry: dict) -> bool:
 
 
 def _as_holder(entry: dict, now: datetime, promoted: bool) -> dict:
-    holder = {k: v for k, v in entry.items() if k not in ("queued_at", "requeued_at", "blocked_since")}
+    holder = {k: v for k, v in entry.items() if k not in ("queued_at", "requeued_at", "blocked_since", "passed_over")}
     holder["since"] = now.isoformat()
     holder["grant_id"] = uuid4().hex  # release and reacquisition can fall in the same second
     if promoted:
@@ -513,9 +516,15 @@ def promote(gpu: dict, now: datetime, usable=None, skipped: list[str] | None = N
     first = None
     if not gpu.get("holder") and gpu.get("co_holder"):
         gpu["holder"], gpu["co_holder"] = gpu["co_holder"], None
+
+    def pass_over(entries: list[dict]) -> None:
+        for e in entries:
+            e.setdefault("passed_over", {"since": now.isoformat()})
+            if skipped is not None and e["slug"] not in skipped:  # in queue order, each claim named once
+                skipped.append(e["slug"])
     if not gpu.get("holder"):
-        if skipped is not None and usable is not None:
-            skipped.extend(e["slug"] for e in queue if claim_allowed(e, now, window) and not usable(e))
+        if usable is not None:
+            pass_over([e for e in queue if claim_allowed(e, now, window) and not usable(e)])
         i = pick_next(queue, now, window, usable, timing_only=in_handover(gpu, now))
         if i is not None:
             gpu["holder"] = first = _as_holder(queue.pop(i), now, promoted=True)
@@ -525,9 +534,7 @@ def promote(gpu: dict, now: datetime, usable=None, skipped: list[str] | None = N
     if holder and not gpu.get("co_holder") and not is_reserved(holder):
         candidates = [i for i, e in enumerate(queue) if can_share(holder, e) and claim_allowed(e, now, window)]
         sharers = [i for i in candidates if usable is None or usable(queue[i])]
-        if skipped is not None and usable is not None:  # in queue order, each claim named once
-            skipped.extend(queue[i]["slug"] for i in candidates
-                           if i not in sharers and queue[i]["slug"] not in skipped)
+        pass_over([queue[i] for i in candidates if i not in sharers])
         # As for the holder: a claim requeued for an unacknowledged grant goes after every other one.
         i = next((i for i in sharers if not queue[i].get("requeued_at")), sharers[0] if sharers else None)
         if i is not None:
@@ -798,7 +805,7 @@ def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime, *, e
     fields = {"kind": kind, "minutes": minutes}
     extras = {"estimate": estimate, "not_before": not_before_at.isoformat() if not_before_at else None,
               "pid": pid, "pid_start": pid_start if pid else None, "shareable": shareable or None,
-              "reserved_at": None, "requeued_at": None, "blocked_since": None, "ready": list(ready) if ready else None,
+              "reserved_at": None, "requeued_at": None, "blocked_since": None, "passed_over": None, "ready": list(ready) if ready else None,
               "clock": "quiet" if clocked and kind == "timing" else None}
 
     def apply(entry: dict, elapsed: int = 0) -> None:
@@ -1152,9 +1159,9 @@ def paused_lines(slots: list[dict], slug_of_path) -> list[str]:
 
 
 def gpu_lines(gpu: dict, now: datetime, waits: dict[str, list[dict]] | None = None,
-              paused: list[str] | None = None) -> list[str]:
+              paused: list[str] | None = None, unused: dict[str, str] | None = None) -> list[str]:
     """`waits` maps a holder's slug to the builds_ahead() its run waits for; None = not read.
-    `paused`: paused_lines()."""
+    `paused`: paused_lines(). `unused`: why a queued claim that was passed over would be again."""
     lines = []
     for key, label in (("holder", "holder"), ("co_holder", "sharing")):
         h = gpu.get(key)
@@ -1182,6 +1189,8 @@ def gpu_lines(gpu: dict, now: datetime, waits: dict[str, list[dict]] | None = No
         nb = f", not before {not_before(entry):%H:%M}" if entry.get("not_before") else ""
         blocked = f", due since {parse_time(entry['blocked_since']):%H:%M} behind a build that cannot be frozen" \
             if entry.get("blocked_since") else ""
+        if (unused or {}).get(entry["slug"]):
+            blocked += f"; PASSED OVER since {parse_time(entry['passed_over']['since']):%Y-%m-%d %H:%M}: {unused[entry['slug']]}"
         lines.append(f"queue {pos}. {entry['slug']}: {_claim_text(entry)}{nb}, from ~{start:%Y-%m-%d %H:%M}{blocked}")
     window = active_window(gpu, now)
     if window:

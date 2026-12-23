@@ -1169,6 +1169,9 @@ class OutsideACheckoutTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="olo-fleet-repo-") as tmp:
             root = Path(tmp)
             subprocess.run(["git", "init", "-q", str(root)], check=True)
+            for cmd in (["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "x"],
+                        ["worktree", "add", "-q", "-b", "feature/pso", str(root / "tree")]):
+                subprocess.run(["git", "-C", str(root), *cmd], check=True, capture_output=True)
             result = self.run_copy(root, "gpu", "claim", "pso", "--on", "pc", "--kind", "correctness", "--minutes", "20")
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("granted: pso holds the GPU", result.stdout)
@@ -1707,11 +1710,74 @@ class GpuLivenessTest(unittest.TestCase):
                                                     "--minutes", "20"])
             with (mock.patch.object(fleet, "fleet_dir", return_value=Path(tmp)),
                   mock.patch.object(fleet, "current_slug", return_value=None),
-                  mock.patch.object(fleet.ws, "list_worktrees", return_value=[]),
+                  mock.patch.object(fleet.ws, "list_worktrees", return_value=[mock.Mock(branch="feature/pso", path="C:/repos/pso")]),
                   mock.patch.object(fleet, "sessions", side_effect=RuntimeError("`claude` is not on PATH")),
                   mock.patch("sys.stdout", new_callable=io.StringIO) as out):
                 self.assertEqual(fleet.cmd_gpu(args, "base", "o/r"), fleet.GPU_GRANTED, out.getvalue())
             self.assertIn("granted: pso holds the GPU", out.getvalue())
+
+    def command(self, fdir: Path, *argv: str, me: str | None = None, live: list[dict] | None = None) -> tuple[int, str]:
+        """`fleet.py gpu ...` in a fleet whose folder `OloEngine-zip` is on the branch feature/snow."""
+        trees = [mock.Mock(branch=b, path=p) for b, p in (("feature/snow", "C:/repos/OloEngine-zip"),
+                                                           ("feature/groom", "C:/repos/OloEngine-groom"))]
+        out = io.StringIO()
+        with (mock.patch.object(fleet, "fleet_dir", return_value=fdir), mock.patch.object(fleet, "current_slug", return_value=me),
+              mock.patch.object(fleet.ws, "list_worktrees", return_value=trees), mock.patch.object(fleet, "sessions", return_value=live or []),
+              mock.patch("sys.stdout", out), mock.patch("sys.stderr", out)):
+            return fleet.cmd_gpu(fleet.build_parser().parse_args(["gpu", *argv]), "C:/repos/Base", "o/r"), out.getvalue()
+
+    def test_a_claim_for_no_worktree_is_refused_with_the_right_slug(self):
+        # 2026-12-23: `cp1-playtest-zip`, a folder on another branch, was passed over for hours, twice.
+        def claim(fdir, slug, *more, **kw):
+            return self.command(fdir, "claim", slug, "--on", "pc", "--kind", "correctness", "--minutes", "20", *more, **kw)
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            for slug, me, right in (("zip", "snow", "snow"), ("zip", None, "snow"), ("zip", "groom", "snow"), ("typo", "groom", "groom")):
+                code, text = claim(fdir, slug, me=me)
+                self.assertEqual(code, 1, text)
+                self.assertIn(f"no worktree has the slug `{slug}`", text)
+                self.assertIn(f"use `{right}`", text)
+            code, text = claim(fdir, "typo", me="Base")
+            self.assertEqual(code, 1)
+            self.assertNotIn("use `", text, "the base checkout is no worktree of the fleet either")
+            self.assertFalse((fdir / "ledger.json").exists(), "nothing was recorded")
+
+            self.assertEqual(claim(fdir, "zip", "--pid", str(os.getpid()))[0], 0, "its process shows who uses it")
+            self.assertEqual(self.command(fdir, "release", "zip")[0], 0)
+            self.assertEqual(claim(fdir, "groom-check", me="groom")[0], 0, "a side claim of the caller's worktree")
+            self.assertEqual(claim(fdir, "groom-check")[0], 0, "its renewal from elsewhere keeps the owner")
+            self.assertEqual(self.command(fdir, "release", "groom-check")[0], 0)
+            self.assertEqual(claim(fdir, "check", "--for", "snow")[0], fleet.GPU_QUEUED, "accepted; snow has no session")
+
+    def test_status_says_why_a_waiting_claim_was_passed_over(self):
+        def queued(slug, **kw):
+            return {"slug": slug, "kind": "correctness", "minutes": 20, "queued_at": at(10).isoformat(), **kw}
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            # `zip` and `snow` could have had the box that groom's release frees; `later` is not due.
+            later = queued("later", not_before=(fleet.local_now() + timedelta(hours=2)).isoformat())
+            gpu = {"holder": dict(queued("groom"), since=fleet.local_now().isoformat(), grant_id="g"),
+                   "queue": [queued("zip"), queued("snow"), queued("groom-2", **{"for": "groom"}), later]}
+            fleet.save(fdir / "ledger.json", {"holds": {}, "launches": {}, "gpu": gpu})
+            _, text = self.command(fdir, "status")
+            self.assertNotIn("PASSED OVER", text, "the box was never free for them")
+            live = [{"id": "s", "status": "busy", "cwd": "C:/repos/OloEngine-groom"}]
+            self.assertIn("groom-2 now holds it", self.command(fdir, "release", "groom", live=live)[1])
+            _, text = self.command(fdir, "status", live=live)
+            lines = {line.split()[2].rstrip(":"): line for line in text.splitlines() if line.startswith("queue ")}
+            self.assertRegex(lines["zip"], r"PASSED OVER since 20\d\d-\d\d-\d\d \d\d:\d\d: no worktree has the slug `zip`.*: use `snow`")
+            self.assertIn("no live session in its worktree, and its GPU round has not been started", lines["snow"])
+            self.assertNotIn("PASSED OVER", lines["later"])
+
+            both = live + [{"id": "t", "status": "busy", "cwd": "C:/repos/OloEngine-zip"}]
+            _, text = self.command(fdir, "status", live=both)
+            self.assertEqual(text.count("PASSED OVER"), 1, "snow's session is back: it is next, no longer passed over")
+            again = fleet.load(fdir / "ledger.json", {})["gpu"]
+            fleet.gpu_claim(again, "snow", "correctness", 20, fleet.local_now())
+            self.assertNotIn("passed_over", next(e for e in again["queue"] if e["slug"] == "snow"), "claimed again: counted afresh")
+            self.command(fdir, "release", "groom-2", live=both)
+            holder = fleet.load(fdir / "ledger.json", {})["gpu"]["holder"]
+            self.assertEqual((holder["slug"], holder.get("passed_over")), ("snow", None))
 
     def test_a_gpu_process_counts_by_its_worktree_or_a_ready_binary(self):
         procs = [(11, "C:\\repos\\a\\build-cached\\OloEngine\\tests\\Debug\\OloEngine-Tests.exe"),
