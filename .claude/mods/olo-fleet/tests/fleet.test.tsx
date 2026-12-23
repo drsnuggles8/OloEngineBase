@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import type { FleetPr, FleetSnapshot } from '../types'
-import { becameHolder, currentShape, describeHolder, gpuLine, parseFleetStatus, slugOf, statusLine, summaryMarkdown, transitions } from '../hooks/fleet'
+import { becameHolder, currentShape, describeHolder, gpuLine, holderNotice, parseFleetStatus, slugOf, statusLine, summaryMarkdown, transitions } from '../hooks/fleet'
 import { FLEET_STATUS } from './fleet-status.fixture'
 
 // The fixture was recorded at 12:50:13 local (+01:00): the holder claimed 10 min at 12:50.
@@ -113,6 +113,9 @@ test('a shareable co-holder sees GPU: YOURS too, and /fleet lists the sharer', (
   expect(statusLine(snap, 'feature/pso', NOW)).toContain('GPU: YOURS, shared with fleet-gpu-window-session-state-1884 (correctness, ~17 min left)')
   expect(statusLine(snap, 'master', NOW)).toContain('GPU: fleet-gpu-window-session-state-1884 + pso (correctness')
   expect(becameHolder(parseFleetStatus(RECORDED, NOW).gpu, snap.gpu, 'pso')).toBe(true)
+  // Each one is told to acknowledge its own claim, not the one it shares the box with.
+  expect(holderNotice(snap.gpu, 'pso')).toContain('`fleet.py gpu ack pso`')
+  expect(holderNotice(snap.gpu, 'fleet-gpu-window-session-state-1884')).toContain('`fleet.py gpu ack fleet-gpu-window-session-state-1884`')
   expect(summaryMarkdown(snap, NOW)).toContain('- sharing: pso, correctness, 20 min from 12:52 (~17 min left)')
 })
 

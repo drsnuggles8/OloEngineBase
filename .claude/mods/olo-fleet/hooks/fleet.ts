@@ -313,6 +313,17 @@ export function capacityLine(c: FleetCapacity): string {
   return `${c.working} working, ${c.idle} idle, ${c.blocked} blocked; load ${c.load} of ${c.cap}${c.load > c.cap ? ' (OVER the cap)' : ''}`
 }
 
+/** This worktree's own claim on the box, as the holder or as the one that shares it. */
+function heldClaim(gpu: FleetGpu, mySlug: string | null): FleetGpuClaim | null {
+  return [gpu.holder, gpu.coHolder].find(c => c != null && ownerOf(c) === mySlug) ?? null
+}
+
+/** What this worktree is told when it became the GPU holder: the command names its own claim, not the one it shares with. */
+export function holderNotice(gpu: FleetGpu, mySlug: string | null): string {
+  const mine = heldClaim(gpu, mySlug)
+  return `This worktree now holds the GPU box (${mine?.kind ?? '?'}): \`fleet.py gpu ${mine?.notStarted === true ? 'start' : 'ack'} ${mine?.slug ?? mySlug ?? ''}\`, then measure`
+}
+
 /** True when this worktree just became the GPU holder: worth telling whoever watches it. */
 export function becameHolder(previous: FleetGpu | undefined, next: FleetGpu, mySlug: string | null): boolean {
   // Without a previous snapshot (a fresh session) nothing is known to have changed: a holder of
@@ -320,8 +331,7 @@ export function becameHolder(previous: FleetGpu | undefined, next: FleetGpu, myS
   if (mySlug === null || previous === undefined) {
     return false
   }
-  const holds = (g: FleetGpu) => (g.holder != null && ownerOf(g.holder) === mySlug) || (g.coHolder != null && ownerOf(g.coHolder) === mySlug)
-  return holds(next) && !holds(previous)
+  return heldClaim(next, mySlug) !== null && heldClaim(previous, mySlug) === null
 }
 
 export function prLine(pr: FleetPr): string {
