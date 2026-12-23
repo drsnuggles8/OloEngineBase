@@ -570,9 +570,9 @@ namespace Kestrel::Tests
         };
         const std::array<LiftScene, 4> kLiftScenes{ {
             { "rope_tow", "kestrel.lift.rope_tow", 2.0f, 1.0f, "RopeTow/RopeTowDriveSnow", "RopeTow/RopeTowReturnSnow", { 367.0f, -1894.0f }, { "RopeTow_Drive", { -3.5f, 1.70f, 4.3f }, { 0.10f, 1.12f, -0.9f }, 44.0f }, { "RopeTow_Return", { 4.0f, 1.75f, -4.6f }, { 0.2f, 1.1f, 0.8f }, 48.0f } },
-            { "t_bar", "kestrel.lift.t_bar", 3.0f, 5.0f, "TBar/TBarValleyStationSnow", "TBar/TBarTopStationSnow", { 461.0f, -2266.0f }, { "TBar_Valley", { 6.6f, 1.75f, 8.2f }, { 0.2f, 3.2f, 0.3f }, 50.0f }, { "TBar_Top", { 6.4f, 1.75f, -8.6f }, { 0.0f, 3.2f, 0.4f }, 50.0f } },
-            { "single_chair", "kestrel.lift.single_chair", 3.0f, 3.2f, "SingleChair/SingleChairValleyStationSnow", "SingleChair/SingleChairTopStationSnow", { 461.0f, -2266.0f }, { "SingleChair_Valley", { 4.6f, 1.75f, 7.0f }, { -0.8f, 2.0f, 0.4f }, 48.0f }, { "SingleChair_Top", { -4.4f, 1.75f, -7.2f }, { 0.5f, 2.0f, -0.3f }, 48.0f } },
-            { "double_chair", "kestrel.lift.double_chair", 3.5f, 3.6f, "DoubleChair/DoubleChairValleyStationSnow", "DoubleChair/DoubleChairTopStationSnow", { 461.0f, -2266.0f }, { "DoubleChair_Valley", { 5.2f, 1.8f, 11.0f }, { 0.0f, 2.7f, 1.2f }, 44.0f }, { "DoubleChair_Top", { -5.0f, 1.8f, -10.8f }, { 0.4f, 2.7f, -1.2f }, 44.0f } },
+            { "t_bar", "kestrel.lift.t_bar", 3.0f, 5.0f, "TBar/TBarValleyStationSnow", "TBar/TBarTopStationSnow", { 438.0f, -2268.0f }, { "TBar_Valley", { 6.6f, 1.75f, 8.2f }, { 0.2f, 3.2f, 0.3f }, 50.0f }, { "TBar_Top", { 6.4f, 1.75f, -8.6f }, { 0.0f, 3.2f, 0.4f }, 50.0f } },
+            { "single_chair", "kestrel.lift.single_chair", 3.0f, 3.2f, "SingleChair/SingleChairValleyStationSnow", "SingleChair/SingleChairTopStationSnow", { 438.0f, -2268.0f }, { "SingleChair_Valley", { 4.6f, 1.75f, 7.0f }, { -0.8f, 2.0f, 0.4f }, 48.0f }, { "SingleChair_Top", { -4.4f, 1.75f, -7.2f }, { 0.5f, 2.0f, -0.3f }, 48.0f } },
+            { "double_chair", "kestrel.lift.double_chair", 3.5f, 3.6f, "DoubleChair/DoubleChairValleyStationSnow", "DoubleChair/DoubleChairTopStationSnow", { 438.0f, -2268.0f }, { "DoubleChair_Valley", { 5.2f, 1.8f, 11.0f }, { 0.0f, 2.7f, 1.2f }, 44.0f }, { "DoubleChair_Top", { -5.0f, 1.8f, -10.8f }, { 0.4f, 2.7f, -1.2f }, 44.0f } },
         } };
 
         // A spot of the valley with its own axes, as a Blender scene has them.
@@ -658,13 +658,14 @@ namespace Kestrel::Tests
 
             if (kind == kLiftScenes.end())
             {
-                // The terrace stands on the valley floor; signs, groomer and snow gun on the hill, which rises towards -Z.
-                const Spot terrace{ scene.Raw(), { 324.0f, -1764.0f }, 0.0f };
-                const Spot yard{ scene.Raw(), { 296.0f, -1766.0f }, 0.0f };
+                // Terrace and yard on ground of less than 2 degrees, as far as the height map knows; signs, groomer and snow gun on the hill, 7 to 9
+                // degrees, which rises towards -Z.
+                const Spot terrace{ scene.Raw(), { 382.0f, -1751.0f }, 0.0f };
+                const Spot yard{ scene.Raw(), { 416.0f, -1710.0f }, 0.0f };
                 const Spot piste{ scene.Raw(), { 404.0f, -1822.0f }, -glm::half_pi<f32>() };
                 const Spot groomer{ scene.Raw(), { 436.0f, -1806.0f }, glm::pi<f32>() };
                 const Spot guns{ scene.Raw(), { 418.0f, -1796.0f }, glm::pi<f32>() };
-                for (const glm::vec2 at : { glm::vec2(290.0f, -1768.0f), glm::vec2(350.0f, -1768.0f), glm::vec2(396.0f, -1812.0f), glm::vec2(434.0f, -1812.0f) })
+                for (const glm::vec2 at : { glm::vec2(382.0f, -1751.0f), glm::vec2(416.0f, -1706.0f), glm::vec2(396.0f, -1812.0f), glm::vec2(434.0f, -1812.0f) })
                     ASSERT_NO_FATAL_FAILURE(Clear(*scene, at));
                 ASSERT_NO_FATAL_FAILURE(WaitForAClearMorning(*scene, terrace.Point(0, 0), []()
                                                              { return true; }));
@@ -747,6 +748,8 @@ namespace Kestrel::Tests
                                               Research::ResearchCommand{ ContentRef::FromId(tech), definition->GetInteger("ResearchCost").value() }));
             }
             ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, FirstDescent::kMorning, 0));
+            // The top stands in the forest. The game is to clear and level the ground of a station (#2157); here the clearing is this test's.
+            ASSERT_NO_FATAL_FAILURE(Clear(*scene, kind->End));
             auto line = Shaped(*scene, C::Kind::Lift, kind->Type, { kLiftBottom, kind->End }, kind->Corridor);
             const auto quote = C::QuotePlacement(*scene, line);
             ASSERT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
