@@ -2445,8 +2445,9 @@ test('Stop: clean pre-commit, or a checkout without the Stop hook, says nothing'
 
 test('Stop: a checkout with claude-stop-check.py runs that, and everything when Python is missing', async () => {
   const isCheck = (argv: string[]) => argv[1]?.endsWith('claude-stop-check.py') === true
-  const withScript = (respond: Responder) => {
-    const made = setup({ stopHook: true, respond })
+  const isProbe = (argv: string[]) => argv[1] === '-c'
+  const withScript = (respond: Responder, probe = ok('')) => {
+    const made = setup({ stopHook: true, respond: (argv, options) => (isProbe(argv) ? probe : respond(argv, options)) })
     writeFileSync(join(made.top, '.claude', 'hooks', 'claude-stop-check.py'), '# stand-in\n')
     return made
   }
@@ -2460,9 +2461,17 @@ test('Stop: a checkout with claude-stop-check.py runs that, and everything when 
   assert.equal(out.decision, 'block')
   assert.match(out.reason ?? '', /clang-format\.\.\.\.Failed/)
 
-  const noPython = withScript(argv => (isCheck(argv) ? missing : argv[0] === 'pre-commit' ? ok('all Passed') : undefined))
-  assert.equal(await stop({ cwd: noPython.top, stop_hook_active: false }, noPython.deps), undefined)
-  assert.equal(noPython.calls.filter(c => c.argv[0] === 'pre-commit').length, 1)
+  // Not on PATH, the Microsoft Store's stand-in, an old Python.
+  for (const probe of [missing, { ...missing, exitCode: 9009 }, { ...missing, exitCode: 1 }]) {
+    const noPython = withScript(argv => (argv[0] === 'pre-commit' ? ok('all Passed') : undefined), probe)
+    assert.equal(await stop({ cwd: noPython.top, stop_hook_active: false }, noPython.deps), undefined)
+    assert.equal(noPython.calls.filter(c => c.argv[0] === 'pre-commit').length, 1)
+    assert.equal(noPython.calls.filter(c => isCheck(c.argv)).length, 0)
+  }
+
+  const noPreCommit = withScript(argv => (isCheck(argv) ? missing : undefined))
+  const told = (await stop({ cwd: noPreCommit.top, stop_hook_active: false }, noPreCommit.deps)) as { systemMessage?: string }
+  assert.match(told.systemMessage ?? '', /pre-commit is not on PATH/)
 })
 
 // ------------------------------------------------------------------------ main ---

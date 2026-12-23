@@ -2206,15 +2206,16 @@ const STOP_TAIL_LINES = 25
 
 /**
  * The checkout's `claude-stop-check.py`, which leaves out what cannot have changed since the last
- * run that passed. A checkout from before it, or a box without Python, runs everything.
+ * run that passed. A checkout from before it, or a box without Python 3.11, runs everything.
  */
 async function endOfTurnCheck(top: string, deps: Deps) {
   const script = join(top, '.claude', 'hooks', 'claude-stop-check.py')
   if (existsSync(script)) {
     for (const python of PYTHONS) {
-      const r = await deps.run([python, script], { cwd: top, timeoutMs: 540_000 })
-      if (r.exitCode !== 127) {
-        return r
+      // Passes over an old Python and the Microsoft Store's stand-in for one.
+      const probe = await deps.run([python, '-c', 'import sys; sys.exit(sys.version_info < (3, 11))'], { cwd: top, timeoutMs: 30_000 })
+      if (probe.exitCode === 0) {
+        return deps.run([python, script], { cwd: top, timeoutMs: 540_000 })
       }
     }
   }

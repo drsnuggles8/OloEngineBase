@@ -11,7 +11,8 @@ dozen sessions its cost is taken from the builds.
 2. SOMETHING CHANGED: run everything except a suite in SLOW_SUITES whose own files (its `files:`
    pattern in .pre-commit-config.yaml) are the ones it last passed with.
 
-Neither applies to a push: claude-push-format-guard.py and CI run every hook, every time. When
+Not noticed: a tracked file whose line endings alone changed (git calls it unchanged), and ignored
+files. Neither shortcut applies to a push: claude-push-format-guard.py and CI run every hook, every time. When
 anything here is in doubt (git fails, no record, an unreadable one), everything runs.
 
 The record is `olo-stop-check.json` in the worktree's own git directory. Exit status: pre-commit's,
@@ -52,8 +53,8 @@ def file_digest(path: Path) -> str:
             return "link:" + os.readlink(path)
         if not path.exists():
             return "absent"
-        if path.is_dir():  # a nested repository or a submodule
-            return "directory"
+        if path.is_dir():
+            raise Doubt(f"{path} is a repository of its own, whose changes git does not list here")
         with path.open("rb") as handle:
             return hashlib.file_digest(handle, "sha256").hexdigest()
     except OSError as error:
@@ -92,7 +93,7 @@ def changed_paths(status: bytes) -> list[str]:
 
 
 def tree_digest(root: Path) -> str:
-    status = git(root, "status", "--porcelain=v2", "-z", "--untracked-files=all", "--no-renames")
+    status = git(root, "status", "--porcelain=v2", "-z", "--untracked-files=all", "--no-renames", "--ignore-submodules=none")
     digest = hashlib.sha256(git(root, "rev-parse", "HEAD"))
     base = subprocess.run(["git", "merge-base", "HEAD", "origin/master"], cwd=root, capture_output=True)
     digest.update(base.stdout + b"\0" + status)

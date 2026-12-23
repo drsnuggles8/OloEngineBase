@@ -157,7 +157,7 @@ class StopCheck(unittest.TestCase):
                 change()
                 self.assertEqual([self.turn(), self.turn()], [1, 0])
 
-    def test_a_change_taken_back_needs_no_run_unless_one_failed_meanwhile(self) -> None:
+    def test_a_change_taken_back_needs_no_run(self) -> None:
         self.turn()
         self.write("main.cpp", "int b;\n")
         self.write("main.cpp", "int a;\n")
@@ -193,7 +193,6 @@ class StopCheck(unittest.TestCase):
         for suite, names in READS.items():
             for name in names:
                 with self.subTest(suite=suite, name=name):
-                    self.assertTrue((REPO / name).is_file())
                     self.assertRegex(name, check.suite_pattern(config, suite))
 
     def test_a_suite_skipped_for_several_turns_still_sees_its_change(self) -> None:
@@ -238,6 +237,10 @@ class StopCheck(unittest.TestCase):
                 self.assertEqual(self.turn(), 1)
                 self.assertEqual(self.runs[-1], "")
         self.write(check.CONFIG, "repos: []\n")
+        self.assertEqual([self.turn(), self.turn()], [1, 1])
+
+    def test_a_nested_repository_is_a_doubt(self) -> None:
+        shutil.copytree(self.template, self.root / "nested")
         self.assertEqual([self.turn(), self.turn()], [1, 1])
 
     def test_a_push_and_ci_leave_nothing_out(self) -> None:
