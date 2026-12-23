@@ -79,23 +79,28 @@ class PeopleTest(unittest.TestCase):
                         self.assertAlmostEqual(sum(w), 1, places=3)
                     self.assertTrue(all(0 <= u <= 1 and 0 <= v <= 1 for u, v in body.rows(at["TEXCOORD_0"])))
 
-    def test_no_face_shades_as_if_it_looked_the_other_way(self):
-        """A smoothed normal behind its own triangle draws a black spot, as at the corner of an eye whose lid folds inwards."""
+    def test_nothing_shades_as_if_it_looked_the_other_way(self):
+        """A smoothed normal behind its own triangle draws a black spot: at the corner of an eye, along a collar's thin edge."""
         for name, body in BODIES.items():
             if not name.endswith("LOD0") or body.doc["buffers"][1]["uri"] != name + ".bin":
                 continue
-            head = next(p for p in body.primitives if body.doc["materials"][p["material"]]["name"] == "Head")
-            points, normals = body.rows(head["attributes"]["POSITION"]), body.rows(head["attributes"]["NORMAL"])
-            index = [i for (i,) in body.rows(head["indices"])]
-            behind = 0.0
-            for k in range(0, len(index), 3):
-                a, b, c = (points[i] for i in index[k : k + 3])
-                u, v = [q - p for p, q in zip(a, b)], [q - p for p, q in zip(a, c)]
-                n = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
-                if min(sum(x * y for x, y in zip(n, normals[i])) for i in index[k : k + 3]) < 0:
-                    behind += math.sqrt(sum(x * x for x in n)) / 2 * 1e6
-            with self.subTest(name):
-                self.assertLess(behind, 12, f"{behind:.0f} mm2 of the head shade black")
+            for primitive in body.primitives:
+                material = body.doc["materials"][primitive["material"]]["name"]
+                points, normals = body.rows(primitive["attributes"]["POSITION"]), body.rows(primitive["attributes"]["NORMAL"])
+                index = [i for (i,) in body.rows(primitive["indices"])]
+                behind = total = 0.0
+                for k in range(0, len(index), 3):
+                    a, b, c = (points[i] for i in index[k : k + 3])
+                    u, v = [q - p for p, q in zip(a, b)], [q - p for p, q in zip(a, c)]
+                    n = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+                    area = math.sqrt(sum(x * x for x in n)) / 2 * 1e6
+                    total += area
+                    if min(sum(x * y for x, y in zip(n, normals[i])) for i in index[k : k + 3]) < 0:
+                        behind += area
+                # Clothes are shaded for the stance they were draped in; under the arms the bind pose differs from it a little.
+                most = 0.003 * total if material == "Outfit" else 12
+                with self.subTest(name, material=material):
+                    self.assertLess(behind, most, f"{behind:.0f} of {total:.0f} mm2 shade black")
 
     def test_a_crowd_can_afford_them(self):
         for name, body in BODIES.items():

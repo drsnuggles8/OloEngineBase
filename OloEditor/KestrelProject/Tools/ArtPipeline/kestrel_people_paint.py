@@ -176,12 +176,12 @@ def hair_piece(tx, look):
     across = np.arctan2(d[:, 2], d[:, 0])
     # Strands run from the parting down and back; they bend with the waves.
     lie = across * 0.085 + 0.0028 * np.sin(high * 6.4 * 1.9 + 0.5) + 0.0045 * noise(b, 0.035, 5)
-    grid = np.stack([lie, high * 0.012], 1)
+    grid = np.stack([lie, high * 0.0055], 1)
     # A strand narrower than two texels is averaged away, and hair without strands looks like leather.
     strand = 0.70 * noise(grid, 0.0029, 12) + 0.30 * noise(grid, 0.0055, 13)
     lock = noise(grid * np.array([1.0, 0.5]), 0.0130, 14)
     shine = ridge(np.sin(high * 6.4 * 1.9 + 0.55 * np.sin(2 * across + 1)) - 0.65, 0.35)
-    tone = 0.79 + 0.30 * strand + 0.10 * lock + 0.12 * shine
+    tone = 0.79 + 0.24 * strand + 0.10 * lock + 0.12 * shine
     deep = np.clip(-tx.fold, 0, 1)
     color = look["hair"] * np.maximum(tone, 0.12)[:, None] * (1 - 0.45 * deep)[:, None]
     return Coat(np.maximum(color, 0.003), 0.78 - 0.05 * shine + 0.08 * strand, 0.0008 * strand + 0.0007 * lock)
@@ -739,11 +739,8 @@ def skin_and_hair(tx, look):
     crease = 0.5 + 0.5 * np.sin(x / 0.0017 + 1.3 * noise(b, 0.004, 6))
     color = color * (1 - lips[:, None]) + color * tone * ((0.90 + 0.16 * crease) * lips)[:, None]
     # The line where the lips meet, and the corners.
-    part = ridge(y - m["lip_line"] - m["lip_curve"] * np.minimum(side, 0.030) ** 2, 0.0011) * step(m["lip_wide"] + 0.003, m["lip_wide"] - 0.003, side) * ahead
-    color = color * (1 - 0.72 * part)[:, None]
-    inner = np.clip(1.3 * f["inner"], 0, 1)[:, None]
-    color = color * (1 - inner) + srgb("#3a1a16") * inner
-    # What cannot be a hole: the inside of the mouth, if it shows at all, is dark red.
+    part = f["seam"]
+    color = color * ((1 - 0.72 * part) * (1 - 0.35 * f["shade"]))[:, None]
     height = 0.00055 * (detail * 9).clip(-1, 1) + 0.00010 * noise(b, 0.0021, 5) + 0.00012 * noise(b, 0.0040, 7)
     height -= 0.0006 * part - 0.00018 * crease * lips
     # Lines of a life outdoors: brow, corners of the eyes, from nose to mouth.

@@ -417,7 +417,7 @@ def roll_neck(model: Model, low: float = 1.462, high: float = 1.532, out: float 
     tree = BVHTree.FromPolygons(r.bind.tolist(), triangles(r.quads[keep]).tolist())
     m = 60
     angle = 2 * math.pi * np.arange(m) / m
-    rows = []
+    rows, bare = [], None
     # Up the outside, over the roll, and down inside.
     course = [(0.0, 0.010), (0.30, 0.012), (0.55, 0.0135), (0.80, 0.0135), (0.94, 0.0105), (1.0, 0.0055), (0.95, 0.0015), (0.70, 0.0005)]
     for k, off in course:
@@ -428,7 +428,10 @@ def roll_neck(model: Model, low: float = 1.462, high: float = 1.532, out: float 
             o = np.array([0, min(y, 1.525) + 0.014 * -math.sin(a), 0.006])
             q, _, f, dist = tree.ray_cast((o + d * 0.3).tolist(), (-d).tolist(), 0.3)
             radius[i] = 0.3 - dist if f is not None else 0.055
-        radius = _round(np.minimum(radius, 0.078), 5) + out + off
+        radius = _round(np.minimum(radius, 0.078), 5)
+        if bare is not None:  # it stands straight up from the neck; the chin above does not push it out
+            radius = np.minimum(radius, bare + 0.0015)
+        bare, radius = radius, radius + out + off
         yy = y - lean * np.sin(angle)
         rows.append(np.stack([np.cos(angle) * radius, yy, 0.006 + np.sin(angle) * radius], 1))
     grid = np.array(rows)
@@ -812,10 +815,10 @@ def whole_regions(centre: np.ndarray, faces: np.ndarray, seen: np.ndarray, mesh)
     return out
 
 
-def closed_lips(bind: np.ndarray, faces: np.ndarray, mesh) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def closed_lips(bind: np.ndarray, faces: np.ndarray, mesh) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Sews the open edges of both lips together: a light mesh cannot keep them shut, and one sees through the head.
 
-    Returns the points, the faces, and how close each point is to the seam (1 on it)."""
+    Returns the points, the faces, how close each point is to the seam (1 on it), and the seam from corner to corner."""
     import kestrel_people_bake as bake
 
     teeth = [mesh.points[np.unique(mesh.quads[mesh.parts[part]])].mean(0) for part in ("upper-teeth", "lower-teeth")]
@@ -867,7 +870,7 @@ def closed_lips(bind: np.ndarray, faces: np.ndarray, mesh) -> tuple[np.ndarray, 
         out = out + (total / np.maximum(count, 1)[:, None] - out) * pull * (count > 0)[:, None]
     sewn = np.unique(into[rim])
     out[sewn, 2] -= 0.0028  # the seam lies in the shade behind the lips
-    return out, faces, np.exp(-((np.min(np.linalg.norm(out[:, None] - out[sewn][None], axis=2), axis=1) / 0.0036) ** 2))
+    return out, faces, np.exp(-((np.min(np.linalg.norm(out[:, None] - out[sewn][None], axis=2), axis=1) / 0.0036) ** 2)), out[sewn][np.argsort(out[sewn][:, 0])]
 
 
 def head(model: Model, hair: float = 0.006, low: float = 1.452) -> dict[str, Garment]:
@@ -902,7 +905,7 @@ def head(model: Model, hair: float = 0.006, low: float = 1.452) -> dict[str, Gar
     rim[faces[seen]] = True
     seen |= rim[faces].any(1)
     faces = faces[seen]
-    bind, faces, inner = closed_lips(r.bind, faces, model.rest.mesh)
+    bind, faces, inner, model.seam = closed_lips(r.bind, faces, model.rest.mesh)
     used = np.unique(faces)
     remap = -np.ones(len(y), int)
     remap[used] = np.arange(len(used))
@@ -1169,8 +1172,9 @@ def head_scarf(model: Model, over: Garment, seed: int = 1) -> dict[str, Garment]
     return {"scarf": cloth, "knot": knot, "tails": tails}
 
 
-def fold_collar(model: Model, under: Garment, low: float = 1.470, stand: float = 0.032, fall: float = 0.050, gap: float = 0.30, point: float = 0.022, off: float = 0.012) -> Garment:
-    """A shirt-like collar: it stands round the neck, folds over and lies on the shoulders, open at the throat."""
+def fold_collar(model: Model, under: Garment, low: float = 1.470, stand: float = 0.032, fall: float = 0.050, gap: float = 0.30, point: float = 0.022, off: float = 0.012, roll: Garment | None = None) -> Garment:
+    """A shirt-like collar: it stands round the neck, folds over and lies on the shoulders, open at the throat.
+    `roll` is a roll collar worn below it."""
     r = model.rest
     keep = r.group("Neck", "Chest")[r.quads].min(1) > 0.4
     neck = BVHTree.FromPolygons(r.bind.tolist(), triangles(r.quads[keep]).tolist())
@@ -1194,7 +1198,9 @@ def fold_collar(model: Model, under: Garment, low: float = 1.470, stand: float =
     down = np.array([d for _, _, d in course])
     ways = np.stack([np.cos(a), np.zeros(m), np.sin(a)], 1)
     coat, look = BVHTree.FromPolygons(under.bind.tolist(), under.tris.tolist()), normals(under.bind, under.tris)
-    for pull in (1.0, 1.0, 0.0):
+    knit = BVHTree.FromPolygons(roll.bind.tolist(), roll.tris.tolist()) if roll else None
+    bulge = normals(roll.bind, roll.tris) if roll else None
+    for pull in (1.0, 1.0, 0.0, 0.0):
         # The fall lies on the jacket at its edge and stands free at the fold. Moved as one cloth: a point moved alone leaves a crease.
         move = np.zeros_like(grid)
         for i in np.nonzero(down > 0)[0]:
@@ -1204,8 +1210,13 @@ def fold_collar(model: Model, under: Garment, low: float = 1.470, stand: float =
                     continue
                 n = look[under.tris[k]].mean(0)
                 n /= np.linalg.norm(n)
-                need = 0.0042 + 0.0060 * math.sin(math.pi * min(down[i], 1.0)) - float((grid[i, j] - np.array(at)) @ n)
+                need = 0.0068 + 0.0050 * math.sin(math.pi * min(down[i], 1.0)) - float((grid[i, j] - np.array(at)) @ n)
                 move[i, j] = n * need * (1.0 if need > 0 else pull * down[i] ** 2)
+                at, _, k, _ = knit.find_nearest(grid[i, j].tolist(), 0.03) if knit and not pull else (None,) * 4
+                if k is not None:
+                    n = bulge[roll.tris[k]].mean(0)
+                    n /= np.linalg.norm(n)
+                    move[i, j] += n * max(0.0045 - float((grid[i, j] + move[i, j] - np.array(at)) @ n), 0.0) * float(n @ (ways[j] + [0, 0.3, 0]) > 0.3)
         for _ in range(5 if pull else 1):
             wide = np.pad(move, ((0, 0), (1, 1), (0, 0)), mode="edge")
             move = (wide[:, :-2] + 2 * move + wide[:, 2:]) / 4
@@ -1217,7 +1228,20 @@ def fold_collar(model: Model, under: Garment, low: float = 1.470, stand: float =
     grid = np.concatenate([grid, [grid[-1] - out[-1] * 0.0025, grid[-3] - out[-3] * 0.0030]])
     p, f = rings(grid, around=False)
     p = p + (0.0012 * ripple(p, 4, 0.030))[:, None] * np.array([0, 1.0, 0])
-    return rigid(p, outward(p, f), "Chest")
+    # What lies on the jacket moves as the jacket below it does; hung from the chest alone, it would sink in when a shoulder turns.
+    w = np.zeros((len(p), len(JOINT_NAMES)))
+    w[:, INDEX["Chest"]] = 1
+    lies = np.repeat(np.minimum(np.concatenate([down, [1.0, 0.8]]), 1.0) ** 0.7, m)
+    for i in np.nonzero(lies > 0)[0]:
+        k = coat.find_nearest(p[i].tolist(), 0.10)[2]
+        if k is not None:
+            w[i] = w[i] * (1 - lies[i]) + under.weights[under.tris[k]].mean(0) * lies[i]
+    for _ in range(4):
+        g = w.reshape(-1, m, w.shape[1])
+        g[:, 1:-1] = (g[:, :-2] + 2 * g[:, 1:-1] + g[:, 2:]) / 4
+        w = g.reshape(-1, w.shape[1])
+    w /= w.sum(1, keepdims=True)
+    return Garment(skin(p, w, FIT), outward(p, f), w, p)
 
 
 def belt(model: Model, under: Garment, height: float = 1.055, wide: float = 0.034, off: float = 0.0035) -> dict[str, Garment]:

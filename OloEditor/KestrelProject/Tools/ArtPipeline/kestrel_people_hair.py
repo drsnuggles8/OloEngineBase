@@ -30,19 +30,22 @@ def _cell(width: int, height: int, seed: int, strands: int, sway: float, thick: 
     v = np.linspace(0, 1, height)[:, None]  # 0 at the root
     x = np.linspace(-1, 1, width)[None]
     cover, top, tone = np.zeros((height, width)), np.zeros((height, width)), np.ones((height, width))
-    order = rng.permutation(np.linspace(-1, 1, strands))
+    # Strands lie in locks of a few and never at even distances: evenly spaced they look like corduroy.
+    locks = np.sort(rng.uniform(-1, 1, max(strands // 7, 2)))
+    order = rng.permutation(np.clip(np.where(rng.uniform(size=strands) < 0.55, rng.choice(locks, strands) + rng.normal(0, 0.09, strands), rng.uniform(-1, 1, strands)), -1, 1))
     for i, at in enumerate(order):
         phase, long = rng.uniform(0, 2 * math.pi), 1 - bare * rng.uniform(0, 1) ** 0.8 * (0.35 + 0.65 * abs(at))
-        middle = at * (0.90 + spread * v**2) + sway * np.sin(v * 4.6 + 0.9 * at) * v + 0.05 * np.sin(v * 9 + phase) * v
-        half = thick * rng.uniform(0.75, 1.25) * np.clip((long - v) / 0.30, 0, 1) ** 0.6
-        inside = np.clip(1.25 - np.abs(x - middle) / np.maximum(half, 1e-4), 0, 1) * (v < long)
-        round_ = np.sqrt(np.clip(1 - (np.abs(x - middle) / np.maximum(half, 1e-4)) ** 2, 0, 1)) * (v < long)
-        lift = round_ * (0.5 + 0.5 * i / strands)
+        start = 0.10 * rng.uniform(0, 1) ** 1.5  # no straight edge at the root either
+        middle = at * (0.90 + spread * v**2) + sway * np.sin(v * 4.6 + 0.9 * at) * v + rng.uniform(0.02, 0.07) * np.sin(v * rng.uniform(5, 9) + phase) * v
+        half = thick * rng.uniform(0.55, 1.35) * np.clip((long - v) / 0.30, 0, 1) ** 0.6 * np.clip((v - start) / 0.05, 0, 1) ** 0.5
+        inside = np.clip(1.25 - np.abs(x - middle) / np.maximum(half, 1e-4), 0, 1) * (v < long) * (v > start)
+        round_ = np.sqrt(np.clip(1 - (np.abs(x - middle) / np.maximum(half, 1e-4)) ** 2, 0, 1)) * (v < long) * (v > start)
+        lift = round_ * (0.62 + 0.38 * i / strands)
         over = lift > top
-        tone = np.where(over & (inside > 0.3), rng.uniform(0.72, 1.18), tone)
+        tone = np.where(over & (inside > 0.3), rng.uniform(0.80, 1.14), tone)
         top = np.maximum(top, lift)
         cover = np.maximum(cover, inside)
-    return cover, top, tone * (0.70 + 0.36 * top)
+    return cover, top, tone * (0.78 + 0.26 * top)
 
 
 def sheet() -> dict[str, np.ndarray]:
@@ -51,13 +54,13 @@ def sheet() -> dict[str, np.ndarray]:
     color = np.concatenate([np.full((fine, fine, 3), 0.80), np.zeros((fine, fine, 1))], 2)
     normal, orm = np.zeros((fine, fine, 3)), np.zeros((fine, fine, 3))
     normal[..., 2], orm[...] = 1, (1.0, 0.66, 0.0)
-    makes = {"lock": (11, 34, 0.10, 0.085, 0.42, 0.02), "wave": (12, 34, 0.22, 0.085, 0.38, 0.05), "wisp": (13, 13, 0.30, 0.080, 0.75, 0.10), "short": (14, 40, 0.03, 0.050, 0.85, 0.03)}
+    makes = {"lock": (11, 64, 0.08, 0.055, 0.42, 0.02), "wave": (12, 64, 0.13, 0.055, 0.38, 0.05), "wisp": (13, 15, 0.24, 0.062, 0.75, 0.10), "short": (14, 56, 0.03, 0.040, 0.85, 0.03)}
     for kind, (seed, strands, sway, thick, bare, spread) in makes.items():
         a, b = (round(u * fine) for u in CELLS[kind])
         cover, top, tone = _cell(b - a, fine, seed, strands, sway, thick, bare, spread)
         color[:, a:b, :3] = np.clip(0.80 * tone, 0, 1)[..., None]
         color[:, a:b, 3] = cover
-        dx = np.gradient(top, axis=1) * 5.5
+        dx = np.gradient(top, axis=1) * 2.6
         n = np.stack([-dx, np.zeros_like(dx), np.ones_like(dx)], -1)
         normal[:, a:b] = n / np.linalg.norm(n, axis=-1, keepdims=True)
         orm[:, a:b, 0] = 0.55 + 0.45 * top
@@ -166,9 +169,9 @@ class Strips:
 
     def light(self, share: float = 1.0) -> dict | None:
         """Vertices ready for a level: every strip, or only a `share` of them."""
-        rows = self.rows if share >= 1 else self.rows[:: max(int(round(1 / share)), 1)]
-        if not rows or share <= 0:
+        if not self.rows or share <= 0:
             return None
+        rows = self.rows if share >= 1 else self.rows[:: max(int(round(1 / share)), 1)]
         base, tris = 0, []
         for r in rows:
             tris.append(r["t"] + base)
@@ -183,13 +186,15 @@ def waves(s: Strips, band: tuple) -> None:
     """The fifties: brushed off the brow from under the band, soft waves over the ears that curl in at the jaw and the nape."""
     edge = lambda turn: s.below(band, turn)  # noqa: E731
     for k, (start, end) in enumerate(((3, 40), (14, 58), (28, 74), (42, 84))):
-        s.both([(start, edge(start) + 1.0, 0.0004), (start + 10, edge(start + 10) - 3.0 - k, 0.0035), ((start + end) / 2 + 6, edge((start + end) / 2) - 9 - 2 * k, 0.0045), (end, edge(end) - 17 - 3 * k, 0.0030)], 0.021, "lock", 5, 0.75)
-    for k, turn in enumerate((66, 78, 90, 102, 114)):
-        sway, top, low = (8 if k % 2 else -8), edge(turn), -47 + 4 * (k % 2)
-        s.both([(turn, top + 0.5, 0.0004), (turn + sway, top - 11, 0.0065), (turn - sway * 0.7, top * 0.35 + low * 0.65, 0.0075), (turn + sway * 0.7, low + 5, 0.0085), (turn - 7, low, 0.0060)], 0.030, "wave", 6, 0.80)
-    for k, turn in enumerate((128, 142, 156, 170)):
-        sway, top = (6 if k % 2 else -6), edge(turn)
-        s.both([(turn, top + 0.5, 0.0004), (turn + sway, top - 11, 0.0060), (turn - sway, -44, 0.0080), (turn + sway, -57, 0.0060)], 0.032, "wave", 5, 0.85)
+        s.both([(start, edge(start) - 0.8, 0.0008), (start + 10, edge(start + 10) - 3.0 - k, 0.0035), ((start + end) / 2 + 6, edge((start + end) / 2) - 9 - 2 * k, 0.0045), (end, edge(end) - 17 - 3 * k, 0.0030)], 0.021, "lock", 5, 0.75)
+    for k, turn in enumerate((66, 77, 88, 99, 110)):
+        # One soft wave: back over the ear, forward at the jaw, the tip turned in.
+        top, low = edge(turn), -46 + 3 * (k % 2)
+        way = lambda q: top + (low - top) * q  # noqa: E731
+        s.both([(turn - 2, top - 1.0, 0.0010), (turn + 2, way(0.25), 0.0052), (turn + 4.5, way(0.50), 0.0072), (turn + 1.5, way(0.78), 0.0082), (turn - 4, low, 0.0050)], 0.031, "wave", 6, 0.80)
+    for k, turn in enumerate((122, 136, 150, 164)):
+        top = edge(turn)
+        s.both([(turn, top - 1.0, 0.0010), (turn + 3, top - 12, 0.0055), (turn + 2, -44, 0.0080), (turn - 2, -57, 0.0055)], 0.034, "wave", 5, 0.85)
     s.both([(58, edge(58) - 2, 0.001), (63, -14, 0.003), (60, -28, 0.004), (66, -37, 0.006)], 0.011, "wisp", 5, 0.8)
 
 
@@ -198,7 +203,7 @@ def swept_back(s: Strips, band: tuple) -> None:
     edge = lambda turn: s.below(band, turn)  # noqa: E731
     for turn in np.arange(5, 62, 9.0):
         top = edge(turn)
-        s.both([(turn + 3, top + 1.5, 0.0006), (turn + 1, top - 3, 0.0028), (turn - 1, top - 9.5, 0.0010)], 0.020, "short", 3, 1.0)
+        s.both([(turn + 3, top - 0.3, 0.0008), (turn + 1, top - 3.5, 0.0026), (turn - 1, top - 9.5, 0.0010)], 0.020, "short", 3, 1.0)
     for turn, low in ((66, -12), (73, -18), (80, -14)):  # before the ear, drawn back
         s.both([(turn + 16, edge(turn + 16) - 0.5, 0.0006), (turn + 7, (edge(turn) + low) / 2 + 3, 0.0032), (turn - 1, low, 0.0012)], 0.020, "short", 4, 1.0)
     s.both([(70, edge(70) - 1, 0.001), (67, -16, 0.003), (71, -28, 0.004), (66, -40, 0.007)], 0.010, "wisp", 5, 0.8)

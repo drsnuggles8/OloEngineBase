@@ -59,7 +59,7 @@ class Part:
     reach: float = 0.03
     both_sides: tuple | None = None  # the light mesh is mirrored left to right, and these panels share their place on the sheet
     bend: float = 1.0  # how far the folds' relief is raised over the draped one
-    crisp: float | None = None  # degrees from which an edge is not smoothed over: a lid that folds inwards would shade black
+    crisp: float | None = 80.0  # degrees from which an edge is not smoothed over: smoothed, a thin hem or a lid that folds inwards shades black
     seams: float = 0.0  # metres over which folds run out toward a cut edge, so that both sides meet on one surface
     fold: float = 0.0  # how much darker hollows are than ridges
     lights: list = field(default_factory=list)
