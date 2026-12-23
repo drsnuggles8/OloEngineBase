@@ -93,6 +93,12 @@ Height comes from `TerrainData::GetHeightAt`, slope from
 then normalize, so transitions blend; a texel that no rule claims falls back to
 layer 0 (never an all-zero/black splat weight).
 
+The brush can paint over generated weights. The strokes last until the rules run
+again: after a changed height field, rule or resolution. Play and a loaded save
+build the terrain in another world, with splatmaps of its own, and keep the
+strokes when the ground and the rules are the same
+(`TerrainComponent::TakeMaterialOf`).
+
 `MakeDefaultLayers()` + `MakeDefaultRules()` provide a ready sand/grass/rock/snow
 biome (solid colours — no texture files needed) so "enable procedural + auto
 material" yields a textured planet out of the box.

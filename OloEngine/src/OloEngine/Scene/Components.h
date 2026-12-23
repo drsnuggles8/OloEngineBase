@@ -5071,6 +5071,44 @@ namespace OloEngine
             m_VoxelRemeshAll = false; // nothing shared is left to re-mesh
         }
 
+        // Whether the layer rules generate the same splatmap for both terrains:
+        // the height field, its extent, the rules and the resolution agree.
+        [[nodiscard]] bool GeneratesSameSplatmap(const TerrainComponent& other) const
+        {
+            return m_AutoMaterial == other.m_AutoMaterial && m_LayerRules == other.m_LayerRules &&
+                   m_SplatmapGenResolution == other.m_SplatmapGenResolution && m_HeightmapPath == other.m_HeightmapPath &&
+                   Math::BitwiseEqual(m_WorldSizeX, other.m_WorldSizeX) && Math::BitwiseEqual(m_WorldSizeZ, other.m_WorldSizeZ) &&
+                   Math::BitwiseEqual(m_HeightScale, other.m_HeightScale) && m_ProceduralEnabled == other.m_ProceduralEnabled &&
+                   m_ProceduralSeed == other.m_ProceduralSeed && m_ProceduralResolution == other.m_ProceduralResolution &&
+                   m_ProceduralOctaves == other.m_ProceduralOctaves &&
+                   Math::BitwiseEqual(m_ProceduralFrequency, other.m_ProceduralFrequency) &&
+                   Math::BitwiseEqual(m_ProceduralLacunarity, other.m_ProceduralLacunarity) &&
+                   Math::BitwiseEqual(m_ProceduralPersistence, other.m_ProceduralPersistence) &&
+                   m_ProceduralErosionIterations == other.m_ProceduralErosionIterations && m_HeightShaping == other.m_HeightShaping;
+        }
+
+        // Take the material of `source`, which is this terrain in another world:
+        // the edit scene that Play copies, or the scene a save is loaded over.
+        // The layers and their texture arrays are shared, like an asset. Where
+        // the layer rules write the weights, this terrain gets splatmaps of its
+        // own, so generating them cannot overwrite what the other world has
+        // painted (#2193). Paint over the same ground comes along, and the first
+        // height build then leaves it alone (see m_ChunkManager in
+        // Scene::ProcessScene3DSharedLogic).
+        void TakeMaterialOf(const TerrainComponent& source)
+        {
+            m_Material = source.m_Material;
+            m_MaterialNeedsRebuild = source.m_MaterialNeedsRebuild;
+            m_AutoSplatNeedsRebuild = true;
+            const bool rulesWriteWeights = m_AutoMaterial && !m_StreamingEnabled && !m_LayerRules.IsEmpty() &&
+                                           m_Material && m_Material->GetLayerCount() > 0;
+            if (!rulesWriteWeights)
+                return;
+            const bool keepPaint = m_Material->IsHandPainted() && !source.m_AutoSplatNeedsRebuild && GeneratesSameSplatmap(source);
+            m_Material = m_Material->CopyWithOwnSplatmaps(keepPaint);
+            m_AutoSplatNeedsRebuild = !keepPaint;
+        }
+
         // Bound the scalars that size allocations, divide, or place the voxel
         // grid. Shared by the scene file and save-game readers, which both read
         // untrusted values; a non-finite value takes the default.
