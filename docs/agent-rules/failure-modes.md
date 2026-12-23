@@ -75,6 +75,7 @@ The dominant archetype: a passing run is not evidence, so name the observation t
 | [gl-shader-route.md](gl-shader-route.md) | The dog showcase missed 60 fps on GL by 2-3.5 ms because NVIDIA ran the same GLSL several times slower from glShaderBinary SPIR-V than from text. |
 | [glsl-shaders.md](glsl-shaders.md) §1a | A new `#extension` was green on every PR check and red on the next nightly. |
 | [glsl-shaders.md](glsl-shaders.md) §1 | A padding lane called `_padding0` in a shared UBO block fails SPIR-V as a Vulkan-only error that every OpenGL test is blind to. |
+| [glsl-shaders.md](glsl-shaders.md) rule 31 | A thin line around every decal's box, on Radeon only: the map was sampled after a `discard`. |
 | [amd-mesa-shader-compile-blowup.md](amd-mesa-shader-compile-blowup.md) | A shader compiled in a second on NVIDIA and llvmpipe. |
 | [shared-uniform-binding-bind-before-dispatch.md](shared-uniform-binding-bind-before-dispatch.md#the-check-that-enforces-it-issue-1330) | Every frame black on the AMD box and green on NVIDIA: a check compared against a name only one driver reports for a SPIR-V program. |
 | [component-serializer-codegen.md](component-serializer-codegen.md) | A corrupt drive mode clamped to a different valid mode, and the car still drove. |
