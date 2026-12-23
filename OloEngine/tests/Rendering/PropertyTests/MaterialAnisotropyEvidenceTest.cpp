@@ -120,7 +120,14 @@ namespace OloEngine::Tests
                         indices.Add(index);
                 }
             }
-            return Ref<MeshSource>::Create(MoveTemp(vertices), MoveTemp(indices));
+            Submesh submesh;
+            submesh.m_IndexCount = static_cast<u32>(indices.Num());
+            submesh.m_VertexCount = static_cast<u32>(vertices.Num());
+            submesh.m_NodeName = "Rectangle";
+            auto source = Ref<MeshSource>::Create(MoveTemp(vertices), MoveTemp(indices));
+            source->AddSubmesh(submesh);
+            source->Build(); // an unbuilt mesh is skipped without a word
+            return source;
         }
 
         // Light squares with dark joints on every edge (a tile), or on the horizontal
@@ -400,6 +407,8 @@ namespace OloEngine::Tests
         std::vector<u8> again;
         std::vector<u8> sixteen;
         ASSERT_NO_FATAL_FAILURE(CaptureAt(1u, "SingleLevel", one));
+        EXPECT_GT(Contrast(one, kFarFloor, false), 1.0f) << "the floor is not in the frame, so it proves nothing";
+        EXPECT_GT(Contrast(one, kFarWall, true), 1.0f) << "the wall is not in the frame, so it proves nothing";
         ASSERT_NO_FATAL_FAILURE(CaptureAt(1u, "", again));
         ASSERT_EQ(ChangedPixels(one, again, kWholeFrame), 0u)
             << "two captures with nothing changed differ, so this test cannot attribute a difference";

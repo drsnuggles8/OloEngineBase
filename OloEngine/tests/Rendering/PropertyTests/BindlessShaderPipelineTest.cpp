@@ -1982,6 +1982,7 @@ void main()
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
 #define OLO_GPU_SCENE_MATERIAL_ACTIVE 1u
+#define OLO_GPU_SCENE_MATERIAL_SINGLE_LEVEL_SHIFT 15u
 )" + body + R"(
 layout(local_size_x=1) in;
 layout(std140,binding=0) uniform Params { uvec4 ref; uvec4 address; };
