@@ -1460,22 +1460,18 @@ namespace Kestrel::Construction
             return Verdict::Accept(); });
     }
 
-    void MovedSamples(const TArray<TerrainDelta>& deltas, u32 resolution, TArray<u32>& samples)
+    GameCommandVerdict MovedSamples(const Scene& scene, const KestrelConstructionComponent& site, const TArray<TerrainDelta>& deltas,
+                                    TArray<u32>& samples, TerrainRead read)
     {
         samples.Reset();
-        for (const TerrainDelta& delta : deltas)
-            ForEachMovedSample(delta, resolution, [&](u32 sample, f32)
-                               { samples.Add(sample); });
-        std::sort(samples.begin(), samples.end());
-        samples.SetNum(static_cast<i32>(std::unique(samples.begin(), samples.end()) - samples.begin()));
-    }
-
-    u32 GroundResolution(const KestrelConstructionComponent& site)
-    {
-        if (!site.Ground)
-            return 0;
-        std::scoped_lock lock(site.Ground->Mutex);
-        return site.Ground->Resolution;
+        return WithParcel(scene, site, read, [&](const Parcel& parcel, GroundCache&)
+                          {
+            for (const TerrainDelta& delta : deltas)
+                ForEachMovedSample(delta, parcel.Resolution, [&](u32 sample, f32)
+                                   { samples.Add(sample); });
+            std::sort(samples.begin(), samples.end());
+            samples.SetNum(static_cast<i32>(std::unique(samples.begin(), samples.end()) - samples.begin()));
+            return Verdict::Accept(); });
     }
 
     void ProjectGround(Scene& scene, KestrelConstructionComponent& site)
@@ -1779,20 +1775,19 @@ namespace Kestrel::Construction
 
     namespace
     {
-        // Whether a present record other than `without` cleared the point, which
-        // lies on the parcel at `uv`.
-        bool IsCleared(const Parcel& parcel, const Overlay& overlay, const KestrelConstructionComponent& site, glm::vec2 point, glm::vec2 uv, u64 without)
+        // Whether a present record cleared the point, which lies on the parcel at `uv`.
+        bool IsCleared(const Parcel& parcel, const Overlay& overlay, const KestrelConstructionComponent& site, glm::vec2 point, glm::vec2 uv)
         {
             const auto cell = glm::uvec2(glm::round(uv * static_cast<f32>(parcel.Resolution - 1)));
             const u32 index = parcel.Index(cell.x, cell.y);
             for (const Record* clear : overlay.Set->Clears)
             {
-                if (clear->Id != without && Clears(*clear, index))
+                if (Clears(*clear, index))
                     return true;
             }
             for (const Record& row : site.Records)
             {
-                if (!row.Present || row.Id == without)
+                if (!row.Present)
                     continue;
                 for (const Footprint& area : row.Forest.Areas)
                 {
@@ -1819,41 +1814,9 @@ namespace Kestrel::Construction
         (void)WithParcel(scene, site, TerrainRead::Preview, [&](const Parcel& parcel, GroundCache& ground)
                          {
             if (const auto uv = parcel.Uv(point))
-                cleared = IsCleared(parcel, MakeOverlay(site, ground, {}), site, point, *uv, 0);
+                cleared = IsCleared(parcel, MakeOverlay(site, ground, {}), site, point, *uv);
             return Verdict::Accept(); });
         return cleared;
-    }
-
-    f64 MeasureUncleared(const Scene& scene, const KestrelConstructionComponent& site, std::span<const Footprint> rectangles, u64 record, TerrainRead read)
-    {
-        f64 area = 0.0;
-        (void)WithParcel(scene, site, read, [&](const Parcel& parcel, GroundCache& ground)
-                         {
-            const auto overlay = MakeOverlay(site, ground, {});
-            for (sizet index = 0; index < rectangles.size(); ++index)
-            {
-                const auto& corners = rectangles[index].Points;
-                const glm::dvec2 origin(corners[0]);
-                const glm::dvec2 u = glm::dvec2(corners[1]) - origin;
-                const glm::dvec2 v = glm::dvec2(corners[3]) - origin;
-                const f64 across = std::max(1.0, std::ceil(glm::length(u)));
-                const f64 along = std::max(1.0, std::ceil(glm::length(v)));
-                const f64 square = std::abs(u.x * v.y - u.y * v.x) / (across * along);
-                for (f64 j = 0.5; j < along; j += 1.0)
-                {
-                    for (f64 i = 0.5; i < across; i += 1.0)
-                    {
-                        const glm::vec2 point(origin + u * (i / across) + v * (j / along));
-                        const auto uv = parcel.Uv(point);
-                        const bool counted = std::ranges::any_of(rectangles.first(index), [&](const Footprint& earlier)
-                                                                 { return Shape::Contains(earlier, point); });
-                        if (uv && !counted && !IsCleared(parcel, overlay, site, point, *uv, record))
-                            area += square;
-                    }
-                }
-            }
-            return Verdict::Accept(); });
-        return area;
     }
 
     u64 ReadHeightFingerprint(const Scene& scene, const KestrelConstructionComponent& site)

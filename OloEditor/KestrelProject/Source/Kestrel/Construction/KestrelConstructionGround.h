@@ -177,9 +177,9 @@ namespace Kestrel::Construction
                                                                  TerrainRead read = TerrainRead::VerifySource);
 
     // The samples a record's deltas move, ascending.
-    void MovedSamples(const OloEngine::TArray<TerrainDelta>& deltas, u32 resolution, OloEngine::TArray<u32>& samples);
-    // The parcel's height field samples per side; 0 before it is read.
-    [[nodiscard]] u32 GroundResolution(const KestrelConstructionComponent& site);
+    [[nodiscard]] OloEngine::GameCommandVerdict MovedSamples(const OloEngine::Scene& scene, const KestrelConstructionComponent& site,
+                                                             const OloEngine::TArray<TerrainDelta>& deltas, OloEngine::TArray<u32>& samples,
+                                                             TerrainRead read = TerrainRead::VerifySource);
 
     // Gives the parcel's terrain entity the moved ground, so the renderer, its LODs,
     // physics and every engine height query stand on the ground the construction
@@ -216,12 +216,6 @@ namespace Kestrel::Construction
     // Whether a named trail or a lift station's clearing covers the point or a
     // clearing covers its nearest sample.
     [[nodiscard]] bool ReadForestCleared(const OloEngine::Scene& scene, const KestrelConstructionComponent& site, glm::vec2 point);
-
-    // Square metres of the rectangles (four corners in order) on the parcel that
-    // no present record other than `record` has cleared, ground two of them share
-    // counted once. Measured on squares of at most a metre.
-    [[nodiscard]] f64 MeasureUncleared(const OloEngine::Scene& scene, const KestrelConstructionComponent& site,
-                                       std::span<const Footprint> rectangles, u64 record, TerrainRead read);
 
     // Give the terrain the ground present lift stations have cleared, so its trees
     // and the distant forest leave it. Named trails and ordered clearings do not

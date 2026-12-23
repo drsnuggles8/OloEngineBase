@@ -25,7 +25,7 @@
 # stands on StationPadWidthMetres across the line by StationPadLengthMetres along it,
 # on ground no steeper than MaxStationSlopePercent.
 # Building the lift clears the trees around each station, and the price includes it
-# (kestrel.work.clear per square metre not cleared yet): Bottom/TopClear*Metres are the
+# (kestrel.work.clear per square metre, cleared before or not): Bottom/TopClear*Metres are the
 # distances from the station to the four edges of that ground, looking up the line. They
 # take in the building, the way to the boarding mark and out, and the head of the queue
 # (#2175), and at least the level ground with its margin.
