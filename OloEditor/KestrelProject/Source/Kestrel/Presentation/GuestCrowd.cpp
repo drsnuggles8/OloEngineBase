@@ -118,6 +118,8 @@ namespace Kestrel::GuestCrowd
         // last stretch of its run is on its way to its place in one.
         constexpr f64 kWatchForecastSeconds = 20.0;
         constexpr f32 kRunStartSeconds = 5.0f;
+        // The stretch in which who skis on makes up for not stopping: less than a tick.
+        constexpr f32 kSkisOnSeconds = 30.0f;
         // Guests who set off in one tick leave over a few seconds, not at once.
         constexpr f32 kSetOffSpread = 5.0f;
         // Going over to the queue, metres a second and the seconds it may take.
@@ -564,16 +566,24 @@ namespace Kestrel::GuestCrowd
             const LookAhead::Act* next = world.Watching && passage.Next && passage.Next->At == guest.WakeAt ? passage.Next : nullptr;
             const auto onward = next && next->After.Act == Guests::Activity::Skiing ? world.Runs.find(next->After.Where) : world.Runs.end();
             const bool passes = onward != world.Runs.end() && !onward->second.Points.IsEmpty();
-            // The share of the run behind it: up to speed, along, and to a stop, or
-            // without either where it skis on.
+            // The share of the run behind it: up to speed, or at speed where it skis on
+            // from another run, along, and to a stop.
             const f32 x = static_cast<f32>(std::clamp((now - begin) / moving, 0.0, 1.0));
             const f32 ramp = std::min(kRunStartSeconds / static_cast<f32>(moving), 0.25f);
             const f32 up = through ? 0.0f : ramp;
-            const f32 down = passes ? 0.0f : ramp;
-            const f32 full = 1.0f / (1.0f - 0.5f * (up + down));
-            const f32 t = x < up            ? 0.5f * full * x * x / up
-                          : x > 1.0f - down ? 1.0f - 0.5f * full * (1.0f - x) * (1.0f - x) / down
-                                            : full * (x - 0.5f * up);
+            const f32 full = 1.0f / (1.0f - 0.5f * (up + ramp));
+            f32 t = x < up            ? 0.5f * full * x * x / up
+                    : x > 1.0f - ramp ? 1.0f - 0.5f * full * (1.0f - x) * (1.0f - x) / ramp
+                                      : full * (x - 0.5f * up);
+            // Where it skis on it makes no stop, and takes its last stretch a little slower
+            // instead. Only there: what it does next is known no more than a tick or two
+            // before, and nobody may change places when it is.
+            const f32 last = std::min(kSkisOnSeconds / static_cast<f32>(moving), 0.5f);
+            if (passes && x > 1.0f - last)
+            {
+                const f32 from = full * (1.0f - last - 0.5f * up);
+                t = from + (1.0f - from) * (x - (1.0f - last)) / last;
+            }
 
             // An injured skier falls part-way down and lies there until the
             // patrol's abstract recovery at the run's end (guests.md).

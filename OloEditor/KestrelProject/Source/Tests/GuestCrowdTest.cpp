@@ -439,6 +439,59 @@ namespace Kestrel::Tests
         }
     }
 
+    // At the watch speed what a guest does next becomes known a tick or two before it does it,
+    // in the middle of a long run. If that is another run it does not stop, and that must not
+    // move it on the run it is on.
+    TEST(GuestCrowd, AGuestWhoSkisOnIsWhereItWasWhenThatBecomesKnown)
+    {
+        GC::ProxyWorld world = OneRun(7, 1, 2, 1'500.0f);
+        world.TickSeconds = 60.0;
+        world.Watching = true;
+        world.Runs.at(7).From = 1;
+        world.Runs.at(7).To = 2;
+        auto onward = OneRun(8, 2, 3, 600.0f).Runs.at(8);
+        for (auto& point : onward.Points)
+            point += glm::vec3(0.0f, -100.0f, 1'500.0f);
+        onward.From = 2;
+        onward.To = 3;
+        world.Runs.emplace(8, onward);
+        world.Nodes.emplace(3, glm::vec3(0.0f, -100.0f, 2'100.0f));
+        G::Guest guest = Skier(21, 700, 7, 2);
+        guest.WakeAt = 1'300;
+        LookAhead::Act next;
+        next.At = guest.WakeAt;
+        next.From = LookAhead::Came::Run;
+        next.After = guest;
+        next.After.Where = 8;
+        next.After.Destination = 3;
+        next.After.Since = guest.WakeAt;
+        next.After.WakeAt = guest.WakeAt + 100;
+        const GC::Passage unknown{ LookAhead::Came::Lift, nullptr };
+        const GC::Passage known{ LookAhead::Came::Lift, &next };
+        GC::Proxy last, proxy;
+        for (const f64 left : { 120.0, 60.0, 31.0 })
+        {
+            ASSERT_TRUE(GC::MapGuest(guest, world, 1'300.0 - left, 0.0f, last, unknown));
+            ASSERT_TRUE(GC::MapGuest(guest, world, 1'300.0 - left, 0.0f, proxy, known));
+            EXPECT_LT(glm::distance(last.Position, proxy.Position), 1e-3f) << left << " s before the end";
+        }
+        // And it is at the junction in its second, without a step on the way.
+        for (f64 now = 1'200.0; now <= 1'300.0; now += 1.0 / 60.0)
+        {
+            ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy, known));
+            if (now > 1'200.0)
+                ASSERT_LT(glm::distance(proxy.Position, last.Position), 0.3f) << now;
+            last = proxy;
+        }
+        ASSERT_TRUE(GC::MapGuest(next.After, world, 1'300.0, 0.0f, proxy, { LookAhead::Came::Run, nullptr }));
+        EXPECT_LT(glm::distance(proxy.Position, last.Position), 0.3f);
+        // Control: a guest who stops there is somewhere else shortly before.
+        GC::Proxy stops;
+        ASSERT_TRUE(GC::MapGuest(guest, world, 1'296.0, 0.0f, proxy, known));
+        ASSERT_TRUE(GC::MapGuest(guest, world, 1'296.0, 0.0f, stops, unknown));
+        EXPECT_GT(glm::distance(proxy.Position, stops.Position), 1.0f);
+    }
+
     // Two who shared a carrier are handed back in the same second and may both set off at
     // once: each from its own side of the way out, at any speed.
     TEST(GuestCrowd, TwoWhoRodeTogetherSetOffBesideEachOther)
