@@ -73,9 +73,11 @@ eighth of its clip: the crowd's middle distance keeps nine samples of one.
 **Linked turns.** `Turns<Ability>` and `Turns<Ability>Steep` hold two turns each. Phase
 0 crosses the run towards the skier's left (+X), the first half turns towards the
 right, the second back. The game holds the phase of the weave the skier is in. Each
-was made for a line of its own length and width (`MANNERS`), and a planted pole's point is
-where that line leaves it, the way sideways and the turn of the skis included. The game may
-make a line a tenth longer and wider or shorter and narrower: the point then slips by 5 cm.
+was made for a line of its own length and width (`MANNERS`), as long as it has to be at the speed the
+game sends that skier down at (`SPEEDS`): a bend pulls with a quarter (beginner) to three quarters (racer)
+of a skier's weight, and they lean as far as that takes (`test_a_skier_leans_as_far_as_the_bend_pulls`).
+Who changes a length or the game's speed changes the other as well. The game may make a line a tenth
+longer and wider or shorter and narrower.
 
 **What the game reads.** `Movement.json` (written by `build_skier.py`) has this set's bodies,
 from which skill each ability turns, and the turns' lines. `Models/GuestMovement.json` lists
@@ -98,12 +100,13 @@ their odd eighths they are `Turns<Ability>` there, at the even ones `Straight`, 
 |---|---|---|
 | Beginner | plough turns, bent, arms wide, eyes on the tips | wide plough, sitting back, clinging to the hill |
 | Intermediate | stem turns with a swing of the shoulders | wider stem, skis slipping sideways between turns |
-| Good | parallel swings, deep down and up, a pole for each | deeper, more edge, skis further across |
+| Good | parallel swings, down and up, the pole swung forward for each | deeper, more edge, skis further across |
 | Expert | long, tall, leaning with the whole body | quick short swings straight down the hill |
 
-But for the beginner's plough, everybody leans INTO the turn in one line from the skis to the head: the trunk
+A beginner stays upright between the two skis of the plough. Everybody else leans INTO the turn in one line from the skis to the head: the trunk
 a little more upright than the legs, never past them to the outside. The poles point back and outward,
-the baskets off the snow, and swing forward for one short plant beside the boot. The yardstick is a film of
+the baskets off the snow, and swing forward where the turn begins. They only brush the snow (`touch`): at
+7 m/s one that stuck would be snatched away. `TurnsPowder`, slower, still plants. The yardstick is a film of
 the Middlebury College ski team, about 1940 (Middlebury Special Collections, CC BY 4.0, on the Internet
 Archive as `middfilms_clip_s6ff.late30searly40sskiteamsnowbowl`; frames 784 to 832). It was looked at,
 nothing in it is copied.

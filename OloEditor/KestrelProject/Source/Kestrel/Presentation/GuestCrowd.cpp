@@ -97,11 +97,11 @@ namespace Kestrel::GuestCrowd
         constexpr f32 kEdgeShare = 0.9f;
         // The turn rhythm: a weave across the line of the run, as long and as wide as
         // the skier's turning clip was made for, a little different for everybody. The size
-        // of a turn stays within these of the clip's: a planted pole slips by 5 cm there.
+        // of a turn stays within these of the clip's: how far the skier leans still fits it.
         constexpr f32 kRhythmSpread = 0.14f;
         constexpr f32 kSmallestTurns = 0.9f;
         constexpr f32 kWidestTurns = 1.1f;
-        // Pressed flatter than this share of its clip's line, a planted pole would slide.
+        // Pressed flatter than this share of its clip's line, the skier would lean for a bend that is not there.
         constexpr f32 kFlattestTurns = 0.6f;
         // Not everybody begins to turn at one place: over this stretch, or a whole cycle.
         constexpr f32 kFirstTurnSpread = 12.0f;
@@ -140,6 +140,11 @@ namespace Kestrel::GuestCrowd
         // run's line over this stretch, and gets up to speed and stops over kRunStartSeconds.
         constexpr f32 kJoinRunMetres = 18.0f;
         constexpr f32 kTurnToRunMetres = 2.5f;
+        // It stops with a swing over this stretch, and whoever then goes somewhere else turns round
+        // in its first steps, or on the spot in this time.
+        constexpr f32 kSwingMetres = 5.0f;
+        constexpr f32 kTurnOnFootMetres = 2.5f;
+        constexpr f64 kTurnOnFootSeconds = 2.4;
         // Over this share of it nearest its own place it stands upright on its skis,
         // and goes from standing to gliding or back.
         constexpr f32 kUprightShare = 0.4f;
@@ -303,6 +308,13 @@ namespace Kestrel::GuestCrowd
             return glm::mix(line.QueueGround[index], line.QueueGround[index + 1], f);
         }
 
+        // The snow's normal in the queue of a lift that is not drawn.
+        [[nodiscard]] glm::vec3 QueueNormalAt(const Line& line, const glm::vec3& forward, f32 distance)
+        {
+            const f32 rise = (QueueGroundAt(line, distance - 1.0f) - QueueGroundAt(line, distance + 1.0f)) * 0.5f;
+            return glm::normalize(glm::vec3(-forward.x * rise, 1.0f, -forward.z * rise));
+        }
+
         void Standing(const glm::vec3& at, f32 yaw, f32 animation, u64 id, Proxy& out)
         {
             out.Position = at;
@@ -318,17 +330,74 @@ namespace Kestrel::GuestCrowd
             f32 Yaw = 0.0f;
         };
 
-        // The snow at a place by a node that is a drawn station.
-        [[nodiscard]] std::optional<f32> StationSnow(const ProxyWorld& world, u64 node, const glm::vec3& at)
+        // The snow round a station or a junction: how high it is, and how it lies.
+        struct SnowField
+        {
+            const LiftVisuals::GroundGrid* Grid = nullptr;
+            glm::vec3 Origin{ 0.0f };
+            f32 Yaw = 0.0f;
+            f32 Raise = 0.0f; // metres on top of the grid's heights
+
+            [[nodiscard]] glm::vec2 Local(const glm::vec3& at) const
+            {
+                const glm::vec2 offset(at.x - Origin.x, at.z - Origin.z);
+                const f32 c = std::cos(Yaw), s = std::sin(Yaw);
+                return { offset.x * c - offset.y * s, offset.x * s + offset.y * c };
+            }
+            [[nodiscard]] f32 Height(const glm::vec3& at) const
+            {
+                return Grid ? Grid->At(Local(at)) + Raise : Origin.y;
+            }
+            [[nodiscard]] glm::vec3 Normal(const glm::vec3& at) const
+            {
+                if (!Grid)
+                    return { 0.0f, 1.0f, 0.0f };
+                const glm::vec2 rise = Grid->RiseAt(Local(at));
+                const f32 c = std::cos(Yaw), s = std::sin(Yaw);
+                return glm::normalize(glm::vec3(-(rise.x * c + rise.y * s), 1.0f, -(rise.y * c - rise.x * s)));
+            }
+        };
+
+        [[nodiscard]] SnowField SnowOf(const LiftVisuals::Line& line, u32 end)
+        {
+            const auto& station = line.Stations[end];
+            return { station.Ground.Heights.IsEmpty() ? nullptr : &station.Ground, station.Origin, line.Yaw, 0.0f };
+        }
+
+        [[nodiscard]] SnowField SnowBy(const ProxyWorld& world, u64 node)
         {
             const auto found = world.Places.find(node);
             const auto line = found == world.Places.end() ? world.Cableways.Lines.end() : world.Cableways.Lines.find(found->second.Record);
-            if (line == world.Cableways.Lines.end())
-                return std::nullopt;
-            const auto& station = line->second.Stations[found->second.End];
-            const glm::vec2 offset(at.x - station.Origin.x, at.z - station.Origin.z);
-            const f32 c = std::cos(line->second.Yaw), sn = std::sin(line->second.Yaw);
-            return station.Ground.Heights.IsEmpty() ? station.Origin.y : station.Ground.At({ offset.x * c - offset.y * sn, offset.x * sn + offset.y * c });
+            if (line != world.Cableways.Lines.end())
+                return SnowOf(line->second, found->second.End);
+            const auto at = world.Nodes.find(node);
+            const glm::vec3 origin = at == world.Nodes.end() ? glm::vec3(0.0f) : at->second;
+            const auto grid = world.Snow.find(node);
+            if (grid == world.Snow.end())
+                return { nullptr, origin, 0.0f, 0.0f };
+            // By the runs' own height at the node.
+            return { &grid->second, origin, 0.0f, origin.y - grid->second.At({ 0.0f, 0.0f }) };
+        }
+
+        // Somebody who stands about or steps along: the skis on the snow, the body upright.
+        void OnSnow(const glm::vec3& normal, Proxy& out)
+        {
+            out.Ground = normal;
+            out.Upright = 1.0f;
+        }
+
+        // The furthest a skier swings round to stop, and from the way people come to a node the
+        // furthest anybody there stands turned.
+        constexpr f32 kMostTurned = 1.4f;
+
+        // `yaw`, or as near to it as somebody can swing who comes to that node.
+        [[nodiscard]] f32 WithinTurn(const ProxyWorld& world, u64 node, f32 yaw)
+        {
+            const auto way = world.Ways.find(node);
+            if (way == world.Ways.end())
+                return yaw;
+            const f32 came = std::atan2(way->second.x, way->second.y);
+            return came + std::clamp(std::remainder(yaw - came, 6.2831853f), -kMostTurned, kMostTurned);
         }
 
         [[nodiscard]] std::optional<Stand> StandBeside(const ProxyWorld& world, u64 node, u64 guest)
@@ -342,8 +411,21 @@ namespace Kestrel::GuestCrowd
                                                                                           : std::span(found->second.Areas.GetData(), static_cast<sizet>(found->second.Areas.Num()));
             const auto place = LiftBoarding::PlaceBeside(guest, { centre.x, centre.z }, areas);
             Stand stand{ centre + glm::vec3(place.Offset.x, 0.0f, place.Offset.y), place.Yaw };
-            if (const auto snow = StationSnow(world, node, stand.Position))
-                stand.Position.y = *snow;
+            const SnowField snow = SnowBy(world, node);
+            stand.Position.y = snow.Height(stand.Position);
+            if (const auto way = world.Ways.find(node); way != world.Ways.end())
+            {
+                // As it stopped: swung to one side of the way it came, on a slope across it.
+                const f32 side = Unit(guest, 13) < 0.5f ? -1.0f : 1.0f;
+                stand.Yaw = std::atan2(way->second.x, way->second.y) + side * glm::mix(0.8f, kMostTurned, Unit(guest, 14));
+                const glm::vec3 normal = snow.Normal(stand.Position);
+                if (glm::length(glm::vec2(normal.x, normal.z)) > 0.1f)
+                {
+                    const f32 across = std::atan2(normal.z, -normal.x);
+                    const f32 off = std::remainder(stand.Yaw - across, std::numbers::pi_v<f32>); // from the nearer of the two ways across
+                    stand.Yaw = WithinTurn(world, node, stand.Yaw - off + 0.3f * (Unit(guest, 15) - 0.5f));
+                }
+            }
             return stand;
         }
 
@@ -356,11 +438,16 @@ namespace Kestrel::GuestCrowd
         }
 
         // Upright on its skis from one place to another, `share` of the way there.
-        void Glide(const Stand& from, const Stand& to, f32 share, f32 animation, u64 id, Proxy& out)
+        void Glide(const SnowField& snow, const Stand& from, const Stand& to, f32 share, f32 animation, u64 id, Proxy& out)
         {
             const f32 w = Ease(share);
             const glm::vec3 way = to.Position - from.Position;
             Standing(glm::mix(from.Position, to.Position, w), to.Yaw, animation, id, out);
+            // Over the snow between them; both ends keep the height they have over a last step.
+            const f32 length = glm::length(glm::vec2(way.x, way.z));
+            out.Position.y = snow.Height(out.Position) + (from.Position.y - snow.Height(from.Position)) * (1.0f - Ease(w * std::max(length, 0.1f) / kStepMetres)) +
+                             (to.Position.y - snow.Height(to.Position)) * (1.0f - Ease((1.0f - w) * std::max(length, 0.1f) / kStepMetres));
+            OnSnow(snow.Normal(out.Position), out);
             if (glm::length(glm::vec2(way.x, way.z)) < 0.1f)
             {
                 out.Yaw = MixAngle(from.Yaw, to.Yaw, w);
@@ -390,9 +477,10 @@ namespace Kestrel::GuestCrowd
             Standing(station.PointAt(stance, line.Yaw), to.Yaw, animation, id, out);
             // Both ends keep the height they have (a run's end, a chair's deck), over a last step.
             const f32 rest = (1.0f - w) * length;
+            OnSnow(station.NormalAt(stance, line.Yaw), out);
             out.Position.y += (from.Position.y - station.PointAt(way.At(0.0f), line.Yaw).y) * (1.0f - Ease(w * length / kStepMetres)) +
                               (to.Position.y - station.PointAt(way.At(length), line.Yaw).y) * (1.0f - Ease(rest / kStepMetres));
-            out.Yaw = MixAngle(from.Yaw, line.Yaw + stance.Yaw, Ease(w * length));
+            out.Yaw = MixAngle(from.Yaw, line.Yaw + stance.Yaw, Ease(w * length / kTurnOnFootMetres));
             out.Yaw = MixAngle(out.Yaw, to.Yaw, Ease(1.0f - rest));
             if (length > 0.5f)
             {
@@ -473,10 +561,9 @@ namespace Kestrel::GuestCrowd
             const glm::vec3 way = stand.Position - at->second;
             const f32 length = glm::length(glm::vec2(way.x, way.z));
             if (length <= kEndReachMetres)
-                return stand;
-            Stand edge{ at->second + way * (kEndReachMetres / length), YawOf(way) };
-            if (const auto snow = StationSnow(world, node, edge.Position))
-                edge.Position.y = *snow;
+                return { stand.Position, WithinTurn(world, node, stand.Yaw) };
+            Stand edge{ at->second + way * (kEndReachMetres / length), WithinTurn(world, node, YawOf(way)) };
+            edge.Position.y = SnowBy(world, node).Height(edge.Position);
             return edge;
         }
 
@@ -492,7 +579,9 @@ namespace Kestrel::GuestCrowd
                 const auto stand = StandBeside(world, node, guest);
                 return stand ? std::optional(WithinReach(world, node, *stand).Position) : std::nullopt;
             }
-            return at->second + 2.0f * kPassMetres * glm::vec3(Unit(guest, 11) - 0.5f, 0.0f, Unit(guest, 12) - 0.5f);
+            glm::vec3 pass = at->second + 2.0f * kPassMetres * glm::vec3(Unit(guest, 11) - 0.5f, 0.0f, Unit(guest, 12) - 0.5f);
+            pass.y = SnowBy(world, node).Height(pass);
+            return pass;
         }
 
         // Somebody's place in a lift's queue, or on the way from it to the carrier.
@@ -609,9 +698,9 @@ namespace Kestrel::GuestCrowd
                 Width = Manner.Width * size;
                 End = Begin + Cycles * Length;
                 // Nobody is faster than that over the snow: at such a pace the turns get flatter. Too
-                // flat for the poles that are planted in them, there are none: it rides straight.
+                // flat for how it leans in them, there are none: it rides straight.
                 const f32 steepest = SteepestAt(cruising);
-                if (Manner.Ability >= GuestMotion::kPlantsFrom && steepest < kFlattestTurns * SlopeOf(Manner))
+                if (Manner.Ability >= GuestMotion::kParallelFrom && steepest < kFlattestTurns * SlopeOf(Manner))
                 {
                     Cycles = 0.0f;
                     End = Begin;
@@ -637,7 +726,7 @@ namespace Kestrel::GuestCrowd
             [[nodiscard]] static const GuestMotion::Turns& MannerOf(const Path& run, const Guests::Guest& guest, const GuestMotion::Set& motion, f32 cruising)
             {
                 const auto& usual = motion.TurnsOf(guest.Skill, GradeOf(run), RoomOn(run));
-                if (usual.Ability < GuestMotion::kPlantsFrom || SteepestAt(cruising) >= kFlattestTurns * SlopeOf(usual))
+                if (usual.Ability < GuestMotion::kParallelFrom || SteepestAt(cruising) >= kFlattestTurns * SlopeOf(usual))
                     return usual;
                 const auto& narrow = motion.TurnsOf(guest.Skill, GradeOf(run), 0.0f);
                 return SlopeOf(narrow) < SlopeOf(usual) ? narrow : usual;
@@ -677,7 +766,7 @@ namespace Kestrel::GuestCrowd
             }
 
             // The phase of its turning clip there: the weave's own, so the skier leans
-            // into the turn it is in and plants its pole where the next one begins.
+            // into the turn it is in and swings its pole forward where the next one begins.
             [[nodiscard]] f32 TurnPhase(f32 distance) const
             {
                 const f32 turns = GuestMotion::kTurnJoint + (distance - Begin) / Length;
@@ -873,6 +962,7 @@ namespace Kestrel::GuestCrowd
                 if (!stand)
                     return false;
                 Standing(stand->Position, stand->Yaw, animation, guest.Id, out);
+                OnSnow(SnowBy(world, guest.Destination).Normal(out.Position), out);
                 return true;
             }
             const Path& path = run->second;
@@ -906,9 +996,12 @@ namespace Kestrel::GuestCrowd
                 // On its way out of the lift it came up with, or already in its place.
                 const auto clear = byLift && now - since < LiftBoarding::kSettleSeconds ? ClearOf(world.Cableways, place->second.Record, guest.Id) : std::nullopt;
                 if (clear)
-                    Glide(*clear, *from, static_cast<f32>((now - since) / LiftBoarding::kSettleSeconds), animation, guest.Id, out);
+                    Glide(SnowBy(world, path.From), *clear, *from, static_cast<f32>((now - since) / LiftBoarding::kSettleSeconds), animation, guest.Id, out);
                 else
+                {
                     Standing(from->Position, from->Yaw, animation, guest.Id, out);
+                    OnSnow(SnowBy(world, path.From).Normal(out.Position), out);
+                }
                 return true;
             }
             const f64 moving = std::max(end - begin, 1.0);
@@ -1024,15 +1117,18 @@ namespace Kestrel::GuestCrowd
                 if (line.From && !through)
                     out.Yaw = MixAngle(line.From->Yaw, out.Yaw, Ease(s / kTurnToRunMetres));
                 if (line.To)
-                    out.Yaw = MixAngle(line.To->Yaw, out.Yaw, Ease(left / (passes ? kTurnThroughMetres : kTurnToRunMetres)));
+                    out.Yaw = MixAngle(line.To->Yaw, out.Yaw, Ease(left / (passes ? kTurnThroughMetres : kSwingMetres)));
             }
             out.Seconds = animation + 10.0f * Unit(guest.Id, 3);
             // On the slope: along the run by its fall, across it by its cross slope.
-            // Who stands about at its ends stands upright.
+            // Who stands about at its ends stands upright, on the snow that is there.
             const glm::vec3 flat = RunLine::Flat(sample);
             const glm::vec3 slope = glm::normalize(glm::cross(sample.Tangent, glm::vec3(flat.z, sample.CrossGrade, -flat.x)));
             const f32 tilted = Ease(std::min(sets ? s / line.Upright : 1.0f, stops ? left / line.Upright : 1.0f));
-            out.Ground = glm::normalize(glm::mix(glm::vec3(0.0f, 1.0f, 0.0f), slope, tilted));
+            out.Upright = 1.0f - tilted;
+            out.Ground = slope;
+            if (tilted < 1.0f)
+                out.Ground = glm::normalize(glm::mix(SnowBy(world, sets && s < line.Upright ? path.From : path.To).Normal(out.Position), slope, tilted));
             // The share of the time after which so much of the run is behind it: `covered` turned round.
             const auto reached = [&](f32 way)
             {
@@ -1139,6 +1235,7 @@ namespace Kestrel::GuestCrowd
             // Towed up a slope the skis are ahead of the carrier, on the snow there.
             out.Position = glm::vec3(pose.Transform[3]) + pose.Ahead;
             out.Ground = pose.Snow;
+            out.Upright = pose.Upright;
             out.Yaw = YawOf(glm::vec3(pose.Transform[2]));
             out.Roll = std::atan2(pose.Transform[0].y, pose.Transform[1].y);
             out.Pose = pose.Grip < 0 ? Clip::Queue : pose.Seated ? Clip::Chair
@@ -1166,6 +1263,7 @@ namespace Kestrel::GuestCrowd
                     // What the swing of the carrier adds to the side.
                     const f32 aside = (offset.x * c - offset.z * s - moment.Place.At.x) * w;
                     out.Position = { own.x + aside * c, glm::mix(own.y, out.Position.y, w), own.z - aside * s };
+                    OnSnow(glm::normalize(glm::mix(station.NormalAt(moment.Place, line->Yaw), pose.Snow, w)), out);
                     out.Yaw = MixAngle(line->Yaw, out.Yaw, w);
                     out.Roll *= w;
                     Pose(moment, animation, guest.Id, out);
@@ -1182,6 +1280,7 @@ namespace Kestrel::GuestCrowd
                 // ground, and on a steep line not quite where the way begins.
                 const f32 w = pose.Grip < 0 ? 1.0f : Ease(static_cast<f32>(since) / 0.4f);
                 out.Position = glm::mix(out.Position, own, w);
+                OnSnow(glm::normalize(glm::mix(pose.Snow, line->Stations[1].NormalAt(moment.Place, line->Yaw), w)), out);
                 out.Yaw = MixAngle(out.Yaw, line->Yaw + moment.Place.Yaw, w);
                 out.Roll *= 1.0f - w;
                 Pose(moment, animation, guest.Id, out);
@@ -1195,7 +1294,7 @@ namespace Kestrel::GuestCrowd
                 if (const auto stand = StandBeside(world, top, guest.Id))
                 {
                     const Proxy before = out;
-                    Glide({ out.Position, out.Yaw }, *stand, static_cast<f32>(settled / LiftBoarding::kSettleSeconds), animation, guest.Id, out);
+                    Glide(SnowBy(world, top), { out.Position, out.Yaw }, *stand, static_cast<f32>(settled / LiftBoarding::kSettleSeconds), animation, guest.Id, out);
                     out.Roll = before.Roll * (1.0f - Ease(static_cast<f32>(settled / LiftBoarding::kSettleSeconds)));
                     // Handed back moments after its chair came in: it is still getting up.
                     if (before.Pose == Clip::BoardChair || before.Pose == Clip::BoardBar || before.Pose == Clip::BoardBarRight || before.Pose == Clip::BoardRope)
@@ -1240,6 +1339,7 @@ namespace Kestrel::GuestCrowd
                     // tick: standing around the top station, not piled on its end.
                     const auto stand = StandBeside(world, line.To, guest.Id);
                     Standing(stand ? stand->Position : line.Top, stand ? stand->Yaw : YawOf(forward), animation, guest.Id, out);
+                    OnSnow(SnowBy(world, line.To).Normal(out.Position), out);
                     return true;
                 }
                 glm::vec3 at = glm::mix(line.Bottom, line.Top, f) + across * place->Across;
@@ -1259,7 +1359,9 @@ namespace Kestrel::GuestCrowd
                     at.y = ground;
                     const f32 length = std::max(glm::distance(glm::vec2(line.Bottom.x, line.Bottom.z), glm::vec2(line.Top.x, line.Top.z)), 1.0f);
                     const f32 metre = 1.0f / length;
-                    out.Ground = LiftBoarding::TowedOver((GroundAlong(line, f + metre) - GroundAlong(line, f - metre)) * 0.5f, forward, f * length, (1.0f - f) * length);
+                    const f32 rise = (GroundAlong(line, f + metre) - GroundAlong(line, f - metre)) * 0.5f;
+                    out.Ground = glm::normalize(glm::vec3(-forward.x * rise, 1.0f, -forward.z * rise));
+                    out.Upright = LiftBoarding::UprightOnTow(f * length, (1.0f - f) * length);
                 }
                 out.Position = at;
                 out.Yaw = YawOf(forward);
@@ -1275,6 +1377,7 @@ namespace Kestrel::GuestCrowd
             // known since the end of that tick. Watched, it comes over from where its
             // run or its ride ended, at the second it did.
             std::optional<Stand> stand;
+            std::optional<f32> cameYaw; // of somebody who stopped in its place, and has yet to turn round
             if (place && line.From && world.TickSeconds > 0.0)
             {
                 if (world.Watching && passage.From == Came::Lift)
@@ -1290,7 +1393,10 @@ namespace Kestrel::GuestCrowd
                     stand = StandBeside(world, line.From, guest.Id);
                 // Already there: it stands and walks as the queue does.
                 if (world.Watching && stand && glm::distance(stand->Position, queue.At) < 0.1f)
+                {
+                    cameYaw = stand->Yaw;
                     stand.reset();
+                }
             }
             const auto wayBetween = [&](const glm::vec3& from, const glm::vec3& to)
             {
@@ -1339,13 +1445,26 @@ namespace Kestrel::GuestCrowd
                     if (built)
                         Walk(*built, way, *stand, there, share, animation, guest.Id, out);
                     else
-                        Glide(*stand, there, share, animation, guest.Id, out);
+                        Glide(SnowBy(world, line.From), *stand, there, share, animation, guest.Id, out);
                     return true;
                 }
             }
             out.Position = queue.At;
             out.Yaw = queue.Yaw;
+            OnSnow(built ? built->Stations[0].NormalAt(queue.Moment.Place, built->Yaw) : QueueNormalAt(line, forward, -queue.Moment.Place.At.z), out);
             Pose(queue.Moment, animation, guest.Id, out);
+            if (const f64 since = now - KnownFrom(world, guest.Since); cameYaw && since < kTurnOnFootSeconds && queue.Moment.Look != LiftBoarding::Pose::BoardBar &&
+                                                                       queue.Moment.Look != LiftBoarding::Pose::BoardChair)
+            {
+                // Round to where the queue looks, in steps on the spot.
+                const auto share = static_cast<f32>(std::max(since, 0.0) / kTurnOnFootSeconds);
+                const f32 off = std::remainder(queue.Yaw - *cameYaw, 6.2831853f);
+                out.Yaw = *cameYaw + off * Ease(share);
+                const f32 steps = share * std::max(std::round(std::abs(off) / 0.8f), 1.0f);
+                out.Pose = Clip::Shuffle;
+                out.Hold = std::min(steps - std::floor(steps), kLastPhase);
+                return true;
+            }
             if (built && queue.Index < leaving.size())
                 out.Pose = OnThisSide(out.Pose, built->Bottom.Type, leaving[queue.Index].Seat);
             // What it would have been doing already when it came is not begun in the middle.
@@ -1556,6 +1675,8 @@ namespace Kestrel::GuestCrowd
             world.GroundKey = groundKey;
             world.Runs.clear();
             world.Nodes.clear();
+            world.Snow.clear();
+            world.Ways.clear();
             if (network)
             {
                 // A node's height is where the runs that meet it start or end.
@@ -1623,7 +1744,27 @@ namespace Kestrel::GuestCrowd
                                                       : std::nullopt)
                         height = *ground;
                     world.Nodes.emplace(id, Metres(node.Position, height));
+                    if (!site)
+                        continue;
+                    // As far round it as anybody stands or passes there.
+                    LiftVisuals::GroundGrid grid;
+                    grid.Step = 2.0f;
+                    grid.First = { -8.0f, -8.0f };
+                    grid.Across = grid.Down = 9;
+                    grid.Heights.Init(height, grid.Across * grid.Down);
+                    bool all = true;
+                    for (i32 i = 0; i < grid.Heights.Num() && all; ++i)
+                    {
+                        const glm::vec2 offset = grid.First + grid.Step * glm::vec2(static_cast<f32>(i % grid.Across), static_cast<f32>(i / grid.Across));
+                        const auto ground = Construction::ReadGroundHeight(scene, *site, glm::vec2(node.Position.X, node.Position.Z) * 0.01f + offset);
+                        all = ground.has_value();
+                        if (ground)
+                            grid.Heights[i] = *ground;
+                    }
+                    if (all)
+                        world.Snow.emplace(id, std::move(grid));
                 }
+                FindWays(world);
             }
             world.LiftsKey = ~liftsKey; // the stations may have moved
         }
@@ -1829,6 +1970,7 @@ namespace Kestrel::GuestCrowd
                 if (!stand)
                     return false;
                 Standing(stand->Position, stand->Yaw, animation, guest.Id, out);
+                OnSnow(SnowBy(world, guest.Where).Normal(out.Position), out);
                 PassTheTime(guest, world, now, animation, out);
                 return true;
             }
@@ -1841,6 +1983,68 @@ namespace Kestrel::GuestCrowd
                 return false;
         }
         return false;
+    }
+
+    namespace
+    {
+        // How somebody stands on the snow under them: what the body leans with it, and what is left
+        // for the legs, both as metres up a metre ahead or to the side.
+        struct SnowLean
+        {
+            glm::vec3 Up{ 0.0f, 1.0f, 0.0f };
+            f32 Ahead = 0.0f;
+            f32 RestAhead = 0.0f;
+            f32 RestAside = 0.0f;
+        };
+
+        [[nodiscard]] SnowLean LeanOn(const Proxy& proxy)
+        {
+            const f32 c = std::cos(proxy.Yaw), sn = std::sin(proxy.Yaw);
+            const glm::vec3 level(sn, 0.0f, c), right(c, 0.0f, -sn);
+            const glm::vec3& up = proxy.Ground;
+            const f32 rise = -glm::dot(level, up) / up.y;
+            const f32 aside = -glm::dot(right, up) / up.y;
+            SnowLean lean;
+            lean.Ahead = std::tan(LiftBoarding::LeanOf(rise, proxy.Upright));
+            const f32 tipped = aside * (1.0f - proxy.Upright);
+            lean.Up = glm::normalize(glm::vec3(0.0f, 1.0f, 0.0f) - level * lean.Ahead - right * tipped);
+            lean.RestAhead = rise - lean.Ahead;
+            // Across a slope one knee bends more than the other: between both boots, not the shoulders with them.
+            lean.RestAside = 0.5f * (aside - tipped);
+            return lean;
+        }
+    } // namespace
+
+    glm::vec3 BodyUp(const Proxy& proxy)
+    {
+        return LeanOn(proxy).Up;
+    }
+
+    void FindWays(ProxyWorld& world)
+    {
+        world.Ways.clear();
+        std::unordered_map<u64, glm::vec2> leaving;
+        const auto add = [](std::unordered_map<u64, glm::vec2>& ways, u64 node, const glm::vec3& way)
+        {
+            const glm::vec2 flat(way.x, way.z);
+            if (node && glm::length(flat) > 1e-4f)
+                ways[node] += glm::normalize(flat);
+        };
+        for (const auto& [id, path] : world.Runs)
+        {
+            const i32 count = path.Points.Num();
+            if (count < 2)
+                continue;
+            add(world.Ways, path.To, path.Points[count - 1] - path.Points[count - 2]);
+            add(leaving, path.From, path.Points[1] - path.Points[0]);
+        }
+        std::erase_if(world.Ways, [](const auto& way)
+                      { return glm::length(way.second) < 0.1f; });
+        for (const auto& [node, way] : leaving)
+        {
+            if (glm::length(way) >= 0.1f)
+                world.Ways.try_emplace(node, way);
+        }
     }
 
     InstanceData ToMember(const Proxy& proxy, u64 stableId, const glm::vec3& rebasedOrigin, const BodyClips& clips, const glm::mat4* previous)
@@ -1858,17 +2062,33 @@ namespace Kestrel::GuestCrowd
                                   glm::vec4(sn, 0.0f, c, -(sn * t.x + c * t.z)), glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
         if (proxy.Ground.y < 0.99999f)
         {
-            // Tilted with the snow: still a rigid turn, so written out the same way. Seen from
-            // above the skis keep their heading: straight down onto the slope, not square to it,
-            // or on a steep run they would point past the way the skier goes.
-            const glm::vec3& up = proxy.Ground;
-            const glm::vec3 level(sn, 0.0f, c);
-            const glm::vec3 ahead = glm::normalize(glm::vec3(sn, -glm::dot(level, up) / up.y, c));
-            const glm::vec3 side = glm::cross(up, ahead);
-            transform = glm::mat4(glm::vec4(side, 0.0f), glm::vec4(up, 0.0f), glm::vec4(ahead, 0.0f), glm::vec4(t, 1.0f));
+            // Tilted with the snow. Seen from above the skis keep their heading: straight down onto
+            // the slope, not square to it, or on a steep run they would point past the way the
+            // skier goes.
+            const SnowLean lean = LeanOn(proxy);
+            const glm::vec3 level(sn, 0.0f, c), right(c, 0.0f, -sn);
+            const glm::vec3 ahead = glm::normalize(level + glm::vec3(0.0f, lean.Ahead, 0.0f));
+            const glm::vec3 side = glm::cross(lean.Up, ahead);
+            transform = glm::mat4(glm::vec4(side, 0.0f), glm::vec4(lean.Up, 0.0f), glm::vec4(ahead, 0.0f), glm::vec4(t, 1.0f));
+            if (std::abs(lean.RestAhead) + std::abs(lean.RestAside) < 1e-5f)
+            {
+                // Still a rigid turn, so its inverse is written out the same way.
+                const glm::vec3& up = lean.Up;
+                member.Normal = glm::mat4(glm::vec4(side, -glm::dot(side, t)), glm::vec4(up, -glm::dot(up, t)), glm::vec4(ahead, -glm::dot(ahead, t)),
+                                          glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
+            }
+            else
+            {
+                // What the body does not lean, the knees and ankles take up: everything goes down or
+                // up as the snow does under it, and stays upright.
+                for (i32 axis = 0; axis < 3; ++axis)
+                {
+                    const glm::vec3 column(transform[axis]);
+                    transform[axis].y += lean.RestAhead * glm::dot(level, column) + lean.RestAside * glm::dot(right, column);
+                }
+                member.Normal = glm::transpose(glm::inverse(transform));
+            }
             member.Transform = transform;
-            member.Normal = glm::mat4(glm::vec4(side, -glm::dot(side, t)), glm::vec4(up, -glm::dot(up, t)), glm::vec4(ahead, -glm::dot(ahead, t)),
-                                      glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
         }
         if (std::abs(proxy.Roll) > 1e-7f)
         {
@@ -1992,6 +2212,7 @@ namespace Kestrel::GuestCrowd
             proxy = Proxy{};
             proxy.Position = attendant.Position;
             proxy.Yaw = attendant.Yaw;
+            OnSnow(attendant.Snow, proxy);
             proxy.Pose = Clip::Attendant;
             proxy.Hold = std::clamp(attendant.Share, 0.0f, kLastPhase);
             proxy.Body = static_cast<u8>(attendantBody);

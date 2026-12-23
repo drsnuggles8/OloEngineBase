@@ -1352,6 +1352,8 @@ namespace Kestrel::Tests
                 std::set<u64> boarded, left;
                 std::set<GuestCrowd::Clip> played;
                 f32 steepest = 0.0f;
+                f32 buried = 0.0f;
+                u32 onSnow = 0, rough = 0;
                 f32 widest = 0.0f;
                 f32 closest = 1.0e9f;
                 constexpr f64 frame = 1.0 / 30.0;
@@ -1382,12 +1384,27 @@ namespace Kestrel::Tests
                             {
                                 // However steep it is, what it holds stays under the rope.
                                 const f32 hold = its == 4 ? 0.80f : 0.95f;
-                                const glm::vec3 off = proxy.Position + proxy.Ground * hold - glm::vec3(pose.Transform[3]);
+                                const glm::vec3 off = proxy.Position + GuestCrowd::BodyUp(proxy) * hold - glm::vec3(pose.Transform[3]);
                                 ASSERT_LT(glm::length(glm::vec2(off.x, off.z)), 0.01f) << "guest " << id << " at " << seconds << " s";
                             }
                         }
                         const f32 tilt = std::acos(std::min(proxy.Ground.y, 1.0f));
                         steepest = std::max(steepest, tilt);
+                        // Both ends of a ski on the terrain itself, wherever nobody is on a deck or in a chair.
+                        if (const auto* site = Construction::Find(*m_Scene); site && !line.Machine.Aerial)
+                        {
+                            const auto member = GuestCrowd::ToMember(proxy, id, glm::vec3(0.0f), GuestCrowd::BodyClips{}, nullptr);
+                            for (const f32 end : { -0.9f, 0.97f })
+                            {
+                                const glm::vec3 tip(member.Transform * glm::vec4(0.0f, 0.0f, end, 1.0f));
+                                if (const auto ground = Construction::ReadGroundHeight(*m_Scene, *site, { tip.x, tip.z }))
+                                {
+                                    buried = std::max(buried, std::abs(tip.y - *ground));
+                                    rough += std::abs(tip.y - *ground) > 0.03f;
+                                    ++onSnow;
+                                }
+                            }
+                        }
                         const auto last = before.find(id);
                         if (last == before.end())
                             continue;
@@ -1424,8 +1441,11 @@ namespace Kestrel::Tests
                 }
                 EXPECT_GE(boarded.size(), 20u);
                 EXPECT_GE(left.size(), 20u);
-                const bool tow = type == "kestrel.lift.t_bar" || type == "kestrel.lift.rope_tow";
-                EXPECT_EQ(steepest > 0.05f, tow && slope) << "the skis lie on the snow they are towed over: " << steepest;
+                EXPECT_EQ(steepest > 0.05f, slope) << "whoever is on the snow has the skis on it: " << steepest;
+                // A ski is stiff: it bridges the edge of a station's levelled ground.
+                EXPECT_LT(buried, 0.12f) << "metres a ski's end is under the snow or over it";
+                EXPECT_LT(20 * rough, onSnow + 1) << "ends more than 3 cm off, of " << onSnow;
+                EXPECT_TRUE(type.contains("chair") || onSnow > 1'000u);
                 // Everybody holds what draws them up, with the hand on that side.
                 using enum GuestCrowd::Clip;
                 const bool two = type == "kestrel.lift.t_bar";

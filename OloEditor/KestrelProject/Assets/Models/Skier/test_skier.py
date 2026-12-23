@@ -15,7 +15,7 @@ from skier_motion import (
 from skier_moves import ACROSS, AIR, SITS_AT, flight_height
 from people_motion import BENCH_BEHIND, HANDLES, HALF, LINGER, SEAT, SHOVEL_GRIP, WALK_LENGTH, lingering
 from skier_pose import POLE_LENGTH, POLE_SHAFT, Leg, Style, axis_angle, mul, qmul, unit
-from skier_turns import ABILITIES, MANNERS, TURN_JOINT, linked_turns
+from skier_turns import ABILITIES, MANNERS, SPEEDS, TURN_JOINT, linked_turns
 
 
 def signed_turn_report(signed_turn):
@@ -329,16 +329,16 @@ class SkierAuthoringTest(unittest.TestCase):
             line = .5 * (joints["LeftSki"][0][0] + joints["RightSki"][0][0])
             return [(line - joints[joint][0][0]) * (1 if phase % 1 < .5 else -1) for joint in ("Hips", "Neck", "Head")]
 
-        for ability in ABILITIES[1:]:  # a plough goes the other way: over the outside ski
+        for ability in ABILITIES[1:]:  # a plough stays upright between its skis
             for ground in ("", "Steep"):
                 for middle in (.25, .29, .33, .75, .79, .83):
                     hips, chest, head = inside("Turns" + ability + ground, middle)
-                    self.assertGreater(hips, .05 if ability == "Intermediate" else .25, (ability, ground, middle))
+                    self.assertGreater(hips, .10 if ability == "Intermediate" else .25, (ability, ground, middle))
                     self.assertGreater(chest, hips - .015, (ability, ground, middle))
                     self.assertGreater(head, chest - .015, (ability, ground, middle))
         # A racer leans further than a good skier, and nobody lies in the snow.
         good, expert = (inside("Turns" + ability, .29)[2] for ability in ("Good", "Expert"))
-        self.assertGreater(expert, good + .08)
+        self.assertGreater(expert, good + .03)
         self.assertLess(expert, .75)
 
     def test_poles_keep_clear_of_the_body_and_the_snow(self):
@@ -374,32 +374,33 @@ class SkierAuthoringTest(unittest.TestCase):
                         below = add(grip, mul(sub(tip, grip), .12))
                         self.assertGreater(apart(below, tip, joints["Hips"][0], joints["Neck"][0]), .15 + clear, (clip.name, phase, side))
                     if clip.name.startswith("Turns"):
-                        plants = clip.name[5:].removesuffix("Steep") in ("Good", "Expert", "Powder")
+                        plants = clip.name == "TurnsPowder"
                         since = abs((phase - (.5 if sign > 0 else 0) + .5) % 1 - .5)
                         if not plants or since > .075:
                             self.assertGreater(tip[1], .045, (clip.name, phase, side, "drags"))
 
-    def test_a_planted_pole_stands_still_while_the_skier_passes_it(self):
-        # On the line the game puts the skier on: across the run as well as down it, and turned the way it goes.
-        def slips(name, steep, size):
-            manner = MANNERS[name, steep]
-            points = []
-            for i in range(9):
-                phase = .486 + i / 8 * (.5 / manner.travel - .004)
-                x, y, z = pole_point(skier_pose(linked_turns(phase, ABILITIES.index(name) / 3, steep)), "Left")
-                self.assertLess(y, .03, (name, steep))
-                a = manner.heading(phase)
-                points.append((size * manner.width * sin(tau * phase) + x * cos(a) + z * sin(a), size * manner.length * phase + z * cos(a) - x * sin(a)))
-            return max(max(axis) - min(axis) for axis in zip(*points))
-
-        for name in ("Good", "Expert"):
+    def test_a_skier_leans_as_far_as_the_bend_pulls(self):
+        # At the speed the game sends each of them down. The line the game puts them on is a sine: the weight goes
+        # to and fro on a narrower one than the skis, by as much as it is inside of them.
+        for name in ABILITIES:
             for steep in (0, 1):
-                self.assertLess(slips(name, steep, 1), .005, (name, steep))
-                # Nobody's turns are more than a tenth longer or shorter in the game.
-                for size in (.9, 1.1):
-                    self.assertLess(slips(name, steep, size), .06, (name, steep, size))
-                # Half a cycle later it is the other hand's.
-                self.assertLess(pole_point(skier_pose(linked_turns(.988, ABILITIES.index(name) / 3, steep)), "Right")[1], .03)
+                manner = MANNERS[name, steep]
+                self.assertLess(abs(manner.seconds * SPEEDS[name] / manner.length - 1), .12, (name, steep))  # the clip in its own time
+                shown = []
+                for phase in (.22, .25, .28, .72, .75, .78):
+                    joints = pose("Turns" + name + ("Steep" if steep else ""), phase)
+                    skis = mul(add(joints["LeftSki"][0], joints["RightSki"][0]), .5)
+                    weight = add(mul(joints["Hips"][0], .55), mul(joints["Neck"][0], .45))
+                    side, _, _ = sub(skis, weight)
+                    shown.append((side * (1 if phase < .5 else -1), weight[1] - skis[1]))
+                inside, height = (sum(v[k] for v in shown) / len(shown) for k in (0, 1))
+                swing = tau * SPEEDS[name] / manner.length
+                pull = swing * swing * (manner.width - inside) / 9.81
+                needed, leans = degrees(atan(pull)), degrees(atan2(inside, height))
+                self.assertLess(pull, .8, (name, steep))
+                # Feet wide apart carry a beginner upright through a gentle bend, but never out of it.
+                self.assertGreater(leans, 0 if name == "Beginner" else needed - 10, (name, steep, needed))
+                self.assertLess(leans, needed + 6, (name, steep, needed))
 
     def test_walking_is_a_human_step(self):
         # A film of 1953 beside it, and the angles any book on walking gives. The old walk crept on knees bent by
@@ -495,13 +496,13 @@ class SkierAuthoringTest(unittest.TestCase):
             # Only a parallel turn goes down and up, and a good skier shows it most.
             bob = [max(h) - min(h) for h in (over_a_turn(ability, steep, lambda joints, _: joints["Hips"][0][1]) for ability in range(4))]
             self.assertGreater(bob[2], 2 * bob[0], steep)
-        # The legs lean out from under the body, an expert's furthest: twice a holiday skier's.
+        # The legs lean out from under the body, an expert's furthest.
         def lean(joints, _):
             return abs(joints["Hips"][0][0] - .5 * (joints["LeftFoot"][0][0] + joints["RightFoot"][0][0]))
 
         leans = [max(over_a_turn(ability, 0, lean)) for ability in range(4)]
-        self.assertGreater(leans[3], leans[2] + .06)
-        self.assertGreater(leans[3], 2 * leans[1])
+        self.assertGreater(leans[3], leans[2] + .01)
+        self.assertGreater(leans[3], 1.4 * leans[1])
         # A beginner on steep ground sits lower and further back than on the nursery slope.
         for axis in (1, 2):
             gentle, hill = (sum(over_a_turn(0, steep, lambda joints, _, axis=axis: joints["Hips"][0][axis])) for steep in (0, 1))

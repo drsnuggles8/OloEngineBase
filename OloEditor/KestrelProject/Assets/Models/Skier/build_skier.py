@@ -288,19 +288,7 @@ def presentation_samples():
                         "steering": round(steering, 7)})
     keys = [(frame / 4, round(descent_input(frame / 4)[3], 7))
             for frame in range(int(RUN_START * 4), 17 * 4 + 1)]
-    # Where the planted pole's point is for the skier, from phase to phase: on the game's line it stays in one place.
-    plants = []
-    for ability in ("Good", "Expert"):
-        for steep in (0, 1):
-            manner = MANNERS[ability, steep]
-            points = []
-            for i in range(5):
-                phase = .486 + i / 4 * (.5 / manner.travel - .004)
-                position, rotation = skier_pose(linked_turns(phase, ABILITIES.index(ability) / 3, steep))["LeftPole"]
-                x, _, z = sub(position, mul(rotate(rotation, unit(POLE_SHAFT)), POLE_LENGTH))
-                points.append([round(phase, 6), round(x, 5), round(z, 5)])
-            plants.append({"clip": "Turns" + ability + ("Steep" if steep else ""), "points": points})
-    return json.dumps({"markers": samples, "steeringKeys": keys, "plants": plants}, indent=2, allow_nan=False) + "\n"
+    return json.dumps({"markers": samples, "steeringKeys": keys}, indent=2, allow_nan=False) + "\n"
 
 
 # Every clip costs each body graphics memory until the clip store of #1928 is in: these play the common falls.
