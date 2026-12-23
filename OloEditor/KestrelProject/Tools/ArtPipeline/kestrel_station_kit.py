@@ -10,8 +10,10 @@ Conventions: Assets/Models/Lifts/README.md. Whatever stands on the ground reache
 
 from __future__ import annotations
 
+import json
 import math
 import random
+from pathlib import Path
 
 import kestrel_alpine_kit as kit
 import kestrel_lift_kit as lift
@@ -126,19 +128,8 @@ def rime(b: Builder, y: float, radius: float, top: float = 0.060, wide: float = 
         b.sheet(crust, 22, 4, kit.SNOW, facing=(0, 1, 0))
 
 
-# Where people walk and ski, in the station's frame as (x, height of what they stand on, z): the game's own ways, LiftBoarding::PlanValley and PlanSummit
-# in Source/Kestrel/Presentation/LiftBoarding.cpp, as of 2026-12-23. "in" is the walk to the mark, "queue" where people wait, "track" the line under the
-# rope, "out" where riders leave. A change there or here has to be made in both places.
-WAYS = {
-    "TBarValley": {"in": ((1.75, 0, -1.2), (1.70, 0, 0.6), (2.35, 0, 2.1)), "queue": ((1.75, 0, -1.2), (2.10, 0, -2.4), (2.60, 0, -3.6), (3.60, 0, -6.5)), "track": ((1.5, 0, 2.3), (1.5, 0, 9.0))},
-    "TBarTop": {"track": ((1.5, 0, -9.0), (1.5, 0, -1.2)), "out": ((1.5, 0, -1.2), (1.5, 0, 0.2), (2.6, 0, 0.85), (4.7, 0, 1.1))},
-    "RopeTowDrive": {"in": ((1.32, 0, -1.4), (1.32, 0, 1.2), (1.95, 0, 2.6)), "queue": ((1.32, 0, -1.4), (1.50, 0, -3.2), (2.80, 0, -6.5)), "track": ((1.19, 0, 2.2), (1.19, 0, 9.0))},
-    "RopeTowReturn": {"track": ((1.19, 0, -9.0), (1.19, 0, -3.2)), "out": ((1.19, 0, -3.2), (1.19, 0, -2.2), (1.90, 0, -1.55), (3.90, 0, -1.3))},
-    "SingleChairValley": {"in": ((3.3, 0, 5.0), (1.9, 0, 5.2), (1.75, 0.62, 4.1), (1.85, 0.62, 2.7)), "queue": ((3.3, 0, 5.0), (3.6, 0, 2.0), (4.4, 0, -3.0), (4.4, 0, -6.5))},
-    "SingleChairTop": {"out": ((1.2, 0.62, -3.5), (1.4, 0.62, -3.2), (2.55, 0.62, -3.12), (4.7, 0, -3.12), (6.2, 0, -3.1))},
-    "DoubleChairValley": {"in": ((4.9, 0, 0.4), (4.2, 0, 0.73), (3.4, 0.46, 0.73), (2.6, 0.46, 0.80), (2.6, 1.06, 1.50), (2.75, 1.06, 2.10)), "queue": ((4.9, 0, 0.4), (5.3, 0, -1.6), (6.4, 0, -5.0), (6.4, 0, -6.5))},
-    "DoubleChairTop": {"out": ((2.1, 1.06, -2.6), (2.3, 1.06, -2.2), (3.4, 1.06, -2.08), (5.95, 0, -2.08), (7.4, 0, -2.0))},
-}
+# Where people walk and ski at every station: the game's own ways, in a file of their own so that a test of the game can compare them.
+WAYS = json.loads(Path(__file__).with_name("station_ways.json").read_text(encoding="utf-8"))["stations"]
 # Metres kept free of raised snow to either side: one person walks in, two ski out side by side.
 ROOM = {"in": 0.45, "track": 1.0, "out": 1.0}
 ROOM_AT_END = 1.3  # round the last point of a way out, where the next riders arrive
