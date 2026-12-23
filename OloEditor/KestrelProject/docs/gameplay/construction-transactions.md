@@ -69,8 +69,8 @@ join a station or another trail. Touching footprints do not overlap because
 the test uses the exact boundaries.
 
 A record whose footprint lies on a present grade or clear **relies on it**: the placement must name that grade as
-its `TerrainSource` and that clear as its `ForestSource`, exactly, or it is refused with the reason ("The footprint
-lies on graded ground: the placement must name that grading."). A footprint on two gradings, or in two clearings,
+its `TerrainSource` and that clear as its `ForestSource`, exactly, or it is refused. The build tools read both from the quote, so
+the player never meets that refusal. A footprint on two gradings, or in two clearings,
 is refused. The preview quote says which records the footprint lies on, and the build tools send them. `Support`
 names any older present record the new one relies on. A grading may only move ground under a record it relies on.
 Two kinds of ground must stay fixed even when named as support. Remove a named trail before grading beneath it
@@ -138,18 +138,20 @@ drafts without a compensating posting. Opening and closing change the live state
 asset in service before it changes the site (not a posting; a free record has no asset), so a refused asset update
 leaves both unchanged. Only the first opening sets the depreciation schedule; reopening after a close and retest
 validates the asset and month and leaves the schedule as it was. Closing touches only the site. While the clock
-owes the ledger a month close, every command except close and temporary closures is refused with "Construction is
-paused until the ledger closes the previous month."
+owes the ledger a month close, every command except close and temporary closures is refused with "The books
+for last month are being closed. Try again in a moment."
 
 ## Validation and refusals
 
-Every refusal states its reason, naming the kind where it matters ("This lift has opened. Use paid modification or
-demolition."). A placement is refused when:
+Every refusal the player can meet is one or two short sentences in plain words: what is wrong, and what to do about it
+("This lift has been open, so it cannot be undone. Demolish it instead."). `KestrelRefusals.EverySentenceIsInPlainWords`
+reads them from the source and fails on a word of the code. A payload no tool of the game sends, or a scenario that
+was authored wrong, is refused with `Construction::Fault`, in words for whoever wrote it. A placement is refused when:
 
 - the scenario has no parcel, the resort has no rights on it, or the definition's required technology is
   unavailable;
 - the definition does not exist or is not the kind's definition type, or the payload is malformed;
-- the quoted cost differs from the current quote ("The construction price changed. Refresh the quote and try
+- the quoted cost differs from the current quote ("The price has just changed. Look at the new one and confirm
   again.");
 - the footprint is not a valid shape for its kind, leaves the parcel, overlaps a record it may not share ground
   with, lies on a grading or in a clearing it does not name, is too steep (buildings only, 18 degrees), or samples

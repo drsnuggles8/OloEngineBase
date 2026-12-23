@@ -92,12 +92,17 @@ namespace Kestrel
                     command.Points[3] == 700 && command.Widths[1] == command.Widths[0] + 200, "move, snap and resize just the selected point");
             sketch.Delete();
             Require(sketch.Payload(1, 2).Count == 1, "delete a point without committing a trail");
-            for (int i = 1; i <= ConstructionCommands.MaxShapePoints; ++i)
+            for (int i = 1; i <= TrailTool.DrawLimit; ++i)
                 sketch.Place(new Vector3(10 + i, 0, 3), 0, false);
-            Require(sketch.Payload(1, 2).Count == 16 && sketch.EditRefusal?.Contains("16 points") == true,
-                    "refuse point seventeen visibly and preserve the original sketch");
+            Require(sketch.Payload(1, 2).Count == 12 && sketch.EditRefusal?.Contains("12 points") == true,
+                    "refuse point thirteen visibly and preserve the original sketch");
             sketch.Delete();
             Require(sketch.EditRefusal == null, "deleting a point makes room again");
+            sketch = new TrailTool();
+            sketch.Place(new Vector3(1, 0, 3), 9, false);
+            sketch.Place(new Vector3(90, 0, 3), 12, false);
+            sketch.Place(new Vector3(200, 0, 3), 0, false);
+            Require(sketch.Payload(1, 2).Count == 2 && sketch.Payload(1, 2).To == 12, "a click beyond the station the piste ends at adds nothing");
         }
 
         // The receipt lifecycle, with the module's status and refusal reason faked by id.
@@ -417,8 +422,13 @@ namespace Kestrel
             sketch.Place(new Vector3(230, 0, 100), 0, false);
             sketch.Place(new Vector3(230.01f, 0, 100), 0, false);
             sketch.RefreshQuote();
-            Require(sketch.BadPoint == 3 && sketch.Refusal.Contains("Move point 4 away from point 3"),
-                    "the native footprint identifies the point to mark even when the centimetres differ");
+            Require(sketch.Refusal == null, $"a point clicked twice is one point: {sketch.Refusal}");
+            sketch.Delete();
+            sketch.Delete();
+            sketch.Place(new Vector3(130, 0, 400), 0, false);
+            sketch.RefreshQuote();
+            Require(sketch.BadSection > 0 && sketch.Refusal != null && sketch.Card.StartsWith(sketch.Refusal) && sketch.CardPlace.HasValue,
+                    "what is wrong is said at the place where it is wrong");
         }
 
         private static TrailTool s_NamingSketch;
@@ -558,7 +568,7 @@ namespace Kestrel
             ulong id = view.Records().Last().Id;
             var sketch = new TrailTool();
             Require(sketch.Edit(id), "load the named piste as an editable sketch");
-            sketch.Place(new Vector3(80, 0, 100), 0, false);
+            sketch.Insert(1, new Vector3(80, 0, 100), 0, 1400);
             var edit = sketch.Payload(GameContent.GetReference("kestrel.work.trail"), sketch.Rating);
             Require(edit.Edit == id && edit.Count == 3 && edit.Points[2] == 8000 && edit.Points[4] == 13000,
                     "inserting after the first point keeps the endpoint");
@@ -587,7 +597,7 @@ namespace Kestrel
                         Math.Abs(centerY - 2) < 0.001f,
                     "the native preview quotes the valid hut site at its authoritative height");
             string refusal = ConstructionCommands.PlacementRefusal(hut, new Vector3(-30, 0, -30), out _, out _);
-            Require(refusal != null && refusal.Contains("leaves the construction parcel"), "the native preview refuses a footprint outside the parcel");
+            Require(refusal != null && refusal.Contains("over the edge"), "the native preview refuses a footprint outside the parcel");
             CommandReceipt receipt = ConstructionCommands.Place(hut, site, uses);
             Require(receipt.Accepted && GameCommands.GetStatus(receipt.Id) == CommandStatus.Queued, receipt.Reason ?? "placement was not queued");
         }
@@ -640,7 +650,7 @@ namespace Kestrel
 
             refusal = InternalCalls.Construction_GetLiftQuote(tBar, 60, 20, 60, 400, 0, 0, 0, 0, 0, 0, out _, out _, out _, out _, out _, out _,
                                                               out _, out _, out _, out _);
-            Require(refusal != null && refusal.Contains("leaves the construction parcel"), refusal ?? "a line off the parcel was accepted");
+            Require(refusal != null && refusal.Contains("over the edge"), refusal ?? "a line off the parcel was accepted");
 
             // Two clicks: the bottom station, then the top station, which builds. A click on a line the
             // module refuses sends nothing and says why, with the refusal's kind.
@@ -669,7 +679,7 @@ namespace Kestrel
             tool.Update(new Vector3(60, 0, 220), origin, false, false, false, out _, out _);
             Require(tool.PreviewBoxes > 0, "back on the same point, the preview is drawn again at once");
             string invalid = tool.Update(new Vector3(60, 0, 400), origin, true, false, false, out CommandReceipt? refused, out _);
-            Require(!refused.HasValue && invalid.Contains("Land: The footprint leaves the construction parcel"),
+            Require(!refused.HasValue && invalid.Contains("over the edge"),
                     $"a click on an invalid line submits nothing and shows the reason: {invalid}");
             string status = tool.Update(new Vector3(60, 0, 220), origin, true, false, false, out CommandReceipt? receipt, out string completion);
             Require(receipt.HasValue && receipt.Value.Accepted && GameCommands.GetStatus(receipt.Value.Id) == CommandStatus.Queued,

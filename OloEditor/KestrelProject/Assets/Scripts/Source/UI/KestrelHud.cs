@@ -372,6 +372,52 @@ namespace Kestrel.UI
             m_Visibility.Place(m_Notice, new Vector2((HudLayout.Canvas.X - width) * 0.5f, HudLayout.LeftTop + 2), new Vector2(width, height));
         }
 
+        private bool m_HoverTrail;
+
+        // The piste being drawn (#2206): its numbers beside the pointer, and what is wrong with it at the place
+        // where it is wrong.
+        private bool UpdateTrailCard(Vector2 cursor, Vector2 viewport)
+        {
+            string card = m_BuildMode?.TrailCard;
+            bool shown = !string.IsNullOrEmpty(card) && StrategyCamera.IsOverViewport(cursor, viewport) && !IsPointerOverHud(cursor, viewport);
+            if (shown != m_HoverTrail)
+            {
+                m_HoverTrail = shown;
+                m_HoverId = 0;
+                m_Visibility.SetShown(m_Hover, shown);
+            }
+            if (!shown)
+                return false;
+            if (m_HoverText != null && m_HoverText.Text != card)
+                SetText(m_HoverText, card);
+            Vector2 at = m_BuildMode.TrailCardPlace is Vector3 place && TryGetScreen(place, viewport, out Vector2 pixel) ? pixel : cursor;
+            PlaceHover(at, viewport, KestrelStyle.HoverHeight);
+            return true;
+        }
+
+        // Where a place on the mountain is on the screen, from the rays the picture was drawn with.
+        private static bool TryGetScreen(Vector3 absolute, Vector2 viewport, out Vector2 pixel)
+        {
+            pixel = default;
+            if (!Camera.RenderedScreenToWorldRay(new Vector2(0.5f, 0.5f), out Vector3 eye, out Vector3 ahead) ||
+                !Camera.RenderedScreenToWorldRay(new Vector2(1, 0.5f), out _, out Vector3 right) ||
+                !Camera.RenderedScreenToWorldRay(new Vector2(0.5f, 1), out _, out Vector3 up))
+                return false;
+            Vector3 to = absolute + ConstructionCommands.WorldOrigin * -1 + eye * -1;
+            float depth = Dot(to, ahead), depthRight = Dot(right, ahead), depthUp = Dot(up, ahead);
+            if (depth < 1 || depthRight < 0.01f || depthUp < 0.01f)
+                return false;
+            // The half width and half height of the picture, one metre ahead.
+            Vector3 x = right * (1 / depthRight) + ahead * -1, y = up * (1 / depthUp) + ahead * -1, offset = to * (1 / depth) + ahead * -1;
+            float u = 0.5f + 0.5f * Dot(offset, x) / Dot(x, x), v = 0.5f + 0.5f * Dot(offset, y) / Dot(y, y);
+            if (u < 0.02f || u > 0.98f || v < 0.02f || v > 0.98f)
+                return false;
+            pixel = new Vector2(u * viewport.X, (1 - v) * viewport.Y);
+            return true;
+        }
+
+        private static float Dot(Vector3 a, Vector3 b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z;
+
         // The card at the pointer: what a control does, then what the map shows there, then a lift.
         private void UpdateHover(float dt, Vector2 cursor, Vector2 viewport)
         {
@@ -385,6 +431,7 @@ namespace Kestrel.UI
                         SetText(m_HoverText, tooltip);
                     // Whatever else was there starts again once the pointer is back on the mountain.
                     m_HoverGuests = null;
+                    m_HoverTrail = false;
                     m_HoverAge = 1;
                     m_HoverId = m_HoverLift = 0;
                 }
@@ -403,7 +450,7 @@ namespace Kestrel.UI
         {
             m_LiftHoverAge += dt;
             // The Guests overlay names the lifts itself.
-            bool taken = m_HoverId != 0 || m_HoverGuests != null;
+            bool taken = m_HoverId != 0 || m_HoverGuests != null || m_HoverTrail;
             bool free = !taken && m_Dock?.ActiveOverlay != MapOverlay.Guests && m_BuildMode?.IsToolActive != true;
             if (!free || m_LiftHoverAge >= 0.1f)
             {
@@ -428,8 +475,11 @@ namespace Kestrel.UI
             if (UpdateGuestsHover(dt, cursor, viewport))
             {
                 m_HoverId = 0;
+                m_HoverTrail = false;
                 return;
             }
+            if (UpdateTrailCard(cursor, viewport))
+                return;
             ulong id = 0;
             if (m_Dock?.ActiveOverlay == MapOverlay.RunDifficulty && TryGetGround(cursor, viewport, out Vector3 absolute))
                 id = InternalCalls.Trail_GetAt(ref absolute);

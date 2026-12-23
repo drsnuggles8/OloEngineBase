@@ -1375,7 +1375,7 @@ namespace Kestrel::Tests
                 // This refusal occurs at submission, before the journal's command point.
                 const auto early = scene.GetGameState().Commands.Submit(scene, Construction::kOpen, Construction::ObjectCommand{ id });
                 EXPECT_FALSE(early.Accepted);
-                EXPECT_NE(early.Reason.find("Complete the test run"), std::string::npos);
+                EXPECT_NE(early.Reason.find("has not finished its test"), std::string::npos);
             }
             ASSERT_EQ(Clock::Now(scene), FirstDescent::kMorning);
             if (which == CP1Trace::DuringTest)

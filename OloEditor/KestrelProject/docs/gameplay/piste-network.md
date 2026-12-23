@@ -16,13 +16,56 @@ Capacity and occupancy are stored once per segment. The totals for a selection o
 
 ## Building a named trail
 
-Use the [build tool](../../../../docs/guides/strategy-build-tools.md#trail-construction) or submit `Kestrel.BuildTrail` (#1742). `TrailCommand` in `Source/Kestrel/Network/KestrelTrailTool.h` carries a stable work handle, a stable advertised rating handle, name, two optional join IDs, X/Z and full width in centimetres for 2–16 points, quoted price, and the grade and clear the footprint relies on. For an edit, set `Edit` to the closed piste’s construction ID and submit its full replacement sketch. A piste opens without a test. Preview with `Construction::GetTrailPreview`. A refusal explains the change needed. The command checks the site, price and graph again at application.
+Use the [build tool](../../../../docs/guides/strategy-build-tools.md#trail-construction) or submit `Kestrel.BuildTrail` (#1742). `TrailCommand` in `Source/Kestrel/Network/KestrelTrailTool.h` carries a stable work handle, a stable advertised rating handle, name, two optional join IDs, X/Z and full width in centimetres for 2–16 points, quoted price, the grade and clear the footprint relies on, and `Flags`: `kSmoothTrail` for a piste that runs in curves. For an edit, set `Edit` to the closed piste’s construction ID and submit its full replacement sketch. A piste opens without a test. Preview with `Construction::GetTrailPreview`. A refusal says in one or two plain sentences what is wrong and what to do, and `TrailQuote::Problem` says where. The command checks the site, price and graph again at application.
 
-Each span of this linear spline becomes a directed segment. Interior points are junctions. A free outer point is an access node. Snap either end to an existing point to reuse its ID, including a lift station. Split off at an interior junction and return to another to give a shortcut its own name, classification and price. No shared section is charged or counted twice. The construction owns its new nodes, segments and name. The network editor cannot overwrite them. Traffic and dependent routes must be removed before the corresponding construction can be undone.
+Each section between two points becomes a directed segment. Interior points are junctions. A free outer point is an access node. Snap either end to an existing point to reuse its ID, including a lift station. Split off at an interior junction and return to another to give a shortcut its own name, classification and price. No shared section is charged or counted twice. The construction owns its new nodes, segments and name. The network editor cannot overwrite them. Traffic and dependent routes must be removed before the corresponding construction can be undone.
 
-The tool samples the pinned ground at most five metres apart, within the 128-sample limit per span. It selects the lowest rank whose gradient limit covers the steepest sampled interval in the advertised convention. The first current rating equals the assessment. The player can advertise a harder rating. An easier rating whose limit the profile exceeds gets a refusal with the assessment and measured gradient. The network checks widths, intersections and dangling junctions on the proposed graph before publication.
+### The line between the points
 
-These are EXP-05 proposals. The preview uses a 12 m snapping radius, a 24 m initial width, a 4 m minimum or the rule's minimum if larger, 6 m/s travel and 50 square metres per skier at the narrower end. The sampling interval, override policy and regional thresholds are experimental too. Visibility, conditions, incidents and grooming are separate work. The sample project uses the European set. `KestrelTrails.RegionalRulesAssessTheSameThirtyPercentDescentDifferently` loads a second convention alongside it.
+A smooth piste follows one centripetal Catmull-Rom curve through all of its points, cut into straight pieces at most 0.15 m off the curve, no more than 16 a section and none much shorter than 2 m (`Construction/KestrelTrailLine.h`). The land, the price, the trees, the lifts and buildings beside it, the snow and the network profile all use this line.
+
+The save format did not change. The record keeps the player's points, and `Record::TargetHeight`, which every record always had, is 1 for a smooth piste and 0 for a straight one. **A piste built before #2206 has 0 there: it stays straight, with the same corridor samples and the same digest.** Editing it offers the smooth line, and nothing changes until the player buys it.
+
+### From a few clicks to a line that can be built
+
+`FitTrail` (`Network/KestrelTrailFit.h`) takes what the player clicked and returns a command that is accepted, or one refusal. It reads only. It loosens no rule: every try goes through the command's own checks (`TrailDraft::Lay`), the [distance to a lift](lift-tool.md#crossings-aud-23) included, and the command checks the result again. In this order it
+
+1. turns a line round that was drawn uphill;
+2. adds the short curve away from a joined station and back to one, first at a right angle, then farther out, and narrows the piste there to what the station and its first tower leave free;
+3. leads the line beside a surface lift instead of under it, and beside an aerial lift once that was in the way, on the side the player drew it;
+4. goes round a tower or a building, on one side and then the other;
+5. tries the other side of the joined lift when one side fails, or when the steepest part is one of its own curves.
+
+It stops at the first line that passes, after at most 40 tries a side. What none of this repairs is refused once, at the place where it is wrong: ground too steep for every rating, a zigzag over a surface lift, another piste in the way, the edge of the resort's land. With `kChooseRating` it signs the piste with the grade it is measured at.
+
+`KestrelTrailFit.AFewClicksLeadFromStationToStationOnEverySlopeAndInEveryDirection` draws one for every 1950s lift type on 20 slopes in 8 directions.
+
+The tool samples the pinned ground at most five metres apart, within the 128-sample limit per section. It selects the lowest rank whose gradient limit covers the steepest sampled interval in the advertised convention. The first current rating equals the assessment. The tool signs a new piste with that assessment; **R** chooses another. A harder rating is allowed. An easier rating whose limit the profile exceeds gets a refusal with the measured gradient and the rating that fits. The network checks widths, intersections and dangling junctions on the proposed graph before publication.
+
+These are EXP-05 proposals. The preview catches a station from 18 m and a point of a piste from 12 m. It uses a 12 m initial width, a 4 m minimum or the rule's minimum if larger, 6 m/s travel and 50 square metres per skier at the narrower end. The sampling interval, override policy and regional thresholds are experimental too. Visibility, conditions, incidents and grooming are separate work. The sample project uses the European set. `KestrelTrails.RegionalRulesAssessTheSameThirtyPercentDescentDifferently` loads a second convention alongside it.
+
+## How a built piste is marked
+
+The owner's word on the CP1 build: "the pistes should be more clearly marked" (#2206). A built piste is marked in
+normal play, without an overlay. `Source/Kestrel/Presentation/PisteMarks.cpp` holds the rules, the distances and the
+colours; all of them are [EXP-05](../OPEN_QUESTIONS.md) proposals.
+
+| Seen from | Along both edges | Between them |
+|---|---|---|
+| near, up to about 500 m | a line half a metre wide in the difficulty colour | a prepared surface, darker and bluer than the snow beside it, with the lanes of the passes |
+| the height the player builds at | a line 1.6 m wide | the same surface |
+| across the mountain, from about 1.7 km | a line 4.5 m wide | the difficulty colour, with arrow heads that point downhill: one for the easiest grade, two and three for the harder ones |
+
+- One fades into the next by each stretch's own distance from the camera.
+- The colour is the **advertised** rating's, like the signs beside the piste (#2186). The number of arrow heads says the
+  same without colour.
+- A **closed** piste has broken lines and no prepared surface.
+- Where stretches and pistes meet, the lines follow their common outline and each place is painted once.
+- The marks tint the ground ([ground marks](../../../../docs/guides/ground-marks.md)), so they have its light and
+  shadow and do not glow at night.
+
+They are presentation: derived from this network and the construction records, never saved, read by no simulation
+([G-17](guests-and-networks.md#g-17)). The snow's own surface is #2165's.
 
 ## Commands and queries
 

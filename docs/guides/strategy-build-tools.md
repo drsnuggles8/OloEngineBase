@@ -24,26 +24,39 @@ pointer on it for the numbers and the tool's keys. A command refused without a t
 
 ## Trail construction
 
-Choose **Build → Pistes → Draw a piste** or press **T**. Use **Slope** to plan a descent. Click the mountain from start to finish. The two rails mark the corridor edges and the yellow post marks the selected point. Use **X** to cycle through points, **Shift-click** to move one, **[** and **]** to adjust its width and **Delete** to remove it. New points inherit the selected width.
+Choose **Build → Pistes → Draw a piste** or press **T**. Click the top station of a lift, a few places down the mountain, and the bottom station. A band on the snow follows the pointer in the difficulty colour. The game adds the short curves at the stations and leads the piste beside the lift, round towers and buildings. A card beside the pointer shows length, drop and the steepest part. What cannot be bent into place is marked red, and the card stands there and says what to do.
 
-Press **F2**, type a name and press **Enter** to keep it. Text follows the active keyboard layout. Hold Backspace to delete repeatedly. A rejected purchase keeps its reason visible until the next edit or retry. **R** cycles the loaded rating choices. Check the cost and any refusal on the tool's line, and the advertised and assessed ratings in its tooltip. Press **Enter** to build when the line is valid. **Esc** cancels the sketch. Editing a sketch is free.
+| Input | While a piste is drawn |
+| --- | --- |
+| Click | Add a point. A ring shows that the pointer has caught a station or a point of a piste |
+| **F** | Finish at the bottom station, from any point |
+| Drag a round handle | Move that point |
+| Drag a small handle at the side, or **[** and **]** | Change the width at the selected point |
+| Click the finished piste | Add a point there |
+| **X**, **Shift-click** | Select the next point; move the selected one |
+| **Backspace**, **Delete** | Take back the last point; remove the selected one |
+| **R** | Sign the piste with the difficulty it turns out to have (first), or with one you choose |
+| **F2** | Name it |
+| **Enter** / **Esc** | Build it as far as you have clicked / put the tool away |
 
-Open **Runs** to inspect the named piste. To branch, press **T** again and move close to an existing control point or station. **Snap** shows the node number. Start there and snap the other end to a downstream point to rejoin. Two trails need a junction where they cross. Passing under an aerial lift requires enough clearance above the skiers across the full overlap. The preview explains a refusal. **Ctrl+Z** refunds an eligible placement, **Ctrl+Y** rebuilds it. Undo a dependent branch first.
+Press **F2**, type a name and press **Enter** to keep it. Text follows the active keyboard layout. Hold Backspace to delete repeatedly. A rejected purchase keeps its reason visible until the next edit or retry. Editing a sketch is free. One piste has at most 12 clicked points; build it and start the next one from its end to go on. **Slope** helps to plan a descent.
 
-Select a piste on the ground or in **Build → Built**. Choose **Open** (Ctrl+G) without a test or **Close** (Ctrl+L). On a closed piste, **Edit piste** restores its sketch. X selects a point, click inserts after it, Shift-click moves it and Delete removes it. Enter buys the replacement. Esc discards the sketch. Before first opening use **Undo build**. After opening, **Demolish** (Ctrl+Delete) is paid and closing never restores the refund.
+Open **Runs** to inspect the named piste. To branch, press **T** again and click a point of a piste or a station when the ring shows. End at a point farther down to rejoin. Two pistes that cross need a common point. A piste may pass under a chairlift where the chairs run high enough above the skiers. **Ctrl+Z** refunds an eligible placement, **Ctrl+Y** rebuilds it. Undo a dependent branch first.
+
+Select a piste on the ground or in **Build → Built**. Choose **Open** (Ctrl+G) without a test or **Close** (Ctrl+L). On a closed piste, **Edit piste** brings its points back, to be changed in the same way. Enter buys the replacement. Esc leaves the piste as it is. A piste built before curves is offered in its smooth form. Before first opening use **Undo build**. After opening, **Demolish** (Ctrl+Delete) is paid and closing never restores the refund.
 
 On a lift, choose **Test**, watch the simulated time remaining, then choose **Open return piste** for each closed section and **Open** for the lift. The test costs money. Ctrl+T, Ctrl+G and Ctrl+L remain shortcuts. Esc cancels the tool or closes the active panel. With neither active, the packaged game opens its pause menu ([shipping.md](../ops/shipping.md#kestrel-playtest-candidate)); Editor Play has no pause menu, so there that Esc does nothing.
 
 On a forested test parcel, give the tree layers `ExclusionSplatmapChannel: 7` and supply a CPU splatmap. The trail mask is combined with the painted weights in the scene's foliage snapshot. Undo regenerates the trees from the remaining designs. The full mountain forest and earthworks are separate tasks (#1734, #1855).
 
-To reproduce the forest check, run `python OloEditor/KestrelProject/Fixtures/make_trail_lab.py` from the repository root. Open the printed scene path in the KESTREL editor and enter Play. This 768 m test parcel uses the sandbox pines and a synthetic 30% descent. Draw down the fall line with Blue selected, read the refusal, choose Red and build. Branch between two interior points, then undo twice to restore the forest. The generator writes only into `build-cached/`.
+To reproduce the forest check, run `python OloEditor/KestrelProject/Fixtures/make_trail_lab.py` from the repository root. Open the printed scene path in the KESTREL editor and enter Play. This 768 m test parcel uses the sandbox pines and a synthetic 30% descent. Choose Blue with R and draw down the fall line, read the refusal, choose Red and build. Branch between two interior points, then undo twice to restore the forest. The generator writes only into `build-cached/`.
 
 ## Lift construction
 
 Press L (or choose a row on the build menu's **Lifts** tab) to pick a lift type. Click the bottom
 station; the line follows the cursor, the native engineering places the towers, and the tool's line
 shows the price, length, rise and capacity (its tooltip adds the towers and the least rope clearance), or the reason it
-cannot be built with its kind (gradient, span, clearance, crossing, land, cost). A second click on a
+cannot be built and what to do about it. A second click on a
 valid line submits `Kestrel.BuildLift`, which builds the lift's construction record, its two stations
 and its segment in the piste network and the operated lift in one transaction; an invalid line is
 never sent. Shift+click fixes the top station instead, then each Shift+click pins a tower where the
@@ -61,7 +74,7 @@ native placement validator for its pose and refusal reason, and names the gradin
 clearing the footprint lies on; the tool sends those as the command's `Uses`, so the module's
 dependency checks run on the game's own path. The command checks the current price, land rights,
 terrain, footprint, dependencies and ledger again before committing the building. When both funds
-and terrain would prevent a placement, the quote reports insufficient funds first. A refusal shows
+and terrain would prevent a placement, the quote reports the money first. A refusal shows
 its reason on the tool's line. The HUD reads cash from the resort ledger.
 
 Press Esc to leave placement mode and click a building to select it. Ctrl+T starts a paid test

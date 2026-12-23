@@ -185,7 +185,7 @@ advance to 08:25 on 1 January 1950. No player can: a new game
 An eligible lift without coverage under the resort limit stops with `NoOperators`.
 Continue restores the saved policy. Both use the native economy's morning visitors.
 
-At this site a valley station inside the blue posts also serves as its own access
+At this site a valley station inside the base area also serves as its own access
 node. The 45 m radius around (342, −1816) metres is a map layout choice for this
 experiment. A lift outside can still be a transfer. The lab builds the unlocked
 rope tow from the centre to (342, −2070), then Larch Meadow from the top via

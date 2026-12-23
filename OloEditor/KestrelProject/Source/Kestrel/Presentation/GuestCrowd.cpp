@@ -50,6 +50,7 @@ namespace Kestrel::GuestCrowd
     struct CrowdState
     {
         ProxyWorld World;
+        PisteMarks::World Marks;
         std::array<BodyClips, kMaxBodies> Clips{};
         std::array<OloEngine::UUID, kMaxBodies> Owners{}; // as many as there are bodies
         Frame Scratch;
@@ -1941,6 +1942,7 @@ namespace Kestrel::GuestCrowd
         const f32 reach = watched && passed >= 0.0 ? static_cast<f32>(passed) * kWatchMetresPerSecond : -1.0f;
 
         LiftVisuals::Present(scene, state.World.Cableways, displayed, loadModels);
+        PisteMarks::Present(scene, state.Marks, loadModels);
         if (!state.Created)
             return;
         Refresh(scene, state.World);
@@ -1985,6 +1987,12 @@ namespace Kestrel::GuestCrowd
         if (roots.begin() == roots.end())
             return nullptr;
         return &roots.get<CrowdState>(*roots.begin()).World.Cableways;
+    }
+
+    const PisteMarks::World* MarkFrame(const Scene& scene)
+    {
+        const auto roots = scene.GetAllEntitiesWith<CrowdState>();
+        return roots.begin() == roots.end() ? nullptr : &roots.get<CrowdState>(*roots.begin()).Marks;
     }
 
     std::array<std::span<const InstanceData>, kMaxBodies> Members(const Scene& scene)

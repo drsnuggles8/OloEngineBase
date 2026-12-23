@@ -245,8 +245,28 @@ namespace Kestrel::LiftLine
     // Upper bound on ground height in the intersection of the swept lift
     // band and the trail. No value means clearance cannot be proved.
     using BandCeiling = std::function<std::optional<f64>(glm::dvec2, glm::dvec2, f64, const TrailSpan&)>;
-    [[nodiscard]] std::optional<std::string> CheckCrossing(const CrossingLine& lift, const TrailSpan& trail,
-                                                           const Breaks& breaks, const BandCeiling& ceiling);
+
+    // What of a lift is in a trail's way, and where: the piste tool bends the line around it.
+    struct TrailConflict
+    {
+        enum class Kind : u8
+        {
+            Station,    // a station the trail does not join
+            Tower,      // a tower between the trail's edges
+            Track,      // a surface lift, whose riders stand on the same snow
+            LowRope,    // the carriers pass too low over the skiers
+            Unmeasured, // the ground or the rope here cannot be bounded
+        };
+        Kind What = Kind::Unmeasured;
+        glm::dvec2 At{ 0.0 };
+        // LowRope: metres left over the skiers, and what the type needs.
+        f64 Gap = 0.0;
+        f64 Needed = 0.0;
+    };
+    [[nodiscard]] std::optional<TrailConflict> CheckCrossing(const CrossingLine& lift, const TrailSpan& trail,
+                                                             const Breaks& breaks, const BandCeiling& ceiling);
+    // The conflict in the player's words, and what to do about it.
+    [[nodiscard]] std::string Describe(const TrailConflict& conflict, const Geometry& type);
 } // namespace Kestrel::LiftLine
 
 namespace OloEngine

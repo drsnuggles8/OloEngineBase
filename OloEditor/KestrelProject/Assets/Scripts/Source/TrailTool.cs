@@ -23,12 +23,25 @@ namespace Kestrel
         internal static extern ulong Construction_GetClosedReturn(ulong id);
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern string[] Trail_GetNames();
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern string Trail_GetFit(byte[] sketch, int[] points, float[] line, out int knots, out TrailTool.Shown shown, out string assessed);
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern ulong Trail_GetFinish(ulong from, ref Vector3 last, out Vector3 station);
     }
 
-    // One free sketch. The only write to simulation state is BuildTrail.
+    // One free sketch: the player clicks where the piste goes, and the module bends it into one that can be
+    // built (FitTrail). What is shown and priced is that line. The only write to simulation state is BuildTrail.
     internal sealed class TrailTool
     {
         private const int Limit = ConstructionCommands.MaxShapePoints;
+        // The player's own points. The module adds up to two bends at each station.
+        internal const int DrawLimit = 12;
+        /// <summary>Values a knot of the fitted line: X, height, Z, half width and its section, from 1.</summary>
+        internal const int Stride = 5;
+        private const int MostKnots = Limit * 16 + 1;
+        // TrailFlag in KestrelTrailTool.h.
+        private const uint SmoothTrail = 1, ChooseRating = 2;
+
         [StructLayout(LayoutKind.Sequential)]
         internal struct Command
         {
@@ -41,55 +54,100 @@ namespace Kestrel
             public uint[] Widths;
             [MarshalAs(UnmanagedType.ByValArray, SizeConst = 128)]
             public byte[] Name;
-            public uint Reserved;
+            public uint Flags;
             public ulong Edit;
+        }
+
+        // What the module says about the fitted line, field for field Shown in KestrelTrailTool.cpp.
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct Shown
+        {
+            public long Cost, Credit;
+            public float Length, Drop, Gradient;
+            public int BadSection;
+            public Vector3 BadPlace, SteepestPlace, Color;
+            public uint HasPlace, Reversed;
         }
 
         private sealed class Point
         {
             public Vector3 Position;
             public ulong Join;
-            public int Width;
-            public uint ExactWidth;
+            public uint WidthCm;
+        }
+
+        // One difficulty to sign the piste with, or the one the finished line turns out to be.
+        private struct Sign
+        {
+            public ulong Reference;
+            public string Name;
+            public bool Automatic;
+        }
+
+        private enum Drag
+        {
+            None,
+            Point,
+            Width
         }
 
         private readonly List<Point> m_Line = new List<Point>();
-        private readonly List<(Entity Box, TransformComponent Pose, MaterialComponent Material)> m_Ghosts =
-            new List<(Entity, TransformComponent, MaterialComponent)>();
+        private readonly TrailDrawing m_Drawing = new TrailDrawing();
         private int m_Selected = -1;
         private ulong m_Edit;
-        private int m_BadPoint = -1;
-        internal int BadPoint => m_BadPoint;
         internal ulong? SubmittedSubject { get; private set; }
-        private long m_Credit;
         private string m_Name = "New piste";
         private string m_Input;
-        private string[] m_Ratings = Array.Empty<string>();
-        private int m_Rating;
-        private string m_Label, m_Region;
-        private string m_Title;
-        private (int Selection, int Count, int Width, ulong Snap, ulong Join, ulong Rule, string Name) m_TitleKey;
-        // Leave lateral room for a short surface lift's towers on a first sketch.
-        // A player adjustment persists across the next sketch.
-        private int m_DefaultWidth = 12;
+        private readonly List<Sign> m_Signs = new List<Sign>();
+        private int m_Sign;
+        // A player's change is kept for the next sketch.
+        private uint m_DefaultWidthCm = 1200;
         private bool m_Waiting;
-        private string m_Problem, m_PreviewRefusal, m_CommandRefusal, m_Assessed;
+        private string m_Problem, m_PreviewRefusal, m_CommandRefusal, m_Note;
         internal string Refusal => EditRefusal ?? m_CommandRefusal ?? m_PreviewRefusal;
-        private Command m_Quote;
+
+        // The last fit: its command, its line and where each drawn point went in it.
+        private Command m_Fit;
+        private Shown m_Shown;
+        private string m_Assessed;
+        private readonly int[] m_PointOf = new int[Limit];
+        private readonly float[] m_Knots = new float[MostKnots * Stride];
+        private int m_KnotCount;
+        // The pointer's own place in the fit, when the line still follows it.
+        private Vector3? m_Live;
+        private ulong m_LiveJoin;
+        private bool m_Changed;
+        // How many points the last fit knew. m_PointOf belongs to those.
+        private int m_FitCount;
         private int m_Age;
+        private Drag m_Drag;
+        // Where a handle was pressed, until the pointer has left that place: a click only selects.
+        private Vector3? m_Grip;
+        private ulong m_Finish;
+        private Vector3 m_FinishPlace, m_CaughtPlace;
+
         private static readonly KeyCode[] s_TrackedKeys =
         {
-            KeyCode.R, KeyCode.X, KeyCode.LeftBracket, KeyCode.RightBracket,
-            KeyCode.Delete, KeyCode.Enter, KeyCode.F2
+            KeyCode.R, KeyCode.X, KeyCode.F, KeyCode.LeftBracket, KeyCode.RightBracket,
+            KeyCode.Delete, KeyCode.Backspace, KeyCode.Enter, KeyCode.F2
         };
         private readonly bool[] m_Held = new bool[(int)KeyCode.F2 + 1];
-        private const int RefreshTicks = 15;
-        public ulong Rating { get; private set; }
+        // Ticks between two fits while the pointer moves, and while nothing changes but the world.
+        private const int MoveTicks = 5, RefreshTicks = 30;
+        /// <summary>The difficulty the slope overlay compares the ground with: the chosen one, or the hardest.</summary>
+        public ulong Rating => m_Signs.Count > 0 ? m_Signs[m_Sign].Reference : 0;
         internal string EditRefusal { get; private set; }
         public bool Active { get; private set; }
         public bool Naming => m_Input != null;
         internal bool WantsKeyboard => Naming || (Active && Input.IsKeyJustPressed(KeyCode.F2));
+        internal int BadSection => m_Shown.BadSection;
+        internal int Count => m_Line.Count;
+        /// <summary>Where the camera is, in absolute metres.</summary>
+        internal Vector3 Eye { set => m_Drawing.Eye = value; }
         private Point Selected => m_Selected >= 0 ? m_Line[m_Selected] : null;
+        private Point Last => m_Line.Count > 0 ? m_Line[m_Line.Count - 1] : null;
+        /// <summary>The line ends at a station or at a point of another piste, so a click no longer adds to its end.</summary>
+        private bool Finished => m_Line.Count > 1 && Last.Join != 0;
 
         public void Start()
         {
@@ -97,12 +155,20 @@ namespace Kestrel
             Active = true;
             Array.Clear(m_Held, 0, m_Held.Length);
             m_Name = "New piste";
-            m_Age = RefreshTicks;
             m_Problem = GameContent.UnavailableReason;
-            if (m_Problem != null)
-                return;
-            m_Ratings = GameContent.GetIds("PisteRule");
-            Array.Sort(m_Ratings, (a, b) =>
+            m_Signs.Clear();
+            m_Sign = 0;
+            if (m_Problem == null)
+                LoadSigns();
+            SketchChanged();
+        }
+
+        // R walks through them: first the difficulty the line turns out to be, then each one by name, and the
+        // same again for the next region.
+        private void LoadSigns()
+        {
+            string[] ratings = GameContent.GetIds("PisteRule");
+            Array.Sort(ratings, (a, b) =>
             {
                 int region = string.CompareOrdinal(GameContent.GetString(a, "Convention"), GameContent.GetString(b, "Convention"));
                 if (region != 0)
@@ -110,8 +176,17 @@ namespace Kestrel
                 int rank = GameContent.GetInteger(a, "Rank").CompareTo(GameContent.GetInteger(b, "Rank"));
                 return rank != 0 ? rank : string.CompareOrdinal(a, b);
             });
-            if (m_Ratings.Length > 0)
-                SelectRating(0);
+            for (int first = 0; first < ratings.Length;)
+            {
+                string region = GameContent.GetString(ratings[first], "Convention");
+                int end = first;
+                while (end < ratings.Length && GameContent.GetString(ratings[end], "Convention") == region)
+                    ++end;
+                m_Signs.Add(new Sign { Reference = GameContent.GetReference(ratings[end - 1]), Automatic = true });
+                for (int i = first; i < end; ++i)
+                    m_Signs.Add(new Sign { Reference = GameContent.GetReference(ratings[i]), Name = GameContent.GetString(ratings[i], "Name") });
+                first = end;
+            }
         }
 
         internal bool Edit(ulong id)
@@ -120,57 +195,62 @@ namespace Kestrel
             var heights = new float[Limit];
             if (!InternalCalls.Trail_GetSketch(id, bytes, heights))
                 return false;
-            var pin = GCHandle.Alloc(bytes, GCHandleType.Pinned);
-            Command command;
-            try { command = Marshal.PtrToStructure<Command>(pin.AddrOfPinnedObject()); }
-            finally { pin.Free(); }
+            Command command = FromBytes(bytes);
             Start();
-            int rating = Array.FindIndex(m_Ratings, r => GameContent.GetReference(r) == command.Advertised);
-            if (rating < 0)
+            int sign = m_Signs.FindIndex(s => !s.Automatic && s.Reference == command.Advertised);
+            if (sign < 0)
             {
                 Cancel();
                 return false;
             }
-            SelectRating(rating);
             m_Edit = id;
             m_Name = Encoding.UTF8.GetString(command.Name, 0, Array.IndexOf(command.Name, (byte)0));
             for (int i = 0; i < command.Count; ++i)
             {
-                var point = new Vector3(command.Points[2 * i] / 100f, heights[i], command.Points[2 * i + 1] / 100f);
-                m_Line.Add(new Point { Position = point, Width = (int)command.Widths[i] / 100,
-                    ExactWidth = command.Widths[i], Join = i == 0 ? command.From : i + 1 == command.Count ? command.To : 0 });
+                m_Line.Add(new Point
+                {
+                    Position = new Vector3(command.Points[2 * i] / 100f, heights[i], command.Points[2 * i + 1] / 100f), WidthCm = command.Widths[i],
+                    Join = i == 0 ? command.From : i + 1 == command.Count ? command.To : 0
+                });
             }
             m_Selected = 0;
+            // A piste that is signed as what it is goes on being signed so; another sign was the player's wish.
+            m_Sign = m_Signs.FindLastIndex(sign, s => s.Automatic);
+            Refit(null, 0);
+            if (m_PreviewRefusal != null || m_Fit.Advertised != command.Advertised)
+                m_Sign = sign;
+            SketchChanged();
             return true;
         }
 
         private void SketchChanged()
         {
-            m_CommandRefusal = null;
-            m_Age = RefreshTicks;
-        }
-
-        private void SelectRating(int index)
-        {
-            m_Rating = index;
-            string id = m_Ratings[index];
-            Rating = GameContent.GetReference(id);
-            m_Label = GameContent.GetString(id, "Name");
-            m_Region = GameContent.GetString(id, "Convention");
-            SketchChanged();
+            m_CommandRefusal = EditRefusal = m_Note = null;
+            m_Changed = true;
         }
 
         public void Cancel()
         {
             Active = false;
-            m_CommandRefusal = m_PreviewRefusal = EditRefusal = null;
+            m_CommandRefusal = m_PreviewRefusal = EditRefusal = m_Note = null;
             m_Input = null;
             m_Waiting = false;
             m_Edit = 0;
-            m_BadPoint = -1;
             m_Line.Clear();
             m_Selected = -1;
-            TrimGhosts(0);
+            m_Drag = Drag.None;
+            m_Live = null;
+            ClearFit();
+            m_Drawing.Hide();
+        }
+
+        private void ClearFit()
+        {
+            m_Shown = default;
+            m_KnotCount = 0;
+            m_Assessed = null;
+            m_PreviewRefusal = null;
+            m_Finish = 0;
         }
 
         internal void TrackSubmission(BuildRequest request)
@@ -189,39 +269,42 @@ namespace Kestrel
             m_Waiting = false;
         }
 
+        /// <summary>Adds a point at the end, or moves the selected one.</summary>
         internal void Place(Vector3 hit, ulong join, bool move)
         {
-            EditRefusal = null;
             if (move && Selected != null)
             {
+                SketchChanged();
                 Selected.Position = hit;
-                Selected.Join = join;
+                Selected.Join = m_Selected == 0 || m_Selected == m_Line.Count - 1 ? join : 0;
             }
-            else if (m_Line.Count < Limit)
-            {
-                int insert = m_Edit == 0 ? m_Line.Count : m_Selected + 1;
-                m_Line.Insert(insert, new Point { Position = hit, Join = join, Width = Selected?.Width ?? m_DefaultWidth });
-                m_Selected = insert;
-            }
+            else if (Finished)
+                m_Note = "The piste ends here. Drag a point to move it, or click the piste to add one.";
             else
-            {
-                EditRefusal = $"Limit of {Limit} points. Move or delete a point, or build this run and continue from its end.";
-                return;
-            }
-            SketchChanged();
+                Insert(m_Line.Count, hit, join, Selected?.WidthCm ?? m_DefaultWidthCm);
         }
 
-        internal void Resize(int delta)
+        internal bool Insert(int index, Vector3 hit, ulong join, uint widthCm)
         {
-            SketchChanged();
-            int width = Math.Max(1, Math.Min(200, (Selected?.Width ?? m_DefaultWidth) + delta));
-            if (Selected == null)
-                m_DefaultWidth = width;
-            else
+            if (m_Line.Count >= DrawLimit)
             {
-                Selected.Width = width;
-                Selected.ExactWidth = 0;
+                EditRefusal = $"One piste has at most {DrawLimit} points. Build it to here and start the next one from its end.";
+                return false;
             }
+            SketchChanged();
+            m_Line.Insert(index, new Point { Position = hit, Join = join, WidthCm = widthCm });
+            m_Selected = index;
+            return true;
+        }
+
+        internal void Resize(int metres)
+        {
+            uint width = (uint)Math.Max(400, Math.Min(20_000, (Selected?.WidthCm ?? m_DefaultWidthCm) + 100L * metres));
+            SketchChanged();
+            if (Selected == null)
+                m_DefaultWidthCm = width;
+            else
+                Selected.WidthCm = width;
         }
 
         internal void Delete()
@@ -229,44 +312,79 @@ namespace Kestrel
             if (Selected == null)
                 return;
             SketchChanged();
-            EditRefusal = null;
             m_Line.RemoveAt(m_Selected);
             m_Selected = Math.Min(m_Selected, m_Line.Count - 1);
         }
 
-        internal Command Payload(ulong work, ulong advertised)
+        // From any point straight to the bottom station: the module's choice of it, with the curve into it.
+        internal void Finish()
+        {
+            if (m_Line.Count == 0 || Finished)
+                return;
+            FindFinish();
+            if (m_Finish == 0)
+                m_Note = "No lift starts below here. Build a lift first, or click where the piste ends.";
+            else
+                Insert(m_Line.Count, m_FinishPlace, m_Finish, Last.WidthCm);
+        }
+
+        private void FindFinish()
+        {
+            Vector3 last = Last?.Position ?? Vector3.Zero;
+            m_Finish = m_Line.Count == 0 || Finished ? 0 : InternalCalls.Trail_GetFinish(m_Line[0].Join, ref last, out m_FinishPlace);
+        }
+
+        internal Command Payload(ulong work, ulong advertised) => Payload(work, advertised, null, 0);
+
+        private Command Payload(ulong work, ulong advertised, Vector3? live, ulong liveJoin)
         {
             var command = new Command
             {
-                Work = work, Advertised = advertised, Edit = m_Edit, Count = (uint)m_Line.Count,
+                Work = work, Advertised = advertised, Edit = m_Edit, Flags = SmoothTrail,
                 Points = new int[Limit * 2], Widths = new uint[Limit], Name = new byte[128]
             };
             Encoding.UTF8.GetBytes(m_Name, 0, m_Name.Length, command.Name, 0);
-            for (int i = 0; i < m_Line.Count; ++i)
-            {
-                Point point = m_Line[i];
-                command.Points[2 * i] = checked((int)Math.Round(point.Position.X * 100.0));
-                command.Points[2 * i + 1] = checked((int)Math.Round(point.Position.Z * 100.0));
-                command.Widths[i] = point.ExactWidth != 0 ? point.ExactWidth : (uint)point.Width * 100;
-            }
+            foreach (Point point in m_Line)
+                Append(ref command, point.Position, point.WidthCm);
+            if (live.HasValue && command.Count < Limit)
+                Append(ref command, live.Value, Last?.WidthCm ?? m_DefaultWidthCm);
             if (m_Line.Count > 0)
             {
                 command.From = m_Line[0].Join;
-                command.To = m_Line[m_Line.Count - 1].Join;
+                command.To = live.HasValue ? liveJoin : Last.Join;
+                // One point, so its station is the start and not the end.
+                if (command.Count == 1)
+                    command.To = 0;
             }
             return command;
         }
 
-        internal static string Quote(ref Command command, out string assessed) => Quote(ref command, out assessed, out _, out _);
+        private static void Append(ref Command command, Vector3 place, uint widthCm)
+        {
+            uint i = command.Count++;
+            command.Points[2 * i] = checked((int)Math.Round(place.X * 100.0));
+            command.Points[2 * i + 1] = checked((int)Math.Round(place.Z * 100.0));
+            command.Widths[i] = widthCm;
+        }
 
-        private static string Quote(ref Command command, out string assessed, out long credit, out int badPoint)
+        /// <summary>The module's own check of one command, as BuildTrail applies it.</summary>
+        internal static string Quote(ref Command command, out string assessed) =>
+            InternalCalls.Trail_GetPreview(Bytes(command), out command.Cost, out command.TerrainSource, out command.ForestSource, out assessed, out _, out _);
+
+        private static byte[] Bytes(Command command)
         {
             var buffer = new byte[Marshal.SizeOf<Command>()];
             GCHandle pin = GCHandle.Alloc(buffer, GCHandleType.Pinned);
             try { Marshal.StructureToPtr(command, pin.AddrOfPinnedObject(), false); }
             finally { pin.Free(); }
-            return InternalCalls.Trail_GetPreview(buffer, out command.Cost, out command.TerrainSource,
-                                                  out command.ForestSource, out assessed, out credit, out badPoint);
+            return buffer;
+        }
+
+        private static Command FromBytes(byte[] buffer)
+        {
+            GCHandle pin = GCHandle.Alloc(buffer, GCHandleType.Pinned);
+            try { return Marshal.PtrToStructure<Command>(pin.AddrOfPinnedObject()); }
+            finally { pin.Free(); }
         }
 
         // A held key can appear both in the event latch and in the next
@@ -353,28 +471,33 @@ namespace Kestrel
             return pressed && m_Line.Count >= 2;
         }
 
-        internal void RefreshQuote()
+        /// <summary>Fits and prices the points that are clicked, without the pointer's.</summary>
+        internal void RefreshQuote() => Refit(null, 0);
+
+        private void Refit(Vector3? live, ulong liveJoin)
         {
             m_Age = 0;
-            m_Quote = Payload(GameContent.GetReference("kestrel.work.trail"), Rating);
-            m_PreviewRefusal = Quote(ref m_Quote, out m_Assessed, out m_Credit, out m_BadPoint);
-            if (m_PreviewRefusal == null || m_BadPoint >= 0)
+            m_Changed = false;
+            m_FitCount = m_Line.Count;
+            m_Live = live;
+            m_LiveJoin = liveJoin;
+            ClearFit();
+            FindFinish();
+            if (m_Signs.Count == 0 || m_Line.Count + (live.HasValue ? 1 : 0) < 2)
                 return;
-            for (int i = 1; i < m_Line.Count; ++i)
-            {
-                if (m_PreviewRefusal.StartsWith($"Section {i}.", StringComparison.Ordinal))
-                {
-                    m_BadPoint = i;
-                    break;
-                }
-            }
+            Command drawn = Payload(GameContent.GetReference("kestrel.work.trail"), m_Signs[m_Sign].Reference, live, liveJoin);
+            if (m_Signs[m_Sign].Automatic)
+                drawn.Flags |= ChooseRating;
+            byte[] sketch = Bytes(drawn);
+            m_PreviewRefusal = InternalCalls.Trail_GetFit(sketch, m_PointOf, m_Knots, out m_KnotCount, out m_Shown, out m_Assessed);
+            m_Fit = FromBytes(sketch);
         }
 
         private string UpdateSketch(Vector3? cursor, bool click, bool active, BuildRequest request)
         {
             if (m_Waiting)
                 return $"Building {m_Name}…";
-            if (active && !Naming && m_Problem == null && m_Ratings.Length != 0 && Press(KeyCode.F2))
+            if (active && !Naming && m_Problem == null && m_Signs.Count != 0 && Press(KeyCode.F2))
                 m_Input = "";
             if (Naming)
             {
@@ -386,145 +509,333 @@ namespace Kestrel
             }
             if (m_Problem != null)
                 return m_Problem;
-            if (m_Ratings.Length == 0)
-                return "No piste ratings are loaded.";
-            ulong snap = 0;
-            Vector3 hit = cursor ?? Vector3.Zero;
-            if (cursor.HasValue)
-                snap = InternalCalls.Trail_GetSnap(ref hit, m_Edit);
+            if (m_Signs.Count == 0)
+                return "This resort has no piste difficulties. Choose another scenario.";
             if (active)
             {
                 if (Press(KeyCode.R))
-                    SelectRating((m_Rating + 1) % m_Ratings.Length);
+                {
+                    m_Sign = (m_Sign + 1) % m_Signs.Count;
+                    SketchChanged();
+                }
                 // Tab also gives the editor toolbar keyboard focus in Play.
                 if (Press(KeyCode.X) && m_Line.Count > 0)
                     m_Selected = (m_Selected + 1) % m_Line.Count;
+                if (Press(KeyCode.F))
+                    Finish();
                 if (Press(KeyCode.LeftBracket))
                     Resize(-2);
                 if (Press(KeyCode.RightBracket))
                     Resize(2);
                 if (Press(KeyCode.Delete) && !Input.IsKeyDown(KeyCode.LeftControl) && !Input.IsKeyDown(KeyCode.RightControl))
                     Delete();
-                if (click && cursor.HasValue)
-                    Place(hit, snap, Input.IsKeyDown(KeyCode.LeftShift) || Input.IsKeyDown(KeyCode.RightShift));
+                if (Press(KeyCode.Backspace) && m_Line.Count > 0)
+                {
+                    m_Selected = m_Line.Count - 1;
+                    Delete();
+                }
             }
-            var titleKey = (m_Selected, m_Line.Count, Selected?.Width ?? m_DefaultWidth, snap, Selected?.Join ?? 0, Rating, m_Name);
-            if (!m_TitleKey.Equals(titleKey))
-            {
-                m_TitleKey = titleKey;
-                string point = $"Point {m_Selected + 1}/{m_Line.Count}   {m_TitleKey.Width} m";
-                if (Selected?.Join > 0 && (m_Selected == 0 || m_Selected + 1 == m_Line.Count))
-                    point += $"   Joined #{Selected.Join}";
-                if (snap != 0)
-                    point += $"   Snap #{snap}";
-                m_Title = $"{m_Name}   {point}   Advertise {m_Region} {m_Label}";
-            }
-            bool build = active && Confirm(Input.IsKeyDown(KeyCode.Enter), Input.IsKeyJustPressed(KeyCode.Enter)) && !request.IsPending;
-            if (m_Line.Count < 2)
-            {
-                Draw(cursor.HasValue ? hit : (Vector3?)null, true);
-                return $"{m_Title}\nClick the mountain to {(m_Line.Count == 0 ? "start" : "extend")} the piste";
-            }
+            ulong caught = FollowPointer(cursor, click && active, out Vector3? live);
 
+            bool build = active && Confirm(Input.IsKeyDown(KeyCode.Enter), Input.IsKeyJustPressed(KeyCode.Enter)) && !request.IsPending;
             if (build)
-                m_CommandRefusal = EditRefusal = null;
-            if (build || ++m_Age >= RefreshTicks)
-                RefreshQuote();
-            Draw(cursor.HasValue ? hit : (Vector3?)null, Refusal == null);
-            if (build && m_PreviewRefusal == null)
             {
-                string result = m_Edit == 0 ? "built" : "edited";
-                request.Track(GameCommands.Submit("Kestrel.BuildTrail", m_Quote), $"{m_Name} {result}   Assessed {m_Assessed}   Advertised {m_Label}");
-                TrackSubmission(request);
+                m_CommandRefusal = EditRefusal = null;
+                Refit(null, 0);
+                // Said until the sketch changes, or the next look at the open end would replace it at once.
+                m_CommandRefusal = m_PreviewRefusal;
+                if (m_PreviewRefusal == null)
+                {
+                    request.Track(GameCommands.Submit("Kestrel.BuildTrail", m_Fit), m_Edit == 0 ? $"{m_Name} is built. Select it and choose Open." : $"{m_Name} is changed. Choose Open.");
+                    TrackSubmission(request);
+                }
             }
-            if (Refusal != null && Refusal.Contains("tower stands inside the trail"))
-                return $"{m_Title}\nTower inside piste. Move the marked bend out or use [ to narrow it.";
-            string action = m_Edit == 0 ? $"build it for {KestrelMoney.FormatMoney(m_Quote.Cost)}"
-                                        : $"replace it for {KestrelMoney.FormatMoney(m_Quote.Cost)}, {KestrelMoney.FormatMoney(m_Credit)} back";
-            string verdict = Refusal == null
-                ? $"Enter to {action}, or click to extend it"
-                : ConstructionCommands.Advice(Refusal);
-            return $"{m_Title}   Assessed {m_Assessed ?? "—"}\n{verdict}";
+            else
+            {
+                ++m_Age;
+                bool moved = live.HasValue != m_Live.HasValue || (live.HasValue && (caught != m_LiveJoin || TrailDrawing.Distance(live.Value, m_Live.Value) > 0.5f));
+                bool soon = m_FitCount != m_Line.Count || (m_Changed && m_Drag == Drag.None);
+                if (soon || ((m_Changed || moved) && m_Age >= MoveTicks) || m_Age >= RefreshTicks)
+                    Refit(live, caught);
+            }
+            Draw(live, caught);
+            return Words();
         }
 
-        private void Draw(Vector3? cursor, bool valid)
+        // The pointer: it drags a handle, adds a point to the line or to its end, or leads the open end along.
+        // Returns the station or point it has caught, and the place the open end follows it to.
+        private ulong FollowPointer(Vector3? cursor, bool click, out Vector3? live)
         {
-            int used = 0;
-            var localOffset = ConstructionCommands.WorldOrigin * -1 + new Vector3(0, 1, 0);
-            var color = valid || m_BadPoint >= 0 ? KestrelStyle.Preview : KestrelStyle.Invalid;
-            var active = KestrelStyle.Selected;
+            live = null;
+            if (!Input.IsMouseButtonDown(0) && !click)
+                m_Drag = Drag.None;
+            if (!cursor.HasValue)
+                return 0;
+            Vector3 pointer = cursor.Value;
+            if (m_Drag != Drag.None && m_Grip is Vector3 grip)
+            {
+                if (Flat(grip, pointer) < 0.4f * m_Drawing.HandleRadius(grip))
+                    return 0;
+                m_Grip = null;
+            }
+            if (m_Drag == Drag.Point && Selected != null)
+                return MoveSelected(pointer);
+            if (m_Drag == Drag.Width && Selected != null)
+            {
+                float half = Across(m_Selected, pointer);
+                uint width = (uint)Math.Max(400, Math.Min(20_000, (int)Math.Round(Math.Abs(half) * 4) * 50));
+                if (width != Selected.WidthCm)
+                {
+                    SketchChanged();
+                    Selected.WidthCm = width;
+                }
+                return 0;
+            }
+            bool move = Input.IsKeyDown(KeyCode.LeftShift) || Input.IsKeyDown(KeyCode.RightShift);
+            if (click && move && Selected != null)
+                return MoveSelected(pointer);
+            int handle = HandleAt(pointer, out bool side);
+            if (click && handle >= 0)
+            {
+                m_Selected = handle;
+                m_Drag = side ? Drag.Width : Drag.Point;
+                m_Grip = pointer;
+                return 0;
+            }
+            bool open = !Finished && m_Line.Count < DrawLimit;
+            if (click && !open && SectionAt(pointer, out int index, out uint widthCm))
+            {
+                if (Insert(index, pointer, 0, widthCm))
+                {
+                    m_Drag = Drag.Point;
+                    m_Grip = pointer;
+                }
+                return 0;
+            }
+            ulong caught = 0;
+            if (open)
+            {
+                caught = Catch(ref pointer, m_Line.Count > 0 ? m_Line[0].Join : 0);
+                if (!click && handle < 0 && m_Line.Count > 0 && TrailDrawing.Distance(pointer, Last.Position) > 3)
+                    live = pointer;
+            }
+            if (!click)
+                return m_Line.Count == 0 || live.HasValue ? caught : 0;
+            Place(pointer, caught, false);
+            return 0;
+        }
+
+        private ulong MoveSelected(Vector3 pointer)
+        {
+            ulong caught = 0;
+            if (m_Selected == 0 || m_Selected == m_Line.Count - 1)
+                caught = Catch(ref pointer, m_Line.Count > 1 ? m_Line[m_Line.Count - 1 - m_Selected].Join : 0);
+            if (TrailDrawing.Distance(pointer, Selected.Position) > 0.05f || caught != Selected.Join)
+                Place(pointer, caught, true);
+            return 0;
+        }
+
+        // The station or point beside the pointer, but not the one the other end already holds.
+        private ulong Catch(ref Vector3 pointer, ulong other)
+        {
+            Vector3 place = pointer;
+            ulong caught = InternalCalls.Trail_GetSnap(ref place, m_Edit);
+            if (caught == 0 || caught == other)
+                return 0;
+            pointer = m_CaughtPlace = place;
+            return caught;
+        }
+
+        // Where a point is shown: on the fitted line, or where it was clicked when a bend took its place.
+        private Vector3 PlaceOf(int point)
+        {
+            int knot = KnotOf(point);
+            return knot < 0 ? m_Line[point].Position : KnotAt(knot);
+        }
+
+        private Vector3 KnotAt(int knot) => new Vector3(m_Knots[knot * Stride], m_Knots[knot * Stride + 1], m_Knots[knot * Stride + 2]);
+
+        private int KnotOf(int point)
+        {
+            if (m_KnotCount < 2 || point >= m_PointOf.Length || m_PointOf[point] < 0)
+                return -1;
+            if (m_PointOf[point] == 0)
+                return 0;
+            int knot = -1;
+            for (int i = 0; i < m_KnotCount && (int)m_Knots[i * Stride + 4] <= m_PointOf[point]; ++i)
+                knot = i;
+            return knot;
+        }
+
+        // Metres from a point to a place, across the line there.
+        private float Across(int point, Vector3 place)
+        {
+            Vector3 at = PlaceOf(point), normal = Normal(point);
+            return (place.X - at.X) * normal.X + (place.Z - at.Z) * normal.Z;
+        }
+
+        private Vector3 Normal(int point)
+        {
+            int knot = KnotOf(point);
+            if (knot < 0)
+                return new Vector3(1, 0, 0);
+            Vector3 a = KnotAt(Math.Max(0, knot - 1)), b = KnotAt(Math.Min(m_KnotCount - 1, knot + 1));
+            float x = b.X - a.X, z = b.Z - a.Z, length = (float)Math.Sqrt(x * x + z * z);
+            return length < 0.01f ? new Vector3(1, 0, 0) : new Vector3(-z / length, 0, x / length);
+        }
+
+        private Vector3? Side(int point, int sign)
+        {
+            int knot = KnotOf(point);
+            if (knot < 0)
+                return null;
+            return KnotAt(knot) + Normal(point) * (sign * m_Knots[knot * Stride + 3]);
+        }
+
+        private int HandleAt(Vector3 pointer, out bool side)
+        {
+            side = false;
+            if (Selected != null)
+            {
+                for (int sign = -1; sign <= 1; sign += 2)
+                {
+                    if (Side(m_Selected, sign) is Vector3 at && Flat(at, pointer) < m_Drawing.HandleRadius(at))
+                    {
+                        side = true;
+                        return m_Selected;
+                    }
+                }
+            }
+            int nearest = -1;
+            float best = float.MaxValue;
             for (int i = 0; i < m_Line.Count; ++i)
             {
-                Point p = m_Line[i];
-                var center = p.Position + localOffset;
-                bool bad = !valid && i == m_BadPoint;
-                Box(used++, center, bad ? new Vector3(8, 22, 8) : new Vector3(4, 8, 4),
-                    Vector3.Zero, bad ? KestrelStyle.Invalid : i == m_Selected ? active : color);
-                if (i == 0)
-                    continue;
-                Point prev = m_Line[i - 1];
-                var along = p.Position + prev.Position * -1;
-                float run = (float)Math.Sqrt(along.X * along.X + along.Z * along.Z);
-                if (run < 0.01f)
-                    continue;
-                var normal = new Vector3(-along.Z / run, 0, along.X / run);
-                for (int side = -1; side <= 1; side += 2)
+                Vector3 at = PlaceOf(i);
+                float distance = Flat(at, pointer);
+                if (distance < 1.4f * m_Drawing.HandleRadius(at) && distance < best)
                 {
-                    var end = center + normal * (side * p.Width * 0.5f);
-                    var span = along + normal * (side * (p.Width - prev.Width) * 0.5f);
-                    float horizontal = (float)Math.Sqrt(span.X * span.X + span.Z * span.Z);
-                    float length = (float)Math.Sqrt(horizontal * horizontal + span.Y * span.Y);
-                    var rotation = new Vector3(-(float)Math.Atan2(span.Y, horizontal), (float)Math.Atan2(span.X, span.Z), 0);
-                    Box(used++, end + span * -0.5f, new Vector3(1.8f, 2.5f, length), rotation, bad ? KestrelStyle.Invalid : color);
+                    best = distance;
+                    nearest = i;
                 }
             }
-            if (cursor.HasValue)
-                Box(used++, cursor.Value + localOffset, new Vector3(2, 4, 2), Vector3.Zero, active);
-            TrimGhosts(used);
+            return nearest;
         }
 
-        private void Box(int index, Vector3 position, Vector3 size, Vector3 rotation, Vector4 color)
+        // The place in the drawn line for a new point under the pointer, and the piste's width there.
+        private bool SectionAt(Vector3 pointer, out int index, out uint widthCm)
         {
-            if (index > m_Ghosts.Count)
-                return; // a previous request could not be queued
-            if (index == m_Ghosts.Count || !m_Ghosts[index].Box.IsValid)
+            int section = 0;
+            float best = float.MaxValue, half = 0;
+            for (int i = 1; i < m_KnotCount; ++i)
             {
-                // CreateBuildBox queues the spawn with its full pose. The
-                // returned ID is live to scripts immediately, but has no
-                // transform until the drain.
-                var box = Scene.CreateBuildBox("Trail preview", position, size, color, runtimeOwned: true, rotation: rotation);
-                if (box != null)
+                Vector3 a = KnotAt(i - 1), b = KnotAt(i);
+                float x = b.X - a.X, z = b.Z - a.Z, square = x * x + z * z;
+                float t = square > 0 ? Math.Max(0, Math.Min(1, ((pointer.X - a.X) * x + (pointer.Z - a.Z) * z) / square)) : 0;
+                float distance = Flat(new Vector3(a.X + t * x, 0, a.Z + t * z), pointer);
+                float width = m_Knots[(i - 1) * Stride + 3] * (1 - t) + m_Knots[i * Stride + 3] * t;
+                if (distance > width + 2 || distance >= best)
+                    continue;
+                best = distance;
+                half = width;
+                section = (int)m_Knots[i * Stride + 4];
+            }
+            widthCm = (uint)Math.Round(half * 200);
+            index = m_Line.Count - 1;
+            if (section == 0)
+                return false;
+            for (int i = 1; i < m_Line.Count; ++i)
+            {
+                // The first drawn point beyond this section. A line that was turned round counts backwards.
+                if (m_PointOf[i] >= 0 && (m_Shown.Reversed != 0 ? m_PointOf[i] < section : m_PointOf[i] >= section))
                 {
-                    if (index == m_Ghosts.Count)
-                        m_Ghosts.Add((box, null, null));
-                    else
-                        m_Ghosts[index] = (box, null, null);
+                    index = i;
+                    break;
                 }
-                return;
             }
-            var ghost = m_Ghosts[index];
-            if (ghost.Pose == null || ghost.Material == null)
-            {
-                ghost.Pose = ghost.Box.GetComponent<TransformComponent>();
-                ghost.Material = ghost.Box.GetComponent<MaterialComponent>();
-                if (ghost.Pose == null || ghost.Material == null)
-                    return;
-                m_Ghosts[index] = ghost;
-            }
-            ghost.Box.Translation = position;
-            ghost.Pose.Scale = size;
-            ghost.Pose.Rotation = rotation;
-            ghost.Material.AlbedoColor = color;
+            return true;
         }
 
-        private void TrimGhosts(int keep)
+        private static float Flat(Vector3 a, Vector3 b) => (float)Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Z - b.Z) * (a.Z - b.Z));
+
+        /// <summary>Length, drop and steepest place of the line, and what is wrong with it: shown beside the
+        /// pointer, or at <see cref="CardPlace"/> when something is.</summary>
+        internal string Card => m_KnotCount < 2 ? null : (Refusal == null ? "" : Refusal + "\n") + (m_Shown.Length > 0 ? Facts : "");
+        internal Vector3? CardPlace => Card != null && Refusal != null && m_Shown.HasPlace != 0 ? m_Shown.BadPlace : (Vector3?)null;
+
+        private string Facts => $"{m_Shown.Length:0} m long   {m_Shown.Drop:0} m down   steepest {m_Shown.Gradient:0} %";
+
+        private string Difficulty
         {
-            while (m_Ghosts.Count > keep)
+            get
             {
-                int last = m_Ghosts.Count - 1;
-                Entity.Destroy(m_Ghosts[last].Box);
-                m_Ghosts.RemoveAt(last);
+                Sign sign = m_Signs[m_Sign];
+                if (sign.Automatic)
+                    return m_Assessed ?? "";
+                return m_Assessed == null || m_Assessed == sign.Name ? sign.Name : $"{sign.Name} (as steep as {m_Assessed})";
             }
+        }
+
+        // Two lines for the readout: the piste, and what to do next or what is wrong.
+        private string Words()
+        {
+            bool shown = m_KnotCount > 1;
+            string title = m_Name;
+            if (shown)
+                title += (Difficulty.Length > 0 ? "   " + Difficulty : "") + (m_Shown.Length > 0 ? "   " + Facts : "");
+            string next;
+            if (Refusal != null)
+                next = Refusal;
+            else if (m_Note != null)
+                next = m_Note;
+            else if (m_Line.Count == 0)
+                next = "Click the top station of a lift, or where the piste starts.";
+            else if (m_Line.Count == 1)
+                next = "Click down the mountain, then a bottom station." + (m_Finish != 0 ? "   F leads it straight to the bottom station." : "");
+            else
+            {
+                string price = KestrelMoney.FormatMoney(m_Shown.Cost);
+                next = m_Edit == 0 ? $"{price}   Enter builds it" : $"{price}   Enter changes the piste   {KestrelMoney.FormatMoney(m_Shown.Credit)} back for the old one";
+                if (Finished)
+                    next += "   Drag a point, or click the piste to add one.";
+                else if (m_Finish != 0)
+                    next += "   F leads it to the bottom station.";
+                if (m_Shown.Reversed != 0)
+                    next += "   It runs down from your last point.";
+            }
+            return $"{title}\n{next}";
+        }
+
+        private void Draw(Vector3? live, ulong caught)
+        {
+            var color = m_Assessed == null && m_Signs[m_Sign].Automatic ? KestrelStyle.Preview : new Vector4(m_Shown.Color, 1);
+            int sections = m_KnotCount > 1 ? (int)m_Knots[(m_KnotCount - 1) * Stride + 4] : 0;
+            // The sections beyond the last clicked point still follow the pointer.
+            int set = -1;
+            for (int i = m_Live.HasValue ? m_Line.Count - 1 : -1; i >= 0 && set < 0; --i)
+                set = m_PointOf[i];
+            bool back = m_Shown.Reversed != 0;
+            m_Drawing.Bands(m_Knots, m_KnotCount, sections, color, section =>
+                m_PreviewRefusal != null && section == m_Shown.BadSection ? TrailDrawing.Look.Bad
+                : set >= 0 && (back ? section <= set : section > set) ? TrailDrawing.Look.Loose : TrailDrawing.Look.Set);
+
+            m_Drawing.BeginSpots();
+            if (m_PreviewRefusal != null && m_Shown.HasPlace != 0)
+                m_Drawing.Bad(m_Shown.BadPlace);
+            if (m_Finish != 0 && caught != m_Finish)
+                m_Drawing.Ring(m_FinishPlace, false);
+            if (caught != 0)
+                m_Drawing.Ring(m_CaughtPlace, true);
+            for (int i = 0; i < m_Line.Count; ++i)
+                m_Drawing.Handle(PlaceOf(i), color, i == m_Selected);
+            if (Selected != null)
+            {
+                for (int sign = -1; sign <= 1; sign += 2)
+                    if (Side(m_Selected, sign) is Vector3 at)
+                        m_Drawing.SideHandle(at, color);
+            }
+            if (live.HasValue && caught == 0)
+                m_Drawing.SideHandle(live.Value, color);
+            m_Drawing.EndSpots();
         }
     }
 }

@@ -95,6 +95,7 @@ contract docs before claiming support; read the issues before claiming a gap is 
 - [guides/terrain-at-scale.md](guides/terrain-at-scale.md) — resident gameplay heights, grading, strategy-camera LOD and streamed horizons.
 - [guides/corridor-mask.md](guides/corridor-mask.md) — variable-width spline masks for terrain samples and foliage.
 - [guides/snow-surface-map.md](guides/snow-surface-map.md) — draw the snow a game simulates on terrain and trees: depth, powder, tracks, groomed runs, ice.
+- [guides/ground-marks.md](guides/ground-marks.md) — draw a band along a line or a round spot on the ground (a piste, a handle), as a tool's paint or as a dye with the ground's own light.
 - [guides/terrain-data-overlay.md](guides/terrain-data-overlay.md) — show a game's per-area data (slope, run grades, snow) on the whole terrain, with a legend and colour-independent patterns.
 - [guides/real-terrain-import.md](guides/real-terrain-import.md) — elevation GeoTIFFs (Copernicus GLO-30) into true-scale terrain, and what the GLO-30 licence permits and requires.
 - [guides/kestrel-art-pipeline.md](guides/kestrel-art-pipeline.md) — KESTREL models from a Blender generator through the material library, saved import settings and the headless validator, the per-kind budgets and the licence register (#1930).

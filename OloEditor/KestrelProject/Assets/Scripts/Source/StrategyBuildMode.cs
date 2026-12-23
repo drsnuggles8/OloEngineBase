@@ -73,6 +73,10 @@ namespace Kestrel
         internal bool NamingOwnsTick(int tick) => UpdateCount == tick ? m_NameInputAtStart || m_Trail.Naming : m_Trail.WantsKeyboard;
         internal ulong TrailRating => m_Trail.Rating;
         internal bool DrawingTrail => m_Trail.Active;
+        /// <summary>The numbers of the piste being drawn and what is wrong with it, for the card on the map, and the
+        /// place it belongs to: null for the pointer.</summary>
+        internal string TrailCard => m_Trail.Active && !m_Trail.Naming ? m_Trail.Card : null;
+        internal Vector3? TrailCardPlace => m_Trail.CardPlace;
 
         internal bool SelectBuiltRoute(ulong id)
         {
@@ -126,7 +130,7 @@ namespace Kestrel
                     m_Hint = null;
                     m_RequestSubject = id;
                     m_Hud?.SelectConstruction(0);
-                    m_Hud?.Notice("X selects a point. Click inserts after it. Enter replaces the piste.");
+                    m_Hud?.Notice("Drag a point to move it, or click the piste to add one. Enter changes it.");
                     break;
             }
         }
@@ -232,8 +236,6 @@ namespace Kestrel
             var focus = m_Valley ? new Vector2(m_Base.X + 20, m_Base.Y - 120) : Vector2.Zero;
             float height = TryTerrainRay(new Vector3(focus.X, GroundTop, focus.Y), s_Down, GroundTop - GroundBottom,
                                          out RaycastHit start) ? start.Position.Y : 150;
-            if (m_Valley)
-                MarkAccess();
             m_Focus = new Vector3(focus.X, height, focus.Y);
             ViewFrom(m_Valley ? OpeningDistance : 600);
             m_Readout = FindEntityByName("Build Readout")?.GetComponent<UIPanelComponent>();
@@ -241,21 +243,6 @@ namespace Kestrel
             ApplyStyle();
             m_Catalog.Load();
             LogCatalogProblem();
-        }
-
-        // The posts mark the access boundary, not a preselected lift line.
-        private void MarkAccess()
-        {
-            Vector3 offset = ConstructionCommands.WorldOrigin;
-            for (int i = 0; i < 16; ++i)
-            {
-                double angle = System.Math.PI * i / 8;
-                var point = new Vector3(m_Base.X + m_AccessRadius * (float)System.Math.Cos(angle), GroundTop,
-                                        m_Base.Y + m_AccessRadius * (float)System.Math.Sin(angle)) + offset * -1.0f;
-                if (TryTerrainRay(point, s_Down, GroundTop - GroundBottom, out RaycastHit ground))
-                    Scene.CreateBuildBox("Valley access", ground.Position + new Vector3(0, 2, 0), new Vector3(1, 5, 1),
-                                         new Vector4(0.03f, 0.32f, 0.85f, 1), runtimeOwned: true);
-            }
         }
 
         // Refused or absent content is an error once per distinct reason, not once a frame.
@@ -436,9 +423,12 @@ namespace Kestrel
             {
                 Vector3? hitPoint = null;
                 var uv = new Vector2(cursor.X / viewport.X, 1 - cursor.Y / viewport.Y);
-                if (overWorld && Camera.RenderedScreenToWorldRay(uv, out Vector3 origin, out Vector3 direction) &&
-                    TryTerrainRay(origin, direction, 40000, out RaycastHit hit))
-                    hitPoint = hit.Position + ConstructionCommands.WorldOrigin;
+                if (overWorld && Camera.RenderedScreenToWorldRay(uv, out Vector3 origin, out Vector3 direction))
+                {
+                    m_Trail.Eye = origin + ConstructionCommands.WorldOrigin;
+                    if (TryTerrainRay(origin, direction, 40000, out RaycastHit hit))
+                        hitPoint = hit.Position + ConstructionCommands.WorldOrigin;
+                }
                 // A sketch may be impossible as it is and still take the next point.
                 m_ClickRefused = !hitPoint.HasValue;
                 detail = m_Trail.Update(hitPoint, confirm, overViewport, m_Request);
@@ -606,11 +596,11 @@ namespace Kestrel
                 if (m_Request.State == BuildRequestState.Applied)
                     m_Hud?.TestStarted(m_RequestSubject);
                 else
-                    m_Hud?.Notice("Test failed. " + ConstructionCommands.Advice(m_Request.Message));
+                    m_Hud?.Notice("Test failed. " + m_Request.Message);
             }
             // While a piste is drawn its own line says why.
             else if (m_Request.State == BuildRequestState.Refused && (m_RequestSubject != 0 || !m_Trail.Active))
-                m_Hud?.Notice(ConstructionCommands.Advice(m_Request.Message));
+                m_Hud?.Notice(m_Request.Message);
             if (m_RequestSubject == 0)
                 return;
             if (m_Request.State == BuildRequestState.Refused)
@@ -659,7 +649,7 @@ namespace Kestrel
             ShowGhost(new Vector3(hit.Position.X, centerY, hit.Position.Z), definition.Size, refusal == null);
             string build = $"Click to build the {definition.Name.ToLowerInvariant()} for {KestrelMoney.FormatMoney(definition.Cost)}";
             string site = BuildingService.ServesFood(definition.Id) ? BuildingService.SiteHint(FoodStop.At(absoluteHit)) : null;
-            return refusal != null ? $"{definition.Name}\n{ConstructionCommands.Advice(refusal)}" : string.IsNullOrEmpty(site) ? build : $"{build}   ·   {site}";
+            return refusal != null ? $"{definition.Name}\n{refusal}" : string.IsNullOrEmpty(site) ? build : $"{build}   ·   {site}";
         }
 
         // The lift tool's frame: the cursor's terrain point (absolute), Shift for fine-tuning, and a
@@ -684,7 +674,7 @@ namespace Kestrel
             if (receipt.HasValue)
                 Track(receipt.Value, completion);
             // A line outside the base can still be a transfer lift.
-            return outside ? "Outside the blue posts   |   No direct guest access here" : status;
+            return outside ? "Guests on foot do not come this far. A piste or another lift can bring them." : status;
         }
 
         private void ShowGhost(Vector3 center, Vector3 buildingSize, bool valid)

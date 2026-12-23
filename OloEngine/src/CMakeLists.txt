@@ -1570,6 +1570,8 @@ set(SOURCES
 		"OloEngine/Terrain/TerrainData.cpp"
 		"OloEngine/Terrain/TerrainDataOverlay.h"
 		"OloEngine/Terrain/TerrainDataOverlay.cpp"
+		"OloEngine/Terrain/GroundMark.h"
+		"OloEngine/Terrain/GroundMark.cpp"
 		"OloEngine/Terrain/TerrainProfile.h"
 		"OloEngine/Terrain/TerrainProfile.cpp"
 		"OloEngine/Terrain/Import/GeoTiff.h"

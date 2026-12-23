@@ -8,6 +8,7 @@
 #include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
 
 #include <atomic>
+#include <limits>
 #include "OloEngine/Renderer/Shader.h"
 #include "OloEngine/Renderer/VertexArray.h"
 #include "OloEngine/Renderer/Commands/CommandDispatch.h"
@@ -112,7 +113,8 @@ namespace OloEngine
         RHI::ResourceHandle rmaTextureID,
         DrawDecalCommand::DecalMode mode,
         bool transparent,
-        i32 entityID)
+        i32 entityID,
+        const DecalMark& mark)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -188,7 +190,7 @@ namespace OloEngine
         // channel mask. Shared with the pass tenant on purpose — see
         // CreateDecalPODRenderState (issue #853).
         cmd->renderStateIndex = FrameDataBufferManager::Get().AllocateRenderState(
-            CreateDecalPODRenderState(cmd->mode, deferredPath));
+            CreateDecalPODRenderState(cmd->mode, deferredPath, mark.Active && mark.Dye));
 
         packet->SetCommandType(cmd->header.type);
         packet->SetDispatchFunction(CommandDispatch::GetDispatchFunction(cmd->header.type));
@@ -198,7 +200,9 @@ namespace OloEngine
         // G-Buffer pre-lighting so they are opaque from the sorter's POV.
         PacketMetadata metadata = packet->GetMetadata();
         const u32 shaderID = cmd->shaderRendererID.Index & 0xFFFF;
-        const u32 depth = ComputeDepthForSortKey(decalTransform);
+        // Transparent decals go from the far one to the near one. A ground mark counts as
+        // nearer than all of them, by its order.
+        const u32 depth = mark.Active ? static_cast<u32>(std::numeric_limits<u8>::max() - mark.Order) : ComputeDepthForSortKey(decalTransform);
         metadata.m_SortKey = deferredPath
                                  ? DrawKey::CreateOpaque(0, ViewLayerType::ThreeD, shaderID, 0, depth)
                                  : DrawKey::CreateTransparent(0, ViewLayerType::ThreeD, shaderID, 0, depth);

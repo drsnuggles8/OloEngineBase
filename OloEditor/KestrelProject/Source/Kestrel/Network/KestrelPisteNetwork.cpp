@@ -451,7 +451,7 @@ namespace Kestrel::PisteNetwork
                                        { return id != removing && TrailOwns(scene, ElementKind::Segment, id); });
         };
         if (dangling(to, true) || dangling(from, false))
-            return "This connection is the last way into or out of a built piste at a junction.";
+            return "Another piste starts or ends here and would lose its only way on. Change or remove that piste first.";
         return {};
     }
 

@@ -2179,6 +2179,17 @@ namespace OloEngine
             RHI::ResourceHandle albedoTextureID,
             i32 entityID = -1);
 
+        // A transparent decal that is a ground mark (Terrain/GroundMark.h): drawn after every
+        // other decal, a higher Order over a lower one, because the distance of two projection
+        // boxes does not say which picture lies on top. Dye multiplies the lit ground by the
+        // mark's premultiplied colour instead of covering it.
+        struct DecalMark
+        {
+            u8 Order = 0;
+            bool Dye = false;
+            bool Active = false;
+        };
+
         // Extended decal rendering — mode picks the G-Buffer channel (0=Albedo,
         // 1=Normal, 2=RMA) and the corresponding shader variant. Pass the matching
         // texture for that mode in the relevant slot; unused slots can be 0.
@@ -2196,7 +2207,23 @@ namespace OloEngine
             RHI::ResourceHandle rmaTextureID,
             DrawDecalCommand::DecalMode mode,
             bool transparent,
-            i32 entityID = -1);
+            i32 entityID,
+            const DecalMark& mark);
+        static CommandPacket* DrawDecal(
+            const glm::mat4& decalTransform,
+            const glm::mat4& inverseDecalTransform,
+            const glm::vec4& decalColor,
+            const glm::vec4& decalParams,
+            RHI::ResourceHandle albedoTextureID,
+            RHI::ResourceHandle normalTextureID,
+            RHI::ResourceHandle rmaTextureID,
+            DrawDecalCommand::DecalMode mode,
+            bool transparent,
+            i32 entityID = -1)
+        {
+            return DrawDecal(decalTransform, inverseDecalTransform, decalColor, decalParams, albedoTextureID, normalTextureID, rmaTextureID, mode,
+                             transparent, entityID, DecalMark{});
+        }
 
         // Octahedral impostor parameters for a foliage layer (issue #433).
         // Enabled == false selects the flat-billboard path (all other fields

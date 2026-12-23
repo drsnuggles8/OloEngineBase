@@ -756,7 +756,7 @@ namespace Kestrel::Tests
         auto replacement = C::ShapeAt(C::Kind::Lift, ContentRef::FromId("kestrel.lift.rope_tow"), 0, longer, kLiftCorridor);
         replacement.Object = object;
         replacement.QuotedCost = C::QuotePlacement(*m_Scene, replacement).Cost;
-        ExpectRefused(*m_Scene, C::kModify, replacement, "A lift runs on this construction");
+        ExpectRefused(*m_Scene, C::kModify, replacement, "A lift runs here");
 
         // Nor does a grading move the ground under its line, even one that names
         // the lift's record as its support.
@@ -765,7 +765,7 @@ namespace Kestrel::Tests
                                              glm::vec2{ 1.0f, 340.0f } };
         auto grading = C::ShapeAt(C::Kind::Grade, ContentRef::FromId("kestrel.work.grade"), 0, ramp, 0.0f, 30.0f);
         grading.Uses.Support = object;
-        ExpectRefused(*m_Scene, C::kPlace, grading, "under a running lift");
+        ExpectRefused(*m_Scene, C::kPlace, grading, "A lift runs on this ground");
     }
 
     // Registration and the other commands refuse with a reason and change nothing.
