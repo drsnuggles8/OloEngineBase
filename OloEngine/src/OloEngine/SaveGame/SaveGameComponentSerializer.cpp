@@ -1937,8 +1937,14 @@ namespace OloEngine
         SerializeWeatherPreset(ar, c.m_PresetSnow);
         SerializeWeatherPreset(ar, c.m_PresetFogBank);
         // Persist the live transition + wetness so a mid-storm save resumes
-        // mid-storm (unlike scene YAML, where these Skip fields reset).
+        // mid-storm (unlike scene YAML, where these Skip fields reset). The
+        // blend's origin and the director's bookkeeping belong to it: without
+        // them the first update after a load settles on m_CurrentState and
+        // starts the whole transition again.
         ar << c.m_TransitionProgress << c.m_Wetness;
+        ar << c.m_BlendedValid << c.m_PrevTargetSeen;
+        SerializeWeatherPreset(ar, c.m_TransitionFrom);
+        SerializeWeatherPreset(ar, c.m_Blended); // what a frame before the first update shows
 
         if (ar.IsLoading())
         {
@@ -1949,13 +1955,14 @@ namespace OloEngine
             };
             sanitizeState(c.m_CurrentState);
             sanitizeState(c.m_TargetState);
+            sanitizeState(c.m_PrevTargetSeen);
             c.m_TransitionDuration = std::isfinite(c.m_TransitionDuration) ? std::clamp(c.m_TransitionDuration, 0.0f, 600.0f) : 10.0f;
             c.m_WetnessRiseRate = std::isfinite(c.m_WetnessRiseRate) ? std::clamp(c.m_WetnessRiseRate, 0.0f, 10.0f) : 0.15f;
             c.m_WetnessDryRate = std::isfinite(c.m_WetnessDryRate) ? std::clamp(c.m_WetnessDryRate, 0.0f, 10.0f) : 0.02f;
             c.m_TransitionProgress = std::isfinite(c.m_TransitionProgress) ? std::clamp(c.m_TransitionProgress, 0.0f, 1.0f) : 1.0f;
             c.m_Wetness = std::isfinite(c.m_Wetness) ? std::clamp(c.m_Wetness, 0.0f, 1.0f) : 0.0f;
         }
-        // m_Blended is per-tick runtime — recomputed by WeatherSystem.
+        // m_DriveWorldWind is the game module's to set again.
     }
 
     void SaveGameComponentSerializer::Serialize(FArchive& ar, CloudscapeComponent& c)

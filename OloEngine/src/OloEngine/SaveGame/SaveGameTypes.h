@@ -82,7 +82,8 @@ namespace OloEngine
     // v60 (#2086): CrowdAnimationComponent::m_ShadowCascadeMask.
     // v63 (#2190): the sky computed from the air: ProceduralSkyComponent's sun
     //      strength, ground and altitude instead of an exposure, no
-    //      TimeOfDayComponent::m_SkyExposureDay, WeatherPreset::Haze.
+    //      TimeOfDayComponent::m_SkyExposureDay, WeatherPreset::Haze; and the
+    //      weather director's blend, so a transition goes on where it was.
     static constexpr u32 kSaveGameFormatVersion = 63;
     static constexpr u32 kSaveGameHeaderSize = 128;
 

@@ -24,6 +24,7 @@
 
 #include "OloEngine/Atmosphere/Ephemeris.h"
 #include "OloEngine/Atmosphere/TimeOfDaySystem.h"
+#include "OloEngine/Atmosphere/WeatherSystem.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/Components.h"
@@ -253,7 +254,7 @@ namespace OloEngine::Functional
         weather.m_TransitionDuration = 42.0f;
         weather.m_PresetStorm.WindSpeed = 21.5f;
         weather.m_PresetStorm.Haze = 3.25f;
-        RunFrames(10); // mid-transition: progress + wetness are live values
+        TickFor(20.0f); // halfway: progress, blend and wetness are live values
 
         auto& clouds = m_Director.AddComponent<CloudscapeComponent>();
         clouds.m_Coverage = 0.91f;
@@ -263,6 +264,7 @@ namespace OloEngine::Functional
 
         const f32 savedProgress = weather.m_TransitionProgress;
         const f32 savedWetness = weather.m_Wetness;
+        const WeatherPreset savedBlend = weather.m_Blended;
 
         auto payload = SaveGameSerializer::CaptureSceneState(GetScene());
         ASSERT_GT(payload.size(), 0u);
@@ -293,6 +295,7 @@ namespace OloEngine::Functional
             // mid-storm.
             EXPECT_NEAR(rWeather.m_TransitionProgress, savedProgress, 1.0e-5f);
             EXPECT_NEAR(rWeather.m_Wetness, savedWetness, 1.0e-5f);
+            EXPECT_TRUE(rWeather.m_Blended == savedBlend) << "a frame drawn before the first update shows the saved weather";
 
             const auto& rClouds = view.get<CloudscapeComponent>(entity);
             EXPECT_FLOAT_EQ(rClouds.m_Coverage, 0.91f);
@@ -301,5 +304,23 @@ namespace OloEngine::Functional
             EXPECT_FALSE(rClouds.m_CastCloudShadows);
         }
         EXPECT_TRUE(found) << "restored scene lost the atmosphere director entity";
+
+        // The restored weather goes ON from there: the same step taken in both
+        // scenes gives the same weather. Checked after an update, because the
+        // director used to start the transition again on its first one.
+        ASSERT_GT(savedProgress, 0.0f);
+        ASSERT_LT(savedProgress, 1.0f) << "the save must fall inside the transition, or this proves nothing";
+        const Timestep step{ 0.5f };
+        WeatherSystem::Tick(GetScene(), step);
+        WeatherSystem::Tick(*restored, step);
+        auto weatherView = restored->GetAllEntitiesWith<WeatherStateComponent>();
+        ASSERT_NE(weatherView.begin(), weatherView.end());
+        const auto& resumed = weatherView.get<WeatherStateComponent>(*weatherView.begin());
+        EXPECT_GT(resumed.m_TransitionProgress, savedProgress);
+        EXPECT_FLOAT_EQ(resumed.m_TransitionProgress, weather.m_TransitionProgress);
+        EXPECT_FLOAT_EQ(resumed.m_Blended.CloudCoverage, weather.m_Blended.CloudCoverage);
+        EXPECT_FLOAT_EQ(resumed.m_Blended.SunDimming, weather.m_Blended.SunDimming);
+        EXPECT_FLOAT_EQ(resumed.m_Blended.Haze, weather.m_Blended.Haze);
+        EXPECT_GT(resumed.m_Blended.CloudCoverage, resumed.m_PresetClear.CloudCoverage + 0.01f) << "not back at the clear sky";
     }
 } // namespace OloEngine::Functional
