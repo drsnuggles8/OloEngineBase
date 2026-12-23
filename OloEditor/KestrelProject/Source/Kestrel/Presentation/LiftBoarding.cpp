@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
 
 namespace Kestrel::LiftBoarding
@@ -749,6 +750,70 @@ namespace Kestrel::LiftBoarding
     Stance ClearPlace(const Summit& plan, u32 seats, u32 seat)
     {
         return Leaving(plan, seats, seat, plan.ExitSeconds()).Place;
+    }
+
+    Way WayRound(const glm::vec4& built, glm::vec2 from, glm::vec2 to)
+    {
+        constexpr f32 clear = 0.3f;   // nobody brushes the wall
+        constexpr f32 corner = 1.0f;  // and corners are taken this wide
+        constexpr f32 inFront = 8.0f; // metres of detour that are better than crossing the line
+        const auto blocked = [&](glm::vec2 a, glm::vec2 b)
+        {
+            f32 enter = 0.0f, leave = 1.0f;
+            for (i32 axis = 0; axis < 2; ++axis)
+            {
+                const f32 low = built[axis] - clear, high = built[axis + 2] + clear;
+                const f32 way = b[axis] - a[axis];
+                if (std::abs(way) < 1e-6f)
+                {
+                    if (a[axis] <= low || a[axis] >= high)
+                        return false;
+                    continue;
+                }
+                const f32 one = (low - a[axis]) / way, other = (high - a[axis]) / way;
+                enter = std::max(enter, std::min(one, other));
+                leave = std::min(leave, std::max(one, other));
+            }
+            return enter < leave;
+        };
+        // Clockwise from behind on the left; the last two are in front.
+        const std::array<glm::vec2, 4> corners{ glm::vec2(built.x - corner, built.y - corner), glm::vec2(built.z + corner, built.y - corner),
+                                                glm::vec2(built.z + corner, built.w + corner), glm::vec2(built.x - corner, built.w + corner) };
+        const auto price = [&](sizet at)
+        { return at < 2 ? 0.0f : inFront; };
+        f32 best = std::numeric_limits<f32>::max();
+        std::array<sizet, 2> chosen{ 4, 4 };
+        if (blocked(from, to))
+        {
+            for (sizet one = 0; one < 4; ++one)
+            {
+                if (blocked(from, corners[one]))
+                    continue;
+                if (const f32 length = glm::distance(from, corners[one]) + glm::distance(corners[one], to) + price(one); !blocked(corners[one], to) && length < best)
+                {
+                    best = length;
+                    chosen = { one, 4 };
+                }
+                for (const sizet two : { (one + 1) % 4, (one + 3) % 4 })
+                {
+                    const f32 length = glm::distance(from, corners[one]) + glm::distance(corners[one], corners[two]) + glm::distance(corners[two], to) + price(one) + price(two);
+                    if (!blocked(corners[two], to) && length < best)
+                    {
+                        best = length;
+                        chosen = { one, two };
+                    }
+                }
+            }
+        }
+        Way way;
+        way.Add(Snow(from.x, from.y));
+        for (const sizet at : chosen)
+        {
+            if (at < corners.size())
+                way.Add(Snow(corners[at].x, corners[at].y));
+        }
+        way.Add(Snow(to.x, to.y));
+        return way;
     }
 
     bool Area::Contains(glm::vec2 world) const

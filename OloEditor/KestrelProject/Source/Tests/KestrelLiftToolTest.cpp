@@ -3067,6 +3067,68 @@ namespace Kestrel::Tests
     }
 
     // A queue longer than the ground that is read at first stands on the snow to its end.
+    // Films showed guests flying over the hut to the back of a queue that stands on a hillside.
+    TEST_F(KestrelLiftTool, TheWayToTheBackOfAQueueIsOverTheSnow)
+    {
+        auto& scene = *m_Scene;
+        // Level at the station; 20 m behind it a hill begins.
+        auto& site = StartSite(scene, true, 5'000'000, 256.0f, [](f32, f32 z)
+                               { return 20.0f + 0.4f * std::max(100.0f - z, 0.0f); });
+        const auto built = Build(scene, Line(scene, "kestrel.lift.single_chair", { { 128, 120 }, { 128, 180 } }));
+        ASSERT_NE(built.Record, 0u);
+        Apply(scene, C::kTest, C::ObjectCommand{ built.Record });
+        AdvanceTo(scene, site.TestDurationSeconds);
+        Apply(scene, C::kOpen, C::ObjectCommand{ built.Record });
+        AdvanceUnstaffedTo(scene, kNineOClock);
+        Apply(scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
+        constexpr u32 count = 130;
+        for (u32 i = 0; i < count; ++i)
+            ASSERT_TRUE(Lifts::Join(scene, built.Segment, Lifts::kGuestRiderBit | (i + 1), Lifts::Skill::Expert));
+        GuestCrowd::ProxyWorld world;
+        world.Watching = true;
+        const auto present = [&](f64 now)
+        {
+            LiftVisuals::Present(scene, world.Cableways, now, false);
+            GuestCrowd::Refresh(scene, world);
+        };
+        present(static_cast<f64>(kNineOClock)); // the stations are known from the first picture on
+        const auto& line = world.Cableways.Lines.at(built.Record);
+        const f32 hill = 20.0f + 0.4f * 20.0f;
+        for (u64 id = count - 20; id <= count; id += 5)
+        {
+            SCOPED_TRACE(id);
+            Guests::Guest guest;
+            guest.Id = Lifts::kGuestRiderBit | id;
+            guest.Act = Guests::Activity::WithLift;
+            guest.Where = built.Segment;
+            guest.Since = kNineOClock;
+            GuestCrowd::Passage passage;
+            passage.From = LookAhead::Came::Other;
+            GuestCrowd::Proxy proxy, last;
+            bool steps = false;
+            f32 highest = 0.0f;
+            for (u32 i = 0; i < 30 * 30; ++i)
+            {
+                const f64 now = static_cast<f64>(kNineOClock) + i / 30.0;
+                present(now);
+                ASSERT_TRUE(GuestCrowd::MapGuest(guest, world, now, 0.0f, proxy, passage));
+                const auto snow = C::GroundHeight(scene, { proxy.Position.x, proxy.Position.z });
+                ASSERT_TRUE(snow);
+                ASSERT_NEAR(proxy.Position.y, *snow, 0.25f) << i / 30.0 << " s";
+                const glm::vec3 offset = proxy.Position - line.Stations[0].Origin;
+                const glm::vec4 hut = line.Bottom.Footprint;
+                ASSERT_FALSE(offset.x > hut.x && offset.x < hut.z && offset.z > hut.y && offset.z < hut.w) << "through the station after " << i / 30.0 << " s";
+                if (i > 0)
+                    ASSERT_LT(glm::distance(proxy.Position, last.Position), 0.3f) << i / 30.0 << " s";
+                steps |= proxy.Pose == GuestCrowd::Clip::Shuffle;
+                highest = std::max(highest, proxy.Position.y);
+                last = proxy;
+            }
+            EXPECT_TRUE(steps);
+            EXPECT_GT(highest, hill) << "control: its place is up on the hill";
+        }
+    }
+
     TEST_F(KestrelLiftTool, ALongQueueStandsOnTheSnowToItsEnd)
     {
         auto& scene = *m_Scene;
