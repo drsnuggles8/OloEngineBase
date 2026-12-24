@@ -640,7 +640,7 @@ namespace OloEngine
         // part's texture is completely discarded by AlphaCutoff.
         ResolvedCrownColor ResolveLayerTextureMean(const FoliageLayer& layer)
         {
-            if (!layer.Enabled || !(layer.Density > 0.0f))
+            if (!layer.Enabled || !layer.FollowsForest || !(layer.Density > 0.0f))
                 return { glm::vec3(0.0f), false };
 
             if ((layer.UseAuthoredMesh || layer.UseImpostor) && !layer.MeshPath.IsEmpty())
@@ -953,7 +953,7 @@ namespace OloEngine
 
     glm::vec4 ForestCanopy::ResolveCardAlbedoMean(const FoliageLayer& layer)
     {
-        if (!layer.Enabled || !(layer.Density > 0.0f))
+        if (!layer.Enabled || !layer.FollowsForest || !(layer.Density > 0.0f))
             return glm::vec4(0.0f);
         return PackTextureMean(ResolveCardAlbedoTextureMean(layer));
     }
@@ -1120,7 +1120,7 @@ namespace OloEngine
                     : CanopyLayerTextureSource{};
             const bool hasCached = i < m_ResolvedTextureMeans.Num() && i < m_ResolvedTextureValid.Num() &&
                                    m_ResolvedTextureValid[i] != 0u;
-            if (!layer.Enabled || !(layer.Density > 0.0f))
+            if (!layer.Enabled || !layer.FollowsForest || !(layer.Density > 0.0f))
             {
                 // Preserve cached asset revision across temporary disable/zero-density toggles
                 // when FoliageRenderer kept the layer's resident GPU textures alive.
