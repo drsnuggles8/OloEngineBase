@@ -55,7 +55,7 @@ namespace Kestrel::Signs
     // The player may move a sign this far from where the game puts it.
     inline constexpr f64 kMoveReach = 30.0;
 
-    // Positions are absolute world metres on the ground; a yaw turns a model about +Y.
+    // Positions are absolute world metres on the ground as it is drawn; a yaw turns a model about +Y.
     struct Marker
     {
         u64 Id = 0;     // one sign's own, the same while its run keeps its course
