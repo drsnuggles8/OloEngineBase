@@ -1229,6 +1229,75 @@ namespace Kestrel::Tests
         EXPECT_TRUE(view.Lines.empty());
     }
 
+    // The films showed riders of a rope tow whose handle hung 20 to 40 cm above the hand (#2175).
+    TEST_F(KestrelLiftTool, TheHandleOfARopeTowIsInTheHandAllTheWayUp)
+    {
+        auto& scene = *m_Scene;
+        // 5 to 15 %, so the rope's height over the snow changes on the way.
+        auto& site = StartSite(scene, true, 5'000'000, 256.0f, [](f32, f32 z)
+                               { return 20.0f + 0.10f * z + 0.8f * std::sin(z * 0.06f); });
+        const auto built = Build(scene, Line(scene, "kestrel.lift.rope_tow", { { 40, 20 }, { 40, 120 } }));
+        ASSERT_NE(built.Record, 0u);
+        Apply(scene, C::kTest, C::ObjectCommand{ built.Record });
+        AdvanceTo(scene, site.TestDurationSeconds);
+        Apply(scene, C::kOpen, C::ObjectCommand{ built.Record });
+        constexpr u64 start = 9 * 3600;
+        AdvanceUnstaffedTo(scene, start);
+        Apply(scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
+        for (u64 guest = 11; guest < 14; ++guest)
+            ASSERT_TRUE(Lifts::Join(scene, built.Segment, guest, Lifts::Skill::Expert));
+        LiftVisuals::World world;
+        std::map<i32, f32> before;
+        u32 held = 0, hanging = 0, reached = 0;
+        f32 longest = 0.0f;
+        for (u32 i = 0; i < 58 * 30; ++i)
+        {
+            LiftVisuals::Present(scene, world, static_cast<f64>(start) + i / 30.0, false);
+            const auto& line = world.Lines.at(built.Record);
+            const auto parts = [&](u64 owner) -> const auto&
+            { return scene.TryGetEntityWithUUID(UUID(owner))->GetComponent<InstancedMeshComponent>().Instances; };
+            const auto at = [&](const auto& part, f32 down)
+            { return scene.RebasedToAbsolute(glm::vec3(part.Transform * glm::vec4(0, -down, 0, 1))); };
+            for (i32 grip = 0; grip < line.Grips.Num(); ++grip)
+            {
+                const i32 slot = line.FirstCarrier + grip;
+                const auto handle = at(parts(line.Drawn[1])[slot], LiftVisuals::kHandleDrop);
+                EXPECT_LT(glm::distance(at(parts(line.Drawn[0])[slot], LiftVisuals::kStrapEnd), at(parts(line.Drawn[1])[slot], LiftVisuals::kStrapEnd)), 2e-3f) << "the strap ends at the handle";
+                const auto rider = std::ranges::find_if(world.Riders, [&](const auto& entry)
+                                                        { return entry.second.Grip == grip; });
+                const f32 drop = line.Grips[grip][3].y - handle.y;
+                if (rider == world.Riders.end())
+                {
+                    EXPECT_NEAR(drop, LiftVisuals::kHandleDrop, 1e-3f) << "nobody has it: it hangs";
+                    ++hanging;
+                }
+                else if (const auto& pose = rider->second; pose.Since > line.Bottom.TakenAfter() && pose.FromTop < line.Top.Release)
+                {
+                    // Where the clip has the hand: 0.80 m up the body, which leans with the slope.
+                    const f32 rise = -glm::dot(pose.Snow, glm::vec3(std::sin(line.Yaw), 0.0f, std::cos(line.Yaw))) / pose.Snow.y;
+                    const f32 hand = pose.Transform[3].y + pose.Ahead.y + 0.80f * std::cos(LiftBoarding::LeanOf(rise, pose.Upright));
+                    // Where the level ground of the station ends, the snow comes so near the low rope that
+                    // the strap is all taken up. Then the hand is above the handle, on the strap's place.
+                    const f32 shortest = LiftVisuals::kHandleDrop - 0.99f * (LiftVisuals::kStrapEnd - LiftVisuals::kStrapTop);
+                    if (drop > shortest + 1e-3f)
+                        ASSERT_NEAR(handle.y, hand, 0.01f) << i / 30.0 << " s, " << pose.FromTop << " m from the top";
+                    else
+                        ASSERT_NEAR(hand - handle.y, 0.10f, 0.10f) << i / 30.0 << " s, " << pose.FromTop << " m from the top";
+                    reached += drop > shortest + 1e-3f;
+                    longest = std::max(longest, drop);
+                    ++held;
+                }
+                if (const auto last = before.find(grip); last != before.end())
+                    ASSERT_LT(std::abs(drop - last->second), 0.06f) << i / 30.0 << " s: it moves, it does not jump";
+                before[grip] = drop;
+            }
+        }
+        EXPECT_GT(held, 300u) << "control: somebody rode";
+        EXPECT_GT(reached, held * 9 / 10) << "in the hand for all but the first metres";
+        EXPECT_GT(hanging, 300u);
+        EXPECT_GT(longest, LiftVisuals::kHandleDrop + 0.2f) << "control: the rope was above the hand";
+    }
+
     // A chair hangs by its weight: the seat to the front, further when it is empty, and it
     // takes and loses its rider's weight without a jerk.
     TEST_F(KestrelLiftTool, ChairsHangWithTheSeatToTheFrontAndLessWithSomebodyInThem)

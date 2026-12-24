@@ -18,6 +18,10 @@ namespace Kestrel::LiftVisuals
     inline constexpr f32 kDrumEnd = 1.54f;
     inline constexpr f32 kShankTop = 1.62f;
     inline constexpr f32 kBarDrop = 2.97f;
+    // A rope tow's handle, the same way: its strap stretches between these two, down to the hand.
+    inline constexpr f32 kStrapTop = 0.16f;
+    inline constexpr f32 kStrapEnd = 0.33f;
+    inline constexpr f32 kHandleDrop = 0.42f;
 
     // A chair hangs by its weight, turned about the grip with its seat to the front: radians,
     // empty (13 degrees, the models' surfaces weighed) and with somebody in it (6).
@@ -161,7 +165,8 @@ namespace Kestrel::LiftVisuals
         u64 Boarded = 0;                                    // today, as of the last tick: numbers the queue
         OloEngine::TArray<LiftBoarding::Departure> Leaving; // from the queue's head; empty when not Near
         bool Foreseen = false;                              // Leaving is this frame's forecast, even if nobody leaves soon
-        OloEngine::TArray<f32> DrawnDown;                   // per grip: 0 a T-bar wound in, 1 behind its riders
+        OloEngine::TArray<f32> DrawnDown;                   // per grip: 0 a T-bar wound in or a handle hanging, 1 with its riders
+        OloEngine::TArray<f32> HandAt;                      // per grip of a rope tow: the height its rider's hand has the handle at
         OloEngine::TArray<f32> Loaded;                      // per grip: 0 an empty chair, 1 with somebody in it
         f64 LastBoarded = 1.0e9;                            // drive seconds since a carrier passed the wheel for somebody
         OloEngine::TArray<u64> Owners;

@@ -729,7 +729,10 @@ namespace Kestrel::LiftBoarding
         out.Place.Floor = plan.MarkFloor;
         out.Carried = s;
         out.Look = plan.Type == Kind::Chair ? Pose::BoardChair : Pose::BoardBar;
-        out.Share = s > 0.0f ? 0.5f + 0.5f * s : 0.5f * std::clamp(static_cast<f32>((since + kStepInTo) / (kStepInTo - kReadyAt)), 0.0f, 1.0f);
+        // Knees bent for a chair only in the last second before it comes: nobody sits on nothing for longer.
+        const f64 ready = plan.Type == Kind::Chair ? (plan.Mark.z - reach - plan.CarrierForward) / plan.RopeSpeed : -kReadyAt;
+        const f64 takes = plan.Type == Kind::Chair ? 1.0 : kStepInTo - kReadyAt;
+        out.Share = s > 0.0f ? 0.5f + 0.5f * s : 0.5f * std::clamp(static_cast<f32>((since - ready + takes) / takes), 0.0f, 1.0f);
         return out;
     }
 
