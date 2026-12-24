@@ -508,8 +508,8 @@ namespace OloEngine::Tests
             for (u32 i = 0; i < part.m_IndexCount; ++i)
             {
                 const auto index = moving->GetIndices()[part.m_BaseIndex + i];
-                ASSERT_GE(index, original.m_BaseVertex);
-                ASSERT_LT(index - original.m_BaseVertex, original.m_VertexCount);
+                ASSERT_GE(index, part.m_BaseVertex);
+                ASSERT_LT(index - part.m_BaseVertex, part.m_VertexCount);
                 const auto& p = moving->GetVertices()[index].Position;
                 ASSERT_TRUE(glm::all(glm::greaterThanEqual(p, part.m_BoundingBox.Min)));
                 ASSERT_TRUE(glm::all(glm::lessThanEqual(p, part.m_BoundingBox.Max)));

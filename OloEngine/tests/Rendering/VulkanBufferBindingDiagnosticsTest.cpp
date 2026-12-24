@@ -97,31 +97,40 @@ namespace OloEngine::Tests
         }
     } // namespace
 
-    // #2108: a material block's heap offsets are readable only past the range
+    // #2108: a material block's heap indices are readable only past the range
     // the driver reserves for itself. The GL path's nulls (0 for a 2D map, 2 for
     // a cube) went into a Vulkan block and named the driver's own descriptors.
     TEST(VulkanBufferBindingDiagnostics, MaterialLanesMustNameAnEngineTextureSlot)
     {
-        constexpr u32 kFirst = 96768u;
-        constexpr u32 kStride = 32u;
-        constexpr ShaderHeapSlotRange kSlots{ .FirstByte = kFirst, .EndByte = kFirst + (8192u * kStride), .Stride = kStride };
+        constexpr u32 kFirstByte = 96768u; // NVIDIA's reserved range, of 32-byte descriptors
+        constexpr u32 kFirst = kFirstByte / 32u;
+        constexpr ShaderHeapSlotRange kSlots{ .First = kFirst, .End = kFirst + 8192u };
         const auto readable = [&](const ShaderBindingLayout::PBRMaterialUBO& block)
         { return MaterialHeapLanesAreReadable({ reinterpret_cast<const u8*>(&block), sizeof(block) }, kSlots); };
 
         ShaderBindingLayout::PBRMaterialUBO good{};
-        good.HeapOffsets[0] = glm::uvec4(kFirst, kFirst + kStride, kFirst + (2u * kStride), kFirst + (8191u * kStride));
+        good.HeapOffsets[0] = glm::uvec4(kFirst, kFirst + 1u, kFirst + 2u, kFirst + 8191u);
         good.HeapOffsets[1].x = kFirst;
         EXPECT_TRUE(readable(good));
 
-        // Every lane is checked, and each way of naming no slot is refused.
+        // Every lane is checked, and each way of naming no slot is refused. The
+        // last one is slot 0's byte offset, which a lane held before (102).
         for (u32 lane = 0; lane < 5u; ++lane)
         {
-            for (const u32 bad : { 0u, 2u, kFirst - kStride, kFirst + 1u, kFirst + (8192u * kStride), 0xFFFFFFFFu })
+            for (const u32 bad : { 0u, 2u, kFirst - 1u, kFirst + 8192u, 0xFFFFFFFFu, kFirstByte })
             {
                 auto block = good;
                 block.HeapOffsets[lane / 4u][static_cast<glm::length_t>(lane % 4u)] = bad;
-                EXPECT_FALSE(readable(block)) << "lane " << lane << " offset " << bad;
+                EXPECT_FALSE(readable(block)) << "lane " << lane << " index " << bad;
             }
+        }
+
+        // A map with a single mip level carries the isotropic sampler's bit in its lane (#2168).
+        for (u32 lane = 0; lane < 5u; ++lane)
+        {
+            auto block = good;
+            block.HeapOffsets[lane / 4u][static_cast<glm::length_t>(lane % 4u)] |= HeapBinding::kShaderHeapIsotropicBit;
+            EXPECT_TRUE(readable(block)) << "lane " << lane;
         }
 
         // The thickness lane says "no map" with an offset of its own, so it
@@ -131,6 +140,8 @@ namespace OloEngine::Tests
         thickness.UseThicknessMap = 1;
         EXPECT_FALSE(readable(thickness));
         thickness.ThicknessMapHeapOffset = kFirst;
+        EXPECT_TRUE(readable(thickness));
+        thickness.ThicknessMapHeapOffset = kFirst | HeapBinding::kShaderHeapIsotropicBit;
         EXPECT_TRUE(readable(thickness));
 
         // A block never written, one too short to hold the lanes, and no heap.

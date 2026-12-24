@@ -75,6 +75,7 @@ namespace OloEngine
         constexpr int TONEMAP_REINHARD = 1;
         constexpr int TONEMAP_ACES = 2;
         constexpr int TONEMAP_UNCHARTED2 = 3;
+        constexpr int TONEMAP_AGX = 4;
 
         // =============================================================================
         // TEXTURE LIMITS

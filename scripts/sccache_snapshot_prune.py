@@ -12,19 +12,39 @@ budget the store arithmetic allows (docs/agent-rules/actions-cache-budget.md).
 sccache 0.15 sets an entry's mtime when it serves a hit and writes new entries fresh, so an
 entry whose mtime predates the mark taken before the build was neither. Verified locally
 on 0.15.0: a hit moved its entry's mtime to now and left the other entry's alone.
+
+#2213: the hosted Linux sanitizer jobs had the same fault for months. Their 1300M cap fell below
+the object set as the tree grew, and a least-recently-used cache smaller than its object set
+serves nothing: each miss evicts the entry the build needs next. Reproduced on 0.15.0 with 40
+toy files at a cap of 85 % of their objects: 0 hits on every rebuild of unchanged sources, and
+33 of 40 from the same directory once the cap was raised.
+
+On Linux sccache also keeps a preprocessor cache in <cache>/preprocessor, with its own
+accounting against the same cap. A hit there moves the entry's mtime the same way, so those
+entries are pruned by the same rule.
+
+A second build in the same job can have a small snapshot of its own (`mark --known`, then
+`collect`): the entries that build used and the directory did not hold before. Windows.yml does
+this for the KESTREL configuration, so the main snapshot can be saved before that build starts.
 """
 import argparse
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import time
 
 ENTRY = re.compile(r'[0-9a-f]{64}')
+PREPROCESSOR = 'preprocessor'
+SIZE = re.compile(r'(\d+)([KMGT]?)', re.IGNORECASE)
+# sccache evicts to stay under its cap, so a directory this full has most likely evicted.
+CAP_REACHED = 0.97
 
 
 def entries(directory):
-    """-> (entries, other_bytes). Entries are (path, size, mtime_ns) for <cache>/<x>/<y>/<64 hex>.
+    """-> (entries, other_bytes). Entries are (path, size, mtime_ns) for <cache>/<x>/<y>/<64 hex>
+    and <cache>/preprocessor/<x>/<y>/<z>/<64 hex>.
 
     Every other file is counted, not pruned: its bytes still go into the saved snapshot, so
     they count against the budget.
@@ -35,11 +55,26 @@ def entries(directory):
             continue
         stat = path.stat()
         relative = path.relative_to(directory).parts
-        if len(relative) == 3 and ENTRY.fullmatch(path.name):
+        depth = 5 if relative[0] == PREPROCESSOR else 3
+        if len(relative) == depth and ENTRY.fullmatch(path.name):
             found.append((path, stat.st_size, stat.st_mtime_ns))
         else:
             other_bytes += stat.st_size
     return found, other_bytes
+
+
+def object_bytes(found, directory):
+    """The bytes sccache counts against its cap: the objects, without the preprocessor cache."""
+    return sum(size for path, size, _ in found
+               if path.relative_to(directory).parts[0] != PREPROCESSOR)
+
+
+def parse_size(text):
+    """sccache's own spelling of SCCACHE_CACHE_SIZE: a number with an optional K, M, G or T."""
+    match = SIZE.fullmatch(text.strip())
+    if not match:
+        raise ValueError(f'{text!r} is not a cache size sccache accepts')
+    return int(match[1]) * 1024 ** ' KMGT'.index(match[2].upper() or ' ')
 
 
 def plan(found, since_ns, budget_bytes, other_bytes=0):
@@ -67,11 +102,31 @@ def plan(found, since_ns, budget_bytes, other_bytes=0):
     return untouched + over, report
 
 
-def mark(output):
-    Path(output).write_text(json.dumps({'since_ns': time.time_ns()}) + '\n', encoding='utf-8')
+def mark(output, known=None):
+    state = {'since_ns': time.time_ns()}
+    if known is not None:
+        state['known'] = sorted(path.name for path, _, _ in entries(known)[0])
+    Path(output).write_text(json.dumps(state) + '\n', encoding='utf-8')
 
 
-def prune(cache, mark_file, budget_bytes):
+def collect(cache, mark_file, output, budget_bytes):
+    """Copy the entries used since the mark, and not known at the mark, to a fresh directory."""
+    state = json.loads(Path(mark_file).read_text(encoding='utf-8'))
+    known = set(state['known'])
+    found = [entry for entry in entries(cache)[0] if entry[0].name not in known]
+    drop, report = plan(found, state['since_ns'], budget_bytes)
+    dropped = {path for path, _, _ in drop}
+    if output.exists():
+        shutil.rmtree(output)
+    for path, _, _ in found:
+        if path not in dropped:
+            target = output / path.relative_to(cache)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, target)
+    return report
+
+
+def prune(cache, mark_file, budget_bytes, run_cap=None):
     since_ns = json.loads(Path(mark_file).read_text(encoding='utf-8'))['since_ns']
     found, other_bytes = entries(cache)
     if not found and other_bytes:
@@ -84,7 +139,11 @@ def prune(cache, mark_file, budget_bytes):
         # only lose objects while the save still went over.
         raise ValueError(f'{cache} holds {other_bytes} bytes outside sccache entries, over the '
                          f'{budget_bytes}-byte snapshot budget on their own')
+    run_cap_bytes = parse_size(run_cap) if run_cap else None
     remove, report = plan(found, since_ns, budget_bytes, other_bytes)
+    report['object_bytes'] = object_bytes(found, cache)
+    report['run_cap_reached'] = (run_cap_bytes is not None
+                                 and report['object_bytes'] >= CAP_REACHED * run_cap_bytes)
     if report['touched_entries'] and not report['kept_entries']:
         # Other files fill the budget (or the newest entry alone overflows it): the
         # snapshot would hold no objects, and every run restoring it would go cold.
@@ -95,21 +154,44 @@ def prune(cache, mark_file, budget_bytes):
     return report
 
 
+def budget(args):
+    return f'{args.budget_bytes}-byte snapshot budget'
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest='command', required=True)
     marker = commands.add_parser('mark', help='record the time before the build starts')
     marker.add_argument('--output', required=True)
+    marker.add_argument('--known', help='cache directory whose present entries `collect` must leave out')
+    collector = commands.add_parser('collect', help='copy the entries only this build added to a directory')
+    collector.add_argument('--cache', required=True, type=Path)
+    collector.add_argument('--mark', required=True)
+    collector.add_argument('--output', required=True, type=Path)
+    collector.add_argument('--budget-bytes', type=int, required=True)
     pruner = commands.add_parser('prune', help='delete the entries this build did not use')
     pruner.add_argument('--cache', required=True)
     pruner.add_argument('--mark', required=True)
     pruner.add_argument('--budget-bytes', type=int, required=True)
+    pruner.add_argument('--run-cap', help='SCCACHE_CACHE_SIZE of the build; warn when it was reached')
+    pruner.add_argument('--title', default='Compiler cache', help='heading in the job summary')
     args = parser.parse_args()
     if args.command == 'mark':
-        mark(args.output)
+        mark(args.output, args.known)
+        return 0
+    if args.command == 'collect':
+        try:
+            report = collect(args.cache, args.mark, args.output, args.budget_bytes)
+        except (OSError, ValueError, KeyError) as error:
+            print(f'::error::compiler cache entries not collected, so they are not saved: {error}')
+            return 1
+        print(f"::notice::collected {report['kept_entries']} entries / {report['kept_bytes']} bytes")
+        if report['over_budget_removed']:
+            print(f"::warning::the build added {report['touched_bytes']} bytes of compiler cache, over its "
+                  f"{budget(args)}; left out the {report['over_budget_removed']} entries it used earliest.")
         return 0
     try:
-        report = prune(args.cache, args.mark, args.budget_bytes)
+        report = prune(args.cache, args.mark, args.budget_bytes, args.run_cap)
     except (OSError, ValueError, KeyError) as error:
         print(f'::error::compiler cache snapshot not pruned, so it is not saved: {error}')
         return 1
@@ -125,10 +207,15 @@ def main():
               f"{report['budget_bytes']}-byte snapshot budget; dropped the {report['over_budget_removed']} "
               'entries it used earliest. Re-measure the object set and redo the store arithmetic in '
               'docs/agent-rules/actions-cache-budget.md.')
+    if report['run_cap_reached']:
+        print(f"::warning::the build filled sccache's {args.run_cap} run cap with "
+              f"{report['object_bytes']} bytes of objects, so it evicted entries while it ran. A "
+              'restored snapshot plus a whole new object set must fit: raise SCCACHE_CACHE_SIZE '
+              'for the run (docs/agent-rules/sccache-cap-vs-object-set.md).')
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
     if summary:
         with Path(summary).open('a', encoding='utf-8') as stream:
-            stream.write(f'\n### Windows compiler cache snapshot\n\n{message}\n\n'
+            stream.write(f'\n### {args.title} snapshot\n\n{message}\n\n'
                          f"Budget bytes: {report['budget_bytes']}; over-budget entries dropped: "
                          f"{report['over_budget_removed']}\n")
     return 0

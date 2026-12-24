@@ -453,6 +453,13 @@ namespace OloEngine::Tests
                 << shaderName << " still displaces terrain from an unfiltered height sample";
         }
 
+        // Rock ledges move the surface: a pass without the same cut and the same shift draws
+        // shadows and depth of another mountain.
+        for (const char* shaderName : { "Terrain_PBR.glsl", "Terrain_GBuffer.glsl", "include/TerrainDepthTess_EvaluationStage.glsl" })
+            EXPECT_NE(StripComments(ReadFile(shaderDir / shaderName)).find("oloTerrainLedgeOffset("), std::string::npos) << shaderName;
+        for (const char* shaderName : { "Terrain_PBR.glsl", "Terrain_GBuffer.glsl", "include/TerrainDepthTess_ControlStage.glsl" })
+            EXPECT_NE(StripComments(ReadFile(shaderDir / shaderName)).find("oloTerrainLedgeSegments("), std::string::npos) << shaderName;
+
         const std::string terrainData = StripComments(ReadFile(root / "OloEngine/src/OloEngine/Terrain/TerrainData.cpp"));
         ASSERT_FALSE(terrainData.empty());
         EXPECT_NE(terrainData.find("spec.GenerateMips = true"), std::string::npos)

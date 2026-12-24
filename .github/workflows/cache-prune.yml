@@ -269,7 +269,39 @@ jobs:
             [ "${branch_gone[$b]}" = yes ]
           }
 
+          # TWO TOOLCHAINS LIVE SIDE BY SIDE DURING AN IMAGE ROLL (#2063). GitHub rolls the
+          # `windows-2025` image over days, with a new cl.exe, and hands out both images
+          # meanwhile. `sccache-windows-2025-release` carries the toolchain fingerprint, so
+          # one master run saves under the new one while pull requests on old machines still
+          # restore the old one. The strip below puts both into one group, and the older
+          # was deleted two hours after its last read (2026-12-16): the next runs on the old
+          # image built 2258 objects from nothing, for up to 277 minutes.
+          #
+          # So the newest entry of one superseded fingerprint stays while it is still being
+          # read, but only inside the working ceiling: held_back is decided after the sweep,
+          # when the size of everything that must stay is known.
+          grace_hours=48
+          grace_after=$(date -u -d "${grace_hours} hours ago" +%s)
+          grace_key="^sccache-windows-2025-release-vk[0-9.]+-[0-9a-f]{64}-[0-9]+(-[0-9]+)?$"
+          held_back=''
+
+          delete_entry() { # id size
+            # Never let one failed delete abort the sweep: a cache can be evicted by
+            # GitHub between the listing and the delete, which 404s.
+            if gh api -X DELETE "repos/${GH_REPO}/actions/caches/$1" >/dev/null 2>&1; then
+              deleted=$((deleted + 1))
+              freed=$((freed + $2))
+            else
+              echo "  (already gone)"
+            fi
+          }
+
+          # The key without its run id: two entries with the same one are two snapshots of
+          # one toolchain, and the older of those is worth nothing.
+          lineage() { printf '%s' "$1" | sed -E 's/-[0-9]{6,}(-[0-9]+)?$//'; }
+
           declare -A seen=()
+          declare -A newest_of=()
           kept=0
           deleted=0
           freed=0
@@ -295,6 +327,7 @@ jobs:
             fi
             if [ "$closed_pr" -eq 0 ] && [ "$dead_branch" -eq 0 ] && [ "$unread" -eq 0 ] && [ -z "${seen[$group]:-}" ]; then
               seen[$group]=1
+              newest_of[$group]="$key"
               kept=$((kept + 1))
               kept_bytes=$((kept_bytes + size))
               printf 'keep    %6s MiB  %-28s %s\n' "$((size / 1048576))" "$ref" "$key"
@@ -307,18 +340,34 @@ jobs:
             elif [ "$unread" -eq 1 ]; then
               stale=$((stale + 1))
               printf 'DELETE  %6s MiB  %-28s %s  (not read since %s)\n' "$((size / 1048576))" "$ref" "$key" "$accessed"
+            elif [ -z "$held_back" ] && [ "$ref" = "refs/heads/${default_branch}" ] \
+                 && [[ "$key" =~ $grace_key ]] && [ "$accessed_at" -ge "$grace_after" ] \
+                 && [ "$(lineage "$key")" != "$(lineage "${newest_of[$group]}")" ]; then
+              held_back="${id}"$'\t'"${size}"$'\t'"${key}"
+              continue
             else
               printf 'DELETE  %6s MiB  %-28s %s\n' "$((size / 1048576))" "$ref" "$key"
             fi
-            # Never let one failed delete abort the sweep: a cache can be evicted by
-            # GitHub between the listing and the delete, which 404s.
-            if gh api -X DELETE "repos/${GH_REPO}/actions/caches/${id}" >/dev/null 2>&1; then
-              deleted=$((deleted + 1))
-              freed=$((freed + size))
-            else
-              echo "  (already gone)"
-            fi
+            delete_entry "$id" "$size"
           done < /tmp/caches.tsv
+
+          # The working ceiling; the check at the end of this script has its derivation.
+          headroom_floor_mib=20000
+
+          if [ -n "$held_back" ]; then
+            IFS=$'\t' read -r id size key <<< "$held_back"
+            if [ $(((kept_bytes + size) / 1048576)) -le "$headroom_floor_mib" ]; then
+              kept=$((kept + 1))
+              kept_bytes=$((kept_bytes + size))
+              printf 'keep    %6s MiB  %-28s %s  (superseded toolchain, still read within %s h)\n' \
+                     "$((size / 1048576))" "refs/heads/${default_branch}" "$key" "$grace_hours"
+            else
+              printf 'DELETE  %6s MiB  %-28s %s  (superseded toolchain, no room under %s MiB)\n' \
+                     "$((size / 1048576))" "refs/heads/${default_branch}" "$key" "$headroom_floor_mib"
+              echo "::warning::A superseded Windows toolchain cache was still being read, but keeping it would pass the ${headroom_floor_mib} MiB working ceiling. Runs on the old runner image build cold until the roll ends (#2063)."
+              delete_entry "$id" "$size"
+            fi
+          fi
 
           echo "kept $kept (newest per ref+prefix), deleted $deleted ($stale of them unread for ${age_out_days}+ days), freed $((freed / 1048576)) MiB"
 
@@ -378,8 +427,8 @@ jobs:
           # eviction then took nearly every master entry, `olo-lfs-v1-*` among them. The
           # guard that prevents it runs at save time:
           # .github/actions/save-vcpkg-cache skips a save off master that would cross
-          # this number. Its CEILING_MIB is this value; move the two together.
-          headroom_floor_mib=20000
+          # this number. Its CEILING_MIB is this value; move the two together. It is set
+          # above, where a superseded toolchain entry is weighed against it.
 
           # SUM THE LISTING, NOT `/actions/cache/usage` -- that endpoint LAGS behind
           # deletions, badly. Measured on run 34039757109: this sweep freed 5567 MiB and

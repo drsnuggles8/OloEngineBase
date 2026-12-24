@@ -228,7 +228,7 @@ namespace OloEngine
         }
 
         // This program indexes the descriptor heap with the material block's
-        // byte offsets (ADR 0011 amendment (96)). The same answer
+        // lanes (ADR 0011 amendment (96)). The same answer
         // Shader::ReadsMaterialHeapOffsets() gives for the bound program, asked
         // of a given one.
         [[nodiscard]] bool UsesMaterialHeapArm() const

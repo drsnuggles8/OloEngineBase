@@ -84,7 +84,7 @@ namespace OloEngine::Tests
         constexpr f32 kCloudGroundFadeBand = 0.05f; // mirrors kCloudGroundFadeBand
         f32 CloudGroundFade(f32 cameraWorldY, f32 bottom, f32 top, f32 amount)
         {
-            return amount * SmoothStep(0.0f, kCloudGroundFadeBand, (cameraWorldY - bottom) / (top - bottom));
+            return amount * SmoothStep(-kCloudGroundFadeBand, 0.0f, (cameraWorldY - bottom) / (top - bottom));
         }
 
         // mirrors cloudLayerIntersect() with u_CloudLayer.xy = (bottom, top)
@@ -105,9 +105,9 @@ namespace OloEngine::Tests
 
     TEST(CloudDensityMath, GroundFadeLeavesAViewFromBelowTheLayerAlone)
     {
-        for (const f32 y : { -100.0f, 0.0f, 1799.0f, 1800.0f })
+        for (const f32 y : { -100.0f, 0.0f, 1700.0f, 1745.0f })
             EXPECT_EQ(CloudGroundFade(y, 1800.0f, 2900.0f, 1.0f), 0.0f) << "camera at " << y;
-        EXPECT_FLOAT_EQ(CloudGroundFade(1855.0f, 1800.0f, 2900.0f, 1.0f), 1.0f);
+        EXPECT_FLOAT_EQ(CloudGroundFade(1800.0f, 1800.0f, 2900.0f, 1.0f), 1.0f) << "done before the camera meets the first cloud";
         EXPECT_FLOAT_EQ(CloudGroundFade(17000.0f, 1800.0f, 2900.0f, 1.0f), 1.0f);
         EXPECT_FLOAT_EQ(CloudGroundFade(17000.0f, 1800.0f, 2900.0f, 0.4f), 0.4f);
         EXPECT_EQ(CloudGroundFade(17000.0f, 1800.0f, 2900.0f, 0.0f), 0.0f) << "off by default";
@@ -125,13 +125,15 @@ namespace OloEngine::Tests
         const f32 metresPerMetreDown = 1.0f / std::sin(1.0f);
         f32 opticalDepth = 0.0f;
         f32 last = 1.0f;
-        for (f32 y = kBottom; y < kBottom + 200.0f; y += 1.0f)
+        // Metre by metre, although a quick zoom takes 13 m in a frame: the ground must be clear at every one.
+        for (f32 y = kBottom - 100.0f; y < kBottom + 200.0f; y += 1.0f)
         {
-            const f32 heightFrac = (y - kBottom) / (kTop - kBottom);
-            opticalDepth += kCloudExtinction * kDensity * CloudHeightGradient(heightFrac, 0.0f) * metresPerMetreDown;
+            const f32 heightFrac = std::max((y - kBottom) / (kTop - kBottom), 0.0f);
+            if (y >= kBottom)
+                opticalDepth += kCloudExtinction * kDensity * CloudHeightGradient(heightFrac, 0.0f) * metresPerMetreDown;
             const f32 visible = glm::mix(std::exp(-opticalDepth), 1.0f, CloudGroundFade(y, kBottom, kTop, 1.0f));
-            EXPECT_GT(visible, 0.75f) << "the ground is hidden " << (y - kBottom) << " m into the layer";
-            EXPECT_LT(std::abs(visible - last), 0.02f) << "a jump " << (y - kBottom) << " m into the layer";
+            EXPECT_GT(visible, 0.99f) << "the ground is hidden " << (y - kBottom) << " m into the layer";
+            EXPECT_LT(std::abs(visible - last), 0.005f) << "a jump " << (y - kBottom) << " m into the layer";
             last = visible;
         }
     }

@@ -5,6 +5,7 @@
 #include "OloEngine/Renderer/Crowd/CrowdCull.h"
 #include "OloEngine/Renderer/Debug/RendererProfiler.h"
 #include "OloEngine/Renderer/GltfPhysicalMaterial.h"
+#include "OloEngine/Renderer/MaterialFiltering.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/Renderer3DInternal.h"
 #include "OloEngine/Renderer/Renderer3DDrawHelpers.h"
@@ -723,17 +724,23 @@ namespace OloEngine
         data.thicknessFactor = material.GetThicknessFactor();
         data.attenuationSigma = material.GetAttenuationSigma();
 
-        // PBR texture renderer IDs.
-        data.albedoMapID = material.GetAlbedoMap() ? material.GetAlbedoMap()->GetRHIHandle() : RHI::NullResource;
-        data.metallicRoughnessMapID = material.GetMetallicRoughnessMap() ? material.GetMetallicRoughnessMap()->GetRHIHandle() : RHI::NullResource;
-        data.normalMapID = material.GetNormalMap() ? material.GetNormalMap()->GetRHIHandle() : RHI::NullResource;
-        data.aoMapID = material.GetAOMap() ? material.GetAOMap()->GetRHIHandle() : RHI::NullResource;
-        data.emissiveMapID = material.GetEmissiveMap() ? material.GetEmissiveMap()->GetRHIHandle() : RHI::NullResource;
+        // PBR texture renderer IDs, and which maps have a mip chain to filter.
+        const auto setMap = [&data](RHI::ResourceHandle& id, const Ref<Texture2D>& texture, MaterialMap bit)
+        {
+            id = texture ? texture->GetRHIHandle() : RHI::NullResource;
+            if (texture && texture->GetMipLevelCount() > 1u)
+                data.mippedMaps |= bit;
+        };
+        setMap(data.albedoMapID, material.GetAlbedoMap(), MaterialMapAlbedo);
+        setMap(data.metallicRoughnessMapID, material.GetMetallicRoughnessMap(), MaterialMapMetallicRoughness);
+        setMap(data.normalMapID, material.GetNormalMap(), MaterialMapNormal);
+        setMap(data.aoMapID, material.GetAOMap(), MaterialMapOcclusion);
+        setMap(data.emissiveMapID, material.GetEmissiveMap(), MaterialMapEmissive);
         // The thickness map (issue #1242). Carried for EVERY material kind, not
         // only skin: it is KHR_materials_volume data that a material owns, and
         // gating the upload on the kind would mean a material switched to Skin in
         // the editor sampled nothing until the next resubmission.
-        data.thicknessMapID = material.GetThicknessMap() ? material.GetThicknessMap()->GetRHIHandle() : RHI::NullResource;
+        setMap(data.thicknessMapID, material.GetThicknessMap(), MaterialMapThickness);
         data.environmentMapID = material.GetEnvironmentMap() ? material.GetEnvironmentMap()->GetRHIHandle() : RHI::NullResource;
         data.irradianceMapID = material.GetIrradianceMap() ? material.GetIrradianceMap()->GetRHIHandle() : RHI::NullResource;
         data.prefilterMapID = material.GetPrefilterMap() ? material.GetPrefilterMap()->GetRHIHandle() : RHI::NullResource;
@@ -1158,7 +1165,7 @@ namespace OloEngine
     CommandPacket* Renderer3D::BuildDrawMeshInstancedPacket(const Ref<Mesh>& mesh, std::span<const InstanceData> instances,
                                                             const Material& material, bool isStatic,
                                                             bool& outOverlayRoute, TArray64<u32>& visibleIndices,
-                                                            std::span<const u32> drawLinks)
+                                                            std::span<const u32> drawLinks, bool frustumCull)
     {
         outOverlayRoute = false;
         if (!s_Data.Pipeline->FrameCorePasses.Scene)
@@ -1168,7 +1175,7 @@ namespace OloEngine
         }
         const auto count = static_cast<i32>(instances.size());
         s_Data.Frame.Stats.TotalMeshes += static_cast<u32>(count);
-        if (UsesGPUInstanceCull(instances.size(), isStatic))
+        if (frustumCull && UsesGPUInstanceCull(instances.size(), isStatic))
         {
             auto pending = Ref<PendingInstanceCull>::Create();
             pending->Source = mesh;
@@ -1182,7 +1189,7 @@ namespace OloEngine
 
         // Project all lanes with the same survivor indices. The non-culling
         // route keeps the original order and needs no index array.
-        const bool cullEnabled = s_Data.FrustumCullingEnabled && (isStatic || s_Data.DynamicCullingEnabled);
+        const bool cullEnabled = frustumCull && s_Data.FrustumCullingEnabled && (isStatic || s_Data.DynamicCullingEnabled);
         TArray<glm::mat4> activeTransforms;
         activeTransforms.Reserve(count);
         visibleIndices.Reset();
@@ -1312,7 +1319,7 @@ namespace OloEngine
     }
 
     CommandPacket* Renderer3D::DrawMeshInstanced(const Ref<Mesh>& mesh, std::span<const InstanceData> instances, const Material& material, bool isStatic, u64 ownerKey,
-                                                 std::span<const u32> drawLinks)
+                                                 std::span<const u32> drawLinks, bool frustumCull)
     {
         OLO_PROFILE_FUNCTION();
         if (!mesh || instances.empty() || instances.size() > static_cast<sizet>(std::numeric_limits<i32>::max()))
@@ -1342,7 +1349,7 @@ namespace OloEngine
             // submission here and leave no packet for the caller to resubmit.
             const auto submit = [&](auto members, auto links)
             {
-                if (auto* packet = DrawMeshInstanced(mesh, members, material, isStatic, ownerKey, links))
+                if (auto* packet = DrawMeshInstanced(mesh, members, material, isStatic, ownerKey, links, frustumCull))
                     SubmitPacket(packet);
             };
             if (!ForEachLinkedInstancePacket(instances, drawLinks, submit))
@@ -1386,7 +1393,7 @@ namespace OloEngine
 
         bool overlayRoute = false;
         TArray64<u32> visibleIndices;
-        CommandPacket* packet = BuildDrawMeshInstancedPacket(mesh, instances, material, isStatic, overlayRoute, visibleIndices, drawLinks);
+        CommandPacket* packet = BuildDrawMeshInstancedPacket(mesh, instances, material, isStatic, overlayRoute, visibleIndices, drawLinks, frustumCull);
         if (!packet)
             return nullptr; // entirely culled, alloc failure, or the GPU-cull path already fully handled submission
 

@@ -36,6 +36,11 @@ a backface, every probe went Inactive and was never relit, and realtime GI was s
 `VulkanPassSuite.DdgiCaptureFrontFacingMatchesGlUnderTheCaptureSeam` pins it. Judge GI on Vulkan
 by a probes-off/on A/B of the frame on both backends, never by "the frame looks lit".
 
+**The PBR mesh shaders read facing too** (`include/SurfaceFacing.glsl`, #2155): a new capture that
+draws them with the capture projection needs the same winding, or every surface is lit from its far
+side on Vulkan. Today none does: probe captures go through the main view's graph, and the DDGI,
+impostor and sky bakes have shaders of their own.
+
 ## The story (issue #1264)
 
 `ImpostorBaker` rendered each of the 64 octahedral tiles with
