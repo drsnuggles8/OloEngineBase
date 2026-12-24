@@ -218,6 +218,7 @@ olo_add_game_module(Kestrel
         Tests/GuestCrowdTest.cpp
         Tests/KestrelArrivalTest.cpp
         Tests/KestrelArrivalVisualEvidenceTest.cpp
+        Tests/KestrelFunRunVisualEvidenceTest.cpp
         Tests/KestrelGuestFlowTest.cpp
         Tests/KestrelGuestFlowTestSupport.h
         Tests/KestrelGuestFlowCostTest.cpp
@@ -269,6 +270,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelFixtureTest.cpp
         Tests/KestrelFunRunShapeTest.cpp
         Tests/KestrelFunRunsTest.cpp
+        Tests/KestrelFunRunTestSupport.h
         Tests/KestrelReplayTest.cpp
         Tests/KestrelPisteNetworkTest.cpp
         Tests/KestrelCalendarTest.cpp

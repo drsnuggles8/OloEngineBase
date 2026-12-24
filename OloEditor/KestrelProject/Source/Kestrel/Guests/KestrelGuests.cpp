@@ -865,6 +865,9 @@ namespace Kestrel::Guests
                 case Errand::Ride:
                     if (guest.Day.Injured)
                     {
+                        // Fetched from where it tipped over.
+                        if (const auto* run = FunRuns::Find(context.World, guest.Trip.Run))
+                            guest.Spot = Arrival::Pack(FunRuns::PlaceOn(*run, guest.Trip.Fall));
                         RecoverInjury(context, guest, at);
                         return;
                     }
@@ -952,45 +955,6 @@ namespace Kestrel::Guests
             }
             if (fetched > 0)
                 OLO_WARN("[Kestrel.Guests] {} guests were still on the mountain late at night and were fetched by staff.", fetched);
-        }
-
-        // Where it fell: its Spot, on the middle of the run it skis.
-        u64 FallSpot(const Context& context, const Guest& guest)
-        {
-            if (guest.Trip.Run != 0)
-            {
-                const auto* run = FunRuns::Find(context.World, guest.Trip.Run);
-                return run ? Arrival::Pack(FunRuns::PlaceOn(*run, guest.Trip.Fall)) : guest.Spot;
-            }
-            if (!context.Network)
-                return guest.Spot;
-            const auto corridor = context.Network->GetCorridors().find(guest.Where);
-            if (corridor == context.Network->GetCorridors().end() || corridor->second.Samples.Num() < 2)
-                return guest.Spot;
-            const auto& samples = corridor->second.Samples;
-            const auto span = [&](i32 i)
-            {
-                const f64 x = static_cast<f64>(samples[i].Position.X) - samples[i - 1].Position.X;
-                const f64 z = static_cast<f64>(samples[i].Position.Z) - samples[i - 1].Position.Z;
-                return std::sqrt(x * x + z * z);
-            };
-            f64 length = 0.0;
-            for (i32 i = 1; i < samples.Num(); ++i)
-                length += span(i);
-            f64 left = length * FallPermille(guest) / 1'000.0;
-            for (i32 i = 1; i < samples.Num(); ++i)
-            {
-                const f64 here = span(i);
-                if (left <= here || i + 1 == samples.Num())
-                {
-                    const f64 share = here > 0.0 ? std::min(left / here, 1.0) : 0.0;
-                    const auto a = samples[i - 1].Position, b = samples[i].Position;
-                    return Arrival::Pack({ static_cast<i32>(std::lround(a.X + share * (static_cast<f64>(b.X) - a.X))),
-                                           static_cast<i32>(std::lround(a.Z + share * (static_cast<f64>(b.Z) - a.Z))) });
-                }
-                left -= here;
-            }
-            return guest.Spot;
         }
 
         // The abstract recovery of a world without a ski patrol. A future lift fall

@@ -66,8 +66,8 @@ namespace Kestrel::Tests
             std::ranges::sort(probes, {}, &ProbeRow::Id);
             CanonicalHasher hasher(0);
             hasher.WriteString("kestrel-state");
-            static_assert(StateDigest::kVersion == 29, "a new digest version: bring this definition up to it, then this line");
-            hasher.WriteU32(29); // 16, 17: snowpack (#1737); 18: guest experience (#1746); 19: a lift's supports (#1741); 20: trail authoring (#1742); 21: economy (#1751); 22: operator contracts (#1750); 23: snow operations (#1738); 24: market size and business days (#1866); 25: boarding by the second (#2191); 26: patrol (#1857), reputation (#1860) and ski school (#1859); 27: level pads (#2157); 28: each run's snow (#2169); 29: the guests' coaches (#2209)
+            static_assert(StateDigest::kVersion == 30, "a new digest version: bring this definition up to it, then this line");
+            hasher.WriteU32(30); // 16, 17: snowpack (#1737); 18: guest experience (#1746); 19: a lift's supports (#1741); 20: trail authoring (#1742); 21: economy (#1751); 22: operator contracts (#1750); 23: snow operations (#1738); 24: market size and business days (#1866); 25: boarding by the second (#2191); 26: patrol (#1857), reputation (#1860) and ski school (#1859); 27: level pads (#2157); 28: each run's snow (#2169); 29: the guests' coaches (#2209); 30: toboggan runs (#2185)
             hasher.BeginSection("Kestrel.Clock");
             hasher.WriteI32(clock.StartYear);
             for (const u32 field : { clock.StartMonth, clock.StartDay, clock.TickSeconds, clock.SkiSeasonOpenMonth, clock.SkiSeasonOpenDay,
@@ -117,9 +117,12 @@ namespace Kestrel::Tests
             hasher.WriteI64(0); // food revenue
             for (int reason = 0; reason < 9; ++reason)
                 hasher.WriteU64(0);
-            hasher.WriteU64(0);
-            hasher.WriteU64(0);
-            hasher.WriteU64(0);
+            hasher.WriteU64(0); // arrival sources
+            hasher.WriteU64(0); // coach runs
+            hasher.WriteI64(0); // unposted sled hire
+            hasher.WriteI64(0); // sled hire today
+            hasher.WriteU32(0); // toboggan runs
+            hasher.WriteU64(0); // guests
             hasher.BeginSection("Kestrel.Ledger");
             hasher.WriteU32(static_cast<u32>(Ledger::kAccountCount));
             hasher.WriteU32(ledger.FinancialYearStartMonth);

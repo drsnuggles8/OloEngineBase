@@ -820,8 +820,7 @@ namespace Kestrel::ValleyVisuals
             case Errand::Station:
             case Errand::Home:
                 break;
-            case Errand::None:
-            case Errand::Count:
+            default: // no way, or at a toboggan run (FunRunVisuals)
                 return std::nullopt;
         }
 

@@ -82,7 +82,7 @@ namespace Kestrel::FunRunVisuals
     {
         glm::vec3 Position{ 0.0f };
         f32 Yaw = 0.0f;
-        f32 Roll = 0.0f;
+        glm::vec3 Up{ 0.0f, 1.0f, 0.0f }; // square to what it sits or lies on
         Look Pose = Look::Stand;
         f32 Walked = 0.0f;
         std::optional<Sled> With; // the sled it pulls, sits on or stands beside

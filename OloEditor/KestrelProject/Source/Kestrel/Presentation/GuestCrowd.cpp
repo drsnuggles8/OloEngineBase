@@ -2009,11 +2009,12 @@ namespace Kestrel::GuestCrowd
                 case FunRunVisuals::Look::Sit:
                     out.Pose = Clip::Chair;
                     out.Seconds = animation + 10.0f * Unit(guest.Id, 3);
-                    out.Roll = figure->Roll;
+                    out.Ground = figure->Up; // it leans with its sled
                     break;
                 case FunRunVisuals::Look::Tumble:
-                    out.Pose = Clip::Fall;
-                    out.Hold = kFallHold;
+                    out.Pose = Clip::Lie;
+                    out.Hold = 0.25f * static_cast<f32>(LiesAs(Unit(guest.Id, 68) < 0.5f ? Clip::FallSlide : Clip::FallBack));
+                    out.Ground = figure->Up;
                     break;
             }
             return true;

@@ -441,6 +441,7 @@ namespace Kestrel::FunRunVisuals
                 Figure figure;
                 figure.Yaw = YawOf(way);
                 const f32 lean = std::atan(here.At.Tilt + (Profile(here.At, side + 0.3f) - Profile(here.At, side - 0.3f)) / 0.6f);
+                figure.Up = glm::normalize(glm::vec3(0.0f, 1.0f, 0.0f) - Flat(way) * (way.y / flat) - LeftOf(way) * std::tan(lean));
                 if (down)
                 {
                     const glm::vec3 beside = OnBed(here.At, side) + LeftOf(here.At.Forward) * (here.At.Outside < 0.0f ? -1.0f : 1.0f) * (holds ? 0.9f : 1.6f);
@@ -452,7 +453,6 @@ namespace Kestrel::FunRunVisuals
                 }
                 const glm::vec3 seat = way / flat * (guest.Trip.With == 0 ? -0.05f : holds ? -0.40f : 0.18f);
                 figure.Position = on + seat + glm::vec3(0.0f, kSeat, 0.0f);
-                figure.Roll = lean;
                 figure.Pose = Look::Sit;
                 if (holds)
                     figure.With = Sled{ guest.Id, on, figure.Yaw, std::atan2(way.y, flat), lean };

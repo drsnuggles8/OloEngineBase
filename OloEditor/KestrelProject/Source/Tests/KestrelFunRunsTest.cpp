@@ -8,6 +8,7 @@
 #include "OloEnginePCH.h"
 
 #include "KestrelConstructionTestSupport.h"
+#include "KestrelFunRunTestSupport.h"
 
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Economy/KestrelEconomy.h"
@@ -17,13 +18,16 @@
 #include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Network/KestrelTrailTool.h"
+#include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
+#include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Snow/KestrelSnowOperations.h"
 #include "Kestrel/Weather/KestrelGeoReference.h"
 #include "Kestrel/Weather/KestrelWeatherComponent.h"
 
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
+#include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Terrain/TerrainData.h"
 
 #include <gtest/gtest.h>
@@ -31,6 +35,7 @@
 #include <algorithm>
 #include <array>
 #include <fstream>
+#include <iostream>
 #include <string_view>
 
 namespace Kestrel::Tests
@@ -265,6 +270,102 @@ namespace Kestrel::Tests
         EXPECT_NE(refused.Verdict.Reason.find("toboggan run"), std::string::npos) << refused.Verdict.Reason;
         // Beside it another one fits.
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, F::kBuild, Winding(*m_Scene, 150)));
+    }
+
+    // A building's terrace (#2157) reaches farther than its walls: it may not move the snow a run was laid on.
+    TEST_F(KestrelFunRuns, NothingBuiltLaterMovesTheGroundUnderARun)
+    {
+        ASSERT_NO_FATAL_FAILURE(StartHill(*m_Scene));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, F::kBuild, Winding(*m_Scene)));
+        const C::Record run = Last(*m_Scene);
+        bool overlapped = false, moved = false, accepted = false;
+        // Away from the finish at (496, 500), across the slope.
+        for (f32 z = 500.0f; z > 460.0f && !accepted; z -= 0.5f)
+        {
+            const auto quote = C::QuotePlacement(*m_Scene, C::BuildingAt(ContentRef::FromId("kestrel.building.hut"), 0, 494.0f, z));
+            accepted = quote.Verdict.Accepted;
+            overlapped = overlapped || quote.Verdict.Reason.find("already runs here") != std::string::npos;
+            moved = moved || quote.Verdict.Reason.find("move the ground under the toboggan run Larch run") != std::string::npos;
+        }
+        EXPECT_TRUE(overlapped);
+        EXPECT_TRUE(moved) << "a terrace that reaches under the run";
+        EXPECT_TRUE(accepted) << "a little farther away it fits";
+    }
+
+    // ── The start valley ────────────────────────────────────────────────────
+
+    // The order a player acts in: the first picture before anything is built, then a run, then its
+    // guests, who come by coach and from the village of their own accord and all go home again.
+    TEST_F(KestrelFunRuns, GuestsOfTheStartValleyComeToSledAndGoHome)
+    {
+        ResetWaterSystems();
+        auto scene = Scene::Create();
+        ASSERT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets" / "Scenes" / "KestrelStart.olo"));
+        scene->SetRenderingEnabled(false);
+        scene->PinGameContent();
+        scene->PrepareNewGameWorld({ .Seed = std::nullopt, .Data = Kestrel::World::MidwinterStart() });
+        Clock::Ensure(*scene).Pacing.Speed = 0;
+        Clock::Ensure(*scene).StepBudgetMicroseconds = 0;
+        scene->OnUpdateRuntime(Timestep{ 0.0f });
+        GuestCrowd::ProxyWorld world;
+        GuestCrowd::Refresh(*scene, world);
+        ASSERT_TRUE(world.FunRuns.Tracks.empty());
+
+        const auto command = ValleyRun(*scene);
+        const auto quote = C::GetRunPreview(*scene, command);
+        ASSERT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
+        const u64 id = OpenRun(*scene, command);
+        ASSERT_FALSE(HasFatalFailure());
+        const auto& run = *F::Find(*scene, id);
+        ASSERT_TRUE(F::WalkFromArrival(*scene, F::FootOf(run))) << "people can walk there from the coach";
+        GuestCrowd::Refresh(*scene, world);
+        ASSERT_TRUE(world.FunRuns.Tracks.contains(id));
+        EXPECT_EQ(world.FunRuns.Tracks.at(id).Slices.Num(), run.Run.Line.Num());
+
+        const u64 today = Clock::Now(*scene) / kSecondsPerDay * kSecondsPerDay + kSecondsPerDay;
+        ASSERT_NO_FATAL_FAILURE(Forward(*scene, today + 7 * kHour));
+        u32 seen = 0, onSleds = 0, byCoach = 0, onFoot = 0;
+        for (u64 when = today + 8 * kHour; when <= today + 18 * kHour; when += 600)
+        {
+            ASSERT_NO_FATAL_FAILURE(Forward(*scene, when));
+            GuestCrowd::Refresh(*scene, world);
+            const auto now = static_cast<f64>(when);
+            for (const G::Guest& guest : G::Find(*scene)->Present)
+            {
+                if (guest.Act == G::Activity::Departed)
+                    continue;
+                EXPECT_EQ(guest.Trip.Run, id) << "there is no lift, so nobody comes to ski";
+                byCoach += guest.Act == G::Activity::Travelling && guest.FromVillage == 0;
+                onFoot += guest.Act == G::Activity::Walking && guest.FromVillage != 0;
+                if (!G::IsAtRun(guest.Act) || guest.Since >= when)
+                    continue;
+                GuestCrowd::Proxy proxy;
+                ASSERT_TRUE(GuestCrowd::MapGuest(guest, world, now, 0.0f, proxy)) << static_cast<u32>(guest.About);
+                ++seen;
+                onSleds += guest.Act == G::Activity::Sledding ? 1 : 0;
+                const auto ground = C::GroundHeight(*scene, { proxy.Position.x, proxy.Position.z });
+                ASSERT_TRUE(ground);
+                EXPECT_NEAR(proxy.Position.y, *ground, 2.5f) << "errand " << static_cast<u32>(guest.About);
+                f32 away = 1.0e9f;
+                for (const F::Step& step : run.Run.Line)
+                    away = std::min(away, glm::distance(glm::vec2(proxy.Position.x, proxy.Position.z), glm::vec2(static_cast<f32>(step.X), static_cast<f32>(step.Z)) * 0.01f));
+                EXPECT_LT(away, 25.0f) << "errand " << static_cast<u32>(guest.About);
+            }
+        }
+        const auto& guests = *G::Find(*scene);
+        const auto* day = F::StateOf(guests, id);
+        ASSERT_NE(day, nullptr);
+        std::cout << "[FunRuns] valley: arrived=" << guests.ArrivedToday << " riders=" << day->Riders << " rides=" << day->Rides << " again=" << day->Again
+                  << " falls=" << day->Falls << " top=" << day->TopSpeed << " seen=" << seen << " on_sleds=" << onSleds << '\n';
+        EXPECT_GT(guests.ArrivedToday, 20u);
+        EXPECT_GT(byCoach, 0u);
+        EXPECT_GT(onFoot, 0u);
+        EXPECT_GT(onSleds, 0u);
+        EXPECT_GT(day->Riders, guests.ArrivedToday * 8 / 10);
+        EXPECT_GT(day->Again, day->Riders / 2);
+        EXPECT_EQ(G::CensusOf(guests).Present, 0u);
+        EXPECT_EQ(guests.LeftToday[static_cast<u32>(G::Departure::NoTerrain)], 0u);
+        EXPECT_EQ(guests.LeftToday[static_cast<u32>(G::Departure::Recovered)], 0u);
     }
 
     // ── A day of sledding ───────────────────────────────────────────────────
