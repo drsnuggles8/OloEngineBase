@@ -99,23 +99,23 @@ range are still the model's.
 on level ground at both station heights through the whole record, without skiers or drift, and reads
 it when the observer read, after 06:00. A winter is November to April. It counts when at least 165
 days have a measured depth and 172 have measured temperature and precipitation. Set
-`OLO_KESTREL_SNOW_HISTORY=1` to print every winter.
+`OLO_KESTREL_SNOW_HISTORY=1` to print every winter and the error breakdown below.
 
 | Mean depth, cm | Winters | Measured | Simulated | Error | A day is off by | A winter is off by | Correlation of winters | Days with 30 cm, measured / simulated |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | **Zell am See, 766 m** | 72 | 12.6 | 10.2 | −19% | 7.0 | 5.3 | 0.70 | 30 / 25 |
-| 1950–1959 | 10 | 14.3 | 13.6 | −5% | 6.0 | 1.4 | 0.98 | 43 / 34 |
-| 1960–1969 | 10 | 13.0 | 15.5 | +19% | 6.2 | 3.8 | 0.89 | 33 / 44 |
-| 1970–1983 | 13 | 11.0 | 14.1 | +28% | 7.6 | 5.4 | 0.82 | 25 / 35 |
-| 1984–1999 | 16 | 15.5 | 7.7 | −50% | 8.8 | 8.0 | 0.77 | 37 / 17 |
-| 2000–2012 | 11 | 14.1 | 6.6 | −53% | 9.2 | 8.7 | 0.76 | 28 / 18 |
+| 1950–1959 | 10 | 14.3 | 13.6 | −5% | 6.0 | 1.5 | 0.97 | 43 / 34 |
+| 1960–1969 | 10 | 13.0 | 15.5 | +19% | 6.1 | 3.8 | 0.89 | 33 / 44 |
+| 1970–1983 | 13 | 11.0 | 14.2 | +29% | 7.6 | 5.6 | 0.82 | 25 / 36 |
+| 1984–1999 | 16 | 15.5 | 7.7 | −50% | 8.8 | 8.0 | 0.76 | 37 / 17 |
+| 2000–2012 | 11 | 14.1 | 6.7 | −52% | 9.2 | 8.7 | 0.76 | 28 / 18 |
 | 2013–2025 | 12 | 7.4 | 5.2 | −30% | 3.6 | 2.9 | 0.90 | 13 / 8 |
 | **Schmittenhöhe, 1,964 m** | 52 | 108.2 | 90.6 | −16% | 43.4 | 34.9 | 0.67 | 155 / 128 |
-| 1950–1959 | 10 | 128.5 | 73.3 | −43% | 62.2 | 55.2 | 0.77 | 157 / 128 |
-| 1960–1969 | 10 | 123.0 | 99.8 | −19% | 45.1 | 27.8 | 0.63 | 158 / 139 |
-| 1970–1983 | 11 | 108.2 | 136.7 | +26% | 40.9 | 33.3 | 0.95 | 160 / 151 |
-| 1984–1999 | 16 | 95.4 | 73.9 | −23% | 37.7 | 32.1 | 0.82 | 151 / 109 |
-| 2000–2012 | 5 | 79.2 | 58.7 | −26% | 25.9 | 21.2 | 0.40 | 142 / 123 |
+| 1950–1959 | 10 | 128.5 | 73.3 | −43% | 62.2 | 55.2 | 0.78 | 157 / 128 |
+| 1960–1969 | 10 | 123.0 | 99.6 | −19% | 45.2 | 27.9 | 0.63 | 158 / 139 |
+| 1970–1983 | 11 | 108.2 | 136.9 | +27% | 41.0 | 33.4 | 0.95 | 160 / 151 |
+| 1984–1999 | 16 | 95.4 | 74.0 | −22% | 37.6 | 32.0 | 0.82 | 151 / 108 |
+| 2000–2012 | 5 | 79.2 | 58.9 | −26% | 25.8 | 21.2 | 0.41 | 142 / 123 |
 
 **In short:** rich and poor winters come out in roughly their real order. The snow is about a sixth
 too shallow at both heights over the whole record. Single decades are off by up to half, and single
@@ -124,18 +124,21 @@ winters by more: 1989/90 on Schmittenhöhe had 63 cm and gets 11, 1974/75 had 19
 ### Where it is off, and why
 
 1. **The mountain's gauge.** The error on Schmittenhöhe follows the jump in catch described
-   above: too little snow in the 1950s, too much in the 1970s. Fresh snow measured on cold days
-   confirms it: 1.7 cm per millimetre of gauge water in the 1950s, 0.9 in the 1970s. The game's
-   constant catch correction cannot follow that. Without it the bias would be −40%.
-2. **The valley sits at 0 °C.** Its winter mean is −0.2 °C in the 1950s and 1.1 °C after 1984.
-   Lowering the readings by 0.5 °C raises the simulated snow of 1984–1999 by 45%, so the
-   change of site alone moves the result from one side to the other.
-3. **Wet days near freezing.** On days with 5 mm or more and a mean of 0 to 1 °C the valley gained about
-   0.3 cm per millimetre, and the simulation 0.02. The game gives a wet, overcast day the same
-   temperature range as a clear one, so its afternoon rains and melts.
-4. **Fresh snow settles too fast.** A cold storm day of 11 to 15 mm raised the measured depth on
-   the mountain by 11 to 15 cm and the simulated one by 6 to 8. On the cold dry days after it the
-   measured snow sank 2 to 4 cm a day and the simulated snow did not move.
+   above: too little snow in the 1950s, too much in the 1970s. Depth gained on cold wet days
+   (≤ −3 °C, ≥ 5 mm) confirms it: 1.3 cm per millimetre of gauge water in the 1950s, 0.8 in the
+   1970s. The game's constant catch correction cannot follow that. Without it the bias would be
+   −39% (66.0 cm against 108.2 cm).
+2. **The valley sits at 0 °C.** Its winter mean is −0.2 °C in the 1950s and 1.7 °C in 1984–2025.
+   Lowering the valley readings by 0.5 °C raises the simulated snow of 1984–1999 by 42% (from
+   7.7 to 11.0 cm), so the change of site alone moves the result from one side to the other.
+3. **Wet days near freezing.** On days with 5 mm or more and a mean of 0 to 1 °C (196 days) the
+   valley gained 0.30 cm per millimetre, and the simulation 0.03. The game gives a wet, overcast
+   day the same temperature range as a clear one, so its afternoon rains and melts.
+4. **Fresh snow settles too fast.** A cold storm day (≤ −3 °C, 11 to 15 mm, 234 days) raised the
+   measured depth on the mountain by 10 to 20 cm (median 10.0) and the simulated one by 3.1 to
+   9.9 cm (median 5.8). On the cold dry day after it (36 days), the simulated snow settled by
+   1.6 to 3.0 cm (median 2.5) while the measured depth had a median change of 0.0 cm
+   (interquartile range −5.0 to 0.0 cm).
 
 Nothing was tuned here. Points 3 and 4 are properties of the model and can be improved for every
 weather source. Points 1 and 2 are properties of the record: a historical mode can only repair them by

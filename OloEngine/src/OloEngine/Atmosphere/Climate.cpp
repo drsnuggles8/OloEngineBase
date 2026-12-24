@@ -115,12 +115,13 @@ namespace OloEngine::Climate
         }
 
         // The amount roll that gives this much water on a wet day of the month.
-        f32 AmountRoll(const MonthNormals& normals, u32 daysInMonth, f32 precipitationMm)
+        f32 AmountRoll(const MonthNormals& normals, u32 daysInMonth, f32 precipitationMm, f32 temperatureC)
         {
             const f32 wetDays = std::min(normals.WetDays, static_cast<f32>(daysInMonth));
-            if (wetDays <= 0.0f || normals.PrecipitationMm <= 0.0f)
+            const f32 phaseScale = temperatureC <= kSnowTemperatureC ? normals.ColdPrecipitationScale : normals.WarmPrecipitationScale;
+            if (wetDays <= 0.0f || normals.PrecipitationMm <= 0.0f || phaseScale <= 0.0f)
                 return 0.5f;
-            const f32 amount = precipitationMm * wetDays / normals.PrecipitationMm;
+            const f32 amount = precipitationMm * wetDays / (normals.PrecipitationMm * phaseScale);
             return std::sqrt(std::clamp((amount - 0.25f) / 2.25f, 0.0f, 1.0f));
         }
 
@@ -265,21 +266,30 @@ namespace OloEngine::Climate
         }
         const bool valleyWet = valleyWater ? *valleyWater > 0.0f : drawn.Wet < valleyChance;
         const bool summitWet = summitWater ? *summitWater > 0.0f : drawn.Wet < summitChance;
-        // The larger of the two storms sets how long it lasts.
-        const f32 valleyAmount = valleyWater && valleyWet ? AmountRoll(valley, daysInMonth, *valleyWater) : 0.0f;
-        const f32 summitAmount = summitWater && summitWet ? AmountRoll(summit, daysInMonth, *summitWater) : 0.0f;
-        if ((valleyWater && valleyWet) || (summitWater && summitWet))
-            drawn.Amount = std::max(valleyAmount, summitAmount);
-
-        Day day;
-        day.PrecipitationStartHour = static_cast<u8>(24.0f * drawn.PrecipitationWindow);
-        day.PrecipitationHours = static_cast<u8>(3.0f + 15.0f * drawn.Amount);
-
         // The summit's anomaly is shared * valley + own * independent, where shared² + own² = 1.
         const f32 shared = summit.SharedTemperatureWeight;
         const f32 own = IndependentWeight(summit);
         const f32 valleyDraw = (previous ? previous->TemperatureAnomaly * kTemperatureMemory : 0.0f) + SignedUniform(drawn.Temperature);
         const f32 summitDraw = (previous ? previous->SummitTemperatureAnomaly * kTemperatureMemory : 0.0f) + SignedUniform(drawn.SummitTemperature);
+
+        Day day;
+        // The larger of the two storms sets how long it lasts.
+        const auto stationTemperature = [&](const StationNormals& station, const std::optional<f32>& measuredTemperature, f32 anomaly)
+        {
+            return measuredTemperature ? *measuredTemperature : GenerateStation(station, month, daysInMonth, anomaly, day, true, drawn).TemperatureC;
+        };
+        const f32 valleyAmount = valleyWater && valleyWet
+                                     ? AmountRoll(valley, daysInMonth, *valleyWater, stationTemperature(normals.Valley, measured.Station.TemperatureC, valleyDraw))
+                                     : 0.0f;
+        const f32 summitAmount = summitWater && summitWet
+                                     ? AmountRoll(summit, daysInMonth, *summitWater,
+                                                  stationTemperature(normals.Summit, measured.Summit.TemperatureC, shared * valleyDraw + own * summitDraw))
+                                     : 0.0f;
+        if ((valleyWater && valleyWet) || (summitWater && summitWet))
+            drawn.Amount = std::max(valleyAmount, summitAmount);
+
+        day.PrecipitationStartHour = static_cast<u8>(24.0f * drawn.PrecipitationWindow);
+        day.PrecipitationHours = static_cast<u8>(3.0f + 15.0f * drawn.Amount);
         const auto valleyMeasured = TemperatureAnomalyOf(normals.Valley, month, daysInMonth, day, valleyWet, drawn, measured.Station.TemperatureC);
         const auto summitMeasured = TemperatureAnomalyOf(normals.Summit, month, daysInMonth, day, summitWet, drawn, measured.Summit.TemperatureC);
         f32 valleyAnomaly = valleyMeasured.value_or(valleyDraw);

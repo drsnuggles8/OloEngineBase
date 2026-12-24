@@ -367,9 +367,15 @@ namespace Kestrel::Tests
 
         using Depths = std::array<std::vector<f64>, 2>; // cm per day of the record, valley and summit
 
+        struct SimulationOptions
+        {
+            bool CatchCorrection = true;
+            f32 ValleyTemperatureShiftC = 0.0f;
+        };
+
         // Level ground at the two station heights, no skiers and no drift: the snow column of
         // the game under the game's hourly weather. Read when the observer reads, after 06:00.
-        Depths SimulateDepths(WeatherRun run, const Climate::RegionalNormals& normals)
+        Depths SimulateDepths(WeatherRun run, const Climate::RegionalNormals& normals, const SimulationOptions& options = {})
         {
             Depths depths;
             std::array<Snowpack::Column, 2> columns{};
@@ -377,7 +383,8 @@ namespace Kestrel::Tests
             for (u32 index = 0; index < kRecordDays; ++index)
             {
                 const auto date = RecordDate(index);
-                const auto day = run.Open(date).Weather;
+                auto day = run.Open(date).Weather;
+                day.Station.TemperatureC += options.ValleyTemperatureShiftC;
                 std::array<Climate::SiteDay, 2> sites;
                 for (sizet station = 0; station < 2; ++station)
                     sites[station] = Weather::PrepareSiteDay(day, normals, date.Month - 1, altitudes[station], {}, {});
@@ -389,7 +396,8 @@ namespace Kestrel::Tests
                                                                   .MirrorAzimuth = true });
                     for (sizet station = 0; station < 2; ++station)
                     {
-                        (void)Snowpack::AdvanceHour(columns[station], Snow::ForcingOf(Climate::SampleHour(day, sky, sites[station]), altitudes[station]), Snow::kAlpine);
+                        const f32 forcingAltitude = options.CatchCorrection ? altitudes[station] : 0.0f;
+                        (void)Snowpack::AdvanceHour(columns[station], Snow::ForcingOf(Climate::SampleHour(day, sky, sites[station]), forcingAltitude), Snow::kAlpine);
                         if (hour == 6)
                             depths[station].push_back(columns[station].DepthMm() / 10.0);
                     }
@@ -479,6 +487,135 @@ namespace Kestrel::Tests
                         score.DailyError, score.WinterError, score.Correlation, score.MeasuredPeak, score.SimulatedPeak,
                         score.MeasuredSkiable, score.SimulatedSkiable);
         }
+
+        f64 Percentile(std::vector<f64> values, f64 fraction)
+        {
+            if (values.empty())
+                return 0.0;
+            std::ranges::sort(values);
+            const f64 position = fraction * static_cast<f64>(values.size() - 1);
+            const auto low = static_cast<sizet>(position);
+            const auto high = std::min(low + 1, values.size() - 1);
+            return values[low] + (values[high] - values[low]) * (position - static_cast<f64>(low));
+        }
+
+        void PrintErrorBreakdown(const Weather::WeatherHistory& history, const Depths& baseline, const Depths& noCatch, const Depths& cooledValley)
+        {
+            const auto summitNoCatch = Summarize(Compare(history, HistoryStation::Summit, noCatch[1]), 1950, 2025);
+            std::printf("Snow history diagnostic summit without catch correction: measured %.1f simulated %.1f (%+.0f%%)\n",
+                        summitNoCatch.Measured, summitNoCatch.Simulated, 100.0 * (summitNoCatch.Simulated / summitNoCatch.Measured - 1.0));
+
+            const auto valleyBase84 = Summarize(Compare(history, HistoryStation::Valley, baseline[0]), 1984, 1999);
+            const auto valleyCool84 = Summarize(Compare(history, HistoryStation::Valley, cooledValley[0]), 1984, 1999);
+            std::printf("Snow history diagnostic valley 1984-1999 (-0.5 C): baseline %.2f cm, shifted %.2f cm (%+.0f%%)\n",
+                        valleyBase84.Simulated, valleyCool84.Simulated, 100.0 * (valleyCool84.Simulated / valleyBase84.Simulated - 1.0));
+
+            // Valley winter (Nov-Apr) mean temperatures: 1950s vs 1984-2025.
+            f64 temp50s = 0.0;
+            u32 count50s = 0;
+            f64 tempAfter84 = 0.0;
+            u32 countAfter84 = 0;
+            // Summit cold-day fresh snow per mm in 1950s vs 1970s.
+            f64 snow50s = 0.0;
+            f64 water50s = 0.0;
+            f64 snow70s = 0.0;
+            f64 water70s = 0.0;
+            // Valley wet days near freezing (0..1 C, >= 5 mm).
+            f64 nearFreezeMeasGain = 0.0;
+            f64 nearFreezeSimGain = 0.0;
+            f64 nearFreezeWater = 0.0;
+            u32 nearFreezeDays = 0;
+            // Summit cold storm days (<= -3 C, 11..15 mm) and cold dry days after them.
+            std::vector<f64> stormMeas;
+            std::vector<f64> stormSim;
+            std::vector<f64> settleMeas;
+            std::vector<f64> settleSim;
+
+            for (u32 index = 0; index + 1 < kRecordDays; ++index)
+            {
+                const auto date = RecordDate(index);
+                const auto next = RecordDate(index + 1);
+                const auto today = history.MeasuredOn(date);
+                const bool winter = date.Month >= 11 || date.Month <= 4;
+                const i32 winterYear = date.Month >= 11 ? date.Year : date.Year - 1;
+                if (winter && today.Station.TemperatureC)
+                {
+                    if (winterYear >= 1950 && winterYear <= 1959)
+                    {
+                        temp50s += *today.Station.TemperatureC;
+                        ++count50s;
+                    }
+                    else if (winterYear >= 1984 && winterYear <= 2024)
+                    {
+                        tempAfter84 += *today.Station.TemperatureC;
+                        ++countAfter84;
+                    }
+                }
+                if (today.Station.TemperatureC && today.Station.PrecipitationMm &&
+                    *today.Station.TemperatureC >= 0.0f && *today.Station.TemperatureC <= 1.0f && *today.Station.PrecipitationMm >= 5.0f)
+                {
+                    const auto d0 = history.SnowDepthCm(HistoryStation::Valley, date);
+                    const auto d1 = history.SnowDepthCm(HistoryStation::Valley, next);
+                    if (d0 && d1)
+                    {
+                        nearFreezeMeasGain += *d1 - *d0;
+                        nearFreezeSimGain += baseline[0][index + 1] - baseline[0][index];
+                        nearFreezeWater += *today.Station.PrecipitationMm;
+                        ++nearFreezeDays;
+                    }
+                }
+                if (today.Summit.TemperatureC && today.Summit.PrecipitationMm && *today.Summit.TemperatureC <= -3.0f)
+                {
+                    const auto d0 = history.SnowDepthCm(HistoryStation::Summit, date);
+                    const auto d1 = history.SnowDepthCm(HistoryStation::Summit, next);
+                    if (d0 && d1)
+                    {
+                        if (*today.Summit.PrecipitationMm >= 5.0f)
+                        {
+                            if (winterYear >= 1950 && winterYear <= 1959)
+                            {
+                                snow50s += *d1 - *d0;
+                                water50s += *today.Summit.PrecipitationMm;
+                            }
+                            else if (winterYear >= 1970 && winterYear <= 1979)
+                            {
+                                snow70s += *d1 - *d0;
+                                water70s += *today.Summit.PrecipitationMm;
+                            }
+                        }
+                        if (*today.Summit.PrecipitationMm >= 11.0f && *today.Summit.PrecipitationMm <= 15.0f)
+                        {
+                            stormMeas.push_back(*d1 - *d0);
+                            stormSim.push_back(baseline[1][index + 1] - baseline[1][index]);
+                            if (index + 2 < kRecordDays)
+                            {
+                                const auto after = history.MeasuredOn(next);
+                                const auto d2 = history.SnowDepthCm(HistoryStation::Summit, RecordDate(index + 2));
+                                if (after.Summit.TemperatureC && after.Summit.PrecipitationMm && d2 &&
+                                    *after.Summit.TemperatureC <= -3.0f && *after.Summit.PrecipitationMm <= 0.0f)
+                                {
+                                    settleMeas.push_back(*d2 - *d1);
+                                    settleSim.push_back(baseline[1][index + 2] - baseline[1][index + 1]);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            std::printf("Snow history diagnostic valley winter mean temp: 1950s %.1f C (%u d), 1984-2025 %.1f C (%u d)\n",
+                        count50s ? temp50s / count50s : 0.0, count50s, countAfter84 ? tempAfter84 / countAfter84 : 0.0, countAfter84);
+            std::printf("Snow history diagnostic summit cold-day depth gain per mm: 1950s %.2f cm/mm, 1970s %.2f cm/mm\n",
+                        water50s > 0.0 ? snow50s / water50s : 0.0, water70s > 0.0 ? snow70s / water70s : 0.0);
+            std::printf("Snow history diagnostic valley wet 0..1 C (>=5 mm, %u days): measured %.2f cm/mm, simulated %.2f cm/mm\n",
+                        nearFreezeDays, nearFreezeWater > 0.0 ? nearFreezeMeasGain / nearFreezeWater : 0.0,
+                        nearFreezeWater > 0.0 ? nearFreezeSimGain / nearFreezeWater : 0.0);
+            std::printf("Snow history diagnostic summit cold storm 11..15 mm (%zu days): measured IQR %.1f..%.1f (med %.1f) cm, simulated IQR %.1f..%.1f (med %.1f) cm\n",
+                        stormMeas.size(), Percentile(stormMeas, 0.25), Percentile(stormMeas, 0.75), Percentile(stormMeas, 0.5),
+                        Percentile(stormSim, 0.25), Percentile(stormSim, 0.75), Percentile(stormSim, 0.5));
+            std::printf("Snow history diagnostic summit cold dry day after storm (%zu days): measured IQR %.1f..%.1f (med %.1f) cm, simulated IQR %.1f..%.1f (med %.1f) cm\n",
+                        settleMeas.size(), Percentile(settleMeas, 0.25), Percentile(settleMeas, 0.75), Percentile(settleMeas, 0.5),
+                        Percentile(settleSim, 0.25), Percentile(settleSim, 0.75), Percentile(settleSim, 0.5));
+        }
     } // namespace
 
     TEST_F(KestrelWeatherHistory, SimulatedSnowDepthFollowsTheMeasuredWinters)
@@ -514,6 +651,12 @@ namespace Kestrel::Tests
             EXPECT_GT(score.Correlation, 0.5);
             EXPECT_LT(control.Correlation, score.Correlation - 0.2);
             EXPECT_NEAR(score.Simulated / score.Measured, 1.0, 0.35);
+        }
+        if (Env::Get("OLO_KESTREL_SNOW_HISTORY"))
+        {
+            const auto noCatch = SimulateDepths(Start(history, 1735), *m_Normals, { .CatchCorrection = false });
+            const auto cooledValley = SimulateDepths(Start(history, 1735), *m_Normals, { .ValleyTemperatureShiftC = -0.5f });
+            PrintErrorBreakdown(*m_History, measuredWeather, noCatch, cooledValley);
         }
     }
 } // namespace Kestrel::Tests

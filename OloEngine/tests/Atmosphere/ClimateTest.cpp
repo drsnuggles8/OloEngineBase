@@ -287,6 +287,50 @@ namespace OloEngine
         EXPECT_NEAR((valleyOnMildDays - valleyOnColdDays) / (days / 2), 4.0, 0.35);
     }
 
+    TEST(ClimateTest, MeasuredPrecipitationAccountsForColdAndWarmScales)
+    {
+        auto normals = TwoStations();
+        auto& valley = normals.Valley.Months[0];
+        auto& summit = normals.Summit.Months[0];
+        valley.ColdPrecipitationScale = 0.5f;
+        valley.WarmPrecipitationScale = 1.25f;
+        valley.AmountTemperatureContrastC = 4.0f;
+        summit.ColdPrecipitationScale = 1.0f;
+
+        // Cold valley storm: 5 mm with mean wet-day precipitation 6 mm and cold scale 0.5
+        // needs (5 / (6 * 0.5) - 0.25) / 2.25 = 0.6296, roll = 0.7935 -> 14 h storm and
+        // summit 10 * (0.25 + 2.25 * roll^2) = 16.67 mm. Without the cold scale, roll would
+        // be 0.509 -> 10 h and 8.33 mm.
+        Climate::Observation cold;
+        cold.Station.TemperatureC = -2.0f;
+        cold.Station.PrecipitationMm = 5.0f;
+        const auto coldDay = Climate::CompleteDay(normals, 0, 30, nullptr, false, kRolls, cold);
+        const f32 expectedColdRoll = std::sqrt(((5.0f * 10.0f / (60.0f * 0.5f)) - 0.25f) / 2.25f);
+        EXPECT_EQ(coldDay.PrecipitationHours, static_cast<u8>(3.0f + 15.0f * expectedColdRoll));
+        EXPECT_NEAR(coldDay.Summit.PrecipitationMm, 10.0f * (0.25f + 2.25f * expectedColdRoll * expectedColdRoll), 1.0e-3f);
+
+        // Feeding the inferred amount roll and temperature anomaly back into GenerateDay
+        // reproduces both the measured temperature and the measured precipitation.
+        auto roundTripRolls = kRolls;
+        roundTripRolls.Amount = expectedColdRoll;
+        roundTripRolls.Temperature = 0.5f * (coldDay.TemperatureAnomaly + 1.0f);
+        roundTripRolls.SeasonalTemperature = 0.5f;
+        roundTripRolls.SeasonalPrecipitation = 0.5f;
+        const auto generated = Climate::GenerateDay(normals, 0, 30, nullptr, false, true, roundTripRolls);
+        EXPECT_NEAR(generated.Station.TemperatureC, -2.0f, 1.0e-4f);
+        EXPECT_NEAR(generated.Station.PrecipitationMm, 5.0f, 1.0e-3f);
+
+        // Warm valley storm with the same 5 mm uses WarmPrecipitationScale (1.25) instead.
+        Climate::Observation warm;
+        warm.Station.TemperatureC = 5.0f;
+        warm.Station.PrecipitationMm = 5.0f;
+        const auto warmDay = Climate::CompleteDay(normals, 0, 30, nullptr, false, kRolls, warm);
+        const f32 expectedWarmRoll = std::sqrt(((5.0f * 10.0f / (60.0f * 1.25f)) - 0.25f) / 2.25f);
+        EXPECT_EQ(warmDay.PrecipitationHours, static_cast<u8>(3.0f + 15.0f * expectedWarmRoll));
+        EXPECT_LT(warmDay.PrecipitationHours, coldDay.PrecipitationHours);
+        EXPECT_NEAR(warmDay.Summit.PrecipitationMm, 10.0f * (0.25f + 2.25f * expectedWarmRoll * expectedWarmRoll), 1.0e-3f);
+    }
+
     TEST(ClimateTest, PresentationTargetsReflectTheLocalSample)
     {
         WeatherStateComponent director;
