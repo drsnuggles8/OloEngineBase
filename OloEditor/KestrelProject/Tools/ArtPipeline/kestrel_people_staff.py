@@ -21,7 +21,7 @@ import kestrel_people_paint as paint
 import kestrel_people_wear as wear
 from kestrel_people import Figurine, Part, front_back, jacket_panels, legs, quarters
 from kestrel_people_body import INDEX
-from kestrel_people_outfits import armpits, both, collar_sides, crotch, draped, dress_head, dressed, gear, neck_axis
+from kestrel_people_outfits import armpits, both, crotch, draped, dress_head, dressed, gear, neck_axis
 from kestrel_people_paint import Coat, creases, grain, noise, ridge, srgb, step
 from kestrel_people_wear import Garment, outward, rigid, ripple, rings
 
@@ -105,7 +105,7 @@ def bag_place(under: Garment, at=(0.955, 52.0), size=BAG):
     return np.array([0, at[0], 0]) + out * (max(reach) + size[2] / 2 + 0.002), side, out
 
 
-def shoulder_strap(model: wear.Model, under: Garment, wide: float = 0.030, top=(-0.121, 1.475, 0.0), hip=(0.150, 0.995, 0.100), turn: float = 34.0, off: float = 0.0058) -> Garment:
+def shoulder_strap(under: Garment, wide: float = 0.030, top=(-0.121, 1.475, 0.0), hip=(0.150, 0.995, 0.100), turn: float = 34.0, off: float = 0.0058) -> Garment:
     """A strap across the chest and back, from the right shoulder to the bag before the left hip. Pulled tight, it spans the hollows.
 
     It lies in one plane through `top` and `hip`; `turn` swings that plane so it comes round the side at the bag's own height.
@@ -191,7 +191,7 @@ def laid_on(g: Garment, part: Part, gap: float = 0.0034, shoulder: float = 0.006
     return Garment(points, g.faces, g.weights, wear.to_bind(points, g.weights), g.fields)
 
 
-def ticket_bag(model: wear.Model, under: Garment, size=BAG) -> Garment:
+def ticket_bag(under: Garment, size=BAG) -> Garment:
     """A leather bag before the left hip, clear of the arm that hangs beside it."""
     c, side, out = bag_place(under, size=size)
     w, h, d = size
@@ -236,7 +236,7 @@ def jumper_neck(model: wear.Model, under: Garment) -> Garment:
     roll = wear.roll_neck(model, low=1.446, high=1.518, out=0.006, lean=0.017)
     m = 60
     a = 2 * math.pi * np.arange(m) / m
-    rim = under.bind[max((np.array(l) for l in wear._rims(under)), key=lambda l: under.bind[l, 1].mean())]
+    rim = under.bind[max((np.array(loop) for loop in wear._rims(under)), key=lambda loop: under.bind[loop, 1].mean())]
     turn = np.arctan2(rim[:, 2] - 0.006, rim[:, 0]) % (2 * math.pi)
     order = np.argsort(turn)
     far = wear._round(np.interp(a, turn[order], np.hypot(rim[:, 0], rim[:, 2] - 0.006)[order], period=2 * math.pi), 2)
@@ -477,13 +477,13 @@ def attendant() -> Figurine:
     ja = replace(ja, fields={**ja.fields, "armhole": armhole(ja)})
     f.say("waistcoat and jumper draped")
     folds = dict(bend=1.20, fold=0.18, seams=0.022, crisp=72.0)  # the hem folds by 72 to 80 degrees here: smoothed over, it shades black. From 66 on the elbows break into facets
-    strap = shoulder_strap(m, ja)
+    strap = shoulder_strap(ja)
     lies = lambda b: np.maximum(armpits(b), 0.55 * np.exp(-((np.linalg.norm(b[:, None] - strap.bind[None], axis=2).min(1) / 0.022) ** 2)) * (b[:, 1] > 1.34))  # noqa: E731  so that the cloth does not cut through the strap on the shoulder
     jacket = f.add(Part("jacket", "Outfit", ja, (1770, 860, 400), jacket_panels, waistcoat, cut_side={2: (-1, -0.35, -0.1)}, both_sides=(2,), reach=0.045, keep=lies, **folds))
     f.add(Part("collar", "Outfit", jumper_neck(m, ja), (350, 110, 44), front_back, paint.roll_collar, fields=neck_axis))
     f.add(Part("trousers", "Outfit", wear.trimmed(tr, lambda c: c[:, 1] < 0.925, lambda p: 0.030 * step(0.846, 0.888, p[:, 1])), (700, 390, 200), legs, partial(paint.ski_trousers, cloth=paint.loden), both_sides=(0, 1), keep=crotch, **folds))
     f.add(Part("strap", "Outfit", laid_on(strap, jacket), (360, 120, 48), lambda c, n, part: (c[:, 2] < 0.10 * (1.475 - c[:, 1]) / 0.48).astype(int), strap_leather, share={"all": 0.9}, reach=0.010, subdivide=0))
-    f.add(Part("bag", "Outfit", ticket_bag(m, ja), (150, 84, 36), front_back, bag_leather, share={0: 1.4, 1: 0.8}, reach=0.012, subdivide=0))
+    f.add(Part("bag", "Outfit", ticket_bag(ja), (150, 84, 36), front_back, bag_leather, share={0: 1.4, 1: 0.8}, reach=0.012, subdivide=0))
     cap = soft_cap(m)
     s = wear.Skull(m, tilt=CAP_TILT)
     crown = quarters(s.centre, s.up)
