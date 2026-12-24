@@ -766,6 +766,34 @@ namespace OloEngine::Tests
         check("everything again", all, false);
     }
 
+    TEST(FoliageInstanceIdentity, APlantWithoutAPlaceGetsItsOwnGroup)
+    {
+        constexpr f32 kNaN = std::numeric_limits<f32>::quiet_NaN();
+        constexpr f32 kHuge = std::numeric_limits<f32>::max();
+        const TArray<FoliageLayer> layers{ MakeLayer("Pine") };
+        const std::array positions{ glm::vec2(0.0f), glm::vec2(kNaN, 0.0f), glm::vec2(2.0f, 0.0f), glm::vec2(0.0f, -kHuge), glm::vec2(500.0f, 0.0f) };
+        FoliageInstanceRegistry registry;
+        registry.BeginGeneration(layers);
+        registry.BeginLayer(0u, layers[0], FoliagePlacement::SeedForLayer(0u), 2.0f, 60.0f, 40.0f, FoliageRepresentation::MeshCard, false);
+        for (u32 row = 0; row < static_cast<u32>(positions.size()); ++row)
+        {
+            FoliageInstanceData data{};
+            data.PositionScale = glm::vec4(positions[row].x, 0.0f, positions[row].y, 1.0f);
+            registry.AddInstance(row, 0u, data, row);
+        }
+        registry.EndLayer();
+        registry.EndGeneration();
+
+        ASSERT_EQ(registry.GetGroups().Num(), 3);
+        const auto& records = registry.GetRecords();
+        EXPECT_EQ(records[0].m_GroupIndex, records[2].m_GroupIndex);
+        EXPECT_EQ(records[1].m_GroupIndex, records[3].m_GroupIndex);
+        EXPECT_NE(records[0].m_GroupIndex, records[1].m_GroupIndex);
+        EXPECT_NE(records[4].m_GroupIndex, records[1].m_GroupIndex);
+        const auto& bounds = registry.GetGroups()[static_cast<i32>(records[0].m_GroupIndex)].m_LocalBounds;
+        EXPECT_TRUE(std::isfinite(bounds.Min.x) && std::isfinite(bounds.Max.z));
+    }
+
     // The rows are placed in parallel and the clearings are tested last. Neither
     // may show: the plants come in cell order, and a clearing only takes plants away.
     TEST(FoliageInstanceIdentity, ClearingsOnlyRemovePlantsAndKeepTheCellOrder)

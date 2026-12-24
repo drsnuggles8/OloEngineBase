@@ -98,6 +98,7 @@ namespace OloEngine
         {
             m_Records = published.m_Records;
             m_ByPlacement = published.m_ByPlacement;
+            // Not m_ById: BeginGeneration, which must follow, rebuilds it.
         }
         m_LayerKeysByName = published.m_LayerKeysByName;
         m_NextLayerKey = published.m_NextLayerKey;
@@ -520,7 +521,13 @@ namespace OloEngine
         // groups fill their lists side by side. A row of cells stays in one group
         // for several plants, so most of them need no lookup.
         const auto cellOf = [](const glm::vec3& position)
-        { return glm::floor(glm::vec2(position.x, position.z) / kGroupSize); };
+        {
+            // A plant without a place gets the last cell that an i32 holds: far from
+            // every real one, so it spoils no other group's bounds.
+            const glm::vec2 cell = glm::floor(glm::vec2(position.x, position.z) / kGroupSize);
+            constexpr f32 kNowhere = -2147483648.0f;
+            return std::abs(cell.x) < -kNowhere && std::abs(cell.y) < -kNowhere ? cell : glm::vec2(kNowhere);
+        };
         glm::vec2 lo(std::numeric_limits<f32>::max());
         glm::vec2 hi(std::numeric_limits<f32>::lowest());
         u32 layerCount = 0;
