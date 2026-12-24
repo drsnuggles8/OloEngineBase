@@ -285,7 +285,8 @@ namespace Kestrel
             // clearance or price yet: say so rather than show zeros.
             bool engineered = towers >= 0;
             string stats = $"{type.Name}   Length {length:0} m   Rise {rise:0} m   Capacity {capacity}/h   " +
-                           (engineered ? $"Towers {towers}   Clearance {least:0.0} m" : "Towers -   Clearance -") + $"{margin}{pinsNote}   " +
+                           (engineered ? $"Towers {towers}   Clearance {least:0.0} m" : "Towers -   Clearance -") + $"{margin}{pinsNote}\n" +
+                           // On a line of its own: with the earthworks and the clearing it is as long as the rest.
                            (engineered && cost > 0 ? ConstructionCommands.PriceText(cost, quote.Earthworks, quote.Clearing) : "Cost -");
             if (refusal == null)
                 return $"{stats}\nClick to build it for {KestrelMoney.FormatMoney(cost)}   ·   {length:0} m, {rise:0} m up, {capacity}/h";
