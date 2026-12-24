@@ -55,21 +55,66 @@ on:
   #    docs/agent-rules/shader-pack-bake.md so it is not rediscovered as a bug.
   pull_request:
     types: [opened, synchronize, reopened]
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
-      - 'LICENSE'
-      # Agent tooling and lint/VCS config — none of it is compiled or analysed, so a
-      # change here cannot alter the build or the scan. Without these, a docs-only PR
-      # that also touches a slash command or a lint config pays the full ~137 min
-      # Windows build / ~201 min SonarCloud scan for nothing (PR #788 did exactly that).
-      - '.claude/**'
-      - '.markdownlint-cli2.jsonc'
-      - '.gitignore'
+    # EVERYTHING EXCEPT WHAT NO BUILD OR TEST READS (#2213): docs, agent and editor
+    # configuration, other workflows, and scripts only people, hooks or releases run. The last
+    # matching pattern wins. The same list stands in every workflow that builds the engine;
+    # scripts/test_ci_path_filters.py fails when they differ. Leave a path out of the
+    # exclusions when in doubt: a build too many costs time, one too few hides a failure.
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**/*.md'
+      - '!LICENSE'
+      - '!.claude/**'
+      - '!.agents/**'
+      - '!.codex/**'
+      - '!.vscode/**'
+      - '!.sonarlint/**'
+      - '!.coderabbit.yaml'
+      - '!.markdownlint-cli2.jsonc'
+      - '!.mcp.json'
+      - '!.pre-commit-config.yaml'
+      - '!.gitignore'
+      - '!OloEditor/KestrelProject/docs/**'
+      - '!scripts/test_*.py'
+      - '!scripts/perf/**'
+      - 'scripts/perf/acceptance-ground.json'
+      - 'scripts/perf/fixtures/*.lua'
+      - 'scripts/perf/fixtures/*.olo'
+      - '!scripts/steam/**'
+      - '!scripts/ci-host/**'
+      - '!scripts/setup-olo-*.sh'
+      - '!scripts/ci_times.py'
+      - '!scripts/issue_scores.py'
+      - '!scripts/split-glb-nodes.py'
+      - '!scripts/*-live.py'
+      - '!scripts/lifecycle-soak.ps1'
+      - '!scripts/repro-flaky-test.ps1'
+      - '!scripts/BuildCleanEnv.ps1'
+      - '!scripts/Win-*.bat'
+      - '!scripts/Fetch-Assets.ps1'
+      - '!scripts/build_graph_report.py'
+      - '!scripts/gtest_log_to_junit.py'
+      - '!scripts/vulkan_scene_shards.py'
+      - '!scripts/nightly_red_streak.py'
+      - '!scripts/generated-evidence-allowlist.txt'
+      - '!scripts/vendor-golden-twin-waivers.txt'
+      - '!scripts/check_*.py'
+      - 'scripts/check_sanitizer_routing_parity.py'
+      - 'scripts/check_sccache_health.py'
+      # Read by a test or by the Windows link.
+      - 'docs/guides/mcp-diagnostics-server.md'
+      - 'docs/guides/real-terrain-import.md'
+      - 'OloEditor/**/LICENSE.md'
+      - 'OloEditor/SandboxProject/Assets/Models/Vegetation/**/README.md'
+      - '.claude/skills/run-oloengine/link-semaphore.ps1'
+      - '!.github/**'
+      - '.github/actions/**'
+      - '.github/workflows/Windows.yml'
 
   # THE CACHE WARM (#1084). Build only: `tests`, `tests-verify` and every artifact
-  # step below are gated off on `github.event_name != 'push'`. Same paths-ignore as
-  # the PR trigger, because a docs-only merge changes no object and needs no warm.
+  # step below are gated off on `github.event_name != 'push'`. Same paths as the PR
+  # trigger, because a docs-only merge changes no object and needs no warm.
   #
   # IT HAS TO BE THE DEFAULT BRANCH. An `actions/cache` entry written on a PR ref is
   # readable by that one pull request, so a warm banked anywhere else is invisible to
@@ -83,13 +128,57 @@ on:
   # 01:53. The tests still do not re-run; that half of the trade stands.
   push:
     branches: [master]
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
-      - 'LICENSE'
-      - '.claude/**'
-      - '.markdownlint-cli2.jsonc'
-      - '.gitignore'
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**/*.md'
+      - '!LICENSE'
+      - '!.claude/**'
+      - '!.agents/**'
+      - '!.codex/**'
+      - '!.vscode/**'
+      - '!.sonarlint/**'
+      - '!.coderabbit.yaml'
+      - '!.markdownlint-cli2.jsonc'
+      - '!.mcp.json'
+      - '!.pre-commit-config.yaml'
+      - '!.gitignore'
+      - '!OloEditor/KestrelProject/docs/**'
+      - '!scripts/test_*.py'
+      - '!scripts/perf/**'
+      - 'scripts/perf/acceptance-ground.json'
+      - 'scripts/perf/fixtures/*.lua'
+      - 'scripts/perf/fixtures/*.olo'
+      - '!scripts/steam/**'
+      - '!scripts/ci-host/**'
+      - '!scripts/setup-olo-*.sh'
+      - '!scripts/ci_times.py'
+      - '!scripts/issue_scores.py'
+      - '!scripts/split-glb-nodes.py'
+      - '!scripts/*-live.py'
+      - '!scripts/lifecycle-soak.ps1'
+      - '!scripts/repro-flaky-test.ps1'
+      - '!scripts/BuildCleanEnv.ps1'
+      - '!scripts/Win-*.bat'
+      - '!scripts/Fetch-Assets.ps1'
+      - '!scripts/build_graph_report.py'
+      - '!scripts/gtest_log_to_junit.py'
+      - '!scripts/vulkan_scene_shards.py'
+      - '!scripts/nightly_red_streak.py'
+      - '!scripts/generated-evidence-allowlist.txt'
+      - '!scripts/vendor-golden-twin-waivers.txt'
+      - '!scripts/check_*.py'
+      - 'scripts/check_sanitizer_routing_parity.py'
+      - 'scripts/check_sccache_health.py'
+      # Read by a test or by the Windows link.
+      - 'docs/guides/mcp-diagnostics-server.md'
+      - 'docs/guides/real-terrain-import.md'
+      - 'OloEditor/**/LICENSE.md'
+      - 'OloEditor/SandboxProject/Assets/Models/Vegetation/**/README.md'
+      - '.claude/skills/run-oloengine/link-semaphore.ps1'
+      - '!.github/**'
+      - '.github/actions/**'
+      - '.github/workflows/Windows.yml'
 
   schedule:
     - cron: '53 1 * * *' # nightly 01:53 UTC — off the on-the-hour surge, and clear
@@ -1051,7 +1140,7 @@ jobs:
     # runner doesn't already have. `--gtest_filter` isolates the one test
     # this flag drives so the rest of the suite (already run above) doesn't
     # execute a second time.
-    - name: Bake shader pack (issue #908)
+    - name: 'Bake shader pack (issue #908)'
       if: github.event_name != 'push'
       shell: pwsh
       working-directory: ${{github.workspace}}
@@ -1091,8 +1180,71 @@ jobs:
       shell: bash
       run: cmake -S . -B "${GITHUB_WORKSPACE}/build" -DOLO_GAME_PROJECT=KestrelProject
 
+    # THE KESTREL OBJECTS HAVE THEIR OWN SMALL ENTRY (#2213). The main snapshot is saved
+    # before this build, so the ~110 files of the module and its tests were never banked:
+    # every run compiled them for 20-25 minutes, on the path the test shards wait for.
+    # Saving the main snapshot later instead would put it behind another half hour of a cold
+    # run, and a run that hits the job limit first would leave the next one cold as well.
+    #
+    # The entry is laid over the main cache directory, not used in its place: 40 editor
+    # objects of this build are hits in the main one. The key carries the same toolchain
+    # fingerprint, behind another prefix so that neither restore can match the other's.
+    - name: Restore the KESTREL compiler cache
+      if: runner.environment == 'github-hosted'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ github.workspace }}/.sccache-kestrel
+        key: kestrel-${{ steps.cache_identity.outputs.prefix }}${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: |
+          kestrel-${{ steps.cache_identity.outputs.prefix }}
+
+    - name: Lay the KESTREL objects over the compiler cache
+      if: runner.environment == 'github-hosted'
+      shell: bash
+      run: |
+        set -euo pipefail
+        # The server indexes the directory when it starts. It is already down on a run that
+        # pruned the main snapshot.
+        sccache --stop-server || true
+        python scripts/sccache_snapshot_prune.py mark --known "${SCCACHE_DIR}" \
+          --output "${RUNNER_TEMP}/cache-kestrel-start.json"
+        if [ -d .sccache-kestrel ]; then
+          cp -Rp .sccache-kestrel/. "${SCCACHE_DIR}/"
+          echo "laid $(find .sccache-kestrel -type f | wc -l) restored KESTREL objects over ${SCCACHE_DIR}"
+        else
+          echo "No KESTREL snapshot restored; the module and its tests compile from nothing."
+        fi
+
+    - name: Start the sccache server for the KESTREL build
+      uses: ./.github/actions/start-sccache
+
     - name: Build the game module, its tests and the three apps
+      id: build_kestrel
       run: cmake --build ${{github.workspace}}/build --config ${{env.BUILD_TYPE}} --target Kestrel-Tests OloEditor OloRuntime OloServer
+
+    - name: Show the KESTREL build's compiler cache statistics
+      if: always() && steps.build_kestrel.outcome != 'skipped'
+      run: sccache --show-stats
+
+    - name: Collect the KESTREL objects
+      id: collect_kestrel
+      if: steps.build_kestrel.outcome == 'success' && runner.environment == 'github-hosted' && github.event_name != 'pull_request' && !inputs.cache_probe
+      shell: bash
+      run: |
+        set -euo pipefail
+        sccache --stop-server
+        # ~110 objects at the main snapshot's 1.5 MiB each, with room for the module to double.
+        python scripts/sccache_snapshot_prune.py collect --cache "${SCCACHE_DIR}" \
+          --mark "${RUNNER_TEMP}/cache-kestrel-start.json" --output .sccache-kestrel \
+          --budget-bytes "$((400 * 1048576))"
+
+    - name: Save the KESTREL compiler cache
+      if: steps.collect_kestrel.outcome == 'success'
+      uses: ./.github/actions/save-cache-pruned
+      with:
+        path: ${{ github.workspace }}/.sccache-kestrel
+        key: kestrel-${{ steps.cache_identity.outputs.prefix }}${{ github.run_id }}-${{ github.run_attempt }}
+        token: ${{ secrets.GITHUB_TOKEN }}
 
     # The module's generated sources are tracked (the default configuration compiles
     # the generated C# without running the generator). The build above just ran the

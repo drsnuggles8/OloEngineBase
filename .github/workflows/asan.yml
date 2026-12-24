@@ -53,10 +53,63 @@ on:
   # `cancel-in-progress` expression below guarantees by excluding non-PR events.
   pull_request:
     types: [opened, synchronize, reopened]
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
-      - 'LICENSE'
+    # EVERYTHING EXCEPT WHAT NO BUILD OR TEST READS (#2213): docs, agent and editor
+    # configuration, other workflows, and scripts only people, hooks or releases run. The last
+    # matching pattern wins. The same list stands in every workflow that builds the engine;
+    # scripts/test_ci_path_filters.py fails when they differ. Leave a path out of the
+    # exclusions when in doubt: a build too many costs time, one too few hides a failure.
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**/*.md'
+      - '!LICENSE'
+      - '!.claude/**'
+      - '!.agents/**'
+      - '!.codex/**'
+      - '!.vscode/**'
+      - '!.sonarlint/**'
+      - '!.coderabbit.yaml'
+      - '!.markdownlint-cli2.jsonc'
+      - '!.mcp.json'
+      - '!.pre-commit-config.yaml'
+      - '!.gitignore'
+      - '!OloEditor/KestrelProject/docs/**'
+      - '!scripts/test_*.py'
+      - '!scripts/perf/**'
+      - 'scripts/perf/acceptance-ground.json'
+      - 'scripts/perf/fixtures/*.lua'
+      - 'scripts/perf/fixtures/*.olo'
+      - '!scripts/steam/**'
+      - '!scripts/ci-host/**'
+      - '!scripts/setup-olo-*.sh'
+      - '!scripts/ci_times.py'
+      - '!scripts/issue_scores.py'
+      - '!scripts/split-glb-nodes.py'
+      - '!scripts/*-live.py'
+      - '!scripts/lifecycle-soak.ps1'
+      - '!scripts/repro-flaky-test.ps1'
+      - '!scripts/BuildCleanEnv.ps1'
+      - '!scripts/Win-*.bat'
+      - '!scripts/Fetch-Assets.ps1'
+      - '!scripts/build_graph_report.py'
+      - '!scripts/gtest_log_to_junit.py'
+      - '!scripts/vulkan_scene_shards.py'
+      - '!scripts/nightly_red_streak.py'
+      - '!scripts/generated-evidence-allowlist.txt'
+      - '!scripts/vendor-golden-twin-waivers.txt'
+      - '!scripts/check_*.py'
+      - 'scripts/check_sanitizer_routing_parity.py'
+      - 'scripts/check_sccache_health.py'
+      # Read by a test or by the Windows link.
+      - 'docs/guides/mcp-diagnostics-server.md'
+      - 'docs/guides/real-terrain-import.md'
+      - 'OloEditor/**/LICENSE.md'
+      - 'OloEditor/SandboxProject/Assets/Models/Vegetation/**/README.md'
+      - '.claude/skills/run-oloengine/link-semaphore.ps1'
+      - '!.github/**'
+      - '.github/actions/**'
+      - '.github/workflows/asan.yml'
+      - '.github/sanitizer-suppressions/**'
 
   # THE CACHE WARM (#1084) -- `asan-windows` only; every other job below is gated off
   # on `github.event_name != 'push'`. It has to be the DEFAULT BRANCH: an
@@ -64,10 +117,58 @@ on:
   # so a warm banked anywhere else is invisible to every other branch.
   push:
     branches: [master]
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
-      - 'LICENSE'
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**/*.md'
+      - '!LICENSE'
+      - '!.claude/**'
+      - '!.agents/**'
+      - '!.codex/**'
+      - '!.vscode/**'
+      - '!.sonarlint/**'
+      - '!.coderabbit.yaml'
+      - '!.markdownlint-cli2.jsonc'
+      - '!.mcp.json'
+      - '!.pre-commit-config.yaml'
+      - '!.gitignore'
+      - '!OloEditor/KestrelProject/docs/**'
+      - '!scripts/test_*.py'
+      - '!scripts/perf/**'
+      - 'scripts/perf/acceptance-ground.json'
+      - 'scripts/perf/fixtures/*.lua'
+      - 'scripts/perf/fixtures/*.olo'
+      - '!scripts/steam/**'
+      - '!scripts/ci-host/**'
+      - '!scripts/setup-olo-*.sh'
+      - '!scripts/ci_times.py'
+      - '!scripts/issue_scores.py'
+      - '!scripts/split-glb-nodes.py'
+      - '!scripts/*-live.py'
+      - '!scripts/lifecycle-soak.ps1'
+      - '!scripts/repro-flaky-test.ps1'
+      - '!scripts/BuildCleanEnv.ps1'
+      - '!scripts/Win-*.bat'
+      - '!scripts/Fetch-Assets.ps1'
+      - '!scripts/build_graph_report.py'
+      - '!scripts/gtest_log_to_junit.py'
+      - '!scripts/vulkan_scene_shards.py'
+      - '!scripts/nightly_red_streak.py'
+      - '!scripts/generated-evidence-allowlist.txt'
+      - '!scripts/vendor-golden-twin-waivers.txt'
+      - '!scripts/check_*.py'
+      - 'scripts/check_sanitizer_routing_parity.py'
+      - 'scripts/check_sccache_health.py'
+      # Read by a test or by the Windows link.
+      - 'docs/guides/mcp-diagnostics-server.md'
+      - 'docs/guides/real-terrain-import.md'
+      - 'OloEditor/**/LICENSE.md'
+      - 'OloEditor/SandboxProject/Assets/Models/Vegetation/**/README.md'
+      - '.claude/skills/run-oloengine/link-semaphore.ps1'
+      - '!.github/**'
+      - '.github/actions/**'
+      - '.github/workflows/asan.yml'
+      - '.github/sanitizer-suppressions/**'
 
   schedule:
     - cron: '23 1 * * *' # nightly 01:23 UTC — off the on-the-hour surge, and clear
@@ -130,10 +231,14 @@ env:
   # sets stay distinct; the actions/cache KEY below is also per-sanitizer so the
   # four jobs never clobber each other's snapshot.
   SCCACHE_DIR: ${{ github.workspace }}/.sccache
-  # Bound the on-disk cache so each saved actions/cache entry stays small — all
-  # caches (the four sccache dirs here, Windows.yml's, Vulkan, FFmpeg) share the
-  # repo's single 10 GB Actions-cache cap.
-  SCCACHE_CACHE_SIZE: "1500M"
+  # THE RUN CAP, NOT THE SIZE OF THE SAVED ENTRY (#2213). It has to hold a restored
+  # snapshot plus a whole new object set, because a least-recently-used cache smaller than
+  # its object set serves almost nothing: each miss evicts the entry the build needs next.
+  # These jobs ran at 1300M/1500M caps the object sets outgrew in October 2026, and hit
+  # 0-16 % at 70-110 minutes a build until December. What the Actions store is charged is
+  # bounded separately, by the prune step before each save and its `budget-mib`.
+  # docs/agent-rules/sccache-cap-vs-object-set.md
+  SCCACHE_CACHE_SIZE: "8G"
   # NEVER let the sccache server time out. This is the whole of #1082's crash, and it
   # is not what the crash was believed to be for two months.
   #
@@ -302,6 +407,10 @@ jobs:
             # gate (#1083); a change to either has to run the jobs it guards.
             - 'scripts/verify_test_shards.py'
             - 'scripts/check_sanitizer_routing_parity.py'
+            # The cache snapshot, the heavy-compile bound and the KESTREL runner these jobs use (#2213).
+            - 'scripts/sccache_snapshot_prune.py'
+            - 'scripts/heavy-compile-semaphore.py'
+            - 'scripts/run_gtest_parallel.py'
             - 'scripts/Copy-ImportedDlls.ps1'
             - '.github/sanitizer-suppressions/**'
 
@@ -497,26 +606,6 @@ jobs:
       actions: write
 
     env:
-      # OVERRIDES the workflow-level 1500M (#1082). This job's objects are the
-      # largest in the fleet: ASan instrumentation plus /Z7 (the compiler cache
-      # switches MSVC debug info from a shared PDB to embedded — see
-      # cmake/CompilerCache.cmake) makes every .obj carry its own debug info.
-      # MEASURED, not guessed. The provisional value was 3G, chosen so the first
-      # successful run could report this job's real footprint instead of being
-      # capped at whatever was reserved. Run 34061407329 answered it:
-      #
-      #     Cache size    656 MiB       (du -sm agreed: 660)
-      #     Max cache size  3 GiB       -- nowhere near the cap, so nothing evicted
-      #
-      # Far smaller than the sibling `Windows / build` entry (1825 MiB at a 2G cap,
-      # i.e. capped), because this job builds ONLY the OloEngine-Tests target while
-      # that one also builds the editor, runtime and server.
-      #
-      # 1500M leaves ~2.3x headroom for the tree to grow without reserving budget
-      # this job does not use. Do not raise it to "be safe": measured entries here
-      # land at 82-91 % of their cap when they hit it, so the cap is the bill
-      # (docs/agent-rules/actions-cache-budget.md).
-      SCCACHE_CACHE_SIZE: "1500M"
       # Disable ASan's ODR-violation checker for every instrumented binary run in
       # this job. Vendored protobuf trips a known false positive — its narrow and
       # wide "." string-literal globals (`"."` vs `L"."`, io_win32.cc vs
@@ -695,8 +784,7 @@ jobs:
     # 1 GiB / Max cache size 1 GiB", which is the whole reason to distrust that pair:
     # sccache ROUNDS, and this job's set measures 1241 MiB by `du -sm` against a 1500M
     # cap. Two dispatches on identical source, one at 1500M and one at 3G, both returned
-    # 99.87 % and 12-13 min (runs 34206210094 / 34203502889). The cap has 259 MiB spare
-    # and raising it buys nothing.
+    # 99.87 % and 12-13 min (runs 34206210094 / 34203502889).
     #
     # `restore-keys` carries the version too, deliberately. A bare
     # `sccache-asan-windows-2025-` fallback would keep finding the pre-bump entry and
@@ -766,6 +854,7 @@ jobs:
         "-DPython_EXECUTABLE=$env:OLO_SETUP_PYTHON"
         -DOLO_ENABLE_ASAN=ON
         -DBUILD_TESTS=ON
+        -DOLO_HEAVY_COMPILE_JOBS=1
 
     - name: Add clang-cl ASan runtime to PATH
       shell: pwsh
@@ -819,6 +908,14 @@ jobs:
         key: ${{ steps.vcpkg.outputs.cache-key }}
         path: ${{ steps.vcpkg.outputs.cache-path }}
 
+    # The time before any compile, so the prune before the save can tell the entries this
+    # build used from the ones it never asked for.
+    - name: Mark the compiler cache's build start
+      if: runner.environment == 'github-hosted'
+      uses: ./.github/actions/sccache-snapshot
+      with:
+        phase: mark
+
     # Start the server before the parallel build so no compile has to: left to
     # start on demand, the first two compiles each spawn one and race for the port
     # (.github/actions/start-sccache has the failure and the measurements).
@@ -826,9 +923,11 @@ jobs:
       uses: ./.github/actions/start-sccache
 
     - name: Build (Release)
-      # --parallel 2 matches the Linux sanitizer jobs: clang-cl under ASan uses several GB per
-      # translation unit, and full concurrency exhausts runner memory on the largest instrumented
-      # TUs (GameNetworkingSockets' steamnetworkingsockets_*.cpp).
+      id: build
+      # --parallel 3 on the 4-core, 16 GB runner. It was 2, for the memory of the largest
+      # instrumented TUs; the configure step now lets only one of the known heavy ones compile
+      # at a time (OLO_HEAVY_COMPILE_JOBS=1), and the median TU needs 0.4 GiB (the weekly
+      # build-memory census). There is no swap to fall back on here, hence 3 and not 4.
       #
       # NO RETRY WRAPPER, deliberately (#1082). d93b5af5b removed one that retried on the
       # "os error 10054" sccache-server-drop signature, having measured that it hit the
@@ -837,7 +936,7 @@ jobs:
       # minutes", which is strictly less information for strictly more cost. If the crash
       # does come back, the fix is the client-side mode named on the Setup sccache step,
       # not a retry that was already measured not to work.
-      run: cmake --build build --config Release --target OloEngine-Tests --parallel 2
+      run: cmake --build build --config Release --target OloEngine-Tests --parallel 3
 
     - name: Print the sccache server log
       if: failure()
@@ -885,8 +984,19 @@ jobs:
     # docs/agent-rules/actions-cache-budget.md, which this change had to re-do before
     # turning the cache on. The save is kept on `workflow_dispatch` so the cold/warm A/B
     # can be measured on a branch — that is how #1073 was verified and how this was.
+    # Only a finished build knows its object set: a failed one would prune the entries it
+    # never reached, and skipping the save leaves the previous snapshot as the newest.
+    - name: Prune the compiler cache to this build's entries
+      id: prune_snapshot
+      if: always() && steps.build.outcome == 'success' && runner.environment == 'github-hosted' && github.event_name != 'pull_request'
+      uses: ./.github/actions/sccache-snapshot
+      with:
+        phase: prune
+        budget-mib: '1900'
+        title: 'Windows ASan compiler cache'
+
     - name: Save sccache storage
-      if: always() && runner.environment == 'github-hosted' && github.event_name != 'pull_request'
+      if: always() && steps.prune_snapshot.outcome == 'success'
       # `save-cache-pruned` swallows its own failures: a cache save must never fail the
       # job it is attached to. `if: always()` means it also runs on a CANCEL, where the
       # path may not exist yet, and actions/cache/save treats a missing path as a
@@ -1541,68 +1651,6 @@ jobs:
       # `ctest -N` total and by every shard's selection. Three literals that
       # must agree is how a shard comes to COUNT one partition and RUN another.
       OLO_ASAN_LSAN_LINUX_CTEST_EXCLUDE: '^NetworkIntegrationTest\.|^WorkerRestartTest\.'
-      # THE ARGUMENT THIS COMMENT USED TO DEMAND, MEASURED. It said the case to make
-      # later was "which existing entry gives way -- not that this one should quietly
-      # grow". Both halves are now numbers, and the answer is that nothing gives way.
-      # Keep the three Linux values identical; the measurement is not repeated on the
-      # other two jobs.
-      #
-      # The object sets, `du -sm` on the sccache dir at a 3G probe cap, identical
-      # source, hosted, saves disabled (runs 34202164224 / 34202166194 / 34202168014):
-      #
-      #     TSan 945 MiB    ASan+LSan 994 MiB    UBSan 1084 MiB
-      #
-      # So 900M was UNDER all three -- by 5 / 10 / 20 %. That small shortfall was not a
-      # small cost. Same branch, same day, same restored master entries, only the cap
-      # different (900M control runs 34201686909 / 34201689187 / 34201691565):
-      #
-      #                         at 900M                 at 3G
-      #     TSan       93.88 %  /  4.0 min     99.94 %  /  1.7 min
-      #     ASan+LSan  69.89 %  / 17.1 min     99.94 %  /  1.5 min
-      #     UBSan      30.62 %  / 36.7 min     99.94 %  /  1.4 min
-      #
-      # The control is not a formality: master's entries are re-banked nightly, so "a
-      # fresher entry" explains a hit-rate jump exactly as well as the cap does until
-      # you re-run the old cap on the same commit. At 900M all three reported
-      # "Cache size 900 MiB / Max cache size 900 MiB" -- pinned at the cap, evicting.
-      #
-      # sccache evicts LRU while a build reads its objects in a broadly stable order,
-      # so a set that does not fit evicts entries this run is about to need, each miss
-      # writes an object and evicts another, and the shortfall compounds. Being 20 %
-      # over the cap cost 69 points of hit rate and 35 minutes, not 20 %.
-      #
-      # WHAT IT COSTS TO FIX. The bill is the compressed entry, not the cap, and a
-      # cache that does not fill its cap costs what it holds: these three cost
-      # 686 / 727 / 818 MiB at a 900 MiB dir (~0.74 of it), so ~1000 MiB dirs land near
-      # 2400 MiB for the set against 2231 MiB now -- roughly +200 MiB on a store
-      # measured at 7062 MiB against a ~9537 MiB wall.
-      #
-      # WHY NOTHING GIVES WAY. The competing claim was `sccache-asan-windows-2025`, on
-      # the PR critical path, which rule 5 of docs/agent-rules/actions-cache-budget.md
-      # says is what the store exists for -- and which looked full at 1230 MiB against
-      # its 1500M cap. It is not: its object set measures 1241 MiB by `du -sm`, and two
-      # dispatches on identical source, at 1500M and at 3G, both returned 99.87 % and
-      # 12-13 min. Its 42 % run was an SDK bump landing under a key that did not carry
-      # the SDK version; see the note on that key. So it needs no room, and this is the
-      # only claimant.
-      #
-      # 1300M rather than the workflow-level 1500M, and the STORE picks that, not the
-      # build. It clears the largest measured set by 20 %, and it bounds the worst case:
-      # if a set ever grows to fill the cap, entries land at 82-91 % of it, so three of
-      # them are ~3550 MiB and the fleet lands at ~8380 MiB -- under cache-prune.yml's
-      # 8800 MiB failure threshold. At 1500M the same worst case is ~4100 MiB and
-      # ~8930 MiB, which is OVER it.
-      #
-      # BE HONEST ABOUT WHO BENEFITS. Not the per-PR critical path: same-repo PRs route
-      # these three jobs to the box and its local ccache, so only the nightly and fork
-      # PRs read these entries. Rule 5 is why they get 1300M and not room to spare. It
-      # is not a reason to leave them below their own object set, which saves ~200 MiB
-      # and costs 36 minutes on the arm that finds UB.
-      #
-      # The line to watch is "Cache size" against "Max cache size" in the stats step,
-      # and the `du -sm` step beside it, which is there because --show-stats ROUNDS: it
-      # printed "1 GiB" for the arm that measured 1084 MiB.
-      SCCACHE_CACHE_SIZE: "1300M"
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1625,6 +1673,7 @@ jobs:
       id: linux
       uses: ./.github/actions/setup-linux-build
       with:
+        wide-build: 'true'
         # No LunarG SDK on the hosted arm: these jobs take SPIRV-Cross from apt,
         # and the SDK's PREBUILT spirv-cross SEGVs under sanitizer instrumentation.
         # See the input's own comment for the stack.
@@ -1765,6 +1814,14 @@ jobs:
         key: ${{ steps.vcpkg.outputs.cache-key }}
         path: ${{ steps.vcpkg.outputs.cache-path }}
 
+    # The time before any compile, so the prune before the save can tell the entries this
+    # build used from the ones it never asked for.
+    - name: Mark the compiler cache's build start
+      if: runner.environment == 'github-hosted'
+      uses: ./.github/actions/sccache-snapshot
+      with:
+        phase: mark
+
     # Start the server before the parallel build so no compile has to: left to
     # start on demand, the first two compiles each spawn one and race for the port
     # (.github/actions/start-sccache has the failure and the measurements).
@@ -1773,29 +1830,18 @@ jobs:
       uses: ./.github/actions/start-sccache
 
     - name: Build tests
-      # Pinned to --parallel 2 on both arms: higher concurrency exhausts runner
-      # memory, which on the hosted arm surfaces as `The hosted runner lost
-      # communication with the server`. The self-hosted box is the tighter of
-      # the two constraints despite being the larger machine, because two of
-      # these jobs run on it at once.
-      #
-      # This was 4 on self-hosted until 2026-09-09, justified as "16 threads,
-      # 31 GiB, a persistent ccache ... 4 + 4 compiles is ~24 GB peak". Both
-      # halves of that were wrong. The ~3 GB per translation unit it assumed is
-      # 9.0 GB measured, with a single TU observed at 13.9 GB; and the runner
-      # account is capped by cgroup at MemoryMax=19G, so a 24 GB budget was
-      # never satisfiable. What actually happened was five OOM kills in 36
-      # hours and a 2 h 13 min outage of all three self-hosted runners, when
-      # systemd-oomd resolved the pressure by killing their systemd user
-      # manager.
-      #
-      # So 2 here is the affordable width, not a conservative one: 2 + 2
-      # concurrent instrumented compiles against a 19 G cap. Raising it again
-      # means raising that cap first (the host's
-      # /etc/systemd/system/user-1004.slice.d/50-resource-caps.conf) and
-      # measuring per-TU RSS rather than assuming it. The same width is used
-      # for ctest below, which bounds test RSS rather than compiler RSS.
-      run: cmake --build build --target OloEngine-Tests --parallel 2
+      id: build
+      # THE WIDTH COMES FROM setup-linux-build, because the two arms have different limits.
+      # Hosted: 4, one per core, with the memory-heavy TUs held to one at a time and swap
+      # behind it (the action's `wide-build` input has the arithmetic).
+      # Self-hosted: 2, and that is the affordable width, not a conservative one. Two of
+      # these jobs run at once under one 19 GiB cgroup cap, where a single instrumented TU
+      # was measured at 9 GB; 4 + 4 took all three runners down for two hours in September.
+      # Raising it means raising that cap first and measuring (docs/agent-rules/
+      # build-memory-per-tu.md). ctest's width below is about test memory, not this.
+      env:
+        OLO_BUILD_JOBS: ${{ steps.linux.outputs.build-jobs }}
+      run: cmake --build build --target OloEngine-Tests --parallel "${OLO_BUILD_JOBS}"
 
     - name: Print the sccache server log
       if: failure() && runner.environment == 'github-hosted'
@@ -1818,7 +1864,12 @@ jobs:
         if [ "${RUNNER_ENVIRONMENT}" = "github-hosted" ]; then
           sccache --show-stats
         else
-          ccache --show-stats
+          # This job's own calls; --show-stats would add the other runner's (setup-linux-build).
+          if [ -s "${CCACHE_STATSLOG:-}" ]; then
+            ccache --show-log-stats -v
+          else
+            echo "::warning::This job logged no ccache call."
+          fi
         fi
 
     # THE LOCAL FOOTPRINT, measured off the directory rather than asked of sccache --
@@ -1855,8 +1906,19 @@ jobs:
     # `if: always()` because most PR runs here are cancelled and a post-job step is
     # skipped on a cancel -- though on this gate that mostly matters for the
     # workflow_dispatch A/B, since pull_request runs do not save at all.
+    # Only a finished build knows its object set: a failed one would prune the entries it
+    # never reached, and skipping the save leaves the previous snapshot as the newest.
+    - name: Prune the compiler cache to this build's entries
+      id: prune_snapshot
+      if: always() && steps.build.outcome == 'success' && runner.environment == 'github-hosted' && github.event_name != 'pull_request'
+      uses: ./.github/actions/sccache-snapshot
+      with:
+        phase: prune
+        budget-mib: '2400'
+        title: 'Linux ASan + LSan compiler cache'
+
     - name: Save sccache storage
-      if: always() && runner.environment == 'github-hosted' && github.event_name != 'pull_request'
+      if: always() && steps.prune_snapshot.outcome == 'success'
       uses: ./.github/actions/save-cache-pruned
       with:
         path: ${{ env.SCCACHE_DIR }}
@@ -1982,7 +2044,7 @@ jobs:
       # dangle alone at the end. The test binary's own 6 GiB resident-set ceiling
       # is the backstop for a case that outgrows the assumption.
       #
-      # NOTE: this is unrelated to the build step's `--parallel 2` above. That pin is
+      # NOTE: this is unrelated to the build step's width above. That one is
       # a *compile-time* constraint (~9 GB per TU under clang+sanitizer, measured) and
       # does NOT transfer to the test phase — don't "reconcile" the two numbers; they
       # bound different resources (peak compiler RSS vs. peak instrumented-test RSS).
@@ -2126,10 +2188,6 @@ jobs:
       # 4-shard arm before this landed; if either ever trips UBSan, the finding
       # is a scored issue, not a re-exclusion.
       OLO_UBSAN_LINUX_CTEST_EXCLUDE: '^NetworkIntegrationTest\.|^NetworkManagerTest\.|^NetworkThreadDispatchTest\.|^ServerAuthoritativeLoopTest\.|^WorkerRestartTest\.'
-      # Keep this byte-identical to asan-lsan-linux's, where the measurement that picks
-      # 1300M is written down. Raised from 900M, which measured UNDER all three object
-      # sets (945 / 994 / 1084 MiB) and cost 93.88 / 69.89 / 30.62 % hit rates.
-      SCCACHE_CACHE_SIZE: "1300M"
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -2152,6 +2210,7 @@ jobs:
       id: linux
       uses: ./.github/actions/setup-linux-build
       with:
+        wide-build: 'true'
         # No LunarG SDK on the hosted arm: these jobs take SPIRV-Cross from apt,
         # and the SDK's PREBUILT spirv-cross SEGVs under sanitizer instrumentation.
         # See the input's own comment for the stack.
@@ -2282,6 +2341,14 @@ jobs:
         key: ${{ steps.vcpkg.outputs.cache-key }}
         path: ${{ steps.vcpkg.outputs.cache-path }}
 
+    # The time before any compile, so the prune before the save can tell the entries this
+    # build used from the ones it never asked for.
+    - name: Mark the compiler cache's build start
+      if: runner.environment == 'github-hosted'
+      uses: ./.github/actions/sccache-snapshot
+      with:
+        phase: mark
+
     # Start the server before the parallel build so no compile has to: left to
     # start on demand, the first two compiles each spawn one and race for the port
     # (.github/actions/start-sccache has the failure and the measurements).
@@ -2290,13 +2357,16 @@ jobs:
       uses: ./.github/actions/start-sccache
 
     - name: Build tests
-      # Pinned to --parallel 2: higher concurrency has been observed to
-      # exhaust runner memory (clang++ under sanitizer instrumentation uses
-      # ~9 GB per translation unit, measured), causing `The hosted runner lost
-      # communication with the server` failures.
+      id: build
+      # The width is setup-linux-build's; asan-lsan-linux's build step says why.
+      env:
+        OLO_BUILD_JOBS: ${{ steps.linux.outputs.build-jobs }}
       # The sharded test artifact contains no shipped hosts. Build and exercise
       # them here so Linux Mono-free startup cannot pass through skipped cases.
-      run: cmake --build build --target OloEngine-Tests OloRuntime OloServer oloctl --parallel 2
+      # The tests first and alone, so their 14 GiB link never runs beside other compiles.
+      run: |
+        cmake --build build --target OloEngine-Tests --parallel "${OLO_BUILD_JOBS}"
+        cmake --build build --target OloRuntime OloServer oloctl --parallel "${OLO_BUILD_JOBS}"
 
     - name: Print the sccache server log
       if: failure() && runner.environment == 'github-hosted'
@@ -2351,7 +2421,12 @@ jobs:
         if [ "${RUNNER_ENVIRONMENT}" = "github-hosted" ]; then
           sccache --show-stats
         else
-          ccache --show-stats
+          # This job's own calls; --show-stats would add the other runner's (setup-linux-build).
+          if [ -s "${CCACHE_STATSLOG:-}" ]; then
+            ccache --show-log-stats -v
+          else
+            echo "::warning::This job logged no ccache call."
+          fi
         fi
 
     # THE LOCAL FOOTPRINT, measured off the directory rather than asked of sccache --
@@ -2388,8 +2463,19 @@ jobs:
     # `if: always()` because most PR runs here are cancelled and a post-job step is
     # skipped on a cancel -- though on this gate that mostly matters for the
     # workflow_dispatch A/B, since pull_request runs do not save at all.
+    # Only a finished build knows its object set: a failed one would prune the entries it
+    # never reached, and skipping the save leaves the previous snapshot as the newest.
+    - name: Prune the compiler cache to this build's entries
+      id: prune_snapshot
+      if: always() && steps.build.outcome == 'success' && runner.environment == 'github-hosted' && github.event_name != 'pull_request'
+      uses: ./.github/actions/sccache-snapshot
+      with:
+        phase: prune
+        budget-mib: '2400'
+        title: 'Linux UBSan compiler cache'
+
     - name: Save sccache storage
-      if: always() && runner.environment == 'github-hosted' && github.event_name != 'pull_request'
+      if: always() && steps.prune_snapshot.outcome == 'success'
       uses: ./.github/actions/save-cache-pruned
       with:
         path: ${{ env.SCCACHE_DIR }}
@@ -2486,7 +2572,7 @@ jobs:
       # to four light cases run at once, or two heavy ones, or one heavy and two
       # light -- never four heavy -- which keeps four UBSan-instrumented processes
       # inside the 14 GiB self-hosted cgroup and the ~16 GB hosted runner alike.
-      # Independent of the build step's compile-time `--parallel 2` — that bounds
+      # Independent of the build step's compile width — that bounds
       # compiler RSS, this bounds test RSS.
       #
       # ServerAuthoritativeLoopTest joins the three networking suites already
@@ -2562,17 +2648,29 @@ jobs:
     - name: Reconfigure with the KESTREL game module
       run: cmake -S . -B build -DOLO_GAME_PROJECT=KestrelProject
 
-    - name: Build Kestrel-Tests and OloServer
-      run: cmake --build build --target Kestrel-Tests OloServer --parallel 2
+    # The prune before a save stopped the server; on a run that does not save it still
+    # answers, and the action accepts that.
+    - name: Start the sccache server for the KESTREL build
+      if: runner.environment == 'github-hosted'
+      uses: ./.github/actions/start-sccache
 
+    - name: Build Kestrel-Tests and OloServer
+      env:
+        OLO_BUILD_JOBS: ${{ steps.linux.outputs.build-jobs }}
+      run: cmake --build build --target Kestrel-Tests OloServer --parallel "${OLO_BUILD_JOBS}"
+
+    # One process per core (#2213): in one process this took 28 minutes in the median and 109
+    # at worst, and the UBSan shards wait for this job. The runner checks that every listed
+    # case is in the merged report, which the fixture verification below reads.
     - name: Run Kestrel-Tests under UBSan
       working-directory: ${{github.workspace}}/OloEditor
       env:
         UBSAN_OPTIONS: external_symbolizer_path=${{ steps.linux.outputs.symbolizer }}:halt_on_error=1:print_stacktrace=1:symbolize=1
       run: |
         set -euo pipefail
-        ../build/GameModule/KestrelProject/Kestrel-Tests \
-          --gtest_output="xml:${GITHUB_WORKSPACE}/test_results/kestrel-tests-ubsan.xml"
+        python3 ../scripts/run_gtest_parallel.py --jobs 4 --solo '*/KestrelInvariance.*' \
+          --binary ../build/GameModule/KestrelProject/Kestrel-Tests \
+          --output "${GITHUB_WORKSPACE}/test_results/kestrel-tests-ubsan.xml"
 
     - name: Verify the KESTREL headless fixture under UBSan
       timeout-minutes: 5
@@ -2703,10 +2801,6 @@ jobs:
       # `ctest -N` total and by every shard's selection. Three literals that
       # must agree is how a shard comes to COUNT one partition and RUN another.
       OLO_TSAN_LINUX_CTEST_EXCLUDE: '^NetworkIntegrationTest\.|^ServerAuthoritativeLoopTest\.|^WorkerRestartTest\.'
-      # Keep this byte-identical to asan-lsan-linux's, where the measurement that picks
-      # 1300M is written down. Raised from 900M, which measured UNDER all three object
-      # sets (945 / 994 / 1084 MiB) and cost 93.88 / 69.89 / 30.62 % hit rates.
-      SCCACHE_CACHE_SIZE: "1300M"
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -2729,6 +2823,7 @@ jobs:
       id: linux
       uses: ./.github/actions/setup-linux-build
       with:
+        wide-build: 'true'
         # No LunarG SDK on the hosted arm: these jobs take SPIRV-Cross from apt,
         # and the SDK's PREBUILT spirv-cross SEGVs under sanitizer instrumentation.
         # See the input's own comment for the stack.
@@ -2859,6 +2954,14 @@ jobs:
         key: ${{ steps.vcpkg.outputs.cache-key }}
         path: ${{ steps.vcpkg.outputs.cache-path }}
 
+    # The time before any compile, so the prune before the save can tell the entries this
+    # build used from the ones it never asked for.
+    - name: Mark the compiler cache's build start
+      if: runner.environment == 'github-hosted'
+      uses: ./.github/actions/sccache-snapshot
+      with:
+        phase: mark
+
     # Start the server before the parallel build so no compile has to: left to
     # start on demand, the first two compiles each spawn one and race for the port
     # (.github/actions/start-sccache has the failure and the measurements).
@@ -2867,11 +2970,11 @@ jobs:
       uses: ./.github/actions/start-sccache
 
     - name: Build tests
-      # Pinned to --parallel 2: higher concurrency has been observed to
-      # exhaust runner memory (clang++ under sanitizer instrumentation uses
-      # ~9 GB per translation unit, measured), causing `The hosted runner lost
-      # communication with the server` failures.
-      run: cmake --build build --target OloEngine-Tests --parallel 2
+      id: build
+      # The width is setup-linux-build's; asan-lsan-linux's build step says why.
+      env:
+        OLO_BUILD_JOBS: ${{ steps.linux.outputs.build-jobs }}
+      run: cmake --build build --target OloEngine-Tests --parallel "${OLO_BUILD_JOBS}"
 
     - name: Print the sccache server log
       if: failure() && runner.environment == 'github-hosted'
@@ -2894,7 +2997,12 @@ jobs:
         if [ "${RUNNER_ENVIRONMENT}" = "github-hosted" ]; then
           sccache --show-stats
         else
-          ccache --show-stats
+          # This job's own calls; --show-stats would add the other runner's (setup-linux-build).
+          if [ -s "${CCACHE_STATSLOG:-}" ]; then
+            ccache --show-log-stats -v
+          else
+            echo "::warning::This job logged no ccache call."
+          fi
         fi
 
     # THE LOCAL FOOTPRINT, measured off the directory rather than asked of sccache --
@@ -2931,8 +3039,19 @@ jobs:
     # `if: always()` because most PR runs here are cancelled and a post-job step is
     # skipped on a cancel -- though on this gate that mostly matters for the
     # workflow_dispatch A/B, since pull_request runs do not save at all.
+    # Only a finished build knows its object set: a failed one would prune the entries it
+    # never reached, and skipping the save leaves the previous snapshot as the newest.
+    - name: Prune the compiler cache to this build's entries
+      id: prune_snapshot
+      if: always() && steps.build.outcome == 'success' && runner.environment == 'github-hosted' && github.event_name != 'pull_request'
+      uses: ./.github/actions/sccache-snapshot
+      with:
+        phase: prune
+        budget-mib: '2400'
+        title: 'Linux TSan compiler cache'
+
     - name: Save sccache storage
-      if: always() && runner.environment == 'github-hosted' && github.event_name != 'pull_request'
+      if: always() && steps.prune_snapshot.outcome == 'success'
       uses: ./.github/actions/save-cache-pruned
       with:
         path: ${{ env.SCCACHE_DIR }}
@@ -3037,7 +3156,7 @@ jobs:
       # which is exactly why the heavy cases are the ones capped at two: a light
       # case under TSan is still a few hundred MB, and four of those sit well within
       # the 14 GiB self-hosted cgroup and the ~16 GB / 4-vCPU hosted runner alike.
-      # Independent of the build step's compile-time `--parallel 2`: that bounds
+      # Independent of the build step's compile width: that bounds
       # peak compiler RSS, this bounds peak instrumented-test RSS.
       #
       # ServerAuthoritativeLoopTest — drives live GameNetworkingSockets, and trips
