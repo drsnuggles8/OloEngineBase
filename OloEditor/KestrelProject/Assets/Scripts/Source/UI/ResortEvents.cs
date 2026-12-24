@@ -24,7 +24,7 @@ namespace Kestrel.UI
         /// <summary>A new game opens at eight in the morning; the hint is not dated in the night before.</summary>
         private const ulong FirstMorning = 8 * 3600;
         internal const string FirstSteps = "The ski season opens on 15 December. Build a lift and a piste and open both; operators come by " +
-                                           "themselves. Guests come by coach, to the stop below this slope, and walk: start near it. Then press Advance: " +
+                                           "themselves. Guests come by coach, to the stop beside this slope, and walk: start near it. Then press Advance: " +
                                            "it takes you to the opening day.";
         private int m_NextId = 1;
 

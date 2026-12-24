@@ -58,6 +58,11 @@ def from_first_run(x, z):
     return np.hypot(line[:, 0] - x, line[:, 1] - z).min()
 
 
+def in_queue(x, z):
+    """Whether the people waiting for the first lift stand there on a busy day: a file straight down from it."""
+    return abs(x - FIRST_LIFT[0]) < 14 and FIRST_LIFT[1] < z < FIRST_LIFT[1] + 115
+
+
 def flattest_way(heights, start, end):
     dz, dx = np.gradient(heights, CELL)
     rows = heights[FIRST_ROW:LAST_ROW].tolist()
@@ -65,7 +70,7 @@ def flattest_way(heights, start, end):
     for row in range(FIRST_ROW, LAST_ROW):
         for column in range(NODES):
             x, z = column * CELL - SIDE / 2, row * CELL - SIDE / 2
-            if abs(x - FIRST_LIFT[0]) < 130 and abs(z - FIRST_LIFT[1] + 130) < 220 and from_first_run(x, z) < 42:
+            if abs(x - FIRST_LIFT[0]) < 130 and abs(z - FIRST_LIFT[1] + 130) < 260 and (from_first_run(x, z) < 42 or in_queue(x, z)):
                 price[row - FIRST_ROW][column] = math.inf
     height, width = len(rows), NODES
     best, before = {start: 0.0}, {}
@@ -124,12 +129,12 @@ def simplified(line, tolerance):
 
 
 def find_stop(heights):
-    """The flattest circle of 18 m within 90 to 180 m of the first lift, clear of its run."""
+    """The flattest circle of 18 m within 90 to 180 m of the first lift, clear of its run and beside its queue."""
     turn = np.linspace(0, 2 * np.pi, 24, endpoint=False)
     best = None
     for x in range(3365, 3730, 5):
         for z in range(-2985, -2620, 5):
-            if not 90 < math.hypot(x - FIRST_LIFT[0], z - FIRST_LIFT[1]) < 180 or from_first_run(x, z) < 60:
+            if not 90 < math.hypot(x - FIRST_LIFT[0], z - FIRST_LIFT[1]) < 180 or from_first_run(x, z) < 60 or x < FIRST_LIFT[0] + 50:
                 continue
             rings = [ground(heights, x + r * np.cos(turn), z + r * np.sin(turn)) for r in (9, 18)]
             level = np.r_[rings[0], rings[1], ground(heights, x, z)]
