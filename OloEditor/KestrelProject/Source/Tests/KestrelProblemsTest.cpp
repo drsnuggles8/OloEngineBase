@@ -481,6 +481,9 @@ namespace Kestrel::Tests
         EXPECT_TRUE(list[0].Things.Contains(mountain.Run));
         EXPECT_EQ(list[0].Why.ToView(), std::format("The valley rescue is there in {} min.", P::Tuning::kOutsideHelpSeconds / 60));
         EXPECT_TRUE(list[0].Helps.ToView().starts_with("Hire a ski patrol")) << "nobody is hired";
+        // Closing the piste does not make them well.
+        ApplyNow(scene, C::kSetClosures, C::ClosuresCommand{ mountain.Run, C::Weather });
+        EXPECT_NE(FindCause(Problems::Collect(scene), Cause::SkierHurt), nullptr);
         patrol.Tasks[0].State = P::TaskState::Working;
         patrol.Tasks[0].Patroller = 1;
         patrol.Tasks[0].ReachedAt = Clock::Now(scene);

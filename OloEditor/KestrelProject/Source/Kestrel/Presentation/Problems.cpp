@@ -290,15 +290,13 @@ namespace Kestrel::Problems
 
         // ── Pistes ──────────────────────────────────────────────────────────
 
-        // The patrol's side of a piste, over all its stretches: the least advanced one speaks for it.
-        void OfPatrol(const Reading& reading, const Record& run, TArray<Problem>& out)
+        // Who lies hurt on a piste with nobody there yet, whatever has closed it since.
+        void OfCasualties(const Reading& reading, const Record& run, TArray<Problem>& out)
         {
             if (!reading.Watch || !reading.Ways)
                 return;
             const KestrelPatrolComponent& patrol = *reading.Watch;
-            const Patrol::RunSweep* least = nullptr;
-            bool held = false;
-            u32 hurt = 0;
+            bool hurt = false;
             Patrol::Help next{ ~0ull, false };
             for (const auto& [id, corridor] : reading.Ways->GetCorridors())
             {
@@ -310,27 +308,41 @@ namespace Kestrel::Problems
                         continue;
                     if (const auto help = Patrol::HelpOf(task); reading.Now < help.At)
                     {
-                        ++hurt;
+                        hurt = true;
                         if (help.At < next.At)
                             next = help;
                     }
                 }
+            }
+            if (!hurt)
+                return;
+            const u64 minutes = (next.At - reading.Now + 59) / 60;
+            const bool crewless = !patrol.AutomaticCrew && patrol.Patrollers == 0;
+            Problem problem = Make(Cause::SkierHurt, Level::Serious,
+                                   std::format("{} there in {} min.", next.Outside ? "The valley rescue is" : "The patrol is", minutes),
+                                   crewless ? "Hire a ski patrol: Page Up in a piste's details." : "More patrollers are there sooner.");
+            problem.Weight = 1'000;
+            out.Add(std::move(problem));
+        }
+
+        // A piste's opening sweep, over all its stretches: the least advanced one speaks for it.
+        void OfSweep(const Reading& reading, const Record& run, TArray<Problem>& out)
+        {
+            if (!reading.Watch || !reading.Ways)
+                return;
+            const KestrelPatrolComponent& patrol = *reading.Watch;
+            const Patrol::RunSweep* least = nullptr;
+            bool held = false;
+            for (const auto& [id, corridor] : reading.Ways->GetCorridors())
+            {
+                if (corridor.Edge.ConstructionObject != run.Id)
+                    continue;
                 const auto* sweep = Patrol::FindRun(patrol, id);
                 if (!sweep || !patrol.Started)
                     continue;
                 if (!least || sweep->State < least->State)
                     least = sweep;
                 held = held || Patrol::HoldsRun(patrol, id);
-            }
-            if (hurt > 0)
-            {
-                const u64 minutes = (next.At - reading.Now + 59) / 60;
-                const bool crewless = !patrol.AutomaticCrew && patrol.Patrollers == 0;
-                Problem problem = Make(Cause::SkierHurt, Level::Serious,
-                                       std::format("{} there in {} min.", next.Outside ? "The valley rescue is" : "The patrol is", minutes),
-                                       crewless ? "Hire a ski patrol: Page Up in a piste's details." : "More patrollers are there sooner.");
-                problem.Weight = 1'000;
-                out.Add(std::move(problem));
             }
             if (!least)
                 return;
@@ -352,10 +364,14 @@ namespace Kestrel::Problems
                 if (link && link->State == World::Link::Missing)
                     Add(out, Quietly(Of(link->State, false)));
                 (void)IsOpen(reading, run, out);
+                OfCasualties(reading, run, out);
                 return;
             }
             if (!IsOpen(reading, run, out))
+            {
+                OfCasualties(reading, run, out);
                 return;
+            }
             const auto shift = reading.Mountain ? Snow::OperationOf(*reading.Mountain, run) : std::nullopt;
             if (shift && shift->Cover != Snow::RunCover::Open)
             {
@@ -366,7 +382,7 @@ namespace Kestrel::Problems
                 Add(out, reading.Phase == OperatingPhase::OffSeason ? Quietly(std::move(thin)) : std::move(thin));
                 if (link && link->State == World::Link::Missing)
                     Add(out, Of(link->State, false));
-                OfPatrol(reading, run, out);
+                OfCasualties(reading, run, out);
                 return;
             }
             const bool reached = link && link->State == World::Link::NoAccess && IsReachedFromBase(reading, run.Id);
@@ -374,7 +390,8 @@ namespace Kestrel::Problems
                 Add(out, Of(link->State, false, link->LacksSnow));
             else if (link && link->Cause != Lifts::StopCause::None)
                 out.Add(Make(Cause::LiftStopped, Level::Expected, "Its lift does not run.", {}));
-            OfPatrol(reading, run, out);
+            OfCasualties(reading, run, out);
+            OfSweep(reading, run, out);
             if (shift && reading.Phase != OperatingPhase::OffSeason)
                 Add(out, Of(shift->Result, true));
         }
