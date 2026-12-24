@@ -1627,14 +1627,16 @@ namespace Kestrel::Tests
                         if (const auto* site = Construction::Find(*m_Scene); site && !line.Machine.Aerial)
                         {
                             const auto member = GuestCrowd::ToMember(proxy, id, glm::vec3(0.0f), GuestCrowd::BodyClips{}, nullptr);
-                            f32 lowest = std::numeric_limits<f32>::max(); // of tip, boots and tail, over the ground
-                            for (const f32 end : { -0.9f, 0.0f, 0.97f })
+                            f32 lowest = std::numeric_limits<f32>::max(); // of the skis, over the ground
+                            for (const f32 end : { -0.9f, -0.6f, -0.3f, 0.0f, 0.3f, 0.6f, 0.97f })
                             {
                                 const glm::vec3 tip(member.Transform * glm::vec4(0.0f, 0.0f, end, 1.0f));
                                 if (const auto ground = Construction::ReadGroundHeight(*m_Scene, *site, { tip.x, tip.z }))
                                 {
                                     // One end over it is no fault: on the edge of levelled ground a stiff ski's is in the air.
                                     lowest = std::min(lowest, tip.y - *ground);
+                                    if (std::abs(std::abs(end) - 0.45f) < 0.2f)
+                                        continue; // it may lie on an edge there
                                     buried = std::max(buried, *ground - tip.y);
                                     rough += *ground - tip.y > 0.03f;
                                     ++onSnow;
