@@ -360,11 +360,12 @@ namespace Kestrel::Tests
             {
                 slope[end] = slopeLine.Stations[end].Origin;
                 const glm::vec2 up(glm::normalize(kind->SlopeTop - kSlopeBottom));
-                const f32 fall = groundAt(slope[end].x + 4.0f * up.x, slope[end].z + 4.0f * up.y) - groundAt(slope[end].x - 4.0f * up.x, slope[end].z - 4.0f * up.y);
+                // Beyond the ground that was levelled for it (#2157).
+                const f32 fall = groundAt(slope[end].x + 14.0f * up.x, slope[end].z + 14.0f * up.y) - groundAt(slope[end].x - 14.0f * up.x, slope[end].z - 14.0f * up.y);
                 std::cout << "[InGame] slope " << (end == 0 ? "valley" : "top") << " station at " << slope[end].x << ", " << slope[end].z << ", ground " << slope[end].y
-                          << ", falls " << fall << " m in 8\n";
+                          << ", falls " << fall << " m in 28\n";
                 if (end == 0)
-                    EXPECT_GT(fall, 0.6f) << "this is the picture of a station on a slope";
+                    EXPECT_GT(fall, 2.0f) << "this is the picture of a station on a slope";
             }
             glm::vec3 chair(0.0f);
             f32 nearest = 1.0e9f;
