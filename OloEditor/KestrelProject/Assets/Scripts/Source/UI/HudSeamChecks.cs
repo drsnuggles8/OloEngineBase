@@ -509,6 +509,13 @@ namespace Kestrel.UI
             ExpectEqual("Restaurant built", events.All[events.All.Count - 1].Text, "something new stands there");
             ExpectEqual(12ul, events.All[events.All.Count - 1].SubjectBuilding, "and a click goes to it");
 
+            int before = events.All.Count;
+            view.Placed.Add(new PlacedThing { Id = 14, Name = "Old hut", Built = new ResortDate(view.Date.Year, view.Date.Month, view.Date.Day, view.Date.MinuteOfDay - 30) });
+            view.Placed.Add(new PlacedThing { Id = 15, Name = "New hut", Built = view.Date });
+            Step(1);
+            ExpectEqual(before + 1, events.All.Count, "what a loaded game brings with it was not built now");
+            ExpectEqual("New hut built", events.All[events.All.Count - 1].Text, "what was is told");
+
             view.Refusal = "the clock is at 60";
             Step(1);
             Step(1);
@@ -669,7 +676,7 @@ namespace Kestrel.UI
             public ulong Id { get; set; }
             public string Name { get; set; }
             public long BuildCost => 0;
-            public ResortDate? Built => null;
+            public ResortDate? Built { get; set; }
             public BuildingLifecycle? Lifecycle => BuildingLifecycle.Open;
             public BuildingClosures Closures => BuildingClosures.None;
             public (int Opens, int Closes)? OperatingHours => null;

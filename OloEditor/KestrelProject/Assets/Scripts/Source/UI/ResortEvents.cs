@@ -13,6 +13,8 @@ namespace Kestrel.UI
         internal const int Kept = 40;
         /// <summary>A queue that hovers around its limit is one event, not one every few minutes.</summary>
         internal const ulong QuietSeconds = 3600;
+        /// <summary>Simulated minutes in which something just built is still new: a frame at the highest speed.</summary>
+        private const int NewMinutes = 10;
 
         private readonly List<ResortNotification> m_All = new List<ResortNotification>();
         private readonly Dictionary<(ProblemLevel, int, ulong, string), ulong> m_Raised = new Dictionary<(ProblemLevel, int, ulong, string), ulong>();
@@ -59,7 +61,7 @@ namespace Kestrel.UI
             }
 
             foreach (IBuildingView building in view.Buildings ?? Array.Empty<IBuildingView>())
-                if (m_Buildings.Add(building.Id) && !learn)
+                if (m_Buildings.Add(building.Id) && !learn && IsNew(view, building))
                     Add(view.Date, NotificationKind.Info, $"{building.Name} built", building: building.Id);
 
             foreach (ResortProblem problem in problems ?? Array.Empty<ResortProblem>())
@@ -88,6 +90,15 @@ namespace Kestrel.UI
 
             Refused(view.Date, HudFormat.SpeedRefusal(view), ref m_SpeedRefusal, learn);
             Refused(view.Date, HudFormat.AdvanceRefusal(view), ref m_AdvanceRefusal, learn);
+        }
+
+        // A loaded game's things can appear a frame after its clock. They were built at their own time.
+        private static bool IsNew(IResortStateView view, IBuildingView building)
+        {
+            if (!(building.Built is ResortDate built) || built.Year == 0)
+                return true;
+            long days = ResortDate.DayIndex(view.Date.Year, view.Date.Month, view.Date.Day) - ResortDate.DayIndex(built.Year, built.Month, built.Day);
+            return days * 24 * 60 + view.Date.MinuteOfDay - built.MinuteOfDay <= NewMinutes;
         }
 
         private void Refused(ResortDate when, string refusal, ref string last, bool learn)

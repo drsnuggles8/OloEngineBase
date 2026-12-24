@@ -1069,6 +1069,93 @@ namespace Kestrel::LiftLine
         return { RopeHeightAt(line, geometry, distance, true) - geometry.CarrierDrop, empty };
     }
 
+    namespace
+    {
+        // Metres round what a pointer means; and a few pixels of a strategy view, as a share of the distance.
+        constexpr f64 kStationReach = 4.0;
+        constexpr f64 kTowerReach = 1.5;
+        constexpr f64 kRopeReach = 2.5;
+        constexpr f64 kPointerReach = 0.006;
+
+        // Where the ray comes closest to a stretch, and whether that is within reach.
+        std::optional<f64> Approach(const glm::dvec3& origin, const glm::dvec3& direction, const glm::dvec3& a, const glm::dvec3& b, f64 reach)
+        {
+            const glm::dvec3 stretch = b - a;
+            const glm::dvec3 start = origin - a;
+            const f64 length = glm::dot(stretch, stretch);
+            const f64 along = glm::dot(direction, stretch);
+            const f64 parallel = length - along * along; // squared length across the ray
+            f64 at = 0.0;
+            if (parallel > 1e-9 * std::max(length, 1.0))
+                at = std::clamp((glm::dot(start, stretch) - glm::dot(start, direction) * along) / parallel, 0.0, 1.0);
+            const glm::dvec3 point = a + stretch * at;
+            const f64 distance = glm::dot(point - origin, direction);
+            if (distance <= 0.0 || glm::length(origin + direction * distance - point) > std::max(reach, distance * kPointerReach))
+                return std::nullopt;
+            return distance;
+        }
+
+        // A box that turns with the line: half as wide as `half`, `low` to `high` in height.
+        std::optional<f64> EnterStation(const glm::dvec3& origin, const glm::dvec3& direction, const glm::dvec2& centre, const glm::dvec2& forward, f64 half, f64 low, f64 high)
+        {
+            const glm::dvec2 across(forward.y, -forward.x);
+            const glm::dvec2 from(origin.x - centre.x, origin.z - centre.y);
+            const glm::dvec2 way(direction.x, direction.z);
+            const glm::dvec3 start(glm::dot(from, across), origin.y - 0.5 * (low + high), glm::dot(from, forward));
+            const glm::dvec3 step(glm::dot(way, across), direction.y, glm::dot(way, forward));
+            const glm::dvec3 reach(half, 0.5 * (high - low), half);
+            f64 enter = 0.0;
+            f64 leave = std::numeric_limits<f64>::max();
+            for (i32 axis = 0; axis < 3; ++axis)
+            {
+                if (std::abs(step[axis]) < 1e-12)
+                {
+                    if (std::abs(start[axis]) > reach[axis])
+                        return std::nullopt;
+                    continue;
+                }
+                const f64 one = (-reach[axis] - start[axis]) / step[axis];
+                const f64 other = (reach[axis] - start[axis]) / step[axis];
+                enter = std::max(enter, std::min(one, other));
+                leave = std::min(leave, std::max(one, other));
+            }
+            return enter <= leave ? std::optional(enter) : std::nullopt;
+        }
+    } // namespace
+
+    std::optional<f64> HitBy(const Layout& line, Part part, const glm::dvec3& origin, const glm::dvec3& direction, f64 farthest)
+    {
+        const auto place = [&](const Support& support, f64 height)
+        {
+            const glm::dvec2 at = line.PointAt(support.Distance);
+            return glm::dvec3(at.x, support.Ground + height, at.y);
+        };
+        std::optional<f64> nearest;
+        const auto keep = [&](std::optional<f64> hit)
+        {
+            if (hit && *hit < farthest)
+            {
+                nearest = hit;
+                farthest = *hit;
+            }
+        };
+        for (i32 i = 0; i < line.Supports.Num(); ++i)
+        {
+            const Support& support = line.Supports[i];
+            if (part == Part::Rope)
+            {
+                if (i > 0)
+                    keep(Approach(origin, direction, place(line.Supports[i - 1], line.Supports[i - 1].Height), place(support, support.Height), kRopeReach));
+            }
+            else if (i == 0 || i + 1 == line.Supports.Num())
+                keep(EnterStation(origin, direction, line.PointAt(support.Distance), line.Direction(), kStationReach, support.Ground - 1.0,
+                                  support.Ground + support.Height + 1.5));
+            else
+                keep(Approach(origin, direction, place(support, 0.0), place(support, support.Height), kTowerReach));
+        }
+        return nearest;
+    }
+
     f64 DistanceToLine(const Layout& line, glm::dvec2 point)
     {
         return SegmentDistance(point, line.Bottom, line.Top);

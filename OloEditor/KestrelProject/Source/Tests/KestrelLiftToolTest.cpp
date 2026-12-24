@@ -257,6 +257,44 @@ namespace Kestrel::Tests
 
     using KestrelLiftTool = KestrelSceneTest;
 
+    // What a click means: a house beside a diagonal line stands inside the line's extents, and was not the
+    // thing it opened. Only the stations, the towers and the rope are the lift.
+    TEST(KestrelLiftPicking, ALineOfSightMeetsTheLiftsPartsAndNotItsExtents)
+    {
+        LL::Layout line;
+        line.Bottom = { 0.0, 0.0 };
+        line.Top = { 120.0, 160.0 };
+        line.Horizontal = 200.0;
+        line.Supports.Add({ 0.0, 100.0, 3.0 });
+        line.Supports.Add({ 100.0, 120.0, 8.0 });
+        line.Supports.Add({ 200.0, 140.0, 3.0 });
+        const glm::dvec3 eye{ 60.0, 260.0, -220.0 };
+        const auto towards = [&](glm::dvec3 target, LL::Part part, f64 farthest = 1.0e6)
+        { return LL::HitBy(line, part, eye, glm::normalize(target - eye), farthest); };
+
+        const auto valley = towards({ 0.0, 102.0, 0.0 }, LL::Part::Solid);
+        ASSERT_TRUE(valley.has_value());
+        EXPECT_NEAR(*valley, glm::distance(eye, glm::dvec3(0.0, 102.0, 0.0)), 8.0);
+        EXPECT_TRUE(towards({ 120.0, 142.0, 160.0 }, LL::Part::Solid).has_value());
+        const glm::dvec3 tower{ 60.0, 125.0, 80.0 };
+        ASSERT_TRUE(towards(tower, LL::Part::Solid).has_value());
+        EXPECT_NEAR(*towards(tower, LL::Part::Solid), glm::distance(eye, tower), 0.5);
+
+        // The rope is met between the supports, and does not hide anything.
+        const glm::dvec3 rope{ 30.0, 115.5, 40.0 };
+        EXPECT_FALSE(towards(rope, LL::Part::Solid).has_value());
+        EXPECT_TRUE(towards(rope, LL::Part::Rope).has_value());
+
+        // A house at the foot of the line: inside the extents (0..120, 0..160), 40 m from the rope.
+        const glm::dvec3 house{ 70.0, 106.0, 30.0 };
+        EXPECT_FALSE(towards(house, LL::Part::Solid).has_value());
+        EXPECT_FALSE(towards(house, LL::Part::Rope).has_value());
+
+        // Behind something nearer, and behind the camera, it is not met.
+        EXPECT_FALSE(towards(tower, LL::Part::Solid, 100.0).has_value());
+        EXPECT_FALSE(towards(eye + (eye - tower), LL::Part::Solid).has_value());
+    }
+
     TEST_F(KestrelLiftTool, EveryTypeUsesTheBuiltSupportsAndDropsUndoParts)
     {
         StartSite(*m_Scene, false);
