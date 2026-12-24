@@ -3256,8 +3256,8 @@ namespace Kestrel::Tests
     }
 
     // The level piece from the wheel to the guide wheels hangs over the level ground of the station
-    // (#2157), however steep the mountain is there, and from the guide wheels on the chairs stay as
-    // high as the engineering checked.
+    // (#2157), however steep the line is there, and from the guide wheels on the chairs stay as high
+    // as the engineering checked. Where the ground is too near all the same, the rope skips that piece.
     TEST_F(KestrelLiftTool, TheDrawnRopeKeepsTheChairsOffTheGroundAtASteepStation)
     {
         struct Case
@@ -3306,7 +3306,13 @@ namespace Kestrel::Tests
                         EXPECT_GT(drawn, geometry.CarrierDrop) << along << (outgoing ? " going up" : " coming back");
                         EXPECT_GE(drawn, std::min(geometry.CarrierDrop + LL::kCarrierGap, checked) - 0.01) << along << (outgoing ? " going up" : " coming back");
                     }
-                    EXPECT_NEAR(DrawnRopeHeight(line, start, 1.4, outgoing), wheel, 1e-4) << "it leaves the wheel level";
+                    // Where the slope runs across the line too, the bank under the double chair's wide gauge
+                    // is too near for the level piece: there the rope climbs from the wheel, as checked.
+                    const f64 guide = DrawnRopeHeight(line, start, 1.4, outgoing);
+                    if (std::string_view(name).contains("across") && type.contains("double"))
+                        EXPECT_GT(guide, wheel + 0.1) << "it climbs from the wheel";
+                    else
+                        EXPECT_NEAR(guide, wheel, 1e-4) << "it leaves the wheel level";
                 }
             }
         }
