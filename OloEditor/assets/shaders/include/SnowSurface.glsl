@@ -196,8 +196,9 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
     float outline = min(0.012 + 0.03 * smoothstep(0.3, 3.0, footprint), 0.25 * max(u_SnowSurfaceShape.x - u_SnowSurfaceShape.y, 0.0) + 1e-4);
     float shed = smoothstep(holds - outline, holds + outline, geoN.y);
     // From kilometres away a rock face is more ledges than a pixel can show, and they hold
-    // snow. Bare it is a black speckled hole in a white mountain.
-    shed = max(shed, 0.5 * smoothstep(0.8, 2.5, footprint));
+    // snow. Bare it is a black speckled hole in a white mountain. By the pixel's narrow side:
+    // the wide one is as long on a face close by that is seen edge-on.
+    shed = max(shed, 0.5 * smoothstep(0.8, 2.5, min(length(dx), length(dy))));
     result.Weight = oloSnowCoverage(ground.Depth, u_SnowSurfaceShape.z, roughGround) * shed * (1.0 - canopy);
     if (result.Weight <= 0.0)
         return result;
