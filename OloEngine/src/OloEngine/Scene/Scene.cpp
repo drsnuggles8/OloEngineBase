@@ -10754,7 +10754,8 @@ namespace OloEngine
                 const f32 scale = std::min(vw / texW, vh / texH);
                 const glm::vec2 size = { texW * scale, texH * scale };
                 const glm::vec2 pos = { (vw - size.x) * 0.5f, (vh - size.y) * 0.5f };
-                UIRenderer::DrawRect(pos, size, fullscreenPlayer->GetTexture().GetTexture(), glm::vec4(1.0f));
+                // Video frames are uploaded top row first.
+                UIRenderer::DrawRect(pos, size, fullscreenPlayer->GetTexture().GetTexture(), { 0.0f, 0.0f }, { 1.0f, 1.0f });
             }
         }
 

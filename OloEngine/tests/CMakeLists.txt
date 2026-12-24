@@ -2128,6 +2128,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/UIDataVisualEvidenceTest.cpp
 		Rendering/PropertyTests/UITextScaleVisualEvidenceTest.cpp
 		Rendering/PropertyTests/UIShapesEvidenceTest.cpp
+		Rendering/PropertyTests/UIImageEvidenceTest.cpp
 		Functional/Accessibility/SubtitlesFollowDialogueStateTest.cpp
 
 		# HDR display output (#1353): the transfer/gamut/EETF contract, the diagnosed

@@ -1,5 +1,5 @@
 TextureImportSettings:
   Version: 2
   Format: BC7
-  ColorSpace: Linear
+  ColorSpace: sRGB
   GenerateMips: true
