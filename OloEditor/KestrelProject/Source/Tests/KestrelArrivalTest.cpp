@@ -20,6 +20,7 @@
 #include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
@@ -78,9 +79,12 @@ namespace Kestrel::Tests
             Ref<Scene> World;
             u64 Bottom = 0; // the tow's valley station
 
-            void Open()
+            // With the autumn's snow, or the run stays closed (#2169).
+            void Open(bool withPatrol = false)
             {
-                ASSERT_NO_FATAL_FAILURE(BuildFirstDescent(World));
+                ASSERT_NO_FATAL_FAILURE(BuildFirstDescent(World, { .Seed = std::nullopt, .Data = Kestrel::World::MidwinterStart() }));
+                if (withPatrol)
+                    (void)Patrol::Ensure(*World);
                 Clock::Find(*World)->StepBudgetMicroseconds = 0;
                 const auto* site = Construction::Find(*World);
                 const auto built = LiftTool::FindBuilt(*World, site->Records[0].Id);
@@ -157,7 +161,9 @@ namespace Kestrel::Tests
         EXPECT_NEAR(*up, 270.0 + 180.0, 4.0) << "30 m of climb are three minutes";
         EXPECT_NEAR(*down, 270.0, 4.0);
 
-        EXPECT_FALSE(A::WalkSeconds(*Plane(0.50f), A::Places::kStop, there)) << "nobody walks straight up a black run";
+        const auto zigzag = A::WalkSeconds(*Plane(0.50f), A::Places::kStop, there);
+        EXPECT_TRUE(!zigzag || *zigzag > A::Tuning::kWalkLimitSeconds) << "up a black run only in zigzags, and nobody does it for a lift";
+        EXPECT_FALSE(A::WalkSeconds(*Plane(0.80f), A::Places::kStop, there)) << "nor up a cliff at all";
         EXPECT_FALSE(A::WalkSeconds(*level, A::Places::kStop, Beside(9'000, 0))) << "nor for hours";
         EXPECT_FALSE(A::ReadValley([](glm::vec2)
                                    { return std::optional<f32>{}; }))
@@ -473,9 +479,8 @@ namespace Kestrel::Tests
     TEST(KestrelArrival, WhoeverThePatrolBringsDownGoesOnToTheCoach)
     {
         Resort resort;
-        ASSERT_NO_FATAL_FAILURE(resort.Open());
+        ASSERT_NO_FATAL_FAILURE(resort.Open(/*withPatrol=*/true));
         auto& scene = *resort.World;
-        ASSERT_TRUE(Patrol::Find(std::as_const(scene))) << "the start valley has a ski patrol";
         ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, At(10)));
         auto& guests = G::Ensure(scene);
         const auto run = [&]() -> u64

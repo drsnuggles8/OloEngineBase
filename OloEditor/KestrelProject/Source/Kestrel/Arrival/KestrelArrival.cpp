@@ -331,21 +331,38 @@ namespace Kestrel::Arrival
         return valley;
     }
 
+    namespace
+    {
+        // `again`: somebody asks once more if it cannot be read now.
+        void Read(const Scene& scene, KestrelConstructionComponent& site, bool again)
+        {
+            if (site.Walks || site.Parcel != FirstDescent::kParcel || !site.TerrainFingerprint)
+                return;
+            std::shared_ptr<const Valley> read;
+            const auto verdict = Construction::WithAuthoredHeights(scene, site, [&](const Construction::GroundHeightQuery& height)
+                                                                   { read = ReadValley(height); });
+            if (!read && again)
+                return;
+            if (!read)
+            {
+                OLO_ERROR("[Kestrel.Arrival] The valley's ground cannot be read ({}): no guests can walk to a lift.",
+                          verdict.Accepted ? "there is none at the coach stop" : verdict.Reason);
+                // Said once: an unreadable valley stays without guests until the next world.
+                read = std::make_shared<Valley>();
+            }
+            site.Walks = std::move(read);
+        }
+    } // namespace
+
     void Prepare(const Scene& scene, KestrelConstructionComponent& site)
     {
-        if (site.Walks || site.Parcel != FirstDescent::kParcel || !site.TerrainFingerprint)
-            return;
-        std::shared_ptr<const Valley> read;
-        const auto verdict = Construction::WithAuthoredHeights(scene, site, [&](const Construction::GroundHeightQuery& height)
-                                                               { read = ReadValley(height); });
-        if (!read)
-        {
-            OLO_ERROR("[Kestrel.Arrival] The valley's ground cannot be read ({}): no guests can walk to a lift.",
-                      verdict.Accepted ? "there is none at the coach stop" : verdict.Reason);
-            // Said once: an unreadable valley stays without guests until the next world.
-            read = std::make_shared<Valley>();
-        }
-        site.Walks = std::move(read);
+        Read(scene, site, false);
+    }
+
+    void PrepareForPicture(Scene& scene)
+    {
+        if (auto* site = const_cast<KestrelConstructionComponent*>(Construction::Find(std::as_const(scene))))
+            Read(scene, *site, true);
     }
 
     void Prepare(Scene& scene)

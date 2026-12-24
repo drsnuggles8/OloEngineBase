@@ -147,6 +147,9 @@ namespace Kestrel::Arrival
     // Reads the start valley's ground once its terrain is there. Nothing for other sites.
     void Prepare(const OloEngine::Scene& scene, KestrelConstructionComponent& site);
     void Prepare(OloEngine::Scene& scene);
+    // The same for the picture, which can come before the first step after a load: ground that
+    // cannot be read yet is no error, the next step asks again.
+    void PrepareForPicture(OloEngine::Scene& scene);
     // Null where guests have no place to come from.
     [[nodiscard]] const Valley* Of(const OloEngine::Scene& scene);
     [[nodiscard]] const Valley* Of(const KestrelConstructionComponent* site);

@@ -3056,6 +3056,8 @@ namespace Kestrel::GuestCrowd
             found = &root.AddComponent<CrowdState>();
         }
         auto& state = *found;
+        // Before anything reads it: the ticks ahead run on a copy, which has no terrain to read.
+        Arrival::PrepareForPicture(scene);
         // A new game has a patrol before it has a run: the models load with the first people.
         const auto* patrol = Patrol::Find(std::as_const(scene));
         if (!state.Created && (Guests::Find(scene) || (patrol && !patrol->Crew.IsEmpty())))

@@ -155,7 +155,11 @@ namespace Kestrel::World
 #if OLO_ENABLE_CSHARP_SCRIPTING
         bool IsReturnHome(const PisteNetwork::Network& network, const Arrival::Valley* valley, PisteNetwork::Id base, PisteNetwork::Id node)
         {
-            return node == base || (valley && Arrival::OnFoot(*valley, network, network.GetNodes().at(node)));
+            if (node == base)
+                return true;
+            // Another lift's station that guests walk to. A run's end in a meadow leads home, not back to a lift.
+            const auto& place = network.GetNodes().at(node);
+            return valley && FirstDescent::IsValleyStation(network, place) && Arrival::OnFoot(*valley, network, place);
         }
 
         // A junction can be reached both via the selected piste and via a

@@ -2110,7 +2110,9 @@ namespace Kestrel::Tests
                 EXPECT_LT(body[i].Custom, 1.0f);
             }
         }
-        EXPECT_EQ(drawn, census.Present - census.Resting);
+        // Whoever rests is seen walking over to the hut and back (#2209).
+        EXPECT_GE(drawn, census.Present - census.Resting);
+        EXPECT_LE(drawn, census.Present);
         for (const auto& [id, transform] : before)
         {
             for (const auto& body : members)

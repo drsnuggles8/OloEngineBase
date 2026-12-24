@@ -1677,8 +1677,8 @@ namespace Kestrel::Tests
         }
         u32 savedVersion = 0;
         std::memcpy(&savedVersion, bytes.data(), sizeof(u32));
-        ASSERT_EQ(savedVersion, 2u) << "the format version leads the block";
-        for (const u32 other : { 0u, 1u, 3u })
+        ASSERT_EQ(savedVersion, 3u) << "the format version leads the block";
+        for (const u32 other : { 0u, 2u, 4u })
         {
             auto foreign = bytes;
             std::memcpy(foreign.data(), &other, sizeof(other));
