@@ -1516,7 +1516,8 @@ namespace Kestrel::Tests
                 f32 steepest = 0.0f;
                 f32 buried = 0.0f;
                 u32 onSnow = 0, rough = 0;
-                f32 highest = 0.0f;
+                f32 highest = 0.0f, tipping = 0.0f;
+                std::string tipped;
                 u32 people = 0, floating = 0;
                 f32 widest = 0.0f;
                 f32 closest = 1.0e9f;
@@ -1582,9 +1583,11 @@ namespace Kestrel::Tests
                         const auto last = before.find(id);
                         if (last == before.end())
                             continue;
-                        // 180 degrees a second, the most a whole person may turn before one sees it (the movement
-                        // review's limit). Drawn over the edge of a station's levelled ground they tilt at 140.
-                        ASSERT_LT(glm::distance(proxy.Ground, last->second.Ground), 3.1415927f * static_cast<f32>(frame)) << "guest " << id << " at " << seconds << " s";
+                        if (const f32 tips = glm::distance(proxy.Ground, last->second.Ground) / static_cast<f32>(frame); tips > tipping)
+                        {
+                            tipping = tips;
+                            tipped = std::format("guest {} at {} s", id, seconds);
+                        }
                         const f32 step = glm::distance(proxy.Position, last->second.Position);
                         widest = std::max(widest, step);
                         ASSERT_LT(step, 0.3f) << "guest " << id << " at " << seconds << " s";
@@ -1621,6 +1624,8 @@ namespace Kestrel::Tests
                 // A ski is stiff: it bridges the edge of a station's levelled ground.
                 EXPECT_LT(buried, 0.12f) << "metres a ski's end is under the snow";
                 EXPECT_LT(20 * rough, onSnow + 1) << "ends more than 3 cm under it, of " << onSnow;
+                // The most a whole person may turn before one sees it (the movement review's limit).
+                EXPECT_LT(tipping, 3.1415927f) << "radians a second the snow tilts under " << tipped;
                 // But something of every ski touches.
                 EXPECT_LT(highest, 0.12f) << "metres somebody is over the snow, skis and all";
                 EXPECT_LT(20 * floating, people + 1) << "times somebody is more than 3 cm over it, of " << people;

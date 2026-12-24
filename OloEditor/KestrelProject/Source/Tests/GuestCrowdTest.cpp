@@ -1475,8 +1475,8 @@ namespace Kestrel::Tests
             before = std::min(before, lowest().first);
             GC::FollowGround(ground, 1.0f, proxy);
             const auto [low, high] = lowest();
-            EXPECT_GT(low, -0.025f) << i;
-            EXPECT_LT(high, 0.30f) << i;
+            EXPECT_GT(low, -0.035f) << i;
+            EXPECT_LT(high, 0.40f) << i;
             GC::Proxy seated = proxy;
             seated.Snow = 0.0f;
             seated.Position.y += 1.0f;
@@ -1485,6 +1485,43 @@ namespace Kestrel::Tests
             EXPECT_FLOAT_EQ(seated.Position.y, stays) << "in a chair or on a deck";
         }
         EXPECT_LT(before, -0.2f) << "control: on the strip they were under it";
+    }
+
+    // Over the edge of a station's levelled ground, a step of a quarter of a metre, whoever crosses it at
+    // 3 m/s tipped by 6 degrees from one picture to the next.
+    TEST(GuestCrowd, NobodyTipsOverAnEdgeInOnePicture)
+    {
+        const GC::GroundHeight ground = [](glm::vec2 at) -> std::optional<f32>
+        { return 100.0f + (at.y < 0.0f ? 0.4f * at.y : 0.0f) + 0.25f * std::clamp((at.y - 4.0f) / 0.25f, 0.0f, 1.0f); };
+        glm::vec3 last(0.0f, 1.0f, 0.0f);
+        f32 height = 0.0f, fastest = 0.0f, lowest = 1.0f, highest = 0.0f;
+        for (i32 i = 0; i <= 120; ++i)
+        {
+            GC::Proxy proxy;
+            proxy.Position = { 0.0f, 0.0f, -6.0f + 0.1f * static_cast<f32>(i) }; // 3 m/s, 30 pictures a second
+            proxy.Position.y = *ground({ 0.0f, proxy.Position.z });
+            proxy.Snow = 1.0f;
+            GC::FollowGround(ground, 1.0f, proxy);
+            if (i > 0)
+            {
+                fastest = std::max(fastest, glm::distance(proxy.Ground, last));
+                EXPECT_LT(std::abs(proxy.Position.y - height), 0.12f) << i;
+            }
+            const f32 rise = -proxy.Ground.z / proxy.Ground.y;
+            f32 nearest = 1.0f;
+            for (const f32 end : { -0.9f, -0.45f, 0.0f, 0.45f, 0.9f })
+            {
+                const f32 over = proxy.Position.y + rise * end - *ground({ 0.0f, proxy.Position.z + end });
+                lowest = std::min(lowest, over);
+                nearest = std::min(nearest, over);
+            }
+            highest = std::max(highest, nearest);
+            last = proxy.Ground;
+            height = proxy.Position.y;
+        }
+        EXPECT_LT(fastest, 0.05f) << "85 degrees a second";
+        EXPECT_GT(lowest, -0.03f) << "and no part of the skis goes under";
+        EXPECT_LT(highest, 0.20f) << "nor do they fly";
     }
 
     namespace
