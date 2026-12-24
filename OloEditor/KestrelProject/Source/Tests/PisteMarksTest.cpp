@@ -62,6 +62,23 @@ namespace Kestrel::Tests
             const auto x = static_cast<i32>(uv.x * static_cast<f32>(image.Pixels.Width)), y = static_cast<i32>(uv.y * static_cast<f32>(image.Pixels.Height));
             return static_cast<f32>(image.Pixels.Rgba[(y * static_cast<i32>(image.Pixels.Width) + x) * 4 + 3]) / 255.0f;
         }
+
+        // The red of what a mark lays on the snow, linear: 0.45 and more is prepared snow and its passes, a blue
+        // run's line has 0.10. How much is covered does not tell them apart: a pass covers two thirds. 1 where nothing is.
+        f32 RedOf(const GroundMarkImage& image, glm::vec2 place)
+        {
+            const f32 cover = Coverage(image, place);
+            if (cover < 0.15f)
+                return 1.0f;
+            const glm::vec2 offset = place - image.Centre;
+            const auto texel = [](f32 along, f32 size, u32 count)
+            { return static_cast<i32>((along / size + 0.5f) * static_cast<f32>(count)); };
+            const i32 x = texel(glm::dot(offset, image.Axis), image.Size.x, image.Pixels.Width);
+            const i32 y = texel(glm::dot(offset, glm::vec2(-image.Axis.y, image.Axis.x)), image.Size.y, image.Pixels.Height);
+            // A dye is stored with its colour multiplied by its cover, as sRGB.
+            const f32 stored = static_cast<f32>(image.Pixels.Rgba[(y * static_cast<i32>(image.Pixels.Width) + x) * 4]) / 255.0f;
+            return (stored <= 0.04045f ? stored / 12.92f : std::pow((stored + 0.055f) / 1.055f, 2.4f)) / cover;
+        }
     } // namespace
 
     TEST_F(KestrelPisteMarks, EveryStretchHasItsPlaceItsColourAndItsState)
@@ -156,29 +173,38 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ site.Records.Last().Id }));
         const auto bands = PisteMarks::BuildBands(*m_Scene);
         ASSERT_GE(bands.Num(), 1);
-        std::vector<GroundMarkImage> images;
-        for (i32 i = 0; i < bands.Num(); ++i)
-            images.push_back(PisteMarks::Bake(bands, i, 0));
-        const auto most = [&](glm::vec2 place)
+        // The two distances at which the run's ground is snow; from afar all of it has the run's colour.
+        for (const u32 detail : { 0u, 1u })
         {
-            f32 cover = 0.0f;
-            for (const auto& image : images)
-                cover = std::max(cover, Coverage(image, place));
-            return cover;
-        };
-        for (const glm::vec2 station : { bottom, top })
-        {
-            f32 line = 0.0f, ground = 1.0f;
-            for (f32 turn = 0.0f; turn < 6.28f; turn += 0.1f)
+            SCOPED_TRACE(detail);
+            std::vector<GroundMarkImage> images;
+            for (i32 i = 0; i < bands.Num(); ++i)
+                images.push_back(PisteMarks::Bake(bands, i, detail));
+            const auto red = [&](glm::vec2 place)
             {
-                line = std::max(line, most(station + 4.75f * glm::vec2(std::cos(turn), std::sin(turn))));
-                ground = std::min(ground, most(station + 3.0f * glm::vec2(std::cos(turn), std::sin(turn))));
+                f32 least = 1.0f;
+                for (const auto& image : images)
+                    least = std::min(least, RedOf(image, place));
+                return least;
+            };
+            for (const glm::vec2 station : { bottom, top })
+            {
+                f32 line = 1.0f, ground = 1.0f;
+                for (f32 turn = 0.0f; turn < 6.28f; turn += 0.1f)
+                {
+                    const glm::vec2 way(std::cos(turn), std::sin(turn));
+                    line = std::min(line, red(station + 4.75f * way));
+                    f32 cover = 0.0f;
+                    for (const auto& image : images)
+                        cover = std::max(cover, Coverage(image, station + 3.0f * way));
+                    ground = std::min(ground, cover);
+                }
+                EXPECT_GT(line, 0.4f) << "a line round the station at " << station.x;
+                EXPECT_GT(ground, 0.2f) << "the prepared snow reaches it";
             }
-            EXPECT_LT(line, 0.6f) << "a line round the station at " << station.x;
-            EXPECT_GT(ground, 0.2f) << "the prepared snow reaches it";
+            EXPECT_LT(red({ 130.0f, 95.25f }), 0.25f) << "control: the line along the run";
+            EXPECT_LT(red({ 130.0f, 104.75f }), 0.25f);
         }
-        EXPECT_GT(most({ 130.0f, 95.25f }), 0.7f) << "control: the line along the run";
-        EXPECT_GT(most({ 130.0f, 104.75f }), 0.7f);
     }
 
     // The kept images are the marks' whole cost: one stretch 300 m long stays small in every detail.
