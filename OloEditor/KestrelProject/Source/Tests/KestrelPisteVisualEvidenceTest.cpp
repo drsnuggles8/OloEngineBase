@@ -150,7 +150,7 @@ namespace Kestrel::Tests
             }
         }
 
-        // First Descent's tow and blue run, and a black branch that leaves the run and stays closed.
+        // First Descent's tow and blue run, and a black branch that leaves the run away from the tow and stays closed.
         ASSERT_NO_FATAL_FAILURE(Apply(*scene, LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));
         const auto built = LiftTool::FindBuilt(*scene, C::Find(*scene)->Records[0].Id);
         ASSERT_TRUE(built);
@@ -163,8 +163,8 @@ namespace Kestrel::Tests
         branch.From = C::Find(*scene)->Records.Last().Trail.FirstNode + 1;
         branch.Count = 3;
         branch.Points[0] = run.Points[1];
-        branch.Points[1] = { run.Points[1].X + 6'000, run.Points[1].Z + 7'000 };
-        branch.Points[2] = { run.Points[1].X + 8'000, run.Points[1].Z + 18'000 };
+        branch.Points[1] = { run.Points[1].X - 6'000, run.Points[1].Z + 7'000 };
+        branch.Points[2] = { run.Points[1].X - 8'000, run.Points[1].Z + 18'000 };
         std::fill_n(branch.WidthsCm.begin(), branch.Count, 1'400u);
         std::ranges::copy(std::string_view("Steep Larch"), branch.Name.begin());
         const auto quote = C::GetTrailPreview(*scene, branch);

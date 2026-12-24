@@ -235,7 +235,7 @@ namespace Kestrel::Tests
         const Net::Id bend = site->Records.Last().Trail.FirstNode + 1;
         ASSERT_NO_FATAL_FAILURE(Build(*scene, Sketch(kShort, "kestrel.piste_rule.eu_red", built->Top, { FirstDescent::kTowTop, fromBase(-4'000, 25'400), fromBase(-4'000, 8'400) })));
         const u64 shortRun = site->Records.Last().Id;
-        ASSERT_NO_FATAL_FAILURE(Build(*scene, Sketch(kLong, "kestrel.piste_rule.eu_black", bend, { FirstDescent::kRun[1], fromBase(8'800, 18'400), fromBase(8'800, 4'400) })));
+        ASSERT_NO_FATAL_FAILURE(Build(*scene, Sketch(kLong, "kestrel.piste_rule.eu_black", bend, { FirstDescent::kRun[1], fromBase(11'000, 18'400), fromBase(11'000, 4'400) })));
         const u64 longRun = site->Records.Last().Id;
         ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kPlace, FirstDescent::Restaurant(*scene)));
         const u64 restaurant = site->Records.Last().Id;

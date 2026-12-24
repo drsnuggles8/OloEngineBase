@@ -75,7 +75,7 @@ namespace Kestrel::Tests
         constexpr int kWarmupFrames = 90;    // sky bake, terrain pages, clouds and foliage settle
 
         constexpr glm::vec2 kLiftBottom{ 341.0f, -1791.0f };
-        constexpr glm::vec2 kLiftTop{ 461.0f, -2266.0f };
+        constexpr glm::vec2 kLiftTop{ 438.0f, -2268.0f }; // level enough for a station's pad (#2157)
         // Level ground on the valley floor, a few steps from the lift.
         constexpr glm::vec2 kOffice{ 351.0f, -1776.0f };
         constexpr glm::vec2 kSnowyOffice{ 367.0f, -1776.0f };
@@ -84,7 +84,7 @@ namespace Kestrel::Tests
         constexpr glm::vec2 kSlopeSnowyOffice{ 390.0f, -1822.0f };
         // A second lift, 60 m beside the first: the first one's top station stands among trees.
         constexpr glm::vec2 kSlopeBottom{ 412.0f, -1822.0f };
-        constexpr glm::vec2 kSlopeTop{ 442.0f, -1941.0f };
+        constexpr glm::vec2 kSlopeTop{ 451.0f, -1970.0f };
 
         struct View
         {
@@ -109,7 +109,7 @@ namespace Kestrel::Tests
             { "single_chair", "SingleChair", "kestrel.lift.single_chair", 3.0f, kLiftTop, kSlopeTop, 1.2f },
             { "t_bar", "TBar", "kestrel.lift.t_bar", 3.0f, kLiftTop, kSlopeTop, 1.2f },
             { "double_chair", "DoubleChair", "kestrel.lift.double_chair", 3.5f, kLiftTop, kSlopeTop, 1.2f },
-            { "rope_tow", "RopeTow", "kestrel.lift.rope_tow", 2.0f, { 367.0f, -1894.0f }, { 433.0f, -1905.0f }, 0.2f }, // 101 m up that slope it is too steep for it
+            { "rope_tow", "RopeTow", "kestrel.lift.rope_tow", 2.0f, { 367.0f, -1894.0f }, { 407.0f, -1890.0f }, 0.2f }, // farther up that slope it is too steep for it
         } };
 
         KestrelConstructionComponent& WritableSite(Scene& scene)
