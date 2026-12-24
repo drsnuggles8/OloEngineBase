@@ -283,13 +283,13 @@ namespace Kestrel
             // clearance or price yet: say so rather than show zeros.
             bool engineered = towers >= 0;
             string stats = $"{type.Name}   Length {length:0} m   Rise {rise:0} m   Capacity {capacity}/h   " +
-                           (engineered ? $"Towers {towers}   Clearance {least:0.0} m" : "Towers -   Clearance -") + $"{margin}{pinsNote}   " +
-                           (engineered && cost > 0 ? ConstructionCommands.PriceText(cost, quote.Earthworks, quote.Clearing) : "Cost -");
+                           (engineered ? $"Towers {towers}   Clearance {least:0.0} m" : "Towers -   Clearance -") + $"{margin}{pinsNote}";
+            // The price and the reason on lines of their own: with both, the line is wider than its panel.
+            string price = engineered && cost > 0 ? ConstructionCommands.PriceText(cost, quote.Earthworks, quote.Clearing) : "Cost -";
             if (refusal == null)
-                return $"{stats}   |   Valid: click to build";
-            // The reason on a line of its own, so a narrow window does not cut it off.
+                return $"{stats}\n{price}   |   Valid: click to build";
             string label = kind > 0 && kind < s_RefusalKinds.Length ? s_RefusalKinds[kind] + ": " : "";
-            return $"{stats}\n{label}{ConstructionCommands.Advice(refusal)}";
+            return $"{stats}\n{price}\n{label}{ConstructionCommands.Advice(refusal)}";
         }
 
         private Quote QuoteLine(LiftTypeDefinition type, Vector3 top, Vector3 worldOrigin, bool fresh)
