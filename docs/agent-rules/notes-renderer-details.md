@@ -1290,6 +1290,10 @@ Two conditions on using it:
 
 Found on #1234 (per-pixel leaf thickness on the deferred path).
 
+The lanes today, all with coverage 0: `.r` is leaf or skin thickness, `.g` the skin coat's kernel,
+`.b` the gloss a far forest loses (`oloTerrainMatte`, #2166). The last one is read on every pixel
+without coverage, so any other writer keeps `.b` at 0.
+
 **A SECOND tenant needs a third condition: defer to the lightmap if your writer can be lightmapped.**
 #1234 could write the channel unconditionally because a foliage shader never reaches the baked rung —
 no foliage surface is lightmapped, so its RT5 was always `vec4(0)`. Skin is not like that: a skin
