@@ -389,7 +389,7 @@ float oloTerrainApplyMacroMap(OloTerrainLayerCoords c, float viewDistance, vec3 
 // takes only the light of the sky the crowns hide; further out, where single trees throw
 // no shadow of their own, the sun's as well: without it the gaps in a far forest are the
 // brightest thing on the mountain. `canopy` is what oloTerrainApplyMacroMap returned.
-void oloTerrainApplyStandShade(OloTerrainLayerCoords c, float viewDistance, float canopy, inout vec3 albedo, inout float ao)
+void oloTerrainApplyStandShade(OloTerrainLayerCoords c, float viewDistance, float canopy, float crownSnow, inout vec3 albedo, inout float ao)
 {
     if (u_TerrainMacroParams.x > -0.5)
         return;
@@ -401,7 +401,9 @@ void oloTerrainApplyStandShade(OloTerrainLayerCoords c, float viewDistance, floa
     ao *= 1.0 - 0.45 * shade;
     albedo *= mix(vec3(1.0), vec3(0.36, 0.42, 0.52), shade * farther);
     // The crowns themselves, as dark as the mean impostor before them (oloImpostorCrownShade).
-    albedo *= mix(vec3(1.0), vec3(0.44, 0.50, 0.55), canopy);
+    // Snow in them lights them up, there as here. `crownSnow` is their load.
+    vec3 crowns = mix(vec3(0.44, 0.50, 0.55), vec3(0.72, 0.74, 0.74), clamp(1.4 * crownSnow, 0.0, 1.0));
+    albedo *= mix(vec3(1.0), crowns, canopy);
 }
 
 #endif // OLO_TERRAIN_LAYER_SAMPLING_GLSL
