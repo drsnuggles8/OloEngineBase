@@ -1584,6 +1584,7 @@ namespace Kestrel::Construction
     {
         // A convex polygon as corridors along its longest side, each through the
         // middle of its strip: their edge is within half a strip of the polygon's.
+        // Corners that enclose no ground add none.
         void AddStrips(std::span<const glm::dvec2> corners, TArray<ForestCorridor>& corridors)
         {
             const auto next = [&](sizet i)
@@ -1594,6 +1595,8 @@ namespace Kestrel::Construction
                 if (const glm::dvec2 side = next(i) - corners[i]; glm::length(side) > glm::length(longest))
                     longest = side;
             }
+            if (corners.size() < 3 || !(glm::length(longest) > 0.0))
+                return;
             const glm::dvec2 along = longest / glm::length(longest);
             const glm::dvec2 across(-along.y, along.x);
             f64 low = std::numeric_limits<f64>::max();
@@ -1605,6 +1608,8 @@ namespace Kestrel::Construction
             }
             constexpr f64 kWidestStrip = 4.0;
             const f64 strips = std::max(1.0, std::ceil((high - low) / kWidestStrip));
+            if (!(strips <= 100'000.0))
+                return;
             const f64 width = (high - low) / strips;
             for (f64 strip = 0.5; strip < strips; strip += 1.0)
             {
@@ -1660,32 +1665,54 @@ namespace Kestrel::Construction
             const auto polygon = [&](const Footprint& area)
             {
                 std::array<glm::dvec2, kMaxShapePoints> corners{};
+                const auto count = static_cast<sizet>(area.Points.Num());
+                if (count > corners.size())
+                    return;
                 for (i32 i = 0; i < area.Points.Num(); ++i)
                     corners[i] = local(area.Points[i]);
-                AddStrips(std::span(corners).first(static_cast<sizet>(area.Points.Num())), corridors);
+                AddStrips(std::span(corners).first(count), corridors);
             };
-            for (const Record& record : site.Records)
+            const auto clear = [&](const Record& record)
             {
                 const bool trail = record.Trail.Piste != 0;
-                if (!record.Present || (!trail && record.Kind != Kind::Clear && record.Forest.Areas.IsEmpty()))
-                    continue;
                 for (const Footprint& area : record.Forest.Areas)
                     polygon(area);
                 const Footprint& shape = record.Shape;
                 if (record.Kind == Kind::Clear && !shape.IsCorridor())
                     polygon(shape);
-                if (!trail && !(record.Kind == Kind::Clear && shape.IsCorridor()))
-                    continue;
+                if ((!trail && !(record.Kind == Kind::Clear && shape.IsCorridor())) ||
+                    (trail && record.Trail.WidthsCm.Num() != shape.Points.Num()))
+                    return;
                 const auto half = [&](i32 i)
                 { return trail ? static_cast<f64>(record.Trail.WidthsCm[i]) / 200.0 : static_cast<f64>(shape.HalfWidth); };
                 for (i32 i = 1; i < shape.Points.Num(); ++i)
                     AddStretch(local(shape.Points[i - 1]), local(shape.Points[i]), half(i - 1), half(i), scale, corridors);
+            };
+            for (const Record& record : site.Records)
+            {
+                if (!record.Present || (record.Trail.Piste == 0 && record.Kind != Kind::Clear && record.Forest.Areas.IsEmpty()))
+                    continue;
+                // The terrain takes all corridors or none: one record's bad ground
+                // must not keep the trees on every other's.
+                const i32 first = corridors.Num();
+                clear(record);
+                const i32 added = corridors.Num() - first;
+                for (i32 i = corridors.Num() - 1; i >= first; --i)
+                {
+                    if (!corridors[i].IsValid())
+                        corridors.RemoveAt(i);
+                }
+                if (added == 0 || corridors.Num() - first != added)
+                    OLO_CORE_ERROR("[Kestrel.Construction] Record {} has ground that cannot be cleared: trees stay on it.", record.Id);
             }
             return Verdict::Accept(); });
         if (!read.Accepted)
             return; // The terrain is not readable yet: the next step asks again.
         if (!field->SetForestClearings({ corridors.GetData(), static_cast<sizet>(corridors.Num()) }))
+        {
             OLO_CORE_ERROR("[Kestrel.Construction] The terrain refused the cleared ground: its trees stay.");
+            return; // Not projected: the next step asks again.
+        }
         site.ProjectedForest = projection;
     }
 

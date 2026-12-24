@@ -516,6 +516,49 @@ namespace Kestrel::Tests
                   { return glm::distance(tree, glm::vec2(std::clamp(tree.x, 100.0f, 180.0f), 60.0f)) - 6.0f; });
     }
 
+    // The terrain takes all cleared ground or none, so a record whose ground is no
+    // ground must not keep the trees on another's.
+    TEST_F(KestrelLevelGround, OneRecordsBadGroundKeepsNoOtherRecordsTrees)
+    {
+        (void)StartSlope(*m_Scene, Slope(0.0f, 0.2f), kFine);
+        // The grading only gives the terrain its own height field, far from the rest.
+        Apply(*m_Scene, C::kPlace, Quoted(*m_Scene, Square(*m_Scene, C::Kind::Grade, "kestrel.work.grade", 230, 20, 5, 34.0f)));
+        const auto all = TreesOn(*m_Scene);
+        const std::array lane{ glm::vec2(100, 60), glm::vec2(180, 60) };
+        Apply(*m_Scene, C::kPlace, Quoted(*m_Scene, C::ShapeAt(C::Kind::Clear, ContentRef::FromId("kestrel.work.clear"), 0, lane, 6.0f)));
+        const auto cut = TreesOn(*m_Scene);
+        ASSERT_GT(cut.size(), 10'000u);
+        ASSERT_GT(all.size(), cut.size());
+
+        KestrelConstructionComponent site = *C::Find(*m_Scene);
+        const C::Record good = site.Records.Last();
+        const auto project = [&](const C::Record& bad)
+        {
+            // Without the lane its trees are back, so the next step has to cut them.
+            site.Records.Reset();
+            site.EffectStamp = C::NextEffectStamp();
+            C::ProjectForest(*m_Scene, site);
+            EXPECT_EQ(TreesOn(*m_Scene).size(), all.size());
+            site.Records.Add(bad);
+            site.Records.Add(good);
+            site.EffectStamp = C::NextEffectStamp();
+            C::ProjectForest(*m_Scene, site);
+            EXPECT_EQ(TreesOn(*m_Scene).size(), cut.size());
+        };
+        C::Record bad = good;
+        bad.Shape.HalfWidth = 0.0f; // a polygon with two corners
+        project(bad);
+        bad.Shape.Points.Init(glm::vec2(140, 140), 3); // no edge has a length
+        project(bad);
+        bad.Shape = good.Shape;
+        bad.Shape.HalfWidth = std::numeric_limits<f32>::denorm_min(); // no width is left in local metres
+        bad.Shape.Points[0].x = std::numeric_limits<f32>::quiet_NaN();
+        project(bad);
+        bad = good;
+        bad.Trail.Piste = 1; // a piste without a width per point
+        project(bad);
+    }
+
     // Ground another record cleared is no cheaper: undoing that record for a full refund
     // would leave the stations cleared for nothing.
     TEST_F(KestrelLevelGround, ClearingFirstAndUndoingItMakesNoLiftCheaper)

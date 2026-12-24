@@ -415,6 +415,7 @@ namespace Kestrel::Tests
             timed("the piste and a frame", [&]()
                   { ASSERT_NO_FATAL_FAILURE(Apply(*scene, Trails::kBuildTrail, trail)); });
             timed("a frame after it", []() {});
+            ASSERT_GT(TreesNear(*scene, meadow, 28.0f), 0) << "the clearing needs trees to cut";
             const auto clearing = Square(*scene, C::Kind::Clear, "kestrel.work.clear", meadow.x, meadow.y, 30.0f);
             timed("the clearing and a frame", [&]()
                   { ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kPlace, clearing)); });
