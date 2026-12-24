@@ -13,12 +13,17 @@
 #if OLO_ENABLE_CSHARP_SCRIPTING
 #include "OloEngine/Scripting/C#/ScriptEngine.h"
 #endif
+#include "Kestrel/Patrol/KestrelPatrol.h"
+#include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Research/KestrelResearch.h"
+#include "Kestrel/SkiSchool/KestrelSkiSchool.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
+#include "Kestrel/Weather/KestrelWeather.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
 
 #include "OloEngine/Accessibility/AccessibilitySettings.h"
 #include "OloEngine/Containers/Array.h"
@@ -390,7 +395,7 @@ namespace Kestrel::World
 
         bool ReadBase(glm::vec2* center, f32* radius)
         {
-            *center = glm::vec2(FirstDescent::kBase.X, FirstDescent::kBase.Z) / 100.0f;
+            *center = FirstDescent::Metres(FirstDescent::kBase);
             *radius = FirstDescent::kRadius / 100.0f;
             const auto* scene = ScriptEngine::GetSceneContext();
             const auto* site = scene ? Construction::Find(*scene) : nullptr;
@@ -414,6 +419,11 @@ namespace Kestrel::World
         }
     } // namespace
 
+    Json MidwinterStart()
+    {
+        return { { "clock_start_month", 1 }, { "snow_from_month", 10 } };
+    }
+
     void NewWorld(Scene& scene, const GameNewWorldParams& params)
     {
         const Json& data = params.Data.is_object() ? params.Data : Json::object();
@@ -423,8 +433,16 @@ namespace Kestrel::World
         const auto month = ReadOptional(data, "clock_start_month", 1, 12);
         const auto year = ReadOptional(data, "clock_start_year", 1900, 2100);
         const auto capital = ReadOptional(data, "opening_capital_minor", 0, 1'000'000'000);
-        if (const auto* existing = Clock::Find(scene); (month || year) && existing && (existing->State.Now != 0 || existing->State.StartDelivered))
-            throw std::invalid_argument("clock_start_month and clock_start_year apply to a clock that has not started");
+        // 1 switches the resort's reputation (#1860) or its ski patrol, with the automatic
+        // crew (#1857), on; without it the scene decides.
+        const auto reputation = ReadOptional(data, "reputation", 0, 1);
+        const auto patrol = ReadOptional(data, "patrol", 0, 1);
+        const auto snowFrom = ReadOptional(data, "snow_from_month", 0, 12);
+        if (const auto* existing = Clock::Find(scene); (month || year || snowFrom) && existing && (existing->State.Now != 0 || existing->State.StartDelivered))
+            throw std::invalid_argument("clock_start_month, clock_start_year and snow_from_month apply to a clock that has not started");
+        KestrelWeatherComponent* weather = Weather::Find(scene);
+        if (snowFrom.value_or(0) != 0 && !weather)
+            throw std::invalid_argument("snow_from_month needs a scene with KESTREL weather");
         if (month || year)
         {
             // The authored day with the new month and year must be a date (29 February
@@ -449,15 +467,34 @@ namespace Kestrel::World
             clock.StartMonth = static_cast<u32>(*month);
         if (year)
             clock.StartYear = static_cast<i32>(*year);
+        if (snowFrom && weather)
+            weather->SnowFromMonth = static_cast<u32>(*snowFrom);
 
         OpenBook(scene, clock, capital);
         // The research record exists from the first instant, empty (#1752).
         (void)Research::Ensure(scene);
+        if (reputation == 1)
+            (void)Reputation::Ensure(scene);
+        if (patrol == 1)
+            (void)Patrol::Ensure(scene);
         // So are the operated lifts, with no lift and the staffing policy the
         // game requires (#1743).
         (void)Lifts::Ensure(scene);
+        // And the ski schools, with no school built and no pupil (#1859).
+        (void)SkiSchool::Ensure(scene);
         // The site's ground is read at world start (the module's StartWorld, right
         // after this in Scene::OnRuntimeStart), once the scene's terrain is ready.
+    }
+
+    void OpenResort(Scene& scene)
+    {
+        (void)Reputation::Ensure(scene);
+        (void)Patrol::Ensure(scene);
+    }
+
+    bool IsOpenResort(const Scene& scene)
+    {
+        return Reputation::Find(scene) && Patrol::Find(scene);
     }
 
     void Register(GameModuleRegistry& registry)

@@ -75,6 +75,7 @@ layout(std140, binding = 21) uniform DecalParams {
     mat4 u_InverseViewProjection;
     vec4 u_DecalColor;
     vec4 u_DecalParams; // x = fadeDistance, y = normalAngleThreshold, z = receiver query, w = class pattern spacing (DecalPattern.glsl)
+    ivec4 u_DecalReceiver; // x = the one entity a ground mark covers, -1 = everything
 };
 
 #include "include/BindlessHeap.glsl"
@@ -84,9 +85,11 @@ layout(std140, binding = 21) uniform DecalParams {
 #ifdef OLO_BINDLESS
 #define u_DecalAlbedo OLO_HEAP_TEX_2D(10)  // TEX_USER_0
 #define u_SceneDepth OLO_HEAP_TEX_2D(19)  // TEX_POSTPROCESS_DEPTH
+#define u_DecalSceneEntity OLO_HEAP_TEX_2D_INT(12) // TEX_USER_2, the entity IDs before the first decal
 #else
 layout(binding = 10) uniform sampler2D u_DecalAlbedo;
 layout(binding = 19) uniform sampler2D u_SceneDepth;
+layout(binding = 12) uniform isampler2D u_DecalSceneEntity;
 #endif
 
 #include "include/DecalReceiverFacing.glsl"
@@ -118,6 +121,10 @@ void main()
     // NormalAngleThreshold (u_DecalParams.y): receivers turned too far from the
     // projection axis, such as walls under a top-down decal, are not covered.
     if (!oloDecalCoversReceiver(dpdx, dpdy, worldPos, u_InverseDecalTransform, u_DecalParams.y))
+        discard;
+
+    // A mark on the ground stays on the ground: the box reaches up through whoever stands on it.
+    if (u_DecalReceiver.x != -1 && texelFetch(u_DecalSceneEntity, ivec2(gl_FragCoord.xy), 0).r != u_DecalReceiver.x)
         discard;
 
     vec2 decalUV = localPos.xz + 0.5;

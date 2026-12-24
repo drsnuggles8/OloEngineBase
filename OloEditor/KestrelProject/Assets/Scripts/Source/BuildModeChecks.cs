@@ -614,12 +614,21 @@ namespace Kestrel
             BuildingDefinition hut = BuildingCatalog.Load(out string problem).Single(building => building.Id == "kestrel.building.hut");
             Require(problem == null, problem);
             var site = new Vector3(30, 0, 30);
-            Require(ConstructionCommands.PlacementRefusal(hut, site, out float centerY, out ConstructionCommands.Uses uses) == null &&
-                        Math.Abs(centerY - 2) < 0.001f,
-                    "the native preview quotes the valid hut site at its authoritative height");
-            string refusal = ConstructionCommands.PlacementRefusal(hut, new Vector3(-30, 0, -30), out _, out _);
+            ConstructionCommands.BuildingQuote quote = ConstructionCommands.QuoteBuilding(hut, site);
+            Require(quote.Refusal == null && Math.Abs(quote.CenterY - 2) < 0.001f,
+                    quote.Refusal ?? "the native preview quotes the valid hut site at its authoritative height");
+            Require(quote.Cost == hut.Cost && quote.Earthworks == 0 && ConstructionCommands.PriceText(quote.Cost, quote.Earthworks) == "Cost 250",
+                    "level ground adds nothing to the price");
+            Require(ConstructionCommands.PriceText(37_000, 12_000) == "Cost 370 (earthworks 120)", "earthworks are named beside the whole price");
+            Require(ConstructionCommands.PriceText(37_000, 12_000, 7_200) == "Cost 370 (earthworks 120, clearing 72)" &&
+                        ConstructionCommands.PriceText(37_000, 0, 7_200) == "Cost 370 (clearing 72)",
+                    "and so is the forest cleared at a lift's stations");
+            Require(InternalCalls.Construction_GetPreviewPad(0, out Vector3 pad, out Vector2 padSize, out float heading) && Math.Abs(pad.Y) < 0.001f &&
+                        padSize.X >= 9 && padSize.Y >= 9 && Math.Abs(heading) < 0.001f && !InternalCalls.Construction_GetPreviewPad(1, out _, out _, out _),
+                    "the preview outlines one pad, the hut and its margin");
+            string refusal = ConstructionCommands.QuoteBuilding(hut, new Vector3(-30, 0, -30)).Refusal;
             Require(refusal != null && refusal.Contains("over the edge"), "the native preview refuses a footprint outside the parcel");
-            CommandReceipt receipt = ConstructionCommands.Place(hut, site, uses);
+            CommandReceipt receipt = ConstructionCommands.Place(hut, site, quote);
             Require(receipt.Accepted && GameCommands.GetStatus(receipt.Id) == CommandStatus.Queued, receipt.Reason ?? "placement was not queued");
         }
 
@@ -631,13 +640,13 @@ namespace Kestrel
             BuildingDefinition hut = BuildingCatalog.Load(out string problem).Single(building => building.Id == "kestrel.building.hut");
             Require(problem == null, problem);
             var site = new Vector3(60, 0, 30);
-            string refusal = ConstructionCommands.PlacementRefusal(hut, site, out _, out ConstructionCommands.Uses uses);
-            Require(refusal == null && uses.TerrainSource != 0 && uses.ForestSource == 0 && uses.Support == 0,
-                    refusal ?? "the native quote names the grading under the footprint");
-            CommandReceipt bare = ConstructionCommands.Place(hut, site, new ConstructionCommands.Uses());
+            ConstructionCommands.BuildingQuote quote = ConstructionCommands.QuoteBuilding(hut, site);
+            Require(quote.Refusal == null && quote.Uses.TerrainSource != 0 && quote.Uses.ForestSource == 0 && quote.Uses.Support == 0,
+                    quote.Refusal ?? "the native quote names the grading under the footprint");
+            CommandReceipt bare = ConstructionCommands.Place(hut, site, new ConstructionCommands.BuildingQuote { Cost = quote.Cost });
             Require(!bare.Accepted && bare.Reason != null && bare.Reason.Contains("must name that grading"),
                     bare.Reason ?? "a placement that leaves its grading out was accepted");
-            CommandReceipt receipt = ConstructionCommands.Place(hut, site, uses);
+            CommandReceipt receipt = ConstructionCommands.Place(hut, site, quote);
             Require(receipt.Accepted && GameCommands.GetStatus(receipt.Id) == CommandStatus.Queued, receipt.Reason ?? "placement was not queued");
         }
 
@@ -654,7 +663,7 @@ namespace Kestrel
             Require(tool.Select("kestrel.lift.t_bar") && tool.IsActive, "the T-bar can be selected");
             ulong tBar = tool.Selected.Reference;
 
-            string refusal = InternalCalls.Construction_GetLiftQuote(tBar, 60, 20, 60, 220, 0, 0, 0, 0, 0, 0, out long cost, out float halfWidth,
+            string refusal = InternalCalls.Construction_GetLiftQuote(tBar, 60, 20, 60, 220, 0, 0, 0, 0, 0, 0, out long cost, out long earthworks, out long clearing, out float halfWidth,
                                                                      out float length, out float rise, out int capacity, out int towers,
                                                                      out float least, out int kind, out _, out _);
             Require(refusal == null, refusal ?? "");
@@ -669,7 +678,11 @@ namespace Kestrel
             }
             Require(supports == towers + 2, "the preview lists both stations and every tower");
 
-            refusal = InternalCalls.Construction_GetLiftQuote(tBar, 60, 20, 60, 400, 0, 0, 0, 0, 0, 0, out _, out _, out _, out _, out _, out _,
+            Require(clearing > 0 && clearing < cost, $"the price includes the forest cleared at both stations: {clearing} of {cost}");
+            Require(earthworks == 0 && InternalCalls.Construction_GetPreviewPad(1, out _, out _, out _) &&
+                        !InternalCalls.Construction_GetPreviewPad(2, out _, out _, out _),
+                    "both stations have a pad, and level ground costs nothing");
+            refusal = InternalCalls.Construction_GetLiftQuote(tBar, 60, 20, 60, 400, 0, 0, 0, 0, 0, 0, out _, out _, out _, out _, out _, out _, out _, out _,
                                                               out _, out _, out _, out _);
             Require(refusal != null && refusal.Contains("over the edge"), refusal ?? "a line off the parcel was accepted");
 
@@ -694,7 +707,7 @@ namespace Kestrel
 
             // The preview comes back after the cursor leaves the terrain and returns to the same point.
             tool.Update(new Vector3(60, 0, 220), origin, false, false, false, out _, out _);
-            Require(tool.PreviewBoxes > 0, "the preview draws the line");
+            Require(tool.PreviewBoxes > 0 && tool.PadBoxes == 16, "the preview draws the line and the level ground of both stations");
             tool.Update(null, origin, false, false, false, out _, out _);
             Require(tool.PreviewBoxes == 0, "off the terrain the preview is hidden");
             tool.Update(new Vector3(60, 0, 220), origin, false, false, false, out _, out _);

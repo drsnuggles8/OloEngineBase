@@ -11,6 +11,7 @@
 #include "KestrelSceneSession.h"
 #include "KestrelTestSupport.h"
 
+#include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Playtest/FrameRateCounter.h"
 
@@ -61,7 +62,7 @@ namespace Kestrel::Tests
             const char* Panel; // the panel it opens, or null
         };
         // KestrelHud.SetVisualStage's numbers.
-        constexpr std::array<Stage, 12> kStages{ {
+        constexpr std::array<Stage, 13> kStages{ {
             { 14, "Normal", nullptr },
             { 15, "Events", nullptr },
             { 16, "Events and a tool", nullptr },
@@ -74,6 +75,7 @@ namespace Kestrel::Tests
             { 5, "Finance results", "Finance Panel" },
             { 6, "Finance prices", "Finance Panel" },
             { 13, "Problems", "Problems Panel" },
+            { 18, "Rating", "Reputation Panel" },
         } };
 
         struct Box
@@ -93,6 +95,7 @@ namespace Kestrel::Tests
                 ResetWaterSystems();
                 m_Scene->OnViewportResize(kWidth, kHeight);
                 m_Session.emplace(*m_Scene);
+                World::OpenResort(*m_Scene); // for the rating panel
                 Steps(3 * 24 + 4);
                 m_Accessibility = Accessibility::Get();
             }
@@ -131,6 +134,10 @@ namespace Kestrel::Tests
             void Settle()
             {
                 Steps(8);
+                // An hour passes with every step here, and what it brings (a message, another digit) moves the
+                // edges for the step after it. So time stands still for the last ones.
+                for (int i = 0; i < 4; ++i)
+                    m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
                 UILayoutSystem::ResolveLayout(*m_Scene, kWidth, kHeight);
             }
 

@@ -1,0 +1,25 @@
+# KESTREL ski school rules (issue #1859, G-13, AUD-25). Schema: SkiSchoolModel
+# version 1, OloEditor/KestrelProject/docs/validation/content-definitions.md#skischoolmodel.
+# How the game reads them: OloEditor/KestrelProject/docs/gameplay/ski-school.md.
+#
+# Money is authored in whole 1950s currency units and scaled x100 into ledger
+# minor units when the content database is built (decision D-8).
+#
+# PLACEHOLDER PROPOSALS (EXP-05, EXP-07). Every value is an unselected tunable for
+# the owner's balancing and the CP5 playtest, never a settled requirement.
+Definitions:
+  - Type: SkiSchoolModel
+    Id: kestrel.ski_school.slice_1950s
+    SchemaVersion: 1
+    Name: Slice Valley 1950s ski school
+    DefaultLessonPrice: 3
+    LessonWorth: 10
+    InstructorHourlyWage: 6
+    GroupSize: 8
+    DefaultInstructors: 2
+    MaxInstructors: 6
+    LessonMinutes: 60
+    MaxSkillGain: 120
+    SkillCeiling: 700
+    PoorSnowGainPercent: 60
+    MoodGain: 30

@@ -10,7 +10,7 @@
 // Asserted: the band, its lines and the spot are where they were put, the ground beside them is
 // untouched; a dyed band gets darker with the sun and a painted spot does not; the order decides
 // what lies on top; a faded mark leaves the frame as it was; a script's request applies at the
-// next drain.
+// next drain; whoever stands on a band keeps their own colour, on which an ordinary decal still falls.
 //
 // Writes GroundMark[Off|Dim|DimOff|Below]_<Backend>_<Path>_<Angle>.png to
 // OloEditor/assets/tests/visual/. SKIPs cleanly without a GPU context.
@@ -22,7 +22,10 @@
 #include "TestRenderBackend.h"
 #include "../../TestTempDir.h"
 
+#include "OloEngine/Renderer/Debug/RenderGraphDebugRuntime.h"
+#include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
+#include "OloEngine/Renderer/RenderGraph.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RenderingPath.h"
 #include "OloEngine/Renderer/Texture.h"
@@ -221,8 +224,74 @@ namespace OloEngine::Tests
             ASSERT_TRUE(SetGroundMark(GetScene(), id, texture, placement));
         }
 
+        // Whether the last frame copied the entity IDs for a decal that covers one entity alone.
+        static bool CopiedTheEntityIDs()
+        {
+            const auto graph = RenderGraphDebugRuntime::GetActiveGraph();
+            if (!graph)
+            {
+                ADD_FAILURE() << "no active render graph";
+                return false;
+            }
+            return std::ranges::none_of(graph->GetCulledPasses(), [](const FString& pass)
+                                        { return pass.ToView() == "DecalSceneEntitySnapshotPass"; });
+        }
+
         Entity m_Sun;
     };
+
+    // A block of 3 m on the line along the band's edge, as somebody in a lift's queue. Its top faces up
+    // as the ground does and lies inside the mark's box, so the direction of a face cannot tell them apart.
+    TEST_P(GroundMarkEvidence, WhoStandsOnAMarkKeepsTheirColourAndAnOrdinaryDecalStillCoversBoth)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        constexpr f32 blockX = 22.0f;
+        constexpr f32 blockZ = kBandZ + 5.2f;
+        constexpr f32 besideX = 27.0f;
+        Entity block = GetScene().CreateEntity("Somebody");
+        block.GetComponent<TransformComponent>().Translation = { blockX, 1.0f, blockZ };
+        block.GetComponent<TransformComponent>().Scale = { 3.0f, 2.0f, 3.0f };
+        auto& shape = block.AddComponent<MeshComponent>();
+        shape.m_Primitive = MeshPrimitive::Cube;
+        const Ref<Mesh> cube = MeshPrimitives::CreateCube();
+        ASSERT_TRUE(cube);
+        shape.m_MeshSource = cube->GetMeshSource();
+        block.AddComponent<MaterialComponent>().m_Material.SetBaseColorFactor(glm::vec4(0.7f, 0.6f, 0.2f, 1.0f));
+
+        std::vector<u8> off, marked, painted;
+        ASSERT_NO_FATAL_FAILURE(Capture(off, "GroundMarkSomebodyOff"));
+        EXPECT_FALSE(CopiedTheEntityIDs()) << "nothing asks for them";
+        const UUID band;
+        ASSERT_NO_FATAL_FAILURE(PlaceBand(band, 1));
+        ASSERT_NO_FATAL_FAILURE(Capture(marked, "GroundMarkSomebody"));
+        EXPECT_TRUE(CopiedTheEntityIDs());
+
+        const glm::vec3 own = Over(off, blockX, blockZ), ground = Over(off, besideX, blockZ);
+        const auto distance = [](glm::vec3 a, glm::vec3 b)
+        { return glm::length(a - b); };
+        ASSERT_GT(own.r, 0.05f) << "the block is not lit, so the comparison means nothing";
+        ASSERT_GT(distance(own, ground), 0.05f) << "the block does not differ from the ground";
+        EXPECT_LT(distance(Over(marked, blockX, blockZ), own), 0.01f) << "the mark paints who stands on it";
+        EXPECT_LT(Over(marked, besideX, blockZ).r, 0.25f * ground.r) << "control: the line is on the ground beside them";
+
+        // An ordinary decal in the same place covers whatever faces up in its box, as it always did.
+        GetScene().ScriptDestroyEntity(band);
+        Entity ordinary = GetScene().CreateEntity("Decal");
+        ordinary.GetComponent<TransformComponent>().Translation = { 0.5f * (blockX + besideX), 1.0f, blockZ };
+        auto& decal = ordinary.AddComponent<DecalComponent>();
+        decal.m_Size = { 14.0f, 8.0f, 6.0f };
+        decal.m_Color = { 0.02f, 0.02f, 1.0f, 1.0f };
+        decal.m_FadeDistance = 0.0f;
+        for (const bool transparent : { true, false })
+        {
+            SCOPED_TRACE(transparent ? "transparent" : "opaque");
+            decal.m_Transparent = transparent;
+            ASSERT_NO_FATAL_FAILURE(Capture(painted, transparent ? "GroundMarkOrdinary" : "GroundMarkOrdinaryOpaque"));
+            EXPECT_FALSE(CopiedTheEntityIDs()) << "an ordinary decal pays for no copy";
+            EXPECT_LT(Over(painted, blockX, blockZ).r, 0.4f * own.r) << "it falls on the block";
+            EXPECT_LT(Over(painted, besideX, blockZ).r, 0.4f * ground.r) << "and on the ground";
+        }
+    }
 
     TEST_P(GroundMarkEvidence, ABandDyesTheGroundInItsOwnLight)
     {

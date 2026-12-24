@@ -457,9 +457,9 @@ namespace Kestrel::Tests
             for (u32 i = 0; i < count; ++i)
             {
                 if (!last.empty() && now[i].Look == LB::Pose::Stand && last[i].Look == LB::Pose::Stand)
-                    ASSERT_LT(std::abs(std::remainder(now[i].Way - last[i].Way, way)), 0.01f) << i << " at " << time << " s: shifts, and does not jump";
+                    ASSERT_LT(std::abs(std::remainder(now[i].Way - last[i].Way, way)), 0.02f) << i << " at " << time << " s: shifts, and does not jump";
                 else if (!last.empty() && now[i].Look != last[i].Look)
-                    ASSERT_LT(std::abs(std::remainder(last[i].Way + now[i].Way, way)), 0.01f) << i << " at " << time << " s: anything else begins and ends in Queue";
+                    ASSERT_LT(std::abs(std::remainder(last[i].Way + now[i].Way, way)), 0.02f) << i << " at " << time << " s: anything else begins and ends in Queue";
                 // The one beside it and the one behind it.
                 for (const u32 other : { i + 1, i + 4 })
                 {
@@ -472,6 +472,24 @@ namespace Kestrel::Tests
             last = std::move(now);
         }
         EXPECT_LT(alike, pairs / 3);
+        // A hand over the eyes is up now and then, and never for long.
+        u32 looks = 0, stands = 0;
+        for (u64 person = 1; person <= 60; ++person)
+        {
+            f64 up = 0.0;
+            for (f64 time = 0.0; time < 1'200.0; time += 0.1)
+            {
+                LB::Moment moment;
+                LB::PassTheTime(person, time, moment);
+                const bool looksOut = moment.Look == LB::Pose::Stand && moment.Way * static_cast<f32>(LB::kWays) > static_cast<f32>(LB::kWays - 1);
+                stands += moment.Way > 0.0f;
+                looks += looksOut;
+                up = looksOut ? up + 0.1 : 0.0;
+                ASSERT_LT(up, 4.3) << person << " at " << time << " s";
+            }
+        }
+        EXPECT_GT(looks, 0u);
+        EXPECT_LT(looks, stands / 25);
     }
 
     // Every fifth stood on somebody's skis: a row is 1.6 m behind the next one, and a ski is 1.9 m long.

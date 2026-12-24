@@ -3635,6 +3635,7 @@ namespace OloEngine
             decalData.InverseViewProjection = cmd->inverseViewProjection;
             decalData.DecalColor = cmd->decalColor;
             decalData.DecalParams = params;
+            decalData.DecalReceiver.x = cmd->receiverEntityID;
             decalUBO->SetData(&decalData, ShaderBindingLayout::DecalUBO::GetSize());
             api.BindUniformBuffer(ShaderBindingLayout::UBO_DECAL, decalUBO->GetRHIHandle());
         };
@@ -3666,7 +3667,8 @@ namespace OloEngine
             Data().Cache.BoundTextures[ShaderBindingLayout::TEX_USER_1] = CacheEntryAfterSeam(stagedNormal, cmd->normalTextureID);
             ++Data().Tally.Stats.TextureBinds;
         }
-        if (cmd->rmaTextureID.IsValid() &&
+        // Only for the mode that samples it: the forward shader finds the scene's entity IDs in this slot.
+        if (cmd->mode == DrawDecalCommand::DecalMode::RMA && cmd->rmaTextureID.IsValid() &&
             (Data().Cache.BoundTextures[ShaderBindingLayout::TEX_USER_2] != cmd->rmaTextureID ||
              HeapBinding::WritesOffsetsForBoundProgram()))
         {

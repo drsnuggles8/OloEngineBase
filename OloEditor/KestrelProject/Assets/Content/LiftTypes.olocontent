@@ -1,4 +1,4 @@
-# KESTREL lift type definitions (issues #1843, #1743, #1741). Schema: LiftType version 4,
+# KESTREL lift type definitions (issues #1843, #1743, #1741). Schema: LiftType version 5,
 # OloEditor/KestrelProject/docs/validation/content-definitions.md#lifttype.
 #
 # The machine (#1743, OloEditor/KestrelProject/docs/gameplay/lifts.md): a carrier passes the loading point
@@ -23,7 +23,15 @@
 # crossing needs CrossingClearanceMetres between the upper line's lowest carrier
 # (CarrierDropMetres below its rope, swinging SwingDegrees) and the lower line's
 # rope or riders (a surface lift's riders reach CarrierDropMetres above the
-# ground). The price is BaseCost + CostPerMetre per metre of line + CostPerTower.
+# ground). The price is BaseCost + CostPerMetre per metre of line + CostPerTower,
+# plus the earthworks of the two level pads (Works.olocontent, #2157): each station
+# stands on StationPadWidthMetres across the line by StationPadLengthMetres along it,
+# on ground no steeper than MaxStationSlopePercent.
+# Building the lift clears the trees around each station, and the price includes it
+# (kestrel.work.clear per square metre, cleared before or not): Bottom/TopClear*Metres are the
+# distances from the station to the four edges of that ground, looking up the line. They
+# take in the building, the way to the boarding mark and out, and the head of the queue
+# (#2175), and at least the level ground with its margin.
 #
 # PLACEHOLDER VALUES. Research reads RequiresTech (the Kestrel.Unlocks view,
 # #1752). Every number here is an unselected tunable (OPEN_QUESTIONS.md: prices
@@ -33,7 +41,7 @@
 Definitions:
   - Type: LiftType
     Id: kestrel.lift.rope_tow
-    SchemaVersion: 4
+    SchemaVersion: 5
     Name: Rope tow
     Kind: Surface
     CarrierCapacity: 1
@@ -50,7 +58,8 @@ Definitions:
     BaseCost: 2000
     CostPerMetre: 5
     MaxGradientPercent: 40
-    MinSpanMetres: 10
+    # Lets a tower hold the rope up over the edge of the top station's level ground (#2157).
+    MinSpanMetres: 5
     MaxSpanMetres: 40
     StationRopeHeightMetres: 1.0
     MinTowerHeightMetres: 1.0
@@ -63,12 +72,23 @@ Definitions:
     CrossingClearanceMetres: 3.0
     MaxTowerSlopePercent: 100
     CorridorHalfWidthMetres: 2.0
+    StationPadWidthMetres: 4.0
+    StationPadLengthMetres: 4.0
+    MaxStationSlopePercent: 50
+    BottomClearDownhillMetres: 7.0
+    BottomClearUphillMetres: 3.9
+    BottomClearLeftMetres: 4.8
+    BottomClearRightMetres: 3.0
+    TopClearDownhillMetres: 3.9
+    TopClearUphillMetres: 4.6
+    TopClearLeftMetres: 5.3
+    TopClearRightMetres: 3.0
     CostPerTower: 50
     RequiresTech: [kestrel.tech.rope_tow]
 
   - Type: LiftType
     Id: kestrel.lift.t_bar
-    SchemaVersion: 4
+    SchemaVersion: 5
     Name: T-bar
     Kind: Surface
     CarrierCapacity: 2
@@ -98,12 +118,23 @@ Definitions:
     CrossingClearanceMetres: 3.0
     MaxTowerSlopePercent: 80
     CorridorHalfWidthMetres: 3.0
+    StationPadWidthMetres: 6.0
+    StationPadLengthMetres: 7.0
+    MaxStationSlopePercent: 50
+    BottomClearDownhillMetres: 7.0
+    BottomClearUphillMetres: 4.5
+    BottomClearLeftMetres: 5.6
+    BottomClearRightMetres: 4.0
+    TopClearDownhillMetres: 4.5
+    TopClearUphillMetres: 5.0
+    TopClearLeftMetres: 6.1
+    TopClearRightMetres: 4.0
     CostPerTower: 600
     RequiresTech: [kestrel.tech.t_bar]
 
   - Type: LiftType
     Id: kestrel.lift.single_chair
-    SchemaVersion: 4
+    SchemaVersion: 5
     Name: Single chairlift
     Kind: Aerial
     CarrierCapacity: 1
@@ -133,12 +164,23 @@ Definitions:
     CrossingClearanceMetres: 3.0
     MaxTowerSlopePercent: 70
     CorridorHalfWidthMetres: 3.0
+    StationPadWidthMetres: 6.0
+    StationPadLengthMetres: 7.0
+    MaxStationSlopePercent: 60
+    BottomClearDownhillMetres: 7.0
+    BottomClearUphillMetres: 5.8
+    BottomClearLeftMetres: 6.4
+    BottomClearRightMetres: 6.9
+    TopClearDownhillMetres: 4.9
+    TopClearUphillMetres: 4.5
+    TopClearLeftMetres: 7.6
+    TopClearRightMetres: 4.0
     CostPerTower: 1500
     RequiresTech: [kestrel.tech.chairlift]
 
   - Type: LiftType
     Id: kestrel.lift.double_chair
-    SchemaVersion: 4
+    SchemaVersion: 5
     Name: Double chairlift
     Kind: Aerial
     CarrierCapacity: 2
@@ -168,5 +210,16 @@ Definitions:
     CrossingClearanceMetres: 3.0
     MaxTowerSlopePercent: 70
     CorridorHalfWidthMetres: 3.5
+    StationPadWidthMetres: 7.0
+    StationPadLengthMetres: 8.0
+    MaxStationSlopePercent: 60
+    BottomClearDownhillMetres: 7.0
+    BottomClearUphillMetres: 5.0
+    BottomClearLeftMetres: 8.4
+    BottomClearRightMetres: 4.5
+    TopClearDownhillMetres: 5.0
+    TopClearUphillMetres: 5.5
+    TopClearLeftMetres: 8.8
+    TopClearRightMetres: 4.5
     CostPerTower: 2000
     RequiresTech: [kestrel.tech.double_chairlift]

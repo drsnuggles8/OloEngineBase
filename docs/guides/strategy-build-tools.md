@@ -49,7 +49,7 @@ Select a piste on the ground or in **Build → Built**. Choose **Open** (Ctrl+G)
 
 On a lift, choose **Test**, watch the simulated time remaining, then choose **Open return piste** for each closed section and **Open** for the lift. The test costs money. Ctrl+T, Ctrl+G and Ctrl+L remain shortcuts. Esc cancels the tool or closes the active panel. With neither active, the packaged game opens its pause menu ([shipping.md](../ops/shipping.md#kestrel-playtest-candidate)); Editor Play has no pause menu, so there that Esc does nothing.
 
-On a forested test parcel, give the tree layers `ExclusionSplatmapChannel: 7` and supply a CPU splatmap. The trail mask is combined with the painted weights in the scene's foliage snapshot. Undo regenerates the trees from the remaining designs. The full mountain forest and earthworks are separate tasks (#1734, #1855).
+Building a piste cuts the trees on it in every tree layer, on the start valley as on a test parcel, and an undo plants them again ([construction transactions](../../OloEditor/KestrelProject/docs/gameplay/construction-transactions.md#records)). Grass layers that set `ExclusionSplatmapChannel: 7` on a terrain with a CPU splatmap also follow the coarser trail mask. Grading as a tool is a separate task (#1855).
 
 To reproduce the forest check, run `python OloEditor/KestrelProject/Fixtures/make_trail_lab.py` from the repository root. Open the printed scene path in the KESTREL editor and enter Play. This 768 m test parcel uses the sandbox pines and a synthetic 30% descent. Choose Blue with R and draw down the fall line, read the refusal, choose Red and build. Branch between two interior points, then undo twice to restore the forest. The generator writes only into `build-cached/`.
 
@@ -72,11 +72,14 @@ check: [lift tool](../../OloEditor/KestrelProject/docs/gameplay/lift-tool.md).
 ## Building construction
 
 Select a building tool and click a site to submit `Kestrel.PlaceConstruction`. The preview reads the
-native placement validator for its pose and refusal reason, and names the grading and forest
-clearing the footprint lies on; the tool sends those as the command's `Uses`, so the module's
-dependency checks run on the game's own path. The command checks the current price, land rights,
+native placement validator for its pose, price and refusal reason, and names the grading and forest
+clearing the footprint lies on; the tool sends the price as `QuotedCost` and those as the command's
+`Uses`, so the module's checks run on the game's own path. On a slope the placement
+[levels the ground](../../OloEditor/KestrelProject/docs/gameplay/construction-transactions.md#level-ground):
+a string around four stakes marks the level ground at its height, and the price names its earthworks
+("Cost 710 (earthworks 260)"). The lift tool shows both stations the same way and also names the trees it clears there. The command checks the current price, land rights,
 terrain, footprint, dependencies and ledger again before committing the building. When both funds
-and terrain would prevent a placement, the quote reports the money first. A refusal shows
+and terrain would prevent a placement, the quote reports the terrain, since the price depends on it. A refusal shows
 its reason on the tool's line. The HUD reads cash from the resort ledger.
 
 Press Esc to leave placement mode and click a building to select it. Ctrl+T starts a paid test
@@ -97,7 +100,7 @@ in words (`Closed`, `Test run`, `Open`, `Closed for now: <cause>`).
 The module publishes `Kestrel.ConstructionRecords` (`Id`, `Kind`, `DefinitionKey`, `Center`, `Size`, `Paid`,
 `Lifecycle`, `Closures`, `BuiltAt`), `Kestrel.ConstructionHistory` (`Undo`, `Undoable`, `Redo`) and
 `Kestrel.ConstructionSite` (`ResortId`, `OwnerId`: the ledger book the site pays from). The save
-block is version 7 (version 5 introduced generic records); any other
+block is version 9 (version 5 introduced generic records); any other
 version fails the load. Buildings are one kind of [construction record](../../OloEditor/KestrelProject/docs/gameplay/construction-transactions.md#records);
 lifts, trails, grading and clearing use the same commands.
 

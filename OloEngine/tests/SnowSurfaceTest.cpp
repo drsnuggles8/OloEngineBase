@@ -2,6 +2,7 @@
 // The published snow map (issue #2165): its encoding, its reads, the run
 // rasteriser, the baked reliefs, and the numbers its shaders repeat.
 #include "OloEnginePCH.h"
+#include "TestPaths.h"
 
 #include "TestPaths.h"
 

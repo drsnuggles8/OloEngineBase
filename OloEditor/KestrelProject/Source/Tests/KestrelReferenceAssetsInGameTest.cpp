@@ -118,21 +118,6 @@ namespace Kestrel::Tests
             return sites.get<KestrelConstructionComponent>(*sites.begin());
         }
 
-        // A static model as the game draws a building: a mesh with its import settings' LOD chain.
-        void PlaceModel(Scene& scene, EditorAssetManager& assets, const std::string& file, glm::vec3 position, f32 yaw)
-        {
-            const auto handle = assets.GetAssetHandleFromFilePath(file);
-            ASSERT_NE(static_cast<u64>(handle), 0u) << file;
-            const auto model = AssetManager::GetAsset<MeshSource>(handle);
-            ASSERT_TRUE(model) << file;
-            auto entity = scene.CreateEntity(std::filesystem::path(file).stem().string());
-            auto& transform = entity.GetComponent<TransformComponent>();
-            transform.Translation = scene.AbsoluteToRebased(position);
-            transform.SetRotation(glm::angleAxis(yaw, glm::vec3(0, 1, 0)));
-            entity.AddComponent<MeshComponent>(model);
-            (void)ModelImporter::EnsureAutoLODGroup(entity);
-        }
-
         // KestrelStart.olo at the start of a game in January 1960, paused, without its HUD: the HUD's scripts do
         // not run here, so its canvases would only show placeholders.
         void OpenStartValley(Scene& scene, u64 capital)
@@ -402,7 +387,7 @@ namespace Kestrel::Tests
                 { "Slope_ValleyStation", beside(slope[0], 7.0f, 13.0f, 1.7f), slope[0] + glm::vec3(1.0f, 1.4f, 0.0f) },
                 { "Slope_ValleyStation_Side", beside(slope[0], 13.0f, 1.0f, 1.7f), slope[0] + up * 1.8f },
                 { "Slope_TopStation", beside(slope[1], 8.0f, 8.0f, 1.7f), slope[1] + up * 2.0f },
-                { "StartCamera", glm::vec3(362.0f, 570.0f, -1666.0f), glm::vec3(362.0f, 570.0f, -1666.0f) - strategy(glm::vec3(0.0f), 1.0f) },
+                { "StartCamera", FirstDescent::kOverlook, FirstDescent::OverlookTarget() },
             };
 
             if (!reference)

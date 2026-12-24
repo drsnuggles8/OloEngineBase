@@ -2191,6 +2191,10 @@ namespace OloEngine
             bool Active = false;
         };
 
+        // The one entity a transparent decal covers. For a decal that belongs to its ground: the
+        // projection box reaches up through everybody who stands there.
+        static void SetDecalReceiver(CommandPacket* packet, i32 receiverEntityID);
+
         // Extended decal rendering — mode picks the G-Buffer channel (0=Albedo,
         // 1=Normal, 2=RMA) and the corresponding shader variant. Pass the matching
         // texture for that mode in the relevant slot; unused slots can be 0.

@@ -299,8 +299,11 @@ namespace Kestrel::LiftBoarding
 
     // AtEase has this many ways to stand, one after the other, each from Queue and back to it: up to
     // kWayIn of its part into it, from there to the middle a small movement (WAY_IN in skier_motion.py).
+    // The last one, a hand over the eyes, is a gesture: rare, and over in a few seconds.
     inline constexpr u32 kWays = 6;
     inline constexpr f32 kWayIn = 0.34f;
+    // Seconds from Queue into a way to stand, or out of it.
+    inline constexpr f32 kIntoWay = 0.9f;
     // The phase of AtEase `share` of the way from Queue to where it stands at `way`.
     [[nodiscard]] f32 WayTo(f32 way, f32 share);
 

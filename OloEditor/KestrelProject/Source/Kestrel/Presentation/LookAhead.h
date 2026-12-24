@@ -38,11 +38,25 @@ namespace Kestrel::LookAhead
         Other,   // out of a building, turned away by a lift, or just arrived
     };
 
+    // The trail tool lays runs a metre long, before a station and after it, and the clock gives each a
+    // whole second: nobody is seen to ski one. Whoever came off a lift stands at the end of its way out
+    // until such a run is over, and whoever is to queue stands where the last real run ended.
+    inline constexpr u64 kBriefSeconds = 2;
+
+    // The runs a guest came by, as far as the picture needs them. 0: none, or not known.
+    struct Trail
+    {
+        u64 Run = 0;     // the one just before
+        u64 OffLift = 0; // when a lift handed it back, if there were only brief runs since
+        u64 Rest = 0;    // the real run it stops at the end of, if only brief ones follow before a lift or a door
+    };
+
     struct Act
     {
         u64 At = 0;
         Came From = Came::Unknown;
         Guests::Guest After; // the guest's record from At until its next act
+        Trail By;
     };
 
     struct State
@@ -59,6 +73,7 @@ namespace Kestrel::LookAhead
         {
             u64 Since = 0;
             Came From = Came::Unknown;
+            Trail By;
         };
         std::unordered_map<u64, Arrival> Arrivals;
 

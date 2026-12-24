@@ -52,6 +52,7 @@ namespace Kestrel
         private StrategyCamera m_Camera;
 
         private Entity m_Terrain, m_Ghost;
+        private readonly PadOutline m_Pad = new PadOutline();
         private UIPanelComponent m_Readout;
         private UITextComponent m_Status;
         private int m_StyledVersion = -1;
@@ -104,6 +105,14 @@ namespace Kestrel
                 case "Groom":
                     if (m_Construction.Snow.HasOrder(id))
                         Track(m_Construction.Snow.Cycle(id), "Grooming priority changed", id);
+                    break;
+                case "LessonPrice":
+                    if (m_Construction.SkiSchool.Has(id))
+                        Track(m_Construction.SkiSchool.StepPrice(), "Lesson price changed", id);
+                    break;
+                case "Instructors":
+                    if (m_Construction.SkiSchool.Has(id))
+                        Track(m_Construction.SkiSchool.StepInstructors(id), "Instructors changed", id);
                     break;
                 case "Test":
                     m_TestRequest = m_Construction.IsLift(id);
@@ -222,22 +231,24 @@ namespace Kestrel
         /// <summary>Whether a tool was active when this tick's input arrived.</summary>
         public bool ToolActiveBeforeInput { get; private set; }
 
-        internal const float OpeningDistance = 500;
+        internal const float OpeningDistance = 620;
+        // The valley opens over the base with the mountains behind it, not on the slope at its feet.
+        private const float OpeningYaw = (float)System.Math.PI, OpeningPitch = 0.45f;
         private Vector3 m_Focus;
 
         /// <summary>Turns the camera to a place on the mountain, at the opening view's distance. A look, not
         /// a command: nothing the simulation reads changes.</summary>
-        internal void LookAt(Vector3 absolute)
+        internal void LookAt(Vector3 absolute, float distance = OpeningDistance)
         {
             Vector3 origin = ConstructionCommands.WorldOrigin;
-            Vector3 focus = m_Focus;
-            m_Focus = new Vector3(absolute.X - origin.X, absolute.Y - origin.Y, absolute.Z - origin.Z);
-            ViewFrom(OpeningDistance);
-            m_Focus = focus;
+            ViewFrom(distance, new Vector3(absolute.X - origin.X, absolute.Y - origin.Y, absolute.Z - origin.Z));
         }
 
         /// <summary>Looks at the opening view's place from <paramref name="distance"/> metres.</summary>
-        internal void ViewFrom(float distance)
+        internal void ViewFrom(float distance) => ViewFrom(distance, m_Focus, m_Valley ? OpeningYaw : 0, m_Valley ? OpeningPitch : 1.0f);
+
+        /// <summary>Looks at a place, in metres from the scene's origin, from <paramref name="distance"/> metres.</summary>
+        private void ViewFrom(float distance, Vector3 place, float yaw = 0, float pitch = 1.0f)
         {
             m_Camera ??= new StrategyCamera(this, new StrategyCameraSettings
             {
@@ -248,14 +259,14 @@ namespace Kestrel
                 GroundBottom = GroundBottom,
                 GroundTop = GroundTop
             });
-            m_Camera.LookFrom(m_Focus, 0, 1.0f, distance);
+            m_Camera.LookFrom(place, yaw, pitch, distance);
         }
 
         private void OnCreate()
         {
             m_Terrain = FindEntityByName("Prototype Massif");
             m_Valley = InternalCalls.Construction_GetBase(out m_Base, out m_AccessRadius);
-            var focus = m_Valley ? new Vector2(m_Base.X + 20, m_Base.Y - 120) : Vector2.Zero;
+            var focus = m_Valley ? new Vector2(m_Base.X, m_Base.Y + 60) : Vector2.Zero;
             float height = TryTerrainRay(new Vector3(focus.X, GroundTop, focus.Y), s_Down, GroundTop - GroundBottom,
                                          out RaycastHit start) ? start.Position.Y : 150;
             m_Focus = new Vector3(focus.X, height, focus.Y);
@@ -601,8 +612,8 @@ namespace Kestrel
             {
                 if (record.Id != selected)
                     continue;
-                ConstructionCommands.PlacementRefusal(m_Catalog.SelectedBuilding, record.Center, out _, out ConstructionCommands.Uses uses);
-                Track(ConstructionCommands.Place(m_Catalog.SelectedBuilding, record.Center, uses, selected), "Building modified", selected);
+                ConstructionCommands.BuildingQuote quote = ConstructionCommands.QuoteBuilding(m_Catalog.SelectedBuilding, record.Center, selected);
+                Track(ConstructionCommands.Place(m_Catalog.SelectedBuilding, record.Center, quote, selected), "Building modified", selected);
                 return;
             }
             Hint("Select a building to modify");
@@ -685,18 +696,23 @@ namespace Kestrel
                     HideGhost();
                     return m_Catalog.Problem ?? "";
                 }
-                // The quote names the grading and forest clearing under the footprint; the
-                // placement sends them, and the module refuses it if they no longer match.
-                ConstructionCommands.PlacementRefusal(definition, absoluteHit, out _, out ConstructionCommands.Uses uses);
-                Track(ConstructionCommands.Place(definition, absoluteHit, uses), $"{definition.Name} placed");
+                // The quote carries the price with its earthworks and the grading and forest
+                // clearing under the footprint; the placement sends them, and the module
+                // refuses it if they no longer match.
+                Track(ConstructionCommands.Place(definition, absoluteHit, ConstructionCommands.QuoteBuilding(definition, absoluteHit)),
+                      $"{definition.Name} placed");
             }
 
-            string refusal = ConstructionCommands.PlacementRefusal(definition, absoluteHit, out float centerY, out _);
+            ConstructionCommands.BuildingQuote quote = ConstructionCommands.QuoteBuilding(definition, absoluteHit);
+            string refusal = quote.Refusal;
             m_ClickRefused = refusal != null;
-            centerY = refusal == null ? centerY - worldOrigin.Y : hit.Position.Y + definition.Size.Y * 0.5f;
+            float centerY = refusal == null ? quote.CenterY - worldOrigin.Y : hit.Position.Y + definition.Size.Y * 0.5f;
             ShowGhost(new Vector3(hit.Position.X, centerY, hit.Position.Z), definition.Size, refusal == null);
-            string build = $"Click to build the {definition.Name.ToLowerInvariant()} for {KestrelMoney.FormatMoney(definition.Cost)}";
-            string site = BuildingService.ServesFood(definition.Id) ? BuildingService.SiteHint(FoodStop.At(absoluteHit)) : null;
+            m_Pad.Show(worldOrigin, refusal == null ? KestrelStyle.Preview : KestrelStyle.Invalid);
+            string build = $"Click to build the {definition.Name.ToLowerInvariant()} for {KestrelMoney.FormatMoney(quote.Cost)}" +
+                           (quote.Earthworks > 0 ? $", {KestrelMoney.FormatMoney(quote.Earthworks)} of it for levelling the ground" : "");
+            string site = BuildingService.ServesFood(definition.Id) ? BuildingService.SiteHint(FoodStop.At(absoluteHit)) :
+                          definition.Id == SkiSchoolView.Building ? SkiSchoolView.SiteHint(FoodStop.At(absoluteHit)) : null;
             return refusal != null ? $"{definition.Name}\n{refusal}" : string.IsNullOrEmpty(site) ? build : $"{build}   ·   {site}";
         }
 
@@ -752,6 +768,7 @@ namespace Kestrel
         {
             Entity.Destroy(m_Ghost);
             m_Ghost = null;
+            m_Pad.Hide();
         }
 
         private bool TryTerrainRay(Vector3 origin, Vector3 direction, float length, out RaycastHit hit) =>

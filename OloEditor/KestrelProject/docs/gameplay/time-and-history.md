@@ -158,6 +158,16 @@ Until release, a save written by another format version is refused, not migrated
 
 At speed 5 the sky shows real day and night, smoothed, instead of pinning the sun at noon. Delivered by #1993: every numbered speed shows the calendar's own solar hour, and the sky and its ambient light change without steps ([simulation clock](../validation/simulation-clock.md#presentation)). Provenance: [owner decisions of 2026-12-09 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7551880990), item 13.
 
+<a id="d-25"></a>
+
+### D-25
+
+**Disposition:** Accepted (owner decision, 2026-12-22).
+
+A new game starts on 1 November 1950, not in January. The mountain opens green and brown, the player builds before the season, and the first snowfall is the first big moment. October 1950 is simulated with the existing snowpack and the seeded weather before the game opens, without time passing for the player, so the high peaks can already be white while the valley is still green. The First Descent lab stays in January, with snow to ski on. The opening money and the first loan must last until the first guests, also in a winter that begins late. Fixtures, traces and labs keep their own start dates, and saves made before the change keep theirs.
+
+Delivered by #2169 ([the start of a world](../validation/simulation-clock.md#the-start-of-a-world), [the October](snowpack.md#before-the-first-day)). The values that make a late winter survivable stay tunables. Provenance: [owner decision of 2026-12-22 on #2169](https://github.com/drsnuggles8/OloEngineBase/issues/2169#issuecomment-7949361285).
+
 ## Validation and acceptance (proposed test focus)
 
 Compare normal-day durations, fast-forward throughput, season pacing and visual motion; verify seed/action equivalence and absence of skipped expenses or RNG changes.

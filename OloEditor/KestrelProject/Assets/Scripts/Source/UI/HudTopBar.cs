@@ -260,7 +260,7 @@ namespace Kestrel.UI
                 SetText(m_Captions[i], form ? captions[i] : captions[i].ToUpperInvariant());
             SetText(m_Values[0], view.Money is long funds ? KestrelMoney.FormatMoney(funds) : "unavailable");
             SetText(m_Values[1], view.Guests is int count ? HudFormat.Number(count) : "unavailable");
-            SetText(m_Values[2], view.Rating is float score ? HudFormat.Rating(score).Substring("Rating ".Length) : "unavailable");
+            SetText(m_Values[2], HudFormat.RatingValue(view));
             KestrelChrome.Icon(m_WeatherIcon?.GetComponent<UIImageComponent>(), form ? WeatherIcon(view.Weather) : "snow",
                                form ? KestrelChrome.Paint(UiPart.Station, UiPaint.Title).Ink : KestrelStyle.TextMuted);
 
@@ -297,14 +297,23 @@ namespace Kestrel.UI
             float icon = IconSize * UiText.Growth;
             x = Place(m_ClockIcon, date, x, icon, ref right, icon: true);
             x = Place(m_Date?.Entity, date, x, UiText.Width(m_Date) + 1, ref right, gap: IconGap);
-            x = Place(m_Time?.Entity, date && clock, x, UiText.Width(m_Time) + 1, ref right, gap: 5);
+            x = Place(m_Time?.Entity, date && clock, x, UiText.FigureWidth(m_Time) + 1, ref right, gap: 5);
             x = Place(m_WeatherIcon, weather, x, icon, ref right, icon: true, gap: GroupGap);
             x = Place(m_Weather?.Entity, weather, x, UiText.Width(m_Weather) + 1, ref right, gap: IconGap);
             for (int i = 0; i < s_Figures.Length; ++i)
             {
                 bool on = (shown & s_Figures[i]) != 0;
                 x = Place(m_Captions[i]?.Entity, on, x, UiText.Width(m_Captions[i]) + 1, ref right, gap: GroupGap);
-                x = Place(m_Values[i]?.Entity, on, x, UiText.Width(m_Values[i]) + 1, ref right, gap: CaptionGap);
+                int captionRow = m_Row;
+                float start = x - UiText.Width(m_Captions[i]);
+                x = Place(m_Values[i]?.Entity, on, x, UiText.FigureWidth(m_Values[i]) + 1, ref right, gap: CaptionGap);
+                if (s_Figures[i] != HudIndicators.Rating || !on)
+                    continue;
+                // Around the caption and its value, or the value alone when it wrapped to the next row.
+                if (captionRow != m_Row)
+                    start = Inset;
+                RatingPosition = new Vector2(start - 4, m_Row * m_RowHeight + 5);
+                RatingSize = new Vector2(x - start + 8, m_RowHeight - 10);
             }
             return new Vector2(Math.Max(MinWidth, right + Inset + 4), (m_Row + 1) * m_RowHeight);
         }
@@ -345,7 +354,7 @@ namespace Kestrel.UI
                 face = date && clock ? dial : 0;
                 float plateX = face > 0 ? face - KestrelChrome.Px(34) : 0;
                 float left = face > 0 ? face + KestrelChrome.Px(14) : plateX + padX;
-                float when = date ? Math.Max(UiText.Width(m_Date), clock ? UiText.Width(m_Time) : 0) : 0;
+                float when = date ? Math.Max(UiText.Width(m_Date), clock ? UiText.FigureWidth(m_Time) : 0) : 0;
                 float timeHeight = date && clock ? UiText.Line(m_Time) : 0, dateHeight = date ? UiText.Line(m_Date) : 0;
                 float icon = !weather ? 0 : gauge ? dial : KestrelChrome.Px(26) * UiText.Growth;
                 float weatherX = left + when + (date && weather ? KestrelChrome.Px(24) : 0) + icon + (weather ? KestrelChrome.Px(11) : 0);
@@ -388,7 +397,7 @@ namespace Kestrel.UI
                 if (m_Values[i] != null)
                     m_Values[i].FontSize = known && !stars ? KestrelChrome.BodyType * 1.45f : KestrelChrome.SmallType;
                 float caption = UiText.Line(m_Captions[i]), value = UiText.Line(m_Values[i]);
-                float captionWidth = UiText.Width(m_Captions[i]), valueWidth = UiText.Width(m_Values[i]);
+                float captionWidth = UiText.Width(m_Captions[i]), valueWidth = UiText.FigureWidth(m_Values[i]);
                 float star = stars ? KestrelChrome.Px(20) * UiText.Growth : 0;
                 // The rating stands beside its caption, over the stars.
                 float inner = stars ? Math.Max(captionWidth + KestrelChrome.Px(6) + valueWidth, 5 * star + KestrelChrome.Px(8)) : Math.Max(captionWidth, valueWidth);
@@ -408,6 +417,11 @@ namespace Kestrel.UI
                 else
                     m_Visibility.Place(plate, new Vector2(from, top), new Vector2(width, height));
                 m_Visibility.SetShown(plate, on && !(beam && (stars || !known)));
+                if (i == 2)
+                {
+                    RatingPosition = new Vector2(from, top);
+                    RatingSize = new Vector2(width, height);
+                }
                 m_Visibility.Place(m_Captions[i]?.Entity, new Vector2(from + padX, top + padY), new Vector2(captionWidth, caption));
                 if (stars)
                 {
@@ -426,7 +440,9 @@ namespace Kestrel.UI
             }
             if (!beam && !map)
                 return new Vector2(right, y + row);
-            Vector2 size = MoveIn(edge, right + tail, y + row, map ? KestrelChrome.Px(9) : KestrelChrome.Px(4), map ? KestrelChrome.Px(20) : KestrelChrome.Px(4));
+            float above = map ? KestrelChrome.Px(9) : KestrelChrome.Px(4);
+            RatingPosition = new Vector2(RatingPosition.X + edge, RatingPosition.Y + above); // it moves in with the readouts
+            Vector2 size = MoveIn(edge, right + tail, y + row, above, map ? KestrelChrome.Px(20) : KestrelChrome.Px(4));
             if (map)
             {
                 // Black and white along the lower edge, a mark every 60 mockup pixels.
@@ -448,7 +464,7 @@ namespace Kestrel.UI
         {
             float side = 0, x = 0, gap = KestrelChrome.Px(10);
             float day = date ? UiText.Width(m_Date) : 0, dayLine = date ? UiText.Line(m_Date) : 0;
-            float hour = date && clock ? UiText.Width(m_Time) : 0, half = date && clock ? UiText.Line(m_Time) * 0.5f : 0;
+            float hour = date && clock ? UiText.FigureWidth(m_Time) : 0, half = date && clock ? UiText.Line(m_Time) * 0.5f : 0;
             if (date && clock)
             {
                 // Round, so the day above the time has less width than the time: it sets the size.
@@ -577,6 +593,10 @@ namespace Kestrel.UI
             if (panel != null)
                 panel.OutlineAngles = new Vector2(degrees % 360, tail);
         }
+
+        /// <summary>Where the rating stands, in the bar's own units, for the button around it (#1860).</summary>
+        public Vector2 RatingPosition { get; private set; }
+        public Vector2 RatingSize { get; private set; }
 
         /// <summary>The readouts' right edge in canvas units, so what stands beside them follows.</summary>
         public float Right

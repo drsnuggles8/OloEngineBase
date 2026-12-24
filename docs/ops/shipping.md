@@ -354,7 +354,9 @@ release with `-DKESTREL_PLAYTEST_BUILD=OFF`.
 
 Start `KESTREL.exe` from the installed game directory. It opens borderless fullscreen at the
 desktop's resolution (the owner's CP1 decision on #1759) on the main menu. **New game** opens one
-page: type the resort's name, or keep the offered *Resort 4*, and press Enter. Press **F5** in the game to
+page: type the resort's name, or keep the offered *Resort 4*, and the number of its winter, or keep the offered snowy one (the
+same number always brings the same weather; the pause menu shows it too), and press Enter. The game starts at 08:00 on
+1 November 1950. The benchmark's start view opens on 1 January with the snow since October. Press **F5** in the game to
 quick-save, or choose **Save** in the pause menu to give the save a name; both say on screen whether
 it worked. **Continue** stands first once there is a save, and loads the newest one this build can
 read. **Load** lists the resorts in the installation's `Saves` folder, each with its date, lifts and time

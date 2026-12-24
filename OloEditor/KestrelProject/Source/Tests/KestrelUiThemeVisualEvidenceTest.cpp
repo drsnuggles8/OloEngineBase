@@ -3,10 +3,10 @@
 // Headless 1920x1080 visual evidence capture for all three KESTREL UI themes (#2071).
 // Run in its own process with OLO_KESTREL_THEME_VISUAL=gl or OLO_KESTREL_THEME_VISUAL=vulkan.
 // OLO_KESTREL_THEME_4K=1 writes them at 3840x2160 instead (a "_4K" in the name).
-// Writes PNGs into git-ignored OloEditor/assets/tests/visual/: fourteen stages per theme
+// Writes PNGs into git-ignored OloEditor/assets/tests/visual/: fifteen stages per theme
 // (the normal view, the list of problems, the mockup view with the Build menu and a testing lift, Research with an overlay
 // legend, the resort's panel, the feed with events, the same with a tool's line, the snow depth map, the Advance dialog and a night shift, then, twelve days
-// into the business, the three finance tabs and an open restaurant's panel, #1866), so
+// into the business, the three finance tabs, an open restaurant's panel, #1866, and the rating panel, #1860), so
 // every HUD panel is captured
 // and the build menu, lift, problems, research and results again at 200 and 300 % UI text (#2097)
 // (the pause menu is the app shell's: KestrelMenuVisualEvidenceTest, #1759) in Glacier Instrument, Alpine Enamel and Timber & Brass. Asserts
@@ -20,6 +20,7 @@
 #include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -167,6 +168,7 @@ namespace Kestrel::Tests
             scene->OnViewportResize(width, height);
             Renderer3D::OnWindowResize(width, height);
             scene->PinGameContent();
+            scene->PrepareNewGameWorld(BareJanuary());
             scene->OnRuntimeStart();
             // A fatal assertion returns early: stop Play while the scene and the device are alive, so
             // the shared script runtime lets go of this scene before it is destroyed.
@@ -259,11 +261,12 @@ namespace Kestrel::Tests
                 { 4, "SnowOperations" },
             } };
             // These need days to show (#1866).
-            constexpr std::array<StageCase, 4> kBusinessStages = { {
+            constexpr std::array<StageCase, 5> kBusinessStages = { {
                 { 5, "FinanceResults" },
                 { 6, "FinancePrices" },
                 { 7, "FinanceLoans" },
                 { 8, "RestaurantPanel" },
+                { 18, "Rating" },
             } };
 
             std::array<std::vector<u8>, 4> captures;
@@ -339,8 +342,9 @@ namespace Kestrel::Tests
             ASSERT_FALSE(::testing::Test::HasFailure());
 
             // Twelve days of business with a restaurant opened on the sixth, then the
-            // finance tabs and that restaurant's panel.
+            // finance tabs, that restaurant's panel and the rating those days earned (#1860).
             {
+                (void)Reputation::Ensure(*scene);
                 const auto submit = [&](std::string_view name, const auto& command)
                 {
                     const auto receipt = scene->GetGameState().Commands.Submit(*scene, name, command);
