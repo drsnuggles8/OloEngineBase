@@ -378,7 +378,7 @@ shipped C# assembly and asserts exit code 0. On a PC with graphics support, pass
 `-Backend OpenGL` or `-Backend Vulkan` to exercise actual presentation and
 the launcher script and verify the resulting local session report. That run starts
 the launcher on its Credits page (`--playtest-credits`) and requires it to show every
-entry of the packaged `Credits.yaml` without scrolling, and requires the same content fingerprint in the
+entry of the packaged `Credits.yaml`, and requires the same content fingerprint in the
 log, the launcher and the report. Headless verification opens no world, so it loads no
 content and checks no fingerprint.
 

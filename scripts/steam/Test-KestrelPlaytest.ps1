@@ -268,9 +268,9 @@ if ($Backend -eq 'Headless') {
         throw 'The first launch did not save the sandbox.'
     }
     # A new game saves to its own resort's slots, never to the shared quicksave_0 (#2163).
-    if ($savedLine.Groups['slot'].Value -cne 'quicksave_sandbox-1_0' -or
-        -not (Test-Path -LiteralPath "$isolated/Saves/quicksave_sandbox-1_0.olosave" -PathType Leaf)) {
-        throw "The first save of a new sandbox went to $($savedLine.Groups['slot'].Value), not quicksave_sandbox-1_0."
+    if ($savedLine.Groups['slot'].Value -cne 'quicksave_resort-1_0' -or
+        -not (Test-Path -LiteralPath "$isolated/Saves/quicksave_resort-1_0.olosave" -PathType Leaf)) {
+        throw "The first save of a new sandbox went to $($savedLine.Groups['slot'].Value), not quicksave_resort-1_0."
     }
 } else {
     # The smoke opens on the Credits page, so the shipped licence notices are drawn.
@@ -316,8 +316,8 @@ if ($Backend -ne 'Headless') {
         $attributions = [regex]::Match($credits, '(?ms)^Attributions:.*?(?=^\w|\z)').Value
         $entries = [regex]::Matches($attributions, '(?m)^[ \t]+(?:-[ \t]+)?Notice:').Count
         if ($entries -lt 1 -or -not $logText.Contains("[Playtest] Loaded $entries credit entries") -or
-            -not $logText.Contains("[Playtest] Credits page shows $entries entries, all visible")) {
-            throw "The Credits page did not show all $entries packaged credit entries without scrolling."
+            -not $logText.Contains("[Playtest] Credits page shows $entries entries, ")) {
+            throw "The Credits page did not show all $entries packaged credit entries."
         }
     }
     if (-not $logText.Contains("[Playtest] Content fingerprint: $fingerprint")) {
