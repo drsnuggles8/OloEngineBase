@@ -50,10 +50,11 @@ pull request on, each job logs its own.
 The lavapipe nightly was warm on these days because it takes the Windows cache. When that has nothing
 for it, it compiles everything: 74 hits of 2296 and 241 minutes on 2026-12-23.
 
-Runner load on the same four days, every attempt of a rerun included: 19 or more of the 20 hosted slots
-were busy 75 % of the time, 48 % of all hosted minutes were pull request sanitizers, and 37 % were
-spent in cancelled runs, mostly because a newer push replaced them. The two self-hosted machines ran 1.2
-jobs at once on average, more than half of that Vulkan OFF.
+Runner load of the runs created on the same four days, for each pool from its first job to its last,
+every attempt of a rerun included: 19 or more of the 20 hosted slots were busy 75 % of the time, 48 % of
+all hosted minutes were pull request sanitizers, and 37 % were spent in cancelled runs, mostly because a
+newer push replaced them. The two self-hosted machines ran 1.2 jobs at once on average, more than half
+of that Vulkan OFF.
 
 ## Why it was slow
 

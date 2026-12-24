@@ -11,6 +11,8 @@ Queueing is `started_at - created_at` of jobs that ran to success or failure. A 
 before a runner took it reports a zero it never earned, so it is left out, not counted as fast.
 
 The run, job and phase tables show the last attempt of a rerun. The runner load counts every attempt.
+For the hosted and for our own machines it covers the time from the first to the last job there of the
+runs created on the given days, so a rerun days later stretches it.
 
 --phases splits the jobs of the slowest workflows into setup, compile, link and tests, and adds the
 compiler cache hits. It downloads the log of every job that compiles (about 10 MB each), because

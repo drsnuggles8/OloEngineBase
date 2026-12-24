@@ -23,7 +23,7 @@ inputs:
 runs:
   using: 'composite'
   steps:
-    # Only what this manifest still uses goes back into the store (#2213). Without this the
+    # Superseded archives do not go back into the store (#2213). Without this the
     # entry kept every generation it had ever restored: 4452 MiB on Windows for a set of
     # about 720. The script deletes an archive when this run installed the same package under
     # another ABI. Of a package this run did not install it keeps the newest archive and deletes
