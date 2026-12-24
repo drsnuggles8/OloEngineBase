@@ -12,7 +12,7 @@
 // the plane between the two columns, so the pair is lit and seen mirror-symmetrically
 // and the two halves must read the same colour. One row per geometry path: static,
 // instanced, skinned, mirrored by a negative scale, and virtual geometry (Deferred,
-// hardware and software raster).
+// hardware and software raster, and with 4x MSAA).
 //
 // The normal-map tests put a uniform tilt on the sheets. From behind, a bump is a
 // dent, so the back of a sheet tilted up reads like the front of one tilted down.
@@ -377,19 +377,31 @@ namespace OloEngine::Tests
                 EXPECT_NEAR(front[channel], back[channel], 2.0f) << what << ", channel " << channel;
         }
 
-        // The software raster is a Deferred-only variant of the same row, so a run is a
-        // capture per raster there and one capture elsewhere.
+        // The software raster and MSAA are Deferred-only variants of the same row, so a
+        // run is a capture per raster there and one capture elsewhere.
         struct Raster
         {
             const char* Name;
             VirtualSwRasterMode Mode;
+            u32 Samples = 1;
         };
         [[nodiscard]] static std::vector<Raster> Rasters()
         {
             if (GetParam() == RenderingPath::Deferred)
                 return { { "HardwareRaster", VirtualSwRasterMode::Disabled },
-                         { "SoftwareRaster", VirtualSwRasterMode::ForceSoftware } };
+                         { "SoftwareRaster", VirtualSwRasterMode::ForceSoftware },
+                         { "HardwareRasterMSAA4", VirtualSwRasterMode::Disabled, 4u } };
             return { { "HardwareRaster", VirtualSwRasterMode::Disabled } };
+        }
+        static void Use(const Raster& raster)
+        {
+            VirtualMeshRegistry::Get().SetSwRasterMode(raster.Mode);
+            auto& samples = Renderer3D::GetRendererSettings().Deferred.MSAASampleCount;
+            if (samples == raster.Samples)
+                return;
+            ASSERT_LE(raster.Samples, Renderer3D::GetMaxMSAASamples());
+            samples = raster.Samples;
+            Renderer3D::ApplyRendererSettings();
         }
         [[nodiscard]] static std::vector<Kind> Kinds()
         {
@@ -420,7 +432,7 @@ namespace OloEngine::Tests
 
         for (const Raster& raster : Rasters())
         {
-            VirtualMeshRegistry::Get().SetSwRasterMode(raster.Mode);
+            Use(raster);
             std::vector<u8> frame;
             ASSERT_NO_FATAL_FAILURE(Capture(std::string("BothSides_") + raster.Name, frame));
             for (sizet row = 0; row < kinds.size(); ++row)
@@ -466,7 +478,7 @@ namespace OloEngine::Tests
 
         for (const Raster& raster : Rasters())
         {
-            VirtualMeshRegistry::Get().SetSwRasterMode(raster.Mode);
+            Use(raster);
             std::vector<u8> frame;
             ASSERT_NO_FATAL_FAILURE(Capture(std::string("BumpAndDent_") + raster.Name, frame));
             for (sizet row = 0; row < kinds.size(); ++row)
@@ -512,7 +524,7 @@ namespace OloEngine::Tests
 
         for (const Raster& raster : Rasters())
         {
-            VirtualMeshRegistry::Get().SetSwRasterMode(raster.Mode);
+            Use(raster);
             std::vector<u8> frame;
             ASSERT_NO_FATAL_FAILURE(Capture(std::string("NormalMapTilt_") + raster.Name, frame));
             for (sizet row = 0; row < kinds.size(); ++row)
