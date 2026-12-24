@@ -426,6 +426,7 @@ namespace Kestrel
         internal void CancelTools()
         {
             m_PointAt = null;
+            m_Arrival.Hide();
             m_Trail.Cancel();
             m_Catalog.Cancel();
             m_Lifts.Cancel();
@@ -683,6 +684,7 @@ namespace Kestrel
         // its reason there, and a later applied command about the same building clears it.
         private void NoteOutcome()
         {
+            m_ArrivalAge = ArrivalFrames; // a lift may have come or gone
             if (m_TestRequest)
             {
                 m_TestRequest = false;
@@ -778,12 +780,14 @@ namespace Kestrel
                 Track(receipt.Value, nobody ? $"{completion}   ·   {LiftTool.ArrivalNote(away)}" : completion);
             if (outside && placing)
                 return LiftTool.ArrivalLine(away, m_AccessRadius, served);
-            return nobody && !m_Lifts.ClickRefused && hit.HasValue ? $"{status}   ·   {LiftTool.ArrivalNote(away)}" : status;
+            return nobody && !m_Lifts.ClickRefused && (hit.HasValue || m_Lifts.TopIsFixed) ? $"{status}   ·   {LiftTool.ArrivalNote(away)}" : status;
         }
 
         // Over the place itself while the first lift is planned: the tool's line only says how far away it is.
         private void ShowArrival()
         {
+            if (!m_Lifts.IsActive)
+                m_ArrivalAge = ArrivalFrames; // whatever was built or taken away until it is opened again
             if (!m_Valley || !m_Lifts.IsActive || ALiftStartsWhereGuestsArrive())
             {
                 m_Arrival.Hide();

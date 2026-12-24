@@ -104,6 +104,8 @@ namespace Kestrel
         internal bool NeedsBottom => !m_HasBottom;
         /// <summary>The bottom station the line starts at, or null while it is still to be placed.</summary>
         internal Vector3? Bottom => m_HasBottom ? m_Bottom : (Vector3?)null;
+        /// <summary>The top station stays where it is, wherever the pointer goes.</summary>
+        internal bool TopIsFixed => m_HasTop;
 
         // Until guests arrive by road (#2209) they come to one place and walk no further than its edge. The
         // distance falls as the pointer comes closer, so the player finds the place.
@@ -115,7 +117,8 @@ namespace Kestrel
         /// <summary>The same in a few words, behind the price of the line and in the message once it is built.</summary>
         internal static string ArrivalNote(float metres) => $"no guests: they arrive {Tens(metres)} m from the bottom station";
 
-        private static string Tens(float metres) => (Math.Round(metres / 10) * 10).ToString("0");
+        // Rounded up: never a distance they would walk.
+        private static string Tens(float metres) => (Math.Ceiling(metres / 10) * 10).ToString("0");
 
         /// <summary>The line under the pointer cannot be built, so a click there would do nothing.</summary>
         internal bool ClickRefused { get; private set; }
