@@ -6,7 +6,8 @@ Needs numpy, scipy, Pillow and meshoptimizer. A scan is a bare surface with a cu
 triangles. Every piece made of one
 
 - leans as a 48 degree slope does, faces +Z and has its origin on the ground in the middle of the surface,
-- dives into the ground along its cut edge, so no edge shows where pieces overlap or meet the meadow,
+- dives into the ground along its cut edge, so no edge shows where pieces overlap or meet the meadow; the side this
+  makes is broken rock, folded over from the surface next to it,
 - is reduced to a few thousand triangles (the scan's normal map keeps the rest) and graded to one grey.
 
 They are planted densely by the start scene's foliage layers and overlap on purpose.
@@ -97,7 +98,19 @@ def smoothstep(a, b, x):
     return t * t * (3 - 2 * t)
 
 
-def lie_on_slope(position, normal, face):
+def smooth_over(flat, value, reach):
+    """The mean of a value over the surface within about a reach, by a grid."""
+    cell = reach / 4
+    x, y = flat[:, 0], np.hypot(flat[:, 1], flat[:, 2]) * np.sign(flat[:, 1])
+    column, row = (((v - v.min()) / cell).astype(np.int64) for v in (x, y))
+    shape = (row.max() + 1, column.max() + 1)
+    at = row * shape[1] + column
+    total = np.bincount(at, value, shape[0] * shape[1]).reshape(shape)
+    count = np.bincount(at, minlength=shape[0] * shape[1]).reshape(shape).astype(np.float64)
+    return (gaussian_filter(total, 2.0) / np.maximum(gaussian_filter(count, 2.0), 1e-9)).reshape(-1)[at]
+
+
+def lie_on_slope(position, normal, uv, face):
     """Lean the scan to the slope, set its mean surface on it and pull its cut edge underground."""
     a, b, c = (position[face[:, k]] for k in range(3))
     area = np.cross(b - a, c - a)
@@ -122,14 +135,31 @@ def lie_on_slope(position, normal, face):
     outline = np.bincount(loop[border[:, 0]]).argmax()
     rim = np.isin(welded, border[loop[border[:, 0]] == outline])
     flat = position - height[:, None] * out
-    away, _ = cKDTree(flat[rim]).query(flat)
+    rims = flat[rim]
+    away, nearest = cKDTree(rims).query(flat)
     down = np.array([0, np.cos(SLOPE), -np.sin(SLOPE)])
     span = np.ptp(position @ down)
-    keep = smoothstep(0.0, 0.08 * span, away)  # a narrow band: a wide one stretches the dark joints
+    band = 0.08 * span
+    keep = smoothstep(0.0, band, away)
     under = ground - 0.16 * span
     lowered = np.minimum(height, under + (height - under) * keep)
     pulled = np.clip((height - lowered) / (0.05 * span), 0, 1)
+    # Stretched over the drop, a scan is a curtain of streaks. The side repeats the surface beside it instead, mirrored
+    # at the fold and at its true size: its sheets by the texture coordinates, its blocks by the relief.
+    inward = flat - rims[nearest]
+    # Close to the rim the nearest point says little: take the direction from the surface around.
+    inward = np.stack([smooth_over(flat, inward[:, k], 0.6 * band) for k in range(3)], 1)
+    inward /= np.maximum(np.linalg.norm(inward, axis=1, keepdims=True), 1e-9)
+    side = away < band
+    fold = flat.copy()
+    fold[side] += inward[side] * (2 * (band - away[side]) + (height - lowered)[side])[:, None]
+    inner = np.flatnonzero(~side)
+    _, source = cKDTree(flat[inner]).query(fold[side])
+    source = inner[source]
+    # Blocks, not their joints: a deep joint would fold the side into itself.
+    relief = smooth_over(flat, height, 0.03 * span) - smooth_over(flat, height, 0.1 * span)
     position = position + (lowered - height - ground)[:, None] * out
+    position[side] -= inward[side] * (np.clip(relief[source], -0.015 * span, 0.04 * span) * pulled[side])[:, None]
     # The pulled edge is steep now. With the scan's own normals snow would lie on it like a curtain.
     a, b, c = (position[face[:, k]] for k in range(3))
     area = np.cross(b - a, c - a)
@@ -137,7 +167,36 @@ def lie_on_slope(position, normal, face):
     bent /= np.maximum(np.linalg.norm(bent, axis=1, keepdims=True), 1e-12)
     turned = np.clip(4 * pulled, 0, 1)[:, None]
     normal = normal * (1 - turned) + bent * turned
-    return position, normal / np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-12), pulled
+    normal = normal / np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-12)
+    return folded_sheets(position, normal, uv, face, flat, fold, side)
+
+
+def folded_sheets(position, normal, uv, face, flat, fold, side):
+    """Give the side's triangles the sheets of the place they are folded to, each from one island of the sheets."""
+    edges = np.concatenate([face[:, [0, 1]], face[:, [1, 2]]])
+    islands, island = connected_components(coo_matrix((np.ones(len(edges)), edges.T), (len(uv), len(uv))), directed=False)
+    turned = side[face].any(1)
+    whole = ~side[face].any(1)
+    large = np.bincount(island[face[whole, 0]], minlength=islands)[island[face[:, 0]]] > 50
+    donors = face[whole & large]
+    _, nearest = cKDTree(flat[donors].mean(1)).query(fold[face[turned]].mean(1))
+    corner = face[turned].reshape(-1).astype(np.int64)
+    patch = np.repeat(island[donors[nearest, 0]], 3)
+    pairs, into = np.unique(corner * islands + patch, return_inverse=True)
+    vertex, patch = pairs // islands, pairs % islands
+    sheet_at = np.empty((len(pairs), 2), uv.dtype)
+    donor_vertices = np.unique(donors)
+    for one in np.unique(patch):
+        here, of = np.flatnonzero(patch == one), donor_vertices[island[donor_vertices] == one]
+        distance, near = cKDTree(flat[of]).query(fold[vertex[here]], k=4)
+        weight = 1 / np.maximum(distance, 1e-6) ** 2
+        sheet_at[here] = (uv[of[near]] * weight[..., None]).sum(1) / weight.sum(1, keepdims=True)
+    face = face.copy()
+    face[turned] = len(uv) + into.reshape(-1, 3)
+    # The simplifier takes an unused vertex in the same place for a seam and keeps it.
+    used, face = np.unique(face, return_inverse=True)
+    origin = np.concatenate([np.arange(len(uv)), vertex])[used]
+    return position[origin], normal[origin], np.concatenate([uv, sheet_at])[used], face.reshape(-1, 3).astype(np.uint32)
 
 
 def reduce(position, normal, uv, face, triangles):
@@ -167,31 +226,13 @@ def grade(image: Image.Image, occlusion: Image.Image | None) -> Image.Image:
     return Image.fromarray(np.clip(colour * MEAN / colour[painted].mean(0), 0, 255).astype(np.uint8))
 
 
-def buried_texels(uv, face, pulled, size: int) -> np.ndarray:
-    """Where the sheets paint the edge that was pulled underground, 0 to 1."""
-    # The scan has several vertices per texel of this mask; triangle middles close the rest.
-    side = 512
-    at = np.concatenate([uv, uv[face].mean(1)])
-    value = np.concatenate([pulled, pulled[face].mean(1)])
-    x, y = (np.clip((at % 1.0) * side, 0, side - 1)).astype(np.int64).T
-    total = np.bincount(y * side + x, value, side * side).reshape(side, side)
-    count = np.bincount(y * side + x, minlength=side * side).reshape(side, side)
-    mask = gaussian_filter(total, 2.0) / np.maximum(gaussian_filter(count.astype(np.float64), 2.0), 1e-6)
-    return np.asarray(Image.fromarray(mask.astype(np.float32)).resize((size, size), Image.Resampling.BICUBIC))[..., None].clip(0, 1)
-
-
-def paint_over(image: Image.Image, mask, value) -> Image.Image:
-    """The pulled edge is stretched, and its joints with it, into streaks: plain stone in their place."""
-    return Image.fromarray((np.asarray(image, np.float32) * (1 - mask) + np.array(value, np.float32) * mask).astype(np.uint8))
-
-
 def build(name: str, piece: Piece, stage: Path, pin: bool) -> list[str]:
     files = scan_files(piece.scan, pin)
     position, normal, uv, face = surface(piece.scan, files)
     if piece.mirrored:
         position, normal, face = position * [-1, 1, 1], normal * [-1, 1, 1], face[:, ::-1]
     if piece.buried:
-        position, normal, pulled = lie_on_slope(position, normal, face)
+        position, normal, uv, face = lie_on_slope(position, normal, uv, face)
     else:
         low, high = position.min(0), position.max(0)
         position = position - [(low[0] + high[0]) / 2, low[1] + 0.22 * (high[1] - low[1]), (low[2] + high[2]) / 2]
@@ -206,9 +247,6 @@ def build(name: str, piece: Piece, stage: Path, pin: bool) -> list[str]:
     if not piece.sheets:
         maps = {kind: next((sheet(v, piece.size) for k, v in files.items() if f"_{kind}_" in k), None) for kind in ("diff", "nor_gl", "arm")}
         colour, relief = grade(maps["diff"], maps["arm"]), maps["nor_gl"]
-        if piece.buried:
-            mask = buried_texels(uv, face, pulled, piece.size)
-            colour, relief = paint_over(colour, mask, MEAN * 0.62), paint_over(relief, mask, [128, 128, 255])
         colour.save(stage / images[0], quality=90, subsampling=0, optimize=True)
         relief.save(stage / images[1], quality=90, subsampling=0, optimize=True)
         (stage / f"{images[0]}.oloimport").write_text(IMPORT_COLOUR, encoding="utf-8", newline="\n")

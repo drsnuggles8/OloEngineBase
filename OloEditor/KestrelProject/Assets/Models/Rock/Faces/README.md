@@ -15,6 +15,10 @@ Plant the blocks **densely, so that they overlap**, near their true size, with `
 48 degree slope does. The origin is on the ground in the middle of the surface, and the cut edge dives into the
 ground, so no edge shows.
 
+The side at that edge is not stretched over the drop, which would hang there like a curtain. It repeats the surface next
+to it, folded over at its true size, texture and blocks. The ground below is the scree layer in large stones: a painted
+cliff between real blocks shows as a flat picture, and its cracks run out over the grass.
+
 Pieces cut out of a scan look like curtains, and scans of different cliffs side by side look like a collection:
 hence one cliff, whole, and its mirror image.
 

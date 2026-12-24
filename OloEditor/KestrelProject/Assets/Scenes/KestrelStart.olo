@@ -113,11 +113,11 @@ Entities:
           BaseColor: [0.52, 0.80, 0.38]
           TilingScale: 5000
         - Name: Cliff
-          AlbedoPath: Assets/Terrain/Ground/Cliff_Color.jpg
-          NormalPath: Assets/Terrain/Ground/Cliff_Normal.jpg
-          ARMPath: Assets/Terrain/Ground/Cliff_ARM.png
-          BaseColor: [1, 0.98, 0.93]
-          TilingScale: 1250
+          AlbedoPath: Assets/Terrain/Ground/Scree_Color.jpg
+          NormalPath: Assets/Terrain/Ground/Scree_Normal.jpg
+          ARMPath: Assets/Terrain/Ground/Scree_ARM.png
+          BaseColor: [0.60, 0.57, 0.49]
+          TilingScale: 1900
         - Name: Scree
           AlbedoPath: Assets/Terrain/Ground/Scree_Color.jpg
           NormalPath: Assets/Terrain/Ground/Scree_Normal.jpg
@@ -170,7 +170,7 @@ Entities:
           ImpostorAtlasResolution: 2048
           WindStrength: 0
           InteractionResponse: 0
-          BaseColor: [1.0, 1.0, 1.0]
+          BaseColor: [0.80, 0.79, 0.77]
           Roughness: 0.95
           CastShadows: true
         - Name: RockBlocksMirror
@@ -202,7 +202,7 @@ Entities:
           ImpostorAtlasResolution: 2048
           WindStrength: 0
           InteractionResponse: 0
-          BaseColor: [1.0, 1.0, 1.0]
+          BaseColor: [0.80, 0.79, 0.77]
           Roughness: 0.95
           CastShadows: true
         - Name: RockBlocksSmall
@@ -234,7 +234,7 @@ Entities:
           ImpostorAtlasResolution: 1024
           WindStrength: 0
           InteractionResponse: 0
-          BaseColor: [1.0, 1.0, 1.0]
+          BaseColor: [0.80, 0.79, 0.77]
           Roughness: 0.95
           CastShadows: true
         - Name: RockStone
@@ -265,7 +265,7 @@ Entities:
           ImpostorAtlasResolution: 1024
           WindStrength: 0
           InteractionResponse: 0
-          BaseColor: [1.0, 1.0, 1.0]
+          BaseColor: [0.80, 0.79, 0.77]
           Roughness: 0.95
           CastShadows: true
         - Name: RockBoulder
@@ -297,7 +297,7 @@ Entities:
           ImpostorAtlasResolution: 1024
           WindStrength: 0
           InteractionResponse: 0
-          BaseColor: [1.0, 1.0, 1.0]
+          BaseColor: [0.80, 0.79, 0.77]
           Roughness: 0.95
           CastShadows: true
         - Name: SpruceStand

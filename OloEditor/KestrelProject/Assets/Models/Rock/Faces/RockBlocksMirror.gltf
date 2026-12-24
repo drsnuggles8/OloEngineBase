@@ -77,32 +77,32 @@
  "buffers": [
   {
    "uri": "RockBlocksMirror.bin",
-   "byteLength": 262384
+   "byteLength": 349994
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
    "byteOffset": 0,
-   "byteLength": 78144,
+   "byteLength": 111000,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 78144,
-   "byteLength": 78144,
+   "byteOffset": 111000,
+   "byteLength": 111000,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 156288,
-   "byteLength": 52096,
+   "byteOffset": 222000,
+   "byteLength": 74000,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 208384,
-   "byteLength": 54000,
+   "byteOffset": 296000,
+   "byteLength": 53994,
    "target": 34963
   }
  ],
@@ -110,35 +110,35 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 6512,
+   "count": 9250,
    "type": "VEC3",
    "min": [
-    -10.64744758605957,
-    -4.532059192657471,
-    -4.189519882202148
+    -10.6795015335083,
+    -4.5739850997924805,
+    -4.200291156768799
    ],
    "max": [
-    9.493012428283691,
-    3.5726358890533447,
-    2.89357590675354
+    9.564291954040527,
+    3.57259202003479,
+    2.8536698818206787
    ]
   },
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 6512,
+   "count": 9250,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 6512,
+   "count": 9250,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 27000,
+   "count": 26997,
    "type": "SCALAR"
   }
  ]
