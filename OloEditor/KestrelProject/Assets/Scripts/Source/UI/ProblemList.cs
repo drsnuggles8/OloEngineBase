@@ -80,7 +80,7 @@ namespace Kestrel.UI
             Weight = weight;
             Cause = cause;
             Things = things ?? Array.Empty<ulong>();
-            DailyEvent = dailyEvent;
+            DailyEvent = dailyEvent ?? "";
         }
 
         public bool HasPlace => Lift >= 0 || Building != 0;

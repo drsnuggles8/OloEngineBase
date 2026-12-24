@@ -219,9 +219,15 @@ namespace Kestrel::Problems
             return record.Status == Construction::Lifecycle::Green && record.Closures == 0;
         }
 
-        // Whether other lifts and pistes lead from the base area to a lift or piste, open or not:
-        // the way to one that nobody can walk to.
-        bool IsReachedFromBase(const Reading& reading, u64 record)
+        enum class Way
+        {
+            There, // from the base area to its lower or upper end
+            Home,  // from its far end back to the base area
+        };
+
+        // Whether other lifts and pistes connect a lift or piste with the base area, open or not:
+        // what makes one that nobody can walk to worth its place.
+        bool HasWay(const Reading& reading, u64 record, Way way)
         {
             if (!reading.Ways)
                 return false;
@@ -230,19 +236,23 @@ namespace Kestrel::Problems
             std::set<PisteNetwork::Id> seen;
             for (const auto& [id, segment] : graph.Segments)
             {
-                if (segment.ConstructionObject == record && seen.insert(segment.From).second)
-                    pending.Add(segment.From);
+                const PisteNetwork::Id end = way == Way::There ? segment.From : segment.To;
+                if (segment.ConstructionObject == record && seen.insert(end).second)
+                    pending.Add(end);
             }
             for (i32 i = 0; i < pending.Num(); ++i)
             {
                 const PisteNetwork::Id at = pending[i];
                 if (FirstDescent::HasAccess(*reading.Ways, reading.Ways->GetNodes().at(at)))
                     return true;
-                for (const PisteNetwork::Id id : graph.Nodes.at(at).Incoming)
+                const auto& edges = graph.Nodes.at(at);
+                for (const PisteNetwork::Id id : way == Way::There ? edges.Incoming : edges.Outgoing)
                 {
+                    const auto& segment = graph.Segments.at(id);
+                    const PisteNetwork::Id next = way == Way::There ? segment.From : segment.To;
                     // Its own way leads to nothing new.
-                    if (const auto& segment = graph.Segments.at(id); segment.ConstructionObject != record && seen.insert(segment.From).second)
-                        pending.Add(segment.From);
+                    if (segment.ConstructionObject != record && seen.insert(next).second)
+                        pending.Add(next);
                 }
             }
             return false;
@@ -254,19 +264,25 @@ namespace Kestrel::Problems
         {
             const Lifts::Lift* lift = reading.LiftOf(record.Id);
             const auto link = World::ReturnOf(reading.World, record, reading.Now);
-            const bool strayed = link && (link->State == World::Link::Missing || (link->State == World::Link::NoAccess && !IsReachedFromBase(reading, record.Id)));
+            // What its place in the network lacks. A lift reached by other lifts need not bring guests back to
+            // its own bottom station, but it has to bring them home.
+            std::optional<Problem> strayed;
+            if (link && link->State == World::Link::Missing)
+                strayed = Of(link->State, true);
+            else if (link && link->State == World::Link::NoAccess && !HasWay(reading, record.Id, Way::There))
+                strayed = Of(link->State, true);
+            else if (link && link->State == World::Link::NoAccess && !HasWay(reading, record.Id, Way::Home))
+                strayed = Of(World::Link::Missing, true);
             if (record.Status != Construction::Lifecycle::Green)
             {
                 // What it still needs before it is worth opening.
-                if (strayed)
-                    Add(out, Quietly(Of(link->State, true)));
+                Add(out, Quietly(std::move(strayed)));
                 (void)IsOpen(reading, record, out);
                 return;
             }
             if (!IsOpen(reading, record, out))
                 return;
-            if (strayed)
-                Add(out, Of(link->State, true));
+            Add(out, std::move(strayed));
             const Lifts::Status status = lift ? Lifts::StatusOf(reading.World, *lift) : Lifts::Status{ Lifts::LiftState::Stopped, Lifts::StopCause::NotInNetwork };
             if (auto stopped = Of(status.Cause))
             {
@@ -385,7 +401,7 @@ namespace Kestrel::Problems
                 OfCasualties(reading, run, out);
                 return;
             }
-            const bool reached = link && link->State == World::Link::NoAccess && IsReachedFromBase(reading, run.Id);
+            const bool reached = link && link->State == World::Link::NoAccess && HasWay(reading, run.Id, Way::There);
             if (link && link->State != World::Link::Connected && !reached)
                 Add(out, Of(link->State, false, link->LacksSnow));
             else if (link && link->Cause != Lifts::StopCause::None)

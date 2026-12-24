@@ -153,7 +153,18 @@ namespace Kestrel.UI
                 return false;
             for (int i = 0; i < a.Count; ++i)
                 if (a[i].Level != b[i].Level || a[i].What != b[i].What || a[i].Why != b[i].Why || a[i].Helps != b[i].Helps ||
-                    a[i].Lift != b[i].Lift || a[i].Building != b[i].Building)
+                    a[i].Lift != b[i].Lift || a[i].Building != b[i].Building || !SameThings(a[i].Things, b[i].Things))
+                    return false;
+            return true;
+        }
+
+        // The feed goes by the things of a row, and a row names only two of them.
+        private static bool SameThings(ulong[] a, ulong[] b)
+        {
+            if (a.Length != b.Length)
+                return false;
+            for (int i = 0; i < a.Length; ++i)
+                if (a[i] != b[i])
                     return false;
             return true;
         }

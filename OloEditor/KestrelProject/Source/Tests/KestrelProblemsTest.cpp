@@ -23,6 +23,7 @@
 #include "Kestrel/Presentation/Problems.h"
 #include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Research/KestrelResearch.h"
+#include "Kestrel/Simulation/FirstDescent.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Snow/KestrelSnowOperations.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
@@ -127,12 +128,12 @@ namespace Kestrel::Tests
 
         // A flat 8 km parcel without snow or weather, from 00:00 on Monday 6 January 1958,
         // with operators from the test fixture.
-        void StartWorld(Scene& scene)
+        void StartWorld(Scene& scene, u64 parcel = kTerrainId)
         {
-            auto& ground = scene.CreateEntityWithUUID(UUID(kTerrainId), "Ground").AddComponent<TerrainComponent>();
+            auto& ground = scene.CreateEntityWithUUID(UUID(parcel), "Ground").AddComponent<TerrainComponent>();
             ground.m_WorldSizeX = ground.m_WorldSizeZ = 8192.0f;
             auto& site = scene.CreateEntityWithUUID(UUID(kSiteId), "Site").AddComponent<KestrelConstructionComponent>();
-            site.Parcel = kTerrainId;
+            site.Parcel = parcel;
             site.OpeningCapital = 1'000'000;
             auto& clock = Clock::Ensure(scene);
             clock.StartYear = 1958;
@@ -460,7 +461,7 @@ namespace Kestrel::Tests
         const auto about = Problems::About(scene, mountain.Run);
         ASSERT_FALSE(about.IsEmpty());
         EXPECT_EQ(about[0].Cause, Cause::SweepPending) << about[0].Why.ToView();
-        EXPECT_EQ(about[0].Level, Level::Note) << "guests are kept off it while the lifts run, and the crew is on its way"
+        EXPECT_EQ(about[0].Level, Level::Note) << "guests are kept off it while the lifts run, and the crew is on its way";
     }
 
     // A hurt skier nobody has reached is the worst thing in the list, at its piste.
@@ -528,6 +529,32 @@ namespace Kestrel::Tests
         ApplyNow(scene, C::kDemolish, C::ObjectCommand{ run });
         EXPECT_TRUE(Problems::About(scene, run).IsEmpty());
         ExpectSaid(scene, tow, Cause::NoReturn, Level::Serious, Problems::Of(World::Link::Missing, true)->Why.ToView());
+    }
+
+    // Higher up, where guests come only by another lift: it needs a way home, not one to its own bottom.
+    TEST_F(KestrelProblems, ALiftReachedByAnotherNeedsAWayHome)
+    {
+        Scene& scene = *m_Scene;
+        ASSERT_NO_FATAL_FAILURE(StartWorld(scene, FirstDescent::kParcel));
+        const u64 tow = Place(scene, C::Kind::Lift, "kestrel.lift.t_bar", 50.0f), upper = Place(scene, C::Kind::Lift, "kestrel.lift.t_bar", 100.0f);
+        const u64 across = Place(scene, C::Kind::Trail, "kestrel.work.trail", 75.0f), home = Place(scene, C::Kind::Trail, "kestrel.work.trail", 125.0f);
+        const auto base = FirstDescent::kBase;
+        const auto up = [&](i32 metres)
+        { return N::Point{ base.X, base.Z - metres * 100 }; };
+        ApplyNow(scene, N::kEditNode, N::Node{ 10, base, N::NodeKind::LiftStation, tow });
+        ApplyNow(scene, N::kEditNode, N::Node{ 11, up(600), N::NodeKind::LiftStation, tow });
+        ApplyNow(scene, N::kEditNode, N::Node{ 20, up(550), N::NodeKind::LiftStation, upper });
+        ApplyNow(scene, N::kEditNode, N::Node{ 21, up(1'200), N::NodeKind::LiftStation, upper });
+        ApplyNow(scene, N::kEditLift, N::Link{ 101, 10, 11, 300, 200, tow });
+        ApplyNow(scene, N::kEditLift, N::Link{ 102, 20, 21, 300, 200, upper });
+        EXPECT_NE(FindCause(Problems::About(scene, upper), Cause::NoAccess), nullptr) << "nobody gets to it";
+        AddRun(scene, 201, 11, 20, across);
+        const auto stranded = Problems::About(scene, upper);
+        EXPECT_EQ(FindCause(stranded, Cause::NoAccess), nullptr) << "the tow and a piste lead there";
+        EXPECT_NE(FindCause(stranded, Cause::NoReturn), nullptr) << "and nothing leads home";
+        AddRun(scene, 202, 21, 10, home);
+        EXPECT_EQ(FindCause(Problems::About(scene, upper), Cause::NoReturn), nullptr);
+        EXPECT_EQ(FindCause(Problems::About(scene, upper), Cause::NoAccess), nullptr);
     }
 
     TEST_F(KestrelProblems, DebtComesFirstAndHasNoPlace)
