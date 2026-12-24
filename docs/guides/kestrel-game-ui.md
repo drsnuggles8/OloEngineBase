@@ -306,7 +306,7 @@ its labels sits under them (`KestrelStartSceneUiOrder`). The mockups:
 [2026-12-ui-shapes](../../OloEditor/KestrelProject/docs/experience/mockups/2026-12-ui-shapes/README.md).
 
 Fonts lie in `OloEditor/assets/fonts/` with their licences: Open Sans and Roboto (Apache 2.0), the
-others SIL OFL 1.1. A font a theme adds also goes into `Assets/Credits/FONTS.txt` and `Credits.yaml`,
+others SIL OFL 1.1. A font a theme adds also goes into `Assets/Credits/NOTICE.txt` and `Credits.yaml`,
 which the Credits page shows. The engine applies no OpenType features, so `Tools/ArtPipeline/build_fonts.py`
 cuts a font whose digits are old-style to its lining figures.
 
