@@ -1443,6 +1443,178 @@ namespace Kestrel::Tests
         }
     }
 
+    // Skis three centimetres under the snow are gone, and the ground is not the flat strip a run is
+    // known as: only the tips of people's skis stuck out of it.
+    TEST(GuestCrowd, OnUnevenGroundNoSkiGoesUnderTheSnow)
+    {
+        const auto height = [](glm::vec2 at)
+        { return 300.0f - 0.25f * at.y + 0.30f * std::sin(at.x * 0.9f) * std::cos(at.y * 0.7f) + 0.06f * std::sin(at.y * 2.3f); };
+        const GC::GroundHeight ground = [&](glm::vec2 at) -> std::optional<f32>
+        { return height(at); };
+        f32 before = 0.0f;
+        for (u32 i = 0; i < 400; ++i)
+        {
+            GC::Proxy proxy;
+            const glm::vec2 at(0.37f * static_cast<f32>(i), 0.53f * static_cast<f32>(i));
+            proxy.Position = { at.x, 300.0f - 0.25f * at.y, at.y }; // the strip
+            proxy.Ground = glm::normalize(glm::vec3(0.0f, 1.0f, 0.25f));
+            proxy.Yaw = 0.7f * static_cast<f32>(i);
+            proxy.Upright = i % 2 ? 1.0f : 0.0f;
+            proxy.Snow = 1.0f;
+            const auto lowest = [&]
+            {
+                const auto member = GC::ToMember(proxy, 1, glm::vec3(0.0f), GC::BodyClips{}, nullptr);
+                f32 low = 1.0f, high = -1.0f;
+                for (const f32 end : { -0.88f, 0.0f, 0.95f })
+                {
+                    const glm::vec3 point(member.Transform * glm::vec4(0.0f, 0.0f, end, 1.0f));
+                    low = std::min(low, point.y - height({ point.x, point.z }));
+                    high = std::max(high, point.y - height({ point.x, point.z }));
+                }
+                return std::pair{ low, high };
+            };
+            before = std::min(before, lowest().first);
+            GC::FollowGround(ground, 1.0f, proxy);
+            const auto [low, high] = lowest();
+            EXPECT_GT(low, -0.025f) << i;
+            EXPECT_LT(high, 0.30f) << i;
+            GC::Proxy seated = proxy;
+            seated.Snow = 0.0f;
+            seated.Position.y += 1.0f;
+            const f32 stays = seated.Position.y;
+            GC::FollowGround(ground, 1.0f, seated);
+            EXPECT_FLOAT_EQ(seated.Position.y, stays) << "in a chair or on a deck";
+        }
+        EXPECT_LT(before, -0.2f) << "control: on the strip they were under it";
+    }
+
+    namespace
+    {
+        // Level runs one after the other: metres and direction of each, from node 1 on, numbered from 7.
+        GC::ProxyWorld InARow(std::initializer_list<std::pair<f32, f32>> runs)
+        {
+            GC::ProxyWorld world;
+            world.Watching = true;
+            world.TickSeconds = 60.0;
+            glm::vec3 at(0.0f, 50.0f, 0.0f);
+            u64 id = 7, node = 1;
+            world.Nodes.emplace(node, at);
+            for (const auto& [length, yaw] : runs)
+            {
+                GC::Path path;
+                const i32 steps = std::max(static_cast<i32>(length / 5.0f), 1);
+                for (i32 i = 0; i <= steps; ++i)
+                {
+                    const f32 along = length * static_cast<f32>(i) / static_cast<f32>(steps);
+                    path.Points.Add(at + along * glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw)));
+                    path.Along.Add(along);
+                    path.HalfWidth.Add(12.0f);
+                    path.CrossGrade.Add(0.0f);
+                }
+                path.Length = length;
+                path.From = node;
+                path.To = ++node;
+                at = path.Points.Last();
+                world.Nodes.emplace(node, at);
+                path.Direction = GC::DirectionsOf({ path.Points.GetData(), static_cast<sizet>(path.Points.Num()) });
+                world.Runs.emplace(id++, std::move(path));
+            }
+            GC::FindWays(world);
+            return world;
+        }
+    } // namespace
+
+    // Where one run goes on in another round a corner everybody snapped round at one spot, 24 degrees
+    // in a tenth of a second.
+    TEST(GuestCrowd, NobodySnapsRoundWhereTwoRunsMeetInABend)
+    {
+        const GC::ProxyWorld world = InARow({ { 90.0f, 0.0f }, { 90.0f, 0.42f } });
+        constexpr f64 frame = 1.0 / 60.0;
+        for (u64 serial = 1; serial <= 30; ++serial)
+        {
+            SCOPED_TRACE(serial);
+            G::Guest guest = Skier(serial, static_cast<u16>(30 * serial), 7, 2);
+            guest.WakeAt = guest.Since + 13;
+            LookAhead::Act next;
+            next.At = guest.WakeAt;
+            next.From = LookAhead::Came::Run;
+            next.By.Run = 7;
+            next.After = guest;
+            next.After.Where = 8;
+            next.After.Destination = 3;
+            next.After.Since = guest.WakeAt;
+            next.After.WakeAt = guest.WakeAt + 13;
+            GC::Proxy last;
+            bool any = false;
+            f32 turned = 0.0f;
+            for (f64 now = 1'010.0; now < 1'016.0; now += frame)
+            {
+                const bool second = now >= static_cast<f64>(next.At);
+                GC::Proxy proxy;
+                ASSERT_TRUE(GC::MapGuest(second ? next.After : guest, world, now, 0.0f, proxy,
+                                         second ? GC::Passage{ LookAhead::Came::Run, nullptr, next.By } : GC::Passage{ LookAhead::Came::Other, &next }));
+                if (any)
+                {
+                    const f32 turn = std::remainder(proxy.Yaw - last.Yaw, 6.2831853f);
+                    turned += turn;
+                    ASSERT_LT(std::abs(turn) / static_cast<f32>(frame), 2.6f) << now << " s";
+                    ASSERT_LT(glm::distance(proxy.Position, last.Position), 0.25f) << now << " s";
+                }
+                any = true;
+                last = proxy;
+            }
+        }
+    }
+
+    // The trail tool lays runs of a few metres before a station, and the clock gives each a second. People
+    // were hurled over them at 14 m/s and stopped dead: now they stop where the real run ends.
+    TEST(GuestCrowd, OverARunOfASecondBeforeAQueuePeopleStand)
+    {
+        const GC::ProxyWorld world = InARow({ { 90.0f, 0.0f }, { 7.0f, 0.3f }, { 1.0f, 0.3f } });
+        for (u64 serial = 1; serial <= 30; ++serial)
+        {
+            SCOPED_TRACE(serial);
+            G::Guest guest = Skier(serial, static_cast<u16>(30 * serial), 7, 2);
+            guest.WakeAt = guest.Since + 14;
+            const auto brief = [&](u64 run, u64 since)
+            {
+                LookAhead::Act act;
+                act.At = since;
+                act.From = LookAhead::Came::Run;
+                act.By = { run - 1, 0, 7 };
+                act.After = guest;
+                act.After.Where = run;
+                act.After.Destination = run - 5;
+                act.After.Since = since;
+                act.After.WakeAt = since + 1;
+                return act;
+            };
+            const LookAhead::Act first = brief(8, guest.WakeAt), second = brief(9, guest.WakeAt + 1);
+            constexpr f64 frame = 1.0 / 60.0;
+            GC::Proxy last;
+            f32 before = 0.0f;
+            ASSERT_TRUE(GC::MapGuest(guest, world, 1'005.0, 0.0f, last, { LookAhead::Came::Other, &first }));
+            for (f64 now = 1'005.0 + frame; now < 1'016.0; now += frame)
+            {
+                GC::Proxy proxy;
+                if (now < static_cast<f64>(first.At))
+                    ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy, { LookAhead::Came::Other, &first }));
+                else if (now < static_cast<f64>(second.At))
+                    ASSERT_TRUE(GC::MapGuest(first.After, world, now, 0.0f, proxy, { LookAhead::Came::Run, &second, first.By }));
+                else
+                    ASSERT_TRUE(GC::MapGuest(second.After, world, now, 0.0f, proxy, { LookAhead::Came::Run, nullptr, second.By }));
+                const f32 pace = glm::distance(proxy.Position, last.Position) / static_cast<f32>(frame);
+                ASSERT_LT(pace, 12.0f) << now << " s";
+                if (before > 0.0f)
+                    ASSERT_GT(pace, before - 0.5f) << now << " s: it brakes, and does not stop dead";
+                if (now > static_cast<f64>(first.At) + frame)
+                    ASSERT_LT(pace, 0.01f) << now << " s";
+                before = pace;
+                last = proxy;
+            }
+        }
+    }
+
     // The trail tool makes a run of its own between two points a metre apart. Who skis through
     // passes both ends by the same metre or more, also along the run: it goes on all the same.
     TEST(GuestCrowd, AStretchShorterThanThePlacesAtItsEndsIsSkiedForwards)

@@ -104,6 +104,10 @@ namespace Kestrel::GuestCrowd
         constexpr f32 kWidestTurns = 1.1f;
         // Pressed flatter than this share of its clip's line, the skier would lean for a bend that is not there.
         constexpr f32 kFlattestTurns = 0.6f;
+        // Up to this far from the camera people stand on the ground as it is, and from there on fades
+        // to the runs' and stations' own heights.
+        constexpr f32 kGroundNear = 130.0f;
+        constexpr f32 kGroundFades = 30.0f;
         // Not everybody begins to turn at one place: over this stretch, or a whole cycle.
         constexpr f32 kFirstTurnSpread = 12.0f;
         // Seconds from riding straight to the turning pose, and the cycle of riding straight.
@@ -152,6 +156,7 @@ namespace Kestrel::GuestCrowd
         // Going on from one run to the next without a stop, it turns into the new one
         // over this stretch, and passes the junction this near to its middle.
         constexpr f32 kTurnThroughMetres = 6.0f;
+        constexpr f32 kBendMetres = 12.0f; // and rounds the corner over this much of either
         constexpr f32 kPassMetres = 1.5f;
         // Watched, a run starts and ends no further than this from its own end: a place
         // further away (the back of a long queue) is walked to. Added to the last metres
@@ -159,7 +164,8 @@ namespace Kestrel::GuestCrowd
         constexpr f32 kEndReachMetres = 6.0f;
         // How far ahead the queues are worked out at the watch speed: a guest on the
         // last stretch of its run is on its way to its place in one.
-        constexpr f64 kWatchForecastSeconds = 20.0;
+        // As far as the longest walk to one: where its end will be is known when somebody sets out.
+        constexpr f64 kWatchForecastSeconds = 65.0;
         constexpr f32 kRunStartSeconds = 5.0f;
         constexpr f32 kRunStartShare = 0.15f; // of a short run, at most
         // Metres a second over the snow that turns and the ramps of a short run may add up to:
@@ -172,6 +178,8 @@ namespace Kestrel::GuestCrowd
         // Going over to the queue, metres a second and the seconds it may take.
         constexpr f32 kJoinSpeed = 1.8f;
         constexpr f32 kStepMetres = LiftBoarding::kStride;
+        // On average, over the way to the queue: faster than that is three steps a second.
+        constexpr f32 kFastestWalk = 2.6f;
         constexpr f32 kJoinLeast = 2.0f;
         constexpr f32 kJoinMost = 6.0f;
         // How long the clips of sitting in a chair and of being drawn up are.
@@ -395,6 +403,14 @@ namespace Kestrel::GuestCrowd
         {
             out.Ground = normal;
             out.Upright = 1.0f;
+            out.Snow = 1.0f;
+        }
+
+        // How far somebody stands on the ground itself where a ramp or a deck is `floor` of the way up:
+        // not at all as soon as there is anything under them.
+        [[nodiscard]] f32 GroundShare(f32 floor)
+        {
+            return 1.0f - std::min(20.0f * floor, 1.0f);
         }
 
         // The furthest a skier swings round to stop, and from the way people come to a node the
@@ -476,26 +492,56 @@ namespace Kestrel::GuestCrowd
             return { offset.x * c - offset.z * s, offset.x * s + offset.z * c };
         }
 
-        // Stepping along `way` by a lift's valley station, `share` of it done, over the
+        // Stepping along `way` by a lift's valley station, `lane` metres beside it, `share` of it done, over the
         // snow that is there: the straight line to the back of a queue leads through the hut,
         // and through the air where the queue stands on a hillside.
-        void Walk(const LiftVisuals::Line& line, const LiftBoarding::Way& way, const Stand& from, const Stand& to, f32 share, f32 animation, u64 id, Proxy& out)
+        void Walk(const LiftVisuals::Line& line, const LiftBoarding::Way& way, const Stand& from, const Stand& to, f32 share, f32 seconds, f32 lane, f32 ends, f32 floor, f32 animation, u64 id, Proxy& out)
         {
             const f32 w = LiftBoarding::Steadily(share);
             const f32 length = way.Length();
             const auto& station = line.Stations[0];
-            const auto stance = way.At(w * length);
+            auto stance = way.At(w * length);
+            const f32 beside = lane * Ease(w * length / 3.0f) * Ease((1.0f - w) * length / 3.0f);
+            stance.At.x += beside * std::cos(stance.Yaw);
+            stance.At.z -= beside * std::sin(stance.Yaw);
             Standing(station.PointAt(stance, line.Yaw), to.Yaw, animation, id, out);
             // Both ends keep the height they have (a run's end, a chair's deck), over a last step.
             const f32 rest = (1.0f - w) * length;
             OnSnow(station.NormalAt(stance, line.Yaw), out);
-            out.Position.y += (from.Position.y - station.PointAt(way.At(0.0f), line.Yaw).y) * (1.0f - Ease(w * length / kStepMetres)) +
-                              (to.Position.y - station.PointAt(way.At(length), line.Yaw).y) * (1.0f - Ease(rest / kStepMetres));
+            out.Snow = GroundShare(floor * (1.0f - Ease(rest / kStepMetres)));
+            const f32 leaves = 1.0f - Ease(w * length / kStepMetres), comes = 1.0f - Ease(rest / kStepMetres);
+            out.Position.y += ((from.Position.y - station.PointAt(way.At(0.0f), line.Yaw).y) * leaves +
+                               (to.Position.y - station.PointAt(way.At(length), line.Yaw).y) * comes) /
+                              std::max(leaves + comes, 1.0f); // on a way shorter than two steps both at once
             out.Yaw = MixAngle(from.Yaw, line.Yaw + stance.Yaw, Ease(w * length / kTurnOnFootMetres));
             out.Yaw = MixAngle(out.Yaw, to.Yaw, Ease(1.0f - rest));
-            if (length > 0.5f)
+            if (length <= 0.5f)
             {
-                const f32 steps = w * std::max(std::round(length / kStepMetres), 1.0f);
+                // There already: round to where the queue looks, in steps on the spot.
+                const f32 off = std::remainder(to.Yaw - from.Yaw, 6.2831853f);
+                const f32 turned = std::min(share * std::max(seconds / static_cast<f32>(kTurnOnFootSeconds), 1.0f), 1.0f);
+                out.Yaw = from.Yaw + off * Ease(turned);
+                if (const f32 steps = turned * std::max(std::round(std::abs(off) / 0.8f), 1.0f); std::abs(off) > 0.2f && turned < 1.0f)
+                {
+                    out.Pose = Clip::Shuffle;
+                    out.Hold = std::min(steps - std::floor(steps), kLastPhase);
+                }
+            }
+            else if (length > kFastestWalk * seconds)
+            {
+                // In a hurry it skis over: off as from any stand, and to a stop.
+                constexpr f32 starts = 0.2f;
+                const f32 nearer = std::min(share, 1.0f - share) / starts;
+                const f32 cycles = std::round((1.0f - 2.0f * starts) * seconds / kStraightSeconds);
+                const f32 phase = cycles * (share - starts) / (1.0f - 2.0f * starts);
+                out.Pose = nearer < 1.0f ? Clip::SetOff : Clip::Straight;
+                out.Hold = std::min(nearer < 1.0f ? nearer : phase - std::floor(phase), kLastPhase);
+                out.Upright = 1.0f - Ease(nearer);
+            }
+            else
+            {
+                // Whole steps, or as far into one as the row is that it comes into (`ends`).
+                const f32 steps = w * (std::max(std::round(length / kStepMetres - ends), 1.0f) + ends);
                 out.Pose = Clip::Shuffle;
                 out.Hold = std::min(steps - std::floor(steps), kLastPhase);
             }
@@ -599,6 +645,9 @@ namespace Kestrel::GuestCrowd
             return edge;
         }
 
+        // Where whoever is to queue stops at the end of `run`, with brief runs still before it.
+        [[nodiscard]] std::optional<Stand> RestAt(const ProxyWorld& world, u64 run, u64 guest);
+
         // Where a guest crosses a node it does not stop at: one place for the run it
         // ends there and the run it begins. By a station, on the side it would stand.
         [[nodiscard]] std::optional<glm::vec3> PassAt(const ProxyWorld& world, u64 node, u64 guest)
@@ -614,6 +663,17 @@ namespace Kestrel::GuestCrowd
             glm::vec3 pass = at->second + 2.0f * kPassMetres * glm::vec3(Unit(guest, 11) - 0.5f, 0.0f, Unit(guest, 12) - 0.5f);
             pass.y = SnowBy(world, node).Height(pass);
             return pass;
+        }
+
+        std::optional<Stand> RestAt(const ProxyWorld& world, u64 run, u64 guest)
+        {
+            const auto path = world.Runs.find(run);
+            const auto at = path == world.Runs.end() ? std::nullopt : PassAt(world, path->second.To, guest);
+            if (!at)
+                return std::nullopt;
+            const auto& points = path->second.Points;
+            const glm::vec3 way = points.Num() > 1 ? points.Last() - points[points.Num() - 2] : glm::vec3(0.0f, 0.0f, 1.0f);
+            return Stand{ *at, YawOf(way) + (Unit(guest, 13) < 0.5f ? -1.1f : 1.1f) };
         }
 
         // Somebody's place in a lift's queue, or on the way from it to the carrier.
@@ -683,6 +743,32 @@ namespace Kestrel::GuestCrowd
             return out;
         }
 
+        // Where a skier who joins that queue at second `known` ends its run, and how many seconds later
+        // it would be in that place: a little on, where the queue is then. The same for as long as it
+        // is on its way, so that nobody runs after a place that moves.
+        [[nodiscard]] std::pair<InQueue, f32> Arrives(const ProxyWorld& world, const Line& line, u64 lift, const RiderPlace* place, u64 guest, f64 known, f64 now)
+        {
+            f32 ahead = 4.0f;
+            const auto leaving = LeavingOf(BuiltLine(world, lift));
+            if (const u32 index = place ? place->Index : 0; index < leaving.size())
+                ahead = std::clamp(static_cast<f32>(leaving[index].Pass - known) - kJoinSpare, 0.0f, ahead);
+            // Nobody skis up the steps of a station: then to where it stands before them.
+            InQueue there = QueueAt(world, line, lift, place, guest, known + ahead, now);
+            while (there.Moment.Place.Floor > 0.0f && ahead > 0.0f)
+            {
+                ahead = std::max(ahead - 0.5f, 0.0f);
+                there = QueueAt(world, line, lift, place, guest, known + ahead, now);
+            }
+            return { there, ahead };
+        }
+
+        // The end of a lift's way out, for a guest it handed back at second `since`.
+        [[nodiscard]] std::optional<Stand> OffLift(const ProxyWorld& world, const Guests::Guest& guest, u64 since)
+        {
+            const auto ridden = world.Cableways.Records.find(guest.Recent[0]);
+            return ridden == world.Cableways.Records.end() ? std::nullopt : ClearOf(world.Cableways, ridden->second, guest.Id, since);
+        }
+
         // A heading along a line is measured this far to either side.
         constexpr f32 kHeadingMetres = 0.25f;
 
@@ -709,6 +795,9 @@ namespace Kestrel::GuestCrowd
             f32 WidestLane = 0.0f;
             std::optional<Stand> From;
             std::optional<Stand> To;
+            // Metres aside a metre along at its ends, where it goes on from one run to the next round a corner.
+            f32 Enters = 0.0f;
+            f32 Leaves = 0.0f;
 
             RunLine(const Path& run, const Guests::Guest& guest, const GuestMotion::Set& motion, f32 cruising, f32 start = 0.0f)
                 : Run(run), Guest(guest), Manner(MannerOf(run, guest, motion, cruising)), Cruising(cruising), Start(start)
@@ -834,6 +923,34 @@ namespace Kestrel::GuestCrowd
                 return point;
             }
 
+            // Round the corner between two runs: half of it at the end of the one, half at the beginning of
+            // the other. On neither side does it leave the node.
+            [[nodiscard]] f32 Bend(f32 distance) const
+            {
+                const f32 reach = std::max(std::min(kBendMetres, 0.4f * Run.Length), 1e-3f);
+                const auto side = [&](f32 slope, f32 from)
+                { return from < reach ? slope * from * (1.0f - from / reach) * (1.0f - from / reach) : 0.0f; };
+                return side(Enters, distance) - side(Leaves, Run.Length - distance);
+            }
+            // Leaves of the first run and Enters of the second, so that both go one way at the node.
+            static void Meet(const Path& first, const Path& second, f32& leaves, f32& enters)
+            {
+                leaves = enters = 0.0f;
+                const auto flat = [](const Path& path, i32 from, i32 to)
+                { return path.Points.Num() > 1 ? glm::vec2(path.Points[to].x - path.Points[from].x, path.Points[to].z - path.Points[from].z) : glm::vec2(0.0f); };
+                const glm::vec2 one = flat(first, std::max(first.Points.Num() - 2, 0), std::max(first.Points.Num() - 1, 0)), two = flat(second, 0, 1);
+                if (glm::length(one) < 1e-3f || glm::length(two) < 1e-3f)
+                    return;
+                const glm::vec2 a = one / glm::length(one), b = two / glm::length(two);
+                if (glm::dot(a, b) < 0.0f)
+                    return; // a hairpin is no bend
+                const glm::vec2 both = glm::normalize(a + b);
+                const auto slope = [&](const glm::vec2& way)
+                { return (both.x * way.y - both.y * way.x) / glm::dot(both, way); }; // aside: the skier's +X, (z, -x)
+                leaves = slope(a);
+                enters = slope(b);
+            }
+
             // 0 to 1, evenly but for a soft beginning: with a corner there the skis turned by 10 degrees
             // within half a metre. Nowhere steeper than 1.22.
             [[nodiscard]] static f32 Evened(f32 x)
@@ -876,7 +993,7 @@ namespace Kestrel::GuestCrowd
                 if (To)
                     aside += (To->Position - Middle(Run.Length + beyond)) * (1.0f - left);
                 const PathSample at = SampleAt(Run, along);
-                const f32 off = Aside(distance, at.HalfWidth) * begun * left;
+                const f32 off = Aside(distance, at.HalfWidth) * begun * left + Bend(distance);
                 const glm::vec3 flat = Flat(at);
                 glm::vec3 point = Middle(along) + glm::vec3(flat.z, 0.0f, -flat.x) * off + aside; // the skier's local +X
                 point.y += at.CrossGrade * off;                                                   // a run across a slope is tilted with it
@@ -1126,7 +1243,21 @@ namespace Kestrel::GuestCrowd
             const f64 duration = guest.WakeAt > guest.Since ? static_cast<f64>(guest.WakeAt - guest.Since) : 1.0;
             const auto place = world.Places.find(path.From);
             const bool byLift = place != world.Places.end() && place->second.ByLift;
-            const bool offLift = world.Watching && passage.From != Came::Unknown ? passage.From == Came::Lift : byLift;
+            // Off a lift, also over runs so short that nobody is seen to ski them.
+            const bool byPiece = world.Watching && passage.From == Came::Run && passage.By.OffLift != 0 && OffLift(world, guest, passage.By.OffLift);
+            const bool offLift = byPiece || (world.Watching && passage.From != Came::Unknown ? passage.From == Came::Lift : byLift);
+            if (world.Watching && !casualty && guest.Day.Injured == 0 && duration <= static_cast<f64>(LookAhead::kBriefSeconds))
+            {
+                auto rests = passage.By.Rest != 0 ? RestAt(world, passage.By.Rest, guest.Id) : std::nullopt;
+                if (!rests && passage.By.OffLift != 0)
+                    rests = OffLift(world, guest, passage.By.OffLift);
+                if (rests)
+                {
+                    Standing(rests->Position, rests->Yaw, animation, guest.Id, out);
+                    OnSnow(SnowBy(world, passage.By.Rest != 0 ? path.To : path.From).Normal(out.Position), out);
+                    return true;
+                }
+            }
             // Watched, it skis on from the run it came by.
             const bool through = world.Watching && !offLift && passage.From != Came::Other;
             // It set off inside a tick, and that is known only since the tick's end.
@@ -1188,7 +1319,9 @@ namespace Kestrel::GuestCrowd
             const LookAhead::Act* next = world.Watching && passage.Next && passage.Next->At == guest.WakeAt ? passage.Next : nullptr;
             const auto onward = next && next->After.Act == Guests::Activity::Skiing ? world.Runs.find(next->After.Where) : world.Runs.end();
             const bool injured = casualty || guest.Day.Injured != 0;
-            const bool passes = !injured && onward != world.Runs.end() && !onward->second.Points.IsEmpty();
+            // Before a queue it stops at the end of the last real run.
+            const bool restsHere = next && next->By.Rest == guest.Where;
+            const bool passes = !injured && !restsHere && onward != world.Runs.end() && !onward->second.Points.IsEmpty();
             // The share of the run behind it: up to speed, or at speed where it skis on
             // from another run, along, and to a stop.
             const f32 x = static_cast<f32>(std::clamp((now - begin) / moving, 0.0, 1.0));
@@ -1224,6 +1357,15 @@ namespace Kestrel::GuestCrowd
             const f32 cruising = casualty ? path.Length * std::clamp(casualty->Share, 0.05f, 0.95f) / std::max(static_cast<f32>(duration), 1.0f) : full * path.Length / static_cast<f32>(moving);
             RunLine line(path, guest, motion, cruising);
 
+            if (const auto came = through && passage.By.Run != 0 ? world.Runs.find(passage.By.Run) : world.Runs.end(); came != world.Runs.end())
+            {
+                f32 leaves = 0.0f;
+                RunLine::Meet(came->second, path, leaves, line.Enters);
+            }
+            f32 enters = 0.0f;
+            if (passes)
+                RunLine::Meet(path, onward->second, line.Leaves, enters);
+
             // Whether it stands at the ends of its run: the same all the way down it.
             const bool sets = !through && path.From && world.Nodes.contains(path.From);
             const bool stops = !passes && path.To && world.Nodes.contains(path.To);
@@ -1253,7 +1395,9 @@ namespace Kestrel::GuestCrowd
                     // From where the lift's way out ends. More than one lift can end
                     // there: the one it rode last.
                     const auto ridden = world.Cableways.Records.find(guest.Recent[0]);
-                    line.From = offLift && ridden != world.Cableways.Records.end() ? ClearOf(world.Cableways, ridden->second, guest.Id, guest.Since) : std::nullopt;
+                    line.From = byPiece                                              ? OffLift(world, guest, passage.By.OffLift)
+                                : offLift && ridden != world.Cableways.Records.end() ? ClearOf(world.Cableways, ridden->second, guest.Id, guest.Since)
+                                                                                     : std::nullopt;
                     if (!line.From)
                     {
                         line.From = StandBeside(world, path.From, guest.Id);
@@ -1273,14 +1417,17 @@ namespace Kestrel::GuestCrowd
                         // Turned into the next run where that one begins.
                         RunLine ahead(onward->second, next->After, motion, cruising);
                         ahead.From = Stand{ *at, 0.0f };
+                        ahead.Enters = enters;
                         line.To = Stand{ *at, YawOf(ahead.At(kHeadingMetres) - ahead.At(0.0f)) };
                     }
                 }
+                else if (restsHere)
+                    line.To = RestAt(world, guest.Where, guest.Id);
                 else if (const auto lift = next && next->After.Act == Guests::Activity::WithLift ? world.Lifts.find(next->After.Where) : world.Lifts.end();
                          lift != world.Lifts.end())
                 {
                     // Straight to its place in the queue, or towards it.
-                    const auto queue = QueueAt(world, lift->second, lift->first, FindJoining(world, guest.Id, next->At), guest.Id, static_cast<f64>(next->At), now);
+                    const auto queue = Arrives(world, lift->second, lift->first, FindJoining(world, guest.Id, next->At), guest.Id, static_cast<f64>(next->At), now).first;
                     line.To = WithinReach(world, path.To, { queue.At, queue.Yaw });
                 }
                 else
@@ -1292,6 +1439,7 @@ namespace Kestrel::GuestCrowd
             }
             out.Position = line.At(s);
             out.Along = s;
+            out.Snow = 1.0f;
             out.Yaw = line.Heading(s, sample);
             const f32 left = path.Length - s;
             const f32 reach = line.Reach();
@@ -1528,6 +1676,7 @@ namespace Kestrel::GuestCrowd
                     const f32 aside = (offset.x * c - offset.z * s - moment.Place.At.x) * w;
                     out.Position = { own.x + aside * c, glm::mix(own.y, out.Position.y, w), own.z - aside * s };
                     OnSnow(glm::normalize(glm::mix(station.NormalAt(moment.Place, line->Yaw), pose.Snow, w)), out);
+                    out.Snow = (1.0f - w) * GroundShare(moment.Place.Floor);
                     out.Yaw = MixAngle(line->Yaw, out.Yaw, w);
                     out.Roll *= w;
                     Pose(moment, animation, guest.Id, out);
@@ -1545,6 +1694,7 @@ namespace Kestrel::GuestCrowd
                 const f32 w = pose.Grip < 0 ? 1.0f : Ease(static_cast<f32>(since) / 0.4f);
                 out.Position = glm::mix(out.Position, own, w);
                 OnSnow(glm::normalize(glm::mix(pose.Snow, line->Stations[1].NormalAt(moment.Place, line->Yaw), w)), out);
+                out.Snow = w * GroundShare(moment.Place.Floor);
                 out.Yaw = MixAngle(out.Yaw, line->Yaw + moment.Place.Yaw, w);
                 out.Roll *= 1.0f - w;
                 Pose(moment, animation, guest.Id, out);
@@ -1563,6 +1713,7 @@ namespace Kestrel::GuestCrowd
                     const Proxy before = out;
                     Glide(SnowBy(world, top), { out.Position, out.Yaw }, *stand, static_cast<f32>(settled / LiftBoarding::kSettleSeconds), animation, guest.Id, out);
                     out.Roll = before.Roll * (1.0f - Ease(static_cast<f32>(settled / LiftBoarding::kSettleSeconds)));
+                    out.Snow = glm::mix(before.Snow, 1.0f, Ease(static_cast<f32>(settled / LiftBoarding::kSettleSeconds)));
                     // Handed back while it still slides or gets up: it goes on with that.
                     if (before.Pose == Clip::GetOff || before.Pose == Clip::GlideOut || before.Pose == Clip::SetOff)
                     {
@@ -1644,7 +1795,7 @@ namespace Kestrel::GuestCrowd
             // known since the end of that tick. Watched, it comes over from where its
             // run or its ride ended, at the second it did.
             std::optional<Stand> stand;
-            std::optional<f32> cameYaw; // of somebody who stopped in its place, and has yet to turn round
+            f32 soonest = 0.0f; // seconds until the place it skied to is its own
             if (place && line.From && world.TickSeconds > 0.0)
             {
                 if (world.Watching && passage.From == Came::Lift)
@@ -1655,15 +1806,20 @@ namespace Kestrel::GuestCrowd
                         stand = StandBeside(world, line.From, guest.Id);
                 }
                 else if (world.Watching && passage.From != Came::Other)
-                    stand = WithinReach(world, line.From, { queue.At, queue.Yaw });
+                {
+                    if (passage.By.Rest != 0)
+                        stand = RestAt(world, passage.By.Rest, guest.Id);
+                    else if (passage.By.OffLift != 0)
+                        stand = OffLift(world, guest, passage.By.OffLift);
+                    if (!stand)
+                    {
+                        const auto [there, ahead] = Arrives(world, line, guest.Where, place, guest.Id, KnownFrom(world, guest.Since), now);
+                        stand = WithinReach(world, line.From, { there.At, there.Yaw });
+                        soonest = ahead;
+                    }
+                }
                 else
                     stand = StandBeside(world, line.From, guest.Id);
-                // Already there: it stands and walks as the queue does.
-                if (world.Watching && stand && glm::distance(stand->Position, queue.At) < 0.1f)
-                {
-                    cameYaw = stand->Yaw;
-                    stand.reset();
-                }
             }
             const auto wayBetween = [&](const glm::vec3& from, const glm::vec3& to)
             {
@@ -1689,28 +1845,42 @@ namespace Kestrel::GuestCrowd
                 }
             }
             f64 settling = 0.0; // seconds it takes to get to its place
-            if (stand)
+            // Later than that it has long been there, and done with what it does on coming.
+            // By the lift's own time where that stands still.
+            if (stand && (built ? std::min(now, built->RiderTime) : now) - KnownFrom(world, guest.Since) < (world.Watching ? 60.0 : static_cast<f64>(kJoinMost)) + 20.0)
             {
                 const f64 known = KnownFrom(world, guest.Since);
                 const f64 since = now - known;
-                const Stand there{ queue.At, queue.Yaw };
-                const LiftBoarding::Way way = wayBetween(stand->Position, queue.At);
-                const f32 length = built ? way.Length() : glm::distance(stand->Position, queue.At);
-                f32 seconds = std::clamp(length / kJoinSpeed, kJoinLeast, world.Watching ? 60.0f : kJoinMost);
-                // At a lift with nobody waiting the next carrier is its own (#2191), and it does not wait.
-                if (queue.Index < leaving.size())
+                // It goes to where its place will be when it gets there, not after a place that moves with
+                // the queue: then the way round the station, and the steps on it, stay the same.
+                f32 seconds = 6.0f;
+                for (u32 i = 0; i < 3; ++i)
                 {
-                    // Others hurry.
-                    const f32 left = static_cast<f32>(leaving[queue.Index].Pass - known);
-                    const f32 quickest = unseen ? kJoinQuick : kJoinPeak * length / kFastestSkiing;
-                    seconds = std::min(seconds, std::max(left - kJoinSpare, std::min(left, quickest)));
+                    const glm::vec3 to = QueueAt(world, line, guest.Where, place, guest.Id, known + seconds, now).At;
+                    const f32 length = built ? wayBetween(stand->Position, to).Length() : glm::distance(stand->Position, to);
+                    seconds = std::clamp(length / kJoinSpeed, std::max(kJoinLeast, soonest), world.Watching ? 60.0f : kJoinMost);
+                    // At a lift with nobody waiting the next carrier is its own (#2191), and it does not wait.
+                    if (queue.Index < leaving.size())
+                    {
+                        // Others hurry.
+                        const f32 left = static_cast<f32>(leaving[queue.Index].Pass - known);
+                        const f32 quickest = unseen ? kJoinQuick : kJoinPeak * length / kFastestSkiing;
+                        seconds = std::min(seconds, std::max(left - kJoinSpare, std::min(left, quickest)));
+                    }
                 }
+                const InQueue then = QueueAt(world, line, guest.Where, place, guest.Id, known + seconds, now);
+                const Stand there{ then.At, then.Yaw };
+                const LiftBoarding::Way way = wayBetween(stand->Position, there.Position);
                 settling = seconds;
                 if (since < seconds)
                 {
                     const f32 share = static_cast<f32>(std::max(since, 0.0)) / seconds;
                     if (built)
-                        Walk(*built, way, *stand, there, share, animation, guest.Id, out);
+                    {
+                        // Who comes at the same time goes beside the others, not in their place.
+                        const f32 lane = 0.42f * (static_cast<f32>(place->Ordinal * 2 % 5) - 2.0f);
+                        Walk(*built, way, *stand, there, share, seconds, lane, then.Moment.Look == LiftBoarding::Pose::Shuffle ? then.Moment.Share : 0.0f, then.Moment.Place.Floor, animation, guest.Id, out);
+                    }
                     else
                         Glide(SnowBy(world, line.From), *stand, there, share, animation, guest.Id, out);
                     return true;
@@ -1719,29 +1889,18 @@ namespace Kestrel::GuestCrowd
             out.Position = queue.At;
             out.Yaw = queue.Yaw;
             OnSnow(built ? built->Stations[0].NormalAt(queue.Moment.Place, built->Yaw) : QueueNormalAt(line, forward, -queue.Moment.Place.At.z), out);
+            out.Snow = GroundShare(queue.Moment.Place.Floor);
             // It comes to its place standing as everybody does.
             LiftBoarding::Moment moment = queue.Moment;
-            const f64 stands = now - KnownFrom(world, guest.Since) - std::max(settling, cameYaw ? static_cast<f64>(kTurnOnFootSeconds) : 0.0);
+            const f64 stands = now - KnownFrom(world, guest.Since) - settling;
             if (moment.Way > 0.0f)
-                moment.Way = LiftBoarding::WayTo(moment.Way, Ease(static_cast<f32>(stands / 1.6)));
+                moment.Way = LiftBoarding::WayTo(moment.Way, Ease(static_cast<f32>(stands / LiftBoarding::kIntoWay)));
             Pose(moment, animation, guest.Id, out);
-            if (const f64 since = now - KnownFrom(world, guest.Since); cameYaw && since < kTurnOnFootSeconds && queue.Moment.Look != LiftBoarding::Pose::BoardBar &&
-                                                                       queue.Moment.Look != LiftBoarding::Pose::BoardChair)
-            {
-                // Round to where the queue looks, in steps on the spot.
-                const auto share = static_cast<f32>(std::max(since, 0.0) / kTurnOnFootSeconds);
-                const f32 off = std::remainder(queue.Yaw - *cameYaw, 6.2831853f);
-                out.Yaw = *cameYaw + off * Ease(share);
-                const f32 steps = share * std::max(std::round(std::abs(off) / 0.8f), 1.0f);
-                out.Pose = Clip::Shuffle;
-                out.Hold = std::min(steps - std::floor(steps), kLastPhase);
-                return true;
-            }
             if (built && queue.Index < leaving.size())
                 out.Pose = OnThisSide(out.Pose, built->Bottom.Type, leaving[queue.Index].Seat);
             // What it would have been doing already when it came is not begun in the middle.
             // By the lift's own time, as what it does: a stop holds both.
-            if (queue.Moment.Into > 0.0 && queue.Moment.Into > (built ? built->RiderTime : now) - KnownFrom(world, guest.Since) - std::max(settling, cameYaw ? static_cast<f64>(kTurnOnFootSeconds) : 0.0))
+            if (queue.Moment.Into > 0.0 && queue.Moment.Into > (built ? built->RiderTime : now) - KnownFrom(world, guest.Since) - settling)
                 Standing(queue.At, queue.Yaw, animation, guest.Id, out);
             return true;
         }
@@ -2460,6 +2619,26 @@ namespace Kestrel::GuestCrowd
         }
     }
 
+    void FollowGround(const GroundHeight& ground, f32 weight, Proxy& proxy)
+    {
+        weight *= proxy.Snow;
+        if (weight <= 0.0f)
+            return;
+        // The ends of a ski and half the width of a stance, metres from the boots.
+        constexpr f32 tip = 0.95f, tail = 0.88f, wide = 0.3f;
+        const glm::vec2 at(proxy.Position.x, proxy.Position.z);
+        const glm::vec2 ahead(std::sin(proxy.Yaw), std::cos(proxy.Yaw)), side(ahead.y, -ahead.x);
+        const auto boots = ground(at), front = ground(at + tip * ahead), back = ground(at - tail * ahead);
+        const auto left = ground(at + wide * side), right = ground(at - wide * side);
+        if (!boots || !front || !back || !left || !right || std::abs(*boots - proxy.Position.y) > kStationAgreement)
+            return; // off the map, or not on this ground at all
+        const f32 rises = (*front - *back) / (tip + tail), tilts = (*left - *right) / (2.0f * wide);
+        const f32 bridges = *back + rises * tail;
+        const glm::vec2 slope = rises * ahead + tilts * side;
+        proxy.Position.y = glm::mix(proxy.Position.y, std::max(*boots, bridges), weight);
+        proxy.Ground = glm::normalize(glm::mix(proxy.Ground, glm::normalize(glm::vec3(-slope.x, 1.0f, -slope.y)), weight));
+    }
+
     InstanceData ToMember(const Proxy& proxy, u64 stableId, const glm::vec3& rebasedOrigin, const BodyClips& clips, const glm::mat4* previous)
     {
         InstanceData member;
@@ -2537,8 +2716,15 @@ namespace Kestrel::GuestCrowd
         u32 drawn = 0;
         Proxy proxy;
         // Puts `proxy` among the members of its body.
+        const Construction::GroundHeightQuery* ground = nullptr;
         const auto place = [&](u64 stable)
         {
+            if (ground && proxy.Snow > 0.0f)
+            {
+                // Only near the camera, where a hand's breadth shows; over the last metres it fades out.
+                const auto& eye = world.Cableways.Eye;
+                FollowGround(*ground, eye ? 1.0f - Ease((glm::distance(*eye, proxy.Position) - kGroundNear) / kGroundFades) : 1.0f, proxy);
+            }
             const u32 body = proxy.Body;
             // Last frame's members are in the same (serial) order: walk them.
             const auto& before = previous.Members[body];
@@ -2587,7 +2773,10 @@ namespace Kestrel::GuestCrowd
             {
                 const auto arrival = world.Ahead.Arrivals.find(id);
                 if (arrival != world.Ahead.Arrivals.end() && arrival->second.Since == shown->Since)
+                {
                     passage.From = arrival->second.From;
+                    passage.By = arrival->second.By;
+                }
                 // Nobody saw it come (a loaded save). Skiing and riding make cold, and it is
                 // not cold at all: it has just arrived, or comes out of a building.
                 else if (shown->Day.Cold == 0)
@@ -2610,6 +2799,7 @@ namespace Kestrel::GuestCrowd
                 {
                     shown = &known[act].After;
                     passage.From = known[act].From;
+                    passage.By = known[act].By;
                 }
                 else if (!passage.Next)
                     passage.Next = &known[act];
@@ -2617,59 +2807,77 @@ namespace Kestrel::GuestCrowd
             if (shown)
                 draw(*shown, passage);
         };
-        if (guests)
+        u32 guestsDrawn = 0;
+        const auto everybody = [&]
         {
-            for (const auto& guest : guests->Present)
+            if (guests)
             {
-                while (act < known.size() && known[act].After.Id < guest.Id)
-                    ++act;
-                show(guest.Id, &guest);
+                for (const auto& guest : guests->Present)
+                {
+                    while (act < known.size() && known[act].After.Id < guest.Id)
+                        ++act;
+                    show(guest.Id, &guest);
+                }
             }
-        }
-        // And those who arrive before the clock gets there.
-        while (act < known.size())
-            show(known[act].After.Id, nullptr);
-        // The people at work: after every guest, by their lift, so the walk above holds for them too.
-        const u32 attendantBody = (world.Motion ? *world.Motion : GuestMotion::Active()).LiftAttendant;
-        auto& crew = out.Members[attendantBody];
-        const i32 guestsOfBody = crew.Num();
-        const auto& before = previous.Members[attendantBody];
-        for (const auto& attendant : world.Cableways.Attendants)
+            // And those who arrive before the clock gets there.
+            while (act < known.size())
+                show(known[act].After.Id, nullptr);
+            // The people at work: after every guest, by their lift, so the walk above holds for them too.
+            const u32 attendantBody = (world.Motion ? *world.Motion : GuestMotion::Active()).LiftAttendant;
+            auto& crew = out.Members[attendantBody];
+            const i32 guestsOfBody = crew.Num();
+            const auto& before = previous.Members[attendantBody];
+            for (const auto& attendant : world.Cableways.Attendants)
+            {
+                proxy = Proxy{};
+                proxy.Position = attendant.Position;
+                proxy.Yaw = attendant.Yaw;
+                OnSnow(attendant.Snow, proxy);
+                proxy.Pose = Clip::Attendant;
+                proxy.Hold = std::clamp(attendant.Share, 0.0f, kLastPhase);
+                proxy.Body = static_cast<u8>(attendantBody);
+                const u64 stable = kAttendantIds | (attendant.Lift & ((1ull << 61) - 1)); // below the patrol's
+                const glm::mat4* last = nullptr;
+                for (i32 i = before.Num() - 1; i >= 0 && before[i].StableID >= kAttendantIds; --i) // the patrol's too
+                {
+                    if (before[i].StableID == stable)
+                        last = &before[i].Transform;
+                }
+                crew.Add(ToMember(proxy, stable, origin, clips[attendantBody], last));
+            }
+            std::sort(crew.GetData() + guestsOfBody, crew.GetData() + crew.Num(), [](const InstanceData& a, const InstanceData& b)
+                      { return a.StableID < b.StableID; });
+            // The ski patrol, after everybody else; not counted among the guests.
+            guestsDrawn = drawn;
+            if (patrol)
+            {
+                for (i32 i = 0; i < patrol->Crew.Num(); ++i)
+                {
+                    if (MapPatroller(patrol->Crew[i], static_cast<u32>(i), world, now, animation, proxy))
+                        place(kPatrolMember | static_cast<u64>(i));
+                }
+                for (const auto& task : patrol->Tasks)
+                {
+                    const auto* casualty = guests && task.Subject != 0 && task.Kind != Patrol::TaskKind::AvalancheControl ? Guests::FindGuest(*guests, task.Subject) : nullptr;
+                    if (casualty && MapRescuer(task, *casualty, world, now, animation, proxy))
+                        place(kRescuerMember | task.Id);
+                }
+            }
+        };
+        bool read = false;
+        if (const auto* site = Construction::Find(scene))
         {
-            proxy = Proxy{};
-            proxy.Position = attendant.Position;
-            proxy.Yaw = attendant.Yaw;
-            OnSnow(attendant.Snow, proxy);
-            proxy.Pose = Clip::Attendant;
-            proxy.Hold = std::clamp(attendant.Share, 0.0f, kLastPhase);
-            proxy.Body = static_cast<u8>(attendantBody);
-            const u64 stable = kAttendantIds | (attendant.Lift & ((1ull << 61) - 1)); // below the patrol's
-            const glm::mat4* last = nullptr;
-            for (i32 i = before.Num() - 1; i >= 0 && before[i].StableID >= kAttendantIds; --i) // the patrol's too
-            {
-                if (before[i].StableID == stable)
-                    last = &before[i].Transform;
-            }
-            crew.Add(ToMember(proxy, stable, origin, clips[attendantBody], last));
+            (void)Construction::WithGroundHeights(scene, *site, Construction::TerrainRead::Preview,
+                                                  [&](const Construction::GroundHeightQuery& query, const Construction::GroundCellCrossings&, const LiftLine::BandCeiling&)
+                                                  {
+                                                      ground = &query;
+                                                      read = true;
+                                                      everybody();
+                                                      ground = nullptr;
+                                                  });
         }
-        std::sort(crew.GetData() + guestsOfBody, crew.GetData() + crew.Num(), [](const InstanceData& a, const InstanceData& b)
-                  { return a.StableID < b.StableID; });
-        // The ski patrol, after everybody else; not counted among the guests.
-        const u32 guestsDrawn = drawn;
-        if (patrol)
-        {
-            for (i32 i = 0; i < patrol->Crew.Num(); ++i)
-            {
-                if (MapPatroller(patrol->Crew[i], static_cast<u32>(i), world, now, animation, proxy))
-                    place(kPatrolMember | static_cast<u64>(i));
-            }
-            for (const auto& task : patrol->Tasks)
-            {
-                const auto* casualty = guests && task.Subject != 0 && task.Kind != Patrol::TaskKind::AvalancheControl ? Guests::FindGuest(*guests, task.Subject) : nullptr;
-                if (casualty && MapRescuer(task, *casualty, world, now, animation, proxy))
-                    place(kRescuerMember | task.Id);
-            }
-        }
+        if (!read)
+            everybody();
         return guestsDrawn;
     }
 

@@ -1224,7 +1224,7 @@ namespace Kestrel::LiftVisuals
                     // The levelled ground (#2157) ends in an edge a few metres from the wheel,
                     // which rows two metres apart cut off by a hand's width and more.
                     grid.Coarse = static_cast<i32>(std::lround((-reach - grid.First.y) / grid.Step));
-                    grid.Down = grid.Coarse + static_cast<i32>(std::lround(4.0f * 2.0f * reach / grid.Step)) + 1;
+                    grid.Down = grid.Coarse + static_cast<i32>(std::lround(static_cast<f32>(GroundGrid::kFine) * 2.0f * reach / grid.Step)) + 1;
                     grid.Heights.SetNum(grid.Across * grid.Down);
                     const f32 c = std::cos(line.Yaw), s = std::sin(line.Yaw);
                     const auto heightAt = [&](f32 x, f32 z) -> std::optional<f32>
@@ -1318,7 +1318,7 @@ namespace Kestrel::LiftVisuals
     f32 GroundGrid::RowZ(i32 row) const
     {
         const i32 coarse = Coarse < 0 ? row : std::min(row, Coarse);
-        return First.y + Step * (static_cast<f32>(coarse) + 0.25f * static_cast<f32>(row - coarse));
+        return First.y + Step * (static_cast<f32>(coarse) + static_cast<f32>(row - coarse) / static_cast<f32>(kFine));
     }
 
     f32 GroundGrid::At(glm::vec2 local) const
@@ -1327,7 +1327,7 @@ namespace Kestrel::LiftVisuals
             return 0.0f;
         glm::vec2 cell = (local - First) / Step;
         if (Coarse >= 0 && cell.y > static_cast<f32>(Coarse))
-            cell.y += 3.0f * (cell.y - static_cast<f32>(Coarse));
+            cell.y += static_cast<f32>(kFine - 1) * (cell.y - static_cast<f32>(Coarse));
         const i32 x = std::clamp(static_cast<i32>(std::floor(cell.x)), 0, Across - 2);
         const i32 z = std::clamp(static_cast<i32>(std::floor(cell.y)), 0, Down - 2);
         const glm::vec2 f = glm::clamp(cell - glm::vec2(static_cast<f32>(x), static_cast<f32>(z)), 0.0f, 1.0f);
