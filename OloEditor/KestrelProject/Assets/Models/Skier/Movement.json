@@ -5,18 +5,30 @@
   "bodies": [
     {
       "name": "Loden",
-      "model": "Models/Skier/LodenLOD0.gltf"
+      "model": "Models/People/LodenLOD0.gltf"
     },
     {
       "name": "Garnet",
-      "model": "Models/Skier/GarnetLOD0.gltf"
+      "model": "Models/People/GarnetLOD0.gltf"
     },
     {
-      "name": "Slate",
-      "model": "Models/Skier/SlateLOD0.gltf"
+      "name": "Fjord",
+      "model": "Models/People/FjordLOD0.gltf"
+    },
+    {
+      "name": "Harrow",
+      "model": "Models/People/HarrowLOD0.gltf"
+    },
+    {
+      "name": "Comet",
+      "model": "Models/People/CometLOD0.gltf"
+    },
+    {
+      "name": "Alpine",
+      "model": "Models/People/AlpineLOD0.gltf"
     }
   ],
-  "liftAttendant": "Slate",
+  "liftAttendant": "Harrow",
   "clips": {
     "FallSlide": "Fall",
     "FallSpin": "Fall",
