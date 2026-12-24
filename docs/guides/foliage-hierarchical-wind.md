@@ -39,7 +39,8 @@ previous wind time from the current time once. The following frame resumes
 normal history. Changes to global wind parameters also suppress stale wind
 velocity for one frame, because the old field is no longer the same surface.
 
-Mesh/card LOD uses the existing complementary dither partition. Each draw
+Mesh/card LOD uses the existing complementary partition: a dither, or a line that sweeps the
+plant on a layer with `LodSolidFade`. Each draw
 reprojects its own stable representation; it never interprets a mesh vertex as
 a previous impostor vertex. Editing LOD configuration regenerates instances
 and resets wind history once. Far impostors retain coherent trunk/branch sway

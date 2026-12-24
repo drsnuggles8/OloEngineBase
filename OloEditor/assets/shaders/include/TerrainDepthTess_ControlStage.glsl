@@ -10,6 +10,14 @@ layout(location = 1) out vec2 tc_TexCoord[];
 #include "TerrainParamsBlock.glsl"
 
 #include "TerrainGridMorph.glsl"
+#include "BindlessHeap.glsl"
+#ifdef OLO_BINDLESS
+#define u_TerrainHeightmap OLO_HEAP_TEX_2D(23) // TEX_TERRAIN_HEIGHTMAP
+#else
+layout(binding = 23) uniform sampler2D u_TerrainHeightmap;
+#endif
+#define OLO_TERRAIN_LEDGE_GEOMETRY
+#include "TerrainLedgeShape.glsl"
 
 void main()
 {
@@ -31,6 +39,11 @@ void main()
                 gl_TessLevelOuter[1] = oloTerrainRimSegments(v_TexCoord[2], v_TexCoord[0], u_HeightmapResolution);
                 gl_TessLevelOuter[2] = oloTerrainRimSegments(v_TexCoord[0], v_TexCoord[1], u_HeightmapResolution);
             }
+            // Rock is cut finer than the height map (include/TerrainLedgeShape.glsl).
+            gl_TessLevelOuter[0] = max(gl_TessLevelOuter[0], oloTerrainLedgeSegments(v_TexCoord[1], v_TexCoord[2]));
+            gl_TessLevelOuter[1] = max(gl_TessLevelOuter[1], oloTerrainLedgeSegments(v_TexCoord[2], v_TexCoord[0]));
+            gl_TessLevelOuter[2] = max(gl_TessLevelOuter[2], oloTerrainLedgeSegments(v_TexCoord[0], v_TexCoord[1]));
+            gl_TessLevelInner[0] = max(gl_TessLevelInner[0], max(gl_TessLevelOuter[0], max(gl_TessLevelOuter[1], gl_TessLevelOuter[2])));
         }
         else
         {

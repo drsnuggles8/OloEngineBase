@@ -6,8 +6,9 @@ namespace Kestrel.UI
     // an IResortStateView and sends IResortCommands; it never writes
     // authoritative state. NativeResort implements both over the module boundary.
 
-    /// <summary>Pause plus numbered speed levels. A level changes only how much
-    /// simulated time passes per real second, never the outcome (constitution
+    /// <summary>Pause, numbered speed levels, and below them the watch speed at the pace of
+    /// life (#2182; an ID, not an order: SpeedControl.Slot orders them). A level changes only
+    /// how much simulated time passes per real second, never the outcome (constitution
     /// principle 5, #1842).</summary>
     public enum SimSpeed
     {
@@ -16,7 +17,8 @@ namespace Kestrel.UI
         Speed2 = 2,
         Speed3 = 3,
         Speed4 = 4,
-        Speed5 = 5
+        Speed5 = 5,
+        Watch = 6
     }
 
     public enum WeatherKind
@@ -51,6 +53,8 @@ namespace Kestrel.UI
     public enum NotificationKind
     {
         Info,
+        /// <summary>What to do next. It stays until it is clicked away.</summary>
+        Hint,
         Warning,
         Problem
     }
@@ -318,14 +322,19 @@ namespace Kestrel.UI
         public ResortDate When { get; }
         /// <summary>The lift this notification is about, or -1.</summary>
         public int SubjectLiftId { get; }
+        /// <summary>The placed thing it is about, or 0.</summary>
+        public ulong SubjectBuilding { get; }
+        /// <summary>Whether a click on it goes somewhere.</summary>
+        public bool HasPlace => SubjectLiftId >= 0 || SubjectBuilding != 0;
 
-        public ResortNotification(int id, NotificationKind kind, string text, ResortDate when, int subjectLiftId)
+        public ResortNotification(int id, NotificationKind kind, string text, ResortDate when, int subjectLiftId, ulong subjectBuilding = 0)
         {
             Id = id;
             Kind = kind;
             Text = text;
             When = when;
             SubjectLiftId = subjectLiftId;
+            SubjectBuilding = subjectBuilding;
         }
     }
 
@@ -349,8 +358,12 @@ namespace Kestrel.UI
         /// <summary>The level the clock last ran at; resuming returns to it, whoever
         /// stopped the clock and however late in a tick the level was set.</summary>
         SimSpeed LastRunningSpeed { get; }
-        /// <summary>Highest speed level the simulation offers.</summary>
+        /// <summary>Highest numbered speed level the simulation offers.</summary>
         SimSpeed MaxSpeed { get; }
+        /// <summary>Whether the lifts can run today: a day of the ski season.</summary>
+        bool InSkiSeason { get; }
+        /// <summary>The clock's event that ended the last advance, or null.</summary>
+        ClockEvent? StoppedBy { get; }
         /// <summary>Why the clock stopped by itself (a stop condition fired), or
         /// null while it runs or when the player paused it.</summary>
         string StopReason { get; }
@@ -361,7 +374,8 @@ namespace Kestrel.UI
         uint DefaultStopMask { get; }
         /// <summary>Null until a native lift view is available.</summary>
         IReadOnlyList<ILiftView> Lifts { get; }
-        /// <summary>Newest last, or null until a native notification view is available.</summary>
+        /// <summary>What the simulation itself reports, newest last, or null until a native view is
+        /// available. ResortEvents adds them to what it derives from the other views.</summary>
         IReadOnlyList<ResortNotification> Notifications { get; }
         ILiftView FindLift(int id);
         IReadOnlyList<IBuildingView> Buildings { get; }

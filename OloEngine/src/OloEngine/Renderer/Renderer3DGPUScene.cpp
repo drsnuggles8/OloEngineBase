@@ -105,6 +105,16 @@ namespace OloEngine
             }
             if (material.IsTransmissive())
                 flags |= GPUSceneMaterialFlagTransmission;
+            const auto markSingleLevel = [&flags](const Ref<Texture2D>& texture, GPUSceneMaterialFlag bit)
+            {
+                if (texture && texture->GetMipLevelCount() <= 1u)
+                    flags |= bit;
+            };
+            markSingleLevel(material.GetAlbedoMap(), GPUSceneMaterialFlagAlbedoSingleLevel);
+            markSingleLevel(material.GetMetallicRoughnessMap(), GPUSceneMaterialFlagMetallicRoughnessSingleLevel);
+            markSingleLevel(material.GetNormalMap(), GPUSceneMaterialFlagNormalSingleLevel);
+            markSingleLevel(material.GetAOMap(), GPUSceneMaterialFlagOcclusionSingleLevel);
+            markSingleLevel(material.GetEmissiveMap(), GPUSceneMaterialFlagEmissiveSingleLevel);
             input.m_Flags = flags;
 
             input.m_Albedo = ResolveRecordTexture2D(material.GetAlbedoMap(), heapEnabled);

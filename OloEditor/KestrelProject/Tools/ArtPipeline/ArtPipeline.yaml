@@ -4,6 +4,10 @@
 # the project directory. The figures are sized for the slice's GTX 1660 target at 20,000 skiers
 # (north star) and re-checked against the three reference assets of #2147: the figures and the
 # reasons are in OloEditor/KestrelProject/docs/content/asset-quality-standard.md#budgets.
+# A kind's MaxTextureSize and MaxTextureMiB count only maps of the part's own, in its folder. The sheets under Materials/Library are counted
+# once for all parts, against Library's limits: the packed game holds each once, however many parts use it.
+# 2026-12-22, owner's quality pass: the closest level may cost up to twice the first figure where it shows. Stations, tracked machines, props,
+# masts, hoses and sign boards got that room, most of it for snow with a real edge; the levels behind are as cheap as before.
 # MaxBelowGround is how deep a foundation may reach: the game places a part at the ground height of its
 # pivot and levels nothing, so its foot has to reach the lowest ground beside it (same document, #ground-and-snow).
 ArtPipeline:
@@ -12,6 +16,12 @@ ArtPipeline:
   Register: Assets/Credits/Credits.yaml
   SizeTolerance: 0.10
   RequireMeshImportSettings: true
+  Library:
+    Root: Materials/Library/
+    # A sheet takes 12 MiB: 2048-pixel colour and relief, 1024-pixel ORM. Every map in the folder counts, used or not: 229 MiB with the
+    # sheets of buildings and slopes (#2147). 240 is 4 % of a 6 GB card.
+    MaxTextureSize: 2048
+    MaxTextureMiB: 240
   Kinds:
     - Kind: LiftTower
       MaxTriangles: 12000
@@ -30,8 +40,10 @@ ArtPipeline:
       MinLodLevels: 2
       Height: [0.3, 4]
       Pivot: TopAnchor
+    # Twice the first figure since the owner's quality pass (2026-12-22): guests stand at arm's length from wheels, joints and trodden
+    # snow. Only the closest level got dearer; a resort shows two to six stations at once.
     - Kind: LiftStation
-      MaxTriangles: 24000
+      MaxTriangles: 48000
       MaxTextureSize: 1024
       MaxTextureMiB: 24
       MinLodLevels: 3
@@ -40,21 +52,35 @@ ArtPipeline:
       Pivot: BaseAnchor
       RequireFootprint: true
     - Kind: Building
-      # The snow variant of the reference ticket office is 34,672 (#2147).
-      MaxTriangles: 40000
+      # 40,000 until 2026-12-22, when the owner asked for more finish up close: the snow's ragged edge alone is 5,000 to 12,000 on
+      # a large roof with its sills and rails. The Gasthof, the finished sample the others are measured against, is the heaviest with
+      # just under 80,000 (#2147), twice its old budget. Only the closest level may grow; the levels behind it stay as cheap as before.
+      MaxTriangles: 80000
       MaxTextureSize: 1024
       MaxTextureMiB: 24
       MinLodLevels: 3
-      Height: [0.3, 25]
-      MaxBelowGround: 2.15
+      Height: [0.3, 32]  # up to a church tower
+      # The farthest foot of the largest building x tan 18 degrees: kestrel_alpine_kit.foundation.
+      MaxBelowGround: 6.6
       Pivot: BaseCentre
       RequireFootprint: true
     # Furniture of the slope and the terrace: benches, racks, signs, fences, sleds. One trim sheet.
     - Kind: Prop
-      MaxTriangles: 15000
+      MaxTriangles: 16000
       MaxTextureSize: 1024
       MaxTextureMiB: 8
       MinLodLevels: 3
+      Height: [0.2, 6]
+      MaxBelowGround: 0.45
+      Pivot: BaseCentre
+      RequireFootprint: true
+    # A prop of so few closed boards, discs or logs that the simplifier gets one level out of it and not two: a queue rail has 328
+    # triangles, a piste marker 444, a terrace table 1,144, a stack of firewood 2,484. Heavier props have to give three levels.
+    - Kind: SmallProp
+      MaxTriangles: 2500
+      MaxTextureSize: 1024
+      MaxTextureMiB: 8
+      MinLodLevels: 2
       Height: [0.2, 6]
       MaxBelowGround: 0.45
       Pivot: BaseCentre
@@ -67,3 +93,135 @@ ArtPipeline:
       Height: [1.5, 2.1]
       MaxBelowGround: 0.05
       Pivot: BaseCentre
+    # A prop whose pivot is where it stands, not its middle: finger boards, notices, flags, a fence with its drift, a snow gun.
+    - Kind: AnchoredProp
+      MaxTriangles: 15000
+      MaxTextureSize: 1024
+      MaxTextureMiB: 8
+      MinLodLevels: 2
+      Height: [0.8, 6]
+      MaxBelowGround: 0.45
+      Pivot: BaseAnchor
+      RequireFootprint: true
+    # Edge poles, by the thousand in one view: a few dozen triangles, too few for a chain of levels.
+    - Kind: Stake
+      MaxTriangles: 80
+      MaxTextureSize: 1024
+      MaxTextureMiB: 8
+      MinLodLevels: 1
+      Height: [0.8, 3]
+      MaxBelowGround: 0.45
+      Pivot: BaseAnchor
+      RequireFootprint: true
+    # Lamp posts, floodlight masts, telephone poles, flagpoles: tall, thin, let into the ground like a tower.
+    - Kind: Mast
+      MaxTriangles: 9000
+      MaxTextureSize: 1024
+      MaxTextureMiB: 8
+      MinLodLevels: 2
+      Height: [2.5, 14]
+      MaxBelowGround: 1.35
+      Pivot: BaseAnchor
+      RequireFootprint: true
+    # The tracked groomer. It stands on its tracks, so nothing of it is below ground.
+    # A tracked machine shows twenty tyres and ninety track bars at arm's length: at 25,000 its wheels had corners. The levels behind
+    # the first are as cheap as before (owner's quality pass, 2026-12-22).
+    # Up close one sees ninety track bars, twenty tyres, a cab from inside, and in the snow version what is packed between the bars. A resort has two
+    # to eight of them, rarely more than one within the closest level's reach.
+    - Kind: Vehicle
+      MaxTriangles: 60000
+      MaxTextureSize: 1024
+      MaxTextureMiB: 8
+      MinLodLevels: 3
+      Height: [1, 4]
+      MaxBelowGround: 0.10
+      Pivot: BaseCentre
+      RequireFootprint: true
+    # Hoses that lie on the snow: hardly any height, so the height check that catches a wrong scale starts lower.
+    - Kind: Hose
+      MaxTriangles: 5400
+      MaxTextureSize: 1024
+      MaxTextureMiB: 8
+      MinLodLevels: 2
+      Height: [0.05, 0.5]
+      MaxBelowGround: 0.45
+      Pivot: BaseCentre
+      RequireFootprint: true
+    # What a groomer pulls: wide, long and low.
+    - Kind: Drag
+      MaxTriangles: 14000
+      MaxTextureSize: 1024
+      MaxTextureMiB: 8
+      MinLodLevels: 3
+      Height: [0.2, 1]
+      MaxBelowGround: 0.10
+      Pivot: BaseAnchor
+      RequireFootprint: true
+    # Clocks, loudspeakers and what else hangs on a wall: the pivot is on the wall's face, not on the ground. The
+    # clock's loose hands are in it too, a dozen triangles each, so it asks for no chain of levels.
+    - Kind: WallProp
+      MaxTriangles: 2500
+      MaxTextureSize: 1024
+      MaxTextureMiB: 8
+      MinLodLevels: 1
+      Height: [0.2, 1.5]
+      MaxBelowGround: 0.8
+      Pivot: BaseAnchor
+    # Wires from one pole to the next: the pivot is where they leave the first pole, and they sag below it.
+    - Kind: WireSpan
+      MaxTriangles: 1000
+      MaxTextureSize: 1024
+      MaxTextureMiB: 8
+      MinLodLevels: 1
+      Height: [0.1, 3]
+      MaxBelowGround: 1.5
+      Pivot: BaseAnchor
+    # A board or plate for the game to put on a post itself: the pivot is where the post's middle goes, at the board's
+    # lower edge. Hundreds stand in one view.
+    - Kind: SignBoard
+      MaxTriangles: 600
+      MaxTextureSize: 1024
+      MaxTextureMiB: 8
+      MinLodLevels: 1
+      Height: [0.05, 0.5]
+      MaxBelowGround: 0.05
+      Pivot: BaseAnchor
+    # A foliage layer scales the mesh by the tree's height, so trees are written at unit height (#2166).
+    - Kind: Tree
+      MaxTriangles: 13000
+      MaxTextureSize: 2048
+      MaxTextureMiB: 12
+      # The middle level is a mesh of its own (<Tree>Mid): edge collapse cannot thin alpha cards.
+      MinLodLevels: 1
+      Height: [0.95, 1.05]
+      MaxBelowGround: 0.05
+      Pivot: BaseAnchor
+    # Tufts and cushions a foliage layer scatters around the camera, tens of thousands at a time (#2166).
+    - Kind: GroundCover
+      MaxTriangles: 450
+      MaxTextureSize: 256
+      MaxTextureMiB: 1
+      # The far tuft is a mesh of its own (GrassFar).
+      MinLodLevels: 1
+      Height: [0.95, 1.05]
+      MaxBelowGround: 0.05
+      Pivot: BaseAnchor
+    # Rock faces stand in a slope and reach below it; all crags share one pair of 4096 sheets.
+    - Kind: Rock
+      MaxTriangles: 15000
+      MaxTextureSize: 4096
+      MaxTextureMiB: 48
+      MinLodLevels: 3
+      Height: [0.8, 16]
+      MaxBelowGround: 2.6
+      Pivot: BaseAnchor
+    # Scanned rock a foliage layer plants by the thousand (#2166). It leans with a 48 degree slope, so its lower edge
+    # lies far below its origin. Past its mesh distance the layer draws an impostor.
+    - Kind: RockFace
+      MaxTriangles: 9000
+      MaxTextureSize: 2048
+      MaxTextureMiB: 12
+      MinLodLevels: 1
+      Height: [1.0, 4.0]
+      MaxBelowGround: 4.6
+      Pivot: BaseAnchor

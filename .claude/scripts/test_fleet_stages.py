@@ -529,14 +529,16 @@ class ProviderTest(unittest.TestCase):
     def test_review_runs_on_another_provider(self):
         def pick(a, installed=None, preferred=None):
             return st.review_choice(a, {}, self.ALL if installed is None else installed, preferred=preferred).provider
-        self.assertEqual(pick("claude"), "codex")
-        self.assertEqual(pick("claude", {"claude", "agy"}), "agy")
+        # Owner, 2026-12-23: Codex is for the engine foundation work, so agy reviews Claude's work first.
+        self.assertEqual(pick("claude"), "agy")
+        self.assertEqual(pick("claude", {"claude", "codex"}), "codex")
+        self.assertEqual(pick("claude", preferred="codex"), "codex")
         self.assertEqual(pick("codex"), "claude")
         self.assertEqual(pick("agy", {"agy", "codex"}), "codex")
         # Owner, 2026-12-18: with no other provider, a fresh session on A's own reviews instead of deferring.
         only_a = st.review_choice("claude", {}, {"claude"})
         self.assertEqual((only_a.provider, only_a.same_provider), ("claude", True))
-        self.assertEqual(only_a.skipped, ["codex is not installed", "agy is not installed"])
+        self.assertEqual(only_a.skipped, ["agy is not installed", "codex is not installed"])
         self.assertFalse(st.review_choice("claude", {}, self.ALL).same_provider)
         self.assertIsNone(pick("claude", set()))
         self.assertEqual(pick("codex", preferred="agy"), "agy")
@@ -929,15 +931,15 @@ class FixReviewChoiceTest(unittest.TestCase):
         choice = st.fix_review_choice("claude", None, self.meters(codex=97, agy_gemini=95, agy_claude=100), self.ALL)
         self.assertEqual((choice.provider, choice.model, choice.same_provider), ("claude", None, True))
         self.assertEqual(choice.skipped, [
-            "codex: codex is over its quota line (5h 5 %, week 97 %)",
             f"agy {st.agy_model('review')}: agy-gemini is over its quota line (5h 5 %, week 95 %)",
-            f"agy {st.agy_model('engine_review')}: the same model family (claude) as the fix"])
+            f"agy {st.agy_model('engine_review')}: the same model family (claude) as the fix",
+            "codex: codex is over its quota line (5h 5 %, week 97 %)"])
 
     def test_a_meter_with_neither_window_read_is_no_reading(self):
         # 2026-12-19: an empty Codex meter (both windows unknown) passed as under its line.
-        meters = {**self.meters(), "codex": st.Meter("codex", None, None, None, None, as_of="Sat 12:33")}
+        meters = {**self.meters(agy_gemini=95), "codex": st.Meter("codex", None, None, None, None, as_of="Sat 12:33")}
         choice = st.fix_review_choice("claude", None, meters, self.ALL)
-        self.assertEqual((choice.provider, choice.model), ("agy", st.agy_model("review")))
+        self.assertEqual((choice.provider, choice.same_provider), ("claude", True))
         self.assertIn("codex: its quota meter codex has no reading (neither window read)", choice.skipped)
         own = st.fix_review_choice("codex", None, {**meters, "claude": st.Meter("claude", 5, None, 99, None)}, {"codex"})
         self.assertIsNone(own.provider)
@@ -946,18 +948,23 @@ class FixReviewChoiceTest(unittest.TestCase):
 
     def test_another_family_under_its_line_reviews(self):
         under = self.meters()
-        self.assertEqual(st.fix_review_choice("claude", None, under, self.ALL).provider, "codex")
-        neon = st.fix_review_choice("claude", None, self.meters(codex=97), self.ALL)
+        neon = st.fix_review_choice("claude", None, under, self.ALL)
         self.assertEqual((neon.provider, neon.model), ("agy", st.agy_model("review")))
+        # Neon at its line: agy's Opus is the fix's own family, so Codex takes it.
+        self.assertEqual(st.fix_review_choice("claude", None, self.meters(agy_gemini=95), self.ALL).provider, "codex")
         self.assertEqual(st.fix_review_choice("codex", None, under, self.ALL).provider, "claude")
         # agy's Opus pool wrote it: Claude is the same family, Neon on agy itself is not.
-        opus = st.fix_review_choice("agy", "claude-opus-5-5-medium", self.meters(codex=97), self.ALL)
+        opus = st.fix_review_choice("agy", "claude-opus-5-5-medium", under, self.ALL)
         self.assertEqual((opus.provider, opus.model), ("agy", st.agy_model("review")))
         self.assertIn("claude: the same model family (claude) as the fix", opus.skipped)
-        # Neon wrote it: Claude first, and agy's Opus pool when Claude and Codex cannot.
+        self.assertEqual(st.fix_review_choice("agy", "claude-opus-5-5-medium", self.meters(agy_gemini=95),
+                                              self.ALL).provider, "codex")
+        # Neon wrote it: Claude first, then agy's Opus pool, and Codex when neither can.
         self.assertEqual(st.fix_review_choice("agy", st.agy_model("fix"), under, self.ALL).provider, "claude")
-        gem = st.fix_review_choice("agy", st.agy_model("fix"), self.meters(claude=96, codex=97), self.ALL)
+        gem = st.fix_review_choice("agy", st.agy_model("fix"), self.meters(claude=96), self.ALL)
         self.assertEqual((gem.provider, gem.model, gem.same_provider), ("agy", st.agy_model("engine_review"), False))
+        self.assertEqual(st.fix_review_choice("agy", st.agy_model("fix"), self.meters(claude=96, agy_claude=100),
+                                              self.ALL).provider, "codex")
 
     def test_nothing_under_its_line_refuses(self):
         over = self.meters(claude=96, codex=97, agy_gemini=95, agy_claude=100)

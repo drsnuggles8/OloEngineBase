@@ -1,0 +1,7 @@
+{
+  "schema_version": 2,
+  "configurations": [
+    { "id": "guests-quiet", "engine_steps": 1080, "stress": false, "data": { "visitors": 100, "groups": 4, "beginner_percent": 30, "intermediate_percent": 45 } },
+    { "id": "guests-crowded", "engine_steps": 1080, "stress": false, "data": { "visitors": 4000, "groups": 4, "beginner_percent": 30, "intermediate_percent": 45 } }
+  ]
+}

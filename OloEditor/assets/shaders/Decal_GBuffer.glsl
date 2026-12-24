@@ -63,6 +63,7 @@ layout(std140, binding = 21) uniform DecalParams {
     mat4 u_InverseViewProjection; // Precomputed on CPU to avoid per-fragment inverse()
     vec4 u_DecalColor;
     vec4 u_DecalParams; // x = fadeDistance, y = normalAngleThreshold, z = unused, w = unused
+    ivec4 u_DecalReceiver; // x = the one entity a ground mark covers, -1 = everything
 };
 
 #include "include/BindlessHeap.glsl"

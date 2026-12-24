@@ -236,6 +236,61 @@ bool foliageLodKeep(bool isAuthoredMesh, float coverage, vec2 fragCoord, float i
     return isAuthoredMesh ? (d < coverage) : (d >= coverage);
 }
 
+// ── The solid hand-over (issue #2204) ────────────────────────────────────────
+//
+// A layer with a solid fade does not dither its mesh into its card. A line
+// sweeps the plant from bottom to top of the picture as the viewer closes in:
+// below it the mesh is drawn, above it the card, both whole. The dither gave
+// every pixel where only ONE of the two shapes has a branch a hole, and without
+// a temporal resolve that is a see-through rim around every tree in the band.
+//
+// The line is a height on the plane the far card is drawn on, through the
+// plant's centre and facing `eye`, in units of the plant's size. Every stage
+// finds its vertex's height by carrying the view ray through it onto that plane,
+// so a mesh fragment and a card fragment at one pixel read the same height.
+// Twins of FoliageLod::kSweepReach / kSweepOverlap / SweepCoordinate /
+// SweepMargin.
+
+// Half the plane the sweep crosses: past the corner (0.87) of the unit plant's box
+// ([-0.5, 0.5] x [0, 1]) seen from any side, so no tip is left on the wrong side
+// at the band's ends.
+#define OLO_FOLIAGE_SWEEP_REACH 0.9
+// Both sides keep a strip this wide along the line. They are opaque and
+// depth-tested, so an overlap costs nothing and a gap would be a cut.
+#define OLO_FOLIAGE_SWEEP_OVERLAP 0.01
+
+float foliageSweepCoordinate(vec3 worldPos, vec3 base, vec3 eye, float size)
+{
+    vec3 centre = base + vec3(0.0, 0.5 * size, 0.0);
+    vec3 z = normalize(eye - centre);
+    // The card's own basis (foliageImpostorPoint).
+    vec3 up = abs(z.y) > 0.999 ? vec3(0.0, 0.0, -1.0) : vec3(0.0, 1.0, 0.0);
+    vec3 y = cross(z, normalize(cross(up, z)));
+    vec3 ray = worldPos - eye;
+    float t = dot(centre - eye, z) / min(dot(ray, z), -1.0e-4);
+    return dot(eye + ray * t - centre, y) / max(size, 1.0e-4);
+}
+
+// What v_MeshCoverage carries under a solid fade: 0.5 on the line, more on the
+// mesh's side. Linear across the card, so interpolating it is exact there.
+float foliageSweepMargin(float meshShare, float coordinate)
+{
+    if (meshShare >= 1.0)
+        return 2.0;
+    if (meshShare <= 0.0)
+        return -1.0;
+    return 0.5 + mix(-OLO_FOLIAGE_SWEEP_REACH, OLO_FOLIAGE_SWEEP_REACH, meshShare) - coordinate;
+}
+
+// Does THIS draw own the pixel? `handover` is v_MeshCoverage: the plant's mesh
+// share, or the sweep's margin under a solid fade.
+bool foliageHandoverKeep(vec4 lodTransition0, bool isAuthoredMesh, float handover, vec2 fragCoord, float instanceSeed)
+{
+    if (foliageSolidFade(lodTransition0))
+        return isAuthoredMesh ? handover >= 0.5 - OLO_FOLIAGE_SWEEP_OVERLAP : handover <= 0.5 + OLO_FOLIAGE_SWEEP_OVERLAP;
+    return foliageLodKeep(isAuthoredMesh, handover, fragCoord, instanceSeed, foliageStochasticCoverage(lodTransition0));
+}
+
 // The per-instance thinning fade (issue #1237) resolved to a keep/discard in a
 // pass that has NO ALPHA to blend — the G-Buffer, and the shadow depth pass.
 //
@@ -258,6 +313,26 @@ bool foliageDensityKeep(float densityAlpha, vec2 fragCoord, float instanceSeed)
     if (densityAlpha <= 0.0)
         return false;
     return foliageLodDither(fragCoord, fract(instanceSeed + 0.5), true) < densityAlpha;
+}
+
+// The fade lane of an instance row. Ground cover (FoliageRenderer::UpdateGroundCover)
+// packs the ground's normal into it from 2 up, and is never faded there itself.
+float foliageInstanceFade(float lane)
+{
+    return lane >= 2.0 ? 1.0 : lane;
+}
+
+// A short plant is lit like the ground it stands on: with its own upright normal a
+// tuft glows on a slope that lies in its own shade.
+vec3 foliageGroundLitNormal(float lane, vec3 normal)
+{
+    if (lane < 2.0)
+        return normal;
+    float code = lane - 2.0;
+    float z = floor(code / 256.0);
+    vec2 side = vec2(code - 256.0 * z, z) / 127.5 - 1.0;
+    vec3 ground = vec3(side.x, sqrt(max(1.0 - dot(side, side), 0.0)), side.y);
+    return normalize(mix(normal, ground, 0.8));
 }
 
 #endif // OLO_FOLIAGE_INSTANCE_GEOMETRY_GLSL

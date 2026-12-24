@@ -69,6 +69,7 @@ layout(std140, binding = 21) uniform DecalParams {
     mat4 u_InverseViewProjection;
     vec4 u_DecalColor;
     vec4 u_DecalParams;
+    ivec4 u_DecalReceiver; // x = the one entity a ground mark covers, -1 = everything
 };
 
 // Reuses the TEX_USER_0 (=10) slot — the DrawDecalCommand::albedoTextureID

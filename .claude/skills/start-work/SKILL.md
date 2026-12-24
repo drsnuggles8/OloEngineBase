@@ -248,7 +248,7 @@ this conversation:
   Follow docs/process/task-loop.md in short stages. No stage waits for CI or CodeRabbit.
   - A — <provider, model and effort above>. Read HANDOVER.md, implement, verify and commit
     locally. Write STATE.md with the head, evidence, bugs, holds and next stage.
-  - B — another provider than A. Prefer Codex for Claude work and Claude otherwise,
+  - B — another provider than A. Prefer agy for Claude work and Claude otherwise,
     falling back to the remaining available provider under quota, and only when neither can,
     to a fresh session on A's provider whose findings open with the line that says so. Review
     the specified commit read-only. Return findings for fleet to publish as FINDINGS.md.

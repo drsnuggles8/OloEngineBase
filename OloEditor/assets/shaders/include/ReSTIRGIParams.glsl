@@ -50,7 +50,7 @@ layout(std140, binding = 65) uniform ReSTIRGIParams
     // xy = emissive table device address, z = triangle count, w = flags (OLO_RESTIR_GI_FLAG_*)
     uvec4 u_EmissiveTable;
     // xy = material texture table device address, z = record count, w = sampler
-    // heap byte offset. Carried in the shared block rather than a second one
+    // heap index. Carried in the shared block rather than a second one
     // because there is no second binding to put it in.
     uvec4 u_MaterialTable;
     // x = initial candidates, y = spatial neighbours, z = spatial pass index, w = bias mode

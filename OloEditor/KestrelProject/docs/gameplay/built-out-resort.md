@@ -34,7 +34,8 @@ part of the version for mid-2027, and gets its own short design page, which the 
 
 They use the same building system ([#2185](https://github.com/drsnuggles8/OloEngineBase/issues/2185)). **Grooming opens
 the door** (owner, 2026-12-23): once a resort can groom, it can also shape snow, so the player can build small jumps.
-Bigger jumps, rails and half-pipes follow with later machines and decades.
+Research brings bigger jumps, rails and half-pipes in packages, without a year, and all of them are in the version for
+mid-2027 ([his answers](https://github.com/drsnuggles8/OloEngineBase/issues/2203#issuecomment-8007719327)). The design page: [snow parks](snow-parks.md).
 
 ## Limits from earlier decisions
 

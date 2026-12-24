@@ -32,8 +32,7 @@ void main()
     // matching coverage, which is what a dithered LOD is; what it cannot do is
     // shadow a quad where the lit frame drew a pine, because the coverage both
     // passes partition is computed per instance from the same pivot.
-    if (!foliageLodKeep(u_MeshParams.x > 0.5, v_MeshCoverage, gl_FragCoord.xy, v_LodSeedFade.x,
-                        foliageStochasticCoverage(u_LodTransition0)))
+    if (!foliageHandoverKeep(u_LodTransition0, u_MeshParams.x > 0.5, v_MeshCoverage, gl_FragCoord.xy, v_LodSeedFade.x))
         discard;
 
     // The thinning fade, resolved the same way (issue #1237): a depth pass has

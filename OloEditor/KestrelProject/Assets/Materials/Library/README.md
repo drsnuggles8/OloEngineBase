@@ -18,8 +18,10 @@ python OloEditor/KestrelProject/Tools/ArtPipeline/build_materials.py --check
 
 ## Scan-based sets (#2147)
 
-`RubbleStone`, `LimeRender`, `ShingleRoof` and `SnowSettled` tile; `TrimTimber`, `TrimJoinery`,
-`TrimLift` and `TrimSki` are trim sheets: stacks of strips that repeat along U, plus cells used once
+`RubbleStone`, `LimeRender`, `BoardWall`, `ShingleRoof`, `GravelYard` and `SnowSettled` tile. `LimeRender` and `BoardWall`
+tile only along a wall, whose height is one storey, foot to eaves; `ShingleRoof` only along the eave, because each of
+its twelve courses is drawn once and the lowest ones carry the moss. `TrimTimber`, `TrimJoinery`,
+`TrimVillage`, `TrimWindow`, `TrimLift` and `TrimSki` are trim sheets: stacks of strips that repeat along U, plus cells used once
 (panes, signs, plates). The layout is `TRIMS` in `Tools/ArtPipeline/kestrel_scans.py`, and a
 generator names a strip as `TrimLift:green`. They are what the
 [quality standard](../../../docs/content/asset-quality-standard.md) asks new assets to use.
@@ -29,7 +31,21 @@ python OloEditor/KestrelProject/Tools/ArtPipeline/build_scans.py          # need
 python OloEditor/KestrelProject/Tools/ArtPipeline/build_scans.py --check
 ```
 
-The scans (about 200 MB) are downloaded once into `~/.cache/kestrel-scans`, checked against the
+Five more trim sheets, for slopes, machines and props, have their layout and painters in
+`Tools/ArtPipeline/kestrel_slope_sheets.py` and a script of their own: `TrimSlope` (sign paint, peeled poles, planks, bamboo,
+hemp, iron, cloth), `TrimSigns` (every lettered board, disc and plate, and the clock's dial), `TrimBoards` (markers and arrow boards without text,
+with their post, for the names the game writes), `TrimProps` (striped canvas, beech, barrel
+oak, light metal, wool) and `TrimMachine` (the groomer's paint, track, glass and lamps).
+
+```powershell
+python OloEditor/KestrelProject/Tools/ArtPipeline/build_slope_sheets.py [TrimSigns ...]
+python OloEditor/KestrelProject/Tools/ArtPipeline/build_slope_sheets.py --check
+```
+
+Colour and normal maps are 2048 pixels, 683 to 1,024 per metre (2,560 where `GravelYard` is used as `Granite`), ORM maps half that: 12 MiB
+a set on the graphics card. The layout is counted in 1024 units whatever the map size (`MAP_SCALE`).
+
+The scans (about 580 MB) are downloaded once into `~/.cache/kestrel-scans`, checked against the
 pinned hashes, and never committed.
 
 The pipeline: [kestrel-art-pipeline.md](../../../../../docs/guides/kestrel-art-pipeline.md).

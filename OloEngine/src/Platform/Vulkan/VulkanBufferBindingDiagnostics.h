@@ -4,6 +4,7 @@
 
 #if OLO_WITH_VULKAN
 
+#include "OloEngine/Renderer/HeapBindingSeam.h"
 #include "OloEngine/Renderer/ShaderBindingLayout.h"
 #include "Platform/Vulkan/VulkanShader.h"
 
@@ -23,28 +24,30 @@ namespace OloEngine
         Error,
     };
 
-    // The byte ranges a shader may index the two descriptor heaps in: past the
-    // range the driver reserves for itself, and on a slot boundary.
+    // The indices a shader may read a descriptor heap at: past the range the
+    // driver reserves for itself, up to the last slot. Counted in descriptors
+    // from the heap's start (ADR 0011 amendment (102)). Empty without a heap.
     struct ShaderHeapSlotRange
     {
-        u64 FirstByte = 0;
-        u64 EndByte = 0;
-        u64 Stride = 0;
+        u32 First = 0;
+        u32 End = 0;
 
-        [[nodiscard]] constexpr bool Contains(const u32 byteOffset) const
+        [[nodiscard]] constexpr bool Contains(const u32 index) const
         {
-            return Stride != 0 && byteOffset >= FirstByte && byteOffset < EndByte && (byteOffset - FirstByte) % Stride == 0;
+            return index >= First && index < End;
         }
     };
 
-    // Whether every heap byte offset in a material block names one of the
+    // Whether every heap index in a material block names one of the
     // engine's own texture slots (#2108). A shader on the material heap arm
-    // samples whatever descriptor the offset names, and the layers do not check
-    // it: an offset in the reserved range names the image the driver's last copy
-    // read, and an offset past the end is undefined behaviour. The five map
-    // lanes always hold an offset, the null texture's where the material has no
-    // map. The thickness lane says "no map" with its own invalid value, so it
-    // counts only when the material uses it.
+    // samples whatever descriptor the index names, and the layers do not check
+    // it: an index in the reserved range names the image the driver's last copy
+    // read, and an index past the end is undefined behaviour. The five map
+    // lanes always hold an index, the null texture's where the material has no
+    // map. The thickness lane starts out invalid and is sampled only when the
+    // material uses it, so it counts only then. The top bit of a
+    // map lane chooses the sampler and is no part of the index
+    // (kShaderHeapIsotropicBit, #2168).
     [[nodiscard]] inline bool MaterialHeapLanesAreReadable(const std::span<const u8> block, const ShaderHeapSlotRange& textures)
     {
         using Block = ShaderBindingLayout::PBRMaterialUBO;
@@ -56,13 +59,15 @@ namespace OloEngine
             std::memcpy(&value, block.data() + offset, sizeof(value));
             return value;
         };
+        const auto namesSlot = [&](const sizet offset)
+        { return textures.Contains(word(offset) & ~HeapBinding::kShaderHeapIsotropicBit); };
         constexpr sizet kMapLanes = 5; // HeapOffsets[0].xyzw, [1].x
         for (sizet lane = 0; lane < kMapLanes; ++lane)
         {
-            if (!textures.Contains(word(offsetof(Block, HeapOffsets) + (lane * sizeof(u32)))))
+            if (!namesSlot(offsetof(Block, HeapOffsets) + (lane * sizeof(u32))))
                 return false;
         }
-        return word(offsetof(Block, UseThicknessMap)) == 0u || textures.Contains(word(offsetof(Block, ThicknessMapHeapOffset)));
+        return word(offsetof(Block, UseThicknessMap)) == 0u || namesSlot(offsetof(Block, ThicknessMapHeapOffset));
     }
 
     // Optional means a reviewed shader declaration with a gate before its read,

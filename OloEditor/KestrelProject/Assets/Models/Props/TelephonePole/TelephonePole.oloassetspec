@@ -1,0 +1,76 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2147).
+# Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: TelephonePole.gltf
+      Kind: Mast
+      Size: [1.25, 7.25, 0.26]
+      Footprint: [-0.15, -0.15, 0.15, 0.15]
+      CloseUps:
+        - [1.56, 5.73, 2.03, 0, 6.2, 0, 44]
+        - [1.1, 6.4, 1.9, 0, 6.75, 0.05, 42]
+      Reference: docs/content/reference/telegraph-pole-schwalbach-1981.jpg
+      Notes:
+        Good: >-
+          After the 1981 photograph of an old line: rolled-steel arms bolted through a weathered pole, porcelain bells, the outer pair on hooks that dip below the arm; two arms of four instead of three of eight, as for a village.
+        Not there yet: >-
+          No glass or coloured bells, no number painted on.
+        Made in: >-
+          part of the small props' session, about 30 minutes for 27 parts.
+    - Mesh: TelephonePoleSnow.gltf
+      Kind: Mast
+      Size: [2.2, 7.27, 2.07]
+      Footprint: [-1.15, -1.05, 1.15, 1.05]
+      CloseUps:
+        - [1.1, 6.4, 1.9, 0, 6.75, 0.05, 42]
+      Reference: docs/content/reference/telegraph-pole-schwalbach-1981.jpg
+      Notes:
+        Good: >-
+          Snow on the cap, the arms and each bell.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.
+        Made in: >-
+          part of the small props' session, about 30 minutes for 27 parts.
+    - Mesh: TelephonePoleStrut.gltf
+      Kind: Mast
+      Size: [3.55, 7.25, 0.27]
+      Footprint: [-0.15, -0.15, 2.95, 0.15]
+      CloseUps:
+        - [2.12, 5.09, 2.65, 0, 5.8, 0, 46]
+      Reference: docs/content/reference/telegraph-pole-schwalbach-1981.jpg
+      Notes:
+        Good: >-
+          With a strut, for a bend in the line; the wires pull towards +X.
+        Not there yet: >-
+          As the plain pole.
+        Made in: >-
+          part of the small props' session, about 30 minutes for 27 parts.
+    - Mesh: TelephonePoleStrutSnow.gltf
+      Kind: Mast
+      Size: [4.45, 7.27, 2.07]
+      Footprint: [-1.15, -1.05, 3.35, 1.05]
+      CloseUps:
+        - [2.12, 5.09, 2.65, 0, 5.8, 0, 46]
+      Reference: docs/content/reference/telegraph-pole-schwalbach-1981.jpg
+      Notes:
+        Good: >-
+          As the bare one, snowed.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.
+        Made in: >-
+          part of the small props' session, about 30 minutes for 27 parts.
+    - Mesh: TelephoneWires.gltf
+      Kind: WireSpan
+      Size: [1.17, 0.16, 40.0]
+      Footprint: [-0.6, -0.05, 0.6, 40.05]
+      Reference: docs/content/reference/telegraph-pole-schwalbach-1981.jpg
+      Notes:
+        Good: >-
+          Eight wires with a slightly different sag each, for poles 40 m apart; it can be sheared and stretched a little along its length.
+        Not there yet: >-
+          A thin wire flickers at a distance; it does not move in the wind.
+        Made in: >-
+          part of the small props' session, about 30 minutes for 27 parts.
