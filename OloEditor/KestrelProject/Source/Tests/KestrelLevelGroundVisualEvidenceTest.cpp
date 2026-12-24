@@ -378,7 +378,7 @@ namespace Kestrel::Tests
             std::cout << "[Forest] piste " << top.x << ',' << top.y << " -> " << foot.x << ',' << foot.y << '\n';
             const std::array views{
                 View{ "Strategy", ground(foot + down * 160.0f, 170.0f), ground(0.5f * (top + foot) + side * 40.0f, 0.0f) },
-                View{ "OnThePiste", ground(top, 3.0f), ground(foot, 2.0f) },
+                View{ "OnThePiste", ground(top, 1.7f), ground(foot, 1.7f) },
                 View{ "Far", ground(foot + down * 900.0f, 420.0f), ground(0.5f * (top + foot), 0.0f) },
             };
             const auto frame = [&](const View& view)

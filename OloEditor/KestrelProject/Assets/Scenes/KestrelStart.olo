@@ -763,6 +763,7 @@ Entities:
         - 220900000000002
         - 220900000000003
         - 220900000000004
+        - 220900000000005
     UICanvasComponent:
       RenderMode: 0
       ScaleMode: 1
@@ -807,64 +808,83 @@ Entities:
       Alignment: 6
   - Entity: 220900000000001
     TagComponent:
-      Tag: Arrival Marker
+      Tag: Arrival Bus
     RelationshipComponent:
       ParentHandle: 173000000000005
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [0, 0]
-      SizeDelta: [10, 10]
-      Pivot: [0, 0]
-    UIPanelComponent:
-      BackgroundColor: [0.045, 0.075, 0.095, 0]
-  - Entity: 220900000000002
-    TagComponent:
-      Tag: Arrival Marker Icon
-    RelationshipComponent:
-      ParentHandle: 173000000000005
-      Children: []
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [0, 0]
+      AnchoredPosition: [100000, 0]
       SizeDelta: [10, 10]
       Pivot: [0, 0]
     UIImageComponent:
-      Color: [1, 1, 1, 0]
+      TextureHandle: 5125287047701402223
+      Color: [1, 1, 1, 1]
+      IconName: ""
+  - Entity: 220900000000002
+    TagComponent:
+      Tag: Arrival Bus Left
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [100000, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      TextureHandle: 8800517733892279917
+      Color: [1, 1, 1, 1]
       IconName: ""
   - Entity: 220900000000003
     TagComponent:
-      Tag: Arrival Marker Label
+      Tag: Arrival Bus Right
     RelationshipComponent:
       ParentHandle: 173000000000005
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [0, 0]
-      SizeDelta: [10, 10]
-      Pivot: [0, 0]
-    UITextComponent:
-      Text: ""
-      FontSize: 17
-      Color: [1, 1, 1, 1]
-      Alignment: 3
-  - Entity: 220900000000004
-    TagComponent:
-      Tag: Arrival Marker Pointer
-    RelationshipComponent:
-      ParentHandle: 173000000000005
-      Children: []
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [0, 0]
+      AnchoredPosition: [100000, 0]
       SizeDelta: [10, 10]
       Pivot: [0, 0]
     UIImageComponent:
-      Color: [1, 1, 1, 0]
+      TextureHandle: 12189842799002031961
+      Color: [1, 1, 1, 1]
+      IconName: ""
+  - Entity: 220900000000004
+    TagComponent:
+      Tag: Arrival Bus Up
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [100000, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      TextureHandle: 8876141368757264151
+      Color: [1, 1, 1, 1]
+      IconName: ""
+  - Entity: 220900000000005
+    TagComponent:
+      Tag: Arrival Bus Down
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [100000, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      TextureHandle: 12992425238598458801
+      Color: [1, 1, 1, 1]
       IconName: ""
   - Entity: 173000000001001
     TagComponent:

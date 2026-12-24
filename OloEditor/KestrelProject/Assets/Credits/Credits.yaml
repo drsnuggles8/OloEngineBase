@@ -340,6 +340,16 @@ Assets:
     Licence: KESTREL-Proprietary
   - Path: Models/Buildings/Farmhouse/
     Licence: KESTREL-Proprietary
+  - {Path: Materials/UI/ArrivalBus.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/UI/ArrivalBus.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/UI/ArrivalBusLeft.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/UI/ArrivalBusLeft.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/UI/ArrivalBusRight.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/UI/ArrivalBusRight.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/UI/ArrivalBusUp.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/UI/ArrivalBusUp.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/UI/ArrivalBusDown.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/UI/ArrivalBusDown.png.oloimport, Licence: KESTREL-Proprietary}
   # The map's lines are contours of the slice valley's elevation data.
   - Path: Materials/UI/ContourMapColor.jpg
     Licence: Copernicus-DEM-GLO-30

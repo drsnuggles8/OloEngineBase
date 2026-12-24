@@ -205,8 +205,8 @@ the bottom station; **Escape** puts the tool away. The preview keeps the simple 
 Until guests arrive by road (#2209) they come to one place in the start valley and walk no more than
 45 m from it. A lift may start anywhere, and the tool says what that means: while the bottom station
 is placed, how far away guests arrive; then, as long as no lift starts there, that nobody will come,
-behind the price and in the message once the lift is built. Until then "Guests arrive here" floats over the
-place while the tool is open (`ArrivalMarker.cs`); out of the picture it waits at the edge and points the way.
+behind the price and in the message once the lift is built. Until then a bus floats over the
+place while the tool is open (`ArrivalMarker.cs`); out of the picture it waits at the edge and an arrow points the way.
 
 ## Built lines on screen
 

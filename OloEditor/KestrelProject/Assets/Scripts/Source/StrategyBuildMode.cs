@@ -363,7 +363,6 @@ namespace Kestrel
                 m_Status.Color = KestrelChrome.Paint(UiPart.Station, UiPaint.Title).Ink;
             m_LaidReadout = default;
             LayReadout();
-            m_Arrival.ApplyStyle();
         }
 
         private (string Line, float Growth, int Layout) m_LaidReadout;
