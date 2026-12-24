@@ -6,6 +6,7 @@
 #include "OloEnginePCH.h"
 
 #include "KestrelConstructionTestSupport.h"
+#include "Kestrel/Construction/KestrelTrailLine.h"
 #include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
@@ -201,9 +202,10 @@ namespace Kestrel::Tests
             return trees;
         }
 
-        Trails::TrailCommand Piste(const Scene& scene, std::string_view rating, std::initializer_list<glm::vec2> points)
+        Trails::TrailCommand Piste(const Scene& scene, std::string_view rating, std::initializer_list<glm::vec2> points, u32 flags = 0)
         {
             Trails::TrailCommand trail;
+            trail.Flags = flags;
             trail.Work = ContentRef::FromId("kestrel.work.trail");
             trail.Advertised = ContentRef::FromId(rating);
             for (const glm::vec2 point : points)
@@ -459,6 +461,124 @@ namespace Kestrel::Tests
         }
     }
 
+    TEST_F(KestrelLevelGround, PistesAndOrderedClearingsCutTheirTreesAndUndoReturnsThem)
+    {
+        (void)StartSlope(*m_Scene, Slope(0.0f, 0.2f), kFine);
+        // The grading only gives the terrain its own height field, far from the rest.
+        Apply(*m_Scene, C::kPlace, Quoted(*m_Scene, Square(*m_Scene, C::Kind::Grade, "kestrel.work.grade", 230, 20, 5, 34.0f)));
+        const auto before = TreesOn(*m_Scene);
+        ASSERT_GT(before.size(), 10'000u);
+        const auto expectAllBack = [&]()
+        {
+            EXPECT_TRUE(std::ranges::equal(TreesOn(*m_Scene), before, [](glm::vec2 a, glm::vec2 b)
+                                           { return Math::BitwiseEqual(a, b); }));
+        };
+        const auto expectCut = [&](std::string_view what, const auto& distance)
+        {
+            // `distance`: metres from the footprint's edge, negative inside.
+            const auto after = TreesOn(*m_Scene);
+            const auto deep = [&](const std::vector<glm::vec2>& trees, f32 low, f32 high)
+            { return std::ranges::count_if(trees, [&](glm::vec2 tree)
+                                           { return distance(tree) >= low && distance(tree) < high; }); };
+            constexpr f32 kFar = 1000.0f;
+            EXPECT_GT(deep(before, -kFar, -2.0f), 20) << what;
+            EXPECT_EQ(deep(after, -kFar, -2.0f), 0) << what << " still has trees on it";
+            EXPECT_EQ(deep(after, 2.0f, kFar), deep(before, 2.0f, kFar)) << what << " cut trees beside it";
+        };
+
+        // A piste that widens from 8 to 24 m.
+        auto trail = Piste(*m_Scene, "kestrel.piste_rule.eu_red", { { 60, 200 }, { 60, 60 } });
+        trail.WidthsCm[1] = 2400;
+        Apply(*m_Scene, Trails::kBuildTrail, trail);
+        expectCut("the piste", [](glm::vec2 tree)
+                  {
+            const f32 down = std::clamp((200.0f - tree.y) / 140.0f, 0.0f, 1.0f);
+            return glm::distance(tree, glm::vec2(60.0f, 200.0f - 140.0f * down)) - (4.0f + 8.0f * down); });
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{});
+        expectAllBack();
+
+        // A curved piste (#2206): along the curve it runs, which leaves the straight lines between its points.
+        Apply(*m_Scene, Trails::kBuildTrail,
+              Piste(*m_Scene, "kestrel.piste_rule.eu_red", { { 60, 200 }, { 100, 130 }, { 60, 60 } }, static_cast<u32>(Trails::kSmoothTrail)));
+        const auto curve = C::TraceTrail(C::Find(*m_Scene)->Records.Last()).Knots;
+        ASSERT_GT(curve.Num(), 3);
+        expectCut("the curved piste", [&](glm::vec2 tree)
+                  {
+            f32 nearest = std::numeric_limits<f32>::max();
+            for (i32 i = 1; i < curve.Num(); ++i)
+            {
+                const glm::vec2 from = curve[i - 1].Position, along = curve[i].Position - from;
+                const f32 at = std::clamp(glm::dot(tree - from, along) / glm::dot(along, along), 0.0f, 1.0f);
+                nearest = std::min(nearest, glm::distance(tree, from + along * at));
+            }
+            return nearest - 4.0f; });
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{});
+        expectAllBack();
+
+        // A triangle: strips have to follow slanted edges.
+        const std::array corners{ glm::vec2(100, 100), glm::vec2(180, 110), glm::vec2(130, 170) };
+        Apply(*m_Scene, C::kPlace, Quoted(*m_Scene, C::ShapeAt(C::Kind::Clear, ContentRef::FromId("kestrel.work.clear"), 0, corners, 0.0f)));
+        expectCut("the clearing", [&](glm::vec2 tree)
+                  {
+            f32 outside = std::numeric_limits<f32>::lowest();
+            for (int i = 0; i < 3; ++i)
+            {
+                const glm::vec2 edge = glm::normalize(corners[(i + 1) % 3] - corners[i]);
+                outside = std::max(outside, glm::dot(tree - corners[i], glm::vec2(edge.y, -edge.x)));
+            }
+            return outside; });
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{});
+        expectAllBack();
+
+        const std::array lane{ glm::vec2(100, 60), glm::vec2(180, 60) };
+        Apply(*m_Scene, C::kPlace, Quoted(*m_Scene, C::ShapeAt(C::Kind::Clear, ContentRef::FromId("kestrel.work.clear"), 0, lane, 6.0f)));
+        expectCut("the lane", [](glm::vec2 tree)
+                  { return glm::distance(tree, glm::vec2(std::clamp(tree.x, 100.0f, 180.0f), 60.0f)) - 6.0f; });
+    }
+
+    // The terrain takes all cleared ground or none, so a record whose ground is no
+    // ground must not keep the trees on another's.
+    TEST_F(KestrelLevelGround, OneRecordsBadGroundKeepsNoOtherRecordsTrees)
+    {
+        (void)StartSlope(*m_Scene, Slope(0.0f, 0.2f), kFine);
+        // The grading only gives the terrain its own height field, far from the rest.
+        Apply(*m_Scene, C::kPlace, Quoted(*m_Scene, Square(*m_Scene, C::Kind::Grade, "kestrel.work.grade", 230, 20, 5, 34.0f)));
+        const auto all = TreesOn(*m_Scene);
+        const std::array lane{ glm::vec2(100, 60), glm::vec2(180, 60) };
+        Apply(*m_Scene, C::kPlace, Quoted(*m_Scene, C::ShapeAt(C::Kind::Clear, ContentRef::FromId("kestrel.work.clear"), 0, lane, 6.0f)));
+        const auto cut = TreesOn(*m_Scene);
+        ASSERT_GT(cut.size(), 10'000u);
+        ASSERT_GT(all.size(), cut.size());
+
+        KestrelConstructionComponent site = *C::Find(*m_Scene);
+        const C::Record good = site.Records.Last();
+        const auto project = [&](const C::Record& bad)
+        {
+            // Without the lane its trees are back, so the next step has to cut them.
+            site.Records.Reset();
+            site.EffectStamp = C::NextEffectStamp();
+            C::ProjectForest(*m_Scene, site);
+            EXPECT_EQ(TreesOn(*m_Scene).size(), all.size());
+            site.Records.Add(bad);
+            site.Records.Add(good);
+            site.EffectStamp = C::NextEffectStamp();
+            C::ProjectForest(*m_Scene, site);
+            EXPECT_EQ(TreesOn(*m_Scene).size(), cut.size());
+        };
+        C::Record bad = good;
+        bad.Shape.HalfWidth = 0.0f; // a polygon with two corners
+        project(bad);
+        bad.Shape.Points.Init(glm::vec2(140, 140), 3); // no edge has a length
+        project(bad);
+        bad.Shape = good.Shape;
+        bad.Shape.HalfWidth = std::numeric_limits<f32>::denorm_min(); // no width is left in local metres
+        bad.Shape.Points[0].x = std::numeric_limits<f32>::quiet_NaN();
+        project(bad);
+        bad = good;
+        bad.Trail.Piste = 1; // a piste without a width per point
+        project(bad);
+    }
+
     // Ground another record cleared is no cheaper: undoing that record for a full refund
     // would leave the stations cleared for nothing.
     TEST_F(KestrelLevelGround, ClearingFirstAndUndoingItMakesNoLiftCheaper)
@@ -622,6 +742,25 @@ namespace Kestrel::Tests
         const auto refused = C::QuotePlacement(*blue, Building(*blue, "kestrel.building.restaurant", 114.5f, 120));
         EXPECT_NE(refused.Verdict.Reason.find("the piste Larch Meadow"), std::string::npos) << refused.Verdict.Reason;
         EXPECT_NE(refused.Verdict.Reason.find("steeper there than its grade allows"), std::string::npos) << refused.Verdict.Reason;
+    }
+
+    // A curved piste (#2206) stands on the ground along its curve: new level ground beside it measures it
+    // there again, and it can still be undone.
+    TEST_F(KestrelLevelGround, ACurvedPisteBesideNewLevelGroundCanStillBeUndone)
+    {
+        StartSlope(*m_Scene, Slope(0.0f, 0.12f), kCoarse);
+        Apply(*m_Scene, Trails::kBuildTrail,
+              Piste(*m_Scene, "kestrel.piste_rule.eu_red", { { 100, 200 }, { 98, 120 }, { 100, 40 } }, static_cast<u32>(Trails::kSmoothTrail))); // 1
+        ASSERT_TRUE(C::IsSmoothTrail(C::Find(*m_Scene)->Records[0]));
+        const auto drawn = NetworkOf(*m_Scene);
+        const auto restaurant = Building(*m_Scene, "kestrel.building.restaurant", 113.5f, 120);
+        ASSERT_TRUE(C::QuotePlacement(*m_Scene, restaurant).Verdict.Accepted) << C::QuotePlacement(*m_Scene, restaurant).Verdict.Reason;
+        Apply(*m_Scene, C::kPlace, restaurant); // 2
+        ASSERT_NE(NetworkOf(*m_Scene), drawn) << "control: the ground under the piste did move";
+
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
+        EXPECT_FALSE(C::QueryAvailability(*m_Scene, 1));
+        EXPECT_TRUE(C::QueryAvailability(*m_Scene, 2));
     }
 
     TEST_F(KestrelLevelGround, ALiftKeepsItsGroundAndClearanceBesideANewBuilding)

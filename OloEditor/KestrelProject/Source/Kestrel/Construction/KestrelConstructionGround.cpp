@@ -1581,6 +1581,70 @@ namespace Kestrel::Construction
         projected.Regions = std::move(present);
     }
 
+    namespace
+    {
+        // A convex polygon as corridors along its longest side, each through the
+        // middle of its strip: their edge is within half a strip of the polygon's.
+        // Corners that enclose no ground add none.
+        void AddStrips(std::span<const glm::dvec2> corners, TArray<ForestCorridor>& corridors)
+        {
+            const auto next = [&](sizet i)
+            { return corners[(i + 1) % corners.size()]; };
+            glm::dvec2 longest(0.0);
+            for (sizet i = 0; i < corners.size(); ++i)
+            {
+                if (const glm::dvec2 side = next(i) - corners[i]; glm::length(side) > glm::length(longest))
+                    longest = side;
+            }
+            if (corners.size() < 3 || !(glm::length(longest) > 0.0))
+                return;
+            const glm::dvec2 along = longest / glm::length(longest);
+            const glm::dvec2 across(-along.y, along.x);
+            f64 low = std::numeric_limits<f64>::max();
+            f64 high = std::numeric_limits<f64>::lowest();
+            for (const glm::dvec2 corner : corners)
+            {
+                low = std::min(low, glm::dot(corner, across));
+                high = std::max(high, glm::dot(corner, across));
+            }
+            constexpr f64 kWidestStrip = 4.0;
+            const f64 strips = std::max(1.0, std::ceil((high - low) / kWidestStrip));
+            if (!(strips <= 100'000.0))
+                return;
+            const f64 width = (high - low) / strips;
+            for (f64 strip = 0.5; strip < strips; strip += 1.0)
+            {
+                const f64 middle = low + strip * width;
+                f64 from = std::numeric_limits<f64>::max();
+                f64 to = std::numeric_limits<f64>::lowest();
+                for (sizet i = 0; i < corners.size(); ++i)
+                {
+                    const f64 a = glm::dot(corners[i], across) - middle;
+                    const f64 b = glm::dot(next(i), across) - middle;
+                    if ((a < 0.0) == (b < 0.0))
+                        continue;
+                    const f64 at = glm::dot(glm::mix(corners[i], next(i), a / (a - b)), along);
+                    from = std::min(from, at);
+                    to = std::max(to, at);
+                }
+                if (from <= to)
+                    corridors.Add({ glm::vec2(along * from + across * middle), glm::vec2(along * to + across * middle), static_cast<f32>(width) });
+            }
+        }
+
+        // One stretch of a corridor whose half width changes evenly along it, as
+        // pieces of one width that miss the edge by at most a quarter metre.
+        void AddStretch(glm::dvec2 from, glm::dvec2 to, f64 startHalf, f64 endHalf, f64 scale, TArray<ForestCorridor>& corridors)
+        {
+            const f64 pieces = std::max(1.0, std::ceil(std::abs(endHalf - startHalf) / 0.5));
+            for (f64 piece = 0.0; piece < pieces; piece += 1.0)
+            {
+                corridors.Add({ glm::vec2(glm::mix(from, to, piece / pieces)), glm::vec2(glm::mix(from, to, (piece + 1.0) / pieces)),
+                                static_cast<f32>(2.0 * scale * glm::mix(startHalf, endHalf, (piece + 0.5) / pieces)) });
+            }
+        }
+    } // namespace
+
     void ProjectForest(Scene& scene, KestrelConstructionComponent& site)
     {
         auto entity = FindTerrain(scene, site);
@@ -1595,35 +1659,67 @@ namespace Kestrel::Construction
                                      {
             const auto& terrain = entity->GetComponent<TerrainComponent>();
             const glm::dvec2 size(terrain.m_WorldSizeX, terrain.m_WorldSizeZ);
+            const auto local = [&](glm::vec2 point)
+            { return glm::dvec2(parcel.LocalUv(point)) * size; };
+            // Local metres per world metre, 1 unless the terrain is scaled.
+            const f64 scale = 0.01 * glm::length(local(parcel.Origin + glm::vec2(100.0f, 0.0f)) - local(parcel.Origin));
+            const auto polygon = [&](const Footprint& area)
+            {
+                std::array<glm::dvec2, kMaxShapePoints> corners{};
+                const auto count = static_cast<sizet>(area.Points.Num());
+                if (count > corners.size())
+                    return;
+                for (i32 i = 0; i < area.Points.Num(); ++i)
+                    corners[i] = local(area.Points[i]);
+                AddStrips(std::span(corners).first(count), corridors);
+            };
+            const auto clear = [&](const Record& record)
+            {
+                const bool trail = record.Trail.Piste != 0;
+                for (const Footprint& area : record.Forest.Areas)
+                    polygon(area);
+                const Footprint& shape = record.Shape;
+                if (record.Kind == Kind::Clear && !shape.IsCorridor())
+                    polygon(shape);
+                if ((!trail && !(record.Kind == Kind::Clear && shape.IsCorridor())) ||
+                    (trail && record.Trail.WidthsCm.Num() != shape.Points.Num()))
+                    return;
+                if (trail)
+                {
+                    // Along the curve it runs, not from corner to corner (#2206).
+                    const auto knots = TraceTrail(record).Knots;
+                    for (i32 i = 1; i < knots.Num(); ++i)
+                        AddStretch(local(knots[i - 1].Position), local(knots[i].Position), knots[i - 1].HalfWidth, knots[i].HalfWidth, scale, corridors);
+                    return;
+                }
+                for (i32 i = 1; i < shape.Points.Num(); ++i)
+                    AddStretch(local(shape.Points[i - 1]), local(shape.Points[i]), shape.HalfWidth, shape.HalfWidth, scale, corridors);
+            };
             for (const Record& record : site.Records)
             {
-                if (!record.Present)
+                if (!record.Present || (record.Trail.Piste == 0 && record.Kind != Kind::Clear && record.Forest.Areas.IsEmpty()))
                     continue;
-                for (const Footprint& area : record.Forest.Areas)
+                // The terrain takes all corridors or none: one record's bad ground
+                // must not keep the trees on every other's.
+                const i32 first = corridors.Num();
+                clear(record);
+                const i32 added = corridors.Num() - first;
+                for (i32 i = corridors.Num() - 1; i >= first; --i)
                 {
-                    // Strips along the longer side. They end on the rectangle's edge, so
-                    // only their round ends reach past it, by half a strip.
-                    std::array<glm::dvec2, 4> corner{};
-                    for (sizet i = 0; i < corner.size(); ++i)
-                        corner[i] = glm::dvec2(parcel.LocalUv(area.Points[static_cast<i32>(i)])) * size;
-                    if (glm::length(corner[1] - corner[0]) < glm::length(corner[3] - corner[0]))
-                        corner = { corner[1], corner[2], corner[3], corner[0] };
-                    const glm::dvec2 along = corner[1] - corner[0];
-                    const glm::dvec2 across = corner[3] - corner[0];
-                    constexpr f64 kWidestStrip = 4.0;
-                    const f64 strips = std::max(1.0, std::ceil(glm::length(across) / kWidestStrip));
-                    for (f64 strip = 0.5; strip < strips; strip += 1.0)
-                    {
-                        const glm::dvec2 from = corner[0] + across * (strip / strips);
-                        corridors.Add({ glm::vec2(from), glm::vec2(from + along), static_cast<f32>(glm::length(across) / strips) });
-                    }
+                    if (!corridors[i].IsValid())
+                        corridors.RemoveAt(i);
                 }
+                if (added == 0 || corridors.Num() - first != added)
+                    OLO_CORE_ERROR("[Kestrel.Construction] Record {} has ground that cannot be cleared: trees stay on it.", record.Id);
             }
             return Verdict::Accept(); });
         if (!read.Accepted)
             return; // The terrain is not readable yet: the next step asks again.
         if (!field->SetForestClearings({ corridors.GetData(), static_cast<sizet>(corridors.Num()) }))
-            OLO_CORE_ERROR("[Kestrel.Construction] The terrain refused the ground cleared at the lift stations: its trees stay.");
+        {
+            OLO_CORE_ERROR("[Kestrel.Construction] The terrain refused the cleared ground: its trees stay.");
+            return; // Not projected: the next step asks again.
+        }
         site.ProjectedForest = projection;
     }
 

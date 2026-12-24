@@ -829,6 +829,7 @@ namespace Kestrel.UI
             bool ratingOpened = m_Reputation.Update();
             if (ratingOpened)
             {
+                m_Problems.Close();
                 if (m_Advance.IsOpen)
                     m_Advance.Close();
                 m_Research.Close();
@@ -849,6 +850,7 @@ namespace Kestrel.UI
             bool problemsOpened = m_Problems.Update(m_View);
             if (problemsOpened)
             {
+                m_Reputation.Close();
                 Select(-1, 0);
                 m_Research.Close();
                 m_Finance.Close();
@@ -880,7 +882,7 @@ namespace Kestrel.UI
                 m_PanelIsNewer |= menuOpened;
                 m_MenuWasOpen = m_Dock.IsMenuOpen;
             }
-            m_PanelIsNewer |= advanceOpened || researchOpened || financeOpened || resortOpened;
+            m_PanelIsNewer |= advanceOpened || researchOpened || financeOpened || resortOpened || ratingOpened;
             if (m_StyledVersion != KestrelStyle.Version)
             {
                 ApplyStyle();

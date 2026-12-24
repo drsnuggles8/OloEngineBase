@@ -849,6 +849,11 @@ namespace Kestrel::LiftLine
                 return Refuse(Refusal::Clearance, std::format("The rope would hang {:.1f} m above the ground {:.0f} m from the bottom station and a {} "
                                                               "allows {:.1f} m. Lower the towers with [, or move the line.",
                                                               nearest.Value, nearest.At, name, geometry.MaxClearance));
+            // The ground levelled for the top station reaches out under the rope that climbs to it (#2157).
+            if (horizontal < 2.0 * geometry.MinSpan)
+                return Refuse(Refusal::Clearance, std::format("The rope comes too close to the ground {:.0f} m from the bottom station: "
+                                                              "{:.1f} m, and a {} needs {:.1f} m. Make the line at least {:.0f} m long, so that a tower can hold the rope up.",
+                                                              nearest.At, nearest.Value, name, nearest.Needed, 2.0 * geometry.MinSpan));
             return Refuse(Refusal::Clearance, std::format("The rope comes too close to the ground {:.0f} m from the bottom station: "
                                                           "{:.1f} m, and a {} needs {:.1f} m. Move the line, or place a tower there with Shift-click.",
                                                           nearest.At, nearest.Value, name, nearest.Needed));
