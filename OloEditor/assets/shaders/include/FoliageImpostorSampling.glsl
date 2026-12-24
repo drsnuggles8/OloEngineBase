@@ -40,12 +40,11 @@ layout(binding = 1) uniform sampler2D u_NormalDepthAtlas; // rgb=obj normal, a=d
 #include "OctahedralImpostor.glsl"
 #include "FoliageInstanceGeometry.glsl"
 
-// Rotate a vector about +Y by angle.
+// Turn a vector about +Y as the near mesh is turned. The atlas is a picture of that
+// mesh: turned the other way, a rock face looks into its own slope.
 vec3 rotateY(vec3 v, float angle)
 {
-    float c = cos(angle);
-    float s = sin(angle);
-    return vec3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c);
+    return foliageInstanceRotation(angle) * v;
 }
 
 struct ImpostorSample

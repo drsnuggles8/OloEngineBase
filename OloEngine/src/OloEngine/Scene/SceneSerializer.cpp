@@ -1587,6 +1587,8 @@ namespace OloEngine
                 layer.MinHeight = layerNode["MinHeight"].as<f32>(layer.MinHeight);
                 layer.MaxHeight = layerNode["MaxHeight"].as<f32>(layer.MaxHeight);
                 layer.RandomRotation = layerNode["RandomRotation"].as<bool>(layer.RandomRotation);
+                layer.FaceDownhill = layerNode["FaceDownhill"].as<bool>(layer.FaceDownhill);
+                layer.FollowsForest = layerNode["FollowsForest"].as<bool>(layer.FollowsForest);
 
                 // Species habitat rules, clumping and ground contact (issue
                 // #1254). Every float here reaches the placement generator,
@@ -5761,6 +5763,8 @@ namespace OloEngine
                     out << YAML::Key << "MinHeight" << YAML::Value << layer.MinHeight;
                     out << YAML::Key << "MaxHeight" << YAML::Value << layer.MaxHeight;
                     out << YAML::Key << "RandomRotation" << YAML::Value << layer.RandomRotation;
+                    out << YAML::Key << "FaceDownhill" << YAML::Value << layer.FaceDownhill;
+                    out << YAML::Key << "FollowsForest" << YAML::Value << layer.FollowsForest;
                     // Species habitat rules, clumping and ground contact (issue
                     // #1254) — written unconditionally so a round-trip is
                     // lossless even for a layer that leaves every rule off; the

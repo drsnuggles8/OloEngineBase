@@ -2303,6 +2303,7 @@ namespace OloEngine
         renderData.LeafTransmissionPower = finiteOr(layer.TransmissionPower, 4.0f, 1.0f, 64.0f);
         renderData.LeafTransmissionWrap = finiteOr(layer.TransmissionWrap, 0.5f, 0.0f, 1.0f);
         renderData.LeafTransmissionAmbient = finiteOr(layer.TransmissionAmbient, 0.35f, 0.0f, 4.0f);
+        renderData.SnowBySlope = !layer.FollowsForest;
 
         // Octahedral impostor LOD (issue #433): store the per-layer params and
         // bake/re-bake the atlas from the layer mesh if needed.
@@ -2337,9 +2338,11 @@ namespace OloEngine
             if (!m_ImpostorDepthShader)
                 m_ImpostorDepthShader = Shader::Create("assets/shaders/Foliage_Impostor_Depth.glsl");
             const f32 radius = FoliageImpostorBoundsRadius(renderData.Impostor.Radius);
-            renderData.BoundsProfile.m_HalfExtentXZHeightScaled = std::max(renderData.BoundsProfile.m_HalfExtentXZHeightScaled, radius);
-            renderData.BoundsProfile.m_MinY = std::min(renderData.BoundsProfile.m_MinY, 0.5f - radius);
-            renderData.BoundsProfile.m_MaxY = std::max(renderData.BoundsProfile.m_MaxY, 0.5f + radius);
+            const glm::vec3& center = renderData.Impostor.Center;
+            renderData.BoundsProfile.m_HalfExtentXZHeightScaled =
+                std::max(renderData.BoundsProfile.m_HalfExtentXZHeightScaled, glm::length(glm::vec2(center.x, center.z)) + radius);
+            renderData.BoundsProfile.m_MinY = std::min(renderData.BoundsProfile.m_MinY, center.y - radius);
+            renderData.BoundsProfile.m_MaxY = std::max(renderData.BoundsProfile.m_MaxY, center.y + radius);
         }
         // The NEAR field names the representation, because that is what the
         // instance's bounds and its material assignment are derived from:
@@ -4804,6 +4807,7 @@ namespace OloEngine
                     foliageUBOData.FadeStart = shorter ? std::min(draw.FadeStart, 0.8f * m_CasterDistance) : draw.FadeStart;
                     foliageUBOData.ImpostorParams0 = glm::vec4(layer.Impostor.FramesPerAxis, layer.Impostor.Hemi ? 1.0f : 0.0f, layer.ImpostorStartDistance, layer.ImpostorTransitionBand);
                     foliageUBOData.ImpostorParams1 = glm::vec4(1.0f, layer.Impostor.Radius, 0.5f, 0.0f);
+                    foliageUBOData.ImpostorAnchor = glm::vec4(layer.Impostor.Center, layer.SnowBySlope ? 1.0f : 0.0f);
                     HeapBinding::BindTextureOrOffset(ShaderBindingLayout::TEX_DIFFUSE, layer.Impostor.Albedo->GetRHIHandle(), RHI::HeapSlotLifetime::Persistent);
                     HeapBinding::BindTextureOrOffset(ShaderBindingLayout::TEX_SPECULAR, layer.Impostor.NormalDepth->GetRHIHandle(), RHI::HeapSlotLifetime::Persistent);
                 }
@@ -5433,6 +5437,7 @@ namespace OloEngine
                 info.LeafTransmissionPower = layer.LeafTransmissionPower;
                 info.LeafTransmissionWrap = layer.LeafTransmissionWrap;
                 info.LeafTransmissionAmbient = layer.LeafTransmissionAmbient;
+                info.SnowBySlope = layer.SnowBySlope;
 
                 // Octahedral impostor (issue #433) — only when the atlas baked OK,
                 // and only for the CARD draw: the impostor IS the far-field card,
@@ -5448,6 +5453,7 @@ namespace OloEngine
                     info.ImpostorStartDistance = layer.ImpostorStartDistance;
                     info.ImpostorTransitionBand = layer.ImpostorTransitionBand;
                     info.ImpostorRadius = layer.Impostor.Radius;
+                    info.ImpostorCenter = layer.Impostor.Center;
                 }
 
                 if (!bySquare)

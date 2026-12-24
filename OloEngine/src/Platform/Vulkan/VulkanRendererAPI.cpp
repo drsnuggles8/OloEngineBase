@@ -8465,6 +8465,10 @@ namespace OloEngine
             // Everything the body records now resolves to `item`.
             const ScopedVulkanWorkerContext scope(&item);
             const ScopedFrontendRecordingContext frontendScope(item.Frontend);
+            // An item starts with the shader bound at the fork, so its thread needs that
+            // shader's material selection too: a body that binds nothing would otherwise
+            // write no texture offsets, or keep what this thread's last item left.
+            Shader::SetBoundProgramMaterialOffsets(item.CurrentShader != nullptr && item.CurrentShader->UsesMaterialHeapArm());
             try
             {
                 body(item.ItemIndex);
@@ -8711,8 +8715,9 @@ namespace OloEngine
         // bindless flag and this thread's material selection before the fork.
         //
         // Restore both at the join so a backend switch preserves the caller's
-        // state. Recording workers publish their own material selection when
-        // they bind a shader; they never read this thread's saved value.
+        // state. Recording workers publish their own material selection, that
+        // of the shader their item starts with and then of each they bind;
+        // they never read this thread's saved value.
         const bool seededProgramBindless = Shader::IsBoundProgramBindless();
         const bool seededProgramMaterialOffsets = Shader::ReadsMaterialHeapOffsets();
         Shader::SetBoundProgramBindless(false);

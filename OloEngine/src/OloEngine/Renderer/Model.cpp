@@ -835,6 +835,7 @@ namespace OloEngine
         m_FlipUV = effectiveFlipUV;
         // Per-load state: a reused Model must never inherit the previous file's answer.
         m_SourceIsRigged = false;
+        m_MissedTexture = false;
 
         if (IsModelImportDiagnosticsEnabled())
         {
@@ -1157,6 +1158,13 @@ namespace OloEngine
                     // Without a device the import skipped every map (LoadMaterialTextures), so the
                     // table has empty slots; cache the geometry only, and the next load with a
                     // device re-imports the materials with their maps (#1930).
+                    combinedMeshSource->SetImportedMaterials({});
+                }
+                else if (m_MissedTexture)
+                {
+                    // The table has an empty slot where the file was missing or unreadable. Cached,
+                    // it would keep the material untextured after the file is repaired, because
+                    // nothing else makes this cache entry stale.
                     combinedMeshSource->SetImportedMaterials({});
                 }
                 else if (!ImportedMaterialCodec::CanPersistEveryTexture(combinedMeshSource->GetImportedMaterials()))
@@ -1605,6 +1613,7 @@ namespace OloEngine
 
                     if (!loaded)
                     {
+                        m_MissedTexture = true;
                         OLO_CORE_WARN("Model::LoadMaterialTextures: Failed to load texture '{}' (tried original, filename-only, and directory scan)",
                                       texturePath.string());
                     }

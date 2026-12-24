@@ -1,0 +1,145 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "KESTREL kestrel_conifer.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "RockBlocksMirror"
+  }
+ ],
+ "meshes": [
+  {
+   "name": "RockBlocksMirror",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "RockBlocksMirror",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0,
+    "roughnessFactor": 0.95
+   },
+   "normalTexture": {
+    "index": 1
+   }
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "source": 1,
+   "sampler": 0
+  }
+ ],
+ "images": [
+  {
+   "uri": "RockBlocks_Color.jpg"
+  },
+  {
+   "uri": "RockBlocks_Normal.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "RockBlocksMirror.bin",
+   "byteLength": 349994
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 111000,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 111000,
+   "byteLength": 111000,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 222000,
+   "byteLength": 74000,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 296000,
+   "byteLength": 53994,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 9250,
+   "type": "VEC3",
+   "min": [
+    -10.6795015335083,
+    -4.5739850997924805,
+    -4.200291156768799
+   ],
+   "max": [
+    9.564291954040527,
+    3.57259202003479,
+    2.8536698818206787
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 9250,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 9250,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 26997,
+   "type": "SCALAR"
+  }
+ ]
+}

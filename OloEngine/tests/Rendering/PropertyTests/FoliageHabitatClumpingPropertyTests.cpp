@@ -670,6 +670,30 @@ TEST(FoliageHabitatClumping, SlopeSinkLandsTheDownhillEdgeOnTheGround)
         << "a vertical face must not sink a plant to infinity";
 }
 
+TEST(FoliageHabitatClumping, FaceDownhillTurnsTheMeshesFrontDownTheSlope)
+{
+    f32 tanSlope = 0.0f;
+    const TArray<f32> heights = TiltedField(0.2f, tanSlope); // rises along +X, so downhill is -X
+    FoliageLayer layer;
+    layer.Density = 0.2f;
+    layer.FaceDownhill = true;
+
+    const auto placements = Generate(layer, 0, heights);
+    ASSERT_GT(placements.Num(), 100);
+    f32 least = 1.0f;
+    f32 most = -1.0f;
+    for (const auto& placement : placements)
+    {
+        // The foliage shaders turn the mesh's +Z to (-sin, 0, cos).
+        const f32 rotation = placement.m_Row.RotationHeight.x;
+        EXPECT_GE(std::sin(rotation), std::cos(glm::radians(20.5f))) << "a front that does not look downhill";
+        least = std::min(least, std::cos(rotation));
+        most = std::max(most, std::cos(rotation));
+    }
+    EXPECT_LT(least, -0.2f) << "every instance has the same heading";
+    EXPECT_GT(most, 0.2f) << "every instance has the same heading";
+}
+
 TEST(FoliageHabitatClumping, FlatGroundIsUnaffectedBySlopeSink)
 {
     const auto heights = FlatField(0.4f);

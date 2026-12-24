@@ -377,6 +377,7 @@ namespace OloEngine
         cmd->leafTransmissionPower = leaf.TransmissionPower;
         cmd->leafTransmissionWrap = leaf.TransmissionWrap;
         cmd->leafTransmissionAmbient = leaf.TransmissionAmbient;
+        cmd->snowBySlope = leaf.SnowBySlope;
         // Intern the layer-constant half of the lobe so the DEFERRED path can
         // name it per pixel (issue #1234). A non-leaf layer resolves to
         // kFoliageLeafSlotNone for free — Resolve() short-circuits on strength
@@ -396,6 +397,7 @@ namespace OloEngine
             cmd->impostorStartDistance = impostor.StartDistance;
             cmd->impostorBand = impostor.TransitionBand;
             cmd->impostorRadius = impostor.Radius;
+            cmd->impostorCenter = impostor.Center;
             cmd->impostorParallaxScale = impostor.ParallaxScale;
         }
 

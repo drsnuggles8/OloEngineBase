@@ -11,6 +11,9 @@
 // tree keeps its snow through every hand-over with nothing extra baked.
 // HOW MUCH is the canopy load the game published for the plant's place.
 //
+// Stone (a layer that does not follow the forest) has no boughs for snow to clump on:
+// there it settles by slope alone, on every ledge flat enough to hold it.
+//
 // No extra draw and no extra block: the map's frame rides FoliageParams.
 // Include after FoliageParams.glsl.
 // =============================================================================
@@ -59,6 +62,12 @@ float oloFoliageSnowLump(vec3 plantPos, vec2 foot)
     return mix(smoothstep(0.25, 0.75, lump), 0.5, smoothstep(0.7, 2.0, pixel));
 }
 
+// FoliageLayer::FollowsForest off: rock, not a plant.
+bool oloFoliageSnowOnStone()
+{
+    return u_ImpostorAnchor.w > 0.5;
+}
+
 // Load in [0, 1] at a plant whose foot is at absolute world `absXZ`. 0 when no
 // map is published.
 float oloFoliageSnowLoad(vec2 absXZ)
@@ -69,7 +78,7 @@ float oloFoliageSnowLoad(vec2 absXZ)
 }
 
 // `faceN` is the normal of the side the eye sees (oloFoliageFaceNormal), before
-// any normal map. By its height alone here, so a test can integrate it.
+// any normal map; only stone reads `mappedN`, the normal after it. By its height alone here, so a test can integrate it.
 float oloFoliageSnowCoverFromUp(float load, float up, float clump)
 {
     float held = smoothstep(-0.05, 0.90, up);
@@ -80,13 +89,29 @@ float oloFoliageSnowCoverFromUp(float load, float up, float clump)
            smoothstep(start - 0.22, start + 0.22, held + 0.9 * (clump - 0.5));
 }
 
+// Snow on stone by the height of its normal, normal map included: the first dusting keeps
+// to the level ledges, a deep winter leaves only what is steeper than about 50 degrees bare.
+float oloStoneSnowCoverFromUp(float load, float up, float drift)
+{
+    float hold = mix(1.02, 0.62, load);
+    return smoothstep(0.0, 0.10, load) * smoothstep(hold - 0.09, hold + 0.09, up + 0.16 * (drift - 0.5));
+}
+
+// Where wind left a little more or less of it, 0 to 1, a metre or two across.
+float oloStoneSnowDrift(vec3 plantPos, float pixel)
+{
+    return mix(oloFoliageSnowNoise(plantPos * 0.7 + 5.0), 0.5, smoothstep(0.5, 1.4, pixel));
+}
+
 // `plantPos` is the point relative to the plant's foot, in metres, so clumps stay
 // on their bough. `snowCatch` is 1 unless a leaf map says otherwise.
-float oloFoliageSnowCover(float load, vec3 faceN, vec3 V, vec3 plantPos, float snowCatch)
+float oloFoliageSnowCover(float load, vec3 faceN, vec3 V, vec3 plantPos, float snowCatch, vec3 mappedN)
 {
     float pixel = length(fwidth(plantPos)); // before any branch
     if (load <= 0.004)
         return 0.0;
+    if (oloFoliageSnowOnStone())
+        return oloStoneSnowCoverFromUp(load, mappedN.y, oloStoneSnowDrift(plantPos, pixel));
     // Fades out where the side turns edge-on, so nothing pops as a card turns over.
     float facing = smoothstep(0.0, 0.12, dot(faceN, V));
     // The map moves snow onto the twigs that hold it. It must not take any away: a leaf
@@ -106,6 +131,13 @@ float oloFoliageSnowCoverSpread(float load, vec3 meanN, float normalLength, vec3
         return 0.0;
     float kept = clamp(normalLength, 0.0, 1.0);
     float spread = sqrt((1.0 - kept * kept) / 3.0) * 0.35; // less than its full variance: frame blending shortens it too
+    if (oloFoliageSnowOnStone())
+    {
+        float drift = oloStoneSnowDrift(plantPos, pixel);
+        float sides = 2.0 * spread; // stone shows its ledges, so more of the spread
+        return (oloStoneSnowCoverFromUp(load, meanN.y - sides, drift) + oloStoneSnowCoverFromUp(load, meanN.y, drift) +
+                oloStoneSnowCoverFromUp(load, meanN.y + sides, drift)) / 3.0;
+    }
     float up = meanN.y * kept;
     float clump = oloFoliageSnowClump(plantPos, pixel);
     float facing = smoothstep(0.0, 0.12, dot(meanN, V));

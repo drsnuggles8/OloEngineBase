@@ -215,3 +215,13 @@ ArtPipeline:
       Height: [0.8, 16]
       MaxBelowGround: 2.6
       Pivot: BaseAnchor
+    # Scanned rock a foliage layer plants by the thousand (#2166). It leans with a 48 degree slope, so its lower edge
+    # lies far below its origin. Past its mesh distance the layer draws an impostor.
+    - Kind: RockFace
+      MaxTriangles: 9000
+      MaxTextureSize: 2048
+      MaxTextureMiB: 12
+      MinLodLevels: 1
+      Height: [1.0, 4.0]
+      MaxBelowGround: 4.6
+      Pivot: BaseAnchor

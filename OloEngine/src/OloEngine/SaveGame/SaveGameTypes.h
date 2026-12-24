@@ -86,7 +86,8 @@ namespace OloEngine
     // v66 (#2204, #2095): FoliageLayer::LodSolidFade; UI outlines, painted lines, wrapped text
     //     and counted icons. An older save would also bring back the precipitation lens
     //     effects its scene now turns off.
-    static constexpr u32 kSaveGameFormatVersion = 66;
+    // v67 (#2166): FoliageLayer::FaceDownhill and FollowsForest.
+    static constexpr u32 kSaveGameFormatVersion = 67;
     static constexpr u32 kSaveGameHeaderSize = 128;
 
     // Compression flags (stored in Header.Flags)
