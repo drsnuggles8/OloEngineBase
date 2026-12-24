@@ -53,7 +53,7 @@ The request sets the scope, and the whole request is the deliverable. Three hous
 When a task touched code or assets:
 
 1. **Pre-commit runs itself.** A `Stop` hook runs `pre-commit run --all-files` at the end of every
-   turn. If it reformatted anything, re-stage and commit again; a commit that triggers an auto-fix
+   turn, minus what has not changed since the last clean run. If it reformatted anything, re-stage and commit again; a commit that triggers an auto-fix
    aborting is expected. Don't run `pre-commit` by hand unless it failed. A push in the same turn as
    the edits would race the hook, so a `PreToolUse` guard runs it first and blocks the push if the
    tree changes; re-stage its fixes and push again.

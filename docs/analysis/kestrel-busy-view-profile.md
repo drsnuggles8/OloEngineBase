@@ -116,9 +116,11 @@ them, no zone under Scene::RenderRuntime keeps more than 1 ms of self time it ca
   `Material` into `MeshSubmitDesc` by value, twice per mesh, for 945 lift and building models with
   3,717 meshes: about 10 / 6 ms of copies and their destruction. The descriptor now borrows the
   material. What is left is split into Submit3D::ModelGate, ::ModelDraws (a serial `DrawMesh` per
-  mesh) and ::ModelRecords (GPU Scene records and casters per mesh). Batching the draws onto the
-  submission workers needs the worker branch to match `DrawMesh` first: it skips occlusion
-  culling and the debug route ([#2106](https://github.com/drsnuggles8/OloEngineBase/issues/2106)).
+  mesh) and ::ModelRecords (GPU Scene records and casters per mesh).
+  [#2106](https://github.com/drsnuggles8/OloEngineBase/issues/2106) then sent all models to the
+  submission workers as one batch and kept the records of models that do not change
+  ([mesh-submission-and-retained-records.md](../agent-rules/mesh-submission-and-retained-records.md));
+  its timing is not measured yet.
 - **The frame-fence wait** in `FrameResourceManager::BeginFrame`, which blocks when the GPU is
   behind. It had no zone, so it read as Renderer3D::BeginScene's and, before that, as
   Scene::RenderRuntime's own time. It is GPU time, not CPU work, and is now
@@ -374,6 +376,14 @@ downstream effects. Never add its delta to the delta of another removal.
 | NoShadows | Disable shadow maps |
 | HalfResolution | Halve each cascade dimension with the same split scheme and count |
 | HoldClock | Repeat the initial presentation without advancing the world or carrier motion |
+| RayRecords | Write the crowd's ray records, and on Vulkan build the acceleration structures, although nothing traces them: the cost every frame paid before #2167. Paired at Close and Mountain |
+
+Each frame also counts what it prepared for rays: `crowdRayRecords`, `tlasInstances`, `tlasBuilds`
+and `blasBuilds` (#2167). A RayRecords pair is refused when any frame of its Full side counts one of
+them, when any frame of the other side leaves out a body part (`crowdBodyParts`) or, on Vulkan, an
+instance, or when the two sides stood at different cameras. The total `tlasInstances` cannot show a
+missing guest, because other instances make up for it. So on Vulkan no instance may be refused
+(`tlasSkipped` is 0) and no structure may have failed (`tlasComplete` is true).
 
 Read `report.json` for raw per-run percentiles, GPU subpasses, simulation and paired deltas.
 The census uses one extra frame at the final pose outside timing. Mesh instances count
@@ -382,7 +392,7 @@ to isolate each family. Terrain counts patch draws. Tree lists give card and mes
 outputs per layer. They can overlap during transitions and a missing readback stays null.
 Inspect the actual frames before accepting any optimization.
 
-The probes campaign only frames Close. For other poses, run `--campaign visual` or
+The probes campaign frames Close, and Mountain for RayRecords only. For other poses, run `--campaign visual` or
 `--campaign tour` twice with the same options and a new `--output`, once with `--probe <name>`
 and once with `--probe Full`. Both sides then take the same profiled path. Narrow a visual run
 with `--pose station --path Forward --mode native`; each path and mode otherwise adds a cell and a

@@ -2,6 +2,7 @@
 
 #include "OloEngine/Terrain/TerrainHeightSampling.h"
 #include "OloEngine/Terrain/TerrainData.h"
+#include "OloEngine/Terrain/TerrainMaterial.h"
 #include "OloEngine/Terrain/TerrainOpenGround.h"
 #include "OloEngine/Math/Math.h"
 #include "OloEngine/Particle/SimplexNoise.h"
@@ -102,8 +103,31 @@ namespace OloEngine
         return m_Form;
     }
 
+    const TerrainFormLayers& TerrainData::ResolveFormLayers(const TerrainMaterial* material)
+    {
+        if (!m_Recipe || !m_Recipe->Form || !material || material->GetLayerCount() == 0)
+        {
+            m_FormLayers = {};
+            m_FormLayerNames.Reset();
+            return m_FormLayers;
+        }
+        const i32 count = static_cast<i32>(material->GetLayerCount());
+        bool same = m_FormLayerNames.Num() == count;
+        for (i32 i = 0; same && i < count; ++i)
+            same = m_FormLayerNames[i] == material->GetLayer(static_cast<u32>(i)).Name;
+        if (same)
+            return m_FormLayers;
+        m_FormLayerNames.Reset();
+        for (i32 i = 0; i < count; ++i)
+            m_FormLayerNames.Add(material->GetLayer(static_cast<u32>(i)).Name);
+        m_FormLayers = TerrainFormLayers::Resolve(*m_Recipe->Form, *material);
+        return m_FormLayers;
+    }
+
     void TerrainData::ForgetForm()
     {
+        m_FormLayers = {};
+        m_FormLayerNames.Reset();
         m_Form = nullptr;
         m_SurveyedHeights.Reset();
         m_FormTried = false;

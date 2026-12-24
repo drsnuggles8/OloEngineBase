@@ -132,6 +132,26 @@ if ($slots -gt 63) {
     $slots = 63
 }
 
+# Waits for one of $Handles for up to $timeout seconds of time this process was RUNNING, in slices of
+# a quarter second. build-lock.ps1 freezes a whole build while a GPU timing run measures (#2158), and a
+# wait whose time runs out meanwhile would let every frozen waiter link at once on resume. A slice the
+# process was frozen in comes back late and does not count at all, or a freeze in the last one would end
+# the wait. Windows does not tell a process that it was suspended, so a freeze of under half a second
+# looks like a late slice and can cost up to that slice.
+# Returns the index, or WaitTimeout; an AbandonedMutexException passes through to the caller.
+function Wait-Permit([System.Threading.WaitHandle[]] $Handles) {
+    $waited = 0
+    $clock = [System.Diagnostics.Stopwatch]::new()
+    while ($true) {
+        $slice = [math]::Max(0, [math]::Min(0.25, $timeout - $waited))
+        $clock.Restart()
+        $index = [System.Threading.WaitHandle]::WaitAny($Handles, [TimeSpan]::FromSeconds($slice))
+        if ($index -ne [System.Threading.WaitHandle]::WaitTimeout) { return $index }
+        if ($clock.Elapsed.TotalSeconds -lt $slice + 0.25) { $waited += $slice }
+        if ($waited -ge $timeout) { return $index }
+    }
+}
+
 $mutexes  = @()
 $acquired = -1          # index of the permit we hold; -1 = none
 $bigMutex = $null
@@ -147,7 +167,7 @@ if ($slots -gt 0 -and (Test-BigLink $cmd)) {
             $bigHeld = $bigMutex.WaitOne(0)
             if (-not $bigHeld) {
                 Write-Host "[link-semaphore] another big link is running -- waiting (one engine-sized link at a time)"
-                $bigHeld = $bigMutex.WaitOne([TimeSpan]::FromSeconds($timeout))
+                $bigHeld = (Wait-Permit @($bigMutex)) -eq 0
             }
         } catch [System.Threading.AbandonedMutexException] {
             $bigHeld = $true
@@ -174,7 +194,7 @@ if ($slots -gt 0) {
         # WaitAny takes the FIRST free permit rather than queueing on a particular one, so
         # permits stay interchangeable and no linker waits behind a specific slot.
         try {
-            $acquired = [System.Threading.WaitHandle]::WaitAny($mutexes, [TimeSpan]::FromSeconds($timeout))
+            $acquired = Wait-Permit $mutexes
         } catch [System.Threading.AbandonedMutexException] {
             # The previous owner died without releasing. THE MUTEX IS OURS -- an abandoned
             # wait is a successful acquisition that also reports the abandonment. This is

@@ -40,10 +40,10 @@ namespace OloEngine
             return mean < 0.5f ? 2.0f * mean * mean : 1.0f - 2.0f * (1.0f - mean) * (1.0f - mean);
         }
 
-        // u_TerrainOpenGround.
-        [[nodiscard]] inline glm::vec4 PackParams(bool drawn, f32 nearMetres, f32 farMetres)
+        // u_TerrainOpenGround. Without its turf layer (-1) open ground is not drawn.
+        [[nodiscard]] inline glm::vec4 PackParams(i32 turfLayer, f32 nearMetres, f32 farMetres)
         {
-            return drawn ? glm::vec4(1.0f, nearMetres, farMetres, 0.0f) : glm::vec4(0.0f);
+            return turfLayer >= 0 ? glm::vec4(1.0f, nearMetres, farMetres, static_cast<f32>(turfLayer)) : glm::vec4(0.0f);
         }
     } // namespace TerrainOpenGround
 } // namespace OloEngine

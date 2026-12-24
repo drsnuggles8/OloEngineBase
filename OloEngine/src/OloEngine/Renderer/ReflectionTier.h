@@ -189,7 +189,7 @@ namespace OloEngine
             case ReflectionTierFallbackReason::AccelerationStructureEmpty:
                 return "no TLAS has been built yet, so there is nothing to trace against";
             case ReflectionTierFallbackReason::AccelerationStructureWithheld:
-                return "the TLAS is withheld: vegetation could not be traced complete within its budget, or its producer failed (see olo_rt_scene_stats vegetation.pressure)";
+                return "the TLAS is withheld because it would miss part of the scene: vegetation could not be traced complete within its budget or its producer failed (see olo_rt_scene_stats vegetation.pressure), or a structure could not be built (sceneComplete)";
             case ReflectionTierFallbackReason::GPUSceneUnavailable:
                 return "the GPU Scene tables are unavailable, so a ray hit could not be shaded";
             case ReflectionTierFallbackReason::TargetUnavailable:

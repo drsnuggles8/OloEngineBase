@@ -19,6 +19,7 @@
 #include "OloEngine/Scripting/VisualScript/VisualScriptGraph.h"
 #include "OloEngine/Scripting/VisualScript/VisualScriptNodeRegistry.h"
 #include "OloEngine/Scripting/VisualScript/VisualScriptSystem.h"
+#include "TestPaths.h"
 
 #include <gtest/gtest.h>
 #include <sol/sol.hpp>

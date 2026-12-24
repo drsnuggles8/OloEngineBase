@@ -26,6 +26,7 @@
 #include "OloEngine/Renderer/Framebuffer.h"
 #include "OloEngine/Renderer/GBuffer.h"
 #include "OloEngine/Renderer/GPUResourceQueue.h"
+#include "OloEngine/Renderer/Occlusion/OcclusionCuller.h"
 #include "OloEngine/Renderer/Occlusion/OcclusionQueryPool.h"
 #include "OloEngine/Renderer/Occlusion/OcclusionState.h"
 #include "OloEngine/Renderer/OITBlendState.h"
@@ -47,6 +48,7 @@
 #include "OloEngine/Renderer/VirtualGeometry/VirtualMeshRegistry.h"
 #include "OloEngine/Renderer/Water/WaterRainRippleSystem.h"
 #include "OloEngine/Renderer/Water/WaterSpraySystem.h"
+#include "OloEngine/Snow/SnowRelief.h"
 
 #include <algorithm>
 #include <array>
@@ -59,6 +61,32 @@ namespace OloEngine
 {
     namespace
     {
+        // The Snow block's lanes for a published map (issue #2165).
+        void PackSnowSurface(SnowUBOData& gpu, const SnowSurfaceSettings& look, const SnowSurfaceMap& map,
+                             const glm::mat4& projection, f32 viewHeight, u32 detail)
+        {
+            gpu.MapU = glm::vec4(map.GetWorldToU(), static_cast<f32>(map.GetColumns()));
+            gpu.MapV = glm::vec4(map.GetWorldToV(), static_cast<f32>(map.GetRows()));
+            // abs: projection[1][1] is negative on Vulkan.
+            const f32 focal = std::max(std::abs(projection[1][1]), 1e-3f);
+            gpu.MapInfo = glm::vec4(SnowSurfaceMap::kMaxDepthMetres, 2.0f / (focal * std::max(viewHeight, 1.0f)), static_cast<f32>(detail),
+                                    static_cast<f32>(map.GetRunColumns()));
+            const f32 wind = glm::radians(look.WindDirectionDegrees);
+            gpu.WindAndOutside = glm::vec4(std::sin(wind), std::cos(wind), map.GetOutsideRange());
+            for (i32 i = 0; i < 8; ++i)
+                gpu.OutsideDepth[i / 4][i % 4] = map.GetOutsideDepth()[static_cast<sizet>(i)];
+            gpu.SurfaceShape = glm::vec4(look.SlopeStart, look.SlopeFull, look.HalfCoverDepth, look.GroomerWidth);
+            gpu.SurfaceShape2 = glm::vec4(look.CorduroySpacing, map.GetOutsideTypical());
+            gpu.TreeSnow = glm::vec4(look.TreeAlbedo, look.TreeSnow);
+            const std::array looks{ &look.Powder, &look.Packed, &look.Groomed, &look.Tracked, &look.Ice, &look.Wet };
+            for (i32 i = 0; i < 6; ++i)
+            {
+                const SnowSurfaceLook& one = *looks[static_cast<sizet>(i)];
+                gpu.Look[i] = glm::vec4(one.Albedo, one.Roughness);
+                gpu.LookRelief[i / 4][i % 4] = one.Relief;
+            }
+        }
+
         // Whether the skin diffusion pass runs this frame. The ONE place the
         // answer is decided, because three sites need the same one: the
         // pass's own settings, the scratch target's declaration and the
@@ -1078,16 +1106,13 @@ namespace OloEngine
         data.Frame.Stats.Reset();
         data.Frame.CommandCounter = 0;
 
-        // Advance occlusion culling frame (reads back previous frame's query results).
+        // Advance the occlusion culling frame and take the answers that arrived.
+        // The frame number advances with culling off too: it is how an object
+        // notices that it was not tested for a while (OcclusionState).
+        OcclusionCuller::GetInstance().BeginView(OcclusionViewerBounds(data.View.ViewMatrix, data.View.ProjectionMatrix));
+        OcclusionStateManager::GetInstance().BeginFrame();
         if (data.OcclusionCullingEnabled)
-        {
-            data.Frame.OcclusionResultsAvailable = OcclusionQueryPool::GetInstance().BeginFrame();
-            OcclusionStateManager::GetInstance().BeginFrame();
-        }
-        else
-        {
-            data.Frame.OcclusionResultsAvailable = false;
-        }
+            OcclusionQueryPool::GetInstance().BeginFrame(OcclusionStateManager::GetInstance().GetCurrentFrame());
 
         {
             // Camera-relative (issue #429): the view / view-projection are
@@ -1171,32 +1196,6 @@ namespace OloEngine
             data.Shadow->GetAtlasHandle(),
             data.Shadow->GetCSMRawHandle(),
             data.Shadow->GetAtlasRawHandle());
-
-        // Initialize parallel scene context with immutable frame data.
-        data.ParallelContext.ViewMatrix = data.View.ViewMatrix;
-        data.ParallelContext.ProjectionMatrix = data.View.ProjectionMatrix;
-        data.ParallelContext.ViewProjectionMatrix = data.View.ViewProjectionMatrix;
-        data.ParallelContext.ViewPosition = data.View.ViewPos;
-        data.ParallelContext.CullViewPosition = data.View.CullViewPos;
-        data.ParallelContext.LODView = data.View.LODView;
-        data.ParallelContext.ViewFrustum = data.View.ViewFrustum;
-        data.ParallelContext.FrustumCullingEnabled = data.FrustumCullingEnabled;
-        data.ParallelContext.DynamicCullingEnabled = data.DynamicCullingEnabled;
-
-        // Cache shader references for parallel access.
-        // Route PBR shader slot to the G-Buffer write variant in Deferred mode
-        // so parallel-submission workers pick the correct program without
-        // needing to query RendererSettings per draw.
-        const bool deferredActive = (data.Settings.Path == RenderingPath::Deferred);
-        data.ParallelContext.PBRShader = (deferredActive && data.PBRGBufferShader)
-                                             ? data.PBRGBufferShader
-                                             : data.PBRShader;
-        data.ParallelContext.PBRSkinnedShader = (deferredActive && data.PBRGBufferSkinnedShader)
-                                                    ? data.PBRGBufferSkinnedShader
-                                                    : data.PBRSkinnedShader;
-        data.ParallelContext.LightCubeShader = data.LightCubeShader;
-        data.ParallelContext.SkyboxShader = data.SkyboxShader;
-        data.ParallelContext.QuadShader = data.QuadShader;
 
         data.Frame.ParallelSubmissionActive = false;
     }
@@ -2649,8 +2648,15 @@ namespace OloEngine
             data.SceneEffectsGPU.DRS->SetData(&data.SceneEffectsGPU.DRSData, DRSUBOData::GetSize());
         }
 
+        // The snow map a game published (issue #2165). Uploading does nothing
+        // on a frame that changed nothing.
+        const bool snowMapped = data.Scene.Snow.Surface.Enabled && data.Scene.SnowSurface && data.Scene.SnowSurface->Upload();
+        CommandDispatch::SetSnowSurfaceTextures(snowMapped ? data.Scene.SnowSurface->GetStateHandle() : RHI::ResourceHandle{},
+                                                snowMapped ? data.Scene.SnowSurface->GetRunHandle() : RHI::ResourceHandle{},
+                                                snowMapped ? SnowRelief::GetTexture() : RHI::ResourceHandle{});
+
         // Upload snow settings to GPU
-        if (data.Scene.Snow.Enabled)
+        if (data.Scene.Snow.Enabled || snowMapped)
         {
             const auto& snow = data.Scene.Snow;
             auto& gpu = data.SceneEffectsGPU.SnowData;
@@ -2658,7 +2664,11 @@ namespace OloEngine
             gpu.AlbedoAndRoughness = glm::vec4(snow.Albedo, snow.Roughness);
             gpu.SSSColorAndIntensity = glm::vec4(snow.SSSColor, snow.SSSIntensity);
             gpu.SparkleParams = glm::vec4(snow.SparkleIntensity, snow.SparkleDensity, snow.SparkleScale, snow.NormalPerturbStrength);
-            gpu.Flags = glm::vec4(1.0f, snow.WindDriftFactor, 0.0f, 0.0f);
+            gpu.Flags = glm::vec4(1.0f, snow.WindDriftFactor, snowMapped ? 1.0f : 0.0f, snow.Enabled ? 1.0f : 0.0f);
+            if (snowMapped)
+                PackSnowSurface(gpu, snow.Surface, *data.Scene.SnowSurface, data.View.ProjectionMatrix,
+                                static_cast<f32>(FrameCorePasses.Scene ? FrameCorePasses.Scene->GetFramebufferSpecification().Height : 0u),
+                                data.Settings.SnowDetail);
             data.SceneEffectsGPU.Snow->SetData(&gpu, SnowUBOData::GetSize());
 
             // SSS blur parameters
@@ -3840,6 +3850,7 @@ namespace OloEngine
                 board.Scene.FluidSceneDepthSnapshot = allocateAttachmentSnapshot("FluidSceneDepthSnapshot", RGResourceFormat::Depth24Stencil8);
                 board.Scene.GroomSceneDepthSnapshot = allocateAttachmentSnapshot("GroomSceneDepthSnapshot", RGResourceFormat::Depth24Stencil8);
                 board.Scene.GroomSceneEntitySnapshot = allocateAttachmentSnapshot("GroomSceneEntitySnapshot", RGResourceFormat::R32Int);
+                board.Scene.DecalSceneEntitySnapshot = allocateAttachmentSnapshot("DecalSceneEntitySnapshot", RGResourceFormat::R32Int);
                 if (pipeline.RenderStreamPasses.Water && pipeline.RenderStreamPasses.Water->HasSubmittedCommands())
                 {
                     RGResourceDesc waterDepth;
@@ -6315,6 +6326,7 @@ namespace OloEngine
         FrameCorePasses.RayTracingScene->SetGroomSurfaceCache(&Renderer3D::GetGroomSurfaceCache());
         FrameCorePasses.RayTracingScene->SetDeformedSurfaceCache(&Renderer3D::GetDeformedSurfaceCache());
         FrameCorePasses.RayTracingScene->SetRayTracingProbe(&Renderer3D::GetRayTracingProbe());
+        FrameCorePasses.RayTracingScene->SetRayTracingDemand(&Renderer3D::GetRayTracingDemand());
 
         FrameCorePasses.Scene = Ref<SceneRenderPass>::Create();
         FrameCorePasses.Scene->SetName("ScenePass");

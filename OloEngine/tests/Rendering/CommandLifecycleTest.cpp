@@ -403,7 +403,7 @@ namespace
     {
         FrameDataBuffer& frame = FrameDataBufferManager::Get();
         frame.PrepareForParallelSubmission();
-        bucket.PrepareForParallelSubmission();
+        bucket.PrepareForParallelSubmission(static_cast<u32>(sources.size()));
 
         workerAllocators.clear();
         for (u32 w = 0; w < kWorkers; ++w)
@@ -442,14 +442,14 @@ namespace
                             cmd.needsBoneOffsetRemap = true;
                         }
                         CommandPacket* packet = allocator.CreateCommandPacket(cmd, sources[s].Meta);
-                        bucket.SubmitPacketParallel(packet, w);
+                        bucket.SubmitPacketParallel(packet, static_cast<u32>(s));
                     } });
             }
         }
 
         // EndParallelSubmission's order: scratch merge, command merge, remap.
         frame.MergeScratchBuffers();
-        bucket.MergeThreadLocalCommands();
+        bucket.MergeParallelCommands();
         bucket.RemapBoneOffsets(frame);
     }
 } // namespace
@@ -746,8 +746,8 @@ TEST_F(CommandLifecycleTest, NegativeControl_BucketOperationsAfterFreezeAreRefus
     bucket.SortCommands(); // unsorted and frozen: reordering would be an edit
     bucket.BatchCommands(m_Allocator);
     bucket.RemapBoneOffsets(FrameDataBufferManager::Get());
-    bucket.PrepareForParallelSubmission();
-    bucket.MergeThreadLocalCommands();
+    bucket.PrepareForParallelSubmission(4);
+    bucket.MergeParallelCommands();
 
     EXPECT_EQ(Raised(Violation::BucketMutatedAfterFreeze), 8u);
     EXPECT_EQ(bucket.GetCommandCount(), 4u) << "A refused submission still changed the bucket";

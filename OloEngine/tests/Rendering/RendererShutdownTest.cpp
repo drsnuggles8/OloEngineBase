@@ -399,13 +399,16 @@ namespace OloEngine::Tests
         // Every scene view but the main one is released whole, one DestroyView each.
         const bool destroysExtraViews = shutdownBody.find("DestroyView(view);") != std::string::npos;
 
-        // Every member named in a note("Name", s_Data.Member != nullptr) line.
-        const std::regex noteRe(R"RX(note\(\s*"([A-Za-z0-9_]+)"\s*,\s*s_Data\.([A-Za-z0-9_]+))RX");
+        // Every member named in a note("Name", s_Data.Member != nullptr) line, and the member inside it if
+        // the line names one: the scene state holds a resource among plain settings.
+        const std::regex noteRe(R"RX(note\(\s*"([A-Za-z0-9_]+)"\s*,\s*s_Data\.([A-Za-z0-9_]+)(?:\.([A-Za-z0-9_]+) != nullptr)?)RX");
         std::vector<std::string> members;
+        std::vector<std::string> inner;
         for (auto it = std::sregex_iterator(diagnosticsBody.begin(), diagnosticsBody.end(), noteRe);
              it != std::sregex_iterator(); ++it)
         {
             members.push_back((*it)[2].str());
+            inner.push_back((*it)[3].str());
         }
 
         ASSERT_FALSE(members.empty())
@@ -413,15 +416,17 @@ namespace OloEngine::Tests
                "which would make this test silently vacuous";
 
         std::vector<std::string> notReleased;
-        for (const std::string& member : members)
+        for (sizet i = 0; i < members.size(); ++i)
         {
+            const std::string& member = members[i];
+            const bool innerReleased = !inner[i].empty() && teardown.find("s_Data." + member + "." + inner[i] + " = nullptr;") != std::string::npos;
             // Accept Ref/object release calls and RHI query-array deletion.
             const std::string pattern =
                 "(s_Data\\." + member + "(\\.Reset\\(\\)|->Shutdown\\(\\)|\\.Shutdown\\(\\))|" +
                 "RenderCommand::DeleteQueries\\(s_Data\\." + member + "\\))";
             const std::regex releaseRe(pattern);
             const bool releasedByDestroyView = member == "Views" && destroysExtraViews;
-            if (!releasedByDestroyView && !std::regex_search(teardown, releaseRe))
+            if (!releasedByDestroyView && !innerReleased && !std::regex_search(teardown, releaseRe))
             {
                 notReleased.push_back(member);
             }

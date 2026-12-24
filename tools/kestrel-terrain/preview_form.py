@@ -666,13 +666,13 @@ def mountain_light(near_shade, far_shade, x, y, z):
 
 @nb.njit
 def haze_depth(eye_y, y, distance, density, falloff, offset):
-    """The thicker of the even haze and the one that lies in the valleys."""
+    """The haze that lies in the valleys; the even one is off in KestrelStart.olo (FogSettings, Mode 0)."""
     if falloff <= 0:
         return density * distance
     a, b = math.exp(-falloff * (eye_y - offset)), math.exp(-falloff * (y - offset))
     drop = eye_y - y
     lying = (b - a) / (falloff * drop) if abs(drop) > 0.001 else a
-    return density * distance * max(lying, 1.0)
+    return density * distance * lying
 
 
 @nb.njit(parallel=True)

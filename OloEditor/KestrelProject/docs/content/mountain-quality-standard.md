@@ -107,12 +107,25 @@ Now has half the haze of round one, as the owner asked. That is the clear end of
 clearest. The settings: 1.75 · 10⁻⁵ per metre at 1500 m, three times that on the valley floor, up to 2.2 times that with the sun
 below 25°, and 55 % of it clean air (`KestrelStart.olo`).
 
+**Changed since that table was measured**: the haze by distance alone is off. On 2026-12-24 the owner saw a haze by distance in the game and
+allowed at most 8 % of it, because more hid the valley from high above. What is left lies in the valleys. Share of the ground it covers in green light on
+a clear day (blue light: 1.6 times that):
+
+| Sight line | Noon | Low sun |
+|---|---:|---:|
+| 5 km up, down to the valley floor, 8 km | 5 % | 10 % |
+| first view of a new game, to a ridge 5 km / 10 km away | 4 % / 8 % | 8 % / 16 % |
+| same, to a summit 20 km away | 9 % | 19 % |
+| along the valley floor, 3 km | 14 % | 28 % |
+
+The far ranges get less than the previews showed (30 % at 20 km). Whether that is enough for lines 16 and 17 is judged in the game.
+
 ## Sun and sky
 
 **A proposal, seen only in previews.** The game does not have it, and the owner has not judged it. The settings belong to #2166, the new sky
 to #2190 ([design note](../../../../docs/design/clear-air-sky.md)).
 
-What the start scene uses on 2026-12-23 (`KestrelStart.olo`): the engine's day sky (Preetham's formulas of 1999) with its default
+What the start scene used on 2026-12-23, before #2215 gave it a stronger sun, another tone curve and an automatic exposure: the engine's day sky (Preetham's formulas of 1999) with its default
 turbidity 2.5 and sky exposure 0.1, a sun of strength 2.1, and no tone curve or exposure of its own, so the engine's
 defaults: the Reinhard curve at exposure 1. Worked out from those formulas for a sun 27° high:
 
@@ -170,6 +183,10 @@ and fresh gravel.
 
 The change at 40 to 120 m cannot be seen only if both sides agree. So, up close:
 
+Built since. Points 2 and 7 did not come out as asked: the meadow of `KestrelStart.olo` has a mean of 0.070, 0.094, 0.021, half as bright
+and greener. Open ground now takes its turf's mean from that layer, so there is no edge, and the far slopes are greener than in the
+previews. Rock and scree have 0.104, 0.097, 0.076 and 0.122, 0.119, 0.090, a fifth darker than open ground's.
+
 1. **A terrain layer named `Meadow`.** Open ground is drawn only for a terrain that has it; until then the log has a warning and the
    layers stay at every distance. Rock and scree layers keep the names in the recipe (`RockLayer`, `ScreeLayer`).
 2. **The same mean colours**, linear: meadow 0.138, 0.122, 0.055 (as built today: 0.135, 0.118, 0.055). The shader already tints the layers by the
@@ -191,9 +208,8 @@ How much lies is the simulation's, how it looks is the winter look's (#2165). Th
 holds five times what fell and a scoured rib a fifth. Snow slides off what is steeper than 49 to 60° at the finest slope there is,
 and needs more depth to bury a block than to bury turf.
 
-The game does not do this yet. #2165 draws the snow, on its own branch, by depth and by the slope of the 30 m ground: its edges would be as round as that
-ground. Once both are on one branch, its shader has to read the drift and the finer slope. That is a change of a few lines and the
-first thing to do then.
+The game does the same (`OloSnowPlace` in `include/SnowSurface.glsl`), with one exception: on a groomed run lies what the simulation says, because
+a machine spreads what the wind piled up. No picture of it from the game exists yet.
 
 ## The choice: how to add shape
 
@@ -229,10 +245,12 @@ just below the crests, which shape alone does not give away.
 - **Broad light and dark on a near slope.** At 26 m across its contrast is 16 %; the one photograph that could be measured at that
   size has 7 %.
 - **The forest in the previews is a stand-in**: cones placed by a rule of their own. The real one belongs to #2092 and #2093.
-- **Snow edges in the game**: [see above](#snow).
+- **Snow edges in the game**: written, [not seen yet](#snow).
 - **Sun and sky in the game**: [see above](#sun-and-sky).
 - **The forest still follows the old slope.** Trees are planted by the slope of the satellite model, so false steep edges leave
   bald spots in a wood. Planting by the surveyed slope is a change to the forest and belongs to #2166.
-- The scree layer: up close the shares get their own material once #2166 brings a scree layer.
 - **Far mountains** are surveyed every 39 m. Their ledges and snow edges below that size are a pattern, not the place.
-- Rock objects (#2166) could stand where the form says rock.
+- **Rock objects** (#2166) stand where the `Cliff` layer has weight and the ground of the simulation is steeper than 38 to 40°. That layer now has the
+  form's rock, so false rock on wooded slopes loses its blocks, and a real face on ground the satellite model has too flat gets none.
+- **Dry meadow and heath** are ground layers of their own up close (#2166); from 120 m on, open ground draws both from the cover map. Whether
+  the change between 40 and 120 m can be seen is judged in the game.

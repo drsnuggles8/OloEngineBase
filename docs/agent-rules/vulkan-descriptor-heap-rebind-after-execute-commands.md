@@ -75,16 +75,19 @@ hold and `OLO_VULKAN_NO_DEPTH_RECLAIM_HOLD`, and the inline cascades and `OLO_VU
 
 #1198 also needed a second engine bug, fixed on 2026-09-23 by `ecfcf9753`. A draw recorded in a
 forked item took the engine-heap arm of `WriteMaterialHeapOffsets` and wrote lane value 0. Aftermath
-mapped the fault to `PBR_MultiLight.glsl` `OLO_MAT_ALBEDO`, which samples by **byte** offset, and
-heap byte 0 is reserved entry #0. That is why #1198 was an application fragment shader reading a
-"descriptor nobody wrote": a shader-heap byte offset of 0 is never a null.
+mapped the fault to `PBR_MultiLight.glsl` `OLO_MAT_ALBEDO`, which indexes the heap from its
+first byte, where reserved entry #0 is. That is why #1198 was an application fragment shader reading a
+"descriptor nobody wrote": on a device with a reserved range, a shader-heap
+index of 0 is never a null.
 
 ## Traps
 
 - **"No command names the freed image" does not clear the engine.** The descriptor that named it was
   in the implementation's region of the engine's own heap. Dump the heap.
-- **An application shader can read the reserved range.** Any shader-heap byte offset below
-  `VulkanResourceHeap::GetSlotRegionOffset()` is the driver's, not a null.
+- **An application shader can read the reserved range.** Any shader-heap index below
+  `VulkanResourceHeap::GetShaderIndex(0)` is the driver's, not a null. `GetSlotRegionOffset()` is the
+  same boundary in bytes, so never compare an index with it. The backend refuses a draw
+  whose material block carries one ([vulkan-heap-offset-zero-is-the-drivers.md](vulkan-heap-offset-zero-is-the-drivers.md)).
 - **A minimal device test did not reproduce it.** In a two-item fork NVIDIA still wrote a fresh
   header for the unbound copy. The pin is therefore the contract,
   `VulkanParallelRecordingDevice.DescriptorHeapsStayBoundAcrossForksAndResumes`, which fails on the

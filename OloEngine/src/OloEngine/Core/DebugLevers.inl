@@ -83,6 +83,12 @@ OLO_LEVER_EXACT(SerialMeshSubmission, "OLO_RENDERER_SERIAL_MESH_SUBMISSION",
                 "(#1349). The two branches must produce the same packets; this is the A/B that says whether they "
                 "do. Read per call, so it applies to the next submitted batch.")
 
+OLO_LEVER_EXACT(RestageModelRecords, "OLO_RENDERER_RESTAGE_MODEL_RECORDS",
+                "Resolve and stage every ModelComponent's GPU Scene records and shadow and GI casters from scratch each "
+                "frame, instead of keeping them until the entity's transform, model or materials change (#2106). The two "
+                "must give the same frame; this is the A/B for a record or caster that should have changed and did not, "
+                "and for the Submit3D::ModelRecords time. Read per view frame.")
+
 // --- Grooms -----------------------------------------------------------------
 OLO_LEVER_EXACT(GroomNoDepthPrepass, "OLO_GROOM_NO_DEPTH_PREPASS",
                 "Draw each groom in ONE pass -- depth LESS with depth writes on, every passing fragment shaded -- "
@@ -235,6 +241,11 @@ OLO_LEVER_INT(RendererMemoryBudgetMb, "OLO_RENDERER_MEMORY_BUDGET_MB", 1,
               "Replaces the device's own budget: the only way OpenGL, which reports none, can have one. Unset, "
               "Vulkan uses the OS-reported budget (VK_EXT_memory_budget) and OpenGL enforces nothing. "
               "Renderer3D::SetMemoryBudgetOverride (tests, olo_memory_budget_set) wins over this.")
+OLO_LEVER_INT(CrowdNearPoseBudgetMb, "OLO_CROWD_NEAR_POSE_BUDGET_MB", 0,
+              "What the near guests' posed vertices of all bodies and clips may hold together, in MiB. A clip "
+              "that finds no room is skinned from its bones instead, with the same picture; 0 skins every near "
+              "guest from its bones. Unset, it is an eighth of the renderer's memory budget, or 1024 while none "
+              "is known (OpenGL, or OLO_RENDERER_MEMORY_ADMISSION_OFF). CrowdRenderer::SetNearPoseBudget (tests) wins over this.")
 OLO_LEVER_EXACT(RendererMemoryAdmissionOff, "OLO_RENDERER_MEMORY_ADMISSION_OFF",
                 "Admit every requested quality configuration whatever the memory budget says (#1343): no "
                 "reduction, no recovery, no admission block in the memory report. The A/B control for a "

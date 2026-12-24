@@ -20,7 +20,7 @@ namespace OloEngine::UIIconAtlas
         constexpr Glyph Icons[] = {
 #include "InstrumentPaths.inl"
         };
-        static_assert(std::size(Icons) == 16);
+        static_assert(std::size(Icons) <= Columns * Columns);
 
         struct Stroke
         {
@@ -57,7 +57,8 @@ namespace OloEngine::UIIconAtlas
     TArray<u32> Rasterize()
     {
         TArray<u32> pixels;
-        pixels.SetNumUninitialized(Width * Width);
+        // Tiles without an icon stay clear.
+        pixels.SetNumZeroed(Width * Width);
         for (u32 i = 0; i < std::size(Icons); ++i)
         {
             const auto strokes = ReadStrokes(Icons[i].Path);
@@ -76,7 +77,7 @@ namespace OloEngine::UIIconAtlas
                     }
                     // Signed distance to the union of round-capped 1.75-unit strokes.
                     const f32 coverage = std::clamp(0.5f + (0.875f - std::sqrt(nearest)) / 6.0f, 0.0f, 1.0f);
-                    const auto index = (i / 4 * Tile + y) * Width + i % 4 * Tile + x;
+                    const auto index = (i / Columns * Tile + y) * Width + i % Columns * Tile + x;
                     pixels[index] = static_cast<u32>(coverage * 255.0f + 0.5f) * 0x01010101u;
                 }
             }

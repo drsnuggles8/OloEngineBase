@@ -309,6 +309,7 @@ TEST_F(SceneRenderSettingsActivationTest, ManifestTierBlockRoundTrips)
     written.AnimalFrameBudgetUnits = 1234.0f;
     written.GroomDetailBias = 1.75f;
     written.MountainShade = MountainShadeQuality::Off;
+    written.MaterialAnisotropy = 3;
 
     YAML::Emitter out;
     out << YAML::BeginMap << YAML::Key << "QualityTiering" << YAML::Value;
@@ -327,6 +328,15 @@ TEST_F(SceneRenderSettingsActivationTest, ManifestTierBlockRoundTrips)
     EXPECT_FLOAT_EQ(read.AnimalFrameBudgetUnits, 1234.0f);
     EXPECT_FLOAT_EQ(read.GroomDetailBias, 1.75f) << "the groom detail bias (#1616) did not round-trip";
     EXPECT_EQ(read.MountainShade, MountainShadeQuality::Off) << "the mountain shade (#2173) did not round-trip";
+    EXPECT_EQ(read.MaterialAnisotropy, 3u) << "the material anisotropy (#2168) did not round-trip";
+
+    // A file from before #2168 loads as its preset's degree; one out of range is clamped.
+    QualityTieringSettings lowAnisotropy;
+    DeserializeQualityTiering(YAML::Load("Preset: Low\n"), lowAnisotropy);
+    EXPECT_EQ(lowAnisotropy.MaterialAnisotropy, GetPresetSettings(QualityPreset::Low).MaterialAnisotropy);
+    QualityTieringSettings hugeAnisotropy;
+    DeserializeQualityTiering(YAML::Load("Preset: Custom\nMaterialAnisotropy: 1000\n"), hugeAnisotropy);
+    EXPECT_EQ(hugeAnisotropy.MaterialAnisotropy, kMaterialAnisotropyMax);
 
     QualityTieringSettings hostile;
     DeserializeQualityTiering(YAML::Load("Preset: Custom\nSSAORadius: .nan\nGTAOPower: .inf\n"), hostile);

@@ -7,10 +7,18 @@ param(
     [switch]$OwnerZip,
 
     # The release runner has software GL only. Use both on a Vulkan-capable cook host.
-    [switch]$IncludeVulkan
+    # An owner ZIP needs it: its README says how to start on Vulkan.
+    [switch]$IncludeVulkan,
+
+    # Regular expressions for cook warnings about missing content that are known to be harmless.
+    [string[]]$AcceptCookWarning = @()
 )
 
 $ErrorActionPreference = 'Stop'
+Import-Module "$PSScriptRoot/KestrelPackage.psm1" -Force
+if ($OwnerZip -and -not $IncludeVulkan) {
+    throw 'An owner ZIP ships both backends: pass -IncludeVulkan too, on a host with a Vulkan driver.'
+}
 $repo = (Resolve-Path "$PSScriptRoot/../..").Path
 $editor = Join-Path $repo 'bin/Release/OloEditor/OloEditor.exe'
 $runtime = Join-Path $repo 'bin/Release/OloRuntime/OloRuntime.exe'
@@ -20,10 +28,8 @@ foreach ($file in @($editor, $runtime)) {
     }
 }
 
-$commit = git -C $repo rev-parse --short=10 HEAD
-if ($LASTEXITCODE -ne 0 -or $commit -notmatch '^[0-9a-f]{10,40}$') {
-    throw 'Could not identify the source commit.'
-}
+$commit = Get-KestrelCommit $repo
+Assert-KestrelCheckout $repo
 $candidate = Join-Path ([IO.Path]::GetFullPath($OutputRoot)) "kestrel-$commit"
 $package = Join-Path $candidate 'KESTREL'
 if (Test-Path -LiteralPath $candidate) {
@@ -62,10 +68,14 @@ if ((Get-FileHash -LiteralPath $registry).Hash -ne $registryBefore) {
     throw 'The asset cooker changed the source registry.'
 }
 
+Assert-KestrelCookLog $buildLog -Accept $AcceptCookWarning
+Assert-KestrelScenes $package
+
 $manifest = Get-Content -LiteralPath (Join-Path $package 'game.manifest') -Raw
-if ($manifest -notmatch "(?m)^\s+Commit: $commit\s*$" -or $manifest -notmatch '(?m)^GameModule: Kestrel\s*$') {
-    throw 'The packaged manifest does not describe this checkout and the Kestrel native module.'
-}
+$buildId = Assert-KestrelManifest $manifest $commit
+Assert-KestrelRuntimeBuild -Executable (Join-Path $package 'KESTREL.exe') -WorkingDirectory "$repo/OloEditor" `
+    -BuildId $buildId -Log (Join-Path $candidate 'runtime-self-check.log')
+Save-KestrelSymbols -Runtime $runtime -Destination (Join-Path $candidate 'symbols') -BuildId $buildId
 
 $credits = 'Assets/Credits/Credits.yaml'
 $sourceCredits = Join-Path "$repo/OloEditor/KestrelProject" $credits
@@ -118,13 +128,14 @@ foreach ($backend in $backends) {
     Write-Host "Staged $stages $backend shader stages."
 }
 
+Assert-KestrelCheckout $repo -Commit $commit
+
 if (-not $OwnerZip) {
     Write-Output $package
     return
 }
 
-$buildId = [regex]::Match($manifest, '(?m)^  BuildId: ([A-Za-z0-9.+-]+)\s*$').Groups[1].Value
-if (-not $buildId -or $manifest -notmatch '(?m)^StartScene: Scenes/KestrelShell\.olo\s*$') {
+if ($manifest -notmatch '(?m)^StartScene: Scenes/KestrelShell\.olo\s*$') {
     throw 'Expected a versioned KESTREL launcher manifest.'
 }
 
@@ -141,27 +152,7 @@ foreach ($file in Get-ChildItem -LiteralPath $runtimeDirectory -File -Filter '*.
 Copy-Item -LiteralPath "$repo/OloEditor/KestrelProject/Kestrel.oloproj" -Destination $package
 Copy-Item -LiteralPath "$repo/OloEditor/KestrelProject/LICENSE" -Destination "$package/KESTREL-LICENSE.txt"
 Copy-Item -LiteralPath "$repo/LICENSE" -Destination "$package/OloEngine-LICENSE.txt"
-@"
-KESTREL | First Descent
-Windows x64, owner-local playtest
-Build $buildId ($commit)
-
-Extract the entire ZIP into a new folder at %USERPROFILE%\Games\FirstDescent.
-Keep all files together. No build, download, installation or sign-in is needed.
-
-Open PowerShell and run these two lines to set the working directory and launch.
-
-Set-Location -LiteralPath "`$HOME\Games\FirstDescent\KESTREL"
-.\KESTREL.exe
-
-Choose Benchmark to measure the start view and the busiest view at 1920x1080.
-When it finishes, choose Open folder to find the report, or paste this path
-into File Explorer and look for the newest benchmark-*.json file.
-%LOCALAPPDATA%\KESTREL\PlaytestReports
-
-Credits and licence notices are available in the launcher and in Assets\Credits\Credits.yaml.
-Please keep this build and your feedback private.
-"@ | Set-Content -LiteralPath "$package/README.txt" -Encoding ascii
+Get-KestrelPlaytestReadme $buildId $commit | Set-Content -LiteralPath "$package/README.txt" -Encoding ascii
 
 # Stream directly from the fresh cook, excluding the build log and any verification installs.
 $zip = Join-Path $candidate "KESTREL-CP1-$commit.zip"

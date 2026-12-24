@@ -5,8 +5,8 @@
 // four times:
 //   Form     with the surveyed relief, rock and scree, open sky, and the shade of the ridges;
 //   NoShade  the same without that shade;
-//   Bare     the same with the snow gone from the material layers: open ground;
-//   NoForm   the ground as the simulation has it, lit by its own slope.
+//   Bare     the same with the simulation's snow not drawn: open ground;
+//   NoForm   bare too, the ground as the simulation has it, lit by its own slope.
 // The horizon's heights and mesh are the same in both: for those, compare with a build from before #2173.
 // The eyes are those of tools/kestrel-terrain/preview_form.py.
 // Run in its own process with OLO_KESTREL_MOUNTAIN=vulkan or gl. Writes PNGs into git-ignored
@@ -70,26 +70,6 @@ namespace Kestrel::Tests
             u64 Time;
         };
         constexpr Hour kHours[] = { { "Morning", 9 * kHour }, { "Noon", 12 * kHour }, { "Evening", 16 * kHour } };
-
-        // A meadow in the colour the ground layers of #2166 have, so that open ground can be seen
-        // before they are in the scene.
-        void TakeSnowOff(TerrainComponent& terrain)
-        {
-            ASSERT_TRUE(terrain.m_Material && terrain.m_Material->GetLayerCount() >= 3);
-            auto& meadow = terrain.m_Material->GetLayer(0);
-            if (meadow.Name.ToView() != "Meadow")
-            {
-                meadow.Name = "Meadow";
-                meadow.BaseColor = glm::vec3(0.138f, 0.122f, 0.055f);
-                for (auto& rule : terrain.m_LayerRules)
-                {
-                    if (terrain.m_Material->GetLayer(rule.LayerIndex).Name.ToView() == "Snow")
-                        rule.Strength = 0.0f;
-                }
-            }
-            terrain.m_MaterialNeedsRebuild = true;
-            terrain.m_AutoSplatNeedsRebuild = true;
-        }
 
         void DropForm(TerrainComponent& terrain)
         {
@@ -178,7 +158,7 @@ namespace Kestrel::Tests
             for (sizet later = 0; later < days.size(); ++later)
             {
                 if (days[later].front() == "Bare")
-                    ASSERT_NO_FATAL_FAILURE(TakeSnowOff(ground.GetComponent<TerrainComponent>()));
+                    Renderer3D::GetSnowSettings().Surface.Enabled = false; // the simulation's snow (#2165), on ground and trees
                 if (days[later].front() == "NoForm")
                     ASSERT_NO_FATAL_FAILURE(DropForm(ground.GetComponent<TerrainComponent>()));
                 for (const Hour& hour : kHours)
@@ -221,6 +201,7 @@ namespace Kestrel::Tests
                 }
             }
             Renderer3D::GetRendererSettings().MountainShade = shade;
+            Renderer3D::GetSnowSettings().Surface.Enabled = true;
         }
     } // namespace
 } // namespace Kestrel::Tests

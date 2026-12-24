@@ -1,0 +1,7 @@
+{
+  "schema_version": 2,
+  "configurations": [
+    { "id": "first-winter", "engine_steps": 4336, "stress": false, "data": { "day_pass_price": 500, "loan": 0, "season": 1 } },
+    { "id": "first-winter-loan", "engine_steps": 4336, "stress": false, "data": { "day_pass_price": 500, "loan": 25000, "season": 1 } }
+  ]
+}

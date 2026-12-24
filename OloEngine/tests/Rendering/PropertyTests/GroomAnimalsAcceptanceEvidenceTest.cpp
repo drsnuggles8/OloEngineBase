@@ -83,6 +83,7 @@
 #include "OloEngine/Serialization/AssetPackFile.h"
 #include "OloEngine/Serialization/FileStream.h"
 #include "OloEngine/Utils/PlatformUtils.h"
+#include "TestPaths.h"
 
 #include <glad/gl.h>
 #include <glm/glm.hpp>
@@ -108,10 +109,6 @@
 #include <string_view>
 #include <unordered_set>
 #include <vector>
-
-#ifndef OLO_TEST_EDITOR_ROOT
-#error "OLO_TEST_EDITOR_ROOT must be defined by the test target's CMake — see OloEngine/tests/CMakeLists.txt"
-#endif
 
 namespace OloEngine::Tests
 {

@@ -148,7 +148,9 @@ Set species in the scene. The layer's altitude limits are metres above the
 terrain origin. Slice Valley's datum is 800 m, so the spruce, larch and pine
 ceilings of 1080, 1230 and 1300 m put the last trees at 1880, 2030 and 2100 m.
 Use one common fade interval for all species. The individual mesh gives way
-to its baked atlas. Across the final fade, the ground takes on the canopy
+to its baked atlas. Set `LodSolidFade` on every layer when the game runs without
+temporal anti-aliasing, or the fades show as see-through trees
+([why](../agent-rules/foliage-lod-transition-coverage.md#5-dither-a-fade-only-where-a-temporal-resolve-averages-it)). Across the final fade, the ground takes on the canopy
 colour of surviving trees. Each forest recipe uses the terrain macro texture
 slot for premultiplied colour and cover, replacing any authored macro tint.
 This happens after the virtual texture resolve. Each distant tile estimates
@@ -169,6 +171,6 @@ upload keeps the previous generation. A different clearing, layer, mask, scale
 or height field bypasses the failed projection's retry delay.
 
 Construction owns those segments. After undo, redo, load or terrain
-regeneration, #1855 supplies the resulting set again, including an empty
-set for a complete undo. A renderer cache never enters the save. See the
+regeneration, it supplies the resulting set again (`ProjectForest` in the
+KESTREL module), including an empty set for a complete undo. A renderer cache never enters the save. See the
 [forest verification instructions](../../OloEditor/KestrelProject/Benchmarks/README.md#forest).

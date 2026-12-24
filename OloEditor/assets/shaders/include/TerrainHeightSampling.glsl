@@ -29,10 +29,19 @@ float oloTerrainHeightMip(vec2 uv0, vec2 uv1, vec2 uv2)
         float rim = min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y));
         return log2(max(1.0, spacing)) * smoothstep(0.0, 1.0 / float(u_TerrainGpuGridRes), rim);
     }
-    float edge0 = length(uv1 - uv2) / max(gl_TessLevelOuter[0], 1.0);
-    float edge1 = length(uv2 - uv0) / max(gl_TessLevelOuter[1], 1.0);
-    float edge2 = length(uv0 - uv1) / max(gl_TessLevelOuter[2], 1.0);
-    float footprintTexels = max(max(edge0, edge1), edge2) * float(max(u_HeightmapResolution, 1));
+    vec3 pieces = vec3(gl_TessLevelOuter[0], gl_TessLevelOuter[1], gl_TessLevelOuter[2]);
+    // The extra pieces of rock (oloTerrainLedgeSegments) do not count: a rock patch and the
+    // grass patch beside it must read the height at one mip, or their shared edge opens.
+    if (u_TerrainPatchMorph.w < 0.0 && u_TessFactors2.w > 0.5)
+        pieces = u_TessFactors.yzw;
+    pieces = max(pieces, vec3(1.0));
+    // Along the map's axes, so that the diagonal of a grid cell counts as one cell. Its length blends in
+    // half a mip at the finest level: the shadow mesh then lies beside the drawn ground and shades it falsely.
+    vec2 side0 = abs(uv1 - uv2), side1 = abs(uv2 - uv0), side2 = abs(uv0 - uv1);
+    float edge0 = max(side0.x, side0.y) / pieces.x;
+    float edge1 = max(side1.x, side1.y) / pieces.y;
+    float edge2 = max(side2.x, side2.y) / pieces.z;
+    float footprintTexels = max(max(edge0, edge1), edge2) * float(max(u_HeightmapResolution - 1, 1));
     float maxMip = floor(log2(float(max(u_HeightmapResolution, 1))));
     return clamp(log2(max(footprintTexels, 1.0)), 0.0, maxMip);
 }

@@ -1,0 +1,17 @@
+# Scanned rock for the foliage layers of the start valley (#2166). The origin is on the ground in the middle of the
+# surface; the height is what stands above it.
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: RockBlocks.gltf
+      Kind: RockFace
+      Size: [20.14, 3.57, 7.08]
+    - Mesh: RockBlocksMirror.gltf
+      Kind: RockFace
+      Size: [20.14, 3.57, 7.08]
+    - Mesh: RockBoulder.gltf
+      Kind: RockFace
+      Size: [2.497, 1.479, 2.467]
+    - Mesh: RockStone.gltf
+      Kind: RockFace
+      Size: [2.401, 1.140, 3.038]

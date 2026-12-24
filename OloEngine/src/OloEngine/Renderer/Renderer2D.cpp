@@ -245,6 +245,10 @@ namespace OloEngine
                               { ShaderDataType::Float4, "a_Border" },
                               { ShaderDataType::Float4, "a_Shadow" },
                               { ShaderDataType::Float4, "a_OffsetBlurIcon" },
+                              { ShaderDataType::Float4, "a_Outline" },
+                              { ShaderDataType::Float4, "a_Material" },
+                              { ShaderDataType::Float4, "a_LineDepth" },
+                              { ShaderDataType::Float4, "a_Line" },
                               { ShaderDataType::Int, "a_EntityID" } });
         s_Data.UIVertexArray->AddVertexBuffer(uiBuffer);
         s_Data.UIVertexArray->SetIndexBuffer(quadIB);
@@ -637,6 +641,7 @@ namespace OloEngine
             call.Kind = FlushBatchKind::Shape;
             call.Shader = s_Data.UIShader;
             call.Textures.push_back(s_Data.UIAtlas);
+            call.Textures.push_back(s_Data.Shapes.Material() ? s_Data.Shapes.Material() : s_Data.WhiteTexture);
             call.IndexCount = count * 6;
             call.VertexBufferBase = s_Data.Shapes.Data();
             call.VertexBufferSize = count * 4 * sizeof(UIShapeVertex);
@@ -782,7 +787,7 @@ namespace OloEngine
     void Renderer2D::DrawUIShape(glm::vec2 position, glm::vec2 size, const UIShape& shape, int entityID)
     {
         // Flush draws shapes first. A later panel must still cover earlier labels and images.
-        if (s_Data.Shapes.Full() || s_Data.QuadIndexCount > 0 || s_Data.TextIndexCount > 0)
+        if (!s_Data.Shapes.Takes(shape) || s_Data.QuadIndexCount > 0 || s_Data.TextIndexCount > 0)
         {
             NextBatch();
         }

@@ -123,7 +123,7 @@ layout(std140, binding = 6) uniform ShadowData {
     int u_CascadeDebugEnabled;
     int u_SoftShadowMode;
     float u_AtlasDepthBiasTexels; // local-light atlas depth bias, in TEXELS of the entry's tile (#1533)
-    int _shadowPad2;
+    float u_ShadowNormalBiasTexels; // cascades' normal offset, in TEXELS of the cascade sampled (#2215)
 };
 
 // Model UBO (binding 3)
@@ -338,7 +338,7 @@ void main()
                 viewDepth,
                 u_DirectionalLightSpaceMatrices,
                 u_CascadePlaneDistances,
-                u_ShadowParams,
+                u_ShadowParams, u_ShadowNormalBiasTexels,
                 u_ShadowMapResolution,
                 u_SoftShadowMode
             );
@@ -430,16 +430,17 @@ void main()
     OloSurfaceLighting ambientSplit = evaluateAmbientLadderSplitEx(
         vec4(0.0), v_WorldPos, N, V, albedo, metallic, roughness, u_IrradianceMap, u_BRDFLutMap,
         terrainPrefiltered, terrainEnableIBL, u_TerrainAmbientLadder.y > 0.5, u_TerrainAmbientLadder.z);
-    vec3 ambient = oloSurfaceLightingSum(ambientSplit);
     // AO is visibility for the AMBIENT term only (issue #1336) — the old
     // `mix(color, color * ao, 0.5)` also darkened every light's direct term.
     // The material AO times the SCREEN-SPACE AO (issue #1452), on the ambient
     // term alone — the same product DeferredLighting multiplies its ambient
     // split by.
-    float ambientVisibility = ao * oloForwardScreenSpaceAO(gl_FragCoord.xy);
-    vec3 color = ambient * ambientVisibility + Lo;
-    oloRecordLightingTapTerms(LoDiffuse, Lo - LoDiffuse, ambientSplit.Diffuse * ambientVisibility,
-                              ambientSplit.Specular * ambientVisibility, vec3(0.0));
+    float ambientVisibility = oloAmbientVisibility(ao, oloForwardScreenSpaceAO(gl_FragCoord.xy));
+    OloSurfaceLighting seenAmbient =
+        OloSurfaceLighting(ambientSplit.Diffuse * oloBouncedVisibility(ambientVisibility, albedo * (1.0 - metallic)),
+                           ambientSplit.Specular * ambientVisibility);
+    vec3 color = oloSurfaceLightingSum(seenAmbient) + Lo;
+    oloRecordLightingTapTerms(LoDiffuse, Lo - LoDiffuse, seenAmbient.Diffuse, seenAmbient.Specular, vec3(0.0));
 
     o_Color = vec4(oloLightingTapOutput(color, u_LightingTap), 1.0);
     o_EntityID = instances[v_InstanceIndex].EntityID;

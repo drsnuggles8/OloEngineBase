@@ -87,8 +87,8 @@ namespace OloEngine
         static constexpr std::string_view kLayoutProbeSource = R"GLSL(#version 460 core
 #extension GL_EXT_descriptor_heap : require
 #extension GL_EXT_nonuniform_qualifier : require
-layout(descriptor_heap, descriptor_stride = 1) uniform texture2D g_OloFloorProbeTexture2D[];
-layout(descriptor_heap, descriptor_stride = 1) uniform sampler g_OloFloorProbeSampler[];
+layout(descriptor_heap) uniform texture2D g_OloFloorProbeTexture2D[];
+layout(descriptor_heap) uniform sampler g_OloFloorProbeSampler[];
 layout(location = 0) out vec4 o_OloFloorProbeColor;
 void main()
 {
@@ -101,7 +101,7 @@ void main()
         // What kLayoutProbeSource is called in the Missing list, so the
         // configure-time probe and the runtime one print the same words.
         static constexpr std::string_view kLayoutProbeName =
-            "the descriptor_heap / descriptor_stride layout qualifiers";
+            "the descriptor_heap layout qualifier";
 
         // The Vulkan tier's target env and SPIR-V dialect, as the fixed words
         // VulkanShader.cpp hand-encodes them. Named here because BOTH probes

@@ -250,6 +250,33 @@ namespace OloEngine::MCP
         u32 ViewportHeight = 0;
     };
 
+    // What the last rendered viewport frame drew. The camera and the scene can change
+    // between that frame and its readback, so neither says what the pixels show.
+    struct McpRenderedView
+    {
+        bool EditorCamera = false; // false: a runtime camera drew it (Play), Pose is unset
+        McpCameraPose Pose;
+        bool HasScene = false;
+        WeakRef<Scene> SceneDrawn;
+        u64 Frames = 0;          // rendered in a row that drew this same view on one temporal history
+        u64 Rendered = 0;        // rendered so far, whatever they drew
+        bool HistoryCut = false; // set by the host when a camera cut or a resize ends that history after this frame
+    };
+
+    // One capture tool's hold on the user's view: what to put back when it lets go.
+    struct McpViewBorrow
+    {
+        std::optional<McpCameraPose> Camera;
+        std::optional<glm::uvec2> Viewport; // the size override, 0x0: none
+    };
+
+    // The holds in force, oldest first (McpEditorViewSnapshot.h). Weak, so one whose
+    // tool never got to let go does not count. Main thread only.
+    struct McpViewBorrows
+    {
+        std::vector<std::weak_ptr<McpViewBorrow>> Active;
+    };
+
     // Outcome of a consented script reload (issue #306), returned by
     // EditorMcpContext::ReloadScriptAssembly. `Available` is false when C# scripting
     // is not compiled into this build or the engine has no core assembly loaded — the
@@ -278,6 +305,9 @@ namespace OloEngine::MCP
     {
         u64 FramesSinceOpen = 0;
         u32 GroomsAwaitingBuild = 0;
+        // Counts the scenes the editor installed, so a wait can tell the scene it
+        // opened from one that replaced it.
+        u64 Installation = 0;
     };
 
     // The error a main-thread read throws when the main thread did not take it
@@ -711,6 +741,15 @@ namespace OloEngine::MCP
         // resolution); width/height 0 clears the override and returns the
         // viewport to the ImGui panel size.
         std::function<void(u32 width, u32 height)> SetViewportSizeOverride;
+        // The override in force, 0x0 when there is none, so a tool that borrows
+        // the viewport can put back what it found.
+        std::function<glm::uvec2()> GetViewportSizeOverride;
+        // See McpViewBorrows.
+        std::shared_ptr<McpViewBorrows> ViewBorrows = std::make_shared<McpViewBorrows>();
+        // Expires with this context. The functions here capture the editor, so a
+        // main-thread job that can outlive the server (a cleanup queued by a
+        // cancelled call) checks it before it calls a copy of one.
+        std::shared_ptr<const bool> Alive = std::make_shared<const bool>(true);
         // Monotonic editor frame counter + whether the framebuffer is currently
         // NOT capture-ready: the last frame skipped scene rendering (frame-budget
         // throttle), or a viewport resize happened within the last few frames
@@ -719,6 +758,10 @@ namespace OloEngine::MCP
         // rendered before capturing.
         std::function<u64()> GetFrameIndex;
         std::function<bool()> IsCaptureUnready;
+
+        // See McpRenderedView. A tool that must know whose view it reads back
+        // refuses without it.
+        std::function<McpRenderedView()> GetRenderedView;
 
         // Everything the two hooks above report, PLUS the window state and the
         // wall-clock gap since the last completed frame (issue #607) — see

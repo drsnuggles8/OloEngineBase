@@ -23,7 +23,8 @@
 // or of the virtual texture: it takes the place of what they produced. Include after,
 // in the fragment stage:
 //   - include/TerrainParamsBlock.glsl (binding 10),
-//   - the samplers u_TerrainSharesMap, u_TerrainCoverMap and u_TerrainGroundDetail.
+//   - the samplers u_TerrainSharesMap, u_TerrainCoverMap, u_TerrainGroundDetail and
+//     u_TerrainAlbedoArray, whose layer u_TerrainOpenGround.w is the turf up close.
 //
 // Python twin: open_ground in tools/kestrel-terrain/preview_form.py, which draws the
 // previews. C++ twin of the parts a test pins: Terrain/TerrainOpenGround.h.
@@ -39,8 +40,8 @@ const float OPEN_GROUND_FAR = 0.05;         // the fourth: ledges and patches of
 const float OPEN_GROUND_SLOPE_RANGE = 1.5;  // of the slope layer
 const float OPEN_GROUND_TRACK_HEIGHT = 1.7; // metres from one cattle track to the next
 
-// Linear colours. Turf averages to the meadow layer's own mean, so nothing changes
-// where one hands over to the other.
+// Linear colours. The turf's average to OPEN_GROUND_MEAN, and all of it is then brought to
+// the mean of the terrain's own turf layer, so nothing changes where one hands over to the other.
 const vec3 OPEN_GROUND_STRAW = vec3(0.172, 0.143, 0.068);
 const vec3 OPEN_GROUND_GREEN = vec3(0.086, 0.090, 0.036);
 const vec3 OPEN_GROUND_DAMP = vec3(0.052, 0.055, 0.025);
@@ -86,13 +87,22 @@ vec4 oloOpenGroundSlopes(vec2 at, vec2 dx, vec2 dy)
     return (textureGrad(u_TerrainGroundDetail, vec3(at, 1.0), dx, dy) * 2.0 - 1.0) * OPEN_GROUND_SLOPE_RANGE;
 }
 
+// Whether anything of the material layers shows at this distance.
+bool oloTerrainLayersSeen(float viewDistance)
+{
+    return u_TerrainOpenGround.x < 0.5 || viewDistance < u_TerrainOpenGround.z;
+}
+
 // Replaces albedo, normal and roughness by the open ground's, as far as this pixel's
 // distance asks for it. `place` is the absolute world position, so the pattern runs on
 // from one terrain tile to the next; `placeDx` / `placeDy` are the gradients of its x
 // and z. `localNormal` is the ground's own normal, relief included, before any layer's.
+// For the snow: `footing` becomes the world normal with these small shapes in it, `stand` how
+// far they stand out of the ground, in metres.
 void oloTerrainApplyOpenGround(vec3 place, vec2 placeDx, vec2 placeDy, vec2 uv, vec2 uvDx, vec2 uvDy, float viewDistance,
                                vec3 localNormal, mat3 normalMatrix, inout vec3 albedo, inout vec3 normal,
-                               inout float roughness, inout float metallic, inout float ao)
+                               inout float roughness, inout float metallic, inout float ao, inout vec3 footing,
+                               inout float stand)
 {
     // A UBO value: the branch is uniform over the draw.
     if (u_TerrainOpenGround.x < 0.5)
@@ -130,7 +140,9 @@ void oloTerrainApplyOpenGround(vec3 place, vec2 placeDx, vec2 placeDy, vec2 uv, 
 
     // Turf.
     float grain = 0.72 * (2.0 * wide.r - 1.0) + 0.48 * (2.0 * fine.r - 1.0);
-    vec3 ground = oloOpenGroundTurf(grown.x + 0.34 * (wide.a - 0.5) + 0.22 * (fine.a - 0.5)) * exp(grain);
+    // The layer's last mip is its mean colour.
+    vec3 turfLayer = textureLod(u_TerrainAlbedoArray, vec3(0.5, 0.5, u_TerrainOpenGround.w), 16.0).rgb;
+    vec3 ground = oloOpenGroundTurf(grown.x + 0.34 * (wide.a - 0.5) + 0.22 * (fine.a - 0.5)) * (turfLayer / OPEN_GROUND_MEAN) * exp(grain);
     // Tussocks are the cushions at a quarter of the size, turned back into the world.
     vec2 added = 0.50 * (transpose(turn) * tufts.xy) + 0.30 * bumps.xy;
 
@@ -161,6 +173,8 @@ void oloTerrainApplyOpenGround(vec3 place, vec2 placeDx, vec2 placeDy, vec2 uv, 
     added = mix(added, 1.3 * bumps.zw, stone);
     float bumpiness = dot(bumps.zw, bumps.zw);
     float seenSky = 1.0 - stone * (1.0 - 1.0 / (1.0 + 1.1 * bumpiness));
+
+    float tall = 0.05 + 0.12 * mats + 0.35 * bush + 0.30 * stone;
 
     // Faces and debris: the stones once more, three times larger, so a face is made of
     // blocks, with the rock's own layers dipping through it.
@@ -215,6 +229,7 @@ void oloTerrainApplyOpenGround(vec3 place, vec2 placeDx, vec2 placeDy, vec2 uv, 
         added = mix(added, mix(0.25 * blocks.zw + 0.9 * bumps.zw * stones, 1.4 * blocks.zw, big), heap);
         added = mix(added, blocks.zw + 0.4 * bumps.zw, face) + ledgeSlope * face;
         seenSky = mix(mix(seenSky, gaps, heap), ledgeSky, face);
+        tall = mix(mix(tall, 0.10 + 0.22 * stones + 0.90 * big, heap), 0.12, face);
     }
 
     vec2 whole = slope + added;
@@ -224,6 +239,8 @@ void oloTerrainApplyOpenGround(vec3 place, vec2 placeDx, vec2 placeDy, vec2 uv, 
     roughness = mix(roughness, 0.92, share);
     metallic *= 1.0 - share;
     ao = mix(ao, seenSky, share);
+    footing = normalize(mix(footing, groundN, share));
+    stand = tall * share;
 }
 
 #endif // OLO_TERRAIN_OPEN_GROUND_GLSL

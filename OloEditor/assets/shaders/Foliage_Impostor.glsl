@@ -116,7 +116,7 @@ layout(std140, binding = 6) uniform ShadowData {
     int u_CascadeDebugEnabled;
     int u_SoftShadowMode;
     float u_AtlasDepthBiasTexels;
-    int _shadowPad2;
+    float u_ShadowNormalBiasTexels; // cascades' normal offset, in TEXELS of the cascade sampled (#2215)
 };
 
 #ifdef OLO_BINDLESS
@@ -146,6 +146,7 @@ layout(binding = 12) uniform sampler2D u_BRDFLutMap;       // TEX_USER_2
 // so distance and density fades dissolve stochastically identically across all
 // paths (matching Foliage_Impostor_DepthNormal.glsl and Foliage_Impostor_GBuffer.glsl).
 #include "include/FoliageImpostorSampling.glsl"
+#include "include/FoliageSnow.glsl"
 
 void main()
 {
@@ -176,6 +177,23 @@ void main()
     // see Foliage_Impostor_GBuffer.glsl for why that is the representation's
     // property rather than a gap.
     float leafThickness = isLeaf ? clamp(u_LeafSurface.z, 0.0, 1.0) : 0.0;
+
+    // Snow, by the call the near tree makes (issue #2165): the atlas normal, turned
+    // to the viewer, is the side the eye sees.
+    // Neither snow nor shade while the wind is shown as a colour, as in the G-Buffer twin.
+    bool windShown = u_WindWeights.w > 0.5;
+    float snowLoad = windShown ? 0.0 : oloFoliageSnowLoad(v_PivotWorld.xz + u_WindFlags.xz);
+    float snowCover = oloFoliageSnowCoverSpread(snowLoad, N, card.NormalLength, V, v_CardWorld - v_PivotWorld);
+    vec2 foot = v_PivotWorld.xz + u_WindFlags.xz;
+    if (!oloFoliageSnowOnStone())
+        snowCover = oloImpostorCrownSnow(snowCover, oloFoliageSnowLump(v_CardWorld - v_PivotWorld, foot),
+                                     oloFoliageSnowNoise(vec3(foot.x, 3.7, foot.y) * 0.9));
+    if (!windShown)
+    {
+        oloFoliageSnowApply(snowCover, snowLoad, card.Albedo, N, roughness, leafThickness);
+        if (!oloFoliageSnowOnStone())
+            card.Albedo *= oloImpostorCrownShade(snowLoad);
+    }
 
     float viewDepth = (u_View * vec4(v_CardWorld, 1.0)).z;
 
@@ -215,7 +233,7 @@ void main()
                 shadow *= calculateCascadedShadowFactorCSM(
                     u_ShadowMapCSM, u_ShadowMapCSMRaw, v_CardWorld, Ns, viewDepth,
                     u_DirectionalLightSpaceMatrices, u_CascadePlaneDistances,
-                    u_ShadowParams, u_ShadowMapResolution, u_SoftShadowMode);
+                    u_ShadowParams, u_ShadowNormalBiasTexels, u_ShadowMapResolution, u_SoftShadowMode);
             }
         }
         else if (lightType == SPOT_LIGHT)
@@ -287,7 +305,6 @@ void main()
     OloSurfaceLighting ambientSplit = evaluateAmbientLadderSplitEx(
         vec4(0.0), v_CardWorld, N, V, card.Albedo, metallic, roughness, u_IrradianceMap, u_BRDFLutMap, prefilteredColor,
         foliageEnableIBL, u_LeafIds.w > 0.5, u_LeafIds.z);
-    vec3 ambient = oloSurfaceLightingSum(ambientSplit);
 
     if (isLeaf && u_LeafIds.y > 0.5)
     {
@@ -296,15 +313,16 @@ void main()
     }
 
     // Screen-space AO on the ambient term only, as DeferredLighting applies it
-    // to the G-Buffer twin: ambient * (ao * screenAO), with direct light and
+    // to the G-Buffer twin (oloComposeReflectedLighting), with direct light and
     // both halves of the transmission untouched (issue #1474).
-    float ambientVisibility = ao * oloForwardScreenSpaceAO(gl_FragCoord.xy);
-    vec3 litColor = ambient * ambientVisibility + oloSurfaceLightingSum(Lo) + transmitted;
+    float ambientVisibility = oloAmbientVisibility(ao, oloForwardScreenSpaceAO(gl_FragCoord.xy));
+    OloSurfaceLighting seenAmbient = OloSurfaceLighting(ambientSplit.Diffuse * oloBouncedVisibility(ambientVisibility, card.Albedo),
+                                                        ambientSplit.Specular * ambientVisibility);
+    vec3 litColor = oloSurfaceLightingSum(seenAmbient) + oloSurfaceLightingSum(Lo) + transmitted;
     // The lighting tap's terms (issue #1526): this shader composes its own sum,
     // so it records the partition from its halves (transmission is the
     // remainder) and swaps the tapped term in at the output below.
-    oloRecordLightingTapTerms(Lo.Diffuse, Lo.Specular, ambientSplit.Diffuse * ambientVisibility,
-                              ambientSplit.Specular * ambientVisibility, transmitted);
+    oloRecordLightingTapTerms(Lo.Diffuse, Lo.Specular, seenAmbient.Diffuse, seenAmbient.Specular, transmitted);
 
     // Foliage blends are OFF (opaque alpha-tested), so this alpha is never
     // seen; the visible fade is the discard SampleImpostorCard applies.

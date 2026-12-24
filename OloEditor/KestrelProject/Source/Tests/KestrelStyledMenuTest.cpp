@@ -8,13 +8,16 @@
 
 #ifdef OLO_PLATFORM_WINDOWS
 #include "KestrelTestSupport.h"
+#include "Kestrel/Playtest/MenuGamepad.h"
 #include "Kestrel/Playtest/StyledMenu.h"
+#include "Kestrel/Playtest/WinterNumber.h"
 
 #include <gtest/gtest.h>
 
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <vector>
 
 namespace Kestrel::Tests
 {
@@ -259,6 +262,96 @@ namespace Kestrel::Tests
         EXPECT_TRUE(changed);
     }
 
+    TEST(KestrelStyledMenu, ATextFieldTakesKeysAndCharactersInTheOrderTheyCame)
+    {
+        Menu::Ui ui;
+        std::string name = "Hill";
+        bool selected = false;
+        bool submitted = false;
+        bool other = false;
+        const auto draw = [&]()
+        {
+            ui.Begin(kWidth, kHeight, Menu::Themes()[0], true, { 2.0f, 2.0f });
+            ui.BeginWindow("Name", 600.0f);
+            submitted = ui.TextField("Name", name, selected, 12);
+            other = ui.Button("Other");
+            ui.EndWindow();
+            ui.End();
+        };
+        draw(); // The field takes the focus as its screen opens.
+
+        // A correction between two frames.
+        ASSERT_TRUE(ui.OnKey(Key::Backspace));
+        ASSERT_TRUE(ui.OnCharacter('s'));
+        draw();
+        EXPECT_EQ(name, "Hils");
+        EXPECT_FALSE(submitted);
+
+        // The wheel moves no focus, so it stops no letter, and Space stays a space.
+        ui.OnScroll(1.0f, { 5.0f, 5.0f });
+        ASSERT_TRUE(ui.OnKey(Key::Space));
+        ASSERT_TRUE(ui.OnCharacter(' '));
+        draw();
+        EXPECT_EQ(name, "Hils ");
+        EXPECT_FALSE(submitted);
+        ASSERT_TRUE(ui.OnKey(Key::Backspace));
+
+        // Enter takes the name as it was then.
+        ASSERT_TRUE(ui.OnCharacter('!'));
+        ASSERT_TRUE(ui.OnKey(Key::Enter));
+        ASSERT_TRUE(ui.OnCharacter('x'));
+        draw();
+        EXPECT_EQ(name, "Hils!");
+        EXPECT_TRUE(submitted);
+        draw();
+        EXPECT_FALSE(submitted) << "one Enter submits once";
+
+        // A selected text is replaced by the first character, and Space is a character here.
+        selected = true;
+        ASSERT_TRUE(ui.OnCharacter('A'));
+        ASSERT_TRUE(ui.OnKey(Key::Space));
+        ASSERT_TRUE(ui.OnCharacter(' '));
+        ASSERT_TRUE(ui.OnCharacter(0xFC)); // u umlaut
+        draw();
+        EXPECT_EQ(name, "A \xC3\xBC");
+        ASSERT_TRUE(ui.OnKey(Key::Backspace));
+        draw();
+        EXPECT_EQ(name, "A ") << "Backspace takes a whole character";
+
+        // A click after the character ends the selection only once the character has replaced it.
+        glm::vec2 field{ kWidth * 0.5f, 0.0f };
+        selected = true;
+        for (; selected && field.y < static_cast<f32>(kHeight); field.y += selected ? 4.0f : 0.0f)
+        {
+            ui.OnMouseButton(true, field);
+            ui.OnMouseButton(false, field);
+            draw();
+        }
+        ASSERT_FALSE(selected) << "no point on the centre line clicks the field";
+        selected = true;
+        ASSERT_TRUE(ui.OnCharacter('A'));
+        ui.OnMouseButton(true, field);
+        ui.OnMouseButton(false, field);
+        draw();
+        EXPECT_EQ(name, "A");
+        EXPECT_FALSE(selected);
+        ASSERT_TRUE(ui.OnCharacter(' '));
+        draw();
+        EXPECT_EQ(name, "A ");
+
+        // A character typed before Down still counts; Enter after it is the button's.
+        ASSERT_TRUE(ui.OnCharacter('b'));
+        ASSERT_TRUE(ui.OnKey(Key::Down));
+        ASSERT_TRUE(ui.OnKey(Key::Enter));
+        EXPECT_FALSE(ui.OnCharacter('z'));
+        draw();
+        EXPECT_EQ(name, "A b");
+        EXPECT_FALSE(submitted);
+        draw();
+        EXPECT_FALSE(submitted);
+        EXPECT_TRUE(other) << "Enter after Down belongs to the control Down moved to";
+    }
+
     TEST(KestrelStyledMenu, PageUpAndPageDownScrollALongPage)
     {
         Menu::Ui ui;
@@ -308,6 +401,34 @@ namespace Kestrel::Tests
         EXPECT_TRUE(topClicked) << "Page Up scrolled it back";
     }
 
+    TEST(KestrelWinterNumber, TheOfferIsTheFirstRandomNumberWithAGoodWinter)
+    {
+        u32 next = 0;
+        const auto roll = [&next]
+        { return next++; };
+        EXPECT_EQ(WinterNumber::Offer(roll, [](u64 number)
+                                      { return number % 10 == 0; }),
+                  10u);
+        EXPECT_EQ(WinterNumber::Offer([]
+                                      { return ~0u; }, [](u64)
+                                      { return true; }),
+                  1 + ~0u % WinterNumber::kLargestOffered);
+        next = 0;
+        EXPECT_EQ(WinterNumber::Offer(roll, [](u64)
+                                      { return false; }),
+                  WinterNumber::kMostRolls)
+            << "it gives up and still offers a number";
+    }
+
+    TEST(KestrelWinterNumber, ATypedNumberIsDigitsOnly)
+    {
+        EXPECT_EQ(WinterNumber::Parse("1950"), 1950u);
+        EXPECT_EQ(WinterNumber::Parse(" 123 456 "), 123'456u);
+        EXPECT_EQ(WinterNumber::Parse("18446744073709551615"), ~0ull);
+        for (const auto* wrong : { "", " ", "-1", "12a", "1.5", "18446744073709551616" })
+            EXPECT_FALSE(WinterNumber::Parse(wrong)) << wrong;
+    }
+
     TEST(KestrelStyledMenu, TheMenuFontsCarryEveryCharacterOfTheCredits)
     {
         // The theme fonts as the shell loads them (glyph data only; the GPU upload waits for a
@@ -325,6 +446,54 @@ namespace Kestrel::Tests
         ASSERT_FALSE(text.empty());
         for (const u32 codepoint : ui.MissingGlyphs(text))
             ADD_FAILURE() << "U+" << std::hex << codepoint << " in Credits.yaml has no glyph in a theme font";
+    }
+
+    TEST(KestrelMenuGamepad, AButtonPressesOnceAndADirectionRepeats)
+    {
+        using Pad = Menu::PadKeys;
+        using Keys = std::vector<KeyCode>;
+        const auto list = [](const TArray<KeyCode>& pressed)
+        {
+            Keys keys;
+            for (const KeyCode key : pressed)
+                keys.push_back(key);
+            return keys;
+        };
+        Pad pad;
+        EXPECT_EQ(list(pad.Press({}, 0.016)), Keys{});
+        EXPECT_EQ(list(pad.Press({ .Down = true }, 0.016)), Keys{ Key::Down });
+        EXPECT_EQ(list(pad.Press({ .Down = true }, 0.1)), Keys{}) << "a short press moves one entry";
+        EXPECT_EQ(list(pad.Press({ .Down = true }, Pad::kFirstRepeat)), Keys{ Key::Down });
+        EXPECT_EQ(list(pad.Press({ .Down = true }, Pad::kNextRepeat / 2)), Keys{});
+        EXPECT_EQ(list(pad.Press({ .Down = true }, 5.0)), Keys{ Key::Down }) << "one step a frame, however long it was";
+        EXPECT_EQ(list(pad.Press({ .Up = true }, 0.016)), Keys{ Key::Up }) << "the other way counts at once";
+        EXPECT_EQ(list(pad.Press({ .Up = true, .Down = true }, 0.016)), Keys{});
+        EXPECT_EQ(list(pad.Press({ .Up = true, .Right = true }, 0.016)), Keys{ Key::Up }) << "a slanted stick moves the focus";
+
+        EXPECT_EQ(list(pad.Press({ .Accept = true }, 0.016)), Keys{ Key::Enter });
+        EXPECT_EQ(list(pad.Press({ .Accept = true }, 5.0)), Keys{}) << "a held A answered the next question too";
+        EXPECT_EQ(list(pad.Press({ .Back = true }, 0.016)), Keys{ Key::Escape });
+        EXPECT_EQ(list(pad.Press({}, 0.016)), Keys{});
+    }
+
+    TEST(KestrelMenuGamepad, ItsKeysReachTheFocusedControl)
+    {
+        Menu::Ui ui;
+        for (int i = 0; i < 3; ++i)
+            (void)Draw(ui, { 0, 0 });
+        Menu::PadKeys pad;
+        const auto press = [&](const Menu::PadKeys::State& held)
+        {
+            for (const KeyCode key : pad.Press(held, 0.016))
+                EXPECT_TRUE(ui.OnKey(key));
+            (void)pad.Press({}, 0.016);
+            return Draw(ui, { 0, 0 });
+        };
+        (void)press({ .Down = true });
+        (void)press({ .Down = true });
+        EXPECT_EQ(press({ .Accept = true }).Clicked, 2u);
+        (void)press({ .Down = true });
+        EXPECT_EQ(press({ .Right = true }).Step, 1);
     }
 } // namespace Kestrel::Tests
 #endif

@@ -2,17 +2,63 @@ name: SonarCloud Scan
 on:
   push:
     branches: [ master ]
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
-      - 'LICENSE'
-      # Agent tooling and lint/VCS config — none of it is compiled or analysed, so a
-      # change here cannot alter the build or the scan. Without these, a docs-only PR
-      # that also touches a slash command or a lint config pays the full ~137 min
-      # Windows build / ~201 min SonarCloud scan for nothing (PR #788 did exactly that).
-      - '.claude/**'
-      - '.markdownlint-cli2.jsonc'
-      - '.gitignore'
+    # EVERYTHING EXCEPT WHAT NO BUILD OR TEST READS (#2213): docs, agent and editor
+    # configuration, other workflows, and scripts only people, hooks or releases run. The last
+    # matching pattern wins. The same list stands in every workflow that builds the engine;
+    # scripts/test_ci_path_filters.py fails when they differ. Leave a path out of the
+    # exclusions when in doubt: a build too many costs time, one too few hides a failure.
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**/*.md'
+      - '!LICENSE'
+      - '!.claude/**'
+      - '!.agents/**'
+      - '!.codex/**'
+      - '!.vscode/**'
+      - '!.sonarlint/**'
+      - '!.coderabbit.yaml'
+      - '!.markdownlint-cli2.jsonc'
+      - '!.mcp.json'
+      - '!.pre-commit-config.yaml'
+      - '!.gitignore'
+      - '!OloEditor/KestrelProject/docs/**'
+      - '!scripts/test_*.py'
+      - '!scripts/perf/**'
+      - 'scripts/perf/acceptance-ground.json'
+      - 'scripts/perf/fixtures/*.lua'
+      - 'scripts/perf/fixtures/*.olo'
+      - '!scripts/steam/**'
+      - 'scripts/steam/KestrelPackage.psm1'
+      - '!scripts/ci-host/**'
+      - '!scripts/setup-olo-*.sh'
+      - '!scripts/ci_times.py'
+      - '!scripts/issue_scores.py'
+      - '!scripts/split-glb-nodes.py'
+      - '!scripts/*-live.py'
+      - '!scripts/lifecycle-soak.ps1'
+      - '!scripts/repro-flaky-test.ps1'
+      - '!scripts/BuildCleanEnv.ps1'
+      - '!scripts/Win-*.bat'
+      - '!scripts/Fetch-Assets.ps1'
+      - '!scripts/build_graph_report.py'
+      - '!scripts/gtest_log_to_junit.py'
+      - '!scripts/vulkan_scene_shards.py'
+      - '!scripts/nightly_red_streak.py'
+      - '!scripts/generated-evidence-allowlist.txt'
+      - '!scripts/vendor-golden-twin-waivers.txt'
+      - '!scripts/check_*.py'
+      - 'scripts/check_sanitizer_routing_parity.py'
+      - 'scripts/check_sccache_health.py'
+      # Read by a test or by the Windows link.
+      - 'docs/guides/mcp-diagnostics-server.md'
+      - 'docs/guides/real-terrain-import.md'
+      - 'OloEditor/**/LICENSE.md'
+      - 'OloEditor/SandboxProject/Assets/Models/Vegetation/**/README.md'
+      - '.claude/skills/run-oloengine/link-semaphore.ps1'
+      - '!.github/**'
+      - '.github/actions/**'
+      - '.github/workflows/SonarCloud.yml'
 
   # NO `pull_request` -- deliberately (#1009 item F). This scan ran on every PR at a
   # ~131 min median and was CANCELLED on 14 of 26 of them, so most of that time

@@ -8,6 +8,7 @@
 //             every distance.
 //   OPEN SKY  the share of the sky's light that reaches a place past the ridges
 //             around it, for the ambient term.
+//   SNOW DRIFT  where on a slope the snow stays (include/SnowSurface.glsl).
 //
 // Near the eye the lit slope would visibly part from the ground, so the relief
 // fades in between two distances. And on a slope a few hundred metres away only its
@@ -67,6 +68,13 @@ vec3 oloTerrainReliefNormalLocal(vec3 heightNormal, vec2 uv, vec2 uvDx, vec2 uvD
 float oloTerrainOpenSky(vec2 uv, vec2 uvDx, vec2 uvDy)
 {
     return u_TerrainReliefParams.w > 0.5 ? textureGrad(u_TerrainSharesMap, uv, uvDx, uvDy).b : 1.0;
+}
+
+// Where wind and gravity leave snow: 0 blown bare, 0.5 as much as fell, 1 filled.
+// CPU twin: TerrainForm::DriftAt.
+float oloTerrainSnowDrift(vec2 uv, vec2 uvDx, vec2 uvDy)
+{
+    return u_TerrainReliefParams.w > 0.5 ? textureGrad(u_TerrainSharesMap, uv, uvDx, uvDy).a : 0.5;
 }
 
 #endif // OLO_TERRAIN_RELIEF_GLSL

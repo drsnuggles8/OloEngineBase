@@ -13,6 +13,7 @@
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Serialization/FileStream.h"
 #include "../TestTempDir.h"
+#include "TestPaths.h"
 #include <gtest/gtest.h>
 #include <limits>
 #include <fstream>
@@ -151,7 +152,7 @@ namespace OloEngine::Tests
         ASSERT_EQ(plants.size(), 1u);
         Entity terrain{ *plants.begin(), scene.get() };
         const auto authored = terrain.GetComponent<FoliageComponent>();
-        ASSERT_EQ(authored.m_Layers.Num(), 3);
+        ASSERT_EQ(authored.m_Layers.Num(), 4);
         EXPECT_TRUE(Read(Write(authored)) == authored);
         CheckFoliageCook(scene, authored);
     }

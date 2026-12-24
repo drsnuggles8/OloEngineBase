@@ -6,8 +6,10 @@
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
+#include "Kestrel/SkiSchool/KestrelSkiSchool.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Weather/KestrelGeoReference.h"
@@ -28,6 +30,7 @@
 #include <format>
 #include <limits>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace Kestrel
@@ -121,7 +124,8 @@ namespace Kestrel
             return pacing.Advancing ? pacing.AdvanceSpeed : pacing.Speed;
         }
 
-        // Closes the rate window once a real second has been fed (or at once with
+        // Closes the rate window once a real second has been fed, and at least one
+        // tick: at the watch speed a tick takes a minute (or at once with
         // `closeNow`: an advance that ends publishes its own rate, not one diluted by
         // the paused steps after it), and says so in the log when the clock saturates
         // or recovers.
@@ -131,7 +135,8 @@ namespace Kestrel
             rate.WindowRealMicroseconds += realMicros;
             rate.WindowSimulatedSeconds += simulatedSeconds;
             rate.WindowSaturated = rate.WindowSaturated || saturated;
-            if (rate.WindowRealMicroseconds == 0 || (rate.WindowRealMicroseconds < kMicrosPerSecond && !closeNow))
+            const u64 tick = targetRate ? static_cast<u64>(clock.TickSeconds) * kMicrosPerSecond / targetRate : 0;
+            if (rate.WindowRealMicroseconds == 0 || (rate.WindowRealMicroseconds < std::max(kMicrosPerSecond, tick) && !closeNow))
                 return;
 
             rate.LastRealMicroseconds = rate.WindowRealMicroseconds;
@@ -456,7 +461,7 @@ namespace Kestrel
                 const f32 tempoHoursPerSecond = static_cast<f32>(Clock::RateOf(*clock, Clock::kMaxSpeed)) / 3600.0f;
                 const f32 calendarHoursPerSecond = asFastAsPossible || speed == 0 ? 0.0f : static_cast<f32>(Clock::RateOf(*clock, speed)) / 3600.0f;
                 const f32 shownHour = timeOfDay.m_TimeOfDayHours;
-                const bool continuing = clock->Rate.PausedTimeOfDayEntity == drivenId && std::isfinite(shownHour);
+                const bool continuing = !std::exchange(clock->Rate.SunAtOnce, false) && clock->Rate.PausedTimeOfDayEntity == drivenId && std::isfinite(shownHour);
                 f32 nextHour = CalendarSolarHour(config, date, pacing);
                 // The day that goes with the shown hour, so the engine sees one
                 // continuous time: the calendar's, one later when the owed part
@@ -498,8 +503,9 @@ namespace Kestrel
 
         GameCommandVerdict ValidateSetSpeed(const Scene&, const SetSimulationSpeedCommand& command)
         {
-            if (command.Speed > Clock::kMaxSpeed)
-                return GameCommandVerdict::Refuse(std::format("the speed is 0 (paused) to {}, and {} is not", Clock::kMaxSpeed, command.Speed));
+            if (!Clock::IsPlayerSpeed(command.Speed))
+                return GameCommandVerdict::Refuse(std::format("the speed is 0 (paused) to {}, or {} to watch, and {} is not", Clock::kMaxSpeed,
+                                                              Clock::kWatchSpeed, command.Speed));
             return GameCommandVerdict::Accept();
         }
 
@@ -579,7 +585,7 @@ namespace Kestrel
         //     stop: u8 Reason, u8 EventClass, u16 Reserved, u32 Code, u64 At,
         //     EventDue, EventSequence.
         // The rate window is diagnostic and not saved.
-        // Version 2 appends the last numbered running speed.
+        // Version 2 appends the last running speed.
         // Version 3 adds the MonthEnd delivery counter and month-close failure stop reason.
         constexpr u32 kSaveGameVersion = 3;
 
@@ -745,7 +751,7 @@ namespace Kestrel
                 (void)Malformed(ar, "it holds an advance with neither a target nor a stop condition, which would never stop");
                 return;
             }
-            if (pacing.Speed > Clock::kMaxSpeed || pacing.LastRunningSpeed > Clock::kMaxSpeed ||
+            if (!Clock::IsPlayerSpeed(pacing.Speed) || !Clock::IsPlayerSpeed(pacing.LastRunningSpeed) ||
                 pacing.AdvanceSpeed > Clock::kMaxSpeed || (pacing.AdvanceStopMask & ~kAllClockEventsMask) != 0 ||
                 reason > static_cast<u8>(ClockStopReason::MonthCloseFailed) || stopClass > static_cast<u8>(ClockEventClass::Count))
             {
@@ -763,9 +769,13 @@ namespace Kestrel
             // Lifts after the ledger, whose month close they post into after; economy
             // before guests so midnight harvests yesterday's satisfied visitors before
             // Guests resets them and morning demand admissions run in the same tick;
-            // guests after lifts so riders handed back are taken in the same tick.
+            // guests after lifts, whose tick they run through, second by second, and end (#2191);
+            // the patrol and the ski school after guests, so a crash is answered and a lesson
+            // posted in the tick they happen in. At midnight the guests close the reputation's
+            // day (#1860), so the patrol resets the response times after it has read them.
             static const std::array listeners{ Ledger::ClockListener(), Weather::ClockListener(), Lifts::ClockListener(),
-                                               Economy::ClockListener(), Guests::ClockListener(), Snow::ClockListener() };
+                                               Economy::ClockListener(), Guests::ClockListener(), Patrol::ClockListener(),
+                                               SkiSchool::ClockListener(), Snow::ClockListener() };
             return listeners;
         }
 
@@ -888,9 +898,20 @@ namespace Kestrel
                     return clock.Speed4Rate;
                 case 5:
                     return clock.Speed5Rate;
+                case kWatchSpeed:
+                    return kWatchRate;
                 default:
                     return 0;
             }
+        }
+
+        bool IsWatching(const KestrelClockComponent& clock) noexcept
+        {
+            const KestrelClockPacing& pacing = clock.Pacing;
+            // A host that drives the clock decides the pace, in an advance too.
+            if (clock.Rate.DrivePace != kDriveOwnPace)
+                return clock.Rate.DrivePace == kDriveLevelPace && clock.Rate.DriveLevel == kWatchSpeed;
+            return !pacing.Advancing && (pacing.Speed == kWatchSpeed || (pacing.Speed == 0 && pacing.LastRunningSpeed == kWatchSpeed));
         }
 
         u64 Now(const Scene& scene)
@@ -912,12 +933,22 @@ namespace Kestrel
         clockSystem
             .Reads(Simulation::kSimulationChannel)
             .Writes(Clock::kClockChannel);
+        // Two listeners may write one channel (the weather's, also written by the
+        // snowpack's autumn): the system declares it once.
+        std::vector<std::string> declared;
+        const auto declare = [&](std::string channel)
+        {
+            if (std::ranges::find(declared, channel) != declared.end())
+                return;
+            clockSystem.Writes(channel);
+            declared.push_back(std::move(channel));
+        };
         for (const Clock::SceneListener& listener : Clock::ListenerRegistry())
         {
             for (const std::string_view channel : listener.Writes)
-                clockSystem.Writes(channel);
+                declare(std::string(channel));
             for (const RngDomain domain : listener.RngDomains)
-                clockSystem.Writes(Simulation::RngChannel(domain));
+                declare(Simulation::RngChannel(domain));
         }
         // Presentation only: it writes the state view and the engine's
         // TimeOfDayComponent, and no simulation system reads either.

@@ -233,9 +233,15 @@ namespace OloEngine
             GenerateMissingSmoothNormals(*scene->mMeshes[i], maxAngle);
     }
 
-    const aiScene* ReadSceneWithSmoothNormals(Assimp::Importer& importer, const std::string& path, u32 flags)
+    std::string AssimpPath(const std::filesystem::path& path)
     {
-        if (!importer.ReadFile(path, 0))
+        const std::u8string utf8 = path.generic_u8string();
+        return { utf8.begin(), utf8.end() };
+    }
+
+    const aiScene* ReadSceneWithSmoothNormals(Assimp::Importer& importer, const std::filesystem::path& path, u32 flags)
+    {
+        if (!importer.ReadFile(AssimpPath(path), 0))
             return nullptr;
         GenerateMissingSmoothNormals(importer);
         return importer.ApplyPostProcessing(flags);

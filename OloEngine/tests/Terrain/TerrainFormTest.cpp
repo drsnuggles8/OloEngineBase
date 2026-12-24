@@ -10,6 +10,7 @@
 #include "OloEngine/Terrain/TerrainData.h"
 #include "OloEngine/Terrain/TerrainForm.h"
 #include "OloEngine/Terrain/TerrainHorizonMesh.h"
+#include "OloEngine/Terrain/TerrainMaterial.h"
 #include "OloEngine/Terrain/TerrainOpenGround.h"
 #include "OloEngine/Terrain/TerrainSurfaceShading.h"
 #include "OloEngine/Terrain/TerrainTile.h"
@@ -21,8 +22,10 @@
 #include <array>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <sstream>
+#include <string_view>
 #include <vector>
 
 using namespace OloEngine;
@@ -205,6 +208,60 @@ TEST(TerrainForm, SharesGoToTheNamedLayersAndTheRestKeepTheirProportions)
     EXPECT_NEAR(unnamed[1], 0.7f, 1e-6f);
 }
 
+// A loaded game or Play can keep the painted weights on a new height field, so nothing
+// about the weights says when the layers must be looked up. The field asks by itself.
+TEST(TerrainForm, ANewFieldFindsItsLayersWhateverTheWeightsDo)
+{
+    TerrainMaterial material;
+    for (const char* name : { "Meadow", "Cliff", "Scree" })
+    {
+        TerrainLayer layer;
+        layer.Name = name;
+        ASSERT_GE(material.AddLayer(layer), 0);
+    }
+    const auto data = Valley();
+    EXPECT_EQ(data->GetFormLayers().Rock, -1);
+    EXPECT_EQ(data->ResolveFormLayers(&material).Turf, 0) << "without it open ground is not drawn";
+    EXPECT_EQ(data->GetFormLayers().Rock, 1);
+    EXPECT_EQ(data->GetFormLayers().Scree, 2);
+
+    // Another order of the layers, as an edit in the inspector makes it.
+    material.GetLayer(0).Name = "Cliff";
+    material.GetLayer(1).Name = "Meadow";
+    EXPECT_EQ(data->ResolveFormLayers(&material).Rock, 0);
+    EXPECT_EQ(data->GetFormLayers().Turf, 1);
+    EXPECT_EQ(data->ResolveFormLayers(nullptr).Rock, -1);
+}
+
+// Both terrain programs project the layers by the height map's own normal, the one the
+// virtual texture's tiles are baked by: with the relief in it a pixel would not match
+// the tile beside it. And both hand the snow the same place.
+TEST(TerrainForm, BothTerrainProgramsProjectTheLayersAsTheTilesWereBaked)
+{
+    for (const char* name : { "Terrain_PBR.glsl", "Terrain_GBuffer.glsl" })
+    {
+        std::ifstream file(fs::path{ OLO_TEST_EDITOR_ROOT } / "assets/shaders" / name);
+        ASSERT_TRUE(file) << name;
+        std::stringstream buffer;
+        buffer << file.rdbuf();
+        const std::string source = buffer.str();
+        const auto count = [&source](std::string_view text)
+        {
+            i32 found = 0;
+            for (sizet at = source.find(text); at != std::string::npos; at = source.find(text, at + text.size()))
+                ++found;
+            return found;
+        };
+        EXPECT_EQ(count("oloTerrainBlendLayers(layerCoords, layerN,"), 1) << name;
+        EXPECT_EQ(count("oloTerrainBlendLayersNear(vtFiner, layerCoords, layerN,"), 1) << name;
+        EXPECT_EQ(count("oloTerrainApplyFarDetail(layerCoords, layerN,"), 1) << name;
+        EXPECT_EQ(count("layerCoords, N,"), 0) << name;
+        EXPECT_EQ(count("roughness, metallic, ao, snowPlace.Footing, snowPlace.Stand);"), 1) << name;
+        EXPECT_EQ(count("geometricN, snowPlace, canopyCover,"), 1) << name;
+        EXPECT_EQ(count("ao = min(ao, openSky);"), 1) << name;
+    }
+}
+
 TEST(TerrainForm, TheReliefNormalIsTheSurveyedSlope)
 {
     const glm::vec2 ground(0.4f, -0.1f);
@@ -357,6 +414,21 @@ TEST(TerrainOpenGround, ACutTakesTheShareAskedFor)
     stbi_image_free(pixels);
     // From afar a pixel covers many stones, and the share itself is the answer.
     EXPECT_FLOAT_EQ(TerrainOpenGround::Cut(0.37f, 0.99f, 0.03f, 0.0f), 0.37f);
+}
+
+// The turf up close is a layer the scene chooses, and open ground takes that layer's own mean:
+// with a colour of its own it drew a pale ring round the eye once the meadow was made greener.
+TEST(TerrainOpenGround, ItsTurfHasTheColourOfTheLayerItContinues)
+{
+    EXPECT_TRUE(Math::BitwiseEqual(TerrainOpenGround::PackParams(3, 40.0f, 120.0f), glm::vec4(1.0f, 40.0f, 120.0f, 3.0f)));
+    EXPECT_TRUE(Math::BitwiseEqual(TerrainOpenGround::PackParams(-1, 40.0f, 120.0f), glm::vec4(0.0f)));
+
+    std::ifstream file(fs::path{ OLO_TEST_EDITOR_ROOT } / "assets/shaders/include/TerrainOpenGround.glsl");
+    ASSERT_TRUE(file);
+    std::stringstream source;
+    source << file.rdbuf();
+    EXPECT_NE(source.str().find("textureLod(u_TerrainAlbedoArray, vec3(0.5, 0.5, u_TerrainOpenGround.w), 16.0).rgb;"), std::string::npos);
+    EXPECT_NE(source.str().find("(turfLayer / OPEN_GROUND_MEAN) * exp(grain);"), std::string::npos);
 }
 
 TEST(TerrainForm, ASlopeCloseByIsLitByItsBroadShape)

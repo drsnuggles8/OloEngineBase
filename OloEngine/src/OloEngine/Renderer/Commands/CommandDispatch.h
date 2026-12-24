@@ -114,6 +114,12 @@ namespace OloEngine
         // (binding-cache-cold); engine code calls InvalidateBindingCaches.
         static void ForgetBindingCaches();
 
+        // Take the material samplers of the slot path off their texture units
+        // (issue #2168) and forget the binds that used them. The end of a view
+        // calls it, so nothing that binds a texture behind the engine afterwards
+        // is sampled with a material's state.
+        static void ReleaseMaterialSamplers();
+
         // Apply a command's PODRenderState (skipped when the index matches the
         // last one applied -- InvalidateRenderStateCache() is how a pass that
         // touched state behind the queue's back forces a re-apply).
@@ -285,6 +291,13 @@ namespace OloEngine
 
         // Snow accumulation depth texture — set per-frame
         static void SetSnowDepthTexture(RHI::ResourceHandle texture);
+
+        // The published snow map (issue #2165), set per frame and bound for
+        // terrain draws at TEX_HEIGHT / TEX_AMBIENT / TEX_EMISSIVE and for
+        // foliage draws at TEX_HEIGHT. Neither goes through the material system,
+        // so no material texture occupies those slots under them. Null handles
+        // bind nothing; the Snow UBO's flags keep the shaders off the slots.
+        static void SetSnowSurfaceTextures(RHI::ResourceHandle state, RHI::ResourceHandle runs, RHI::ResourceHandle relief);
 
         // Cloud shadow transmittance map (R8, issue #633) — set per-frame
         // from CloudShadowMap by RenderPipeline::UploadExecutionState; bound

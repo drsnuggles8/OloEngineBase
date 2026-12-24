@@ -30,6 +30,7 @@
 // same reason: the failure this guards is minutes and gigabytes, not seconds.
 
 #include "OloEnginePCH.h"
+#include "TestPaths.h"
 #include <gtest/gtest.h>
 
 #if !OLO_WITH_VULKAN
@@ -59,10 +60,6 @@ TEST(ShaderCompileBudget, EveryComputeShaderBuildsOnTheRadvNullDeviceWithinBudge
 #include <string>
 #include <thread>
 #include <vector>
-
-#ifndef OLO_TEST_EDITOR_ROOT
-#error "OLO_TEST_EDITOR_ROOT must be defined by the test target's CMake -- see OloEngine/tests/CMakeLists.txt"
-#endif
 
 namespace
 {

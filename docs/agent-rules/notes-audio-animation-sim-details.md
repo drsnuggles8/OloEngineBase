@@ -133,7 +133,9 @@ Four things not to regress:
   the private Euler and the matrix cache.
 - **The primary camera is excluded** from the geometry overwrite — the display-rate fly-cam mutates
   its live local *during* render, so restoring from the snapshot would erase that movement. A
-  gameplay (non-fly) camera is blended directly into `cameraTransform` instead.
+  gameplay (non-fly) camera is blended directly into `cameraTransform` instead. A camera with a
+  `SceneViewDriver` (#2205) counts as display-rate too: it is stepped at the top of `RenderRuntime`
+  and drawn where it was put, never blended.
 - **Interpolation never touches persisted sim state** (restored before `RenderRuntime` returns), so
   determinism holds and post-render consumers read the exact fixed-tick pose.
 - Snapshot maps are keyed by `u32` (`std::to_underlying(entity)`), not `entt::entity` (no

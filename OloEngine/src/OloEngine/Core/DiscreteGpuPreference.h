@@ -4,7 +4,8 @@
 //
 // Include this header from exactly ONE translation unit of each EXECUTABLE that
 // renders: the one that defines main() (EntryPoint.h for OloEditor, OloRuntime and
-// OloServer; OloEngineTest.cpp for OloEngine-Tests). The NVIDIA Optimus and AMD
+// OloServer; OloEngineTest.cpp for OloEngine-Tests, KestrelTestMain.cpp for
+// Kestrel-Tests). The NVIDIA Optimus and AMD
 // PowerXpress drivers only look for these symbols in the export table of the .exe:
 // - an export from a static library is dropped, because nothing references the
 //   object file that holds it, so it never reaches the linker's output;

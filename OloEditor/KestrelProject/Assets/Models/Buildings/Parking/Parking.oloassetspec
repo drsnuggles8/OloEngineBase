@@ -1,7 +1,8 @@
-# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#1930).
-# Size is kestrel.building.parking's Size in Content/Buildings.olocontent: the bounding box,
-# roof overhang included, in metres (x, y up, z).
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#1930, #2147).
+# Size is kestrel.building.parking's Size in Content/Buildings.olocontent: the bounding box, roof overhang included, in metres (x, y up, z).
 # Footprint is the definition's ground rectangle, +/- Size/2 in x and z, which placement reserves.
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
 AssetSpec:
   Version: 1
   Parts:
@@ -9,3 +10,26 @@ AssetSpec:
       Kind: Building
       Size: [32, 0.55, 24]
       Footprint: [-16, -12, 16, 12]
+      CloseUps:
+        - [-15, 2.6, 14, -4, 0.2, 2, 48]
+        - [-6.5, 1.7, 7.2, -3.6, 0.1, 10.2, 50]
+      Reference: docs/content/reference/parking-patscherkofel-1960.jpg
+      Notes:
+        Good: >-
+          A real yard: rolled gravel with wheel tracks and a crown, a log to stop the wheels in each bay,
+          whitewashed stones between bays, a pole rail, all on a rubble wall that follows the slope.
+        Not there yet: >-
+          Empty. Cars of 1950 to 1963 are their own rows; without them the yard looks like Sunday morning.
+    - Mesh: ParkingSnow.gltf
+      Kind: Building
+      Size: [32, 0.55, 24]
+      Footprint: [-16, -12, 16, 12]
+      CloseUps:
+        - [-14, 3.0, 1, 2, 0.1, -7.5, 48]
+        - [-10, 1.7, -7.4, -4, 0.2, -11, 50]
+      Reference: docs/content/reference/parking-patscherkofel-1960.jpg
+      Notes:
+        Good: >-
+          Ploughed as in the photograph: packed snow with tracks, ridges with broken lumps behind both rows.
+        Not there yet: >-
+          The ridges are half as high as in the photograph: the definition's Size allows 0.55 m. No cars.

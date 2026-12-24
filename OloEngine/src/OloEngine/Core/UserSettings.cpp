@@ -102,6 +102,11 @@ namespace OloEngine
             YAML::Node m_Node;
         };
 
+        constexpr std::array<std::pair<std::string_view, FrameRateDisplay>, 4> kFrameRateTokens{ { { "Default", FrameRateDisplay::GameDefault },
+                                                                                                   { "Off", FrameRateDisplay::Off },
+                                                                                                   { "Fps", FrameRateDisplay::Fps },
+                                                                                                   { "FpsAndTime", FrameRateDisplay::FpsAndTime } } };
+
         [[nodiscard]] bool ValidSize(const u32 value)
         {
             return value == 0 || (value >= kMinSize && value <= kMaxSize);
@@ -183,6 +188,21 @@ namespace OloEngine
         }
     } // namespace
 
+    std::string_view ToString(const FrameRateDisplay display)
+    {
+        const auto at = std::ranges::find(kFrameRateTokens, display, &std::pair<std::string_view, FrameRateDisplay>::second);
+        return at != kFrameRateTokens.end() ? at->first : kFrameRateTokens[0].first;
+    }
+
+    bool TryParseFrameRateDisplay(const std::string_view token, FrameRateDisplay& out)
+    {
+        const auto at = std::ranges::find(kFrameRateTokens, token, &std::pair<std::string_view, FrameRateDisplay>::first);
+        if (at == kFrameRateTokens.end())
+            return false;
+        out = at->second;
+        return true;
+    }
+
     void UserGraphicsSettings::SelectPreset(const QualityPreset preset)
     {
         if (preset != QualityPreset::Custom)
@@ -235,7 +255,9 @@ namespace OloEngine
     bool Equivalent(const UserSettingsData& a, const UserSettingsData& b)
     {
         return a.Display == b.Display && a.Graphics == b.Graphics && a.Interface == b.Interface &&
-               std::abs(a.Audio.MasterVolume - b.Audio.MasterVolume) < 1e-4f;
+               std::abs(a.Audio.MasterVolume - b.Audio.MasterVolume) < 1e-4f &&
+               std::abs(a.Controls.CameraTurnSpeed - b.Controls.CameraTurnSpeed) < 1e-4f &&
+               a.Controls.InvertCameraTurn == b.Controls.InvertCameraTurn && a.Controls.InvertCameraTilt == b.Controls.InvertCameraTilt;
     }
 
     std::filesystem::path UserSettings::DefaultPath(const std::string_view gameName)
@@ -288,8 +310,16 @@ namespace OloEngine
         out << YAML::Key << "MasterVolume" << YAML::Value << std::round(settings.Audio.MasterVolume * 10000.0f) / 10000.0f;
         out << YAML::EndMap;
 
+        const auto& controls = settings.Controls;
+        out << YAML::Key << "Controls" << YAML::Value << YAML::BeginMap;
+        out << YAML::Key << "CameraTurnSpeed" << YAML::Value << std::round(controls.CameraTurnSpeed * 10000.0f) / 10000.0f;
+        out << YAML::Key << "InvertCameraTurn" << YAML::Value << controls.InvertCameraTurn;
+        out << YAML::Key << "InvertCameraTilt" << YAML::Value << controls.InvertCameraTilt;
+        out << YAML::EndMap;
+
         out << YAML::Key << "Interface" << YAML::Value << YAML::BeginMap;
         out << YAML::Key << "Theme" << YAML::Value << settings.Interface.Theme;
+        out << YAML::Key << "FrameRate" << YAML::Value << std::string(ToString(settings.Interface.FrameRate));
         out << YAML::EndMap;
 
         out << YAML::EndMap << YAML::EndMap;
@@ -381,9 +411,22 @@ namespace OloEngine
         audio.Read("MasterVolume", settings.Audio.MasterVolume, [](f32 v)
                    { return std::isfinite(v) && v >= 0.0f && v <= 1.0f; }, "a number from 0 to 1");
 
+        SectionReader controls(root, "Controls", problems);
+        controls.Read("CameraTurnSpeed", settings.Controls.CameraTurnSpeed, [](f32 v)
+                      { return std::isfinite(v) && v >= UserControlSettings::LeastTurnSpeed && v <= UserControlSettings::LargestTurnSpeed; }, "a number from 0.25 to 3");
+        controls.Read("InvertCameraTurn", settings.Controls.InvertCameraTurn, [](bool)
+                      { return true; }, "true or false");
+        controls.Read("InvertCameraTilt", settings.Controls.InvertCameraTilt, [](bool)
+                      { return true; }, "true or false");
+
         SectionReader ui(root, "Interface", problems);
         ui.Read("Theme", settings.Interface.Theme, [](const std::string& v)
                 { return v.size() <= 64; }, "a theme name");
+        if (const auto frameRate = ui.Node("FrameRate"))
+        {
+            if (!frameRate.IsScalar() || !TryParseFrameRateDisplay(frameRate.Scalar(), settings.Interface.FrameRate))
+                ui.Report("FrameRate", "Default, Off, Fps or FpsAndTime");
+        }
         return result;
     }
 
@@ -647,19 +690,19 @@ namespace OloEngine
             return written;
         }
 
-        struct ThemeEdit
+        struct InterfaceEdit
         {
-            // The file with only Interface.Theme changed; empty when the document cannot be edited.
+            // The file with only the interface settings changed; empty when the document cannot be edited.
             std::string Text;
             // The file has an Interface value that is not a section (another version's, a hand
-            // edit): a theme save would replace it, so nothing may be written.
+            // edit): an interface save would replace it, so nothing may be written.
             bool Refused = false;
         };
 
-        // `text` (a readable settings file) with only Interface.Theme set to `theme`: every other
+        // `text` (a readable settings file) with only the interface settings set to `ui`: every other
         // value keeps its written form, and keys this version does not know are kept. A missing
-        // Interface section is added.
-        [[nodiscard]] ThemeEdit WithTheme(const std::string& text, const std::string& theme)
+        // Interface section is added; a choice the player never made is not.
+        [[nodiscard]] InterfaceEdit WithInterface(const std::string& text, const UserInterfaceSettings& ui)
         {
             try
             {
@@ -672,7 +715,9 @@ namespace OloEngine
                     return { {}, true };
                 if (!section.IsMap())
                     root["Interface"] = YAML::Node(YAML::NodeType::Map);
-                root["Interface"]["Theme"] = theme;
+                root["Interface"]["Theme"] = ui.Theme;
+                if (ui.FrameRate != FrameRateDisplay::GameDefault || root["Interface"]["FrameRate"].IsDefined())
+                    root["Interface"]["FrameRate"] = std::string(ToString(ui.FrameRate));
                 YAML::Emitter out;
                 out << document;
                 if (!out.good())
@@ -719,12 +764,12 @@ namespace OloEngine
             return false;
         if (readable)
         {
-            // Only the theme changes in a readable file: its other values stay as written.
-            const auto edit = WithTheme(readable->Text, ui.Theme);
+            // Only the interface settings change in a readable file: its other values stay as written.
+            const auto edit = WithInterface(readable->Text, ui);
             if (edit.Refused)
             {
-                OLO_CORE_ERROR("[Settings] Not saving the theme: Interface in {} is not a section this version can add a theme to; "
-                               "the file is left as it is (the theme applies for this session)",
+                OLO_CORE_ERROR("[Settings] Not saving the interface settings: Interface in {} is not a section this version can write to; "
+                               "the file is left as it is (the change applies for this session)",
                                live.Path.string());
                 return false;
             }
@@ -743,7 +788,8 @@ namespace OloEngine
         return std::exchange(Live().PendingApply, std::nullopt);
     }
 
-    bool DisplaySettingsNeedModeSwitch(const UserDisplaySettings& display, const DisplayModeState& window)
+    bool DisplaySettingsNeedModeSwitch(const UserDisplaySettings& display, const DisplayModeState& window,
+                                       const std::optional<UserDisplaySettings>& applied)
     {
         if (window.Mode != display.Mode)
             return true;
@@ -753,7 +799,10 @@ namespace OloEngine
                 // Borderless always covers the monitor at its desktop mode.
                 return false;
             case WindowMode::Windowed:
-                // A windowed size of 0 keeps the current one.
+                // A windowed size of 0 keeps the current one, and so does the size already applied:
+                // a difference from it is the player's own resize.
+                if (applied && applied->Mode == WindowMode::Windowed && applied->Width == display.Width && applied->Height == display.Height)
+                    return false;
                 return display.Width != 0 && (display.Width != window.Width || display.Height != window.Height);
             case WindowMode::ExclusiveFullscreen:
             {
@@ -771,16 +820,16 @@ namespace OloEngine
         return true;
     }
 
-    bool ApplyUserDisplaySettings(Window& window, const UserDisplaySettings& display)
+    bool ApplyUserDisplaySettings(Window& window, const UserDisplaySettings& display, const std::optional<UserDisplaySettings>& applied)
     {
         const DisplayModeState state{ window.GetWindowMode(), window.GetWidth(), window.GetHeight(), window.GetCurrentVideoMode(),
                                       window.GetDesktopMode() };
-        bool applied = true;
-        if (DisplaySettingsNeedModeSwitch(display, state))
-            applied = window.SetDisplayMode({ display.Mode, display.Width, display.Height, display.RefreshRate });
+        bool switched = true;
+        if (DisplaySettingsNeedModeSwitch(display, state, applied))
+            switched = window.SetDisplayMode({ display.Mode, display.Width, display.Height, display.RefreshRate });
         if (window.IsVSync() != display.VSync)
             window.SetVSync(display.VSync);
-        return applied;
+        return switched;
     }
 
     void ApplyUserAudioSettings(const UserAudioSettings& audio)

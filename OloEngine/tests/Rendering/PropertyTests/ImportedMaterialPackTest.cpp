@@ -41,11 +41,13 @@
 #include "OloEngine/Renderer/MeshOptimization.h"
 #include "OloEngine/Renderer/Material.h"
 #include "OloEngine/Renderer/MeshSource.h"
+#include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/Texture.h"
 #include "OloEngine/Serialization/AssetPackFile.h"
 #include "OloEngine/Serialization/FileStream.h"
 #include "OloEngine/Serialization/ImportedMaterialCodec.h"
 #include "OloEngine/Serialization/MeshBinarySerializer.h"
+#include "TestPaths.h"
 
 #include <stb_image/stb_image_write.h>
 
@@ -300,6 +302,76 @@ TEST_F(ImportedMaterialPackTest, EverySubmeshResolvesItsMaterialAfterThePackRoun
     ASSERT_TRUE(unpacked) << "DeserializeFromAssetPack returned null";
 
     ExpectMaterialsMatch(unpacked);
+}
+
+// A pack carried the absolute path of every loose map beside its handle, and a path is tried first: on
+// the machine that built it, a packed game read the loose files and would have hidden a map missing from
+// its pack (#2147).
+TEST_F(ImportedMaterialPackTest, ThePackNamesNoFolderOfTheMachineThatCookedIt)
+{
+    OLO_ENSURE_GPU_OR_SKIP();
+    const fs::path loose = m_TempDir / "Assets" / "loose-albedo.png";
+    const std::array<u8, 4> pixel{ 200, 100, 50, 255 };
+    ASSERT_NE(stbi_write_png(loose.string().c_str(), 1, 1, 4, pixel.data(), 4), 0);
+    const auto texture = Texture2D::Create(loose.string(), true);
+    ASSERT_TRUE(texture && texture->IsLoaded());
+    AssetManager::AddMemoryOnlyAsset(texture);
+    auto material = Material::CreatePBR("Loose", glm::vec3(1.0f));
+    material->SetAlbedoMap(texture);
+    auto source = MakeTwoMaterialMesh();
+    source->SetImportedMaterials({ material, material });
+    const auto described = ImportedMaterialCodec::Describe(source->GetImportedMaterials());
+    ASSERT_FALSE(described[0].Albedo.Path.empty()) << "the case needs a texture with a path";
+
+    const Ref<MeshSource> unpacked = PackRoundTrip(AssetManager::AddMemoryOnlyAsset(source));
+    ASSERT_TRUE(unpacked);
+    std::ifstream input(m_TempDir / "mesh.pack", std::ios::binary);
+    const std::string bytes(std::istreambuf_iterator<char>(input), {});
+    ASSERT_FALSE(bytes.empty());
+    EXPECT_EQ(bytes.find(described[0].Albedo.Path), std::string::npos) << described[0].Albedo.Path;
+    EXPECT_EQ(bytes.find("loose-albedo.png"), std::string::npos);
+
+    const Ref<Material> packed = unpacked->GetImportedMaterialForSubmesh(0);
+    ASSERT_TRUE(packed);
+    EXPECT_EQ(packed->GetAlbedoMap().Raw(), texture.Raw()) << "found by its handle, not loaded again from the file";
+}
+
+// A sheet of a shared library was decoded and uploaded once for every model that names it (#2147).
+TEST_F(ImportedMaterialPackTest, ModelsThatNameOneFileShareItsTexture)
+{
+    OLO_ENSURE_GPU_OR_SKIP();
+    const std::string file = (m_TempDir / "Assets" / "sheet.png").string();
+    const std::array<u8, 16> pixels{ 10, 20, 30, 255, 40, 50, 60, 255, 70, 80, 90, 255, 100, 110, 120, 255 };
+    ASSERT_NE(stbi_write_png(file.c_str(), 1, 1, 4, pixels.data(), 4), 0);
+
+    using namespace ImportedMaterialCodec;
+    MaterialDesc desc;
+    desc.Name = "Sheet";
+    desc.Albedo.Path = file;
+    desc.Albedo.SRGB = true;
+    const std::vector<u8> blob = Encode({ desc });
+    std::vector<Ref<Material>> first, second;
+    ASSERT_TRUE(DecodeMaterials(blob, first));
+    ASSERT_TRUE(DecodeMaterials(blob, second));
+    ASSERT_TRUE(first[0]->GetAlbedoMap() && second[0]->GetAlbedoMap());
+    EXPECT_EQ(first[0]->GetAlbedoMap().Raw(), second[0]->GetAlbedoMap().Raw());
+
+    // The same file read as data is another texture.
+    const Ref<Texture2D> linear = Texture2D::CreateShared(file, false);
+    ASSERT_TRUE(linear);
+    EXPECT_NE(linear.Raw(), first[0]->GetAlbedoMap().Raw());
+
+    // An edited file is loaded anew, although the old texture is still held.
+    ASSERT_NE(stbi_write_png(file.c_str(), 2, 2, 4, pixels.data(), 8), 0);
+    const Ref<Texture2D> edited = Texture2D::CreateShared(file, true);
+    ASSERT_TRUE(edited);
+    EXPECT_NE(edited.Raw(), first[0]->GetAlbedoMap().Raw());
+    EXPECT_EQ(edited->GetWidth(), 2u);
+
+    Texture2D::ForgetShared();
+    const Ref<Texture2D> afterShutdown = Texture2D::CreateShared(file, true);
+    ASSERT_TRUE(afterShutdown);
+    EXPECT_NE(afterShutdown.Raw(), edited.Raw());
 }
 
 TEST_F(ImportedMaterialPackTest, ColdRuntimeMeshLoadResolvesItsPackedTexture)
@@ -858,6 +930,31 @@ TEST(ImportedMaterialCodecTest, PhysicalMaterialSurvivesDescribeAndRealize)
     EXPECT_TRUE(m.HasVolume());
 }
 
+// A model from the warm mesh cache reached a texture constructor in a program without a graphics device
+// and crashed there; the importer itself already leaves the maps out (#1930, #2147).
+TEST(ImportedMaterialCodecTest, WithoutADeviceAMaterialKeepsItsFactorsAndHasNoMaps)
+{
+    if (RenderCommand::IsDeviceAvailable())
+        GTEST_SKIP() << "an earlier case of this process brought a graphics device up";
+    using namespace ImportedMaterialCodec;
+    const fs::path file = OloEngine::Tests::TempDir() / "headless-albedo.png";
+    const std::array<u8, 4> pixel{ 255, 255, 255, 255 };
+    ASSERT_NE(stbi_write_png(file.string().c_str(), 1, 1, 4, pixel.data(), 4), 0);
+    MaterialDesc desc;
+    desc.Name = "Headless";
+    desc.RoughnessFactor = 0.35f;
+    desc.Albedo.Path = file.string();
+    desc.Normal.Handle = AssetHandle(0x1234);
+
+    std::vector<Ref<Material>> restored;
+    ASSERT_TRUE(DecodeMaterials(Encode({ desc }), restored));
+    ASSERT_EQ(restored.size(), 1u);
+    ASSERT_TRUE(restored[0]);
+    EXPECT_FLOAT_EQ(restored[0]->GetRoughnessFactor(), 0.35f);
+    EXPECT_FALSE(restored[0]->GetAlbedoMap());
+    EXPECT_FALSE(restored[0]->GetNormalMap());
+}
+
 // A CLEAR material -- transmissive but with no absorption -- must round-trip
 // its INFINITE attenuation distance. This is the case a naive
 // "reject every non-finite float" sanitizer breaks: it would turn +inf into a
@@ -1155,6 +1252,34 @@ TEST_F(ImportedMaterialPackTest, EmbeddedTextureSurvivesTheOmeshCache)
     EXPECT_EQ(warmPixels, coldPixels)
         << "the albedo survived the .omesh but its CONTENT changed — the cook must round-trip the exact pixels "
            "(orientation included), not merely produce some texture";
+}
+
+// A texture that could not be read on the first import must appear once its file is good.
+TEST_F(ImportedMaterialPackTest, ARepairedTextureIsNotHiddenByTheOmeshCache)
+{
+    OLO_ENSURE_GPU_OR_SKIP();
+
+    const fs::path assets = m_TempDir / "Assets";
+    const fs::path modelPath = assets / "Repaired.obj";
+    const fs::path texturePath = assets / "Repaired.tga";
+    std::ofstream(assets / "Repaired.mtl") << "newmtl Rock\nKd 1 1 1\nmap_Kd Repaired.tga\n";
+    std::ofstream(modelPath) << "mtllib Repaired.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nvn 0 0 1\n"
+                                "usemtl Rock\nf 1/1/1 2/2/1 3/3/1\n";
+    std::ofstream(texturePath, std::ios::binary).flush(); // an interrupted save
+
+    {
+        Model broken{ modelPath.string() };
+        ASSERT_FALSE(broken.GetMaterials().empty());
+        ASSERT_FALSE(broken.GetMaterials()[0]->GetAlbedoMap()) << "the fixture's empty texture loaded";
+    }
+
+    // An uncompressed 1x1 24-bit TGA.
+    constexpr std::array<u8, 21> kImage{ 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 24, 0, 40, 80, 160 };
+    std::ofstream(texturePath, std::ios::binary | std::ios::trunc).write(reinterpret_cast<const char*>(kImage.data()), kImage.size());
+
+    Model repaired{ modelPath.string() };
+    ASSERT_FALSE(repaired.GetMaterials().empty());
+    EXPECT_TRUE(repaired.GetMaterials()[0]->GetAlbedoMap()) << "the cache still serves the import that missed the texture";
 }
 
 // The asset pack: what a SHIPPED build reads. The codec references textures by handle,

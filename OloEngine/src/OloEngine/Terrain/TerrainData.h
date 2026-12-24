@@ -15,6 +15,7 @@
 #include <string>
 #include <optional>
 #include "OloEngine/Containers/Array.h"
+#include "OloEngine/Containers/String.h"
 
 namespace OloEngine
 {
@@ -77,11 +78,11 @@ namespace OloEngine
         // The tile of open ground (TerrainOpenGround::LoadDetail), for this terrain and the
         // horizon around it. Render thread. Null without one; a failed load is logged once.
         [[nodiscard]] const Ref<Texture2DArray>& LoadGroundDetail();
-        // The material layers the form's shares go to, for this terrain's layer list.
-        void SetFormLayers(const TerrainFormLayers& layers)
-        {
-            m_FormLayers = layers;
-        }
+        // The material layers the form's shares go to. Cheap enough for every frame: the
+        // names are looked up again only when `material` has other ones, so a missing layer
+        // is logged once. Not tied to the weights being generated, because a loaded game or
+        // Play can keep them (TerrainComponent::TakeMaterialOf) on a new height field.
+        [[nodiscard]] const TerrainFormLayers& ResolveFormLayers(const TerrainMaterial* material);
         [[nodiscard]] const TerrainFormLayers& GetFormLayers() const
         {
             return m_FormLayers;
@@ -282,6 +283,7 @@ namespace OloEngine
         Ref<TerrainForm> m_Form;
         TArray<f32> m_SurveyedHeights; // the recipe's own heights, once a form is loaded
         TerrainFormLayers m_FormLayers;
+        TArray<FString> m_FormLayerNames; // of the material they were looked up in
         bool m_FormTried = false;
         Ref<Texture2DArray> m_GroundDetail;
         bool m_GroundDetailTried = false;

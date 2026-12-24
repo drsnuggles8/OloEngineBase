@@ -1,0 +1,36 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2147).
+# Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: ClosedRope.gltf
+      Kind: Prop
+      Size: [5.55, 1.28, 0.12]
+      Footprint: [-2.8, -0.05, 2.8, 0.1]
+      CloseUps:
+        - [1.29, 1.35, 2.16, 0.25, 0.85, 0, 44]
+        - [0.55, 1.05, 1.05, 0, 0.66, 0, 42]
+      Reference: docs/content/reference/lift-queue-axamer-lizum-1965.jpg
+      Notes:
+        Good: >-
+          A hemp line hitched to two pickets and pegged down behind them, red rags, and a board on loops that says ABFAHRT GESPERRT.
+        Not there yet: >-
+          No photograph shows a closed run; the pickets and rope are those of the 1965 queue, the board follows the period's painted signs. Fixed at 4 m; it does not move.
+        Made in: >-
+          part of the safety group's session, about 30 minutes for 12 parts.
+    - Mesh: ClosedRopeSnow.gltf
+      Kind: Prop
+      Size: [5.55, 1.3, 1.42]
+      Footprint: [-2.8, -0.75, 2.8, 0.75]
+      CloseUps:
+        - [1.29, 1.35, 2.16, 0.25, 0.85, 0, 44]
+      Reference: docs/content/reference/lift-queue-axamer-lizum-1965.jpg
+      Notes:
+        Good: >-
+          Snow on the board, the heads and the feet.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.
+        Made in: >-
+          part of the safety group's session, about 30 minutes for 12 parts.

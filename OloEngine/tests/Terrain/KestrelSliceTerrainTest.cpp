@@ -15,6 +15,7 @@
 #include "OloEngine/Terrain/Import/ElevationImport.h"
 #include "OloEngine/Terrain/Import/GeoTiff.h"
 #include "OloEngine/Terrain/TerrainData.h"
+#include "TestPaths.h"
 
 #include <nlohmann/json.hpp>
 #include <yaml-cpp/yaml.h>
@@ -580,6 +581,15 @@ namespace OloEngine::Tests
         EXPECT_NEAR(terrain["WorldSizeZ"].as<f64>(0.0), r.Import.ExtentNorthMetres, 1.0e-3);
         EXPECT_NEAR(terrain["HeightScale"].as<f32>(0.0f), r.HeightScaleMetres, 1.0e-3f);
         EXPECT_TRUE(terrain["CollisionEnabled"].as<bool>(true));
+        // The form's rock, scree and open ground go to layers by name (#2173). A renamed
+        // layer is only an error in the log, and the mountain silently looks as before.
+        const auto recipe = TerrainRecipe::Read(ProjectDir() / r.HeightmapContentPath);
+        ASSERT_TRUE(recipe && recipe->Form && recipe->Form->Ground);
+        std::vector<std::string> layers;
+        for (const auto& layer : terrain["Layers"])
+            layers.push_back(layer["Name"].as<std::string>());
+        for (const std::string& name : { recipe->Form->RockLayer, recipe->Form->ScreeLayer, recipe->Form->Ground->TurfLayer })
+            EXPECT_EQ(std::ranges::count(layers, name), 1) << "the start scene has no ground layer named '" << name << "'";
         const YAML::Node geo = entity["KestrelGeoReferenceComponent"];
         ASSERT_TRUE(geo.IsMap());
         EXPECT_DOUBLE_EQ(geo["LatitudeDegrees"].as<f64>(), r.Import.CentreLatDeg);
@@ -641,7 +651,6 @@ namespace OloEngine::Tests
         ASSERT_TRUE(authored.HasComponent<FoliageComponent>());
         ASSERT_TRUE(reloaded.HasComponent<FoliageComponent>());
         const auto& forest = authored.GetComponent<FoliageComponent>();
-        ASSERT_EQ(forest.m_Layers.Num(), 3);
         EXPECT_TRUE(forest == reloaded.GetComponent<FoliageComponent>());
         auto benchmark = Scene::Create();
         ASSERT_TRUE(SceneSerializer(benchmark).Deserialize(ProjectDir() / "Benchmarks" / "Forest.olo"));
@@ -651,11 +660,25 @@ namespace OloEngine::Tests
         auto copy = fixture.GetComponent<FoliageComponent>();
         for (auto& layer : copy.m_Layers)
         {
-            const std::filesystem::path mesh(layer.MeshPath.ToStdString());
-            ASSERT_EQ(*mesh.begin(), "KestrelProject");
-            layer.MeshPath = mesh.lexically_relative("KestrelProject").generic_string();
+            for (auto* path : { &layer.MeshPath, &layer.NormalMapPath, &layer.ThicknessMapPath })
+            {
+                const std::filesystem::path file(path->ToStdString());
+                ASSERT_EQ(*file.begin(), "KestrelProject");
+                *path = file.lexically_relative("KestrelProject").generic_string();
+            }
         }
-        EXPECT_TRUE(forest == copy) << "the benchmark no longer represents the start scene";
+        // The benchmark measures the trees, not the rock; the ground cover grows only around a camera on foot.
+        FoliageComponent trees = forest;
+        EXPECT_GT(trees.m_Layers.RemoveAll([](const FoliageLayer& layer)
+                                           { return layer.CoverRadius > 0.0f; }),
+                  0)
+            << "the start valley has lost its ground cover";
+        EXPECT_GT(trees.m_Layers.RemoveAll([](const FoliageLayer& layer)
+                                           { return !layer.FollowsForest; }),
+                  0)
+            << "the start valley has lost its rock";
+        ASSERT_GT(trees.m_Layers.Num(), 0);
+        EXPECT_TRUE(trees == copy) << "the benchmark no longer represents the start scene";
         EXPECT_EQ(b.m_HeightmapPath, r.HeightmapContentPath);
         EXPECT_FLOAT_EQ(reloaded.GetComponent<TransformComponent>().Translation.x, static_cast<f32>(-0.5 * r.Import.ExtentEastMetres));
 

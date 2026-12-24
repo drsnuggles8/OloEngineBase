@@ -72,6 +72,7 @@ layout(std140, binding = 21) uniform DecalParams {
     mat4 u_InverseViewProjection;
     vec4 u_DecalColor;
     vec4 u_DecalParams; // x = fadeDistance, y = normalAngleThreshold
+    ivec4 u_DecalReceiver; // x = the one entity a ground mark covers, -1 = everything
 };
 
 #include "include/BindlessHeap.glsl"
@@ -110,6 +111,13 @@ void main()
 
     vec3 localPos = (u_InverseDecalTransform * vec4(worldPos, 1.0)).xyz;
 
+    vec2 decalUV = localPos.xz + 0.5;
+    // The map is sampled BEFORE any discard too: texture() takes its mip level from the
+    // quad's four UVs, and a lane outside the box that already left has none. Mesa on
+    // Radeon then read the smallest mip and drew a line of its colour along the box's edge.
+    // Tangent-space normal (two-channel encoding safe even if blue channel is present).
+    vec3 tangentNormal = texture(u_DecalNormal, decalUV).rgb * 2.0 - 1.0;
+
     if (abs(localPos.x) > 0.5 || abs(localPos.y) > 0.5 || abs(localPos.z) > 0.5)
         discard;
 
@@ -120,11 +128,6 @@ void main()
     // projection axis, such as walls under a top-down decal, are not covered.
     if (!oloDecalCoversReceiver(dpdx, dpdy, worldPos, u_InverseDecalTransform, u_DecalParams.y))
         discard;
-
-    vec2 decalUV = localPos.xz + 0.5;
-
-    // Tangent-space normal (two-channel encoding safe even if blue channel is present).
-    vec3 tangentNormal = texture(u_DecalNormal, decalUV).rgb * 2.0 - 1.0;
 
     // The receiving surface's normal, from the screen-space derivatives of
     // worldPos (the decal cube's own normals are its faces, not the surface).

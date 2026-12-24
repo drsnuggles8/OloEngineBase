@@ -188,7 +188,7 @@ namespace OloEngine
         return LayerIndex == o.LayerIndex && Math::BitwiseEqual(MinHeight, o.MinHeight) && Math::BitwiseEqual(MaxHeight, o.MaxHeight) &&
                Math::BitwiseEqual(HeightBlend, o.HeightBlend) && Math::BitwiseEqual(MinSlopeDeg, o.MinSlopeDeg) &&
                Math::BitwiseEqual(MaxSlopeDeg, o.MaxSlopeDeg) && Math::BitwiseEqual(SlopeBlend, o.SlopeBlend) &&
-               Math::BitwiseEqual(Strength, o.Strength);
+               Math::BitwiseEqual(Strength, o.Strength) && Math::BitwiseEqual(SlopeNoiseDeg, o.SlopeNoiseDeg);
     }
 
     f32 TerrainGenerator::Terrace(f32 h, u32 steps, f32 sharpness)
@@ -626,15 +626,24 @@ namespace OloEngine
         return hw * sw * std::max(0.0f, rule.Strength);
     }
 
+    f32 TerrainGenerator::SlopeNoise(f32 metresX, f32 metresZ)
+    {
+        // Patches of about 90, 37, 15 and 7 m: a tongue of scree, its lobes, its frayed edge.
+        const auto octave = [&](f32 wavelength, f32 plane)
+        { return SimplexNoise3D(metresX / wavelength, plane, metresZ / wavelength); };
+        return 0.42f * octave(90.0f, 3.7f) + 0.26f * octave(37.0f, 11.3f) + 0.18f * octave(15.0f, 23.9f) +
+               0.14f * octave(7.0f, 41.3f);
+    }
+
     void TerrainGenerator::EvaluateLayerWeights(f32 height01, f32 slopeDeg,
                                                 const TArray<TerrainLayerRule>& rules,
-                                                std::array<f32, MAX_TERRAIN_LAYERS>& outWeights)
+                                                std::array<f32, MAX_TERRAIN_LAYERS>& outWeights, f32 slopeNoise)
     {
         outWeights.fill(0.0f);
         for (const TerrainLayerRule& rule : rules)
         {
             if (rule.LayerIndex < MAX_TERRAIN_LAYERS)
-                outWeights[rule.LayerIndex] += EvaluateRuleWeight(height01, slopeDeg, rule);
+                outWeights[rule.LayerIndex] += EvaluateRuleWeight(height01, std::clamp(slopeDeg + slopeNoise * rule.SlopeNoiseDeg, 0.0f, 90.0f), rule);
         }
 
         f32 sum = 0.0f;
@@ -681,6 +690,7 @@ namespace OloEngine
         material.InitializeCPUSplatmaps(res);
         RefreshSplatmapRegion(material, data, rules, { worldSizeX, worldSizeZ, heightScale },
                               { 0, 0, data.GetResolution(), data.GetResolution() }, formLayers);
+        material.SetHandPainted(false);
         OLO_CORE_INFO("TerrainGenerator: Auto-assigned splatmap ({}x{}, {} rules)", res, res, rules.Num());
     }
 
@@ -715,6 +725,8 @@ namespace OloEngine
         // The CPU mirror can require a GPU sync. Resolve it once here.
         // Each job owns disjoint rows, and uploads stay on the caller.
         const auto& heights = data.GetHeightData();
+        const bool noisy = std::ranges::any_of(rules, [](const TerrainLayerRule& rule)
+                                               { return rule.SlopeNoiseDeg > 0.0f; });
         const TerrainForm* const form = data.GetForm().get();
         ParallelFor("TerrainSplatRows", static_cast<i32>(z1 - z0), 16, [&](i32 row)
                     {
@@ -730,9 +742,12 @@ namespace OloEngine
                 // headless coverage tests — a rule band is expressed in these
                 // degrees, so a second spelling of the conversion here would be
                 // a mirror that can drift.
-                f32 slopeDeg = TerrainData::SampleSlopeDegrees(
-                    heights, n, nx, nz, extent.x, extent.y, extent.z);
-                if (form)
+                f32 slopeDeg = 0.0f;
+                if (!form)
+                {
+                    slopeDeg = TerrainData::SampleSlopeDegrees(heights, n, nx, nz, extent.x, extent.y, extent.z);
+                }
+                else
                 {
                     // The same sum the light is computed from (TerrainRelief.glsl).
                     const glm::vec3 normal = TerrainData::SampleNormal(heights, n, nx, nz, extent.x, extent.y, extent.z);
@@ -740,7 +755,7 @@ namespace OloEngine
                     slopeDeg = glm::degrees(std::atan(glm::length(slope)));
                 }
 
-                EvaluateLayerWeights(h01, slopeDeg, rules, weights);
+                EvaluateLayerWeights(h01, slopeDeg, rules, weights, noisy ? SlopeNoise(nx * extent.x, nz * extent.y) : 0.0f);
                 if (form)
                     TerrainForm::Apply(form->SharesAt(nx, nz), formLayers, weights);
 

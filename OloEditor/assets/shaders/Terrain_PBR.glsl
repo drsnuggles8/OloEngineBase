@@ -102,6 +102,14 @@ float calcTessLevel(vec3 p0, vec3 p1)
 }
 
 #include "include/TerrainGridMorph.glsl"
+#include "include/BindlessHeap.glsl"
+#ifdef OLO_BINDLESS
+#define u_TerrainHeightmap OLO_HEAP_TEX_2D(23) // TEX_TERRAIN_HEIGHTMAP
+#else
+layout(binding = 23) uniform sampler2D u_TerrainHeightmap;
+#endif
+#define OLO_TERRAIN_LEDGE_GEOMETRY
+#include "include/TerrainLedgeShape.glsl"
 
 void main()
 {
@@ -124,6 +132,11 @@ void main()
                 gl_TessLevelOuter[1] = oloTerrainRimSegments(v_TexCoord[2], v_TexCoord[0], u_HeightmapResolution);
                 gl_TessLevelOuter[2] = oloTerrainRimSegments(v_TexCoord[0], v_TexCoord[1], u_HeightmapResolution);
             }
+            // Rock is cut finer than the height map (include/TerrainLedgeShape.glsl).
+            gl_TessLevelOuter[0] = max(gl_TessLevelOuter[0], oloTerrainLedgeSegments(v_TexCoord[1], v_TexCoord[2]));
+            gl_TessLevelOuter[1] = max(gl_TessLevelOuter[1], oloTerrainLedgeSegments(v_TexCoord[2], v_TexCoord[0]));
+            gl_TessLevelOuter[2] = max(gl_TessLevelOuter[2], oloTerrainLedgeSegments(v_TexCoord[0], v_TexCoord[1]));
+            gl_TessLevelInner[0] = max(gl_TessLevelInner[0], max(gl_TessLevelOuter[0], max(gl_TessLevelOuter[1], gl_TessLevelOuter[2])));
         }
         else
         {
@@ -173,6 +186,8 @@ layout(binding = 30) uniform sampler2D u_SnowDepthMap;
 
 #include "include/TerrainHeightSampling.glsl"
 #include "include/TerrainDisplacedHeight.glsl"
+#define OLO_TERRAIN_LEDGE_GEOMETRY
+#include "include/TerrainLedgeShape.glsl"
 
 // Snow Accumulation UBO (binding 16)
 layout(std140, binding = 16) uniform SnowAccumulationParams {
@@ -212,6 +227,7 @@ layout(location = 6) flat out vec4 v_BrushParams;
 layout(location = 7) flat out vec3 v_NormalMatrixX;
 layout(location = 8) flat out vec3 v_NormalMatrixY;
 layout(location = 9) flat out vec3 v_NormalMatrixZ;
+layout(location = 10) out vec3 v_LedgeOffset; // how far a rock ledge moved this point (include/TerrainLedgeShape.glsl)
 
 vec3 interpolate3(vec3 a, vec3 b, vec3 c)
 {
@@ -278,6 +294,8 @@ void main()
     nrm = normalize(mix(nrm, meshNormal, abs(morphFactor)));
 
     vec4 worldPos = instances[0].Transform * vec4(pos, 1.0);
+    v_LedgeOffset = morphFactor < 0.0 ? vec3(0.0) : oloTerrainLedgeOffset(uv, worldPos.xyz + u_RenderOrigin);
+    worldPos.xyz += v_LedgeOffset;
     v_WorldPos = worldPos.xyz;
     v_Normal = mat3(instances[0].Normal) * nrm;
     v_NormalMatrixX = instances[0].Normal[0].xyz;
@@ -326,7 +344,7 @@ layout(std140, binding = 6) uniform ShadowData {
     int u_CascadeDebugEnabled;
     int u_SoftShadowMode;  // 0 = legacy hardware PCF, 1 = PCSS (contact-hardening)
     float u_AtlasDepthBiasTexels; // local-light atlas depth bias, in TEXELS of the entry's tile (#1533)
-    int _shadowPad2;
+    float u_ShadowNormalBiasTexels; // cascades' normal offset, in TEXELS of the cascade sampled (#2215)
 };
 
 // Instance SSBO (binding 15). Terrain is single-instance — the tess_eval
@@ -449,6 +467,11 @@ layout(location = 6) flat in vec4 v_BrushParams;
 layout(location = 7) flat in vec3 v_NormalMatrixX;
 layout(location = 8) flat in vec3 v_NormalMatrixY;
 layout(location = 9) flat in vec3 v_NormalMatrixZ;
+layout(location = 10) in vec3 v_LedgeOffset;
+
+// Virtual texturing writes feedback, which turns the hardware's early depth test
+// off: ground behind a hill or a tree would be shaded in full, then thrown away.
+layout(early_fragment_tests) in;
 
 layout(location = 0) out vec4 o_Color;
 layout(location = 1) out int o_EntityID;
@@ -482,6 +505,7 @@ vec2 octEncode(vec3 n)
 #include "include/TerrainLayerBlend.glsl"
 #include "include/TerrainVirtualTexture.glsl"
 #include "include/TerrainLayerSampling.glsl"
+#include "include/TerrainLedges.glsl"
 #include "include/TerrainPixelNormal.glsl"
 #include "include/TerrainRelief.glsl"
 #include "include/TerrainOpenGround.glsl"
@@ -492,6 +516,10 @@ vec2 octEncode(vec3 n)
 
 void main()
 {
+    // A depth-only prepass keeps nothing this stage computes.
+    if (u_TerrainPrepass == 2)
+        return;
+
     // Camera-relative (issue #429): v_WorldPos is render-relative. Rebuild the
     // absolute world position for the world-anchored patterns below (editor
     // brush, snow height/clipmap/noise). Lighting/shadow/velocity below keep
@@ -517,8 +545,17 @@ void main()
     vec2 placeDx = dFdx(v_WorldPos.xz);
     vec2 placeDy = dFdy(v_WorldPos.xz);
 
+    // For the snow (issue #2165): the ground's normal without its material's, and
+    // the position's derivatives, taken before any per-pixel branch.
+    vec3 geometricN = N;
+    vec3 positionDx = dFdx(v_WorldPos);
+    vec3 positionDy = dFdy(v_WorldPos);
+
     // Determine if we should use splatmap or procedural fallback
     bool useSplatmap = (layerCount > 0);
+    // Where open ground stands alone (issue #2173) nothing of the layers would be left:
+    // they are not read. The virtual texture still is, which keeps its pages ready.
+    bool layersSeen = oloTerrainLayersSeen(distance(u_CameraPosition, v_WorldPos));
 
     vec3 albedo;
     float metallic;
@@ -539,16 +576,32 @@ void main()
     OloVTParams vtParams = oloVTUnpackParams(u_TerrainVTParams0, u_TerrainVTParams1, u_TerrainVTParams2,
                                              u_TerrainVTParams3);
     bool vtResolved = false;
+    float vtFiner = 0.0;
 
     if (useSplatmap && vtParams.Enabled > 0.5)
     {
         int vtSectorIdx = oloVTSectorIndex(vtParams, v_TexCoord);
         vtResolved = oloVTResolveSurface(vtParams, u_TerrainVTSectors[2 * vtSectorIdx],
                                          u_TerrainVTSectors[2 * vtSectorIdx + 1], v_TexCoord, gl_FragCoord.xy,
-                                         albedo, ao, normalMap, roughness, metallic);
+                                         albedo, ao, normalMap, roughness, metallic, vtFiner);
+        // Projected by layerN, as the tiles were baked.
+        if (vtResolved && layersSeen)
+        {
+            oloTerrainBlendLayersNear(vtFiner, layerCoords, layerN, distance(u_CameraPosition, v_WorldPos), layerCount,
+                                      triplanarSharpness, albedo, ao, normalMap, roughness, metallic);
+            oloTerrainApplyFarDetail(layerCoords, layerN, distance(u_CameraPosition, v_WorldPos), layerCount, triplanarSharpness,
+                                     albedo, normalMap);
+        }
     }
 
-    if (!vtResolved && useSplatmap)
+    if (!vtResolved && useSplatmap && !layersSeen)
+    {
+        albedo = vec3(0.0);
+        metallic = 0.0;
+        roughness = 1.0;
+        ao = 1.0;
+    }
+    else if (!vtResolved && useSplatmap)
     {
         // The splat blend. Both positions are camera-relative, so their
         // distance is the view distance the two-scale sampling fades on.
@@ -570,21 +623,25 @@ void main()
     // Apply tangent-space normal mapping (when splatmap is active). The frame
     // is the one the layer blend expressed normalMap in (terrain-specific:
     // T always ~X, B always ~-Z).
-    if (useSplatmap)
+    if (useSplatmap && layersSeen)
     {
         N = normalize(oloTerrainTangentFrame(N) * normalMap);
+        oloTerrainApplyLedges(layerCoords, worldPosAbs - v_LedgeOffset, max(length(positionDx), length(positionDy)), geometricN, layerCount,
+                              albedo, N, ao);
     }
 
+    // Where on a slope the snow stays; open ground adds its own small shapes to it.
+    OloSnowPlace snowPlace = OloSnowPlace(geometricN, oloTerrainSnowDrift(v_TexCoord, layerCoords.TopDx, layerCoords.TopDy), 0.0);
     // Past a hundred metres the open ground takes the layers' place (issue #2173),
     // whichever way they were resolved. The forest and the snow lie on top of it.
     oloTerrainApplyOpenGround(worldPosAbs, placeDx, placeDy, v_TexCoord, layerCoords.TopDx, layerCoords.TopDy,
                               distance(u_CameraPosition, v_WorldPos), surveyedNormal, terrainNormalMatrix, albedo, N,
-                              roughness, metallic, ao);
+                              roughness, metallic, ao, snowPlace.Footing, snowPlace.Stand);
 
     // The macro map (issue #1721): after the layer blend or the virtual-texture
     // resolve, before snow and weather.
-    oloTerrainApplyMacroMap(layerCoords, distance(u_CameraPosition, v_WorldPos), terrainNormalMatrix, albedo, N,
-                            roughness, ao);
+    float viewDistance = distance(u_CameraPosition, v_WorldPos);
+    float canopyCover = oloTerrainApplyMacroMap(layerCoords, viewDistance, normalize(u_CameraPosition - v_WorldPos), terrainNormalMatrix, albedo, N, roughness, ao);
     // The ridges around a place take its sky away (issue #2173). Before the snow,
     // which settles in the hollows this marks, and once more after it: snow fills
     // small crevices, not a gully.
@@ -595,11 +652,20 @@ void main()
     // Terrain_GBuffer makes. The material is blended toward snow before any
     // light is evaluated, the FILLED normal is what attachment 2 stores, and
     // the SHADING normal derived from it lights the surface.
-    float snowWeight = oloTerrainSnowWeight(worldPosAbs, v_Normal, v_SnowClip, v_SnowAccumulation > 0.5);
-    vec3 terrainEmissive = vec3(0.0);
-    oloSnowLayerBlendMaterial(snowWeight, albedo, metallic, roughness, ao, terrainEmissive);
-    vec3 snowFilledN = oloSnowLayerFilledNormal(N, snowWeight);
+    float crownSnow;
+    float snowWeight = oloTerrainApplySnow(worldPosAbs, positionDx, positionDy, v_Normal, geometricN, snowPlace, canopyCover, v_SnowClip,
+                                           v_SnowAccumulation > 0.5, albedo, metallic, roughness, ao, N, crownSnow);
     ao = min(ao, openSky);
+    oloTerrainApplyStandShade(layerCoords, viewDistance, canopyCover, crownSnow, albedo, ao);
+    float matte = oloTerrainMatte(canopyCover, crownSnow, snowWeight);
+    float sparkleRoughness = roughness;
+    vec3 snowFilledN = N;
+    // The prepass wants the normal of the finished surface and no light on it.
+    if (u_TerrainPrepass == 1)
+    {
+        o_ViewNormal = octEncode(normalize(mat3(u_View) * snowFilledN));
+        return;
+    }
     N = oloSnowLayerShadingNormal(snowFilledN, worldPosAbs, snowWeight);
 
     vec3 V = normalize(u_CameraPosition - v_WorldPos);
@@ -628,6 +694,7 @@ void main()
         float fplusViewDepth = -(u_View * vec4(v_WorldPos, 1.0)).z;
         OloSurfaceLighting fplusLit = fplusEvaluateTileLightsSplitPrepared(closureSurface, N, V, v_WorldPos,
                                                                            fplusViewDepth, vec4(0.0));
+        fplusLit.Specular *= 1.0 - matte;
         Lo += oloSurfaceLightingSum(fplusLit);
         LoDiffuse += fplusLit.Diffuse;
     }
@@ -641,6 +708,7 @@ void main()
 
         OloSurfaceLighting lightSplit = calculateLightContributionSplitPrepared(u_Lights[i], closureSurface.Narrow,
                                                                                 N, V, v_WorldPos);
+        lightSplit.Specular *= 1.0 - matte;
         vec3 lightContrib = oloSurfaceLightingSum(lightSplit);
         // The visibility every branch below multiplies in, tracked alongside
         // so the diffuse twin is gated identically.
@@ -651,7 +719,12 @@ void main()
         vec3 sparkleRadiance;
         if (lightType == DIRECTIONAL_LIGHT && oloSnowLayerActive(snowWeight) &&
             oloLightSample(u_Lights[i], v_WorldPos, sparkleL, sparkleRadiance))
-            lightContrib += oloSnowLayerSparkle(N, V, sparkleL, sparkleRadiance, worldPosAbs, snowWeight);
+        {
+            vec3 softEdge = oloSnowLayerSoftEdge(N, sparkleL, sparkleRadiance, albedo, snowWeight);
+            lightSplit.Diffuse += softEdge;
+            lightContrib += softEdge + oloSnowLayerSparkle(N, V, sparkleL, sparkleRadiance, worldPosAbs, snowWeight,
+                                                           sparkleRoughness, viewDistance);
+        }
         if (lightType == DIRECTIONAL_LIGHT)
         {
             lightContrib *= sunVisibility;
@@ -678,7 +751,7 @@ void main()
                 viewDepth,
                 u_DirectionalLightSpaceMatrices,
                 u_CascadePlaneDistances,
-                u_ShadowParams,
+                u_ShadowParams, u_ShadowNormalBiasTexels,
                 u_ShadowMapResolution,
                 u_SoftShadowMode
             );
@@ -773,7 +846,7 @@ void main()
     OloSurfaceLighting ambientSplit = evaluateAmbientLadderSplitEx(
         vec4(0.0), v_WorldPos, N, V, albedo, metallic, roughness, u_IrradianceMap, u_BRDFLutMap,
         terrainPrefiltered, terrainEnableIBL, u_TerrainAmbientLadder.y > 0.5, u_TerrainAmbientLadder.z);
-    vec3 ambient = oloSurfaceLightingSum(ambientSplit);
+    ambientSplit.Specular *= 1.0 - 0.5 * matte;
 
     // AO is visibility for the AMBIENT term only (issue #1336), exactly as the
     // deferred path composes this surface (Terrain_GBuffer writes the same `ao`
@@ -783,14 +856,16 @@ void main()
     // The material AO times the SCREEN-SPACE AO (issue #1452), on the ambient
     // term alone — the same product DeferredLighting multiplies its ambient
     // split by.
-    float ambientVisibility = ao * oloForwardScreenSpaceAO(gl_FragCoord.xy);
-    vec3 color = ambient * ambientVisibility + Lo;
+    float ambientVisibility = oloAmbientVisibility(ao, oloForwardScreenSpaceAO(gl_FragCoord.xy));
+    OloSurfaceLighting seenAmbient =
+        OloSurfaceLighting(ambientSplit.Diffuse * oloBouncedVisibility(ambientVisibility, albedo * (1.0 - metallic)),
+                           ambientSplit.Specular * ambientVisibility);
+    vec3 color = oloSurfaceLightingSum(seenAmbient) + Lo;
     // The lighting tap's terms (issue #1526). This shader sums its own light
     // rather than going through oloComposeReflectedLighting, so it records the
     // same partition from its halves: the specular half of the direct light is
     // what the combined sum holds beyond its diffuse twin.
-    oloRecordLightingTapTerms(LoDiffuse, Lo - LoDiffuse, ambientSplit.Diffuse * ambientVisibility,
-                              ambientSplit.Specular * ambientVisibility, vec3(0.0));
+    oloRecordLightingTapTerms(LoDiffuse, Lo - LoDiffuse, seenAmbient.Diffuse, seenAmbient.Specular, vec3(0.0));
 
     // Brush preview overlay
     if (v_BrushParams.x > 0.5)
@@ -841,7 +916,7 @@ void main()
     // Not skin (#1241); a snow pixel hands its diffuse half to the snow blur
     // in the lane's negative range (issue #1451).
     o_SkinDiffuse = oloSnowLayerActive(snowWeight)
-                        ? vec4(LoDiffuse + ambientSplit.Diffuse * ambientVisibility,
+                        ? vec4(LoDiffuse + seenAmbient.Diffuse,
                                oloSnowDiffusionEncodeWeight(snowWeight))
                         : vec4(0.0);
 }

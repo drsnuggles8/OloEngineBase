@@ -10,11 +10,11 @@
 #include "OloEngine/Renderer/HeapBindingSeam.h"
 #include "OloEngine/Renderer/Material.h"
 #include "OloEngine/Renderer/MeshSource.h"
+#include "OloEngine/Renderer/Occlusion/OcclusionQueryPool.h"
+#include "OloEngine/Renderer/Occlusion/OcclusionState.h"
 #include "OloEngine/Renderer/Passes/GpuPathTracerPass.h"
-#include "OloEngine/Renderer/RayTracing/VegetationPolicy.h"
 #include "OloEngine/Renderer/RHI/RHIDescriptorHeap.h"
 #include "OloEngine/Renderer/Renderer3DInternal.h"
-#include "OloEngine/Renderer/Shadow/ShadowTechnique.h"
 #include "OloEngine/Renderer/SubmeshMaterialResolve.h"
 #include "OloEngine/Snow/SnowAccumulationSystem.h"
 #include "OloEngine/Utils/PlatformUtils.h"
@@ -105,6 +105,16 @@ namespace OloEngine
             }
             if (material.IsTransmissive())
                 flags |= GPUSceneMaterialFlagTransmission;
+            const auto markSingleLevel = [&flags](const Ref<Texture2D>& texture, GPUSceneMaterialFlag bit)
+            {
+                if (texture && texture->GetMipLevelCount() <= 1u)
+                    flags |= bit;
+            };
+            markSingleLevel(material.GetAlbedoMap(), GPUSceneMaterialFlagAlbedoSingleLevel);
+            markSingleLevel(material.GetMetallicRoughnessMap(), GPUSceneMaterialFlagMetallicRoughnessSingleLevel);
+            markSingleLevel(material.GetNormalMap(), GPUSceneMaterialFlagNormalSingleLevel);
+            markSingleLevel(material.GetAOMap(), GPUSceneMaterialFlagOcclusionSingleLevel);
+            markSingleLevel(material.GetEmissiveMap(), GPUSceneMaterialFlagEmissiveSingleLevel);
             input.m_Flags = flags;
 
             input.m_Albedo = ResolveRecordTexture2D(material.GetAlbedoMap(), heapEnabled);
@@ -290,6 +300,12 @@ namespace OloEngine
         }
         frame.SceneOwnerToken = ownerToken;
 
+        // Before anything is extracted, so every producer of this frame and the
+        // acceleration-structure build act on one answer (#2167). An armed shadow
+        // tier joins it when the lights are gathered, still before any of them
+        // (SetRayTracedShadowLightRequests).
+        s_Data.RayTracingDemand = ResolveRayTracingDemand();
+
         s_Data.SceneGPU.BeginExtraction(ownerToken, s_Data.View.RenderOrigin);
         s_Data.Frame.GPUSceneExtractionActive = true;
         // The deformed-vertex producer (#1229) rides the same extraction: every
@@ -466,7 +482,9 @@ namespace OloEngine
                                               std::span<const InstanceData> members, std::span<const u32> proxyIndices,
                                               std::span<const Ref<MeshSource>> proxies)
     {
-        if (!s_Data.Frame.GPUSceneExtractionActive)
+        // One record per member and body part: the busy KESTREL crowd is 213,130
+        // of them a frame, and only rays read them (#2167).
+        if (!WantsRayTracingRecords())
             return;
 
         // Two rigid tiers, including both endpoints of each clip. Resolve
@@ -666,6 +684,39 @@ namespace OloEngine
         const auto link = static_cast<u32>(s_Data.Frame.GPUSceneDrawLinks.Num());
         s_Data.Frame.GPUSceneDrawLinks.Add(GPUSceneDrawLink{ .m_InstanceKey = instanceKey });
         return link;
+    }
+
+    void Renderer3D::BeginGPUSceneStaticGroup(u64 stableEntityId)
+    {
+        if (s_Data.Frame.GPUSceneExtractionActive)
+            s_Data.SceneGPU.BeginStaticGroup(stableEntityId);
+    }
+
+    void Renderer3D::EndGPUSceneStaticGroup()
+    {
+        s_Data.SceneGPU.EndStaticGroup();
+    }
+
+    bool Renderer3D::RetainGPUSceneStaticGroup(u64 stableEntityId, std::span<const GPUSceneInstanceKey> keys,
+                                               TArray<u32>& outLinks)
+    {
+        if (!s_Data.Frame.GPUSceneExtractionActive || s_Data.PathTracerEmissive.IsGathering() ||
+            !s_Data.SceneGPU.RetainStaticGroup(stableEntityId))
+        {
+            return false;
+        }
+        for (const GPUSceneInstanceKey& key : keys)
+        {
+            outLinks.Add(static_cast<u32>(s_Data.Frame.GPUSceneDrawLinks.Num()));
+            s_Data.Frame.GPUSceneDrawLinks.Add(GPUSceneDrawLink{ .m_InstanceKey = key });
+        }
+        s_Data.Frame.Stats.RetainedSceneRecords += static_cast<u32>(keys.size());
+        return true;
+    }
+
+    const GPUSceneInstanceKey& Renderer3D::GetStagedGPUSceneInstanceKey(u32 link)
+    {
+        return s_Data.Frame.GPUSceneDrawLinks[link].m_InstanceKey;
     }
 
     void Renderer3D::ExtractGPUSceneFoliage(u64 owner, const glm::mat4& world, const Ref<StorageBuffer>& parent, bool newPublication)
@@ -964,18 +1015,32 @@ namespace OloEngine
                             {
                                 if (view.Pipeline)
                                     ++view.Pipeline->ReSTIRPTSceneEpoch; });
-        s_Data.VegetationSurfaces.Shutdown();
-        s_Data.VegetationSurfaces.SetEnabled(s_Data.SceneRT.IsAvailable());
-        s_Data.SceneRT.SetVegetationReady(false);
-        s_Data.SceneRT.SetVegetationCastersReady(false);
+        // Their contents, not their shaders: the scene reset runs this at every
+        // world change (#2108), a test fixture's set-up and teardown included.
+        s_Data.VegetationSurfaces.ReleaseWorld();
         // The groom proxies go the same way and for the same reason: their
         // buffers ARE what the coats' BLASes were built over, so a reset that
         // dropped the GPU Scene records and left these resident would leave
         // acceleration structures naming storage nothing refills.
-        s_Data.GroomSurfaces.Shutdown();
-        s_Data.GroomSurfaces.SetEnabled(s_Data.SceneRT.IsAvailable());
+        s_Data.GroomSurfaces.ReleaseWorld();
+        s_Data.DeformedSurfaces.ReleaseWorld();
+        // The structures built over all of those buffers, now and not at the
+        // next Update, because no frame need follow (#2130). It publishes no
+        // TLAS address until an Update records one.
+        s_Data.SceneRT.ReleaseWorld();
+        s_Data.SceneRT.SetVegetationReady(false);
+        s_Data.SceneRT.SetVegetationCastersReady(false);
+        // The by-address tables filled from the records' materials and from
+        // the world's emissive triangles. An empty world never rewrites the
+        // emissive one, and no frame need follow to rewrite the others.
+        s_Data.PathTracerEmissive.Shutdown();
+        s_Data.PathTracerMaterialTextures.Shutdown();
+        s_Data.RasterMaterialTextures.Shutdown();
         s_Data.Frame.FoliageParents.Reset();
         s_Data.SceneGPU.Reset();
+        // Who traced the released world (#2167). Not RayTracingRequests: those
+        // belong to the scopes that hold them.
+        s_Data.RayTracingDemand = {};
         s_Data.Frame.GPUSceneExtractionActive = false;
         // A reload or backend switch tombstones every record, so every link
         // this frame produced now names a retired slot. Dropping the table is
@@ -1269,11 +1334,10 @@ namespace OloEngine
         // that state too (#1689): a host publishes the incoming scene's after
         // this, and a scene that never publishes fog draws none.
         //
-        // Not the view (a scene change is not a camera reset), not the frame
+        // Not the view (a scene change is not a camera reset) and not the frame
         // clock (visible content being replaced does not restart sampling
-        // sequences or time), and not the GPU Scene records, which
-        // ResetGPUScene owns because an asset reload needs them dropped
-        // without a scene change.
+        // sequences or time). The GPU Scene records go through ResetGPUScene
+        // at the end, which an asset reload also calls without a scene change.
         //
         // RendererSceneState() and not {}: the struct is an aggregate, so {}
         // is aggregate initialisation and leaves the temporary's padding
@@ -1294,6 +1358,9 @@ namespace OloEngine
         ForEachView(
             []()
             {
+                // Occlusion answers are about the previous world's walls.
+                OcclusionStateManager::GetInstance().Clear();
+                OcclusionQueryPool::GetInstance().ForgetResults();
                 if (!s_Data.Pipeline)
                     return;
                 s_Data.Pipeline->ForEachPass(
@@ -1310,7 +1377,25 @@ namespace OloEngine
         // and each view has its own.
         ForEachView([]()
                     { StopObservingDecalVisibility(); });
-        InvalidateTemporalHistories(TemporalHistoryInvalidationCause::SceneReset);
+        // The last frame's groom submissions (#2108). They are recycled at the
+        // next BeginScene, and each holds its groom asset, its binding and its
+        // simulation buffers by Ref: a world followed by no frame (the end of a
+        // test sweep, an editor stop with the viewport hidden) kept them all.
+        // The root-transform pool is the same frame's arrays. The groom pass
+        // only views the list, and its DropWorldCache above let go of the view.
+        s_Data.Frame.GroomStrandRequests.Reset();
+        s_Data.GroomRootTransformPool.Reset();
+        // The GPU Scene records and the ray-traced vegetation and groom proxies
+        // built over them (#2108), as an asset reload drops them, and the
+        // temporal histories with them. The proxies are keyed by entity id
+        // (the groom's also by asset handle, which a shipped asset keeps), and
+        // entity ids restart in every world, so the next world's animal was
+        // handed the previous world's ribbons, deformation and rest stream --
+        // which held the previous world's groom asset by Ref -- until a frame
+        // without that id retired them. They exist only where ray tracing does
+        // (the Vulkan backend). Not the proxies alone: their buffers are what
+        // the records' BLASes were built over.
+        ResetGPUScene();
     }
 
     bool Renderer3D::HoldsWorldCache()
@@ -1361,34 +1446,58 @@ namespace OloEngine
         return s_Data.VegetationSurfaces;
     }
 
+    const RayTracing::Demand& Renderer3D::GetRayTracingDemand()
+    {
+        return s_Data.RayTracingDemand;
+    }
+
+    Renderer3D::ScopedRayTracingRequest::ScopedRayTracingRequest()
+    {
+        ++s_Data.RayTracingRequests;
+    }
+
+    Renderer3D::ScopedRayTracingRequest::~ScopedRayTracingRequest()
+    {
+        --s_Data.RayTracingRequests;
+    }
+
+    RayTracing::Demand Renderer3D::ResolveRayTracingDemand()
+    {
+        RayTracing::Demand demand;
+        // Every view, not only this one (ADR 0026): the scene is extracted and
+        // its structures are built once a frame, by the primary view, and a
+        // later view of the frame traces what was built then.
+        if (s_Data.SceneRT.IsAvailable())
+        {
+            u32 techniques = 0u;
+            ForEachViewResident([&techniques](const RendererViewResident& view)
+                                { techniques |= RealizedMemoryTechniques(view); });
+            // These two passes load no shader on a device whose shaders cannot
+            // index the descriptor heap, so their settings trace nothing there.
+            if (!HeapBinding::ShaderHeapIndexingSupported())
+                techniques &= ~(MemoryTechniqueBit(MemoryTechnique::RayTracedShadows) |
+                                MemoryTechniqueBit(MemoryTechnique::RayTracedReflections));
+            demand = RayTracing::DemandFromTechniques(techniques);
+            if (s_Data.ProbeRT.HasPendingBatch())
+                demand.Add(RayTracing::Consumer::Probe);
+        }
+        if (s_Data.RayTracingRequests != 0u)
+            demand.Add(RayTracing::Consumer::Explicit);
+        return demand;
+    }
+
+    bool Renderer3D::WantsRayTracingRecords()
+    {
+        return s_Data.Frame.GPUSceneExtractionActive && s_Data.RayTracingDemand.Any();
+    }
+
     bool Renderer3D::WantsRayTracingVegetation()
     {
         // Gated on the lights' requests alone, a scene whose lights ask for
         // ray-traced shadows built vegetation and groom proxies on a
         // raster-shadowed Deferred frame that no ray read: 24-58 ms of CPU in the
         // #1259 acceptance scene.
-        //
-        // Asked of every view (ADR 0026): the proxies are built once per frame,
-        // while its primary view extracts, and a later view of the frame whose
-        // settings ask for a hybrid consumer traces what was built then.
-        bool wanted = false;
-        ForEachViewResident([&wanted](const RendererViewResident& view)
-                            {
-                                if (!view.Shadow)
-                                    return;
-                                // What the view renders with, not what it asked for: a technique
-                                // the memory budget has put on its fallback traces nothing (#1343).
-                                wanted = wanted ||
-                                         RayTracing::HybridProducersWanted(
-                                             s_Data.Frame.GPUSceneExtractionActive, s_Data.SceneRT.IsAvailable(),
-                                             view.Settings.Path == RenderingPath::Deferred,
-                                             !s_Data.Frame.RayTracedShadowLightRequests.IsEmpty(),
-                                             view.Shadow->GetSettings().Enabled &&
-                                                 view.Shadow->GetSettings().Technique == ShadowTechnique::RayTraced &&
-                                                 !IsMemoryTechniqueWithheld(view, MemoryTechnique::RayTracedShadows),
-                                             view.PostProcess.RayTracedReflection.Enabled &&
-                                                 !IsMemoryTechniqueWithheld(view, MemoryTechnique::RayTracedReflections)); });
-        return wanted;
+        return s_Data.Frame.GPUSceneExtractionActive && s_Data.RayTracingDemand.WantsVegetationAndCoats();
     }
 
     RayTracing::GroomSurfaceCache& Renderer3D::GetGroomSurfaceCache()

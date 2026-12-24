@@ -24,7 +24,8 @@ them, and a server never loads them.
 
 `RockLayer` and `ScreeLayer` are names from the terrain's own layer list. A name it does not have is an error in the log, and that
 share is not drawn. Leave one out and the height and slope rules keep deciding it. A terrain without the `TurfLayer` keeps its
-layers at every distance, with a warning: open ground continues that layer and must match it. KESTREL's files come from
+layers at every distance, with a warning: open ground continues that layer and must match it. The names are looked up again
+whenever the terrain's list of layers changes (`TerrainData::ResolveFormLayers`), not when the weights are generated: a loaded game can keep its weights. KESTREL's files come from
 [build_form.py](../../tools/kestrel-terrain/README.md#what-is-only-drawn).
 
 ## How it is drawn
@@ -46,6 +47,7 @@ layers at every distance, with a warning: open ground continues that layer and m
 - **Cut a share out of a field, never fade by it.** A field holds its own rank, so a share of 0.1 takes the tenth of it that stands
   highest: whole stones with an edge. Where a pixel covers many of them the share itself is the answer, and the colour stays the same.
 - **The mean of two fields is no rank any more.** Spread it evenly with `Even` before cutting, or small shares vanish.
+- **The turf takes its mean from the `TurfLayer`**, whatever colour a scene gives that. Rock, debris and heath have colours of their own.
 - **A stone needs its gap.** Stones, blocks and ledges take sky from each other (`ao`) and darken what they lie in. Without that,
   debris in the shade is flat paint.
 - **Where the survey is coarse, one more reading of the tile stands in for it.** On tiles with cells over 12 m, faces break up into
@@ -53,7 +55,7 @@ layers at every distance, with a warning: open ground continues that layer and m
 - **Give the ground contrast at every size.** Real turf has about 5 % in each octave from half a metre to 16 m. Contrast only at ten
   metres and more reads as stains, however right the slope is.
 - **The layers are projected by the height map's normal, not by the relief's.** The virtual texture bakes its tiles that way, and a
-  pixel that falls back to the layers must match them. The bake knows nothing of the form.
+  pixel that falls back to the layers must match them. The bake knows nothing of the form. Every layer read in both programs takes `layerN`.
 - **Snow sees the relief's normal and the open sky.** It leaves steep ribs and stays in gullies without a rule of its own. Open sky
   is applied once more after the snow, which fills crevices but not a gully.
 - **Build the play area and the tiles around it with one rule at one resolution, then average.** Slope depends on the scale it is
@@ -72,9 +74,14 @@ The alpha of the shares: where wind and gravity leave snow. 0 is blown bare, 0.5
 crests lose snow, gullies and the lee of a ridge keep it, all combed down the fall line. Levelled ground has 0.5.
 `TerrainForm::DriftAt` reads it on the processor. It says how snow is spread, never how much there is: that is the simulation's.
 
-No shader reads it yet. The snow surface (#2165) can: multiply the depth by `exp2(4.6 * (drift - 0.5))`, and let the slope test see
-the normal with relief and open ground in it. The previews of KESTREL's mountain are drawn that way (`snow_cover` in
-`tools/kestrel-terrain/preview_form.py`).
+The snow surface reads it as `OloSnowPlace` (`include/SnowSurface.glsl`), in both terrain programs:
+
+- The depth is multiplied by `exp2(4.6 * (drift - 0.5))`: a full gully holds five times what fell, a scoured rib a fifth. A bare
+  cell stays bare, and a groomed run keeps the simulated depth.
+- Snow slides off by the normal with relief and open ground in it, not by the height map's.
+- Things that stand out of the ground (turf 5 cm, blocks up to a metre) need more snow to vanish. This comes in with open ground.
+
+Its twin is `snow_cover` in `tools/kestrel-terrain/preview_form.py`. The procedural snow layer without a published map ignores all three.
 
 ## Shade between mountains
 
@@ -103,13 +110,14 @@ Shadow maps end a kilometre or two from the eye. In low sun a whole valley side 
 |---|---|
 | `AirShare` | the share of the haze that is clean air, which takes blue four times faster than red. A mountain ten kilometres away turns blue, one at one kilometre keeps its colour. No effect with volumetric fog |
 | `LowSunDensity` | times the density with the sun below 25°, whole at 4° and through the night. Needs a `TimeOfDayComponent` |
+| `Mode: 0` with a `Start` past every sight line | no haze by distance alone. The thicker of the two is drawn, and the one by distance turns a valley seen from high above white |
 | `HeightOffset`, a weather's `FogHeightFalloff` | below that height the haze thickens. Falloffs made for a scene of a few hundred metres fill a valley solid |
 
 ## Cost
 
 Measured in the game: nothing yet. By construction: two texture reads more per terrain pixel in the play area, one on the mountains;
-past 40 m five more for open ground, two more on rock and debris, and two more on the mountains' rock. The layers' own reads fall away past 120 m only without the virtual
-texture. The shade is one or two reads for every lit pixel.
+past 40 m five more for open ground, two more on rock and debris, and two more on the mountains' rock. Where open ground stands alone, from 120 m on, the layers, their far detail and their ledges are not read; the virtual
+texture still is, so that its pages are ready when the eye comes closer. The shade is one or two reads for every lit pixel.
 
 | GPU memory | MiB |
 |---|---:|
