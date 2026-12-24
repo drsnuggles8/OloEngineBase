@@ -220,33 +220,24 @@ namespace Kestrel.UI
                    "an unknown duration shows done only when no time is left");
         }
 
-        // The ski patrol (#1857): a casualty before the sweeps before the day's average, a
+        // The ski patrol (#1857): the sweeps before the day's average, a casualty in the list of problems, a
         // piste's sweep with its time, and the keys' next crew.
         private static void ThePatrolSaysWhatIsMostUrgent()
         {
-            var watch = new PatrolView.Watch { Automatic = true, Hired = 3, OnDuty = 3, Casualties = 1, NextHelpAt = 1_240, RunsHeld = 2, Reached = 4, AverageSeconds = 400 };
-            ExpectEqual("Skier hurt on Larch Meadow, help in 4 min   |   Patrol 3 on duty", PatrolView.Line(watch, 1_000, "Larch Meadow"), "help on the way");
-            ExpectEqual("Skier hurt on Larch Meadow, help in under a minute   |   Patrol 3 on duty", PatrolView.Line(watch, 1_300, "Larch Meadow"), "help is due");
-            watch.NextHelpFromOutside = true;
-            watch.NextHelpAt = 1_000 + 38 * 60;
-            watch.Casualties = 2;
-            ExpectEqual("2 skiers hurt, valley rescue in 38 min   |   Patrol 3 on duty", PatrolView.Line(watch, 1_000, "Larch Meadow"), "everybody busy");
-            ExpectEqual("2 skiers hurt, valley rescue in 28 min   |   Patrol 3 on duty", PatrolView.Line(watch, 1_600, "Larch Meadow"), "the wait counts down");
-            ExpectEqual("Skier hurt on Larch Meadow, valley rescue in 38 min   |   No ski patrol hired",
-                        PatrolView.Line(new PatrolView.Watch { Casualties = 1, NextHelpAt = 1_000 + 38 * 60, NextHelpFromOutside = true }, 1_000, "Larch Meadow"), "nobody hired, somebody hurt");
-            watch.Casualties = 0;
-            ExpectEqual("Patrol 3 on duty   |   2 pistes wait for the opening sweep", PatrolView.Line(watch, 1_000, ""), "morning");
+            var watch = new PatrolView.Watch { Automatic = true, Hired = 3, OnDuty = 3, RunsHeld = 2, Reached = 4, AverageSeconds = 400 };
+            ExpectEqual("Patrol 3 on duty   |   2 pistes wait for the opening sweep", PatrolView.Line(watch), "morning");
             watch.RunsHeld = 0;
-            ExpectEqual("Patrol 3 on duty   |   Help took 7 min on average today", PatrolView.Line(watch, 1_000, ""), "a quiet day");
-            ExpectEqual("No ski patrol hired", PatrolView.Line(new PatrolView.Watch(), 1_000, ""), "nobody hired");
+            ExpectEqual("Patrol 3 on duty   |   Help took 7 min on average today", PatrolView.Line(watch), "a quiet day");
+            ExpectEqual("No ski patrol hired", PatrolView.Line(new PatrolView.Watch()), "nobody hired");
 
-            Expect(PatrolView.Idle(new PatrolView.Watch { Automatic = true }) && !PatrolView.Idle(new PatrolView.Watch()) &&
-                   !PatrolView.Idle(new PatrolView.Watch { Automatic = true, Casualties = 1 }), "a new resort's patrol has nothing to say");
+            Expect(PatrolView.Idle(new PatrolView.Watch { Automatic = true }) && !PatrolView.Idle(new PatrolView.Watch()), "a new resort's patrol has nothing to say");
 
             // Somebody hurt is a problem with a place, so the list shows where and the feed says it (#2207).
             ResortProblem hurt = PatrolView.Hurt(new PatrolView.Watch { Hired = 3, OnDuty = 3, Casualties = 1, NextHelpAt = 1_240 }, 1_000, "Larch Meadow", 7);
             Expect(hurt.Level == ProblemLevel.Serious && hurt.HasPlace && hurt.Building == 7, "a hurt skier is serious, and the list can show where");
             ExpectEqual("Skier hurt on Larch Meadow / Help in 4 min. / ", $"{hurt.What} / {hurt.Why} / {hurt.Helps}", "help on the way");
+            hurt = PatrolView.Hurt(new PatrolView.Watch { Hired = 3, Casualties = 1, NextHelpAt = 1_000 }, 1_300, "Larch Meadow", 7);
+            ExpectEqual("Help in under a minute.", hurt.Why, "help is due");
             hurt = PatrolView.Hurt(new PatrolView.Watch { Casualties = 2, NextHelpAt = 1_000 + 38 * 60, NextHelpFromOutside = true }, 1_000, "Larch Meadow", 7);
             ExpectEqual("2 skiers hurt / Valley rescue in 38 min. / Hire a ski patrol: Page Up in a piste's details.", $"{hurt.What} / {hurt.Why} / {hurt.Helps}", "nobody hired");
 

@@ -616,7 +616,7 @@ namespace Kestrel.UI
 
             m_Research = new ResearchPanel(FindEntityByName, () => m_View.ClockAvailable ? m_View.Date.Year : (int?)null, () => m_View.Money);
             m_Finance = new FinancePanel(FindEntityByName, () => m_View, () => m_Resort.Book);
-            m_ResortPanel = new ResortPanel(FindEntityByName, () => ResortPanel.Read(m_View, m_Resort.Today, m_Resort.Patrol.StateLine(m_View.Now, m_View.FindBuilding(m_Resort.Patrol.CasualtyOn)?.Name ?? "a piste"), m_Resort.Lessons));
+            m_ResortPanel = new ResortPanel(FindEntityByName, () => ResortPanel.Read(m_View, m_Resort.Today, m_Resort.Patrol.StateLine(), m_Resort.Lessons));
             m_Problems = new ProblemsPanel(FindEntityByName, ShowProblem);
             m_Reputation = new ReputationPanel(FindEntityByName, m_Resort.Reputation, () => m_Dock?.ActiveOverlay ?? MapOverlay.None,
                                                map => m_Dock?.SetOverlay(map));

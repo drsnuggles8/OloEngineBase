@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
+#include "Kestrel/Construction/KestrelConstructionPad.h"
 #include "Kestrel/Ledger/KestrelLedgerTypes.h"
 #include "Kestrel/Lifts/KestrelLiftLine.h"
 
@@ -137,6 +138,14 @@ namespace Kestrel::Construction
         f32 CenterY = 0.0f;
         // The grade and clear the footprint lies on, to send as Uses.
         SiteUse Required;
+        // The level ground it stands on (#2157): a building's pad, or a lift's pad
+        // under each station, bottom first. Cost includes Earthworks, the price of
+        // the ground they move; 0 where it is level already.
+        OloEngine::TArray<GroundPad> Pads;
+        Ledger::Money Earthworks = 0;
+        // Lift: the price of the forest cleared at its two stations, in Cost too;
+        // 0 where other constructions have cleared it already.
+        Ledger::Money Clearing = 0;
         // Lift: the engineered line (stations, towers, length, rise, least
         // clearance) once the engineering accepted it, and which of its checks
         // refused it, if one did (#1741).
@@ -175,6 +184,9 @@ namespace Kestrel::Construction
     // price whatever the command's QuotedCost says: a tool quotes, then sends
     // that price.
     [[nodiscard]] PlacementQuote QuotePlacement(const OloEngine::Scene& scene, const PlacementCommand& command);
+    // The pads of the build tools' last preview, for the script to draw: one per
+    // process, as there is one build tool.
+    [[nodiscard]] OloEngine::TArray<GroundPad>& PreviewPads();
     void Digest(const OloEngine::Scene& scene, OloEngine::CanonicalHasher& hasher);
     void RegisterSiteSetup(OloEngine::GameModuleRegistry& registry);
     void StartWorld(OloEngine::Scene& scene);

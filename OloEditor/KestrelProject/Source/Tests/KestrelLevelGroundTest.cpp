@@ -1,0 +1,821 @@
+// Level ground under buildings and lift stations (#2157): the pad, its price and its
+// limits, what it does to its neighbours, and that the renderer's field, physics and
+// a restored save stand on the same ground.
+//
+// OLO_TEST_LAYER: Functional
+#include "OloEnginePCH.h"
+
+#include "KestrelConstructionTestSupport.h"
+#include "Kestrel/Construction/KestrelConstructionGround.h"
+#include "Kestrel/Lifts/KestrelLiftTool.h"
+#include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Network/KestrelTrailTool.h"
+#include "Kestrel/Research/KestrelResearch.h"
+#include "OloEngine/Core/CanonicalHasher.h"
+#include "OloEngine/Physics3D/JoltScene.h"
+#include "OloEngine/Physics3D/SceneQueries.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
+#include "OloEngine/SaveGame/SaveGameSerializer.h"
+#include "OloEngine/Scene/Entity.h"
+#include "OloEngine/Serialization/Archive.h"
+#include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
+#include "OloEngine/Terrain/TerrainData.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstring>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <functional>
+#include <limits>
+#include <string_view>
+#include <vector>
+
+namespace Kestrel::Tests
+{
+    using namespace OloEngine;
+    using namespace ConstructionFixture;
+    namespace Trails = PisteNetwork;
+    using KestrelLevelGround = KestrelSceneTest;
+
+    namespace
+    {
+        constexpr f32 kParcel = 256.0f;
+        constexpr f32 kHeightScale = 128.0f;
+        // One post a metre, and posts 8 m apart: near the real mountain's 9.8 m, where
+        // a whole building stands inside a cell or two.
+        constexpr i32 kFine = 257;
+        constexpr i32 kCoarse = 33;
+
+        using Profile = std::function<f32(f32 x, f32 z)>;
+
+        Profile Slope(f32 alongX, f32 alongZ)
+        {
+            return [=](f32 x, f32 z)
+            { return 30.0f + alongX * x + alongZ * z; };
+        }
+
+        // A site on a height map of `resolution` posts a side, with every early lift
+        // researched and a full till.
+        KestrelConstructionComponent& StartSlope(Scene& scene, const Profile& profile, i32 resolution, bool collides = false)
+        {
+            const auto path = FreshTempDir("LevelGround") / "height.pgm";
+            std::ofstream file(path, std::ios::binary);
+            file << "P5\n"
+                 << resolution << ' ' << resolution << "\n65535\n";
+            const f32 pitch = kParcel / static_cast<f32>(resolution - 1);
+            for (i32 z = 0; z < resolution; ++z)
+            {
+                for (i32 x = 0; x < resolution; ++x)
+                {
+                    const auto value = static_cast<u16>(std::lround(profile(static_cast<f32>(x) * pitch, static_cast<f32>(z) * pitch) / kHeightScale * 65535.0f));
+                    file.put(static_cast<char>(value >> 8));
+                    file.put(static_cast<char>(value & 0xFF));
+                }
+            }
+            file.close();
+            auto& surface = scene.CreateEntityWithUUID(UUID(kTerrainId), "Slope").AddComponent<TerrainComponent>();
+            surface.m_WorldSizeX = kParcel;
+            surface.m_WorldSizeZ = kParcel;
+            surface.m_HeightScale = kHeightScale;
+            surface.m_HeightmapPath = path.string();
+            surface.m_CollisionEnabled = collides;
+            auto& site = scene.CreateEntityWithUUID(UUID(kSiteId), "Construction Site").AddComponent<KestrelConstructionComponent>();
+            site.Parcel = kTerrainId;
+            site.OpeningCapital = 5'000'000;
+            Clock::Ensure(scene).StartYear = 1960;
+            scene.PrepareNewGameWorld({});
+            auto& clock = Clock::Ensure(scene);
+            clock.Pacing.Speed = 0;
+            clock.Speed1Rate = 60;
+            clock.Speed5Rate = 240;
+            clock.State.Now = 0;
+            clock.DriveTimeOfDay = false;
+            clock.StepBudgetMicroseconds = 0;
+            scene.OnUpdateRuntime(Timestep{ 0.0f });
+            const auto content = GameModuleHost::GetActiveContent();
+            for (const std::string_view tech : { "kestrel.tech.t_bar", "kestrel.tech.chairlift", "kestrel.tech.double_chairlift" })
+                Apply(scene, Research::kResearchCommand,
+                      Research::ResearchCommand{ ContentRef::FromId(tech), content->Database->Find(tech)->GetInteger("ResearchCost").value() });
+            return site;
+        }
+
+        const ContentDefinition& Definition(std::string_view id)
+        {
+            return *GameModuleHost::GetActiveContent()->Database->Find(id);
+        }
+
+        // Priced and sourced by the module's own quote, as the build tools send it.
+        C::PlacementCommand Quoted(const Scene& scene, C::PlacementCommand command)
+        {
+            const auto quote = C::QuotePlacement(scene, command);
+            command.QuotedCost = quote.Cost;
+            command.Uses = quote.Required;
+            return command;
+        }
+
+        C::PlacementCommand Building(const Scene& scene, std::string_view id, f32 x, f32 z)
+        {
+            return Quoted(scene, C::BuildingAt(ContentRef::FromId(id), 0, x, z));
+        }
+
+        C::PlacementCommand Lift(const Scene& scene, std::string_view id, glm::vec2 bottom, glm::vec2 top)
+        {
+            const std::array line{ bottom, top };
+            return Quoted(scene, C::ShapeAt(C::Kind::Lift, ContentRef::FromId(id), 0, line, kLiftCorridor));
+        }
+
+        f32 Height(const Scene& scene, glm::vec2 point)
+        {
+            return C::GroundHeight(scene, point).value_or(std::numeric_limits<f32>::quiet_NaN());
+        }
+
+        struct Relief
+        {
+            f32 Low = std::numeric_limits<f32>::max();
+            f32 High = std::numeric_limits<f32>::lowest();
+        };
+
+        // The ground's lowest and highest point in a rectangle, read every quarter metre.
+        Relief ReliefIn(const Scene& scene, glm::vec2 center, glm::vec2 size)
+        {
+            Relief relief;
+            const glm::vec2 half = size * 0.5f;
+            for (f32 z = -half.y; z <= half.y; z += 0.25f)
+            {
+                for (f32 x = -half.x; x <= half.x; x += 0.25f)
+                {
+                    const f32 height = Height(scene, center + glm::vec2(x, z));
+                    relief.Low = std::min(relief.Low, height);
+                    relief.High = std::max(relief.High, height);
+                }
+            }
+            return relief;
+        }
+
+        // The whole parcel's ground, bit by bit.
+        u64 GroundOf(const Scene& scene)
+        {
+            return C::ReadHeightFingerprint(scene, *C::Find(scene));
+        }
+
+        // Every post of the terrain entity's own field agrees with the construction's ground.
+        void ExpectDrawnGroundIsBuiltGround(Scene& scene, i32 resolution)
+        {
+            const auto& terrain = scene.TryGetEntityWithUUID(UUID(kTerrainId))->GetComponent<TerrainComponent>();
+            ASSERT_TRUE(terrain.m_TerrainData);
+            ASSERT_EQ(terrain.m_TerrainData->GetResolution(), static_cast<u32>(resolution));
+            const f32 pitch = kParcel / static_cast<f32>(resolution - 1);
+            f32 worst = 0.0f;
+            for (i32 z = 0; z < resolution; ++z)
+            {
+                for (i32 x = 0; x < resolution; ++x)
+                {
+                    const f32 drawn = terrain.m_TerrainData->GetHeightData()[z * resolution + x] * kHeightScale;
+                    worst = std::max(worst, std::abs(drawn - Height(scene, { static_cast<f32>(x) * pitch, static_cast<f32>(z) * pitch })));
+                }
+            }
+            EXPECT_LT(worst, 1.0e-3f);
+        }
+
+        // The trees a plain layer puts on the parcel's own height field, as the renderer
+        // places them.
+        std::vector<glm::vec2> TreesOn(Scene& scene)
+        {
+            const auto& terrain = scene.TryGetEntityWithUUID(UUID(kTerrainId))->GetComponent<TerrainComponent>();
+            std::vector<glm::vec2> trees;
+            if (!terrain.m_TerrainData)
+                return trees;
+            FoliageLayer layer;
+            layer.Density = 0.25f;
+            layer.MaxSlopeAngle = 80.0f;
+            TArray<FoliagePlacement::Placement> placed;
+            FoliagePlacement::GenerateLayer(layer, 0, terrain.m_TerrainData->GetHeightData(), terrain.m_TerrainData->GetResolution(),
+                                            FoliagePlacement::SnapshotMasks(nullptr, terrain.m_TerrainData.get()), kParcel, kParcel, kHeightScale, placed);
+            for (const auto& tree : placed)
+                trees.emplace_back(tree.m_Row.PositionScale.x, tree.m_Row.PositionScale.z);
+            return trees;
+        }
+
+        Trails::TrailCommand Piste(const Scene& scene, std::string_view rating, std::initializer_list<glm::vec2> points)
+        {
+            Trails::TrailCommand trail;
+            trail.Work = ContentRef::FromId("kestrel.work.trail");
+            trail.Advertised = ContentRef::FromId(rating);
+            for (const glm::vec2 point : points)
+            {
+                trail.Points[trail.Count] = { static_cast<i32>(point.x * 100.0f), static_cast<i32>(point.y * 100.0f) };
+                trail.WidthsCm[trail.Count++] = 800;
+            }
+            std::ranges::copy(std::string_view("Larch Meadow"), trail.Name.begin());
+            const auto quote = C::GetTrailPreview(scene, trail);
+            EXPECT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
+            trail.QuotedCost = quote.Cost;
+            trail.TerrainSource = quote.Required.TerrainSource;
+            trail.ForestSource = quote.Required.ForestSource;
+            return trail;
+        }
+
+        u64 NetworkOf(const Scene& scene)
+        {
+            CanonicalHasher hash;
+            Trails::Find(scene)->Digest(hash);
+            return hash.Finish();
+        }
+    } // namespace
+
+    TEST_F(KestrelLevelGround, ABuildingOnASlopeStandsLevelAndUndoRestoresTheGround)
+    {
+        std::array<Ledger::Money, 2> earthworks{};
+        for (const i32 resolution : { kFine, kCoarse })
+        {
+            SCOPED_TRACE(resolution);
+            auto scene = Scene::Create();
+            scene->SetRenderingEnabled(false);
+            scene->PinGameContent();
+            const auto& site = StartSlope(*scene, Slope(0.05f, 0.2f), resolution);
+            const auto untouched = GroundOf(*scene);
+            const auto before = StateDigest::Compute(*scene);
+            const auto cash = Cash(*scene);
+            const glm::vec2 at{ 101.0f, 103.0f };
+            const f32 farBelow = Height(*scene, { at.x, 60.0f });
+            const auto& office = Definition("kestrel.building.ticket_office");
+            const auto size = glm::vec3(office.GetVec3("Size").value());
+            // The hanging side and the side the slope climbs over, before levelling.
+            const auto natural = ReliefIn(*scene, at, { size.x, size.z });
+            ASSERT_GT(natural.High - natural.Low, 1.5f);
+
+            const auto quote = C::QuotePlacement(*scene, Building(*scene, office.Id.ToView(), at.x, at.y));
+            ASSERT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
+            ASSERT_EQ(quote.Pads.Num(), 1);
+            EXPECT_GT(quote.Earthworks, 0);
+            EXPECT_EQ(quote.Cost, office.GetInteger("Cost").value() + quote.Earthworks) << "the earthworks are a part of the price";
+            EXPECT_EQ(GroundOf(*scene), untouched) << "a preview moves nothing";
+
+            const auto command = Building(*scene, office.Id.ToView(), at.x, at.y);
+            for (const auto stage : { C::FailureAt::Terrain, C::FailureAt::Money })
+            {
+                EXPECT_FALSE(C::Place(*scene, command, stage).Accepted);
+                EXPECT_EQ(StateDigest::Compute(*scene), before);
+                EXPECT_EQ(GroundOf(*scene), untouched);
+            }
+            Apply(*scene, C::kPlace, command);
+            EXPECT_EQ(cash - Cash(*scene), quote.Cost) << "charged what the preview said";
+            const auto& record = site.Records.Last();
+            const f32 floor = record.Center.y - record.Size.y * 0.5f;
+            const auto level = ReliefIn(*scene, at, { size.x + 2.0f, size.z + 2.0f });
+            EXPECT_NEAR(level.Low, floor, 0.01f) << "no gap under the downhill wall";
+            EXPECT_NEAR(level.High, floor, 0.01f) << "no slope over the uphill wall or door";
+            EXPECT_GT(floor, natural.Low);
+            EXPECT_LT(floor, natural.High);
+            // The banks: no steeper than the content allows, and they meet the mountain.
+            for (f32 z = 60.0f; z < 140.0f; z += 1.0f)
+                EXPECT_LE(std::abs(Height(*scene, { at.x, z + 1.0f }) - Height(*scene, { at.x, z })), 1.01f) << "a bank at z " << z;
+            EXPECT_FLOAT_EQ(Height(*scene, { at.x, 60.0f }), farBelow);
+
+            Apply(*scene, C::kUndo, C::ObjectCommand{ record.Id });
+            EXPECT_EQ(GroundOf(*scene), untouched) << "undo restores the ground exactly";
+            EXPECT_EQ(Cash(*scene), cash) << "and refunds the earthworks with the building";
+            Apply(*scene, C::kRedo, C::ObjectCommand{});
+            EXPECT_EQ(cash - Cash(*scene), quote.Cost);
+            EXPECT_NEAR(ReliefIn(*scene, at, { size.x, size.z }).High, floor, 0.01f);
+            earthworks[resolution == kFine ? 0 : 1] = quote.Earthworks;
+        }
+        // The price is the ground the building needs moved, however far apart the
+        // field's posts are.
+        EXPECT_NEAR(static_cast<f64>(earthworks[0]), static_cast<f64>(earthworks[1]), 0.05 * static_cast<f64>(earthworks[0]));
+    }
+
+    TEST_F(KestrelLevelGround, FlatGroundCostsNothingAndASteeperSiteCostsMore)
+    {
+        // Steeper toward +x: along z = 60 it slopes 8 % at x = 0 and 27 % at x = 200.
+        StartSlope(*m_Scene, [](f32 x, f32 z)
+                   { return 30.0f + 0.0013f * x * z; }, kFine);
+        const auto cost = [&](f32 x)
+        {
+            const auto quote = C::QuotePlacement(*m_Scene, Building(*m_Scene, "kestrel.building.hut", x, 60.0f));
+            EXPECT_TRUE(quote.Verdict.Accepted) << x << ": " << quote.Verdict.Reason;
+            return quote.Earthworks;
+        };
+        EXPECT_LT(cost(40.0f), cost(120.0f));
+        EXPECT_LT(cost(120.0f), cost(200.0f));
+
+        auto flat = Scene::Create();
+        flat->SetRenderingEnabled(false);
+        flat->PinGameContent();
+        const auto& site = StartSlope(*flat, Slope(0.0f, 0.0f), kFine);
+        const auto quote = C::QuotePlacement(*flat, Building(*flat, "kestrel.building.hut", 100.0f, 100.0f));
+        EXPECT_EQ(quote.Earthworks, 0);
+        EXPECT_EQ(quote.Pads.Num(), 1) << "the outline shows on level ground too";
+        Apply(*flat, C::kPlace, Building(*flat, "kestrel.building.hut", 100.0f, 100.0f));
+        EXPECT_TRUE(site.Records.Last().Terrain.IsEmpty());
+    }
+
+    TEST_F(KestrelLevelGround, TooSteepSitesAreRefusedWithTheReason)
+    {
+        StartSlope(*m_Scene, Slope(0.0f, 0.3f), kCoarse);
+        const auto refuses = [&](const C::PlacementCommand& command, std::string_view reason)
+        {
+            const auto before = StateDigest::Compute(*m_Scene);
+            const auto quote = C::QuotePlacement(*m_Scene, command);
+            EXPECT_NE(quote.Verdict.Reason.find(reason), std::string::npos) << quote.Verdict.Reason;
+            const auto receipt = Submit(*m_Scene, C::kPlace, command);
+            EXPECT_FALSE(receipt.Accepted);
+            EXPECT_NE(receipt.Reason.find(reason), std::string::npos) << receipt.Reason;
+            EXPECT_EQ(StateDigest::Compute(*m_Scene), before);
+        };
+        // 30 % passes the 18 degree rule. A hut fits; 26 m of car park needs 3.9 m.
+        EXPECT_TRUE(C::QuotePlacement(*m_Scene, Building(*m_Scene, "kestrel.building.hut", 100, 100)).Verdict.Accepted);
+        refuses(Building(*m_Scene, "kestrel.building.parking", 100, 100), "too steep to level: the building needs a 3.");
+
+        m_Scene = Scene::Create();
+        m_Scene->SetRenderingEnabled(false);
+        m_Scene->PinGameContent();
+        // A single chair climbs 70 %, but no station stands on it.
+        StartSlope(*m_Scene, [](f32, f32 z)
+                   { return 5.0f + 0.3f * std::min(z, 100.0f) + 0.7f * std::clamp(z - 100.0f, 0.0f, 100.0f); }, kFine);
+        const auto top = Lift(*m_Scene, "kestrel.lift.single_chair", { 60, 40 }, { 60, 180 });
+        refuses(top, "too steep for the top station: it slopes 70 %, and 60 % is the most");
+        EXPECT_EQ(C::QuotePlacement(*m_Scene, top).LiftRefusal, LiftLine::Refusal::Land);
+    }
+
+    TEST_F(KestrelLevelGround, EveryLiftTypesStationsStandLevelAndItsLineKeepsItsRules)
+    {
+        for (const i32 resolution : { kFine, kCoarse })
+        {
+            for (const std::string_view id : { "kestrel.lift.rope_tow", "kestrel.lift.t_bar", "kestrel.lift.single_chair", "kestrel.lift.double_chair" })
+            {
+                SCOPED_TRACE(std::format("{} at {} posts", id, resolution));
+                auto scene = Scene::Create();
+                scene->SetRenderingEnabled(false);
+                scene->PinGameContent();
+                const auto& site = StartSlope(*scene, Slope(0.08f, 0.25f), resolution);
+                const auto untouched = GroundOf(*scene);
+                const auto& type = Definition(id);
+                const glm::vec2 bottom{ 61, 43 };
+                const glm::vec2 top{ 61, 203 };
+                const auto command = Lift(*scene, id, bottom, top);
+                const auto quote = C::QuotePlacement(*scene, command);
+                ASSERT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
+                EXPECT_EQ(quote.Pads.Num(), 2);
+                EXPECT_GT(quote.Earthworks, 0);
+                const auto cash = Cash(*scene);
+                Apply(*scene, LiftTool::kBuildCommand, command);
+                EXPECT_EQ(cash - Cash(*scene), quote.Cost);
+
+                const auto& record = site.Records.Last();
+                const glm::vec2 pad{ type.GetNumber("StationPadWidthMetres").value(), type.GetNumber("StationPadLengthMetres").value() };
+                for (const auto& [at, support] : { std::pair{ bottom, record.Supports[0] }, std::pair{ top, record.Supports.Last() } })
+                {
+                    const auto level = ReliefIn(*scene, at, pad + 2.0f);
+                    EXPECT_NEAR(level.Low, support.Ground, 0.01f);
+                    EXPECT_NEAR(level.High, support.Ground, 0.01f) << "the ground does not rise over the loading deck";
+                }
+                if (type.GetString("Kind") == std::optional<std::string_view>("Surface"))
+                {
+                    const f64 most = type.GetNumber("MaxGradientPercent").value() * 0.01;
+                    for (f32 z = bottom.y; z + 10.0f <= top.y; z += 1.0f)
+                        EXPECT_LE((Height(*scene, { 61, z + 10.0f }) - Height(*scene, { 61, z })) / 10.0, most + 1.0e-3) << "the track at z " << z;
+                }
+                Apply(*scene, C::kUndo, C::ObjectCommand{ record.Id });
+                EXPECT_EQ(GroundOf(*scene), untouched);
+                EXPECT_EQ(Cash(*scene), cash);
+            }
+        }
+    }
+
+    TEST_F(KestrelLevelGround, ALiftClearsTheTreesAtItsStationsAndChargesForThem)
+    {
+        const auto& site = StartSlope(*m_Scene, Slope(0.0f, 0.2f), kFine);
+        const Ledger::Money perMetre = Definition("kestrel.work.clear").GetInteger("UnitCost").value();
+        for (const std::string_view id : { "kestrel.lift.rope_tow", "kestrel.lift.t_bar", "kestrel.lift.single_chair", "kestrel.lift.double_chair" })
+        {
+            SCOPED_TRACE(id);
+            const auto& type = Definition(id);
+            const auto edge = [&](std::string_view name)
+            { return static_cast<f32>(type.GetNumber(name).value()); };
+            // Up the line is +Z here, so left of it is +X.
+            const glm::vec2 bottom{ 101, 43 };
+            const glm::vec2 top{ 101, 203 };
+            const std::array low{ bottom - glm::vec2(edge("BottomClearRightMetres"), edge("BottomClearDownhillMetres")),
+                                  top - glm::vec2(edge("TopClearRightMetres"), edge("TopClearDownhillMetres")) };
+            const std::array high{ bottom + glm::vec2(edge("BottomClearLeftMetres"), edge("BottomClearUphillMetres")),
+                                   top + glm::vec2(edge("TopClearLeftMetres"), edge("TopClearUphillMetres")) };
+            const auto inside = [&](glm::vec2 point, f32 margin)
+            {
+                return std::ranges::any_of(std::array{ 0, 1 }, [&](int end)
+                                           { return glm::all(glm::greaterThan(point, low[end] - margin)) && glm::all(glm::lessThan(point, high[end] + margin)); });
+            };
+            const glm::vec2 pad(type.GetNumber("StationPadWidthMetres").value(), type.GetNumber("StationPadLengthMetres").value());
+            EXPECT_TRUE(inside(bottom - 0.5f * pad - 0.9f, 0.0f) && inside(top + 0.5f * pad + 0.9f, 0.0f)) << "the level ground is cleared";
+            f64 area = 0.0;
+            for (const int end : { 0, 1 })
+                area += static_cast<f64>(high[end].x - low[end].x) * (high[end].y - low[end].y);
+
+            const auto cash = Cash(*m_Scene);
+            const auto command = Lift(*m_Scene, id, bottom, top);
+            const auto quote = C::QuotePlacement(*m_Scene, command);
+            ASSERT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
+            EXPECT_NEAR(static_cast<f64>(quote.Clearing), area * static_cast<f64>(perMetre), static_cast<f64>(perMetre));
+            EXPECT_FALSE(C::IsForestCleared(*m_Scene, bottom));
+            Apply(*m_Scene, LiftTool::kBuildCommand, command);
+            EXPECT_EQ(cash - Cash(*m_Scene), quote.Cost) << "the clearing is a part of the price shown before";
+            EXPECT_EQ(site.Records.Last().Forest.Areas.Num(), 2);
+            const auto built = TreesOn(*m_Scene);
+            for (const glm::vec2 tree : built)
+                ASSERT_FALSE(inside(tree, -0.01f)) << "a tree at " << tree.x << ", " << tree.y;
+            for (const int end : { 0, 1 })
+            {
+                EXPECT_TRUE(C::IsForestCleared(*m_Scene, low[end] + 0.1f) && C::IsForestCleared(*m_Scene, high[end] - 0.1f));
+                EXPECT_FALSE(C::IsForestCleared(*m_Scene, low[end] - 0.1f) || C::IsForestCleared(*m_Scene, high[end] + 0.1f));
+            }
+            EXPECT_FALSE(C::IsForestCleared(*m_Scene, 0.5f * (bottom + top))) << "the line itself stays the player's order";
+
+            // A world that loads the save shows the same forest.
+            auto loaded = Scene::Create();
+            loaded->SetRenderingEnabled(false);
+            SaveGameSerializer::RestoreSceneState(*loaded, SaveGameSerializer::CaptureSceneState(*m_Scene));
+            loaded->OnUpdateRuntime(Timestep{ 0.0f });
+            EXPECT_EQ(StateDigest::Compute(*loaded), StateDigest::Compute(*m_Scene));
+            EXPECT_TRUE(C::IsForestCleared(*loaded, bottom));
+
+            Apply(*m_Scene, C::kUndo, C::ObjectCommand{ site.Records.Last().Id });
+            EXPECT_EQ(Cash(*m_Scene), cash);
+            EXPECT_FALSE(C::IsForestCleared(*m_Scene, bottom));
+            const auto restored = TreesOn(*m_Scene);
+            const auto standing = [&](const std::vector<glm::vec2>& trees)
+            { return std::ranges::count_if(trees, [&](glm::vec2 tree)
+                                           { return inside(tree, 0.0f); }); };
+            EXPECT_GT(standing(restored), 10) << "the trees come back with the undo";
+            // Nothing farther out than half a strip was touched.
+            const auto outside = [&](const std::vector<glm::vec2>& trees)
+            { return std::ranges::count_if(trees, [&](glm::vec2 tree)
+                                           { return !inside(tree, 2.0f); }); };
+            EXPECT_EQ(outside(built), outside(restored));
+        }
+    }
+
+    // Ground another record cleared is no cheaper: undoing that record for a full refund
+    // would leave the stations cleared for nothing.
+    TEST_F(KestrelLevelGround, ClearingFirstAndUndoingItMakesNoLiftCheaper)
+    {
+        (void)StartSlope(*m_Scene, Slope(0.0f, 0.2f), kFine);
+        const auto lift = [&](f32 x)
+        { return Lift(*m_Scene, "kestrel.lift.t_bar", { x, 43 }, { x, 203 }); };
+        const auto alone = C::QuotePlacement(*m_Scene, lift(101));
+        ASSERT_TRUE(alone.Verdict.Accepted) << alone.Verdict.Reason;
+        ASSERT_GT(alone.Clearing, 0);
+        const auto cash = Cash(*m_Scene);
+
+        // A clearing along the line, beside its corridor and partly over the ground its
+        // stations clear, so nothing makes the lift depend on it.
+        const glm::vec2 shared{ 106.4f, 43 };
+        const std::array strip{ glm::vec2(105.6f, 20), glm::vec2(116, 20), glm::vec2(116, 215), glm::vec2(105.6f, 215) };
+        Apply(*m_Scene, C::kPlace, Quoted(*m_Scene, C::ShapeAt(C::Kind::Clear, ContentRef::FromId("kestrel.work.clear"), 0, strip, 0.0f))); // 1
+        ASSERT_TRUE(C::IsForestCleared(*m_Scene, shared));
+        const auto command = lift(101);
+        EXPECT_EQ(command.Uses.ForestSource, 0u);
+        EXPECT_EQ(C::QuotePlacement(*m_Scene, command).Clearing, alone.Clearing);
+        Apply(*m_Scene, LiftTool::kBuildCommand, command); // 2
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
+        ASSERT_FALSE(C::QueryAvailability(*m_Scene, 1));
+        EXPECT_EQ(cash - Cash(*m_Scene), alone.Cost) << "the lift has paid for all the ground it keeps cleared";
+        EXPECT_TRUE(C::IsForestCleared(*m_Scene, shared));
+
+        // A second lift whose stations share ground with the first pays for all of its own.
+        const auto beside = C::QuotePlacement(*m_Scene, lift(109));
+        ASSERT_TRUE(beside.Verdict.Accepted) << beside.Verdict.Reason;
+        ASSERT_TRUE(C::IsForestCleared(*m_Scene, { 106, 43 })) << "the two lifts' areas overlap";
+        EXPECT_EQ(beside.Clearing, alone.Clearing);
+    }
+
+    // A command may ask what a record's ground moves before anything else has read the
+    // height field: the first one after a load does.
+    TEST_F(KestrelLevelGround, TheFirstQuestionAfterALoadFindsTheSameMovedGround)
+    {
+        const auto& site = StartSlope(*m_Scene, Slope(0.0f, 0.12f), kCoarse);
+        Apply(*m_Scene, C::kPlace, Building(*m_Scene, "kestrel.building.restaurant", 114.5f, 120)); // 1
+        Apply(*m_Scene, C::kTest, C::ObjectCommand{ 1 });
+        AdvanceTo(*m_Scene, 60);
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ 1 });
+        // Drawn over the restaurant's terrace, far from the parcel's first row of posts.
+        Apply(*m_Scene, Trails::kBuildTrail, Piste(*m_Scene, "kestrel.piste_rule.eu_red", { { 100, 200 }, { 100, 40 } })); // 2
+        ASSERT_EQ(site.Records.Num(), 2);
+        const auto saved = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        const auto load = [&]
+        {
+            auto loaded = Scene::Create();
+            loaded->SetRenderingEnabled(false);
+            EXPECT_TRUE(SaveGameSerializer::RestoreSceneState(*loaded, saved));
+            return loaded;
+        };
+        const auto movedIn = [](const Scene& scene)
+        {
+            const auto& construction = *C::Find(scene);
+            TArray<u32> samples;
+            const auto verdict = C::MovedSamples(scene, construction, construction.Records[0].Terrain, samples);
+            EXPECT_TRUE(verdict.Accepted) << verdict.Reason;
+            return std::vector<u32>(samples.begin(), samples.end());
+        };
+        const auto moved = movedIn(*m_Scene);
+        ASSERT_FALSE(moved.empty());
+        ASSERT_GT(moved.front(), static_cast<u32>(kCoarse)) << "none of them on the parcel's first row";
+        const auto fresh = load();
+        EXPECT_EQ(movedIn(*fresh), moved);
+
+        const auto demolished = [&](Scene& scene)
+        {
+            Apply(scene, C::kDemolish, C::ObjectCommand{ 1 });
+            return NetworkOf(scene);
+        };
+        const auto drawn = NetworkOf(*m_Scene);
+        const auto expected = demolished(*m_Scene);
+        ASSERT_NE(expected, drawn) << "the piste is measured again on the returned ground";
+
+        auto loaded = load();
+        EXPECT_EQ(demolished(*loaded), expected);
+        EXPECT_EQ(StateDigest::Compute(*loaded), StateDigest::Compute(*m_Scene));
+    }
+
+    TEST_F(KestrelLevelGround, ANeighbourJoinsTheLevelGroundAndHoldsIt)
+    {
+        const auto& site = StartSlope(*m_Scene, Slope(0.0f, 0.1f), kCoarse);
+        const auto untouched = GroundOf(*m_Scene);
+        Apply(*m_Scene, C::kPlace, Building(*m_Scene, "kestrel.building.hut", 100, 100)); // 1
+        const f32 level = site.Records[0].Center.y - site.Records[0].Size.y * 0.5f;
+        // Beside it, on posts the two share: one terrace.
+        const auto beside = Building(*m_Scene, "kestrel.building.hut", 112, 102);
+        ASSERT_TRUE(C::QuotePlacement(*m_Scene, beside).Verdict.Accepted) << C::QuotePlacement(*m_Scene, beside).Verdict.Reason;
+        Apply(*m_Scene, C::kPlace, beside); // 2
+        EXPECT_NEAR(site.Records[1].Center.y - site.Records[1].Size.y * 0.5f, level, 0.01f);
+        EXPECT_TRUE(site.Records[1].GroundSources.Contains(1));
+        // Far up the slope, on its own ground.
+        Apply(*m_Scene, C::kPlace, Building(*m_Scene, "kestrel.building.hut", 100, 200)); // 3
+        EXPECT_TRUE(site.Records[2].GroundSources.IsEmpty());
+
+        ExpectRefusal(*m_Scene, C::kUndo, 1, "uses the ground levelled");
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 3 });
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 0 }); // the newest that can go: 2
+        EXPECT_TRUE(C::QueryAvailability(*m_Scene, 1));
+        EXPECT_FALSE(C::QueryAvailability(*m_Scene, 2));
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
+        EXPECT_EQ(GroundOf(*m_Scene), untouched);
+        EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)), "");
+
+        // Two levels at once cannot be joined: a wide building between terraces 4 m apart.
+        auto steep = Scene::Create();
+        steep->SetRenderingEnabled(false);
+        steep->PinGameContent();
+        StartSlope(*steep, Slope(0.0f, 0.15f), kCoarse);
+        Apply(*steep, C::kPlace, Building(*steep, "kestrel.building.hut", 100, 84));
+        Apply(*steep, C::kPlace, Building(*steep, "kestrel.building.hut", 100, 116));
+        const auto between = C::QuotePlacement(*steep, Building(*steep, "kestrel.building.restaurant", 100, 100));
+        EXPECT_NE(between.Verdict.Reason.find("under another building"), std::string::npos) << between.Verdict.Reason;
+    }
+
+    TEST_F(KestrelLevelGround, ANamedPisteFollowsTheGroundAndIsRatedAgain)
+    {
+        StartSlope(*m_Scene, Slope(0.0f, 0.12f), kCoarse);
+        Apply(*m_Scene, Trails::kBuildTrail, Piste(*m_Scene, "kestrel.piste_rule.eu_red", { { 100, 200 }, { 100, 40 } }));
+        const auto drawn = NetworkOf(*m_Scene);
+        const auto rating = [&]
+        { return Trails::Find(*m_Scene)->GetPistes().begin()->second.Assessed.ToStdString(); };
+        const auto profileMatchesGround = [&]
+        {
+            for (const auto& [id, corridor] : Trails::Find(*m_Scene)->GetCorridors())
+            {
+                for (const auto& sample : corridor.Samples)
+                    EXPECT_NEAR(static_cast<f32>(sample.Height) * 0.01f, Height(*m_Scene, { sample.Position.X * 0.01f, sample.Position.Z * 0.01f }), 0.011f);
+            }
+        };
+        EXPECT_EQ(rating(), "kestrel.piste_rule.eu_blue");
+
+        // The terrace of a restaurant beside the piste reaches under its centre line.
+        const auto restaurant = Building(*m_Scene, "kestrel.building.restaurant", 114.5f, 120);
+        ASSERT_TRUE(C::QuotePlacement(*m_Scene, restaurant).Verdict.Accepted) << C::QuotePlacement(*m_Scene, restaurant).Verdict.Reason;
+        Apply(*m_Scene, C::kPlace, restaurant);
+        EXPECT_NE(NetworkOf(*m_Scene), drawn);
+        EXPECT_EQ(rating(), "kestrel.piste_rule.eu_red") << "its bank is steeper than a blue run";
+        profileMatchesGround();
+        // The piste can still go first: it only stands on the ground, it did not make it.
+        const auto saved = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        auto other = Scene::Create();
+        other->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*other, saved));
+        Apply(*other, C::kUndo, C::ObjectCommand{ 1 });
+        EXPECT_TRUE(C::QueryAvailability(*other, 2));
+
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 2 });
+        EXPECT_EQ(NetworkOf(*m_Scene), drawn) << "the profile and rating return with the ground";
+        profileMatchesGround();
+
+        // A piste advertised as blue is not turned into a red one.
+        auto blue = Scene::Create();
+        blue->SetRenderingEnabled(false);
+        blue->PinGameContent();
+        StartSlope(*blue, Slope(0.0f, 0.12f), kCoarse);
+        Apply(*blue, Trails::kBuildTrail, Piste(*blue, "kestrel.piste_rule.eu_blue", { { 100, 200 }, { 100, 40 } }));
+        const auto refused = C::QuotePlacement(*blue, Building(*blue, "kestrel.building.restaurant", 114.5f, 120));
+        EXPECT_NE(refused.Verdict.Reason.find("the piste Larch Meadow"), std::string::npos) << refused.Verdict.Reason;
+        EXPECT_NE(refused.Verdict.Reason.find("steeper there than its grade allows"), std::string::npos) << refused.Verdict.Reason;
+    }
+
+    TEST_F(KestrelLevelGround, ALiftKeepsItsGroundAndClearanceBesideANewBuilding)
+    {
+        const auto& site = StartSlope(*m_Scene, Slope(0.0f, 0.2f), kCoarse);
+        Apply(*m_Scene, LiftTool::kBuildCommand, Lift(*m_Scene, "kestrel.lift.t_bar", { 100, 40 }, { 100, 200 }));
+        const auto supports = site.Records[0].Supports;
+        // Within a cell of the track, halfway up: the riders would be pulled over a bank.
+        const auto close = C::QuotePlacement(*m_Scene, Building(*m_Scene, "kestrel.building.hut", 109, 123));
+        EXPECT_NE(close.Verdict.Reason.find("under another lift"), std::string::npos) << close.Verdict.Reason;
+        // Level with its bottom station it fits, right beside the queue.
+        const auto beside = Building(*m_Scene, "kestrel.building.hut", 112, 40);
+        ASSERT_TRUE(C::QuotePlacement(*m_Scene, beside).Verdict.Accepted) << C::QuotePlacement(*m_Scene, beside).Verdict.Reason;
+        Apply(*m_Scene, C::kPlace, beside);
+        for (i32 i = 0; i < supports.Num(); ++i)
+        {
+            const f32 z = 40.0f + supports[i].Distance;
+            EXPECT_NEAR(Height(*m_Scene, { 100, z }), supports[i].Ground, 0.01f) << "support " << i;
+        }
+    }
+
+    TEST_F(KestrelLevelGround, AnUndoneNeighbourLeavesWithTheGroundItStoodOn)
+    {
+        const auto& site = StartSlope(*m_Scene, Slope(0.0f, 0.1f), kCoarse);
+        Apply(*m_Scene, C::kPlace, Building(*m_Scene, "kestrel.building.hut", 100, 100)); // 1
+        Apply(*m_Scene, C::kPlace, Building(*m_Scene, "kestrel.building.hut", 112, 102)); // 2, on 1's terrace
+        ASSERT_TRUE(site.Records[1].GroundSources.Contains(1));
+        Apply(*m_Scene, C::kTest, C::ObjectCommand{ 1 });
+        AdvanceTo(*m_Scene, 60);
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ 1 });
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 2 });
+        EXPECT_TRUE(site.Records[1].GroundSources.Contains(1)) << "it still says whose ground it needs";
+
+        auto loaded = Scene::Create();
+        loaded->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*loaded, SaveGameSerializer::CaptureSceneState(*m_Scene)));
+        for (Scene* scene : { m_Scene.get(), loaded.get() })
+        {
+            Apply(*scene, C::kDemolish, C::ObjectCommand{ 1 });
+            EXPECT_TRUE(C::Find(*scene)->Redo.IsEmpty()) << "the terrace is gone, and the hut on it with it";
+            EXPECT_TRUE(C::Find(*scene)->Records.IsEmpty());
+        }
+    }
+
+    TEST_F(KestrelLevelGround, TheLimitsHoldUpToTheEdgeOfTheMargin)
+    {
+        // A car park is 24 m along the slope and has a 1 m margin: 13 m from its middle to
+        // the edge, so its limits of 3 m are reached at 23 %.
+        const auto& pad = Definition("kestrel.pad.standard");
+        const auto size = glm::vec3(Definition("kestrel.building.parking").GetVec3("Size").value());
+        const f32 half = 0.5f * size.z + static_cast<f32>(pad.GetNumber("MarginMetres").value());
+        const f32 most = static_cast<f32>(pad.GetNumber("MaxCutMetres").value()) / half;
+        ASSERT_LT(most, 0.3f) << "the limits decide here, not the slope rule";
+        for (const f32 slope : { most * 0.99f, most * 1.02f })
+        {
+            SCOPED_TRACE(slope);
+            auto scene = Scene::Create();
+            scene->SetRenderingEnabled(false);
+            scene->PinGameContent();
+            StartSlope(*scene, Slope(0.0f, slope), kFine);
+            const auto quote = C::QuotePlacement(*scene, Building(*scene, "kestrel.building.parking", 100, 100));
+            EXPECT_EQ(quote.Verdict.Accepted, slope < most) << quote.Verdict.Reason;
+            if (quote.Verdict.Accepted)
+                EXPECT_NEAR(quote.Pads[0].Cut, slope * half, 0.01) << "measured at the edge";
+        }
+    }
+
+    TEST_F(KestrelLevelGround, AStationsLevelGroundStaysOnTheParcel)
+    {
+        StartSlope(*m_Scene, Slope(0.0f, 0.2f), kFine);
+        const auto& type = Definition("kestrel.lift.single_chair");
+        const f32 reach = 0.5f * static_cast<f32>(type.GetNumber("StationPadLengthMetres").value()) + 1.0f;
+        const auto quote = [&](f32 z)
+        { return C::QuotePlacement(*m_Scene, Lift(*m_Scene, "kestrel.lift.single_chair", { 100, z }, { 100, 163 })); };
+        EXPECT_NE(quote(reach - 0.25f).Verdict.Reason.find("over the edge of the resort's land"), std::string::npos)
+            << quote(reach - 0.25f).Verdict.Reason;
+        EXPECT_TRUE(quote(reach + 0.25f).Verdict.Accepted) << quote(reach + 0.25f).Verdict.Reason;
+    }
+
+    TEST_F(KestrelLevelGround, ADeltaOutsideTheHeightFieldIsRefusedAndNeverDrawn)
+    {
+        StartSlope(*m_Scene, Slope(0.05f, 0.2f), kFine);
+        Apply(*m_Scene, C::kPlace, Building(*m_Scene, "kestrel.building.hut", 100, 100));
+        auto& site = const_cast<KestrelConstructionComponent&>(*C::Find(*m_Scene));
+        ASSERT_EQ(site.TerrainResolution, static_cast<u32>(kFine));
+        const auto* info = GameModuleHost::FindActiveComponent("KestrelConstructionComponent");
+        ASSERT_NE(info, nullptr);
+        const auto loads = [&](std::vector<u8> block)
+        {
+            FMemoryReader reader(block);
+            reader.ArIsSaveGame = true;
+            KestrelConstructionComponent read;
+            info->SerializeSaveGame(reader, &read);
+            return !reader.IsError();
+        };
+        // Written as if for a larger field, then the field's true size put into the bytes.
+        constexpr u32 kMarker = 7919;
+        for (const u32 row : { site.Records[0].Terrain[0].Z0, static_cast<u32>(kFine) })
+        {
+            site.Records[0].Terrain[0].Z0 = row;
+            site.TerrainResolution = kMarker;
+            std::vector<u8> block;
+            FMemoryWriter writer(block);
+            writer.ArIsSaveGame = true;
+            info->SerializeSaveGame(writer, &site);
+            site.TerrainResolution = static_cast<u32>(kFine);
+            ASSERT_FALSE(writer.IsError());
+            std::array<u8, sizeof(u32)> marker{}, truth{};
+            std::memcpy(marker.data(), &kMarker, sizeof(u32));
+            std::memcpy(truth.data(), &site.TerrainResolution, sizeof(u32));
+            const auto found = std::ranges::search(block, marker);
+            ASSERT_FALSE(found.empty());
+            std::ranges::copy(truth, found.begin());
+            EXPECT_EQ(loads(block), row < static_cast<u32>(kFine)) << "row " << row;
+        }
+        EXPECT_TRUE(SaveGameSerializer::CaptureSceneState(*m_Scene).empty()) << "nor is it saved";
+
+        // Reached all the same, it is left out instead of read past the field.
+        site.EffectStamp += 1'000'000;
+        C::ProjectGround(*m_Scene, site);
+        ExpectDrawnGroundIsBuiltGround(*m_Scene, kFine);
+    }
+
+    TEST_F(KestrelLevelGround, AReplacementLevelsAfreshAndDemolitionReturnsTheMountain)
+    {
+        const auto& site = StartSlope(*m_Scene, Slope(0.1f, 0.1f), kFine);
+        const auto untouched = GroundOf(*m_Scene);
+        Apply(*m_Scene, C::kPlace, Building(*m_Scene, "kestrel.building.hut", 100, 100));
+        Apply(*m_Scene, C::kTest, C::ObjectCommand{ 1 });
+        AdvanceTo(*m_Scene, 60);
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ 1 });
+        auto bigger = C::BuildingAt(ContentRef::FromId("kestrel.building.restaurant"), 0, 100, 100);
+        bigger.Object = 1;
+        bigger = Quoted(*m_Scene, bigger);
+        Apply(*m_Scene, C::kModify, bigger);
+        const f32 floor = site.Records[0].Center.y - site.Records[0].Size.y * 0.5f;
+        const auto level = ReliefIn(*m_Scene, { 100, 100 }, { 22, 18 });
+        EXPECT_NEAR(level.Low, floor, 0.01f);
+        EXPECT_NEAR(level.High, floor, 0.01f);
+        Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ 1 });
+        EXPECT_EQ(GroundOf(*m_Scene), untouched);
+    }
+
+    TEST_F(KestrelLevelGround, TheRendererPhysicsAndARestoredSaveStandOnTheSameGround)
+    {
+        StartSlope(*m_Scene, Slope(0.05f, 0.2f), kFine, true);
+        m_Scene->OnRuntimeStart();
+        const glm::vec2 at{ 100, 100 };
+        Apply(*m_Scene, C::kPlace, Building(*m_Scene, "kestrel.building.restaurant", at.x, at.y));
+        Apply(*m_Scene, LiftTool::kBuildCommand, Lift(*m_Scene, "kestrel.lift.single_chair", { 180, 40 }, { 180, 200 }));
+        RunFrames(2);
+        ExpectDrawnGroundIsBuiltGround(*m_Scene, kFine);
+        const auto collides = [&](glm::vec2 point)
+        {
+            RayCastInfo ray;
+            ray.m_Origin = { point.x, 500.0f, point.y };
+            ray.m_Direction = { 0, -1, 0 };
+            ray.m_MaxDistance = 1000.0f;
+            SceneQueryHit hit;
+            ASSERT_NE(m_Scene->GetPhysicsScene(), nullptr);
+            ASSERT_TRUE(m_Scene->GetPhysicsScene()->CastRay(ray, hit) && hit.HasHit());
+            EXPECT_NEAR(hit.m_Position.y, Height(*m_Scene, point), 0.05f) << point.x << ", " << point.y;
+        };
+        for (const glm::vec2 point : { at, at + glm::vec2(9, 7), at - glm::vec2(9, 7), at + glm::vec2(0, 11), glm::vec2(180, 40), glm::vec2(180, 200) })
+            collides(point);
+
+        const auto saved = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        auto restored = Scene::Create();
+        restored->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, saved));
+        EXPECT_EQ(StateDigest::Compute(*restored), StateDigest::Compute(*m_Scene));
+        EXPECT_EQ(GroundOf(*restored), GroundOf(*m_Scene));
+        restored->OnUpdateRuntime(Timestep{ 0.0f });
+        ExpectDrawnGroundIsBuiltGround(*restored, kFine);
+
+        // Undone, the renderer and physics get the mountain back.
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
+        RunFrames(2);
+        ExpectDrawnGroundIsBuiltGround(*m_Scene, kFine);
+        EXPECT_NEAR(Height(*m_Scene, at), Slope(0.05f, 0.2f)(at.x, at.y), 0.01f);
+        collides(at);
+
+        // Negative control: one offset of a pad moves the digest, and a pad on a
+        // record that cannot have one is a malformed save.
+        auto& site = const_cast<KestrelConstructionComponent&>(*C::Find(*m_Scene));
+        const auto digest = StateDigest::Compute(*m_Scene);
+        C::Record& lift = site.Records.Last();
+        ASSERT_EQ(lift.Terrain.Num(), 2);
+        lift.Terrain[1].Offsets[0] += 0.01f;
+        EXPECT_NE(StateDigest::Compute(*m_Scene), digest);
+        lift.Terrain[1].Offsets[0] -= 0.01f;
+        lift.GroundSources.Add(lift.Id);
+        EXPECT_TRUE(SaveGameSerializer::CaptureSceneState(*m_Scene).empty()) << "no record stands on its own pad";
+        lift.GroundSources.Reset();
+        m_Scene->OnRuntimeStop();
+    }
+} // namespace Kestrel::Tests

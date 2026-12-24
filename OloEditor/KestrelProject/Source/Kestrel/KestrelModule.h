@@ -40,5 +40,6 @@ namespace Kestrel
     //     school 1 and guests in a lesson (#1859). 14, before it on the way to one release:
     //     signs 1 (moved and removed signs, #2186), and lifts 3 (the seat the front of the
     //     queue missed, #2191).
-    inline constexpr u32 kSaveVersion = 15;
+    // 16: construction 9 (level pads: several deltas a record, ground sources, #2157).
+    inline constexpr u32 kSaveVersion = 16;
 } // namespace Kestrel

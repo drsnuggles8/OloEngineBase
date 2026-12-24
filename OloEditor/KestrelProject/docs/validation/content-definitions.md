@@ -32,8 +32,9 @@ Native lift operation (#1743, [operated lifts](../gameplay/lifts.md)) reads the 
 
 ### LiftType
 
-IDs `kestrel.lift.*`. File: `LiftTypes.olocontent`. Schema version 4 (#1743 added the operated machine, #1741 the line's
-engineering, read by the [lift tool](../gameplay/lift-tool.md#the-engineering)). Every line field is a placeholder tunable.
+IDs `kestrel.lift.*`. File: `LiftTypes.olocontent`. Schema version 5 (#1743 added the operated machine, #1741 the line's
+engineering, read by the [lift tool](../gameplay/lift-tool.md#the-engineering), #2157 the stations'
+[level ground](../gameplay/construction-transactions.md#level-ground)). Every line field is a placeholder tunable.
 
 | field | kind | rule |
 |---|---|---|
@@ -60,6 +61,10 @@ engineering, read by the [lift tool](../gameplay/lift-tool.md#the-engineering)).
 | `MaxTowerSlopePercent` | number 1–1000 | the steepest ground a tower stands on |
 | `CorridorHalfWidthMetres` | number 0.5–50 | the line's corridor either side; a lift-kind record's half width is at least this |
 | `CostPerTower` | integer ≥ 0 | whole currency units per tower, added to the lift record's price |
+| `StationPadWidthMetres`, `StationPadLengthMetres` | number 1–50 | the level ground a station stands on, across and along the line, before the margin |
+| `MaxStationSlopePercent` | number 1–300 | the steepest ground a station is levelled on |
+| `BottomClearDownhillMetres`, `BottomClearUphillMetres`, `BottomClearLeftMetres`, `BottomClearRightMetres` | number 1–100 | from the bottom station to the edges of the ground [cleared of trees](../gameplay/construction-transactions.md#station-clearing), looking up the line |
+| `TopClearDownhillMetres`, `TopClearUphillMetres`, `TopClearLeftMetres`, `TopClearRightMetres` | number 1–100 | the same at the top station |
 | `RequiresTech` | list of `TechNode` IDs | optional, default none; published as available or not in `Kestrel.Unlocks` ([research](../gameplay/research.md)) |
 
 ### Work
@@ -76,6 +81,22 @@ volume pricing is approved, its coefficients and the substrate factor are open).
 | `BaseCost` | integer ≥ 0 | whole currency units per work |
 | `UnitCost` | integer ≥ 0 | whole currency units per metre of trail centre line, cubic metre of ground moved (cut plus fill), or square metre of forest cleared |
 | `RequiresTech` | list of `TechNode` IDs | optional, default none |
+
+### Pad
+
+IDs `kestrel.pad.*`. File: `Works.olocontent`. Schema version 1 (#2157). How the ground under a building or a lift
+station is [levelled](../gameplay/construction-transactions.md#level-ground); the game uses the first one, and content
+without one cannot place either. The values are first values for the owner's playtest (EXP-03,
+[C-04](../gameplay/construction.md#c-04)).
+
+| field | kind | rule |
+|---|---|---|
+| `Name` | string | presentation |
+| `Grading` | list of `Work` IDs | the first one is a `Grade` work, whose `UnitCost` prices each cubic metre of cut and fill |
+| `Clearing` | list of `Work` IDs | the first one is a `Clear` work, whose `UnitCost` prices each square metre of forest cleared at a lift's stations |
+| `MarginMetres` | number 0–20 | level metres around the footprint |
+| `MaxBankPercent` | number 10–300 | the steepest bank between the level ground and the mountain; 100 is 45 degrees |
+| `MaxCutMetres`, `MaxFillMetres` | number 0.1–50 | the deepest cut and the highest fill inside the margin; a site that needs more is refused |
 
 ### PisteRule
 

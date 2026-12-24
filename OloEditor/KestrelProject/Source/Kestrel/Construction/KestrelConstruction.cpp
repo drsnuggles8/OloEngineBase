@@ -29,6 +29,7 @@
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/GameplayChannels.h"
 #include "OloEngine/Scene/Scene.h"
+#include "OloEngine/Terrain/TerrainProfile.h"
 #if OLO_ENABLE_CSHARP_SCRIPTING
 #include "OloEngine/Scripting/C#/ScriptEngine.h"
 #endif
@@ -99,6 +100,20 @@ namespace Kestrel::Construction
             SiteUse Uses;
         };
 
+        // What moving ground does to the records that stand on it, committed with it:
+        // their foundations are the ground as it is then, and a named piste is
+        // measured again.
+        struct Neighbours
+        {
+            struct Footing
+            {
+                u64 Record = 0;
+                u64 Foundation = 0;
+            };
+            TArray<Footing> Footings;
+            TArray<PisteNetwork::PisteFit> Pistes;
+        };
+
         // A request priced and checked against the current world.
         struct Quote
         {
@@ -117,7 +132,12 @@ namespace Kestrel::Construction
             Money Cost = 0;
             u64 Foundation = 0;
             SiteUse Required;
-            TerrainDelta Terrain;
+            TArray<TerrainDelta> Terrain;
+            TArray<u64> GroundSources;
+            TArray<GroundPad> Pads;
+            Money Earthworks = 0;
+            Money Clearing = 0;
+            Neighbours Around;
             ForestDelta Forest;
             // Lift: the engineered line, its supports as the record stores them,
             // and the kind of refusal when the engineering or a crossing refused it.
@@ -228,6 +248,8 @@ namespace Kestrel::Construction
                     return Verdict::Refuse("Something was built on this levelled ground. Remove that first.");
                 if (record.Uses.ForestSource == id)
                     return Verdict::Refuse("Something was built in this clearing. Remove that first.");
+                if (record.GroundSources.Contains(id))
+                    return Verdict::Refuse(Named("Another {} uses the ground levelled for this. Remove that first.", record.Kind));
             }
             return Verdict::Accept();
         }
@@ -260,6 +282,19 @@ namespace Kestrel::Construction
                     return "The forest here is already cleared. Clear the forest beside it.";
             }
             return "Something already stands here. Build beside it.";
+        }
+
+        // The first present record a footprint may not share ground with, as a refusal. A piste
+        // counts with the curve it runs (#2206).
+        std::optional<std::string> Overlapped(const Site& site, u64 id, Construction::Kind kind, const Footprint& shape)
+        {
+            for (const Record& record : site.Records)
+            {
+                if (record.Present && record.Id != id && record.Parcel == site.Parcel && Conflicts(kind, record.Kind) &&
+                    (IsSmoothTrail(record) ? Shape::Overlaps(shape, TracedShape(record)) : Shape::Overlaps(shape, record.Shape)))
+                    return ConflictReason(record.Kind);
+            }
+            return std::nullopt;
         }
 
         // The definition a request of this kind is priced from.
@@ -374,6 +409,87 @@ namespace Kestrel::Construction
             return Verdict::Accept();
         }
 
+        LiftLine::Layout StoredLine(const Record& record);
+
+        // Whether every record that stands on the `changed` samples takes the ground
+        // `change` makes of them, and what it needs committed with it. A building
+        // keeps its ground, a lift the ground of its supports and its line's rules;
+        // a named piste follows the ground and is rated again.
+        Verdict CheckNeighbours(const Scene& scene, const Site& site, const GroundChange& change, const TArray<u32>& changed, Neighbours& around)
+        {
+            // The command has verified the terrain source by the time it asks this.
+            constexpr TerrainRead read = TerrainRead::Preview;
+            TArray<u64> under;
+            if (auto verdict = RecordsOnSamples(scene, site, changed, change.Record, under, read); !verdict.Accepted)
+                return verdict;
+            if (under.IsEmpty())
+                return Verdict::Accept();
+            const auto content = Content::ForScene(scene);
+            for (const u64 other : under)
+            {
+                const Record& record = *FindPresent(site, other);
+                const bool level = record.Kind == Kind::Building;
+                GroundSample ground;
+                GroundChange without = change;
+                without.Without = other;
+                const FootprintQuery query{ &record.Shape, Anchor(record), false, without };
+                if (auto verdict = SampleFootprint(scene, site, query, ground, read); !verdict.Accepted)
+                    return verdict;
+                if (ground.Signature == record.Foundation)
+                    continue;
+                if (level)
+                    return Verdict::Refuse("This would move the ground under another building. Build farther away from it.");
+                around.Footings.Add({ other, ground.Signature });
+                if (record.Kind != Kind::Lift && !record.Trail.Piste)
+                    continue;
+
+                std::optional<std::string> broken;
+                Verdict fits = Verdict::Accept();
+                PisteNetwork::PisteFit fit;
+                const auto visit = [&](const GroundHeightQuery& height, const GroundCellCrossings& cells, const LiftLine::BandCeiling& ceiling)
+                {
+                    if (record.Trail.Piste)
+                    {
+                        fits = PisteNetwork::FitPiste(scene, record, change.Record, height, cells, ceiling, fit);
+                        return;
+                    }
+                    const auto* definition = content ? content->Find(record.Definition.ToView()) : nullptr;
+                    const auto type = definition ? LiftLine::GeometryOf(*definition) : std::nullopt;
+                    if (!type)
+                    {
+                        broken = "its lift type is unavailable";
+                        return;
+                    }
+                    const LiftLine::Layout line = StoredLine(record);
+                    for (const LiftLine::Support& support : line.Supports)
+                    {
+                        const auto here = height(glm::vec2(line.PointAt(support.Distance)));
+                        // A centimetre: a tower's footing hides it.
+                        if (!here || std::abs(static_cast<f64>(*here) - support.Ground) > 0.01)
+                        {
+                            broken = std::format("a support of the {} stands on it", type->Name.ToView());
+                            return;
+                        }
+                    }
+                    const TerrainProfile::HeightQuery profile = [&](glm::dvec2 point) -> std::optional<f64>
+                    {
+                        const auto value = height(glm::vec2(point));
+                        return value ? std::optional<f64>(*value) : std::nullopt;
+                    };
+                    broken = LiftLine::CheckGround(line, *type, 0.0, line.Horizontal, profile, cells);
+                };
+                if (auto verdict = WithGroundHeights(scene, site, read, visit, change); !verdict.Accepted)
+                    return verdict;
+                if (broken)
+                    return Verdict::Refuse(std::format("This would move the ground under another lift: {}. Build farther away from it.", *broken));
+                if (!fits.Accepted)
+                    return Verdict::Refuse(std::format("This would change the ground of the piste {}. {}", record.Trail.Name.ToView(), fits.Reason));
+                if (record.Trail.Piste)
+                    around.Pistes.Add(std::move(fit));
+            }
+            return Verdict::Accept();
+        }
+
         Verdict CheckRequiredUses(const Request& request, const SiteUse& required)
         {
             if (request.Uses.TerrainSource != required.TerrainSource)
@@ -450,6 +566,7 @@ namespace Kestrel::Construction
             // terrain source once): the profile and every crossing read through it.
             LiftLine::Result result;
             std::optional<std::string> crossing;
+            const GroundChange change{ id, &quote.Terrain };
             const auto read = WithGroundHeights(scene, site, quote.Read, [&](const GroundHeightQuery& height, const GroundCellCrossings& cells, const LiftLine::BandCeiling& ceiling)
                                                 {
                 const TerrainProfile::HeightQuery ground = [&](glm::dvec2 point) -> std::optional<f64>
@@ -484,7 +601,7 @@ namespace Kestrel::Construction
                         continue;
                     if (const auto problem = PisteNetwork::CheckTrailCrossing(trail, line, cells, ceiling); problem.Found())
                         crossing = PisteNetwork::DescribeUnderLift(problem.Conflict, *geometry, trail.Trail.Name.ToView());
-                } });
+                } }, change);
             if (!read.Accepted)
                 return refuse(LiftLine::Refusal::Land, read.Reason);
             if (!result.Accepted())
@@ -492,6 +609,181 @@ namespace Kestrel::Construction
             if (crossing)
                 return refuse(LiftLine::Refusal::Crossing, std::move(*crossing));
             quote.Line = std::move(result.Line);
+            return Verdict::Accept();
+        }
+
+        // A square around a point: the ground a tower's footing stands on.
+        constexpr f32 kTowerFooting = 2.6f;
+
+        // A lift station's rectangle: `across` the line and `along` it, around the end
+        // of the line it stands at.
+        Footprint StationArea(glm::dvec2 station, glm::dvec2 direction, f64 across, f64 along)
+        {
+            const glm::dvec2 u = direction * (0.5 * along);
+            const glm::dvec2 v = glm::dvec2(-direction.y, direction.x) * (0.5 * across);
+            Footprint area;
+            for (const glm::dvec2 corner : { station - u - v, station + u - v, station + u + v, station - u + v })
+                area.Points.Add(glm::vec2(corner));
+            return area;
+        }
+
+        // The areas a lift's supports stand on: its stations' level ground, its
+        // towers' footings and, for a surface lift, the track its riders are pulled up.
+        void SupportAreas(const LiftLine::Layout& line, const ContentDefinition* type, TArray<Footprint>& areas)
+        {
+            const f64 across = type ? type->GetNumber("StationPadWidthMetres").value_or(kTowerFooting) : kTowerFooting;
+            const f64 along = type ? type->GetNumber("StationPadLengthMetres").value_or(kTowerFooting) : kTowerFooting;
+            for (i32 i = 0; i < line.Supports.Num(); ++i)
+            {
+                const glm::dvec2 at = line.PointAt(line.Supports[i].Distance);
+                const bool station = i == 0 || i + 1 == line.Supports.Num();
+                areas.Add(station ? StationArea(at, line.Direction(), across, along) : Shape::Rectangle(glm::vec2(at), glm::vec2(kTowerFooting)));
+            }
+            if (type && type->GetString("Kind") == std::optional<std::string_view>("Surface"))
+            {
+                Footprint track;
+                track.Points.Add(glm::vec2(line.Bottom));
+                track.Points.Add(glm::vec2(line.Top));
+                track.HalfWidth = 0.5f;
+                areas.Add(std::move(track));
+            }
+        }
+
+        // The ground the other present records stand on near `shape`: a pad joins it or
+        // stays off it.
+        TArray<HeldGround> HeldAround(const Site& site, const ContentDatabase& content, u64 id, const Footprint& shape)
+        {
+            // Farther than any bank is graded, with room for a station's own pad: the
+            // build preview asks every frame, and most of a resort is elsewhere.
+            const auto reach = static_cast<f32>(kMaxBankReach) * 2.0f;
+            glm::vec2 low{ 0.0f }, high{ 0.0f };
+            Shape::Bounds(shape, low, high);
+            TArray<HeldGround> held;
+            for (const Record& record : site.Records)
+            {
+                if (!record.Present || record.Id == id || record.Parcel != site.Parcel)
+                    continue;
+                glm::vec2 otherLow{ 0.0f }, otherHigh{ 0.0f };
+                Shape::Bounds(record.Shape, otherLow, otherHigh);
+                if (glm::any(glm::greaterThan(otherLow, high + reach)) || glm::any(glm::lessThan(otherHigh, low - reach)))
+                    continue;
+                if (record.Kind == Kind::Building)
+                    held.Add({ record.Id, record.Kind, record.Shape });
+                else if (record.Kind == Kind::Lift)
+                {
+                    TArray<Footprint> areas;
+                    SupportAreas(StoredLine(record), content.Find(record.Definition.ToView()), areas);
+                    for (Footprint& area : areas)
+                        held.Add({ record.Id, record.Kind, std::move(area) });
+                }
+            }
+            return held;
+        }
+
+        // Levels the ground a building or a lift's stations stand on and prices it.
+        Verdict LevelGround(const Scene& scene, const Site& site, u64 id, const Request& request, Quote& quote)
+        {
+            const auto content = Content::ForScene(scene);
+            const auto pads = content ? content->GetDefinitions(Content::kPad) : TArray<const ContentDefinition*>{};
+            const ContentDefinition* rules = pads.IsEmpty() ? nullptr : pads[0];
+            const auto gradings = rules ? rules->GetReferences("Grading") : std::span<const FString>{};
+            const ContentDefinition* grading = gradings.empty() ? nullptr : content->Find(gradings[0].ToView());
+            if (!grading || !DefinitionFits(*grading, Kind::Grade))
+                return Fault("the content has no rules for levelling the ground (a Pad definition with its grading)");
+            const auto number = [](const ContentDefinition& definition, std::string_view field)
+            { return definition.GetNumber(field).value(); };
+            PadQuery query;
+            query.Record = id;
+            query.Rules = { number(*rules, "MarginMetres"), 0.01 * number(*rules, "MaxBankPercent"), number(*rules, "MaxCutMetres"),
+                            number(*rules, "MaxFillMetres") };
+            TArray<PadSite> sites;
+            if (request.Kind == Kind::Building)
+                sites.Add({ quote.Shape, KindName(Kind::Building), 0.0 });
+            else
+            {
+                const ContentDefinition& type = *request.Definition;
+                const glm::dvec2 bottom(quote.Shape.Points[0]);
+                const glm::dvec2 top(quote.Shape.Points.Last());
+                const f64 length = glm::length(top - bottom);
+                const f64 steepest = 0.01 * number(type, "MaxStationSlopePercent");
+                const auto area = [&](glm::dvec2 station)
+                { return StationArea(station, (top - bottom) / length, number(type, "StationPadWidthMetres"), number(type, "StationPadLengthMetres")); };
+                sites.Add({ area(bottom), "bottom station", steepest });
+                sites.Add({ area(top), "top station", steepest });
+                // A twentieth inside the limit: the line's gradient is measured across
+                // cells, where it can run a little steeper than between their corners.
+                if (type.GetString("Kind") == std::optional<std::string_view>("Surface"))
+                    query.TrackGradient = 0.95 * 0.01 * number(type, "MaxGradientPercent");
+            }
+            const auto held = HeldAround(site, *content, id, quote.Shape);
+            query.Sites = { sites.GetData(), static_cast<sizet>(sites.Num()) };
+            query.Held = { held.GetData(), static_cast<sizet>(held.Num()) };
+            PadResult result;
+            if (auto verdict = BuildPads(scene, site, query, result, quote.Read); !verdict.Accepted)
+                return verdict;
+            f64 moved = 0.0;
+            for (const GroundPad& pad : result.Pads)
+                moved += pad.Moved;
+            const auto price = PriceBySize(0, grading->GetInteger("UnitCost").value(), moved);
+            if (!price)
+                return Verdict::Refuse(Named("This {} is too large. Make it smaller.", request.Kind));
+            quote.Earthworks = *price;
+            quote.Pads = std::move(result.Pads);
+            quote.Terrain = std::move(result.Deltas);
+            quote.GroundSources = std::move(result.Sources);
+            // A replacement gives back the ground the old pads moved.
+            if (const Record* old = FindPresent(site, id))
+            {
+                TArray<u32> before;
+                if (auto verdict = MovedSamples(scene, site, old->Terrain, before, quote.Read); !verdict.Accepted)
+                    return verdict;
+                result.Changed.Append(before);
+                std::ranges::sort(result.Changed);
+                const auto repeated = std::ranges::unique(result.Changed);
+                result.Changed.SetNum(static_cast<i32>(repeated.begin() - result.Changed.begin()));
+            }
+            return CheckNeighbours(scene, site, { id, &quote.Terrain }, result.Changed, quote.Around);
+        }
+
+        // Clears the ground a lift's two stations and their guests use (owner
+        // decision on #2157). The price is the whole ground's, whoever cleared it
+        // before: a discount would outlive the refund of the record that gave it.
+        Verdict ClearStations(const Scene& scene, const Request& request, Quote& quote)
+        {
+            const auto content = Content::ForScene(scene);
+            const auto pads = content ? content->GetDefinitions(Content::kPad) : TArray<const ContentDefinition*>{};
+            const auto works = pads.IsEmpty() ? std::span<const FString>{} : pads[0]->GetReferences("Clearing");
+            const ContentDefinition* work = works.empty() ? nullptr : content->Find(works[0].ToView());
+            if (!work || !DefinitionFits(*work, Kind::Clear))
+                return Fault("the content has no price for clearing forest (a Pad definition with its clearing)");
+            const ContentDefinition& type = *request.Definition;
+            const glm::dvec2 bottom(quote.Shape.Points[0]);
+            const glm::dvec2 top(quote.Shape.Points.Last());
+            const glm::dvec2 up = (top - bottom) / glm::length(top - bottom);
+            // Looking up the line with +Y up, +X east and +Z south, right is up
+            // turned a quarter: (-z, x).
+            const glm::dvec2 right(-up.y, up.x);
+            f64 cleared = 0.0;
+            for (const auto& [station, name] : { std::pair{ bottom, std::string_view("Bottom") }, std::pair{ top, std::string_view("Top") } })
+            {
+                const auto metres = [&](std::string_view side)
+                { return type.GetNumber(std::format("{}Clear{}Metres", name, side)).value(); };
+                const glm::dvec2 low = station - up * metres("Downhill");
+                const glm::dvec2 high = station + up * metres("Uphill");
+                const f64 toLeft = metres("Left");
+                const f64 toRight = metres("Right");
+                Footprint area;
+                for (const glm::dvec2 corner : { low - right * toLeft, low + right * toRight, high + right * toRight, high - right * toLeft })
+                    area.Points.Add(glm::vec2(glm::round(corner * 100.0) / 100.0));
+                if (const auto reason = Shape::Normalize(area); !reason.empty())
+                    return Verdict::Refuse(std::string(reason));
+                cleared += (metres("Downhill") + metres("Uphill")) * (toLeft + toRight);
+                quote.Forest.Areas.Add(std::move(area));
+            }
+            const auto price = PriceBySize(0, work->GetInteger("UnitCost").value(), cleared);
+            if (!price)
+                return Verdict::Refuse(Named("This {} is too large. Make it smaller.", request.Kind));
+            quote.Clearing = *price;
             return Verdict::Accept();
         }
 
@@ -562,7 +854,7 @@ namespace Kestrel::Construction
             // of its normalised footprint, the same on placement and on redo.
             const glm::vec2 anchor = request.Kind == Kind::Building ? request.Shape.Points[0] : quote.Shape.Points[0];
             GroundSample ground;
-            const FootprintQuery query{ &quote.Traced, anchor, request.Kind == Kind::Building, id };
+            const FootprintQuery query{ &quote.Traced, anchor, request.Kind == Kind::Building, { id } };
             if (const auto verdict = SampleFootprint(scene, site, query, ground, quote.Read); !verdict.Accepted)
                 return lift(LiftLine::Refusal::Land, verdict);
             if (ground.Grades.Num() > 1)
@@ -580,12 +872,43 @@ namespace Kestrel::Construction
             else if (const auto verdict = CheckUses(site, id, quote.Required); !verdict.Accepted)
                 return Verdict::Refuse("The ground here has changed since this was built. Remove it and build it again.");
             quote.Foundation = ground.Signature;
-            quote.Center = { anchor.x, ground.Height + quote.Size.y * 0.5f, anchor.y };
+            f32 height = ground.Height;
+            if (request.Kind == Kind::Building || request.Kind == Kind::Lift)
+            {
+                if (auto verdict = LevelGround(scene, site, id, request, quote); !verdict.Accepted)
+                {
+                    // Ground it cannot have at all explains more than how it lies.
+                    if (auto reason = Overlapped(site, id, request.Kind, quote.Traced))
+                        verdict = Verdict::Refuse(std::move(*reason));
+                    return lift(LiftLine::Refusal::Land, verdict);
+                }
+                // The grading under the footprint is named by the command (Required).
+                if (quote.Required.TerrainSource)
+                    quote.GroundSources.RemoveSingle(quote.Required.TerrainSource);
+                if (!quote.Terrain.IsEmpty())
+                    height = quote.Pads[0].Level;
+            }
+            quote.Center = { anchor.x, height + quote.Size.y * 0.5f, anchor.y };
             if (request.Kind == Kind::Lift)
             {
                 if (const auto verdict = EngineerLift(scene, site, id, request, quote); !verdict.Accepted)
                     return verdict;
+                // Its towers and track stand on other records' level ground too.
+                TArray<Footprint> areas;
+                SupportAreas(*quote.Line, request.Definition, areas);
+                if (const auto verdict = AddGroundSources(scene, site, { areas.GetData(), static_cast<sizet>(areas.Num()) }, id,
+                                                          quote.GroundSources, TerrainRead::Preview);
+                    !verdict.Accepted)
+                    return lift(LiftLine::Refusal::Land, verdict);
+                if (quote.Required.TerrainSource)
+                    quote.GroundSources.RemoveSingle(quote.Required.TerrainSource);
+                if (const auto verdict = ClearStations(scene, request, quote); !verdict.Accepted)
+                    return lift(LiftLine::Refusal::Land, verdict);
             }
+            // Only a replacement can meet newer ground: undo and demolition count on
+            // sources being older.
+            if (!quote.GroundSources.IsEmpty() && quote.GroundSources.Last() > id)
+                return Verdict::Refuse("This reaches ground that was levelled later for something else. Remove it and build it anew.");
 
             std::optional<Money> cost = PriceOf(request, quote);
             const auto base = definition.GetInteger("BaseCost").value_or(0);
@@ -594,9 +917,11 @@ namespace Kestrel::Construction
             {
                 f64 moved = 0.0;
                 TArray<u32> changed;
-                if (const auto verdict = BuildGrade(scene, site, quote.Shape, request.TargetHeight, id, quote.Terrain, moved, changed, quote.Read);
+                TerrainDelta delta;
+                if (const auto verdict = BuildGrade(scene, site, quote.Shape, request.TargetHeight, id, delta, moved, changed, quote.Read);
                     !verdict.Accepted)
                     return verdict;
+                quote.Terrain.Add(std::move(delta));
                 if (const auto verdict = CheckGradedGround(scene, site, id, quote, changed); !verdict.Accepted)
                     return verdict;
                 cost = PriceBySize(base, unit, moved);
@@ -610,15 +935,13 @@ namespace Kestrel::Construction
             }
             if (!cost)
                 return Verdict::Refuse(Named("This {} is too large. Make it smaller.", request.Kind));
-            quote.Cost = *cost;
+            if (quote.Earthworks > kMaxPrice - *cost || quote.Clearing > kMaxPrice - *cost - quote.Earthworks)
+                return Verdict::Refuse(Named("This {} is too large. Make it smaller.", request.Kind));
+            quote.Cost = *cost + quote.Earthworks + quote.Clearing;
             if (const auto verdict = CheckCash(scene, quote.Cost - credit); !verdict.Accepted)
                 return lift(LiftLine::Refusal::Cost, verdict);
-            for (const Record& record : site.Records)
-            {
-                if (record.Present && record.Id != id && record.Parcel == site.Parcel && Conflicts(request.Kind, record.Kind) &&
-                    (IsSmoothTrail(record) ? Shape::Overlaps(quote.Traced, TracedShape(record)) : Shape::Overlaps(quote.Traced, record.Shape)))
-                    return lift(LiftLine::Refusal::Land, Verdict::Refuse(ConflictReason(record.Kind)));
-            }
+            if (auto reason = Overlapped(site, id, request.Kind, quote.Traced))
+                return lift(LiftLine::Refusal::Land, Verdict::Refuse(std::move(*reason)));
             return Verdict::Accept();
         }
 
@@ -665,6 +988,18 @@ namespace Kestrel::Construction
             return Verdict::Accept();
         }
 
+        // Whether the ground may return to what it is without this record's deltas.
+        // This may be the first question after a load, so it reads the ground itself.
+        Verdict CheckGroundReturn(const Scene& scene, const Site& site, const Record& record, Neighbours& around, TerrainRead read)
+        {
+            if (record.Terrain.IsEmpty())
+                return Verdict::Accept();
+            TArray<u32> moved;
+            if (auto verdict = MovedSamples(scene, site, record.Terrain, moved, read); !verdict.Accepted)
+                return verdict;
+            return CheckNeighbours(scene, site, { record.Id }, moved, around);
+        }
+
         Verdict CheckRemoval(const Scene& scene, const Site& site, const Record& record, bool checkTrail = true)
         {
             if (const auto verdict = CheckDependents(site, record.Id); !verdict.Accepted)
@@ -688,7 +1023,7 @@ namespace Kestrel::Construction
                 return verdict;
             GroundSample ground;
             const Footprint traced = TracedShape(record);
-            const FootprintQuery query{ &traced, Anchor(record), false, record.Id };
+            const FootprintQuery query{ &traced, Anchor(record), false, { record.Id } };
             if (const auto verdict = SampleFootprint(scene, site, query, ground); !verdict.Accepted)
                 return verdict;
             if (ground.Signature != record.Foundation)
@@ -723,14 +1058,19 @@ namespace Kestrel::Construction
                 const bool ledgerChanged = LedgerDraft.PostingCount != m_Ledger.PostingCount;
                 ++Draft.Revision;
                 Draft.EffectStamp = NextEffectStamp();
+                for (const auto& footing : Around.Footings)
+                    FindRecord(Draft, footing.Record)->Foundation = footing.Foundation;
                 m_Site = std::move(Draft);
                 m_Ledger = std::move(LedgerDraft);
+                PisteNetwork::CommitFits(m_Scene, Around.Pistes);
                 if (ledgerChanged)
                     Economy::RefreshDistressRecovery(m_Scene);
             }
 
             Site Draft;
             KestrelLedgerComponent LedgerDraft;
+            // What the change of ground asks of its neighbours (CheckNeighbours).
+            Neighbours Around;
 
           private:
             Scene& m_Scene;
@@ -785,6 +1125,7 @@ namespace Kestrel::Construction
             record.Foundation = quote.Foundation;
             record.Uses.TerrainSource = uses.TerrainSource;
             record.Terrain = quote.Terrain;
+            record.GroundSources = quote.GroundSources;
             if (failure == FailureAt::Terrain)
                 return InjectedFailure();
             record.Uses.ForestSource = uses.ForestSource;
@@ -820,7 +1161,9 @@ namespace Kestrel::Construction
             {
                 if (!record.Present && (removed.contains(record.Uses.Support) || removed.contains(record.Uses.TerrainSource) ||
                                         removed.contains(record.Uses.ForestSource) || removed.contains(record.Trail.FromOwner) ||
-                                        removed.contains(record.Trail.ToOwner)))
+                                        removed.contains(record.Trail.ToOwner) ||
+                                        std::ranges::any_of(record.GroundSources, [&](u64 source)
+                                                            { return removed.contains(source); })))
                     removed.insert(record.Id);
             }
             site.Undo.RemoveSingle(id);
@@ -903,6 +1246,7 @@ namespace Kestrel::Construction
                     if (source)
                         ids.insert(source);
                 }
+                ids.insert(record.GroundSources.begin(), record.GroundSources.end());
             }
             return ids;
         }
@@ -913,6 +1257,9 @@ namespace Kestrel::Construction
         {
             const Record* record = FindPresent(site, id);
             if (!record || record->EverOpened || reliedOn.contains(id))
+                return false;
+            // Nor one whose level ground a piste still needs.
+            if (Neighbours around; !CheckGroundReturn(scene, site, *record, around, TerrainRead::Preview).Accepted)
                 return false;
             PisteNetwork::TrailDraft network;
             return !record->Trail.Piste || network.Remove(scene, *record).Accepted;
@@ -931,6 +1278,7 @@ namespace Kestrel::Construction
             if (const auto verdict = DraftPlacement(transaction, record, quote, command.Uses, month, Clock::Now(scene), FailureAt::None); !verdict.Accepted)
                 return verdict;
             DropRedo(transaction.Draft);
+            transaction.Around = std::move(quote.Around);
             transaction.Commit();
             return Verdict::Accept();
         }
@@ -983,7 +1331,9 @@ namespace Kestrel::Construction
                 case Action::Undo:
                     if (record->EverOpened)
                         return Verdict::Refuse(Named("This {} has been open, so it cannot be undone. Demolish it instead.", record->Kind));
-                    return CheckCorrection(scene, *site, *record);
+                    if (const auto verdict = CheckCorrection(scene, *site, *record); !verdict.Accepted)
+                        return verdict;
+                    return CheckGroundReturn(scene, *site, *record, quote.Around, TerrainRead::VerifySource);
                 case Action::Test:
                     if (record->Kind == Kind::Trail)
                         return Verdict::Refuse("A piste needs no test. Choose Open.");
@@ -1009,6 +1359,8 @@ namespace Kestrel::Construction
                         return Verdict::Refuse("This has never been open. Undo it instead: that gives the money back.");
                     if (const auto verdict = CheckRemoval(scene, *site, *record); !verdict.Accepted)
                         return verdict;
+                    if (const auto verdict = CheckGroundReturn(scene, *site, *record, quote.Around, TerrainRead::VerifySource); !verdict.Accepted)
+                        return verdict;
                     return CheckCash(scene, Ledger::ToMinorUnits(site->DemolitionCost));
                 case Action::Redo:
                     break;
@@ -1019,6 +1371,7 @@ namespace Kestrel::Construction
         Verdict ApplyFinancialAction(Scene& scene, Site& site, u64 id, Action action, const Quote& quote)
         {
             Transaction transaction(scene, site, *Ledger::Find(scene));
+            transaction.Around = quote.Around;
             Record& record = *FindRecord(transaction.Draft, id);
             std::optional<PisteNetwork::TrailDraft> network;
             if (record.Trail.Piste && action != Action::Test)
@@ -1040,15 +1393,16 @@ namespace Kestrel::Construction
                         if (!verdict.Accepted)
                             return verdict;
                     }
-                    // The ground and the forest return with the record's deltas;
-                    // a redo quotes them afresh.
+                    // The ground and the forest return with the record's deltas; a redo
+                    // quotes them afresh. It keeps whose ground it stood on: without that
+                    // record there is no redo (RemoveDemolishedRecord).
                     record.Present = false;
                     record.Asset = 0;
                     record.BuiltAt = 0;
                     record.Status = Lifecycle::Red;
                     record.TestReadyAt = 0;
                     record.Closures = 0;
-                    record.Terrain = {};
+                    record.Terrain.Reset();
                     record.Forest = {};
                     record.Supports.Reset();
                     transaction.Draft.Undo.RemoveSingle(id);
@@ -1291,6 +1645,17 @@ namespace Kestrel::Construction
             ProjectTrails(scene, *site);
         }
 
+        // Without a window too: a server's physics stands on the same ground. The
+        // forest goes with it, so both changes rebuild the trees once.
+        void ProjectTerrain(Scene& scene, Timestep)
+        {
+            if (Site* site = FindWritable(scene))
+            {
+                ProjectGround(scene, *site);
+                ProjectForest(scene, *site);
+            }
+        }
+
         u32 CountUndoable(const Scene& scene, const Site& site)
         {
             const auto reliedOn = ReliedOn(site);
@@ -1392,18 +1757,27 @@ namespace Kestrel::Construction
             *origin = scene ? scene->GetWorldOrigin() : glm::vec3(0.0f);
         }
 
-        // The build mode's preview of a building at one point: the refusal, or
-        // null with the centre height. Either way the grade and clear it would
-        // rely on, which the tool sends as the command's Uses.
-        MonoString* GetPlacementQuote(u64 definition, i64 quotedCost, f32 x, f32 z, f32* centerY, u64* terrainSource, u64* forestSource)
+        // The build mode's preview of a building at one point, new or in the place of
+        // the record `replacement` (0: new): the refusal, or
+        // null with the centre height. Either way the price with its earthworks, and
+        // the grade and clear it would rely on, which the tool sends as the command's
+        // QuotedCost and Uses. The pad is kept for Construction_GetPreviewPad.
+        MonoString* GetPlacementQuote(u64 definition, u64 replacement, f32 x, f32 z, i64* cost, i64* earthworks, f32* centerY, u64* terrainSource, u64* forestSource)
         {
+            *cost = 0;
+            *earthworks = 0;
             *centerY = 0.0f;
             *terrainSource = 0;
             *forestSource = 0;
             const Scene* scene = ScriptEngine::GetSceneContext();
             if (!scene)
                 return ScriptEngine::CreateString("Nothing can be built here. Start a new game.");
-            const auto quote = QuotePlacement(*scene, BuildingAt(ContentRef{ definition }, quotedCost, x, z));
+            auto command = BuildingAt(ContentRef{ definition }, 0, x, z);
+            command.Object = replacement;
+            auto quote = QuotePlacement(*scene, command);
+            *cost = quote.Cost;
+            *earthworks = quote.Earthworks;
+            PreviewPads() = std::move(quote.Pads);
             *terrainSource = quote.Required.TerrainSource;
             *forestSource = quote.Required.ForestSource;
             if (!quote.Verdict.Accepted)
@@ -1411,8 +1785,32 @@ namespace Kestrel::Construction
             *centerY = quote.CenterY;
             return nullptr;
         }
+
+        // One pad of the last building or lift preview: the middle of its level ground
+        // (absolute world), its size across and along, and its yaw. False past the last.
+        bool GetPreviewPad(i32 index, glm::vec3* center, glm::vec2* size, f32* heading)
+        {
+            *center = glm::vec3(0.0f);
+            *size = glm::vec2(0.0f);
+            *heading = 0.0f;
+            const auto& pads = PreviewPads();
+            if (index < 0 || index >= pads.Num())
+                return false;
+            const GroundPad& pad = pads[index];
+            *center = { pad.Center.x, pad.Level, pad.Center.y };
+            *size = pad.Size;
+            // The yaw about +Y that turns +X onto the pad's own X.
+            *heading = std::atan2(-pad.AxisX.y, pad.AxisX.x);
+            return true;
+        }
     } // namespace
 #endif
+
+    TArray<GroundPad>& PreviewPads()
+    {
+        static TArray<GroundPad> s_Pads;
+        return s_Pads;
+    }
 
     PlacementCommand BuildingAt(ContentRef definition, Ledger::Money quotedCost, f32 x, f32 z)
     {
@@ -1537,6 +1935,9 @@ namespace Kestrel::Construction
         result.Cost = quote.Cost;
         result.CenterY = quote.Center.y;
         result.Required = quote.Required;
+        result.Pads = std::move(quote.Pads);
+        result.Earthworks = quote.Earthworks;
+        result.Clearing = quote.Clearing;
         result.Line = std::move(quote.Line);
         result.LiftRefusal = quote.LiftRefusal;
         return result;
@@ -1555,6 +1956,7 @@ namespace Kestrel::Construction
         DropRedo(transaction.Draft);
         transaction.Draft.Undo.Add(record.Id);
         transaction.Draft.Records.Add(std::move(record));
+        transaction.Around = std::move(quote.Around);
         transaction.Commit();
         return Verdict::Accept();
     }
@@ -1734,6 +2136,10 @@ namespace Kestrel::Construction
             .Reads(Clock::kClockChannel)
             .Writes(kStateChannel)
             .Writes(Ledger::kStateChannel);
+        // It rewrites the terrain's collision body, so it runs before the world step
+        // starts. An edge, not a physics channel: the engine's systems register first,
+        // so writing one the kick reads would put this after the kick as well.
+        registry.AddSystem("Kestrel.ConstructionGround", &ProjectTerrain).Reads(kStateChannel).Before("PhysicsKick");
     }
 
     void Register(GameModuleRegistry& registry)
@@ -1769,6 +2175,7 @@ namespace Kestrel::Construction
         registry.AddStateView({ std::string(kSiteView), { { std::string(Ledger::kColumnResort), GameViewColumnType::U64 }, { std::string(Ledger::kColumnOwner), GameViewColumnType::U64 } } });
 #if OLO_ENABLE_CSHARP_SCRIPTING
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetPlacementQuote", reinterpret_cast<const void*>(&GetPlacementQuote));
+        registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetPreviewPad", reinterpret_cast<const void*>(&GetPreviewPad));
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetWorldOrigin", reinterpret_cast<const void*>(&GetWorldOrigin));
 #endif
     }

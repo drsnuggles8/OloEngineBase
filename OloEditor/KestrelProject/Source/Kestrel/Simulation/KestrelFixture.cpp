@@ -579,7 +579,7 @@ namespace Kestrel
             for (u32 i = 0; i < 2 * groups; ++i)
             {
                 const f32 x = 20.0f + 12.0f * static_cast<f32>(i % kGuestLinesPerRow);
-                const f32 z = 20.0f + 850.0f * static_cast<f32>(i / kGuestLinesPerRow);
+                const f32 z = 22.0f + 850.0f * static_cast<f32>(i / kGuestLinesPerRow);
                 const std::array<glm::vec2, 2> line{ glm::vec2{ x, z }, glm::vec2{ x, z + static_cast<f32>(liftLength(i)) } };
                 auto construction = Construction::ShapeAt(Construction::Kind::Lift, ContentRef::FromId(liftType(i)), 0, line, kFixtureLiftCorridor);
                 construction.QuotedCost = Construction::QuotePlacement(scene, construction).Cost;
@@ -589,14 +589,14 @@ namespace Kestrel
             }
 
             // Lunch near a group's base lift (#1746), at the same load. The
-            // 20 x 16 m restaurant ends at z = 16, clear of the lifts' corridors
-            // (kFixtureLiftCorridor past their stations at z = 20), and the groups'
-            // base stations stand 400 m apart.
+            // 20 x 16 m restaurant and its metre of level ground reach from the parcel's
+            // edge to z = 18, clear of the lifts' corridors (kFixtureLiftCorridor past
+            // their stations at z = 22), and the groups' base stations stand 400 m apart.
             const auto serve = [&](std::string_view building, u32 count, f32 besideStation)
             {
                 for (u32 g = 0; g < std::min(count, groups); ++g)
                 {
-                    auto service = Construction::BuildingAt(ContentRef::FromId(building), 0, besideStation + 400.0f * static_cast<f32>(g), 8.0f);
+                    auto service = Construction::BuildingAt(ContentRef::FromId(building), 0, besideStation + 400.0f * static_cast<f32>(g), 9.0f);
                     service.QuotedCost = Construction::QuotePlacement(scene, service).Cost;
                     ApplyNetworkEdit(scene, Construction::kPlace, service);
                     objects.Add(Construction::Find(scene)->Records.Last().Id);

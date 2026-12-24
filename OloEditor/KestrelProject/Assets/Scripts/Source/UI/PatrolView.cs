@@ -127,20 +127,14 @@ namespace Kestrel.UI
 
         /// <summary>The line in the resort's panel, or null without a patrol, and in a new resort whose automatic
         /// patrol has no piste to work on yet.</summary>
-        public string StateLine(ulong now, string casualtyOn) => Available && !Idle(m_Watch) ? Line(m_Watch, now, casualtyOn) : null;
+        public string StateLine() => Available && !Idle(m_Watch) ? Line(m_Watch) : null;
 
-        internal static bool Idle(Watch watch) => watch.Automatic && watch.Hired == 0 && watch.Casualties == 0;
+        internal static bool Idle(Watch watch) => watch.Automatic && watch.Hired == 0;
 
-        /// <summary>The most urgent thing about the patrol, in one line.</summary>
-        internal static string Line(Watch watch, ulong now, string casualtyOn)
+        /// <summary>The patrol at its work, in one line. A hurt skier is a problem (Casualty) and not repeated here.</summary>
+        internal static string Line(Watch watch)
         {
             string crew = watch.Hired == 0 ? "No ski patrol hired" : $"Patrol {HudFormat.Number(watch.OnDuty)} on duty";
-            if (watch.Casualties > 0)
-            {
-                string who = watch.Casualties == 1 ? $"Skier hurt on {casualtyOn}" : $"{HudFormat.Number(watch.Casualties)} skiers hurt";
-                string help = $"{(watch.NextHelpFromOutside ? "valley rescue" : "help")} in {Minutes(watch.NextHelpAt - Math.Min(now, watch.NextHelpAt))}";
-                return $"{who}, {help}   |   {crew}";
-            }
             if (watch.RunsHeld > 0 && watch.OnDuty > 0)
                 return $"{crew}   |   {HudFormat.Number(watch.RunsHeld)} {(watch.RunsHeld == 1 ? "piste waits" : "pistes wait")} for the opening sweep";
             return watch.Reached > 0 ? $"{crew}   |   Help took {Minutes(watch.AverageSeconds)} on average today" : crew;

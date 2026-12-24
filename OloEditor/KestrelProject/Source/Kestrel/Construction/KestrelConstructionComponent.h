@@ -87,11 +87,12 @@ namespace Kestrel::Construction
         }
     };
 
-    // The ground change of a grade-kind record: one offset per height-field sample
-    // of the parcel, in the field's normalised height units, over the sample
-    // rectangle [X0, X0 + Width) x [Z0, Z0 + Depth), row-major along X. Samples
-    // outside the footprint carry zero. Authored heights plus every present
-    // record's delta are the ground every placement, foundation and undo reads.
+    // A ground change: one offset per height-field sample of the parcel, in the
+    // field's normalised height units, over the sample rectangle
+    // [X0, X0 + Width) x [Z0, Z0 + Depth), row-major along X. Samples it leaves
+    // alone carry zero. Authored heights plus every present record's deltas are the
+    // ground every placement, foundation and undo reads, and what the renderer and
+    // physics are given (ProjectGround).
     struct TerrainDelta
     {
         u32 X0 = 0;
@@ -106,12 +107,39 @@ namespace Kestrel::Construction
         }
     };
 
+} // namespace Kestrel::Construction
+
+namespace OloEngine
+{
+    // Here, before a record holds an array of them.
+    template<>
+    struct TIsTriviallyRelocatable<Kestrel::Construction::Footprint>
+    {
+        using Shape = Kestrel::Construction::Footprint;
+        static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(Shape::Points)> && TIsTriviallyRelocatable_V<decltype(Shape::HalfWidth)>;
+    };
+
+    template<>
+    struct TIsTriviallyRelocatable<Kestrel::Construction::TerrainDelta>
+    {
+        using Delta = Kestrel::Construction::TerrainDelta;
+        static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(Delta::X0)> && TIsTriviallyRelocatable_V<decltype(Delta::Z0)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Delta::Width)> && TIsTriviallyRelocatable_V<decltype(Delta::Depth)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Delta::Offsets)>;
+    };
+} // namespace OloEngine
+
+namespace Kestrel::Construction
+{
     // The forest change of a clear-kind record: the parcel height-field samples
-    // (z * resolution + x) it clears, ascending. The forest is cleared where a
-    // present record's delta says so (#1855 draws it).
+    // (z * resolution + x) it clears, ascending (#1855 draws them). A lift-kind
+    // record's is the exact ground cleared at its two stations, bottom first
+    // (#2157): a station is smaller than the space between two samples. The forest
+    // is cleared where a present record's delta says so.
     struct ForestDelta
     {
         OloEngine::TArray<u32> Samples;
+        OloEngine::TArray<Footprint> Areas;
     };
 
     // A named trail keeps its design on undo. The graph holds the assessed
@@ -137,6 +165,25 @@ namespace Kestrel::Construction
         u64 Renderer = 0;
         u32 Resolution = 0;
         auto operator==(const TrailProjection&) const -> bool = default;
+    };
+
+    // The moved ground the terrain entity's own height field carries, for the
+    // renderer and physics: the field it was written to, the effects it was
+    // written for, and the sample rectangles (x, z, width, depth) it changed.
+    struct GroundProjection
+    {
+        u64 Field = 0;
+        u64 Stamp = 0;
+        OloEngine::TArray<glm::uvec4> Regions;
+    };
+
+    // The cleared ground the terrain entity's own height field carries: the field
+    // and the effects it was written for.
+    struct ForestProjection
+    {
+        u64 Field = 0;
+        u64 Stamp = 0;
+        auto operator==(const ForestProjection&) const -> bool = default;
     };
 
     // One support of a lift-kind record's line (#1741): a station at either end
@@ -175,7 +222,13 @@ namespace Kestrel::Construction
         // record's own terrain delta, when it was last built.
         u64 Foundation = 0;
         SiteUse Uses;
-        TerrainDelta Terrain;
+        // The ground this record moved: a grading's one delta, a building's level
+        // pad, a lift's pad under each station, bottom first (#2157). Empty where
+        // the ground was level already.
+        OloEngine::TArray<TerrainDelta> Terrain;
+        // Building, lift: the other records whose moved ground its own pads or
+        // towers stand on, ascending. They cannot leave before it.
+        OloEngine::TArray<u64> GroundSources;
         ForestDelta Forest;
         TrailDesign Trail;
         // Lift: the line's stations and towers, bottom first, while it is present.
@@ -194,25 +247,10 @@ namespace Kestrel::Construction
 namespace OloEngine
 {
     template<>
-    struct TIsTriviallyRelocatable<Kestrel::Construction::Footprint>
-    {
-        using Shape = Kestrel::Construction::Footprint;
-        static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(Shape::Points)> && TIsTriviallyRelocatable_V<decltype(Shape::HalfWidth)>;
-    };
-
-    template<>
-    struct TIsTriviallyRelocatable<Kestrel::Construction::TerrainDelta>
-    {
-        using Delta = Kestrel::Construction::TerrainDelta;
-        static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(Delta::X0)> && TIsTriviallyRelocatable_V<decltype(Delta::Z0)> &&
-                                      TIsTriviallyRelocatable_V<decltype(Delta::Width)> && TIsTriviallyRelocatable_V<decltype(Delta::Depth)> &&
-                                      TIsTriviallyRelocatable_V<decltype(Delta::Offsets)>;
-    };
-
-    template<>
     struct TIsTriviallyRelocatable<Kestrel::Construction::ForestDelta>
     {
-        static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(Kestrel::Construction::ForestDelta::Samples)>;
+        static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(Kestrel::Construction::ForestDelta::Samples)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Kestrel::Construction::ForestDelta::Areas)>;
     };
 
     template<>
@@ -240,6 +278,7 @@ namespace OloEngine
             TIsTriviallyRelocatable_V<decltype(Row::Paid)> && TIsTriviallyRelocatable_V<decltype(Row::Parcel)> &&
             TIsTriviallyRelocatable_V<decltype(Row::RightHolder)> && TIsTriviallyRelocatable_V<decltype(Row::Foundation)> &&
             TIsTriviallyRelocatable_V<decltype(Row::Uses)> && TIsTriviallyRelocatable_V<decltype(Row::Terrain)> &&
+            TIsTriviallyRelocatable_V<decltype(Row::GroundSources)> &&
             TIsTriviallyRelocatable_V<decltype(Row::Forest)> && TIsTriviallyRelocatable_V<decltype(Row::Trail)> &&
             TIsTriviallyRelocatable_V<decltype(Row::Supports)> &&
             TIsTriviallyRelocatable_V<decltype(Row::BuiltAt)> &&
@@ -289,12 +328,19 @@ namespace Kestrel
         u64 ProjectedRevision = ~0ull;
         OLO_SERIALIZE(Skip)
         Construction::TrailProjection ProjectedTrails;
+        OLO_SERIALIZE(Skip)
+        Construction::GroundProjection ProjectedGround;
+        OLO_SERIALIZE(Skip)
+        Construction::ForestProjection ProjectedForest;
         // The authorized terrain identity survives checkpoints. The decoded
         // heightfield cache comes from the current authored terrain source.
         OLO_SERIALIZE(Skip)
         bool GroundInitialized = false;
         OLO_SERIALIZE(Skip)
         std::optional<u64> TerrainFingerprint;
+        // Samples a side of that terrain: a saved effect outside it is refused.
+        OLO_SERIALIZE(Skip)
+        u32 TerrainResolution = 0;
         // Rebasing f32 transforms can lose some authored precision. Keep the
         // exact source and its expected live representation across shifts.
         OLO_SERIALIZE(Skip)
