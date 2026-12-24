@@ -520,12 +520,19 @@ vec3 ComputeDeferredLitSplit(
     OloSkinClosureSurface closureSurface = oloSkinPrepareClosure(
         N, V, albedo, metallic, roughness, skinLobe);
 
+    // The gloss a far forest loses (Terrain_GBuffer, oloTerrainMatte) waits in RT5's blue lane:
+    // no skin or leaf value lives there, and without lightmap coverage no light does either.
+    // The kind keeps a resolved MSAA edge of skin or leaves from taking the forest's behind it.
+    float matte = (materialKind == OLO_MATERIAL_KIND_GENERIC && bakedGI.a <= 0.0) ? clamp(bakedGI.b, 0.0, 1.0) : 0.0;
+
     bool fplusActive = !restirActive && (fplus_Params.z != 0u);
     if (fplusActive)
     {
         float fplusViewDepth = -(u_View * vec4(worldPos, 1.0)).z;
-        Lo = oloSurfaceLightingAdd(Lo, fplusEvaluateTileLightsSplitPrepared(closureSurface, N, V, worldPos, fplusViewDepth,
-                                                                            skinOralLane));
+        OloSurfaceLighting fplusLit = fplusEvaluateTileLightsSplitPrepared(closureSurface, N, V, worldPos, fplusViewDepth,
+                                                                           skinOralLane);
+        fplusLit.Specular *= 1.0 - matte;
+        Lo = oloSurfaceLightingAdd(Lo, fplusLit);
     }
 
     // DIRECTIONAL-ONLY when either ReSTIR DI or Forward+ answered for the rest:
@@ -554,6 +561,7 @@ vec3 ComputeDeferredLitSplit(
         // evaluates the closure once.
         OloSurfaceLighting lightContrib = oloSkinLightContributionSplitPrepared(
             u_Lights[i], closureSurface, N, V, worldPos);
+        lightContrib.Specular *= 1.0 - matte; // not the snow's sparkle, added below
 
         // THE VISIBILITY FACTOR, ACCUMULATED RATHER THAN APPLIED (issue #1234).
         //
@@ -904,6 +912,8 @@ vec3 ComputeDeferredLitSplit(
     // specular debug views and from the skin diffusion hand-off) rather than
     // being filed as diffuse, where the diffusion pass would have blurred its
     // specular half (issue #1336).
+    ambient.Specular *= 1.0 - 0.5 * matte;
+    ambientWeight.Specular *= 1.0 - 0.5 * matte;
     bool restirGIDiffuseOnly = restirGIActive && !restirPTActive;
     float ambientVisibility = oloAmbientVisibility(ao, screenAO);
     OloSurfaceLighting lighting = oloComposeReflectedLighting(Lo, ambient, ambientVisibility, albedo * (1.0 - metallic),

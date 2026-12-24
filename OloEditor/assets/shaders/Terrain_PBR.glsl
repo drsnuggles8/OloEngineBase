@@ -611,6 +611,7 @@ void main()
     float snowWeight = oloTerrainApplySnow(worldPosAbs, positionDx, positionDy, v_Normal, geometricN, canopyCover, v_SnowClip,
                                            v_SnowAccumulation > 0.5, albedo, metallic, roughness, ao, N, crownSnow);
     oloTerrainApplyStandShade(layerCoords, viewDistance, canopyCover, crownSnow, albedo, ao);
+    float matte = oloTerrainMatte(canopyCover, crownSnow, snowWeight);
     float sparkleRoughness = roughness;
     vec3 snowFilledN = N;
     // The prepass wants the normal of the finished surface and no light on it.
@@ -647,6 +648,7 @@ void main()
         float fplusViewDepth = -(u_View * vec4(v_WorldPos, 1.0)).z;
         OloSurfaceLighting fplusLit = fplusEvaluateTileLightsSplitPrepared(closureSurface, N, V, v_WorldPos,
                                                                            fplusViewDepth, vec4(0.0));
+        fplusLit.Specular *= 1.0 - matte;
         Lo += oloSurfaceLightingSum(fplusLit);
         LoDiffuse += fplusLit.Diffuse;
     }
@@ -660,6 +662,7 @@ void main()
 
         OloSurfaceLighting lightSplit = calculateLightContributionSplitPrepared(u_Lights[i], closureSurface.Narrow,
                                                                                 N, V, v_WorldPos);
+        lightSplit.Specular *= 1.0 - matte;
         vec3 lightContrib = oloSurfaceLightingSum(lightSplit);
         // The visibility every branch below multiplies in, tracked alongside
         // so the diffuse twin is gated identically.
@@ -797,6 +800,7 @@ void main()
     OloSurfaceLighting ambientSplit = evaluateAmbientLadderSplitEx(
         vec4(0.0), v_WorldPos, N, V, albedo, metallic, roughness, u_IrradianceMap, u_BRDFLutMap,
         terrainPrefiltered, terrainEnableIBL, u_TerrainAmbientLadder.y > 0.5, u_TerrainAmbientLadder.z);
+    ambientSplit.Specular *= 1.0 - 0.5 * matte;
 
     // AO is visibility for the AMBIENT term only (issue #1336), exactly as the
     // deferred path composes this surface (Terrain_GBuffer writes the same `ao`
