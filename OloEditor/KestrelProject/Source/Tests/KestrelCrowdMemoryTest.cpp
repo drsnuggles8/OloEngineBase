@@ -192,7 +192,8 @@ namespace Kestrel::Tests
             {
                 if (row.Owner.ToView().contains("Crowd"))
                 {
-                    live += row.GpuLiveBytes;
+                    // With replaced buffers still in flight, and on Vulkan the slices of the heaps' shared pages.
+                    live += row.GpuLiveBytes + row.GpuRetiringBytes + row.GpuSuballocatedBytes;
                     peak += row.GpuPeakBytes;
                 }
             }
