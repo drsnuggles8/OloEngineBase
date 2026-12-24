@@ -99,7 +99,7 @@ class DecisionTest(unittest.TestCase):
         ['OloEditor/SandboxProject/Assets/Scenes/TEST_SCENES.md', 'OloEditor/SandboxProject/Assets/Models/DriftBoat/README.md'],
         ['scripts/split-glb-nodes.py', 'scripts/cross-path-matrix-live.py', 'scripts/lifecycle-soak.ps1'],
         ['scripts/test_measure_link.py', 'scripts/test_build_graph_report.py', 'scripts/test_sccache_health.py'],
-        ['scripts/perf/report-kestrel.py', 'scripts/steam/KestrelPackage.psm1', 'scripts/setup-olo-ci-host.sh'],
+        ['scripts/perf/report-kestrel.py', 'scripts/steam/Publish-ToSteam.ps1', 'scripts/setup-olo-ci-host.sh'],
     )
     PRODUCT = (
         ['docs/README.md', 'OloEngine/src/OloEngine/Core/Base.h'],
@@ -114,6 +114,7 @@ class DecisionTest(unittest.TestCase):
         ['docs/guides/real-terrain-import.md'],
         ['.claude/skills/run-oloengine/link-semaphore.ps1'],
         ['scripts/perf/acceptance-ground.json', 'scripts/perf/fixtures/RuntimeDogAndFern.olo'],
+        ['scripts/steam/KestrelPackage.psm1'],
         ['tools/OloHeaderTool/main.cpp'],
         ['OloEngine/tests/scripts/generate_test_catalogue.py'],
     )
