@@ -52,6 +52,14 @@ namespace OloEngine
         bool OwnsSharedGround = false;
     };
 
+    // A place the band leads into, such as a lift's station: no edge line within Radius of it, and
+    // from there it comes back over half of that again. The fill stays.
+    struct GroundBandOpening
+    {
+        glm::vec2 Position{ 0.0f };
+        f32 Radius = 0.0f;
+    };
+
     // Colours are linear RGB and coverage, lengths are metres.
     struct GroundBandStyle
     {
@@ -111,7 +119,8 @@ namespace OloEngine
     // point, so dashes and arrows run on from piece to piece. Empty for fewer than two points, a
     // non-finite value or a width that is not positive.
     [[nodiscard]] GroundMarkImage BakeGroundBand(std::span<const GroundBandPoint> line, std::span<const GroundBandNeighbour> neighbours,
-                                                 const GroundBandStyle& style, GroundMarkBlend blend, f32 start = 0.0f);
+                                                 const GroundBandStyle& style, GroundMarkBlend blend, f32 start = 0.0f,
+                                                 std::span<const GroundBandOpening> openings = {});
 
     // A round spot of radius 1 around the origin; scale it with GroundMarkPlacement::Size.
     [[nodiscard]] GroundMarkImage BakeGroundDisc(const GroundDiscStyle& style, GroundMarkBlend blend, u32 side = 128);

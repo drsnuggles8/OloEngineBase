@@ -44,6 +44,9 @@ namespace Kestrel::PisteMarks
         // 1 for the easiest grade of the piste's convention, at most 3.
         u32 Difficulty = 1;
         bool Open = false;
+        // Where a run begins or ends at a lift's station on this band's ground: its lines open there
+        // instead of closing round the station.
+        OloEngine::TArray<glm::vec2> Stations;
         // The bands whose ground may touch this one's, by their index. The earlier one of two paints
         // the ground they share.
         OloEngine::TArray<i32> Neighbours;
@@ -100,6 +103,7 @@ namespace OloEngine
     {
         using Band = Kestrel::PisteMarks::Band;
         static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(Band::Line)> && TIsTriviallyRelocatable_V<decltype(Band::Neighbours)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Band::Stations)> &&
                                       TIsTriviallyRelocatable_V<decltype(Band::Color)>;
     };
 } // namespace OloEngine

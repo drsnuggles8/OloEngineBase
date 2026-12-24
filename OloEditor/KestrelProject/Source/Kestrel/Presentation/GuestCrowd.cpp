@@ -509,8 +509,8 @@ namespace Kestrel::GuestCrowd
             // Both ends keep the height they have (a run's end, a chair's deck), over a last step.
             const f32 rest = (1.0f - w) * length;
             OnSnow(station.NormalAt(stance, line.Yaw), out);
-            out.Snow = GroundShare(floor * (1.0f - Ease(rest / kStepMetres)));
             const f32 leaves = (1.0f - w) * (1.0f - Ease(w * length / kStepMetres)), comes = w * (1.0f - Ease(rest / kStepMetres));
+            out.Snow = GroundShare(floor * comes);
             out.Position.y += (from.Position.y - station.PointAt(way.At(0.0f), line.Yaw).y) * leaves +
                               (to.Position.y - station.PointAt(way.At(length), line.Yaw).y) * comes;
             out.Yaw = MixAngle(from.Yaw, line.Yaw + stance.Yaw, Ease(w * length / kTurnOnFootMetres));
@@ -2628,18 +2628,16 @@ namespace Kestrel::GuestCrowd
         weight *= proxy.Snow;
         if (weight <= 0.0f)
             return;
-        // The ends of a ski and half the width of a stance, metres from the boots.
-        constexpr f32 tip = 0.95f, tail = 0.88f, wide = 0.3f;
+        constexpr f32 wide = 0.3f; // half the width of a stance
         const glm::vec2 at(proxy.Position.x, proxy.Position.z);
         const glm::vec2 ahead(std::sin(proxy.Yaw), std::cos(proxy.Yaw)), side(ahead.y, -ahead.x);
-        const auto boots = ground(at), front = ground(at + tip * ahead), back = ground(at - tail * ahead);
-        const auto left = ground(at + wide * side), right = ground(at - wide * side);
-        if (!boots || !front || !back || !left || !right || std::abs(*boots - proxy.Position.y) > kStationAgreement)
+        const auto boots = ground(at), left = ground(at + wide * side), right = ground(at - wide * side);
+        if (!boots || !left || !right || std::abs(*boots - proxy.Position.y) > kStationAgreement)
             return; // off the map, or not on this ground at all
-        const f32 rises = (*front - *back) / (tip + tail), tilts = (*left - *right) / (2.0f * wide);
-        const f32 bridges = *back + rises * tail;
-        const glm::vec2 slope = rises * ahead + tilts * side;
-        proxy.Position.y = glm::mix(proxy.Position.y, std::max(*boots, bridges), weight);
+        const auto skis = LiftVisuals::StandOn([&](f32 further)
+                                               { return ground(at + further * ahead).value_or(*boots); });
+        const glm::vec2 slope = skis.Rise * ahead + (*left - *right) / (2.0f * wide) * side;
+        proxy.Position.y = glm::mix(proxy.Position.y, skis.Height, weight);
         proxy.Ground = glm::normalize(glm::mix(proxy.Ground, glm::normalize(glm::vec3(-slope.x, 1.0f, -slope.y)), weight));
     }
 

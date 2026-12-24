@@ -45,7 +45,6 @@ namespace Kestrel::LiftVisuals
         // How high above the snow a rider has the rope tow's handle, and the T-bar: between bar and hand.
         constexpr f32 kHandleMetres = 0.80f;
         constexpr f32 kBarMetres = 0.95f;
-        constexpr f32 kHalfSki = 1.0f;
         // The symbol over a station, in pixels of a 1080-line view at 100 % text.
         constexpr f32 kSymbolPx = 28.0f;
         constexpr glm::vec4 kSymbolPlate{ 0.07f, 0.09f, 0.13f, 0.90f };
@@ -988,16 +987,16 @@ namespace Kestrel::LiftVisuals
                 // Leaning back with the slope the hand and the hips stay where the carrier has them,
                 // so the skis are that much ahead, on the snow there.
                 const f32 hold = line.Tow ? kHandleMetres : kBarMetres;
-                const auto slope = [&](f32 at)
-                { return 0.5f * (height(at + kHalfSki) - height(at - kHalfSki)); };
-                const f32 below = slope(0.0f);
+                const auto footing = [&](f32 at)
+                { return StandOn([&](f32 further)
+                                 { return height(at + further); }); };
+                const f32 below = footing(0.0f).Rise;
                 const f32 up = glm::dot(root - line.Stations[0].Origin, way) - line.Bottom.Mark.z - line.Bottom.TakeReach();
-                const f32 rise = slope(hold * below / std::sqrt(1.0f + below * below));
+                const f32 rise = footing(hold * below / std::sqrt(1.0f + below * below)).Rise;
                 pose.Snow = glm::normalize(glm::vec3(-way.x * rise, 1.0f, -way.z * rise));
                 pose.Upright = LiftBoarding::UprightOnTow(up, line.Top.Release - pose.FromTop);
                 const f32 ahead = std::sin(LiftBoarding::LeanOf(rise, pose.Upright)) * hold;
-                // A ski is stiff: over a hollow, as at the foot of a station's levelled ground, it lies on its ends.
-                const f32 skis = std::max(height(ahead), 0.5f * (height(ahead + kHalfSki) + height(ahead - kHalfSki)));
+                const f32 skis = footing(ahead).Height;
                 pose.Ahead = way * ahead + glm::vec3(0.0f, skis - pose.Transform[3].y, 0.0f);
                 if (line.Tow)
                 {
@@ -1364,6 +1363,29 @@ namespace Kestrel::LiftVisuals
         const glm::vec2 f = glm::clamp(cell - glm::vec2(static_cast<f32>(x), static_cast<f32>(z)), 0.0f, 1.0f);
         const f32* row = Heights.GetData() + z * Across + x;
         return glm::mix(glm::mix(row[0], row[1], f.x), glm::mix(row[Across], row[Across + 1], f.x), f.y);
+    }
+
+    Footing StandOn(const std::function<f32(f32)>& ground)
+    {
+        // Every 0.3 m: a ski is three of those either way, and what is beyond counts less the further it is.
+        constexpr i32 half = 3, reach = 5;
+        constexpr f32 step = kFootingReach / static_cast<f32>(reach);
+        constexpr f32 lifts = 0.35f; // metres a metre
+        std::array<f32, 2 * reach + 1> heights{};
+        for (i32 i = -reach; i <= reach; ++i)
+            heights[static_cast<sizet>(i + reach)] = ground(static_cast<f32>(i) * step);
+        Footing out;
+        constexpr i32 window = reach - half;
+        for (i32 i = -window; i <= window; ++i)
+            out.Rise += heights[static_cast<sizet>(i + half + reach)] - heights[static_cast<sizet>(i - half + reach)];
+        out.Rise /= static_cast<f32>(2 * window + 1) * 2.0f * static_cast<f32>(half) * step;
+        out.Height = heights[static_cast<sizet>(reach)];
+        for (i32 i = -reach; i <= reach; ++i)
+        {
+            const f32 beyond = static_cast<f32>(std::max(std::abs(i) - half, 0)) * step;
+            out.Height = std::max(out.Height, heights[static_cast<sizet>(i + reach)] - out.Rise * static_cast<f32>(i) * step - lifts * beyond);
+        }
+        return out;
     }
 
     glm::vec2 GroundGrid::Within(glm::vec2 local) const

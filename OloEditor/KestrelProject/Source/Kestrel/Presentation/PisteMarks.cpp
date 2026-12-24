@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <set>
 #include <span>
 #include <string>
 #include <unordered_set>
@@ -36,6 +37,10 @@ namespace Kestrel::PisteMarks
         // A piste is drawn at least this wide on each side of its middle, or a 12 m run is three
         // pixels across from the other side of the valley.
         constexpr std::array<f32, kDetails> kLeastHalfWidth{ 0.0f, 5.0f, 9.0f };
+        // The lines at a station stop this much before the run's own width would end them.
+        constexpr f32 kStationSpare = 1.5f;
+        // How far from a band a station still opens its lines, in metres: half as far again as the widest detail.
+        constexpr f32 kStationReach = 1.5f * (kLeastHalfWidth.back() + kStationSpare);
         // Images made in one frame: a new resort's pistes appear over a few frames instead of in a hitch.
         constexpr i32 kImagesPerFrame = 2;
         // Under a tool's drawing (TrailTool.cs), over everything else on the ground.
@@ -127,6 +132,11 @@ namespace Kestrel::PisteMarks
                 hash.WriteF32(band.Color[c]);
             hash.WriteU32(band.Difficulty);
             hash.WriteBool(band.Open);
+            for (const glm::vec2 station : band.Stations)
+            {
+                hash.WriteF32(station.x);
+                hash.WriteF32(station.y);
+            }
             for (const i32 other : band.Neighbours)
             {
                 hash.WriteBool(other < index);
@@ -186,8 +196,19 @@ namespace Kestrel::PisteMarks
             return bands;
         const auto availability = PisteNetwork::MakeAvailabilitySnapshot(scene, *network);
         std::unordered_set<PisteNetwork::Id> marked;
+        std::set<PisteNetwork::Id> stations; // where a run begins or ends
         for (const auto& [key, piste] : network->GetPistes())
         {
+            for (const bool last : { false, true })
+            {
+                const auto segment = piste.Segments.IsEmpty() ? network->GetGraph().Segments.end()
+                                                              : network->GetGraph().Segments.find(last ? piste.Segments.Last() : piste.Segments[0]);
+                if (segment == network->GetGraph().Segments.end())
+                    continue;
+                const auto end = network->GetNodes().find(last ? segment->second.To : segment->second.From);
+                if (end != network->GetNodes().end() && end->second.Kind == PisteNetwork::NodeKind::LiftStation)
+                    stations.insert(end->first);
+            }
             const Grade grade = GradeOf(*content, std::string_view(piste.Advertised));
             f32 along = 0.0f;
             for (const PisteNetwork::Id segment : piste.Segments)
@@ -222,6 +243,18 @@ namespace Kestrel::PisteMarks
         boxes.Reserve(bands.Num());
         for (const Band& band : bands)
             boxes.Add(BoundsOf(band));
+        for (const PisteNetwork::Id station : stations)
+        {
+            const auto& at = network->GetNodes().at(station).Position;
+            const glm::vec2 place(static_cast<f32>(at.X) * 0.01f, static_cast<f32>(at.Z) * 0.01f);
+            for (i32 i = 0; i < bands.Num(); ++i)
+            {
+                // Not the ground alone: a line reaches back from the station by as much again.
+                const glm::vec2 reach = 0.5f * (boxes[i].Max - boxes[i].Min);
+                if (glm::all(glm::lessThanEqual(glm::abs(place - boxes[i].Min - reach), reach + kStationReach)))
+                    bands[i].Stations.Add(place);
+            }
+        }
         for (i32 i = 0, count = bands.Num(); i < count; ++i)
         {
             for (i32 j = i + 1; j < count; ++j)
@@ -317,7 +350,23 @@ namespace Kestrel::PisteMarks
             lines.push_back(Widened(bands[other].Line, detail));
             neighbours.push_back({ view(lines.back()), other < index });
         }
-        return BakeGroundBand(view(own), neighbours, StyleOf(band, detail), GroundMarkBlend::Dye, band.Start);
+        const GroundBandStyle style = StyleOf(band, detail);
+        std::vector<GroundBandOpening> openings;
+        for (const glm::vec2 station : band.Stations)
+        {
+            // As wide as the run is there, so that its round end has no line at all.
+            f32 half = 0.0f, nearest = std::numeric_limits<f32>::max();
+            for (const GroundBandPoint& point : own)
+            {
+                if (const f32 distance = glm::distance(point.Position, station); distance < nearest)
+                {
+                    nearest = distance;
+                    half = point.HalfWidth;
+                }
+            }
+            openings.push_back({ station, half + kStationSpare });
+        }
+        return BakeGroundBand(view(own), neighbours, style, GroundMarkBlend::Dye, band.Start, openings);
     }
 
     void Present(Scene& scene, World& world, bool draw)
