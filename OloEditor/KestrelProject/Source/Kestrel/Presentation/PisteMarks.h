@@ -44,6 +44,7 @@ namespace Kestrel::PisteMarks
         // 1 for the easiest grade of the piste's convention, at most 3.
         u32 Difficulty = 1;
         bool Open = false;
+        bool OnSnow = false; // its ground is covered at the thinnest place
         // Where a run begins or ends at a lift's station on this band's ground: its lines open there
         // instead of closing round the station.
         OloEngine::TArray<glm::vec2> Stations;
