@@ -16,5 +16,9 @@ UserSettings:
     GlobalIllumination: true
   Audio:
     MasterVolume: 1
+  Controls:
+    CameraTurnSpeed: 1
+    InvertCameraTurn: false
+    InvertCameraTilt: false
   Interface:
     Theme: ""

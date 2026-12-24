@@ -57,7 +57,7 @@ TEST(VulkanRawBufferUpload, SkipsWhenNotCompiledIn)
 #include "Platform/Vulkan/VulkanFrameArena.h"
 #include "Platform/Vulkan/VulkanRendererAPI.h"
 
-#include "VulkanTestSupport.h"
+#include "VulkanDeviceTest.h"
 
 #include <array>
 #include <cstring>
@@ -74,45 +74,13 @@ namespace OloEngine::Tests
         constexpr u64 kTargetBytes = 256u;
     } // namespace
 
-    class VulkanRawBufferUpload : public ::testing::Test
+    class VulkanRawBufferUpload : public OloEngine::Tests::VulkanDeviceTest
     {
       protected:
-        void SetUp() override
-        {
-            OLO_VULKAN_DEVICE_OR_SKIP();
-
-            m_Device = std::make_unique<VulkanDevice>();
-            try
-            {
-                m_Device->Init([](VkInstance)
-                               { return VK_NULL_HANDLE; });
-            }
-            catch (const std::exception& e)
-            {
-                m_Device.reset();
-                GTEST_SKIP() << "Vulkan bring-up refused on a contract-satisfying machine: " << e.what();
-            }
-            VulkanDevice::ResetValidationErrorCount();
-        }
-
-        void TearDown() override
-        {
-            if (m_Device == nullptr)
-                return;
-            VulkanFrameArena::Get().ReleaseBuffers();
-            VulkanDeferredReclaim::Get().FlushAll();
-            EXPECT_EQ(VulkanDevice::GetValidationErrorCount(), 0u)
-                << "the raw upload paths must raise no validation error";
-            m_Device->Shutdown();
-            m_Device.reset();
-        }
-
         [[nodiscard]] static VulkanRendererAPI& Api()
         {
             return static_cast<VulkanRendererAPI&>(RenderCommand::GetRendererAPI());
         }
-
-        std::unique_ptr<VulkanDevice> m_Device;
     };
 
     // The regression that emptied the arenas. Before #1052 this returned

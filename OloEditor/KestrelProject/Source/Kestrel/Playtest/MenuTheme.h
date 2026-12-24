@@ -7,7 +7,7 @@
 #include <span>
 #include <string_view>
 
-// The three KESTREL UI themes (#2071, #2075) as the front end's screens read them: the main menu,
+// The KESTREL UI themes (#2071, #2075, #2095) as the front end's screens read them: the main menu,
 // Settings and the pause menu (#1759), which the app shell draws natively over any scene, paused
 // or not, where the C# KestrelStyle cannot run.
 //
@@ -17,10 +17,18 @@
 //
 // The player's theme is one setting, UserSettings' Interface.Theme (per user, beside the display
 // and graphics settings), by the theme's Key: the Settings screen's Interface tab writes it with
-// the other settings, the C# HUD's Theme popover through PlayerSettings.SaveUiTheme, and the HUD
-// follows a change on its next update (PlayerSettings.Revision).
+// the other settings, and the HUD follows a change on its next update (PlayerSettings.Revision).
 namespace Kestrel::Menu
 {
+    // KestrelForm: how the theme's parts are cut (MenuForm.h).
+    enum class Form : u8
+    {
+        Instrument,
+        Signs,
+        Boards,
+        Notebook,
+    };
+
     struct Theme
     {
         std::string_view Key;
@@ -29,6 +37,7 @@ namespace Kestrel::Menu
         std::string_view DisplayName;
         std::string_view Summary;
         bool IsLight = false;
+        Form Style = Form::Instrument;
 
         glm::vec4 Surface{};
         glm::vec4 SurfaceRaised{};
@@ -53,14 +62,21 @@ namespace Kestrel::Menu
         glm::vec4 AccentHover{};
         glm::vec4 AccentSoft{};
 
+        // The Closed and Test states' own colours: the pointers' signs (PointerShapes.h).
+        glm::vec4 StateClosed{};
+        glm::vec4 StateTest{};
         // Warnings use the Test (caution) state colours: a soft fill, a border and readable ink.
         glm::vec4 StateTestSoft{};
         glm::vec4 StateTestBorder{};
         glm::vec4 StateTestText{};
+        // The edge of what cannot be used now, in a theme with a form.
+        glm::vec4 StateNeutralBorder{};
 
         // Bundled font files, relative to the runtime's working directory (OloEditor/).
         std::string_view DisplayFont;
         std::string_view BodyFont;
+        // Buttons at rest, in a theme with a form.
+        std::string_view NumericFont;
 
         // Type sizes in mockup pixels, metrics in mockup pixels at 1920 x 1080 (KestrelChrome).
         f32 HeadingSize = 17.0f;
@@ -75,12 +91,16 @@ namespace Kestrel::Menu
         f32 RowGap = 6.0f;
     };
 
-    // Glacier Instrument, Alpine Enamel, Timber & Brass, in KestrelThemeId order.
+    // Glacier Instrument, Alpine Enamel, Timber & Brass, Map & Notebook, in KestrelThemeId order.
     [[nodiscard]] std::span<const Theme> Themes();
     // The theme a key names, as KestrelThemePresets.TryParseKey reads it (the HUD reads the same
     // setting): its Key or its KestrelThemeId name, case-insensitive, around spaces. Glacier
     // Instrument, the default, for an empty or unknown key.
     [[nodiscard]] const Theme& ThemeFor(std::string_view key);
-    // Whether `key` names one of the three themes.
+    // The style of the main menu with its New game and Load pages (#2208): light ink on a dark evening
+    // picture, in Jost, whatever theme the player chose. It is not one of the themes: nothing in the
+    // game uses it and Settings does not offer it.
+    [[nodiscard]] const Theme& FrontTheme();
+    // Whether `key` names one of the themes.
     [[nodiscard]] bool IsThemeKey(std::string_view key);
 } // namespace Kestrel::Menu

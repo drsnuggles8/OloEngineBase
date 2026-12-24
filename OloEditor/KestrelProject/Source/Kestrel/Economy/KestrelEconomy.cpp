@@ -2260,7 +2260,7 @@ namespace Kestrel::Economy
         else
         {
             if (mode != DistressMode::Soft)
-                return Verdict::Refuse("Emergency restructuring credit is only active when sandbox distress handling is set to Soft.");
+                return Verdict::Refuse("This game offers no emergency restructuring credit.");
             if (effectiveStage == DistressStage::Healthy)
                 return Verdict::Refuse("Emergency restructuring credit is only offered when the resort is illiquid or restructuring.");
             if (command.Principal > maybeModel->SoftDistressCreditLimit - effective.DistressAssistanceUsed)

@@ -1,0 +1,35 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#1930, #2147).
+# Scenery without a definition: Size is each part's own bounding box above the pivot (x, y up, z), Footprint the ground it covers.
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: Kiosk.gltf
+      Kind: Building
+      Size: [4.1, 3.35, 4.39]
+      Footprint: [-2.1, -2.3, 2.1, 2.3]
+      CloseUps:
+        - [0.6, 1.6, 2.6, -0.1, 1.5, 0, 55]
+        - [-3.0, 1.7, 5.6, 0.1, 1.6, 0, 40]
+        - [-4.6, 2.6, -3.6, 0, 1.4, 0, 42]
+      Reference: docs/content/reference/chalet-hotel-igls-1960.jpg
+      Notes:
+        Good: >-
+          A stand one wants a tea from: counter with urn and cups, bottles on shelves behind it, striped
+          awning, slate, a table to stand at.
+        Not there yet: >-
+          Nobody serves. The shelves are dark by day. No lit windows for the night; nothing in the game
+          swaps to snow yet.
+    - Mesh: KioskSnow.gltf
+      Kind: Building
+      Size: [4.66, 3.39, 4.79]
+      Footprint: [-2.4, -2.5, 2.4, 2.5]
+      CloseUps:
+        - [5.2, 2.2, 5.6, 0, 1.5, 0, 40]
+      Reference: docs/content/reference/chapel-hirschegg-1952.jpg
+      Notes:
+        Good: >-
+          Snow on roof and table; the queue has trodden the front flat.
+        Not there yet: >-
+          One fixed depth of snow.

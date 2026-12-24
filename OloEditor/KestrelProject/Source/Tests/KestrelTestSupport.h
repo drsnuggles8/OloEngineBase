@@ -4,6 +4,8 @@
 // It is built only with -DOLO_GAME_PROJECT=KestrelProject and is the one place
 // KESTREL's code is tested; OloEngine-Tests never links the module.
 
+#include "Kestrel/Snow/KestrelSnowpack.h"
+#include "Kestrel/Snow/KestrelSnowpackComponent.h"
 #include "Kestrel/Time/KestrelClock.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -11,6 +13,7 @@
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/Ref.h"
 #include "OloEngine/Core/Timestep.h"
+#include "OloEngine/Project/GameModule/GameWorld.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Scene/Entity.h"
@@ -22,6 +25,7 @@
 #include "OloEngine/Scripting/C#/ScriptEngine.h"
 
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 
 #include <filesystem>
 #include <string_view>
@@ -40,6 +44,41 @@ namespace Kestrel::Tests
     [[nodiscard]] std::filesystem::path FreshTempDir(std::string_view name);
     // Removes every FreshTempDir of this process (KestrelTestMain, after the run).
     void RemoveProcessTempRoot();
+
+    // The start scene on 1 January 1950 with bare ground, the winter day most tests on
+    // it play: PrepareNewGameWorld(BareJanuary()) before the runtime starts. A new
+    // game itself starts on 1 November after a simulated October (#2169,
+    // KestrelNovemberStartTest.cpp). Fixtures/cp0-start-january.json states the same.
+    inline OloEngine::GameNewWorldParams BareJanuary()
+    {
+        OloEngine::GameNewWorldParams params;
+        params.Data = { { "clock_start_month", 1 }, { "snow_from_month", 0 } };
+        return params;
+    }
+
+    // The same start with the snow of the autumn before it, for the runs to open
+    // (#2169). A replay builds its world from the fixture, so the snow belongs there.
+    inline nlohmann::json WithAutumnSnow(nlohmann::json fixture)
+    {
+        fixture.at("data").at("snow_from_month") = 10u; // the reader takes unsigned numbers only
+        return fixture;
+    }
+
+    // Packed snow of this depth on the whole mountain: runs need it to open (#2169).
+    inline void CoverWithSnow(OloEngine::Scene& scene, i32 millimetres = 500)
+    {
+        auto* field = Snow::Find(scene);
+        ASSERT_NE(field, nullptr) << "the scene has no mountain yet";
+        for (i32 i = 0; i < field->Grid.Size(); ++i)
+        {
+            auto& snow = field->Grid[i].Snow;
+            snow = {};
+            snow.OldDensity = Snow::kPackedDensity;
+            snow.Old = millimetres * Snow::kPackedDensity;
+            snow.Temperature = -50;
+        }
+        ++field->Revision;
+    }
 
     // A lift-kind record's corridor half width wide enough for every shipped lift
     // type's (CorridorHalfWidthMetres, at most 3.5 m; #1741).

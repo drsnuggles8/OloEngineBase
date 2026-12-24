@@ -125,5 +125,17 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
         ++m_CurrentFrame;
+        if (m_CurrentFrame % kForgetAfterFrames != 0u)
+            return;
+        std::erase_if(m_States,
+                      [this](const auto& entry)
+                      {
+                          const OcclusionState& state = entry.second;
+                          if (m_CurrentFrame - state.LastTestedFrame <= kForgetAfterFrames)
+                              return false;
+                          if (state.QueryIndex != UINT32_MAX)
+                              FreeQueryIndex(state.QueryIndex);
+                          return true;
+                      });
     }
 } // namespace OloEngine

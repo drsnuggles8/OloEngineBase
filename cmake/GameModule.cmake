@@ -220,7 +220,10 @@ function(olo_add_game_module name)
     # ── The module's tests ───────────────────────────────────────────────────────────────────
     if(BUILD_TESTS AND arg_TEST_MAIN)
         find_package(GTest CONFIG REQUIRED)
-        add_executable(${name}-Tests "${arg_TEST_MAIN}" ${arg_TEST_SOURCES})
+        add_executable(${name}-Tests "${arg_TEST_MAIN}" ${arg_TEST_SOURCES}
+            # A crash writes a dump and never opens a window (every test executable has this).
+            "${CMAKE_SOURCE_DIR}/OloEngine/tests/CrashDialogGuard.cpp"
+            "${CMAKE_SOURCE_DIR}/OloEngine/tests/CrashDialogGuardTest.cpp")
         olo_set_compiler_options(${name}-Tests)
         olo_set_common_definitions(${name}-Tests)
         olo_set_common_include_directories(${name}-Tests)

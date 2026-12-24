@@ -1,0 +1,8 @@
+Scans used here, all by Poly Haven (https://polyhaven.com), dedicated to the public domain under
+CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/, https://polyhaven.com/license).
+Checked on 2026-12-22. No attribution is required; it is given with thanks.
+
+SpruceAtlasColor.png, SpruceAtlasNormal.png: the bark strip is from knotted_pine_bark (https://polyhaven.com/a/knotted_pine_bark).
+The boughs in the same images, and everything else in this folder, are KESTREL's own work.
+
+Built by build_spruce.py. URLs and SHA-256: Tools/ArtPipeline/nature_pins.json.

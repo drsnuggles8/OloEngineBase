@@ -124,6 +124,9 @@ namespace OloEngine
         BoundingBox WorldBounds = NoBounds;
         u64 Revision = 0;
         u64 Key = 0;
+        // Set only where rock ledges shape the surface.
+        RHI::ResourceHandle splatmapTextureID{};
+        RHI::ResourceHandle splatmap1TextureID{};
     };
 
     struct ShadowVoxelCaster
@@ -337,7 +340,8 @@ namespace OloEngine
         void AddTerrainCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 patchVertexCount,
                               const glm::mat4& transform, RHI::ResourceHandle heightmapTextureID,
                               const ShaderBindingLayout::TerrainUBO& terrainUBO,
-                              const ShadowCasterFootprint& footprint = {});
+                              const ShadowCasterFootprint& footprint = {},
+                              RHI::ResourceHandle splatmapTextureID = {}, RHI::ResourceHandle splatmap1TextureID = {});
         // What the cached cascades did in the last executed frame (#2091).
         [[nodiscard]] const CascadeShadowCache::Stats& GetCascadeCacheStats() const
         {

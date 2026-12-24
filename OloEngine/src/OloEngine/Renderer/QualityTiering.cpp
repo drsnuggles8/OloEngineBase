@@ -58,6 +58,8 @@ namespace OloEngine
                 s.AnimalFrameBudgetUnits = 2000.0f;
                 // A coat sheds its strands at twice the apparent size.
                 s.GroomDetailBias = 0.5f;
+                s.SnowDetail = 0;
+                s.MaterialAnisotropy = 2;
                 break;
 
             case QualityPreset::Medium:
@@ -83,6 +85,8 @@ namespace OloEngine
                 s.AnimalSchedulingEnabled = true;
                 s.AnimalFrameBudgetUnits = 4000.0f;
                 s.GroomDetailBias = 0.75f;
+                s.SnowDetail = 1;
+                s.MaterialAnisotropy = 4;
                 break;
 
             case QualityPreset::High:
@@ -106,6 +110,8 @@ namespace OloEngine
                 s.AnimalSchedulingEnabled = true;
                 s.AnimalFrameBudgetUnits = 6000.0f;
                 s.GroomDetailBias = 1.0f; // every coat as authored
+                s.SnowDetail = 2;
+                s.MaterialAnisotropy = 8;
                 break;
 
             case QualityPreset::Ultra:
@@ -138,6 +144,8 @@ namespace OloEngine
                 s.AnimalFrameBudgetUnits = 12000.0f;
                 // Strands down to two thirds of the authored hand-over size.
                 s.GroomDetailBias = 1.5f;
+                s.SnowDetail = 2;
+                s.MaterialAnisotropy = 16;
                 break;
 
             case QualityPreset::Custom:
@@ -204,55 +212,66 @@ namespace OloEngine
         renderer.AnimalSchedulingEnabled = tiering.AnimalSchedulingEnabled;
         renderer.AnimalFrameBudgetUnits = tiering.AnimalFrameBudgetUnits;
         renderer.GroomDetailBias = tiering.GroomDetailBias;
+        renderer.SnowDetail = static_cast<u32>(std::clamp(tiering.SnowDetail, 0, 2));
+        renderer.MaterialAnisotropy = tiering.MaterialAnisotropy;
     }
 
     namespace
     {
         // A whole-number RendererSettings field behind a console variable. The
         // registry hands the binding an opaque context; this row is it.
-        struct GroomCountCVar
+        struct CountCVar
         {
             std::string_view Name;
             std::string_view Help;
             u32 RendererSettings::* Field;
+            u32 Min;
             u32 Max;
         };
 
-        const std::array<GroomCountCVar, 2> kGroomCountCVars{ {
+        const std::array<CountCVar, 2> kGroomCountCVars{ {
             { "OLO_GROOM_LOD_CROSSFADE_FRAMES",
               "Frames a groom's LOD hand-over is dithered across (#1612): both tiers drawn through complementary "
               "per-pixel masks while the incoming tier's share ramps up. 0 is a hard switch; range [0, 120].",
-              &RendererSettings::GroomLodCrossFadeFrames, 120u },
+              &RendererSettings::GroomLodCrossFadeFrames, 0u, 120u },
             { "OLO_GROOM_LOD_MAX_CROSSFADES",
               "Groom coats that may cross-fade at once (#1612), which bounds what a transition frame costs. A "
               "hand-over past it hard-switches and is reported; range [0, 64].",
-              &RendererSettings::GroomLodMaxCrossFades, 64u },
+              &RendererSettings::GroomLodMaxCrossFades, 0u, 64u },
         } };
 
-        void RegisterGroomCountCVar(const GroomCountCVar& row)
+        const CountCVar kMaterialAnisotropyCVar{
+            "OLO_MATERIAL_ANISOTROPY",
+            "Anisotropic filtering of mesh material textures (#2168): the longest side of the filtered footprint, in "
+            "samples. 1 is isotropic, higher keeps floors and walls sharp at a flat angle; limited by the device. The "
+            "quality preset writes it (Low 2, Medium 4, High 8, Ultra 16); range [1, 16].",
+            &RendererSettings::MaterialAnisotropy, kMaterialAnisotropyMin, kMaterialAnisotropyMax
+        };
+
+        void RegisterCountCVar(const CountCVar& row)
         {
             CVars::CVarBinding binding;
             binding.Name = row.Name;
             binding.Help = row.Help;
             binding.Type = CVars::CVarType::Int;
-            binding.Context = const_cast<GroomCountCVar*>(&row);
+            binding.Context = const_cast<CountCVar*>(&row);
             binding.Render = [](void* context)
             {
-                const auto* self = static_cast<const GroomCountCVar*>(context);
+                const auto* self = static_cast<const CountCVar*>(context);
                 return std::to_string(Renderer3D::GetRendererSettings().*(self->Field));
             };
             binding.IsDefault = [](void* context)
             {
-                const auto* self = static_cast<const GroomCountCVar*>(context);
+                const auto* self = static_cast<const CountCVar*>(context);
                 return Renderer3D::GetRendererSettings().*(self->Field) == RendererSettings{}.*(self->Field);
             };
             binding.Parse = [](void* context, std::string_view raw, std::string& error)
             {
-                const auto* self = static_cast<const GroomCountCVar*>(context);
+                const auto* self = static_cast<const CountCVar*>(context);
                 const std::optional<i64> parsed = CVars::ParseIntText(raw);
-                if (!parsed || *parsed < 0 || *parsed > static_cast<i64>(self->Max))
+                if (!parsed || *parsed < static_cast<i64>(self->Min) || *parsed > static_cast<i64>(self->Max))
                 {
-                    error = std::format("expected a whole number in [0, {}]", self->Max);
+                    error = std::format("expected a whole number in [{}, {}]", self->Min, self->Max);
                     return false;
                 }
                 Renderer3D::GetRendererSettings().*(self->Field) = static_cast<u32>(*parsed);
@@ -262,13 +281,23 @@ namespace OloEngine
         }
     } // namespace
 
+    void RegisterMaterialFilteringCVars()
+    {
+        static const bool s_Registered = []
+        {
+            RegisterCountCVar(kMaterialAnisotropyCVar);
+            return true;
+        }();
+        (void)s_Registered;
+    }
+
     void RegisterGroomCVars()
     {
         static const bool s_CountsRegistered = []
         {
-            for (const GroomCountCVar& row : kGroomCountCVars)
+            for (const CountCVar& row : kGroomCountCVars)
             {
-                RegisterGroomCountCVar(row);
+                RegisterCountCVar(row);
             }
             return true;
         }();

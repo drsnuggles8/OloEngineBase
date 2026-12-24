@@ -26,7 +26,7 @@ TEST(VulkanShaderPipeline, SkipsWhenNotCompiledIn)
 #else
 
 #include "ScopedRendererApi.h"
-#include "VulkanTestSupport.h"
+#include "VulkanDeviceTest.h"
 
 #include "OloEngine/Renderer/PipelineManifest.h"
 #include "OloEngine/Renderer/PipelineReadiness.h"
@@ -106,69 +106,17 @@ namespace
     // (ScopedRendererApi.h, #1693).
     using OloEngine::Tests::ScopedVulkanApiSelection;
 
-    class VulkanShaderPipeline : public ::testing::Test
+    class VulkanShaderPipeline : public OloEngine::Tests::VulkanDeviceTest
     {
       protected:
-        void SetUp() override
+        void SetUpDeviceCase() override
         {
-            // The shared gate (testing-architecture rule 16): the bare-probe ladder,
-            // --olo-gl-backend=none, --olo-require-vulkan, the coverage banner, and a
-            // skip in the --olo-rhi=vulkan process, whose windowless context owns the
-            // device this fixture would build a second of (#1693).
-            OLO_VULKAN_DEVICE_OR_SKIP();
-
             if (!ChangeToOloEditorDir())
             {
                 GTEST_SKIP() << "Could not locate OloEditor/assets/shaders from CWD.";
             }
 
-            m_Device = std::make_unique<VulkanDevice>();
-            try
-            {
-                m_Device->Init([](VkInstance)
-                               { return VkSurfaceKHR(VK_NULL_HANDLE); });
-            }
-            catch (const std::exception& e)
-            {
-                m_Device.reset();
-                GTEST_SKIP() << "VulkanDevice::Init failed: " << e.what();
-            }
-            VulkanDevice::ResetValidationErrorCount();
-
-            VkCommandBufferAllocateInfo cmdInfo{};
-            cmdInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-            cmdInfo.commandPool = m_Device->GetCommandPool();
-            cmdInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-            cmdInfo.commandBufferCount = 1;
-            ASSERT_EQ(vkAllocateCommandBuffers(m_Device->GetDevice(), &cmdInfo, &m_Cmd), VK_SUCCESS);
-
-            VkFenceCreateInfo fenceInfo{};
-            fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-            ASSERT_EQ(vkCreateFence(m_Device->GetDevice(), &fenceInfo, nullptr, &m_Fence), VK_SUCCESS);
-        }
-
-        void TearDown() override
-        {
-            if (!m_Device)
-            {
-                return;
-            }
-            vkDeviceWaitIdle(m_Device->GetDevice());
-            // Process-wide singletons hold objects belonging to THIS test's
-            // device — release before the device goes.
-            VulkanPipelineBuilder::Get().ReleaseAll();
-            VulkanResourceHeap::Get().Release();
-            VulkanFrameArena::Get().ReleaseBuffers();
-            VulkanDeferredReclaim::Get().FlushAll();
-            VulkanPipelineCache::Get().SaveAndDestroy();
-            if (m_Fence != VK_NULL_HANDLE)
-            {
-                vkDestroyFence(m_Device->GetDevice(), m_Fence, nullptr);
-            }
-            EXPECT_EQ(VulkanDevice::GetValidationErrorCount(), 0u)
-                << "The bar: ZERO validation errors (sync validation included in debug builds)";
-            m_Device->Shutdown();
-            m_Device.reset();
+            CreateSubmissionResources();
         }
 
         void Submit(const std::function<void(VkCommandBuffer)>& record)
@@ -190,10 +138,6 @@ namespace
             ASSERT_EQ(vkWaitForFences(m_Device->GetDevice(), 1, &m_Fence, VK_TRUE, UINT64_MAX), VK_SUCCESS);
             VulkanDeferredReclaim::Get().NotifyFrameCompleted();
         }
-
-        std::unique_ptr<VulkanDevice> m_Device;
-        VkCommandBuffer m_Cmd = VK_NULL_HANDLE;
-        VkFence m_Fence = VK_NULL_HANDLE;
     };
 
     // Image helpers -----------------------------------------------------------

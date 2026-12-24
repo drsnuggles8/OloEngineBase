@@ -12,11 +12,13 @@ from pathlib import Path
 
 from skier_mesh import LOD_SEGMENTS, OUTFITS, Surface, build_skier, materials, rigid
 from skier_motion import (
-    CLIPS, IDENTITY, JOINTS, PREVIEW_SECONDS, RUN_START, SLOPE, add, clamp, clip_style,
-    descent_path, dot, ease, inverse, preview_sample, qmul, rotate, skier_pose, snow_height, sub,
+    CLIPS, IDENTITY, JOINTS, GETS_UP_AFTER, PREVIEW_SECONDS, RUN_END, RUN_START, SLOPE, add, clamp, clip_style,
+    ABILITIES, MANNERS, POLE_LENGTH, POLE_SHAFT, descent_path, dot, ease, inverse, linked_turns, mul, preview_sample, qmul, rotate, skier_pose, snow_height, sub, unit,
 )
 
 HERE = Path(__file__).resolve().parent
+PEOPLE = HERE.parent / "People"  # the production bodies (#1748): made in Blender, but they carry these clips
+GUESTS = "Loden", "Garnet", "Fjord", "Harrow", "Comet", "Alpine"  # the bodies the game draws its guests with
 FLOAT, SHORT, UINT = 5126, 5123, 5125
 FORMAT = {FLOAT: "f", SHORT: "H", UINT: "I"}
 WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
@@ -73,8 +75,8 @@ def motion_buffer(rig, clips):
     matrices = [(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -x, -y, -z, 1) for _, (x, y, z) in rig.values()]
     buffer.accessor(matrices, "MAT4")
     animations = []
-    for name, duration, cycle, evaluate in clips:
-        count = ceil(duration * FPS)
+    for name, duration, cycle, evaluate, *rate in clips:
+        count = ceil(duration * (rate[0] if rate else FPS))
         times = [duration * i / count for i in range(count + 1)]
         poses = [evaluate(t) for t in times]
         if cycle:
@@ -170,6 +172,37 @@ def gltf(rig, palette, geometry, motion, geometry_name, motion_name):
     return json.dumps(result, indent=None, separators=(",", ":"), allow_nan=False) + "\n"
 
 
+def relink(document, motion, motion_file):
+    """A body's descriptor with other clips. Its mesh, skin and materials stay as they are."""
+    clips, animations = motion
+    # A body's first buffer holds the clips, with their views and accessors ahead of the mesh's.
+    old_views = sum(view["buffer"] == 0 for view in document["bufferViews"])
+    old_accessors = sum(accessor["bufferView"] < old_views for accessor in document["accessors"])
+    shift = len(clips.accessors) - old_accessors
+    mesh_accessors = [dict(accessor, bufferView=accessor["bufferView"] - old_views + len(clips.views))
+                      for accessor in document["accessors"][old_accessors:]]
+    meshes = [dict(mesh, primitives=[dict(p, indices=p["indices"] + shift,
+                                          attributes={key: value + shift for key, value in p["attributes"].items()})
+                                     for p in mesh["primitives"]])
+              for mesh in document["meshes"]]
+    return dict(document, meshes=meshes, animations=animations,
+                buffers=[{"uri": motion_file, "byteLength": len(clips.payload)}, *document["buffers"][1:]],
+                bufferViews=clips.views + document["bufferViews"][old_views:],
+                accessors=clips.accessors + mesh_accessors,
+                extras=dict(document["extras"], motionSha256=hashlib.sha256(clips.payload).hexdigest()))
+
+
+def people(motion):
+    """The production bodies with the current clips, as {path from this folder: content}."""
+    files = {}
+    for path in sorted(PEOPLE.glob("*.gltf")):
+        document = json.loads(path.read_text(encoding="utf-8"))
+        files["../People/" + path.name] = json.dumps(relink(document, motion, "SkierMotion.bin"), separators=(",", ":"), allow_nan=False) + "\n"
+    if files:
+        files["../People/SkierMotion.bin"] = motion[0].payload
+    return files
+
+
 def twill():
     # One repeatable, tileable swatch; colour comes from the outfit material.
     size = 128
@@ -203,7 +236,7 @@ def carriers(seconds):
         lead += 2.2 * ease((seconds - 8.15) / 2.2)
         if seconds > 9:
             lead += .85 * (seconds - 9)
-        track_z = position[2] if is_chair else pelvis[2] + .025
+        track_z = position[2] - .110 if is_chair else pelvis[2] + .025
         z = track_z + lead
         height = pelvis[1] - (.070 if is_chair else .105)
         height += .34 * ease((seconds - 8.15) / 2.2)
@@ -212,6 +245,9 @@ def carriers(seconds):
         cable_offset = -1.6 * ease((seconds - 7.95) / 1.45)
         world[joint] = ((lane + cable_offset, height + snow_height(z) - snow_height(track_z), z), IDENTITY)
     return world
+
+
+PREVIEW_STEM = (.280, .250, -.205)
 
 
 def build_lift_fixture():
@@ -239,8 +275,9 @@ def build_lift_fixture():
         paint.rod((0, 2.07, -.340), (0, 2.60, .050), .022, chair)
         paint.rod((0, 2.60, .050), (0, 3.17, .050), .024, chair)
     tbar = rigid("TBar")
-    paint.rod((.27, -.018, -.047), (.27, .19, -.078), .018, tbar)
-    paint.rod((.27, .19, -.078), (.27, 2.87, .83), .014, tbar)
+    # Through the rider's hand (test_carrier_contact_during_the_ride), then up to the rope.
+    paint.rod((.28, -.018, -.095), PREVIEW_STEM, .018, tbar)
+    paint.rod(PREVIEW_STEM, (.27, 2.87, .83), .014, tbar)
     paint.rod((-.56, 0, -.095), (.56, 0, -.095), .017, tbar)
     wood.block((-.56, -.020, -.131), (.56, .023, -.056), tbar)
     cable = Surface()
@@ -267,12 +304,12 @@ def presentation_samples():
     # samples at these same points yield those cues.
     markers = (
         (0.0, "Queue", 0), (3.2, "Chair", 1), (RUN_START, "Parallel", 4), (10.1, "Parallel", 4),
-        (13.0, "Parallel", 4), (17.0, "Fall", 6), (19.1, "GetUp", 7),
-        (21.5, "Queue", 0),
+        (13.0, "Parallel", 4), (RUN_END, "Fall", 6), (RUN_END + GETS_UP_AFTER, "GetUp", 7),
+        (23.5, "Queue", 0),
     )
     def descent_input(time):
         pitch = atan(SLOPE)
-        speed, rate = descent_path(time - RUN_START)[2:]
+        speed, rate = descent_path(time - RUN_START)[2:4]
         steering = clamp(rate / .19 * min(speed / 5, 1) * (.85 + .15 * min(pitch / .4, 1)), -1, 1)
         return pitch, speed, rate, steering
 
@@ -287,12 +324,28 @@ def presentation_samples():
     return json.dumps({"markers": samples, "steeringKeys": keys}, indent=2, allow_nan=False) + "\n"
 
 
+# Every clip costs each body graphics memory until the clip store of #1928 is in: these play the common falls.
+STAND_INS = {"FallSlide": "Fall", "FallSpin": "Fall", "FallLoseSki": "Fall", "FallTumble": "FallForward"}
+
+
+def movement():
+    # What the game needs to know of this set of movements (GuestMotion.h reads it): the bodies, from which
+    # skill each ability turns, and the line each linked-turns clip was made for.
+    turns = [{"clip": "Turns" + ability + ("Steep" if steep else ""), "length": MANNERS[ability, steep].length, "width": MANNERS[ability, steep].width}
+             for steep in (0, 1) for ability in ABILITIES]
+    return json.dumps({"name": "Skis", "share": 1, "fromYear": 0,
+                       "bodies": [{"name": name, "model": f"Models/People/{name}LOD0.gltf"} for name in GUESTS],
+                       "liftAttendant": "Harrow", "clips": STAND_INS, "fromSkill": [0, 250, 520, 820], "steepGrade": .26, "turns": turns},
+                      indent=2, allow_nan=False) + "\n"
+
+
 def build():
-    files = {"SkierTwill.png": twill(), "PreviewSamples.json": presentation_samples()}
+    files = {"SkierTwill.png": twill(), "PreviewSamples.json": presentation_samples(), "Movement.json": movement()}
     clips = [(clip.name, clip.seconds, clip.cycle,
-              lambda t, clip=clip: skier_pose(clip_style(clip.name, t / clip.seconds))) for clip in CLIPS]
+              lambda t, clip=clip: skier_pose(clip_style(clip.name, t / clip.seconds)), clip.rate) for clip in CLIPS]
     motion = motion_buffer(JOINTS, clips)
     files["SkierMotion.bin"] = motion[0].payload
+    files.update(people(motion))
     for outfit in OUTFITS:
         for detail, _ in enumerate(LOD_SEGMENTS):
             name = outfit.name + "LOD" + str(detail)
@@ -342,12 +395,15 @@ def main():
         return
     args.out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".skier-build-", dir=args.out.parent) as temp:
-        stage = Path(temp)
-        for name, data in files.items():
-            (stage / name).write_bytes(data.encode() if isinstance(data, str) else data)
         # All files are staged before replacement, with descriptors last.
-        for source in sorted(stage.iterdir(), key=lambda p: p.suffix == ".gltf"):
-            source.replace(args.out / source.name)
+        staged = []
+        for index, (name, data) in enumerate(files.items()):
+            source = Path(temp) / f"{index}{Path(name).suffix}"
+            source.write_bytes(data.encode() if isinstance(data, str) else data)
+            staged.append((source, args.out / name))
+        for source, target in sorted(staged, key=lambda pair: pair[1].suffix == ".gltf"):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            source.replace(target)
 
 
 if __name__ == "__main__":

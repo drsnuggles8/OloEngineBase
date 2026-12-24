@@ -196,7 +196,7 @@ class StagesReadTheRosterTest(unittest.TestCase):
         data["defaults"]["codex"] = {"model": "gpt-7-nova", "effort": "xhigh"}
         data["defaults"]["claude"]["effort"] = "medium"
         data["defaults"]["agy"]["review"] = "gemini-4-neon-low"
-        data["review"]["order"]["claude"] = ["agy", "codex"]
+        data["review"]["order"]["claude"] = ["codex", "agy"]  # the roster has agy first
         data["review"]["claude_weekly_max"] = 40
         return data
 
@@ -212,8 +212,8 @@ class StagesReadTheRosterTest(unittest.TestCase):
     def test_the_stage_b_fallback_follows_the_roster(self):
         everything = {"claude", "codex", "agy"}
         with with_roster(self.edited()):
-            self.assertEqual(st.review_choice("claude", {}, everything).provider, "agy")
-            self.assertEqual(st.review_choice("claude", {}, everything).model, "gemini-4-neon-low")
+            self.assertEqual(st.review_choice("claude", {}, everything).provider, "codex")
+            self.assertEqual(st.review_choice("claude", {}, {"claude", "agy"}).model, "gemini-4-neon-low")
             block = st.review_block("claude", st.Meter("claude", 10, None, 45, None))
             self.assertEqual(block, "claude's weekly use 45 % is at or over the review line 40 %")
 

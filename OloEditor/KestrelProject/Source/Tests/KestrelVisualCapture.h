@@ -6,18 +6,27 @@
 // monitor or window size is touched: the frames render into the renderer's own targets. One device
 // per test process (run each test that uses it in its own process, as its env gate says).
 
+#include "Kestrel/Presentation/LiftVisuals.h"
+
 #include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/Ref.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/Framebuffer.h"
 #include "OloEngine/Renderer/GraphicsContext.h"
+#include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
+#include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/Renderer.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/Entity.h"
+#include "OloEngine/Scene/ModelImporter.h"
+#include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Task/Scheduler.h"
 
 #include <GLFW/glfw3.h>
+#include <glm/gtc/quaternion.hpp>
 #include <gtest/gtest.h>
 #include <stb_image/stb_image_write.h>
 
@@ -29,6 +38,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace Kestrel::Tests
@@ -137,12 +147,24 @@ namespace Kestrel::Tests
         }
     };
 
-    // Reads the UI composite (the frame as the player sees it) and writes it to `file`; returns
-    // its RGBA rows top-down, or nothing when the frame could not be read (no PNG is written then,
-    // so a good screenshot is never overwritten by bytes that are not the frame). An empty `file`
-    // only reads.
-    inline std::vector<u8> CaptureUIComposite(const std::filesystem::path& file, const u32 width = kCaptureWidth,
-                                              const u32 height = kCaptureHeight)
+    // Every part of every lift has its model. One that did not load leaves an empty batch with
+    // its instances in place: a hole in the picture and an error in the log, no failure.
+    inline void CheckLiftModels(OloEngine::Scene& scene, const LiftVisuals::World& lifts)
+    {
+        ASSERT_FALSE(lifts.SharedOwners.IsEmpty());
+        for (const u64 owner : lifts.SharedOwners)
+        {
+            auto entity = scene.TryGetEntityWithUUID(OloEngine::UUID(owner));
+            ASSERT_TRUE(entity);
+            const auto& batch = entity->GetComponent<OloEngine::InstancedMeshComponent>();
+            ASSERT_TRUE(batch.MeshSource) << entity->GetName();
+            ASSERT_FALSE(batch.MeshSource->GetIndices().IsEmpty()) << entity->GetName();
+        }
+    }
+
+    // The UI composite (the frame as the player sees it) as RGBA rows top-down, or nothing when it
+    // could not be read.
+    inline std::vector<u8> ReadUIComposite(const u32 width = kCaptureWidth, const u32 height = kCaptureHeight)
     {
         using namespace OloEngine;
         const auto target = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::UIComposite);
@@ -165,10 +187,19 @@ namespace Kestrel::Tests
                 std::swap_ranges(pixels.data() + static_cast<sizet>(row) * y, pixels.data() + static_cast<sizet>(row) * (y + 1),
                                  pixels.data() + static_cast<sizet>(row) * (height - 1 - y));
         }
-        if (file.empty())
+        return pixels;
+    }
+
+    // Reads the UI composite and writes it to `file`. No PNG is written when it could not be read,
+    // so a good screenshot is never overwritten by bytes that are not the frame. An empty `file` only reads.
+    inline std::vector<u8> CaptureUIComposite(const std::filesystem::path& file, const u32 width = kCaptureWidth,
+                                              const u32 height = kCaptureHeight)
+    {
+        const auto pixels = ReadUIComposite(width, height);
+        if (pixels.empty() || file.empty())
             return pixels;
         std::filesystem::create_directories(file.parent_path());
-        EXPECT_NE(stbi_write_png(file.string().c_str(), static_cast<int>(width), static_cast<int>(height), 4, pixels.data(), static_cast<int>(row)), 0);
+        EXPECT_NE(stbi_write_png(file.string().c_str(), static_cast<int>(width), static_cast<int>(height), 4, pixels.data(), static_cast<int>(width * 4)), 0);
         return pixels;
     }
 
@@ -206,5 +237,21 @@ namespace Kestrel::Tests
             }
         }
         return count > 0 ? sum / static_cast<f64>(count) : 0.0;
+    }
+
+    // A static model as the game draws a building: a mesh with its import settings' LOD chain. The
+    // game's own building visuals need a running Application, which a capture does not have.
+    inline void PlaceModel(OloEngine::Scene& scene, OloEngine::EditorAssetManager& assets, const std::string& file, glm::vec3 position, f32 yaw)
+    {
+        const auto handle = assets.GetAssetHandleFromFilePath(file);
+        ASSERT_NE(static_cast<u64>(handle), 0u) << file;
+        const auto model = OloEngine::AssetManager::GetAsset<OloEngine::MeshSource>(handle);
+        ASSERT_TRUE(model) << file;
+        auto entity = scene.CreateEntity(std::filesystem::path(file).stem().string());
+        auto& transform = entity.GetComponent<OloEngine::TransformComponent>();
+        transform.Translation = scene.AbsoluteToRebased(position);
+        transform.SetRotation(glm::angleAxis(yaw, glm::vec3(0, 1, 0)));
+        entity.AddComponent<OloEngine::MeshComponent>(model);
+        (void)OloEngine::ModelImporter::EnsureAutoLODGroup(entity);
     }
 } // namespace Kestrel::Tests

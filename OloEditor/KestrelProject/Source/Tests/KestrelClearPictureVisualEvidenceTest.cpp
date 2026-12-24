@@ -185,7 +185,7 @@ namespace Kestrel::Tests
     // the solid one. If the game ever turns temporal anti-aliasing on, look at the trees again.
     TEST(KestrelClearPicture, EveryTreeFadesWithoutHoles)
     {
-        for (const char* file : { "KestrelStart.olo", "KestrelStress.olo" })
+        for (const auto& [file, trees] : { std::pair{ "KestrelStart.olo", 4u }, std::pair{ "KestrelStress.olo", 3u } })
         {
             const auto scene = LoadScene(file);
             ASSERT_TRUE(scene) << file;
@@ -195,11 +195,13 @@ namespace Kestrel::Tests
             {
                 for (const auto& layer : scene->GetAllEntitiesWith<FoliageComponent>().get<FoliageComponent>(entity).m_Layers)
                 {
+                    if (!layer.MeshPath.Contains("Conifers"))
+                        continue; // grass and heath: they end at the feet of a camera near the ground
                     EXPECT_TRUE(layer.LodSolidFade) << file << ": " << layer.Name.ToView();
                     ++layers;
                 }
             }
-            EXPECT_EQ(layers, 3u) << file;
+            EXPECT_EQ(layers, trees) << file;
         }
     }
 

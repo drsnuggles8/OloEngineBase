@@ -6,6 +6,7 @@
 #include <glm/glm.hpp>
 
 #include <cmath>
+#include <optional>
 
 namespace OloEngine::WaterDisturbance
 {
@@ -205,6 +206,27 @@ namespace OloEngine::WaterDisturbance
     {
         return { (static_cast<f32>(latticeMin.x) + static_cast<f32>(kResolution) * 0.5f) * kTexelSizeMetres,
                  (static_cast<f32>(latticeMin.y) + static_cast<f32>(kResolution) * 0.5f) * kTexelSizeMetres };
+    }
+
+    /// How far a floating-origin shift of `shiftXZ` metres moves the lattice,
+    /// when every stored texel can stay where it is. That needs a whole number
+    /// of field extents on both axes: only then is each texel's new lattice
+    /// coordinate congruent to its old one. Any other shift returns nothing, and
+    /// the caller has to clear the field, because its contents would otherwise
+    /// keep their old addresses and show up `shiftXZ` away.
+    [[nodiscard("the lattice shift is the only effect")]]
+    inline std::optional<glm::ivec2> LatticeShiftKeepingStorage(glm::vec2 shiftXZ) noexcept
+    {
+        // Also keeps the conversion to i32 in range, and rejects NaN.
+        constexpr f32 kMaxExtents = 65536.0f;
+        const glm::vec2 extents = shiftXZ * kInvFieldExtentMetres;
+        if (!(glm::abs(extents.x) <= kMaxExtents) || !(glm::abs(extents.y) <= kMaxExtents))
+            return std::nullopt;
+        const glm::vec2 whole = glm::round(extents);
+        const glm::vec2 errorMetres = glm::abs(extents - whole) * kFieldExtentMetres;
+        if (glm::max(errorMetres.x, errorMetres.y) > 0.01f * kTexelSizeMetres)
+            return std::nullopt;
+        return glm::ivec2(whole) * kResolution;
     }
 
     // -------------------------------------------------------------------------

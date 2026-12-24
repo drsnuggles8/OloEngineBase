@@ -61,6 +61,8 @@ void main()
 // an inverted bitangent. See the block above getNormalFromMap in PBRCommon.glsl.
 #include "include/PBRCommon.glsl"
 #include "include/VirtualDebugViz.glsl"
+#include "include/SurfaceFacing.glsl"
+#include "include/VirtualRasterCoverage.glsl"
 
 // STRUCT MIRRORS — one spelling, in include/VirtualGeometryGpuStructs.glsl.
 //
@@ -414,7 +416,8 @@ void main()
     // interpolated normal must not reach the octahedral G-Buffer encode. The analytic
     // world-position derivatives above are exactly what the hardware path's dFdx would
     // give, so the geometric fallback is the same normal on both raster paths.
-    vec3 N = sanitizeSurfaceNormal(mat3(inst.NormalMatrix) * localNormal, wpDx, wpDy);
+    vec3 vertexNormal = mat3(inst.NormalMatrix) * localNormal;
+    vec3 N = sanitizeSurfaceNormal(vertexNormal, wpDx, wpDy);
 
     // Material evaluation — same helpers/encodings as PBR_GBuffer.glsl. UV
     // derivatives are analytic (screen-space dFdx would mix neighbouring
@@ -458,6 +461,18 @@ void main()
         // derivatives analytically because a fullscreen resolve cannot use dFdx.
         N = getNormalFromMapGrad(u_NormalMap, uv, wpDx, wpDy, uvDx, uvDy, N, u_NormalScale);
     }
+
+    // The side being shown (include/SurfaceFacing.glsl). A fullscreen draw's own
+    // gl_FrontFacing says nothing about the triangle, so facing comes from the signed
+    // area VirtualClusterRaster.comp culls by, whose sense is opposite on Vulkan
+    // (RHI::WindowSpaceFrontFaceSign).
+    float signedArea = OloVirtualSignedArea2(s0, s1, s2);
+#ifdef OLO_VULKAN
+    bool frontFacing = signedArea <= 0.0;
+#else
+    bool frontFacing = signedArea >= 0.0;
+#endif
+    N = oloFacingNormal(N, vertexNormal, oloIsBackFace(frontFacing, inst.Transform));
 
     // Screen-space velocity: current NDC from the fragment position, previous
     // from the interpolated previous-frame clip position (same convention as

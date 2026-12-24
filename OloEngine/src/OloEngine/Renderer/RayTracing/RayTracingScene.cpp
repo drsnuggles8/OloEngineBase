@@ -143,6 +143,16 @@ namespace OloEngine::RayTracing
         ForgetWorld();
     }
 
+    void RayTracingScene::SkipFrame()
+    {
+        // Every Update sets the origin and only ForgetWorld clears it, so this
+        // also covers an Update whose builds all failed.
+        if (m_HasRenderOrigin)
+        {
+            ReleaseWorld();
+        }
+    }
+
     void RayTracingScene::ForgetWorld()
     {
         m_Blas.clear();
@@ -154,6 +164,7 @@ namespace OloEngine::RayTracing
         m_PreviousInstanceCount = 0;
         m_TlasCurrent = false;
         m_TlasFailureReported = false;
+        m_CompleteFrames = VegetationPolicy::RecoveryFrames;
         m_HasRenderOrigin = false;
         m_VegetationProducerReady = true;
         m_VegetationCastersReady = true;
@@ -598,6 +609,7 @@ namespace OloEngine::RayTracing
                     // structure that failed to appear.
                     state.Class = buildClass;
                     state.GeometryFingerprint = entry.Fingerprint;
+                    state.Outdated = false;
                 }
                 // A vegetation record whose deformed output was never written this
                 // frame must not be built over: the buffer still holds the previous
@@ -614,6 +626,7 @@ namespace OloEngine::RayTracing
                 const bool streamUntrusted = skinned && std::ranges::find(untrustedDeformedOutputs, entry.Record->VertexAddress) !=
                                                             untrustedDeformedOutputs.end();
                 const bool buildableThisFrame = (!vegetation || vegetationOutputTrusted) && !streamUntrusted;
+                state.Budgeted = vegetation || (flags & GPUSceneGeometryFlagGroom) != 0u;
                 if (reason.has_value() && streamUntrusted)
                     ++m_Stats.Frame.DeformedBuildsDeferred;
                 if (reason.has_value() && buildableThisFrame)
@@ -732,10 +745,12 @@ namespace OloEngine::RayTracing
         // retain the conservative all-or-nothing acknowledgement.
         for (const PendingBlasCommit& commit : m_PendingBlasCommits)
         {
-            if (!everyBuildRecorded && !m_Backend->WasBlasBuildRecorded(commit.Key))
-                continue;
+            const bool built = everyBuildRecorded || m_Backend->WasBlasBuildRecorded(commit.Key);
             if (auto found = m_Blas.find(commit.Key); found != m_Blas.end())
             {
+                found->second.Outdated = !built;
+                if (!built)
+                    continue;
                 found->second.Class = commit.Class;
                 found->second.GeometryFingerprint = commit.GeometryFingerprint;
                 found->second.DeformationRevision = commit.DeformationRevision;
@@ -747,8 +762,24 @@ namespace OloEngine::RayTracing
 
         // Belt to the retire loop's braces: a build that failed above would
         // otherwise leave an instance in the TLAS pointing at no structure.
-        m_Instances.RemoveAll([this](const InstanceRecord& record)
-                              { return !m_Backend->IsBlasResident(record.Geometry); });
+        // One of them missing also makes the scene partial, unless its class may
+        // be left out for its budget and answers for that itself.
+        u32 missing = 0u;
+        m_Instances.RemoveAll([this, &missing](const InstanceRecord& record)
+                              {
+                                  if (m_Backend->IsBlasResident(record.Geometry))
+                                      return false;
+                                  missing += m_Blas.at(record.Geometry).Budgeted ? 0u : 1u;
+                                  return true; });
+        // A failed refit or rebuild leaves the previous structure resident, so its
+        // instances stay in the TLAS at the old pose or with the old triangles.
+        // The backend caps only the budgeted classes, so this is always a failure.
+        // Remembered per structure: a frame whose deformed stream is untrusted asks
+        // for no build, and must not pass for a frame that caught up. With neither,
+        // every structure was built or already matched, and nothing is scanned.
+        const bool caughtUp = everyBuildRecorded && untrustedDeformedOutputs.empty();
+        const auto stale = caughtUp ? 0 : std::ranges::count_if(m_Blas, [this](const auto& entry)
+                                                                { return entry.second.Outdated && !entry.second.Budgeted && m_Backend->IsBlasResident(entry.first); });
 
         const u32 instanceCount = static_cast<u32>(m_Instances.Num());
         const TlasBuildReason requested = DecideTlasBuild(m_PreviousInstanceCount, instanceCount, topologyChanged,
@@ -762,6 +793,18 @@ namespace OloEngine::RayTracing
         // frame names whatever was resident then, and this Update may have
         // retired some of it: tracing it reads freed acceleration structures.
         m_TlasCurrent = result.Recorded;
+        // A partial or stale scene is not traced (#2167): the effects keep their
+        // raster fallback, which shows everything, and every Update asks for the missing
+        // builds again. Not only on a consumer's first frame, because nothing here
+        // knows which Update a consumer traces first: the path tracer starts one
+        // frame after the TLAS exists.
+        const bool wasComplete = IsComplete();
+        if (!VegetationPolicy::Recovered(missing == 0u && stale == 0, m_CompleteFrames) && wasComplete)
+        {
+            OLO_CORE_WARN("[RayTracing] {} instances have no BLAS and {} BLASes are out of date, so the TLAS would trace a "
+                          "partial or stale scene; ray-traced effects are withheld until every one is built",
+                          missing, stale);
+        }
         const u32 tracedInstances = result.Recorded ? instanceCount : 0u;
         if (!result.Recorded)
         {
@@ -817,7 +860,7 @@ namespace OloEngine::RayTracing
 
     u64 RayTracingScene::GetTlasDeviceAddress() const
     {
-        return IsVegetationReady() ? CurrentTlasAddress() : 0u;
+        return IsComplete() && IsVegetationReady() ? CurrentTlasAddress() : 0u;
     }
 
     u64 RayTracingScene::GetTlasDeviceAddressForTrace() const
@@ -837,17 +880,17 @@ namespace OloEngine::RayTracing
 
     u64 RayTracingScene::GetShadowTlasDeviceAddress() const
     {
-        return IsVegetationReadyForShadowRays() ? CurrentTlasAddress() : 0u;
+        return IsComplete() && IsVegetationReadyForShadowRays() ? CurrentTlasAddress() : 0u;
     }
 
     bool RayTracingScene::IsTlasWithheld() const
     {
-        return !IsVegetationReady() && CurrentTlasAddress() != 0u;
+        return CurrentTlasAddress() != 0u && GetTlasDeviceAddress() == 0u;
     }
 
     bool RayTracingScene::IsShadowTlasWithheld() const
     {
-        return !IsVegetationReadyForShadowRays() && CurrentTlasAddress() != 0u;
+        return CurrentTlasAddress() != 0u && GetShadowTlasDeviceAddress() == 0u;
     }
 
     u64 RayTracingScene::GetShadowTlasDeviceAddressForTrace() const

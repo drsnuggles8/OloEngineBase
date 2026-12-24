@@ -315,6 +315,26 @@ bool foliageDensityKeep(float densityAlpha, vec2 fragCoord, float instanceSeed)
     return foliageLodDither(fragCoord, fract(instanceSeed + 0.5), true) < densityAlpha;
 }
 
+// The fade lane of an instance row. Ground cover (FoliageRenderer::UpdateGroundCover)
+// packs the ground's normal into it from 2 up, and is never faded there itself.
+float foliageInstanceFade(float lane)
+{
+    return lane >= 2.0 ? 1.0 : lane;
+}
+
+// A short plant is lit like the ground it stands on: with its own upright normal a
+// tuft glows on a slope that lies in its own shade.
+vec3 foliageGroundLitNormal(float lane, vec3 normal)
+{
+    if (lane < 2.0)
+        return normal;
+    float code = lane - 2.0;
+    float z = floor(code / 256.0);
+    vec2 side = vec2(code - 256.0 * z, z) / 127.5 - 1.0;
+    vec3 ground = vec3(side.x, sqrt(max(1.0 - dot(side, side), 0.0)), side.y);
+    return normalize(mix(normal, ground, 0.8));
+}
+
 #endif // OLO_FOLIAGE_INSTANCE_GEOMETRY_GLSL
 
 // Camera-facing square, shared by current/previous impostor evaluations.

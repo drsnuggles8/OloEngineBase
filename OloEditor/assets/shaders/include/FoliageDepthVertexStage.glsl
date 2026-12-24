@@ -100,7 +100,7 @@ void main()
                                     u_PrevMeshViewPos.w);
     float densityAlpha = lodFade.x;
     scale *= lodFade.y;
-    v_LodSeedFade = vec2(instanceSeed, densityAlpha * a_RotationHeight.z);
+    v_LodSeedFade = vec2(instanceSeed, densityAlpha * foliageInstanceFade(a_RotationHeight.z));
 
     // A mesh layer's far card faces the MAIN view and is scaled like the mesh,
     // exactly as the beauty stage places it (#1533), so it casts the shape the

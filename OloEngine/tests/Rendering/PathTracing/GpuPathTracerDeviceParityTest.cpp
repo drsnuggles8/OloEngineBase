@@ -74,7 +74,7 @@
 #include "../RenderingTestUtils.h"
 
 #if OLO_WITH_VULKAN
-#include "../VulkanTestSupport.h"
+#include "../VulkanDeviceTest.h"
 #include "Platform/Vulkan/VulkanDeferredReclaim.h"
 #include "Platform/Vulkan/VulkanDescriptorHeapBackend.h"
 #include "Platform/Vulkan/VulkanDescriptorSlotCache.h"
@@ -225,7 +225,7 @@ namespace OloEngine::Tests
         };
 
         // A fixture image as a Texture2D on this device plus its resource-heap
-        // byte offset, resolved through the same seam the engine's material
+        // index, resolved through the same seam the engine's material
         // texture table uses. Textures are kept alive by the twin.
         [[nodiscard]] u32 UploadImage(const CornellBoxScene& fixture, GpuSceneTwin& twin,
                                       const std::shared_ptr<const ReferenceTexture>& reference,
@@ -559,27 +559,13 @@ namespace OloEngine::Tests
         }
     } // namespace
 
-    class GpuPathTracerDevice : public ::testing::Test
+    class GpuPathTracerDevice : public OloEngine::Tests::VulkanDeviceTest
     {
       public:
-        void SetUp() override
+        void SetUpDeviceCase() override
         {
-            OLO_VULKAN_DEVICE_OR_SKIP();
             if (!ChangeToOloEditorDir())
                 GTEST_SKIP() << "Could not locate OloEditor/assets/shaders from the working directory.";
-
-            m_Device = std::make_unique<VulkanDevice>();
-            try
-            {
-                m_Device->Init([](VkInstance)
-                               { return VkSurfaceKHR(VK_NULL_HANDLE); });
-            }
-            catch (const std::exception& e)
-            {
-                m_Device.reset();
-                GTEST_SKIP() << "Vulkan bring-up refused on a contract-satisfying machine: " << e.what();
-            }
-            VulkanDevice::ResetValidationErrorCount();
 
             if (!m_Device->IsRayQueryEnabled())
             {
@@ -587,39 +573,12 @@ namespace OloEngine::Tests
                              << RT::ToString(m_Device->GetRayTracingUnsupportedReason());
             }
 
-            VkCommandBufferAllocateInfo allocInfo{};
-            allocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-            allocInfo.commandPool = m_Device->GetCommandPool();
-            allocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-            allocInfo.commandBufferCount = 1;
-            ASSERT_EQ(vkAllocateCommandBuffers(m_Device->GetDevice(), &allocInfo, &m_Cmd), VK_SUCCESS);
-
-            VkFenceCreateInfo fenceInfo{};
-            fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-            ASSERT_EQ(vkCreateFence(m_Device->GetDevice(), &fenceInfo, nullptr, &m_Fence), VK_SUCCESS);
+            CreateSubmissionResources();
         }
 
-        void TearDown() override
+        void ReleaseCaseResources() override
         {
-            if (!m_Device)
-                return;
             m_Backend.reset();
-            vkDeviceWaitIdle(m_Device->GetDevice());
-            VulkanPipelineBuilder::Get().ReleaseAll();
-            VulkanPipelineCache::Get().SaveAndDestroy();
-            VulkanFrameArena::Get().ReleaseBuffers();
-            // The slot cache and the sampler heap outlive a device only as
-            // stale handles; both are lazily re-creatable, like the heap.
-            VulkanDescriptorSlotCache::Get().Reset();
-            VulkanSamplerHeap::Get().Release();
-            VulkanResourceHeap::Get().Release();
-            VulkanDeferredReclaim::Get().FlushAll();
-            if (m_Fence != VK_NULL_HANDLE)
-                vkDestroyFence(m_Device->GetDevice(), m_Fence, nullptr);
-            EXPECT_EQ(VulkanDevice::GetValidationErrorCount(), 0u)
-                << "Zero validation errors (sync validation included in debug builds)";
-            m_Device->Shutdown();
-            m_Device.reset();
         }
 
         template<typename Fn>
@@ -903,10 +862,7 @@ namespace OloEngine::Tests
                    ReadAttachment(rig.Targets[targetIndex], 4, frame.Normal);
         }
 
-        std::unique_ptr<VulkanDevice> m_Device;
         std::unique_ptr<RT::IRayTracingBackend> m_Backend;
-        VkCommandBuffer m_Cmd = VK_NULL_HANDLE;
-        VkFence m_Fence = VK_NULL_HANDLE;
     };
 
     // =========================================================================
