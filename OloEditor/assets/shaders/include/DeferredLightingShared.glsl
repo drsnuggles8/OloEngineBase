@@ -643,7 +643,7 @@ vec3 ComputeDeferredLitSplit(
                     viewDepth,
                     u_DirectionalLightSpaceMatrices,
                     u_CascadePlaneDistances,
-                    u_ShadowParams,
+                    u_ShadowParams, u_ShadowNormalBiasTexels,
                     u_ShadowMapResolution,
                     u_SoftShadowMode);
             }
@@ -891,7 +891,7 @@ vec3 ComputeDeferredLitSplit(
         }
     }
 
-    // ambient * (material AO * screen-space AO), then the resampled indirect
+    // ambient * oloAmbientVisibility(material AO, screen-space AO), then the resampled indirect
     // diffuse UNMULTIPLIED — see oloReSTIRGIIndirectDiffuse for why no AO term
     // may touch it. It joins the DIFFUSE half because that is exactly what that
     // tier estimates. The screen-space AO used to be applied to the composed
@@ -905,7 +905,8 @@ vec3 ComputeDeferredLitSplit(
     // being filed as diffuse, where the diffusion pass would have blurred its
     // specular half (issue #1336).
     bool restirGIDiffuseOnly = restirGIActive && !restirPTActive;
-    OloSurfaceLighting lighting = oloComposeReflectedLighting(Lo, ambient, ao * screenAO,
+    float ambientVisibility = oloAmbientVisibility(ao, screenAO);
+    OloSurfaceLighting lighting = oloComposeReflectedLighting(Lo, ambient, ambientVisibility, albedo * (1.0 - metallic),
                                                               restirGIDiffuseOnly ? restirIndirect : vec3(0.0));
     vec3 unsplitIndirect = restirPTActive ? restirIndirect : vec3(0.0);
 
@@ -940,11 +941,11 @@ vec3 ComputeDeferredLitSplit(
     // by the same two functions -- and its weight likewise.
     {
         OloSurfaceLighting specularTerm = oloSurfaceLightingZero();
-        specularTerm.Specular = ambient.Specular * (ao * screenAO);
+        specularTerm.Specular = ambient.Specular * ambientVisibility;
         g_OloIndirectSpecular =
             oloApplySkinProfile(specularTerm, materialKind, skinEvaluationModel, skinSpecularTint).Specular;
         OloSurfaceLighting specularWeight = oloSurfaceLightingZero();
-        specularWeight.Specular = ambientWeight.Specular * (ao * screenAO);
+        specularWeight.Specular = ambientWeight.Specular * ambientVisibility;
         g_OloIndirectSpecularWeight =
             oloApplySkinProfile(specularWeight, materialKind, skinEvaluationModel, skinSpecularTint).Specular;
     }

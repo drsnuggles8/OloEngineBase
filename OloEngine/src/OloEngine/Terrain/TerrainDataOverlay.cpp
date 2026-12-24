@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Terrain/TerrainDataOverlay.h"
 
+#include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/Texture.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
@@ -34,35 +35,14 @@ namespace OloEngine
             return linear <= 0.0031308f ? linear * 12.92f : 1.055f * std::pow(linear, 1.0f / 2.4f) - 0.055f;
         }
 
-        bool IsMark(TerrainOverlayPattern pattern, u32 x, u32 y, u32 period, u32 width)
+        // A covered texel's alpha: its opacity with the pattern in the low bits. Alpha 0 stays
+        // "uncovered", so a covered texel is at least the first step above it.
+        u8 PackPattern(u8 alpha, TerrainOverlayPattern pattern)
         {
-            const u32 diagonal = (x + y) % period;
-            const u32 antiDiagonal = (x + period - (y % period)) % period;
-            switch (pattern)
-            {
-                case TerrainOverlayPattern::Diagonal:
-                    return diagonal < width;
-                case TerrainOverlayPattern::AntiDiagonal:
-                    return antiDiagonal < width;
-                case TerrainOverlayPattern::CrossHatch:
-                    return diagonal < width || antiDiagonal < width;
-                case TerrainOverlayPattern::Dots:
-                {
-                    // A square dot of side `width` in the middle of each period cell.
-                    const u32 start = (period - width) / 2;
-                    const u32 px = x % period;
-                    const u32 py = y % period;
-                    return px >= start && px < start + width && py >= start && py < start + width;
-                }
-                case TerrainOverlayPattern::Horizontal:
-                    return y % period < width;
-                case TerrainOverlayPattern::Vertical:
-                    return x % period < width;
-                case TerrainOverlayPattern::Solid:
-                case TerrainOverlayPattern::Count:
-                    break;
-            }
-            return false;
+            constexpr u8 kStep = kTerrainOverlayPatternMask + 1;
+            if (alpha == 0)
+                return 0;
+            return static_cast<u8>((std::max(alpha, kStep) & ~kTerrainOverlayPatternMask) | static_cast<u8>(pattern));
         }
 
         // The overlay is the runtime-owned decal child with the overlay's tag: an
@@ -344,8 +324,7 @@ namespace OloEngine
                                            const TerrainOverlayBakeSettings& settings)
     {
         const u32 whole = settings.Resolution;
-        if (!field.IsValid() || whole == 0 || whole > 8192 || settings.PatternPeriod == 0 ||
-            settings.PatternWidth == 0 || settings.PatternWidth >= settings.PatternPeriod)
+        if (!field.IsValid() || whole == 0 || whole > 8192)
             return {};
         // The window's side is the baked image's; origin is where it starts in the whole image.
         const u32 resolution = settings.WindowSide == 0 ? whole : settings.WindowSide;
@@ -355,13 +334,11 @@ namespace OloEngine
         // Clamping keeps a NaN a NaN, so every value that becomes a byte is checked first.
         const auto finite = [](glm::vec3 v)
         { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); };
-        if (!std::isfinite(settings.Opacity) || !std::isfinite(settings.MarkOpacity) || !std::isfinite(settings.OutlineOpacity) ||
-            !std::isfinite(settings.MarkDarkening) || !std::isfinite(settings.MarkLightening) || !std::isfinite(settings.MarkLightenBelow) ||
-            !finite(settings.OutlineColor))
+        if (!std::isfinite(settings.Opacity) || !std::isfinite(settings.OutlineOpacity) || !finite(settings.OutlineColor))
             return {};
         for (const TerrainOverlayClass& entry : legend.Classes)
         {
-            if (!finite(entry.Color))
+            if (!finite(entry.Color) || entry.Pattern >= TerrainOverlayPattern::Count)
                 return {};
         }
 
@@ -369,8 +346,7 @@ namespace OloEngine
         struct Encoded
         {
             std::array<u8, 3> Base;
-            std::array<u8, 3> Mark;
-            TerrainOverlayPattern Pattern;
+            u8 Alpha;
         };
         TArray<Encoded> palette;
         palette.Reserve(static_cast<i32>(classCount));
@@ -378,19 +354,12 @@ namespace OloEngine
         {
             const auto& entry = legend.Classes[static_cast<i32>(i)];
             const glm::vec3 color = glm::clamp(entry.Color, glm::vec3(0.0f), glm::vec3(1.0f));
-            const f32 luminance = glm::dot(color, glm::vec3(0.2126f, 0.7152f, 0.0722f));
-            const glm::vec3 mark = luminance < settings.MarkLightenBelow
-                                       ? glm::mix(color, glm::vec3(1.0f), std::clamp(settings.MarkLightening, 0.0f, 1.0f))
-                                       : color * (1.0f - std::clamp(settings.MarkDarkening, 0.0f, 1.0f));
             palette.Add({ { ToByte(EncodeSrgb(color.r)), ToByte(EncodeSrgb(color.g)), ToByte(EncodeSrgb(color.b)) },
-                          { ToByte(EncodeSrgb(mark.r)), ToByte(EncodeSrgb(mark.g)), ToByte(EncodeSrgb(mark.b)) },
-                          entry.Pattern });
+                          PackPattern(ToByte(settings.Opacity), entry.Pattern) });
         }
         const std::array<u8, 3> outline{ ToByte(EncodeSrgb(settings.OutlineColor.r)), ToByte(EncodeSrgb(settings.OutlineColor.g)),
                                          ToByte(EncodeSrgb(settings.OutlineColor.b)) };
-        const u8 baseAlpha = ToByte(settings.Opacity);
-        const u8 markAlpha = ToByte(settings.MarkOpacity);
-        const u8 outlineAlpha = ToByte(settings.OutlineOpacity);
+        const u8 outlineAlpha = PackPattern(ToByte(settings.OutlineOpacity), TerrainOverlayPattern::Solid);
 
         // The class under each texel centre, once. Rows are independent, here and below: a
         // game redraws a live overlay between two frames.
@@ -466,7 +435,7 @@ namespace OloEngine
             }
         }
         // Uncovered texels keep alpha 0 but take the base colour of the nearest covered
-        // texel's class (not its outline or mark),
+        // texel's class (not its outline),
         // so bilinear filtering and the mip chain blend a class with its own colour, not
         // with black: thin corridors would otherwise darken with distance. Nearest by steps
         // along the axes, the lower class on a tie: each texel's key is its distance above
@@ -523,10 +492,9 @@ namespace OloEngine
                 // the outline width along either axis.
                 const bool boundary = settings.OutlineWidth > 0 && nearest[i] <= settings.OutlineWidth;
                 const Encoded& entry = palette[value];
-                const bool mark = IsMark(entry.Pattern, origin.x + x, origin.y + y, settings.PatternPeriod, settings.PatternWidth);
-                const std::array<u8, 3>& rgb = boundary ? outline : (mark ? entry.Mark : entry.Base);
+                const std::array<u8, 3>& rgb = boundary ? outline : entry.Base;
                 std::memcpy(texel, rgb.data(), 3);
-                texel[3] = boundary ? outlineAlpha : (mark ? markAlpha : baseAlpha);
+                texel[3] = boundary ? outlineAlpha : entry.Alpha;
             } });
         return image;
     }
@@ -536,6 +504,12 @@ namespace OloEngine
         if (image.Width == 0 || image.Height == 0 || static_cast<u64>(image.Rgba.Num()) != static_cast<u64>(image.Width) * image.Height * 4)
         {
             reason = "the overlay image is empty or malformed";
+            return nullptr;
+        }
+        // A server or a test run has none: creating the texture would call into a driver that is not there.
+        if (!RenderCommand::IsDeviceAvailable())
+        {
+            reason = "there is no graphics device";
             return nullptr;
         }
         TextureSpecification specification;
@@ -588,7 +562,7 @@ namespace OloEngine
             return false;
         }
         if (!std::isfinite(margin) || margin < 0.0f || !std::isfinite(presentation.Brightness) || presentation.Brightness < 0.0f ||
-            !std::isfinite(presentation.NormalThreshold))
+            !std::isfinite(presentation.NormalThreshold) || !std::isfinite(presentation.PatternPeriod) || presentation.PatternPeriod < 0.0f)
         {
             reason = "the overlay's presentation settings are not finite and non-negative";
             return false;
@@ -658,6 +632,7 @@ namespace OloEngine
         decal.m_Color = glm::vec4(glm::vec3(presentation.Brightness), 1.0f);
         decal.m_FadeDistance = 0.0f;
         decal.m_NormalAngleThreshold = std::clamp(presentation.NormalThreshold, 0.0f, 1.0f);
+        decal.m_ClassPatternPeriod = presentation.PatternPeriod;
         decal.m_Mode = DecalMode::Albedo;
         // Composited over the lit scene on every path, so it reads the same on all of them.
         decal.m_Transparent = true;

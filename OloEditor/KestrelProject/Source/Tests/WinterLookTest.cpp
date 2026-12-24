@@ -15,12 +15,15 @@
 #include "Kestrel/Weather/KestrelWeatherComponent.h"
 
 #include "OloEngine/Core/CanonicalHasher.h"
+#include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 
 #include <gtest/gtest.h>
 #include <stb_image/stb_image.h>
 
 #include <array>
+#include <cmath>
+#include <vector>
 
 namespace Kestrel::Tests
 {
@@ -244,10 +247,44 @@ namespace Kestrel::Tests
         EXPECT_GT(map->SampleState(Centre(25, 19)).Groomed, 0.8f);
         EXPECT_LT(map->SampleState({ 40.0f, 60.0f }).Groomed, 0.1f) << "the night ended before the crew came this far";
 
-        scene.RebaseOrigin({ 100.0f, 0.0f, -60.0f });
+        const glm::vec2 heights = map->GetOutsideRange();
+        scene.RebaseOrigin({ 100.0f, 25.0f, -60.0f });
         WinterLook::Present(scene, 1.0f / 60.0f);
         const glm::vec3 moved = scene.AbsoluteToRebased({ 40.0f, 0.0f, 60.0f });
         EXPECT_NEAR(map->SampleRun({ moved.x, moved.z }).Edge, 3.0f, 0.1f);
+        ASSERT_GT(std::abs(moved.y), 1.0f);
+        EXPECT_NEAR(map->GetOutsideRange().x, heights.x + moved.y, 0.01f) << "the horizon's snow line stayed behind";
+        EXPECT_NEAR(map->GetOutsideRange().y, heights.y + moved.y, 0.01f);
+    }
+
+    // Every load counts its snowpack's revision from the start, so two games loaded one after the
+    // other have the same one. The second must not wear the first one's snow, paused or not.
+    TEST_F(KestrelWinterLookScene, ALoadedGameNeverShowsTheSnowOfTheOneBefore)
+    {
+        ASSERT_NO_FATAL_FAILURE(StartValley(*m_Scene));
+        const auto save = [&](const Snowpack::Column& everywhere)
+        {
+            auto& field = Mountain(*m_Scene);
+            for (i32 i = 0; i < field.Grid.Size(); ++i)
+                field.Grid[i].Snow = everywhere;
+            ++field.Revision;
+            return SaveGameSerializer::CaptureSceneState(*m_Scene);
+        };
+        const auto snowy = save({ .Fresh = 60'000 });
+        const auto bare = save({});
+        const auto depthAfter = [&](const std::vector<u8>& game)
+        {
+            EXPECT_TRUE(SaveGameSerializer::RestoreSceneState(*m_Scene, game));
+            WinterLook::Present(*m_Scene, 0.0f);
+            const auto& map = m_Scene->GetSnowSurface();
+            EXPECT_TRUE(map);
+            return map ? map->SampleState({ 100.0f, 100.0f }).DepthMetres : -1.0f;
+        };
+        EXPECT_NEAR(depthAfter(snowy), 0.6f, 0.01f);
+        const u64 revision = Mountain(*m_Scene).Revision;
+        EXPECT_NEAR(depthAfter(bare), 0.0f, 1e-6f);
+        EXPECT_EQ(Mountain(*m_Scene).Revision, revision) << "the two games differ in revision, so this test proves nothing";
+        EXPECT_NEAR(depthAfter(snowy), 0.6f, 0.01f);
     }
 
     // The game's own scene shows simulated snow, and no material under it is white (#2165).

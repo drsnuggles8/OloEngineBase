@@ -11,6 +11,7 @@
 #include "Kestrel/Weather/KestrelWeatherComponent.h"
 
 #include "OloEngine/Core/CanonicalHasher.h"
+#include "OloEngine/Core/PerformanceProfiler.h"
 #include "OloEngine/Math/Math.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Scene.h"
@@ -21,6 +22,7 @@
 #include <array>
 #include <cmath>
 #include <span>
+#include <tuple>
 
 namespace Kestrel::WinterLook
 {
@@ -49,6 +51,8 @@ namespace Kestrel::WinterLook
             TArray<f32> Ground; // absolute height per fine cell
             f32 Lowest = 0.0f;
             f32 Highest = 1.0f;
+            std::array<f32, 8> OutsideDepth{};
+            SnowSurfaceMap::State OutsideTypical;
             TArray<SnowSurfaceMap::Cell> Cells;
         };
 
@@ -91,10 +95,11 @@ namespace Kestrel::WinterLook
 
         // The mountains around the parcel have no snowpack. They wear what ground
         // of their height wears here.
-        void BuildOutside(Mountain& map, const Scene& scene)
+        void BuildOutside(Mountain& map)
         {
-            constexpr i32 kBands = 8;
-            std::array<f32, kBands> depth{};
+            auto& depth = map.OutsideDepth;
+            constexpr i32 kBands = std::tuple_size_v<decltype(Mountain::OutsideDepth)>;
+            depth = {};
             std::array<i32, kBands> count{};
             SnowSurfaceMap::State typical;
             i32 covered = 0;
@@ -119,8 +124,14 @@ namespace Kestrel::WinterLook
             typical.Powder *= share;
             typical.Wet *= share;
             typical.Canopy *= share;
+            map.OutsideTypical = typical;
+        }
+
+        // Its bands lie at absolute heights and the map wants the scene's own.
+        void PlaceOutside(Mountain& map, const Scene& scene)
+        {
             map.SetOutside(scene.AbsoluteToRebased({ 0.0f, map.Lowest, 0.0f }).y, scene.AbsoluteToRebased({ 0.0f, map.Highest, 0.0f }).y,
-                           depth, typical);
+                           map.OutsideDepth, map.OutsideTypical);
         }
 
         // Did a machine work this run in its last shift?
@@ -234,7 +245,7 @@ namespace Kestrel::WinterLook
             OLO_PERF_SCOPE_AUTO("Kestrel.WinterLook");
             ReadGround(*map, *weather->Microclimate);
             BuildCells(*map, *field);
-            BuildOutside(*map, scene);
+            BuildOutside(*map);
             BuildRuns(*map, scene, *field);
             const bool targeted = map->SetTarget({ map->Cells.GetData(), static_cast<sizet>(map->Cells.Num()) });
             OLO_CORE_ASSERT(targeted, "The snow map and the snowpack must share their resolution");
@@ -252,6 +263,8 @@ namespace Kestrel::WinterLook
             BuildRuns(*map, scene, *field);
             map->SinceBuild = 0.0f;
         }
+        // Every frame, as the map's place above: a rebase can move the ground up or down.
+        PlaceOutside(*map, scene);
         map->Advance(seconds);
     }
 } // namespace Kestrel::WinterLook

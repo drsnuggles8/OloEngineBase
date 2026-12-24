@@ -8,6 +8,7 @@
 #include "OloEngine/Build/GameBuildPipeline.h"
 #include "OloEngine/Terrain/TerrainData.h"
 #include "OloEngine/Terrain/TerrainLayer.h"
+#include "TestPaths.h"
 
 #include <glm/glm.hpp>
 #include <stb_image/stb_image.h>

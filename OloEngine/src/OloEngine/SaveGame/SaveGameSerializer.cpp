@@ -33,6 +33,7 @@
 #include "OloEngine/Scene/Streaming/StreamingVolumeComponent.h"
 #include "OloEngine/Serialization/Archive.h"
 #include "OloEngine/Serialization/ArchiveExtensions.h"
+#include "OloEngine/Snow/SnowSurfaceMap.h"
 #include "OloEngine/Templates/UnrealTemplate.h"
 
 #include <box2d/box2d.h>
@@ -1350,6 +1351,13 @@ namespace OloEngine
         RestoreAuthoredFields(*staging, scene, &UITextComponent::m_FontAsset);
         RestoreAuthoredFields(*staging, scene, &UIInputFieldComponent::m_FontAsset);
         RestoreAuthoredFields(*staging, scene, &UIDropdownComponent::m_FontAsset);
+        // What the ground is painted with. The save has no layers, and without them the terrain
+        // draws the built-in grass: a winter resort came back green (#2163).
+        for (auto [handle, id, terrain] : staging->GetAllEntitiesWith<IDComponent, TerrainComponent>().each())
+        {
+            if (const auto original = scene.TryGetEntityWithUUID(id.ID); original && original->HasComponent<TerrainComponent>())
+                terrain.TakeMaterialOf(original->GetComponent<TerrainComponent>());
+        }
 
         // The staged world must reproduce the digest the save recorded (#1755),
         // checked before it replaces the world in play so a mismatch changes
@@ -1474,6 +1482,9 @@ namespace OloEngine
             scene.m_GameState->Commands.DiscardForReplacedWorld();
             scene.m_GameState->Views.Clear();
         }
+        // So does the snow the module published (#2165). Its next frame publishes the
+        // restored world's; kept, the old map could pass for it.
+        scene.SetSnowSurface(nullptr);
         if (restoredContent || scene.m_GameState)
             scene.GetGameState().Content = std::move(restoredContent);
 

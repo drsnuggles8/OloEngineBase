@@ -90,6 +90,7 @@ Entities:
           FadeStartDistance: 2200
           LodTransitionSpread: 12
           LodStochasticCoverage: true
+          LodSolidFade: true
           UseDensityLod: true
           DensityLodStartDistance: 550
           DensityLodEndDistance: 2600
@@ -136,6 +137,7 @@ Entities:
           FadeStartDistance: 2200
           LodTransitionSpread: 12
           LodStochasticCoverage: true
+          LodSolidFade: true
           UseDensityLod: true
           DensityLodStartDistance: 550
           DensityLodEndDistance: 2600
@@ -182,6 +184,7 @@ Entities:
           FadeStartDistance: 2200
           LodTransitionSpread: 12
           LodStochasticCoverage: true
+          LodSolidFade: true
           UseDensityLod: true
           DensityLodStartDistance: 550
           DensityLodEndDistance: 2600
@@ -228,6 +231,7 @@ Entities:
           FadeStartDistance: 2200
           LodTransitionSpread: 12
           LodStochasticCoverage: true
+          LodSolidFade: true
           UseDensityLod: true
           DensityLodStartDistance: 550
           DensityLodEndDistance: 2600

@@ -16,7 +16,10 @@
 # MaxRopeClearanceMetres, with spans between MinSpanMetres and MaxSpanMetres and
 # towers of MinTowerHeightMetres to MaxTowerHeightMetres on ground no steeper than
 # MaxTowerSlopePercent. A surface lift refuses ground steeper than
-# MaxGradientPercent, an aerial one a rope span that climbs more steeply. A
+# MaxGradientPercent, an aerial one a rope span that climbs more steeply. A chair's
+# StationRopeHeightMetres is its station model's wheel height (#2175), below the
+# clearance of its line: the first and last MinSpanMetres only keep the carriers
+# off the ground. A
 # crossing needs CrossingClearanceMetres between the upper line's lowest carrier
 # (CarrierDropMetres below its rope, swinging SwingDegrees) and the lower line's
 # rope or riders (a surface lift's riders reach CarrierDropMetres above the
@@ -119,7 +122,7 @@ Definitions:
     MaxGradientPercent: 90
     MinSpanMetres: 20
     MaxSpanMetres: 200
-    StationRopeHeightMetres: 5.0
+    StationRopeHeightMetres: 3.2
     MinTowerHeightMetres: 6.0
     MaxTowerHeightMetres: 18.0
     MinRopeClearanceMetres: 4.5
@@ -154,7 +157,7 @@ Definitions:
     MaxGradientPercent: 90
     MinSpanMetres: 20
     MaxSpanMetres: 220
-    StationRopeHeightMetres: 5.5
+    StationRopeHeightMetres: 3.6
     MinTowerHeightMetres: 7.0
     MaxTowerHeightMetres: 20.0
     MinRopeClearanceMetres: 5.0

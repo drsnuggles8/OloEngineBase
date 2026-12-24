@@ -718,6 +718,10 @@ namespace OloEngine
             // world zero, which turns the hand-over into a ring around the
             // world origin instead of a radius around the camera. That is
             // exactly what the first attempt did.
+            //
+            // w = the layer's own FadeStart, for the solid fade (issue #2204).
+            // FadeStart above is not it in the shadow pass, whose range can be
+            // the shorter caster distance.
             glm::vec4 MeshViewPos{ 0.0f };
 
             // ── Leaf material (issue #1234) ─────────────────────────────────
@@ -764,8 +768,10 @@ namespace OloEngine
             glm::vec4 WindWeights{ 0.0f };
             glm::vec4 WindDirection{ 0.0f };
             glm::vec4 WindGust{ 0.0f };
-            glm::vec4 WindFlags{ 0.0f };       // xyz=absolute render origin, w=enabled
-            glm::vec4 PrevMeshViewPos{ 0.0f }; // previous main eye, relative to this frame origin
+            glm::vec4 WindFlags{ 0.0f }; // xyz=absolute render origin, w=enabled
+            // xyz = previous main eye, relative to this frame origin; w = the
+            // layer's own ViewDistance, for the solid fade (issue #2204).
+            glm::vec4 PrevMeshViewPos{ 0.0f };
 
             // ── LOD transition + coverage-preserving density (issue #1237) ──
             //
@@ -775,12 +781,12 @@ namespace OloEngine
             // default-constructed FoliageUBO — which the Render() path and
             // several tests upload — is the pre-#1237 ladder exactly.
             //
-            //   LodTransition0 = (densityEnabled, start, end, minFraction)
+            //   LodTransition0 = (FoliageLod::PackFlags, start, end, minFraction)
             //   LodTransition1 = (fadeFraction, maxScale, transitionSpread,
             //                     hysteresis)
             //
-            // `densityEnabled` is a float rather than a bool because the block
-            // is std140 floats; 0 is the off switch. `transitionSpread` and
+            // The flags are a bitfield carried as a float because the block is
+            // std140 floats; 0 switches everything off. `transitionSpread` and
             // `hysteresis` are NOT gated by it — they shape the mesh/card and
             // card/impostor hand-overs, which exist whether or not the layer
             // thins, and both are 0 by default so an unauthored layer's
@@ -872,7 +878,10 @@ namespace OloEngine
             // overwrite it from ShadowSettings::AtlasDepthBiasTexels, which does use the
             // named constant.
             f32 AtlasDepthBiasTexels = 2.0f;
-            i32 Pad2 = 0;
+            // The cascades' normal offset, in TEXELS of the cascade sampled,
+            // times the sine of the angle to the light (#2215): PBRCommon.glsl's
+            // oloCascadeReceiver. Took the former Pad2 int, so no offset moved.
+            f32 NormalBiasTexels = 0.0f;
 
             // Ray-traced shadow technique routing (issue #1056). Which light
             // reads which channel of the RGBA16F mask at
@@ -1151,7 +1160,7 @@ namespace OloEngine
             glm::mat4 InverseDecalTransform;
             glm::mat4 InverseViewProjection; // Precomputed on CPU to avoid per-fragment inverse()
             glm::vec4 DecalColor;
-            glm::vec4 DecalParams; // x = fadeDistance, y = normalAngleThreshold, z/w = unused
+            glm::vec4 DecalParams; // x = fadeDistance, y = normalAngleThreshold, z = receiver query, w = class pattern spacing
 
             static constexpr u32 GetSize()
             {
@@ -5230,7 +5239,7 @@ layout(std140, binding = 6) uniform ShadowData {
     int u_CascadeDebugEnabled;
     int u_SoftShadowMode;  // 0 = legacy hardware PCF, 1 = PCSS (contact-hardening)
     float u_AtlasDepthBiasTexels; // local-light atlas depth bias, in TEXELS of the entry's tile (#1533)
-    int _shadowPad2;
+    float u_ShadowNormalBiasTexels; // cascades' normal offset, in TEXELS of the cascade sampled (#2215)
     ivec4 u_RayTracedShadowLightIndices; // light index per mask channel, -1 = unassigned (#1056)
     vec4 u_RayTracedShadowParams;        // x = mask active, yzw reserved (#1056)
 };)";
@@ -5244,7 +5253,7 @@ layout(std140, binding = 21) uniform DecalData {
     mat4 u_InverseDecalTransform;
     mat4 u_InverseViewProjection;
     vec4 u_DecalColor;
-    vec4 u_DecalParams; // x = fadeDistance, y = normalAngleThreshold, z/w = unused
+    vec4 u_DecalParams; // x = fadeDistance, y = normalAngleThreshold, z = receiver query, w = class pattern spacing
 };)";
         }
 

@@ -3,9 +3,11 @@
 #include "../TestTempDir.h"
 #include "OloEngine/Math/Math.h"
 #include "OloEngine/Terrain/Foliage/FoliageInstanceRegistry.h"
+#include "OloEngine/Terrain/Foliage/FoliageLodTransition.h"
 #include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
 #include "OloEngine/Terrain/Foliage/ForestCanopy.h"
 #include "OloEngine/Terrain/TerrainData.h"
+#include "TestPaths.h"
 
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -360,20 +362,25 @@ namespace OloEngine::Tests
         ASSERT_NE(stbi_write_png((dir / "Atlas.png").string().c_str(), 8, 4, 4, atlas.data(), 32), 0);
         const std::array<f32, 15> geometry{ 0, 0, 0, 0, 0, 1, 1, 0, 0, 0.55f, 0.1f, 0.55f, 0.9f, 0.95f, 0.1f };
         const std::array<u16, 3> corners{ 0, 1, 2 };
+        // The same map coordinates as normalized shorts.
+        const std::array<u16, 6> shares{ 36044, 6554, 36044, 58982, 62258, 6554 };
         std::ofstream buffer(dir / "Atlas.bin", std::ios::binary);
         buffer.write(reinterpret_cast<const char*>(geometry.data()), sizeof(geometry));
         buffer.write(reinterpret_cast<const char*>(corners.data()), sizeof(corners));
+        buffer.write(reinterpret_cast<const char*>(shares.data()), sizeof(shares));
         buffer.close();
-        const auto atlasMesh = [&](const char* name, bool withGeometry)
+        const auto atlasMesh = [&](const char* name, const char* attributes)
         {
             std::ofstream(dir / name) << R"({"asset":{"version":"2.0"},"images":[{"uri":"Atlas.png"}],"textures":[{"source":0}],
-                "buffers":[{"uri":"Atlas.bin","byteLength":66}],
-                "bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":24},{"buffer":0,"byteOffset":60,"byteLength":6}],
+                "buffers":[{"uri":"Atlas.bin","byteLength":78}],
+                "bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":24},{"buffer":0,"byteOffset":60,"byteLength":6},
+                               {"buffer":0,"byteOffset":66,"byteLength":12}],
                 "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},{"bufferView":1,"componentType":5126,"count":3,"type":"VEC2"},
-                             {"bufferView":2,"componentType":5123,"count":3,"type":"SCALAR"}],
+                             {"bufferView":2,"componentType":5123,"count":3,"type":"SCALAR"},
+                             {"bufferView":3,"componentType":5123,"normalized":true,"count":3,"type":"VEC2"}],
                 "materials":[{"name":"SpruceFoliage","pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}],
                 "meshes":[{"primitives":[{"material":0,"attributes":)"
-                                      << (withGeometry ? R"({"POSITION":0,"TEXCOORD_0":1},"indices":2)" : "{}") << "}]}]}";
+                                      << attributes << "}]}]}";
             layers[0].MeshPath = (dir / name).string();
             const auto drawn = ForestImage::FromTrees(kSize, glm::vec2(kExtent), layers, trees, {});
             glm::uvec3 sum(0);
@@ -381,9 +388,11 @@ namespace OloEngine::Tests
                 sum += glm::uvec3(drawn.Pixels[i], drawn.Pixels[i + 1], drawn.Pixels[i + 2]);
             return sum;
         };
-        const auto needlesOnly = atlasMesh("Atlas.gltf", true);
+        const auto needlesOnly = atlasMesh("Atlas.gltf", R"({"POSITION":0,"TEXCOORD_0":1},"indices":2)");
         EXPECT_GT(needlesOnly.g, 5u * needlesOnly.r) << "bark on the shared map tints the far forest";
-        const auto wholeMap = atlasMesh("AtlasNoGeometry.gltf", false);
+        const auto normalized = atlasMesh("AtlasNormalized.gltf", R"({"POSITION":0,"TEXCOORD_0":3},"indices":2)");
+        EXPECT_GT(normalized.g, 5u * normalized.r) << "normalized map coordinates are read as texel counts";
+        const auto wholeMap = atlasMesh("AtlasNoGeometry.gltf", "{}");
         EXPECT_GT(wholeMap.r, wholeMap.g) << "the control reads the whole map";
     }
 
@@ -604,6 +613,46 @@ namespace OloEngine::Tests
         const f64 rMean = 0.31 * 16.0;
         const f64 expectedHabitatAlpha = 1.0 - std::exp(-0.01 * empiricalAreaFactor * rMean * rMean);
         EXPECT_NEAR(habitatAlpha, expectedHabitatAlpha, 0.02);
+    }
+
+    // Two fades that cross leave a gap. Snow shone through this one as a grey ring round the
+    // camera, where the single trees end and the forest goes on as a colour of the ground.
+    TEST(Forest, TheForestStaysClosedWhereItsTreesBecomeAColour)
+    {
+        std::ifstream in(std::filesystem::path(OLO_TEST_EDITOR_ROOT) / "assets/shaders/include/TerrainLayerSampling.glsl");
+        const std::string shader((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        ASSERT_NE(shader.find("pow(1.0 - smoothstep(u_TerrainMacroParams.y, u_TerrainMacroParams.z, viewDistance), 1.8)"), std::string::npos);
+        ASSERT_NE(shader.find("(1.0 - trees) / max(1.0 - trees * cover, 1e-4)"), std::string::npos);
+
+        // The start valley's spruces.
+        const FoliageLod::Params lod = FoliageLod::Sanitise({ .Enabled = true, .SolidFade = true, .Start = 550.0f, .End = 2600.0f, .MinFraction = 0.30f, .FadeFraction = 0.15f, .MaxScale = 1.25f });
+        constexpr f32 kFadeStart = 2200.0f;
+        constexpr f32 kViewDistance = 3000.0f;
+        // The share of the layer's area its trees cover: each one is drawn at `share` of its size.
+        const auto trees = [&](f32 distance)
+        {
+            constexpr u32 kPlants = 4096;
+            const f32 size = FoliageLod::EvaluateDensity(lod, 0.0f, distance).ScaleCompensation;
+            f32 area = 0.0f;
+            for (u32 i = 0; i < kPlants; ++i)
+            {
+                const f32 share = FoliageLod::SolidShare(lod, (static_cast<f32>(i) + 0.5f) / static_cast<f32>(kPlants), distance, kFadeStart, kViewDistance);
+                area += share * share;
+            }
+            return area * size * size / static_cast<f32>(kPlants);
+        };
+        const f32 before = trees(kFadeStart);
+        for (const f32 forest : { 0.5f, 0.8f, 0.95f })
+        {
+            for (f32 distance = kFadeStart; distance <= kViewDistance; distance += 50.0f)
+            {
+                const f32 drawn = trees(distance) / before;
+                const f32 assumed = std::pow(1.0f - glm::smoothstep(kFadeStart, kViewDistance, distance), 1.8f);
+                const f32 colour = (1.0f - assumed) / std::max(1.0f - assumed * forest, 1e-4f);
+                const f32 cover = 1.0f - (1.0f - drawn * forest) * (1.0f - colour * forest);
+                EXPECT_NEAR(cover / forest, 1.0f, 0.06f) << "at " << distance << " m in a forest that covers " << forest;
+            }
+        }
     }
 
     TEST(Forest, CanopyReliefRampsSmoothlyAndTransformsByNormalMatrix)

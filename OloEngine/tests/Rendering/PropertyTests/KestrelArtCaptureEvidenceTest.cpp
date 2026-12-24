@@ -29,6 +29,7 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/ModelImporter.h"
+#include "TestPaths.h"
 
 #include <gtest/gtest.h>
 #include <glm/glm.hpp>
@@ -99,6 +100,35 @@ namespace OloEngine::Tests
                     ++count;
             }
             return count;
+        }
+
+        // Pixels the part's own triangles cover from a camera, by projected area: what a wire or a clock hand
+        // can show at most. Hidden triangles count too, so a solid part gets more than it shows.
+        f32 ProjectedPixels(const MeshSource& mesh, const glm::vec3& target, f32 distance, f32 pitchDegrees, f32 yawDegrees, f32 fovDegrees)
+        {
+            const f32 pitch = glm::radians(pitchDegrees), yaw = glm::radians(yawDegrees);
+            const glm::vec3 back{ std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch) };
+            const glm::vec3 eye = target + back * distance;
+            const glm::vec3 right = glm::normalize(glm::cross(-back, glm::vec3(0.0f, 1.0f, 0.0f)));
+            const glm::vec3 up = glm::cross(right, -back);
+            const f32 scale = static_cast<f32>(kHeight) / (2.0f * std::tan(glm::radians(fovDegrees * 0.5f)));
+            const auto project = [&](const glm::vec3& point)
+            {
+                const glm::vec3 offset = point - eye;
+                const f32 depth = std::max(glm::dot(offset, -back), 0.05f);
+                return glm::vec2(glm::dot(offset, right), glm::dot(offset, up)) * (scale / depth);
+            };
+            const auto& vertices = mesh.GetVertices();
+            const auto& indices = mesh.GetIndices();
+            f32 pixels = 0.0f;
+            for (i32 i = 0; i + 2 < static_cast<i32>(indices.Num()); i += 3)
+            {
+                const glm::vec2 a = project(vertices[static_cast<i32>(indices[i])].Position);
+                const glm::vec2 b = project(vertices[static_cast<i32>(indices[i + 1])].Position);
+                const glm::vec2 c = project(vertices[static_cast<i32>(indices[i + 2])].Position);
+                pixels += std::max(0.0f, 0.5f * ((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)));
+            }
+            return pixels;
         }
 
         struct CloseUp
@@ -364,6 +394,17 @@ namespace OloEngine::Tests
             };
             poses.push_back({ "Station50m", 50.0f, kStrategyPitchDegrees, 20.0f, strategyPixels(50.0f), kStrategyFovDegrees, centre });
             poses.push_back({ "Slope250m", 250.0f, kStrategyPitchDegrees, 20.0f, strategyPixels(250.0f), kStrategyFovDegrees, centre });
+
+            // A telephone wire or a clock hand has less than that to show from any side: then a third of what its
+            // triangles cover proves it draws. Close-ups keep their 5 %: their camera can be moved nearer.
+            for (Pose& pose : poses)
+            {
+                if (pose.Name.starts_with("CloseUp"))
+                    continue;
+                const f32 own = ProjectedPixels(*source, pose.Target, pose.Distance, pose.Pitch, pose.Yaw, pose.Fov);
+                ASSERT_GT(own, 0.0f) << pose.Name;
+                pose.MinPixels = std::min(pose.MinPixels, static_cast<sizet>(own / 3.0f));
+            }
 
             std::vector<std::vector<u8>> references;
             for (const Pose& pose : poses)

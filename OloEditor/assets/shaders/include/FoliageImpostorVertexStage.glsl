@@ -156,11 +156,15 @@ void main()
     float lodDist = distance(instWorldPivot, u_MeshViewPos.xyz);
     float lodPrevDist = distance(instWorldPrev, u_PrevMeshViewPos.xyz);
     float instanceSeed = foliageLodInstanceHash(plant.positionScale.xyz);
-    float densityAlpha = foliageDensityAlphaAt(u_LodTransition0, u_LodTransition1, instanceSeed, lodDist);
-    float lodScale = foliageDensityScaleAt(u_LodTransition0, u_LodTransition1, lodDist);
+    vec2 lodFade = foliageLodFadeAt(u_LodTransition0, u_LodTransition1, instanceSeed, lodDist, u_MeshViewPos.w,
+                                    u_PrevMeshViewPos.w);
+    float densityAlpha = lodFade.x;
+    float lodScale = lodFade.y;
     // The previous frame's compensation, so the growth reaches this card's
     // motion vector too — see the twin note in FoliageInstanceVertexStage.glsl.
-    float lodScalePrev = foliageDensityScaleAt(u_LodTransition0, u_LodTransition1, lodPrevDist);
+    float lodScalePrev = foliageLodFadeAt(u_LodTransition0, u_LodTransition1, instanceSeed, lodPrevDist,
+                                          u_MeshViewPos.w, u_PrevMeshViewPos.w)
+                             .y;
     scale *= lodScale;
     // The impostor stage never read the instance fade lane, so the thinning
     // alpha is carried explicitly alongside the seed the dither needs. The
@@ -180,9 +184,9 @@ void main()
     // the same parameters those stages use — the impostor is one rung of the
     // same ladder, and a stage that sized its own band would leave a stretch
     // where both rungs are opaque.
-    v_MeshCoverage = foliageMeshCoverageLod(lodDist, lodPrevDist, u_MeshParams.y, u_MeshParams.z,
-                                            instanceSeed, foliageLodSpread(u_LodTransition1),
-                                            foliageLodHysteresis(u_LodTransition1));
+    float meshShare = foliageMeshCoverageLod(lodDist, lodPrevDist, u_MeshParams.y, u_MeshParams.z,
+                                             instanceSeed, foliageLodSpread(u_LodTransition1),
+                                             foliageLodHysteresis(u_LodTransition1));
     // Anchor the card on the MESH CENTRE, because that is what the bake framed:
     // ImpostorBaker centres each tile on the source mesh's bounding-box centre
     // and spans +-u_ImpostorParams1.y around it, so the card's centre has to
@@ -228,6 +232,12 @@ void main()
     // Use the same previous size for the card's extent and its centre.
     vec2 previousOffset = (a_TexCoord - 0.5) * (2.0 * u_ImpostorParams1.y * previousSize);
     vec3 cardWorldPrev = foliageImpostorPoint(cardCenterPrev, u_PrevMeshViewPos.xyz, previousOffset);
+
+    // The card's side of the solid hand-over's line: the same height, on the same
+    // plane, the mesh stages find through the view ray (foliageSweepCoordinate).
+    v_MeshCoverage = foliageSolidFade(u_LodTransition0)
+                         ? foliageSweepMargin(meshShare, foliageSweepCoordinate(cardWorld, instWorldPivot, cardCenterCur + toCam, height * scale))
+                         : meshShare;
 
     v_CardWorld = cardWorld;
     #ifndef OLO_FOLIAGE_SHADOW

@@ -1,0 +1,68 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2147).
+# Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: Groomer.gltf
+      Kind: Vehicle
+      Size: [2.26, 2.35, 3.41]
+      Footprint: [-1.1, -1.15, 1.1, 1.15]
+      CloseUps:
+        - [3.3, 1.55, 3.4, 0.0, 0.98, -0.1, 42]
+        - [2.35, 0.80, 1.35, 0.95, 0.42, 0.25, 52]
+        - [-2.6, 2.1, -2.9, 0, 1.0, -0.6, 44]
+        - [1.75, 1.75, 1.95, 0.15, 1.45, -0.2, 52]
+      Reference: docs/content/reference/tracked-snow-vehicle-2023.jpg
+      Notes:
+        Good: >-
+          A small two-track machine of our own design: belts that lie on their wheels and sag over return rollers, leaf springs clamped to the bogie beam, a cast final drive, a cab one can look into, louvres pressed from the sheet, paint that is pale on top and dirty and chipped at its foot.
+        Not there yet: >-
+          No maker's machine is copied, so none can be compared; the photograph is of a much later vehicle and shows how belts, bars and wheels go together. How the drive, the springs and the brakes work is reasoned. Tracks and wheels do not turn, the lamps do not light.
+        Made in: >-
+          about 170 minutes of agent session with its texture sheet and three rounds with a judge.
+    - Mesh: GroomerSnow.gltf
+      Kind: Vehicle
+      Size: [2.26, 2.35, 3.41]
+      Footprint: [-1.1, -1.3, 1.1, 1.15]
+      CloseUps:
+        - [3.3, 1.55, 3.4, 0.0, 0.98, -0.1, 42]
+        - [2.35, 0.80, 1.35, 0.95, 0.42, 0.25, 52]
+        - [-2.6, 2.1, -2.9, 0, 1.0, -0.6, 44]
+      Reference: docs/content/reference/tracked-snow-vehicle-2023.jpg
+      Notes:
+        Good: >-
+          At work: snow wedged against the track bars, grey from grease and rubber, drifts on the deck where bonnet and cab shelter it, some on roof and flatbed, none on the warm bonnet.
+        Not there yet: >-
+          As the clean one. The game cannot switch to a snow variant yet.
+        Made in: >-
+          part of the groomer's session.
+    - Mesh: GroomerDrag.gltf
+      Kind: Drag
+      Size: [2.35, 0.47, 3.26]
+      Footprint: [-1.2, -1.45, 1.2, 0.75]
+      CloseUps:
+        - [2.1, 1.3, 2.4, 0.1, 0.2, 0.1, 46]
+        - [2.2, 1.35, -2.2, 0.1, 0.22, 0.0, 48]
+      Notes:
+        Good: >-
+          Slats on edge with steel shoes between two rusted side plates, a crate of stones held by angle irons, a comb of steel rods that each cut a groove, a drawbar that swings on pins, and a towing ring that fits the groomer's low pin.
+        Not there yet: >-
+          Reasoned from descriptions of wooden drags; no photograph with a usable licence was found.
+        Made in: >-
+          part of the groomer's session.
+    - Mesh: GroomerDragSnow.gltf
+      Kind: Drag
+      Size: [2.35, 0.47, 3.26]
+      Footprint: [-1.2, -1.45, 1.2, 1.0]
+      CloseUps:
+        - [2.1, 1.3, 2.4, 0.1, 0.2, 0.1, 46]
+        - [2.2, 1.35, -2.2, 0.1, 0.22, 0.0, 48]
+      Notes:
+        Good: >-
+          Snow rolls up before the slats and lies on boards, stones and side plates.
+        Not there yet: >-
+          As the clean one. The game cannot switch to a snow variant yet.
+        Made in: >-
+          part of the groomer's session.

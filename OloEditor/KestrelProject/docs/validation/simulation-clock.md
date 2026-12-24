@@ -16,7 +16,7 @@ Status: implemented by [#1842](https://github.com/drsnuggles8/OloEngineBase/issu
 
 A simulation system joins through `Clock::ListenerRegistry` (`KestrelClockSystem.h`). Each named
 listener declares its scheduler writes and RNG domains. The composite dispatches events and due ticks
-in registry order and uses the earliest next elementary tick among its listeners. The ledger consumes `MonthEnd` before weather consumes `Day`, and the guests tick after the lifts, taking the riders a lift tick hands back in the same tick ([guests](../gameplay/guests.md#lifts)). A system needing per-tick work declares `NextTick` and `Tick`. An event the tick
+in registry order and uses the earliest next elementary tick among its listeners. The ledger consumes `MonthEnd` before weather consumes `Day`, and the guests tick after the lifts: the lifts' listener opens its tick, and the guests' runs it through second by second and ends it, so the two meet in the order of the seconds ([the machine](../gameplay/lifts.md#the-machine)). A system needing per-tick work declares `NextTick` and `Tick`. An event the tick
 queues for the current instant (an alert) is delivered when the tick ends. Gameplay state advances
 in simulated time. The clock jumps over every tick no listener needs.
 
@@ -47,6 +47,14 @@ The calendar fields are rules: they are in the state digest and in every save. A
 ## Speeds
 
 Pause and five speeds (T-01). A speed is a rate of simulated seconds per real second and nothing else (T-04):
+
+Below speed 1 stands the **watch speed** (#2182, owner decision of 2026-12-22): one simulated second per real second,
+to look at people and lifts. `Clock::kWatchSpeed` (6) is its ID in the speed command, the view and the save; its rate is
+no tunable. A player's speed only: an advance and a replay's drive run at 1 to 5. The clock still ticks once a minute;
+between ticks people and lifts are shown from [a look ahead](../gameplay/guests.md#at-the-watch-speed). Numbers and the
+clock on screen are those of the last whole minute.
+
+The numbered speeds:
 
 | speed | rate | one operating day (8 h) | one year |
 |---|---|---|---|

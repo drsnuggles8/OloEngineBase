@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <optional>
 #include <string_view>
 #include <unordered_set>
 
@@ -83,6 +84,7 @@
 #include "OloEngine/Asset/SoundConfigAsset.h"
 #include "OloEngine/Audio/SoundGraph/GraphGeneration.h"
 #include "OloEngine/Audio/SoundGraph/SoundGraph.h"
+#include "OloEngine/Audio/SoundGraph/SoundGraphSound.h"
 #include "OloEngine/Animation/MorphTargets/MorphTargetSystem.h"
 #include "OloEngine/Cinematic/CinematicSystem.h"
 #include "OloEngine/Animation/AnimationGraphComponent.h"
@@ -141,6 +143,7 @@
 #include "OloEngine/Renderer/DDGI/DDGIProbeUpdatePass.h"
 #include "OloEngine/Renderer/LightProbeVolumeAsset.h"
 #include "OloEngine/Terrain/TerrainData.h"
+#include "OloEngine/Terrain/GroundMark.h"
 #include "OloEngine/Terrain/TerrainDataOverlay.h"
 #include "OloEngine/Terrain/TerrainFrame.h"
 #include "OloEngine/Scene/TerrainGround.h"
@@ -629,8 +632,14 @@ namespace OloEngine
 
         // The copy is a separate world: a Play-mode voxel edit must not reach the
         // edit scene, nor an edit-scene undo reach the running copy (#1561).
-        for (auto&& [entity, terrain] : dstSceneRegistry.view<TerrainComponent>().each())
-            terrain.DetachVoxelVolume();
+        // The weights the layer rules generate for the copy must not overwrite
+        // paint the edit scene has not saved (#2193).
+        for (auto&& [entity, id, terrain] : srcSceneRegistry.view<IDComponent, TerrainComponent>().each())
+        {
+            auto& copied = dstSceneRegistry.get<TerrainComponent>(enttMap.FindChecked(id.ID));
+            copied.DetachVoxelVolume();
+            copied.TakeMaterialOf(terrain);
+        }
 
         // Propagate navmesh so NavigationSystem works in the copied scene
         if (other->m_NavMesh)
@@ -1189,6 +1198,23 @@ namespace OloEngine
         m_PendingEntityCommands.Add(std::move(cmd));
     }
 
+    void Scene::ScriptSetGroundMark(UUID id, Ref<Texture2D> texture, const GroundMarkPlacement& placement)
+    {
+        if (!id)
+            return;
+        std::scoped_lock lock(m_EntityCommandMutex);
+        PendingEntityCommand cmd;
+        cmd.m_Kind = PendingEntityCommand::Kind::SetGroundMark;
+        cmd.m_EntityID = id;
+        cmd.m_Texture = std::move(texture);
+        cmd.m_Translation = placement.Centre;
+        cmd.m_Scale = placement.Size;
+        cmd.m_MarkSettings = glm::vec3(placement.Axis, placement.Opacity);
+        cmd.m_MarkBlend = std::to_underlying(placement.Blend);
+        cmd.m_MarkOrder = placement.Order;
+        m_PendingEntityCommands.Add(std::move(cmd));
+    }
+
     void Scene::ScriptDestroyEntity(UUID entityID)
     {
         if (!entityID)
@@ -1490,6 +1516,18 @@ namespace OloEngine
                 presentation.Brightness = cmd.m_OverlaySettings.z;
                 presentation.Region = { glm::vec2(cmd.m_OverlayRegion), glm::vec2(cmd.m_OverlayRegion.z, cmd.m_OverlayRegion.w) };
                 (void)PlaceTerrainOverlay(*this, *terrain, cmd.m_Texture, presentation);
+                return;
+            }
+            case PendingEntityCommand::Kind::SetGroundMark:
+            {
+                GroundMarkPlacement placement;
+                placement.Centre = cmd.m_Translation;
+                placement.Size = cmd.m_Scale;
+                placement.Axis = glm::vec2(cmd.m_MarkSettings);
+                placement.Opacity = cmd.m_MarkSettings.z;
+                placement.Blend = static_cast<GroundMarkBlend>(cmd.m_MarkBlend);
+                placement.Order = cmd.m_MarkOrder;
+                (void)SetGroundMark(*this, cmd.m_EntityID, cmd.m_Texture, placement);
                 return;
             }
             case PendingEntityCommand::Kind::DestroyEntity:
@@ -2264,6 +2302,7 @@ namespace OloEngine
     {
         m_RejectedPhysicsWritebacks.clear();
         m_LastRenderedRuntimeView.reset();
+        m_ViewDriver.reset();
         TGuardValue<bool> stopping(m_BlockCheckpointLoad, true);
         OLO_PROFILE_SECTION_LEAVE(m_SessionProfileSection);
         m_SessionProfileSection = 0;
@@ -7714,6 +7753,13 @@ namespace OloEngine
         // In the editor's CPU-scope table (#1533): the once-per-frame half of a runtime
         // frame, beside the per-tick System:: scopes the gameplay schedule reports.
         OLO_PERF_SCOPE_AUTO("Scene::RenderRuntime");
+        // The camera's own step first (#2205), with this frame's time and input: everything below,
+        // the game module's presentation included, reads where the camera is now.
+        if (m_ViewDriver)
+        {
+            OLO_PERF_SCOPE_AUTO("Scene::StepViewDriver");
+            m_ViewDriver->StepView(*this, ts.GetSeconds());
+        }
         // The active game module's once-per-displayed-frame presentation (#1863),
         // render state built from its simulation state, which it only reads. A
         // throttled frame renders nothing, so it builds nothing either.
@@ -7737,11 +7783,12 @@ namespace OloEngine
         // Find the primary camera
         Camera const* mainCamera = nullptr;
         glm::mat4 cameraTransform;
-        // Remember the primary camera entity + whether it's the live fly-cam so
-        // the render-interpolation pass (below) can blend a gameplay camera's
-        // view but leave the display-rate fly-cam untouched (issue #502).
+        // Remember the primary camera entity + whether it moves at the display's
+        // rate (the live fly-cam, or a view driver's) so the render-interpolation
+        // pass (below) can blend a gameplay camera's view but leave a
+        // display-rate camera untouched (issue #502, #2205).
         entt::entity primaryCameraEntity = entt::null;
-        bool primaryCameraIsFlyCam = false;
+        bool primaryCameraIsDisplayRate = false;
         {
             for (const auto view = m_Registry.view<TransformComponent, CameraComponent>(); const auto entity : view)
             {
@@ -7814,7 +7861,9 @@ namespace OloEngine
                     mainCamera = &camera.Camera;
                     cameraTransform = transform.GetTransform();
                     primaryCameraEntity = entity;
-                    primaryCameraIsFlyCam = camera.RuntimeControl;
+                    primaryCameraIsDisplayRate = camera.RuntimeControl ||
+                                                 (m_ViewDriver && static_cast<u64>(m_ViewDriver->GetCamera()) ==
+                                                                      static_cast<u64>(Entity{ entity, this }.GetUUID()));
                     break;
                 }
             }
@@ -7864,7 +7913,7 @@ namespace OloEngine
         if (interpolateThisFrame)
         {
             OLO_PERF_SCOPE_AUTO("Scene::InterpolatePoses");
-            if (mainCamera && !primaryCameraIsFlyCam)
+            if (mainCamera && !primaryCameraIsDisplayRate)
             {
                 cameraTransform = GetInterpolatedLocalTransform(primaryCameraEntity);
             }
@@ -8668,6 +8717,10 @@ namespace OloEngine
     // (both the add here and the remove in the no-op block below).
     template<>
     void Scene::OnComponentAdded<Skeleton>(Entity, Skeleton&) {}
+
+    // A ground mark's draw order (Terrain/GroundMark.h): runtime only, so no `*Component` the generator sees.
+    template<>
+    void Scene::OnComponentAdded<GroundMarkDraw>(Entity, GroundMarkDraw&) {}
 
     template<>
     void Scene::OnComponentAdded<CinematicComponent>(Entity, CinematicComponent& component)
@@ -10007,7 +10060,7 @@ namespace OloEngine
         if (terrain.m_ChunkManager && terrain.m_ChunkManager->IsBuilt() && !terrain.m_NeedsRebuild)
             terrain.m_ChunkManager->QueueHeightEdit({ x, z, x + width, z + depth });
         else
-            terrain.m_NeedsRebuild = true;
+            terrain.m_NeedsRebuild = terrain.m_AutoSplatNeedsRebuild = true;
         if (auto* foliage = m_Registry.try_get<FoliageComponent>(terrainEntity))
             foliage->m_NeedsRebuild = true;
         if (terrain.m_VirtualTexture)
@@ -10345,11 +10398,19 @@ namespace OloEngine
 
             const auto* presentation = m_UIData->Find(entity);
             const auto* style = presentation && presentation->Style ? &*presentation->Style : nullptr;
+            // A widget with its own presentation is clipped by it, any other by its layout rect.
+            const bool scrolled = !(presentation && presentation->Clipped) && resolved.m_Clipped;
             if (presentation && presentation->Clipped)
             {
                 if (!presentation->Visible())
                     continue;
                 UIRenderer::PushClipRect(presentation->Min, presentation->Max - presentation->Min);
+            }
+            else if (scrolled)
+            {
+                if (!resolved.IsVisible())
+                    continue;
+                UIRenderer::PushClipRect(resolved.m_VisibleMin, resolved.m_VisibleMax - resolved.m_VisibleMin);
             }
             if (m_Registry.all_of<UIPanelComponent>(entity))
             {
@@ -10502,7 +10563,22 @@ namespace OloEngine
                         UIRenderer::PopClipRect();
                         UIRenderer::PushClipRect({ presentation->Min.x, top }, { presentation->Max.x - presentation->Min.x, presentation->ScrollBottom - top });
                     }
+                    else if (resolved.m_InScrollView)
+                    {
+                        // The list hangs below the field, past the field's own clip but not past the view's.
+                        if (resolved.m_ViewMax.x <= resolved.m_ViewMin.x || resolved.m_ViewMax.y <= resolved.m_ViewMin.y)
+                            return;
+                        if (scrolled)
+                            UIRenderer::PopClipRect();
+                        UIRenderer::PushClipRect(resolved.m_ViewMin, resolved.m_ViewMax - resolved.m_ViewMin);
+                    }
                     UIRenderer::DrawDropdownPopup(resolved.m_Position, resolved.m_Size, dropdown, eid, resolved.m_Scale);
+                    if (!clipped && resolved.m_InScrollView)
+                    {
+                        UIRenderer::PopClipRect();
+                        if (scrolled)
+                            UIRenderer::PushClipRect(resolved.m_VisibleMin, resolved.m_VisibleMax - resolved.m_VisibleMin);
+                    }
                     if (clipped)
                     {
                         UIRenderer::PopClipRect();
@@ -10538,7 +10614,7 @@ namespace OloEngine
             }
             if (presentation)
                 m_UIData->Draw(entity, resolved);
-            if (presentation && presentation->Clipped)
+            if ((presentation && presentation->Clipped) || scrolled)
                 UIRenderer::PopClipRect();
         }
         m_UIData->DrawTooltip(*this, { static_cast<f32>(m_ViewportWidth), static_cast<f32>(m_ViewportHeight) });
@@ -14593,6 +14669,8 @@ namespace OloEngine
                         settings.NormalBias = dirLight.m_ShadowNormalBias;
                         settings.MaxShadowDistance = dirLight.m_MaxShadowDistance;
                         settings.CascadeSplitLambda = dirLight.m_CascadeSplitLambda;
+                        settings.NormalBiasTexels = dirLight.m_ShadowNormalBiasTexels;
+                        settings.FirstCascadeDistance = dirLight.m_FirstCascadeDistance;
                         shadowMap.SetSettings(settings);
                         shadowMap.SetCascadeDebugEnabled(dirLight.m_CascadeDebugVisualization);
                     }
@@ -14836,12 +14914,23 @@ namespace OloEngine
                 // wrong frustum) is exactly what this tool has to be able to
                 // show. The visible consequence while frozen -- shadows only
                 // inside the frozen frustum -- is the honest picture.
+                //
+                // An authored first cascade grows with that camera's height over
+                // the terrain (#2215); where no terrain answers, the size stays.
+                std::optional<f32> heightAboveGround;
+                if (shadowMap.GetSettings().FirstCascadeDistance > 0.0f)
+                {
+                    const glm::vec3 eye = glm::inverse(Renderer3D::GetCullViewMatrix())[3];
+                    if (const auto ground = SampleTerrainGroundHeight(*this, eye.x, eye.z))
+                        heightAboveGround = eye.y - *ground;
+                }
                 shadowMap.ComputeCSMCascades(
                     directionalLightDir,
                     Renderer3D::GetCullViewMatrix(),
                     Renderer3D::GetCullProjectionMatrix(),
                     Renderer3D::GetCullNearClip(),
-                    Renderer3D::GetCullFarClip());
+                    Renderer3D::GetCullFarClip(),
+                    heightAboveGround);
             }
 
             // ---------------------------------------------------------------
@@ -15620,7 +15709,8 @@ namespace OloEngine
                         }
 
                         // Build chunks + quadtree
-                        if (!terrain.m_ChunkManager)
+                        const bool firstBuild = !terrain.m_ChunkManager;
+                        if (firstBuild)
                         {
                             terrain.m_ChunkManager = Ref<TerrainChunkManager>::Create();
                         }
@@ -15636,8 +15726,12 @@ namespace OloEngine
 
                         terrain.m_NeedsRebuild = false;
                         // The height field changed, so any auto-material splatmap
-                        // (derived from height/slope) must be regenerated too.
-                        terrain.m_AutoSplatNeedsRebuild = true;
+                        // (derived from height/slope) must be regenerated too. A
+                        // first build only realises the authored heights: the flag
+                        // says whether the weights already belong to them
+                        // (TerrainComponent::TakeMaterialOf).
+                        if (!firstBuild)
+                            terrain.m_AutoSplatNeedsRebuild = true;
 
                         // Foliage is PLACED on the height field — its x/z jitter,
                         // its slope gate and its ground height all sample the data
@@ -16001,7 +16095,8 @@ namespace OloEngine
                         foliage.m_Renderer->AdvanceRebuild();
                         foliage.m_Renderer->UpdateGroundCover(foliage.m_Layers, *terrain.m_TerrainData, terrain.m_Material.get(),
                                                               terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale,
-                                                              m_SnowSurface.get(), cameraPosition);
+                                                              Renderer3D::GetSnowSettings().Surface.Enabled ? m_SnowSurface.get() : nullptr,
+                                                              cameraPosition);
 
                         if (foliage.m_Renderer->UpdateStreamingResidency(foliage.m_Layers, cameraPosition))
                         {
@@ -18131,6 +18226,11 @@ namespace OloEngine
                 for (auto entity : decalView)
                 {
                     auto const& decal = decalView.get<DecalComponent>(entity);
+                    // A ground mark has a place in the drawing order and may dye the ground
+                    // instead of covering it. One that has faded out costs no draw.
+                    const auto* mark = m_Registry.try_get<GroundMarkDraw>(entity);
+                    if (mark && !(decal.m_Color.a > 0.0f))
+                        continue;
 
                     // Clamp decal size to a minimum epsilon to prevent singular
                     // (non-invertible) transforms that produce NaN/Inf.
@@ -18170,7 +18270,7 @@ namespace OloEngine
                         decal.m_Mode == DecalMode::RMA ? mapOrFallback(decal.m_RMATexture, white) : RHI::NullResource;
 
                     glm::vec4 decalParams = glm::vec4(
-                        decal.m_FadeDistance, decal.m_NormalAngleThreshold, 0.0f, 0.0f);
+                        decal.m_FadeDistance, decal.m_NormalAngleThreshold, 0.0f, decal.m_ClassPatternPeriod);
 
                     auto* packet = Renderer3D::DrawDecal(
                         decalTransform,
@@ -18182,7 +18282,9 @@ namespace OloEngine
                         rmaTextureID,
                         static_cast<DrawDecalCommand::DecalMode>(decal.m_Mode),
                         decal.m_Transparent,
-                        static_cast<i32>(std::to_underlying(entity)));
+                        static_cast<i32>(std::to_underlying(entity)),
+                        mark ? Renderer3D::DecalMark{ .Order = mark->Order, .Dye = mark->Blend == GroundMarkBlend::Dye, .Active = true }
+                             : Renderer3D::DecalMark{});
 
                     if (packet)
                     {
@@ -18723,6 +18825,7 @@ namespace OloEngine
             auto view = m_Registry.view<InstancedMeshComponent>();
             // Reuse one list across owners and submeshes.
             TArray<u32> drawLinks;
+            TArray<InstanceData> nearInstances; // an owner's, when CullDistance leaves some out
             for (auto entity : view)
             {
                 auto& imc = view.get<InstancedMeshComponent>(entity);
@@ -18745,8 +18848,7 @@ namespace OloEngine
                 }
 
                 const InstanceData* instData = resolved.data();
-                const sizet totalCount = resolved.size();
-                const sizet assetCount = totalCount - inlineCount;
+                sizet totalCount = resolved.size();
 
                 // An instance colour tints the base colour with its rgb; its
                 // alpha is not applied (issue #1691, InstanceData.h). Say so
@@ -18817,6 +18919,18 @@ namespace OloEngine
                 // whether to run at all, and clearing it is just another state
                 // the fill has to converge on.
                 ReconcileInstancedLightmapRegions(entity, imc, inlineCount, totalCount);
+
+                // After the lightmap lanes, which every instance keeps whether it is near or not.
+                const auto nearby = InstancedMeshComponent::WithinCullDistance(resolved, Renderer3D::GetCullViewPosition(), imc.CullDistance,
+                                                                               nearInstances, inlineCount);
+                if (nearby.empty())
+                {
+                    if (crowd && m_Registry.all_of<MeshComponent, SkeletonComponent, AnimationStateComponent>(entity))
+                        crowdOwners.insert(entity);
+                    continue;
+                }
+                instData = nearby.data();
+                totalCount = nearby.size();
 
                 // One decision for the draw AND the canonical material record
                 // (issue #992): the instanced path never consults the imported
@@ -18916,7 +19030,7 @@ namespace OloEngine
                         auto* packet = Renderer3D::DrawMeshInstanced(
                             submesh,
                             std::span<const InstanceData>(instData, totalCount),
-                            material, true, ownerKey, { drawLinks.GetData(), static_cast<sizet>(drawLinks.Num()) });
+                            material, true, ownerKey, { drawLinks.GetData(), static_cast<sizet>(drawLinks.Num()) }, imc.FrustumCullPerInstance);
                         if (packet)
                             Renderer3D::SubmitPacket(packet);
 

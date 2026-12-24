@@ -2,9 +2,11 @@
 
 #include "OloEngine/Snow/SnowSurfaceMap.h"
 
+#include "OloEngine/Math/Math.h"
 #include "OloEngine/Renderer/Texture.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <numbers>
 
@@ -16,6 +18,14 @@ namespace OloEngine
         // tenth of the uploads a per-frame ease would make.
         constexpr f32 kStepSeconds = 0.1f;
         constexpr f32 kEasePerSecond = 2.2f;
+
+        // One count for all maps, so a consumer that remembers a revision also sees
+        // that the map behind it was replaced.
+        u64 NextRevision()
+        {
+            static std::atomic<u64> s_Last{ 0 };
+            return ++s_Last;
+        }
 
         u8 EncodeShare(f32 value)
         {
@@ -70,7 +80,7 @@ namespace OloEngine
     {
         const f32 determinant = edgeU.x * edgeV.y - edgeU.y * edgeV.x;
         const bool finite = std::isfinite(origin.x) && std::isfinite(origin.y) && std::isfinite(determinant);
-        if (columns == 0 || rows == 0 || !finite || std::abs(determinant) < 1e-6f)
+        if (columns == 0 || rows == 0 || columns > kMaxSide || rows > kMaxSide || !finite || std::abs(determinant) < 1e-6f)
             return false;
         // The inverse of [edgeU edgeV], applied to (point - origin).
         const glm::vec2 rowU = glm::vec2(edgeV.y, -edgeV.x) / determinant;
@@ -86,7 +96,7 @@ namespace OloEngine
             m_Presented = m_Target;
             m_Settled = true;
             m_StateDirty = true;
-            ++m_Revision;
+            m_Revision = NextRevision();
         }
         m_Origin = origin;
         m_EdgeU = edgeU;
@@ -112,7 +122,7 @@ namespace OloEngine
         m_Presented = m_Target;
         m_Settled = true;
         m_StateDirty = true;
-        ++m_Revision;
+        m_Revision = NextRevision();
         m_SinceStep = 0.0f;
     }
 
@@ -142,7 +152,7 @@ namespace OloEngine
         }
         m_Settled = settled;
         m_StateDirty = true;
-        ++m_Revision;
+        m_Revision = NextRevision();
     }
 
     void SnowSurfaceMap::SetRuns(std::span<const Run> runs, u32 resolution)
@@ -155,16 +165,22 @@ namespace OloEngine
         const f32 height = glm::length(m_EdgeV);
         if (runs.empty() || resolution == 0 || m_Columns == 0)
             return;
+        if (resolution > kMaxSide)
+        {
+            OLO_CORE_ERROR("SnowSurfaceMap: a run map of {} texels is over the limit of {}; no run is drawn", resolution, kMaxSide);
+            return;
+        }
         const f32 longer = std::max(width, height);
         m_RunColumns = std::max(1u, static_cast<u32>(std::lround(static_cast<f32>(resolution) * width / longer)));
         m_RunRows = std::max(1u, static_cast<u32>(std::lround(static_cast<f32>(resolution) * height / longer)));
-        m_Runs.Init(glm::vec4(0.0f, 0.0f, -kRunFar, 0.0f), static_cast<i32>(m_RunColumns * m_RunRows));
-
         const glm::vec2 texelU = m_EdgeU / static_cast<f32>(m_RunColumns);
         const glm::vec2 texelV = m_EdgeV / static_cast<f32>(m_RunRows);
         const f32 texel = std::max(glm::length(texelU), glm::length(texelV));
         // A filtered read inside the run must touch only texels that know it.
         const f32 margin = 2.5f * texel;
+        // No nearer than the furthest edge distance kept below, or a coarse map drops the
+        // texels around a run and a filtered read finds the run between them.
+        m_Runs.Init(glm::vec4(0.0f, 0.0f, -std::max(kRunFar, margin), 0.0f), static_cast<i32>(m_RunColumns * m_RunRows));
         const glm::vec2 perMetreU(m_WorldToU.x * static_cast<f32>(m_RunColumns), m_WorldToU.y * static_cast<f32>(m_RunColumns));
         const glm::vec2 perMetreV(m_WorldToV.x * static_cast<f32>(m_RunRows), m_WorldToV.y * static_cast<f32>(m_RunRows));
         const auto toTexel = [&](glm::vec2 point)
@@ -222,12 +238,21 @@ namespace OloEngine
     {
         if (!std::isfinite(lowestY) || !std::isfinite(highestY) || !(highestY > lowestY))
             return;
-        m_OutsideRange = { lowestY, highestY };
         // Through the cell encoding, which bounds every share.
         const State bounded = Decode(Encode(typical));
-        m_OutsideTypical = { bounded.Powder, bounded.Wet, bounded.Canopy };
-        for (sizet i = 0; i < depthMetres.size(); ++i)
-            m_OutsideDepth[i] = std::isfinite(depthMetres[i]) ? std::clamp(depthMetres[i], 0.0f, kMaxDepthMetres) : 0.0f;
+        const glm::vec2 range(lowestY, highestY);
+        const glm::vec3 shares(bounded.Powder, bounded.Wet, bounded.Canopy);
+        std::array<f32, 8> depths{};
+        for (sizet i = 0; i < depths.size(); ++i)
+            depths[i] = std::isfinite(depthMetres[i]) ? std::clamp(depthMetres[i], 0.0f, kMaxDepthMetres) : 0.0f;
+        // A game may call this every frame.
+        if (Math::BitwiseEqual(range, m_OutsideRange) && Math::BitwiseEqual(shares, m_OutsideTypical) &&
+            Math::BitwiseEqual(depths, m_OutsideDepth))
+            return;
+        m_OutsideRange = range;
+        m_OutsideTypical = shares;
+        m_OutsideDepth = depths;
+        m_Revision = NextRevision();
     }
 
     std::optional<glm::vec2> SnowSurfaceMap::ToMap(glm::vec2 worldXZ) const
@@ -242,9 +267,25 @@ namespace OloEngine
     SnowSurfaceMap::State SnowSurfaceMap::SampleState(glm::vec2 worldXZ) const
     {
         const auto uv = ToMap(worldXZ);
-        if (!uv)
-            return {};
-        const glm::vec2 cell = *uv * glm::vec2(static_cast<f32>(m_Columns), static_cast<f32>(m_Rows)) - 0.5f;
+        return uv ? SampleCells(*uv) : State{};
+    }
+
+    f32 SnowSurfaceMap::SampleDepth(glm::vec3 world) const
+    {
+        const glm::vec3 p(world.x, world.z, 1.0f);
+        const glm::vec2 uv(glm::dot(m_WorldToU, p), glm::dot(m_WorldToV, p));
+        const glm::vec2 beyond = glm::max(glm::max(-uv, uv - 1.0f), glm::vec2(0.0f)) *
+                                 glm::vec2(static_cast<f32>(m_Columns), static_cast<f32>(m_Rows));
+        const f32 outside = glm::smoothstep(0.0f, kOutsideBlendCells, glm::length(beyond));
+        if (m_Columns == 0 || !(outside < 1.0f)) // not a number is outside too
+            return SampleOutside(world.y);
+        const f32 depth = SampleCells(uv).DepthMetres;
+        return outside > 0.0f ? std::lerp(depth, SampleOutside(world.y), outside) : depth;
+    }
+
+    SnowSurfaceMap::State SnowSurfaceMap::SampleCells(glm::vec2 uv) const
+    {
+        const glm::vec2 cell = uv * glm::vec2(static_cast<f32>(m_Columns), static_cast<f32>(m_Rows)) - 0.5f;
         const glm::vec2 base = glm::floor(cell);
         const auto across = SplineWeights(cell.x - base.x);
         const auto down = SplineWeights(cell.y - base.y);
@@ -301,7 +342,9 @@ namespace OloEngine
 
     f32 SnowSurfaceMap::SampleOutside(f32 worldY) const
     {
-        const f32 t = std::clamp((worldY - m_OutsideRange.x) / (m_OutsideRange.y - m_OutsideRange.x), 0.0f, 1.0f) * 7.0f;
+        if (std::isnan(worldY))
+            return 0.0f;
+        const f32 t = std::clamp((worldY - m_OutsideRange.x) / std::max(m_OutsideRange.y - m_OutsideRange.x, 1e-3f), 0.0f, 1.0f) * 7.0f;
         const auto index = std::min(static_cast<sizet>(t), sizet{ 6 });
         return std::lerp(m_OutsideDepth[index], m_OutsideDepth[index + 1], t - static_cast<f32>(index));
     }

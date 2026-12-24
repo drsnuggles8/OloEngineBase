@@ -93,6 +93,12 @@ Height comes from `TerrainData::GetHeightAt`, slope from
 then normalize, so transitions blend; a texel that no rule claims falls back to
 layer 0 (never an all-zero/black splat weight).
 
+The brush can paint over generated weights. The strokes last until the rules run
+again: after a changed height field, rule or resolution. Play and a loaded save
+build the terrain in another world, with splatmaps of its own, and keep the
+strokes when the ground and the rules are the same
+(`TerrainComponent::TakeMaterialOf`).
+
 `MakeDefaultLayers()` + `MakeDefaultRules()` provide a ready sand/grass/rock/snow
 biome (solid colours — no texture files needed) so "enable procedural + auto
 material" yields a textured planet out of the box.
@@ -364,6 +370,9 @@ no projection stretches it and the same ledge stands there from every distance.
   (`include/TerrainLedgeShape.glsl`). The outline breaks up and ledges cast shadows. It needs
   `TessellationEnabled` and a splat map; recipe terrains (`ContinuousLod`) keep the smooth surface. Every pass that draws the terrain must apply the same shift, or shadows and depth
   part from the picture.
+- Level rock has blocks and cracks but no risers: a face needs a direction, and they fade in from 3 to 14 degrees.
+- Chunks are culled against a frustum grown by `TerrainSurfaceShading::kLedgeReach`. A larger term in
+  `oloTerrainLedgeOffset` needs a larger reach.
 - Collision, picking and planting use the height map, without the shift.
 - A ledged layer takes no part in the enlarged far detail (`oloTerrainApplyFarDetail`).
 - If a new layer field seems to do nothing, an older build may have written the scene's `.scenebin` sidecar
@@ -378,6 +387,13 @@ Two `FoliageLayer` fields let a layer cover steep ground with scanned rock:
   and snow settles on it by slope (`oloStoneSnowCoverFromUp`) instead of clumping as it does on boughs.
 
 Let the pieces overlap and give them edges that dive into the ground, or the slope shows between them as a flat picture.
+
+### Where single trees become a colour of the ground
+
+Between a layer's `FadeStartDistance` and `ViewDistance` its trees shrink away and the forest's colour takes over
+(`oloTerrainApplyMacroMap`). The colour fills exactly what the trees leave open, so it has to know how fast they go:
+the exponent 1.8 fits the solid fade (`FoliageLod::SolidShare`). Change one with the other, or the ground shows
+through as a ring round the camera. `Forest.TheForestStaysClosedWhereItsTreesBecomeAColour` holds them together.
 
 ### Ground cover around the camera
 

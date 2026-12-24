@@ -50,6 +50,7 @@ Each entry is one sentence stating the rule. The story that taught it is inside 
 - [verification-workload-attribution.md](verification-workload-attribution.md): use Release with symbols for live verification, preserve the full workload, and separate CPU overhead from GPU shadow cost.
 - [procedural-generator-golden-coupling.md](procedural-generator-golden-coupling.md): a generator fix and its golden rebake ship in the same PR.
 - [generated-evidence-stays-out-of-git.md](generated-evidence-stays-out-of-git.md): commit what a test reads, never what it writes; evidence output stays in its ignored directory.
+- [a-quiet-process-is-not-a-hung-one.md](a-quiet-process-is-not-a-hung-one.md): before you call a run hung, look for a frame, row or counter that still moves (CPU time only shows that it is busy) and check which buffer or parked loop its silence comes from.
 - [timed-wait-test-assertions.md](timed-wait-test-assertions.md): measure timed waits in microseconds and assert one-sided.
 - [evidence-captures-count-frames-not-wall-time.md](evidence-captures-count-frames-not-wall-time.md): wait for a streamed load without ticking, or settle streaming before frame-counted arms; a capture after a ticking wall-clock wait depends on load speed.
 - [thread-local-lifetime-at-exit.md](thread-local-lifetime-at-exit.md): keep the "is it still alive?" signal in a trivially destructible `thread_local`; a destroyed one is not readable.
@@ -131,7 +132,7 @@ Each entry is one sentence stating the rule. The story that taught it is inside 
 - [windows-sccache-warm-reuse.md](windows-sccache-warm-reuse.md): require native compiler statistics after a complete warm restore.
 - [self-hosted-ccache-slot-multiplier.md](self-hosted-ccache-slot-multiplier.md): size a self-hosted compiler cache by configurations x the runner slots that can build them.
 - [cache-entry-version-is-the-path-string.md](cache-entry-version-is-the-path-string.md): a cache's restore and its save must be handed the same path string, character for character.
-- [compiler-cache-uncacheable-compiles.md](compiler-cache-uncacheable-compiles.md): print the cache statistics after every CI build and read the uncacheable line.
+- [compiler-cache-uncacheable-compiles.md](compiler-cache-uncacheable-compiles.md): print the cache statistics after every CI build and read the uncacheable line, and keep commit hashes and worktree paths out of target definitions.
 - [ccache-pch-result-key-collision.md](ccache-pch-result-key-collision.md): never let ccache's `base_dir` share a precompiled header across checkout roots; run the PCH-producing compile without it.
 - [shader-pack-bake.md](shader-pack-bake.md): the CI-baked `.osp` pack, its content-hash invalidation, and why a fresh worktree does not fetch it.
 - [steamworks-platform-integration.md](steamworks-platform-integration.md): the SDK is developer-supplied, CI builds a stub, and exactly one TU may include a Valve header.
@@ -171,6 +172,7 @@ Each entry is one sentence stating the rule. The story that taught it is inside 
 - [vulkan-parallel-cascade-recording-fault.md](vulkan-parallel-cascade-recording-fault.md): bisect a Vulkan parallel-recording fault by forcing one region inline at a time.
 - [shared-uniform-binding-bind-before-dispatch.md](shared-uniform-binding-bind-before-dispatch.md): call `Bind()` on a uniform buffer before every dispatch that reads it when its binding point is shared.
 - [gpuav-rewrites-the-usage-it-judges-you-against.md](gpuav-rewrites-the-usage-it-judges-you-against.md): attribute a validation message to a layer configuration before changing engine code.
+- [vulkan-heap-offset-zero-is-the-drivers.md](vulkan-heap-offset-zero-is-the-drivers.md): no offset below the slot region may reach a shader that indexes the descriptor heap.
 - [vulkan-shader-heap-indexing.md](vulkan-shader-heap-indexing.md): only a shader with no OpenGL twin may index the descriptor heap for any texture.
 - [gpu-path-tracer.md](gpu-path-tracer.md): the GPU reference path tracer mirrors the CPU one term by term, so a change to either tracer's transport is a change to both.
 - [gl-global-setter-resets-indexed-state.md](gl-global-setter-resets-indexed-state.md): `glColorMask` and `glEnable(GL_BLEND)` are indexed calls for every draw buffer; never port one as a fallback.
@@ -230,7 +232,7 @@ Each entry is one sentence stating the rule. The story that taught it is inside 
 - [distance-impostor-reflection-probes.md](distance-impostor-reflection-probes.md): one encoding contract is mirrored in three places, and a miss sentinel must not shade from stale sky.
 - [foliage-impostor-card-rendering.md](foliage-impostor-card-rendering.md): separate the three ways impostor cards go missing by reading PNGs from several azimuths.
 - [vegetation-asset-import.md](vegetation-asset-import.md): modelled foliage cannot be decimated, so bake its cards out of the scan.
-- [foliage-lod-transition-coverage.md](foliage-lod-transition-coverage.md): put a thinning fade band above the keep threshold and compensate the effective keep fraction, not the raw one.
+- [foliage-lod-transition-coverage.md](foliage-lod-transition-coverage.md): put a thinning fade band above the keep threshold, compensate the effective keep fraction, and give a layer drawn without a temporal resolve the solid fade.
 - [foliage-hierarchical-wind.md](../guides/foliage-hierarchical-wind.md): share deformation across raster passes, bound square impostor corners.
 - [foliage-interaction-bending.md](../guides/foliage-interaction-bending.md): express a recovery in seconds and integrate the spring analytically, and make an empty influence set contribute exactly zero.
 - [procedural-scatter-hash-and-habitat-rules.md](procedural-scatter-hash-and-habitat-rules.md): judge a placement hash by its distinct-offset count, and default every new scatter rule to the multiplicative identity.
@@ -241,6 +243,7 @@ Each entry is one sentence stating the rule. The story that taught it is inside 
 - [light-path-photometric-parity.md](light-path-photometric-parity.md): the three light evaluators must agree, and a dropped GPU struct field is a dead knob.
 - [forward-deferred-parity-measurement.md](forward-deferred-parity-measurement.md): before blaming a shading function for a Forward/Deferred difference, turn off everything the paths apply differently.
 - [directional-shadow-ownership.md](directional-shadow-ownership.md): the directional cascades belong to light 0 alone.
+- [cascades-keep-a-mountain-beyond-their-depth-range.md](cascades-keep-a-mountain-beyond-their-depth-range.md): never drop terrain from a cascade only because it stands too far toward the light.
 - [requested-shadow-map-is-written-every-frame.md](requested-shadow-map-is-written-every-frame.md): a light that requested shadows gets its map written that frame, casters or not, and an empty cascade is cleared.
 - [lighting-signal-contract.md](lighting-signal-contract.md): every lit-surface term has one owner, never two additive estimates.
 - [volumetric-cloud-debugging.md](volumetric-cloud-debugging.md): eight causes of a uniform veil, and how to tell "darker" from "directionally darker".
@@ -302,6 +305,7 @@ Each entry is one sentence stating the rule. The story that taught it is inside 
 - [editor-input-coordinates-and-imgui-viewports.md](editor-input-coordinates-and-imgui-viewports.md): editor window coordinates are physical pixels on Windows, and synthetic input has to name the ImGui viewport it hovers.
 - [mcp-protocol-eras.md](mcp-protocol-eras.md): the stateless core is a second transport; adding `server/discover` alone breaks working clients.
 - [automation-build-invocation.md](automation-build-invocation.md): a build started from inside the editor goes through `build-lock.ps1` or it does not happen.
+- [build-pause.md](build-pause.md): the lock freezes running builds while a GPU timing run measures and resumes them after; never kill a paused build, and list any new build step that has a time limit.
 - [automation-event-bus.md](automation-event-bus.md): an event carries identities, never a read's content, and only a mutating command publishes its completion.
 - [claude-code-mods.md](claude-code-mods.md): an agent-process rule broken more than once is held by a Claude Code mod in `.claude/mods/`, not by another memory note.
 - [codex-hook-adapter.md](codex-hook-adapter.md): Codex workers get the mods' guards through one Codex command hook, installed from the base checkout and trusted once by the owner, never through a plugin registration.

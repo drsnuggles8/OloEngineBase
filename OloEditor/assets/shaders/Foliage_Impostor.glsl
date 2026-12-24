@@ -115,7 +115,7 @@ layout(std140, binding = 6) uniform ShadowData {
     int u_CascadeDebugEnabled;
     int u_SoftShadowMode;
     float u_AtlasDepthBiasTexels;
-    int _shadowPad2;
+    float u_ShadowNormalBiasTexels; // cascades' normal offset, in TEXELS of the cascade sampled (#2215)
 };
 
 #ifdef OLO_BINDLESS
@@ -179,15 +179,20 @@ void main()
 
     // Snow, by the call the near tree makes (issue #2165): the atlas normal, turned
     // to the viewer, is the side the eye sees.
-    float snowLoad = oloFoliageSnowLoad(v_PivotWorld.xz + u_WindFlags.xz);
+    // Neither snow nor shade while the wind is shown as a colour, as in the G-Buffer twin.
+    bool windShown = u_WindWeights.w > 0.5;
+    float snowLoad = windShown ? 0.0 : oloFoliageSnowLoad(v_PivotWorld.xz + u_WindFlags.xz);
     float snowCover = oloFoliageSnowCoverSpread(snowLoad, N, card.NormalLength, V, v_CardWorld - v_PivotWorld);
     vec2 foot = v_PivotWorld.xz + u_WindFlags.xz;
     if (!oloFoliageSnowOnStone())
         snowCover = oloImpostorCrownSnow(snowCover, oloFoliageSnowLump(v_CardWorld - v_PivotWorld, foot),
                                      oloFoliageSnowNoise(vec3(foot.x, 3.7, foot.y) * 0.9));
-    oloFoliageSnowApply(snowCover, snowLoad, card.Albedo, N, roughness, leafThickness);
-    if (u_WindWeights.w <= 0.5 && !oloFoliageSnowOnStone())
-        card.Albedo *= oloImpostorCrownShade();
+    if (!windShown)
+    {
+        oloFoliageSnowApply(snowCover, snowLoad, card.Albedo, N, roughness, leafThickness);
+        if (!oloFoliageSnowOnStone())
+            card.Albedo *= oloImpostorCrownShade();
+    }
 
     float viewDepth = (u_View * vec4(v_CardWorld, 1.0)).z;
 
@@ -224,7 +229,7 @@ void main()
                 shadow = calculateCascadedShadowFactorCSM(
                     u_ShadowMapCSM, u_ShadowMapCSMRaw, v_CardWorld, Ns, viewDepth,
                     u_DirectionalLightSpaceMatrices, u_CascadePlaneDistances,
-                    u_ShadowParams, u_ShadowMapResolution, u_SoftShadowMode);
+                    u_ShadowParams, u_ShadowNormalBiasTexels, u_ShadowMapResolution, u_SoftShadowMode);
             }
         }
         else if (lightType == SPOT_LIGHT)
@@ -296,7 +301,6 @@ void main()
     OloSurfaceLighting ambientSplit = evaluateAmbientLadderSplitEx(
         vec4(0.0), v_CardWorld, N, V, card.Albedo, metallic, roughness, u_IrradianceMap, u_BRDFLutMap, prefilteredColor,
         foliageEnableIBL, u_LeafIds.w > 0.5, u_LeafIds.z);
-    vec3 ambient = oloSurfaceLightingSum(ambientSplit);
 
     if (isLeaf && u_LeafIds.y > 0.5)
     {
@@ -305,15 +309,16 @@ void main()
     }
 
     // Screen-space AO on the ambient term only, as DeferredLighting applies it
-    // to the G-Buffer twin: ambient * (ao * screenAO), with direct light and
+    // to the G-Buffer twin (oloComposeReflectedLighting), with direct light and
     // both halves of the transmission untouched (issue #1474).
-    float ambientVisibility = ao * oloForwardScreenSpaceAO(gl_FragCoord.xy);
-    vec3 litColor = ambient * ambientVisibility + oloSurfaceLightingSum(Lo) + transmitted;
+    float ambientVisibility = oloAmbientVisibility(ao, oloForwardScreenSpaceAO(gl_FragCoord.xy));
+    OloSurfaceLighting seenAmbient = OloSurfaceLighting(ambientSplit.Diffuse * oloBouncedVisibility(ambientVisibility, card.Albedo),
+                                                        ambientSplit.Specular * ambientVisibility);
+    vec3 litColor = oloSurfaceLightingSum(seenAmbient) + oloSurfaceLightingSum(Lo) + transmitted;
     // The lighting tap's terms (issue #1526): this shader composes its own sum,
     // so it records the partition from its halves (transmission is the
     // remainder) and swaps the tapped term in at the output below.
-    oloRecordLightingTapTerms(Lo.Diffuse, Lo.Specular, ambientSplit.Diffuse * ambientVisibility,
-                              ambientSplit.Specular * ambientVisibility, transmitted);
+    oloRecordLightingTapTerms(Lo.Diffuse, Lo.Specular, seenAmbient.Diffuse, seenAmbient.Specular, transmitted);
 
     // Foliage blends are OFF (opaque alpha-tested), so this alpha is never
     // seen; the visible fade is the discard SampleImpostorCard applies.

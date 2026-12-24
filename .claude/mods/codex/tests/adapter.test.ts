@@ -369,6 +369,28 @@ test('many writer processes at once lose no run, and each key keeps its latest: 
   }
 })
 
+test('a record that stays unreadable is reported soon, also when the clock is set back', { skip: process.platform !== 'win32' }, async () => {
+  const { base } = setup()
+  const dir = join(base, 'state', 'm')
+  await new RecordStore(dir).set('k', 1)
+  const record = join(dir, readdirSync(dir)[0]!)
+  const everyone = '*S-1-1-0'
+  const icacls = (...args: string[]) => assert.equal(spawnSync('icacls', [record, ...args]).status, 0)
+  icacls('/deny', `${everyone}:(RD)`)
+  const realNow = Date.now
+  const start = performance.now()
+  let calls = 0
+  Date.now = () => realNow() - (calls++ > 1 ? 20_000 : 0) // set back in the middle of the wait
+  try {
+    await assert.rejects(new RecordStore(dir).get('k'), { code: 'EPERM' })
+  } finally {
+    Date.now = realNow
+    icacls('/remove:d', everyone)
+  }
+  assert.ok(performance.now() - start < 5000, `took ${Math.round(performance.now() - start)} ms`)
+  assert.equal(await new RecordStore(dir).get('k'), 1)
+})
+
 test('RecordStore compacts past 32 committed records without competing writers, preserving all values', async () => {
   const { base } = setup()
   const dir = join(base, 'state', 'm')

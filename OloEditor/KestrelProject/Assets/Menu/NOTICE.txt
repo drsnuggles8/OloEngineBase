@@ -1,0 +1,30 @@
+Pictures of the main menu and of the loading screen (#2208).
+
+Evening.jpg   the start valley from the air in evening light, behind the main menu
+Poster.jpg    the same valley as a poster, while the game loads
+Shade.png     a dark edge under the menu's text: KESTREL's own
+
+Evening.jpg and Poster.jpg were drawn from the valley's terrain files without the engine. Lamps, lift, houses,
+chair and lettering are KESTREL's own work. The ground comes from three third-party sources:
+
+1. Copernicus DEM GLO-30
+produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018
+provided under COPERNICUS by the European Union and ESA; all rights reserved
+The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for
+any use of the Copernicus WorldDEM-30
+Licence and source: Assets/Terrain/SliceValley/NOTICE.txt
+
+2. ALS DTM of the Austrian survey office
+Data source: Bundesamt für Eich- und Vermessungswesen (BEV), ALS DTM, 1 m height raster, reference date
+15 September 2024, https://doi.org/10.48677/5f1a1cd9-1690-4b48-87ba-81016ce006fd
+Licence: Creative Commons Attribution 4.0 International, https://creativecommons.org/licenses/by/4.0/
+Changed: resampled, merged with other elevation data, drawn as a picture.
+
+3. Orthophoto of the Austrian survey office
+Data source: Bundesamt für Eich- und Vermessungswesen (BEV), Digitales Orthophoto Farbe und Infrarot (DOP RGBI),
+Operat 2024260, flown 30 July 2024, https://doi.org/10.48677/01499a91-34b3-4a14-a728-89a0bd397529
+Licence: Creative Commons Attribution 4.0 International, https://creativecommons.org/licenses/by/4.0/
+Changed: the brightness of eight patches of turf, evened out and joined into a repeating tile.
+
+The BEV does not endorse KESTREL or OloEngine. The lettering is Jost, SIL Open Font License 1.1
+(Assets/Credits/FONTS.txt).

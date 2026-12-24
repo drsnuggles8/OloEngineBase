@@ -63,6 +63,21 @@ TEST(QualityTiering, ApplyWritesPostProcessSettings)
     EXPECT_EQ(pp.ChromaticAberrationEnabled, tiering.ChromaticAberrationEnabled);
 }
 
+TEST(QualityTiering, NoPresetBlursThePicture)
+{
+    // A preset buys quality; depth of field, motion blur and colour fringes are a
+    // look (#2204). Ultra switched all three on over scenes that set no focus, and
+    // a camera hundreds of metres away saw everything out of focus. A project's own
+    // Custom tier may still ask for them.
+    for (const auto preset : { QualityPreset::Low, QualityPreset::Medium, QualityPreset::High, QualityPreset::Ultra, QualityPreset::Custom })
+    {
+        const auto tier = GetPresetSettings(preset);
+        EXPECT_FALSE(tier.DOFEnabled) << QualityPresetToString(preset);
+        EXPECT_FALSE(tier.MotionBlurEnabled) << QualityPresetToString(preset);
+        EXPECT_FALSE(tier.ChromaticAberrationEnabled) << QualityPresetToString(preset);
+    }
+}
+
 TEST(QualityTiering, AuthoredNoAOOverridesThePreset)
 {
     const auto tiering = GetPresetSettings(QualityPreset::High);

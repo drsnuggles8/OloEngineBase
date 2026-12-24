@@ -210,6 +210,9 @@ namespace OloEngine
         void SyncPrefsFromMembers();
 
         void SetEditorScene(const Ref<Scene>& scene, bool clearHistory = true);
+        // Another scene became the active one. Not for Play and Simulate, which swap to a
+        // copy of the scene that is already open, nor for the Stop that returns from it.
+        void MarkSceneInstalled();
         void FitEditorCameraClipToScene(const Scene& scene);
         void ApplyEditorHistory(bool redo);
         // Push the live RendererSettings (rendering path, culling, Forward+/depth-prepass
@@ -363,6 +366,11 @@ namespace OloEngine
         // window. Shared by the IsCaptureUnready context hook and the liveness
         // snapshot so the two can never disagree.
         [[nodiscard]] bool IsViewportCaptureUnready() const;
+        [[nodiscard]] MCP::McpCameraPose GetMcpCameraPose() const;
+        // The editor camera was placed, not moved: what the frames before drew is no history for it.
+        void CutCameraHistory();
+        // Called where OnUpdate hands the active scene its camera, on a frame that renders.
+        void RecordMcpRenderedView(bool editorCamera);
 
         // ---- MCP editor selection (olo_editor_select_entity, issue #607) --------
         // Select/clear the Scene Hierarchy panel's selection so the Properties
@@ -546,10 +554,13 @@ namespace OloEngine
         u64 m_FrameIndex = 0;
         // Frames that rendered, and their count when the active scene was
         // installed (#1591): a scene-load wait counts the new scene's rendered
-        // frames. SetEditorScene marks the install; the next OnUpdate stamps it.
+        // frames. MarkSceneInstalled marks the install; the next OnUpdate stamps it.
         u64 m_RenderedFrames = 0;
         u64 m_SceneInstalledFrame = 0;
         bool m_SceneInstallPending = false;
+        MCP::McpRenderedView m_McpRenderedView;
+        u64 m_SceneInstallations = 0;      // scenes installed so far; names the current one
+        u64 m_EditorSceneInstallation = 0; // m_EditorScene's own; differs once Play has switched scenes
         // The groom pass's frame tick at the last OnUpdate, and the coats the
         // last frame left waiting for their first build (#1591).
         u64 m_GroomFrameTick = 0;

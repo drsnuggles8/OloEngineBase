@@ -71,8 +71,9 @@ namespace OloEngine::TerrainSurfaceShading
     }
 
     // The furthest a ledge moves the surface, in ledge heights: every term of
-    // oloTerrainLedgeOffset at its largest.
-    inline constexpr f32 kLedgeReach = 0.8f;
+    // oloTerrainLedgeOffset at its largest. Inwards, which is the longer way: the bay, the
+    // cleft, and the foot of a bed in its deepest block, at both sizes of beds.
+    inline constexpr f32 kLedgeReach = 0.5f * 0.35f + 0.35f + (1.0f + 0.27f) * (0.32f * 0.45f + 0.40f * 0.5f);
 
     // ── UBO packing ─────────────────────────────────────────────────────────
 

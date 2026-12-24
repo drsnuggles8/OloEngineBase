@@ -2,6 +2,7 @@
 
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionGround.h"
+#include "Kestrel/Construction/KestrelTrailLine.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Lifts/KestrelLiftLine.h"
 
@@ -9,10 +10,22 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace Kestrel::PisteNetwork
 {
     inline constexpr std::string_view kBuildTrail = "Kestrel.BuildTrail";
+
+    // TrailCommand::Flags.
+    enum TrailFlag : u32
+    {
+        // The sections follow one curve through the points (KestrelTrailLine.h) instead of running
+        // straight from point to point.
+        kSmoothTrail = 1u << 0,
+        // FitTrail only, never in a command: advertise the grade the line is assessed at. Advertised
+        // names any rating of the convention to choose from.
+        kChooseRating = 1u << 1,
+    };
 
     struct TrailCommand
     {
@@ -27,21 +40,87 @@ namespace Kestrel::PisteNetwork
         std::array<Point, Construction::kMaxShapePoints> Points{};
         std::array<u32, Construction::kMaxShapePoints> WidthsCm{};
         std::array<char, kPisteNameStorage> Name{};
-        u32 Reserved = 0;
+        u32 Flags = 0;
         u64 Edit = 0; // closed construction to replace atomically, zero for a new piste
     };
     static_assert(sizeof(TrailCommand) == 392);
+
+    // Why a drawn piste cannot be built, and where. Text is one or two short sentences for the player:
+    // what is wrong here, and what to do about it.
+    struct TrailProblem
+    {
+        enum class Kind : u8
+        {
+            None,
+            Lift,     // a lift's station, tower, track or rope is in the way
+            Steep,    // steeper than every grade allows
+            Rating,   // steeper than the advertised grade allows
+            Itself,   // two of its own stretches overlap
+            Piste,    // it overlaps another piste
+            Building, // a building stands on it
+            Other,
+        };
+        Kind What = Kind::None;
+        // The section counted from 1, or 0 when it is not one place's fault.
+        i32 Section = 0;
+        std::optional<glm::dvec2> At;
+        // Lift: its construction record. Building: the same. Piste: the other piste's segment.
+        u64 Object = 0;
+        LiftLine::TrailConflict Conflict;
+        std::string Text;
+
+        [[nodiscard]] bool Found() const
+        {
+            return What != Kind::None;
+        }
+    };
 
     struct TrailQuote
     {
         OloEngine::GameCommandVerdict Verdict;
         Ledger::Money Cost = 0;
         Ledger::Money Credit = 0;
-        i32 SteepestSection = 0;
         i32 BadPoint = -1; // Zero-based sketch index, or no point to highlight.
         Construction::SiteUse Required;
+        TrailProblem Problem;
+        // The assessed grade: its name, its content ID and its place in the convention.
         std::string Assessed;
+        std::string AssessedId;
+        i64 AssessedRank = 0;
+        // The steepest stretch in percent, its section (from 1) and where it is.
         f64 Gradient = 0.0;
+        i32 SteepestSection = 0;
+        glm::dvec2 SteepestAt{ 0.0 };
+        // Metres along the line on the map, and from its start down to its end.
+        f64 Length = 0.0;
+        f64 Drop = 0.0;
+    };
+
+    // What stands on the site and matters to a trail, read once for any number of tries.
+    struct TrailSurroundings
+    {
+        struct Lift
+        {
+            const Construction::Record* Row = nullptr;
+            LiftLine::Layout Line;
+            LiftLine::Geometry Type;
+        };
+        std::vector<Lift> Lifts;
+        std::vector<const Construction::Record*> Buildings;
+        OloEngine::Ref<OloEngine::ContentDatabase> Content;
+        // Why a trail cannot be checked at all, or empty.
+        std::string Refusal;
+
+        // `exclude` is the record a trail replaces.
+        [[nodiscard]] static TrailSurroundings Read(const OloEngine::Scene& scene, u64 exclude = 0);
+    };
+
+    // One read of the ground (Construction::WithGroundHeights).
+    struct TrailGround
+    {
+        const Construction::GroundHeightQuery& Height;
+        const Construction::GroundCellCrossings& Cells;
+        const LiftLine::BandCeiling& Ceiling;
     };
 
     // The construction transaction drops this copy on any failure, including
@@ -59,24 +138,40 @@ namespace Kestrel::PisteNetwork
                                                         TrailQuote& quote, Mode mode);
         [[nodiscard]] OloEngine::GameCommandVerdict Remove(const OloEngine::Scene& scene, const Construction::Record& record,
                                                            bool checkJunctions = true);
+        // Lays the record's line on State and checks all of it: the first problem, or none. What it added
+        // stays on State until TakeBack.
+        [[nodiscard]] TrailProblem Lay(const OloEngine::Scene& scene, Construction::Record& record, const TrailSurroundings& around,
+                                       const TrailGround& ground, TrailQuote& quote, bool redo);
+        void TakeBack(const Construction::Record& record);
 
       private:
-        [[nodiscard]] OloEngine::GameCommandVerdict LayOut(const OloEngine::Scene& scene, Construction::Record& record, TrailQuote& quote,
-                                                           bool redo, const Construction::GroundHeightQuery& height, PisteEdit& piste);
+        [[nodiscard]] TrailProblem LayOut(const OloEngine::Scene& scene, Construction::Record& record, const Construction::TrailLine& line,
+                                          TrailQuote& quote, bool redo, const Construction::GroundHeightQuery& height, PisteEdit& piste);
     };
 
-    [[nodiscard]] std::optional<std::string> CheckTrailCrossing(const Construction::Record& trail, const LiftLine::CrossingLine& lift,
-                                                                const LiftLine::Breaks& cells, const LiftLine::BandCeiling& ceiling,
-                                                                const Network* network = nullptr,
-                                                                const Construction::Record* builtLift = nullptr);
+    // The first conflict between a trail and one lift. With the network and the lift's record,
+    // the first and last section may touch the station they join.
+    [[nodiscard]] TrailProblem CheckTrailCrossing(const Construction::Record& trail, const LiftLine::CrossingLine& lift,
+                                                  const LiftLine::Breaks& cells, const LiftLine::BandCeiling& ceiling,
+                                                  const Network* network = nullptr,
+                                                  const Construction::Record* builtLift = nullptr);
 
-    // An edited piste can join only unowned nodes and older constructions.
+    // The same conflict for the player who is placing the lift over the piste `name`.
+    [[nodiscard]] std::string DescribeUnderLift(const LiftLine::TrailConflict& conflict, const LiftLine::Geometry& type, std::string_view name);
+
+    // An edited piste can join only unowned nodes and older constructions. A lift station is caught
+    // from farther away than a point of a piste.
     [[nodiscard]] Id SnapTrailPoint(const OloEngine::Scene& scene, glm::vec3& hit, u64 edit = 0);
+
+    // Where "finish at the valley station" leads from a sketch that starts at node `from` and ends at
+    // `last`: the bottom of the lift it started from, else the nearest bottom station below. 0 when there is none.
+    [[nodiscard]] Id FindTrailFinish(const OloEngine::Scene& scene, Id from, const glm::vec3& last);
 
     void RegisterTrailBindings(OloEngine::GameModuleRegistry& registry);
 } // namespace Kestrel::PisteNetwork
 
 namespace Kestrel::Construction
 {
+    // The command's own checks and price. A tool sends what FitTrail returns.
     [[nodiscard]] PisteNetwork::TrailQuote GetTrailPreview(const OloEngine::Scene& scene, const PisteNetwork::TrailCommand& command);
-}
+} // namespace Kestrel::Construction

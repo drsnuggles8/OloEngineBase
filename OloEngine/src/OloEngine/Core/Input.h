@@ -7,6 +7,7 @@
 #include <glm/glm.hpp>
 
 #include <array>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -21,6 +22,16 @@ namespace OloEngine
         Normal = 0, // visible, moves freely
         Hidden,     // hidden over the window, but not locked
         Locked      // hidden + locked (FPS look)
+    };
+
+    // A pointer kept in place (Input::HoldPointer). Outside the class: an optional of a nested type
+    // with default values cannot be a member of the class it is nested in.
+    struct PointerHold
+    {
+        glm::vec2 At{};
+        // From what the platform reports to where the hand is: putting the pointer at `At` moved it.
+        glm::vec2 HandOffset{};
+        CursorMode ModeBefore = CursorMode::Normal;
     };
 
     class Input
@@ -69,13 +80,53 @@ namespace OloEngine
         static void OnKeyRepeat(KeyCode key);
 
         static bool IsMouseButtonPressed(MouseCode button);
-        static glm::vec2 GetMousePosition();
+        // Where the pointer is. While it is held (HoldPointer) that is the place it is held at.
+        static glm::vec2 GetMousePosition()
+        {
+            return s_PointerHold ? s_PointerHold->At : GetUnheldMousePosition();
+        }
+        // Where the hand has moved it, also while it is held: runs on past the window's edges then.
+        // Only its changes mean something to whoever holds the pointer.
+        static glm::vec2 GetUnheldMousePosition()
+        {
+            return s_PointerHold ? PlatformMousePosition() + s_PointerHold->HandOffset : PlatformMousePosition();
+        }
         static f32 GetMouseX();
         static f32 GetMouseY();
 
         // Cursor capture (no-op when there is no window, e.g. headless tests).
         static void SetCursorMode(CursorMode mode);
         static CursorMode GetCursorMode();
+
+        // Hide the pointer and keep it at `at` (window coordinates) while a drag turns something,
+        // such as a camera (issue #2205). Everybody else sees it resting there: a preview under it
+        // stays, a button it would have passed over does not light up. LetPointerGo shows it again,
+        // at that place.
+        static void HoldPointer(const glm::vec2& at)
+        {
+            if (s_PointerHold)
+                return;
+            const glm::vec2 hand = GetUnheldMousePosition();
+            const CursorMode before = GetCursorMode();
+            // A locked pointer comes back where it was when it was locked, so it goes there first.
+            SetMousePosition(at);
+            SetCursorMode(CursorMode::Locked);
+            s_PointerHold = PointerHold{ at, hand - PlatformMousePosition(), before };
+        }
+        static void LetPointerGo()
+        {
+            if (!s_PointerHold)
+                return;
+            const CursorMode before = s_PointerHold->ModeBefore;
+            s_PointerHold.reset();
+            // Whoever changed the mode meanwhile (a menu that needs the pointer) keeps their choice.
+            if (GetCursorMode() == CursorMode::Locked)
+                SetCursorMode(before);
+        }
+        [[nodiscard]] static bool IsPointerHeld()
+        {
+            return s_PointerHold.has_value();
+        }
 
         // Unicode codepoints typed (text entry) during the frame that the most
         // recent Update() snapshotted. This is the text-input counterpart to the
@@ -161,6 +212,13 @@ namespace OloEngine
                     break;
             }
         }
+
+        // What the platform reports: the hardware's pointer or the injected one, never held.
+        static glm::vec2 PlatformMousePosition();
+        // Put the pointer somewhere in the window. Nothing without one.
+        static void SetMousePosition(const glm::vec2& position);
+
+        static inline std::optional<PointerHold> s_PointerHold;
 
         // Edit-only sessions may run indefinitely without a script tick.
         static inline std::array<u32, 1024> s_ScriptText{};

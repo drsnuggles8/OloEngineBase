@@ -26,6 +26,7 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/SceneSerializer.h"
+#include "TestPaths.h"
 
 #include <gtest/gtest.h>
 #include <glm/gtc/quaternion.hpp>
@@ -222,11 +223,16 @@ namespace OloEngine::Tests
         ASSERT_NO_FATAL_FAILURE(CopySkierProject(project));
         ProjectLifetime activeProject;
         ASSERT_TRUE(Project::NewInMemory(project, SkierProjectConfig()));
+        // The clips the graph and the lifts use, first in the list. More follow (#1748):
+        // every body and level has all of them, in one order.
         constexpr std::array names{ "Straight", "Snowplough", "SnowploughLeft", "SnowploughRight",
                                     "ParallelLeft", "ParallelRight", "CarveLeft", "CarveRight",
-                                    "Fall", "GetUp", "Queue", "Chair", "TBar", "Walk" };
+                                    "Fall", "GetUp", "Queue", "Chair", "TBar", "Walk",
+                                    "Shuffle", "Wait", "BoardBar", "BoardChair", "Attendant" };
         constexpr std::array durations{ 1.6f, 1.6f, 1.6f, 1.6f, 1.6f, 1.6f, 1.6f, 1.6f,
-                                        .9f, 2.1f, 3.2f, 2.4f, 2.0f, 1.2f };
+                                        .9f, 4.2f, 3.2f, 2.4f, 2.0f, 1.34f,
+                                        .8f, 6.0f, 2.0f, 2.0f, 6.0f };
+        std::vector<std::pair<std::string, f32>> everyClip;
         Ref<Skeleton> referenceRig;
         RunInFrame([&]
                    {
@@ -263,7 +269,18 @@ namespace OloEngine::Tests
                     }
                     EXPECT_LT(mesh->GetIndices().Num(), finerIndices);
                     finerIndices = mesh->GetIndices().Num();
-                    ASSERT_EQ(model->GetAnimations().size(), names.size());
+                    ASSERT_GE(model->GetAnimations().size(), names.size());
+                    if (everyClip.empty())
+                    {
+                        for (const auto& clip : model->GetAnimations())
+                            everyClip.emplace_back(clip->Name, clip->Duration);
+                    }
+                    ASSERT_EQ(model->GetAnimations().size(), everyClip.size());
+                    for (sizet index = 0; index < everyClip.size(); ++index)
+                    {
+                        EXPECT_EQ(model->GetAnimations()[index]->Name, everyClip[index].first);
+                        EXPECT_NEAR(model->GetAnimations()[index]->Duration, everyClip[index].second, .002f);
+                    }
                     for (sizet index = 0; index < names.size(); ++index)
                     {
                         const auto& clip = model->GetAnimations()[index];
@@ -334,7 +351,7 @@ namespace OloEngine::Tests
             {
                 const auto row = markers[index];
                 const f32 time = row["time"].as<f32>();
-                const f32 nextTime = index + 1 < markers.size() ? markers[index + 1]["time"].as<f32>() : 22.5f;
+                const f32 nextTime = index + 1 < markers.size() ? markers[index + 1]["time"].as<f32>() : 24.5f;
                 const auto expected = row["state"].as<std::string>();
                 ASSERT_TRUE(std::isfinite(time));
                 ASSERT_TRUE(std::isfinite(nextTime));
@@ -360,7 +377,9 @@ namespace OloEngine::Tests
                     const auto current = glm::vec3(rig->m_GlobalTransforms[hips][3]);
                     const f32 step = glm::length(previous - current);
                     ASSERT_TRUE(std::isfinite(step));
-                    largestStep = std::max(largestStep, step);
+                    // The very first update takes the rig out of its bind pose.
+                    if (tick > 0)
+                        largestStep = std::max(largestStep, step);
                     // This trace uses mounted poses throughout. The separate
                     // Walk clip intentionally moves the skis into the hands.
                     for (const auto ski : { left, right })
@@ -484,7 +503,7 @@ namespace OloEngine::Tests
             EXPECT_GT(changed, 200u);
             std::cout << "[ SKIER ] " << cell.Name << " chair silhouette pixels >12: " << changed << '\n';
 
-            constexpr std::array times{ 1.0f, 10.1f, 13.0f, 18.1f, 20.25f, 22.5f };
+            constexpr std::array times{ 1.0f, 10.1f, 13.0f, 18.1f, 21.2f, 24.5f };
             constexpr std::array names{ "QueueClose", "TurnRightClose", "TurnLeftClose", "CrashClose", "GetUpClose", "RecoveredClose" };
             const auto lodenGreen = [](u32 r, u32 g, u32 b)
             { return g > 30 && 100 * g > 110 * r && 100 * g > 110 * b; };
@@ -569,7 +588,7 @@ namespace OloEngine::Tests
                 const auto& animation = skier.GetComponent<AnimationStateComponent>();
                 ASSERT_TRUE(animation.m_CurrentClip);
                 EXPECT_EQ(animation.m_CurrentClip->Name, clipName);
-                EXPECT_NEAR(animation.m_CurrentClip->Duration, 23.0f, .002f);
+                EXPECT_NEAR(animation.m_CurrentClip->Duration, 25.0f, .002f);
                 EXPECT_EQ(fs::path(animation.m_SourceFilePath), projectRoot / kSkier / (std::string(clipName) + ".gltf"));
                 EXPECT_TRUE(animation.m_RootMotion);
                 EXPECT_FALSE(animation.m_Loop);

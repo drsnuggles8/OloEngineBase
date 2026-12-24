@@ -33,6 +33,7 @@
 #include "OloEngine/Renderer/TextureCompression.h"
 
 #include "TestTempDir.h"
+#include "TestPaths.h"
 
 #include <gtest/gtest.h>
 #include <stb_image/stb_image.h>
@@ -45,10 +46,6 @@
 #include <span>
 #include <string>
 #include <vector>
-
-#ifndef OLO_TEST_EDITOR_ROOT
-#define OLO_TEST_EDITOR_ROOT ""
-#endif
 
 namespace OloEngine::Tests
 {

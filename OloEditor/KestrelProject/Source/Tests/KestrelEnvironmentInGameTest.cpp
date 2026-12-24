@@ -17,6 +17,8 @@
 #include "Kestrel/Simulation/FirstDescent.h"
 #include "Kestrel/Weather/KestrelWeather.h"
 
+#include "OloEngine/Asset/AssetManager.h"
+#include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
 #include "OloEngine/Core/Environment.h"
 #include "OloEngine/Renderer/Debug/GPUPassTimerPool.h"
 #include "OloEngine/Renderer/Renderer3D.h"

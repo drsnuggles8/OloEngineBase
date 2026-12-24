@@ -104,6 +104,42 @@ TEST(RendererBackendCheckTest, AFacadeOfAnotherTypeIsALeakInEitherProcess)
     }
 }
 
+// #2108: a test that skipped before it replaced the engine's descriptor heap
+// still shut it down in TearDown, and every later Vulkan material draw indexed
+// the driver's own descriptors.
+TEST(RendererBackendCheckTest, AnEngineHeapThatWasShutDownOrReplacedIsALeak)
+{
+    // Compared, never dereferenced.
+    const int objects[3] = {};
+    const auto backend = [&objects](sizet i)
+    { return reinterpret_cast<RHI::IDescriptorHeapBackend*>(const_cast<int*>(&objects[i])); };
+    const auto facade = [&objects](sizet i)
+    { return reinterpret_cast<const RendererAPI*>(&objects[i]); };
+
+    RendererBackendCheck::HeapInstall before;
+    before.Backend = backend(0);
+    before.Facade = facade(2);
+    std::string detail;
+
+    RendererBackendCheck::HeapInstall now = before;
+    EXPECT_FALSE(RendererBackendCheck::LostEngineHeap(before, now, detail)) << detail;
+
+    now.Backend = nullptr;
+    EXPECT_TRUE(RendererBackendCheck::LostEngineHeap(before, now, detail));
+    EXPECT_NE(detail.find("shut down"), std::string::npos) << detail;
+
+    detail.clear();
+    now.Backend = backend(1);
+    EXPECT_TRUE(RendererBackendCheck::LostEngineHeap(before, now, detail));
+    EXPECT_NE(detail.find("another backend"), std::string::npos) << detail;
+
+    // A recreated facade brings its own backend object, and the renderer's
+    // first bring-up installs one where there was none.
+    now.Facade = facade(1);
+    EXPECT_FALSE(RendererBackendCheck::LostEngineHeap(before, now, detail));
+    EXPECT_FALSE(RendererBackendCheck::LostEngineHeap(RendererBackendCheck::HeapInstall{}, now, detail));
+}
+
 // The scope every test uses gives back what it found, which is the process's
 // API here, not a constant. Nested, because the device suites nest a factory
 // selection inside a facade selection.

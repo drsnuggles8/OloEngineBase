@@ -127,10 +127,14 @@ namespace OloEngine
                 s.BloomEnabled = true;
                 s.BloomIterations = 7;
                 s.FXAAEnabled = true;
-                s.DOFEnabled = true;
-                s.MotionBlurEnabled = true;
+                // Off here too (#2204). These blur or fringe the picture: they are a look
+                // a scene or a photo mode asks for, not more quality. Ultra switched depth
+                // of field on with nothing setting its focus, so everything beyond 15 m was
+                // out of focus.
+                s.DOFEnabled = false;
+                s.MotionBlurEnabled = false;
                 s.VignetteEnabled = false;
-                s.ChromaticAberrationEnabled = true;
+                s.ChromaticAberrationEnabled = false;
                 s.DDGIEnabled = true;
                 s.DDGIBudgetScale = 2.0f; // faster capture convergence on Ultra
                 s.AnimalSchedulingEnabled = true;

@@ -150,7 +150,7 @@ layout(std140, binding = 6) uniform ShadowData {
     int u_CascadeDebugEnabled;
     int u_SoftShadowMode;
     float u_AtlasDepthBiasTexels;
-    int _shadowPad2;
+    float u_ShadowNormalBiasTexels; // cascades' normal offset, in TEXELS of the cascade sampled (#2215)
 };
 
 #ifdef OLO_BINDLESS
@@ -204,8 +204,7 @@ void main()
     // its card draw run this with the same coverage and the same dither, so
     // between them they cover each pixel exactly once — no stretch where a pine
     // and a billboard of that pine are both on screen.
-    if (!foliageLodKeep(u_MeshParams.x > 0.5, v_MeshCoverage, gl_FragCoord.xy, v_InstanceSeed,
-                        foliageStochasticCoverage(u_LodTransition0)))
+    if (!foliageHandoverKeep(u_LodTransition0, u_MeshParams.x > 0.5, v_MeshCoverage, gl_FragCoord.xy, v_InstanceSeed))
         discard;
 
     // Sample albedo
@@ -218,7 +217,7 @@ void main()
 
     // Distance fade
     float dist = distance(v_WorldPos, u_CameraPosition);
-    float fadeFactor = 1.0 - smoothstep(u_FadeStart, u_ViewDistance, dist);
+    float fadeFactor = foliageFragmentFarFade(u_LodTransition0, dist, u_FadeStart, u_ViewDistance);
     if (fadeFactor <= 0.0)
         discard;
 
@@ -337,7 +336,7 @@ void main()
                 shadow = calculateCascadedShadowFactorCSM(
                     u_ShadowMapCSM, u_ShadowMapCSMRaw, v_WorldPos, Ns, viewDepth,
                     u_DirectionalLightSpaceMatrices, u_CascadePlaneDistances,
-                    u_ShadowParams, u_ShadowMapResolution, u_SoftShadowMode);
+                    u_ShadowParams, u_ShadowNormalBiasTexels, u_ShadowMapResolution, u_SoftShadowMode);
             }
         }
         else if (lightType == SPOT_LIGHT)
@@ -424,7 +423,6 @@ void main()
     OloSurfaceLighting ambientSplit = evaluateAmbientLadderSplitEx(
         vec4(0.0), v_WorldPos, leaf.Normal, V, leaf.Albedo, metallic, leaf.Roughness, u_IrradianceMap, u_BRDFLutMap, prefilteredColor,
         foliageEnableIBL, u_LeafIds.w > 0.5, u_LeafIds.z);
-    vec3 ambient = oloSurfaceLightingSum(ambientSplit);
 
     // The environment half of the transmission, added ONCE rather than per
     // light — see oloFoliageTransmissionAmbient.
@@ -435,15 +433,16 @@ void main()
     }
 
     // Screen-space AO on the ambient term only, as DeferredLighting applies it
-    // to the G-Buffer twin: ambient * (ao * screenAO), with direct light and
+    // to the G-Buffer twin (oloComposeReflectedLighting), with direct light and
     // both halves of the transmission untouched (issue #1474).
-    float ambientVisibility = ao * oloForwardScreenSpaceAO(gl_FragCoord.xy);
-    vec3 litColor = ambient * ambientVisibility + oloSurfaceLightingSum(Lo) + transmitted;
+    float ambientVisibility = oloAmbientVisibility(ao, oloForwardScreenSpaceAO(gl_FragCoord.xy));
+    OloSurfaceLighting seenAmbient = OloSurfaceLighting(ambientSplit.Diffuse * oloBouncedVisibility(ambientVisibility, leaf.Albedo),
+                                                        ambientSplit.Specular * ambientVisibility);
+    vec3 litColor = oloSurfaceLightingSum(seenAmbient) + oloSurfaceLightingSum(Lo) + transmitted;
     // The lighting tap's terms (issue #1526): this shader composes its own sum,
     // so it records the partition from its halves (transmission is the
     // remainder) and swaps the tapped term in at the output below.
-    oloRecordLightingTapTerms(Lo.Diffuse, Lo.Specular, ambientSplit.Diffuse * ambientVisibility,
-                              ambientSplit.Specular * ambientVisibility, transmitted);
+    oloRecordLightingTapTerms(Lo.Diffuse, Lo.Specular, seenAmbient.Diffuse, seenAmbient.Specular, transmitted);
 
     FragColor = vec4(u_WindWeights.w > 0.5 ? v_Color : oloLightingTapOutput(litColor, u_LightingTap), color.a);
 

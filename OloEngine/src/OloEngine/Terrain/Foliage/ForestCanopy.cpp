@@ -94,7 +94,7 @@ namespace OloEngine
             bool HasUntexturedUsedMaterial = false;
             // Where the crown's own triangles lie on a foliage map: u, v and the area
             // seen from above, by the map's path. Empty = take the whole map.
-            std::unordered_map<std::string, std::vector<glm::vec3>> Seen;
+            std::unordered_map<std::string, TArray<glm::vec3>> Seen;
         };
 
         void AppendUniquePath(std::vector<std::filesystem::path>& list, const std::filesystem::path& path)
@@ -127,8 +127,8 @@ namespace OloEngine
 
         // One accessor of a glTF file with its buffer beside it, as floats. Empty when the
         // file stores it in a way this does not read; the caller then does without it.
-        std::vector<f32> ReadGltfFloats(const std::filesystem::path& meshFile, const nlohmann::json& gltf, u64 accessorIndex,
-                                        u32 components, std::unordered_map<u64, std::string>& buffers)
+        TArray<f32> ReadGltfFloats(const std::filesystem::path& meshFile, const nlohmann::json& gltf, u64 accessorIndex,
+                                   u32 components, std::unordered_map<u64, std::string>& buffers)
         {
             const auto at = [&](const char* list, u64 index) -> const nlohmann::json*
             {
@@ -171,13 +171,17 @@ namespace OloEngine
             if (!size || !count || count > kLargest / 64 || stride < size * components || stride > 252 || begin > kLargest || offset > kLargest ||
                 begin + offset + (count - 1) * stride + size * components > data.size())
                 return {};
-            std::vector<f32> out(static_cast<sizet>(count * components));
+            // A normalized short is a share of its range: a texture coordinate, not a texel.
+            const auto normalized = accessor->find("normalized");
+            const bool isShare = normalized != accessor->end() && normalized->is_boolean() && normalized->get<bool>();
+            TArray<f32> out;
+            out.SetNumUninitialized(static_cast<i32>(count * components));
             for (u64 i = 0; i < count; ++i)
             {
                 for (u32 c = 0; c < components; ++c)
                 {
                     const char* from = data.data() + begin + offset + i * stride + c * size;
-                    f32& to = out[static_cast<sizet>(i * components + c)];
+                    f32& to = out[static_cast<i32>(i * components + c)];
                     if (type == 5126)
                         std::memcpy(&to, from, 4);
                     else if (type == 5125)
@@ -190,7 +194,7 @@ namespace OloEngine
                     {
                         u16 whole = 0;
                         std::memcpy(&whole, from, 2);
-                        to = static_cast<f32>(whole);
+                        to = isShare ? static_cast<f32>(whole) / 65535.0f : static_cast<f32>(whole);
                     }
                     if (!std::isfinite(to))
                         return {};
@@ -202,7 +206,7 @@ namespace OloEngine
         // Six points on every triangle of `primitive`, each with its share of the
         // triangle's area as seen from above.
         void AppendSeenFromAbove(const std::filesystem::path& meshFile, const nlohmann::json& gltf, const nlohmann::json& primitive,
-                                 std::unordered_map<u64, std::string>& buffers, std::vector<glm::vec3>& seen)
+                                 std::unordered_map<u64, std::string>& buffers, TArray<glm::vec3>& seen)
         {
             const auto attributes = primitive.find("attributes");
             const auto index = primitive.find("indices");
@@ -215,24 +219,24 @@ namespace OloEngine
             const auto points = ReadGltfFloats(meshFile, gltf, position->get<u64>(), 3, buffers);
             const auto uvs = ReadGltfFloats(meshFile, gltf, uv->get<u64>(), 2, buffers);
             const auto corners = ReadGltfFloats(meshFile, gltf, index->get<u64>(), 1, buffers);
-            const sizet vertices = std::min(points.size() / 3, uvs.size() / 2);
+            const auto vertices = static_cast<sizet>(std::min(points.Num() / 3, uvs.Num() / 2));
             constexpr std::array<glm::vec3, 6> kInside{ { { 0.66f, 0.17f, 0.17f }, { 0.17f, 0.66f, 0.17f }, { 0.17f, 0.17f, 0.66f }, { 0.44f, 0.44f, 0.12f }, { 0.44f, 0.12f, 0.44f }, { 0.12f, 0.44f, 0.44f } } };
-            for (sizet i = 0; i + 2 < corners.size(); i += 3)
+            for (i32 i = 0; i + 2 < corners.Num(); i += 3)
             {
                 const std::array<sizet, 3> v{ static_cast<sizet>(corners[i]), static_cast<sizet>(corners[i + 1]), static_cast<sizet>(corners[i + 2]) };
                 if (std::max({ v[0], v[1], v[2] }) >= vertices)
                     continue;
                 const auto ground = [&](sizet k)
-                { return glm::vec2(points[v[k] * 3], points[v[k] * 3 + 2]); };
+                { return glm::vec2(points[static_cast<i32>(v[k] * 3)], points[static_cast<i32>(v[k] * 3 + 2)]); };
                 const auto map = [&](sizet k)
-                { return glm::vec2(uvs[v[k] * 2], uvs[v[k] * 2 + 1]); };
+                { return glm::vec2(uvs[static_cast<i32>(v[k] * 2)], uvs[static_cast<i32>(v[k] * 2 + 1)]); };
                 const glm::vec2 a = ground(1) - ground(0);
                 const glm::vec2 b = ground(2) - ground(0);
                 const f32 area = std::abs(a.x * b.y - a.y * b.x);
                 if (!(area > 0.0f) || !std::isfinite(area))
                     continue;
                 for (const auto& w : kInside)
-                    seen.emplace_back(map(0) * w.x + map(1) * w.y + map(2) * w.z, area);
+                    seen.Add(glm::vec3(map(0) * w.x + map(1) * w.y + map(2) * w.z, area));
             }
         }
 
@@ -533,7 +537,7 @@ namespace OloEngine
         // The mean over the crown's own triangles, weighted by how much of each is seen from
         // above. A map that needles share with bark and dead twigs has a mean of its own that
         // no crown shows. False when nothing usable is seen.
-        bool MeanOverSeen(const u8* pixels, glm::ivec2 size, i32 channels, const std::vector<glm::vec3>& seen, f32 cutoff, glm::vec3& mean)
+        bool MeanOverSeen(const u8* pixels, glm::ivec2 size, i32 channels, const TArray<glm::vec3>& seen, f32 cutoff, glm::vec3& mean)
         {
             glm::dvec3 sum(0.0);
             f64 weight = 0.0;
@@ -554,7 +558,7 @@ namespace OloEngine
         }
 
         ResolvedCrownColor MeanOpaqueLinearAlbedo(const std::filesystem::path& imagePath, f32 alphaCutoff,
-                                                  const std::vector<glm::vec3>* seen = nullptr)
+                                                  const TArray<glm::vec3>* seen = nullptr)
         {
             if (imagePath.empty())
                 return { glm::vec3(1.0f), true };
@@ -574,11 +578,11 @@ namespace OloEngine
             static std::mutex s_CacheMutex;
             static std::unordered_map<std::string, CachedMean> s_Cache;
             std::string key = imagePath.generic_string();
-            if (seen && !seen->empty())
+            if (seen && !seen->IsEmpty())
             {
                 // Two meshes on one map show different parts of it.
-                const std::string_view bytes(reinterpret_cast<const char*>(seen->data()), seen->size() * sizeof(glm::vec3));
-                key += "|" + std::to_string(seen->size()) + "|" + std::to_string(std::hash<std::string_view>{}(bytes));
+                const std::string_view bytes(reinterpret_cast<const char*>(seen->GetData()), static_cast<sizet>(seen->Num()) * sizeof(glm::vec3));
+                key += "|" + std::to_string(seen->Num()) + "|" + std::to_string(std::hash<std::string_view>{}(bytes));
             }
             const f32 cutoff = std::isfinite(alphaCutoff) ? std::clamp(alphaCutoff, 0.0f, 1.0f) : 0.5f;
             {

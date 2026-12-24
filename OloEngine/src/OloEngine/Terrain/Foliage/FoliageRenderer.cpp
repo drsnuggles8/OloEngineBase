@@ -2141,6 +2141,7 @@ namespace OloEngine
             FoliageLod::Params authored;
             authored.Enabled = layer.UseDensityLod;
             authored.StochasticCoverage = layer.LodStochasticCoverage;
+            authored.SolidFade = layer.LodSolidFade;
             authored.Start = layer.DensityLodStartDistance;
             authored.End = layer.DensityLodEndDistance;
             authored.MinFraction = layer.DensityLodMinFraction;
@@ -3370,6 +3371,7 @@ namespace OloEngine
                     changed = true;
                 }
             }
+            // Another map has another revision, so a replaced one is noticed too.
             const u64 snowRevision = snow ? snow->GetRevision() : 0u;
             if (!changed && cover.SnowRevision == snowRevision && data.InstanceCount == cover.Shown)
                 continue;
@@ -3389,8 +3391,7 @@ namespace OloEngine
                     if (snow)
                     {
                         const glm::vec3 foot(m_TerrainTransform * glm::vec4(glm::vec3(row.PositionScale), 1.0f));
-                        const f32 depth = snow->ToMap({ foot.x, foot.z }) ? snow->SampleState({ foot.x, foot.z }).DepthMetres
-                                                                          : snow->SampleOutside(foot.y);
+                        const f32 depth = snow->SampleDepth(foot);
                         // Even a little snow bends the blades down; they rise again when it has gone.
                         row.RotationHeight.y *= glm::mix(1.0f, 0.55f, glm::smoothstep(0.0f, 0.08f, depth));
                         // A tip or two above the snow reads as dirt, not as grass.
@@ -4410,7 +4411,8 @@ namespace OloEngine
                 foliageUBOData.BaseColor = glm::vec4(layer.BaseColor, 0.0f);
                 foliageUBOData.MeshParams = glm::vec4(draw.IsAuthoredMesh ? 1.0f : 0.0f,
                                                       draw.HandoverStart, draw.HandoverEnd, draw.CardNormalLane);
-                foliageUBOData.MeshViewPos = glm::vec4(renderRelativeViewPos, 0.0f);
+                foliageUBOData.MeshViewPos = glm::vec4(renderRelativeViewPos, draw.FadeStart);
+                foliageUBOData.PrevMeshViewPos.w = draw.ViewDistance;
                 // The #1237 lanes, from the draw the enumeration packed them on.
                 foliageUBOData.LodTransition0 = draw.LodTransition0;
                 foliageUBOData.LodTransition1 = draw.LodTransition1;
@@ -4781,7 +4783,11 @@ namespace OloEngine
                 // the light. Without it the shadow pass would pick the mesh where
                 // the lit frame drew the card and the plant's shadow would be a
                 // different shape than the plant (issue #1233, fourth criterion).
-                foliageUBOData.MeshViewPos = glm::vec4(renderRelativeViewPos, 0.0f);
+                // The w lanes are the layer's OWN far fade, whatever range casts
+                // here: a solid fade shrinks the plant by it, and its shadow with
+                // it (issue #2204).
+                foliageUBOData.MeshViewPos = glm::vec4(renderRelativeViewPos, draw.FadeStart);
+                foliageUBOData.PrevMeshViewPos.w = draw.ViewDistance;
                 // The #1237 lanes, from the draw the enumeration packed them on.
                 foliageUBOData.LodTransition0 = draw.LodTransition0;
                 foliageUBOData.LodTransition1 = draw.LodTransition1;

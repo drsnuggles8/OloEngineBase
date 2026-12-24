@@ -8,11 +8,12 @@ and in the trees (issue #2165). A game that has no simulation keeps using the pr
 
 1. Fill a `SnowSurfaceMap` (`OloEngine/src/OloEngine/Snow/SnowSurfaceMap.h`): `Configure` its grid and
    its place, `SetTarget` one encoded `State` per cell, `SetRuns` for groomed runs, `SetOutside` for
-   terrain beyond the grid.
+   terrain beyond the grid. A side has at most 8192 cells.
 2. Publish it with `Scene::SetSnowSurface`. It is runtime state: never saved, copied or digested.
 3. Set `SnowSettings.Surface.Enabled` in the scene. The six looks and the shape settings are beside it.
 4. Each frame call `Advance(seconds)` so a new target eases in, or `Settle()` to show it at once. After a
-   floating-origin rebase call `Configure` again.
+   floating-origin rebase call `Configure` again, and `SetOutside` too: its heights are the scene's own.
+   Loading a save drops the published map, so the game publishes one for the world it loaded.
 
 A cell can be far larger than what is drawn: KESTREL's are 62.5 m. The shader adds everything finer.
 
@@ -32,10 +33,20 @@ A cell can be far larger than what is drawn: KESTREL's are 62.5 m. The shader ad
 - **Terrain layers describe ground without snow.** A white layer shows through where snow should end.
 - **Deferred knows a snow pixel's weight and roughness, nothing else.** Glints therefore follow the
   roughness on every path. A look that needs another number needs another G-Buffer lane.
+- **The map is exact up to its edge.** Beyond it the edge cells fade into `SetOutside`'s depth over three cells.
+  A blend inside the map would lay the horizon's snow on a cell the game calls bare. On the CPU read
+  `SampleDepth`, which makes the same blend.
+- **A cell's grooming is not the run's.** A cell is wider than a run and the spline mixes in its neighbours, so
+  a freshly groomed run reads as a half. The run map says where, the cell only whether the combed snow lies open.
+- **Steep rock gets an outline.** Between `SlopeFull` and `SlopeStart` snow holds in places and has slid off in
+  others. A share of snow over the whole face is a grey smear.
+- **Compare revisions, not maps.** No two maps share a revision, so a cache that remembers one also
+  notices that the map was replaced.
 - **Read the run map's lateral distance with `oloSnowRunLateral`.** Hardware filtering places a sample
   to 1/256 of a texel, two centimetres here, and tears comb lines of 4.5 cm.
 - **Never turn a relief by a direction that changes across the ground.** It smears far from the origin.
-  Cross-fade two fixed directions, as the tracks do.
+  Cross-fade two fixed directions, as the tracks do, and let each direction read the tile from its own
+  place: a place that belongs to the first or second of the pair jumps where the pair moves on.
 - **Never lay a relief tile of a few metres side by side.** Smooth snow shows the repeat as a grid of
   squares. Read it with `oloSnowReliefScattered`, and fade a tile out before it is a few pixels wide.
 - **A far crown needs its own snow pattern.** Boughs smaller than a pixel average to one grey, so the distance

@@ -1544,7 +1544,7 @@ namespace OloEngine
 
             if (!m_LoadedTextures.contains(texturePathStr))
             {
-                Ref<Texture2D> texture = Texture2D::Create(texturePath.string(), srgb);
+                Ref<Texture2D> texture = Texture2D::CreateShared(texturePath.string(), srgb);
 
                 if (texture && texture->IsLoaded())
                 {
@@ -1565,7 +1565,7 @@ namespace OloEngine
                     {
                         OLO_CORE_WARN("Model::LoadMaterialTextures: '{}' not found, trying fallback '{}'",
                                       texturePath.string(), fallbackPath.string());
-                        auto fallbackTexture = Texture2D::Create(fallbackPath.string(), srgb);
+                        auto fallbackTexture = Texture2D::CreateShared(fallbackPath.string(), srgb);
                         if (fallbackTexture && fallbackTexture->IsLoaded())
                         {
                             m_LoadedTextures[fallbackPathStr] = fallbackTexture;
@@ -1600,7 +1600,7 @@ namespace OloEngine
                             }
                             else
                             {
-                                auto discoveredTexture = Texture2D::Create(discovered.string(), srgb);
+                                auto discoveredTexture = Texture2D::CreateShared(discovered.string(), srgb);
                                 if (discoveredTexture && discoveredTexture->IsLoaded())
                                 {
                                     m_LoadedTextures[discoveredStr] = discoveredTexture;
@@ -1715,7 +1715,7 @@ namespace OloEngine
             if (auto it = m_LoadedTextures.find(cacheKey); it != m_LoadedTextures.end())
                 return it->second;
 
-            if (auto texture = Texture2D::Create(texturePathStr, srgb); texture && texture->IsLoaded())
+            if (auto texture = Texture2D::CreateShared(texturePathStr, srgb); texture && texture->IsLoaded())
             {
                 m_LoadedTextures[cacheKey] = texture;
                 return texture;
@@ -1846,7 +1846,7 @@ namespace OloEngine
                                 metallicScale,
                                 roughnessScale))
                         {
-                            packedTexture = Texture2D::Create(cooked->string(), /*srgb*/ false);
+                            packedTexture = Texture2D::CreateShared(cooked->string(), /*srgb*/ false);
                         }
                         if (packedTexture && packedTexture->IsLoaded())
                         {

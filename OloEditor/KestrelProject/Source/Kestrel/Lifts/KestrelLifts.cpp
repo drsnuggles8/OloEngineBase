@@ -41,7 +41,8 @@ namespace Kestrel::Lifts
 
         // 1: lifts, queues, riders on the line, the day's figures (#1743).
         // 2: operator contracts and payroll (#1750).
-        constexpr u32 kSaveVersion = 2;
+        // 3: the seat the front of the queue missed (#2191).
+        constexpr u32 kSaveVersion = 3;
         // A queue or a line longer than this is a malformed save, not a busy lift:
         // above kMaxQueue, and above the riders the fastest demand puts on the
         // longest line (100 000 an hour for its ride of up to 56 hours).
@@ -52,7 +53,7 @@ namespace Kestrel::Lifts
         constexpr u32 kMaxDemandPerHour = 100'000;
         // Fixed-width fields of one rider, and the minimum of one lift record.
         constexpr u32 kRiderBytes = 8 + 8 + 1;
-        constexpr u32 kMinLiftBytes = 8 + 4 + 8 + 4 + 4 + 8 + 4 + 4 + 4 + 3 * 8 + 4 + 4 + 4 + 4 + 8 + 8 + 6 * 8 + 8 + 4;
+        constexpr u32 kMinLiftBytes = 8 + 4 + 8 + 4 + 4 + 8 + 4 + 4 + 4 + 3 * 8 + 4 + 4 + 8 + 4 + 4 + 4 + 8 + 8 + 6 * 8 + 8 + 4;
 
         constexpr u64 kSecondsPerHour = 3'600;
         // DemandCredit units per rider: 3 600 seconds x 100 percent.
@@ -236,6 +237,13 @@ namespace Kestrel::Lifts
                 handoffs.Add(Handoff{ rider, lift.Id, at, kind, scheduledArrival });
         }
 
+        // Whoever is in front now has been offered no seat yet.
+        void NewFront(Lift& lift)
+        {
+            lift.FrontOfferedMs = 0;
+            lift.FrontOfferedSeat = 0;
+        }
+
         void TurnAway(TArray<Handoff>& handoffs, Lift& lift, u64 at)
         {
             for (u32 i = lift.QueueHead; i < static_cast<u32>(lift.Queue.Num()); ++i)
@@ -245,6 +253,7 @@ namespace Kestrel::Lifts
             lift.QueueHead = 0;
             lift.Queued = {};
             lift.LoadCredit = 0;
+            NewFront(lift);
         }
 
         // A rider joins the back of the queue, or is turned away from a full one.
@@ -304,9 +313,10 @@ namespace Kestrel::Lifts
                 lift.RecentMinutes.Add(MinuteCount{ minute, 1 });
         }
 
-        // Carriers that pass the loading point during [start, start + seconds),
-        // each offering its seats to the front of the queue. Returns the riders boarded.
-        u32 Dispatch(Component& lifts, Lift& lift, const Machine& machine, bool disruption, u64 start, u32 seconds)
+        // Carriers that pass the loading point after `start` and up to `to`, each offering
+        // its seats to the front of the queue, to whoever joined before it passes. Running
+        // to one second and on to the next gives the same as running to the last at once.
+        void Dispatch(Component& lifts, Lift& lift, const Machine& machine, bool disruption, u64 start, u64 to, u64 partEnd)
         {
             if (lift.CarrierPhaseMs >= machine.IntervalMs)
             {
@@ -318,58 +328,68 @@ namespace Kestrel::Lifts
                               lift.Id, lift.CarrierPhaseMs, machine.IntervalMs);
                 lift.CarrierPhaseMs %= machine.IntervalMs;
             }
-            const u32 ride = RideSeconds(machine, lift.LengthMetres);
-            const u64 total = static_cast<u64>(lift.CarrierPhaseMs) + static_cast<u64>(seconds) * 1'000;
-            const u64 carriers = total / machine.IntervalMs;
-            u32 boarded = 0;
-            for (u64 carrier = 1; carrier <= carriers; ++carrier)
+            const u64 total = static_cast<u64>(lift.CarrierPhaseMs) + (to - start) * 1'000;
+            if (total < machine.IntervalMs)
             {
-                const u64 passesAt = start + (carrier * machine.IntervalMs - lift.CarrierPhaseMs) / 1'000;
+                lift.CarrierPhaseMs = static_cast<u32>(total);
+                return;
+            }
+            const u32 ride = RideSeconds(machine, lift.LengthMetres);
+            const u64 carriers = total / machine.IntervalMs;
+            for (u64 carrier = 1; carrier <= carriers && lift.QueueLength() > 0; ++carrier)
+            {
+                const u64 passesAtMs = start * 1'000 + carrier * machine.IntervalMs - lift.CarrierPhaseMs;
+                const u64 passesAt = passesAtMs / 1'000;
                 for (u32 seat = 0; seat < machine.CarrierCapacity && lift.QueueLength() > 0; ++seat)
                 {
                     const Rider& front = lift.Queue[static_cast<i32>(lift.QueueHead)];
+                    if (front.Since * 1'000 >= passesAtMs)
+                        break; // it came as this carrier went
                     ++lift.SeatsOfferedToday;
                     lift.LoadCredit += disruption ? machine.LoadingPercent[static_cast<u32>(front.Level)] : 100u;
                     if (lift.LoadCredit < 100)
                     {
                         ++lift.SeatsMissedToday;
+                        if (lift.FrontOfferedMs == 0)
+                        {
+                            lift.FrontOfferedMs = passesAtMs;
+                            lift.FrontOfferedSeat = seat;
+                        }
                         continue;
                     }
                     lift.LoadCredit -= 100;
-                    lift.WaitSecondsToday += passesAt - std::min(passesAt, front.Since);
+                    lift.WaitSecondsToday += passesAt - front.Since;
                     // FIFO by arrival: a machine that changed with the content (a
                     // shorter unload, a faster rope) never lets a rider overtake.
                     const u64 arrives = std::max(passesAt + ride, lift.OnLine() > 0 ? lift.Line.Last().Since : 0);
                     lift.Line.Add(Rider{ front.Id, arrives, front.Level });
                     --lift.Queued[static_cast<u32>(front.Level)];
                     ++lift.QueueHead;
+                    NewFront(lift);
                     ++lift.BoardedToday;
                     // A carrier passing at the tick's end instant boarded within it.
-                    RecordBoarding(lift, std::min(passesAt, start + seconds - 1));
-                    ++boarded;
+                    RecordBoarding(lift, std::min(passesAt, partEnd - 1));
                 }
             }
             lift.CarrierPhaseMs = static_cast<u32>(total % machine.IntervalMs);
             Compact(lift.Queue, lift.QueueHead);
-            return boarded;
         }
 
-        // Riders whose carrier reached the top station by `end`; a guest goes back
+        // Riders whose carrier reached the top station by `to`; a guest goes back
         // to the guests at its arrival second (#1745).
-        // Returns the second the last of them arrived, or `fallback` when none did.
-        u64 Deliver(TArray<Handoff>& handoffs, Lift& lift, u64 end, u64 fallback)
+        void Deliver(TArray<Handoff>& handoffs, Lift& lift, u64 to)
         {
-            u64 last = fallback;
-            while (lift.OnLine() > 0 && lift.Line[static_cast<i32>(lift.LineHead)].Since <= end)
+            if (lift.OnLine() == 0 || lift.Line[static_cast<i32>(lift.LineHead)].Since > to)
+                return;
+            while (lift.OnLine() > 0 && lift.Line[static_cast<i32>(lift.LineHead)].Since <= to)
             {
                 const Rider& rider = lift.Line[static_cast<i32>(lift.LineHead)];
-                last = rider.Since;
+                lift.LastArrival = rider.Since;
                 HandBack(handoffs, lift, rider.Id, rider.Since, HandoffKind::Delivered);
                 ++lift.LineHead;
                 ++lift.DeliveredToday;
             }
             Compact(lift.Line, lift.LineHead);
-            return last;
         }
 
         void PruneRecent(Lift& lift, u64 end)
@@ -478,16 +498,23 @@ namespace Kestrel::Lifts
             return day + kSecondsPerDay;
         }
 
-        // [start, start + seconds) within one operating phase.
-        void TickSegment(Scene& scene, Component& lifts, const ContentDatabase* content, const CalendarConfig& config, u64 start,
-                         u32 seconds, i64& energy, i64& maintenance, i64& wages)
+        // Hours need not lie on the tick grid: each part of the tick runs in its own
+        // phase (one part on the default 60 s grid). The part that begins at `start`:
+        // the gates are read there and hold until its end.
+        void OpenPart(Scene& scene, Component& lifts, const ContentDatabase* content, const CalendarConfig& config, u64 start)
         {
+            TickRun& tick = lifts.Tick;
+            tick.At = tick.PartStart = start;
+            tick.PartEnd = std::min(tick.End, NextPhaseBoundary(start, config));
+            tick.Serving = 0;
             const OperatingPhase phase = Calendar::PhaseAt(start, config);
             for (Lift& lift : lifts.Operated)
             {
-                const auto& machine = MachineFor(content, lift);
-                const Status status = Evaluate(scene, lifts, lift, machine.has_value(), phase);
-                if (status.State != LiftState::Running && status.State != LiftState::Closing)
+                const Status status = Evaluate(scene, lifts, lift, MachineFor(content, lift).has_value(), phase);
+                lift.Serving = ServesQueue(status.State);
+                lift.Finishing = status.State == LiftState::Closing;
+                lift.LastArrival = start;
+                if (!lift.Serving)
                 {
                     // Stopped, or a test run with no public riders: nobody waits and
                     // nobody rides. Costs are the running lifts'; a test run's is the
@@ -496,55 +523,62 @@ namespace Kestrel::Lifts
                     UnloadAll(lifts.GuestHandoffs, lift, start);
                     continue;
                 }
-                if (status.State == LiftState::Running)
-                    GenerateDemand(lifts, lift, start, seconds);
-                (void)Dispatch(lifts, lift, *machine, lifts.LoadingDisruption, start, seconds);
-                const u64 lastArrival = Deliver(lifts.GuestHandoffs, lift, start + seconds, start);
-                PruneRecent(lift, start + seconds);
+                ++tick.Serving;
+                if (!lift.Finishing)
+                    GenerateDemand(lifts, lift, start, static_cast<u32>(tick.PartEnd - start));
+            }
+        }
+
+        // What the part cost, once the lifts have run to its end.
+        void ClosePart(Component& lifts)
+        {
+            TickRun& tick = lifts.Tick;
+            for (Lift& lift : lifts.Operated)
+            {
+                if (!lift.Serving)
+                    continue;
+                PruneRecent(lift, tick.PartEnd);
                 // An open lift costs its hours whether anyone rides (D-18); a closing
                 // one stops costing when its last rider is off.
-                u32 running = seconds;
-                if (status.State == LiftState::Closing && lift.QueueLength() == 0 && lift.OnLine() == 0)
-                    running = static_cast<u32>(std::min<u64>(seconds, lastArrival - start));
-                lift.CostedSeconds += running;
+                u64 running = tick.PartEnd - tick.PartStart;
+                if (lift.Finishing && lift.QueueLength() == 0 && lift.OnLine() == 0)
+                    running = std::min(running, lift.LastArrival - tick.PartStart);
+                const u32 seconds = static_cast<u32>(running);
+                lift.CostedSeconds += seconds;
                 // Only actual operators draw pay, including the last queue
                 // after hours. The fixture never creates a paid worker.
                 if (lift.OperatorSlot != 0)
                 {
-                    lifts.OperatorSeconds += running;
-                    wages += Accrue(lifts.Roster.HourlyWage, running, lifts.WageRemainder);
+                    lifts.OperatorSeconds += seconds;
+                    tick.Wages += Accrue(lifts.Roster.HourlyWage, seconds, lifts.WageRemainder);
                 }
-                const i64 segmentEnergy = Accrue(machine->EnergyPerHour, running, lift.EnergyRemainder);
-                const i64 segmentMaintenance = Accrue(machine->MaintenancePerHour, running, lift.MaintenanceRemainder);
-                lift.CostToday += segmentEnergy + segmentMaintenance;
-                energy += segmentEnergy;
-                maintenance += segmentMaintenance;
+                const i64 energy = Accrue(lift.CachedMachine->EnergyPerHour, seconds, lift.EnergyRemainder);
+                const i64 maintenance = Accrue(lift.CachedMachine->MaintenancePerHour, seconds, lift.MaintenanceRemainder);
+                lift.CostToday += energy + maintenance;
+                tick.Energy += energy;
+                tick.Maintenance += maintenance;
             }
         }
 
+        // Opens the tick and no more: from here the lifts and the guests go by the
+        // seconds together (RunTo), and FinishTick ends it.
         void Tick(Scene& scene, const CalendarConfig& config, ClockState&, u64 start, u32 seconds)
         {
             const auto tick = OloEngine::ScopedHeadlessProfiler::Zone("Lifts::Tick");
             Component* lifts = FindWritable(scene);
             if (!lifts)
                 return;
+            if (lifts->Tick.Open)
+            {
+                OLO_ERROR("[Kestrel.Lifts] The tick at simulated second {} was never ended: the guests' clock listener has to follow the lifts' "
+                          "(Clock::ListenerRegistry). It is ended now.",
+                          lifts->Tick.Start);
+                FinishTick(scene, config);
+            }
             const auto content = Content::ForScene(scene);
             Reconcile(scene, *lifts, content.Raw());
-            i64 wages = 0;
-            i64 energy = 0;
-            i64 maintenance = 0;
-            // Hours need not lie on the tick grid: each part of the tick runs in its
-            // own phase (one part on the default 60 s grid).
-            for (u64 at = start, end = start + seconds; at < end;)
-            {
-                const u64 next = std::min(end, NextPhaseBoundary(at, config));
-                TickSegment(scene, *lifts, content.Raw(), config, at, static_cast<u32>(next - at), energy, maintenance, wages);
-                at = next;
-            }
-            const CalendarDate date = Calendar::DateOf(start, config);
-            const Ledger::LedgerMonth month{ date.Year, date.Month };
-            PostExpenses(scene, *lifts, month, wages, energy, maintenance);
-            ++lifts->Revision;
+            lifts->Tick = { .Open = true, .Start = start, .End = start + seconds };
+            OpenPart(scene, *lifts, content.Raw(), config, start);
         }
 
         void OnEvent(Scene& scene, const CalendarConfig&, ClockState&, const ClockEvent& event)
@@ -646,7 +680,7 @@ namespace Kestrel::Lifts
             ar << lift.DemandPerHour << lift.BeginnerPercent << lift.IntermediatePercent;
             for (u64& credit : lift.DemandCredit)
                 ar << credit;
-            ar << lift.CarrierPhaseMs << lift.LoadCredit;
+            ar << lift.CarrierPhaseMs << lift.LoadCredit << lift.FrontOfferedMs << lift.FrontOfferedSeat;
             SerializeRiders(ar, lift.Queue, lift.QueueHead);
             if (ar.IsError())
                 return;
@@ -687,6 +721,8 @@ namespace Kestrel::Lifts
                 lift.LoadCredit >= 100 || lift.CarrierPhaseMs >= kMaxIntervalMs || lift.EnergyRemainder >= kSecondsPerHour ||
                 lift.MaintenanceRemainder >= kSecondsPerHour)
                 return "a lift's accumulators are out of range";
+            if (lift.FrontOfferedMs == 0 ? lift.FrontOfferedSeat != 0 : lift.QueueLength() == 0 || lift.LoadCredit == 0)
+                return "a lift's missed seat has nobody waiting for the next one";
             for (i32 i = 1; i < lift.Line.Num(); ++i)
             {
                 if (lift.Line[i - 1].Since > lift.Line[i].Since)
@@ -988,11 +1024,11 @@ namespace Kestrel::Lifts
             case StopCause::NotBuilt:
                 return "It has not been built.";
             case StopCause::UnderConstruction:
-                return "Closed: it is under construction or closed by the operator.";
+                return "Closed: test it, then open it.";
             case StopCause::TestRun:
                 return "Test run: no public riders until it opens.";
             case StopCause::TemporaryClosure:
-                return "Temporarily closed (daily, weather or safety closure).";
+                return "Closed for now.";
             case StopCause::NoOperators:
                 return "No lift operator. Raise the resort operator limit or restore automatic hiring.";
             case StopCause::OutOfSeason:
@@ -1123,6 +1159,8 @@ namespace Kestrel::Lifts
                 continue;
             --lift->Queued[static_cast<u32>(lift->Queue[static_cast<i32>(i)].Level)];
             lift->Queue.RemoveAt(static_cast<i32>(i));
+            if (i == lift->QueueHead)
+                NewFront(*lift);
             ++lifts->Revision;
             return true;
         }
@@ -1135,6 +1173,48 @@ namespace Kestrel::Lifts
             return true;
         }
         return false;
+    }
+
+    void RunTo(Scene& scene, Component& lifts, const CalendarConfig& config, u64 at)
+    {
+        TickRun& tick = lifts.Tick;
+        if (!tick.Open)
+            return;
+        at = std::min(at, tick.End);
+        while (tick.At < at)
+        {
+            const u64 to = std::min(at, tick.PartEnd);
+            if (tick.Serving > 0)
+            {
+                for (Lift& lift : lifts.Operated)
+                {
+                    if (!lift.Serving)
+                        continue;
+                    // Read from the content when the part began.
+                    Dispatch(lifts, lift, *lift.CachedMachine, lifts.LoadingDisruption, tick.At, to, tick.PartEnd);
+                    Deliver(lifts.GuestHandoffs, lift, to);
+                }
+            }
+            tick.At = to;
+            if (to < tick.PartEnd)
+                continue;
+            ClosePart(lifts);
+            if (to < tick.End)
+                OpenPart(scene, lifts, Content::ForScene(scene).Raw(), config, to);
+        }
+    }
+
+    void FinishTick(Scene& scene, const CalendarConfig& config)
+    {
+        Component* lifts = FindWritable(scene);
+        if (!lifts || !lifts->Tick.Open)
+            return;
+        const auto finish = OloEngine::ScopedHeadlessProfiler::Zone("Lifts::FinishTick");
+        RunTo(scene, *lifts, config, lifts->Tick.End);
+        const TickRun tick = std::exchange(lifts->Tick, {});
+        const CalendarDate date = Calendar::DateOf(tick.Start, config);
+        PostExpenses(scene, *lifts, { date.Year, date.Month }, tick.Wages, tick.Energy, tick.Maintenance);
+        ++lifts->Revision;
     }
 
     bool Join(Scene& scene, u64 liftId, u64 rider, Skill skill, std::string* outReason)
@@ -1161,6 +1241,7 @@ namespace Kestrel::Lifts
                 *outReason = std::string(Describe(status.Cause));
             return false;
         }
+        OLO_CORE_ASSERT(!lifts->Tick.Open || at == lifts->Tick.At, "A rider joins at the second the lifts have run to");
         if (!Enqueue(*lift, Rider{ rider, at, skill }))
         {
             ++lifts->Revision;
@@ -1338,6 +1419,8 @@ namespace Kestrel::Lifts
                 hasher.WriteU64(credit);
             hasher.WriteU32(lift.CarrierPhaseMs);
             hasher.WriteU32(lift.LoadCredit);
+            hasher.WriteU64(lift.FrontOfferedMs);
+            hasher.WriteU32(lift.FrontOfferedSeat);
             DigestRiders(hasher, lift.Queue, lift.QueueHead);
             DigestRiders(hasher, lift.Line, lift.LineHead);
             hasher.WriteU64(lift.EnergyRemainder);

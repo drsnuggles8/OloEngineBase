@@ -17,6 +17,8 @@
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <mutex>
+#include <unordered_map>
 #include <utility>
 
 namespace OloEngine
@@ -24,6 +26,17 @@ namespace OloEngine
     namespace
     {
         Texture2D::ReloadGate s_ReloadGate = nullptr;
+
+        // What CreateShared remembers of a file: the texture made from it, and the file's state then.
+        struct SharedTexture
+        {
+            WeakRef<Texture2D> Texture;
+            std::filesystem::file_time_type Written;
+            std::uintmax_t Size = 0;
+        };
+        std::mutex s_SharedMutex;
+        std::unordered_map<std::string, SharedTexture> s_SharedTextures;
+
         constexpr auto kMaxDecodedBytes = static_cast<u64>(std::numeric_limits<i32>::max());
 
         bool CopyDecodedPixels(Texture2D::DecodedImage& out, const u8* pixels, int width, int height, int channels,
@@ -261,5 +274,42 @@ namespace OloEngine
 
         OLO_CORE_ASSERT(false, "Unknown RendererAPI!");
         return nullptr;
+    }
+
+    Ref<Texture2D> Texture2D::CreateShared(const std::string& path, bool srgb)
+    {
+        std::error_code ec;
+        const std::filesystem::path file = std::filesystem::weakly_canonical(path, ec);
+        const auto written = ec ? std::filesystem::file_time_type{} : std::filesystem::last_write_time(file, ec);
+        const std::uintmax_t size = ec ? 0 : std::filesystem::file_size(file, ec);
+        if (ec) // no such file: Create says so
+            return Create(path, srgb);
+
+        // A texture belongs to one backend, and its colour space is fixed when it is made.
+        const std::string key = std::to_string(static_cast<int>(Renderer::GetAPI())) + (srgb ? "|srgb|" : "|linear|") + file.generic_string();
+        {
+            const std::scoped_lock lock(s_SharedMutex);
+            if (const auto it = s_SharedTextures.find(key); it != s_SharedTextures.end() && it->second.Written == written && it->second.Size == size)
+            {
+                if (Ref<Texture2D> live = it->second.Texture.Lock())
+                    return live;
+            }
+        }
+
+        Ref<Texture2D> texture = Create(path, srgb);
+        if (texture && texture->IsLoaded())
+        {
+            const std::scoped_lock lock(s_SharedMutex);
+            std::erase_if(s_SharedTextures, [](const auto& entry)
+                          { return !entry.second.Texture.IsValid(); });
+            s_SharedTextures[key] = { WeakRef<Texture2D>(texture), written, size };
+        }
+        return texture;
+    }
+
+    void Texture2D::ForgetShared()
+    {
+        const std::scoped_lock lock(s_SharedMutex);
+        s_SharedTextures.clear();
     }
 } // namespace OloEngine

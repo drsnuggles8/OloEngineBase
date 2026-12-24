@@ -86,6 +86,11 @@ namespace OloEngine
 		/// their previous reading to use each scroll event once even across skipped input frames.</summary>
 		public static double GetMouseScrollYTotal() => InternalCalls.Input_GetMouseScrollYTotal();
 
+		/// <summary>Show one of the game's own pointers until another is asked for. The game's front end
+		/// says which picture each number has (GamePointer::SetPictures); without one, and over the
+		/// editor's own panels, this changes nothing.</summary>
+		public static void ShowPointer(int shape) => InternalCalls.Input_ShowPointer(shape);
+
 		public static void SetCursorMode(CursorMode mode)
 		{
 			InternalCalls.Input_SetCursorMode((int)mode);

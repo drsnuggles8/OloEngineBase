@@ -54,6 +54,8 @@ namespace OloEngine
                     return "ACES";
                 case TonemapOperator::Uncharted2:
                     return "Uncharted2";
+                case TonemapOperator::AgX:
+                    return "AgX";
                 default:
                     return "Unknown";
             }
@@ -386,7 +388,7 @@ namespace OloEngine
         {
             ImGui::Indent();
 
-            const char* tonemapItems[] = { "None", "Reinhard", "ACES", "Uncharted2" };
+            const char* tonemapItems[] = { "None", "Reinhard", "ACES", "Uncharted2", "AgX" };
             if (int currentTonemap = static_cast<int>(std::to_underlying(settings.Tonemap)); ImGui::Combo("Operator", &currentTonemap, tonemapItems, IM_ARRAYSIZE(tonemapItems)))
             {
                 settings.Tonemap = static_cast<TonemapOperator>(currentTonemap);

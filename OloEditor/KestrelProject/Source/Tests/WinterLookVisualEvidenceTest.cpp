@@ -17,6 +17,7 @@
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
 #include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Network/KestrelTrailTool.h"
+#include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/WinterLook.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
@@ -233,6 +234,8 @@ namespace Kestrel::Tests
                             device.Frame([&]()
                                          {
                                              WinterLook::Present(*scene, 1.0f / 60.0f);
+                                             // The run's marks (#2206): the player never sees the snow without them.
+                                             GuestCrowd::Present(*scene, 1.0f / 60.0f, true);
                                              scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); });
                     };
                     // After an advance the shown sun follows the calendar's hour over some

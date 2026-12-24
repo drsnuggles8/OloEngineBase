@@ -2,9 +2,11 @@
 
 #include "Kestrel/Lifts/KestrelLiftLine.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Presentation/LiftBoarding.h"
 #include "OloEngine/Renderer/Instancing/RopeRenderer.h"
 
 #include <array>
+#include <optional>
 #include <string>
 #include <unordered_map>
 
@@ -17,6 +19,17 @@ namespace Kestrel::LiftVisuals
     inline constexpr f32 kShankTop = 1.62f;
     inline constexpr f32 kBarDrop = 2.97f;
 
+    // How far ahead of its own time a queue's departures are worked out.
+    inline constexpr f64 kForecastSeconds = 5.0;
+
+    // The camera sees how people move at a station, or in its queue, from here.
+    inline constexpr f32 kNearMetres = 400.0f;
+    // A queue is judged from this much further: it is wide, and moves up by some metres in a tick.
+    inline constexpr f32 kNearSlack = 20.0f;
+
+    // A seat is asked for until its rider has set off from the top station.
+    inline constexpr u64 kSeatKnownSeconds = 300;
+
     // One sample per displayed world frame. All positions here are absolute,
     // including the attachment shared by the carrier and its occupants.
     struct RiderPose
@@ -25,17 +38,73 @@ namespace Kestrel::LiftVisuals
         u64 Lift = 0;
         i32 Grip = -1; // unloading
         bool Seated = false;
+        // What the rider's own movement at the stations is worked out from (LiftBoarding).
+        u32 Seat = 0;
+        f64 Since = 0.0;    // drive seconds since its carrier passed the lower wheel
+        f64 Delivery = 0.0; // when the lift hands it back
+        f32 FromTop = 0.0f; // where the carrier puts it along the line, metres past the upper wheel's axle
+        // Towed up a slope: from Transform to the skis, and the snow's normal under them.
+        glm::vec3 Ahead{ 0.0f };
+        glm::vec3 Snow{ 0.0f, 1.0f, 0.0f };
+        f32 Upright = 0.0f; // LiftBoarding::UprightOnTow
+    };
+
+    // Whether a lift asks for the player's eye, the most pressing last. A lift that needs nothing
+    // shows no symbol; its name, queue and state are in its panel and under the pointer.
+    enum class Attention : u8
+    {
+        None,
+        Closed, // by the player, for the day, the weather or safety
+        Queue,  // the wait is past what guests accept
+        Fault   // it cannot run until something is put right
+    };
+
+    // The ground around a station in the station's own frame, one height every Step metres.
+    struct GroundGrid
+    {
+        glm::vec2 First{ 0.0f };
+        f32 Step = 2.0f;
+        i32 Across = 0;
+        i32 Down = 0;
+        OloEngine::TArray<f32> Heights;
+
+        // Outside it, the height at its edge.
+        [[nodiscard]] f32 At(glm::vec2 local) const;
+        // What it rises a metre along x and z there, over a ski's length.
+        [[nodiscard]] glm::vec2 RiseAt(glm::vec2 local) const;
+    };
+
+    // One end of a built line.
+    struct Station
+    {
+        glm::vec3 Origin{ 0.0f }; // absolute, the ground under the wheel
+        GroundGrid Ground;
+        // The model's turning wheel: its instance in each batch.
+        struct WheelPart
+        {
+            u64 Owner = 0;
+            i32 Slot = 0;
+        };
+        OloEngine::TArray<WheelPart> Wheel;
+
+        // Where a stance in its frame is in the world.
+        [[nodiscard]] glm::vec3 PointAt(const LiftBoarding::Stance& stance, f32 yaw) const;
+        // The normal of what is under that stance: the snow, or a level deck.
+        [[nodiscard]] glm::vec3 NormalAt(const LiftBoarding::Stance& stance, f32 yaw) const;
+    };
+
+    // Somebody at work on the lift, drawn with the guests.
+    struct Attendant
+    {
+        u64 Lift = 0;
+        glm::vec3 Position{ 0.0f }; // absolute
+        f32 Yaw = 0.0f;
+        f32 Share = 0.0f; // of the Attendant clip
+        glm::vec3 Snow{ 0.0f, 1.0f, 0.0f };
     };
 
     struct Line
     {
-        struct DeckContact
-        {
-            i64 Pass = 0;
-            f32 Roll = 0.0f;
-            bool Valid = false;
-        };
-
         struct Boarding
         {
             f64 Pass;
@@ -52,64 +121,84 @@ namespace Kestrel::LiftVisuals
         // Drawn this frame: seats fill between ticks (Board).
         u32 Queue = 0;
         u32 Occupied = 0;
-        // The sign's figures, all three of the last tick, as in the lift's Kestrel.Lifts row.
-        u32 Waiting = 0;
-        u32 Riding = 0;
-        u32 WaitSeconds = 0; // 0 unless the lift serves its queue
+        // Of the last tick, as in the lift's Kestrel.Lifts row; 0 unless the lift serves its queue.
+        u32 WaitSeconds = 0;
         f32 Gauge = 0.0f;
-        f32 UnloadDeck = 0.0f; // metres above the upper support's ground
         f32 SwingLimit = 0.0f;
         bool Tow = false;
         f64 Travel = 0.0;
         f64 ArcScale = 1.0; // sampled cable metres per machine metre
+        f64 TakenAt = 0.0;  // cable metres past the lower wheel where a carrier has its rider for good
         f64 Displayed = -1.0;
         f64 RiderTime = -1.0;
         f64 Started = -1.0;
         OloEngine::TArray<glm::mat4> Grips;
         OloEngine::TArray<f32> HeldRoll;
-        OloEngine::TArray<DeckContact> Contacts;   // one per unloading pass, shared by both seats
         std::unordered_map<u64, Boarding> Delayed; // only when FIFO order obscures a projected pass
         OloEngine::TArray<f64> Arcs;
         OloEngine::TArray<f32> Ground;       // under the rope going up
         OloEngine::TArray<f32> ReturnGround; // under the rope coming back
+        std::array<Station, 2> Stations;     // valley, top
+        f32 Yaw = 0.0f;                      // the line's heading
+        u64 GroundRevision = ~0ull;          // the construction site's when Stations were read
+        f32 GroundBehind = 0.0f;             // metres behind the valley station they were read
+        LiftBoarding::Valley Bottom;
+        LiftBoarding::Summit Top;
+        // Whether the camera is near enough to a station or the queue to see how people move there.
+        bool Near = true;
+        u64 Boarded = 0;                                    // today, as of the last tick: numbers the queue
+        OloEngine::TArray<LiftBoarding::Departure> Leaving; // from the queue's head; empty when not Near
+        bool Foreseen = false;                              // Leaving is this frame's forecast, even if nobody leaves soon
+        OloEngine::TArray<f32> DrawnDown;                   // per grip: 0 a T-bar wound in, 1 behind its riders
+        f64 LastBoarded = 1.0e9;                            // drive seconds since a carrier passed the wheel for somebody
         OloEngine::TArray<u64> Owners;
         u64 Moving = 0;
         i32 FirstCarrier = 0;
         std::array<u64, 2> Drawn{}; // a T-bar's cable and its T, at the same slots as Moving
-        u64 Signals = 0;
-        i32 FirstSignal = 0;
-        std::array<u64, 2> Labels{};
-        std::array<std::string, 2> LabelText{};
-        std::array<f32, 2> LabelFontPx{};
+        u64 Symbol = 0;             // over the valley station
     };
 
     struct World
     {
-        struct LabelSlot
+        struct SymbolSlot
         {
             u64 Record = 0;
-            i32 End = 0;
             u64 Entity = 0;
-            f32 DepthW = 0.0f;
-            f32 DepthZ = 0.0f;
+            Attention Shown = Attention::None;
+            f32 Depth = 0.0f;
+            // In the view's pixels, from its top left.
             glm::vec2 Min{ 0.0f };
             glm::vec2 Max{ 0.0f };
         };
 
         std::unordered_map<u64, Line> Lines;       // construction object
+        std::optional<glm::vec3> Eye;              // the camera, absolute; nothing without one: then all is near
         OloEngine::TArray<u64> SharedOwners;       // one owner per compatible mesh batch
         std::unordered_map<u64, RiderPose> Riders; // guest or fixture rider ID
-        std::unordered_map<u64, u32> Boarded;      // queue entries projected since this tick
-        OloEngine::TArray<LabelSlot> LabelCandidates;
-        OloEngine::TArray<glm::vec4> PlacedLabelRects;
+        // Where on its carrier each rider sat who came to the top a moment ago.
+        struct Seat
+        {
+            u64 Lift = 0;
+            u32 Index = 0;
+            f64 Delivery = 0.0;
+        };
+        std::unordered_map<u64, Seat> Seats;
+        std::unordered_map<u64, u32> Boarded; // who boarded each operated lift since this tick, those who joined since too
+        std::unordered_map<u64, u64> Records; // the construction object of each operated lift drawn
+        // Who is known to join which operated lift's queue, set before Present, and how
+        // far ahead of its own time each queue's departures are worked out.
+        const std::unordered_map<u64, OloEngine::TArray<LiftBoarding::Joiner>>* Joining = nullptr;
+        f64 ForecastSeconds = kForecastSeconds;
+        OloEngine::TArray<Attendant> Attendants;
+        OloEngine::TArray<SymbolSlot> SymbolCandidates;
+        OloEngine::TArray<SymbolSlot> PlacedSymbols; // on screen this frame
     };
 
     // The same CPU path is used by the headless contract tests. loadModels
     // controls only asset and GPU access, never the pose or simulation.
     void Present(OloEngine::Scene& scene, World& world, f64 displayed, bool loadModels);
-    // The sign over a lift's valley station, readable at any distance: the lift by the
-    // name its panel has, who waits and how long, or why it takes no riders. "!" first
-    // when the wait is past what guests accept.
-    [[nodiscard]] std::string StationSign(u64 record, const Line& line);
+    [[nodiscard]] Attention AttentionOf(const Line& line);
+    // The construction record of the lift whose symbol is drawn at a pixel of the view, or 0.
+    [[nodiscard]] u64 SymbolAt(const World& world, glm::vec2 pixel);
     void Register(OloEngine::GameModuleRegistry& registry);
 } // namespace Kestrel::LiftVisuals
