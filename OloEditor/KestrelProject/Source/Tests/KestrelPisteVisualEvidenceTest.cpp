@@ -292,6 +292,8 @@ namespace Kestrel::Tests
         clock.StepBudgetMicroseconds = 0;
         clock.Pacing.Speed = 0;
         scene->OnUpdateRuntime(Timestep{ 0.0f });
+        // By day, as a player draws it: the world begins at midnight.
+        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, 10 * 3'600, 0));
         ASSERT_NO_FATAL_FAILURE(Apply(*scene, LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));
         const auto built = LiftTool::FindBuilt(*scene, C::Find(*scene)->Records[0].Id);
         ASSERT_TRUE(built);
