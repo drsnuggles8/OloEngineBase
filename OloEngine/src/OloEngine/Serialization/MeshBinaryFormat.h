@@ -552,10 +552,12 @@ namespace OloEngine
     static_assert(std::is_trivially_copyable_v<OAnimFormat::FileHeader>);
     static_assert(std::is_standard_layout_v<OAnimFormat::FileHeader>);
     static_assert(sizeof(OAnimFormat::FileHeader) == 40);
+    static_assert(std::has_unique_object_representations_v<OAnimFormat::FileHeader>);
 
     static_assert(std::is_trivially_copyable_v<OAnimFormat::ClipDirectoryEntry>);
     static_assert(std::is_standard_layout_v<OAnimFormat::ClipDirectoryEntry>);
     static_assert(sizeof(OAnimFormat::ClipDirectoryEntry) == 16);
+    static_assert(std::has_unique_object_representations_v<OAnimFormat::ClipDirectoryEntry>);
 
     static_assert(std::is_trivially_copyable_v<OAnimFormat::ClipHeader>);
     static_assert(std::is_standard_layout_v<OAnimFormat::ClipHeader>);
@@ -564,6 +566,7 @@ namespace OloEngine
     static_assert(std::is_trivially_copyable_v<OAnimFormat::BoneChannelHeader>);
     static_assert(std::is_standard_layout_v<OAnimFormat::BoneChannelHeader>);
     static_assert(sizeof(OAnimFormat::BoneChannelHeader) == 16);
+    static_assert(std::has_unique_object_representations_v<OAnimFormat::BoneChannelHeader>);
 
     static_assert(std::is_trivially_copyable_v<OAnimFormat::PositionKey>);
     static_assert(std::is_standard_layout_v<OAnimFormat::PositionKey>);
