@@ -954,13 +954,17 @@ class FixReviewChoiceTest(unittest.TestCase):
         self.assertEqual(st.fix_review_choice("claude", None, self.meters(agy_gemini=95), self.ALL).provider, "codex")
         self.assertEqual(st.fix_review_choice("codex", None, under, self.ALL).provider, "claude")
         # agy's Opus pool wrote it: Claude is the same family, Neon on agy itself is not.
-        opus = st.fix_review_choice("agy", "claude-opus-5-5-medium", self.meters(codex=97), self.ALL)
+        opus = st.fix_review_choice("agy", "claude-opus-5-5-medium", under, self.ALL)
         self.assertEqual((opus.provider, opus.model), ("agy", st.agy_model("review")))
         self.assertIn("claude: the same model family (claude) as the fix", opus.skipped)
-        # Neon wrote it: Claude first, and agy's Opus pool when Claude and Codex cannot.
+        self.assertEqual(st.fix_review_choice("agy", "claude-opus-5-5-medium", self.meters(agy_gemini=95),
+                                              self.ALL).provider, "codex")
+        # Neon wrote it: Claude first, then agy's Opus pool, and Codex when neither can.
         self.assertEqual(st.fix_review_choice("agy", st.agy_model("fix"), under, self.ALL).provider, "claude")
-        gem = st.fix_review_choice("agy", st.agy_model("fix"), self.meters(claude=96, codex=97), self.ALL)
+        gem = st.fix_review_choice("agy", st.agy_model("fix"), self.meters(claude=96), self.ALL)
         self.assertEqual((gem.provider, gem.model, gem.same_provider), ("agy", st.agy_model("engine_review"), False))
+        self.assertEqual(st.fix_review_choice("agy", st.agy_model("fix"), self.meters(claude=96, agy_claude=100),
+                                              self.ALL).provider, "codex")
 
     def test_nothing_under_its_line_refuses(self):
         over = self.meters(claude=96, codex=97, agy_gemini=95, agy_claude=100)

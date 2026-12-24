@@ -439,8 +439,8 @@ def fix_review_choice(author: str, author_model: str | None, meters: dict[str, "
     """Who reviews a fix diff before its push (task-loop 5c): another model family than the one
     that wrote the fix, on a pool under its quota line (owner, 2026-12-19: a C round's review ran on
     Neon with agy's Gemini pool at its line). The candidates are the roster's review order from the
-    author's provider, then agy's review and engine-review models on the author's own provider when
-    that is agy; each is refused when its family is the author's or `review_block` blocks it.
+    author's provider, with agy's review and engine-review models before Codex when the author's own
+    provider is agy; each is refused when its family is the author's or `review_block` blocks it.
     Unlike stage B, a pool with no reading in `meters` is refused too, naming its error from
     `unread` when there is one: under the line is a reading, not a guess.
     With every candidate passed over, a fresh session on the author's provider reviews, as for stage
@@ -449,7 +449,9 @@ def fix_review_choice(author: str, author_model: str | None, meters: dict[str, "
     agy's review, engine-review and fix models that is."""
     unread = unread or {}
     family = model_family(author, author_model)
-    providers = list(roster().review_order[author]) + ([author] if author == "agy" else [])
+    providers = list(roster().review_order[author])
+    if author == "agy":  # its other family's pool, before Codex (owner, 2026-12-23)
+        providers.insert(providers.index("codex") if "codex" in providers else len(providers), author)
     skipped: list[str] = []
 
     def no_reading(name: str) -> str | None:
