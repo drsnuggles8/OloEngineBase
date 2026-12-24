@@ -63,6 +63,8 @@ LIMITS = {
     "whole person turns deg/s": (120, 180, "a swing to a stop turns a skier by 90 to 120 in a second"),
     "slides backwards s": (.1, .4, "faster than 1 m/s with the skis more than 100 degrees off the way"),
     "off an even way cm": (5, 10, "between two pictures of a film with 20 a second: 10 is four times the earth's pull"),
+    "fastest m/s": (13.0, 14.6, "nobody skis faster than 14.5 (kFastestSkiing); 17.4 is where the game holds a jump back"),
+    "in one place s": (.2, 1.0, "two people whose boots are less than 30 cm apart"),
     # Many at once.
     "same pose beside % ": (8, 20, "of neighbours within 1.7 m who play one movement within a twentieth of each other; in a film of the game, of whom no part is 10 cm apart"),
 }

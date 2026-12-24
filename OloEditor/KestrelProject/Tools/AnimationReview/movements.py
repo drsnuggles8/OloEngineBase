@@ -148,6 +148,7 @@ def alone():
              clip("BoardBar", tags=("drawn",), used="T-bar"), clip("BoardBarRight", tags=("drawn",), used="T-bar"), clip("BoardRope", tags=("drawn",), used="rope tow"), clip("BoardChair", tags=("drawn",), used="chairs"),
              clip("Attendant", used="lifts", tags=("bare", "boots")), clip("AtEase", used="queues"), clip("GetOff", used="lifts", tags=("drawn",)), clip("GlideOut", 2.0, used="lifts"),
              clip("Lie", used="falls", down=((0, 99),))]
+    rows.append(Movement("clip SideStep", "lifts", 2.4, lambda t: Moment(np.array([.55 * t / 1.2, 0, 0]), 0.0, "SideStep", (t / 1.2) % 1), None, steps=2 / 1.2))
     rows += [clip("SetOff", grade=GENTLE, way=lambda t: .5 * 1.5 * t * t, used="every run")]
     powder = dict(length=15, width=1.7)
 

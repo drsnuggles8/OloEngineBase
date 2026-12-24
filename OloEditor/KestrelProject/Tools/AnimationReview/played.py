@@ -72,8 +72,9 @@ class Shown:
         self.clip, self.phase = person.clips[k if w < .5 else k + 1], person.phases[k if w < .5 else k + 1]
         if person.clips[k] == person.clips[k + 1]:
             step = person.phases[k + 1] - person.phases[k]
-            turns = step < -.5 and LOOPS[self.clip]
-            self.phase = (person.phases[k] + w * (step + turns)) % 1 if turns else person.phases[k] + w * step
+            if LOOPS[self.clip] and abs(step) > .5:  # over its end, or backwards over its beginning
+                step -= np.sign(step)
+            self.phase = (person.phases[k] + w * step) % 1 if LOOPS[self.clip] else person.phases[k] + w * step
 
     def frame(self):
         m = np.eye(4)
@@ -83,11 +84,16 @@ class Shown:
 
 def read(path, place=None, guest=None):
     """place -> [Person]; somebody who was out of the film for a while counts as two."""
-    rows = defaultdict(list)
+    rows, cut = defaultdict(list), 0
     with open(path, newline="") as file:
         for r in csv.DictReader(file):
+            if not r["tail_over_ground"]:
+                cut += 1
+                continue
             if place in (None, r["place"]) and guest in (None, r["guest"]):
                 rows[r["place"], r["guest"]].append(r)
+    if cut:
+        print(f"{path}: {cut} line without its end left out: the film was stopped", file=sys.stderr)
     out = defaultdict(list)
     for (where, _), film in rows.items():
         cuts = [0] + [i for i in range(1, len(film)) if int(film[i]["frame"]) != int(film[i - 1]["frame"]) + 1] + [len(film)]
@@ -126,6 +132,27 @@ def jumping(p):
     """The furthest anybody was from where an even way would have had them, cm between two filmed frames."""
     off = np.linalg.norm(p.at[2:] - 2 * p.at[1:-1] + p.at[:-2], axis=1)
     return (100 * off.max(), int(off.argmax()) + 1) if len(off) else (0.0, 0)
+
+
+def rushing(p):
+    """The fastest anybody goes, metres a second, and since when; and how long it is faster than anybody skis."""
+    v = np.linalg.norm(np.diff(p.at, axis=0), axis=1) / np.diff(p.times)
+    fast = v > LIMITS["fastest m/s"][1]
+    return v.max(), int(v.argmax()), np.sum(np.diff(p.times)[fast])
+
+
+def one_place(people):
+    """(seconds, nearest metres, one, the other) of pairs who stand or go inside each other."""
+    pairs = defaultdict(list)
+    for t in np.arange(min(p.times[0] for p in people), max(p.times[-1] for p in people), .1):
+        rows = [(p, int(np.searchsorted(p.times, t - 1e-6))) for p in people if p.times[0] <= t <= p.times[-1]]
+        at = np.array([p.at[k] for p, k in rows])
+        if len(at) < 2:
+            continue
+        gap = np.linalg.norm(at[:, None] - at[None], axis=2)
+        for i, j in zip(*np.where(np.triu(gap < .3, 1))):
+            pairs[rows[i][0].guest, rows[j][0].guest].append(gap[i, j])
+    return sorted(((.1 * len(v), min(v), *who) for who, v in pairs.items()), reverse=True)
 
 
 def together(people, every=1.7):
@@ -187,6 +214,10 @@ def report(film, jobs):
         print("   slides backwards:", "; ".join(f"{g} for {b:.1f} s" for b, g in back) or "nobody")
         jumps = sorted(((*jumping(p), p) for p in people), key=lambda r: -r[0])[:3]
         print("   out of an even way, two pictures:", "; ".join(f"{d:.0f} cm ({p.guest}, {p.clips[k]}, at {p.times[k]:.1f} s)" for d, k, p in jumps))
+        rush = sorted(((*rushing(p), p) for p in people), key=lambda r: -r[0])[:3]
+        print("   fastest:", "; ".join(f"{v:.1f} m/s ({p.guest}, {p.clips[k]}, at {p.times[k]:.1f} s" + (f", {s:.2f} s faster than anybody skis)" if s else ")") for v, k, s, p in rush))
+        inside = [r for r in one_place(people) if r[0] > LIMITS["in one place s"][0]]
+        print("   inside each other:", "; ".join(f"{a} and {b} for {s:.1f} s, {100 * near:.0f} cm" for s, near, a, b in inside[:6]) or "nobody")
         same, crossed, nearest, pairs, doing = together(people)
         if pairs:
             print(f"   standing: {same:.0f} % of {pairs} neighbours look the same, {crossed:.0f} % with a ski across somebody's, the closest two {nearest:.2f} m; {dict(doing.most_common(5))}")
@@ -236,7 +267,7 @@ def controls():
         f[:3, :3] = np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]]) @ f[:3, :3]
 
     def hop(t, f):
-        f[0, 3] += .4 * (t > 4)
+        f[0, 3] += .9 * (t > 4)
 
     good, high, spun, hopped = (rows(1, lambda t: run.moment(begins + t), 8, c, slope) for c in (lambda t, m: None, lift, spin, hop))
     valley = Valley("DoubleChair", 24, first_pass=60)
@@ -253,6 +284,8 @@ def controls():
               ("turns fastest, degrees a second", spinning(good)[0], spinning(spun)[0], LIMITS["whole person turns deg/s"][1]),
               ("slides backwards, seconds", spinning(good)[2], spinning(spun)[2], LIMITS["slides backwards s"][1]),
               ("out of an even way, cm", jumping(good)[0], jumping(hopped)[0], LIMITS["off an even way cm"][1]),
+              ("fastest, m/s", rushing(good)[0], rushing(hopped)[0], LIMITS["fastest m/s"][1]),
+              ("inside each other, seconds", sum(r[0] for r in one_place(apart)), sum(r[0] for r in one_place([good, hopped])), LIMITS["in one place s"][1]),
               ("neighbours who look the same, %", together(apart)[0], together(copies)[0], LIMITS["same pose beside % "][1]))
     failed = 0
     for name, right, broken, limit in checks:
