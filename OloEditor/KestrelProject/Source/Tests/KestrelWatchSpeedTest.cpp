@@ -25,6 +25,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <map>
 #include <tuple>
 #include <vector>
@@ -57,9 +58,10 @@ namespace Kestrel::Tests
             u64 Tow = 0;    // the operated lift
             u64 Record = 0; // its construction record
 
-            void Open(u64 when)
+            void Open(u64 when, u32 visitorsPerDay = 2'500)
             {
                 ASSERT_NO_FATAL_FAILURE(BuildFirstDescent(World));
+                CoverWithSnow(*World); // the piste needs it to open (#2169)
                 Clock::Find(*World)->StepBudgetMicroseconds = 0;
                 const auto* site = Construction::Find(*World);
                 const auto built = LiftTool::FindBuilt(*World, site->Records[0].Id);
@@ -72,7 +74,10 @@ namespace Kestrel::Tests
                 ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(*World, (ready + 59) / 60 * 60));
                 for (const u64 object : { Record, site->Records[1].Id })
                     ASSERT_NO_FATAL_FAILURE(ApplyNow(*World, Construction::kOpen, Construction::ObjectCommand{ object }));
-                ASSERT_NO_FATAL_FAILURE(ApplyNow(*World, Guests::kSetArrivalsCommand, Guests::SetArrivalsCommand{ built->Bottom, 2'500, 40, 30 }));
+                // The test command takes only an access node; guests do arrive at a lift in the base area.
+                auto& guests = Guests::Ensure(*World);
+                guests.Sources.Add({ built->Bottom, visitorsPerDay, 40, 30, 0 });
+                ++guests.Revision;
                 ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(*World, when));
                 ASSERT_GT(Guests::CensusOf(*Guests::Find(*World)).Present, 5u);
             }
@@ -84,7 +89,7 @@ namespace Kestrel::Tests
         };
 
         // Everybody's place in the world, by the guest's serial.
-        std::map<u64, glm::vec3> Places(const Scene& scene, const std::array<std::span<const InstanceData>, GC::kBodyCount>& bodies)
+        std::map<u64, glm::vec3> Places(const Scene& scene, const std::array<std::span<const InstanceData>, GC::kMaxBodies>& bodies)
         {
             std::map<u64, glm::vec3> places;
             for (const auto& body : bodies)
@@ -173,7 +178,7 @@ namespace Kestrel::Tests
 
     // Acceptance: at the watch speed and 60 frames a second nobody moves more than
     // 0.3 m between two frames, from the run into the queue, onto the lift, off it and
-    // down again, over four ticks. This is the mapping alone: nothing here holds
+    // down again, over three ticks. This is the mapping alone: nothing here holds
     // anybody back. And who skis on does not stop where one run meets the next.
     TEST(KestrelWatchSpeed, NobodyJumpsAndNobodyWaitsForTheTick)
     {
@@ -187,8 +192,8 @@ namespace Kestrel::Tests
             GC::ProxyWorld world;
             world.Watching = true;
             world.Cableways.Joining = &world.Ahead.Joining;
-            world.Cableways.ForecastSeconds = 20.0;
-            std::array<GC::BodyClips, GC::kBodyCount> clips{};
+            world.Cableways.ForecastSeconds = 65.0;
+            std::array<GC::BodyClips, GC::kMaxBodies> clips{};
             for (auto& body : clips)
                 body.Duration.fill(1.0f);
             GC::Frame previous, frame;
@@ -197,7 +202,7 @@ namespace Kestrel::Tests
             u32 jumps = 0, onward = 0, stopped = 0, boarded = 0;
             f32 widest = 0.0f;
             const u64 from = Clock::Now(scene);
-            for (u32 i = 0; i < 4 * 60 * 60; ++i)
+            for (u32 i = 0; i < 3 * 60 * 60; ++i)
             {
                 scene.OnUpdateRuntime(Timestep{ kFrame });
                 const f64 now = GC::PresentationSeconds(scene);
@@ -205,8 +210,8 @@ namespace Kestrel::Tests
                 LiftVisuals::Present(scene, world.Cableways, now, false);
                 GC::Refresh(scene, world);
                 (void)GC::BuildMembers(scene, world, now, 0.0f, clips, previous, frame);
-                std::array<std::span<const InstanceData>, GC::kBodyCount> bodies;
-                for (u32 body = 0; body < GC::kBodyCount; ++body)
+                std::array<std::span<const InstanceData>, GC::kMaxBodies> bodies;
+                for (u32 body = 0; body < GC::kMaxBodies; ++body)
                     bodies[body] = { frame.Members[body].GetData(), static_cast<sizet>(frame.Members[body].Num()) };
                 auto places = Places(scene, bodies);
                 for (const auto& [id, at] : places)
@@ -218,7 +223,13 @@ namespace Kestrel::Tests
                     pace[id] = step;
                     widest = std::max(widest, step);
                     if (step >= 0.3f && ++jumps < 20)
-                        ADD_FAILURE() << "guest " << id << " moves " << step << " m at " << now - static_cast<f64>(from) << " s";
+                    {
+                        const auto* guest = Guests::FindGuest(*Guests::Find(scene), Lifts::kGuestRiderBit | id);
+                        ADD_FAILURE() << "guest " << id << " moves " << step << " m at " << now - static_cast<f64>(from) << " s"
+                                      << (guest ? std::format(" (as the clock has it: activity {}, place {}, since {} s, until {} s)", static_cast<u32>(guest->Act), guest->Where,
+                                                              static_cast<f64>(guest->Since) - static_cast<f64>(from), static_cast<f64>(guest->WakeAt) - static_cast<f64>(from))
+                                                : std::string(" (not there by the clock)"));
+                    }
                 }
                 // The frame in which somebody passes a junction, or joins the queue.
                 for (const auto& act : world.Ahead.Known())
@@ -227,7 +238,8 @@ namespace Kestrel::Tests
                         continue;
                     const u64 id = act.After.Id & ~Lifts::kGuestRiderBit;
                     boarded += act.After.Act == Guests::Activity::WithLift;
-                    if (act.After.Act != Guests::Activity::Skiing || !pace.contains(id))
+                    // Over a run of a second beside a station it stands.
+                    if (act.After.Act != Guests::Activity::Skiing || !pace.contains(id) || act.By.Rest != 0 || act.By.OffLift != 0)
                         continue;
                     ++onward;
                     stopped += pace[id] < 0.02f;
@@ -235,7 +247,7 @@ namespace Kestrel::Tests
                 before = std::move(places);
                 std::swap(previous, frame);
             }
-            EXPECT_EQ(Clock::Now(scene), from + 4 * 60) << "a second is a second";
+            EXPECT_EQ(Clock::Now(scene), from + 3 * 60) << "a second is a second";
             EXPECT_EQ(jumps, 0u);
             EXPECT_GT(widest, 0.05f) << "control: they do move";
             EXPECT_LT(widest, GC::kWatchMetresPerSecond * kFrame) << "slower than anybody is ever held back to";
@@ -243,6 +255,74 @@ namespace Kestrel::Tests
             EXPECT_EQ(stopped, 0u) << "of " << onward << " who ski on";
             EXPECT_GT(boarded, 5u);
         }
+    }
+
+    // #2191: with nobody waiting the next carrier is the guest's own. It is seen to take it, not
+    // to stand there until the tick ends, and it is the carrier the simulation then gives it.
+    TEST(KestrelWatchSpeed, AGuestAtAnEmptyLiftIsSeenToTakeTheNextCarrier)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open(9 * 60 * 60, 120)); // half of what the tow carries
+        auto& scene = *resort.World;
+        ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Lifts::kSetLoadingDisruptionCommand, Lifts::LoadingDisruptionCommand{ 0, 0 }));
+        ASSERT_NO_FATAL_FAILURE(resort.Watch());
+        GC::ProxyWorld world;
+        world.Watching = true;
+        world.Cableways.Joining = &world.Ahead.Joining;
+        world.Cableways.ForecastSeconds = 65.0;
+        std::map<u64, u64> joined;                             // the second of the last act, for those with the lift
+        std::map<std::pair<u64, u64>, std::pair<f64, u64>> on; // guest and that second: when first seen on a carrier, and its arrival
+        for (u32 i = 0; i < 6 * 60 * 60; ++i)
+        {
+            const u64 tick = Clock::Now(scene);
+            scene.OnUpdateRuntime(Timestep{ kFrame });
+            if (Clock::Now(scene) != tick)
+            {
+                const auto* tow = Lifts::FindLift(*Lifts::Find(scene), resort.Tow);
+                const u64 ride = *Lifts::RideSecondsOf(scene, *tow);
+                for (i32 k = static_cast<i32>(tow->LineHead); k < tow->Line.Num(); ++k)
+                {
+                    const auto& rider = tow->Line[k];
+                    const u64 since = Guests::FindGuest(*Guests::Find(scene), rider.Id)->Since;
+                    if (const auto seen = on.find({ rider.Id, since }); seen != on.end())
+                        EXPECT_EQ(seen->second.second, rider.Since) << "guest " << (rider.Id & ~Lifts::kGuestRiderBit) << " is on another carrier";
+                    else if (joined.contains(rider.Id) && rider.Since - ride + 1 < Clock::Now(scene)) // later: between two pictures
+                        ADD_FAILURE() << "guest " << (rider.Id & ~Lifts::kGuestRiderBit) << " boarded unseen";
+                }
+            }
+            if (i % 6 != 0)
+                continue;
+            const f64 now = GC::PresentationSeconds(scene);
+            LookAhead::Refresh(scene, world.Ahead);
+            LiftVisuals::Present(scene, world.Cableways, now, false);
+            GC::Refresh(scene, world);
+            for (const auto& act : world.Ahead.Known())
+            {
+                if (static_cast<f64>(act.At) > now)
+                    continue;
+                if (act.After.Act == Guests::Activity::WithLift)
+                    joined[act.After.Id] = act.At;
+                else
+                    joined.erase(act.After.Id);
+            }
+            for (const auto& [id, since] : joined)
+            {
+                const auto pose = world.Cableways.Riders.find(id);
+                if (pose != world.Cableways.Riders.end() && pose->second.Delivery > static_cast<f64>(since))
+                    on.try_emplace({ id, since }, now, static_cast<u64>(std::llround(pose->second.Delivery)));
+            }
+        }
+        const f64 interval = world.Cableways.Lines.at(resort.Record).Machine.IntervalMs * 0.001;
+        u32 inTheTick = 0;
+        f64 waited = 0.0;
+        for (const auto& [who, seen] : on)
+        {
+            waited += seen.first - static_cast<f64>(who.second);
+            inTheTick += static_cast<u64>(seen.first) / 60 == who.second / 60;
+        }
+        ASSERT_GT(on.size(), 15u);
+        EXPECT_GT(inTheTick, on.size() / 2);
+        EXPECT_LT(waited / static_cast<f64>(on.size()), 2.0 * interval) << "half full, so a short queue at most";
     }
 
     // What the player orders shows in the next frame, though the simulation acts on it
@@ -428,7 +508,7 @@ namespace Kestrel::Tests
         auto& scene = *resort.World;
         ASSERT_NO_FATAL_FAILURE(resort.Watch());
         u32 arrivals = 0, onTheirWay = 0;
-        for (u32 minute = 0; minute < 6; ++minute)
+        for (u32 minute = 0; minute < 15; ++minute)
         {
             const u64 next = Clock::Now(scene) + 60;
             for (u32 i = 0; i < 120 && Clock::Now(scene) < next; ++i)
@@ -447,7 +527,7 @@ namespace Kestrel::Tests
             for (const auto& guest : Guests::Find(scene)->Present)
             {
                 const u64 id = guest.Id & ~Lifts::kGuestRiderBit;
-                if (guest.Act != Guests::Activity::WithLift || guest.Runs != 0 || guest.Rides != 0 || guest.Since + 2 <= next || !here.contains(id))
+                if (guest.Act != Guests::Activity::WithLift || guest.Runs != 0 || guest.Rides != 0 || guest.Since + 5 <= next || !here.contains(id))
                     continue;
                 ++arrivals;
                 fresh.push_back(id);

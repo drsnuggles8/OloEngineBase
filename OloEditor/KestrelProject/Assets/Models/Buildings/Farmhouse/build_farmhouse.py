@@ -94,7 +94,7 @@ def of_logs(snow: bool) -> art.Builder:
                 kit.bench(b, 4.35, 0.0, 0.12, 2.0, rng)
                 if snow:
                     kit.snow_cap(b, 4.35, 6.35, 0.11, 0.45, 0.466, 0.10, 2.0)
-                    village.trodden(b, 0.4, 3.0, 1.30, 3.0, 6.3, [((1.5, 1.3), (1.9, 2.9)), ((1.4, 1.3), (2.7, 2.4))])
+                    village.trodden(b, 0.4, 3.0, 1.30, 2.2, 6.3, [((1.5, 1.3), (1.8, 2.1)), ((1.4, 1.3), (2.6, 1.9))])
                 for x, z, size in ((3.25, 0.42, 1.0), (3.62, 0.36, 0.9)):
                     village.milk_can(b, x, 0.0, z, size, 0.05 if snow else 0.0)
             elif name == "left":
@@ -102,7 +102,7 @@ def of_logs(snow: bool) -> art.Builder:
                 if snow:
                     kit.snow_cap(b, 0.59, 2.12, 0.10, 0.46, 1.115, 0.13, 2.7)
     kit.roof_frame(b, h.roof, w / 2, h.rear, h.front, rng, purlins=(0.0, 0.5, 0.97), rafter=1.0, bevel=0.0)
-    kit.shingles(b, h.roof, rng, covered=snow, piece=2.2)
+    kit.shingles(b, h.roof, rng, covered=snow, ridge_boards=not snow, piece=2.2)
     if not snow:
         village.stone_weights(b, h.roof, rng, rows=(0.34, 0.80), size=0.20, spacing=1.3, clear=[(1, 1.5 / 0.927, -1.3, 0.7)])
 
@@ -160,7 +160,7 @@ def rendered(snow: bool) -> art.Builder:
                 if snow:
                     kit.snow_cap(b, 5.39, 6.82, 0.10, 0.46, 1.015, 0.13, 2.7)
     kit.roof_frame(b, h.roof, w / 2, h.rear, h.front, rng, purlins=(0.0, 0.45, 0.97), rafter=1.05, bevel=0.0)
-    kit.shingles(b, h.roof, rng, covered=snow, piece=2.2)
+    kit.shingles(b, h.roof, rng, covered=snow, ridge_boards=not snow, piece=2.2)
     if not snow:
         for side in (-1, 1):
             village.gutter(b, h.roof, side, down=h.rear + 0.2, foot=0.05, wall=w / 2)

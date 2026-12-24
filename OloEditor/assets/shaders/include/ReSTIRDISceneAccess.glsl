@@ -97,7 +97,7 @@ bool OloReSTIRCandidateIsSolid(uint instanceSlot, uint primitiveIndex, vec2 bary
 
 // The emissive sampler sees the emitter's map through the same heap, so the
 // NEE-side radiance and an emitter hit agree — the oracle's arrangement.
-#define OLO_LIGHT_SAMPLE_EMISSIVE_TEXTURE(byteOffset, uv) oloHeapSampleLod(byteOffset, u_MaterialTable.w, uv, 0.0)
+#define OLO_LIGHT_SAMPLE_EMISSIVE_TEXTURE(heapIndex, uv) oloHeapSampleLod(heapIndex, u_MaterialTable.w, uv, 0.0)
 #define OLO_LIGHT_EMISSIVE_TEXTURES_ENABLED OloReSTIRTexturesEnabled()
 #include "LightSampling.glsl"
 #include "ReSTIRDICommon.glsl"

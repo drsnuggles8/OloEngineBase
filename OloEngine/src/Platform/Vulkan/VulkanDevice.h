@@ -47,6 +47,11 @@
 
 namespace OloEngine
 {
+    namespace Tests
+    {
+        class VulkanDeviceTest;
+    }
+
     // #691: the WINDOW-INDEPENDENT half of the Vulkan bring-up, split
     // out of VulkanContext so headless tests (and later the render graph's
     // execution layer) can bring a device up without a window. Owns: volk
@@ -454,6 +459,9 @@ namespace OloEngine
         [[nodiscard]] VkImageLayout GetSampledImageLayout() const;
 
       private:
+        // A bare-device test suite reuses this release order between cases.
+        friend class Tests::VulkanDeviceTest;
+
         // Every process-wide singleton that holds objects of the live device
         // gives them up here, in the order ~VulkanContext needs (#2102).
         static void ReleaseProcessWideDeviceState();

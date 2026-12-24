@@ -8,13 +8,16 @@
 
 #ifdef OLO_PLATFORM_WINDOWS
 #include "KestrelTestSupport.h"
+#include "Kestrel/Playtest/MenuGamepad.h"
 #include "Kestrel/Playtest/StyledMenu.h"
+#include "Kestrel/Playtest/WinterNumber.h"
 
 #include <gtest/gtest.h>
 
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <vector>
 
 namespace Kestrel::Tests
 {
@@ -398,6 +401,34 @@ namespace Kestrel::Tests
         EXPECT_TRUE(topClicked) << "Page Up scrolled it back";
     }
 
+    TEST(KestrelWinterNumber, TheOfferIsTheFirstRandomNumberWithAGoodWinter)
+    {
+        u32 next = 0;
+        const auto roll = [&next]
+        { return next++; };
+        EXPECT_EQ(WinterNumber::Offer(roll, [](u64 number)
+                                      { return number % 10 == 0; }),
+                  10u);
+        EXPECT_EQ(WinterNumber::Offer([]
+                                      { return ~0u; }, [](u64)
+                                      { return true; }),
+                  1 + ~0u % WinterNumber::kLargestOffered);
+        next = 0;
+        EXPECT_EQ(WinterNumber::Offer(roll, [](u64)
+                                      { return false; }),
+                  WinterNumber::kMostRolls)
+            << "it gives up and still offers a number";
+    }
+
+    TEST(KestrelWinterNumber, ATypedNumberIsDigitsOnly)
+    {
+        EXPECT_EQ(WinterNumber::Parse("1950"), 1950u);
+        EXPECT_EQ(WinterNumber::Parse(" 123 456 "), 123'456u);
+        EXPECT_EQ(WinterNumber::Parse("18446744073709551615"), ~0ull);
+        for (const auto* wrong : { "", " ", "-1", "12a", "1.5", "18446744073709551616" })
+            EXPECT_FALSE(WinterNumber::Parse(wrong)) << wrong;
+    }
+
     TEST(KestrelStyledMenu, TheMenuFontsCarryEveryCharacterOfTheCredits)
     {
         // The theme fonts as the shell loads them (glyph data only; the GPU upload waits for a
@@ -415,6 +446,54 @@ namespace Kestrel::Tests
         ASSERT_FALSE(text.empty());
         for (const u32 codepoint : ui.MissingGlyphs(text))
             ADD_FAILURE() << "U+" << std::hex << codepoint << " in Credits.yaml has no glyph in a theme font";
+    }
+
+    TEST(KestrelMenuGamepad, AButtonPressesOnceAndADirectionRepeats)
+    {
+        using Pad = Menu::PadKeys;
+        using Keys = std::vector<KeyCode>;
+        const auto list = [](const TArray<KeyCode>& pressed)
+        {
+            Keys keys;
+            for (const KeyCode key : pressed)
+                keys.push_back(key);
+            return keys;
+        };
+        Pad pad;
+        EXPECT_EQ(list(pad.Press({}, 0.016)), Keys{});
+        EXPECT_EQ(list(pad.Press({ .Down = true }, 0.016)), Keys{ Key::Down });
+        EXPECT_EQ(list(pad.Press({ .Down = true }, 0.1)), Keys{}) << "a short press moves one entry";
+        EXPECT_EQ(list(pad.Press({ .Down = true }, Pad::kFirstRepeat)), Keys{ Key::Down });
+        EXPECT_EQ(list(pad.Press({ .Down = true }, Pad::kNextRepeat / 2)), Keys{});
+        EXPECT_EQ(list(pad.Press({ .Down = true }, 5.0)), Keys{ Key::Down }) << "one step a frame, however long it was";
+        EXPECT_EQ(list(pad.Press({ .Up = true }, 0.016)), Keys{ Key::Up }) << "the other way counts at once";
+        EXPECT_EQ(list(pad.Press({ .Up = true, .Down = true }, 0.016)), Keys{});
+        EXPECT_EQ(list(pad.Press({ .Up = true, .Right = true }, 0.016)), Keys{ Key::Up }) << "a slanted stick moves the focus";
+
+        EXPECT_EQ(list(pad.Press({ .Accept = true }, 0.016)), Keys{ Key::Enter });
+        EXPECT_EQ(list(pad.Press({ .Accept = true }, 5.0)), Keys{}) << "a held A answered the next question too";
+        EXPECT_EQ(list(pad.Press({ .Back = true }, 0.016)), Keys{ Key::Escape });
+        EXPECT_EQ(list(pad.Press({}, 0.016)), Keys{});
+    }
+
+    TEST(KestrelMenuGamepad, ItsKeysReachTheFocusedControl)
+    {
+        Menu::Ui ui;
+        for (int i = 0; i < 3; ++i)
+            (void)Draw(ui, { 0, 0 });
+        Menu::PadKeys pad;
+        const auto press = [&](const Menu::PadKeys::State& held)
+        {
+            for (const KeyCode key : pad.Press(held, 0.016))
+                EXPECT_TRUE(ui.OnKey(key));
+            (void)pad.Press({}, 0.016);
+            return Draw(ui, { 0, 0 });
+        };
+        (void)press({ .Down = true });
+        (void)press({ .Down = true });
+        EXPECT_EQ(press({ .Accept = true }).Clicked, 2u);
+        (void)press({ .Down = true });
+        EXPECT_EQ(press({ .Right = true }).Step, 1);
     }
 } // namespace Kestrel::Tests
 #endif

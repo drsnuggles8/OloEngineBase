@@ -268,8 +268,8 @@ namespace OloEngine
                 AppendFileIdentity(key, files[i].Albedo, layer.AlbedoPath);
                 AppendFileIdentity(key, files[i].Normal, layer.NormalPath);
                 AppendFileIdentity(key, files[i].ARM, layer.ARMPath);
-                // The fallback values, bit for bit: they are what a layer with
-                // no file is filled with.
+                // The authored values, bit for bit: the colour tints the albedo
+                // file, and all of them fill a layer that has no file.
                 for (const f32 value : { layer.BaseColor.r, layer.BaseColor.g, layer.BaseColor.b, layer.Roughness, layer.Metallic })
                 {
                     key += std::to_string(std::bit_cast<u32>(value));
@@ -352,6 +352,7 @@ namespace OloEngine
                 // Albedo
                 if (LoadLayerTexture(files[i].Albedo, layer.AlbedoPath, layerResolution, true, texData))
                 {
+                    TerrainMaterial::TintRGBA8(texData, layer.BaseColor);
                     arrays->Albedo->SetLayerData(i, texData.GetData(), layerResolution, layerResolution);
                 }
                 else
@@ -439,6 +440,26 @@ namespace OloEngine
     f32 TerrainMaterial::SRGB8ToLinear(const u8 encoded)
     {
         return GetSRGBTables().Decode[encoded];
+    }
+
+    void TerrainMaterial::TintRGBA8(TArray<u8>& pixels, const glm::vec3& linearTint)
+    {
+        OLO_PROFILE_FUNCTION();
+
+        std::array<std::array<u8, 256>, 3> tinted;
+        for (i32 channel = 0; channel < 3; ++channel)
+        {
+            for (u32 byte = 0; byte < 256; ++byte)
+            {
+                tinted[channel][byte] = LinearToSRGB8(SRGB8ToLinear(static_cast<u8>(byte)) * linearTint[channel]);
+            }
+        }
+        for (TArray<u8>::SizeType i = 0; i + 3 < pixels.Num(); i += 4)
+        {
+            pixels[i + 0] = tinted[0][pixels[i + 0]];
+            pixels[i + 1] = tinted[1][pixels[i + 1]];
+            pixels[i + 2] = tinted[2][pixels[i + 2]];
+        }
     }
 
     u32 TerrainMaterial::SanitizeLayerResolution(const u32 requested)
@@ -692,11 +713,42 @@ namespace OloEngine
         // The GPU textures are uploaded from the mirror just below, so the two
         // agree and nothing needs reading back.
         m_CPUSplatmapsStale = false;
+        m_HandPainted = false;
         CreateSplatmapTexturesFromCPU();
+    }
+
+    Ref<TerrainMaterial> TerrainMaterial::CopyWithOwnSplatmaps(bool keepWeights) const
+    {
+        OLO_PROFILE_FUNCTION();
+
+        auto copy = Ref<TerrainMaterial>::Create();
+        copy->m_Layers = m_Layers;
+        copy->m_LayerCount = m_LayerCount;
+        copy->m_SplatmapPaths = m_SplatmapPaths;
+        copy->m_MacroMapPath = m_MacroMapPath;
+        copy->m_MacroMap = m_MacroMap;
+        copy->m_LayerArrays = m_LayerArrays;
+        copy->m_LayerResolution = m_LayerResolution;
+        if (keepWeights)
+        {
+            copy->m_HandPainted = m_HandPainted;
+            if (HasCPUSplatmaps())
+            {
+                SyncSplatmapsFromGPU();
+                copy->m_CPUSplatmaps = m_CPUSplatmaps;
+                copy->m_SplatmapResolution = m_SplatmapResolution;
+                copy->CreateSplatmapTexturesFromCPU();
+            }
+        }
+        return copy;
     }
 
     void TerrainMaterial::CreateSplatmapTexturesFromCPU()
     {
+        // A server has no device. The weights stay readable on the CPU.
+        if (!RenderCommand::IsDeviceAvailable())
+            return;
+
         for (u32 i = 0; i < 2; ++i)
         {
             // Weights, so a LINEAR format: an sRGB one would decode them on
@@ -792,6 +844,10 @@ namespace OloEngine
         }
 
         const u64 totalPixels = pixelCount * 4; // RGBA8
+        // Without a device there is no texture to read back, and the mirror itself
+        // holds the weights a file gave.
+        const bool hadWeights = HasCPUSplatmaps();
+        const bool otherGrid = hadWeights && resolution != m_SplatmapResolution;
         m_SplatmapResolution = resolution;
         ++m_SplatmapRevision;
         // Initialisation loads the mirror and the GPU textures together, so any
@@ -800,7 +856,9 @@ namespace OloEngine
 
         for (u32 i = 0; i < 2; ++i)
         {
-            m_CPUSplatmaps[i].SetNum(static_cast<i32>(totalPixels), EAllowShrinking::No);
+            if (otherGrid)
+                m_CPUSplatmaps[i].Reset(); // its bytes lie in the old size's rows
+            m_CPUSplatmaps[i].SetNumZeroed(static_cast<i32>(totalPixels), EAllowShrinking::No);
         }
 
         // If splatmaps were loaded from file, read them back into CPU buffers
@@ -835,9 +893,9 @@ namespace OloEngine
         }
 
         // When layers exist (m_LayerCount > 0) but the first splatmap hasn't been loaded
-        // (!m_Splatmaps[0]), initialize splatmap 0's R channel to 1.0 so the first layer
-        // is fully visible by default
-        if (m_LayerCount > 0 && !m_Splatmaps[0])
+        // (no texture and no weights), initialize splatmap 0's R channel to 1.0 so the first
+        // layer is fully visible by default
+        if (m_LayerCount > 0 && !m_Splatmaps[0] && !hadWeights)
         {
             for (sizet p = 0; p < totalPixels; p += 4)
             {

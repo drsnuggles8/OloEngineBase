@@ -1,0 +1,4 @@
+MeshImportSettings:
+  Version: 1
+  AutoLOD:
+    PruneIslands: false

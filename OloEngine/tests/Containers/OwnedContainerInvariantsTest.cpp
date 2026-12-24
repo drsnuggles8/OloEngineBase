@@ -44,6 +44,7 @@
 #include "OloEngine/Containers/String.h"
 #include "OloEngine/Templates/UnrealTypeTraits.h"
 #include "OloEngine/Scene/Components.h"
+#include "TestPaths.h"
 
 #include <filesystem>
 #include <fstream>
@@ -51,10 +52,6 @@
 #include <sstream>
 #include <string>
 #include <vector>
-
-#ifndef OLO_TEST_EDITOR_ROOT
-#error "OLO_TEST_EDITOR_ROOT must be defined by the test target's CMake — see OloEngine/tests/CMakeLists.txt"
-#endif
 
 namespace OloEngine::Tests
 {

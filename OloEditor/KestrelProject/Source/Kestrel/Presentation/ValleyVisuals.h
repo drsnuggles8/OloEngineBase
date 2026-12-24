@@ -74,8 +74,9 @@ namespace Kestrel::ValleyVisuals
     struct Sled
     {
         u64 Guest = 0;
-        Spot At;
-        f32 Pitch = 0.0f;
+        Spot At;                          // on the snow
+        glm::vec3 Up{ 0.0f, 1.0f, 0.0f }; // the snow's
+        bool OnRun = false;               // still on the run it fell on, with the ski patrol
     };
 
     struct World
@@ -118,7 +119,8 @@ namespace Kestrel::ValleyVisuals
     {
         Spot At;
         Look Pose = Look::Stand;
-        f32 Walked = 0.0f; // metres on this way, for the step
+        f32 Walked = 0.0f;                // metres on this way, for the step
+        glm::vec3 Up{ 0.0f, 1.0f, 0.0f }; // the ground's
     };
 
     // What Person needs besides the record: from which second the picture may show it, the

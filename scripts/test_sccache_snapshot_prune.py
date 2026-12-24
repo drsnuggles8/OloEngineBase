@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-from sccache_snapshot_prune import plan
+from sccache_snapshot_prune import parse_size, plan
 
 SINCE = 1_000
 
@@ -45,6 +45,17 @@ class PlanTest(unittest.TestCase):
         self.assertEqual((len(remove), report['kept_bytes'], report['over_budget_removed']), (1, 20, 1))
 
 
+class ParseSizeTest(unittest.TestCase):
+    def test_sizes_are_read_the_way_sccache_reads_them(self):
+        self.assertEqual([parse_size(text) for text in ('1500M', '6G', '6g', '2048')],
+                         [1500 * 1024 ** 2, 6 * 1024 ** 3, 6 * 1024 ** 3, 2048])
+
+    def test_a_size_sccache_would_not_accept_is_an_error(self):
+        for text in ('', '6GB', '1.5G', 'G'):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                parse_size(text)
+
+
 class PruneCliTest(unittest.TestCase):
     def run_script(self, *arguments, directory):
         environment = {k: v for k, v in os.environ.items() if k != 'GITHUB_STEP_SUMMARY'}
@@ -74,6 +85,94 @@ class PruneCliTest(unittest.TestCase):
             self.assertEqual((stale.exists(), fresh.exists(), other.exists()), (False, True, True))
             self.assertIn('keeps 1 entries / 16 bytes of 2 / 24 (other files: 8 bytes)', result.stdout)
             self.assertNotIn('::warning::', result.stdout)
+
+    def test_the_linux_preprocessor_cache_is_pruned_by_the_same_mark(self):
+        # sccache 0.15 on Linux: <cache>/preprocessor/<x>/<y>/<z>/<64 hex>. Left alone it only
+        # grows, and its bytes push objects out of the snapshot budget.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            tree = root / 'cache' / 'preprocessor' / '1' / '2' / '3'
+            tree.mkdir(parents=True)
+            stale, used = tree / ('1' * 64), tree / ('2' * 64)
+            stale.write_bytes(b'x' * 8)
+            used.write_bytes(b'x' * 8)
+            os.utime(stale, ns=(10**9, 10**9))
+            mark = root / 'mark.json'
+            self.run_script('mark', '--output', str(mark), directory=root)
+            since = json.loads(mark.read_text())['since_ns']
+            os.utime(used, ns=(since + 10**6,) * 2)
+            result = self.run_script('prune', '--cache', str(root / 'cache'), '--mark', str(mark),
+                                     '--budget-bytes', '100', directory=root)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual((stale.exists(), used.exists()), (False, True))
+            self.assertIn('(other files: 0 bytes)', result.stdout)
+
+    def test_a_build_that_filled_its_run_cap_warns_and_one_with_room_does_not(self):
+        # Only objects count against sccache's cap: 200 bytes of preprocessor entries beside
+        # 98 bytes of objects reach a 100-byte cap by objects alone, and never a 1K one.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            mark = root / 'mark.json'
+            self.run_script('mark', '--output', str(mark), directory=root)
+            since = json.loads(mark.read_text())['since_ns']
+            for path, size in ((Path('a') / 'b' / ('a' * 64), 98),
+                               (Path('preprocessor') / '1' / '2' / '3' / ('b' * 64), 200)):
+                path = root / 'cache' / path
+                path.parent.mkdir(parents=True)
+                path.write_bytes(b'x' * size)
+                os.utime(path, ns=(since + 10**6,) * 2)
+            for cap, warns in (('100', True), ('1K', False), ('250', False)):
+                with self.subTest(cap=cap):
+                    result = self.run_script('prune', '--cache', str(root / 'cache'), '--mark', str(mark),
+                                             '--budget-bytes', '1000', '--run-cap', cap, directory=root)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertEqual('run cap' in result.stdout, warns, result.stdout)
+
+    def test_an_unreadable_run_cap_is_refused_before_any_delete(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            stale = root / 'cache' / 'a' / 'b' / ('a' * 64)
+            stale.parent.mkdir(parents=True)
+            stale.write_bytes(b'x' * 8)
+            os.utime(stale, ns=(10**9, 10**9))
+            mark = root / 'mark.json'
+            self.run_script('mark', '--output', str(mark), directory=root)
+            result = self.run_script('prune', '--cache', str(root / 'cache'), '--mark', str(mark),
+                                     '--budget-bytes', '100', '--run-cap', 'lots', directory=root)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn('::error::', result.stdout)
+            self.assertTrue(stale.exists())
+
+    def test_collect_copies_only_what_the_second_build_added(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            cache, output, mark = root / 'cache', root / 'second', root / 'mark.json'
+
+            def write(letter, size=8):
+                path = cache / letter / letter / (letter * 64)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b'x' * size)
+                return path
+
+            first = write('a')  # the main build's object
+            self.run_script('mark', '--output', str(mark), '--known', str(cache), directory=root)
+            since = json.loads(mark.read_text())['since_ns']
+            restored_unused, restored_used, written = write('b'), write('c'), write('d')
+            os.utime(restored_unused, ns=(10**9, 10**9))
+            for path in (first, restored_used, written):  # the second build hits `a` too
+                os.utime(path, ns=(since + 10**6,) * 2)
+            (output / 'stale').mkdir(parents=True)  # last run's snapshot, restored here
+            result = self.run_script('collect', '--cache', str(cache), '--mark', str(mark),
+                                     '--output', str(output), '--budget-bytes', '100', directory=root)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(sorted(path.name[0] for path in output.rglob('*') if path.is_file()), ['c', 'd'])
+            self.assertFalse((output / 'stale').exists())
+            self.assertTrue(first.exists() and restored_unused.exists(), 'collect only copies')
+            self.assertIn('collected 2 entries / 16 bytes', result.stdout)
+            over = self.run_script('collect', '--cache', str(cache), '--mark', str(mark),
+                                   '--output', str(output), '--budget-bytes', '8', directory=root)
+            self.assertEqual((over.returncode, sum(path.is_file() for path in output.rglob('*'))), (0, 1), over.stdout)
+            self.assertIn('::warning::', over.stdout)
 
     def test_an_over_budget_prune_warns(self):
         with tempfile.TemporaryDirectory() as temporary:

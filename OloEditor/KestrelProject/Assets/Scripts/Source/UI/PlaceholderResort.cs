@@ -101,6 +101,8 @@ namespace Kestrel.UI
         private WeatherKind m_LastWeatherKind = WeatherKind.Snowfall;
         public SimSpeed MaxSpeed => SimSpeed.Speed5;
         public string StopReason { get; private set; }
+        public bool InSkiSeason => true;
+        public ClockEvent? StoppedBy => null;
         public bool ClockAvailable => true;
         public bool Advancing => false;
         public string SpeedRefusal => null;

@@ -1,0 +1,19 @@
+# Plants are at unit height: a foliage layer scales them (#2166).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: Grass.obj
+      Kind: GroundCover
+      Size: [2.394, 1.0, 2.405]
+    - Mesh: GrassFar.obj
+      Kind: GroundCover
+      Size: [2.821, 1.0, 2.966]
+    - Mesh: DryGrass.obj
+      Kind: GroundCover
+      Size: [1.134, 1.0, 0.827]
+    - Mesh: Heath.obj
+      Kind: GroundCover
+      Size: [2.566, 1.0, 2.867]
+    - Mesh: Flowers.obj
+      Kind: GroundCover
+      Size: [0.661, 1.0, 0.987]

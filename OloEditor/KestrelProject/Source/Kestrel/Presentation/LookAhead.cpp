@@ -56,6 +56,12 @@ namespace Kestrel::LookAhead
             return copy;
         }
 
+        // On a run that is over as soon as it began.
+        bool IsBrief(const Guest& guest)
+        {
+            return guest.Act == Activity::Skiing && guest.Day.Injured == 0 && guest.WakeAt >= guest.Since && guest.WakeAt - guest.Since <= kBriefSeconds;
+        }
+
         Came CameFrom(const Guest* before, const Guest& after)
         {
             if (!before)
@@ -68,6 +74,7 @@ namespace Kestrel::LookAhead
                 case Activity::Deciding: // handed back at a tick's own second
                     return after.Rides > before->Rides || before->Act == Activity::Deciding ? Came::Lift : Came::Other;
                 case Activity::Resting:
+                case Activity::Learning:
                 case Activity::Travelling:
                 case Activity::Walking:
                 case Activity::Waiting:
@@ -113,7 +120,7 @@ namespace Kestrel::LookAhead
         for (const Act& act : state.Acts)
         {
             if (act.At < now)
-                state.Arrivals.insert_or_assign(act.After.Id, State::Arrival{ act.At, act.From });
+                state.Arrivals.insert_or_assign(act.After.Id, State::Arrival{ act.At, act.From, act.By });
         }
         constexpr u64 kForgotten = 15 * 60; // no run starts, and no queue is joined, for longer
         std::erase_if(state.Arrivals, [&](const auto& arrival)
@@ -156,9 +163,7 @@ namespace Kestrel::LookAhead
             state.Acts.Add({ record.At, Came::Unknown, record.After });
             if (record.After.Act != Activity::WithLift)
                 continue;
-            // The machine loads who was in the queue when its tick began.
-            const u64 from = (record.At / config.TickSeconds + 1) * config.TickSeconds;
-            state.Joining[record.After.Where].Add({ record.After.Id, record.At, from, Guests::LiftSkillOf(record.After.Skill) });
+            state.Joining[record.After.Where].Add({ record.After.Id, record.At, Guests::LiftSkillOf(record.After.Skill) });
         }
         std::stable_sort(state.Acts.begin(), state.Acts.end(), [](const Act& a, const Act& b)
                          { return a.After.Id < b.After.Id; });
@@ -166,7 +171,35 @@ namespace Kestrel::LookAhead
         {
             Act& act = state.Acts[i];
             const bool first = i == 0 || state.Acts[i - 1].After.Id != act.After.Id;
-            act.From = CameFrom(first ? Guests::FindGuest(*guests, act.After.Id) : &state.Acts[i - 1].After, act.After);
+            const Guest* before = first ? Guests::FindGuest(*guests, act.After.Id) : &state.Acts[i - 1].After;
+            act.From = CameFrom(before, act.After);
+            Trail came;
+            if (!first)
+                came = state.Acts[i - 1].By;
+            else if (const auto arrival = state.Arrivals.find(act.After.Id); before && arrival != state.Arrivals.end() && arrival->second.Since == before->Since)
+                came = arrival->second.By;
+            act.By.Run = before && before->Act == Activity::Skiing ? before->Where : 0;
+            const bool brief = before && IsBrief(*before);
+            act.By.OffLift = act.From == Came::Lift ? act.At : brief ? came.OffLift
+                                                                     : 0;
+            act.By.Rest = brief ? came.Rest : 0;
+        }
+        // Back from every queue somebody joins, and every door they go in at, over the brief runs
+        // before it to the real one.
+        for (i32 i = 0; i < state.Acts.Num(); ++i)
+        {
+            const Activity then = state.Acts[i].After.Act;
+            if ((then != Activity::WithLift && then != Activity::Resting && then != Activity::Departed) || state.Acts[i].By.Rest != 0)
+                continue;
+            const u64 id = state.Acts[i].After.Id;
+            i32 first = i; // the first of the brief runs
+            while (first > 0 && state.Acts[first - 1].After.Id == id && IsBrief(state.Acts[first - 1].After))
+                --first;
+            const Guest* last = first > 0 && state.Acts[first - 1].After.Id == id ? &state.Acts[first - 1].After : Guests::FindGuest(*guests, id);
+            if (first == i || !last || last->Act != Activity::Skiing || IsBrief(*last))
+                continue;
+            for (i32 k = first; k <= i; ++k)
+                state.Acts[k].By.Rest = last->Where;
         }
     }
 } // namespace Kestrel::LookAhead

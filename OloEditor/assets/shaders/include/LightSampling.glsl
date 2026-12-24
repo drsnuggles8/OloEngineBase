@@ -20,7 +20,7 @@
 //
 // AND, before including this file, a caller that wants the emissive sampler to
 // see emitter TEXTURES must define, in its own scope:
-//   #define OLO_LIGHT_SAMPLE_EMISSIVE_TEXTURE(byteOffset, uv)  <a vec4 sample>
+//   #define OLO_LIGHT_SAMPLE_EMISSIVE_TEXTURE(heapIndex, uv)  <a vec4 sample>
 //   #define OLO_LIGHT_EMISSIVE_TEXTURES_ENABLED               <a bool expression>
 // Left undefined, emitters sample their radiance FACTOR alone — the same
 // arrangement RayTracingAlphaTest.glsl uses for OLO_RT_SAMPLE_ALPHA, and for
@@ -96,7 +96,7 @@ struct OloEmissiveTriangle
     vec4 NormalAndCdf;     // xyz winding normal, w = cumulative area fraction (last entry exactly 1)
     vec4 RadianceAndFlags; // rgb emitted radiance FACTOR, w = 1 when the emitter is two-sided
     vec4 Uv01;             // xy = uv0, zw = uv1 — with the map below, NEE sees the textured radiance
-    uvec4 Texture;         // x = emissive map heap byte offset (OLO_HEAP_OFFSET_INVALID = none), yzw pad
+    uvec4 Texture;         // x = emissive map heap index (OLO_HEAP_OFFSET_INVALID = none), yzw pad
 };
 
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer OloEmissiveTable

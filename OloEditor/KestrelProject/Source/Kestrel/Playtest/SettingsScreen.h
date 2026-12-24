@@ -4,6 +4,7 @@
 #include "OloEngine/Core/Window.h"
 
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -60,6 +61,17 @@ namespace Kestrel
         }
         // Make the edited copy live and save it. Returns whether it was saved.
         bool Apply();
+
+        // The keys KESTREL reads today, and the table of them: the Controls tab and the pause menu's
+        // Keys page. The HUD's tooltips name the keys of what they stand on (HudTooltips.cs);
+        // KestrelKeysScript.EveryKeyIsOnTheKeysPageAndInTheTooltipOfItsControl compares the two.
+        struct KeyRow
+        {
+            const char* Keys;
+            const char* Action;
+        };
+        [[nodiscard]] static std::span<const KeyRow> Keys();
+        static void DrawKeys(Menu::Ui& ui);
 
         // The window mode as the screen names it.
         [[nodiscard]] static const char* ModeLabel(OloEngine::WindowMode mode);

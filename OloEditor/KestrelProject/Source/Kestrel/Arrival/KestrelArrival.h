@@ -55,8 +55,8 @@ namespace Kestrel::Arrival
         // Of every hundred guests, those who live or stay in the village.
         inline constexpr u32 kVillagePercent = 40;
         inline constexpr u32 kCoachSeats = 29;
-        // Between the edge of the map and the stop, either way: 5 km at 35 km/h.
-        inline constexpr u32 kRideSeconds = 9 * 60;
+        // Between the edge of the map and the stop, either way: 2 km of mountain road at 25 km/h.
+        inline constexpr u32 kRideSeconds = 5 * 60;
         // The first coach is at the stop this long before the lifts open, the others
         // follow at this interval, and each stands for this long.
         inline constexpr u32 kFirstBefore = 15 * 60;

@@ -57,7 +57,7 @@ def kiosk(snow: bool) -> art.Builder:
     inside(b, rng)
     with b.push((0, 0, FRONT + HIGH), yaw=90):
         kit.roof_frame(b, ROOF, HIGH + D, -W / 2, W / 2, rng, purlins=(HIGH / (HIGH + D), 0.97), rafter=0.70)
-        kit.shingles(b, ROOF, rng, covered=snow, piece=0.40)
+        kit.shingles(b, ROOF, rng, covered=snow, ridge_boards=not snow, piece=0.40)
     stovepipe(b, 1.05, REAR + 0.42)
     # A table to stand at, off to the side of the queue.
     village.table(b, 1.62, 0.0, FRONT + 1.22, 3, radius=0.36, cloth=None if snow else "check", top=1.06, fold=0.04)

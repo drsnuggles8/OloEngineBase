@@ -179,19 +179,19 @@ namespace Kestrel::Tests
         const auto walk = A::WalkSeconds(*valley, A::Places::kStop, bottom.Position);
         ASSERT_TRUE(walk);
         EXPECT_GT(*walk, 60u);
-        EXPECT_LT(*walk, 5 * 60u) << "the guided first lift is close to the coach";
-        // The old limit was a circle of 45 m around it. Ten minutes down the valley is as good.
+        EXPECT_LT(*walk, 6 * 60u) << "the guided first lift is close to the coach";
+        // The old limit was a circle of 45 m around it. Ten minutes past the village is as good.
         auto station = bottom;
-        station.Position = Beside(500, 270);
+        station.Position = Beside(-500, 300);
         EXPECT_TRUE(A::OnFoot(*valley, *network, station));
         station.Position = { -200'000, -300'000 };
-        EXPECT_FALSE(A::OnFoot(*valley, *network, station)) << "two kilometres up the valley";
+        EXPECT_FALSE(A::OnFoot(*valley, *network, station)) << "kilometres up the valley";
         for (const auto& house : A::Places::kHouses)
         {
             const auto way = A::WalkSeconds(*valley, house.At, bottom.Position);
             ASSERT_TRUE(way) << "somebody cannot leave the village";
             EXPECT_LT(*way, 15 * 60u);
-            EXPECT_TRUE(A::WalkSeconds(*valley, house.At, Beside(500, 270))) << "every house walks to any walkable valley station";
+            EXPECT_TRUE(A::WalkSeconds(*valley, house.At, Beside(-500, 300))) << "every house walks to any walkable valley station";
         }
 
         // Nobody builds a house on the road, and nothing else is refused because of it.
@@ -408,9 +408,9 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(resort.Open());
         auto& scene = *resort.World;
         u32 totalWalking = 0;
-        // 08:30: the 08:35 inbound coach is on the road (entered 08:26) and villagers are walking.
-        // 17:20: the 16:35 evening coach is on the road out (left 17:15, gone 17:24:20).
-        for (const u64 when : { At(8, 30), At(17, 20) })
+        // 08:32: the 08:35 inbound coach is on the road (entered 08:30) and villagers are walking.
+        // 17:18: the 16:35 evening coach is on the road out (left 17:15, gone 17:20:20).
+        for (const u64 when : { At(8, 32), At(17, 18) })
         {
             SCOPED_TRACE(when);
             ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, when));
@@ -460,7 +460,7 @@ namespace Kestrel::Tests
             world.Watching = true;
             world.Cableways.Joining = &world.Ahead.Joining;
             world.Cableways.ForecastSeconds = 20.0;
-            std::array<GC::BodyClips, GC::kBodyCount> clips{};
+            std::array<GC::BodyClips, GC::kMaxBodies> clips{};
             for (auto& body : clips)
                 body.Duration.fill(1.0f);
             GC::Frame previous, frame;

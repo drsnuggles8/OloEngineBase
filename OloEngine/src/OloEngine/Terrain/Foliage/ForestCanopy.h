@@ -94,6 +94,9 @@ namespace OloEngine
         [[nodiscard]] static glm::vec4 ComputeTextureMeanFromRgba(const u8* rgbaPixels, u64 pixelCount, f32 alphaCutoff);
         // Shared bark/trunk material classifier used across disk, eager, and streaming paths.
         [[nodiscard]] static bool IsBarkMaterial(std::string_view materialName, std::string_view texturePath);
+        // Where the trees seen farthest shrink away and the forest's colour takes over, in metres.
+        // Rock drawn farther still has no say: the forest would be bald in between.
+        [[nodiscard]] static glm::vec2 FadeRange(const TArray<FoliageLayer>& layers);
         // Resolves only the layer's card AlbedoPath (or untextured white), without opening
         // or decoding an authored mesh's textures from disk.
         [[nodiscard]] static glm::vec4 ResolveCardAlbedoMean(const FoliageLayer& layer);

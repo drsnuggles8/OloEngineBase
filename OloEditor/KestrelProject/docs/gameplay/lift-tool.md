@@ -6,7 +6,7 @@ Status: technical contract of the native module (#1741), implemented 2026-12-13.
 [AUD-01](construction.md#aud-01) and [D-7](construction.md#d-7) through the
 [construction transactions](construction-transactions.md) (#1850, #1990), and registers stations in the
 [piste network](piste-network.md) (#1845) and the lift with [operated lifts](lifts.md) (#1743). It is not a
-design decision. Every number is a `LiftType` tunable (schema 4,
+design decision. Every number is a `LiftType` tunable (schema 5,
 [content definitions](../validation/content-definitions.md#lifttype)); the clearances are game tuning, not
 engineering certification. Nothing here is human-playtested.
 Code: `Source/Kestrel/Lifts/KestrelLiftLine.h` (the engineering), `KestrelLiftTool.h` (the command),
@@ -19,7 +19,7 @@ reason, and builds the record, the stations in the network and the operated lift
 ## The engineering
 
 The ground is sampled along the line (the engine's `TerrainProfile::SampleLine`, reading the construction
-ground: the parcel's pinned height field plus every present grading) every 2.5 m, at every pinned tower,
+ground: the parcel's pinned height field plus every present record's moved ground, the line's own level pads included) every 2.5 m, at every pinned tower,
 and wherever the line crosses a cell line of the height field. Between two samples the bilinear ground is
 then one quadratic, whose largest departure from the straight line between them is its departure at the
 midpoint, which is read too. The rope between two supports hangs as a catenary (the engine's `Catenary`)
@@ -59,6 +59,13 @@ of the type's `CatenaryMetres` when loaded, and is the straight chord between th
   `MinSpanMetres` of such a station, where no tower may stand, the loaded rope need only keep the carriers
   0.3 m off the ground (`CarrierDropMetres` + 0.3); everywhere else the type's `MinRopeClearanceMetres`
   holds, from the metre the approach ends (`LiftLine::NeededClearance`). The clearance the tool shows is the line's, without those approaches.
+  Each station stands on
+  [level ground](construction-transactions.md#level-ground) (#2157), `StationPadWidthMetres` across the line by
+  `StationPadLengthMetres` along it and a margin; the engineering reads the ground with both pads in it.
+  On a slope the pad ends in an edge just below the top station. A chairlift's rope, 3.2 or 3.6 m high at the
+  wheel, passes it with a tower in front of the station, so on a slope a chairlift shorter than two spans (40 m)
+  is refused, and the tool says from which length on it works. A rope tow's rope is only a metre high there, so its
+  `MinSpanMetres` is 5: a tower can hold the rope up over that edge.
 - **Stored precision.** The record keeps each support's distance, ground and height as `f32`. The
   engineering works on supports rounded the same way, span lengths included, and checks the stored line
   once more, so the saved line is the one that keeps its clearance.
@@ -89,12 +96,12 @@ the line's point at `Distance` on `Ground`, face up the line (`Layout::Heading`)
 
 ## Refusals
 
-Every refusal names its kind (`LiftLine::Refusal`, the preview's `LiftRefusal`) and says where and by how
-much. The order is the order they are checked:
+Every refusal has a kind for the code (`LiftLine::Refusal`, the preview's `LiftRefusal`). The player reads only its
+text: in plain words what is wrong, where and by how much, and what to do about it. The order is the order they are checked:
 
 | kind | refused when |
 |---|---|
-| land | the corridor leaves the parcel, the resort has no rights there, it lies on more than one grading or clearing, it overlaps a building, or the line leaves the readable ground (the construction transaction's checks) |
+| land | the corridor leaves the parcel, the resort has no rights there, it lies on more than one grading or clearing, it overlaps a building, a station's ground is steeper than `MaxStationSlopePercent` or cannot be [levelled](construction-transactions.md#level-ground), or the line leaves the readable ground (the construction transaction's checks) |
 | line (`Shape`) | the line is shorter than one span, a pinned tower is off the line or out of order, or its corridor is narrower than the type's `CorridorHalfWidthMetres` |
 | gradient | the top station is lower than the bottom one; a surface lift's ground is steeper than `MaxGradientPercent` over a 10 m baseline; an aerial lift's line, or one of its spans, climbs more steeply |
 | span | a stretch longer than `MaxSpanMetres` has nowhere a tower may stand, or a pinned tower cannot stand where it was put |
@@ -122,8 +129,8 @@ conservative:
   cannot be read there, nor a surface lift's ground when the height field's cell lines are not given,
   and the crossing is refused.
 
-The reason says by how much it misses ("with 1.8 m between the upper line's carriers and the lower line;
-a crossing needs 3.0 m"). A pinned tower beside the crossing and raised towers are how a player makes
+The reason says by how much it misses ("The line crosses Lift #4 with 1.8 m between them and needs 3.0 m.
+Raise the towers with ], or cross somewhere else."). A pinned tower beside the crossing and raised towers are how a player makes
 one pass.
 
 A [named trail](piste-network.md#building-a-named-trail) uses the same check in both build orders.
@@ -141,7 +148,8 @@ Beyond the approach a wide departure must clear the cable like any other crossin
 ## Price
 
 `BaseCost` + `CostPerMetre` × the line's length in whole metres (station to station on the ground) +
-`CostPerTower` × towers. The preview shows it with the length, rise, capacity (the machine's hourly
+`CostPerTower` × towers + the [earthworks](construction-transactions.md#level-ground) of its two level pads +
+the [clearing](construction-transactions.md#station-clearing) of the trees at both stations. The preview shows it with the length, rise, capacity (the machine's hourly
 capacity), towers and least clearance.
 
 ## The command
@@ -174,17 +182,17 @@ payment at the site's refund rate (100 % by default, [AUD-22](construction.md#au
 supports; redo re-quotes and re-engineers the line at current prices. After opening, only paid
 replacement (refused while a lift runs on the record) and demolition change it. The stations and segment
 stay in the network, closed, while the record is undone or demolished; a guest never routes through them.
-Forest clearing is not part of the build: a line through forest is built over it, and the cleared
-corridor is a separate clear-kind record (#1855 draws it).
+The build clears the trees at its two [stations](construction-transactions.md#station-clearing) (#2157). The line between
+them is built over the forest, and a cleared corridor under it is a separate clear-kind record (its trees go when it is built).
 
 ## The C# tool
 
 The build mode's tool (`LiftTool.cs`): **L** picks the next unlocked lift type (cheapest first; past the
 last, the tool is put away), as does the build menu's Lifts tab. A click places the bottom station; the
 line then follows the cursor, the native preview (`Construction_GetLiftQuote`, the command's own
-validation with a preview terrain read) places the towers, and the status line shows the stats and
-either "Valid" or, on a line of its own, the refusal with its kind ("Land: The footprint leaves the
-construction parcel."); a line refused before its towers were placed shows its towers, clearance and
+validation with a preview terrain read) places the towers, and the tool's line shows the price, length,
+rise and capacity, or the refusal ("This reaches over the edge of the resort's land. Move it inside.").
+Its tooltip holds all the stats; a line refused before its towers were placed shows its towers, clearance and
 price as "-". The
 tool asks for a new quote only when the line, its pins, the raise or the type change, before a click
 submits, and every 30 frames otherwise, since the engineering samples the whole line.
@@ -194,15 +202,21 @@ tower where the cursor meets the line (up to four), and a plain click builds. **
 and lower every tower by a metre (Page Up and Page Down zoom the camera); **Backspace** takes back the latest pin, then the fixed top station, then
 the bottom station; **Escape** puts the tool away. The preview keeps the simple boxes.
 
+In the start valley guests come by coach and walk to any station within
+[15 minutes](guests.md#the-way-in-and-out) of the coach stop. A lift may start anywhere, and the tool says what that
+means (`ValleyWalk.cs`): the minutes on foot while the bottom station is placed; then, as long as no lift brings guests up,
+that nobody will come, behind the price and in the message once the lift is built. Until then a bus floats over the
+coach stop while the tool is open (`ArrivalMarker.cs`); out of the picture it waits at the edge and an arrow points the way.
+
 ## Built lines on screen
 
 The frame callback draws the stored supports and the loaded catenary (#1744). Both rope runs pass
 over the tower sheaves and wrap around the station wheels, which lie level. From a wheel to the guide wheels in front
 of it (1.35 to 2.7 m, `StationLevel`) both ropes run level, and only then climb to the first tower: a rope that left the wheel
 climbing would jump out of its groove. The clearance check above takes the span straight from the wheel, which is higher
-where the ground climbs. So where the level piece would bring a chair within 0.3 m of the snow (from about 28 % at a single
-chair's valley station, less where the slope also runs across the line), the rope leaves that wheel as it was checked, over the guide wheels, and the log says so. The shafts adjust to the stored heights.
-The [1950s parts](../../Assets/Models/Lifts/README.md) set the gauge and grip pivots. The lift leaves
+where the ground climbs. The level ground of the station lies under the level piece. Should it still bring a chair within
+0.3 m of the snow, the rope leaves that wheel as it was checked, over the guide wheels, and the log says so. The shafts adjust to the stored heights.
+The [1950s parts](../../Assets/Models/Lifts/README.md) set the gauge and grip pivots. The drawing leaves
 the ground, ownership and existing rights unchanged.
 
 A station is its model (#2147, #2175). The type carries the rope at the height of the model's wheel
@@ -210,19 +224,21 @@ A station is its model (#2147, #2175). The type carries the rope at the height o
 disagrees with its model is an error in the log. The wheel is cut out of the model and turns at the rope's
 speed; the game adds nothing to the model. A model may stand outside the corridor the tool reserved, which is still the line's alone.
 
-The [machine](lifts.md) sets the speed, seats and dispatch interval. The two runs keep this spacing.
+The [machine](lifts.md) sets the speed, seats and dispatch interval. The two runs keep this spacing. The drawn rope is 28 mm thick, a tow's 22 mm; far away the renderer widens it to a pixel.
 The turns take up the remainder of an interval so a whole number of carriers can circulate. The
-rope tow has coloured bindings and a return strand that rises from the guide wheels to 1.25 m above the other on its posts. A T-bar is drawn down only behind its riders and is wound in on
-the rest of its way. The signs over the stations show the operating cause, queue and rider counts. A closing lift drains its queue. A gate that shuts the line stops travel
+rope tow has handles clamped to its rope and a return strand that rises from the guide wheels to 1.25 m above the other on its posts. A T-bar is drawn down only behind its riders and is wound in on
+the rest of its way. No text stands over a lift (#2207): a symbol over
+the valley station asks for the player when the lift is closed, its queue too long, or it cannot run, and its
+name, state and queue are under the pointer and in its panel. A closing lift drains its queue. A gate that shuts the line stops travel
 and the machine releases its riders at the next tick.
 
 The lift and its [riders](guests.md) share one displayed instant. Between ticks the presentation
-projects only people already in the queue, using the machine's loading credit. The next tick replaces
+projects people already in the queue, and at the [watch speed](guests.md#at-the-watch-speed) those about to join it, using the machine's loading credit. The next tick replaces
 that projection with the actual FIFO. The render entities, motion history and projected seats are
 transient. A restored game builds them again from the register and the operated lifts.
 If a gate closes and reopens between ticks, the first second back in service advances a double
-chair by 2.2 m. The drive and its passengers skip the time spent on hold. The station signs turn
-with the gameplay camera so players can read the cause from either side of the line.
+chair by 2.2 m. The drive and its passengers skip the time spent on hold. The symbols keep
+their size on the screen, so they read at any distance and from either side of the line.
 
 ## State, saves and the digest
 

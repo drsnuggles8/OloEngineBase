@@ -308,8 +308,8 @@ namespace Kestrel::Tests
         EXPECT_EQ(piste.Trail.To, built->Bottom);
         EXPECT_EQ(piste.Trail.Name.ToView(), "Larch Meadow");
 
-        // Test the authored opening shot against the actual ground. The
-        // controller's zero yaw looks along -Z, towards the upper meadow.
+        // Test the authored opening shot against the actual ground. It
+        // stands above the slope and looks down the valley, the tow's top in front.
         const auto camera = scene->GetPrimaryCameraEntity();
         ASSERT_TRUE(camera);
         ASSERT_EQ(camera.GetUUID(), UUID(173'000'000'000'001));
@@ -337,7 +337,7 @@ namespace Kestrel::Tests
         }
         const f32 topY = 0.5f - 0.5f * top.y / top.w;
         const f32 bottomY = 0.5f - 0.5f * bottom.y / bottom.w;
-        EXPECT_LT(topY, bottomY);
+        EXPECT_GT(topY, bottomY);
         RecordProperty("summit_screen_x", std::to_string(0.5f + 0.5f * top.x / top.w));
         RecordProperty("base_screen_x", std::to_string(0.5f + 0.5f * bottom.x / bottom.w));
         RecordProperty("summit_screen_y", std::to_string(topY));
@@ -494,9 +494,10 @@ namespace Kestrel::Tests
     TEST(KestrelFixture, FirstDescentPanelIgnoresAClosedJunctionOnAShorterReturn)
     {
         ASSERT_TRUE(StartScriptRuntimeOnce());
-        auto scene = PrepareGameFixtureScene(LoadDocument("cp0-start.json"),
+        auto scene = PrepareGameFixtureScene(WithAutumnSnow(LoadDocument("cp0-start-january.json")),
                                              LoadDocument("cp0-start-batch.json").at("configurations").at(0), kSeed);
         const SceneSession session(*scene);
+        CoverWithSnow(*scene); // enough for a run of any class (#2169)
         UseOneTickPerStep(*scene);
         const auto* site = Construction::Find(*scene);
         ASSERT_TRUE(site);
@@ -516,7 +517,7 @@ namespace Kestrel::Tests
         // A shorter path with two open edges is unusable while its intermediate
         // junction follows the testing lift. Only the two stations are exempt.
         namespace N = PisteNetwork;
-        const N::Node junction{ 900, { 30000, -194300 }, N::NodeKind::Junction, tow->Record };
+        const N::Node junction{ 900, { FirstDescent::kBase.X + 4'200, (FirstDescent::kBase.Z + FirstDescent::kTowTop.Z) / 2 }, N::NodeKind::Junction, tow->Record };
         ASSERT_NO_FATAL_FAILURE(apply(N::kEditNode, junction));
         const auto bypass = [&](N::Link edge)
         {
@@ -545,9 +546,10 @@ namespace Kestrel::Tests
     TEST(KestrelFixture, FirstDescentPanelFollowsTheSelectedBranchAndItsClosures)
     {
         ASSERT_TRUE(StartScriptRuntimeOnce());
-        auto scene = PrepareGameFixtureScene(LoadDocument("cp0-start.json"),
+        auto scene = PrepareGameFixtureScene(WithAutumnSnow(LoadDocument("cp0-start-january.json")),
                                              LoadDocument("cp0-start-batch.json").at("configurations").at(0), kSeed);
         const SceneSession session(*scene);
+        CoverWithSnow(*scene); // enough for a run of any class (#2169)
         UseOneTickPerStep(*scene);
         const auto* site = Construction::Find(*scene);
         ASSERT_TRUE(site);
@@ -588,14 +590,14 @@ namespace Kestrel::Tests
         auto run = FirstDescent::Run(*scene, *tow);
         auto upper = run;
         upper.Count = 3;
-        upper.Points[2].Z = -194'300;
+        upper.Points[2] = { (run.Points[1].X + run.Points[2].X) / 2, (run.Points[1].Z + run.Points[2].Z) / 2 };
         // An independent side piste owns the join between both halves.
         // Neither half can reopen that node by opening its own edges.
         auto spur = run;
         spur.From = spur.To = 0;
         spur.Count = 2;
         spur.Points[0] = upper.Points[2];
-        spur.Points[1] = { 42'100, -194'300 };
+        spur.Points[1] = { upper.Points[2].X - 4'000, upper.Points[2].Z };
         spur.Advertised = ContentRef::FromId("kestrel.piste_rule.eu_black");
         ASSERT_NO_FATAL_FAILURE(build(spur, "Side Meadow"));
         const u64 side = site->Records.Last().Id;
@@ -631,8 +633,8 @@ namespace Kestrel::Tests
 
         // A separate run down the other side of the lift must earn its own green.
         run.Advertised = ContentRef::FromId("kestrel.piste_rule.eu_red");
-        run.Points[1].X = 30'300;
-        run.Points[2].X = 30'300;
+        for (const sizet corner : { sizet{ 1 }, sizet{ 2 } })
+            run.Points[corner].X = 2 * FirstDescent::kBase.X - run.Points[corner].X;
         ASSERT_NO_FATAL_FAILURE(build(run, "West Meadow"));
         const u64 west = site->Records.Last().Id;
         check(west, 3);
@@ -675,7 +677,7 @@ namespace Kestrel::Tests
 
     TEST(KestrelFixture, FirstDescentSandboxAutomaticallyStaffsTheOpenTow)
     {
-        const auto fixture = LoadDocument("cp0-start.json");
+        const auto fixture = WithAutumnSnow(LoadDocument("cp0-start-january.json"));
         auto scene = PrepareGameFixtureScene(fixture, LoadDocument("cp0-start-batch.json").at("configurations").at(0), kSeed);
         const SceneSession session(*scene);
         UseOneTickPerStep(*scene);
@@ -729,7 +731,7 @@ namespace Kestrel::Tests
 
         // A paid structural change cannot leave the old lift's joins behind.
         auto replacement = Construction::ShapeAt(Construction::Kind::Lift, ContentRef::FromId("kestrel.lift.rope_tow"),
-                                                 site->Records[0].Paid, std::array{ glm::vec2{ 342, -1816 }, glm::vec2{ 342, -2020 } }, 2.0f);
+                                                 site->Records[0].Paid, std::array{ FirstDescent::Metres(FirstDescent::kBase), glm::mix(FirstDescent::Metres(FirstDescent::kBase), FirstDescent::Metres(FirstDescent::kTowTop), 0.8f) }, 2.0f);
         replacement.Object = built->Record;
         EXPECT_FALSE(queue.Submit(*scene, Construction::kModify, replacement).Accepted);
         // Let the last guests leave before measuring demolition in isolation.

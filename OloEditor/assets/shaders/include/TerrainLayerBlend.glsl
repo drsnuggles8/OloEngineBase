@@ -87,7 +87,7 @@ bool oloTerrainLayerIsDead(float splatWeight)
 // A named constant because the bake and the fragment paths must agree: a tile
 // baked planar and shaded as if it were triplanar would show a hard band
 // wherever the two disagreed.
-#define OLO_TERRAIN_TRIPLANAR_SLOPE 0.4
+#define OLO_TERRAIN_TRIPLANAR_SLOPE 0.2
 // The slope range over which the side projections fade in above that
 // threshold (issue #1721). AT the threshold the triplanar weights are exactly
 // (0, 1, 0) — the planar sample — so a pixel crossing it does not jump; the

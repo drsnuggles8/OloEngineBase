@@ -7,6 +7,10 @@
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Patrol/KestrelPatrol.h"
+#include "Kestrel/Simulation/FirstDescent.h"
+#include "Kestrel/SkiSchool/KestrelSkiSchool.h"
+#include "Kestrel/Snow/KestrelRunSnow.h"
 #include "Kestrel/Time/KestrelCalendar.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -194,6 +198,31 @@ namespace Kestrel::Guests
             }
         }
 
+        // The ski schools that can teach and the node each one's pupils walk from, as for
+        // LocateServices: its nearest open one within walking distance (#1859). One that
+        // cannot says so on the board (G-08): it is left out, so that nobody sets off for
+        // it and it hides no school farther away.
+        template<typename IsOpen>
+        void LocateLessons(const Scene& scene, const PisteNetwork::Network& network, RoutingCache& cache, IsOpen&& open)
+        {
+            const i32 nodes = cache.NodeIds.Num();
+            for (const SkiSchool::School& school : SkiSchool::SchoolsOf(scene))
+            {
+                const auto nearest = SkiSchool::CanTeach(scene, school) ? NearestStop(network, school.Center.x, school.Center.z, open) : std::nullopt;
+                const u32 stop = nearest ? NodeIndex(cache, nearest->first) : kUnreachable;
+                if (stop == kUnreachable)
+                    continue;
+                cache.LessonStops.Add({ school.Id, stop });
+                if (cache.Lesson.IsEmpty())
+                    cache.Lesson.SetNum(nodes * static_cast<i32>(kTiers));
+                for (i32 i = static_cast<i32>(stop); i < nodes * static_cast<i32>(kTiers); i += nodes)
+                {
+                    if (cache.Lesson[i].Building == 0)
+                        cache.Lesson[i] = { school.Id, stop, 0, kUnreachable };
+                }
+            }
+        }
+
         // Shortest times to the nearest of `targets` over the reversed edges `allowed` admits.
         // `distance` is one row of N entries.
         template<typename Allowed>
@@ -251,9 +280,7 @@ namespace Kestrel::Guests
         // `tier`: the one with the least skill the tier allows.
         i64 SlowestFactor(u32 tier)
         {
-            const u32 challenge = Tuning::kRankChallenge[tier];
-            const u32 least = tier == 1 || challenge < Tuning::kSafetyMargin ? 0 : challenge - Tuning::kSafetyMargin;
-            return static_cast<i64>(Tuning::kSlowest) - static_cast<i64>(least) * Tuning::kSpeedSlope / 1'000;
+            return static_cast<i64>(Tuning::kSlowest) - static_cast<i64>(LeastSkillOf(tier)) * Tuning::kSpeedSlope / 1'000;
         }
 
         // The latest moment to leave each node and still get home, as seconds
@@ -298,6 +325,16 @@ namespace Kestrel::Guests
             }
         }
 
+        // The ski patrol whose held runs the tables leave out (#1857), or null. Before
+        // the day's opening nobody skis: the holds count from then on, so the morning's
+        // sweeps do not rebuild the tables one by one.
+        const KestrelPatrolComponent* HoldingPatrol(const Scene& scene, u64 at)
+        {
+            const auto* clock = Clock::Find(scene);
+            const u32 open = (clock ? Clock::ConfigOf(*clock) : CalendarConfig{}).LiftsOpenSecond;
+            return at % kSecondsPerDay >= open ? Patrol::Find(scene) : nullptr;
+        }
+
         void Build(const Scene& scene, RoutingCache& cache, u64 at)
         {
             cache.NodeIds.Reset();
@@ -307,6 +344,8 @@ namespace Kestrel::Guests
             cache.Lifts.Reset();
             cache.Homes.Reset();
             cache.Service.Reset();
+            cache.LessonStops.Reset();
+            cache.Lesson.Reset();
             cache.SkiToLift.Reset();
             cache.ReachStart.Reset();
             cache.ReachLifts.Reset();
@@ -336,6 +375,7 @@ namespace Kestrel::Guests
             const u32 nodes = static_cast<u32>(cache.NodeIds.Num());
 
             LocateServices(scene, *network, cache, open);
+            LocateLessons(scene, *network, cache, open);
 
             // The ranks guests read: the highest published rank of the pistes a
             // segment belongs to (current conditions where posted, else advertised).
@@ -367,8 +407,12 @@ namespace Kestrel::Guests
                 }
             }
 
+            const auto* patrol = HoldingPatrol(scene, at);
             for (const auto& [id, segment] : network->GetGraph().Segments)
             {
+                // A run waits for its opening sweep (#1857).
+                if (patrol && segment.Kind == PisteNetwork::SegmentKind::Ski && Patrol::HoldsRun(*patrol, id))
+                    continue;
                 if (!open(PisteNetwork::ElementKind::Segment, id) || !open(PisteNetwork::ElementKind::Node, segment.From) ||
                     !open(PisteNetwork::ElementKind::Node, segment.To))
                     continue;
@@ -445,12 +489,14 @@ namespace Kestrel::Guests
             {
                 const auto ski = [tier](const RoutingSegment& segment)
                 { return segment.Ski && segment.Rank <= tier; };
-                if (!cache.Service.IsEmpty())
+                for (TArray<ServiceRoute>* routes : { &cache.Service, &cache.Lesson })
                 {
+                    if (routes->IsEmpty())
+                        continue;
                     TArray<u32> distances;
                     distances.SetNumUninitialized(static_cast<i32>(nodes));
                     ReverseDijkstra(cache, inStart, inSegments, {}, distances.GetData(), ski,
-                                    &cache.Service[static_cast<i32>((tier - 1) * nodes)]);
+                                    &(*routes)[static_cast<i32>((tier - 1) * nodes)]);
                 }
                 const auto any = [tier](const RoutingSegment& segment)
                 { return !segment.Ski || segment.Rank <= tier; };
@@ -671,6 +717,19 @@ namespace Kestrel::Guests
         }
         // The valley's ground is read once, a moment after the world is there.
         Mix(liftKey, Arrival::Of(scene) ? 1 : 0);
+        // No lift has the ID 0, so it ends their list; the patrol's own number, 0 without one,
+        // always stands before the schools'. No list can be read as part of another.
+        Mix(liftKey, 0);
+        const auto* patrol = HoldingPatrol(scene, at);
+        Mix(liftKey, patrol ? patrol->SweepRevision + 1 : 0);
+        // A ski school's staffing and the snow it teaches on change no construction record.
+        for (const SkiSchool::School& school : SkiSchool::SchoolsOf(scene))
+        {
+            if (SkiSchool::CanTeach(scene, school))
+                Mix(liftKey, school.Id);
+        }
+        // Runs that opened or closed for snow since.
+        Mix(liftKey, Snow::RunCoverKey(scene));
         const auto* clock = Clock::Find(scene);
         cache.Phase = static_cast<u8>(Calendar::PhaseAt(at, clock ? Clock::ConfigOf(*clock) : CalendarConfig{}));
         if (cache.Valid && cache.NetworkRevision == network && cache.ConstructionRevision == construction && cache.Content == fingerprint &&

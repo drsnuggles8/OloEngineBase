@@ -2,8 +2,8 @@
 
     python OloEditor/KestrelProject/Tools/ArtPipeline/register_assets.py [--check] [--merge <other.oar>] [--drop-missing]
 
-Registers the model of every part in an .oloassetspec and every map in Materials/Library that has no
-entry yet; what is there keeps its handle. A new handle is taken from the file's path, so two branches
+Registers the model of every part in an .oloassetspec, every picture such a model names and every map in
+Materials/Library that has no entry yet; what is there keeps its handle. A new handle is taken from the file's path, so two branches
 that add the same file give it the same handle, and --merge can join their registries. A binary file
 cannot be merged by git: take one side, then run this with --merge on the other.
 --check changes nothing and fails when something is missing or an entry's file does not exist.
@@ -18,9 +18,11 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import struct
 import sys
 from pathlib import Path
+from urllib.parse import unquote
 
 import yaml
 
@@ -59,13 +61,35 @@ def handle_of(name: str) -> int:
     return int.from_bytes(hashlib.sha256(name.encode("utf-8")).digest()[:8], "little")
 
 
+def pictures_of(model: Path) -> list[Path]:
+    """The picture files a .gltf or an .obj names. Without an entry the packed game finds them only on the PC that packed it."""
+    if model.suffix == ".gltf":
+        images = json.loads(model.read_text(encoding="utf-8")).get("images", [])
+        names = [unquote(image["uri"]) for image in images if not image.get("uri", "data:").startswith("data:")]
+        return [model.parent / name for name in names]
+    if model.suffix == ".obj":
+        out = []
+        for line in model.read_text(encoding="utf-8").splitlines():
+            if line.startswith("mtllib "):
+                library = model.parent / line.split(maxsplit=1)[1].strip()
+                for entry in library.read_text(encoding="utf-8").splitlines():
+                    words = entry.split()
+                    if words and words[0].lower().startswith(("map_", "norm", "bump")):
+                        out.append(library.parent / words[-1])
+        return out
+    raise SystemExit(f"{model}: this script does not know how to read the pictures of a {model.suffix}")
+
+
 def wanted() -> dict[str, int]:
-    """Every model a spec names and every library map: path in the project -> type."""
+    """Every model a spec names, the pictures it names and every library map: path in the project -> type."""
     out = {}
     for spec in sorted((PROJECT / "Assets").rglob("*.oloassetspec")):
         for part in yaml.safe_load(spec.read_text(encoding="utf-8"))["AssetSpec"]["Parts"]:
             if "Mesh" in part:
-                out[(spec.parent / part["Mesh"]).resolve().relative_to(PROJECT).as_posix()] = MESH_SOURCE
+                model = (spec.parent / part["Mesh"]).resolve()
+                out[model.relative_to(PROJECT).as_posix()] = MESH_SOURCE
+                for picture in pictures_of(model):
+                    out[picture.resolve().relative_to(PROJECT).as_posix()] = TEXTURE
     for image in sorted((PROJECT / "Assets/Materials/Library").glob("*.png")):
         out[image.relative_to(PROJECT).as_posix()] = TEXTURE
     return out

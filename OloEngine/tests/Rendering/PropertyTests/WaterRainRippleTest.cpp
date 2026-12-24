@@ -37,6 +37,7 @@
 
 #include "OloEngine/Renderer/Water/WaterRainRippleSystem.h"
 #include "OloEngine/Renderer/Water/WaterRainRipples.h"
+#include "TestPaths.h"
 
 #include <algorithm>
 #include <cmath>

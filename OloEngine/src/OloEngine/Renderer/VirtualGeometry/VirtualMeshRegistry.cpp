@@ -13,6 +13,7 @@
 #include "OloEngine/Renderer/StorageBuffer.h"
 #include "OloEngine/Renderer/VirtualGeometry/VirtualLightmapUVPacking.h"
 #include "OloEngine/Renderer/VirtualGeometry/VirtualSkinningBounds.h"
+#include "OloEngine/Renderer/BoundingVolume.h"
 #include "OloEngine/Renderer/VirtualGeometry/VirtualSkinningPacking.h"
 #include "OloEngine/Renderer/VirtualGeometry/VirtualMeshBuilder.h"
 #include "OloEngine/Renderer/VirtualGeometry/VirtualMeshProxy.h"
@@ -1581,7 +1582,7 @@ namespace OloEngine
                 f32 const scaleX = glm::length(glm::vec3(pose.Current[0]));
                 f32 const scaleY = glm::length(glm::vec3(pose.Current[1]));
                 f32 const scaleZ = glm::length(glm::vec3(pose.Current[2]));
-                f32 const maxScale = std::max({ scaleX, scaleY, scaleZ });
+                f32 const maxScale = MaxStretch(pose.Current); // no column is a bound for a sheared pose
                 f32 const minScale = std::min({ scaleX, scaleY, scaleZ });
                 if (!(minScale > 1e-12f))
                 {

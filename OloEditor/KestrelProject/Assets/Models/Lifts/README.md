@@ -19,7 +19,8 @@ Each is a set of static parts; placing them along a line and running the rope an
   rectangle in its own space that everything of it at or below ground level stays inside; the
   validator holds the model to it. The lift tool (#1741) does not read it yet: it reserves the
   lift type's corridor, `CorridorHalfWidthMetres` either side of the whole line, stations
-  included, and levels no ground. A footprint wider than that corridor (the double chair's
+  included, and levels the lift type's station pad (`StationPadWidthMetres` by
+  `StationPadLengthMetres`, #2157) under each station. A footprint wider than that corridor (the double chair's
   stations reach 8 m to one side) is not reserved until the parts are placed (#1744).
 
 | lift | gauge | rope height on a tower | wheel height | wheel radius | level up to (valley / top) |
@@ -46,10 +47,16 @@ wheels, plank deck).
 **Reasoned**, no source shows it: gearbox and shaft from the chairlifts' machine houses, and that the double chair's machinery stands
 inside a timber hall.
 
+## On a slope
+
+The plain stations have foundations for 18 degrees. The snow ones need levelled ground, 2 degrees at most (#2157): the outer
+edge of their banks goes straight down below the pivot's ground, so it shows on the downhill side. Measured on the eight models:
+5 to 24 cm on 2 degrees, 17 to 50 cm on 4, 29 to 76 cm on 6, more than 1 m on 12.
+
 ## Where people stand
 
 In a station's own space, on level ground. A level or the boarding code must keep these ways clear of other things. The stations keep them clear of
-their own snow: `WAYS` in `Tools/ArtPipeline/kestrel_station_kit.py` holds the game's ways (`LiftBoarding::PlanValley` and `PlanSummit`), and a station
+their own snow: [station_ways.json](../../../Tools/ArtPipeline/station_ways.json) holds the game's ways (`LiftBoarding::PlanValley` and `PlanSummit`), and a station
 with snow higher than 6 cm in one of them is not exported. A change of a way has to be made in both places.
 
 | station | way in, and where the guest waits | where the guest gets off, and the way out |

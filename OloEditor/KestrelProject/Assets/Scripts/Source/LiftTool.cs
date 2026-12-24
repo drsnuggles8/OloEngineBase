@@ -11,7 +11,7 @@ namespace Kestrel
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern string Construction_GetLiftQuote(ulong type, float bottomX, float bottomZ, float topX, float topZ, float margin,
                                                                 float pin0, float pin1, float pin2, float pin3, int pinCount, out long cost,
-                                                                out float halfWidth, out float length, out float rise, out int capacity,
+                                                                out long earthworks, out long clearing, out float halfWidth, out float length, out float rise, out int capacity,
                                                                 out int towers, out float leastClearance, out int refusal,
                                                                 out ulong terrainSource, out ulong forestSource);
         [MethodImpl(MethodImplOptions.InternalCall)]
@@ -50,8 +50,6 @@ namespace Kestrel
         public const string BuildCommand = "Kestrel.BuildLift";
         private const int MaxPins = 4;
         private const float MaxMargin = 30.0f;
-        // The refusal kinds, value for value Kestrel::LiftLine::Refusal.
-        private static readonly string[] s_RefusalKinds = { "", "Line", "Land", "Gradient", "Span", "Clearance", "Crossing", "Cost" };
 
         private readonly IBuildAvailability m_Availability;
         private LiftTypeDefinition[] m_Types = Array.Empty<LiftTypeDefinition>();
@@ -68,6 +66,9 @@ namespace Kestrel
         private readonly List<float> m_PinOrder = new List<float>();
         private float m_Margin;
         private readonly List<Entity> m_Ghosts = new List<Entity>();
+        private readonly PadOutline m_Pads = new PadOutline();
+        /// <summary>The boxes around the level ground of both stations.</summary>
+        internal int PadBoxes => m_Pads.Boxes;
 
         // What each preview box should be. A box is queued and exists a frame later,
         // so the boxes are brought to these every frame, not only when re-quoted.
@@ -86,7 +87,7 @@ namespace Kestrel
         private struct Quote
         {
             public string Refusal;
-            public long Cost;
+            public long Cost, Earthworks, Clearing;
             public float HalfWidth, Length, Rise, Least;
             public int Capacity, Towers, Kind;
             public ulong Terrain, Forest;
@@ -101,6 +102,13 @@ namespace Kestrel
         }
 
         internal bool NeedsBottom => !m_HasBottom;
+        /// <summary>The bottom station the line starts at, or null while it is still to be placed.</summary>
+        internal Vector3? Bottom => m_HasBottom ? m_Bottom : (Vector3?)null;
+        /// <summary>The top station stays where it is, wherever the pointer goes.</summary>
+        internal bool TopIsFixed => m_HasTop;
+
+        /// <summary>The line under the pointer cannot be built, so a click there would do nothing.</summary>
+        internal bool ClickRefused { get; private set; }
         public bool IsActive => m_Selected >= 0 && m_Selected < m_Types.Length;
         /// <summary>The pinned towers' distances along the line, nearest the bottom station first.</summary>
         internal IReadOnlyList<float> Pins => m_Pins;
@@ -209,6 +217,7 @@ namespace Kestrel
         {
             receipt = null;
             completion = null;
+            ClickRefused = false;
             RefreshIfStale();
             LiftTypeDefinition type = Selected;
             if (type == null)
@@ -227,12 +236,12 @@ namespace Kestrel
                     m_Pins.Clear();
                 }
                 string there = hit.HasValue ? ValleyWalk.Note(hit.Value.X, hit.Value.Z) : "";
-                return $"{type.Name}{margin}   |   Click the bottom station" + (there.Length > 0 ? $"\n{there}" : "");
+                return $"{type.Name}{margin}\n{type.Name}: click where the bottom station stands" + (there.Length > 0 ? $"   ·   {there}" : "");
             }
             if (!m_HasTop && !hit.HasValue)
             {
                 HideGhosts();
-                return $"{type.Name}{margin}   |   Point at terrain for the top station";
+                return $"{type.Name}{margin}\nPoint at the ground for the top station";
             }
             if (!m_HasTop && click && pin && hit.HasValue)
             {
@@ -253,15 +262,17 @@ namespace Kestrel
             if (spanX * spanX + spanZ * spanZ < 0.01f)
             {
                 HideGhosts();
-                return $"{type.Name}{margin}   |   Move to the top station";
+                return $"{type.Name}{margin}\nMove up to where the top station stands";
             }
 
             Quote quote = QuoteLine(type, top, worldOrigin, click);
             ApplyGhosts();
+            m_Pads.Show(worldOrigin, quote.Refusal == null ? KestrelStyle.Preview : KestrelStyle.Invalid);
             string refusal = quote.Refusal;
+            ClickRefused = refusal != null;
             long cost = quote.Cost;
             float halfWidth = quote.HalfWidth, length = quote.Length, rise = quote.Rise, least = quote.Least;
-            int capacity = quote.Capacity, towers = quote.Towers, kind = quote.Kind;
+            int capacity = quote.Capacity, towers = quote.Towers;
             ulong terrain = quote.Terrain, forest = quote.Forest;
 
             if (click && refusal == null && !requestPending)
@@ -280,16 +291,15 @@ namespace Kestrel
             // clearance or price yet: say so rather than show zeros.
             bool engineered = towers >= 0;
             string stats = $"{type.Name}   Length {length:0} m   Rise {rise:0} m   Capacity {capacity}/h   " +
-                           (engineered ? $"Towers {towers}   Clearance {least:0.0} m" : "Towers -   Clearance -") + $"{margin}{pinsNote}   " +
-                           (engineered && cost > 0 ? $"Cost {KestrelMoney.FormatMoney(cost)}" : "Cost -");
+                           (engineered ? $"Towers {towers}   Clearance {least:0.0} m" : "Towers -   Clearance -") + $"{margin}{pinsNote}\n" +
+                           // On a line of its own: with the earthworks and the clearing it is as long as the rest.
+                           (engineered && cost > 0 ? ConstructionCommands.PriceText(cost, quote.Earthworks, quote.Clearing) : "Cost -");
             string walk = ValleyWalk.Note(m_Bottom.X, m_Bottom.Z);
             if (walk.Length > 0)
                 stats += $"\n{walk}";
             if (refusal == null)
-                return $"{stats}   |   Valid: click to build";
-            // The reason on a line of its own, so a narrow window does not cut it off.
-            string label = kind > 0 && kind < s_RefusalKinds.Length ? s_RefusalKinds[kind] + ": " : "";
-            return $"{stats}\n{label}{ConstructionCommands.Advice(refusal)}";
+                return $"{stats}\nClick to build it for {KestrelMoney.FormatMoney(cost)}   ·   {length:0} m, {rise:0} m up, {capacity}/h";
+            return $"{stats}\n{refusal}";
         }
 
         private Quote QuoteLine(LiftTypeDefinition type, Vector3 top, Vector3 worldOrigin, bool fresh)
@@ -302,7 +312,7 @@ namespace Kestrel
                 pins[i] = m_Pins[i];
             var quote = new Quote();
             quote.Refusal = InternalCalls.Construction_GetLiftQuote(type.Reference, m_Bottom.X, m_Bottom.Z, top.X, top.Z, m_Margin, pins[0], pins[1],
-                                                                    pins[2], pins[3], m_Pins.Count, out quote.Cost, out quote.HalfWidth,
+                                                                    pins[2], pins[3], m_Pins.Count, out quote.Cost, out quote.Earthworks, out quote.Clearing, out quote.HalfWidth,
                                                                     out quote.Length, out quote.Rise, out quote.Capacity, out quote.Towers,
                                                                     out quote.Least, out quote.Kind, out quote.Terrain, out quote.Forest);
             m_Quote = quote;
@@ -428,6 +438,7 @@ namespace Kestrel
             foreach (Entity ghost in m_Ghosts)
                 Entity.Destroy(ghost);
             m_Ghosts.Clear();
+            m_Pads.Hide();
         }
     }
 }

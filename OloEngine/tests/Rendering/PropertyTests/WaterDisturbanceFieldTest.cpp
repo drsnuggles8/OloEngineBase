@@ -136,8 +136,8 @@ TEST(WaterDisturbanceFieldTest, OneTexelOfMotionInvalidatesExactlyOneColumn)
 
 TEST(WaterDisturbanceFieldTest, AWindowThatJumpsClearOfItselfExposesEverything)
 {
-    // The complementary case, and the one that matters for a teleport or an
-    // origin rebase: nothing may be carried over, because nothing overlaps.
+    // The complementary case, and the one that matters for a teleport: nothing
+    // may be carried over, because nothing overlaps.
     const glm::ivec2 before = WD::LatticeMinForCentre(glm::vec2(0.0f, 0.0f));
     const glm::ivec2 after = before + glm::ivec2(WD::kResolution, WD::kResolution);
 
@@ -152,6 +152,34 @@ TEST(WaterDisturbanceFieldTest, AWindowThatJumpsClearOfItselfExposesEverything)
         }
     }
     EXPECT_EQ(carried, 0);
+}
+
+TEST(WaterDisturbanceFieldTest, AShiftOfWholeExtentsMovesEveryTexelWithoutMovingItInStorage)
+{
+    for (const glm::vec2 shift : { glm::vec2(-1024.0f, 0.0f), glm::vec2(256.0f, -768.0f), glm::vec2(0.0f, 0.0f) })
+    {
+        const auto latticeShift = WD::LatticeShiftKeepingStorage(shift);
+        ASSERT_TRUE(latticeShift.has_value()) << shift.x << ", " << shift.y;
+        for (const i32 a : { -1025, -1, 0, 7, 511, 4096 })
+        {
+            const glm::ivec2 texel(a, 3 - a);
+            EXPECT_EQ(WD::StorageForLattice(texel + *latticeShift), WD::StorageForLattice(texel));
+            const glm::vec2 moved = WD::WorldForLatticeCentre(texel + *latticeShift) - WD::WorldForLatticeCentre(texel);
+            EXPECT_NEAR(moved.x, shift.x, 1.0e-3f);
+            EXPECT_NEAR(moved.y, shift.y, 1.0e-3f);
+        }
+    }
+}
+
+TEST(WaterDisturbanceFieldTest, AShiftThatWouldMoveTexelsInStorageIsRefused)
+{
+    const f32 nan = std::numeric_limits<f32>::quiet_NaN();
+    const f32 inf = std::numeric_limits<f32>::infinity();
+    for (const glm::vec2 shift : { glm::vec2(64.0f, 0.0f), glm::vec2(0.0f, 1000.0f), glm::vec2(-1024.0f, 0.5f),
+                                   glm::vec2(1.0e12f, 0.0f), glm::vec2(nan, 0.0f), glm::vec2(0.0f, inf) })
+    {
+        EXPECT_FALSE(WD::LatticeShiftKeepingStorage(shift).has_value()) << shift.x << ", " << shift.y;
+    }
 }
 
 // -----------------------------------------------------------------------------

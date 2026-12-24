@@ -5,7 +5,7 @@
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Content/KestrelContent.h"
-#include "Kestrel/Presentation/GuestFlow.h"
+#include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Accessibility/AccessibilitySettings.h"
@@ -14,11 +14,9 @@
 #include "OloEngine/Project/GameModule/GameModule.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/Commands/CommandBucket.h"
-#include "OloEngine/Renderer/Font.h"
 #include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/MeshSource.h"
-#include "OloEngine/Renderer/SlugData.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
@@ -28,7 +26,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <format>
 #include <map>
 #include <numbers>
 #include <unordered_set>
@@ -42,19 +39,20 @@ namespace Kestrel::LiftVisuals
     {
         constexpr glm::vec3 kUp(0, 1, 0);
         constexpr glm::vec4 kCable(0.055f, 0.045f, 0.04f, 1);
-        constexpr glm::vec4 kTowHandle(0.86f, 0.58f, 0.20f, 1);
         // The rope tow's return passes this far above the rope going up, on every post.
         constexpr f64 kReturnRise = 1.25;
-        constexpr f32 kChairForward = -0.42f;
         constexpr f32 kSeatDrop = 2.40f;
-        constexpr f32 kLabelFontSize = 15.0f;
-        constexpr f32 kLabelPanelAlpha = 0.84f;
-        constexpr glm::vec3 kLabelPanel{ 0.07f, 0.09f, 0.13f };
-        // A queue past the wait guests accept; the sign's "!" says the same without colour.
-        constexpr glm::vec3 kLabelAlert{ 0.42f, 0.04f, 0.06f };
-        constexpr f32 kLabelCollisionGapPx = 6.0f;
-        // The sign over a station hangs this far above its roof, or above people's heads.
-        constexpr f32 kLabelAboveStation = 2.0f;
+        // How high above the snow a rider has the rope tow's handle, and the T-bar: between bar and hand.
+        constexpr f32 kHandleMetres = 0.80f;
+        constexpr f32 kBarMetres = 0.95f;
+        // The symbol over a station, in pixels of a 1080-line view at 100 % text.
+        constexpr f32 kSymbolPx = 28.0f;
+        constexpr glm::vec4 kSymbolPlate{ 0.07f, 0.09f, 0.13f, 0.90f };
+        constexpr glm::vec4 kSymbolWait{ 1.0f, 0.76f, 0.28f, 1.0f };
+        constexpr glm::vec4 kSymbolStop{ 1.0f, 0.55f, 0.50f, 1.0f };
+        constexpr f32 kSymbolGapPx = 4.0f;
+        // It hangs this far above the station's roof, or above people's heads.
+        constexpr f32 kSymbolAboveStation = 2.0f;
 
         // Registry handles and the #1930 attachment table in Assets/Models/Lifts.
         struct Parts
@@ -76,7 +74,7 @@ namespace Kestrel::LiftVisuals
         };
 
         constexpr std::array<Parts, 4> kParts{ {
-            { "Models/Lifts/RopeTow/RopeTowPost.gltf", 3329121325424926832ull, {}, 0, 1.12f, 1.8f, { "Models/Lifts/RopeTow/RopeTowDrive.gltf", "Models/Lifts/RopeTow/RopeTowReturn.gltf" }, { 8445046446818867936ull, 9183208958141294921ull }, 1.0f, { 1.35f, 1.35f }, 1.25f },
+            { "Models/Lifts/RopeTow/RopeTowPost.gltf", 3329121325424926832ull, "Models/Lifts/RopeTow/RopeTowHandle.gltf", 10827953310217479012ull, 1.12f, 1.8f, { "Models/Lifts/RopeTow/RopeTowDrive.gltf", "Models/Lifts/RopeTow/RopeTowReturn.gltf" }, { 8445046446818867936ull, 9183208958141294921ull }, 1.0f, { 1.35f, 1.35f }, 1.25f },
             { "Models/Lifts/TBar/TBarTower.gltf", 7873262816215073066ull, "Models/Lifts/TBar/TBarCarrier.gltf", 13465312571516695807ull, 7.41f, 3.0f, { "Models/Lifts/TBar/TBarValleyStation.gltf", "Models/Lifts/TBar/TBarTopStation.gltf" }, { 16917885661237776948ull, 14261979164709242931ull }, 5.0f, { 2.05f, 2.05f }, 1.3f },
             { "Models/Lifts/SingleChair/SingleChairTower.gltf", 2289705150573591279ull, "Models/Lifts/SingleChair/SingleChairCarrier.gltf", 4762551842555874171ull, 8.91f, 2.4f, { "Models/Lifts/SingleChair/SingleChairValleyStation.gltf", "Models/Lifts/SingleChair/SingleChairTopStation.gltf" }, { 12992788231816620589ull, 3032288956794060256ull }, 3.2f, { 1.42f, 1.77f }, 0.0f },
             { "Models/Lifts/DoubleChair/DoubleChairTower.gltf", 11941075941283540225ull, "Models/Lifts/DoubleChair/DoubleChairCarrier.gltf", 16709541330268048486ull, 10.91f, 4.2f, { "Models/Lifts/DoubleChair/DoubleChairValleyStation.gltf", "Models/Lifts/DoubleChair/DoubleChairTopStation.gltf" }, { 1226755941000828329ull, 10570583523669378270ull }, 3.6f, { 2.70f, 2.70f }, 2.8f },
@@ -87,8 +85,8 @@ namespace Kestrel::LiftVisuals
         // What turns with the wheel: this far beyond the rope and to either side of its plane.
         constexpr f32 kWheelRim = 0.05f;
         constexpr f32 kWheelHalfDepth = 0.21f;
-        // How far the tow's handle hangs below the rope (BuildTowHandleMesh).
-        constexpr f64 kTowHandleDrop = 0.40;
+        // How far the tow's handle hangs below the rope (its model reaches 0.448 m).
+        constexpr f64 kTowHandleDrop = 0.45;
         // A T-bar let go of is wound in again within this distance.
         constexpr f32 kBarUpMetres = 1.5f;
 
@@ -247,7 +245,9 @@ namespace Kestrel::LiftVisuals
                 // cable can extend without dragging the guest into the air.
                 // A bar coming back must clear the snow on its own side.
                 const auto* site = Construction::Find(scene);
-                const i32 n = static_cast<i32>(std::ceil(layout.Horizontal / LiftLine::kProfileStep));
+                // Close enough to follow the edge of the level ground at the stations (#2157).
+                constexpr f64 step = 0.5;
+                const i32 n = static_cast<i32>(std::ceil(layout.Horizontal / step));
                 for (i32 j = 0; j <= n; ++j)
                 {
                     const f64 fraction = static_cast<f64>(j) / n;
@@ -515,57 +515,35 @@ namespace Kestrel::LiftVisuals
             return pieces;
         }
 
-        // Compact 1950s rope-tow handle (rope clamp + short hanging strap + crossbar grip)
-        // baked into one rigid mesh so empty tow carriers read clearly at every zoom without
-        // adding extra draw calls or instances. Pivot (0,0,0) sits on the rope centerline.
-        Ref<MeshSource> BuildTowHandleMesh(const MeshSource& cube)
+        // A symbol keeps its share of the view's height at every resolution and grows with the
+        // player's text.
+        f32 SymbolSide(const Scene& scene)
         {
-            struct PartBox
-            {
-                glm::vec3 Center;
-                glm::vec3 Size;
-            };
-            constexpr std::array<PartBox, 3> kBoxes{ {
-                { { 0.0f, 0.0f, 0.0f }, { 0.16f, 0.16f, 0.28f } },
-                { { 0.0f, -0.19f, 0.0f }, { 0.06f, 0.30f, 0.06f } },
-                { { 0.0f, -0.35f, 0.0f }, { 0.46f, 0.09f, 0.09f } },
-            } };
-            TArray<Vertex> vertices;
-            TArray<u32> indices;
-            vertices.Reserve(static_cast<i32>(kBoxes.size()) * cube.GetVertices().Num());
-            indices.Reserve(static_cast<i32>(kBoxes.size()) * cube.GetIndices().Num());
-            for (const auto& part : kBoxes)
-            {
-                const auto base = static_cast<u32>(vertices.Num());
-                const glm::mat4 xform = glm::scale(glm::translate(glm::mat4(1.0f), part.Center), part.Size);
-                const glm::mat3 normalMat = glm::transpose(glm::inverse(glm::mat3(xform)));
-                for (const auto& src : cube.GetVertices())
-                {
-                    Vertex v = src;
-                    v.Position = glm::vec3(xform * glm::vec4(src.Position, 1.0f));
-                    if (glm::length(src.Normal) > 1e-6f)
-                        v.Normal = glm::normalize(normalMat * src.Normal);
-                    vertices.Add(v);
-                }
-                for (const u32 idx : cube.GetIndices())
-                    indices.Add(base + idx);
-            }
-            return RigidMesh(std::move(vertices), std::move(indices));
+            const f32 view = std::max(1.0f, static_cast<f32>(scene.GetViewportHeight()) / 1080.0f);
+            const f32 text = std::clamp(Accessibility::ResolveFontSize(kSymbolPx) / kSymbolPx, 1.0f, 3.0f);
+            return std::round(kSymbolPx * view * text);
         }
 
-        glm::vec2 LabelSize(const Ref<Font>& fontAsset, f32 fontPx, f32 kerning, std::string_view labelText)
+        // Shape and colour both say which: a barred disc, people, a warning triangle.
+        struct SymbolLook
         {
-            f32 widthPx = static_cast<f32>(labelText.size()) * fontPx * 0.56f;
-            if (Ref<Font> font = fontAsset ? fontAsset : Font::GetDefault())
+            std::string_view Icon;
+            glm::vec4 Color{ 0.0f };
+        };
+        SymbolLook LookOf(Attention attention)
+        {
+            switch (attention)
             {
-                if (const auto* slug = font->GetSlugData())
-                {
-                    const f64 span = static_cast<f64>(slug->Metrics.AscenderY) - static_cast<f64>(slug->Metrics.DescenderY);
-                    if (std::isfinite(span) && std::abs(span) > 1e-12)
-                        widthPx = font->MeasureLine(labelText, static_cast<f32>(1.0 / span), kerning) * fontPx;
-                }
+                case Attention::Closed:
+                    return { "no", kSymbolStop };
+                case Attention::Queue:
+                    return { "guests", kSymbolWait };
+                case Attention::Fault:
+                    return { "problems", kSymbolStop };
+                case Attention::None:
+                    break;
             }
-            return { std::max(72.0f, std::ceil(widthPx) + 18.0f), std::max(24.0f, std::ceil(fontPx * 1.55f) + 6.0f) };
+            return {};
         }
 
         bool IsFiniteMat4(const glm::mat4& m)
@@ -626,150 +604,86 @@ namespace Kestrel::LiftVisuals
             return TryPrimaryCameraVP(scene, outVP);
         }
 
-        void SetLabelVisible(Entity entity, std::string_view labelText, bool visible)
+        void ShowSymbol(Entity entity, Attention attention, bool visible)
         {
             auto& anchor = entity.GetComponent<UIWorldAnchorComponent>();
             auto& panel = entity.GetComponent<UIPanelComponent>();
-            auto& text = entity.GetComponent<UITextComponent>();
-            if (visible)
-            {
-                anchor.m_TargetEntity = entity.GetUUID();
-                panel.m_BackgroundColor.a = kLabelPanelAlpha;
-                text.m_Color.a = 1.0f;
-                if (text.m_Text != labelText)
-                    text.m_Text.assign(labelText);
-            }
-            else
-            {
-                anchor.m_TargetEntity = UUID(0);
-                panel.m_BackgroundColor.a = 0.0f;
-                text.m_Color.a = 0.0f;
-                text.m_Text.clear();
-            }
+            auto& image = entity.GetComponent<UIImageComponent>();
+            const auto look = LookOf(visible ? attention : Attention::None);
+            const bool shown = !look.Icon.empty();
+            anchor.m_TargetEntity = shown ? entity.GetUUID() : UUID(0);
+            panel.m_BackgroundColor = shown ? kSymbolPlate : glm::vec4(0.0f);
+            panel.m_BorderColor = look.Color;
+            panel.m_BorderWidth = shown ? 1.5f : 0.0f;
+            image.m_Color = look.Color;
+            if (image.m_IconName != look.Icon)
+                image.m_IconName.assign(look.Icon);
         }
 
-        bool WaitsTooLong(const Line& line)
+        // Where stations align in view, what costs guests most keeps its symbol, then the closer
+        // station does.
+        void PlaceSymbols(Scene& scene, World& world)
         {
-            return line.WaitSeconds > Guests::Tuning::kToleratedWaitSeconds;
-        }
-
-        // Where stations align in view, a queue that costs guests' patience keeps its sign,
-        // then the closer station does.
-        void ResolveLabelCollisions(Scene& scene, World& world)
-        {
-            bool anyLabels = false;
-            for (const auto& [recordId, line] : world.Lines)
-            {
-                if (line.Labels[0] || line.Labels[1])
-                {
-                    anyLabels = true;
-                    break;
-                }
-            }
-            if (!anyLabels)
-                return;
-
+            world.PlacedSymbols.Reset();
+            world.SymbolCandidates.Reset();
             glm::mat4 cameraVP(1.0f);
-            if (!ResolveCameraViewProjection(scene, cameraVP))
-            {
-                for (const auto& [recordId, line] : world.Lines)
-                {
-                    for (i32 end = 0; end < 2; ++end)
-                    {
-                        if (!line.Labels[end])
-                            continue;
-                        auto entity = *scene.TryGetEntityWithUUID(UUID(line.Labels[end]));
-                        SetLabelVisible(entity, line.LabelText[end], true);
-                    }
-                }
-                return;
-            }
-
-            const f32 vpW = static_cast<f32>(scene.GetViewportWidth());
-            const f32 vpH = static_cast<f32>(scene.GetViewportHeight());
-            world.LabelCandidates.Reset();
-            world.PlacedLabelRects.Reset();
-
+            const bool seen = ResolveCameraViewProjection(scene, cameraVP);
+            const glm::vec2 view(scene.GetViewportWidth(), scene.GetViewportHeight());
+            const f32 side = SymbolSide(scene);
             for (const auto& [recordId, line] : world.Lines)
             {
-                for (i32 end = 0; end < 2; ++end)
+                if (!line.Symbol)
+                    continue;
+                auto entity = *scene.TryGetEntityWithUUID(UUID(line.Symbol));
+                entity.GetComponent<UIRectTransformComponent>().m_SizeDelta = glm::vec2(side);
+                entity.GetComponent<UIPanelComponent>().m_CornerRadii = glm::vec4(side * 0.22f);
+                const Attention attention = AttentionOf(line);
+                if (attention == Attention::None || !seen)
                 {
-                    if (!line.Labels[end])
-                        continue;
-                    auto entity = *scene.TryGetEntityWithUUID(UUID(line.Labels[end]));
-                    const auto& anchor = entity.GetComponent<UIWorldAnchorComponent>();
-                    const auto& rect = entity.GetComponent<UIRectTransformComponent>();
-                    const glm::vec3 worldPos = scene.ComputeWorldPosition(entity) + anchor.m_WorldOffset;
-                    const glm::vec4 clipPos = cameraVP * glm::vec4(worldPos, 1.0f);
-                    if (!std::isfinite(clipPos.x) || !std::isfinite(clipPos.y) || !std::isfinite(clipPos.z) ||
-                        !std::isfinite(clipPos.w) || clipPos.w <= 0.0f)
-                    {
-                        SetLabelVisible(entity, line.LabelText[end], false);
-                        continue;
-                    }
-                    const glm::vec3 ndc = glm::vec3(clipPos) / clipPos.w;
-                    if (!std::isfinite(ndc.x) || !std::isfinite(ndc.y) || !std::isfinite(ndc.z) ||
-                        ndc.z < -1.0f || ndc.z > 1.0f)
-                    {
-                        SetLabelVisible(entity, line.LabelText[end], false);
-                        continue;
-                    }
-                    const f32 screenX = (ndc.x * 0.5f + 0.5f) * vpW;
-                    const f32 screenY = (1.0f - (ndc.y * 0.5f + 0.5f)) * vpH;
-                    const glm::vec2 minPt{ screenX - rect.m_SizeDelta.x * 0.5f, screenY - rect.m_SizeDelta.y };
-                    const glm::vec2 maxPt = minPt + rect.m_SizeDelta;
-                    if (maxPt.x < 0.0f || minPt.x > vpW || maxPt.y < 0.0f || minPt.y > vpH)
-                    {
-                        SetLabelVisible(entity, line.LabelText[end], false);
-                        continue;
-                    }
-                    world.LabelCandidates.Add(World::LabelSlot{ recordId, end, line.Labels[end], clipPos.w, ndc.z, minPt, maxPt });
+                    ShowSymbol(entity, attention, !seen);
+                    continue;
                 }
+                ShowSymbol(entity, attention, false);
+                const glm::vec3 worldPos = scene.ComputeWorldPosition(entity) + entity.GetComponent<UIWorldAnchorComponent>().m_WorldOffset;
+                const glm::vec4 clip = cameraVP * glm::vec4(worldPos, 1.0f);
+                if (!std::isfinite(clip.x) || !std::isfinite(clip.y) || !std::isfinite(clip.z) || !std::isfinite(clip.w) || clip.w <= 0.0f)
+                    continue;
+                const glm::vec3 ndc = glm::vec3(clip) / clip.w;
+                if (!std::isfinite(ndc.x) || !std::isfinite(ndc.y) || !std::isfinite(ndc.z) || ndc.z < -1.0f || ndc.z > 1.0f)
+                    continue;
+                const glm::vec2 foot = glm::vec2(ndc.x * 0.5f + 0.5f, 0.5f - ndc.y * 0.5f) * view;
+                const glm::vec2 low = foot - glm::vec2(side * 0.5f, side), high = low + side;
+                if (high.x < 0.0f || low.x > view.x || high.y < 0.0f || low.y > view.y)
+                    continue;
+                world.SymbolCandidates.Add(World::SymbolSlot{ recordId, line.Symbol, attention, clip.w, low, high });
             }
-
-            std::ranges::sort(world.LabelCandidates, [&](const World::LabelSlot& a, const World::LabelSlot& b)
+            // Fault before queue before closed, as the enum counts.
+            std::ranges::sort(world.SymbolCandidates, [](const World::SymbolSlot& a, const World::SymbolSlot& b)
                               {
-                const bool alertA = a.End == 0 && WaitsTooLong(world.Lines.at(a.Record));
-                const bool alertB = b.End == 0 && WaitsTooLong(world.Lines.at(b.Record));
-                if (alertA != alertB)
-                    return alertA;
-                if (a.DepthW < b.DepthW)
+                if (a.Shown != b.Shown)
+                    return a.Shown > b.Shown;
+                if (a.Depth < b.Depth)
                     return true;
-                if (b.DepthW < a.DepthW)
+                if (b.Depth < a.Depth)
                     return false;
-                if (a.DepthZ < b.DepthZ)
-                    return true;
-                if (b.DepthZ < a.DepthZ)
-                    return false;
-                if (a.End != b.End)
-                    return a.End < b.End;
                 return a.Record < b.Record; });
-
-            for (const auto& slot : world.LabelCandidates)
+            for (const auto& slot : world.SymbolCandidates)
             {
-                const auto& line = world.Lines.at(slot.Record);
-                auto entity = *scene.TryGetEntityWithUUID(UUID(slot.Entity));
-                const bool overlaps = std::ranges::any_of(world.PlacedLabelRects, [&](const glm::vec4& placed)
-                                                          { return slot.Min.x < placed.z + kLabelCollisionGapPx &&
-                                                                   slot.Max.x + kLabelCollisionGapPx > placed.x &&
-                                                                   slot.Min.y < placed.w + kLabelCollisionGapPx &&
-                                                                   slot.Max.y + kLabelCollisionGapPx > placed.y; });
+                const bool overlaps = std::ranges::any_of(world.PlacedSymbols, [&](const World::SymbolSlot& placed)
+                                                          { return slot.Min.x < placed.Max.x + kSymbolGapPx && slot.Max.x + kSymbolGapPx > placed.Min.x &&
+                                                                   slot.Min.y < placed.Max.y + kSymbolGapPx && slot.Max.y + kSymbolGapPx > placed.Min.y; });
                 if (overlaps)
-                {
-                    SetLabelVisible(entity, line.LabelText[slot.End], false);
-                }
-                else
-                {
-                    world.PlacedLabelRects.Add({ slot.Min.x, slot.Min.y, slot.Max.x, slot.Max.y });
-                    SetLabelVisible(entity, line.LabelText[slot.End], true);
-                }
+                    continue;
+                ShowSymbol(*scene.TryGetEntityWithUUID(UUID(slot.Entity)), slot.Shown, true);
+                world.PlacedSymbols.Add(slot);
             }
         }
 
         void CreateOwners(Scene& scene, Line& line, bool loadModels)
         {
             const auto anchor = glm::vec3(line.Rope.Points()[0].Position);
-            constexpr f32 thickness = 0.075f;
+            // A haul rope of 28 mm, a tow's of 22.
+            const f32 thickness = line.Tow ? 0.022f : 0.028f;
             // Keep a single linked record for both runs. The active view
             // widens subpixel chords in the opaque vertex programs.
             const auto mesh = loadModels ? line.Rope.BakeStrands(*MeshPrimitives::CreateSharedDefault(MeshPrimitives::SharedDefault::Cube)->GetMeshSource(),
@@ -779,32 +693,24 @@ namespace Kestrel::LiftVisuals
             strand.Instances.Add(MakeStrandInstance(scene.AbsoluteToRebased(anchor), thickness, kCable));
             if (loadModels)
             {
-                for (i32 i = 0; i < 2; ++i)
-                {
-                    auto label = Owner(scene, line.Owners, "Lift station sign");
-                    line.Labels[i] = line.Owners.Last();
-                    const auto& s = i == 0 ? line.Layout.Supports[0] : line.Layout.Supports.Last();
-                    auto& transform = label.GetComponent<TransformComponent>();
-                    transform.Translation = scene.AbsoluteToRebased(glm::vec3(SupportFrame(line, s)[3]));
-                    auto& canvas = label.AddComponent<UICanvasComponent>();
-                    canvas.m_RenderMode = UICanvasRenderMode::ScreenSpaceOverlay;
-                    canvas.m_ScaleMode = UICanvasScaleMode::ConstantPixelSize;
-                    canvas.m_SortOrder = -10;
-                    auto& rect = label.AddComponent<UIRectTransformComponent>();
-                    rect.m_AnchorMin = { 0.0f, 0.0f };
-                    rect.m_AnchorMax = { 0.0f, 0.0f };
-                    rect.m_Pivot = { 0.5f, 1.0f };
-                    rect.m_SizeDelta = { 180.0f, 26.0f };
-                    auto& worldAnchor = label.AddComponent<UIWorldAnchorComponent>();
-                    worldAnchor.m_TargetEntity = label.GetUUID();
-                    worldAnchor.m_WorldOffset = kUp * (static_cast<f32>(s.Height) + PartsFor(line.Machine).StationCrown + kLabelAboveStation);
-                    auto& panel = label.AddComponent<UIPanelComponent>();
-                    panel.m_BackgroundColor = glm::vec4(kLabelPanel, kLabelPanelAlpha);
-                    auto& text = label.AddComponent<UITextComponent>();
-                    text.m_FontSize = kLabelFontSize;
-                    text.m_Color = { 0.96f, 0.97f, 0.99f, 1.0f };
-                    text.m_Alignment = UITextAlignment::MiddleCenter;
-                }
+                auto symbol = Owner(scene, line.Owners, "Lift station sign");
+                line.Symbol = line.Owners.Last();
+                const auto& s = line.Layout.Supports[0];
+                symbol.GetComponent<TransformComponent>().Translation = scene.AbsoluteToRebased(glm::vec3(SupportFrame(line, s)[3]));
+                auto& canvas = symbol.AddComponent<UICanvasComponent>();
+                canvas.m_RenderMode = UICanvasRenderMode::ScreenSpaceOverlay;
+                canvas.m_ScaleMode = UICanvasScaleMode::ConstantPixelSize;
+                canvas.m_SortOrder = -10;
+                auto& rect = symbol.AddComponent<UIRectTransformComponent>();
+                rect.m_AnchorMin = { 0.0f, 0.0f };
+                rect.m_AnchorMax = { 0.0f, 0.0f };
+                rect.m_Pivot = { 0.5f, 1.0f };
+                rect.m_SizeDelta = glm::vec2(kSymbolPx);
+                auto& worldAnchor = symbol.AddComponent<UIWorldAnchorComponent>();
+                worldAnchor.m_WorldOffset = kUp * (static_cast<f32>(s.Height) + PartsFor(line.Machine).StationCrown + kSymbolAboveStation);
+                symbol.AddComponent<UIPanelComponent>();
+                symbol.AddComponent<UIImageComponent>();
+                ShowSymbol(symbol, Attention::None, false);
             }
         }
 
@@ -824,17 +730,12 @@ namespace Kestrel::LiftVisuals
             const auto rope = scene.TryGetEntityWithUUID(UUID(line.Owners[0]));
             if (!rope || !rope->HasComponent<InstancedMeshComponent>())
                 return false;
-            for (const auto id : line.Labels)
-            {
-                if (!id)
-                    continue;
-                const auto label = scene.TryGetEntityWithUUID(UUID(id));
-                if (!label || !label->HasComponent<TransformComponent>() || !label->HasComponent<UICanvasComponent>() ||
-                    !label->HasComponent<UIRectTransformComponent>() || !label->HasComponent<UIWorldAnchorComponent>() ||
-                    !label->HasComponent<UIPanelComponent>() || !label->HasComponent<UITextComponent>())
-                    return false;
-            }
-            return true;
+            if (!line.Symbol)
+                return true;
+            const auto symbol = scene.TryGetEntityWithUUID(UUID(line.Symbol));
+            return symbol && symbol->HasComponent<TransformComponent>() && symbol->HasComponent<UICanvasComponent>() &&
+                   symbol->HasComponent<UIRectTransformComponent>() && symbol->HasComponent<UIWorldAnchorComponent>() &&
+                   symbol->HasComponent<UIPanelComponent>() && symbol->HasComponent<UIImageComponent>();
         }
 
         // Pack whole lines into stable ranges only when the layout changes.
@@ -846,7 +747,6 @@ namespace Kestrel::LiftVisuals
             world.SharedOwners.Reset();
             if (world.Lines.empty())
                 return;
-            const auto cube = loadModels ? MeshPrimitives::CreateSharedDefault(MeshPrimitives::SharedDefault::Cube)->GetMeshSource() : Ref<MeshSource>{};
             const glm::vec4 origin(scene.RebasedToAbsolute(glm::vec3(0)), 0);
             std::map<std::pair<u64, f32>, u64> batches;
             const auto group = [&](u64& id, i32 count, const char* name, auto source) -> InstancedMeshComponent&
@@ -901,29 +801,31 @@ namespace Kestrel::LiftVisuals
                     auto& id = batches[{ parts.TowerAsset, height }];
                     auto& towers = group(id, 1, "Lift tower", [&]()
                                          { return RigidPart(parts.TowerAsset, loadModels, parts.Height, height); });
+                    towers.CastShadows = true;
                     auto frame = SupportFrame(line, support);
                     frame[3] -= origin;
                     towers.Instances.Add(MakeRopeInstance(static_cast<u64>(towers.Instances.Num() + 1), frame, glm::vec4(1)));
                 }
-                const bool bar = !line.Tow && !line.Machine.Aerial;
+                const bool pays = !line.Machine.Aerial;
+                const f32 cableTop = line.Tow ? kStrapTop : kDrumEnd;
+                const f32 cableEnd = line.Tow ? kStrapEnd : kShankTop;
                 auto& moving = batches[{ parts.CarrierAsset, 0.0f }];
                 auto& carriers = group(moving, line.Grips.Num(), line.Tow ? "Rope bindings" : "Lift carriers",
                                        [&]()
-                                       {
-                                           if (line.Tow)
-                                               return Look{ cube ? BuildTowHandleMesh(*cube) : Ref<MeshSource>{}, {} };
-                                           return bar ? RigidPiece(parts.CarrierAsset, loadModels, -kDrumEnd, 1.0f) : RigidPart(parts.CarrierAsset, loadModels); });
+                                       { return pays ? RigidPiece(parts.CarrierAsset, loadModels, -cableTop, 1.0f) : RigidPart(parts.CarrierAsset, loadModels); });
+                // Somebody in the air throws the shadow of a person in a chair, not of a person.
+                carriers.CastShadows = line.Machine.Aerial;
                 line.Moving = moving;
                 line.FirstCarrier = carriers.Instances.Num();
                 carriers.Instances.SetNum(line.FirstCarrier + line.Grips.Num());
                 line.Drawn = {};
-                for (i32 piece = 0; bar && piece < 2; ++piece)
+                for (i32 piece = 0; pays && piece < 2; ++piece)
                 {
-                    // Every T-bar line adds as many to each of the three, so the slots agree.
+                    // Every line of a type adds as many to each of the three, so the slots agree.
                     auto& id = batches[{ parts.CarrierAsset, static_cast<f32>(piece + 1) }];
                     auto& drawn = group(id, line.Grips.Num(), "Lift carriers", [&]()
-                                        { return piece == 0 ? RigidPiece(parts.CarrierAsset, loadModels, -kShankTop, -kDrumEnd)
-                                                            : RigidPiece(parts.CarrierAsset, loadModels, -100.0f, -kShankTop); });
+                                        { return piece == 0 ? RigidPiece(parts.CarrierAsset, loadModels, -cableEnd, -cableTop)
+                                                            : RigidPiece(parts.CarrierAsset, loadModels, -100.0f, -cableEnd); });
                     line.Drawn[piece] = id;
                     drawn.Instances.SetNum(line.FirstCarrier + line.Grips.Num());
                 }
@@ -1034,7 +936,7 @@ namespace Kestrel::LiftVisuals
             line.LastBoarded = std::min(line.LastBoarded, std::max(age, 0.0));
             const f32 across = line.Tow ? 0.29f : (line.Machine.CarrierCapacity > 1 ? (seat == 0 ? -0.28f : 0.28f) : 0.0f);
             // Chair clip pelvis 0.595 above the root, slats 1.89 below the grip.
-            const f32 forward = line.Machine.Aerial ? kChairForward : (line.Tow ? -0.26f : 0.12f);
+            const f32 forward = line.Bottom.CarrierForward;
             // Compare distance from this dispatch before wrapping to the
             // carrier ID. Just below zero is the bottom of the lift, even
             // though the wrapped arc is nearly a full circuit.
@@ -1048,6 +950,15 @@ namespace Kestrel::LiftVisuals
                 const f32 down = LiftBoarding::BarDrawn(static_cast<f32>(distance * line.ArcScale)) *
                                  (1.0f - LiftBoarding::Ease((pose.FromTop - line.Top.Release) / kBarUpMetres));
                 line.DrawnDown[id] = std::max(line.DrawnDown[id], down);
+            }
+            if (line.Machine.Aerial)
+            {
+                // It takes the weight as the rider sits down, and is rid of it as they get up.
+                const f32 reach = line.Bottom.TakeReach();
+                const f32 along = static_cast<f32>(distance * line.ArcScale) + forward;
+                const f32 on = std::clamp((along - (line.Bottom.Mark.z - reach)) / (2.0f * reach), 0.0f, 1.0f);
+                const f32 off = (pose.FromTop - line.Top.Release) / (static_cast<f32>(speed * line.ArcScale) * LiftBoarding::kGetOffSeconds);
+                line.Loaded[id] = std::max(line.Loaded[id], LiftBoarding::Ease(on) * (1.0f - LiftBoarding::Ease(off)));
             }
             if (distance >= topDistance)
             {
@@ -1064,18 +975,60 @@ namespace Kestrel::LiftVisuals
             }
             if (!line.Machine.Aerial && pose.Grip >= 0)
             {
-                const auto& root = pose.Transform[3];
-                const auto snow = ground ? ground({ root.x, root.z }) : std::nullopt;
-                pose.Transform[3].y = snow ? *snow : GroundAt(line, glm::vec3(root));
+                const glm::vec3 root(pose.Transform[3]);
+                const glm::vec3 way(std::sin(line.Yaw), 0.0f, std::cos(line.Yaw));
+                const auto height = [&](f32 further)
+                {
+                    const glm::vec3 at = root + way * further;
+                    const auto snow = ground ? ground({ at.x, at.z }) : std::nullopt;
+                    return snow ? *snow : GroundAt(line, at);
+                };
+                pose.Transform[3].y = height(0.0f);
+                // Leaning back with the slope the hand and the hips stay where the carrier has them,
+                // so the skis are that much ahead, on the snow there.
+                const f32 hold = line.Tow ? kHandleMetres : kBarMetres;
+                const auto stand = [&](f32 at, std::optional<f32> rise)
+                { return StandOn([&](f32 further)
+                                 { return height(at + further); }, rise); };
+                const f32 below = stand(0.0f, std::nullopt).Rise;
+                const f32 up = glm::dot(root - line.Stations[0].Origin, way) - line.Bottom.Mark.z - line.Bottom.TakeReach();
+                const f32 upright = LiftBoarding::UprightOnTow(up, line.Top.Release - pose.FromTop);
+                const f32 rise = stand(hold * std::sin(LiftBoarding::LeanOf(below, upright)), std::nullopt).Rise;
+                // How far ahead depends on the rise: on the snow there with this one, not with that of another place.
+                const auto footing = [&](f32 at)
+                { return stand(at, rise); };
+                pose.Snow = glm::normalize(glm::vec3(-way.x * rise, 1.0f, -way.z * rise));
+                pose.Upright = upright;
+                const f32 ahead = std::sin(LiftBoarding::LeanOf(rise, pose.Upright)) * hold;
+                const f32 skis = footing(ahead).Height;
+                pose.Ahead = way * ahead + glm::vec3(0.0f, skis - pose.Transform[3].y, 0.0f);
+                if (line.Tow)
+                {
+                    // The rope climbs away from its station and the hand does not: the strap pays out from
+                    // where the hand closes on the handle (0.48 of the take, skier_motion.py) to the release.
+                    const f32 reach = line.Bottom.TakeReach();
+                    const f32 taken = (static_cast<f32>(distance * line.ArcScale) + forward - (line.Bottom.Mark.z - reach)) / (2.0f * reach);
+                    line.DrawnDown[id] = LiftBoarding::Ease(taken / 0.48f) * (1.0f - LiftBoarding::Ease((pose.FromTop - line.Top.Release) / kBarUpMetres));
+                    line.HandAt[id] = skis + std::cos(LiftBoarding::LeanOf(rise, pose.Upright)) * hold;
+                }
             }
-            world.Riders.insert_or_assign(rider.Id, pose);
-            // Who rode on which side stays known a while after the lift has handed them back.
+            // Off one lift and on the next inside a tick (#2191): the later ride is the one it is on.
+            if (const auto [ridden, first] = world.Riders.try_emplace(rider.Id, pose); !first && ridden->second.Delivery <= delivery)
+                ridden->second = pose;
+            // Who rode on which side stays known a while after the lift has handed them back: of two
+            // rides that end inside a tick the later one, whichever lift comes first here.
             if (pose.FromTop >= line.Top.Release)
-                world.Seats.insert_or_assign(rider.Id, World::Seat{ line.Lift, seat, delivery });
+            {
+                const World::Seat own{ line.Lift, seat, delivery };
+                if (const auto [known, first] = world.Seats.try_emplace(rider.Id, own); !first && known->second.Delivery <= delivery)
+                    known->second = own;
+            }
         }
 
-        void Board(World& world, Line& line, const Lifts::Lift& lift, f64 now, bool disruption,
-                   const Construction::GroundHeightQuery& ground)
+        // Places everybody who is on the lift at the shown instant. Returns how many of those
+        // in its queue at the last tick, or joining it since, have boarded.
+        u32 Board(World& world, Line& line, const Lifts::Lift& lift, std::span<const LiftBoarding::Joiner> joining, f64 now, bool disruption,
+                  const Construction::GroundHeightQuery& ground)
         {
             line.Queue = lift.QueueLength();
             line.Occupied = 0;
@@ -1130,13 +1083,13 @@ namespace Kestrel::LiftVisuals
                 begin = end;
             }
 
-            // Between ticks only project seats already waiting in the FIFO,
-            // using the machine's loading credit. No synthetic arrivals. The
-            // next tick replaces every prediction with the actual passengers.
+            // Between ticks project the seats of those who wait in the FIFO, and
+            // of those known to join it (LookAhead), using the machine's loading
+            // credit. The next tick replaces every prediction with the actual passengers.
             // A hold keeps seats already shown boarding until the next tick.
             const f64 elapsed = line.RiderTime - now;
             if (line.Status.State == Lifts::LiftState::TestRun || elapsed <= 0.0)
-                return;
+                return 0;
             u32 credit = lift.LoadCredit;
             // Match Dispatch's integer milliseconds and whole-second
             // delivery. Only the grip selection uses the exact pass time.
@@ -1144,7 +1097,9 @@ namespace Kestrel::LiftVisuals
             // Later projected passes cannot overtake earlier ones on this
             // machine. Only the last existing rider can delay them.
             const u64 last = lift.OnLine() > 0 ? lift.Line.Last().Since : 0;
-            for (u64 ms = first; line.Queue > 0; ms += machine.IntervalMs)
+            const u32 waiting = lift.QueueLength() + static_cast<u32>(joining.size());
+            u32 gone = 0;
+            for (u64 ms = first; gone < waiting; ms += machine.IntervalMs)
             {
                 const f64 pass = now + static_cast<f64>(ms) / 1000.0;
                 if (pass > line.RiderTime)
@@ -1153,9 +1108,11 @@ namespace Kestrel::LiftVisuals
                 const u64 delivery = std::max(last, nominal);
                 // Dispatch records only successful boardings for this pass.
                 u32 boarded = 0;
-                for (u32 slot = 0; slot < machine.CarrierCapacity && line.Queue > 0; ++slot)
+                for (u32 slot = 0; slot < machine.CarrierCapacity && gone < waiting; ++slot)
                 {
-                    const auto& front = lift.Queue[lift.Queue.Num() - static_cast<i32>(line.Queue)];
+                    const auto front = LiftBoarding::InLine(lift, joining, gone);
+                    if (front.Since * 1'000 >= static_cast<u64>(now) * 1'000 + ms)
+                        break;
                     credit += disruption ? machine.LoadingPercent[static_cast<u32>(front.Level)] : 100u;
                     if (credit < 100)
                         continue;
@@ -1165,12 +1122,14 @@ namespace Kestrel::LiftVisuals
                         line.Delayed.insert_or_assign(front.Id, Line::Boarding{ pass, delivery, boarded });
                     PlaceRider(world, line, front, line.RiderTime - pass, boarded, static_cast<f64>(delivery), ground);
                     ++boarded;
-                    --line.Queue;
+                    ++gone;
                 }
             }
+            line.Queue -= std::min(line.Queue, gone);
+            return gone;
         }
 
-        void Publish(Scene& scene, u64 record, Line& line)
+        void Publish(Scene& scene, Line& line)
         {
             const glm::vec4 origin(scene.RebasedToAbsolute(glm::vec3(0)), 0);
             auto moving = *scene.TryGetEntityWithUUID(UUID(line.Moving));
@@ -1193,26 +1152,39 @@ namespace Kestrel::LiftVisuals
             for (i32 i = 0; i < line.Grips.Num(); ++i)
             {
                 auto frame = line.Grips[i];
-                if (line.Tow)
+                if (line.Machine.Aerial)
                 {
-                    // Tow handles are authored in real metres with pivot on the rope.
+                    const f32 hangs = glm::mix(kHangsEmpty, kHangsLoaded, line.Loaded.IsValidIndex(i) ? line.Loaded[i] : 0.0f);
+                    frame = glm::rotate(glm::rotate(frame, -hangs, glm::vec3(1, 0, 0)), std::numbers::pi_v<f32>, kUp);
                 }
-                else if (line.Machine.Aerial)
-                    frame = glm::rotate(frame, std::numbers::pi_v<f32>, kUp);
                 else
                 {
-                    // Behind its riders the bar is 0.83 m above the snow. With nobody on it, it is
-                    // wound in, going up as well as coming back: who missed one shows.
-                    // On a steep side slope either rope can be too low for that. Then the shank
-                    // slides up behind the drum and the cable shrinks to nothing, not below.
-                    const f32 full = frame[3].y - GroundAt(line, glm::vec3(frame[3])) - 0.83f - kBarDrop;
-                    const f32 paid = glm::mix(std::min(full, 0.0f), full, line.DrawnDown.IsValidIndex(i) ? line.DrawnDown[i] : 0.0f);
-                    auto cable = glm::translate(frame, glm::vec3(0, -kDrumEnd, 0));
-                    cable = glm::scale(cable, glm::vec3(1, std::max(0.01f, 1.0f + paid / (kShankTop - kDrumEnd)), 1));
-                    write(*drawn[0], line.FirstCarrier + i, glm::translate(cable, glm::vec3(0, kDrumEnd, 0)), glm::vec4(1));
+                    const f32 held = line.DrawnDown.IsValidIndex(i) ? line.DrawnDown[i] : 0.0f;
+                    const f32 cableTop = line.Tow ? kStrapTop : kDrumEnd;
+                    const f32 cableEnd = line.Tow ? kStrapEnd : kShankTop;
+                    f32 paid = 0.0f;
+                    if (line.Tow)
+                    {
+                        // Where a station's level ground ends the snow comes within a hand's height of the low
+                        // rope: the strap is taken up and the handle is held right at the rope.
+                        if (held > 0.0f && line.HandAt.IsValidIndex(i))
+                            paid = std::max(held * (frame[3].y - kHandleDrop - line.HandAt[i]), -kHandleDrop);
+                    }
+                    else
+                    {
+                        // Behind its riders the bar is 0.83 m above the snow. With nobody on it, it is
+                        // wound in, going up as well as coming back: who missed one shows.
+                        // On a steep side slope either rope can be too low for that. Then the shank
+                        // slides up behind the drum and the cable shrinks to nothing, not below.
+                        const f32 full = frame[3].y - GroundAt(line, glm::vec3(frame[3])) - 0.83f - kBarDrop;
+                        paid = glm::mix(std::min(full, 0.0f), full, held);
+                    }
+                    auto cable = glm::translate(frame, glm::vec3(0, -cableTop, 0));
+                    cable = glm::scale(cable, glm::vec3(1, std::max(0.01f, 1.0f + paid / (cableEnd - cableTop)), 1));
+                    write(*drawn[0], line.FirstCarrier + i, glm::translate(cable, glm::vec3(0, cableTop, 0)), glm::vec4(1));
                     write(*drawn[1], line.FirstCarrier + i, glm::translate(frame, glm::vec3(0, -paid, 0)), glm::vec4(1));
                 }
-                write(carriers, line.FirstCarrier + i, frame, line.Tow ? kTowHandle : glm::vec4(1));
+                write(carriers, line.FirstCarrier + i, frame, glm::vec4(1));
             }
             carriers.InvalidateMergedCache();
             for (auto* piece : drawn)
@@ -1229,36 +1201,6 @@ namespace Kestrel::LiftVisuals
                     auto& batch = scene.TryGetEntityWithUUID(UUID(part.Owner))->GetComponent<InstancedMeshComponent>();
                     write(batch, part.Slot, glm::rotate(wheel, angle, kUp), glm::vec4(1));
                     batch.InvalidateMergedCache();
-                }
-                if (line.Labels[end])
-                {
-                    auto entity = *scene.TryGetEntityWithUUID(UUID(line.Labels[end]));
-                    auto& text = entity.GetComponent<UITextComponent>();
-                    std::string valley;
-                    std::string_view nextText;
-                    if (end == 0)
-                    {
-                        valley = StationSign(record, line);
-                        nextText = valley;
-                        const glm::vec3 tint = WaitsTooLong(line) ? kLabelAlert : kLabelPanel;
-                        auto& panel = entity.GetComponent<UIPanelComponent>();
-                        panel.m_BackgroundColor = glm::vec4(tint, panel.m_BackgroundColor.a);
-                    }
-                    else
-                    {
-                        nextText = state == Lifts::LiftState::Closing ? "Top - Closing"
-                                   : testing                          ? "Top - Test run"
-                                   : stopped                          ? "Top - Closed"
-                                                                      : "Top - Open";
-                    }
-                    const f32 fontPx = Accessibility::ResolveFontSize(text.m_FontSize);
-                    auto& rect = entity.GetComponent<UIRectTransformComponent>();
-                    if (line.LabelText[end] != nextText || std::abs(line.LabelFontPx[end] - fontPx) > 0.25f)
-                    {
-                        line.LabelText[end].assign(nextText);
-                        line.LabelFontPx[end] = fontPx;
-                        rect.m_SizeDelta = LabelSize(text.m_FontAsset, fontPx, text.m_Kerning, line.LabelText[end]);
-                    }
                 }
             }
         }
@@ -1280,6 +1222,18 @@ namespace Kestrel::LiftVisuals
             }
             line.Bottom = LiftBoarding::PlanValley(line.Machine, 0.5f * line.Gauge);
             line.Top = LiftBoarding::PlanSummit(line.Machine, 0.5f * line.Gauge);
+            // Seen from above, that is a set way from the wheel. The rope may climb on it.
+            const f64 way = line.Bottom.Mark.z + line.Bottom.TakeReach() - line.Bottom.CarrierForward;
+            const glm::vec3 wheel(line.Rope.Grip(0.0)[3]);
+            f64 low = 0.0;
+            f64 high = std::min(4.0 * way, line.Rope.Outgoing());
+            for (u32 step = 0; step < 40; ++step)
+            {
+                const f64 middle = 0.5 * (low + high);
+                const glm::vec3 offset = glm::vec3(line.Rope.Grip(middle)[3]) - wheel;
+                (glm::length(glm::vec2(offset.x, offset.z)) < way ? low : high) = middle;
+            }
+            line.TakenAt = high;
         }
 
         // The snow at both stations and under the queue. Read again after every
@@ -1295,8 +1249,12 @@ namespace Kestrel::LiftVisuals
                     constexpr f32 reach = 18.0f;
                     grid.Step = 2.0f;
                     grid.First = { -reach, end == 0 ? -behind : -reach };
-                    grid.Across = static_cast<i32>(2.0f * reach / grid.Step) + 1;
-                    grid.Down = static_cast<i32>((reach - grid.First.y) / grid.Step) + 1;
+                    // The levelled ground (#2157) ends in an edge a few metres from the wheel, along the
+                    // line and beside it, which readings two metres apart cut off by a hand's width.
+                    grid.Aside = 1.0f;
+                    grid.Across = static_cast<i32>(std::lround(2.0f * reach / grid.Aside)) + 1;
+                    grid.Coarse = static_cast<i32>(std::lround((-reach - grid.First.y) / grid.Step));
+                    grid.Down = grid.Coarse + static_cast<i32>(std::lround(static_cast<f32>(GroundGrid::kFine) * 2.0f * reach / grid.Step)) + 1;
                     grid.Heights.SetNum(grid.Across * grid.Down);
                     const f32 c = std::cos(line.Yaw), s = std::sin(line.Yaw);
                     const auto heightAt = [&](f32 x, f32 z) -> std::optional<f32>
@@ -1305,7 +1263,7 @@ namespace Kestrel::LiftVisuals
                     };
                     for (i32 column = 0; column < grid.Across; ++column)
                     {
-                        const f32 x = grid.First.x + grid.Step * static_cast<f32>(column);
+                        const f32 x = grid.ColumnX(column);
                         // From the station outwards. Past the edge of the land it goes on level,
                         // at the height the edge itself has.
                         f32 shown = station.Origin.y;
@@ -1313,7 +1271,7 @@ namespace Kestrel::LiftVisuals
                         bool onLand = false;
                         for (i32 row = grid.Down; row-- > 0;)
                         {
-                            const f32 z = grid.First.y + grid.Step * static_cast<f32>(row);
+                            const f32 z = grid.RowZ(row);
                             if (const auto height = heightAt(x, z))
                             {
                                 shown = *height;
@@ -1378,23 +1336,89 @@ namespace Kestrel::LiftVisuals
             }
             Attendant attendant;
             attendant.Lift = lift.Id;
-            attendant.Position = line.Stations[0].PointAt({ line.Bottom.Attendant, line.Bottom.AttendantFloor, 0.0f }, line.Yaw);
+            const LiftBoarding::Stance stance{ line.Bottom.Attendant, line.Bottom.AttendantFloor, 0.0f };
+            attendant.Position = line.Stations[0].PointAt(stance, line.Yaw);
+            attendant.Snow = line.Stations[0].NormalAt(stance, line.Yaw);
             attendant.Yaw = line.Yaw + line.Bottom.AttendantYaw;
             attendant.Share = LiftBoarding::AttendantShare(line.Bottom, line.LastBoarded, until, line.RiderTime);
             world.Attendants.Add(attendant);
         }
     } // namespace
 
+    f32 GroundGrid::ColumnX(i32 column) const
+    {
+        return First.x + (Aside > 0.0f ? Aside : Step) * static_cast<f32>(column);
+    }
+
+    f32 GroundGrid::RowZ(i32 row) const
+    {
+        const i32 coarse = Coarse < 0 ? row : std::min(row, Coarse);
+        return First.y + Step * (static_cast<f32>(coarse) + static_cast<f32>(row - coarse) / static_cast<f32>(kFine));
+    }
+
     f32 GroundGrid::At(glm::vec2 local) const
     {
         if (Across < 2 || Down < 2)
             return 0.0f;
-        const glm::vec2 cell = (local - First) / Step;
+        glm::vec2 cell = (local - First) / glm::vec2(Aside > 0.0f ? Aside : Step, Step);
+        if (Coarse >= 0 && cell.y > static_cast<f32>(Coarse))
+            cell.y += static_cast<f32>(kFine - 1) * (cell.y - static_cast<f32>(Coarse));
         const i32 x = std::clamp(static_cast<i32>(std::floor(cell.x)), 0, Across - 2);
         const i32 z = std::clamp(static_cast<i32>(std::floor(cell.y)), 0, Down - 2);
         const glm::vec2 f = glm::clamp(cell - glm::vec2(static_cast<f32>(x), static_cast<f32>(z)), 0.0f, 1.0f);
         const f32* row = Heights.GetData() + z * Across + x;
         return glm::mix(glm::mix(row[0], row[1], f.x), glm::mix(row[Across], row[Across + 1], f.x), f.y);
+    }
+
+    Footing StandOn(const std::function<f32(f32)>& ground, std::optional<f32> rise)
+    {
+        constexpr i32 half = 3;
+        constexpr f32 step = kHalfSki / static_cast<f32>(half);
+        std::array<f32, 2 * half + 1> heights{};
+        for (i32 i = -half; i <= half; ++i)
+            heights[static_cast<sizet>(i + half)] = ground(static_cast<f32>(i) * step);
+        const f32 boots = heights[static_cast<sizet>(half)];
+        Footing out;
+        out.Rise = rise.value_or((heights.back() - heights.front()) / (2.0f * kHalfSki));
+        f32 lift = 0.0f;
+        for (i32 i = -half; i <= half; ++i)
+            lift = std::max(lift, heights[static_cast<sizet>(i + half)] - boots - out.Rise * static_cast<f32>(i) * step);
+        // With all of it people who queue there stood 30 cm up, as on a plank; with kBootsOver at most
+        // the tips were half a metre deep.
+        out.Height = boots + std::min(lift, std::clamp(0.55f * lift, kBootsOver, kBootsMost));
+        return out;
+    }
+
+    f32 RiseAcross(const std::function<f32(f32)>& ground)
+    {
+        // Half as many readings do: no ski's end shows here whether it is a centimetre off.
+        constexpr f32 step = 0.5f;
+        const f32 rise = ground(3.0f * step) + ground(2.0f * step) + ground(step) - ground(-step) - ground(-2.0f * step) - ground(-3.0f * step);
+        return rise / (12.0f * step);
+    }
+
+    glm::vec2 GroundGrid::Within(glm::vec2 local) const
+    {
+        return glm::clamp(local, First, { ColumnX(std::max(Across, 1) - 1), RowZ(std::max(Down, 1) - 1) });
+    }
+
+    glm::vec2 GroundGrid::RiseAt(glm::vec2 local) const
+    {
+        // Past the grid's edge the snow goes on as it lies there.
+        constexpr f32 reach = 1.0f;
+        if (Across < 2 || Down < 2)
+            return { 0.0f, 0.0f };
+        const glm::vec2 last{ ColumnX(Across - 1), RowZ(Down - 1) };
+        local = glm::max(glm::min(local, last - reach), First + reach);
+        return { (At(local + glm::vec2(reach, 0.0f)) - At(local - glm::vec2(reach, 0.0f))) / (2.0f * reach),
+                 (At(local + glm::vec2(0.0f, reach)) - At(local - glm::vec2(0.0f, reach))) / (2.0f * reach) };
+    }
+
+    glm::vec3 Station::NormalAt(const LiftBoarding::Stance& stance, f32 yaw) const
+    {
+        const f32 c = std::cos(yaw), s = std::sin(yaw);
+        const glm::vec2 rise = Ground.RiseAt({ stance.At.x, stance.At.z }) * (1.0f - stance.Floor);
+        return glm::normalize(glm::vec3(-(rise.x * c + rise.y * s), 1.0f, -(rise.y * c - rise.x * s)));
     }
 
     glm::vec3 Station::PointAt(const LiftBoarding::Stance& stance, f32 yaw) const
@@ -1416,8 +1440,6 @@ namespace Kestrel::LiftVisuals
         const auto* lifts = Lifts::Find(scene);
         const auto content = Content::ForScene(scene);
         const auto now = static_cast<f64>(Clock::Now(scene));
-        const auto* clock = Clock::Find(scene);
-        const u64 tickSeconds = clock ? Clock::ConfigOf(*clock).TickSeconds : 60u;
         std::erase_if(world.Seats, [&](const auto& entry)
                       { return entry.second.Delivery + static_cast<f64>(kSeatKnownSeconds) < displayed; });
         std::unordered_map<u64, const Lifts::Lift*> operated;
@@ -1479,30 +1501,27 @@ namespace Kestrel::LiftVisuals
                 }
                 // Render resources can disappear in Play. Only a new layout
                 // or a rewind invalidates the sampled drive and its riders.
-                const bool changeModels = loadModels != (line.Labels[0] != 0);
+                const bool changeModels = loadModels != (line.Symbol != 0);
                 if (changeModels || !OwnersIntact(scene, line))
                 {
                     repack |= changeModels;
                     Clear(scene, line.Owners);
                     line.Owners.Reset();
-                    line.Labels = {};
-                    line.LabelText = {};
-                    line.LabelFontPx = {};
+                    line.Symbol = 0;
                     CreateOwners(scene, line, loadModels);
                 }
                 present.insert(record.Id);
                 line.Status = lift ? Lifts::StatusOf(scene, *lift) : Lifts::Status{ Lifts::LiftState::Stopped, Lifts::StopCause::NotInNetwork };
-                line.Waiting = lift ? lift->QueueLength() : 0;
-                line.Riding = lift ? lift->OnLine() : 0;
                 line.WaitSeconds = lift ? Lifts::QueueWaitSeconds(scene, *lift, line.Status.State) : 0;
                 Advance(line, lift, now, displayed, static_cast<f64>(record.TestReadyAt) - site->TestDurationSeconds, scene.GetWindSettings());
                 // As far behind the valley station as the queue reaches, in steps that double.
-                u32 coming = lift ? lift->QueueLength() : 0;
+                std::span<const LiftBoarding::Joiner> joining;
                 if (lift && world.Joining)
                 {
                     if (const auto found = world.Joining->find(lift->Id); found != world.Joining->end())
-                        coming += static_cast<u32>(found->second.Num());
+                        joining = { found->second.GetData(), static_cast<sizet>(found->second.Num()) };
                 }
+                const u32 coming = (lift ? lift->QueueLength() : 0) + static_cast<u32>(joining.size());
                 f32 behind = std::max(line.GroundBehind, 128.0f);
                 while (behind < LiftBoarding::QueueDistance(line.Bottom, static_cast<f32>(coming)) + 10.0f)
                     behind *= 2.0f;
@@ -1514,35 +1533,43 @@ namespace Kestrel::LiftVisuals
                 }
                 line.Near = !world.Eye || std::ranges::any_of(line.Stations, [&](const Station& station)
                                                               { return glm::distance(station.Origin, *world.Eye) < kNearMetres; });
+                if (!line.Near)
+                {
+                    // Or beside a long queue, however far that is from its head.
+                    const auto place = [&](f32 ahead)
+                    { return line.Stations[0].PointAt(LiftBoarding::QueuePlace(line.Bottom, 0, ahead, glm::vec2(0.5f)), line.Yaw); };
+                    const glm::vec3 head = place(0.0f);
+                    const glm::vec3 row = place(static_cast<f32>(coming)) - head;
+                    const f32 along = glm::dot(row, row) > 1.0f ? std::clamp(glm::dot(*world.Eye - head, row) / glm::dot(row, row), 0.0f, 1.0f) : 0.0f;
+                    line.Near = glm::distance(head + along * row, *world.Eye) < kNearMetres + kNearSlack;
+                }
                 line.DrawnDown.Init(0.0f, line.Grips.Num());
+                line.HandAt.Init(0.0f, line.Grips.Num());
+                line.Loaded.Init(0.0f, line.Grips.Num());
                 line.LastBoarded = 1.0e9;
-                const auto shown = std::exchange(line.Leaving, {});
+                line.Leaving.Reset();
+                line.Foreseen = false;
                 if (lift)
                 {
                     world.Records.emplace(lift->Id, record.Id);
                     line.Boarded = lift->BoardedToday;
                     if (line.Near && line.Status.State != Lifts::LiftState::TestRun)
                     {
-                        std::span<const LiftBoarding::Joiner> joining;
-                        if (world.Joining)
-                        {
-                            if (const auto found = world.Joining->find(lift->Id); found != world.Joining->end())
-                                joining = { found->second.GetData(), static_cast<sizet>(found->second.Num()) };
-                        }
                         line.Leaving = LiftBoarding::Forecast(*lift, line.Machine, line.Bottom, lifts->LoadingDisruption, static_cast<u64>(now),
-                                                              Lifts::RideSeconds(line.Machine, lift->LengthMetres), line.RiderTime, world.ForecastSeconds, joining, tickSeconds,
-                                                              { shown.GetData(), static_cast<sizet>(shown.Num()) });
+                                                              line.RiderTime, world.ForecastSeconds, joining);
+                        line.Foreseen = true;
                     }
                     // Surface riders share one terrain overlay. A chair needs no ground.
+                    u32 boarded = 0;
                     const auto board = [&](const Construction::GroundHeightQuery& ground)
-                    { Board(world, line, *lift, now, lifts->LoadingDisruption, ground); };
-                    if (line.Machine.Aerial || (lift->QueueLength() == 0 && lift->OnLine() == 0) ||
+                    { boarded = Board(world, line, *lift, joining, now, lifts->LoadingDisruption, ground); };
+                    if (line.Machine.Aerial || (lift->QueueLength() == 0 && lift->OnLine() == 0 && joining.empty()) ||
                         !Construction::WithGroundHeights(scene, *site, Construction::TerrainRead::Preview,
                                                          [&](const auto& query, const auto&, const auto&)
                                                          { board(query); })
                              .Accepted)
                         board({});
-                    world.Boarded.emplace(lift->Id, lift->QueueLength() - line.Queue);
+                    world.Boarded.emplace(lift->Id, boarded);
                     ShowAttendant(world, line, *lift);
                     if (!line.Delayed.empty())
                         std::erase_if(line.Delayed, [&](const auto& entry)
@@ -1561,25 +1588,52 @@ namespace Kestrel::LiftVisuals
             return true; });
         if (repack)
             PackLines(scene, world, loadModels);
-        for (auto& [id, line] : world.Lines)
-            Publish(scene, id, line);
-        ResolveLabelCollisions(scene, world);
+        for (auto& entry : world.Lines)
+            Publish(scene, entry.second);
+        PlaceSymbols(scene, world);
     }
 
-    std::string StationSign(u64 record, const Line& line)
+    Attention AttentionOf(const Line& line)
     {
-        const std::string_view alert = WaitsTooLong(line) ? "!  " : "";
         switch (line.Status.State)
         {
             case Lifts::LiftState::Running:
-                return std::format("{}Lift #{} open   {}   {} riding", alert, record, GuestFlow::QueueLine(line.Waiting, line.WaitSeconds, true), line.Riding);
             case Lifts::LiftState::Closing:
-                return std::format("{}Lift #{} closing   {}", alert, record, GuestFlow::QueueLine(line.Waiting, line.WaitSeconds, true));
+                return line.WaitSeconds > Guests::Tuning::kToleratedWaitSeconds ? Attention::Queue : Attention::None;
             case Lifts::LiftState::TestRun:
+                return Attention::None; // the player is testing it, and its panel counts the test down
             case Lifts::LiftState::Stopped:
                 break;
         }
-        return std::string(Lifts::Describe(line.Status.Cause));
+        switch (line.Status.Cause)
+        {
+            // Out of its hours or its season a lift stands still as it should.
+            case Lifts::StopCause::None:
+            case Lifts::StopCause::AfterHours:
+            case Lifts::StopCause::OutOfSeason:
+            case Lifts::StopCause::TestRun:
+                return Attention::None;
+            case Lifts::StopCause::UnderConstruction:
+            case Lifts::StopCause::TemporaryClosure:
+                return Attention::Closed;
+            case Lifts::StopCause::NotInNetwork:
+            case Lifts::StopCause::NotBuilt:
+            case Lifts::StopCause::NoOperators:
+            case Lifts::StopCause::UnknownType:
+            case Lifts::StopCause::LineRebound:
+                break;
+        }
+        return Attention::Fault;
+    }
+
+    u64 SymbolAt(const World& world, const glm::vec2 pixel)
+    {
+        for (const auto& slot : world.PlacedSymbols)
+        {
+            if (pixel.x >= slot.Min.x && pixel.y >= slot.Min.y && pixel.x < slot.Max.x && pixel.y < slot.Max.y)
+                return slot.Record;
+        }
+        return 0;
     }
 
     void Register(GameModuleRegistry& registry)

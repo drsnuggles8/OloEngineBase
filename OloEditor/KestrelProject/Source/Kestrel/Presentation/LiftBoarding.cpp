@@ -4,7 +4,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
+#include <optional>
 
 namespace Kestrel::LiftBoarding
 {
@@ -22,20 +24,22 @@ namespace Kestrel::LiftBoarding
         // The queue widens from the head's files to four between these places.
         constexpr f32 kWidenFrom = 2.0f;
         constexpr f32 kWidenTo = 10.0f;
-        constexpr f32 kUntidyAcross = 0.24f;
+        // Every other row stands this far to one side, the rest to the other: the tips of the skis
+        // slip in between the tails ahead, and nobody stands on anybody's skis.
+        constexpr f32 kRowAside = 0.24f;
+        constexpr f32 kUntidyAcross = 0.14f;
         constexpr f32 kUntidyAlong = 0.24f;
-        constexpr f32 kUntidyYaw = 0.35f;
+        constexpr f32 kUntidyYaw = 0.22f;
         constexpr f32 kCornerRadius = 0.6f;
         // The row moves up over kShuffleSeconds, each place a moment after the one ahead.
         constexpr f32 kShuffleSeconds = 1.2f;
         constexpr f32 kWavePerPlace = 0.12f;
-        constexpr f32 kWaveMost = 3.5f;
+        constexpr f32 kWaveMost = 2.6f;  // no more: ForgottenAfterSeconds
         constexpr f32 kWalkSpeed = 1.1f; // metres a second, on skis among others
-        constexpr f32 kStride = 0.55f;   // metres a Shuffle cycle covers
         // Before the carrier passes the wheel: at the place beside the mark, stepping
         // onto it, on it, and ready.
-        constexpr f32 kBesideBefore = 3.6f;
-        constexpr f32 kStepInFrom = 2.6f;
+        constexpr f32 kBesideBefore = 4.6f;
+        constexpr f32 kStepInFrom = 3.8f;
         constexpr f32 kStepInTo = 1.4f;
         constexpr f32 kReadyAt = 0.2f;
         // The second of two leaves a moment after the first.
@@ -43,10 +47,20 @@ namespace Kestrel::LiftBoarding
         constexpr f32 kAbreast = 0.3f;
         constexpr f32 kBesideSpread = 0.45f;
         constexpr f32 kLastSteps = 1.2f;
-        // Fidgets: half a Wait clip, then nothing for a while.
-        constexpr f32 kFidgetSeconds = 3.0f;
+        // Fidgets: half a waiting clip, which may linger, then nothing for a moment.
+        constexpr f32 kClipSeconds = 6.0f;
+        constexpr f32 kFidgetSeconds = 0.5f * kClipSeconds;
         constexpr f32 kFidgetEvery = 7.0f;
         constexpr f32 kFidgetMore = 9.0f;
+        constexpr f32 kFidgetPause = 1.5f;
+        // Into a stance of its own, and out of it before it does anything else.
+        constexpr f32 kGestureShare = 0.033f;
+        constexpr f32 kGestureSeconds = 2.4f; // from its beginning until it ends, which takes kIntoWay
+        constexpr f32 kOwnWay = 0.6f;         // how often it is the person's own way to stand
+        constexpr f32 kTalkEvery = 26.0f;
+        // Two talk once they have stood side by side for this long: the queue shows somebody
+        // who joined up to a tick (60 s) late, and the first talk must not cut a scene short.
+        constexpr f32 kTalkAfter = 80.0f;
         // The attendant's hand is on the carrier for this long around the take.
         constexpr f32 kHelpBefore = 1.4f;
         constexpr f32 kHelpSeconds = 3.0f;
@@ -97,148 +111,6 @@ namespace Kestrel::LiftBoarding
             return std::min(kWaveMost, kWavePerPlace * static_cast<f32>(behind));
         }
 
-        // A seat somebody was offered and did not take.
-        struct Miss
-        {
-            f64 First = -1.0; // the pass of the first carrier that offered one; negative: none did
-            u32 Slot = 0;
-            [[nodiscard]] bool Same(const Miss& other) const
-            {
-                return Slot == other.Slot && std::abs(First - other.First) < 1.0e-6;
-            }
-        };
-
-        // The seat the queue's front was first offered before `now`, if it still waits
-        // because it missed one. The simulation does not record it, but what it does
-        // record allows only one answer nearly always: walk back from the credit of now,
-        // seat by seat, over the carriers whose riders are still on the line. Each seat
-        // was either taken by the next rider or missed by whoever was then in front, and
-        // the credit stays in [0, 100). Taken for granted: a rider already on the line
-        // had no empty seats before it. On a line too short to decide it, `before`, the
-        // departures as last shown, does.
-        [[nodiscard]] Miss MissedByFront(const Lifts::Lift& lift, const Lifts::Machine& machine, bool disruption, u64 now, u32 rideSeconds,
-                                         u64 tickSeconds, std::span<const Departure> before)
-        {
-            if (!disruption || lift.QueueLength() == 0 || tickSeconds == 0)
-                return {};
-            const Lifts::Rider& front = lift.Queue[static_cast<i32>(lift.QueueHead)];
-            const auto shareOf = [&](const Lifts::Rider& rider)
-            { return machine.LoadingPercent[static_cast<u32>(rider.Level)]; };
-            if (lift.LoadCredit < shareOf(front))
-                return {}; // the last seat offered was taken
-
-            struct State
-            {
-                u32 Credit = 0;
-                u32 Share = 0;     // of whoever is in front
-                bool Front = true; // which is the queue's front still
-                Miss Offer;
-                // Whether the front was in the queue when its first tick loaded: only the
-                // second that tick began in leaves it open.
-                enum class Came : u8
-                {
-                    Open,
-                    Before,
-                    After
-                } When = Came::Open;
-                i32 Left = 0;           // riders of this carrier yet to be seated
-                bool OnlyEmpty = false; // no seat of this carrier was offered so far
-            };
-            constexpr u32 kCarriers = 64;
-            const u64 interval = machine.IntervalMs;
-            const u64 phase = lift.CarrierPhaseMs % machine.IntervalMs;
-            TArray<State> states;
-            states.Add({ lift.LoadCredit, shareOf(front), true, {}, State::Came::Open, 0, false });
-            i32 last = lift.Line.Num() - 1;
-            u32 seen = 0;
-            for (; seen < kCarriers; ++seen)
-            {
-                const u64 age = phase + seen * interval;
-                if (age > now * 1'000)
-                    break;
-                const u64 arrives = (now * 1'000 - age) / 1'000 + rideSeconds;
-                // Its riders are off the line, or a line that changed holds them up.
-                if (arrives <= now || (last >= static_cast<i32>(lift.LineHead) && lift.Line[last].Since > arrives))
-                    break;
-                i32 first = last;
-                while (first >= static_cast<i32>(lift.LineHead) && lift.Line[first].Since == arrives)
-                    --first;
-                // A tick loads who was in the queue when it began. A guest who joins in its
-                // first second comes after that, with the same Since.
-                const u64 begun = (age / (tickSeconds * 1'000) + 1) * tickSeconds;
-                const bool surely = front.Since + begun < now;
-                const bool perhaps = front.Since + begun <= now;
-                const f64 pass = static_cast<f64>(now) - static_cast<f64>(age) * 0.001;
-                TArray<State> open(states);
-                for (State& state : open)
-                {
-                    state.Left = last - first;
-                    state.OnlyEmpty = true;
-                }
-                for (u32 slot = machine.CarrierCapacity; slot-- > 0;)
-                {
-                    TArray<State> earlier;
-                    for (const State& state : open)
-                    {
-                        if (state.Front && !surely && state.When != State::Came::Before && state.OnlyEmpty)
-                        {
-                            State empty = state;
-                            empty.When = State::Came::After;
-                            earlier.Add(empty);
-                        }
-                        if ((!state.Front || (perhaps && state.When != State::Came::After)) && state.Credit >= state.Share)
-                        {
-                            State missed = state;
-                            missed.Credit -= state.Share;
-                            missed.OnlyEmpty = false;
-                            if (state.Front)
-                            {
-                                missed.Offer = { pass, slot };
-                                missed.When = State::Came::Before;
-                            }
-                            earlier.Add(missed);
-                        }
-                        if (state.Left > 0)
-                        {
-                            const u32 share = shareOf(lift.Line[first + state.Left]);
-                            if (state.Credit < share)
-                                earlier.Add({ state.Credit + 100 - share, share, false, state.Offer, state.When, state.Left - 1, false });
-                        }
-                    }
-                    open = std::move(earlier);
-                }
-                TArray<State> kept;
-                for (const State& state : open)
-                {
-                    const bool known = std::ranges::any_of(kept, [&](const State& other)
-                                                           { return state.Credit == other.Credit && state.Share == other.Share && state.Front == other.Front && state.When == other.When && state.Offer.Same(other.Offer); });
-                    if (state.Left == 0 && !known)
-                        kept.Add(state);
-                }
-                if (kept.IsEmpty())
-                    break;
-                states = std::move(kept);
-                last = first;
-                if (std::ranges::all_of(states, [&](const State& state)
-                                        { return !state.Front && state.Offer.Same(states[0].Offer); }))
-                {
-                    ++seen;
-                    break;
-                }
-            }
-            if (seen == 0)
-                return {};
-            Miss shown;
-            for (const Departure& departure : before)
-            {
-                if (departure.Rider == front.Id && departure.First <= static_cast<f64>(now) - static_cast<f64>(phase) * 0.001 + 1.0e-6)
-                    shown = { departure.First, departure.Slot };
-            }
-            const auto agrees = std::ranges::find_if(states, [&](const State& state)
-                                                     { return state.Offer.Same(shown); });
-            return agrees == states.end() ? states[0].Offer : agrees->Offer;
-        }
-
         // How the queue widens at its `ahead`-th place: 0 the head's files, 1 all four.
         [[nodiscard]] f32 Widened(f32 ahead)
         {
@@ -257,9 +129,37 @@ namespace Kestrel::LiftBoarding
         return from + std::remainder(to - from, kTwoPi) * weight;
     }
 
+    f32 Steadily(f32 x)
+    {
+        constexpr f32 ramp = 1.0f - 1.0f / kSteadyPeak;
+        x = std::clamp(x, 0.0f, 1.0f);
+        const f32 end = std::min(x, 1.0f - x); // to the nearer one
+        const f32 gone = kSteadyPeak * (end < ramp ? 0.5f * end * end / ramp : end - 0.5f * ramp);
+        return x < 0.5f ? gone : 1.0f - gone;
+    }
+
+    f32 WayTo(f32 way, f32 share)
+    {
+        const f32 part = std::floor(way * static_cast<f32>(kWays)) / static_cast<f32>(kWays);
+        return part + (way - part) * share;
+    }
+
     f32 Unit(u64 id, u64 salt)
     {
         return static_cast<f32>(Mix(id ^ (salt * 0xD6E8FEB86659FD93ull)) >> 40) / static_cast<f32>(1ull << 24);
+    }
+
+    f32 LeanOf(f32 rise, f32 upright)
+    {
+        constexpr f32 most = 0.16f; // 9 degrees: ankles and knees take the rest
+        const f32 slope = std::atan(rise);
+        return glm::mix(slope, std::clamp(slope, -most, most), std::clamp(upright, 0.0f, 1.0f));
+    }
+
+    f32 UprightOnTow(f32 up, f32 left)
+    {
+        constexpr f32 metres = 4.0f;
+        return 1.0f - Ease(std::min(up, left) / metres);
     }
 
     Kind KindOf(const Lifts::Machine& machine)
@@ -308,7 +208,7 @@ namespace Kestrel::LiftBoarding
         {
             case Kind::TBar:
                 // Past the hut's door step, between the wheel and the portal's leg.
-                plan.CarrierForward = 0.12f;
+                plan.CarrierForward = 0.16f; // the bar behind the hips, not in them
                 plan.TakeSeconds = 1.2f;
                 plan.Mark = { g, 0.0f, g + 0.8f };
                 plan.Queue.Add(Snow(g + 0.25f, -1.2f));
@@ -340,7 +240,7 @@ namespace Kestrel::LiftBoarding
                 plan.Footprint = { -2.4f, -3.9f, 1.9f, 1.7f };
                 break;
             case Kind::Chair:
-                plan.CarrierForward = -0.42f;
+                plan.CarrierForward = 0.12f; // on the slats of the chair as it hangs with somebody in it, the head clear of the hanger
                 plan.TakeSeconds = 0.8f;
                 if (plan.Seats > 1)
                 {
@@ -404,7 +304,7 @@ namespace Kestrel::LiftBoarding
         // side where four become two.
         constexpr std::array<f32, kFiles> kOrder{ -1.5f, 0.5f, -0.5f, 1.5f };
         const f32 widened = Widened(ahead);
-        const f32 file = kFileWidth * kOrder[ordinal % kFiles];
+        const f32 file = kFileWidth * kOrder[ordinal % kFiles] + (ordinal / kFiles % 2 == 0 ? -kRowAside : kRowAside);
         const f32 atHead = ordinal % 2 == 0 ? -plan.HeadSpread : plan.HeadSpread;
         // Nobody is untidy at the very front: it is where the way in begins.
         const f32 untidy = std::clamp(0.5f * ahead, 0.0f, 1.0f);
@@ -439,44 +339,46 @@ namespace Kestrel::LiftBoarding
         return kBesideBefore + walk - (slot ? kSecondLater : 0.0f);
     }
 
+    f32 ForgottenAfterSeconds()
+    {
+        return kWaveMost + kShuffleSeconds + kFidgetSeconds;
+    }
+
+    Lifts::Rider InLine(const Lifts::Lift& lift, std::span<const Joiner> joining, u32 index)
+    {
+        const u32 queued = lift.QueueLength();
+        if (index < queued)
+            return lift.Queue[static_cast<i32>(lift.QueueHead + index)];
+        const Joiner& joiner = joining[index - queued];
+        return { joiner.Id, joiner.Since, joiner.Level };
+    }
+
     TArray<Departure> Forecast(const Lifts::Lift& lift, const Lifts::Machine& machine, const Valley& plan, bool disruption,
-                               u64 now, u32 rideSeconds, f64 time, f64 horizon, std::span<const Joiner> joining, u64 tickSeconds,
-                               std::span<const Departure> before)
+                               u64 now, f64 time, f64 horizon, std::span<const Joiner> joining)
     {
         TArray<Departure> out;
-        const u32 queued = lift.QueueLength();
-        const u32 waiting = queued + static_cast<u32>(joining.size());
+        const u32 waiting = lift.QueueLength() + static_cast<u32>(joining.size());
         if (waiting == 0 || machine.IntervalMs == 0 || machine.CarrierCapacity == 0)
             return out;
         const u32 phase = lift.CarrierPhaseMs % machine.IntervalMs;
-        const u32 seats = machine.CarrierCapacity;
         u32 credit = lift.LoadCredit;
         u32 index = 0;
-        // The front rider may have missed a seat before now: then it already waits by
-        // the mark.
-        const Miss missed = MissedByFront(lift, machine, disruption, now, rideSeconds, tickSeconds, before);
-        f64 offered = missed.First;
-        u32 offeredSlot = missed.Slot;
-        for (u64 ms = machine.IntervalMs - phase;; ms += machine.IntervalMs)
+        // Whoever is in front may have missed a seat before now: then it already waits
+        // by the mark.
+        f64 offered = lift.FrontOfferedMs ? static_cast<f64>(lift.FrontOfferedMs) * 0.001 : -1.0;
+        u32 offeredSlot = lift.FrontOfferedSeat;
+        for (u64 passMs = now * 1'000 + machine.IntervalMs - phase;; passMs += machine.IntervalMs)
         {
-            const f64 pass = static_cast<f64>(now) + static_cast<f64>(ms) * 0.001;
+            const f64 pass = static_cast<f64>(passMs) * 0.001;
             // Somebody already offered a seat is followed to the seat it gets.
             if (offered < 0.0 && pass - LeadSeconds(plan, 0) > time + horizon)
                 break;
             u32 boarded = 0;
-            for (u32 slot = 0; slot < seats && index < waiting; ++slot)
+            for (u32 slot = 0; slot < machine.CarrierCapacity && index < waiting; ++slot)
             {
-                Lifts::Rider front;
-                if (index < queued)
-                    front = lift.Queue[static_cast<i32>(lift.QueueHead + index)];
-                else
-                {
-                    const Joiner& joiner = joining[index - queued];
-                    // A carrier at the very end of a tick still belongs to it.
-                    if (ms <= (joiner.From - now) * 1'000)
-                        break;
-                    front = { joiner.Id, joiner.Since, joiner.Level };
-                }
+                const Lifts::Rider front = InLine(lift, joining, index);
+                if (front.Since * 1'000 >= passMs)
+                    break; // it comes as this carrier goes
                 if (offered < 0.0)
                 {
                     offered = pass;
@@ -517,19 +419,183 @@ namespace Kestrel::LiftBoarding
         return std::max(ahead, 0.0f);
     }
 
-    bool Moves(std::span<const Departure> departures, u32 index, f64 from, f64 to)
+    // One step a place in the row, now with the left ski and now with the right one: the phase of Shuffle
+    // with so many ahead. Where somebody stands it is at 0 or at a half, both of them Queue.
+    static f32 StepPhase(f32 ahead)
     {
+        const f32 steps = -0.5f * ahead;
+        return steps - std::floor(steps);
+    }
+
+    // When the last move up of the row was over that is remembered; long ago if none is.
+    static f64 StoodSince(std::span<const Departure> departures, u32 index, f64 time)
+    {
+        f64 since = -std::numeric_limits<f64>::infinity();
+        const u32 count = std::min(index, static_cast<u32>(departures.size()));
+        for (u32 k = 0; k < count; ++k)
+        {
+            if (const f64 start = departures[k].Leave + WaveDelay(index - k); start < time)
+                since = std::max(since, start + kShuffleSeconds);
+        }
+        return since;
+    }
+
+    f64 StandsUntil(std::span<const Departure> departures, u32 index, f64 from)
+    {
+        f64 until = index < departures.size() ? departures[index].Leave : std::numeric_limits<f64>::max();
         const u32 count = std::min(index, static_cast<u32>(departures.size()));
         for (u32 k = 0; k < count; ++k)
         {
             const f64 start = departures[k].Leave + WaveDelay(index - k);
-            if (start < to && start + kShuffleSeconds > from)
-                return true;
+            if (start + kShuffleSeconds > from)
+                until = std::min(until, std::max(start, from));
         }
-        return false;
+        return until;
     }
 
-    Moment Waiting(const Valley& plan, std::span<const Departure> departures, u32 index, u64 ordinal, u64 rider, f64 time)
+    namespace
+    {
+        // The short scenes of the waiting clips, a half of one each, and how often
+        // each is played (they add up to 1). Between the two Linger phases a
+        // scene can go to and fro for as long as one likes: so one leans on its
+        // poles while the next stands on one leg (LINGER in people_motion.py).
+        struct Pastime
+        {
+            Pose Look = Pose::Wait;
+            f32 From = 0.0f;
+            f32 Often = 0.0f;
+            f32 LingerFrom = 0.0f;
+            f32 LingerTo = 0.0f;
+
+            // Seconds for once there and back.
+            [[nodiscard]] f64 Turn() const
+            {
+                return 2.0 * static_cast<f64>(LingerTo - LingerFrom) * kClipSeconds;
+            }
+        };
+        constexpr std::array<Pastime, 4> kPastimes{ {
+            { Pose::Wait, 0.0f, 0.34f, 0.24f, 0.31f },
+            { Pose::Wait, 0.5f, 0.30f, 0.60f, 0.69f },
+            { Pose::WaitCold, 0.0f, 0.19f },
+            { Pose::WaitCold, 0.5f, 0.17f },
+        } };
+        // Two neighbours play one half each.
+        constexpr Pastime kTells{ Pose::WaitTalk, 0.0f };
+        constexpr Pastime kListens{ Pose::WaitTalk, 0.5f };
+
+        // What a person is at, or was last at, when it began, and how often it goes to and fro.
+        struct Episode
+        {
+            f64 Start = 0.0;
+            Pastime What;
+            u32 Turns = 0;
+
+            [[nodiscard]] f64 End() const
+            {
+                return Start + kFidgetSeconds + Turns * What.Turn();
+            }
+        };
+
+        [[nodiscard]] Episode EpisodeAt(u64 person, f64 time)
+        {
+            const f64 every = kFidgetEvery + kFidgetMore * Unit(person, 23);
+            const f64 cycle = std::floor(time / every + Unit(person, 24));
+            const u64 turn = person ^ static_cast<u64>(static_cast<i64>(cycle));
+            Episode out{ (cycle - Unit(person, 24)) * every, kPastimes.back() };
+            // Everybody has a way to stand that they mostly come back to.
+            f32 pick = Unit(turn, 26) < kOwnWay ? Unit(person, 27) : Unit(turn, 25);
+            for (const Pastime& pastime : kPastimes)
+            {
+                if (pick < pastime.Often)
+                {
+                    out.What = pastime;
+                    break;
+                }
+                pick -= pastime.Often;
+            }
+            // Over before the next one begins.
+            if (const f64 once = out.What.Turn(); once > 0.0)
+                out.Turns = static_cast<u32>((every - kFidgetPause - kFidgetSeconds) * (0.5 + 0.5 * Unit(turn, 28)) / once);
+            return out;
+        }
+
+        // How somebody stands from one scene to the next: on one leg or the other, over the
+        // poles, a hand on the hip, and never quite still. `free` seconds from anything else.
+        void StandOwnWay(u64 person, const Episode& scene, f64 time, f64 free, Moment& out)
+        {
+            const f64 every = kFidgetEvery + kFidgetMore * Unit(person, 23);
+            f32 share = Ease(static_cast<f32>(std::min({ free, time - scene.End(), scene.Start + every - time }) / kIntoWay));
+            if (share <= 0.0f)
+                return;
+            const u64 turn = person ^ static_cast<u64>(std::llround(scene.Start * 16.0));
+            constexpr u32 stances = kWays - 1;
+            const f32 drawn = Unit(turn, 31);
+            const bool gesture = drawn < kGestureShare;
+            const u32 stance = std::min(static_cast<u32>(std::max(drawn - kGestureShare, 0.0f) / (1.0f - kGestureShare) * static_cast<f32>(stances)), stances - 1);
+            const auto way = static_cast<f32>(gesture ? stances : stance);
+            if (gesture)
+            {
+                share = std::min(share, Ease(static_cast<f32>((scene.End() + kGestureSeconds + kIntoWay - time) / kIntoWay)));
+                if (share <= 0.0f)
+                    return;
+            }
+            const f32 stirs = 0.5f - 0.5f * static_cast<f32>(std::cos(std::fmod(time * (0.7 + 0.5 * Unit(person, 32)), 6.283185307179586)));
+            out.Way = (way + kWayIn * share + (0.5f - kWayIn) * stirs * Ease(5.0f * share - 4.0f)) / static_cast<f32>(kWays);
+        }
+
+        void Play(const Episode& episode, f64 time, Moment& out)
+        {
+            const Pastime& what = episode.What;
+            const f64 wide = 0.5 * what.Turn() / kClipSeconds;
+            const f64 at = (time - episode.Start) / kClipSeconds;
+            const f64 inside = at - static_cast<f64>(what.LingerFrom - what.From);
+            out.Look = what.Look;
+            out.Into = time - episode.Start;
+            if (episode.Turns == 0 || inside <= 0.0)
+                out.Share = what.From + static_cast<f32>(at);
+            else if (inside >= (2 * episode.Turns + 1) * wide)
+                out.Share = what.From + static_cast<f32>(at - 2 * episode.Turns * wide);
+            else
+            {
+                const f64 turn = std::fmod(inside, 2.0 * wide);
+                out.Share = what.LingerFrom + static_cast<f32>(turn <= wide ? turn : 2.0 * wide - turn);
+            }
+        }
+
+        // Of a row of four the two in the inner files talk: they stand closest side by side.
+        // The later one has the other on its left hand (QueuePlace), and tells.
+        [[nodiscard]] bool Tells(u64 ordinal)
+        {
+            return ordinal % kFiles == 2;
+        }
+
+        // The talk in this cycle of the pair's own clock, whether or not the row will let
+        // them have it. Both work out the same one.
+        [[nodiscard]] std::optional<Episode> TalkIn(u64 ordinal, f64 together, i64 cycle)
+        {
+            if (!LaterOfTwo(ordinal))
+                return std::nullopt;
+            const Episode talk{ (static_cast<f64>(cycle) + Unit(ordinal / kFiles, 29)) * kTalkEvery, Tells(ordinal) ? kTells : kListens };
+            return talk.Start < together + kTalkAfter ? std::nullopt : std::optional(talk);
+        }
+    } // namespace
+
+    std::optional<u64> LaterOfTwo(u64 ordinal)
+    {
+        if (Tells(ordinal))
+            return ordinal;
+        return ordinal % kFiles == 1 ? std::optional(ordinal + 1) : std::nullopt;
+    }
+
+    void PassTheTime(u64 person, f64 seconds, Moment& out, f64 from, f64 until)
+    {
+        if (const Episode episode = EpisodeAt(person, seconds); episode.Start >= from && episode.End() <= until && seconds >= episode.Start && seconds < episode.End())
+            Play(episode, seconds, out);
+        else
+            StandOwnWay(person, episode, seconds, std::min(seconds - from, until - seconds), out);
+    }
+
+    Moment Waiting(const Valley& plan, std::span<const Departure> departures, u32 index, u64 ordinal, u64 rider, f64 time, const Row& row)
     {
         Moment out;
         const glm::vec2 look{ Unit(rider, 21), Unit(rider, 22) };
@@ -542,22 +608,45 @@ namespace Kestrel::LiftBoarding
             if (step > 1e-4f && step < 1.0f - 1e-4f)
             {
                 out.Look = Pose::Shuffle;
-                out.Share = 1.0f - step; // forward as the places ahead empty
+                out.Share = StepPhase(ahead); // forward as the places ahead empty
                 return out;
             }
-            // Now and then it looks round or leans on its poles, if the row
-            // stands still for long enough.
-            const f64 every = kFidgetEvery + kFidgetMore * Unit(rider, 23);
-            const f64 cycle = std::floor(time / every + Unit(rider, 24));
-            const f64 start = (cycle - Unit(rider, 24)) * every;
-            const f64 since = time - start;
-            const bool leaves = own && own->Leave < start + kFidgetSeconds;
-            if (since < kFidgetSeconds && !leaves && !departures.empty() && !Moves(departures, index, start, start + kFidgetSeconds))
+            // While the row stands still it talks to its neighbour or does something of its own.
+            // This is worked out anew each frame and must come out the same while it lasts, so
+            // no scene lingers here: `departures` knows only 5 s ahead, and it forgets a rider
+            // who has boarded, with the move of the row that rider caused (ForgottenAfterSeconds).
+            if (!row.Foreseen)
+                return out;
+            Episode scene = EpisodeAt(rider, time);
+            scene.Turns = 0;
+            bool free = true;
+            f64 apart = std::min(time - StoodSince(departures, index, time), StandsUntil(departures, index, time) - time); // from anything else it does
+            const auto cycle = static_cast<i64>(std::floor(time / kTalkEvery));
+            for (const i64 each : { cycle - 1, cycle, cycle + 1 })
             {
-                out.Look = Pose::Wait;
-                const bool second = Unit(rider ^ static_cast<u64>(cycle), 25) < 0.5f;
-                out.Share = 0.5f * static_cast<f32>(since / kFidgetSeconds) + (second ? 0.5f : 0.0f);
+                const auto talk = TalkIn(ordinal, row.Together, each);
+                if (!talk)
+                    continue;
+                if (time < talk->Start || time >= talk->End())
+                {
+                    // No scene runs into a talk, had or not: that is known too late.
+                    free = free && (talk->End() <= scene.Start || talk->Start >= scene.End());
+                    apart = std::min(apart, time < talk->Start ? talk->Start - time : time - talk->End());
+                    continue;
+                }
+                if (Tells(ordinal) && index == 0)
+                    return out; // the other one has boarded
+                const u32 first = Tells(ordinal) ? index - 1 : index;
+                // Near the head one of them has the other behind it.
+                const bool abreast = Widened(Ahead(departures, first, talk->Start)) >= 0.5f;
+                if (abreast && std::min(StandsUntil(departures, first, talk->Start), StandsUntil(departures, first + 1, talk->Start)) >= talk->End())
+                    Play(*talk, time, out);
+                return out;
             }
+            if (time >= scene.End())
+                StandOwnWay(rider, scene, time, apart, out);
+            else if (free && StandsUntil(departures, index, scene.Start) >= scene.End())
+                Play(scene, time, out);
             return out;
         }
 
@@ -587,16 +676,16 @@ namespace Kestrel::LiftBoarding
             for (u32 i = 0; i < plan.Path.Count; ++i)
                 way.Add(plan.Path.Points[i]);
             const f32 length = way.Length();
-            const f32 share = Ease(static_cast<f32>((time - own->Leave) / (arrive - own->Leave)));
+            const f32 share = Steadily(static_cast<f32>((time - own->Leave) / (arrive - own->Leave)));
             const f32 gone = share * length;
             out.Place = abreast(way.At(gone), Ease(gone));
             out.Place.At += ahead * Ease((gone - length + kLastSteps) / kLastSteps);
             // Turn out of the row at the start and to the line at the end.
             out.Place.Yaw = MixAngle(from.Yaw, out.Place.Yaw, Ease(gone / 0.6f));
             out.Place.Yaw = MixAngle(out.Place.Yaw, 0.0f, Ease((gone - length + 0.7f) / 0.7f));
-            // Whole strides, and the first goes on from the shuffle it was in.
-            const f32 begun = 1.0f - (left - std::floor(left));
-            const f32 strides = std::ceil(begun + length / kStride);
+            // Whole steps, and the first goes on from the shuffle it was in.
+            const f32 begun = StepPhase(left);
+            const f32 strides = std::max(std::round(2.0f * (begun + length / kStride)), std::floor(2.0f * begun) + 1.0f) * 0.5f;
             const f32 phase = glm::mix(begun, strides, share);
             out.Look = Pose::Shuffle;
             out.Share = phase - std::floor(phase);
@@ -606,13 +695,18 @@ namespace Kestrel::LiftBoarding
         const glm::vec3 beside = end.At + ahead;
         const f32 besideFloor = end.Floor;
         const f32 step = static_cast<f32>((time - stepIn) / (kStepInFrom - kStepInTo));
-        const f32 share = Ease(step);
+        const f32 share = Steadily(step);
         out.Place.At = glm::mix(beside, plan.Mark + glm::vec3(across, 0.0f, 0.0f), share);
         out.Place.Floor = glm::mix(besideFloor, plan.MarkFloor, share);
         if (step > 0.0f && step < 1.0f)
         {
-            out.Look = Pose::Shuffle;
-            out.Share = share;
+            // Aside, ski by ski; +X is to the left.
+            const f32 aside = plan.Mark.x + across - beside.x;
+            const f32 steps = share * std::max(std::round(std::abs(aside) / kSideStride), 1.0f);
+            out.Look = Pose::SideStep;
+            out.Share = steps - std::floor(steps);
+            if (aside < 0.0f)
+                out.Share = 1.0f - out.Share;
         }
         else if (step >= 1.0f)
         {
@@ -635,7 +729,11 @@ namespace Kestrel::LiftBoarding
         out.Place.Floor = plan.MarkFloor;
         out.Carried = s;
         out.Look = plan.Type == Kind::Chair ? Pose::BoardChair : Pose::BoardBar;
-        out.Share = s > 0.0f ? 0.5f + 0.5f * s : 0.5f * std::clamp(static_cast<f32>((since + kStepInTo) / (kStepInTo - kReadyAt)), 0.0f, 1.0f);
+        // Knees bent for a chair only in the last second before it comes: nobody sits on nothing for longer.
+        // Ready kReadyAt early, because over a ridge the rope runs up to a seventh faster along the ground.
+        const f64 ready = plan.Type == Kind::Chair ? (plan.Mark.z - reach - plan.CarrierForward) / plan.RopeSpeed - kReadyAt : -kReadyAt;
+        const f64 takes = plan.Type == Kind::Chair ? 1.0 - kReadyAt : kStepInTo - kReadyAt;
+        out.Share = s > 0.0f ? 0.5f + 0.5f * s : 0.5f * std::clamp(static_cast<f32>((since - ready + takes) / takes), 0.0f, 1.0f);
         return out;
     }
 
@@ -687,6 +785,7 @@ namespace Kestrel::LiftBoarding
                 plan.Path.Add(Snow(g, 0.2f));
                 plan.Path.Add(Snow(g + 1.1f, 0.85f));
                 plan.Path.Add(Snow(g + 3.2f, 1.1f));
+                plan.Straight = 1.0f;
                 plan.Footprint = { -3.2f, -3.4f, 3.2f, 4.5f };
                 break;
             case Kind::RopeTow:
@@ -696,27 +795,35 @@ namespace Kestrel::LiftBoarding
                 plan.Path.Add(Snow(g + 0.29f, -2.2f));
                 plan.Path.Add(Snow(g + 1.0f, -1.55f));
                 plan.Path.Add(Snow(g + 3.0f, -1.3f));
+                plan.Straight = 0.7f;
                 plan.Footprint = { -1.8f, -2.8f, 2.4f, 4.1f };
                 break;
             case Kind::Chair:
                 if (machine.CarrierCapacity > 1)
                 {
-                    plan.Release = -2.6f;
+                    // Let go as soon as the deck is under the skis, and along it before the turn.
+                    plan.Release = -3.4f;
+                    plan.Straight = 1.0f;
                     plan.Path.Add(Built(g, 1.06f, plan.Release));
-                    plan.Path.Add(Built(g + 0.2f, 1.06f, -2.2f));
-                    plan.Path.Add(Built(3.4f, 1.06f, -2.08f));
-                    plan.Path.Add(Snow(5.95f, -2.08f));
-                    plan.Path.Add(Snow(7.4f, -2.0f));
+                    plan.Path.Add(Built(g, 1.06f, -2.4f));
+                    plan.Path.Add(Built(2.32f, 1.06f, -1.95f));
+                    plan.Path.Add(Built(2.8f, 1.06f, -1.7f));
+                    plan.Path.Add(Built(3.5f, 1.06f, -1.65f));
+                    plan.Path.Add(Snow(5.95f, -1.65f));
+                    plan.Path.Add(Snow(7.4f, -1.65f));
                     plan.Footprint = { -3.8f, -3.6f, 6.0f, 5.0f };
                 }
                 else
                 {
-                    plan.Release = -3.5f;
+                    plan.Release = -4.1f;
+                    plan.Straight = 1.1f;
                     plan.Path.Add(Built(g, 0.62f, plan.Release));
-                    plan.Path.Add(Built(g + 0.2f, 0.62f, -3.2f));
-                    plan.Path.Add(Built(2.55f, 0.62f, -3.12f));
-                    plan.Path.Add(Snow(4.7f, -3.12f));
-                    plan.Path.Add(Snow(6.2f, -3.1f));
+                    plan.Path.Add(Built(g, 0.62f, -3.0f));
+                    plan.Path.Add(Built(1.42f, 0.62f, -2.5f));
+                    plan.Path.Add(Built(1.9f, 0.62f, -2.2f));
+                    plan.Path.Add(Built(2.7f, 0.62f, -2.1f));
+                    plan.Path.Add(Snow(4.7f, -2.1f));
+                    plan.Path.Add(Snow(5.9f, -2.1f));
                     plan.Footprint = { -1.3f, -4.4f, 5.0f, 3.8f };
                 }
                 break;
@@ -730,25 +837,114 @@ namespace Kestrel::LiftBoarding
         Moment out;
         const f32 stop = plan.ExitSeconds();
         const f32 t = std::clamp(static_cast<f32>(since), 0.0f, stop);
-        const f32 gone = plan.RopeSpeed * t - 0.5f * plan.RopeSpeed * t * t / std::max(stop, 0.01f);
+        // At the rope's speed while it goes straight on, so that the carrier behind it does not
+        // push, then slower and slower.
+        const f32 straight = plan.Straight / plan.RopeSpeed;
+        const f32 slowing = std::max(t - straight, 0.0f);
+        const f32 gone = plan.RopeSpeed * (t - 0.5f * slowing * slowing / std::max(stop - straight, 0.01f));
         out.Place = plan.Path.At(gone);
         // The way starts on the rope's own line, where the rope tow's rider already stands beside it.
         const f32 apart = plan.Type == Kind::RopeTow ? 0.0f : SeatAcross(plan.Type, seats, seat);
-        // It leaves the line facing along it.
-        const f32 heading = out.Place.Yaw * Ease(gone / 0.6f);
+        const f32 heading = out.Place.Yaw;
         out.Place.At.x += apart * std::cos(heading);
         out.Place.At.z -= apart * std::sin(heading);
-        out.Place.Yaw = heading;
-        out.Look = plan.Type == Kind::Chair ? Pose::BoardChair : Pose::BoardBar;
-        out.Share = 1.0f - std::clamp(static_cast<f32>(since) / kLeaveSeconds, 0.0f, 1.0f);
-        if (since >= kLeaveSeconds)
-            out.Look = Pose::Stand;
+        if (t < kGetOffSeconds)
+        {
+            out.Look = plan.Type == Kind::Chair ? Pose::GetOffChair : Pose::GetOffBar;
+            out.Share = t / kGetOffSeconds;
+        }
+        else if (t < stop - kSettleUpSeconds)
+        {
+            out.Look = Pose::Slide;
+            out.Share = (t - kGetOffSeconds) / (stop - kSettleUpSeconds - kGetOffSeconds);
+        }
+        else if (t < stop)
+        {
+            out.Look = Pose::Settle;
+            out.Share = 1.0f - (stop - t) / std::min(kSettleUpSeconds, stop - kGetOffSeconds);
+        }
         return out;
     }
 
     Stance ClearPlace(const Summit& plan, u32 seats, u32 seat)
     {
         return Leaving(plan, seats, seat, plan.ExitSeconds()).Place;
+    }
+
+    Way WayToQueue(const Valley& plan, glm::vec2 from, glm::vec2 to)
+    {
+        const glm::vec4& built = plan.Footprint;
+        const glm::vec2 place = to;
+        constexpr f32 clear = 0.3f;   // nobody brushes the wall
+        constexpr f32 corner = 1.0f;  // and corners are taken this wide
+        constexpr f32 inFront = 8.0f; // metres of detour that are better than crossing the line
+        const auto blocked = [&](glm::vec2 a, glm::vec2 b)
+        {
+            f32 enter = 0.0f, leave = 1.0f;
+            for (i32 axis = 0; axis < 2; ++axis)
+            {
+                const f32 low = built[axis] - clear, high = built[axis + 2] + clear;
+                const f32 way = b[axis] - a[axis];
+                if (std::abs(way) < 1e-6f)
+                {
+                    if (a[axis] <= low || a[axis] >= high)
+                        return false;
+                    continue;
+                }
+                const f32 one = (low - a[axis]) / way, other = (high - a[axis]) / way;
+                enter = std::max(enter, std::min(one, other));
+                leave = std::min(leave, std::max(one, other));
+            }
+            return enter < leave;
+        };
+        const auto within = [&](glm::vec2 at)
+        { return at.x > built.x - clear && at.y > built.y - clear && at.x < built.z + clear && at.y < built.w + clear; };
+        for (f32 back = 0.0f; within(to) && back < 20.0f; back += 0.25f)
+        {
+            const auto gate = plan.Queue.At(back).At;
+            if (!within({ gate.x, gate.z }))
+                to = { gate.x, gate.z };
+        }
+        // Clockwise from behind on the left; the last two are in front.
+        const std::array<glm::vec2, 4> corners{ glm::vec2(built.x - corner, built.y - corner), glm::vec2(built.z + corner, built.y - corner),
+                                                glm::vec2(built.z + corner, built.w + corner), glm::vec2(built.x - corner, built.w + corner) };
+        const auto price = [&](sizet at)
+        { return at < 2 ? 0.0f : inFront; };
+        f32 best = std::numeric_limits<f32>::max();
+        std::array<sizet, 2> chosen{ 4, 4 };
+        if (blocked(from, to))
+        {
+            for (sizet one = 0; one < 4; ++one)
+            {
+                if (blocked(from, corners[one]))
+                    continue;
+                if (const f32 length = glm::distance(from, corners[one]) + glm::distance(corners[one], to) + price(one); !blocked(corners[one], to) && length < best)
+                {
+                    best = length;
+                    chosen = { one, 4 };
+                }
+                for (const sizet two : { (one + 1) % 4, (one + 3) % 4 })
+                {
+                    const f32 length = glm::distance(from, corners[one]) + glm::distance(corners[one], corners[two]) + glm::distance(corners[two], to) + price(one) + price(two);
+                    if (!blocked(corners[two], to) && length < best)
+                    {
+                        best = length;
+                        chosen = { one, two };
+                    }
+                }
+            }
+        }
+        Way way;
+        way.Add(Snow(from.x, from.y));
+        for (const sizet at : chosen)
+        {
+            if (at < corners.size())
+                way.Add(Snow(corners[at].x, corners[at].y));
+        }
+        way.Add(Snow(to.x, to.y));
+        if (glm::distance(place, to) > 0.0f)
+            way.Add(Snow(place.x, place.y));
+        return way;
     }
 
     bool Area::Contains(glm::vec2 world) const

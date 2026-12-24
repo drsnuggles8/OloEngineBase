@@ -934,17 +934,17 @@ namespace OloEngine::Tests::StateMachine
                 std::vector<std::thread> threads;
                 for (u32 w = 0; w < workers; ++w)
                 {
-                    threads.emplace_back([&bucket, &allocators, &shares, w]
+                    threads.emplace_back([&bucket, &allocators, &shares, &draws, w]
                                          {
                                                  for (const Draw* draw : shares[w])
                                                  {
                                                      auto* packet = allocators[w]->CreateCommandPacket(CommandFor(*draw), MetadataFor(*draw));
-                                                     bucket.SubmitPacketParallel(packet, w);
+                                                     bucket.SubmitPacketParallel(packet, static_cast<u32>(draw - draws.data()));
                                                  } });
                 }
                 for (auto& thread : threads)
                     thread.join();
-                bucket.MergeThreadLocalCommands();
+                bucket.MergeParallelCommands();
             }
 
             if (batching)

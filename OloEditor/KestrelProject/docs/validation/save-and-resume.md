@@ -17,10 +17,13 @@ Each system saves its component in its own block, and each block also refuses a 
 | Construction records | `KestrelConstructionComponent` | 8 | [construction transactions](../gameplay/construction-transactions.md#state-saves-and-the-digest) |
 | Economy, demand, loans and distress | `KestrelEconomyComponent` | 2 | [economy](../gameplay/economy.md#native-module-contract-1751) |
 | Research and unlocks | `KestrelResearchComponent` | 1 | [research](../gameplay/research.md) |
+| Reputation and star rating, when switched on | `KestrelReputationComponent` | 1 | [reputation](../gameplay/reputation.md) |
 | Piste network | `KestrelPisteNetworkComponent` | 2 | [piste network](../gameplay/piste-network.md) |
 | Lifts | `KestrelLiftsComponent` | 2 | [lifts](../gameplay/lifts.md) |
 | Guests | `KestrelGuestsComponent` | 2 | [guests](../gameplay/guests.md) |
-| Snow, refinement, fluxes, grooming orders and stored water | `KestrelSnowpackComponent` | 3 | [snowpack](../gameplay/snowpack.md) |
+| Ski patrol: crew, open calls, sweeps and response times, when switched on | `KestrelPatrolComponent` | 1 | [ski patrol](../gameplay/patrol.md#save-and-digest) |
+| Ski school: lesson price, instructors, today's pupils | `KestrelSkiSchoolComponent` | 1 | [ski school](../gameplay/ski-school.md#save-and-digest) |
+| Snow, refinement, fluxes, grooming orders and stored water | `KestrelSnowpackComponent` | 4 | [snowpack](../gameplay/snowpack.md) |
 | Weather | `KestrelWeatherComponent` | 2 | [weather](climate-weather.md) |
 | Geographic reference | `KestrelGeoReferenceComponent` | none of its own | — |
 
@@ -28,7 +31,7 @@ The world's content IDs and fingerprint travel in the engine's `GameContent` blo
 
 ## The KESTREL save version
 
-`Kestrel::kSaveVersion` (`KestrelModule.h`, now 14) is the version of all those blocks together. A PR changing, adding or removing blocks normally bumps it once. The owner requested a second bump in [the #1737 history review](https://github.com/drsnuggles8/OloEngineBase/pull/2029#discussion_r4903585161) so the earlier snowpack prototype is refused. The table in `KestrelSaveResume.EveryBlockVersionChangeBumpsTheKestrelSaveVersion` pins every block's version and fails until the bump is made.
+`Kestrel::kSaveVersion` (`KestrelModule.h`, now 18) is the version of all those blocks together. A PR changing, adding or removing blocks normally bumps it once. The owner requested a second bump in [the #1737 history review](https://github.com/drsnuggles8/OloEngineBase/pull/2029#discussion_r4903585161) so the earlier snowpack prototype is refused. The table in `KestrelSaveResume.EveryBlockVersionChangeBumpsTheKestrelSaveVersion` pins every block's version and fails until the bump is made.
 
 | KESTREL save version | Change |
 |---|---|
@@ -45,7 +48,11 @@ The world's content IDs and fingerprint travel in the engine's `GameContent` blo
 | 11 | Construction block 8 excludes the test state for pistes (#2068) |
 | 12 | Snowpack block 3 adds snow service orders, water and shift reports (#1738) |
 | 13 | Economy block 2 adds the map's market size, the day pass price today's visitors were asked and the business day log (#1866) |
-| 14 | Guest block 3 adds each guest's way in and out and the runs of the coaches (#2209) |
+| 14 | Signs block 1 holds the signs the player moved or removed (#2186). Lift block 3 keeps the seat the front of a queue was offered and missed (#2191) |
+| 15 | Reputation block 1 (#1860); ski patrol block 1 and a guest's injury states (#1857); ski school block 1 and a saved guest in a lesson (#1859) |
+| 16 | Construction block 9 stores the level ground under buildings and lift stations: a list of terrain deltas and the ground sources of each record, the ground cleared of trees at lift stations, and the resolution of the pinned terrain (#2157) |
+| 17 | Snowpack block 4 adds each run's snow at its thinnest place, whether that keeps it closed and the estimate of its opening (#2169) |
+| 18 | Guest block 3 adds each guest's way in and out and the runs of the coaches (#2209) |
 
 The save records the module's name and save version twice:
 - **in the file header,** with a hash of the content the world is pinned to: so the load list marks an incompatible save, with the reason, without reading its payload, and a save about to overwrite such a file keeps a copy;
@@ -55,11 +62,12 @@ The save records the module's name and save version twice:
 
 Implemented by [#2163](https://github.com/drsnuggles8/OloEngineBase/issues/2163) (`ResortSaves.h`), without a change to the save format.
 
-- **Every new game gets a resort ID** (`sandbox-4`, `lab-5`), numbered after every resort in the `Saves` folder, when it saves for the first time. A marker file in `Saves/Reserved` reserves it then, so two games running from one folder never start the same resort. A save that fails gives the number back. When no marker can be made, nothing is saved and the player is told: another game could have the same number. The ID is in the file names, and **Continue** and **Load** keep it.
+- **Every new game gets a resort ID** (`resort-4`), numbered after every resort in the `Saves` folder, when it saves for the first time. Until [#2208](https://github.com/drsnuggles8/OloEngineBase/issues/2208) the IDs were `sandbox-4` and `lab-5`, in one row of numbers: those resorts keep their files, load as before and are shown as *Resort 4* and *Resort 5*. A marker file in `Saves/Reserved` reserves it then, so two games running from one folder never start the same resort. A save that fails gives the number back. When no marker can be made, nothing is saved and the player is told: another game could have the same number. The ID is in the file names, and **Continue** and **Load** keep it.
 - **F5 makes a quick save.** It rotates over the three files of its own resort, `quicksave_<id>_0` to `_2`: an empty one first, then the oldest, never the newest. Another resort's saves are never replaced.
 - **Save in the pause menu makes a named save**, `save_<id>_<n>`. Their number is not limited. The name is text in the save's metadata and never a file name. A name the resort already uses replaces that save only after the player says yes, and only while the file is still the save the question showed; nothing else overwrites or deletes a named save.
+- **The resort has the name the player typed under New game**, or *Resort 4*. The name, the simulated date and what is built are the save's display name (`Falkenalm: 14 January 1956, 10:42, 3 lifts`, then a named save's own name), and the time played is its `PlaytimeSeconds`. Both are header data: a list reads them without loading the world, and they change no save version and no digest. The time in the pause menu and in the benchmark does not count, and one frame adds at most a second.
 - **A save from before the IDs** (`quicksave_0`) is listed under *Earlier saves* and loads as before. The game continued from it gets a new ID, so the old file is not replaced.
-- **The Load page** groups the saves by resort, the resort saved last first. Each row shows the kind or the name, the local date and time, and for a quick save the simulated date and the number of lifts. The time shown is when the save was made: after the computer's clock was set back, the stamp in a quick save, which keeps them in order, is later than that, and the file's own time is shown. **Delete** asks first, and deletes nothing when the file is no longer the save that was shown. A save is recognised by its file time and the checksum in its header together.
+- **The Load page** lists the resorts, the resort saved last first, with name, date, lifts and time played. Two resorts with the same name stay two. A resort opens the list of its saves, the newest first. Each row shows the kind or the name, the local date and time, the simulated date and the number of lifts. The time shown is when the save was made: after the computer's clock was set back, the stamp in a quick save, which keeps them in order, is later than that, and the file's own time is shown. **Delete** asks first, and deletes nothing when the file is no longer the save that was shown. A save is recognised by its file time and the checksum in its header together.
 - **Every save shows its result on screen**: *Saved ...*, or *Not saved* with the reason. Quitting or closing the window waits for a save being written, also one asked for the moment before and also while minimized. A save that still needs an answer, such as a name already used, keeps the game open until the question was on screen for 30 frames. If a save failed, the game stays open with the reason on screen, and closes when asked again after the reason was on screen for two seconds. Time under the open feedback form does not count.
 
 Known limits:

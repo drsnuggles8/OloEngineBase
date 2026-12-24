@@ -205,10 +205,10 @@
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 3450,
+   "count": 3453,
    "max": [
     15.920000076293945,
-    0.32725000381469727,
+    0.19753605127334595,
     11.920000076293945
    ],
    "min": [
@@ -221,25 +221,25 @@
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 3450,
+   "count": 3453,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 3450,
+   "count": 3453,
    "type": "VEC2"
   },
   {
    "bufferView": 7,
    "componentType": 5123,
-   "count": 18660,
+   "count": 18780,
    "type": "SCALAR"
   },
   {
    "bufferView": 8,
    "componentType": 5126,
-   "count": 4968,
+   "count": 4928,
    "max": [
     15.800000190734863,
     0.5600000023841858,
@@ -255,19 +255,19 @@
   {
    "bufferView": 9,
    "componentType": 5126,
-   "count": 4968,
+   "count": 4928,
    "type": "VEC3"
   },
   {
    "bufferView": 10,
    "componentType": 5126,
-   "count": 4968,
+   "count": 4928,
    "type": "VEC2"
   },
   {
    "bufferView": 11,
    "componentType": 5123,
-   "count": 15288,
+   "count": 15168,
    "type": "SCALAR"
   },
   {
@@ -332,80 +332,80 @@
   },
   {
    "buffer": 0,
-   "byteLength": 41400,
+   "byteLength": 41436,
    "byteOffset": 8056,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 41400,
-   "byteOffset": 49456,
+   "byteLength": 41436,
+   "byteOffset": 49492,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 27600,
-   "byteOffset": 90856,
+   "byteLength": 27624,
+   "byteOffset": 90928,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 37320,
-   "byteOffset": 118456,
+   "byteLength": 37560,
+   "byteOffset": 118552,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteLength": 59616,
-   "byteOffset": 155776,
+   "byteLength": 59136,
+   "byteOffset": 156112,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 59616,
-   "byteOffset": 215392,
+   "byteLength": 59136,
+   "byteOffset": 215248,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 39744,
-   "byteOffset": 275008,
+   "byteLength": 39424,
+   "byteOffset": 274384,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 30576,
-   "byteOffset": 314752,
+   "byteLength": 30336,
+   "byteOffset": 313808,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 3228,
-   "byteOffset": 345328,
+   "byteOffset": 344144,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 3228,
-   "byteOffset": 348556,
+   "byteOffset": 347372,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 2152,
-   "byteOffset": 351784,
+   "byteOffset": 350600,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 960,
-   "byteOffset": 353936,
+   "byteOffset": 352752,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 354896,
+   "byteLength": 353712,
    "uri": "ParkingSnow.bin"
   }
  ],
