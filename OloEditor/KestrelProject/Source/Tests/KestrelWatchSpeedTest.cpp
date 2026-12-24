@@ -222,7 +222,13 @@ namespace Kestrel::Tests
                     pace[id] = step;
                     widest = std::max(widest, step);
                     if (step >= 0.3f && ++jumps < 20)
-                        ADD_FAILURE() << "guest " << id << " moves " << step << " m at " << now - static_cast<f64>(from) << " s";
+                    {
+                        const auto* guest = Guests::FindGuest(*Guests::Find(scene), Lifts::kGuestRiderBit | id);
+                        ADD_FAILURE() << "guest " << id << " moves " << step << " m at " << now - static_cast<f64>(from) << " s"
+                                      << (guest ? std::format(" (as the clock has it: activity {}, place {}, since {} s, until {} s)", static_cast<u32>(guest->Act), guest->Where,
+                                                              static_cast<f64>(guest->Since) - static_cast<f64>(from), static_cast<f64>(guest->WakeAt) - static_cast<f64>(from))
+                                                : std::string(" (not there by the clock)"));
+                    }
                 }
                 // The frame in which somebody passes a junction, or joins the queue.
                 for (const auto& act : world.Ahead.Known())

@@ -55,7 +55,9 @@ namespace Kestrel::LiftBoarding
         constexpr f32 kFidgetPause = 1.5f;
         // Into a stance of its own, and out of it before it does anything else.
         constexpr f32 kIntoWay = 1.6f;
-        constexpr f32 kOwnWay = 0.6f; // how often it is the person's own way to stand
+        constexpr f32 kGestureShare = 0.033f;
+        constexpr f32 kGestureSeconds = 2.4f; // from its beginning until it ends, which takes kIntoWay
+        constexpr f32 kOwnWay = 0.6f;         // how often it is the person's own way to stand
         constexpr f32 kTalkEvery = 26.0f;
         // Two talk once they have stood side by side for this long: the queue shows somebody
         // who joined up to a tick (60 s) late, and the first talk must not cut a scene short.
@@ -239,7 +241,7 @@ namespace Kestrel::LiftBoarding
                 plan.Footprint = { -2.4f, -3.9f, 1.9f, 1.7f };
                 break;
             case Kind::Chair:
-                plan.CarrierForward = -0.05f; // on the slats, in front of the backrest and the hanger
+                plan.CarrierForward = 0.12f; // on the slats of the chair as it hangs with somebody in it, the head clear of the hanger
                 plan.TakeSeconds = 0.8f;
                 if (plan.Seats > 1)
                 {
@@ -523,11 +525,21 @@ namespace Kestrel::LiftBoarding
         void StandOwnWay(u64 person, const Episode& scene, f64 time, f64 free, Moment& out)
         {
             const f64 every = kFidgetEvery + kFidgetMore * Unit(person, 23);
-            const f32 share = Ease(static_cast<f32>(std::min({ free, time - scene.End(), scene.Start + every - time }) / kIntoWay));
+            f32 share = Ease(static_cast<f32>(std::min({ free, time - scene.End(), scene.Start + every - time }) / kIntoWay));
             if (share <= 0.0f)
                 return;
             const u64 turn = person ^ static_cast<u64>(std::llround(scene.Start * 16.0));
-            const auto way = static_cast<f32>(std::min(static_cast<u32>(Unit(turn, 31) * static_cast<f32>(kWays)), kWays - 1));
+            constexpr u32 stances = kWays - 1;
+            const f32 drawn = Unit(turn, 31);
+            const bool gesture = drawn < kGestureShare;
+            const u32 stance = std::min(static_cast<u32>(std::max(drawn - kGestureShare, 0.0f) / (1.0f - kGestureShare) * static_cast<f32>(stances)), stances - 1);
+            const auto way = static_cast<f32>(gesture ? stances : stance);
+            if (gesture)
+            {
+                share = std::min(share, Ease(static_cast<f32>((scene.End() + kGestureSeconds + kIntoWay - time) / kIntoWay)));
+                if (share <= 0.0f)
+                    return;
+            }
             const f32 stirs = 0.5f - 0.5f * static_cast<f32>(std::cos(std::fmod(time * (0.7 + 0.5 * Unit(person, 32)), 6.283185307179586)));
             out.Way = (way + kWayIn * share + (0.5f - kWayIn) * stirs * Ease(5.0f * share - 4.0f)) / static_cast<f32>(kWays);
         }

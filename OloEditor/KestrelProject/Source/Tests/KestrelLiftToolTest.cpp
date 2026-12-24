@@ -549,10 +549,10 @@ namespace Kestrel::Tests
             f32 Low, High; // above the snow
             f32 Back;      // its hindmost point
         };
-        constexpr Body hips{ 0.53f, 0.64f, -0.31f };
-        constexpr Body chest{ 0.73f, 1.10f, -0.30f };
-        constexpr Body head{ 1.15f, 1.42f, -0.26f };
-        constexpr f32 knees = 0.21f; // the thighs' end
+        constexpr Body hips{ 0.43f, 0.60f, -0.42f };
+        constexpr Body chest{ 0.65f, 1.02f, -0.425f };
+        constexpr Body head{ 1.07f, 1.25f, -0.358f }; // it is hindmost at the cap's rim, the hanger further up
+        constexpr f32 knees = 0.09f;                  // the thighs' end
         for (const auto& [file, seats] : { std::pair{ "SingleChair/SingleChairCarrier.gltf", 1u }, std::pair{ "DoubleChair/DoubleChairCarrier.gltf", 2u } })
         {
             SCOPED_TRACE(file);
@@ -564,6 +564,10 @@ namespace Kestrel::Tests
             machine.RopeSpeedMm = 2'000;
             const f32 forward = LiftBoarding::PlanValley(machine, 1.2f).CarrierForward;
             // The game turns the chair round: what is behind the rider has a positive z in the file.
+            // And it hangs with its seat to the front, as it does with somebody in it.
+            const f32 c = std::cos(LiftVisuals::kHangsLoaded), s = std::sin(LiftVisuals::kHangsLoaded);
+            const auto hung = [&](const glm::vec3& at)
+            { return glm::vec3(-at.x, at.y * c - at.z * s, -at.z * c - at.y * s); };
             // By triangles: a plank has its corners only at its two ends.
             const auto& vertices = result.Source->GetVertices();
             const auto& indices = result.Source->GetIndices();
@@ -577,11 +581,11 @@ namespace Kestrel::Tests
                     for (i32 corner = 0; corner < 3; ++corner)
                     {
                         const auto& at = vertices[static_cast<i32>(indices[i + corner])].Position;
-                        const glm::vec3 turned(-at.x, at.y + seatDrop, -at.z);
+                        const glm::vec3 turned = hung(at) + glm::vec3(0.0f, seatDrop, 0.0f);
                         low = glm::min(low, turned);
                         high = glm::max(high, turned);
                     }
-                    if (high.y > body.Low && low.y < body.High && high.x > middle - half && low.x < middle + half && high.z < -0.25f)
+                    if (high.y > body.Low && low.y < body.High && high.x > middle - half && low.x < middle + half && high.z < -0.08f)
                         front = std::max(front, high.z);
                 }
                 return front;
@@ -595,19 +599,19 @@ namespace Kestrel::Tests
             }
             else
                 EXPECT_LT(frontOf(head, 0.12f), -1.0f) << "the hanger goes up between the two";
-            EXPECT_LT(forward + chest.Back, frontOf(chest, 0.15f) + 0.20f) << "but near enough to lean back";
+            EXPECT_LT(forward + chest.Back, frontOf(chest, 0.15f) + 0.06f) << "but near enough to lean back";
             f32 seatFront = -10.0f, seatBack = 10.0f;
             for (const auto& vertex : vertices)
             {
                 if (vertex.Position.y < -1.95f)
                 {
-                    seatFront = std::max(seatFront, -vertex.Position.z);
-                    seatBack = std::min(seatBack, -vertex.Position.z);
+                    seatFront = std::max(seatFront, hung(vertex.Position).z);
+                    seatBack = std::min(seatBack, hung(vertex.Position).z);
                 }
             }
             ASSERT_LT(seatBack, seatFront - 0.3f);
             EXPECT_GT(forward + hips.Back, seatBack) << "the hips are on the seat";
-            EXPECT_LT(forward - 0.09f, seatFront) << "all of them";
+            EXPECT_LT(forward - 0.08f, seatFront) << "all of them";
             EXPECT_GT(forward + knees, seatFront) << "and the legs hang over its front";
         }
     }
@@ -1162,7 +1166,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(proxy.Pose, GuestCrowd::Clip::Chair) << "1.7 s after its chair passed the wheel it sits";
         EXPECT_LT(glm::distance(proxy.Position, glm::vec3(first.Transform[3])), 1e-5f);
         const auto grip = sample(9.9).Grips[first.Grip];
-        EXPECT_LT(glm::distance(grip * glm::vec4(-0.28f, -2.40f, -0.05f, 1), first.Transform[3]), 1e-4f);
+        EXPECT_LT(glm::distance(grip * glm::vec4(-0.28f, -2.40f, 0.12f, 1), first.Transform[3]), 1e-4f);
         EXPECT_LE(std::abs(proxy.Roll), sample(9.9).SwingLimit);
         auto& wind = scene.GetWindSettings();
         wind.Enabled = true;
@@ -1223,6 +1227,51 @@ namespace Kestrel::Tests
         Apply(scene, C::kDemolish, C::ObjectCommand{ built.Record });
         LiftVisuals::Present(scene, view, static_cast<f64>(Clock::Now(scene)), false);
         EXPECT_TRUE(view.Lines.empty());
+    }
+
+    // A chair hangs by its weight: the seat to the front, further when it is empty, and it
+    // takes and loses its rider's weight without a jerk.
+    TEST_F(KestrelLiftTool, ChairsHangWithTheSeatToTheFrontAndLessWithSomebodyInThem)
+    {
+        auto& scene = *m_Scene;
+        auto& site = StartSite(scene, false);
+        const auto built = Build(scene, Line(scene, "kestrel.lift.single_chair", { { 40, 20 }, { 40, 120 } }));
+        ASSERT_NE(built.Record, 0u);
+        Apply(scene, C::kTest, C::ObjectCommand{ built.Record });
+        AdvanceTo(scene, site.TestDurationSeconds);
+        Apply(scene, C::kOpen, C::ObjectCommand{ built.Record });
+        constexpr u64 start = 9 * 3600;
+        AdvanceUnstaffedTo(scene, start);
+        Apply(scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
+        ASSERT_TRUE(Lifts::Join(scene, built.Segment, 11, Lifts::Skill::Expert));
+        LiftVisuals::World world;
+        std::map<i32, f32> before;
+        f32 least = 1.0f, most = 0.0f;
+        for (u32 i = 0; i < 58 * 30; ++i)
+        {
+            LiftVisuals::Present(scene, world, static_cast<f64>(start) + i / 30.0, false);
+            const auto& line = world.Lines.at(built.Record);
+            const auto& chairs = scene.TryGetEntityWithUUID(UUID(line.Moving))->GetComponent<InstancedMeshComponent>().Instances;
+            const auto rider = world.Riders.find(11);
+            for (i32 grip = 0; grip < line.Grips.Num(); ++grip)
+            {
+                // In the grip's own frame, where +z is the way it travels.
+                const glm::vec3 seat = glm::vec3(glm::inverse(line.Grips[grip]) * glm::vec4(scene.RebasedToAbsolute(glm::vec3(chairs[line.FirstCarrier + grip].Transform * glm::vec4(0, -1.9f, 0, 1))), 1));
+                const f32 hangs = std::atan2(seat.z, -seat.y);
+                least = std::min(least, hangs);
+                most = std::max(most, hangs);
+                const bool taken = rider != world.Riders.end() && rider->second.Grip == grip && rider->second.Since > line.Bottom.TakenAfter() + 0.1 && rider->second.FromTop < line.Top.Release;
+                if (taken)
+                    ASSERT_NEAR(hangs, LiftVisuals::kHangsLoaded, 1e-3f) << i / 30.0 << " s";
+                else if (rider == world.Riders.end() || rider->second.Grip != grip)
+                    ASSERT_GT(hangs, LiftVisuals::kHangsLoaded + 1e-3f) << "an empty chair, " << i / 30.0 << " s";
+                if (const auto last = before.find(grip); last != before.end())
+                    ASSERT_LT(std::abs(hangs - last->second), 0.02f) << i / 30.0 << " s";
+                before[grip] = hangs;
+            }
+        }
+        EXPECT_NEAR(least, LiftVisuals::kHangsLoaded, 1e-3f) << "control: somebody rode";
+        EXPECT_NEAR(most, LiftVisuals::kHangsEmpty, 1e-3f);
     }
 
     // ── People at the stations (#2175) ──────────────────────────────────────
