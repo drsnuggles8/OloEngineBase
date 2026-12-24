@@ -176,10 +176,12 @@ namespace Kestrel::LookAhead
                                                                      : 0;
             act.By.Rest = brief ? came.Rest : 0;
         }
-        // Back from every queue somebody joins over the brief runs before it, to the real one.
+        // Back from every queue somebody joins, and every door they go in at, over the brief runs
+        // before it to the real one.
         for (i32 i = 0; i < state.Acts.Num(); ++i)
         {
-            if (state.Acts[i].After.Act != Activity::WithLift || state.Acts[i].By.Rest != 0)
+            const Activity then = state.Acts[i].After.Act;
+            if ((then != Activity::WithLift && then != Activity::Resting && then != Activity::Departed) || state.Acts[i].By.Rest != 0)
                 continue;
             const u64 id = state.Acts[i].After.Id;
             i32 first = i; // the first of the brief runs

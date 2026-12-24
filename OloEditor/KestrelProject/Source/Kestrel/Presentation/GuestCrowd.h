@@ -196,7 +196,7 @@ namespace Kestrel::GuestCrowd
     {
         LookAhead::Came From = LookAhead::Came::Unknown;
         const LookAhead::Act* Next = nullptr;
-        LookAhead::Trail By;
+        LookAhead::Trail By{};
     };
 
     // Somebody hurt to whom help comes (#1857): it skis until its WakeAt, falls there and stays

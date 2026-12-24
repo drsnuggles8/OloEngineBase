@@ -191,7 +191,7 @@ namespace Kestrel::Tests
             GC::ProxyWorld world;
             world.Watching = true;
             world.Cableways.Joining = &world.Ahead.Joining;
-            world.Cableways.ForecastSeconds = 20.0;
+            world.Cableways.ForecastSeconds = 65.0;
             std::array<GC::BodyClips, GC::kMaxBodies> clips{};
             for (auto& body : clips)
                 body.Duration.fill(1.0f);
@@ -268,7 +268,7 @@ namespace Kestrel::Tests
         GC::ProxyWorld world;
         world.Watching = true;
         world.Cableways.Joining = &world.Ahead.Joining;
-        world.Cableways.ForecastSeconds = 20.0;
+        world.Cableways.ForecastSeconds = 65.0;
         std::map<u64, u64> joined;                             // the second of the last act, for those with the lift
         std::map<std::pair<u64, u64>, std::pair<f64, u64>> on; // guest and that second: when first seen on a carrier, and its arrival
         for (u32 i = 0; i < 6 * 60 * 60; ++i)

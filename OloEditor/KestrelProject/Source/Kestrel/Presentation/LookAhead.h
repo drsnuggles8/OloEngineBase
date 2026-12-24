@@ -48,7 +48,7 @@ namespace Kestrel::LookAhead
     {
         u64 Run = 0;     // the one just before
         u64 OffLift = 0; // when a lift handed it back, if there were only brief runs since
-        u64 Rest = 0;    // the real run it stops at the end of, if only brief ones follow before a lift
+        u64 Rest = 0;    // the real run it stops at the end of, if only brief ones follow before a lift or a door
     };
 
     struct Act

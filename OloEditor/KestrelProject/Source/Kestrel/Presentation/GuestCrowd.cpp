@@ -164,7 +164,8 @@ namespace Kestrel::GuestCrowd
         constexpr f32 kEndReachMetres = 6.0f;
         // How far ahead the queues are worked out at the watch speed: a guest on the
         // last stretch of its run is on its way to its place in one.
-        constexpr f64 kWatchForecastSeconds = 20.0;
+        // As far as the longest walk to one: where its end will be is known when somebody sets out.
+        constexpr f64 kWatchForecastSeconds = 65.0;
         constexpr f32 kRunStartSeconds = 5.0f;
         constexpr f32 kRunStartShare = 0.15f; // of a short run, at most
         // Metres a second over the snow that turns and the ramps of a short run may add up to:
@@ -177,6 +178,8 @@ namespace Kestrel::GuestCrowd
         // Going over to the queue, metres a second and the seconds it may take.
         constexpr f32 kJoinSpeed = 1.8f;
         constexpr f32 kStepMetres = LiftBoarding::kStride;
+        // On average, over the way to the queue: faster than that is three steps a second.
+        constexpr f32 kFastestWalk = 2.6f;
         constexpr f32 kJoinLeast = 2.0f;
         constexpr f32 kJoinMost = 6.0f;
         // How long the clips of sitting in a chair and of being drawn up are.
@@ -403,6 +406,13 @@ namespace Kestrel::GuestCrowd
             out.Snow = 1.0f;
         }
 
+        // How far somebody stands on the ground itself where a ramp or a deck is `floor` of the way up:
+        // not at all as soon as there is anything under them.
+        [[nodiscard]] f32 GroundShare(f32 floor)
+        {
+            return 1.0f - std::min(20.0f * floor, 1.0f);
+        }
+
         // The furthest a skier swings round to stop, and from the way people come to a node the
         // furthest anybody there stands turned.
         constexpr f32 kMostTurned = 1.4f;
@@ -485,7 +495,7 @@ namespace Kestrel::GuestCrowd
         // Stepping along `way` by a lift's valley station, `lane` metres beside it, `share` of it done, over the
         // snow that is there: the straight line to the back of a queue leads through the hut,
         // and through the air where the queue stands on a hillside.
-        void Walk(const LiftVisuals::Line& line, const LiftBoarding::Way& way, const Stand& from, const Stand& to, f32 share, f32 lane, f32 ends, f32 animation, u64 id, Proxy& out)
+        void Walk(const LiftVisuals::Line& line, const LiftBoarding::Way& way, const Stand& from, const Stand& to, f32 share, f32 seconds, f32 lane, f32 ends, f32 floor, f32 animation, u64 id, Proxy& out)
         {
             const f32 w = LiftBoarding::Steadily(share);
             const f32 length = way.Length();
@@ -498,11 +508,35 @@ namespace Kestrel::GuestCrowd
             // Both ends keep the height they have (a run's end, a chair's deck), over a last step.
             const f32 rest = (1.0f - w) * length;
             OnSnow(station.NormalAt(stance, line.Yaw), out);
+            out.Snow = GroundShare(floor * (1.0f - Ease(rest / kStepMetres)));
             out.Position.y += (from.Position.y - station.PointAt(way.At(0.0f), line.Yaw).y) * (1.0f - Ease(w * length / kStepMetres)) +
                               (to.Position.y - station.PointAt(way.At(length), line.Yaw).y) * (1.0f - Ease(rest / kStepMetres));
             out.Yaw = MixAngle(from.Yaw, line.Yaw + stance.Yaw, Ease(w * length / kTurnOnFootMetres));
             out.Yaw = MixAngle(out.Yaw, to.Yaw, Ease(1.0f - rest));
-            if (length > 0.5f)
+            if (length <= 0.5f)
+            {
+                // There already: round to where the queue looks, in steps on the spot.
+                const f32 off = std::remainder(to.Yaw - from.Yaw, 6.2831853f);
+                const f32 turned = std::clamp(share * seconds / static_cast<f32>(kTurnOnFootSeconds), 0.0f, 1.0f);
+                out.Yaw = from.Yaw + off * Ease(turned);
+                if (const f32 steps = turned * std::max(std::round(std::abs(off) / 0.8f), 1.0f); std::abs(off) > 0.2f && turned < 1.0f)
+                {
+                    out.Pose = Clip::Shuffle;
+                    out.Hold = std::min(steps - std::floor(steps), kLastPhase);
+                }
+            }
+            else if (length > kFastestWalk * seconds)
+            {
+                // In a hurry it skis over: off as from any stand, and to a stop.
+                constexpr f32 starts = 0.2f;
+                const f32 nearer = std::min(share, 1.0f - share) / starts;
+                const f32 cycles = std::round((1.0f - 2.0f * starts) * seconds / kStraightSeconds);
+                const f32 phase = cycles * (share - starts) / (1.0f - 2.0f * starts);
+                out.Pose = nearer < 1.0f ? Clip::SetOff : Clip::Straight;
+                out.Hold = std::min(nearer < 1.0f ? nearer : phase - std::floor(phase), kLastPhase);
+                out.Upright = 1.0f - Ease(nearer);
+            }
+            else
             {
                 // Whole steps, or as far into one as the row is that it comes into (`ends`).
                 const f32 steps = w * (std::max(std::round(length / kStepMetres - ends), 1.0f) + ends);
@@ -1206,7 +1240,7 @@ namespace Kestrel::GuestCrowd
             if (world.Watching && !casualty && guest.Day.Injured == 0 && duration <= static_cast<f64>(LookAhead::kBriefSeconds))
             {
                 auto rests = passage.By.Rest != 0 ? RestAt(world, passage.By.Rest, guest.Id) : std::nullopt;
-                if (!rests && passage.By.OffLift != 0 && passage.Next && passage.Next->At == guest.WakeAt && passage.Next->After.Act == Guests::Activity::Skiing)
+                if (!rests && passage.By.OffLift != 0)
                     rests = OffLift(world, guest, passage.By.OffLift);
                 if (rests)
                 {
@@ -1633,7 +1667,7 @@ namespace Kestrel::GuestCrowd
                     const f32 aside = (offset.x * c - offset.z * s - moment.Place.At.x) * w;
                     out.Position = { own.x + aside * c, glm::mix(own.y, out.Position.y, w), own.z - aside * s };
                     OnSnow(glm::normalize(glm::mix(station.NormalAt(moment.Place, line->Yaw), pose.Snow, w)), out);
-                    out.Snow = (1.0f - w) * (1.0f - moment.Place.Floor);
+                    out.Snow = (1.0f - w) * GroundShare(moment.Place.Floor);
                     out.Yaw = MixAngle(line->Yaw, out.Yaw, w);
                     out.Roll *= w;
                     Pose(moment, animation, guest.Id, out);
@@ -1651,7 +1685,7 @@ namespace Kestrel::GuestCrowd
                 const f32 w = pose.Grip < 0 ? 1.0f : Ease(static_cast<f32>(since) / 0.4f);
                 out.Position = glm::mix(out.Position, own, w);
                 OnSnow(glm::normalize(glm::mix(pose.Snow, line->Stations[1].NormalAt(moment.Place, line->Yaw), w)), out);
-                out.Snow = w * (1.0f - moment.Place.Floor);
+                out.Snow = w * GroundShare(moment.Place.Floor);
                 out.Yaw = MixAngle(out.Yaw, line->Yaw + moment.Place.Yaw, w);
                 out.Roll *= 1.0f - w;
                 Pose(moment, animation, guest.Id, out);
@@ -1752,8 +1786,7 @@ namespace Kestrel::GuestCrowd
             // known since the end of that tick. Watched, it comes over from where its
             // run or its ride ended, at the second it did.
             std::optional<Stand> stand;
-            f32 soonest = 0.0f;         // seconds until the place it skied to is its own
-            std::optional<f32> cameYaw; // of somebody who stopped in its place, and has yet to turn round
+            f32 soonest = 0.0f; // seconds until the place it skied to is its own
             if (place && line.From && world.TickSeconds > 0.0)
             {
                 if (world.Watching && passage.From == Came::Lift)
@@ -1778,12 +1811,6 @@ namespace Kestrel::GuestCrowd
                 }
                 else
                     stand = StandBeside(world, line.From, guest.Id);
-                // Already there: it stands and walks as the queue does.
-                if (world.Watching && stand && glm::distance(stand->Position, queue.At) < 0.1f)
-                {
-                    cameYaw = stand->Yaw;
-                    stand.reset();
-                }
             }
             const auto wayBetween = [&](const glm::vec3& from, const glm::vec3& to)
             {
@@ -1808,8 +1835,9 @@ namespace Kestrel::GuestCrowd
                     stand.reset();
                 }
             }
-            f64 settling = 0.0;                                                                                       // seconds it takes to get to its place
-            if (stand && now - KnownFrom(world, guest.Since) < (world.Watching ? 60.0 : static_cast<f64>(kJoinMost))) // long there otherwise
+            f64 settling = 0.0; // seconds it takes to get to its place
+            // Later than that it has long been there, and done with what it does on coming.
+            if (stand && now - KnownFrom(world, guest.Since) < (world.Watching ? 60.0 : static_cast<f64>(kJoinMost)) + 20.0)
             {
                 const f64 known = KnownFrom(world, guest.Since);
                 const f64 since = now - known;
@@ -1841,8 +1869,7 @@ namespace Kestrel::GuestCrowd
                     {
                         // Who comes at the same time goes beside the others, not in their place.
                         const f32 lane = 0.42f * (static_cast<f32>(place->Ordinal * 2 % 5) - 2.0f);
-                        Walk(*built, way, *stand, there, share, lane, then.Moment.Look == LiftBoarding::Pose::Shuffle ? then.Moment.Share : 0.0f, animation, guest.Id, out);
-                        out.Snow = 1.0f - then.Moment.Place.Floor * share;
+                        Walk(*built, way, *stand, there, share, seconds, lane, then.Moment.Look == LiftBoarding::Pose::Shuffle ? then.Moment.Share : 0.0f, then.Moment.Place.Floor, animation, guest.Id, out);
                     }
                     else
                         Glide(SnowBy(world, line.From), *stand, there, share, animation, guest.Id, out);
@@ -1852,30 +1879,18 @@ namespace Kestrel::GuestCrowd
             out.Position = queue.At;
             out.Yaw = queue.Yaw;
             OnSnow(built ? built->Stations[0].NormalAt(queue.Moment.Place, built->Yaw) : QueueNormalAt(line, forward, -queue.Moment.Place.At.z), out);
-            out.Snow = 1.0f - queue.Moment.Place.Floor;
+            out.Snow = GroundShare(queue.Moment.Place.Floor);
             // It comes to its place standing as everybody does.
             LiftBoarding::Moment moment = queue.Moment;
-            const f64 stands = now - KnownFrom(world, guest.Since) - std::max(settling, cameYaw ? static_cast<f64>(kTurnOnFootSeconds) : 0.0);
+            const f64 stands = now - KnownFrom(world, guest.Since) - settling;
             if (moment.Way > 0.0f)
                 moment.Way = LiftBoarding::WayTo(moment.Way, Ease(static_cast<f32>(stands / LiftBoarding::kIntoWay)));
             Pose(moment, animation, guest.Id, out);
-            if (const f64 since = now - KnownFrom(world, guest.Since); cameYaw && since < kTurnOnFootSeconds && queue.Moment.Look != LiftBoarding::Pose::BoardBar &&
-                                                                       queue.Moment.Look != LiftBoarding::Pose::BoardChair)
-            {
-                // Round to where the queue looks, in steps on the spot.
-                const auto share = static_cast<f32>(std::max(since, 0.0) / kTurnOnFootSeconds);
-                const f32 off = std::remainder(queue.Yaw - *cameYaw, 6.2831853f);
-                out.Yaw = *cameYaw + off * Ease(share);
-                const f32 steps = share * std::max(std::round(std::abs(off) / 0.8f), 1.0f);
-                out.Pose = Clip::Shuffle;
-                out.Hold = std::min(steps - std::floor(steps), kLastPhase);
-                return true;
-            }
             if (built && queue.Index < leaving.size())
                 out.Pose = OnThisSide(out.Pose, built->Bottom.Type, leaving[queue.Index].Seat);
             // What it would have been doing already when it came is not begun in the middle.
             // By the lift's own time, as what it does: a stop holds both.
-            if (queue.Moment.Into > 0.0 && queue.Moment.Into > (built ? built->RiderTime : now) - KnownFrom(world, guest.Since) - std::max(settling, cameYaw ? static_cast<f64>(kTurnOnFootSeconds) : 0.0))
+            if (queue.Moment.Into > 0.0 && queue.Moment.Into > (built ? built->RiderTime : now) - KnownFrom(world, guest.Since) - settling)
                 Standing(queue.At, queue.Yaw, animation, guest.Id, out);
             return true;
         }
