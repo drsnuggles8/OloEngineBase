@@ -39,11 +39,12 @@ namespace Kestrel
                 return true;
             auto& commands = running.GetGameState().Commands;
             auto& clock = Clock::Ensure(running);
+            // Asked for anew every frame, so a night that is cancelled leaves nothing behind.
+            clock.Rate.SunAtOnce = true;
             if (m_Stage == Stage::Due)
             {
                 m_Stage = Stage::Running;
                 m_StepBudget = std::exchange(clock.StepBudgetMicroseconds, 0u);
-                clock.Rate.SunAtOnce = true;
                 return commands.Submit(running, Clock::kAdvanceToCommand, AdvanceToCommand{ FirstDescent::kNewGameMorning, 0, 0 }).Accepted;
             }
             if (clock.State.Now >= FirstDescent::kNewGameMorning && !clock.Pacing.Advancing)
@@ -51,7 +52,6 @@ namespace Kestrel
                 // An advance ends paused; a new game runs.
                 m_Stage = Stage::None;
                 clock.StepBudgetMicroseconds = m_StepBudget;
-                clock.Rate.SunAtOnce = false;
                 const auto run = commands.Submit(running, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ clock.StartSpeed, 0 });
                 OLO_CORE_INFO("[Playtest] The new game starts at second {} at speed {} ({})", clock.State.Now, clock.StartSpeed,
                               run.Accepted ? "running" : run.Reason);

@@ -451,6 +451,8 @@ namespace Kestrel::Tests
         EXPECT_GE(Clock::Now(*scene), FirstDescent::kNewGameMorning);
         EXPECT_EQ(clock.Pacing.Speed, clock.StartSpeed) << "a new game runs";
 
+        EXPECT_FALSE(clock.Rate.SunAtOnce);
+
         const u64 noon = 12 * 3600;
         ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, noon));
         EXPECT_LT(sun.m_TimeOfDayHours, 11.0f) << "the sun of an ordinary advance runs, it does not jump";
