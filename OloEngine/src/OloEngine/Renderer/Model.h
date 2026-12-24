@@ -14,6 +14,7 @@
 #include "OloEngine/Core/Ref.h"
 #include "OloEngine/Renderer/RendererResource.h"
 #include "OloEngine/Renderer/Mesh.h"
+#include "OloEngine/Renderer/MeshSubmission.h"
 #include "OloEngine/Renderer/Texture.h"
 #include "OloEngine/Renderer/BoundingVolume.h"
 
@@ -54,32 +55,33 @@ namespace OloEngine
         void Draw(const glm::mat4& transform, const Material& material) const;
         void Draw(const glm::mat4& transform, const Ref<const Material>& material) const;
 
-        // Parallel draw methods - uses SubmitMeshesParallel for efficient multi-threaded command generation
-        void DrawParallel(const glm::mat4& transform, const Material& fallbackMaterial, i32 entityID = -1) const;
-        void DrawParallel(const glm::mat4& transform, i32 entityID = -1) const;
+        // Append one descriptor per mesh to `batch`, in mesh order. The caller
+        // collects every model of the scene and submits them in ONE
+        // Renderer3D::SubmitMeshesParallel call (#2106): KESTREL's models have
+        // about four meshes each, so a call per model never reached the workers.
+        //
         // Full material precedence: an explicit override (the entity's MaterialComponent, or
-        // nullptr for none) -> the material each submesh was imported with -> fallbackMaterial.
-        // Shares OloEngine::ResolveSubmeshMaterial with the MeshComponent and virtualized
-        // paths so the three cannot drift apart again (issue #629).
-        void DrawParallel(const glm::mat4& transform, const Material* overrideMaterial,
-                          const Material& fallbackMaterial, i32 entityID) const;
-        // As above, plus a baked lightmap region per mesh (issue #867).
+        // nullptr for none) -> the entity's patch -> the material each submesh was imported
+        // with -> fallbackMaterial. Shares OloEngine::ResolveSubmeshMaterial with the
+        // MeshComponent and virtualized paths so the three cannot drift apart again (issue
+        // #629). The descriptors BORROW those materials, so all of them must outlive the
+        // submission.
         //
         // `lightmapRegionForMesh(meshIndex)` is called once per mesh and returns
-        // that mesh's ENCODED atlas region, or vec4(0) for "no lightmap". A
-        // callback rather than a span because the caller has to resolve the
-        // model's sub-key per mesh anyway (LightmapSubKeyForModelMesh), and a
+        // that mesh's ENCODED atlas region (issue #867), or vec4(0) for "no
+        // lightmap". A callback rather than a span because the caller has to resolve
+        // the model's sub-key per mesh anyway (LightmapSubKeyForModelMesh), and a
         // model with no bake must cost nothing.
         //
         // `materialPatches` is the entity's MaterialOverridesComponent patches of
         // THIS model's material table (Scene::PrepareMaterialOverrides, issue
-        // #1533), or null; a patched material slots in between the override and
-        // the imported material, exactly as on the MeshComponent paths.
-        void DrawParallel(const glm::mat4& transform, const Material* overrideMaterial,
-                          const Material& fallbackMaterial, i32 entityID,
-                          const std::function<glm::vec4(sizet)>& lightmapRegionForMesh,
-                          const MaterialOverrideCache* materialPatches = nullptr,
-                          std::span<const u32> drawLinks = {}) const;
+        // #1533), or null. `drawLinks` holds one GPU Scene link per mesh, null
+        // meshes included.
+        void AppendDraws(TArray<MeshSubmitDesc>& batch, const glm::mat4& transform, const Material* overrideMaterial,
+                         const Material& fallbackMaterial, i32 entityID,
+                         const std::function<glm::vec4(sizet)>& lightmapRegionForMesh = {},
+                         const MaterialOverrideCache* materialPatches = nullptr,
+                         std::span<const u32> drawLinks = {}) const;
 
         void GetDrawCommands(const glm::mat4& transform, const Material& material, TArray<CommandPacket*>& outCommands) const;
         void GetDrawCommands(const glm::mat4& transform, const Ref<const Material>& material, TArray<CommandPacket*>& outCommands) const;

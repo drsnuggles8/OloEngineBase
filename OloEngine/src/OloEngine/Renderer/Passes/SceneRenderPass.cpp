@@ -562,14 +562,6 @@ namespace OloEngine
         const bool capturing = captureManager.IsCapturing();
         auto& gpuSubTimers = GPUPassTimerPool::GetInstance();
 
-        // Flush deferred occlusion query proxy draws. When a depth prepass ran,
-        // the depth buffer is fully populated; otherwise the first Execute below
-        // will populate it and queries will rely on the previous frame's depth.
-        if (Renderer3D::IsOcclusionCullingEnabled())
-        {
-            OcclusionCuller::GetInstance().FlushQueuedQueries();
-        }
-
         // Clustered Forward+ light culling. When a single-sample depth prepass
         // populated the current render target, issue #722 reduces each tile to
         // min/max + a 32-bit occupancy mask, compacts the active froxels, and
@@ -656,7 +648,6 @@ namespace OloEngine
         // attachment it is depth-testing against.
         CommandDispatch::BindForwardScreenSpaceAO();
 
-        // Set up color pass state AFTER occlusion flush (which mutates GL state)
         if (depthPrepass)
         {
             // Pass 2: color — CommandDispatch overrides per-command depth state
@@ -708,6 +699,15 @@ namespace OloEngine
         if (wireframe)
         {
             rendererAPI.SetPolygonMode(RHI::PolygonMode::Fill);
+        }
+
+        // Occlusion query proxy boxes, against the depth this pass just finished
+        // (complete with and without a prepass). The answers are read from the
+        // next frame on. The culler draws behind the dispatcher's back.
+        if (Renderer3D::IsOcclusionCullingEnabled())
+        {
+            OcclusionCuller::GetInstance().FlushQueuedQueries();
+            CommandDispatch::InvalidateRenderStateCache();
         }
 
         // Unbind Forward+ SSBOs after the color pass

@@ -747,7 +747,9 @@ namespace OloEngine
         virtual void UploadTextureSubImage2D(RHI::ResourceHandle texture, u32 width, u32 height,
                                              RHI::Format sourceFormat, const void* data) = 0;
 
-        // Occlusion / conditional rendering
+        // Occlusion / conditional rendering. The draws up to EndConditionalRender are
+        // skipped when the query's answer is known and is zero samples. An answer that
+        // has not arrived draws and does not wait.
         virtual void BeginConditionalRender(RHI::ResourceHandle query) = 0;
         virtual void EndConditionalRender() = 0;
 

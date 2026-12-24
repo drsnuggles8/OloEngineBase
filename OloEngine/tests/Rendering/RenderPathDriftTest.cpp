@@ -471,12 +471,13 @@ namespace OloEngine::Tests
     //     that picks the G-Buffer PBR shader asks ShouldRerouteToForwardOverlay first.
     //
     // A transmissive material (issue #970) or an alpha-blended one (issue #1404) written into
-    // the G-Buffer shades opaque or black. The rule is single-sourced, but each of the four
-    // submission functions (DrawMesh, SelectInstancedShaderRouting, DrawAnimatedMesh,
-    // DrawMeshParallel) makes its own shader choice, and #970's first cut guarded two of them
-    // and left skinned and parallel glass silently opaque. The pixel evidence covers DrawMesh
-    // and the instanced route only, so this pins the other two as well: every G-Buffer PBR
-    // selection must sit in the else-branch of a reroute check in the same function.
+    // the G-Buffer shades opaque or black. The rule is single-sourced, but each of the three
+    // functions that choose a shader (ResolveMeshDrawMaterial for DrawMesh and the mesh batches,
+    // SelectInstancedShaderRouting, DrawAnimatedMesh) makes its own choice, and #970's first cut
+    // guarded two of the four there were and left skinned and parallel glass silently opaque. The
+    // pixel evidence covers DrawMesh and the instanced route only, so this pins the skinned one as
+    // well: every G-Buffer PBR selection must sit in the else-branch of a reroute check in the same
+    // function.
     // -------------------------------------------------------------------------------------
     TEST(RenderPathDrift, EveryGBufferPBRSelectionAsksTheForwardOverlayRerouteFirst)
     {
@@ -485,10 +486,9 @@ namespace OloEngine::Tests
         const std::string source = StripComments(ReadFile(file));
         ASSERT_FALSE(source.empty()) << "could not read " << file.string();
 
-        // The G-Buffer PBR default shader, as each path spells it. On the parallel path
-        // ctx.SceneContext->PBRShader IS PBRGBufferShader when Deferred is active.
+        // The G-Buffer PBR default shader, as each path spells it.
         const std::regex selectionRe(
-            R"((shaderToUse|routing\.ShaderToUse)\s*=\s*(s_Data\.PBRGBufferShader|s_Data\.PBRGBufferSkinnedShader|gbuffer|ctx\.SceneContext->PBRShader)\s*;)");
+            R"((shaderToUse|routing\.ShaderToUse)\s*=\s*(s_Data\.PBRGBufferShader|s_Data\.PBRGBufferSkinnedShader|gbuffer)\s*;)");
         // The instanced route chooses the appropriate G-Buffer shader once for both mesh types.
         const std::regex instancedGBufferAliasRe(
             R"(const auto& gbuffer\s*=\s*skinned\s*\?\s*s_Data\.PBRGBufferSkinnedShader\s*:\s*s_Data\.PBRGBufferShader\s*;)");
@@ -513,10 +513,10 @@ namespace OloEngine::Tests
             }
         }
 
-        // Four submission functions choose a PBR shader. Fewer matches means the regex has
+        // Three functions choose a PBR shader. Fewer matches means the regex has
         // drifted from the code and the loop above checked nothing.
-        EXPECT_EQ(selections, 4u) << "expected one G-Buffer PBR selection in each of DrawMesh, "
-                                     "SelectInstancedShaderRouting, DrawAnimatedMesh and DrawMeshParallel";
+        EXPECT_EQ(selections, 3u) << "expected one G-Buffer PBR selection in each of ResolveMeshDrawMaterial, "
+                                     "SelectInstancedShaderRouting and DrawAnimatedMesh";
 
         std::string report;
         for (const std::string& entry : unguarded)

@@ -144,6 +144,10 @@ namespace OloEngine
 
         // --- Culling ---
         bool FrustumCullingEnabled = true;
+        // Temporal occlusion culling for single meshes: an entity whose bounding
+        // box was hidden when last tested is not drawn, and is tested again every
+        // few frames (Occlusion/OcclusionState.h). Off by default: a hidden object
+        // comes back a few frames after it is uncovered.
         bool OcclusionCullingEnabled = false;
         // GPU Hi-Z occlusion cull for instanced static geometry (#431). Rejects
         // instances hidden behind the previous frame's depth pyramid before the

@@ -95,7 +95,7 @@ namespace OloEngine
     // index of the FIRST mesh sharing that mesh's MeshSource. The draw path
     // calls this per submesh so it recovers exactly the key the bake wrote;
     // computing it twice from the same list is what keeps the two in step
-    // without threading a map through Model::DrawParallel.
+    // without threading a map through Model::AppendDraws.
     //
     // Returns 0 for an out-of-range index or a null mesh, which is the "whole
     // entity" key and simply misses in a table that has no entry for it.

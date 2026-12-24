@@ -1523,7 +1523,10 @@ namespace OloEngine
     void OpenGLRendererAPI::BeginConditionalRender(RHI::ResourceHandle query)
     {
         OLO_PROFILE_FUNCTION();
-        glBeginConditionalRender(Utils::ResolveNativeAs(query, RHI::ResourceKind::Query), GL_QUERY_BY_REGION_WAIT);
+        // NO_WAIT: an answer that has not arrived draws, as on Vulkan. Not BY_REGION:
+        // it lets GL drop pixels where the query's own draw had no samples, and that
+        // draw was made from an earlier frame's camera.
+        glBeginConditionalRender(Utils::ResolveNativeAs(query, RHI::ResourceKind::Query), GL_QUERY_NO_WAIT);
         RendererProfiler::GetInstance().IncrementCounter(RendererProfiler::MetricType::StateChanges, 1);
     }
 

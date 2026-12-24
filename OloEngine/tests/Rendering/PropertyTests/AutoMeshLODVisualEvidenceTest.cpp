@@ -60,6 +60,7 @@
 #include "OloEngine/Renderer/Passes/SceneRenderPass.h"
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/RenderGraph.h"
+#include "OloEngine/Renderer/Occlusion/OcclusionQueryPool.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RenderingPath.h"
 #include "OloEngine/Renderer/ResourceHandle.h"
@@ -1299,6 +1300,26 @@ namespace OloEngine::Tests
         const LevelComparison c = CompareToReference(frame, frame, w, h);
         std::cout << "[ submesh LOD ] offset proxy: wall " << c.Wall << " px" << '\n';
         EXPECT_GT(c.Wall, 50000u) << "the proxy was culled on the base mesh's bounds, 30 m out of view";
+
+        // The same for the occlusion query (#1934, #1935): a box on the base mesh's
+        // bounds is off screen, passes no sample and would hide the proxy.
+        Renderer3D::GetRendererSettings().OcclusionCullingEnabled = true;
+        Renderer3D::ApplyRendererSettings();
+        // Summed: the count is one frame's, and a GPU two frames behind answers a
+        // visible object's query on every other frame.
+        u32 answers = 0;
+        for (u32 i = 0; i < 16u; ++i)
+        {
+            RunFrames(1);
+            answers += OcclusionQueryPool::GetInstance().GetReadQueryCount();
+        }
+        EXPECT_GT(answers, 0u) << "no occlusion answer was read";
+        std::vector<u8> tested;
+        ASSERT_TRUE(ReadbackComposite(tested, w, h));
+        EXPECT_GT(CompareToReference(tested, tested, w, h).Wall, 50000u)
+            << "the proxy was hidden by a query on the base mesh's bounds";
+        Renderer3D::GetRendererSettings().OcclusionCullingEnabled = false;
+        Renderer3D::ApplyRendererSettings();
     }
 
     // Inside one parallel batch the game thread draws submeshes too. Had it loaded
@@ -1618,7 +1639,7 @@ namespace OloEngine::Tests
         }
     }
 
-    // DrawMeshParallel selects on render workers, before culling, so every
+    // SubmitMeshesParallel selects on render workers, before culling, so every
     // off-screen entity reaches the level lookup. A level that is not resident
     // must not be loaded there (a load builds GPU buffers, a game-thread job):
     // the worker draws the base and hands the load to the game thread.
