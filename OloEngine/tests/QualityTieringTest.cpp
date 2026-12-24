@@ -288,6 +288,55 @@ TEST(QualityTiering, TheGroomDetailBiasConsoleVariableIsAViewOfTheRendererSettin
     settings = saved;
 }
 
+// =============================================================================
+// Material anisotropy across tiers (issue #2168)
+// =============================================================================
+
+TEST(QualityTiering, TheMaterialAnisotropyRisesWithTheTierAndReachesTheRenderer)
+{
+    u32 previous = kMaterialAnisotropyMin;
+    for (const QualityPreset preset :
+         { QualityPreset::Low, QualityPreset::Medium, QualityPreset::High, QualityPreset::Ultra })
+    {
+        const u32 degree = GetPresetSettings(preset).MaterialAnisotropy;
+        EXPECT_GT(degree, previous) << QualityPresetToString(preset);
+        EXPECT_EQ(SanitizeMaterialAnisotropy(degree), degree) << "a preset outside the range the sanitiser keeps";
+        previous = degree;
+
+        // The hand-written copy into the renderer.
+        RendererSettings renderer;
+        renderer.MaterialAnisotropy = 0;
+        ApplyTieringToRendererSettings(GetPresetSettings(preset), renderer);
+        EXPECT_EQ(renderer.MaterialAnisotropy, degree) << QualityPresetToString(preset);
+    }
+    // The defaults a session without a project runs with are High's.
+    const u32 high = GetPresetSettings(QualityPreset::High).MaterialAnisotropy;
+    EXPECT_EQ(QualityTieringSettings{}.MaterialAnisotropy, high);
+    EXPECT_EQ(RendererSettings{}.MaterialAnisotropy, high);
+}
+
+TEST(QualityTiering, TheMaterialAnisotropyConsoleVariableIsAViewOfTheRendererSetting)
+{
+    RegisterMaterialFilteringCVars();
+    RendererSettings& settings = Renderer3D::GetRendererSettings();
+    const u32 saved = settings.MaterialAnisotropy;
+    settings.MaterialAnisotropy = RendererSettings{}.MaterialAnisotropy;
+
+    ASSERT_TRUE(CVars::Find("OLO_MATERIAL_ANISOTROPY").has_value());
+    EXPECT_TRUE(CVars::Find("OLO_MATERIAL_ANISOTROPY")->IsDefault);
+    EXPECT_TRUE(CVars::SetFromString("OLO_MATERIAL_ANISOTROPY", "1").Ok);
+    EXPECT_EQ(settings.MaterialAnisotropy, 1u);
+    EXPECT_TRUE(CVars::SetFromString("OLO_MATERIAL_ANISOTROPY", "16").Ok);
+    EXPECT_EQ(settings.MaterialAnisotropy, 16u);
+    for (const char* bad : { "0", "17", "-1", "2.5", "high" })
+    {
+        EXPECT_FALSE(CVars::SetFromString("OLO_MATERIAL_ANISOTROPY", bad).Ok) << "'" << bad << "' was accepted";
+    }
+    EXPECT_EQ(settings.MaterialAnisotropy, 16u) << "a refused write moved the setting";
+
+    settings.MaterialAnisotropy = saved;
+}
+
 TEST(QualityTiering, TheCrossFadeConsoleVariablesAreViewsOfTheRendererSettings)
 {
     // #1612's two knobs, settable at a console and over MCP (olo_cvar_set) so a

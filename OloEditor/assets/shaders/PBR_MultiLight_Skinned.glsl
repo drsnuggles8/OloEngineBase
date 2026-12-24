@@ -284,7 +284,7 @@ layout(std140, binding = 2) uniform PBRMaterialProperties {
 // changes only the vertex stage, so the fragment-side binding story is the same.
 #include "include/BindlessHeap.glsl"
 #ifdef OLO_MATERIAL_VULKAN_HEAP_READER
-// The heap arrays and OLO_HEAP_MATERIAL_TEX_2D. Guarded internally by
+// The heap arrays and OLO_HEAP_SURFACE_TEX_2D. Guarded internally by
 // `#ifdef OLO_VULKAN`, so it contributes nothing on any other route.
 #include "include/DescriptorHeapTextures.glsl"
 
@@ -302,12 +302,12 @@ layout(std140, binding = 2) uniform PBRMaterialProperties {
 // is the GL raw-GLSL route's marker, scanned by CreateProgramFromRawGLSL, and a
 // shader carrying it takes the ARB_bindless_texture arm. This arm's marker is
 // the one defined at the top of the stage.
-#define u_AlbedoMap OLO_HEAP_MATERIAL_TEX_2D(OLO_MATERIAL_ALBEDO_OFFSET, OLO_MATERIAL_SAMPLER_OFFSET)
-#define u_MetallicRoughnessMap OLO_HEAP_MATERIAL_TEX_2D(OLO_MATERIAL_METALLIC_ROUGHNESS_OFFSET, OLO_MATERIAL_SAMPLER_OFFSET)
-#define u_NormalMap OLO_HEAP_MATERIAL_TEX_2D(OLO_MATERIAL_NORMAL_OFFSET, OLO_MATERIAL_SAMPLER_OFFSET)
-#define u_AOMap OLO_HEAP_MATERIAL_TEX_2D(OLO_MATERIAL_AO_OFFSET, OLO_MATERIAL_SAMPLER_OFFSET)
-#define u_EmissiveMap OLO_HEAP_MATERIAL_TEX_2D(OLO_MATERIAL_EMISSIVE_OFFSET, OLO_MATERIAL_SAMPLER_OFFSET)
-#define u_ThicknessMap OLO_HEAP_MATERIAL_TEX_2D(OLO_MATERIAL_THICKNESS_OFFSET, OLO_MATERIAL_SAMPLER_OFFSET)
+#define u_AlbedoMap OLO_HEAP_SURFACE_TEX_2D(OLO_MATERIAL_ALBEDO_OFFSET)
+#define u_MetallicRoughnessMap OLO_HEAP_SURFACE_TEX_2D(OLO_MATERIAL_METALLIC_ROUGHNESS_OFFSET)
+#define u_NormalMap OLO_HEAP_SURFACE_TEX_2D(OLO_MATERIAL_NORMAL_OFFSET)
+#define u_AOMap OLO_HEAP_SURFACE_TEX_2D(OLO_MATERIAL_AO_OFFSET)
+#define u_EmissiveMap OLO_HEAP_SURFACE_TEX_2D(OLO_MATERIAL_EMISSIVE_OFFSET)
+#define u_ThicknessMap OLO_HEAP_SURFACE_TEX_2D(OLO_MATERIAL_THICKNESS_OFFSET)
 
 #elif defined(OLO_BINDLESS)
 #define OLO_MATERIAL_HEAP_READER 1
@@ -488,14 +488,16 @@ void main()
     // with shadows, every light and the ambient ladder, and a deferred pixel
     // of the same surface is the same colour. Absolute world position: the
     // snow line is an altitude and the sparkle a world-anchored pattern.
+    // Which side of the surface this fragment shows (include/SurfaceFacing.glsl).
+    bool backFace = oloIsBackFace(gl_FrontFacing, instances[v_InstanceIndex].Transform);
     vec3 snowWorldPos = v_WorldPos + u_RenderOrigin;
-    float snowWeight = oloSnowLayerCoverage(snowWorldPos, v_Normal);
+    float snowWeight = oloSnowLayerCoverage(snowWorldPos, backFace ? -v_Normal : v_Normal);
     oloSnowLayerBlendMaterial(snowWeight, albedo, metallic, roughness, ao, emissive);
 
     // Calculate normal — the shared function the depth-normal prepass calls
     // too (include/ForwardShadingNormal.glsl), so the view normal the AO
     // passes read is the one this pass lights with.
-    vec3 N = oloForwardMappedNormal(v_Normal, v_TexCoord, v_WorldPos);
+    vec3 N = oloForwardMappedNormal(v_Normal, v_TexCoord, v_WorldPos, backFace);
     vec3 V = normalize(u_CameraPosition - v_WorldPos);
 
     // THE ROUGHNESS FLOOR THE DEFERRED PATH APPLIES (issue #1336), and in its

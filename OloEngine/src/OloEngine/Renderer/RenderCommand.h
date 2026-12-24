@@ -253,6 +253,12 @@ namespace OloEngine
             s_RendererAPI->BindTexture(slot, texture, sampler);
         }
 
+        // See RendererAPI::ReleaseTextureSamplers.
+        static void ReleaseTextureSamplers()
+        {
+            s_RendererAPI->ReleaseTextureSamplers();
+        }
+
         static void BindImageTexture(u32 unit, RHI::ResourceHandle texture, u32 mipLevel, bool layered,
                                      u32 layer, RHI::Access access, RHI::Format format)
         {

@@ -9,6 +9,7 @@
 #include "OloEngine/Renderer/Commands/CommandDispatch.h"
 #include "OloEngine/Renderer/Commands/CommandDispatchRecordingState.h"
 #include "OloEngine/Renderer/HeapBindingSeam.h"
+#include "OloEngine/Renderer/MaterialFiltering.h"
 #include "OloEngine/Renderer/Renderer.h"
 #include "OloEngine/Renderer/RHI/RHIDescriptorHeap.h"
 #include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
@@ -220,7 +221,27 @@ namespace OloEngine
             // offsets — the material renders with no textures at all. The program kind
             // is therefore part of the cache key (issue #691).
             bool LastMaterialOffsetsLive = false;
-            std::array<RHI::ResourceHandle, ShaderBindingLayout::MAX_ENGINE_TEXTURE_SLOTS> BoundTextures{};
+            // The degree the cached material UBO's sampler lanes were resolved for
+            // (RendererSettings::MaterialAnisotropy). Part of its key, or a changed
+            // setting would wait for the material to change.
+            u32 MaterialAnisotropy = 0;
+            // What a texture unit holds: the texture AND the anisotropy it was bound
+            // with, because the unit's sampler is part of the binding (issue #2168).
+            // A bare handle converts to a plain bind, so a material map and the same
+            // texture bound by a quad or a decal are two different occupants.
+            struct BoundTexture
+            {
+                RHI::ResourceHandle Texture{};
+                u32 Anisotropy = 1;
+
+                BoundTexture() = default;
+                BoundTexture(RHI::ResourceHandle texture, u32 anisotropy = 1u) // NOLINT(google-explicit-constructor)
+                    : Texture(texture), Anisotropy(anisotropy)
+                {
+                }
+                [[nodiscard]] bool operator==(const BoundTexture&) const = default;
+            };
+            std::array<BoundTexture, ShaderBindingLayout::MAX_ENGINE_TEXTURE_SLOTS> BoundTextures{};
             // No uniform-buffer entry: which buffer occupies a binding point is
             // the backend's to answer (BindUBOIfNeeded, issue #1688).
         };
@@ -427,7 +448,7 @@ namespace OloEngine
         // So: every site that recreates a texture's storage MUST call this.
         for (auto& slot : Data().Cache.BoundTextures)
         {
-            if (slot == texture)
+            if (slot.Texture == texture)
                 slot = RHI::NullResource;
         }
     }
@@ -795,7 +816,9 @@ namespace OloEngine
     {
         if (!texture.IsValid())
             return;
-        if (Data().Cache.BoundTextures[slot] == texture && !HeapBinding::WritesOffsetsForBoundProgram())
+        const auto anisotropy = static_cast<u32>(sampler.MaxAnisotropy);
+        if (Data().Cache.BoundTextures[slot] == CommandDispatchData::BindCache::BoundTexture(texture, anisotropy) &&
+            !HeapBinding::WritesOffsetsForBoundProgram())
             return;
 
         // Persistent: material and IBL textures are asset-owned and outlive the
@@ -813,8 +836,14 @@ namespace OloEngine
         // sampling whatever that unit last held. Latent until a shader sharing a
         // slot with an unconverted one converts, which is precisely what the
         // shadow arrays and the IBL trio do (issue #691).
-        Data().Cache.BoundTextures[slot] = CacheEntryAfterSeam(staged, texture);
+        Data().Cache.BoundTextures[slot] = { CacheEntryAfterSeam(staged, texture), anisotropy };
         ++Data().Tally.Stats.TextureBinds;
+    }
+
+    // The degree this frame's material maps are filtered with (issue #2168).
+    [[nodiscard]] static u32 MaterialAnisotropyNow()
+    {
+        return SanitizeMaterialAnisotropy(Renderer3D::GetRendererSettings().MaterialAnisotropy);
     }
 
     // THE VULKAN ARM of the per-material offsets (ADR 0011 amendment (96)).
@@ -872,16 +901,18 @@ namespace OloEngine
         const RHI::HeapOffset resolvedNull = HeapBinding::ResolveShaderHeapNullTexture();
         const u32 nullTexture = resolvedNull.IsValid() ? resolvedNull.Value : RHI::HeapOffset::Invalid;
 
-        // ONE SAMPLER FOR ALL FIVE, and it is frame-uniform rather than
-        // per-material: every material 2D descriptor is minted with this one state
-        // (HeapBinding::MaterialTexture2DSampler), which is what lets a single lane
-        // serve the whole set. Resolved first because nothing else is usable
-        // without it — a texture descriptor with no sampler cannot be sampled.
+        // TWO SAMPLERS FOR THE WHOLE SET, frame-uniform rather than per-material:
+        // the anisotropic one for every map with a mip chain and the isotropic one
+        // for a map without (issue #2168), which is what lets two lanes serve all of
+        // them. Resolved first because nothing else is usable without them — a
+        // texture descriptor with no sampler cannot be sampled.
         const RHI::HeapOffset samplerOffset =
+            HeapBinding::ResolveShaderHeapSampler(HeapBinding::MaterialSurfaceSampler(MaterialAnisotropyNow()));
+        const RHI::HeapOffset isotropicOffset =
             HeapBinding::ResolveShaderHeapSampler(HeapBinding::MaterialTexture2DSampler());
-        const bool armLive = samplerOffset.IsValid() && resolvedNull.IsValid();
+        const bool armLive = samplerOffset.IsValid() && isotropicOffset.IsValid() && resolvedNull.IsValid();
 
-        const auto resolve = [&](const RHI::ResourceHandle texture, i32& useFlag) -> u32
+        const auto resolve = [&](const RHI::ResourceHandle texture, i32& useFlag, MaterialMap map) -> u32
         {
             if (!texture.IsValid())
             {
@@ -904,21 +935,24 @@ namespace OloEngine
                 }
                 return nullTexture;
             }
-            return offset.Value;
+            OLO_CORE_ASSERT((offset.Value & HeapBinding::kShaderHeapIsotropicBit) == 0u,
+                            "No shader-heap offset reaches the isotropic bit");
+            return (mat.mippedMaps & map) != 0u ? offset.Value : (offset.Value | HeapBinding::kShaderHeapIsotropicBit);
         };
 
-        const u32 albedo = resolve(mat.albedoMapID, ubo.UseAlbedoMap);
-        const u32 metallicRoughness = resolve(mat.metallicRoughnessMapID, ubo.UseMetallicRoughnessMap);
-        const u32 normal = resolve(mat.normalMapID, ubo.UseNormalMap);
-        const u32 ao = resolve(mat.aoMapID, ubo.UseAOMap);
-        const u32 emissive = resolve(mat.emissiveMapID, ubo.UseEmissiveMap);
+        const u32 albedo = resolve(mat.albedoMapID, ubo.UseAlbedoMap, MaterialMapAlbedo);
+        const u32 metallicRoughness =
+            resolve(mat.metallicRoughnessMapID, ubo.UseMetallicRoughnessMap, MaterialMapMetallicRoughness);
+        const u32 normal = resolve(mat.normalMapID, ubo.UseNormalMap, MaterialMapNormal);
+        const u32 ao = resolve(mat.aoMapID, ubo.UseAOMap, MaterialMapOcclusion);
+        const u32 emissive = resolve(mat.emissiveMapID, ubo.UseEmissiveMap, MaterialMapEmissive);
         // The thickness map (issue #1242) rides a BARE SCALAR lane rather than a
         // fourth HeapOffsets uvec4 — every lane of the three is taken ([2].w is
         // the Vulkan sampler offset), and the uvec4 shaping exists to dodge
         // `uint[9]`'s std140 stride, which a single scalar does not have. Same
         // `resolve` as every other map, so a map that cannot be published to the
         // heap stands its flag down here instead of sampling a null descriptor.
-        ubo.ThicknessMapHeapOffset = resolve(mat.thicknessMapID, ubo.UseThicknessMap);
+        ubo.ThicknessMapHeapOffset = resolve(mat.thicknessMapID, ubo.UseThicknessMap, MaterialMapThickness);
 
         ubo.HeapOffsets[0] = { albedo, metallicRoughness, normal, ao };
         // Vulkan-only reuse of the unused environment/IBL lanes: a deferred
@@ -926,11 +960,11 @@ namespace OloEngine
         // Forward/skinned/virtual shaders still use only the per-draw lanes.
         const glm::uvec3 table = armLive ? Renderer3D::GetMaterialShaderHeapTable().GetAddressAndCount() : glm::uvec3(0u);
         ubo.HeapOffsets[1] = { emissive, table.x, table.y, table.z };
-        // [2].w is the sampler lane. It indexes the SAMPLER heap, not the resource
-        // heap, so the null above is not a substitute for it — a failure there
+        // [2].w and [2].y are the sampler lanes. They index the SAMPLER heap, not the
+        // resource heap, so the null above is not a substitute — a failure there
         // stands the whole arm down (armLive), which every lane above has already
         // taken into account.
-        ubo.HeapOffsets[2] = { nullTexture, nullTexture, nullTexture,
+        ubo.HeapOffsets[2] = { nullTexture, armLive ? isotropicOffset.Value : 0u, nullTexture,
                                armLive ? samplerOffset.Value : 0u };
     }
 
@@ -972,8 +1006,8 @@ namespace OloEngine
         // was carried through (issue #691).
         //
         // The right state is READ OFF THE BACKEND, not assumed: every
-        // OpenGLTexture2D path sets LINEAR / LINEAR_MIPMAP_LINEAR + GL_REPEAT and
-        // no anisotropy, while OpenGLTextureCubemap sets the same filters with
+        // OpenGLTexture2D path sets LINEAR / LINEAR_MIPMAP_LINEAR + GL_REPEAT,
+        // while OpenGLTextureCubemap sets the same filters with
         // GL_CLAMP_TO_EDGE. So the only field that differs from the default is the
         // address mode, and it differs by texture TYPE — which this call site
         // knows statically. That is why the sampler does not need to travel in
@@ -988,7 +1022,14 @@ namespace OloEngine
         // The value lives in HeapBinding::MaterialTexture2DSampler so the GPU-scene
         // material record (issue #992) mints its persistent descriptors with the
         // same state and the two cannot drift.
+        //
+        // ANISOTROPY IS THE EXCEPTION to reading it off the texture object: it is a
+        // quality setting, so it comes with the draw on the slot path too
+        // (BindPBRTextures), from the same function.
         const RHI::SamplerDesc& k2DSampler = HeapBinding::MaterialTexture2DSampler();
+        const RHI::SamplerDesc surfaceSampler = HeapBinding::MaterialSurfaceSampler(MaterialAnisotropyNow());
+        const auto samplerFor = [&](MaterialMap map) -> const RHI::SamplerDesc&
+        { return (mat.mippedMaps & map) != 0u ? surfaceSampler : k2DSampler; };
         // Default: the descriptor inherits the cubemap object's own state
         // (OpenGLTextureCubemap is CLAMP_TO_EDGE) — see AcquireSampledDescriptor.
         static const RHI::SamplerDesc kCubeSampler{};
@@ -1052,11 +1093,11 @@ namespace OloEngine
 
         constexpr auto k2D = RHI::NullSamplerKind::Texture2D;
         constexpr auto kCube = RHI::NullSamplerKind::Cube;
-        ubo.HeapOffsets[0] = { resolve(mat.albedoMapID, k2DSampler, k2D),
-                               resolve(mat.metallicRoughnessMapID, k2DSampler, k2D),
-                               resolve(mat.normalMapID, k2DSampler, k2D),
-                               resolve(mat.aoMapID, k2DSampler, k2D) };
-        ubo.HeapOffsets[1] = { resolve(mat.emissiveMapID, k2DSampler, k2D),
+        ubo.HeapOffsets[0] = { resolve(mat.albedoMapID, samplerFor(MaterialMapAlbedo), k2D),
+                               resolve(mat.metallicRoughnessMapID, samplerFor(MaterialMapMetallicRoughness), k2D),
+                               resolve(mat.normalMapID, samplerFor(MaterialMapNormal), k2D),
+                               resolve(mat.aoMapID, samplerFor(MaterialMapOcclusion), k2D) };
+        ubo.HeapOffsets[1] = { resolve(mat.emissiveMapID, samplerFor(MaterialMapEmissive), k2D),
                                resolve(mat.environmentMapID, kCubeSampler, kCube),
                                resolve(mat.irradianceMapID, kCubeSampler, kCube),
                                resolve(mat.prefilterMapID, kCubeSampler, kCube) };
@@ -1073,7 +1114,7 @@ namespace OloEngine
         // the two arms this function forks into — forgetting it here is how a
         // feature works on Vulkan and silently does not on a bindless GL build,
         // so both arms are filled or neither is.
-        ubo.ThicknessMapHeapOffset = resolve(mat.thicknessMapID, k2DSampler, k2D);
+        ubo.ThicknessMapHeapOffset = resolve(mat.thicknessMapID, samplerFor(MaterialMapThickness), k2D);
     }
 
     // Helper: Bind all PBR material textures (albedo, metallic-roughness, normal,
@@ -1104,15 +1145,23 @@ namespace OloEngine
         // exactly what BindTrackedTexture stages (issue #691).
         if (const bool materialLocalFromHeap = Shader::ReadsMaterialHeapOffsets(); !materialLocalFromHeap)
         {
-            BindTrackedTexture(api, mat.albedoMapID, ShaderBindingLayout::TEX_DIFFUSE);
-            BindTrackedTexture(api, mat.metallicRoughnessMapID, ShaderBindingLayout::TEX_SPECULAR);
-            BindTrackedTexture(api, mat.normalMapID, ShaderBindingLayout::TEX_NORMAL);
-            BindTrackedTexture(api, mat.aoMapID, ShaderBindingLayout::TEX_AMBIENT);
-            BindTrackedTexture(api, mat.emissiveMapID, ShaderBindingLayout::TEX_EMISSIVE);
+            // A map with a mip chain is bound with the material sampler (issue
+            // #2168); one without keeps the texture's own state.
+            const RHI::SamplerDesc surfaceSampler = HeapBinding::MaterialSurfaceSampler(MaterialAnisotropyNow());
+            const auto bindMap = [&](RHI::ResourceHandle texture, u32 slot, MaterialMap map)
+            {
+                BindTrackedTexture(api, texture, slot, RHI::NullSamplerKind::Texture2D,
+                                   (mat.mippedMaps & map) != 0u ? surfaceSampler : RHI::SamplerDesc{});
+            };
+            bindMap(mat.albedoMapID, ShaderBindingLayout::TEX_DIFFUSE, MaterialMapAlbedo);
+            bindMap(mat.metallicRoughnessMapID, ShaderBindingLayout::TEX_SPECULAR, MaterialMapMetallicRoughness);
+            bindMap(mat.normalMapID, ShaderBindingLayout::TEX_NORMAL, MaterialMapNormal);
+            bindMap(mat.aoMapID, ShaderBindingLayout::TEX_AMBIENT, MaterialMapOcclusion);
+            bindMap(mat.emissiveMapID, ShaderBindingLayout::TEX_EMISSIVE, MaterialMapEmissive);
             // The thickness map (issue #1242). Inside the same slot-path guard
             // as the other five: on the bindless arm the offset travelled in the
             // material UBO and this bind would be pure waste.
-            BindTrackedTexture(api, mat.thicknessMapID, ShaderBindingLayout::TEX_SKIN_THICKNESS);
+            bindMap(mat.thicknessMapID, ShaderBindingLayout::TEX_SKIN_THICKNESS, MaterialMapThickness);
         }
         // TEX_USER_0/1 are samplerCube here (irradiance, prefilter) and plain 2D in
         // other consumers — which is why the kind cannot be derived from the SLOT
@@ -1151,6 +1200,14 @@ namespace OloEngine
             slotGeneration != Data().Cache.ShaderHeapGeneration)
         {
             Data().Cache.ShaderHeapGeneration = slotGeneration;
+            Data().Cache.LastMaterialDataIndex = INVALID_MATERIAL_DATA_INDEX;
+        }
+
+        // The quality tier or the console changed the degree: the cached sampler
+        // lanes and descriptors are for the old one.
+        if (const u32 anisotropy = MaterialAnisotropyNow(); anisotropy != Data().Cache.MaterialAnisotropy)
+        {
+            Data().Cache.MaterialAnisotropy = anisotropy;
             Data().Cache.LastMaterialDataIndex = INVALID_MATERIAL_DATA_INDEX;
         }
 
@@ -1992,6 +2049,17 @@ namespace OloEngine
         // The binding half of ResetState(): the counters, viewport and pass
         // flags describe the frame so far and stay.
         ResetBindCacheUnlessFaulted(true);
+    }
+
+    void CommandDispatch::ReleaseMaterialSamplers()
+    {
+        OLO_CORE_ASSERT(!s_RecordingData, "Material samplers are released between views, not during recording");
+        for (auto& bound : Data().Cache.BoundTextures)
+        {
+            if (bound.Anisotropy > 1u)
+                bound = {};
+        }
+        RenderCommand::ReleaseTextureSamplers();
     }
 
     void CommandDispatch::ForgetBindingCaches()
