@@ -219,6 +219,8 @@ test('a failure while recording never re-runs or fails the call it records', asy
 function limitedWorld(on: On, limit: number, folders: Record<string, string[]>) {
   const store = new Map<string, string>()
   const files = new Map<string, string>()
+  // The engine hands a hook the path as the system writes it: backslashes on Windows.
+  const slashed = (path: string | undefined) => (path ?? '').replaceAll('\\', '/')
   const size = () => [...store].reduce((n, [k, v]) => n + k.length + v.length, 0)
   on('store.get', ($, e) => ({ value: store.has(e.key) ? JSON.parse(store.get(e.key)!) : undefined }))
   on('store.keys', () => ({ value: [...store.keys()] }))
@@ -232,18 +234,18 @@ function limitedWorld(on: On, limit: number, folders: Record<string, string[]>) 
     if (size() > limit) {
       if (before === undefined) store.delete(e.key)
       else store.set(e.key, before)
-      throw new Error('the store is over its limit')
+      return { deny: 'the store is over its limit' }
     }
     return { value: undefined }
   })
   on('fs.list', ($, e) => {
-    const names = folders[e.path ?? '']
+    const names = folders[slashed(e.path)]
     return names === undefined ? { deny: 'ENOENT' } : { value: names.map(name => ({ name, kind: 'dir' as const, size: 0, mtimeMs: 0, isLink: false })) }
   })
-  on('fs.exists', ($, e) => ({ value: files.has(e.path) }))
-  on('fs.read', ($, e) => (files.has(e.path) ? { value: files.get(e.path)! } : { deny: 'ENOENT' }))
+  on('fs.exists', ($, e) => ({ value: files.has(slashed(e.path)) }))
+  on('fs.read', ($, e) => (files.has(slashed(e.path)) ? { value: files.get(slashed(e.path))! } : { deny: 'ENOENT' }))
   on('fs.write', ($, e) => {
-    files.set(e.path, e.text)
+    files.set(slashed(e.path), e.text)
     return { value: undefined }
   })
   on('ui.toast', () => ({ value: undefined }))
