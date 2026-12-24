@@ -310,7 +310,7 @@ def chair(phase):
     the single chair the hanger goes up a hand's breadth behind the head."""
     swing = sin(tau * phase)
     late = sin(tau * (phase - .13))
-    return Style(height=.530, z=-.310, hip_pitch=-.10, pitch=.145 + .008 * late, yaw=.02 * swing, nod=.02 + .02 * late,
+    return Style(height=.530, z=-.310, hip_pitch=-.10, pitch=.165 + .008 * late, yaw=.02 * swing, nod=.02 + .02 * late,
                  look=.10 * late, roll=.010 * swing,
                  left=Leg(x=.118, y=.015, z=.250 + .035 * swing, tip=.030 - .05 * late, yaw=.03),
                  right=Leg(x=-.118, y=.010, z=.262 - .030 * late, tip=.040 + .045 * swing, yaw=-.02),

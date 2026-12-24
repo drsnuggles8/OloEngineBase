@@ -19,6 +19,11 @@ namespace Kestrel::LiftVisuals
     inline constexpr f32 kShankTop = 1.62f;
     inline constexpr f32 kBarDrop = 2.97f;
 
+    // A chair hangs by its weight, turned about the grip with its seat to the front: radians,
+    // empty (13 degrees, the models' surfaces weighed) and with somebody in it (6).
+    inline constexpr f32 kHangsEmpty = 0.2269f;
+    inline constexpr f32 kHangsLoaded = 0.1047f;
+
     // How far ahead of its own time a queue's departures are worked out.
     inline constexpr f64 kForecastSeconds = 5.0;
 
@@ -152,6 +157,7 @@ namespace Kestrel::LiftVisuals
         OloEngine::TArray<LiftBoarding::Departure> Leaving; // from the queue's head; empty when not Near
         bool Foreseen = false;                              // Leaving is this frame's forecast, even if nobody leaves soon
         OloEngine::TArray<f32> DrawnDown;                   // per grip: 0 a T-bar wound in, 1 behind its riders
+        OloEngine::TArray<f32> Loaded;                      // per grip: 0 an empty chair, 1 with somebody in it
         f64 LastBoarded = 1.0e9;                            // drive seconds since a carrier passed the wheel for somebody
         OloEngine::TArray<u64> Owners;
         u64 Moving = 0;

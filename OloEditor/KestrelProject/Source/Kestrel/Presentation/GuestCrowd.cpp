@@ -768,7 +768,10 @@ namespace Kestrel::GuestCrowd
             // the run that place is, the furthest being beside a station.
             [[nodiscard]] f32 Reach() const
             {
-                return std::max(Join, 33.0f) + kHeadingMetres; // 13 m (kRingOuter) over the share in At
+                // A place is up to 13 m off (kRingOuter), more along a slope, over the share in At. On a
+                // run too short for one after the other both count all the way: At takes them together.
+                const f32 reach = std::max(Join, 36.0f) + kHeadingMetres;
+                return Run.Length < 2.0f * reach ? std::max(Run.Length, reach) : reach;
             }
 
             // The place on the run's centre line, straight on past its two ends.
