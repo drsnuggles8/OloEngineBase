@@ -89,7 +89,7 @@ the sky and its ambient light change without steps
 
 The strategy camera enters the cloud deck about 2 km from the valley and flies above it up to
 17 km. `KestrelStart.olo` sets `CloudGroundFade: 1.0` (#2151), so the clouds between the camera
-and the ground fade over the first 5% of the deck's height. The mountain, the buildings and the
+and the ground fade over the last 55 m below the deck (5% of its height) and are gone when the camera reaches it. The mountain, the buildings and the
 map overlays stay visible at every distance. Clouds beyond the edge of the terrain stay, a view
 from below the deck does not change, and the deck still shades the ground. The setting is
 presentation only: saves do not carry it, and a loaded save takes the scene's value.
