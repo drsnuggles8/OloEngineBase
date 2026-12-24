@@ -549,6 +549,16 @@ namespace Kestrel::Tests
                                          economy.ChoseNotToVisitToday, Guests::Satisfaction(*Guests::Find(*scene)), cash());
                 ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, (day + 1) * kSecondsPerDay + 8 * 3'600));
             }
+            // What four weeks of it earn: when is the next lift paid for?
+            std::cout << "[Opening] after_days came posted_min satisfaction cash\n";
+            for (u32 since = 4; since <= 28; ++since, ++day)
+            {
+                ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, day * kSecondsPerDay + 18 * 3'600));
+                u32 posted = 0;
+                for (const auto& lift : Lifts::Find(*scene)->Operated)
+                    posted = std::max(posted, Lifts::AverageWaitSecondsToday(lift));
+                std::cout << std::format("[Opening] {:>10} {:>4} {:>10} {:>12} {:>6}\n", since, Economy::Find(*scene)->VisitingToday, posted / 60, Guests::Satisfaction(*Guests::Find(*scene)), cash());
+            }
         };
 
         std::istringstream list(*wanted);
