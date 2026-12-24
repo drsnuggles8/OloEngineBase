@@ -15,7 +15,7 @@ namespace Kestrel.UI
         internal const ulong QuietSeconds = 3600;
 
         private readonly List<ResortNotification> m_All = new List<ResortNotification>();
-        private readonly Dictionary<(ProblemLevel, int, ulong), ulong> m_Raised = new Dictionary<(ProblemLevel, int, ulong), ulong>();
+        private readonly Dictionary<(ProblemLevel, int, ulong, string), ulong> m_Raised = new Dictionary<(ProblemLevel, int, ulong, string), ulong>();
         private readonly HashSet<ulong> m_Buildings = new HashSet<ulong>();
         private readonly HashSet<int> m_Seen = new HashSet<int>();
         private string m_SpeedRefusal, m_AdvanceRefusal;
@@ -64,10 +64,20 @@ namespace Kestrel.UI
 
             foreach (ResortProblem problem in problems ?? Array.Empty<ResortProblem>())
             {
-                var key = (problem.Level, problem.Lift, problem.Building);
-                bool quiet = m_Raised.TryGetValue(key, out ulong last) && view.Now - last < QuietSeconds;
+                var key = (problem.Level, problem.Lift, problem.Building, problem.DailyEvent ?? "");
+                bool daily = problem.DailyEvent != null;
+                bool quiet = m_Raised.TryGetValue(key, out ulong last) &&
+                             (daily ? view.Now / ResortCalendar.SecondsPerDay == last / ResortCalendar.SecondsPerDay : view.Now - last < QuietSeconds);
                 m_Raised[key] = view.Now;
-                if (!quiet && !learn)
+                if (quiet || learn)
+                    continue;
+                if (daily)
+                {
+                    // Yesterday's goes: days that pass in seconds must not fill the feed with it.
+                    m_All.RemoveAll(old => old.Text == problem.DailyEvent);
+                    Add(view.Date, NotificationKind.Warning, problem.DailyEvent, problem.Lift, problem.Building, passes: true);
+                }
+                else
                     Add(view.Date, problem.Level == ProblemLevel.Serious ? NotificationKind.Problem : NotificationKind.Warning, problem.What, problem.Lift, problem.Building);
             }
 
@@ -87,9 +97,9 @@ namespace Kestrel.UI
             last = refusal;
         }
 
-        public void Add(ResortDate when, NotificationKind kind, string text, int lift = -1, ulong building = 0)
+        public void Add(ResortDate when, NotificationKind kind, string text, int lift = -1, ulong building = 0, bool passes = false)
         {
-            m_All.Add(new ResortNotification(m_NextId++, kind, text, when, lift, building));
+            m_All.Add(new ResortNotification(m_NextId++, kind, text, when, lift, building) { Passes = passes });
             if (m_All.Count > Kept)
                 m_All.RemoveRange(0, m_All.Count - Kept);
         }

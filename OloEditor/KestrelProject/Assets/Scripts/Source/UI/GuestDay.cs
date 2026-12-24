@@ -19,6 +19,17 @@ namespace Kestrel.UI
         public ulong Meals;
         public long? FoodIncome;
         public readonly ulong[] Complaints = new ulong[Reasons.Length];
+        public ulong Arrived;
+
+        /// <summary>Who went home because they found nowhere to eat, and nowhere to warm up. Somebody who was both at
+        /// the same moment is in both.</summary>
+        public ulong Hungry => Complaints[6];
+        public ulong Cold => Complaints[7];
+
+        /// <summary>From this many on, and from this share of the day's guests, it is a problem of the resort: with a
+        /// restaurant that serves them a few still go home hungry.</summary>
+        internal const ulong Many = 20, ShareOfMany = 20; // one guest in twenty
+        public bool IsMany(ulong guests) => guests >= Many && guests * ShareOfMany >= Arrived;
 
         /// <summary>"12 about the weather, 3 about queues", the most common first.</summary>
         public string ComplaintLine()
@@ -41,7 +52,7 @@ namespace Kestrel.UI
 
         public bool Equals(GuestDay other)
         {
-            if (other == null || SatisfactionPercent != other.SatisfactionPercent || Meals != other.Meals || FoodIncome != other.FoodIncome)
+            if (other == null || Arrived != other.Arrived || SatisfactionPercent != other.SatisfactionPercent || Meals != other.Meals || FoodIncome != other.FoodIncome)
                 return false;
             for (int i = 0; i < Complaints.Length; ++i)
                 if (Complaints[i] != other.Complaints[i])

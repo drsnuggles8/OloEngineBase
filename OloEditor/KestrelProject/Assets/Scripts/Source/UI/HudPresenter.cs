@@ -403,11 +403,13 @@ namespace Kestrel.UI
 
     /// <summary>Which events the feed shows: newest first, dismissed ones gone, at most <see cref="Rows"/>.
     /// Good news leaves by itself; a warning or a problem stays until the player opens it or newer ones push
-    /// it out.</summary>
+    /// it out, or for a while when the list of problems keeps it (<see cref="ResortNotification.Passes"/>).</summary>
     public sealed class NotificationFeed
     {
         /// <summary>Real seconds an <see cref="NotificationKind.Info"/> row is shown.</summary>
         internal const float InfoSeconds = 20;
+        /// <summary>And one that passes though it is a warning.</summary>
+        internal const float PassingSeconds = 60;
 
         private readonly HashSet<int> m_Dismissed = new HashSet<int>();
         private readonly Dictionary<int, float> m_Shown = new Dictionary<int, float>();
@@ -431,11 +433,11 @@ namespace Kestrel.UI
         {
             foreach (ResortNotification row in m_Visible)
             {
-                if (row.Kind != NotificationKind.Info)
+                if (row.Kind != NotificationKind.Info && !row.Passes)
                     continue;
                 m_Shown.TryGetValue(row.Id, out float shown);
                 m_Shown[row.Id] = shown += seconds;
-                if (shown >= InfoSeconds)
+                if (shown >= (row.Passes ? PassingSeconds : InfoSeconds))
                     m_Dismissed.Add(row.Id);
             }
         }

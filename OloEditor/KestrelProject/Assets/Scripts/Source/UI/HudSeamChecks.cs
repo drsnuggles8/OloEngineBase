@@ -182,6 +182,7 @@ namespace Kestrel.UI
             TheStopConditionFiresAtTheSameInstantAtEverySpeed();
             TheFeedShowsNewestFirstAndForgetsDismissed();
             TheFeedTakesOnlyEvents();
+            HungryAndColdGuestsAreToldOnceADayEach();
             TheResortsPanelSaysWhatIsCounted();
             EveryTooltipNamesItsKeys();
             ALiftUnderThePointerIsNamedWithItsQueueOrItsCause();
@@ -526,6 +527,79 @@ namespace Kestrel.UI
             ExpectEqual(0, events.All.Count, "after an earlier save is loaded the feed starts empty");
         }
 
+        // The owner, 2026-12-24: a pop-up when guests are hungry, and one of its own when they are cold.
+        private static void HungryAndColdGuestsAreToldOnceADayEach()
+        {
+            const ulong hour = 3600, day = ResortCalendar.SecondsPerDay;
+            const int hungry = 6, cold = 7;
+            var tow = new ProblemLift { Id = 1, Name = "Lift #1", Status = LiftStatus.Running, QueueLength = 317, WaitMinutes = 38, QueueCause = "At its limit.", QueueRemedy = "A second lift here." };
+            var none = new ILiftView[0];
+            var view = new ClockOnly { NowSeconds = 9 * hour, Money = 5_000, Lifts = none, Today = new GuestDay { Arrived = 350 } };
+            var events = new ResortEvents();
+            int Told(string text)
+            {
+                int count = 0;
+                foreach (ResortNotification entry in events.All)
+                    count += entry.Text == text ? 1 : 0;
+                return count;
+            }
+            void At(ulong now, ulong hungryGuests, ulong coldGuests)
+            {
+                view.NowSeconds = now;
+                view.Today.Complaints[hungry] = hungryGuests;
+                view.Today.Complaints[cold] = coldGuests;
+                events.Update(view, ProblemList.Collect(view));
+            }
+            At(9 * hour, 0, 0);
+            At(10 * hour, 0, 19);
+            ExpectEqual(0, events.All.Count, "nineteen are not many");
+            At(11 * hour, 0, 20);
+            ExpectEqual(1, Told(ProblemList.ColdEvent), "from twenty on");
+            ExpectEqual(0, Told(ProblemList.HungryEvent), "cold is not hungry");
+            At(14 * hour, 324, 90);
+            At(14 * hour + 60, 0, 0);
+            view.Lifts = new ILiftView[] { tow };
+            At(16 * hour, 330, 95);
+            ExpectEqual(1, Told(ProblemList.ColdEvent), "each once a day");
+            ExpectEqual(1, Told(ProblemList.HungryEvent), "however the counts go");
+            List<ResortProblem> problems = ProblemList.Collect(view);
+            ExpectEqual(3, problems.Count, "the queue, the hungry and the cold");
+            ExpectEqual("330 guests went home hungry", problems[1].What, "each with its own count");
+            ExpectEqual("95 guests went home cold", problems[2].What, "under what sent them home");
+            foreach (ResortProblem problem in problems)
+                Expect(problem.Level == ProblemLevel.Warning && problem.Why.Length > 0 && problem.Helps.Length > 0, $"'{problem.What}' says why and what helps");
+            view.Today.Meals = 40;
+            Expect(ProblemList.Collect(view)[1].Why.Contains("in time"), "with a kitchen it was too far or too late");
+
+            // The three stand together, and the two leave by themselves; the queue's waits for the player.
+            var feed = new NotificationFeed(4);
+            feed.Update(events.All);
+            ExpectEqual(3, feed.Visible.Count, "none pushes another out");
+            Expect(feed.Visible[1].Kind == NotificationKind.Warning && !feed.Visible[1].HasPlace, "a warning without a place");
+            feed.Tick(NotificationFeed.PassingSeconds + 1);
+            feed.Update(events.All);
+            ExpectEqual(1, feed.Visible.Count, "gone after a minute");
+            ExpectEqual(1, feed.Visible[0].SubjectLiftId, "but not the queue's");
+
+            // Midnight clears the counts; the next days tell it again, and never twice in the feed.
+            view.Today = new GuestDay();
+            view.Lifts = none;
+            At(day + hour, 0, 0);
+            ExpectEqual(0, ProblemList.Collect(view).Count, "gone at midnight");
+            for (ulong next = 1; next <= 5; ++next)
+            {
+                view.Today = new GuestDay { Arrived = 500 };
+                At(next * day + 15 * hour, 400, 60);
+            }
+            ExpectEqual(1, Told(ProblemList.HungryEvent), "days that pass in seconds leave one entry");
+            ExpectEqual(6, events.All[events.All.Count - 1].When.Day, "the last day's");
+
+            // A restaurant that serves them: a few still miss it.
+            view.Today = new GuestDay { Arrived = 543, Meals = 516 };
+            At(7 * day + 15 * hour, 25, 0);
+            ExpectEqual(0, ProblemList.Collect(view).Count, "25 of 543 are few");
+        }
+
         private static void TheResortsPanelSaysWhatIsCounted()
         {
             var day = new GuestDay { SatisfactionPercent = 62, Meals = 14, FoodIncome = 124_000 };
@@ -778,8 +852,9 @@ namespace Kestrel.UI
         }
 
         // A view with just what the advance dialog reads.
-        private sealed class ClockOnly : IResortStateView
+        private sealed class ClockOnly : IResortStateView, IGuestDayView
         {
+            public GuestDay Today { get; set; }
             public ResortCalendar Cal = new ResortCalendar(1950, 1, 1, 8 * 3600 + 30 * 60);
             public ulong NowSeconds;
             public string Refusal;

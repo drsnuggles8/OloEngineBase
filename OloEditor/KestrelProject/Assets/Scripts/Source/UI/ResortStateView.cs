@@ -326,6 +326,8 @@ namespace Kestrel.UI
         public ulong SubjectBuilding { get; }
         /// <summary>Whether a click on it goes somewhere.</summary>
         public bool HasPlace => SubjectLiftId >= 0 || SubjectBuilding != 0;
+        /// <summary>It leaves by itself: the list of problems keeps saying it.</summary>
+        public bool Passes { get; set; }
 
         public ResortNotification(int id, NotificationKind kind, string text, ResortDate when, int subjectLiftId, ulong subjectBuilding = 0)
         {
