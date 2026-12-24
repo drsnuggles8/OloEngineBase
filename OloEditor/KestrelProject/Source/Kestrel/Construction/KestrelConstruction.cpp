@@ -204,13 +204,26 @@ namespace Kestrel::Construction
             return ledger ? Ledger::FindBook(*ledger, kBook) : nullptr;
         }
 
+        // As the HUD shows money (KestrelMoney.FormatMoney), rounded up: what is missing is never shown as less.
+        std::string WholeMoney(Money amount)
+        {
+            std::string digits = std::to_string((amount + Ledger::kMinorUnitsPerWhole - 1) / Ledger::kMinorUnitsPerWhole);
+            for (sizet at = digits.size(); at > 3;)
+            {
+                at -= 3;
+                digits.insert(at, ",");
+            }
+            return digits;
+        }
+
         Verdict CheckCash(const Scene& scene, Money cost)
         {
             const auto* book = Book(scene);
             if (!book)
                 return Verdict::Refuse("The resort has no account to pay from. Start a new game.");
-            if (cost > 0 && Ledger::Balance(*book, Ledger::Account::Cash) < cost)
-                return Verdict::Refuse("There is not enough money for this. Build something smaller, or wait until more guests have paid.");
+            if (const Money cash = Ledger::Balance(*book, Ledger::Account::Cash); cost > 0 && cash < cost)
+                return Verdict::Refuse(std::format("There is not enough money for this: {} missing. Build something smaller, or wait until more guests have paid.",
+                                                   WholeMoney(cost - cash)));
             return Verdict::Accept();
         }
 
