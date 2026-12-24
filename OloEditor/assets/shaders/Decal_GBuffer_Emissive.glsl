@@ -104,6 +104,12 @@ void main()
 
     vec3 localPos = (u_InverseDecalTransform * vec4(worldPos, 1.0)).xyz;
 
+    vec2 decalUV = localPos.xz + 0.5;
+    // The map is sampled BEFORE any discard too: texture() takes its mip level from the
+    // quad's four UVs, and a lane outside the box that already left has none. Mesa on
+    // Radeon then read the smallest mip and drew a line of its colour along the box's edge.
+    vec4 decalSample = texture(u_DecalEmissive, decalUV);
+
     if (abs(localPos.x) > 0.5 || abs(localPos.y) > 0.5 || abs(localPos.z) > 0.5)
         discard;
 
@@ -114,9 +120,6 @@ void main()
     // projection axis, such as walls under a top-down decal, are not covered.
     if (!oloDecalCoversReceiver(dpdx, dpdy, worldPos, u_InverseDecalTransform, u_DecalParams.y))
         discard;
-
-    vec2 decalUV = localPos.xz + 0.5;
-    vec4 decalSample = texture(u_DecalEmissive, decalUV);
 
     float fadeDistance = max(u_DecalParams.x, 0.001);
     float fadeX = smoothstep(0.0, fadeDistance, 0.5 - abs(localPos.x));
