@@ -957,4 +957,38 @@ namespace Kestrel::Tests
         lift.GroundSources.Reset();
         m_Scene->OnRuntimeStop();
     }
+
+    // The order of a real game: the origin has moved with the camera before the first lift is built, and does not
+    // move again. The build tools find the ground with a ray, so it must still be there after each building.
+    TEST_F(KestrelLevelGround, TheGroundStillAnswersARayAfterALiftIsBuiltAwayFromTheOrigin)
+    {
+        const auto slope = Slope(0.05f, 0.2f);
+        StartSlope(*m_Scene, slope, kFine, true);
+        m_Scene->OnRuntimeStart();
+        const glm::vec3 shift{ -3072.0f, 0.0f, 2048.0f };
+        m_Scene->RebaseOrigin(shift);
+        RunFrames(2);
+        const auto groundAnswers = [&](std::string_view when)
+        {
+            for (const glm::vec2 point : { glm::vec2(180, 40), glm::vec2(180, 200), glm::vec2(100, 100), glm::vec2(40, 220) })
+            {
+                RayCastInfo ray;
+                ray.m_Origin = glm::vec3(point.x, 500.0f, point.y) + shift;
+                ray.m_Direction = { 0, -1, 0 };
+                ray.m_MaxDistance = 1000.0f;
+                SceneQueryHit hit;
+                ASSERT_TRUE(m_Scene->GetPhysicsScene()->CastRay(ray, hit) && hit.HasHit()) << when << ": no ground at " << point.x << ", " << point.y;
+                EXPECT_NEAR(hit.m_Position.y, Height(*m_Scene, point), 0.05f) << when << ": " << point.x << ", " << point.y;
+            }
+        };
+        ASSERT_NO_FATAL_FAILURE(groundAnswers("before"));
+        Apply(*m_Scene, LiftTool::kBuildCommand, Lift(*m_Scene, "kestrel.lift.rope_tow", { 180, 40 }, { 180, 200 }));
+        RunFrames(2);
+        ASSERT_GT(std::abs(Height(*m_Scene, { 180, 37 }) - slope(180, 37)), 0.1f) << "the lift levelled no ground, so this proves nothing";
+        ASSERT_NO_FATAL_FAILURE(groundAnswers("after the lift"));
+        Apply(*m_Scene, C::kPlace, Building(*m_Scene, "kestrel.building.restaurant", 100, 100));
+        RunFrames(2);
+        ASSERT_NO_FATAL_FAILURE(groundAnswers("after the restaurant"));
+        m_Scene->OnRuntimeStop();
+    }
 } // namespace Kestrel::Tests
