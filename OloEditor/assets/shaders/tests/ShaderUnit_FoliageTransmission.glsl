@@ -58,6 +58,9 @@
 //                           away from the viewer whether the card leans towards
 //                           (.r) or away from (.g) the viewer.
 //   13 CARD, Y DOWN       — the same card with Vulkan's derivatives.
+//   14 CLOSE UP           — case 9 with a hundredth of a millimetre of leaf to
+//                           the pixel: the same frame, not the degenerate one.
+//   15 NO UVS             — a constant texcoord: .r = dot(mapped, N), exactly 1.
 //
 // Output channel usage (per case, meanings differ by column — the CPU side
 // names them):
@@ -192,6 +195,19 @@ void main()
         mat3 leaningOut = oloFoliageTangentFrameFrom(vec3(1.0, 0.0, 0.0), vec3(0.0, up, -up * lean), vec2(1.0, 0.0), vec2(0.0, up), N, front);
         result.r = dot(leaningIn[1], -towardsViewer);
         result.g = dot(leaningOut[1], -towardsViewer);
+    }
+    else if (caseIndex == 14)
+    {
+        vec3 N = vec3(0.0, 0.0, 1.0);
+        mat3 frame = oloFoliageTangentFrameFrom(vec3(1.0e-5, 0.0, 0.0), vec3(0.0, 1.0e-5, 0.0), vec2(1.0e-4, 0.0), vec2(0.0, 1.0e-4), N, N);
+        result.r = dot(frame[0], vec3(1.0, 0.0, 0.0));
+        result.g = dot(frame[1], vec3(0.0, 1.0, 0.0));
+    }
+    else if (caseIndex == 15)
+    {
+        vec3 N = vec3(0.0, 0.0, 1.0);
+        mat3 frame = oloFoliageTangentFrameFrom(vec3(0.01, 0.0, 0.0), vec3(0.0, 0.01, 0.0), vec2(0.0), vec2(0.0), N, N);
+        result.r = dot(normalize(frame * vec3(0.4, 0.4, 0.8)), N);
     }
 
     o_Color = result;

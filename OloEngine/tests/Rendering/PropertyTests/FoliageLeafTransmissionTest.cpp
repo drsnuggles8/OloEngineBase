@@ -76,6 +76,8 @@ namespace OloEngine::Tests
             CaseTangentsBack = 11,
             CaseCardYUp = 12,
             CaseCardYDown = 13,
+            CaseCloseUp = 14,
+            CaseNoUvs = 15,
             CaseCount
         };
 
@@ -241,6 +243,9 @@ namespace OloEngine::Tests
             EXPECT_NEAR(red(card), 1.0f, kUnitTolerance) << name << ": a card leaning towards the viewer turned its relief over.";
             EXPECT_NEAR(green(card), 1.0f, kUnitTolerance) << name << ": a card leaning away from the viewer turned its relief over.";
         }
+        EXPECT_NEAR(red(CaseCloseUp), 1.0f, kUnitTolerance) << "a leaf seen close up was taken for one without texcoords and lost its relief.";
+        EXPECT_NEAR(green(CaseCloseUp), 1.0f, kUnitTolerance) << "a leaf seen close up was taken for one without texcoords and lost its relief.";
+        EXPECT_NEAR(red(CaseNoUvs), 1.0f, kUnitTolerance) << "a surface without texcoords was tilted along the world's axes instead of keeping its normal.";
     }
 
 } // namespace OloEngine::Tests

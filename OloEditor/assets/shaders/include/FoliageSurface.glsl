@@ -198,8 +198,11 @@ mat3 oloFoliageTangentFrameFrom(vec3 dp1, vec3 dp2, vec2 duv1, vec2 duv2, vec3 N
     vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
 
     float maxLen = max(dot(T, T), dot(B, B));
-    if (maxLen <= 1e-12)
-        return mat3(vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), N);
+    // maxLen is (leaf per pixel * UV per pixel) squared: at 1e-12 a two metre leaf
+    // nearer than a metre counted as degenerate and lost its relief. Written `!(>)`
+    // so a NaN derivative takes the fallback too.
+    if (!(maxLen > 1e-20))
+        return mat3(vec3(0.0), vec3(0.0), N);
 
     float invMax = inversesqrt(maxLen);
     return mat3(T * invMax, B * invMax, N);
