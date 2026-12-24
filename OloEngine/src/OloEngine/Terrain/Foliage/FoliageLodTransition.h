@@ -283,7 +283,9 @@ namespace OloEngine::FoliageLod
                                              f32 meshEnd, f32 offset01, f32 spread, f32 hysteresis)
     {
         const f32 mesh = MeshCoverageLod(dist, prevDist, meshStart, meshEnd, offset01, spread, hysteresis);
-        if (!(middleEnd > 0.0f))
+        // A zero mesh band is a draw without meshes, whatever the layer has: a cards-only shadow
+        // view (#1580) gives every plant to the picture.
+        if (!(middleEnd > 0.0f) || !(meshEnd > 0.0f))
             return { mesh, mesh };
         const f32 nearShare = MeshCoverageLod(dist, prevDist, middleStart, middleEnd, offset01, spread, hysteresis);
         return { nearShare, nearShare > 0.0f ? 1.0f : mesh };

@@ -269,4 +269,29 @@ namespace OloEngine::Tests
         EXPECT_NEAR(layers[0].PopulationShare, 0.0f, 1e-6f);
         EXPECT_NEAR(layers[1].PopulationShare + layers[2].PopulationShare, 1.0f, 1e-6f);
     }
+
+    TEST(FoliageKinds, RockAndGroundCoverAreNoForest)
+    {
+        // Ground cover is grown around the camera one layer at a time, so its kinds would each grow all of it.
+        TArray<FoliageLayer> authored{ Forest() };
+        authored[0].Kinds.Add(Kind("Edge", 0.1f, 0.7f));
+        authored[0].CoverRadius = 40.0f;
+        EXPECT_EQ(FoliageKinds::Expand(authored).Num(), 1);
+        authored[0].CoverRadius = 0.0f;
+        EXPECT_EQ(FoliageKinds::Expand(authored).Num(), 2);
+
+        // A boulder in a clearing does not make it forest.
+        TArray<FoliageLayer> layers{ Forest() };
+        const auto trees = Place(layers, WithOpening(120.0f));
+        const auto alone = FoliageKinds::ForestEdge::Measure(layers, trees, glm::vec2(kExtent));
+        const glm::vec2 centre(0.5f * kExtent);
+        ASSERT_LT(alone.Depth(centre), 1.0f);
+        layers.Add(Forest());
+        layers[1].FollowsForest = false;
+        const auto withRock = Place(layers, WithOpening(120.0f));
+        ASSERT_GT(withRock[1].Num(), withRock[0].Num()) << "the rock stands in the opening too";
+        EXPECT_LT(FoliageKinds::ForestEdge::Measure(layers, withRock, glm::vec2(kExtent)).Depth(centre), 1.0f);
+        layers[1].FollowsForest = true;
+        EXPECT_GT(FoliageKinds::ForestEdge::Measure(layers, withRock, glm::vec2(kExtent)).Depth(centre), 50.0f) << "the control";
+    }
 } // namespace OloEngine::Tests

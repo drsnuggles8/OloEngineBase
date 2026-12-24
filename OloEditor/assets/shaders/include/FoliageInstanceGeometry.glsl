@@ -184,7 +184,9 @@ vec2 foliageMeshShares(float dist, float prevDist, vec2 middleBand, vec2 meshBan
                        float hysteresis)
 {
     float mesh = foliageMeshCoverageLod(dist, prevDist, meshBand.x, meshBand.y, offset01, spread, hysteresis);
-    if (middleBand.y <= 0.0)
+    // A zero mesh band is a draw without meshes, whatever the layer has: a cards-only shadow
+    // view (#1580) gives every plant to the picture.
+    if (middleBand.y <= 0.0 || meshBand.y <= 0.0)
         return vec2(mesh);
     float nearShare = foliageMeshCoverageLod(dist, prevDist, middleBand.x, middleBand.y, offset01, spread, hysteresis);
     return vec2(nearShare, nearShare > 0.0 ? 1.0 : mesh);

@@ -54,6 +54,7 @@
 #include <gtest/gtest.h>
 #include <stb_image/stb_image_write.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdlib>
@@ -252,6 +253,7 @@ namespace OloEngine::Tests
             auto& sun = light.AddComponent<DirectionalLightComponent>();
             sun.m_Direction = glm::normalize(glm::vec3(-0.3f, -0.9f, -0.2f));
             sun.m_Intensity = 3.0f;
+            sun.m_CastShadows = true;
 
             m_TerrainEntity = scene.CreateEntity("Terrain");
             auto& terrain = m_TerrainEntity.AddComponent<TerrainComponent>();
@@ -329,6 +331,49 @@ namespace OloEngine::Tests
         for (const auto& draw : foliage.m_Renderer->GetActiveLayerDrawInfo())
             whole += draw.InstanceCount;
         EXPECT_EQ(whole, plants) << "without a view the layer is whole";
+    }
+
+    // Ground cover is in no GPU cull. Beside a layer that is, its shadows once took that layer's draws.
+    TEST_F(GroundCoverViewTest, TheCoverCastsItsOwnShadowsBesideALayerThatIsCulled)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        EditorCamera camera(60.0f, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), 0.1f, 500.0f);
+        camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
+        camera.SetPose({ 128.0f, 6.0f, 128.0f }, 0.0f, 0.5f);
+        auto& foliage = m_TerrainEntity.GetComponent<FoliageComponent>();
+        const auto frame = [&](bool casts)
+        {
+            foliage.m_Layers[0].CastShadows = casts;
+            foliage.m_NeedsRebuild = true;
+            for (int i = 0; i < 60 && (i < 4 || !foliage.m_Renderer || foliage.m_Renderer->IsRebuilding()); ++i)
+                RunEditorFrames(camera, 1);
+            RunEditorFrames(camera, 4);
+            EXPECT_GT(foliage.m_Renderer->GetTotalInstanceCount(), 1000u);
+            std::vector<u8> pixels;
+            auto fb = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::SceneColor);
+            if (fb)
+                ReadbackRgba8(fb->GetColorAttachmentHandle(0), kWidth, kHeight, pixels);
+            return pixels;
+        };
+        const auto shadowed = [&]()
+        {
+            const auto with = frame(true);
+            const auto without = frame(false);
+            EXPECT_EQ(with.size(), without.size());
+            int darker = 0;
+            for (sizet i = 0; i + 3 < std::min(with.size(), without.size()); i += 4)
+                darker += with[i + 1] + 6 < without[i + 1] ? 1 : 0;
+            return darker;
+        };
+        const int alone = shadowed();
+        ASSERT_GT(alone, 1000) << "the cover casts no shadow that shows, so this proves nothing";
+        FoliageLayer sparse = foliage.m_Layers[0];
+        sparse.Name = "Culled";
+        sparse.CoverRadius = 0.0f;
+        sparse.Density = 0.002f;
+        foliage.m_Layers.Add(sparse);
+        const int beside = shadowed();
+        EXPECT_NEAR(static_cast<f32>(beside), static_cast<f32>(alone), 0.25f * static_cast<f32>(alone));
     }
 
     // Deep snow takes the plants away, and they come back with the ground: when the snow map

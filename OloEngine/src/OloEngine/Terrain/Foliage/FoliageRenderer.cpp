@@ -3733,8 +3733,13 @@ namespace OloEngine
             }
             // Another map has another revision, so a replaced one is noticed too.
             const u64 snowRevision = snow ? snow->GetRevision() : 0u;
-            if (!changed && cover.SnowRevision == snowRevision && data.InstanceCount == cover.Shown)
+            // A mesh that streams in makes the plants, and so the squares' boxes, larger than their cards.
+            if (!changed && cover.SnowRevision == snowRevision && data.InstanceCount == cover.Shown &&
+                Math::BitwiseEqual(cover.Profile, data.BoundsProfile) && Math::BitwiseEqual(cover.Transform, m_TerrainTransform))
                 continue;
+            cover.Profile = data.BoundsProfile;
+            cover.Transform = m_TerrainTransform;
+            ++m_CoverRevision;
             cover.SnowRevision = snowRevision;
             shown.Reset();
             cover.Squares.Reset();
@@ -4586,6 +4591,7 @@ namespace OloEngine
         }
         // The table and every view slot's refs name plants that are gone.
         m_Table.SetSource({});
+        m_Cover.clear();
         RetireCulledViews();
         for (auto& layer : m_Layers)
         {
@@ -4892,6 +4898,12 @@ namespace OloEngine
             mix(&layer.FadeStartDistance, sizeof(layer.FadeStartDistance));
             mix(&layer.MeshViewDistance, sizeof(layer.MeshViewDistance));
             mix(&layer.MeshFadeStartDistance, sizeof(layer.MeshFadeStartDistance));
+            mix(&layer.MiddleMeshDistance, sizeof(layer.MiddleMeshDistance));
+            mix(&layer.MiddleMeshFadeStartDistance, sizeof(layer.MiddleMeshFadeStartDistance));
+            mix(&layer.MiddleIndexCount, sizeof(layer.MiddleIndexCount));
+            // Ground cover follows the camera and has no part in the registry's generation.
+            if (layer.CastShadows && m_Cover.contains(index))
+                mix(&m_CoverRevision, sizeof(m_CoverRevision));
             mix(&layer.ImpostorStartDistance, sizeof(layer.ImpostorStartDistance));
             mix(&layer.ImpostorTransitionBand, sizeof(layer.ImpostorTransitionBand));
             mix(&layer.AlphaCutoff, sizeof(layer.AlphaCutoff));
@@ -5182,7 +5194,8 @@ namespace OloEngine
                 // otherwise. Both are correct frames; only the second costs the
                 // vertex work of every plant on the island.
                 const Ref<VertexArray>& culledVAO = draw.IsAuthoredMesh ? arrays.Mesh : arrays.Card;
-                const bool indirect = shadowViewCulled && culledVAO && part < shadowView.Resources.PartCount;
+                // Ground cover is in no cull: its place in FirstPart is the next layer's draw.
+                const bool indirect = shadowViewCulled && culledVAO && part < shadowView.Resources.PartCount && !m_Cover.contains(layerIndex);
                 if (!indirect && !layer.AllRefs)
                     continue; // DispatchShadowViewCulling makes these before the region records; it logged why it could not
 

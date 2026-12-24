@@ -1212,12 +1212,15 @@ namespace OloEngine
             TArray<FSquare> Squares; // in the order of their refs
             std::map<std::pair<i32, i32>, TArray<FoliagePlacement::Placement>> Tiles;
             u64 SnowRevision = ~0ull;
-            u32 Shown = 0; // plants uploaded; the layer holds fewer once a rebuild replaced it
+            FoliageBoundsProfile Profile; // what the squares' boxes were made with
+            glm::mat4 Transform{ 1.0f };  // what the snow was read through
+            u32 Shown = 0;                // plants uploaded; the layer holds fewer once a rebuild replaced it
             // The plants of this layer alone, replaced as a whole. Its draws are direct, with the
             // refs in FoliageLayerRenderData::AllRefs square by square.
             FFoliageResidentTable Table;
         };
         std::map<i32, FCoverLayer> m_Cover; // by layer index; every other layer is in m_Table
+        u64 m_CoverRevision = 0;             // counts what m_Cover uploaded
         [[nodiscard]] const FFoliageResidentTable& TableOf(i32 layer) const;
         TArray<FoliageLayer> m_CoverLayers; // what m_Cover was grown from
         u32 m_PublishedResolution = 0;

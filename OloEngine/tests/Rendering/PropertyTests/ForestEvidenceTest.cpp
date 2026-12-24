@@ -66,6 +66,7 @@
 #include <string>
 #include <thread>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace OloEngine::Tests
@@ -697,6 +698,11 @@ namespace OloEngine::Tests
         {
             post.TAAEnabled = temporal;
             Renderer3D::ApplyRendererSettings();
+            // One picture a pixel is for a layer that dissolves (#2204). KESTREL's are solid, so the arm with a
+            // temporal resolve is the one that draws it; the other compares the cropped card alone.
+            bool changedFade = false;
+            for (auto& layer : foliage.m_Layers)
+                changedFade |= std::exchange(layer.LodSolidFade, !temporal) == temporal;
             for (const sizet pose : { sizet{ 1 }, sizet{ 2 }, sizet{ 4 } })
             {
                 const std::string name = std::string(kStrategyPoses[pose].Name) + (temporal ? "_TAA" : "");
@@ -707,7 +713,7 @@ namespace OloEngine::Tests
                 {
                     Levers::SetFoliageNoFarLevels(arm == 0);
                     const f32 least = arm == 2 ? 14.0f : 0.0f;
-                    if (!Math::BitwiseEqual(foliage.m_Layers[0].MinScreenHeight, least))
+                    if (std::exchange(changedFade, false) || !Math::BitwiseEqual(foliage.m_Layers[0].MinScreenHeight, least))
                     {
                         for (auto& layer : foliage.m_Layers)
                             layer.MinScreenHeight = least;

@@ -590,6 +590,19 @@ namespace OloEngine
         }
     }
 
+    // A coarse shadow level draws cards only (#1580) and says so with a zero mesh band. The near-to-middle
+    // band is still the layer's, and once took every plant within it away from the card: no shadow near by.
+    TEST(FoliageLodTransitionContract, AViewWithoutMeshesGivesEveryPlantToThePicture)
+    {
+        for (f32 dist = 0.0f; dist < 140.0f; dist += 0.5f)
+        {
+            const auto shares = FoliageLod::SharesAt(dist, dist, 30.0f, 40.0f, 0.0f, 0.0f, 0.4f, 6.0f, 0.0f);
+            for (const f32 dither : { 0.0f, 0.5f, 0.999f })
+                ASSERT_TRUE(FoliageLod::LevelKeeps(false, FoliageLod::LevelShare(FoliageLod::kPictureLevel, shares), dither)) << dist;
+        }
+        EXPECT_GT(FoliageLod::SharesAt(35.0f, 35.0f, 30.0f, 40.0f, 85.0f, 120.0f, 0.4f, 6.0f, 0.0f).Mesh, 0.99f) << "the control: with meshes the card is empty there";
+    }
+
     // ── Far levels (#2093) ──────────────────────────────────────────────────
 
     TEST(FoliageLodTransitionContract, APlantStopsAtItsLeastHeightOnTheScreen)
