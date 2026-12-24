@@ -256,7 +256,7 @@ layout(std140, binding = 56) uniform OloHeapOffsetBlock
 // THE PER-MATERIAL LANE NAMES — OUTSIDE `#ifdef OLO_BINDLESS` ON PURPOSE.
 //
 // Two bindless arms read these lanes now: the GL one (OLO_BINDLESS, uvec2
-// handles) and the Vulkan one (OLO_VULKAN, GL_EXT_descriptor_heap byte offsets
+// handles) and the Vulkan one (OLO_VULKAN, GL_EXT_descriptor_heap indices
 // — ADR 0011 amendment (96)). Both index the SAME `u_MaterialHeapOffsets[3]`
 // block, written once by CommandDispatch::WriteMaterialHeapOffsets, so the lane
 // layout must have exactly one definition. Leaving these inside the
@@ -287,7 +287,7 @@ layout(std140, binding = 56) uniform OloHeapOffsetBlock
 // bakes sampler state into its uvec2 handle, so a GL offset is a complete
 // descriptor and this lane means nothing there — CommandDispatch leaves it at
 // kNullHeapOffset. GL_EXT_descriptor_heap splits texture from sampler, so the
-// Vulkan arm needs the sampler's byte offset as well. ONE lane covers every mipped
+// Vulkan arm needs the sampler's index as well. ONE lane covers every mipped
 // map because HeapBinding::MaterialSurfaceSampler() is one state for all of them,
 // and it is frame-uniform rather than per-material. [2].w was the block's reserved
 // unused lane (amendment (96)). A map with a single mip level takes the second lane,

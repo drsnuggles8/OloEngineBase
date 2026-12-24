@@ -4,8 +4,8 @@
 // =============================================================================
 // MaterialHeapLanesTest -- #2108, Vulkan material maps without the engine heap.
 //
-// Vulkan's material shaders sample through byte offsets into the backend's
-// resource heap. The resolvers that produce those offsets used to ask the
+// Vulkan's material shaders sample through indices into the backend's
+// resource heap. The resolvers that produce those indices used to ask the
 // ENGINE descriptor heap (RHI::DescriptorHeap) for its backend. With that heap
 // shut down, or its install refused, they answered "unsupported", and the
 // OpenGL path wrote its null, 0, into every lane. Byte 0 of the resource heap

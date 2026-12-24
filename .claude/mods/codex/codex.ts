@@ -2205,6 +2205,24 @@ export async function postToolUse(input: HookInput, deps: Deps): Promise<HookOut
 const STOP_TAIL_LINES = 25
 
 /**
+ * The checkout's `claude-stop-check.py`, which leaves out what cannot have changed since the last
+ * run that passed. A checkout from before it, or a box without Python 3.11, runs everything.
+ */
+async function endOfTurnCheck(top: string, deps: Deps) {
+  const script = join(top, '.claude', 'hooks', 'claude-stop-check.py')
+  if (existsSync(script)) {
+    for (const python of PYTHONS) {
+      // Passes over an old Python and the Microsoft Store's stand-in for one.
+      const probe = await deps.run([python, '-c', 'import sys; sys.exit(sys.version_info < (3, 11))'], { cwd: top, timeoutMs: 30_000 })
+      if (probe.exitCode === 0) {
+        return deps.run([python, script], { cwd: top, timeoutMs: 540_000 })
+      }
+    }
+  }
+  return deps.run(['pre-commit', 'run', '--all-files'], { cwd: top, timeoutMs: 540_000 })
+}
+
+/**
  * Claude Code's Stop hook (`.claude/hooks/claude-stop-hook.ps1`) runs `pre-commit run
  * --all-files` at the end of every turn (CLAUDE.md, Definition of done 1). Here the same run
  * hands an unclean result back to the agent once, as a continuation, so an unattended `codex
@@ -2216,7 +2234,7 @@ export async function stop(input: HookInput, deps: Deps): Promise<HookOutput | u
   if (top === undefined || !existsSync(join(top, '.pre-commit-config.yaml')) || !existsSync(join(top, '.claude', 'hooks', 'claude-stop-hook.ps1'))) {
     return undefined
   }
-  const r = await deps.run(['pre-commit', 'run', '--all-files'], { cwd: top, timeoutMs: 540_000 })
+  const r = await endOfTurnCheck(top, deps)
   if (r.exitCode === 0) {
     return undefined
   }
