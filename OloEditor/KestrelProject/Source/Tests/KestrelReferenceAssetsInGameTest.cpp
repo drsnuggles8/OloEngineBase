@@ -35,6 +35,7 @@
 #include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
 #include "Kestrel/Weather/KestrelWeather.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
 
 #include "OloEngine/Core/Environment.h"
 #include "OloEngine/Renderer/MeshSource.h"
@@ -524,14 +525,35 @@ namespace Kestrel::Tests
                 for (const Building& building : buildings)
                     EXPECT_EQ(C::HasRoofSnow(*scene, building.Record), std::optional(roof)) << building.Name;
             };
-            draw("placed in the snow", true);
-            auto& grid = Snow::Find(*scene)->Grid;
-            const auto winter = grid;
-            for (auto& cell : grid.Cells())
+            const auto setSky = [&](f32 cloud, f32 millimetres)
+            {
+                auto& today = Weather::Find(*scene)->Today;
+                for (auto* sky : { &today.Station, &today.Summit })
+                {
+                    sky->TemperatureC = -6.0f;
+                    sky->PrecipitationMm = millimetres;
+                    sky->CloudFraction = cloud;
+                    sky->WindMetresPerSecond = 1.0f;
+                }
+                today.PrecipitationStartHour = static_cast<u32>(Clock::Now(*scene) % kDay / 3'600);
+                today.PrecipitationHours = 2;
+            };
+            const auto passAnHour = [&]
+            { ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, (Clock::Now(*scene) / 3'600 + 1) * 3'600, 0)); };
+            // The shown sun follows a time jump at a capped pace, and the weather blends in.
+            const auto settle = [&]
+            {
+                for (int i = 0; i < 12; ++i)
+                    scene->OnUpdateRuntime(Timestep{ 1.0f });
+            };
+            draw("the first of each kind, with both models", true);
+            // A thaw took everything; then it snows while the scene runs.
+            for (auto& cell : Snow::Find(*scene)->Grid.Cells())
                 cell.Snow = {};
-            draw("the snow is gone", false);
-            grid = winter;
-            draw("and back", true);
+            setSky(0.05f, 0.0f);
+            ASSERT_NO_FATAL_FAILURE(passAnHour());
+            draw("an hour later on bare ground", false);
+            settle();
 
             const auto beside = [&](glm::vec3 at, f32 dx, f32 dz, f32 above)
             {
@@ -554,6 +576,16 @@ namespace Kestrel::Tests
             }
             const glm::vec3 middle = (buildings[0].Foot + buildings[2].Foot) * 0.5f;
             views.push_back({ "Roof_All_Strategy", middle + 130.0f * glm::vec3(0.0f, std::sin(kStrategyPitch), std::cos(kStrategyPitch)), middle });
+            const std::vector<View> before{ { "Roof_Restaurant_0_BeforeTheSnowfall", views[0].Eye, views[0].Target } };
+            ASSERT_NO_FATAL_FAILURE(TakePictures(*scene, device, vulkan, before, [] {}));
+            scene->SetRenderingEnabled(false);
+            setSky(1.0f, 60.0f);
+            for (int hour = 0; hour < 2; ++hour)
+                ASSERT_NO_FATAL_FAILURE(passAnHour());
+            std::cout << "[Roofs] " << Snow::DepthAt(*scene, { buildings[0].Foot.x, buildings[0].Foot.z }) << " m fell in two hours\n";
+            draw("after the snowfall", true);
+            setSky(0.05f, 0.0f);
+            settle();
             ASSERT_NO_FATAL_FAILURE(TakePictures(*scene, device, vulkan, views, [] {}));
         }
 

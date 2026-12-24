@@ -17,6 +17,8 @@
 #include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
+#include "Kestrel/Weather/KestrelWeather.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
 
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
@@ -41,6 +43,30 @@ namespace Kestrel::Tests
             EXPECT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets/Scenes/KestrelStart.olo"));
             scene->PinGameContent();
             return scene;
+        }
+
+        // Frost, no wind, and this much water falling as snow in the next `hours`.
+        void SetWeather(Scene& scene, f32 millimetres, u32 hours)
+        {
+            auto* weather = Weather::Find(scene);
+            ASSERT_NE(weather, nullptr);
+            auto& today = weather->Today;
+            for (auto* sky : { &today.Station, &today.Summit })
+            {
+                sky->TemperatureC = -8.0f;
+                sky->PrecipitationMm = millimetres;
+                sky->CloudFraction = millimetres > 0.0f ? 1.0f : 0.5f;
+                sky->WindMetresPerSecond = 0.5f;
+            }
+            today.PrecipitationStartHour = static_cast<u32>(Clock::Now(scene) % kSecondsPerDay / 3'600);
+            today.PrecipitationHours = hours;
+        }
+
+        // An hour goes by, as in the running game, and the buildings are drawn.
+        void PassAnHour(Scene& scene)
+        {
+            ASSERT_NO_FATAL_FAILURE(ConstructionFixture::AdvanceTo(scene, (Clock::Now(scene) / 3'600 + 1) * 3'600, 0));
+            C::DrawBuildings(scene);
         }
 
         // The same depth of old snow everywhere.
@@ -111,21 +137,39 @@ namespace Kestrel::Tests
             bool Roof;
             const char* Why;
         };
-        for (const auto& [millimetres, roof, why] : { Step{ 50, true, "less, but enough" }, Step{ 30, false, "melted" }, Step{ 70, false, "a dusting" },
-                                                      Step{ 90, true, "a snowfall" }, Step{ 0, false, "bare ground" } })
+        ASSERT_NO_FATAL_FAILURE(SetWeather(*scene, 0.0f, 1));
+        for (const auto& [millimetres, roof, why] : { Step{ 50, true, "less, but enough" }, Step{ 30, false, "melted" }, Step{ 65, false, "a dusting" },
+                                                      Step{ 110, true, "enough again" }, Step{ 0, false, "bare ground" } })
         {
             SCOPED_TRACE(why);
             ASSERT_NO_FATAL_FAILURE(LaySnow(*scene, millimetres));
             EXPECT_NEAR(Snow::DepthAt(*scene, FirstDescent::Metres(FirstDescent::kBase)), static_cast<f32>(millimetres) * 0.001f, 1e-4f);
-            C::DrawBuildings(*scene);
+            ASSERT_NO_FATAL_FAILURE(PassAnHour(*scene));
             EXPECT_EQ(C::HasRoofSnow(*scene, hut), std::optional(roof));
         }
+
+        // The first snowfall of a winter, hour by hour: the roof turns white once, when enough lies.
+        ASSERT_NO_FATAL_FAILURE(SetWeather(*scene, 60.0f, 12));
+        const glm::vec3 centre = C::Find(*scene)->Records.Last().Center;
+        bool roof = false;
+        u32 changes = 0;
+        for (u32 hour = 0; hour < 10; ++hour)
+        {
+            SCOPED_TRACE(hour);
+            ASSERT_NO_FATAL_FAILURE(PassAnHour(*scene));
+            const f32 depth = Snow::DepthAt(*scene, { centre.x, centre.z });
+            const bool expected = C::KeepsRoofSnow(roof, depth);
+            EXPECT_EQ(C::HasRoofSnow(*scene, hut), std::optional(expected)) << depth << " m";
+            changes += expected != roof ? 1u : 0u;
+            roof = expected;
+        }
+        EXPECT_TRUE(roof) << "ten hours of heavy snowfall";
+        EXPECT_EQ(changes, 1u);
 
         for (const i32 millimetres : { 300, 0 })
         {
             SCOPED_TRACE(millimetres);
             ASSERT_NO_FATAL_FAILURE(LaySnow(*scene, millimetres));
-            C::DrawBuildings(*scene);
             const auto before = StateDigest::Compute(*scene);
             const auto save = SaveGameSerializer::CaptureSceneState(*scene);
             auto loaded = StartScene();

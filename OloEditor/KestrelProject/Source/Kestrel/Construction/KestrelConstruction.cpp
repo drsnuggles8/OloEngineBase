@@ -1698,13 +1698,8 @@ namespace Kestrel::Construction
             if (!site)
                 return;
             const Application* app = Application::TryGet();
-            const bool drawn = app && !app->IsHeadless();
-            if (site->ProjectedRevision != site->Revision || (drawn && RoofsChange(scene, *site)))
-            {
-                if (drawn)
-                    SyncVisuals(scene, *site);
-                site->ProjectedRevision = site->Revision;
-            }
+            if (app && !app->IsHeadless())
+                DrawBuildings(scene);
             ProjectTrails(scene, *site);
         }
 
@@ -2212,8 +2207,11 @@ namespace Kestrel::Construction
 
     void DrawBuildings(Scene& scene)
     {
-        if (const Site* site = Find(std::as_const(scene)))
-            SyncVisuals(scene, *site);
+        Site* site = FindWritable(scene);
+        if (!site || (site->ProjectedRevision == site->Revision && !RoofsChange(scene, *site)))
+            return;
+        SyncVisuals(scene, *site);
+        site->ProjectedRevision = site->Revision;
     }
 
     std::optional<bool> HasRoofSnow(const Scene& scene, u64 id)

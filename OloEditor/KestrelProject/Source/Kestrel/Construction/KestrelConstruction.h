@@ -200,8 +200,8 @@ namespace Kestrel::Construction
     inline constexpr f32 kRoofSnowFrom = 0.08f;
     inline constexpr f32 kRoofSnowUntil = 0.04f;
     [[nodiscard]] bool KeepsRoofSnow(bool shown, f32 depthMetres);
-    // Brings the drawn buildings up to date with the site and the snow. The game does it itself after
-    // every change of the site and every hour of snow; a capture without an application calls it.
+    // Brings the drawn buildings up to date: after a change of the site, and once for every hour of snow.
+    // The game calls it every step while it has a window; a test or a capture without one calls it itself.
     void DrawBuildings(OloEngine::Scene& scene);
     // Whether a building is drawn as one with snow on its roof; nothing while it is not drawn.
     [[nodiscard]] std::optional<bool> HasRoofSnow(const OloEngine::Scene& scene, u64 id);
