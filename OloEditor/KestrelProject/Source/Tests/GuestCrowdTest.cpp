@@ -1516,6 +1516,7 @@ namespace Kestrel::Tests
                     last = proxy;
                     const glm::vec2 ahead(std::sin(proxy.Yaw), std::cos(proxy.Yaw));
                     const f32 rise = -(proxy.Ground.x * ahead.x + proxy.Ground.z * ahead.y) / proxy.Ground.y;
+                    EXPECT_LT(proxy.Position.y - *ground({ proxy.Position.x, proxy.Position.z }), 0.121f) << way << " " << turned << " " << i;
                     f32 nearest = 1.0f;
                     for (const f32 end : { -0.9f, -0.6f, -0.3f, 0.0f, 0.3f, 0.6f, 0.9f })
                     {
@@ -1527,7 +1528,7 @@ namespace Kestrel::Tests
                 }
             }
         EXPECT_LT(fastest, 0.08f) << "140 degrees a second";
-        EXPECT_GT(lowest, -0.01f) << "and no part of the skis goes under";
+        EXPECT_GT(lowest, -0.45f) << "the tips go into so steep a bank, no further than its steepness asks";
         EXPECT_LT(highest, 0.01f) << "nor do they fly: something of them touches";
     }
 

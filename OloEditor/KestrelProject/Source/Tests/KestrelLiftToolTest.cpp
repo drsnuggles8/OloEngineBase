@@ -1583,6 +1583,8 @@ namespace Kestrel::Tests
                 f32 steepest = 0.0f;
                 f32 buried = 0.0f;
                 std::array<u32, 2> onSnow{}, rough{}; // boots and ends of the skis, and between them
+                f32 boots = 0.0f;
+                u32 lifted = 0;
                 f32 highest = 0.0f, tipping = 0.0f;
                 std::string tipped;
                 u32 people = 0, floating = 0;
@@ -1636,6 +1638,11 @@ namespace Kestrel::Tests
                                     // One end over it is no fault: on the edge of levelled ground a stiff ski's is in the air.
                                     lowest = std::min(lowest, tip.y - *ground);
                                     buried = std::max(buried, *ground - tip.y);
+                                    if (end == 0.0f)
+                                    {
+                                        boots = std::max(boots, tip.y - *ground);
+                                        lifted += tip.y - *ground > 0.125f;
+                                    }
                                     // Counted on their own: between them it lies on an edge, or the edge comes up through it.
                                     const sizet between = std::abs(std::abs(end) - 0.45f) < 0.2f ? 1 : 0;
                                     rough[between] += *ground - tip.y > 0.03f;
@@ -1691,13 +1698,16 @@ namespace Kestrel::Tests
                 EXPECT_GE(left.size(), 20u);
                 EXPECT_EQ(steepest > 0.05f, slope) << "whoever is on the snow has the skis on it: " << steepest;
                 // A ski is stiff: it bridges the edge of a station's levelled ground.
-                EXPECT_LT(buried, 0.12f) << "metres some of a ski is under the snow";
+                // At the foot of a bank the tips go into it; the boots stay near the snow.
+                EXPECT_LT(buried, 0.30f) << "metres some of a ski is under the snow";
                 EXPECT_LT(20 * rough[0], onSnow[0] + 1) << "boots and ends more than 3 cm under it, of " << onSnow[0];
                 EXPECT_LT(20 * rough[1], onSnow[1] + 1) << "places between them more than 3 cm under it, of " << onSnow[1];
                 // The most a whole person may turn before one sees it (the movement review's limit).
                 EXPECT_LT(tipping, 3.1415927f) << "radians a second the snow tilts under " << tipped;
                 // But something of every ski touches.
                 EXPECT_LT(highest, 0.12f) << "metres somebody is over the snow, skis and all";
+                EXPECT_LT(boots, 0.30f) << "metres somebody's boots are over the snow";
+                EXPECT_LT(20 * lifted, people + 1) << "times somebody's boots are more than 12 cm over it, of " << people;
                 EXPECT_LT(20 * floating, people + 1) << "times somebody is more than 3 cm over it, of " << people;
                 EXPECT_TRUE(type.contains("chair") || onSnow[0] > 1'000u);
                 // Everybody holds what draws them up, with the hand on that side.

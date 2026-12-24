@@ -1388,6 +1388,8 @@ namespace Kestrel::LiftVisuals
         // Not lifted to what is beyond the ski: beside a bank people stood a hand's breadth in the air.
         for (i32 i = -half; i <= half; ++i)
             out.Height = std::max(out.Height, heights[static_cast<sizet>(i + reach)] - out.Rise * static_cast<f32>(i) * step);
+        // Stiff skis from the level to a bank carried people who queue there 30 cm up, as on a plank.
+        out.Height = std::min(out.Height, heights[static_cast<sizet>(reach)] + kBootsOver);
         return out;
     }
 
