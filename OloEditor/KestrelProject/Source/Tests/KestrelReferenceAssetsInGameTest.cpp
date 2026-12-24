@@ -265,6 +265,11 @@ namespace Kestrel::Tests
                 ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kTest, C::ObjectCommand{ record }));
             };
             u64 lift = 0, slopeLift = 0;
+            // The natural ground: a station is given level ground when it is built, more of it for some lifts (#2157).
+            const glm::vec2 uphill = 4.0f * glm::normalize(kind->SlopeTop - kSlopeBottom);
+            const auto above = C::GroundHeight(*scene, kSlopeBottom + uphill), below = C::GroundHeight(*scene, kSlopeBottom - uphill);
+            ASSERT_TRUE(above && below);
+            EXPECT_GT(*above - *below, 0.6f) << "this is the picture of a station on a slope";
             ASSERT_NO_FATAL_FAILURE(build(kLiftBottom, kind->Top, lift));
             ASSERT_NO_FATAL_FAILURE(build(kSlopeBottom, kind->SlopeTop, slopeLift));
             std::array<glm::vec3, 4> offices{};
@@ -354,19 +359,13 @@ namespace Kestrel::Tests
                     EXPECT_NEAR(station.Origin.y, groundAt(station.Origin.x, station.Origin.z), 0.05f) << "each stands on the ground under its wheel";
                 }
             }
-            // Both stations of the second lift do stand on a slope: metres of fall over the 8 m a station covers.
             const auto& slopeLine = lifts.Lines.at(slopeLift);
             std::array<glm::vec3, 2> slope{};
             for (sizet end = 0; end < slope.size(); ++end)
             {
                 slope[end] = slopeLine.Stations[end].Origin;
-                const glm::vec2 up(glm::normalize(kind->SlopeTop - kSlopeBottom));
-                // Beyond the ground that was levelled for it (#2157).
-                const f32 fall = groundAt(slope[end].x + 14.0f * up.x, slope[end].z + 14.0f * up.y) - groundAt(slope[end].x - 14.0f * up.x, slope[end].z - 14.0f * up.y);
                 std::cout << "[InGame] slope " << (end == 0 ? "valley" : "top") << " station at " << slope[end].x << ", " << slope[end].z << ", ground " << slope[end].y
-                          << ", falls " << fall << " m in 28\n";
-                if (end == 0)
-                    EXPECT_GT(fall, 2.0f) << "this is the picture of a station on a slope";
+                          << "\n";
             }
             glm::vec3 chair(0.0f);
             f32 nearest = 1.0e9f;

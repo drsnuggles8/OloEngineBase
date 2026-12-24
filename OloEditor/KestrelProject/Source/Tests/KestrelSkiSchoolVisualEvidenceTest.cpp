@@ -33,6 +33,7 @@
 #include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/SceneSerializer.h"
+#include "OloEngine/Scene/SceneTransition.h"
 
 #include <gtest/gtest.h>
 
@@ -78,6 +79,8 @@ namespace Kestrel::Tests
         scene->PinGameContent();
         // Midwinter, with the snow of the autumn before it: runs need it to open (#2169).
         scene->PrepareNewGameWorld({ .Seed = std::nullopt, .Data = World::MidwinterStart() });
+        // The scene's own exposure and tone curve, as the game applies them.
+        SceneTransition::ApplySceneRenderSettings(*scene);
         scene->OnRuntimeStart();
         struct StopRuntimeOnExit
         {

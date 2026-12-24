@@ -364,7 +364,7 @@ namespace Kestrel::Tests
         };
 
         SyntheticInput::SetMousePosition(pointer);
-        step(20);
+        step(180); // from the night the world begins in to daylight: else the light alone changes every pixel
         const auto before = save("Draw_0_Before");
         press(Key::T);
         const i32 records = C::Find(*scene)->Records.Num();

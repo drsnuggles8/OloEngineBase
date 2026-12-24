@@ -39,6 +39,7 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Scene/SceneSerializer.h"
+#include "OloEngine/Scene/SceneTransition.h"
 #include "OloEngine/Scripting/C#/ScriptEngine.h"
 
 #include <gtest/gtest.h>
@@ -175,6 +176,8 @@ namespace Kestrel::Tests
             const auto arrival = Env::Get("OLO_KESTREL_THEME_ARRIVAL");
             const bool onSnow = arrival == "snow";
             scene->PrepareNewGameWorld(onSnow ? GameNewWorldParams{ .Seed = std::nullopt, .Data = World::MidwinterStart() } : BareJanuary());
+            // The scene's own exposure and tone curve, as the game applies them.
+            SceneTransition::ApplySceneRenderSettings(*scene);
             scene->OnRuntimeStart();
             // A fatal assertion returns early: stop Play while the scene and the device are alive, so
             // the shared script runtime lets go of this scene before it is destroyed.

@@ -36,6 +36,7 @@
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Scene/SceneSerializer.h"
+#include "OloEngine/Scene/SceneTransition.h"
 #include "OloEngine/Scripting/C#/ScriptEngine.h"
 
 #include <gtest/gtest.h>
@@ -102,6 +103,8 @@ namespace Kestrel::Tests
                 Renderer3D::OnWindowResize(kCaptureWidth, kCaptureHeight);
                 scene->SetUIOverlay(&DrawScreens);
                 scene->PinGameContent();
+                // The scene's own exposure and tone curve, as the game applies them.
+                SceneTransition::ApplySceneRenderSettings(*scene);
                 scene->OnRuntimeStart();
                 Instance = std::move(scene);
             }
