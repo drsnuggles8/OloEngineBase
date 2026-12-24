@@ -453,15 +453,61 @@ namespace OloEngine::Tests::Film
         scene->CreateEntity("Valley").AddComponent<TerrainComponent>().m_StreamingEnabled = true;
         Entity ramp = AddForest(*scene, WriteCone().string());
         ramp.GetComponent<TagComponent>().Tag = "Ramp";
-        ramp.GetComponent<TransformComponent>().SetRotationEuler({ glm::radians(10.0f), 0.0f, 0.0f });
+        ramp.GetComponent<TransformComponent>().SetRotationEuler({ glm::radians(-10.0f), 0.0f, 0.0f });
         Clearance clearance(*scene, 0.5f, {});
         (void)clearance.Check({ 128, 200, 128 }); // well above the one readable surface
+        // Low enough to look for plants: those of the tilted terrain are not reported after the
+        // note that says they were not checked.
+        Entity hill = scene->FindEntityByName("Hill");
+        hill.GetComponent<FoliageComponent>().m_Layers[0].Density = 0.0f; // every tree is the ramp's
+        Clearance low(*scene, 0.5f, {});
+        const auto& tilted = ramp.GetComponent<TerrainComponent>();
+        TArray<FoliagePlacement::Placement> trees;
+        FoliagePlacement::GenerateLayer(ramp.GetComponent<FoliageComponent>().m_Layers[0], 0, tilted.m_TerrainData->GetHeightData(), 33,
+                                        FoliagePlacement::MaskSnapshot{}, kExtent, kExtent, 100.0f, trees);
+        const glm::mat4 leaning = scene->ComputeWorldTransform(ramp);
+        u32 reached = 0;
+        for (const auto& tree : trees)
+        {
+            const glm::vec3 crown(leaning * glm::vec4(glm::vec3(tree.m_Row.PositionScale) + glm::vec3(0, 4, 0), 1.0f));
+            if (crown.x < 0 || crown.x > kExtent || crown.z < 0 || crown.z > kExtent || crown.y < 51 || crown.y > 80)
+                continue;
+            ++reached;
+            EXPECT_TRUE(low.Check(crown).empty());
+        }
+        EXPECT_GT(reached, 5u) << "or this looked at nothing";
+
         const auto& notes = clearance.Notes();
         EXPECT_EQ(notes.size(), 2u);
         for (const char* what : { "'Valley' and its plants were not checked", "'Ramp' and its plants were not checked: the terrain is tilted" })
             EXPECT_TRUE(std::ranges::any_of(notes, [what](const std::string& note)
                                             { return note.find(what) != std::string::npos; }))
                 << what;
+    }
+
+    TEST(FilmClearance, APlantsShapeGrowsEvenlyBetweenTheHeightsItsMeshHas)
+    {
+        // A narrow foot, a wide top and nothing in between but the faces.
+        const auto file = TempFile("funnel.obj");
+        {
+            std::ofstream out(file);
+            for (const f32 half : { 0.1f, 0.5f })
+                for (const auto& [x, z] : { std::pair{ -1, -1 }, std::pair{ 1, -1 }, std::pair{ 1, 1 }, std::pair{ -1, 1 } })
+                    out << "v " << static_cast<f32>(x) * half << ' ' << (half > 0.3f ? 1 : 0) << ' ' << static_cast<f32>(z) * half << '\n';
+            out << "f 1 2 3\nf 1 3 4\nf 5 7 6\nf 5 8 7\n";
+            for (int side = 0; side < 4; ++side)
+                out << "f " << 1 + side << ' ' << 5 + side << ' ' << 1 + (side + 1) % 4 << "\nf " << 1 + (side + 1) % 4 << ' ' << 5 + side << ' '
+                    << 5 + (side + 1) % 4 << '\n';
+        }
+        const auto shape = ReadPlantShape(file);
+        ASSERT_TRUE(shape);
+        EXPECT_NEAR(shape->Low, 0.0f, 1.0e-5f);
+        EXPECT_NEAR(shape->High, 1.0f, 1.0e-5f);
+        EXPECT_FALSE(shape->Contains({ 0.25f, 0.1f, 0.0f }));
+        EXPECT_TRUE(shape->Contains({ 0.25f, 0.5f, 0.0f }));
+        EXPECT_FALSE(shape->Contains({ 0.4f, 0.5f, 0.0f }));
+        EXPECT_TRUE(shape->Contains({ 0.4f, 0.9f, 0.0f }));
+        EXPECT_FALSE(ReadPlantShape(TempFile("no-such-mesh.obj")));
     }
 
     TEST(FilmClearance, FindsTheTopOfATreeTallerThanAnyForest)

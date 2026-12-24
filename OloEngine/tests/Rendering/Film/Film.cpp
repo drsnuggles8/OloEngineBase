@@ -745,10 +745,20 @@ namespace OloEngine::Tests::Film
             slice.Max = slice.Radius < 0.0f ? flat : glm::max(slice.Max, flat);
             slice.Radius = std::max(slice.Radius, glm::length(flat));
         }
-        // A slice no vertex lies in is crossed by the faces of its neighbours.
+        // A slice no vertex lies in is crossed by the faces between its neighbours. The
+        // first and the last hold the lowest and the highest vertex.
         for (sizet i = 1; i < kSlices; ++i)
-            if (shape.Slices[i].Radius < 0.0f)
-                shape.Slices[i] = shape.Slices[i - 1];
+        {
+            if (shape.Slices[i].Radius >= 0.0f)
+                continue;
+            sizet above = i + 1;
+            while (shape.Slices[above].Radius < 0.0f)
+                ++above;
+            const auto& below = shape.Slices[i - 1];
+            const auto& next = shape.Slices[above];
+            const f32 share = 1.0f / static_cast<f32>(above - i + 1);
+            shape.Slices[i] = { glm::mix(below.Min, next.Min, share), glm::mix(below.Max, next.Max, share), glm::mix(below.Radius, next.Radius, share) };
+        }
         return shape;
     }
 
@@ -826,7 +836,8 @@ namespace OloEngine::Tests::Film
             if (!foliage.m_Enabled || foliage.m_Layers.IsEmpty())
                 continue;
             // Check has said so: no ground, no plants.
-            if (terrain.m_StreamingEnabled || !terrain.m_TerrainData || terrain.m_TerrainData->GetResolution() < 2)
+            const TerrainFrame frame{ m_Scene.ComputeWorldTransform(entity) };
+            if (terrain.m_StreamingEnabled || !terrain.m_TerrainData || terrain.m_TerrainData->GetResolution() < 2 || !frame.SupportsVerticalHeight())
                 continue;
             Plants::Field field;
             field.Terrain = entity;
@@ -957,7 +968,10 @@ namespace OloEngine::Tests::Film
                 BuildPlants();
             for (const auto& field : m_Plants->Fields)
             {
-                const glm::vec3 local = glm::vec3(glm::inverse(m_Scene.ComputeWorldTransform(field.Terrain)) * glm::vec4(position, 1.0f));
+                const auto inTerrain = TerrainFrame{ m_Scene.ComputeWorldTransform(field.Terrain) }.ToLocal(position);
+                if (!inTerrain)
+                    continue;
+                const glm::vec3 local(*inTerrain);
                 const i32 reach = static_cast<i32>(std::ceil(field.Widest / Plants::kCellMetres));
                 const i32 cx = Plants::Cell(local.x);
                 const i32 cz = Plants::Cell(local.z);

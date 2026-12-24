@@ -458,6 +458,7 @@ namespace OloEngine::Tests
                      arg == "--olo-rss-ceiling-mb" || arg == "--olo-rss-ceiling-headroom-mb" ||
                      arg == "--olo-rss-report" || arg == "--olo-crash-dump-dir" ||
                      arg == "--olo-capture-manifest" || arg == "--olo-capture-out" ||
+                     arg == "--olo-film" || arg == "--olo-film-out" ||
                      arg == "--olo-require-renderer-preset" || arg == "--olo-state-machine-replay" ||
                      arg == "--olo-state-machine-seeds" || arg == "--olo-state-machine-length" ||
                      arg == "--olo-state-machine-minimize-budget" || arg == "--olo-cross-path-export" ||
@@ -500,6 +501,12 @@ namespace OloEngine::Tests
         {
             Fail("--olo-require-gpu contradicts --olo-rhi=vulkan (use --olo-require-vulkan)", "--olo-require-gpu");
         }
+
+        // Without it the film's files would land in OloEditor/ itself.
+        if (!s_Options.FilmPlan.empty() && s_Options.FilmOut.empty())
+            Fail("--olo-film needs --olo-film-out=<dir>", "--olo-film");
+        if (s_Options.FilmPlan.empty() && (s_Options.FilmDryRun || !s_Options.FilmOut.empty()))
+            Fail("--olo-film-out and --olo-film-dry-run belong to --olo-film=<plan.json>", "--olo-film");
 
         if (s_Options.RendererNoRayQueries && s_Options.RequiredRendererPreset.empty())
             Fail("--olo-renderer-no-ray-queries requires --olo-require-renderer-preset", "--olo-renderer-no-ray-queries");

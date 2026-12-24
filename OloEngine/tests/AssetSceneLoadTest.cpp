@@ -761,8 +761,12 @@ namespace OloEngine::Tests
         EXPECT_FALSE(TextureCubemap::Create(CubemapSpecification{}));
         EXPECT_FALSE(Shader::Create("assets/shaders/PBR_MultiLight.glsl"));
         const RuntimeAssetManager manager(/*autoLoadDefaultPack=*/false);
-        EXPECT_TRUE(PlaceholderAssetManager::GetPlaceholderAsset(AssetType::Texture2D));
-        EXPECT_TRUE(PlaceholderAssetManager::GetPlaceholderAsset(AssetType::Material));
+        for (const auto type : { AssetType::Texture2D, AssetType::Material })
+        {
+            const auto empty = PlaceholderAssetManager::GetPlaceholderAsset(type);
+            ASSERT_TRUE(empty);
+            EXPECT_NE(empty, PlaceholderAssetManager::GetPlaceholderAsset(type)) << "an empty one is not kept for the time a device is there";
+        }
 
         // Heights stay readable and wait for the first rendered frame.
         TerrainData ground;

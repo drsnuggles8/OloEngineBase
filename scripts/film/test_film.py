@@ -235,6 +235,23 @@ class Runs(Case):
         self.assertEqual(code, 1)
         self.assertIn("inside a tree", text)
 
+    def test_a_pair_without_a_sheet_needs_no_pillow(self):
+        with self.player([row(i, file=f"frames/{i:04}.png") for i in range(3)]), \
+             mock.patch.object(film, "pillow", side_effect=film.FilmError("no Pillow here")):
+            code, text = self.main("pair", self.plan_file, "--before", self.exe, "--after", self.exe, "--no-sheet")
+            self.assertEqual(code, 0, text)
+            self.assertIn("both builds play it the same", text)
+            code, text = self.main("pair", self.plan_file, "--before", self.exe, "--after", self.exe)
+        self.assertEqual(code, 2)
+        self.assertIn("no Pillow here", text)
+
+    @unittest.skipUnless(HAS_PILLOW, "the contact sheet needs Pillow")
+    def test_a_pair_with_no_pictures_reports_its_problem_and_does_not_crash(self):
+        with self.player([row(0), row(1)]):
+            code, text = self.main("pair", self.plan_file, "--before", self.exe, "--after", self.exe)
+        self.assertEqual(code, 1, text)
+        self.assertIn("2 rows against 3", text.replace("3 rows against 2", "2 rows against 3"))
+
     @unittest.skipUnless(HAS_PILLOW, "the contact sheet needs Pillow")
     def test_the_sheet_shows_each_picture_once(self):
         from PIL import Image
