@@ -15,7 +15,9 @@ Read before touching `Renderer3D::DrawMesh`, `SubmitMeshesParallel`, `Occlusion/
    culling, the debug route, the far-field stage and the cull statistics without an image showing it.
 2. **A step that touches shared state runs on the calling thread.** The occlusion state, the frame's
    material and render-state tables, the statistics and the thread's debug-draw request are shared.
-   `SelectMeshDraw` and `BuildMeshPacket` read `s_Data` and write only their result.
+   `SelectMeshDraw` and `BuildMeshPacket` read `s_Data` and write only their result, with one
+   exception: `SelectLODMesh` notes which levels are resident and queues the load of a missing one,
+   under the mutex of `LevelResidency` (LOD.cpp). Keep that state behind that mutex.
 3. **Packets reach the bucket in descriptor order.** Give `CommandBucket::SubmitPacketParallel` the
    packet's position as its slot. Merged in the order the workers happened to run, draws with equal
    sort keys would change order from frame to frame.
@@ -28,9 +30,12 @@ Read before touching `Renderer3D::DrawMesh`, `SubmitMeshesParallel`, `Occlusion/
    when its bounds lie inside the tested box and the answer is newer than the last gap in the object's
    history. That covers a level switch, a proxy outside the base mesh, a moved object, an object that
    was off screen and a recycled query index without a case for each.
-6. **No result is not "visible".** A query stays in flight until the GPU answers, however late, and an
-   object keeps its last verdict while nothing new is known. Reading an untested frame as visible
-   drew every hidden object every other frame.
+6. **No result is not "visible".** A query stays in flight until the GPU answers, and an object keeps
+   its last verdict while nothing new is known. Reading an untested frame as visible
+   drew every hidden object every other frame. After more than 16 frames without an answer
+   (`OcclusionQueryPool::kGiveUpAfterFrames`) `BeginFrame` gives the query up: the object is unknown,
+   is drawn and can be tested again. A draw gated on a query in flight never waits for it:
+   `BeginConditionalRender` draws while the answer is unknown, on both backends.
 7. **One query per object and frame.** Every submesh adds its box with
    `OcclusionCuller::QueueBoundingBox`, which merges them. Vulkan rejects a second begin in a frame.
 8. **Test the boxes where the depth is complete**: after the scene pass's colour draws, on every path.
@@ -42,7 +47,9 @@ Read before touching `Renderer3D::DrawMesh`, `SubmitMeshesParallel`, `Occlusion/
 10. **Ask only for what the depth buffer can hide, with bounds that hold every vertex.** A material
     without `MaterialFlag::DepthTest` and a see-through debug draw show through a wall
     (`IsDepthTested`; the instance Hi-Z cull asks it too). A morph displaces vertices past the
-    stored bounds: `OcclusionCuller::BoundsOf` uses `MeshSource::GetMorphedBounds`.
+    stored bounds: `OcclusionCuller::BoundsOf` uses `MeshSource::GetMorphedBounds`. A rotated child
+    of a non-uniformly scaled parent stretches further than its longest matrix column: scale a radius
+    by `MaxStretch` (BoundingVolume.h) or `oloMaxStretch` (MathCommon.glsl), never by a column length.
 
 ## Records a static model keeps
 
@@ -62,6 +69,6 @@ Read before touching `Renderer3D::DrawMesh`, `SubmitMeshesParallel`, `Occlusion/
 15. **Suspect a stale record or shadow? Set `OLO_RENDERER_RESTAGE_MODEL_RECORDS=1`.** It rebuilds
     every entry every frame. A frame that changes names the cache.
 
-Tests: `ResolveOcclusionRule.*`, `OcclusionBoxes.*`, `AllPaths/TemporalOcclusionEvidence.*`, `ModelFleetScene.*`,
+Tests: `ResolveOcclusionRule.*`, `OcclusionBoxes.*`, `BoundingSphere.*`, `GPUFrustumCullParity.*`, `AllPaths/TemporalOcclusionEvidence.*`, `ModelFleetScene.*`,
 `GPUScene.*Retain*`,
 `RendererStateMachineEvidence.BothSubmissionBranchesBuildTheSamePacketsWithOcclusionCulling`.

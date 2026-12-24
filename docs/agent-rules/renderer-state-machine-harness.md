@@ -23,11 +23,14 @@ pair of executions that must agree renders the same state both ways:
 | alias vs no alias | `DisableTransientAliasing` + pool clear | two live transients shared a backing |
 | batch vs no batch | geometry bucket `EnableBatching` | batching changed a draw |
 | parallel vs serial submission | `SerialMeshSubmission` | a mesh batch depends on which thread built it |
-| the same, occlusion culling on, packets compared | `SerialMeshSubmission` | one branch culls or counts what the other does not; no pixel shows it (#2106) |
 | warm vs cold binding caches | `InvalidateBindingCaches` before the frame and after every pass | a pass relied on a binding nobody reset |
 | sequence vs fresh | canonical reset + direct configure | the frame depends on its history |
 | alone vs beside a second view | `Scene::RequestAdditionalView` for one frame, after and before the main view | a view read or advanced another view's state, or the world advanced per view (#1352) |
 | before vs after a reload | shader / scene reload | a reload is not an identity |
+
+Traces run with occlusion culling off. `BothSubmissionBranchesBuildTheSamePacketsWithOcclusionCulling`
+compares parallel with serial submission once with it on, for one fixed scene and by packet: a branch
+that culls or counts what the other does not changes no pixel (#2106).
 
 Every pair also proves its lever acted (the pool grew, nothing batched, no worker-submitted mesh)
 or records the comparison as *vacuous* rather than passing it.
