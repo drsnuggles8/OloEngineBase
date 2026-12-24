@@ -17,6 +17,7 @@
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/GuestFlow.h"
+#include "Kestrel/Presentation/WinterLook.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelWorld.h"
@@ -187,6 +188,7 @@ namespace Kestrel::Tests
                     // The lifts, guests and station signs: the module's frame presentation needs a
                     // running application, which this process has not.
                     GuestCrowd::Present(*scene, 1.0f / 60.0f, true);
+                    WinterLook::Present(*scene, 1.0f / 60.0f); // the simulation's snow on the ground
                     frame(); });
             }
             scene->SetRenderingEnabled(false);

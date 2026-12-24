@@ -17,6 +17,7 @@
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
+#include "Kestrel/Presentation/WinterLook.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
 #include "Kestrel/Simulation/KestrelWorld.h"
@@ -198,6 +199,7 @@ namespace Kestrel::Tests
                 device.Frame([&]
                              {
                     GuestCrowd::Present(*scene, 1.0f / 60.0f, true);
+                    WinterLook::Present(*scene, 1.0f / 60.0f); // the simulation's snow on the ground
                     frame(); });
             }
             scene->SetRenderingEnabled(false);

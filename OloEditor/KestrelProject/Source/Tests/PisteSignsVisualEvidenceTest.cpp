@@ -16,6 +16,7 @@
 #include "KestrelConstructionTestSupport.h"
 #include "KestrelVisualCapture.h"
 #include "Kestrel/Presentation/LiftVisuals.h"
+#include "Kestrel/Presentation/WinterLook.h"
 #include "Kestrel/Signs/PisteSigns.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
 #include "Kestrel/Weather/KestrelWeather.h"
@@ -284,6 +285,7 @@ namespace Kestrel::Tests
         const auto frame = [&](const View& view, bool withSigns = true)
         {
             aim(view);
+            WinterLook::Present(*scene, 1.0f / 60.0f); // the simulation's snow on the ground
             LiftVisuals::Present(*scene, lifts, shown, true);
             if (withSigns)
                 Signs::Present(*scene, signs, true);

@@ -22,6 +22,7 @@
 #include "Kestrel/Network/KestrelTrailTool.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/PisteMarks.h"
+#include "Kestrel/Presentation/WinterLook.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
 #include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Weather/KestrelWeather.h"
@@ -198,6 +199,7 @@ namespace Kestrel::Tests
                     transform.SetRotation(glm::quatLookAt(glm::normalize(view.Target - view.Eye), glm::vec3(0, 1, 0)));
                     // The module's frame presentation needs a running application, which this process has not.
                     GuestCrowd::Present(*scene, 1.0f / 60.0f, true);
+                    WinterLook::Present(*scene, 1.0f / 60.0f); // the simulation's snow on the ground
                     // The control: the same frame, lift and all, with the marks alone faded out.
                     for (const auto& [segment, entry] : GuestCrowd::MarkFrame(*scene)->BySegment)
                         for (u32 detail = 0; detail < PisteMarks::kDetails; ++detail)
@@ -310,6 +312,7 @@ namespace Kestrel::Tests
                 device.Frame([&]
                              {
                     GuestCrowd::Present(*scene, 1.0f / 60.0f, true);
+                    WinterLook::Present(*scene, 1.0f / 60.0f); // the simulation's snow on the ground
                     scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); });
                 if (film && ++frames % 2 == 0)
                     (void)save(std::format("Film_{:04}", frames / 2));

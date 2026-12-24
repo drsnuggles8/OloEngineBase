@@ -28,6 +28,7 @@
 #include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Presentation/LiftVisuals.h"
+#include "Kestrel/Presentation/WinterLook.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/FirstDescent.h"
 #include "Kestrel/Weather/KestrelWeather.h"
@@ -204,6 +205,7 @@ namespace Kestrel::Tests
                                                              auto& transform = camera.GetComponent<TransformComponent>();
                                                              transform.Translation = scene.AbsoluteToRebased(view.Eye);
                                                              transform.SetRotation(glm::quatLookAt(glm::normalize(view.Target - view.Eye), glm::vec3(0, 1, 0)));
+                                                             WinterLook::Present(scene, 1.0f / 60.0f); // the simulation's snow on the ground
                                                              present();
                                                              scene.OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); }));
                 }
