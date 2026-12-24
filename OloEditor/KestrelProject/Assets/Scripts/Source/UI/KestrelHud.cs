@@ -635,7 +635,8 @@ namespace Kestrel.UI
         /// list of problems (#2095), 14 the normal view with nothing open, 15 the feed with an event of each
         /// kind and 16 the same while a piste is drawn (#2207), 17 the snow depth map with its legend,
         /// 18 the rating panel (#1860), 19 the selected building's card with the camera close to the base area (#1859), 20 the same
-        /// from its opening distance.
+        /// from its opening distance, 21 a first lift being planned away from where guests arrive, with the first hint
+        /// (#2209), 22 its top station and price, 23 the same place out of the picture.
         /// The pause menu is the app shell's (#1759). Presentation only.</summary>
         internal void SetVisualStage(int stage, ulong liftConstruction)
         {
@@ -715,6 +716,15 @@ namespace Kestrel.UI
                     m_BuildMode?.ViewFrom(stage == 19 ? 110 : StrategyBuildMode.OpeningDistance);
                     Select(-1, liftConstruction);
                     m_ShowDetail = stage == 19;
+                    break;
+                case 21:
+                case 22:
+                case 23:
+                    m_BuildMode?.ViewFrom(StrategyBuildMode.OpeningDistance);
+                    m_BuildMode?.PlanLift("kestrel.lift.rope_tow", new Vector2(-170, -120), stage == 22 ? new Vector2(-170, -300) : (Vector2?)null);
+                    m_Events.Add(m_View.Date, NotificationKind.Hint, ResortEvents.FirstSteps);
+                    if (stage == 23)
+                        m_BuildMode?.LookBeside(900);
                     break;
             }
             // The panels were opened here, not by a click: do not let the next tick treat them as new.

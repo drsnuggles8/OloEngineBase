@@ -59,6 +59,8 @@ namespace Kestrel
         private Vector2 m_Base;
         private float m_AccessRadius;
         private bool m_Valley;
+        private readonly ArrivalMarker m_Arrival = new ArrivalMarker();
+        private float? m_BaseHeight;
         private int m_PreviousControls;
         private bool m_LeftWasDown;
         // The tool would do nothing at the pointer; the pointer says so.
@@ -244,8 +246,35 @@ namespace Kestrel
             ViewFrom(distance, new Vector3(absolute.X - origin.X, absolute.Y - origin.Y, absolute.Z - origin.Z));
         }
 
+        // Where a visual evidence stage points, absolute, as no pointer is in a test's picture.
+        private Vector3? m_PointAt;
+
+        /// <summary>For a visual evidence stage: the first lift being planned, its bottom station so many metres from
+        /// where guests arrive, and the top station's place once that is given too.</summary>
+        internal void PlanLift(string type, Vector2 bottom, Vector2? top)
+        {
+            Vector3 origin = ConstructionCommands.WorldOrigin;
+            Vector3 Ground(Vector2 from)
+            {
+                var above = new Vector3(m_Base.X + from.X - origin.X, GroundTop, m_Base.Y + from.Y - origin.Z);
+                float height = TryTerrainRay(above, s_Down, GroundTop - GroundBottom, out RaycastHit hit) ? hit.Position.Y : 0;
+                return new Vector3(above.X + origin.X, height + origin.Y, above.Z + origin.Z);
+            }
+            if (!SelectLift(type))
+                return;
+            m_PointAt = Ground(bottom);
+            if (top is Vector2 end)
+            {
+                m_Lifts.Update(m_PointAt, origin, true, false, false, out _, out _);
+                m_PointAt = Ground(end);
+            }
+        }
+
         /// <summary>Looks at the opening view's place from <paramref name="distance"/> metres.</summary>
         internal void ViewFrom(float distance) => ViewFrom(distance, m_Focus, m_Valley ? OpeningYaw : 0, m_Valley ? OpeningPitch : 1.0f);
+
+        /// <summary>Looks at the slope so many metres to the side of the opening view's place, from close by.</summary>
+        internal void LookBeside(float metres) => ViewFrom(OpeningDistance * 0.5f, new Vector3(m_Focus.X + metres, m_Focus.Y, m_Focus.Z), OpeningYaw, OpeningPitch);
 
         /// <summary>Looks at a place, in metres from the scene's origin, from <paramref name="distance"/> metres.</summary>
         private void ViewFrom(float distance, Vector3 place, float yaw = 0, float pitch = 1.0f)
@@ -273,6 +302,7 @@ namespace Kestrel
             ViewFrom(m_Valley ? OpeningDistance : 600);
             m_Readout = FindEntityByName("Build Readout")?.GetComponent<UIPanelComponent>();
             m_Status = FindEntityByName("Build Status")?.GetComponent<UITextComponent>();
+            m_Arrival.Find(FindEntityByName);
             ApplyStyle();
             m_Catalog.Load();
             LogCatalogProblem();
@@ -333,6 +363,7 @@ namespace Kestrel
                 m_Status.Color = KestrelChrome.Paint(UiPart.Station, UiPaint.Title).Ink;
             m_LaidReadout = default;
             LayReadout();
+            m_Arrival.ApplyStyle();
         }
 
         private (string Line, float Growth, int Layout) m_LaidReadout;
@@ -394,6 +425,7 @@ namespace Kestrel
         /// <summary>Puts every tool away, as Esc does.</summary>
         internal void CancelTools()
         {
+            m_PointAt = null;
             m_Trail.Cancel();
             m_Catalog.Cancel();
             m_Lifts.Cancel();
@@ -495,6 +527,7 @@ namespace Kestrel
                 HideGhost();
 
             ShowLine(IsToolActive ? detail : "");
+            ShowArrival();
 
             // The engine moves the camera once per displayed frame; here it learns what belongs to it.
             m_Camera.Allow(keyboard: onScreen && !naming && !m_Trail.Naming, pointerOnWorld: overWorld,
@@ -726,6 +759,7 @@ namespace Kestrel
             if (overWorld && Camera.RenderedScreenToWorldRay(uv, out Vector3 origin, out Vector3 direction) &&
                 TryTerrainRay(origin, direction, 40000, out RaycastHit terrain))
                 hit = terrain.Position + worldOrigin;
+            hit = m_PointAt ?? hit;
             bool placing = m_Lifts.NeedsBottom;
             float away = 0;
             if (m_Valley && (m_Lifts.Bottom ?? hit) is Vector3 start)
@@ -745,6 +779,24 @@ namespace Kestrel
             if (outside && placing)
                 return LiftTool.ArrivalLine(away, m_AccessRadius, served);
             return nobody && !m_Lifts.ClickRefused && hit.HasValue ? $"{status}   ·   {LiftTool.ArrivalNote(away)}" : status;
+        }
+
+        // Over the place itself while the first lift is planned: the tool's line only says how far away it is.
+        private void ShowArrival()
+        {
+            if (!m_Valley || !m_Lifts.IsActive || ALiftStartsWhereGuestsArrive())
+            {
+                m_Arrival.Hide();
+                return;
+            }
+            Vector3 origin = ConstructionCommands.WorldOrigin;
+            var above = new Vector3(m_Base.X - origin.X, GroundTop, m_Base.Y - origin.Z);
+            if (m_BaseHeight == null && TryTerrainRay(above, s_Down, GroundTop - GroundBottom, out RaycastHit ground))
+                m_BaseHeight = ground.Position.Y + origin.Y;
+            if (m_BaseHeight is float height)
+                m_Arrival.Show(new Vector3(above.X, height - origin.Y, above.Z));
+            else
+                m_Arrival.Hide();
         }
 
         // Asked again twice a second at most: the answer walks the whole network.

@@ -3,6 +3,7 @@
 // Headless 1920x1080 visual evidence capture for all three KESTREL UI themes (#2071).
 // Run in its own process with OLO_KESTREL_THEME_VISUAL=gl or OLO_KESTREL_THEME_VISUAL=vulkan.
 // OLO_KESTREL_THEME_4K=1 writes them at 3840x2160 instead (a "_4K" in the name).
+// OLO_KESTREL_THEME_ARRIVAL=1 stops after the pictures of a first lift being planned (#2209).
 // Writes PNGs into git-ignored OloEditor/assets/tests/visual/: fifteen stages per theme
 // (the normal view, the list of problems, the mockup view with the Build menu and a testing lift, Research with an overlay
 // legend, the resort's panel, the feed with events, the same with a tool's line, the snow depth map, the Advance dialog and a night shift, then, twelve days
@@ -192,37 +193,6 @@ namespace Kestrel::Tests
             }
             scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
 
-            const auto towCmd = FirstDescent::Tow(*scene);
-            const auto towReceipt = scene->GetGameState().Commands.Submit(*scene, LiftTool::kBuildCommand, towCmd);
-            ASSERT_TRUE(towReceipt.Accepted) << towReceipt.Reason;
-            for (int i = 0; i < 4; ++i)
-                scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
-
-            u64 liftId = 0;
-            if (const auto* site = Construction::Find(*scene); site && !site->Records.IsEmpty())
-                liftId = site->Records[0].Id;
-            ASSERT_NE(liftId, 0u) << "expected constructed Valley lift record";
-
-            // Start a test run on the lift so the lift panel shows active Testing state.
-            const Construction::ObjectCommand testCmd{ liftId };
-            (void)scene->GetGameState().Commands.Submit(*scene, Construction::kTest, testCmd);
-            for (int i = 0; i < 4; ++i)
-                scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
-
-            const auto built = LiftTool::FindBuilt(*scene, liftId);
-            ASSERT_TRUE(built);
-            const auto trail = FirstDescent::Run(*scene, *built);
-            const auto placed = scene->GetGameState().Commands.Submit(*scene, PisteNetwork::kBuildTrail, trail);
-            ASSERT_TRUE(placed.Accepted) << placed.Reason;
-            scene->OnUpdateRuntime(Timestep{ 0.0f });
-            ASSERT_EQ(scene->GetGameState().Commands.GetOutcome(placed.Id).Status, GameCommandStatus::Applied);
-            const auto pisteId = Construction::Find(*scene)->Records.Last().Id;
-
-            const auto open = scene->GetGameState().Commands.Submit(*scene, Construction::kOpen, Construction::ObjectCommand{ pisteId });
-            ASSERT_TRUE(open.Accepted) << open.Reason;
-            scene->OnUpdateRuntime(Timestep{ 0.0f });
-            ASSERT_EQ(scene->GetGameState().Commands.GetOutcome(open.Id).Status, GameCommandStatus::Applied);
-
             ScriptClass themeChecks("Kestrel.UI", "ThemeChecks");
             MonoMethod* prepareStage = themeChecks.GetMethod("PrepareVisualStage", 3);
             ASSERT_NE(prepareStage, nullptr);
@@ -313,6 +283,46 @@ namespace Kestrel::Tests
                           << " path=" << pngPath.string() << '\n';
                 return pixels;
             };
+
+            // Before anything stands: the first lift is planned 200 m from where guests arrive (#2209).
+            for (const ThemeCase& themeCase : kThemes)
+                for (const f32 textScale : { 1.0f, 2.0f })
+                    for (const StageCase& stage : { StageCase{ 21, "FirstLift" }, StageCase{ 22, "FirstLiftPrice" }, StageCase{ 23, "FirstLiftElsewhere" } })
+                        (void)capture(themeCase, stage, 0, textScale);
+            ASSERT_FALSE(::testing::Test::HasFailure());
+            if (Env::Get("OLO_KESTREL_THEME_ARRIVAL"))
+                return;
+
+            const auto towCmd = FirstDescent::Tow(*scene);
+            const auto towReceipt = scene->GetGameState().Commands.Submit(*scene, LiftTool::kBuildCommand, towCmd);
+            ASSERT_TRUE(towReceipt.Accepted) << towReceipt.Reason;
+            for (int i = 0; i < 4; ++i)
+                scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+
+            u64 liftId = 0;
+            if (const auto* site = Construction::Find(*scene); site && !site->Records.IsEmpty())
+                liftId = site->Records[0].Id;
+            ASSERT_NE(liftId, 0u) << "expected constructed Valley lift record";
+
+            // Start a test run on the lift so the lift panel shows active Testing state.
+            const Construction::ObjectCommand testCmd{ liftId };
+            (void)scene->GetGameState().Commands.Submit(*scene, Construction::kTest, testCmd);
+            for (int i = 0; i < 4; ++i)
+                scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+
+            const auto built = LiftTool::FindBuilt(*scene, liftId);
+            ASSERT_TRUE(built);
+            const auto trail = FirstDescent::Run(*scene, *built);
+            const auto placed = scene->GetGameState().Commands.Submit(*scene, PisteNetwork::kBuildTrail, trail);
+            ASSERT_TRUE(placed.Accepted) << placed.Reason;
+            scene->OnUpdateRuntime(Timestep{ 0.0f });
+            ASSERT_EQ(scene->GetGameState().Commands.GetOutcome(placed.Id).Status, GameCommandStatus::Applied);
+            const auto pisteId = Construction::Find(*scene)->Records.Last().Id;
+
+            const auto open = scene->GetGameState().Commands.Submit(*scene, Construction::kOpen, Construction::ObjectCommand{ pisteId });
+            ASSERT_TRUE(open.Accepted) << open.Reason;
+            scene->OnUpdateRuntime(Timestep{ 0.0f });
+            ASSERT_EQ(scene->GetGameState().Commands.GetOutcome(open.Id).Status, GameCommandStatus::Applied);
 
             for (sizet i = 0; i < kThemes.size(); ++i)
             {

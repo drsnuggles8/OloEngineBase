@@ -742,6 +742,25 @@ namespace Kestrel.UI
             ExpectEqual("No guests here: they arrive 230 m away and walk at most 45 m. Start the first lift there.", LiftTool.ArrivalLine(228, 45, false), "the first lift, too far away");
             ExpectEqual("Guests arrive 230 m away. From the lift there, a piste has to bring them here.", LiftTool.ArrivalLine(228, 45, true), "a later lift can stand anywhere");
             ExpectEqual("no guests: they arrive 50 m from the bottom station", LiftTool.ArrivalNote(46), "never a distance they would walk");
+            // A camera that looks along +Z, half a metre to each side and up at one metre: 90 degrees wide.
+            var ahead = new Vector3(0, 0, 1);
+            var edge = new Vector3(0.70710678f, 0, 0.70710678f);
+            var top = new Vector3(0, 0.44721360f, 0.89442719f);
+            Vector2 seen = ArrivalMarker.Seen(new Vector3(50, 25, 100), ahead, edge, top, out bool behind);
+            Expect(!behind && Math.Abs(seen.X - 0.75f) < 0.001f && Math.Abs(seen.Y - 0.25f) < 0.001f, $"a place right of the middle and above it: {seen.X}, {seen.Y}");
+            ArrivalMarker.Seen(new Vector3(0, -10, -100), ahead, edge, top, out behind);
+            Expect(behind, "a place behind the camera");
+            Vector2 canvas = new Vector2(1280, 720), plate = new Vector2(160, 40), low = new Vector2(75, 52), high = new Vector2(1269, 670);
+            Vector2 on = ArrivalMarker.Place(new Vector2(0.5f, 0.5f), false, canvas, plate, low, high, out ArrivalMarker.Way way);
+            Expect(way == ArrivalMarker.Way.Here && Math.Abs(on.X - 560) < 0.01f && Math.Abs(on.Y - 320) < 0.01f, "it stands on its place");
+            foreach ((Vector2 At, bool Behind, ArrivalMarker.Way Way) place in new[] { (new Vector2(-0.4f, 0.5f), false, ArrivalMarker.Way.Left), (new Vector2(1.6f, 0.4f), false, ArrivalMarker.Way.Right),
+                                                                                       (new Vector2(0.5f, -0.3f), false, ArrivalMarker.Way.Up), (new Vector2(0.5f, 1.4f), false, ArrivalMarker.Way.Down),
+                                                                                       (new Vector2(0.5f, 0.2f), true, ArrivalMarker.Way.Down) })
+            {
+                on = ArrivalMarker.Place(place.At, place.Behind, canvas, plate, low, high, out way);
+                ExpectEqual(place.Way, way, "out of the picture it points the way");
+                Expect(on.X >= low.X && on.Y >= low.Y && on.X + plate.X <= high.X && on.Y + plate.Y <= high.Y, "and stays in the room the HUD leaves");
+            }
             ExpectEqual("Return piste closed", InfoPanel.Connection(3, LiftCause.None), "closed return");
             ExpectEqual("NoOperators   No lift staff", InfoPanel.Connection(0, LiftCause.NoOperators), "sandbox hold");
             ExpectEqual("Closed", InfoPanel.BuildingBadge(BuildingLifecycle.Closed, BuildingClosures.None).Label, "red is closed");
