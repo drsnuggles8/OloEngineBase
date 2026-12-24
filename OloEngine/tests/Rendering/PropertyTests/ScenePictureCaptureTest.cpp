@@ -235,6 +235,25 @@ namespace OloEngine::Tests
             return rgb;
         }
 
+        // The window's frame, as Take gives a picture: three bytes a pixel from the top left.
+        std::vector<u8> ReadView()
+        {
+            std::vector<u8> frame;
+            u32 width = 0;
+            u32 height = 0;
+            EXPECT_TRUE(ReadbackComposite(frame, width, height));
+            EXPECT_EQ(width, kWidth);
+            EXPECT_EQ(height, kHeight);
+            if (width != kWidth || height != kHeight || frame.size() != static_cast<sizet>(kWidth) * kHeight * 4)
+                return {};
+            std::vector<u8> view(static_cast<sizet>(kWidth) * kHeight * 3);
+            for (u32 y = 0; y < kHeight; ++y)
+                for (u32 x = 0; x < kWidth; ++x)
+                    for (u32 c = 0; c < 3; ++c)
+                        view[(static_cast<sizet>(y) * kWidth + x) * 3 + c] = frame[(static_cast<sizet>(kHeight - 1 - y) * kWidth + x) * 4 + c];
+            return view;
+        }
+
         void TearDown() override
         {
             if (m_BudgetSet)
@@ -262,16 +281,8 @@ namespace OloEngine::Tests
         if (!m_DeviceHasSamples)
             GTEST_SKIP() << "the device has no " << GetParam().Msaa << " samples";
         RunFrames(24);
-        std::vector<u8> frame;
-        u32 width = 0;
-        u32 height = 0;
-        ASSERT_TRUE(ReadbackComposite(frame, width, height));
-        ASSERT_EQ(width, kWidth);
-        std::vector<u8> view(static_cast<sizet>(kWidth) * kHeight * 3);
-        for (u32 y = 0; y < kHeight; ++y)
-            for (u32 x = 0; x < kWidth; ++x)
-                for (u32 c = 0; c < 3; ++c)
-                    view[(static_cast<sizet>(y) * kWidth + x) * 3 + c] = frame[(static_cast<sizet>(kHeight - 1 - y) * kWidth + x) * 4 + c];
+        const std::vector<u8> view = ReadView();
+        ASSERT_FALSE(view.empty());
 
         // What the frame must hold for the comparisons to mean anything, and must not: the marker.
         u64 marker = 0;
@@ -315,6 +326,43 @@ namespace OloEngine::Tests
         EXPECT_LT(seam, seamWhole + 0.35) << "no line where two tiles meet";
     }
 
+    // KESTREL's scenes measure their exposure. A picture has the view's, in one piece and in tiles,
+    // and the brightness the player chose on top of it.
+    TEST_P(ScenePictureCaptureTest, APictureHasTheExposureTheViewMeasured)
+    {
+        if (!m_DeviceHasSamples)
+            GTEST_SKIP() << "the device has no " << GetParam().Msaa << " samples";
+        auto& post = Renderer3D::GetPostProcessSettings();
+        post.AutoExposureEnabled = true;
+        post.Exposure = 0.05f; // what a picture that ignored the measurement would have: nearly black
+        RunFrames(24);
+        const std::vector<u8> view = ReadView();
+        ASSERT_FALSE(view.empty());
+        const auto one = Take(1, 1, "auto_x1");
+        const auto tiled = Take(4, 3, "auto_x4_tiles");
+        ASSERT_EQ(one.size(), view.size());
+        ASSERT_EQ(tiled.size(), view.size() * 16);
+        EXPECT_TRUE(post.AutoExposureEnabled) << "the scene's own settings stay";
+        EXPECT_LT(Compare(view, one).Mean, 1.5);
+        EXPECT_LT(Compare(one, Shrink(tiled, kWidth * 4, kHeight * 4, 4)).Mean, 5.0);
+
+        const auto levels = [](const std::vector<u8>& picture)
+        {
+            u64 sum = 0;
+            for (const u8 value : picture)
+                sum += value;
+            return static_cast<f64>(sum) / static_cast<f64>(picture.size());
+        };
+        // Darker, so that no white swallows the difference; and without a frame drawn since.
+        auto look = *GetScene().GetPresentationOverride();
+        look.ExposureStops = -2.0f;
+        ASSERT_TRUE(GetScene().SetPresentationOverride(look));
+        const auto darker = Take(1, 1, "auto_darker");
+        ASSERT_EQ(darker.size(), one.size());
+        EXPECT_GT(levels(one), 30.0) << "the control: it is not black";
+        EXPECT_LT(levels(darker), 0.8 * levels(one));
+    }
+
     TEST_P(ScenePictureCaptureTest, SaysWhyItCannotTakeAPictureAndTidiesUpWhenItIsStopped)
     {
         RunFrames(2);
@@ -325,9 +373,10 @@ namespace OloEngine::Tests
             ScenePictureCapture capture;
             EXPECT_FALSE(capture.Begin(scene, { .Width = 0, .Height = 10 }, reason));
             EXPECT_FALSE(reason.empty());
+            // Switched on, and no frame measured with it yet.
             Renderer3D::GetPostProcessSettings().AutoExposureEnabled = true;
             EXPECT_FALSE(capture.Begin(scene, { .Width = kWidth * 2, .Height = kHeight * 2, .TilesPerSide = 2 }, reason));
-            EXPECT_NE(reason.find("exposure"), std::string::npos) << reason;
+            EXPECT_NE(reason.find("brightness"), std::string::npos) << reason;
             Renderer3D::GetPostProcessSettings().AutoExposureEnabled = false;
             EXPECT_EQ(Renderer3D::GetViewCount(), viewsBefore);
             EXPECT_FALSE(scene.IsPaused());

@@ -43,6 +43,9 @@ namespace OloEngine
         const f32 stops = std::clamp(ExposureStops, -16.0f, 16.0f);
         post.Exposure *= std::exp2(stops);
         post.AutoExposureCompensation += stops;
+        // Its limits are the scene's exposure too: unmoved, they would swallow the change.
+        post.AutoExposureMinExposure *= std::exp2(stops);
+        post.AutoExposureMaxExposure *= std::exp2(stops);
         post.DOFEnabled = DepthOfField.has_value();
         if (DepthOfField)
         {

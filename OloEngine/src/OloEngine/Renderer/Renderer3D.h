@@ -2021,6 +2021,9 @@ namespace OloEngine
         {
             return s_Data.PostProcess;
         }
+        // The luminance the active view's automatic exposure is adapted to, or nothing while it is
+        // off or has not metered a frame. Waits for the GPU: between frames, never once a frame.
+        [[nodiscard]] static std::optional<f32> ReadAdaptedLuminance();
 
         static SnowSettings& GetSnowSettings()
         {

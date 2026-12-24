@@ -9,6 +9,8 @@
 #include "../FunctionalTest.h"
 #include "TestTempDir.h"
 
+#include "OloEngine/Renderer/AutoExposure.h"
+#include "OloEngine/Renderer/PostProcessSettings.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/Components.h"
@@ -20,6 +22,7 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <cmath>
 #include <fstream>
 #include <limits>
 #include <vector>
@@ -189,6 +192,29 @@ namespace OloEngine::Functional
         EXPECT_GT(glm::length(scene.GetWorldOrigin()), 1'000.0f);
         EXPECT_GT(streamed(), 0u);
         scene.ShutdownEditorStreamer();
+    }
+
+    TEST_F(ScenePresentationOverrideTest, BrightnessWorksOnAMeasuredExposureAtItsLimitsToo)
+    {
+        PostProcessSettings scene;
+        scene.AutoExposureEnabled = true;
+        scene.AutoExposureCompensation = 3.6f;
+        scene.AutoExposureMinExposure = 0.7f;
+        scene.AutoExposureMaxExposure = 2.5f;
+        const auto exposure = [](const PostProcessSettings& post, const f32 luminance)
+        { return AutoExposure::ComputeExposure(luminance, post.AutoExposureCompensation, post.AutoExposureMinExposure, post.AutoExposureMaxExposure); };
+        // A dark, an ordinary and a bright scene: the first and the last one stand at a limit.
+        ASSERT_NEAR(exposure(scene, 0.001f), 2.5f, 1.0e-4f);
+        ASSERT_NEAR(exposure(scene, 100.0f), 0.7f, 1.0e-4f);
+        for (const f32 stops : { -2.0f, 1.0f })
+        {
+            auto shown = scene;
+            ScenePresentationOverride look;
+            look.ExposureStops = stops;
+            look.ApplyTo(shown, 1080);
+            for (const f32 luminance : { 0.001f, 0.8f, 100.0f })
+                EXPECT_NEAR(exposure(shown, luminance) / exposure(scene, luminance), std::exp2(stops), 1.0e-3f) << luminance;
+        }
     }
 
     TEST_F(ScenePresentationOverrideTest, RefusesWhatCannotBeDrawnAndKeepsTheLastOne)

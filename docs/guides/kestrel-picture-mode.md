@@ -74,9 +74,10 @@ Rules for a change here:
   of built pistes stay in.
 - **Creating and releasing the picture's view happens between frames** (`Mode::BetweenFrames`, from a
   game-thread task), never while a scene draws.
-- **A tiled picture has a fixed exposure and no vignette or chromatic aberration.** Each tile would
-  measure its own exposure, and the two effects are measured from the middle of a frame. The capture
-  refuses automatic exposure for a tiled picture and says so.
+- **A picture has the exposure the player sees, and no vignette or chromatic aberration.** The capture
+  reads what the window's view has measured and fixes it for every tile. A view of its own would keep what
+  its first frame measured, because time stands still, and each tile another value. The two effects are
+  measured from the middle of a frame, which a tile does not have.
 - **No path on the screen.** The player may be recording, and a path can hold their name. Reasons that
   name a file go to `OloEngine.log`.
 

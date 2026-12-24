@@ -2,6 +2,7 @@
 #include "OloEngine/Scene/ScenePictureCapture.h"
 
 #include "OloEngine/Core/Log.h"
+#include "OloEngine/Renderer/AutoExposure.h"
 #include "OloEngine/Renderer/Framebuffer.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
 #include "OloEngine/Renderer/RenderCommand.h"
@@ -214,15 +215,28 @@ namespace OloEngine
 
         // The scene's own settings: between frames the active view holds those, not the override's.
         PostProcessSettings post = Renderer3D::GetPostProcessSettings();
-        if (tiles.Count() > 1 && post.AutoExposureEnabled)
-            return refuse("a picture in tiles needs a fixed exposure: each tile would measure its own");
         look->ApplyTo(post, request.Height);
+        if (post.AutoExposureEnabled)
+        {
+            // The exposure the player sees, for every tile. The picture's view would measure its own
+            // from its first frame and keep it, since time stands still; and each tile another one.
+            const auto luminance = Renderer3D::ReadAdaptedLuminance();
+            if (!luminance)
+                return refuse("the brightness of the view is not known yet");
+            post.Exposure = AutoExposure::ComputeExposure(*luminance, post.AutoExposureCompensation, post.AutoExposureMinExposure, post.AutoExposureMaxExposure);
+            post.AutoExposureEnabled = false;
+        }
         // The picture has its own resolution; nothing is reconstructed from a smaller one.
         post.Upscale = UpscaleMode::Off;
 
+        // First, because it is what can fail for want of memory: nothing is held yet.
+        m_Stitcher.emplace(tiles);
         const RenderViewId view = Renderer3D::CreateView({ tiles.ViewWidth(), tiles.ViewHeight(), FString("Picture") });
         if (view.IsMain())
+        {
+            m_Stitcher.reset();
             return refuse("the renderer could not make a view for it");
+        }
         {
             const Renderer3D::ScopedView scope(view);
             Renderer3D::GetPostProcessSettings() = post;
@@ -233,7 +247,6 @@ namespace OloEngine
         m_Request = request;
         m_Request.SettleFrames = std::max(request.SettleFrames, 1u);
         m_Tiles = tiles;
-        m_Stitcher.emplace(tiles);
         m_View = view;
         m_Failure = FString();
         m_Tile = 0;

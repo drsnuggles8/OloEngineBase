@@ -207,6 +207,12 @@ namespace OloEngine
         return s_Data.Pipeline ? s_Data.Pipeline->PostProcessPasses.RayTracedReflection.Raw() : nullptr;
     }
 
+    std::optional<f32> Renderer3D::ReadAdaptedLuminance()
+    {
+        const auto toneMap = s_Data.Pipeline ? s_Data.Pipeline->PostProcessPasses.ToneMap : nullptr;
+        return toneMap ? toneMap->ReadAdaptedLuminance() : std::nullopt;
+    }
+
     GpuPathTracerPass* Renderer3D::GetGpuPathTracerPass()
     {
         return s_Data.Pipeline ? s_Data.Pipeline->PostProcessPasses.GpuPathTracer.Raw() : nullptr;
