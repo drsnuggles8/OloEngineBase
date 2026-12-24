@@ -61,6 +61,24 @@ namespace Kestrel.UI
         /// <summary>A one-line label's width with a hair's breadth to spare.</summary>
         public static float Width(UITextComponent text) => text == null ? 0 : Measure(text).X + 1;
 
+        /// <summary>The width of a figure that keeps changing, every digit as wide as a 0, so that what is laid
+        /// out around it moves with its number of digits and not with each of them.</summary>
+        public static float FigureWidth(UITextComponent text)
+        {
+            float width = Width(text);
+            string value = text?.Text;
+            if (string.IsNullOrEmpty(value))
+                return width;
+            char[] digits = value.ToCharArray();
+            for (int i = 0; i < digits.Length; ++i)
+                if (char.IsDigit(digits[i]))
+                    digits[i] = '0';
+            text.Text = new string(digits);
+            width = Math.Max(width, Width(text));
+            text.Text = value;
+            return width;
+        }
+
         /// <summary>The height of one line of a label, whatever it says.</summary>
         public static float Line(UITextComponent text, float least = 0) =>
             text == null ? least : Math.Max(least, KestrelChrome.RenderedFontSize(text.FontSize) * 1.36f);
@@ -78,6 +96,9 @@ namespace Kestrel.UI
         public static float LeftTop { get; private set; } = AuthoredTop;
         /// <summary>The first free line under the speeds, and the problems sign where it stands there.</summary>
         public static float RightTop { get; private set; } = AuthoredTop;
+        /// <summary>Where the readouts at the upper edge end.</summary>
+        public static float BarRight { get; private set; }
+        public static float BarBottom { get; private set; } = AuthoredTop - KestrelStyle.PanelGap;
         /// <summary>Where the tools and maps on the left edge end.</summary>
         public static float RailRight { get; private set; } = 67;
         /// <summary>Where the status feed starts, or the canvas' lower edge.</summary>
@@ -93,6 +114,8 @@ namespace Kestrel.UI
         /// (FrameRateCounter.h, the same numbers in mockup pixels) with its gap below and above, whether
         /// or not it is on.</summary>
         public static float CornerBand => KestrelChrome.Px(6 + 1.5f * KestrelChrome.RenderedFontSize(13) + 6);
+        /// <summary>Where that box ends: 24 characters of a font whose characters are 0.6 of its size wide.</summary>
+        public static float CornerRight => KestrelChrome.Px(6 + 24 * 0.6f * KestrelChrome.RenderedFontSize(13));
         /// <summary>Where the strip and a tool's line beside it start, and where they end.</summary>
         public static float ReadoutTop { get; private set; } = 677;
         public static float ReadoutRight { get; private set; } = 59;
@@ -108,13 +131,13 @@ namespace Kestrel.UI
 
         public static void Set(Vector2? canvas = null, float? leftTop = null, float? rightTop = null, float? railRight = null, float? feedTop = null, float? feedLeft = null,
                                float? feedRight = null, float? readoutTop = null, float? readoutRight = null, float? stripTop = null, float? stripRight = null, float? freeRight = null,
-                               float? legendLeast = null, float? legendLeft = null, float? text = null)
+                               float? legendLeast = null, float? legendLeft = null, float? text = null, float? barRight = null, float? barBottom = null)
         {
             Vector2 size = canvas ?? Canvas;
             bool moved = Moves(size.X, Canvas.X) || Moves(size.Y, Canvas.Y) || Moves(leftTop, LeftTop) || Moves(rightTop, RightTop) || Moves(railRight, RailRight) ||
                          Moves(feedTop, FeedTop) || Moves(feedLeft, FeedLeft) || Moves(feedRight, FeedRight) || Moves(readoutTop, ReadoutTop) ||
                          Moves(readoutRight, ReadoutRight) || Moves(stripTop, StripTop) || Moves(stripRight, StripRight) || Moves(freeRight, FreeRight) ||
-                         Moves(legendLeast, LegendLeast) || Moves(legendLeft, LegendLeft) || (text is float drawn && Math.Abs(drawn - Text) > 0.01f);
+                         Moves(legendLeast, LegendLeast) || Moves(legendLeft, LegendLeft) || Moves(barRight, BarRight) || Moves(barBottom, BarBottom) || (text is float drawn && Math.Abs(drawn - Text) > 0.01f);
             if (!moved)
                 return;
             Canvas = size;
@@ -132,6 +155,8 @@ namespace Kestrel.UI
             LegendLeast = legendLeast ?? LegendLeast;
             LegendLeft = legendLeft ?? LegendLeft;
             Text = text ?? Text;
+            BarRight = barRight ?? BarRight;
+            BarBottom = barBottom ?? BarBottom;
             ++Revision;
         }
 
@@ -152,6 +177,11 @@ namespace Kestrel.UI
                 left = Math.Max(left, Math.Min(Canvas.X - middleFromRight - width * 0.5f, FreeRight - width));
             return true;
         }
+
+        /// <summary>Where a panel at the right edge starts: under the speeds, and under the readouts where it is
+        /// wide enough to reach them.</summary>
+        public static float TopAtRight(float width) =>
+            Canvas.X - Margin - width < BarRight + KestrelStyle.PanelGap ? Math.Max(RightTop, BarBottom + KestrelStyle.PanelGap) : RightTop;
 
         /// <summary>How tall a panel in the middle can be before it covers a tool's line or the feed.</summary>
         public static float RoomAt(float top, float left, float right)
@@ -400,10 +430,10 @@ namespace Kestrel.UI
 
         /// <summary>Sizes the panel: the middle takes <paramref name="content"/> if the panel then ends by
         /// <paramref name="most"/>, else what is left, and scrolls. Returns where the foot starts.</summary>
-        public float Fit(float head, float content, float foot, float most)
+        public float Fit(float head, float content, float foot, float most, float leastLines = LeastLines)
         {
             most -= Ridge;
-            float view = Math.Max(LeastMiddle(content), Math.Min(content, most - head - foot));
+            float view = Math.Max(LeastMiddle(content, leastLines), Math.Min(content, most - head - foot));
             if (m_Scroll == null)
                 view = content;
             m_ContentHeight = content;
@@ -435,7 +465,8 @@ namespace Kestrel.UI
         }
 
         // Never less than two lines of the middle: below that the panel runs past its limit instead.
-        private static float LeastMiddle(float content) => Math.Min(content, 2.5f * KestrelChrome.RenderedFontSize(KestrelChrome.BodyType) * 1.36f);
+        private const float LeastLines = 2.5f;
+        private static float LeastMiddle(float content, float lines = LeastLines) => Math.Min(content, lines * KestrelChrome.RenderedFontSize(KestrelChrome.BodyType) * 1.36f);
 
         /// <summary>The least height a panel with this content can have, a gable included.</summary>
         public static float LeastHeight(float head, float content, float foot) => Ridge + head + LeastMiddle(content) + foot;
@@ -451,7 +482,8 @@ namespace Kestrel.UI
                 if (above >= LeastHeight(head, content, foot))
                     most = above;
             }
-            return Fit(head, content, foot, most);
+            // Under the speeds and the problems sign the room is short at the largest text.
+            return Fit(head, content, foot, most, 2.0f);
         }
 
         /// <summary>Where the panel stands on the canvas: left, top, right and bottom, a gable included. All

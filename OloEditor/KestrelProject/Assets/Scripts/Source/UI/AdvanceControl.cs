@@ -32,6 +32,7 @@ namespace Kestrel.UI
         NextMorning,
         NextWeek,
         SeasonOpening,
+        FirstRun,
         ChosenDate,
         Count
     }
@@ -94,6 +95,16 @@ namespace Kestrel.UI
         private bool m_Edited;
         // The player has chosen stop conditions: reopening keeps them.
         private bool m_StopsChosen;
+        private bool m_TargetChosen;
+
+        // The opening day and the first run with snow take more than one command (Follow).
+        private const int MostFramesToStart = 120;
+        private AdvanceTarget? m_UnderWay;
+        private ulong m_SentAt;
+        private bool m_Ran, m_Stopped;
+        private int m_Waited;
+        /// <summary>Whether another command follows the one that is running.</summary>
+        public bool IsUnderWay => m_UnderWay.HasValue;
 
         /// <summary>Open with tomorrow as the chosen date, and the stop conditions the
         /// player chose last time, or the clock's defaults until they choose.</summary>
@@ -102,6 +113,9 @@ namespace Kestrel.UI
             IsOpen = true;
             if (!m_StopsChosen)
                 StopMask = view.DefaultStopMask;
+            // Before the season nobody skis: its opening is what the player waits for.
+            if (!m_TargetChosen)
+                Target = view.InSkiSeason ? AdvanceTarget.NextMorning : AdvanceTarget.SeasonOpening;
             Problem = null;
             m_Edited = false;
             // A date the player chose and that is still ahead stays chosen.
@@ -122,6 +136,7 @@ namespace Kestrel.UI
         public void Select(AdvanceTarget target)
         {
             Target = target;
+            m_TargetChosen = true;
             Problem = null;
             m_Edited = true;
             ++Revision;
@@ -158,6 +173,7 @@ namespace Kestrel.UI
                 return; // no calendar date is earlier; leave the chosen one as it was
             ChosenDate = date;
             Target = AdvanceTarget.ChosenDate;
+            m_TargetChosen = true;
             Problem = null;
             m_Edited = true;
             ++Revision;
@@ -165,7 +181,7 @@ namespace Kestrel.UI
 
         /// <summary>Build the request for the selected target, or null with Problem set.
         /// Morning is when the lifts open, so a target lands where the player starts work.</summary>
-        public AdvanceRequest? Plan(IResortStateView view)
+        public AdvanceRequest? Plan(IResortStateView view, bool runOpened = true)
         {
             Problem = null;
             if (!view.ClockAvailable || !(view.Calendar is ResortCalendar calendar))
@@ -196,6 +212,16 @@ namespace Kestrel.UI
                     mask |= ClockEvents.Bit(ClockEvent.SkiSeasonOpen);
                     target = 0;
                     break;
+                case AdvanceTarget.FirstRun:
+                    if (!runOpened)
+                    {
+                        Problem = "no piste is open yet. Build one and open it";
+                        ++Revision;
+                        return null;
+                    }
+                    mask = MorningOfTheSeason;
+                    target = 0;
+                    break;
                 case AdvanceTarget.ChosenDate:
                     target = calendar.SecondsOf(ChosenDate.Year, ChosenDate.Month, ChosenDate.Day, calendar.LiftsOpenSecond);
                     if (target == null || target.Value <= view.Now)
@@ -209,13 +235,61 @@ namespace Kestrel.UI
             return new AdvanceRequest(target ?? 0, mask);
         }
 
-        /// <summary>Send the planned request; true when a command went out.</summary>
-        public bool Submit(IResortStateView view, IResortCommands commands)
+        // To the next morning on which the lifts open, which only a day of the season has.
+        private uint MorningOfTheSeason => (StopMask & ~ClockEvents.Bit(ClockEvent.SkiSeasonOpen)) | ClockEvents.Bit(ClockEvent.LiftsOpen) | ClockEvents.Bit(ClockEvent.SkiSeasonClose);
+
+        private void Send(IResortStateView view, IResortCommands commands, AdvanceRequest request)
         {
-            AdvanceRequest? request = Plan(view);
+            commands.RequestAdvance(request);
+            m_SentAt = view.Now;
+            m_Ran = m_Stopped = false;
+            m_Waited = 0;
+        }
+
+        /// <summary>Once per frame: sends what follows the command that has run. The season opens at midnight, so
+        /// its first morning is a second command, and the first run with snow is looked for every morning.
+        /// Returns the target on the frame it is reached. Whatever else stops the clock ends the way there.</summary>
+        public AdvanceTarget? Follow(IResortStateView view, IResortCommands commands, bool runHasSnow)
+        {
+            if (!(m_UnderWay is AdvanceTarget target))
+                return null;
+            if (view.Advancing)
+            {
+                m_Ran = true;
+                return null;
+            }
+            if (view.Speed != SimSpeed.Paused || !view.StoppedBy.HasValue || view.Now <= m_SentAt)
+            {
+                // Not started yet; or the player has paused, or the command was refused.
+                if (m_Ran || ++m_Waited > MostFramesToStart)
+                    m_UnderWay = null;
+                return null;
+            }
+            // One more frame: the snow's report is read later in the frame than the clock's.
+            if (!m_Stopped)
+            {
+                m_Stopped = true;
+                return null;
+            }
+            ClockEvent by = view.StoppedBy.Value;
+            if (target == AdvanceTarget.SeasonOpening ? by == ClockEvent.SkiSeasonOpen : by == ClockEvent.LiftsOpen && !runHasSnow)
+            {
+                Send(view, commands, new AdvanceRequest(0, MorningOfTheSeason));
+                return null;
+            }
+            m_UnderWay = null;
+            ++Revision;
+            return by == ClockEvent.LiftsOpen ? target : (AdvanceTarget?)null;
+        }
+
+        /// <summary>Send the planned request; true when a command went out.</summary>
+        public bool Submit(IResortStateView view, IResortCommands commands, bool runOpened = true)
+        {
+            AdvanceRequest? request = Plan(view, runOpened);
             if (request == null)
                 return false;
-            commands.RequestAdvance(request.Value);
+            Send(view, commands, request.Value);
+            m_UnderWay = Target == AdvanceTarget.SeasonOpening || Target == AdvanceTarget.FirstRun ? Target : (AdvanceTarget?)null;
             IsOpen = false;
             ++Revision;
             return true;
@@ -226,6 +300,7 @@ namespace Kestrel.UI
             AdvanceTarget.NextMorning => "Next morning",
             AdvanceTarget.NextWeek => "In a week",
             AdvanceTarget.SeasonOpening => "Ski season opens",
+            AdvanceTarget.FirstRun => "First run opens",
             _ => "Chosen date"
         };
 

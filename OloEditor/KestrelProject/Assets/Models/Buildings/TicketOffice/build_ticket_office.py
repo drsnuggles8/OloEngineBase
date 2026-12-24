@@ -72,7 +72,7 @@ def office(snow: bool) -> art.Builder:
                 kit.firewood(b, 2.05, 0.02, 0.10, 1.12, 0.92, rng)
 
     kit.roof_frame(b, ROOF, W / 2, rear, front, rng)
-    kit.shingles(b, ROOF, rng, covered=snow)
+    kit.shingles(b, ROOF, rng, covered=snow, ridge_boards=not snow)
     kit.snow_guard(b, ROOF, ROOF.length - 0.62, rng)
     kit.chimney(b, 1.9, -1.3, ROOF.y(1.9) - 0.12, 4.99)
     insulators(b, walls["left"], rng)

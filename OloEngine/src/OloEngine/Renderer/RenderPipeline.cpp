@@ -3861,6 +3861,7 @@ namespace OloEngine
                 board.Scene.FluidSceneDepthSnapshot = allocateAttachmentSnapshot("FluidSceneDepthSnapshot", RGResourceFormat::Depth24Stencil8);
                 board.Scene.GroomSceneDepthSnapshot = allocateAttachmentSnapshot("GroomSceneDepthSnapshot", RGResourceFormat::Depth24Stencil8);
                 board.Scene.GroomSceneEntitySnapshot = allocateAttachmentSnapshot("GroomSceneEntitySnapshot", RGResourceFormat::R32Int);
+                board.Scene.DecalSceneEntitySnapshot = allocateAttachmentSnapshot("DecalSceneEntitySnapshot", RGResourceFormat::R32Int);
                 if (pipeline.RenderStreamPasses.Water && pipeline.RenderStreamPasses.Water->HasSubmittedCommands())
                 {
                     RGResourceDesc waterDepth;

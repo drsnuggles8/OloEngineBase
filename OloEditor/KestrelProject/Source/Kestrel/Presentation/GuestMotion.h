@@ -71,6 +71,18 @@ namespace Kestrel::GuestMotion
         FallSpin,
         FallTumble,
         FallLoseSki,
+        // Held by phase (skier_motion.py): six ways to stand, letting go of a lift, sliding on from it,
+        // and lying in the snow after a fall.
+        AtEase,
+        GetOff,
+        GlideOut,
+        Lie,
+        // Up again after a fall (LiesAs in GuestCrowd.cpp).
+        GetUp,
+        RestOnBack,
+        StepBackIn,
+        // Aside on skis, one ski after the other; backwards to the right.
+        SideStep,
         Count
     };
     inline constexpr u32 kClipCount = static_cast<u32>(Clip::Count);

@@ -1682,7 +1682,7 @@ namespace Kestrel::Tests
                 }
             }
             scene->PinGameContent();
-            scene->PrepareNewGameWorld({});
+            scene->PrepareNewGameWorld(BareJanuary());
             auto& clock = Clock::Ensure(*scene);
             clock.Pacing.Speed = 0;
             clock.DriveTimeOfDay = false;
@@ -1972,7 +1972,7 @@ namespace Kestrel::Tests
                 ASSERT_NO_FATAL_FAILURE(checkCarrierMotion(tag, a, b, gripsA, gripsB, cam));
 
                 // StartView: KestrelStart.olo Strategy Camera pose.
-                cam.SetPose(glm::vec3(362.0f, 570.0f, -1666.0f), 0.0f, 1.0f);
+                cam.SetPose(FirstDescent::kOverlook, FirstDescent::kOverlookYaw, FirstDescent::kOverlookPitch);
                 presentAt(t0 + 2.0, cam);
                 presentAt(t0 + 2.0, cam);
                 ASSERT_NO_FATAL_FAILURE(Capture(directory / ("Tow_" + tag + "_StartView.png")));

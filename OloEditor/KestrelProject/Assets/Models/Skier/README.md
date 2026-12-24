@@ -128,10 +128,15 @@ clip. `lingering()` gives the phase; `LiftBoarding::PassTheTime` does the same i
 
 | clip | begins | ends |
 |---|---|---|
-| `Shuffle` | `Queue` at 0, 0.5 and 1; one ski slides ahead in each half | |
-| `BoardBar`, `BoardChair` | `Queue`; 0.5 is ready for the carrier | `TBar`, `Chair`; backwards to get off |
+| `Shuffle` | `Queue` at 0, 0.5 and 1; two long sliding steps, 1.8 m a cycle (`SHUFFLE_LENGTH`, `kStride` in the game): one ski slides ahead in each half, and each pole stands in the snow for half a cycle, is lifted, and is set again | |
+| `BoardBar`, `BoardChair` | `Queue`; 0.5 is ready for the carrier | `TBar`, `Chair` |
 | `BoardBarRight`, `BoardRope` | the same, for who has the T-bar's stem on the right, and for the rope tow | `TBarRight`, `RopeTow` |
 | `SetOff` | `Queue` | `Straight`; backwards to run out and stand |
+| `SideStep` | `Queue`; one step of 0.55 m to the left (`SIDE_LENGTH`, `kSideStride` in the game), ski by ski; backwards to the right | `Queue` |
+| `AtEase` | `Queue` at every sixth. Six ways to stand, a sixth of the clip each (`ways`): 0 to 0.34 of a sixth into it, 0.34 to 0.5 a small movement to hold somebody in, then back. Hold each person in one | |
+| `GetOff` | one quarter for each of `LETS_GO`: the ride (`TBar`, `TBarRight`, `RopeTow`, `Chair`) | `Straight` half a quarter later; the second halves are not for use |
+| `GlideOut` | `Straight`; slides on from a lift with loose knees and looks round | `Straight` |
+| `Lie` | one quarter for each of `LIES`: as that fall ends; lifts the head, wipes the snow off | the same, at 0.98 of the quarter |
 | `JoinGentle`, `JoinSteep` | see above: a pose at every eighth | |
 | `Stop` | `Straight` | `Queue` turned by `-ACROSS` (1.25 rad) |
 | `Hop` | `Straight` | `Straight`; the skis stay on the snow, 0.3 is the top of the bump |
@@ -187,6 +192,19 @@ Film a clip before judging it ([film_people.py](../../../Tools/ArtPipeline/film_
 on the processor, or with `--gpu=1` on the graphics card). Inspect the clip seams with `SkierPreviewEvidence.*` in the repository's engine
 test executable and the `SkierAnimation.*` tests in Kestrel-Tests. The artist
 checks include deliberately reversed steering and a position jump at the crash.
+
+**Review a movement as the game uses it** with [Tools/AnimationReview](../../../Tools/AnimationReview/measure.py): it reads
+the shipped clips, puts them where `GuestCrowd.cpp` and `LiftBoarding.cpp` would (`game.py` is a copy of those rules in Python: change it
+with them) and measures feet, poles, joints, balance and speed against `limits.py`. No engine, no Blender, no graphics card.
+
+```powershell
+python measure.py turns "gets off"     # every movement whose name has one of the words
+python measure.py --controls           # each measure on a good movement and on a broken one
+python lean.py                         # the lean a turn needs and the lean it shows
+python crowd.py                        # neighbours in one pose, skis across each other
+python sheets.py <folder> "gets off"   # picture sheets; films.py makes the films
+python played.py <people.csv>          # the same limits on people in the running game, as KestrelRunFilm.* filmed them
+```
 
 ## Provenance
 

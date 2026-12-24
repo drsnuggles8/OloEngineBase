@@ -7,6 +7,8 @@
 //   OLO_KESTREL_WINTER_VISUAL=gl|vulkan        the captures, on every rendering path
 //   OLO_KESTREL_WINTER_DEFERRED_ONLY=1         one path, for a quick look
 //   OLO_KESTREL_WINTER_SHOTS=After_EyeHeight,Thaw_25m   these pictures alone
+//   OLO_KESTREL_WINTER_FIRST_VIEW=1            a player's first game instead (#2169): the first
+//                                              morning of November and the first snow in the valley
 //   Kestrel-Tests --gtest_filter=KestrelWinterLookVisualEvidence.*
 // PNGs: OloEditor/assets/tests/visual/KestrelWinter[Off]_<Backend>_<Path>_<Weather>_<Distance>.png
 #include "OloEnginePCH.h"
@@ -22,6 +24,7 @@
 #include "Kestrel/Simulation/FirstDescentLab.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Snow/KestrelSnowOperations.h"
+#include "Kestrel/Weather/KestrelMicroclimate.h"
 #include "Kestrel/Weather/KestrelWeather.h"
 #include "Kestrel/Weather/KestrelWeatherComponent.h"
 
@@ -164,6 +167,9 @@ namespace Kestrel::Tests
         scene->PinGameContent();
         auto& clock = Clock::Ensure(*scene);
         clock.StartMonth = 11;
+        const bool firstView = Env::Get("OLO_KESTREL_WINTER_FIRST_VIEW").has_value();
+        if (firstView)
+            scene->PrepareNewGameWorld({ .Seed = 1908, .Data = {} });
         scene->OnRuntimeStart();
         struct StopRuntimeOnExit
         {
@@ -178,8 +184,9 @@ namespace Kestrel::Tests
         running->StepBudgetMicroseconds = 0;
         running->Pacing.Speed = 0;
 
-        // November to mid January: the snowpack is the simulation's own.
-        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, 74 * kDay + 9 * 3'600));
+        // November to mid January: the snowpack is the simulation's own. A new game opens at
+        // midnight, so its first view waits for daylight.
+        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, (firstView ? 0 : 74 * kDay) + 9 * 3'600));
         ASSERT_NO_FATAL_FAILURE(Command(*scene, LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));
         const u64 lift = Construction::Find(*scene)->Records.Last().Id;
         ASSERT_NO_FATAL_FAILURE(Command(*scene, Construction::kTest, Construction::ObjectCommand{ lift }));
@@ -201,12 +208,14 @@ namespace Kestrel::Tests
         const glm::vec2 down = glm::normalize(bottom - top);
         const glm::vec2 side(-down.y, down.x);
         const glm::vec2 middle = (top + bottom) * 0.5f;
-        const std::array<Shot, 6> shots{ {
+        const std::array<Shot, 7> shots{ {
             { "EyeHeight", at(middle + side * 5.0f - down * 6.0f, 1.8f), at(middle + down * 14.0f, 0.5f) },
             { "25m", at(middle + side * 22.0f - down * 12.0f, 9.0f), at(middle, 0.0f) },
             { "100m", at(middle + side * 60.0f - down * 40.0f, 65.0f), at(middle, 0.0f) },
             { "Trees120m", at(middle + side * 190.0f, 30.0f), at(middle + side * 310.0f, 6.0f) },
             { "500m", at(middle, 0.0f) + glm::vec3(side.x * 330.0f, 350.0f, side.y * 330.0f), at(middle, 0.0f) },
+            // What the strategy camera shows when the scene opens.
+            { "FirstView", FirstDescent::kOverlook, FirstDescent::OverlookTarget() },
             { "2500m", at(middle, 0.0f) + glm::vec3(side.x * 2'000.0f, 1'450.0f, side.y * 2'000.0f), at(middle, 0.0f) },
         } };
 
@@ -268,6 +277,22 @@ namespace Kestrel::Tests
                 }
             }
         };
+
+        if (firstView)
+        {
+            ASSERT_NO_FATAL_FAILURE(photograph("FirstMorning", !Env::Get("OLO_KESTREL_WINTER_DEFERRED_ONLY")));
+            const auto* field = Snow::Find(*scene);
+            const auto uv = Weather::TerrainUV(*Weather::Find(*scene)->Microclimate, bottom);
+            ASSERT_TRUE(uv);
+            const auto depth = [&]
+            { return field->Grid[field->Grid.Index(static_cast<i32>(uv->x * Snow::kResolution), static_cast<i32>(uv->y * Snow::kResolution))].Snow.DepthMm(); };
+            for (u32 day = 1; day < 100 && depth() < 50; ++day)
+                ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, day * kDay + 10 * 3'600));
+            ASSERT_GE(depth(), 50) << "no snow in the valley until February";
+            std::cout << "[KestrelWinter] first snow in the valley on day " << Clock::Now(*scene) / kDay << ", " << depth() << " mm\n";
+            ASSERT_NO_FATAL_FAILURE(photograph("FirstSnow", false));
+            return;
+        }
 
         // Two clear cold days, one night shift: groomed run, settled snow, little on the trees.
         ASSERT_NO_FATAL_FAILURE(Play(*scene, 2, 10, -6.0f, 0.0f, 0.05f, 0, 1, 2.0f));

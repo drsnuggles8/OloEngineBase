@@ -18221,6 +18221,22 @@ namespace OloEngine
                 // A terrain overlay's box follows its terrain's heights (idempotent: a
                 // second view in the frame finds nothing to change).
                 RefreshTerrainOverlays(*this);
+                // What a ground mark may cover: the terrain under its middle, and nobody who stands
+                // there. Over no terrain it keeps the whole of its box (-1).
+                const auto groundUnder = [&](const glm::mat4& box) -> i32
+                {
+                    for (const auto candidate : m_Registry.view<TransformComponent, TerrainComponent>())
+                    {
+                        const auto& terrain = m_Registry.get<TerrainComponent>(candidate);
+                        glm::mat4 toTerrain;
+                        if (!TryInvertWorldTransform(GetWorldTransform(candidate), toTerrain))
+                            continue;
+                        const glm::vec4 at = toTerrain * box[3];
+                        if (at.x >= 0.0f && at.z >= 0.0f && at.x <= terrain.m_WorldSizeX && at.z <= terrain.m_WorldSizeZ)
+                            return static_cast<i32>(std::to_underlying(candidate));
+                    }
+                    return -1;
+                };
                 auto decalView = m_Registry.view<TransformComponent, DecalComponent>();
                 for (auto entity : decalView)
                 {
@@ -18287,6 +18303,8 @@ namespace OloEngine
 
                     if (packet)
                     {
+                        if (mark)
+                            Renderer3D::SetDecalReceiver(packet, groundUnder(decalTransform));
                         Renderer3D::SubmitDecalPacket(packet);
                     }
                 }

@@ -41,7 +41,6 @@ namespace Kestrel::LiftVisuals
         constexpr glm::vec4 kCable(0.055f, 0.045f, 0.04f, 1);
         // The rope tow's return passes this far above the rope going up, on every post.
         constexpr f64 kReturnRise = 1.25;
-        constexpr f32 kChairForward = -0.42f;
         constexpr f32 kSeatDrop = 2.40f;
         // How high above the snow a rider has the rope tow's handle, and the T-bar: between bar and hand.
         constexpr f32 kHandleMetres = 0.80f;
@@ -247,7 +246,9 @@ namespace Kestrel::LiftVisuals
                 // cable can extend without dragging the guest into the air.
                 // A bar coming back must clear the snow on its own side.
                 const auto* site = Construction::Find(scene);
-                const i32 n = static_cast<i32>(std::ceil(layout.Horizontal / LiftLine::kProfileStep));
+                // Close enough to follow the edge of the level ground at the stations (#2157).
+                constexpr f64 step = 0.5;
+                const i32 n = static_cast<i32>(std::ceil(layout.Horizontal / step));
                 for (i32 j = 0; j <= n; ++j)
                 {
                     const f64 fraction = static_cast<f64>(j) / n;
@@ -931,7 +932,7 @@ namespace Kestrel::LiftVisuals
             line.LastBoarded = std::min(line.LastBoarded, std::max(age, 0.0));
             const f32 across = line.Tow ? 0.29f : (line.Machine.CarrierCapacity > 1 ? (seat == 0 ? -0.28f : 0.28f) : 0.0f);
             // Chair clip pelvis 0.595 above the root, slats 1.89 below the grip.
-            const f32 forward = line.Machine.Aerial ? kChairForward : (line.Tow ? -0.26f : 0.12f);
+            const f32 forward = line.Bottom.CarrierForward;
             // Compare distance from this dispatch before wrapping to the
             // carrier ID. Just below zero is the bottom of the lift, even
             // though the wrapped arc is nearly a full circuit.
@@ -945,6 +946,15 @@ namespace Kestrel::LiftVisuals
                 const f32 down = LiftBoarding::BarDrawn(static_cast<f32>(distance * line.ArcScale)) *
                                  (1.0f - LiftBoarding::Ease((pose.FromTop - line.Top.Release) / kBarUpMetres));
                 line.DrawnDown[id] = std::max(line.DrawnDown[id], down);
+            }
+            if (line.Machine.Aerial)
+            {
+                // It takes the weight as the rider sits down, and is rid of it as they get up.
+                const f32 reach = line.Bottom.TakeReach();
+                const f32 along = static_cast<f32>(distance * line.ArcScale) + forward;
+                const f32 on = std::clamp((along - (line.Bottom.Mark.z - reach)) / (2.0f * reach), 0.0f, 1.0f);
+                const f32 off = (pose.FromTop - line.Top.Release) / (static_cast<f32>(speed * line.ArcScale) * LiftBoarding::kGetOffSeconds);
+                line.Loaded[id] = std::max(line.Loaded[id], LiftBoarding::Ease(on) * (1.0f - LiftBoarding::Ease(off)));
             }
             if (distance >= topDistance)
             {
@@ -981,7 +991,9 @@ namespace Kestrel::LiftVisuals
                 pose.Snow = glm::normalize(glm::vec3(-way.x * rise, 1.0f, -way.z * rise));
                 pose.Upright = LiftBoarding::UprightOnTow(up, line.Top.Release - pose.FromTop);
                 const f32 ahead = std::sin(LiftBoarding::LeanOf(rise, pose.Upright)) * hold;
-                pose.Ahead = way * ahead + glm::vec3(0.0f, height(ahead) - pose.Transform[3].y, 0.0f);
+                // A ski is stiff: over a hollow, as at the foot of a station's levelled ground, it lies on its ends.
+                const f32 skis = std::max(height(ahead), 0.5f * (height(ahead + kHalfSki) + height(ahead - kHalfSki)));
+                pose.Ahead = way * ahead + glm::vec3(0.0f, skis - pose.Transform[3].y, 0.0f);
             }
             // Off one lift and on the next inside a tick (#2191): the later ride is the one it is on.
             if (const auto [ridden, first] = world.Riders.try_emplace(rider.Id, pose); !first && ridden->second.Delivery <= delivery)
@@ -1128,7 +1140,10 @@ namespace Kestrel::LiftVisuals
                     // Its pivot is the grip's point on the rope.
                 }
                 else if (line.Machine.Aerial)
-                    frame = glm::rotate(frame, std::numbers::pi_v<f32>, kUp);
+                {
+                    const f32 hangs = glm::mix(kHangsEmpty, kHangsLoaded, line.Loaded.IsValidIndex(i) ? line.Loaded[i] : 0.0f);
+                    frame = glm::rotate(glm::rotate(frame, -hangs, glm::vec3(1, 0, 0)), std::numbers::pi_v<f32>, kUp);
+                }
                 else
                 {
                     // Behind its riders the bar is 0.83 m above the snow. With nobody on it, it is
@@ -1207,8 +1222,12 @@ namespace Kestrel::LiftVisuals
                     constexpr f32 reach = 18.0f;
                     grid.Step = 2.0f;
                     grid.First = { -reach, end == 0 ? -behind : -reach };
-                    grid.Across = static_cast<i32>(2.0f * reach / grid.Step) + 1;
-                    grid.Down = static_cast<i32>((reach - grid.First.y) / grid.Step) + 1;
+                    // The levelled ground (#2157) ends in an edge a few metres from the wheel, along the
+                    // line and beside it, which readings two metres apart cut off by a hand's width.
+                    grid.Aside = 1.0f;
+                    grid.Across = static_cast<i32>(std::lround(2.0f * reach / grid.Aside)) + 1;
+                    grid.Coarse = static_cast<i32>(std::lround((-reach - grid.First.y) / grid.Step));
+                    grid.Down = grid.Coarse + static_cast<i32>(std::lround(static_cast<f32>(GroundGrid::kFine) * 2.0f * reach / grid.Step)) + 1;
                     grid.Heights.SetNum(grid.Across * grid.Down);
                     const f32 c = std::cos(line.Yaw), s = std::sin(line.Yaw);
                     const auto heightAt = [&](f32 x, f32 z) -> std::optional<f32>
@@ -1217,7 +1236,7 @@ namespace Kestrel::LiftVisuals
                     };
                     for (i32 column = 0; column < grid.Across; ++column)
                     {
-                        const f32 x = grid.First.x + grid.Step * static_cast<f32>(column);
+                        const f32 x = grid.ColumnX(column);
                         // From the station outwards. Past the edge of the land it goes on level,
                         // at the height the edge itself has.
                         f32 shown = station.Origin.y;
@@ -1225,7 +1244,7 @@ namespace Kestrel::LiftVisuals
                         bool onLand = false;
                         for (i32 row = grid.Down; row-- > 0;)
                         {
-                            const f32 z = grid.First.y + grid.Step * static_cast<f32>(row);
+                            const f32 z = grid.RowZ(row);
                             if (const auto height = heightAt(x, z))
                             {
                                 shown = *height;
@@ -1299,11 +1318,24 @@ namespace Kestrel::LiftVisuals
         }
     } // namespace
 
+    f32 GroundGrid::ColumnX(i32 column) const
+    {
+        return First.x + (Aside > 0.0f ? Aside : Step) * static_cast<f32>(column);
+    }
+
+    f32 GroundGrid::RowZ(i32 row) const
+    {
+        const i32 coarse = Coarse < 0 ? row : std::min(row, Coarse);
+        return First.y + Step * (static_cast<f32>(coarse) + static_cast<f32>(row - coarse) / static_cast<f32>(kFine));
+    }
+
     f32 GroundGrid::At(glm::vec2 local) const
     {
         if (Across < 2 || Down < 2)
             return 0.0f;
-        const glm::vec2 cell = (local - First) / Step;
+        glm::vec2 cell = (local - First) / glm::vec2(Aside > 0.0f ? Aside : Step, Step);
+        if (Coarse >= 0 && cell.y > static_cast<f32>(Coarse))
+            cell.y += static_cast<f32>(kFine - 1) * (cell.y - static_cast<f32>(Coarse));
         const i32 x = std::clamp(static_cast<i32>(std::floor(cell.x)), 0, Across - 2);
         const i32 z = std::clamp(static_cast<i32>(std::floor(cell.y)), 0, Down - 2);
         const glm::vec2 f = glm::clamp(cell - glm::vec2(static_cast<f32>(x), static_cast<f32>(z)), 0.0f, 1.0f);
@@ -1311,9 +1343,19 @@ namespace Kestrel::LiftVisuals
         return glm::mix(glm::mix(row[0], row[1], f.x), glm::mix(row[Across], row[Across + 1], f.x), f.y);
     }
 
+    glm::vec2 GroundGrid::Within(glm::vec2 local) const
+    {
+        return glm::clamp(local, First, { ColumnX(std::max(Across, 1) - 1), RowZ(std::max(Down, 1) - 1) });
+    }
+
     glm::vec2 GroundGrid::RiseAt(glm::vec2 local) const
     {
+        // Past the grid's edge the snow goes on as it lies there.
         constexpr f32 reach = 1.0f;
+        if (Across < 2 || Down < 2)
+            return { 0.0f, 0.0f };
+        const glm::vec2 last{ ColumnX(Across - 1), RowZ(Down - 1) };
+        local = glm::max(glm::min(local, last - reach), First + reach);
         return { (At(local + glm::vec2(reach, 0.0f)) - At(local - glm::vec2(reach, 0.0f))) / (2.0f * reach),
                  (At(local + glm::vec2(0.0f, reach)) - At(local - glm::vec2(0.0f, reach))) / (2.0f * reach) };
     }
@@ -1448,6 +1490,7 @@ namespace Kestrel::LiftVisuals
                     line.Near = glm::distance(head + along * row, *world.Eye) < kNearMetres + kNearSlack;
                 }
                 line.DrawnDown.Init(0.0f, line.Grips.Num());
+                line.Loaded.Init(0.0f, line.Grips.Num());
                 line.LastBoarded = 1.0e9;
                 line.Leaving.Reset();
                 line.Foreseen = false;

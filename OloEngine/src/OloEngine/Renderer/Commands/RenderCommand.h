@@ -1070,6 +1070,8 @@ namespace OloEngine
 
         // Entity ID for picking
         i32 entityID = -1;
+        // The one entity a transparent decal covers, or -1 for everything inside its box.
+        i32 receiverEntityID = -1;
 
         // OIT program override. When non-zero, CommandDispatch::DrawDecal
         // substitutes this program ID for `shaderRendererID` so decal

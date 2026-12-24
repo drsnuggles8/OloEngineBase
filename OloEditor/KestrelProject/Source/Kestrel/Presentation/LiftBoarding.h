@@ -169,6 +169,11 @@ namespace Kestrel::LiftBoarding
         BoardChair,
         WaitCold, // Share: a phase of the clip
         WaitTalk,
+        SideStep,  // Share: a phase of the clip, one step to the left; backwards to the right
+        GetOffBar, // 0 on the carrier, 1 sliding with bent knees
+        GetOffChair,
+        Slide,  // 0 where it was let go, 1 where it begins to stand up
+        Settle, // 0 sliding, 1 standing
     };
 
     struct Moment
@@ -178,6 +183,7 @@ namespace Kestrel::LiftBoarding
         f32 Share = 0.0f;
         f32 Carried = 0.0f; // 0 on its own skis, 1 where the carrier puts it
         f64 Into = 0.0;     // seconds since it began to look round, stamp or talk; 0 if it does not
+        f32 Way = 0.0f;     // the phase of AtEase it stands in where Look is Stand; 0 is Queue
     };
 
     // What is known about the row around somebody in the queue.
@@ -200,7 +206,7 @@ namespace Kestrel::LiftBoarding
 
     // How somebody who stands about alone passes the time, by their own clock: on one leg,
     // leaning on the poles, stamping, beating the gloves, mostly in a way of their own.
-    // Sets Look, Share and Into, and leaves them alone in between. Only what begins at or
+    // Sets Look, Share and Into; in between only Way, a stance of its own. Only what begins at or
     // after `from` and is over by `until`: who comes or goes then does it standing.
     void PassTheTime(u64 person, f64 seconds, Moment& out, f64 from = -std::numeric_limits<f64>::infinity(),
                      f64 until = std::numeric_limits<f64>::infinity());
@@ -229,24 +235,27 @@ namespace Kestrel::LiftBoarding
         glm::vec3 Clear{ 0.0f };
         glm::vec4 Footprint{ 0.0f };
 
+        f32 Straight = 0.0f; // metres of it that go straight on, at the rope's speed
+
         [[nodiscard]] f32 ExitSeconds() const
         {
-            return 2.0f * Path.Length() / RopeSpeed;
+            return (Straight + 2.0f * (Path.Length() - Straight)) / RopeSpeed;
         }
     };
 
     [[nodiscard]] Summit PlanSummit(const Lifts::Machine& machine, f32 halfGauge);
 
-    // `since` seconds after letting go: from the rope's speed to a stop at the
-    // end of the way, two riders side by side.
+    // `since` seconds after letting go: straight on while getting up, then out to the side
+    // and to a stop at the end of the way, two riders side by side.
     [[nodiscard]] Moment Leaving(const Summit& plan, u32 seats, u32 seat, f64 since);
     // Where that ends: two who rode together stand beside each other there too.
     [[nodiscard]] Stance ClearPlace(const Summit& plan, u32 seats, u32 seat);
 
     // Seconds from the handover to the guest's own place beside the station.
     inline constexpr f32 kSettleSeconds = 6.0f;
-    // Seconds a pose takes to go from the carrier back to standing.
-    inline constexpr f32 kLeaveSeconds = 1.2f;
+    // Seconds it takes to get up from the carrier, and to stand up straight at the end.
+    inline constexpr f32 kGetOffSeconds = 0.5f;
+    inline constexpr f32 kSettleUpSeconds = 1.2f;
 
     // ── Beside a station ────────────────────────────────────────────────────
 
@@ -282,6 +291,27 @@ namespace Kestrel::LiftBoarding
     // ── Small helpers the mapping shares ────────────────────────────────────
 
     [[nodiscard]] f32 Ease(f32 x);
+
+    // Ease for whoever walks: 0 to 1 at one pace, but for a fifth of the time at either end.
+    // At its fastest kSteadyPeak times the average.
+    inline constexpr f32 kSteadyPeak = 1.25f;
+    [[nodiscard]] f32 Steadily(f32 x);
+
+    // AtEase has this many ways to stand, one after the other, each from Queue and back to it: up to
+    // kWayIn of its part into it, from there to the middle a small movement (WAY_IN in skier_motion.py).
+    // The last one, a hand over the eyes, is a gesture: rare, and over in a few seconds.
+    inline constexpr u32 kWays = 6;
+    inline constexpr f32 kWayIn = 0.34f;
+    // Seconds from Queue into a way to stand, or out of it.
+    inline constexpr f32 kIntoWay = 0.9f;
+    // The phase of AtEase `share` of the way from Queue to where it stands at `way`.
+    [[nodiscard]] f32 WayTo(f32 way, f32 share);
+
+    // Metres a Shuffle cycle covers, two steps (SHUFFLE_LENGTH in skier_motion.py).
+    inline constexpr f32 kStride = 1.8f;
+
+    // Metres a SideStep cycle covers, one step of both skis (SIDE_LENGTH there).
+    inline constexpr f32 kSideStride = 0.55f;
 
     // How far somebody leans, in radians, whose skis lie on snow that rises `rise` metres a metre
     // ahead: with it all the way on the move, hardly when standing about (`upright` 0 to 1). The

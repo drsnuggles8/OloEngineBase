@@ -6,12 +6,13 @@ namespace Kestrel.UI
 {
     /// <summary>
     /// The resort's own panel (#2207), opened by the Resort button beside Research: how satisfied today's
-    /// guests are, what they complained about, the meals sold and how the lifts run. States, so none of it
+    /// guests are, what they complained about, the meals sold, how the lifts run, and the ski patrol (#1857) and
+    /// ski school (#1859) of a resort that has them. States, so none of it
     /// is in the feed. Reads the views, commands nothing.
     /// </summary>
     internal sealed class ResortPanel
     {
-        private const int Rows = 4;
+        private const int Rows = 6;
         private const float PanelWidth = 292.0f;
         private static readonly Vector2 s_Reference = KestrelStyle.CanvasSize;
 
@@ -59,16 +60,21 @@ namespace Kestrel.UI
         }
 
         /// <summary>The rows, from the views.</summary>
-        internal static List<(string Name, string Text)> Read(IResortStateView view, GuestDay day)
+        internal static List<(string Name, string Text)> Read(IResortStateView view, GuestDay day, string patrol = null, string lessons = null)
         {
             string none = view.Guests == null ? "Unavailable" : "No guests yet today";
-            return new List<(string, string)>
+            var rows = new List<(string, string)>
             {
                 ("Satisfaction", day != null ? $"{day.SatisfactionPercent} %, the average of today's guests" : none),
                 ("Complaints today", day?.ComplaintLine() ?? none),
                 ("Meals today", day?.MealLine() ?? none),
                 ("Lifts", view.Lifts == null ? "Unavailable" : HudFormat.LiftOperations(view.Lifts))
             };
+            if (patrol != null)
+                rows.Add(("Ski patrol", patrol));
+            if (lessons != null)
+                rows.Add(("Ski school", lessons));
+            return rows;
         }
 
         public void SetOpen(bool open)
@@ -142,7 +148,12 @@ namespace Kestrel.UI
             float inner = width - 2 * pad, gap = KestrelChrome.Px(9), y = 0;
             for (int i = 0; i < Rows; ++i)
             {
-                m_Visibility.SetShown(m_Rules[i], i > 0);
+                bool shown = i < rows.Count;
+                m_Visibility.SetShown(m_Rules[i], shown && i > 0);
+                m_Visibility.SetShown(m_Names[i]?.Entity, shown);
+                m_Visibility.SetShown(m_Texts[i]?.Entity, shown);
+                if (!shown)
+                    continue;
                 if (i > 0)
                 {
                     m_Visibility.Place(m_Rules[i], new Vector2(pad, y + gap), new Vector2(inner, 1));

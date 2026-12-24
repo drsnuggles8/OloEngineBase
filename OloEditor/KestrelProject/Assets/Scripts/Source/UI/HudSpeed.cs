@@ -165,14 +165,13 @@ namespace Kestrel.UI
 
         private void LayDiscs(SimSpeed speed, int most, bool available)
         {
-            float g = UiText.Growth;
             KestrelChrome.Clear(m_Panel?.GetComponent<UIPanelComponent>());
             // The larger, ringed disc marks the running speed here; the marker keeps the theme's accent.
             KestrelChrome.Pill(m_Marker?.GetComponent<UIPanelComponent>(), KestrelStyle.Accent, Vector4.Zero);
             m_Visibility.SetShown(m_Marker, false);
             m_Visibility.SetShown(m_Labels[0]?.Entity, false);
             m_Visibility.SetShown(m_PauseIcon, true);
-            float disc = KestrelChrome.Px(44) * g, running = KestrelChrome.Px(54) * g, gap = KestrelChrome.Px(5);
+            float grown = HudLayout.Instrument(0.52f), disc = KestrelChrome.Px(44) * grown, running = KestrelChrome.Px(54) * grown, gap = KestrelChrome.Px(5);
             bool paper = KestrelChrome.IsNotebook;
             KestrelChrome.Part(m_Advance?.GetComponent<UIButtonComponent>(), m_AdvanceLabel, paper ? UiPart.Button : UiPart.Arm, false);
             float advanceHeight = UiText.Line(m_AdvanceLabel) + KestrelChrome.Px(16), tip = paper ? KestrelChrome.Px(6) : Math.Min(advanceHeight * 0.42f, KestrelChrome.Px(34));
@@ -209,7 +208,7 @@ namespace Kestrel.UI
                 if (paper && !on)
                     Bare(m_Buttons[i]?.GetComponent<UIButtonComponent>());
                 if (m_Labels[i] != null)
-                    m_Labels[i].FontSize = KestrelChrome.BodyType * (on ? 1.35f : 1.12f);
+                    m_Labels[i].FontSize = KestrelChrome.BodyType * (on ? 1.35f : 1.12f) * grown / UiText.Growth; // with the disc, as on the dial
                 m_Visibility.Place(m_Buttons[i], new Vector2(x, middle - size * 0.5f), new Vector2(size, size));
                 m_Visibility.Place(m_Labels[i]?.Entity, Vector2.Zero, new Vector2(size, size));
                 if (i == 0)

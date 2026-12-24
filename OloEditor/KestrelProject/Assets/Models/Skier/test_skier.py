@@ -9,7 +9,7 @@ from math import acos, atan, atan2, cos, degrees, hypot, isfinite, sin, sqrt, ta
 from build_skier import FORMAT, HERE, PREVIEW_STEM, WIDTH, carriers
 from skier_mesh import LOD_SEGMENTS, OUTFITS, build_skier
 from skier_motion import (
-    CLIPS, JOINTS, PREVIEW_SECONDS, RUN_END, RUN_START, SIDES, add, clip_style,
+    CLIPS, JOINTS, LETS_GO, LIES, PREVIEW_SECONDS, RUN_END, RUN_START, SHUFFLE_LENGTH, SIDE_LENGTH, SIDES, add, clip_style,
     descent_path, dot, preview_sample, rotate, skier_pose, sub,
 )
 from skier_moves import ACROSS, AIR, SITS_AT, flight_height
@@ -109,7 +109,7 @@ ON_FOOT = ("WalkShoes", "Stand", "Talk", "SitDown", "Sit", "SitTalk", "Eat", "Pu
 
 
 # Clips in which somebody is down in the snow.
-DOWN = {"Fall", "FallBack", "FallForward", "JumpBad", "GetUp", "FallSlide", "FallSpin", "FallTumble", "FallLoseSki", "FallOffLift",
+DOWN = {"Lie", "Fall", "FallBack", "FallForward", "JumpBad", "GetUp", "FallSlide", "FallSpin", "FallTumble", "FallLoseSki", "FallOffLift",
         "RunsInto", "IsRunInto", "RestOnBack", "GetUpFront", "StepBackIn"}
 
 
@@ -286,6 +286,9 @@ class SkierAuthoringTest(unittest.TestCase):
             previous = first = pose(clip.name, 0)
             for frame in range(1, frames + 1):
                 current = first if clip.cycle and frame == frames else pose(clip.name, frame / frames)
+                if clip.name == "Lie" and frame % (frames // 4) == 0:
+                    previous = current  # four ways to lie, of which the game plays one
+                    continue
                 self.assertLess(step(previous, current) * frames / clip.seconds, 10, (clip.name, frame))
                 for joint in current:
                     self.assertGreater(abs(dot(current[joint][1], previous[joint][1])), .975, (clip.name, frame, joint))
@@ -546,14 +549,14 @@ class SkierAuthoringTest(unittest.TestCase):
             self.assertLess(step(pose(board, 0), queue), 1e-6, board)
         # Each has a hand on what draws it up, on the side where that is.
         # Getting on, the hand is on it before it takes the rider along: it comes up from behind (LiftBoarding::Taking).
-        for clip, side, beside, ahead, reach, takes in (("BoardBar", "Left", -.28, .12, 1.8, .87), ("BoardBarRight", "Right", .28, .12, 1.8, .87), ("BoardRope", "Right", .29, -.26, 1.25, .74)):
+        for clip, side, beside, ahead, reach, takes in (("BoardBar", "Left", -.28, .16, 1.8, .87), ("BoardBarRight", "Right", .28, .16, 1.8, .87), ("BoardRope", "Right", .29, -.26, 1.25, .74)):
             for k in range(int(240 * takes), 241):
                 x, _, z = pose(clip, k / 240)[side + "Pole"][0]
                 still = 1 - (k / 120 - 1)
                 self.assertLess(hypot(x + beside, z + ahead + reach * still * still), .06, (clip, k / 240))
         # Where the game puts the rider: that far beside and ahead of the carrier (PlaceRider in LiftVisuals.cpp), and
         # on a slope tilted with it, the skis ahead by the height they are held at (the same).
-        for clip, side, beside, ahead, held, low, high in (("TBar", "Left", -.28, .12, .95, .95, 1.35), ("TBarRight", "Right", .28, .12, .95, .95, 1.35), ("RopeTow", "Right", .29, -.26, .80, .66, .96)):
+        for clip, side, beside, ahead, held, low, high in (("TBar", "Left", -.28, .16, .95, .95, 1.38), ("TBarRight", "Right", .28, .16, .95, .84, 1.35), ("RopeTow", "Right", .29, -.26, .80, .66, .96)):
             for slope in (0, .15, .30):
                 tilt = atan(slope)
                 for eighth in range(8):
@@ -570,8 +573,74 @@ class SkierAuthoringTest(unittest.TestCase):
         for clip in (clip for clip in CLIPS if clip.name in ("Shuffle", "Wait", "BoardBar", "BoardChair", "BoardBarRight", "BoardRope", "Attendant")):
             frames = int(clip.seconds * 60)
             for frame in range(frames):
-                self.assertLess(step(pose(clip.name, frame / frames), pose(clip.name, (frame + 1) / frames)), .03,
+                self.assertLess(step(pose(clip.name, frame / frames), pose(clip.name, (frame + 1) / frames)), .045 if clip.name == "Shuffle" else .032,  # a pole swung ahead
                                 (clip.name, frame))
+
+    def test_a_step_is_long_and_the_poles_stand(self):
+        # It was half a metre a cycle, five steps a second, with both points dragged through the snow.
+        self.assertGreaterEqual(SHUFFLE_LENGTH, 1.5)
+        lifted = {"Left": 0, "Right": 0}
+        stands = {"Left": 0, "Right": 0}
+        for k in range(120):
+            now, later = (pose("Shuffle", (k + i) / 120) for i in (0, 1))
+            for side, _ in SIDES:
+                a, b = pole_point(now, side), pole_point(later, side)
+                lifted[side] = max(lifted[side], a[1])
+                if max(a[1], b[1]) < .0045:
+                    self.assertLess(abs(b[2] - a[2] + SHUFFLE_LENGTH / 120), .004, (side, k))  # where it is, in the snow
+                    stands[side] += 1
+        for side, _ in SIDES:
+            self.assertGreater(lifted[side], .08)
+            self.assertGreater(stands[side], 40)
+
+    def test_a_side_step_leaves_no_ski_dragging(self):
+        # Onto the mark of a lift: people slid a metre sideways with both skis on the snow.
+        rests = {"Left": 0, "Right": 0}
+        for k in range(120):
+            now, later = (pose("SideStep", (k + i) / 120) for i in (0, 1))
+            for side, _ in SIDES:
+                a, b = now[side + "Ski"][0], later[side + "Ski"][0]
+                if max(a[1], b[1]) < .006:
+                    self.assertLess(abs(b[0] - a[0] + SIDE_LENGTH / 120), .007, (side, k))
+                    rests[side] += 1
+            self.assertLess(min(now[side + "Ski"][0][1] for side, _ in SIDES), .010, k)
+        self.assertGreater(min(rests.values()), 55)
+
+    def test_the_clips_held_by_phase_begin_and_end_in_their_neighbours(self):
+        queue, straight = pose("Queue", 0), pose("Straight", 0)
+        for phase in (0, 1):
+            self.assertLess(step(pose("SideStep", phase), queue), 1e-6)
+            self.assertLess(step(pose("GlideOut", phase), straight), 1e-6)
+        for k, ride in enumerate(LETS_GO):
+            self.assertLess(step(pose("GetOff", k / 4), pose(ride, 0)), 1e-6, ride)
+            self.assertLess(step(pose("GetOff", (k + .5) / 4), straight), 1e-6, ride)
+        for k, fall in enumerate(LIES):
+            for u in (0, .98):
+                self.assertLess(step(pose("Lie", (k + u) / 4), pose(fall, 1)), .01, (fall, u))
+            self.assertGreater(max(step(pose("Lie", (k + u / 20) / 4), pose(fall, 1)) for u in range(20)), .05, fall)
+        for fall, k in (("FallForward", 0), ("FallTumble", 1), ("FallSpin", 2)):  # LiesAs in GuestCrowd.cpp
+            self.assertLess(step(pose(fall, 1), pose(LIES[k], 1)), .01, fall)
+        # Stances, each clearly another one.
+        stances = [queue, *(pose("AtEase", (way + .42) / 6) for way in range(6))]
+        for i, one in enumerate(stances):
+            if i:
+                self.assertLess(step(pose("AtEase", (i - 1) / 6), queue), 1e-6, i)
+            for k, other in enumerate(stances[:i]):
+                self.assertGreater(max(sqrt(sum((a - b) ** 2 for a, b in zip(one[joint][0], other[joint][0]))) for joint in one if not joint.endswith(("Ski", "Pole"))), .14 if k == 0 else .20, (i, k))
+
+    def test_two_on_a_t_bar_have_room_for_their_arms(self):
+        # Side by side, 0.28 m to either side of the stem: one hand over the other, elbows down beside the ribs.
+        for eighth in range(8):
+            left, right = pose("TBar", eighth / 8), pose("TBarRight", eighth / 8)
+            one, other = add(left["LeftPole"][0], (-.28, 0, 0)), add(right["RightPole"][0], (.28, 0, 0))
+            self.assertGreater(abs(one[1] - other[1]), .12)
+            for a, b in (("LeftArm", "LeftForeArm"), ("LeftForeArm", "LeftHand")):
+                for c, d in (("RightArm", "RightForeArm"), ("RightForeArm", "RightHand")):
+                    p, q = (tuple(add(left[n][0], (-.28, 0, 0)) for n in (a, b))), (tuple(add(right[n][0], (.28, 0, 0)) for n in (c, d)))
+                    near = min(sqrt(sum((x - y) ** 2 for x, y in zip(add(mul(p[0], 1 - s / 10), mul(p[1], s / 10)), add(mul(q[0], 1 - t / 10), mul(q[1], t / 10))))) for s in range(11) for t in range(11))
+                    self.assertGreater(near, .09, (a, c))  # two sleeves
+            self.assertLess(left["LeftForeArm"][0][1], left["LeftArm"][0][1] + .02)
+            self.assertLess(right["RightForeArm"][0][1], right["RightArm"][0][1] - .08)
 
     def test_carrier_contact_during_the_ride(self):
         self.assertGreater(carriers(7)["TBar"][0][1], carriers(4.5)["TBar"][0][1])

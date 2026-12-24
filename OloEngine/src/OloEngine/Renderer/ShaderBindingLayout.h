@@ -1159,7 +1159,8 @@ namespace OloEngine
             glm::mat4 InverseDecalTransform;
             glm::mat4 InverseViewProjection; // Precomputed on CPU to avoid per-fragment inverse()
             glm::vec4 DecalColor;
-            glm::vec4 DecalParams; // x = fadeDistance, y = normalAngleThreshold, z = receiver query, w = class pattern spacing
+            glm::vec4 DecalParams;          // x = fadeDistance, y = normalAngleThreshold, z = receiver query, w = class pattern spacing
+            glm::ivec4 DecalReceiver{ -1 }; // x = the one entity it covers, -1 = everything (ground marks have one)
 
             static constexpr u32 GetSize()
             {
@@ -3057,7 +3058,7 @@ namespace OloEngine
     static_assert(sizeof(FoliageInteractionSlot) == 64, "FoliageInteractionSlot must stay four std140 vec4");
     static_assert(sizeof(UBOStructures::FoliageUBO) == 1376, "FoliageUBO unexpected size — update GLSL layout");
     static_assert(sizeof(UBOStructures::DecalUBO) % 16 == 0, "DecalUBO size must be 16-byte aligned for std140");
-    static_assert(sizeof(UBOStructures::DecalUBO) == 160, "DecalUBO unexpected size — update GLSL layout");
+    static_assert(sizeof(UBOStructures::DecalUBO) == 176, "DecalUBO unexpected size — update GLSL layout");
     static_assert(sizeof(UBOStructures::LightProbeVolumeUBO) % 16 == 0, "LightProbeVolumeUBO size must be 16-byte aligned for std140");
     static_assert(sizeof(UBOStructures::LightProbeVolumeUBO) == 80, "LightProbeVolumeUBO unexpected size — update GLSL layout");
     static_assert(sizeof(UBOStructures::LightmapUBO) % 16 == 0, "LightmapUBO size must be 16-byte aligned for std140");
@@ -4720,6 +4721,9 @@ namespace OloEngine
                            // colour. Pass-local fullscreen reuse with no material
                            // bound, like every entry around it.
                            name == "u_SkinDiffuseOrigin" ||
+                           // The tiling material of a UI panel (#2095), beside u_Texture in
+                           // Renderer2D_UI. Pass-local: the 2D overlay binds no other slot.
+                           name == "u_Material" ||
                            name == "u_History" || name == "u_FogTexture" ||
                            name == "u_BandTexture" || name == "u_JFAResult" ||
                            name == "u_EntityID" ||

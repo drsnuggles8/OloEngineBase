@@ -102,7 +102,7 @@ def of_logs(snow: bool) -> art.Builder:
                 if snow:
                     kit.snow_cap(b, 0.59, 2.12, 0.10, 0.46, 1.115, 0.13, 2.7)
     kit.roof_frame(b, h.roof, w / 2, h.rear, h.front, rng, purlins=(0.0, 0.5, 0.97), rafter=1.0, bevel=0.0)
-    kit.shingles(b, h.roof, rng, covered=snow, piece=2.2)
+    kit.shingles(b, h.roof, rng, covered=snow, ridge_boards=not snow, piece=2.2)
     if not snow:
         village.stone_weights(b, h.roof, rng, rows=(0.34, 0.80), size=0.20, spacing=1.3, clear=[(1, 1.5 / 0.927, -1.3, 0.7)])
 
@@ -160,7 +160,7 @@ def rendered(snow: bool) -> art.Builder:
                 if snow:
                     kit.snow_cap(b, 5.39, 6.82, 0.10, 0.46, 1.015, 0.13, 2.7)
     kit.roof_frame(b, h.roof, w / 2, h.rear, h.front, rng, purlins=(0.0, 0.45, 0.97), rafter=1.05, bevel=0.0)
-    kit.shingles(b, h.roof, rng, covered=snow, piece=2.2)
+    kit.shingles(b, h.roof, rng, covered=snow, ridge_boards=not snow, piece=2.2)
     if not snow:
         for side in (-1, 1):
             village.gutter(b, h.roof, side, down=h.rear + 0.2, foot=0.05, wall=w / 2)

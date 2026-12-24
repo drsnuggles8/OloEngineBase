@@ -47,8 +47,8 @@ Entities:
     TagComponent:
       Tag: Strategy Camera
     TransformComponent:
-      Translation: [362, 570, -1666]
-      Rotation: [-1, 0, 0]
+      Translation: [3545, 1002.8, -3303.3]
+      Rotation: [-0.45, 3.1415927, 0]
       Scale: [1, 1, 1]
     CameraComponent:
       Camera:
@@ -522,6 +522,14 @@ Entities:
       BaseElevationMetres: 800.0
       NorthOffsetDegrees: 180.0
       MirrorAzimuth: true
+  # The day a new game starts (#2169). The fixed id of the world's simulation entity.
+  - Entity: 5423832947860261971
+    TagComponent:
+      Tag: KESTREL Simulation
+    KestrelClockComponent:
+      StartYear: 1950
+      StartMonth: 11
+      StartDay: 1
   - Entity: 185000000000001
     TagComponent:
       Tag: Construction Site
@@ -582,6 +590,7 @@ Entities:
     KestrelWeatherComponent:
       CloudBaseAltitudeMetres: 2600
       CloudTopAltitudeMetres: 3700
+      SnowFromMonth: 10
   - Entity: 173000000000005
     TagComponent:
       Tag: Build HUD
@@ -661,6 +670,7 @@ Entities:
         - 173000000001202
         - 173000000001302
         - 186600000001002
+        - 186000000001001
         - 173000000001050
         - 209500000000099
     UICanvasComponent:
@@ -686,6 +696,7 @@ Entities:
         - 209500000000017
         - 209500000000018
         - 209500000000019
+        - 186000000001000
         - 209500000000020
         - 209500000000021
         - 209500000000022
@@ -1278,6 +1289,42 @@ Entities:
       Tag: Advance Target Label 3
     RelationshipComponent:
       ParentHandle: 173000000001058
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [136, 24]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "First run opens"
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001101
+    TagComponent:
+      Tag: Advance Target 4
+    RelationshipComponent:
+      ParentHandle: 209500000000095
+      Children:
+        - 173000000001102
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [10, 83]
+      SizeDelta: [136, 24]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001102
+    TagComponent:
+      Tag: Advance Target Label 4
+    RelationshipComponent:
+      ParentHandle: 173000000001101
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -8420,7 +8467,6 @@ Entities:
       FontSize: 10
       Color: [1, 1, 1, 1]
       Alignment: 3
-
   - Entity: 174000000000001
     TagComponent:
       Tag: HUD Clock Icon
@@ -11379,6 +11425,12 @@ Entities:
         - 209500000000249
         - 209500000000250
         - 209500000000251
+        - 209500000000900
+        - 209500000000901
+        - 209500000000902
+        - 209500000000903
+        - 209500000000904
+        - 209500000000905
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
@@ -11755,6 +11807,7 @@ Entities:
         - 173000000001054
         - 173000000001056
         - 173000000001058
+        - 173000000001101
         - 173000000001060
         - 173000000001061
         - 173000000001063
@@ -14364,6 +14417,1360 @@ Entities:
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 0]
       SizeDelta: [14, 14]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 186000000001000
+    TagComponent:
+      Tag: Reputation Button
+    RelationshipComponent:
+      ParentHandle: 173000000001002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [526, 5]
+      SizeDelta: [100, 21]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 186000000001001
+    TagComponent:
+      Tag: Reputation Panel
+    RelationshipComponent:
+      ParentHandle: 173000000001001
+      Children:
+        - 186000000001100
+        - 186000000001101
+        - 186000000001102
+        - 186000000001103
+        - 186000000001104
+        - 186000000001105
+        - 186000000001002
+        - 186000000001003
+        - 186000000001007
+        - 186000000001107
+        - 186000000001108
+        - 186000000001109
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [372, 48]
+      SizeDelta: [470, 448]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.8]
+  - Entity: 186000000001002
+    TagComponent:
+      Tag: Reputation Title
+    RelationshipComponent:
+      ParentHandle: 186000000001001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 8]
+      SizeDelta: [300, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Resort rating"
+      FontSize: 16
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001003
+    TagComponent:
+      Tag: Reputation Close
+    RelationshipComponent:
+      ParentHandle: 186000000001001
+      Children:
+        - 186000000001004
+        - 186000000001111
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [380, 8]
+      SizeDelta: [76, 22]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 186000000001004
+    TagComponent:
+      Tag: Reputation Close Label
+    RelationshipComponent:
+      ParentHandle: 186000000001003
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [76, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Close"
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 186000000001005
+    TagComponent:
+      Tag: Reputation Score
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 36]
+      SizeDelta: [84, 24]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 16
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001006
+    TagComponent:
+      Tag: Reputation Bar
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [104, 42]
+      SizeDelta: [190, 12]
+      Pivot: [0, 0]
+    UIProgressBarComponent:
+      Value: 0
+      MinValue: 0
+      MaxValue: 1
+      FillMethod: 0
+      BackgroundColor: [0.1, 0.1, 0.1, 0.8]
+      FillColor: [1, 1, 1, 1]
+      Segments: 5
+      SegmentGap: 1
+      CornerRadius: 1.5
+  - Entity: 186000000001007
+    TagComponent:
+      Tag: Reputation Trend
+    RelationshipComponent:
+      ParentHandle: 186000000001001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [304, 36]
+      SizeDelta: [152, 24]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 186000000001008
+    TagComponent:
+      Tag: Reputation Headline
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 62]
+      SizeDelta: [442, 16]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001009
+    TagComponent:
+      Tag: Reputation Scores Caption
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 88]
+      SizeDelta: [200, 14]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "REPUTATION"
+      FontSize: 7
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001010
+    TagComponent:
+      Tag: Reputation Today Caption
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [396, 88]
+      SizeDelta: [60, 14]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "TODAY"
+      FontSize: 7
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 186000000001011
+    TagComponent:
+      Tag: Reputation Name 0
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 104]
+      SizeDelta: [130, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001012
+    TagComponent:
+      Tag: Reputation Bar 0
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [148, 111]
+      SizeDelta: [180, 8]
+      Pivot: [0, 0]
+    UIProgressBarComponent:
+      Value: 0
+      MinValue: 0
+      MaxValue: 1
+      FillMethod: 0
+      BackgroundColor: [0.1, 0.1, 0.1, 0.8]
+      FillColor: [1, 1, 1, 1]
+      Segments: 5
+      SegmentGap: 1
+      CornerRadius: 1.5
+  - Entity: 186000000001013
+    TagComponent:
+      Tag: Reputation Score 0
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [338, 104]
+      SizeDelta: [40, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001014
+    TagComponent:
+      Tag: Reputation Today 0
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [396, 104]
+      SizeDelta: [60, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 186000000001015
+    TagComponent:
+      Tag: Reputation Name 1
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 126]
+      SizeDelta: [130, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001016
+    TagComponent:
+      Tag: Reputation Bar 1
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [148, 133]
+      SizeDelta: [180, 8]
+      Pivot: [0, 0]
+    UIProgressBarComponent:
+      Value: 0
+      MinValue: 0
+      MaxValue: 1
+      FillMethod: 0
+      BackgroundColor: [0.1, 0.1, 0.1, 0.8]
+      FillColor: [1, 1, 1, 1]
+      Segments: 5
+      SegmentGap: 1
+      CornerRadius: 1.5
+  - Entity: 186000000001017
+    TagComponent:
+      Tag: Reputation Score 1
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [338, 126]
+      SizeDelta: [40, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001018
+    TagComponent:
+      Tag: Reputation Today 1
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [396, 126]
+      SizeDelta: [60, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 186000000001019
+    TagComponent:
+      Tag: Reputation Name 2
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 148]
+      SizeDelta: [130, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001020
+    TagComponent:
+      Tag: Reputation Bar 2
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [148, 155]
+      SizeDelta: [180, 8]
+      Pivot: [0, 0]
+    UIProgressBarComponent:
+      Value: 0
+      MinValue: 0
+      MaxValue: 1
+      FillMethod: 0
+      BackgroundColor: [0.1, 0.1, 0.1, 0.8]
+      FillColor: [1, 1, 1, 1]
+      Segments: 5
+      SegmentGap: 1
+      CornerRadius: 1.5
+  - Entity: 186000000001021
+    TagComponent:
+      Tag: Reputation Score 2
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [338, 148]
+      SizeDelta: [40, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001022
+    TagComponent:
+      Tag: Reputation Today 2
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [396, 148]
+      SizeDelta: [60, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 186000000001023
+    TagComponent:
+      Tag: Reputation Name 3
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 170]
+      SizeDelta: [130, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001024
+    TagComponent:
+      Tag: Reputation Bar 3
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [148, 177]
+      SizeDelta: [180, 8]
+      Pivot: [0, 0]
+    UIProgressBarComponent:
+      Value: 0
+      MinValue: 0
+      MaxValue: 1
+      FillMethod: 0
+      BackgroundColor: [0.1, 0.1, 0.1, 0.8]
+      FillColor: [1, 1, 1, 1]
+      Segments: 5
+      SegmentGap: 1
+      CornerRadius: 1.5
+  - Entity: 186000000001025
+    TagComponent:
+      Tag: Reputation Score 3
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [338, 170]
+      SizeDelta: [40, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001026
+    TagComponent:
+      Tag: Reputation Today 3
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [396, 170]
+      SizeDelta: [60, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 186000000001027
+    TagComponent:
+      Tag: Reputation Name 4
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 192]
+      SizeDelta: [130, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001028
+    TagComponent:
+      Tag: Reputation Bar 4
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [148, 199]
+      SizeDelta: [180, 8]
+      Pivot: [0, 0]
+    UIProgressBarComponent:
+      Value: 0
+      MinValue: 0
+      MaxValue: 1
+      FillMethod: 0
+      BackgroundColor: [0.1, 0.1, 0.1, 0.8]
+      FillColor: [1, 1, 1, 1]
+      Segments: 5
+      SegmentGap: 1
+      CornerRadius: 1.5
+  - Entity: 186000000001029
+    TagComponent:
+      Tag: Reputation Score 4
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [338, 192]
+      SizeDelta: [40, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001030
+    TagComponent:
+      Tag: Reputation Today 4
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [396, 192]
+      SizeDelta: [60, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 186000000001031
+    TagComponent:
+      Tag: Reputation Name 5
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 214]
+      SizeDelta: [130, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001032
+    TagComponent:
+      Tag: Reputation Bar 5
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [148, 221]
+      SizeDelta: [180, 8]
+      Pivot: [0, 0]
+    UIProgressBarComponent:
+      Value: 0
+      MinValue: 0
+      MaxValue: 1
+      FillMethod: 0
+      BackgroundColor: [0.1, 0.1, 0.1, 0.8]
+      FillColor: [1, 1, 1, 1]
+      Segments: 5
+      SegmentGap: 1
+      CornerRadius: 1.5
+  - Entity: 186000000001033
+    TagComponent:
+      Tag: Reputation Score 5
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [338, 214]
+      SizeDelta: [40, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001034
+    TagComponent:
+      Tag: Reputation Today 5
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [396, 214]
+      SizeDelta: [60, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 186000000001035
+    TagComponent:
+      Tag: Reputation Drivers Caption
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 246]
+      SizeDelta: [300, 14]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 7
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001036
+    TagComponent:
+      Tag: Reputation Driver 0
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children:
+        - 186000000001037
+        - 186000000001038
+        - 186000000001039
+        - 186000000001040
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 264]
+      SizeDelta: [442, 35]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 186000000001037
+    TagComponent:
+      Tag: Reputation Driver Text 0
+    RelationshipComponent:
+      ParentHandle: 186000000001036
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 2]
+      SizeDelta: [310, 17]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001038
+    TagComponent:
+      Tag: Reputation Driver Note 0
+    RelationshipComponent:
+      ParentHandle: 186000000001036
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 17]
+      SizeDelta: [310, 16]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001039
+    TagComponent:
+      Tag: Reputation Driver Cost 0
+    RelationshipComponent:
+      ParentHandle: 186000000001036
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [326, 0]
+      SizeDelta: [44, 35]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 186000000001040
+    TagComponent:
+      Tag: Reputation Driver Map 0
+    RelationshipComponent:
+      ParentHandle: 186000000001036
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [378, 0]
+      SizeDelta: [56, 35]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 186000000001041
+    TagComponent:
+      Tag: Reputation Driver 1
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children:
+        - 186000000001042
+        - 186000000001043
+        - 186000000001044
+        - 186000000001045
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 302]
+      SizeDelta: [442, 35]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 186000000001042
+    TagComponent:
+      Tag: Reputation Driver Text 1
+    RelationshipComponent:
+      ParentHandle: 186000000001041
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 2]
+      SizeDelta: [310, 17]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001043
+    TagComponent:
+      Tag: Reputation Driver Note 1
+    RelationshipComponent:
+      ParentHandle: 186000000001041
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 17]
+      SizeDelta: [310, 16]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001044
+    TagComponent:
+      Tag: Reputation Driver Cost 1
+    RelationshipComponent:
+      ParentHandle: 186000000001041
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [326, 0]
+      SizeDelta: [44, 35]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 186000000001045
+    TagComponent:
+      Tag: Reputation Driver Map 1
+    RelationshipComponent:
+      ParentHandle: 186000000001041
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [378, 0]
+      SizeDelta: [56, 35]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 186000000001046
+    TagComponent:
+      Tag: Reputation Driver 2
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children:
+        - 186000000001047
+        - 186000000001048
+        - 186000000001049
+        - 186000000001050
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 340]
+      SizeDelta: [442, 35]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 186000000001047
+    TagComponent:
+      Tag: Reputation Driver Text 2
+    RelationshipComponent:
+      ParentHandle: 186000000001046
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 2]
+      SizeDelta: [310, 17]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001048
+    TagComponent:
+      Tag: Reputation Driver Note 2
+    RelationshipComponent:
+      ParentHandle: 186000000001046
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 17]
+      SizeDelta: [310, 16]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001049
+    TagComponent:
+      Tag: Reputation Driver Cost 2
+    RelationshipComponent:
+      ParentHandle: 186000000001046
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [326, 0]
+      SizeDelta: [44, 35]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 186000000001050
+    TagComponent:
+      Tag: Reputation Driver Map 2
+    RelationshipComponent:
+      ParentHandle: 186000000001046
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [378, 0]
+      SizeDelta: [56, 35]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 186000000001051
+    TagComponent:
+      Tag: Reputation Driver 3
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children:
+        - 186000000001052
+        - 186000000001053
+        - 186000000001054
+        - 186000000001055
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 378]
+      SizeDelta: [442, 35]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 186000000001052
+    TagComponent:
+      Tag: Reputation Driver Text 3
+    RelationshipComponent:
+      ParentHandle: 186000000001051
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 2]
+      SizeDelta: [310, 17]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001053
+    TagComponent:
+      Tag: Reputation Driver Note 3
+    RelationshipComponent:
+      ParentHandle: 186000000001051
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 17]
+      SizeDelta: [310, 16]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001054
+    TagComponent:
+      Tag: Reputation Driver Cost 3
+    RelationshipComponent:
+      ParentHandle: 186000000001051
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [326, 0]
+      SizeDelta: [44, 35]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 186000000001055
+    TagComponent:
+      Tag: Reputation Driver Map 3
+    RelationshipComponent:
+      ParentHandle: 186000000001051
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [378, 0]
+      SizeDelta: [56, 35]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 186000000001056
+    TagComponent:
+      Tag: Reputation Praise
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 420]
+      SizeDelta: [442, 20]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 209500000000900
+    TagComponent:
+      Tag: Resort Rule 4
+    RelationshipComponent:
+      ParentHandle: 209500000000080
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000901
+    TagComponent:
+      Tag: Resort Name 4
+    RelationshipComponent:
+      ParentHandle: 209500000000080
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 209500000000902
+    TagComponent:
+      Tag: Resort Text 4
+    RelationshipComponent:
+      ParentHandle: 209500000000080
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 209500000000903
+    TagComponent:
+      Tag: Resort Rule 5
+    RelationshipComponent:
+      ParentHandle: 209500000000080
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000904
+    TagComponent:
+      Tag: Resort Name 5
+    RelationshipComponent:
+      ParentHandle: 209500000000080
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 209500000000905
+    TagComponent:
+      Tag: Resort Text 5
+    RelationshipComponent:
+      ParentHandle: 209500000000080
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001100
+    TagComponent:
+      Tag: Reputation Panel Plate
+    RelationshipComponent:
+      ParentHandle: 186000000001001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 186000000001101
+    TagComponent:
+      Tag: Reputation Panel Roof 0
+    RelationshipComponent:
+      ParentHandle: 186000000001001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 186000000001102
+    TagComponent:
+      Tag: Reputation Panel Roof 1
+    RelationshipComponent:
+      ParentHandle: 186000000001001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 186000000001103
+    TagComponent:
+      Tag: Reputation Panel Roof 2
+    RelationshipComponent:
+      ParentHandle: 186000000001001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 186000000001104
+    TagComponent:
+      Tag: Reputation Panel Roof 3
+    RelationshipComponent:
+      ParentHandle: 186000000001001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 186000000001105
+    TagComponent:
+      Tag: Reputation Panel Badge
+    RelationshipComponent:
+      ParentHandle: 186000000001001
+      Children:
+        - 186000000001106
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 186000000001106
+    TagComponent:
+      Tag: Reputation Panel Badge Icon
+    RelationshipComponent:
+      ParentHandle: 186000000001105
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 186000000001107
+    TagComponent:
+      Tag: Reputation Panel Body
+    RelationshipComponent:
+      ParentHandle: 186000000001001
+      Children:
+        - 186000000001005
+        - 186000000001006
+        - 186000000001008
+        - 186000000001009
+        - 186000000001010
+        - 186000000001011
+        - 186000000001012
+        - 186000000001013
+        - 186000000001014
+        - 186000000001015
+        - 186000000001016
+        - 186000000001017
+        - 186000000001018
+        - 186000000001019
+        - 186000000001020
+        - 186000000001021
+        - 186000000001022
+        - 186000000001023
+        - 186000000001024
+        - 186000000001025
+        - 186000000001026
+        - 186000000001027
+        - 186000000001028
+        - 186000000001029
+        - 186000000001030
+        - 186000000001031
+        - 186000000001032
+        - 186000000001033
+        - 186000000001034
+        - 186000000001035
+        - 186000000001036
+        - 186000000001041
+        - 186000000001046
+        - 186000000001051
+        - 186000000001056
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIScrollViewComponent:
+      ScrollPosition: [0, 0]
+      ContentSize: [0, 0]
+      ScrollDirection: 0
+      ScrollSpeed: 28
+      ShowHorizontalScrollbar: false
+      ShowVerticalScrollbar: false
+      ScrollbarColor: [0.4, 0.4, 0.4, 0.6]
+      ScrollbarTrackColor: [0, 0, 0, 0]
+  - Entity: 186000000001108
+    TagComponent:
+      Tag: Reputation Panel Fade
+    RelationshipComponent:
+      ParentHandle: 186000000001001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 186000000001109
+    TagComponent:
+      Tag: Reputation Panel More
+    RelationshipComponent:
+      ParentHandle: 186000000001001
+      Children:
+        - 186000000001110
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0, 0, 0, 0]
+      HoveredColor: [0, 0, 0, 0]
+      PressedColor: [0, 0, 0, 0]
+      DisabledColor: [0, 0, 0, 0]
+      Interactable: true
+  - Entity: 186000000001110
+    TagComponent:
+      Tag: Reputation Panel More Label
+    RelationshipComponent:
+      ParentHandle: 186000000001109
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 186000000001111
+    TagComponent:
+      Tag: Reputation Close Icon
+    RelationshipComponent:
+      ParentHandle: 186000000001003
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
       Pivot: [0, 0]
     UIImageComponent:
       Color: [1, 1, 1, 0]

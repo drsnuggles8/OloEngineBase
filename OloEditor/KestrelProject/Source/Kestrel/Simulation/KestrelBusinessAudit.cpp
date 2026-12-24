@@ -8,6 +8,8 @@
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Patrol/KestrelPatrol.h"
+#include "Kestrel/SkiSchool/KestrelSkiSchool.h"
 #include "Kestrel/Time/KestrelCalendar.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -241,14 +243,26 @@ namespace Kestrel::BusinessAudit
         const i64 leastWages = lifts ? static_cast<i64>(staffed) * lifts->Roster.HourlyWage * static_cast<i64>(openSeconds * openDays) / 3'600 : 0;
         invariants["running_costs_post"] = Verdict(openDays == 0 || (leastLifts > 0 && leastWages > 0 && total.Lifts >= leastLifts && total.Wages >= leastWages),
                                                    std::format("{} open days owe at least {} for lifts and {} in wages, posted {} and {}", openDays, leastLifts, leastWages, total.Lifts, total.Wages));
-        const i64 countedWages = lifts ? lifts->Roster.HourlyWage * static_cast<i64>(lifts->OperatorSeconds) / 3'600 : 0;
-        const i64 unposted = lifts ? lifts->UnpostedEnergy + lifts->UnpostedMaintenance + lifts->UnpostedWages : 0;
+        // Everybody the resort pays: operators, patrollers (#1857) and instructors (#1859).
+        const auto* patrol = Patrol::Find(scene);
+        const auto* office = SkiSchool::Find(scene);
+        const auto* lessons = office ? &SkiSchool::DeskOf(scene, *office) : nullptr;
+        const i64 operatorWages = lifts ? lifts->Roster.HourlyWage * static_cast<i64>(lifts->OperatorSeconds) / 3'600 : 0;
+        const i64 patrolWages = patrol ? patrol->Ways.HourlyWage * static_cast<i64>(patrol->PaidSeconds) / 3'600 : 0;
+        const i64 instructorWages = lessons && lessons->Rules ? lessons->Rules->HourlyWage * static_cast<i64>(office->PaidSeconds) / 3'600 : 0;
+        const i64 countedWages = operatorWages + patrolWages + instructorWages;
+        const i64 unposted = (lifts ? lifts->UnpostedEnergy + lifts->UnpostedMaintenance + lifts->UnpostedWages : 0) +
+                             (patrol ? patrol->UnpostedWages : 0) + (office ? office->UnpostedWages : 0);
         const i64 energy = Ledger::Balance(*book, Ledger::Account::Energy);
         const i64 maintenance = Ledger::Balance(*book, Ledger::Account::Maintenance);
         const i64 wages = Ledger::Balance(*book, Ledger::Account::Wages);
         invariants["running_costs_once"] = Verdict(unposted == 0 && energy == countedEnergy && maintenance == countedMaintenance && wages == countedWages,
-                                                   std::format("the lifts used {} of energy and {} of maintenance and their operators earned {}, posted {}, {} and {}, unposted {}",
-                                                               countedEnergy, countedMaintenance, countedWages, energy, maintenance, wages, unposted));
+                                                   std::format("the lifts used {} of energy and {} of maintenance, operators earned {}, patrollers {} and instructors {}; posted {}, {} and {}, unposted {}",
+                                                               countedEnergy, countedMaintenance, operatorWages, patrolWages, instructorWages, energy, maintenance, wages, unposted));
+        const i64 lessonIncome = Ledger::Balance(*book, Ledger::Account::SkiSchool);
+        if (office && (office->PaidSeconds > 0 || lessonIncome != 0))
+            invariants["lesson_income_once"] = Verdict(office->UnpostedIncome == 0 && lessonIncome == office->LessonTakings,
+                                                       std::format("guests paid {} for lessons, the ledger holds {}, unposted {}", office->LessonTakings, lessonIncome, office->UnpostedIncome));
 
         const u32 minPeak = config.contains("min_peak") ? config.at("min_peak").get<u32>() : 0;
         const u32 peak = metrics.contains("season_peak_present") ? metrics.at("season_peak_present").get<u32>() : 0;
@@ -278,6 +292,9 @@ namespace Kestrel::BusinessAudit
             { "satisfaction", visitors > 0 ? static_cast<f64>(moodSum) / static_cast<f64>(visitors) : 0.0 },
             { "peak_present", peak },
             { "flows_minor", Describe(total) },
+            { "patrol_wages_minor", patrolWages },
+            { "instructor_wages_minor", instructorWages },
+            { "lesson_income_minor", lessonIncome },
             { "months", std::move(monthly) },
             { "financial_years", std::move(years) },
             { "cash_minor", cash },

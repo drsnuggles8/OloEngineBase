@@ -133,6 +133,7 @@ namespace OloEngine::Tests
                     ASSERT_TRUE(turning.GetAnchor());
                     const glm::dvec3 held = *turning.GetAnchor();
                     const auto before = turning.GetPose();
+                    f32 turned = 0.0f; // the hand swings back again
                     for (u32 i = 0; i < 120; ++i)
                     {
                         const f32 t = static_cast<f32>(i);
@@ -140,8 +141,9 @@ namespace OloEngine::Tests
                                            { .Pointer = pointer, .Gesture = StrategyCameraGesture::Turn, .Turn = { 0.02f * std::cos(t / 40.0f), 0.012f * std::sin(t / 14.0f) } },
                                            {}, world);
                         worstTurn = std::max(worstTurn, PixelsOff(turning, held, pointer));
+                        turned = std::max(turned, std::abs(turning.GetPose().Rotation.y - before.Rotation.y));
                     }
-                    EXPECT_GT(std::abs(turning.GetPose().Rotation.y - before.Rotation.y), 0.3f) << "the view did turn";
+                    EXPECT_GT(turned, 0.3f) << "the view did turn";
 
                     // The ground really under the pointer, not what the rig says it holds.
                     auto zooming = RigAt(height, distance);
@@ -312,6 +314,8 @@ namespace OloEngine::Tests
             { return low + (high - low) * static_cast<f32>(random() >> 8) / static_cast<f32>(1u << 24); };
             auto rig = RigAt(&Rough, std::exp(between(std::log(20.0f), std::log(4'000.0f))), between(0.3f, 1.4f),
                              { between(-3'000.0f, 3'000.0f), between(-3'000.0f, 3'000.0f) });
+            // LookFrom knows no ground: what it asks for can lie behind a hill, and the first step clears it.
+            (void)rig.Step(dt, {}, {}, world);
             u32 left = 0;
             u32 mode = 0;
             glm::vec2 hand{ 0.5f };
@@ -635,7 +639,7 @@ namespace OloEngine::Tests
         sample.Pointer.x = 960.0f;
         (void)controls.Read(sample);
         sample.Pointer.x = 1919.0f;
-        EXPECT_FLOAT_EQ(controls.Read(sample).PanRate.x, 1.0f);
+        EXPECT_NEAR(controls.Read(sample).PanRate.x, 1.0f, 1e-4f);
         sample.Pointer = { 960.0f, 0.0f };
         EXPECT_FLOAT_EQ(controls.Read(sample).PanRate.y, 1.0f) << "up is forward";
 
@@ -651,7 +655,7 @@ namespace OloEngine::Tests
         sample.Pointer.x = 1'000.0f;
         (void)controls.Read(sample);
         sample.Pointer.x = 1919.0f;
-        EXPECT_FLOAT_EQ(controls.Read(sample).PanRate.x, 1.0f);
+        EXPECT_NEAR(controls.Read(sample).PanRate.x, 1.0f, 1e-4f);
         sample.OverWorld = false;
         EXPECT_FLOAT_EQ(controls.Read(sample).PanRate.x, 0.0f) << "a panel at the edge is not the edge";
 

@@ -64,8 +64,10 @@
 #include "OloEngine/Core/KeyCodes.h"
 
 #include <glm/vec4.hpp>
+#include <nlohmann/json.hpp>
 #include <algorithm>
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -117,6 +119,8 @@ namespace OloEngine
             None,
             // Open Scene, a path relative to the scene root the runtime resolves
             // switched-to scenes against, restoring SaveSlot when it is not empty.
+            // Without a save, NewGame is what the module's NewWorld starts it with
+            // (GameNewWorldParams::Data): one scene can start several games.
             OpenScene,
             // Exit normally.
             Quit,
@@ -128,10 +132,22 @@ namespace OloEngine
         FString Scene;
         FString SaveSlot;
         FString Reason;
+        // An empty object starts the scene as it is authored. A request the module's
+        // NewWorld refuses is a refused scene (SceneChanged with null).
+        nlohmann::json NewGame = nlohmann::json::object();
+        // A new game's seed (GameNewWorldParams::Seed). Empty: the scene's own.
+        std::optional<u64> Seed;
 
         [[nodiscard]] static GameAppShellRequest Open(FString scene, FString saveSlot = {})
         {
             return { Kind::OpenScene, std::move(scene), std::move(saveSlot), {} };
+        }
+        [[nodiscard]] static GameAppShellRequest OpenNewGame(FString scene, nlohmann::json newGame, std::optional<u64> seed = std::nullopt)
+        {
+            auto request = Open(std::move(scene));
+            request.NewGame = std::move(newGame);
+            request.Seed = seed;
+            return request;
         }
         [[nodiscard]] static GameAppShellRequest Quit()
         {
