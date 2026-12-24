@@ -1,0 +1,9 @@
+InputActionContexts:
+  - ont
+  - Context: Gameplay
+    Map:
+      e: Te
+      Actions:
+        - Name: e{d:-Ëÿÿÿÿÿ}
+          Bindings:
+             -      Type:    àßÒæN'a   03]

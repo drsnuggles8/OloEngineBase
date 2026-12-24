@@ -1,0 +1,108 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      xts:
+  - Context: Gameplay
+    Map:
+      Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Nameÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Name: Test
+      Acttexts:
+  - Context: Gameplay
+    Map:
+      Nÿÿÿÿÿÿÿÿÿÿ:
+      NameionContexts:ÿÿÿÿÿÿÿÿýÿÿÿÿÿÿÿÿ:
+      Name: Test
+      Acttexts:
+  - Context: Gameplay
+    Map:
+      Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Name: Test
+      Acttexts:
+  - Context: Gameplay
+    Map:
+      ÿÿÿÿÿÿÿÿ:
+      Nameionontexts:ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Name: Test
+      Acttext  Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+  
+  - Context: Gameplay
+    Map:
+      Nÿÿÿÿ:
+      Nameÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Name: Test
+      Acttexts:
+  - Context: Gameplay
+    Map:
+      Nÿÿÿÿ:
+      NameionContexts:ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Name: Test
+      Acttexts:
+  - Context: Gameplay
+    Map:
+      Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Name: Test
+      Acttexts:
+  - Context: Gameplay
+    Map:
+      Nÿÿÿÿÿÿÿÿÿÿ:
+      NameionContexts:ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Name: Test
+      Acttext: Gameplay
+    Map:
+     ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Nameÿÿÿÿÿ:
+  
+  - Context: Gameplay
+    Map:
+      Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Nameÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Name: Test
+      Acttexts:
+  - Context: Gameplay
+    Map:
+      Nÿÿÿÿÿÿÿÿûÿ:
+      NameionContexts:ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Name: Test
+      Acttexts:
+  - Context: Gameplay
+    Map:
+      Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Name: Test
+      Acttexts:
+  - Context: Gameplay
+    Map:
+      Nÿÿÿÿÿÿÿÿÿÿ:
+      NameionContexts:ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Name: Test
+      Acttexts:
+  - Context: Gameplay
+    Map:
+      Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Name: Test
+      ActteŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸxts:
+  - Context: Gameplay
+    Map:
+      Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Name: Tmst
+      Acttexts:
+  - Context: Gameplay
+    Map:
+      Nÿÿÿÿÿÿÿÿÿÿ:
+      NameionÿContexts:ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Name: Test
+      Acttexts:
+  - Context: Gameplay
+    Map:
+      Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Name: Test
+      Actÿÿÿÿÿÿÿÿÿÿÿ:
+      Nas:
+
+            àÛCode: 32

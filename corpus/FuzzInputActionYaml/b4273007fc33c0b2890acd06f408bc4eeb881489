@@ -1,0 +1,30 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+  
+      Name: Test
+      Actions:
+        - Name: {nested: thinº}
+
+  - Context: Gemeplay
+    Map:
+      Nac:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name:
+
+  - Con:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {need: thing}
+
+  - Context: Gameplay
+    Map:
+      Name: T
+      Actions:
+        - Name: {!m&ame: thing}
+    e: 65

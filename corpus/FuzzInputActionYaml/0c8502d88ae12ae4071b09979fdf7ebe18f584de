@@ -1,0 +1,10 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+       Actions:
+        - Nmes:
+  - Context: Gameplay
+    Map:
+      N: Test
+      Actions:
+      - ju:       

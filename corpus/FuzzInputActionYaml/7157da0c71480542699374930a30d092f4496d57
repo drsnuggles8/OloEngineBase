@@ -1,0 +1,7 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+     Actions:
+        - Name: e{d:s g}
+          Bindings:
+          -    :   05
