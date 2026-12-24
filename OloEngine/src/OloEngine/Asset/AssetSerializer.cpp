@@ -1388,14 +1388,17 @@ namespace OloEngine
                     continue;
                 }
 
-                // Determine the type and set the appropriate material property
+                // Determine the type and set the appropriate material property.
+                // The shader reads a uniform as stored, so a NaN or an infinity
+                // in the file is dropped here, as the named factors above do.
                 if (valueNode["type"])
                 {
                     std::string type = valueNode["type"].as<std::string>();
 
                     if (type == "float")
                     {
-                        material->Set(propName, valueNode["value"].as<float>());
+                        if (const auto value = valueNode["value"].as<float>(); std::isfinite(value))
+                            material->Set(propName, value);
                     }
                     else if (type == "int")
                     {
@@ -1411,15 +1414,18 @@ namespace OloEngine
                     }
                     else if (type == "vec2")
                     {
-                        material->Set(propName, valueNode["value"].as<glm::vec2>());
+                        if (const auto value = valueNode["value"].as<glm::vec2>(); Math::IsFinite(value))
+                            material->Set(propName, value);
                     }
                     else if (type == "vec3")
                     {
-                        material->Set(propName, valueNode["value"].as<glm::vec3>());
+                        if (const auto value = valueNode["value"].as<glm::vec3>(); Math::IsFinite(value))
+                            material->Set(propName, value);
                     }
                     else if (type == "vec4")
                     {
-                        material->Set(propName, valueNode["value"].as<glm::vec4>());
+                        if (const auto value = valueNode["value"].as<glm::vec4>(); Math::IsFinite(value))
+                            material->Set(propName, value);
                     }
                     else if (type == "ivec2")
                     {
@@ -1435,11 +1441,14 @@ namespace OloEngine
                     }
                     else if (type == "mat3")
                     {
-                        material->Set(propName, valueNode["value"].as<glm::mat3>());
+                        if (const auto value = valueNode["value"].as<glm::mat3>();
+                            Math::IsFinite(value[0]) && Math::IsFinite(value[1]) && Math::IsFinite(value[2]))
+                            material->Set(propName, value);
                     }
                     else if (type == "mat4")
                     {
-                        material->Set(propName, valueNode["value"].as<glm::mat4>());
+                        if (const auto value = valueNode["value"].as<glm::mat4>(); Math::IsFinite(value))
+                            material->Set(propName, value);
                     }
                     // Texture properties would be handled separately with asset handles
                     else if (type == "texture2d")

@@ -858,7 +858,6 @@ namespace OloEngine
 
             // Create entity with the saved UUID
             Entity entity = staging.CreateEntityWithUUID(uuid, "");
-            const std::string createdName = entity.GetComponent<TagComponent>().Tag;
 
             bool loadFailed = false;
             std::optional<std::vector<u8>> materialData;
@@ -993,10 +992,6 @@ namespace OloEngine
 
                 // Unknown component types are silently skipped (forward compatible)
             }
-
-            // The tag was read straight into its component, so the name index still
-            // holds the entity under the name it was created with.
-            staging.UpdateEntityName(static_cast<entt::entity>(entity), createdName, entity.GetComponent<TagComponent>().Tag);
 
             if (materialData)
             {
@@ -1259,6 +1254,18 @@ namespace OloEngine
             OLO_CORE_ERROR("[SaveGameSerializer] {} trailing bytes after entity data — rejecting payload",
                            reader.TotalSize() - reader.Tell());
             return SaveGameRestoreResult::Refused;
+        }
+
+        // Each tag was read straight into its component, so the name index still
+        // holds every entity under the name it was created with. Built once from
+        // the final tags: renaming entities one by one rescans the growing group
+        // under that shared name. The digest below may look entities up by name.
+        {
+            auto tags = staging->m_Registry.view<TagComponent>();
+            staging->m_EntityNameMap.clear();
+            staging->m_EntityNameMap.reserve(tags.size());
+            for (auto [handle, tag] : tags.each())
+                staging->m_EntityNameMap.emplace(tag.Tag, handle);
         }
 
         // Continue loads the authored scene before applying the save. The save

@@ -35,7 +35,9 @@
 #include <glm/glm.hpp>
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <filesystem>
+#include <limits>
 #include <optional>
 #include <string>
 
@@ -142,4 +144,28 @@ TEST_F(MaterialAssetRoundTripTest, FactorsAndUniformsComeBackAndASecondSaveIsIde
     std::string secondText;
     ASSERT_TRUE(SaveAndLoad(loadedAsset, secondText));
     EXPECT_EQ(firstText, secondText) << "loading a material and saving it unchanged rewrote the asset";
+}
+
+// The by-name uniforms skip the factors' checks. A NaN or an infinity in the
+// file is dropped on load, and the shader keeps its own default.
+TEST_F(MaterialAssetRoundTripTest, ANonFiniteUniformIsDroppedOnLoad)
+{
+    OLO_ENSURE_GPU_OR_SKIP();
+    ASSERT_NO_FATAL_FAILURE(OpenProject());
+
+    const Ref<Shader> shader = Renderer3D::GetShaderLibrary().Get("PBR_MultiLight");
+    ASSERT_TRUE(shader);
+    Ref<Material> material = Material::Create(shader);
+    material->Set("u_Finite", 2.5f);
+    material->Set("u_NotANumber", std::numeric_limits<f32>::quiet_NaN());
+    material->Set("u_Infinite", glm::vec3(1.0f, std::numeric_limits<f32>::infinity(), 1.0f));
+
+    std::string text;
+    const Ref<MaterialAsset> loadedAsset = SaveAndLoad(Ref<MaterialAsset>::Create(material), text);
+    ASSERT_TRUE(loadedAsset);
+    const Ref<Material> loaded = loadedAsset->GetMaterial();
+
+    EXPECT_FLOAT_EQ(loaded->GetFloat("u_Finite"), 2.5f);
+    EXPECT_TRUE(std::isfinite(loaded->GetFloat("u_NotANumber"))) << "a NaN float uniform survived the load";
+    EXPECT_TRUE(std::isfinite(loaded->GetVector3("u_Infinite").y)) << "an infinite vec3 uniform survived the load";
 }

@@ -209,6 +209,63 @@ namespace
         std::unordered_map<void*, i64> m_Sizes;
     };
 
+    // The same bookkeeping for operator new, which keeps no size of its own on
+    // every platform either. A block from before the pass is not in the table
+    // and counts as zero when it is freed: subtracting it took Live below zero,
+    // so a row that frees old nodes and makes new ones reported a peak of zero.
+    class CountedNewBlocks
+    {
+      public:
+        void Added(void* block, i64 size)
+        {
+            {
+                const std::scoped_lock lock(m_Mutex);
+                t_InsideCounter = true;
+                m_Sizes[block] = size;
+                t_InsideCounter = false;
+            }
+            s_Counters.Moved(0, size);
+        }
+
+        void Freed(void* block)
+        {
+            i64 size = 0;
+            {
+                const std::scoped_lock lock(m_Mutex);
+                t_InsideCounter = true;
+                if (const auto it = m_Sizes.find(block); it != m_Sizes.end())
+                {
+                    size = it->second;
+                    m_Sizes.erase(it);
+                }
+                t_InsideCounter = false;
+            }
+            if (size > 0)
+                s_Counters.Moved(size, 0);
+        }
+
+        // Drop the blocks of the previous pass, as CountingMalloc::ForgetBlocks.
+        void Forget()
+        {
+            const std::scoped_lock lock(m_Mutex);
+            t_InsideCounter = true;
+            m_Sizes.clear();
+            t_InsideCounter = false;
+        }
+
+      private:
+        std::mutex m_Mutex;
+        std::unordered_map<void*, i64> m_Sizes;
+    };
+
+    // Made by the first AllocationPass, before counting starts, so operator new
+    // never constructs it. Never destroyed: operator delete runs at exit too.
+    CountedNewBlocks& NewBlocks()
+    {
+        static auto* const s_Blocks = new CountedNewBlocks();
+        return *s_Blocks;
+    }
+
     // Counts everything allocated between its construction and destruction.
     class AllocationPass
     {
@@ -219,6 +276,7 @@ namespace
             // Never destroyed: a worker may still be inside it after the pass.
             static auto* const s_Proxy = new CountingMalloc(m_Previous);
             s_Proxy->ForgetBlocks();
+            NewBlocks().Forget();
             Private::AtomicStoreGMalloc(s_Proxy);
             s_Counters.Reset();
             s_Counters.Active = true;
@@ -398,14 +456,14 @@ void* operator new(std::size_t size)
     if (!block)
         throw std::bad_alloc();
     if (s_Counters.Active && !t_InsideCounter)
-        s_Counters.Moved(0, BlockSize(block));
+        NewBlocks().Added(block, BlockSize(block));
     return block;
 }
 
 void operator delete(void* block) noexcept
 {
     if (block && s_Counters.Active && !t_InsideCounter)
-        s_Counters.Moved(BlockSize(block), 0);
+        NewBlocks().Freed(block);
     std::free(block);
 }
 #endif

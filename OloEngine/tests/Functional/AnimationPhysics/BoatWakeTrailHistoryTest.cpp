@@ -15,6 +15,9 @@
 
 #include "Functional/FunctionalTest.h"
 
+#include "OloEngine/Renderer/Water/WaterDisturbanceSystem.h"
+#include "OloEngine/Renderer/Water/WaterRainRippleSystem.h"
+#include "OloEngine/Renderer/Water/WaterSpraySystem.h"
 #include "OloEngine/Renderer/Water/WaterWake.h"
 #include "OloEngine/Renderer/Water/WaterWakeSystem.h"
 #include "OloEngine/Scene/Components.h"
@@ -43,6 +46,7 @@ class BoatWakeTrailHistoryTest : public FunctionalTest
     void BuildScene() override
     {
         Time::SetMockTime(0.0f);
+        ResetWaterSystems();
 
         Entity water = GetScene().CreateEntity("Water");
         auto& tile = water.AddComponent<WaterComponent>();
@@ -70,8 +74,19 @@ class BoatWakeTrailHistoryTest : public FunctionalTest
     void TearDown() override
     {
         Time::ClearMockTime();
-        WaterWakeSystem::Reset();
+        ResetWaterSystems();
         FunctionalTest::TearDown();
+    }
+
+    // The ticks submit hulls and splats to process-wide services that
+    // Scene::OnRuntimeStart resets, and the harness never calls it. The same
+    // four it resets, so no case starts with another one's wake or counters.
+    static void ResetWaterSystems()
+    {
+        WaterDisturbanceSystem::Reset();
+        WaterWakeSystem::Reset();
+        WaterRainRippleSystem::Reset();
+        WaterSpraySystem::Reset();
     }
 
     static f32 LaneX(u32 lane)
