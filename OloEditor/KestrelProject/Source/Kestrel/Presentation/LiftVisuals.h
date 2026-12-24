@@ -5,6 +5,7 @@
 #include "Kestrel/Presentation/LiftBoarding.h"
 #include "OloEngine/Renderer/Instancing/RopeRenderer.h"
 
+#include <functional>
 #include <array>
 #include <optional>
 #include <string>
@@ -65,6 +66,19 @@ namespace Kestrel::LiftVisuals
     };
 
     // The ground around a station in the station's own frame, one height every Step metres.
+    // How a pair of skis lies on uneven ground: its height at the boots and its rise a metre ahead.
+    struct Footing
+    {
+        f32 Height = 0.0f;
+        f32 Rise = 0.0f;
+    };
+    // `ground` is the height so many metres ahead of the boots, from kFootingReach behind them on. A ski is
+    // stiff, and whoever comes to the edge of levelled ground does not tip over it at once: the rise
+    // follows over three metres, and the skis are lifted to what lies ahead before they reach it. No
+    // part of them is under the snow; near such an edge they are a hand's breadth over it.
+    inline constexpr f32 kFootingReach = 1.5f;
+    [[nodiscard]] Footing StandOn(const std::function<f32(f32)>& ground);
+
     struct GroundGrid
     {
         glm::vec2 First{ 0.0f };
