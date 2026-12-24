@@ -717,6 +717,13 @@ namespace Kestrel.UI
                     Select(-1, liftConstruction);
                     m_ShowDetail = stage == 19;
                     break;
+                case 24:
+                    // A busy, frosty first day without a restaurant: all of it at once, beside the first hint.
+                    m_Events.Add(m_View.Date, NotificationKind.Hint, ResortEvents.FirstSteps);
+                    m_Events.Add(m_View.Date, NotificationKind.Warning, $"Lift #{liftConstruction}: 317 waiting, 38 min", building: liftConstruction);
+                    m_Events.Add(m_View.Date, NotificationKind.Warning, ProblemList.HungryEvent, passes: true);
+                    m_Events.Add(m_View.Date, NotificationKind.Warning, ProblemList.ColdEvent, passes: true);
+                    break;
                 case 21:
                 case 22:
                 case 23:

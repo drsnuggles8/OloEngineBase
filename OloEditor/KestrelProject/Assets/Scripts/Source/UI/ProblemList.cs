@@ -27,8 +27,10 @@ namespace Kestrel.UI
         public readonly ulong Building;
         /// <summary>How bad it is within its level: the longest wait first.</summary>
         internal readonly long Weight;
+        /// <summary>What the feed says of it, once a day, or null: then it says <see cref="What"/> whenever it comes back.</summary>
+        internal readonly string DailyEvent;
 
-        public ResortProblem(ProblemLevel level, string what, string why, string helps, int lift = -1, ulong building = 0, long weight = 0)
+        public ResortProblem(ProblemLevel level, string what, string why, string helps, int lift = -1, ulong building = 0, long weight = 0, string dailyEvent = null)
         {
             Level = level;
             What = what;
@@ -37,6 +39,7 @@ namespace Kestrel.UI
             Lift = lift;
             Building = building;
             Weight = weight;
+            DailyEvent = dailyEvent;
         }
 
         public bool HasPlace => Lift >= 0 || Building != 0;
@@ -48,15 +51,25 @@ namespace Kestrel.UI
         ResortProblem? Casualty { get; }
     }
 
+    internal interface IGuestDayView
+    {
+        /// <summary>How today is going for its guests, or null before the first one came.</summary>
+        GuestDay Today { get; }
+    }
+
     /// <summary>Collects the resort's problems from what the state views publish today, the worst first
     /// (#2095 gives the list its place; #2177 completes it). Read only: opening the list changes nothing.
     ///
     /// Covered: lifts that do not run and why, queues past the wait guests accept, buildings and pistes
-    /// that are closed for now, money below zero, a hurt skier nobody has reached (#1857). Not covered, because no view publishes it yet: pistes
-    /// that lack snow, idle crews, unhappy guests (the rating's panel names what costs stars, #1860), a loan that was declined,
+    /// that are closed for now, money below zero, a hurt skier nobody has reached (#1857), guests
+    /// who find nowhere to eat or warm up. Not covered, because no view publishes it yet: pistes
+    /// that lack snow, idle crews, what else makes guests unhappy (the rating's panel names what costs stars, #1860), a loan that was declined,
     /// and why a building cannot stand where it was placed.</summary>
     public static class ProblemList
     {
+        internal const string HungryEvent = "Guests go home hungry. Build a hut or restaurant where they pass.";
+        internal const string ColdEvent = "Guests go home cold. A hut or restaurant on the way warms them up.";
+
         public static List<ResortProblem> Collect(IResortStateView view)
         {
             var problems = new List<ResortProblem>();
@@ -67,6 +80,19 @@ namespace Kestrel.UI
                                                $"Cash is {KestrelMoney.FormatMoney(cash)}.", "Finance shows what costs most and which loans are open."));
             if (view is IRescueView rescue && rescue.Casualty is ResortProblem hurt)
                 problems.Add(hurt);
+            // Two problems, though a hut or restaurant helps with both (Guests' Serve): frost sends guests home sooner.
+            if (view is IGuestDayView guests && guests.Today is GuestDay day)
+            {
+                bool served = day.Meals > 0;
+                if (day.IsMany(day.Hungry))
+                    problems.Add(new ResortProblem(ProblemLevel.Warning, $"{HudFormat.Number((long)day.Hungry)} guests went home hungry",
+                                                   served ? "They found no place to eat in time." : "They had nowhere to eat.",
+                                                   "Build a hut or restaurant where they pass.", dailyEvent: HungryEvent));
+                if (day.IsMany(day.Cold))
+                    problems.Add(new ResortProblem(ProblemLevel.Warning, $"{HudFormat.Number((long)day.Cold)} guests went home cold",
+                                                   served ? "They found no place to warm up in time." : "They had nowhere to warm up.",
+                                                   "A hut or restaurant on the way warms them up.", dailyEvent: ColdEvent));
+            }
             var shown = new HashSet<ulong>();
             foreach (ILiftView lift in view.Lifts ?? Array.Empty<ILiftView>())
             {
