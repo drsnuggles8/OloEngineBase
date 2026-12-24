@@ -1,6 +1,7 @@
 // OLO_TEST_LAYER: L1
 #include "OloEnginePCH.h"
 #include "OloEngine/Terrain/Foliage/FoliageWind.h"
+#include "OloEngine/Terrain/Foliage/FoliageWindUniforms.h"
 #include "OloEngine/Terrain/Foliage/FoliageInstanceRegistry.h"
 #include <gtest/gtest.h>
 #include <glm/gtx/component_wise.hpp>
@@ -172,5 +173,25 @@ namespace OloEngine::Tests
             EXPECT_FLOAT_EQ(sanitized.y, 0.0f);
             EXPECT_FLOAT_EQ(sanitized.z, 0.0f);
         }
+    }
+
+    // The previous eye shares its vector with the layer's ViewDistance (#2204).
+    // At 0 the solid fade would shrink every plant to nothing.
+    TEST(FoliageWindContract, TheReachLeavesTheLanesOfTheFarFadeAlone)
+    {
+        ShaderBindingLayout::FoliageUBO ubo{};
+        ubo.WindStrength = 0.35f;
+        ubo.WindDirection = { 1.0f, 0.0f, 0.0f, 6.0f };
+        ubo.WindGust = { 1.5f, 0.13f, -1.0f, -1.0f };
+        ubo.WindFlags.w = 1.0f;
+        ubo.MeshViewPos.w = 2200.0f;
+        ubo.PrevMeshViewPos.w = 3000.0f;
+        ApplyFoliageWindReach(ubo, glm::mat4(1.0f));
+        EXPECT_GE(ubo.WindGust.z, 0.0f) << "no reach was written, so this shows nothing";
+        EXPECT_GE(ubo.WindGust.w, 0.0f);
+        EXPECT_FLOAT_EQ(ubo.WindGust.x, 1.5f);
+        EXPECT_FLOAT_EQ(ubo.WindGust.y, 0.13f);
+        EXPECT_FLOAT_EQ(ubo.MeshViewPos.w, 2200.0f);
+        EXPECT_FLOAT_EQ(ubo.PrevMeshViewPos.w, 3000.0f);
     }
 } // namespace OloEngine::Tests
