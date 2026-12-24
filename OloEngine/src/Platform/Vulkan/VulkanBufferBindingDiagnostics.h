@@ -23,28 +23,28 @@ namespace OloEngine
         Error,
     };
 
-    // The byte ranges a shader may index the two descriptor heaps in: past the
-    // range the driver reserves for itself, and on a slot boundary.
+    // The indices a shader may read a descriptor heap at: past the range the
+    // driver reserves for itself, up to the last slot. Counted in descriptors
+    // from the heap's start (ADR 0011 amendment (102)). Empty without a heap.
     struct ShaderHeapSlotRange
     {
-        u64 FirstByte = 0;
-        u64 EndByte = 0;
-        u64 Stride = 0;
+        u32 First = 0;
+        u32 End = 0;
 
-        [[nodiscard]] constexpr bool Contains(const u32 byteOffset) const
+        [[nodiscard]] constexpr bool Contains(const u32 index) const
         {
-            return Stride != 0 && byteOffset >= FirstByte && byteOffset < EndByte && (byteOffset - FirstByte) % Stride == 0;
+            return index >= First && index < End;
         }
     };
 
-    // Whether every heap byte offset in a material block names one of the
+    // Whether every heap index in a material block names one of the
     // engine's own texture slots (#2108). A shader on the material heap arm
-    // samples whatever descriptor the offset names, and the layers do not check
-    // it: an offset in the reserved range names the image the driver's last copy
-    // read, and an offset past the end is undefined behaviour. The five map
-    // lanes always hold an offset, the null texture's where the material has no
-    // map. The thickness lane says "no map" with its own invalid value, so it
-    // counts only when the material uses it.
+    // samples whatever descriptor the index names, and the layers do not check
+    // it: an index in the reserved range names the image the driver's last copy
+    // read, and an index past the end is undefined behaviour. The five map
+    // lanes always hold an index, the null texture's where the material has no
+    // map. The thickness lane starts out invalid and is sampled only when the
+    // material uses it, so it counts only then.
     [[nodiscard]] inline bool MaterialHeapLanesAreReadable(const std::span<const u8> block, const ShaderHeapSlotRange& textures)
     {
         using Block = ShaderBindingLayout::PBRMaterialUBO;
