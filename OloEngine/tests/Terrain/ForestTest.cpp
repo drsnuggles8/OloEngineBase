@@ -655,6 +655,23 @@ namespace OloEngine::Tests
         }
     }
 
+    // The start valley draws its rock to 3500 m and its spruces to 3000 m.
+    TEST(Forest, RockSeenFartherThanTheTreesLeavesTheirHandOverAlone)
+    {
+        TArray<FoliageLayer> layers;
+        layers.Add(Species());
+        layers[0].FadeStartDistance = 2200.0f;
+        layers[0].ViewDistance = 3000.0f;
+        FoliageLayer rock = Species();
+        rock.FollowsForest = false;
+        rock.FadeStartDistance = 3010.0f;
+        rock.ViewDistance = 3500.0f;
+        layers.Add(rock);
+        EXPECT_EQ(ForestCanopy::FadeRange(layers), glm::vec2(2200.0f, 3000.0f));
+        layers[1].FollowsForest = true;
+        EXPECT_EQ(ForestCanopy::FadeRange(layers), glm::vec2(3010.0f, 3500.0f));
+    }
+
     TEST(Forest, CanopyReliefRampsSmoothlyAndTransformsByNormalMatrix)
     {
         // Contract check: pin the exact GLSL expressions in TerrainLayerSampling.glsl that ramp

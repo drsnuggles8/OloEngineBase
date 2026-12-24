@@ -113,7 +113,7 @@ TEST(ShaderBindingLayout, FoliageUBOSizeStable)
     // Every foliage shader declares the block WHOLE, including the vec4s it
     // does not read, so a field appended for one of them cannot land at a
     // different offset in another.
-    EXPECT_EQ(sizeof(UBOStructures::FoliageUBO), 1376u);
+    EXPECT_EQ(sizeof(UBOStructures::FoliageUBO), 1392u);
 }
 
 TEST(ShaderBindingLayout, DecalUBOSizeStable)

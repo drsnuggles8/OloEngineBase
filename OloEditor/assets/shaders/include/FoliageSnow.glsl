@@ -62,10 +62,10 @@ float oloFoliageSnowLump(vec3 plantPos, vec2 foot)
     return mix(smoothstep(0.25, 0.75, lump), 0.5, smoothstep(0.7, 2.0, pixel));
 }
 
-// The sign of the amount says what the layer is (CommandDispatch::DrawFoliageLayer).
+// FoliageLayer::FollowsForest off: rock, not a plant.
 bool oloFoliageSnowOnStone()
 {
-    return u_FoliageSnowTree.a < 0.0;
+    return u_ImpostorAnchor.w > 0.5;
 }
 
 // Load in [0, 1] at a plant whose foot is at absolute world `absXZ`. 0 when no
@@ -74,7 +74,7 @@ float oloFoliageSnowLoad(vec2 absXZ)
 {
     if (u_FoliageSnowTree.a == 0.0)
         return 0.0;
-    return abs(u_FoliageSnowTree.a) * oloSnowCanopyLoad(absXZ, u_FoliageSnowMapU, u_FoliageSnowMapV);
+    return u_FoliageSnowTree.a * oloSnowCanopyLoad(absXZ, u_FoliageSnowMapU, u_FoliageSnowMapV);
 }
 
 // `faceN` is the normal of the side the eye sees (oloFoliageFaceNormal), before

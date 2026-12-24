@@ -816,11 +816,15 @@ namespace OloEngine
 
             // Snow in the trees (issue #2165): the published map's frame, copied
             // from the Snow block, and rgb = the crown's snow colour, a = how much
-            // of the published canopy load shows. a = 0 is the off switch, a negative
-            // amount marks a layer of stone, where snow settles by slope.
+            // of the published canopy load shows. a = 0 is the off switch.
             glm::vec4 SnowMapU{ 0.0f };
             glm::vec4 SnowMapV{ 0.0f };
             glm::vec4 SnowTree{ 0.0f };
+
+            // xyz = the middle of the box the impostor was baked from, in the mesh's own
+            // unit-height space (ImpostorAtlas::Center); w = 1 for a layer of stone, where
+            // snow settles by slope. Written on every draw, snow or not.
+            glm::vec4 ImpostorAnchor{ 0.0f, 0.5f, 0.0f, 0.0f };
 
             static constexpr u32 GetSize()
             {
@@ -3056,7 +3060,7 @@ namespace OloEngine
     // include/FoliageParams.glsl and the CPU field cannot disagree about how
     // many influences one frame carries. #2165 appended the three snow lanes.
     static_assert(sizeof(FoliageInteractionSlot) == 64, "FoliageInteractionSlot must stay four std140 vec4");
-    static_assert(sizeof(UBOStructures::FoliageUBO) == 1376, "FoliageUBO unexpected size — update GLSL layout");
+    static_assert(sizeof(UBOStructures::FoliageUBO) == 1392, "FoliageUBO unexpected size — update GLSL layout");
     static_assert(sizeof(UBOStructures::DecalUBO) % 16 == 0, "DecalUBO size must be 16-byte aligned for std140");
     static_assert(sizeof(UBOStructures::DecalUBO) == 160, "DecalUBO unexpected size — update GLSL layout");
     static_assert(sizeof(UBOStructures::LightProbeVolumeUBO) % 16 == 0, "LightProbeVolumeUBO size must be 16-byte aligned for std140");

@@ -921,6 +921,18 @@ namespace OloEngine
         return BakeHabitat(size, tile, origin, dimensions, layers, ResolveAllCrownColors(layers), mask, clearings);
     }
 
+    glm::vec2 ForestCanopy::FadeRange(const TArray<FoliageLayer>& layers)
+    {
+        glm::vec2 range(0.0f);
+        for (const auto& layer : layers)
+        {
+            if (layer.Enabled && layer.FollowsForest && layer.Density > 0.0f && layer.ViewDistance > range.y)
+                range = { std::max(0.0f, layer.FadeStartDistance), layer.ViewDistance };
+        }
+        range.y = std::max(range.y, range.x + 1.0f);
+        return range;
+    }
+
     bool ForestCanopy::IsBarkMaterial(std::string_view materialName, std::string_view texturePath)
     {
         const std::string lowerMat = LowerAscii(materialName);
@@ -1171,16 +1183,9 @@ namespace OloEngine
         m_HeightRevision = terrain.GetHeightRevision();
         m_ClearingRevision = terrain.GetClearingRevision();
         m_ClearsHorizon = exterior;
-        m_Start = m_End = 0.0f;
-        for (const auto& layer : layers)
-        {
-            if (layer.Enabled && layer.Density > 0.0f && layer.ViewDistance > m_End)
-            {
-                m_Start = std::max(0.0f, layer.FadeStartDistance);
-                m_End = layer.ViewDistance;
-            }
-        }
-        m_End = std::max(m_End, m_Start + 1.0f);
+        const glm::vec2 fade = FadeRange(layers);
+        m_Start = fade.x;
+        m_End = fade.y;
         ForestImage image;
         const LaunchTimeline::ScopedActivity forest(LaunchTimeline::Activity::Forest);
         RunForestPreparation([&]()

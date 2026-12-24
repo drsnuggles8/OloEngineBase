@@ -144,6 +144,7 @@ namespace OloEngine
         f32 ImpostorStartDistance = 40.0f;
         f32 ImpostorTransitionBand = 15.0f;
         f32 ImpostorRadius = 1.0f;
+        glm::vec3 ImpostorCenter{ 0.0f, 0.5f, 0.0f };
 
         // LOD transitions + coverage-preserving density (issue #1237), already
         // packed into the two lanes FoliageUBO::LodTransition0/1 carries and

@@ -1234,6 +1234,7 @@ namespace OloEngine
         f32 impostorStartDistance = 40.0f;
         f32 impostorBand = 15.0f;
         f32 impostorRadius = 1.0f;
+        glm::vec3 impostorCenter{ 0.0f, 0.5f, 0.0f };
         f32 impostorParallaxScale = 0.5f;
 
         // ── LOD transitions + coverage-preserving density (issue #1237) ──

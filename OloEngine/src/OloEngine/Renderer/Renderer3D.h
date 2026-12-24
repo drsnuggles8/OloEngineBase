@@ -2239,6 +2239,7 @@ namespace OloEngine
             f32 StartDistance = 40.0f;
             f32 TransitionBand = 15.0f;
             f32 Radius = 1.0f;
+            glm::vec3 Center{ 0.0f, 0.5f, 0.0f }; // of the baked box, in the mesh's unit-height space
             f32 ParallaxScale = 0.5f;
         };
 

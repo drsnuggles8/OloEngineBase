@@ -391,6 +391,7 @@ namespace OloEngine
             cmd->impostorStartDistance = impostor.StartDistance;
             cmd->impostorBand = impostor.TransitionBand;
             cmd->impostorRadius = impostor.Radius;
+            cmd->impostorCenter = impostor.Center;
             cmd->impostorParallaxScale = impostor.ParallaxScale;
         }
 

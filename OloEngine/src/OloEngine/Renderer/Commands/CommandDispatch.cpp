@@ -3798,6 +3798,7 @@ namespace OloEngine
             const f32 selfPrepassMode = !selfPrepass ? 0.0f : (s_FrameData.DepthPrepassWritesNormals ? 1.0f : 2.0f);
             foliageData.ImpostorParams1 = glm::vec4(cmd->impostorEnabled, cmd->impostorRadius, cmd->impostorParallaxScale,
                                                     selfPrepassMode);
+            foliageData.ImpostorAnchor = glm::vec4(cmd->impostorCenter, cmd->snowBySlope ? 1.0f : 0.0f);
             // Authored plant mesh near field (issue #1233). The view position
             // rides the foliage UBO rather than being read from the camera one,
             // because the shadow pass's camera is the LIGHT — see
@@ -3865,8 +3866,6 @@ namespace OloEngine
                 foliageData.SnowMapU = snow.MapU;
                 foliageData.SnowMapV = snow.MapV;
                 foliageData.SnowTree = snow.TreeSnow;
-                if (cmd->snowBySlope) // the sign says stone; the shader takes the amount without it
-                    foliageData.SnowTree.a = -foliageData.SnowTree.a;
             }
 
             foliageUBO->SetData(&foliageData, ShaderBindingLayout::FoliageUBO::GetSize());

@@ -16950,6 +16950,7 @@ namespace OloEngine
                             impostor.StartDistance = layer.ImpostorStartDistance;
                             impostor.TransitionBand = layer.ImpostorTransitionBand;
                             impostor.Radius = layer.ImpostorRadius;
+                            impostor.Center = layer.ImpostorCenter;
                         }
 
                         // The layer's leaf material (issue #1234). Copied

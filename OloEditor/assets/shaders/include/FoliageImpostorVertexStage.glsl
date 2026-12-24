@@ -191,9 +191,8 @@ void main()
     // ImpostorBaker centres each tile on the source mesh's bounding-box centre
     // and spans +-u_ImpostorParams1.y around it, so the card's centre has to
     // land on that same point in world space or the tree floats inside its own
-    // card. The meshes are authored base-at-origin (pine.obj spans y in [0,1])
-    // and the near path already relies on that (`localPos.y *= height * scale`
-    // in Foliage_Instance.glsl), so the centre is half the drawn height up.
+    // card. For a tree that is about half its height up; a rock face reaches
+    // underground and leans, so its middle lies elsewhere and turns with it.
     //
     // This offset by `radius` instead, which was indistinguishable while radius
     // was the UNIT-mesh radius (~0.5 m). The moment radius became
@@ -202,7 +201,7 @@ void main()
     // the sky. The card's BOTTOM stayed on the terrain, so the card extent
     // looked right and only its contents floated, which is what made this read
     // as a placement bug rather than an anchoring one.
-    vec3 cardCenter = instWorld + vec3(0.0, 0.5 * height * scale, 0.0);
+    vec3 cardCenter = instWorld + foliageInstanceRotation(rotation) * u_ImpostorAnchor.xyz * (height * scale);
 
     // Far field retains coherent whole-card trunk/branch motion. Fine leaf
     // flutter is baked away; the near mesh remains its detailed consumer.
@@ -213,7 +212,7 @@ void main()
     vec3 prevInstWorld = (plant.previousModel * vec4(plant.previousPositionScale.xyz, 1.0)).xyz;
     float previousSize = plant.previousRotationHeight.y * plant.previousPositionScale.w * lodScalePrev;
     vec3 cardCenterPrev = prevInstWorld +
-                          vec3(0.0, 0.5 * previousSize, 0.0) +
+                          foliageInstanceRotation(plant.previousRotationHeight.x) * u_ImpostorAnchor.xyz * previousSize +
                           mat3(plant.previousModel) * sway.Previous;
 
     // Camera-facing basis. u_CameraPosition is treated in the same space as the
