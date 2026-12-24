@@ -167,8 +167,8 @@ namespace Kestrel::Tests
     {
         const auto& motion = GuestMotion::Active();
         ASSERT_EQ(motion.Sets.size(), 1u);
-        ASSERT_EQ(motion.Bodies.size(), 3u);
-        EXPECT_EQ(motion.Bodies[motion.LiftAttendant].Name, "Slate");
+        ASSERT_EQ(motion.Bodies.size(), 6u);
+        EXPECT_EQ(motion.Bodies[motion.LiftAttendant].Name, "Harrow");
         std::set<GC::Clip> found;
         for (const f32 grade : { 0.1f, 0.5f })
         {
@@ -206,6 +206,7 @@ namespace Kestrel::Tests
         board["bodies"] = nlohmann::json::array({ { { "name", "Rider" }, { "model", "Models/Board/RiderLOD0.gltf" } } });
         board["clips"] = { { "Queue", "StandOneFootOut" } };
         board.erase("liftAttendant");
+        const auto skiers = static_cast<u32>(skis.at("bodies").size()); // the board's one body comes after theirs
         for (auto& row : board["turns"])
             row["width"] = 6.0;
         write("Models/Skier/Movement.json", skis);
@@ -215,8 +216,8 @@ namespace Kestrel::Tests
         std::string reason;
         const auto library = GuestMotion::Load(assets, reason);
         ASSERT_TRUE(library) << reason;
-        ASSERT_EQ(library->Bodies.size(), 4u);
-        EXPECT_EQ(library->Bodies[3].Model, "Models/Board/RiderLOD0.gltf");
+        ASSERT_EQ(library->Bodies.size(), skiers + 1u);
+        EXPECT_EQ(library->Bodies[skiers].Model, "Models/Board/RiderLOD0.gltf");
         EXPECT_EQ(library->Sets[1].Clips[static_cast<u32>(GC::Clip::Queue)], "StandOneFootOut");
         EXPECT_EQ(library->Sets[1].Clips[static_cast<u32>(GC::Clip::Wait)], "Wait");
 
@@ -232,10 +233,10 @@ namespace Kestrel::Tests
             GC::Proxy before, after;
             world.Year = 1985;
             ASSERT_TRUE(GC::MapGuest(guest, world, 1'050.0, 0.0f, before));
-            EXPECT_LT(before.Body, 3) << "nobody rides a board yet";
+            EXPECT_LT(before.Body, skiers) << "nobody rides a board yet";
             world.Year = 1986;
             ASSERT_TRUE(GC::MapGuest(guest, world, 1'050.0, 0.0f, after));
-            const bool rides = after.Body == 3;
+            const bool rides = after.Body == skiers;
             ++people[rides];
             if (!rides)
                 EXPECT_EQ(after.Body, before.Body) << "who still skis looks the same";
@@ -260,7 +261,7 @@ namespace Kestrel::Tests
             guest.WakeAt = guest.Since + 85;
             GC::Proxy last, proxy;
             ASSERT_TRUE(GC::MapGuest(guest, world, 1'040.0, 0.0f, last));
-            const bool rides = last.Body == 3;
+            const bool rides = last.Body == skiers;
             constexpr f64 frame = 1.0 / 30.0;
             for (f64 now = 1'040.0 + frame; now < 1'060.0; now += frame)
             {
