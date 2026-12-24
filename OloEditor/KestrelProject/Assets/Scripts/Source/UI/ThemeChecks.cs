@@ -145,7 +145,7 @@ namespace Kestrel.UI
 
         /// <summary>Helper invoked by the visual evidence test: applies a theme and puts the HUD in one
         /// of its stages (KestrelHud.SetVisualStage: 0 mockup view, 1 Research + legend, 2 Resort, 3 Advance,
-        /// 13 the problems, 14 nothing open, 15 events, 16 events and a tool, 17 snow depth).</summary>
+        /// 13 the problems, 14 nothing open, 15 events, 16 events and a tool, 17 snow depth, 18 the rating, 19 and 20 a building's card near and far).</summary>
         public static void PrepareVisualStage(ulong liftConstructionId, int themeId, int stage)
         {
             KestrelStyle.SetTheme((KestrelThemeId)themeId);
@@ -154,6 +154,16 @@ namespace Kestrel.UI
             if (hud == null)
                 throw new InvalidOperationException("Kestrel HUD script not found");
             hud.SetVisualStage(stage, liftConstructionId);
+        }
+
+        /// <summary>Points the camera at a place (absolute metres) after the stage is set.</summary>
+        public static void LookAt(float x, float y, float z, float distance)
+        {
+            var lookup = new SceneLookup();
+            KestrelHud hud = lookup.Find("Kestrel HUD")?.As<KestrelHud>();
+            if (hud == null)
+                throw new InvalidOperationException("Kestrel HUD script not found");
+            hud.LookAt(new Vector3(x, y, z), distance);
         }
 
         /// <summary>Helper invoked by the visual evidence test after the stage settled: throws when the
@@ -185,7 +195,10 @@ namespace Kestrel.UI
                 15 => "menu=False lift=False research=False finance=False resort=False advance=False overlay=None",
                 16 => "menu=False lift=False research=False finance=False resort=False advance=False overlay=None",
                 17 => "menu=False lift=False research=False finance=False resort=False advance=False overlay=SnowDepth",
-                _ => throw new ArgumentOutOfRangeException(nameof(stage), stage, "the HUD has visual stages 0-17; the pause menu is the app shell's (#1759)")
+                18 => "menu=False lift=False research=False finance=False resort=False advance=False overlay=None rating",
+                19 => "menu=False lift=True research=False finance=False resort=False advance=False overlay=None",
+                20 => "menu=False lift=True research=False finance=False resort=False advance=False overlay=None",
+                _ => throw new ArgumentOutOfRangeException(nameof(stage), stage, "the HUD has visual stages 0-20; the pause menu is the app shell's (#1759)")
             };
             if (stage == 4 && !hud.ShowsGroomingOrder())
                 throw new InvalidOperationException("The selected piste has no grooming control or shift report");

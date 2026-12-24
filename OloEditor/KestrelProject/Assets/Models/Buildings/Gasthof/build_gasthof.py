@@ -78,7 +78,7 @@ def gasthof(snow: bool) -> art.Builder:
                 kitchen(b, rng, snow)
                 kit.firewood(b, 2.45, 0.02, 0.12, 2.55, 1.15, rng, r=0.112)
     kit.roof_frame(b, ROOF, W / 2, rear, front, rng, purlins=(0.0, 0.34, 0.68, 0.98), rafter=0.95, bevel=0.0)
-    kit.shingles(b, ROOF, rng, covered=snow, piece=1.3)
+    kit.shingles(b, ROOF, rng, covered=snow, ridge_boards=not snow, piece=1.3)
     for side in (-1, 1):
         village.gutter(b, ROOF, side, down=front - 0.30 if side > 0 else rear + 0.25, foot=0.05, wall=W / 2)
     for x, z in CHIMNEYS:

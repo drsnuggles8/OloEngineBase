@@ -15,6 +15,7 @@ widgets ([ui-system.md](ui-system.md)); its widgets are authored in `Scenes/Kest
 | A tool's line, lower left | While a tool is active, one line with what to do next, or why it cannot be done here. Without a tool there is nothing | Rest the pointer on it for the numbers and the tool's keys |
 | Tooltips | What a control does and the keys that do it too. A lift under the pointer: its name, its state and its queue | Rest the pointer on it |
 | Frame rate, lower left corner | Off, `144 FPS`, or `144 FPS   6.9 ms`: the average of half a second, drawn by the app shell ([below](#main-menu-settings-and-pause-menu)) | **F3** goes round the three; also **Settings > Interface** |
+| `RATING` readout in the HUD bar, and its panel | With reputation switched on ([how](../../OloEditor/KestrelProject/docs/gameplay/reputation.md#switching-it-on)) the readout is a button. The panel has the stars, their trend, six categories with today's figure beside each, and the four causes that cost the most stars with their share (none for an average, such as the queues), their cost and what helps | Click the readout to open or close. A cause with a place on the mountain shows it: click for its map, click again to take it off. **Close** or Esc closes |
 | Rails, left edge | A **Tools** rail with **Build** and an **Overlays** rail with **Slope**, **Runs**, **Depth**, **Quality** and **Guests**, each an icon over its name. The active tool or map is filled and outlined in the accent | Click **Build** to toggle the menu. Click a map to show it and click again to hide it. One overlay shows at a time |
 | Build menu, beside the rails | `CONSTRUCTION` over the **Build** title, the funds, a tab strip (**Lifts**, **Pistes**, **Buildings**, **Built**), then one card per row: an icon tile, the name (a `SELECTED` pill on the chosen tool), the price with its rates under it, and in the alert ink what an unaffordable row needs ([below](#build-menu-and-map-overlays)) | Click a tab; click a row to choose its tool, then click the map to place it; the close icon or Esc closes |
 | **Problems** sign and list | How many things in the resort do not work, on a sign: under the speeds in the themes with signs, under the maps in Glacier Instrument. The list says for each what, why and, where the game knows it, what helps, the worst first, with a triangle, a diamond or a disc and its word for how bad it is ([below](#the-list-of-problems)) | Click the sign to open or close; **Show** selects the thing and turns the camera to it; **x** or Esc closes |
@@ -88,7 +89,7 @@ What each screen offers and where settings are kept:
 Esc is layered. A HUD panel or build tool that acts on Esc consumes the press
 (`Input.ConsumeKeyPress(KeyCode.Escape)`, [input-action-maps.md](input-action-maps.md)); the pause
 menu opens only on an Esc that nothing consumed. `KestrelHud` consumes it when it closes the build
-menu, research, the resort's panel, the advance dialog or the selection's panel, one per press, and `StrategyBuildMode`
+menu, research, the resort's panel, the rating, the advance dialog or the selection's panel, one per press, and `StrategyBuildMode`
 when a tool or the piste name field was active at the start of the step. A new panel that closes on
 Esc must consume it too. The pause menu is the shell's alone; the HUD has none of its own.
 
@@ -176,10 +177,11 @@ overlay's notes and the pointer text cannot disagree. The skill mix is
 - lifts that do not run, with the cause their own panel shows (not those closed by the player, being
   tested, out of hours or out of season);
 - queues past the wait guests accept, with the module's cause and remedy;
-- buildings and pistes closed for now by weather or safety.
+- buildings and pistes closed for now by weather or safety,
+- a hurt skier nobody has reached yet, with the piste and the minutes until help comes (#1857).
 
-It cannot name yet, because no view publishes it: pistes without snow or patrol (#1857), idle crews,
-unhappy guests (#1860), a declined loan and why a building cannot stand somewhere. #2177 completes the
+It cannot name yet, because no view publishes it: pistes without snow, idle crews,
+unhappy guests (the rating's panel names what costs stars, #1860), a declined loan and why a building cannot stand somewhere. #2177 completes the
 list; a row without a known remedy says only what and why.
 
 ### The event feed
@@ -213,7 +215,7 @@ column buffers and advances its revision when the visible state changes.
 | Placed buildings | `Kestrel.ConstructionRecords` columns `Id`, `Kind`, `DefinitionKey` (named from the content catalog; a record of another kind is named by its kind), `Center`, `Size`, `Paid`, `Lifecycle`, `Closures`, `BuiltAt`. The build date is the native `BuiltAt` on the clock's calendar, so it survives a save and load |
 | Weather | `Kestrel.Weather`: the day's precipitation kind, temperature and cloud, and tomorrow's forecast |
 | Guests | `Kestrel.Guests` column `Present` ([guests](../../OloEditor/KestrelProject/docs/gameplay/guests.md), #1745): the day visitors on the mountain. The module publishes the row in every world, so a world without guests reads "Guests 0" |
-| Rating | Unavailable until reputation (#1860) supplies the data |
+| Rating | `Kestrel.Reputation` ([reputation](../../OloEditor/KestrelProject/docs/gameplay/reputation.md), #1860): `Rating` as 0 to 5 stars, `not rated yet` before enough guests have been there, `unavailable` in a world without reputation, such as the First Descent lab |
 | Lifts | `Kestrel.Lifts` ([operated lifts](../../OloEditor/KestrelProject/docs/gameplay/lifts.md), #1743): one row per lift with its state and cause, rated and actual riders an hour, queue, expected wait, seats missed today and running cost today. The resort's panel says how many run, their riders against capacity and the longest queue with its wait; the lift panel names the cause in words. A lift has one name everywhere, `Lift #<construction id>`; one registered without a construction record is named by type and line. Condition (#1864) and staff (#1750) show as unavailable; there is no revenue line, since passes are sold for the domain, not per lift (#1751) |
 | Notifications | None yet: native lift disruption alerts are #1864. The feed's entries come from the views above |
 
@@ -242,7 +244,9 @@ greyed-out rows and their reasons, the overlay control, and the engine's `BuildR
 classes, notes and revision. `KestrelGuestFlow.*` does the same for the Guests overlay against the
 simulation's own counts, `KestrelGuestFlowVisualEvidence.*` (with `OLO_KESTREL_GUEST_FLOW_VISUAL=gl` or `vulkan`,
 alone in its process) captures it with the lift panel on the real valley, and `KestrelGuestFlowCost.*`
-(`OLO_KESTREL_GUEST_FLOW_COST=gl` or `vulkan`) times it up to 20,000 guests. `KestrelConstructionScript.*` submits an actual placement
+(`OLO_KESTREL_GUEST_FLOW_COST=gl` or `vulkan`) times it up to 20,000 guests. `KestrelSkiSchoolVisualEvidence.*` (with `OLO_KESTREL_SKI_SCHOOL_VISUAL=gl` or `vulkan`, alone in its
+process) captures a ski school's classes and panel there. `KestrelPatrolVisualEvidence.*`
+(`OLO_KESTREL_PATROL_VISUAL=gl` or `vulkan`, alone too) captures the patrol at its posts and a rescue. `KestrelConstructionScript.*` submits an actual placement
 through Mono and compares the HUD's funds, building lifecycle and build date with the native result.
 
 `KestrelHudScript.TheAdvanceDialogStopsWhereTheHeadlessClockStopsAtEverySpeed` drives the dialog
@@ -313,7 +317,7 @@ A form's **materials** (wood, paper) are textures in `Assets/Materials/UI/`, mad
 its plain fill.
 
 Checks: `ThemeChecks` (tokens, contrast, live swaps), `HudSeamChecks` (problems, figures, every part and
-paint of a form), `KestrelHudLayout.*` (every panel at 100, 200 and 300 % in every theme: labels fit,
+paint of a form), `KestrelHudLayout.*` (every panel at 100 and 200 % in every theme; at 300 % the tools and some panels still overlap: labels fit,
 panels stay on the screen and apart, from the feed, the undo buttons, a tool's line, the frame rate's corner and the legend too) and `KestrelUiThemeVisualEvidence.*`
 (`OLO_KESTREL_THEME_VISUAL=gl` or `vulkan`, with `OLO_KESTREL_THEME_4K=1` at 3840×2160), which writes a picture of every panel.
 

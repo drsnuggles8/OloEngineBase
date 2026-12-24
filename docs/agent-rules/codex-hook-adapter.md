@@ -55,7 +55,7 @@ node .claude/mods/codex/install.mts --check   # exit 0 when all three are in pla
 | PostToolUse `Bash` | `olo-evidence` records builds and test runs; `olo-output-truth` and `olo-known-traps` annotate the output; guide reads are recorded. |
 | PostToolUse `mcp__<server>__olo_*` | `olo-evidence` records a live capture or check (`olo_screenshot`, `olo_render_capture_target`, …) whose result is not an error. |
 | PostToolUse `apply_patch` | The new-test-source note (CMakeLists entry, `OLO_TEST_LAYER`); known traps. |
-| Stop | `pre-commit run --all-files` in a checkout that has `.claude/hooks/claude-stop-hook.ps1`, like Claude Code's Stop hook. If it is not clean, the turn continues once with its output as the prompt, so an unattended `codex exec` commits the fixes. `stop_hook_active` stops a second continuation. |
+| Stop | `.claude/hooks/claude-stop-check.py` in a checkout that has `.claude/hooks/claude-stop-hook.ps1`, like Claude Code's Stop hook: `pre-commit run --all-files`, minus what cannot have changed since the last run that passed. If it is not clean, the turn continues once with its output as the prompt, so an unattended `codex exec` commits the fixes. `stop_hook_active` stops a second continuation. |
 
 The `.claude/hooks/*.py` guards run from the checkout the command runs in, as Claude Code runs
 them from `CLAUDE_PROJECT_DIR`. The mods run from the base checkout, as their user install does.

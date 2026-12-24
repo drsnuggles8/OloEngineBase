@@ -87,7 +87,7 @@ def house(b, rng, snow):
                 kit.firewood(b, 2.35, 0.02, 0.10, 0.95, 1.15, rng)
     with b.push((MID, 0, 0)):
         kit.roof_frame(b, ROOF, HALF, HZ0, HZ1, rng, purlins=(0.0, 0.42, 0.97), rafter=0.92, bevel=0.0)
-        kit.shingles(b, ROOF, rng, covered=snow, piece=0.85)
+        kit.shingles(b, ROOF, rng, covered=snow, ridge_boards=not snow, piece=0.85)
         for x, z in CHIMNEYS:
             kit.chimney(b, x, z, ROOF.y(x) - 0.12, ROOF.y(x) + 1.05, size=0.62)
         if not snow:
@@ -124,7 +124,7 @@ def dining_room(b, rng, snow):
                 kit.casement(b, x0, y0, x1 - x0, y1 - y0, "glassLace", rng, far=True)
     with b.push((WX, 0, WZ), yaw=90):
         kit.roof_frame(b, WING, depth / 2, -(GX1 - WX), WX - GX0, rng, purlins=(0.0, 0.97), rafter=0.92, bevel=0.0)
-        kit.shingles(b, WING, rng, covered=snow, piece=0.85)
+        kit.shingles(b, WING, rng, covered=snow, ridge_boards=not snow, piece=0.85)
     return walls
 
 

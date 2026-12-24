@@ -10,7 +10,7 @@ before closing), [G-06](guests-and-networks.md#g-06) (recreational route choice 
 (20,000 individually simulated skiers from the first version, never camera-dependent). Every number is
 an [EXP-05](../OPEN_QUESTIONS.md) placeholder tunable (`Guests::Tuning` in `KestrelGuests.h`); nothing
 here is human-playtested. Slice-scale optimisation is #1747's,
-guests on screen are [below](#on-screen) (#1863); pricing and demand live in the [resort economy](economy.md#native-module-contract-1751) (#1751); the ski school is #1859's; surface-lift falls #2015's.
+guests on screen are [below](#on-screen) (#1863); pricing and demand live in the [resort economy](economy.md#native-module-contract-1751) (#1751); the [ski school](ski-school.md) is #1859's; surface-lift falls #2015's.
 
 **A guest is a record in one contiguous array that acts only at its decision instants: when it arrives,
 when a run or break ends, and when a lift hands it back. Each decision is one weighted draw from
@@ -128,6 +128,12 @@ Cold, exhaustion, crowding and crashes never set the price or unlock a meal. She
 are free, even with no money. Sales go to the [resort book](ledger.md#rules) as direct
 `FoodAndBeverage` revenue. A refused posting stays in `UnpostedFood` for retry, separately from passes.
 
+## Lessons
+
+A guest who wants a lesson and thinks it is worth the price goes to a [ski school](ski-school.md) (#1859), at most once a
+day. It is `Learning` for an hour, then skis with the skill it gained and chooses its next lift afresh. A
+resort without a staffed ski school has none of this.
+
 ## Crashes and satisfaction
 
 At the start of a run a local PCG uses the Guests domain state XOR visitor ID as seed and departure
@@ -140,14 +146,19 @@ current refinement level determine surface quality. Missing fields and off-map s
 snow. A bare cell remains bare.
 One crash in ten causes injury under the proposed tuning. An injured skier leaves occupancy at the
 end of the run and receives unconditional abstract recovery (`Injured`). This keeps accident response
-([G-09](guests-and-networks.md#g-09), G-14) separate from a stranded guest's recovery. Staffed patrol
-is #1857. A lift fall can use the same response after hand-off (#2015).
+([G-09](guests-and-networks.md#g-09), G-14) separate from a stranded guest's recovery. In a resort with a
+[ski patrol](patrol.md) (#1857) it falls part-way down instead and lies on the run until the patrol has brought
+it down. A lift fall can use the same response after hand-off (#2015).
 
 Mood is each visitor's 0–1000 satisfaction score. The day report counts each visitor once per
-complaint category ([G-11](guests-and-networks.md#g-11)). Long waits and turned-away queues retain
+complaint category ([G-11](guests-and-networks.md#g-11)). The crash complaint includes guests who only skied past
+an injured one nobody had reached ([ski patrol](patrol.md#injured-guests)); `CrashesToday` counts the falls. Long waits and turned-away queues retain
 the lift ID. A poor run retains the segment ID. Crowding, crashes, a pass taking over half the budget,
 bad weather and unmet needs also reduce the score. A meal adds 60 points. The report retains the final
 scores and complaints of guests who left, so sending unhappy visitors home cannot improve the average.
+
+With [reputation](reputation.md) switched on (#1860), each run also reports the surface, whether it was too hard and
+whether it was crowded, and midnight reads the day report before it is reset. Neither changes a guest.
 
 ## Lifts
 
@@ -167,6 +178,7 @@ rider is at the bottom station and makes its own next choice there.
 | command | payload | does |
 |---|---|---|
 | `Kestrel.SetDayPassPrice` | price, minor units | the day pass, 0 to 100,000,000. The seam #1751's pricing sets |
+| `Kestrel.Test.InjureSkier` | ski segment | injures the first uninjured guest by ID skiing it ([ski patrol](patrol.md#commands)); refused when there is none |
 | `Kestrel.Test.SetGuestArrivals` | access node, visitors a day, beginner and intermediate percent | an arrival source; 0 visitors removes it, even after its node is gone. Otherwise refused for a node that is not an access node, shares above 100 %, more than 1,000,000 a day or more than 256 sources |
 
 ## State view
@@ -177,7 +189,7 @@ rider is at the bottom station and makes its own next choice there.
 `DeclinedToday`, `LeftTiredToday`, `LeftUnhappyToday`, `LeftClosingToday`, `LeftNoTerrainToday`,
 `RecoveredToday`, `RunsToday`, `RidesToday`, `DivertedToday`, `ReroutedToday`, `TurnedAwayToday`,
 `AverageMood`, `DayPassPrice`, `RevenueToday`, `UnpostedRevenue`, `RecoveredLastNight`. The HUD's guest indicator reads
-`Present`. The same row publishes `Resting`, `MealsToday`, `FoodRevenueToday`, `UnpostedFood`,
+`Present`. The same row publishes `Resting`, `Learning` (in a ski lesson), `MealsToday`, `FoodRevenueToday`, `UnpostedFood`,
 `CrashesToday`, `InjuriesRecoveredToday`, `Satisfaction` (mean for all arrivals today) and a count
 ending in `Complaints` for each of Queue, Run, Crowding, Crash, Price, Weather, Hunger, Cold and Fatigue.
 The resort's panel in the HUD shows satisfaction as a percentage, the meals and how many guests complained about what. The native read-only `FindGuest` exposes the individual reasons. Selecting a guest on screen is G-12's (not built).
@@ -217,10 +229,11 @@ and its riders share one grip transform (#1744).
 |---|---|
 | deciding at a node | standing (`Queue` clip) in its own place by the node, on the snow there: 2-6 m from a plain junction, 5-13 m from a lift station and clear of the station, its queue, its line and its way out ([at the lifts](#at-the-lifts)). Now and then it looks round, stamps, beats its gloves or talks |
 | skiing a run | on the run's centre line, from its own place at the upper node to its own place at the lower one: it sets off at the end of the clock tick it chose in, gets up to speed, and arrives in its simulated second, or later if that would take more than twice the run's pace (always before its next act is known). It glides off from standing (`SetOff`), rides straight for a few metres (`Straight`), turns, and at the end does the same backwards. Between, offset by its `lateral` lane and a weave of linked turns, as many whole ones as fit. How it turns depends on its skill (beginner below 250, intermediate, good from 520, expert from 820) and on the run's mean fall (steep from 26 %): eight clips of two turns each, every one with the length and width of the line it was made for (`GuestMotion::Set::TurnsOf`), a tenth more or less. The clip is held at the weave's own phase, so the lean, the edges and the swing of the pole come where the turn is. The turns are as long as the speed needs that guests ski at (6 m/s, 4.6 to 8.6 by skill): a bend pulls with a third of a beginner's weight and most of an expert's, and they lean as far. Where a run is too narrow for that, good skiers and experts make the expert's short swings instead. A turning clip is entered and left at one phase only, through `JoinGentle` or `JoinSteep`. The skis lie on the slope. No carving skis in the slice era |
-| injured on a run | skis, falls part-way down (30-70 % of the run, moved to where its next turn begins) sliding on at the speed it had over the snow, and stays down, lifting its head and wiping the snow off now and then (`Lie`), for 14 to 22 s. Then it gets up (`GetUp`, `RestOnBack`, `StepBackIn`) and skis on to the run's end, all within the time the run takes, so it skis a little faster than others; the simulation knows nothing of it. On a run of less than 47 s it stays down until the patrol's recovery at the run's end. Whoever hands `MapGuest` a `Casualty` (#1857's ski patrol) keeps the guest down where it fell for as long as it takes, and can have it drawn down the run on a sled: a beginner sits down backwards (`FallBack`); a fast skier (7 m/s) goes over the front (`FallForward`) or head over heels (`FallTumble`); others go down on their side (`Fall`), slide on the back (`FallSlide`), are spun round (`FallSpin`) or lose a ski (`FallLoseSki`). Which of them is the guest's own draw; for now `Movement.json` plays `Fall` and `FallForward` for the rarer four (#1928). It rises out of the turn first, and slides on until it stops |
+| injured on a run | skis, falls part-way down (30-70 % of the run, moved to where its next turn begins) sliding on at the speed it had over the snow, and stays down, lifting its head and wiping the snow off now and then (`Lie`), for 14 to 22 s. Then it gets up (`GetUp`, `RestOnBack`, `StepBackIn`) and skis on to the run's end, all within the time the run takes, so it skis a little faster than others; the simulation knows nothing of it. On a run of less than 47 s it stays down until the patrol's recovery at the run's end. Whoever hands `MapGuest` a `Casualty` (#1857's ski patrol) keeps the guest down where it fell for as long as it takes, and can have it drawn down the run on a sled: a beginner sits down backwards (`FallBack`); a fast skier (7 m/s) goes over the front (`FallForward`) or head over heels (`FallTumble`); others go down on their side (`Fall`), slide on the back (`FallSlide`), are spun round (`FallSpin`) or lose a ski (`FallLoseSki`). Which of them is the guest's own draw; for now `Movement.json` plays `Fall` and `FallForward` for the rarer four (#1928). It rises out of the turn first, and slides on until it stops. In a resort with a [ski patrol](patrol.md#on-screen) it stays down until the sled brings it down |
 | queueing for a lift, boarding, getting off | [at the lifts](#at-the-lifts) |
 | riding | The arrival second and carrier phase identify the grip. A seated skier follows its chair's swing with the `Chair` clip. A chair hangs by its weight, its seat 13 degrees to the front when empty and 6 with somebody in it. T-bar and rope-tow riders use `TBar` on the snow. The clip runs in whole cycles from getting on to getting off, by the lift's own time, so it joins both and hangs still when the lift does. Network fixtures without engineered supports have the queue and an approximate station-to-station ride. |
 | at work on a lift | its attendant, while the lift has hired one and takes riders: the Slate body in boots, skis and poles stuck in the snow beside it |
+| learning at a ski school | practising beside it ([the class on screen](ski-school.md#on-screen)) |
 | resting in a restaurant or hut, gone home | not drawn |
 
 The displayed instant is the clock's second plus the part of a tick it owes (kept through a pause), carried on at
@@ -281,6 +294,8 @@ renderer does not blend two clips of a member. The crowd bakes a clip for a body
 Beyond 400 m from the camera a guest stands in its place in the queue until its carrier has it; nothing else changes.
 
 `KestrelLiftFilm.*` in `Kestrel-Tests` (opt-in) films one station of one lift type at eye height, at the watch speed.
+`KestrelRunFilm.*` (opt-in) films skiers of every ability on a gentle and a steep run: steep, flat, a bend, a junction
+and the end at the lift, and one skier from the top to the lift, from close, normal and far.
 `LiftVisualBenchmark.TwentyThousandGuestsAtBuiltStations` (opt-in) measures what all this costs. `LiftBoarding.*` and `KestrelLiftTool.*` check the motion by numbers.
 
 What this cannot show: the clock moves in ticks of 60 s, and a guest's choice inside one is known at its end. A guest who

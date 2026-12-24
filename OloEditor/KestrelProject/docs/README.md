@@ -35,6 +35,9 @@ The latest owner-approved dispositions supersede older conflicting proposals. Th
 - [Operated lifts: the machine, queues, gates, costs, views and save](gameplay/lifts.md) — technical contract of the native module (#1743).
 - [The lift tool: a line, its towers, its refusals and its crossings](gameplay/lift-tool.md) — technical contract of the native module (#1741).
 - [Guests: day visitors, routes, needs and satisfaction](gameplay/guests.md) — technical contract of the native module (#1745, #1746).
+- [Ski patrol: opening sweeps, crash response and avalanche duties](gameplay/patrol.md) — technical contract of the native module (#1857).
+- [Reputation and the star rating: what counts, the switch, views, the panel and save](gameplay/reputation.md) — technical contract of the native module (#1860).
+- [Ski school: lessons, instructors, prices and skill](gameplay/ski-school.md) — technical contract of the native module (#1859).
 - [User experience and interaction](experience/UX.md)
 - [Camera and mouse pointer: how they behave](experience/camera-and-pointer.md) — for the owner's trial (#2205).
 - [Advisors, automation and onboarding](experience/advisors-and-onboarding.md)

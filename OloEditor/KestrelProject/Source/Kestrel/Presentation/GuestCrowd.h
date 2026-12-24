@@ -15,12 +15,14 @@
 // (section "On screen").
 
 #include "Kestrel/Guests/KestrelGuestsComponent.h"
+#include "Kestrel/Patrol/KestrelPatrolComponent.h"
 #include "Kestrel/Presentation/GuestMotion.h"
 #include "Kestrel/Presentation/LiftBoarding.h"
 #include "Kestrel/Presentation/LiftVisuals.h"
 #include "Kestrel/Presentation/LookAhead.h"
 #include "Kestrel/Presentation/PisteMarks.h"
 #include "Kestrel/Signs/PisteSigns.h"
+#include "Kestrel/Presentation/SkiClass.h"
 
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Core/Base.h"
@@ -159,6 +161,7 @@ namespace Kestrel::GuestCrowd
         LookAhead::State Ahead;
         OloEngine::TArray<RiderPlace> Riders;  // sorted by Rider
         OloEngine::TArray<RiderPlace> Joining; // who joins a queue within Ahead, sorted by Rider and Since
+        SkiClass::World Classes;               // the ski schools and their pupils (#1859)
         u64 NetworkRevision = ~0ull;
         u64 GroundKey = ~0ull;
         u64 ContentFingerprint = ~0ull;
@@ -212,6 +215,29 @@ namespace Kestrel::GuestCrowd
     // guest whose place an order has just changed, who then goes there.
     inline constexpr f32 kWatchMetresPerSecond = 17.4f;
 
+    // ── The ski patrol (#1857) ──────────────────────────────────────────────
+
+    // Somebody hurt in a world with a ski patrol: `rescue` is the patrol's call for it, null while
+    // it has none. MapGuest without a call draws it down in the snow; with one also on the sled.
+    [[nodiscard]] bool MapGuest(const Guests::Guest& guest, const ProxyWorld& world, f64 now, f32 animation, Proxy& out, const Patrol::Task* rescue,
+                                const Passage& passage = {});
+
+    // Every patroller wears this body, or the last one there is; the guests wear all of them.
+    inline constexpr u8 kPatrolBody = 1; // Garnet
+    // The people at work have IDs above every guest serial: the lifts' attendants, then the
+    // patrol's crew by place, then the rescuers by call.
+    inline constexpr u64 kAttendantIds = 1ull << 62;
+    inline constexpr u64 kPatrolMember = kAttendantIds | (1ull << 61);
+    inline constexpr u64 kRescuerMember = kPatrolMember | (1ull << 60);
+    // A patroller standing by at its node or skiing the run it sweeps, `index`
+    // its place in the crew. False while it is on its way (the state holds no
+    // route) and on a call, where MapRescuer draws it.
+    [[nodiscard]] bool MapPatroller(const Patrol::Patroller& patroller, u32 index, const ProxyWorld& world, f64 now, f32 animation, Proxy& out);
+    // Whoever comes to `casualty`, the resort's patroller or outside help: down
+    // the run to where it lies (Proxy::Along, not the simulation's share of the run),
+    // beside it while treating, then ahead of the sled. False before it is on that run.
+    [[nodiscard]] bool MapRescuer(const Patrol::Task& task, const Guests::Guest& casualty, const ProxyWorld& world, f64 now, f32 animation, Proxy& out);
+
     // ── Crowd members ───────────────────────────────────────────────────────
 
     // Per body: the model's clip index for each Clip (-1 when the model lacks
@@ -230,8 +256,7 @@ namespace Kestrel::GuestCrowd
     // Every guest's member, per body, sorted by StableID (the guest's serial; the
     // lifts' attendants follow, numbered from kAttendantIds).
     // `previous` holds last frame's members per body (same order) for motion
-    // vectors. Returns the number of guests drawn.
-    inline constexpr u64 kAttendantIds = 1ull << 62;
+    // vectors. Returns the number of guests drawn. The ski patrol's members come last.
     struct Frame
     {
         std::array<OloEngine::TArray<OloEngine::InstanceData>, kMaxBodies> Members;

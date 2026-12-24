@@ -73,6 +73,7 @@ namespace Kestrel.UI
         private FinancePanel m_Finance; // #1866
         private ResortPanel m_ResortPanel; // #2207
         private ProblemsPanel m_Problems; // #2095, #2177
+        private ReputationPanel m_Reputation; // #1860
         // The player's theme setting as last seen: Settings can change it while the game is paused (#1759).
         private KestrelThemeId m_SettingsTheme;
         private uint m_SettingsRevision;
@@ -99,8 +100,8 @@ namespace Kestrel.UI
         private string m_HoverGuests;
         private float m_HoverAge;
         private ulong m_ReturnLift;
-        private ulong m_PresentedSnow;
-        private bool m_PresentedLeftPanel;
+        private long m_PresentedConstruction;
+        private (bool Open, bool Finance) m_PresentedLeftPanel;
         private long m_ReturnVersion;
         private string m_ReturnLabel;
         private readonly Dictionary<ulong, ulong> m_Tests = new Dictionary<ulong, ulong>();
@@ -213,6 +214,8 @@ namespace Kestrel.UI
             bool building = route && m_BuildMode.Construction.IsBuilding(row.Id);
             bool grooming = route && m_BuildMode.Construction.Snow.HasOrder(row.Id);
             bool lift = route && m_BuildMode.Construction.IsLift(row.Id);
+            // A ski school's two spare buttons set its price and its instructors (#1859).
+            bool school = building && m_BuildMode.Construction.SkiSchool.Has(row.Id);
             // Construction publishes on lifecycle and network changes. Clock
             // ticks alone change the countdown, but never the return graph.
             ulong liftId = lift ? row.Id : 0;
@@ -235,8 +238,8 @@ namespace Kestrel.UI
                 bool visible = route && (key switch
                 {
                     "Test" => lift || building,
-                    "Return" => grooming || (lift && m_Return != 0),
-                    "Edit" => !lift && !building,
+                    "Return" => grooming || school || (lift && m_Return != 0),
+                    "Edit" => school || (!lift && !building),
                     _ => true
                 });
                 m_Visibility.SetShown(action.Entity, visible);
@@ -247,13 +250,15 @@ namespace Kestrel.UI
                     "Test" => closed,
                     "Open" => lift || building ? row.Lifecycle == BuildingLifecycle.TestRun && remaining == 0 : closed,
                     "Close" => !closed,
-                    "Edit" => closed,
+                    "Edit" => school || closed,
                     _ => true
                 };
                 StyleRouteAction(key, row);
                 string label = key switch
                 {
                     "Remove" => opened == 0 ? "Undo build" : "Demolish",
+                    "Return" when school => m_BuildMode.Construction.SkiSchool.PriceLabel(),
+                    "Edit" when school => m_BuildMode.Construction.SkiSchool.InstructorsLabel(row.Id),
                     "Return" => grooming ? m_BuildMode.Construction.Snow.OrderLabel(row.Id) : m_ReturnLabel,
                     "Edit" => closed ? "Edit piste" : "Close to edit",
                     "Close" when closed => "Closed",
@@ -281,6 +286,11 @@ namespace Kestrel.UI
                 {
                     InternalCalls.Construction_GetOperation(id, out _, out _, out uint opened, out _);
                     key = opened == 0 ? "Undo" : "Demolish";
+                }
+                if ((key == "Return" || key == "Edit") && m_BuildMode?.Construction.SkiSchool.Has(id) == true)
+                {
+                    m_BuildMode.RouteAction(key == "Return" ? "LessonPrice" : "Instructors", id);
+                    break;
                 }
                 if (key == "Return")
                 {
@@ -606,8 +616,10 @@ namespace Kestrel.UI
 
             m_Research = new ResearchPanel(FindEntityByName, () => m_View.ClockAvailable ? m_View.Date.Year : (int?)null, () => m_View.Money);
             m_Finance = new FinancePanel(FindEntityByName, () => m_View, () => m_Resort.Book);
-            m_ResortPanel = new ResortPanel(FindEntityByName, () => ResortPanel.Read(m_View, m_Resort.Today));
+            m_ResortPanel = new ResortPanel(FindEntityByName, () => ResortPanel.Read(m_View, m_Resort.Today, m_Resort.Patrol.StateLine(m_View.Now, m_View.FindBuilding(m_Resort.Patrol.CasualtyOn)?.Name ?? "a piste"), m_Resort.Lessons));
             m_Problems = new ProblemsPanel(FindEntityByName, ShowProblem);
+            m_Reputation = new ReputationPanel(FindEntityByName, m_Resort.Reputation, () => m_Dock?.ActiveOverlay ?? MapOverlay.None,
+                                               map => m_Dock?.SetOverlay(map));
 
             BindActions();
             ApplyStyle();
@@ -621,7 +633,9 @@ namespace Kestrel.UI
         /// results, prices and loans, 8 the selected building's card, 9 the Guests overlay with a selected lift (#1861), 10 the same
         /// from strategy distance, 11 and 12 those two views without the overlay (their controls), 13 the
         /// list of problems (#2095), 14 the normal view with nothing open, 15 the feed with an event of each
-        /// kind and 16 the same while a piste is drawn (#2207), 17 the snow depth map with its legend.
+        /// kind and 16 the same while a piste is drawn (#2207), 17 the snow depth map with its legend,
+        /// 18 the rating panel (#1860), 19 the selected building's card with the camera close to the base area (#1859), 20 the same
+        /// from its opening distance.
         /// The pause menu is the app shell's (#1759). Presentation only.</summary>
         internal void SetVisualStage(int stage, ulong liftConstruction)
         {
@@ -632,6 +646,7 @@ namespace Kestrel.UI
             m_Finance.Close();
             m_ResortPanel.Close();
             m_Problems.Close();
+            m_Reputation.Close();
             m_Advance.Close();
             // A paused HUD skips Present, which would park the dialog: park it now.
             m_Visibility.SetShown(m_AdvanceDialog, false);
@@ -683,6 +698,9 @@ namespace Kestrel.UI
                 case 13:
                     m_Problems.SetOpen(true);
                     break;
+                case 18:
+                    m_Reputation.Open();
+                    break;
                 case 9:
                 case 10:
                 case 11:
@@ -692,12 +710,21 @@ namespace Kestrel.UI
                     if (liftConstruction != 0)
                         Select(-1, liftConstruction);
                     break;
+                case 19:
+                case 20:
+                    m_BuildMode?.ViewFrom(stage == 19 ? 110 : StrategyBuildMode.OpeningDistance);
+                    Select(-1, liftConstruction);
+                    m_ShowDetail = stage == 19;
+                    break;
             }
             // The panels were opened here, not by a click: do not let the next tick treat them as new.
             m_MenuWasOpen = m_Dock?.IsMenuOpen ?? false;
             m_PanelIsNewer = true;
             m_PresentedRevision = -1;
         }
+
+        /// <summary>Points the camera at a place, for a visual evidence test.</summary>
+        internal void LookAt(Vector3 place, float distance) => m_BuildMode?.LookAt(place, distance);
 
         /// <summary>Which panels are open, for the visual evidence test to check a stage before capturing it.</summary>
         internal bool ShowsGroomingOrder() =>
@@ -708,7 +735,7 @@ namespace Kestrel.UI
         internal string OpenPanels() =>
             $"menu={m_Dock?.IsMenuOpen} lift={m_Visibility.IsShown(m_LiftPanel)} research={m_Research.IsOpen} finance={(m_Finance.IsOpen ? m_Finance.ActiveTab.ToString() : "False")} resort={m_ResortPanel.IsOpen} " + (m_Problems.IsOpen ? "problems=True " : "") +
             $"advance={m_Advance.IsOpen && m_Visibility.IsShown(m_AdvanceDialog)} " +
-            $"overlay={m_Dock?.ActiveOverlay}" + (!m_Advance.IsOpen && m_Visibility.IsShown(m_AdvanceDialog) ? " advance-widget-left-shown" : "");
+            $"overlay={m_Dock?.ActiveOverlay}" + (m_Reputation.IsOpen ? " rating" : "") + (!m_Advance.IsOpen && m_Visibility.IsShown(m_AdvanceDialog) ? " advance-widget-left-shown" : "");
 
         private void OnUpdate(float dt)
         {
@@ -736,7 +763,7 @@ namespace Kestrel.UI
             m_Resort.Refresh();
             UpdateTests(dt);
             FindDock();
-            // Esc closes one thing at a time: the build menu, research, finance, the resort's panel, the advance dialog,
+            // Esc closes one thing at a time: the build menu, research, finance, the resort's panel, the rating, the advance dialog,
             // the problems, then the selection. A build tool cancels first (StrategyBuildMode), read from
             // before this tick so the answer does not depend on which script ran first. An
             // Esc that closes something here is consumed; one that closes nothing reaches
@@ -752,6 +779,8 @@ namespace Kestrel.UI
                     m_Finance.Close();
                 else if (m_ResortPanel.IsOpen)
                     m_ResortPanel.Close();
+                else if (m_Reputation.IsOpen)
+                    m_Reputation.Close();
                 else if (m_Advance.IsOpen)
                     m_Advance.Close();
                 else if (m_Problems.IsOpen)
@@ -764,7 +793,7 @@ namespace Kestrel.UI
                     Input.ConsumeKeyPress(KeyCode.Escape);
             }
             UpdateHover(dt, cursor, viewport);
-            // One contextual panel at a time: opening research, finance, the resort's panel,
+            // One contextual panel at a time: opening research, finance, the resort's panel, the rating,
             // the advance dialog or the build menu (KestrelBuildDock) closes the others.
             bool advanceWasOpen = m_Advance.IsOpen;
             HandleAdvanceInput();
@@ -775,6 +804,7 @@ namespace Kestrel.UI
                 m_Research.Close();
                 m_Finance.Close();
                 m_ResortPanel.Close();
+                m_Reputation.Close();
             }
             bool researchOpened = m_Research.Update();
             if (researchOpened)
@@ -784,6 +814,7 @@ namespace Kestrel.UI
                     m_Advance.Close();
                 m_Finance.Close();
                 m_ResortPanel.Close();
+                m_Reputation.Close();
             }
             bool financeOpened = m_Finance.Update();
             if (financeOpened)
@@ -792,6 +823,16 @@ namespace Kestrel.UI
                 if (m_Advance.IsOpen)
                     m_Advance.Close();
                 m_Research.Close();
+                m_ResortPanel.Close();
+                m_Reputation.Close();
+            }
+            bool ratingOpened = m_Reputation.Update();
+            if (ratingOpened)
+            {
+                if (m_Advance.IsOpen)
+                    m_Advance.Close();
+                m_Research.Close();
+                m_Finance.Close();
                 m_ResortPanel.Close();
             }
             bool resortOpened = m_ResortPanel.Update(m_View.Revision);
@@ -802,6 +843,7 @@ namespace Kestrel.UI
                     m_Advance.Close();
                 m_Research.Close();
                 m_Finance.Close();
+                m_Reputation.Close();
             }
             // The list stands where the selection's panel does, so opening it lets go of the selection.
             bool problemsOpened = m_Problems.Update(m_View);
@@ -827,10 +869,11 @@ namespace Kestrel.UI
                     m_Research.Close();
                     m_Finance.Close();
                     m_ResortPanel.Close();
+                    m_Reputation.Close();
                     m_Advance.Close();
                     m_Problems.Close();
                 }
-                else if ((advanceOpened || researchOpened || financeOpened || resortOpened || problemsOpened) && m_Dock.IsMenuOpen)
+                else if ((advanceOpened || researchOpened || financeOpened || resortOpened || ratingOpened || problemsOpened) && m_Dock.IsMenuOpen)
                 {
                     m_Dock.SetMenuOpen(false);
                 }
@@ -864,11 +907,13 @@ namespace Kestrel.UI
                 m_Events.Update(m_View, m_Problems.Problems);
             }
             var uiState = (m_SelectedLift, m_SelectedBuilding, m_ShowDetail, shown, m_Feed.DismissedCount, textScale, HudLayout.Revision);
-            ulong snow = m_BuildMode?.Construction.Snow.Version ?? 0;
-            bool leftPanel = LeftPanelOpen();
-            if (leftPanel != m_PresentedLeftPanel || snow != m_PresentedSnow || m_View.Revision != m_PresentedRevision || !uiState.Equals(m_PresentedUiState) || m_Advance.Revision != m_PresentedAdvance)
+            // The build mode reads the grooming orders and the ski schools for itself, later in the frame than
+            // the resort does: a click while the clock is paused shows only when this is watched too.
+            long construction = m_BuildMode?.Construction.Version ?? 0;
+            var leftPanel = (LeftPanelOpen(), m_Finance.IsOpen);
+            if (!leftPanel.Equals(m_PresentedLeftPanel) || construction != m_PresentedConstruction || m_View.Revision != m_PresentedRevision || !uiState.Equals(m_PresentedUiState) || m_Advance.Revision != m_PresentedAdvance)
             {
-                m_PresentedSnow = snow;
+                m_PresentedConstruction = construction;
                 m_PresentedLeftPanel = leftPanel;
                 m_PresentedRevision = m_View.Revision;
                 m_PresentedUiState = uiState;
@@ -884,6 +929,7 @@ namespace Kestrel.UI
         // The tools, maps and the problems sign follow what is open and where the readouts end.
         private void LayEdges()
         {
+            HudLayout.Set(barRight: m_TopBar.Right, barBottom: m_TopBar.Bottom);
             m_Rail.Update(new RailState(m_Dock?.IsMenuOpen == true, m_Finance.IsOpen, m_Research.IsOpen, m_ResortPanel.IsOpen, m_Problems.IsOpen,
                                         m_Dock?.ActiveOverlay ?? MapOverlay.None, m_Problems.Problems.Count),
                           m_TopBar.Right, m_TopBar.Bottom, m_SpeedControls.Left, m_SpeedControls.Bottom, m_SpeedControls.SignTop);
@@ -923,6 +969,8 @@ namespace Kestrel.UI
             if (m_Research != null && m_Research.Contains(cursor, viewport))
                 return true;
             if (m_Finance != null && m_Finance.Contains(cursor, viewport))
+                return true;
+            if (m_Reputation != null && m_Reputation.Contains(cursor, viewport))
                 return true;
             if (m_ResortPanel != null && m_ResortPanel.Contains(cursor, viewport))
                 return true;
@@ -1078,11 +1126,15 @@ namespace Kestrel.UI
 
         // A lift's staffing controls are open.
         private bool OperatorKeysOpen =>
-            m_ShowDetail && !m_Advance.IsOpen && !m_Research.IsOpen && !m_Finance.IsOpen && !m_ResortPanel.IsOpen && !m_Problems.IsOpen &&
+            m_ShowDetail && !m_Advance.IsOpen && !m_Research.IsOpen && !m_Finance.IsOpen && !m_ResortPanel.IsOpen && !m_Reputation.IsOpen && !m_Problems.IsOpen &&
             m_Dock?.IsMenuOpen != true && m_BuildMode?.IsToolActive != true;
 
-        /// <summary>Page Up and Page Down change the shown lift's operators, so the camera leaves them alone.</summary>
-        internal bool TakesPageKeys => OperatorKeysOpen && SelectedLift() is IOperatorCoverage staff && !staff.FixtureStaffing;
+        /// <summary>Page Up and Page Down change the shown lift's operators, or the ski patrol from a piste's details, so the
+        /// camera leaves them alone.</summary>
+        internal bool TakesPageKeys => OperatorKeysOpen && (PatrolKeys ? m_Resort.Patrol.Available : SelectedLift() is IOperatorCoverage staff && !staff.FixtureStaffing);
+
+        // A piste's details set its sweep and the ski patrol (#1857), a lift's the operators.
+        private bool PatrolKeys => m_BuildMode?.Construction.IsNamedTrail(m_SelectedBuilding) == true;
 
         private void HandleOperatorInput()
         {
@@ -1096,10 +1148,16 @@ namespace Kestrel.UI
                 key = KeyCode.PageDown;
             else if (Input.IsKeyJustPressed(KeyCode.PageUp))
                 key = KeyCode.PageUp;
+            else if (Input.IsKeyJustPressed(KeyCode.O))
+                key = KeyCode.O;
             else
                 return;
 
-            if (m_BuildMode == null || !ToolShortcutPressed())
+            if (m_BuildMode != null && ToolShortcutPressed())
+                return;
+            if (PatrolKeys)
+                m_Resort.Patrol.ApplyKey(m_SelectedBuilding, key);
+            else if (key != KeyCode.O)
                 ApplyOperatorKey(SelectedLift(), key);
         }
 
@@ -1328,12 +1386,15 @@ namespace Kestrel.UI
             m_SpeedControls.Present(m_View, HudFormat.ClockState(m_View), m_Rail.SignWidth);
             m_TopBar.Present(m_View, shown, m_SpeedControls.Left - HudLayout.Margin - TopBarGap());
             // Words far past 300 % (a large minimum font size) can need more than their share of the row: the
-            // readouts then take all of it, and the speeds the next one.
-            if (m_TopBar.IsBound && m_TopBar.Right > m_SpeedControls.Left)
+            // readouts then take all of it, and the speeds the next one. In Alpine Enamel they do so above
+            // 250 % as well, where the readouts beside the speeds would push the tools a third down the canvas.
+            bool signs = KestrelStyle.Form == KestrelForm.Signs && UiText.Growth > 2.5f;
+            if (m_TopBar.IsBound && (m_TopBar.Right > m_SpeedControls.Left || (signs && m_TopBar.Bottom > 0.3f * HudLayout.Canvas.Y)))
             {
                 m_TopBar.Present(m_View, shown, HudLayout.Canvas.X - 2 * HudLayout.Margin);
                 m_SpeedControls.Present(m_View, HudFormat.ClockState(m_View), m_Rail.SignWidth, m_TopBar.Bottom + KestrelStyle.PanelGap);
             }
+            m_Reputation?.FollowReadout(m_TopBar.RatingPosition, m_TopBar.RatingSize, ShowRating);
             LayEdges();
             PresentFeed();
             PresentAdvance();
@@ -1411,7 +1472,7 @@ namespace Kestrel.UI
             // Else left of the status column, as authored; further left as the panel grows.
             bool atRight = AdvanceAtRight;
             float right = atRight ? HudLayout.Margin : Math.Min(444, Math.Max(HudLayout.Margin, HudLayout.Canvas.X - HudLayout.RailRight - HudLayout.Margin - width));
-            float left = HudLayout.Canvas.X - right - width, top = form ? HudLayout.RightTop : Math.Max(48, HudLayout.RightTop - 4);
+            float left = HudLayout.Canvas.X - right - width, upper = atRight ? HudLayout.TopAtRight(width) : HudLayout.RightTop, top = form ? upper : Math.Max(48, upper - 4);
             float at = atRight ? m_AdvanceFrame.FitAtRight(head, y, foot, top) : m_AdvanceFrame.Fit(head, y, foot, HudLayout.RoomAt(top, left, left + width));
             m_Visibility.Place(status?.Entity, new Vector2(pad, at + 4), new Vector2(inner, words));
             float half = (inner - gap) * 0.5f;
@@ -1445,7 +1506,7 @@ namespace Kestrel.UI
 
         // At the lower left, over the undo buttons and a tool's line, beside the tools; to the right of a panel
         // that stands there. Each row as tall as its words need, the newest on top. The rows that fit two fifths
-        // of the canvas are shown; the others wait.
+        // of the canvas are shown; the others wait, all of them while the finance panel takes the whole height.
         private void LayFeed()
         {
             const float gap = 4;
@@ -1454,7 +1515,7 @@ namespace Kestrel.UI
             float want = 150 * g;
             for (int i = 0; i < m_ShownFeedRows; ++i)
                 want = Math.Max(want, Math.Min(most, UiText.Width(m_FeedText[i]) + textX + 8));
-            bool placed = HudLayout.PlaceFeed(want, Math.Min(want, 130 * g), LeftPanelOpen(), out float left, out float width, out float bottom);
+            bool placed = HudLayout.PlaceFeed(want, Math.Min(want, 130 * g), LeftPanelOpen(), out float left, out float width, out float bottom) && !m_Finance.IsOpen;
             float tall = placed ? Math.Min(HudLayout.Canvas.Y * 0.4f, bottom - HudLayout.LeftTop) : 0, y = 0;
             int rows = 0;
             for (; placed && rows < m_ShownFeedRows; ++rows)
@@ -1488,7 +1549,7 @@ namespace Kestrel.UI
             HudLayout.Set(feedTop: top, feedLeft: left, feedRight: left + width);
         }
 
-        private bool LeftPanelOpen() => m_Dock?.IsMenuOpen == true || m_Research.IsOpen || m_Finance.IsOpen || m_ResortPanel.IsOpen;
+        private bool LeftPanelOpen() => m_Dock?.IsMenuOpen == true || m_Research.IsOpen || m_Finance.IsOpen || m_ResortPanel.IsOpen || m_Reputation.IsOpen;
 
         // Whether the selection's panel or the one beside it was opened last.
         private bool m_PanelIsNewer;
@@ -1504,8 +1565,8 @@ namespace Kestrel.UI
         {
             Vector4 selection = m_LiftFrame.Box;
             bool Covers(PanelFrame frame) => selection.Z > 0 && frame != null && PanelFrame.Overlap(selection, frame.Box);
-            bool menu = Covers(m_Dock?.MenuFrame), research = Covers(m_Research.Frame), finance = Covers(m_Finance.Frame), resort = Covers(m_ResortPanel.Frame), advance = Covers(m_AdvanceFrame);
-            bool any = menu || research || finance || resort || advance;
+            bool menu = Covers(m_Dock?.MenuFrame), research = Covers(m_Research.Frame), finance = Covers(m_Finance.Frame), resort = Covers(m_ResortPanel.Frame), rating = Covers(m_Reputation.Frame), advance = Covers(m_AdvanceFrame);
+            bool any = menu || research || finance || resort || rating || advance;
             if (m_PanelIsNewer && any)
             {
                 Select(-1, 0);
@@ -1520,6 +1581,8 @@ namespace Kestrel.UI
                     m_Finance.Close();
                 if (resort)
                     m_ResortPanel.Close();
+                if (rating)
+                    m_Reputation.Close();
                 if (advance)
                     m_Advance.Close();
             }
@@ -1557,6 +1620,7 @@ namespace Kestrel.UI
             Weigh(m_Research.Frame, false);
             Weigh(m_Finance.Frame, false);
             Weigh(m_ResortPanel.Frame, false);
+            Weigh(m_Reputation.Frame, false);
             // A panel on the left can be shorter while the legend is away, so once it was in the way the
             // legend stays away until something opens, closes or changes its size, or it would blink.
             var key = (open, UiText.Growth, HudLayout.Canvas.X, HudLayout.Canvas.Y, m_Dock?.ActiveOverlay ?? MapOverlay.None);
@@ -1692,6 +1756,7 @@ namespace Kestrel.UI
             m_Finance?.ApplyStyle();
             m_ResortPanel?.ApplyStyle();
             m_Problems?.ApplyStyle();
+            m_Reputation?.ApplyStyle();
         }
 
         // A Closed/Test/Open tile, a Return/Edit action or the Demolish button, for the

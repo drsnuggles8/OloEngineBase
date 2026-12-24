@@ -3,6 +3,8 @@
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Snow/Snowpack.h"
 
+#include <glm/glm.hpp>
+
 #include <string_view>
 
 namespace OloEngine
@@ -62,6 +64,9 @@ namespace Kestrel::Snow
     // Native traffic integration caches this for the duration of a guest tick.
     [[nodiscard]] Field* Find(OloEngine::Scene& scene);
     [[nodiscard]] Quality Classify(const OloEngine::Snowpack::Column& snow, i32 wear);
+    // The surface at a place, absolute metres. Packed snow without a snowpack or off
+    // its terrain: a flat headless network needs neither.
+    [[nodiscard]] Quality QualityAt(const OloEngine::Scene& scene, glm::vec2 absoluteXZ);
     // EXP-06 Alpine response. Keep tuning on the game side of ADR 0027.
     // Wetting the surface compacts a winter column toward a proposed 320 kg/m³
     // bulk density (February sensitivity study in the snowpack contract).

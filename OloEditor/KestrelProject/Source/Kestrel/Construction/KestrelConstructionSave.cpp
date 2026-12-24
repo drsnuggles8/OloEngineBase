@@ -24,7 +24,6 @@ namespace Kestrel::Construction
         // 6: engineered supports (#1741).
         // 7: trail design and join identities, including undone trails.
         constexpr u32 kSaveVersion = 8;
-        constexpr u32 kMaxRecords = 1u << 20;
         // A delta's samples: far above any parcel's height field.
         constexpr u32 kMaxDeltaSamples = 1u << 26;
         // A lift line's supports: one per profile sample at most.

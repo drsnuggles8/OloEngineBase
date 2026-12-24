@@ -39,6 +39,7 @@
 #include "OloEngine/Scene/SceneTransition.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Simulation/FirstDescent.h"
+#include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
@@ -140,6 +141,13 @@ namespace Kestrel
         }
 
         m_Start = Clock::now();
+    }
+
+    void PlaytestShell::SceneStarted(Scene* started, bool game)
+    {
+        const Choice opened = std::exchange(m_Opened, Choice::None);
+        if (started && game && opened == Choice::NewGame)
+            World::OpenResort(*started);
     }
 
     void PlaytestShell::OnFrame(const Scene& scene)
@@ -1093,6 +1101,7 @@ namespace Kestrel
             if (!s_Session)
                 return;
             s_Session->Opening = false;
+            s_Session->Shell.SceneStarted(started, IsScene(scene, PlaytestShell::GameScene));
             if (!started)
             {
                 // Only a scene the launcher asked for is reported refused.
@@ -1234,12 +1243,15 @@ namespace Kestrel
             {
                 session.OpeningSave = false;
                 session.StartDescent = session.SmokeDescent;
+                // The First Descent check plays the fixed reference, without rating and patrol.
+                session.Shell.Chose(session.SmokeDescent ? Choice::None : Choice::NewGame);
                 session.Resort.StartNew(session.Shell.TakeNewGame().ResortName);
                 return GameAppShellRequest::Open(PlaytestShell::GameScene);
             }
             if (choice == Choice::Continue)
             {
                 session.OpeningSave = true;
+                session.Shell.Chose(choice);
                 session.Resort.Continue(session.Shell.SaveSlot());
                 return GameAppShellRequest::Open(PlaytestShell::GameScene, FString(std::string_view(session.Shell.SaveSlot())));
             }

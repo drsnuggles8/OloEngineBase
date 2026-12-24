@@ -7,6 +7,7 @@
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Reputation/KestrelReputationInputs.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Time/KestrelCalendar.h"
@@ -315,8 +316,10 @@ namespace Kestrel::Lifts
 
         // Carriers that pass the loading point after `start` and up to `to`, each offering
         // its seats to the front of the queue, to whoever joined before it passes. Running
-        // to one second and on to the next gives the same as running to the last at once.
-        void Dispatch(Component& lifts, Lift& lift, const Machine& machine, bool disruption, u64 start, u64 to, u64 partEnd)
+        // to one second and on to the next gives the same as running to the last at once. A
+        // guest's wait ends here, whatever becomes of its ride: `waits` counts it (#1860). One
+        // turned away is counted by the guests, who take it back.
+        void Dispatch(Component& lifts, Lift& lift, const Machine& machine, bool disruption, u64 start, u64 to, u64 partEnd, Reputation::Inputs* waits)
         {
             if (lift.CarrierPhaseMs >= machine.IntervalMs)
             {
@@ -358,7 +361,10 @@ namespace Kestrel::Lifts
                         continue;
                     }
                     lift.LoadCredit -= 100;
-                    lift.WaitSecondsToday += passesAt - front.Since;
+                    const u64 waited = passesAt - front.Since;
+                    lift.WaitSecondsToday += waited;
+                    if ((front.Id & kGuestRiderBit) != 0)
+                        Reputation::CountWait(waits, waited);
                     // FIFO by arrival: a machine that changed with the content (a
                     // shorter unload, a faster rope) never lets a rider overtake.
                     const u64 arrives = std::max(passesAt + ride, lift.OnLine() > 0 ? lift.Line.Last().Since : 0);
@@ -404,35 +410,6 @@ namespace Kestrel::Lifts
                 lift.RecentMinutes.RemoveAt(0, stale, EAllowShrinking::No);
         }
 
-        // Cost of `seconds` of operation at `perHour` minor units, carrying the part
-        // below one minor unit in `remainder` so no fraction is ever lost.
-        i64 Accrue(i64 perHour, u32 seconds, u64& remainder)
-        {
-            const u64 owed = static_cast<u64>(perHour) * seconds + remainder;
-            remainder = owed % kSecondsPerHour;
-            return static_cast<i64>(owed / kSecondsPerHour);
-        }
-
-        // Posts the tick's running cost; a refusal keeps it owed and says so once.
-        void Post(Scene& scene, Ledger::LedgerMonth month, Ledger::ExpenseCategory category, i64& unposted, bool& reported, i64 amount)
-        {
-            const i64 owed = unposted + amount;
-            if (owed <= 0)
-                return;
-            auto* ledger = Ledger::Find(scene);
-            const auto error = ledger ? Ledger::RecordExpense(*ledger, kBook, month, category, owed) : Ledger::PostingError::UnknownBook;
-            if (error == Ledger::PostingError::None)
-            {
-                unposted = 0;
-                reported = false;
-                return;
-            }
-            unposted = owed;
-            if (!std::exchange(reported, true))
-                OLO_ERROR("[Kestrel.Lifts] The ledger refused the lifts' {} cost ({}): {} minor units stay owed and are retried every tick.",
-                          Ledger::GetAccountInfo(Ledger::ToAccount(category)).Name, Ledger::Describe(error), owed);
-        }
-
         // ── The clock listener ──────────────────────────────────────────────
 
         bool HasArrears(const Component& lifts)
@@ -440,11 +417,12 @@ namespace Kestrel::Lifts
             return lifts.UnpostedEnergy > 0 || lifts.UnpostedMaintenance > 0 || lifts.UnpostedWages > 0;
         }
 
-        void PostExpenses(Scene& scene, Component& lifts, Ledger::LedgerMonth month, i64 wages, i64 energy, i64 maintenance)
+        void PostExpenses(Scene& scene, Component& lifts, Ledger::LedgerMonth month)
         {
-            Post(scene, month, Ledger::ExpenseCategory::Wages, lifts.UnpostedWages, lifts.WageErrorReported, wages);
-            Post(scene, month, Ledger::ExpenseCategory::Energy, lifts.UnpostedEnergy, lifts.EnergyErrorReported, energy);
-            Post(scene, month, Ledger::ExpenseCategory::Maintenance, lifts.UnpostedMaintenance, lifts.MaintenanceErrorReported, maintenance);
+            constexpr std::string_view whose = "the lifts'";
+            (void)Ledger::PostOwed(scene, kBook, month, Ledger::ExpenseCategory::Wages, lifts.UnpostedWages, lifts.WageErrorReported, whose);
+            (void)Ledger::PostOwed(scene, kBook, month, Ledger::ExpenseCategory::Energy, lifts.UnpostedEnergy, lifts.EnergyErrorReported, whose);
+            (void)Ledger::PostOwed(scene, kBook, month, Ledger::ExpenseCategory::Maintenance, lifts.UnpostedMaintenance, lifts.MaintenanceErrorReported, whose);
         }
 
         u64 NextTick(const Scene& scene, const CalendarConfig& config, const ClockState&, u64 from)
@@ -550,10 +528,10 @@ namespace Kestrel::Lifts
                 if (lift.OperatorSlot != 0)
                 {
                     lifts.OperatorSeconds += seconds;
-                    tick.Wages += Accrue(lifts.Roster.HourlyWage, seconds, lifts.WageRemainder);
+                    tick.Wages += Ledger::AccrueHourly(lifts.Roster.HourlyWage, seconds, lifts.WageRemainder);
                 }
-                const i64 energy = Accrue(lift.CachedMachine->EnergyPerHour, seconds, lift.EnergyRemainder);
-                const i64 maintenance = Accrue(lift.CachedMachine->MaintenancePerHour, seconds, lift.MaintenanceRemainder);
+                const i64 energy = Ledger::AccrueHourly(lift.CachedMachine->EnergyPerHour, seconds, lift.EnergyRemainder);
+                const i64 maintenance = Ledger::AccrueHourly(lift.CachedMachine->MaintenancePerHour, seconds, lift.MaintenanceRemainder);
                 lift.CostToday += energy + maintenance;
                 tick.Energy += energy;
                 tick.Maintenance += maintenance;
@@ -1186,12 +1164,14 @@ namespace Kestrel::Lifts
             const u64 to = std::min(at, tick.PartEnd);
             if (tick.Serving > 0)
             {
+                // Its channel is declared on the clock system by the guests' listener, which runs this.
+                Reputation::Inputs* const waits = Reputation::FindInputs(scene);
                 for (Lift& lift : lifts.Operated)
                 {
                     if (!lift.Serving)
                         continue;
                     // Read from the content when the part began.
-                    Dispatch(lifts, lift, *lift.CachedMachine, lifts.LoadingDisruption, tick.At, to, tick.PartEnd);
+                    Dispatch(lifts, lift, *lift.CachedMachine, lifts.LoadingDisruption, tick.At, to, tick.PartEnd, waits);
                     Deliver(lifts.GuestHandoffs, lift, to);
                 }
             }
@@ -1213,7 +1193,10 @@ namespace Kestrel::Lifts
         RunTo(scene, *lifts, config, lifts->Tick.End);
         const TickRun tick = std::exchange(lifts->Tick, {});
         const CalendarDate date = Calendar::DateOf(tick.Start, config);
-        PostExpenses(scene, *lifts, { date.Year, date.Month }, tick.Wages, tick.Energy, tick.Maintenance);
+        lifts->UnpostedWages += tick.Wages;
+        lifts->UnpostedEnergy += tick.Energy;
+        lifts->UnpostedMaintenance += tick.Maintenance;
+        PostExpenses(scene, *lifts, { date.Year, date.Month });
         ++lifts->Revision;
     }
 
@@ -1245,6 +1228,9 @@ namespace Kestrel::Lifts
         if (!Enqueue(*lift, Rider{ rider, at, skill }))
         {
             ++lifts->Revision;
+            // Turned away before it stood in it: no hand-off will tell the guests (#1860).
+            if ((rider & kGuestRiderBit) != 0)
+                Reputation::CountTurnedAway(Reputation::FindInputs(scene));
             if (outReason)
                 *outReason = "The queue is full; the rider is turned away.";
             return false;
@@ -1449,7 +1435,7 @@ namespace Kestrel::Lifts
 
         // A retry can succeed for just one account. Post clears each balance
         // separately so another retry never charges a successful one again.
-        PostExpenses(scene, *lifts, { year, month }, 0, 0, 0);
+        PostExpenses(scene, *lifts, { year, month });
         ++lifts->Revision;
         return !HasArrears(*lifts);
     }

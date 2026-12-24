@@ -781,6 +781,34 @@ TEST(TerrainGeneratorTest, SlopeNoisePatchesAreAsLongAsTheyAreWide)
     EXPECT_LT(ratio, 1.25);
 }
 
+// A server has no textures, so the weights a file gave live on the CPU alone. Initialising
+// the material for painting must keep them there too.
+TEST(TerrainGeneratorTest, InitialisingAMaterialKeepsTheWeightsItsFileGave)
+{
+    TArray<u8> green;
+    green.Init(0u, 16 * 16 * 4);
+    for (i32 index = 0; index < green.Num(); index += 4)
+    {
+        green[index + 1] = 255u;
+        green[index + 3] = 255u;
+    }
+    const auto file = OloEngine::Tests::TempDir() / "green.png";
+    ASSERT_NE(stbi_write_png(file.string().c_str(), 16, 16, 4, green.GetData(), 16 * 4), 0);
+
+    TerrainMaterial material;
+    material.AddLayer({});
+    material.SetSplatmapPath(0u, file.generic_string());
+    material.LoadSplatmaps();
+    material.InitializeCPUSplatmaps(16u);
+    EXPECT_EQ(material.GetSplatmapData(0u), green);
+
+    // Another size has no use for them, and says so with a blank map.
+    material.InitializeCPUSplatmaps(8u);
+    TArray<u8> blank;
+    blank.Init(0u, 8 * 8 * 4);
+    EXPECT_EQ(material.GetSplatmapData(0u), blank);
+}
+
 TEST(TerrainGeneratorTest, NoMatchingRuleFallsBackToLayerZero)
 {
     TArray<TerrainLayerRule> rules;

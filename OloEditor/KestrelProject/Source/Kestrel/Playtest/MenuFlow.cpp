@@ -6,6 +6,8 @@
 #include "Kestrel/Playtest/ResortSaves.h"
 #include "Kestrel/Playtest/SettingsScreen.h"
 
+#include "Kestrel/Patrol/KestrelPatrol.h"
+#include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -114,6 +116,7 @@ namespace Kestrel
             const auto digest = StateDigest::Compute(started).ToString();
             m_StartDigests.push_back(digest);
             m_StartEntities.push_back(EntityCount(started));
+            m_ResortsOpened += Reputation::Find(started) && Patrol::Find(std::as_const(started)) ? 1u : 0u;
             OLO_CORE_INFO("[Menu] Round trip {}: the game started with {} entities, state {}", m_Entry + 1, m_StartEntities.back(), digest);
         }
         else if (onShell)
@@ -460,7 +463,7 @@ namespace Kestrel
             if (m_Frames != kSettleFrames)
                 return step;
 
-            const bool sameStart = m_StartDigests.size() == kRoundTripEntries &&
+            const bool sameStart = m_StartDigests.size() == kRoundTripEntries && m_ResortsOpened == kRoundTripEntries &&
                                    std::ranges::all_of(m_StartDigests, [&](const std::string& d)
                                                        { return d == m_StartDigests.front(); }) &&
                                    std::ranges::all_of(m_StartEntities, [&](u64 n)
@@ -471,8 +474,8 @@ namespace Kestrel
             if (!sameStart || !sameShell)
             {
                 step.Request = GameAppShellRequest::Fail(FString(std::string_view(
-                    std::format("[Menu] Round trip leaked state: {} game starts ({} distinct states), main menu entity counts {}",
-                                m_StartDigests.size(), sameStart ? "no" : "some", sameShell ? "equal" : "differ"))));
+                    std::format("[Menu] Round trip leaked state, or a new game started without its rating and ski patrol: {} game starts ({} distinct states, {} with both), main menu entity counts {}",
+                                m_StartDigests.size(), sameStart ? "no" : "some", m_ResortsOpened, sameShell ? "equal" : "differ"))));
                 return step;
             }
             OLO_CORE_INFO("[Menu] Round trip passed: {} new games, each started at {} with {} entities; "

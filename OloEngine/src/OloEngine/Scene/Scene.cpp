@@ -8718,6 +8718,10 @@ namespace OloEngine
     template<>
     void Scene::OnComponentAdded<Skeleton>(Entity, Skeleton&) {}
 
+    // A ground mark's draw order (Terrain/GroundMark.h): runtime only, so no `*Component` the generator sees.
+    template<>
+    void Scene::OnComponentAdded<GroundMarkDraw>(Entity, GroundMarkDraw&) {}
+
     template<>
     void Scene::OnComponentAdded<CinematicComponent>(Entity, CinematicComponent& component)
     {

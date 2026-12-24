@@ -31,6 +31,9 @@ namespace Kestrel.UI
         private readonly AdvanceDialog m_Dialog = new AdvanceDialog();
         private NativeResort m_Resort;
 
+        // Named as in the scene, or after its class in a test's own scene.
+        private KestrelHud Hud() => (FindEntityByName("Kestrel HUD") ?? FindEntityByName("Kestrel.UI.KestrelHud"))?.As<KestrelHud>();
+
         private void OnCreate()
         {
             m_Resort = new NativeResort(() => 1_234_500,
@@ -49,7 +52,7 @@ namespace Kestrel.UI
             if (Request >= 0)
             {
                 m_Resort.RequestSpeed((SimSpeed)Request);
-                if (SendToHud && FindEntityByName("Kestrel.UI.KestrelHud")?.As<KestrelHud>()?.View is IResortCommands hudCommands)
+                if (SendToHud && Hud()?.View is IResortCommands hudCommands)
                     hudCommands.RequestSpeed((SimSpeed)Request);
                 Request = -1;
             }
@@ -73,7 +76,7 @@ namespace Kestrel.UI
             }
             if (AdvanceToNow)
             {
-                if (FindEntityByName("Kestrel.UI.KestrelHud")?.As<KestrelHud>()?.View is IResortCommands hud)
+                if (Hud()?.View is IResortCommands hud)
                     hud.RequestAdvance(new AdvanceRequest(m_Resort.Now, 0));
                 AdvanceToNow = false;
             }
@@ -199,6 +202,7 @@ namespace Kestrel.UI
             EveryPartOfAFormIsCutAndReads();
             TheLegendsNotesTakeTheRoomThePanelLeaves();
             AClickMeansTheRowThatWasPressed();
+            ThePatrolSaysWhatIsMostUrgent();
             ThemeChecks.Run();
             if (s_Failures.Length > 0)
                 throw new InvalidOperationException("KestrelHud seam checks failed:\n" + s_Failures);
@@ -214,6 +218,52 @@ namespace Kestrel.UI
             Expect(Math.Abs(KestrelHud.TestProgress(90, 60)) < 1e-5f, "a countdown past the duration clamps to 0 %");
             Expect(Math.Abs(KestrelHud.TestProgress(0, 0) - 1.0f) < 1e-5f && Math.Abs(KestrelHud.TestProgress(5, 0)) < 1e-5f,
                    "an unknown duration shows done only when no time is left");
+        }
+
+        // The ski patrol (#1857): a casualty before the sweeps before the day's average, a
+        // piste's sweep with its time, and the keys' next crew.
+        private static void ThePatrolSaysWhatIsMostUrgent()
+        {
+            var watch = new PatrolView.Watch { Automatic = true, Hired = 3, OnDuty = 3, Casualties = 1, NextHelpAt = 1_240, RunsHeld = 2, Reached = 4, AverageSeconds = 400 };
+            ExpectEqual("Skier hurt on Larch Meadow, help in 4 min   |   Patrol 3 on duty", PatrolView.Line(watch, 1_000, "Larch Meadow"), "help on the way");
+            ExpectEqual("Skier hurt on Larch Meadow, help in under a minute   |   Patrol 3 on duty", PatrolView.Line(watch, 1_300, "Larch Meadow"), "help is due");
+            watch.NextHelpFromOutside = true;
+            watch.NextHelpAt = 1_000 + 38 * 60;
+            watch.Casualties = 2;
+            ExpectEqual("2 skiers hurt, valley rescue in 38 min   |   Patrol 3 on duty", PatrolView.Line(watch, 1_000, "Larch Meadow"), "everybody busy");
+            ExpectEqual("2 skiers hurt, valley rescue in 28 min   |   Patrol 3 on duty", PatrolView.Line(watch, 1_600, "Larch Meadow"), "the wait counts down");
+            ExpectEqual("Skier hurt on Larch Meadow, valley rescue in 38 min   |   No ski patrol hired",
+                        PatrolView.Line(new PatrolView.Watch { Casualties = 1, NextHelpAt = 1_000 + 38 * 60, NextHelpFromOutside = true }, 1_000, "Larch Meadow"), "nobody hired, somebody hurt");
+            watch.Casualties = 0;
+            ExpectEqual("Patrol 3 on duty   |   2 pistes wait for the opening sweep", PatrolView.Line(watch, 1_000, ""), "morning");
+            watch.RunsHeld = 0;
+            ExpectEqual("Patrol 3 on duty   |   Help took 7 min on average today", PatrolView.Line(watch, 1_000, ""), "a quiet day");
+            ExpectEqual("No ski patrol hired", PatrolView.Line(new PatrolView.Watch(), 1_000, ""), "nobody hired");
+
+            Expect(PatrolView.Idle(new PatrolView.Watch { Automatic = true }) && !PatrolView.Idle(new PatrolView.Watch()) &&
+                   !PatrolView.Idle(new PatrolView.Watch { Automatic = true, Casualties = 1 }), "a new resort's patrol has nothing to say");
+
+            // Somebody hurt is a problem with a place, so the list shows where and the feed says it (#2207).
+            ResortProblem hurt = PatrolView.Hurt(new PatrolView.Watch { Hired = 3, OnDuty = 3, Casualties = 1, NextHelpAt = 1_240 }, 1_000, "Larch Meadow", 7);
+            Expect(hurt.Level == ProblemLevel.Serious && hurt.HasPlace && hurt.Building == 7, "a hurt skier is serious, and the list can show where");
+            ExpectEqual("Skier hurt on Larch Meadow / Help in 4 min. / ", $"{hurt.What} / {hurt.Why} / {hurt.Helps}", "help on the way");
+            hurt = PatrolView.Hurt(new PatrolView.Watch { Casualties = 2, NextHelpAt = 1_000 + 38 * 60, NextHelpFromOutside = true }, 1_000, "Larch Meadow", 7);
+            ExpectEqual("2 skiers hurt / Valley rescue in 38 min. / Hire a ski patrol: Page Up in a piste's details.", $"{hurt.What} / {hurt.Why} / {hurt.Helps}", "nobody hired");
+
+            var calendar = new ResortCalendar(1950, 1, 1, 8 * 3600 + 30 * 60);
+            var run = new PatrolView.RunState { State = PatrolView.Sweep.Sweeping, At = 8 * 3600 + 12 * 60, Held = true, CoverSeconds = 200 };
+            string details = PatrolView.Details(watch, run, calendar);
+            Expect(details.Contains("Being swept, opens 08:12") && details.Contains("Help in 3 min") && details.Contains("Patrol auto (3)"), $"a held piste says when it opens: '{details}'");
+            run.State = PatrolView.Sweep.Pending;
+            run.Held = false;
+            run.CoverSeconds = uint.MaxValue;
+            details = PatrolView.Details(watch, run, calendar);
+            Expect(details.Contains("Open unswept") && details.Contains("No patroller on duty"), $"an unswept piste says so: '{details}'");
+
+            Expect(PatrolView.NextCrew(watch, KeyCode.PageUp, out bool automatic, out uint crew) && !automatic && crew == 4, "up from automatic adds to the crew hired now");
+            Expect(PatrolView.NextCrew(watch, KeyCode.PageDown, out automatic, out crew) && !automatic && crew == 2, "down takes one away");
+            Expect(!PatrolView.NextCrew(watch, KeyCode.Home, out _, out _), "already automatic: nothing to send");
+            Expect(!PatrolView.NextCrew(new PatrolView.Watch(), KeyCode.PageDown, out _, out _), "nobody left to take away");
         }
 
         public static void ChangeGrooming()
@@ -656,6 +706,7 @@ namespace Kestrel.UI
             ExpectEqual("Funds -1,500", HudFormat.Money(-150_000), "debt keeps its sign");
             ExpectEqual("Rating 5.0 / 5", HudFormat.Rating(float.PositiveInfinity), "rating clamps");
             ExpectEqual("Rating 0.0 / 5", HudFormat.Rating(-3), "rating clamps low");
+            ExpectEqual("Rating 4.3 / 5", HudFormat.Rating(4.25f), "half a tenth rounds up, as in the rating panel");
             ExpectEqual("Guests 1,000,000", HudFormat.Guests(1000000), "a million guests");
             ExpectEqual("Sat 1 Jan 10000  00:00", HudFormat.Date(new ResortDate(10000, 1, 1, 0)),
                         "the native clock can advance beyond System.DateTime's range");

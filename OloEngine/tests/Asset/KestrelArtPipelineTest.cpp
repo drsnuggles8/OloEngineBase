@@ -249,20 +249,6 @@ namespace
         { "TrimMachine", "tail", { 896, 864 }, { 1024, 1024 } },
     };
 
-    constexpr const char* kPictureSpecs[] = { "Models/Buildings/TicketOffice/TicketOffice.oloassetspec", "Models/Lifts/SingleChair/SingleChair.oloassetspec",
-                                              "Models/Props/SkiRack/SkiRack.oloassetspec", "Models/Buildings/Hut/Hut.oloassetspec",
-                                              "Models/Buildings/FirstAidHut/FirstAidHut.oloassetspec", "Models/Buildings/SkiSchool/SkiSchool.oloassetspec",
-                                              "Models/Buildings/Restaurant/Restaurant.oloassetspec", "Models/Buildings/PumpHouse/PumpHouse.oloassetspec",
-                                              "Models/Buildings/Kiosk/Kiosk.oloassetspec", "Models/Buildings/Farmhouse/Farmhouse.oloassetspec",
-                                              "Models/Buildings/Church/Church.oloassetspec", "Models/Buildings/Gasthof/Gasthof.oloassetspec",
-                                              "Models/Lifts/TBar/TBar.oloassetspec", "Models/Lifts/DoubleChair/DoubleChair.oloassetspec",
-                                              "Models/Lifts/RopeTow/RopeTow.oloassetspec", "Models/Piste/PisteMarker/PisteMarker.oloassetspec",
-                                              "Models/Piste/ArrowBoard/ArrowBoard.oloassetspec",
-                                              "Models/Piste/Signpost/Signpost.oloassetspec", "Models/Piste/ClosedRope/ClosedRope.oloassetspec",
-                                              "Models/Piste/AvalancheBoard/AvalancheBoard.oloassetspec", "Models/Machines/SnowGun/SnowGun.oloassetspec",
-                                              "Models/Machines/Hydrant/Hydrant.oloassetspec", "Models/Machines/Groomer/Groomer.oloassetspec",
-                                              "Models/Props/FloodlightMast/FloodlightMast.oloassetspec", "Models/Props/StationClock/StationClock.oloassetspec" };
-
     struct PictureTriangle
     {
         u32 FirstIndex;
@@ -358,7 +344,7 @@ namespace
     {
         const fs::path project = StageProject("pictures-behind");
         sizet checked = 0;
-        for (const char* spec : kPictureSpecs)
+        for (const std::string& spec : CommittedSpecs())
         {
             for (const PartSpec& part : LoadAssetSpec(project / "Assets" / spec).Parts)
             {
@@ -438,7 +424,7 @@ namespace
     TEST(KestrelArtPipeline, TheReportGivesTheHeightAboveTheGround)
     {
         const fs::path project = StageProject("report-height");
-        const AssetSpec spec = LoadAssetSpec(project / "Assets" / kPictureSpecs[1]);
+        const AssetSpec spec = LoadAssetSpec(project / "Assets" / "Models/Lifts/SingleChair/SingleChair.oloassetspec");
         const Report report = Validate(spec, Config(project));
         ASSERT_EQ(report.Parts.Num(), spec.Parts.Num());
         const PartReport& tower = report.Parts[0];

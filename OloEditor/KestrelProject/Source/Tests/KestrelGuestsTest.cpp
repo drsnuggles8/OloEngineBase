@@ -18,9 +18,12 @@
 #include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Patrol/KestrelPatrol.h"
+#include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/SkiSchool/KestrelSkiSchool.h"
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -352,9 +355,51 @@ namespace Kestrel::Tests
             visitor.Budget = 500;
             guests.Present.Add(visitor);
             guests.Wakes.Add({ visitor.WakeAt, visitor.Id });
+            std::ranges::make_heap(guests.Wakes, [](const G::Wake& a, const G::Wake& b)
+                                   { return a.At != b.At ? a.At > b.At : a.Id > b.Id; });
             ++guests.ArrivedToday;
             G::Recount(guests);
             return guests.Present.Last();
+        }
+
+        // Two open ski schools (#1859), one a minute's skiing from home and one four, with or
+        // without a run back from the near one. It is nine o'clock.
+        struct Schools
+        {
+            static constexpr f32 kNearX = 60.0f, kFarX = 600.0f, kZ = 85.0f; // metres
+            u64 Near = 0;
+            u64 Far = 0;
+        };
+
+        Schools TwoSchools(Scene& scene, bool wayBack)
+        {
+            constexpr std::string_view tech = "kestrel.tech.ski_school";
+            Apply(scene, Research::kResearchCommand, Research::ResearchCommand{ ContentRef::FromId(tech), ContentInteger(tech, "ResearchCost") });
+            Schools schools;
+            schools.Near = PlaceFood(scene, SkiSchool::kBuilding, Schools::kNearX, Schools::kZ);
+            schools.Far = PlaceFood(scene, SkiSchool::kBuilding, Schools::kFarX, Schools::kZ);
+            Mountain mountain(scene);
+            mountain.Node(20, 6'000, 10'000);
+            mountain.Node(30, 60'000, 10'000);
+            mountain.Run(221, kHome, 20, 60, 1);
+            if (wayBack)
+                mountain.Run(222, 20, kHome, 60, 1);
+            mountain.Run(231, kHome, 30, 240, 1);
+            mountain.Run(232, 30, kHome, 240, 1);
+            RunUntil(scene, At(9));
+            for (const u64 school : { schools.Near, schools.Far })
+                Apply(scene, C::kOpen, C::ObjectCommand{ school });
+            return schools;
+        }
+
+        // A beginner who wants a lesson and can pay for one.
+        G::Guest& OneLearner(Scene& scene)
+        {
+            G::Guest& guest = OneVisitor(scene);
+            guest.Skill = 100;
+            guest.Challenge = G::Tuning::kChallengeSpread;
+            guest.Budget = 2'000;
+            return guest;
         }
 
         // Three lifts serving one rank each: blue (10), red (20), black (30), each
@@ -784,9 +829,28 @@ namespace Kestrel::Tests
         // Test riders far beyond the tow's capacity, so its queue outlasts the night.
         Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 101, 60'000, 0, 0 });
         Arrivals(*m_Scene, 300);
+        (void)Reputation::Ensure(*m_Scene);
         RunUntil(*m_Scene, At(23, 59));
         ASSERT_GT(G::CensusOf(GuestsOf(*m_Scene)).WithLifts, 0u) << "guests are still in the queue before midnight";
+        // Their queues count with the day's, as long as they were (#1860): hours, the worst there is,
+        // also for one who boards in the last minute.
+        Reputation::Inputs whole = Reputation::Find(*m_Scene)->Today;
+        u64 queuing = 0;
+        for (const u64 id : RidersByLift(*m_Scene).at(101))
+        {
+            const bool boarded = (id & L::kGuestRiderBit) == 0 ||
+                                 std::ranges::any_of(L::FindLift(*L::Find(*m_Scene), 101)->Line, [id](const L::Rider& rider)
+                                                     { return rider.Id == id; });
+            if (boarded)
+                continue;
+            Reputation::CountTurnedAway(&whole);
+            ++queuing;
+        }
+        ASSERT_GT(queuing, 0u);
+        const auto expected = Reputation::CountsOf(&GuestsOf(*m_Scene), whole);
         RunUntil(*m_Scene, At(24, 1));
+        constexpr auto kWaits = static_cast<sizet>(Reputation::Cause::LongWaits);
+        EXPECT_EQ(Reputation::Find(*m_Scene)->Memory.Causes[kWaits], expected.Causes[kWaits] * Reputation::kEvidenceScale + expected.Fractions[kWaits]);
         const auto& guests = GuestsOf(*m_Scene);
         EXPECT_EQ(G::CensusOf(guests).Present, 0u);
         EXPECT_GT(guests.RecoveredOvernight, 0u);
@@ -932,7 +996,7 @@ namespace Kestrel::Tests
         const u64 controlDiverted = day(*control, false);
         EXPECT_GT(L::FindLift(*L::Find(*m_Scene), 101)->QueueLength(), 200u) << "the first lift's queue is long";
         EXPECT_GT(diverted, 20u) << "the long queue sends guests on to the other lift";
-        EXPECT_GT(diverted, controlDiverted * 2) << "far more than on a day without the queue";
+        EXPECT_GT(diverted * 2, controlDiverted * 3) << "by half more than on a day without the queue, whose own waits are short (#2191)";
         EXPECT_GT(L::FindLift(*L::Find(*m_Scene), 102)->BoardedToday, L::FindLift(*L::Find(*control), 102)->BoardedToday);
         RecordProperty("diverted_long_queue_vs_control", std::format("{} vs {}", diverted, controlDiverted));
     }
@@ -1371,6 +1435,72 @@ namespace Kestrel::Tests
         const u16 packed = descend(*m_Scene, Snow::Quality::Packed);
         const u16 ice = descend(*second, Snow::Quality::Ice);
         EXPECT_LT(ice, packed);
+    }
+
+    // The snow goes at the nearer school while a guest is on its way there: the board says
+    // so, and it goes on to the one that can teach. No construction record changed.
+    TEST_F(KestrelGuests, ASchoolWithoutSnowHidesNoSchoolThatCanTeach)
+    {
+        StartWorld(*m_Scene, 60, 8 * 60 + 30, true);
+        const auto schools = TwoSchools(*m_Scene, true);
+        auto world = Simulation::WorldEntity(*m_Scene);
+        ASSERT_TRUE(world.HasComponent<KestrelSnowpackComponent>()) << "the georeferenced parcel must have a snow field";
+        auto& field = world.GetComponent<KestrelSnowpackComponent>().Mountain;
+        const auto cover = [&](f32 x, const Snowpack::Column& snow)
+        {
+            const auto cell = [](f32 metres)
+            { return static_cast<i32>(metres / 8192.0f * static_cast<f32>(Snow::kResolution)); };
+            const i32 index = field.Grid.Index(cell(x), cell(Schools::kZ));
+            field.Grid[index].Snow = snow;
+            field.Wear[index] = 0;
+        };
+        const auto teaches = [&](u64 id)
+        { return std::ranges::any_of(SkiSchool::SchoolsOf(*m_Scene), [&](const SkiSchool::School& school)
+                                     { return school.Id == id && SkiSchool::CanTeach(*m_Scene, school); }); };
+        cover(Schools::kNearX, { .Old = 60'000 });
+        cover(Schools::kFarX, { .Old = 60'000 });
+        ASSERT_TRUE(teaches(schools.Near) && teaches(schools.Far));
+        const auto& guest = OneLearner(*m_Scene);
+        RunUntil(*m_Scene, At(9, 1));
+        ASSERT_EQ(guest.Where, 221u) << "to the nearer one";
+
+        cover(Schools::kNearX, {});
+        ASSERT_TRUE(!teaches(schools.Near) && teaches(schools.Far));
+        RunUntil(*m_Scene, At(9, 12));
+        EXPECT_EQ(guest.Act, G::Activity::Learning);
+        EXPECT_EQ(guest.Day.Facility, schools.Far);
+    }
+
+    // A patrol comes and a school loses its instructors in one minute. The two together must
+    // not look to the guests' tables like what was there before.
+    TEST_F(KestrelGuests, APatrolThatComesAsASchoolClosesHidesNeitherChange)
+    {
+        StartWorld(*m_Scene);
+        const auto schools = TwoSchools(*m_Scene, true);
+        const u64 first = OneLearner(*m_Scene).Id;
+        RunUntil(*m_Scene, At(9, 1));
+        ASSERT_EQ(G::FindGuest(*G::Find(*m_Scene), first)->Where, 221u) << "to the nearer one";
+
+        Apply(*m_Scene, Patrol::kSetPatrolCommand, Patrol::SetPatrolCommand{ 0, 1, 0, 0 });
+        // The number the tables take for the patrol is then the nearer school's ID.
+        Patrol::Ensure(*m_Scene).SweepRevision = schools.Near - 1;
+        Apply(*m_Scene, SkiSchool::kSetInstructorsCommand, SkiSchool::SetInstructorsCommand{ schools.Near, 0, 0 });
+        const u64 second = OneLearner(*m_Scene).Id;
+        RunUntil(*m_Scene, At(9, 2));
+        EXPECT_EQ(G::FindGuest(*G::Find(*m_Scene), second)->Where, 231u) << "to the one that teaches";
+    }
+
+    // Nor does one nobody gets home from (G-14).
+    TEST_F(KestrelGuests, ASchoolWithNoWayHomeHidesNoSchoolThatHasOne)
+    {
+        StartWorld(*m_Scene);
+        const auto schools = TwoSchools(*m_Scene, false);
+        const auto& guest = OneLearner(*m_Scene);
+        RunUntil(*m_Scene, At(9, 1));
+        EXPECT_EQ(guest.Where, 231u);
+        RunUntil(*m_Scene, At(9, 12));
+        EXPECT_EQ(guest.Act, G::Activity::Learning);
+        EXPECT_EQ(guest.Day.Facility, schools.Far);
     }
 
     TEST_F(KestrelGuests, AnInjuredSkierWithNoMoneyIsRecoveredWithoutACharge)

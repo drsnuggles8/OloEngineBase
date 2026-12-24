@@ -136,19 +136,23 @@ namespace Kestrel
                     request.State == BuildRequestState.Refused && request.Message.Contains("no longer available"),
                     "an unknown outcome is reported, not left pending");
 
-            // A refused sign command stays in the tool's line, whether it is refused at once or at the tick.
+            // A refused move leaves the sign in hand, at once or at the tick; one carried out empties it.
             var signs = new SignTool();
+            signs.PickUp(3, "Marker 3");
             signs.Sent(request, new CommandReceipt(0, "Too far from its piste."), "moved", true);
-            Require(signs.Submitted && signs.Refusal == "Too far from its piste.", "a sign refused at once says why");
+            Require(signs.Submitted && signs.Carrying && request.Message == "Too far from its piste.", "a move refused at once leaves the sign in hand");
             signs.Sent(request, new CommandReceipt(8, null), "moved", true);
-            Require(request.IsPending && signs.Refusal == null, "the next try starts without the old reason");
-            Require(request.Poll(), "the sign's command is over");
+            Require(request.IsPending && request.Poll(), "the sign's command is over");
             signs.Outcome(request);
-            Require(signs.Refusal == "Not enough funds: the hut costs 250", "a sign refused at the tick says why");
+            Require(signs.Carrying && request.State == BuildRequestState.Refused, "a move refused at the tick leaves the sign in hand");
+            signs.Sent(request, new CommandReceipt(7, null), "removed", false);
+            Require(request.Poll(), "another command is over");
+            signs.Outcome(request);
+            Require(signs.Carrying, "another command does not empty the hand");
             signs.Sent(request, new CommandReceipt(7, null), "moved", true);
-            Require(request.Poll(), "the sign's second command is over");
+            Require(request.Poll(), "the sign's second move is over");
             signs.Outcome(request);
-            Require(signs.Refusal == null, "a sign that was moved has no reason left");
+            Require(!signs.Carrying, "a sign that was moved is out of the hand");
         }
 
         private sealed class Locks : IBuildAvailability

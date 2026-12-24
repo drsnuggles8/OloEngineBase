@@ -83,7 +83,7 @@ def hut(snow: bool, stone: bool = False) -> art.Builder:
         for x, z, yaw, seed in ((W / 2, front, 0, 1), (W / 2, rear, 90, 2), (-W / 2, rear, 180, 3), (-W / 2, front, 270, 4)):
             village.quoins(b, x, z, -kit.FOUNDATION, 2.55, yaw, seed)
     kit.roof_frame(b, ROOF, W / 2, rear, front, rng)
-    kit.shingles(b, ROOF, rng, covered=snow)
+    kit.shingles(b, ROOF, rng, covered=snow, ridge_boards=not snow)
     if not snow:  # under snow the stones are buried
         village.stone_weights(b, ROOF, rng, clear=[(1, CHIMNEY[0] / math.cos(ROOF.pitch), CHIMNEY[1], 0.75)])
     kit.chimney(b, *CHIMNEY, ROOF.y(CHIMNEY[0]) - 0.12, 4.12, size=0.50)
