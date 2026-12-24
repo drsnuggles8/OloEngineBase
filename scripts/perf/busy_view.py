@@ -112,11 +112,14 @@ def attribute(directory, header, result, stats):
 
 def ray_work(rows):
     """Judge each frame by itself: extremes over the run hide one bad frame."""
-    if not all(key in r for r in rows for key in (*RAY_WORK, "crowdBodyParts")):
+    if not all(key in r for r in rows for key in (*RAY_WORK, "crowdBodyParts", "tlasSkipped", "tlasComplete")):
         return None  # a capture from before the counters existed
     return dict(most={key: max(r[key] for r in rows) for key in RAY_WORK},
                 records=all(r["crowdRayRecords"] == r["crowdBodyParts"] > 0 for r in rows),
-                structures=all(r["tlasBuilds"] > 0 and r["tlasInstances"] >= r["crowdRayRecords"] for r in rows))
+                # Other instances can make up for a missing guest in the total, so
+                # no instance may be refused and no structure may have failed.
+                structures=all(r["tlasBuilds"] > 0 and r["tlasInstances"] >= r["crowdRayRecords"]
+                               and r["tlasSkipped"] == 0 and r["tlasComplete"] is True for r in rows))
 
 
 def validate_profiles(plan, pairs):

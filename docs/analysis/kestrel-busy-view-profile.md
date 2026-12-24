@@ -379,7 +379,9 @@ downstream effects. Never add its delta to the delta of another removal.
 Each frame also counts what it prepared for rays: `crowdRayRecords`, `tlasInstances`, `tlasBuilds`
 and `blasBuilds` (#2167). A RayRecords pair is refused when any frame of its Full side counts one of
 them, when any frame of the other side leaves out a body part (`crowdBodyParts`) or, on Vulkan, an
-instance, or when the two sides stood at different cameras.
+instance, or when the two sides stood at different cameras. The total `tlasInstances` cannot show a
+missing guest, because other instances make up for it. So on Vulkan no instance may be refused
+(`tlasSkipped` is 0) and no structure may have failed (`tlasComplete` is true).
 
 Read `report.json` for raw per-run percentiles, GPU subpasses, simulation and paired deltas.
 The census uses one extra frame at the final pose outside timing. Mesh instances count
