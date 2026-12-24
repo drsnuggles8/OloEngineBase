@@ -84,11 +84,16 @@ class Shown:
 
 def read(path, place=None, guest=None):
     """place -> [Person]; somebody who was out of the film for a while counts as two."""
-    rows = defaultdict(list)
+    rows, cut = defaultdict(list), 0
     with open(path, newline="") as file:
         for r in csv.DictReader(file):
+            if not r["tail_over_ground"]:
+                cut += 1
+                continue
             if place in (None, r["place"]) and guest in (None, r["guest"]):
                 rows[r["place"], r["guest"]].append(r)
+    if cut:
+        print(f"{path}: {cut} line without its end left out: the film was stopped", file=sys.stderr)
     out = defaultdict(list)
     for (where, _), film in rows.items():
         cuts = [0] + [i for i in range(1, len(film)) if int(film[i]["frame"]) != int(film[i - 1]["frame"]) + 1] + [len(film)]
