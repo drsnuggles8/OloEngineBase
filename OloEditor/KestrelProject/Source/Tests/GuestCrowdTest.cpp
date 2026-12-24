@@ -2248,6 +2248,46 @@ namespace Kestrel::Tests
             GC::Present(*scene, 0.0f, false); // settle on the restored clock before the rebase check
         }
 
+        // A host that drives the clock (a trace, a film with a pace_level) runs a world whose own
+        // speed is 0: its people move their legs, and between steps nobody runs ahead of the clock.
+        {
+            auto& clock = *Clock::Find(*scene);
+            const auto pacing = clock.Pacing;
+            const auto rate = clock.Rate;
+            const auto shown = [&scene]
+            {
+                std::vector<std::pair<f32, glm::vec3>> all;
+                for (const auto& body : GC::Members(*scene))
+                    for (const auto& member : body)
+                        all.emplace_back(member.Custom, member.Transform[3]);
+                return all;
+            };
+            const auto differ = [](const auto& a, const auto& b)
+            {
+                std::pair<u32, u32> count{ 0, a.size() == b.size() ? 0u : 1u };
+                for (sizet i = 0; i < std::min(a.size(), b.size()); ++i)
+                {
+                    count.first += std::abs(a[i].first - b[i].first) > 1e-4f ? 1u : 0u;
+                    count.second += glm::distance(a[i].second, b[i].second) > 1e-3f ? 1u : 0u;
+                }
+                return count;
+            };
+            clock.Pacing.Speed = 0;
+            GC::Present(*scene, 0.0f, false);
+            const auto held = shown();
+            GC::Present(*scene, 0.1f, false);
+            EXPECT_EQ(differ(held, shown()).first, 0u) << "the control: a paused world";
+            clock.Rate.DrivePace = kDriveLevelPace;
+            clock.Rate.DriveLevel = 1;
+            GC::Present(*scene, 0.1f, false);
+            const auto driven = differ(held, shown());
+            EXPECT_GT(driven.first, 0u) << "the clips play";
+            EXPECT_EQ(driven.second, 0u) << "no step, no way";
+            clock.Pacing = pacing;
+            clock.Rate = rate;
+            GC::Present(*scene, 0.0f, false);
+        }
+
         // A world-origin rebase moves last frame's members with the world: the
         // next frame's motion is the guests' own, not the 2 km shift.
         // No real time passes (the fixture's clock runs at 3,600x, so one frame
