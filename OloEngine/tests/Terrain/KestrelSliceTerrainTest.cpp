@@ -581,15 +581,6 @@ namespace OloEngine::Tests
         EXPECT_NEAR(terrain["WorldSizeZ"].as<f64>(0.0), r.Import.ExtentNorthMetres, 1.0e-3);
         EXPECT_NEAR(terrain["HeightScale"].as<f32>(0.0f), r.HeightScaleMetres, 1.0e-3f);
         EXPECT_TRUE(terrain["CollisionEnabled"].as<bool>(true));
-        // The form's rock, scree and open ground go to layers by name (#2173). A renamed
-        // layer is only an error in the log, and the mountain silently looks as before.
-        const auto recipe = TerrainRecipe::Read(ProjectDir() / r.HeightmapContentPath);
-        ASSERT_TRUE(recipe && recipe->Form && recipe->Form->Ground);
-        std::vector<std::string> layers;
-        for (const auto& layer : terrain["Layers"])
-            layers.push_back(layer["Name"].as<std::string>());
-        for (const std::string& name : { recipe->Form->RockLayer, recipe->Form->ScreeLayer, recipe->Form->Ground->TurfLayer })
-            EXPECT_EQ(std::ranges::count(layers, name), 1) << "the start scene has no ground layer named '" << name << "'";
         const YAML::Node geo = entity["KestrelGeoReferenceComponent"];
         ASSERT_TRUE(geo.IsMap());
         EXPECT_DOUBLE_EQ(geo["LatitudeDegrees"].as<f64>(), r.Import.CentreLatDeg);
@@ -622,6 +613,36 @@ namespace OloEngine::Tests
         std::smatch m;
         ASSERT_TRUE(std::regex_search(source, m, std::regex(R"(GroundTop\s*=\s*([0-9.]+))")));
         EXPECT_LT(r.HeightScaleMetres, std::stof(m[1].str())) << "the summit would be above the strategy camera's terrain ray";
+    }
+
+    // The form's rock, scree and open ground go to layers by name (#2173). A renamed
+    // layer is only an error in the log, and the mountain silently looks as before.
+    TEST(KestrelSliceTerrain, EverySceneOnTheValleyHasTheLayersItsFormNames)
+    {
+        const auto recipe = TerrainRecipe::Read(TerrainDir() / "SliceValley.terrain.json");
+        ASSERT_TRUE(recipe && recipe->Form && recipe->Form->Ground);
+        u32 valleys = 0;
+        for (const char* folder : { "Assets/Scenes", "Benchmarks" })
+        {
+            for (const auto& file : fs::directory_iterator(ProjectDir() / folder))
+            {
+                if (file.path().extension() != ".olo")
+                    continue;
+                for (const auto& entity : YAML::LoadFile(file.path().string())["Entities"])
+                {
+                    const YAML::Node terrain = entity["TerrainComponent"];
+                    if (!terrain || !terrain["HeightmapPath"].as<std::string>("").ends_with("SliceValley.terrain.json"))
+                        continue;
+                    ++valleys;
+                    std::vector<std::string> layers;
+                    for (const auto& layer : terrain["Layers"])
+                        layers.push_back(layer["Name"].as<std::string>());
+                    for (const std::string& name : { recipe->Form->RockLayer, recipe->Form->ScreeLayer, recipe->Form->Ground->TurfLayer })
+                        EXPECT_EQ(std::ranges::count(layers, name), 1) << file.path() << " has no ground layer named '" << name << "'";
+                }
+            }
+        }
+        EXPECT_GE(valleys, 4u) << "the start, the stress and the two benchmark scenes";
     }
 
     TEST(KestrelSliceTerrain, StartSceneTerrainRoundTripsAndDecodesHeadless)

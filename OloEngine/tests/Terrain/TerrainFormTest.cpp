@@ -219,7 +219,7 @@ TEST(TerrainForm, ANewFieldFindsItsLayersWhateverTheWeightsDo)
         layer.Name = name;
         ASSERT_GE(material.AddLayer(layer), 0);
     }
-    const auto data = Valley();
+    auto data = Valley();
     EXPECT_EQ(data->GetFormLayers().Rock, -1);
     EXPECT_EQ(data->ResolveFormLayers(&material).Turf, 0) << "without it open ground is not drawn";
     EXPECT_EQ(data->GetFormLayers().Rock, 1);
