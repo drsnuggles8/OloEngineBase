@@ -9,7 +9,8 @@
 //     set OLO_RUN_FILM_FROM=close             (or normal, far)
 //     set OLO_RUN_FILM_PLACE=bend,good        (without it everything: steep, gentle, bend, junction, end,
 //                                              and one skier of each ability from the top to the lift)
-//     set OLO_RUN_FILM_LINE=624,-1961;715,-1851;437,-1842;342,-1816   (another run, top to bottom, metres)
+//     set OLO_RUN_FILM_LINE=3545,-3059;3495,-3060;3483,-2804;3545,-2805   (another run, top to bottom, metres;
+//                                              it has to end in the base area, FirstDescent::kBase)
 //     build-cached\GameModule\KestrelProject\Release\Kestrel-Tests.exe --gtest_filter=KestrelRunFilm.*
 //
 // Windowless, one run from one distance a process. Guests ride up and ski down by the simulation's own
@@ -93,15 +94,15 @@ namespace Kestrel::Tests
         const std::array<Drawn, 2>& Runs()
         {
             static const std::array<Drawn, 2> runs{ {
-                // Along the slope at 15 %, round a wide bend, 280 m down at 31 % and out to the lift. A red run.
+                // Out along the slope, round a wide bend, 130 m down at 29 % and out to the lift. A red run.
                 { "steep",
                   { kDoubleChair, kTBar, kSingleChair },
-                  { { 637, -1979 }, { 717, -1851 }, { 435, -1845 }, { 397, -1809 }, { 342, -1816 } },
+                  { { 3437, -3084 }, { 3503, -3108 }, { 3549, -3100 }, { 3621, -2991 }, { 3621, -2921 }, { 3588, -2822 }, { 3545, -2805 } },
                   { 380, 650, 900 } },
-                // First Descent's meadow, 15 % on average and 21 % at the steepest. A blue run.
+                // The same way round lower down, 21 % at the steepest. A blue run: beginners ski no other.
                 { "gentle",
                   { kTBar, kRopeTow },
-                  { { 342, -2070 }, { 385, -2048 }, { 388, -1990 }, { 368, -1930 }, { 388, -1865 }, { 381, -1816 }, { 342, -1816 } },
+                  { { 3469, -2972 }, { 3520, -2992 }, { 3568, -3009 }, { 3607, -2918 }, { 3588, -2822 }, { 3545, -2805 } },
                   { 100, 380, 650, 900 } },
             } };
             return runs;
@@ -238,6 +239,9 @@ namespace Kestrel::Tests
             std::cout << "[RunFilm] " << fit.Quote.Assessed << ", " << fit.Quote.Length << " m, " << fit.Quote.Drop << " m down, " << fit.Quote.Gradient << " % at the steepest, "
                       << fit.Sketch.Count << " points\n";
             ASSERT_TRUE(fit.Quote.Verdict.Accepted) << fit.Quote.Verdict.Reason;
+            // Whoever finds no run they may ski at the top goes home, and the film waits for them in vain.
+            for (const u16 skill : run.Skills)
+                ASSERT_LE(fit.Quote.AssessedRank, static_cast<i64>(Guests::TierOf(skill))) << "nobody of skill " << skill << " may ski a " << fit.Quote.Assessed << " run";
             ASSERT_NO_FATAL_FAILURE(Apply(scene, PisteNetwork::kBuildTrail, fit.Sketch));
             const u64 record = C::Find(scene)->Records.Last().Id;
             const u64 piste = C::Find(scene)->Records.Last().Trail.Piste;
@@ -286,6 +290,8 @@ namespace Kestrel::Tests
                 }
                 ASSERT_TRUE(run.Points.size() >= 2 && run.Points.size() <= C::kMaxShapePoints) << *other;
             }
+            // Only a station there is a way home; everybody else is gone after their first ride.
+            ASSERT_TRUE(FirstDescent::InBase(Clicked(run.Points.back()))) << "the run ends outside the base area";
             const std::string from = Env::Get("OLO_RUN_FILM_FROM").value_or("close");
             const auto distance = std::ranges::find(kDistances, std::string_view(from), &Distance::Key);
             ASSERT_NE(distance, kDistances.end()) << from;
