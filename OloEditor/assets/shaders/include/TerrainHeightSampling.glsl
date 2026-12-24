@@ -35,12 +35,13 @@ float oloTerrainHeightMip(vec2 uv0, vec2 uv1, vec2 uv2)
     if (u_TerrainPatchMorph.w < 0.0 && u_TessFactors2.w > 0.5)
         pieces = u_TessFactors.yzw;
     pieces = max(pieces, vec3(1.0));
-    float edge0 = length(uv1 - uv2) / pieces.x;
-    float edge1 = length(uv2 - uv0) / pieces.y;
-    float edge2 = length(uv0 - uv1) / pieces.z;
-    // The longest edge is the diagonal of a grid cell. Taken as the spacing, it blends in half a mip
-    // at the finest level: the shadow mesh then lies beside the drawn ground and shades it falsely.
-    float footprintTexels = max(max(edge0, edge1), edge2) * 0.70710678 * float(max(u_HeightmapResolution - 1, 1));
+    // Along the map's axes, so that the diagonal of a grid cell counts as one cell. Its length blends in
+    // half a mip at the finest level: the shadow mesh then lies beside the drawn ground and shades it falsely.
+    vec2 side0 = abs(uv1 - uv2), side1 = abs(uv2 - uv0), side2 = abs(uv0 - uv1);
+    float edge0 = max(side0.x, side0.y) / pieces.x;
+    float edge1 = max(side1.x, side1.y) / pieces.y;
+    float edge2 = max(side2.x, side2.y) / pieces.z;
+    float footprintTexels = max(max(edge0, edge1), edge2) * float(max(u_HeightmapResolution - 1, 1));
     float maxMip = floor(log2(float(max(u_HeightmapResolution, 1))));
     return clamp(log2(max(footprintTexels, 1.0)), 0.0, maxMip);
 }
