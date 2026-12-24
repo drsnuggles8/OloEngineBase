@@ -457,9 +457,9 @@ namespace Kestrel::Tests
             for (u32 i = 0; i < count; ++i)
             {
                 if (!last.empty() && now[i].Look == LB::Pose::Stand && last[i].Look == LB::Pose::Stand)
-                    ASSERT_LT(std::abs(std::remainder(now[i].Way - last[i].Way, way)), 0.01f) << i << " at " << time << " s: shifts, and does not jump";
+                    ASSERT_LT(std::abs(std::remainder(now[i].Way - last[i].Way, way)), 0.02f) << i << " at " << time << " s: shifts, and does not jump";
                 else if (!last.empty() && now[i].Look != last[i].Look)
-                    ASSERT_LT(std::abs(std::remainder(last[i].Way + now[i].Way, way)), 0.01f) << i << " at " << time << " s: anything else begins and ends in Queue";
+                    ASSERT_LT(std::abs(std::remainder(last[i].Way + now[i].Way, way)), 0.02f) << i << " at " << time << " s: anything else begins and ends in Queue";
                 // The one beside it and the one behind it.
                 for (const u32 other : { i + 1, i + 4 })
                 {

@@ -991,7 +991,9 @@ namespace Kestrel::LiftVisuals
                 pose.Snow = glm::normalize(glm::vec3(-way.x * rise, 1.0f, -way.z * rise));
                 pose.Upright = LiftBoarding::UprightOnTow(up, line.Top.Release - pose.FromTop);
                 const f32 ahead = std::sin(LiftBoarding::LeanOf(rise, pose.Upright)) * hold;
-                pose.Ahead = way * ahead + glm::vec3(0.0f, height(ahead) - pose.Transform[3].y, 0.0f);
+                // A ski is stiff: over a hollow, as at the foot of a station's levelled ground, it lies on its ends.
+                const f32 skis = std::max(height(ahead), 0.5f * (height(ahead + kHalfSki) + height(ahead - kHalfSki)));
+                pose.Ahead = way * ahead + glm::vec3(0.0f, skis - pose.Transform[3].y, 0.0f);
             }
             // Off one lift and on the next inside a tick (#2191): the later ride is the one it is on.
             if (const auto [ridden, first] = world.Riders.try_emplace(rider.Id, pose); !first && ridden->second.Delivery <= delivery)

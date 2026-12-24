@@ -335,6 +335,7 @@ namespace Kestrel::GuestCrowd
             out.Position = at;
             out.Yaw = yaw;
             out.Pose = Clip::Queue;
+            out.Hold = -1.0f; // running freely, whatever it did before
             out.Seconds = animation + 10.0f * Unit(id, 3);
         }
 
@@ -509,10 +510,9 @@ namespace Kestrel::GuestCrowd
             const f32 rest = (1.0f - w) * length;
             OnSnow(station.NormalAt(stance, line.Yaw), out);
             out.Snow = GroundShare(floor * (1.0f - Ease(rest / kStepMetres)));
-            const f32 leaves = 1.0f - Ease(w * length / kStepMetres), comes = 1.0f - Ease(rest / kStepMetres);
-            out.Position.y += ((from.Position.y - station.PointAt(way.At(0.0f), line.Yaw).y) * leaves +
-                               (to.Position.y - station.PointAt(way.At(length), line.Yaw).y) * comes) /
-                              std::max(leaves + comes, 1.0f); // on a way shorter than two steps both at once
+            const f32 leaves = (1.0f - w) * (1.0f - Ease(w * length / kStepMetres)), comes = w * (1.0f - Ease(rest / kStepMetres));
+            out.Position.y += (from.Position.y - station.PointAt(way.At(0.0f), line.Yaw).y) * leaves +
+                              (to.Position.y - station.PointAt(way.At(length), line.Yaw).y) * comes;
             out.Yaw = MixAngle(from.Yaw, line.Yaw + stance.Yaw, Ease(w * length / kTurnOnFootMetres));
             out.Yaw = MixAngle(out.Yaw, to.Yaw, Ease(1.0f - rest));
             if (length <= 0.5f)
@@ -759,6 +759,9 @@ namespace Kestrel::GuestCrowd
                 ahead = std::max(ahead - 0.5f, 0.0f);
                 there = QueueAt(world, line, lift, place, guest, known + ahead, now);
             }
+            // On its way up them already: to where that way begins.
+            if (there.Moment.Place.Floor > 0.0f && there.Index < leaving.size())
+                there = QueueAt(world, line, lift, place, guest, leaving[there.Index].Leave, now);
             return { there, ahead };
         }
 
@@ -912,7 +915,8 @@ namespace Kestrel::GuestCrowd
                 const f32 wide = std::min(Width, kEdgeShare * halfWidth);
                 const f32 laneRoom = std::min(std::max(kEdgeShare * halfWidth - wide, 0.0f), WidestLane);
                 const f32 lane = std::clamp(static_cast<f32>(Guest.Lateral) / 127.0f * kLaneShare * halfWidth, -laneRoom, laneRoom);
-                return lane + wide * Swing(distance) * std::sin(kTwoPi * TurnPhase(distance));
+                // Not by TurnPhase: that stays short of 1 for the clip, and the line would stand still there.
+                return lane + wide * Swing(distance) * std::sin(kTwoPi * (GuestMotion::kTurnJoint + (distance - Begin) / std::max(Length, 1e-3f)));
             }
 
             [[nodiscard]] static glm::vec3 Beside(const PathSample& at, f32 aside)
