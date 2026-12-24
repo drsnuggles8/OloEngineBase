@@ -67,9 +67,9 @@ is refused, so a misspelt one cannot film something else.
 | `project` | An `.oloproj`. Every path is relative to `OloEditor/`, except a `scene` in a project, which is relative to its `Assets/`. |
 | `input` | Exactly one of: `scene`; `fixture` with `configuration`, `configuration_id` and `seed` ([headless fixtures](headless-game-fixtures.md)); `save` (an `.olosave`); `trace` ([command traces](command-traces.md)). |
 | `start_instant` | Play without pictures to this instant of the game's clock first. |
-| `pace_level` | The clock's speed level while filming. Default: the world's own. |
+| `pace_level` | The clock's speed level while filming. Default: the world's own. In KESTREL 1 to 5 are time-lapse and 6 is the watch speed, one second a second: use 6 to judge how people move. |
 | `pictures`, `steps_per_picture`, `step_seconds` | How many pictures, and the steps from one to the next (default 1 step of 1/60 s). Every step is rendered, so motion vectors and temporal effects are those of play. |
-| `warmup_frames` | Frames rendered at the first pose with the world held (default 60). |
+| `warmup_frames` | Frames rendered at the first pose with the world held (default 60). A KESTREL valley needs 180 until its trees, ground and exposure have settled. |
 | `picture` | `width`, `height`, `path`, `quality`, `upscale`, `msaa`, `taa`, `exposure`. Absent: 1920 by 1080, Deferred (whatever the scene names) and the renderer's own sample count. The rest then stays as the scene was authored, with the project's quality setting over it. |
 | `camera` | `fov`, `near`, `far` and one move, below. |
 | `ground_clearance` | Metres the camera must stay above the ground (default 0.5). |
@@ -93,8 +93,8 @@ terrain. Use them: a hand-written height is how a camera ends up in a hill.
 
 ## What the check cannot see
 
-It says so in a `note`, never by silence: plants of a layer whose mesh is not an `.obj` are checked as
-plain cylinders, a splat map that thins a layer does not exist without a GPU, a streamed terrain is
+It says so in a `note`, never by silence: plants of a layer whose mesh does not load are checked as
+plain cylinders, ground cover (grass placed round the camera) is not checked, a splat map that thins a layer does not exist without a GPU, a streamed terrain is
 not loaded, a tilted one has no height at a place, the distant terrain around a recipe's own height field is not checked, and neither is an
 object whose mesh did not load. It cannot see a camera that looks
 the wrong way or a subject that is too small. That is what looking is for.
@@ -116,6 +116,7 @@ The game stays paused at the end.
 A film has no Application, no window and no real time. `GameModuleHost::IsHostTimeFixed()` is true
 while one plays: the module's frame presentation then works from the `frameSeconds` it is given, and
 no wall-clock budget may cut a step short
-([native-game-module.md](native-game-module.md)). The runner is
+([native-game-module.md](native-game-module.md)). The callback must also bring everything that a module otherwise
+draws only when an application runs, from the first call on: KESTREL's buildings and snow come this way. The runner is
 [FilmTest.cpp](../../OloEngine/tests/Rendering/Film/FilmTest.cpp). Its plan, camera and clearance code
 is `Film.h` beside it, tested by `FilmPlan`, `FilmCamera` and `FilmClearance`.

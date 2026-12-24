@@ -4,6 +4,7 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from unittest import mock
@@ -50,6 +51,32 @@ class Case(unittest.TestCase):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = film.main([str(a) for a in arguments])
         return code, out.getvalue() + err.getvalue()
+
+
+class ShippedPlans(unittest.TestCase):
+    """The base moved once (#2169) and three plans went on filming the empty slope it had left."""
+
+    def test_the_kestrel_plans_look_at_the_tow_where_the_game_builds_it(self):
+        header = (film.ROOT / "OloEditor/KestrelProject/Source/Kestrel/Simulation/FirstDescent.h").read_text(encoding="utf-8")
+
+        def metres(name):
+            found = re.search(rf"\b{name}{{ (-?[\d']+), (-?[\d']+) }}", header)
+            self.assertIsNotNone(found, name)
+            return [int(value.replace("'", "")) / 100 for value in found.groups()]
+
+        def across(point):
+            return [point[0], point[2]]
+
+        plans = {file.stem: json.loads(file.read_text(encoding="utf-8")) for file in (film.ROOT / "scripts/film/plans").glob("*.json")}
+        keys = plans["kestrel-tow-stations"]["camera"]["path"]
+        self.assertEqual(across(keys[0]["look_at_above_ground"]), metres("kBase"))
+        self.assertEqual(across(keys[1]["look_at_above_ground"]), metres("kTowTop"))
+        self.assertEqual(across(plans["kestrel-zoom"]["camera"]["zoom"]["target_above_ground"]), metres("kBase"))
+
+    def test_every_shipped_plans_files_are_there(self):
+        for file in (film.ROOT / "scripts/film/plans").glob("*.json"):
+            with self.subTest(file.stem):
+                self.assertEqual(film.missing_files(json.loads(file.read_text(encoding="utf-8")), film.ROOT / "OloEditor"), [])
 
 
 class PlanFiles(Case):

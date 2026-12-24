@@ -260,7 +260,7 @@ repos:
       entry: python -m unittest discover -s scripts/film -p test_film.py
       language: system
       pass_filenames: false
-      files: '^scripts/film/(test_)?film\.py$'
+      files: '^(scripts/film/((test_)?film\.py|plans/.*\.json)|OloEditor/KestrelProject/Source/Kestrel/Simulation/FirstDescent\.h)$'
 
     - id: kestrel-package-tests
       name: a KESTREL package with missing content or an unnamed build is refused

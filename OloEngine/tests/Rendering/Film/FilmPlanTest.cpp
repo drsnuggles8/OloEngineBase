@@ -22,11 +22,13 @@
 #include "OloEngine/Terrain/TerrainData.h"
 
 #include <gtest/gtest.h>
+#include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <stb_image/stb_image_write.h>
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <fstream>
 #include <functional>
 #include <stdexcept>
@@ -98,10 +100,40 @@ namespace OloEngine::Tests::Film
         // A cone: as wide as 0.4 of its height at the base, a point at the top.
         std::filesystem::path WriteCone()
         {
+            constexpr int kSides = 16;
             const auto file = TempFile("cone.obj");
             std::ofstream out(file);
-            for (int i = 0; i <= 16; ++i)
-                out << "v " << 0.4 * (16 - i) / 16.0 << ' ' << i / 16.0 << " 0\n";
+            for (int ring = 0; ring < 16; ++ring)
+                for (int side = 0; side < kSides; ++side)
+                {
+                    const f64 angle = 2.0 * glm::pi<f64>() * side / kSides;
+                    const f64 radius = 0.4 * (16 - ring) / 16.0;
+                    out << "v " << radius * std::cos(angle) << ' ' << ring / 16.0 << ' ' << radius * std::sin(angle) << '\n';
+                }
+            out << "v 0 1 0\n";
+            const auto at = [](int ring, int side)
+            { return 1 + ring * kSides + side % kSides; };
+            for (int ring = 0; ring < 15; ++ring)
+                for (int side = 0; side < kSides; ++side)
+                {
+                    out << "f " << at(ring, side) << ' ' << at(ring + 1, side) << ' ' << at(ring, side + 1) << '\n';
+                    out << "f " << at(ring, side + 1) << ' ' << at(ring + 1, side) << ' ' << at(ring + 1, side + 1) << '\n';
+                }
+            for (int side = 0; side < kSides; ++side)
+                out << "f " << at(15, side) << ' ' << 1 + 16 * kSides << ' ' << at(15, side + 1) << '\n';
+            return file;
+        }
+
+        // A slab in metres, as a scanned rock is: 10 long, 2 deep, from 2 below its root to 3 above.
+        std::filesystem::path WriteSlab()
+        {
+            const auto file = TempFile("slab.obj");
+            std::ofstream out(file);
+            for (const int y : { -2, 3 })
+                for (const int z : { -1, 1 })
+                    for (const int x : { -5, 5 })
+                        out << "v " << x << ' ' << y << ' ' << z << '\n';
+            out << "f 1 2 4\nf 1 4 3\nf 5 7 8\nf 5 8 6\nf 1 5 6\nf 1 6 2\nf 3 4 8\nf 3 8 7\nf 1 3 7\nf 1 7 5\nf 2 6 8\nf 2 8 4\n";
             return file;
         }
     } // namespace
@@ -338,7 +370,7 @@ namespace OloEngine::Tests::Film
         };
         EXPECT_TRUE(Says(at(root + glm::vec3(0, -5, 0)), "the ground (5.0 m deep)"));
         EXPECT_TRUE(Says(at(root + glm::vec3(0, 0.2f, 10)), "clearance"));
-        EXPECT_TRUE(Says(at(root + glm::vec3(6.0f, 2, 0)), "a tree of layer 'Spruce'"));
+        EXPECT_TRUE(Says(at(root + glm::vec3(6.0f, 2, 0)), "a plant of layer 'Spruce'"));
         EXPECT_EQ(at(root + glm::vec3(6.0f, 15, 0)), "") << "the crown is a cone: narrow near its top";
         EXPECT_EQ(at(root + glm::vec3(0, 21, 0)), "") << "above the tree";
         EXPECT_TRUE(clearance.Notes().empty()) << clearance.Notes().front();
@@ -346,7 +378,7 @@ namespace OloEngine::Tests::Film
         // A clearing beside the tree leaves it: its crown reaches into the clearing.
         const std::array beside{ ForestCorridor{ { root.x + 5, root.z - 20 }, { root.x + 5, root.z + 20 }, 6.0f } };
         ASSERT_TRUE(surface.m_TerrainData->SetForestClearings(beside));
-        EXPECT_TRUE(Says(at(root + glm::vec3(5.0f, 2, 0)), "a tree of layer 'Spruce'"));
+        EXPECT_TRUE(Says(at(root + glm::vec3(5.0f, 2, 0)), "a plant of layer 'Spruce'"));
 
         // A clearing takes the tree away without a new placement.
         const std::array cut{ ForestCorridor{ { root.x - 20, root.z }, { root.x + 20, root.z }, 30.0f } };
@@ -435,7 +467,7 @@ namespace OloEngine::Tests::Film
     TEST(FilmClearance, FindsTheTopOfATreeTallerThanAnyForest)
     {
         auto scene = Scene::Create();
-        Entity terrain = AddForest(*scene, "tree.gltf"); // a cylinder, a quarter of its height wide
+        Entity terrain = AddForest(*scene, "tree.gltf"); // no such file: a cylinder, a quarter of its height wide
         auto& layer = terrain.GetComponent<FoliageComponent>().m_Layers[0];
         layer.MinHeight = layer.MaxHeight = 50.0f;
         layer.MinScale = layer.MaxScale = 2.0f;
@@ -446,7 +478,7 @@ namespace OloEngine::Tests::Film
         Clearance clearance(*scene, 0.5f, {});
         const auto found = clearance.Check(glm::vec3(trees[0].m_Row.PositionScale) + glm::vec3(1.0f, 85.0f, 0.0f));
         ASSERT_FALSE(found.empty()) << "85 m up in a 100 m tree";
-        EXPECT_TRUE(Says(found.front(), "a tree of layer 'Spruce'"));
+        EXPECT_TRUE(Says(found.front(), "a plant of layer 'Spruce'"));
     }
 
     TEST(FilmClearance, SaysThatAStreamedTerrainWasNotChecked)
@@ -459,6 +491,60 @@ namespace OloEngine::Tests::Film
         EXPECT_TRUE(clearance.Check({ 0, -10, 0 }).empty());
         ASSERT_EQ(clearance.Notes().size(), 1u);
         EXPECT_TRUE(Says(clearance.Notes().front(), "the ground of 'Valley' and its plants were not checked"));
+    }
+
+    // KESTREL's rock faces are foliage: far larger than the one unit a tree's mesh is,
+    // slabs and not round, and turned to the slope.
+    TEST(FilmClearance, FindsASlabWhereItLiesAndNotInACircleRoundIt)
+    {
+        auto scene = Scene::Create();
+        Entity terrain = AddForest(*scene, WriteSlab().string());
+        auto& layer = terrain.GetComponent<FoliageComponent>().m_Layers[0];
+        layer.Name = "Rock";
+        layer.Density = 0.0008f;
+        layer.MinHeight = layer.MaxHeight = 1.0f;
+        layer.RandomRotation = true;
+        TArray<FoliagePlacement::Placement> rocks;
+        FoliagePlacement::GenerateLayer(layer, 0, terrain.GetComponent<TerrainComponent>().m_TerrainData->GetHeightData(), 33,
+                                        FoliagePlacement::MaskSnapshot{}, kExtent, kExtent, 100.0f, rocks);
+        Clearance clearance(*scene, 0.5f, {});
+        u32 checked = 0;
+        for (const auto& rock : rocks)
+        {
+            const glm::vec3 root(rock.m_Row.PositionScale);
+            const bool alone = std::ranges::count_if(rocks, [&root](const auto& other)
+                                                     { return glm::distance(root, glm::vec3(other.m_Row.PositionScale)) < 12.0f; }) == 1;
+            if (!alone)
+                continue;
+            ++checked;
+            // foliageInstanceRotation (FoliageInstanceGeometry.glsl).
+            const f32 turn = rock.m_Row.RotationHeight.x;
+            const glm::vec3 along(std::cos(turn), 0.0f, std::sin(turn));
+            const glm::vec3 across(-std::sin(turn), 0.0f, std::cos(turn));
+            const glm::vec3 up(0.0f, 2.0f, 0.0f);
+            const auto inside = clearance.Check(root + 4.5f * along + up);
+            ASSERT_EQ(inside.size(), 1u) << "turned by " << turn;
+            EXPECT_TRUE(Says(inside.front(), "a plant of layer 'Rock' (5.0 m tall"));
+            EXPECT_TRUE(clearance.Check(root + 4.5f * across + up).empty()) << "beside its flat side, turned by " << turn;
+            EXPECT_TRUE(clearance.Check(root + 1.6f * up).empty()) << "above it";
+        }
+        EXPECT_GT(checked, 5u);
+        EXPECT_TRUE(clearance.Notes().empty()) << clearance.Notes().front();
+    }
+
+    TEST(FilmClearance, SaysThatGrassWasNotCheckedOnlyToACameraInIt)
+    {
+        auto scene = Scene::Create();
+        Entity terrain = AddForest(*scene, "grass.obj");
+        auto& layer = terrain.GetComponent<FoliageComponent>().m_Layers[0];
+        layer.CoverRadius = 30.0f;
+        layer.MinHeight = layer.MaxHeight = 0.6f;
+        Clearance clearance(*scene, 0.5f, {});
+        EXPECT_TRUE(clearance.Check({ 128, 52, 128 }).empty());
+        EXPECT_TRUE(clearance.Notes().empty());
+        EXPECT_TRUE(clearance.Check({ 128, 50.7f, 128 }).empty());
+        ASSERT_EQ(clearance.Notes().size(), 1u);
+        EXPECT_TRUE(Says(clearance.Notes().front(), "ground cover"));
     }
 
     TEST(FilmClearance, SaysWhichPlantsItCouldOnlyCheckRoughly)

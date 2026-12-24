@@ -11,15 +11,16 @@
   },
   "pictures": 24,
   "steps_per_picture": 5,
+  "warmup_frames": 180,
   "camera": {
     "fov": 45,
     "near": 0.5,
     "far": 60000,
     "zoom": {
       "target_above_ground": [
-        342,
+        3545,
         0,
-        -1816
+        -2805
       ],
       "from": 500,
       "to": 6000,
