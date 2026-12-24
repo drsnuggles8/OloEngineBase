@@ -73,9 +73,10 @@ namespace Kestrel::LiftVisuals
     };
     // `ground` is the height so many metres ahead of the boots, asked for up to kFootingReach either way.
     // A ski is stiff and somebody crosses an edge of the ground over its length, not at once: the rise
-    // is that over three metres. The skis lie on the highest that is under them, so some of them always touches.
+    // is that over three metres, or `rise` where that is settled. The skis lie on the highest that is
+    // under them, so some of them always touches.
     inline constexpr f32 kFootingReach = 1.5f;
-    [[nodiscard]] Footing StandOn(const std::function<f32(f32)>& ground);
+    [[nodiscard]] Footing StandOn(const std::function<f32(f32)>& ground, std::optional<f32> rise = std::nullopt);
     // The rise to the side by the same rule, `ground` being the height so many metres to that side.
     [[nodiscard]] f32 RiseAcross(const std::function<f32(f32)>& ground);
 
