@@ -1372,31 +1372,27 @@ namespace Kestrel::LiftVisuals
 
     Footing StandOn(const std::function<f32(f32)>& ground, std::optional<f32> rise)
     {
-        // Every 0.3 m: a ski is three of those either way.
-        constexpr i32 half = 3, reach = 5;
-        constexpr f32 step = kFootingReach / static_cast<f32>(reach);
-        std::array<f32, 2 * reach + 1> heights{};
-        for (i32 i = -reach; i <= reach; ++i)
-            heights[static_cast<sizet>(i + reach)] = ground(static_cast<f32>(i) * step);
-        Footing out;
-        constexpr i32 window = reach - half;
-        for (i32 i = -window; i <= window; ++i)
-            out.Rise += heights[static_cast<sizet>(i + half + reach)] - heights[static_cast<sizet>(i - half + reach)];
-        out.Rise /= static_cast<f32>(2 * window + 1) * 2.0f * static_cast<f32>(half) * step;
-        out.Rise = rise.value_or(out.Rise);
-        out.Height = heights[static_cast<sizet>(reach)];
-        // Not lifted to what is beyond the ski: beside a bank people stood a hand's breadth in the air.
+        constexpr i32 half = 3;
+        constexpr f32 step = kHalfSki / static_cast<f32>(half);
+        std::array<f32, 2 * half + 1> heights{};
         for (i32 i = -half; i <= half; ++i)
-            out.Height = std::max(out.Height, heights[static_cast<sizet>(i + reach)] - out.Rise * static_cast<f32>(i) * step);
-        // Stiff skis from the level to a bank carried people who queue there 30 cm up, as on a plank.
-        out.Height = std::min(out.Height, heights[static_cast<sizet>(reach)] + kBootsOver);
+            heights[static_cast<sizet>(i + half)] = ground(static_cast<f32>(i) * step);
+        const f32 boots = heights[static_cast<sizet>(half)];
+        Footing out;
+        out.Rise = rise.value_or((heights.back() - heights.front()) / (2.0f * kHalfSki));
+        f32 lift = 0.0f;
+        for (i32 i = -half; i <= half; ++i)
+            lift = std::max(lift, heights[static_cast<sizet>(i + half)] - boots - out.Rise * static_cast<f32>(i) * step);
+        // With all of it people who queue there stood 30 cm up, as on a plank; with kBootsOver at most
+        // the tips were half a metre deep.
+        out.Height = boots + std::min(lift, std::clamp(0.55f * lift, kBootsOver, kBootsMost));
         return out;
     }
 
     f32 RiseAcross(const std::function<f32(f32)>& ground)
     {
         // Half as many readings do: no ski's end shows here whether it is a centimetre off.
-        constexpr f32 step = kFootingReach / 3.0f;
+        constexpr f32 step = 0.5f;
         const f32 rise = ground(3.0f * step) + ground(2.0f * step) + ground(step) - ground(-step) - ground(-2.0f * step) - ground(-3.0f * step);
         return rise / (12.0f * step);
     }

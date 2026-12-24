@@ -75,15 +75,16 @@ namespace Kestrel::LiftVisuals
         f32 Height = 0.0f;
         f32 Rise = 0.0f;
     };
-    // `ground` is the height so many metres ahead of the boots, asked for up to kFootingReach either way.
-    // A ski is stiff and somebody crosses an edge of the ground over its length, not at once: the rise
-    // is that over three metres, or `rise` where that is settled. The skis lie on the highest that is
-    // under them, so some of them always touches, but the boots are never more than kBootsOver above the
-    // snow: at the foot of a bank the tips go into it.
-    inline constexpr f32 kFootingReach = 1.5f;
+    // `ground` is the height so many metres ahead of the boots, asked for up to kHalfSki either way. A ski
+    // is stiff and somebody crosses an edge of the ground over its length, not at once: the rise is that
+    // from tail to tip, or `rise` where that is settled. The skis lie on the highest that is under them.
+    // Where that would lift the boots by more than kBootsOver, as at the foot of a station's bank, a
+    // metre high at 45 degrees, they go up by a little more than half of it and the ends into the snow by the rest.
+    inline constexpr f32 kHalfSki = 0.9f;
     inline constexpr f32 kBootsOver = 0.12f;
+    inline constexpr f32 kBootsMost = 0.29f;
     [[nodiscard]] Footing StandOn(const std::function<f32(f32)>& ground, std::optional<f32> rise = std::nullopt);
-    // The rise to the side by the same rule, `ground` being the height so many metres to that side.
+    // The rise to the side over three metres, `ground` being the height so many metres to that side.
     [[nodiscard]] f32 RiseAcross(const std::function<f32(f32)>& ground);
 
     // The ground around a station in the station's own frame, one height every Step metres.
