@@ -319,7 +319,8 @@ void main()
         lightmapSample, worldPos, Nworld, Vworld, u_IrradianceMap,
         u_LadderParams.x > 0.5, u_LadderParams.y > 0.5, u_LadderParams.z);
     vec3 ladderDiffuse =
-        oloAmbientDiffuseFromRung(rung, albedo, metallic, roughness, Nworld, Vworld) * (gN.w * screenAO);
+        oloAmbientDiffuseFromRung(rung, albedo, metallic, roughness, Nworld, Vworld) *
+        oloBouncedVisibility(oloAmbientVisibility(gN.w, screenAO), albedo * (1.0 - metallic));
     // The weight a resolved ray's radiance is reflected with: the SAME weight the
     // rung applies to its own irradiance — the (1 - F)(1 - metallic) body-lobe
     // split on every physical rung, so a metal takes no diffuse bounce (the old

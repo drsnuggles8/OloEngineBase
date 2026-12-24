@@ -85,6 +85,7 @@
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Scene/SceneTransition.h"
 #include "OloEngine/Scripting/Lua/LuaScriptEngine.h"
+#include "TestPaths.h"
 
 #if OLO_WITH_VULKAN
 #include "Platform/Vulkan/VulkanDevice.h"

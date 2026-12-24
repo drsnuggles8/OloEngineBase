@@ -280,7 +280,7 @@ jobs:
     # stops on the first crash/deadlock, capturing <iter>.stacks.txt + .dmp.
     # continue-on-error: a reproduced crash is the GOAL, not a job failure —
     # the artifact is the signal, and the explicit summary line below reports it.
-    - name: Hunt the #281 flake
+    - name: 'Hunt the #281 flake'
       id: hunt
       continue-on-error: true
       # Bounded so a no-repro run still reaches the report + upload steps before

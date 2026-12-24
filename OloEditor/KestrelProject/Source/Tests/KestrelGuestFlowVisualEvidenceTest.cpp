@@ -17,8 +17,10 @@
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/GuestFlow.h"
+#include "Kestrel/Presentation/WinterLook.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
+#include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
@@ -34,6 +36,7 @@
 #include <cmath>
 #include <filesystem>
 #include <iostream>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -94,6 +97,8 @@ namespace Kestrel::Tests
         scene->OnViewportResize(kCaptureWidth, kCaptureHeight);
         Renderer3D::OnWindowResize(kCaptureWidth, kCaptureHeight);
         scene->PinGameContent();
+        // Midwinter: without the snow of the autumn before it the run closes and nobody queues (#2169).
+        scene->PrepareNewGameWorld({ .Seed = std::nullopt, .Data = World::MidwinterStart() });
         scene->OnRuntimeStart();
         struct StopRuntimeOnExit
         {
@@ -181,13 +186,14 @@ namespace Kestrel::Tests
             (void)checks.InvokeMethod(nullptr, assertStageReady, ready, &threw);
             EXPECT_FALSE(threw) << "panel state diverged for " << view;
             scene->SetRenderingEnabled(true);
-            for (int i = 0; i < 6; ++i)
+            for (int i = 0; i < 90; ++i) // until the exposure has settled on the view
             {
                 device.Frame([&]
                              {
                     // The lifts, guests and station signs: the module's frame presentation needs a
                     // running application, which this process has not.
                     GuestCrowd::Present(*scene, 1.0f / 60.0f, true);
+                    WinterLook::Present(*scene, 1.0f / 60.0f); // the simulation's snow on the ground
                     frame(); });
             }
             scene->SetRenderingEnabled(false);

@@ -21,6 +21,15 @@ namespace Kestrel
 		internal static extern ulong KestrelLedgerComponent_GetPostingCount(ulong entityID);
 		#endregion
 
+		#region KestrelPatrolComponent
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern bool KestrelPatrolComponent_GetAutomaticCrew(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern uint KestrelPatrolComponent_GetPatrollers(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern uint KestrelPatrolComponent_GetSweeps(ulong entityID);
+		#endregion
+
 		#region KestrelProbeComponent
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern float KestrelProbeComponent_GetRate(ulong entityID);

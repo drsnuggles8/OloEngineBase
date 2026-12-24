@@ -26,6 +26,7 @@
 #include "MCP/McpSchemaBuilder.h"
 #include "MCP/McpSceneControl.h"
 #include "MCP/BenchmarkCaptureCleanup.h"
+#include "MCP/McpEditorViewSnapshot.h"
 
 #include "OloEngine/Core/Application.h"
 #include "OloEngine/Core/FastRandom.h"
@@ -70,12 +71,12 @@ namespace OloEngine::MCP
         // across a 64-frame warm-up and absorb the one frame a freshly switched
         // Vulkan render path spends compiling pipelines, and a 10 s deadline on
         // that single frame would end the warm-up there.
-        bool AwaitBenchmarkFrames(IAutomationHost& host, u64 baseFrame, u32 frames)
+        FrameWait AwaitBenchmarkFrames(IAutomationHost& host, u64 baseFrame, u32 frames, McpEditorLiveness& lastSeen)
         {
             const auto scaled = std::chrono::seconds(10) + std::chrono::milliseconds(250) * frames;
             const auto deadline = std::max(std::chrono::duration_cast<std::chrono::milliseconds>(scaled),
                                            kBenchmarkMarshalTimeout);
-            return AwaitRenderedFrames(host, baseFrame, static_cast<int>(frames), deadline);
+            return WaitForRenderedFrames(host, baseFrame, static_cast<int>(frames), deadline, OnMinimized::Stop, &lastSeen);
         }
 
         // Pin the engine clock on the render thread (the thread whose frames
@@ -223,8 +224,7 @@ namespace OloEngine::MCP
                     {
                         return Json{ { "__error", "Scene open is not available in this editor build." } };
                     }
-                    const McpSceneOpenResult result = host.Context().OpenSceneFromMcp(scenePath);
-                    return SceneControl::ToJson(result);
+                    return OpenSceneAndNameIt(host.Context(), scenePath);
                 },
                 kBenchmarkMarshalTimeout);
             if (opened.is_object() && opened.contains("__error"))
@@ -245,7 +245,7 @@ namespace OloEngine::MCP
             if (host.Context().GetSceneLoadState)
             {
                 const SceneControl::SceneLoadOutcome load =
-                    AwaitSceneLoaded(host, SceneControl::kSceneLoadSettleFrames, SceneControl::kSceneLoadTimeout);
+                    AwaitSceneLoaded(host, opened.at("installation").get<u64>(), SceneControl::kSceneLoadSettleFrames, SceneControl::kSceneLoadTimeout);
                 if (load.Cancelled)
                 {
                     return ToolResult::Error("Benchmark capture cancelled while the scene was loading.");
@@ -263,7 +263,9 @@ namespace OloEngine::MCP
             // THROWS out of this handler, so no partial result is ever written).
             struct AppliedState
             {
-                std::optional<McpCameraPose> PriorPose;
+                // The members below hold what was there before. Set on the main thread.
+                bool Snapshotted = false;
+                McpEditorViewSnapshot PriorView;
                 RendererSettings PriorRendererSettings;
                 PostProcessSettings PriorPostProcessSettings;
                 ShadowSettings PriorShadowSettings;
@@ -275,20 +277,52 @@ namespace OloEngine::MCP
                 // the capture's settings are applied (#1259).
                 bool VSync = false;
                 Ref<Scene> StartedStreamer;
+
+                // Main thread only. Puts the user's editor session back: camera,
+                // viewport override, renderer and post-process configuration, render
+                // scale and the viewport helpers. Uses no request state, because it
+                // may run from the game-thread queue after the call has ended.
+                void RestoreEditorSession()
+                {
+                    if (!Snapshotted)
+                        return; // the job that overwrites the session never ran
+                    if (StartedStreamer)
+                    {
+                        StartedStreamer->ShutdownEditorStreamer();
+                        StartedStreamer.Reset();
+                    }
+                    Renderer3D::GetPostProcessSettings() = PriorPostProcessSettings;
+                    Renderer3D::GetShadowMap().SetSettings(PriorShadowSettings);
+                    Renderer3D::GetSkinDiffusionSettings() = PriorSkinDiffusionSettings;
+                    Renderer3D::GetRendererSettings() = PriorRendererSettings;
+                    Renderer3D::ApplyRendererSettings();
+                    Renderer3D::SetRenderScale(PriorRenderScale);
+                    // From the SNAPSHOT, not to `true`. Hardcoding true switched the
+                    // grid and the gizmos back on for a user who had deliberately
+                    // turned them off before asking for a capture.
+                    if (Ref<Scene> activeScene = PriorView.GetActiveScene())
+                    {
+                        activeScene->SetGridVisible(PriorRendererSettings.ShowGrid);
+                        activeScene->SetWorldAxisHelperVisible(PriorRendererSettings.ShowWorldAxisHelper);
+                        activeScene->SetLightGizmosVisible(PriorRendererSettings.ShowLightGizmos);
+                        activeScene->SetCameraFrustumsVisible(PriorRendererSettings.ShowCameraFrustums);
+                    }
+                    // Last, so nothing the editor does here can keep the rest from
+                    // coming back.
+                    PriorView.Restore();
+                }
             };
             auto applied = std::make_shared<AppliedState>();
             const auto manifestCopy = std::make_shared<Benchmark::BenchmarkManifest>(*manifest);
 
-            // Renderer settings are restored on EVERY exit path, not just the
-            // happy one. A marshal timeout THROWS out of this handler (see the
-            // comment above), and the capture now clears ShowGrid /
-            // ShowLightGizmos / ShowWorldAxisHelper / ShowCameraFrustums in
-            // RendererSettings — which EditorLayer::SyncPrefsFromMembers copies
-            // into m_Prefs and serialises. So an abandoned capture would leave
-            // the user's editor permanently without a grid AND write that into
-            // their preferences file. The scene-only disable this replaced was
-            // self-healing by accident; this is self-healing on purpose.
-            struct RendererStateRestoreGuard
+            // The editor session is restored on EVERY exit path: a marshal timeout or
+            // a cancellation THROWS out of this handler (see the comment above), and
+            // the capture clears ShowGrid / ShowLightGizmos / ShowWorldAxisHelper /
+            // ShowCameraFrustums in RendererSettings, which
+            // EditorLayer::SyncPrefsFromMembers copies into m_Prefs and serialises.
+            // An abandoned capture would otherwise leave the user's editor without a
+            // grid and write that into their preferences file.
+            struct EditorSessionRestoreGuard
             {
                 IAutomationHost* Host = nullptr;
                 std::shared_ptr<AppliedState> State;
@@ -299,22 +333,16 @@ namespace OloEngine::MCP
                     Armed = false;
                 }
 
-                ~RendererStateRestoreGuard()
+                ~EditorSessionRestoreGuard()
                 {
                     if (!Armed || Host == nullptr)
                     {
                         return;
                     }
+                    // Not a plain marshal: that refuses a cancelled call.
                     CleanupOnMainThread(*Host, [state = State]() -> Json
                                         {
-                        Renderer3D::GetRendererSettings() = state->PriorRendererSettings;
-                        Renderer3D::GetPostProcessSettings() = state->PriorPostProcessSettings;
-                        Renderer3D::GetShadowMap().SetSettings(state->PriorShadowSettings);
-                        Renderer3D::GetSkinDiffusionSettings() = state->PriorSkinDiffusionSettings;
-                        Renderer3D::ApplyRendererSettings();
-                        Renderer3D::SetRenderScale(state->PriorRenderScale);
-                        if (state->StartedStreamer)
-                            state->StartedStreamer->ShutdownEditorStreamer();
+                        state->RestoreEditorSession();
                         return Json{ { "ok", true } }; });
                 }
             } restoreGuard{ &host, applied, /*Armed=*/false };
@@ -326,6 +354,9 @@ namespace OloEngine::MCP
             if (!presetAdmission.value("ok", false))
                 return ToolResult::Error(presetAdmission.value("error", std::string("preset admission failed")));
 
+            // Live before the job runs: one that throws half-way has overwritten part
+            // of the session already.
+            restoreGuard.Armed = true;
             host.MarshalRead(
                 [&host, applied, manifestCopy, isVulkan]() -> Json
                 {
@@ -336,6 +367,8 @@ namespace OloEngine::MCP
                     applied->PriorShadowSettings = Renderer3D::GetShadowMap().GetSettings();
                     applied->PriorSkinDiffusionSettings = Renderer3D::GetSkinDiffusionSettings();
                     applied->PriorRenderScale = Renderer3D::GetRenderScale();
+                    applied->PriorView = McpEditorViewSnapshot::Take(host.Context());
+                    applied->Snapshotted = true;
 
                     // The manifest's renderer-side state — ONE shared
                     // implementation with the test-binary front door.
@@ -381,11 +414,9 @@ namespace OloEngine::MCP
                         }
                     }
 
-                    if (host.Context().GetCameraPose)
-                    {
-                        applied->PriorPose = host.Context().GetCameraPose();
-                    }
-                    applied->VSync = Application::Get().GetWindow().IsVSync();
+                    // A headless host has no application, so no window to sync.
+                    if (auto* application = Application::TryGet())
+                        applied->VSync = application->GetWindow().IsVSync();
                     if (!isVulkan)
                     {
                         if (const auto* vendor = reinterpret_cast<const char*>(glGetString(GL_VENDOR)))
@@ -401,8 +432,14 @@ namespace OloEngine::MCP
                 },
                 kBenchmarkMarshalTimeout);
 
-            // The settings are now overwritten, so the guard becomes live.
-            restoreGuard.Armed = true;
+            // Every early return: say why, and leave the restoring to the guard. It
+            // must not marshal here: a cancelled call may not, and the throw would
+            // replace the reason.
+            const auto abortCapture = [](const std::string& reason) -> ToolResult
+            {
+                OLO_CORE_ERROR("olo_benchmark_capture aborted: {}", reason);
+                return ToolResult::Error(reason);
+            };
 
             // ---- Per camera: pose, warm, capture --------------------------
             // The editor camera seam controls pose + FOV only — the manifest's
@@ -425,6 +462,33 @@ namespace OloEngine::MCP
             const FString backendCopy = backend;
             u32 trajectoryFrame = 0;
             bool warmupTimedOut = false;
+
+            // Why the last frame wait ended, for the message below.
+            FrameWait lastWait = FrameWait::Rendered;
+            McpEditorLiveness lastSeen;
+            u64 lastBaseFrame = 0;
+            const auto frameRendered = [&host, &lastWait, &lastSeen, &lastBaseFrame, &warmupTimedOut](u64 baseFrame) -> bool
+            {
+                lastBaseFrame = baseFrame;
+                lastWait = AwaitBenchmarkFrames(host, baseFrame, 1u, lastSeen);
+                if (lastWait == FrameWait::TimedOut)
+                    warmupTimedOut = true; // recorded, not fatal — capture what we have
+                return lastWait == FrameWait::Rendered;
+            };
+            // A minimized editor renders nothing however long the capture waits,
+            // so it stops here by name. Recording a timeout and going on spent two
+            // 120 s waits on every remaining camera (#1871).
+            const auto stopReason = [&lastWait, &trajectoryFrame](const FString& cameraId) -> std::string
+            {
+                const std::string where = " (camera '" + cameraId.ToStdString() + "', capture frame " +
+                                          std::to_string(trajectoryFrame) + ")";
+                if (lastWait == FrameWait::Parked)
+                    return "The editor window was minimized during the capture, so it stopped rendering frames" + where +
+                           ". Restore the window, keep it open and capture again; no result was written.";
+                return "Benchmark capture cancelled" + where + ".";
+            };
+            const auto mustStop = [&lastWait]
+            { return lastWait == FrameWait::Parked || lastWait == FrameWait::Cancelled; };
 
             for (const auto& cameraSpec : manifest->Cameras)
             {
@@ -491,13 +555,12 @@ namespace OloEngine::MCP
                         (frame == 0u || cameraSpec.Motion) ? std::optional<u32>(frame) : std::nullopt;
                     const std::optional<u64> baseFrame = applyStep(poseFrame, trajectoryFrame++);
                     if (!baseFrame)
-                        return ToolResult::Error("EntityMotion target missing from the active scene");
-                    if (!AwaitBenchmarkFrames(host, *baseFrame, 1u))
-                    {
-                        warmupTimedOut = true; // recorded, not fatal — capture what we have
+                        return abortCapture("EntityMotion target missing from the active scene");
+                    if (!frameRendered(*baseFrame))
                         break;
-                    }
                 }
+                if (mustStop())
+                    return abortCapture(stopReason(cameraSpec.Id));
 
                 // Collect every completed interval, not just the last frame
                 // when a marshal returns: that drops transition stalls between
@@ -537,22 +600,23 @@ namespace OloEngine::MCP
                         });
                     return Json{ { "ok", *owns != 0 } }; }, kBenchmarkMarshalTimeout);
                 if (!traceStarted.value("ok", false))
-                    return ToolResult::Error("Another completed-frame trace is already active");
-                for (u32 frame = 0; frame < manifest->MeasurementFrames; ++frame)
+                    return abortCapture("Another completed-frame trace is already active");
+                // Not after a warm-up timeout: the run is already invalid, and
+                // the first measured frame would wait out a second deadline.
+                for (u32 frame = 0; frame < manifest->MeasurementFrames && !warmupTimedOut; ++frame)
                 {
                     const std::optional<u32> poseFrame =
                         cameraSpec.Motion ? std::optional<u32>(warmFrames + frame) : std::nullopt;
                     const std::optional<u64> baseFrame = applyStep(poseFrame, trajectoryFrame++);
                     if (!baseFrame)
-                        return ToolResult::Error("EntityMotion target missing from the active scene");
-                    if (!AwaitBenchmarkFrames(host, *baseFrame, 1u))
-                    {
-                        warmupTimedOut = true;
+                        return abortCapture("EntityMotion target missing from the active scene");
+                    if (!frameRendered(*baseFrame))
                         break;
-                    }
                     ++measurement->CompletedSteps;
                 }
                 traceGuard.Stop();
+                if (mustStop())
+                    return abortCapture(stopReason(cameraSpec.Id));
 
                 const FString cameraId = cameraSpec.Id;
                 const Benchmark::CaptureContext captureContext{ cameraSpec.NearClip, cameraSpec.FarClip };
@@ -575,10 +639,11 @@ namespace OloEngine::MCP
                             const f32 seconds = clockStart + static_cast<f32>(trajectoryFrame) * clockDt;
                             const std::optional<u64> baseFrame = applyStep(poseFrame, trajectoryFrame++);
                             if (!baseFrame)
-                                return ToolResult::Error("EntityMotion target missing from the active scene");
-                            if (!AwaitBenchmarkFrames(host, *baseFrame, 1u))
+                                return abortCapture("EntityMotion target missing from the active scene");
+                            if (!frameRendered(*baseFrame))
                             {
-                                warmupTimedOut = true;
+                                if (mustStop())
+                                    return abortCapture(stopReason(cameraSpec.Id));
                                 break;
                             }
                             ++frameInCamera;
@@ -637,6 +702,20 @@ namespace OloEngine::MCP
                         return Json{ { "ok", true } };
                     },
                     kBenchmarkMarshalTimeout);
+                if (warmupTimedOut)
+                {
+                    // The remaining cameras would each wait out the same deadline
+                    // for a run no reader accepts.
+                    // The state says which stall it was: a frame index that stands
+                    // still, or frames that complete but are never capture-ready.
+                    OLO_CORE_ERROR("olo_benchmark_capture: no frame was ready within the deadline at camera '{}', "
+                                   "capture frame {}; the remaining cameras are skipped and the result is marked "
+                                   "warmupTimedOut. Editor state at the end of the wait: frame index {} (waiting "
+                                   "since {}), last frame completed {:.0f} ms ago, capture unready {}, minimized {}",
+                                   cameraSpec.Id.ToStdString(), trajectoryFrame, lastSeen.FrameIndex, lastBaseFrame,
+                                   lastSeen.MsSinceLastFrame, lastSeen.CaptureUnready, lastSeen.Iconified);
+                    break;
+                }
             }
 
             auto counters = std::make_shared<Benchmark::RendererCounters>();
@@ -660,42 +739,7 @@ namespace OloEngine::MCP
                     // (#1342): owners, capacity versus demand, reconciliation, residency.
                     *memoryReport = RendererMemoryTracker::GetInstance().BuildReport();
                     *configuration = Benchmark::SnapshotAppliedConfiguration();
-                    if (applied->StartedStreamer)
-                        applied->StartedStreamer->ShutdownEditorStreamer();
-                    // Put the user's editor session back: camera, renderer +
-                    // post-process configuration, render scale, viewport
-                    // override, and the viewport helpers (restored to their
-                    // editor defaults — the benchmark scene is still open, so
-                    // "prior" toggles belong to a scene that is gone).
-                    if (applied->PriorPose && host.Context().RestoreCameraPose)
-                    {
-                        host.Context().RestoreCameraPose(*applied->PriorPose);
-                    }
-                    Renderer3D::GetPostProcessSettings() = applied->PriorPostProcessSettings;
-                    Renderer3D::GetShadowMap().SetSettings(applied->PriorShadowSettings);
-                    Renderer3D::GetSkinDiffusionSettings() = applied->PriorSkinDiffusionSettings;
-                    Renderer3D::GetRendererSettings() = applied->PriorRendererSettings;
-                    Renderer3D::ApplyRendererSettings();
-                    Renderer3D::SetRenderScale(applied->PriorRenderScale);
-                    if (host.Context().SetViewportSizeOverride)
-                    {
-                        host.Context().SetViewportSizeOverride(0, 0); // clear the override
-                    }
-                    if (host.Context().GetActiveScene)
-                    {
-                        // Restore from the SNAPSHOT, not to `true`. Hardcoding
-                        // true switched the grid and the gizmos back on for a
-                        // user who had deliberately turned them off before
-                        // asking for a capture.
-                        const auto& prior = applied->PriorRendererSettings;
-                        if (Ref<Scene> activeScene = host.Context().GetActiveScene())
-                        {
-                            activeScene->SetGridVisible(prior.ShowGrid);
-                            activeScene->SetWorldAxisHelperVisible(prior.ShowWorldAxisHelper);
-                            activeScene->SetLightGizmosVisible(prior.ShowLightGizmos);
-                            activeScene->SetCameraFrustumsVisible(prior.ShowCameraFrustums);
-                        }
-                    }
+                    applied->RestoreEditorSession();
                     return Json{ { "ok", true } };
                 });
 
@@ -834,10 +878,11 @@ namespace OloEngine::MCP
                 .Prop("attachmentFailures", Schema::Int().Min(0).Desc("Attachments that failed to capture."))
                 .Prop("warmupTimedOut", Schema::Bool().Desc(
                                             "True when a warm-up OR measurement frame wait hit its deadline "
-                                            "(10 s + 250 ms per frame). A measurement timeout ends that "
-                                            "camera's sampling early, so it has fewer measured frames than "
-                                            "the manifest declares (see each scenario's sampleCount) and the "
-                                            "run is not a valid budget sample."))
+                                            "(120 s). It ends the capture at that camera: its scenario has "
+                                            "fewer measured frames than the manifest declares (see "
+                                            "sampleCount), later cameras are missing, and the run is not a "
+                                            "valid budget sample. A window minimized during the capture is an "
+                                            "error instead, and writes no result."))
                 .Required({ "id", "backend", "host", "outDir", "attachmentFailures", "warmupTimedOut" });
         tool.MainMarshaled = true;
         tool.Handler = Handle_BenchmarkCapture;

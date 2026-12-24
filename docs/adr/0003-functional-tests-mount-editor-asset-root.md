@@ -34,8 +34,9 @@ a distance — that is the desirable signal.
 - An editor-content rename or removal can break a Functional test at a
   distance — this is treated as "asset-pipeline regression caught early,"
   not as test-suite flakiness.
-- The harness resolves `OloEditor/` from a CMake-injected compile-define
-  (`OLO_TEST_EDITOR_ROOT`) so it is independent of the test binary's cwd.
+- The harness resolves `OloEditor/` from a path CMake compiles into
+  `OloEngine/tests/TestPaths.cpp` (`OLO_TEST_EDITOR_ROOT`, declared in `TestPaths.h`) so it is
+  independent of the test binary's cwd.
 - Functional tests cannot run in environments where the editor asset tree
   is unavailable (matters mainly for CI sharding / WSL minimal images).
 - `Project::s_ActiveProject` and `s_AssetManager` are process-static; once

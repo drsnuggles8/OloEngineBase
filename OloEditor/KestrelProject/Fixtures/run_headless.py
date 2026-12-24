@@ -2,6 +2,7 @@
 """Verify the shipped fixture against Kestrel-Tests, or measure each ladder rung."""
 
 import argparse
+from datetime import date, timedelta
 import json
 import os
 from pathlib import Path
@@ -347,7 +348,8 @@ def first_business(server: Path, output: Path, seed: str) -> None:
     require(control["meals"] == 0 < invested["meals"], "the restaurant sold nothing")
     require(control["investment"]["before"] == invested["investment"]["before"], "the seasons differ before the investment")
     without, with_it = control["investment"]["after"], invested["investment"]["after"]
-    for figure in ("satisfaction", "visitors", "result_minor"):
+    # Not the visitors: over 12 seeds the restaurant moved them by less than 0.5% either way.
+    for figure in ("satisfaction", "result_minor"):
         require(with_it[figure] > without[figure], f"the restaurant did not raise {figure} in the two weeks after it")
 
     summary.write_text(json.dumps(dict(seed=seed, content=fingerprint, rows=rows), indent=2), encoding="utf-8")
@@ -366,6 +368,69 @@ def first_business(server: Path, output: Path, seed: str) -> None:
     print(f"CP2 verified {len(rows)} samples. Full reports and {summary} retained.")
 
 
+# The start scene's own seed (KestrelSimulationComponent::WorldSeed): the winter every new game has today.
+GAME_SEED = 0x4B45535452454C31
+SKIABLE_MM = 200
+
+
+def first_day(depths: list[int], minimum: int = SKIABLE_MM, start: int = 0) -> int | None:
+    return next((day for day, depth in enumerate(depths) if day >= start and depth >= minimum), None)
+
+
+def first_winter(server: Path, output: Path, seeds: str) -> None:
+    """A new game's first winter over many seeds (#2169): when the first run and the upper mountain
+    can be skied, when guests come, and how low the money gets."""
+    result = run(server, FIXTURES / "cp2-first-winter-season.json", seeds, output / "cp2-first-winter.json",
+                 FIXTURES / "cp2-first-winter.json")
+    start = date(1950, 11, 1)
+    season = (date(1950, 12, 15) - start).days
+
+    def name(day: int | None) -> str:
+        return "never" if day is None else f"{start + timedelta(days=day):%d %b}"
+
+    rows = []
+    for sample in result["runs"]:
+        key = f"{sample['config_id']} seed {sample['seed']}"
+        verify_business(sample, key)
+        winter = sample["metrics"]["winter"]
+        upper = [bands[-1] for bands in winter["bands_mm"]]
+        cash = winter["cash_minor"]
+        lowest = min(range(len(cash)), key=cash.__getitem__)
+        rows.append(dict(
+            config=sample["config_id"], seed=sample["seed"], digest=sample["digest"],
+            white_on_day_one=winter["bands_white"][0],
+            first_white_valley=next((d for d, w in enumerate(winter["bands_white"]) if w[0] >= 500), None),
+            run_skiable=first_day(winter["run_mm"]), upper_skiable=first_day(upper),
+            run_skiable_in_season=first_day(winter["run_mm"], start=season), upper_skiable_in_season=first_day(upper, start=season),
+            run_skiable_days=sum(depth >= SKIABLE_MM for depth in winter["run_mm"][season:season + 121]),
+            run_open=first_day(winter["runs_open"], 1), run_open_in_season=first_day(winter["runs_open"], 1, start=season),
+            run_open_days=sum(count > 0 for count in winter["runs_open"][season:season + 121]),
+            estimated_on_day_one=winter["opens_in_days"][0] or None,
+            first_guests=first_day(winter["visitors"], 1), visitors=sum(winter["visitors"]),
+            cash_after_building=cash[0], cash_at_opening=cash[season], cash_lowest=cash[lowest], cash_lowest_day=lowest,
+            cash_at_end=cash[-1]))
+    summary = output / "cp2-first-winter-summary.json"
+    summary.write_text(json.dumps(rows, indent=2), encoding="utf-8")
+
+    for config in dict.fromkeys(row["config"] for row in rows):
+        chosen = [row for row in rows if row["config"] == config]
+        print(f"{config}, {len(chosen)} seeds")
+        for figure in ("first_white_valley", "run_skiable", "run_skiable_in_season", "upper_skiable", "upper_skiable_in_season", "run_open", "run_open_in_season",
+                       "estimated_on_day_one", "first_guests"):
+            # A winter without such a day sorts last.
+            days = sorted((row[figure] is None, row[figure]) if row[figure] is not None else (True, 0) for row in chosen)
+            picked = [days[min(len(days) - 1, len(days) * percent // 100)] for percent in (0, 25, 50, 75, 90, 100)]
+            print(f"  {figure:24s} " + "  ".join(f"{label} {name(None if missing else day)}" for label, (missing, day)
+                                                  in zip(("min", "p25", "p50", "p75", "p90", "max"), picked, strict=True)))
+        for figure in ("run_skiable_days", "run_open_days", "visitors"):
+            values = sorted(row[figure] for row in chosen)
+            print(f"  {figure:24s} min {values[0]}  median {values[len(values) // 2]}  max {values[-1]}")
+        for figure in ("cash_after_building", "cash_at_opening", "cash_lowest", "cash_at_end"):
+            values = sorted(row[figure] / 100 for row in chosen)
+            print(f"  {figure:24s} min {values[0]:,.0f}  median {values[len(values) // 2]:,.0f}  max {values[-1]:,.0f}")
+    print(f"Per seed: {summary}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server", required=True, type=Path)
@@ -375,6 +440,8 @@ def main() -> None:
     mode.add_argument("--ladder", metavar="SEED")
     mode.add_argument("--first-descent", metavar="SEED", type=int)
     mode.add_argument("--first-business", metavar="SEED", type=int)
+    mode.add_argument("--first-winter", metavar="SEEDS", nargs="?", const=",".join(map(str, [GAME_SEED, *range(1735, 1765)])),
+                      help="comma-separated; default: the start scene's own seed and the 30 climate fixture seeds")
     args = parser.parse_args()
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
@@ -384,6 +451,8 @@ def main() -> None:
         first_descent(args.server.resolve(), output, str(args.first_descent))
     elif args.first_business is not None:
         first_business(args.server.resolve(), output, str(args.first_business))
+    elif args.first_winter is not None:
+        first_winter(args.server.resolve(), output, args.first_winter)
     else:
         ladder(args.server.resolve(), output, args.ladder)
 

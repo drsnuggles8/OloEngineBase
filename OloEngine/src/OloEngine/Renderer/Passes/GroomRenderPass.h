@@ -716,14 +716,6 @@ namespace OloEngine
             return m_CacheTick;
         }
 
-        /// Drops every cached coat and every shared rest stream nothing else
-        /// holds, as eviction would (#1591). Entries that streaming admissions
-        /// own stay, as they do under eviction. The cache otherwise keeps a
-        /// closed scene's coats until budget pressure evicts them, so a
-        /// measurement of a cold scene load starts here. The stats are reset
-        /// with it: until a frame draws again they describe the empty cache.
-        void ReleaseCachedGeometry();
-
         /// Upper bound on the strand-buffer cache, in bytes. Exceeding it
         /// evicts least-recently-used entries at the END of a frame, never
         /// during one — an entry evicted while its draw was pending would
@@ -785,15 +777,19 @@ namespace OloEngine
             return m_RestPreparationOnWorker;
         }
 
-        /// The demotions are built from the scene's coats and keyed by entity:
-        /// a scene switch drops them, or a coat of the next scene that reused
-        /// an entity ID would start on cards (#1660). So are the tiers coats
-        /// drew and their next tiers' preparations (#1839).
+        /// Everything the pass built from the scene's coats goes with the scene
+        /// (#2108): the strand cache, the shared rest streams and coat bakes,
+        /// the rest walks and body bakes, the streaming details and their
+        /// admissions, the preparations, the per-entity demotions (#1660) and
+        /// tiers (#1839), and the scratch the largest coat grew. Per-entity
+        /// entries are keyed by entity id, which the next scene reuses, and the
+        /// idle releases wait for groom frames that may never come. The
+        /// configuration, shaders and placeholders stay.
         void DropWorldCache() override;
-        [[nodiscard]] bool HoldsWorldCache() const override
-        {
-            return m_CacheDemotions.Count() > 0u || !m_DrawnTiers.empty() || !m_RestPreparations.empty();
-        }
+        /// Whether any of what DropWorldCache drops is held, scratch included.
+        [[nodiscard]] bool HoldsWorldCache() const override;
+        /// The capacity the pass's own CPU scratch retains, in bytes.
+        [[nodiscard]] u64 RetainedScratchBytes() const noexcept;
 
         /// Whether the coat `entityID` is to be drawn on cards because the
         /// strand cache is over its budget (#1660). Asked by the producer when
@@ -1380,6 +1376,11 @@ namespace OloEngine
         /// Gives back each scratch group that has idled kScratchIdleFrames
         /// frames, and the pose scratch at once on a frame with no bound groom.
         void ReleaseIdleScratch(bool noDeformedGroom);
+        /// Gives back every scratch group at once (DropWorldCache).
+        void ReleaseScratch();
+        /// Zeroes the rest-preparation figures that describe one frame, keeping
+        /// the running totals (BeginStreamingFrame, DropWorldCache).
+        void ResetFrameRestPreparationStats() noexcept;
         /// The evaluations' scratch, marked used this tick (ReleaseIdleScratch).
         [[nodiscard]] GroomCasterPoseScratch& CasterPoseScratch() noexcept
         {
@@ -1476,6 +1477,9 @@ namespace OloEngine
         std::unordered_map<const GroomAsset*, Ref<GroomAsset>> m_StreamingBaseAssets;
         std::unordered_map<const GroomBindingAsset*, Ref<GroomBindingAsset>> m_StreamingBaseBindings;
         FGroomStreamingStats m_StreamingStats;
+        /// No frame has begun streaming since the last world reset: the next
+        /// BeginStreamingFrame starts a frame whatever its index.
+        static constexpr u64 kNoStreamingFrame = std::numeric_limits<u64>::max();
         u64 m_StreamingFrame = 0;
         u32 m_StreamingFallbackStrands = 256;
         bool m_StreamingEnabled = false;

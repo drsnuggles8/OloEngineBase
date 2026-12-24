@@ -46,9 +46,8 @@ later**, so extend it when you add one.
 | Site | File | What breaks if it follows the observer |
 |---|---|---|
 | CPU frustum cull | `RenderPipeline::PrepareFrame` → `data.ViewFrustum.Update(data.CullViewProjectionMatrix)` | The single biggest one — feeds `Renderer3DMeshSubmission`, `Renderer3DSpecializedDraws`, `IsVisibleInFrustum`, and the MCP `InFrustum` report |
-| CPU frustum cull, worker threads | `ParallelSceneContext::ViewFrustum` | Same, on the parallel submission path |
-| LOD selection (main thread) | `Renderer3DMeshSubmission.cpp` `SelectLODMesh(..., s_Data.CullViewPos, ...)` | Flying closer swaps in a finer mesh — the picture stops being the frozen one |
-| LOD selection (workers) | `ParallelSceneContext::CullViewPosition` | Same |
+| LOD selection | `Renderer3D::SelectMeshDraw` → `SelectLODMesh(..., s_Data.View.LODView, ...)`, on the calling thread and on the submission workers | Flying closer swaps in a finer mesh — the picture stops being the frozen one |
+| Temporal occlusion queries | off while frozen — `Renderer3D::ResolveMeshOcclusion` | They test boxes against the observer's depth |
 | GPU instance frustum cull | `InstanceCullUBO::CullViewProjection`, read **unconditionally** by `InstanceFrustumCull.comp` / `InstanceOcclusionCull.comp` in place of the camera UBO | The GPU cull would follow the observer while the CPU cull stayed frozen — half a cut |
 | Virtual-geometry cluster cull | `VirtualClusterCullUBO::CullViewProjection` / `CullCameraPosition` / `CullProjParams`, a **flagged** override in `VirtualClusterCull.comp` | Cluster LOD refines around the observer; the frustum and cone tests move |
 | Hi-Z occlusion pyramid | `Renderer3D::GenerateOcclusionHZB` returns early while frozen | The pyramid would hold the observer's depth and occlusion-cull against surfaces the frozen camera never saw |

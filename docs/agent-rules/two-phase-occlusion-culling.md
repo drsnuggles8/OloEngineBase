@@ -43,6 +43,12 @@ current-frame pyramid?* If the phase-2 pyramid fails to build, phase 2 must run
 with occlusion DISABLED so every reject is drawn — a reject nobody re-tests is
 exactly the hole the scheme must not have.
 
+That property needs a depth test in the draw. A material without
+`MaterialFlag::DepthTest` shows through what hides its bounds, so an instanced
+batch of one is culled against the frustum alone
+(`GPUCullRouting::UseTwoPhaseOcclusion`, and `GPUFrustumCuller::Cull`'s
+`depthTested`).
+
 ## Ordering: the retained pyramid is consumed, then destroyed, in place
 
 `Renderer3D::BuildCurrentOcclusionHZB` regenerates `s_Data.OcclusionHZB` **in

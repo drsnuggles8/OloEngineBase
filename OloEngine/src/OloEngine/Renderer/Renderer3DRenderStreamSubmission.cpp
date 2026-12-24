@@ -53,47 +53,14 @@ namespace OloEngine
             return;
         }
 
-        // Merge command bucket thread-local commands
-        geometryNode->GetCommandBucket().MergeThreadLocalCommands();
+        // Append the workers' packets to the bucket
+        geometryNode->GetCommandBucket().MergeParallelCommands();
 
         // Remap bone offsets from worker-local to global
-        // Must be done after both MergeScratchBuffers() and MergeThreadLocalCommands()
+        // Must be done after both MergeScratchBuffers() and MergeParallelCommands()
         geometryNode->GetCommandBucket().RemapBoneOffsets(FrameDataBufferManager::Get());
 
         s_Data.Frame.ParallelSubmissionActive = false;
-    }
-
-    WorkerSubmitContext Renderer3D::GetWorkerContext(u32 workerIndex)
-    {
-        OLO_PROFILE_FUNCTION();
-
-        WorkerSubmitContext ctx;
-
-        // Get worker allocator directly from FrameResourceManager — zero overhead
-        ctx.WorkerIndex = workerIndex;
-        ctx.Allocator = FrameResourceManager::Get().GetWorkerAllocator(workerIndex);
-
-        // Get command bucket
-        if (auto* geometryNode = s_Data.Pipeline->GetRenderStreamNode(RenderStreamType::Geometry))
-        {
-            ctx.Bucket = &geometryNode->GetCommandBucket();
-            // Use the explicit worker index - no thread ID lookup needed
-            ctx.Bucket->UseWorkerIndex(workerIndex);
-        }
-
-        // Set scene context
-        ctx.SceneContext = &s_Data.ParallelContext;
-
-        ctx.CommandsSubmitted = 0;
-        ctx.MeshesCulled = 0;
-        ctx.ForwardOverlaySubmitted = 0;
-
-        return ctx;
-    }
-
-    const ParallelSceneContext* Renderer3D::GetParallelSceneContext()
-    {
-        return &s_Data.ParallelContext;
     }
 
     bool Renderer3D::IsParallelSubmissionActive()
@@ -129,8 +96,8 @@ namespace OloEngine
             // pass replays the stream into. Every serial submission comes
             // through here, which is why no Draw* function has to remember.
             // (Not while the submission workers run: a mesh packet's program
-            // lives in the frame's material table, which they are still
-            // filling. DrawMeshParallel notes its own.)
+            // lives in the frame's material table, and SubmitMeshesParallel notes
+            // each of its materials once.)
             if (!s_Data.Frame.ParallelSubmissionActive)
             {
                 u32 patchControlPoints = 0;
@@ -142,25 +109,5 @@ namespace OloEngine
         }
 
         OLO_CORE_WARN("Renderer3D::SubmitRenderStreamPacket: Requested render stream is unavailable!");
-    }
-
-    void Renderer3D::SubmitPacketParallel(WorkerSubmitContext& ctx, CommandPacket* packet)
-    {
-        OLO_PROFILE_FUNCTION();
-
-        if (!packet)
-        {
-            OLO_CORE_WARN("Renderer3D::SubmitPacketParallel: Null packet!");
-            return;
-        }
-
-        if (!ctx.Bucket)
-        {
-            OLO_CORE_ERROR("Renderer3D::SubmitPacketParallel: No bucket in context!");
-            return;
-        }
-
-        ctx.Bucket->SubmitPacketParallel(packet, ctx.WorkerIndex);
-        ++ctx.CommandsSubmitted;
     }
 } // namespace OloEngine

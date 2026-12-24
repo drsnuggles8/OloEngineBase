@@ -1,0 +1,17 @@
+# Rock faces: the origin is at the ground in the middle of the face, the back stands in the hill (#2166).
+# The height is what stands above the ground.
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: CragWall.gltf
+      Kind: Rock
+      Size: [28.301, 10.62, 9.605]
+    - Mesh: CragButtress.gltf
+      Kind: Rock
+      Size: [15.015, 7.54, 5.166]
+    - Mesh: CragOutcrop.gltf
+      Kind: Rock
+      Size: [7.738, 3.09, 2.73]
+    - Mesh: CragBlocks.gltf
+      Kind: Rock
+      Size: [6.926, 0.87, 4.22]

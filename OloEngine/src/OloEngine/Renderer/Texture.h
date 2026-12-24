@@ -346,6 +346,15 @@ namespace OloEngine
         // path scene YAML expects back from GetPath().
         static Ref<Texture2D> Create(const std::string& path, bool srgb = false, const std::string& identityPath = "");
 
+        // Create(path, srgb) for a map that several models name, such as a sheet of a shared material
+        // library: while anybody holds the texture made from this file, the next caller gets that one
+        // instead of decoding and uploading it again. A file written since then is loaded anew. The
+        // cache keeps nothing alive. Not for a caller that writes to its texture.
+        static Ref<Texture2D> CreateShared(const std::string& path, bool srgb = false);
+        // Drops what CreateShared remembers. Renderer::Shutdown calls it: a texture that outlives its
+        // device must not reach a model loaded on the next one.
+        static void ForgetShared();
+
         // Asset interface
         static constexpr AssetType GetStaticType() noexcept
         {

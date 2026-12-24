@@ -1,0 +1,23 @@
+KESTREL people: third-party sources (#1748)
+
+The bodies under the clothes, the heads, hands and eyes, and the skin and eyebrow pictures in the *Head* maps are made
+from data that the MakeHuman project released under Creative Commons Zero 1.0 Universal (CC0,
+https://creativecommons.org/publicdomain/zero/1.0/). CC0 asks for no attribution; it is recorded here so that every
+part can be traced. Read and checked on 2026-12-22.
+
+- Base mesh, morph targets, rig weights
+  https://github.com/makehumancommunity/makehuman, commit a8bc2d54ff0ac92e78ff71431b1023eda42bf482
+  Its LICENSE.md, section C, "The license for the bundled assets": "The base mesh and proxies", "Targets and
+  modifiers", "Textures", "Clothes", "Poses and expressions" ... "These assets have been released under CC0 1.0
+  Universal." Every .target file repeats it in its header. LICENSE.ASSETS.md holds the full legal text.
+- Skins and eyebrows
+  makehuman_system_assets_cc0.zip from https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/
+  SHA-256 b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107
+  Each skin and eyebrow states in its .mhmat file: "This asset was explicitly released as CC0 in september 2020."
+
+Tools/ArtPipeline/people_pins.json lists every file used, with its address and SHA-256; the generator refuses any other.
+MakeHuman's program code is under the AGPL. None of it is used: kestrel_people_body.py reads the data files itself.
+
+Everything else is KESTREL's own work under the project licence (OloEditor/KestrelProject/LICENSE), made by the
+generators in Tools/ArtPipeline: all clothes, hats, boots, mittens, goggles, skis and poles, their maps, the hair, the
+skin weights and the clips.

@@ -143,6 +143,15 @@ namespace OloEngine::RayTracing
 
     void GroomSurfaceCache::Shutdown()
     {
+        ReleaseWorld();
+        m_GpuShader.Reset();
+        m_GpuParams.Reset();
+        m_GpuShaderFailed = false;
+        m_Enabled = false;
+    }
+
+    void GroomSurfaceCache::ReleaseWorld()
+    {
         m_Entries.clear();
         m_TierState.clear();
         m_StrandVertices.clear();
@@ -158,11 +167,7 @@ namespace OloEngine::RayTracing
         m_RootScratch.Reset();
         m_SkinScratch.Release();
         m_GpuJobs.Reset();
-        m_GpuShader.Reset();
-        m_GpuParams.Reset();
-        m_GpuShaderFailed = false;
         m_Stats.Reset();
-        m_Enabled = false;
     }
 
     namespace

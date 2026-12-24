@@ -3,6 +3,7 @@
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Snow/KestrelRunSnow.h"
 
 #include <algorithm>
 #include <functional>
@@ -65,7 +66,7 @@ namespace Kestrel::PisteNetwork
                     if (const auto status = Construction::QueryAvailability(scene, constructionObject))
                     {
                         if (status->AcceptsOrdinaryGuests())
-                            it->second = Availability::Open;
+                            it->second = Snow::IsRunClosedForSnow(scene, constructionObject) ? Availability::Closed : Availability::Open;
                         else if (status->Status == Construction::Lifecycle::Yellow && status->Closures == 0)
                             it->second = Availability::TestRun;
                     }

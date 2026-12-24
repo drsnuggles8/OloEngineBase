@@ -59,6 +59,7 @@ namespace OloEngine
         // Materials
         { ".mat", ContentFileType::Material },
         { ".material", ContentFileType::Material },
+        { ".olomaterial", ContentFileType::Material },
         // Shaders
         { ".glsl", ContentFileType::Shader },
         { ".vert", ContentFileType::Shader },

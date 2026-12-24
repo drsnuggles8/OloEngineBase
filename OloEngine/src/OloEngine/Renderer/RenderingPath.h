@@ -1,6 +1,7 @@
 #pragma once
 
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Renderer/MaterialFiltering.h"
 
 #include <array>
 #include <optional>
@@ -143,6 +144,10 @@ namespace OloEngine
 
         // --- Culling ---
         bool FrustumCullingEnabled = true;
+        // Temporal occlusion culling for single meshes: an entity whose bounding
+        // box was hidden when last tested is not drawn, and is tested again every
+        // few frames (Occlusion/OcclusionState.h). Off by default: a hidden object
+        // comes back a few frames after it is uncovered.
         bool OcclusionCullingEnabled = false;
         // GPU Hi-Z occlusion cull for instanced static geometry (#431). Rejects
         // instances hidden behind the previous frame's depth pyramid before the
@@ -369,6 +374,22 @@ namespace OloEngine
         // and the console variable OLO_GROOM_DETAIL_BIAS reads and writes this
         // field; it is sanitised where it is applied (SanitizeGroomDetailBias).
         f32 GroomDetailBias = 1.0f;
+        // --- Snow surface detail (issue #2165) ---
+        // How much of a published snow map's fine shape is shaded: 0 the snow's
+        // colour and cover alone, 1 adds relief at one scale and single-scale
+        // sparkle, 2 everything. The quality tier writes it.
+        u32 SnowDetail = 2;
+
+        // --- Material texture anisotropy (issue #2168) ---
+        // Longest side of the footprint a mesh material's 2D maps are filtered
+        // over, in samples: 1 is isotropic, where a floor seen at a flat angle
+        // falls to a small mip and blurs. Which maps take it, and which never do:
+        // Renderer/MaterialFiltering.h. Read at every bind, so a change shows in
+        // the next frame. The quality tier writes it
+        // (ApplyTieringToRendererSettings) and the console variable
+        // OLO_MATERIAL_ANISOTROPY reads and writes this field; it is clamped where
+        // it is applied (SanitizeMaterialAnisotropy).
+        u32 MaterialAnisotropy = kMaterialAnisotropyDefault;
         // --- Groom LOD cross-fade (issues #1612, #1628) ---
         // Frames a hand-over is dithered across: both tiers are drawn through
         // complementary per-pixel masks while the incoming one's share ramps

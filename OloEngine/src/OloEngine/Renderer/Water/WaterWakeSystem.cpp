@@ -279,4 +279,21 @@ namespace OloEngine
         s_Data.m_DroppedHulls = 0;
         s_Data.m_Settings = WaterWakeSettings{};
     }
+
+    void WaterWakeSystem::Rebase(const glm::vec3& shift)
+    {
+        const glm::vec4 shiftXZ(shift.x, shift.z, 0.0f, 0.0f);
+        for (u32 hull = 0; hull < s_Data.m_HullCount; ++hull)
+        {
+            glm::vec4* record = s_Data.m_Hulls.data() + hull * WaterWake::kVec4PerHull;
+            record[WaterWake::kOffsetCentreForward] += shiftXZ;
+            // Hull bottom, hull top and still-water height. FLT_MAX there means
+            // the hull carries no shore-foam mask.
+            if (glm::vec4& bound = record[WaterWake::kOffsetBound]; bound.w < std::numeric_limits<f32>::max())
+                bound += glm::vec4(shift.y, shift.y, 0.0f, shift.y);
+            const auto armVec4 = static_cast<u32>(record[WaterWake::kOffsetControl].x) * WaterWake::kArmSampleVec4;
+            for (u32 i = 0; i < armVec4; ++i)
+                record[WaterWake::kOffsetArms + i] += shiftXZ;
+        }
+    }
 } // namespace OloEngine

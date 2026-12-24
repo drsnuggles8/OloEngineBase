@@ -166,9 +166,9 @@ shaders and can take a few minutes.
 
 PLAY
 Esc opens the pause menu. Save there keeps a save under a name you choose.
-F5 quick-saves. Every new game has three quick saves of its own, so a new
-sandbox never replaces the saves of another one. Load in the main menu lists
-all saves by resort and can delete them.
+New game asks for the name of your resort. Every resort has three quick saves of
+its own, made with F5, so a new game never replaces the saves of another one.
+Load in the main menu lists all saves by resort and can delete them.
 To keep your saves when you get a new build, copy the Saves folder from the old
 KESTREL folder into the new one. Saves of another version are listed, but the
 new build may not be able to load them. F8 opens the feedback form.

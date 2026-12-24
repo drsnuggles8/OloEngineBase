@@ -34,7 +34,7 @@ namespace OloEngine
           m_IrradianceMap(other.m_IrradianceMap), m_PrefilterMap(other.m_PrefilterMap), m_BRDFLutMap(other.m_BRDFLutMap),
           // The alpha mode + cutoff were MISSING from this hand-written copy (issue #629). A copy
           // of an alpha-masked material therefore came back OPAQUE, and the paths that copy a
-          // Material (Model::DrawParallel -> MeshSubmitDesc::MaterialData, a by-VALUE field until #2088) lost
+          // Material (Model::AppendDraws -> MeshSubmitDesc::MaterialData, a by-VALUE field until #2088) lost
           // the cutout while the paths that pass a const Material& straight to DrawMesh (the Scene
           // MeshComponent / VirtualMeshComponent loops) kept it. The same imported material, the
           // same mesh, one path cut the leaf out and the other rendered a solid card.

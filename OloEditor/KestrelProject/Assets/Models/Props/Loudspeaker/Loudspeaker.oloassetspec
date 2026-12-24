@@ -1,0 +1,50 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2147).
+# Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: LoudspeakerPole.gltf
+      Kind: Mast
+      Size: [1.47, 4.8, 0.55]
+      Footprint: [-0.1, -0.1, 0.1, 0.15]
+      CloseUps:
+        - [1.6, 3.4, 2.2, 0, 3.6, 0, 44]
+        - [0.9, 4.0, 1.9, 0, 4.25, 0.1, 42]
+      Reference: docs/content/reference/station-front-hinterzarten-1959.jpg
+      Notes:
+        Good: >-
+          Two folded horns on an arm, one up the slope and one down it, with their transformer box and cable.
+        Not there yet: >-
+          Rebuilt from what a folded horn has to look like; no photograph with a usable licence was found, and the one beside it shows only the kind of place.
+        Made in: >-
+          part of the small props' session, about 30 minutes for 27 parts.
+    - Mesh: LoudspeakerPoleSnow.gltf
+      Kind: Mast
+      Size: [2.06, 4.81, 1.96]
+      Footprint: [-1.05, -1.0, 1.05, 1.0]
+      CloseUps:
+        - [0.9, 4.0, 1.9, 0, 4.25, 0.1, 42]
+      Reference: docs/content/reference/station-front-hinterzarten-1959.jpg
+      Notes:
+        Good: >-
+          As the bare one, snowed.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.
+        Made in: >-
+          part of the small props' session, about 30 minutes for 27 parts.
+    - Mesh: LoudspeakerWall.gltf
+      Kind: WallProp
+      Size: [0.44, 0.34, 0.58]
+      Footprint: [-0.25, -0.0, 0.25, 0.55]
+      CloseUps:
+        - [0.75, 0.45, 1.05, 0, 0.12, 0.25, 40]
+      Reference: docs/content/reference/station-front-hinterzarten-1959.jpg
+      Notes:
+        Good: >-
+          One horn on a wall bracket.
+        Not there yet: >-
+          As on the pole.
+        Made in: >-
+          part of the small props' session, about 30 minutes for 27 parts.

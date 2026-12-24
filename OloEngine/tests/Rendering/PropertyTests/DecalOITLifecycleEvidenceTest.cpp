@@ -24,14 +24,16 @@
 // the shared frame allocator, freeing the decal packet before it replayed, and
 // the OIT variant was then allocated on top of it (no draw issued).
 //
-// Writes DecalOIT_GL_<Path>.png (OIT on), DecalOITOff_GL_<Path>.png (OIT off)
-// and a DecalOIT[Off]Control_GL_<Path>.png with the decal removed for each, to
-// OloEditor/assets/tests/visual/. SKIPs cleanly without a GL 4.6 context.
+// Runs on both backends (`--olo-rhi=vulkan` for the second). Writes
+// DecalOIT_<Backend>_<Path>.png (OIT on), DecalOITOff_<Backend>_<Path>.png (OIT
+// off) and a DecalOIT[Off]Control_<Backend>_<Path>.png with the decal removed for
+// each, to OloEditor/assets/tests/visual/. SKIPs cleanly without a GPU context.
 // =============================================================================
 
 #include "OloEnginePCH.h"
 
 #include "RendererAttachedTest.h"
+#include "TestRenderBackend.h"
 
 #include "OloEngine/Particle/ParticleSystem.h"
 #include "OloEngine/Renderer/Commands/CommandLifecycle.h"
@@ -111,6 +113,11 @@ namespace OloEngine::Tests
     class DecalOITScene : public RendererAttachedTest
     {
       protected:
+        [[nodiscard]] bool RunsInVulkanProcess() const override
+        {
+            return true;
+        }
+
         void BuildScene() override
         {
             Scene& scene = GetScene();
@@ -202,13 +209,13 @@ namespace OloEngine::Tests
             RunFrames(4);
             std::vector<u8> on;
             EXPECT_TRUE(ReadbackComposite(on, w, h)) << tag;
-            WritePng("DecalOIT" + std::string(oit ? "" : "Off") + "_GL_" + tag + ".png", on, w, h);
+            WritePng(TestRenderBackend::EvidenceName(oit ? "DecalOIT" : "DecalOITOff") + tag + ".png", on, w, h);
 
             m_Decal.RemoveComponent<DecalComponent>();
             RunFrames(4);
             std::vector<u8> off;
             EXPECT_TRUE(ReadbackComposite(off, w, h)) << tag;
-            WritePng("DecalOIT" + std::string(oit ? "" : "Off") + "Control_GL_" + tag + ".png", off, w, h);
+            WritePng(TestRenderBackend::EvidenceName(oit ? "DecalOITControl" : "DecalOITOffControl") + tag + ".png", off, w, h);
             if (on.size() != static_cast<sizet>(kSize) * kSize * 4 || off.size() != on.size() ||
                 armed.size() != on.size())
                 return result;
@@ -420,7 +427,7 @@ namespace OloEngine::Tests
             u32 w = 0;
             u32 h = 0;
             EXPECT_TRUE(ReadbackComposite(on, w, h)) << tag;
-            WritePng("Particle" + std::string(kindName) + "OIT" + std::string(oit ? "" : "Off") + "_GL_" + tag + ".png",
+            WritePng(TestRenderBackend::EvidenceName("Particle" + std::string(kindName) + (oit ? "OIT" : "OITOff")) + tag + ".png",
                      on, w, h);
 
             GetScene().DestroyEntity(m_Particles);
@@ -469,6 +476,8 @@ namespace OloEngine::Tests
     TEST_F(DecalOITScene, AColourClearIgnoresAWriteMaskAnEarlierDrawLeftBehind)
     {
         OLO_ENSURE_GPU_OR_SKIP();
+        if (TestRenderBackend::IsVulkanProcess())
+            GTEST_SKIP() << "the write mask a clear honours is OpenGL state";
 
         FramebufferSpecification spec;
         spec.Width = 4;
