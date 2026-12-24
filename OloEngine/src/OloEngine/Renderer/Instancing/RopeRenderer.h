@@ -30,8 +30,10 @@ namespace OloEngine
             f64 Arc;
         };
 
-        // Empty on invalid input. A raised return blends in over each half turn.
-        [[nodiscard]] static RopePath Build(std::span<const glm::dvec3> centre, f64 gauge, f64 returnRise = 0.0);
+        // Empty on invalid input. returnRise is how much higher than the outgoing
+        // run the return passes each sample: none given, nowhere. The wheels at both
+        // ends lie level, so it is 0 at the first and last sample.
+        [[nodiscard]] static RopePath Build(std::span<const glm::dvec3> centre, f64 gauge, std::span<const f64> returnRise = {});
         [[nodiscard]] f64 Length() const
         {
             return m_Points.IsEmpty() ? 0.0 : m_Points.Last().Arc;
@@ -39,6 +41,16 @@ namespace OloEngine
         [[nodiscard]] f64 Outgoing() const
         {
             return m_Outgoing;
+        }
+        // Where the return leaves the far wheel and where it reaches the near one.
+        // Raised in between, it is longer than the outgoing run.
+        [[nodiscard]] f64 ReturnFrom() const
+        {
+            return m_ReturnFrom;
+        }
+        [[nodiscard]] f64 ReturnTo() const
+        {
+            return m_ReturnTo;
         }
         [[nodiscard]] const TArray<Point>& Points() const
         {
@@ -57,6 +69,8 @@ namespace OloEngine
       private:
         TArray<Point> m_Points;
         f64 m_Outgoing = 0.0;
+        f64 m_ReturnFrom = 0.0;
+        f64 m_ReturnTo = 0.0;
     };
 
     // Choose a whole population once. Preserve exact speed and spacing on
@@ -75,8 +89,9 @@ namespace OloEngine
       private:
         i32 m_Count = 0;
         f64 m_Pitch = 0.0;
-        f64 m_Run = 0.0;
-        f64 m_Turn = 0.0;
+        f64 m_Run = 0.0;    // outgoing
+        f64 m_Return = 0.0; // coming back
+        f64 m_Turn = 0.0;   // round one wheel
     };
 
     // Publish the current placement. The stable ID selects the previous

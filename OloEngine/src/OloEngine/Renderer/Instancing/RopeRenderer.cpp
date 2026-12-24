@@ -24,10 +24,17 @@ namespace OloEngine
         constexpr glm::dvec3 kUp(0, 1, 0);
     } // namespace
 
-    RopePath RopePath::Build(std::span<const glm::dvec3> centre, f64 gauge, f64 returnRise)
+    RopePath RopePath::Build(std::span<const glm::dvec3> centre, f64 gauge, std::span<const f64> returnRise)
     {
-        if (centre.size() < 2 || !std::isfinite(gauge) || gauge < 1e-4 || !std::isfinite(returnRise))
+        if (centre.size() < 2 || !std::isfinite(gauge) || gauge < 1e-4)
             return {};
+        if (!returnRise.empty())
+        {
+            const bool finite = std::ranges::all_of(returnRise, [](f64 rise)
+                                                    { return std::isfinite(rise); });
+            if (returnRise.size() != centre.size() || !finite || std::abs(returnRise.front()) > 1e-9 || std::abs(returnRise.back()) > 1e-9)
+                return {};
+        }
         glm::dvec3 forward = centre.back() - centre.front();
         forward.y = 0.0;
         if (!(glm::length(forward) > 1e-6))
@@ -50,25 +57,24 @@ namespace OloEngine
             append(p + radius * right);
         }
         path.m_Outgoing = points.Last().Arc;
-        const f64 halfRise = 0.5 * returnRise;
-        const f64 wheelRadius = std::hypot(radius, halfRise);
-        // Unit vector in the bullwheel plane pointing from the hub toward the outgoing (+right) strand.
-        // When returnRise is 0 this equals `right` and wheelRadius equals `radius`.
-        const glm::dvec3 wheelRight = (radius * right - halfRise * kUp) / wheelRadius;
-        const auto turn = [&](const glm::dvec3& pivot, bool upper)
+        const auto turn = [&](const glm::dvec3& hub, bool upper)
         {
             constexpr i32 kFacets = 24;
-            const glm::dvec3 hub = pivot + halfRise * kUp;
             const f64 sign = upper ? 1.0 : -1.0;
             for (i32 i = 1; i < kFacets; ++i)
             {
                 const f64 angle = static_cast<f64>(i) / kFacets * std::numbers::pi;
-                append(hub + (sign * wheelRadius) * (std::cos(angle) * wheelRight + std::sin(angle) * forward));
+                append(hub + (sign * radius) * (std::cos(angle) * right + std::sin(angle) * forward));
             }
         };
         turn(centre.back(), true);
-        for (auto it = centre.rbegin(); it != centre.rend(); ++it)
-            append(*it - radius * right + kUp * returnRise);
+        for (sizet i = centre.size(); i-- > 0;)
+        {
+            append(centre[i] - radius * right + kUp * (returnRise.empty() ? 0.0 : returnRise[i]));
+            if (i + 1 == centre.size())
+                path.m_ReturnFrom = points.Last().Arc;
+        }
+        path.m_ReturnTo = points.Last().Arc;
         turn(centre.front(), false);
         append(centre.front() + radius * right);
         return std::isfinite(path.Length()) ? std::move(path) : RopePath{};
@@ -94,11 +100,10 @@ namespace OloEngine
         // Bisect adjacent chords for a continuous heading over the wheels.
         const auto tangent = [&](const Point* p)
         {
-            const f64 half = 0.5 * Length();
             const glm::dvec3 uphill = direction(m_Points[0], m_Points[1]);
             if (p->Arc <= m_Outgoing || p == end - 1)
                 return uphill;
-            if (p->Arc >= half - 1e-8 && p->Arc <= half + m_Outgoing + 1e-8)
+            if (p->Arc >= m_ReturnFrom && p->Arc <= m_ReturnTo)
                 return -uphill;
             return glm::normalize(direction(*(p - 1), *p) + direction(*p, *(p + 1)));
         };
@@ -188,19 +193,26 @@ namespace OloEngine
         m_Count = static_cast<i32>(count);
         m_Pitch = pitch;
         m_Run = path.Outgoing();
-        m_Turn = path.Length() * 0.5 - m_Run;
+        m_Return = path.ReturnTo() - path.ReturnFrom();
+        m_Turn = 0.5 * (path.Length() - m_Run - m_Return);
     }
 
     f64 CarrierInstances::Arc(i32 id, f64 travel) const
     {
         if (id < 0 || id >= m_Count || !std::isfinite(travel))
             return 0.0;
-        const f64 half = m_Count * m_Pitch * 0.5;
-        const f64 distance = Wrap(travel + id * m_Pitch, half * 2.0);
-        const bool returning = distance >= half;
-        const f64 local = returning ? distance - half : distance;
-        const f64 arc = local <= m_Run ? local : m_Run + (local - m_Run) * m_Turn / (half - m_Run);
-        return returning ? arc + m_Run + m_Turn : arc;
+        // A lap of the drive is longer than the rope: each wheel takes half of the rest.
+        const f64 lap = m_Count * m_Pitch;
+        const f64 wheel = 0.5 * (lap - m_Run - m_Return);
+        f64 distance = Wrap(travel + id * m_Pitch, lap);
+        if (distance <= m_Run)
+            return distance;
+        distance -= m_Run;
+        if (distance <= wheel)
+            return m_Run + distance * m_Turn / wheel;
+        distance -= wheel;
+        const f64 back = m_Run + m_Turn;
+        return distance <= m_Return ? back + distance : back + m_Return + (distance - m_Return) * m_Turn / wheel;
     }
 
     InstanceData MakeRopeInstance(u64 id, const glm::mat4& transform, glm::vec4 color)

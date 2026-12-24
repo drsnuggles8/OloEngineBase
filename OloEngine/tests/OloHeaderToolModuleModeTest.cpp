@@ -38,6 +38,7 @@
 #include <gtest/gtest.h>
 
 #include "ComponentClassifier.h"
+#include "TestPaths.h"
 #include "TestProcessLaunch.h"
 #include "TestTempDir.h"
 
@@ -53,10 +54,6 @@
 #include <string>
 #include <string_view>
 #include <vector>
-
-#ifndef OLO_TEST_HEADERTOOL_EXE
-#error "OLO_TEST_HEADERTOOL_EXE must be defined by OloEngine/tests/CMakeLists.txt"
-#endif
 
 namespace OloEngine::Tests
 {
@@ -166,8 +163,8 @@ namespace Kestrel
         // reported here, once, so every caller's exit-code assertion stays readable.
         LaunchResult RunTool(const std::vector<std::string>& args)
         {
-            const LaunchResult result = RunProcessWithTimeout(OLO_TEST_HEADERTOOL_EXE, args, {}, kToolTimeoutMs, 0);
-            EXPECT_TRUE(result.Launched) << "Failed to launch " << OLO_TEST_HEADERTOOL_EXE << ": " << result.Error;
+            const LaunchResult result = RunProcessWithTimeout(Paths::HeaderTool(), args, {}, kToolTimeoutMs, 0);
+            EXPECT_TRUE(result.Launched) << "Failed to launch " << Paths::HeaderTool() << ": " << result.Error;
             EXPECT_FALSE(result.TimedOut) << "OloHeaderTool did not exit within " << kToolTimeoutMs << " ms.\n"
                                           << result.Output;
             return result;
@@ -179,8 +176,8 @@ namespace Kestrel
       protected:
         void SetUp() override
         {
-            ASSERT_TRUE(fs::exists(OLO_TEST_HEADERTOOL_EXE))
-                << "OloHeaderTool is not built at " << OLO_TEST_HEADERTOOL_EXE
+            ASSERT_TRUE(fs::exists(Paths::HeaderTool()))
+                << "OloHeaderTool is not built at " << Paths::HeaderTool()
                 << ". OloEngine-Tests depends on the OloHeaderTool target (OloEngine/tests/CMakeLists.txt).";
 
             m_Root = TempDir("fixture");

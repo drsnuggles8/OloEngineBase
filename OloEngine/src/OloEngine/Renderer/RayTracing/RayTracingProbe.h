@@ -90,13 +90,21 @@ namespace OloEngine::RayTracing
             bool IsHit = false;
             f32 Distance = 0.0f;
             glm::vec2 Barycentrics{ 0.0f }; // (b1, b2); b0 = 1 - b1 - b2
-            u32 InstanceSlot = 0;           // == instanceCustomIndex == GPU Scene instance slot
+            // The slots name records of the frame the batch was TRACED on
+            // (Result::FrameIndex). By the time the answer is read they can be
+            // dead or reused: ray-only records last only while something traces
+            // (#2167), and an animated guest changes slot with its pose. Identify
+            // what was hit by InstanceOrigin, not by looking a slot up later.
+            u32 InstanceSlot = 0; // == instanceCustomIndex == GPU Scene instance slot
             u32 PrimitiveIndex = 0;
             u32 MaterialSlot = 0;
             u32 GeometrySlot = 0;
             glm::vec2 UV{ 0.0f };
             glm::vec3 WorldNormal{ 0.0f };
             f32 WindingSign = 1.0f; // -1 when the instance basis mirrors
+            // World-space translation of the instance that was hit, as the ray
+            // query saw it.
+            glm::vec3 InstanceOrigin{ 0.0f };
             // The hit position, reconstructed CPU-side from the ray THIS batch
             // was dispatched with. Exact for the same reason TerrainGPUPicker's
             // is: no position is ever encoded, rounded or round-tripped through
@@ -169,6 +177,15 @@ namespace OloEngine::RayTracing
         // GetUnavailableReason() then says which.
         bool Dispatch(const RayTracingScene& scene, const GPUScene& gpuScene);
 
+        // Where a world-space ray starts in the TLAS's coordinates. The TLAS is
+        // built from GPU Scene's transforms, which are relative to the render
+        // origin (issue #429): 0 near the world origin, the camera's 1024 m grid
+        // cell further out.
+        [[nodiscard]] static glm::vec3 RelativeOrigin(const Ray& ray, const glm::vec3& renderOrigin)
+        {
+            return ray.Origin - renderOrigin;
+        }
+
         // Release the ring's fences and buffers. Must be called while the
         // context is still alive.
         void Shutdown();
@@ -227,9 +244,9 @@ namespace OloEngine::RayTracing
         {
             glm::vec4 DistanceAndBarycentrics{ -1.0f, 0.0f, 0.0f, 0.0f };
             glm::uvec4 Ids{ 0u };
-            glm::vec4 UVAndPad{ 0.0f };
+            glm::vec4 UVAndInstanceOriginXY{ 0.0f };
             glm::vec4 WorldNormalAndWindingSign{ 0.0f };
-            glm::vec4 LegacyDirectBasisNormal{ 0.0f };
+            glm::vec4 LegacyDirectBasisNormalAndInstanceOriginZ{ 0.0f };
         };
 
         // The probe shader's UBO. Mirrors RayTracingProbeParams, std140. uvec2
@@ -259,6 +276,8 @@ namespace OloEngine::RayTracing
             RHI::ResourceHandle Buffer{};
             u64 Fence = 0;
             u64 FrameIndex = 0;
+            // What the traced frame's transforms were relative to.
+            glm::vec3 RenderOrigin{ 0.0f };
             // The batch this slot was dispatched with, kept so a late answer
             // resolves against its own rays rather than the current ones.
             Batch Dispatched;
@@ -272,7 +291,7 @@ namespace OloEngine::RayTracing
         // the driver refused). The caller must turn that into a REASON: the
         // batch is gone either way, so a silent false reads to the tool above
         // as 'still pending' forever.
-        [[nodiscard]] bool CaptureResult(const Batch& batch);
+        [[nodiscard]] bool CaptureResult(const Batch& batch, const glm::vec3& renderOrigin);
 
         Ref<ComputeShader> m_Shader;
         bool m_ShaderLoaded = false;

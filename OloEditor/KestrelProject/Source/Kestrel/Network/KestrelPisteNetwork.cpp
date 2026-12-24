@@ -101,6 +101,27 @@ namespace Kestrel::PisteNetwork
         ++component.Revision;
     }
 
+    void CommitFits(Scene& scene, const TArray<PisteFit>& fits)
+    {
+        if (fits.IsEmpty())
+            return;
+        auto& component = Ensure(scene);
+        for (const PisteFit& fit : fits)
+        {
+            NamedPiste& piste = component.State.m_Pistes.at(fit.Piste);
+            i32 next = 0;
+            for (const Id segment : piste.Segments)
+            {
+                for (Sample& sample : component.State.m_Corridors.at(segment).Samples)
+                    sample.Height = fit.Heights[next++];
+            }
+            if (piste.Current == piste.Assessed)
+                piste.Current = fit.Assessed;
+            piste.Assessed = fit.Assessed;
+        }
+        ++component.Revision;
+    }
+
     Graph Network::BuildGraph() const
     {
         Graph result;
@@ -451,7 +472,7 @@ namespace Kestrel::PisteNetwork
                                        { return id != removing && TrailOwns(scene, ElementKind::Segment, id); });
         };
         if (dangling(to, true) || dangling(from, false))
-            return "This connection is the last way into or out of a built piste at a junction.";
+            return "Another piste starts or ends here and would lose its only way on. Change or remove that piste first.";
         return {};
     }
 

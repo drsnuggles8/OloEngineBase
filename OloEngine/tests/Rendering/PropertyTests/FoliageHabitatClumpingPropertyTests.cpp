@@ -44,9 +44,13 @@
 #include <span>
 #include "OloEngine/Containers/Array.h"
 
+#include "RenderPropertyTest.h"
+
 #include "OloEngine/Terrain/Foliage/FoliageInstanceRegistry.h"
 #include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
+#include "OloEngine/Terrain/TerrainData.h"
 #include "OloEngine/Terrain/TerrainGenerator.h"
+#include "OloEngine/Terrain/TerrainMaterial.h"
 
 #include <gtest/gtest.h>
 
@@ -57,6 +61,7 @@
 #include <cstring>
 #include <glm/gtc/constants.hpp>
 #include <limits>
+#include <map>
 #include <set>
 #include <unordered_map>
 #include <vector>
@@ -665,6 +670,30 @@ TEST(FoliageHabitatClumping, SlopeSinkLandsTheDownhillEdgeOnTheGround)
         << "a vertical face must not sink a plant to infinity";
 }
 
+TEST(FoliageHabitatClumping, FaceDownhillTurnsTheMeshesFrontDownTheSlope)
+{
+    f32 tanSlope = 0.0f;
+    const TArray<f32> heights = TiltedField(0.2f, tanSlope); // rises along +X, so downhill is -X
+    FoliageLayer layer;
+    layer.Density = 0.2f;
+    layer.FaceDownhill = true;
+
+    const auto placements = Generate(layer, 0, heights);
+    ASSERT_GT(placements.Num(), 100);
+    f32 least = 1.0f;
+    f32 most = -1.0f;
+    for (const auto& placement : placements)
+    {
+        // The foliage shaders turn the mesh's +Z to (-sin, 0, cos).
+        const f32 rotation = placement.m_Row.RotationHeight.x;
+        EXPECT_GE(std::sin(rotation), std::cos(glm::radians(20.5f))) << "a front that does not look downhill";
+        least = std::min(least, std::cos(rotation));
+        most = std::max(most, std::cos(rotation));
+    }
+    EXPECT_LT(least, -0.2f) << "every instance has the same heading";
+    EXPECT_GT(most, 0.2f) << "every instance has the same heading";
+}
+
 TEST(FoliageHabitatClumping, FlatGroundIsUnaffectedBySlopeSink)
 {
     const auto heights = FlatField(0.4f);
@@ -1004,5 +1033,93 @@ TEST(FoliageHabitatClumping, GeneratedSpeciesActuallyScatterOnGeneratedTerrain)
         // habitat rules alone — which is exactly where the defect was.
         const auto placed = Generate(layers[i], i, heights);
         EXPECT_FALSE(placed.IsEmpty()) << layers[i].Name.ToView() << ": placed nothing on a full-range ramp";
+    }
+}
+
+TEST(FoliageHabitatClumping, GroundCoverWindowsHoldExactlyTheWholeLayersPlants)
+{
+    // Ground cover (#2166) grows square by square around the camera. A square that
+    // placed its plants differently from the layer would change them on every visit.
+    f32 slope = 0.0f;
+    const auto heights = TiltedField(0.2f, slope);
+    const auto terrain = TerrainData::FromCPUHeights(kResolution, heights);
+    ASSERT_TRUE(terrain);
+    FoliageLayer layer;
+    layer.Density = 2.0f;
+    layer.ClumpStrength = 0.5f;
+    const auto whole = Generate(layer, 1u, heights);
+    ASSERT_GT(whole.Num(), 1000);
+
+    layer.CoverRadius = 20.0f;
+    EXPECT_TRUE(Generate(layer, 1u, heights).IsEmpty()) << "ground cover must not also grow over the whole terrain";
+
+    std::map<std::pair<u32, u32>, FoliageInstanceData> expected;
+    for (const auto& plant : whole)
+        expected[{ plant.m_CellX, plant.m_CellZ }] = plant.m_Row;
+    const auto cells = static_cast<u32>(std::ceil(kWorldSize / FP::SpacingForDensity(layer.Density)));
+    constexpr u32 kSquare = 11; // does not divide the grid: the last squares hang over the edge
+    TArray<FP::Placement> square;
+    sizet seen = 0;
+    for (u32 z = 0; z < cells; z += kSquare)
+    {
+        for (u32 x = 0; x < cells; x += kSquare)
+        {
+            FP::GenerateCover(layer, 1u, *terrain, nullptr, 0u, {}, kWorldSize, kWorldSize, kHeightScale,
+                              { { x, z }, { x + kSquare, z + kSquare } }, square);
+            for (const auto& plant : square)
+            {
+                const auto found = expected.find({ plant.m_CellX, plant.m_CellZ });
+                ASSERT_NE(found, expected.end());
+                ASSERT_EQ(std::memcmp(&found->second, &plant.m_Row, sizeof(plant.m_Row)), 0);
+                ++seen;
+            }
+        }
+    }
+    EXPECT_EQ(seen, expected.size());
+}
+
+TEST(FoliageHabitatClumping, GroundCoverThinsOnceWherePaintAndTheGameBothExclude)
+{
+    // The game's own exclusion (a built run, say) goes into the painted channel as a maximum for a
+    // whole layer. Ground cover reads the two apart, and must not thin where they overlap twice.
+    OLO_ENSURE_GPU_OR_SKIP(); // a painted material makes its textures with its CPU copy
+    constexpr u32 kSplat = 16;
+    constexpr u8 kHalf = 64; // half of the default threshold: every second plant stays
+    f32 slope = 0.0f;
+    const auto heights = TiltedField(0.0f, slope);
+    const auto terrain = TerrainData::FromCPUHeights(kResolution, heights);
+    ASSERT_TRUE(terrain);
+    TerrainMaterial material;
+    material.InitializeCPUSplatmaps(kSplat);
+    auto& plane = material.GetSplatmapData(0);
+    ASSERT_EQ(plane.Num(), static_cast<i32>(kSplat * kSplat * 4));
+    TArray<u8> game;
+    for (u32 i = 0; i < kSplat * kSplat; ++i)
+    {
+        plane[static_cast<i32>(i * 4 + 1)] = kHalf;
+        // Weaker than the paint, as strong, stronger, and none.
+        game.Add(static_cast<u8>((i % 4) * 32));
+    }
+    FoliageLayer layer;
+    layer.Density = 2.0f;
+    layer.ExclusionSplatmapChannel = 1;
+
+    auto masks = FP::SnapshotMasks(&material);
+    FP::ApplyExclusion(masks, 1u, game);
+    TArray<FP::Placement> whole;
+    FP::GenerateLayer(layer, 1u, heights, kResolution, masks, kWorldSize, kWorldSize, kHeightScale, whole);
+    const auto unpainted = Generate(layer, 1u, heights);
+    ASSERT_GT(whole.Num(), unpainted.Num() / 4) << "the paint removes everything, so the test sees nothing";
+    ASSERT_LT(whole.Num(), unpainted.Num() * 3 / 4);
+
+    layer.CoverRadius = 20.0f;
+    const auto cells = static_cast<u32>(std::ceil(kWorldSize / FP::SpacingForDensity(layer.Density)));
+    TArray<FP::Placement> cover;
+    FP::GenerateCover(layer, 1u, *terrain, &material, 1u, game, kWorldSize, kWorldSize, kHeightScale, { { 0u, 0u }, { cells, cells } }, cover);
+    ASSERT_EQ(cover.Num(), whole.Num());
+    for (i32 i = 0; i < whole.Num(); ++i)
+    {
+        ASSERT_EQ(cover[i].m_CellX, whole[i].m_CellX);
+        ASSERT_EQ(cover[i].m_CellZ, whole[i].m_CellZ);
     }
 }

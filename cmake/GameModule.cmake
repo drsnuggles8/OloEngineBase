@@ -10,7 +10,11 @@
 #   olo_add_game_module(Kestrel
 #       NAMESPACE Kestrel
 #       SOURCES Kestrel/KestrelModule.cpp ...
-#       TEST_SOURCES Tests/KestrelTestMain.cpp ...)
+#       TEST_MAIN Tests/KestrelTestMain.cpp
+#       TEST_SOURCES Tests/KestrelProbeSceneTest.cpp ...)
+#
+# TEST_MAIN alone is compiled with OLO_TEST_EDITOR_ROOT and OLO_GAME_PROJECT_DIR, and hands those
+# paths to the other tests through functions.
 #
 # which creates
 #
@@ -18,7 +22,7 @@
 #                             the module's OWN generated files and nothing else: no game type ever
 #                             reaches OloEngine's generated sources or OloEngine-ScriptCore.
 #   <Name>-GameModule         the static library, linking OloEngine PUBLIC.
-#   <Name>-Tests              a GoogleTest executable (only with BUILD_TESTS and TEST_SOURCES).
+#   <Name>-Tests              a GoogleTest executable (only with BUILD_TESTS and TEST_MAIN).
 #                             OloEngine-Tests never depends on it or on the module.
 #
 # What belongs in a module and what belongs in OloEngine/: docs/guides/native-game-module.md.
@@ -60,7 +64,7 @@ endfunction()
 # below is relative to that directory, which is also the module's header scan root and its include
 # root (so a component in Source/Kestrel/Probe/Foo.h is included as "Kestrel/Probe/Foo.h").
 function(olo_add_game_module name)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "" "NAMESPACE;SCRIPT_GENERATED_DIR" "SOURCES;TEST_SOURCES")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "NAMESPACE;SCRIPT_GENERATED_DIR;TEST_MAIN" "SOURCES;TEST_SOURCES")
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "olo_add_game_module(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
     endif()
@@ -71,6 +75,11 @@ function(olo_add_game_module name)
     endif()
     if(NOT arg_SOURCES)
         message(FATAL_ERROR "olo_add_game_module(${name}): SOURCES is required")
+    endif()
+    if(BUILD_TESTS AND arg_TEST_SOURCES AND NOT arg_TEST_MAIN)
+        message(FATAL_ERROR
+            "olo_add_game_module(${name}): TEST_SOURCES needs TEST_MAIN, the file with main() and the "
+            "tests' path functions")
     endif()
     if(NOT arg_NAMESPACE)
         if(NOT name MATCHES "^[A-Za-z_][A-Za-z0-9_]*$")
@@ -209,17 +218,21 @@ function(olo_add_game_module name)
     set_property(GLOBAL PROPERTY OLO_GAME_MODULE_SCRIPT_GENERATED_DIR "${_cs_out}")
 
     # ── The module's tests ───────────────────────────────────────────────────────────────────
-    if(BUILD_TESTS AND arg_TEST_SOURCES)
+    if(BUILD_TESTS AND arg_TEST_MAIN)
         find_package(GTest CONFIG REQUIRED)
-        add_executable(${name}-Tests ${arg_TEST_SOURCES})
+        add_executable(${name}-Tests "${arg_TEST_MAIN}" ${arg_TEST_SOURCES}
+            # A crash writes a dump and never opens a window (every test executable has this).
+            "${CMAKE_SOURCE_DIR}/OloEngine/tests/CrashDialogGuard.cpp"
+            "${CMAKE_SOURCE_DIR}/OloEngine/tests/CrashDialogGuardTest.cpp")
         olo_set_compiler_options(${name}-Tests)
         olo_set_common_definitions(${name}-Tests)
         olo_set_common_include_directories(${name}-Tests)
         target_link_libraries(${name}-Tests PRIVATE ${name}-GameModule GTest::gtest)
-        target_compile_definitions(${name}-Tests PRIVATE
-            _CRT_SECURE_NO_WARNINGS
-            # Where the editor's asset root and the repository are, so a test never depends on
-            # the working directory it was started from (ADR 0003).
+        target_compile_definitions(${name}-Tests PRIVATE _CRT_SECURE_NO_WARNINGS)
+        # Where the editor's asset root and the repository are, so a test never depends on the
+        # working directory it was started from (ADR 0003). For TEST_MAIN alone: on the target they
+        # would cost every test object its direct compiler-cache hit from another worktree (#1574).
+        set_property(SOURCE "${arg_TEST_MAIN}" APPEND PROPERTY COMPILE_DEFINITIONS
             "OLO_TEST_EDITOR_ROOT=\"${CMAKE_SOURCE_DIR}/OloEditor\""
             "OLO_GAME_PROJECT_DIR=\"${CMAKE_SOURCE_DIR}/OloEditor/${OLO_GAME_PROJECT}\"")
         if(MSVC)

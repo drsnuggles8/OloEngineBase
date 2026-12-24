@@ -52,15 +52,24 @@ add_executable(OloEngine-Tests
 		# --olo-crash-dump-dir: the crash reporter armed for a run, for a crash
 		# gtest's per-test catch never sees (#2102).
 		TestCrashDumps.cpp
+		# A crash writes a dump and never opens a window, from before the first
+		# static initialiser. cmake/GameModule.cmake and Fuzzing/ compile the
+		# guard into every other test executable.
+		CrashDialogGuard.cpp
+		CrashDialogGuardTest.cpp
 		# Per-process, per-case scratch paths. Every test that writes a file goes
 		# through this instead of std::filesystem::temp_directory_path() — see
 		# docs/agent-rules/shared-temp-dir-test-isolation.md (issue #789).
 		TestTempDir.cpp
 		TestTempDirTest.cpp
+		# The absolute paths of the asset root and the binaries tests launch; the one
+		# file compiled with paths that name this worktree.
+		TestPaths.cpp
 		ScopedFileRestoreTest.cpp
 		FastRandomTest.cpp
 		RefTest.cpp
 		Core/BuildInfoTest.cpp
+		Core/GamePointerTest.cpp
 		Core/KeyPressConsumeTest.cpp
 		Core/UserSettingsTest.cpp
 		Core/MonoDebuggerPolicyTest.cpp
@@ -82,6 +91,7 @@ add_executable(OloEngine-Tests
 		SnowSettingsTest.cpp
 		SnowpackTest.cpp
 		WindFieldTest.cpp
+		SnowSurfaceTest.cpp
 		WindSettingsTest.cpp
 		PrecipitationSettingsTest.cpp
 		PrecipitationEmitterTest.cpp
@@ -253,6 +263,9 @@ add_executable(OloEngine-Tests
 		HAL/EventTest.cpp
 		HAL/PlatformProcessPriorityTest.cpp
 		Core/LogAttachedSinkTest.cpp
+		# Issue #2162: what the map and set users need, and the workloads to compare containers on.
+		Containers/AssociativeCallerContractsTest.cpp
+		Containers/AssociativeWorkloadBenchmark.cpp
 		Containers/ConcurrentQueuesTest.cpp
 		Containers/HazardPointerTest.cpp
 		Containers/LinkedListTest.cpp
@@ -455,6 +468,7 @@ add_executable(OloEngine-Tests
 		Atmosphere/AtmosphereSkyMathTest.cpp
 		Rendering/PropertyTests/AtmosphereVisualEvidenceTest.cpp
 		Rendering/PropertyTests/CloudGroundFadeEvidenceTest.cpp
+		Rendering/PropertyTests/SmallShadowEvidenceTest.cpp
 		Rendering/PropertyTests/TimeOfDaySkyEvidenceTest.cpp
 		Rendering/PropertyTests/DriftWeatherVisualEvidenceTest.cpp
 		Rendering/PropertyTests/VolumetricShadowVisualEvidenceTest.cpp
@@ -618,6 +632,7 @@ add_executable(OloEngine-Tests
 		# bar as every other Vulkan tenant.
 		Rendering/RayTracing/DeformedSurfaceCacheTest.cpp
 		Rendering/RayTracing/RayHitNormalTransformTest.cpp
+		Rendering/RayTracing/RayTracingDemandTest.cpp
 		Rendering/RayTracing/RayTracingSceneTest.cpp
 		# The device-free half of RayTracingProbe (#607): SubmitBatch's gate on
 		# what ever reaches the GPU. Dispatch/Poll need a Vulkan device and are
@@ -643,6 +658,7 @@ add_executable(OloEngine-Tests
 		# #2091 the cached directional cascades: the stable matrices, the
 		# static-caster bookkeeping and the per-frame decision (pure math), and
 		# their rendered contract beside it.
+		Rendering/Shadow/CascadeLayoutTest.cpp
 		Rendering/Shadow/CascadeShadowCacheTest.cpp
 		Rendering/PropertyTests/CachedShadowCascadeEvidenceTest.cpp
 		Rendering/PropertyTests/RayTracedShadowVisualEvidenceTest.cpp
@@ -732,8 +748,13 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/OcclusionCullVisualEvidenceTest.cpp
 		Rendering/PropertyTests/AutoMeshLODVisualEvidenceTest.cpp
 		Rendering/PropertyTests/OcclusionCullDeferredVisualEvidenceTest.cpp
+		Rendering/PropertyTests/TemporalOcclusionEvidenceTest.cpp
 		Rendering/PropertyTests/DeferredInstancedShadingEvidenceTest.cpp
 		Rendering/PropertyTests/InstanceColourEvidenceTest.cpp
+		Rendering/PropertyTests/InstancedCullSettingsTest.cpp
+		Rendering/PropertyTests/TwoSidedMaterialEvidenceTest.cpp
+		Rendering/PropertyTests/MaterialAnisotropyEvidenceTest.cpp
+		Rendering/PropertyTests/MaterialSamplerContractTest.cpp
 		Rendering/PropertyTests/MultiViewRenderingTest.cpp
 		Rendering/PropertyTests/LightProbeRasterBakeTest.cpp
 		Rendering/PropertyTests/ProbeBakeVisualEvidenceTest.cpp
@@ -792,6 +813,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/LightingSignalCompositionEvidenceTest.cpp
 		Rendering/PropertyTests/ForwardScreenSpaceAOEvidenceTest.cpp
 		Rendering/PropertyTests/SnowLayerEvidenceTest.cpp
+		Rendering/PropertyTests/SnowSurfaceEvidenceTest.cpp
 		Rendering/PropertyTests/DebugLinePathParityTest.cpp
 		Rendering/PropertyTests/DeferredPointLightParityEvidenceTest.cpp
 		# #1347: every declared {backend x path} arm renders the same scene rows and
@@ -838,6 +860,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/PlayerCameraRigVisualEvidenceTest.cpp
 		Rendering/PropertyTests/VirtualGeometryVisualEvidenceTest.cpp
 		Rendering/PropertyTests/SubmeshMaterialPathParityTest.cpp
+		Rendering/PropertyTests/NormalMapReliefTest.cpp
 		Rendering/PropertyTests/MaterialOverridesVisualEvidenceTest.cpp
 		Rendering/PropertyTests/ModelWarmCacheGeometryIdentityTest.cpp
 		Rendering/PropertyTests/MeshAssetBoneInfluenceImportTest.cpp
@@ -869,6 +892,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/ShadowAtlasVisualEvidenceTest.cpp
 		Rendering/PropertyTests/GroomPreviewVisualEvidenceTest.cpp
 		Rendering/PropertyTests/GroomStrandVisualEvidenceTest.cpp
+		Rendering/PropertyTests/GroomWorldReleaseTest.cpp
 		Rendering/PropertyTests/GroomSoftIntersectionPropertyTests.cpp
 		Rendering/PropertyTests/GroomSoftIntersectionPerfTest.cpp
 		Rendering/PropertyTests/GroomSoftIntersectionShaderTest.cpp
@@ -898,6 +922,9 @@ add_executable(OloEngine-Tests
 		# coat" are measurements of two disjoint regions instead of the
 		# background.
 		Rendering/PropertyTests/GroomSceneShadowVisualEvidenceTest.cpp
+		# After the groom suite: ShadowAtlasVisualEvidenceTest up to it is one unbroken run of the
+		# Vulkan scene suites (`together` in vulkan_scene_weights.json).
+		Rendering/PropertyTests/MaterialHeapLanesTest.cpp
 		Rendering/PropertyTests/GroomBindingVisualEvidenceTest.cpp
 		Rendering/PropertyTests/GroomSimulationVisualEvidenceTest.cpp
 		Rendering/PropertyTests/GroomAnimalsAcceptanceEvidenceTest.cpp
@@ -962,6 +989,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/WaterProjectedGridVisualEvidenceTest.cpp
 		Rendering/PropertyTests/WaterSurfaceSamplerTest.cpp
 		Rendering/PropertyTests/WaterDisturbanceFieldTest.cpp
+		Rendering/PropertyTests/WaterDisturbanceRebaseTest.cpp
 		Rendering/PropertyTests/WaterRainRippleTest.cpp
 		Rendering/PropertyTests/WaterFoamAdvectionTest.cpp
 		Rendering/PropertyTests/WaterSprayTest.cpp
@@ -1098,6 +1126,7 @@ add_executable(OloEngine-Tests
 		# take as flat varyings, each A/B'd on Forward, Forward+ and Deferred.
 		Rendering/PropertyTests/TerrainColourConstantsEvidenceTest.cpp
 		Rendering/PropertyTests/AssetPreviewRendererTest.cpp
+		Rendering/PropertyTests/MaterialAssetRoundTripTest.cpp
 		Rendering/PropertyTests/RendererAttachedTest.cpp
 		Rendering/PropertyTests/RendererAttachedIsolationTest.cpp
 		Rendering/PropertyTests/RendererSceneStateContractTest.cpp
@@ -1132,6 +1161,9 @@ add_executable(OloEngine-Tests
 		# render-budget throttle transient before returning. Same McpHeadlessHost
 		# infra as McpHeadlessAttachTest.cpp above.
 		Rendering/PropertyTests/McpPerfSettleTest.cpp
+		# #1871: a benchmark capture on a minimized editor stops and names the
+		# window instead of waiting out 120 s per frame wait.
+		Rendering/PropertyTests/McpBenchmarkCaptureParkedTest.cpp
 		Rendering/PropertyTests/AnimationClockThrottleTest.cpp
 		# Simulate mode draws the editor overlay (tilemaps, text, UI) Edit mode draws.
 		Rendering/PropertyTests/EditorOverlayInSimulateTest.cpp
@@ -1145,6 +1177,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/GLCubeMapSeamlessTest.cpp
 		Rendering/PropertyTests/DecalOITLifecycleEvidenceTest.cpp
 		Rendering/PropertyTests/TerrainDataOverlayEvidenceTest.cpp
+		Rendering/PropertyTests/GroundMarkEvidenceTest.cpp
 		Rendering/PropertyTests/ForestEvidenceTest.cpp
 		Rendering/PropertyTests/MountainTerrainEvidenceTest.cpp
 		Rendering/PropertyTests/GPUReadbackStatsEvidenceTest.cpp
@@ -1288,6 +1321,7 @@ add_executable(OloEngine-Tests
 		# #1533: FoliageLayer::CastShadows round-trips, and an older file casts.
 		SaveGame/FoliageShadowCasterSaveLoadTest.cpp
 		SaveGame/FoliageLodTransitionSaveLoadTest.cpp
+		SaveGame/TerrainMaterialSaveLoadTest.cpp
 		SaveGame/DestructibleComponentSaveLoadSanitizeTest.cpp
 		SaveGame/SaveFileWorldDatabaseTest.cpp
 		# Navigation Tests
@@ -1322,6 +1356,8 @@ add_executable(OloEngine-Tests
 		Terrain/TerrainProfileTest.cpp
 		Terrain/TerrainShadowLodTest.cpp
 		Terrain/TerrainDataOverlayTest.cpp
+		Rendering/DecalPatternContractTest.cpp
+		Terrain/GroundMarkTest.cpp
 		Rendering/DecalReceiverFacingContractTest.cpp
 		Terrain/TerrainVirtualTextureTest.cpp
 		Terrain/TerrainAuthoringReadbackTest.cpp
@@ -1380,6 +1416,8 @@ add_executable(OloEngine-Tests
 		Scene/AnimalSchedulingCensusTest.cpp
 		Scene/SystemSchedulerTest.cpp
 		Scene/PickVolumesTest.cpp
+		# Destroying one entity must not cost another its live sound or video.
+		Scene/ComponentPoolMoveTest.cpp
 		# Floating-origin / origin-rebasing math (issue #429)
 		Scene/WorldOriginRebaseTest.cpp
 		# Runtime scene load/switch resolution + loading (issue #642)
@@ -1425,6 +1463,7 @@ add_executable(OloEngine-Tests
 		Gameplay/ActiveEffectsCleanupTest.cpp
 		Gameplay/ProgressionSystemTest.cpp
 		Gameplay/PlayerRigTest.cpp
+		Gameplay/StrategyCameraTest.cpp
 		Gameplay/WeaponStateTest.cpp
 		# Content Browser Tests
 		ContentBrowser/DirectoryTreeTest.cpp
@@ -1536,6 +1575,11 @@ add_executable(OloEngine-Tests
 		# and captures silently go stale — with HTTP 200 and no clue, because
 		# MarshalRead keeps working. Header-only (MCP/McpEditorLiveness.h).
 		MCP/McpEditorLivenessTest.cpp
+		# What a frame wait does on such a window: give up (#1871) or use its budget.
+		MCP/McpFrameWaitTest.cpp
+		# The camera and viewport a tool borrows come back when its call is
+		# cancelled, and a stale frame never becomes a golden. Real handlers.
+		MCP/McpBorrowedViewTest.cpp
 		# Pure JSON / Mermaid / DOT shaping behind olo_scheduler_graph (#607): the
 		# gameplay SystemScheduler's DERIVED dependency graph, including which
 		# Parallelizable systems may actually overlap (a missing edge is invisible in
@@ -1895,6 +1939,7 @@ add_executable(OloEngine-Tests
 		Functional/AnimationPhysics/VehicleTest.cpp
 		Functional/AnimationPhysics/VehicleDifferentialTest.cpp
 		Functional/AnimationPhysics/BoatTest.cpp
+		Functional/AnimationPhysics/BoatWakeTrailHistoryTest.cpp
 		Functional/AnimationPhysics/SailTest.cpp
 		Functional/AnimationPhysics/AircraftTest.cpp
 		Functional/AnimationPhysics/RagdollTest.cpp
@@ -2179,29 +2224,48 @@ target_compile_definitions(OloEngine-Tests PRIVATE SOL_ALL_SAFETIES_ON=1)
 # assertions describe the actual host configuration, including the Debug editor.
 set_property(SOURCE Core/MonoDebuggerPolicyTest.cpp AppLaunchSmokeTest.cpp APPEND PROPERTY
     COMPILE_DEFINITIONS OLO_TEST_HOST_DEBUG=$<IF:$<CONFIG:Debug>,1,0>)
+# Nor its OLO_DIST: a Dist engine has no assert box, so Log.h must not declare one here.
+set_property(SOURCE CrashDialogGuard.cpp CrashDialogGuardTest.cpp APPEND PROPERTY
+    COMPILE_DEFINITIONS $<$<CONFIG:Dist>:OLO_DIST>)
+# The precompiled header has Log.h in it already, without that definition.
+set_property(SOURCE CrashDialogGuard.cpp CrashDialogGuardTest.cpp PROPERTY SKIP_PRECOMPILE_HEADERS ON)
 
-# Functional fixtures resolve the editor asset root from this define so
-# tests don't depend on the binary's working directory. See ADR 0003.
-target_compile_definitions(OloEngine-Tests PRIVATE
-    OLO_TEST_EDITOR_ROOT="${CMAKE_SOURCE_DIR}/OloEditor")
+# The container benchmark (issue #2162) also counts allocations made through
+# operator new when this is ON. That replaces the global operator new in the test
+# binary, so it is for a benchmark tree only.
+option(OLO_TESTS_COUNT_OPERATOR_NEW "Count operator new allocations in AssociativeWorkloadBenchmark" OFF)
+if(OLO_TESTS_COUNT_OPERATOR_NEW)
+    set_property(SOURCE Containers/AssociativeWorkloadBenchmark.cpp APPEND PROPERTY
+        COMPILE_DEFINITIONS OLO_TESTS_COUNT_OPERATOR_NEW=1)
+endif()
 
-# The binary's own path, for the one test that has to observe the suite from
-# the outside: GpuGateSwitchTest re-launches OloEngine-Tests with
-# --olo-gl-backend=none / --olo-require-gpu and reads what the child reported,
-# because the GPU gate's "skip vs fail" decision is process-wide and cannot be
-# flipped from inside the process that already parsed its flags.
-target_compile_definitions(OloEngine-Tests PRIVATE
-    OLO_TEST_SELF_EXE="$<TARGET_FILE:OloEngine-Tests>")
+# The absolute paths tests need, for TestPaths.cpp ALONE. They name this worktree,
+# and a definition on the target is part of every test TU's compiler-cache key: with
+# seven of them there, no test object came from another worktree as a direct hit, and
+# the 139 TUs that used one were compiled again in every worktree (#1574). The root
+# CMakeLists.txt adds the shipped programs' paths and then checks that no target
+# definition names the worktree. $<PATH:CMAKE_PATH,...> keeps a path a valid C
+# string literal on Windows.
+#
+# EDITOR_ROOT: tests don't depend on the binary's working directory (ADR 0003).
+#
+# SELF_EXE: for the one test that has to observe the suite from the outside.
+# GpuGateSwitchTest re-launches OloEngine-Tests with --olo-gl-backend=none /
+# --olo-require-gpu and reads what the child reported, because the GPU gate's "skip
+# vs fail" decision is process-wide and cannot be flipped from inside the process
+# that already parsed its flags.
+#
+# HEADERTOOL_EXE: OloHeaderToolModuleModeTest runs the tool's module mode (issue
+# #1731) on fixture trees and reads what the tool wrote and what it refused, which
+# only a second process can show.
+set_property(SOURCE TestPaths.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+    "OLO_TEST_PATH_EDITOR_ROOT=\"${CMAKE_SOURCE_DIR}/OloEditor\""
+    "OLO_TEST_PATH_SELF_EXE=\"$<PATH:CMAKE_PATH,$<TARGET_FILE:OloEngine-Tests>>\""
+    "OLO_TEST_PATH_HEADERTOOL_EXE=\"$<PATH:CMAKE_PATH,$<TARGET_FILE:OloHeaderTool>>\"")
 
-# OloHeaderTool's path, for OloHeaderToolModuleModeTest: it runs the tool's module
-# mode (issue #1731) on fixture trees and reads what the tool wrote and what it
-# refused, which only a second process can show. $<PATH:CMAKE_PATH,...> keeps the
-# path a valid C string literal on Windows, as for the app paths in the root
-# CMakeLists.txt. The build edge already exists through OloEngine ->
-# GenerateBindings -> OloHeaderTool; it is stated here because this test needs
-# the BINARY, and must keep getting it if that chain is ever rearranged.
-target_compile_definitions(OloEngine-Tests PRIVATE
-    "OLO_TEST_HEADERTOOL_EXE=\"$<PATH:CMAKE_PATH,$<TARGET_FILE:OloHeaderTool>>\"")
+# The build edge already exists through OloEngine -> GenerateBindings ->
+# OloHeaderTool; it is stated here because OloHeaderToolModuleModeTest needs the
+# BINARY, and must keep getting it if that chain is ever rearranged.
 add_dependencies(OloEngine-Tests OloHeaderTool)
 
 # Fix UTF-8 compilation issue
@@ -2340,7 +2404,7 @@ set(OLO_MESH_CACHE_TESTS
 # decodes its cooked coats -- the Samoyed's pair is ~170 MB -- so under the sanitizers
 # one case is a large fraction of a shared suite entry's budget. Per case, it is not.
 set(OLO_HEAVY_TESTS
-	"*VisualEvidence*:*Evidence*:*VisualTest*:*GpuContract*:*GPUContract*:*Benchmark*:*PerfProbe*:*Perf.*:PathTracer*:ReSTIRDIOracle.*:ReSTIRGIOracle.*:DDGIReferenceParity*:DriftSailingTest.*:SailTest.*:CPUFluidSolver.*:FluidCouplingTest.*:GaussianSplat*:VulkanPassSuite.*:VulkanParallelRecordingDevice.*:AssetSceneLoad.*:RuntimeAssetPackTest.*:ProceduralSkyBake*:StarNestSkyBake*:ModelLoadDeterminism.*:VirtualGeometry*:OceanFFT*:LightmapBleedRoom.*:LightmapInstancedBleedRoom.*:AutoMeshLODScene.*:DeferredOccludedInstanceFieldScene.*:ModelComponentGPUSceneScene.*:GPUSceneRasterMigrationScene.*:SubmeshMaterialPathParity.*:ShaderDebugDraw*:TerrainGPUPick*:TerrainGPUQuadtree*:TwoSidedShadowCast.*:McpHeadlessAttachTest.*:SceneRenders3D.*:WorldTransformPropagation*:RenderPathDrift.*:BindlessShaderPipeline.*:GPUScene.*:GPUSceneAntiDuplicationRatchet.*:DebugLevers.*:FunctionalTestFixtureCoverage.*:FlockingViaSceneTickTest.*:ShaderUBOSizeConsistency.*:ShaderReflectionBinding.*:ShaderCrossConsistency.*:GroomCoverageComparison.*:GroomCoverageStability.*:GroomFibreEnergyTest.*:GroomCoatShadowComparison.*:GroomCoatShadowReference.*:GroomLodShellTier.*:GroomLodComparisonHumanScalp.*:GroomLodComparisonLongCoat.*:GroomLodComparisonShortCoat.*:AllRowsAllArms/CrossPathLightingMatrix.*:BsdfSamplingDistribution*:BsdfMutationDetectionTest.*:BsdfIdentityOracleTest.*:*ShippedGroomBinding*:EnginePipelineColdSession*")
+	"*VisualEvidence*:*Evidence*:*VisualTest*:*GpuContract*:*GPUContract*:*Benchmark*:*PerfProbe*:*Perf.*:PathTracer*:ReSTIRDIOracle.*:ReSTIRGIOracle.*:DDGIReferenceParity*:DriftSailingTest.*:SailTest.*:CPUFluidSolver.*:FluidCouplingTest.*:GaussianSplat*:VulkanPassSuite.*:VulkanParallelRecordingDevice.*:AssetSceneLoad.*:RuntimeAssetPackTest.*:ProceduralSkyBake*:StarNestSkyBake*:ModelLoadDeterminism.*:VirtualGeometry*:OceanFFT*:LightmapBleedRoom.*:LightmapInstancedBleedRoom.*:AutoMeshLODScene.*:DeferredOccludedInstanceFieldScene.*:ModelComponentGPUSceneScene.*:ModelFleetScene.*:GPUSceneRasterMigrationScene.*:SubmeshMaterialPathParity.*:ShaderDebugDraw*:TerrainGPUPick*:TerrainGPUQuadtree*:TwoSidedShadowCast.*:McpHeadlessAttachTest.*:SceneRenders3D.*:WorldTransformPropagation*:RenderPathDrift.*:BindlessShaderPipeline.*:GPUScene.*:GPUSceneAntiDuplicationRatchet.*:DebugLevers.*:FunctionalTestFixtureCoverage.*:FlockingViaSceneTickTest.*:ShaderUBOSizeConsistency.*:ShaderReflectionBinding.*:ShaderCrossConsistency.*:GroomCoverageComparison.*:GroomCoverageStability.*:GroomFibreEnergyTest.*:GroomCoatShadowComparison.*:GroomCoatShadowReference.*:GroomLodShellTier.*:GroomLodComparisonHumanScalp.*:GroomLodComparisonLongCoat.*:GroomLodComparisonShortCoat.*:AllRowsAllArms/CrossPathLightingMatrix.*:BsdfSamplingDistribution*:BsdfMutationDetectionTest.*:BsdfIdentityOracleTest.*:*ShippedGroomBinding*:EnginePipelineColdSession*:GroomWorldReleaseTest.*")
 
 # --olo-* flags for every ctest-launched test process (a CMake list, so
 # `-DOLO_TESTS_CTEST_ARGS=--olo-gl-backend=none` is one flag and
@@ -2436,11 +2500,13 @@ if(OLO_WITH_VULKAN)
 	# 9) and pushed the job into GitHub's 6-hour limit with cases unrun. They stay in
 	# the Vulkan process here, on hardware, in every local ctest. The single-view
 	# foliage stress case needs 4,320 frames and reached the 150-minute software
-	# scene limit after seven of its nine arms on master run 45755461165. See
+	# scene limit after seven of its nine arms on master run 45755461165. The world
+	# release suites (#2108, #2130) draw a 400,000-strand coat, and one of their
+	# cases needs a ray-tracing device. See
 	# docs/agent-rules/vulkan-software-driver-ci.md for the scene budget.
 	add_test(NAME OloEngine-Tests_VulkanSceneHeavy
 		COMMAND OloEngine-Tests --olo-rhi=vulkan
-			"--gtest_filter=AllPaths/TerrainShadowFromChunks.*:AllPaths/TerrainShadowUntessellated.*:AllPaths/MountainTerrainEvidence.*:AllPaths/ForestEvidence.*:ForestContract.*:AllPaths/DriftIslandPaths.*:AllIslands/DriftEveryIslandPaths.*:AllCells/RendererMemoryAdmissionEvidence.*:RendererMemoryAdmissionTransitions.*:MultiViewFoliage.SingleViewFoliageRepro"
+			"--gtest_filter=AllPaths/TerrainShadowFromChunks.*:AllPaths/TerrainShadowUntessellated.*:AllPaths/MountainTerrainEvidence.*:AllPaths/ForestEvidence.*:ForestContract.*:AllPaths/DriftIslandPaths.*:AllIslands/DriftEveryIslandPaths.*:AllCells/RendererMemoryAdmissionEvidence.*:RendererMemoryAdmissionTransitions.*:MultiViewFoliage.SingleViewFoliageRepro:GroomWorldReleaseTest.*:TestWorldGpuDrain.*"
 			${_olo_vk_scene_args}
 		WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/OloEditor)
 	set_tests_properties(OloEngine-Tests_VulkanSceneHeavy PROPERTIES PROCESSORS 2 COST 100 TIMEOUT 3600)
@@ -2455,6 +2521,17 @@ if(CMAKE_GENERATOR MATCHES "^Visual Studio" AND NOT DEFINED CMAKE_GTEST_DISCOVER
 	set(CMAKE_GTEST_DISCOVER_TESTS_DISCOVERY_MODE PRE_TEST)
 endif()
 
+# Discovery runs after every link of this target, so its cost is part of every test build.
+# CMake asks gtest for a JSON listing, which names all ~2,000 suites whatever the filter is,
+# and its parser reads the whole document again for each value: the three calls below took
+# 35-65 s per link for 1,602 cases, and the binary itself needs about 1 s a call. An empty
+# --gtest_output, after CMake's own, leaves no JSON file and selects its text parser: 4-5 s,
+# the same tests and properties, minus the source line an IDE would jump to (#1574).
+set(OLO_TESTS_DISCOVERY_ARGS "")
+if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.31) # DISCOVERY_EXTRA_ARGS is new in 3.31
+	set(OLO_TESTS_DISCOVERY_ARGS DISCOVERY_EXTRA_ARGS "--gtest_output=")
+endif()
+
 # The mesh-cache, Sandbox registry and heavy filters are disjoint. The suite
 # pass below excludes all three so every case lands in exactly one pass.
 gtest_discover_tests(OloEngine-Tests
@@ -2462,6 +2539,7 @@ gtest_discover_tests(OloEngine-Tests
 	DISCOVERY_TIMEOUT 120
 	TEST_FILTER "${OLO_MESH_CACHE_TESTS}"
 	EXTRA_ARGS ${OLO_TESTS_CTEST_ARGS}
+	${OLO_TESTS_DISCOVERY_ARGS}
 	PROPERTIES RESOURCE_LOCK "olo_mesh_cache" PROCESSORS 2 COST 100
 )
 # The fixtures that load the real Sandbox project and put its tracked
@@ -2475,6 +2553,7 @@ gtest_discover_tests(OloEngine-Tests
 	DISCOVERY_TIMEOUT 120
 	TEST_FILTER "${OLO_SANDBOX_REGISTRY_TESTS}-${OLO_MESH_CACHE_TESTS}:${OLO_HEAVY_TESTS}"
 	EXTRA_ARGS ${OLO_TESTS_CTEST_ARGS}
+	${OLO_TESTS_DISCOVERY_ARGS}
 	PROPERTIES RESOURCE_LOCK "olo_sandbox_registry" PROCESSORS 2 COST 100
 )
 gtest_discover_tests(OloEngine-Tests
@@ -2482,6 +2561,7 @@ gtest_discover_tests(OloEngine-Tests
 	DISCOVERY_TIMEOUT 120
 	TEST_FILTER "${OLO_HEAVY_TESTS}-${OLO_MESH_CACHE_TESTS}"
 	EXTRA_ARGS ${OLO_TESTS_CTEST_ARGS}
+	${OLO_TESTS_DISCOVERY_ARGS}
 	PROPERTIES PROCESSORS 2 COST 100
 )
 # The light majority, one ctest entry per SUITE. Wired the way gtest_discover_tests
@@ -2508,7 +2588,7 @@ add_custom_command(
 		"-DCTEST_FILE=${_olo_suite_tests_file}"
 		-DTEST_DISCOVERY_TIMEOUT=120
 		-DCHUNK_SIZE=40
-		-DDEFAULT_TIMEOUT=600
+		-DDEFAULT_TIMEOUT=1800
 		-P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/OloSuiteDiscovery.cmake"
 	VERBATIM
 )

@@ -16,7 +16,7 @@ namespace OloEngine
     /// the one this tick actually ended at rather than the one it started from.
     struct BoatWakeSample
     {
-        glm::vec2 m_WorldXZ{ 0.0f };   ///< hull centre, absolute world XZ
+        glm::vec2 m_WorldXZ{ 0.0f };   ///< hull centre, world XZ in the scene's rebased frame
         glm::vec2 m_ForwardXZ{ 0.0f }; ///< unit horizontal heading at that moment
         f32 m_ForwardSpeed = 0.0f;     ///< signed m/s along m_ForwardXZ
         f32 m_TimeSeconds = 0.0f;      ///< scene simulation time of the sample
@@ -107,6 +107,15 @@ namespace OloEngine
             m_Head = 0;
             m_Count = 0;
             m_Evicted = 0;
+        }
+
+        /// Move every recorded pose by `shiftXZ`, for Scene::RebaseOrigin. The
+        /// samples are world positions: left behind, the next hull sweep and the
+        /// arms would span the whole shift until the history aged out.
+        void Rebase(const glm::vec2& shiftXZ) noexcept
+        {
+            for (u32 i = 0; i < m_Count; ++i)
+                m_Samples[i].m_WorldXZ += shiftXZ;
         }
 
       private:

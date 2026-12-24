@@ -58,21 +58,26 @@ Also get the ray/plane intersection sign right: the in-plane offset from the
 pivot is `pivotToCam - offLen * vertexToCam` (derive it — `X = camera -
 offLen*vertexToCam`, offset `= X - pivot`), not the negation.
 
-## 3. Anchor the card so the bounding sphere RESTS ON the ground — never trust the mesh's baked centre.y
+## 3. Anchor the card on the middle the bake framed, turned with the plant
 
-A camera-facing card centred at the mesh's baked bounding-sphere centre is
-correct only if the mesh is authored base-at-origin. Many meshes (e.g.
-`DamagedHelmet`) are centred on the origin (`centre.y ≈ 0`), so the card centres
-at ground level and sinks half below the terrain. When the camera looks **down**
-at it (any top-down-ish gameplay pitch) the camera-facing card tilts toward
-horizontal and its lower half lies inside the terrain, so it depth-culls to
-nothing — only cards viewed edge-on at the horizon poke out. Anchor by the
-world radius instead, which rests the sphere on the ground regardless of how the
-source mesh is authored:
+`ImpostorBaker` frames every tile on the middle of the mesh's box (`ImpostorAtlas::Center`), so the
+card has to stand there as well, or the picture jumps when it takes over from the mesh:
 
 ```glsl
-vec3 cardCenter = instWorld + vec3(0.0, radius /*world*/, 0.0);
+vec3 cardCenter = instWorld + foliageInstanceRotation(rotation) * u_ImpostorAnchor.xyz * (height * scale);
 ```
+
+Two shortcuts were wrong. Offsetting by the card's radius put trees in the sky (#953). Half the
+height is right for a tree and up to 2 m too high for a rock face, which reaches underground and
+leans (#2166). The culling bounds and the shadow use the same middle.
+
+A mesh centred on its origin, like `DamagedHelmet`, stands half underground near and far alike. Seen
+from above its card is then mostly inside the terrain. That is the mesh's placement: raise it with the
+layer's `GroundOffset`, never in the shader.
+
+A rock face is half in the slope on purpose, so its card (layers with `FollowsForest` off) is drawn
+0.12 of its radius nearer the eye, along the line of sight. The pixels stay the same and only the
+depth changes. Much more than that and the buried rim shows.
 
 ## 4. A layer draws TWO shapes now — read `EnumerateLayerDraws`, not the shader
 

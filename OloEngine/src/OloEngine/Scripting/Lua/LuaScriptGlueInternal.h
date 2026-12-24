@@ -43,6 +43,7 @@
 #include "OloEngine/Scene/Streaming/StreamingSettings.h"
 #include "OloEngine/Networking/Core/NetworkManager.h"
 #include "OloEngine/Networking/Prediction/NetworkMovementInput.h"
+#include "OloEngine/Core/GamePointer.h"
 #include "OloEngine/Core/Input.h"
 #include "OloEngine/Core/KeyCodes.h"
 #include "OloEngine/Core/MouseCodes.h"

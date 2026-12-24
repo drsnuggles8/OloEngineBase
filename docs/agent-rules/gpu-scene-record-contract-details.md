@@ -83,9 +83,10 @@ consumer that reads `GPUSceneHeapOffsetUnresolved` binds through the slot path.*
 from `HeapBinding::ResolveRecordTextureOffset`, which forks on heap enablement alone because no
 consumer is bound at extraction time. It is persistent, so a re-resolve after a reset lands on the
 same descriptor; it is skipped entirely when the heap is disabled. Compatibility compares texture
-identity, never the offset. Material 2D textures are minted with
-`HeapBinding::MaterialTexture2DSampler`, the same state the per-draw material UBO uses, so one
-texture never has two descriptors. With the heap enabled, every extracted material texture becomes
+identity, never the offset. Material 2D textures are minted with the isotropic
+`HeapBinding::MaterialTexture2DSampler`: the record's readers fetch at an explicit level. The
+per-draw material UBO mints a mipped map with `MaterialSurfaceSampler` (#2168), a second descriptor
+per anisotropy degree in use. With the heap enabled, every extracted material texture becomes
 resident, not only the drawn ones. #805 (shader-side bindless) is not assumed anywhere.
 
 ## 5. Extraction: each record kind has one producer
@@ -230,8 +231,8 @@ Pinned by `ReferenceSceneBuilderMaps.AnInstanceTintMultipliesTheBaseColourOfItsO
 **Draw or walk lights through the live light list, never over the slot range.** A record table's
 `m_Slots` only grows. A killed slot waits `RetirementFrameCount` frames before it can be reused, and
 a scene switch kills every light in the same frame its successor's lights are acquired, so the new
-lights append past the old ones. Nothing truncates the table, and `ResetGPUScene` runs only on a mesh
-reload. So `GetLightSlotCount()` is the most lights any earlier scene in the process held, plus
+lights append past the old ones. Nothing truncates the table: `ResetGPUScene`, which a mesh reload and a
+scene reset run, kills the lights and keeps their slots. So `GetLightSlotCount()` is the most lights any earlier scene in the process held, plus
 whatever churn it saw.
 
 ReSTIR DI's candidate draw, ReSTIR GI's bounce-vertex NEE and ReSTIR PT's NEE picked a light uniformly

@@ -28,6 +28,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -37,6 +38,7 @@
 #include <iostream>
 #include <iterator>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace Kestrel::Tests
@@ -279,7 +281,7 @@ namespace Kestrel::Tests
         ASSERT_NE(weather, nullptr);
         ASSERT_EQ(weather->DayStart, target);
         const auto digest = StateDigest::Compute(*m_Scene).ToString();
-        EXPECT_EQ(digest, "kestrel-state-v24@50ec1012b7d7c1c2:5791bbbb32adfa8d");
+        EXPECT_EQ(digest, "kestrel-state-v28@659be8b9ef8433bf:567445c371480ba1");
         RecordProperty("weather_digest", digest);
     }
 
@@ -944,5 +946,54 @@ namespace Kestrel::Tests
         auto plainView = plainLoaded->GetAllEntitiesWith<TimeOfDayComponent>();
         ASSERT_NE(plainView.begin(), plainView.end());
         EXPECT_FALSE(plainView.get<TimeOfDayComponent>(*plainView.begin()).m_MirrorAzimuth);
+    }
+
+    // The thin haze of a clear day (owner, 2026-12-24): it is the scene's, a save of the scene keeps it, and
+    // it changes into a cloudy day's and back without a step anybody sees.
+    TEST(KestrelWeather, AClearDaysHazeIsKeptAndComesAndGoesSmoothly)
+    {
+        const auto weatherOf = [](const Ref<Scene>& scene) -> const WeatherStateComponent&
+        {
+            auto found = scene->GetAllEntitiesWith<WeatherStateComponent>();
+            EXPECT_NE(found.begin(), found.end());
+            return found.get<WeatherStateComponent>(*found.begin());
+        };
+        auto scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        ASSERT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets/Scenes/KestrelStart.olo"));
+        auto loaded = Scene::Create();
+        loaded->SetRenderingEnabled(false);
+        ASSERT_TRUE(SceneSerializer(loaded).DeserializeFromYAML(SceneSerializer(scene).SerializeToYAML()));
+        for (const auto& each : { scene, loaded })
+        {
+            const auto& clear = weatherOf(each).m_PresetClear;
+            EXPECT_TRUE(clear.FogEnabled);
+            EXPECT_NEAR(clear.FogDensity, 0.00006f, 1e-8f);
+            EXPECT_NEAR(clear.FogMaxOpacity, 0.08f, 1e-6f) << "more of it hides the valley from high above";
+            EXPECT_LT(glm::distance(clear.FogColor, glm::vec3(0.50f, 0.62f, 0.80f)), 1e-5f);
+        }
+
+        // What the haze adds to a black mountain 6 km away, as FogCommon.glsl mixes it.
+        const auto& weather = weatherOf(loaded);
+        const auto added = [](const WeatherPreset& preset)
+        {
+            const f32 depth = preset.FogDensity * 6'000.0f;
+            return preset.FogEnabled ? preset.FogColor * std::min(1.0f - std::exp(-depth * depth), preset.FogMaxOpacity) : glm::vec3(0.0f);
+        };
+        EXPECT_GT(added(weather.m_PresetClear).b, 0.05f) << "a clear day's mountains are not black";
+        const int frames = static_cast<int>(std::lround(weather.m_TransitionDuration * 60.0f));
+        ASSERT_GT(frames, 60);
+        for (const auto& [from, to] : { std::pair{ &weather.m_PresetClear, &weather.m_PresetOvercast }, std::pair{ &weather.m_PresetOvercast, &weather.m_PresetClear } })
+        {
+            glm::vec3 shown = added(*from);
+            for (int frame = 1; frame <= frames; ++frame)
+            {
+                const f32 t = WeatherSystem::EaseSmoothstep(static_cast<f32>(frame) / static_cast<f32>(frames));
+                const glm::vec3 next = added(WeatherSystem::BlendPresets(*from, *to, t));
+                EXPECT_LT(glm::distance(shown, next), 0.01f) << "frame " << frame;
+                shown = next;
+            }
+            EXPECT_LT(glm::distance(shown, added(*to)), 1e-4f);
+        }
     }
 } // namespace Kestrel::Tests

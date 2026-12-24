@@ -35,6 +35,7 @@ namespace OloEngine
         // changed there is no wind history, and the shader does not read it.
         ubo.WindGust.z = ComputeFoliageWindReach(displacement, Renderer3D::GetPreviousViewPixelsPerMetre());
         ubo.WindGust.w = ComputeFoliageWindReach(displacement, Renderer3D::GetViewPixelsPerMetre());
-        ubo.PrevMeshViewPos = glm::vec4(MakePositionRelative(Renderer3D::GetPreviousViewPosition(), Renderer3D::GetRenderOrigin()), 0.0f);
+        // w is the draw's own ViewDistance (issue #2204), which only its writer has.
+        ubo.PrevMeshViewPos = glm::vec4(MakePositionRelative(Renderer3D::GetPreviousViewPosition(), Renderer3D::GetRenderOrigin()), ubo.PrevMeshViewPos.w);
     }
 } // namespace OloEngine

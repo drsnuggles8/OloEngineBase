@@ -421,8 +421,8 @@ namespace OloEngine
             //   [1] = .x emissive .y environment       .z irradiance .w prefilter
             //   [2] = .x brdfLut  .y unused            .z unused    .w unused
             // ([2].y / [2].z carried the Phong diffuse / specular maps until #1499.)
-            // Vulkan keeps the five map lanes, uses [2].w for the sampler byte
-            // offset, and [1].yzw for the static deferred material table's
+            // Vulkan keeps the five map lanes, uses [2].w for the sampler's
+            // heap index, and [1].yzw for the static deferred material table's
             // address low/high words and record count (ADR 0011 (101)). Zero
             // address/count disables that table; these are not texture offsets.
             // A slot holding kNullHeapOffset means "no map"; the shader's existing
@@ -569,7 +569,8 @@ namespace OloEngine
             // from the GPU-built visible-node list at SSBO 59.
             i32 GpuDrivenMode = 0;
             i32 GpuPatchGridRes = 0; // vertices per patch edge (K) in GPU-driven mode
-            i32 Pad2 = 0;
+            // 0 = colour pass, 1 = depth prepass that also writes the view normal, 2 = depth only.
+            i32 Prepass = 0;
             glm::vec4 TessFactors;          // x = inner, y = +X edge, z = -X edge, w = +Z edge
             glm::vec4 TessFactors2;         // x = -Z edge, y = morphFactor, z = LODLevel, w = tessEnabled flag
             glm::vec4 LayerTilingScales0;   // Tiling scales for layers 0-3
@@ -717,6 +718,10 @@ namespace OloEngine
             // world zero, which turns the hand-over into a ring around the
             // world origin instead of a radius around the camera. That is
             // exactly what the first attempt did.
+            //
+            // w = the layer's own FadeStart, for the solid fade (issue #2204).
+            // FadeStart above is not it in the shadow pass, whose range can be
+            // the shorter caster distance.
             glm::vec4 MeshViewPos{ 0.0f };
 
             // ── Leaf material (issue #1234) ─────────────────────────────────
@@ -762,9 +767,11 @@ namespace OloEngine
             glm::vec4 LeafIds{ 7.0f, 0.0f, 1.0f, 0.0f };
             glm::vec4 WindWeights{ 0.0f };
             glm::vec4 WindDirection{ 0.0f };
-            glm::vec4 WindGust{ 0.0f };        // xy = gust strength, frequency; z, w = where the wind ended last frame and ends now (m from that frame's main eye; 0 = nowhere), see ComputeFoliageWindReach
-            glm::vec4 WindFlags{ 0.0f };       // xyz=absolute render origin, w=enabled
-            glm::vec4 PrevMeshViewPos{ 0.0f }; // previous main eye, relative to this frame origin
+            glm::vec4 WindGust{ 0.0f };  // xy = gust strength, frequency; z, w = where the wind ended last frame and ends now (m from that frame's main eye; 0 = nowhere), see ComputeFoliageWindReach
+            glm::vec4 WindFlags{ 0.0f }; // xyz=absolute render origin, w=enabled
+            // xyz = previous main eye, relative to this frame origin; w = the
+            // layer's own ViewDistance, for the solid fade (issue #2204).
+            glm::vec4 PrevMeshViewPos{ 0.0f };
 
             // ── LOD transition + coverage-preserving density (issue #1237) ──
             //
@@ -774,12 +781,12 @@ namespace OloEngine
             // default-constructed FoliageUBO — which the Render() path and
             // several tests upload — is the pre-#1237 ladder exactly.
             //
-            //   LodTransition0 = (densityEnabled, start, end, minFraction)
+            //   LodTransition0 = (FoliageLod::PackFlags, start, end, minFraction)
             //   LodTransition1 = (fadeFraction, maxScale, transitionSpread,
             //                     hysteresis)
             //
-            // `densityEnabled` is a float rather than a bool because the block
-            // is std140 floats; 0 is the off switch. `transitionSpread` and
+            // The flags are a bitfield carried as a float because the block is
+            // std140 floats; 0 switches everything off. `transitionSpread` and
             // `hysteresis` are NOT gated by it — they shape the mesh/card and
             // card/impostor hand-overs, which exist whether or not the layer
             // thins, and both are 0 by default so an unauthored layer's
@@ -806,6 +813,18 @@ namespace OloEngine
             //       overlapping actors can push a plant out of its own bound.
             glm::vec4 InteractionParams{ 0.0f };
             FoliageInteractionSlot Interactions[kFoliageInteractionSlots]{};
+
+            // Snow in the trees (issue #2165): the published map's frame, copied
+            // from the Snow block, and rgb = the crown's snow colour, a = how much
+            // of the published canopy load shows. a = 0 is the off switch.
+            glm::vec4 SnowMapU{ 0.0f };
+            glm::vec4 SnowMapV{ 0.0f };
+            glm::vec4 SnowTree{ 0.0f };
+
+            // xyz = the middle of the box the impostor was baked from, in the mesh's own
+            // unit-height space (ImpostorAtlas::Center); w = 1 for a layer of stone, where
+            // snow settles by slope. Written on every draw, snow or not.
+            glm::vec4 ImpostorAnchor{ 0.0f, 0.5f, 0.0f, 0.0f };
 
             static constexpr u32 GetSize()
             {
@@ -863,7 +882,10 @@ namespace OloEngine
             // overwrite it from ShadowSettings::AtlasDepthBiasTexels, which does use the
             // named constant.
             f32 AtlasDepthBiasTexels = 2.0f;
-            i32 Pad2 = 0;
+            // The cascades' normal offset, in TEXELS of the cascade sampled,
+            // times the sine of the angle to the light (#2215): PBRCommon.glsl's
+            // oloCascadeReceiver. Took the former Pad2 int, so no offset moved.
+            f32 NormalBiasTexels = 0.0f;
 
             // Ray-traced shadow technique routing (issue #1056). Which light
             // reads which channel of the RGBA16F mask at
@@ -1123,7 +1145,7 @@ namespace OloEngine
             glm::vec4 Environment;       // 160 — rgb = uniform environment radiance, a = emissive area pdf
             glm::vec4 ScreenParams;      // 176 — x = width, y = height, z = 1/width, w = 1/height
             glm::vec4 DebugParams;       // 192 — x = debug view, y = sample-count scale, z = variance scale, w pad
-            glm::uvec4 MaterialTable;    // 208 — xy = material texture table device address, z = record count, w = sampler heap byte offset
+            glm::uvec4 MaterialTable;    // 208 — xy = material texture table device address, z = record count, w = sampler heap index
             glm::uvec4 LightList;        // 224 — GPUScene::GetLiveLightListLane (#1897): xy = live light list address, z = reachable, w = past the bound
 
             static constexpr u32 GetSize()
@@ -1142,7 +1164,8 @@ namespace OloEngine
             glm::mat4 InverseDecalTransform;
             glm::mat4 InverseViewProjection; // Precomputed on CPU to avoid per-fragment inverse()
             glm::vec4 DecalColor;
-            glm::vec4 DecalParams; // x = fadeDistance, y = normalAngleThreshold, z/w = unused
+            glm::vec4 DecalParams;          // x = fadeDistance, y = normalAngleThreshold, z = receiver query, w = class pattern spacing
+            glm::ivec4 DecalReceiver{ -1 }; // x = the one entity it covers, -1 = everything (ground marks have one)
 
             static constexpr u32 GetSize()
             {
@@ -3035,11 +3058,11 @@ namespace OloEngine
     // influence array (-> 1312). The array is why this number jumped: four
     // vec4 per slot, sized from kFoliageInteractionSlots so the C++ block,
     // include/FoliageParams.glsl and the CPU field cannot disagree about how
-    // many influences one frame carries.
+    // many influences one frame carries. #2165 appended the three snow lanes.
     static_assert(sizeof(FoliageInteractionSlot) == 64, "FoliageInteractionSlot must stay four std140 vec4");
-    static_assert(sizeof(UBOStructures::FoliageUBO) == 1328, "FoliageUBO unexpected size — update GLSL layout");
+    static_assert(sizeof(UBOStructures::FoliageUBO) == 1392, "FoliageUBO unexpected size — update GLSL layout");
     static_assert(sizeof(UBOStructures::DecalUBO) % 16 == 0, "DecalUBO size must be 16-byte aligned for std140");
-    static_assert(sizeof(UBOStructures::DecalUBO) == 160, "DecalUBO unexpected size — update GLSL layout");
+    static_assert(sizeof(UBOStructures::DecalUBO) == 176, "DecalUBO unexpected size — update GLSL layout");
     static_assert(sizeof(UBOStructures::LightProbeVolumeUBO) % 16 == 0, "LightProbeVolumeUBO size must be 16-byte aligned for std140");
     static_assert(sizeof(UBOStructures::LightProbeVolumeUBO) == 80, "LightProbeVolumeUBO unexpected size — update GLSL layout");
     static_assert(sizeof(UBOStructures::LightmapUBO) % 16 == 0, "LightmapUBO size must be 16-byte aligned for std140");
@@ -4702,6 +4725,9 @@ namespace OloEngine
                            // colour. Pass-local fullscreen reuse with no material
                            // bound, like every entry around it.
                            name == "u_SkinDiffuseOrigin" ||
+                           // The tiling material of a UI panel (#2095), beside u_Texture in
+                           // Renderer2D_UI. Pass-local: the 2D overlay binds no other slot.
+                           name == "u_Material" ||
                            name == "u_History" || name == "u_FogTexture" ||
                            name == "u_BandTexture" || name == "u_JFAResult" ||
                            name == "u_EntityID" ||
@@ -4785,6 +4811,10 @@ namespace OloEngine
                            name == "u_Reservoir2";
                 case TEX_HEIGHT:
                     return name.contains("Height") || name.contains("height") ||
+                           // The published snow map (issue #2165) on terrain and
+                           // foliage, which no material is bound under. Its run and
+                           // relief maps take the next two slots.
+                           name == "u_SnowStateMap" ||
                            name.contains("Displacement") || name.contains("displacement") ||
                            // SSGI shared moments history (#976), pass-local
                            // fullscreen reuse with no material bound.
@@ -4827,7 +4857,8 @@ namespace OloEngine
                            name == "u_RawCandidate" ||
                            name == "u_Surface";
                 case TEX_AMBIENT:
-                    return name.contains("AO") || name.contains("Ambient") ||
+                    return name == "u_SnowRunMap" || // see TEX_HEIGHT
+                           name.contains("AO") || name.contains("Ambient") ||
                            name.contains("ambient") || name.contains("Occlusion") ||
                            name.contains("occlusion") ||
                            // SSGI shared moments history (#976), pass-local
@@ -4849,7 +4880,8 @@ namespace OloEngine
                            name == "u_HistoryReservoir0" ||
                            name == "u_Validity";
                 case TEX_EMISSIVE:
-                    return name.contains("Emissive") || name.contains("emissive") ||
+                    return name == "u_SnowReliefMap" || // see TEX_HEIGHT
+                           name.contains("Emissive") || name.contains("emissive") ||
                            name.contains("Emission") || name.contains("emission") ||
                            // Compute dispatch pass-local reuse (issue #627).
                            name == "u_HilbertLUT" ||
@@ -5214,7 +5246,7 @@ layout(std140, binding = 6) uniform ShadowData {
     int u_CascadeDebugEnabled;
     int u_SoftShadowMode;  // 0 = legacy hardware PCF, 1 = PCSS (contact-hardening)
     float u_AtlasDepthBiasTexels; // local-light atlas depth bias, in TEXELS of the entry's tile (#1533)
-    int _shadowPad2;
+    float u_ShadowNormalBiasTexels; // cascades' normal offset, in TEXELS of the cascade sampled (#2215)
     ivec4 u_RayTracedShadowLightIndices; // light index per mask channel, -1 = unassigned (#1056)
     vec4 u_RayTracedShadowParams;        // x = mask active, yzw reserved (#1056)
 };)";
@@ -5228,7 +5260,7 @@ layout(std140, binding = 21) uniform DecalData {
     mat4 u_InverseDecalTransform;
     mat4 u_InverseViewProjection;
     vec4 u_DecalColor;
-    vec4 u_DecalParams; // x = fadeDistance, y = normalAngleThreshold, z/w = unused
+    vec4 u_DecalParams; // x = fadeDistance, y = normalAngleThreshold, z = receiver query, w = class pattern spacing
 };)";
         }
 

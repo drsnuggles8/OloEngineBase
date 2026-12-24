@@ -199,6 +199,23 @@ TEST_F(ChannelMaskTest, ForwardPathDecalStateCarriesNoChannelMask)
     }
 }
 
+// A ground mark that dyes the ground multiplies the lit scene colour, and leaves the scene target's
+// velocity and skin diffuse to the receiver: this blend would multiply them too.
+TEST_F(ChannelMaskTest, ADyeTintsSceneColourAndNothingElse)
+{
+    const PODRenderState dye = CreateDecalPODRenderState(DrawDecalCommand::DecalMode::Albedo, /*deferredPath=*/false, /*dye=*/true);
+    EXPECT_TRUE(dye.blendEnabled);
+    EXPECT_EQ(dye.blendSrcFactor, RHI::BlendFactor::DstColor);
+    EXPECT_EQ(dye.blendDstFactor, RHI::BlendFactor::OneMinusSrcAlpha);
+    EXPECT_EQ(GetColorChannelMask(dye.colorAttachmentChannelMask, 0u), 0xFu);
+    EXPECT_EQ(GetColorChannelMask(dye.colorAttachmentChannelMask, 1u), 0xFu);
+    EXPECT_EQ(GetColorChannelMask(dye.colorAttachmentChannelMask, 3u), 0u) << "velocity is the receiver's";
+    EXPECT_EQ(GetColorChannelMask(dye.colorAttachmentChannelMask, 4u), 0u) << "skin diffuse is the receiver's";
+    // The G-Buffer decals never take it: they are lit after they are drawn.
+    EXPECT_TRUE(CreateDecalPODRenderState(DrawDecalCommand::DecalMode::Albedo, true, true) ==
+                CreateDecalPODRenderState(DrawDecalCommand::DecalMode::Albedo, true, false));
+}
+
 // PODRenderState's equality is field-wise and hand-written, so a new field that
 // is not added to it makes two different states compare equal — which would let
 // FrameDataBufferManager hand back a cached index for a DIFFERENT mask and

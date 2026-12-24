@@ -70,8 +70,14 @@ namespace OloEngine::Tests
             // Set to fail the Nth build so the "instance whose BLAS never
             // landed must not reach the TLAS" path can be driven.
             bool FailAllBuilds = false;
+            // Record no TLAS build, as a failed allocation does. The address
+            // stays what it was, so the scene's own gate is what is tested.
+            bool FailTlasBuild = false;
+            u32 WorldRetires = 0;
             u32 MaximumBuilds = std::numeric_limits<u32>::max();
             bool ReportRecordedKeys = false;
+            // Drop every coat build, as a full groom memory budget does.
+            bool RefuseGrooms = false;
             std::vector<RT::GeometryKey> RecordedKeys;
 
             FakeRayTracingBackend()
@@ -95,13 +101,15 @@ namespace OloEngine::Tests
                     return 0;
                 }
                 requests = requests.first(std::min(requests.size(), static_cast<sizet>(MaximumBuilds)));
-                Builds.insert(Builds.end(), requests.begin(), requests.end());
                 for (const RT::BlasBuildRequest& request : requests)
                 {
+                    if (RefuseGrooms && request.Groom)
+                        continue;
+                    Builds.push_back(request);
                     m_Resident.push_back(request.Key);
                     RecordedKeys.push_back(request.Key);
                 }
-                return static_cast<u32>(requests.size());
+                return static_cast<u32>(RecordedKeys.size());
             }
 
             [[nodiscard]] bool WasBlasBuildRecorded(const RT::GeometryKey& key) const override
@@ -115,18 +123,24 @@ namespace OloEngine::Tests
                 std::erase(m_Resident, key);
             }
 
+            void RetireWorld() override
+            {
+                ++WorldRetires;
+                m_Resident.clear();
+            }
+
             [[nodiscard]] bool IsBlasResident(const RT::GeometryKey& key) const override
             {
                 return std::ranges::find(m_Resident, key) != m_Resident.end();
             }
 
-            RT::TlasBuildReason RecordTlasBuild(std::span<const RT::InstanceRecord> instances,
+            RT::TlasBuildResult RecordTlasBuild(std::span<const RT::InstanceRecord> instances,
                                                 RT::TlasBuildReason requested) override
             {
                 ++TlasBuildCalls;
                 LastRequestedReason = requested;
                 LastInstances.assign(instances.begin(), instances.end());
-                return requested;
+                return { requested, !FailTlasBuild };
             }
 
             [[nodiscard]] u64 GetTlasDeviceAddress() const override
@@ -1415,6 +1429,238 @@ namespace OloEngine::Tests
 
         EXPECT_TRUE(m_Backend->LastInstances.empty());
         EXPECT_EQ(m_Scene.GetStats().Frame.InstancesTraced, 0u);
+    }
+
+    // #2130: the TLAS a failed build leaves behind was built over an earlier
+    // frame's structures, and this frame may have retired some of them. Neither
+    // address is published until a build is recorded again, and that one is a
+    // rebuild.
+    TEST_F(RayTracingSceneFixture, AFailedTlasBuildPublishesNoAddress)
+    {
+        const auto frame = [&](u64 entity)
+        {
+            BeginFrame();
+            StageInstance(entity, MakeGeometryKey(entity * 10u, 20u), MakeTraceableGeometry(), MakeMaterial());
+            EndFrame();
+            m_Scene.Update(m_GPUScene);
+        };
+        frame(1u);
+        ASSERT_NE(m_Scene.GetTlasDeviceAddress(), 0u);
+
+        // The first entity is replaced by another, so its BLAS retires.
+        m_Backend->ClearRecording();
+        m_Backend->FailTlasBuild = true;
+        frame(2u);
+        ASSERT_EQ(m_Backend->Retires.size(), 1u) << "nothing retired: the kept TLAS would still be valid";
+        ASSERT_NE(m_Backend->GetTlasDeviceAddress(), 0u) << "the fake withheld its address: the scene's gate is not tested";
+        EXPECT_EQ(m_Scene.GetTlasDeviceAddress(), 0u) << "a TLAS naming a retired BLAS was published";
+        EXPECT_EQ(m_Scene.GetShadowTlasDeviceAddress(), 0u) << "a TLAS naming a retired BLAS was published to shadow rays";
+        EXPECT_FALSE(m_Scene.IsTlasWithheld()) << "no current TLAS exists: vegetation is not what withholds it";
+        EXPECT_EQ(m_Scene.GetStats().Frame.TlasBuilds + m_Scene.GetStats().Frame.TlasUpdates, 0u);
+        EXPECT_EQ(m_Scene.GetStats().Resident.TlasInstances, 0u);
+
+        m_Backend->FailTlasBuild = false;
+        frame(2u);
+        EXPECT_EQ(m_Backend->LastRequestedReason, TlasBuildReason::FirstBuild) << "a refit was requested of a TLAS never built";
+        EXPECT_NE(m_Scene.GetTlasDeviceAddress(), 0u);
+        EXPECT_NE(m_Scene.GetShadowTlasDeviceAddress(), 0u);
+    }
+
+    // #2130: the renderer's scene reset. Everything goes at once, not when a
+    // next frame no longer offers it, and nothing of the released world decides
+    // what the next one traces: not its TLAS, not its vegetation hysteresis.
+    TEST_F(RayTracingSceneFixture, AWorldReleaseRetiresEverythingWithoutAFrame)
+    {
+        const auto frame = [&](bool complete)
+        {
+            BeginFrame();
+            StageInstance(1u, MakeGeometryKey(10u, 20u), MakeTraceableGeometry(), MakeMaterial());
+            EndFrame();
+            m_Scene.SetVegetationReady(complete);
+            m_Scene.SetVegetationCastersReady(complete);
+            m_Scene.Update(m_GPUScene);
+        };
+        frame(true);
+        ASSERT_NE(m_Scene.GetTlasDeviceAddress(), 0u);
+        frame(false); // the world ends with incomplete casters
+        ASSERT_GT(m_Scene.GetVegetationRecovery().FramesRemaining, 0u);
+
+        m_Scene.ReleaseWorld();
+        EXPECT_EQ(m_Backend->WorldRetires, 1u);
+        EXPECT_TRUE(m_Scene.IsAvailable()) << "a world release must keep the device";
+        EXPECT_EQ(m_Scene.GetStats(), RT::SceneStats{}) << "the counters still describe the released world";
+        EXPECT_EQ(m_Scene.GetTlasDeviceAddress(), 0u);
+        EXPECT_EQ(m_Scene.GetShadowTlasDeviceAddress(), 0u);
+
+        // An empty world still builds its (empty) TLAS, from nothing.
+        m_Backend->ClearRecording();
+        BeginFrame();
+        EndFrame();
+        m_Scene.SetVegetationReady(true);
+        m_Scene.SetVegetationCastersReady(true);
+        m_Scene.Update(m_GPUScene);
+        EXPECT_EQ(m_Backend->TlasBuildCalls, 1u);
+        EXPECT_EQ(m_Backend->LastRequestedReason, TlasBuildReason::FirstBuild);
+        EXPECT_TRUE(m_Backend->Retires.empty()) << "a structure the release already retired was retired again";
+        EXPECT_NE(m_Scene.GetTlasDeviceAddress(), 0u) << "the released world's incomplete casters withhold this one's TLAS";
+
+        // And the same geometry is built again, not assumed resident.
+        frame(true);
+        ASSERT_EQ(m_Backend->Builds.size(), 1u);
+        EXPECT_EQ(m_Backend->Builds[0].Reason, BuildReason::FirstBuild);
+        EXPECT_EQ(m_Backend->LastInstances.size(), 1u);
+    }
+
+    // #2167: a frame nobody traces drops the structures once and publishes no
+    // address. The next consumer's first Update builds the whole scene as it is
+    // then, including what changed while nothing was built.
+    TEST_F(RayTracingSceneFixture, AFrameNobodyTracesDropsTheStructuresAndTheNextConsumerRebuildsThemAll)
+    {
+        m_Scene.SkipFrame();
+        EXPECT_EQ(m_Backend->WorldRetires, 0u) << "nothing was ever built";
+
+        const auto stage = [this](u32 instances)
+        {
+            BeginFrame();
+            for (u32 i = 0; i < instances; ++i)
+                StageInstance(i + 1u, MakeGeometryKey(10 + i, 20), MakeTraceableGeometry(), MakeMaterial());
+            EndFrame();
+        };
+        stage(2u);
+        m_Scene.Update(m_GPUScene);
+        ASSERT_NE(m_Scene.GetTlasDeviceAddress(), 0u);
+        ASSERT_EQ(m_Scene.GetStats().Resident.TlasInstances, 2u);
+
+        m_Backend->ClearRecording();
+        for (u32 frame = 0; frame < 3u; ++frame)
+        {
+            stage(3u);
+            m_Scene.SkipFrame();
+            EXPECT_EQ(m_Scene.GetTlasDeviceAddress(), 0u);
+            EXPECT_EQ(m_Scene.GetShadowTlasDeviceAddress(), 0u);
+            EXPECT_FALSE(m_Scene.IsTlasWithheld()) << "nothing is held back, there is nothing";
+            EXPECT_EQ(m_Scene.GetStats(), RT::SceneStats{});
+        }
+        EXPECT_EQ(m_Backend->WorldRetires, 1u) << "released once, not every idle frame";
+        EXPECT_EQ(m_Backend->TlasBuildCalls, 0u);
+        EXPECT_TRUE(m_Backend->Builds.empty());
+
+        stage(3u);
+        m_Scene.Update(m_GPUScene);
+        EXPECT_EQ(m_Backend->Builds.size(), 3u);
+        EXPECT_EQ(m_Backend->LastRequestedReason, TlasBuildReason::FirstBuild);
+        EXPECT_EQ(m_Backend->LastInstances.size(), 3u);
+        EXPECT_NE(m_Scene.GetTlasDeviceAddress(), 0u);
+    }
+
+    // #2167: one structure cannot be allocated. The rest build, and the TLAS over
+    // them would show a crowd with guests missing. On the session's first frame,
+    // on a returning consumer's, and on the frame after one that was complete:
+    // the path tracer traces first on that one.
+    TEST_F(RayTracingSceneFixture, APartialTlasIsWithheldUntilEveryStructureIsBuilt)
+    {
+        m_Backend->ReportRecordedKeys = true;
+        const auto frame = [this](u32 instances, u32 maximumBuilds = std::numeric_limits<u32>::max())
+        {
+            m_Backend->MaximumBuilds = maximumBuilds;
+            BeginFrame();
+            for (u32 i = 0; i < instances; ++i)
+                StageInstance(i + 1u, MakeGeometryKey(10 + i, 20), MakeTraceableGeometry(), MakeMaterial());
+            EndFrame();
+            m_Scene.Update(m_GPUScene);
+        };
+        const auto expectWithheld = [this](const char* when)
+        {
+            EXPECT_EQ(m_Scene.GetTlasDeviceAddress(), 0u) << when << ": rays would miss an instance";
+            EXPECT_EQ(m_Scene.GetShadowTlasDeviceAddress(), 0u) << when << ": a shadow would be missing";
+            EXPECT_TRUE(m_Scene.IsTlasWithheld()) << when << ": a TLAS exists; it is held back, not empty";
+            EXPECT_TRUE(m_Scene.IsShadowTlasWithheld()) << when;
+        };
+
+        for (const char* when : { "first consumer", "returning consumer" })
+        {
+            m_Scene.SkipFrame();
+            frame(3u, 2u);
+            ASSERT_EQ(m_Backend->LastInstances.size(), 2u) << "no build failed: nothing is tested";
+            expectWithheld(when);
+            // Whole again, and published once that has lasted.
+            for (u32 clean = 1u; clean < RT::VegetationPolicy::RecoveryFrames; ++clean)
+            {
+                frame(3u);
+                ASSERT_EQ(m_Backend->LastInstances.size(), 3u);
+                expectWithheld("recovering");
+            }
+            frame(3u);
+            EXPECT_NE(m_Scene.GetTlasDeviceAddress(), 0u) << when;
+            EXPECT_NE(m_Scene.GetShadowTlasDeviceAddress(), 0u) << when;
+        }
+
+        frame(4u, 0u);
+        ASSERT_EQ(m_Backend->LastInstances.size(), 3u);
+        expectWithheld("after a complete frame");
+
+        // Nothing is owed across a release: a consumer that comes back to a
+        // scene that builds is served on its first frame.
+        m_Scene.SkipFrame();
+        frame(4u);
+        EXPECT_NE(m_Scene.GetTlasDeviceAddress(), 0u);
+    }
+
+    // A failed refit keeps the old structure resident, so no instance is missing
+    // and the TLAS would show the mesh in the pose it has left.
+    TEST_F(RayTracingSceneFixture, ATlasWithAnOutdatedStructureIsWithheld)
+    {
+        const std::array<u64, 1> stream{ MakeTraceableGeometry().m_VertexAddress };
+        const auto frame = [this, &stream](u32 revision, bool fail, bool streamWritten = true)
+        {
+            m_Backend->FailAllBuilds = fail;
+            BeginFrame();
+            StageDeformedInstance(1u, MakeGeometryKey(10, 20), MakeTraceableGeometry(), MakeMaterial(), revision);
+            EndFrame();
+            m_Scene.Update(m_GPUScene, true, streamWritten ? std::span<const u64>{} : std::span<const u64>{ stream });
+            ASSERT_EQ(m_Backend->LastInstances.size(), 1u) << "the instance is missing: that is the other test";
+        };
+        ASSERT_NO_FATAL_FAILURE(frame(1u, false));
+        ASSERT_NE(m_Scene.GetTlasDeviceAddress(), 0u);
+
+        ASSERT_NO_FATAL_FAILURE(frame(2u, true));
+        EXPECT_TRUE(m_Scene.IsTlasWithheld()) << "a ray would hit the previous pose";
+        EXPECT_TRUE(m_Scene.IsShadowTlasWithheld());
+
+        // Frames that cannot ask for the refit again have not caught up either.
+        for (u32 waiting = 0u; waiting < RT::VegetationPolicy::RecoveryFrames; ++waiting)
+        {
+            ASSERT_NO_FATAL_FAILURE(frame(3u, false, false));
+            ASSERT_EQ(m_Scene.GetStats().Frame.DeformedBuildsDeferred, 1u);
+        }
+        EXPECT_TRUE(m_Scene.IsTlasWithheld()) << "waiting passed for recovering";
+        EXPECT_TRUE(m_Scene.IsShadowTlasWithheld());
+
+        for (u32 clean = 1u; clean < RT::VegetationPolicy::RecoveryFrames; ++clean)
+        {
+            ASSERT_NO_FATAL_FAILURE(frame(3u, false));
+            EXPECT_TRUE(m_Scene.IsTlasWithheld()) << "recovering, frame " << clean;
+        }
+        ASSERT_NO_FATAL_FAILURE(frame(3u, false));
+        EXPECT_NE(m_Scene.GetTlasDeviceAddress(), 0u);
+        EXPECT_NE(m_Scene.GetShadowTlasDeviceAddress(), 0u);
+    }
+
+    // A coat over its memory budget stays out for good and has its own raster
+    // fallback. Waiting for it would withhold ray tracing for the whole session.
+    TEST_F(RayTracingSceneFixture, ACoatLeftOutForItsBudgetDoesNotWithholdTheTlas)
+    {
+        m_Backend->ReportRecordedKeys = true;
+        m_Backend->RefuseGrooms = true;
+        BeginFrame();
+        StageInstance(1u, MakeGeometryKey(10, 20), MakeTraceableGeometry(), MakeMaterial());
+        auto coat = MakeTraceableGeometry();
+        coat.m_Flags |= GPUSceneGeometryFlagGroom;
+        StageDeformedInstance(2u, MakeGeometryKey(30, 40), coat, MakeMaterial(), 1u);
+        EndFrame();
+        m_Scene.Update(m_GPUScene);
+        ASSERT_EQ(m_Backend->LastInstances.size(), 1u) << "the coat was built: nothing is tested";
+        EXPECT_NE(m_Scene.GetTlasDeviceAddress(), 0u);
     }
 
     TEST_F(RayTracingSceneFixture, ARenderOriginRebaseForcesAWholeTlasRebuild)

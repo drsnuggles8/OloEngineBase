@@ -66,6 +66,7 @@
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/ModelImporter.h"
 #include "OloEngine/Scene/SceneCamera.h"
+#include "TestPaths.h"
 
 #include <glad/gl.h>
 #include <glm/glm.hpp>
@@ -87,10 +88,6 @@
 #include <numeric>
 #include <string>
 #include <vector>
-
-#ifndef OLO_TEST_EDITOR_ROOT
-#error "OLO_TEST_EDITOR_ROOT must be defined by the test target's CMake — see OloEngine/tests/CMakeLists.txt"
-#endif
 
 namespace OloEngine::Tests
 {
