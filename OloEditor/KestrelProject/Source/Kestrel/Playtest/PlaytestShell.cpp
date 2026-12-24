@@ -1188,8 +1188,10 @@ namespace Kestrel
             if (session.OnShell && std::exchange(session.SavesSeen, session.SaveNotice.Finished()) != session.SaveNotice.Finished())
                 session.Shell.SavesChanged();
             auto choice = std::exchange(session.LastChoice, Choice::None);
-            // The benchmark's runs are not the player's, and neither is the time in the pause menu.
-            if (session.OnGame && !session.Shell.BenchmarkActive() && !session.Menu.IsPaused())
+            // The benchmark's runs are not the player's, and neither is the time in the pause menu or
+            // with the mountain stopped for a picture.
+            const bool stopped = session.Menu.IsPaused() || (session.Pictures.IsActive() && !session.Pictures.Mode().IsRunning());
+            if (session.OnGame && !session.Shell.BenchmarkActive() && !stopped)
                 session.Resort.AddPlayed(std::min(session.Shell.FrameSeconds(), kLongestPlayedFrame));
             // An Esc pressed while a scene opens is dropped by MenuFlow::SceneStarted, so it never
             // pauses the scene that opens.
@@ -1583,7 +1585,9 @@ namespace Kestrel
                 return true;
             if (s_Session && key == Key::F9 && s_Session->OnGame)
             {
-                (void)s_Session->Pictures.Enter(running);
+                // Not in the first frames of a new game, while its night is still being run.
+                if (!s_Session->NewGame.IsPending())
+                    (void)s_Session->Pictures.Enter(running);
                 return true;
             }
             if (s_Session && key == Key::F3)

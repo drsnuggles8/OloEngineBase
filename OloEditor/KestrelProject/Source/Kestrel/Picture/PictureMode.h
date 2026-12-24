@@ -17,6 +17,7 @@
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Containers/String.h"
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Core/Ref.h"
 #include "OloEngine/Scene/ScenePictureCapture.h"
 #include "OloEngine/Scene/ScenePresentationOverride.h"
 #include "OloEngine/Task/Task.h"
@@ -107,7 +108,7 @@ namespace Kestrel::Picture
             std::filesystem::path Places; // the file
         };
 
-        Mode() = default;
+        Mode();
         ~Mode();
         Mode(const Mode&) = delete;
         Mode& operator=(const Mode&) = delete;
@@ -224,6 +225,7 @@ namespace Kestrel::Picture
             bool Reduced = false;
         };
 
+        void LetSceneGo();
         void Say(std::string_view text, bool caution = false);
         // Draws the next frames as the camera and the choices are now. False when that cannot be
         // drawn; the last view then stays.
@@ -237,6 +239,8 @@ namespace Kestrel::Picture
         [[nodiscard]] OloEngine::TArray<i32> PlacesOfThisMap() const;
 
         OloEngine::Scene* m_Scene = nullptr;
+        // The host drops a scene before it says that another one runs: until then it is still ours.
+        OloEngine::Ref<OloEngine::Scene> m_Held;
         Folders m_Folders;
         PictureCamera m_Camera;
         Settings m_Choices;

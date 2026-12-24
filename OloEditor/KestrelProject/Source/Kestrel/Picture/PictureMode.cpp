@@ -170,6 +170,8 @@ namespace Kestrel::Picture
 
     // ── In and out ──────────────────────────────────────────────────────────
 
+    Mode::Mode() = default;
+
     Mode::~Mode()
     {
         SceneEnded();
@@ -186,6 +188,7 @@ namespace Kestrel::Picture
             return false;
 
         m_Scene = &scene;
+        m_Held = Ref<Scene>(&scene);
         m_Folders = std::move(folders);
         // A flight over another mountain leads nowhere here.
         if (std::exchange(m_Map, site->Parcel) != site->Parcel)
@@ -258,8 +261,7 @@ namespace Kestrel::Picture
         RestoreSpeed();
         (void)m_Scene->SetPresentationOverride(std::nullopt);
         m_Scene->SetPaused(m_WasPaused);
-        m_Scene = nullptr;
-        s_Active = nullptr;
+        LetSceneGo();
         OLO_CORE_INFO("[Picture] Picture mode off");
     }
 
@@ -270,8 +272,15 @@ namespace Kestrel::Picture
         m_Capture.End();
         m_Wanted = m_Taking = m_Release = false;
         m_Shot = Shot::None;
+        LetSceneGo();
+    }
+
+    void Mode::LetSceneGo()
+    {
+        m_Camera = PictureCamera(); // it asks the scene for its ground
         m_Scene = nullptr;
         s_Active = nullptr;
+        m_Held.Reset();
     }
 
     // ── A frame ─────────────────────────────────────────────────────────────

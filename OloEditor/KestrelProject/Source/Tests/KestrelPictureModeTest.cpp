@@ -592,6 +592,26 @@ namespace Kestrel::Tests
         EXPECT_EQ(kept("PictureMode.unreadable-2.json"), "{ broken again");
     }
 
+    // The host drops the scene it runs before it says that another one does.
+    TEST(KestrelPictureMode, ASceneTheHostHasDroppedIsStillThereToLeave)
+    {
+        auto scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        scene->PinGameContent();
+        AddCamera(*scene, { 0, 10, 0 });
+        (void)ConstructionFixture::SetupConstructionSite(*scene);
+        const auto test = scene;
+        const u32 before = test->GetRefCount();
+        P::Mode mode;
+        ASSERT_TRUE(mode.Enter(*scene, {}));
+        scene.Reset(); // the host's
+        EXPECT_EQ(test->GetRefCount(), before) << "the mode holds it instead";
+        mode.Leave();
+        EXPECT_EQ(test->GetRefCount(), before - 1) << "and lets it go";
+        EXPECT_FALSE(mode.IsActive());
+        EXPECT_FALSE(mode.View().Ground(0.0f, 0.0f)) << "nor does the camera ask it for its ground any more";
+    }
+
     TEST(KestrelPictureMode, NeedsACameraAndAMountain)
     {
         auto empty = Scene::Create();
