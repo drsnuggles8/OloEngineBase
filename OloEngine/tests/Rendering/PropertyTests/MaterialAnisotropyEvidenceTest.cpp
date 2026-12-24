@@ -44,11 +44,13 @@
 #include "OloEngine/Renderer/QualityTiering.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RenderingPath.h"
+#include "OloEngine/Renderer/RHI/RHIDescriptorHeap.h"
 #include "OloEngine/Renderer/Texture.h"
 #include "OloEngine/Renderer/Vertex.h"
 #include "OloEngine/Renderer/VirtualGeometry/VirtualMeshRegistry.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
+#include "Platform/OpenGL/OpenGLDescriptorHeap.h"
 #include "Platform/OpenGL/OpenGLSamplers.h"
 #ifdef OLO_WITH_VULKAN
 #include "Platform/Vulkan/VulkanSamplerHeap.h"
@@ -428,7 +430,11 @@ namespace OloEngine::Tests
             if (vulkan)
                 return VulkanSamplerHeap::Get().GetLiveSlotCount();
 #endif
-            return OpenGLSamplers::ObjectCount();
+            // The slot path and the bindless heap (OLO_RHI_BINDLESS=1) each keep their own.
+            sizet count = OpenGLSamplers::ObjectCount();
+            if (const auto* heap = dynamic_cast<const OpenGLDescriptorHeapBackend*>(RHI::DescriptorHeap::Get().GetBackend()))
+                count += heap->GetStats().SamplerObjects;
+            return count;
         };
 
         constexpr std::array<QualityPreset, 4> kPresets{ QualityPreset::Low, QualityPreset::Medium,
@@ -453,7 +459,10 @@ namespace OloEngine::Tests
                     EXPECT_FLOAT_EQ(value, contrast[i]) << QualityPresetToString(kPresets[i]) << " in round " << round;
             }
             if (round == 0u)
+            {
                 afterFirstRound = samplerCount();
+                ASSERT_GT(afterFirstRound, 0u) << "the count does not see this arm's samplers";
+            }
             else
                 EXPECT_EQ(samplerCount(), afterFirstRound) << "round " << round << " created samplers";
         }
