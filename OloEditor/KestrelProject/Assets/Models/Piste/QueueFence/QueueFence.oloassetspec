@@ -65,7 +65,7 @@ AssetSpec:
         Made in: >-
           part of the piste group's session, about 40 minutes for 20 parts and their sheets.
     - Mesh: QueueRail.gltf
-      Kind: Prop
+      Kind: SmallProp
       Size: [2.57, 1.02, 0.13]
       Footprint: [-1.3, -0.05, 1.3, 0.05]
       CloseUps:

@@ -1,0 +1,7 @@
+Scans used here, all by Poly Haven (https://polyhaven.com), dedicated to the public domain under
+CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/, https://polyhaven.com/license).
+Checked on 2026-12-22. No attribution is required; it is given with thanks.
+
+Crag_*.jpg and the surface relief of the Crag*.gltf models: marble_cliff_05 (https://polyhaven.com/a/marble_cliff_05).
+
+Built by Tools/ArtPipeline/build_ground.py and build_crag.py. URLs and SHA-256: Tools/ArtPipeline/nature_pins.json.

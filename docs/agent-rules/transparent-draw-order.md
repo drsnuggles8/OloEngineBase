@@ -86,7 +86,7 @@ Audited for #1327, all of these are safe *because* of rule 4 or because they nev
 | Stream | Why it is safe |
 |---|---|
 | `CommandBucket::BatchCommands` | Blended draws group only on a complete key (rule 4). |
-| Parallel submission (`SubmitPacketParallel` + `MergeThreadLocalCommands`) | Merge order changes, then the sort runs; only fully equal keys are affected, and those are already a tie. |
+| Parallel submission (`SubmitPacketParallel` + `MergeParallelCommands`) | Each packet has a slot and the merge appends in slot order, so the bucket is the one a serial submission fills, ties included. |
 | `ExecuteParallel` | Splits the *sorted* array into contiguous ranges recorded in item order; order across items is preserved. |
 | Depth prepass | `CommandDispatch` makes a blended draw a no-op during the prepass (colour and depth masked off). |
 | `ForwardOverlayPass` | Its own bucket, no batching; the grid is a `DrawInfiniteGrid`, the skybox sorts last by `ViewLayerType::Skybox`. |

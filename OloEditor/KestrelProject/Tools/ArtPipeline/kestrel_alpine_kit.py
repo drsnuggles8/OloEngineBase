@@ -385,15 +385,19 @@ def member(b: Builder, x0: float, y0: float, x1: float, y1: float, back: float, 
 ROOMS = {"glassLace": (0, 5, 3, 4, 0, 5, 1, 3), "glassCheck": (2,), "glassDark": (5,)}
 
 
-def glazing(b: Builder, x0: float, y0: float, x1: float, y1: float, z: float, glass: str, columns: int = 2, rows: int = 3):
+def glazing(b: Builder, x0: float, y0: float, x1: float, y1: float, z: float, glass: str, columns: int = 2, rows: int = 3, backing: bool = False):
     """What a window shows: a room behind its curtains as one picture, cut into panes. Every pane hangs a little differently in its
-    putty, so no two of them mirror the same piece of sky. `glass` names the kind of curtain; which room it is, the place decides."""
+    putty, so no two of them mirror the same piece of sky. `glass` names the kind of curtain; which room it is, the place decides.
+    `backing`: dark behind the panes, for a window whose bars do not cover the slits between them; without it daylight shows there as a
+    dotted line."""
     from kestrel_art import to_blender
 
     at = b.world(((x0 + x1) / 2, (y0 + y1) / 2, z))
     rng = random.Random(round(at[0] * 131 + at[1] * 577 + at[2] * 89))
     room = rng.choice(ROOMS[glass])
     mirror = rng.random() < 0.5
+    if backing:
+        b.poly([(x0, y0, z - 0.034), (x1, y0, z - 0.034), (x1, y1, z - 0.034), (x0, y1, z - 0.034)], DARK[2])
     for i in range(columns):
         for k in range(rows):
             u0, u1, v0, v1 = i / columns, (i + 1) / columns, k / rows, (k + 1) / rows
@@ -570,13 +574,14 @@ def _loose_shingle(b: Builder, roof: Roof, side: int, s: float, z: float, rng: r
         b._set_uv(face, {verts[i]: c for i, c in zip(ring, uvs)})
 
 
-def shingles(b: Builder, roof: Roof, rng: random.Random, over: float = 0.05, covered: bool = False, piece: float = 0.46):
+def shingles(b: Builder, roof: Roof, rng: random.Random, over: float = 0.05, covered: bool = False, piece: float = 0.46, ridge_boards: bool = True):
     """Courses of split shingles. The map draws each shingle, ragged and lifted; the geometry gives a course its step and its
     uneven line, single shingles along the eave where they show against the sky, and a few that have worked loose.
 
     Each course takes its own row of the map at its own offset, so nothing repeats up the roof; the lowest courses take the
     damp, mossy rows. `covered`: under snow only the four courses at the eave are laid. A `piece` of a metre or more is for
-    scenery: long runs, and no single shingles along the eave.
+    scenery: long runs, and no single shingles along the eave. `ridge_boards` off is for a roof under snow, whose thin edge over the
+    gable their ends would pierce.
     """
     courses = math.ceil((roof.length + over) / COURSE)
     run = roof.z1 - roof.z0
@@ -621,7 +626,7 @@ def shingles(b: Builder, roof: Roof, rng: random.Random, over: float = 0.05, cov
         if not covered:
             for _ in range(max(3, round(roof.length * run / 4.5))):
                 _loose_shingle(b, roof, side, rng.uniform(0.8, max(0.9, roof.length - 0.5)), rng.uniform(roof.z0 + 0.3, roof.z1 - 0.3), rng)
-    if len(roof.sides) == 1:
+    if len(roof.sides) == 1 or not ridge_boards:
         return
     # The ridge: two boards nailed over the last course, the weather side lapping the lee.
     for side, reach in ((-1, 0.17), (1, 0.15)):
@@ -796,8 +801,8 @@ def run_out(q: float) -> float:
 
 
 RIM = 0.007  # how far the run-out lies below the pivot's ground where it ends
-# Past the run-out the ground may lie lower than at the pivot: the rim follows it down in steps (share of the way, depth).
-SKIRT = ((0.40, 0.022), (0.75, 0.070))
+# Past the run-out the ground may lie lower than at the pivot: the rim bends down like the side of a drift (share of the way, depth).
+SKIRT = ((0.30, 0.035), (0.62, 0.180), (0.88, 0.480))
 
 
 def snow_bank(b: Builder, rect, limit, height, seed: float, step: float = 0.42, rows: int = 11, below: float | None = None, hollow: float = 0.34):
@@ -806,7 +811,7 @@ def snow_bank(b: Builder, rect, limit, height, seed: float, step: float = 0.42, 
     `rect` and `limit` are (x0, z0, x1, z1), the walls
     and the ground to stay inside; `height(side, x)` is the snow's height in that wall's frame, near 0 where people keep it clear. The heights
     are smoothed along the wall and the crest wanders, so no crease runs across the bank. It is one piece round all corners
-    and bends down below the pivot's level at its rim, for ground that falls away. `rows` is at least 5: three of them are that skirt.
+    and bends down below the pivot's level at its rim, for ground that falls away: four more rows than the `rows` - 3 above the ground.
     """
     x0, z0, x1, z1 = rect
     deep = below if below is not None else STEEPEST * math.hypot(max(map(abs, limit[::2])), max(map(abs, limit[1::2]))) + 0.05  # the lowest ground at a corner of `limit`
@@ -837,6 +842,7 @@ def snow_bank(b: Builder, rect, limit, height, seed: float, step: float = 0.42, 
 
     levels = [soft(s) for *_, s in foot]
     heap = rows - 3
+    rows = heap + len(SKIRT) + 1
 
     def point(u: float, v: float):
         k = round(u * len(foot)) % len(foot)

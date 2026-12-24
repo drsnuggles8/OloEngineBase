@@ -2,9 +2,9 @@
 
     python OloEditor/KestrelProject/Tools/ArtPipeline/register_assets.py [--check] [--merge <other.oar>] [--drop-missing]
 
-Registers every model in a folder with an .oloassetspec (a car's other paints and its body without wheels are in no spec) and every
-map in Materials/Library that has no entry yet; what is there keeps its handle. A new handle is taken from the file's path, so two branches
-that add the same file give it the same handle, and --merge can join their registries. A binary file
+Registers every model in a folder whose .oloassetspec names a Mesh (a car's other paints and its body without wheels are in no
+spec, but lie beside it), every picture such a model names and every map in Materials/Library that has no entry yet; what is
+there keeps its handle. A new handle is taken from the file's path, so two branches that add the same file give it the same handle, and --merge can join their registries. A binary file
 cannot be merged by git: take one side, then run this with --merge on the other.
 --check changes nothing and fails when something is missing or an entry's file does not exist.
 An entry without a file stops the script, because something may still name its handle: look with `git grep <handle>`,
@@ -18,9 +18,11 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import struct
 import sys
 from pathlib import Path
+from urllib.parse import unquote
 
 import yaml
 
@@ -59,15 +61,39 @@ def handle_of(name: str) -> int:
     return int.from_bytes(hashlib.sha256(name.encode("utf-8")).digest()[:8], "little")
 
 
+def pictures_of(model: Path) -> list[Path]:
+    """The picture files a .gltf or an .obj names. Without an entry the packed game finds them only on the PC that packed it."""
+    if model.suffix == ".gltf":
+        images = json.loads(model.read_text(encoding="utf-8")).get("images", [])
+        names = [unquote(image["uri"]) for image in images if not image.get("uri", "data:").startswith("data:")]
+        return [model.parent / name for name in names]
+    if model.suffix == ".obj":
+        out = []
+        for line in model.read_text(encoding="utf-8").splitlines():
+            if line.startswith("mtllib "):
+                library = model.parent / line.split(maxsplit=1)[1].strip()
+                for entry in library.read_text(encoding="utf-8").splitlines():
+                    words = entry.split()
+                    if words and words[0].lower().startswith(("map_", "norm", "bump")):
+                        out.append(library.parent / words[-1])
+        return out
+    raise SystemExit(f"{model}: this script does not know how to read the pictures of a {model.suffix}")
+
+
 def wanted() -> dict[str, int]:
-    """Every model a spec names or that lies beside it, and every library map: path in the project -> type."""
+    """Every Mesh a spec names, the models beside it, the pictures they name and every library map: path in the project -> type."""
     out = {}
+    models = set()
     for spec in sorted((PROJECT / "Assets").rglob("*.oloassetspec")):
-        for part in yaml.safe_load(spec.read_text(encoding="utf-8"))["AssetSpec"]["Parts"]:
-            if "Mesh" in part:
-                out[(spec.parent / part["Mesh"]).resolve().relative_to(PROJECT).as_posix()] = MESH_SOURCE
-        for model in sorted(spec.parent.glob("*.gltf")):
-            out[model.relative_to(PROJECT).as_posix()] = MESH_SOURCE
+        parts = yaml.safe_load(spec.read_text(encoding="utf-8"))["AssetSpec"]["Parts"]
+        named = {(spec.parent / part["Mesh"]).resolve() for part in parts if "Mesh" in part}
+        models |= named
+        if named:  # rigged people have no Mesh: they are not in the game yet, so they do not go into its pack
+            models.update(model.resolve() for model in spec.parent.glob("*.gltf"))
+    for model in sorted(models):
+        out[model.relative_to(PROJECT).as_posix()] = MESH_SOURCE
+        for picture in pictures_of(model):
+            out[picture.resolve().relative_to(PROJECT).as_posix()] = TEXTURE
     for image in sorted((PROJECT / "Assets/Materials/Library").glob("*.png")):
         out[image.relative_to(PROJECT).as_posix()] = TEXTURE
     return out

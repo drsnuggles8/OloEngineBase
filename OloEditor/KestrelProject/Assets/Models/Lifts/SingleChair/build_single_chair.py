@@ -85,7 +85,7 @@ def hut(b: art.Builder, rng, width: float, depth: float, wall: float, ridge: flo
                 kit.plank_door(b, door[1], door[2], door[3], door[4], rng, reveal=0.07)
                 b.box((door[1] + door[3] / 2, (plinth - 0.01 - DEEP) / 2, 0.24), (door[3] + 0.3, plinth - 0.01 + DEEP, 0.42), "RubbleStone", bevel=0.025)
     kit.roof_frame(b, roof, width / 2, -depth / 2, depth / 2, rng, purlins=(0.0, 0.96), rafter=0.72)
-    kit.shingles(b, roof, rng, piece=0.80 if snow else 0.46)
+    kit.shingles(b, roof, rng, piece=0.80 if snow else 0.46, ridge_boards=not snow)
     if snow:
         kit.snow_roof(b, roof, snow, seed, holes=melt)
         kit.icicles(b, roof, rng, longest=0.26)

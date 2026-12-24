@@ -331,6 +331,48 @@ def gradient(height: np.ndarray, metres_per_pixel: float) -> np.ndarray:
     return np.stack([dx, dy], -1).astype(np.float32)
 
 
+def open_to_the_sky(ao: np.ndarray) -> np.ndarray:
+    """A strip's occlusion with its open surface at 1; joints, grain and hollows stay darker than it by the same share.
+
+    A scan's occlusion and a painter's shading say how deep a place lies against the strip's own surface, not how much of the
+    sky that surface sees: flat painted boards came out at 0.78. An engine takes it off all light from the sky, Blender ignores it,
+    so every door, sign and lamp was 10 to 25 % too dark in the game's shade and in no render (#2215).
+    """
+    open_level = float(np.percentile(ao, 80))
+    return ao if open_level >= 0.995 else np.clip(ao / max(open_level, 0.05), 0, 1)
+
+
+def sky_seen(slope: np.ndarray, width: float, height: float, at: int = 1024) -> np.ndarray:
+    """Occlusion of a tiling relief of `width` by `height` metres: the share of the sky each point sees, from its own slopes.
+
+    For a surface that is nearly flat. A scan's occlusion map is stretched to be visible: that of a plaster with 6 mm of relief
+    says 0.65 where the wall sees 0.99 of the sky, and an engine takes that share off all light from the sky.
+    """
+    from PIL import Image
+
+    rows, columns = slope.shape[:2]
+    sx, sy = (np.asarray(Image.fromarray(slope[..., k].astype(np.float32)).resize((at, at), Image.BOX), np.float64) for k in (0, 1))
+    # The height field with these slopes, as a sum of waves; image rows run downward.
+    u = 2j * np.pi * np.fft.fftfreq(at, width / at)[None]
+    v = -2j * np.pi * np.fft.fftfreq(at, height / at)[:, None]
+    power = np.abs(u) ** 2 + np.abs(v) ** 2
+    power[0, 0] = 1
+    waves = (np.conj(u) * np.fft.fft2(sx) + np.conj(v) * np.fft.fft2(sy)) / power
+    waves[0, 0] = 0
+    z = np.fft.ifft2(waves).real
+    seen, directions = np.zeros_like(z), 12
+    for k in range(directions):
+        angle = 2 * np.pi * k / directions
+        horizon = np.zeros_like(z)
+        for reach in (1, 1.5, 2, 3, 4, 6, 8, 12, 17, 24, 34, 48, 68, 96):
+            dx, dy = round(reach * np.cos(angle)), round(reach * np.sin(angle) * width / height)
+            if dx or dy:
+                horizon = np.maximum(horizon, (np.roll(z, (-dy, -dx), (0, 1)) - z) / np.hypot(dx * width / at, dy * height / at))
+        seen += 1 / (1 + horizon**2)
+    seen = (seen / directions).astype(np.float32)
+    return np.clip(np.asarray(Image.fromarray(seen).resize((columns, rows), Image.BILINEAR)), 0, 1)
+
+
 def noise(height: int, width: int, cells: int, rng, octaves=4) -> np.ndarray:
     """fbm noise that tiles across `width`; a strip of a square tile."""
     square = fbm(width, cells, rng, octaves=octaves, rows=min(height, width)).astype(np.float32)
@@ -493,6 +535,7 @@ def gravel_yard(rng) -> Surface:
     s = scan("gravel_ground_01")
     regrade(s, (0.485, 0.462, 0.415), contrast=1.12, saturation=0.62, flatten=1100)
     s.slope = np.clip(s.slope * 1.15, -2.0, 2.0)
+    s.ao = sky_seen(s.slope, 3.0, 3.0)
     s.rough = np.clip(s.rough, 0.72, 1)
     s.metal[:] = 0
     return s.resized(1024 * MAP_SCALE, 1024 * MAP_SCALE)
@@ -527,7 +570,6 @@ def lime_render(rng) -> Surface:
     s = spread(s, 2, 3, size, rng)
     s.color = np.clip(s.color * (broad_throw.color / broad_throw.color.reshape(-1, 3).mean(0)), 0, 1)
     s.slope = 0.7 * s.slope + 0.95 * broad_throw.slope
-    s.ao = s.ao * broad_throw.ao
     up = 1 - (np.arange(size, dtype=np.float32) / size)[:, None]  # 0 at the foot, 1 under the eaves
     broad = noise(size, size, 5, rng, 5)
     fine = noise(size, size, 40, rng, 4)
@@ -550,6 +592,7 @@ def lime_render(rng) -> Surface:
     hand = hand + 0.0050 * grain * grain + 0.0009 * noise(size, size, 760, rng, 2)
     s.color *= (0.985 + 0.05 * grain)[..., None]
     s.slope = s.slope * 0.8 + np.stack([gradient(hand, 2.0 / size)[..., 0], gradient(hand, 3.0 / size)[..., 1]], -1)
+    s.ao = sky_seen(s.slope, 2.0, 3.0)
     s.rough = np.clip(0.86 + 0.08 * fine, 0, 1)
     s.metal[:] = 0
     return s.resized(1024 * MAP_SCALE, 1024 * MAP_SCALE)
@@ -761,7 +804,7 @@ def snow_settled(rng) -> Surface:
     lit = 1 + (fine - 1) * 0.40 + 0.020 * grain + 0.03 * (crumbs - crumbs.mean())
     s.color = np.clip(np.array([0.915, 0.930, 0.950], np.float32) * lit[..., None], 0, 0.975).astype(np.float32)
     s.slope = np.clip(s.slope, -0.9, 0.9) * 0.8
-    s.ao = np.clip(s.ao - 0.5 * np.clip(blur(crumbs, 3) - crumbs, 0, 1), 0.8, 1)
+    s.ao = sky_seen(s.slope, 2.0, 2.0)
     # Most of it is dull; here and there a crystal lies flat and flashes.
     s.rough = np.clip(0.70 + 0.10 * noise(n, n, 60, rng, 3) - 0.42 * (grain > 2.6), 0.2, 1).astype(np.float32)
     s.metal[:] = 0
@@ -777,6 +820,7 @@ class Sheet:
         self.surface = blank(SHEET * MAP_SCALE, SHEET * MAP_SCALE)
 
     def put(self, band: str, s: Surface) -> None:
+        s = Surface(s.color, s.slope, open_to_the_sky(s.ao), s.rough, s.metal)
         b = self.layout[band]
         x0, x1 = b.cell or (0, SHEET)
         self.surface.paste(s.resized((b.y1 - b.y0) * MAP_SCALE, (x1 - x0) * MAP_SCALE), b.y0 * MAP_SCALE, x0 * MAP_SCALE)
@@ -1784,6 +1828,9 @@ def bake(name: str, stage: Path) -> list[str]:
     n = np.stack([-s.slope[..., 0], -s.slope[..., 1], np.ones(s.shape, np.float32)], -1)
     n /= np.linalg.norm(n, axis=-1, keepdims=True)
     small = s.resized(s.shape[0] // ORM_DIVISOR, s.shape[1] // ORM_DIVISOR)
+    # Blender ignores occlusion and an engine does not, so no render shows this mistake: a wall that is dull and dirty only in the game.
+    if (open_surface := float(np.percentile(small.ao, 95))) < 0.95:
+        raise ValueError(f"{name}: its open surface sees {open_surface:.0%} of the sky; occlusion is for joints and hollows, use sky_seen()")
     maps = {"Color": s.color, "Normal": n * 0.5 + 0.5, "ORM": np.stack([small.ao, small.rough, small.metal], -1)}
     names = []
     for kind, pixels in maps.items():

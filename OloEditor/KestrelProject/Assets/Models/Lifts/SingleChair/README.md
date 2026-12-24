@@ -14,8 +14,8 @@ straight and one in an S, as on the Hirschegg lift of 1952; the front stays open
 
 The tower and the chair each use **one material** (`TrimLift`), so the game's instanced batches draw them textured
 (`Source/Kestrel/Presentation/LiftVisuals.cpp`). The lift tool stretches a tower between 0.25 m and 7.3 m; the
-footings and the head keep their shape. The game does not draw the two station models yet: it builds its
-stations from boxes (#1744).
+footings and the head keep their shape. The game draws both stations, with the
+wheel cut out so that it turns, and carries the rope at 3.2 m there (#2175).
 
 One of the three reference assets that set the [quality bar](../../../../docs/content/asset-quality-standard.md) (#2147). Its
 parts are `Tools/ArtPipeline/kestrel_lift_kit.py`, the kit the other lifts can use. References:

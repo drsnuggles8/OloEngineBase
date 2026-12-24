@@ -45,6 +45,7 @@
 
 #include <cmath>
 #include <filesystem>
+#include <optional>
 #include <vector>
 
 using namespace OloEngine;
@@ -371,6 +372,8 @@ TEST_F(TerrainSculptCollisionTest, GameplayEditUpdatesTheResidentFieldAndCollisi
     ASSERT_TRUE(GetScene().EditTerrainHeights(m_Terrain, 96, 96, 65, 65, plateau));
     EXPECT_FALSE(terrain.m_TerrainData->GetGPUHeightmap());
     EXPECT_FLOAT_EQ(ground.HeightAt(kSculptCentre, kSculptCentre).value_or(-1), kRidgeSurfaceY);
+    EXPECT_FLOAT_EQ(SampleTerrainGroundHeight(GetScene(), kSculptCentre, kSculptCentre).value_or(-1), kRidgeSurfaceY);
+    EXPECT_FALSE(SampleTerrainGroundHeight(GetScene(), -1000.0f, kSculptCentre));
     EXPECT_GT(ground.SlopeDegreesAt(96, kSculptCentre).value_or(0.0f), 20.0f);
     RayCastInfo ray;
     ray.m_Origin = { kSculptCentre, 50.0f, kSculptCentre };
@@ -408,6 +411,57 @@ TEST_F(TerrainSculptCollisionTest, SculptedRidgeRaisesCollisionSurface)
     EXPECT_EQ(after.m_HitEntity, m_Terrain.GetUUID());
     EXPECT_NEAR(after.m_Position.y, kRidgeSurfaceY, 0.3f)
         << "collision did not follow the sculpted ridge; y=" << after.m_Position.y;
+}
+
+// A terrain away from the origin stays where it is through one edit after another. Seen in
+// KESTREL: its valley begins at -5000, and the first lift's level ground moved the collision
+// away, so no building tool found the ground any more.
+class TerrainSculptAwayFromTheOriginTest : public FunctionalTest
+{
+  protected:
+    void BuildScene() override
+    {
+        m_Terrain = GetScene().CreateEntity("Terrain");
+        m_Terrain.GetComponent<TransformComponent>().Translation = kPlace;
+        auto& terrain = MakeFlatSculptTerrain(m_Terrain);
+        TArray<f32> heights;
+        heights.Init(0.0f, kSculptRes * kSculptRes);
+        terrain.m_TerrainData = TerrainData::FromCPUHeights(kSculptRes, std::move(heights));
+        EnablePhysics3D();
+    }
+
+    static constexpr glm::vec3 kPlace{ -5000.0f, 30.0f, -700.0f };
+    Entity m_Terrain;
+};
+
+TEST_F(TerrainSculptAwayFromTheOriginTest, TheCollisionStaysUnderTheTerrainThroughEveryEdit)
+{
+    auto* jolt = GetScene().GetPhysicsScene();
+    ASSERT_NE(jolt, nullptr);
+    const auto surfaceAt = [&](f32 x, f32 z) -> std::optional<f32>
+    {
+        RayCastInfo ray;
+        ray.m_Origin = kPlace + glm::vec3(x, 50.0f, z);
+        ray.m_Direction = { 0.0f, -1.0f, 0.0f };
+        ray.m_MaxDistance = 100.0f;
+        SceneQueryHit hit;
+        if (!jolt->CastRay(ray, hit) || !hit.HasHit() || hit.m_HitEntity != m_Terrain.GetUUID())
+            return std::nullopt;
+        return hit.m_Position.y - kPlace.y;
+    };
+    ASSERT_TRUE(surfaceAt(kSculptCentre, kSculptCentre)) << "no ground before the edit";
+
+    for (const f32 raised : { 0.5f, 0.25f })
+    {
+        const std::vector<f32> plateau(65 * 65, raised);
+        ASSERT_TRUE(GetScene().EditTerrainHeights(m_Terrain, 96, 96, 65, 65, plateau));
+        const auto ridge = surfaceAt(kSculptCentre, kSculptCentre);
+        ASSERT_TRUE(ridge) << "the ground is gone after the edit to " << raised;
+        EXPECT_NEAR(*ridge, raised * kSculptHeightScale, 0.1f);
+        const auto beside = surfaceAt(20.0f, 20.0f);
+        ASSERT_TRUE(beside) << "the ground beside it is gone after the edit to " << raised;
+        EXPECT_NEAR(*beside, 0.0f, 0.1f);
+    }
 }
 
 // A body dropped onto the sculpted region rests on the NEW (raised) surface, not the

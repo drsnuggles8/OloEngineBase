@@ -160,6 +160,26 @@ Slice Valley adds a second, high-altitude GeoSphere station to calibrate altitud
 
 Weather variability (a seasonal anomaly, daily and monthly spread calibrated to observed data) is fixed before snowpack (#1737). Implemented by #1992 ([Slice Valley weather](../validation/climate-weather.md)). Provenance: [owner decisions of 2026-12-09 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7551880990), item 12.
 
+<a id="d-26"></a>
+
+### D-26
+
+**Disposition:** Accepted (owner decision, 2026-12-22).
+
+Runs need snow. A run closes when it has not enough snow, and guests never ski or snowboard on grass. There is a minimum depth for opening, an automatic close below it with the reason shown, and a forecast of when the run may open. The quality of the snow surface changes speed, falls and satisfaction. Thresholds are content values.
+
+Delivered by #2169 ([runs need snow](snowpack.md#runs-need-snow)). Provenance: [owner decision of 2026-12-22 on #2169](https://github.com/drsnuggles8/OloEngineBase/issues/2169#issuecomment-7962347875).
+
+<a id="d-27"></a>
+
+### D-27
+
+**Disposition:** Accepted (owner decision, 2026-12-22).
+
+Every winter is different, from year to year, from game to game and from region to region. A new game gets its own seed, shown and enterable. The first winter of a new game is an easy one, with enough snow that the first run opens in reasonable time ([the rule](../validation/first-winter.md#the-first-game)); a number the player types counts as it is, and later winters are left to chance. The choice between realistic, historical and random weather is #2184.
+
+Delivered by #2169 for new games ([packaged start](../../../../docs/ops/shipping.md)). Provenance: [owner decision of 2026-12-22 on #2169](https://github.com/drsnuggles8/OloEngineBase/issues/2169#issuecomment-7962347875), changed from "a fair, normal winter" by the [owner decision of 2026-12-23](https://github.com/drsnuggles8/OloEngineBase/issues/2169#issuecomment-7991261523).
+
 ## Validation and acceptance (proposed test focus)
 
 Compare snow resolution/cost/accuracy, vulnerable return routes, scarce water, steep grooming, powder days and weather fairness; verify mass and camera independence.

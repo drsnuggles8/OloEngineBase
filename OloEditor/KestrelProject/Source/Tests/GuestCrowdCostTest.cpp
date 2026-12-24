@@ -117,7 +117,7 @@ namespace Kestrel::Tests
             GC::Refresh(*scene, world);
             const Timing refresh = Measure([&]
                                            { GC::Refresh(*scene, world); });
-            std::array<GC::BodyClips, GC::kBodyCount> clips{};
+            std::array<GC::BodyClips, GC::kMaxBodies> clips{};
             GC::Frame previous, frame;
             u32 drawn = 0;
             const f64 now = GC::PresentationSeconds(*scene);

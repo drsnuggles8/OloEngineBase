@@ -6,6 +6,7 @@
 #include "OloEngine/Renderer/GPUScene/GPUScene.h"
 #include "OloEngine/Renderer/RGBuilder.h"
 #include "OloEngine/Renderer/RGCommandContext.h"
+#include "OloEngine/Renderer/RayTracing/RayTracingDemand.h"
 #include "OloEngine/Renderer/RayTracing/RayTracingProbe.h"
 #include "OloEngine/Renderer/RayTracing/RayTracingScene.h"
 #include "OloEngine/Renderer/RayTracing/DeformedSurfaceCache.h"
@@ -20,8 +21,8 @@ namespace OloEngine
         SetName("RayTracingScenePass");
         // The TLAS is the SceneTLAS out-of-band boundary (#1331), so a tracing
         // pass that reads it roots this node. NeverCull stays for the frames
-        // with NO tracer: the BLAS/TLAS refit chain must still advance every
-        // frame, and the MCP ray probe (olo_rt_trace_ray) runs inside Execute.
+        // whose graph has NO tracer: the MCP ray probe (olo_rt_trace_ray) runs
+        // inside Execute, and so does dropping the structures (SkipFrame).
         SetSideEffects(SideEffect::NeverCull);
         // Compute work, and an async candidate: nothing in the frame's
         // graphics work depends on it until a ray-query consumer declares a
@@ -102,6 +103,16 @@ namespace OloEngine
             {
                 static_cast<void>(m_Probe->Dispatch(*m_Scene, *m_GPUScene));
             }
+            return;
+        }
+
+        // Nobody traces this frame (#2167): the crowd's and the virtual meshes'
+        // proxies were not extracted, so a build now would be a partial scene.
+        // A batch the probe received after the extraction decided this stays
+        // queued. It makes the probe a consumer of the next frame.
+        if (m_Demand != nullptr && !m_Demand->Any())
+        {
+            m_Scene->SkipFrame();
             return;
         }
 

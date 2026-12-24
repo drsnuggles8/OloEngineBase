@@ -128,7 +128,7 @@ namespace Kestrel::GuestFlow
     [[nodiscard]] std::string DescribeQueue(const LiftFlow& lift);
     [[nodiscard]] std::string DescribeRemedy(const LiftFlow& lift);
     // "120 waiting, 14 min"; without the wait for a lift that serves nobody. The words
-    // of the station sign too (LiftVisuals::StationSign).
+    // of every place that names a queue.
     [[nodiscard]] std::string QueueLine(u32 waiting, u32 waitSeconds, bool serving);
 
     // ── The Guests overlay (Overlays::Kind::Guests) ─────────────────────────

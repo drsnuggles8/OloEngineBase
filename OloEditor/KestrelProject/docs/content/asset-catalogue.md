@@ -64,7 +64,7 @@ and not by the slice.
 | Hut (shelter) | `kestrel.building.hut`; [warm-up stops](../gameplay/guests.md) | 1950 | P0 | CP1 | 5–20 | close | snow, lit; log and stone versions | chimney smoke (effect) | kit | 40,000 | M | **made**: log and stone, each with snow |
 | Restaurant with sun terrace | `kestrel.building.restaurant` | 1950 | P0 | CP2 | 2–6 | close | snow, lit; summer terrace | smoke, terrace guests | kit | 40,000 | L | **made**, with snow |
 | Parking | `kestrel.building.parking` | 1950 | P1 | CP2 | 1–4 | station | snow-cleared, full and empty | none | kit | 8,000 | S | **made**, gravel and ploughed; empty, cars are their own rows |
-| Ski school with meeting place | `kestrel.building.ski_school`; #1859 | 1950 | P1 | CP5 | 1–3 | close | snow, lit | none | kit | 40,000 | M | **made**, with snow |
+| Ski school with meeting place | `kestrel.building.ski_school`; [lessons](../gameplay/ski-school.md) (#1859) | 1950 | P1 | CP5 | 1–3 | close | snow, lit | none | kit | 40,000 | M | **made**, with snow |
 | First-aid hut | `kestrel.building.first_aid_hut`; #1857 | 1950 | P1 | CP4 | 2–6 | close | snow, lit | none | kit | 30,000 | S | **made**, with snow |
 | Groomer depot | `kestrel.building.groomer_depot`; #1738 | 1952 | P1 | CP4 | 1–2 | station | snow, lit, doors open | doors | kit | 40,000 | M | **made**: closed, open and with snow |
 | Pump house | `kestrel.building.reservoir`; [W-06](../gameplay/snow-and-weather.md#w-06) | 1963 | P1 | CP4 | 1–3 | station | snow | none | kit | 25,000 | S | **made**, with snow |
@@ -75,7 +75,7 @@ and not by the slice.
 | Farmhouses (3) | the valley is inhabited, approved 2026-12-22 ([D-001](../VISION.md#d-001), [U-01](../experience/art-direction.md#u-01)) | 1950 | P1 | CP5 | 30–80 | slope | snow, lit | none | kit | 15,000 | M for three | **made**: log, rendered, with barn, each with snow |
 | Hay barns (2) | approved 2026-12-22; on every slope in the period photographs | 1950 | P1 | CP5 | 40–120 | station | snow | none | kit | 5,000 | S | **made**: log and boards, each with snow |
 | Village church | approved 2026-12-22 | 1950 | P2 | CP5 | 1–2 | slope | snow, lit | none | kit | 20,000 | M | **made**, with snow |
-| Gasthof (scenery only) | approved 2026-12-22; functional hotels are full-game ([C-07](../gameplay/construction.md#c-07)) | 1950 | P2 | CP5 | 2–5 | station | snow, lit | none | kit | 40,000 | M | **made**, with snow |
+| Gasthof (scenery only) | approved 2026-12-22; functional hotels are full-game ([C-05](../gameplay/construction.md#c-05)) | 1950 | P2 | CP5 | 2–5 | station | snow, lit | none | kit | 40,000 | M | **made**, with snow |
 
 ## Lifts and carriers
 
@@ -109,9 +109,9 @@ It is what makes a slope read as a piste rather than a white field. The game pla
 
 | Asset | Basis | From | Prio | Needed by | Count | Distance | Variants | Animation | Source | Budget | Effort | State |
 |---|---|---:|---|---|---:|---|---|---|---|---:|---|---|
-| Piste marker (disc on a pole: blue, red, black) | [named pistes](../gameplay/piste-network.md#building-a-named-trail), `PisteRules.olocontent` | 1950 | P0 | CP3 | 300–1,000 | station | 3 colours, snowed | none | kit | 450; snow 900 | S | **made**; also blank, for the names the game writes (#2186) |
+| Piste marker (disc on a pole: blue, red, black) | [named pistes](../gameplay/piste-network.md#building-a-named-trail), `PisteRules.olocontent` | 1950 | P0 | CP3 | 300–1,000 | station | 3 colours, snowed | none | kit | 450; snow 900 | S | **made**; the game places the blank ones and writes on them ([rules](../gameplay/piste-network.md#signs)) |
 | Bamboo edge pole | same | 1950 | P1 | CP3 | 1,000–3,000 | station | — | sway | kit | 60 | S | **made**, red and blue |
-| Signpost with arrow boards | same | 1950 | P0 | CP3 | 20–60 | close | text per piste, snow | none | kit | 900; a blank board 230 | S | **made**: junction, to the lift, way off; pole and blank boards for the game's own names (#2186) |
+| Signpost with arrow boards | same | 1950 | P0 | CP3 | 20–60 | close | text per piste, snow | none | kit | 900; a blank board 230 | S | **made**: junction, to the lift, way off; pole and blank boards, which the game places and writes on ([rules](../gameplay/piste-network.md#signs)) |
 | Closed-run rope and board | [AUD-24](../gameplay/snow-and-weather.md#aud-24); #1739 | 1950 | P1 | CP4 | 5–30 | close | — | rope sags | kit | 1,800 | S | **made**, with snow |
 | Avalanche warning board and flag | #1739, #1857 | 1950 | P1 | CP4 | 5–20 | close | danger levels | flag | kit | 1,500 | S | **made**, three dangers, with snow |
 | Snow fence (slatted, on the ridges) | wind-blown snow, approved 2026-12-22 | 1950 | P1 | CP5 | 50–300 m | slope | half buried | none | kit | 800 per 3 m; drift 2,700 | S | **made**, bare and drifted in |
@@ -172,17 +172,16 @@ say what the slice needs from them. Budgets are LOD 0 triangles for the body wit
 
 | Asset | Basis | From | Prio | Needed by | Count | Distance | Variants | Animation | Source | Budget | State |
 |---|---|---:|---|---|---:|---|---|---|---|---:|---|
-| Day skiers, women and men (6 outfits) | [U-15](../experience/art-direction.md#u-15) | 1950 | P0 | CP1 | 20,000 | close | 5+ colours; 1950s wool and gabardine, a sleeker 1960s cut | straight run, snowplough, parallel turn, carve, fall, get up, queue, ride chair and T-bar, walk in boots (#1748's list) | kit: `build_skier.py`, body **P** (below) | 9,000 + crowd tiers | 3 variants, stand-in quality; all of these clips exist |
+| Day skiers, women and men (6 outfits) | [U-15](../experience/art-direction.md#u-15) | 1950 | P0 | CP1 | 20,000 | close | 5+ colours; 1950s wool and gabardine, a sleeker 1960s cut | straight run, snowplough, parallel turn, carve, fall, get up, queue, ride chair and T-bar, walk in boots (#1748's list) | kit: [`Models/People`](../../Assets/Models/People/README.md), body from MakeHuman's CC0 data | 9,000 + crowd tiers | first version of all six, not in the game: the owner judges the first one; the crowd still draws the 3 stand-ins; all of these clips exist |
 | Lift attendant, patroller, instructor, groomer crew | #1750, #1857, #1859, #1738 | 1950; crew 1952 | P1 | CP2 attendant, CP4, CP5 instructor | 20–80 | close | winter, rain cape | the skier's; plus help a guest on, stop signal, pull the rescue sled, show an exercise, pull the roller | kit: the skier's body and rig, new clothes and clips | 9,000 | none |
 | Seated and standing visitors on foot | restaurant terrace, **P** | 1950 | P1 | CP2 | 50–200 | close | sun, winter coat | sit, eat and drink, talk, stand, walk in shoes | kit: as above, without skis | 6,000 | none |
 | Children | **P** | 1950 | P2 | CP5 | 1,000s | station | 3 outfits | the skier's clips fitted to a shorter body; sledding | kit: as above, own proportions | 6,000 | none |
 
-**Where the people come from (P).** The bodies, clothes and clips of today are KESTREL's own, generated by
-`Assets/Models/Skier/build_skier.py`. That stays the source for clothes, equipment and skiing clips, which no library
-has for the 1950s. The weak part is the body: face, hands, hair. Proposal: take one base body per sex from a source whose
-licence allows committing it (first candidate: a MakeHuman export, published as CC0; read the licence before use),
-fit the generated clothes to it, and keep the 22-joint rig so every clip still plays. Buying characters has the same
-problem as buying anything else here: [they could not be committed](#sources-and-what-they-cost). #1748 decides.
+**Where the people come from.** #1748 took the proposed way: one base body per sex from MakeHuman's data, whose licence
+is CC0 ([notice](../../Assets/Models/People/NOTICE.txt)), dressed in clothes KESTREL's own generators cut, drape and paint, on the
+unchanged 22-joint rig, so every clip still plays. `Assets/Models/People/build_people.py` makes them;
+`Assets/Models/Skier` stays the source of the clips. Buying characters has the same problem as buying anything else here:
+[they could not be committed](#sources-and-what-they-cost).
 
 ## Not models
 
@@ -209,10 +208,10 @@ All of them pass the validator; that is a different question. Part 2 of #2147 re
 | Double chair, T-bar | replaced | Towers and carriers come from the lift kit (#2150), the stations are new (#2147 part 2). |
 | Rope tow | replaced | New at the bar (#2147 part 2). The game still draws the handle as three boxes. |
 | Conifers | far | One of each species, no snow. Good enough at 250 m, not at 50 m. |
-| Skier | far | A jointed mannequin; faceless, no folds, no hair or gloves. #1748's. |
+| Skier | far, still drawn | A jointed mannequin; faceless, no folds, no hair or gloves. Its successors are in `Models/People` (#1748) and wait for the owner's approval. |
 
-Beyond the models, two things in the game itself keep lifts from looking finished, both in #1744's area: stations are
-drawn as boxes instead of the station models, and towers and chairs have no levels of detail and cast no shadows.
+Beyond the models, one thing in the game itself keeps lifts from looking finished (#1744): towers and chairs have no
+levels of detail and cast no shadows. The stations are drawn with their models since #2175.
 
 ## Sources and what they cost
 

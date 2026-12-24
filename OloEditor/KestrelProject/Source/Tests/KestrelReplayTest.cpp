@@ -35,12 +35,17 @@
 #include "Kestrel/Presentation/KestrelOverlays.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Probe/KestrelProbeSystem.h"
+#include "Kestrel/Patrol/KestrelPatrol.h"
+#include "Kestrel/Playtest/MenuFlow.h"
+#include "Kestrel/Playtest/PlaytestShell.h"
+#include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
 #include "Kestrel/Simulation/KestrelRngDomains.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/SkiSchool/KestrelSkiSchool.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Snow/KestrelSnowOperations.h"
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
@@ -433,6 +438,11 @@ namespace Kestrel::Tests
         // morning, a price change, the run closed and reopened, and an advance past
         // closing while the last guests go home. Hourly checkpoints cover every
         // guest's choices, the queues and the pass revenue.
+        // With a ski patrol (#1857) the same day has a crew that sweeps the runs,
+        // two casualties, one beyond the crew's reach at once, and a policy change. The
+        // ski school (#1859) is in both, and the reputation (#1860) counts the patrolled
+        // day and closes it at midnight, so that one has all three together.
+        template<bool WithPatrol>
         GameTrace RecordGuestsTrace()
         {
             const auto fixture = FoundationFixture();
@@ -441,6 +451,9 @@ namespace Kestrel::Tests
             scene->OnRuntimeStart();
             Clock::Find(*scene)->StepBudgetMicroseconds = 8000;
             EXPECT_EQ(Ledger::ContributeCapital(*Ledger::Find(*scene), Construction::kBook, { 1950, 1 }, 10'000'000), Ledger::PostingError::None);
+            // Before the recorder starts: no command switches it on, and the trace begins from a save.
+            if constexpr (WithPatrol)
+                (void)Reputation::Ensure(*scene);
 
             GameTraceRecorder::Options options;
             options.CheckpointInterval = kHourCheckpoints;
@@ -494,6 +507,7 @@ namespace Kestrel::Tests
             };
 
             Submit(*scene, Research::kResearchCommand, ResearchOf("kestrel.tech.t_bar"));
+            Submit(*scene, Research::kResearchCommand, ResearchOf("kestrel.tech.ski_school"));
             Submit(*scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
             // The T-bar's line is placed once its research has been applied.
             frames(2);
@@ -506,16 +520,23 @@ namespace Kestrel::Tests
                 Submit(*scene, Construction::kPlace, command);
             }
             Submit(*scene, Construction::kPlace, Hut(30.0f, 30.0f));
+            // A ski school at the same node (#1859), sold and staffed during the day.
+            {
+                auto command = Construction::BuildingAt(ContentRef::FromId(SkiSchool::kBuilding), 0, 30.0f, 50.0f);
+                command.QuotedCost = Construction::QuotePlacement(*scene, command).Cost;
+                Submit(*scene, Construction::kPlace, command);
+            }
             frames(2);
             const auto* site = Construction::Find(*scene);
-            EXPECT_EQ(site->Records.Num(), 4);
-            if (site->Records.Num() != 4)
+            EXPECT_EQ(site->Records.Num(), 5);
+            if (site->Records.Num() != 5)
                 return {};
+            const u64 school = site->Records[4].Id;
             const u64 hut = site->Records[3].Id;
             const u64 tow = site->Records[0].Id;
             const u64 tBar = site->Records[1].Id;
             const u64 trail = site->Records[2].Id;
-            for (const u64 object : { tow, tBar, hut })
+            for (const u64 object : { tow, tBar, hut, school })
                 Submit(*scene, Construction::kTest, Construction::ObjectCommand{ object });
             node(1, 0, 0, NodeKind::Access);
             node(10, 20'000, 10'000, NodeKind::LiftStation);
@@ -537,17 +558,39 @@ namespace Kestrel::Tests
             for (const PisteEdit& piste : pistes)
                 Submit(*scene, kEditPiste, piste);
             frames(6);
-            for (const u64 object : { tow, tBar, trail, hut })
+            for (const u64 object : { tow, tBar, trail, hut, school })
                 Submit(*scene, Construction::kOpen, Construction::ObjectCommand{ object });
             Submit(*scene, Lifts::kRegisterCommand, Lifts::RegisterLiftCommand{ 501, ContentRef::FromId("kestrel.lift.rope_tow"), tow, 200, 0 });
             Submit(*scene, Lifts::kRegisterCommand, Lifts::RegisterLiftCommand{ 502, ContentRef::FromId("kestrel.lift.t_bar"), tBar, 220, 0 });
             Submit(*scene, Guests::kSetArrivalsCommand, Guests::SetArrivalsCommand{ 1, 700, 35, 40 });
+            if constexpr (WithPatrol)
+                Submit(*scene, Patrol::kSetPatrolCommand, Patrol::SetPatrolCommand{ 0, 1, 0, 0 });
             frames(5);
 
             advance(10 * 3'600);
+            if constexpr (WithPatrol)
+            {
+                // Two guests fall on the busiest runs, whoever skis them at this instant.
+                u32 hurt = 0;
+                for (const u64 on : { 607ull, 605ull, 606ull, 608ull })
+                {
+                    const auto* skiers = Guests::Find(*scene);
+                    if (hurt < 2 && std::ranges::any_of(skiers->Present, [on](const Guests::Guest& guest)
+                                                        { return guest.Act == Guests::Activity::Skiing && guest.Where == on && guest.Day.Injured == 0; }))
+                    {
+                        Submit(*scene, Guests::kInjureSkierCommand, Guests::InjureSkierCommand{ on });
+                        ++hurt;
+                    }
+                }
+                EXPECT_EQ(hurt, 2u) << "two of the four long runs have a skier at ten";
+                frames(2);
+                Submit(*scene, Patrol::kSetRunSweepCommand, Patrol::SetRunSweepCommand{ 605, static_cast<u32>(Patrol::SweepOrder::First), 0 });
+            }
             Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 3, 0 });
             frames(2);
             Submit(*scene, Guests::kSetDayPassPriceCommand, Guests::SetDayPassPriceCommand{ 900 });
+            Submit(*scene, SkiSchool::kSetLessonPriceCommand, SkiSchool::SetLessonPriceCommand{ 200 });
+            Submit(*scene, SkiSchool::kSetInstructorsCommand, SkiSchool::SetInstructorsCommand{ school, 4, 0 });
             Submit(*scene, Construction::kSetClosures, Construction::ClosuresCommand{ trail, 1, 0 });
             Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 5, 0 });
             frames(60);
@@ -555,7 +598,17 @@ namespace Kestrel::Tests
             advance(18 * 3'600);
             const auto* guests = Guests::Find(*scene);
             EXPECT_TRUE(guests && guests->Day.Meals > 0) << "the replay exercises the lunch stop";
+            const auto* office = SkiSchool::Find(*scene);
+            EXPECT_TRUE(office && SkiSchool::DeskOf(*scene, *office).Today.Learned > 0) << "and the ski school";
             EXPECT_TRUE(guests && guests->ArrivedToday > 300 && guests->RidesToday > 1'000) << "the guests skied the day";
+            if constexpr (WithPatrol)
+            {
+                const auto response = Patrol::ResponseOf(*scene);
+                EXPECT_TRUE(response && response->Today.Reached >= 2) << "both casualties were reached";
+                advance(25 * 3'600);
+                const auto* reputation = Reputation::Find(*scene);
+                EXPECT_TRUE(reputation && reputation->Days.Num() == 1 && reputation->Memory.Runs > 0) << "midnight closed the day";
+            }
 
             auto trace = recorder->Finish(*scene, &error);
             EXPECT_TRUE(trace) << error;
@@ -565,7 +618,13 @@ namespace Kestrel::Tests
 
         const GameTrace& GuestsTrace()
         {
-            static const GameTrace s_Trace = RecordGuestsTrace();
+            static const GameTrace s_Trace = RecordGuestsTrace<false>();
+            return s_Trace;
+        }
+
+        const GameTrace& PatrolTrace()
+        {
+            static const GameTrace s_Trace = RecordGuestsTrace<true>();
             return s_Trace;
         }
 
@@ -858,8 +917,8 @@ namespace Kestrel::Tests
         std::string error;
         auto scene = CreateGameTraceScene(trace, &error);
         ASSERT_TRUE(scene) << error;
-        // Level 0 is a pause, and 6 is past the top speed: neither can replay.
-        for (const u32 level : { 0u, Clock::kMaxSpeed + 1 })
+        // Level 0 is a pause, and past the watch speed there is none: neither can replay.
+        for (const u32 level : { 0u, Clock::kWatchSpeed + 1 })
         {
             GameReplayOptions options;
             options.Pace = GameReplayPace::Level;
@@ -1011,7 +1070,7 @@ namespace Kestrel::Tests
     {
         GameTrace RecordSnowTrace()
         {
-            const auto fixture = LoadDocument("cp0-start.json");
+            const auto fixture = LoadDocument("cp0-start-january.json");
             const auto configuration = LoadDocument("cp0-start-batch.json").at("configurations").at(0);
             auto scene = PrepareGameFixtureScene(fixture, configuration, kSeed);
             scene->OnRuntimeStart();
@@ -1170,6 +1229,8 @@ namespace Kestrel::Tests
             // so the trace's initial checkpoint also exercises KestrelEconomyComponent save/load.
             advance(30 * kSecondsPerDay + 8 * 3'600);
             (void)Economy::Ensure(*scene);
+            // And the reputation (#1860): the trace crosses a midnight with guests, at every speed.
+            (void)Reputation::Ensure(*scene);
             frames(1);
 
             GameTraceRecorder::Options options;
@@ -1207,6 +1268,8 @@ namespace Kestrel::Tests
                 << "demand admitted visitors while exercising the no-visit option";
             EXPECT_TRUE(economy && (economy->ReturningPool > 0 || economy->ReturningVisitorsToday > 0))
                 << "satisfied January 31 guests fed the returning pool";
+            const auto* reputation = Reputation::Find(*scene);
+            EXPECT_TRUE(reputation && reputation->GuestsRated > 0 && reputation->Memory.Runs > 0) << "January 31 was counted";
             const auto* ledger = Ledger::Find(*scene);
             EXPECT_GT(ledger ? Ledger::MonthSummary(*ledger, Construction::kBook, { 1950, 1 }).Interest : 0, 0)
                 << "January month close posted loan interest";
@@ -1375,7 +1438,7 @@ namespace Kestrel::Tests
                 // This refusal occurs at submission, before the journal's command point.
                 const auto early = scene.GetGameState().Commands.Submit(scene, Construction::kOpen, Construction::ObjectCommand{ id });
                 EXPECT_FALSE(early.Accepted);
-                EXPECT_NE(early.Reason.find("Complete the test run"), std::string::npos);
+                EXPECT_NE(early.Reason.find("has not finished its test"), std::string::npos);
             }
             ASSERT_EQ(Clock::Now(scene), FirstDescent::kMorning);
             if (which == CP1Trace::DuringTest)
@@ -1435,7 +1498,7 @@ namespace Kestrel::Tests
         {
             static const GameTrace s_Trace = []
             {
-                const auto fixture = LoadDocument("cp0-start.json");
+                const auto fixture = WithAutumnSnow(LoadDocument("cp0-start-january.json"));
                 const auto config = LoadDocument("cp0-start-batch.json").at("configurations").at(0);
                 auto scene = PrepareGameFixtureScene(fixture, config, kSeed);
                 const SceneSession session(*scene);
@@ -1460,6 +1523,7 @@ namespace Kestrel::Tests
             { "Research", &ResearchTrace },
             { "Lifts", &LiftsTrace },
             { "Guests", &GuestsTrace, false, true },
+            { "Patrol", &PatrolTrace, false, true },
             { "Snowpack", &SnowTrace },
             { "Trail", &TrailTrace },
             { "Economy", &EconomyTrace },
@@ -1483,9 +1547,11 @@ namespace Kestrel::Tests
             // The Guests overlay (#1861) placed on the terrain and taken off again, over and
             // over, with everything the HUD reads of it.
             bool GuestFlow = false;
+            // Real seconds an engine step.
+            f32 StepSeconds = 1.0f / 60.0f;
         };
 
-        // Every speed (1 to Clock::kMaxSpeed), every way of pacing that must not matter.
+        // Every speed (1 to Clock::kMaxSpeed, and the watch speed), every way of pacing that must not matter.
         const InvarianceVariant kVariants[] = {
             { "Headless" },
             { "Speed1", GameReplayPace::Level, 1 },
@@ -1493,6 +1559,9 @@ namespace Kestrel::Tests
             { "Speed3", GameReplayPace::Level, 3 },
             { "Speed4", GameReplayPace::Level, 4 },
             { "SpeedMax", GameReplayPace::Level, Clock::kMaxSpeed },
+            // With people on screen, who look two ticks ahead of the clock (#2182). At its one
+            // simulated second a real one, a trace of days would be millions of display frames.
+            { "WatchSpeed", GameReplayPace::Level, Clock::kWatchSpeed, std::nullopt, false, std::nullopt, false, true, false, 4.0f },
             { "RecordedPacing", GameReplayPace::Own },
             { "Budget0", GameReplayPace::AsFastAsPossible, 0, 0u },
             { "Budget1us", GameReplayPace::AsFastAsPossible, 0, 1u },
@@ -1682,6 +1751,7 @@ namespace Kestrel::Tests
         GameReplayOptions options;
         options.Pace = variant.Pace;
         options.Level = variant.Level;
+        options.StepSeconds = variant.StepSeconds;
         if (scenario.FirstDescent)
         {
             options.BeforeCheckpoint = [](Scene& stepped, const GameTraceCheckpoint& checkpoint)
@@ -1724,13 +1794,15 @@ namespace Kestrel::Tests
         // The guest crowd presents before every step (the editor presents once per
         // displayed frame), on top of whatever the variant already does there.
         sizet mostDrawn = 0;
+        u32 lookedAhead = 0;
         if (variant.GuestCrowd)
         {
-            options.BeforeStep = [before = options.BeforeStep, &mostDrawn](Scene& stepped)
+            options.BeforeStep = [before = options.BeforeStep, &mostDrawn, &lookedAhead, seconds = variant.StepSeconds](Scene& stepped)
             {
                 if (before)
                     before(stepped);
-                GuestCrowd::Present(stepped, kFixedStep, false);
+                GuestCrowd::Present(stepped, seconds, false);
+                lookedAhead = std::max(lookedAhead, GuestCrowd::LookAheadRuns(stepped));
                 sizet drawn = 0;
                 for (const auto& members : GuestCrowd::Members(stepped))
                     drawn += members.size();
@@ -1788,6 +1860,8 @@ namespace Kestrel::Tests
         EXPECT_EQ(report.CheckpointsCompared, trace.Checkpoints.size());
         if (variant.GuestCrowd && scenario.ExpectGuests)
             EXPECT_GT(mostDrawn, 0u) << "the crowd drew guests, so the case is not vacuous";
+        if (variant.Level == Clock::kWatchSpeed && scenario.ExpectGuests)
+            EXPECT_GT(lookedAhead, 10u) << "the crowd was watched, tick after tick";
         if (variant.GuestFlow)
             EXPECT_GT(framesOn, 0u) << "the overlay was on the terrain";
         if (variant.GuestFlow && scenario.ExpectGuests)
@@ -1844,6 +1918,52 @@ namespace Kestrel::Tests
         played->OnRuntimeStop();
         prepared->OnRuntimeStop();
     }
+
+#ifdef OLO_PLATFORM_WINDOWS // the shell is built only there
+    // What the menu opens on the one start scene (owner, 2026-12-23): a new game has a
+    // reputation and a ski patrol, which hires, pays and counts; what opens without that choice
+    // (the First Descent check, the benchmark) has neither. A save keeps what its game had,
+    // also one from a game without them.
+    TEST(KestrelWorld, ANewGameHasReputationAndPatrolAndALabAndASaveStayAsTheyWere)
+    {
+        using Choice = PlaytestShell::Choice;
+        for (const auto [opened, both] : { std::pair{ Choice::NewGame, true }, std::pair{ Choice::None, false } })
+        {
+            SCOPED_TRACE(both ? "new game" : "First Descent check");
+            auto scene = Scene::Create();
+            ASSERT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets" / PlaytestShell::GameScene));
+            scene->SetRenderingEnabled(false);
+            scene->PinGameContent();
+            scene->OnRuntimeStart();
+            // What the launcher does: the choice, then the scene. A choice whose scene was refused is over.
+            PlaytestShell shell;
+            shell.Chose(both ? Choice::Continue : Choice::NewGame);
+            shell.SceneStarted(nullptr, true);
+            shell.Chose(opened);
+            shell.SceneStarted(scene.Raw(), true);
+            EXPECT_EQ(Clock::Now(*scene), 0u);
+            EXPECT_EQ(Reputation::Find(*scene) != nullptr, both);
+            ASSERT_EQ(Patrol::Find(std::as_const(*scene)) != nullptr, both);
+            if (both)
+                EXPECT_TRUE(Patrol::Find(std::as_const(*scene))->AutomaticCrew);
+            scene->OnUpdateRuntime(Timestep{ kFixedStep });
+            EXPECT_EQ(scene->GetGameState().Views.GetRowCount(Reputation::kView), both ? 1u : 0u) << "the rating is on screen, or it is not";
+
+            const auto save = SaveGameSerializer::CaptureSceneState(*scene);
+            ASSERT_FALSE(save.empty());
+            auto loaded = Scene::Create();
+            loaded->SetRenderingEnabled(false);
+            ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*loaded, save));
+            shell.Chose(Choice::Continue);
+            shell.SceneStarted(loaded.Raw(), true);
+            shell.SceneStarted(loaded.Raw(), true); // nothing chosen: a benchmark's own opening
+            EXPECT_EQ(Reputation::Find(*loaded) != nullptr, both);
+            EXPECT_EQ(Patrol::Find(std::as_const(*loaded)) != nullptr, both);
+            EXPECT_EQ(StateDigest::Compute(*loaded), StateDigest::Compute(*scene));
+            scene->OnRuntimeStop();
+        }
+    }
+#endif
 
     // ── Save and resume through the save file (#1755) ─────────────────────────
 
@@ -1979,8 +2099,9 @@ namespace Kestrel::Tests
         for (u32 frame = 0; frame < 60; ++frame)
             EditorFrame(*played, frame);
         ASSERT_NE(Snow::Find(*played), nullptr);
-        const std::vector<std::string> expected{ "Winter meadow 0.78 0.84 0.91 1200", "Rock 0.31 0.28 0.26 800", "Snow 0.88 0.91 0.96 1600" };
-        ASSERT_EQ(layers(*played), expected);
+        const std::vector<std::string> expected = layers(*played);
+        ASSERT_GE(expected.size(), 3u) << "the start valley is drawn without its own ground";
+        ASSERT_TRUE(expected.front().starts_with("Meadow ")) << expected.front();
         const auto save = SaveGameSerializer::CaptureSceneState(*played);
         ASSERT_FALSE(save.empty());
         const auto savedDigest = StateDigest::Compute(*played);
@@ -1989,7 +2110,7 @@ namespace Kestrel::Tests
         ASSERT_TRUE(continued);
         ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*continued, save));
         EXPECT_EQ(StateDigest::Compute(*continued), savedDigest) << "the simulated world, its snow included";
-        EXPECT_EQ(layers(*continued), expected) << "the ground is drawn without its snow";
+        EXPECT_EQ(layers(*continued), expected) << "the ground is drawn with other layers";
         // The weather fades back in after a load and the interface is built again, so the worlds run on first.
         SceneSession continuing(*continued);
         for (u32 frame = 60; frame < 360; ++frame)
@@ -2015,7 +2136,8 @@ namespace Kestrel::Tests
             std::multiset<std::string> lines;
             for (std::string line; std::getline(file, line);)
             {
-                if (!isId(line))
+                // Read only while a new world starts, so a save does not carry it (KestrelWeatherComponent).
+                if (!isId(line) && !line.contains("SnowFromMonth: "))
                     lines.insert(line);
             }
             return lines;
@@ -2147,22 +2269,31 @@ namespace Kestrel::Tests
         // v11 excludes yellow pistes in construction 8 (#2068).
         // v12 adds snow operations to snowpack 3 (#1738).
         // v13 adds the market size and business days to economy 2 (#1866).
+        // v14 added signs 1 (#2186) and the seat the front of the queue missed to lifts 3 (#2191).
+        // v15 adds reputation 1 (#1860), ski patrol 1 and a guest's injury states (#1857), ski
+        // school 1 and guests in a lesson (#1859); guests stay 2.
+        // v16 gives construction 9 its level pads (#2157).
+        // v17 adds each run's snow to snowpack 4 (#2169).
         const std::map<std::string, u32> pinned = {
             { "KestrelClockComponent", 3 },
-            { "KestrelConstructionComponent", 8 },
+            { "KestrelConstructionComponent", 9 },
             { "KestrelEconomyComponent", 2 },
             { "KestrelGeoReferenceComponent", kUnversioned },
             { "KestrelGuestsComponent", 2 },
             { "KestrelLedgerComponent", 4 },
-            { "KestrelLiftsComponent", 2 },
+            { "KestrelLiftsComponent", 3 },
+            { "KestrelPatrolComponent", 1 },
             { "KestrelPisteNetworkComponent", 2 },
             { "KestrelProbeComponent", 2 },
+            { "KestrelReputationComponent", 1 },
             { "KestrelResearchComponent", 1 },
+            { "KestrelSignEditsComponent", 1 },
             { "KestrelSimulationComponent", 2 },
-            { "KestrelSnowpackComponent", 3 },
+            { "KestrelSkiSchoolComponent", 1 },
+            { "KestrelSnowpackComponent", 4 },
             { "KestrelWeatherComponent", 2 },
         };
-        ASSERT_EQ(kSaveVersion, 13u) << "a bump: update the table above with the blocks that changed, then this line";
+        ASSERT_EQ(kSaveVersion, 17u) << "a bump: update the table above with the blocks that changed, then this line";
         ASSERT_EQ(GameModuleHost::GetActive()->GetSaveVersion(), kSaveVersion);
 
         std::map<std::string, u32> found;

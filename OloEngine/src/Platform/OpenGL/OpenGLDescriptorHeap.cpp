@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "Platform/OpenGL/OpenGLDescriptorHeap.h"
+#include "Platform/OpenGL/OpenGLSamplers.h"
 
 #include "OloEngine/Renderer/RHI/RHIResourceRegistry.h"
 #include "OloEngine/Renderer/ShaderBindingLayout.h"
@@ -483,52 +484,7 @@ namespace OloEngine
             }
         }
 
-        GLuint object = 0u;
-        glCreateSamplers(1, &object);
-
-        glSamplerParameteri(object, GL_TEXTURE_MIN_FILTER,
-                            static_cast<GLint>(Utils::ToGLMinFilter(sampler.MinFilter, sampler.LinearMipFilter)));
-        glSamplerParameteri(object, GL_TEXTURE_MAG_FILTER, static_cast<GLint>(Utils::ToGL(sampler.MagFilter)));
-        glSamplerParameteri(object, GL_TEXTURE_WRAP_S, static_cast<GLint>(Utils::ToGL(sampler.AddressU)));
-        glSamplerParameteri(object, GL_TEXTURE_WRAP_T, static_cast<GLint>(Utils::ToGL(sampler.AddressV)));
-        glSamplerParameteri(object, GL_TEXTURE_WRAP_R, static_cast<GLint>(Utils::ToGL(sampler.AddressW)));
-        glSamplerParameterf(object, GL_TEXTURE_MAX_ANISOTROPY, sampler.MaxAnisotropy);
-
-        // A SAMPLER OBJECT DOES NOT INHERIT THE TEXTURE'S BORDER COLOUR. Once a
-        // sampler object is in play it supplies the whole sampling state, and its
-        // border defaults to transparent black — while the engine's depth arrays
-        // set an opaque WHITE border so a lookup outside a cascade reads as "lit".
-        // Without this the wrap mode would be reproduced and the border would not,
-        // darkening exactly the pixels beyond the shadow map's edge.
-        if (sampler.AddressU == RHI::AddressMode::ClampToBorder ||
-            sampler.AddressV == RHI::AddressMode::ClampToBorder ||
-            sampler.AddressW == RHI::AddressMode::ClampToBorder)
-        {
-            constexpr std::array<GLfloat, 4> kTransparentBlack{ 0.0f, 0.0f, 0.0f, 0.0f };
-            constexpr std::array<GLfloat, 4> kOpaqueBlack{ 0.0f, 0.0f, 0.0f, 1.0f };
-            constexpr std::array<GLfloat, 4> kOpaqueWhite{ 1.0f, 1.0f, 1.0f, 1.0f };
-
-            const std::array<GLfloat, 4>& border = (sampler.Border == RHI::BorderColor::OpaqueWhite)   ? kOpaqueWhite
-                                                   : (sampler.Border == RHI::BorderColor::OpaqueBlack) ? kOpaqueBlack
-                                                                                                       : kTransparentBlack;
-            glSamplerParameterfv(object, GL_TEXTURE_BORDER_COLOR, border.data());
-        }
-
-        // The compare mode is what makes one depth array reachable as two views.
-        // `ViewDesc::DepthCompare == false` forces it off regardless of the
-        // sampler's own CompareOp, because that is the neutral model's way of
-        // spelling "give me the raw depth" — the PCSS blocker search's need,
-        // which today costs a whole second GL texture object.
-        if (depthCompare && sampler.Compare != RHI::CompareOp::Never)
-        {
-            glSamplerParameteri(object, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
-            glSamplerParameteri(object, GL_TEXTURE_COMPARE_FUNC, static_cast<GLint>(Utils::ToGL(sampler.Compare)));
-        }
-        else
-        {
-            glSamplerParameteri(object, GL_TEXTURE_COMPARE_MODE, GL_NONE);
-        }
-
+        const GLuint object = OpenGLSamplers::Create(sampler, depthCompare);
         m_Samplers.push_back(SamplerEntry{ .Desc = sampler, .DepthCompare = depthCompare, .Object = object });
         m_Stats.SamplerObjects = static_cast<u32>(m_Samplers.size());
         return object;

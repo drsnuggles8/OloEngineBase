@@ -22,6 +22,7 @@
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/Material.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
+#include "OloEngine/Renderer/MeshOptimization.h"
 #include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/Vertex.h"
@@ -305,12 +306,21 @@ namespace OloEngine::Tests
             ASSERT_FALSE(PlaceholderAssetManager::IsPlaceholderAsset(source));
 
             // Every map the glTF names loaded: the library maps resolve through ../ inside the project.
-            const nlohmann::json gltf = nlohmann::json::parse(std::ifstream(mesh));
+            // An OBJ keeps its materials in an .mtl beside it: there every material has a colour map.
+            const bool isGltf = mesh.extension() == ".gltf";
+            const nlohmann::json gltf = isGltf ? nlohmann::json::parse(std::ifstream(mesh)) : nlohmann::json{};
             sizet expectedMaps = 0, loadedMaps = 0;
             for (i32 submesh = 0; submesh < source->GetSubmeshes().Num(); ++submesh)
             {
                 const Ref<Material> material = source->GetImportedMaterialForSubmesh(submesh);
                 ASSERT_TRUE(material);
+                if (!isGltf)
+                {
+                    const Ref<Texture2D> albedo = material->GetAlbedoMap();
+                    EXPECT_TRUE(albedo && albedo->IsLoaded() && !PlaceholderAssetManager::IsPlaceholderAsset(albedo) && albedo->GetWidth() > 1)
+                        << material->GetName().ToView() << ": its colour map did not load";
+                    continue;
+                }
                 for (const auto& entry : gltf.at("materials"))
                 {
                     if (entry.value("name", std::string()) != material->GetName().ToView() || !entry.contains("pbrMetallicRoughness") ||
@@ -356,9 +366,13 @@ namespace OloEngine::Tests
                 f32 Fov = kStrategyFovDegrees;
                 glm::vec3 Target{};
             };
+            // A plant's stems are thinner than any part of a building: 0.1 % of the frame proves they draw.
+            const sizet turntablePixels = kWidth * kHeight / (part.Kind == "GroundCover" ? 1000 : 250);
+            // Plants are modelled one unit tall and a foliage layer scales them: at that size they are specks from afar.
+            const bool unitHeight = part.Kind == "GroundCover" || (part.Kind == "Tree" && hi.y - lo.y < 1.1f);
             std::vector<Pose> poses;
             for (int k = 0; k < 4; ++k)
-                poses.push_back({ "Turntable" + std::to_string(k), closeDistance, 18.0f, 35.0f + 90.0f * static_cast<f32>(k), kWidth * kHeight / 200, kTurntableFovDegrees, centre });
+                poses.push_back({ "Turntable" + std::to_string(k), closeDistance, 18.0f, 35.0f + 90.0f * static_cast<f32>(k), turntablePixels, kTurntableFovDegrees, centre });
             const std::vector<CloseUp> closeUps = LoadCloseUps(specFile, mesh.filename().string());
             for (sizet k = 0; k < closeUps.size(); ++k)
             {
@@ -370,14 +384,16 @@ namespace OloEngine::Tests
                                   glm::degrees(std::atan2(offset.x, offset.z)), kWidth * kHeight / 20, closeUps[k].FovDegrees, closeUps[k].Target });
             }
             // Close up the part fills the frame's height, but a thin one (a T-bar, a post, a
-            // chair's hanger) covers little of it: 0.5 % of the frame proves it draws. From 60
+            // chair's hanger, a dead spruce) covers little of it: 0.4 % of the frame proves it draws. From 60
             // degrees up a hanging carrier is a speck, cream on snow: require 0.5 % of the projected box
-            // only once the part's largest side spans 8 pixels or more.
+            // only once the part's largest side spans 8 pixels or more,
+            // and never a single pixel: whether a rope or snow on snow gives that one is chance.
             const auto strategyPixels = [&](f32 distance)
             {
                 const f32 pixelsPerMetre = static_cast<f32>(kHeight) / (2.0f * distance * std::tan(glm::radians(kStrategyFovDegrees * 0.5f)));
                 const f32 extent = std::max({ hi.x - lo.x, hi.y - lo.y, hi.z - lo.z }) * pixelsPerMetre;
-                return extent < 8.0f ? sizet{ 0 } : static_cast<sizet>(std::max(1.0f, 0.005f * extent * extent));
+                const f32 wanted = 0.005f * extent * extent;
+                return extent < 8.0f || unitHeight || wanted < 2.0f ? sizet{ 0 } : static_cast<sizet>(wanted);
             };
             poses.push_back({ "Station50m", 50.0f, kStrategyPitchDegrees, 20.0f, strategyPixels(50.0f), kStrategyFovDegrees, centre });
             poses.push_back({ "Slope250m", 250.0f, kStrategyPitchDegrees, 20.0f, strategyPixels(250.0f), kStrategyFovDegrees, centre });
@@ -390,7 +406,8 @@ namespace OloEngine::Tests
                     continue;
                 const f32 own = ProjectedPixels(*source, pose.Target, pose.Distance, pose.Pitch, pose.Yaw, pose.Fov);
                 ASSERT_GT(own, 0.0f) << pose.Name;
-                pose.MinPixels = std::min(pose.MinPixels, static_cast<sizet>(own / 3.0f));
+                // A pole a fifth of a pixel wide meets a whole column of pixel centres or none: below a dozen pixels chance decides.
+                pose.MinPixels = own < 12.0f ? 0 : std::min(pose.MinPixels, static_cast<sizet>(own / 3.0f));
             }
 
             std::vector<std::vector<u8>> references;
@@ -404,7 +421,9 @@ namespace OloEngine::Tests
             Entity subject = GetScene().CreateEntity(name);
             subject.AddComponent<MeshComponent>(source);
             ModelImporter::EnsureAutoLODGroup(subject);
-            EXPECT_TRUE(subject.HasComponent<LODGroupComponent>()) << "the saved import settings should give it an LOD chain";
+            // A clock hand's dozen triangles are fewer than any level may have, so there is nothing to build.
+            if (static_cast<u32>(source->GetIndices().Num()) / 3 > MeshOptimization::AutoLODSettings{}.MinTriangleCount)
+                EXPECT_TRUE(subject.HasComponent<LODGroupComponent>()) << "the saved import settings should give it an LOD chain";
 
             for (sizet i = 0; i < poses.size(); ++i)
             {

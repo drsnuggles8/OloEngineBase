@@ -90,6 +90,13 @@ prebuilt archives instead of recompiling. It defaults to `%LOCALAPPDATA%\vcpkg\a
 (Windows) / `~/.cache/vcpkg/archives` (Linux); setting `VCPKG_DEFAULT_BINARY_CACHE` just
 moves it somewhere you control.
 
+On Windows a new worktree's first configure does not even restore them: it hard-links the
+packages from another worktree that has exactly the same ones, and clones the fetched sources the
+same way. That needs PowerShell 7 (`pwsh`) on `PATH`. The configure log says
+`vcpkg packages: 119 packages taken from …`, or what differs. `-DOLO_SEED_FROM_WORKTREES=OFF`
+switches it off. How it works:
+[the first configure of a new Windows worktree](../agent-rules/vcpkg-dependency-management-details.md#the-first-configure-of-a-new-windows-worktree).
+
 Background, traps and the per-dependency decisions:
 [docs/agent-rules/vcpkg-dependency-management.md](../agent-rules/vcpkg-dependency-management.md).
 

@@ -47,13 +47,13 @@ AssetSpec:
         Good: >-
           A level cast wheel on a raking stand, a post with guide wheels before it, a plank deck with rails, the machine house beside it with rooms one sees through its windows.
         Not there yet: >-
-          An inventory of Swiss ropeways documents a chairlift of 1959 with a level wheel on raking legs, a T-post with small guide wheels before it and a plank deck, as here; there the motor stands under the wheel. The shaft from a machine house is reasoned. Nothing turns, no lit windows.
+          An inventory of Swiss ropeways documents a chairlift of 1959 with a level wheel on raking legs, a T-post with small guide wheels before it and a plank deck, as here; there the motor stands under the wheel. The shaft from a machine house is reasoned. Only the wheel turns in the game, no lit windows.
         Made in: >-
           part of the lift's 12 minutes.
     - Mesh: SingleChairValleyStationSnow.gltf
       Kind: LiftStation
       Size: [10.41, 4.92, 9.6]
-      Footprint: [-7.45, -4.85, 3.0, 4.75]
+      Footprint: [-7.45, -4.95, 3.0, 4.75]
       CloseUps:
         - [1.6, 3.1, 4.4, -0.6, 1.9, 0, 50]
         - [-1.5, 1.7, 5.6, -4.2, 1.7, 1.6, 44]

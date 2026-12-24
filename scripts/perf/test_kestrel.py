@@ -412,7 +412,7 @@ class StressTest(unittest.TestCase):
                            upscaler="native", renderScale=1, hardware=dict(gpu="rx", driver="mesa"),
                            startSecond=41400, fixedDtSeconds=1/60, startEvents=0, requestedRate=60, beforeCpu=14, beforeGpu=5,
                            beforeFoliage=5)
-        self.rows = [dict(index=i, cpuId=i+15, foliage=timer(i+5), arenaOverflows=0, draws=15,
+        self.rows = [dict(index=i, camera="close", cpuId=i+15, foliage=timer(i+5), arenaOverflows=0, draws=15,
                           completedMs=10+i, workWallMs=9, rendererCpuMs=4, presentMs=0, fenceMs=0,
                           trackedBytes=500, rssBytes=100, sceneUploadBytes=50, instanceUploadBytes=30, crowdInputBytes=100,
                           crowdMappingMs=1, animatedSubmissionMs=1, extractionMs=2, simMs=1,

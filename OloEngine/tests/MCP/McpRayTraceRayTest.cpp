@@ -180,6 +180,7 @@ namespace
         hit.UV = glm::vec2(0.25f, 0.25f);
         hit.WorldNormal = glm::vec3(0.0f, 0.0f, 1.0f);
         hit.WindingSign = -1.0f;
+        hit.InstanceOrigin = glm::vec3(1.0f, 2.0f, 3.0f);
         snapshot.Hits = { hit, RTR::Hit{} }; // ray 1 missed
         return snapshot;
     }
@@ -204,7 +205,7 @@ namespace
         // instance 0 at the ray origin to anything that checked the fields
         // before the flag.
         const Json miss = RTR::BuildResult(TwoRaySnapshot())["rays"][1];
-        for (const char* key : { "distance", "position", "barycentrics", "instanceSlot", "primitiveIndex",
+        for (const char* key : { "distance", "position", "barycentrics", "instanceSlot", "instanceOrigin", "primitiveIndex",
                                  "materialSlot", "geometrySlot", "uv", "worldNormal", "windingSign" })
         {
             EXPECT_FALSE(miss.contains(key)) << "a miss must not carry '" << key << "': " << miss.dump(2);
@@ -229,6 +230,8 @@ namespace
     {
         const Json hit = RTR::BuildResult(TwoRaySnapshot())["rays"][0];
         EXPECT_EQ(hit["instanceSlot"].get<u32>(), 3u);
+        // The slot can be dead by now (#2167); the origin still names the object.
+        EXPECT_EQ(hit["instanceOrigin"], Json::array({ 1.0f, 2.0f, 3.0f }));
         EXPECT_EQ(hit["primitiveIndex"].get<u32>(), 11u);
         EXPECT_EQ(hit["materialSlot"].get<u32>(), 2u);
         EXPECT_EQ(hit["geometrySlot"].get<u32>(), 1u);

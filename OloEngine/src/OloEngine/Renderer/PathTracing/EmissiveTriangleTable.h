@@ -68,7 +68,7 @@ namespace OloEngine
         glm::vec4 NormalAndCdf{ 0.0f };     // xyz winding normal, w = cumulative area fraction
         glm::vec4 RadianceAndFlags{ 0.0f }; // rgb radiance factor, w = 1 when two-sided
         glm::vec4 Uv01{ 0.0f };             // xy = uv0, zw = uv1
-        glm::uvec4 Texture{ 0u };           // x = emissive map heap byte offset (Invalid = none), yzw pad
+        glm::uvec4 Texture{ 0u };           // x = emissive map heap index (Invalid = none), yzw pad
     };
     static_assert(sizeof(EmissiveTriangleRecord) == 112, "EmissiveTriangleRecord must match the 112-byte GLSL struct");
 
@@ -159,7 +159,7 @@ namespace OloEngine
         };
         // The emitter they belong to: the instance transform into the
         // render-relative frame, the material's radiance factor, its
-        // two-sidedness, and its emissive map as a resource-heap byte offset
+        // two-sidedness, and its emissive map as a resource-heap index
         // (RHI::HeapOffset::Invalid for none) — every record of the range
         // carries the map together with its vertices' UVs.
         struct Emitter

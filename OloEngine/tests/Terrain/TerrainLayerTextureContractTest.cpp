@@ -156,6 +156,33 @@ namespace OloEngine::Tests
         EXPECT_EQ(out, source);
     }
 
+    // A layer's BaseColor used to be ignored, without a word, once the layer had
+    // an albedo texture.
+    TEST(TerrainLayerTextureContract, ALayersColourTintsItsTextureInLinearLight)
+    {
+        TArray<u8> every;
+        for (u32 byte = 0; byte < 256; ++byte)
+        {
+            every.Append({ static_cast<u8>(byte), static_cast<u8>(byte), static_cast<u8>(byte), static_cast<u8>(byte) });
+        }
+        TArray<u8> white = every;
+        TerrainMaterial::TintRGBA8(white, glm::vec3(1.0f));
+        EXPECT_EQ(white, every) << "white must be the identity, or an untinted texture drifts";
+
+        TArray<u8> tinted = every;
+        const glm::vec3 tint(0.5f, 0.25f, 0.0f);
+        TerrainMaterial::TintRGBA8(tinted, tint);
+        for (u32 byte = 0; byte < 256; ++byte)
+        {
+            const f64 linear = static_cast<f64>(TerrainMaterial::SRGB8ToLinear(static_cast<u8>(byte)));
+            const i32 at = static_cast<i32>(byte) * 4;
+            EXPECT_NEAR(tinted[at + 0], ReferenceEncode(linear * 0.5), 1) << byte;
+            EXPECT_NEAR(tinted[at + 1], ReferenceEncode(linear * 0.25), 1) << byte;
+            EXPECT_EQ(tinted[at + 2], 0) << byte;
+            EXPECT_EQ(tinted[at + 3], byte) << "alpha is not colour";
+        }
+    }
+
     TEST(TerrainLayerTextureContract, TheSRGBEncodeIsTheStandardCurveAndInvertsTheDecode)
     {
         for (u32 byte = 0; byte < 256; ++byte)
@@ -295,6 +322,14 @@ namespace OloEngine::Tests
         EXPECT_FLOAT_EQ(noMacro.x, 0.0f);
 
         const glm::vec4 twoScale = PackLayerScale(true);
+        // The ledges ride the free lane whether or not the two scales do.
+        const f32 ledges = PackLedges(0b10000010u, 8.0f);
+        EXPECT_FLOAT_EQ(std::floor(ledges), 130.0f);
+        EXPECT_NEAR((ledges - std::floor(ledges)) * kMaxLedgeHeight, 8.0f, 0.01f);
+        EXPECT_FLOAT_EQ(PackLayerScale(false, ledges).w, ledges);
+        EXPECT_FLOAT_EQ(PackLayerScale(true, ledges).w, ledges);
+        EXPECT_FLOAT_EQ(PackLedges(0u, 8.0f), 0.0f);
+        EXPECT_FLOAT_EQ(PackLedges(2u, 0.0f), 0.0f);
         EXPECT_FLOAT_EQ(twoScale.x, kFarTilingRatio);
         EXPECT_FLOAT_EQ(twoScale.y, kNearDistance);
         EXPECT_FLOAT_EQ(twoScale.z, kFarDistance);
@@ -310,6 +345,57 @@ namespace OloEngine::Tests
     // three projections takes the scale of the axis the heightfield's own
     // projection runs along (include/TerrainVoxelTiling.glsl). Counted in all
     // four voxel surface shaders, so one written back to a single scalar fails.
+    // Chunks are culled against a frustum grown by kLedgeReach. A term that grows in the
+    // shader and not here makes a cliff at the edge of the picture pop.
+    TEST(TerrainLayerTextureContract, NoLedgeStandsFurtherOutThanItsReach)
+    {
+        const auto shape = ShaderScan::ReadTextFile(ShaderScan::ResolveShaderPath("include/TerrainLedgeShape.glsl"));
+        for (const char* term : { "+ 5.0) - 0.5) * 0.35 * height;", "bay - 0.35 * height * oloTerrainCleft(p, height)",
+                                  "min(0.9 * b.Thickness * run, 0.32 * bed) * (forward - 0.45) + 0.40 * bed * (b.Block - 0.5)",
+                                  "oloTerrainBedRelief(p, height, 1, run) + oloTerrainBedRelief(p, 0.27 * height, 2, run);" })
+            EXPECT_NE(shape.find(term), std::string::npos) << "the shader changed; so does the reach: " << term;
+        const auto relief = [](f32 noise, f32 cleft, f32 forward, f32 block)
+        {
+            const f32 bed = 0.32f * (forward - 0.45f) + 0.40f * (block - 0.5f);
+            return (noise - 0.5f) * 0.35f - 0.35f * cleft + 1.27f * bed;
+        };
+        const f32 inwards = -relief(0.0f, 1.0f, 0.0f, 0.0f);
+        const f32 outwards = relief(1.0f, 0.0f, 1.0f, 1.0f);
+        EXPECT_NEAR(TerrainSurfaceShading::kLedgeReach, std::max(inwards, outwards), 1e-5f);
+    }
+
+    // Level rock has no direction out of its face. Its blocks looked down or nowhere (NaN).
+    TEST(TerrainLayerTextureContract, ALedgeOnLevelRockLooksUp)
+    {
+        const auto ledges = ShaderScan::ReadTextFile(ShaderScan::ResolveShaderPath("include/TerrainLedges.glsl"));
+        ASSERT_NE(ledges.find("normalize(mix(vec3(0.0, 1.0, 0.0), outward + along * (h1 - 0.5) * 1.1 + vec3(0.0, mix(-0.15, 0.55, h0), 0.0), steep));"),
+                  std::string::npos);
+        ASSERT_NE(ledges.find("smoothstep(0.05, 0.25, lean)"), std::string::npos);
+        ASSERT_NE(ledges.find("ground.xz / max(lean, 1e-3)"), std::string::npos);
+        for (const f32 lean : { 0.0f, 1e-5f, 5e-4f, 0.02f, 0.06f, 0.15f, 0.7f })
+        {
+            const glm::vec2 level = glm::vec2(0.6f, 0.8f) * (lean / std::max(lean, 1e-3f));
+            const glm::vec3 outward(level.x, 0.0f, level.y);
+            const glm::vec3 along(-outward.z, 0.0f, outward.x);
+            const f32 steep = glm::smoothstep(0.05f, 0.25f, lean);
+            for (f32 h0 = 0.0f; h0 <= 1.0f; h0 += 1.0f / 56.0f) // 12/56 is 0.15/0.70, where the riser had no height
+            {
+                for (const f32 h1 : { 0.0f, 0.5f, 1.0f })
+                {
+                    const glm::vec3 riser = glm::normalize(glm::mix(glm::vec3(0.0f, 1.0f, 0.0f),
+                                                                    outward + along * (h1 - 0.5f) * 1.1f + glm::vec3(0.0f, glm::mix(-0.15f, 0.55f, h0), 0.0f), steep));
+                    for (f32 tread = 0.0f; tread <= 1.0f; tread += 0.25f)
+                    {
+                        const glm::vec3 normal = glm::normalize(glm::mix(riser, glm::vec3(0.0f, 1.0f, 0.0f), tread));
+                        ASSERT_NEAR(glm::length(normal), 1.0f, 1e-3f) << "lean " << lean << " h0 " << h0 << " tread " << tread;
+                        if (lean <= 0.05f)
+                            ASSERT_GT(normal.y, 0.999f) << "lean " << lean << " h0 " << h0 << " tread " << tread;
+                    }
+                }
+            }
+        }
+    }
+
     TEST(TerrainLayerTextureContract, AVoxelWallTakesTheTilesScalePerAxis)
     {
         const auto count = [](const std::string& text, const std::string& needle)
@@ -369,6 +455,7 @@ namespace OloEngine::Tests
             rock.ARMPath = "Assets/Terrain/Test/Rock_ARM.png";
             rock.TilingScale = 175.0f;
             rock.BaseColor = glm::vec3(0.21f, 0.2f, 0.19f);
+            rock.LedgeHeight = 7.5f;
             terrain.m_Material->AddLayer(rock);
             TerrainLayer turf;
             turf.Name = "Turf";
@@ -396,6 +483,8 @@ namespace OloEngine::Tests
         EXPECT_EQ(material.GetLayer(0).ARMPath.ToStdString(), "Assets/Terrain/Test/Rock_ARM.png");
         EXPECT_FLOAT_EQ(material.GetLayer(0).TilingScale, 175.0f);
         EXPECT_FLOAT_EQ(material.GetLayer(0).BaseColor.g, 0.2f);
+        EXPECT_FLOAT_EQ(material.GetLayer(0).LedgeHeight, 7.5f);
+        EXPECT_FLOAT_EQ(material.GetLayer(1).LedgeHeight, 0.0f);
         EXPECT_FLOAT_EQ(material.GetLayer(1).TilingScale, 120.0f);
 
         // Saved again, the text is the same: nothing is dropped or defaulted on

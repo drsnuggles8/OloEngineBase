@@ -50,6 +50,19 @@ float Pow3(float x) { return x * x * x; }
 float Pow4(float x) { float x2 = x * x; return x2 * x2; }
 float Pow5(float x) { float x2 = x * x; return x2 * x2 * x; }
 
+// How long the linear part of `m` can make a unit vector: exact for translate *
+// rotate * scale, never too short for a sheared transform. The world radius of a
+// local bounding sphere is its radius times this. CPU twin: MaxStretch
+// (BoundingVolume.h), which says why the longest column is not enough.
+float oloMaxStretch(mat4 m)
+{
+    float xy = abs(dot(m[0].xyz, m[1].xyz));
+    float xz = abs(dot(m[0].xyz, m[2].xyz));
+    float yz = abs(dot(m[1].xyz, m[2].xyz));
+    return sqrt(max(max(dot(m[0].xyz, m[0].xyz) + xy + xz, dot(m[1].xyz, m[1].xyz) + xy + yz),
+                    dot(m[2].xyz, m[2].xyz) + xz + yz));
+}
+
 // -----------------------------------------------------------------------------
 // Low-discrepancy sampling
 // -----------------------------------------------------------------------------

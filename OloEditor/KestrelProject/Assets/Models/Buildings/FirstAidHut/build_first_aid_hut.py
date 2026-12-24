@@ -58,7 +58,7 @@ def hut(snow: bool) -> art.Builder:
             elif name == "left":
                 kit.firewood(b, 1.72, 0.02, 0.10, 0.86, 0.95, rng)
     kit.roof_frame(b, ROOF, W / 2, rear, front, rng)
-    kit.shingles(b, ROOF, rng, covered=snow)
+    kit.shingles(b, ROOF, rng, covered=snow, ridge_boards=not snow)
     kit.snow_guard(b, ROOF, ROOF.length - 0.50, rng)
     kit.chimney(b, *CHIMNEY, ROOF.y(CHIMNEY[0]) - 0.12, 4.10, size=0.46)
     if snow:

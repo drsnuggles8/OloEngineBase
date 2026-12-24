@@ -19,7 +19,8 @@ Each is a set of static parts; placing them along a line and running the rope an
   rectangle in its own space that everything of it at or below ground level stays inside; the
   validator holds the model to it. The lift tool (#1741) does not read it yet: it reserves the
   lift type's corridor, `CorridorHalfWidthMetres` either side of the whole line, stations
-  included, and levels no ground. A footprint wider than that corridor (the double chair's
+  included, and levels the lift type's station pad (`StationPadWidthMetres` by
+  `StationPadLengthMetres`, #2157) under each station. A footprint wider than that corridor (the double chair's
   stations reach 8 m to one side) is not reserved until the parts are placed (#1744).
 
 | lift | gauge | rope height on a tower | wheel height | wheel radius | level up to (valley / top) |
@@ -32,9 +33,9 @@ Each is a set of static parts; placing them along a line and running the rope an
 **Level up to:** every big wheel lies level, and small guide wheels stand this far before its axle, on the side of the line. Between
 them and the big wheel both ropes run level at the wheel's height; beyond them they climb to the first tower. A rope that
 left the big wheel already climbing would jump out of its groove. In a valley station the guide wheels press on the rope from
-above, in a top station they carry it from below. The game's rope does not have the level piece yet (#2175).
+above, in a top station they carry it from below.
 
-The game carries the rope at a station at the wheel's height given here (#2175).
+The game carries the rope at a station at the wheel's height given here, and level as far (#2175).
 
 Sources for how the stations work: Constam's T-bar, [US patent 2,087,232](https://patents.google.com/patent/US2087232) (filed 1935,
 figure 6: wheel under a frame, guide wheels, carriage and weight at the top); the first chairlift, [US patent
@@ -45,6 +46,12 @@ of 1959 in the [Swiss ropeway inventory](https://www.seilbahninventar.ch/objekt.
 wheels, plank deck).
 **Reasoned**, no source shows it: gearbox and shaft from the chairlifts' machine houses, and that the double chair's machinery stands
 inside a timber hall.
+
+## On a slope
+
+The plain stations have foundations for 18 degrees. The snow ones need levelled ground, 2 degrees at most (#2157): the outer
+edge of their banks goes straight down below the pivot's ground, so it shows on the downhill side. Measured on the eight models:
+5 to 24 cm on 2 degrees, 17 to 50 cm on 4, 29 to 76 cm on 6, more than 1 m on 12.
 
 ## Where people stand
 
