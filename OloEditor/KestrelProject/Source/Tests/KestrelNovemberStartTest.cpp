@@ -458,7 +458,8 @@ namespace Kestrel::Tests
             std::vector<u64> built, runs;
             ASSERT_NO_FATAL_FAILURE(apply(LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));
             built.push_back(records.Last().Id);
-            ASSERT_NO_FATAL_FAILURE(apply(PisteNetwork::kBuildTrail, FirstDescent::Run(*scene, *LiftTool::FindBuilt(*scene, built[0]))));
+            const auto firstRun = FirstDescent::Run(*scene, *LiftTool::FindBuilt(*scene, built[0]));
+            ASSERT_NO_FATAL_FAILURE(apply(PisteNetwork::kBuildTrail, firstRun));
             runs.push_back(records.Last().Id);
             if (lifts > 1)
             {
@@ -476,7 +477,7 @@ namespace Kestrel::Tests
                 std::string refused;
                 for (const i32 aside : { 2'800, 3'400, 4'000, 2'200 })
                 {
-                    auto trail = FirstDescent::Run(*scene, *LiftTool::FindBuilt(*scene, built[0]));
+                    auto trail = firstRun;
                     trail.From = tow->Top;
                     trail.To = tow->Bottom;
                     trail.Points[0] = { 358'500, -302'000 };
