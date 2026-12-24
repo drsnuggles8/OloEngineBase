@@ -186,6 +186,13 @@ namespace OloEngine
         {
             Ref<Mesh> Level; // null: the mesh itself
             u8 CascadeMask = 0xFFu;
+
+            Entry();
+            ~Entry();
+            Entry(const Entry&);
+            Entry(Entry&&) noexcept;
+            Entry& operator=(const Entry&);
+            Entry& operator=(Entry&&) noexcept;
         };
         std::array<Entry, kMaxCascades + 1> Entries{};
         u32 Count = 1;

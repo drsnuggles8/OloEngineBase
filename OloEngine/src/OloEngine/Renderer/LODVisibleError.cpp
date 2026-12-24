@@ -208,14 +208,14 @@ namespace OloEngine
                         }
                         continue;
                     }
-                    i32 near = id + 1;
-                    i32 far = node.Right;
-                    if (BoxDistanceSquared(m_Nodes[far], point) < BoxDistanceSquared(m_Nodes[near], point))
+                    i32 nearChild = id + 1;
+                    i32 farChild = node.Right;
+                    if (BoxDistanceSquared(m_Nodes[farChild], point) < BoxDistanceSquared(m_Nodes[nearChild], point))
                     {
-                        std::swap(near, far);
+                        std::swap(nearChild, farChild);
                     }
-                    stack[static_cast<sizet>(depth++)] = far;
-                    stack[static_cast<sizet>(depth++)] = near;
+                    stack[static_cast<sizet>(depth++)] = farChild;
+                    stack[static_cast<sizet>(depth++)] = nearChild;
                 }
             }
 

@@ -426,6 +426,13 @@ namespace OloEngine
         return result;
     }
 
+    ShadowCasterLevels::Entry::Entry() = default;
+    ShadowCasterLevels::Entry::~Entry() = default;
+    ShadowCasterLevels::Entry::Entry(const Entry&) = default;
+    ShadowCasterLevels::Entry::Entry(Entry&&) noexcept = default;
+    ShadowCasterLevels::Entry& ShadowCasterLevels::Entry::operator=(const Entry&) = default;
+    ShadowCasterLevels::Entry& ShadowCasterLevels::Entry::operator=(Entry&&) noexcept = default;
+
     i32 SelectShadowCasterLevel(const LODGroup& group, f32 worldExtent, f32 texelWorldSize)
     {
         if (!group.HasErrorData() || !std::isfinite(texelWorldSize) || texelWorldSize <= 0.0f ||
