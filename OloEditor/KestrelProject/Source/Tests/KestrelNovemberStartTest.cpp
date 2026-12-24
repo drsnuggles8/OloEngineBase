@@ -49,6 +49,7 @@
 #include <fstream>
 #include <iostream>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -474,31 +475,47 @@ namespace Kestrel::Tests
                 const auto tow = LiftTool::FindBuilt(*scene, built[1]);
                 ASSERT_TRUE(tow);
                 bool drawn = false;
-                std::string refused;
-                for (const i32 aside : { 2'800, 3'400, 4'000, 2'200 })
+                std::set<std::string> refused;
+                // A run leaves a station above it and reaches one from below, so the corners stand beyond both.
+                for (const std::string_view rating : { "kestrel.piste_rule.eu_blue", "kestrel.piste_rule.eu_red" })
                 {
-                    auto trail = firstRun;
-                    trail.From = tow->Top;
-                    trail.To = tow->Bottom;
-                    trail.Points[0] = { 358'500, -302'000 };
-                    trail.Points[1] = { 358'500 + aside, -301'600 };
-                    trail.Points[2] = { 357'500 + aside, -283'500 };
-                    trail.Points[3] = { 357'500, -280'500 };
-                    const auto preview = Construction::GetTrailPreview(*scene, trail);
-                    if (!preview.Verdict.Accepted)
+                    for (const i32 above : { 100, 400, 900 })
                     {
-                        refused += preview.Verdict.Reason + " | ";
-                        continue;
+                        for (const i32 below : { 100, 400, 900 })
+                        {
+                            for (i32 aside = 1'600; aside <= 4'400 && !drawn; aside += 200)
+                            {
+                                auto trail = firstRun;
+                                trail.Advertised = ContentRef::FromId(rating);
+                                trail.From = tow->Top;
+                                trail.To = tow->Bottom;
+                                trail.Points[0] = { 358'500, -302'000 };
+                                trail.Points[1] = { 358'500 + aside, -302'000 - above };
+                                trail.Points[2] = { 357'500 + aside, -280'500 + below };
+                                trail.Points[3] = { 357'500, -280'500 };
+                                const auto preview = Construction::GetTrailPreview(*scene, trail);
+                                if (!preview.Verdict.Accepted)
+                                {
+                                    refused.insert(preview.Verdict.Reason);
+                                    continue;
+                                }
+                                trail.QuotedCost = preview.Cost;
+                                trail.TerrainSource = preview.Required.TerrainSource;
+                                trail.ForestSource = preview.Required.ForestSource;
+                                ASSERT_NO_FATAL_FAILURE(apply(PisteNetwork::kBuildTrail, trail));
+                                runs.push_back(records.Last().Id);
+                                std::cout << "[Opening] the second run: " << rating << ", " << aside / 100 << " m beside its tow\n";
+                                drawn = true;
+                            }
+                        }
                     }
-                    trail.QuotedCost = preview.Cost;
-                    trail.TerrainSource = preview.Required.TerrainSource;
-                    trail.ForestSource = preview.Required.ForestSource;
-                    ASSERT_NO_FATAL_FAILURE(apply(PisteNetwork::kBuildTrail, trail));
-                    runs.push_back(records.Last().Id);
-                    drawn = true;
-                    break;
                 }
-                ASSERT_TRUE(drawn) << refused;
+                for (const auto& reason : refused)
+                {
+                    if (!drawn)
+                        std::cout << "[Opening] refused: " << reason << '\n';
+                }
+                ASSERT_TRUE(drawn);
             }
             const auto cash = [&]
             { return Ledger::Balance(*Ledger::FindBook(*Ledger::Find(*scene), Construction::kBook), Ledger::Account::Cash); };
