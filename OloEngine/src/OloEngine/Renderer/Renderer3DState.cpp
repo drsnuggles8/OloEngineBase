@@ -64,7 +64,8 @@ namespace OloEngine
     void Renderer3D::AddTerrainShadowCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 patchVertexCount,
                                             const glm::mat4& transform, RHI::ResourceHandle heightmapTextureID,
                                             const ShaderBindingLayout::TerrainUBO& terrainUBO,
-                                            const ShadowCasterFootprint& footprint)
+                                            const ShadowCasterFootprint& footprint,
+                                            RHI::ResourceHandle splatmapTextureID, RHI::ResourceHandle splatmap1TextureID)
     {
         if (auto shadowPass = s_Data.Pipeline->FrameCorePasses.Shadow; shadowPass)
         {
@@ -75,7 +76,7 @@ namespace OloEngine
             // block it shares with the lit shaders (issue #715).
             ShaderBindingLayout::TerrainUBO depthUBO = terrainUBO;
             depthUBO.VTParams2 = glm::vec4(0.0f);
-            shadowPass->AddTerrainCaster(vaoID, indexCount, patchVertexCount, transform, heightmapTextureID, depthUBO, footprint);
+            shadowPass->AddTerrainCaster(vaoID, indexCount, patchVertexCount, transform, heightmapTextureID, depthUBO, footprint, splatmapTextureID, splatmap1TextureID);
         }
     }
 
@@ -251,6 +252,10 @@ namespace OloEngine
     {
         s_Data.Frame.RayTracedShadowLightRequests.Reset();
         s_Data.Frame.RayTracedShadowLightRequests.Append(requests.data(), static_cast<i64>(requests.size()));
+        // Only while this frame's records are being written: a later view of the
+        // frame publishes its lights again, and nothing new is extracted for it.
+        if (s_Data.Frame.GPUSceneExtractionActive && !requests.empty())
+            s_Data.RayTracingDemand.LightsRequestTracedShadows();
     }
 
     void Renderer3D::SetGroomStrandRequests(std::span<const GroomStrandRequest> requests)

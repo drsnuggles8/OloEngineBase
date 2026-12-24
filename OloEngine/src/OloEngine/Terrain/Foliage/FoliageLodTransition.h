@@ -65,6 +65,10 @@ namespace OloEngine::FoliageLod
     // reciprocal square root in CoverageCompensation.
     inline constexpr f32 kMinKeepFraction = 1.0f / 256.0f;
 
+    // The least fade width a SOLID fade shrinks a plant over (issue #2204). At 0
+    // a thinned plant would vanish whole.
+    inline constexpr f32 kMinSolidFadeWidth = 0.02f;
+
     // The per-instance draw in [0, 1) every function here takes comes from the tree table
     // (FoliageTreeTable::Hash): an integer hash of the plant's packed position, so the cull,
     // every vertex stage and the CPU get the same number for the same plant whatever their
@@ -189,6 +193,17 @@ namespace OloEngine::FoliageLod
         return glm::max(k + u - (u * u) / (2.0f * width), kMinKeepFraction);
     }
 
+    // @brief The same for a SOLID fade (issue #2204), where a plant at fade t is
+    // drawn at t times its size and covers t * t of its area: the integral of the
+    // square of the ramp.
+    [[nodiscard]] inline f32 SolidEffectiveKeepFraction(f32 keepFraction, f32 fadeFraction)
+    {
+        const f32 k = glm::clamp(keepFraction, 0.0f, 1.0f);
+        const f32 width = glm::max(DensityFadeWidth(fadeFraction), kMinSolidFadeWidth);
+        const f32 rest = 1.0f - glm::min(1.0f - k, width) / width;
+        return glm::max(k + width * (1.0f - rest * rest * rest) / 3.0f, kMinKeepFraction);
+    }
+
     // @brief The linear scale a surviving instance is grown by so the layer's
     // apparent coverage is the coverage it had undthinned.
     //
@@ -300,6 +315,83 @@ namespace OloEngine::FoliageLod
         return isMesh ? dither < share : dither >= share;
     }
 
+    // ── The solid fade (issue #2204) ─────────────────────────────────────────
+    //
+    // A stochastic fade drops a share of a plant's PIXELS and leaves a temporal
+    // resolve to average the holes away. Without one the holes are the picture:
+    // a see-through rim around every tree in the mesh/card band, and every tree
+    // in the far fade partly missing, with the camera standing still. A solid
+    // fade never draws a plant with holes. Thinned out or at the end of its view
+    // distance, it shrinks away; in the band, a line sweeps it with the whole
+    // mesh on one side and the whole card on the other.
+
+    // @brief The share of the layer that has not reached its far end: 1 up to
+    // `fadeStart`, 0 from `viewDistance` on, the curve the ground takes on a
+    // forest's colour by. A layer without a view distance never ends.
+    [[nodiscard]] inline f32 SolidFarShare(f32 dist, f32 fadeStart, f32 viewDistance)
+    {
+        if (!(viewDistance > 0.0f))
+            return 1.0f;
+        if (!(viewDistance > fadeStart))
+            return (dist < viewDistance) ? 1.0f : 0.0f;
+        const f32 t = glm::clamp((dist - fadeStart) / (viewDistance - fadeStart), 0.0f, 1.0f);
+        return 1.0f - t * t * (3.0f - 2.0f * t);
+    }
+
+    // Half the plane the hand-over's line crosses, in units of the plant's size:
+    // past the corner (0.87) of its box ([-0.5, 0.5] x [0, 1]) seen from any side.
+    inline constexpr f32 kSweepReach = 0.9f;
+    // Both sides keep a strip this wide along the line: an overlap of two opaque,
+    // depth-tested shapes costs nothing, a gap would be a cut through the plant.
+    inline constexpr f32 kSweepOverlap = 0.01f;
+
+    // @brief Where the view ray through `worldPos` meets the plane the far card
+    // stands on (through the plant's centre, facing `eye`): its height there, in
+    // units of the plant's size, 0 at the centre. A mesh vertex and a card
+    // fragment on one view ray get the same number, which is what makes the two
+    // draws agree on the line.
+    [[nodiscard]] inline f32 SweepCoordinate(glm::vec3 worldPos, glm::vec3 base, glm::vec3 eye, f32 size)
+    {
+        const glm::vec3 centre = base + glm::vec3(0.0f, 0.5f * size, 0.0f);
+        const glm::vec3 z = glm::normalize(eye - centre);
+        const glm::vec3 up = std::abs(z.y) > 0.999f ? glm::vec3(0.0f, 0.0f, -1.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
+        const glm::vec3 y = glm::cross(z, glm::normalize(glm::cross(up, z)));
+        const glm::vec3 ray = worldPos - eye;
+        const f32 t = glm::dot(centre - eye, z) / glm::min(glm::dot(ray, z), -1.0e-4f);
+        return glm::dot(eye + ray * t - centre, y) / glm::max(size, 1.0e-4f);
+    }
+
+    // @brief Which side of the line that height is on: 0.5 on it, more on the
+    // mesh's side. A plant wholly inside or outside the band is one draw's.
+    [[nodiscard]] inline f32 SweepMargin(f32 meshShare, f32 coordinate)
+    {
+        if (meshShare >= 1.0f)
+            return 2.0f;
+        if (meshShare <= 0.0f)
+            return -1.0f;
+        return 0.5f + glm::mix(-kSweepReach, kSweepReach, meshShare) - coordinate;
+    }
+
+    // What a middle mesh inside the near-to-middle band adds to its margin (#2093): it is on
+    // the far side of that band's line, where the near mesh is not.
+    inline constexpr f32 kSweepFarSide = 1000.0f;
+
+    // @brief What a draw of a SOLID layer carries as v_MeshCoverage, from the share LevelShare gave
+    // it and its vertex's height on the plane. Twin of foliageHandover.
+    [[nodiscard]] inline f32 SolidHandover(f32 levelShare, f32 coordinate)
+    {
+        const f32 margin = glm::clamp(SweepMargin(levelShare > 1.0f ? levelShare - 1.0f : levelShare, coordinate), -100.0f, 100.0f);
+        return levelShare > 1.0f ? kSweepFarSide + margin : margin;
+    }
+
+    // @brief Does this draw keep the pixel whose margin it carries?
+    [[nodiscard]] inline bool SweepKeep(bool isAuthoredMesh, f32 margin)
+    {
+        if (margin > 0.5f * kSweepFarSide)
+            return margin - kSweepFarSide <= 0.5f + kSweepOverlap;
+        return isAuthoredMesh ? margin >= 0.5f - kSweepOverlap : margin <= 0.5f + kSweepOverlap;
+    }
+
     // @brief The far card's normal lane, FoliageUBO::MeshParams.w (#1533): 0 is a
     // legacy card (instance yaw, +Y normal, the x/z `scale` stretch); a value in
     // [1, 2] says the card is the layer mesh's bake, which the vertex stages
@@ -356,6 +448,10 @@ namespace OloEngine::FoliageLod
         // alpha to blend — the G-Buffer and the shadow depth pass. Separate
         // from Enabled: see the GLSL twin's note on the packed bitfield.
         bool StochasticCoverage = false;
+        // Never draw a plant with holes in it (issue #2204): see "The solid fade"
+        // above. Takes the lit passes over from StochasticCoverage, which then only
+        // still dissolves the shadows at the end of a shorter caster range.
+        bool SolidFade = false;
         f32 Start = 30.0f;
         f32 End = 80.0f;
         f32 MinFraction = 0.25f;
@@ -375,12 +471,12 @@ namespace OloEngine::FoliageLod
     // @brief Sanitise authored numbers into something the shaders can trust.
     // Never rejects a layer — a bad value takes the neutral answer, which for
     // every field here is "this feature is off".
-    // @brief The two switches packed as the float bitfield FoliageUBO's
+    // @brief The switches packed as the float bitfield FoliageUBO's
     // LodTransition0.x carries. ONE definition, so the three UBO-fill sites
     // cannot pack it three ways.
     [[nodiscard]] inline f32 PackFlags(const Params& p)
     {
-        return (p.Enabled ? 1.0f : 0.0f) + (p.StochasticCoverage ? 2.0f : 0.0f);
+        return (p.Enabled ? 1.0f : 0.0f) + (p.StochasticCoverage ? 2.0f : 0.0f) + (p.SolidFade ? 4.0f : 0.0f);
     }
 
     [[nodiscard]] inline Params Sanitise(const Params& in)
@@ -388,6 +484,7 @@ namespace OloEngine::FoliageLod
         Params out;
         out.Enabled = in.Enabled;
         out.StochasticCoverage = in.StochasticCoverage;
+        out.SolidFade = in.SolidFade;
         out.Start = std::isfinite(in.Start) ? glm::max(in.Start, 0.0f) : 30.0f;
         out.End = std::isfinite(in.End) ? glm::max(in.End, out.Start) : glm::max(80.0f, out.Start);
         out.MinFraction = std::isfinite(in.MinFraction) ? glm::clamp(in.MinFraction, kMinKeepFraction, 1.0f)
@@ -406,7 +503,8 @@ namespace OloEngine::FoliageLod
     //
     // `reach` is how many metres away a plant one metre tall reaches that height, from
     // ScreenReach; 0 = no limit. It multiplies the thinning alpha, so a plant that has shrunk away
-    // is dropped by the cull and dissolved by the draws exactly as a thinned one is.
+    // is dropped by the cull and dissolved by the draws exactly as a thinned one is. Under a solid
+    // fade it is a factor on the plant's size instead (foliagePlantFadeAt).
     inline constexpr f32 kScreenFade = 0.7f;
     [[nodiscard]] inline f32 ScreenSizeAlpha(f32 dist, f32 plantHeight, f32 reach)
     {
@@ -421,33 +519,6 @@ namespace OloEngine::FoliageLod
     [[nodiscard]] inline f32 ScreenReach(f32 pixelScale, f32 minScreenHeight)
     {
         return pixelScale > 0.0f && minScreenHeight > 0.0f && std::isfinite(pixelScale) ? pixelScale / minScreenHeight : 0.0f;
-    }
-
-    // @brief The share of a layer's ground cover its drawn plants still give at `dist`: thinning with
-    // its growth, the fade at the end of the layer, and the plants too small to draw. The
-    // canopy layer takes the rest (ForestCanopy::Parameters).
-    [[nodiscard]] inline f32 DrawnCover(const Params& lod, f32 fadeStart, f32 viewDistance, f32 minHeight, f32 maxHeight,
-                                        f32 reach, f32 dist)
-    {
-        f32 cover = 1.0f;
-        if (lod.Enabled)
-        {
-            const f32 keep = DensityKeepFraction(dist, lod.Start, lod.End, lod.MinFraction);
-            const f32 grown = CoverageCompensation(keep, lod.FadeFraction, lod.MaxScale);
-            cover = glm::min(EffectiveKeepFraction(keep, lod.FadeFraction) * grown * grown, 1.0f);
-        }
-        cover *= viewDistance > fadeStart ? 1.0f - glm::smoothstep(fadeStart, viewDistance, dist) : (dist < viewDistance ? 1.0f : 0.0f);
-        // Heights are uniform between the two, and a plant covers ground with the square of its own.
-        constexpr i32 kSteps = 6;
-        f32 drawn = 0.0f;
-        f32 all = 0.0f;
-        for (i32 i = 0; i < kSteps; ++i)
-        {
-            const f32 height = glm::mix(minHeight, maxHeight, (static_cast<f32>(i) + 0.5f) / static_cast<f32>(kSteps));
-            drawn += height * height * ScreenSizeAlpha(dist, height, reach);
-            all += height * height;
-        }
-        return all > 0.0f ? cover * drawn / all : cover;
     }
 
     // @brief The per-instance density result at one distance: what to multiply
@@ -475,8 +546,70 @@ namespace OloEngine::FoliageLod
             return out;
 
         const f32 keep = DensityKeepFraction(dist, params.Start, params.End, params.MinFraction);
+        if (params.SolidFade)
+        {
+            out.Alpha = DensityInstanceAlpha(hash01, keep, glm::max(params.FadeFraction, kMinSolidFadeWidth));
+            out.ScaleCompensation = glm::clamp(1.0f / std::sqrt(SolidEffectiveKeepFraction(keep, params.FadeFraction)),
+                                               1.0f, glm::max(params.MaxScale, 1.0f));
+            return out;
+        }
         out.Alpha = DensityInstanceAlpha(hash01, keep, params.FadeFraction);
         out.ScaleCompensation = CoverageCompensation(keep, params.FadeFraction, params.MaxScale);
         return out;
+    }
+
+    // @brief How large a plant of a SOLID layer still is at `dist`, 1 whole to 0
+    // gone (issue #2204). One threshold for thinning and for the far end, so a
+    // plant shrinks once, and at any distance only the plants inside the fade
+    // width are smaller than authored. At the far end the threshold sits one fade
+    // width below zero, so the plant with the lowest hash is gone by then too.
+    [[nodiscard]] inline f32 SolidShare(const Params& params, f32 hash01, f32 dist, f32 fadeStart, f32 viewDistance)
+    {
+        const f32 width = glm::max(params.FadeFraction, kMinSolidFadeWidth);
+        const f32 keep = params.Enabled ? DensityKeepFraction(dist, params.Start, params.End, params.MinFraction) : 1.0f;
+        const f32 farShare = SolidFarShare(dist, fadeStart, viewDistance);
+        return DensityInstanceAlpha(hash01, keep * farShare - width * (1.0f - farShare), width);
+    }
+
+    // @brief The share of a layer's ground cover its drawn plants still give at `dist`: thinning with
+    // its growth, the fade at the end of the layer, and the plants too small to draw. The
+    // canopy layer takes the rest (ForestCanopy::Parameters).
+    [[nodiscard]] inline f32 DrawnCover(const Params& lod, f32 fadeStart, f32 viewDistance, f32 minHeight, f32 maxHeight,
+                                        f32 reach, f32 dist)
+    {
+        f32 cover = 1.0f;
+        if (lod.SolidFade)
+        {
+            // The mean of size * size over the layer's hashes, times the growth, as SolidShare shrinks them.
+            constexpr i32 kHashes = 32;
+            f32 sum = 0.0f;
+            for (i32 i = 0; i < kHashes; ++i)
+            {
+                const f32 share = SolidShare(lod, (static_cast<f32>(i) + 0.5f) / static_cast<f32>(kHashes), dist, fadeStart, viewDistance);
+                sum += share * share;
+            }
+            const f32 grown = EvaluateDensity(lod, 0.0f, dist).ScaleCompensation;
+            cover = glm::min(sum / static_cast<f32>(kHashes) * grown * grown, 1.0f);
+        }
+        else if (lod.Enabled)
+        {
+            const f32 keep = DensityKeepFraction(dist, lod.Start, lod.End, lod.MinFraction);
+            const f32 grown = CoverageCompensation(keep, lod.FadeFraction, lod.MaxScale);
+            cover = glm::min(EffectiveKeepFraction(keep, lod.FadeFraction) * grown * grown, 1.0f);
+        }
+        if (!lod.SolidFade)
+            cover *= viewDistance > fadeStart ? 1.0f - glm::smoothstep(fadeStart, viewDistance, dist) : (dist < viewDistance ? 1.0f : 0.0f);
+        // Heights are uniform between the two, and a plant covers ground with the square of its own.
+        constexpr i32 kSteps = 6;
+        f32 drawn = 0.0f;
+        f32 all = 0.0f;
+        for (i32 i = 0; i < kSteps; ++i)
+        {
+            const f32 height = glm::mix(minHeight, maxHeight, (static_cast<f32>(i) + 0.5f) / static_cast<f32>(kSteps));
+            const f32 shown = ScreenSizeAlpha(dist, height, reach);
+            drawn += height * height * (lod.SolidFade ? shown * shown : shown);
+            all += height * height;
+        }
+        return all > 0.0f ? cover * drawn / all : cover;
     }
 } // namespace OloEngine::FoliageLod

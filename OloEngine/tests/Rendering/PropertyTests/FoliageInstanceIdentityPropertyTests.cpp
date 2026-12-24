@@ -48,8 +48,12 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cstring>
 #include <glm/gtc/matrix_transform.hpp>
+#include <map>
 #include <set>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 using namespace OloEngine;
@@ -679,6 +683,154 @@ namespace OloEngine::Tests
             EXPECT_EQ(registry.FindByPlacement(record.m_Key), record.m_Id);
         }
         EXPECT_EQ(registry.FindByPlacement(FoliagePlacementKey{}), kInvalidFoliageInstanceId);
+    }
+
+    // A clearing takes out long runs of cells and undo brings them back. Every
+    // generation is compared with a map of what the one before it held.
+    TEST(FoliageInstanceIdentity, RunsOfCellsRetireAndReturnWithoutDisturbingTheirNeighbours)
+    {
+        using Cell = std::pair<u32, u32>; // layer * 100 + z, x
+        const TArray<FoliageLayer> layers{ MakeLayer("Pine"), MakeLayer("Larch") };
+        FoliageInstanceRegistry registry;
+        std::map<Cell, FoliageInstanceId> previous;
+        FoliageInstanceId newest = kInvalidFoliageInstanceId;
+
+        const auto check = [&](std::string_view what, const auto& keeps, bool backwards)
+        {
+            SCOPED_TRACE(what);
+            registry.BeginGeneration(layers);
+            for (u32 layer = 0; layer < 2u; ++layer)
+            {
+                std::vector<Cell> cells;
+                for (u32 z = 0; z < 20u; ++z)
+                    for (u32 x = 0; x < 30u; ++x)
+                        if (keeps(layer, x, z))
+                            cells.emplace_back(z, x);
+                if (backwards)
+                    std::ranges::reverse(cells);
+                registry.BeginLayer(layer, layers[static_cast<i32>(layer)], FoliagePlacement::SeedForLayer(layer), 2.0f, 60.0f, 40.0f,
+                                    FoliageRepresentation::MeshCard, false);
+                for (u32 row = 0; row < static_cast<u32>(cells.size()); ++row)
+                {
+                    FoliageInstanceData data{};
+                    data.PositionScale = glm::vec4(2.0f * static_cast<f32>(cells[row].second), 0.0f, 2.0f * static_cast<f32>(cells[row].first), 1.0f);
+                    registry.AddInstance(cells[row].second, cells[row].first, data, row);
+                }
+                registry.EndLayer();
+            }
+            registry.EndGeneration();
+
+            std::map<Cell, FoliageInstanceId> now;
+            u32 survived = 0;
+            for (const auto& record : registry.GetRecords())
+            {
+                const Cell cell{ record.m_LayerIndex * 100u + record.m_Key.m_CellZ, record.m_Key.m_CellX };
+                EXPECT_TRUE(now.emplace(cell, record.m_Id).second);
+                if (const auto it = previous.find(cell); it != previous.end())
+                {
+                    EXPECT_EQ(record.m_Id, it->second);
+                    EXPECT_TRUE(record.m_Survived);
+                    previous.erase(it);
+                    ++survived;
+                }
+                else
+                {
+                    EXPECT_GT(record.m_Id, newest) << "a retired id came back";
+                }
+                EXPECT_EQ(registry.FindByPlacement(record.m_Key), record.m_Id);
+                const auto* found = registry.Find(record.m_Id);
+                EXPECT_EQ(found, &record);
+            }
+            std::vector<FoliageInstanceId> retired;
+            for (const auto& [cell, id] : previous)
+            {
+                retired.push_back(id);
+                EXPECT_FALSE(registry.IsLive(id));
+            }
+            std::ranges::sort(retired);
+            const auto& delta = registry.GetLastDelta();
+            EXPECT_EQ(std::vector<FoliageInstanceId>(delta.m_Retired.begin(), delta.m_Retired.end()), retired);
+            EXPECT_EQ(delta.m_Survived, survived);
+            for (const auto& [cell, id] : now)
+                newest = std::max(newest, id);
+            previous = std::move(now);
+        };
+
+        const auto all = [](u32, u32, u32)
+        { return true; };
+        const auto lane = [](u32 layer, u32 x, u32 z)
+        { return z < 5u || z > 9u || (layer == 1u && x < 3u); };
+        const auto scattered = [](u32 layer, u32 x, u32 z)
+        { return (x + z + layer) % 7u != 0u && x != 0u; };
+        check("the whole forest", all, false);
+        check("a lane", lane, false);
+        check("the lane is taken back", all, false);
+        check("scattered cells", scattered, false);
+        check("the lane, in the opposite order", lane, true);
+        check("everything, in the opposite order", all, true);
+        check("nothing", [](u32, u32, u32)
+              { return false; }, false);
+        check("everything again", all, false);
+    }
+
+    TEST(FoliageInstanceIdentity, APlantWithoutAPlaceGetsItsOwnGroup)
+    {
+        constexpr f32 kNaN = std::numeric_limits<f32>::quiet_NaN();
+        constexpr f32 kHuge = std::numeric_limits<f32>::max();
+        const TArray<FoliageLayer> layers{ MakeLayer("Pine") };
+        const std::array positions{ glm::vec2(0.0f), glm::vec2(kNaN, 0.0f), glm::vec2(2.0f, 0.0f), glm::vec2(0.0f, -kHuge), glm::vec2(500.0f, 0.0f) };
+        FoliageInstanceRegistry registry;
+        registry.BeginGeneration(layers);
+        registry.BeginLayer(0u, layers[0], FoliagePlacement::SeedForLayer(0u), 2.0f, 60.0f, 40.0f, FoliageRepresentation::MeshCard, false);
+        for (u32 row = 0; row < static_cast<u32>(positions.size()); ++row)
+        {
+            FoliageInstanceData data{};
+            data.PositionScale = glm::vec4(positions[row].x, 0.0f, positions[row].y, 1.0f);
+            registry.AddInstance(row, 0u, data, row);
+        }
+        registry.EndLayer();
+        registry.EndGeneration();
+
+        ASSERT_EQ(registry.GetGroups().Num(), 3);
+        const auto& records = registry.GetRecords();
+        EXPECT_EQ(records[0].m_GroupIndex, records[2].m_GroupIndex);
+        EXPECT_EQ(records[1].m_GroupIndex, records[3].m_GroupIndex);
+        EXPECT_NE(records[0].m_GroupIndex, records[1].m_GroupIndex);
+        EXPECT_NE(records[4].m_GroupIndex, records[1].m_GroupIndex);
+        const auto& bounds = registry.GetGroups()[static_cast<i32>(records[0].m_GroupIndex)].m_LocalBounds;
+        EXPECT_TRUE(std::isfinite(bounds.Min.x) && std::isfinite(bounds.Max.z));
+    }
+
+    // The rows are placed in parallel and the clearings are tested last. Neither
+    // may show: the plants come in cell order, and a clearing only takes plants away.
+    TEST(FoliageInstanceIdentity, ClearingsOnlyRemovePlantsAndKeepTheCellOrder)
+    {
+        auto layer = MakeLayer("Pine", 1.0f);
+        layer.ClumpStrength = 0.6f;
+        FoliagePlacement::MaskSnapshot masks;
+        TArray<FoliagePlacement::Placement> whole;
+        FoliagePlacement::GenerateLayer(layer, 3, HalfSteepField(), kResolution, masks, kWorldSizeX, kWorldSizeZ, kHeightScale, whole);
+        masks.Clearings.Add({ .From = { 5.0f, 5.0f }, .To = { 40.0f, 50.0f }, .Width = 9.0f });
+        TArray<FoliagePlacement::Placement> cut;
+        FoliagePlacement::GenerateLayer(layer, 3, HalfSteepField(), kResolution, masks, kWorldSizeX, kWorldSizeZ, kHeightScale, cut);
+        ASSERT_GT(whole.Num(), 100);
+        ASSERT_LT(cut.Num(), whole.Num());
+
+        i32 next = 0;
+        for (i32 i = 0; i < whole.Num(); ++i)
+        {
+            const auto& plant = whole[i];
+            if (i > 0)
+                EXPECT_LT(std::pair(whole[i - 1].m_CellZ, whole[i - 1].m_CellX), std::pair(plant.m_CellZ, plant.m_CellX));
+            if (masks.Clearings[0].Contains({ plant.m_Row.PositionScale.x, plant.m_Row.PositionScale.z }))
+                continue;
+            ASSERT_LT(next, cut.Num());
+            EXPECT_EQ(cut[next].m_CellX, plant.m_CellX);
+            EXPECT_EQ(cut[next].m_CellZ, plant.m_CellZ);
+            EXPECT_EQ(std::memcmp(&cut[next].m_Row, &plant.m_Row, sizeof(plant.m_Row)), 0);
+            ++next;
+        }
+        EXPECT_EQ(next, cut.Num());
     }
 
     // ── Spatial groups ───────────────────────────────────────────────────

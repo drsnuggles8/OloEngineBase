@@ -31,6 +31,7 @@ struct PlantMotion
     vec3 tint;
     float windPhase;
     float seed; // the plant's own draw in [0, 1), the one the cull thinned it by
+    vec3 groundNormal; // of the ground a tuft of ground cover stands on; zero for other plants
 };
 
 // The plant behind a ref of the instance stream. False for a ref this table does not have.
@@ -49,6 +50,7 @@ bool resolvePlantMotion(uint plantRef, out PlantMotion plant)
     plant.tint = tree.Tint;
     plant.windPhase = tree.WindPhase;
     plant.seed = tree.Seed;
+    plant.groundNormal = oloTreeGroundNormal(chunk, slot);
 
     // On the frame a new publication replaces the last, a plant that was already there moves
     // from where it was, and a new one starts at rest. A plant without a moved pose of

@@ -9,6 +9,7 @@
 
 #include <glm/glm.hpp>
 #include <cstddef>
+#include <functional>
 #include <span>
 
 namespace OloEngine
@@ -94,7 +95,10 @@ namespace OloEngine
         // Where the plants' roots are inside the square, as 8-bit fractions rounded
         // outwards: x min | z min << 8 | x max << 16 | z max << 24.
         u32 RootBox = 0xffff0000u;
-        u32 Pad0[3]{};
+        // Ground cover only: the ground's normal at the corners of the square, 16 bits each, x then
+        // z (FFoliageTreeTable::AddCover). All zero is no normal, which no real one packs to.
+        u32 GroundNormals[2]{};
+        u32 Pad0 = 0;
 
         [[nodiscard]] u32 Layer() const
         {
@@ -135,6 +139,7 @@ namespace OloEngine
         glm::vec3 Tint{ 1.0f };
         f32 WindPhase = 0.0f;
         f32 Seed = 0.0f; // the plant's own draw in [0, 1) for hand-overs and thinning
+        glm::vec3 GroundNormal{}; // under a tuft of ground cover; zero for any other plant
     };
 
     namespace FoliageTreeTable
@@ -211,6 +216,13 @@ namespace OloEngine
                       const TArray<FoliageTreeTable::FChunkSpan>& chunks, f32 spacing, u32 salt,
                       const FoliageBoundsProfile& profile);
         void AddEmptyLayer();
+        // A layer of ground cover (FoliageLayer::CoverRadius), which has no registry records: the wind phase
+        // is in the row's RotationHeight.w, and no plant counts as a survivor. `groundNormal`
+        // gives the terrain's normal at a terrain-local XZ; a tuft is lit by it. `refs` gets
+        // each plant's ref, parallel to `plants`.
+        using FGroundNormal = std::function<glm::vec3(glm::vec2)>;
+        void AddCover(const TArray<FoliagePlacement::Placement>& plants, f32 spacing, u32 salt, const FoliageBoundsProfile& profile,
+                      const FGroundNormal& groundNormal, TArray<u32>& refs);
         // Closes the table. False (and logged) when it cannot be addressed: more than
         // kMaxLayers layers, or past the limits of a chunk cell or a buffer.
         [[nodiscard]] bool Finish();
@@ -286,6 +298,23 @@ namespace OloEngine
         [[nodiscard]] BoundingBox GetTileBounds(const FFoliageTreeTile& tile) const;
 
       private:
+        struct FTree
+        {
+            glm::vec3 Position{};
+            f32 Scale = 1.0f;
+            f32 Rotation = 0.0f;
+            f32 Height = 1.0f;
+            f32 WindPhase = 0.0f;
+            glm::vec3 Tint{ 1.0f };
+            const FoliageInstanceRecord* Record = nullptr; // null: a plant that was not there before
+        };
+        [[nodiscard]] static FTree TreeOf(const FoliageInstanceRecord& record, const glm::vec3& tint);
+        [[nodiscard]] static FFoliageTreeRow EncodeRow(const FTree& tree, const FFoliageLayerRecord& layer, const FFoliageChunkRecord& chunk);
+        // `treeAt(i)` is plant i, and `rowOf[i]` its row within the layer.
+        template<typename TreeAt>
+        void AddPlants(u32 count, const TreeAt& treeAt, const TArray<u32>& rowOf, const TArray<FoliageTreeTable::FChunkSpan>& chunks,
+                       f32 spacing, u32 salt, const FoliageBoundsProfile& profile);
+
         FFoliageTreeTableHeader m_Header;
         TArray<FFoliageLayerRecord> m_Layers;
         TArray<FFoliageChunkRecord> m_Chunks;

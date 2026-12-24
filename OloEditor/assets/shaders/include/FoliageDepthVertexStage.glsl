@@ -86,9 +86,10 @@ void main()
     float lodDist = distance(lodPivot, u_MeshViewPos.xyz);
     float lodPrevDist = distance(lodPivotPrev, u_PrevMeshViewPos.xyz);
     float instanceSeed = plant.seed;
-    float densityAlpha = foliageDensityAlphaAt(u_LodTransition0, u_LodTransition1, instanceSeed, lodDist) *
-                         foliageScreenSizeAlpha(lodDist, height * scale, u_InteractionParams.w);
-    scale *= foliageDensityScaleAt(u_LodTransition0, u_LodTransition1, lodDist);
+    vec2 lodFade = foliagePlantFadeAt(u_LodTransition0, u_LodTransition1, instanceSeed, lodDist, u_MeshViewPos.w,
+                                      u_PrevMeshViewPos.w, height * scale, u_InteractionParams.w);
+    float densityAlpha = lodFade.x;
+    scale *= lodFade.y;
     v_LodSeedFade = vec2(instanceSeed, densityAlpha);
 
     // A mesh layer's far card faces the MAIN view and is scaled like the mesh,
@@ -111,10 +112,11 @@ void main()
     // origin rather than the camera for exactly the reason this stage exists:
     // u_CameraPosition is the LIGHT's here, and a hand-over keyed on it would
     // shadow the card where the lit frame drew the mesh.
-    v_MeshCoverage = foliageLevelShare(u_MeshParams.x,
-                                       foliageMeshShares(lodDist, lodPrevDist, vec2(u_MeshViewPos.w, u_PrevMeshViewPos.w),
-                                                         u_MeshParams.yz, instanceSeed, foliageLodSpread(u_LodTransition1),
-                                                         foliageLodHysteresis(u_LodTransition1)));
+    float levelShare = foliageLevelShare(u_MeshParams.x,
+                                         foliageMeshShares(lodDist, lodPrevDist, u_MiddleBand.xy, u_MeshParams.yz, instanceSeed,
+                                                           foliageLodSpread(u_LodTransition1), foliageLodHysteresis(u_LodTransition1)));
+    // The solid hand-over's line, seen from the MAIN view like the share itself.
+    v_MeshCoverage = foliageHandover(u_LodTransition0, levelShare, worldPos, lodPivot, u_MeshViewPos.xyz, height * scale);
 
     v_TexCoord = a_TexCoord;
     v_AlphaCutoff = u_AlphaCutoff;
@@ -127,7 +129,7 @@ void main()
     // Collapse whole instances this draw does not own — see the same guard in
     // FoliageInstanceVertexStage.glsl.
     bool outsideCasterRange = u_ViewDistance > 0.0 && lodDist > u_ViewDistance;
-    if (outsideCasterRange || foliageLevelIsEmpty(isAuthoredMesh, v_MeshCoverage) || densityAlpha <= 0.0)
+    if (outsideCasterRange || foliageLevelIsEmpty(isAuthoredMesh, levelShare) || densityAlpha <= 0.0)
     {
         gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
     }

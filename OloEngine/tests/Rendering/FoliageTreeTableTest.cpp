@@ -101,6 +101,60 @@ namespace OloEngine::Tests
         EXPECT_NEAR(mean / static_cast<f64>(seeds.size()), 0.5, 0.02);
     }
 
+    // Ground cover (FoliageLayer::CoverRadius) has no registry: its refs come from the table itself.
+    TEST(FoliageTreeTable, GroundCoverGetsARefAndTheGroundsNormalForEveryTuft)
+    {
+        // 16 tufts a square metre around a camera 7 km from the terrain's corner, with every third one buried.
+        constexpr f32 kSpacing = 0.25f;
+        constexpr glm::uvec2 kFirst(28003u, 27998u);
+        TArray<FoliagePlacement::Placement> plants;
+        for (u32 z = 0; z < 70u; ++z)
+        {
+            for (u32 x = 0; x < 90u; ++x)
+            {
+                if ((x + z) % 3u == 0u)
+                    continue;
+                FoliagePlacement::Placement plant;
+                plant.m_CellX = kFirst.x + x;
+                plant.m_CellZ = kFirst.y + z;
+                const f32 draw = FoliagePlacement::HashCellUnit(x, z, 5u);
+                plant.m_Row.PositionScale = glm::vec4((static_cast<f32>(plant.m_CellX) + draw) * kSpacing, 900.0f + 0.3f * static_cast<f32>(x) * kSpacing,
+                                                      (static_cast<f32>(plant.m_CellZ) + 1.0f - draw) * kSpacing, 0.5f + 0.2f * draw);
+                plant.m_Row.RotationHeight = glm::vec4(draw * 6.0f, 0.4f + 0.3f * draw, 1.0f, draw * 5.0f);
+                plant.m_Row.ColorAlpha = glm::vec4(1.4f * draw, 0.6f, 0.2f, 0.0f);
+                plants.Add(plant);
+            }
+        }
+        // Ground that turns from one side to the other over the patch.
+        const auto groundNormal = [](glm::vec2 at)
+        {
+            return glm::normalize(glm::vec3(0.6f * std::sin((at.x - 7000.0f) * 0.1f), 1.0f, 0.4f * std::cos((at.y - 7000.0f) * 0.1f)));
+        };
+        auto table = Ref<FFoliageTreeTable>::Create();
+        TArray<u32> refs;
+        table->AddCover(plants, kSpacing, 11u, TreeTableForest::Profile(), groundNormal, refs);
+        ASSERT_TRUE(table->Finish());
+        ASSERT_EQ(refs.Num(), plants.Num());
+        EXPECT_EQ(table->GetHeader().MovedCount, 0u);
+        std::set<u32> seen;
+        for (i32 i = 0; i < plants.Num(); ++i)
+        {
+            const auto& row = plants[i].m_Row;
+            ASSERT_TRUE(seen.insert(refs[i]).second) << "two tufts share a ref";
+            const auto tuft = table->Decode(refs[i]);
+            ASSERT_LT(glm::distance(tuft.Position, glm::vec3(row.PositionScale)), 0.002f);
+            ASSERT_NEAR(tuft.Scale, row.PositionScale.w, 1.0e-4f);
+            ASSERT_NEAR(tuft.Height, row.RotationHeight.y, 1.0e-4f);
+            ASSERT_LT(TurnBetween(tuft.WindPhase, row.RotationHeight.w), glm::two_pi<f32>() / 256.0f);
+            ASSERT_LT(glm::length(tuft.Tint - glm::vec3(row.ColorAlpha)), 0.01f);
+            ASSERT_GT(glm::dot(tuft.GroundNormal, groundNormal({ row.PositionScale.x, row.PositionScale.z })), 0.9998f);
+        }
+        // A tree has no ground normal, and the shaders then leave its own alone.
+        const auto built = Forest().Build();
+        ASSERT_TRUE(built && built->Table);
+        EXPECT_EQ(built->Table->Decode(0u).GroundNormal, glm::vec3(0.0f));
+    }
+
     TEST(FoliageTreeTable, TheTintSurvivesEightBits)
     {
         const auto forest = Forest();

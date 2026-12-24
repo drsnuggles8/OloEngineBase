@@ -28,7 +28,7 @@ forest's edge, and a middle mesh between the near mesh and the far picture. Issu
 | `ForestEdgeWidth` | metres over which `EdgeShare` turns into `Share`. 0 = no edge |
 | `HeightScale` | times the layer's `MinHeight`..`MaxHeight`; meshes are one unit tall, so a young tree needs it |
 
-Everything else (density, slope, height limits, wind, leaf material, distances) is the layer's, for all its kinds. A
+Ground cover (`CoverRadius`) has no kinds. Everything else (density, slope, height limits, wind, leaf material, distances) is the layer's, for all its kinds. A
 layer has at most 7 kinds.
 
 ## What a kind changes, and what it never does
@@ -46,6 +46,7 @@ layer has at most 7 kinds.
 Near mesh, middle mesh, then the card or impostor. Each hand-over is a dither over its band, and the three draws split a
 plant's pixels exactly, so a band shows no gap and no double. The near band ends before the far one begins:
 `MiddleMeshDistance` is held to `MeshFadeStartDistance`. `LodTransitionSpread` and `LodHysteresis` apply to both bands.
+With `LodSolidFade` neither band is a dither: in each a line sweeps the plant, with one level on either side of it.
 
 All meshes of a species follow the convention of `MeshPath` (base at the origin, one unit tall) and should share one texture
 atlas: a file several of them name is loaded once per species. The impostor is baked from the near mesh, one atlas per kind, so
@@ -62,13 +63,15 @@ three things keep them few and cheap (#2093):
   square from the side, 34 % from 60 degrees above. Nothing of the tree is lost, because each pixel finds its place in the pictures by itself.
 - **A small card takes one picture a pixel.** Below 56 pixels of card height a pixel reads one of the three nearest pictures, as often
   as its weight says, instead of blending all three: two texture reads instead of six.
+  Only a temporal resolve averages that choice, so a layer with `LodSolidFade` keeps blending all three.
 - **`MinScreenHeight`** ends a layer by size instead of distance: a plant smaller than this many pixels is not drawn, and it dissolves
-  over the last 30 % of the way there. It follows the field of view and the resolution, which `ViewDistance` does not. 0 is off.
+  over the last 30 % of the way there (with `LodSolidFade` it shrinks away). It follows the field of view and the resolution, which `ViewDistance` does not. 0 is off.
 
 **The canopy layer takes over what the trees leave.** The terrain blends in the painted canopy by distance. Those distances are fitted
-to the share of the ground the drawn trees still cover: the density LOD with its growth, the fade at the end of the layer, and `MinScreenHeight`.
+to the share of the ground the drawn trees still cover: the density LOD with its growth, the fade at the end of the layer (by size under
+`LodSolidFade`), and `MinScreenHeight`. Layers outside the forest (`FollowsForest` off) and ground cover (`CoverRadius`) have no part in it.
 So tune the trees alone. An earlier `DensityLodStartDistance` or a lower `DensityLodMinFraction` brings the canopy in earlier by itself; the
-two add up to within 7 % at every distance (`Forest.TheCanopyTakesOverWhatTheTreesLeave`).
+two add up to within 9 % at every distance (`Forest.TheCanopyTakesOverWhatTheTreesLeave`).
 
 For conifers at 150 trees a hectare, drawing about two thirds of the impostors that the values of #2076 draw:
 
@@ -85,10 +88,8 @@ For conifers at 150 trees a hectare, drawing about two thirds of the impostors t
 **The canopy's colour is the plant's.** It is the mean of the mesh's albedo weighed by the surface each texel is on, so the bark in a shared
 atlas counts for the one stem it covers and not for its half of the texture.
 
-**A far forest shades its own ground.** Trees cast shadows up to the recipe's `CasterDistance` only. Beyond it the terrain darkens the
-ground between the crowns by the cover around the pixel and the height of the sun, after the snow: under a sun 20 degrees high, 150 trees a
-hectare shade about nine tenths of the ground. Without this a stand on snow is dark specks on white. The crowns keep their colour.
-The shade ignores the slope and the sun's compass direction. `OLO_FOLIAGE_NO_FOREST_SHADE=1` turns it off.
+The ground between far trees is darkened by the terrain (`oloTerrainApplyStandShade`), because trees cast shadows up to the recipe's
+`CasterDistance` only.
 
 `OLO_FOLIAGE_NO_FAR_LEVELS=1` (or `olo_debug_levers_set`) draws far trees as before #2093, for a comparison in one session.
 

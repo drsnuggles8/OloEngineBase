@@ -43,12 +43,11 @@ layout(binding = 1) uniform sampler2D u_NormalDepthAtlas; // rgb=obj normal, a=d
 #include "OctahedralImpostor.glsl"
 #include "FoliageInstanceGeometry.glsl"
 
-// Rotate a vector about +Y by angle.
+// Turn a vector about +Y as the near mesh is turned. The atlas is a picture of that
+// mesh: turned the other way, a rock face looks into its own slope.
 vec3 rotateY(vec3 v, float angle)
 {
-    float c = cos(angle);
-    float s = sin(angle);
-    return vec3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c);
+    return foliageInstanceRotation(angle) * v;
 }
 
 struct ImpostorSample
@@ -56,9 +55,44 @@ struct ImpostorSample
     vec3 Albedo;       // atlas albedo, tint already baked in
     float Coverage;    // 3-frame blended coverage (already passed the alpha test)
     vec3 LocalNormal;  // object-space, normalized; rotate by v_Rotation for world
+    float NormalLength; // of the averaged normal: 1 = one side, less = many
     float Dist;        // pivot -> camera distance
     float DistFade;    // 1 at FadeStart, 0 at ViewDistance (> 0 here, or we discarded)
 };
+
+// The light a crown keeps from its own lower half, and its neighbours from it. A far
+// impostor is lit as one open surface and gets no shadow finer than a tree, so a stand
+// without this is one flat colour. The sun goes first and the sky last, so what is
+// left is blue; it shows on snow. Fades in where the real shadows blur out.
+// x: 0 at the foot of the crown to 1 near its top. y: how far the fade has come.
+vec2 oloImpostorCrownHeight()
+{
+    vec3 eye = u_CameraPosition - v_CardWorld;
+    float dist = length(eye);
+    vec3 V = eye / max(dist, 1e-3);
+    vec3 up = vec3(0.0, 1.0, 0.0) - V * V.y; // the stem's direction on the card
+    float along = dot(v_CardWorld - v_PivotWorld, up) / max(dot(up, up), 0.04); // height on the stem
+    return vec2(smoothstep(0.10, 0.80, along / max(2.0 * v_Radius, 1e-3)), smoothstep(100.0, 320.0, dist));
+}
+
+// Snow lights it up: white boughs throw what reaches them at each other. A loaded crown as
+// dark as a green one, and tinted by a sky that is blue already, turns navy in the shade.
+vec3 oloImpostorCrownShade(float snowLoad)
+{
+    vec2 crown = oloImpostorCrownHeight();
+    vec3 foot = mix(vec3(0.34, 0.39, 0.46), vec3(0.80, 0.82, 0.82), clamp(1.4 * snowLoad, 0.0, 1.0));
+    return mix(vec3(1.0), mix(foot, vec3(1.0), crown.x), crown.y);
+}
+
+// Where a far crown keeps its snow. Single boughs are smaller than a pixel there and
+// average to one grey, so what still shows takes over: more on the open top, dark needles
+// low down, lumps a few boughs wide, and no two trees alike. The mean stays about 1.
+float oloImpostorCrownSnow(float cover, float lump, float tree)
+{
+    vec2 crown = oloImpostorCrownHeight();
+    float share = mix(0.45, 2.10, crown.x) * mix(0.55, 1.45, lump) * mix(0.70, 1.30, tree);
+    return min(cover * mix(1.0, share, crown.y), 0.92);
+}
 
 // Samples the card for this fragment and applies the shared discard rule.
 ImpostorSample SampleImpostorCard()
@@ -246,8 +280,7 @@ ImpostorSample SampleImpostorCard()
     // partition whose near side is the plant's real geometry, and a forward
     // copy and a deferred copy of that test would drift exactly as the coverage
     // test once did. `false` = this draw is the card side.
-    if (!foliageLodKeep(false, v_MeshCoverage, gl_FragCoord.xy, v_LodSeedFade.x,
-                        foliageStochasticCoverage(u_LodTransition0)))
+    if (!foliageHandoverKeep(u_LodTransition0, false, v_MeshCoverage, gl_FragCoord.xy, v_LodSeedFade.x))
         discard;
 
     // Mip-aware alpha coverage preservation: at coarse tile-safe mips, thin
@@ -261,7 +294,17 @@ ImpostorSample SampleImpostorCard()
     // per-instance thinning fade (issue #1237) and its layer fade — the same
     // product the flat card forms from v_Fade, carried here on v_LodSeedFade.y
     // because this stage never read the instance fade lane.
-    float distFade = (1.0 - smoothstep(u_FadeStart, u_ViewDistance, dist)) * v_LodSeedFade.y;
+#ifdef OLO_FOLIAGE_SHADOW
+    // A caster range shorter than the layer's own view distance still dissolves
+    // the SHADOW at its end (issue #2204): the plant above it is drawn whole, so
+    // its solid fade has nothing to say about where its shadow stops.
+    float farFade = u_ViewDistance < u_PrevMeshViewPos.w
+                        ? 1.0 - smoothstep(u_FadeStart, u_ViewDistance, dist)
+                        : foliageFragmentFarFade(u_LodTransition0, dist, u_FadeStart, u_ViewDistance);
+#else
+    float farFade = foliageFragmentFarFade(u_LodTransition0, dist, u_FadeStart, u_ViewDistance);
+#endif
+    float distFade = farFade * v_LodSeedFade.y;
     if (distFade <= 0.0)
         discard;
 
@@ -280,6 +323,7 @@ ImpostorSample SampleImpostorCard()
     s.Albedo = albedo;
     s.Coverage = coverage;
     s.LocalNormal = localNormal;
+    s.NormalLength = normalLen;
     s.Dist = dist;
     s.DistFade = distFade;
     return s;

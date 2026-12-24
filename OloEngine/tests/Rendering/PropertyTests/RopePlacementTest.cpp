@@ -27,6 +27,10 @@ namespace OloEngine::Tests
     {
         constexpr f32 kPositionError = 2e-5f;
         const std::array<glm::dvec3, 2> kLevel{ glm::dvec3(0, 5, 0), glm::dvec3(0, 5, 100) };
+        // A rope tow: level to the guide wheels, and the return carried high on its posts.
+        const std::array<glm::dvec3, 6> kTow{ glm::dvec3(10, 2, 20), glm::dvec3(10, 2, 21.35), glm::dvec3(10, 2, 30),
+                                              glm::dvec3(10, 2, 110), glm::dvec3(10, 2, 118.65), glm::dvec3(10, 2, 120) };
+        constexpr std::array<f64, 6> kTowRise{ 0.0, 0.0, 1.25, 1.25, 0.0, 0.0 };
 
         void CheckFrame(const glm::mat4& actual, const glm::mat4& expected)
         {
@@ -38,7 +42,7 @@ namespace OloEngine::Tests
     TEST(RopePlacement, BakedCornersExpandAboutTheSameContactOnBothStrandsAndTurns)
     {
         constexpr f32 width = 0.075f;
-        const auto path = RopePath::Build(kLevel, 1.8, 1.25);
+        const auto path = RopePath::Build(kTow, 1.8, kTowRise);
         const auto chords = path.Strands(width, glm::vec4(1));
         ASSERT_GT(chords.Num(), 2);
         const glm::vec3 anchor(path.Points()[0].Position);
@@ -69,7 +73,9 @@ namespace OloEngine::Tests
             EXPECT_EQ(CarrierInstances(valid, invalid).Count(), 0);
         }
         EXPECT_TRUE(RopePath::Build({}, 4.0).Points().IsEmpty());
-        EXPECT_TRUE(RopePath::Build(kLevel, 4.0, nan).Points().IsEmpty());
+        EXPECT_TRUE(RopePath::Build(kLevel, 4.0, std::array{ 0.0, nan }).Points().IsEmpty());
+        EXPECT_TRUE(RopePath::Build(kLevel, 4.0, std::array{ 0.0 }).Points().IsEmpty()) << "one for each sample";
+        EXPECT_TRUE(RopePath::Build(kLevel, 4.0, std::array{ 0.0, 1.25 }).Points().IsEmpty()) << "a wheel lies level";
         EXPECT_TRUE(valid.Strands(-0.1f, glm::vec4(1)).IsEmpty());
         CheckFrame(valid.Grip(inf), glm::mat4(1));
         CheckFrame(valid.Grip(1.0, std::numeric_limits<f32>::quiet_NaN()), glm::mat4(1));
@@ -89,7 +95,7 @@ namespace OloEngine::Tests
         // XZ heading (3,4)/5, so the positive side is (4,-3)/5. The first
         // sample is below both supports and the second span climbs 12 in 5.
         const std::array<glm::dvec3, 3> centres{ glm::dvec3(10, 10, 20), glm::dvec3(13, 7, 24), glm::dvec3(16, 19, 28) };
-        const auto path = RopePath::Build(centres, 4.0, 1.25);
+        const auto path = RopePath::Build(centres, 4.0, std::array{ 0.0, 1.25, 0.0 });
         const f64 sag = std::sqrt(34.0);
         ASSERT_NEAR(path.Outgoing(), sag + 13.0, 1e-8);
         const auto support = path.Grip(sag);
@@ -98,49 +104,73 @@ namespace OloEngine::Tests
         const auto up = path.Grip(sag + 6.5);
         EXPECT_LT(glm::distance(glm::vec3(up[3]), glm::vec3(16.1f, 13, 24.8f)), kPositionError);
         EXPECT_LT(glm::distance(glm::vec3(up[1]), glm::vec3(0, 1, 0)), kPositionError);
-        // The opposite half starts at the top, raised by the pulley offset.
-        const auto down = path.Grip(path.Length() * 0.5 + 6.5);
-        EXPECT_LT(glm::distance(glm::vec3(down[3]), glm::vec3(12.9f, 14.25f, 27.2f)), kPositionError);
-        EXPECT_LT(glm::length(support[2] + path.Grip(path.Length() * 0.5 + 13.0)[2]), kPositionError);
+        // The return starts level with the wheel and climbs to its place on the support.
+        const f64 upper = std::hypot(5.0, 10.75);
+        const auto down = path.Grip(path.ReturnFrom() + 0.5 * upper);
+        EXPECT_LT(glm::distance(glm::vec3(down[3]), glm::vec3(12.9f, 13.625f, 27.2f)), kPositionError);
+        const auto raised = path.Grip(path.ReturnFrom() + upper);
+        EXPECT_LT(glm::distance(glm::vec3(raised[3]), glm::vec3(11.4f, 8.25f, 25.2f)), kPositionError);
+        EXPECT_LT(glm::length(support[2] + raised[2]), kPositionError);
     }
 
-    TEST(RopePlacement, RaisedReturnTurnsLieOnTheTiltedBullwheelCircle)
+    TEST(RopePlacement, ARaisedReturnClimbsFromTheGuideWheelsAndBothWheelsLieLevel)
     {
-        constexpr f64 gauge = 1.8;
-        constexpr f64 rise = 1.25;
-        const std::array<glm::dvec3, 2> run{ glm::dvec3(10, 2, 20), glm::dvec3(10, 2, 120) };
-        const auto path = RopePath::Build(run, gauge, rise);
+        constexpr f64 radius = 0.9;
+        const auto path = RopePath::Build(kTow, 2.0 * radius, kTowRise);
         ASSERT_GT(path.Length(), 200.0);
-        const f64 halfGauge = 0.5 * gauge;
-        const f64 halfRise = 0.5 * rise;
-        const f64 wheelRadius = std::hypot(halfGauge, halfRise);
-        // Forward is +Z, right is +X; bullwheel normal tilts toward +X as -X rises.
-        const glm::dvec3 wheelUp = glm::normalize(glm::dvec3(halfRise, halfGauge, 0.0));
-        const glm::dvec3 topHub = run.back() + glm::dvec3(0.0, halfRise, 0.0);
-        const glm::dvec3 botHub = run.front() + glm::dvec3(0.0, halfRise, 0.0);
-        i32 upperPoints = 0;
-        i32 lowerPoints = 0;
-        for (const auto& pt : path.Points())
+        i32 turns = 0, returning = 0;
+        for (const auto& point : path.Points())
         {
-            if (pt.Position.z > run.back().z + 1e-6)
+            const auto& at = point.Position;
+            if (at.z > 120.0 + 1e-6 || at.z < 20.0 - 1e-6)
             {
-                const glm::dvec3 rel = pt.Position - topHub;
-                EXPECT_NEAR(glm::dot(rel, wheelUp), 0.0, 1e-11);
-                EXPECT_NEAR(glm::length(rel), wheelRadius, 1e-11);
-                ++upperPoints;
+                EXPECT_NEAR(at.y, 2.0, 1e-11);
+                EXPECT_NEAR(glm::length(glm::dvec2(at.x - 10.0, at.z - (at.z > 100.0 ? 120.0 : 20.0))), radius, 1e-11);
+                ++turns;
             }
-            else if (pt.Position.z < run.front().z - 1e-6)
+            else if (at.x < 10.0)
             {
-                const glm::dvec3 rel = pt.Position - botHub;
-                EXPECT_NEAR(glm::dot(rel, wheelUp), 0.0, 1e-11);
-                EXPECT_NEAR(glm::length(rel), wheelRadius, 1e-11);
-                ++lowerPoints;
+                const auto sample = std::ranges::find_if(kTow, [&](const glm::dvec3& centre)
+                                                         { return std::abs(centre.z - at.z) < 1e-9; });
+                ASSERT_NE(sample, kTow.end());
+                EXPECT_NEAR(at.y, 2.0 + kTowRise[static_cast<sizet>(sample - kTow.begin())], 1e-11);
+                EXPECT_GE(point.Arc, path.ReturnFrom() - 1e-11);
+                EXPECT_LE(point.Arc, path.ReturnTo() + 1e-11);
+                ++returning;
             }
+            else
+                EXPECT_NEAR(at.y, 2.0, 1e-11);
         }
-        EXPECT_EQ(upperPoints, 23);
-        EXPECT_EQ(lowerPoints, 23);
-        // Symmetric turns preserve the exact halfway split between outgoing and return runs.
-        EXPECT_NEAR(path.Length(), 200.0 + 2.0 * 24.0 * 2.0 * wheelRadius * std::sin(std::numbers::pi / 48.0), 1e-9);
+        EXPECT_EQ(turns, 2 * 23);
+        EXPECT_EQ(returning, 6);
+        const f64 back = 80.0 + 2.0 * (1.35 + std::hypot(8.65, 1.25));
+        EXPECT_NEAR(path.ReturnTo() - path.ReturnFrom(), back, 1e-9);
+        EXPECT_NEAR(path.Length(), 100.0 + back + 2.0 * 24.0 * 2.0 * radius * std::sin(std::numbers::pi / 48.0), 1e-9);
+
+        // Carriers keep their pitch on both runs though one is longer, and hang facing
+        // the way they go all along each.
+        constexpr f64 pitch = 15.0;
+        const CarrierInstances grips(path, pitch);
+        ASSERT_GT(grips.Count(), 10);
+        u32 up = 0, down = 0;
+        for (i32 id = 0; id < grips.Count(); ++id)
+        {
+            const f64 a = grips.Arc(id, 4.0);
+            const f64 b = grips.Arc((id + 1) % grips.Count(), 4.0);
+            const bool outgoing = a < path.Outgoing() && b < path.Outgoing() && b > a;
+            const bool coming = a > path.ReturnFrom() && b > a && b < path.ReturnTo();
+            if (outgoing || coming)
+                EXPECT_NEAR(b - a, pitch, 1e-9);
+            up += outgoing;
+            down += coming;
+            if (coming)
+                EXPECT_LT(glm::distance(glm::vec3(path.Grip(a)[2]), glm::vec3(0, 0, -1)), kPositionError);
+        }
+        EXPECT_GT(up, 3u);
+        EXPECT_GT(down, 3u);
+        const f64 lap = grips.Count() * pitch;
+        for (f64 travel = 0.0; travel < lap; travel += 0.05)
+            ASSERT_LT(glm::distance(glm::vec3(path.Grip(grips.Arc(0, travel))[3]), glm::vec3(path.Grip(grips.Arc(0, travel + 0.05))[3])), 0.0502f) << travel;
     }
 
     TEST(RopePlacement, ChordsJoinAtBothEndsAndFollowStationRadii)

@@ -51,14 +51,14 @@ namespace OloEngine
         for (i32 parent = 0; parent < input.Layers.Num(); ++parent)
         {
             const FoliageLayer& layer = input.Layers[parent];
-            if (layer.KindOf >= 0 || !layer.Enabled || !(layer.Density > 0.0f))
+            if (layer.KindOf >= 0 || !layer.Enabled || !(layer.Density > 0.0f) || layer.CoverRadius > 0.0f)
                 continue;
             const f32 spacing = FoliagePlacement::SpacingForDensity(layer.Density);
             const f32 size = spacing * static_cast<f32>(kChunkCells);
             const glm::uvec2 across(glm::ceil(input.Extent / size));
             // Row by row of chunks and, inside one, row by row of cells: a run of chunks is one range,
             // so the plants come in the order of a whole build within every row of chunks.
-            TArray<FoliagePlacement::CellRange> cells;
+            TArray<FoliagePlacement::CellWindow> cells;
             for (u32 z = 0; z < across.y; ++z)
             {
                 for (u32 x = 0; x < across.x; ++x)
@@ -68,10 +68,10 @@ namespace OloEngine
                         continue;
                     const u32 x0 = x * kChunkCells;
                     const u32 z0 = z * kChunkCells;
-                    if (!cells.IsEmpty() && cells.Last().Z0 == z0 && cells.Last().X1 == x0)
-                        cells.Last().X1 += kChunkCells;
+                    if (!cells.IsEmpty() && cells.Last().Begin.y == z0 && cells.Last().End.x == x0)
+                        cells.Last().End.x += kChunkCells;
                     else
-                        cells.Add({ x0, z0, x0 + kChunkCells, z0 + kChunkCells });
+                        cells.Add({ { x0, z0 }, { x0 + kChunkCells, z0 + kChunkCells } });
                 }
             }
             if (cells.IsEmpty())

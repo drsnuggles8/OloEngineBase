@@ -47,6 +47,15 @@ are not there is rejected by its record alone, and a ref into it draws nothing.
 
 The forest of the start mountain is drawn to 1,400 m on a 10 km map, so about an eighth of its trees are on the GPU.
 
+## Ground cover has a table of its own
+
+A layer with a `CoverRadius` grows around the camera and changes every few metres, so it is not in the forest's table.
+`FoliageRenderer::UpdateGroundCover` builds it a small table of the same layout (`FFoliageTreeTable::AddCover`) and replaces that as a whole.
+
+- **No cull and no registry records.** Its refs lie square after square, and a view draws the runs of squares it sees, directly.
+- **A tuft is lit by the ground's normal**, which its chunk holds at the four corners. `GroundNormals` of 0 means none, as for every tree.
+- `FoliageRenderer::TableOf` says which table a layer's draws read. A loop over layers that culls or streams must skip `m_Cover`.
+
 ## Cutting a trail
 
 A construction edit (`FoliageRenderer::SetExclusion`, `TerrainData::SetForestClearings`) changes the published forest in the frame it is

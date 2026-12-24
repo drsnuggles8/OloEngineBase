@@ -219,6 +219,12 @@ namespace OloEngine
                                                     "cascadeSplitLambda", sol::property([](const DirectionalLightComponent& l)
                                                                                         { return l.m_CascadeSplitLambda; }, [](DirectionalLightComponent& l, f32 v)
                                                                                         { if (std::isfinite(v)) l.m_CascadeSplitLambda = std::clamp(v, 0.0f, 1.0f); }),
+                                                    "shadowNormalBiasTexels", sol::property([](const DirectionalLightComponent& l)
+                                                                                            { return l.m_ShadowNormalBiasTexels; }, [](DirectionalLightComponent& l, f32 v)
+                                                                                            { if (std::isfinite(v)) l.m_ShadowNormalBiasTexels = std::clamp(v, 0.0f, 8.0f); }),
+                                                    "firstCascadeDistance", sol::property([](const DirectionalLightComponent& l)
+                                                                                          { return l.m_FirstCascadeDistance; }, [](DirectionalLightComponent& l, f32 v)
+                                                                                          { if (std::isfinite(v)) l.m_FirstCascadeDistance = std::clamp(v, 0.0f, 1000.0f); }),
                                                     "cascadeDebugVisualization", &DirectionalLightComponent::m_CascadeDebugVisualization);
 
         lua.new_usertype<CrowdAnimationComponent>("CrowdAnimationComponent", sol::no_constructor,

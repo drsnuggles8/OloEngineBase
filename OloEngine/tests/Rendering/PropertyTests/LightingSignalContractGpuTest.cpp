@@ -60,6 +60,9 @@ namespace OloEngine::Tests
             CaseTracedIndirectNotOccluded = 6,
             CaseTransmissionNotOccluded = 7,
             CaseSuperposition = 8,
+            CaseHollowCountsOnce = 9,
+            CaseBouncedVisibility = 10,
+            CaseOpenSurface = 11,
             CaseCount
         };
 
@@ -221,5 +224,21 @@ namespace OloEngine::Tests
                                       kTracedIndirect + kUnsplitDirect + kTransmitted + kEmissive;
         ExpectVecNear(texel(CaseSuperposition), expectedSum, 1e-5f,
                       "the composed pixel is not the sum of its terms — a term is counted twice or dropped");
+
+        // ── What hides the surroundings (#2215) ─────────────────────────────
+        ExpectVecNear(texel(CaseHollowCountsOnce), glm::vec3(0.5f), 1e-6f,
+                      "a hollow that the material's map and the screen pass both see is counted twice");
+        // The independent answer: in a hollow of one albedo a that shows a point the share v of the surroundings, the
+        // walls pass on what they get, v + v a (1 - v) + ... = v / (1 - a (1 - v)). The fit follows it within 15 %.
+        const glm::vec3 bounced = texel(CaseBouncedVisibility);
+        constexpr f32 kSeen = 0.25f;
+        constexpr glm::vec3 kWalls{ 0.05f, 0.5f, 0.8f };
+        for (glm::length_t i = 0; i < 3; ++i)
+        {
+            const f32 series = kSeen / (1.0f - kWalls[i] * (1.0f - kSeen));
+            EXPECT_NEAR(bounced[i], series, 0.15f * series) << "walls of albedo " << kWalls[i];
+            EXPECT_GE(bounced[i], kSeen) << "the walls took light away";
+        }
+        ExpectVecNear(texel(CaseOpenSurface), glm::vec3(1.0f), 1e-6f, "an open surface lost or gained ambient light");
     }
 } // namespace OloEngine::Tests

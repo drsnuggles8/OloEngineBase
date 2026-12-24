@@ -260,6 +260,11 @@ namespace OloEngine::Tests
             returned += record.m_Id != before.at(cell).m_Id ? 1u : 0u;
         }
         EXPECT_EQ(returned, remove->GetRemoved());
+        // The next whole build recognises every one of them, those that came back too.
+        const auto rebuilt = forest.Build(built->Canonical);
+        ASSERT_TRUE(rebuilt);
+        EXPECT_EQ(rebuilt->Canonical->Registry.GetLastDelta().m_Survived, static_cast<u32>(ids.size()));
+        EXPECT_TRUE(rebuilt->Canonical->Registry.GetLastDelta().m_Added.IsEmpty());
         // All but the wind phase, which comes from the id, is what the first build wrote.
         ASSERT_EQ(built->Table->GetRows().Num(), rowsBefore.Num());
         for (i32 i = 0; i < rowsBefore.Num(); ++i)

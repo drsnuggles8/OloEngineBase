@@ -262,7 +262,13 @@ namespace OloEngine
         return GLFW_PRESS == state;
     }
 
-    glm::vec2 Input::GetMousePosition()
+    void Input::SetMousePosition(const glm::vec2& position)
+    {
+        if (auto* const window = TryGetGlfwWindow())
+            GLFWAPI::glfwSetCursorPos(window, static_cast<f64>(position.x), static_cast<f64>(position.y));
+    }
+
+    glm::vec2 Input::PlatformMousePosition()
     {
         if (ScopedGameplayInputCapture::IsActive())
         {

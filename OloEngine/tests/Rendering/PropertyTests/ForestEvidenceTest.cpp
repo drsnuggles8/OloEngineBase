@@ -31,6 +31,8 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/SceneSerializer.h"
+#include "OloEngine/Scene/TerrainGround.h"
+#include "TestPaths.h"
 
 #include <glad/gl.h>
 #include <yaml-cpp/yaml.h>
@@ -740,54 +742,6 @@ namespace OloEngine::Tests
         }
     }
 
-    // Trees stop casting shadows long before they stop being seen. Past that distance the terrain darkens
-    // the ground between them itself, or a stand on snow reads as dark specks on white. It must darken the
-    // forest, and leave ground without one alone.
-    TEST_P(ForestEvidence, AFarForestShadesTheGroundBetweenItsTrees)
-    {
-        OLO_ENSURE_GPU_OR_SKIP();
-        struct RestoreLever
-        {
-            ~RestoreLever()
-            {
-                Levers::SetFoliageNoForestShade(false);
-            }
-        } restoreLever;
-        ASSERT_TRUE(m_Terrain.HasComponent<FoliageComponent>());
-        auto& foliage = m_Terrain.GetComponent<FoliageComponent>();
-        const auto mean = [](const std::vector<u8>& frame)
-        {
-            f64 sum = 0.0;
-            for (sizet at = 0; at < frame.size(); at += 4u)
-                sum += 0.2126 * frame[at] + 0.7152 * frame[at + 1u] + 0.0722 * frame[at + 2u];
-            return sum / static_cast<f64>(frame.size() / 4u);
-        };
-        for (const bool forest : { true, false })
-        {
-            foliage.m_Enabled = forest;
-            std::array<std::vector<u8>, 2> frames;
-            for (sizet shaded = 0; shaded < frames.size(); ++shaded)
-            {
-                Levers::SetFoliageNoForestShade(shaded == 0);
-                Look(kStrategyPoses[2], 8);
-                ASSERT_NO_FATAL_FAILURE(Save(shaded == 0 ? "Ground_Sunlit" : "Ground_Shaded", frames[shaded], !forest));
-            }
-            const u32 changed = ChangedPixels(frames[1], frames[0]);
-            std::cout << "[Forest shade] " << PathName(GetParam()) << (forest ? " forest" : " no forest") << " changed=" << changed
-                      << " luminance=" << mean(frames[0]) << " -> " << mean(frames[1]) << '\n';
-            if (forest)
-            {
-                EXPECT_GT(changed, 10000u);
-                EXPECT_LT(mean(frames[1]), mean(frames[0]) - 1.0);
-            }
-            else
-            {
-                EXPECT_EQ(changed, 0u) << "ground without a forest";
-            }
-        }
-        foliage.m_Enabled = true;
-    }
-
     TEST_P(ForestEvidence, CoverSurvivesCutsAndFollowsConstruction)
     {
         OLO_ENSURE_GPU_OR_SKIP();
@@ -1269,8 +1223,11 @@ namespace OloEngine::Tests
         ASSERT_TRUE(terrainEntity);
         const auto& terrainComp = terrainEntity.GetComponent<TerrainComponent>();
         ASSERT_TRUE(terrainComp.m_Material && terrainComp.m_Material->GetLayerCount() >= 3u);
-        // Confirm KestrelStart.olo's winter snow meadow (not Benchmark/Forest.olo's summer green).
-        EXPECT_GT(terrainComp.m_Material->GetLayer(0).BaseColor.b, 0.7f);
+        // Confirm the ground is KestrelStart.olo's own (Benchmarks/Forest.olo has three plain layers).
+        // Its snow comes from the simulation (#2165), which this extract leaves out.
+        const auto& meadow = terrainComp.m_Material->GetLayer(0);
+        EXPECT_EQ(meadow.Name, "Meadow");
+        EXPECT_FALSE(meadow.AlbedoPath.IsEmpty());
 
         EditorCamera camera(startFovDeg, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), nearClip, farClip);
         camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
@@ -1281,6 +1238,10 @@ namespace OloEngine::Tests
         };
 
         auto& foliage = terrainEntity.GetComponent<FoliageComponent>();
+        // Ground cover grows around the camera and is never culled per view: only the trees count here.
+        foliage.m_Layers.RemoveAll([](const FoliageLayer& layer)
+                                   { return layer.CoverRadius > 0.0f; });
+        foliage.m_NeedsRebuild = true;
         foliage.m_Enabled = false;
         std::vector<u8> startOff;
         std::vector<u8> highZoomOff;
@@ -4278,6 +4239,30 @@ namespace OloEngine::Tests
         TArray<Ref<TerrainTile>> readyTiles;
         streamer->GetReadyTiles(readyTiles);
         ASSERT_FALSE(readyTiles.IsEmpty());
+
+        // One point asked for on its own is the point a gathered sampler answers, on every tile.
+        {
+            auto streamed = Scene::Create();
+            auto& ground = streamed->CreateEntity("Streamed ground").AddComponent<TerrainComponent>();
+            ground.m_StreamingEnabled = true;
+            ground.m_Streamer = streamer;
+            const TerrainGroundSampler gathered(*streamed);
+            ASSERT_FALSE(gathered.IsEmpty());
+            u32 answered = 0;
+            for (f32 z = -180.0f; z <= 310.0f; z += 35.0f)
+            {
+                for (f32 x = -180.0f; x <= 310.0f; x += 35.0f)
+                {
+                    const auto once = SampleTerrainGroundHeight(*streamed, x, z), known = gathered.HeightAt(x, z);
+                    ASSERT_EQ(once.has_value(), known.has_value()) << x << ", " << z;
+                    if (known)
+                        EXPECT_FLOAT_EQ(*once, *known) << x << ", " << z;
+                    answered += known.has_value();
+                }
+            }
+            EXPECT_GT(answered, 50u);
+            EXPECT_FALSE(SampleTerrainGroundHeight(*streamed, -180.0f, 0.0f)) << "control: past the loaded tiles";
+        }
 
         ASSERT_TRUE(centre->SetForestMask(uniformMask));
         RunInFrame([&]()

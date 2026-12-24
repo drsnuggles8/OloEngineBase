@@ -272,7 +272,7 @@ namespace OloEngine
             constexpr u32 flags = aiProcess_Triangulate | aiProcess_GenSmoothNormals | aiProcess_CalcTangentSpace |
                                   aiProcess_JoinIdenticalVertices | aiProcess_ValidateDataStructure | aiProcess_FindInvalidData |
                                   aiProcess_SortByPType | aiProcess_PreTransformVertices;
-            const aiScene* scene = ReadSceneWithSmoothNormals(importer, absolutePath.string(), flags);
+            const aiScene* scene = ReadSceneWithSmoothNormals(importer, absolutePath, flags);
             if (!scene || !scene->HasMeshes())
                 return false;
 

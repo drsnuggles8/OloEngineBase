@@ -150,8 +150,8 @@ namespace OloEngine
         // Advance has said so. False, and logged, when there is nothing to draw or no memory.
         [[nodiscard]] bool Create(const Ref<FFoliageTreeTable>& source, std::span<const f32> reaches,
                                   std::span<const FFoliageTileResidency::FEye> eyes, u64 frame);
-        // Everything resident and written. For small tables and tests.
-        [[nodiscard]] bool CreateWhole(const Ref<FFoliageTreeTable>& source);
+        // Everything resident and written, for a table that is replaced as a whole (ground cover, tests).
+        [[nodiscard]] bool CreateWhole(const Ref<FFoliageTreeTable>& source, u64 frame = 0);
         // Writes up to `maxBytes` of what is waiting. False when a transfer failed.
         [[nodiscard]] bool Advance(u64 maxBytes);
         [[nodiscard]] bool IsWritten() const
@@ -211,6 +211,7 @@ namespace OloEngine
 
         [[nodiscard]] bool Allocate();
         void Retire();
+        void ReleaseRetired(u64 frame);
         void Stage(u64 offset, const void* data, u64 bytes);
         void StageChange(const FFoliageTileResidency::FChange& change);
         void StageHeader();

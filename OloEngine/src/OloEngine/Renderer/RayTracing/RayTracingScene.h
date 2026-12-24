@@ -151,6 +151,15 @@ namespace OloEngine::RayTracing
         [[nodiscard]] auto operator==(const InstanceRecord&) const -> bool = default;
     };
 
+    // What a TLAS request came to. `Recorded` false means no build reached the
+    // command buffer (an allocation or creation failed, or no recording was
+    // open), so nothing current stands behind the TLAS address (#2130).
+    struct TlasBuildResult
+    {
+        TlasBuildReason Reason = TlasBuildReason::FirstBuild;
+        bool Recorded = false;
+    };
+
     // -------------------------------------------------------------------------
     // The device seam
     // -------------------------------------------------------------------------
@@ -197,6 +206,12 @@ namespace OloEngine::RayTracing
         // its backing storage go to deferred reclaim, never an inline destroy.
         virtual void RetireBlas(const GeometryKey& key) = 0;
 
+        // Retire everything built for one world (#2130): every BLAS, the TLAS,
+        // its instance buffers and the build scratch, each sized for that
+        // world. Frame-safe like RetireBlas. The device's capabilities stay,
+        // and the next RecordTlasBuild builds from nothing.
+        virtual void RetireWorld() = 0;
+
         // True once this geometry has a BLAS that a TLAS build may reference.
         // A build recorded this frame counts — the TLAS build is ordered after
         // it in the same command buffer.
@@ -204,12 +219,15 @@ namespace OloEngine::RayTracing
 
         // Record the TLAS build/update. `rebuild` false requests an in-place
         // refit, which the backend may still promote to a rebuild (it says so
-        // by returning the reason it used).
-        virtual TlasBuildReason RecordTlasBuild(std::span<const InstanceRecord> instances, TlasBuildReason requested) = 0;
+        // by returning the reason it used). When no build was recorded, the
+        // result says so and GetTlasDeviceAddress answers 0 until one is: the
+        // previous TLAS may name BLASes retired since it was built.
+        virtual TlasBuildResult RecordTlasBuild(std::span<const InstanceRecord> instances, TlasBuildReason requested) = 0;
 
         // The stable query contract handed to passes and to the diagnostic:
         // the TLAS's device address, which a ray-query shader converts with
-        // accelerationStructureEXT(uvec2). Zero when no TLAS has been built.
+        // accelerationStructureEXT(uvec2). Zero when no TLAS has been built,
+        // or when the last RecordTlasBuild recorded none.
         [[nodiscard]] virtual u64 GetTlasDeviceAddress() const = 0;
 
         // Emit the AS-build -> AS-read barrier into the frame command buffer.
@@ -267,6 +285,23 @@ namespace OloEngine::RayTracing
         // state when there is none). Idempotent.
         void Init();
         void Shutdown();
+
+        // Drop what one world built and keep the device backend (#2130): the
+        // renderer's scene reset (Renderer3D::ResetGPUScene). Every structure
+        // goes to deferred reclaim now, not when a next frame no longer offers
+        // its geometry, and no TLAS address is published until an Update
+        // records one. The vegetation hysteresis starts over too: a world that
+        // ended with incomplete casters must not withhold the next one's TLAS.
+        void ReleaseWorld();
+
+        // In place of Update on a frame nobody traces (#2167): drops the last
+        // structures once, then costs one predicate a frame. Nothing is kept for
+        // a consumer that comes back. It gets no TLAS address until an Update
+        // rebuilt from the records of its own frame with nothing left out
+        // (IsComplete), so it can trace neither a stale nor a partial structure,
+        // and a technique the memory budget withdrew also gives back the memory
+        // of its structures.
+        void SkipFrame();
 
         // Test seam: install a backend directly. Not used by production code.
         void SetBackendForTesting(std::unique_ptr<IRayTracingBackend> backend);
@@ -361,8 +396,19 @@ namespace OloEngine::RayTracing
             return m_VegetationCastersReady && m_VegetationBuildsReady &&
                    m_VegetationShadowCleanFrames >= VegetationPolicy::RecoveryFrames;
         }
-        // A TLAS exists and vegetation readiness withholds it (#1354): the
-        // explicit technique fallback, distinct from "no TLAS was ever built".
+        // Whether the TLAS holds every instance it was offered, up to date, with the
+        // vegetation's hysteresis: a failed build withholds both addresses at once,
+        // and they come back after RecoveryFrames complete Updates in a row, so
+        // lasting memory pressure does not switch the effects on and off. True
+        // while nothing has failed. Vegetation and coats do not count: their
+        // budgets may leave them out, and vegetation has its own readiness below.
+        [[nodiscard]] bool IsComplete() const
+        {
+            return m_CompleteFrames >= VegetationPolicy::RecoveryFrames;
+        }
+        // A TLAS exists and is held back, because it is not complete or because
+        // vegetation is not ready (#1354): the explicit technique fallback,
+        // distinct from "no TLAS was ever built".
         [[nodiscard]] bool IsTlasWithheld() const;
         [[nodiscard]] bool IsShadowTlasWithheld() const;
         struct VegetationRecovery
@@ -437,6 +483,11 @@ namespace OloEngine::RayTracing
         struct BlasState
         {
             GeometryClass Class = GeometryClass::Unsupported;
+            // Vegetation or a coat: its build may be left out for its budget.
+            bool Budgeted = false;
+            // The last build asked for was not recorded, so a structure still
+            // resident shows an older pose or older triangles until one is.
+            bool Outdated = false;
             u32 ConsecutiveRefits = 0;
             // The pose the resident structure was built from. `HasDeformation`
             // separates "built at revision 0" from "never built with a
@@ -448,6 +499,11 @@ namespace OloEngine::RayTracing
             u64 GeometryFingerprint = 0; ///< Bytes of the GPU Scene geometry record, hashed.
             u64 LastSeenFrame = 0;
         };
+
+        // Everything but the backend and its capabilities, back to its initial value.
+        void ForgetWorld();
+        // The backend's TLAS address while it names a current structure, else 0.
+        [[nodiscard]] u64 CurrentTlasAddress() const;
 
         std::unique_ptr<IRayTracingBackend> m_Backend;
         Capabilities m_Capabilities{};
@@ -500,7 +556,13 @@ namespace OloEngine::RayTracing
         u32 m_VegetationShadowEngagements = 0u;
         u64 m_FrameNumber = 0;
         u32 m_PreviousInstanceCount = 0;
-        bool m_EverBuiltTlas = false;
+        // The last Update recorded a TLAS build, so the backend's TLAS names
+        // the structures that Update left resident. False after a failed build
+        // or a world release: no address is published, and the next Update
+        // rebuilds even an empty scene's TLAS.
+        bool m_TlasCurrent = false;
+        bool m_TlasFailureReported = false;                      ///< This run of unrecorded builds is in the log.
+        u32 m_CompleteFrames = VegetationPolicy::RecoveryFrames; ///< See IsComplete.
         bool m_HasRenderOrigin = false;
         glm::vec3 m_RenderOrigin{ 0.0f };
     };

@@ -379,9 +379,11 @@ vec3 oloSurfaceLightingSum(OloSurfaceLighting lighting)
 //   `ambient`  — the ladder rung's indirect diffuse + indirect specular
 //                (BRDF-weighted, with iblIntensity), which ASSUMED an
 //                unoccluded hemisphere.
-//   `ambientVisibility` — material AO times, on the deferred path, the
-//                screen-space AO. The ONLY term it multiplies is `ambient`:
-//                visibility belongs to the estimate that assumed none.
+//   `ambientVisibility` — oloAmbientVisibility: the material's map and the
+//                screen pass, together. The ONLY term it multiplies is
+//                `ambient`: visibility belongs to the estimate that assumed none.
+//   `diffuseAlbedo` — the surface's diffuse colour. The diffuse half gets back
+//                what the occluders throw on it (oloBouncedVisibility).
 //   `tracedIndirectDiffuse` — a traced tier's indirect estimate (ReSTIR GI /
 //                PT). It traced its own occlusion, so no AO touches it; it
 //                joins the diffuse half.
@@ -492,17 +494,42 @@ vec3 oloLightingTapPassThrough(vec3 radiance, float lane)
     return vec3(0.0);
 }
 
-OloSurfaceLighting oloComposeReflectedLighting(OloSurfaceLighting direct, OloSurfaceLighting ambient,
-                                               float ambientVisibility, vec3 tracedIndirectDiffuse)
+// How much of the surroundings a point sees, from the two estimates a frame has
+// (#2215): the material's occlusion map and the screen-space pass. Often both saw
+// the same hollow (a door's panel, the joint of two boards), and multiplied it
+// counted twice. The lower one is the answer: it is right when they saw the same,
+// and off by the weaker of the two when they did not.
+float oloAmbientVisibility(float materialAO, float screenAO)
 {
-    OloSurfaceLighting lighting = oloSurfaceLightingAdd(oloSurfaceLightingScale(ambient, vec3(ambientVisibility)),
-                                                        direct);
-    lighting.Diffuse += tracedIndirectDiffuse;
+    return min(materialAO, screenAO);
+}
+
+// The share of the DIFFUSE ambient light that still arrives at that visibility
+// (#2215). What hides the sky is not black: it is lit and throws light back, and
+// near a crease it has about the surface's own colour. The cubic is the fit of
+// Jimenez, Wu, Pesce and Jarabo, "Practical Realtime Strategies for Accurate
+// Indirect Occlusion" (2016), to path-traced hollows of one albedo. Dark ground
+// keeps its occlusion as it was; the inside of a white lamp shade that sees a
+// quarter of the surroundings gets half of their light, not a quarter.
+vec3 oloBouncedVisibility(float visibility, vec3 diffuseAlbedo)
+{
+    vec3 a = 2.0404 * diffuseAlbedo - 0.3324;
+    vec3 b = -4.7951 * diffuseAlbedo + 0.6417;
+    vec3 c = 2.7552 * diffuseAlbedo + 0.6903;
+    vec3 bounced = ((visibility * a + b) * visibility + c) * visibility;
+    return clamp(bounced, vec3(visibility), vec3(1.0));
+}
+
+OloSurfaceLighting oloComposeReflectedLighting(OloSurfaceLighting direct, OloSurfaceLighting ambient,
+                                               float ambientVisibility, vec3 diffuseAlbedo,
+                                               vec3 tracedIndirectDiffuse)
+{
+    vec3 diffuseVisibility = oloBouncedVisibility(ambientVisibility, diffuseAlbedo);
     g_OloTapDirectDiffuse = direct.Diffuse;
     g_OloTapDirectSpecular = direct.Specular;
-    g_OloTapIndirectDiffuse = ambient.Diffuse * ambientVisibility + tracedIndirectDiffuse;
+    g_OloTapIndirectDiffuse = ambient.Diffuse * diffuseVisibility + tracedIndirectDiffuse;
     g_OloTapIndirectSpecular = ambient.Specular * ambientVisibility;
-    return lighting;
+    return OloSurfaceLighting(direct.Diffuse + g_OloTapIndirectDiffuse, direct.Specular + g_OloTapIndirectSpecular);
 }
 
 vec3 oloComposeSurfaceRadiance(OloSurfaceLighting lighting, vec3 unsplitDirect, vec3 transmitted, vec3 emissive)
@@ -547,12 +574,15 @@ float oloSkinScatteringMask(int materialKind, float metallic)
 // derivatives of world position and texcoord — the same quantities dFdx/dFdy
 // would produce — instead of re-deriving a tangent frame of its own.
 //
-// It used to re-derive one, and it had DRIFTED from this file in two independent
-// ways: it sampled z from the blue channel (re-introducing the #440 BC5/RGTC
-// inversion for software-rasterized clusters) and it used B = +cross(N,T), i.e.
-// the opposite handedness. Both halves of a single virtual-geometry frame shaded
-// the same material differently. Keeping ONE decode and ONE TBN construction here
-// is what makes that class of bug impossible rather than merely fixed.
+// It used to re-derive one, and it had DRIFTED from this file: it sampled z from the
+// blue channel (re-introducing the #440 BC5/RGTC inversion for software-rasterized
+// clusters) and it used the opposite bitangent. Both halves of a single
+// virtual-geometry frame shaded the same material differently. Keeping ONE decode and
+// ONE TBN construction here is what makes that class of bug impossible rather than
+// merely fixed.
+//
+// The convention is the path tracer's (ReferenceScene::ApplyNormalMap and
+// include/RayHitTriangle.glsl): +X of the map leans towards dP/du, +Y towards dP/dv.
 // -----------------------------------------------------------------------------
 
 // Decode a tangent-space normal from a normal-map sample's xy.
@@ -589,9 +619,10 @@ const float kDegenerateEpsilon = 1e-20;
 //
 // Fallback: the GEOMETRIC normal of the surface, rebuilt from the screen-space
 // position derivatives. cross(dP/dx, dP/dy) is the plane's normal and, with GL's
-// lower-left window origin, points TOWARD the viewer — so a fragment we are looking
-// at gets a normal facing us, which is the only defensible answer for a surface whose
-// authored normal carries no direction at all. It is exact for a flat triangle and
+// lower-left window origin, points TOWARD the viewer; Vulkan's framebuffer y runs the
+// other way, so the operands swap there. A fragment we are looking at gets a normal
+// facing us, which is the only defensible answer for a surface whose authored normal
+// carries no direction at all. It is exact for a flat triangle and
 // correct to first order otherwise; unlike a constant it stays orientation-aware, and
 // unlike the raw input it is always finite and unit-length. If the position gradient
 // is degenerate too (a fully collapsed fragment) there is nothing left to derive, so
@@ -607,7 +638,11 @@ vec3 sanitizeSurfaceNormal(vec3 normal, vec3 dpdx, vec3 dpdy)
     if (nLenSq > kDegenerateEpsilon)
         return normal * inversesqrt(nLenSq);
 
+#ifdef OLO_VULKAN
+    vec3 gRaw = cross(dpdy, dpdx);
+#else
     vec3 gRaw = cross(dpdx, dpdy);
+#endif
     float gLenSq = dot(gRaw, gRaw);
     if (!(gLenSq > kDegenerateEpsilon))
         return vec3(0.0, 0.0, 1.0);
@@ -615,63 +650,69 @@ vec3 sanitizeSurfaceNormal(vec3 normal, vec3 dpdx, vec3 dpdy)
     return gRaw * inversesqrt(gLenSq);
 }
 
+// The smallest |sin| of the angle between the two UV gradients that still defines a
+// tangent frame. Below it the UV Jacobian's SIGN is rounding noise, and the frame
+// would flip from pixel to pixel.
+const float kMinUvGradientSine = 1e-4;
+
 // Rotate a tangent-space normal into world space with a TBN built from the
-// surface's SCREEN-SPACE derivatives: dpdx/dpdy = d(worldPos)/d(x,y),
-// duvdx/duvdy = d(texCoord)/d(x,y). Any consistent pair works, but they must be
-// screen-space (not triangle-edge) derivatives: the sign of the UV Jacobian
-// determinant — which fixes the tangent's handedness — flips with the triangle's
-// screen-space winding, so a back face of a two-sided material has to see the
-// flipped basis exactly as the hardware rasterizer's dFdx does.
+// surface's derivatives: dpdx/dpdy = d(worldPos)/d(x,y), duvdx/duvdy = d(texCoord)/d(x,y).
+//
+// THE FRAME BELONGS TO THE SURFACE, not to the view. T points along dP/du and B along
+// dP/dv, whichever way the triangle winds on screen, because both solutions below are
+// multiplied by the sign of the UV Jacobian. That is what makes the result the same
+//   * on both backends: Vulkan's framebuffer y runs opposite to GL's window y, so
+//     dFdy has the opposite sign there;
+//   * from both sides of a two-sided surface and in a mirrored (planar reflection)
+//     view, where only the screen winding differs;
+//   * for a mirrored UV chart and a mirrored instance.
+// Without the sign, T followed the winding and B was -cross(N, T) whatever the UVs
+// said: every map's green channel read inverted on OpenGL and its red one on Vulkan.
+// Pinned by PbrNormalMapTest.TheTangentFrameFollowsTheUvsLikeThePathTracers.
 vec3 applyNormalMapTBN(vec3 tangentNormal, vec3 dpdx, vec3 dpdy, vec2 duvdx, vec2 duvdy, vec3 normal)
 {
     // NOT normalize(normal): that is NaN for a zero/NaN input normal, and the NaN
     // would flow straight through the cross products below into the G-Buffer.
     vec3 N = sanitizeSurfaceNormal(normal, dpdx, dpdy);
 
-    // A UV-DEGENERATE triangle — one whose corners share a texcoord, so the
-    // interpolated UV is constant and both uv derivatives are zero — makes the
-    // derivative tangent collapse to the zero vector. normalize(vec3(0)) is NaN,
-    // and that NaN poisons the TBN, the returned normal, the G-Buffer it is
-    // written to, and finally the deferred lighting, which resolves it as a
-    // blown-out white pixel. Real assets have these: Sponza's mesh ships 314 of
-    // them (zero UV area, non-zero 3D area), and mesh simplification — the
-    // Nanite-style cluster LOD DAG (issue #629) — produces more, which is what
-    // drew a white lacework along every leaf silhouette of the potted vines.
+    // A UV-DEGENERATE triangle has no tangent frame to rotate the tangent-space normal
+    // by, so the only meaningful answer is the geometric normal. Two kinds exist and
+    // Sponza's mesh ships 314 of them (mesh simplification, the cluster LOD DAG of
+    // issue #629, produces more):
+    //   * all three corners share a texcoord, so both UV gradients are zero. Without a
+    //     guard this is normalize(vec3(0)), and the NaN reaches the G-Buffer and
+    //     resolves as a blown-out white pixel: the white lacework along the potted
+    //     vines' leaves;
+    //   * the three texcoords are distinct but COLLINEAR (234 of the 314), so dP/du
+    //     does not exist and any tangent would be arbitrary.
+    // One scale-free test on the Jacobian covers both. Its threshold is near rounding
+    // noise on purpose: the same ratio is small for a well-mapped surface seen at a
+    // grazing angle, and 1e-4 is a footprint ten thousand times longer than wide,
+    // where the map has long been filtered flat.
     //
-    // With no UV gradient there is no tangent frame to rotate the tangent-space
-    // normal by, so the only meaningful answer is the geometric normal. Same for
-    // a tangent that comes out parallel to N (the cross product then collapses).
-    // Guard with `!(x > eps)` rather than `x < eps` so a NaN derivative — the
-    // other way this math can go bad — also takes the fallback.
-    // Pinned by PbrNormalMapTest.DegenerateUvGradientFallsBackToGeometricNormal.
-    //
-    // NOT guarded, deliberately: the UV-COLLINEAR triangle (three DISTINCT texcoords
-    // that are collinear in UV space, so the UV Jacobian determinant is zero but
-    // neither derivative is). It is the MAJORITY case in real data — 234 of Sponza's
-    // 314 UV-degenerate triangles — and it produces NO NaN: tRaw is non-zero, so the
-    // code below builds a perfectly finite, unit-length, in-plane tangent. It is just
-    // an ARBITRARY one (the true dP/du does not exist when u is constant along the
-    // triangle), and being derivative-based it is camera-dependent, so the perturbation
-    // swims as the view rotates. Falling back to N there would need a threshold on the
-    // determinant, and the only scale-invariant form of that test — |det| small
-    // relative to |duvdx||duvdy| — is ALSO small for a legitimately mapped surface seen
-    // at a grazing angle, where the two UV gradients are near-parallel. That would kill
-    // normal mapping at glancing incidence: a visible, global regression traded for a
-    // bounded, local one. Detecting it needs per-vertex tangents (mesh-space, not
-    // screen-space), which is a different fix. Covered as a finite/unit-length contract by
+    // Guards are written `!(x > eps)` so a NaN derivative also takes the fallback.
+    // Pinned by PbrNormalMapTest.DegenerateUvGradientFallsBackToGeometricNormal and
     // quadrant C of PbrNormalMapTest.ZeroAndNaNVertexNormalsFallBackToTheGeometricNormal.
-    vec3 tRaw = dpdx * duvdy.t - dpdy * duvdx.t;
+    float uvJacobian = duvdx.s * duvdy.t - duvdy.s * duvdx.t;
+    if (!(abs(uvJacobian) > kMinUvGradientSine * length(duvdx) * length(duvdy)))
+        return N;
+    float uvSign = (uvJacobian < 0.0) ? -1.0 : 1.0;
+
+    // dP/du and dP/dv up to a positive scale (the Jacobian's magnitude).
+    vec3 dPdu = (dpdx * duvdy.t - dpdy * duvdx.t) * uvSign;
+    vec3 dPdv = (dpdy * duvdx.s - dpdx * duvdy.s) * uvSign;
+
+    // Gram-Schmidt against the shading normal: the derivatives lie in the triangle's
+    // plane and the interpolated normal need not be perpendicular to it.
+    vec3 tRaw = dPdu - N * dot(N, dPdu);
     float tLenSq = dot(tRaw, tRaw);
     if (!(tLenSq > kDegenerateEpsilon))
         return N;
 
     vec3 T = tRaw * inversesqrt(tLenSq);
-    vec3 bRaw = cross(N, T);
-    float bLenSq = dot(bRaw, bRaw);
-    if (!(bLenSq > kDegenerateEpsilon))
-        return N;
-
-    vec3 B = -bRaw * inversesqrt(bLenSq);
+    vec3 B = cross(N, T);
+    if (dot(B, dPdv) < 0.0)
+        B = -B;
     mat3 TBN = mat3(T, B, N);
 
     return normalize(TBN * tangentNormal);
@@ -1686,6 +1727,29 @@ float sampleShadowLayer(sampler2DArrayShadow shadowMap, sampler2DArray rawMap,
     return sampleShadowPCF(shadowMap, projCoords, layer, bias, resolution);
 }
 
+// Where a cascade is asked about a receiver: the point moved off its surface along
+// the normal, by a fixed distance in metres and by a number of the cascade's OWN
+// texels (#2215).
+//
+// Why texels. A flat surface at angle t to the light changes its depth by
+// texel * tan(t) from one texel to the next, and a filter of r texels sees r times
+// that. Moving the receiver by r * sin(t) texels along the normal clears exactly
+// that much, at every angle, and shifts the shadow by no more than r texels. A
+// constant depth bias has to be sized for the flattest sun instead: a snow field in
+// a 15 degree sun needs about 8 texels of it, which in a 6 cm texel lets half a
+// metre of light through behind everything that stands close to a wall. The virtual
+// shadow map and the local lights' atlas have their own offset of 1.5 texels.
+vec3 oloCascadeReceiver(vec3 worldPos, vec3 unitNormal, mat4 lightSpaceMatrix, float metres,
+                        float normalBiasTexels, int shadowMapResolution)
+{
+    vec3 row0 = vec3(lightSpaceMatrix[0][0], lightSpaceMatrix[1][0], lightSpaceMatrix[2][0]);
+    vec3 row2 = vec3(lightSpaceMatrix[0][2], lightSpaceMatrix[1][2], lightSpaceMatrix[2][2]);
+    float texelMetres = 2.0 / (float(shadowMapResolution) * max(length(row0), 1e-8));
+    float cosine = dot(unitNormal, row2) / max(length(row2), 1e-12);
+    float sine = sqrt(max(1.0 - cosine * cosine, 0.0));
+    return worldPos + unitNormal * (metres + normalBiasTexels * texelMetres * sine);
+}
+
 // Calculate CSM shadow factor for directional lights
 // shadowMap: sampler2DArrayShadow bound at TEX_SHADOW (binding 8)
 // worldPos: fragment world position
@@ -1695,6 +1759,7 @@ float sampleShadowLayer(sampler2DArrayShadow shadowMap, sampler2DArray rawMap,
 // cascadePlaneDistances: view-space far distances for each cascade
 // shadowParams: x=csmDepthBiasTexels, y=normalBias (world metres),
 //               z=softness, w=maxShadowDistance
+// normalBiasTexels: normal offset in texels of the cascade sampled (oloCascadeReceiver)
 // shadowMapResolution: shadow map size in pixels
 float calculateCascadedShadowFactorCSMLayer(
     sampler2DArrayShadow shadowMap,
@@ -1705,6 +1770,7 @@ float calculateCascadedShadowFactorCSMLayer(
     mat4 lightSpaceMatrices[4],
     vec4 cascadePlaneDistances,
     vec4 shadowParams,
+    float normalBiasTexels,
     int shadowMapResolution,
     int softMode, int layerBase)
 {
@@ -1743,11 +1809,13 @@ float calculateCascadedShadowFactorCSMLayer(
     // normal offset is), so applying it to compare depth would be both the
     // wrong space and wildly over-biased. This prevents a thin receiver from
     // comparing against its own rasterized depth at grazing angles.
-    vec3 biasedWorldPos = worldPos + normalize(surfaceNormal) * shadowParams.y;
+    vec3 unitNormal = normalize(surfaceNormal);
 
     // Transform to light space
     mat4 M = lightSpaceMatrices[cascadeIndex];
-    vec4 lightSpacePos = M * vec4(biasedWorldPos, 1.0);
+    vec4 lightSpacePos = M * vec4(oloCascadeReceiver(worldPos, unitNormal, M, shadowParams.y, normalBiasTexels,
+                                                     shadowMapResolution),
+                                  1.0);
     vec3 projCoords = lightSpacePos.xyz / lightSpacePos.w;
     projCoords = projCoords * 0.5 + 0.5; // NDC [-1,1] -> [0,1]
 
@@ -1807,7 +1875,9 @@ float calculateCascadedShadowFactorCSMLayer(
         {
             // Sample next cascade
             mat4 nextM = lightSpaceMatrices[cascadeIndex + 1];
-            vec4 nextLightSpacePos = nextM * vec4(biasedWorldPos, 1.0);
+            vec4 nextLightSpacePos = nextM * vec4(oloCascadeReceiver(worldPos, unitNormal, nextM, shadowParams.y,
+                                                                     normalBiasTexels, shadowMapResolution),
+                                                  1.0);
             vec3 nextProjCoords = nextLightSpacePos.xyz / nextLightSpacePos.w;
             nextProjCoords = nextProjCoords * 0.5 + 0.5;
             float nextLenRow0 = max(length(vec3(nextM[0][0], nextM[1][0], nextM[2][0])), 1e-8);
@@ -1853,10 +1923,11 @@ float calculateCascadedShadowFactorCSM(
     mat4 lightSpaceMatrices[4],
     vec4 cascadePlaneDistances,
     vec4 shadowParams,
+    float normalBiasTexels,
     int shadowMapResolution,
     int softMode)
 {
-    return calculateCascadedShadowFactorCSMLayer(shadowMap, rawShadowMap, worldPos, surfaceNormal, viewDepth, lightSpaceMatrices, cascadePlaneDistances, shadowParams, shadowMapResolution, softMode, 0);
+    return calculateCascadedShadowFactorCSMLayer(shadowMap, rawShadowMap, worldPos, surfaceNormal, viewDepth, lightSpaceMatrices, cascadePlaneDistances, shadowParams, normalBiasTexels, shadowMapResolution, softMode, 0);
 }
 
 // =============================================================================

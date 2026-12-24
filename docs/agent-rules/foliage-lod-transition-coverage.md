@@ -1,6 +1,6 @@
 # Foliage LOD transitions: what "no popping" is a measurement of
 
-Three rules for any distance-driven LOD that swaps one representation for another over a
+Rules for any distance-driven LOD that swaps one representation for another over a
 population. Written from issue #1237 (foliage mesh → card → impostor → culled), but none of them is
 specific to plants.
 
@@ -83,6 +83,28 @@ SSIM of 0.011 for a layer that had opted into nothing. Both implementations now 
 authored switch. A better default is still a default, and a golden that moves for a scene with no
 new keys in it is a regression report nobody asked for.
 
+## 5. Dither a fade only where a temporal resolve averages it
+
+A stochastic fade drops a share of a plant's **pixels**. Without temporal anti-aliasing the holes stay,
+and not only in motion: `[FadeStartDistance, ViewDistance)` is a place, so a camera that rests there
+sees every plant partly missing. KESTREL's trees faded between 900 and 1400 m and thinned from 550 m,
+which is where a strategy camera lives; its owner reported half-transparent trees (#2204).
+
+A layer whose view runs without a temporal resolve sets `LodSolidFade`. No plant is then drawn with
+holes:
+
+- **Thinned out, or at the end of the view distance, a plant shrinks away.** One threshold does both, so
+  at any distance at most `DensityLodFadeFraction` of the layer is smaller than authored. A plant at
+  size `t` covers `t²`, so the compensation inverts the integral of the **square** of the ramp
+  (`SolidEffectiveKeepFraction`).
+- **The mesh hands over to its card along a line that sweeps the plant.** Both shapes are whole on their
+  side. Both find the line's height by carrying the view ray onto the card's plane
+  (`foliageSweepCoordinate`), so one pixel reads one height, and they overlap by 1 % because an overlap
+  of two opaque shapes costs nothing and a gap is a cut.
+
+Shadows still dissolve by dither at the end of a caster range shorter than the view distance: the shadow
+filter averages them.
+
 ## Where the code is
 
 - `OloEngine/src/OloEngine/Terrain/Foliage/FoliageLodTransition.h` — the math, and its GLSL twin
@@ -90,6 +112,8 @@ new keys in it is a regression report nobody asked for.
   functions: four vertex stages, three fragment stages and `FoliagePlantMark.comp`, which drops a
   plant exactly where the vertex stages would have drawn it at alpha zero.
 - `OloEngine/tests/Rendering/FoliageLodTransitionContractTest.cpp` — the contracts above.
+- `KestrelClearPictureVisualEvidence` (`OLO_KESTREL_CLEAR_PICTURE_PART=trees`) — the solid fade against the
+  dither, as a film and as a count of single-pixel holes.
 - `OloEngine/tests/Rendering/PropertyTests/FoliageLodCoverageEvidenceTest.cpp` — the dispersion, the
   three coverage arms and the cost, on a live GL context.
 

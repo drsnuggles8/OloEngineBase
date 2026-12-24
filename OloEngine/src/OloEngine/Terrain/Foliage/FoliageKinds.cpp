@@ -107,6 +107,13 @@ namespace OloEngine::FoliageKinds
             const FoliageLayer& parent = authored[index];
             if (parent.Kinds.IsEmpty())
                 continue;
+            if (parent.CoverRadius > 0.0f)
+            {
+                // Its plants are grown around the camera, one layer at a time (FoliageRenderer::UpdateGroundCover).
+                OLO_CORE_WARN("Foliage layer '{}' is ground cover, which has no kinds; its {} are not drawn.", parent.Name.ToView(),
+                              parent.Kinds.Num());
+                continue;
+            }
             const f32 inside = SumShares(parent).Inside;
             const f32 fit = inside > 1.0f ? 1.0f / inside : 1.0f;
             out[index].PopulationShare = 1.0f - std::min(inside, 1.0f);
@@ -147,8 +154,8 @@ namespace OloEngine::FoliageKinds
         ForestEdge out;
         const auto counts = [](const FoliageLayer& layer)
         {
-            return layer.KindOf < 0 && layer.Enabled && layer.Density > 0.0f && std::isfinite(layer.ForestEdgeWidth) &&
-                   layer.ForestEdgeWidth > 0.0f;
+            return layer.KindOf < 0 && layer.Enabled && layer.FollowsForest && !(layer.CoverRadius > 0.0f) && layer.Density > 0.0f &&
+                   std::isfinite(layer.ForestEdgeWidth) && layer.ForestEdgeWidth > 0.0f;
         };
         f32 density = 0.0f;
         for (const FoliageLayer& layer : layers)

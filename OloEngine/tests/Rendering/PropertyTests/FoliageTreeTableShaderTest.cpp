@@ -150,4 +150,72 @@ namespace OloEngine::Tests
             EXPECT_FLOAT_EQ(decoded[plants + 1u].SeedFlags.y, 0.0f) << "a chunk past the table resolved";
         }
     }
+
+    TEST_F(FoliageTreeTableShaderTest, TheShadersReadTheGroundUnderATuft)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+
+        TArray<FoliagePlacement::Placement> plants;
+        for (u32 z = 0; z < 40u; ++z)
+        {
+            for (u32 x = 0; x < 40u; ++x)
+            {
+                FoliagePlacement::Placement plant;
+                plant.m_CellX = 4000u + x;
+                plant.m_CellZ = 3000u + z;
+                const f32 draw = FoliagePlacement::HashCellUnit(x, z, 5u);
+                plant.m_Row.PositionScale = glm::vec4((static_cast<f32>(plant.m_CellX) + draw) * 0.5f, 20.0f + draw, (static_cast<f32>(plant.m_CellZ) + 0.5f) * 0.5f, 1.0f);
+                plant.m_Row.RotationHeight = glm::vec4(draw, 0.5f, 1.0f, draw);
+                plant.m_Row.ColorAlpha = glm::vec4(0.2f, 0.6f, 0.2f, 0.0f);
+                plants.Add(plant);
+            }
+        }
+        auto table = Ref<FFoliageTreeTable>::Create();
+        TArray<u32> plantRefs;
+        table->AddCover(
+            plants, 0.5f, 3u, TreeTableForest::Profile(), [](glm::vec2 at)
+            { return glm::normalize(glm::vec3(0.7f * std::sin(at.x * 0.3f), 1.0f, 0.5f * std::cos(at.y * 0.3f))); },
+            plantRefs);
+        ASSERT_TRUE(table->Finish());
+        const auto count = static_cast<u32>(plantRefs.Num());
+        TArray<u32> refs;
+        refs.Add(count);
+        refs.Append(plantRefs);
+
+        Ref<StorageBuffer> results;
+        const GPUScenePlantParent parent{ glm::mat4(1.0f), glm::mat4(1.0f), glm::mat4(1.0f), {} };
+        RunInFrame([&]()
+                   {
+            FFoliageResidentTable onGpu;
+            ASSERT_TRUE(onGpu.CreateWhole(table));
+            auto parentBuffer = StorageBuffer::Create(sizeof(parent), 16u);
+            parentBuffer->SetData(&parent, sizeof(parent));
+            auto refBuffer = StorageBuffer::Create(static_cast<u32>(refs.Num()) * 4u, 17u);
+            refBuffer->SetData(refs.GetData(), static_cast<u32>(refs.Num()) * 4u);
+            results = StorageBuffer::Create(count * static_cast<u32>(sizeof(Decoded)), 15u, StorageBufferUsage::DynamicCopy);
+            auto shader = ComputeShader::Create("assets/shaders/tests/ShaderUnit_FoliageTreeTable.comp");
+            ASSERT_TRUE(shader && shader->IsValid());
+            parentBuffer->Bind();
+            refBuffer->Bind();
+            results->Bind();
+            RenderCommand::BindStorageBuffer(19u, onGpu.GetHandle());
+            shader->Bind();
+            RenderCommand::DispatchCompute((count + 63u) / 64u, 1, 1);
+            RenderCommand::MemoryBarrier(MemoryBarrierFlags::ShaderStorage | MemoryBarrierFlags::BufferUpdate); });
+        ASSERT_FALSE(HasFatalFailure());
+        std::vector<Decoded> decoded(count);
+        StagedBufferReadback staging;
+        staging.Stage(results->GetRHIHandle(), 0, decoded.size() * sizeof(Decoded), MemoryBarrierFlags::ShaderStorage);
+        ASSERT_TRUE(staging.Read(decoded.data(), decoded.size() * sizeof(Decoded)));
+        f32 steepest = 0.0f;
+        for (u32 i = 0; i < count; ++i)
+        {
+            const auto want = table->Decode(plantRefs[static_cast<i32>(i)]);
+            ASSERT_LT(glm::length(glm::vec3(decoded[i].PositionScale) - want.Position), 5.0e-4f);
+            ASSERT_NEAR(decoded[i].BoxMin.w, want.GroundNormal.x, 1.0e-5f);
+            ASSERT_NEAR(decoded[i].BoxMax.w, want.GroundNormal.z, 1.0e-5f);
+            steepest = std::max(steepest, std::abs(want.GroundNormal.x));
+        }
+        EXPECT_GT(steepest, 0.4f) << "flat ground proves nothing";
+    }
 } // namespace OloEngine::Tests

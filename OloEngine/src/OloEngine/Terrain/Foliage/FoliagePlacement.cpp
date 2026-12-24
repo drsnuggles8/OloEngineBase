@@ -1,12 +1,14 @@
 #include "OloEnginePCH.h"
 #include "FoliagePlacement.h"
 
+#include "OloEngine/Task/ParallelFor.h"
 #include "OloEngine/Terrain/TerrainData.h"
 #include "OloEngine/Terrain/TerrainMaterial.h"
 
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <span>
 #include <glm/gtc/constants.hpp>
 
 namespace OloEngine::FoliagePlacement
@@ -252,6 +254,7 @@ namespace OloEngine::FoliagePlacement
             const u8* m_Data = nullptr;
             u32 m_Resolution = 0;
             i32 m_ChannelInPlane = 0;
+            u32 m_Stride = 4;
         };
 
         // The texel both the painted planes and the runtime exclusion are read at.
@@ -264,10 +267,29 @@ namespace OloEngine::FoliagePlacement
 
         [[nodiscard]] f32 SampleSplat(const SplatSource& source, f32 nx, f32 nz)
         {
-            // Splatmap is RGBA packed, so index = texel * 4 + channel
-            const sizet index = SplatTexel(source.m_Resolution, nx, nz) * 4 + static_cast<sizet>(source.m_ChannelInPlane);
+            // Splatmap is RGBA packed, so index = texel * 4 + channel; the runtime exclusion holds one byte a texel
+            const sizet index = SplatTexel(source.m_Resolution, nx, nz) * source.m_Stride + static_cast<sizet>(source.m_ChannelInPlane);
             return static_cast<f32>(source.m_Data[index]) / 255.0f;
         }
+    } // namespace
+
+    namespace
+    {
+        // What a layer's cells are tested against, borrowed from the caller.
+        struct CellSources
+        {
+            SplatSource m_Density;
+            SplatSource m_Exclusion;
+            SplatSource m_RuntimeExclusion; // what was built, on the exclusion's channel
+            const ForestMask* m_Forest = nullptr;
+            ForestGround m_Ground;
+            std::span<const ForestCorridor> m_Clearings;
+            bool m_KeepCleared = false;
+        };
+
+        void PlaceCells(const FoliageLayer& layer, u32 layerIndex, const TArray<f32>& heights, u32 resolution,
+                        const CellSources& sources, f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
+                        const CellWindow& window, TArray<Placement>& out);
     } // namespace
 
     u32 HashCell(u32 cellX, u32 cellZ, u32 seed)
@@ -417,12 +439,9 @@ namespace OloEngine::FoliagePlacement
                        TArray<Placement>& out, bool keepCleared)
     {
         out.Reset();
-        if (!layer.Enabled || layer.Density <= 0.0f || resolution == 0)
-            return;
-        const f32 spacing = SpacingForDensity(layer.Density);
-        const TArray<CellRange> all{ CellRange{ 0u, 0u, static_cast<u32>(std::ceil(worldSizeX / spacing)),
-                                                static_cast<u32>(std::ceil(worldSizeZ / spacing)) } };
-        out.Reserve(static_cast<sizet>(all[0].X1) * all[0].Z1 / 4); // Estimate ~25% coverage
+        const f32 spacing = layer.Density > 0.0f ? SpacingForDensity(layer.Density) : 1.0f;
+        const TArray<CellWindow> all{ CellWindow{ glm::uvec2(0u), glm::uvec2(static_cast<u32>(std::ceil(worldSizeX / spacing)),
+                                                                          static_cast<u32>(std::ceil(worldSizeZ / spacing))) } };
         GenerateCells(layer, layerIndex, heights, resolution, masks, worldSizeX, worldSizeZ, heightScale, all, out, keepCleared);
     }
 
@@ -430,17 +449,14 @@ namespace OloEngine::FoliagePlacement
                        const TArray<f32>& heights, u32 resolution,
                        const MaskSnapshot& masks,
                        f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
-                       const TArray<CellRange>& cells,
+                       const TArray<CellWindow>& cells,
                        TArray<Placement>& out, bool keepCleared)
     {
         OLO_PROFILE_FUNCTION();
 
-        if (!layer.Enabled || layer.Density <= 0.0f || resolution == 0)
+        // Ground cover is placed around the camera, by GenerateCover.
+        if (!layer.Enabled || layer.Density <= 0.0f || resolution == 0 || layer.CoverRadius > 0.0f)
             return;
-
-        const f32 spacing = SpacingForDensity(layer.Density);
-        const auto countX = static_cast<u32>(std::ceil(worldSizeX / spacing));
-        const auto countZ = static_cast<u32>(std::ceil(worldSizeZ / spacing));
 
         const auto resolve = [&masks](i32 channel) -> SplatSource
         {
@@ -452,182 +468,265 @@ namespace OloEngine::FoliagePlacement
                 return {};
             return { plane.GetData(), masks.Resolution, channel % 4 };
         };
-        const SplatSource density = resolve(layer.SplatmapChannel);
-        const SplatSource exclusion = resolve(layer.ExclusionSplatmapChannel);
-        const bool built = exclusion.m_Data && !masks.Construction.IsEmpty() &&
-                           layer.ExclusionSplatmapChannel == static_cast<i32>(masks.ConstructionChannel);
+        CellSources sources;
+        sources.m_Density = resolve(layer.SplatmapChannel);
+        sources.m_Exclusion = resolve(layer.ExclusionSplatmapChannel);
+        if (sources.m_Exclusion.m_Data && !masks.Construction.IsEmpty() &&
+            layer.ExclusionSplatmapChannel == static_cast<i32>(masks.ConstructionChannel))
+            sources.m_RuntimeExclusion = { masks.Construction.GetData(), masks.Resolution, 0, 1u };
+        sources.m_Forest = masks.Forest && layer.FollowsForest ? &*masks.Forest : nullptr;
+        sources.m_Ground = { .Heights = { masks.Ground.GetData(), static_cast<sizet>(masks.Ground.Num()) },
+                             .Resolution = masks.GroundResolution,
+                             .Size = { worldSizeX, worldSizeZ, heightScale } };
+        sources.m_Clearings = { masks.Clearings.GetData(), static_cast<sizet>(masks.Clearings.Num()) };
+        sources.m_KeepCleared = keepCleared;
 
-        const u32 seed = SeedForLayer(layerIndex);
-        const SanitizedRules rules = Sanitize(layer, seed);
-        const SlopeGate slopeGate = MakeSlopeGate(layer, rules.m_SlopeFeather);
-        const bool followsTerrain = masks.Forest && masks.Forest->FollowsTerrain;
-        const ForestGround ground{ .Heights = { masks.Ground.GetData(), static_cast<sizet>(masks.Ground.Num()) },
-                                   .Resolution = masks.GroundResolution,
-                                   .Size = { worldSizeX, worldSizeZ, heightScale } };
+        const f32 spacing = SpacingForDensity(layer.Density);
+        const glm::uvec2 count(static_cast<u32>(std::ceil(worldSizeX / spacing)), static_cast<u32>(std::ceil(worldSizeZ / spacing)));
+        for (const CellWindow& window : cells)
+            PlaceCells(layer, layerIndex, heights, resolution, sources, worldSizeX, worldSizeZ, heightScale,
+                       { window.Begin, glm::min(window.End, count) }, out);
+    }
 
-        const auto draw = [](u32 ix, u32 iz, u32 drawSeed) -> f32
+    void GenerateCover(const FoliageLayer& layer, u32 layerIndex, const TerrainData& terrain, const TerrainMaterial* material,
+                       u32 exclusionChannel, const TArray<u8>& exclusion,
+                       f32 worldSizeX, f32 worldSizeZ, f32 heightScale, const CellWindow& window,
+                       TArray<Placement>& out)
+    {
+        OLO_PROFILE_FUNCTION();
+
+        out.Reset();
+        const u32 resolution = terrain.GetResolution();
+        if (!layer.Enabled || layer.Density <= 0.0f || resolution == 0)
+            return;
+        const auto resolve = [material](i32 channel) -> SplatSource
         {
-            return HashCellUnit(ix, iz, drawSeed);
+            if (!material || channel < 0 || channel >= 8 || !material->HasCPUSplatmaps())
+                return {};
+            const u32 size = material->GetSplatmapResolution();
+            const TArray<u8>& plane = material->GetSplatmapData(static_cast<u32>(channel / 4));
+            if (size == 0 || static_cast<u64>(plane.Num()) < static_cast<u64>(size) * size * 4u)
+                return {};
+            return { plane.GetData(), size, channel % 4 };
         };
+        CellSources sources;
+        sources.m_Density = resolve(layer.SplatmapChannel);
+        sources.m_Exclusion = resolve(layer.ExclusionSplatmapChannel);
+        if (!exclusion.IsEmpty() && layer.ExclusionSplatmapChannel == static_cast<i32>(exclusionChannel) && material &&
+            static_cast<u64>(exclusion.Num()) == static_cast<u64>(material->GetSplatmapResolution()) * material->GetSplatmapResolution())
+            sources.m_RuntimeExclusion = { exclusion.GetData(), material->GetSplatmapResolution(), 0, 1u };
+        const f32 spacing = SpacingForDensity(layer.Density);
+        const glm::uvec2 count(static_cast<u32>(std::ceil(worldSizeX / spacing)), static_cast<u32>(std::ceil(worldSizeZ / spacing)));
+        PlaceCells(layer, layerIndex, terrain.GetHeightData(), resolution, sources, worldSizeX, worldSizeZ, heightScale,
+                   { glm::min(window.Begin, count), glm::min(window.End, count) }, out);
+    }
 
-        const auto place = [&](u32 ix, u32 iz)
+    namespace
+    {
+        void PlaceCells(const FoliageLayer& layer, u32 layerIndex, const TArray<f32>& heights, u32 resolution,
+                        const CellSources& sources, f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
+                        const CellWindow& window, TArray<Placement>& out)
         {
-            // Jittered position
-            const f32 jx = draw(ix, iz, seed);
-            const f32 jz = draw(ix, iz, seed + 7);
+            const f32 spacing = SpacingForDensity(layer.Density);
+            const SplatSource& density = sources.m_Density;
+            const SplatSource& exclusion = sources.m_Exclusion;
+            const SplatSource& built = sources.m_RuntimeExclusion;
+            const u32 seed = SeedForLayer(layerIndex);
+            const SanitizedRules rules = Sanitize(layer, seed);
+            const SlopeGate slopeGate = MakeSlopeGate(layer, rules.m_SlopeFeather);
+            const bool followsTerrain = sources.m_Forest && sources.m_Forest->FollowsTerrain;
 
-            const f32 worldX = (static_cast<f32>(ix) + jx) * spacing;
-            const f32 worldZ = (static_cast<f32>(iz) + jz) * spacing;
-
-            if (worldX >= worldSizeX || worldZ >= worldSizeZ)
-                return;
-
-            const f32 nx = worldX / worldSizeX;
-            const f32 nz = worldZ / worldSizeZ;
-
-            // Slope check — dot(normal, up)
-            const glm::vec3 normal = TerrainData::SampleNormal(heights, resolution, nx, nz,
-                                                               worldSizeX, worldSizeZ, heightScale);
-            const f32 upDot = normal.y;
-            if (upDot < slopeGate.m_CosLo || upDot > slopeGate.m_CosHi)
-                return;
-
-            const f32 normalizedHeight = TerrainData::SampleHeight(heights, resolution, nx, nz);
-            const f32 height = normalizedHeight * heightScale;
-
-            // ── Suitability (issue #1254) ────────────────────────────────
-            //
-            // Everything that says "how much does this species want to be
-            // here" multiplies into ONE number, and one stochastic
-            // comparison decides. That is what makes a boundary feather
-            // instead of ending on a line, and it is the same comparison
-            // the splatmap mask has always used.
-            //
-            // A suitability of exactly 1 skips the comparison entirely,
-            // which is what keeps a pre-#1254 layer bit-identical: with no
-            // splatmap, no habitat rules and no clumping, every gate below
-            // is 1 and no cell is ever rejected.
-            f32 suitability = HabitatWeight(rules, slopeGate, height, normalizedHeight, upDot);
-            if (suitability <= 0.0f)
-                return;
-
-            const glm::vec2 root{ worldX, worldZ };
-            // This mask takes the habitat in: it breaks the forest into groups
-            // where the habitat runs out.
-            if (followsTerrain)
+            const auto draw = [](u32 ix, u32 iz, u32 drawSeed) -> f32
             {
-                suitability = masks.Forest->At(root, ground).Share(suitability);
+                return HashCellUnit(ix, iz, drawSeed);
+            };
+
+            const auto place = [&](u32 ix, u32 iz, TArray<Placement>& to)
+            {
+                // Jittered position
+                const f32 jx = draw(ix, iz, seed);
+                const f32 jz = draw(ix, iz, seed + 7);
+
+                const f32 worldX = (static_cast<f32>(ix) + jx) * spacing;
+                const f32 worldZ = (static_cast<f32>(iz) + jz) * spacing;
+
+                if (worldX >= worldSizeX || worldZ >= worldSizeZ)
+                    return;
+
+                const f32 nx = worldX / worldSizeX;
+                const f32 nz = worldZ / worldSizeZ;
+
+                // Slope check — dot(normal, up)
+                const glm::vec3 normal = TerrainData::SampleNormal(heights, resolution, nx, nz,
+                                                                   worldSizeX, worldSizeZ, heightScale);
+                const f32 upDot = normal.y;
+                if (upDot < slopeGate.m_CosLo || upDot > slopeGate.m_CosHi)
+                    return;
+
+                const f32 normalizedHeight = TerrainData::SampleHeight(heights, resolution, nx, nz);
+                const f32 height = normalizedHeight * heightScale;
+
+                // ── Suitability (issue #1254) ────────────────────────────────
+                //
+                // Everything that says "how much does this species want to be
+                // here" multiplies into ONE number, and one stochastic
+                // comparison decides. That is what makes a boundary feather
+                // instead of ending on a line, and it is the same comparison
+                // the splatmap mask has always used.
+                //
+                // A suitability of exactly 1 skips the comparison entirely,
+                // which is what keeps a pre-#1254 layer bit-identical: with no
+                // splatmap, no habitat rules and no clumping, every gate below
+                // is 1 and no cell is ever rejected.
+                f32 suitability = HabitatWeight(rules, slopeGate, height, normalizedHeight, upDot);
                 if (suitability <= 0.0f)
                     return;
-            }
 
-            if (density.m_Data && density.m_Resolution > 0)
-                suitability *= SampleSplat(density, nx, nz);
-
-            // `suitability` is what the place is after construction, `natural` what
-            // it was before. They differ only where something was built, and both
-            // go through the same multiplications, so a layer nothing was built on
-            // places exactly as it did.
-            f32 natural = suitability;
-            if (exclusion.m_Data && exclusion.m_Resolution > 0)
-            {
-                const f32 painted = SampleSplat(exclusion, nx, nz);
-                const f32 total = built ? std::max(painted, static_cast<f32>(masks.Construction[static_cast<i32>(SplatTexel(masks.Resolution, nx, nz))]) / 255.0f)
-                                        : painted;
-                suitability *= ExclusionWeight(total, rules.m_ExclusionThreshold);
-                natural *= ExclusionWeight(painted, rules.m_ExclusionThreshold);
-            }
-
-            // The clump field is evaluated when EITHER consumer wants it.
-            // A layer with a scale influence and no density clumping is a
-            // legitimate authoring choice — size variation in patches,
-            // uniform coverage — and leaving `clump` at its 1 placeholder
-            // would have silently grown every plant in it by 50%.
-            f32 clump = 1.0f;
-            if (rules.m_ClumpStrength > 0.0f || rules.m_ClumpScaleInfluence > 0.0f)
-            {
-                clump = std::pow(ClumpField(worldX, worldZ, rules.m_ClumpScale, rules.m_ClumpSeed),
-                                 rules.m_ClumpFalloff);
-                if (rules.m_ClumpStrength > 0.0f)
+                const glm::vec2 root{ worldX, worldZ };
+                // This mask takes the habitat in: it breaks the forest into groups
+                // where the habitat runs out.
+                if (followsTerrain)
                 {
-                    const f32 patch = glm::mix(1.0f, clump, rules.m_ClumpStrength);
-                    suitability *= patch;
-                    natural *= patch;
+                    suitability = sources.m_Forest->At(root, sources.m_Ground).Share(suitability);
+                    if (suitability <= 0.0f)
+                        return;
                 }
-            }
 
-            if (masks.Forest && !followsTerrain)
-            {
-                const f32 weight = masks.Forest->Weight(root);
-                suitability *= weight;
-                natural *= weight;
-            }
-            const auto grows = [&](f32 chance)
-            {
-                return chance >= 1.0f || (chance > 0.0f && draw(ix, iz, seed + 13) <= chance);
-            };
-            const bool standing = grows(suitability) &&
-                                  (masks.Clearings.IsEmpty() ||
-                                   !IsForestCleared({ masks.Clearings.GetData(), static_cast<sizet>(masks.Clearings.Num()) }, root));
-            if (!standing && (!keepCleared || !grows(natural)))
-                return;
+                if (density.m_Data && density.m_Resolution > 0)
+                    suitability *= SampleSplat(density, nx, nz);
 
-            // Randomize scale and height
-            const f32 scaleRand = draw(ix, iz, seed + 3);
-            const f32 heightRand = draw(ix, iz, seed + 5);
-            f32 scale = glm::mix(layer.MinScale, layer.MaxScale, scaleRand);
-            const f32 instanceHeight = glm::mix(layer.MinHeight, layer.MaxHeight, heightRand);
+                // `suitability` is what the place is after construction, `natural` what
+                // it was before. They differ only where something was built, and both
+                // go through the same multiplications, so a layer nothing was built on
+                // places exactly as it did.
+                f32 natural = suitability;
+                // One weight, the stronger of the two, as if what was built had been painted.
+                const f32 painted = exclusion.m_Data && exclusion.m_Resolution > 0 ? SampleSplat(exclusion, nx, nz) : 0.0f;
+                const f32 excluded = built.m_Data ? std::max(painted, SampleSplat(built, nx, nz)) : painted;
+                if (excluded > 0.0f)
+                    suitability *= ExclusionWeight(excluded, rules.m_ExclusionThreshold);
+                if (painted > 0.0f)
+                    natural *= ExclusionWeight(painted, rules.m_ExclusionThreshold);
 
-            // A patch's core grows bigger plants than its fringe, which is
-            // what stops a clumped layer reading as the same plant stamped
-            // at varying spacing.
-            if (rules.m_ClumpScaleInfluence > 0.0f)
-                scale *= glm::mix(1.0f, 0.5f + clump, rules.m_ClumpScaleInfluence);
+                // The clump field is evaluated when EITHER consumer wants it.
+                // A layer with a scale influence and no density clumping is a
+                // legitimate authoring choice — size variation in patches,
+                // uniform coverage — and leaving `clump` at its 1 placeholder
+                // would have silently grown every plant in it by 50%.
+                f32 clump = 1.0f;
+                if (rules.m_ClumpStrength > 0.0f || rules.m_ClumpScaleInfluence > 0.0f)
+                {
+                    clump = std::pow(ClumpField(worldX, worldZ, rules.m_ClumpScale, rules.m_ClumpSeed),
+                                     rules.m_ClumpFalloff);
+                    if (rules.m_ClumpStrength > 0.0f)
+                    {
+                        const f32 patch = glm::mix(1.0f, clump, rules.m_ClumpStrength);
+                        suitability *= patch;
+                        natural *= patch;
+                    }
+                }
 
-            // Random rotation
-            f32 rotation = 0.0f;
-            if (layer.RandomRotation)
-            {
-                rotation = draw(ix, iz, seed + 11) * glm::two_pi<f32>();
-            }
-
-            // Ground contact. Sinking is derived from the FINAL scale, so a
-            // clump-boosted plant sinks by its own half-width rather than
-            // the layer's nominal one.
-            const f32 groundY = height + rules.m_GroundOffset +
-                                GroundSinkFor(rules.m_SlopeSinkFactor, upDot, scale);
-
-            glm::vec3 instanceColor = layer.BaseColor;
-            if (masks.Forest)
-            {
-                // Natural per-tree alpine conifer value and cool/warm shift
-                // so stands read as individual conifers rather than cloned
-                // copies across both meshes, impostors and canopy maps.
-                const f32 tone = draw(ix, iz, seed + 17);
-                const f32 warmth = draw(ix, iz, seed + 19);
-                const f32 valueScale = glm::mix(0.76f, 1.18f, tone);
-                const glm::vec3 tintShift{
-                    glm::mix(0.92f, 1.10f, warmth),
-                    glm::mix(0.96f, 1.05f, tone),
-                    glm::mix(1.08f, 0.90f, warmth),
+                if (sources.m_Forest && !followsTerrain)
+                {
+                    const f32 weight = sources.m_Forest->Weight(root);
+                    suitability *= weight;
+                    natural *= weight;
+                }
+                const auto grows = [&](f32 chance)
+                {
+                    return chance >= 1.0f || (chance > 0.0f && draw(ix, iz, seed + 13) <= chance);
                 };
-                instanceColor = layer.BaseColor * (valueScale * tintShift);
-            }
+                const bool standing = grows(suitability) &&
+                                      (sources.m_Clearings.empty() || !IsForestCleared(sources.m_Clearings, root));
+                if (!standing && (!sources.m_KeepCleared || !grows(natural)))
+                    return;
 
-            Placement placement;
-            placement.m_CellX = ix;
-            placement.m_CellZ = iz;
-            placement.m_Cleared = !standing;
-            placement.m_Row.PositionScale = glm::vec4(worldX, groundY, worldZ, scale);
-            placement.m_Row.RotationHeight = glm::vec4(rotation, instanceHeight, 1.0f, 0.0f); // fade=1 (full)
-            placement.m_Row.ColorAlpha = glm::vec4(instanceColor, layer.AlphaCutoff);
-            out.Add(placement);
-        };
-        for (const CellRange& range : cells)
-            for (u32 iz = range.Z0; iz < std::min(range.Z1, countZ); ++iz)
-                for (u32 ix = range.X0; ix < std::min(range.X1, countX); ++ix)
-                    place(ix, iz);
-    }
+                // Randomize scale and height
+                const f32 scaleRand = draw(ix, iz, seed + 3);
+                const f32 heightRand = draw(ix, iz, seed + 5);
+                f32 scale = glm::mix(layer.MinScale, layer.MaxScale, scaleRand);
+                const f32 instanceHeight = glm::mix(layer.MinHeight, layer.MaxHeight, heightRand);
+
+                // A patch's core grows bigger plants than its fringe, which is
+                // what stops a clumped layer reading as the same plant stamped
+                // at varying spacing.
+                if (rules.m_ClumpScaleInfluence > 0.0f)
+                    scale *= glm::mix(1.0f, 0.5f + clump, rules.m_ClumpScaleInfluence);
+
+                // Random rotation
+                f32 rotation = 0.0f;
+                if (layer.FaceDownhill)
+                {
+                    // The normal leans downhill. The shaders turn +Z to (-sin, cos).
+                    rotation = std::atan2(-normal.x, normal.z) + glm::radians(40.0f) * (draw(ix, iz, seed + 11) - 0.5f);
+                }
+                else if (layer.RandomRotation)
+                {
+                    rotation = draw(ix, iz, seed + 11) * glm::two_pi<f32>();
+                }
+
+                // Ground contact. Sinking is derived from the FINAL scale, so a
+                // clump-boosted plant sinks by its own half-width rather than
+                // the layer's nominal one.
+                const f32 groundY = height + rules.m_GroundOffset +
+                                    GroundSinkFor(rules.m_SlopeSinkFactor, upDot, scale);
+
+                glm::vec3 instanceColor = layer.BaseColor;
+                if (sources.m_Forest)
+                {
+                    // Natural per-tree alpine conifer value and cool/warm shift
+                    // so stands read as individual conifers rather than cloned
+                    // copies across both meshes, impostors and canopy maps.
+                    const f32 tone = draw(ix, iz, seed + 17);
+                    const f32 warmth = draw(ix, iz, seed + 19);
+                    const f32 valueScale = glm::mix(0.76f, 1.18f, tone);
+                    const glm::vec3 tintShift{
+                        glm::mix(0.92f, 1.10f, warmth),
+                        glm::mix(0.96f, 1.05f, tone),
+                        glm::mix(1.08f, 0.90f, warmth),
+                    };
+                    instanceColor = layer.BaseColor * (valueScale * tintShift);
+                }
+
+                Placement placement;
+                placement.m_CellX = ix;
+                placement.m_CellZ = iz;
+                placement.m_Cleared = !standing;
+                placement.m_Row.PositionScale = glm::vec4(worldX, groundY, worldZ, scale);
+                placement.m_Row.RotationHeight = glm::vec4(rotation, instanceHeight, 1.0f, 0.0f); // fade=1 (full)
+                placement.m_Row.ColorAlpha = glm::vec4(instanceColor, layer.AlphaCutoff);
+                to.Add(placement);
+            };
+            // Every draw is keyed on the cell, so rows are independent. Joined in
+            // order, the plants come out as one loop over all rows places them.
+            const auto placeRow = [&](u32 iz, TArray<Placement>& to)
+            {
+                for (u32 ix = window.Begin.x; ix < window.End.x; ++ix)
+                    place(ix, iz, to);
+            };
+            constexpr u32 kRowsPerBand = 32;
+            const u32 rows = window.End.y > window.Begin.y ? window.End.y - window.Begin.y : 0;
+            if (rows <= kRowsPerBand)
+            {
+                for (u32 iz = window.Begin.y; iz < window.End.y; ++iz)
+                    placeRow(iz, out);
+                return;
+            }
+            TArray<TArray<Placement>> bands;
+            bands.SetNum(static_cast<i32>((rows + kRowsPerBand - 1) / kRowsPerBand));
+            ParallelFor("FoliagePlacementRows", bands.Num(), [&](i32 band)
+                        {
+                const u32 first = window.Begin.y + static_cast<u32>(band) * kRowsPerBand;
+                for (u32 iz = first; iz < std::min(first + kRowsPerBand, window.End.y); ++iz)
+                    placeRow(iz, bands[band]); });
+            i32 total = out.Num();
+            for (const auto& band : bands)
+                total += band.Num();
+            out.Reserve(total);
+            for (const auto& band : bands)
+                out.Append(band);
+        }
+    } // namespace
 
     ClearingChange::ClearingChange(glm::vec2 extent)
         : m_Square(glm::max(extent, glm::vec2(1.0e-3f)) / static_cast<f32>(kSize))

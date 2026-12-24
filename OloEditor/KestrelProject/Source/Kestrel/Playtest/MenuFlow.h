@@ -7,6 +7,7 @@
 #include <chrono>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -20,11 +21,17 @@ namespace OloEngine
 //
 // Pause menu. Esc that no panel or tool consumed (Input::ConsumeKeyPress, the hook the HUD and
 // the build mode call) opens it after the simulation tick that saw the press. It pauses the
-// scene, so the simulation, its clock and every script stop, and offers Resume, Settings,
+// scene, so the simulation, its clock and every script stop, and offers Resume, Save (a save the
+// player names; a name the resort already uses is replaced only after a question), Settings, Keys,
 // Return to main menu and Quit. Return to main menu opens the launcher scene; the game scene is
-// stopped and released like any scene switch, so the next mode starts from its file.
+// stopped and released like any scene switch, so the next game starts from its file.
 namespace Kestrel
 {
+    namespace ResortSaves
+    {
+        class CurrentResort;
+        class Notice;
+    } // namespace ResortSaves
     class PlaytestShell;
     class SettingsScreen;
     namespace Menu
@@ -39,8 +46,7 @@ namespace Kestrel
         {
             None,
             // What the launcher should do for a scripted check, as if clicked.
-            NewSandbox,
-            FirstDescent,
+            NewGame,
             Continue,
         };
 
@@ -52,6 +58,13 @@ namespace Kestrel
         };
 
         void Start(const OloEngine::GameAppShellLaunch& launch);
+        // The running game's resort and the notice that shows what a save did. Both must outlive
+        // this object. Without them the pause menu cannot save.
+        void UseResort(ResortSaves::CurrentResort& resort, ResortSaves::Notice& notice)
+        {
+            m_Resort = &resort;
+            m_Notice = &notice;
+        }
         // From the shell's SceneChanged: `started` is the new running scene.
         void SceneStarted(OloEngine::Scene& started, bool onShell, bool onGame);
         [[nodiscard]] Step Frame(OloEngine::Scene& running, bool onShell, bool onGame, SettingsScreen& settings);
@@ -63,6 +76,34 @@ namespace Kestrel
         [[nodiscard]] bool ReturnRefused();
         // Esc and the other keys while paused. True when the key was the menu's.
         bool KeyPressed(OloEngine::KeyCode key, OloEngine::Scene& running, bool onGame, SettingsScreen& settings);
+
+        // The answer to a player who asks to close the game.
+        enum class CloseAnswer : u8
+        {
+            Close,
+            // A save is being written. The end of it asks again (Notice::OnEnded).
+            Wait,
+            // The last save failed and the player has not read why, or the save just asked for needs
+            // another look: the reason is on screen.
+            Stay,
+        };
+        // The one decision every way to close goes through: Quit, the window's close button, and
+        // a save that ends while a close waits for it. A save the player asked for and no frame
+        // has acted on yet starts first. It needs no later frame, because none runs while the
+        // window is minimized.
+        [[nodiscard]] CloseAnswer AskToClose(Menu::Ui& ui, bool onGame, SettingsScreen& settings,
+                                             std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
+        // Whether the last answer was Wait: the game closes when the save is written.
+        [[nodiscard]] bool ClosesAfterSave() const
+        {
+            return m_ClosesAfterSave;
+        }
+        // Whether a save that ends should ask again: a close waits for it, or Quit was clicked and
+        // no update has acted on it yet.
+        [[nodiscard]] bool WantsToClose() const
+        {
+            return m_ClosesAfterSave || m_Requested == PauseAction::Quit;
+        }
 
         [[nodiscard]] bool IsPaused() const
         {
@@ -78,10 +119,28 @@ namespace Kestrel
         {
             None,
             Resume,
+            OpenSave,
+            Save,
             Settings,
             MainMenu,
             Quit
         };
+
+        // The pause menu's own pages.
+        enum class Page : u8
+        {
+            Menu,
+            Save,
+            // "This name is already used": the save it would replace is m_Replacing.
+            Replace,
+            // The keys and what the mouse does.
+            Keys
+        };
+        void DrawSavePage(Menu::Ui& ui);
+        void DrawReplacePage(Menu::Ui& ui);
+        void DrawKeysPage(Menu::Ui& ui);
+        void SubmitName();
+        void SaveNamed(OloEngine::Scene& running);
 
         void Pause(OloEngine::Scene& running);
         void Resume(OloEngine::Scene& running);
@@ -91,19 +150,31 @@ namespace Kestrel
 
         PauseAction m_Requested = PauseAction::None;
         bool m_Paused = false;
+        // The scene Pause paused; it lives at least until it resumes or the main menu opens.
+        OloEngine::Scene* m_PausedScene = nullptr;
+        bool m_ClosesAfterSave = false;
+        Page m_Page = Page::Menu;
+        std::string m_Name;
+        bool m_NameSelected = false;
+        std::string m_NameError;
+        // A save the player asked for led to a question or an error: the frames it still has to be
+        // on screen before the game closes without that save.
+        u32 m_AnswerFramesOwed = 0;
+        std::optional<OloEngine::SaveFileInfo> m_Replacing;
         u64 m_PausedAt = 0;
         u32 m_PausedFrames = 0;
         // A return to the main menu is waiting for the shell; the error if it was refused.
         bool m_Returning = false;
         std::string m_ReturnError;
 
-        // --playtest-menu-roundtrip: New sandbox, First Descent, New sandbox, First Descent, each
-        // entered from the main menu and left through the pause menu.
+        // --playtest-menu-roundtrip: a new game four times, each entered from the main menu and left
+        // through the pause menu.
         bool m_RoundTrip = false;
         u32 m_Entry = 0;
         u32 m_Frames = 0;
         std::vector<std::string> m_StartDigests;
         std::vector<u64> m_StartEntities;
+        u32 m_ResortsOpened = 0; // of these, how many had a rating and a ski patrol (World::OpenResort)
         std::vector<u64> m_ShellEntities;
         using WallClock = std::chrono::steady_clock;
         WallClock::time_point m_Sampled{};
@@ -111,12 +182,11 @@ namespace Kestrel
         bool m_EscReleased = false;
         std::string m_RunningDigest;
         std::string m_PausedDigest;
-        bool m_StateMoved = false;
 
-        // --playtest-page=pause: New sandbox, then Esc, and the pause menu stays open (captures).
+        // --playtest-page=pause: New game, then Esc, and the pause menu stays open (captures).
         bool m_HoldPause = false;
 
-        // --playtest-save-load: New sandbox, run, pause, quick-save, quit. --playtest-save-load-check:
+        // --playtest-save-load: New game, run, pause, quick-save, quit. --playtest-save-load-check:
         // Continue from the main menu and log the loaded state for the harness to compare.
         struct SaveOutcome
         {
@@ -128,6 +198,8 @@ namespace Kestrel
         bool m_SaveLoadCheck = false;
         bool m_SaveQueued = false;
         std::shared_ptr<SaveOutcome> m_SaveOutcome;
+        ResortSaves::CurrentResort* m_Resort = nullptr;
+        ResortSaves::Notice* m_Notice = nullptr;
 
         // --playtest-settings changes and saves; --playtest-settings-check reads them back.
         bool m_SettingsChange = false;

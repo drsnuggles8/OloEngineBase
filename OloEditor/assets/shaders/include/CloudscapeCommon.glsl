@@ -31,7 +31,7 @@ layout(std140, binding = 53) uniform CloudscapeData {
     vec4 u_CloudLight;      // x = sun scale, y = ambient scale, z = multi-scatter, w = powder
     vec4 u_CloudMisc;       // x = temporal blend, y = frame index, z = shadow strength, w = enabled
     vec4 u_CloudSunDir;     // xyz = toward the active directional body (sun/moon), w = night blend
-    vec4 u_CloudSunColor;   // rgb = directional colour * intensity, w = unused
+    vec4 u_CloudSunColor;   // rgb = directional colour * intensity, w = ground fade [0,1] (#2151)
     vec4 u_CloudAmbient;    // rgb = ambient (sky) colour estimate, w = unused
 };
 
@@ -156,6 +156,20 @@ float cloudBeerPowder(float opticalDepth, float powderStrength)
     float beer = exp(-opticalDepth);
     float powder = 1.0 - exp(-2.0 * opticalDepth);
     return beer * mix(1.0, powder, clamp(powderStrength, 0.0, 2.0) * 0.5);
+}
+
+// How far the clouds in front of scene geometry fade for a camera at this
+// absolute height (issue #2151): 0 well below the layer, so a view from below is
+// unchanged, then a ramp to the authored amount that ends at the layer's base.
+// There is no cloud below the camera until then. A ramp that began at the base
+// left the camera in unfaded cloud for the few frames a zoom takes to cross it,
+// and the picture flashed grey. Seen from inside the ramp, only a summit that
+// stands in the clouds shows the difference.
+const float kCloudGroundFadeBand = 0.05;
+float cloudGroundFade(float cameraWorldY)
+{
+    float heightAboveBase = (cameraWorldY - u_CloudLayer.x) * u_CloudLayer.z;
+    return u_CloudSunColor.w * smoothstep(-kCloudGroundFadeBand, 0.0, heightAboveBase);
 }
 
 // Ray/slab intersection with the cloud layer. Returns (tEnter, tExit) along

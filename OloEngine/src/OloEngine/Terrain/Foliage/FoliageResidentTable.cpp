@@ -298,6 +298,16 @@ namespace OloEngine
         m_Buffer.Reset();
     }
 
+    void FFoliageResidentTable::ReleaseRetired(u64 frame)
+    {
+        for (i32 i = m_Retired.Num() - 1; i >= 0; --i)
+            if (m_RetiredAt[i] + FFoliageTileResidency::kKeepFrames < frame)
+            {
+                m_Retired.RemoveAtSwap(i);
+                m_RetiredAt.RemoveAtSwap(i);
+            }
+    }
+
     bool FFoliageResidentTable::Allocate()
     {
         const u64 bytes = m_Source->GetChunkBytes() + static_cast<u64>(m_Residency.GetPoolRows()) * sizeof(FFoliageTreeRow);
@@ -414,7 +424,10 @@ namespace OloEngine
                                        std::span<const FFoliageTileResidency::FEye> eyes, u64 frame)
     {
         OLO_PROFILE_FUNCTION();
+        // The outgoing buffer may have been drawn from until now, whether or not anyone called Require.
+        m_LastFrame = std::max(m_LastFrame, frame);
         SetSource(source);
+        ReleaseRetired(frame);
         if (!source || source->GetHeader().RowCount == 0)
             return false;
         m_Residency.Reset(*source);
@@ -442,14 +455,14 @@ namespace OloEngine
         return true;
     }
 
-    bool FFoliageResidentTable::CreateWhole(const Ref<FFoliageTreeTable>& source)
+    bool FFoliageResidentTable::CreateWhole(const Ref<FFoliageTreeTable>& source, u64 frame)
     {
         if (!source)
             return false;
         TArray<f32> reaches;
         reaches.Init(std::numeric_limits<f32>::max(), source->GetLayers().Num());
         const FFoliageTileResidency::FEye anywhere;
-        return Create(source, { reaches.GetData(), static_cast<sizet>(reaches.Num()) }, { &anywhere, 1 }, 0) &&
+        return Create(source, { reaches.GetData(), static_cast<sizet>(reaches.Num()) }, { &anywhere, 1 }, frame) &&
                Advance(std::numeric_limits<u64>::max());
     }
 
@@ -490,12 +503,7 @@ namespace OloEngine
         if (!IsValid())
             return false;
         m_LastFrame = frame;
-        for (i32 i = m_Retired.Num() - 1; i >= 0; --i)
-            if (m_RetiredAt[i] + FFoliageTileResidency::kKeepFrames < frame)
-            {
-                m_Retired.RemoveAtSwap(i);
-                m_RetiredAt.RemoveAtSwap(i);
-            }
+        ReleaseRetired(frame);
         // The poses from before a rebuild are read in the first frame that draws it, which can be
         // many frames after the rebuild started to fill this table.
         if (m_FirstUse == 0)

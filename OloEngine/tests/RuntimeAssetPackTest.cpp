@@ -47,6 +47,7 @@
 #include "OloEngine/Serialization/FileStream.h"
 #include "OloEngine/Task/NamedThreads.h"
 #include "OloEngine/Task/Scheduler.h"
+#include "TestPaths.h"
 
 #include <chrono>
 #include <filesystem>
@@ -195,6 +196,33 @@ TEST(RuntimeAssetPackTest, CrowdSettingsAndMemberPhasesSurviveYamlAndPack)
         EXPECT_EQ(placements[0].StableID, member.StableID);
         EXPECT_EQ(placements[0].GetCrowdClipIndex(), 2);
     }
+}
+
+// KESTREL turns the cloud ground fade on in its scene file: the shipped game reads that scene from a
+// pack, and a lost value would silently bring the clouds back (#2151).
+TEST(RuntimeAssetPackTest, CloudGroundFadeSurvivesCookingAScene)
+{
+    auto scene = Scene::Create();
+    PostProcessSettings authored;
+    authored.CloudGroundFade = 0.625f;
+    scene->SetPostProcessSettings(authored);
+
+    const SceneAssetSerializer assets;
+    const auto path = OloEngine::Tests::TempFile("cloud_fade_scene_blob.bin");
+    AssetSerializationInfo cooked{};
+    {
+        FileStreamWriter writer(path);
+        ASSERT_TRUE(writer.IsStreamGood());
+        ASSERT_TRUE(assets.SerializeToAssetPack(scene, writer, cooked));
+    }
+    FileStreamReader reader(path);
+    AssetPackFile::SceneInfo info{};
+    info.Handle = static_cast<AssetHandle>(0x2151u);
+    info.PackedOffset = cooked.Offset;
+    info.PackedSize = cooked.Size;
+    const Ref<Scene> packed = assets.DeserializeSceneFromAssetPack(reader, info);
+    ASSERT_TRUE(packed);
+    EXPECT_FLOAT_EQ(packed->GetPostProcessSettings().CloudGroundFade, 0.625f);
 }
 
 TEST(RuntimeAssetPackTest, SceneRegistryPathsLoadAndSaveUnderTheProjectRoot)

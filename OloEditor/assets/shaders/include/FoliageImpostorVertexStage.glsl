@@ -146,12 +146,15 @@ void main()
     float lodDist = distance(instWorldPivot, u_MeshViewPos.xyz);
     float lodPrevDist = distance(instWorldPrev, u_PrevMeshViewPos.xyz);
     float instanceSeed = plant.seed;
-    float densityAlpha = foliageDensityAlphaAt(u_LodTransition0, u_LodTransition1, instanceSeed, lodDist) *
-                         foliageScreenSizeAlpha(lodDist, height * scale, u_InteractionParams.w);
-    float lodScale = foliageDensityScaleAt(u_LodTransition0, u_LodTransition1, lodDist);
+    vec2 lodFade = foliagePlantFadeAt(u_LodTransition0, u_LodTransition1, instanceSeed, lodDist, u_MeshViewPos.w,
+                                      u_PrevMeshViewPos.w, height * scale, u_InteractionParams.w);
+    float densityAlpha = lodFade.x;
+    float lodScale = lodFade.y;
     // The previous frame's compensation, so the growth reaches this card's
     // motion vector too — see the twin note in FoliageInstanceVertexStage.glsl.
-    float lodScalePrev = foliageDensityScaleAt(u_LodTransition0, u_LodTransition1, lodPrevDist);
+    float lodScalePrev = foliagePlantFadeAt(u_LodTransition0, u_LodTransition1, instanceSeed, lodPrevDist, u_MeshViewPos.w,
+                                            u_PrevMeshViewPos.w, height * scale, u_InteractionParams.w)
+                             .y;
     scale *= lodScale;
     // The thinning alpha travels with the seed the dither needs.
     v_LodSeedFade = vec2(instanceSeed, densityAlpha);
@@ -169,17 +172,15 @@ void main()
     // the same parameters those stages use — the impostor is one rung of the
     // same ladder, and a stage that sized its own band would leave a stretch
     // where both rungs are opaque.
-    v_MeshCoverage = foliageLevelShare(0.0,
-                                       foliageMeshShares(lodDist, lodPrevDist, vec2(u_MeshViewPos.w, u_PrevMeshViewPos.w),
-                                                         u_MeshParams.yz, instanceSeed, foliageLodSpread(u_LodTransition1),
-                                                         foliageLodHysteresis(u_LodTransition1)));
+    float levelShare = foliageLevelShare(0.0,
+                                         foliageMeshShares(lodDist, lodPrevDist, u_MiddleBand.xy, u_MeshParams.yz, instanceSeed,
+                                                           foliageLodSpread(u_LodTransition1), foliageLodHysteresis(u_LodTransition1)));
     // Anchor the card on the MESH CENTRE, because that is what the bake framed:
     // ImpostorBaker centres each tile on the source mesh's bounding-box centre
     // and spans +-u_ImpostorParams1.y around it, so the card's centre has to
     // land on that same point in world space or the tree floats inside its own
-    // card. The meshes are authored base-at-origin (pine.obj spans y in [0,1])
-    // and the near path already relies on that (`localPos.y *= height * scale`
-    // in Foliage_Instance.glsl), so the centre is half the drawn height up.
+    // card. For a tree that is about half its height up; a rock face reaches
+    // underground and leans, so its middle lies elsewhere and turns with it.
     //
     // This offset by `radius` instead, which was indistinguishable while radius
     // was the UNIT-mesh radius (~0.5 m). The moment radius became
@@ -188,7 +189,7 @@ void main()
     // the sky. The card's BOTTOM stayed on the terrain, so the card extent
     // looked right and only its contents floated, which is what made this read
     // as a placement bug rather than an anchoring one.
-    vec3 cardCenter = instWorld + vec3(0.0, 0.5 * height * scale, 0.0);
+    vec3 cardCenter = instWorld + foliageInstanceRotation(rotation) * u_ImpostorAnchor.xyz * (height * scale);
 
     // Far field retains coherent whole-card trunk/branch motion. Fine leaf
     // flutter is baked away; the near mesh remains its detailed consumer.
@@ -199,7 +200,7 @@ void main()
     vec3 prevInstWorld = (plant.previousModel * vec4(plant.previousPositionScale.xyz, 1.0)).xyz;
     float previousSize = plant.previousRotationHeight.y * plant.previousPositionScale.w * lodScalePrev;
     vec3 cardCenterPrev = prevInstWorld +
-                          vec3(0.0, 0.5 * previousSize, 0.0) +
+                          foliageInstanceRotation(plant.previousRotationHeight.x) * u_ImpostorAnchor.xyz * previousSize +
                           mat3(plant.previousModel) * sway.Previous;
 
     // Camera-facing basis. u_CameraPosition is treated in the same space as the
@@ -237,6 +238,18 @@ void main()
     vec2 previousOffset = (a_TexCoord - 0.5) * (2.0 * u_ImpostorParams1.y * previousSize) * cardCrop;
     vec3 cardWorldPrev = foliageImpostorPoint(cardCenterPrev, u_PrevMeshViewPos.xyz, previousOffset);
 
+    // The card's side of the solid hand-over's line: the same height, on the same
+    // plane, the mesh stages find through the view ray (foliageSweepCoordinate).
+    v_MeshCoverage = foliageHandover(u_LodTransition0, levelShare, cardWorld, instWorldPivot, cardCenterCur + toCam, height * scale);
+
+#ifndef OLO_FOLIAGE_SHADOW
+    // A rock face is half in the ground, and the flat card through its middle would lose what
+    // stands out. Drawn towards the eye it covers the same pixels, in front of the slope. An
+    // orthographic view has no eye point to go towards.
+    if (u_ImpostorAnchor.w > 0.5 && u_Projection[3][3] < 0.5)
+        cardWorld = u_CameraPosition + (cardWorld - u_CameraPosition) * (1.0 - min(0.12 * radius / max(length(toCam), 1e-3), 0.5));
+#endif
+
     v_CardWorld = cardWorld;
     #ifndef OLO_FOLIAGE_SHADOW
     v_PrevCardWorld = cardWorldPrev;
@@ -260,7 +273,7 @@ void main()
     // cull to have dropped the row, and a fully transparent card still pays
     // the atlas fetches and the parallax march. A plant one of the meshes covers
     // whole is collapsed for the same reason: every fragment would discard.
-    if (densityAlpha <= 0.0 || foliageLevelIsEmpty(false, v_MeshCoverage))
+    if (densityAlpha <= 0.0 || foliageLevelIsEmpty(false, levelShare))
     {
         gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
     }

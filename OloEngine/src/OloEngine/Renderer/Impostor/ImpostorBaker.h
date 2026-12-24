@@ -38,7 +38,7 @@ namespace OloEngine
     // Result of an octahedral impostor bake (issue #433). Two atlases sharing
     // one N*N tile grid: Albedo (rgb + coverage) and NormalDepth (object-space
     // normal + card-relative depth). Center/Radius are the object-space framing
-    // used per tile; the runtime card shader needs Radius (and centre.y) to size
+    // used per tile; the runtime card shader needs Radius and Center to size
     // and place the billboard.
     struct ImpostorAtlas
     {

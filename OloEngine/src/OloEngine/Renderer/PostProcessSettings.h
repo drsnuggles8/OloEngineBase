@@ -144,7 +144,8 @@ namespace OloEngine
         None = 0,
         Reinhard = 1,
         ACES = 2,
-        Uncharted2 = 3
+        Uncharted2 = 3,
+        AgX = 4 // Blender's default view, for scenes whose models are judged there (include/AgXToneMapping.glsl)
     };
 
     // AO technique selector
@@ -261,6 +262,14 @@ namespace OloEngine
 
         // FXAA
         bool FXAAEnabled = false;
+
+        // Fades the volumetric clouds that lie between a camera inside or above
+        // the cloud layer and the scene's geometry (issue #2151): 0 = clouds hide
+        // the ground, 1 = the ground is clear. Clouds seen against the sky stay,
+        // and a camera below the layer sees no change. Meant for a game played
+        // from above, like a strategy camera. Authored in the scene; a save game
+        // keeps the live scene's value (RestoreSceneState).
+        f32 CloudGroundFade = 0.0f;
 
         // Depth of Field
         bool DOFEnabled = false;
@@ -976,6 +985,13 @@ namespace OloEngine
         s.CASSharpness = std::clamp(finite(s.CASSharpness, 0.5f), 0.0f, 1.0f);
     }
 
+    // Clamp the cloud ground fade to its fraction. Call after loading settings
+    // from disk: a NaN would reach every geometry pixel of the cloud composite.
+    inline void SanitizeCloudGroundFade(PostProcessSettings& s) noexcept
+    {
+        s.CloudGroundFade = std::isfinite(s.CloudGroundFade) ? std::clamp(s.CloudGroundFade, 0.0f, 1.0f) : 0.0f;
+    }
+
     // Clamp the sphere-proxy AO parameters to a finite, sane range (issue #710).
     // Call after loading settings from disk, per the CLAUDE.md rule that floats
     // read from external data are validated with std::isfinite. The clamps are
@@ -1258,6 +1274,53 @@ namespace OloEngine
     static_assert(sizeof(ContactShadowUBOData) % 16 == 0, "ContactShadowUBOData must be 16-byte aligned for std140");
     static_assert(sizeof(ContactShadowUBOData) == 272, "ContactShadowUBOData std140 size drifted — update PostProcess_ContactShadow.glsl layout");
     // Snow rendering settings (scene-level, separate from PostProcess)
+    // How one kind of snow looks (issue #2165). Six of these describe a mountain;
+    // the ground's snow state mixes them per pixel (include/SnowSurface.glsl).
+    struct SnowSurfaceLook
+    {
+        glm::vec3 Albedo = glm::vec3(0.9f);
+        // Also decides the sparkle: loose crystals (rough) glint, crust and wet
+        // snow (smooth) shine instead. The deferred light pass knows only this.
+        f32 Roughness = 0.8f;
+        f32 Relief = 1.0f; // Multiplier on this kind's ripples, tracks or pits
+
+        bool operator==(const SnowSurfaceLook&) const = default;
+    };
+
+    // Snow whose depth and condition come from a map the game publishes
+    // (Scene::SetSnowSurface, Snow/SnowSurfaceMap.h) instead of from height and
+    // slope alone. It acts only while a map is published, and does not need
+    // SnowSettings::Enabled, which is the procedural cover's own switch.
+    struct SnowSurfaceSettings
+    {
+        bool Enabled = false;
+
+        SnowSurfaceLook Powder{ glm::vec3(0.93f, 0.94f, 0.95f), 0.90f, 1.0f };
+        SnowSurfaceLook Packed{ glm::vec3(0.87f, 0.89f, 0.91f), 0.78f, 1.0f }; // wind-packed and settled
+        SnowSurfaceLook Groomed{ glm::vec3(0.90f, 0.91f, 0.92f), 0.70f, 1.0f };
+        SnowSurfaceLook Tracked{ glm::vec3(0.83f, 0.85f, 0.88f), 0.80f, 1.0f }; // skied out
+        SnowSurfaceLook Ice{ glm::vec3(0.66f, 0.73f, 0.79f), 0.24f, 1.0f };
+        SnowSurfaceLook Wet{ glm::vec3(0.74f, 0.76f, 0.78f), 0.46f, 1.0f };
+
+        // Surfaces steeper than this shed their snow (normal.y, on the height
+        // map's own normal): full cover above SlopeStart, bare rock below SlopeFull.
+        f32 SlopeStart = 0.66f;
+        f32 SlopeFull = 0.50f;
+        // Metres of snow at which ground of ordinary roughness is half covered.
+        // Above roughly three times this nothing shows through.
+        f32 HalfCoverDepth = 0.06f;
+
+        f32 WindDirectionDegrees = 90.0f; // The way the prevailing wind blows, from world +Z toward +X
+        f32 CorduroySpacing = 0.045f;     // Metres between a groomer's comb lines
+        f32 GroomerWidth = 5.5f;          // Metres per groomer pass
+
+        // How much of a published canopy load the foliage shows, and the crown's snow colour.
+        f32 TreeSnow = 1.0f;
+        glm::vec3 TreeAlbedo = glm::vec3(0.90f, 0.92f, 0.94f);
+
+        bool operator==(const SnowSurfaceSettings&) const = default;
+    };
+
     struct SnowSettings
     {
         bool Enabled = false;
@@ -1298,6 +1361,9 @@ namespace OloEngine
         f32 SSSBlurRadius = 2.0f;
         f32 SSSBlurFalloff = 1.0f;
 
+        // Snow from a published map (issue #2165)
+        SnowSurfaceSettings Surface;
+
         bool operator==(const SnowSettings&) const = default;
     };
 
@@ -1312,8 +1378,29 @@ namespace OloEngine
         glm::vec4 SSSColorAndIntensity = glm::vec4(0.4f, 0.6f, 0.9f, 0.6f);
         // vec4(SparkleIntensity, SparkleDensity, SparkleScale, NormalPerturbStrength)
         glm::vec4 SparkleParams = glm::vec4(0.8f, 80.0f, 1.0f, 0.25f);
-        // vec4(Enabled, WindDriftFactor, pad, pad)
+        // vec4(AnySnow, WindDriftFactor, map published and enabled, procedural cover enabled)
         glm::vec4 Flags = glm::vec4(0.0f);
+
+        // The published map (issue #2165). uv = (dot(MapU.xyz, (x, z, 1)), dot(MapV.xyz, (x, z, 1)))
+        // in ABSOLUTE world metres. MapU.w / MapV.w: state cells across / down.
+        glm::vec4 MapU = glm::vec4(0.0f);
+        glm::vec4 MapV = glm::vec4(0.0f);
+        // vec4(max encoded depth, radians per pixel, detail level, run map cells across)
+        glm::vec4 MapInfo = glm::vec4(0.0f);
+        // vec4(x, z of the wind direction, lowest Y, highest Y of OutsideDepth)
+        glm::vec4 WindAndOutside = glm::vec4(0.0f);
+        // Metres of snow at eight heights, for ground outside the map
+        glm::vec4 OutsideDepth[2] = {};
+        // vec4(SlopeStart, SlopeFull, HalfCoverDepth, GroomerWidth)
+        glm::vec4 SurfaceShape = glm::vec4(0.0f);
+        // vec4(CorduroySpacing, powder, wetness, canopy load outside the map)
+        glm::vec4 SurfaceShape2 = glm::vec4(0.0f);
+        // vec4(TreeAlbedo.rgb, TreeSnow)
+        glm::vec4 TreeSnow = glm::vec4(0.0f);
+        // Powder, Packed, Groomed, Tracked, Ice, Wet: vec4(Albedo.rgb, Roughness)
+        glm::vec4 Look[6] = {};
+        // The same six kinds' Relief: vec4(Powder, Packed, Groomed, Tracked), vec4(Ice, Wet, pad, pad)
+        glm::vec4 LookRelief[2] = {};
 
         static constexpr u32 GetSize()
         {

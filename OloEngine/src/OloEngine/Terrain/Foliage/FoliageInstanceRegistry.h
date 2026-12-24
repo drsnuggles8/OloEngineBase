@@ -195,19 +195,17 @@ namespace OloEngine
         [[nodiscard]] auto operator==(const FoliagePlacementKey&) const -> bool = default;
     };
 
-    struct FoliagePlacementKeyHash
+    // The order the generator emits a layer's cells in: row by row.
+    [[nodiscard]] constexpr bool FoliagePlacementPrecedes(const FoliagePlacementKey& a, const FoliagePlacementKey& b)
     {
-        [[nodiscard]] sizet operator()(const FoliagePlacementKey& k) const noexcept
-        {
-            // Collisions are harmless: the map compares full keys on top of
-            // this, so two colliding placements stay two placements.
-            u64 h = k.m_PlacementSignature;
-            h ^= static_cast<u64>(k.m_LayerKey) + 0x9E3779B97F4A7C15ull + (h << 6) + (h >> 2);
-            h ^= static_cast<u64>(k.m_CellX) + 0x9E3779B97F4A7C15ull + (h << 6) + (h >> 2);
-            h ^= static_cast<u64>(k.m_CellZ) + 0x9E3779B97F4A7C15ull + (h << 6) + (h >> 2);
-            return static_cast<sizet>(h);
-        }
-    };
+        if (a.m_LayerKey != b.m_LayerKey)
+            return a.m_LayerKey < b.m_LayerKey;
+        if (a.m_PlacementSignature != b.m_PlacementSignature)
+            return a.m_PlacementSignature < b.m_PlacementSignature;
+        if (a.m_CellZ != b.m_CellZ)
+            return a.m_CellZ < b.m_CellZ;
+        return a.m_CellX < b.m_CellX;
+    }
 
     // The material an instance is associated with. Interned by the registry so
     // thousands of instances share one descriptor and carry a 4-byte key.
@@ -307,11 +305,13 @@ namespace OloEngine
         // m_LocalBounds through the terrain transform. Recomputed when the
         // transform changes; no instance is invalidated by a terrain move.
         BoundingBox m_WorldBounds;
-        TArray<FoliageInstanceId> m_Instances;
+        // Two inline: a forest's trees stand one or two to a group, and half a
+        // million groups with two heap blocks each is most of a rebuild.
+        TArray<FoliageInstanceId, TInlineAllocator<2>> m_Instances;
         // Parallel to m_Instances: each id's index into the registry's records,
         // rebuilt with them (#1533). A per-frame consumer walks these instead
         // of a hash lookup per plant -- 216k a frame for the showcase lawn.
-        TArray<u32> m_RecordIndices;
+        TArray<u32, TInlineAllocator<2>> m_RecordIndices;
         u32 m_RepresentedCount = 0;
         u32 m_UnsupportedCount = 0;
     };
@@ -461,7 +461,7 @@ namespace OloEngine
 
         [[nodiscard]] bool IsLive(FoliageInstanceId id) const
         {
-            return m_ById.contains(id);
+            return Find(id) != nullptr;
         }
 
         // Issued once and no longer live. Cheap because ids are monotonic, so
@@ -567,14 +567,19 @@ namespace OloEngine
             }
         };
 
+        // The previous generation's record for this placement, each at most once.
+        [[nodiscard]] const FoliageInstanceRecord* TakePrevious(const FoliagePlacementKey& key);
         [[nodiscard]] u32 AcquireLayerKey(const std::string& name, u32 nameOrdinal);
         [[nodiscard]] FoliageMaterialKey InternMaterial(const FoliageLayer& layer);
         void RebuildGroups();
         void RecomputeWorldBounds();
 
         TArray<FoliageInstanceRecord> m_Records;
-        std::unordered_map<FoliageInstanceId, u32> m_ById;                                   // id -> index into m_Records
-        std::unordered_map<FoliagePlacementKey, u32, FoliagePlacementKeyHash> m_ByPlacement; // -> index into m_Records
+        // Indices into m_Records, sorted by id and by placement. Sorted arrays and
+        // not hash maps: a rebuild fills both for every plant, the generator emits
+        // cells in order, and a forest has hundreds of thousands of them.
+        TArray<u32> m_ById;
+        TArray<u32> m_ByPlacement;
         TArray<FoliageSpatialGroup> m_Groups;
         u64 m_GroupMemberBytes = 0;
         TArray<FoliageMaterialDesc> m_Materials;
@@ -598,22 +603,26 @@ namespace OloEngine
         FoliageRegistryDelta m_LastDelta;
 
         // ── Transient generation state ───────────────────────────────────
-        // Last generation's placement -> (id, state hash, local pose):
-        // survival needs the id and "did it change" needs one hash, and a
-        // foliage system can hold tens of thousands of records that would
-        // otherwise be copied wholesale every regenerate.
-        struct PreviousRecord
-        {
-            FoliageInstanceId m_Id = kInvalidFoliageInstanceId;
-            u64 m_StateHash = 0;
-            GPUScenePlantPose m_Pose;
-        };
-        std::unordered_map<FoliagePlacementKey, PreviousRecord, FoliagePlacementKeyHash> m_Previous;
+        // The last generation, moved here with its placement index. What is not
+        // taken by EndGeneration has retired.
+        TArray<FoliageInstanceRecord> m_Previous;
+        TArray<u32> m_PreviousByPlacement;
+        TArray<bool> m_PreviousTaken; // by position in m_PreviousByPlacement
+        i32 m_PreviousCursor = 0;     // the position after the one taken last
+
+        // ── Transient edit state (BeginEdit to EndEdit) ──────────────────
+        // Records keep their place until EndEdit: the removed ones are still there, named
+        // here, and those that came back follow m_EditFirstAdded. So the two indices stay
+        // sorted, and are brought up to date in one pass whatever the size of the edit.
+        TArray<u32> m_EditRemoved; // record indices, sorted
+        i32 m_EditFirstAdded = -1; // below 0: no edit is open
         // Cell -> group, built by the first AddPlant of an edit.
         std::unordered_map<GroupKey, u32, GroupKeyHash> m_EditGroups;
         void CountRepresentation(FoliageRepresentation representation, i32 by);
         [[nodiscard]] static GroupKey GroupOf(const FoliageInstanceRecord& record);
-
+        // The record index of a live plant, or below 0.
+        [[nodiscard]] i32 IndexOf(FoliageInstanceId id) const;
+        [[nodiscard]] bool IsRemovedByEdit(u32 index) const;
         bool m_Generating = false;
         bool m_InLayer = false;
         // Per layer index, its ordinal among layers sharing its name.

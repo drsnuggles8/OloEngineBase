@@ -24,6 +24,7 @@
 #include "OloEngine/Renderer/StorageBuffer.h"
 #include "OloEngine/Renderer/VertexBuffer.h"
 #include "OloEngine/Terrain/Foliage/FoliageGPUCuller.h"
+#include "TestPaths.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <gtest/gtest.h>
@@ -37,10 +38,6 @@
 #include <span>
 #include <sstream>
 #include <string>
-
-#ifndef OLO_TEST_EDITOR_ROOT
-#error "OLO_TEST_EDITOR_ROOT must be defined by the test target's CMake — see OloEngine/tests/CMakeLists.txt"
-#endif
 
 namespace OloEngine::Tests
 {

@@ -73,5 +73,8 @@ namespace OloEngine
         [[nodiscard]] bool Contains(glm::vec2 point) const;
     };
 
+    // Whether the corridor's round-ended strip can touch the square of this half
+    // size. Conservative: it compares bounding boxes.
+    [[nodiscard]] bool MayReach(const ForestCorridor& corridor, glm::vec2 centre, f32 halfSize);
     [[nodiscard]] bool IsForestCleared(std::span<const ForestCorridor> corridors, glm::vec2 point);
 } // namespace OloEngine

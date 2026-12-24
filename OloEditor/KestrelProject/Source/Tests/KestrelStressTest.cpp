@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <limits>
 #include <string_view>
@@ -39,6 +40,16 @@ namespace Kestrel::Tests
     using namespace OloEngine;
 
 #ifdef _WIN32
+    TEST(KestrelStress, AReportNamesTheComputerItWasMadeOn)
+    {
+        const MachineIdentity machine = ReadMachineIdentity();
+        EXPECT_FALSE(machine.Processor.empty());
+        EXPECT_FALSE(machine.Processor.starts_with(' ') || machine.Processor.ends_with(' ')) << '[' << machine.Processor << ']';
+        EXPECT_GT(machine.LogicalProcessors, 0u);
+        EXPECT_GT(machine.PhysicalRamBytes, 1ull << 30);
+        EXPECT_TRUE(machine.Windows.starts_with("10.0.")) << machine.Windows;
+    }
+
     TEST(KestrelStress, EachViewExcludesItsOwnLoadAndWarmupIntervals)
     {
         BenchmarkPass start;
@@ -79,6 +90,11 @@ namespace Kestrel::Tests
                 EXPECT_FLOAT_EQ(style.Text[i], theme.Text[i]);
                 EXPECT_FLOAT_EQ(style.Accent[i], theme.Accent[i]);
             }
+            // The poster is the same in every theme (#2208), and its band lies inside it.
+            EXPECT_TRUE(std::filesystem::is_regular_file(style.Picture)) << style.Picture.string();
+            EXPECT_LT(style.PictureBand.x, style.PictureBand.z);
+            EXPECT_LT(style.PictureBand.y, style.PictureBand.w);
+            EXPECT_LE(style.PictureBand.w, 1.0f);
         }
     }
 

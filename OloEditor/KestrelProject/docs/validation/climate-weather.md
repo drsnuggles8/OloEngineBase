@@ -87,6 +87,18 @@ calendar's own solar hour, except while it catches up after an as-fast-as-possib
 the sky and its ambient light change without steps
 ([simulation clock](simulation-clock.md#presentation)).
 
+The strategy camera enters the cloud deck about 2 km from the valley and flies above it up to
+17 km. `KestrelStart.olo` sets `CloudGroundFade: 1.0` (#2151), so the clouds between the camera
+and the ground fade over the last 55 m below the deck (5% of its height) and are gone when the camera reaches it. The mountain, the buildings and the
+map overlays stay visible at every distance. Clouds beyond the edge of the terrain stay, a view
+from below the deck does not change, and the deck still shades the ground. The setting is
+presentation only: saves do not carry it, and a loaded save takes the scene's value.
+
+The strategy camera has no lens that gets wet: `KestrelStart.olo`, `KestrelShell.olo` and
+`KestrelStress.olo` switch the flakes and streaks across the picture off, and a change from rain to
+snow keeps them off (#2204). The mountains shade the valley at their true size. Around midwinter the
+base lies in their shadow for much of the day, so its snow is evenly dark then.
+
 ## Verification
 
 `KestrelClimateNormals.StationTemperaturePrecipitationAndSnowVariabilityMatchObservations`
@@ -95,6 +107,15 @@ gradient. Its limits are 0.5 °C for monthly means, 15% for daily SD, 25% for mo
 for seasonal snowfall means and SD, 12% for precipitation means and 5% for wind means. It checks
 December–February inversions within eight percentage points of the measured fraction and
 compares modeled and observed fresh-snow relative spread within 0.20.
+
+`KestrelCloudFadeVisualEvidence` captures the resort from 0.5 to 17 km in clear, overcast and
+snowing weather, with and without the fade. Run it with `OLO_KESTREL_CLOUD_FADE_VISUAL=gl` or
+`vulkan` in its own process.
+
+`KestrelClearPictureVisualEvidence` captures 3840 × 2160 pictures of the forest near the first lift
+from strategy distance, 50 m and 10 m, clear and snowing, on every preset. It also films the trees
+from 60 to 1,500 m and follows the shade at the lift's top through a January day. Run it with
+`OLO_KESTREL_CLEAR_PICTURE_VISUAL=gl` or `vulkan` in its own process.
 
 The weather scene tests cover speed and advance invariance, save/load, the map frame and a
 pinned terrain sample. `ClimateTest` verifies the hourly mass balance and forecast behavior.

@@ -162,21 +162,29 @@ namespace OloEngine::FoliagePlacement
                        f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
                        TArray<Placement>& out, bool keepCleared = false);
 
-    // Generator cells, half open.
-    struct CellRange
+    // Cells [Begin, End) of the layer's own grid, which starts at the terrain's corner.
+    struct CellWindow
     {
-        u32 X0 = 0;
-        u32 Z0 = 0;
-        u32 X1 = 0;
-        u32 Z1 = 0;
+        glm::uvec2 Begin{ 0u };
+        glm::uvec2 End{ 0u };
     };
+
     // Appends the plants of some cells, each exactly as GenerateLayer places it.
     void GenerateCells(const FoliageLayer& layer, u32 layerIndex,
                        const TArray<f32>& heights, u32 resolution,
                        const MaskSnapshot& masks,
                        f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
-                       const TArray<CellRange>& cells,
+                       const TArray<CellWindow>& cells,
                        TArray<Placement>& out, bool keepCleared = false);
+
+    // The plants of one window of a ground-cover layer (FoliageLayer::CoverRadius),
+    // exactly those the whole layer would have there. Reads the terrain's own
+    // masks in place, so it costs what the window holds. `exclusion` holds one
+    // byte per splatmap texel for `exclusionChannel`, or is empty. `out` is cleared.
+    void GenerateCover(const FoliageLayer& layer, u32 layerIndex, const TerrainData& terrain, const TerrainMaterial* material,
+                       u32 exclusionChannel, const TArray<u8>& exclusion,
+                       f32 worldSizeX, f32 worldSizeZ, f32 heightScale, const CellWindow& window,
+                       TArray<Placement>& out);
 
     // Where a construction edit can have removed a plant or given one back: a map of
     // kSize x kSize squares over the terrain.

@@ -80,8 +80,15 @@ namespace OloEngine
     // v58 (#1929): authored runtime UI bindings, styles and tooltips.
     // v59: UI shapes, vector icons and segmented bars (#2078).
     // v60 (#2086): CrowdAnimationComponent::m_ShadowCascadeMask.
-    // v61 (#2092): FoliageLayer middle mesh, tree kinds and forest edge width.
-    static constexpr u32 kSaveGameFormatVersion = 61;
+    // v61 (#2166): TerrainLayerRule::SlopeNoiseDeg.
+    // v62 (#2166): FoliageLayer::CoverRadius.
+    // v65 (#2215): the directional light's texel normal bias and first cascade (63 and 64 belong to open branches).
+    // v66 (#2204, #2095): FoliageLayer::LodSolidFade; UI outlines, painted lines, wrapped text
+    //     and counted icons. An older save would also bring back the precipitation lens
+    //     effects its scene now turns off.
+    // v67 (#2166): FoliageLayer::FaceDownhill and FollowsForest.
+    // v68 (#2092, #2093): FoliageLayer middle mesh, tree kinds, forest edge width and least height on the screen.
+    static constexpr u32 kSaveGameFormatVersion = 68;
     static constexpr u32 kSaveGameHeaderSize = 128;
 
     // Compression flags (stored in Header.Flags)

@@ -107,6 +107,27 @@ FoliageTree oloTreeDecode(uint chunkWord, uint slot)
     return tree;
 }
 
+// The normal of one corner of a ground-cover chunk: x | z << 8, each a byte for -1 to 1.
+vec3 oloTreeCornerNormal(uint packed)
+{
+    vec2 side = vec2(packed & 0xffu, (packed >> 8u) & 0xffu) / 127.5 - 1.0;
+    return vec3(side.x, sqrt(max(1.0 - dot(side, side), 0.0)), side.y);
+}
+
+// The ground's normal under a tuft of ground cover, between the four corners of its chunk.
+// Zero for a chunk that has none: a forest's. Twin of FFoliageDecodedTree::GroundNormal.
+vec3 oloTreeGroundNormal(uint chunkWord, uint slot)
+{
+    uint low = t_Words[chunkWord + 13u];
+    if (low == 0u)
+        return vec3(0.0);
+    uint high = t_Words[chunkWord + 14u];
+    uint plan = t_Words[t_Offsets.z + 4u * (t_Words[chunkWord + 1u] + slot)];
+    float x = oloTreeUnorm16(plan);
+    return normalize(mix(mix(oloTreeCornerNormal(low), oloTreeCornerNormal(low >> 16u), x),
+                         mix(oloTreeCornerNormal(high), oloTreeCornerNormal(high >> 16u), x), oloTreeUnorm16(plan >> 16u)));
+}
+
 // The box plants rooted in [rootMin, rootMax] stay inside. FoliageTreeTable::PlantBounds.
 void oloTreePlantBounds(uint layerWord, vec3 rootMin, vec3 rootMax, float maxScale, float maxHeightScale, out vec3 lo, out vec3 hi)
 {

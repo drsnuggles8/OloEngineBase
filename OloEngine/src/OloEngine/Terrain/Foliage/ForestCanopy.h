@@ -154,23 +154,21 @@ namespace OloEngine
             return m_ResolvedTextureMeans[layerIndex];
         }
         [[nodiscard]] bool HasSameVisibleSurface(const ForestCanopy& other) const;
-        // What the terrain blends the map in by, TerrainUBO::MacroParams: from nothing at y to all of it at
-        // z metres, or all of it everywhere on the horizon.
+        // What the terrain blends the map in by, TerrainUBO::MacroParams: y and z are the distances of
+        // TreesLeft, and the map covers what the trees leave open (oloTerrainApplyMacroMap), or all
+        // of it everywhere on the horizon.
         //
-        // The map takes over exactly what the trees leave (#2093): the distances are fitted to
-        // 1 - the ground cover the layers still draw, so a layer that thins earlier, or stops
+        // The distances are fitted to the ground cover the layers still draw (#2093), so a layer that thins earlier, or stops
         // at a height on the screen, needs nothing set here. `pixelScale` is
         // Renderer3D::GetCullPixelScale of the view.
         [[nodiscard]] glm::vec4 Parameters(bool horizon, f32 pixelScale) const;
-        // The shade a far stand lays on the ground between its trees: x = the distance in metres at which
-        // the trees' own shadows end, y = ShadowsACrown. TerrainUBO::ForestShadowEnd and LayerScale.w.
-        [[nodiscard]] glm::vec2 GroundShade(glm::vec3 lightDirection) const;
-        // How many times the area of its crown a tree shades on flat ground. `lightDirection` is the way
-        // the sun's light travels. A sun under 10 degrees counts as 10.
-        [[nodiscard]] static f32 ShadowsACrown(glm::vec3 lightDirection);
         // The share of the ground the trees of all layers cover at `dist`, of what they cover up close.
         [[nodiscard]] static f32 DrawnCover(const TArray<FoliageLayer>& layers, f32 pixelScale, f32 dist);
-        // The two distances of a smoothstep that runs from 0 to 1 as DrawnCover runs from 1 to 0.
+        // The share of the trees' cover the terrain takes to be left at `dist`, from a view's two distances.
+        // Twin of `trees` in oloTerrainApplyMacroMap (TerrainLayerSampling.glsl).
+        [[nodiscard]] static f32 TreesLeft(glm::vec2 handover, f32 dist);
+        // The two distances for which TreesLeft comes closest to DrawnCover. Rock drawn farther has no say, or the
+        // forest would be bald in between.
         [[nodiscard]] static glm::vec2 FitHandover(const TArray<FoliageLayer>& layers, f32 pixelScale);
 
       private:

@@ -21,8 +21,8 @@ struct Decoded
     vec4 RotationHeight; // current xy, previous zw
     vec4 TintPhase;
     vec4 SeedFlags; // seed, resolved, previous model's x translation
-    vec4 BoxMin;    // of the plant's chunk
-    vec4 BoxMax;
+    vec4 BoxMin;    // of the plant's chunk; w = the ground normal's x
+    vec4 BoxMax; // w = the ground normal's z
 };
 
 layout(std430, binding = 15) writeonly buffer Results
@@ -55,8 +55,8 @@ void main()
         result.RotationHeight = vec4(plant.rotationHeight, plant.previousRotationHeight);
         result.TintPhase = vec4(plant.tint, plant.windPhase);
         result.SeedFlags = vec4(plant.seed, 1.0, plant.previousModel[3].x, 0.0);
-        result.BoxMin = vec4(lo, 0.0);
-        result.BoxMax = vec4(hi, 0.0);
+        result.BoxMin = vec4(lo, plant.groundNormal.x);
+        result.BoxMax = vec4(hi, plant.groundNormal.z);
     }
     b_Decoded[index] = result;
 }

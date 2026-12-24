@@ -64,11 +64,12 @@ namespace OloEngine
 
         // Two-phase Hi-Z occlusion (either path's), or single-phase: never
         // without the occlusion kernel, which alone writes the phase-2 draw's
-        // indirect command, and never with the culling camera frozen.
+        // indirect command, never with the culling camera frozen, and never for a
+        // material without a depth test: it shows through what hides its bounds.
         [[nodiscard]] constexpr bool UseTwoPhaseOcclusion(const bool hzbOcclusionEnabled, const bool cullingCameraFrozen,
-                                                          const bool occlusionKernelLoaded)
+                                                          const bool occlusionKernelLoaded, const bool depthTested)
         {
-            return hzbOcclusionEnabled && !cullingCameraFrozen && occlusionKernelLoaded;
+            return hzbOcclusionEnabled && !cullingCameraFrozen && occlusionKernelLoaded && depthTested;
         }
     } // namespace GPUCullRouting
 
@@ -205,6 +206,9 @@ namespace OloEngine
         // CPU cull path — 1.3 × 1.05 = 1.365 for static draws — so the two
         // paths produce identical survivor sets (verified by
         // GPUFrustumCullParityTest).
+        //
+        // `depthTested` false (a material without a depth test) culls against the
+        // frustum alone, whatever SetOcclusion() supplied.
         CullResult Cull(std::span<const InstanceData> instances,
                         u32 indexCount, u32 baseIndex,
                         const glm::vec4& localBoundingSphere,
@@ -213,7 +217,8 @@ namespace OloEngine
                         u32 indexCount, u32 baseIndex,
                         const glm::vec4& localBoundingSphere,
                         f32 radiusExpansion,
-                        GpuDrivenRootDataLayout rootDataLayout);
+                        GpuDrivenRootDataLayout rootDataLayout,
+                        bool depthTested = true);
 
         // Two-phase phase 1 (#431). Dispatched at submission against the
         // per-frame occlusion inputs (SetOcclusion → previous frame's HZB):

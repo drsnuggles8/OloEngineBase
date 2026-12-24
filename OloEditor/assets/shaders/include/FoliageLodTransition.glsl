@@ -22,6 +22,8 @@
 
 // Twin of FoliageLod::kMinKeepFraction.
 #define OLO_FOLIAGE_MIN_KEEP_FRACTION (1.0 / 256.0)
+// Twin of FoliageLod::kMinSolidFadeWidth.
+#define OLO_FOLIAGE_MIN_SOLID_FADE_WIDTH 0.02
 
 // This instance's own threshold for a transition authored at `nominal`.
 // `spread` decorrelates the layer's ring into a band (mean is still
@@ -82,6 +84,16 @@ float foliageEffectiveKeepFraction(float keepFraction, float fadeFraction)
     return max(k + u - (u * u) / (2.0 * width), OLO_FOLIAGE_MIN_KEEP_FRACTION);
 }
 
+// The same for a SOLID fade (issue #2204), where a plant at fade t is drawn at t
+// times its size and so covers t * t of its area: the integral of the square.
+float foliageSolidEffectiveKeepFraction(float keepFraction, float fadeFraction)
+{
+    float k = clamp(keepFraction, 0.0, 1.0);
+    float width = max(foliageDensityFadeWidth(fadeFraction), OLO_FOLIAGE_MIN_SOLID_FADE_WIDTH);
+    float rest = 1.0 - min(1.0 - k, width) / width;
+    return max(k + width * (1.0 - rest * rest * rest) / 3.0, OLO_FOLIAGE_MIN_KEEP_FRACTION);
+}
+
 // The linear growth that keeps a thinned layer's apparent coverage constant:
 // coverage is a sum of AREAS, so `effectiveKeep * compensation^2 == 1`.
 float foliageCoverageCompensation(float keepFraction, float fadeFraction, float maxScale)
@@ -105,6 +117,12 @@ float foliageCoverageCompensation(float keepFraction, float fadeFraction, float 
 //   2 — the alpha-less passes (forward colour and its prepass, G-Buffer,
 //       shadow depth: every foliage pass draws with blending off) resolve a
 //       partial fade stochastically instead of with a hard cut-off
+//   4 — SOLID FADE (issue #2204): a plant is never drawn with holes in it. A
+//       plant the layer thins out, or that reaches the end of its view
+//       distance, SHRINKS away; the mesh hands over to its card along one line
+//       that sweeps the plant. A stochastic fade is a screen door unless a
+//       temporal resolve averages it, and it is not only seen while moving:
+//       inside the far fade every plant is partly missing, camera still or not.
 // They are separate switches because they answer separate criteria and a layer
 // may want either alone: a layer with no density LOD still benefits from its
 // far fade dissolving rather than ending on a line. (Until #1533 this said a
@@ -119,13 +137,24 @@ bool foliageStochasticCoverage(vec4 p0)
     return (int(p0.x + 0.5) & 2) != 0;
 }
 
+bool foliageSolidFade(vec4 p0)
+{
+    return (int(p0.x + 0.5) & 4) != 0;
+}
+
+// The layer's fade width. A solid fade needs some width to shrink over.
+float foliageLodFadeWidth(vec4 p0, vec4 p1)
+{
+    return foliageSolidFade(p0) ? max(p1.x, OLO_FOLIAGE_MIN_SOLID_FADE_WIDTH) : p1.x;
+}
+
 // Per-instance density alpha at `dist`. 1 when the feature is off.
 float foliageDensityAlphaAt(vec4 p0, vec4 p1, float hash01, float dist)
 {
     if (!foliageDensityEnabled(p0))
         return 1.0;
     float keep = foliageDensityKeepFraction(dist, p0.y, p0.z, p0.w);
-    return foliageDensityInstanceAlpha(hash01, keep, p1.x);
+    return foliageDensityInstanceAlpha(hash01, keep, foliageLodFadeWidth(p0, p1));
 }
 
 // Per-instance coverage compensation at `dist`. 1 when the feature is off.
@@ -134,6 +163,8 @@ float foliageDensityScaleAt(vec4 p0, vec4 p1, float dist)
     if (!foliageDensityEnabled(p0))
         return 1.0;
     float keep = foliageDensityKeepFraction(dist, p0.y, p0.z, p0.w);
+    if (foliageSolidFade(p0))
+        return clamp(inversesqrt(foliageSolidEffectiveKeepFraction(keep, p1.x)), 1.0, max(p1.y, 1.0));
     return foliageCoverageCompensation(keep, p1.x, p1.y);
 }
 
@@ -146,6 +177,63 @@ float foliageScreenSizeAlpha(float dist, float plantHeight, float reach)
         return 1.0;
     float gone = max(reach * plantHeight, 1e-3);
     return 1.0 - smoothstep(0.7 * gone, gone, dist);
+}
+
+// ── The solid fade (issue #2204) ─────────────────────────────────────────────
+
+// The share of the layer that has not reached its far end: 1 up to `fadeStart`,
+// 0 from `viewDistance` on, the same curve the ground takes on the forest's
+// colour by (oloTerrainApplyMacroMap). A layer without a view distance never ends.
+float foliageSolidFarShare(float dist, float fadeStart, float viewDistance)
+{
+    if (!(viewDistance > 0.0))
+        return 1.0;
+    if (!(viewDistance > fadeStart))
+        return (dist < viewDistance) ? 1.0 : 0.0;
+    return 1.0 - smoothstep(fadeStart, viewDistance, dist);
+}
+
+// How large this plant still is, 1 whole to 0 gone. ONE threshold for thinning
+// and for the far end, so a plant shrinks once, and at any distance only the
+// plants inside the fade width are smaller than authored. At the far end the
+// threshold sits one fade width BELOW zero, so the plant with the lowest hash
+// has shrunk away by then too.
+float foliageSolidShare(vec4 p0, vec4 p1, float hash01, float dist, float fadeStart, float viewDistance)
+{
+    float width = foliageLodFadeWidth(p0, p1);
+    float keep = foliageDensityEnabled(p0) ? foliageDensityKeepFraction(dist, p0.y, p0.z, p0.w) : 1.0;
+    float farShare = foliageSolidFarShare(dist, fadeStart, viewDistance);
+    return foliageDensityInstanceAlpha(hash01, keep * farShare - width * (1.0 - farShare), width);
+}
+
+// What every vertex stage applies to a plant: x = the fade its fragments
+// resolve, y = the factor on its size. A solid fade puts all of it into the
+// size, so x is 1 for a plant that is drawn at all and 0 for one that is not.
+vec2 foliageLodFadeAt(vec4 p0, vec4 p1, float hash01, float dist, float fadeStart, float viewDistance)
+{
+    float size = foliageDensityScaleAt(p0, p1, dist);
+    if (!foliageSolidFade(p0))
+        return vec2(foliageDensityAlphaAt(p0, p1, hash01, dist), size);
+    float share = foliageSolidShare(p0, p1, hash01, dist, fadeStart, viewDistance);
+    return vec2(share > 0.0 ? 1.0 : 0.0, size * share);
+}
+
+// The far fade a FRAGMENT still has to resolve. None under a solid fade: the
+// vertex stage has already shrunk the plant by it.
+float foliageFragmentFarFade(vec4 p0, float dist, float fadeStart, float viewDistance)
+{
+    return foliageSolidFade(p0) ? 1.0 : 1.0 - smoothstep(fadeStart, viewDistance, dist);
+}
+
+// foliageLodFadeAt with the least size on the screen (foliageScreenSizeAlpha) in it: a plant that
+// gets too small dissolves, and under a solid fade it shrinks away like one that is thinned out.
+vec2 foliagePlantFadeAt(vec4 p0, vec4 p1, float hash01, float dist, float fadeStart, float viewDistance, float plantHeight, float reach)
+{
+    vec2 fade = foliageLodFadeAt(p0, p1, hash01, dist, fadeStart, viewDistance);
+    float shown = foliageScreenSizeAlpha(dist, plantHeight, reach);
+    if (!foliageSolidFade(p0))
+        return vec2(fade.x * shown, fade.y);
+    return vec2(shown > 0.0 ? fade.x : 0.0, fade.y * shown);
 }
 
 float foliageLodSpread(vec4 p1)

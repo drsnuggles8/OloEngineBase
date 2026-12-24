@@ -73,7 +73,7 @@ TEST(VulkanPassSuite, SkipsWhenNotCompiledIn)
 #include "../Groom/GroomStrandFixture.h"
 #include "OloEngine/Groom/GroomBindingBuilder.h"
 #include "ScopedRendererApi.h"
-#include "VulkanTestSupport.h"
+#include "VulkanDeviceTest.h"
 #include "PropertyTests/PerfBaselineGate.h"
 #include "../TestOptions.h"
 #include "OloEngine/Renderer/Passes/AOApplyRenderPass.h"
@@ -126,6 +126,7 @@ TEST(VulkanPassSuite, SkipsWhenNotCompiledIn)
 #include "OloEngine/Renderer/Passes/ToneMapRenderPass.h"
 #include "OloEngine/Renderer/DisplayOutput.h"
 #include "OloEngine/Renderer/Passes/UICompositeRenderPass.h"
+#include "OloEngine/Scene/Components.h"
 #include "OloEngine/UI/UIShapes.h"
 #include "OloEngine/Renderer/Passes/VignetteRenderPass.h"
 #include "OloEngine/Renderer/Passes/VolumetricFogPass.h"
@@ -513,34 +514,13 @@ namespace
     };
 } // namespace
 
-class VulkanPassSuite : public ::testing::Test
+class VulkanPassSuite : public OloEngine::Tests::VulkanDeviceTest
 {
   protected:
-    void SetUp() override
+    void SetUpDeviceCase() override
     {
-        // The one gate (VulkanTestSupport.h). It replaces the inline probe
-        // ladder this fixture used to carry — which is how the fixture came to
-        // be the last Vulkan suite not honouring `--olo-gl-backend=none`
-        // (#1107) — and additionally reports into the end-of-run coverage
-        // banner, so 58 silent skips can no longer read as 58 passes (#1300).
-        OLO_VULKAN_DEVICE_OR_SKIP();
-
         if (!ChangeToOloEditorDir())
             GTEST_SKIP() << "OloEditor/ not found from the test cwd — shader paths unavailable.";
-
-        m_Device = std::make_unique<VulkanDevice>();
-        try
-        {
-            m_Device->Init([](VkInstance)
-                           { return VK_NULL_HANDLE; });
-        }
-        catch (const std::exception& e)
-        {
-            m_Device.reset();
-            GTEST_SKIP() << "Vulkan bring-up refused on a contract-satisfying machine: " << e.what();
-        }
-
-        VulkanDevice::ResetValidationErrorCount();
 
         // Tenants drive passes without a scene, so nothing overwrites the frame
         // camera the last rendered scene left in Renderer3D; an earlier GL test's
@@ -560,23 +540,13 @@ class VulkanPassSuite : public ::testing::Test
         m_Selection.emplace();
         RenderCommand::RecreateForSelectedBackend();
 
-        VkCommandBufferAllocateInfo allocInfo{};
-        allocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-        allocInfo.commandPool = m_Device->GetCommandPool();
-        allocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-        allocInfo.commandBufferCount = 1;
-        ASSERT_EQ(vkAllocateCommandBuffers(m_Device->GetDevice(), &allocInfo, &m_Cmd), VK_SUCCESS);
-
-        VkFenceCreateInfo fenceInfo{};
-        fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-        ASSERT_EQ(vkCreateFence(m_Device->GetDevice(), &fenceInfo, nullptr, &m_Fence), VK_SUCCESS);
+        CreateSubmissionResources();
     }
 
-    void TearDown() override
+    void ReleaseCaseResources() override
     {
-        if (!m_Device)
+        if (!m_Selection)
             return;
-        vkDeviceWaitIdle(m_Device->GetDevice());
         // Failure-path net: a tenant that re-homed the
         // ShaderDebugDraw / particle-batch statics onto this device normally
         // shuts them down itself, but an ASSERT exit skips that — and a
@@ -598,7 +568,7 @@ class VulkanPassSuite : public ::testing::Test
         // Pass setup can lazily allocate inert VSM sampling buffers without
         // Renderer3D::Init, on the backend that binds them (#1655). The Vulkan
         // set is this suite's whether or not a GL renderer is up, and goes
-        // before FlushAll below; a live GL renderer's own set stays. In a
+        // before deferred reclamation; a live GL renderer's own set stays. In a
         // standalone Vulkan run the whole VSM is this device's.
         Renderer3D::GetShadowMap().GetVirtualShadowMap().ReleaseInertSamplingBindings(RendererAPI::API::Vulkan);
         if (!Renderer3D::HasInitialized())
@@ -608,39 +578,18 @@ class VulkanPassSuite : public ::testing::Test
         // MeshPrimitives triangle through the backend) — released here or
         // the allocator teardown asserts on the leak.
         MeshPrimitives::Shutdown();
-        VulkanPipelineBuilder::Get().ReleaseAll();
-        VulkanPipelineCache::Get().SaveAndDestroy();
-        VulkanFrameArena::Get().ReleaseBuffers();
         // A tenant that installed the Vulkan descriptor backend must retire it
         // while its device and resource heap are still alive. SetUp retired the
         // displaced GL heap before replacing its owning RenderCommand instance;
         // the ordinary fixture restore below creates a fresh GL backend.
         if (m_ShutdownDescriptorHeapOnTearDown)
             RHI::DescriptorHeap::Get().Shutdown();
-        VulkanResourceHeap::Get().Release();
-        // #691: raw facade resources (CreateTexture2DHandle /
-        // CreateFramebufferHandle) are OWNED by process-wide side registries.
-        // Tenants normally retire them through DeleteTexture/DeleteFramebuffer
-        // in their pass destructors, but an ASSERT exit skips that — and a
-        // registry entry surviving past device teardown is a leaked VMA image
-        // the allocator asserts on. Release BEFORE FlushAll so the dropped
-        // Refs' reclaim entries are destroyed on the still-live device.
-        VulkanRawTextureRegistry::Get().ReleaseAll();
-        VulkanRawFramebufferRegistry::Get().ReleaseAll();
-        VulkanDeferredReclaim::Get().FlushAll();
-        if (m_Fence != VK_NULL_HANDLE)
-            vkDestroyFence(m_Device->GetDevice(), m_Fence, nullptr);
-        m_Device->Shutdown();
-        // AFTER Shutdown, deliberately: vkDestroyDevice is when the object
-        // tracker reports leaked handles, and the next SetUp resets the
-        // counter — so reading it before teardown could never see the very
-        // leak reports several tenants say they rely on (the occlusion-query
-        // pool retirement note, for one).
-        EXPECT_EQ(VulkanDevice::GetValidationErrorCount(), 0u)
-            << "Zero validation errors (sync validation included in debug builds; "
-               "device-teardown object-leak reports land here too)";
-        m_Device.reset();
+    }
 
+    void RestoreBackend() override
+    {
+        if (!m_Selection)
+            return;
         // Restore the process-global backend to the one the test found (the
         // OpenGL process's, since the gate keeps this fixture out of the
         // --olo-rhi=vulkan one): selection back first, then recreate against
@@ -916,10 +865,7 @@ class VulkanPassSuite : public ::testing::Test
         return rendered;
     }
 
-    std::unique_ptr<VulkanDevice> m_Device;
     std::optional<ScopedVulkanApiSelection> m_Selection;
-    VkCommandBuffer m_Cmd = VK_NULL_HANDLE;
-    VkFence m_Fence = VK_NULL_HANDLE;
     // Per-chain auxiliary-resource hook; reset it between chains.
     std::function<void(RenderGraph&, FrameBlackboard&)> m_ExtraSetup;
     // The LAST access the chain performs on the output attachment before the
@@ -945,6 +891,10 @@ class VulkanPassSuite : public ::testing::Test
 
 TEST_F(VulkanPassSuite, BackendShutdownReleasesHeapNullImagesAndFrameArenaBeforeTheMemoryCensus)
 {
+    // Measure from before heap creation. Drop the fixture's empty heap here,
+    // before installing the real one and issuing any GPU work.
+    VulkanResourceHeap::Get().Release();
+    VulkanDeferredReclaim::Get().FlushAll();
     auto& tracker = RendererMemoryTracker::GetInstance();
     const RendererMemoryReport before = tracker.BuildReport();
     ASSERT_EQ(before.Observation.Backend, MemoryBackend::Vulkan);
@@ -5728,6 +5678,8 @@ TEST_F(VulkanPassSuite, StyledCardUsesThePulledStrideAndTopDownGradient)
     shape.Radii = { 12, 0, 0, 0 };
     shape.Width = 3;
     shape.Border = { 0, 1, 0, 1 };
+    // The outline's numbers sit past the old stride: a wrong one shows as a wrong shape.
+    shape.Outline = UIOutline::Cut;
     batch.Append({ 8, 8 }, { 48, 48 }, shape, 19);
     auto vb = VertexBuffer::Create(8 * sizeof(UIShapeVertex));
     vb->SetData(VertexData{ batch.Data(), 8 * sizeof(UIShapeVertex) });
@@ -5750,6 +5702,7 @@ TEST_F(VulkanPassSuite, StyledCardUsesThePulledStrideAndTopDownGradient)
         shader->Bind();
         camera->Bind();
         RenderCommand::BindTexture(0, atlas->GetRHIHandle());
+        RenderCommand::BindTexture(1, atlas->GetRHIHandle());
         vao->Bind();
         RenderCommand::DrawIndexed(vao, 12);
         RHI::Barrier toRead{};
@@ -6979,6 +6932,17 @@ namespace
         u32 Pad[3] = { 0, 0, 0 };
     };
     static_assert(sizeof(VgMdiCommand) == 32, "the registry's MDI stride is 32 bytes");
+
+    // The heap lanes of a material with no maps, as CommandDispatch writes them:
+    // the null texture in every one. A zeroed lane names a descriptor of the
+    // driver's own, and the backend refuses the draw (#2108).
+    void WriteNullMaterialLanes(ShaderBindingLayout::PBRMaterialUBO& material)
+    {
+        const RHI::HeapOffset null = HeapBinding::ResolveShaderHeapNullTexture();
+        ASSERT_TRUE(null.IsValid());
+        material.HeapOffsets[0] = glm::uvec4(null.Value);
+        material.HeapOffsets[1].x = null.Value;
+    }
 } // namespace
 
 // =============================================================================
@@ -7156,6 +7120,7 @@ TEST_F(VulkanPassSuite, VirtualGeometryMdiCountDrawsHandAuthoredClusters)
     mbUbo->SetData(&mbData, sizeof(mbData));
 
     ShaderBindingLayout::PBRMaterialUBO material{};
+    ASSERT_NO_FATAL_FAILURE(WriteNullMaterialLanes(material));
     material.BaseColorFactor = glm::vec4(0.8f, 0.2f, 0.1f, 1.0f);
     material.EmissiveFactor = glm::vec4(0.0f);
     material.MetallicFactor = 0.0f;
@@ -7427,6 +7392,7 @@ TEST_F(VulkanPassSuite, VirtualGeometryMeshTasksMatchTheMdiPath)
     mbUbo->SetData(&mbData, sizeof(mbData));
 
     ShaderBindingLayout::PBRMaterialUBO material{};
+    ASSERT_NO_FATAL_FAILURE(WriteNullMaterialLanes(material));
     material.BaseColorFactor = glm::vec4(0.8f, 0.2f, 0.1f, 1.0f);
     material.EmissiveFactor = glm::vec4(0.0f);
     material.MetallicFactor = 0.0f;
@@ -16086,7 +16052,7 @@ TEST_F(VulkanPassSuite, MemoryReportReconcilesWithVmaAndCatchesAViewCountedAsBac
     const RendererMemoryReport before = tracker.BuildReport();
     ASSERT_EQ(before.Observation.Backend, MemoryBackend::Vulkan);
     ASSERT_TRUE(before.Observation.HasAllocatorTotals);
-    expectReconciled(before, "fresh device");
+    expectReconciled(before, "start of case");
     EXPECT_EQ(before.Observation.Residency,
               m_Device->IsMemoryBudgetEnabled() ? MemoryResidencyStatus::OsReported : MemoryResidencyStatus::AllocatorHeuristic)
         << "residency validity must say where the budget figure comes from";

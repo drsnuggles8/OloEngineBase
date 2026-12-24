@@ -110,6 +110,11 @@ namespace OloEngine
 
         f32 Strength = 1.0f; // Overall weight multiplier for this rule
 
+        // Degrees by which a fixed noise field shifts the slope this rule reads, so
+        // its edge breaks into patches instead of following a smooth contour. All
+        // rules read ONE field: give neighbouring bands the same value, or gaps open.
+        f32 SlopeNoiseDeg = 0.0f;
+
         auto operator==(const TerrainLayerRule& o) const -> bool;
     };
 
@@ -121,7 +126,7 @@ namespace OloEngine
     //
     // The math helpers (Terrace, EvaluateRuleWeight, EvaluateLayerWeights,
     // PackLayerWeights, GenerateHeightField) are pure CPU and unit-tested; the
-    // GenerateHeightmap / GenerateSplatmap entry points additionally touch the GPU.
+    // GenerateHeightmap / GenerateSplatmap entry points additionally upload to the GPU.
     class TerrainGenerator
     {
       public:
@@ -168,8 +173,8 @@ namespace OloEngine
         // ── Material / splatmap auto-assignment ─────────────────────────────
 
         // Evaluate the rules across the terrain and write the two RGBA8 splatmaps
-        // (layers 0-3 → splatmap 0, layers 4-7 → splatmap 1), then upload. Requires
-        // a GL context (allocates the splatmap textures via InitializeCPUSplatmaps).
+        // (layers 0-3 → splatmap 0, layers 4-7 → splatmap 1), then upload.
+        // Without a graphics device the weights exist on the CPU only.
         // Height comes from data.GetHeightAt; slope from data.GetNormalAt.
         static void GenerateSplatmap(TerrainMaterial& material, const TerrainData& data,
                                      const TArray<TerrainLayerRule>& rules, u32 splatmapResolution,
@@ -193,7 +198,10 @@ namespace OloEngine
         // is never left with an all-zero splat texel).
         static void EvaluateLayerWeights(f32 height01, f32 slopeDeg,
                                          const TArray<TerrainLayerRule>& rules,
-                                         std::array<f32, MAX_TERRAIN_LAYERS>& outWeights);
+                                         std::array<f32, MAX_TERRAIN_LAYERS>& outWeights, f32 slopeNoise = 0.0f);
+
+        // The field behind SlopeNoiseDeg, about [-1, 1], at a point in metres.
+        [[nodiscard]] static f32 SlopeNoise(f32 metresX, f32 metresZ);
 
         // Quantize normalized layer weights into the two RGBA8 splatmap texels.
         static void PackLayerWeights(const std::array<f32, MAX_TERRAIN_LAYERS>& weights,

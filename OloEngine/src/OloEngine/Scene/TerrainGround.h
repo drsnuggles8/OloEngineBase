@@ -38,6 +38,9 @@ namespace OloEngine
             return m_Terrains.IsEmpty();
         }
 
+        // HeightAt for one point, without gathering anything: SampleTerrainGroundHeight.
+        [[nodiscard]] static std::optional<f32> HeightOnce(const Scene& scene, f32 x, f32 z);
+
       private:
         struct Terrain
         {
@@ -49,9 +52,15 @@ namespace OloEngine
             f32 HeightScale = 1.0f;
         };
         TArray<Terrain> m_Terrains;
+        // Nothing for a field that cannot answer.
+        [[nodiscard]] static std::optional<Terrain> Surface(const TerrainData* data, const glm::mat4& model, bool vertical, f32 sizeX, f32 sizeZ, f32 heightScale);
+        [[nodiscard]] static bool Covers(const Terrain& terrain, f32 x, f32 z, glm::vec2& uv);
+        [[nodiscard]] static std::optional<f32> HeightOn(const Terrain& terrain, glm::vec2 uv);
         [[nodiscard]] const Terrain* FindSurface(f32 x, f32 z, glm::vec2& uv) const;
         TArray<Ref<TerrainData>> m_ResidentTiles;
     };
 
+    // One point. It allocates nothing and asks a streamed terrain for the one tile there, so it can
+    // be called every frame.
     [[nodiscard]] std::optional<f32> SampleTerrainGroundHeight(const Scene& scene, f32 x, f32 z);
 } // namespace OloEngine

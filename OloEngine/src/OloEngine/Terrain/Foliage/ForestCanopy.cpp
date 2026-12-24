@@ -15,6 +15,7 @@
 
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/packing.hpp>
+#include <nlohmann/json.hpp>
 #include <stb_image/stb_image.h>
 
 #include <algorithm>
@@ -25,6 +26,8 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <functional>
+#include <iterator>
 #include <mutex>
 #include <sstream>
 #include <string>
@@ -34,6 +37,16 @@
 
 namespace OloEngine
 {
+    namespace
+    {
+        // Whether a layer's plants are part of the forest and so of its far colour. Rock is not, and
+        // the grass around the camera has no place on a map.
+        [[nodiscard]] bool MakesForest(const FoliageLayer& layer)
+        {
+            return layer.Enabled && layer.FollowsForest && !(layer.CoverRadius > 0.0f) && layer.Density > 0.0f;
+        }
+    } // namespace
+
     namespace
     {
         constexpr f32 kCrownRadiusRatio = 0.31f;
@@ -91,6 +104,9 @@ namespace OloEngine
             std::vector<std::filesystem::path> Preferred;
             std::vector<std::filesystem::path> Fallback;
             bool HasUntexturedUsedMaterial = false;
+            // Where the crown's own triangles lie on a foliage map: u, v and the area
+            // seen from above, by the map's path. Empty = take the whole map.
+            std::unordered_map<std::string, TArray<glm::vec3>> Seen;
         };
 
         void AppendUniquePath(std::vector<std::filesystem::path>& list, const std::filesystem::path& path)
@@ -99,11 +115,231 @@ namespace OloEngine
                 list.push_back(path);
         }
 
+        // glTF names its images by URI, so "My%20Tree.png" is "My Tree.png" on disk.
+        std::string DecodeUri(std::string_view uri)
+        {
+            const auto hex = [](char ch)
+            { return ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10
+                                                     : ch >= 'A' && ch <= 'F'   ? ch - 'A' + 10
+                                                                                : -1; };
+            std::string out;
+            out.reserve(uri.size());
+            for (sizet i = 0; i < uri.size(); ++i)
+            {
+                if (uri[i] == '%' && i + 2 < uri.size() && hex(uri[i + 1]) >= 0 && hex(uri[i + 2]) >= 0)
+                {
+                    out.push_back(static_cast<char>(hex(uri[i + 1]) * 16 + hex(uri[i + 2])));
+                    i += 2;
+                }
+                else
+                    out.push_back(uri[i]);
+            }
+            return out;
+        }
+
+        // One accessor of a glTF file with its buffer beside it, as floats. Empty when the
+        // file stores it in a way this does not read; the caller then does without it.
+        TArray<f32> ReadGltfFloats(const std::filesystem::path& meshFile, const nlohmann::json& gltf, u64 accessorIndex,
+                                   u32 components, std::unordered_map<u64, std::string>& buffers)
+        {
+            const auto at = [&](const char* list, u64 index) -> const nlohmann::json*
+            {
+                const auto it = gltf.find(list);
+                return it != gltf.end() && it->is_array() && index < it->size() && (*it)[index].is_object() ? &(*it)[index] : nullptr;
+            };
+            const auto number = [](const nlohmann::json& object, const char* key, u64 fallback)
+            {
+                const auto it = object.find(key);
+                return it != object.end() && it->is_number_unsigned() ? it->get<u64>() : fallback;
+            };
+            constexpr u64 kNone = ~0ull;
+            constexpr u64 kLargest = 1ull << 31;
+            const auto* accessor = at("accessors", accessorIndex);
+            const auto* view = accessor && !accessor->contains("sparse") ? at("bufferViews", number(*accessor, "bufferView", kNone)) : nullptr;
+            if (!view)
+                return {};
+            const u64 bufferIndex = number(*view, "buffer", kNone);
+            const auto* buffer = at("buffers", bufferIndex);
+            const auto uri = buffer ? buffer->find("uri") : nlohmann::json::const_iterator{};
+            if (!buffer || uri == buffer->end() || !uri->is_string())
+                return {};
+            auto [bytes, added] = buffers.try_emplace(bufferIndex);
+            if (added)
+            {
+                const std::filesystem::path name = DecodeUri(uri->get_ref<const std::string&>());
+                if (name.is_absolute() || name.has_parent_path())
+                    return {};
+                std::ifstream in(meshFile.parent_path() / name, std::ios::binary);
+                bytes->second.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+            }
+            const std::string& data = bytes->second;
+            const u64 type = number(*accessor, "componentType", 0);
+            const u64 size = type == 5126 || type == 5125 ? 4 : type == 5123 ? 2
+                                                                             : 0;
+            const u64 count = number(*accessor, "count", 0);
+            const u64 stride = number(*view, "byteStride", size * components);
+            const u64 begin = number(*view, "byteOffset", 0);
+            const u64 offset = number(*accessor, "byteOffset", 0);
+            if (!size || !count || count > kLargest / 64 || stride < size * components || stride > 252 || begin > kLargest || offset > kLargest ||
+                begin + offset + (count - 1) * stride + size * components > data.size())
+                return {};
+            // A normalized short is a share of its range: a texture coordinate, not a texel.
+            const auto normalized = accessor->find("normalized");
+            const bool isShare = normalized != accessor->end() && normalized->is_boolean() && normalized->get<bool>();
+            TArray<f32> out;
+            out.SetNumUninitialized(static_cast<i32>(count * components));
+            for (u64 i = 0; i < count; ++i)
+            {
+                for (u32 c = 0; c < components; ++c)
+                {
+                    const char* from = data.data() + begin + offset + i * stride + c * size;
+                    f32& to = out[static_cast<i32>(i * components + c)];
+                    if (type == 5126)
+                        std::memcpy(&to, from, 4);
+                    else if (type == 5125)
+                    {
+                        u32 whole = 0;
+                        std::memcpy(&whole, from, 4);
+                        to = static_cast<f32>(whole);
+                    }
+                    else
+                    {
+                        u16 whole = 0;
+                        std::memcpy(&whole, from, 2);
+                        to = isShare ? static_cast<f32>(whole) / 65535.0f : static_cast<f32>(whole);
+                    }
+                    if (!std::isfinite(to))
+                        return {};
+                }
+            }
+            return out;
+        }
+
+        // Six points on every triangle of `primitive`, each with its share of the
+        // triangle's area as seen from above.
+        void AppendSeenFromAbove(const std::filesystem::path& meshFile, const nlohmann::json& gltf, const nlohmann::json& primitive,
+                                 std::unordered_map<u64, std::string>& buffers, TArray<glm::vec3>& seen)
+        {
+            const auto attributes = primitive.find("attributes");
+            const auto index = primitive.find("indices");
+            if (attributes == primitive.end() || !attributes->is_object() || index == primitive.end() || !index->is_number_unsigned())
+                return;
+            const auto position = attributes->find("POSITION");
+            const auto uv = attributes->find("TEXCOORD_0");
+            if (position == attributes->end() || uv == attributes->end() || !position->is_number_unsigned() || !uv->is_number_unsigned())
+                return;
+            const auto points = ReadGltfFloats(meshFile, gltf, position->get<u64>(), 3, buffers);
+            const auto uvs = ReadGltfFloats(meshFile, gltf, uv->get<u64>(), 2, buffers);
+            const auto corners = ReadGltfFloats(meshFile, gltf, index->get<u64>(), 1, buffers);
+            const auto vertices = static_cast<sizet>(std::min(points.Num() / 3, uvs.Num() / 2));
+            constexpr std::array<glm::vec3, 6> kInside{ { { 0.66f, 0.17f, 0.17f }, { 0.17f, 0.66f, 0.17f }, { 0.17f, 0.17f, 0.66f }, { 0.44f, 0.44f, 0.12f }, { 0.44f, 0.12f, 0.44f }, { 0.12f, 0.44f, 0.44f } } };
+            for (i32 i = 0; i + 2 < corners.Num(); i += 3)
+            {
+                const std::array<sizet, 3> v{ static_cast<sizet>(corners[i]), static_cast<sizet>(corners[i + 1]), static_cast<sizet>(corners[i + 2]) };
+                if (std::max({ v[0], v[1], v[2] }) >= vertices)
+                    continue;
+                const auto ground = [&](sizet k)
+                { return glm::vec2(points[static_cast<i32>(v[k] * 3)], points[static_cast<i32>(v[k] * 3 + 2)]); };
+                const auto map = [&](sizet k)
+                { return glm::vec2(uvs[static_cast<i32>(v[k] * 2)], uvs[static_cast<i32>(v[k] * 2 + 1)]); };
+                const glm::vec2 a = ground(1) - ground(0);
+                const glm::vec2 b = ground(2) - ground(0);
+                const f32 area = std::abs(a.x * b.y - a.y * b.x);
+                if (!(area > 0.0f) || !std::isfinite(area))
+                    continue;
+                for (const auto& w : kInside)
+                    seen.Add(glm::vec3(map(0) * w.x + map(1) * w.y + map(2) * w.z, area));
+            }
+        }
+
+        MeshAlbedoCandidates FindFoliageAlbedosForGltf(const std::filesystem::path& meshFile)
+        {
+            MeshAlbedoCandidates candidates;
+            std::ifstream file(meshFile);
+            const auto gltf = nlohmann::json::parse(file, nullptr, false);
+            if (!gltf.is_object())
+            {
+                OLO_CORE_WARN("ForestCanopy: '{}' is not readable glTF; its far trees are drawn white", meshFile.string());
+                return candidates;
+            }
+            // Element `index` of a top-level array, or null.
+            const auto element = [&](const char* list, const nlohmann::json& index) -> const nlohmann::json*
+            {
+                const auto it = gltf.find(list);
+                if (it == gltf.end() || !it->is_array() || !index.is_number_unsigned() || index.get<u64>() >= it->size())
+                    return nullptr;
+                const nlohmann::json& found = (*it)[index.get<u64>()];
+                return found.is_object() ? &found : nullptr;
+            };
+            const auto field = [](const nlohmann::json* object, const char* key) -> const nlohmann::json*
+            {
+                if (!object || !object->is_object())
+                    return nullptr;
+                const auto it = object->find(key);
+                return it == object->end() ? nullptr : &*it;
+            };
+
+            const std::filesystem::path projectAssets =
+                Project::GetActive() ? std::filesystem::path(Project::GetAssetDirectory()) : std::filesystem::path();
+            std::unordered_map<u64, std::string> buffers;
+            const auto addMaterial = [&](const nlohmann::json* material, const nlohmann::json& primitive)
+            {
+                const auto* textureIndex = field(field(field(material, "pbrMetallicRoughness"), "baseColorTexture"), "index");
+                const auto* imageIndex = textureIndex ? field(element("textures", *textureIndex), "source") : nullptr;
+                const auto* uri = imageIndex ? field(element("images", *imageIndex), "uri") : nullptr;
+                if (!uri || !uri->is_string() || uri->get_ref<const std::string&>().starts_with("data:"))
+                {
+                    if (textureIndex)
+                        OLO_CORE_WARN("ForestCanopy: '{}' embeds a base colour texture; the far forest reads image files only", meshFile.string());
+                    candidates.HasUntexturedUsedMaterial = true;
+                    return;
+                }
+                const std::string texName = DecodeUri(uri->get_ref<const std::string&>());
+                std::string refusal;
+                const auto resolved = ModelTexturePath::Resolve(meshFile.parent_path(), std::filesystem::path(texName), projectAssets, refusal);
+                if (!resolved)
+                {
+                    OLO_CORE_WARN("ForestCanopy: rejecting material texture path '{}' from '{}': {}", texName, meshFile.string(), refusal);
+                    candidates.HasUntexturedUsedMaterial = true;
+                    return;
+                }
+                const auto* name = field(material, "name");
+                const bool isBark = ForestCanopy::IsBarkMaterial(name && name->is_string() ? name->get_ref<const std::string&>() : "", texName);
+                AppendUniquePath(isBark ? candidates.Fallback : candidates.Preferred, *resolved);
+                if (!isBark)
+                    AppendSeenFromAbove(meshFile, gltf, primitive, buffers, candidates.Seen[resolved->generic_string()]);
+            };
+
+            const auto* meshes = field(&gltf, "meshes");
+            if (!meshes || !meshes->is_array())
+                return candidates;
+            for (const auto& mesh : *meshes)
+            {
+                const auto* primitives = field(&mesh, "primitives");
+                if (!primitives || !primitives->is_array())
+                    continue;
+                for (const auto& primitive : *primitives)
+                {
+                    const auto* index = field(&primitive, "material");
+                    addMaterial(index ? element("materials", *index) : nullptr, primitive);
+                }
+            }
+            return candidates;
+        }
+
         MeshAlbedoCandidates FindFoliageAlbedosForMesh(const std::filesystem::path& meshFile)
         {
             MeshAlbedoCandidates candidates;
-            if (meshFile.empty() || LowerAscii(meshFile.extension().string()) != ".obj")
+            if (meshFile.empty())
                 return candidates;
+            const std::string extension = LowerAscii(meshFile.extension().string());
+            if (extension == ".gltf")
+                return FindFoliageAlbedosForGltf(meshFile);
+            if (extension != ".obj")
+            {
+                OLO_CORE_WARN("ForestCanopy: cannot read the materials of '{}'; the far forest takes the layer's AlbedoPath, or white", meshFile.string());
+                return candidates;
+            }
             std::ifstream obj(meshFile);
             if (!obj)
                 return candidates;
@@ -310,7 +546,31 @@ namespace OloEngine
                        : ResolvedCrownColor{ glm::vec3(0.0f), false };
         }
 
-        ResolvedCrownColor MeanOpaqueLinearAlbedo(const std::filesystem::path& imagePath, f32 alphaCutoff)
+        // The mean over the crown's own triangles, weighted by how much of each is seen from
+        // above. A map that needles share with bark and dead twigs has a mean of its own that
+        // no crown shows. False when nothing usable is seen.
+        bool MeanOverSeen(const u8* pixels, glm::ivec2 size, i32 channels, const TArray<glm::vec3>& seen, f32 cutoff, glm::vec3& mean)
+        {
+            glm::dvec3 sum(0.0);
+            f64 weight = 0.0;
+            for (const auto& point : seen)
+            {
+                const glm::vec2 uv = glm::fract(glm::vec2(point));
+                const glm::ivec2 texel = glm::min(glm::ivec2(uv * glm::vec2(size)), size - 1);
+                const u8* p = pixels + (static_cast<sizet>(texel.y) * static_cast<sizet>(size.x) + static_cast<sizet>(texel.x)) * static_cast<sizet>(channels);
+                if (channels == 4 && static_cast<f32>(p[3]) / 255.0f < cutoff)
+                    continue;
+                sum += static_cast<f64>(point.z) * glm::dvec3(SrgbByteToLinear(p[0]), SrgbByteToLinear(p[1]), SrgbByteToLinear(p[2]));
+                weight += point.z;
+            }
+            if (!(weight > 0.0))
+                return false;
+            mean = glm::vec3(sum / weight);
+            return true;
+        }
+
+        ResolvedCrownColor MeanOpaqueLinearAlbedo(const std::filesystem::path& imagePath, f32 alphaCutoff,
+                                                  const TArray<glm::vec3>* seen = nullptr)
         {
             if (imagePath.empty())
                 return { glm::vec3(1.0f), true };
@@ -329,7 +589,13 @@ namespace OloEngine
             };
             static std::mutex s_CacheMutex;
             static std::unordered_map<std::string, CachedMean> s_Cache;
-            const std::string key = imagePath.generic_string();
+            std::string key = imagePath.generic_string();
+            if (seen && !seen->IsEmpty())
+            {
+                // Two meshes on one map show different parts of it.
+                const std::string_view bytes(reinterpret_cast<const char*>(seen->GetData()), static_cast<sizet>(seen->Num()) * sizeof(glm::vec3));
+                key += "|" + std::to_string(seen->Num()) + "|" + std::to_string(std::hash<std::string_view>{}(bytes));
+            }
             const f32 cutoff = std::isfinite(alphaCutoff) ? std::clamp(alphaCutoff, 0.0f, 1.0f) : 0.5f;
             {
                 std::scoped_lock lock(s_CacheMutex);
@@ -344,6 +610,7 @@ namespace OloEngine
             int width = 0, height = 0, channels = 0;
             // Native channels, as Texture2D uploads them: a grey or grey-alpha PNG is
             // R8 / RG8 on the GPU, not the RGBA that stbi would expand it to.
+            ::stbi_set_flip_vertically_on_load_thread(0); // glTF counts V from the top row
             stbi_uc* pixels = stbi_load(imagePath.string().c_str(), &width, &height, &channels, 0);
             if (!pixels || width <= 0 || height <= 0 || channels < 1 || channels > 4)
             {
@@ -351,8 +618,10 @@ namespace OloEngine
                 return { glm::vec3(1.0f), true };
             }
 
-            const ResolvedCrownColor resolved = ComputeMeanFromUnorm8Pixels(
-                pixels, static_cast<u64>(width) * static_cast<u64>(height), static_cast<u32>(channels), cutoff);
+            ResolvedCrownColor resolved;
+            if (!seen || channels < 3 || !MeanOverSeen(pixels, { width, height }, channels, *seen, cutoff, resolved.Color))
+                resolved = ComputeMeanFromUnorm8Pixels(
+                    pixels, static_cast<u64>(width) * static_cast<u64>(height), static_cast<u32>(channels), cutoff);
             stbi_image_free(pixels);
             {
                 std::scoped_lock lock(s_CacheMutex);
@@ -373,7 +642,7 @@ namespace OloEngine
 
         // Effective linear texture multiplier for a participating species layer:
         //  - Inactive layers (disabled or zero density) skip all file I/O.
-        //  - Authored meshes inspect their used OBJ material maps in precedence
+        //  - Authored meshes inspect their used OBJ or glTF material maps in precedence
         //    order (non-bark foliage before bark), falling through to other
         //    visible parts (or untextured parts via card AlbedoPath / white)
         //    when one map has zero texels surviving AlphaCutoff.
@@ -383,7 +652,7 @@ namespace OloEngine
         // part's texture is completely discarded by AlphaCutoff.
         ResolvedCrownColor ResolveLayerTextureMean(const FoliageLayer& layer)
         {
-            if (!layer.Enabled || !(layer.Density > 0.0f))
+            if (!MakesForest(layer))
                 return { glm::vec3(0.0f), false };
 
             if ((layer.UseAuthoredMesh || layer.UseImpostor) && !layer.MeshPath.IsEmpty())
@@ -394,7 +663,8 @@ namespace OloEngine
                 {
                     for (const auto& texPath : candidates.Preferred)
                     {
-                        const auto mean = MeanOpaqueLinearAlbedo(texPath, layer.AlphaCutoff);
+                        const auto seen = candidates.Seen.find(texPath.generic_string());
+                        const auto mean = MeanOpaqueLinearAlbedo(texPath, layer.AlphaCutoff, seen == candidates.Seen.end() ? nullptr : &seen->second);
                         if (mean.HasVisibleTexels)
                             return mean;
                     }
@@ -539,7 +809,7 @@ namespace OloEngine
             {
                 const auto& layer = layers[index];
                 const glm::vec4 packedCrown = crownColors[index++];
-                if (packedCrown.a < 0.5f)
+                if (packedCrown.a < 0.5f || !MakesForest(layer))
                     continue;
                 const glm::vec3 crownBase(packedCrown);
                 // A crown can cross a band boundary. Visit it in both bands,
@@ -566,6 +836,7 @@ namespace OloEngine
                 }
                 const auto paintBand = [&](i32 band)
                 {
+                    TArray<ForestCorridor> nearCuts;
                     for (const i32 i : bands[band])
                     {
                         const auto& row = placements[i].m_Row;
@@ -579,12 +850,19 @@ namespace OloEngine
                         const f32 reach = radius * (kCrownMaxStarFactor + 0.02f);
                         const auto lo = glm::max(texel(root - reach), glm::ivec2(rect));
                         const auto hi = glm::min(texel(root + reach), glm::ivec2(rect.z, rect.w) - 1);
+                        // Of all the clearings only these can cut into this crown. A
+                        // texel's centre lies up to one texel outside the crown's box.
+                        nearCuts.Reset();
+                        for (const auto& cut : clearings)
+                            if (MayReach(cut, root, reach + std::max(step.x, step.y)))
+                                nearCuts.Add(cut);
+                        const std::span<const ForestCorridor> cuts(nearCuts.GetData(), static_cast<sizet>(nearCuts.Num()));
                         const i32 lastRow = std::min(hi.y, rect.y + (band + 1) * bandHeight - 1);
                         for (i32 y = std::max(lo.y, rect.y + band * bandHeight); y <= lastRow; ++y)
                             for (i32 x = lo.x; x <= hi.x; ++x)
                             {
                                 const auto point = (glm::vec2(x, y) + 0.5f) * step;
-                                if (IsForestCleared(clearings, point))
+                                if (IsForestCleared(cuts, point))
                                     continue;
                                 auto* pixel = pixels + (static_cast<sizet>(y - rect.y) * width + (x - rect.x)) * 4u;
                                 const glm::vec2 delta = point - root;
@@ -705,7 +983,7 @@ namespace OloEngine
                     for (i32 layerIdx = 0; layerIdx < layers.Num(); ++layerIdx)
                     {
                         const auto& layer = layers[layerIdx];
-                        if (!layer.Enabled || !(layer.Density > 0.0f) || crownColors[layerIdx].a < 0.5f)
+                        if (!MakesForest(layer) || crownColors[layerIdx].a < 0.5f)
                             continue;
                         const f32 habitat = FoliagePlacement::HabitatSuitability(layer, height * dimensions.z, height, normal.y);
                         if (!(habitat > 0.0f))
@@ -781,7 +1059,7 @@ namespace OloEngine
 
     glm::vec4 ForestCanopy::ResolveCardAlbedoMean(const FoliageLayer& layer)
     {
-        if (!layer.Enabled || !(layer.Density > 0.0f))
+        if (!MakesForest(layer))
             return glm::vec4(0.0f);
         return PackTextureMean(ResolveCardAlbedoTextureMean(layer));
     }
@@ -997,7 +1275,7 @@ namespace OloEngine
                     : CanopyLayerTextureSource{};
             const bool hasCached = i < m_ResolvedTextureMeans.Num() && i < m_ResolvedTextureValid.Num() &&
                                    m_ResolvedTextureValid[i] != 0u;
-            if (!layer.Enabled || !(layer.Density > 0.0f))
+            if (!MakesForest(layer))
             {
                 // Preserve cached asset revision across temporary disable/zero-density toggles
                 // when FoliageRenderer kept the layer's resident GPU textures alive.
@@ -1112,7 +1390,7 @@ namespace OloEngine
         {
             // A clump can grow its trees by half (FoliagePlacement::GenerateCells).
             const f32 scale = layer.MaxScale * (layer.ClumpScaleInfluence > 0.0f ? 1.5f : 1.0f);
-            if (layer.Enabled && layer.Density > 0.0f)
+            if (MakesForest(layer))
                 reach = std::max(reach, kCrownRadiusRatio * (kCrownMaxStarFactor + 0.02f) * std::max(scale, layer.MinScale) *
                                             std::max(layer.MinHeight, layer.MaxHeight));
         }
@@ -1157,10 +1435,11 @@ namespace OloEngine
         f32 all = 0.0f;
         for (const auto& layer : layers)
         {
-            if (!layer.Enabled || !(layer.Density > 0.0f))
+            if (!MakesForest(layer))
                 continue;
             FoliageLod::Params lod;
             lod.Enabled = layer.UseDensityLod;
+            lod.SolidFade = layer.LodSolidFade;
             lod.Start = layer.DensityLodStartDistance;
             lod.End = layer.DensityLodEndDistance;
             lod.MinFraction = layer.DensityLodMinFraction;
@@ -1180,11 +1459,16 @@ namespace OloEngine
         return all > 0.0f ? drawn / all : 0.0f;
     }
 
+    f32 ForestCanopy::TreesLeft(glm::vec2 handover, f32 dist)
+    {
+        return std::pow(1.0f - glm::smoothstep(handover.x, handover.y, dist), 1.8f);
+    }
+
     glm::vec2 ForestCanopy::FitHandover(const TArray<FoliageLayer>& layers, f32 pixelScale)
     {
         f32 farthest = 0.0f;
         for (const auto& layer : layers)
-            if (layer.Enabled && layer.Density > 0.0f && std::isfinite(layer.ViewDistance))
+            if (MakesForest(layer) && std::isfinite(layer.ViewDistance))
                 farthest = std::max(farthest, layer.ViewDistance);
         if (!(farthest > 0.0f))
             return { 0.0f, 1.0f };
@@ -1200,25 +1484,25 @@ namespace OloEngine
             }
             return high;
         };
-        // A smoothstep is 0.1 at 0.1958 of its way and 0.9 at the mirror of that.
-        constexpr f32 kTenth = 0.195800f;
+        // How far between the ends TreesLeft is at nine tenths and at one tenth.
+        constexpr f32 kNineTenthsLeft = 0.1448f;
+        constexpr f32 kTenthLeft = 0.6526f;
         const f32 first = distanceAt(0.9f);
         const f32 last = distanceAt(0.1f);
-        const f32 length = (last - first) / (1.0f - 2.0f * kTenth);
-        glm::vec2 best(std::max(first - kTenth * length, 0.0f), 0.0f);
+        const f32 length = (last - first) / (kTenthLeft - kNineTenthsLeft);
+        glm::vec2 best(std::max(first - kNineTenthsLeft * length, 0.0f), 0.0f);
         best.y = best.x + std::max(length, 1.0f);
 
         // From there, move both ends while that brings the two curves closer at their worst point.
         constexpr i32 kSamples = 48;
         std::array<f32, kSamples> left{};
         for (i32 i = 0; i < kSamples; ++i)
-            left[static_cast<sizet>(i)] = 1.0f - DrawnCover(layers, pixelScale, farthest * (static_cast<f32>(i) + 0.5f) / kSamples);
+            left[static_cast<sizet>(i)] = DrawnCover(layers, pixelScale, farthest * (static_cast<f32>(i) + 0.5f) / kSamples);
         const auto worst = [&left, farthest](const glm::vec2& ends)
         {
             f32 error = 0.0f;
             for (i32 i = 0; i < kSamples; ++i)
-                error = std::max(error, std::abs(left[static_cast<sizet>(i)] -
-                                                 glm::smoothstep(ends.x, ends.y, farthest * (static_cast<f32>(i) + 0.5f) / kSamples)));
+                error = std::max(error, std::abs(left[static_cast<sizet>(i)] - TreesLeft(ends, farthest * (static_cast<f32>(i) + 0.5f) / kSamples)));
             return error;
         };
         f32 error = worst(best);
@@ -1264,25 +1548,6 @@ namespace OloEngine
             handover = m_Handover;
         }
         return { -1.0f, handover.x, handover.y, horizon ? 1.0f : 0.0f };
-    }
-
-    f32 ForestCanopy::ShadowsACrown(glm::vec3 lightDirection)
-    {
-        constexpr f32 kLowestSine = 0.17364818f; // 10 degrees
-        const f32 length = glm::length(lightDirection);
-        const f32 sine = length > 0.0f ? std::clamp(-lightDirection.y / length, kLowestSine, 1.0f) : 1.0f;
-        const f32 cotangent = std::sqrt(1.0f - sine * sine) / sine;
-        // The map paints the crown of a tree of height h with area kCrownAreaFactor R^2, R = kCrownRadiusRatio h.
-        // The tree is a cone on a disc of that area, r = R * sqrt(kCrownAreaFactor / pi), so its shadow is a
-        // triangle of area r * h * cotangent. Its own footprint is the least it takes: there the sky is gone too.
-        const f32 perCotangent = 1.0f / (std::sqrt(glm::pi<f32>() * kCrownAreaFactor) * kCrownRadiusRatio);
-        return std::max(1.0f, cotangent * perCotangent);
-    }
-
-    glm::vec2 ForestCanopy::GroundShade(glm::vec3 lightDirection) const
-    {
-        const f32 shadowEnd = m_Mask.CasterDistance > 0.0f ? std::min(m_Mask.CasterDistance, m_End) : m_End;
-        return { shadowEnd, ShadowsACrown(lightDirection) };
     }
 
     bool ForestCanopy::HasSameVisibleSurface(const ForestCanopy& other) const

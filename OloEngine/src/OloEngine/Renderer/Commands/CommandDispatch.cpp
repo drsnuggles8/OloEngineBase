@@ -9,6 +9,7 @@
 #include "OloEngine/Renderer/Commands/CommandDispatch.h"
 #include "OloEngine/Renderer/Commands/CommandDispatchRecordingState.h"
 #include "OloEngine/Renderer/HeapBindingSeam.h"
+#include "OloEngine/Renderer/MaterialFiltering.h"
 #include "OloEngine/Renderer/Renderer.h"
 #include "OloEngine/Renderer/RHI/RHIDescriptorHeap.h"
 #include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
@@ -85,6 +86,11 @@ namespace OloEngine
 
         // Snow accumulation depth texture (set per-frame)
         RHI::ResourceHandle SnowDepthTexture{};
+
+        // The published snow map: states, runs, relief (issue #2165)
+        RHI::ResourceHandle SnowStateTexture{};
+        RHI::ResourceHandle SnowRunTexture{};
+        RHI::ResourceHandle SnowReliefTexture{};
 
         // Cloud shadow transmittance map (set per-frame, issue #633)
         RHI::ResourceHandle CloudShadowTexture{};
@@ -215,7 +221,27 @@ namespace OloEngine
             // offsets — the material renders with no textures at all. The program kind
             // is therefore part of the cache key (issue #691).
             bool LastMaterialOffsetsLive = false;
-            std::array<RHI::ResourceHandle, ShaderBindingLayout::MAX_ENGINE_TEXTURE_SLOTS> BoundTextures{};
+            // The degree the cached material UBO's sampler lanes were resolved for
+            // (RendererSettings::MaterialAnisotropy). Part of its key, or a changed
+            // setting would wait for the material to change.
+            u32 MaterialAnisotropy = 0;
+            // What a texture unit holds: the texture AND the anisotropy it was bound
+            // with, because the unit's sampler is part of the binding (issue #2168).
+            // A bare handle converts to a plain bind, so a material map and the same
+            // texture bound by a quad or a decal are two different occupants.
+            struct BoundTexture
+            {
+                RHI::ResourceHandle Texture{};
+                u32 Anisotropy = 1;
+
+                BoundTexture() = default;
+                BoundTexture(RHI::ResourceHandle texture, u32 anisotropy = 1u) // NOLINT(google-explicit-constructor)
+                    : Texture(texture), Anisotropy(anisotropy)
+                {
+                }
+                [[nodiscard]] bool operator==(const BoundTexture&) const = default;
+            };
+            std::array<BoundTexture, ShaderBindingLayout::MAX_ENGINE_TEXTURE_SLOTS> BoundTextures{};
             // No uniform-buffer entry: which buffer occupies a binding point is
             // the backend's to answer (BindUBOIfNeeded, issue #1688).
         };
@@ -422,7 +448,7 @@ namespace OloEngine
         // So: every site that recreates a texture's storage MUST call this.
         for (auto& slot : Data().Cache.BoundTextures)
         {
-            if (slot == texture)
+            if (slot.Texture == texture)
                 slot = RHI::NullResource;
         }
     }
@@ -790,7 +816,9 @@ namespace OloEngine
     {
         if (!texture.IsValid())
             return;
-        if (Data().Cache.BoundTextures[slot] == texture && !HeapBinding::WritesOffsetsForBoundProgram())
+        const auto anisotropy = static_cast<u32>(sampler.MaxAnisotropy);
+        if (Data().Cache.BoundTextures[slot] == CommandDispatchData::BindCache::BoundTexture(texture, anisotropy) &&
+            !HeapBinding::WritesOffsetsForBoundProgram())
             return;
 
         // Persistent: material and IBL textures are asset-owned and outlive the
@@ -808,8 +836,14 @@ namespace OloEngine
         // sampling whatever that unit last held. Latent until a shader sharing a
         // slot with an unconverted one converts, which is precisely what the
         // shadow arrays and the IBL trio do (issue #691).
-        Data().Cache.BoundTextures[slot] = CacheEntryAfterSeam(staged, texture);
+        Data().Cache.BoundTextures[slot] = { CacheEntryAfterSeam(staged, texture), anisotropy };
         ++Data().Tally.Stats.TextureBinds;
+    }
+
+    // The degree this frame's material maps are filtered with (issue #2168).
+    [[nodiscard]] static u32 MaterialAnisotropyNow()
+    {
+        return SanitizeMaterialAnisotropy(Renderer3D::GetRendererSettings().MaterialAnisotropy);
     }
 
     // THE VULKAN ARM of the per-material offsets (ADR 0011 amendment (96)).
@@ -818,8 +852,9 @@ namespace OloEngine
     // and the amendment says why: GL_ARB_bindless_texture bakes sampler state into
     // its uvec2 handle, so a GL offset is a complete descriptor drawn from the
     // ENGINE heap; GL_EXT_descriptor_heap splits texture from sampler, and its
-    // offsets are BYTE offsets into the BACKEND's own slot region — the very slots
-    // the raster frame binds this texture through. The two cannot share a resolver
+    // offsets are INDICES into the BACKEND's own heap, counted in descriptors from
+    // the heap's start (amendment (102)) — they name the very slots the raster
+    // frame binds this texture through. The two cannot share a resolver
     // because they do not name the same thing.
     //
     // ONLY THE FIVE MATERIAL-LOCAL MAPS. The environment cubemap and the IBL trio
@@ -855,29 +890,29 @@ namespace OloEngine
         //
         // AND IT IS ITSELF CHECKED, because HeapOffset::Invalid is 0xFFFFFFFF and
         // writing THAT into a lane is the exact out-of-bounds index this null
-        // exists to prevent. Byte offset 0 is inside the heap buffer but it is NOT
-        // a safe descriptor: it is the start of the implementation's reserved
-        // range, whose entries name whatever image the driver's own copy or clear
-        // last touched (#1511, where a shader reading lane 0 faulted on a freed
-        // scene target). It is tolerable here only because the arm is stood down
-        // as well (below), so nothing this function can reach samples it — and a
-        // lane must never reach the shader as 0 by any other route. Unreachable in practice — a device
-        // that cannot resolve a null cannot create the shader module either, and
-        // fails loudly at vkCreateShaderModule — but the fallback must not be the
-        // one value that turns a degraded frame into undefined behaviour.
+        // exists to prevent. Index 0 is no better: where the driver reserves a
+        // range it is the start of that range, whose
+        // entries name whatever image the driver's own copy or clear last
+        // touched (#1511 and #2108, where a shader reading lane 0 faulted on a
+        // freed scene target). No value here is safe to sample without a null,
+        // so the lanes stay Invalid and the Vulkan backend refuses the draw
+        // (MaterialHeapLanesAreReadable). A null image that could not be allocated,
+        // or a full heap, gets here.
         const RHI::HeapOffset resolvedNull = HeapBinding::ResolveShaderHeapNullTexture();
-        const u32 nullTexture = resolvedNull.IsValid() ? resolvedNull.Value : 0u;
+        const u32 nullTexture = resolvedNull.IsValid() ? resolvedNull.Value : RHI::HeapOffset::Invalid;
 
-        // ONE SAMPLER FOR ALL FIVE, and it is frame-uniform rather than
-        // per-material: every material 2D descriptor is minted with this one state
-        // (HeapBinding::MaterialTexture2DSampler), which is what lets a single lane
-        // serve the whole set. Resolved first because nothing else is usable
-        // without it — a texture descriptor with no sampler cannot be sampled.
+        // TWO SAMPLERS FOR THE WHOLE SET, frame-uniform rather than per-material:
+        // the anisotropic one for every map with a mip chain and the isotropic one
+        // for a map without (issue #2168), which is what lets two lanes serve all of
+        // them. Resolved first because nothing else is usable without them — a
+        // texture descriptor with no sampler cannot be sampled.
         const RHI::HeapOffset samplerOffset =
+            HeapBinding::ResolveShaderHeapSampler(HeapBinding::MaterialSurfaceSampler(MaterialAnisotropyNow()));
+        const RHI::HeapOffset isotropicOffset =
             HeapBinding::ResolveShaderHeapSampler(HeapBinding::MaterialTexture2DSampler());
-        const bool armLive = samplerOffset.IsValid() && resolvedNull.IsValid();
+        const bool armLive = samplerOffset.IsValid() && isotropicOffset.IsValid() && resolvedNull.IsValid();
 
-        const auto resolve = [&](const RHI::ResourceHandle texture, i32& useFlag) -> u32
+        const auto resolve = [&](const RHI::ResourceHandle texture, i32& useFlag, MaterialMap map) -> u32
         {
             if (!texture.IsValid())
             {
@@ -900,21 +935,24 @@ namespace OloEngine
                 }
                 return nullTexture;
             }
-            return offset.Value;
+            OLO_CORE_ASSERT((offset.Value & HeapBinding::kShaderHeapIsotropicBit) == 0u,
+                            "No shader-heap offset reaches the isotropic bit");
+            return (mat.mippedMaps & map) != 0u ? offset.Value : (offset.Value | HeapBinding::kShaderHeapIsotropicBit);
         };
 
-        const u32 albedo = resolve(mat.albedoMapID, ubo.UseAlbedoMap);
-        const u32 metallicRoughness = resolve(mat.metallicRoughnessMapID, ubo.UseMetallicRoughnessMap);
-        const u32 normal = resolve(mat.normalMapID, ubo.UseNormalMap);
-        const u32 ao = resolve(mat.aoMapID, ubo.UseAOMap);
-        const u32 emissive = resolve(mat.emissiveMapID, ubo.UseEmissiveMap);
+        const u32 albedo = resolve(mat.albedoMapID, ubo.UseAlbedoMap, MaterialMapAlbedo);
+        const u32 metallicRoughness =
+            resolve(mat.metallicRoughnessMapID, ubo.UseMetallicRoughnessMap, MaterialMapMetallicRoughness);
+        const u32 normal = resolve(mat.normalMapID, ubo.UseNormalMap, MaterialMapNormal);
+        const u32 ao = resolve(mat.aoMapID, ubo.UseAOMap, MaterialMapOcclusion);
+        const u32 emissive = resolve(mat.emissiveMapID, ubo.UseEmissiveMap, MaterialMapEmissive);
         // The thickness map (issue #1242) rides a BARE SCALAR lane rather than a
         // fourth HeapOffsets uvec4 — every lane of the three is taken ([2].w is
         // the Vulkan sampler offset), and the uvec4 shaping exists to dodge
         // `uint[9]`'s std140 stride, which a single scalar does not have. Same
         // `resolve` as every other map, so a map that cannot be published to the
         // heap stands its flag down here instead of sampling a null descriptor.
-        ubo.ThicknessMapHeapOffset = resolve(mat.thicknessMapID, ubo.UseThicknessMap);
+        ubo.ThicknessMapHeapOffset = resolve(mat.thicknessMapID, ubo.UseThicknessMap, MaterialMapThickness);
 
         ubo.HeapOffsets[0] = { albedo, metallicRoughness, normal, ao };
         // Vulkan-only reuse of the unused environment/IBL lanes: a deferred
@@ -922,11 +960,11 @@ namespace OloEngine
         // Forward/skinned/virtual shaders still use only the per-draw lanes.
         const glm::uvec3 table = armLive ? Renderer3D::GetMaterialShaderHeapTable().GetAddressAndCount() : glm::uvec3(0u);
         ubo.HeapOffsets[1] = { emissive, table.x, table.y, table.z };
-        // [2].w is the sampler lane. It indexes the SAMPLER heap, not the resource
-        // heap, so the null above is not a substitute for it — a failure there
+        // [2].w and [2].y are the sampler lanes. They index the SAMPLER heap, not the
+        // resource heap, so the null above is not a substitute — a failure there
         // stands the whole arm down (armLive), which every lane above has already
         // taken into account.
-        ubo.HeapOffsets[2] = { nullTexture, nullTexture, nullTexture,
+        ubo.HeapOffsets[2] = { nullTexture, armLive ? isotropicOffset.Value : 0u, nullTexture,
                                armLive ? samplerOffset.Value : 0u };
     }
 
@@ -943,13 +981,17 @@ namespace OloEngine
                                          ShaderBindingLayout::PBRMaterialUBO& ubo)
     {
         // TWO ARMS, forked on the BACKEND rather than on the heap lever (ADR 0011
-        // amendment (96)). ShaderHeapIndexingSupported() is true only on Vulkan,
-        // and ReadsMaterialHeapOffsets() only for a program that actually declares
-        // the lanes — so this takes the shader-heap arm exactly when the shader in
-        // flight was built to read byte offsets, and the engine-heap arm below in
-        // every other case, including an unconverted Vulkan program (whose lanes
-        // are then filled with the reserved nulls it never reads).
-        if (HeapBinding::ShaderHeapIndexingSupported() && Shader::ReadsMaterialHeapOffsets())
+        // amendment (96)). ReadsMaterialHeapOffsets() is true only for a program
+        // that actually declares the lanes — so this takes the shader-heap arm
+        // exactly when the shader in flight was built to read heap indices, and
+        // the engine-heap arm below in every other case, including an
+        // unconverted Vulkan program (whose lanes are then filled with the
+        // reserved nulls it never reads).
+        //
+        // NOT gated on ShaderHeapIndexingSupported() (#2108). The program reads
+        // heap indices whatever this answers, and the engine-heap arm's slot
+        // numbers name the driver's reserved range to it.
+        if (RendererAPI::GetAPI() == RendererAPI::API::Vulkan && Shader::ReadsMaterialHeapOffsets())
         {
             WriteMaterialShaderHeapOffsets(mat, ubo);
             return;
@@ -964,8 +1006,8 @@ namespace OloEngine
         // was carried through (issue #691).
         //
         // The right state is READ OFF THE BACKEND, not assumed: every
-        // OpenGLTexture2D path sets LINEAR / LINEAR_MIPMAP_LINEAR + GL_REPEAT and
-        // no anisotropy, while OpenGLTextureCubemap sets the same filters with
+        // OpenGLTexture2D path sets LINEAR / LINEAR_MIPMAP_LINEAR + GL_REPEAT,
+        // while OpenGLTextureCubemap sets the same filters with
         // GL_CLAMP_TO_EDGE. So the only field that differs from the default is the
         // address mode, and it differs by texture TYPE — which this call site
         // knows statically. That is why the sampler does not need to travel in
@@ -980,7 +1022,14 @@ namespace OloEngine
         // The value lives in HeapBinding::MaterialTexture2DSampler so the GPU-scene
         // material record (issue #992) mints its persistent descriptors with the
         // same state and the two cannot drift.
+        //
+        // ANISOTROPY IS THE EXCEPTION to reading it off the texture object: it is a
+        // quality setting, so it comes with the draw on the slot path too
+        // (BindPBRTextures), from the same function.
         const RHI::SamplerDesc& k2DSampler = HeapBinding::MaterialTexture2DSampler();
+        const RHI::SamplerDesc surfaceSampler = HeapBinding::MaterialSurfaceSampler(MaterialAnisotropyNow());
+        const auto samplerFor = [&](MaterialMap map) -> const RHI::SamplerDesc&
+        { return (mat.mippedMaps & map) != 0u ? surfaceSampler : k2DSampler; };
         // Default: the descriptor inherits the cubemap object's own state
         // (OpenGLTextureCubemap is CLAMP_TO_EDGE) — see AcquireSampledDescriptor.
         static const RHI::SamplerDesc kCubeSampler{};
@@ -1044,11 +1093,11 @@ namespace OloEngine
 
         constexpr auto k2D = RHI::NullSamplerKind::Texture2D;
         constexpr auto kCube = RHI::NullSamplerKind::Cube;
-        ubo.HeapOffsets[0] = { resolve(mat.albedoMapID, k2DSampler, k2D),
-                               resolve(mat.metallicRoughnessMapID, k2DSampler, k2D),
-                               resolve(mat.normalMapID, k2DSampler, k2D),
-                               resolve(mat.aoMapID, k2DSampler, k2D) };
-        ubo.HeapOffsets[1] = { resolve(mat.emissiveMapID, k2DSampler, k2D),
+        ubo.HeapOffsets[0] = { resolve(mat.albedoMapID, samplerFor(MaterialMapAlbedo), k2D),
+                               resolve(mat.metallicRoughnessMapID, samplerFor(MaterialMapMetallicRoughness), k2D),
+                               resolve(mat.normalMapID, samplerFor(MaterialMapNormal), k2D),
+                               resolve(mat.aoMapID, samplerFor(MaterialMapOcclusion), k2D) };
+        ubo.HeapOffsets[1] = { resolve(mat.emissiveMapID, samplerFor(MaterialMapEmissive), k2D),
                                resolve(mat.environmentMapID, kCubeSampler, kCube),
                                resolve(mat.irradianceMapID, kCubeSampler, kCube),
                                resolve(mat.prefilterMapID, kCubeSampler, kCube) };
@@ -1065,7 +1114,7 @@ namespace OloEngine
         // the two arms this function forks into — forgetting it here is how a
         // feature works on Vulkan and silently does not on a bindless GL build,
         // so both arms are filled or neither is.
-        ubo.ThicknessMapHeapOffset = resolve(mat.thicknessMapID, k2DSampler, k2D);
+        ubo.ThicknessMapHeapOffset = resolve(mat.thicknessMapID, samplerFor(MaterialMapThickness), k2D);
     }
 
     // Helper: Bind all PBR material textures (albedo, metallic-roughness, normal,
@@ -1096,15 +1145,23 @@ namespace OloEngine
         // exactly what BindTrackedTexture stages (issue #691).
         if (const bool materialLocalFromHeap = Shader::ReadsMaterialHeapOffsets(); !materialLocalFromHeap)
         {
-            BindTrackedTexture(api, mat.albedoMapID, ShaderBindingLayout::TEX_DIFFUSE);
-            BindTrackedTexture(api, mat.metallicRoughnessMapID, ShaderBindingLayout::TEX_SPECULAR);
-            BindTrackedTexture(api, mat.normalMapID, ShaderBindingLayout::TEX_NORMAL);
-            BindTrackedTexture(api, mat.aoMapID, ShaderBindingLayout::TEX_AMBIENT);
-            BindTrackedTexture(api, mat.emissiveMapID, ShaderBindingLayout::TEX_EMISSIVE);
+            // A map with a mip chain is bound with the material sampler (issue
+            // #2168); one without keeps the texture's own state.
+            const RHI::SamplerDesc surfaceSampler = HeapBinding::MaterialSurfaceSampler(MaterialAnisotropyNow());
+            const auto bindMap = [&](RHI::ResourceHandle texture, u32 slot, MaterialMap map)
+            {
+                BindTrackedTexture(api, texture, slot, RHI::NullSamplerKind::Texture2D,
+                                   (mat.mippedMaps & map) != 0u ? surfaceSampler : RHI::SamplerDesc{});
+            };
+            bindMap(mat.albedoMapID, ShaderBindingLayout::TEX_DIFFUSE, MaterialMapAlbedo);
+            bindMap(mat.metallicRoughnessMapID, ShaderBindingLayout::TEX_SPECULAR, MaterialMapMetallicRoughness);
+            bindMap(mat.normalMapID, ShaderBindingLayout::TEX_NORMAL, MaterialMapNormal);
+            bindMap(mat.aoMapID, ShaderBindingLayout::TEX_AMBIENT, MaterialMapOcclusion);
+            bindMap(mat.emissiveMapID, ShaderBindingLayout::TEX_EMISSIVE, MaterialMapEmissive);
             // The thickness map (issue #1242). Inside the same slot-path guard
             // as the other five: on the bindless arm the offset travelled in the
             // material UBO and this bind would be pure waste.
-            BindTrackedTexture(api, mat.thicknessMapID, ShaderBindingLayout::TEX_SKIN_THICKNESS);
+            bindMap(mat.thicknessMapID, ShaderBindingLayout::TEX_SKIN_THICKNESS, MaterialMapThickness);
         }
         // TEX_USER_0/1 are samplerCube here (irradiance, prefilter) and plain 2D in
         // other consumers — which is why the kind cannot be derived from the SLOT
@@ -1143,6 +1200,14 @@ namespace OloEngine
             slotGeneration != Data().Cache.ShaderHeapGeneration)
         {
             Data().Cache.ShaderHeapGeneration = slotGeneration;
+            Data().Cache.LastMaterialDataIndex = INVALID_MATERIAL_DATA_INDEX;
+        }
+
+        // The quality tier or the console changed the degree: the cached sampler
+        // lanes and descriptors are for the old one.
+        if (const u32 anisotropy = MaterialAnisotropyNow(); anisotropy != Data().Cache.MaterialAnisotropy)
+        {
+            Data().Cache.MaterialAnisotropy = anisotropy;
             Data().Cache.LastMaterialDataIndex = INVALID_MATERIAL_DATA_INDEX;
         }
 
@@ -1939,6 +2004,9 @@ namespace OloEngine
         s_FrameData.CSMRawShadowTexture = {};
         s_FrameData.AtlasRawShadowTexture = {};
         s_FrameData.SnowDepthTexture = {};
+        s_FrameData.SnowStateTexture = {};
+        s_FrameData.SnowRunTexture = {};
+        s_FrameData.SnowReliefTexture = {};
         s_FrameData.CloudShadowTexture = {};
         s_FrameData.ForwardScreenSpaceAOParams = glm::vec4(0.0f);
         s_FrameData.ForwardScreenSpaceAOTexture = {};
@@ -1981,6 +2049,17 @@ namespace OloEngine
         // The binding half of ResetState(): the counters, viewport and pass
         // flags describe the frame so far and stay.
         ResetBindCacheUnlessFaulted(true);
+    }
+
+    void CommandDispatch::ReleaseMaterialSamplers()
+    {
+        OLO_CORE_ASSERT(!s_RecordingData, "Material samplers are released between views, not during recording");
+        for (auto& bound : Data().Cache.BoundTextures)
+        {
+            if (bound.Anisotropy > 1u)
+                bound = {};
+        }
+        RenderCommand::ReleaseTextureSamplers();
     }
 
     void CommandDispatch::ForgetBindingCaches()
@@ -2227,6 +2306,14 @@ namespace OloEngine
     {
         OLO_CORE_ASSERT(!s_RecordingData, "Frame state is frozen during recording");
         s_FrameData.SnowDepthTexture = texture;
+    }
+
+    void CommandDispatch::SetSnowSurfaceTextures(RHI::ResourceHandle state, RHI::ResourceHandle runs, RHI::ResourceHandle relief)
+    {
+        OLO_CORE_ASSERT(!s_RecordingData, "Frame state is frozen during recording");
+        s_FrameData.SnowStateTexture = state;
+        s_FrameData.SnowRunTexture = runs;
+        s_FrameData.SnowReliefTexture = relief;
     }
 
     void CommandDispatch::SetCloudShadowTexture(RHI::ResourceHandle texture)
@@ -3301,8 +3388,8 @@ namespace OloEngine
 
         // Resolve and apply render state from table
         ApplyPODRenderState(cmd->renderStateIndex, api);
-        // Terrain runs its whole program in the prepass, which writes the
-        // snow-filled view normal of attachment 2 (issue #1452).
+        // Terrain is its own prepass program, which writes the snow-filled view
+        // normal of attachment 2 (issue #1452) and stops there.
         ApplyPrepassViewNormalWrite(api, cmd->renderStateIndex, true);
 
         // Bind shader
@@ -3335,6 +3422,7 @@ namespace OloEngine
         if (auto terrainUBO = Renderer3D::GetTerrainUBO(); terrainUBO)
         {
             ShaderBindingLayout::TerrainUBO uboData = cmd->terrainUBOData;
+            uboData.Prepass = !s_FrameData.DepthPrepassActive ? 0 : (s_FrameData.DepthPrepassWritesNormals ? 1 : 2);
             BindTerrainAmbientLadder(api, uboData);
             terrainUBO->SetData(&uboData, ShaderBindingLayout::TerrainUBO::GetSize());
             api.BindUniformBuffer(ShaderBindingLayout::UBO_TERRAIN, terrainUBO->GetRHIHandle());
@@ -3374,6 +3462,11 @@ namespace OloEngine
         // skip its bind. A terrain with no macro map binds nothing; its UBO
         // flag keeps the shader off the slot.
         BindTrackedTexture(api, cmd->macroMapTextureID, ShaderBindingLayout::TEX_DIFFUSE);
+        // The published snow map (issue #2165), tracked for the same reason.
+        BindTrackedTextureUnit(api, ShaderBindingLayout::TEX_HEIGHT, s_FrameData.SnowStateTexture);
+        BindTrackedTextureUnit(api, ShaderBindingLayout::TEX_AMBIENT, s_FrameData.SnowRunTexture);
+        BindTrackedTextureUnit(api, ShaderBindingLayout::TEX_EMISSIVE, s_FrameData.SnowReliefTexture, {},
+                               RHI::NullSamplerKind::Texture2DArray);
 
         // Terrain virtual texturing (issue #715). Persistent lifetime, like the
         // splat/layer textures above: both resources are owned by the terrain's
@@ -3610,6 +3703,7 @@ namespace OloEngine
             decalData.InverseViewProjection = cmd->inverseViewProjection;
             decalData.DecalColor = cmd->decalColor;
             decalData.DecalParams = params;
+            decalData.DecalReceiver.x = cmd->receiverEntityID;
             decalUBO->SetData(&decalData, ShaderBindingLayout::DecalUBO::GetSize());
             api.BindUniformBuffer(ShaderBindingLayout::UBO_DECAL, decalUBO->GetRHIHandle());
         };
@@ -3641,7 +3735,8 @@ namespace OloEngine
             Data().Cache.BoundTextures[ShaderBindingLayout::TEX_USER_1] = CacheEntryAfterSeam(stagedNormal, cmd->normalTextureID);
             ++Data().Tally.Stats.TextureBinds;
         }
-        if (cmd->rmaTextureID.IsValid() &&
+        // Only for the mode that samples it: the forward shader finds the scene's entity IDs in this slot.
+        if (cmd->mode == DrawDecalCommand::DecalMode::RMA && cmd->rmaTextureID.IsValid() &&
             (Data().Cache.BoundTextures[ShaderBindingLayout::TEX_USER_2] != cmd->rmaTextureID ||
              HeapBinding::WritesOffsetsForBoundProgram()))
         {
@@ -3748,7 +3843,9 @@ namespace OloEngine
             const auto wind = WindSystem::GetGPUData();
             foliageData.WindDirection = wind.DirectionAndSpeed;
             foliageData.WindGust = wind.GustAndTurbulence;
-            foliageData.PrevMeshViewPos = glm::vec4(MakePositionRelative(Renderer3D::GetPreviousViewPosition(), Renderer3D::GetRenderOrigin()), cmd->middleHandoverEnd);
+            // The two view positions' w lanes carry the layer's far fade to the
+            // vertex stages (issue #2204): ViewDistance here, FadeStart below.
+            foliageData.PrevMeshViewPos = glm::vec4(MakePositionRelative(Renderer3D::GetPreviousViewPosition(), Renderer3D::GetRenderOrigin()), cmd->viewDistance);
             foliageData.WindFlags = glm::vec4(Renderer3D::GetRenderOrigin(), wind.TimeAndFlags.y);
             foliageData.WindHistoryValid = WindSystem::HasStableParameters() ? 1.0f : 0.0f;
             foliageData.ViewDistance = cmd->viewDistance;
@@ -3771,6 +3868,8 @@ namespace OloEngine
             const f32 selfPrepassMode = !selfPrepass ? 0.0f : (s_FrameData.DepthPrepassWritesNormals ? 1.0f : 2.0f);
             foliageData.ImpostorParams1 = glm::vec4(cmd->impostorEnabled, cmd->impostorRadius, cmd->impostorParallaxScale,
                                                     selfPrepassMode);
+            foliageData.ImpostorAnchor = glm::vec4(cmd->impostorCenter, cmd->snowBySlope ? 1.0f : 0.0f);
+            foliageData.MiddleBand = glm::vec4(cmd->middleHandoverStart, cmd->middleHandoverEnd, 0.0f, 0.0f);
             // Authored plant mesh near field (issue #1233). The view position
             // rides the foliage UBO rather than being read from the camera one,
             // because the shadow pass's camera is the LIGHT — see
@@ -3780,7 +3879,7 @@ namespace OloEngine
                 glm::vec4(cmd->meshLevel, cmd->meshHandoverStart, cmd->meshHandoverEnd,
                           cmd->impostorEnabled > 0.5f ? cmd->impostorHalfWidth : cmd->cardNormalLane);
             foliageData.MeshViewPos =
-                glm::vec4(MakePositionRelative(Data().View.ViewPosition, Data().View.RenderOrigin), cmd->middleHandoverStart);
+                glm::vec4(MakePositionRelative(Data().View.ViewPosition, Data().View.RenderOrigin), cmd->fadeStart);
             // LOD transition + coverage-preserving density (issue #1237).
             // Carried on the command rather than read here, unlike the wind and
             // interaction snapshots above: these are per-LAYER authored numbers,
@@ -3833,6 +3932,15 @@ namespace OloEngine
             foliageData.LeafIds = glm::vec4(static_cast<f32>(cmd->leafProfileSlot), ladderControls.x, ladderControls.z,
                                             ladderControls.y);
 
+            // Snow in the trees (issue #2165), from the same upload the ground
+            // reads. A foliage program has no room for the Snow block itself.
+            if (const auto& snow = Renderer3D::GetSnowGPUData(); snow.Flags.z > 0.5f && s_FrameData.SnowStateTexture.IsValid())
+            {
+                foliageData.SnowMapU = snow.MapU;
+                foliageData.SnowMapV = snow.MapV;
+                foliageData.SnowTree = snow.TreeSnow;
+            }
+
             foliageUBO->SetData(&foliageData, ShaderBindingLayout::FoliageUBO::GetSize());
             api.BindUniformBuffer(ShaderBindingLayout::UBO_FOLIAGE, foliageUBO->GetRHIHandle());
         }
@@ -3872,6 +3980,7 @@ namespace OloEngine
         BindTrackedTextureUnit(api, ShaderBindingLayout::TEX_NORMAL, cmd->leafNormalTextureID);
         BindTrackedTextureUnit(api, ShaderBindingLayout::TEX_ROUGHNESS, cmd->leafRoughnessTextureID);
         BindTrackedTextureUnit(api, ShaderBindingLayout::TEX_METALLIC, cmd->leafThicknessTextureID);
+        BindTrackedTextureUnit(api, ShaderBindingLayout::TEX_HEIGHT, s_FrameData.SnowStateTexture);
 
         // The full shadow contract, for the same reason the terrain draw binds
         // it (issue #1234): the forward foliage program samples the CSM and the
@@ -3912,7 +4021,7 @@ namespace OloEngine
         else
         {
             api.DrawBoundIndexedInstanced(RHI::PrimitiveTopology::TriangleList, cmd->indexCount,
-                                          RHI::IndexType::UInt32, cmd->baseIndex, cmd->instanceCount);
+                                          RHI::IndexType::UInt32, cmd->baseIndex, cmd->instanceCount, cmd->firstInstance);
         }
         ++Data().Tally.Stats.DrawCalls;
     }

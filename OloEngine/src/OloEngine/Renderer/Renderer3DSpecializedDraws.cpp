@@ -8,6 +8,7 @@
 #include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
 
 #include <atomic>
+#include <limits>
 #include "OloEngine/Renderer/Shader.h"
 #include "OloEngine/Renderer/VertexArray.h"
 #include "OloEngine/Renderer/Commands/CommandDispatch.h"
@@ -87,6 +88,12 @@ namespace OloEngine
         return variant ? variant : s_Data.DecalGBufferShader;
     }
 
+    void Renderer3D::SetDecalReceiver(CommandPacket* packet, i32 receiverEntityID)
+    {
+        if (auto* command = packet ? packet->GetCommandData<DrawDecalCommand>() : nullptr)
+            command->receiverEntityID = receiverEntityID;
+    }
+
     CommandPacket* Renderer3D::DrawDecal(
         const glm::mat4& decalTransform,
         const glm::mat4& inverseDecalTransform,
@@ -112,7 +119,8 @@ namespace OloEngine
         RHI::ResourceHandle rmaTextureID,
         DrawDecalCommand::DecalMode mode,
         bool transparent,
-        i32 entityID)
+        i32 entityID,
+        const DecalMark& mark)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -188,7 +196,7 @@ namespace OloEngine
         // channel mask. Shared with the pass tenant on purpose — see
         // CreateDecalPODRenderState (issue #853).
         cmd->renderStateIndex = FrameDataBufferManager::Get().AllocateRenderState(
-            CreateDecalPODRenderState(cmd->mode, deferredPath));
+            CreateDecalPODRenderState(cmd->mode, deferredPath, mark.Active && mark.Dye));
 
         packet->SetCommandType(cmd->header.type);
         packet->SetDispatchFunction(CommandDispatch::GetDispatchFunction(cmd->header.type));
@@ -198,7 +206,9 @@ namespace OloEngine
         // G-Buffer pre-lighting so they are opaque from the sorter's POV.
         PacketMetadata metadata = packet->GetMetadata();
         const u32 shaderID = cmd->shaderRendererID.Index & 0xFFFF;
-        const u32 depth = ComputeDepthForSortKey(decalTransform);
+        // Transparent decals go from the far one to the near one. A ground mark counts as
+        // nearer than all of them, by its order.
+        const u32 depth = mark.Active ? static_cast<u32>(std::numeric_limits<u8>::max() - mark.Order) : ComputeDepthForSortKey(decalTransform);
         metadata.m_SortKey = deferredPath
                                  ? DrawKey::CreateOpaque(0, ViewLayerType::ThreeD, shaderID, 0, depth)
                                  : DrawKey::CreateTransparent(0, ViewLayerType::ThreeD, shaderID, 0, depth);
@@ -228,7 +238,7 @@ namespace OloEngine
         u32 indirectOffsetBytes,
         const glm::vec4& lodTransition0,
         const glm::vec4& lodTransition1,
-        RHI::ResourceHandle plantParent, RHI::ResourceHandle plantTable)
+        RHI::ResourceHandle plantParent, RHI::ResourceHandle plantTable, u32 firstInstance)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -348,6 +358,7 @@ namespace OloEngine
         cmd->meshHandoverEnd = ladder.MeshEnd;
         cmd->cardNormalLane = ladder.CardNormalLane;
         cmd->screenReach = ladder.ScreenReach;
+        cmd->firstInstance = firstInstance;
 
         // Leaf material (issue #1234). Copied for EVERY draw of the layer —
         // the authored mesh, the flat card and the impostor card alike — so a
@@ -367,6 +378,7 @@ namespace OloEngine
         cmd->leafTransmissionPower = leaf.TransmissionPower;
         cmd->leafTransmissionWrap = leaf.TransmissionWrap;
         cmd->leafTransmissionAmbient = leaf.TransmissionAmbient;
+        cmd->snowBySlope = leaf.SnowBySlope;
         // Intern the layer-constant half of the lobe so the DEFERRED path can
         // name it per pixel (issue #1234). A non-leaf layer resolves to
         // kFoliageLeafSlotNone for free — Resolve() short-circuits on strength
@@ -387,6 +399,7 @@ namespace OloEngine
             cmd->impostorStartDistance = impostor.StartDistance;
             cmd->impostorBand = impostor.TransitionBand;
             cmd->impostorRadius = impostor.Radius;
+            cmd->impostorCenter = impostor.Center;
             cmd->impostorParallaxScale = impostor.ParallaxScale;
         }
 

@@ -64,7 +64,7 @@
 #if OLO_WITH_VULKAN
 // VulkanTestSupport.h pulls <volk.h>, which only exists on the include path
 // when the Vulkan backend is compiled in — it must stay INSIDE the guard.
-#include "../VulkanTestSupport.h"
+#include "../VulkanDeviceTest.h"
 #include "Platform/Vulkan/VulkanAddressCommands.h"
 #include "Platform/Vulkan/VulkanDeferredReclaim.h"
 #include "Platform/Vulkan/VulkanDevice.h"
@@ -110,6 +110,9 @@ namespace OloEngine::Tests
         {
             glm::vec4 DistanceAndBarycentrics{ -1.0f, 0.0f, 0.0f, 0.0f };
             glm::uvec4 Ids{ 0u };
+            // zw = x and y of the hit instance's translation, from
+            // RayTracingProbe.comp only; VegetationExperimentProbe.comp leaves
+            // them 0. z is LegacyDirectBasisNormal.w (#2167).
             glm::vec4 UVAndPad{ 0.0f };
             // #1326: xyz = the world shading normal through the shared
             // inverse-transpose, w = the instance's winding sign (-1 when the
@@ -212,35 +215,17 @@ namespace OloEngine::Tests
         };
     } // namespace
 
-    class RayTracingDevice : public ::testing::Test
+    class RayTracingDevice : public OloEngine::Tests::VulkanDeviceTest
     {
       protected:
-        void SetUp() override
+        void SetUpDeviceCase() override
         {
-            // Rung 1 — the shared ADR 0010 gate. Cheapest, and the one that
-            // survives a loader-without-ICD runner where a full bring-up can
-            // SEH-fault before an exception can be reported.
-            OLO_VULKAN_DEVICE_OR_SKIP();
             if (!ChangeToOloEditorDir())
             {
                 GTEST_SKIP() << "Could not locate OloEditor/assets/shaders from the working directory.";
             }
 
-            // Rung 2 — a real logical device, headless (null surface).
-            m_Device = std::make_unique<VulkanDevice>();
-            try
-            {
-                m_Device->Init([](VkInstance)
-                               { return VkSurfaceKHR(VK_NULL_HANDLE); });
-            }
-            catch (const std::exception& e)
-            {
-                m_Device.reset();
-                GTEST_SKIP() << "Vulkan bring-up refused on a contract-satisfying machine: " << e.what();
-            }
-            VulkanDevice::ResetValidationErrorCount();
-
-            // Rung 3 — the OPTIONAL capability. A device can satisfy ADR 0010
+            // Ray queries are optional. A device can satisfy ADR 0010
             // and still have no ray tracing (the AMD self-hosted runner is
             // exactly that), and that is a skip, not a failure.
             if (!m_Device->IsRayQueryEnabled())
@@ -249,40 +234,12 @@ namespace OloEngine::Tests
                              << RT::ToString(m_Device->GetRayTracingUnsupportedReason());
             }
 
-            VkCommandBufferAllocateInfo allocInfo{};
-            allocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-            allocInfo.commandPool = m_Device->GetCommandPool();
-            allocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-            allocInfo.commandBufferCount = 1;
-            ASSERT_EQ(vkAllocateCommandBuffers(m_Device->GetDevice(), &allocInfo, &m_Cmd), VK_SUCCESS);
-
-            VkFenceCreateInfo fenceInfo{};
-            fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-            ASSERT_EQ(vkCreateFence(m_Device->GetDevice(), &fenceInfo, nullptr, &m_Fence), VK_SUCCESS);
+            CreateSubmissionResources();
         }
 
-        void TearDown() override
+        void ReleaseCaseResources() override
         {
-            // Load-bearing: makes TearDown a no-op after a SetUp that skipped.
-            if (!m_Device)
-            {
-                return;
-            }
             m_Backend.reset();
-            vkDeviceWaitIdle(m_Device->GetDevice());
-            VulkanPipelineBuilder::Get().ReleaseAll();
-            VulkanPipelineCache::Get().SaveAndDestroy();
-            VulkanFrameArena::Get().ReleaseBuffers();
-            VulkanResourceHeap::Get().Release();
-            VulkanDeferredReclaim::Get().FlushAll();
-            if (m_Fence != VK_NULL_HANDLE)
-            {
-                vkDestroyFence(m_Device->GetDevice(), m_Fence, nullptr);
-            }
-            EXPECT_EQ(VulkanDevice::GetValidationErrorCount(), 0u)
-                << "Zero validation errors (sync validation included in debug builds)";
-            m_Device->Shutdown();
-            m_Device.reset();
         }
 
         // Open a recording, run `record`, then submit and wait. This is the
@@ -319,10 +276,7 @@ namespace OloEngine::Tests
             queryCompletion->Completed = true;
         }
 
-        std::unique_ptr<VulkanDevice> m_Device;
         std::unique_ptr<RT::IRayTracingBackend> m_Backend;
-        VkCommandBuffer m_Cmd = VK_NULL_HANDLE;
-        VkFence m_Fence = VK_NULL_HANDLE;
     };
 
     // =========================================================================
@@ -675,6 +629,97 @@ namespace OloEngine::Tests
         EXPECT_NE(m_Backend->GetTlasDeviceAddress(), 0u);
     }
 
+    // #2130 on the device. A TLAS build that records nothing withholds the
+    // address of the TLAS it leaves behind, and a world release leaves nothing
+    // the backend allocated live, with the next world building from nothing.
+    // TearDown's zero-validation-error check covers the lifetimes.
+    TEST_F(RayTracingDevice, AWorldReleaseLeavesNothingResidentAndTheNextWorldBuilds)
+    {
+        ScopedVulkanRenderCommandSelection vulkanBackend;
+        m_Backend = RT::CreateVulkanRayTracingBackend();
+        ASSERT_NE(m_Backend, nullptr);
+        ASSERT_TRUE(m_Backend->GetCapabilities().Supported);
+
+        std::array<Vertex, 3> vertices{};
+        for (sizet i = 0; i < 3; ++i)
+        {
+            vertices[i].Position = kTrianglePositions[i];
+        }
+        const std::array<u32, 3> indices{ 0u, 1u, 2u };
+        auto vertexBuffer = VertexBuffer::Create(vertices.data(), static_cast<u32>(sizeof(vertices)));
+        auto indexBuffer = IndexBuffer::Create(const_cast<u32*>(indices.data()), 3u);
+        ASSERT_TRUE(vertexBuffer && indexBuffer);
+
+        const RT::GeometryKey key{ 0u, 1u };
+        RT::BlasBuildRequest build{};
+        build.Key = key;
+        build.Class = RT::GeometryClass::Static;
+        build.VertexAddress = vertexBuffer->GetDeviceAddress();
+        build.IndexAddress = indexBuffer->GetDeviceAddress();
+        build.VertexStride = static_cast<u32>(sizeof(Vertex));
+        build.VertexCount = 3;
+        build.IndexCount = 3;
+        RT::InstanceRecord instance{};
+        instance.Geometry = key;
+        const std::array<RT::BlasBuildRequest, 1> builds{ build };
+        const std::array<RT::InstanceRecord, 1> instances{ instance };
+
+        // What the backend itself holds, not what the scene counts.
+        const auto liveBytes = []()
+        {
+            const auto entries = RendererMemoryTracker::GetInstance().GetOwnerEntries("RayTracing");
+            u64 bytes = 0;
+            if (entries)
+                for (const auto& entry : entries->Live)
+                    bytes += entry.m_Size;
+            return bytes;
+        };
+        const u64 before = liveBytes();
+        const auto drawWorld = [&]
+        {
+            RecordAndSubmit(
+                [&]
+                {
+                    EXPECT_EQ(m_Backend->RecordBlasBuilds(builds), 1u);
+                    EXPECT_TRUE(m_Backend->RecordTlasBuild(instances, RT::TlasBuildReason::FirstBuild).Recorded);
+                    m_Backend->RecordBuildToReadBarrier();
+                });
+        };
+        drawWorld();
+        ASSERT_TRUE(m_Backend->IsBlasResident(key));
+        ASSERT_NE(m_Backend->GetTlasDeviceAddress(), 0u);
+        ASSERT_GT(liveBytes(), before);
+
+        // No recording is open, so this build cannot be recorded. The TLAS
+        // object is still there, and its address is not published.
+        EXPECT_FALSE(m_Backend->RecordTlasBuild(instances, RT::TlasBuildReason::Update).Recorded);
+        EXPECT_EQ(m_Backend->GetTlasDeviceAddress(), 0u) << "a TLAS no build stands behind was published";
+        drawWorld();
+        EXPECT_NE(m_Backend->GetTlasDeviceAddress(), 0u);
+
+        m_Backend->RetireWorld();
+        EXPECT_FALSE(m_Backend->IsBlasResident(key));
+        EXPECT_EQ(m_Backend->GetTlasDeviceAddress(), 0u);
+        EXPECT_EQ(liveBytes(), before) << "the backend kept part of the released world";
+        RT::SceneStats released{};
+        m_Backend->PublishStats(released);
+        EXPECT_EQ(released.Resident.AccelerationStructureBytes, 0u);
+        EXPECT_EQ(released.Resident.ScratchBytes, 0u);
+
+        // An empty world, then one with geometry again.
+        RecordAndSubmit(
+            [&]
+            {
+                static_cast<void>(m_Backend->RecordBlasBuilds({}));
+                EXPECT_TRUE(m_Backend->RecordTlasBuild({}, RT::TlasBuildReason::FirstBuild).Recorded);
+                m_Backend->RecordBuildToReadBarrier();
+            });
+        EXPECT_NE(m_Backend->GetTlasDeviceAddress(), 0u);
+        drawWorld();
+        EXPECT_TRUE(m_Backend->IsBlasResident(key));
+        EXPECT_NE(m_Backend->GetTlasDeviceAddress(), 0u);
+    }
+
     TEST_F(RayTracingDevice, ARefitRequestIsRecordedAsAFullBuildIntoTheSameStorage)
     {
         // The Vulkan backend never updates a TLAS in place. An in-place update
@@ -728,7 +773,9 @@ namespace OloEngine::Tests
             [&]
             {
                 EXPECT_EQ(m_Backend->RecordBlasBuilds(builds), 1u);
-                first = m_Backend->RecordTlasBuild(instances, RT::TlasBuildReason::FirstBuild);
+                const RT::TlasBuildResult result = m_Backend->RecordTlasBuild(instances, RT::TlasBuildReason::FirstBuild);
+                EXPECT_TRUE(result.Recorded);
+                first = result.Reason;
                 m_Backend->RecordBuildToReadBarrier();
             });
         EXPECT_EQ(first, RT::TlasBuildReason::FirstBuild);
@@ -746,7 +793,9 @@ namespace OloEngine::Tests
             [&]
             {
                 static_cast<void>(m_Backend->RecordBlasBuilds({}));
-                second = m_Backend->RecordTlasBuild(instances, RT::TlasBuildReason::Update);
+                const RT::TlasBuildResult result = m_Backend->RecordTlasBuild(instances, RT::TlasBuildReason::Update);
+                EXPECT_TRUE(result.Recorded);
+                second = result.Reason;
                 m_Backend->RecordBuildToReadBarrier();
             });
         EXPECT_EQ(second, RT::TlasBuildReason::InPlaceRebuild)
@@ -870,7 +919,7 @@ namespace OloEngine::Tests
 
         // Two instances of one BLAS:
         //   0 — identity, mask 0x01, OPAQUE
-        //   1 — translated +5 in x, mask 0x02, NON-opaque (the alpha candidate)
+        //   1 — translated (5, 2, -3), mask 0x02, NON-opaque (the alpha candidate)
         RT::InstanceRecord identity{};
         identity.Geometry = key;
         identity.CustomIndex = 0;
@@ -886,8 +935,8 @@ namespace OloEngine::Tests
         // encoding GPU Scene produces, written by hand here so a transpose in
         // the backend cannot be hidden by reusing the backend's own packer.
         translated.Transform[0] = glm::vec4(1.0f, 0.0f, 0.0f, 5.0f);
-        translated.Transform[1] = glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);
-        translated.Transform[2] = glm::vec4(0.0f, 0.0f, 1.0f, 0.0f);
+        translated.Transform[1] = glm::vec4(0.0f, 1.0f, 0.0f, 2.0f);
+        translated.Transform[2] = glm::vec4(0.0f, 0.0f, 1.0f, -3.0f);
 
         const std::array<RT::BlasBuildRequest, 1> builds{ build };
         const std::array<RT::InstanceRecord, 2> instances{ identity, translated };
@@ -949,9 +998,9 @@ namespace OloEngine::Tests
             ProbeRay{ glm::vec4(2.0f, 2.0f, 1.0f, 0.001f), glm::vec4(0.0f, 0.0f, -1.0f, 10.0f) },
             // 2 — at the TRANSLATED instance's copy: HIT instance 1 at t = 1.
             //     This is the transformed-geometry case; the same BLAS is hit
-            //     five units away only because the instance transform is
+            //     that far away only because the instance transform is
             //     applied, so a transposed matrix produces a miss here.
-            ProbeRay{ glm::vec4(5.25f, 0.25f, 1.0f, 0.001f), glm::vec4(0.0f, 0.0f, -1.0f, 10.0f) },
+            ProbeRay{ glm::vec4(5.25f, 2.25f, -2.0f, 0.001f), glm::vec4(0.0f, 0.0f, -1.0f, 10.0f) },
             // 3 — pointing AWAY from the geometry: MISS. Guards against a
             //     traversal that ignores ray direction.
             ProbeRay{ glm::vec4(0.25f, 0.25f, 1.0f, 0.001f), glm::vec4(0.0f, 0.0f, 1.0f, 10.0f) },
@@ -1020,11 +1069,17 @@ namespace OloEngine::Tests
         EXPECT_NEAR(hits[1].DistanceAndBarycentrics.w, 0.0f, kTol) << "ray 1 should have missed";
         EXPECT_LT(hits[1].DistanceAndBarycentrics.x, 0.0f) << "a miss reports a negative distance";
 
-        // Transformed geometry: the same BLAS, hit five units away.
+        // Transformed geometry: the same BLAS, hit where the instance stands.
         EXPECT_NEAR(hits[2].DistanceAndBarycentrics.w, 1.0f, kTol) << "ray 2 should have hit the translated instance";
         EXPECT_NEAR(hits[2].DistanceAndBarycentrics.x, 1.0f, kTol) << "ray 2 distance";
         EXPECT_EQ(hits[2].Ids.x, 1u) << "ray 2 must report the translated instance";
         EXPECT_EQ(hits[2].Ids.z, 1u) << "ray 2 must resolve the MASKED material";
+        // The instance's own translation, non-zero and different on every axis:
+        // what names the object once its slot is gone (#2167).
+        EXPECT_NEAR(hits[2].UVAndPad.z, 5.0f, kTol) << "ray 2 instance origin x";
+        EXPECT_NEAR(hits[2].UVAndPad.w, 2.0f, kTol) << "ray 2 instance origin y";
+        EXPECT_NEAR(hits[2].LegacyDirectBasisNormal.w, -3.0f, kTol) << "ray 2 instance origin z";
+        EXPECT_NEAR(hits[0].UVAndPad.z, 0.0f, kTol) << "ray 0 instance origin x";
 
         // Backwards ray.
         EXPECT_NEAR(hits[3].DistanceAndBarycentrics.w, 0.0f, kTol) << "ray 3 points away and must miss";

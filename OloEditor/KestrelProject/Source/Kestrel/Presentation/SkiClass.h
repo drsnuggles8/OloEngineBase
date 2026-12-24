@@ -1,0 +1,84 @@
+#pragma once
+
+// A ski school's class on screen (issue #1859): where the pupils of a school stand
+// and how they practise. Presentation only, like the rest of the crowd (G-17):
+// nothing here is saved, digested or read by the simulation.
+//
+// Pupils practise in groups of kLanes beside the school, on the gentlest of three
+// patches of ground: they stand in a line across the slope, snowplough down one after
+// another, then side-step back up together. The place a pupil holds (Pupil::Place)
+// fixes its group and lane for the whole lesson, so nobody jumps when a class
+// around it changes.
+
+#include "Kestrel/SkiSchool/KestrelSkiSchoolComponent.h"
+
+#include "OloEngine/Containers/Array.h"
+#include "OloEngine/Core/Base.h"
+
+#include <glm/glm.hpp>
+
+#include <array>
+#include <functional>
+#include <optional>
+#include <unordered_map>
+
+namespace OloEngine
+{
+    class Scene;
+} // namespace OloEngine
+
+namespace Kestrel::SkiClass
+{
+    inline constexpr u32 kLanes = 8;             // pupils side by side in one group
+    inline constexpr f32 kLaneMetres = 1.7f;     // between two pupils
+    inline constexpr f32 kDescentMetres = 14.0f; // from the top line to the bottom line
+
+    // One pupil's strip of snow: the top, the middle and the bottom of its descent, on
+    // the ground, absolute metres.
+    using Lane = std::array<glm::vec3, 3>;
+
+    struct Meadow
+    {
+        OloEngine::TArray<Lane> Lanes;          // one per place
+        glm::vec3 Downhill{ 0.0f, 0.0f, 1.0f }; // horizontal, unit
+    };
+
+    struct Pose
+    {
+        glm::vec3 Position{ 0.0f };
+        f32 Yaw = 0.0f;      // the model's +Z, about +Y
+        bool Skiing = false; // snowploughing down; standing or side-stepping otherwise
+    };
+
+    // The world height of the ground at an absolute X/Z point, or empty where unknown.
+    using Ground = std::function<std::optional<f32>(glm::vec2)>;
+
+    // The meadow of a school with `places` places. `stop` is the node its pupils come
+    // from: the classes keep clear of the way between the two.
+    [[nodiscard]] Meadow LayOut(const SkiSchool::School& school, u32 places, glm::vec2 stop, const Ground& ground);
+
+    // Where the pupil at `place` is after `seconds` of the class's practice. Continuous
+    // in `seconds`. Empty for a place the meadow does not have.
+    [[nodiscard]] std::optional<Pose> At(const Meadow& meadow, u32 place, f32 seconds);
+
+    // A pupil in class now.
+    struct Attendance
+    {
+        u64 Guest = 0;
+        u64 School = 0;
+        u32 Place = 0;
+    };
+
+    struct World
+    {
+        std::unordered_map<u64, Meadow> Meadows; // by school
+        OloEngine::TArray<Attendance> Pupils;    // by Guest
+        u64 GroundKey = ~0ull;
+        u64 Content = ~0ull;
+    };
+
+    // Rebuilds the meadows when `groundKey` (the construction records and the terrain) or
+    // the content changed, and reads who is in class. Reads only.
+    void Refresh(const OloEngine::Scene& scene, World& world, const std::unordered_map<u64, glm::vec3>& nodes, u64 groundKey);
+    [[nodiscard]] std::optional<Pose> PoseOf(const World& world, u64 guest, f32 seconds);
+} // namespace Kestrel::SkiClass

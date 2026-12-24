@@ -500,15 +500,14 @@ namespace OloEngine::MCP
         // One poll of the scene load, for a caller that opened with wait:false.
         // A poll the main thread does not take within 2 s comes back
         // answered:false (a long frame of the load), never as an error.
-        ToolResult Handle_SceneLoadStatus(IAutomationHost& host, const Json& /*args*/)
+        ToolResult Handle_SceneLoadStatus(IAutomationHost& host, const Json& args)
         {
             if (!host.Context().GetSceneLoadState)
                 return ToolResult::Error("Scene load status is not available in this editor build.");
-            const SceneControl::SceneLoadProbe probe = ProbeSceneLoad(host);
-            return ToolResult::Structured(Json{ { "answered", probe.Answered },
-                                                { "loaded", SceneControl::IsSceneLoaded(probe, SceneControl::kSceneLoadSettleFrames) },
-                                                { "framesSinceOpen", probe.FramesSinceOpen },
-                                                { "groomsAwaitingBuild", probe.GroomsAwaitingBuild } });
+            std::optional<u64> expected;
+            if (args.contains("installation"))
+                expected = args["installation"].get<u64>();
+            return ToolResult::Structured(SceneControl::LoadStatusToJson(ProbeSceneLoad(host), expected));
         }
 
         // ---- olo_scene_open (main-marshaled; PROJECT WRITE) --------------------
@@ -548,8 +547,7 @@ namespace OloEngine::MCP
                                                  {
                 if (!host.Context().OpenSceneFromMcp)
                     return Json{ { "__error", "Scene open is not available in this editor build." } };
-                const McpSceneOpenResult opened = host.Context().OpenSceneFromMcp(path);
-                return ToJson(opened); },
+                return OpenSceneAndNameIt(host.Context(), path); },
                                                  kSceneControlTimeout);
 
             if (result.is_object() && result.contains("__error"))
@@ -599,16 +597,21 @@ namespace OloEngine::MCP
                 return ToolResult::Structured(result);
             }
             Json response = result;
+            const u64 installation = result.at("installation").get<u64>();
+            response.erase("installation"); // reported under 'load'
             // wait:false is the same wait with no budget: one poll.
-            const SceneLoadOutcome load = AwaitSceneLoaded(host, kSceneLoadSettleFrames,
+            const SceneLoadOutcome load = AwaitSceneLoaded(host, installation, kSceneLoadSettleFrames,
                                                            waitForLoad ? kSceneLoadTimeout : std::chrono::milliseconds(0));
             response["load"] = ToJson(load);
             if (load.Cancelled)
                 return ToolResult::Error("Request cancelled while the scene was loading.");
             if (!load.Loaded)
             {
-                if (waitForLoad)
-                    response["message"] = StillLoadingMessage(load) + "; poll olo_scene_load_status.";
+                if (load.Superseded)
+                    response["message"] = StillLoadingMessage(load) + "; open it again.";
+                else if (waitForLoad)
+                    response["message"] = StillLoadingMessage(load) + "; poll olo_scene_load_status with installation " +
+                                          std::to_string(installation) + ".";
                 return ToolResult::Structured(response);
             }
             settle();
@@ -1237,16 +1240,13 @@ namespace OloEngine::MCP
             tool.Annotations = ReadOnlyAnnotations();
             tool.Description =
                 "Whether the active scene has finished loading: its first frames after an open build what it draws "
-                "(bound coats a few a frame, each undrawn until built). Use after olo_scene_open with wait:false, and "
-                "poll until loaded:true before capturing. answered:false means the editor's main thread was inside a "
-                "frame longer than the 2 s poll, which during a load is progress, not a fault.";
-            tool.InputSchema = Schema::EmptyObject();
-            tool.OutputSchema = Schema::Object()
-                                    .Prop("answered", Schema::Bool().Desc("The main thread took the poll within 2 s."))
-                                    .Prop("loaded", Schema::Bool().Desc("Answered, frames of this scene have rendered, and no bound coat awaits its first build."))
-                                    .Prop("framesSinceOpen", Schema::Int().Min(0).Desc("Frames rendered since the editor installed the active scene."))
-                                    .Prop("groomsAwaitingBuild", Schema::Int().Min(0).Desc("Bound coats not built (and not drawn) yet."))
-                                    .Required({ "answered", "loaded", "framesSinceOpen", "groomsAwaitingBuild" });
+                "(bound coats a few a frame, each undrawn until built). Use after an olo_scene_open that returned "
+                "load.loaded:false: pass its load.installation and poll until loaded:true before capturing. "
+                "superseded:true means another scene replaced it. answered:false means the editor's main thread did not take "
+                "the poll within 2 s, usually a long frame of the load: poll again. Only framesSinceOpen or groomsAwaitingBuild "
+                "moving between answered polls shows progress.";
+            tool.InputSchema = SceneControl::LoadStatusInputSchema();
+            tool.OutputSchema = SceneControl::LoadStatusOutputSchema();
             tool.MainMarshaled = true;
             tool.Handler = Handle_SceneLoadStatus;
             registry.Register(std::move(tool));

@@ -2,6 +2,7 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Core/Environment.h"
 #include "OloEngine/Scripting/C#/ScriptEngine.h"
+#include "TestPaths.h"
 #include <gtest/gtest.h>
 #include <filesystem>
 

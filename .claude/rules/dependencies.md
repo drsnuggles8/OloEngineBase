@@ -13,6 +13,8 @@ paths:
   is a common failure.
 - `OloEngine/vendor/` (FetchContent) and `<buildDir>/vcpkg_installed/` are not yours: never edit
   them; patch a port via `cmake/overlay-ports/`.
+- A new Windows worktree links its packages from another one (`cmake/FirstConfigure.cmake`), so an
+  edited file in `vcpkg_installed/` changes every worktree. Never copy the directory by hand.
 - `STEAMWORKS_SDK_ROOT` is optional and exactly one TU may include a Valve header
   ([steamworks-platform-integration.md](../../docs/agent-rules/steamworks-platform-integration.md)).
 - `cmake -P` scripts need a policy pin: CI's CMake 3.31 runs them with OLD policies.

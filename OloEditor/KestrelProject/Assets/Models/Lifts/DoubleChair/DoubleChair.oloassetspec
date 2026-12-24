@@ -1,21 +1,105 @@
-# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#1930).
-# Size is each part's bounding box in metres (x, y up, z along the line). Footprint is the ground
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#1930, #2150).
+# Size is each part's bounding box in metres (x, y above ground, z along the line). Footprint is the ground
 # rectangle [x0, z0, x1, z1] the part stands in, which the lift tool reserves (#1741); a carrier hangs.
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
 AssetSpec:
   Version: 1
   Parts:
     - Mesh: DoubleChairTower.gltf
       Kind: LiftTower
-      Size: [5.0, 11.3, 3.22]
+      Size: [4.51, 10.93, 2.95]
       Footprint: [-1.3, -1.3, 1.3, 1.3]
+      CloseUps:
+        - [4.6, 11.6, 3.8, 1.2, 10.4, 0, 42]
+        - [2.8, 1.7, 4.0, 0, 1.5, 0, 48]
+      Reference: docs/content/reference/double-chair-basel-fair-1952.jpg
+      Notes:
+        Good: >-
+          The 1952 tower's tapering lattice, arm struts and long sheave trains; six wheels on bogies that share the load; the single chair's steel, paint and insulators.
+        Not there yet: >-
+          No snow on the arms; sheaves do not turn; every tower carries the number 7; the photograph shows five or six wheels a side, and how they share the load is reasoned.
+        Made in: >-
+          about 20 minutes of agent session for all four parts, research apart.
     - Mesh: DoubleChairCarrier.gltf
       Kind: LiftCarrier
-      Size: [1.12, 2.44, 0.93]
+      Size: [1.34, 2.03, 0.79]
+      CloseUps:
+        - [-1.33, -0.95, -2.09, 0, -1.3, 0.25, 44]
+        - [1.7, -1.1, 1.9, 0, -1.55, 0.25, 38]
+      Reference: docs/content/reference/double-chair-basel-fair-1952.jpg
+      Notes:
+        Good: >-
+          One hanger that comes down between the two riders, slatted bench and back in a bent tube frame, loop arms at the ends and in the middle, as in 1952.
+        Not there yet: >-
+          The display chair has a canopy and a footrest; both are left out because the game's riders sit there with their skis on. The hanger's rake and the finish follow the single chair. No snow on the seat.
+        Made in: >-
+          part of the same 20 minutes.
     - Mesh: DoubleChairValleyStation.gltf
       Kind: LiftStation
-      Size: [11.85, 5.23, 7.7]
-      Footprint: [-8, -3.3, 3.6, 2.1]
+      Size: [8.27, 6.36, 7.8]
+      Footprint: [-3.8, -3.8, 4.3, 3.8]
+      CloseUps:
+        - [5.6, 1.9, 6.6, 0.6, 2.4, 0.4, 48]
+        - [2.9, 2.6, 3.9, -0.3, 1.5, -0.9, 58]
+        - [8.2, 1.8, 2.6, 3.4, 2.0, 0.4, 42]
+        - [-6.4, 2.3, -8.2, 0, 2.7, -3.2, 42]
+      Reference: docs/content/reference/lift-queue-axamer-lizum-1965.jpg
+      MoreReferences: [docs/content/reference/chairlift-top-station-niederhorn-1977.jpg]
+      Notes:
+        Good: >-
+          A boarded timber hall round the bullwheel, open to the line like the 1965 station: a way in at the side, steps up to the boarding deck, rails, and the whole drive in view.
+        Not there yet: >-
+          The hall's outside is not in the photograph; its carpentry follows the shared Alpine kit. The wheel is not a moving part; no lit windows.
+        Made in: >-
+          part of the four stations' session, about 75 minutes with their kit and sheets.
+    - Mesh: DoubleChairValleyStationSnow.gltf
+      Kind: LiftStation
+      Size: [11.06, 6.65, 9.68]
+      Footprint: [-5.4, -5.35, 5.7, 4.35]
+      CloseUps:
+        - [5.6, 1.9, 6.6, 0.6, 2.4, 0.4, 48]
+        - [8.2, 1.8, 2.6, 3.4, 2.0, 0.4, 42]
+        - [-6.4, 2.3, -8.2, 0, 2.7, -3.2, 42]
+      Reference: docs/content/reference/lift-queue-axamer-lizum-1965.jpg
+      Notes:
+        Good: >-
+          Snow on roof, sills, parapet and bench; the steps are kept clear and the drift ends at the open front.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.
+        Made in: >-
+          part of the four stations' session, about 75 minutes with their kit and sheets.
     - Mesh: DoubleChairTopStation.gltf
       Kind: LiftStation
-      Size: [10.1, 5.81, 7.85]
-      Footprint: [-3.6, -2, 6.3, 3.8]
+      Size: [9.92, 6.36, 8.67]
+      Footprint: [-3.8, -3.55, 5.95, 5.0]
+      CloseUps:
+        - [-1.2, 2.0, -9.0, 0.4, 2.6, 0, 46]
+        - [2.2, 2.7, -4.6, -0.3, 1.8, 1.2, 60]
+        - [7.6, 2.4, -5.4, 3.6, 1.4, -1.6, 44]
+        - [5.6, 2.6, 9.0, 0.4, 2.6, 3.6, 44]
+      Reference: docs/content/reference/chairlift-top-station-niederhorn-1977.jpg
+      MoreReferences: [docs/content/reference/lift-top-station-axamer-lizum-1963.jpg]
+      Notes:
+        Good: >-
+          A weathered hall open to the arriving chairs, a deck and a ramp out to the side, the wheel on its tension carriage and the weight in a boarded shaft you can look into.
+        Not there yet: >-
+          The Niederhorn photograph shows the boarded house but not the machinery inside, which is reasoned.
+        Made in: >-
+          part of the four stations' session, about 75 minutes with their kit and sheets.
+    - Mesh: DoubleChairTopStationSnow.gltf
+      Kind: LiftStation
+      Size: [11.57, 6.64, 11.03]
+      Footprint: [-5.4, -4.95, 6.2, 6.1]
+      CloseUps:
+        - [-1.2, 2.0, -9.0, 0.4, 2.6, 0, 46]
+        - [7.6, 2.4, -5.4, 3.6, 1.4, -1.6, 44]
+        - [5.6, 2.6, 9.0, 0.4, 2.6, 3.6, 44]
+      Reference: docs/content/reference/chairlift-top-station-niederhorn-1977.jpg
+      Notes:
+        Good: >-
+          As the bare one, with a full winter's snow on roof and shaft and against the walls.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.
+        Made in: >-
+          part of the four stations' session, about 75 minutes with their kit and sheets.
