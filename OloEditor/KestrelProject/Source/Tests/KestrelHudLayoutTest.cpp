@@ -62,10 +62,11 @@ namespace Kestrel::Tests
             const char* Panel; // the panel it opens, or null
         };
         // KestrelHud.SetVisualStage's numbers.
-        constexpr std::array<Stage, 13> kStages{ {
+        constexpr std::array<Stage, 14> kStages{ {
             { 14, "Normal", nullptr },
             { 15, "Events", nullptr },
             { 16, "Events and a tool", nullptr },
+            { 24, "A busy, frosty first day", nullptr },
             { 17, "Snow depth", nullptr },
             { 8, "Lift", "Lift Panel" },
             { 0, "Build menu", "Build Menu" },
@@ -312,6 +313,9 @@ namespace Kestrel::Tests
                         EXPECT_EQ(tool, stage.Id == 16) << "the box at the lower left is there only while a tool is active (#2207)";
                         // The clock runs, and a queue that grows is an event at any stage.
                         EXPECT_TRUE(events || (stage.Id != 15 && stage.Id != 16)) << "the feed is there when something happened";
+                        // The cold, the hungry and the queue, one below the other; the first hint may have to wait.
+                        for (const char* row : { "Feed Row 0", "Feed Row 1", "Feed Row 2" })
+                            EXPECT_TRUE(stage.Id != 24 || BoxOf(row)) << row << " tells its own problem";
                         const Box corner = FrameRateCorner();
                         for (const Box& edge : edges)
                         {

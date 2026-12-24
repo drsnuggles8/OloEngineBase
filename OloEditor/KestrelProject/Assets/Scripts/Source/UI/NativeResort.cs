@@ -8,7 +8,7 @@ namespace Kestrel.UI
     // The HUD's state view over the native module (#1976, #1989): every value comes
     // from a published state view, and a value no view holds is null, never a
     // default the game did not produce. Commands are the only way out.
-    internal sealed class NativeResort : IResortStateView, IResortCommands, IRescueView
+    internal sealed class NativeResort : IResortStateView, IResortCommands, IRescueView, IGuestDayView
     {
         private const string ClockView = "Kestrel.Clock";
         private const string WeatherStateView = "Kestrel.Weather";
@@ -255,11 +255,13 @@ namespace Kestrel.UI
         // One aggregate row. No individual skier crosses the script boundary.
         private GuestDay ReadToday(long? foodIncome)
         {
-            if (GameState.ReadColumn(GuestsView, "ArrivedToday", ref m_GuestTotal) != 1 || m_GuestTotal[0] == 0 ||
-                GameState.ReadColumn(GuestsView, "Satisfaction", ref m_GuestColumn) != 1 ||
+            if (GameState.ReadColumn(GuestsView, "ArrivedToday", ref m_GuestTotal) != 1 || m_GuestTotal[0] == 0)
+                return null;
+            ulong arrived = m_GuestTotal[0];
+            if (GameState.ReadColumn(GuestsView, "Satisfaction", ref m_GuestColumn) != 1 ||
                 GameState.ReadColumn(GuestsView, "MealsToday", ref m_GuestTotal) != 1)
                 return null;
-            var today = new GuestDay { SatisfactionPercent = (int)((m_GuestColumn[0] + 5) / 10), Meals = m_GuestTotal[0], FoodIncome = foodIncome };
+            var today = new GuestDay { Arrived = arrived, SatisfactionPercent = (int)((m_GuestColumn[0] + 5) / 10), Meals = m_GuestTotal[0], FoodIncome = foodIncome };
             for (int i = 0; i < GuestDay.Reasons.Length; ++i)
             {
                 if (GameState.ReadColumn(GuestsView, GuestDay.Reasons[i].Column, ref m_GuestTotal) != 1)

@@ -164,11 +164,11 @@ namespace Kestrel.UI
 
         /// <summary>Puts the feed at the lower left, beside the tools and over the undo buttons and a tool's
         /// line. Where a panel on the left stands, near the middle of the lower edge instead, right of the
-        /// line. False: there is no room for <paramref name="least"/> units, and the feed waits.</summary>
+        /// line and of the frame rate's corner. False: there is no room for <paramref name="least"/> units, and the feed waits.</summary>
         public static bool PlaceFeed(float want, float least, bool leftPanel, out float left, out float width, out float bottom)
         {
             const float middleFromRight = 530; // as authored
-            left = (leftPanel ? ReadoutRight : RailRight) + KestrelStyle.PanelGap;
+            left = (leftPanel ? Math.Max(ReadoutRight, CornerRight) : RailRight) + KestrelStyle.PanelGap;
             bottom = leftPanel ? Canvas.Y - Margin : ReadoutTop - KestrelStyle.PanelGap;
             width = Math.Min(want, FreeRight - left);
             if (width < least)

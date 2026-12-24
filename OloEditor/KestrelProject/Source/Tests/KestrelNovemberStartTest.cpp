@@ -578,7 +578,13 @@ namespace Kestrel::Tests
                 const auto& economy = *Economy::Find(*scene);
                 std::cout << std::format("[Opening] day: {} thought of coming, {} came, {} stayed away; satisfaction {}, cash {}\n", economy.CandidatesToday, economy.VisitingToday,
                                          economy.ChoseNotToVisitToday, Guests::Satisfaction(*Guests::Find(*scene)), cash());
-                std::cout << "[Opening] meals sold: " << Guests::Find(*scene)->Day.Meals << ", hungry: " << Guests::Find(*scene)->Day.Complaints[static_cast<sizet>(Guests::Reason::Hunger)] << '\n';
+                const auto told = [&](Guests::Reason why)
+                { return Guests::Find(*scene)->Day.Complaints[static_cast<sizet>(why)]; };
+                constexpr u32 kBoth = 1u << static_cast<u32>(Guests::Reason::Hunger) | 1u << static_cast<u32>(Guests::Reason::Cold);
+                const auto both = std::ranges::count_if(Guests::Find(*scene)->Present, [](const Guests::Guest& guest)
+                                                        { return (guest.Day.Complaints & kBoth) == kBoth; });
+                std::cout << "[Opening] meals sold: " << Guests::Find(*scene)->Day.Meals << ", hungry: " << told(Guests::Reason::Hunger)
+                          << ", cold: " << told(Guests::Reason::Cold) << ", both: " << both << '\n';
                 if (restaurant == 2 && day == first)
                     ASSERT_NO_FATAL_FAILURE(openRestaurant());
                 ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, (day + 1) * kSecondsPerDay + 8 * 3'600));

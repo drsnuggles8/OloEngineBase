@@ -717,6 +717,13 @@ namespace Kestrel.UI
                     Select(-1, liftConstruction);
                     m_ShowDetail = stage == 19;
                     break;
+                case 24:
+                    // A busy, frosty first day without a restaurant: all of it at once, beside the first hint.
+                    m_Events.Add(m_View.Date, NotificationKind.Hint, ResortEvents.FirstSteps);
+                    m_Events.Add(m_View.Date, NotificationKind.Warning, $"Lift #{liftConstruction}: 317 waiting, 38 min", building: liftConstruction);
+                    m_Events.Add(m_View.Date, NotificationKind.Warning, ProblemList.HungryEvent, passes: true);
+                    m_Events.Add(m_View.Date, NotificationKind.Warning, ProblemList.ColdEvent, passes: true);
+                    break;
                 case 21:
                 case 22:
                 case 23:
@@ -1535,7 +1542,9 @@ namespace Kestrel.UI
             for (int i = 0; i < m_ShownFeedRows; ++i)
                 want = Math.Max(want, Math.Min(most, UiText.Width(m_FeedText[i]) + textX + 8));
             bool placed = HudLayout.PlaceFeed(want, Math.Min(want, 130 * g), LeftPanelOpen(), out float left, out float width, out float bottom) && !m_Finance.IsOpen;
-            float tall = placed ? Math.Min(HudLayout.Canvas.Y * 0.4f, bottom - HudLayout.LeftTop) : 0, y = 0;
+            // What the menu needs at its least height stays the menu's; the messages that then do not fit wait.
+            float ceiling = m_Dock?.IsMenuOpen == true ? Math.Max(HudLayout.LeftTop, m_Dock.MenuLeastBottom + KestrelStyle.PanelGap) : HudLayout.LeftTop;
+            float tall = placed ? Math.Min(HudLayout.Canvas.Y * 0.4f, bottom - ceiling) : 0, y = 0;
             int rows = 0;
             for (; placed && rows < m_ShownFeedRows; ++rows)
             {
