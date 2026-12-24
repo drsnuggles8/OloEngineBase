@@ -195,6 +195,7 @@ namespace Kestrel::Tests::Film
             if (auto entity = scene.TryGetEntityWithUUID(OloEngine::UUID(cable.Symbol)))
             {
                 entity->GetComponent<UIImageComponent>().m_IconName.clear();
+                entity->GetComponent<UIImageComponent>().m_Color.a = 0.0f; // without an icon it is a square of that colour
                 entity->GetComponent<UIPanelComponent>() = {};
                 entity->GetComponent<UIPanelComponent>().m_BackgroundColor.a = 0.0f;
             }
