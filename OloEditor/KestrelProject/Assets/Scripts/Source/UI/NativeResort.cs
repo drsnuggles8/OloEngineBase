@@ -130,6 +130,7 @@ namespace Kestrel.UI
         public string StopReason { get; private set; }
         public bool InSkiSeason { get; private set; } = true;
         public ClockEvent? StoppedBy => m_StopKind == ClockStopKind.Event ? (ClockEvent)m_StopClass : (ClockEvent?)null;
+        public uint StopCode => m_StopCode;
         public string SpeedRefusal { get; private set; }
         public string AdvanceRefusal { get; private set; }
         public uint DefaultStopMask { get; private set; }

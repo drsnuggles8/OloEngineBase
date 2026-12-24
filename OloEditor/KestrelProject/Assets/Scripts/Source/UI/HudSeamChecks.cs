@@ -872,6 +872,7 @@ namespace Kestrel.UI
             public bool Advancing { get; set; }
             public bool InSkiSeason { get; set; } = true;
             public ClockEvent? StoppedBy { get; set; }
+            public uint StopCode { get; set; }
             public SimSpeed LastRunningSpeed => SimSpeed.Speed1;
             public SimSpeed MaxSpeed => SimSpeed.Speed5;
             public string StopReason => null;
@@ -1033,9 +1034,13 @@ namespace Kestrel.UI
             Stop(47 * day + 9 * 3600, ClockEvent.Alert);
             ExpectEqual(null, dialog.Follow(view, commands, false), "another alert, which the player does not stop for");
             ExpectEqual(6, commands.Advances.Count, "so it goes on");
+            Stop(47 * day + 9 * 3600 + 60, ClockEvent.Alert);
+            ExpectEqual(null, dialog.Follow(view, commands, true), "also with snow on the run: at night or before the season nobody can ski on it");
+            ExpectEqual(7, commands.Advances.Count, "and goes on");
+            view.StopCode = ClockEvents.FirstRunOpen;
             Stop(47 * day + 10 * 3600, ClockEvent.Alert);
             ExpectEqual(AdvanceTarget.FirstRun, dialog.Follow(view, commands, true), "at ten the run opens, and the clock stands");
-            ExpectEqual(6, commands.Advances.Count, "it does not go on to the next morning");
+            ExpectEqual(7, commands.Advances.Count, "it does not go on to the next morning");
             dialog.Open(view);
             Expect(!dialog.Submit(view, commands, runHasSnow: true), "there is nothing to wait for any more");
             ExpectEqual("Cannot advance: a piste is open already", dialog.StatusText(view), "and it says so");

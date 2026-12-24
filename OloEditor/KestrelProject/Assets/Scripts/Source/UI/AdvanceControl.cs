@@ -289,9 +289,11 @@ namespace Kestrel.UI
                 return null;
             }
             ClockEvent by = view.StoppedBy.Value;
-            // Another alert ends the way there only for a player who stops for alerts.
+            // Only the snow's own alert says that guests can ski: a run can have its snow at night or before the
+            // season. Another alert ends the way there for a player who stops for alerts.
+            bool opened = target == AdvanceTarget.FirstRun && by == ClockEvent.Alert && view.StopCode == ClockEvents.FirstRunOpen;
             bool onwards = target == AdvanceTarget.SeasonOpening ? by == ClockEvent.SkiSeasonOpen
-                                                                 : !runHasSnow && (by == ClockEvent.LiftsOpen || (by == ClockEvent.Alert && !IsStopTicked(ClockEvent.Alert)));
+                                                                 : (by == ClockEvent.LiftsOpen && !runHasSnow) || (by == ClockEvent.Alert && !opened && !IsStopTicked(ClockEvent.Alert));
             if (onwards)
             {
                 Send(view, commands, new AdvanceRequest(0, target == AdvanceTarget.FirstRun ? NextLookAtTheRuns : MorningOfTheSeason));
@@ -299,7 +301,6 @@ namespace Kestrel.UI
             }
             m_UnderWay = null;
             ++Revision;
-            bool opened = target == AdvanceTarget.FirstRun && by == ClockEvent.Alert && runHasSnow;
             return by == ClockEvent.LiftsOpen || opened ? target : (AdvanceTarget?)null;
         }
 
