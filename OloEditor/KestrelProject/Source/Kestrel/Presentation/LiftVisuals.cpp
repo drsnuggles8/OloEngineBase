@@ -1161,9 +1161,10 @@ namespace Kestrel::LiftVisuals
                     f32 paid = 0.0f;
                     if (line.Tow)
                     {
-                        // Beside its station the rope is so low that the strap shortens, but not to nothing.
+                        // Where a station's level ground ends the snow comes within a hand's height of the low
+                        // rope: the strap is taken up and the handle is held right at the rope.
                         if (held > 0.0f && line.HandAt.IsValidIndex(i))
-                            paid = std::max(held * (frame[3].y - kHandleDrop - line.HandAt[i]), -0.99f * (cableEnd - cableTop));
+                            paid = std::max(held * (frame[3].y - kHandleDrop - line.HandAt[i]), -kHandleDrop);
                     }
                     else
                     {
