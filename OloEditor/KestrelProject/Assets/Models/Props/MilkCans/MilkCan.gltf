@@ -1,0 +1,166 @@
+{
+ "asset": {
+  "generator": "Khronos glTF Blender I/O v5.3.43",
+  "version": "2.0"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "name": "Scene",
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "MilkCan"
+  }
+ ],
+ "materials": [
+  {
+   "doubleSided": true,
+   "name": "TrimProps",
+   "pbrMetallicRoughness": {
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0,
+    "baseColorFactor": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    }
+   },
+   "normalTexture": {
+    "index": 2
+   },
+   "occlusionTexture": {
+    "index": 1
+   }
+  }
+ ],
+ "meshes": [
+  {
+   "name": "MilkCan.001",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 1115,
+   "max": [
+    0.2122563272714615,
+    0.7232785224914551,
+    0.17499999701976776
+   ],
+   "min": [
+    -0.2122563272714615,
+    0,
+    -0.17499999701976776
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 1115,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 1115,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 3468,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteLength": 13380,
+   "byteOffset": 0,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 13380,
+   "byteOffset": 13380,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 8920,
+   "byteOffset": 26760,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 6936,
+   "byteOffset": 35680,
+   "target": 34963
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 42616,
+   "uri": "MilkCan.bin"
+  }
+ ],
+ "images": [
+  {
+   "uri": "../../../Materials/Library/TrimPropsColor.png"
+  },
+  {
+   "uri": "../../../Materials/Library/TrimPropsORM.png"
+  },
+  {
+   "uri": "../../../Materials/Library/TrimPropsNormal.png"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "source": 1,
+   "sampler": 0
+  },
+  {
+   "source": 2,
+   "sampler": 0
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ]
+}

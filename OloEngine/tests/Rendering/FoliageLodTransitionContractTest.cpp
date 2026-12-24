@@ -74,6 +74,7 @@ namespace OloEngine
         EXPECT_FLOAT_EQ(layer.LodTransitionSpread, 0.0f);
         EXPECT_FLOAT_EQ(layer.LodHysteresis, 0.0f);
         EXPECT_FALSE(layer.LodStochasticCoverage);
+        EXPECT_FALSE(layer.LodSolidFade);
         EXPECT_FALSE(layer.UseDensityLod);
 
         const auto params = FoliageLod::Params::Identity();
@@ -101,7 +102,7 @@ namespace OloEngine
         }
     }
 
-    TEST(FoliageLodTransitionContract, TheFlagBitfieldPacksTheTwoSwitchesIndependently)
+    TEST(FoliageLodTransitionContract, TheFlagBitfieldPacksItsSwitchesIndependently)
     {
         FoliageLod::Params p;
         EXPECT_FLOAT_EQ(FoliageLod::PackFlags(p), 0.0f);
@@ -112,6 +113,11 @@ namespace OloEngine
         EXPECT_FLOAT_EQ(FoliageLod::PackFlags(p), 2.0f);
         p.Enabled = true;
         EXPECT_FLOAT_EQ(FoliageLod::PackFlags(p), 3.0f);
+        p.SolidFade = true;
+        EXPECT_FLOAT_EQ(FoliageLod::PackFlags(p), 7.0f);
+        p.Enabled = false;
+        p.StochasticCoverage = false;
+        EXPECT_FLOAT_EQ(FoliageLod::PackFlags(p), 4.0f);
     }
 
     // ── 2. Coverage preservation ────────────────────────────────────────────
@@ -418,6 +424,7 @@ namespace OloEngine
         FoliageLod::Params hostile;
         hostile.Enabled = true;
         hostile.StochasticCoverage = true;
+        hostile.SolidFade = true;
         hostile.Start = nan;
         hostile.End = -inf;
         hostile.MinFraction = nan;
@@ -437,6 +444,7 @@ namespace OloEngine
         EXPECT_GE(clean.MaxScale, 1.0f) << "the compensation may never shrink a plant";
         EXPECT_TRUE(clean.Enabled);
         EXPECT_TRUE(clean.StochasticCoverage) << "sanitising must not silently switch the feature off";
+        EXPECT_TRUE(clean.SolidFade) << "sanitising must not silently switch the feature off";
 
         // And the sanitised numbers produce finite results everywhere.
         for (f32 dist = 0.0f; dist <= 500.0f; dist += 5.0f)
@@ -514,5 +522,131 @@ namespace OloEngine
                                                         "being a near-field region";
         }
         EXPECT_EQ(FoliageLod::MeshRegionReach(0.0f, 0.0f, 1.0f, 0.2f), 0.0f) << "a layer with no mesh has no region";
+    }
+
+    // ── The solid fade (issue #2204) ────────────────────────────────────────
+    //
+    // KESTREL runs without temporal anti-aliasing, where a stochastic fade is a
+    // screen door. What a solid layer promises instead is a statement about
+    // SIZES and about which draw owns a pixel, so it is checked as one.
+
+    namespace
+    {
+        // KESTREL's conifers: thinned from 550 m, gone at 1400 m.
+        [[nodiscard]] FoliageLod::Params ConiferLod()
+        {
+            FoliageLod::Params p;
+            p.Enabled = true;
+            p.StochasticCoverage = true;
+            p.SolidFade = true;
+            p.Start = 550.0f;
+            p.End = 1350.0f;
+            p.MinFraction = 0.35f;
+            p.FadeFraction = 0.15f;
+            p.MaxScale = 1.25f;
+            return p;
+        }
+        constexpr f32 kConiferFadeStart = 900.0f;
+        constexpr f32 kConiferViewDistance = 1400.0f;
+    } // namespace
+
+    TEST(FoliageLodTransitionContract, ASolidLayerShrinksEachPlantOnceAndEmptiesAtItsViewDistance)
+    {
+        const auto lod = ConiferLod();
+        const auto hashes = MakeLayerHashes(20'000);
+        for (const f32 hash : hashes)
+        {
+            EXPECT_FLOAT_EQ(FoliageLod::SolidShare(lod, hash, 0.0f, kConiferFadeStart, kConiferViewDistance), 1.0f);
+            EXPECT_FLOAT_EQ(FoliageLod::SolidShare(lod, hash, lod.Start, kConiferFadeStart, kConiferViewDistance), 1.0f);
+            EXPECT_FLOAT_EQ(
+                FoliageLod::SolidShare(lod, hash, kConiferViewDistance, kConiferFadeStart, kConiferViewDistance), 0.0f)
+                << "hash " << hash << " is still drawn at the end, where the layer stops";
+        }
+        for (f32 dist = 500.0f; dist <= 1400.0f; dist += 20.0f)
+        {
+            u32 shrinking = 0;
+            for (const f32 hash : hashes)
+            {
+                const f32 here = FoliageLod::SolidShare(lod, hash, dist, kConiferFadeStart, kConiferViewDistance);
+                const f32 farther = FoliageLod::SolidShare(lod, hash, dist + 5.0f, kConiferFadeStart, kConiferViewDistance);
+                EXPECT_LE(farther, here + 1.0e-5f) << "a plant grows back as the camera leaves, at " << dist << " m";
+                shrinking += (here > 0.0f && here < 1.0f) ? 1u : 0u;
+            }
+            // The dither made EVERY plant past FadeStartDistance partly missing.
+            EXPECT_LE(static_cast<f32>(shrinking), (lod.FadeFraction + 0.02f) * static_cast<f32>(hashes.size()))
+                << "at " << dist << " m";
+        }
+    }
+
+    TEST(FoliageLodTransitionContract, ASolidLayerKeepsItsCoverageWhileItThins)
+    {
+        // A shrunken plant covers the square of its size; compensating it as if it
+        // covered its size over-grows nothing visibly and is still the wrong sum.
+        auto lod = ConiferLod();
+        lod.MaxScale = 1000.0f;
+        const auto hashes = MakeLayerHashes(20'000);
+        for (f32 dist = 400.0f; dist <= 1600.0f; dist += 100.0f)
+        {
+            f64 covered = 0.0;
+            for (const f32 hash : hashes)
+            {
+                const auto density = FoliageLod::EvaluateDensity(lod, hash, dist);
+                const f64 size = static_cast<f64>(density.Alpha) * density.ScaleCompensation;
+                covered += size * size;
+            }
+            EXPECT_NEAR(covered / static_cast<f64>(hashes.size()), 1.0, 0.02) << "at " << dist << " m";
+        }
+    }
+
+    TEST(FoliageLodTransitionContract, TheSolidHandOverLeavesNoPixelOfAPlantUnowned)
+    {
+        constexpr f32 kSize = 20.0f;
+        const glm::vec3 base(12.0f, 340.0f, -80.0f);
+        const glm::vec3 centre = base + glm::vec3(0.0f, 0.5f * kSize, 0.0f);
+        for (const f32 elevation : { 0.0f, 0.4f, 1.0f, 1.45f, 1.5707f })
+        {
+            for (const f32 distance : { 60.0f, 100.0f, 130.0f })
+            {
+                const glm::vec3 toEye(std::cos(elevation) * 0.6f, std::sin(elevation), std::cos(elevation) * 0.8f);
+                const glm::vec3 eye = centre + distance * toEye;
+                const glm::vec3 facing = glm::normalize(eye - centre);
+                for (const glm::vec3 local : { glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(0.5f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f),
+                                               glm::vec3(-0.3f, 0.2f, 0.4f), glm::vec3(0.0f, 0.4f, -0.5f), glm::vec3(0.1f, 0.9f, 0.1f) })
+                {
+                    const glm::vec3 onMesh = base + kSize * local;
+                    // The card's point under the same pixel: that view ray, on the card's plane.
+                    const glm::vec3 ray = onMesh - eye;
+                    const glm::vec3 onCard = eye + ray * (glm::dot(centre - eye, facing) / glm::dot(ray, facing));
+                    const f32 mesh = FoliageLod::SweepCoordinate(onMesh, base, eye, kSize);
+                    const f32 card = FoliageLod::SweepCoordinate(onCard, base, eye, kSize);
+                    ASSERT_NEAR(mesh, card, 0.2f * FoliageLod::kSweepOverlap)
+                        << "the two shapes disagree about where one pixel is on the line";
+                    EXPECT_LT(std::abs(mesh), FoliageLod::kSweepReach) << "a tip the sweep never reaches";
+                    for (f32 share = 0.0f; share <= 1.0f; share += 0.01f)
+                    {
+                        const bool meshKeeps = FoliageLod::SweepKeep(true, FoliageLod::SweepMargin(share, mesh));
+                        const bool cardKeeps = FoliageLod::SweepKeep(false, FoliageLod::SweepMargin(share, card));
+                        EXPECT_TRUE(meshKeeps || cardKeeps) << "a hole at share " << share;
+                    }
+                    EXPECT_FALSE(FoliageLod::SweepKeep(false, FoliageLod::SweepMargin(1.0f, card)));
+                    EXPECT_FALSE(FoliageLod::SweepKeep(true, FoliageLod::SweepMargin(0.0f, mesh)));
+                }
+            }
+        }
+    }
+
+    TEST(FoliageLodTransitionContract, TheSolidHandOverTurnsAPlantIntoItsCardFromTheTopDown)
+    {
+        constexpr f32 kSize = 20.0f;
+        const glm::vec3 base(0.0f);
+        const glm::vec3 eye(0.0f, 60.0f, 80.0f);
+        const f32 top = FoliageLod::SweepCoordinate({ 0.0f, kSize, 0.0f }, base, eye, kSize);
+        const f32 foot = FoliageLod::SweepCoordinate(base, base, eye, kSize);
+        ASSERT_GT(top, foot);
+        // Halfway through the band the foot is still the mesh's and the tip the card's.
+        EXPECT_TRUE(FoliageLod::SweepKeep(true, FoliageLod::SweepMargin(0.5f, foot)));
+        EXPECT_FALSE(FoliageLod::SweepKeep(true, FoliageLod::SweepMargin(0.5f, top)));
+        EXPECT_TRUE(FoliageLod::SweepKeep(false, FoliageLod::SweepMargin(0.5f, top)));
+        EXPECT_FALSE(FoliageLod::SweepKeep(false, FoliageLod::SweepMargin(0.5f, foot)));
     }
 } // namespace OloEngine

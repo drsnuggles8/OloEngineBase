@@ -174,7 +174,7 @@ namespace OloEngine
         // Whether this draw may fetch the level mesh now. GetAsset loads a level that is
         // not resident: a file read and MeshSource::Build, which creates GPU buffers and
         // belongs to the game thread (asset-loads-belong-to-the-game-thread.md).
-        // DrawMeshParallel runs SelectLODMesh on render workers AND on the game thread,
+        // SubmitMeshesParallel runs SelectLODMesh on render workers AND on the game thread,
         // and since #1933 it selects before culling, so every off-screen entity reaches
         // this lookup. Two rules follow:
         //

@@ -27,6 +27,7 @@
 #include <gtest/gtest.h>
 
 #include "OloEngine/Renderer/Renderer3D.h"
+#include "TestPaths.h"
 
 #include <filesystem>
 #include <fstream>

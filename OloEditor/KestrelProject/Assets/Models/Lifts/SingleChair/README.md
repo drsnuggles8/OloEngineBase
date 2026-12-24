@@ -3,7 +3,8 @@
 Parts: `SingleChairTower` (lattice mast on raking legs, two trains of four spoked sheaves, telephone insulators),
 `SingleChairCarrier` (fixed-grip chair), `SingleChairValleyStation` (bullwheel on its stand, bevel gearbox and
 shaft from the boarded machine house, loading platform) and `SingleChairTopStation` (return wheel on a tension
-carriage, hanging concrete weight, unloading ramp, shelter). Gauge 2.4 m; on a tower the ropes rest at
+carriage, hanging concrete weight, unloading ramp, shelter). Both stations also come as `…Snow`; the game does not switch to
+them yet. Before each big wheel stands a post with small guide wheels: up to there the ropes run level. Gauge 2.4 m; on a tower the ropes rest at
 `(±1.2, 8.91, 0)`; the bullwheel is at 3.2 m, radius 1.2 m. The shared interface (pivots, line axis):
 [../README.md](../README.md).
 
@@ -13,8 +14,8 @@ straight and one in an S, as on the Hirschegg lift of 1952; the front stays open
 
 The tower and the chair each use **one material** (`TrimLift`), so the game's instanced batches draw them textured
 (`Source/Kestrel/Presentation/LiftVisuals.cpp`). The lift tool stretches a tower between 0.25 m and 7.3 m; the
-footings and the head keep their shape. The game does not draw the two station models yet: it builds its
-stations from boxes (#1744).
+footings and the head keep their shape. The game draws both stations, with the
+wheel cut out so that it turns, and carries the rope at 3.2 m there (#2175).
 
 One of the three reference assets that set the [quality bar](../../../../docs/content/asset-quality-standard.md) (#2147). Its
 parts are `Tools/ArtPipeline/kestrel_lift_kit.py`, the kit the other lifts can use. References:
@@ -23,8 +24,13 @@ parts are `Tools/ArtPipeline/kestrel_lift_kit.py`, the kit the other lifts can u
 [lattice tower](../../../../docs/content/reference/lattice-tower-niederhorn.jpg),
 [a valley station, 1956](../../../../docs/content/reference/single-chair-valley-station-nebelhorn-1956.jpg),
 [a top station, photographed in 1977](../../../../docs/content/reference/chairlift-top-station-niederhorn-1977.jpg).
-The two station photographs show the houses and their place beside the line. No photograph with a usable licence shows
-the drive or the tension weight, so those are reasoned from how such machinery has to work.
+The two station photographs show the houses and their place beside the line, not the machinery. For that:
+
+| part | source |
+|---|---|
+| level wheel on raking legs, a T-post with guide wheels before it, plank deck with rails and steps | a single chairlift of 1959 in original condition, [Swiss ropeway inventory X008](https://www.seilbahninventar.ch/objekt.php?objid=43232&lang=de), with photographs; linked, not stored |
+| wheel on a carriage, rope over small wheels to a weight in a tower | the first chairlift's patent, [US 2,152,235](https://patents.google.com/patent/US2152235), figure 3; there it stands in the valley |
+| **reasoned**, no source shows it: motor in a machine house beside the wheel, shaft and bevel gear | in the inventory's lift the motor stands under the wheel |
 
 Rebuild from this directory (Blender 5.3), then validate:
 

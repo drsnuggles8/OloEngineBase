@@ -202,4 +202,8 @@ Test research investment versus waiting, manufacturer trials, technology relevan
 
 [T-06](time-and-history.md#t-06), [T-07](time-and-history.md#t-07), [A-14](empire-and-acquisitions.md#a-14), [AUD-13](construction.md#aud-13), [P-20](../content/modding-and-sharing.md#p-20), [V-19](../validation/playtesting.md#v-19)
 
+Approved direction: [what there is to do when the resort is already big](built-out-resort.md) (#2181).
+
+Approved design, not built: [lift tickets](ticket-types.md) and the research packages that add more of them (#2211).
+
 See [decision index](../DECISIONS.md) and [open questions](../OPEN_QUESTIONS.md).

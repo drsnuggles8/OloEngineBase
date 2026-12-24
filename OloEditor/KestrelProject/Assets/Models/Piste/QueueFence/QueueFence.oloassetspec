@@ -1,0 +1,96 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2147).
+# Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: QueueFence.gltf
+      Kind: Prop
+      Size: [2.62, 1.1, 0.16]
+      Footprint: [-1.35, -0.1, 1.35, 0.1]
+      CloseUps:
+        - [1.35, 1.45, 1.75, 0.35, 0.65, 0, 46]
+        - [-1.9, 1.2, 0.9, -1.1, 0.8, 0, 40]
+      Reference: docs/content/reference/t-bar-drive-igls-1960.jpg
+      MoreReferences: [docs/content/reference/t-bar-queue-igls-1960.jpg]
+      Notes:
+        Good: >-
+          The plank fence of Igls: round posts with axed heads, sawn planks nailed on the queue's side. Sections of 2.5 m meet on a shared post.
+        Not there yet: >-
+          Every section is the same; mirror every second one.
+        Made in: >-
+          part of the piste group's session, about 40 minutes for 20 parts and their sheets.
+    - Mesh: QueueFenceSnow.gltf
+      Kind: Prop
+      Size: [4.1, 1.14, 1.55]
+      Footprint: [-2.1, -0.8, 2.05, 0.8]
+      CloseUps:
+        - [1.35, 1.45, 1.75, 0.35, 0.65, 0, 46]
+      Reference: docs/content/reference/t-bar-drive-igls-1960.jpg
+      Notes:
+        Good: >-
+          Snow on the top plank and the heads, mounds at the posts.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.
+        Made in: >-
+          part of the piste group's session, about 40 minutes for 20 parts and their sheets.
+    - Mesh: RopeLane.gltf
+      Kind: Prop
+      Size: [2.57, 1.02, 0.09]
+      Footprint: [-1.3, -0.05, 1.3, 0.05]
+      CloseUps:
+        - [0.68, 0.91, 0.57, 0.35, 0.65, 0, 46]
+        - [0.35, 1.05, 0.55, 0.02, 0.86, 0, 40]
+      Reference: docs/content/reference/lift-queue-axamer-lizum-1965.jpg
+      Notes:
+        Good: >-
+          The rope lane of the 1965 queue: thin pickets, hemp rope hitched round each, a loose end left hanging.
+        Not there yet: >-
+          Nothing moves.
+        Made in: >-
+          part of the piste group's session, about 40 minutes for 20 parts and their sheets.
+    - Mesh: RopeLaneSnow.gltf
+      Kind: Prop
+      Size: [3.8, 1.03, 1.27]
+      Footprint: [-1.95, -0.65, 1.9, 0.65]
+      CloseUps:
+        - [0.68, 0.91, 0.57, 0.35, 0.65, 0, 46]
+      Reference: docs/content/reference/lift-queue-axamer-lizum-1965.jpg
+      Notes:
+        Good: >-
+          A little snow on the rope, more at the feet.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.
+        Made in: >-
+          part of the piste group's session, about 40 minutes for 20 parts and their sheets.
+    - Mesh: QueueRail.gltf
+      Kind: SmallProp
+      Size: [2.57, 1.02, 0.13]
+      Footprint: [-1.3, -0.05, 1.3, 0.05]
+      CloseUps:
+        - [1.35, 1.45, 1.75, 0.35, 0.65, 0, 46]
+        - [-0.5, 1.35, 0.8, -0.1, 0.95, 0, 42]
+      Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg
+      MoreReferences: [docs/content/reference/lift-queue-axamer-lizum-1965.jpg]
+      Notes:
+        Good: >-
+          The whitewashed rail of the 1963 station, its handrail bare where gloves slide.
+        Not there yet: >-
+          Only straight sections; no corner piece.
+        Made in: >-
+          part of the piste group's session, about 40 minutes for 20 parts and their sheets.
+    - Mesh: QueueRailSnow.gltf
+      Kind: Prop
+      Size: [4.02, 1.09, 1.46]
+      Footprint: [-2.05, -0.75, 2.0, 0.75]
+      CloseUps:
+        - [1.35, 1.45, 1.75, 0.35, 0.65, 0, 46]
+      Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg
+      Notes:
+        Good: >-
+          Snow on the rail, wiped off where people lean.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.
+        Made in: >-
+          part of the piste group's session, about 40 minutes for 20 parts and their sheets.

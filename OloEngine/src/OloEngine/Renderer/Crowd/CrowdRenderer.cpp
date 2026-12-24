@@ -2,6 +2,7 @@
 #include "OloEngine/Renderer/Crowd/CrowdRenderer.h"
 
 #include "OloEngine/Animation/AnimationSystem.h"
+#include "OloEngine/Core/DebugLevers.h"
 #include "OloEngine/Core/PerformanceProfiler.h"
 #include "OloEngine/Renderer/Commands/CommandPacket.h"
 #include "OloEngine/Renderer/Crowd/CrowdGeometry.h"
@@ -23,6 +24,15 @@ namespace OloEngine
     namespace
     {
         std::atomic<u64> s_BatchBuilds{ 0 };
+
+        // Near pose bytes of every live batch (CrowdRenderer::GetNearPoseBudget).
+        // Batches are made and dropped where the scene submits its crowds, one at a time.
+        std::atomic<u64> s_NearPoseBytes{ 0 };
+        std::atomic<bool> s_NearPoseBudgetReported{ false };
+        std::optional<u64> s_NearPoseBudgetOverride; // tests only
+        // While no memory budget is known: on OpenGL, or with admission switched off.
+        constexpr u64 kNearPoseBudgetUnknownDevice = 1024ull * 1024ull * 1024ull;
+        constexpr u64 kNearPoseBudgetShare = 8;
 
         // The kernels every crowd renderer binds (see PreloadShaders).
         struct SharedCullKernels
@@ -158,13 +168,29 @@ namespace OloEngine
         u64 Serial = std::numeric_limits<u64>::max();
         f32 Clock = 0.0f, PreviousClock = 0.0f;
         bool Discontinuous = true;
+        u64 NearPoseBytes = 0;
 
-        bool Init(const Ref<MeshSource>& source, const Ref<Skeleton>& rig, const Ref<AnimationClip>& clip)
+        Batch() = default;
+        Batch(const Batch&) = delete;
+        Batch& operator=(const Batch&) = delete;
+        ~Batch()
+        {
+            s_NearPoseBytes.fetch_sub(NearPoseBytes, std::memory_order_relaxed);
+        }
+
+        // The coarse geometry depends on the mesh alone, so a batch of the same
+        // mesh with another clip hands its own over; empty where there is none.
+        struct CoarseGeometry
+        {
+            Ref<MeshSource> Mid, Far;
+        };
+        bool Init(const Ref<MeshSource>& source, const Ref<Skeleton>& rig, const Ref<AnimationClip>& clip, const CoarseGeometry& sameBody)
         {
             Clip = clip;
             Rig = rig;
             if (!BakeCrowdClip(*rig, clip, Baked) || !Tiers[0].Set(source) ||
-                !Tiers[1].Set(MakeCrowdMidGeometry(source)) || !Tiers[2].Set(MakeCrowdFarGeometry(source)))
+                !Tiers[1].Set(sameBody.Mid ? sameBody.Mid : MakeCrowdMidGeometry(source)) ||
+                !Tiers[2].Set(sameBody.Far ? sameBody.Far : MakeCrowdFarGeometry(source)))
                 return false;
             const i32 parts = Tiers[0].Meshes.Num();
             const auto coarse = SampleCoarseCrowdClip(Baked);
@@ -177,11 +203,21 @@ namespace OloEngine
             VertexFrames.SetNum(parts * 3);
             for (u32 tier : { 1u, 2u, 0u })
             {
+                const u32 room = tier == 0u ? NearPoseRoom() : remaining;
+                const bool budgetBinds = room < remaining;
+                remaining = std::min(remaining, room);
                 for (i32 part = 0; part < parts; ++part)
                 {
                     auto& frames = VertexFrames[part * 3 + static_cast<i32>(tier)];
                     frames = BakeCrowdVertexFrames(*Tiers[tier].Source, static_cast<u32>(part), tier == 0 ? Baked : coarse, remaining);
                     remaining -= static_cast<u32>(frames.Records.Num());
+                    if (tier != 0u)
+                        continue;
+                    const u64 bytes = static_cast<u64>(frames.Records.Num()) * sizeof(InstanceData);
+                    NearPoseBytes += bytes;
+                    s_NearPoseBytes.fetch_add(bytes, std::memory_order_relaxed);
+                    if (budgetBinds && frames.Records.IsEmpty())
+                        ReportFullNearPoseBudget();
                 }
             }
             for (u32 level = 0; level < 2; ++level)
@@ -197,6 +233,23 @@ namespace OloEngine
                 }
             }
             return CalculateClipBounds(*source);
+        }
+
+        // The records a new batch may still take from the shared budget.
+        static u32 NearPoseRoom()
+        {
+            const u64 budget = CrowdRenderer::GetNearPoseBudget();
+            const u64 used = CrowdRenderer::GetNearPoseBytes();
+            const u64 room = budget > used ? (budget - used) / sizeof(InstanceData) : 0;
+            return static_cast<u32>(std::min<u64>(room, std::numeric_limits<u32>::max()));
+        }
+
+        // Once, and again after the budget was set: a part went without.
+        static void ReportFullNearPoseBudget()
+        {
+            if (!s_NearPoseBudgetReported.exchange(true, std::memory_order_relaxed))
+                OLO_CORE_INFO("[Crowd] the near guests' posed vertices fill their budget ({} of {} MiB): clips without room skin near guests from the bones",
+                              CrowdRenderer::GetNearPoseBytes() >> 20u, CrowdRenderer::GetNearPoseBudget() >> 20u);
         }
 
         bool CalculateClipBounds(const MeshSource& source)
@@ -252,7 +305,12 @@ namespace OloEngine
             return true;
         }
 
-        void UpdateShadowLods(View& view, const CrowdAnimationComponent& settings, bool loop, std::span<const InstanceData> members) const
+        // Which rigid proxy stands in for each member when a ray hits it: a tier,
+        // with hysteresis, and a pose. Nothing else reads it since the shadow
+        // maps cull on the GPU (#2085), so a frame nobody traces skips the walk
+        // (#2167). The tiers go with it: they are "last frame's", and a later
+        // consumer starts from the thresholds like a new view.
+        void UpdateRayProxies(View& view, const CrowdAnimationComponent& settings, bool loop, std::span<const InstanceData> members) const
         {
             const auto& lodView = Renderer3D::GetLODViewParams();
             const auto& projection = Renderer3D::GetCullProjectionMatrix();
@@ -260,6 +318,12 @@ namespace OloEngine
             const f32 pixelScale = lodView.ScreenHeight * std::abs(projection[1][1]);
             const bool reset = Discontinuous || view.LastFrame + 1 != Serial;
             view.LastFrame = Serial;
+            if (!Renderer3D::WantsRayTracingRecords())
+            {
+                view.Casters.Reset();
+                view.ProxyIndices.Reset();
+                return;
+            }
             std::unordered_map<u64, CrowdLod> previousTiers;
             const bool orderChanged = !reset && (view.Casters.Num() != static_cast<i32>(members.size()) ||
                                                  !std::equal(view.Casters.begin(), view.Casters.end(), members.begin(),
@@ -357,6 +421,27 @@ namespace OloEngine
     u64 CrowdRenderer::GetBatchBuildCount()
     {
         return s_BatchBuilds.load(std::memory_order_relaxed);
+    }
+
+    void CrowdRenderer::SetNearPoseBudget(std::optional<u64> bytes)
+    {
+        s_NearPoseBudgetOverride = bytes;
+        s_NearPoseBudgetReported.store(false, std::memory_order_relaxed);
+    }
+
+    u64 CrowdRenderer::GetNearPoseBudget()
+    {
+        if (s_NearPoseBudgetOverride)
+            return *s_NearPoseBudgetOverride;
+        if (const auto megabytes = Levers::CrowdNearPoseBudgetMb())
+            return static_cast<u64>(*megabytes) * 1024ull * 1024ull;
+        const auto& device = Renderer3D::GetMemoryAdmission().BudgetBytes;
+        return device ? *device / kNearPoseBudgetShare : kNearPoseBudgetUnknownDevice;
+    }
+
+    u64 CrowdRenderer::GetNearPoseBytes()
+    {
+        return s_NearPoseBytes.load(std::memory_order_relaxed);
     }
 
     void CrowdRenderer::FinishView()
@@ -488,8 +573,15 @@ namespace OloEngine
         auto& cache = m_Batches[{ owner, clipIndex }];
         if (!cache || cache->Tiers[0].Source != source || cache->Rig != rig || cache->Clip != animation.m_CurrentClip)
         {
+            Batch::CoarseGeometry sameBody;
+            for (const auto& [key, other] : m_Batches)
+                if (key.first == owner && other && other->Tiers[0].Source == source)
+                    sameBody = { other->Tiers[1].Source, other->Tiers[2].Source };
+            // The replaced batch goes first: its near poses would count against
+            // its successor's, and for good if the successor cannot be made.
+            cache.reset();
             auto candidate = std::make_unique<Batch>();
-            if (!candidate->Init(source, rig, animation.m_CurrentClip))
+            if (!candidate->Init(source, rig, animation.m_CurrentClip, sameBody))
             {
                 SubmitIndividual(m_Individual, owner, pickingID, source, rig, animation, placements, materials, effectiveCastShadows, shadowCascadeMask);
                 return true;
@@ -503,7 +595,7 @@ namespace OloEngine
         auto& cullers = view.Cullers;
         const auto parts = static_cast<u32>(source->GetSubmeshes().Num());
         cullers.SetNum(parts, EAllowShrinking::No);
-        batch.UpdateShadowLods(view, settings, animation.m_Loop, placements);
+        batch.UpdateRayProxies(view, settings, animation.m_Loop, placements);
         view.CountSource = -1;
         u32 packets = 0;
         TArray<CrowdShadowCaster::Part> shadowParts;
@@ -550,7 +642,7 @@ namespace OloEngine
                 shadowParts.Add({ cullers[part], { batch.Tiers[1].Meshes[part], batch.Tiers[2].Meshes[part] }, material.GetFlag(MaterialFlag::TwoSided) });
 
             Renderer3D::ExtractGPUSceneCrowdPart(owner, part, key, visibilityMask, members,
-                                                 { view.ProxyIndices.GetData(), members.size() }, batch.Proxies);
+                                                 { view.ProxyIndices.GetData(), static_cast<sizet>(view.ProxyIndices.Num()) }, batch.Proxies);
         }
         if (!shadowParts.IsEmpty())
         {

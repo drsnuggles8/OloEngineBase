@@ -267,28 +267,28 @@ fails `...KeepsTheSharedBorderIntact`, and storing raw per-submesh errors fails
 A hand-made LOD group often names a single-submesh proxy for a multi-material building. Such a
 level cannot map submesh N to submesh N, so it stands for the whole entity: `SelectLODMesh` hands
 it to submesh 0's draw and marks every other submesh's draw `CoveredByProxy`, which `DrawMesh` and
-`DrawMeshParallel` drop without drawing. The proxy is shaded with submesh 0's material. Before
+`SubmitMeshesParallel` drop without drawing. The proxy is shaded with submesh 0's material. Before
 #1933 every submesh drew the proxy, so an N-material building drew it N times.
 
 A level with **several** submeshes but not one per base submesh is refused: one draw per base
 submesh can neither carry two proxy submeshes nor leave one out, so drawing it would lose part of
 the proxy. `SelectLODMesh` warns once per level mesh and returns no level, and the base mesh draws.
 
-Both draw paths select the level **before** frustum culling and cull on the mesh they will draw.
+`Renderer3D::SelectMeshDraw`, which both draw paths run, selects the level **before** frustum culling and culls on the mesh that will draw.
 A proxy is modelled independently of the base and can reach outside the base's bounds; culled on
 the base, it would vanish at the frustum edge (`AProxyOutsideTheBaseBoundsIsCulledOnItsOwnGeometry`
 places it 30 m from the base's origin). For generated levels the drawn submesh has the base
 submesh's extent, so nothing changes there.
 
-The **temporal occlusion query** is the entity's, shared by its submesh draws, so `DrawMesh` queues
+The **temporal occlusion query** is the entity's, shared by its submesh draws, so each draw adds
 the box of the drawn level's whole mesh source (the proxy, or the level that holds every submesh),
-not the base mesh's. On the frame an entity switches level the last result was tested on other
-bounds: the entity counts as visible and the draw is not gated on that query
-(`OcclusionState::QueriedLODIndex`). No test pins this yet: temporal occlusion never issues its
-first query, so the path is unreachable until #1935 fixes that.
+not the base mesh's. An answer hides only geometry inside the box it was tested on, so a level that
+reaches outside the last tested box is drawn
+([mesh-submission-and-retained-records.md](mesh-submission-and-retained-records.md) rule 5). The
+offset-proxy test above runs with occlusion culling on as well.
 
 Selecting before culling means **every off-screen entity reaches the level lookup**, and
-`DrawMeshParallel` runs it on render workers. `AssetManager::GetAsset` loads a level that is not
+`SubmitMeshesParallel` runs it on render workers. `AssetManager::GetAsset` loads a level that is not
 resident, which builds GPU buffers and belongs to the game thread
 ([asset-loads-belong-to-the-game-thread.md](asset-loads-belong-to-the-game-thread.md)). Off the game
 thread `SelectLODMesh` therefore never loads. Inside a parallel batch (`Begin/EndParallelSubmission`

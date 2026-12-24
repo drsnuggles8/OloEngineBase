@@ -44,7 +44,9 @@ built from inputs that change only on purpose:
   does not flip between two cells;
 - a cover radius with **hysteresis**: it grows at once with 1 % headroom and shrinks only below
   90 %, so float noise in the frustum corners cannot flip it;
-- a depth range taken from the cover sphere plus the 200 m caster padding.
+- a depth range taken from the cover sphere plus the 200 m caster padding. Terrain further toward the
+  light than that is pressed onto the near plane instead of clipped
+  ([why](../agent-rules/cascades-keep-a-mountain-beyond-their-depth-range.md)).
 
 The half-extent is padded by 0.75 cells for the camera's offset, which costs
 `1.5 * SnapTexels / resolution` of resolution (2.3 % at 1024). Any bitwise change of the matrix
@@ -88,6 +90,7 @@ every static layer: the old ages counted towards the old threshold.
    before the restart, so either would make the frames after it depend on what ran before it.
 3. A static-set change whose box meets the cascade: a mesh caster joining or leaving the static set
    (moved, removed); a terrain, voxel or virtual-geometry revision, bounds, arrival or departure.
+   A terrain box meets the cascade from any distance toward the light.
    Unknown bounds redraw every cascade. A terrain or voxel caster's revision also covers what its
    draw reads (the VAO, the index and instance counts, a terrain patch's vertex count), so a
    producer that changes those without bumping its own revision still redraws: the marching-cubes

@@ -1,0 +1,65 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2147).
+# Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: DeckChairRed.gltf
+      Kind: Prop
+      Size: [0.69, 0.97, 1.18]
+      Footprint: [-0.3, -0.5, 0.3, 0.65]
+      CloseUps:
+        - [1.15, 1.15, 1.35, 0, 0.45, 0.05, 40]
+        - [-0.75, 0.75, 0.95, -0.05, 0.45, 0.15, 42]
+      Reference: docs/content/reference/deck-chair-igls-1960.jpg
+      Notes:
+        Good: >-
+          The chair of the 1960 photograph: long sling frame, short prop frame on a notched rack, flat arms, striped canvas hemmed round its bars.
+        Not there yet: >-
+          The canvas does not give when somebody sits down.
+        Made in: >-
+          part of the terrace props' session, about 30 minutes for 17 parts.
+    - Mesh: DeckChairBlue.gltf
+      Kind: Prop
+      Size: [0.69, 0.97, 1.18]
+      Footprint: [-0.3, -0.5, 0.3, 0.65]
+      CloseUps:
+        - [1.15, 1.15, 1.35, 0, 0.45, 0.05, 40]
+        - [-0.75, 0.75, 0.95, -0.05, 0.45, 0.15, 42]
+      Reference: docs/content/reference/deck-chair-igls-1960.jpg
+      Notes:
+        Good: >-
+          Blue stripes, with a wool blanket thrown over the foot end, as the photograph has one.
+        Not there yet: >-
+          As the red one.
+        Made in: >-
+          part of the terrace props' session, about 30 minutes for 17 parts.
+    - Mesh: DeckChairGreen.gltf
+      Kind: Prop
+      Size: [0.69, 0.97, 1.18]
+      Footprint: [-0.3, -0.5, 0.3, 0.65]
+      CloseUps:
+        - [1.15, 1.15, 1.35, 0, 0.45, 0.05, 40]
+      Reference: docs/content/reference/deck-chair-igls-1960.jpg
+      Notes:
+        Good: >-
+          Green stripes.
+        Not there yet: >-
+          As the red one.
+        Made in: >-
+          part of the terrace props' session, about 30 minutes for 17 parts.
+    - Mesh: DeckChairFolded.gltf
+      Kind: Prop
+      Size: [0.68, 1.47, 0.24]
+      Footprint: [-0.3, 0.05, 0.3, 0.15]
+      CloseUps:
+        - [0.9, 1.1, 1.7, 0, 0.7, 0, 42]
+      Reference: docs/content/reference/deck-chair-igls-1960.jpg
+      Notes:
+        Good: >-
+          Folded flat and leaned back, its canvas hanging in a loop. The wall it needs stands 0.11 m behind its pivot.
+        Not there yet: >-
+          Has to be placed against something.
+        Made in: >-
+          part of the terrace props' session, about 30 minutes for 17 parts.

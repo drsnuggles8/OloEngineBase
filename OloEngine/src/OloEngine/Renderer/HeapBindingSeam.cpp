@@ -2,12 +2,17 @@
 #include "OloEngine/Renderer/HeapBindingSeam.h"
 
 #include "OloEngine/Core/Ref.h"
+#include "OloEngine/Renderer/MaterialFiltering.h"
 #include "OloEngine/Renderer/RHI/RHIDescriptorHeap.h"
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/RendererAPI.h"
 #include "OloEngine/Renderer/Shader.h"
 #include "OloEngine/Renderer/ShaderBindingLayout.h"
 #include "OloEngine/Renderer/UniformBuffer.h"
+
+#if OLO_WITH_VULKAN
+#include "Platform/Vulkan/VulkanDescriptorHeapBackend.h"
+#endif
 
 #include <array>
 
@@ -228,6 +233,13 @@ namespace OloEngine::HeapBinding
             return desc;
         }();
         return kSampler;
+    }
+
+    auto MaterialSurfaceSampler(const u32 anisotropy) -> RHI::SamplerDesc
+    {
+        RHI::SamplerDesc desc = MaterialTexture2DSampler();
+        desc.MaxAnisotropy = static_cast<f32>(SanitizeMaterialAnisotropy(anisotropy));
+        return desc;
     }
 
     namespace
@@ -564,15 +576,38 @@ namespace OloEngine::HeapBinding
         }
         return RHI::HeapOffset{ OffsetTable().Scratch[tableIndex] };
     }
+
+    namespace
+    {
+        // The backend whose shader-side heap the offsets below index: the
+        // RENDERING backend's, not the one the engine heap is installed on
+        // (#2108). The two live apart. With the engine heap shut down, or its
+        // install refused, a Vulkan material shader still indexes the resource
+        // heap itself. Asking the engine heap then answered
+        // "unsupported", and the GL path's null, 0, went into every material
+        // lane. Byte 0 is a descriptor the driver wrote for its own last copy,
+        // and the device was lost once that image was freed.
+        [[nodiscard]] auto ShaderHeapBackend() -> RHI::IDescriptorHeapBackend*
+        {
+#if OLO_WITH_VULKAN
+            if (RendererAPI::GetAPI() == RendererAPI::API::Vulkan)
+            {
+                return &VulkanDescriptorHeapBackend::Get();
+            }
+#endif
+            return RHI::DescriptorHeap::Get().GetBackend();
+        }
+    } // namespace
+
     auto ShaderHeapIndexingSupported() -> bool
     {
-        RHI::IDescriptorHeapBackend* backend = RHI::DescriptorHeap::Get().GetBackend();
+        RHI::IDescriptorHeapBackend* backend = ShaderHeapBackend();
         return backend != nullptr && backend->IsShaderHeapIndexingSupported();
     }
 
     auto ResolveShaderHeapTexture(const RHI::ResourceHandle texture) -> RHI::HeapOffset
     {
-        RHI::IDescriptorHeapBackend* backend = RHI::DescriptorHeap::Get().GetBackend();
+        RHI::IDescriptorHeapBackend* backend = ShaderHeapBackend();
         if (backend == nullptr || !texture.IsValid())
         {
             return {};
@@ -582,7 +617,7 @@ namespace OloEngine::HeapBinding
 
     auto ResolveShaderHeapSampler(const RHI::SamplerDesc& sampler) -> RHI::HeapOffset
     {
-        RHI::IDescriptorHeapBackend* backend = RHI::DescriptorHeap::Get().GetBackend();
+        RHI::IDescriptorHeapBackend* backend = ShaderHeapBackend();
         if (backend == nullptr)
         {
             return {};
@@ -592,13 +627,13 @@ namespace OloEngine::HeapBinding
 
     auto ResolveShaderHeapNullTexture() -> RHI::HeapOffset
     {
-        RHI::IDescriptorHeapBackend* backend = RHI::DescriptorHeap::Get().GetBackend();
+        RHI::IDescriptorHeapBackend* backend = ShaderHeapBackend();
         return backend == nullptr ? RHI::HeapOffset{} : RHI::HeapOffset{ backend->ResolveShaderHeapNullTexture() };
     }
 
     auto ShaderHeapGeneration() -> u64
     {
-        RHI::IDescriptorHeapBackend* backend = RHI::DescriptorHeap::Get().GetBackend();
+        RHI::IDescriptorHeapBackend* backend = ShaderHeapBackend();
         return backend == nullptr ? 0u : backend->GetShaderHeapGeneration();
     }
 } // namespace OloEngine::HeapBinding

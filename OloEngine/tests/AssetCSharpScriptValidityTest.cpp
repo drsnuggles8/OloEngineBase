@@ -23,6 +23,7 @@
 // =============================================================================
 
 #include "OloEnginePCH.h"
+#include "TestPaths.h"
 
 #include <gtest/gtest.h>
 #include <yaml-cpp/yaml.h>
@@ -37,10 +38,6 @@
 #include <sstream>
 #include <string>
 #include <vector>
-
-#ifndef OLO_TEST_EDITOR_ROOT
-#error "OLO_TEST_EDITOR_ROOT must be defined by the test target's CMake — see OloEngine/tests/CMakeLists.txt"
-#endif
 
 namespace OloEngine::Tests
 {

@@ -3,17 +3,19 @@
 #include "OloEngine/Containers/Array.h"
 
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Renderer/BoundingVolume.h"
+#include "OloEngine/Renderer/Occlusion/OcclusionState.h"
 #include "OloEngine/Renderer/RHI/RHITypes.h"
-
-#include <vector>
 
 namespace OloEngine
 {
     /// @brief Pool of GPU occlusion query objects for visibility testing.
     ///
-    /// Uses GL_ANY_SAMPLES_PASSED queries with double-buffered readback:
-    /// Frame N issues queries, Frame N+1 reads results (avoids GPU stalls).
-    /// Each query maps to an object ID for per-object visibility tracking.
+    /// One query object per index. BeginFrame polls the queries that are in
+    /// flight and never waits: an answer is taken on whichever later frame the
+    /// GPU delivers it, and the index is not issued again until then. A ring
+    /// that assumed one frame of latency read "not available" as "visible" for
+    /// every query of a GPU running two frames behind.
     class OcclusionQueryPool
     {
       public:
@@ -26,45 +28,53 @@ namespace OloEngine
         static void SetActiveView(u64 view);
         static void ReleaseView(u64 view);
 
-        /// @brief Allocate query objects. Call once after GL context is valid.
+        /// @brief Allocate query objects. Call once after the device is valid.
         void Initialize(u32 maxQueries = 1024);
 
         /// @brief Delete all query objects.
         void Shutdown();
 
-        /// @brief Begin a new frame. Swaps read/write buffers and reads back previous frame results.
-        /// @return True if results from the previous frame are available for readback.
-        bool BeginFrame();
+        /// @brief Begin frame `frame` (OcclusionStateManager's number): take every answer
+        /// that has arrived.
+        void BeginFrame(u32 frame);
 
-        /// @brief Start an occlusion query for the given object index.
-        void BeginQuery(u32 objectIndex);
+        /// @brief Start the query `queryIndex` over a box drawn as `testedBounds`.
+        /// @return False when the pool cannot issue it (not active, out of range, or still
+        /// in flight); the caller then draws nothing and does not call EndQuery.
+        [[nodiscard]] bool BeginQuery(u32 queryIndex, const BoundingBox& testedBounds);
 
         /// @brief Stop the current occlusion query.
-        void EndQuery(u32 objectIndex) const;
+        void EndQuery() const;
 
         /// @brief End the current frame of occlusion queries.
         void EndFrame();
 
-        /// @brief Check if an object was visible in the *previous* frame.
-        /// @return True if any samples passed, false if fully occluded.
-        bool WasVisible(u32 objectIndex) const;
+        /// @brief Drop every answer, including those still to come: the world they were
+        /// asked about is gone.
+        void ForgetResults();
 
-        /// @brief Get the query object's identity for conditional rendering.
-        /// Returns the read-buffer query handle for the given object index, or
-        /// RHI::NullResource when the pool is down or the index is out of range.
+        /// @brief What is known about `queryIndex`. An index out of range is unknown.
+        [[nodiscard]] const OcclusionQueryState& GetQuery(u32 queryIndex) const;
+
+        /// @brief The query object to gate a draw on, for conditional rendering.
         ///
-        /// This is a FRAME-CROSSING read — the handle names a query issued in the
-        /// previous frame — which is why the identity matters: a Shutdown() +
-        /// Initialize() in between frees the native names, and GL may hand one of
-        /// them back to an unrelated query. A retired handle resolves to 0 and
-        /// the conditional render is skipped; a recycled name would have gated the
-        /// draw on someone else's occlusion result (issue #691).
-        RHI::ResourceHandle GetQueryHandle(u32 objectIndex) const;
+        /// Only a query that is in flight has one: it was issued in an earlier frame
+        /// and has not been read. RHI::NullResource otherwise, so a draw can never be
+        /// gated on a query that was not issued. The identity matters: a Shutdown() +
+        /// Initialize() in between frees the native names, and GL may hand one of them
+        /// back to an unrelated query (issue #691).
+        [[nodiscard]] RHI::ResourceHandle GetQueryHandle(u32 queryIndex) const;
 
-        /// @brief Number of queries issued in the previous (now-readable) frame.
-        u32 GetReadableQueryCount() const
+        /// @brief Queries issued since BeginFrame.
+        [[nodiscard]] u32 GetIssuedQueryCount() const
         {
-            return m_ReadableQueryCount;
+            return m_IssuedQueryCount;
+        }
+
+        /// @brief Answers read back by the last BeginFrame.
+        [[nodiscard]] u32 GetReadQueryCount() const
+        {
+            return m_ReadQueryCount;
         }
 
         /// @brief Whether the pool has been initialized.
@@ -81,8 +91,13 @@ namespace OloEngine
 
         u32 GetMaxQueries() const
         {
-            return m_MaxQueries;
+            return static_cast<u32>(m_Queries.Num());
         }
+
+        /// An answer this many frames late is given up on. A submission that never ran
+        /// (a lost frame) would otherwise keep its index in flight, and an occluded
+        /// object could then never be re-tested.
+        static constexpr u32 kGiveUpAfterFrames = 16;
 
       private:
         OcclusionQueryPool() = default;
@@ -90,17 +105,14 @@ namespace OloEngine
         OcclusionQueryPool(const OcclusionQueryPool&) = delete;
         OcclusionQueryPool& operator=(const OcclusionQueryPool&) = delete;
 
-        // Double-buffered: index 0 and 1
-        TArray64<RHI::ResourceHandle> m_QueryObjects[2]; // query identities
-        TArray64<bool> m_QueryIssued[2];                 // Per-index: was a query actually issued this frame?
-        TArray64<bool> m_Results;                        // Readback visibility results
+        TArray64<RHI::ResourceHandle> m_QueryObjects;
+        TArray64<OcclusionQueryState> m_Queries;
+        TArray64<u32> m_InFlight; // indices, so BeginFrame polls only what was issued
 
-        u32 m_MaxQueries = 0;
-        u32 m_WriteBuffer = 0;        // Buffer currently being written to
-        u32 m_WriteQueryCount = 0;    // Queries issued this frame
-        u32 m_ReadableQueryCount = 0; // Queries from previous frame available for read
+        u32 m_Frame = 0;
+        u32 m_IssuedQueryCount = 0;
+        u32 m_ReadQueryCount = 0;
         bool m_Initialized = false;
         bool m_Active = false;
-        bool m_FirstFrame = true; // Skip readback on very first frame
     };
 } // namespace OloEngine

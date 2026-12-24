@@ -361,4 +361,30 @@ namespace OloEngine::Tests
         }
         EXPECT_EQ(FoliageInteractionField::GetActiveCount(), 0u);
     }
+
+    TEST(FoliageInteractionContract, AnOriginRebaseMovesTheBendWithTheActor)
+    {
+        FieldReset guard;
+        const glm::vec3 shift(-1024.0f, 0.0f, 512.0f);
+        std::vector<FoliageInteractionSource> sources{ MakeSource(5, { 0.0f, 0.0f, 0.0f }) };
+        for (u32 i = 0; i < 30; ++i)
+        {
+            sources[0].Position.x += 0.02f;
+            Step(sources, 1.0f / 60.0f);
+        }
+        ASSERT_EQ(FoliageInteractionField::GetActiveCount(), 1u);
+        const f32 bend = FoliageInteractionField::GetGPUData().Slots[0].Push.z;
+
+        FoliageInteractionField::Rebase(shift);
+        sources[0].Position += shift + glm::vec3(0.02f, 0.0f, 0.0f);
+        Step(sources, 1.0f / 60.0f);
+
+        // Left behind, the jump reads as a teleport: the old bend stays as a
+        // residual and the actor starts a new one from upright.
+        EXPECT_EQ(FoliageInteractionField::GetActiveCount(), 1u);
+        const auto slot = FoliageInteractionField::GetGPUData().Slots[0];
+        EXPECT_GE(slot.Push.z, bend - 1e-3f);
+        EXPECT_NEAR(slot.Center.x - slot.PrevCenter.x, 0.02f, 1e-3f);
+        EXPECT_NEAR(slot.PrevCenter.z, shift.z, 1e-3f);
+    }
 } // namespace OloEngine::Tests

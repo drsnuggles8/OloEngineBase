@@ -1,6 +1,8 @@
 #ifndef FORWARD_SHADING_NORMAL_GLSL
 #define FORWARD_SHADING_NORMAL_GLSL
 
+#include "SurfaceFacing.glsl"
+
 // =============================================================================
 // ForwardShadingNormal.glsl — the forward PBR surface normal, ONE definition
 // shared by the colour pass and the depth-normal prepass (issue #1452).
@@ -23,10 +25,11 @@
 // =============================================================================
 
 // The normal-mapped shading normal: the vertex normal, then the authored normal
-// map, with the skin pore band (issue #1243) when a skin material asks for it.
+// map, with the skin pore band (issue #1243) when a skin material asks for it,
+// turned to the side being shown (`backFace`, include/SurfaceFacing.glsl).
 // Taken before the ocular surface tilts it (see the colour pass for why the
 // variance filter must see this normal and not the tilted one).
-vec3 oloForwardMappedNormal(vec3 vertexNormal, vec2 uv, vec3 worldPos)
+vec3 oloForwardMappedNormal(vec3 vertexNormal, vec2 uv, vec3 worldPos, bool backFace)
 {
     vec3 N = normalize(vertexNormal);
     if (u_UseNormalMap == 1)
@@ -39,7 +42,7 @@ vec3 oloForwardMappedNormal(vec3 vertexNormal, vec2 uv, vec3 worldPos)
         else
             N = OLO_MAT_NORMAL(u_NormalMap, uv, worldPos, vertexNormal, u_NormalScale);
     }
-    return N;
+    return oloFacingNormal(N, vertexNormal, backFace);
 }
 
 // oloOctEncodeViewNormal / oloForwardViewNormalOutput: what scene attachment 2

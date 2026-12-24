@@ -24,7 +24,10 @@ namespace OloEngine
     // The game computes the field from its own authoritative state; this layer only
     // turns it into an image and projects that image onto the terrain. Every class
     // carries a pattern as well as a colour, so the information never depends on
-    // colour alone (accessibility), and class boundaries are outlined.
+    // colour alone (accessibility), and class boundaries are outlined. The image holds
+    // the colours and says which pattern each texel has; the decal shader draws the
+    // marks at the screen's own scale (include/DecalPattern.glsl), so they are as fine
+    // and even on a 10 km mountain as on a garden.
 
     enum class TerrainOverlayPattern : u8
     {
@@ -37,6 +40,10 @@ namespace OloEngine
         Vertical,
         Count
     };
+
+    // A texel's pattern travels in the low bits of its alpha, where the shader reads it.
+    inline constexpr u8 kTerrainOverlayPatternMask = 7;
+    static_assert(static_cast<u8>(TerrainOverlayPattern::Count) <= kTerrainOverlayPatternMask + 1);
 
     // The pattern in words, for a legend: "solid", "diagonal stripes", ...
     [[nodiscard]] std::string_view DescribePattern(TerrainOverlayPattern pattern);
@@ -123,27 +130,16 @@ namespace OloEngine
         // cut. CropTerrainOverlay's window cuts none.
         glm::uvec2 WindowOrigin{ 0u };
         u32 WindowSide = 0;
-        // Pattern repeat in texels, and the marks' width within it.
-        u32 PatternPeriod = 12;
-        u32 PatternWidth = 3;
-        // Coverage of a class's colour and of its pattern marks.
+        // Coverage of a class's colour, to the nearest 8/255 (the pattern takes the low bits).
         f32 Opacity = 0.5f;
-        f32 MarkOpacity = 0.85f;
-        // How far a pattern mark moves the class colour away from itself: towards black
-        // for a light colour (MarkDarkening), towards white for a dark one, relative
-        // luminance below MarkLightenBelow (MarkLightening), so the pattern shows on
-        // every class (0 keeps the colour). Lightening is gentler: light marks on a dark
-        // class that covers most of a mountain would otherwise dominate the view.
-        f32 MarkDarkening = 0.6f;
-        f32 MarkLightening = 0.35f;
-        f32 MarkLightenBelow = 0.2f;
         // Class boundaries are drawn this many texels wide in OutlineColor; 0 draws none.
         u32 OutlineWidth = 2;
         glm::vec3 OutlineColor{ 0.04f };
         f32 OutlineOpacity = 0.9f;
     };
 
-    // Non-premultiplied sRGB RGBA8, row 0 at v = 0, ready for an sRGB texture.
+    // Non-premultiplied sRGB RGBA8, row 0 at v = 0, ready for an sRGB texture. The low
+    // three bits of a covered texel's alpha are its class's TerrainOverlayPattern.
     struct TerrainOverlayImage
     {
         u32 Width = 0;
@@ -175,8 +171,8 @@ namespace OloEngine
     [[nodiscard]] TerrainOverlayCrop CropTerrainOverlay(const TerrainOverlayField& field);
 
     // The field as an image: each texel takes the class of the cell under its centre
-    // (nearest), coloured from the legend, with that class's pattern and the
-    // boundary outline. A class index the legend does not have is drawn like
+    // (nearest), coloured from the legend, with that class's pattern in its alpha and
+    // the boundary outline. A class index the legend does not have is drawn like
     // kTerrainOverlayNoData (transparent). Returns an empty image for an invalid
     // field or settings.
     [[nodiscard]] TerrainOverlayImage BakeTerrainOverlay(const TerrainOverlayField& field, const TerrainOverlayLegend& legend,
@@ -191,13 +187,16 @@ namespace OloEngine
         f32 HeightMargin = 100.0f;
         // Multiplies the image's colour. Raise it if the scene's exposure darkens the overlay.
         f32 Brightness = 1.0f;
+        // The spacing of the pattern marks, in pixels of a 1080-line frame. It grows with the
+        // frame's height, so a pattern looks the same at every resolution. 0 draws no marks.
+        f32 PatternPeriod = 9.0f;
         // Where the image lies: the whole terrain, or a crop's region.
         TerrainOverlayRegion Region;
     };
 
     // Upload `image` as an overlay texture (sRGB, mipmapped). Not a scene change, so
     // any thread that may create textures can call it. Null, with `reason`, when the
-    // image is malformed or the upload failed (TrySetData).
+    // image is malformed, the process has no graphics device or the upload failed (TrySetData).
     [[nodiscard]] Ref<Texture2D> CreateTerrainOverlayTexture(const TerrainOverlayImage& image, std::string& reason);
 
     // Whether PlaceTerrainOverlay would accept `terrain` and `presentation`: a

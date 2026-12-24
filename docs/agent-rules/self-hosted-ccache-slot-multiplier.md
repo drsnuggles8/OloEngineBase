@@ -62,7 +62,8 @@ paths, and `base_dir` made both slots store theirs under one result key: CI serv
 the other's `.pch` and failed with a redefinition (#1460,
 [ccache-pch-result-key-collision.md](ccache-pch-result-key-collision.md)). PCH consumers,
 most engine and test TUs, hash the `.pch` bytes and so never share across slots at all;
-the sharing is real for the non-PCH objects only.
+the sharing is real for the non-PCH objects only. **Since #2213 the Clang jobs here build
+without a PCH, so every object is one of those.**
 
 ### base_dir is not optional, for a non-obvious reason
 
@@ -98,7 +99,8 @@ One generation of the object set, measured the same day:
 
 That is **~20-26 GB to hold one generation of everything**, so a 30G cap held barely one
 and any two consecutive commits evicted each other. 120G is ~5 generations. Slot sharing
-does not double that, because the PCH consumers are still stored once per slot (#1460).
+did not halve that while the PCH was on, because its consumers were stored once per slot (#1460);
+without it (#2213) one copy serves both.
 
 **Then the filesystem decides, the way the store decides on hosted.** The cache is on
 `/home` (NVMe): 218G used of 389G, 171G free, of which this cache was 28 GiB. `120G` is

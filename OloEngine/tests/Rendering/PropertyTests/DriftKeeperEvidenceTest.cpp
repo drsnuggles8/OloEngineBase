@@ -26,6 +26,7 @@
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Utils/PlatformUtils.h"
+#include "TestPaths.h"
 
 #include <algorithm>
 #include <array>

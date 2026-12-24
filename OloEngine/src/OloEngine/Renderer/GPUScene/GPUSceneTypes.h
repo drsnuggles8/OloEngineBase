@@ -191,6 +191,14 @@ namespace OloEngine
         GPUSceneMaterialFlagOcclusionMap = 1u << 11,
         GPUSceneMaterialFlagEmissiveMap = 1u << 12,
         GPUSceneMaterialFlagTransmission = 1u << 14, // authored transport unsupported by the restricted PT tier
+        // The map has ONE mip level, so a raster draw samples it isotropically
+        // (issue #2168). In the order of the *Map bits above, seven higher:
+        // include/MaterialShaderHeapTable.glsl shifts them out together.
+        GPUSceneMaterialFlagAlbedoSingleLevel = 1u << 15,
+        GPUSceneMaterialFlagMetallicRoughnessSingleLevel = 1u << 16,
+        GPUSceneMaterialFlagNormalSingleLevel = 1u << 17,
+        GPUSceneMaterialFlagOcclusionSingleLevel = 1u << 18,
+        GPUSceneMaterialFlagEmissiveSingleLevel = 1u << 19,
     };
 
     enum GPUSceneLightFlag : u32
@@ -757,6 +765,9 @@ namespace OloEngine
         GPUSceneKindStats m_Instances;
         // Live instances whose previous pose came from an earlier commit.
         u32 m_InstancesWithHistory = 0;
+        // Rows ExtractRigidInstances staged this frame: the crowd's ray proxies,
+        // which only a ray reads. 0 while nothing traces (#2167).
+        u32 m_CrowdRayRecords = 0;
         GPUSceneKindStats m_Geometries;
         GPUSceneKindStats m_Materials;
         GPUSceneKindStats m_Lights;

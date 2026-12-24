@@ -253,6 +253,12 @@ namespace OloEngine
             s_RendererAPI->BindTexture(slot, texture, sampler);
         }
 
+        // See RendererAPI::ReleaseTextureSamplers.
+        static void ReleaseTextureSamplers()
+        {
+            s_RendererAPI->ReleaseTextureSamplers();
+        }
+
         static void BindImageTexture(u32 unit, RHI::ResourceHandle texture, u32 mipLevel, bool layered,
                                      u32 layer, RHI::Access access, RHI::Format format)
         {
@@ -770,9 +776,9 @@ namespace OloEngine
         }
 
         static void DrawBoundIndexedInstanced(RHI::PrimitiveTopology topology, u32 indexCount,
-                                              RHI::IndexType indexType, u32 baseIndex, u32 instanceCount)
+                                              RHI::IndexType indexType, u32 baseIndex, u32 instanceCount, u32 firstInstance = 0)
         {
-            s_RendererAPI->DrawBoundIndexedInstanced(topology, indexCount, indexType, baseIndex, instanceCount);
+            s_RendererAPI->DrawBoundIndexedInstanced(topology, indexCount, indexType, baseIndex, instanceCount, firstInstance);
         }
 
         static void DrawBoundArrays(RHI::PrimitiveTopology topology, u32 firstVertex, u32 vertexCount)

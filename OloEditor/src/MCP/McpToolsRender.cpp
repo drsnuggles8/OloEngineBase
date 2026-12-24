@@ -2,6 +2,7 @@
 #include "OloEngine/Renderer/RayTracing/VegetationDiagnostics.h"
 #include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
 #include "MCP/McpEditorLiveness.h"
+#include "MCP/McpEditorViewSnapshot.h"
 #include "MCP/McpToolsCommon.h"
 #include "MCP/McpCaptureRegion.h"
 #include "MCP/McpPostProcessSettings.h"
@@ -2718,64 +2719,97 @@ namespace OloEngine::MCP
             // Tier 1); the golden FILE write below is unaffected either way.
             const bool deliverLink = args.value("delivery", std::string{ "inline" }) == "resource_link";
 
-            // Save the user's pose and apply the requested one (identical machinery
-            // to Handle_Screenshot — the restore happens in the capture job / the
-            // error path so it runs exactly once).
-            bool posed = false;
-            Json savedPose;
+            // Save the user's pose and apply the requested one, inside the try below so
+            // a failure or a cancellation at any point is followed by the restore.
+            // Identical machinery to Handle_Screenshot.
+            const bool posed = hasCamera || hasOrbit;
+            const auto priorView = std::make_shared<McpEditorViewSnapshot>();
             bool waitTimedOut = false;
-            if (hasCamera || hasOrbit)
-            {
-                const Json applied = host.MarshalRead([&host, request]() -> Json
-                                                      {
-                    const McpCameraPose prior = host.Context().GetCameraPose();
-                    ApplyCameraRequest(host.Context(), request);
-                    Json j;
-                    j["focalPoint"] = Json::array({ prior.FocalPoint.x, prior.FocalPoint.y, prior.FocalPoint.z });
-                    j["distance"] = prior.Distance;
-                    j["yaw"] = prior.YawRadians;
-                    j["pitch"] = prior.PitchRadians;
-                    j["fov"] = prior.FovDegrees;
-                    j["frame"] = host.Context().GetFrameIndex ? host.Context().GetFrameIndex() : 0;
-                    return j; });
-                savedPose = applied;
-                posed = true;
-            }
-            const auto restorePriorPose = [&host, &savedPose]()
-            {
-                McpCameraPose prior;
-                prior.FocalPoint = glm::vec3{ savedPose["focalPoint"][0].get<f32>(),
-                                              savedPose["focalPoint"][1].get<f32>(),
-                                              savedPose["focalPoint"][2].get<f32>() };
-                prior.Distance = savedPose.value("distance", 0.0f);
-                prior.YawRadians = savedPose.value("yaw", 0.0f);
-                prior.PitchRadians = savedPose.value("pitch", 0.0f);
-                prior.FovDegrees = savedPose.value("fov", 45.0f);
-                host.Context().RestoreCameraPose(prior);
-            };
 
             // Capture the viewport PNG (and restore the user's camera in the same
-            // main-thread job). The bytes are written into `capturedPng` by
-            // reference — MarshalRead runs synchronously, so this is safe.
-            std::vector<u8> capturedPng;
+            // main-thread job). Shared with that job: one that outlasts its marshal
+            // timeout still runs, after this call has unwound.
+            struct Capture
+            {
+                std::vector<u8> Png;
+                // Sampled with the readback, so it describes the captured frame.
+                McpEditorLiveness Liveness;
+                McpRenderedView Requested;
+                bool OtherView = false; // the captured frame does not show Requested
+            };
+            const auto capture = std::make_shared<Capture>();
             // Rethrown AFTER the handler, not inside it: under clang-cl + ASan a throw
             // executed lexically inside a catch handler faults in __CxxFrameHandler3
             // (build-trees-and-windows-asan.md §4b, issue #1193). Capture, clean up, rethrow.
             std::exception_ptr captureFailure;
+            std::error_code goldenEc;
+            const bool goldenExists = std::filesystem::exists(goldenPath, goldenEc);
+            if (goldenEc)
+                return ToolResult::Error("Could not check for the golden at " + goldenPath.generic_string() + ": " + goldenEc.message());
+            const bool writesGolden = !goldenExists || rebase;
+            if (writesGolden && !host.Context().GetRenderedView)
+                return ToolResult::Error("No golden written to " + goldenPath.generic_string() +
+                                         ": this host cannot tell which view the viewport frame shows.");
             try
             {
-                if (posed)
-                    waitTimedOut = !AwaitRenderedFrames(host, savedPose.value("frame", static_cast<u64>(0)), settleFrames);
-                const Json cap = host.MarshalRead([&host, maxWidth, posed, &restorePriorPose, &capturedPng]() -> Json
-                                                  {
+                // A golden is written from a frame rendered for this call, also when
+                // no pose was given; a comparison without a pose reads what is there.
+                const bool needsFrame = posed || writesGolden;
+                u64 baseFrame = 0;
+                if (needsFrame)
+                    baseFrame = host.MarshalRead([&host, request, posed, priorView, capture]() -> Json
+                                                 {
+                        if (posed)
+                        {
+                            *priorView = McpEditorViewSnapshot::TakeCamera(host.Context());
+                            ApplyCameraRequest(host.Context(), request);
+                        }
+                        // Unposed in Play: whatever the game shows, through its own camera.
+                        capture->Requested = CurrentView(host.Context(), posed || !host.Context().IsPlaying || !host.Context().IsPlaying());
+                        if (host.Context().GetRenderedView)
+                            capture->Requested.Rendered = host.Context().GetRenderedView().Rendered;
+                        return Json{ { "frame", host.Context().GetFrameIndex ? host.Context().GetFrameIndex() : 0 } }; })
+                                    .value("frame", static_cast<u64>(0));
+                Json cap;
+                // The frame between the wait and the readback can leave the target
+                // unready again (a throttle-skipped frame, a resize), or draw another
+                // view (a second capture borrowing the camera, the user moving it):
+                // go back to the wait. One deadline covers every round; once it has
+                // passed, the readback goes ahead as stale. Checked here too: without the
+                // host's frame hooks the wait returns at once and never times out.
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+                for (;;)
+                {
+                    if (needsFrame)
+                        waitTimedOut = !AwaitRenderedFrames(host, baseFrame, settleFrames,
+                                                            std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()));
+                    if (needsFrame && std::chrono::steady_clock::now() >= deadline)
+                        waitTimedOut = true;
+                    const bool mayRetry = needsFrame && !waitTimedOut;
+                    cap = host.MarshalRead([&host, maxWidth, settleFrames, needsFrame, mayRetry, priorView, capture]() -> Json
+                                           {
+                    if (host.Context().GetEditorLiveness)
+                        capture->Liveness = host.Context().GetEditorLiveness();
+                    if (mayRetry && capture->Liveness.CaptureUnready)
+                        return Json{ { "retry", true } };
+                    if (needsFrame && host.Context().GetRenderedView)
+                    {
+                        const McpRenderedView rendered = host.Context().GetRenderedView();
+                        capture->OtherView = !Shows(rendered, capture->Requested);
+                        // Another view drawn in between, or a resize, restarts the settle frames.
+                        if (mayRetry && (capture->OtherView || SettledFrames(rendered, capture->Requested) < static_cast<u64>(settleFrames)))
+                            return Json{ { "retry", true } };
+                    }
                     // Whole viewport, never a region: a golden was recorded whole,
                     // so comparing a sub-rect against it would be meaningless.
-                    capturedPng = host.Context().CaptureViewportPng(maxWidth, McpCaptureRegion{});
-                    if (posed)
-                        restorePriorPose();
-                    if (capturedPng.empty())
+                    capture->Png = host.Context().CaptureViewportPng(maxWidth, McpCaptureRegion{});
+                    priorView->Restore();
+                    if (capture->Png.empty())
                         return Json{ { "__error", "Viewport capture failed (no framebuffer or empty viewport)." } };
                     return Json{ { "ok", true } }; });
+                    if (!cap.contains("retry"))
+                        break;
+                }
                 if (cap.is_object() && cap.contains("__error"))
                     return ToolResult::Error(cap["__error"].get<std::string>());
             }
@@ -2785,25 +2819,12 @@ namespace OloEngine::MCP
             }
             if (captureFailure)
             {
-                if (posed)
-                {
-                    try
-                    {
-                        (void)host.MarshalRead([&restorePriorPose]() -> Json
-                                               {
-                            restorePriorPose();
-                            return Json{}; });
-                    }
-                    catch (...)
-                    {
-                    }
-                }
+                RestoreEditorView(host, priorView);
                 std::rethrow_exception(captureFailure);
             }
 
             namespace fs = std::filesystem;
             const std::string goldenPathStr = goldenPath.generic_string();
-            const bool goldenExists = fs::exists(goldenPath);
 
             // The second content block for either result shape: an inline base64
             // image, or a published olo://capture resource + resource_link block
@@ -2811,15 +2832,15 @@ namespace OloEngine::MCP
             // is mirrored into the text block).
             // attachCapture runs exactly once per handler execution (the rebase
             // branch and the compare branch are mutually exclusive and each is the
-            // last use of capturedPng), so the link branch may MOVE the buffer.
-            const auto attachCapture = [&host, &capturedPng, deliverLink](Json& verdict) -> Json
+            // last use of capture->Png), so the link branch may MOVE the buffer.
+            const auto attachCapture = [&host, capture, deliverLink](Json& verdict) -> Json
             {
                 if (!deliverLink)
                     return Json{ { "type", "image" },
-                                 { "data", Base64Encode(capturedPng) },
+                                 { "data", Base64Encode(capture->Png) },
                                  { "mimeType", "image/png" } };
                 return PublishCaptureResourceLink(
-                    host, std::move(capturedPng), "golden-capture",
+                    host, std::move(capture->Png), "golden-capture",
                     "Viewport capture from olo_render_compare_golden (verdict in the tool result).",
                     "Captured viewport frame (PNG); fetch via resources/read.", verdict);
             };
@@ -2827,14 +2848,31 @@ namespace OloEngine::MCP
             // Golden-missing / rebase: write the capture as the new golden and
             // report it (a test-artifact write under assets/tests/visual/, never
             // the user's scene/assets — see #316 Tier-0 framing).
-            if (!goldenExists || rebase)
+            if (writesGolden)
             {
+                // Never from a stale frame: the golden would hold another pose or
+                // scene, and every later comparison would agree with it.
+                if (waitTimedOut || capture->OtherView || capture->Liveness.Iconified)
+                {
+                    std::string reason = EditorLiveness::StallReason(capture->Liveness);
+                    if (reason.empty() && capture->OtherView)
+                        reason = "The frame shows another camera or scene than this call asked for: something moved the "
+                                 "camera, opened a scene or started Play during the call.";
+                    if (reason.empty())
+                        reason = "No fresh frame of the requested view was ready within the wait; try again.";
+                    return ToolResult::Error("No golden written to " + goldenPathStr +
+                                             ": the viewport holds a stale frame. " + reason);
+                }
                 std::error_code ec;
+                // Missing when the call began; only 'rebase' may replace one.
+                if (!rebase && fs::exists(goldenPath, ec))
+                    return ToolResult::Error("No golden written to " + goldenPathStr +
+                                             ": it was created while this call waited for a frame. Run again to compare against it.");
                 if (goldenPath.has_parent_path())
                     fs::create_directories(goldenPath.parent_path(), ec);
                 std::ofstream f(goldenPath, std::ios::binary | std::ios::trunc);
                 if (f)
-                    f.write(reinterpret_cast<const char*>(capturedPng.data()), static_cast<std::streamsize>(capturedPng.size()));
+                    f.write(reinterpret_cast<const char*>(capture->Png.data()), static_cast<std::streamsize>(capture->Png.size()));
                 if (!f)
                     return ToolResult::Error("Failed to write golden PNG to: " + goldenPathStr);
 
@@ -2842,12 +2880,10 @@ namespace OloEngine::MCP
                 j["goldenPath"] = goldenPathStr;
                 j["created"] = true;
                 j["rebased"] = goldenExists; // existed AND we overwrote it
-                j["bytes"] = static_cast<u64>(capturedPng.size());
+                j["bytes"] = static_cast<u64>(capture->Png.size());
                 j["message"] = (goldenExists ? "Rebased golden at " : "Golden created at ") + goldenPathStr +
                                " — captured the current frame as the new baseline. Re-run the tool (without 'rebase', "
                                "same capture size) to compare against it.";
-                if (waitTimedOut)
-                    j["warning"] = "Timed out waiting for the new camera pose to render; the golden may be a stale frame.";
 
                 ToolResult result;
                 const Json captureBlock = attachCapture(j);
@@ -2877,7 +2913,7 @@ namespace OloEngine::MCP
             ::stbi_set_flip_vertically_on_load_thread(0);
 
             int aw = 0, ah = 0, ach = 0;
-            stbi_uc* actualRaw = ::stbi_load_from_memory(capturedPng.data(), static_cast<int>(capturedPng.size()), &aw, &ah, &ach, 4);
+            stbi_uc* actualRaw = ::stbi_load_from_memory(capture->Png.data(), static_cast<int>(capture->Png.size()), &aw, &ah, &ach, 4);
             if (actualRaw == nullptr)
                 return ToolResult::Error("Failed to decode the captured frame PNG in memory.");
             std::vector<u8> actual(actualRaw, actualRaw + (static_cast<std::size_t>(aw) * ah * 4));
@@ -2921,6 +2957,8 @@ namespace OloEngine::MCP
             j["message"] = cmp.Message;
             if (waitTimedOut)
                 j["warning"] = "Timed out waiting for the new camera pose to render; the comparison may use a stale frame.";
+            else if (capture->OtherView)
+                j["warning"] = "The compared frame shows another camera or scene than this call asked for.";
 
             ToolResult result;
             const Json captureBlock = attachCapture(j);
@@ -7171,16 +7209,18 @@ namespace OloEngine::MCP
                 const auto& scene = Renderer3D::GetRayTracingScene();
                 snapshot.Capabilities = scene.GetCapabilities();
                 snapshot.Stats = Renderer3D::GetRayTracingStats();
+                snapshot.Demand = Renderer3D::GetRayTracingDemand();
                 // "Enabled" is the capability, not a user toggle: there is no
                 // switch to turn ray tracing off, only a device that does or
                 // does not have it.
                 snapshot.State.Enabled = snapshot.Capabilities.Supported;
-                // A TLAS that has never been built is noData, NOT ready with
-                // zeros — an unsupported GPU and an empty scene must not
-                // produce the same payload.
-                // A WITHHELD TLAS has data (#1354): it exists, the vegetation
-                // readiness holds it back, and its resident and producer
-                // counters are what explain why.
+                // No TLAS is noData, NOT ready with zeros — an unsupported GPU,
+                // an empty scene and a frame nobody traces must not produce the
+                // same payload. `consumers` tells the last two apart (#2167). A
+                // TLAS build that failed is noData too; the log says so.
+                // A WITHHELD TLAS has data (#1354): it exists, but vegetation is
+                // not ready or the scene is not complete, and its resident and
+                // producer counters are what explain why.
                 snapshot.State.HasData = snapshot.Capabilities.Supported &&
                                          (scene.GetTlasDeviceAddress() != 0u || scene.IsTlasWithheld() || scene.IsShadowTlasWithheld());
                 // The canonical scene the structures are built from (issue
@@ -7191,6 +7231,7 @@ namespace OloEngine::MCP
                 snapshot.GPUScene = Renderer3D::GetGPUSceneStats();
                 snapshot.Deformed = Renderer3D::GetDeformedSurfaceCache().GetStats();
                 snapshot.Vegetation = Renderer3D::GetVegetationSurfaceCache().GetStats();
+                snapshot.SceneComplete = scene.IsComplete();
                 snapshot.VegetationReady = Renderer3D::GetRayTracingScene().IsVegetationReady();
                 snapshot.VegetationShadowReady = Renderer3D::GetRayTracingScene().IsVegetationReadyForShadowRays();
                 snapshot.TlasWithheld = Renderer3D::GetRayTracingScene().IsTlasWithheld();
@@ -7375,6 +7416,7 @@ namespace OloEngine::MCP
                 out.UV = hit.UV;
                 out.WorldNormal = hit.WorldNormal;
                 out.WindingSign = hit.WindingSign;
+                out.InstanceOrigin = hit.InstanceOrigin;
                 snapshot.Hits.push_back(out);
             }
             return RayTraceRay::BuildResult(snapshot);
@@ -7469,13 +7511,9 @@ namespace OloEngine::MCP
                             "--rhi=vulkan, and read olo_rt_scene_stats for the capability detail.";
                         return RayTraceRay::BuildResult(snapshot);
                     }
-                    if (scene.GetTlasDeviceAddress() == 0u)
-                    {
-                        snapshot.UnavailableReason =
-                            "No TLAS has been built yet — a scene with no traceable geometry is exactly this. "
-                            "olo_rt_scene_stats' gpuScene block says what the builder did and did not accept.";
-                        return RayTraceRay::BuildResult(snapshot);
-                    }
+                    // No "is there a TLAS" check here: with nothing else tracing
+                    // there is none until this batch asks for it (#2167). The
+                    // probe refuses with the reason if that frame builds nothing.
 
                     RayTracing::RayTracingProbe::Batch batch;
                     batch.BatchId = batchId;
@@ -8921,7 +8959,7 @@ namespace OloEngine::MCP
             tool.InputSchema = Schema::Object()
                                    .Prop("goldenPath", Schema::String().Desc("Golden PNG path under assets/tests/visual/ (e.g. 'water_side.png'). A '.png' extension is added if missing. Relative only — no '..' or absolute paths."))
                                    .Prop("threshold", Schema::Number().Min(0).Max(1).Desc("Minimum SSIM similarity in [0,1] to pass (1 = identical). Omit to use the suite's RMSE→SSIM cascade verdict (the default, consistent with the golden test suite)."))
-                                   .Prop("rebase", Schema::Bool().Desc("true = overwrite the golden with the current capture instead of comparing (re-baseline after a deliberate visual change). A missing golden is always created regardless."))
+                                   .Prop("rebase", Schema::Bool().Desc("true = overwrite the golden with the current capture instead of comparing (re-baseline after a deliberate visual change). A missing golden is created regardless. Neither is written from a stale frame (a minimized editor, or a frame that does not show the requested pose and scene in time): the call fails and the file stays as it was."))
                                    .Prop("camera", Schema::Object().Desc("Capture from this pose, then restore the prior camera. Same shape as olo_camera_set_pose: position [x,y,z] plus target [x,y,z] or yaw/pitch (degrees); optional fov."))
                                    .Prop("orbit", Schema::Object().Desc("Capture from this orbit pose, then restore. Same shape as olo_camera_orbit: target [x,y,z], yaw/pitch (degrees), distance; optional fov."))
                                    .Prop("settleFrames", Schema::Int().Min(1).Max(30).Desc("Frames to render at the new pose before capturing (default 2). Raise for temporal effects (TAA, fog history) to settle."))
@@ -9603,7 +9641,7 @@ namespace OloEngine::MCP
                                                              .Prop("morphFallbacks", Schema::Int().Min(0).Desc("Meshes using classic draws for per-entity morph overlays while virtual geometry is enabled."))
                                                              .Prop("fellBackToClassic", Schema::Bool().Desc("Master switch off: drawn through the classic mesh path, so zero VG counters are expected."))
                                                              .Prop("silentlyDrewNothing", Schema::Bool().Desc("TRUE means the scene asked for virtual geometry and got none. Any measurement taken here is vacuous."))
-                                                             .Prop("rayTracedProxyParts", Schema::Int().Min(0).Desc("Virtual-mesh PARTS staged into the canonical GPU Scene as a ray-tracing proxy this frame (issue #1144). This is a STAGING count, not proof of tracing: whether the TLAS actually holds them depends on the backend, so read olo_rt_scene_stats' capability + tlasInstances alongside it (OpenGL has no ray tracing at all, and a staged proxy is then in no TLAS)."))
+                                                             .Prop("rayTracedProxyParts", Schema::Int().Min(0).Desc("Virtual-mesh PARTS staged into the canonical GPU Scene as a ray-tracing proxy this frame (issue #1144). 0 on a frame where nothing traces rays (olo_rt_scene_stats.consumers is empty): no proxy is staged then, by design (#2167). This is a STAGING count, not proof of tracing: whether the TLAS actually holds them depends on the backend, so read olo_rt_scene_stats' capability + tlasInstances alongside it (OpenGL has no ray tracing at all, and a staged proxy is then in no TLAS)."))
                                                              .Prop("partsWithoutRayTracingProxy", Schema::Int().Min(0).Desc("...and the parts that got none: absent from the TLAS, so no ray-traced shadow, reflection or path-traced hit. Includes a part whose cluster DAG failed to build, which draws nothing at all. Also counted as GPUSceneUnsupportedCategory::Virtualized.")))
                                     .Prop("note", Schema::String().Desc("Explains zero submissions caused by load or registration failures, the master switch, morph fallbacks, a non-Deferred path or an empty scene."))
                                     .Required({ "renderingPath", "frameInstances", "frameClusters", "cull", "residency", "settings", "diagnostics" });
@@ -10167,8 +10205,8 @@ namespace OloEngine::MCP
             tool.Description =
                 "Trace up to 64 deterministic world-space rays against the LIVE scene's ray-tracing TLAS and "
                 "report, per ray: hit or miss, distance, world position, all three barycentrics, the GPU Scene "
-                "instance / primitive / material / geometry slots, the interpolated UV, and the world shading "
-                "normal with its winding sign. This is the tool that separates 'the TLAS was BUILT' from 'the "
+                "instance / primitive / material / geometry slots as of the traced frame, the hit instance's world "
+                "origin, the interpolated UV, and the world shading normal with its winding sign. This is the tool that separates 'the TLAS was BUILT' from 'the "
                 "TLAS is CORRECT': olo_rt_scene_stats' counters look identical whether an instance transform "
                 "transposed, a geometry landed in the wrong slot, or everything is right — tracing a ray whose "
                 "answer you already know is the only question that tells them apart. A MISS is a first-class "
@@ -10183,7 +10221,9 @@ namespace OloEngine::MCP
                 "runtime camera). VULKAN ONLY — GL_EXT_ray_query has no OpenGL representation, and on OpenGL this returns "
                 "status 'unavailable' with the reason rather than zeros. The trace is dispatched inside a frame "
                 "and read back through a fence, so the call settles a few frames before answering; a 'pending' "
-                "reply means the editor did not render in that window.";
+                "reply means the editor did not render in that window. Works on every rendering path. With no "
+                "ray-traced effect on, the acceleration structures exist only for the frame that traces a call, so "
+                "the slots in the answer are dead by the time you read it and that one frame is slower.";
             tool.InputSchema = RayTraceRay::InputSchema();
             tool.OutputSchema = RayTraceRay::OutputSchema();
             tool.MainMarshaled = true;
@@ -10202,10 +10242,14 @@ namespace OloEngine::MCP
                 "#978): whether ray query is usable on this device and WHY it is not when it is not, the resident "
                 "BLAS population by geometry class, TLAS instance count, acceleration-structure and scratch memory, "
                 "compaction savings, and this frame's build/refit/compaction/retire counts. Status distinguishes "
-                "'unavailable' (no ray tracing on this device or backend) from 'noData' (ray tracing is live but no "
-                "TLAS has been built yet, e.g. a scene with no traceable geometry) — an all-zero payload from those "
-                "two causes means different things. The 'gpuScene' block reports the canonical scene the structures "
-                "are BUILT FROM and is emitted whatever the status is: how many instance records are live, and how "
+                "'unavailable' (no ray tracing on this device or backend) from 'noData' (ray tracing is live but there is "
+                "no TLAS) — an all-zero payload from those two causes means different things. 'consumers' names what "
+                "traces rays this frame and is emitted whatever the status is: an EMPTY list means nothing traces, "
+                "so no ray-only record is written and no structure is built, by design (#2167). Turn on a ray-traced "
+                "effect on the Deferred path, or the path tracer, or call olo_rt_trace_ray. noData WITH a consumer "
+                "means that the scene offered nothing traceable or that the TLAS build failed: 'gpuScene' says what was "
+                "offered, and OloEngine.log says 'a TLAS build could not be recorded' when it failed. The 'gpuScene' "
+                "block reports the canonical scene the structures are BUILT FROM and is emitted whatever the status is: how many instance records are live, and how "
                 "much renderable geometry produced none ('notStagedTotal'). Read it before trusting any ray-traced "
                 "evidence — a small tlasInstances beside a large notStagedTotal means most of the scene is not in "
                 "the acceleration structure at all (issue #1065).";
@@ -10233,6 +10277,8 @@ namespace OloEngine::MCP
                                                                     .Prop("maxGeometryCount", Schema::Int().Min(0))
                                                                     .Prop("maxPrimitiveCount", Schema::Int().Min(0)))
                                             .Required({ "supported", "rayTracingPipeline", "reason" }))
+                    .Prop("consumers", Schema::Array(Schema::String()).Desc("What traces rays this frame: RayTracedShadows, RayTracedReflections, ReSTIRDI, ReSTIRGI, ReSTIRPT, PathTracer, Probe (olo_rt_trace_ray), Explicit (a test or measurement). Empty: nothing does, and no acceleration structure exists (#2167)."))
+                    .Prop("sceneComplete", Schema::Bool().Desc("False: a structure could not be built, so the TLAS is held back and ray-traced effects fall back until every one has been built for several frames in a row. Vegetation and coats do not count; they report themselves."))
                     .Prop("resident", Schema::Object()
                                           .Prop("blasByClass", Schema::Object()
                                                                    .Prop("static", Schema::Int().Min(0))
@@ -10283,7 +10329,7 @@ namespace OloEngine::MCP
                                             .Prop("groupsRetired", Schema::Int().Min(0))
                                             .Prop("refreshReasons", Schema::Object().Desc("Why each refreshed or refused group needed a refresh this frame: new (first sight or new content), reset (split as resetParameters, resetProxyChange, resetHistory: wind or scene-clock continuity broke), invalid (an unrecorded dispatch), due (its deadline)."))
                                             .Prop("shadowReady", Schema::Bool())
-                                            .Prop("tlasWithheld", Schema::Bool().Desc("A TLAS exists and vegetation readiness withholds it from reflections, ReSTIR GI and the path tracer: the explicit technique fallback (#1354)."))
+                                            .Prop("tlasWithheld", Schema::Bool().Desc("A TLAS exists and is withheld from reflections, ReSTIR GI and the path tracer, because vegetation is not ready (#1354) or because sceneComplete is false (#2167): the explicit technique fallback."))
                                             .Prop("shadowTlasWithheld", Schema::Bool().Desc("The same for ray-traced shadows and ReSTIR DI."))
                                             .Prop("recoveryFramesRemaining", Schema::Int().Min(0).Desc("Consecutive complete frames still needed before the withheld TLAS is published again (hysteresis)."))
                                             .Prop("shadowRecoveryFramesRemaining", Schema::Int().Min(0))

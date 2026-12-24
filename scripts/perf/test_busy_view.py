@@ -34,19 +34,27 @@ class ProfileTest(unittest.TestCase):
                 group = list(schedule("probes", backend, 2, 60, "close", probe))
                 self.assertEqual([c["probe"] for c in group], ["Full", probe, probe, "Full"])
                 self.assertTrue(all(c["speed"] == 1 and c["population"] == 20000 for c in group))
+            strategy = list(schedule("probes", backend, 2, 60, "mountain", None))
+            self.assertEqual([c["probe"] for c in strategy], ["Full", "RayRecords", "RayRecords", "Full"])
 
-    def write_capture(self, root, probe, fault=None):
-        cells = list(schedule("probes", "opengl", 2, 3, None, probe))
+    def write_capture(self, root, probe, fault=None, faulty=1, backend="opengl", alter=None):
+        cells = list(schedule("probes", backend, 2, 3, "close", probe))
+        if alter:
+            alter(cells)
         for i, cell in enumerate(cells):
             fixture = test_kestrel.StressTest()
             fixture.setUp()
             header, rows, end = fixture.header, fixture.rows, fixture.end
             cell.update(id=str(i), identity=fixture.req["identity"])
-            header["request"] = cell
+            header.update(request=cell, backend=backend)
             held = cell["probe"] == "HoldClock"
             for row in rows:
                 row["zones"] = [["Stress::Step", 0, 0, 1], ["Stress::Render", 0, 1, 8],
                                 ["ShadowPass", 1, 2, 6], ["mesh", 2, 3, 2]]
+                traced = cell["probe"] == "RayRecords"
+                structures = traced and backend == "vulkan"
+                row.update(camera=cell["pose"], crowdBodyParts=213130, crowdRayRecords=213130 * traced, tlasInstances=213140 * structures,
+                           tlasBuilds=int(structures), blasBuilds=0, tlasSkipped=0, tlasComplete=True)
                 if held:
                     row.update(second=41400, events=0, simMs=0)
             for sample in end["timers"]:
@@ -55,7 +63,7 @@ class ProfileTest(unittest.TestCase):
                            meshIndices=1500, terrainDraws=3, treeCull=[])
             end["shadows"] = dict(enabled=True, resolution=4096, cascades=[cascade] * 4)
             end["image"] = "capture.png"
-            if i == 1 and fault:
+            if i == faulty and fault:
                 fault(rows, end)
             folder = root / cell["id"]
             folder.mkdir()
@@ -92,12 +100,69 @@ class ProfileTest(unittest.TestCase):
             ("NoGuestShadows", lambda rows, end: end.update(digest="different"), "replay"),
             ("Full", lambda rows, end: end["timers"][1].update(nestedMs={}), "CSM timings"),
             ("HalfResolution", None, "resolution"),
+            ("RayRecords", lambda rows, end: rows[1].update(crowdRayRecords=21313), "not every body part"),
+            ("RayRecords", lambda rows, end: rows[1].pop("tlasBuilds"), "no ray work counters"),
+            ("RayRecords", lambda rows, end: rows[1].pop("tlasComplete"), "no ray work counters"),
         ]:
             with self.subTest(probe=probe), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
                 self.write_capture(root, probe, fault)
                 with self.assertRaisesRegex(ValueError, reason):
                     report(root)
+
+    def test_ray_records_pair_counts_the_work_on_both_sides(self):
+        for backend in ("opengl", "vulkan"):
+            with self.subTest(backend=backend), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                self.write_capture(root, "RayRecords", backend=backend)
+                report(root)
+        # One record in one frame, and a TLAS build that held nothing: a median
+        # of the upload bytes sees neither.
+        for leak in ("crowdRayRecords", "tlasBuilds"):
+            with self.subTest(leak=leak), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                self.write_capture(root, "RayRecords", lambda rows, end: rows[2].update({leak: 1}), faulty=0)
+                with self.assertRaisesRegex(ValueError, "without a consumer"):
+                    report(root)
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.write_capture(root, "RayRecords", lambda rows, end: rows[2].update(tlasBuilds=0), backend="vulkan")
+            with self.assertRaisesRegex(ValueError, "incomplete acceleration"):
+                report(root)
+        # One guest is missing in one frame, because its structure failed or its
+        # record was refused. The other instances keep the total above the records.
+        for gap in (dict(tlasComplete=False), dict(tlasSkipped=1)):
+            with self.subTest(gap=gap), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                self.write_capture(root, "RayRecords", lambda rows, end: rows[2].update(tlasInstances=213139, **gap),
+                                   backend="vulkan")
+                with self.assertRaisesRegex(ValueError, "incomplete acceleration"):
+                    report(root)
+        # The TLAS misses guests in one frame only. Another frame has fewer guests
+        # and records than it has instances, so the two minima look fine.
+        def partial(rows, end):
+            rows[0].update(crowdBodyParts=210000, crowdRayRecords=210000, tlasInstances=210100)
+            rows[2].update(tlasInstances=211000)
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.write_capture(root, "RayRecords", partial, backend="vulkan")
+            with self.assertRaisesRegex(ValueError, "incomplete acceleration"):
+                report(root)
+
+    def test_reject_a_pair_seen_from_two_cameras(self):
+        # Both are poses RayRecords is measured at, so membership alone accepts them.
+        for side in (0, 1):
+            with self.subTest(side=side), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                self.write_capture(root, "RayRecords", alter=lambda cells: cells[side].update(pose="mountain"))
+                with self.assertRaisesRegex(ValueError, "camera pose"):
+                    report(root)
+        # And the plan can be right while the frames were taken elsewhere.
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.write_capture(root, "RayRecords", lambda rows, end: rows[1].update(camera="mountain"))
+            with self.assertRaisesRegex(ValueError, "another camera"):
+                report(root)
 
 
 if __name__ == "__main__":

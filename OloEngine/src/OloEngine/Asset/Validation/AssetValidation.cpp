@@ -517,6 +517,99 @@ namespace OloEngine::AssetValidation
         {
             return fmt::format("{:.2f} m", value);
         }
+
+        void CheckLicence(const fs::path& file, const PipelineConfig& config, TArray<FString>& failures)
+        {
+            const std::string relative = RelativeToRoot(file, AsPath(config.AssetRoot));
+            if (relative.empty())
+            {
+                failures.Add(FString(fmt::format("{} is outside the asset root {}, so no register entry can cover it", file.generic_string(),
+                                                 config.AssetRoot.ToView())));
+                return;
+            }
+            const LicenceEntry* entry = config.Register.Resolve(relative);
+            if (!entry)
+            {
+                failures.Add(FString(fmt::format("Assets/{} has no licence register entry", relative)));
+                return;
+            }
+            const bool allowed = std::ranges::any_of(config.Register.Allowlist, [&](const FString& id)
+                                                     { return id.ToView() == entry->Licence.ToView(); });
+            if (!allowed)
+                failures.Add(FString(fmt::format("Assets/{} is under licence {}, which is not on the allowlist", relative, entry->Licence.ToView())));
+            // Under a per-asset root a catch-all cannot vouch for the file: the entry must name
+            // the file or the folder that holds it.
+            const std::string folder = fs::path(relative).parent_path().generic_string() + "/";
+            for (const FString& perFile : config.Register.PerFileRoots)
+            {
+                if (relative.starts_with(perFile.ToView()) && entry->Path.ToView() != relative)
+                {
+                    failures.Add(FString(fmt::format("Assets/{} is covered only by the register entry {}; a file under {} needs an entry naming it",
+                                                     relative, entry->Path.ToView(), perFile.ToView())));
+                    return;
+                }
+            }
+            for (const FString& perAsset : config.Register.PerAssetRoots)
+            {
+                if (relative.starts_with(perAsset.ToView()) && entry->Path.ToView() != relative && entry->Path.ToView() != folder)
+                {
+                    failures.Add(FString(fmt::format("Assets/{} is covered only by the register entry {}; a file under {} needs an entry for "
+                                                     "itself or its asset folder {}",
+                                                     relative, entry->Path.ToView(), perAsset.ToView(), folder)));
+                    break;
+                }
+            }
+        }
+
+        // Checks one map: it exists, is licensed, is a power of two no larger than `maxSize`, and has
+        // saved import settings. Returns its GPU memory in MiB, or nothing when it cannot be measured.
+        // `fail` takes a sentence, `licenceFailures` the register's; `owner` names whose limit maxSize is.
+        template<typename Fail>
+        std::optional<f64> CheckMap(const fs::path& path, std::string_view owner, u32 maxSize, const PipelineConfig& config, u32& largest, Fail&& fail,
+                                    TArray<FString>& licenceFailures)
+        {
+            const std::string name = path.filename().string();
+            if (!fs::is_regular_file(path))
+            {
+                fail(fmt::format("map {} is missing", name));
+                return std::nullopt;
+            }
+            CheckLicence(path, config, licenceFailures);
+            int width = 0, height = 0, channels = 0;
+            if (!stbi_info(path.string().c_str(), &width, &height, &channels))
+            {
+                fail(fmt::format("map {} is not a readable image", name));
+                return std::nullopt;
+            }
+            const u32 side = static_cast<u32>(std::max(width, height));
+            largest = std::max(largest, side);
+            const auto isPowerOfTwo = [](int v)
+            { return v > 0 && (v & (v - 1)) == 0; };
+            if (!isPowerOfTwo(width) || !isPowerOfTwo(height))
+                fail(fmt::format("map {} is {}x{}, not a power of two", name, width, height));
+            if (side > maxSize)
+                fail(fmt::format("map {} is {}x{}, over the {} budget of {}", name, width, height, owner, maxSize));
+            TextureImportSettings settings;
+            const fs::path sidecar(TextureImport::SidecarPathFor(path.generic_string()));
+            if (!fs::is_regular_file(sidecar))
+                fail(fmt::format("map {} has no saved import settings ({})", name, sidecar.filename().string()));
+            else if (!TextureImport::LoadForImage(path.generic_string(), settings))
+                fail(fmt::format("map {}'s import settings do not parse", name));
+            else
+                CheckLicence(sidecar, config, licenceFailures);
+            const f64 mips = settings.GenerateMips.value_or(true) ? 4.0 / 3.0 : 1.0;
+            return static_cast<f64>(width) * height * BytesPerTexel(settings) * mips / (1024.0 * 1024.0);
+        }
+
+        // An image file by its extension, so a map the reader cannot open fails instead of going uncounted.
+        bool IsImage(const fs::path& path)
+        {
+            std::string extension = path.extension().string();
+            std::ranges::transform(extension, extension.begin(), [](unsigned char c)
+                                   { return static_cast<char>(std::tolower(c)); });
+            static constexpr std::string_view kImages[] = { ".png", ".jpg", ".jpeg", ".tga", ".bmp", ".hdr", ".dds" };
+            return std::ranges::find(kImages, std::string_view(extension)) != std::end(kImages);
+        }
     } // namespace
 
     const LicenceEntry* LicenceRegister::Resolve(std::string_view relative) const
@@ -561,13 +654,28 @@ namespace OloEngine::AssetValidation
                                 part.Kind.ToView(), part.Submeshes, part.Size.x, part.Size.y, part.Size.z);
             for (const LodMeasure& lod : part.Lods)
                 text += fmt::format(" {}/{:.4f}", lod.Triangles, lod.Error);
-            text += fmt::format(", {} maps (largest {}), {:.1f} MiB", part.TextureCount, part.LargestTexture, part.TextureMiB);
+            text += fmt::format(", {} maps (largest {}), {:.1f} MiB of its own, {:.1f} MiB from the library", part.TextureCount, part.LargestTexture,
+                                part.TextureMiB, part.LibraryTextureMiB);
             if (part.HasBase)
                 text += fmt::format(", stands on x {:.2f}..{:.2f} z {:.2f}..{:.2f}", part.Base.x, part.Base.z, part.Base.y, part.Base.w);
             text += "\n";
             for (const FString& failure : part.Failures)
                 text += fmt::format("    FAIL {}\n", failure.ToView());
         }
+        return FString(text);
+    }
+
+    bool LibraryReport::Passed() const
+    {
+        return Failures.IsEmpty();
+    }
+
+    FString LibraryReport::Describe() const
+    {
+        std::string text = fmt::format("{}: {}, {} maps (largest {}), {:.1f} MiB\n", Directory.ToView(), Passed() ? "PASSED" : "FAILED", TextureCount,
+                                       LargestTexture, TextureMiB);
+        for (const FString& failure : Failures)
+            text += fmt::format("  FAIL {}\n", failure.ToView());
         return FString(text);
     }
 
@@ -593,6 +701,16 @@ namespace OloEngine::AssetValidation
             config.RequireMeshImportSettings = Required<bool>(root, "RequireMeshImportSettings", configFile, "ArtPipeline");
         if (root["SizeTolerance"])
             config.SizeTolerance = FiniteNonNegative(root, "SizeTolerance", configFile, "ArtPipeline");
+
+        if (const YAML::Node library = root["Library"])
+        {
+            const std::string directory = Required<std::string>(library, "Root", configFile, "Library");
+            if (!directory.ends_with('/') || directory.size() < 2)
+                Malformed(configFile, "Library: Root must be a directory below AssetRoot, ending in '/'");
+            config.Library.Root = FString(directory);
+            config.Library.MaxTextureSize = Required<u32>(library, "MaxTextureSize", configFile, "Library");
+            config.Library.MaxTextureMiB = FiniteNonNegative(library, "MaxTextureMiB", configFile, "Library");
+        }
 
         const YAML::Node kinds = root["Kinds"];
         if (!kinds || !kinds.IsSequence() || kinds.size() == 0)
@@ -786,47 +904,7 @@ namespace OloEngine::AssetValidation
         const fs::path root = AsPath(config.AssetRoot);
 
         const auto checkLicence = [&](const fs::path& file, TArray<FString>& failures)
-        {
-            const std::string relative = RelativeToRoot(file, root);
-            if (relative.empty())
-            {
-                failures.Add(FString(fmt::format("{} is outside the asset root {}, so no register entry can cover it", file.generic_string(),
-                                                 config.AssetRoot.ToView())));
-                return;
-            }
-            const LicenceEntry* entry = config.Register.Resolve(relative);
-            if (!entry)
-            {
-                failures.Add(FString(fmt::format("Assets/{} has no licence register entry", relative)));
-                return;
-            }
-            const bool allowed = std::ranges::any_of(config.Register.Allowlist, [&](const FString& id)
-                                                     { return id.ToView() == entry->Licence.ToView(); });
-            if (!allowed)
-                failures.Add(FString(fmt::format("Assets/{} is under licence {}, which is not on the allowlist", relative, entry->Licence.ToView())));
-            // Under a per-asset root a catch-all cannot vouch for the file: the entry must name
-            // the file or the folder that holds it.
-            const std::string folder = fs::path(relative).parent_path().generic_string() + "/";
-            for (const FString& perFile : config.Register.PerFileRoots)
-            {
-                if (relative.starts_with(perFile.ToView()) && entry->Path.ToView() != relative)
-                {
-                    failures.Add(FString(fmt::format("Assets/{} is covered only by the register entry {}; a file under {} needs an entry naming it",
-                                                     relative, entry->Path.ToView(), perFile.ToView())));
-                    return;
-                }
-            }
-            for (const FString& perAsset : config.Register.PerAssetRoots)
-            {
-                if (relative.starts_with(perAsset.ToView()) && entry->Path.ToView() != relative && entry->Path.ToView() != folder)
-                {
-                    failures.Add(FString(fmt::format("Assets/{} is covered only by the register entry {}; a file under {} needs an entry for "
-                                                     "itself or its asset folder {}",
-                                                     relative, entry->Path.ToView(), perAsset.ToView(), folder)));
-                    break;
-                }
-            }
-        };
+        { CheckLicence(file, config, failures); };
 
         checkLicence(AsPath(spec.File), report.Failures);
 
@@ -894,46 +972,21 @@ namespace OloEngine::AssetValidation
 
             // Textures: existence, power-of-two size within budget, saved import settings, memory.
             SortPaths(images);
+            const std::string_view library = config.Library.Root.ToView();
             for (const FString& image : images)
             {
                 const fs::path path = AsPath(image);
-                const std::string imageName = path.filename().string();
-                if (!fs::is_regular_file(path))
-                {
-                    fail(fmt::format("map {} is missing", imageName));
+                const bool shared = !library.empty() && RelativeToRoot(path, root).starts_with(library);
+                const std::string_view owner = shared ? std::string_view("library") : rules->Kind.ToView();
+                const u32 maxSize = shared ? config.Library.MaxTextureSize : rules->MaxTextureSize;
+                const std::optional<f64> memory = CheckMap(path, owner, maxSize, config, out.LargestTexture, fail, out.Failures);
+                if (!memory)
                     continue;
-                }
-                TArray<FString> licenceFailures;
-                checkLicence(path, licenceFailures);
-                for (const FString& failure : licenceFailures)
-                    out.Failures.Add(failure);
-                int width = 0, height = 0, channels = 0;
-                if (!stbi_info(path.string().c_str(), &width, &height, &channels))
-                {
-                    fail(fmt::format("map {} is not a readable image", imageName));
-                    continue;
-                }
                 ++out.TextureCount;
-                out.LargestTexture = std::max(out.LargestTexture, static_cast<u32>(std::max(width, height)));
-                const auto isPowerOfTwo = [](int v)
-                { return v > 0 && (v & (v - 1)) == 0; };
-                if (!isPowerOfTwo(width) || !isPowerOfTwo(height))
-                    fail(fmt::format("map {} is {}x{}, not a power of two", imageName, width, height));
-                if (static_cast<u32>(std::max(width, height)) > rules->MaxTextureSize)
-                    fail(fmt::format("map {} is {}x{}, over the {} budget of {}", imageName, width, height, rules->Kind.ToView(), rules->MaxTextureSize));
-                TextureImportSettings settings;
-                const fs::path sidecar(TextureImport::SidecarPathFor(path.generic_string()));
-                if (!fs::is_regular_file(sidecar))
-                    fail(fmt::format("map {} has no saved import settings ({})", imageName, sidecar.filename().string()));
-                else if (!TextureImport::LoadForImage(path.generic_string(), settings))
-                    fail(fmt::format("map {}'s import settings do not parse", imageName));
-                else
-                    checkLicence(sidecar, out.Failures);
-                const f64 mips = settings.GenerateMips.value_or(true) ? 4.0 / 3.0 : 1.0;
-                out.TextureMiB += static_cast<f64>(width) * height * BytesPerTexel(settings) * mips / (1024.0 * 1024.0);
+                (shared ? out.LibraryTextureMiB : out.TextureMiB) += *memory;
             }
             if (out.TextureMiB > rules->MaxTextureMiB)
-                fail(fmt::format("its maps take {:.1f} MiB, over the {} budget of {:.1f} MiB", out.TextureMiB, rules->Kind.ToView(), rules->MaxTextureMiB));
+                fail(fmt::format("its own maps take {:.1f} MiB, over the {} budget of {:.1f} MiB", out.TextureMiB, rules->Kind.ToView(), rules->MaxTextureMiB));
 
             // Geometry: scale, up axis, pivot, triangle budget.
             Geometry geometry;
@@ -1074,6 +1127,41 @@ namespace OloEngine::AssetValidation
             }
             report.Parts.Add(std::move(out));
         }
+        return report;
+    }
+
+    LibraryReport ValidateLibrary(const PipelineConfig& config)
+    {
+        LibraryReport report;
+        const auto fail = [&](const std::string& message)
+        { report.Failures.Add(FString(message)); };
+        if (config.Library.Root.IsEmpty())
+        {
+            fail("the pipeline config names no Library");
+            return report;
+        }
+        const fs::path directory = AsPath(config.AssetRoot) / config.Library.Root.ToStdString();
+        report.Directory = Generic(directory);
+        TArray<FString> maps;
+        std::error_code ec;
+        for (fs::recursive_directory_iterator it(directory, ec), end; !ec && it != end; it.increment(ec))
+        {
+            if (it->is_regular_file(ec) && IsImage(it->path()))
+                maps.Add(Generic(it->path()));
+        }
+        if (ec || maps.IsEmpty())
+            fail(fmt::format("the library {} {}", report.Directory.ToView(), ec ? "cannot be read: " + ec.message() : std::string("holds no maps")));
+        SortPaths(maps);
+        for (const FString& map : maps)
+        {
+            const std::optional<f64> memory = CheckMap(AsPath(map), "library", config.Library.MaxTextureSize, config, report.LargestTexture, fail, report.Failures);
+            if (!memory)
+                continue;
+            ++report.TextureCount;
+            report.TextureMiB += *memory;
+        }
+        if (report.TextureMiB > config.Library.MaxTextureMiB)
+            fail(fmt::format("the library's maps take {:.1f} MiB, over its budget of {:.1f} MiB", report.TextureMiB, config.Library.MaxTextureMiB));
         return report;
     }
 

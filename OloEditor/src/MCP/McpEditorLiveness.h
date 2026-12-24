@@ -30,7 +30,9 @@
 
 #include <nlohmann/json.hpp>
 
+#include <chrono>
 #include <cmath>
+#include <optional>
 #include <string>
 
 namespace OloEngine::MCP::EditorLiveness
@@ -71,6 +73,39 @@ namespace OloEngine::MCP::EditorLiveness
     {
         return liveness.Available && !IsTicking(liveness);
     }
+
+    // How long a minimized window is given to come back before a wait for its
+    // frames is given up. Long enough for a minimize/restore flick, short beside
+    // every frame budget.
+    inline constexpr std::chrono::milliseconds kParkedGrace{ 2000 };
+
+    // Decides when a wait for frames has become pointless: the window has been
+    // minimized for the whole of kParkedGrace, so no frame can arrive however
+    // long the wait goes on. A minimized editor still answers marshalled reads,
+    // so a wait that only watches the frame counter burns its entire budget --
+    // olo_benchmark_capture spent 120 s per wait, 10 to 14 minutes a capture,
+    // and read as a hung renderer (#1871).
+    //
+    // Only `Iconified` counts, never a long gap since the last frame: a slow
+    // frame ends, and the caller's own budget is what bounds it.
+    class ParkedWait
+    {
+      public:
+        [[nodiscard]] bool Observe(const McpEditorLiveness& liveness, std::chrono::steady_clock::time_point now) noexcept
+        {
+            if (!liveness.Available || !liveness.Iconified)
+            {
+                m_Since.reset();
+                return false;
+            }
+            if (!m_Since)
+                m_Since = now;
+            return now - *m_Since >= kParkedGrace;
+        }
+
+      private:
+        std::optional<std::chrono::steady_clock::time_point> m_Since;
+    };
 
     // One sentence naming the cause and the fix, or empty when nothing is wrong.
     // Written to be read by an agent that has just been told its call failed, so it

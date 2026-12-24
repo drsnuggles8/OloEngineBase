@@ -5,6 +5,10 @@
 # the common European guideline (blue up to about 25 %, red up to about 40 %),
 # but difficulty must also weigh geometry, visibility and conditions
 # (gameplay/construction.md), and the exact rules remain open.
+#
+# OpenSnowCm and CloseSnowCm are the snow a run needs at its thinnest place (the
+# owner's decision of 2026-12-22, #2169). The depths are proposals: a steeper run
+# wears through to the ground sooner.
 Definitions:
   - Type: PisteRule
     Id: kestrel.piste_rule.eu_blue
@@ -13,6 +17,8 @@ Definitions:
     Convention: European
     Rank: 1
     MaxGradientPercent: 25
+    OpenSnowCm: 20
+    CloseSnowCm: 10
     Color: [0.10, 0.35, 0.85, 1]
 
   - Type: PisteRule
@@ -22,6 +28,8 @@ Definitions:
     Convention: European
     Rank: 2
     MaxGradientPercent: 40
+    OpenSnowCm: 30
+    CloseSnowCm: 15
     Color: [0.85, 0.10, 0.10, 1]
 
   - Type: PisteRule
@@ -31,4 +39,6 @@ Definitions:
     Convention: European
     Rank: 3
     MaxGradientPercent: 100
+    OpenSnowCm: 40
+    CloseSnowCm: 20
     Color: [0.05, 0.05, 0.05, 1]

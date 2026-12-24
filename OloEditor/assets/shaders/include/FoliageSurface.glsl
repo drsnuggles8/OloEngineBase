@@ -252,6 +252,9 @@ struct OloFoliageSurface
     // with no thickness map and zero scale produces.
     float Thickness;
     float Alpha;
+    // How well this spot holds snow (issue #2165): the thickness map's GREEN
+    // channel, 1 where there is no map. An impostor has no leaf maps and takes 1.
+    float SnowCatch;
 };
 
 // Sample the whole vegetation surface. ONE function, called by the forward
@@ -299,8 +302,13 @@ OloFoliageSurface oloFoliageSampleSurface(vec3 worldPos, vec3 geometricNormal, v
     // whole leaf transmits uniformly at the authored scale, which is the right
     // conservative answer and is also what the impostor gets.
     s.Thickness = u_LeafSurface.z;
+    s.SnowCatch = 1.0;
     if (oloLeafHasMap(OLO_LEAF_MAP_THICKNESS))
-        s.Thickness *= texture(u_LeafThicknessMap, uv).r;
+    {
+        vec2 thicknessAndCatch = texture(u_LeafThicknessMap, uv).rg;
+        s.Thickness *= thicknessAndCatch.r;
+        s.SnowCatch = thicknessAndCatch.g;
+    }
     s.Thickness = clamp(s.Thickness, 0.0, 1.0);
 
     return s;

@@ -20,6 +20,7 @@
 
 #include "OloEngine/Renderer/BC6HGpuEncoder.h"
 #include "OloEngine/Renderer/TextureCompression.h"
+#include "TestPaths.h"
 
 #include <gtest/gtest.h>
 
@@ -33,10 +34,6 @@
 #include <string>
 #include <thread>
 #include <vector>
-
-#ifndef OLO_TEST_EDITOR_ROOT
-#error "OLO_TEST_EDITOR_ROOT must be defined by the test target's CMake — see OloEngine/tests/CMakeLists.txt"
-#endif
 
 using namespace OloEngine;
 using namespace OloEngine::Tests;

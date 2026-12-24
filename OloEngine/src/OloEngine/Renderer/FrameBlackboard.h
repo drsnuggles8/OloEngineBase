@@ -107,6 +107,8 @@ namespace OloEngine
             RGTextureHandle FluidSceneDepthSnapshot;
             RGTextureHandle GroomSceneDepthSnapshot;
             RGTextureHandle GroomSceneEntitySnapshot;
+            // The entity IDs before the first decal, for a mark that covers its ground alone.
+            RGTextureHandle DecalSceneEntitySnapshot;
             RGFramebufferHandle GroomWaterSurface;
             RGTextureHandle GroomWaterSurfaceDepth;
             RGTextureHandle DiffusionDepthSnapshot;
