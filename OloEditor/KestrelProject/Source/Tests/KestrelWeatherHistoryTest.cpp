@@ -88,7 +88,7 @@ namespace Kestrel::Tests
         }
 
         // Opens one day after another from one source, as a world does.
-        struct Run
+        struct WeatherRun
         {
             const Weather::DaySource& Source;
             const Climate::RegionalNormals& Normals;
@@ -120,7 +120,7 @@ namespace Kestrel::Tests
             ASSERT_TRUE(m_History) << reason;
         }
 
-        [[nodiscard]] Run Start(const Weather::DaySource& source, u64 seed) const
+        [[nodiscard]] WeatherRun Start(const Weather::DaySource& source, u64 seed) const
         {
             return { source, *m_Normals, Simulation::SeedDomain(seed, RngDomain::Weather) };
         }
@@ -369,7 +369,7 @@ namespace Kestrel::Tests
 
         // Level ground at the two station heights, no skiers and no drift: the snow column of
         // the game under the game's hourly weather. Read when the observer reads, after 06:00.
-        Depths SimulateDepths(Run run, const Climate::RegionalNormals& normals)
+        Depths SimulateDepths(WeatherRun run, const Climate::RegionalNormals& normals)
         {
             Depths depths;
             std::array<Snowpack::Column, 2> columns{};

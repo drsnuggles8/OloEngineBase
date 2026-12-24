@@ -101,28 +101,25 @@ it when the observer read, after 06:00. A winter is November to April. It counts
 days have a measured depth and 172 have measured temperature and precipitation. Set
 `OLO_KESTREL_SNOW_HISTORY=1` to print every winter.
 
-> **Provisional numbers.** They come from a Python replica of the game's column, written before
-> this branch could be built. The first run of the test replaces them.
-
 | Mean depth, cm | Winters | Measured | Simulated | Error | A day is off by | A winter is off by | Correlation of winters | Days with 30 cm, measured / simulated |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Zell am See, 766 m** | 72 | 12.6 | 10.4 | −18% | 7.0 | 5.4 | 0.69 | 30 / 26 |
-| 1950–1959 | 10 | 14.3 | 13.6 | −5% | 5.8 | 1.5 | 0.96 | 43 / 36 |
-| 1960–1969 | 10 | 13.0 | 15.8 | +21% | 6.4 | 4.2 | 0.90 | 33 / 48 |
-| 1970–1983 | 13 | 11.0 | 14.3 | +30% | 7.3 | 5.2 | 0.83 | 25 / 35 |
-| 1984–1999 | 16 | 15.5 | 8.0 | −49% | 8.7 | 8.0 | 0.75 | 37 / 16 |
-| 2000–2012 | 11 | 14.1 | 6.9 | −51% | 9.3 | 8.8 | 0.72 | 28 / 19 |
-| 2013–2025 | 12 | 7.4 | 5.2 | −30% | 4.0 | 3.2 | 0.82 | 13 / 6 |
-| **Schmittenhöhe, 1,964 m** | 52 | 108.2 | 89.8 | −17% | 43.6 | 35.3 | 0.67 | 155 / 129 |
-| 1950–1959 | 10 | 128.5 | 73.0 | −43% | 62.5 | 55.5 | 0.78 | 157 / 130 |
-| 1960–1969 | 10 | 123.0 | 99.3 | −19% | 46.4 | 30.4 | 0.60 | 158 / 138 |
-| 1970–1983 | 11 | 108.2 | 134.8 | +25% | 39.8 | 31.3 | 0.95 | 160 / 150 |
-| 1984–1999 | 16 | 95.4 | 72.9 | −24% | 38.1 | 33.0 | 0.81 | 151 / 110 |
-| 2000–2012 | 5 | 79.2 | 59.2 | −25% | 25.7 | 21.1 | 0.52 | 142 / 121 |
+| **Zell am See, 766 m** | 72 | 12.6 | 10.2 | −19% | 7.0 | 5.3 | 0.70 | 30 / 25 |
+| 1950–1959 | 10 | 14.3 | 13.6 | −5% | 6.0 | 1.4 | 0.98 | 43 / 34 |
+| 1960–1969 | 10 | 13.0 | 15.5 | +19% | 6.2 | 3.8 | 0.89 | 33 / 44 |
+| 1970–1983 | 13 | 11.0 | 14.1 | +28% | 7.6 | 5.4 | 0.82 | 25 / 35 |
+| 1984–1999 | 16 | 15.5 | 7.7 | −50% | 8.8 | 8.0 | 0.77 | 37 / 17 |
+| 2000–2012 | 11 | 14.1 | 6.6 | −53% | 9.2 | 8.7 | 0.76 | 28 / 18 |
+| 2013–2025 | 12 | 7.4 | 5.2 | −30% | 3.6 | 2.9 | 0.90 | 13 / 8 |
+| **Schmittenhöhe, 1,964 m** | 52 | 108.2 | 90.6 | −16% | 43.4 | 34.9 | 0.67 | 155 / 128 |
+| 1950–1959 | 10 | 128.5 | 73.3 | −43% | 62.2 | 55.2 | 0.77 | 157 / 128 |
+| 1960–1969 | 10 | 123.0 | 99.8 | −19% | 45.1 | 27.8 | 0.63 | 158 / 139 |
+| 1970–1983 | 11 | 108.2 | 136.7 | +26% | 40.9 | 33.3 | 0.95 | 160 / 151 |
+| 1984–1999 | 16 | 95.4 | 73.9 | −23% | 37.7 | 32.1 | 0.82 | 151 / 109 |
+| 2000–2012 | 5 | 79.2 | 58.7 | −26% | 25.9 | 21.2 | 0.40 | 142 / 123 |
 
 **In short:** rich and poor winters come out in roughly their real order. The snow is about a sixth
 too shallow at both heights over the whole record. Single decades are off by up to half, and single
-winters by more: 1989/90 on Schmittenhöhe had 63 cm and gets 11, 1974/75 had 196 and gets 251.
+winters by more: 1989/90 on Schmittenhöhe had 63 cm and gets 11, 1974/75 had 197 and gets 252.
 
 ### Where it is off, and why
 
