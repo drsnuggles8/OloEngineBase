@@ -32,7 +32,9 @@
 #include <glm/glm.hpp>
 
 #include <array>
+#include <functional>
 #include <limits>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <unordered_map>
@@ -71,6 +73,7 @@ namespace Kestrel::GuestCrowd
         glm::vec3 Ground{ 0.0f, 1.0f, 0.0f };
         f32 Upright = 0.0f;
         f32 Along = 0.0f; // skiing: metres down its run, for whoever comes to it there
+        f32 Snow = 0.0f;  // 1 on the ground itself, 0 on something built, in a chair or on a lift's track
     };
 
     // Which way the body of that member stands up: hands and hips are along it.
@@ -193,6 +196,7 @@ namespace Kestrel::GuestCrowd
     {
         LookAhead::Came From = LookAhead::Came::Unknown;
         const LookAhead::Act* Next = nullptr;
+        LookAhead::Trail By{};
     };
 
     // Somebody hurt to whom help comes (#1857): it skis until its WakeAt, falls there and stays
@@ -250,6 +254,13 @@ namespace Kestrel::GuestCrowd
 
     // The crowd member for a proxy: transform, previous transform (`previous`, or
     // the transform itself for a guest that just appeared), clip and phase.
+    // Puts somebody who stands on the ground itself onto it as it really is there, `weight` of the
+    // way (0 to 1): the runs and the snow round a station are known every few metres only, and skis
+    // three centimetres under the snow are gone. Tip, boots and tail are on it or over it, not under
+    // it: a ski bridges a hollow, and on a crest it lies on the boots.
+    using GroundHeight = std::function<std::optional<f32>(glm::vec2)>;
+    void FollowGround(const GroundHeight& ground, f32 weight, Proxy& proxy);
+
     [[nodiscard]] OloEngine::InstanceData ToMember(const Proxy& proxy, u64 stableId, const glm::vec3& rebasedOrigin,
                                                    const BodyClips& clips, const glm::mat4* previous);
 
