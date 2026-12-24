@@ -47,6 +47,13 @@
 //                           what makes one shadow lookup serve both lobes
 //                           instead of the reflected lobe silently changing its
 //                           bias on foliage.
+//   9  TANGENTS, Y UP     — oloFoliageTangentFrameFrom for a leaf whose u runs
+//                           right and v up, with OpenGL's screen derivatives:
+//                           .r = dot(T, dP/du), .g = dot(B, dP/dv), both +1.
+//   10 TANGENTS, Y DOWN   — the same leaf with Vulkan's derivatives (screen y
+//                           runs down). The same frame, or the relief of the
+//                           leaf turns inside out between the backends.
+//   11 TANGENTS, BACK     — the same leaf seen from behind, y down.
 //
 // Output channel usage (per case, meanings differ by column — the CPU side
 // names them):
@@ -157,6 +164,17 @@ void main()
         vec3 n = oloFoliageShadowNormal(N, Lfront);
         result.r = dot(n, Lfront);
         result.g = dot(n, N);
+    }
+    else if (caseIndex >= 9 && caseIndex <= 11)
+    {
+        // P = (u, v, 0), so dP/du is x and dP/dv is y. A step along screen x
+        // moves right as the viewer sees it, one along screen y up or down.
+        float right = caseIndex == 11 ? -1.0 : 1.0;
+        float up = caseIndex == 9 ? 1.0 : -1.0;
+        vec3 towardsViewer = vec3(0.0, 0.0, right);
+        mat3 frame = oloFoliageTangentFrameFrom(vec3(right, 0.0, 0.0), vec3(0.0, up, 0.0), vec2(right, 0.0), vec2(0.0, up), towardsViewer);
+        result.r = dot(frame[0], vec3(1.0, 0.0, 0.0));
+        result.g = dot(frame[1], vec3(0.0, 1.0, 0.0));
     }
 
     o_Color = result;
