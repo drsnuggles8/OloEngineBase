@@ -38,7 +38,9 @@ float oloTerrainHeightMip(vec2 uv0, vec2 uv1, vec2 uv2)
     float edge0 = length(uv1 - uv2) / pieces.x;
     float edge1 = length(uv2 - uv0) / pieces.y;
     float edge2 = length(uv0 - uv1) / pieces.z;
-    float footprintTexels = max(max(edge0, edge1), edge2) * float(max(u_HeightmapResolution, 1));
+    // The longest edge is the diagonal of a grid cell. Taken as the spacing, it blends in half a mip
+    // at the finest level: the shadow mesh then lies beside the drawn ground and shades it falsely.
+    float footprintTexels = max(max(edge0, edge1), edge2) * 0.70710678 * float(max(u_HeightmapResolution - 1, 1));
     float maxMip = floor(log2(float(max(u_HeightmapResolution, 1))));
     return clamp(log2(max(footprintTexels, 1.0)), 0.0, maxMip);
 }
