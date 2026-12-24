@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-import { sameLogPath } from '../hooks/ledger'
+import { checkoutOf, sameLogPath } from '../hooks/ledger'
 import { afterCall, beforeCall, forgetIdentity } from '../hooks/register'
 
 // Beneath the plugin: git answers for a feature branch that changed a shader, a store in
@@ -213,6 +213,112 @@ test('a failure while recording never re-runs or fails the call it records', asy
   const r = await $.tool.call({ tool: 'Bash', command: 'cmake --build build-cached --config Debug' })
   expect(r.text).toBe('ok')
   expect(calls).toBe(1)
+})
+
+// A store that takes `limit` characters of JSON in all, as the engine's takes 4 MiB, and a file system in memory.
+function limitedWorld(on: On, limit: number, folders: Record<string, string[]>) {
+  const store = new Map<string, string>()
+  const files = new Map<string, string>()
+  const size = () => [...store].reduce((n, [k, v]) => n + k.length + v.length, 0)
+  on('store.get', ($, e) => ({ value: store.has(e.key) ? JSON.parse(store.get(e.key)!) : undefined }))
+  on('store.keys', () => ({ value: [...store.keys()] }))
+  on('store.delete', ($, e) => {
+    store.delete(e.key)
+    return { value: undefined }
+  })
+  on('store.set', ($, e) => {
+    const before = store.get(e.key)
+    store.set(e.key, JSON.stringify(e.value))
+    if (size() > limit) {
+      if (before === undefined) store.delete(e.key)
+      else store.set(e.key, before)
+      throw new Error('the store is over its limit')
+    }
+    return { value: undefined }
+  })
+  on('fs.list', ($, e) => {
+    const names = folders[e.path ?? '']
+    return names === undefined ? { deny: 'ENOENT' } : { value: names.map(name => ({ name, kind: 'dir' as const, size: 0, mtimeMs: 0, isLink: false })) }
+  })
+  on('fs.exists', ($, e) => ({ value: files.has(e.path) }))
+  on('fs.read', ($, e) => (files.has(e.path) ? { value: files.get(e.path)! } : { deny: 'ENOENT' }))
+  on('fs.write', ($, e) => {
+    files.set(e.path, e.text)
+    return { value: undefined }
+  })
+  on('ui.toast', () => ({ value: undefined }))
+  on('process.run', ($, e) => {
+    const argv = e.argv.join(' ')
+    const out = argv.includes('--show-toplevel') ? 'C:/repos/OloEngine-x\n'
+      : argv.includes('--abbrev-ref') ? 'feature/x\n'
+        : argv.includes('--git-common-dir') ? 'C:/repos/Base/.git\n'
+          : argv.includes('diff --name-only') ? 'OloEngine/src/OloEngine/Core/Base.cpp\n' : ''
+    return { value: { exitCode: 0, stdout: out, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  return { store, files }
+}
+
+const GONE = 'ledger:c:/repos/oloengine-gone|feature/gone'
+const LIVING = 'ledger:c:/repos/oloengine-other|feature/other'
+const UNPLUGGED = 'ledger:d:/games/oloengine-away|feature/away'
+const filler = (n: number) => JSON.stringify({ runs: [], visuals: [{ at: 1, kind: 'png-viewed', what: 'x'.repeat(n) }] })
+
+test('a full store archives the records of deleted worktrees and then takes the run', async ($, on) => {
+  forgetIdentity()
+  mock.clock(on, { now: 7 })
+  const { store, files } = limitedWorld(on, 3000, { 'c:/repos': ['OloEngine-x', 'OloEngine-other', 'Base'] })
+  store.set(GONE, filler(1800))
+  store.set(LIVING, filler(400))
+  store.set(UNPLUGGED, filler(300))
+  const before = { gone: store.get(GONE), living: store.get(LIVING), unplugged: store.get(UNPLUGGED) }
+  on('tool.call', () => ({ result: { stdout: FAILED_TESTS, stderr: '', interrupted: false }, text: FAILED_TESTS }))
+
+  const ran = await $.tool.call({ tool: 'Bash', command: 'OloEngine-Tests.exe --gtest_filter=Water.*' })
+
+  expect(ran.context ?? []).toEqual([])
+  const mine = JSON.parse(store.get('ledger:c:/repos/oloengine-x|feature/x') ?? '{}') as { runs?: { captured: { failed: string[] } }[] }
+  expect(mine.runs?.[0]?.captured.failed).toEqual(['Water.B'])
+  expect(store.has(GONE)).toBe(false)
+  expect(store.get(LIVING)).toBe(before.living)
+  expect(store.get(UNPLUGGED)).toBe(before.unplugged)
+  const archived = [...files].filter(([path]) => path.startsWith('C:/repos/Base/.git/olo-evidence/archive/'))
+  expect(archived.length).toBe(1)
+  const held = JSON.parse(archived[0]![1]) as { key: string; record: unknown }
+  expect(held.key).toBe(GONE)
+  expect(JSON.stringify(held.record)).toBe(before.gone)
+})
+
+test('a run a full store refuses is said at once and at the gate of a later session, until it is recorded', async ($, on) => {
+  forgetIdentity()
+  mock.clock(on, { now: 7 })
+  const { store, files } = limitedWorld(on, 3000, { 'c:/repos': ['OloEngine-x', 'OloEngine-other', 'Base'] })
+  store.set(LIVING, filler(2850))
+  const passed = FAILED_TESTS.replace('[  FAILED  ] Water.B (1 ms)', '[       OK ] Water.B (1 ms)')
+  on('tool.call', () => ({ result: { stdout: passed, stderr: '', interrupted: false }, text: passed }))
+
+  const ran = await $.tool.call({ tool: 'Bash', command: 'OloEngine-Tests.exe --gtest_filter=Water.*' })
+  expect((ran.context ?? []).join(' ')).toContain('the store is over its limit')
+  // What a later session has: the file, not this module's memory.
+  const note = [...files].filter(([path]) => path.includes('/olo-evidence/unrecorded/'))
+  expect(note.length).toBe(1)
+  expect(note[0]![1]).toContain('Water.*')
+
+  const refused = await $.tool.call({ tool: 'Bash', command: 'gh pr create --title t --body "Done."' })
+  const why = String(refused.deny ?? refused.text)
+  expect(why).toContain('could not be recorded')
+  expect(why).toContain('the store is over its limit')
+
+  store.set(LIVING, filler(10))
+  await $.tool.call({ tool: 'Bash', command: 'OloEngine-Tests.exe --gtest_filter=Water.*' })
+  const allowed = await $.tool.call({ tool: 'Bash', command: 'gh pr create --title t --body "Done."' })
+  expect(allowed.deny).toBeUndefined()
+})
+
+test('checkoutOf names the folder a checkout stood in', async () => {
+  expect(checkoutOf(GONE)).toEqual({ parent: 'c:/repos', name: 'oloengine-gone' })
+  expect(checkoutOf('ledger:c:/oloengine|master')).toEqual({ parent: 'c:/', name: 'oloengine' })
+  expect(checkoutOf('ledger:/work|master')).toEqual({ parent: '/', name: 'work' })
+  expect(checkoutOf('audit')).toBeUndefined()
 })
 
 test('sameLogPath keeps run.log and RUN.log distinct on case-sensitive paths, and freezeRunsOn respects it', async () => {

@@ -1,7 +1,7 @@
 // Pure core of the evidence ledger: recognising build and test invocations, reading their
 // outcome from a log, and judging a branch's evidence against what a PR claims.
 
-import type { EvidenceLedger, EvidenceOutcome, EvidenceRun, EvidenceRunKind, EvidenceVisual } from '../types'
+import type { EvidenceLedger, EvidenceOutcome, EvidenceRun, EvidenceRunKind, EvidenceVisual, LostRun } from '../types'
 import { commandWords, commentOf, exeName, innerCommand, splitStatements, stripComment, type Statement } from './shell'
 
 // ------------------------------------------------------------ invocations ---
@@ -336,7 +336,7 @@ function unknownDetail(run: EvidenceRun, log: string | undefined): string {
   return run.logPath === null ? 'no result in its captured output' : 'its log is gone'
 }
 
-export function runKey(run: EvidenceRun): string {
+export function runKey(run: Pick<EvidenceRun, 'kind' | 'config' | 'scope'>): string {
   return `${run.kind}|${run.config}|${run.scope}`
 }
 
@@ -521,6 +521,37 @@ export function prProblems(
     }
   }
   return problems
+}
+
+/** What the gate says about runs that ended and are missing from the record. */
+export function lostRunProblems(lost: readonly LostRun[]): PrProblem[] {
+  return lost.map(l => ({
+    rule: 'unrecorded-run',
+    message:
+      `The run ${l.run.split('|').join(' ')} could not be recorded (${l.reason}), so the record below may hold an older result of it. ` +
+      'Clear the cause and run it again.',
+    waivedBy: [LEDGER_MARKER, APPROVAL_MARKER],
+  }))
+}
+
+// ---------------------------------------------------------------- archive ---
+
+const LEDGER_PREFIX = 'ledger:'
+
+/** The folder a record's checkout stood in, and its name there. Undefined for any other key. */
+export function checkoutOf(key: string): { parent: string; name: string } | undefined {
+  const top = key.startsWith(LEDGER_PREFIX) ? key.slice(LEDGER_PREFIX.length).split('|', 1)[0] ?? '' : ''
+  const cut = top.lastIndexOf('/')
+  if (cut < 0 || cut === top.length - 1) {
+    return undefined
+  }
+  // `c:` alone names the drive's current folder, not its root.
+  return { parent: /^(?:[a-z]:)?$/i.test(top.slice(0, cut)) ? top.slice(0, cut + 1) : top.slice(0, cut), name: top.slice(cut + 1) }
+}
+
+/** A file name for something kept beside the store under `key`. */
+export function fileNameOf(key: string): string {
+  return key.replace(/[^\w.-]+/g, '_').slice(-150)
 }
 
 // A claim is a line that names the configuration AND a verdict; naming Debug in prose
