@@ -55,6 +55,21 @@ namespace Kestrel.UI
             return true;
         }
 
+        /// <summary>Whether the player has opened a piste, and whether one of those has the snow it needs.</summary>
+        public (bool Opened, bool Snow) Runs(System.Collections.Generic.IReadOnlyList<IBuildingView> rows)
+        {
+            bool opened = false, snow = false;
+            for (int i = 0; rows != null && i < rows.Count; ++i)
+            {
+                int row = rows[i].Lifecycle == BuildingLifecycle.Open ? Row(rows[i].Id) : -1;
+                if (row < 0 || (Service)m_Kind[row] != Service.Piste)
+                    continue;
+                opened = true;
+                snow |= (Cover)m_Cover[row] == Cover.Open;
+            }
+            return (opened, snow);
+        }
+
         private int Row(ulong id) => m_Count == 0 ? -1 : Array.BinarySearch(m_Ids, 0, m_Count, id);
         private Service Kind(ulong id)
         {

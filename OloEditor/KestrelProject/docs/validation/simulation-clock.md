@@ -89,6 +89,13 @@ The rates, the start speed, the tick and the step budgets are developer configur
 - `LastRunningSpeed` tracks the last numbered speed used by ordinary play or an advance. A pause or maximum-rate advance leaves it alone. The HUD uses it to resume, and `MaxSpeed` sets the number of available speed buttons.
 - The report (`KestrelClockPacing::LastStop`, and the `Kestrel.Clock` state view) contains the stop instant and its reason: `Target`, `Event` (with the event's class, code and due second) or `Cancelled` (the player chose a speed while it ran). A new advance or a speed choice outside an advance clears the previous report.
 
+Two targets of the dialog are more than one command. **Ski season opens** goes to the season's opening, which is at
+midnight, and from there to the first morning. **First run opens** stops on every morning of the season until a piste the
+player has opened [has enough snow](../gameplay/snowpack.md#runs-need-snow). The dialog sends the next command when the
+clock stops for the event it asked for (`AdvanceDialog.Follow`); any other stop, or the player's pause, ends the way
+there. Before a season the dialog offers its opening first, and a new game says once what to build until then.
+`KestrelNovemberStart.WhatIsBuiltInNovemberIsOpenOnTheOpeningDayAFewSecondsLater` measures how long that takes.
+
 ## Achieved rate and saturation
 
 Each engine step is bounded by `MaxInstantsPerStep` (default 4 096) and `StepBudgetMicroseconds` of wall-clock time (default 8 000; 0 = none). The clock reports the simulated seconds it achieved per real second, over windows of one real second of fed time, beside the rate asked (`TargetRate`, `AchievedRate`, `Saturated` in the state view).

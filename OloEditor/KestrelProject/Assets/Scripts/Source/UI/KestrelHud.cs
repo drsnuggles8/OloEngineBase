@@ -1089,10 +1089,17 @@ namespace Kestrel.UI
             bool go = m_AdvanceGo.Poll();
             bool cancel = m_AdvanceCancel.Poll();
             if (open && go)
-                m_Advance.Submit(m_View, m_Commands);
+                m_Advance.Submit(m_View, m_Commands, Runs().Opened);
             else if (open && cancel)
                 m_Advance.Close();
+            if (m_Advance.IsUnderWay && m_Advance.Follow(m_View, m_Commands, Runs().Snow) == AdvanceTarget.FirstRun)
+                m_Events.Add(m_View.Date, NotificationKind.Info, "A run has enough snow: guests can ski");
         }
+
+        private (bool Opened, bool Snow) Runs() => m_BuildMode?.Construction.Snow.Runs(m_View.Buildings) ?? (false, false);
+
+        // On the way to a target that takes several commands the clock stops for a frame between them.
+        private string ClockState() => m_Advance.IsUnderWay ? "Advancing at maximum rate" : HudFormat.ClockState(m_View);
 
         // World picking selects a construction object. Keep that selection for
         // test/open/close, even while showing the registered segment's status.
@@ -1385,7 +1392,7 @@ namespace Kestrel.UI
                                   (ShowMoney ? HudIndicators.Money : 0) | (ShowGuests ? HudIndicators.Guests : 0) |
                                   (ShowRating ? HudIndicators.Rating : 0);
             SetText(m_Indicators, HudFormat.Indicators(m_View, shown));
-            m_SpeedControls.Present(m_View, HudFormat.ClockState(m_View), m_Rail.SignWidth);
+            m_SpeedControls.Present(m_View, ClockState(), m_Rail.SignWidth);
             m_TopBar.Present(m_View, shown, m_SpeedControls.Left - HudLayout.Margin - TopBarGap());
             // Words far past 300 % (a large minimum font size) can need more than their share of the row: the
             // readouts then take all of it, and the speeds the next one. In Alpine Enamel they do so above
@@ -1394,7 +1401,7 @@ namespace Kestrel.UI
             if (m_TopBar.IsBound && (m_TopBar.Right > m_SpeedControls.Left || (signs && m_TopBar.Bottom > 0.3f * HudLayout.Canvas.Y)))
             {
                 m_TopBar.Present(m_View, shown, HudLayout.Canvas.X - 2 * HudLayout.Margin);
-                m_SpeedControls.Present(m_View, HudFormat.ClockState(m_View), m_Rail.SignWidth, m_TopBar.Bottom + KestrelStyle.PanelGap);
+                m_SpeedControls.Present(m_View, ClockState(), m_Rail.SignWidth, m_TopBar.Bottom + KestrelStyle.PanelGap);
             }
             m_Reputation?.FollowReadout(m_TopBar.RatingPosition, m_TopBar.RatingSize, ShowRating);
             LayEdges();

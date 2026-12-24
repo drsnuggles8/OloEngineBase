@@ -20,7 +20,11 @@ namespace Kestrel.UI
         private readonly HashSet<int> m_Seen = new HashSet<int>();
         private string m_SpeedRefusal, m_AdvanceRefusal;
         private ulong m_Now;
-        private bool m_Started;
+        private bool m_Started, m_Welcome;
+        /// <summary>A new game opens at eight in the morning; the hint is not dated in the night before.</summary>
+        private const ulong FirstMorning = 8 * 3600;
+        internal const string FirstSteps = "The ski season opens on 15 December. Until then build a lift and a piste and open both; the operators come " +
+                                           "by themselves. Then press Advance: it takes you to the opening day.";
         private int m_NextId = 1;
 
         public void Clear() => m_All.Clear();
@@ -41,9 +45,17 @@ namespace Kestrel.UI
                 m_Raised.Clear();
                 m_Buildings.Clear();
                 m_Seen.Clear();
+                // Once, in a new game that starts before its first season.
+                m_Welcome = !view.InSkiSeason && view.Now < ResortCalendar.SecondsPerDay &&
+                            (view.Buildings?.Count ?? 0) == 0 && (view.Lifts?.Count ?? 0) == 0;
             }
             m_Started = true;
             m_Now = view.Now;
+            if (m_Welcome && view.Now >= FirstMorning)
+            {
+                m_Welcome = false;
+                Add(view.Date, NotificationKind.Hint, FirstSteps);
+            }
 
             foreach (IBuildingView building in view.Buildings ?? Array.Empty<IBuildingView>())
                 if (m_Buildings.Add(building.Id) && !learn)
