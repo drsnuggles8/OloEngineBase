@@ -222,6 +222,47 @@ namespace Kestrel::Tests
         EXPECT_EQ(Snow::RunCoverKey(*scene), open);
     }
 
+    // An advance that looks for the first run stops when it opens by day. Snow that comes when nobody can ski, or
+    // for a second run, stops nothing.
+    TEST_F(KestrelRunSnow, TheFirstRunToOpenByDayStopsAnAdvance)
+    {
+        auto scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        StartMountain(*scene);
+        Freeze(*scene);
+        CoverWithSnow(*scene, 140);
+        Trail(*scene);
+        const auto advance = [&]
+        {
+            const u32 stops = ClockEventBit(ClockEventClass::LiftsOpen) | ClockEventBit(ClockEventClass::Alert);
+            Apply(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ 0, stops, 0 });
+            for (u32 i = 0; i < 10'000 && Clock::Find(*scene)->Pacing.Advancing; ++i)
+                scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+            ASSERT_FALSE(Clock::Find(*scene)->Pacing.Advancing);
+        };
+        const auto& stopped = Clock::Find(*scene)->Pacing.LastStop;
+        AdvanceTo(*scene, 11 * kHour);
+        ASSERT_EQ(RunRow(*scene).Cover, RunCover::Thin);
+        EXPECT_EQ(Snow::AnyOpenRun(*scene), 0u);
+
+        CoverWithSnow(*scene, 500);
+        ASSERT_NO_FATAL_FAILURE(advance());
+        EXPECT_EQ(Clock::Now(*scene), 12 * kHour);
+        EXPECT_EQ(stopped.EventClass, ClockEventClass::Alert);
+        EXPECT_EQ(stopped.Code, Snow::kFirstRunOpenAlertCode);
+        EXPECT_EQ(Snow::AnyOpenRun(*scene), 1u);
+
+        // Bare and white again in the evening: the advance stands in the morning, for the lifts.
+        AdvanceTo(*scene, 20 * kHour);
+        CoverWithSnow(*scene, 0);
+        AdvanceTo(*scene, 21 * kHour);
+        ASSERT_EQ(Snow::AnyOpenRun(*scene), 0u);
+        CoverWithSnow(*scene, 500);
+        ASSERT_NO_FATAL_FAILURE(advance());
+        EXPECT_EQ(stopped.EventClass, ClockEventClass::LiftsOpen);
+        EXPECT_EQ(Snow::AnyOpenRun(*scene), 1u);
+    }
+
     TEST_F(KestrelRunSnow, ARunThatGoesBareClosesWithinTheHour)
     {
         auto scene = Scene::Create();

@@ -505,59 +505,83 @@ namespace Kestrel::Tests
         EXPECT_GT(Economy::Find(*scene)->VisitingToday, 0u) << "the run is open and nobody comes";
     }
 
-    // "First run opens" as the HUD asks for it: from morning to morning, stopping for an alert. The run gets its
-    // snow during a day, and the clock must stand in that hour, not on the next morning with a day of guests missed.
+    // "First run opens" as the HUD asks for it: from morning to morning, stopping for an alert. The same game is
+    // played twice: hour by hour, to learn when this winter opens the run, and then with the advance, which must
+    // stand in that very hour by day, and on the next morning when the snow came overnight.
     TEST(KestrelNovemberStart, AnAdvanceStopsInTheHourTheFirstRunGetsItsSnow)
     {
-        auto scene = NewGame(Json::object(), 725'839);
-        World::OpenResort(*scene);
-        scene->OnUpdateRuntime(Timestep{ 0.0f });
-        const auto apply = [&](std::string_view command, const auto& payload)
+        u32 byDay = 0;
+        for (const std::string_view rating : { "kestrel.piste_rule.eu_red", "kestrel.piste_rule.eu_black" })
         {
-            const auto receipt = scene->GetGameState().Commands.Submit(*scene, command, payload);
-            ASSERT_TRUE(receipt.Accepted) << command << ": " << receipt.Reason;
-            scene->OnUpdateRuntime(Timestep{ 0.0f });
-            const auto outcome = scene->GetGameState().Commands.GetOutcome(receipt.Id);
-            ASSERT_EQ(outcome.Status, GameCommandStatus::Applied) << command << ": " << outcome.Reason;
-        };
-        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, FirstDescent::kNewGameMorning));
-        const auto& records = Construction::Find(*scene)->Records;
-        ASSERT_NO_FATAL_FAILURE(apply(LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));
-        const u64 lift = records.Last().Id;
-        auto trail = FirstDescent::Run(*scene, *LiftTool::FindBuilt(*scene, lift));
-        trail.Advertised = ContentRef::FromId("kestrel.piste_rule.eu_red");
-        ASSERT_NO_FATAL_FAILURE(apply(PisteNetwork::kBuildTrail, trail));
-        const u64 run = records.Last().Id;
-        ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ lift }));
-        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, Clock::Now(*scene) + Construction::Find(*scene)->TestDurationSeconds));
-        ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ lift }));
-        ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ run }));
+            SCOPED_TRACE(rating);
+            Ref<Scene> scene;
+            u64 run = 0;
+            CalendarConfig config;
+            const auto apply = [&](std::string_view command, const auto& payload)
+            {
+                const auto receipt = scene->GetGameState().Commands.Submit(*scene, command, payload);
+                ASSERT_TRUE(receipt.Accepted) << command << ": " << receipt.Reason;
+                scene->OnUpdateRuntime(Timestep{ 0.0f });
+                const auto outcome = scene->GetGameState().Commands.GetOutcome(receipt.Id);
+                ASSERT_EQ(outcome.Status, GameCommandStatus::Applied) << command << ": " << outcome.Reason;
+            };
+            // To the lifts' opening on 15 December, with a tow and a run the player has opened.
+            const auto play = [&]
+            {
+                scene = NewGame(Json::object(), 725'839);
+                World::OpenResort(*scene);
+                scene->OnUpdateRuntime(Timestep{ 0.0f });
+                ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, FirstDescent::kNewGameMorning));
+                const auto& records = Construction::Find(*scene)->Records;
+                ASSERT_NO_FATAL_FAILURE(apply(LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));
+                const u64 lift = records.Last().Id;
+                auto trail = FirstDescent::Run(*scene, *LiftTool::FindBuilt(*scene, lift));
+                trail.Advertised = ContentRef::FromId(rating);
+                ASSERT_NO_FATAL_FAILURE(apply(PisteNetwork::kBuildTrail, trail));
+                run = records.Last().Id;
+                ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ lift }));
+                ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, Clock::Now(*scene) + Construction::Find(*scene)->TestDurationSeconds));
+                ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ lift }));
+                ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ run }));
+                config = Clock::ConfigOf(*Clock::Find(*scene));
+                ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, 44 * kSecondsPerDay + config.LiftsOpenSecond));
+                ASSERT_EQ(Snow::AnyOpenRun(*scene), 0u) << "this winter must open the run after the season's first morning, or the test proves nothing";
+            };
+            ASSERT_NO_FATAL_FAILURE(play());
+            u64 opens = 44 * kSecondsPerDay + config.LiftsOpenSecond - config.LiftsOpenSecond % 3600;
+            while (opens < 64 * kSecondsPerDay && Snow::AnyOpenRun(*scene) == 0)
+                ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, opens += 3600));
+            ASSERT_EQ(Snow::AnyOpenRun(*scene), run) << "no snow for the run in this winter's December";
+            const u64 hour = opens % kSecondsPerDay;
+            const bool day = hour > config.LiftsOpenSecond && hour < config.LiftsCloseSecond;
+            const u64 morning = opens - hour + (hour > config.LiftsOpenSecond ? kSecondsPerDay : 0) + config.LiftsOpenSecond;
+            RecordProperty(std::format("opens_{}", rating.substr(rating.size() - 3)), std::format("day {} at {}:00", opens / kSecondsPerDay, hour / 3600));
+            std::cout << rating << " opens on day " << opens / kSecondsPerDay << " at " << hour / 3600 << ":00" << std::endl;
+            byDay += day ? 1 : 0;
 
-        const auto& clock = *Clock::Find(*scene);
-        const CalendarConfig config = Clock::ConfigOf(clock);
-        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, 44 * kSecondsPerDay + config.LiftsOpenSecond)); // 15 December
-        ASSERT_EQ(Snow::AnyOpenRun(*scene), 0u) << "this winter must open the run after the season's first morning, or the test proves nothing";
-        const u32 stops = ClockEventBit(ClockEventClass::LiftsOpen) | ClockEventBit(ClockEventClass::Alert) | ClockEventBit(ClockEventClass::SkiSeasonClose);
-        for (u32 morning = 0; morning < 20 && Snow::AnyOpenRun(*scene) == 0; ++morning)
-        {
-            ASSERT_NO_FATAL_FAILURE(apply(Clock::kAdvanceToCommand, AdvanceToCommand{ 0, stops, 0 }));
-            for (u32 i = 0; i < 10'000 && clock.Pacing.Advancing; ++i)
-                scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
-            ASSERT_FALSE(clock.Pacing.Advancing);
+            ASSERT_NO_FATAL_FAILURE(play());
+            const auto& clock = *Clock::Find(*scene);
+            const u32 stops = ClockEventBit(ClockEventClass::LiftsOpen) | ClockEventBit(ClockEventClass::Alert) | ClockEventBit(ClockEventClass::SkiSeasonClose);
+            for (u32 look = 0; look < 20 && Snow::AnyOpenRun(*scene) == 0; ++look)
+            {
+                ASSERT_NO_FATAL_FAILURE(apply(Clock::kAdvanceToCommand, AdvanceToCommand{ 0, stops, 0 }));
+                for (u32 i = 0; i < 10'000 && clock.Pacing.Advancing; ++i)
+                    scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+                ASSERT_FALSE(clock.Pacing.Advancing);
+            }
+            ASSERT_EQ(Snow::AnyOpenRun(*scene), run);
+            EXPECT_EQ(Clock::Now(*scene), day ? opens : morning);
+            EXPECT_EQ(clock.Pacing.LastStop.EventClass, day ? ClockEventClass::Alert : ClockEventClass::LiftsOpen);
+            EXPECT_EQ(clock.Pacing.LastStop.Code, day ? Snow::kFirstRunOpenAlertCode : 0u);
+
+            // Once, not every hour.
+            const auto alerts = [&]
+            { return clock.State.Delivered[static_cast<sizet>(ClockEventClass::Alert)]; };
+            const u64 raised = alerts();
+            ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, Clock::Now(*scene) + 3 * kSecondsPerDay));
+            EXPECT_EQ(alerts(), raised);
         }
-        ASSERT_EQ(Snow::AnyOpenRun(*scene), run) << "no snow for the run in this winter's December";
-        const auto today = Today(*scene);
-        EXPECT_EQ(clock.Pacing.LastStop.EventClass, ClockEventClass::Alert) << "stopped on the next morning, " << today.Month << "/" << today.Day;
-        EXPECT_EQ(clock.Pacing.LastStop.Code, Snow::kFirstRunOpenAlertCode);
-        EXPECT_GT(today.SecondOfDay, config.LiftsOpenSecond);
-        EXPECT_LT(today.SecondOfDay, config.LiftsCloseSecond);
-
-        // One alert, not one an hour.
-        const auto alerts = [&]
-        { return clock.State.Delivered[static_cast<sizet>(ClockEventClass::Alert)]; };
-        const u64 raised = alerts();
-        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, Clock::Now(*scene) + 3 * kSecondsPerDay));
-        EXPECT_EQ(alerts(), raised);
+        EXPECT_GT(byDay, 0u) << "no run of this winter opens by day: the advance's own alert was not tried";
     }
 
     // Prints what a player's first open days are like, hour by hour: who comes, who waits and how long.
