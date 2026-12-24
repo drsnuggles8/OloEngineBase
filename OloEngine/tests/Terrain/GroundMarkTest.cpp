@@ -132,6 +132,47 @@ namespace OloEngine::Tests
         EXPECT_EQ(both, 0) << "a place both pieces paint is darker than the rest of the band";
     }
 
+    // The seams between a machine's passes run beside the line: on into its next piece, and straight out
+    // at a free end. Measured from one piece alone they turned back round its end, a ring inside the run.
+    TEST(GroundMark, ThePassesRunOnIntoTheNextPieceAndStraightOutAtTheEnd)
+    {
+        GroundBandStyle style;
+        style.Fill = { 1.0f, 0.0f, 0.0f, 0.4f };
+        style.Lane = { 0.0f, 1.0f, 0.0f, 1.0f };
+        style.LaneWidth = 4.0f;
+        style.LaneSeam = 0.8f;
+        style.Texel = 0.125f;
+        const Line line{ { { 0.0f, 0.0f }, 10.0f }, { { 40.0f, 0.0f }, 10.0f }, { { 70.0f, 25.0f }, 10.0f } };
+        const auto whole = Bake(line, style);
+        const std::span<const GroundBandPoint> all(line);
+        const std::array<GroundBandNeighbour, 1> next{ { { all.subspan(1, 2), false } } }, previous{ { { all.subspan(0, 2), true } } };
+        const auto first = Bake({ line[0], line[1] }, style, next), second = Bake({ line[1], line[2] }, style, previous);
+        const auto isSeam = [](const Texel& texel)
+        { return texel.A > 0.9f && texel.G > 0.9f; };
+
+        ASSERT_TRUE(isSeam(At(first, { 20.0f, 4.0f }))) << "a pass is 4 m wide";
+        ASSERT_FALSE(isSeam(At(first, { 20.0f, 2.0f })));
+        i32 seams = 0, wrong = 0;
+        for (f32 x = 30.0f; x < 60.0f; x += 0.37f)
+        {
+            for (f32 z = -8.0f; z < 24.0f; z += 0.37f)
+            {
+                const Texel want = At(whole, { x, z }), a = At(first, { x, z }), b = At(second, { x, z });
+                if (want.A < 0.1f)
+                    continue;
+                seams += isSeam(want);
+                wrong += isSeam(want) != isSeam(a.A > b.A ? a : b);
+            }
+        }
+        EXPECT_GT(seams, 200);
+        // The three grids round differently along a seam's own edges, never in the middle of a pass.
+        EXPECT_LT(wrong, seams / 4) << "the seams of the pieces are not those of the whole line";
+        EXPECT_FALSE(isSeam(At(first, { 44.0f, 0.0f })) || isSeam(At(second, { 44.0f, 0.0f }))) << "a seam crosses the line at the join";
+
+        EXPECT_TRUE(isSeam(At(first, { -5.0f, 4.0f }))) << "straight out at the free end";
+        EXPECT_FALSE(isSeam(At(first, { -4.0f, 0.0f }))) << "and not round it";
+    }
+
     TEST(GroundMark, TheLineOpensWhereAnotherBandJoins)
     {
         const Line main{ { { 0.0f, 0.0f }, 6.0f }, { { 60.0f, 0.0f }, 6.0f } }, arm{ { { 30.0f, 0.0f }, 4.0f }, { { 30.0f, 40.0f }, 4.0f } };
