@@ -49,7 +49,7 @@ Select a piste on the ground or in **Build → Built**. Choose **Open** (Ctrl+G)
 
 On a lift, choose **Test**, watch the simulated time remaining, then choose **Open return piste** for each closed section and **Open** for the lift. The test costs money. Ctrl+T, Ctrl+G and Ctrl+L remain shortcuts. Esc cancels the tool or closes the active panel. With neither active, the packaged game opens its pause menu ([shipping.md](../ops/shipping.md#kestrel-playtest-candidate)); Editor Play has no pause menu, so there that Esc does nothing.
 
-On a forested test parcel, give the tree layers `ExclusionSplatmapChannel: 7` and supply a CPU splatmap. The trail mask is combined with the painted weights in the scene's foliage snapshot. Undo regenerates the trees from the remaining designs. The full mountain forest and earthworks are separate tasks (#1734, #1855).
+Building a piste cuts the trees on it in every tree layer, on the start valley as on a test parcel, and an undo plants them again ([construction transactions](../../OloEditor/KestrelProject/docs/gameplay/construction-transactions.md#records)). Grass layers that set `ExclusionSplatmapChannel: 7` on a terrain with a CPU splatmap also follow the coarser trail mask. Grading as a tool is a separate task (#1855).
 
 To reproduce the forest check, run `python OloEditor/KestrelProject/Fixtures/make_trail_lab.py` from the repository root. Open the printed scene path in the KESTREL editor and enter Play. This 768 m test parcel uses the sandbox pines and a synthetic 30% descent. Choose Blue with R and draw down the fall line, read the refusal, choose Red and build. Branch between two interior points, then undo twice to restore the forest. The generator writes only into `build-cached/`.
 

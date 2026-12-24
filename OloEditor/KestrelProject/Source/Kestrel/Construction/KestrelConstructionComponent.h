@@ -132,7 +132,7 @@ namespace OloEngine
 namespace Kestrel::Construction
 {
     // The forest change of a clear-kind record: the parcel height-field samples
-    // (z * resolution + x) it clears, ascending (#1855 draws them). A lift-kind
+    // (z * resolution + x) it clears, ascending. A lift-kind
     // record's is the exact ground cleared at its two stations, bottom first
     // (#2157): a station is smaller than the space between two samples. The forest
     // is cleared where a present record's delta says so.

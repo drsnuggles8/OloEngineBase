@@ -217,9 +217,9 @@ namespace Kestrel::Construction
     // clearing covers its nearest sample.
     [[nodiscard]] bool ReadForestCleared(const OloEngine::Scene& scene, const KestrelConstructionComponent& site, glm::vec2 point);
 
-    // Give the terrain the ground present lift stations have cleared, so its trees
-    // and the distant forest leave it. Named trails and ordered clearings do not
-    // clear a forested mountain yet (#1855).
+    // Give the terrain the ground that present named trails, clearings and lift
+    // stations have cleared, so its trees and the distant forest leave it (#1855).
+    // A clearing's trees follow its drawn footprint, not the samples it is priced by.
     void ProjectForest(OloEngine::Scene& scene, KestrelConstructionComponent& site);
 
     // Project the present designs onto the foliage exclusion splat channel.

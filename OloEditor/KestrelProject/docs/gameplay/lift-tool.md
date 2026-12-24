@@ -181,7 +181,7 @@ supports; redo re-quotes and re-engineers the line at current prices. After open
 replacement (refused while a lift runs on the record) and demolition change it. The stations and segment
 stay in the network, closed, while the record is undone or demolished; a guest never routes through them.
 The build clears the trees at its two [stations](construction-transactions.md#station-clearing) (#2157). The line between
-them is built over the forest, and a cleared corridor under it is a separate clear-kind record (#1855 draws it).
+them is built over the forest, and a cleared corridor under it is a separate clear-kind record (its trees go when it is built).
 
 ## The C# tool
 
