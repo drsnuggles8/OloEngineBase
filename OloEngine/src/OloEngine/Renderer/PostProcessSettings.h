@@ -1689,7 +1689,7 @@ namespace OloEngine
         // vec4(VolumetricSamples, AbsorptionCoeff, LightShaftIntensity, LightShaftsEnabled)
         glm::vec4 VolumetricParams = glm::vec4(32.0f, 0.02f, 1.0f, 0.0f);
         // rgb = what ColorAndDensity.rgb is multiplied by, by the angle to the sun
-        // (fogSkyLight() in FogCommon.glsl). All 1 without a computed sky; the sky's
+        // (fogColorToward() in FogCommon.glsl). All 1 without a computed sky; the sky's
         // light under one, and the colour above is white. The w of the first three is
         // the direction toward the sun.
         std::array<glm::vec4, SkyLightState::kFogSteps> SkyLight = []()

@@ -102,7 +102,7 @@ namespace OloEngine
         // The light fog and distant haze take on: the sky four degrees up, at the
         // same angle to the sun as the line of sight, so that a mountain far away
         // ends in the colour of the sky behind it. Step i stands for the angle
-        // pi * (i / (kFogLightSteps - 1))^2. Read by fogSkyLight() in FogCommon.glsl.
+        // pi * (i / (kFogLightSteps - 1))^2. Read by fogColorToward() in FogCommon.glsl.
         static constexpr u32 kFogLightSteps = 16;
         [[nodiscard]] static std::array<glm::vec3, kFogLightSteps> FogLight(const AtmosphereSkyUBO& ubo);
 
