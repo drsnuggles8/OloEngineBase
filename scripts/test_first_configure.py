@@ -39,12 +39,12 @@ message(STATUS "declared=${{declared_SOURCE_DIR}} downloaded=${{downloaded_SOURC
 '''
 PINS = '''FetchContent_Declare(
     declared  # used with MakeAvailable
-    GIT_REPOSITORY {url}
+    GIT_REPOSITORY "{url}"
     GIT_TAG {declared_commit}  # main
 )
 FetchContent_MakeAvailable(declared)
 CPMAddPackage(NAME downloaded
-    GIT_REPOSITORY {url}
+    GIT_REPOSITORY "{url}"
     GIT_TAG {downloaded_commit}
     DOWNLOAD_ONLY YES)
 '''
@@ -422,13 +422,13 @@ class FirstConfigure(unittest.TestCase):
         downloaded_patch = (vendor / 'downloaded-src/patched.txt').as_posix()
         write(tree / 'pins.cmake', f'''FetchContent_Declare(
     declared
-    GIT_REPOSITORY {(self.root / 'upstream').as_posix()}
+    GIT_REPOSITORY "{(self.root / 'upstream').as_posix()}"
     GIT_TAG {commit}
     PATCH_COMMAND ${{CMAKE_COMMAND}} -E touch "{declared_patch}"
 )
 FetchContent_MakeAvailable(declared)
 CPMAddPackage(NAME downloaded
-    GIT_REPOSITORY {(self.root / 'upstream').as_posix()}
+    GIT_REPOSITORY "{(self.root / 'upstream').as_posix()}"
     GIT_TAG {commit}
     DOWNLOAD_ONLY YES
     PATCH_COMMAND ${{CMAKE_COMMAND}} -E touch "{downloaded_patch}")

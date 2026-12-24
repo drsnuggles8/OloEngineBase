@@ -36,8 +36,8 @@ $pins = foreach ($file in ($PinFiles -split ';' -ne '')) {
         if ($arguments -match '\b(PATCH_COMMAND|PATCHES|SOURCE_DIR|GIT_SUBMODULES)\b') { continue }
         if ($arguments -cnotmatch '\bGIT_TAG\s+([0-9a-f]{40})\b') { continue }
         $commit = $Matches[1]
-        if ($arguments -match '\bGIT_REPOSITORY\s+(\S+)') { $url = $Matches[1] }
-        elseif ($arguments -match '\bGITHUB_REPOSITORY\s+(\S+)') { $url = "https://github.com/$($Matches[1]).git" }
+        if ($arguments -match '\bGIT_REPOSITORY\s+(?:"([^"]+)"|([^\s"]+))') { $url = "$($Matches[1])$($Matches[2])" }
+        elseif ($arguments -match '\bGITHUB_REPOSITORY\s+"?([^\s"]+)') { $url = "https://github.com/$($Matches[1]).git" }
         else { continue }
         @{ Name = $call.Groups[1].Value.ToLowerInvariant(); Commit = $commit; Url = $url }
     }
