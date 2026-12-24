@@ -74,7 +74,7 @@ float oloTerrainApplySnow(vec3 worldPosAbs, vec3 posDx, vec3 posDy, vec3 vertexN
     if (canopy > 0.0)
     {
         float footprint = max(length(posDx.xz), length(posDy.xz));
-        float tree = mix(oloTerrainValueNoise(worldPosAbs.xz / 5.5), 0.5, smoothstep(1.5, 6.0, footprint));
+        float tree = mix(oloTerrainValueNoise(worldPosAbs.xz / 5.5), 0.5, smoothstep(1.5, 4.0, footprint));
         float stand = oloTerrainValueNoise(worldPosAbs.xz / 90.0);
         float cover = oloSnowMeanTreeCover(snow.Canopy * u_SnowTreeSnow.a) * mix(0.5, 1.5, tree) * mix(0.88, 1.12, stand);
         albedo = mix(albedo, u_SnowTreeSnow.rgb, canopy * cover);

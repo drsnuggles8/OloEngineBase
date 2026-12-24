@@ -193,7 +193,7 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
     float footing = 0.9 * swell + 0.9 * wide + 0.45 * (fine.z - 0.5);
     footing = 0.5 + footing / (1.0 + 2.0 * abs(footing)); // inside (0, 1)
     float holds = mix(u_SnowSurfaceShape.y, u_SnowSurfaceShape.x, footing);
-    float outline = min(0.012 + 0.03 * smoothstep(0.3, 3.0, footprint), 0.25 * (u_SnowSurfaceShape.x - u_SnowSurfaceShape.y) + 1e-4);
+    float outline = min(0.012 + 0.03 * smoothstep(0.3, 3.0, footprint), 0.25 * max(u_SnowSurfaceShape.x - u_SnowSurfaceShape.y, 0.0) + 1e-4);
     float shed = smoothstep(holds - outline, holds + outline, geoN.y);
     result.Weight = oloSnowCoverage(ground.Depth, u_SnowSurfaceShape.z, roughGround) * shed * (1.0 - canopy);
     if (result.Weight <= 0.0)
@@ -318,7 +318,8 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
         {
             vec2 across = lateral.yz / lateralLength;
             float width = abs(dot(dx, across)) + abs(dot(dy, across));
-            float relief = groomed * u_SnowLookRelief[0].z;
+            // All of it is gone before `combed` ends, its roughness too.
+            float relief = groomed * u_SnowLookRelief[0].z * (1.0 - smoothstep(2.0, 5.0, footprint));
             // Comb lines, until a pixel spans one; then only their roughness.
             float spacing = u_SnowSurfaceShape2.x;
             float seen = 1.0 - smoothstep(0.25, 0.6, width / spacing);
@@ -335,7 +336,7 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
             slope -= across * (sign(lateral.x) * relief * oloSnowRidgeSlope(edge + 0.2, 0.20, 0.55) * (1.0 - smoothstep(0.3, 1.2, width)));
             // Its shaded foot outlines the run from further off, where the slope no longer shows.
             float foot = (edge - 0.2) / (0.7 + 0.5 * width);
-            albedo *= 1.0 - 0.14 * relief * exp(-foot * foot) * (1.0 - smoothstep(2.0, 5.0, footprint));
+            albedo *= 1.0 - 0.14 * relief * exp(-foot * foot);
         }
     }
 
