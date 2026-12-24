@@ -25,9 +25,11 @@ import gtest_sweep  # noqa: E402
 
 
 def pack(assets: dict[int, bytes], references: list[tuple[int, str]]) -> bytes:
-    """An asset pack with one more asset, 99, whose material names `references`."""
-    material = b"".join(struct.pack("<QBI", i, 1, len(p)) + p.encode() for i, p in references)
-    stored = {**assets, 99: b"\0" * 16 + material}
+    """An asset pack with one more asset, 99: a mesh whose materials name one of `references` each, after an empty one."""
+    slots = [struct.pack("<QBI", i, 1, len(p)) + p.encode() for i, p in references]
+    unused = struct.pack("<QBI", 0, 0, 0)
+    materials = b"".join(b"\1" + struct.pack("<I", 4) + b"Rock" + bytes(61) + slot + unused * 4 + bytes(28) + unused for slot in slots)
+    stored = {**assets, 99: b"\0" * 16 + b"OMAT" + struct.pack("<II", 4, len(slots) + 1) + b"\0" + materials}
     offset = check_asset_pack.TABLE_OFFSET + len(stored) * check_asset_pack.ENTRY.size
     table = b""
     for asset, data in stored.items():
@@ -39,17 +41,18 @@ def pack(assets: dict[int, bytes], references: list[tuple[int, str]]) -> bytes:
 
 class AssetPack(unittest.TestCase):
     def test_a_reference_with_its_asset_in_the_pack_is_fine(self) -> None:
-        for path in ("C:\\repos\\here\\Assets\\Steel.png", "Assets/Steel.png"):
+        # The engine leaves the path out where the pack ships the texture.
+        for path in ("", "Assets/Steel.png"):
             self.assertEqual(check_asset_pack.missing(pack({7: b"pixels"}, [(7, path)])), (1, {}), path)
 
     def test_a_texture_that_only_this_pc_has_is_named(self) -> None:
-        count, lost = check_asset_pack.missing(pack({7: b"pixels", 9: b""}, [(7, "a.png"), (8, "b.png"), (0, "c.png"), (9, "d.png")]))
-        self.assertEqual(count, 4)
-        self.assertEqual(sorted(lost), ["b.png", "c.png", "d.png"])
+        count, lost = check_asset_pack.missing(pack({7: b"pixels", 9: b""}, [(7, "a.png"), (8, "b.png"), (0, "c.png"), (9, "d.png"), (6, "")]))
+        self.assertEqual(count, 5)
+        self.assertEqual(sorted(lost), ["b.png", "c.png", "d.png", "texture of material 'Rock'"])
 
     def test_a_file_it_cannot_read_never_counts_as_checked(self) -> None:
         good = pack({7: b"pixels"}, [(7, "a.png")])
-        for name, data in {"cut": good[:60], "other": b"PK" + good[2:], "no references": pack({7: b"pixels"}, [])}.items():
+        for name, data in {"cut": good[:60], "other": b"PK" + good[2:], "no references": pack({7: b"pixels"}, []), "new layout": good.replace(b"OMAT\x04", b"OMAT\x05")}.items():
             with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
                 file = Path(folder) / "AssetPack.olopack"
                 file.write_bytes(data)
