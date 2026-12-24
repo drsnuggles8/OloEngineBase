@@ -74,6 +74,8 @@ namespace OloEngine::Tests
             CaseTangentsYUp = 9,
             CaseTangentsYDown = 10,
             CaseTangentsBack = 11,
+            CaseCardYUp = 12,
+            CaseCardYDown = 13,
             CaseCount
         };
 
@@ -233,6 +235,11 @@ namespace OloEngine::Tests
         {
             EXPECT_NEAR(red(frame), 1.0f, kUnitTolerance) << name << ": the tangent does not follow u, so the relief is mirrored or inside out.";
             EXPECT_NEAR(green(frame), 1.0f, kUnitTolerance) << name << ": the bitangent does not follow v.";
+        }
+        for (const auto& [card, name] : { std::pair{ CaseCardYUp, "screen y up (OpenGL)" }, std::pair{ CaseCardYDown, "screen y down (Vulkan)" } })
+        {
+            EXPECT_NEAR(red(card), 1.0f, kUnitTolerance) << name << ": a card leaning towards the viewer turned its relief over.";
+            EXPECT_NEAR(green(card), 1.0f, kUnitTolerance) << name << ": a card leaning away from the viewer turned its relief over.";
         }
     }
 

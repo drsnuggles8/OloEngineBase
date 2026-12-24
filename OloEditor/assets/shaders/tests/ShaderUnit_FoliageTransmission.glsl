@@ -54,6 +54,10 @@
 //                           runs down). The same frame, or the relief of the
 //                           leaf turns inside out between the backends.
 //   11 TANGENTS, BACK     — the same leaf seen from behind, y down.
+//   12 CARD, Y UP         — a flat card, whose normal is straight up: B points
+//                           away from the viewer whether the card leans towards
+//                           (.r) or away from (.g) the viewer.
+//   13 CARD, Y DOWN       — the same card with Vulkan's derivatives.
 //
 // Output channel usage (per case, meanings differ by column — the CPU side
 // names them):
@@ -172,9 +176,22 @@ void main()
         float right = caseIndex == 11 ? -1.0 : 1.0;
         float up = caseIndex == 9 ? 1.0 : -1.0;
         vec3 towardsViewer = vec3(0.0, 0.0, right);
-        mat3 frame = oloFoliageTangentFrameFrom(vec3(right, 0.0, 0.0), vec3(0.0, up, 0.0), vec2(right, 0.0), vec2(0.0, up), towardsViewer);
+        mat3 frame = oloFoliageTangentFrameFrom(vec3(right, 0.0, 0.0), vec3(0.0, up, 0.0), vec2(right, 0.0), vec2(0.0, up), towardsViewer,
+                                                oloFoliageFront(towardsViewer, towardsViewer, false));
         result.r = dot(frame[0], vec3(1.0, 0.0, 0.0));
         result.g = dot(frame[1], vec3(0.0, 1.0, 0.0));
+    }
+    else if (caseIndex == 12 || caseIndex == 13)
+    {
+        float up = caseIndex == 12 ? 1.0 : -1.0;
+        vec3 N = vec3(0.0, 1.0, 0.0);
+        vec3 towardsViewer = vec3(0.0, 0.0, 1.0);
+        vec3 front = oloFoliageFront(N, towardsViewer, true);
+        const float lean = 0.05;
+        mat3 leaningIn = oloFoliageTangentFrameFrom(vec3(1.0, 0.0, 0.0), vec3(0.0, up, up * lean), vec2(1.0, 0.0), vec2(0.0, up), N, front);
+        mat3 leaningOut = oloFoliageTangentFrameFrom(vec3(1.0, 0.0, 0.0), vec3(0.0, up, -up * lean), vec2(1.0, 0.0), vec2(0.0, up), N, front);
+        result.r = dot(leaningIn[1], -towardsViewer);
+        result.g = dot(leaningOut[1], -towardsViewer);
     }
 
     o_Color = result;

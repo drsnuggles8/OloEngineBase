@@ -181,12 +181,15 @@ vec3 oloFoliageTransmissionAmbient(float thickness, vec3 tint, vec3 backEnvIrrad
 // The two crossed vectors carry the sign of dot(N, cross(dp1, dp2)). It is
 // negative where screen y runs down, so on all of Vulkan, and on either backend
 // where a smoothed normal leans past the leaf's own plane. Without taking it out
-// again, T and B both point backwards there and veins shade as grooves (#1748;
+// again, T and B both point backwards there and veins shade as grooves (#2171;
 // the same fault applyNormalMapTBN had). ShaderUnit_FoliageTransmission passes
 // the derivatives of both conventions.
-mat3 oloFoliageTangentFrameFrom(vec3 dp1, vec3 dp2, vec2 duv1, vec2 duv2, vec3 N)
+//
+// `front` is the direction that says which side of the leaf's plane is shown
+// (oloFoliageFront). It is not always N: see there.
+mat3 oloFoliageTangentFrameFrom(vec3 dp1, vec3 dp2, vec2 duv1, vec2 duv2, vec3 N, vec3 front)
 {
-    float side = dot(N, cross(dp1, dp2)) < 0.0 ? -1.0 : 1.0;
+    float side = dot(front, cross(dp1, dp2)) < 0.0 ? -1.0 : 1.0;
     dp1 *= side;
     dp2 *= side;
     vec3 dp2perp = cross(dp2, N);
@@ -202,6 +205,19 @@ mat3 oloFoliageTangentFrameFrom(vec3 dp1, vec3 dp2, vec2 duv1, vec2 duv2, vec3 N
     return mat3(T * invMax, B * invMax, N);
 }
 
+// The direction oloFoliageTangentFrameFrom takes the shown side from.
+//
+// A mesh answers with its shading normal. A flat card cannot: its normal is
+// straight up, IN the card's plane, so its side of that plane is rounding noise,
+// and a card that sways through the vertical would turn its relief over with
+// every gust. A card asks the eye V, which always sees the side it draws. The
+// little of V in the mesh's answer decides the same tie for a blade modelled
+// with an upward normal.
+vec3 oloFoliageFront(vec3 N, vec3 V, bool isCard)
+{
+    return isCard ? V : N + 0.02 * V;
+}
+
 #ifdef OLO_FOLIAGE_SURFACE_SAMPLING
 
 // -----------------------------------------------------------------------------
@@ -209,7 +225,7 @@ mat3 oloFoliageTangentFrameFrom(vec3 dp1, vec3 dp2, vec2 duv1, vec2 duv2, vec3 N
 // -----------------------------------------------------------------------------
 // Requires, from the includer:
 //   * the FoliageParams UBO at binding 12, with u_LeafSurface / u_LeafTransmit
-//     / u_LeafLobe (ShaderBindingLayout::FoliageUBO)
+//     / u_LeafLobe / u_MeshParams (ShaderBindingLayout::FoliageUBO)
 //   * sampler2D u_LeafNormalMap (TEX_NORMAL, 2)
 //   * sampler2D u_LeafRoughnessMap (TEX_ROUGHNESS, 6)
 //   * sampler2D u_LeafThicknessMap (TEX_METALLIC, 7 — repurposed; foliage is
@@ -241,9 +257,10 @@ bool oloLeafEnabled()
     return u_LeafTransmit.w > 0.0;
 }
 
-mat3 oloFoliageTangentFrame(vec3 worldPos, vec2 uv, vec3 N)
+mat3 oloFoliageTangentFrame(vec3 worldPos, vec2 uv, vec3 N, vec3 V)
 {
-    return oloFoliageTangentFrameFrom(dFdx(worldPos), dFdy(worldPos), dFdx(uv), dFdy(uv), N);
+    return oloFoliageTangentFrameFrom(dFdx(worldPos), dFdy(worldPos), dFdx(uv), dFdy(uv), N,
+                                      oloFoliageFront(N, V, u_MeshParams.x < 0.5));
 }
 
 struct OloFoliageSurface
@@ -282,9 +299,11 @@ OloFoliageSurface oloFoliageSampleSurface(vec3 worldPos, vec3 geometricNormal, v
     s.Alpha = albedoSample.a;
 
     // ORDER MATTERS AND IS FIXED HERE. Flip to face the viewer FIRST, then
-    // perturb — a tangent frame built on the un-flipped normal would hand the
-    // back face a left-handed basis and mirror the leaf's veins, which is a
-    // difference the front/back capture pair would show and no CPU test would.
+    // perturb. T and B follow the UVs from both sides (oloFoliageTangentFrameFrom),
+    // so a vein that stands up on the front stands up on the back too. That is
+    // the foliage rule, on both backends; the PBR meshes turn the finished normal
+    // round instead (include/SurfaceFacing.glsl), and there a bump is a dent
+    // from behind.
     vec3 N = oloFoliageFaceNormal(s.GeometricNormal, V);
 
     if (oloLeafHasMap(OLO_LEAF_MAP_NORMAL))
@@ -293,7 +312,7 @@ OloFoliageSurface oloFoliageSampleSurface(vec3 worldPos, vec3 geometricNormal, v
         // Strength scales the tangential components only, so 0 is exactly the
         // geometric normal and 1 is exactly the map.
         tn.xy *= u_LeafSurface.y;
-        mat3 TBN = oloFoliageTangentFrame(worldPos, uv, N);
+        mat3 TBN = oloFoliageTangentFrame(worldPos, uv, N, V);
         vec3 mapped = TBN * tn;
         float len = length(mapped);
         N = (len > 1e-5) ? (mapped / len) : N;

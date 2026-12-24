@@ -1223,6 +1223,30 @@ Pinned by `DecalReceiverFacing.EveryDecalShaderSamplesBeforeItsFirstDiscard` and
 the masked PBR, water and fluid shaders still sample after a `discard`; whether any of them shows it
 is open (#2198).
 
+## 13. The cross product of two screen derivatives changes sign on Vulkan
+
+**Take the side of a derived normal or tangent frame from the surface or the eye, never from the
+order of `dFdx` and `dFdy`.** Vulkan's framebuffer y runs down, so `dFdy` has the opposite sign there
+and `cross(dFdx(p), dFdy(p))` points away from the viewer. Nothing fails: the picture is lit wrongly.
+
+Four shaders had it. What each takes the side from now:
+
+| shader | what Vulkan showed | the side comes from |
+|---|---|---|
+| `PBRCommon.glsl`, `applyNormalMapTBN` | normal maps mirrored | the UV Jacobian |
+| `Decal_GBuffer_Normal.glsl` | the surface under a decal faced away | the view ray |
+| `FoliageSurface.glsl`, `oloFoliageTangentFrameFrom` (#2171) | leaf veins shaded as grooves | the shading normal for a mesh, the eye for a card |
+| `PostProcess_ToneMap.glsl`, underwater caustics (#2171) | the seabed read as a ceiling and had no caustics | the camera |
+
+The shading normal is not always an answer. A flat foliage card's normal is straight up, in the
+card's own plane, so its dot product with the plane's normal is rounding noise and turns over as the
+card sways. Ask the eye there.
+
+`abs()`, a length, a ratio of two derivatives and a mip gradient are safe. A test that feeds both
+signs of `dFdy` to the function catches the fault without a Vulkan device
+(`FoliageLeafTransmissionTest`); a captured frame in the `--olo-rhi=vulkan` process catches it end to
+end (`FoliageLeafReliefEvidence`, `UnderwaterCausticsVisualTest`).
+
 ### Per-stage SPIR-V optimization opt-out
 
 Vulkan shaders may explicitly use `#pragma optimize(off)` (that canonical spelling)
