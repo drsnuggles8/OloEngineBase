@@ -45,8 +45,8 @@ namespace OloEngine
     // read, and an offset past the end is undefined behaviour. The five map
     // lanes always hold an offset, the null texture's where the material has no
     // map. The thickness lane says "no map" with its own invalid value, so it
-    // counts only when the material uses it. Bit 0 of a map lane chooses the
-    // sampler and is no part of the offset (kShaderHeapIsotropicBit, #2168).
+    // counts only when the material uses it. The top bit of a map lane chooses
+    // the sampler and is no part of the offset (kShaderHeapIsotropicBit, #2168).
     [[nodiscard]] inline bool MaterialHeapLanesAreReadable(const std::span<const u8> block, const ShaderHeapSlotRange& textures)
     {
         using Block = ShaderBindingLayout::PBRMaterialUBO;

@@ -265,12 +265,12 @@ namespace OloEngine::HeapBinding
     // MaterialTexture2DSampler() itself.
     [[nodiscard]] auto MaterialSurfaceSampler(u32 anisotropy) -> RHI::SamplerDesc;
 
-    // Bit 0 of a material map's shader-heap offset: sample it with the ISOTROPIC
-    // sampler lane. A descriptor's byte offset is a multiple of the heap's
-    // stride, so the bit is free. The Vulkan arm needs it because its texture and
+    // Top bit of a material map's shader-heap offset: sample it with the ISOTROPIC
+    // sampler lane. No descriptor heap reaches 2 GiB, so the bit is free, whether
+    // an offset counts bytes or descriptors. The Vulkan arm needs it because its texture and
     // sampler are separate indices and one sampler lane serves every map of a
     // material (include/DescriptorHeapTextures.glsl, OLO_HEAP_SURFACE_TEX_2D).
-    inline constexpr u32 kShaderHeapIsotropicBit = 1u;
+    inline constexpr u32 kShaderHeapIsotropicBit = 1u << 31u;
 
     // Shader-side heap indexing (ADR 0011 amendment (95); the capability
     // issue #805 asked for, scoped to Vulkan-only shaders). A ray-query shader

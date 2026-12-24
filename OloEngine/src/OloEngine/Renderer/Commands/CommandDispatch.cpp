@@ -931,7 +931,7 @@ namespace OloEngine
                 return nullTexture;
             }
             OLO_CORE_ASSERT((offset.Value & HeapBinding::kShaderHeapIsotropicBit) == 0u,
-                            "A shader-heap byte offset is a multiple of the descriptor stride");
+                            "No shader-heap offset reaches the isotropic bit");
             return (mat.mippedMaps & map) != 0u ? offset.Value : (offset.Value | HeapBinding::kShaderHeapIsotropicBit);
         };
 

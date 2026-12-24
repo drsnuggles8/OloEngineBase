@@ -143,8 +143,8 @@ from the GL tier, which compiles the same source at vulkan_1_2 without the macro
   handle; `GL_EXT_descriptor_heap` does not. Two lanes serve every map and are frame-uniform, not
   per-material: `HeapOffsets[2].w` is `HeapBinding::MaterialSurfaceSampler()` at the current
   anisotropy, `[2].y` the isotropic `MaterialTexture2DSampler()` for a map with one mip level
-  (#2168). Bit 0 of the map's own offset chooses (`HeapBinding::kShaderHeapIsotropicBit`); a byte
-  offset is a multiple of the descriptor stride, so the bit is free. `OLO_HEAP_SURFACE_TEX_2D` masks
+  (#2168). The top bit of the map's own offset chooses (`HeapBinding::kShaderHeapIsotropicBit`); no
+  heap reaches 2 GiB, so the bit is free. `OLO_HEAP_SURFACE_TEX_2D` masks
   it off. The offsets in `MaterialShaderHeapRecord` do NOT carry it, because the ray-query shaders
   index with them as they are; `oloHeapSurfaceTextures` adds it from the record's flags for a raster
   draw. On GL both lanes mean nothing and stay null.

@@ -34,12 +34,12 @@ bool oloMaterialShaderHeapRecord(uvec4 reference, uvec3 addressAndCount, out Olo
 uvec4 oloHeapSurfaceTextures(OloMaterialShaderHeapRecord record)
 {
     uvec4 singleLevel = (uvec4(record.Flags) >> (uvec4(0u, 1u, 2u, 3u) + OLO_GPU_SCENE_MATERIAL_SINGLE_LEVEL_SHIFT)) & 1u;
-    return record.Textures | singleLevel;
+    return record.Textures | (singleLevel << 31u); // OLO_HEAP_ISOTROPIC_BIT
 }
 
 uint oloHeapSurfaceEmissive(OloMaterialShaderHeapRecord record)
 {
-    return record.Emissive | ((record.Flags >> (OLO_GPU_SCENE_MATERIAL_SINGLE_LEVEL_SHIFT + 4u)) & 1u);
+    return record.Emissive | (((record.Flags >> (OLO_GPU_SCENE_MATERIAL_SINGLE_LEVEL_SHIFT + 4u)) & 1u) << 31u);
 }
 
 #endif
