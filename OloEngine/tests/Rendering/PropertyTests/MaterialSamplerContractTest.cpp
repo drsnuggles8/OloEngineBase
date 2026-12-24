@@ -66,9 +66,9 @@ namespace OloEngine::Tests
         EXPECT_FLOAT_EQ(HeapBinding::MaterialSurfaceSampler(1000u).MaxAnisotropy, static_cast<f32>(kMaterialAnisotropyMax));
     }
 
-    // Vulkan samples a shadow map with this descriptor, OpenGL's slot path with the raw
-    // view's own state, which is point-sampled. Linear here let the soft-shadow blocker
-    // search read depths no surface has, on Vulkan only (issue #2236).
+    // Vulkan and OpenGL's bindless heap sample a shadow map with this descriptor, OpenGL's
+    // slot path with the raw view's own state, which is point-sampled. Linear here let the
+    // soft-shadow blocker search read depths no surface has on the first two (issue #2236).
     TEST(ShadowDepthSampler, TheRawViewIsPointSampledAndTheComparisonIsFiltered)
     {
         const RHI::SamplerDesc raw = HeapBinding::ShadowDepthSampler(false);
