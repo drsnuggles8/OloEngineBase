@@ -69,10 +69,11 @@ if (-not $SkipBuild) {
     Push-Location -LiteralPath $repo
     try {
         Invoke-Step 'Configure' { cmake --preset dev-cached -DOLO_GAME_PROJECT=KestrelProject }
-        foreach ($name in @('OloRuntime', 'OloEditor')) {
-            Invoke-Step "Build $name" {
+        # Not $name: Invoke-Step's own $Name would hide it inside the block.
+        foreach ($binary in @('OloRuntime', 'OloEditor')) {
+            Invoke-Step "Build $binary" {
                 pwsh -NoProfile -File "$repo/.claude/skills/run-oloengine/build-lock.ps1" -Command `
-                    "cmake --build build-cached --target $name --config Release --parallel 6"
+                    "cmake --build build-cached --target $binary --config Release --parallel 6"
             }
         }
     } finally {
