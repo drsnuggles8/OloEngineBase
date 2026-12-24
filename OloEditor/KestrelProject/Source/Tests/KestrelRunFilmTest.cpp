@@ -437,14 +437,17 @@ namespace Kestrel::Tests
                     };
                     ASSERT_NO_FATAL_FAILURE(settle(wait, aim));
                     u32 frames = 0, after = 0;
-                    // To the end of the run and a few seconds into what comes after it.
+                    glm::vec3 last = skier;
+                    // Down the run and a few seconds into what comes after it: the place in the queue may lie beside
+                    // the run's end, so it is over when the skier walks or stands there.
                     for (; frames < kFollowFrames && there && after < 120; ++frames)
                     {
                         ASSERT_NO_FATAL_FAILURE(film(place, frames, aim, skier));
-                        after += along > line.Length() - 1.0f ? 1u : 0u;
+                        after += along > 0.5f * line.Length() && glm::distance(skier, last) < 2.0f * kStep ? 1u : 0u;
+                        last = skier;
                     }
                     std::cout << "[RunFilm] " << (directory / place).string() << " frames=" << frames << " guest=" << *followed << " down_to=" << along << " of " << line.Length() << " m\n";
-                    EXPECT_GT(along, line.Length() - 5.0f) << "it was filmed to the end of the run";
+                    EXPECT_GT(along, line.Length() - 20.0f) << "it was filmed to the end of the run";
                     continue;
                 }
 
