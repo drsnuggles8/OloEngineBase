@@ -3,6 +3,7 @@
 #include "OloEngine/Core/Base.h"
 
 #include <array>
+#include <cstddef>
 #include <type_traits>
 #include <utility>
 
@@ -257,9 +258,13 @@ namespace OloEngine
             // Followed by MaterialCount × MaterialEntry
         };
 
+        // Pad0 names the 4 bytes alignment puts before Handle. Left implicit they were
+        // indeterminate, and Write copies the whole struct to the file, so the same mesh
+        // gave different bytes from one write to the next (UBSan Linux, PR #2221).
         struct MaterialEntry
         {
             u32 Index = 0;
+            u32 Pad0 = 0;
             u64 Handle = 0; // AssetHandle
         };
 
@@ -523,6 +528,25 @@ namespace OloEngine
     static_assert(std::is_trivially_copyable_v<OMeshFormat::LightmapUVsHeader>);
     static_assert(std::is_standard_layout_v<OMeshFormat::LightmapUVsHeader>);
     static_assert(sizeof(OMeshFormat::LightmapUVsHeader) == 8);
+
+    // No implicit padding in the integer-only structs: a padding hole is written to the
+    // file as whatever the stack held, so writing one mesh twice gives different bytes.
+    // The trait cannot vouch for structs holding floats; those name their padding.
+    static_assert(std::has_unique_object_representations_v<OMeshFormat::FileHeader>);
+    static_assert(std::has_unique_object_representations_v<OMeshFormat::SectionDirectory>);
+    static_assert(std::has_unique_object_representations_v<OMeshFormat::GeometryHeader>);
+    static_assert(std::has_unique_object_representations_v<OMeshFormat::SubmeshHeader>);
+    static_assert(std::has_unique_object_representations_v<OMeshFormat::MaterialHeader>);
+    static_assert(std::has_unique_object_representations_v<OMeshFormat::MaterialEntry>);
+    static_assert(offsetof(OMeshFormat::MaterialEntry, Handle) == 8);
+    static_assert(std::has_unique_object_representations_v<OMeshFormat::SkeletonHeader>);
+    static_assert(std::has_unique_object_representations_v<OMeshFormat::BoneInfluenceHeader>);
+    static_assert(std::has_unique_object_representations_v<OMeshFormat::BoneInfoHeader>);
+    static_assert(std::has_unique_object_representations_v<OMeshFormat::MorphTargetHeader>);
+    static_assert(std::has_unique_object_representations_v<OMeshFormat::MorphTargetEntry>);
+    static_assert(std::has_unique_object_representations_v<OMeshFormat::VirtualMeshHeader>);
+    static_assert(std::has_unique_object_representations_v<OMeshFormat::ImportedMaterialsHeader>);
+    static_assert(std::has_unique_object_representations_v<OMeshFormat::LightmapUVsHeader>);
 
     // OAnimFormat
     static_assert(std::is_trivially_copyable_v<OAnimFormat::FileHeader>);
