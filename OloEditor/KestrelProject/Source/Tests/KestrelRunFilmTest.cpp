@@ -403,6 +403,7 @@ namespace Kestrel::Tests
                     std::optional<u64> followed;
                     glm::vec3 skier(0.0f);
                     scene->SetRenderingEnabled(false);
+                    clock.Pacing.Speed = Clock::kWatchSpeed; // paused until the first place is filmed
                     for (int i = 0; i < 6'000 && !followed; ++i)
                     {
                         update(kStep, [] {});
