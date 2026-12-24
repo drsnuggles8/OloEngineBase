@@ -65,20 +65,21 @@ namespace Kestrel::LiftVisuals
         Fault   // it cannot run until something is put right
     };
 
-    // The ground around a station in the station's own frame, one height every Step metres.
     // How a pair of skis lies on uneven ground: its height at the boots and its rise a metre ahead.
     struct Footing
     {
         f32 Height = 0.0f;
         f32 Rise = 0.0f;
     };
-    // `ground` is the height so many metres ahead of the boots, from kFootingReach behind them on. A ski is
-    // stiff, and whoever comes to the edge of levelled ground does not tip over it at once: the rise
-    // follows over three metres, and the skis are lifted to what lies ahead before they reach it. No
-    // part of them is under the snow; near such an edge they are a hand's breadth over it.
+    // `ground` is the height so many metres ahead of the boots, asked for up to kFootingReach either way.
+    // A ski is stiff and somebody crosses an edge of the ground over its length, not at once: the rise
+    // is that over three metres. The skis lie on the highest that is under them, so some of them always touches.
     inline constexpr f32 kFootingReach = 1.5f;
     [[nodiscard]] Footing StandOn(const std::function<f32(f32)>& ground);
+    // The rise to the side by the same rule, `ground` being the height so many metres to that side.
+    [[nodiscard]] f32 RiseAcross(const std::function<f32(f32)>& ground);
 
+    // The ground around a station in the station's own frame, one height every Step metres.
     struct GroundGrid
     {
         glm::vec2 First{ 0.0f };

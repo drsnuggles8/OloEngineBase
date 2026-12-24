@@ -1343,10 +1343,9 @@ namespace Kestrel::LiftVisuals
 
     Footing StandOn(const std::function<f32(f32)>& ground)
     {
-        // Every 0.3 m: a ski is three of those either way, and what is beyond counts less the further it is.
+        // Every 0.3 m: a ski is three of those either way.
         constexpr i32 half = 3, reach = 5;
         constexpr f32 step = kFootingReach / static_cast<f32>(reach);
-        constexpr f32 lifts = 0.35f; // metres a metre
         std::array<f32, 2 * reach + 1> heights{};
         for (i32 i = -reach; i <= reach; ++i)
             heights[static_cast<sizet>(i + reach)] = ground(static_cast<f32>(i) * step);
@@ -1356,12 +1355,18 @@ namespace Kestrel::LiftVisuals
             out.Rise += heights[static_cast<sizet>(i + half + reach)] - heights[static_cast<sizet>(i - half + reach)];
         out.Rise /= static_cast<f32>(2 * window + 1) * 2.0f * static_cast<f32>(half) * step;
         out.Height = heights[static_cast<sizet>(reach)];
-        for (i32 i = -reach; i <= reach; ++i)
-        {
-            const f32 beyond = static_cast<f32>(std::max(std::abs(i) - half, 0)) * step;
-            out.Height = std::max(out.Height, heights[static_cast<sizet>(i + reach)] - out.Rise * static_cast<f32>(i) * step - lifts * beyond);
-        }
+        // Not lifted to what is beyond the ski: beside a bank people stood a hand's breadth in the air.
+        for (i32 i = -half; i <= half; ++i)
+            out.Height = std::max(out.Height, heights[static_cast<sizet>(i + reach)] - out.Rise * static_cast<f32>(i) * step);
         return out;
+    }
+
+    f32 RiseAcross(const std::function<f32(f32)>& ground)
+    {
+        // Half as many readings do: no ski's end shows here whether it is a centimetre off.
+        constexpr f32 step = kFootingReach / 3.0f;
+        const f32 rise = ground(3.0f * step) + ground(2.0f * step) + ground(step) - ground(-step) - ground(-2.0f * step) - ground(-3.0f * step);
+        return rise / (12.0f * step);
     }
 
     glm::vec2 GroundGrid::Within(glm::vec2 local) const
