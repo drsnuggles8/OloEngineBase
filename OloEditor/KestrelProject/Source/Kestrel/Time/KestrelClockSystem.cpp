@@ -932,12 +932,22 @@ namespace Kestrel
         clockSystem
             .Reads(Simulation::kSimulationChannel)
             .Writes(Clock::kClockChannel);
+        // Two listeners may write one channel (the weather's, also written by the
+        // snowpack's autumn): the system declares it once.
+        std::vector<std::string> declared;
+        const auto declare = [&](std::string channel)
+        {
+            if (std::ranges::find(declared, channel) != declared.end())
+                return;
+            clockSystem.Writes(channel);
+            declared.push_back(std::move(channel));
+        };
         for (const Clock::SceneListener& listener : Clock::ListenerRegistry())
         {
             for (const std::string_view channel : listener.Writes)
-                clockSystem.Writes(channel);
+                declare(std::string(channel));
             for (const RngDomain domain : listener.RngDomains)
-                clockSystem.Writes(Simulation::RngChannel(domain));
+                declare(Simulation::RngChannel(domain));
         }
         // Presentation only: it writes the state view and the engine's
         // TimeOfDayComponent, and no simulation system reads either.

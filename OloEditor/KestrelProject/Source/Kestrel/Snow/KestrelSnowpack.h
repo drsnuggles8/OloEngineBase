@@ -72,6 +72,14 @@ namespace Kestrel::Snow
     // bulk density (February sensitivity study in the snowpack contract).
     inline constexpr OloEngine::Snowpack::Parameters kAlpine{ .ColdDensity = 270, .WetDensity = 320, .AirMeltPerDegree = 120, .OverheadMelt = 1350, .ClearSkyLoss = 215 };
     [[nodiscard]] OloEngine::Snowpack::Forcing ForcingOf(const OloEngine::Climate::Hour& hour, f32 altitudeMetres);
+    // Runs the weather and the snowpack from the first of the weather component's
+    // SnowFromMonth up to the world's start date, and opens the start date's weather
+    // (#2169). The result is the snow, the weather and the Kestrel.Weather stream of a
+    // world that started on that first and ran to the start date; no other random
+    // stream is drawn from and no clock time passes. Does nothing for a world that has
+    // started, already holds weather or snow, or asks for none, so a loaded save keeps
+    // its own. Returns the days simulated.
+    u32 SimulateAutumn(OloEngine::Scene& scene);
     void Step(Field& field, const KestrelWeatherComponent& weather, const GeoReference::Frame& geo, const CalendarDate& date, u32 hour);
     // Native simulation input. No camera, visual tracks, HUD or script writes.
     bool ApplyTraffic(Field& field, const Traffic& input);

@@ -94,6 +94,7 @@ namespace Kestrel::Tests
             scene->PinGameContent();
             auto& start = Clock::Ensure(*scene);
             start.StartYear = 1960;
+            start.StartMonth = 1;
             scene->PrepareNewGameWorld({});
             auto& clock = Clock::Ensure(*scene);
             clock.Pacing.Speed = 0;

@@ -717,6 +717,7 @@ namespace OloEngine
             auto const& comp = entity.GetComponent<::Kestrel::KestrelWeatherComponent>();
             out << YAML::Key << "CloudBaseAltitudeMetres" << YAML::Value << comp.CloudBaseAltitudeMetres;
             out << YAML::Key << "CloudTopAltitudeMetres" << YAML::Value << comp.CloudTopAltitudeMetres;
+            out << YAML::Key << "SnowFromMonth" << YAML::Value << comp.SnowFromMonth;
             out << YAML::EndMap; // KestrelWeatherComponent
         }
 
@@ -729,6 +730,7 @@ namespace OloEngine
                     comp.CloudBaseAltitudeMetres = std::clamp(v, static_cast<f32>(-12000.0f), static_cast<f32>(12000.0f));
                 if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["CloudTopAltitudeMetres"], v))
                     comp.CloudTopAltitudeMetres = std::clamp(v, static_cast<f32>(-12000.0f), static_cast<f32>(12000.0f));
+                comp.SnowFromMonth = std::clamp(node["SnowFromMonth"].as<u32>(comp.SnowFromMonth), static_cast<u32>(0), static_cast<u32>(12));
             }
         }
     } // namespace
@@ -1384,6 +1386,19 @@ namespace OloEngine
                 field.Min = static_cast<f64>(-12000.0f);
                 field.HasMax = true;
                 field.Max = static_cast<f64>(12000.0f);
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "SnowFromMonth";
+                field.Type = GameFieldType::UInt;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelWeatherComponent*>(component)->SnowFromMonth; };
+                field.ReadOnly = false;
+                field.HasMin = true;
+                field.Min = static_cast<f64>(0);
+                field.HasMax = true;
+                field.Max = static_cast<f64>(12);
                 info.Fields.push_back(std::move(field));
             }
             registry.AddComponent(std::move(info));

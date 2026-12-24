@@ -387,7 +387,7 @@ namespace Kestrel::Tests
                 { "Slope_ValleyStation", beside(slope[0], 7.0f, 13.0f, 1.7f), slope[0] + glm::vec3(1.0f, 1.4f, 0.0f) },
                 { "Slope_ValleyStation_Side", beside(slope[0], 13.0f, 1.0f, 1.7f), slope[0] + up * 1.8f },
                 { "Slope_TopStation", beside(slope[1], 8.0f, 8.0f, 1.7f), slope[1] + up * 2.0f },
-                { "StartCamera", glm::vec3(362.0f, 570.0f, -1666.0f), glm::vec3(362.0f, 570.0f, -1666.0f) - strategy(glm::vec3(0.0f), 1.0f) },
+                { "StartCamera", FirstDescent::kOverlook, FirstDescent::OverlookTarget() },
             };
 
             if (!reference)

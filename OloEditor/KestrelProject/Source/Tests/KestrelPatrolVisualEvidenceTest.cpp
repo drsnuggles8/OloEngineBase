@@ -25,6 +25,7 @@
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
+#include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/SkiSchool/KestrelSkiSchool.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
@@ -79,6 +80,8 @@ namespace Kestrel::Tests
         scene->OnViewportResize(kCaptureWidth, kCaptureHeight);
         Renderer3D::OnWindowResize(kCaptureWidth, kCaptureHeight);
         scene->PinGameContent();
+        // Midwinter, with the snow of the autumn before it: runs need it to open (#2169).
+        scene->PrepareNewGameWorld({ .Seed = std::nullopt, .Data = World::MidwinterStart() });
         scene->OnRuntimeStart();
         struct StopRuntimeOnExit
         {

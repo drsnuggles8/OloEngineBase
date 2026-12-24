@@ -40,8 +40,12 @@
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Simulation/FirstDescent.h"
 #include "Kestrel/Simulation/KestrelWorld.h"
+#include "Kestrel/Snow/KestrelFairWinter.h"
+#include "Kestrel/Snow/KestrelRunSnow.h"
+#include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
+#include "Kestrel/Weather/KestrelWeather.h"
 
 #if OLO_WITH_VULKAN
 #include "Platform/Vulkan/VulkanDevice.h"
@@ -600,7 +604,13 @@ namespace Kestrel
         bool start = ui.TextField("Resort", m_TypedName, m_NameSelected, ResortSaves::kMaxResortNameCharacters);
         ui.Note("The name of your resort. You find its saves under this name.");
         ui.Spacing(20.0f);
-        ui.Note("You start in 1950, in an empty valley. In the game, F5 makes a quick save and Esc opens the menu.");
+        start |= ui.TextField("Winter", m_WinterText, m_WinterSelected, WinterNumber::kMaxDigits);
+        if (m_WinterInvalid)
+            ui.Warning("Type a number, for example 1950.");
+        ui.Note("The offered number starts with a snowy winter, any other is left to chance. The same number always brings the same weather.");
+        ui.Spacing(20.0f);
+        ui.Note("You start on 1 November 1950, in an empty valley. The lifts open on 15 December, and a run opens when it has enough snow. "
+                "In the game, F5 makes a quick save and Esc opens the menu.");
         ui.Spacing(28.0f);
         start |= ui.Entry("Start");
         const bool back = ui.Entry("Back");
@@ -612,6 +622,11 @@ namespace Kestrel
         }
         if (!start)
             return Choice::None;
+        const auto winter = WinterNumber::Parse(m_WinterText);
+        m_WinterInvalid = !winter;
+        if (!winter)
+            return Choice::None;
+        m_NewGame.Winter = winter;
         // The offered name is the number, which another game can take before this one saves.
         const std::string name = ResortSaves::CleanResortName(m_TypedName);
         m_NewGame.ResortName = name == m_OfferedName ? std::string{} : name;
@@ -681,6 +696,21 @@ namespace Kestrel
         m_OfferedName = ResortSaves::NextDefaultName();
         m_TypedName = m_OfferedName;
         m_NameSelected = true;
+        // Which winter is offered is the player's luck, outside the simulation, and always a
+        // good one (#2169).
+        std::random_device device;
+        const auto content = GameModuleHost::GetActiveContent();
+        const auto* database = content ? content->Database.get() : nullptr;
+        const auto normals = database ? Weather::ReadSliceNormals(*database) : std::nullopt;
+        if (!normals)
+            OLO_CORE_ERROR("[Playtest] The climate content is not loaded: the offered winter is any winter, not a good one");
+        const auto need = Snow::NeedOf(database, "kestrel.piste_rule.eu_blue");
+        m_WinterText = std::to_string(WinterNumber::Offer([&device]() -> u32
+                                                          { return device(); },
+                                                          [&](u64 number)
+                                                          { return !normals || Snow::IsGoodFirstWinter(*normals, number, FirstDescent::kBaseAltitudeMetres, need); }));
+        m_WinterSelected = true;
+        m_WinterInvalid = false;
         m_ShowNewGame = true;
         m_LoadError = false;
     }
@@ -1001,6 +1031,14 @@ namespace Kestrel
             // --playtest-cp1: the first new game starts with test operators at opening time.
             bool SmokeDescent = false;
             bool StartDescent = false;
+            enum class Morning : u8
+            {
+                None,
+                Due,     // a new game opens: run its clock to the morning
+                Running, // then let time go on
+            };
+            Morning NewGame = Morning::None;
+            u32 StepBudget = 0; // the clock's own, while the night runs
             bool LoadFailed = false;
             u32 DescentFrames = 0;
             bool Benchmark = false;
@@ -1126,6 +1164,7 @@ namespace Kestrel
                 }
                 s_Session->Shell.ShowLoadError(s_Session->OpeningSave);
                 s_Session->StartDescent = false;
+                s_Session->NewGame = PlaytestSession::Morning::None;
                 s_Session->LoadFailed = true;
                 return;
             }
@@ -1162,7 +1201,8 @@ namespace Kestrel
                 session.Shell.StartBenchmark();
                 QueueBenchmarkSetup(true);
                 session.Opening = true;
-                return GameAppShellRequest::Open(PlaytestShell::GameScene);
+                // Midwinter: the view the reports have always measured, with snow on it.
+                return GameAppShellRequest::OpenNewGame(PlaytestShell::GameScene, World::MidwinterStart());
             }
             if (session.LauncherFailed)
                 return GameAppShellRequest::Fail("[Playtest] Could not return to the launcher. See OloEngine.log for the report path.");
@@ -1227,13 +1267,35 @@ namespace Kestrel
                 if (!staff.Accepted || !morning.Accepted)
                     return GameAppShellRequest::Fail("[Playtest] The First Descent check's start was refused.");
             }
+            if (session.OnGame && session.NewGame != PlaytestSession::Morning::None)
+            {
+                auto& commands = running.GetGameState().Commands;
+                auto& clock = Clock::Ensure(running);
+                if (session.NewGame == PlaytestSession::Morning::Due)
+                {
+                    session.NewGame = PlaytestSession::Morning::Running;
+                    // The whole night in one step, so no dark frame is drawn.
+                    session.StepBudget = std::exchange(clock.StepBudgetMicroseconds, 0u);
+                    if (!commands.Submit(running, Clock::kAdvanceToCommand, AdvanceToCommand{ FirstDescent::kNewGameMorning, 0, 0 }).Accepted)
+                        return GameAppShellRequest::Fail("[Playtest] The new game could not start in the morning.");
+                }
+                else if (clock.State.Now >= FirstDescent::kNewGameMorning && !clock.Pacing.Advancing)
+                {
+                    // An advance ends paused; a new game runs.
+                    session.NewGame = PlaytestSession::Morning::None;
+                    clock.StepBudgetMicroseconds = session.StepBudget;
+                    const auto run = commands.Submit(running, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ clock.StartSpeed, 0 });
+                    OLO_CORE_INFO("[Playtest] The new game starts at second {} at speed {} ({})", clock.State.Now, clock.StartSpeed, run.Accepted ? "running" : run.Reason);
+                }
+            }
             if (session.OnGame && session.SmokeDescent)
             {
                 const auto* site = Construction::Find(running);
                 const auto* lifts = Lifts::Find(running);
+                const auto* clock = Clock::Find(running);
                 if (session.DescentFrames >= SmokeTestTickCount && site && site->Parcel == FirstDescent::kParcel &&
                     site->TerrainFingerprint && site->Records.IsEmpty() && lifts && lifts->Staffing == Lifts::StaffingPolicy::FixtureSatisfied &&
-                    Clock::Now(running) == FirstDescent::kMorning)
+                    clock && clock->StartMonth == 1 && clock->State.Now == FirstDescent::kMorning && Snow::Find(running))
                 {
                     OLO_CORE_INFO("[Playtest] First Descent rendered and exiting");
                     return GameAppShellRequest::Quit();
@@ -1241,16 +1303,25 @@ namespace Kestrel
             }
             if (choice == Choice::NewGame)
             {
+                const auto game = session.Shell.TakeNewGame();
                 session.OpeningSave = false;
-                session.StartDescent = session.SmokeDescent;
-                // The First Descent check plays the fixed reference, without rating and patrol.
-                session.Shell.Chose(session.SmokeDescent ? Choice::None : Choice::NewGame);
-                session.Resort.StartNew(session.Shell.TakeNewGame().ResortName);
-                return GameAppShellRequest::Open(PlaytestShell::GameScene);
+                session.Resort.StartNew(game.ResortName);
+                if (session.SmokeDescent)
+                {
+                    // The First Descent check plays the fixed reference: January, without rating and patrol.
+                    session.StartDescent = true;
+                    session.NewGame = PlaytestSession::Morning::None;
+                    session.Shell.Chose(Choice::None);
+                    return GameAppShellRequest::OpenNewGame(PlaytestShell::GameScene, World::MidwinterStart());
+                }
+                session.NewGame = PlaytestSession::Morning::Due;
+                session.Shell.Chose(choice);
+                return GameAppShellRequest::OpenNewGame(PlaytestShell::GameScene, nlohmann::json::object(), game.Winter);
             }
             if (choice == Choice::Continue)
             {
                 session.OpeningSave = true;
+                session.NewGame = PlaytestSession::Morning::None;
                 session.Shell.Chose(choice);
                 session.Resort.Continue(session.Shell.SaveSlot());
                 return GameAppShellRequest::Open(PlaytestShell::GameScene, FString(std::string_view(session.Shell.SaveSlot())));

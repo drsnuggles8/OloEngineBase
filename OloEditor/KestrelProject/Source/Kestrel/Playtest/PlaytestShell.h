@@ -9,6 +9,7 @@
 
 #include "Kestrel/Playtest/ResortSaves.h"
 #include "Kestrel/Playtest/SettingsScreen.h"
+#include "Kestrel/Playtest/WinterNumber.h"
 
 #include <array>
 #include <chrono>
@@ -116,6 +117,9 @@ namespace Kestrel
         // The resort's name. Empty: the player kept the offered one, so it is called by the
         // number it gets when it first saves.
         std::string ResortName;
+        // The number of the winter it plays, the seed of its world (#2169). Empty in a scripted
+        // check: the scene's own, the same every time.
+        std::optional<u64> Winter;
     };
 
     class PlaytestShell
@@ -327,6 +331,10 @@ namespace Kestrel
         std::string m_TypedName;
         std::string m_OfferedName;
         bool m_NameSelected = false;
+        // The page's winter number: what is typed, and what was offered (#2169).
+        std::string m_WinterText;
+        bool m_WinterSelected = false;
+        bool m_WinterInvalid = false;
         bool m_LoadError = false;
         bool m_LoadErrorFromSave = false;
         BenchmarkResult m_BenchmarkResult = BenchmarkResult::Idle;

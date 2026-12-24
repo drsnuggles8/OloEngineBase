@@ -197,6 +197,10 @@ namespace Kestrel::Content
             // The steepest sustained gradient, in percent, a piste may have and
             // still be assessed at this class.
             schema.Fields.Add(F::Number("MaxGradientPercent").Range(0.0, 200.0));
+            // The snow a run of this class needs at its thinnest place: it closes
+            // below CloseSnowCm and opens again at OpenSnowCm (#2169).
+            schema.Fields.Add(F::Integer("OpenSnowCm").Range(i64{ 3 }, i64{ 1'000 }).Optional(ContentValue::MakeInteger(30)));
+            schema.Fields.Add(F::Integer("CloseSnowCm").Range(i64{ 3 }, i64{ 1'000 }).Optional(ContentValue::MakeInteger(15)));
             schema.Fields.Add(F::Integer("MinimumWidthCm").Range(i64{ 0 }, i64{ std::numeric_limits<u32>::max() }).Optional(ContentValue::MakeInteger(0)));
             schema.Fields.Add(F::Vec4("Color").Range(0.0, 1.0).Presentation().Optional(ContentValue::MakeVec4(0.5, 0.5, 0.5, 1.0)));
             return schema;

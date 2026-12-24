@@ -97,6 +97,8 @@ olo_add_game_module(Kestrel
         Kestrel/Playtest/MenuTheme.h
         Kestrel/Presentation/CameraObstacles.cpp
         Kestrel/Presentation/CameraObstacles.h
+        Kestrel/Playtest/WinterNumber.cpp
+        Kestrel/Playtest/WinterNumber.h
         Kestrel/Presentation/GuestCrowd.cpp
         Kestrel/Presentation/GuestCrowd.h
         Kestrel/Presentation/GuestFlow.cpp
@@ -157,6 +159,8 @@ olo_add_game_module(Kestrel
         Kestrel/Simulation/KestrelSimulationComponent.h
         Kestrel/Simulation/KestrelStateDigest.cpp
         Kestrel/Simulation/KestrelStateDigest.h
+        Kestrel/Simulation/KestrelWinterAudit.cpp
+        Kestrel/Simulation/KestrelWinterAudit.h
         Kestrel/Simulation/KestrelWorld.cpp
         Kestrel/Simulation/KestrelWorld.h
         Kestrel/Simulation/KestrelSkiSchoolLab.cpp
@@ -164,6 +168,10 @@ olo_add_game_module(Kestrel
         Kestrel/SkiSchool/KestrelSkiSchool.cpp
         Kestrel/SkiSchool/KestrelSkiSchool.h
         Kestrel/SkiSchool/KestrelSkiSchoolComponent.h
+        Kestrel/Snow/KestrelFairWinter.cpp
+        Kestrel/Snow/KestrelFairWinter.h
+        Kestrel/Snow/KestrelRunSnow.cpp
+        Kestrel/Snow/KestrelRunSnow.h
         Kestrel/Snow/KestrelSnowOperations.cpp
         Kestrel/Snow/KestrelSnowOperations.h
         Kestrel/Snow/KestrelSnowpack.cpp
@@ -228,6 +236,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelCameraTest.cpp
         Tests/KestrelHudLayoutTest.cpp
         Tests/KestrelKeysTest.cpp
+        Tests/KestrelNovemberStartTest.cpp
         Tests/KestrelContentTest.cpp
         Tests/KestrelEconomyTest.cpp
         Tests/KestrelLedgerTestSupport.h
@@ -254,6 +263,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelWatchSpeedTest.cpp
         Tests/KestrelWeatherTest.cpp
         Tests/KestrelSnowOperationsTest.cpp
+        Tests/KestrelRunSnowTest.cpp
         Tests/KestrelSnowpackTest.cpp
         Tests/KestrelSnowpackBenchmark.cpp
         Tests/KestrelReputationTest.cpp

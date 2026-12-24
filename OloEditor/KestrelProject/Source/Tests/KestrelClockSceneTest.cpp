@@ -316,7 +316,8 @@ namespace Kestrel::Tests
         EXPECT_EQ(listeners[6].CloseMonth, nullptr);
         EXPECT_TRUE(listeners[6].RngDomains.empty()) << "lessons draw no random numbers";
         EXPECT_EQ(listeners[7].Name, "Snowpack");
-        EXPECT_TRUE(listeners[7].RngDomains.empty());
+        ASSERT_EQ(listeners[7].RngDomains.size(), 1u);
+        EXPECT_EQ(listeners[7].RngDomains.front(), RngDomain::Weather) << "the autumn before a new world draws the weather's days (#2169)";
 
         const auto systems = GameModuleHost::GetActive()->GetSystems();
         const auto clock = std::ranges::find(systems, Clock::kClockSystem, &GameSystemInfo::Name);

@@ -22,6 +22,7 @@
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
 #include "Kestrel/Simulation/KestrelSkiSchoolLab.h"
 #include "Kestrel/SkiSchool/KestrelSkiSchool.h"
+#include "Kestrel/Simulation/KestrelWinterAudit.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 #include "Kestrel/Weather/KestrelGeoReferenceComponent.h"
@@ -65,6 +66,7 @@ namespace Kestrel
         constexpr char kFirstBusiness[] = "kestrel.cp2.first-business";
         constexpr char kBusinessRegion[] = "kestrel.cp2.region";
         constexpr char kSkiSchoolLab[] = "kestrel.cp5.ski-school";
+        constexpr char kFirstWinter[] = "kestrel.cp2.first-winter";
 
         u32 ReadUnsigned(const Json& values, const char* key, u32 minimum, u32 maximum)
         {
@@ -72,6 +74,25 @@ namespace Kestrel
             if (!value.is_number_unsigned() || value.get<u64>() < minimum || value.get<u64>() > maximum)
                 throw std::invalid_argument(std::string(key) + " is outside its supported integer range");
             return value.get<u32>();
+        }
+
+        // The day a fixture on the start scene plays (NewWorld read it). Absent, the
+        // scene's own: the start scene's is the day a player's new game starts.
+        // Returns how many of the fixture's data fields it is.
+        sizet CheckStart(const Json& data)
+        {
+            sizet fields = 0;
+            if (data.contains("clock_start_month"))
+            {
+                (void)ReadUnsigned(data, "clock_start_month", 1, 12);
+                ++fields;
+            }
+            if (data.contains("snow_from_month"))
+            {
+                (void)ReadUnsigned(data, "snow_from_month", 0, 12);
+                ++fields;
+            }
+            return fields;
         }
 
         constexpr u32 kNetworkColumns = 24;
@@ -513,7 +534,7 @@ namespace Kestrel
         void PrepareFirstDescent(Scene& scene, const Json& fixture, const Json& config)
         {
             if (fixture.at("version") != 1 || fixture.at("scene") != "Scenes/KestrelStart.olo" ||
-                fixture.at("data").size() != 1 ||
+                fixture.at("data").size() != 1 + CheckStart(fixture.at("data")) ||
                 (!config.empty() && config.size() != 2))
                 throw std::invalid_argument("First Descent requires the playable start scene and a day or speed configuration.");
             (void)ReadUnsigned(fixture.at("data"), "clock_rate", 3600, 3600);
@@ -774,7 +795,7 @@ namespace Kestrel
         // the bottom station.
         void PrepareFirstBusiness(Scene& scene, const Json& fixture, const Json& config)
         {
-            if (fixture.at("scene") != "Scenes/KestrelStart.olo" || fixture.at("data").size() != 1)
+            if (fixture.at("scene") != "Scenes/KestrelStart.olo" || fixture.at("data").size() != 1 + CheckStart(fixture.at("data")))
                 throw std::invalid_argument("First Business requires the playable start scene.");
             (void)ReadUnsigned(fixture.at("data"), "clock_rate", 3600, 10'000'000);
             const u32 restaurantDay = ReadUnsigned(config, "restaurant_day", 0, 100);
@@ -791,6 +812,24 @@ namespace Kestrel
             ApplyNetworkEdit(scene, Construction::kTest, Construction::ObjectCommand{ restaurant });
             AdvanceLab(scene, Clock::Now(scene) + site->TestDurationSeconds);
             ApplyNetworkEdit(scene, Construction::kOpen, Construction::ObjectCommand{ restaurant });
+        }
+
+        // A new game's first winter (#2169): the start scene on its own start date, the
+        // First Descent tow and piste built and opened on the first morning, and no
+        // player after that. The lifts open with the season whatever the snow, which is
+        // the dearest thing a player can do in a late winter. `loan` draws that many
+        // whole units of the bank's credit line on the first morning, unspent.
+        void PrepareFirstWinter(Scene& scene, const Json& fixture, const Json& config)
+        {
+            if (fixture.at("scene") != "Scenes/KestrelStart.olo" || fixture.at("data").size() != 1 + CheckStart(fixture.at("data")))
+                throw std::invalid_argument("First Winter requires the playable start scene.");
+            (void)ReadUnsigned(fixture.at("data"), "clock_rate", 3600, 10'000'000);
+            const u32 loan = ReadUnsigned(config, "loan", 0, 1'000'000);
+            BuildFirstDescent(scene, /*testStaffing=*/false);
+            ReadBusiness(scene, fixture, config, { "loan" });
+            if (loan > 0)
+                ApplyNetworkEdit(scene, Economy::kDrawLoanCommand,
+                                 Economy::DrawLoanCommand{ ContentRef::FromId("kestrel.loan.bank_credit"), Ledger::ToMinorUnits(loan) });
         }
 
         // The representative region of the guest ladder, run as a business: demand
@@ -1043,12 +1082,13 @@ namespace Kestrel
                 series[key] = Guests::CensusOf(*guests).Present;
         }
 
-        // The start scene as the editor and a new game open it: the fixture names
-        // the scene, and NewWorld (which already ran) is the whole preparation.
+        // The start scene as the editor and a new game open it, or on the day the
+        // fixture states: the fixture names the scene, and NewWorld (which already
+        // ran) is the whole preparation.
         void PrepareStart(const Json& fixture, const Json& config)
         {
-            if (fixture.at("version") != 1 || !fixture.contains("scene") || !fixture.at("data").empty() || !config.empty())
-                throw std::invalid_argument("the KESTREL start fixture names a scene and has empty data and configuration data");
+            if (fixture.at("version") != 1 || !fixture.contains("scene") || fixture.at("data").size() != CheckStart(fixture.at("data")) || !config.empty())
+                throw std::invalid_argument("the KESTREL start fixture names a scene, states at most its start day and has empty configuration data");
         }
 
         void Prepare(Scene& scene, const Json& fixture, const Json& config, u64)
@@ -1068,6 +1108,8 @@ namespace Kestrel
                 return PrepareBusinessRegion(scene, fixture, config);
             if (id == kSkiSchoolLab)
                 return PrepareSkiSchool(scene, fixture, config);
+            if (id == kFirstWinter)
+                return PrepareFirstWinter(scene, fixture, config);
             const bool network = id == "kestrel.cp0.piste-network";
             const bool weather = id == kWeatherFixture;
             const u64 version = weather ? 2 : 1;
@@ -1134,7 +1176,9 @@ namespace Kestrel
         {
             if (fixture.at("id") == kGuestsFixture || fixture.at("id") == kFirstDescent)
                 return ObserveGuests(scene, metrics);
-            if (fixture.at("id") == kFirstBusiness || fixture.at("id") == kBusinessRegion)
+            if (fixture.at("id") == kFirstWinter)
+                WinterAudit::Observe(scene, metrics);
+            if (fixture.at("id") == kFirstBusiness || fixture.at("id") == kBusinessRegion || fixture.at("id") == kFirstWinter)
                 return BusinessAudit::Observe(scene, metrics);
             if (fixture.at("id") == kSkiSchoolLab)
             {
@@ -1206,7 +1250,8 @@ namespace Kestrel
             }
             const auto ledgerIssue = ledger ? Ledger::CheckInvariants(*ledger) : "fixture ledger missing";
             // The probe fixtures queue one Scheduled event, due after the first tick.
-            const bool scheduled = clock && clock->State.NextSequence > 1;
+            // The economy schedules its own, such as a warning before bankruptcy.
+            const bool scheduled = clock && probeCount > 0 && clock->State.NextSequence > 1;
             const bool clockValid = clock && !clock->Rate.ConfigErrorReported && (config.contains("speed") || !clock->Rate.Saturated) &&
                                     (!scheduled || clock->State.Delivered[static_cast<sizet>(ClockEventClass::Scheduled)] ==
                                                        static_cast<u64>(clock->State.Now >= clock->TickSeconds));
@@ -1226,14 +1271,21 @@ namespace Kestrel
                                                       : Json("no completed ride and descent from native demand");
                 }
             }
-            else if (fixture.at("id") == kFirstBusiness || fixture.at("id") == kBusinessRegion)
+            else if (fixture.at("id") == kFirstBusiness || fixture.at("id") == kBusinessRegion || fixture.at("id") == kFirstWinter)
             {
                 InspectLifts(scene, metrics, invariants, false);
                 InspectGuests(scene, Json::object(), metrics, invariants);
                 BusinessAudit::Inspect(scene, config, metrics, invariants);
                 ReputationAudit::Inspect(scene, metrics, invariants);
+                if (fixture.at("id") == kFirstWinter)
+                    WinterAudit::Inspect(scene, metrics, invariants);
                 const auto* guests = Guests::Find(scene);
-                invariants["native_demand"] = guests && guests->Sources.IsEmpty() ? Json(true) : Json("a test arrival source replaced the resort's own demand");
+                // The first guest makes the guest state. A winter whose run never had the
+                // snow to open has none, and that is an answer, not a fault (#2169).
+                const bool closedAllWinter = !guests && fixture.at("id") == kFirstWinter && WinterAudit::NoRunEverOpened(metrics);
+                if (closedAllWinter)
+                    invariants["guests_conserved"] = true;
+                invariants["native_demand"] = closedAllWinter || (guests && guests->Sources.IsEmpty()) ? Json(true) : Json("a test arrival source replaced the resort's own demand");
                 const auto* lifts = Lifts::Find(scene);
                 invariants["paid_operators"] = lifts && lifts->Staffing == Lifts::StaffingPolicy::Required ? Json(true) : Json("test staffing replaced paid operators");
             }

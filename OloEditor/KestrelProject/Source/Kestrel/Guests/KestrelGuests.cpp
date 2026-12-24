@@ -50,8 +50,7 @@ namespace Kestrel::Guests
         // mislabelled descent safer. Faster travel compounds the other risks.
         const u32 challenge = Tuning::kRankChallenge[std::min(rank, 3u)];
         const u32 mismatch = challenge - std::min(skill, challenge);
-        constexpr std::array<u32, 7> kSurfaceRisk{ 5, 2, 1, 3, 6, 3, 2 };
-        return (500 + 8 * mismatch) * kSurfaceRisk[static_cast<u8>(surface)] * std::clamp(speed, 500u, 2'000u) / 1'000;
+        return (500 + 8 * mismatch) * Tuning::kSurfaceRisk[static_cast<u8>(surface)] * std::clamp(speed, 500u, 2'000u) / 1'000;
     }
 
     bool Crashes(u32 skill, u32 rank, Snow::Quality surface, u32 speed, u32 roll)
@@ -336,10 +335,11 @@ namespace Kestrel::Guests
             // corridor is edited under it.
             guest.Destination = context.Guests.Routing.NodeIds[static_cast<i32>(segment.To)];
             guest.Since = at;
-            guest.WakeAt = at + SpeedTravel(guest, segment.Travel);
             const Snow::Quality surface = SkiSurface(context, segment, guest.Id);
+            const auto snow = static_cast<sizet>(surface);
+            guest.WakeAt = at + std::max<u64>(1, SpeedTravel(guest, segment.Travel) * Tuning::kSurfaceTravel[snow] / 1'000);
             const i32 fit = RunMood(guest, segment.AssessedRank);
-            const i32 quality = fit - (surface == Snow::Quality::Ice ? 8 : 0);
+            const i32 quality = fit + Tuning::kSurfaceMood[snow];
             if (quality < 0)
             {
                 guest.Day.PoorRun = segment.Id;

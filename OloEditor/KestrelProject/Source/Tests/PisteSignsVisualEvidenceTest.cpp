@@ -228,11 +228,14 @@ namespace Kestrel::Tests
         auto meadow = FirstDescent::Run(*scene, *built);
         Rename(meadow, kUmlaut);
         ASSERT_NO_FATAL_FAILURE(Build(*scene, meadow));
+        // Centimetres to the west and up the slope from the base.
+        const auto fromBase = [](i32 west, i32 north)
+        { return Net::Point{ FirstDescent::kBase.X - west, FirstDescent::kBase.Z - north }; };
         const u64 meadowRun = site->Records.Last().Id;
         const Net::Id bend = site->Records.Last().Trail.FirstNode + 1;
-        ASSERT_NO_FATAL_FAILURE(Build(*scene, Sketch(kShort, "kestrel.piste_rule.eu_red", built->Top, { { 34'200, -207'000 }, { 30'200, -207'000 }, { 30'200, -190'000 } })));
+        ASSERT_NO_FATAL_FAILURE(Build(*scene, Sketch(kShort, "kestrel.piste_rule.eu_red", built->Top, { FirstDescent::kTowTop, fromBase(-4'000, 25'400), fromBase(-4'000, 8'400) })));
         const u64 shortRun = site->Records.Last().Id;
-        ASSERT_NO_FATAL_FAILURE(Build(*scene, Sketch(kLong, "kestrel.piste_rule.eu_black", bend, { { 38'100, -207'000 }, { 43'000, -200'000 }, { 43'000, -186'000 } })));
+        ASSERT_NO_FATAL_FAILURE(Build(*scene, Sketch(kLong, "kestrel.piste_rule.eu_black", bend, { FirstDescent::kRun[1], fromBase(8'800, 18'400), fromBase(8'800, 4'400) })));
         const u64 longRun = site->Records.Last().Id;
         ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kPlace, FirstDescent::Restaurant(*scene)));
         const u64 restaurant = site->Records.Last().Id;
@@ -249,7 +252,7 @@ namespace Kestrel::Tests
         for (u64 day = kFirstDay; day < kFirstDay + 40 && !clear; ++day)
         {
             ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, day * kDay + kHour, 0));
-            const auto sky = Weather::Sample(*scene, { 342.0f, 0.0f, -1'816.0f });
+            const auto sky = Weather::Sample(*scene, { FirstDescent::Metres(FirstDescent::kBase).x, 0.0f, FirstDescent::Metres(FirstDescent::kBase).y });
             ASSERT_TRUE(sky);
             clear = sky->CloudFraction < 0.2f && Climate::Kind(*sky) == Climate::Precipitation::None;
         }
@@ -319,7 +322,7 @@ namespace Kestrel::Tests
             }
         };
         const glm::vec3 up(0, 1, 0);
-        const View first{ "First", { 342.0f, 700.0f, -1'700.0f }, { 342.0f, 600.0f, -1'900.0f } };
+        const View first{ "First", FirstDescent::kOverlook, FirstDescent::OverlookTarget() };
         ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
                                              { frame(first); }));
         ASSERT_GE(signs.Signs.Posts.Num(), 3);
@@ -439,7 +442,7 @@ namespace Kestrel::Tests
         strategy("Rope_2_Strategy40m", rope.Position, 40.0f);
         strategy("Top_Strategy30m", signs.Signs.Posts[0].Position, 30.0f);
         strategy("Top_Strategy120m", signs.Signs.Posts[0].Position, 120.0f);
-        strategy("Resort_Strategy300m", { 365.0f, signs.Signs.Posts[0].Position.y, -1'960.0f }, 300.0f);
+        strategy("Resort_Strategy300m", { FirstDescent::Metres(FirstDescent::kBase).x - 23.0f, signs.Signs.Posts[0].Position.y, FirstDescent::Metres(FirstDescent::kBase).y - 144.0f }, 300.0f);
 
         const auto directory = ProjectDirectory().parent_path() / "assets/tests/visual/signs";
         const auto shoot = [&](const View& view, const std::string& suffix)

@@ -203,9 +203,24 @@ namespace Kestrel.UI
             TheLegendsNotesTakeTheRoomThePanelLeaves();
             AClickMeansTheRowThatWasPressed();
             ThePatrolSaysWhatIsMostUrgent();
+            ARunWithoutSnowSaysWhatItNeedsAndWhenItUsuallyOpens();
             ThemeChecks.Run();
             if (s_Failures.Length > 0)
                 throw new InvalidOperationException("KestrelHud seam checks failed:\n" + s_Failures);
+        }
+
+        private static void ARunWithoutSnowSaysWhatItNeedsAndWhenItUsuallyOpens()
+        {
+            var open = new InfoPanelContent("Larch Meadow", "Piste", new StatusBadge(">", "Open", BadgeTone.Good), "Open\nConnected\nCtrl+L close", "Detail");
+            var thin = SnowServiceView.WithSnow(open, BuildingLifecycle.Open, BuildingClosures.None, 2, 125, 200, 20);
+            ExpectEqual("Closed for now: not enough snow", thin.Badge.Label, "the badge names the reason");
+            ExpectEqual("Closed for now: not enough snow\n12 of 20 cm of packed snow at the thinnest place\nUsually opens in about 3 weeks\nCtrl+L close",
+                        thin.Summary, "what it needs, when, and the controls");
+            var deep = SnowServiceView.WithSnow(open, BuildingLifecycle.Open, BuildingClosures.None, 1, 450, 200, 0);
+            ExpectEqual(BadgeTone.Good, deep.Badge.Tone, "enough snow leaves the run open");
+            ExpectEqual(open.Summary + "\n45 cm of packed snow at the thinnest place", deep.Summary, "an open run shows its snow");
+            var closed = SnowServiceView.WithSnow(open, BuildingLifecycle.Closed, BuildingClosures.None, 2, 0, 200, 0);
+            ExpectEqual("Open", closed.Badge.Label, "a run the player has not opened keeps its own state");
         }
 
         // The lift panel's test bar reads the site's test duration, not the first countdown it saw:

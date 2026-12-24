@@ -22,6 +22,8 @@
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
+#include "Kestrel/Weather/KestrelWeather.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
 
 #include "OloEngine/Accessibility/AccessibilitySettings.h"
 #include "OloEngine/Containers/Array.h"
@@ -393,7 +395,7 @@ namespace Kestrel::World
 
         bool ReadBase(glm::vec2* center, f32* radius)
         {
-            *center = glm::vec2(FirstDescent::kBase.X, FirstDescent::kBase.Z) / 100.0f;
+            *center = FirstDescent::Metres(FirstDescent::kBase);
             *radius = FirstDescent::kRadius / 100.0f;
             const auto* scene = ScriptEngine::GetSceneContext();
             const auto* site = scene ? Construction::Find(*scene) : nullptr;
@@ -417,6 +419,11 @@ namespace Kestrel::World
         }
     } // namespace
 
+    Json MidwinterStart()
+    {
+        return { { "clock_start_month", 1 }, { "snow_from_month", 10 } };
+    }
+
     void NewWorld(Scene& scene, const GameNewWorldParams& params)
     {
         const Json& data = params.Data.is_object() ? params.Data : Json::object();
@@ -430,8 +437,12 @@ namespace Kestrel::World
         // crew (#1857), on; without it the scene decides.
         const auto reputation = ReadOptional(data, "reputation", 0, 1);
         const auto patrol = ReadOptional(data, "patrol", 0, 1);
-        if (const auto* existing = Clock::Find(scene); (month || year) && existing && (existing->State.Now != 0 || existing->State.StartDelivered))
-            throw std::invalid_argument("clock_start_month and clock_start_year apply to a clock that has not started");
+        const auto snowFrom = ReadOptional(data, "snow_from_month", 0, 12);
+        if (const auto* existing = Clock::Find(scene); (month || year || snowFrom) && existing && (existing->State.Now != 0 || existing->State.StartDelivered))
+            throw std::invalid_argument("clock_start_month, clock_start_year and snow_from_month apply to a clock that has not started");
+        KestrelWeatherComponent* weather = Weather::Find(scene);
+        if (snowFrom.value_or(0) != 0 && !weather)
+            throw std::invalid_argument("snow_from_month needs a scene with KESTREL weather");
         if (month || year)
         {
             // The authored day with the new month and year must be a date (29 February
@@ -456,6 +467,8 @@ namespace Kestrel::World
             clock.StartMonth = static_cast<u32>(*month);
         if (year)
             clock.StartYear = static_cast<i32>(*year);
+        if (snowFrom && weather)
+            weather->SnowFromMonth = static_cast<u32>(*snowFrom);
 
         OpenBook(scene, clock, capital);
         // The research record exists from the first instant, empty (#1752).

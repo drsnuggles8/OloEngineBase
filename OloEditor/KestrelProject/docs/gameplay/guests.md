@@ -144,6 +144,20 @@ travel time. Ice has six times the risk of packed snow. At entry the skier sampl
 even counts). The routing cache holds the absolute position only. The live column and wear at the
 current refinement level determine surface quality. Missing fields and off-map samples use packed
 snow. A bare cell remains bare.
+
+The surface also changes the time down and the mood of the run (`Guests::Tuning`, proposals of #2169):
+
+| Snow | Falls | Time | Mood |
+|---|---|---|---|
+| Packed | 1 | 100 % | 0 |
+| Powder | 2 | 115 % | +3 |
+| Wet | 2 | 110 % | −2 |
+| Crud | 3 | 120 % | −3 |
+| Slush | 3 | 130 % | −5 |
+| Ice | 6 | 110 % | −8 |
+
+A run without [enough snow](snowpack.md#runs-need-snow) is closed, so guests plan around it.
+
 One crash in ten causes injury under the proposed tuning. An injured skier leaves occupancy at the
 end of the run and receives unconditional abstract recovery (`Injured`). This keeps accident response
 ([G-09](guests-and-networks.md#g-09), G-14) separate from a stranded guest's recovery. In a resort with a

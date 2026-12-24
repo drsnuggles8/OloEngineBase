@@ -108,6 +108,8 @@ IDs `kestrel.piste_rule.*`. File: `PisteRules.olocontent`. A difficulty class of
 | `Convention` | case-sensitive identifier string | names the regional convention. All three of a piste's rules must share the same nonempty identifier. |
 | `Rank` | integer 1–10 | easiest first within the convention |
 | `MaxGradientPercent` | number 0–200 | the steepest sustained gradient the class allows |
+| `OpenSnowCm` | integer 3–1000 | optional, default 30. A run closed for want of snow opens again when its thinnest place holds this much |
+| `CloseSnowCm` | integer 3–1000 | optional, default 15. An open run closes before the morning's opening when its thinnest place holds less. A value above `OpenSnowCm` counts as `OpenSnowCm` |
 | `MinimumWidthCm` | unsigned 32-bit integer | optional, default 0 selects a caller-supplied threshold. A positive value imposes a minimum for the rating class. |
 | `Color` | vec4, each 0–1 | presentation; optional |
 

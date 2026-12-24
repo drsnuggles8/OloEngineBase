@@ -23,7 +23,7 @@ Each system saves its component in its own block, and each block also refuses a 
 | Guests | `KestrelGuestsComponent` | 2 | [guests](../gameplay/guests.md) |
 | Ski patrol: crew, open calls, sweeps and response times, when switched on | `KestrelPatrolComponent` | 1 | [ski patrol](../gameplay/patrol.md#save-and-digest) |
 | Ski school: lesson price, instructors, today's pupils | `KestrelSkiSchoolComponent` | 1 | [ski school](../gameplay/ski-school.md#save-and-digest) |
-| Snow, refinement, fluxes, grooming orders and stored water | `KestrelSnowpackComponent` | 3 | [snowpack](../gameplay/snowpack.md) |
+| Snow, refinement, fluxes, grooming orders and stored water | `KestrelSnowpackComponent` | 4 | [snowpack](../gameplay/snowpack.md) |
 | Weather | `KestrelWeatherComponent` | 2 | [weather](climate-weather.md) |
 | Geographic reference | `KestrelGeoReferenceComponent` | none of its own | — |
 
@@ -31,7 +31,7 @@ The world's content IDs and fingerprint travel in the engine's `GameContent` blo
 
 ## The KESTREL save version
 
-`Kestrel::kSaveVersion` (`KestrelModule.h`, now 16) is the version of all those blocks together. A PR changing, adding or removing blocks normally bumps it once. The owner requested a second bump in [the #1737 history review](https://github.com/drsnuggles8/OloEngineBase/pull/2029#discussion_r4903585161) so the earlier snowpack prototype is refused. The table in `KestrelSaveResume.EveryBlockVersionChangeBumpsTheKestrelSaveVersion` pins every block's version and fails until the bump is made.
+`Kestrel::kSaveVersion` (`KestrelModule.h`, now 17) is the version of all those blocks together. A PR changing, adding or removing blocks normally bumps it once. The owner requested a second bump in [the #1737 history review](https://github.com/drsnuggles8/OloEngineBase/pull/2029#discussion_r4903585161) so the earlier snowpack prototype is refused. The table in `KestrelSaveResume.EveryBlockVersionChangeBumpsTheKestrelSaveVersion` pins every block's version and fails until the bump is made.
 
 | KESTREL save version | Change |
 |---|---|
@@ -51,6 +51,7 @@ The world's content IDs and fingerprint travel in the engine's `GameContent` blo
 | 14 | Signs block 1 holds the signs the player moved or removed (#2186). Lift block 3 keeps the seat the front of a queue was offered and missed (#2191) |
 | 15 | Reputation block 1 (#1860); ski patrol block 1 and a guest's injury states (#1857); ski school block 1 and a saved guest in a lesson (#1859) |
 | 16 | Construction block 9 stores the level ground under buildings and lift stations: a list of terrain deltas and the ground sources of each record, the ground cleared of trees at lift stations, and the resolution of the pinned terrain (#2157) |
+| 17 | Snowpack block 4 adds each run's snow at its thinnest place, whether that keeps it closed and the estimate of its opening (#2169) |
 
 The save records the module's name and save version twice:
 - **in the file header,** with a hash of the content the world is pinned to: so the load list marks an incompatible save, with the reason, without reading its payload, and a save about to overwrite such a file keeps a copy;

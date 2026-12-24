@@ -41,5 +41,6 @@ namespace Kestrel
     //     signs 1 (moved and removed signs, #2186), and lifts 3 (the seat the front of the
     //     queue missed, #2191).
     // 16: construction 9 (level pads: several deltas a record, ground sources, #2157).
-    inline constexpr u32 kSaveVersion = 16;
+    // 17: snowpack 4 (whether each run has the snow it needs, #2169).
+    inline constexpr u32 kSaveVersion = 17;
 } // namespace Kestrel

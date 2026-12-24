@@ -9,6 +9,7 @@
 #include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Simulation/FirstDescent.h"
 #include "Kestrel/SkiSchool/KestrelSkiSchool.h"
+#include "Kestrel/Snow/KestrelRunSnow.h"
 #include "Kestrel/Time/KestrelCalendar.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -705,6 +706,8 @@ namespace Kestrel::Guests
             if (SkiSchool::CanTeach(scene, school))
                 Mix(liftKey, school.Id);
         }
+        // Runs that opened or closed for snow since.
+        Mix(liftKey, Snow::RunCoverKey(scene));
         const auto* clock = Clock::Find(scene);
         cache.Phase = static_cast<u8>(Calendar::PhaseAt(at, clock ? Clock::ConfigOf(*clock) : CalendarConfig{}));
         if (cache.Valid && cache.NetworkRevision == network && cache.ConstructionRevision == construction && cache.Content == fingerprint &&

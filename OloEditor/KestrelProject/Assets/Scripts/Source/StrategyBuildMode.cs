@@ -231,7 +231,9 @@ namespace Kestrel
         /// <summary>Whether a tool was active when this tick's input arrived.</summary>
         public bool ToolActiveBeforeInput { get; private set; }
 
-        internal const float OpeningDistance = 500;
+        internal const float OpeningDistance = 620;
+        // The valley opens over the base with the mountains behind it, not on the slope at its feet.
+        private const float OpeningYaw = (float)System.Math.PI, OpeningPitch = 0.45f;
         private Vector3 m_Focus;
 
         /// <summary>Turns the camera to a place on the mountain, at the opening view's distance. A look, not
@@ -243,10 +245,10 @@ namespace Kestrel
         }
 
         /// <summary>Looks at the opening view's place from <paramref name="distance"/> metres.</summary>
-        internal void ViewFrom(float distance) => ViewFrom(distance, m_Focus);
+        internal void ViewFrom(float distance) => ViewFrom(distance, m_Focus, m_Valley ? OpeningYaw : 0, m_Valley ? OpeningPitch : 1.0f);
 
         /// <summary>Looks at a place, in metres from the scene's origin, from <paramref name="distance"/> metres.</summary>
-        private void ViewFrom(float distance, Vector3 place)
+        private void ViewFrom(float distance, Vector3 place, float yaw = 0, float pitch = 1.0f)
         {
             m_Camera ??= new StrategyCamera(this, new StrategyCameraSettings
             {
@@ -257,14 +259,14 @@ namespace Kestrel
                 GroundBottom = GroundBottom,
                 GroundTop = GroundTop
             });
-            m_Camera.LookFrom(place, 0, 1.0f, distance);
+            m_Camera.LookFrom(place, yaw, pitch, distance);
         }
 
         private void OnCreate()
         {
             m_Terrain = FindEntityByName("Prototype Massif");
             m_Valley = InternalCalls.Construction_GetBase(out m_Base, out m_AccessRadius);
-            var focus = m_Valley ? new Vector2(m_Base.X + 20, m_Base.Y - 120) : Vector2.Zero;
+            var focus = m_Valley ? new Vector2(m_Base.X, m_Base.Y + 60) : Vector2.Zero;
             float height = TryTerrainRay(new Vector3(focus.X, GroundTop, focus.Y), s_Down, GroundTop - GroundBottom,
                                          out RaycastHit start) ? start.Position.Y : 150;
             m_Focus = new Vector3(focus.X, height, focus.Y);

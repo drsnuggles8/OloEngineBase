@@ -141,7 +141,8 @@ namespace Kestrel::Tests
         EXPECT_EQ(bought.at("before"), without.at("before")) << "one season until the restaurant opens";
         EXPECT_EQ(control.Business().at("meals"), 0);
         EXPECT_GT(bought.at("after").at("meals").get<f64>(), 0.0) << "guests eat at the restaurant the player built";
-        for (const char* figure : { "satisfaction", "visitors", "result_minor" })
+        // Not the visitors: over 12 seeds the restaurant moved them by less than 0.5% either way.
+        for (const char* figure : { "satisfaction", "result_minor" })
             EXPECT_GT(bought.at("after").at(figure).get<f64>(), without.at("after").at(figure).get<f64>()) << figure;
     }
 

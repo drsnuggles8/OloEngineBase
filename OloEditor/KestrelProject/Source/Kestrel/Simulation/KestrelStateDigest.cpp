@@ -129,7 +129,7 @@ namespace Kestrel::StateDigest
             "Pupils:u64[Guest:u64,School:u64,Paid:i64,SkillBefore:u16,Gain:u16,Place:u16,State:u8];"
             "Kestrel.Snowpack:Present:u8,Splits:i32[i32],Cells[1600+15*Splits]:Fresh:i32,Old:i32,Liquid:i32,Crust:i32,"
             "FreshDensity:i32,OldDensity:i32,Temperature:i32,DryHours:i32,Wear:i32,"
-            "Operations:i32[Id:u64,Asset:u64,Kind:u32,Priority:u32,Result:u32,Water:u64,Units:i32,WetTenths:i32,Cost:i64],"
+            "Operations:i32[Id:u64,Asset:u64,Kind:u32,Priority:u32,Result:u32,Water:u64,Units:i32,WetTenths:i32,Cost:i64,Cover:u32,SnowMm:i32,OpensInDays:i32],"
             "Hours:u64,Drainage:u64[1600],Wind[min(Hours,72)][1600]:Incoming:u32,Outgoing:u32;"
             "Kestrel.Weather:HasGeoReference:u8,LatitudeDegrees:f32,LongitudeDegrees:f32,BaseElevationMetres:f32,"
             "NorthOffsetDegrees:f32,MirrorAzimuth:u8,HasAuthoredOrigin:u8,AuthoredOrigin:f32[3],Present:u8,DayStart:u64,TriedClimateLoad:u8,"
