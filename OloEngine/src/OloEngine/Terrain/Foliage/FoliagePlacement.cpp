@@ -441,7 +441,7 @@ namespace OloEngine::FoliagePlacement
         out.Reset();
         const f32 spacing = layer.Density > 0.0f ? SpacingForDensity(layer.Density) : 1.0f;
         const TArray<CellWindow> all{ CellWindow{ glm::uvec2(0u), glm::uvec2(static_cast<u32>(std::ceil(worldSizeX / spacing)),
-                                                                          static_cast<u32>(std::ceil(worldSizeZ / spacing))) } };
+                                                                             static_cast<u32>(std::ceil(worldSizeZ / spacing))) } };
         GenerateCells(layer, layerIndex, heights, resolution, masks, worldSizeX, worldSizeZ, heightScale, all, out, keepCleared);
     }
 

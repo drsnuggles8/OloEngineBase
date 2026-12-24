@@ -138,7 +138,7 @@ namespace OloEngine
         f32 Height = 1.0f;
         glm::vec3 Tint{ 1.0f };
         f32 WindPhase = 0.0f;
-        f32 Seed = 0.0f; // the plant's own draw in [0, 1) for hand-overs and thinning
+        f32 Seed = 0.0f;          // the plant's own draw in [0, 1) for hand-overs and thinning
         glm::vec3 GroundNormal{}; // under a tuft of ground cover; zero for any other plant
     };
 

@@ -1220,7 +1220,7 @@ namespace OloEngine
             FFoliageResidentTable Table;
         };
         std::map<i32, FCoverLayer> m_Cover; // by layer index; every other layer is in m_Table
-        u64 m_CoverRevision = 0;             // counts what m_Cover uploaded
+        u64 m_CoverRevision = 0;            // counts what m_Cover uploaded
         [[nodiscard]] const FFoliageResidentTable& TableOf(i32 layer) const;
         TArray<FoliageLayer> m_CoverLayers; // what m_Cover was grown from
         u32 m_PublishedResolution = 0;
