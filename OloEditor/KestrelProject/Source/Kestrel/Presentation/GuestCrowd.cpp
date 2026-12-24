@@ -1909,11 +1909,11 @@ namespace Kestrel::GuestCrowd
             return true;
         }
 
-        // Steps on foot: the Shuffle clip until the walking ones are in the game (#1748). At
-        // the watch speed a step is as long as the way it covers.
         // Whoever lies on a sled is this far above the snow.
         constexpr f32 kSledHeight = 0.28f;
 
+        // Steps on foot: the Shuffle clip until there is a walking one. At the watch speed a
+        // step is as long as the way it covers.
         void Step(f32 walked, bool watching, f32 animation, u64 id, Proxy& out)
         {
             constexpr f32 kStride = 0.55f;
@@ -1946,6 +1946,7 @@ namespace Kestrel::GuestCrowd
             const bool back = left < gone;
             const f32 yaw = back ? YawOf(-way) : YawOf(way);
             Standing(stand->Position + way * (length > 1e-3f ? done / length : 0.0f), MixAngle(stand->Yaw, yaw, Ease(done / 1.0f)), animation, guest.Id, out);
+            OnSnow(SnowBy(world, guest.Where).Normal(out.Position), out);
             if (done > 0.0f)
                 Step(back ? outside - done : done, world.Watching, animation, guest.Id, out);
             return true;
@@ -1979,6 +1980,8 @@ namespace Kestrel::GuestCrowd
             }
             out.Ground = figure->Up;
             out.Upright = figure->Pose == ValleyVisuals::Look::Lie ? 0.0f : 1.0f;
+            if (guest.About == Guests::Errand::Opening)
+                OnSnow(SnowBy(world, guest.Home).Normal(out.Position), out);
             return true;
         }
 
