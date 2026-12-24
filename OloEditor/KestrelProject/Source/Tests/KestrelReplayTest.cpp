@@ -1919,6 +1919,7 @@ namespace Kestrel::Tests
         prepared->OnRuntimeStop();
     }
 
+#ifdef OLO_PLATFORM_WINDOWS // the shell is built only there
     // What the menu opens on the one start scene (owner, 2026-12-23): a new game has a
     // reputation and a ski patrol, which hires, pays and counts; what opens without that choice
     // (the First Descent check, the benchmark) has neither. A save keeps what its game had,
@@ -1962,6 +1963,7 @@ namespace Kestrel::Tests
             scene->OnRuntimeStop();
         }
     }
+#endif
 
     // ── Save and resume through the save file (#1755) ─────────────────────────
 
