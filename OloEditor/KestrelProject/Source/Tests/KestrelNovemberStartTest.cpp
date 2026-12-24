@@ -17,6 +17,7 @@
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Playtest/NewGameMorning.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
@@ -420,6 +421,40 @@ namespace Kestrel::Tests
                                                       { return count > 0; });
         ASSERT_NE(firstGuests, visitors.end());
         EXPECT_GE(firstGuests - visitors.begin(), 44) << "nobody comes before the season opens on 15 December";
+    }
+
+    // The clock jumps from midnight to the first morning; the sun must not be seen running after it. The
+    // player's own advance keeps its running sun.
+    TEST(KestrelNovemberStart, TheFirstMorningIsLightFromItsFirstFrame)
+    {
+        auto scene = NewGame();
+        const auto frame = [&]
+        { scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); };
+        frame();
+        auto suns = scene->GetAllEntitiesWith<TimeOfDayComponent>();
+        ASSERT_NE(suns.begin(), suns.end());
+        const auto& sun = suns.get<TimeOfDayComponent>(*suns.begin());
+        ASSERT_LT(sun.m_TimeOfDayHours, 1.0f) << "a world begins at midnight";
+        const auto& clock = *Clock::Find(*scene);
+        const auto calendarHour = [&]
+        { return static_cast<f32>(Clock::Now(*scene) % kSecondsPerDay) / 3600.0f; };
+
+        NewGameMorning morning;
+        morning.Await();
+        for (u32 i = 0; i < 100 && morning.IsPending(); ++i)
+        {
+            ASSERT_TRUE(morning.Frame(*scene));
+            frame();
+            EXPECT_NEAR(sun.m_TimeOfDayHours, calendarHour(), 0.05f) << "frame " << i << " shows another hour than the clock's";
+        }
+        ASSERT_FALSE(morning.IsPending());
+        EXPECT_GE(Clock::Now(*scene), FirstDescent::kNewGameMorning);
+        EXPECT_EQ(clock.Pacing.Speed, clock.StartSpeed) << "a new game runs";
+
+        const u64 noon = 12 * 3600;
+        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, noon));
+        EXPECT_LT(sun.m_TimeOfDayHours, 11.0f) << "the sun of an ordinary advance runs, it does not jump";
+        EXPECT_TRUE(clock.Rate.SolarHandoff);
     }
 
     // Prints what a player's first open days are like, hour by hour: who comes, who waits and how long.
