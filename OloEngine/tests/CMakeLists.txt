@@ -52,6 +52,11 @@ add_executable(OloEngine-Tests
 		# --olo-crash-dump-dir: the crash reporter armed for a run, for a crash
 		# gtest's per-test catch never sees (#2102).
 		TestCrashDumps.cpp
+		# A crash writes a dump and never opens a window, from before the first
+		# static initialiser. cmake/GameModule.cmake and Fuzzing/ compile the
+		# guard into every other test executable.
+		CrashDialogGuard.cpp
+		CrashDialogGuardTest.cpp
 		# Per-process, per-case scratch paths. Every test that writes a file goes
 		# through this instead of std::filesystem::temp_directory_path() — see
 		# docs/agent-rules/shared-temp-dir-test-isolation.md (issue #789).
@@ -2209,6 +2214,11 @@ target_compile_definitions(OloEngine-Tests PRIVATE SOL_ALL_SAFETIES_ON=1)
 # assertions describe the actual host configuration, including the Debug editor.
 set_property(SOURCE Core/MonoDebuggerPolicyTest.cpp AppLaunchSmokeTest.cpp APPEND PROPERTY
     COMPILE_DEFINITIONS OLO_TEST_HOST_DEBUG=$<IF:$<CONFIG:Debug>,1,0>)
+# Nor its OLO_DIST: a Dist engine has no assert box, so Log.h must not declare one here.
+set_property(SOURCE CrashDialogGuard.cpp CrashDialogGuardTest.cpp APPEND PROPERTY
+    COMPILE_DEFINITIONS $<$<CONFIG:Dist>:OLO_DIST>)
+# The precompiled header has Log.h in it already, without that definition.
+set_property(SOURCE CrashDialogGuard.cpp CrashDialogGuardTest.cpp PROPERTY SKIP_PRECOMPILE_HEADERS ON)
 
 # The absolute paths tests need, for TestPaths.cpp ALONE. They name this worktree,
 # and a definition on the target is part of every test TU's compiler-cache key: with

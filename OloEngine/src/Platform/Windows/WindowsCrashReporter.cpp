@@ -35,6 +35,24 @@ namespace OloEngine::CrashReporterPlatform
         LPTOP_LEVEL_EXCEPTION_FILTER s_PreviousFilter = nullptr;
         std::terminate_handler s_PreviousTerminateHandler = nullptr;
         std::atomic<WriteCrashReportFn> s_WriteCrashReport{ nullptr };
+        std::atomic<MiniDumpWriterFn> s_MiniDumpWriter{ nullptr };
+
+        // A stack overflow is reported by another thread than the one that crashed.
+        struct OverflowReport
+        {
+            EXCEPTION_POINTERS* Exception;
+            DWORD CrashedThread;
+        };
+        // The process's one overflow report, with its own copy of the exception. Static,
+        // not on the crashed thread's stack: that thread stops waiting after a while,
+        // and the reporting one may only then start to read it.
+        OverflowReport s_OverflowReport{};
+        EXCEPTION_RECORD s_OverflowRecord{};
+        CONTEXT s_OverflowContext{};
+        EXCEPTION_POINTERS s_OverflowPointers{ &s_OverflowRecord, &s_OverflowContext };
+        std::atomic<bool> s_OverflowReported{ false };
+        // Set in the reporting thread only, so concurrent crashes cannot mix them up.
+        thread_local DWORD t_CrashedThread = 0;
 
         const char* ExceptionCodeToString(DWORD code)
         {
@@ -85,20 +103,17 @@ namespace OloEngine::CrashReporterPlatform
             }
         }
 
-        LONG WINAPI UnhandledExceptionHandler(EXCEPTION_POINTERS* exceptionPointers)
+        void ReportUnhandledException(EXCEPTION_POINTERS* exceptionPointers)
         {
-            const DWORD code = exceptionPointers->ExceptionRecord->ExceptionCode;
-
-            // Skip breakpoints in debug builds
-            if (code == EXCEPTION_BREAKPOINT || code == EXCEPTION_SINGLE_STEP)
+            // Before the first allocation: the crash may have happened inside one, and
+            // the text below would then wait for its lock. WriteMiniDump's later call
+            // finds the dump written.
+            if (const auto writer = s_MiniDumpWriter.load(std::memory_order_acquire))
             {
-                if (s_PreviousFilter)
-                {
-                    return s_PreviousFilter(exceptionPointers);
-                }
-                return EXCEPTION_CONTINUE_SEARCH;
+                (void)writer(exceptionPointers, t_CrashedThread != 0 ? t_CrashedThread : GetCurrentThreadId());
             }
 
+            const DWORD code = exceptionPointers->ExceptionRecord->ExceptionCode;
             std::string detail;
             if (code == EXCEPTION_ACCESS_VIOLATION && exceptionPointers->ExceptionRecord->NumberParameters >= 2)
             {
@@ -117,6 +132,54 @@ namespace OloEngine::CrashReporterPlatform
             if (auto Cb = s_WriteCrashReport.load(std::memory_order_acquire))
             {
                 Cb("Windows SEH Exception", detail, exceptionPointers);
+            }
+        }
+
+        DWORD WINAPI ReportOverflowThread(void* parameter)
+        {
+            const auto* const report = static_cast<const OverflowReport*>(parameter);
+            t_CrashedThread = report->CrashedThread;
+            ReportUnhandledException(report->Exception);
+            return 0;
+        }
+
+        LONG WINAPI UnhandledExceptionHandler(EXCEPTION_POINTERS* exceptionPointers)
+        {
+            const DWORD code = exceptionPointers->ExceptionRecord->ExceptionCode;
+
+            // Skip breakpoints in debug builds
+            if (code == EXCEPTION_BREAKPOINT || code == EXCEPTION_SINGLE_STEP)
+            {
+                if (s_PreviousFilter)
+                {
+                    return s_PreviousFilter(exceptionPointers);
+                }
+                return EXCEPTION_CONTINUE_SEARCH;
+            }
+
+            if (code == EXCEPTION_STACK_OVERFLOW)
+            {
+                // This thread has a page or two of stack left, less than formatting one
+                // string takes: the report would fault again and be lost. Another thread
+                // writes it. The wait is bounded, because that thread needs the loader
+                // lock to start and this one may hold it; interactively it also covers
+                // the crash dialog, which the user closes.
+                if (!s_OverflowReported.exchange(true, std::memory_order_acq_rel))
+                {
+                    s_OverflowRecord = *exceptionPointers->ExceptionRecord;
+                    s_OverflowContext = *exceptionPointers->ContextRecord;
+                    s_OverflowReport = { &s_OverflowPointers, GetCurrentThreadId() };
+                    if (const HANDLE reporter = CreateThread(nullptr, 0, ReportOverflowThread, &s_OverflowReport, 0, nullptr))
+                    {
+                        constexpr DWORD kReportTimeoutMs = 30'000;
+                        WaitForSingleObject(reporter, kReportTimeoutMs);
+                        CloseHandle(reporter);
+                    }
+                }
+            }
+            else
+            {
+                ReportUnhandledException(exceptionPointers);
             }
 
             // Chain to the previous handler if one existed
@@ -181,8 +244,19 @@ namespace OloEngine::CrashReporterPlatform
         s_WriteCrashReport.store(nullptr, std::memory_order_release);
     }
 
+    void SetMiniDumpWriter(MiniDumpWriterFn writer)
+    {
+        s_MiniDumpWriter.store(writer, std::memory_order_release);
+    }
+
     bool WriteMiniDump(const std::filesystem::path& dumpPath, void* platformContext)
     {
+        const DWORD crashedThread = t_CrashedThread != 0 ? t_CrashedThread : GetCurrentThreadId();
+        if (const auto writer = s_MiniDumpWriter.load(std::memory_order_acquire))
+        {
+            return writer(platformContext, crashedThread);
+        }
+
         auto* exceptionPointers = static_cast<EXCEPTION_POINTERS*>(platformContext);
 
         const HANDLE rawFile = CreateFileW(
@@ -210,7 +284,7 @@ namespace OloEngine::CrashReporterPlatform
         const HANDLE hFile = hFileGuard.get();
 
         MINIDUMP_EXCEPTION_INFORMATION mdei{};
-        mdei.ThreadId = GetCurrentThreadId();
+        mdei.ThreadId = crashedThread;
         mdei.ExceptionPointers = exceptionPointers;
         mdei.ClientPointers = FALSE;
 

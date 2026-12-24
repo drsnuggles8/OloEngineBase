@@ -169,6 +169,7 @@ namespace
         // Mono class libraries) relative to OloEditor/. Tests must not depend on where
         // the binary was started from.
         std::error_code ec;
+        const std::filesystem::path startDirectory = std::filesystem::current_path(ec);
         std::filesystem::current_path(Kestrel::Tests::EditorRoot(), ec);
         if (ec)
         {
@@ -178,7 +179,10 @@ namespace
 
         // SetNonInteractive logs the switch. Select the test log before
         // that first message opens OloEngine.log in the caller's directory.
-        OloEngine::Log::SetLogFile("Kestrel-Tests.log");
+        // A crash probe's child (CrashDialogGuardTest.cpp) logs where it was started,
+        // its scratch directory: the shared log is its parent's.
+        const bool isCrashProbe = OloEngine::Env::Get("OLO_CRASH_PROBE").has_value();
+        OloEngine::Log::SetLogFile(isCrashProbe ? (startDirectory / "Kestrel-Tests.log").string() : "Kestrel-Tests.log");
         OloEngine::Log::Initialize();
         OloEngine::SetNonInteractive(true); // No blocking assert dialogs (#714).
 
