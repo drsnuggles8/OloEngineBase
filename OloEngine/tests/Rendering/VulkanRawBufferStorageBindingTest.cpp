@@ -58,7 +58,7 @@ TEST(VulkanRawBufferStorageBinding, SkipsWhenNotCompiledIn)
 #include "Platform/Vulkan/VulkanDevice.h"
 #include "Platform/Vulkan/VulkanFrameArena.h"
 
-#include "VulkanTestSupport.h"
+#include "VulkanDeviceTest.h"
 
 #include <memory>
 
@@ -74,43 +74,8 @@ namespace OloEngine::Tests
         constexpr u64 kBytes = 64u * 1024u;
     } // namespace
 
-    class VulkanRawBufferStorageBinding : public ::testing::Test
+    class VulkanRawBufferStorageBinding : public VulkanDeviceTest
     {
-      protected:
-        void SetUp() override
-        {
-            OLO_VULKAN_DEVICE_OR_SKIP();
-
-            m_Device = std::make_unique<VulkanDevice>();
-            try
-            {
-                m_Device->Init([](VkInstance)
-                               { return VK_NULL_HANDLE; });
-            }
-            catch (const std::exception& e)
-            {
-                m_Device.reset();
-                GTEST_SKIP() << "Vulkan bring-up refused on a contract-satisfying machine: " << e.what();
-            }
-            VulkanDevice::ResetValidationErrorCount();
-        }
-
-        void TearDown() override
-        {
-            if (m_Device == nullptr)
-                return;
-            VulkanBindingState::Get().SetStorageBufferAddress(kBinding, 0);
-            VulkanBindingState::Get().SetStorageBuffer(kBinding, nullptr);
-            VulkanFrameArena::Get().ReleaseBuffers();
-            VulkanDeferredReclaim::Get().FlushAll();
-            EXPECT_EQ(VulkanDevice::GetValidationErrorCount(), 0u)
-                << "a raw-buffer SSBO bind must raise no validation error "
-                   "(SHADER_DEVICE_ADDRESS is a create-time usage bit)";
-            m_Device->Shutdown();
-            m_Device.reset();
-        }
-
-        std::unique_ptr<VulkanDevice> m_Device;
     };
 
     // The regression. Before #1052 the staged address was 0 and the shader was
