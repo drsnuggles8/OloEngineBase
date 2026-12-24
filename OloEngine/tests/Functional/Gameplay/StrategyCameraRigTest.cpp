@@ -348,6 +348,7 @@ namespace OloEngine::Functional
         GetScene().SetPaused(false);
         Frame();
         EXPECT_EQ(driver->GetGesture(), StrategyCameraGesture::None) << "the button is still down from before";
+        EnableLua(); // the runtime's end needs the script engine, which another suite may not have started
         GetScene().OnRuntimeStop();
         EXPECT_EQ(StrategyCameraDriver::Find(GetScene()), nullptr);
     }
