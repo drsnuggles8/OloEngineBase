@@ -30,6 +30,7 @@
 #include <format>
 #include <limits>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace Kestrel
@@ -460,7 +461,7 @@ namespace Kestrel
                 const f32 tempoHoursPerSecond = static_cast<f32>(Clock::RateOf(*clock, Clock::kMaxSpeed)) / 3600.0f;
                 const f32 calendarHoursPerSecond = asFastAsPossible || speed == 0 ? 0.0f : static_cast<f32>(Clock::RateOf(*clock, speed)) / 3600.0f;
                 const f32 shownHour = timeOfDay.m_TimeOfDayHours;
-                const bool continuing = clock->Rate.PausedTimeOfDayEntity == drivenId && std::isfinite(shownHour);
+                const bool continuing = !std::exchange(clock->Rate.SunAtOnce, false) && clock->Rate.PausedTimeOfDayEntity == drivenId && std::isfinite(shownHour);
                 f32 nextHour = CalendarSolarHour(config, date, pacing);
                 // The day that goes with the shown hour, so the engine sees one
                 // continuous time: the calendar's, one later when the owed part
