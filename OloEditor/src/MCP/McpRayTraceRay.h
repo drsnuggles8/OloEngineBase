@@ -16,7 +16,7 @@
 //
 // THE MISS CASE IS WHY IT IS TRUSTWORTHY, so it is reported as a first-class
 // answer with the ray echoed beside it, never as an absent entry. `status`
-// keeps "nothing came back yet" (pending), "this device cannot answer"
+// keeps "nothing came back yet" (pending), "nothing could be traced"
 // (unavailable, with the reason) and "the trace ran" (answered) apart — an
 // all-miss answer and an empty one are otherwise the same bytes.
 //
@@ -398,7 +398,7 @@ namespace OloEngine::MCP::RayTraceRay
     [[nodiscard]] inline Json OutputSchema()
     {
         return Schema::Object()
-            .Prop("status", Schema::String().Enum({ "unavailable", "pending", "answered" }).Desc("'unavailable' means this device/backend cannot trace (see 'reason'); 'pending' means the answer has not come back yet; only 'answered' carries hits."))
+            .Prop("status", Schema::String().Enum({ "unavailable", "pending", "answered" }).Desc("'unavailable' means nothing was traced: the device/backend cannot, the scene has nothing traceable, or its structures could not be built or are withheld ('reason' says which); 'pending' means the answer has not come back yet; only 'answered' carries hits."))
             .Prop("reason", Schema::String().Desc("Present only when status is 'unavailable' — why."))
             .Prop("note", Schema::String().Desc("Present only when status is 'pending'."))
             .Prop("raySource", Schema::String().Enum({ "worldRay", "viewportPixel", "viewportNormalized" }).Desc("Which source the rays came from. Anything but 'worldRay' is a camera ray: it depends on the camera pose at the time of the call."))

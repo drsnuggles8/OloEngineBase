@@ -7216,10 +7216,11 @@ namespace OloEngine::MCP
                 snapshot.State.Enabled = snapshot.Capabilities.Supported;
                 // No TLAS is noData, NOT ready with zeros — an unsupported GPU,
                 // an empty scene and a frame nobody traces must not produce the
-                // same payload. `consumers` tells the last two apart (#2167).
-                // A WITHHELD TLAS has data (#1354): it exists, the vegetation
-                // readiness holds it back, and its resident and producer
-                // counters are what explain why.
+                // same payload. `consumers` tells the last two apart (#2167). A
+                // TLAS build that failed is noData too; the log says so.
+                // A WITHHELD TLAS has data (#1354): it exists, but vegetation is
+                // not ready or the scene is not complete, and its resident and
+                // producer counters are what explain why.
                 snapshot.State.HasData = snapshot.Capabilities.Supported &&
                                          (scene.GetTlasDeviceAddress() != 0u || scene.IsTlasWithheld() || scene.IsShadowTlasWithheld());
                 // The canonical scene the structures are built from (issue
@@ -10246,8 +10247,9 @@ namespace OloEngine::MCP
                 "traces rays this frame and is emitted whatever the status is: an EMPTY list means nothing traces, "
                 "so no ray-only record is written and no structure is built, by design (#2167). Turn on a ray-traced "
                 "effect on the Deferred path, or the path tracer, or call olo_rt_trace_ray. noData WITH a consumer "
-                "means the scene offered nothing traceable. The 'gpuScene' block reports the canonical scene the structures "
-                "are BUILT FROM and is emitted whatever the status is: how many instance records are live, and how "
+                "means that the scene offered nothing traceable or that the TLAS build failed: 'gpuScene' says what was "
+                "offered, and OloEngine.log says 'a TLAS build could not be recorded' when it failed. The 'gpuScene' "
+                "block reports the canonical scene the structures are BUILT FROM and is emitted whatever the status is: how many instance records are live, and how "
                 "much renderable geometry produced none ('notStagedTotal'). Read it before trusting any ray-traced "
                 "evidence — a small tlasInstances beside a large notStagedTotal means most of the scene is not in "
                 "the acceleration structure at all (issue #1065).";
@@ -10327,7 +10329,7 @@ namespace OloEngine::MCP
                                             .Prop("groupsRetired", Schema::Int().Min(0))
                                             .Prop("refreshReasons", Schema::Object().Desc("Why each refreshed or refused group needed a refresh this frame: new (first sight or new content), reset (split as resetParameters, resetProxyChange, resetHistory: wind or scene-clock continuity broke), invalid (an unrecorded dispatch), due (its deadline)."))
                                             .Prop("shadowReady", Schema::Bool())
-                                            .Prop("tlasWithheld", Schema::Bool().Desc("A TLAS exists and vegetation readiness withholds it from reflections, ReSTIR GI and the path tracer: the explicit technique fallback (#1354)."))
+                                            .Prop("tlasWithheld", Schema::Bool().Desc("A TLAS exists and is withheld from reflections, ReSTIR GI and the path tracer, because vegetation is not ready (#1354) or because sceneComplete is false (#2167): the explicit technique fallback."))
                                             .Prop("shadowTlasWithheld", Schema::Bool().Desc("The same for ray-traced shadows and ReSTIR DI."))
                                             .Prop("recoveryFramesRemaining", Schema::Int().Min(0).Desc("Consecutive complete frames still needed before the withheld TLAS is published again (hysteresis)."))
                                             .Prop("shadowRecoveryFramesRemaining", Schema::Int().Min(0))

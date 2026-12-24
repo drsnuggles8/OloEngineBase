@@ -375,8 +375,8 @@ namespace OloEngine::RayTracing
         }
         if (tlasAddress == 0u)
         {
-            return refuse("No TLAS has been built yet. A scene with no traceable geometry is exactly this — "
-                          "read olo_rt_scene_stats for what the builder did and did not accept.");
+            return refuse("No TLAS was built this frame. Either the scene has no traceable geometry, and olo_rt_scene_stats "
+                          "says what the builder did and did not accept, or the build failed, and OloEngine.log says so.");
         }
         if (!EnsureShader())
             return refuse("RayTracingProbe.comp failed to compile on this device; see OloEngine.log.");
