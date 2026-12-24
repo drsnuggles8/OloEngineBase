@@ -234,6 +234,11 @@ namespace Kestrel
         public bool ToolActiveBeforeInput { get; private set; }
 
         internal const float OpeningDistance = 620;
+
+        // The detailed ground ends 5,000 m from the middle in a hard line, with neither trees nor the simulation's snow
+        // beyond (#2173). The view stops 500 m before it, until the far ground is as good as the near.
+        private const float FarthestFocus = 4500;
+
         // The valley opens over the base with the mountains behind it, not on the slope at its feet.
         private const float OpeningYaw = (float)System.Math.PI, OpeningPitch = 0.45f;
         private Vector3 m_Focus;
@@ -281,8 +286,8 @@ namespace Kestrel
         {
             m_Camera ??= new StrategyCamera(this, new StrategyCameraSettings
             {
-                MinFocus = new Vector2(-4990),
-                MaxFocus = new Vector2(4990),
+                MinFocus = new Vector2(-FarthestFocus),
+                MaxFocus = new Vector2(FarthestFocus),
                 MinDistance = 20,
                 MaxDistance = 17000,
                 GroundBottom = GroundBottom,
