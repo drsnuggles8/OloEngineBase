@@ -374,7 +374,7 @@ namespace Kestrel
         ui.Toggle("Turn the other way when dragging sideways", controls.InvertCameraTurn);
         ui.Toggle("Tilt the other way when dragging up and down", controls.InvertCameraTilt);
         ui.Spacing();
-        ui.Note("Rebinding keys is not available yet (#2083). These are KESTREL's keys (Page Up / Page Down scroll the list):");
+        ui.Note("The keys cannot be changed yet. These are KESTREL's keys (Page Up / Page Down scroll the list):");
         ui.Spacing();
         DrawKeys(ui);
     }
