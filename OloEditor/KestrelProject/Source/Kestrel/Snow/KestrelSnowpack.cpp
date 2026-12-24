@@ -72,20 +72,24 @@ namespace Kestrel::Snow
             // consumes that day's weather, before midnight rolls a new one.
             const auto date = Calendar::DateOf(start, config);
             const auto first = static_cast<u32>(start % kSecondsPerDay);
+            const auto survey = [&](u32 measured, bool beforeOpening)
+            {
+                const bool skiing = measured > config.LiftsOpenSecond && measured < config.LiftsCloseSecond &&
+                                    Calendar::IsSkiSeasonDay(date.Month, date.Day, config);
+                const bool waiting = skiing && AnyOpenRun(scene) == 0;
+                SurveyRuns(scene, *field, *weather, *geo, config, date, beforeOpening);
+                // Overnight nobody waits for it: an advance looks when the lifts open.
+                if (const u64 run = waiting ? AnyOpenRun(scene) : 0)
+                    (void)Clock::RaiseAlert(state, kFirstRunOpenAlertCode, run);
+            };
             for (u32 bin = first / kHour; bin < (first + seconds) / kHour; ++bin)
             {
                 OperateHour(scene, *field, *weather, *geo, date, bin);
                 const u32 measured = (bin + 1) * kHour;
-                const bool skiing = measured > config.LiftsOpenSecond && measured < config.LiftsCloseSecond &&
-                                    Calendar::IsSkiSeasonDay(date.Month, date.Day, config);
-                const bool waiting = skiing && AnyOpenRun(scene) == 0;
-                SurveyRuns(scene, *field, *weather, *geo, config, date, measured <= config.LiftsOpenSecond);
-                // Overnight nobody waits for it: an advance looks when the lifts open.
-                if (const u64 run = waiting ? AnyOpenRun(scene) : 0)
-                    (void)Clock::RaiseAlert(state, kFirstRunOpenAlertCode, run);
+                survey(measured, measured <= config.LiftsOpenSecond);
             }
             if (NeedsSurvey(scene, *field))
-                SurveyRuns(scene, *field, *weather, *geo, config, date, false);
+                survey(first + seconds, false);
         }
 
         // Recompute after a same-day edit as well as a midnight transition.

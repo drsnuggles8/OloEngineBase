@@ -188,7 +188,7 @@ namespace Kestrel.UI
 
         /// <summary>Build the request for the selected target, or null with Problem set.
         /// Morning is when the lifts open, so a target lands where the player starts work.</summary>
-        public AdvanceRequest? Plan(IResortStateView view, bool runOpened = true)
+        public AdvanceRequest? Plan(IResortStateView view, bool runOpened = true, bool runHasSnow = false)
         {
             Problem = null;
             if (!view.ClockAvailable || !(view.Calendar is ResortCalendar calendar))
@@ -223,6 +223,12 @@ namespace Kestrel.UI
                     if (!runOpened)
                     {
                         Problem = "no piste is open yet. Build one and open it";
+                        ++Revision;
+                        return null;
+                    }
+                    if (runHasSnow && view.InSkiSeason)
+                    {
+                        Problem = "a piste is open already";
                         ++Revision;
                         return null;
                     }
@@ -283,7 +289,10 @@ namespace Kestrel.UI
                 return null;
             }
             ClockEvent by = view.StoppedBy.Value;
-            if (target == AdvanceTarget.SeasonOpening ? by == ClockEvent.SkiSeasonOpen : by == ClockEvent.LiftsOpen && !runHasSnow)
+            // Another alert ends the way there only for a player who stops for alerts.
+            bool onwards = target == AdvanceTarget.SeasonOpening ? by == ClockEvent.SkiSeasonOpen
+                                                                 : !runHasSnow && (by == ClockEvent.LiftsOpen || (by == ClockEvent.Alert && !IsStopTicked(ClockEvent.Alert)));
+            if (onwards)
             {
                 Send(view, commands, new AdvanceRequest(0, target == AdvanceTarget.FirstRun ? NextLookAtTheRuns : MorningOfTheSeason));
                 return null;
@@ -295,9 +304,9 @@ namespace Kestrel.UI
         }
 
         /// <summary>Send the planned request; true when a command went out.</summary>
-        public bool Submit(IResortStateView view, IResortCommands commands, bool runOpened = true)
+        public bool Submit(IResortStateView view, IResortCommands commands, bool runOpened = true, bool runHasSnow = false)
         {
-            AdvanceRequest? request = Plan(view, runOpened);
+            AdvanceRequest? request = Plan(view, runOpened, runHasSnow);
             if (request == null)
                 return false;
             Send(view, commands, request.Value);

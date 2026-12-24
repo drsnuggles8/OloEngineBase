@@ -1106,7 +1106,10 @@ namespace Kestrel.UI
             bool go = m_AdvanceGo.Poll();
             bool cancel = m_AdvanceCancel.Poll();
             if (open && go)
-                m_Advance.Submit(m_View, m_Commands, Runs().Opened);
+            {
+                (bool opened, bool snow) = Runs();
+                m_Advance.Submit(m_View, m_Commands, opened, snow);
+            }
             else if (open && cancel)
                 m_Advance.Close();
             if (m_Advance.IsUnderWay && m_Advance.Follow(m_View, m_Commands, Runs().Snow) == AdvanceTarget.FirstRun)

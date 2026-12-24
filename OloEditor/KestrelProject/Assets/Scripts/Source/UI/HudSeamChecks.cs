@@ -1030,9 +1030,15 @@ namespace Kestrel.UI
             Stop(47 * day + morning, ClockEvent.LiftsOpen);
             ExpectEqual(null, dialog.Follow(view, commands, false), "no snow in the morning");
             Expect((commands.Advances[4].StopMask & ClockEvents.Bit(ClockEvent.Alert)) != 0, "and so does every further one");
+            Stop(47 * day + 9 * 3600, ClockEvent.Alert);
+            ExpectEqual(null, dialog.Follow(view, commands, false), "another alert, which the player does not stop for");
+            ExpectEqual(6, commands.Advances.Count, "so it goes on");
             Stop(47 * day + 10 * 3600, ClockEvent.Alert);
             ExpectEqual(AdvanceTarget.FirstRun, dialog.Follow(view, commands, true), "at ten the run opens, and the clock stands");
-            ExpectEqual(5, commands.Advances.Count, "it does not go on to the next morning");
+            ExpectEqual(6, commands.Advances.Count, "it does not go on to the next morning");
+            dialog.Open(view);
+            Expect(!dialog.Submit(view, commands, runHasSnow: true), "there is nothing to wait for any more");
+            ExpectEqual("Cannot advance: a piste is open already", dialog.StatusText(view), "and it says so");
             ExpectEqual("a run has enough snow", ClockEvents.Cause((uint)ClockEvent.Alert, ClockEvents.FirstRunOpen), "and says why");
             ExpectEqual("resort alert", ClockEvents.Cause((uint)ClockEvent.Alert, 1751), "another alert keeps its name");
         }
