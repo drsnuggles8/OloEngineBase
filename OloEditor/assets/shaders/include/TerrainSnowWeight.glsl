@@ -69,11 +69,14 @@ float oloTerrainApplySnow(vec3 worldPosAbs, vec3 posDx, vec3 posDy, vec3 vertexN
     }
     OloSnowSurface snow = oloSnowSurfaceEvaluate(worldPosAbs, posDx, posDy, geoN, N, ao, canopy);
     // The far forest is a colour on this ground: its crowns whiten as the trees do.
-    // By stands: wind and sun leave some of them darker. At one mean the forest is a flat grey.
+    // Not all alike: each tree differs, while a pixel can show one, and stands differ a little.
+    // Stronger or wider patches read as camouflage, not as a forest.
     if (canopy > 0.0)
     {
-        float stands = 0.6 * oloTerrainValueNoise(worldPosAbs.xz / 41.0) + 0.4 * oloTerrainValueNoise(worldPosAbs.xz / 170.0);
-        float cover = oloSnowMeanTreeCover(snow.Canopy * u_SnowTreeSnow.a) * mix(0.35, 1.65, smoothstep(0.2, 0.8, stands));
+        float footprint = max(length(posDx.xz), length(posDy.xz));
+        float tree = mix(oloTerrainValueNoise(worldPosAbs.xz / 5.5), 0.5, smoothstep(1.5, 6.0, footprint));
+        float stand = oloTerrainValueNoise(worldPosAbs.xz / 90.0);
+        float cover = oloSnowMeanTreeCover(snow.Canopy * u_SnowTreeSnow.a) * mix(0.5, 1.5, tree) * mix(0.88, 1.12, stand);
         albedo = mix(albedo, u_SnowTreeSnow.rgb, canopy * cover);
     }
     if (!oloSnowLayerActive(snow.Weight))
