@@ -1220,9 +1220,10 @@ namespace Kestrel::LiftVisuals
                     constexpr f32 reach = 18.0f;
                     grid.Step = 2.0f;
                     grid.First = { -reach, end == 0 ? -behind : -reach };
-                    grid.Across = static_cast<i32>(2.0f * reach / grid.Step) + 1;
-                    // The levelled ground (#2157) ends in an edge a few metres from the wheel,
-                    // which rows two metres apart cut off by a hand's width and more.
+                    // The levelled ground (#2157) ends in an edge a few metres from the wheel, along the
+                    // line and beside it, which readings two metres apart cut off by a hand's width.
+                    grid.Aside = 1.0f;
+                    grid.Across = static_cast<i32>(std::lround(2.0f * reach / grid.Aside)) + 1;
                     grid.Coarse = static_cast<i32>(std::lround((-reach - grid.First.y) / grid.Step));
                     grid.Down = grid.Coarse + static_cast<i32>(std::lround(static_cast<f32>(GroundGrid::kFine) * 2.0f * reach / grid.Step)) + 1;
                     grid.Heights.SetNum(grid.Across * grid.Down);
@@ -1233,7 +1234,7 @@ namespace Kestrel::LiftVisuals
                     };
                     for (i32 column = 0; column < grid.Across; ++column)
                     {
-                        const f32 x = grid.First.x + grid.Step * static_cast<f32>(column);
+                        const f32 x = grid.ColumnX(column);
                         // From the station outwards. Past the edge of the land it goes on level,
                         // at the height the edge itself has.
                         f32 shown = station.Origin.y;
@@ -1315,6 +1316,11 @@ namespace Kestrel::LiftVisuals
         }
     } // namespace
 
+    f32 GroundGrid::ColumnX(i32 column) const
+    {
+        return First.x + (Aside > 0.0f ? Aside : Step) * static_cast<f32>(column);
+    }
+
     f32 GroundGrid::RowZ(i32 row) const
     {
         const i32 coarse = Coarse < 0 ? row : std::min(row, Coarse);
@@ -1325,7 +1331,7 @@ namespace Kestrel::LiftVisuals
     {
         if (Across < 2 || Down < 2)
             return 0.0f;
-        glm::vec2 cell = (local - First) / Step;
+        glm::vec2 cell = (local - First) / glm::vec2(Aside > 0.0f ? Aside : Step, Step);
         if (Coarse >= 0 && cell.y > static_cast<f32>(Coarse))
             cell.y += static_cast<f32>(kFine - 1) * (cell.y - static_cast<f32>(Coarse));
         const i32 x = std::clamp(static_cast<i32>(std::floor(cell.x)), 0, Across - 2);
@@ -1337,7 +1343,7 @@ namespace Kestrel::LiftVisuals
 
     glm::vec2 GroundGrid::Within(glm::vec2 local) const
     {
-        return glm::clamp(local, First, { First.x + Step * static_cast<f32>(std::max(Across, 1) - 1), RowZ(std::max(Down, 1) - 1) });
+        return glm::clamp(local, First, { ColumnX(std::max(Across, 1) - 1), RowZ(std::max(Down, 1) - 1) });
     }
 
     glm::vec2 GroundGrid::RiseAt(glm::vec2 local) const
@@ -1346,7 +1352,7 @@ namespace Kestrel::LiftVisuals
         constexpr f32 reach = 1.0f;
         if (Across < 2 || Down < 2)
             return { 0.0f, 0.0f };
-        const glm::vec2 last{ First.x + Step * static_cast<f32>(Across - 1), RowZ(Down - 1) };
+        const glm::vec2 last{ ColumnX(Across - 1), RowZ(Down - 1) };
         local = glm::max(glm::min(local, last - reach), First + reach);
         return { (At(local + glm::vec2(reach, 0.0f)) - At(local - glm::vec2(reach, 0.0f))) / (2.0f * reach),
                  (At(local + glm::vec2(0.0f, reach)) - At(local - glm::vec2(0.0f, reach))) / (2.0f * reach) };
