@@ -188,6 +188,8 @@ namespace Kestrel::Tests
             };
             glm::vec2 sunnyRock = kCragSite;
             f32 best = 0.0f;
+            glm::vec2 backlitRock = kCragSite; // the steep face the sun only just reaches, from behind
+            f32 grazing = 1.0f;
             for (f32 z = -4000.0f; z <= 4000.0f; z += 50.0f)
             {
                 for (f32 x = -4000.0f; x <= 4000.0f; x += 50.0f)
@@ -201,11 +203,20 @@ namespace Kestrel::Tests
                         best = facing;
                         sunnyRock = { x, z };
                     }
+                    if (facing > 0.1f && facing < grazing && lit(groundAt({ x, z })))
+                    {
+                        grazing = facing;
+                        backlitRock = { x, z };
+                    }
                 }
             }
             const glm::vec2 sunnyOut = glm::normalize(downhillAt(sunnyRock, 20.0f));
             const glm::vec3 sunny = groundAt(sunnyRock);
             std::cout << "[Environment] sunny rock at " << sunny.x << ", " << sunny.y << ", " << sunny.z << " facing the sun by " << best << " at a height of " << toSun.y << '\n';
+
+            const glm::vec3 backlit = groundAt(backlitRock);
+            const glm::vec3 backlitView = glm::normalize(glm::vec3(-toSun.x, 0.45f * glm::length(glm::vec2(toSun.x, toSun.z)), -toSun.z));
+            std::cout << "[Environment] backlit rock at " << backlit.x << ", " << backlit.y << ", " << backlit.z << " facing the sun by " << grazing << '\n';
 
             const glm::vec3 up(0, 1, 0);
             const glm::vec3 stand = groundAt(kStand);
@@ -224,6 +235,8 @@ namespace Kestrel::Tests
                 // Either side of the rock's hand-over from mesh to far picture, 357 to 420 m.
                 { "Rock_3_340m", sunny + rockView * 340.0f, sunny },
                 { "Rock_4_440m", sunny + rockView * 440.0f, sunny },
+                { "Backlit_1_340m", backlit + backlitView * 340.0f, backlit },
+                { "Backlit_2_440m", backlit + backlitView * 440.0f, backlit },
                 { "StartCamera", glm::vec3(362.0f, 570.0f, -1666.0f), glm::vec3(362.0f, 570.0f, -1666.0f) - glm::vec3(0.0f, std::sin(1.0f), std::cos(1.0f)) },
             };
 

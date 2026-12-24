@@ -75,6 +75,10 @@ A mesh centred on its origin, like `DamagedHelmet`, stands half underground near
 from above its card is then mostly inside the terrain. That is the mesh's placement: raise it with the
 layer's `GroundOffset`, never in the shader.
 
+A rock face is half in the slope on purpose, so its card (layers with `FollowsForest` off) is drawn
+0.12 of its radius nearer the eye, along the line of sight. The pixels stay the same and only the
+depth changes. Much more than that and the buried rim shows.
+
 ## 4. A layer draws TWO shapes now — read `EnumerateLayerDraws`, not the shader
 
 Until issue #1233 a `MeshPath` never reached a draw call: it fed

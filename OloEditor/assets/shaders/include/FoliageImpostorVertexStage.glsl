@@ -238,6 +238,13 @@ void main()
                          ? foliageSweepMargin(meshShare, foliageSweepCoordinate(cardWorld, instWorldPivot, cardCenterCur + toCam, height * scale))
                          : meshShare;
 
+#ifndef OLO_FOLIAGE_SHADOW
+    // A rock face is half in the ground, and the flat card through its middle would lose what
+    // stands out. Drawn towards the eye it covers the same pixels, in front of the slope.
+    if (u_ImpostorAnchor.w > 0.5)
+        cardWorld = u_CameraPosition + (cardWorld - u_CameraPosition) * (1.0 - min(0.12 * radius / max(length(toCam), 1e-3), 0.5));
+#endif
+
     v_CardWorld = cardWorld;
     #ifndef OLO_FOLIAGE_SHADOW
     v_PrevCardWorld = cardWorldPrev;
