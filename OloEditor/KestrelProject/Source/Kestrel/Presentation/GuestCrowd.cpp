@@ -1219,7 +1219,9 @@ namespace Kestrel::GuestCrowd
             if (share)
                 t = std::clamp(*share, 0.0f, 1.0f);
 
-            const f32 cruising = full * path.Length / static_cast<f32>(moving);
+            // Whoever is hurt lies in one place, however it came to this run: the rescuers, and the picture an
+            // hour later, do not know that. So its line and its fall go by the simulation's pace alone.
+            const f32 cruising = casualty ? path.Length * std::clamp(casualty->Share, 0.05f, 0.95f) / std::max(static_cast<f32>(duration), 1.0f) : full * path.Length / static_cast<f32>(moving);
             RunLine line(path, guest, motion, cruising);
 
             // Whether it stands at the ends of its run: the same all the way down it.
@@ -1231,7 +1233,7 @@ namespace Kestrel::GuestCrowd
             const bool turns = line.Cycles > 0.0f;
             const f32 least = (turns ? kJoinSeconds : 0.0f) + (turns && line.Manner.Ability == 0 ? kBeginnerFall : kFalls[0]).Lasts();
             const f32 latest = path.Length * covered(std::max(1.0f - least / static_cast<f32>(moving), 0.0f));
-            const auto [crashAt, turned] = line.FallsAt(path.Length * (casualty ? std::clamp(casualty->Share, 0.05f, 0.95f) : kCrashFrom + (down > 0.0 ? 0.5f : 1.0f) * kCrashSpan * Unit(guest.Id ^ guest.Since, 5)), latest, sets, stops);
+            const auto [crashAt, turned] = line.FallsAt(path.Length * (casualty ? std::clamp(casualty->Share, 0.05f, 0.95f) : kCrashFrom + (down > 0.0 ? 0.5f : 1.0f) * kCrashSpan * Unit(guest.Id ^ guest.Since, 5)), latest, casualty || sets, stops);
             const bool fallen = injured && t * path.Length >= crashAt;
             const f32 s = fallen ? crashAt : t * path.Length;
 
@@ -2688,7 +2690,7 @@ namespace Kestrel::GuestCrowd
         if (!found)
         {
             // Empty lifts run even before the first guest arrives.
-            if (!Guests::Find(scene) && !Lifts::Find(scene) && !Construction::Find(scene))
+            if (!Guests::Find(scene) && !Lifts::Find(scene) && !Construction::Find(scene) && !Patrol::Find(std::as_const(scene)))
                 return;
             Entity root = scene.CreateEntity("Kestrel Guest Crowd");
             scene.MarkRuntimeOwned(root);

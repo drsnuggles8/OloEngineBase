@@ -748,6 +748,13 @@ namespace Kestrel::Tests
                 const GC::Proxy later = at(falls + waits);
                 EXPECT_EQ(later.Pose, GC::Clip::Lie) << "after " << waits << " s";
                 EXPECT_LT(glm::distance(later.Position, down.Position), 1e-3f);
+                // Nor does it depend on how it came to the run, which the rescuers do not know.
+                for (const auto came : { LookAhead::Came::Unknown, LookAhead::Came::Run, LookAhead::Came::Lift })
+                {
+                    GC::Proxy other;
+                    ASSERT_TRUE(GC::MapGuest(guest, world, falls + waits, 0.0f, other, GC::Passage{ came, nullptr }, &hurt));
+                    EXPECT_LT(glm::distance(later.Position, other.Position), 0.05f) << "came by " << static_cast<u32>(came);
+                }
             }
             GC::Proxy last = down;
             for (u32 i = 1; i <= 1'000; ++i)
