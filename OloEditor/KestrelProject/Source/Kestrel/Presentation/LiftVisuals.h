@@ -71,7 +71,8 @@ namespace Kestrel::LiftVisuals
         f32 Step = 2.0f;
         i32 Across = 0;
         i32 Down = 0;
-        i32 Coarse = -1; // rows from the first on that are Step apart; the later ones are a quarter of it. -1: all are
+        static constexpr i32 kFine = 8;
+        i32 Coarse = -1; // rows from the first on that are Step apart; the later ones are a kFine-th of it. -1: all are
         OloEngine::TArray<f32> Heights;
 
         [[nodiscard]] f32 RowZ(i32 row) const;

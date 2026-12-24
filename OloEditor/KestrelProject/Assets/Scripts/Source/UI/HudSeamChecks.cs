@@ -194,6 +194,8 @@ namespace Kestrel.UI
             MissingFundsAreUnavailableNeverZero();
             BuildingStatusIsInWordsFromTheLifecycle();
             AdvanceTargetsBecomeOneCommandOnTheClocksCalendar();
+            TheOpeningDayAndTheFirstRunAreReachedInTheMorning();
+            ANewGameBeforeItsSeasonSaysOnceWhatToDo();
             AdvanceStopConditionsAndRefusalsAreInWords();
             LiftOperationIsInWordsAndMissingValuesAreSaid();
             TestProgressComesFromTheRunsDuration();
@@ -769,7 +771,9 @@ namespace Kestrel.UI
             public int? Guests => GuestCount;
             public float? Rating => null;
             public SimSpeed Speed => SimSpeed.Paused;
-            public bool Advancing => false;
+            public bool Advancing { get; set; }
+            public bool InSkiSeason { get; set; } = true;
+            public ClockEvent? StoppedBy { get; set; }
             public SimSpeed LastRunningSpeed => SimSpeed.Speed1;
             public SimSpeed MaxSpeed => SimSpeed.Speed5;
             public string StopReason => null;
@@ -861,6 +865,88 @@ namespace Kestrel.UI
             dialog.Select(AdvanceTarget.NextMorning);
             Expect(!dialog.Submit(view, commands), "no clock, no advance");
             ExpectEqual("Cannot advance: the clock is unavailable", dialog.StatusText(view), "said in words");
+        }
+
+        // The season opens at midnight. Both targets of a new game go on from there, one command after
+        // another, to a morning on which the lifts open.
+        private static void TheOpeningDayAndTheFirstRunAreReachedInTheMorning()
+        {
+            const ulong day = ResortCalendar.SecondsPerDay;
+            const ulong morning = 8 * 3600 + 30 * 60;
+            var view = new ClockOnly { NowSeconds = 8 * 3600, InSkiSeason = false };
+            var dialog = new AdvanceDialog();
+            var commands = new RecordingCommands();
+            void Stop(ulong at, ClockEvent by)
+            {
+                view.Advancing = true;
+                ExpectEqual(null, dialog.Follow(view, commands, false), "nothing follows while it runs");
+                view.Advancing = false;
+                view.NowSeconds = at;
+                view.StoppedBy = by;
+                ExpectEqual(null, dialog.Follow(view, commands, false), "the snow's report comes a frame later");
+            }
+
+            dialog.Open(view);
+            ExpectEqual(AdvanceTarget.SeasonOpening, dialog.Target, "before the season its opening is offered first");
+            dialog.Submit(view, commands);
+            ExpectEqual(null, dialog.Follow(view, commands, false), "the command is not applied yet");
+            Stop(44 * day, ClockEvent.SkiSeasonOpen);
+            ExpectEqual(null, dialog.Follow(view, commands, false), "midnight is not the opening day's morning");
+            ExpectEqual(2, commands.Advances.Count, "it goes on by itself");
+            Expect((commands.Advances[1].StopMask & ClockEvents.Bit(ClockEvent.LiftsOpen)) != 0, "until the lifts open");
+            Stop(44 * day + morning, ClockEvent.LiftsOpen);
+            ExpectEqual(AdvanceTarget.SeasonOpening, dialog.Follow(view, commands, false), "and is there in the morning");
+            Expect(!dialog.IsUnderWay, "and done");
+
+            view.InSkiSeason = true;
+            var fresh = new AdvanceDialog();
+            fresh.Open(view);
+            ExpectEqual(AdvanceTarget.NextMorning, fresh.Target, "in the season the next morning is offered first");
+
+            commands.Advances.Clear();
+            dialog.Open(view);
+            dialog.Select(AdvanceTarget.FirstRun);
+            Expect(!dialog.Submit(view, commands, runOpened: false), "without an open piste there is nothing to wait for");
+            ExpectEqual("Cannot advance: no piste is open yet. Build one and open it", dialog.StatusText(view), "and it says so");
+            Expect(dialog.Submit(view, commands), "with one it goes");
+            Stop(45 * day + morning, ClockEvent.LiftsOpen);
+            ExpectEqual(null, dialog.Follow(view, commands, false), "no snow yet");
+            ExpectEqual(2, commands.Advances.Count, "so on to the next morning");
+            Stop(46 * day + morning, ClockEvent.LiftsOpen);
+            ExpectEqual(AdvanceTarget.FirstRun, dialog.Follow(view, commands, true), "a run has enough snow");
+            ExpectEqual(2, commands.Advances.Count, "and no command follows");
+
+            dialog.Open(view);
+            dialog.Submit(view, commands);
+            Stop(46 * day + morning + 3600, ClockEvent.Alert);
+            ExpectEqual(null, dialog.Follow(view, commands, false), "an alert ends the way there");
+            Expect(!dialog.IsUnderWay, "for good");
+            ExpectEqual(3, commands.Advances.Count, "nothing follows an alert");
+        }
+
+        private static void ANewGameBeforeItsSeasonSaysOnceWhatToDo()
+        {
+            var none = new List<ResortProblem>();
+            var view = new ClockOnly { InSkiSeason = false };
+            var events = new ResortEvents();
+            events.Update(view, none);
+            ExpectEqual(0, events.All.Count, "nothing in the night before the first morning");
+            view.NowSeconds = 8 * 3600;
+            events.Update(view, none);
+            events.Update(view, none);
+            ExpectEqual(1, events.All.Count, "one hint in the morning");
+            ExpectEqual(NotificationKind.Hint, events.All[0].Kind, "as a hint, which stays until it is clicked away");
+            var feed = new NotificationFeed(3);
+            feed.Update(events.All);
+            feed.Tick(600);
+            feed.Update(events.All);
+            ExpectEqual(1, feed.Visible.Count, "it does not leave by itself");
+            foreach (var other in new[] { new ClockOnly { NowSeconds = 8 * 3600 }, new ClockOnly { InSkiSeason = false, NowSeconds = 9 * ResortCalendar.SecondsPerDay } })
+            {
+                var quiet = new ResortEvents();
+                quiet.Update(other, none);
+                ExpectEqual(0, quiet.All.Count, "not in the season, and not in a game that has begun");
+            }
         }
 
         // The native lift view (#1743): the HUD's statuses and causes come from the

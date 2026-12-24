@@ -128,6 +128,8 @@ namespace Kestrel.UI
         public SimSpeed MaxSpeed { get; private set; }
         public bool Advancing { get; private set; }
         public string StopReason { get; private set; }
+        public bool InSkiSeason { get; private set; } = true;
+        public ClockEvent? StoppedBy => m_StopKind == ClockStopKind.Event ? (ClockEvent)m_StopClass : (ClockEvent?)null;
         public string SpeedRefusal { get; private set; }
         public string AdvanceRefusal { get; private set; }
         public uint DefaultStopMask { get; private set; }
@@ -337,6 +339,7 @@ namespace Kestrel.UI
             Advancing = advancing;
             m_StopKind = stop;
             m_StopClass = stopClass;
+            InSkiSeason = Read("Phase") != 2; // OperatingPhase::OffSeason in KestrelCalendar.h
             StopReason = stop switch
             {
                 ClockStopKind.Target => "target reached",

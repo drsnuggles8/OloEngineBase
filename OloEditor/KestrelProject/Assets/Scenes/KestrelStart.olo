@@ -1294,6 +1294,42 @@ Entities:
       SizeDelta: [136, 24]
       Pivot: [0, 0]
     UITextComponent:
+      Text: "First run opens"
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001101
+    TagComponent:
+      Tag: Advance Target 4
+    RelationshipComponent:
+      ParentHandle: 209500000000095
+      Children:
+        - 173000000001102
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [10, 83]
+      SizeDelta: [136, 24]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001102
+    TagComponent:
+      Tag: Advance Target Label 4
+    RelationshipComponent:
+      ParentHandle: 173000000001101
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [136, 24]
+      Pivot: [0, 0]
+    UITextComponent:
       Text: "Chosen date"
       FontSize: 12
       Color: [1, 1, 1, 1]
@@ -11768,6 +11804,7 @@ Entities:
         - 173000000001054
         - 173000000001056
         - 173000000001058
+        - 173000000001101
         - 173000000001060
         - 173000000001061
         - 173000000001063

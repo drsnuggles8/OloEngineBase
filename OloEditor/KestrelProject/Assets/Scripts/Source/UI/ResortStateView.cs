@@ -53,6 +53,8 @@ namespace Kestrel.UI
     public enum NotificationKind
     {
         Info,
+        /// <summary>What to do next. It stays until it is clicked away.</summary>
+        Hint,
         Warning,
         Problem
     }
@@ -358,6 +360,10 @@ namespace Kestrel.UI
         SimSpeed LastRunningSpeed { get; }
         /// <summary>Highest numbered speed level the simulation offers.</summary>
         SimSpeed MaxSpeed { get; }
+        /// <summary>Whether the lifts can run today: a day of the ski season.</summary>
+        bool InSkiSeason { get; }
+        /// <summary>The clock's event that ended the last advance, or null.</summary>
+        ClockEvent? StoppedBy { get; }
         /// <summary>Why the clock stopped by itself (a stop condition fired), or
         /// null while it runs or when the player paused it.</summary>
         string StopReason { get; }

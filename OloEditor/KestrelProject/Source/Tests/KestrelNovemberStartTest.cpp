@@ -11,13 +11,17 @@
 #include "KestrelTestSupport.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Construction/KestrelConstructionComponent.h"
+#include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Simulation/FirstDescent.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Snow/KestrelFairWinter.h"
+#include "Kestrel/Snow/KestrelRunSnow.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
 #include "Kestrel/Time/KestrelCalendar.h"
@@ -292,6 +296,85 @@ namespace Kestrel::Tests
         running->OnUpdateRuntime(Timestep{ 0.0f });
         running->GetGameState().WorldPrepared = false;
         EXPECT_THROW(running->PrepareNewGameWorld({ .Seed = std::nullopt, .Data = { { "snow_from_month", 9 } } }), std::invalid_argument);
+    }
+
+    // What a player does in the first minutes: a lift and a piste on the first morning, both
+    // opened, then the Advance dialog's "Ski season opens". It must be a matter of seconds, and
+    // what was built must be open on the opening day, in a winter the New game page offers.
+    TEST(KestrelNovemberStart, WhatIsBuiltInNovemberIsOpenOnTheOpeningDayAFewSecondsLater)
+    {
+        const auto load = [](const char* name)
+        {
+            std::ifstream input(ProjectDirectory() / "Fixtures" / name);
+            return Json::parse(input);
+        };
+        const auto content = GameModuleHost::GetActiveContent();
+        ASSERT_TRUE(content && content->Database);
+        const auto normals = Weather::ReadSliceNormals(*content->Database);
+        ASSERT_TRUE(normals);
+        const auto need = Snow::NeedOf(content->Database.get(), "kestrel.piste_rule.eu_blue");
+        u64 number = 1;
+        while (number < 100 && !Snow::IsGoodFirstWinter(*normals, number, FirstDescent::kBaseAltitudeMetres, need))
+            ++number;
+        ASSERT_LT(number, 100u) << "three numbers in ten should pass";
+
+        ResetWaterSystems();
+        auto scene = PrepareGameFixtureScene(load("cp2-first-winter.json"), load("cp2-first-winter-season.json").at("configurations").at(0), number);
+        auto& clock = *Clock::Find(*scene);
+        clock.StepBudgetMicroseconds = KestrelClockComponent{}.StepBudgetMicroseconds;
+        const u64 from = Clock::Now(*scene);
+        EXPECT_EQ(from / kSecondsPerDay, 0u) << "built and opened on the first morning";
+
+        // The dialog sends one command up to the season's midnight and one from there to its morning.
+        u32 frames = 0;
+        f64 seconds = 0.0;
+        const auto advance = [&](ClockEventClass until)
+        {
+            const auto receipt = scene->GetGameState().Commands.Submit(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ 0, ClockEventBit(until), 0 });
+            ASSERT_TRUE(receipt.Accepted) << receipt.Reason;
+            const u32 first = frames;
+            do
+            {
+                const auto begin = std::chrono::steady_clock::now();
+                scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+                // A frame that is done early still waits for the screen.
+                seconds += std::max(1.0 / 60.0, std::chrono::duration<f64>(std::chrono::steady_clock::now() - begin).count());
+                ++frames;
+            } while (clock.Pacing.Advancing && frames < first + 20'000);
+            ASSERT_FALSE(clock.Pacing.Advancing);
+            ASSERT_EQ(clock.Pacing.LastStop.Reason, ClockStopReason::Event);
+            ASSERT_EQ(clock.Pacing.LastStop.EventClass, until);
+        };
+        ASSERT_NO_FATAL_FAILURE(advance(ClockEventClass::SkiSeasonOpen));
+        ASSERT_NO_FATAL_FAILURE(advance(ClockEventClass::LiftsOpen));
+        std::cout << "[First winter] winter " << number << ": from 1 November to the opening morning in " << frames << " frames, " << seconds << " s\n";
+        RecordProperty("opening_frames", frames);
+        RecordProperty("opening_seconds", std::to_string(seconds));
+        EXPECT_LT(seconds, 30.0) << "the player waits too long for the first guests";
+        const auto opening = Today(*scene);
+        EXPECT_EQ(opening.Month, 12u);
+        EXPECT_EQ(opening.Day, 15u);
+        EXPECT_EQ(opening.SecondOfDay, Clock::ConfigOf(clock).LiftsOpenSecond);
+
+        // On to the first morning with snow on the run, as "First run opens" goes, and into that day.
+        const auto* site = Construction::Find(*scene);
+        ASSERT_EQ(site->Records.Num(), 2);
+        const u64 run = site->Records.Last().Id;
+        u32 days = 0;
+        while (Snow::IsRunClosedForSnow(*scene, run) && days < 14)
+        {
+            ASSERT_NO_FATAL_FAILURE(advance(ClockEventClass::LiftsOpen));
+            ++days;
+        }
+        std::cout << "[First winter] the run opens " << days << " days later, " << seconds << " s after the first morning\n";
+        EXPECT_FALSE(Snow::IsRunClosedForSnow(*scene, run)) << "an offered winter opens its first run by the end of December";
+        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, Clock::Now(*scene) + 3 * 3600));
+        const auto* lifts = Lifts::Find(*scene);
+        ASSERT_EQ(lifts->Operated.Num(), 1);
+        EXPECT_EQ(Lifts::StatusOf(*scene, lifts->Operated[0]).State, Lifts::LiftState::Running) << "its operators come by themselves";
+        const auto* guests = Guests::Find(*scene);
+        ASSERT_NE(guests, nullptr);
+        EXPECT_GT(guests->ArrivedToday, 0u) << "and people ski";
     }
 
     // One seed of the thirty the report plays (Fixtures/cp2-first-winter*.json): the

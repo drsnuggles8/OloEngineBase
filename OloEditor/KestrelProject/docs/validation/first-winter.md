@@ -35,7 +35,7 @@ run is open or not. In every winter that opens the run by the middle of January,
 
 ## The first game
 
-The owner decided on 2026-12-23 that the first winter of a new game is an easy one. So the New sandbox page offers a random
+The owner decided on 2026-12-23 that the first winter of a new game is an easy one. So the New game page offers a random
 number whose first winter is good, in every new game. A number the player types counts as it is, and the winters after
 the first are left to chance.
 
