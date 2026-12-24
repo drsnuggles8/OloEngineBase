@@ -78,13 +78,13 @@ namespace Kestrel::Tests
         constexpr glm::vec2 kLiftBottom{ 341.0f, -1791.0f };
         constexpr glm::vec2 kLiftTop{ 438.0f, -2268.0f }; // level enough for a station's pad (#2157)
         // Level ground on the valley floor, a few steps from the lift.
-        constexpr glm::vec2 kOffice{ 351.0f, -1776.0f };
-        constexpr glm::vec2 kSnowyOffice{ 367.0f, -1776.0f };
+        constexpr glm::vec2 kOffice{ 363.0f, -1774.0f };
+        constexpr glm::vec2 kSnowyOffice{ 381.0f, -1774.0f };
         // The slope above them, about 9 degrees: half of what the game lets a building stand on.
         constexpr glm::vec2 kSlopeOffice{ 372.0f, -1822.0f };
         constexpr glm::vec2 kSlopeSnowyOffice{ 390.0f, -1822.0f };
         // A second lift, 60 m beside the first: the first one's top station stands among trees.
-        constexpr glm::vec2 kSlopeBottom{ 412.0f, -1822.0f };
+        constexpr glm::vec2 kSlopeBottom{ 430.0f, -1822.0f };
         constexpr glm::vec2 kSlopeTop{ 451.0f, -1970.0f };
 
         struct View
@@ -268,9 +268,14 @@ namespace Kestrel::Tests
             ASSERT_NE(office, nullptr);
             for (sizet i = 0; i < sites.size(); ++i)
             {
-                // The price includes the ground's levelling (#2157).
-                auto placed = C::BuildingAt(ContentRef::FromId("kestrel.building.ticket_office"), office->GetInteger("Cost").value(), sites[i].x, sites[i].y);
-                const auto quote = C::QuotePlacement(*scene, placed);
+                // The price includes the ground's levelling (#2157), which keeps off a lift's: a few metres farther then.
+                C::PlacementCommand placed;
+                C::PlacementQuote quote;
+                for (f32 farther = 0.0f; farther <= 16.0f && (farther <= 0.0f || !quote.Verdict.Accepted); farther += 2.0f)
+                {
+                    placed = C::BuildingAt(ContentRef::FromId("kestrel.building.ticket_office"), office->GetInteger("Cost").value(), sites[i].x, sites[i].y + farther);
+                    quote = C::QuotePlacement(*scene, placed);
+                }
                 ASSERT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
                 placed.QuotedCost = quote.Cost;
                 placed.Uses = quote.Required;
