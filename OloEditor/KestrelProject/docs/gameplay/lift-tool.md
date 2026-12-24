@@ -202,6 +202,11 @@ tower where the cursor meets the line (up to four), and a plain click builds. **
 and lower every tower by a metre (Page Up and Page Down zoom the camera); **Backspace** takes back the latest pin, then the fixed top station, then
 the bottom station; **Escape** puts the tool away. The preview keeps the simple boxes.
 
+Until guests arrive by road (#2209) they come to one place in the start valley and walk no more than
+45 m from it. A lift may start anywhere, and the tool says what that means: while the bottom station
+is placed, how far away guests arrive; then, as long as no lift starts there, that nobody will come,
+behind the price and in the message once the lift is built.
+
 ## Built lines on screen
 
 The frame callback draws the stored supports and the loaded catenary (#1744). Both rope runs pass

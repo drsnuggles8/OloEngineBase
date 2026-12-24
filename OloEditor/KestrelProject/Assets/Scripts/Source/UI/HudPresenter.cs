@@ -302,10 +302,13 @@ namespace Kestrel.UI
             ? "Test complete   Ctrl+G open"
             : $"Testing   {remaining} sim s left";
 
+        /// <summary>What Construction_GetOperation answers for a bottom station guests cannot walk to.</summary>
+        internal const uint TooFarForGuests = 2;
+
         internal static string Connection(uint link, LiftCause cause)
         {
-            if (link == 2)
-                return "No base access at bottom station";
+            if (link == TooFarForGuests)
+                return "Too far from where guests arrive";
             if (link == 1)
                 return "Missing piste from top to base";
             if (cause == LiftCause.NoOperators)
