@@ -124,7 +124,7 @@ namespace OloEngine
         // edge. MorphTargetSet::GetMaxDisplacement is the conservative object-space
         // bound (weights are clamped to [0,1] and combine additively, so no vertex can
         // move further than the sum of the per-target maxima); this converts it to
-        // world space with the same max-axis scale BoundingSphere::Transform uses, so
+        // world space with the same MaxStretch BoundingSphere::Transform uses, so
         // the two agree about what "scale" means (#1227).
         [[nodiscard]] f32 MorphBoundsSlack(const Ref<Mesh>& mesh, const glm::mat4& modelMatrix)
         {
@@ -139,10 +139,7 @@ namespace OloEngine
             if (!std::isfinite(displacement) || displacement <= 0.0f)
                 return 0.0f;
 
-            const f32 maxScale = glm::max(glm::max(glm::length(glm::vec3(modelMatrix[0])),
-                                                   glm::length(glm::vec3(modelMatrix[1]))),
-                                          glm::length(glm::vec3(modelMatrix[2])));
-            const f32 slack = displacement * maxScale;
+            const f32 slack = displacement * MaxStretch(modelMatrix);
             return std::isfinite(slack) ? slack : 0.0f;
         }
     } // namespace

@@ -587,6 +587,36 @@ TEST_F(OcclusionBoxes, TheTestedBoxHoldsTheVerticesAMorphDisplaced)
     EXPECT_LE(displaced.Min.y, 0.0f) << "and the rest pose it can return to";
 }
 
+// A rotated child of a non-uniformly scaled parent is sheared. A box that is too
+// small there hides behind an occluder that the mesh sticks out of.
+TEST_F(OcclusionBoxes, TheTestedBoxHoldsAShearedMesh)
+{
+    TArray<Vertex> vertices;
+    vertices.SetNum(4);
+    vertices[0].Position = { -0.5f, -0.5f, 0.0f };
+    vertices[1].Position = { 0.5f, -0.5f, 0.0f };
+    vertices[2].Position = { 0.5f, 0.5f, 0.0f };
+    vertices[3].Position = { -0.5f, 0.5f, 0.0f };
+    const TArray<u32> indices{ 0u, 1u, 2u, 0u, 2u, 3u };
+    auto source = Ref<MeshSource>::Create(vertices, indices);
+    Submesh submesh;
+    submesh.m_IndexCount = 6;
+    submesh.m_VertexCount = 4;
+    source->AddSubmesh(submesh);
+    source->CalculateSubmeshBounds();
+    const Mesh mesh(source, 0);
+
+    const glm::mat4 world = glm::scale(glm::mat4(1.0f), glm::vec3(10.0f, 1.0f, 1.0f)) *
+                            glm::rotate(glm::mat4(1.0f), glm::radians(45.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+    const BoundingBox tested = OcclusionCuller::BoundsOf(mesh, world);
+    for (const Vertex& vertex : vertices)
+    {
+        const glm::vec3 placed(world * glm::vec4(vertex.Position, 1.0f));
+        EXPECT_TRUE(glm::all(glm::greaterThanEqual(placed, tested.Min)) && glm::all(glm::lessThanEqual(placed, tested.Max)))
+            << "(" << placed.x << ", " << placed.y << ", " << placed.z << ") is outside the box, which ends at x = " << tested.Max.x;
+    }
+}
+
 TEST_F(OcclusionStateManagerTest, ObjectsNobodyResolvesGiveTheirQueryBack)
 {
     auto& mgr = OcclusionStateManager::GetInstance();
