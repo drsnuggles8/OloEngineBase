@@ -173,6 +173,27 @@ namespace OloEngine::Tests
         EXPECT_FALSE(isSeam(At(first, { -4.0f, 0.0f }))) << "and not round it";
     }
 
+    // At a place it leads into, a lift's station, a band has its ground and no line round it.
+    TEST(GroundMark, TheLineOpensTowardsAPlaceTheBandLeadsInto)
+    {
+        const Line line{ { { 0.0f, 0.0f }, 6.0f }, { { 60.0f, 0.0f }, 6.0f } };
+        const std::array<GroundBandOpening, 1> station{ { { { 60.0f, 0.0f }, 7.5f } } };
+        const auto open = BakeGroundBand(line, {}, RedWithBlueEdges(), GroundMarkBlend::Paint, 0.0f, station);
+        const auto closed = Bake(line, RedWithBlueEdges());
+        for (f32 turn = -1.5f; turn <= 1.5f; turn += 0.25f)
+        {
+            const glm::vec2 rim = glm::vec2(60.0f, 0.0f) + 5.5f * glm::vec2(std::cos(turn), std::sin(turn));
+            EXPECT_GT(At(closed, rim).B, 0.99f) << "control: a free end closes, at " << turn;
+            EXPECT_LT(At(open, rim).B, 0.01f) << "a line round the station, at " << turn;
+            EXPECT_NEAR(At(open, rim).A, 0.4f, 0.01f) << "the prepared ground stays, at " << turn;
+        }
+        for (const f32 side : { -5.5f, 5.5f })
+        {
+            EXPECT_GT(At(open, { 45.0f, side }).B, 0.99f) << "the lines run along the band until shortly before it";
+            EXPECT_GT(At(open, { -2.0f, side * 0.9f }).B, 0.99f) << "and round its other end";
+        }
+    }
+
     TEST(GroundMark, TheLineOpensWhereAnotherBandJoins)
     {
         const Line main{ { { 0.0f, 0.0f }, 6.0f }, { { 60.0f, 0.0f }, 6.0f } }, arm{ { { 30.0f, 0.0f }, 4.0f }, { { 30.0f, 40.0f }, 4.0f } };

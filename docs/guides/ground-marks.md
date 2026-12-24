@@ -29,6 +29,9 @@ ground mark for one crisp shape that may change every frame.
   painted twice. The C# call does this for the pieces of one line. Junctions work the same way.
 - **Lanes run on across the pieces too**, for the same reason: near a join they keep their distance from the nearest
   centre line, and at a free end they run straight out.
+- **Open the lines where the band leads into something**, with a `GroundBandOpening` at that place: a free end closes in
+  a half circle, which reads as a painted ring round a lift's station. KESTREL opens a run at every station it
+  begins or ends at.
 - **Choose the blend by who owns the picture.** `Paint` lies over the lit picture and is not lit: right for a
   tool, wrong for the world, because it glows at night. `Dye` tints the ground, which keeps its own light
   and shadow: right for a mark that belongs to the world. A dye can only darken.

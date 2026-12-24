@@ -189,12 +189,14 @@ namespace OloEngine
     } // namespace
 
     GroundMarkImage BakeGroundBand(std::span<const GroundBandPoint> line, std::span<const GroundBandNeighbour> neighbours,
-                                   const GroundBandStyle& style, GroundMarkBlend blend, f32 start)
+                                   const GroundBandStyle& style, GroundMarkBlend blend, f32 start, std::span<const GroundBandOpening> openings)
     {
         GroundMarkImage image;
         if (!Valid(line) || !Finite(style) || !std::isfinite(start) ||
             !std::ranges::all_of(neighbours, [](const GroundBandNeighbour& other)
-                                 { return Valid(other.Line); }))
+                                 { return Valid(other.Line); }) ||
+            !std::ranges::all_of(openings, [](const GroundBandOpening& opening)
+                                 { return Math::IsFinite(opening.Position) && std::isfinite(opening.Radius); }))
             return image;
 
         // The rectangle around the band, turned along it so a slanted band does not pay for its box.
@@ -297,6 +299,8 @@ namespace OloEngine
                     const f32 phase = here.Along - std::floor(here.Along / period) * period;
                     share *= Cover(style.EdgeDash * 0.5f - std::abs(phase - style.EdgeDash * 0.5f), texel);
                 }
+                for (const GroundBandOpening& opening : openings)
+                    share *= opening.Radius > 0.0f ? SmoothStep(opening.Radius, 1.5f * opening.Radius, glm::distance(at, opening.Position)) : 1.0f;
                 paint.Over(style.Edge, share);
             }
             Store(out, paint, cover, blend);
