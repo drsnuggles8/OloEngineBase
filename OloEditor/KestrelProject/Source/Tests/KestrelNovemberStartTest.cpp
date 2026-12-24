@@ -12,10 +12,12 @@
 
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
+#include "Kestrel/Economy/KestrelEconomy.h"
+#include "Kestrel/Economy/KestrelEconomyComponent.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
-#include "Kestrel/Simulation/FirstDescent.h"
+#include "Kestrel/Simulation/FirstDescentLab.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
@@ -29,6 +31,7 @@
 #include "Kestrel/Weather/KestrelWeather.h"
 #include "Kestrel/Weather/KestrelWeatherComponent.h"
 
+#include "OloEngine/Core/Environment.h"
 #include "OloEngine/Project/GameModule/GameFixture.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
@@ -40,9 +43,13 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
+#include <format>
 #include <fstream>
+#include <iostream>
 #include <optional>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -412,5 +419,153 @@ namespace Kestrel::Tests
                                                       { return count > 0; });
         ASSERT_NE(firstGuests, visitors.end());
         EXPECT_GE(firstGuests - visitors.begin(), 44) << "nobody comes before the season opens on 15 December";
+    }
+
+    // Prints what a player's first open days are like, hour by hour: who comes, who waits and how long.
+    // OLO_KESTREL_OPENING_DAYS lists the runs to play as winters:lifts:market, for example "3:1:100,3:2:100,1:1:50".
+    TEST(KestrelNovemberStart, OpeningDaysHourByHour)
+    {
+        const auto wanted = Env::Get("OLO_KESTREL_OPENING_DAYS");
+        if (!wanted || wanted->empty())
+            GTEST_SKIP() << "Set OLO_KESTREL_OPENING_DAYS=3:1:100 to print the first open days";
+        const auto content = GameModuleHost::GetActiveContent();
+        ASSERT_TRUE(content && content->Database);
+        const auto normals = Weather::ReadSliceNormals(*content->Database);
+        ASSERT_TRUE(normals);
+        const auto need = Snow::NeedOf(content->Database.get(), "kestrel.piste_rule.eu_blue");
+
+        const auto play = [&](u64 number, u32 lifts, u32 market)
+        {
+            ResetWaterSystems();
+            auto scene = NewGame(Json::object(), number);
+            World::OpenResort(*scene);
+            scene->OnUpdateRuntime(Timestep{ 0.0f });
+            auto economies = scene->GetAllEntitiesWith<KestrelEconomyComponent>();
+            ASSERT_NE(economies.begin(), economies.end());
+            economies.get<KestrelEconomyComponent>(*economies.begin()).MarketPercent = market;
+            const auto apply = [&](std::string_view command, const auto& payload)
+            {
+                const auto receipt = scene->GetGameState().Commands.Submit(*scene, command, payload);
+                ASSERT_TRUE(receipt.Accepted) << command << ": " << receipt.Reason;
+                scene->OnUpdateRuntime(Timestep{ 0.0f });
+                const auto outcome = scene->GetGameState().Commands.GetOutcome(receipt.Id);
+                ASSERT_EQ(outcome.Status, GameCommandStatus::Applied) << command << ": " << outcome.Reason;
+            };
+            ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, FirstDescent::kNewGameMorning));
+
+            // The tow and its run, and with the money that is left a second tow beside it with a run on its other side.
+            const auto& records = Construction::Find(*scene)->Records;
+            std::vector<u64> built, runs;
+            ASSERT_NO_FATAL_FAILURE(apply(LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));
+            built.push_back(records.Last().Id);
+            ASSERT_NO_FATAL_FAILURE(apply(PisteNetwork::kBuildTrail, FirstDescent::Run(*scene, *LiftTool::FindBuilt(*scene, built[0]))));
+            runs.push_back(records.Last().Id);
+            if (lifts > 1)
+            {
+                const std::array line{ glm::vec2(3'575.0f, -2'805.0f), glm::vec2(3'585.0f, -3'020.0f) };
+                auto second = Construction::ShapeAt(Construction::Kind::Lift, ContentRef::FromId("kestrel.lift.rope_tow"), 0, line, 2.0f);
+                const auto quote = Construction::QuotePlacement(*scene, second);
+                ASSERT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
+                second.QuotedCost = quote.Cost;
+                second.Uses = quote.Required;
+                ASSERT_NO_FATAL_FAILURE(apply(LiftTool::kBuildCommand, second));
+                built.push_back(records.Last().Id);
+                const auto tow = LiftTool::FindBuilt(*scene, built[1]);
+                ASSERT_TRUE(tow);
+                bool drawn = false;
+                std::string refused;
+                for (const i32 aside : { 2'800, 3'400, 4'000, 2'200 })
+                {
+                    auto trail = FirstDescent::Run(*scene, *LiftTool::FindBuilt(*scene, built[0]));
+                    trail.From = tow->Top;
+                    trail.To = tow->Bottom;
+                    trail.Points[0] = { 358'500, -302'000 };
+                    trail.Points[1] = { 358'500 + aside, -301'600 };
+                    trail.Points[2] = { 357'500 + aside, -283'500 };
+                    trail.Points[3] = { 357'500, -280'500 };
+                    const auto preview = Construction::GetTrailPreview(*scene, trail);
+                    if (!preview.Verdict.Accepted)
+                    {
+                        refused += preview.Verdict.Reason + " | ";
+                        continue;
+                    }
+                    trail.QuotedCost = preview.Cost;
+                    trail.TerrainSource = preview.Required.TerrainSource;
+                    trail.ForestSource = preview.Required.ForestSource;
+                    ASSERT_NO_FATAL_FAILURE(apply(PisteNetwork::kBuildTrail, trail));
+                    runs.push_back(records.Last().Id);
+                    drawn = true;
+                    break;
+                }
+                ASSERT_TRUE(drawn) << refused;
+            }
+            const auto cash = [&]
+            { return Ledger::Balance(*Ledger::FindBook(*Ledger::Find(*scene), Construction::kBook), Ledger::Account::Cash); };
+            std::cout << "[Opening] winter " << number << ", lifts " << lifts << ", market " << market << " %: " << cash() << " left after building\n";
+            for (const u64 lift : built)
+                ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ lift }));
+            ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, Clock::Now(*scene) + Construction::Find(*scene)->TestDurationSeconds));
+            for (const auto& objects : { built, runs })
+            {
+                for (const u64 object : objects)
+                    ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ object }));
+            }
+
+            // The season opens on 15 December, 44 days after the start; on to the first morning with snow on the run.
+            u64 day = 44;
+            ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, day * kSecondsPerDay + 8 * 3'600));
+            while (Snow::IsRunClosedForSnow(*scene, runs[0]) && day < 75)
+                ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, ++day * kSecondsPerDay + 8 * 3'600));
+            for (const u64 last = day + 3; day < last; ++day)
+            {
+                const auto date = [&]
+                { return Today(*scene); }();
+                static constexpr std::array<const char*, 7> kWeek{ "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
+                std::cout << std::format("[Opening] {} {}-{:02}-{:02}\n[Opening] hour present waiting queue_min posted_min mood arrived rides/guest left_tired unhappy closing other\n",
+                                         kWeek[static_cast<sizet>((Calendar::DaysFromCivil(date.Year, date.Month, date.Day) % 7 + 11) % 7)], date.Year, date.Month, date.Day);
+                for (u64 hour = 9; hour <= 17; ++hour)
+                {
+                    ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, day * kSecondsPerDay + hour * 3'600));
+                    u64 waiting = 0;
+                    u32 longest = 0, posted = 0;
+                    for (const auto& lift : Lifts::Find(*scene)->Operated)
+                    {
+                        waiting += lift.QueueLength();
+                        longest = std::max(longest, Lifts::WaitEstimateSeconds(*scene, lift));
+                        posted = std::max(posted, Lifts::AverageWaitSecondsToday(lift));
+                    }
+                    const auto* guests = Guests::Find(*scene);
+                    ASSERT_NE(guests, nullptr);
+                    const u64 present = static_cast<u64>(guests->Present.Num()) - guests->Departed;
+                    const auto left = [&](Guests::Departure why)
+                    { return guests->LeftToday[static_cast<sizet>(why)]; };
+                    std::cout << std::format("[Opening] {:>4} {:>7} {:>7} {:>9} {:>10} {:>4} {:>7} {:>11.1f} {:>10} {:>7} {:>7} {:>5}\n", hour, present, waiting, longest / 60, posted / 60,
+                                             present > 0 ? guests->MoodSum / present : 0, guests->ArrivedToday,
+                                             static_cast<f64>(guests->RidesToday) / static_cast<f64>(std::max<u64>(guests->ArrivedToday, 1)), left(Guests::Departure::Tired),
+                                             left(Guests::Departure::Unhappy), left(Guests::Departure::Closing), left(Guests::Departure::NoTerrain) + left(Guests::Departure::Injured));
+                }
+                const auto& economy = *Economy::Find(*scene);
+                std::cout << std::format("[Opening] day: {} thought of coming, {} came, {} stayed away; satisfaction {}, cash {}\n", economy.CandidatesToday, economy.VisitingToday,
+                                         economy.ChoseNotToVisitToday, Guests::Satisfaction(*Guests::Find(*scene)), cash());
+                ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, (day + 1) * kSecondsPerDay + 8 * 3'600));
+            }
+        };
+
+        std::istringstream list(*wanted);
+        for (std::string entry; std::getline(list, entry, ',');)
+        {
+            u64 winters = 0;
+            u32 lifts = 0, market = 0;
+            char first = 0, second = 0;
+            std::istringstream fields(entry);
+            ASSERT_TRUE(fields >> winters >> first >> lifts >> second >> market && first == ':' && second == ':') << entry;
+            for (u64 number = 1; winters > 0 && number < 1'000; ++number)
+            {
+                if (!Snow::IsGoodFirstWinter(*normals, number, FirstDescent::kBaseAltitudeMetres, need))
+                    continue;
+                ASSERT_NO_FATAL_FAILURE(play(number, lifts, market)) << entry;
+                --winters;
+            }
+        }
     }
 } // namespace Kestrel::Tests
