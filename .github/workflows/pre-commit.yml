@@ -70,7 +70,7 @@ jobs:
           for suite in scripts/test_*.py; do
             case "${suite}" in
               # Windows only: build-tooling-tests.yml.
-              scripts/test_build_lock.py | scripts/test_measure_link.py) continue ;;
+              scripts/test_build_lock.py | scripts/test_measure_link.py | scripts/test_first_configure.py) continue ;;
               # A hook of the last step below.
               scripts/test_kestrel_package.py) continue ;;
             esac

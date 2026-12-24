@@ -1,9 +1,10 @@
 name: Build tooling tests
 
-# The build lock and the link measurement are PowerShell on Windows, so pre-commit.yml cannot
-# test them. They used to be tested only inside build-memory.yml, whose pull request trigger
-# compiles the engine three times: a change to a test file cost hours (#2213). This compiles
-# nothing. The weekly census still runs the same suites before it measures.
+# The build lock, the link measurement and the first configure of a worktree are PowerShell on
+# Windows, so pre-commit.yml cannot test them. Their tests used to run only inside
+# build-memory.yml, whose pull request trigger compiles the engine three times: a change to a test
+# file cost hours (#2213). This compiles nothing of the engine. The weekly census still runs the
+# same suites before it measures.
 on:
   pull_request:
     paths:
@@ -13,6 +14,10 @@ on:
       - 'scripts/measure-link.ps1'
       - 'scripts/test_build_lock.py'
       - 'scripts/test_measure_link.py'
+      - 'cmake/FirstConfigure.cmake'
+      - 'scripts/Seed-*.ps1'
+      - 'scripts/Set-ConfigurePriority.ps1'
+      - 'scripts/test_first_configure.py'
       - '.github/workflows/build-tooling-tests.yml'
   workflow_dispatch:
 
@@ -40,3 +45,27 @@ jobs:
       - name: Test the link measurement
         if: ${{ !cancelled() }}
         run: python -m unittest discover -s scripts -p test_measure_link.py -v
+
+  first-configure:
+    name: First configure of a worktree
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.10'
+      - run: python -m pip install cmake==4.4.2
+      # For vcpkg itself; the test installs small ports of its own.
+      - uses: ./.github/actions/setup-vcpkg
+        with:
+          triplet: x64-windows-static-md
+          read-only: 'true'
+      # The test skips itself without vcpkg, and a skipped suite is green.
+      - name: Require vcpkg
+        shell: pwsh
+        run: if (-not (Test-Path "$env:VCPKG_ROOT/vcpkg.exe")) { throw "no vcpkg.exe under VCPKG_ROOT '$env:VCPKG_ROOT'" }
+      - name: Test the first configure
+        run: python -m unittest discover -s scripts -p test_first_configure.py -v
