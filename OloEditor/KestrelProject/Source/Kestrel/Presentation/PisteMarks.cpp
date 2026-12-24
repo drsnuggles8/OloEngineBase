@@ -120,6 +120,13 @@ namespace Kestrel::PisteMarks
         }
 
         // Everything this band's images depend on, its neighbours' ground included.
+        // An open run dyes its snow. A dye only darkens, so on the green ground of a new game's November it is
+        // lost: a run that is not open yet, which may lie there, is painted over the ground like the tool's drawing.
+        GroundMarkBlend BlendOf(const Band& band)
+        {
+            return band.Open ? GroundMarkBlend::Dye : GroundMarkBlend::Paint;
+        }
+
         u64 KeyOf(const TArray<Band>& bands, i32 index)
         {
             const Band& band = bands[index];
@@ -366,7 +373,7 @@ namespace Kestrel::PisteMarks
             }
             openings.push_back({ station, half + kStationSpare });
         }
-        return BakeGroundBand(view(own), neighbours, style, GroundMarkBlend::Dye, band.Start, openings);
+        return BakeGroundBand(view(own), neighbours, style, BlendOf(band), band.Start, openings);
     }
 
     void Present(Scene& scene, World& world, bool draw)
@@ -446,7 +453,7 @@ namespace Kestrel::PisteMarks
             const GroundMarkImage image = Bake(world.Bands, next.Band, next.Detail);
             std::string reason = "its line cannot be drawn";
             const auto texture = image.IsEmpty() ? Ref<Texture2D>{} : CreateGroundMarkTexture(image, reason);
-            auto placement = PlacementOf(image, band.Low, band.High, GroundMarkBlend::Dye, kOrder[next.Detail]);
+            auto placement = PlacementOf(image, band.Low, band.High, BlendOf(band), kOrder[next.Detail]);
             placement.Centre += origin;
             placement.Opacity = next.Opacity;
             marks.Opacity[next.Detail] = next.Opacity;
