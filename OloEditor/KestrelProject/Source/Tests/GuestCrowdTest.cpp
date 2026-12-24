@@ -1556,7 +1556,7 @@ namespace Kestrel::Tests
             {
                 GC::Proxy proxy;
                 ASSERT_TRUE(GC::MapGuest(guest, world, now, static_cast<f32>(serial), proxy));
-                EXPECT_TRUE(proxy.Pose == GC::Clip::Queue || std::abs(std::remainder(proxy.Hold, 0.5f)) < 0.01f) << "guest " << serial << " at " << now;
+                EXPECT_TRUE(proxy.Pose == GC::Clip::Queue || std::abs(std::remainder(proxy.Hold, proxy.Pose == GC::Clip::AtEase ? 1.0f / static_cast<f32>(LiftBoarding::kWays) : 0.5f)) < 0.01f) << "guest " << serial << " at " << now;
             }
             for (f64 now = 1'000.0; now < 1'025.0; now += 1.0)
             {
