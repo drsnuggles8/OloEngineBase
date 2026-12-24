@@ -455,6 +455,36 @@ CPMAddPackage(NAME downloaded
         self.assertEqual((base_dir / 'declared-src/.git/olo-pin').read_text().strip(), commit)
         self.assertEqual((base_dir / 'declared-src/source.txt').read_text(), 'concurrent')
 
+    def test_quoted_repository_with_hash_and_parentheses(self):
+        upstream = self.root / 'dir (1) #2/upstream'
+        checked(['git', 'init', '-q', upstream])
+        git(upstream, 'config', 'core.autocrlf', 'false')
+        write(upstream / 'source.txt', 'special-path')
+        self.commit(upstream)
+        commit = git(upstream, 'rev-parse', 'HEAD').strip()
+        for name in ('declared', 'downloaded'):
+            source = self.donor / f'OloEngine/vendor/clang/{name}-src'
+            checked(['git', 'clone', '-q', upstream, source])
+            git(source, 'checkout', '-q', '--detach', commit)
+        self.install(self.donor)
+
+        tree = self.worktree('special-url')
+        self.cmake_tree(tree, commit)
+        write(tree / 'pins.cmake', PINS.format(
+            url=upstream.as_posix(), declared_commit=commit, downloaded_commit=commit))
+        vendor = tree / 'OloEngine/vendor/clang'
+        result = self.configure(tree)
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, output)
+        self.assertIn('2 taken from other worktrees', output)
+        self.assertFalse(list(vendor.glob('*-subbuild')), output)
+        self.assertIn(f'declared={(vendor / "declared-src").as_posix()}', output)
+        self.assertIn(f'downloaded={(vendor / "downloaded-src").as_posix()}', output)
+        for name in ('declared', 'downloaded'):
+            self.assertEqual(git(vendor / f'{name}-src', 'remote', 'get-url', 'origin').strip(),
+                             upstream.as_posix())
+            self.assertEqual((vendor / f'{name}-src/source.txt').read_text(), 'special-path')
+
     def test_legacy_vcpkg_installed_dir_override_is_not_seeded(self):
         commit = self.upstream_commit('first')
         self.install(self.donor)

@@ -30,8 +30,8 @@ $clock = [System.Diagnostics.Stopwatch]::StartNew()
 $BaseDir = [System.IO.Path]::GetFullPath($BaseDir)
 
 $pins = foreach ($file in ($PinFiles -split ';' -ne '')) {
-    $text = [System.IO.File]::ReadAllText($file) -replace '(?m)#.*$', ''
-    foreach ($call in [regex]::Matches($text, '(?:FetchContent_Declare\s*\(|CPMAddPackage\s*\(\s*NAME)\s*([\w.-]+)([^()]*)\)')) {
+    $text = [System.IO.File]::ReadAllText($file) -replace '("(?s:\\.|[^"\\])*")|#[^\r\n]*', '$1'
+    foreach ($call in [regex]::Matches($text, '(?:FetchContent_Declare\s*\(|CPMAddPackage\s*\(\s*NAME)\s*([\w.-]+)((?:"(?s:\\.|[^"\\])*"|[^()"])*)\)')) {
         $arguments = $call.Groups[2].Value
         if ($arguments -match '\b(PATCH_COMMAND|PATCHES|SOURCE_DIR|GIT_SUBMODULES)\b') { continue }
         if ($arguments -cnotmatch '\bGIT_TAG\s+([0-9a-f]{40})\b') { continue }
