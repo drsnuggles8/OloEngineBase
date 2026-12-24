@@ -3,6 +3,7 @@
 #include "Kestrel/Playtest/MenuFlow.h"
 #include "Kestrel/Playtest/StyledMenu.h"
 #include "Kestrel/Playtest/PlaytestShell.h"
+#include "Kestrel/Playtest/ResortSaves.h"
 #include "Kestrel/Playtest/SettingsScreen.h"
 
 #include "Kestrel/Simulation/KestrelStateDigest.h"
@@ -44,11 +45,11 @@ namespace Kestrel
         constexpr u32 kCheckWidth = 1600;
         constexpr u32 kCheckHeight = 900;
         constexpr f32 kCheckVolume = 0.35f;
-
-        [[nodiscard]] const char* EntryName(const u32 entry)
-        {
-            return entry % 2 == 0 ? "New sandbox" : "First Descent lab";
-        }
+        constexpr f32 kCheckTurnSpeed = 1.5f;
+        constexpr auto kStillSaving = "The last save is still being written. Try again in a moment.";
+        // Half a second at 60 frames a second, less at a higher rate: long enough that a close asked
+        // for together with the save does not go through before the question is on screen.
+        constexpr u32 kAnswerFrames = 30;
 
         [[nodiscard]] u64 EntityCount(const Scene& scene)
         {
@@ -87,6 +88,8 @@ namespace Kestrel
     {
         // A scene starts unpaused, and keys pressed in the scene before it are not its own.
         m_Paused = false;
+        m_PausedScene = nullptr;
+        m_Page = Page::Menu;
         m_Requested = PauseAction::None;
         m_PausedFrames = 0;
         m_Returning = false;
@@ -106,13 +109,12 @@ namespace Kestrel
         m_EscReleased = false;
         if (onGame)
         {
-            // Before the first update: the state the scene file and the module give it, so two
-            // entries into the same mode compare equal unless something leaked between them.
+            // Before the first update: the state the scene file and the module give it, so two new
+            // games compare equal unless something leaked between them.
             const auto digest = StateDigest::Compute(started).ToString();
             m_StartDigests.push_back(digest);
             m_StartEntities.push_back(EntityCount(started));
-            OLO_CORE_INFO("[Menu] Round trip {}: {} started with {} entities, state {}", m_Entry + 1, EntryName(m_Entry),
-                          m_StartEntities.back(), digest);
+            OLO_CORE_INFO("[Menu] Round trip {}: the game started with {} entities, state {}", m_Entry + 1, m_StartEntities.back(), digest);
         }
         else if (onShell)
         {
@@ -134,10 +136,10 @@ namespace Kestrel
             step = SaveLoadFrame(running, onShell, onGame);
         else if (m_HoldPause)
         {
-            // A player's path to the pause menu: New sandbox from the menu, then Esc.
+            // A player's path to the pause menu: New game from the menu, then Esc.
             ++m_Frames;
             if (onShell && m_Frames == kSettleFrames)
-                step.Choose = Choice::NewSandbox;
+                step.Choose = Choice::NewGame;
             else if (onGame && !m_Paused && m_Frames == kSettleFrames * 4)
                 Input::OnKeyAction(Key::Escape, true);
             else if (onGame && !m_Paused && m_Frames == kSettleFrames * 4 + 1)
@@ -163,6 +165,15 @@ namespace Kestrel
             case PauseAction::Resume:
                 Resume(running);
                 break;
+            case PauseAction::OpenSave:
+                m_Page = Page::Save;
+                m_Name = m_Resort->OfferedSaveName(running);
+                m_NameSelected = true;
+                m_NameError.clear();
+                break;
+            case PauseAction::Save:
+                SaveNamed(running);
+                break;
             case PauseAction::Settings:
                 settings.Open();
                 break;
@@ -185,6 +196,8 @@ namespace Kestrel
     {
         running.SetPaused(true);
         m_Paused = true;
+        m_PausedScene = &running;
+        m_Page = Page::Menu;
         m_PausedFrames = 0;
         m_PausedAt = SimulatedSecond(running).value_or(0);
         OLO_CORE_INFO("[Menu] Paused at simulated second {}", m_PausedAt);
@@ -205,6 +218,7 @@ namespace Kestrel
     {
         running.SetPaused(false);
         m_Paused = false;
+        m_PausedScene = nullptr;
         m_ReturnError.clear();
         // A choice clicked on the menu but not yet acted on (Quit, then Esc before the next
         // frame) belongs to this pause only: it never acts on the next one.
@@ -220,11 +234,29 @@ namespace Kestrel
 
     bool MenuFlow::Draw(Menu::Ui& ui, const bool onGame, SettingsScreen& settings)
     {
+        if (m_AnswerFramesOwed > 0)
+            --m_AnswerFramesOwed;
         if (!onGame || !m_Paused)
             return false;
         if (settings.IsOpen())
         {
             settings.Draw(ui, /*overGame=*/true);
+            return true;
+        }
+
+        if (m_Page == Page::Save)
+        {
+            DrawSavePage(ui);
+            return true;
+        }
+        if (m_Page == Page::Replace)
+        {
+            DrawReplacePage(ui);
+            return true;
+        }
+        if (m_Page == Page::Keys)
+        {
+            DrawKeysPage(ui);
             return true;
         }
 
@@ -237,16 +269,160 @@ namespace Kestrel
         ui.Spacing();
         if (ui.Button("Resume", true, /*primary=*/true))
             m_Requested = PauseAction::Resume;
+        if (ui.Button("Save", m_Resort && m_Notice))
+            m_Requested = PauseAction::OpenSave;
         if (ui.Button("Settings"))
             m_Requested = PauseAction::Settings;
+        if (ui.Button("Keys and mouse"))
+            m_Page = Page::Keys;
         if (ui.Button("Return to main menu"))
             m_Requested = PauseAction::MainMenu;
         if (ui.Button("Quit to desktop"))
             m_Requested = PauseAction::Quit;
         ui.Spacing();
-        ui.Note("Progress since your last quick save (F5) is lost when you leave.");
+        ui.Note("Progress since your last save is lost when you leave. F5 makes a quick save.");
         ui.EndWindow();
         return true;
+    }
+
+    void MenuFlow::DrawKeysPage(Menu::Ui& ui)
+    {
+        ui.BeginWindow("PauseKeys", 900.0f, /*fillHeight=*/false, /*dim=*/true);
+        ui.Title("Keys and mouse");
+        ui.BeginRow(4);
+        if (ui.Button("Back"))
+            m_Page = Page::Menu;
+        ui.EndRow();
+        ui.BeginScroll("Keys", 700.0f);
+        SettingsScreen::DrawKeys(ui);
+        ui.EndScroll();
+        ui.EndWindow();
+    }
+
+    void MenuFlow::DrawSavePage(Menu::Ui& ui)
+    {
+        ui.BeginWindow("PauseSave", 760.0f, /*fillHeight=*/false, /*dim=*/true);
+        ui.Title("Save");
+        bool submit = ui.TextField("Name", m_Name, m_NameSelected, ResortSaves::kMaxNameCharacters);
+        if (!m_NameError.empty())
+            ui.Warning(m_NameError);
+        ui.Note("A named save stays until you replace or delete it. You find it under Load in the main menu.");
+        ui.Spacing();
+        ui.BeginRow(2);
+        submit |= ui.Button("Save", true, /*primary=*/true);
+        if (ui.Button("Back"))
+            m_Page = Page::Menu;
+        else if (submit)
+            SubmitName();
+        ui.EndRow();
+        ui.EndWindow();
+    }
+
+    void MenuFlow::DrawReplacePage(Menu::Ui& ui)
+    {
+        ui.BeginWindow("PauseReplace", 760.0f, /*fillHeight=*/false, /*dim=*/true);
+        ui.Title("Replace this save?");
+        const auto row = ResortSaves::Describe(*m_Replacing);
+        ui.Text(row.Label);
+        ui.Note(row.Detail);
+        ui.Text("This resort already has a save with this name. Replacing it cannot be undone.");
+        ui.Spacing();
+        ui.BeginRow(2);
+        // The safe answer comes first, so Enter pressed once too often replaces nothing.
+        if (ui.Button("Choose another name"))
+            m_Page = Page::Save;
+        if (ui.Button("Replace"))
+            m_Requested = PauseAction::Save;
+        ui.EndRow();
+        ui.EndWindow();
+    }
+
+    void MenuFlow::SubmitName()
+    {
+        m_Name = ResortSaves::CleanName(m_Name);
+        m_NameSelected = false;
+        m_NameError.clear();
+        m_Replacing.reset();
+        if (m_Name.empty())
+            m_NameError = "Type a name for this save.";
+        else if (m_Notice->Saving())
+            m_NameError = kStillSaving;
+        else if (m_Replacing = m_Resort->FindNamed(m_Name); m_Replacing)
+            m_Page = Page::Replace;
+        else
+            m_Requested = PauseAction::Save;
+        m_AnswerFramesOwed = m_Requested == PauseAction::Save ? 0 : kAnswerFrames;
+    }
+
+    void MenuFlow::SaveNamed(Scene& running)
+    {
+        m_AnswerFramesOwed = kAnswerFrames;
+        // F5 can start a save between the question and its answer. One save at a time, or the first
+        // to end would read as the end of both.
+        if (m_Notice->Saving())
+        {
+            m_Page = Page::Save;
+            m_NameError = kStillSaving;
+            m_Replacing.reset();
+            return;
+        }
+        // The player's yes covers the save they were shown, so only its slot is written over, and
+        // only while it still holds that save: a second game can have replaced it since.
+        if (m_Replacing && !m_Replacing->IsUnchanged())
+        {
+            m_Page = Page::Save;
+            m_NameError = "That save has changed since the question was asked. Nothing was replaced. Save again to see it.";
+            m_Replacing.reset();
+            return;
+        }
+        m_AnswerFramesOwed = 0;
+        const std::string slot = m_Replacing ? m_Replacing->FilePath.stem().string() : m_Resort->NewNamedSlot();
+        m_Replacing.reset();
+        m_Page = Page::Menu;
+        auto ended = m_Resort->WhenEnded(m_Notice->Begin(m_Name));
+        if (slot.empty())
+        {
+            ResortSaves::Refuse(std::move(ended));
+            return;
+        }
+        const auto queued = SaveGameManager::Save(running, slot, m_Resort->NamedSaveText(running, m_Name), {}, std::move(ended), m_Resort->PlayedSeconds());
+        if (queued != SaveLoadResult::Pending)
+            OLO_CORE_WARN("[Menu] Could not queue the save to {} ({})", slot, ToString(queued));
+    }
+
+    MenuFlow::CloseAnswer MenuFlow::AskToClose(Menu::Ui& ui, const bool onGame, SettingsScreen& settings,
+                                               const std::chrono::steady_clock::time_point now)
+    {
+        m_ClosesAfterSave = false;
+        if (!m_Notice)
+            return CloseAnswer::Close;
+        // Not while the main menu opens: the paused scene is about to go.
+        if (onGame && m_Paused && !m_Returning)
+        {
+            // These frames only take the input that waits; the player does not see them.
+            u32 owed = m_AnswerFramesOwed;
+            while (m_Requested == PauseAction::None && !settings.IsOpen() && ui.BeginWaiting())
+            {
+                (void)Draw(ui, onGame, settings);
+                ui.End();
+                owed = std::max(owed, m_AnswerFramesOwed);
+            }
+            if (m_Requested == PauseAction::Save)
+            {
+                m_Requested = PauseAction::None;
+                SaveNamed(*m_PausedScene);
+                owed = m_AnswerFramesOwed;
+            }
+            m_AnswerFramesOwed = owed;
+            // Closing now would lose what the player just asked to keep. Back on the pause menu they
+            // have answered.
+            if (m_AnswerFramesOwed > 0 && m_Page != Page::Menu && !m_Notice->Saving())
+                return CloseAnswer::Stay;
+        }
+        m_ClosesAfterSave = m_Notice->Saving();
+        if (m_ClosesAfterSave)
+            return CloseAnswer::Wait;
+        return m_Notice->ShowUnseenFailure(now) ? CloseAnswer::Stay : CloseAnswer::Close;
     }
 
     bool MenuFlow::KeyPressed(const KeyCode key, Scene& running, const bool onGame, SettingsScreen& settings)
@@ -257,6 +433,10 @@ namespace Kestrel
         {
             if (settings.IsOpen())
                 settings.OnEscape();
+            else if (m_Page == Page::Replace)
+                m_Page = Page::Save;
+            else if (m_Page == Page::Save || m_Page == Page::Keys)
+                m_Page = Page::Menu;
             else
                 Resume(running);
             return true;
@@ -274,7 +454,7 @@ namespace Kestrel
             if (m_Entry < kRoundTripEntries)
             {
                 if (m_Frames == kSettleFrames)
-                    step.Choose = m_Entry % 2 == 0 ? Choice::NewSandbox : Choice::FirstDescent;
+                    step.Choose = Choice::NewGame;
                 return step;
             }
             if (m_Frames != kSettleFrames)
@@ -295,8 +475,8 @@ namespace Kestrel
                                 m_StartDigests.size(), sameStart ? "no" : "some", sameShell ? "equal" : "differ"))));
                 return step;
             }
-            OLO_CORE_INFO("[Menu] Round trip passed: {} entries (New sandbox, First Descent lab, twice), each started at {} with {} entities; "
-                          "the main menu had {} entities each time; the state held while paused, and the sandbox's changed while running",
+            OLO_CORE_INFO("[Menu] Round trip passed: {} new games, each started at {} with {} entities; "
+                          "the main menu had {} entities each time; the state held while paused and changed while running",
                           kRoundTripEntries, m_StartDigests.front(), m_StartEntities.front(), m_ShellEntities.front());
             step.Request = GameAppShellRequest::Quit();
             return step;
@@ -308,9 +488,8 @@ namespace Kestrel
         {
             // A player's Esc, through the window's key callback: the HUD sees it in its tick,
             // no panel is open, so nobody consumes it and the pause menu opens.
-            // The control: a running sandbox's state must change, or a held state while paused
-            // would prove nothing. The lab's clock waits at its morning (its advance stops
-            // there), so its state may hold while running; that is reported, not failed.
+            // The control: a running game's state must change, or a held state while paused
+            // would prove nothing.
             const auto now = WallClock::now();
             if (m_Frames == kSettleFrames)
             {
@@ -319,11 +498,10 @@ namespace Kestrel
             }
             else if (m_Frames > kSettleFrames && m_EscAt == WallClock::time_point{} && now - m_Sampled >= kRunningSpan)
             {
-                m_StateMoved = StateDigest::Compute(running).ToString() != m_RunningDigest;
-                if (!m_StateMoved && m_Entry % 2 == 0)
+                if (StateDigest::Compute(running).ToString() == m_RunningDigest)
                 {
                     step.Request = GameAppShellRequest::Fail(
-                        "[Menu] The running sandbox's state did not change in a second, so a paused state would prove nothing");
+                        "[Menu] The running game's state did not change in a second, so a paused state would prove nothing");
                     return step;
                 }
                 Input::OnKeyAction(Key::Escape, true);
@@ -353,10 +531,8 @@ namespace Kestrel
                     "[Menu] The game ran while paused: second {} became {}, state {} became {}", m_PausedAt, now, m_PausedDigest, digest))));
                 return step;
             }
-            OLO_CORE_INFO("[Menu] Round trip {}: {} kept second {} and state {} for {} paused frames over {} s ({}); returning to the main menu",
-                          m_Entry + 1, EntryName(m_Entry), now, digest, m_PausedFrames,
-                          std::chrono::duration<f64>(WallClock::now() - m_Sampled).count(),
-                          m_StateMoved ? "it changed while running" : "it was already still while running: the clock waits");
+            OLO_CORE_INFO("[Menu] Round trip {}: the game kept second {} and state {} for {} paused frames over {} s; returning to the main menu",
+                          m_Entry + 1, now, digest, m_PausedFrames, std::chrono::duration<f64>(WallClock::now() - m_Sampled).count());
             ++m_Entry;
             m_Requested = PauseAction::MainMenu;
         }
@@ -370,7 +546,7 @@ namespace Kestrel
         if (onShell)
         {
             if (m_Frames == kSettleFrames)
-                step.Choose = m_SaveLoad ? Choice::NewSandbox : Choice::Continue;
+                step.Choose = m_SaveLoad ? Choice::NewGame : Choice::Continue;
             return step;
         }
         if (!onGame)
@@ -382,20 +558,28 @@ namespace Kestrel
             return step;
         }
 
-        // Let the sandbox run, then save it paused, so the saved state is the logged one.
+        // Let the game run, then save it paused, so the saved state is the logged one.
         if (m_Frames == kSettleFrames)
             m_Sampled = WallClock::now();
         else if (m_Frames > kSettleFrames && !m_SaveQueued && WallClock::now() - m_Sampled >= kRunningSpan)
         {
             Pause(running);
             m_SaveOutcome = std::make_shared<SaveOutcome>();
-            const auto queued = SaveGameManager::QuickSave(running, {},
-                                                           [outcome = m_SaveOutcome](SaveLoadResult result, const std::string& slot)
-                                                           {
-                                                               outcome->Result = result;
-                                                               outcome->Slot = slot;
-                                                               outcome->Done = true;
-                                                           });
+            const auto options = m_Resort ? m_Resort->QuickSave(running) : std::optional<QuickSaveOptions>(std::in_place);
+            if (!options)
+            {
+                step.Request = GameAppShellRequest::Fail("[Menu] No resort number could be reserved for the quick save");
+                return step;
+            }
+            SaveLoadCompletionCallback done = [outcome = m_SaveOutcome](SaveLoadResult result, const std::string& slot)
+            {
+                outcome->Result = result;
+                outcome->Slot = slot;
+                outcome->Done = true;
+            };
+            if (m_Resort)
+                done = m_Resort->WhenEnded(std::move(done));
+            const auto queued = SaveGameManager::QuickSave(running, {}, std::move(done), *options);
             m_SaveQueued = true;
             if (queued != SaveLoadResult::Pending)
                 step.Request = GameAppShellRequest::Fail(FString(std::string_view(std::format("[Menu] Quick save was not queued ({})", static_cast<int>(queued)))));
@@ -438,6 +622,8 @@ namespace Kestrel
                 edit.Display.VSync = true;
                 edit.Graphics.SelectPreset(QualityPreset::Medium);
                 edit.Audio.MasterVolume = kCheckVolume;
+                edit.Controls.CameraTurnSpeed = kCheckTurnSpeed;
+                edit.Controls.InvertCameraTilt = true;
                 if (!settings.Apply())
                     step.Request = GameAppShellRequest::Fail("[Menu] The changed settings could not be saved");
             }
@@ -463,7 +649,8 @@ namespace Kestrel
         const auto& s = UserSettings::Get();
         const bool readBack = loaded.Source == UserSettingsSource::File && loaded.Problems.IsEmpty() && s.Display.Mode == WindowMode::Windowed &&
                               s.Display.Width == kCheckWidth && s.Display.Height == kCheckHeight && s.Display.VSync &&
-                              s.Graphics.Preset == QualityPreset::Medium && std::abs(s.Audio.MasterVolume - kCheckVolume) < 1e-4f;
+                              s.Graphics.Preset == QualityPreset::Medium && std::abs(s.Audio.MasterVolume - kCheckVolume) < 1e-4f &&
+                              std::abs(s.Controls.CameraTurnSpeed - kCheckTurnSpeed) < 1e-4f && s.Controls.InvertCameraTilt;
         if (!readBack || !WindowedAtCheckSize(window) || !window.IsVSync())
         {
             step.Request = GameAppShellRequest::Fail(FString(std::string_view(std::format(
@@ -472,8 +659,8 @@ namespace Kestrel
                 window.GetWidth(), window.GetHeight(), window.IsVSync()))));
             return step;
         }
-        OLO_CORE_INFO("[Menu] Settings read back from {}: Windowed {}x{}, vsync on, Medium, master volume {:.2f}", UserSettings::GetPath().string(),
-                      window.GetWidth(), window.GetHeight(), s.Audio.MasterVolume);
+        OLO_CORE_INFO("[Menu] Settings read back from {}: Windowed {}x{}, vsync on, Medium, master volume {:.2f}, camera turning speed {:.2f}, tilt inverted",
+                      UserSettings::GetPath().string(), window.GetWidth(), window.GetHeight(), s.Audio.MasterVolume, s.Controls.CameraTurnSpeed);
         step.Request = GameAppShellRequest::Quit();
         return step;
     }

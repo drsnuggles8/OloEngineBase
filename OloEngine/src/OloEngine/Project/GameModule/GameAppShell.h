@@ -48,6 +48,12 @@
 //                 true marks it handled. For screens that read the mouse as events
 //                 (a click between two frames still counts) while they hold a
 //                 ScopedGameplayInputCapture, which hides polled input from the game.
+//   TextTyped     each character the player types while a scene runs and no other
+//                 scene is still opening, for a text field on such a screen; true
+//                 marks it handled.
+//   CloseRequested  when the player closes the window; false keeps the game open,
+//                 and the shell then quits when it is ready, through Frame or, since no
+//                 frame runs while the window is minimized, Application::Close.
 //   Close         once, when the runtime layer detaches, before the running scene
 //                 stops.
 //
@@ -144,6 +150,18 @@ namespace OloEngine
         glm::vec4 Text{ 1.0f };
         glm::vec4 Accent{ 0.34f, 0.71f, 0.91f, 1.0f };
         f32 Radius = 10.0f;
+
+        // A picture that fills the screen while the game loads (issue #2208), in place of the panel;
+        // empty for none. The runtime reads it once the renderer is up and shows the panel until then,
+        // or when the file cannot be read. It covers the screen and keeps its lower edge, whatever the
+        // screen's shape.
+        std::filesystem::path Picture;
+        // Where the progress stands on the picture, in parts of it (left, top, right, bottom), and the
+        // colours it is written in there.
+        glm::vec4 PictureBand{ 0.06f, 0.84f, 0.94f, 0.96f };
+        glm::vec4 PictureText{ 1.0f };
+        glm::vec4 PictureAccent{ 0.34f, 0.71f, 0.91f, 1.0f };
+        glm::vec4 PictureTrack{ 0.0f, 0.0f, 0.0f, 0.25f };
     };
 
     // The table a module registers with GameModuleRegistry::SetAppShell. See the
@@ -157,6 +175,10 @@ namespace OloEngine
         void (*DrawOverlay)(u32 width, u32 height) = nullptr;
         bool (*KeyPressed)(KeyCode key, Scene& running) = nullptr;
         bool (*MouseEvent)(Event& event) = nullptr;
+        // A character the player typed, for a text field on the shell's screens: the
+        // game's own typed text is empty while a screen captures its input. True takes it.
+        bool (*TextTyped)(u32 codepoint) = nullptr;
+        bool (*CloseRequested)() = nullptr;
         void (*Close)() = nullptr;
         GameLoadingStyle (*LoadingStyle)(std::string_view theme) = nullptr;
     };

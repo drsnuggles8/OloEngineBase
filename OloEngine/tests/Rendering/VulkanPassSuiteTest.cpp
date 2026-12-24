@@ -126,6 +126,7 @@ TEST(VulkanPassSuite, SkipsWhenNotCompiledIn)
 #include "OloEngine/Renderer/Passes/ToneMapRenderPass.h"
 #include "OloEngine/Renderer/DisplayOutput.h"
 #include "OloEngine/Renderer/Passes/UICompositeRenderPass.h"
+#include "OloEngine/Scene/Components.h"
 #include "OloEngine/UI/UIShapes.h"
 #include "OloEngine/Renderer/Passes/VignetteRenderPass.h"
 #include "OloEngine/Renderer/Passes/VolumetricFogPass.h"
@@ -5728,6 +5729,8 @@ TEST_F(VulkanPassSuite, StyledCardUsesThePulledStrideAndTopDownGradient)
     shape.Radii = { 12, 0, 0, 0 };
     shape.Width = 3;
     shape.Border = { 0, 1, 0, 1 };
+    // The outline's numbers sit past the old stride: a wrong one shows as a wrong shape.
+    shape.Outline = UIOutline::Cut;
     batch.Append({ 8, 8 }, { 48, 48 }, shape, 19);
     auto vb = VertexBuffer::Create(8 * sizeof(UIShapeVertex));
     vb->SetData(VertexData{ batch.Data(), 8 * sizeof(UIShapeVertex) });
@@ -5750,6 +5753,7 @@ TEST_F(VulkanPassSuite, StyledCardUsesThePulledStrideAndTopDownGradient)
         shader->Bind();
         camera->Bind();
         RenderCommand::BindTexture(0, atlas->GetRHIHandle());
+        RenderCommand::BindTexture(1, atlas->GetRHIHandle());
         vao->Bind();
         RenderCommand::DrawIndexed(vao, 12);
         RHI::Barrier toRead{};
@@ -6979,6 +6983,17 @@ namespace
         u32 Pad[3] = { 0, 0, 0 };
     };
     static_assert(sizeof(VgMdiCommand) == 32, "the registry's MDI stride is 32 bytes");
+
+    // The heap lanes of a material with no maps, as CommandDispatch writes them:
+    // the null texture in every one. A zeroed lane names a descriptor of the
+    // driver's own, and the backend refuses the draw (#2108).
+    void WriteNullMaterialLanes(ShaderBindingLayout::PBRMaterialUBO& material)
+    {
+        const RHI::HeapOffset null = HeapBinding::ResolveShaderHeapNullTexture();
+        ASSERT_TRUE(null.IsValid());
+        material.HeapOffsets[0] = glm::uvec4(null.Value);
+        material.HeapOffsets[1].x = null.Value;
+    }
 } // namespace
 
 // =============================================================================
@@ -7156,6 +7171,7 @@ TEST_F(VulkanPassSuite, VirtualGeometryMdiCountDrawsHandAuthoredClusters)
     mbUbo->SetData(&mbData, sizeof(mbData));
 
     ShaderBindingLayout::PBRMaterialUBO material{};
+    ASSERT_NO_FATAL_FAILURE(WriteNullMaterialLanes(material));
     material.BaseColorFactor = glm::vec4(0.8f, 0.2f, 0.1f, 1.0f);
     material.EmissiveFactor = glm::vec4(0.0f);
     material.MetallicFactor = 0.0f;
@@ -7427,6 +7443,7 @@ TEST_F(VulkanPassSuite, VirtualGeometryMeshTasksMatchTheMdiPath)
     mbUbo->SetData(&mbData, sizeof(mbData));
 
     ShaderBindingLayout::PBRMaterialUBO material{};
+    ASSERT_NO_FATAL_FAILURE(WriteNullMaterialLanes(material));
     material.BaseColorFactor = glm::vec4(0.8f, 0.2f, 0.1f, 1.0f);
     material.EmissiveFactor = glm::vec4(0.0f);
     material.MetallicFactor = 0.0f;

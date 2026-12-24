@@ -18,6 +18,7 @@ The dominant archetype: a passing run is not evidence, so name the observation t
 | [scene-registry-source-path.md](scene-registry-source-path.md) | Direct scene opens worked, but Build Game could not load a registered scene because its project-relative path was opened from the editor working directory. |
 | [project-optional-paths.md](project-optional-paths.md) | An empty script-module path became the asset directory. |
 | [force-model-vehicles.md](force-model-vehicles.md) | A boat with no thrust still floats and an oscillating aircraft still has finite positions. |
+| [cascades-keep-a-mountain-beyond-their-depth-range.md](cascades-keep-a-mountain-beyond-their-depth-range.md) | Dark angular blotches on snow were the only correctly shaded ground: the cascades had dropped the mountain that shades all of it. |
 | [requested-shadow-map-is-written-every-frame.md](requested-shadow-map-is-written-every-frame.md) | A deleted caster's shadow stayed on the ground, and a scene with a sun and no caster rendered at a third of its brightness. |
 | [shadow-receiver-bias-is-texels-of-the-map-sampled.md](shadow-receiver-bias-is-texels-of-the-map-sampled.md) | A VSM-against-CSM floor test compared a shadow the VSM's own bias does not change. |
 | [vulkan-software-driver-ci.md](vulkan-software-driver-ci.md) | A CI job on a driver below the ADR 0010 contract skipped every device-gated test and printed `[  PASSED  ]`. |
@@ -38,6 +39,7 @@ The dominant archetype: a passing run is not evidence, so name the observation t
 | [vegetation-asset-import.md](vegetation-asset-import.md) | Alpha coverage averaged over a texture sheet reported 69.5% where the canopy reads 54.4%. |
 | [vegetation-asset-import.md](vegetation-asset-import.md) | A flipped glTF/OBJ v baked brown pine cones onto every foliage card, a plausible dead tree that passes every geometric check. |
 | [foliage-lod-transition-coverage.md](foliage-lod-transition-coverage.md) | Decorrelating a LOD threshold cannot reduce flips per frame because crossings per metre are conserved. |
+| [foliage-lod-transition-coverage.md](foliage-lod-transition-coverage.md) | Trees were see-through with the camera still, because their fades were dithered and no temporal resolve ran. |
 | [foliage-lod-transition-coverage.md](foliage-lod-transition-coverage.md) | A thinning fade band placed below the keep threshold thins the layer early, an error of 0.04% at full density that no screenshot shows. |
 | [procedural-scatter-hash-and-habitat-rules.md](procedural-scatter-hash-and-habitat-rules.md) | A scatter hash whose two jitter draws differ by a constant gave 32 distinct offsets over 6400 cells and a screenshot that looks random. |
 | [capture-paths-take-the-projection-seam.md](capture-paths-take-the-projection-seam.md) | An off-screen bake with a raw GL-convention ortho clipped every triangle on Vulkan and baked "successfully" as its clear colour, with no counter or validation error. |
@@ -288,12 +290,14 @@ The check passes for a correct implementation and for a broken one, so measure t
 | [vulkan-parallel-cascade-recording-fault.md](vulkan-parallel-cascade-recording-fault.md) | A device-fault checkpoint named `ScenePrepassPass` in every report. |
 | [motion-claims-need-runtime-frames.md](motion-claims-need-runtime-frames.md) | The dog's shimmer test "in motion" read back editor frames, where the guide solver never steps. |
 | [automation-build-invocation.md](automation-build-invocation.md) | A build's exit code is 0 three ways without anything having been built: the lock's stand-down, a no-op incremental. |
+| [build-pause.md](build-pause.md) | A build frozen for a timing run inside CTest's test discovery failed on resume with "Process terminated due to timeout". |
 | [incomplete-texture-samples-as-zero.md](incomplete-texture-samples-as-zero.md) | A sampled zero is a value, not an error, so the frame is wrong exactly where the feature is active, on one vendor only. |
 | [water-displaced-once-and-pinned-captures.md](water-displaced-once-and-pinned-captures.md) | A live-clock editor capture compared two wave phases and read as a backend geometry difference. |
 | [std-distributions-are-not-portable.md](std-distributions-are-not-portable.md) | Two platforms disagree about procedural content, or a test passes on one and fails on the other with no GPU difference behind it. |
 | [procedural-generator-golden-coupling.md](procedural-generator-golden-coupling.md) | A red that recurs every run gets normalised and blinds the suite. |
 | [rhi-abstraction-boundary.md](rhi-abstraction-boundary.md) | A `glXxx(` grep is wrong three different ways. |
 | [volumetric-cloud-debugging.md](volumetric-cloud-debugging.md) | Capture targets show the editor camera, include-only shader edits do not hot-reload. |
+| [a-quiet-process-is-not-a-hung-one.md](a-quiet-process-is-not-a-hung-one.md) | A log that stopped for 13 minutes was a 4 KB stdout buffer, and a capture that stopped for 14 fits a minimized window; both were filed as Vulkan stalls. |
 | [timed-wait-test-assertions.md](timed-wait-test-assertions.md) | `duration_cast<milliseconds>` truncates toward zero. |
 | [shared-temp-dir-test-isolation.md](shared-temp-dir-test-isolation.md) | A CI comment asserted a safety property nobody had measured. |
 | [cross-test-renderer-state.md](cross-test-renderer-state.md) | A visual test passed 10/10 in isolation and drew nothing in the full run. |
@@ -317,6 +321,7 @@ The check passes for a correct implementation and for a broken one, so measure t
 | [self-hosted-ccache-slot-multiplier.md](self-hosted-ccache-slot-multiplier.md) | A cumulative 76.40% hit rate over a cache pinned at its cap averaged the warm era with the thrash. |
 | [cache-entry-version-is-the-path-string.md](cache-entry-version-is-the-path-string.md) | The vcpkg key matched exactly and the entry was still invisible. |
 | [compiler-cache-uncacheable-compiles.md](compiler-cache-uncacheable-compiles.md) | A shader-only change took compile time on a warm cache. |
+| [compiler-cache-uncacheable-compiles.md](compiler-cache-uncacheable-compiles.md) | A new worktree took the engine's objects from the cache and compiled the tests. |
 
 ## 5. Ordering and lifetime
 
@@ -346,6 +351,7 @@ The logic is right, but when it runs or how long it lives is wrong.
 | [draw-order-is-the-scenes-not-the-registrys.md](draw-order-is-the-scenes-not-the-registrys.md) | Two overlapping texts or sprites swap which is on top when the editor goes from Edit to Simulate or Play: they were drawn in registry order, and the copy those modes run on iterates the other way. |
 | [a-lookup-table-is-read-at-its-texel-centres.md](a-lookup-table-is-read-at-its-texel-centres.md) | A faint bright disc on a rough wall where it faces the camera, under an environment: the BRDF table's sampler repeats and a tap at `NdotV = 1` read the grazing column. |
 | [render-graph-out-of-band-work.md](render-graph-out-of-band-work.md) | Edges that existed only as registration order, `DependsOnPass` strings or `NeverCull` made the occlusion pyramid read correct only because of `AddNode` order. |
+| [vulkan-heap-offset-zero-is-the-drivers.md](vulkan-heap-offset-zero-is-the-drivers.md) | A skipped OpenGL test shut the engine heap down in the Vulkan process; every later material sampled the driver's own descriptor, and the device was lost 6,000 tests on. |
 | [vulkan-descriptor-heap-rebind-after-execute-commands.md](vulkan-descriptor-heap-rebind-after-execute-commands.md) | A primary's heap binding is undefined after `vkCmdExecuteCommands`. |
 | [transparent-draw-order.md](transparent-draw-order.md) | An inverted depth in the least significant field ordered blended draws only within one shader+material bucket and composited the rest by shader ID then material ID. |
 | [registries-must-outlive-their-registrants.md](registries-must-outlive-their-registrants.md) | A lazily-created registry is destroyed before the namespace-scope statics whose destructors unregister from it. |

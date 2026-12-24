@@ -436,7 +436,7 @@ layout(std140, binding = 6) uniform ShadowData {
     int u_CascadeDebugEnabled;
     int u_SoftShadowMode;  // 0 = legacy hardware PCF, 1 = PCSS (contact-hardening)
     float u_AtlasDepthBiasTexels; // local-light atlas depth bias, in TEXELS of the entry's tile (#1533)
-    int _shadowPad2;
+    float u_ShadowNormalBiasTexels; // cascades' normal offset, in TEXELS of the cascade sampled (#2215)
 };
 
 // Clustered light lists (issue #435). Included AFTER the ShadowData block +
@@ -563,6 +563,7 @@ void main()
 
     // Weather response (issue #633): rain-wet surfaces darken and gloss up
     // before any lighting reads albedo/roughness.
+    float snowRoughness = roughness; // what decides the glints, before the rain
     atmosphereApplyWetness(albedo, roughness, N);
 
     // THE VARIANCE FILTER (issue #1243). HERE, and the position is load-bearing
@@ -800,7 +801,7 @@ void main()
                     viewDepth,
                     u_DirectionalLightSpaceMatrices,
                     u_CascadePlaneDistances,
-                    u_ShadowParams,
+                    u_ShadowParams, u_ShadowNormalBiasTexels,
                     u_ShadowMapResolution,
                     u_SoftShadowMode
                 );
@@ -897,9 +898,14 @@ void main()
 
         // Snow sparkle (issue #1451): a glint lobe for DIRECTIONAL lights, the
         // light set every path evaluates in its loop, gated by the same
-        // visibility as the rest of this light's contribution.
+        // visibility as the rest of this light's contribution. With it the soft
+        // edge of mapped snow (issue #2165), as in DeferredLightingShared.glsl.
         if (lightType == DIRECTIONAL_LIGHT && lightHasDirection)
-            lightContrib.Specular += oloSnowLayerSparkle(N, V, lightL, lightRadiance, snowWorldPos, snowWeight);
+        {
+            lightContrib.Specular += oloSnowLayerSparkle(N, V, lightL, lightRadiance, snowWorldPos, snowWeight, snowRoughness,
+                                                         distance(u_CameraPosition, v_WorldPos));
+            lightContrib.Diffuse += oloSnowLayerSoftEdge(N, lightL, lightRadiance, albedo, snowWeight);
+        }
 
         // The primary sun's full visibility, for the lighting tap (#1526).
         if (i == 0 && lightType == DIRECTIONAL_LIGHT)
@@ -988,8 +994,8 @@ void main()
     // A BLENDED surface is not in the forward depth-normal prepass, so the AO
     // buffer holds the occlusion of what is behind it: it takes none (#1452).
     float screenAO = (u_AlphaMode == 2) ? 1.0 : oloForwardScreenSpaceAO(gl_FragCoord.xy);
-    OloSurfaceLighting lighting = oloComposeReflectedLighting(Lo, ambient, ao * screenAO,
-                                                              vec3(0.0));
+    OloSurfaceLighting lighting = oloComposeReflectedLighting(Lo, ambient, oloAmbientVisibility(ao, screenAO),
+                                                              albedo * (1.0 - metallic), vec3(0.0));
     lighting = oloApplySkinProfile(lighting, u_MaterialKind, u_SkinEvaluationModel,
                                    vec3(u_SkinSpecularTintR, u_SkinSpecularTintG, u_SkinSpecularTintB));
     // `transmitted` joins OUTSIDE the diffuse/specular split (issue #1242),

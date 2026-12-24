@@ -30,15 +30,19 @@ The latest owner-approved dispositions supersede older conflicting proposals. Th
 - [Fair competition and AI operators](gameplay/competition.md)
 - [Scenarios and sporting events](gameplay/scenarios-and-events.md)
 - [Progression, research and personal mastery](gameplay/progression-and-research.md)
+- [What there is to do when the resort is already big](gameplay/built-out-resort.md) — **proposal, not approved** (#2181): six ideas for always having something new to build, first a toboggan run.
 - [Research and the 1950s tech tree: statuses, command, views and save](gameplay/research.md) — technical contract of the native module (#1752).
 - [Operated lifts: the machine, queues, gates, costs, views and save](gameplay/lifts.md) — technical contract of the native module (#1743).
 - [The lift tool: a line, its towers, its refusals and its crossings](gameplay/lift-tool.md) — technical contract of the native module (#1741).
 - [Guests: day visitors, routes, needs and satisfaction](gameplay/guests.md) — technical contract of the native module (#1745, #1746).
 - [User experience and interaction](experience/UX.md)
+- [Camera and mouse pointer: how they behave](experience/camera-and-pointer.md) — for the owner's trial (#2205).
 - [Advisors, automation and onboarding](experience/advisors-and-onboarding.md)
 - [Art direction, animation and audio](experience/art-direction.md)
+- [Winter look](experience/winter-look.md)
 - [Modding, content integrity and sharing](content/modding-and-sharing.md)
 - [Regional and historical data](content/regional-and-historical-data.md)
+- [Environment quality standard: trees, rock and ground](content/environment-quality-standard.md) — what they must look like at each distance (#2166).
 - [Human playtesting and findings](validation/playtesting.md)
 - [Automated balancing, replay and acceptance](validation/automated-balancing.md)
 - [Deterministic core: random-number domains and the state digest](validation/deterministic-core.md) — technical contract of the native module (#1841).

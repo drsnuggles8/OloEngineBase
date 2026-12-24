@@ -302,7 +302,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(listeners[3].CloseMonth, nullptr);
         ASSERT_EQ(listeners[3].RngDomains.size(), 1u);
         EXPECT_EQ(listeners[3].RngDomains.front(), RngDomain::Economy);
-        EXPECT_EQ(listeners[4].Name, "Guests") << "after the lifts, whose hand-offs it takes in the same tick";
+        EXPECT_EQ(listeners[4].Name, "Guests") << "after the lifts, whose tick it runs through and ends";
         EXPECT_EQ(listeners[4].CloseMonth, nullptr);
         ASSERT_EQ(listeners[4].RngDomains.size(), 1u);
         EXPECT_EQ(listeners[4].RngDomains.front(), RngDomain::Guests);
@@ -499,7 +499,60 @@ namespace Kestrel::Tests
                   std::string::npos);
         AdvanceTo(*scene, 600, 0, k60Hz);
         EXPECT_NE(Refusal(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ 600, 0, 0 }).find("not in the future"), std::string::npos);
-        EXPECT_NE(Refusal(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 6, 0 }).find("speed"), std::string::npos);
+        EXPECT_NE(Refusal(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 7, 0 }).find("speed"), std::string::npos);
+    }
+
+    // The watch speed (#2182): a simulated second takes a real one. The clock ticks once
+    // a minute, the sun moves between the ticks, the rate it reports is its own, a save
+    // inside a minute keeps the part that has passed, and the state is any speed's.
+    TEST_F(KestrelClockScene, TheWatchSpeedRunsAtThePaceOfLife)
+    {
+        Ref<Scene> scene = NewScene();
+        auto& timeOfDay = scene->CreateEntity("Sun").AddComponent<TimeOfDayComponent>();
+        AdvanceTo(*scene, At(1950, 1, 1, 9), 0, k60Hz);
+        const u64 from = Clock::Now(*scene);
+        Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ Clock::kWatchSpeed, 0 });
+        ScopedLogCapture log;
+        const KestrelClockComponent& clock = *Clock::Find(*scene);
+        for (u32 i = 1; i <= 150 * 60; ++i)
+        {
+            scene->OnUpdateRuntime(Timestep{ k60Hz });
+            const f64 seconds = static_cast<f64>(clock.State.Now - from) + static_cast<f64>(clock.Pacing.OwedMicroseconds) * 1e-6;
+            ASSERT_NEAR(seconds, i / 60.0, 0.01) << "frame " << i;
+            ASSERT_NEAR(timeOfDay.m_TimeOfDayHours, 9.0 + seconds / 3600.0, 1e-3);
+        }
+        EXPECT_EQ(clock.State.Now, from + 120);
+        EXPECT_EQ(ViewValue<u32>(*scene, Clock::kViewSpeed), Clock::kWatchSpeed);
+        EXPECT_EQ(ViewValue<u32>(*scene, Clock::kViewLastRunningSpeed), Clock::kWatchSpeed);
+        EXPECT_EQ(ViewValue<u32>(*scene, Clock::kViewMaxSpeed), 5u) << "it is not one of the numbered speeds";
+        EXPECT_EQ(ViewValue<f32>(*scene, Clock::kViewTargetRate), 1.0f);
+        EXPECT_NEAR(ViewValue<f32>(*scene, Clock::kViewAchievedRate), 1.0f, 0.02f) << "over a minute, not 0 for 59 seconds of it";
+        EXPECT_EQ(log.Count("saturated"), 0u);
+
+        const std::vector<u8> save = SaveGameSerializer::CaptureSceneState(*scene);
+        Ref<Scene> loaded = NewScene();
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*loaded, save));
+        EXPECT_EQ(Clock::Find(*loaded)->Pacing, clock.Pacing);
+        for (Ref<Scene> world : { scene, loaded })
+        {
+            for (u32 i = 0; i < 31 * 60; ++i)
+                world->OnUpdateRuntime(Timestep{ k60Hz });
+            EXPECT_EQ(Clock::Now(*world), from + 180) << "the half minute that had passed counts";
+        }
+        Ref<Scene> fast = NewScene();
+        AdvanceTo(*fast, from + 180, 0, k60Hz);
+        EXPECT_EQ(Clock::Find(*fast)->State, clock.State);
+        EXPECT_EQ(StateDigest::Compute(*fast), StateDigest::Compute(*scene));
+
+        // An advance is not watched, and what stops it leaves the player watching again.
+        Submit(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ from + 600, 0, 0 });
+        ASSERT_TRUE(RunUntilStopped(*scene, k60Hz));
+        EXPECT_EQ(clock.Pacing.Speed, 0u);
+        EXPECT_EQ(clock.Pacing.LastRunningSpeed, Clock::kWatchSpeed);
+        EXPECT_TRUE(Clock::IsWatching(clock));
+        Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 1, 0 });
+        scene->OnUpdateRuntime(Timestep{ k60Hz });
+        EXPECT_FALSE(Clock::IsWatching(clock));
     }
 
     // When the step budget cannot keep up with the speed, the clock reports the
@@ -633,10 +686,15 @@ namespace Kestrel::Tests
                 { c.State.Now = 61; });
         refused("a calendar delivered past the clock", [](KestrelClockComponent& c)
                 { c.State.CalendarCursor = 120; });
-        refused("a speed above 5", [](KestrelClockComponent& c)
-                { c.Pacing.Speed = 6; });
-        refused("a last running speed above 5", [](KestrelClockComponent& c)
-                { c.Pacing.LastRunningSpeed = 6; });
+        refused("a speed that is none", [](KestrelClockComponent& c)
+                { c.Pacing.Speed = Clock::kWatchSpeed + 1; });
+        refused("a last running speed that is none", [](KestrelClockComponent& c)
+                { c.Pacing.LastRunningSpeed = Clock::kWatchSpeed + 1; });
+        refused("an advance at the watch speed", [](KestrelClockComponent& c)
+                {
+                    c.Pacing.Advancing = true;
+                    c.Pacing.AdvanceTarget = 600;
+                    c.Pacing.AdvanceSpeed = Clock::kWatchSpeed; });
         refused("a clock that ran without delivering its first instant", [](KestrelClockComponent& c)
                 {
                     c.State.Now = 600;
@@ -904,9 +962,13 @@ namespace Kestrel::Tests
         m_Scene->CreateEntity("Strategy Camera").AddComponent<CameraComponent>();
         Entity indicators = MakeLabel("HUD Indicators");
         Entity status = MakeLabel("HUD Clock");
-        Entity availability = MakeLabel("Feed Text 0");
-        Entity feedback = MakeLabel("Feed Text 1");
-        const UUID hudId = AddScript("Kestrel.UI.KestrelHud");
+        Entity feed = MakeLabel("Feed Text 0");
+        std::array<Entity, 4> resort;
+        for (sizet i = 0; i < resort.size(); ++i)
+            resort[i] = MakeLabel(std::format("Resort Text {}", i));
+        Entity hud = m_Scene->CreateEntity("Kestrel HUD");
+        hud.AddComponent<ScriptComponent>().ClassName = "Kestrel.UI.KestrelHud";
+        const UUID hudId = hud.GetUUID();
         const UUID probeId = AddScript("Kestrel.UI.NativeHudSeamProbe");
         ASSERT_TRUE(StartScript(hudId));
         Ref<ScriptInstance> probe = StartScript(probeId);
@@ -917,7 +979,20 @@ namespace Kestrel::Tests
         RunFrames(1);
         EXPECT_EQ(indicators.GetComponent<UITextComponent>().m_Text,
                   "Sun 1 Jan 1950  00:00   |   Weather unavailable   |   Funds unavailable   |   Guests 0   |   Rating unavailable");
-        EXPECT_EQ(availability.GetComponent<UITextComponent>().m_Text, "Lifts unavailable   |   Notifications unavailable");
+        EXPECT_EQ(feed.GetComponent<UITextComponent>().m_Text, "") << "nothing happened, so the feed says nothing (#2207)";
+        {
+            ScriptClass checks("Kestrel.UI", "ThemeChecks");
+            MonoMethod* open = checks.GetMethod("SetResortPanelOpen", 1);
+            ASSERT_NE(open, nullptr);
+            bool shown = true;
+            void* args[] = { &shown };
+            bool threw = false;
+            (void)checks.InvokeMethod(nullptr, open, args, &threw);
+            ASSERT_FALSE(threw);
+            RunFrames(1);
+            EXPECT_EQ(resort[0].GetComponent<UITextComponent>().m_Text, "No guests yet today");
+            EXPECT_EQ(resort[3].GetComponent<UITextComponent>().m_Text, "Unavailable") << "the lifts' view is not published";
+        }
         EXPECT_EQ(status.GetComponent<UITextComponent>().m_Text, "Paused");
         EXPECT_EQ(probe->GetFieldValue<i32>("MaxSpeed"), 5);
         {
@@ -939,7 +1014,10 @@ namespace Kestrel::Tests
             RunFrames(1);
             EXPECT_NE(indicators.GetComponent<UITextComponent>().m_Text.find("Guests 1   |"), std::string::npos)
                 << indicators.GetComponent<UITextComponent>().m_Text;
-            EXPECT_EQ(feedback.GetComponent<UITextComponent>().m_Text, "Satisfaction 70%   |   Meals 0   |   Queues (1)");
+            EXPECT_EQ(resort[0].GetComponent<UITextComponent>().m_Text, "70 %, the average of today's guests");
+            EXPECT_EQ(resort[1].GetComponent<UITextComponent>().m_Text, "1 about queues") << "a number says what it counts";
+            EXPECT_TRUE(resort[2].GetComponent<UITextComponent>().m_Text.starts_with("0 sold")) << resort[2].GetComponent<UITextComponent>().m_Text;
+            EXPECT_EQ(feed.GetComponent<UITextComponent>().m_Text, "") << "how guests feel is a state, not an event";
             guests.ArrivedToday = 0;
             guests.Day = {};
             guests.Present.Reset();
@@ -959,10 +1037,11 @@ namespace Kestrel::Tests
         EXPECT_EQ(status.GetComponent<UITextComponent>().m_Text, "Speed 4");
 
         probe->SetFieldValue<bool>("SendToHud", true);
-        probe->SetFieldValue<i32>("Request", 6);
+        probe->SetFieldValue<i32>("Request", static_cast<i32>(Clock::kWatchSpeed) + 1);
         RunFrames(2);
         EXPECT_TRUE(probe->GetFieldValue<bool>("Refused"));
-        EXPECT_TRUE(availability.GetComponent<UITextComponent>().m_Text.starts_with("Speed refused: the speed is 0"));
+        EXPECT_TRUE(feed.GetComponent<UITextComponent>().m_Text.ends_with("  Speed refused: the speed is 0 (paused) to 5, or 6 to watch, and 7 is not"))
+            << feed.GetComponent<UITextComponent>().m_Text; // after its time
         EXPECT_EQ(clock.Pacing.Speed, 4u);
 
         // Range validation for this command is state-independent. Feed the
@@ -1111,6 +1190,18 @@ namespace Kestrel::Tests
         RunFrames(2);
         EXPECT_EQ(Clock::Find(*m_Scene)->Pacing.Speed, 5u);
         EXPECT_EQ(restoredStatus->GetComponent<UITextComponent>().m_Text, "Speed 5");
+
+        // Watching (#2182), an advance that stops says why, and resuming goes back to it.
+        Submit(*m_Scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ Clock::kWatchSpeed, 0 });
+        RunFrames(2);
+        EXPECT_EQ(restoredStatus->GetComponent<UITextComponent>().m_Text, "Watch");
+        AdvanceTo(*m_Scene, Clock::Now(*m_Scene) + kMinute, 0, k60Hz);
+        EXPECT_EQ(restoredStatus->GetComponent<UITextComponent>().m_Text, "Stopped: target reached");
+        EXPECT_EQ(probe->GetFieldValue<i32>("LastRunningSpeed"), static_cast<i32>(Clock::kWatchSpeed));
+        probe->SetFieldValue<bool>("Resume", true);
+        RunFrames(2);
+        EXPECT_EQ(Clock::Find(*m_Scene)->Pacing.Speed, Clock::kWatchSpeed);
+        EXPECT_EQ(restoredStatus->GetComponent<UITextComponent>().m_Text, "Watch");
     }
 
     // A widget hidden when the game was saved is saved at its parked position. The
@@ -1189,7 +1280,7 @@ namespace Kestrel::Tests
         // A request the clock refuses comes back with the clock's own reason.
         probe->SetFieldValue<bool>("AdvanceToNow", true);
         RunFrames(2);
-        EXPECT_TRUE(feed.GetComponent<UITextComponent>().m_Text.starts_with("Advance refused: the target, simulated second 59400, is not in the future"))
+        EXPECT_TRUE(feed.GetComponent<UITextComponent>().m_Text.starts_with("16:30  Advance refused: the target, simulated second 59400, is not in the future"))
             << feed.GetComponent<UITextComponent>().m_Text;
         EXPECT_FALSE(clock.Pacing.Advancing);
     }
@@ -1271,9 +1362,9 @@ namespace Kestrel::Tests
     }
 
     // #2071: switching themes updates live UIPanelComponent, UIButtonComponent,
-    // UITextComponent (colour + bundled font + heading size + tracking), and ThemePanel
-    // layout metrics across HUD panels with no restart; also pins ThemePanel open/close
-    // button state, disabled-selected row legibility, and failed-save feedback.
+    // UITextComponent (colour + bundled font + heading size + tracking), and a panel's
+    // layout metrics across HUD panels with no restart; also pins the Resort button's
+    // open and closed states and a disabled selected row's legibility.
     TEST_F(KestrelHudScript, ThemeSwapRestylesLiveHudWidgetsAndFontsWithoutRestart)
     {
         Entity bar = m_Scene->CreateEntity("HUD Bar");
@@ -1284,37 +1375,32 @@ namespace Kestrel::Tests
         Entity liftTitle = MakeLabel("Lift Title");
         Entity speedBtn0 = m_Scene->CreateEntity("Speed Button 0");
         speedBtn0.AddComponent<UIButtonComponent>();
-        Entity themeOption0 = m_Scene->CreateEntity("Theme Option 0");
-        themeOption0.AddComponent<UIButtonComponent>();
-        themeOption0.AddComponent<UIRectTransformComponent>();
-        Entity themeOptionLabel0 = MakeLabel("Theme Option Label 0");
-        Entity themeOption1 = m_Scene->CreateEntity("Theme Option 1");
-        themeOption1.AddComponent<UIButtonComponent>();
-        themeOption1.AddComponent<UIRectTransformComponent>();
-        Entity themeOptionLabel1 = MakeLabel("Theme Option Label 1");
-        Entity themeOption2 = m_Scene->CreateEntity("Theme Option 2");
-        themeOption2.AddComponent<UIButtonComponent>();
-        themeOption2.AddComponent<UIRectTransformComponent>();
-        Entity themeOptionLabel2 = MakeLabel("Theme Option Label 2");
-        Entity themePanel = m_Scene->CreateEntity("Theme Panel");
-        themePanel.AddComponent<UIPanelComponent>();
-        themePanel.AddComponent<UIRectTransformComponent>();
-        Entity themeTitle = MakeLabel("Theme Title");
-        themeTitle.GetComponent<UITextComponent>().m_FontSize = 12.0f;
-        themeTitle.AddComponent<UIRectTransformComponent>();
-        Entity themeSubtitle = MakeLabel("Theme Subtitle");
-        themeSubtitle.AddComponent<UIRectTransformComponent>();
-        Entity themeButton = m_Scene->CreateEntity("Theme Button");
-        themeButton.AddComponent<UIButtonComponent>();
-        Entity themeButtonLabel = MakeLabel("Theme Button Label");
+        Entity resortPanel = m_Scene->CreateEntity("Resort Panel");
+        resortPanel.AddComponent<UIPanelComponent>();
+        resortPanel.AddComponent<UIRectTransformComponent>();
+        Entity resortTitle = MakeLabel("Resort Title");
+        resortTitle.GetComponent<UITextComponent>().m_FontSize = 12.0f;
+        resortTitle.AddComponent<UIRectTransformComponent>();
+        Entity resortName = MakeLabel("Resort Name 0");
+        resortName.AddComponent<UIRectTransformComponent>();
+        Entity resortText = MakeLabel("Resort Text 0");
+        resortText.AddComponent<UIRectTransformComponent>();
+        Entity resortButton = m_Scene->CreateEntity("Resort Button");
+        resortButton.AddComponent<UIButtonComponent>();
+        MakeLabel("Resort Button Label");
 
         ScriptClass themeChecks("Kestrel.UI", "ThemeChecks");
         MonoMethod* applyPreset = themeChecks.GetMethod("ApplyPreset", 1);
         ASSERT_NE(applyPreset, nullptr);
-        MonoMethod* setThemePanelOpen = themeChecks.GetMethod("SetThemePanelOpen", 1);
-        ASSERT_NE(setThemePanelOpen, nullptr);
-        MonoMethod* selectThemeOptionWithPath = themeChecks.GetMethod("SelectThemeOptionWithPath", 3);
-        ASSERT_NE(selectThemeOptionWithPath, nullptr);
+        MonoMethod* setResortPanelOpen = themeChecks.GetMethod("SetResortPanelOpen", 1);
+        ASSERT_NE(setResortPanelOpen, nullptr);
+        const auto openResort = [&](bool open)
+        {
+            void* arg = &open;
+            bool threw = false;
+            (void)themeChecks.InvokeMethod(nullptr, setResortPanelOpen, &arg, &threw);
+            ASSERT_FALSE(threw);
+        };
         MonoMethod* styleDisabledSelectedRow = themeChecks.GetMethod("StyleDisabledSelectedRow", 2);
         ASSERT_NE(styleDisabledSelectedRow, nullptr);
         MonoMethod* styleBadgeGlyph = themeChecks.GetMethod("StyleBadgeGlyph", 2);
@@ -1355,14 +1441,9 @@ namespace Kestrel::Tests
         EXPECT_NE(liftTitle.GetComponent<UITextComponent>().m_FontAsset->GetPath().find("OpenSans-SemiBold"), std::string::npos);
         ASSERT_TRUE(indicators.GetComponent<UITextComponent>().m_FontAsset);
         EXPECT_NE(indicators.GetComponent<UITextComponent>().m_FontAsset->GetPath().find("Roboto-Medium"), std::string::npos);
-        EXPECT_EQ(themeOptionLabel0.GetComponent<UITextComponent>().m_Text, "> Glacier Instrument");
         // KestrelChrome.Title: the heading token (17 mockup px) plus 2, at 1280/1920 canvas units per px,
         // times the 1.2 that makes an engine em render as large as the mockup's CSS pixels.
-        EXPECT_NEAR(themeTitle.GetComponent<UITextComponent>().m_FontSize, (17.0f + 2.0f) * 1280.0f / 1920.0f * 1.2f, 1e-3f);
-        EXPECT_NEAR(themeSubtitle.GetComponent<UITextComponent>().m_Kerning, 0.04f, 1e-3f);
-        const f32 glacierOptionX = themeOption0.GetComponent<UIRectTransformComponent>().m_AnchoredPosition.x;
-        const f32 glacierPanelH = themePanel.GetComponent<UIRectTransformComponent>().m_SizeDelta.y;
-        EXPECT_NEAR(glacierOptionX, 14.0f, 1e-3f);
+        EXPECT_NEAR(resortTitle.GetComponent<UITextComponent>().m_FontSize, (17.0f + 2.0f) * 1280.0f / 1920.0f * 1.2f, 1e-3f);
 
         // BadgeGlyph selects per-tone ink so Caution (2) and Good (1) badges stay >= 3:1 over Glacier's bright fills.
         Entity badgeGlyphProbe = MakeLabel("Badge Glyph Probe");
@@ -1385,23 +1466,20 @@ namespace Kestrel::Tests
         EXPECT_GT(badgeGlyphProbe.GetComponent<UITextComponent>().m_Color.r, 0.85f)
             << "Glacier Neutral badge glyph must use light ink";
 
-        // Opening then closing ThemePanel must restore the Theme button's inactive fill and ink.
-        const glm::vec4 closedBtnFill = themeButton.GetComponent<UIButtonComponent>().m_NormalColor;
-        {
-            bool openArg = true;
-            void* arg = &openArg;
-            bool threw = false;
-            (void)themeChecks.InvokeMethod(nullptr, setThemePanelOpen, &arg, &threw);
-            ASSERT_FALSE(threw);
-            EXPECT_GT(glm::length(themeButton.GetComponent<UIButtonComponent>().m_NormalColor - closedBtnFill), 0.05f);
+        // The Resort button shows that its panel is open, and is as it was once it is closed.
+        const glm::vec4 closedFill = resortButton.GetComponent<UIButtonComponent>().m_NormalColor;
+        ASSERT_NO_FATAL_FAILURE(openResort(true));
+        RunFrames(1);
+        EXPECT_GT(glm::length(resortButton.GetComponent<UIButtonComponent>().m_NormalColor - closedFill), 0.05f);
+        EXPECT_EQ(resortName.GetComponent<UITextComponent>().m_Text, "Satisfaction");
+        const f32 glacierNameX = resortName.GetComponent<UIRectTransformComponent>().m_AnchoredPosition.x;
+        const f32 glacierPanelH = resortPanel.GetComponent<UIRectTransformComponent>().m_SizeDelta.y;
+        EXPECT_NEAR(glacierNameX, 14.0f, 1e-3f);
+        ASSERT_NO_FATAL_FAILURE(openResort(false));
+        EXPECT_LT(glm::length(resortButton.GetComponent<UIButtonComponent>().m_NormalColor - closedFill), 1e-3f);
+        ASSERT_NO_FATAL_FAILURE(openResort(true));
 
-            openArg = false;
-            (void)themeChecks.InvokeMethod(nullptr, setThemePanelOpen, &arg, &threw);
-            ASSERT_FALSE(threw);
-            EXPECT_LT(glm::length(themeButton.GetComponent<UIButtonComponent>().m_NormalColor - closedBtnFill), 1e-3f);
-        }
-
-        // Direction 1 — Alpine Enamel (light porcelain + dark ink + Alpine cobalt + Roboto Bold)
+        // Direction 1 — Alpine Enamel (cream signs + dark ink + Alpine cobalt + Barlow Semi Condensed, #2095)
         setTheme(1);
         RunFrames(1);
         const glm::vec4 enamelBg = bar.GetComponent<UIPanelComponent>().m_BackgroundColor;
@@ -1411,21 +1489,17 @@ namespace Kestrel::Tests
         EXPECT_LT(enamelText.r, 0.20f);
         EXPECT_GT(enamelAccent.b, 0.45f);
         EXPECT_LT(enamelAccent.r, 0.20f);
-        EXPECT_NE(liftTitle.GetComponent<UITextComponent>().m_FontAsset->GetPath().find("Roboto-Bold"), std::string::npos);
-        EXPECT_EQ(themeOptionLabel0.GetComponent<UITextComponent>().m_Text, "  Glacier Instrument");
-        EXPECT_EQ(themeOptionLabel1.GetComponent<UITextComponent>().m_Text, "> Alpine Enamel");
-        // Active toggle retains ActiveFill while pressed so white ActiveText stays legible; inactive keeps beige Pressed.
-        {
-            const auto& activeBtn = themeOption1.GetComponent<UIButtonComponent>();
-            const auto& inactiveBtn = themeOption0.GetComponent<UIButtonComponent>();
-            EXPECT_LT(glm::length(activeBtn.m_PressedColor - activeBtn.m_NormalColor), 1e-3f)
-                << "active toggle pressed fill must stay legible under ActiveText in Alpine Enamel";
-            EXPECT_GT(glm::length(inactiveBtn.m_PressedColor - activeBtn.m_NormalColor), 0.30f)
-                << "inactive toggle must keep its own Pressed fill";
-        }
-        EXPECT_NEAR(themeSubtitle.GetComponent<UITextComponent>().m_Kerning, 0.08f, 1e-3f);
-        EXPECT_NEAR(themeOption0.GetComponent<UIRectTransformComponent>().m_AnchoredPosition.x, 13.0f, 1e-3f);
-        EXPECT_LT(themePanel.GetComponent<UIRectTransformComponent>().m_SizeDelta.y, glacierPanelH);
+        EXPECT_NE(liftTitle.GetComponent<UITextComponent>().m_FontAsset->GetPath().find("BarlowSemiCondensed-Bold"), std::string::npos);
+        // Its parts are cut, not rounded: a notched board, and nothing of it left on the way back.
+        EXPECT_EQ(resortPanel.GetComponent<UIPanelComponent>().m_Outline, UIOutline::Notched);
+        EXPECT_EQ(resortButton.GetComponent<UIButtonComponent>().m_Outline, UIOutline::ArrowRight);
+        EXPECT_GT(resortButton.GetComponent<UIButtonComponent>().m_Sheen, 0.0f);
+        // The chosen sign darkens while pressed, so its cream ink stays legible.
+        EXPECT_LT(resortButton.GetComponent<UIButtonComponent>().m_PressedColor.g, resortButton.GetComponent<UIButtonComponent>().m_NormalColor.g)
+            << "active toggle pressed fill must stay legible under ActiveText in Alpine Enamel";
+        // The form's own margins: 20 mockup px, and its own height.
+        EXPECT_NEAR(resortName.GetComponent<UIRectTransformComponent>().m_AnchoredPosition.x, 20.0f / 1.5f, 1e-3f);
+        EXPECT_GT(std::abs(resortPanel.GetComponent<UIRectTransformComponent>().m_SizeDelta.y - glacierPanelH), 1.0f);
 
         // A selected non-interactable row in Alpine Enamel must keep dark readable ink on pale DisabledFill.
         {
@@ -1442,60 +1516,36 @@ namespace Kestrel::Tests
                 << "disabled selected row must not receive near-white ActiveText on Alpine's pale DisabledFill";
         }
 
-        // Direction 2 — Timber & Brass (dark timber + warm parchment + brass accent + Caladea Bold serif)
+        // Direction 2 — Timber & Brass (larch boards + cream lettering + brass + Vollkorn, #2095)
         setTheme(2);
         RunFrames(1);
-        const glm::vec4 timberBg = bar.GetComponent<UIPanelComponent>().m_BackgroundColor;
+        const UIPanelComponent timberBeam = bar.GetComponent<UIPanelComponent>();
         const glm::vec4 timberText = indicators.GetComponent<UITextComponent>().m_Color;
         const glm::vec4 timberAccent = speedMarker.GetComponent<UIPanelComponent>().m_BackgroundColor;
-        EXPECT_GT(timberBg.r, timberBg.b);
-        EXPECT_LT(timberBg.r, 0.25f);
+        // A bar without its parts (this scene has no date) is a plain board with a scalloped edge. The wood's
+        // texture brings its colour; without one the fill is its average.
+        EXPECT_EQ(timberBeam.m_Outline, UIOutline::Scalloped);
+        if (timberBeam.m_BackgroundTexture)
+        {
+            EXPECT_GT(timberBeam.m_TextureTile, 0.0f);
+            EXPECT_GT(timberBeam.m_BackgroundColor.r, 0.99f) << "a tinted fill would darken the wood's own colour";
+        }
+        else
+        {
+            EXPECT_GT(timberBeam.m_BackgroundColor.r, timberBeam.m_BackgroundColor.b);
+            EXPECT_LT(timberBeam.m_BackgroundColor.r, 0.25f);
+        }
         EXPECT_GT(timberText.r, 0.90f);
         EXPECT_GT(timberAccent.r, 0.70f);
         EXPECT_GT(timberAccent.g, 0.55f);
-        EXPECT_NE(liftTitle.GetComponent<UITextComponent>().m_FontAsset->GetPath().find("Caladea-Bold"), std::string::npos);
-        EXPECT_EQ(themeOptionLabel2.GetComponent<UITextComponent>().m_Text, "> Timber & Brass");
-        {
-            const auto& activeBtn = themeOption2.GetComponent<UIButtonComponent>();
-            const auto& inactiveBtn = themeOption1.GetComponent<UIButtonComponent>();
-            EXPECT_LT(glm::length(activeBtn.m_PressedColor - activeBtn.m_NormalColor), 1e-3f)
-                << "active toggle pressed fill must stay legible under dark ActiveText in Timber & Brass";
-            EXPECT_GT(glm::length(inactiveBtn.m_PressedColor - activeBtn.m_NormalColor), 0.30f)
-                << "inactive toggle must keep its own Pressed fill in Timber & Brass";
-        }
-        EXPECT_NEAR(themeSubtitle.GetComponent<UITextComponent>().m_Kerning, 0.05f, 1e-3f);
+        EXPECT_NE(liftTitle.GetComponent<UITextComponent>().m_FontAsset->GetPath().find("Vollkorn-Bold"), std::string::npos);
+        EXPECT_EQ(resortPanel.GetComponent<UIPanelComponent>().m_Outline, UIOutline::Scalloped) << "the sign's cut does not outlive its theme";
         ASSERT_NO_FATAL_FAILURE(styleBadge(2)); // Caution in Timber & Brass
         EXPECT_LT(badgeGlyphProbe.GetComponent<UITextComponent>().m_Color.r, 0.20f)
             << "Timber & Brass Caution badge glyph must use dark ink";
-
-        // Unwritable preference target must surface a save-failure notice rather than claiming saved.
-        {
-            const std::filesystem::path tempRoot = FreshTempDir("kestrel-theme-panel-save-test");
-            const std::filesystem::path blockedDir = tempRoot / "dir-as-prefs";
-            const std::filesystem::path validPrefs = tempRoot / "prefs.yaml";
-            std::error_code ec;
-            std::filesystem::create_directories(blockedDir, ec);
-            ASSERT_FALSE(ec);
-
-            i32 optionIdx = 1;
-            bool expectSaved = false;
-            MonoString* badPath = ScriptEngine::CreateString(blockedDir.string().c_str());
-            void* badArgs[3] = { &optionIdx, badPath, &expectSaved };
-            bool threw = false;
-            (void)themeChecks.InvokeMethod(nullptr, selectThemeOptionWithPath, badArgs, &threw);
-            ASSERT_FALSE(threw);
-            EXPECT_EQ(themeSubtitle.GetComponent<UITextComponent>().m_Text, "Applied live; could not save preferences");
-
-            expectSaved = true;
-            MonoString* goodPath = ScriptEngine::CreateString(validPrefs.string().c_str());
-            void* goodArgs[3] = { &optionIdx, goodPath, &expectSaved };
-            (void)themeChecks.InvokeMethod(nullptr, selectThemeOptionWithPath, goodArgs, &threw);
-            ASSERT_FALSE(threw);
-            EXPECT_EQ(themeSubtitle.GetComponent<UITextComponent>().m_Text, "Applies live; saved in player preferences");
-        }
     }
 
-    // #2071: idle KestrelBuildDock frames must not re-run PresentDock/ApplyFont, and
+    // #2071: idle KestrelBuildDock frames must not re-run ApplyStyle/ApplyFont, and
     // UITextComponent.SetFont's loaded-font fast path must preserve the loaded font on
     // repeated relative paths without falsely matching bare unresolvable filenames.
     TEST_F(KestrelHudScript, IdleBuildDockSkipsFontRestyleAndSetFontFastPathValidatesBoundaries)
@@ -1503,9 +1553,9 @@ namespace Kestrel::Tests
         Entity dock = m_Scene->CreateEntity("Build Dock");
         dock.AddComponent<UIPanelComponent>();
         dock.AddComponent<ScriptComponent>().ClassName = "Kestrel.UI.KestrelBuildDock";
-        Entity dockBuild = m_Scene->CreateEntity("Dock Build");
-        dockBuild.AddComponent<UIButtonComponent>();
-        Entity dockBuildLabel = MakeLabel("Dock Build Label");
+        Entity dockTab = m_Scene->CreateEntity("Build Tab 0");
+        dockTab.AddComponent<UIButtonComponent>();
+        Entity dockTabLabel = MakeLabel("Build Tab Label 0");
 
         ScriptClass themeChecks("Kestrel.UI", "ThemeChecks");
         MonoMethod* applyPreset = themeChecks.GetMethod("ApplyPreset", 1);
@@ -1535,31 +1585,31 @@ namespace Kestrel::Tests
         ASSERT_TRUE(StartScript(dock.GetUUID()));
         RunFrames(1);
 
-        auto& labelText = dockBuildLabel.GetComponent<UITextComponent>();
+        auto& labelText = dockTabLabel.GetComponent<UITextComponent>();
         ASSERT_TRUE(labelText.m_FontAsset);
         const Font* initialFont = labelText.m_FontAsset.Raw();
         EXPECT_NE(labelText.m_FontAsset->GetPath().find("OpenSans-Regular"), std::string::npos);
 
-        // Clear the native font handle and step several idle frames: if PresentDock ran
+        // Clear the native font handle and step several idle frames: if ApplyStyle ran
         // every frame it would immediately reload OpenSans-Regular.
         labelText.m_FontAsset.Reset();
         RunFrames(5);
-        EXPECT_FALSE(labelText.m_FontAsset) << "idle dock frames must not re-invoke PresentDock / ApplyFont";
+        EXPECT_FALSE(labelText.m_FontAsset) << "idle dock frames must not re-invoke ApplyStyle / ApplyFont";
 
-        // Switching themes invalidates m_PresentedDock and restyles the dock button label.
+        // Switching themes restyles the dock's labels.
         setTheme(1);
         RunFrames(1);
         ASSERT_TRUE(labelText.m_FontAsset);
-        EXPECT_NE(labelText.m_FontAsset->GetPath().find("Roboto-Regular"), std::string::npos);
-        const Ref<Font> robotoFont = labelText.m_FontAsset;
-        EXPECT_NE(robotoFont.Raw(), initialFont);
+        EXPECT_NE(labelText.m_FontAsset->GetPath().find("BarlowSemiCondensed-Medium"), std::string::npos);
+        const Ref<Font> signFont = labelText.m_FontAsset;
+        EXPECT_NE(signFont.Raw(), initialFont);
 
         // Fast path: re-applying the same relative path (including Windows backslash/case
         // variation) succeeds and retains the exact Font instance; a bare unresolvable
         // filename must NOT falsely match the loaded path.
         auto checkSetFont = [&](const char* path, bool expectOk)
         {
-            MonoString* entityName = ScriptEngine::CreateString("Dock Build Label");
+            MonoString* entityName = ScriptEngine::CreateString("Build Tab Label 0");
             MonoString* fontPath = ScriptEngine::CreateString(path);
             bool expected = expectOk;
             void* args[3] = { entityName, fontPath, &expected };
@@ -1568,37 +1618,37 @@ namespace Kestrel::Tests
             EXPECT_FALSE(threw) << "path=" << path << " expectOk=" << expectOk;
         };
 
-        checkSetFont("assets/fonts/roboto/Roboto-Regular.ttf", true);
-        EXPECT_EQ(labelText.m_FontAsset.Raw(), robotoFont.Raw());
+        checkSetFont("assets/fonts/barlow-semi-condensed/BarlowSemiCondensed-Medium.ttf", true);
+        EXPECT_EQ(labelText.m_FontAsset.Raw(), signFont.Raw());
 #ifdef OLO_PLATFORM_WINDOWS
-        checkSetFont("ASSETS\\FONTS\\ROBOTO\\roboto-regular.ttf", true);
-        EXPECT_EQ(labelText.m_FontAsset.Raw(), robotoFont.Raw());
+        checkSetFont("ASSETS\\FONTS\\BARLOW-SEMI-CONDENSED\\barlowsemicondensed-medium.ttf", true);
+        EXPECT_EQ(labelText.m_FontAsset.Raw(), signFont.Raw());
 #endif
-        checkSetFont("Roboto-Regular.ttf", false);
-        checkSetFont("assets/fonts/roboto/NoSuchFont.ttf", false);
-        EXPECT_EQ(labelText.m_FontAsset.Raw(), robotoFont.Raw()) << "failed SetFont must leave existing font intact";
+        checkSetFont("BarlowSemiCondensed-Medium.ttf", false);
+        checkSetFont("assets/fonts/barlow-semi-condensed/NoSuchFont.ttf", false);
+        EXPECT_EQ(labelText.m_FontAsset.Raw(), signFont.Raw()) << "failed SetFont must leave existing font intact";
 
         // Suffix collision: a different file with the same trailing path segments must NOT
         // short-circuit the fast path when requesting the real bundled font.
         {
-            const std::filesystem::path altDir = FreshTempDir("set-font-suffix") / "assets" / "fonts" / "roboto";
+            const std::filesystem::path altDir = FreshTempDir("set-font-suffix") / "assets" / "fonts" / "barlow-semi-condensed";
             std::error_code ec;
             std::filesystem::create_directories(altDir, ec);
             ASSERT_FALSE(ec);
-            const std::filesystem::path altFont = altDir / "Roboto-Regular.ttf";
-            const std::filesystem::path caladeaSrc = RepositoryRoot() / "OloEditor" / "assets" / "fonts" / "caladea" / "Caladea-Bold.ttf";
-            ASSERT_TRUE(std::filesystem::copy_file(caladeaSrc, altFont, std::filesystem::copy_options::overwrite_existing, ec)) << ec.message();
+            const std::filesystem::path altFont = altDir / "BarlowSemiCondensed-Medium.ttf";
+            const std::filesystem::path otherSrc = RepositoryRoot() / "OloEditor" / "assets" / "fonts" / "vollkorn" / "Vollkorn-Bold.ttf";
+            ASSERT_TRUE(std::filesystem::copy_file(otherSrc, altFont, std::filesystem::copy_options::overwrite_existing, ec)) << ec.message();
 
             const std::string altFontStr = altFont.string();
             checkSetFont(altFontStr.c_str(), true);
             ASSERT_TRUE(labelText.m_FontAsset);
-            EXPECT_NE(labelText.m_FontAsset.Raw(), robotoFont.Raw());
-            EXPECT_NE(labelText.m_FontAsset->GetPath(), robotoFont->GetPath());
+            EXPECT_NE(labelText.m_FontAsset.Raw(), signFont.Raw());
+            EXPECT_NE(labelText.m_FontAsset->GetPath(), signFont->GetPath());
 
-            checkSetFont("assets/fonts/roboto/Roboto-Regular.ttf", true);
-            EXPECT_EQ(labelText.m_FontAsset.Raw(), robotoFont.Raw())
-                << "requesting assets/fonts/roboto/Roboto-Regular.ttf must resolve to the bundled file, not match an external suffix";
-            EXPECT_EQ(labelText.m_FontAsset->GetPath(), robotoFont->GetPath());
+            checkSetFont("assets/fonts/barlow-semi-condensed/BarlowSemiCondensed-Medium.ttf", true);
+            EXPECT_EQ(labelText.m_FontAsset.Raw(), signFont.Raw())
+                << "requesting assets/fonts/barlow-semi-condensed/BarlowSemiCondensed-Medium.ttf must resolve to the bundled file, not match an external suffix";
+            EXPECT_EQ(labelText.m_FontAsset->GetPath(), signFont->GetPath());
         }
 
         // Default-font failure: SetFont("") when Font::GetDefault() cannot load must preserve the current font.
@@ -1624,7 +1674,7 @@ namespace Kestrel::Tests
             Font::ShutdownDefault();
 
             checkSetFont("", false);
-            EXPECT_EQ(labelText.m_FontAsset.Raw(), robotoFont.Raw())
+            EXPECT_EQ(labelText.m_FontAsset.Raw(), signFont.Raw())
                 << "failed default-font lookup must not clobber an existing loaded font with an unloaded sentinel";
         }
 
@@ -1679,7 +1729,8 @@ namespace Kestrel::Tests
             // Each pair: the first draws under the second.
             const std::pair<const char*, const char*> under[] = {
                 { "Build Readout", "Build Status" },
-                { "Build Readout", "Build Controls" },
+                { "Undo Button", "Undo Button Icon" },
+                { "Legend Swatch 0", "Legend Pattern 0" },
                 { "Lift Panel", "Lift Status Card" },
                 { "Lift Status Card", "Lift Summary" },
                 { "Lift Status Card", "Lift Progress" },
@@ -1689,8 +1740,25 @@ namespace Kestrel::Tests
                 { "Speed Track", "Speed Button 3" },
                 { "Build Row Tile 0", "Build Row Icon 0" },
                 { "Build Tab Strip", "Build Tab 0" },
-                { "Lift Panel", "Theme Panel" },
-                { "Route Notice", "Theme Panel" },
+                { "Lift Panel", "Resort Panel" },
+                { "Route Notice", "Resort Panel" },
+                // The parts of a theme with a form (#2095): plates under their words, the chosen tool's
+                // mark under its arm, the fade over the scrolling middle.
+                { "HUD Plate 0", "HUD Date" },
+                { "HUD Plate 1", "HUD Funds" },
+                { "HUD Clock Face", "HUD Clock Hours" },
+                { "HUD Clock Tick 0", "HUD Clock Minutes" },
+                { "Rail Pole", "Dock Build" },
+                { "Rail Mark 0", "Dock Build" },
+                { "Rail Mark 2", "Dock Guests" },
+                { "Lift Panel Plate", "Lift Title" },
+                { "Lift Panel Badge", "Lift Panel Badge Icon" },
+                { "Lift Queue Why", "Lift Panel Fade" },
+                { "Lift Panel Fade", "Lift Panel More" },
+                { "Build Row Mark 1", "Build Row 0" },
+                { "Finance Cell 17 3", "Finance Panel Fade" },
+                { "Problem Sign 0", "Problem Number 0" },
+                { "Problems Button", "Problems Badge" },
             };
             for (const auto& [below, above] : under)
             {

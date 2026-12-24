@@ -756,7 +756,7 @@ namespace Kestrel::Tests
         auto replacement = C::ShapeAt(C::Kind::Lift, ContentRef::FromId("kestrel.lift.rope_tow"), 0, longer, kLiftCorridor);
         replacement.Object = object;
         replacement.QuotedCost = C::QuotePlacement(*m_Scene, replacement).Cost;
-        ExpectRefused(*m_Scene, C::kModify, replacement, "A lift runs on this construction");
+        ExpectRefused(*m_Scene, C::kModify, replacement, "A lift runs here");
 
         // Nor does a grading move the ground under its line, even one that names
         // the lift's record as its support.
@@ -765,7 +765,7 @@ namespace Kestrel::Tests
                                              glm::vec2{ 1.0f, 340.0f } };
         auto grading = C::ShapeAt(C::Kind::Grade, ContentRef::FromId("kestrel.work.grade"), 0, ramp, 0.0f, 30.0f);
         grading.Uses.Support = object;
-        ExpectRefused(*m_Scene, C::kPlace, grading, "under a running lift");
+        ExpectRefused(*m_Scene, C::kPlace, grading, "A lift runs on this ground");
     }
 
     // Registration and the other commands refuse with a reason and change nothing.
@@ -1085,8 +1085,8 @@ namespace Kestrel::Tests
 
         u32 savedVersion = 0;
         std::memcpy(&savedVersion, bytes.data(), sizeof(u32));
-        ASSERT_EQ(savedVersion, 2u) << "the format version leads the block";
-        for (const u32 other : { 1u, 3u })
+        ASSERT_EQ(savedVersion, 3u) << "the format version leads the block";
+        for (const u32 other : { 2u, 4u })
         {
             auto foreign = bytes;
             std::memcpy(foreign.data(), &other, sizeof(other));
@@ -1133,6 +1133,13 @@ namespace Kestrel::Tests
                 { broken.Line.Add({ 13, 300, L::Skill::Expert }); }, "a line out of arrival order");
         refused([](L::Lift& broken)
                 { broken.LoadCredit = 100; }, "a whole seat of unused load credit");
+        refused([](L::Lift& broken)
+                {
+                    broken.Queue.Reset();
+                    broken.LoadCredit = 60;
+                    broken.FrontOfferedMs = 90'000; }, "a missed seat and nobody in the queue");
+        refused([](L::Lift& broken)
+                { broken.FrontOfferedSeat = 1; }, "a seat on a carrier that offered none");
         refused([](L::Lift& broken)
                 { broken.CarrierPhaseMs = 10'000'000; }, "a carrier phase longer than any carrier interval");
         refused([](L::Lift& broken)
@@ -1223,7 +1230,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(L::Find(*m_Scene)->OperatorLimit, L::kMaxLifts);
     }
 
-    TEST_F(KestrelLiftsHud, TheServicesLineShowsTheLiftsQueueAndWait)
+    TEST_F(KestrelLiftsHud, TheResortsPanelShowsHowTheLiftsRunAndTheLongestQueue)
     {
         StartWorld(*m_Scene);
         AddLift(*m_Scene, 120, "kestrel.lift.t_bar", 0);
@@ -1235,13 +1242,26 @@ namespace Kestrel::Tests
         m_Scene->CreateEntity("Strategy Camera").AddComponent<CameraComponent>();
         Entity feed = m_Scene->CreateEntity("Feed Text 0");
         feed.AddComponent<UITextComponent>();
-        Entity hud = m_Scene->CreateEntity("Kestrel.UI.KestrelHud");
+        Entity lifts = m_Scene->CreateEntity("Resort Text 3");
+        lifts.AddComponent<UITextComponent>();
+        Entity hud = m_Scene->CreateEntity("Kestrel HUD");
         hud.AddComponent<ScriptComponent>().ClassName = "Kestrel.UI.KestrelHud";
         ScriptEngine::OnCreateEntity(hud);
         ASSERT_TRUE(ScriptEngine::GetEntityScriptInstance(hud.GetUUID()));
         RunFrames(2, 0.0f);
 
-        const std::string& line = feed.GetComponent<UITextComponent>().m_Text;
+        ScriptClass checks("Kestrel.UI", "ThemeChecks");
+        MonoMethod* open = checks.GetMethod("SetResortPanelOpen", 1);
+        ASSERT_NE(open, nullptr);
+        bool shown = true;
+        void* args[] = { &shown };
+        bool threw = false;
+        (void)checks.InvokeMethod(nullptr, open, args, &threw);
+        ASSERT_FALSE(threw);
+        RunFrames(1, 0.0f);
+        EXPECT_EQ(feed.GetComponent<UITextComponent>().m_Text, "") << "how the lifts run is a state: it is not in the feed (#2207)";
+
+        const std::string& line = lifts.GetComponent<UITextComponent>().m_Text;
         const u32 queue = LiftOf(*m_Scene, 120).QueueLength();
         ASSERT_GT(queue, 0u);
         EXPECT_TRUE(line.starts_with("Lifts 1 of 2 running")) << line;

@@ -24,6 +24,8 @@
 #ifndef OLO_TERRAIN_LAYER_SAMPLING_GLSL
 #define OLO_TERRAIN_LAYER_SAMPLING_GLSL
 
+#include "TerrainValueNoise.glsl"
+
 // The three projections' coordinates (oloTerrainProjection) and their
 // screen-space gradients.
 //
@@ -233,12 +235,91 @@ void oloTerrainBlendLayers(OloTerrainLayerCoords c, vec3 worldNormal, float view
     normalMap = dot(normalMap, normalMap) > 1e-8 ? normalize(normalMap) : vec3(0.0, 0.0, 1.0);
 }
 
+// The same blend laid over a surface the virtual texture resolved, by the share `finer`
+// the cache is too coarse for (oloVTResolveSurface). Free where that is 0: all but the
+// ground within some metres of the camera.
+void oloTerrainBlendLayersNear(float finer, OloTerrainLayerCoords c, vec3 worldNormal, float viewDistance, int layerCount,
+                               float triplanarSharpness, inout vec3 albedo, inout float ao, inout vec3 normalMap,
+                               inout float roughness, inout float metallic)
+{
+    if (finer <= 0.0)
+        return;
+    vec3 nearAlbedo;
+    vec3 nearNormal;
+    float nearAo;
+    float nearRoughness;
+    float nearMetallic;
+    oloTerrainBlendLayers(c, worldNormal, viewDistance, layerCount, triplanarSharpness, nearAlbedo, nearAo, nearNormal,
+                          nearRoughness, nearMetallic);
+    albedo = mix(albedo, nearAlbedo, finer);
+    ao = mix(ao, nearAo, finer);
+    normalMap = normalize(mix(normalMap, nearNormal, finer)); // both in the upper hemisphere
+    roughness = mix(roughness, nearRoughness, finer);
+    metallic = mix(metallic, nearMetallic, finer);
+}
+
+// What the layers look like from further away, for ground the virtual texture resolved.
+// The cache holds one scale of each layer, and with distance that averages to one flat
+// colour. The same textures read far larger give the ground its form back: first about
+// six tiles wide, then about forty. Their colour is taken against the texture's own
+// mean, so a layer keeps the colour it was given.
+void oloTerrainApplyFarDetail(OloTerrainLayerCoords c, vec3 worldNormal, float viewDistance, int layerCount,
+                              float triplanarSharpness, inout vec3 albedo, inout vec3 normalMap)
+{
+    const float ratios[2] = float[2](0.163, 0.0244);
+    float shares[2] = float[2](smoothstep(12.0, 70.0, viewDistance), smoothstep(120.0, 600.0, viewDistance));
+    if (shares[0] <= 0.0)
+        return;
+    vec4 splat0 = textureLod(u_TerrainSplatmap0, c.P.Top, 0.0);
+    vec4 splat1 = layerCount > 4 ? textureLod(u_TerrainSplatmap1, c.P.Top, 0.0) : vec4(0.0);
+    vec3 w = oloTerrainProjectionWeights(oloTerrainTriplanarWeights(worldNormal, triplanarSharpness));
+    bool triplanar = oloTerrainUseTriplanar(worldNormal);
+    mat3 tbn = oloTerrainTangentFrame(worldNormal);
+    float total = dot(splat0, vec4(1.0)) + dot(splat1, vec4(1.0));
+    int ledged = int(floor(u_TerrainLayerScale.w)); // rock that has its own form (TerrainLedges.glsl)
+    if (total <= 0.0)
+        return;
+    vec3 tint = vec3(0.0);
+    vec2 lean = vec2(0.0);
+    float used = 0.0;
+    for (int i = 0; i < min(layerCount, 8); ++i)
+    {
+        float weight = (i < 4 ? splat0[i] : splat1[i - 4]) / total;
+        if (weight < 0.08)
+            continue;
+        float tiling = oloTerrainLayerTiling(i, u_LayerTilingScales0, u_LayerTilingScales1);
+        vec3 mean = max(textureLod(u_TerrainAlbedoArray, vec3(0.5, 0.5, float(i)), 16.0).rgb, vec3(1e-3));
+        vec3 layerTint = vec3(1.0);
+        vec2 layerLean = vec2(0.0);
+        for (int s = 0; s < 2; ++s)
+        {
+            // Enlarged, the photograph of a rock face is a smear beside real ledges.
+            if (shares[s] <= 0.0 || (ledged & (1 << i)) != 0)
+                continue;
+            float scale = tiling * ratios[s];
+            vec3 colour = oloTerrainSampleLayer(u_TerrainAlbedoArray, i, c, w, triplanar, scale, scale, 0.0).rgb;
+            layerTint *= mix(vec3(1.0), clamp(colour / mean, 0.35, 2.2), 0.8 * shares[s]);
+            layerLean += shares[s] * oloTerrainSampleLayerNormal(i, c, worldNormal, tbn, w, triplanar, scale, scale, 0.0).xy;
+        }
+        tint += weight * layerTint;
+        lean += weight * layerLean;
+        used += weight;
+    }
+    if (used <= 0.0)
+        return;
+    albedo *= tint / used;
+    normalMap = normalize(vec3(normalMap.xy + 0.9 * lean / used, max(normalMap.z, 0.2)));
+}
+
 // The macro map, applied to the surface the layer blend or the virtual-texture
 // resolve produced. Does nothing — to the bit — when the terrain has none:
 // u_TerrainMacroParams.x is a UBO value, so the branch is uniform over the draw.
-void oloTerrainApplyMacroMap(OloTerrainLayerCoords c, float viewDistance, mat3 normalMatrix, inout vec3 albedo,
-                             inout vec3 normal, inout float roughness, inout float ao)
+// Returns the share of the pixel a generated canopy covers, 0 without one: snow
+// lies on those crowns, not on the ground under them (issue #2165).
+float oloTerrainApplyMacroMap(OloTerrainLayerCoords c, float viewDistance, vec3 toEye, mat3 normalMatrix, inout vec3 albedo,
+                              inout vec3 normal, inout float roughness, inout float ao)
 {
+    float canopy = 0.0;
     // Negative mode is a generated canopy. Its premultiplied mip chain
     // preserves small crowns and clearings as the ground footprint grows.
     // The horizon has no individual trees and always uses the full field.
@@ -253,8 +334,18 @@ void oloTerrainApplyMacroMap(OloTerrainLayerCoords c, float viewDistance, mat3 n
         float cell = max(length(c.TopDx), length(c.TopDy)) * mapSize;
         float detail = (1.0 - u_TerrainMacroParams.w) * (1.0 - smoothstep(0.25, 1.0, cell));
         float cover = mix(forest.a, smoothstep(0.28, 0.64, forest.a), detail);
+        // The map is the forest from straight above. From the side a tree four times as
+        // tall as it is wide hides the gap behind it, so the flatter the view the more
+        // closed the forest; a clearing has no trees and stays open.
+        float facing = clamp(dot(normal, toEye), 0.12, 1.0);
+        cover = 1.0 - pow(1.0 - min(cover, 0.995), 1.0 + 2.6 * sqrt(1.0 - facing * facing) / facing);
         float blend = cover * fade;
-        vec3 crowns = forest.rgb * (cover / max(forest.a, 0.0001));
+        // Groups of trees differ a little, and so does each tree while a pixel can show one.
+        vec2 metres = c.P.Top * u_WorldSizeAndHeightScale.xy;
+        float footprint = max(length(c.TopDx * u_WorldSizeAndHeightScale.xy), length(c.TopDy * u_WorldSizeAndHeightScale.xy));
+        float tone = 0.86 + 0.28 * oloTerrainValueNoise(metres / 34.0);
+        tone *= 1.0 + 0.9 * (oloTerrainValueNoise(metres / 5.5) - 0.5) * (1.0 - smoothstep(1.5, 6.0, footprint));
+        vec3 crowns = forest.rgb * (tone * cover / max(forest.a, 0.0001));
         // Perturb the shading normal from the canopy coverage gradient so
         // distant conifer clusters catch directional alpine light instead of
         // reading as flat paint on the ground. Ramp smoothly from zero at the
@@ -268,7 +359,7 @@ void oloTerrainApplyMacroMap(OloTerrainLayerCoords c, float viewDistance, mat3 n
             float covX = textureGrad(u_TerrainMacroMap, c.P.Top + vec2(stepUV, 0.0), c.TopDx, c.TopDy).a;
             float covZ = textureGrad(u_TerrainMacroMap, c.P.Top + vec2(0.0, stepUV), c.TopDx, c.TopDy).a;
             float reliefStrength = smoothstep(0.01, 0.25, blend) * fade;
-            vec3 localRelief = vec3(-(covX - forest.a), 0.0, -(covZ - forest.a)) * (1.6 * reliefStrength);
+            vec3 localRelief = vec3(-(covX - forest.a), 0.0, -(covZ - forest.a)) * reliefStrength;
             float normalScale = length(normalMatrix[1]);
             if (normalScale > 1e-8)
                 normal = normalize(normal + (normalMatrix * localRelief) / normalScale);
@@ -276,6 +367,7 @@ void oloTerrainApplyMacroMap(OloTerrainLayerCoords c, float viewDistance, mat3 n
         albedo = albedo * (1.0 - blend) + crowns * fade;
         roughness = mix(roughness, 0.88, blend);
         ao *= mix(1.0, 0.62, blend);
+        canopy = blend;
     }
     else if (u_TerrainMacroParams.x > 0.5)
     {
@@ -283,6 +375,27 @@ void oloTerrainApplyMacroMap(OloTerrainLayerCoords c, float viewDistance, mat3 n
         vec4 macro = textureGrad(u_TerrainMacroMap, c.P.Top, c.TopDx, c.TopDy);
         oloTerrainApplyMacro(macro, u_TerrainMacroParams, albedo, roughness);
     }
+    return canopy;
+}
+
+// The shade a stand of trees keeps on the ground between them, from the canopy map read
+// about eight cells wide. Call after the snow, which lies in that shade too. Near by it
+// takes only the light of the sky the crowns hide; further out, where single trees throw
+// no shadow of their own, the sun's as well: without it the gaps in a far forest are the
+// brightest thing on the mountain. `canopy` is what oloTerrainApplyMacroMap returned.
+void oloTerrainApplyStandShade(OloTerrainLayerCoords c, float viewDistance, float canopy, inout vec3 albedo, inout float ao)
+{
+    if (u_TerrainMacroParams.x > -0.5)
+        return;
+    float mapSize = float(textureSize(u_TerrainMacroMap, 0).x);
+    float cell = max(length(c.TopDx), length(c.TopDy)) * mapSize;
+    float stand = textureLod(u_TerrainMacroMap, c.P.Top, max(3.0, log2(max(cell, 1.0)))).a;
+    float shade = smoothstep(0.08, 0.60, stand) * (1.0 - canopy);
+    float farther = max(u_TerrainMacroParams.w, smoothstep(250.0, 900.0, viewDistance));
+    ao *= 1.0 - 0.45 * shade;
+    albedo *= mix(vec3(1.0), vec3(0.36, 0.42, 0.52), shade * farther);
+    // The crowns themselves, as dark as the mean impostor before them (oloImpostorCrownShade).
+    albedo *= mix(vec3(1.0), vec3(0.44, 0.50, 0.55), canopy);
 }
 
 #endif // OLO_TERRAIN_LAYER_SAMPLING_GLSL

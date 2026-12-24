@@ -58,6 +58,7 @@ namespace OloEngine
                 s.AnimalFrameBudgetUnits = 2000.0f;
                 // A coat sheds its strands at twice the apparent size.
                 s.GroomDetailBias = 0.5f;
+                s.SnowDetail = 0;
                 break;
 
             case QualityPreset::Medium:
@@ -83,6 +84,7 @@ namespace OloEngine
                 s.AnimalSchedulingEnabled = true;
                 s.AnimalFrameBudgetUnits = 4000.0f;
                 s.GroomDetailBias = 0.75f;
+                s.SnowDetail = 1;
                 break;
 
             case QualityPreset::High:
@@ -106,6 +108,7 @@ namespace OloEngine
                 s.AnimalSchedulingEnabled = true;
                 s.AnimalFrameBudgetUnits = 6000.0f;
                 s.GroomDetailBias = 1.0f; // every coat as authored
+                s.SnowDetail = 2;
                 break;
 
             case QualityPreset::Ultra:
@@ -124,16 +127,21 @@ namespace OloEngine
                 s.BloomEnabled = true;
                 s.BloomIterations = 7;
                 s.FXAAEnabled = true;
-                s.DOFEnabled = true;
-                s.MotionBlurEnabled = true;
+                // Off here too (#2204). These blur or fringe the picture: they are a look
+                // a scene or a photo mode asks for, not more quality. Ultra switched depth
+                // of field on with nothing setting its focus, so everything beyond 15 m was
+                // out of focus.
+                s.DOFEnabled = false;
+                s.MotionBlurEnabled = false;
                 s.VignetteEnabled = false;
-                s.ChromaticAberrationEnabled = true;
+                s.ChromaticAberrationEnabled = false;
                 s.DDGIEnabled = true;
                 s.DDGIBudgetScale = 2.0f; // faster capture convergence on Ultra
                 s.AnimalSchedulingEnabled = true;
                 s.AnimalFrameBudgetUnits = 12000.0f;
                 // Strands down to two thirds of the authored hand-over size.
                 s.GroomDetailBias = 1.5f;
+                s.SnowDetail = 2;
                 break;
 
             case QualityPreset::Custom:
@@ -200,6 +208,7 @@ namespace OloEngine
         renderer.AnimalSchedulingEnabled = tiering.AnimalSchedulingEnabled;
         renderer.AnimalFrameBudgetUnits = tiering.AnimalFrameBudgetUnits;
         renderer.GroomDetailBias = tiering.GroomDetailBias;
+        renderer.SnowDetail = static_cast<u32>(std::clamp(tiering.SnowDetail, 0, 2));
     }
 
     namespace

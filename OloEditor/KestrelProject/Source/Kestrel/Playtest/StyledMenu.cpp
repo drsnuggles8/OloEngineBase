@@ -1,12 +1,14 @@
 #include "OloEnginePCH.h"
 
 #include "Kestrel/Playtest/StyledMenu.h"
+#include "Kestrel/Playtest/FrameRateCounter.h"
 
 #include "OloEngine/Accessibility/AccessibilitySettings.h"
 #include "OloEngine/Core/Log.h"
 #include "OloEngine/Core/UTF8.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/Font.h"
+#include "OloEngine/Renderer/Texture.h"
 #include "OloEngine/UI/UIRenderer.h"
 
 #include <algorithm>
@@ -15,6 +17,7 @@
 #include <cmath>
 #include <filesystem>
 #include <format>
+#include <utility>
 
 namespace Kestrel::Menu
 {
@@ -38,6 +41,11 @@ namespace Kestrel::Menu
         {
             return { color.r * factor, color.g * factor, color.b * factor, color.a };
         }
+
+        // ASCII's own codes for the keys that edit or end a line of text.
+        constexpr u32 kBackspace = 0x08;
+        constexpr u32 kEnter = 0x0D;
+        constexpr u32 kDelete = 0x7F;
 
         [[nodiscard]] u64 HashCombine(u64 seed, const std::string_view text)
         {
@@ -88,8 +96,13 @@ namespace Kestrel::Menu
     bool Ui::LoadFonts()
     {
         bool all = true;
+        TArray<const Theme*> styles;
         for (const auto& theme : Themes())
+            styles.Add(&theme);
+        styles.Add(&FrontTheme());
+        for (const Theme* const style : styles)
         {
+            const Theme& theme = *style;
             for (const auto path : { theme.DisplayFont, theme.BodyFont })
             {
                 const std::string key(path);
@@ -143,10 +156,49 @@ namespace Kestrel::Menu
             m_Events.Add({ InputEvent::Kind::Wheel, at, Nav::None, notches });
     }
 
+    bool Ui::TakesText() const
+    {
+        // A click or key still waiting for its frame may move the focus: what follows it is not
+        // for the field. The wheel never does.
+        return m_LastTextField != 0 && std::ranges::all_of(m_Events, [](const InputEvent& event)
+                                                           { return event.Type == InputEvent::Kind::Wheel; });
+    }
+
+    bool Ui::OnCharacter(const u32 codepoint)
+    {
+        if (!TakesText())
+            return false;
+        m_Typed.Add(codepoint);
+        return true;
+    }
+
     bool Ui::OnKey(const KeyCode key)
     {
         if (!m_WasInteractive)
             return false;
+        if (TakesText())
+        {
+            switch (key)
+            {
+                case Key::Backspace:
+                    m_Typed.Add(kBackspace);
+                    return true;
+                case Key::Delete:
+                    m_Typed.Add(kDelete);
+                    return true;
+                case Key::Enter:
+                case Key::KPEnter:
+                    m_Typed.Add(kEnter);
+                    return true;
+                // Space comes as a character, and the arrows do nothing in a text field.
+                case Key::Space:
+                case Key::Left:
+                case Key::Right:
+                    return true;
+                default:
+                    break;
+            }
+        }
         Nav nav = Nav::None;
         switch (key)
         {
@@ -208,6 +260,7 @@ namespace Kestrel::Menu
             // Another window (the feedback form) has the mouse and keys: what reached this kit
             // meanwhile is dropped, not replayed when it closes, and no hold survives it.
             m_Events.Reset();
+            m_Typed.Reset();
             m_MouseDown = false;
             m_Active = 0;
         }
@@ -290,7 +343,16 @@ namespace Kestrel::Menu
         m_RowColumns = 0;
         m_FocusOrder.Reset();
         m_Interactive = false;
+        m_TextField = 0;
         m_FirstWindow.clear();
+    }
+
+    bool Ui::BeginWaiting()
+    {
+        if (m_Events.IsEmpty() && m_Typed.IsEmpty())
+            return false;
+        Begin(static_cast<u32>(m_Screen.x), static_cast<u32>(m_Screen.y), *m_Theme, m_Input, m_Mouse);
+        return true;
     }
 
     void Ui::End()
@@ -302,6 +364,8 @@ namespace Kestrel::Menu
         m_FocusScreen = m_FirstWindow;
         std::swap(m_LastFocusOrder, m_FocusOrder);
         m_WasInteractive = m_Interactive;
+        m_LastTextField = m_TextField;
+        m_Typed.Reset();
         std::swap(m_Ready, m_Recording);
     }
 
@@ -319,6 +383,11 @@ namespace Kestrel::Menu
                     break;
                 case Command::Kind::Text:
                     UIRenderer::DrawUIText(command.Area.Min, size, command.Label, -1, command.Scale, command.Fit);
+                    break;
+                case Command::Kind::Picture:
+                    // File-loaded textures are flipped vertically on load (stbi_set_flip_vertically_on_load_thread(1)),
+                    // while the UI pass uses a Y-down projection; flip V so the top row draws at the top.
+                    UIRenderer::DrawRect(command.Area.Min, size, command.Image, { 0.0f, 1.0f }, { 1.0f, 0.0f });
                     break;
                 case Command::Kind::PushClip:
                     UIRenderer::PushClipRect(command.Area.Min, size);
@@ -599,6 +668,12 @@ namespace Kestrel::Menu
         if (m_RowColumns > 0)
         {
             const f32 gap = Px(m_Theme->RowGap * 1.5f);
+            if (m_RowColumns == 2 && m_RowFirstShare > 0.0f)
+            {
+                const f32 split = content.Min.x + (content.Size().x - gap) * std::min(m_RowFirstShare, 1.0f);
+                return m_RowColumn == 0 ? Rect{ { content.Min.x, m_Window.CursorY }, { split, m_Window.CursorY + height } }
+                                        : Rect{ { split + gap, m_Window.CursorY }, { content.Max.x, m_Window.CursorY + height } };
+            }
             const f32 width = (content.Size().x - gap * static_cast<f32>(m_RowColumns - 1)) / static_cast<f32>(m_RowColumns);
             const f32 x = content.Min.x + (width + gap) * static_cast<f32>(m_RowColumn);
             return { { x, m_Window.CursorY }, { x + width, m_Window.CursorY + height } };
@@ -624,8 +699,9 @@ namespace Kestrel::Menu
         m_Window.CursorY += heightPixels + Px(m_Theme->RowGap * 1.5f);
     }
 
-    void Ui::BeginRow(const u32 columns)
+    void Ui::BeginRow(const u32 columns, const f32 firstShare)
     {
+        m_RowFirstShare = firstShare;
         m_RowColumns = std::max(1u, columns);
         m_RowColumn = 0;
         m_RowHeight = 0.0f;
@@ -671,6 +747,7 @@ namespace Kestrel::Menu
                 m_Wheel = 0.0f;
                 m_Active = 0;
                 m_Events.Reset();
+                m_Typed.Reset();
             }
         }
         // A window taller than the screen (large UI text, a long warning) is drawn smaller, so all
@@ -749,6 +826,51 @@ namespace Kestrel::Menu
             y += line;
         }
         Advance(height);
+    }
+
+    void Ui::Toast(const std::string_view text, const bool caution)
+    {
+        OLO_CORE_ASSERT(!m_InWindow, "[Menu] a toast is drawn between windows");
+        if (text.empty())
+            return;
+        const f32 pad = Px(m_Theme->PanelPadding);
+        const f32 size = BodySize();
+        const f32 widest = std::min(Px(760.0f), m_Screen.x - Px(48.0f));
+        const f32 width = std::min(TextWidth(text, Font::Body, size) + 2.0f * pad + 2.0f, widest);
+        const auto lines = Wrap(text, Font::Body, size, width - 2.0f * pad);
+        const f32 line = LineHeight(Font::Body, size);
+        const glm::vec2 min{ (m_Screen.x - width) * 0.5f, Px(96.0f) };
+        const Rect area{ min, { min.x + width, min.y + line * static_cast<f32>(lines.Num()) + 2.0f * pad } };
+        // The caution fill is a tint, made to lie on a card.
+        const auto card = Card();
+        AddPanel(area, card);
+        if (caution)
+        {
+            auto tint = Control(m_Theme->StateTestSoft, m_Theme->StateTestBorder);
+            tint.m_CornerRadii = card.m_CornerRadii;
+            AddPanel(area, tint);
+        }
+        f32 y = area.Min.y + pad;
+        for (const auto& wrapped : lines)
+        {
+            AddText({ { area.Min.x + pad, y }, { area.Max.x - pad, y + line } }, wrapped.ToView(), Font::Body, size,
+                    caution ? m_Theme->StateTestText : m_Theme->Text, UITextAlignment::MiddleCenter);
+            y += line;
+        }
+    }
+
+    void Ui::Corner(const std::string_view text)
+    {
+        OLO_CORE_ASSERT(!m_InWindow, "[Menu] the corner is drawn between windows");
+        if (text.empty())
+            return;
+        constexpr f32 size = FrameRateCounter::kType;
+        const f32 pad = Px(6.0f), height = Px(FrameRateCounter::BoxHeight());
+        const glm::vec2 min{ Px(FrameRateCounter::kInset), m_Screen.y - Px(FrameRateCounter::kInset) - height };
+        const Rect area{ min, { min.x + TextWidth(text, Font::Body, size) + 2.0f * pad + 2.0f, min.y + height } };
+        auto plate = Control(m_Theme->Surface, m_Theme->BorderSubtle);
+        AddPanel(area, plate);
+        AddText({ { area.Min.x + pad, area.Min.y }, { area.Max.x - pad, area.Max.y } }, text, Font::Body, size, m_Theme->Text, UITextAlignment::MiddleLeft);
     }
 
     void Ui::Caps(const std::string_view text)
@@ -1004,6 +1126,94 @@ namespace Kestrel::Menu
         return value != entry;
     }
 
+    bool Ui::TextField(const std::string_view label, std::string& text, bool& selected, const u32 maxCharacters)
+    {
+        const u64 id = NextId(label);
+        const Rect row = Allocate(ControlHeight());
+        const f32 size = BodySize();
+        const f32 split = row.Min.x + row.Size().x * 0.18f;
+        const Rect field{ { split, row.Min.y }, row.Max };
+        // The first frame of its screen: ready to type.
+        if (m_FocusScreen != m_FirstWindow && m_FocusId == 0)
+            m_FocusId = id;
+        const auto state = Interact(id, field, true);
+        // Enter that reached the field as a key: it came after another key or click.
+        bool entered = state.Activated;
+        // A character is its lead byte with the continuation bytes after it.
+        const auto isLead = [](const char c)
+        { return (static_cast<u8>(c) & 0xC0u) != 0x80u; };
+        // Typed into this field, even when a key after it has moved the focus on by now.
+        if (m_Input && m_LastTextField == id)
+        {
+            for (const u32 codepoint : m_Typed)
+            {
+                if (codepoint == kEnter)
+                {
+                    // What was typed after it is for the screen that follows.
+                    entered = true;
+                    break;
+                }
+                if (codepoint == kDelete || (codepoint == kBackspace && selected))
+                {
+                    text.clear();
+                    selected = false;
+                    continue;
+                }
+                if (codepoint == kBackspace)
+                {
+                    sizet cut = text.empty() ? 0 : text.size() - 1;
+                    while (cut > 0 && !isLead(text[cut]))
+                        --cut;
+                    text.resize(cut);
+                    continue;
+                }
+                const bool drawable = codepoint >= 0x20 && (codepoint < 0x7F || codepoint > 0x9F) &&
+                                      std::ranges::any_of(FontRanges(), [codepoint](const FontCodepointRange& range)
+                                                          { return codepoint >= range.First && codepoint <= range.Last; });
+                if (!drawable)
+                    continue;
+                if (std::exchange(selected, false))
+                    text.clear();
+                if (static_cast<u32>(std::ranges::count_if(text, isLead)) < maxCharacters)
+                    OloEngine::UTF8::EncodeCodepoint(codepoint, text);
+            }
+        }
+        // After the characters: OnCharacter takes none while a click waits, so they came before it.
+        if (m_Active == id || state.Clicked)
+        {
+            // A click in the field keeps the text and puts the caret at its end.
+            m_FocusId = id;
+            selected = selected && state.Activated;
+        }
+        const bool focused = m_FocusId == id;
+        if (focused)
+            m_TextField = id;
+
+        AddText({ row.Min, { split, row.Max.y } }, label, Font::Body, size, m_Theme->Text, UITextAlignment::MiddleLeft, 0.0f, /*fit=*/true);
+        auto panel = Control(m_Theme->SurfaceInset, m_Theme->Border);
+        if (focused)
+            Focus(panel);
+        AddPanel(field, panel);
+        const f32 pad = Px(m_Theme->PanelPadding * 0.6f);
+        const Rect inner{ { field.Min.x + pad, field.Min.y }, { field.Max.x - pad, field.Max.y } };
+        const f32 width = std::min(TextWidth(text, Font::Body, size), inner.Size().x);
+        const f32 line = LineHeight(Font::Body, size);
+        const f32 top = (field.Min.y + field.Max.y - line) * 0.5f;
+        if (focused && selected && !text.empty())
+            AddPanel({ { inner.Min.x, top }, { inner.Min.x + width, top + line } }, Control(m_Theme->ActiveFill, WithAlpha(m_Theme->Border, 0.0f)));
+        AddText(inner, text, Font::Body, size, focused && selected ? m_Theme->ActiveText : m_Theme->Text, UITextAlignment::MiddleLeft, 0.0f,
+                /*fit=*/true);
+        if (focused && !selected)
+        {
+            UIPanelComponent caret;
+            caret.m_BackgroundColor = m_Theme->Accent;
+            const f32 x = std::min(inner.Min.x + width + Px(2.0f), inner.Max.x);
+            AddPanel({ { x, top }, { x + std::max(1.0f, Px(2.0f)), top + line } }, caret);
+        }
+        Advance(row.Size().y);
+        return entered;
+    }
+
     void Ui::TableRow(const std::string_view left, const std::string_view right, const f32 leftShare)
     {
         const Rect cell = Allocate(0.0f);
@@ -1054,6 +1264,9 @@ namespace Kestrel::Menu
         Command clip;
         clip.Type = Command::Kind::PushClip;
         clip.Area = m_Scroll.Area;
+        // The lamp of a focused entry hangs in front of its line.
+        if (m_Window.Bare)
+            clip.Area.Min.x -= Px(40.0f);
         m_Recording.push_back(std::move(clip));
         m_ClipStack.Add(m_Scroll.Area);
         // Content keeps a margin from the scroll bar.
@@ -1094,5 +1307,164 @@ namespace Kestrel::Menu
         }
         m_Window.CursorY = m_Scroll.Area.Max.y + Px(m_Theme->RowGap * 1.5f);
         m_InScroll = false;
+    }
+
+    // ---- The main menu (#2208) --------------------------------------------------------
+
+    void Ui::Picture(const Ref<Texture2D>& picture, const glm::vec2 min, const glm::vec2 size)
+    {
+        if (!picture)
+            return;
+        Command command;
+        command.Type = Command::Kind::Picture;
+        command.Area = { min, min + size };
+        command.Image = picture;
+        m_Recording.push_back(std::move(command));
+    }
+
+    void Ui::Shape(const glm::vec2 min, const glm::vec2 size, const glm::vec4& color, const f32 radius)
+    {
+        UIPanelComponent panel;
+        panel.m_BackgroundColor = color;
+        // Panels take their radii in units; the shape comes in pixels.
+        panel.m_CornerRadii = glm::vec4(radius / std::max(m_Scale, 0.01f));
+        AddPanel({ min, min + size }, panel);
+    }
+
+    void Ui::BeginColumn(const std::string_view id, const glm::vec2 at, const f32 width)
+    {
+        BeginWindow(id, width);
+        // The same window, without its card and its padding, at a place of its own.
+        m_Recording.erase(m_Recording.begin() + m_Window.Panel, m_Recording.end());
+        const auto measured = m_WindowHeights.find(m_Window.Id);
+        const f32 height = measured != m_WindowHeights.end() ? measured->second : 0.0f;
+        const f32 screen = m_Screen.y / m_BaseScale;
+        constexpr f32 margin = 24.0f;
+        // Like a window that is taller than the screen, one that would reach over an edge is drawn
+        // smaller, so large text (Settings > Interface) keeps every entry reachable.
+        const f32 available = std::max(at.y < 0.0f ? screen + at.y - margin : screen - at.y - margin, margin);
+        m_Scale = height > available ? m_BaseScale * available / height : m_BaseScale;
+        const f32 top = at.y < 0.0f ? m_Screen.y + at.y * m_BaseScale - Px(height) : at.y * m_BaseScale;
+        const glm::vec2 min{ at.x * m_BaseScale, top };
+        const f32 pixelWidth = std::min(width * m_BaseScale, m_Screen.x - min.x - margin * m_BaseScale);
+        m_Window.Area = { min, min + glm::vec2(pixelWidth, Px(height)) };
+        m_Window.Content = m_Window.Area;
+        m_Window.CursorY = min.y;
+        m_Window.Bare = true;
+    }
+
+    void Ui::Fine(const std::string_view text)
+    {
+        Paragraph(text, Font::Body, 14.0f * kCssToEngineType, m_Theme->TextMuted);
+    }
+
+    void Ui::Headline(const std::string_view text, const f32 size, const f32 tracking)
+    {
+        const f32 units = size * kCssToEngineType;
+        const Rect cell = Allocate(0.0f);
+        const f32 line = LineHeight(Font::Display, units);
+        AddText({ cell.Min, { cell.Max.x, cell.Min.y + line } }, text, Font::Display, units, m_Theme->Text, UITextAlignment::MiddleLeft, tracking, /*fit=*/true);
+        Advance(line);
+    }
+
+    namespace
+    {
+        // How far an entry the player is on moves, and where its lamp hangs, in units.
+        constexpr f32 kEntryStep = 18.0f;
+        constexpr f32 kLampSize = 9.0f;
+        constexpr f32 kLampGap = 17.0f;
+    } // namespace
+
+    void Ui::Lamp(const glm::vec2 before)
+    {
+        const f32 size = Px(kLampSize);
+        const glm::vec2 centre = before - glm::vec2(Px(kLampGap), 0.0f);
+        const glm::vec4 light = m_Theme->Accent;
+        for (const auto& [scale, alpha] : { std::pair{ 3.4f, 0.16f }, std::pair{ 2.1f, 0.28f }, std::pair{ 1.0f, 1.0f } })
+        {
+            const f32 across = size * scale;
+            Shape(centre - glm::vec2(across * 0.5f), glm::vec2(across), WithAlpha(light, alpha), across * 0.5f);
+        }
+    }
+
+    bool Ui::Entry(const std::string_view label, const f32 size)
+    {
+        const u64 id = NextId(label);
+        const f32 units = size * kCssToEngineType;
+        const f32 line = LineHeight(Font::Display, units) * 1.12f;
+        const Rect cell = Allocate(0.0f);
+        // Its word is the target, not the empty line beside it.
+        const f32 width = std::min(TextWidth(label, Font::Display, units) + Px(kEntryStep * 2.0f), cell.Size().x);
+        const Rect area{ cell.Min, { cell.Min.x + width, cell.Min.y + line } };
+        const auto state = Interact(id, area, true);
+        const bool on = state.Focused || state.Hovered;
+        const f32 step = on ? Px(kEntryStep) : 0.0f;
+        const Rect text{ { area.Min.x + step, area.Min.y }, { std::max(area.Max.x, area.Min.x + step) + step, area.Max.y } };
+        if (on)
+            Lamp({ text.Min.x, (area.Min.y + area.Max.y) * 0.5f });
+        AddText(text, label, Font::Display, units, state.Held ? m_Theme->AccentHover : on ? m_Theme->Accent
+                                                                                          : m_Theme->Text,
+                UITextAlignment::MiddleLeft);
+        Advance(line);
+        return state.Clicked;
+    }
+
+    bool Ui::PictureEntry(const std::string_view label, const std::string_view caption, const std::span<const std::string> lines,
+                          const Ref<Texture2D>& picture, const glm::vec2 pictureSize)
+    {
+        const u64 id = NextId(label);
+        const Rect cell = Allocate(0.0f);
+        const f32 labelSize = 46.0f * kCssToEngineType;
+        const f32 captionSize = 27.0f * kCssToEngineType;
+        const f32 lineSize = 22.0f * kCssToEngineType;
+        const glm::vec2 frame{ Px(pictureSize.x), Px(pictureSize.y) };
+        const f32 left = cell.Min.x + (picture ? frame.x + Px(28.0f) : 0.0f);
+        const f32 width = std::max(cell.Max.x - left, Px(60.0f));
+
+        struct Line
+        {
+            FString Value;
+            Font Face = Font::Body;
+            f32 Size = 0.0f;
+            glm::vec4 Color{};
+        };
+        // std::vector, not TArray: a type inside a function cannot state that it may be relocated.
+        std::vector<Line> text;
+        text.push_back({ FString(label), Font::Display, labelSize, m_Theme->Text });
+        if (!caption.empty())
+            text.push_back({ FString(caption), Font::Display, captionSize, m_Theme->Text });
+        for (const auto& value : lines)
+        {
+            for (auto& wrapped : Wrap(value, Font::Body, lineSize, width))
+                text.push_back({ std::move(wrapped), Font::Body, lineSize, m_Theme->TextMuted });
+        }
+        f32 textHeight = 0.0f;
+        for (const auto& line : text)
+            textHeight += LineHeight(line.Face, line.Size);
+        const f32 height = std::max(textHeight, picture ? frame.y : 0.0f);
+        const Rect area{ cell.Min, { cell.Max.x, cell.Min.y + height } };
+        const auto state = Interact(id, area, true);
+        const bool on = state.Focused || state.Hovered;
+        if (on)
+            Lamp({ area.Min.x, (area.Min.y + area.Max.y) * 0.5f });
+        if (picture)
+        {
+            // A frame in the accent says it too, for a player who does not see the lamp.
+            const f32 y = area.Min.y + (height - frame.y) * 0.5f;
+            const f32 border = Px(on ? 3.0f : 1.0f);
+            Shape(glm::vec2(area.Min.x, y) - glm::vec2(border), frame + glm::vec2(border * 2.0f), on ? m_Theme->Accent : m_Theme->BorderStrong, Px(3.0f));
+            Picture(picture, { area.Min.x, y }, frame);
+        }
+        f32 y = area.Min.y + (height - textHeight) * 0.5f;
+        for (sizet i = 0; const auto& line : text)
+        {
+            const f32 tall = LineHeight(line.Face, line.Size);
+            AddText({ { left, y }, { left + width, y + tall } }, line.Value.ToView(), line.Face, line.Size, on && i == 0 ? m_Theme->Accent : line.Color,
+                    UITextAlignment::MiddleLeft, 0.0f, /*fit=*/true);
+            y += tall;
+            ++i;
+        }
+        Advance(height);
+        return state.Clicked;
     }
 } // namespace Kestrel::Menu

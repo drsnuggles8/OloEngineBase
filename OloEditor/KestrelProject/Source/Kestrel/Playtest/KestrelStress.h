@@ -113,8 +113,8 @@ namespace Kestrel::Stress
         OloEngine::Ref<OloEngine::Scene> m_World;
         Pistes m_Paths;
         GuestCrowd::ProxyWorld m_Proxy;
-        std::array<GuestCrowd::BodyClips, GuestCrowd::kBodyCount> m_Clips{};
-        std::array<OloEngine::UUID, GuestCrowd::kBodyCount> m_Owners{};
+        std::array<GuestCrowd::BodyClips, GuestCrowd::kMaxBodies> m_Clips{};
+        std::array<OloEngine::UUID, GuestCrowd::kMaxBodies> m_Owners{};
         OloEngine::TArray<OloEngine::UUID> m_Chairs;
         f32 m_Time = 0;
         u32 m_Members = 0;

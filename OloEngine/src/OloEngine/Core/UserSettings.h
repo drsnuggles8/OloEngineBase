@@ -89,11 +89,37 @@ namespace OloEngine
         f32 MasterVolume = 1.0f;
     };
 
+    // The frame rate a player wants to see while they play. The game draws it.
+    enum class FrameRateDisplay : u8
+    {
+        // The player has not chosen: the game decides (a playtest build may show it).
+        GameDefault,
+        Off,
+        Fps,
+        FpsAndTime,
+    };
+    // The token the settings file holds ("Default", "Off", "Fps", "FpsAndTime").
+    [[nodiscard]] std::string_view ToString(FrameRateDisplay display);
+    [[nodiscard]] bool TryParseFrameRateDisplay(std::string_view token, FrameRateDisplay& out);
+
+    // What a camera driven by the mouse reads (StrategyCameraDriver).
+    struct UserControlSettings
+    {
+        static constexpr f32 LeastTurnSpeed = 0.25f;
+        static constexpr f32 LargestTurnSpeed = 3.0f;
+        // A share of the game's own turning speed.
+        f32 CameraTurnSpeed = 1.0f;
+        // Turn the sideways, or the up and down, direction of a turning drag round.
+        bool InvertCameraTurn = false;
+        bool InvertCameraTilt = false;
+    };
+
     struct UserInterfaceSettings
     {
         // The game's UI theme by its key; empty means the game's default theme. The engine
         // stores it and does not interpret it.
         std::string Theme;
+        FrameRateDisplay FrameRate = FrameRateDisplay::GameDefault;
 
         [[nodiscard]] bool operator==(const UserInterfaceSettings&) const = default;
     };
@@ -103,11 +129,12 @@ namespace OloEngine
         UserDisplaySettings Display;
         UserGraphicsSettings Graphics;
         UserAudioSettings Audio;
+        UserControlSettings Controls;
         UserInterfaceSettings Interface;
     };
 
-    // Whether two settings would set the game up the same way. Volumes compare within 1e-4 (the
-    // file keeps four decimals), never with == on a float.
+    // Whether two settings would set the game up the same way. Volumes and speeds compare within
+    // 1e-4 (the file keeps four decimals), never with == on a float.
     [[nodiscard]] bool Equivalent(const UserSettingsData& a, const UserSettingsData& b);
 
     enum class UserSettingsSource : u8
@@ -175,9 +202,9 @@ namespace OloEngine
         [[nodiscard]] static bool Save();
         // Make `ui` the live interface settings and write only them: every other value is kept as
         // the file has it (as written, keys this version does not know included), so a change of
-        // the UI theme neither saves a session-only choice (a command-line window mode) nor
+        // the UI theme or the frame-rate display neither saves a session-only choice (a command-line window mode) nor
         // queues a display apply. Without a readable file it writes the live settings, as Save
-        // does. Fails as Save does, and writes nothing (the theme stays live for the session) when
+        // does. Fails as Save does, and writes nothing (the change stays live for the session) when
         // the file's Interface value is not a section, so it is never replaced.
         [[nodiscard]] static bool SaveInterface(const UserInterfaceSettings& ui);
         // The runtime's half of Set(): the settings to apply, once.
@@ -202,14 +229,18 @@ namespace OloEngine
     };
 
     // Whether `display` asks for another mode, size or refresh rate than the window has. The pure
-    // half of ApplyUserDisplaySettings.
-    [[nodiscard]] bool DisplaySettingsNeedModeSwitch(const UserDisplaySettings& display, const DisplayModeState& window);
+    // half of ApplyUserDisplaySettings. `applied` is what was applied last, if anything: a
+    // window the player has resized by hand since then keeps its size while the settings ask for
+    // the same one, so applying another setting never snaps it back (#2163).
+    [[nodiscard]] bool DisplaySettingsNeedModeSwitch(const UserDisplaySettings& display, const DisplayModeState& window,
+                                                     const std::optional<UserDisplaySettings>& applied = std::nullopt);
 
     // The engine-side effects of each section. The runtime calls them; tests call the pure parts.
     // Display: switches the window's mode (between frames only, see Window::SetDisplayMode) and
     // its vsync.
     // False (logged by the window) when the window could not switch; it keeps its mode then.
-    [[nodiscard]] bool ApplyUserDisplaySettings(Window& window, const UserDisplaySettings& display);
+    [[nodiscard]] bool ApplyUserDisplaySettings(Window& window, const UserDisplaySettings& display,
+                                                const std::optional<UserDisplaySettings>& applied = std::nullopt);
     // Audio: the engine's master volume.
     void ApplyUserAudioSettings(const UserAudioSettings& audio);
 } // namespace OloEngine

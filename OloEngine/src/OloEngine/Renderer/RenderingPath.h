@@ -369,6 +369,11 @@ namespace OloEngine
         // and the console variable OLO_GROOM_DETAIL_BIAS reads and writes this
         // field; it is sanitised where it is applied (SanitizeGroomDetailBias).
         f32 GroomDetailBias = 1.0f;
+        // --- Snow surface detail (issue #2165) ---
+        // How much of a published snow map's fine shape is shaded: 0 the snow's
+        // colour and cover alone, 1 adds relief at one scale and single-scale
+        // sparkle, 2 everything. The quality tier writes it.
+        u32 SnowDetail = 2;
         // --- Groom LOD cross-fade (issues #1612, #1628) ---
         // Frames a hand-over is dithered across: both tiers are drawn through
         // complementary per-pixel masks while the incoming one's share ramps

@@ -38,6 +38,7 @@
 #include "OloEngine/Physics3D/JoltScene.h"
 #include "OloEngine/Physics3D/JoltShapes.h"
 #include "OloEngine/Physics3D/SceneQueries.h"
+#include "TestPaths.h"
 
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -370,6 +371,8 @@ TEST_F(TerrainSculptCollisionTest, GameplayEditUpdatesTheResidentFieldAndCollisi
     ASSERT_TRUE(GetScene().EditTerrainHeights(m_Terrain, 96, 96, 65, 65, plateau));
     EXPECT_FALSE(terrain.m_TerrainData->GetGPUHeightmap());
     EXPECT_FLOAT_EQ(ground.HeightAt(kSculptCentre, kSculptCentre).value_or(-1), kRidgeSurfaceY);
+    EXPECT_FLOAT_EQ(SampleTerrainGroundHeight(GetScene(), kSculptCentre, kSculptCentre).value_or(-1), kRidgeSurfaceY);
+    EXPECT_FALSE(SampleTerrainGroundHeight(GetScene(), -1000.0f, kSculptCentre));
     EXPECT_GT(ground.SlopeDegreesAt(96, kSculptCentre).value_or(0.0f), 20.0f);
     RayCastInfo ray;
     ray.m_Origin = { kSculptCentre, 50.0f, kSculptCentre };

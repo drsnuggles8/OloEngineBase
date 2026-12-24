@@ -171,24 +171,28 @@ namespace Kestrel::Tests
         // The opening view's focus on the valley base, at the game's opening pitch (1 radian).
         Entity camera = scene->GetPrimaryCameraEntity();
         ASSERT_TRUE(camera);
-        StrategyCameraState rig;
-        rig.Focus = rig.TargetFocus = { 362.0f, -1936.0f };
-        rig.Height = 150.0f;
-        rig.Pitch = rig.TargetPitch = 1.0f;
+        StrategyCameraRig rig;
+        // No ground to follow or to stay clear of: the middle of the view stays on the valley base.
+        const StrategyCameraWorld open{ [](glm::vec2, f32)
+                                        { return std::optional<f32>{}; },
+                                        [](glm::vec3, glm::vec3)
+                                        { return std::optional<f32>{}; },
+                                        {} };
         const StrategyCameraSettings limits{ glm::vec2(-4990.0f), glm::vec2(4990.0f) };
         const auto stepCamera = [&](f32 logZoom, f32 tilt)
         {
-            const auto pose = StepStrategyCamera(rig, limits, 1.0f / 60.0f, { .Orbit = { 0.0f, tilt }, .LogZoom = logZoom }, 1.0f,
-                                                 [](glm::vec2, f32)
-                                                 { return std::optional<f32>{}; });
+            const auto& pose = rig.Step(1.0f / 60.0f,
+                                        { .Gesture = std::abs(tilt) > 0.0f ? StrategyCameraGesture::Turn : StrategyCameraGesture::None,
+                                          .Turn = { 0.0f, tilt },
+                                          .WheelZoom = logZoom },
+                                        {}, open);
             auto& transform = camera.GetComponent<TransformComponent>();
             transform.Translation = pose.Position;
             transform.SetRotationEuler(pose.Rotation);
         };
         const auto lookFrom = [&](f32 distance, f32 pitch = 1.0f)
         {
-            rig.LogDistance = rig.TargetLogDistance = std::log(distance);
-            rig.Pitch = rig.TargetPitch = pitch;
+            rig.LookFrom(limits, { 362.0f, 150.0f, -1936.0f }, 0.0f, pitch, distance);
             stepCamera(0.0f, 0.0f);
         };
 
@@ -336,13 +340,13 @@ namespace Kestrel::Tests
                 high = std::max(high, level);
             }
             std::cout << std::format("[CloudFade] {} {}: luminance {:.1f}..{:.1f}, largest frame step {:.2f} at frame {} (distance now {:.0f} m)\n",
-                                     backend, move, low, high, worst, at, std::exp(rig.LogDistance));
+                                     backend, move, low, high, worst, at, rig.GetDistance());
             return worst;
         };
         // The camera's lowest tilt, where the far edge of the terrain meets the sky and its clouds.
         for (const auto& distance : { kDistances[2], kDistances[4] })
         {
-            lookFrom(distance.Metres, glm::radians(25.0f));
+            lookFrom(distance.Metres, glm::radians(StrategyCameraRig::kMinPitchDegrees));
             render(24);
             const auto view = std::format("OvercastLowTilt_{}", distance.Name);
             (void)shoot(view, Clouds::Fade, 12);

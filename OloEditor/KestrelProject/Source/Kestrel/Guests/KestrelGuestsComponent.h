@@ -107,6 +107,13 @@ namespace Kestrel::Guests
         Experience Day;
     };
 
+    // A guest's record as it left it at a second it acted (KestrelGuestsComponent::Acts).
+    struct ActRecord
+    {
+        u64 At = 0;
+        Guest After;
+    };
+
     // Day visitors arriving through one access node (the stand-in demand source,
     // Kestrel.Test.SetGuestArrivals, until #1751's demand): VisitorsPerDay over
     // the arrival window, with the given skill mix.
@@ -296,6 +303,14 @@ namespace Kestrel
         // order. Never holds anything between ticks (like GuestHandoffs).
         OLO_SERIALIZE(Skip)
         u64 FirstNewThisTick = 0;
+
+        // Every act of every guest, in time order. Only on the presentation's own copy
+        // of the world (LookAhead, #2182), which it runs ahead to see what comes; the
+        // world itself never records and nothing here reads it.
+        OLO_SERIALIZE(Skip)
+        bool RecordActs = false;
+        OLO_SERIALIZE(Skip)
+        OloEngine::TArray<Guests::ActRecord> Acts;
 
         // Changes with every change above. Not saved and not part of the state:
         // it tells the view publisher whether to publish again.

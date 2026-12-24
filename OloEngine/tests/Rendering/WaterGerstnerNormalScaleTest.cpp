@@ -41,6 +41,7 @@
 // factor applied to that octave's displacement.
 
 #include "OloEnginePCH.h"
+#include "TestPaths.h"
 #include <gtest/gtest.h>
 
 #include <filesystem>
@@ -54,37 +55,11 @@ namespace
 {
     namespace fs = std::filesystem;
 
-    // The repo's idiom for "a source-tree path, independent of the binary's
-    // cwd" (ADR 0003); the cwd walk is the fallback for a standalone harness
-    // that does not define the macro.
+    // Empty when the file is missing.
     [[nodiscard]] auto FindWaterCommon() -> fs::path
     {
-#ifdef OLO_TEST_EDITOR_ROOT
-        if (const fs::path fromRoot =
-                fs::path{ OLO_TEST_EDITOR_ROOT } / "assets" / "shaders" / "include" / "WaterCommon.glsl";
-            fs::exists(fromRoot))
-        {
-            return fromRoot;
-        }
-#endif
-        fs::path candidate = fs::current_path();
-        for (int depth = 0; depth < 6; ++depth)
-        {
-            for (const char* relative : { "assets/shaders/include/WaterCommon.glsl",
-                                          "OloEditor/assets/shaders/include/WaterCommon.glsl" })
-            {
-                if (fs::exists(candidate / relative))
-                {
-                    return candidate / relative;
-                }
-            }
-            if (!candidate.has_parent_path() || candidate == candidate.parent_path())
-            {
-                break;
-            }
-            candidate = candidate.parent_path();
-        }
-        return {};
+        const fs::path path = fs::path{ OLO_TEST_EDITOR_ROOT } / "assets" / "shaders" / "include" / "WaterCommon.glsl";
+        return fs::exists(path) ? path : fs::path{};
     }
 
     [[nodiscard]] auto ReadFile(const fs::path& path) -> std::string

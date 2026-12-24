@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>3 Map and notebook</title>
+<link rel="stylesheet" href="shared/base.css">
+<style>
+@font-face { font-family: Pen; font-weight: 400 700; src: url(fonts/caveat/Caveat.ttf); }
+@font-face { font-family: Hand; src: url(fonts/patrick-hand/PatrickHand-Regular.ttf); }
+@font-face { font-family: Typed; font-weight: 400; src: url(fonts/courier-prime/CourierPrime-Regular.ttf); }
+@font-face { font-family: Typed; font-weight: 700; src: url(fonts/courier-prime/CourierPrime-Bold.ttf); }
+:root { --ink: #1c2742; --pencil: #3f3c38; --red: #a81f17; --green: #17512f; --paper: #f3ead6; --moss: #42552d; --cloth: #74291e; }
+#stage { font: 400 1.19rem/1.2 Hand, sans-serif; color: var(--ink); }
+h1 { font: 700 2.5rem/.95 Pen; } h2 { font: 700 1.62rem/1 Pen; } h3 { font: 700 1.5rem/1 Pen; }
+b { font-weight: 400; -webkit-text-stroke: .45px currentColor; } small, .small { font-size: 1.06rem; }
+.typed { font: 700 1rem/1.15 Typed, monospace; } .num { font-family: Typed; }
+svg.ic { stroke-width: 1.7; }
+
+/* What can be pressed is a label with an eyelet; the pointer lays a yellow crayon over it. */
+.tag { padding: 8px 18px 7px 30px; font: 700 1.02rem/1.15 Typed; display: inline-flex; gap: 7px; align-items: center; white-space: nowrap; --card: #fffaf0; --edge: var(--ink); color: var(--ink); }
+.tag svg.ic { width: 1.2rem; height: 1.2rem; stroke-width: 2.2; }
+.tag:hover, .tag.hover { --card: #ffe27a; } .tag:active, .tag.press { --card: #e0c14c; transform: translateY(2px); }
+.tag.main { --card: var(--ink); color: #fffaf0; } .tag.main:hover, .tag.main.hover { --card: #35508f; } .tag.main:active, .tag.main.press { --card: #10172a; }
+.tag.on { --card: #fffaf0; } .tag.danger { --edge: var(--red); color: var(--red); } .tag.cannot, .tag.cannot:hover { --card: #ddd3bd; --edge: #7d7668; color: #524d44; transform: none; }
+
+/* The map's margin along the top: a stamp and pasted slips */
+.margin { position: absolute; left: 0; top: 0; padding: 10px 40px 15px 14px; display: flex; flex-wrap: wrap; gap: 6px 11px; align-items: center; max-width: calc(100% - var(--rw) - 40px); }
+.stamp { width: 6.2rem; height: 6.2rem; flex: none; margin: -4px 0 -12px; }
+.slip { padding: 7px 15px 7px 13px; display: flex; gap: 10px; align-items: center; text-align: left; }
+.slip small { display: block; line-height: 1; color: #4a463f; } .slip b.v { font: 700 1.75rem/.95 Pen; -webkit-text-stroke: 0; display: block; }
+.slip svg.ic { width: 2rem; height: 2rem; } button.slip:hover { --card: #ffe27a; } .spark { width: 4.2rem; height: 2.1rem; }
+.right { position: absolute; right: 16px; top: 12px; display: grid; gap: 9px; justify-items: end; }
+.speed { padding: 5px 13px 6px; display: flex; gap: 1px; align-items: center; } .speed button { width: 2.45rem; height: 2.5rem; display: grid; place-items: center; font: 700 1.95rem/1 Pen; } .speed button:hover { background: #ffe27a; border-radius: 50%; } .speed svg.ic { width: 1.35rem; height: 1.35rem; stroke-width: 3; }
+.two { display: flex; gap: 10px; align-items: center; } .count { width: 2.9rem; height: 2.8rem; display: grid; place-items: center; font: 700 2rem/1 Pen; color: var(--red); flex: none; }
+.alarm { display: flex; align-items: center; gap: 4px; padding: 4px 16px 5px 9px; } .alarm:hover { --card: #ffe27a; }
+
+/* Index tabs at the left edge */
+.tabs { position: absolute; left: 0; top: var(--top); display: grid; gap: 4px; justify-items: start; } .tabs hr { border: 0; height: 9px; }
+.idx { padding: 7px 26px 7px 14px; display: flex; gap: 9px; align-items: center; color: #fff7e4; font-size: 1.24rem; min-width: 8.8rem; --card: var(--moss); --edge: #26331a; transition: padding .12s; }
+.idx.tool { --card: var(--cloth); --edge: #3f130c; } .idx svg.ic { width: 1.5rem; height: 1.5rem; stroke-width: 2; }
+.idx:hover, .idx.hover { padding-left: 24px; --card: #4a6132; } .idx.tool:hover, .idx.tool.hover { --card: #96392b; } .idx.press { --card: #2c3a1e; padding-left: 20px; }
+.idx.on { --card: var(--paper); --edge: #8d7f62; color: var(--ink); padding-left: 26px; padding-right: 34px; } .idx.cannot { --card: #b5af9c; --edge: #57533a; color: #1d1b15; } .idx.warnst { --card: #fffaf0; --edge: var(--red); color: var(--red); }
+
+/* Panels are pages */
+.panel > .head { padding: 20px 26px 6px 46px; display: flex; gap: 14px; align-items: center; } .panel > .body { padding: 2px 26px 8px 46px; } .panel > .foot { padding: 6px 26px 22px 46px; display: flex; flex-wrap: wrap; gap: 9px; justify-content: space-between; }
+.x { margin-left: auto; width: 2.4rem; height: 2.4rem; display: grid; place-items: center; flex: none; color: var(--ink); } .x:hover { color: var(--red); } .x svg.ic { width: 1.7rem; height: 1.7rem; stroke-width: 2.6; }
+.sep { height: 5px; margin: 9px 0; }
+.lift { right: 26px; top: var(--ptop); width: 32rem; --max-w: 890px; }
+.states { display: flex; flex-wrap: wrap; gap: 8px; } .states > * { flex: 1 1 8.4rem; } .states .tag { display: grid; grid-template-columns: auto 1fr; gap: 0 8px; padding-right: 10px; } .states .tag svg.ic { grid-row: 1 / 3; width: 1.7rem; height: 1.7rem; } .states .tag .small { font: 400 1.04rem/1.05 Hand; }
+.states .now { color: var(--green); --edge: var(--green); }
+.queue { display: flex; flex-wrap: wrap; gap: 0 20px; align-items: baseline; } .queue b { font: 700 3rem/.9 Pen; -webkit-text-stroke: 0; } .late { color: var(--red); }
+.graph { width: 100%; height: 9.6rem; margin: 5px 0 4px; } .mix { width: 100%; height: 1.35rem; } .keys { display: flex; flex-wrap: wrap; gap: 0 18px; }
+.keys svg { width: 1.3rem; height: 1rem; display: inline-block; vertical-align: -1px; margin-right: 5px; }
+.why { display: grid; gap: 6px; margin-top: 9px; font-size: 1.24rem; } .mk { color: var(--red); }
+.facts { display: flex; flex-wrap: wrap; gap: 5px 24px; margin-top: 10px; } .facts small { display: block; line-height: 1; color: #4a463f; }
+
+.buildp { left: var(--side); top: var(--ptop); width: 31rem; --max-w: 720px; }
+.leaves { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 26px 0 46px; } .leaf { padding: 7px 17px 6px; font-size: 1.22rem; --card: #e2d5b8; --edge: #8d7f62; } .leaf:hover { --card: #ffe27a; } .leaf.on { --card: var(--ink); --edge: var(--ink); color: #fffaf0; }
+.entry { display: grid; grid-template-columns: auto 1fr auto; gap: 0 13px; align-items: center; padding: 9px 16px 10px 12px; width: 100%; text-align: left; margin-top: 5px; } .entry .pic svg.ic { width: 3.4rem; height: 3.4rem; stroke-width: 1.25; color: var(--pencil); }
+.entry .cost { text-align: right; } .entry .cost b { font: 700 1.28rem/1.1 Typed; -webkit-text-stroke: 0; display: block; } .entry.hover, .entry:not(.cannot):hover { background: linear-gradient(97deg, transparent 1%, #ffe27acc 3%, #ffe27a99 97%, transparent 99%); } .entry .no { color: var(--red); } .entry.cannot { color: #56524a; }
+.entry .no { display: flex; gap: 6px; align-items: center; } .entry .no svg.ic { width: 1.25rem; height: 1.25rem; stroke-width: 2.2; }
+.t-200 .entry { grid-template-columns: auto 1fr; } .t-200 .entry .cost { grid-column: 2; text-align: left; }
+.ask { position: absolute; right: 26px; top: 33%; width: 25rem; max-width: calc(100% - var(--free) - 50px); padding: 16px 20px 15px; } .z-720 .ask { top: 38%; } .t-200 .ask { top: var(--ptop); } .ask h2 { display: flex; gap: 7px; align-items: center; } .ask .profile { width: 100%; height: 7.8rem; margin: 6px 0 3px; } .t-200 .ask .profile { height: 6.4rem; } .t-200.z-720 .ask .profile { display: none; }
+.meas { position: absolute; left: calc(var(--free) + (100% - var(--free)) / 2); bottom: 20px; transform: translateX(-50%); width: max-content; max-width: calc(100% - var(--free) - 50px); display: flex; flex-wrap: wrap; gap: 3px 24px; padding: 11px 30px 10px; } .meas small { display: block; line-height: 1; color: #4a463f; } .meas b { font: 700 1.16rem/1.15 Typed; -webkit-text-stroke: 0; }
+
+.fin { left: var(--side); top: var(--ptop); width: 72rem; --max-w: calc(100% - var(--side) - 30px); } .cols { display: flex; flex-wrap: wrap; gap: 10px 62px; align-items: flex-start; } .cols > div:first-child { flex: 1 1 36rem; } .cols > div:last-child { flex: 1 1 24rem; display: grid; gap: 9px; }
+table { border-collapse: collapse; width: 100%; } th { font: 400 1.16rem/1 Hand; text-align: right; color: #4a463f; padding: 0 0 4px 12px; } th:first-child { text-align: left; } td { padding: 3px 0 2px 12px; text-align: right; font: 400 1.06rem/1.22 Typed; border-bottom: 1px solid #9db3cc; } td:first-child { text-align: left; font: 400 1.19rem/1.1 Hand; padding-left: 0; } td + td, th + th { border-left: 1.5px solid #c98f84; padding-right: 7px; }
+tr.sum td { font-weight: 700; border-bottom: 3px double var(--ink); } tr.sum td:first-child { -webkit-text-stroke: .45px currentColor; }
+.plot { width: 100%; height: 8.7rem; } .ticket { padding: 11px 24px 10px; display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; justify-content: space-between; } .ticket .price { font: 700 3rem/.8 Pen; } .round { width: 2.5rem; height: 2.5rem; display: grid; place-items: center; --card: #fffaf0; } .round:hover { --card: #ffe27a; } .round svg.ic { width: 1.35rem; height: 1.35rem; stroke-width: 2.8; }
+
+.probs { right: 26px; top: var(--ptop); width: 36.5rem; --max-w: 930px; } .prob { display: grid; grid-template-columns: 4rem 1fr auto; gap: 0 12px; align-items: center; padding: 7px 0 8px; } .prob + .prob { border-top: 1.5px dashed #8d8470; } .prob .lvl { display: grid; justify-items: center; line-height: 1; } .prob .lvl .count { width: 3.1rem; height: 2.9rem; } .prob p { line-height: 1.12; } .prob .lvl.l1 .count, .prob .lvl.l1 { color: var(--ink); } .prob .lvl.l2, .prob .lvl.l3 { color: var(--red); }
+.t-200 .prob { grid-template-columns: 4rem 1fr; } .t-200 .prob .tag { grid-column: 2; justify-self: start; margin-top: 5px; }
+
+.dim { position: absolute; inset: 0; background: #1a1c20b0; z-index: 5; } .saves, .sheet { z-index: 6; } .saves { left: 50%; top: 50%; transform: translate(-50%, -50%); width: 66rem; --max-w: calc(100% - 80px); max-height: calc(100% - 44px); color: #f5ecd8; }
+.saves > .head { padding: 26px 40px 4px; } .saves > .body { padding: 2px 40px 26px; } .saves .x { color: #f5ecd8; } .saves .x:hover { color: #ffe27a; }
+.field { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 5px; } .field label { font: 700 1.62rem/1 Pen; } .field .strip { flex: 1 1 20rem; min-width: 0; } .field input { width: 100%; font: 700 1.1rem/1.2 Typed; color: var(--ink); padding: 11px 18px 9px; background: none; border: 0; outline: 0; } .field input:focus { outline: 3px solid #ffe27a; }
+.album { display: grid; grid-template-columns: repeat(auto-fill, minmax(13.4rem, 1fr)); gap: 16px 20px; margin-top: 10px; } .photo { display: grid; gap: 5px; align-content: start; } .photo .pic { padding: 11px; } .photo img { display: block; width: 100%; aspect-ratio: 16 / 9.4; object-fit: cover; filter: contrast(1.05); } .photo.bad img { filter: grayscale(1) contrast(.7) brightness(1.1); } .photo .cap { line-height: 1.12; } .photo .acts { display: flex; flex-wrap: wrap; gap: 8px; } .photo .void { color: #ffc4b4; } .t-200 .album { grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); }
+
+.sheet { left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 34px 44px 38px 60px; width: max-content; max-width: none; } .sheet .grid { display: grid; grid-template-columns: repeat(7, auto); gap: 20px 28px; align-items: center; justify-items: center; } .sheet .grid > b { justify-self: start; } .t-200 .sheet { zoom: .56; } .sheet .entry { width: 9.5rem; grid-template-columns: 1fr; margin: 0; }
+.more { font-size: 1.1rem; color: var(--ink); }
+.mark { position: absolute; transform: translate(-50%, -100%); display: flex; flex-direction: column; align-items: center; } .flag { padding: 7px 17px 7px 13px; display: flex; gap: 8px; align-items: center; line-height: 1.05; white-space: nowrap; } .flag b.t { font: 700 1.6rem/.9 Pen; -webkit-text-stroke: 0; display: block; } .flag .count { width: 2.3rem; height: 2.3rem; font-size: 1.6rem; } .pin { width: 3px; height: 40px; background: #20242c; }
+</style>
+<script src="shared/data.js"></script>
+<script src="shared/icons.js"></script>
+<script src="shared/shapes.js"></script>
+<script>
+(() => {
+  const D = window.DATA, S = window.SHAPES;
+  let id = 0;
+  const uid = () => `n${++id}`, n1 = (v) => v.toFixed(1);
+  // The same place always gets the same torn edge: the noise is a function of the size.
+  const noise = (seed) => { let s = (Math.round(seed * 97) % 2147483646) + 1; return () => (s = (s * 16807) % 2147483647) / 2147483647 - 0.5; };
+  const rem = () => parseFloat(getComputedStyle(document.documentElement).fontSize);
+
+  // A line drawn by hand: it wanders a little and swings back.
+  function hand(points, amp = 1.4, seed = 3) {
+    const r = noise(seed);
+    let d = `M${n1(points[0][0])} ${n1(points[0][1])}`;
+    for (let i = 1; i < points.length; i++) {
+      const [x0, y0] = points[i - 1], [x1, y1] = points[i];
+      d += `Q${n1((x0 + x1) / 2 + r() * amp * 2)} ${n1((y0 + y1) / 2 + r() * amp * 2)} ${n1(x1 + r() * amp)} ${n1(y1 + r() * amp)}`;
+    }
+    return d;
+  }
+  function ring(x, y, rx, ry, seed = 5) { // a pencil going round once and a bit
+    const r = noise(seed), pts = [];
+    for (let a = -100; a <= 292; a += 28) { const k = 1 + r() * 0.07 + (a > 240 ? 0.07 : 0), t = (a * Math.PI) / 180; pts.push([x + Math.cos(t) * rx * k, y + Math.sin(t) * ry * k]); }
+    let d = `M${n1(pts[0][0])} ${n1(pts[0][1])}`;
+    for (let i = 1; i < pts.length - 1; i++) d += `Q${n1(pts[i][0])} ${n1(pts[i][1])} ${n1((pts[i][0] + pts[i + 1][0]) / 2)} ${n1((pts[i][1] + pts[i + 1][1]) / 2)}`;
+    return d;
+  }
+  const pencil = (d, colour = "#3f3c38", w = 2) => `<path d="${d}" fill="none" stroke="${colour}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="${colour}" stroke-width="${w * 0.6}" stroke-opacity=".35" stroke-linecap="round" style="transform:translate(.9px,.8px)"/>`;
+
+  // The outline of a sheet: each side is cut straight, or torn, or deckled like an old photograph.
+  function outline(w, h, { top = 0, right = 0, bottom = 0, left = 0, step = 7, seed = w + h, fold = 0 } = {}) {
+    const r = noise(seed), pts = [];
+    const side = (x0, y0, x1, y1, amp) => { const l = Math.hypot(x1 - x0, y1 - y0), k = amp ? Math.max(2, Math.round(l / step)) : 1; for (let i = 0; i < k; i++) { const f = i / k, a = i ? amp * (r() + Math.sin(i * 0.7) * 0.25) : 0; pts.push([x0 + (x1 - x0) * f + (y0 === y1 ? 0 : a), y0 + (y1 - y0) * f + (x0 === x1 ? 0 : a)]); } };
+    side(0, 0, w, 0, top); side(w, 0, w, h - fold, right); if (fold) pts.push([w, h - fold]); side(w - fold, h, 0, h, bottom); side(0, h, 0, 0, left);
+    return `M${pts.map((p) => `${n1(p[0])} ${n1(p[1])}`).join("L")}Z`;
+  }
+  function sheet(w, h, d, { tex = "paper", colour, size = 640, edge = "#8d7f62", under = 0, extra = "", shadow = 0.42 } = {}) {
+    const k = uid();
+    return `<defs><pattern id="${k}" width="${size}" height="${size}" patternUnits="userSpaceOnUse" patternTransform="translate(${(id * 71) % size} ${(id * 113) % size})"><image href="img/${tex}.jpg" width="${size}" height="${size}"/></pattern><clipPath id="${k}c"><path d="${d}"/></clipPath></defs>
+      <path d="${d}" fill="#0a0d12" opacity="${shadow}" style="transform:translate(2px,6px);filter:blur(6px)"/>${under ? `<g style="transform:rotate(${under}deg);transform-origin:50% 40%"><path d="${d}" fill="#d9ccad" stroke="#9b8c6a"/></g>` : ""}
+      <path d="${d}" fill="url(#${k})"/>${colour ? `<path d="${d}" style="fill:${colour}"/>` : ""}<g clip-path="url(#${k}c)">${extra}</g><path d="${d}" fill="none" stroke-width="1.2" style="stroke:${edge}"/>`;
+  }
+  // The gutter of a stitched notebook at the left of a page.
+  const gutter = (h) => { let s = `<rect width="30" height="${h}" fill="url(#gut)"/><path d="M20 0V${h}" stroke="#a89a78" stroke-dasharray="1 5"/>`; for (let y = 26; y < h - 16; y += 58) s += `<path d="M11 ${y}v26" stroke="#5a4a33" stroke-width="3.4" stroke-linecap="round"/><path d="M10 ${y}v26" stroke="#efe6d0" stroke-width="1.6" stroke-linecap="round"/>`; return `<defs><linearGradient id="gut"><stop stop-color="#7c6b48" stop-opacity=".55"/><stop offset="1" stop-color="#7c6b48" stop-opacity="0"/></linearGradient></defs>${s}`; };
+  const tape = (x, y, l, a) => `<g transform="translate(${x} ${y}) rotate(${a})"><path d="M0 0l3 5-3 5 3 5-3 5 3 4H${l}l-3-4 3-5-3-5 3-5-3-5Z" fill="#e8dba9" fill-opacity=".86" stroke="#b7a566" stroke-opacity=".6"/></g>`;
+  const squares = (w, h, s) => `<path d="${Array.from({ length: Math.ceil(w / s) }, (_, i) => `M${i * s} 0V${h}`).join("")}${Array.from({ length: Math.ceil(h / s) }, (_, i) => `M0 ${i * s}H${w}`).join("")}" stroke="#9db8d6" stroke-opacity=".55" fill="none"/>`;
+  const label = (x, y, t, o = {}) => `<text x="${n1(x)}" y="${n1(y)}" text-anchor="${o.at || "start"}" font-family="${o.font || "Hand"}" font-weight="${o.bold ? 700 : 400}" font-size="${(o.size || 1.06) * rem()}" fill="${o.fill || "#1c2742"}">${t}</text>`;
+  const hatch = (k, a, colour, gap = 5) => `<pattern id="${k}" width="${gap}" height="${gap}" patternUnits="userSpaceOnUse" patternTransform="rotate(${a})"><path d="M0 0V${gap}" stroke="${colour}" stroke-width="1.8"/></pattern>`;
+
+  const frames = {
+    margin: (w, h) => { // the corner of the walking map, with its scale along the lower edge
+      const d = `M0 0H${w - 26}${outline(w, h, { right: 9, seed: 41 }).match(/L[^Z]*/)[0].split("L").slice(2).filter((p) => +p.split(" ")[0] > w - 14).map((p) => `L${n1(+p.split(" ")[0] - 26 * (+p.split(" ")[1] / h))} ${p.split(" ")[1]}`).join("")}L${w - 48} ${h}H0Z`;
+      let bar = `<path d="M0 ${h - 8}H${w}" stroke="#3b3022" stroke-width="7"/>`; for (let x = 0; x < w; x += 60) bar += `<path d="M${x} ${h - 8}h30" stroke="#f6eed9" stroke-width="4.5"/>`;
+      return sheet(w, h, d, { tex: "map", size: 900, extra: bar });
+    },
+    stamp: (w) => {
+      const c = w / 2, k = uid(), s = w / 100, [day, date, month, year] = D.date.split(" ");
+      return `<g fill="none" stroke="#8c1d16"><circle cx="${c}" cy="${c}" r="${c - 2}" fill="#f6eed9" stroke="none"/><circle cx="${c}" cy="${c}" r="${c - 4}" stroke-width="${2.6 * s}"/><circle cx="${c}" cy="${c}" r="${c * 0.62}" stroke-width="${1.3 * s}"/><path d="M${c - c * 0.6} ${c - 11 * s}H${c + c * 0.6}M${c - c * 0.6} ${c + 12 * s}H${c + c * 0.6}" stroke-width="${1.2 * s}"/></g>
+        <defs><path id="${k}a" d="M${c - c * 0.7} ${c}A${c * 0.7} ${c * 0.7} 0 0 1 ${c + c * 0.7} ${c}"/><path id="${k}b" d="M${c - c * 0.86} ${c}A${c * 0.86} ${c * 0.86} 0 0 0 ${c + c * 0.86} ${c}"/></defs>
+        <g font-family="Typed" font-weight="700" fill="#8c1d16" text-anchor="middle"><text font-size="${15.5 * s}"><textPath href="#${k}a" startOffset="50%">${day} ${date} ${month}</textPath></text><text font-size="${15.5 * s}"><textPath href="#${k}b" startOffset="50%">${year}</textPath></text><text x="${c}" y="${c + 6.500 * s}" font-size="${20 * s}">${D.time}</text></g>`;
+    },
+    slip: (w, h) => sheet(w, h, outline(w, h, { right: 3, left: 2, step: 9 }), { colour: "var(--card, transparent)", shadow: 0.3 }),
+    strip: (w, h) => sheet(w, h, outline(w, h, { left: 5, right: 5, step: 6 }), { colour: "var(--card, transparent)" }),
+    speed: (w, h, el) => { const b = el.querySelectorAll('button')[D.speed]; return sheet(w, h, outline(w, h, { left: 5, right: 5, step: 6 }), {}) + (b ? pencil(ring(b.offsetLeft + b.offsetWidth / 2, b.offsetTop + b.offsetHeight / 2, b.offsetWidth * 0.5, b.offsetHeight * 0.47, 8), "#a81f17", 2.8) : ""); },
+    idx: (w, h, el) => { const d = `M0 0H${w - 20}C${w - 7} 0 ${w - 3} ${h * 0.16} ${w - 2} ${h * 0.34}V${h * 0.66}C${w - 3} ${h * 0.84} ${w - 7} ${h} ${w - 20} ${h}H0Z`; const k = uid(); return `<defs><pattern id="${k}" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M0 1H5M1 0V5" stroke="#000" stroke-opacity=".13"/><path d="M0 3.500H5M3.500 0V5" stroke="#fff" stroke-opacity=".09"/></pattern></defs><path d="${d}" fill="#0a0d12" opacity=".45" style="transform:translate(1px,4px);filter:blur(3px)"/><path d="${d}" stroke-width="1.4" style="fill:var(--card);stroke:var(--edge)"/>${el.classList.contains("on") ? "" : `<path d="${d}" fill="url(#${k})"/><path d="M4 4H${w - 21}C${w - 11} 5 ${w - 8} ${h * 0.2} ${w - 7} ${h * 0.35}V${h * 0.65}C${w - 8} ${h * 0.8} ${w - 11} ${h - 5} ${w - 21} ${h - 4}H4" fill="none" stroke="#fff" stroke-opacity=".5" stroke-dasharray="4 4"/>`}`; },
+    page: (w, h) => { const f = 26; return sheet(w, h, outline(w, h, { top: 3.5, step: 6, fold: f }), { under: 0.7, extra: gutter(h) }) + `<path d="M${w} ${h - f}L${w - f} ${h}L${w - f + 2} ${h - f + 3}Z" fill="#dccda9" stroke="#8d7f62"/>` + tape(w * 0.42, -15, 86, -2); },
+    book: (w, h) => { // two facing pages of an account book in its linen cover
+      const c = w * 0.61, k = uid(), wide = document.querySelector(".cols > div:last-child")?.offsetLeft > w * 0.4;
+      return `<path d="${S.poly([[-11, -9], [w + 11, -9], [w + 11, h + 12], [-11, h + 12]], 9)}" fill="#0a0d12" opacity=".5" style="transform:translate(2px,8px);filter:blur(8px)"/><path d="${S.poly([[-11, -9], [w + 11, -9], [w + 11, h + 12], [-11, h + 12]], 9)}" fill="#4a2a22" stroke="#22100b" stroke-width="2"/>${[5, 2.5].map((i) => `<path d="M${-i} ${i}H${w + i}V${h + i}H${-i}Z" fill="#e6dabd" stroke="#a5966f"/>`).join("")}${sheet(w, h, outline(w, h, {}), { shadow: 0 })}
+        <defs><linearGradient id="${k}"><stop stop-color="#5e4c2b" stop-opacity="0"/><stop offset=".48" stop-color="#5e4c2b" stop-opacity=".42"/><stop offset=".52" stop-color="#fff" stop-opacity=".3"/><stop offset="1" stop-color="#5e4c2b" stop-opacity="0"/></linearGradient></defs>${wide ? `<rect x="${c - 38}" width="76" height="${h}" fill="url(#${k})"/>` : ""}<path d="M${w - 104} -9v52l9-9 9 9V-9z" fill="#a81f17"/>`;
+    },
+    tag: (w, h, el) => { const c = h * 0.32, d = `M${c} 0H${w - 3}L${w} 3V${h - 3}L${w - 3} ${h}H${c}L0 ${h - c}V${c}Z`; return `<path d="${d}" fill="#0a0d12" opacity=".35" style="transform:translate(1px,3px);filter:blur(2px)"/><path d="${d}" stroke-width="1.7" ${el.classList.contains("cannot") ? 'stroke-dasharray="6 4"' : ""} style="fill:var(--card);stroke:var(--edge)"/><circle cx="${c * 0.5 + 8}" cy="${h / 2}" r="5" fill="#c08a4a" stroke="#6b4516"/><circle cx="${c * 0.5 + 8}" cy="${h / 2}" r="2.3" fill="#3a2a14"/>${el.classList.contains("now") || el.classList.contains("on") ? pencil(ring(w / 2 + 4, h / 2, w * 0.51, h * 0.6, 12), el.classList.contains("now") ? "#17512f" : "#a81f17", 2.8) : ""}`; },
+    leaf: (w, h) => { const d = `M0 ${h}L9 6Q11 0 18 0H${w - 18}Q${w - 11} 0 ${w - 9} 6L${w} ${h}Z`; return `<path d="${d}" stroke-width="1.4" style="fill:var(--card);stroke:var(--edge)"/>`; },
+    round: (w, h) => `<path d="${ring(w / 2, h / 2, w * 0.46, h * 0.46, 4)}" style="fill:var(--card)"/>${pencil(ring(w / 2, h / 2, w * 0.46, h * 0.46, 4), "#1c2742", 2.2)}`,
+    count: (w, h, el) => { const two = +el.dataset.level; return (two ? pencil(ring(w / 2, h / 2, w * 0.45, h * 0.45, 6 + (+el.textContent || 0)), two === 1 ? "#1c2742" : "#a81f17", two === 1 ? 1.6 : 2.6) : "") + (two === 3 ? pencil(ring(w / 2, h / 2, w * 0.52, h * 0.53, 17), "#a81f17", 2.2) : ""); },
+    entry: (w, h, el) => el.classList.contains("on") ? pencil(`M12 3Q${w / 2} -5 ${w - 14} 2Q${w + 3} 4 ${w} ${h / 2}Q${w + 2} ${h - 2} ${w - 16} ${h - 1}Q${w / 2} ${h + 4} 14 ${h - 1}Q-4 ${h - 3} -2 ${h / 2}Q-3 6 22 0`, "#a81f17", 3) : "",
+    sep: (w) => pencil(hand([[0, 2.5], [w * 0.34, 2], [w * 0.7, 3.2], [w, 2.2]], 1.3, w), "#6b655a", 1.5),
+    more: (w, h) => sheet(w, h, outline(w, h, { left: 4, right: 4, step: 6 }), { colour: "#ffe27a", shadow: 0.3 }),
+    flag: (w, h) => sheet(w, h, `M0 0H${w}L${w - 11} ${h / 2}L${w} ${h}H0Z`, { shadow: 0.4 }),
+    note: (w, h) => sheet(w, h, outline(w, h, { left: 4, bottom: 3, step: 7 }), { extra: `<g opacity=".8">${squares(w, h, 13)}</g>` }) + tape(w / 2 - 38, -12, 78, 1.500),
+    ticket: (w, h) => { let l = "", r = ""; const k = Math.max(3, Math.round(h / 13)), s = h / k; for (let i = 0; i < k; i++) { r += `V${s * i + s / 2 - 3.5}a3.500 3.500 0 0 0 0 7V${s * (i + 1)}`; l = `V${h - s * (i + 1) + s / 2 + 3.5}a3.500 3.500 0 0 0 0-7V${h - s * (i + 1)}`.replace(/^/, l); } const d = `M0 0H${w}${r}H0${l}Z`; return `<path d="${d}" fill="#0a0d12" opacity=".3" style="transform:translate(1px,4px);filter:blur(3px)"/><path d="${d}" fill="#cfe0c8" stroke="#5d7a58"/><rect x="9" y="5" width="${w - 18}" height="${h - 10}" fill="none" stroke="#5d7a58" stroke-width="1.4"/>${tape(w - 60, -10, 60, 24)}`; },
+    album: (w, h) => { const d = S.poly([[0, 0], [w, 0], [w, h], [0, h]], 5), k = uid(); return `<defs><pattern id="${k}" width="7" height="7" patternUnits="userSpaceOnUse"><path d="M0 2.500H7M3 0V7" stroke="#fff" stroke-opacity=".035" stroke-width="1.6"/></pattern></defs><path d="${d}" fill="#000" opacity=".5" style="transform:translate(2px,8px);filter:blur(8px)"/><path d="${d}" fill="#35382f" stroke="#17190f" stroke-width="2"/><path d="${d}" fill="url(#${k})"/><path d="M26 0V${h}" stroke="#0007" stroke-width="3"/><path d="M29 0V${h}" stroke="#fff2" /><path d="M13 ${h * 0.22}c-9 5-9 13 0 17M13 ${h * 0.74}c-9 5-9 13 0 17" stroke="#c9a96a" stroke-width="4" fill="none"/>`; },
+    photo: (w, h) => { const r = noise(w + h * 3), d = outline(w, h, { top: 3.2, right: 3.2, bottom: 3.2, left: 3.2, step: 4.5 }); const c = (x, y, a) => `<path d="M-3-3H25L-3 25Z" transform="translate(${x} ${y}) rotate(${a})" fill="#14150f" stroke="#4b4e40"/>`; return `<path d="${d}" fill="#000" opacity=".45" style="transform:translate(1px,4px);filter:blur(3px)"/><path d="${d}" fill="#f7f3e8"/>${c(0, 0, 0)}${c(w, 0, 90)}${c(w, h, 180)}${c(0, h, 270)}`; },
+
+    spark: (w, h, el) => { const v = el.dataset.v.split(",").map(Number), a = Math.min(...v), b = Math.max(...v), p = v.map((x, i) => [2 + (i / (v.length - 1)) * (w - 9), h - 5 - ((x - a) / (b - a || 1)) * (h - 11)]), e = p[p.length - 1]; return pencil(hand(p, 0.8, 9), "#3f3c38", 1.9) + `<circle cx="${e[0]}" cy="${e[1]}" r="3.6" fill="#a81f17"/>`; },
+    // The wait since the lifts opened, with the ten minutes guests accept.
+    wait: (w, h) => {
+      const L = D.lift, r = rem(), x0 = r * 1.9, y0 = h - r * 1.35, x1 = w - r * 2.4, y1 = r * 0.7, X = (m) => x0 + (m / 132) * (x1 - x0), Y = (v) => y0 - (v / 16) * (y0 - y1), k = uid();
+      const pts = L.history.map((v, i) => [X(i * 12), Y(v)]), over = pts.filter((p, i) => L.history[i] >= L.limit), last = pts[pts.length - 1];
+      return `<defs>${hatch(k, 40, "#a81f17", 6)}</defs>${sheet(w, h, outline(w, h, {}), { shadow: 0, edge: "#b9ad8d", extra: squares(w, h, 13) })}
+        <path d="M${over[0].join(" ")}${over.map((p) => `L${p.join(" ")}`).join("")}V${Y(L.limit)}Z" fill="url(#${k})"/>${pencil(hand([[x0, y1 - 4], [x0, y0], [x1 + 8, y0]], 1, 2), "#1c2742", 1.8)}
+        <path d="M${x0} ${Y(L.limit)}H${x1 + 8}" stroke="#a81f17" stroke-width="2" stroke-dasharray="8 5"/>${pencil(hand(pts, 1, 6), "#1c2742", 3)}<circle cx="${last[0]}" cy="${last[1]}" r="5" fill="#a81f17"/>
+        ${label(x0 + 9, Y(L.limit) - 6, "guests accept 10 min", { fill: "#8f1a13" })}${[[30, "9:00"], [90, "10:00"]].map(([m, t]) => `<path d="M${X(m)} ${y0}v5" stroke="#1c2742" stroke-width="2"/>${label(X(m), h - r * 0.28, t, { at: "middle" })}`).join("")}${label(x0 - 6, y0 + 4, "0", { at: "end" })}${label(x0 - 6, Y(10) + 5, "10", { at: "end" })}${label(last[0] + 9, last[1] + 7, "15", { font: "Pen", bold: 1, size: 1.7, fill: "#8f1a13" })}`;
+    },
+    mix: (w, h) => { const k = uid(), all = D.lift.waiting; let x = 0; return `<defs>${hatch(k + 0, 30, "#1c2742", 9)}${hatch(k + 1, -40, "#1c2742", 5)}</defs>` + D.lift.skills.map(([, v], i) => { const l = (v / all) * w, s = `<rect x="${x}" y="1" width="${l}" height="${h - 2}" fill="${i === 2 ? "#1c2742" : `url(#${k}${i})`}" stroke="#1c2742" stroke-width="1.6"/>`; x += l; return s; }).join(""); },
+    // The ground under the planned line, from the bottom station to the top.
+    profile: (w, h) => {
+      const good = document.body.dataset.valid, r = rem(), y0 = h - r * 1.45, m = [0, 12, 30, 42, 55, 82, 96, 104], at = [0, 45, 95, 126, 148, 186, 236, 286], g = good ? [0, 10, 26, 38, 50, 68, 88, 104] : m, X = (v) => 8 + (v / 286) * (w - 16), Y = (v) => y0 - (v / 112) * (y0 - r * 0.6), p = at.map((v, i) => [X(v), Y(g[i])]), steep = p.slice(3, 6), k = uid();
+      return `<defs>${hatch(k, 45, "#6b655a", 7)}</defs><path d="M${p.map((q) => q.map(n1).join(" ")).join("L")}V${y0}H${p[0][0]}Z" fill="url(#${k})" opacity=".55"/>${pencil(hand(p, 0.8, 4), "#1c2742", 2.6)}${pencil(hand([[4, y0], [w - 4, y0]], 0.8, 8), "#1c2742", 1.6)}
+        ${good ? "" : `<path d="M${steep.map((q) => q.join(" ")).join("L")}" fill="none" stroke="#a81f17" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>`}${pencil(ring(steep[1][0] + 6, steep[1][1] - 2, r * 1.6, r * 1.3, 14), good ? "#17512f" : "#a81f17", 2.4)}
+        ${label(steep[1][0] - r * 1.9, steep[1][1] - r * 0.5, good ? "48 %" : "71 %", { at: "end", font: "Pen", bold: 1, size: 1.75, fill: good ? "#17512f" : "#8f1a13" })}${label(8, h - r * 0.4, "0 m")}${label(X(148), h - r * 0.4, "148 m", { at: "middle" })}${label(w - 8, h - r * 0.4, "286 m", { at: "end" })}`;
+    },
+    // Cash day by day: what the resort made and the two days something was built.
+    cash: (w, h) => {
+      const r = rem(), built = { 2: 12500, 8: 8800 }, v = [21180]; D.finance.days.forEach((d, i) => v.push(v[i] + d - (built[i] || 0)));
+      const x0 = r * 3.5, x1 = w - r * 0.6, y0 = h - r * 1.35, y1 = r * 1.1, X = (i) => x0 + (i / 14) * (x1 - x0), Y = (c) => y0 - (c / 26000) * (y0 - y1), p = v.map((c, i) => [X(i), Y(c)]), e = p[14];
+      return `${sheet(w, h, outline(w, h, {}), { shadow: 0, edge: "#b9ad8d", extra: squares(w, h, 13) })}${pencil(hand([[x0, y1 - 8], [x0, y0], [x1, y0]], 1, 2), "#1c2742", 1.8)}${pencil(hand(p, 0.7, 6), "#1c2742", 2.8)}<circle cx="${e[0]}" cy="${e[1]}" r="5" fill="#a81f17"/>
+        ${[0, 10000, 20000].map((c) => `<path d="M${x0 - 4} ${Y(c)}h8" stroke="#1c2742" stroke-width="2"/>${label(x0 - 8, Y(c) + 5, c ? c / 1000 + ",000" : "0", { at: "end" })}`).join("")}${[[2, "built"], [8, "built"]].map(([i, t]) => label(X(i + 1) + 6, Y(v[i + 1]) + r * 1.05, t, { fill: "#8f1a13" })).join("")}${label(e[0], e[1] - r * 0.5, "18,640", { at: "end", font: "Pen", bold: 1, size: 1.6 })}${[1, 7, 14].map((i) => label(X(i), h - r * 0.28, i + " Jan", { at: i === 14 ? "end" : "middle" })).join("")}`;
+    },
+    days: (w, h) => {
+      const r = rem(), k = uid(), v = D.finance.days, top = Math.max(...v), y0 = h - r * 1.5, s = (w - 12) / 14;
+      return `<defs>${hatch(k + "a", 32, "#1c2742", 5)}${hatch(k + "b", -45, "#a81f17", 5)}</defs>${v.map((d, i) => { const l = Math.max(4, (Math.abs(d) / top) * (y0 - r * 0.4)), y = d < 0 ? y0 : y0 - l; return `<path d="${hand([[6 + i * s + 2, y], [6 + i * s + s - 3, y], [6 + i * s + s - 3, y + l], [6 + i * s + 2, y + l], [6 + i * s + 2, y]], 0.9, i + 3)}" fill="url(#${k}${d < 0 ? "b" : "a"})" stroke="${d < 0 ? "#a81f17" : "#1c2742"}" stroke-width="1.7"/>`; }).join("")}${pencil(hand([[2, y0], [w - 2, y0]], 0.8, 3), "#1c2742", 1.8)}${label(6 + 10.500 * s - r * 0.9, h - r * 0.1, "storm, -640", { fill: "#8f1a13", at: "end" })}`;
+    },
+  };
+
+  const spark = (v) => `<span class="spark" data-f="spark" data-v="${v}"></span>`;
+  const count = (n, level) => `<span class="count" data-f="count" data-level="${level}">${n}</span>`;
+  const hud = (screen) => `
+    <header class="margin" data-f="margin" data-box="map margin"><span class="stamp" data-f="stamp"></span>
+      <div class="slip" data-f="slip">${icon(D.weather.kind.toLowerCase())}<span>${D.weather.kind} ${D.weather.degrees} °C, snow ${D.weather.snow} cm<br>${D.weather.tomorrow}</span></div>
+      <button class="slip" data-f="slip" data-go="finance"><span><small>Funds</small><b class="v">${D.funds}</b></span>${spark("21,23,24,12,13,14,15,18,20,12,13,12,13,15,18")}</button>
+      <button class="slip" data-f="slip"><span><small>Guests</small><b class="v">${D.guests}</b></span>${spark("0,60,190,330,470,590,680,720,742")}</button>
+      <button class="slip" data-f="slip"><span><small>Rating</small><b class="v">${D.rating} / 5</b></span></button></header>
+    <div class="right" data-box="speed and problems"><div class="two"><div class="speed" data-f="speed"><button title="Pause">${icon("pause")}</button>${[1, 2, 3, 4, 5].map((n) => `<button title="Speed ${n}">${n}</button>`).join("")}</div><button class="tag" data-f="tag">Advance</button></div>
+      ${screen === "problems" ? "" : `<button class="alarm" data-f="slip" data-go="problems">${count(D.problems.length, 3)}Problems</button>`}</div>
+    <nav class="tabs" data-box="index tabs">${D.tools.map((t) => idx(t, "tool" + (screen === t.id ? " on" : ""))).join("")}<hr>${D.maps.map((t) => idx(t)).join("")}</nav>`;
+  const idx = (t, cls = "") => `<button class="idx ${cls}" data-f="idx" data-go="${t.id === "build" ? "build" : "normal"}">${icon(/cannot/.test(cls) ? "no" : /warnst/.test(cls) ? "warn" : t.icon)}${t.name}</button>`;
+  const close = `<button class="x" data-go="normal" title="Close (Esc)">${icon("close")}</button>`;
+  const mark = (x, y, n, level, name, line) => `<div class="mark" style="left:${(x / 19.2).toFixed(2)}%;top:${(y / 10.8).toFixed(2)}%"><div class="flag" data-f="flag">${count(n, level)}<span><b class="t">${name}</b>${line}</span></div><div class="pin"></div></div>`;
+  const leaves = (names) => `<div class="leaves">${names.map((t, i) => `<button class="leaf ${i ? "" : "on"}" data-f="leaf">${t}</button>`).join("")}</div>`;
+  const swatch = (i) => { const k = uid(); return `<svg viewBox="0 0 21 16"><defs>${hatch(k, i ? -40 : 30, "#1c2742", i ? 5 : 9)}</defs><rect x="1" y="1" width="19" height="14" fill="${i === 2 ? "#1c2742" : `url(#${k})`}" stroke="#1c2742" stroke-width="1.6"/></svg>`; };
+
+  const screens = {
+    normal: () => mark(877, 505, "!", 2, "Lift #3", "112 waiting, 15 min"),
+    lift: () => { const L = D.lift; return mark(1216, 700, "!", 2, L.name, "112 waiting, 15 min") + `
+      <section class="panel lift" data-f="page" data-box="lift panel"><div class="head"><div><h1>${L.name}</h1>${L.type}</div>${close}</div>
+      <div class="body"><div class="states">${L.states.map((s) => `<button class="tag ${s.state} ${s.state === "cannot" ? "cannot" : ""}" data-f="tag" ${s.state === "cannot" ? "disabled" : ""}>${icon(s.icon)}${s.name}<span class="small">${s.key || s.note}</span></button>`).join("")}</div><div class="sep" data-f="sep"></div>
+        <div class="queue"><span><b>${L.waiting}</b> waiting</span><span class="late"><b>${L.wait}</b> min, too long</span></div><div class="graph" data-f="wait"></div>
+        <div class="mix" data-f="mix"></div><div class="keys small">${L.skills.map(([n, c], i) => `<span>${swatch(i)}${c} ${n.toLowerCase()}</span>`).join("")}</div>
+        <div class="why"><p><b class="mk">Why:</b> ${L.why}</p><p><b class="mk">Helps:</b> ${L.helps}</p></div>
+        <div class="facts"><div><small>Riders an hour</small><span class="typed">${L.riders} of ${L.rated}</span></div><div><small>On their way</small><span class="typed">${L.onWay}</span></div><div><small>Line</small><span class="typed">${L.length} m, ${L.rise} m up</span></div></div></div>
+      <div class="foot"><button class="tag" data-f="tag">Show details</button><button class="tag danger" data-f="tag">${icon("trash")}Demolish</button></div></section>`; },
+    build: (s) => { const B = D.build, V = s.valid ? B.good : B.bad; return `
+      <section class="panel buildp" data-f="page" data-box="build panel"><div class="head"><h1>Build</h1><span>Funds ${D.funds}</span>${close}</div><div class="head" style="padding:0">${leaves(B.tabs)}</div>
+      <div class="body">${B.rows.map((r) => `<button class="entry ${r.cannot ? "cannot" : r.selected ? "on" : ""}${r.id === "rope" ? " hover" : ""}" data-f="entry" ${r.cannot ? "disabled" : ""}><span class="pic">${icon(r.icon)}</span><span><h2>${r.name}</h2>${r.cannot ? `<span class="no">${icon("no")}${r.cannot}</span>` : `<span class="small">${r.facts}</span>`}</span><span class="cost"><b>${r.price}</b><span class="small">${r.rates}</span></span></button>`).join("")}</div>
+      <div class="foot"><span class="small">Choose, then click the bottom station on the map.</span></div></section>
+      <div class="ask" data-f="note" data-box="map note"><h2 style="color:${s.valid ? "var(--green)" : "var(--red)"}">${icon(s.valid ? "check" : "warn")}${V.title}</h2><div class="profile" data-f="profile"></div>${s.valid ? "Steepest ground 48 %, a T-bar takes up to 60 %." : `${V.why} <b>${V.helps}</b>`}</div>
+      <div class="meas" data-f="strip" data-box="measures">${[["Lift", "T-bar"], ...V.figures].map(([a, b]) => `<div><small>${a}</small><b>${b}</b></div>`).join("")}</div>`; },
+    finance: () => { const F = D.finance; return `
+      <section class="panel fin" data-f="book" data-box="finance panel"><div class="head" style="padding-left:30px"><h1>Finance</h1>${leaves(F.tabs).replace('class="leaves"', 'class="leaves" style="padding:0 10px"')}<span style="margin-left:auto;width:34px"></span>${close.replace('class="x"', 'class="x" style="margin-left:0"')}</div>
+      <div class="body" style="padding:4px 30px 24px"><div class="cols"><div><h2>${F.headline}</h2><p style="margin:2px 0 9px">${F.text.join("<br>")}</p><table><tr><th></th>${F.columns.map((c) => `<th>${c}</th>`).join("")}</tr>${F.lines.map((l) => `<tr class="${l[4] || ""}">${l.slice(0, 4).map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</table></div>
+        <div><h3>Cash in January</h3><div class="plot" data-f="cash"></div><h3>Result per day</h3><div class="plot" style="height:7.4rem" data-f="days"></div>
+        <div class="ticket" data-f="ticket"><span><b style="font-size:1.3rem">${F.pass.name}</b><br><span class="small">${F.pass.usual}<br>${F.pass.sold}</span></span><span class="row" style="gap:13px"><button class="round" data-f="round">${icon("minus")}</button><span class="price">${F.pass.price}</span><button class="round" data-f="round">${icon("plus")}</button></span></div></div></div></div></section>`; },
+    problems: () => mark(905, 905, 3, 2, "Lift #3", "queue") + mark(1130, 420, 4, 2, "Panorama", "rating") + mark(1010, 660, 1, 3, "Larch Meadow", "skier hurt") + `
+      <section class="panel probs" data-f="page" data-box="problem list"><div class="head"><div><h1>${D.problems.length} problems</h1>The worst first</div>${close}</div>
+      <div class="body" style="padding-bottom:26px">${D.problems.map((p, i) => `<div class="prob"><div class="lvl l${p.level}">${count(i + 1, p.level)}${D.levels[p.level]}</div><div><h2>${p.what}</h2><p>${p.why}</p><p><b class="mk">Helps:</b> ${p.helps}</p></div><button class="tag ${i === 2 ? "hover" : ""}" data-f="tag" ${i === 2 ? 'data-go="lift"' : ""}>Show</button></div>`).join("")}</div></section>`,
+    save: () => { const V = D.save; return `<div class="dim"></div><section class="panel saves" data-f="album" data-box="save panel"><div class="head"><h1>Save and load</h1>${close}</div>
+      <div class="body"><div class="field"><label for="n">Name</label><span class="strip" data-f="strip"><input id="n" value="${V.name}"></span><button class="tag" data-f="tag">${icon("save")}Save</button></div><p>${V.note}</p>
+      <div class="album">${V.groups.map((g) => g.saves.map((x, i) => `<div class="photo ${x.bad ? "bad" : ""}"><div class="pic" data-f="photo"><img src="img/bg-${x.img}.jpg" alt=""></div><div class="cap"><b>${g.resort}</b><h2 style="margin:2px 0">${x.label}</h2>${x.detail}${x.bad ? `<div class="void">${x.bad}</div>` : ""}</div><div class="acts">${x.bad ? "" : `<button class="tag ${i === 1 ? "hover" : ""}" data-f="tag">Load</button>`}<button class="tag danger" data-f="tag">Delete</button></div></div>`).join("")).join("")}</div></div></section>`; },
+    states: () => { const cols = [["Normal", ""], ["Pointed at", "hover"], ["Pressed", "press"], ["Chosen", "on"], ["Not possible", "cannot"], ["Warning", "warnst"]], row = (n, f) => `<b>${n}</b>` + cols.map(([, c]) => `<span>${f(c)}</span>`).join("");
+      const mark_ = (c) => (c === "warnst" ? icon("warn") : c === "cannot" ? icon("no") : "");
+      return `<div class="dim" style="background:#1a1c2070"></div><section class="panel sheet" data-f="page"><div class="grid"><span></span>${cols.map(([n]) => `<b>${n}</b>`).join("")}
+        ${row("Tool", (c) => idx(D.tools[0], "tool " + c))}${row("Map", (c) => idx(D.maps[0], c))}
+        ${row("Button", (c) => `<button class="tag ${c === "warnst" ? "danger" : c}" data-f="tag">${mark_(c)}Open</button>`)}
+        ${row("Main button", (c) => `<button class="tag ${c === "warnst" ? "danger" : c === "cannot" ? "cannot" : c === "on" ? "on" : "main " + c}" data-f="tag">${mark_(c)}Save</button>`)}
+        ${row("List row", (c) => `<button class="entry ${c}" data-f="entry" style="${c === "press" ? "background:#e0c14c" : ""}"><h2 style="${c === "warnst" ? "color:var(--red)" : ""}">${c === "warnst" ? "! " : ""}T-bar</h2></button>`)}</div></section>`; },
+  };
+  const backs = { normal: "offices", lift: "line", build: "slope", finance: "ticket", problems: "strategy", save: "ticket", states: "snow" };
+  window.DESIGN = {
+    fonts: ["700 16px Pen", "400 16px Hand", "400 16px Typed", "700 16px Typed"], frames,
+    more: `<span data-f="more" style="display:block;padding:4px 18px 3px">More below</span>`,
+    render: (s) => { document.body.dataset.valid = s.valid ? "1" : ""; return `<img class="bg" src="img/bg-${backs[s.screen]}.jpg" alt=""><svg class="world" viewBox="0 0 1920 1080"></svg>${s.screen === "states" ? "" : hud(s.screen)}${screens[s.screen](s)}`; },
+    after(s) {
+      const q = (x) => document.querySelector(x), stage = q("#stage"), margin = q(".margin"), right = q(".right"), tabs = q(".tabs");
+      if (!margin) return;
+      let changed = false;
+      const set = (k, v) => { if (stage.style.getPropertyValue(k) !== v) { stage.style.setProperty(k, v); changed = true; } };
+      const left = margin.offsetHeight + (s.text > 100 ? 12 : 26), under = right.offsetTop + right.offsetHeight;
+      const top = s.screen === "build" && s.text === 100 ? left : s.text > 100 || s.screen === "finance" ? Math.max(left, under) : under;
+      set("--rw", `${right.offsetWidth}px`); set("--top", `${left}px`); set("--ptop", `${top + 16}px`); set("--side", `${tabs.offsetWidth + 14}px`); set("--max-h", `${stage.offsetHeight - top - 16 - 26}px`);
+      const panel = q(".buildp");
+      if (panel) set("--free", `${panel.offsetLeft + panel.offsetWidth}px`);
+      if (changed) { requestAnimationFrame(() => dispatchEvent(new Event("frames"))); return; }
+      const k = 1920 / stage.offsetWidth, world = q("svg.world");
+      if (s.screen === "lift") { // a pencil line from the page to the place it is about
+        const p = q(".lift"), x = p.offsetLeft * k, y = (p.offsetTop + 200) * k;
+        if (x > 1330) world.innerHTML = `<g fill="none" stroke="#fff" stroke-opacity=".75" stroke-width="7"><path d="${ring(1213, 742, 108, 66, 9)}"/><path d="${hand([[1312, 712], [1345, 640], [x, y]], 3, 5)}"/></g>${pencil(ring(1213, 742, 108, 66, 9), "#a81f17", 3.4)}${pencil(hand([[1312, 712], [1345, 640], [x, y]], 3, 5), "#a81f17", 3)}`;
+      }
+      if (s.screen === "build") {
+        const good = s.valid, c = good ? "#17512f" : "#a81f17", ask = q(".ask"), line = hand([[1100, 890], [1205, 674], [1310, 460], [1415, 245]], 2, 3), tx = ask.offsetLeft * k, ty = (ask.offsetTop + ask.offsetHeight * 0.45) * k;
+        const towers = [0.17, 0.34, 0.5, 0.67, 0.84].map((f) => { const x = 1100 + 315 * f, y = 890 - 645 * f; return `M${x - 11} ${y - 5}L${x + 11} ${y + 5}`; }).join(""), around = good ? "" : ring(1263, 556, 58, 86, 12), lead = hand([[good ? 1270 : 1322, 545], [tx - 26, ty + 6], [tx + 2, ty]], 2, 6);
+        world.innerHTML = `<g fill="none" stroke="#fff" stroke-opacity=".85"><path d="${line}" stroke-width="9"/><path d="${towers}" stroke-width="8"/><path d="${around}" stroke-width="7"/><path d="${lead}" stroke-width="7"/></g>${pencil(line, "#1c2742", 4)}${pencil(towers, "#1c2742", 3.6)}${good ? "" : pencil("M1231 621L1295 490", c, 9) + pencil(around, c, 3.4)}${pencil(lead, c, 2.8)}
+          ${[[1100, 890], [1415, 245]].map(([x, y]) => `<path d="M${x} ${y - 19}L${x + 17} ${y + 11}H${x - 17}Z" fill="#fffaf0" stroke="#1c2742" stroke-width="4" stroke-linejoin="round"/><circle cx="${x}" cy="${y + 1}" r="3" fill="#1c2742"/>`).join("")}`;
+      }
+    },
+  };
+})();
+</script>
+<script src="shared/stage.js"></script>
+</head>
+<body></body>
+</html>

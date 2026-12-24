@@ -12,8 +12,8 @@ from pathlib import Path
 
 from skier_mesh import LOD_SEGMENTS, OUTFITS, Surface, build_skier, materials, rigid
 from skier_motion import (
-    CLIPS, IDENTITY, JOINTS, PREVIEW_SECONDS, RUN_START, SLOPE, add, clamp, clip_style,
-    descent_path, dot, ease, inverse, preview_sample, qmul, rotate, skier_pose, snow_height, sub,
+    CLIPS, IDENTITY, JOINTS, GETS_UP_AFTER, PREVIEW_SECONDS, RUN_END, RUN_START, SLOPE, add, clamp, clip_style,
+    ABILITIES, MANNERS, POLE_LENGTH, POLE_SHAFT, descent_path, dot, ease, inverse, linked_turns, mul, preview_sample, qmul, rotate, skier_pose, snow_height, sub, unit,
 )
 
 HERE = Path(__file__).resolve().parent
@@ -74,8 +74,8 @@ def motion_buffer(rig, clips):
     matrices = [(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -x, -y, -z, 1) for _, (x, y, z) in rig.values()]
     buffer.accessor(matrices, "MAT4")
     animations = []
-    for name, duration, cycle, evaluate in clips:
-        count = ceil(duration * FPS)
+    for name, duration, cycle, evaluate, *rate in clips:
+        count = ceil(duration * (rate[0] if rate else FPS))
         times = [duration * i / count for i in range(count + 1)]
         poses = [evaluate(t) for t in times]
         if cycle:
@@ -246,6 +246,9 @@ def carriers(seconds):
     return world
 
 
+PREVIEW_STEM = (.280, .300, -.205)
+
+
 def build_lift_fixture():
     rig = {"Root": (None, (0, 0, 0))}
     rig.update({name: ("Root", (0, 0, 0)) for name, _, _ in CARRIERS})
@@ -271,8 +274,9 @@ def build_lift_fixture():
         paint.rod((0, 2.07, -.340), (0, 2.60, .050), .022, chair)
         paint.rod((0, 2.60, .050), (0, 3.17, .050), .024, chair)
     tbar = rigid("TBar")
-    paint.rod((.27, -.018, -.047), (.27, .19, -.078), .018, tbar)
-    paint.rod((.27, .19, -.078), (.27, 2.87, .83), .014, tbar)
+    # Through the rider's hand (test_carrier_contact_during_the_ride), then up to the rope.
+    paint.rod((.28, -.018, -.095), PREVIEW_STEM, .018, tbar)
+    paint.rod(PREVIEW_STEM, (.27, 2.87, .83), .014, tbar)
     paint.rod((-.56, 0, -.095), (.56, 0, -.095), .017, tbar)
     wood.block((-.56, -.020, -.131), (.56, .023, -.056), tbar)
     cable = Surface()
@@ -299,12 +303,12 @@ def presentation_samples():
     # samples at these same points yield those cues.
     markers = (
         (0.0, "Queue", 0), (3.2, "Chair", 1), (RUN_START, "Parallel", 4), (10.1, "Parallel", 4),
-        (13.0, "Parallel", 4), (17.0, "Fall", 6), (19.1, "GetUp", 7),
-        (21.5, "Queue", 0),
+        (13.0, "Parallel", 4), (RUN_END, "Fall", 6), (RUN_END + GETS_UP_AFTER, "GetUp", 7),
+        (23.5, "Queue", 0),
     )
     def descent_input(time):
         pitch = atan(SLOPE)
-        speed, rate = descent_path(time - RUN_START)[2:]
+        speed, rate = descent_path(time - RUN_START)[2:4]
         steering = clamp(rate / .19 * min(speed / 5, 1) * (.85 + .15 * min(pitch / .4, 1)), -1, 1)
         return pitch, speed, rate, steering
 
@@ -319,10 +323,25 @@ def presentation_samples():
     return json.dumps({"markers": samples, "steeringKeys": keys}, indent=2, allow_nan=False) + "\n"
 
 
+# Every clip costs each body graphics memory until the clip store of #1928 is in: these play the common falls.
+STAND_INS = {"FallSlide": "Fall", "FallSpin": "Fall", "FallLoseSki": "Fall", "FallTumble": "FallForward"}
+
+
+def movement():
+    # What the game needs to know of this set of movements (GuestMotion.h reads it): the bodies, from which
+    # skill each ability turns, and the line each linked-turns clip was made for.
+    turns = [{"clip": "Turns" + ability + ("Steep" if steep else ""), "length": MANNERS[ability, steep].length, "width": MANNERS[ability, steep].width}
+             for steep in (0, 1) for ability in ABILITIES]
+    return json.dumps({"name": "Skis", "share": 1, "fromYear": 0,
+                       "bodies": [{"name": outfit.name, "model": f"Models/Skier/{outfit.name}LOD0.gltf"} for outfit in OUTFITS],
+                       "liftAttendant": "Slate", "clips": STAND_INS, "fromSkill": [0, 250, 520, 820], "steepGrade": .26, "turns": turns},
+                      indent=2, allow_nan=False) + "\n"
+
+
 def build():
-    files = {"SkierTwill.png": twill(), "PreviewSamples.json": presentation_samples()}
+    files = {"SkierTwill.png": twill(), "PreviewSamples.json": presentation_samples(), "Movement.json": movement()}
     clips = [(clip.name, clip.seconds, clip.cycle,
-              lambda t, clip=clip: skier_pose(clip_style(clip.name, t / clip.seconds))) for clip in CLIPS]
+              lambda t, clip=clip: skier_pose(clip_style(clip.name, t / clip.seconds)), clip.rate) for clip in CLIPS]
     motion = motion_buffer(JOINTS, clips)
     files["SkierMotion.bin"] = motion[0].payload
     files.update(people(motion))

@@ -31,6 +31,9 @@ namespace Kestrel.UI
         private readonly AdvanceDialog m_Dialog = new AdvanceDialog();
         private NativeResort m_Resort;
 
+        // Named as in the scene, or after its class in a test's own scene.
+        private KestrelHud Hud() => (FindEntityByName("Kestrel HUD") ?? FindEntityByName("Kestrel.UI.KestrelHud"))?.As<KestrelHud>();
+
         private void OnCreate()
         {
             m_Resort = new NativeResort(() => 1_234_500,
@@ -49,7 +52,7 @@ namespace Kestrel.UI
             if (Request >= 0)
             {
                 m_Resort.RequestSpeed((SimSpeed)Request);
-                if (SendToHud && FindEntityByName("Kestrel.UI.KestrelHud")?.As<KestrelHud>()?.View is IResortCommands hudCommands)
+                if (SendToHud && Hud()?.View is IResortCommands hudCommands)
                     hudCommands.RequestSpeed((SimSpeed)Request);
                 Request = -1;
             }
@@ -73,7 +76,7 @@ namespace Kestrel.UI
             }
             if (AdvanceToNow)
             {
-                if (FindEntityByName("Kestrel.UI.KestrelHud")?.As<KestrelHud>()?.View is IResortCommands hud)
+                if (Hud()?.View is IResortCommands hud)
                     hud.RequestAdvance(new AdvanceRequest(m_Resort.Now, 0));
                 AdvanceToNow = false;
             }
@@ -178,6 +181,10 @@ namespace Kestrel.UI
             ABreakdownStopsTheClockAndNamesItsCause();
             TheStopConditionFiresAtTheSameInstantAtEverySpeed();
             TheFeedShowsNewestFirstAndForgetsDismissed();
+            TheFeedTakesOnlyEvents();
+            TheResortsPanelSaysWhatIsCounted();
+            EveryTooltipNamesItsKeys();
+            ALiftUnderThePointerIsNamedWithItsQueueOrItsCause();
             SlowerAndFasterLeaveAStoppedClockAlone();
             TheRevisionMovesOnlyWhenTheViewChanges();
             RevenueIsARunningTotalAndSnowIsKept();
@@ -191,7 +198,10 @@ namespace Kestrel.UI
             LiftOperationIsInWordsAndMissingValuesAreSaid();
             TestProgressComesFromTheRunsDuration();
             AQueueIsExplainedWithSharesThatAddUp();
+            ProblemsAreNamedWithTheirCauseWorstFirst();
+            EveryPartOfAFormIsCutAndReads();
             TheLegendsNotesTakeTheRoomThePanelLeaves();
+            AClickMeansTheRowThatWasPressed();
             ThemeChecks.Run();
             if (s_Failures.Length > 0)
                 throw new InvalidOperationException("KestrelHud seam checks failed:\n" + s_Failures);
@@ -254,13 +264,14 @@ namespace Kestrel.UI
             var commands = new RecordingCommands();
             SpeedControl.Step(view, commands, +1);
             SpeedControl.TogglePause(view, commands);
-            SpeedControl.Step(view, commands, -1); // already at the slowest level: nothing to send
+            SpeedControl.Step(view, commands, -1);
 
-            ExpectEqual(2, commands.Requests.Count, "two commands sent");
-            if (commands.Requests.Count == 2)
+            ExpectEqual(3, commands.Requests.Count, "three commands sent");
+            if (commands.Requests.Count == 3)
             {
                 ExpectEqual(SimSpeed.Speed2, commands.Requests[0], "faster asks for speed 2");
                 ExpectEqual(SimSpeed.Paused, commands.Requests[1], "pause asks for a pause");
+                ExpectEqual(SimSpeed.Watch, commands.Requests[2], "slower than speed 1 is the watch speed");
             }
             ExpectEqual(SimSpeed.Speed1, view.Speed, "the UI never sets the speed itself");
             ExpectEqual(0, resort.AppliedSpeedRequests, "the simulation saw no write");
@@ -274,6 +285,27 @@ namespace Kestrel.UI
             ExpectEqual(SimSpeed.Speed1, resort.Speed, "a request waits for the tick");
             resort.Advance(0);
             ExpectEqual(SimSpeed.Speed3, resort.Speed, "the tick applies it");
+            // The watch speed (#2182): the slowest, between pause and speed 1 on the track.
+            resort.RequestSpeed(SimSpeed.Watch);
+            resort.Advance(0);
+            ExpectEqual(SimSpeed.Watch, resort.Speed, "the watch speed is a speed");
+            ExpectEqual("Watch", HudFormat.ClockState(resort), "and named");
+            var commands = new RecordingCommands();
+            SpeedControl.Step(resort, commands, -1);
+            ExpectEqual(0, commands.Requests.Count, "nothing is slower");
+            SpeedControl.Step(resort, commands, +1);
+            ExpectEqual(SimSpeed.Speed1, commands.Requests[0], "faster than watching is speed 1");
+            SpeedControl.TogglePause(resort, resort);
+            resort.Advance(0);
+            SpeedControl.TogglePause(resort, resort);
+            resort.Advance(0);
+            ExpectEqual(SimSpeed.Watch, resort.Speed, "resuming goes back to watching");
+            ExpectEqual(1, SpeedControl.Slot(SimSpeed.Watch), "beside pause");
+            ExpectEqual(6, SpeedControl.Slot(SimSpeed.Speed5), "speed 5 ends the track");
+            for (int slot = 0; slot < HudSpeed.Buttons; ++slot)
+                ExpectEqual(slot, SpeedControl.Slot(SpeedControl.At(slot)), "every place on the track has its level");
+            resort.RequestSpeed(SimSpeed.Speed3);
+            resort.Advance(0);
             resort.RequestSpeed((SimSpeed)9);
             resort.Advance(0);
             ExpectEqual(SimSpeed.Speed3, resort.Speed, "an out-of-range level is refused");
@@ -353,6 +385,167 @@ namespace Kestrel.UI
             Expect(feed.Update(all), "dismissing changes the feed");
             ExpectEqual(5, feed.Visible[0].Id, "dismissed one gone");
             ExpectEqual(2, feed.Visible[3].Id, "the next older fills in");
+
+            // Good news leaves by itself, trouble waits for the player.
+            var mixed = new List<ResortNotification>
+            {
+                new ResortNotification(1, NotificationKind.Problem, "p", date, -1), new ResortNotification(2, NotificationKind.Warning, "w", date, -1),
+                new ResortNotification(3, NotificationKind.Info, "i", date, -1)
+            };
+            var timed = new NotificationFeed(4);
+            timed.Update(mixed);
+            for (float shown = 0; shown < NotificationFeed.InfoSeconds + 1; shown += 0.5f)
+            {
+                timed.Tick(0.5f);
+                timed.Update(mixed);
+            }
+            ExpectEqual(2, timed.Visible.Count, "the info row is gone after its seconds, the warning and the problem are not");
+            ExpectEqual(2, timed.Visible[0].Id, "the warning is on top now");
+        }
+
+        // The owner's complaint of 2026-12-23: satisfaction, meals and a count of complaints stood in the feed.
+        // Whatever the views say is so for hours makes no entry; what happens makes one, with its time and place.
+        private static void TheFeedTakesOnlyEvents()
+        {
+            const ulong hour = 3600;
+            var view = new ClockOnly
+            {
+                NowSeconds = 9 * hour, Money = 5_000, GuestCount = 240,
+                Lifts = new ILiftView[] { new ProblemLift { Id = 1, Name = "Lift #1", Status = LiftStatus.Running, QueueLength = 12, WaitMinutes = 3, QueueCause = "Guests accept this.", QueueRemedy = "" } }
+            };
+            var tow = (ProblemLift)view.Lifts[0];
+            var hut = new PlacedThing { Id = 9, Name = "Mountain hut" };
+            view.Placed.Add(hut);
+            var events = new ResortEvents();
+            void Step(ulong seconds)
+            {
+                view.NowSeconds += seconds;
+                events.Update(view, ProblemList.Collect(view));
+            }
+            Step(0);
+            ExpectEqual(0, events.All.Count, "what is there when the game opens did not happen now");
+            for (int i = 0; i < 48; ++i)
+            {
+                view.GuestCount += 10;
+                view.Money += 700;
+                tow.QueueLength = 5 + i % 20;
+                Step(600);
+            }
+            ExpectEqual(0, events.All.Count, "guests, money and a queue guests accept make no entry in eight hours");
+
+            tow.WaitMinutes = 14;
+            tow.QueueLength = 48;
+            tow.QueueRemedy = "A second lift here.";
+            Step(60);
+            ExpectEqual(1, events.All.Count, "a wait past what guests accept is one event");
+            ResortNotification queue = events.All[0];
+            Expect(queue.Kind == NotificationKind.Warning && queue.SubjectLiftId == 1 && queue.HasPlace, "a warning, and a click goes to the lift");
+            ExpectEqual(view.Date.MinuteOfDay, queue.When.MinuteOfDay, "with the time it happened");
+            for (int i = 0; i < 20; ++i)
+            {
+                tow.QueueRemedy = i % 2 == 0 ? "" : "A second lift here.";
+                Step(120);
+            }
+            ExpectEqual(1, events.All.Count, "a queue that hovers around the limit stays one event");
+
+            view.Placed.Add(new PlacedThing { Id = 12, Name = "Restaurant" });
+            Step(60);
+            ExpectEqual("Restaurant built", events.All[events.All.Count - 1].Text, "something new stands there");
+            ExpectEqual(12ul, events.All[events.All.Count - 1].SubjectBuilding, "and a click goes to it");
+
+            view.Refusal = "the clock is at 60";
+            Step(1);
+            Step(1);
+            int refusals = 0;
+            foreach (ResortNotification entry in events.All)
+            {
+                refusals += entry.Text.StartsWith("Advance refused") ? 1 : 0;
+                foreach (string state in new[] { "Satisfaction", "Meals", "unavailable", "Weather (", "running," })
+                    Expect(entry.Text.IndexOf(state, StringComparison.OrdinalIgnoreCase) < 0, $"'{entry.Text}' is an event, not a state");
+            }
+            ExpectEqual(1, refusals, "a refusal is told once");
+
+            view.NowSeconds = hour;
+            view.Placed.Add(new PlacedThing { Id = 13, Name = "Ski school" });
+            events.Update(view, ProblemList.Collect(view));
+            ExpectEqual(0, events.All.Count, "after an earlier save is loaded the feed starts empty");
+        }
+
+        private static void TheResortsPanelSaysWhatIsCounted()
+        {
+            var day = new GuestDay { SatisfactionPercent = 62, Meals = 14, FoodIncome = 124_000 };
+            ExpectEqual("None", day.ComplaintLine(), "no complaint is said, not shown as 0");
+            day.Complaints[5] = 12;
+            day.Complaints[0] = 3;
+            ExpectEqual("12 about the weather, 3 about queues", day.ComplaintLine(), "a number says what it counts, the most common first");
+            var view = new ClockOnly { GuestCount = 240, Lifts = new List<ILiftView>() };
+            var rows = ResortPanel.Read(view, day);
+            ExpectEqual("62 %, the average of today's guests", rows[0].Text, "satisfaction");
+            ExpectEqual("14 sold for 1,240", rows[2].Text, "meals and what they brought in");
+            ExpectEqual("No lifts built yet", rows[3].Text, "how the lifts run");
+            ExpectEqual("No guests yet today", ResortPanel.Read(view, null)[0].Text, "before the first guest");
+            view.GuestCount = null;
+            ExpectEqual("Unavailable", ResortPanel.Read(view, null)[0].Text, "without the view it is said, never shown as 0");
+        }
+
+        private static void EveryTooltipNamesItsKeys()
+        {
+            foreach (HudTooltip tip in HudTooltips.All)
+            {
+                Expect(tip.Keys.Length > 0, $"{tip.Widget} is listed for its keys");
+                foreach (string key in tip.Keys)
+                    Expect(tip.Text.Contains(key), $"the tooltip of {tip.Widget} says {key}: {tip.Text}");
+            }
+            var pointer = new TooltipPointer(_ => null);
+            Expect(!pointer.Rest(TooltipPointer.RestSeconds * 2, "A"), "the pointer has only just arrived");
+            Expect(pointer.Rest(TooltipPointer.RestSeconds, "A"), "it has rested on the same control");
+            Expect(!pointer.Rest(TooltipPointer.RestSeconds, "B") && !pointer.Rest(1, null), "another control, or none, starts again");
+            Expect(TooltipPointer.IsHovered(1, true, () => false), "an interactable hovered button shows its tooltip");
+            Expect(TooltipPointer.IsHovered(2, true, () => false), "an interactable pressed button keeps its tooltip");
+            Expect(!TooltipPointer.IsHovered(0, true, () => true), "an interactable unhovered button does not bypass UIInputSystem");
+            Expect(TooltipPointer.IsHovered(3, false, () => true), "a disabled button under the pointer still shows its tooltip");
+            Expect(!TooltipPointer.IsHovered(3, false, () => false), "a disabled button away from the pointer shows no tooltip");
+            var (parentPos, parentSize) = CanvasRect.Resolve(
+                new OloEngine.Vector2(0, 0), new OloEngine.Vector2(1280, 720),
+                new OloEngine.Vector2(1, 0), new OloEngine.Vector2(1, 0),
+                new OloEngine.Vector2(-11, 52), new OloEngine.Vector2(255, 300),
+                new OloEngine.Vector2(1, 0), new OloEngine.Vector2(1, 1));
+            var (childPos, childSize) = CanvasRect.Resolve(
+                parentPos, parentSize,
+                new OloEngine.Vector2(0, 0), new OloEngine.Vector2(0, 0),
+                new OloEngine.Vector2(12, 73), new OloEngine.Vector2(73, 50),
+                new OloEngine.Vector2(0, 0), new OloEngine.Vector2(1, 1));
+            Expect(Math.Abs(childPos.X - 1026) < 0.01f && Math.Abs(childPos.Y - 125) < 0.01f &&
+                   Math.Abs(childSize.X - 73) < 0.01f && Math.Abs(childSize.Y - 50) < 0.01f,
+                   "nested button rects resolve in canvas coordinates");
+        }
+
+        private static void ALiftUnderThePointerIsNamedWithItsQueueOrItsCause()
+        {
+            var lift = new ProblemLift { Id = 1, Name = "Lift #1", Status = LiftStatus.Running, QueueLength = 9, WaitMinutes = 1 };
+            ExpectEqual("Lift #1   Running\n9 waiting, 1 min   0 riders/h", HudFormat.LiftHover(lift), "a running lift");
+            lift.Status = LiftStatus.Closed;
+            lift.QueueLength = 0;
+            lift.StatusCause = LiftCauses.Describe(LiftCause.UnderConstruction);
+            ExpectEqual("Lift #1   Closed\nTest it, then open it", HudFormat.LiftHover(lift), "a closed one says one thing: what opens it");
+            // Each pattern of a map is drawn in its legend, and no two alike.
+            var icons = new HashSet<string>();
+            foreach (OloEngine.TerrainOverlayPattern pattern in Enum.GetValues(typeof(OloEngine.TerrainOverlayPattern)))
+                icons.Add(new OverlayLegendEntry(pattern, "", new OloEngine.Vector4(1, 0, 0, 1), "").Icon);
+            ExpectEqual(Enum.GetValues(typeof(OloEngine.TerrainOverlayPattern)).Length, icons.Count, "a pattern shares its legend icon");
+        }
+
+        private sealed class PlacedThing : IBuildingView
+        {
+            public ulong Id { get; set; }
+            public string Name { get; set; }
+            public long BuildCost => 0;
+            public ResortDate? Built => null;
+            public BuildingLifecycle? Lifecycle => BuildingLifecycle.Open;
+            public BuildingClosures Closures => BuildingClosures.None;
+            public (int Opens, int Closes)? OperatingHours => null;
+            public OloEngine.Vector3 Center => OloEngine.Vector3.Zero;
+            public OloEngine.Vector3 Size => OloEngine.Vector3.Zero;
         }
 
         private static void SlowerAndFasterLeaveAStoppedClockAlone()
@@ -516,8 +709,10 @@ namespace Kestrel.UI
             public ulong Now => NowSeconds;
             public ResortCalendar? Calendar => ClockAvailable ? Cal : (ResortCalendar?)null;
             public WeatherView? Weather => null;
-            public long? Money => null;
-            public int? Guests => null;
+            public long? Money { get; set; }
+            public int? GuestCount;
+            public readonly List<IBuildingView> Placed = new List<IBuildingView>();
+            public int? Guests => GuestCount;
             public float? Rating => null;
             public SimSpeed Speed => SimSpeed.Paused;
             public bool Advancing => false;
@@ -530,7 +725,7 @@ namespace Kestrel.UI
             public IReadOnlyList<ILiftView> Lifts { get; set; }
             public IReadOnlyList<ResortNotification> Notifications => null;
             public ILiftView FindLift(int id) => null;
-            public IReadOnlyList<IBuildingView> Buildings => Array.Empty<IBuildingView>();
+            public IReadOnlyList<IBuildingView> Buildings => Placed;
             public IBuildingView FindBuilding(ulong id) => null;
             public long Revision => 0;
         }
@@ -629,9 +824,6 @@ namespace Kestrel.UI
 
             var resort = new PlaceholderResort(() => 0);
             ILiftView chair = resort.FindLift(PlaceholderResort.ChairId);
-            var (operations, notices) = HudFormat.ServiceAvailability(new ClockOnly { Lifts = new[] { chair } });
-            Expect(!operations.Contains("Notifications"), "notification status cannot overflow a lift report");
-            ExpectEqual("Notifications unavailable", notices, "the notice stays visible in its own row");
             Expect(HudFormat.LiftDetail(chair).Contains("Staff 5"), "the placeholder's staff still show");
             Expect(!HudFormat.LiftDetail(chair).Contains("Running cost today"), "a running cost the view does not hold is left out");
         }
@@ -653,32 +845,157 @@ namespace Kestrel.UI
             ExpectEqual("62,28,10", string.Join(",", LiftQueueCard.Percentages(74, 34, 12)), "shares of a real queue");
             ExpectEqual("0,0,0", string.Join(",", LiftQueueCard.Percentages(0, 0, 0)), "an empty queue has no shares");
             ExpectEqual("0,100,0", string.Join(",", LiftQueueCard.Percentages(0, 9, 0)), "one skill is all of it");
-            var lines = LiftQueueCard.Explanation(new Queue
+            string words = LiftQueueCard.Explanation(new Queue
             {
                 QueueCause = "At its limit of 600 an hour: 75 joined in the last 5 min, 50 boarded.",
                 QueueRemedy = "A second lift here, a type that carries more, or a run to another lift."
             });
-            ExpectEqual("At its limit of 600 an hour: 75 joined in the last 5 min, 50 boarded. Helps: A second lift here, a type that carries more, or a run to another lift.",
-                        string.Join(" ", lines), "the cause, then what helps, nothing dropped");
-            foreach (string line in lines)
-                Expect(line.Length <= 60, $"a line fits the card: '{line}'");
-            ExpectEqual(1, LiftQueueCard.Explanation(new Queue { QueueCause = "Nobody is waiting.", QueueRemedy = "" }).Count, "nothing to fix, nothing offered");
+            ExpectEqual("At its limit of 600 an hour: 75 joined in the last 5 min, 50 boarded.\nHelps: A second lift here, a type that carries more, or a run to another lift.",
+                        words, "the cause, then what helps, nothing dropped");
+            ExpectEqual("Nobody is waiting.", LiftQueueCard.Explanation(new Queue { QueueCause = "Nobody is waiting.", QueueRemedy = "" }), "nothing to fix, nothing offered");
+            // Counted out in figures (#2095): 112 guests at four a figure, two thirds of them within the
+            // ten minutes guests accept when the wait is fifteen.
+            ExpectEqual((4, 19, 9), LiftQueueCard.Count(112, 15, 10), "112 waiting 15 min");
+            ExpectEqual((1, 12, 0), LiftQueueCard.Count(12, 3, 10), "a short queue is one figure each");
+            ExpectEqual((1, 0, 0), LiftQueueCard.Count(0, 0, 10), "nobody waits, nobody stands there");
+            foreach (int waiting in new[] { 1, 29, 30, 31, 61, 199, 312, 999, 5000, 123456 })
+            {
+                var (per, within, past) = LiftQueueCard.Count(waiting, 24, 10);
+                Expect(within + past <= LiftQueueCard.MostFigures && (within + past) * per >= waiting && (within + past - 1) * per < waiting,
+                       $"{waiting} guests: {within + past} figures of {per}");
+            }
+        }
+
+        private sealed class ProblemLift : ILiftView, ILiftQueueView, IOperatorCoverage
+        {
+            public int Id { get; set; }
+            public string Name { get; set; }
+            public string TypeName => "T-bar";
+            public LiftKind Kind => LiftKind.TBar;
+            public int CapacityPerHour => 900;
+            public int LengthM => 400;
+            public int VerticalM => 120;
+            public int? BuiltYear => null;
+            public LiftStatus Status { get; set; }
+            public string StatusCause { get; set; }
+            public int RidersPerHour => 0;
+            public int QueueLength { get; set; }
+            public int WaitMinutes { get; set; }
+            public float? Condition => null;
+            public long? RevenueToday => null;
+            public long? RunningCostToday => null;
+            public long? OperatingCostPerDay => null;
+            public int? Staff => 0;
+            public float? PowerKilowatts => null;
+            public ulong LineId => (ulong)Id;
+            public int Beginners => 0;
+            public int Intermediates => QueueLength;
+            public int Experts => 0;
+            public int OnTheirWay => 0;
+            public string QueueCause { get; set; }
+            public string QueueRemedy { get; set; }
+            public ulong ConstructionObject { get; set; }
+            public uint OperatorLimit => 0;
+            public uint Hired => 0;
+            public uint OnDuty => 0;
+            public long HourlyWage => 0;
+            public bool FixtureStaffing => false;
+        }
+
+        // The list of problems (#2095, #2177): the worst first, in the words of the thing's own panel,
+        // and nothing the player did on purpose.
+        private static void ProblemsAreNamedWithTheirCauseWorstFirst()
+        {
+            const string remedy = "A second lift here.";
+            var view = new ClockOnly
+            {
+                Money = -12_300,
+                Lifts = new ILiftView[]
+                {
+                    new ProblemLift { Id = 1, Name = "Lift #1", Status = LiftStatus.Running, QueueLength = 40, WaitMinutes = 12, QueueCause = "At its limit.", QueueRemedy = remedy },
+                    new ProblemLift { Id = 2, Name = "Lift #2", Status = LiftStatus.Running, QueueLength = 90, WaitMinutes = 25, QueueCause = "At its limit.", QueueRemedy = remedy },
+                    new ProblemLift { Id = 3, Name = "Lift #3", Status = LiftStatus.Running, QueueLength = 20, WaitMinutes = 4, QueueCause = "Guests accept this.", QueueRemedy = "" },
+                    new ProblemLift { Id = 4, Name = "Lift #4", Status = LiftStatus.Stopped, StatusCause = LiftCauses.Describe(LiftCause.NoOperators) },
+                    new ProblemLift { Id = 5, Name = "Lift #5", Status = LiftStatus.Closed, StatusCause = LiftCauses.Describe(LiftCause.AfterHours) },
+                    new ProblemLift { Id = 6, Name = "Lift #6", Status = LiftStatus.Closed, StatusCause = LiftCauses.Describe(LiftCause.NotInNetwork) },
+                    // Its record is not open in this view: the player closed it or still tests it.
+                    new ProblemLift { Id = 7, Name = "Lift #7", Status = LiftStatus.Stopped, StatusCause = "test run", ConstructionObject = 77 }
+                }
+            };
+            List<ResortProblem> problems = ProblemList.Collect(view);
+            var names = new List<string>();
+            foreach (ResortProblem problem in problems)
+                names.Add($"{(int)problem.Level} {problem.Lift}");
+            ExpectEqual("3 -1,3 4,3 6,2 2,2 1", string.Join(",", names), "money and stopped lifts first, then the longer wait; hours, accepted waits and tests are no problem");
+            foreach (ResortProblem problem in problems)
+                Expect(problem.What.Length > 0 && problem.Why.Length > 0, $"'{problem.What}' has a cause");
+            ExpectEqual("At its limit.", problems[3].Why, "the cause is the queue card's");
+            ExpectEqual(remedy, problems[3].Helps, "and so is what helps");
+            Expect(!problems[0].HasPlace && problems[1].HasPlace, "money has no place to show, a lift does");
+            ExpectEqual(0, ProblemList.Collect(new ClockOnly()).Count, "nothing published, nothing wrong");
+        }
+
+        // Every part a form cuts, in every theme with one: usable numbers, and an ink that reads at 4.5:1
+        // on the plate at rest, under the pointer, pressed and out of use (#2095).
+        private static void EveryPartOfAFormIsCutAndReads()
+        {
+            foreach (KestrelTheme theme in KestrelThemePresets.All)
+            {
+                if (theme.Form == KestrelForm.Instrument)
+                    continue;
+                foreach (UiPart part in Enum.GetValues(typeof(UiPart)))
+                {
+                    PartShape shape = KestrelForms.Shape(theme.Form, part);
+                    Expect(Enum.IsDefined(typeof(OloEngine.UIOutline), shape.Outline) && shape.Rim >= 0 && shape.Rim < 12 && shape.Depth >= 0 &&
+                           shape.Sheen >= 0 && shape.Sheen <= 1 && shape.LineInset >= 0 && shape.Size > -1, $"{theme.Key} {part} is cut within its plate");
+                }
+                var pressable = new[] { UiPart.Arm, UiPart.Disc, UiPart.Button, UiPart.Tab, UiPart.Row, UiPart.Order, UiPart.Trial };
+                foreach (UiPart part in Enum.GetValues(typeof(UiPart)))
+                {
+                    foreach (UiPaint paint in Enum.GetValues(typeof(UiPaint)))
+                    {
+                        PartPaint p = KestrelForms.Paint(theme, part, paint);
+                        // A clear part shows the board it stands on. A gradient from the middle keeps its ink there.
+                        bool across = p.HasEnd && !KestrelForms.Shape(theme.Form, part).Radial;
+                        foreach (OloEngine.Vector4 fill in new[] { p.Fill, p.Hover, p.Pressed, across ? p.End : p.Fill })
+                        {
+                            float ratio = KestrelStyle.ContrastRatio(p.Ink, KestrelStyle.CompositeOver(fill, theme.Surface));
+                            Expect(ratio >= 4.5f, $"{theme.Key} {part} {paint}: ink at {ratio:0.00}:1");
+                        }
+                        if (Array.IndexOf(pressable, part) >= 0 && (paint == UiPaint.Plain || paint == UiPaint.Main))
+                            Expect(!p.Fill.Equals(p.Hover), $"{theme.Key} {part} {paint} answers the pointer");
+                    }
+                }
+            }
         }
 
         private static void TheLegendsNotesTakeTheRoomThePanelLeaves()
         {
-            ExpectEqual(KestrelBuildDock.NoteLines, KestrelBuildDock.NoteRoom(7, 0, 720), "no panel above: the full notes");
-            int room = KestrelBuildDock.NoteRoom(7, 440, 720);
+            const float above = 30 + 7 * 18 + 6;
+            float line = KestrelChrome.SmallType * 1.36f;
+            ExpectEqual(KestrelBuildDock.NoteLines, KestrelBuildDock.NoteRoom(above, 0, 720, line), "no panel above: the full notes");
+            int room = KestrelBuildDock.NoteRoom(above, 440, 720, line);
             Expect(room >= 1 && room < KestrelBuildDock.NoteLines, $"a long lift panel leaves fewer note lines: {room}");
-            float legend = 30 + 7 * 18 + 6 + room * KestrelChrome.SmallType * 1.25f + 10;
-            Expect(440 + KestrelStyle.PanelGap + legend + 11 <= 720, "the legend ends below the panel");
+            Expect(440 + KestrelStyle.PanelGap + above + room * line + 10 + HudLayout.Margin <= 720, "the legend ends below the panel");
+            ExpectEqual(1, KestrelBuildDock.NoteRoom(3 * above, 440, 720, 3 * line), "at a large text size at least one line, and the legend scrolls");
             ExpectEqual(4, KestrelBuildDock.PagesFor(13, 4), "the pages follow the room");
-            // The clock's state beside the speed track: a stop reason moves the track, a speed does not.
-            float body = KestrelChrome.BodyType;
-            ExpectEqual(0f, KestrelHud.SpeedShift(KestrelChrome.EstimateWidth("Speed 2", body)), "a running speed fits beside the track");
-            float reason = KestrelChrome.EstimateWidth("Stopped: ski season opened", body);
-            Expect(19 + reason <= 66 + KestrelHud.SpeedShift(reason), "a stop reason ends before the track");
             ExpectEqual("e", string.Join(",", KestrelBuildDock.NotesPage(new List<string> { "a", "b", "c", "d", "e" }, 1, 4)), "the last page holds the rest");
+        }
+
+        private static void AClickMeansTheRowThatWasPressed()
+        {
+            var rows = new RowClicks<int>(2);
+            Expect(rows.Note(0, true, false, false, 7) == null, "a press is no click");
+            Expect(rows.Note(0, true, false, false, 9) == null, "another item moves into the row while the button is down");
+            Expect(rows.Note(0, false, false, true, 9) == 7, "the click is the pressed item's");
+            rows.Note(0, true, false, false, 9);
+            Expect(rows.Note(0, false, false, true, 9) == 9, "the next click is the row's new item's");
+            rows.Note(0, true, false, false, 7);
+            rows.Note(0, false, true, false, 9);
+            rows.Note(0, true, false, false, 9);
+            Expect(rows.Note(0, false, false, true, 9) == 7, "leaving the button and coming back is still the same press");
+            rows.Note(1, true, false, false, null);
+            Expect(rows.Note(1, false, false, true, 9) == null, "a row that was empty when pressed gives nothing");
         }
 
         private static void AdvanceStopConditionsAndRefusalsAreInWords()
@@ -711,7 +1028,7 @@ namespace Kestrel.UI
             dialog.Select(AdvanceTarget.NextWeek);
             ExpectEqual("In a week, 3 stop conditions", dialog.StatusText(view), "once the player changes the plan, the old refusal is history");
             ExpectEqual("Advance refused: the target, simulated second 0, is not in the future: the clock is at 60",
-                        HudFormat.CommandRefusals(view), "and in the feed after the dialog closed");
+                        HudFormat.AdvanceRefusal(view), "and in the feed after the dialog closed");
         }
     }
 }

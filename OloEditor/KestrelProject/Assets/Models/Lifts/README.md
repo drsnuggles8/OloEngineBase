@@ -6,8 +6,8 @@ Each is a set of static parts; placing them along a line and running the rope an
 #1744 (functional lift visuals) and #1741 (the lift tool). This is the interface they consume.
 
 - **Line axis.** A part's local +Z points up the line (uphill). Units are metres, +Y up.
-- **Tower pivot.** The middle of the footing at ground level. The new parts' footings reach 1.3 m
-  below ground and their stations 2.1 m, the older parts 0.5 m: the game levels nothing
+- **Tower pivot.** The middle of the footing at ground level. Footings reach 1.3 m below ground and
+  stations 2.1 m: the game levels nothing
   ([ground and snow](../../../docs/content/asset-quality-standard.md#ground-and-snow)).
 - **Rope attachment points.** On a tower the ropes rest on the sheave trains at
   `(±gauge/2, rope height, 0)`: the uphill rope at +x, the returning one at -x.
@@ -22,11 +22,47 @@ Each is a set of static parts; placing them along a line and running the rope an
   included, and levels no ground. A footprint wider than that corridor (the double chair's
   stations reach 8 m to one side) is not reserved until the parts are placed (#1744).
 
-| lift | gauge | rope height on a tower | wheel height | wheel radius |
-|---|---:|---:|---:|---:|
-| SingleChair | 2.4 m | 8.91 m | 3.2 m | 1.2 m |
-| DoubleChair | 4.2 m | 10.91 m | 3.6 m | 2.1 m |
-| TBar | 3.0 m | 7.41 m | 2.8 m | 1.5 m |
-| RopeTow | 1.8 m | 1.12 m (uphill), 2.37 m (return) | — | — |
+| lift | gauge | rope height on a tower | wheel height | wheel radius | level up to (valley / top) |
+|---|---:|---:|---:|---:|---:|
+| SingleChair | 2.4 m | 8.91 m | 3.2 m | 1.2 m | 1.42 / 1.77 m |
+| DoubleChair | 4.2 m | 10.91 m | 3.6 m | 2.1 m | 2.70 / 2.70 m |
+| TBar | 3.0 m | 7.41 m | 5.0 m | 1.5 m | 2.05 / 2.05 m |
+| RopeTow | 1.8 m | 1.12 m (uphill), 2.37 m (return) | 1.0 m, both ropes | 0.90 m | 1.35 / 1.35 m |
+
+**Level up to:** every big wheel lies level, and small guide wheels stand this far before its axle, on the side of the line. Between
+them and the big wheel both ropes run level at the wheel's height; beyond them they climb to the first tower. A rope that
+left the big wheel already climbing would jump out of its groove. In a valley station the guide wheels press on the rope from
+above, in a top station they carry it from below.
+
+The game carries the rope at a station at the wheel's height given here, and level as far (#2175).
+
+Sources for how the stations work: Constam's T-bar, [US patent 2,087,232](https://patents.google.com/patent/US2087232) (filed 1935,
+figure 6: wheel under a frame, guide wheels, carriage and weight at the top); the first chairlift, [US patent
+2,152,235](https://patents.google.com/patent/US2152235) (filed 1937, figures 1 to 4: level wheels, carriage and weight tower, level
+rope up to the first post); [the T-bar drive at Igls, 1960](../../../docs/content/reference/t-bar-drive-igls-1960.jpg); [the Hoadl lift's
+top station, 1963](../../../docs/content/reference/lift-top-station-axamer-lizum-1963.jpg) (wheel on a post, guide wheels on a cross arm); a fixed-grip single chairlift
+of 1959 in the [Swiss ropeway inventory](https://www.seilbahninventar.ch/objekt.php?objid=43232&lang=de) (level wheel on raking legs, T-post with guide
+wheels, plank deck).
+**Reasoned**, no source shows it: gearbox and shaft from the chairlifts' machine houses, and that the double chair's machinery stands
+inside a timber hall.
+
+## On a slope
+
+The plain stations have foundations for 18 degrees. The snow ones need levelled ground, 2 degrees at most (#2157): the outer
+edge of their banks goes straight down below the pivot's ground, so it shows on the downhill side. Measured on the eight models:
+5 to 24 cm on 2 degrees, 17 to 50 cm on 4, 29 to 76 cm on 6, more than 1 m on 12.
+
+## Where people stand
+
+In a station's own space, on level ground. A level or the boarding code must keep these ways clear of other things. The stations keep them clear of
+their own snow: [station_ways.json](../../../Tools/ArtPipeline/station_ways.json) holds the game's ways (`LiftBoarding::PlanValley` and `PlanSummit`), and a station
+with snow higher than 6 cm in one of them is not exported. A change of a way has to be made in both places.
+
+| station | way in, and where the guest waits | where the guest gets off, and the way out |
+|---|---|---|
+| T-bar | from behind on the +x side, past the hut's door and between wheel and leg; waits at (1.5, 2.2). Clear: x 0.9 to 2.3 at z = 0 | lets go under the notice at z = -1.2, leaves to +x under the brace by (2.6, 0.85) to (4.7, 1.1). Clear: 1.0 m to each side and 1.3 m round the end, up to 2.2 m |
+| Double chair | the side door, the steps, the deck; waits at (2.1, 2.3) | on the deck at the front, then down the ramp on +x |
+| Single chair | up the front steps; waits at (1.2, 2.6) | the deck behind the wheel |
+| Rope tow | between the wheel and the plank fence at x = 1.3; waits at (1.19, 2.0) | lets go at z = -3.2, leaves by (1.19, -2.2), (1.9, -1.55), (3.9, -1.3). Clear: 0.4 m to each side |
 
 Every part has a `.oloassetspec`; see [the pipeline guide](../../../../../docs/guides/kestrel-art-pipeline.md).

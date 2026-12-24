@@ -1,0 +1,75 @@
+{
+  "name": "Skis",
+  "share": 1,
+  "fromYear": 0,
+  "bodies": [
+    {
+      "name": "Loden",
+      "model": "Models/Skier/LodenLOD0.gltf"
+    },
+    {
+      "name": "Garnet",
+      "model": "Models/Skier/GarnetLOD0.gltf"
+    },
+    {
+      "name": "Slate",
+      "model": "Models/Skier/SlateLOD0.gltf"
+    }
+  ],
+  "liftAttendant": "Slate",
+  "clips": {
+    "FallSlide": "Fall",
+    "FallSpin": "Fall",
+    "FallLoseSki": "Fall",
+    "FallTumble": "FallForward"
+  },
+  "fromSkill": [
+    0,
+    250,
+    520,
+    820
+  ],
+  "steepGrade": 0.26,
+  "turns": [
+    {
+      "clip": "TurnsBeginner",
+      "length": 36,
+      "width": 2.8
+    },
+    {
+      "clip": "TurnsIntermediate",
+      "length": 34,
+      "width": 3.6
+    },
+    {
+      "clip": "TurnsGood",
+      "length": 35,
+      "width": 4.0
+    },
+    {
+      "clip": "TurnsExpert",
+      "length": 41,
+      "width": 4.6
+    },
+    {
+      "clip": "TurnsBeginnerSteep",
+      "length": 40,
+      "width": 3.4
+    },
+    {
+      "clip": "TurnsIntermediateSteep",
+      "length": 36,
+      "width": 4.0
+    },
+    {
+      "clip": "TurnsGoodSteep",
+      "length": 32,
+      "width": 3.2
+    },
+    {
+      "clip": "TurnsExpertSteep",
+      "length": 19,
+      "width": 1.0
+    }
+  ]
+}

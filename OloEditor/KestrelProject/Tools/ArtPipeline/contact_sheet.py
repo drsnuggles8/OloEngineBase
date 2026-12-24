@@ -94,10 +94,10 @@ def picture(path: Path) -> Image.Image | None:
     return image
 
 
-def sheet(part: str, closeups: int, lines: list[str], notes: dict[str, str], reference: Path | None, out: Path) -> list[str]:
+def sheet(part: str, closeups: int, lines: list[str], notes: dict[str, str], references: list[Path], out: Path) -> list[str]:
     poses = [f"CloseUp{k}" for k in range(closeups)] + [f"Turntable{k}" for k in range(4)] + ["Station50m", "Slope250m"]
     columns, margin = 5, 14
-    rows = -(-(len(poses) + bool(reference)) // columns)
+    rows = -(-(len(poses) + len(references)) // columns)
     block = 34 + rows * (CELL[1] + 30)
     width = margin + columns * (CELL[0] + margin)
     measure = ImageDraw.Draw(Image.new("RGB", (1, 1)))
@@ -127,8 +127,7 @@ def sheet(part: str, closeups: int, lines: list[str], notes: dict[str, str], ref
                 draw.rectangle((x, y, x + CELL[0], y + CELL[1]), fill=GAP)
                 draw.text((x + 20, y + 20), "not captured", font=body, fill=INK)
             draw.text((x, y + CELL[1] + 3), pose, font=small, fill=FAINT)
-        if reference:
-            k = len(poses)
+        for k, reference in enumerate(references, len(poses)):
             x, y = margin + (k % columns) * (CELL[0] + margin), top + 34 + (k // columns) * (CELL[1] + 30)
             photo = picture(reference)
             if photo is None:
@@ -165,7 +164,7 @@ def main() -> int:
                 continue
             name = Path(part["Mesh"]).stem
             out = args.out / f"{name}.jpg"
-            missing += sheet(name, len(part.get("CloseUps", [])), summary(known.get(name, "")), part.get("Notes", {}), PROJECT / part["Reference"] if "Reference" in part else None, out)
+            missing += sheet(name, len(part.get("CloseUps", [])), summary(known.get(name, "")), part.get("Notes", {}), [PROJECT / path for path in ([part["Reference"]] if "Reference" in part else []) + part.get("MoreReferences", [])], out)
             print(out.resolve())
     for gap in missing:
         print("missing: " + gap, file=sys.stderr)

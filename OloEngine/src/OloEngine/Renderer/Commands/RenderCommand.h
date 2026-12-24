@@ -1178,6 +1178,8 @@ namespace OloEngine
         // validity check and the profiler read, and the number the uncompacted
         // fallback draws.
         u32 instanceCount = 0;
+        // First plant row of the direct draw.
+        u32 firstInstance = 0;
 
         // GPU patch + instance cull result (issue #1235). Valid = draw
         // indirectly from the command at indirectOffsetBytes, whose instanceCount

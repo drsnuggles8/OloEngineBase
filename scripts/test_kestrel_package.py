@@ -1,0 +1,350 @@
+"""Offline tests of the KESTREL package scripts (issue #2163): scripts/steam/KestrelPackage.psm1,
+which the two builders call, and RunBenchmark.cmd, which the benchmark ZIP ships. No cook, no
+game and no window: the inputs are made up and KESTREL.exe is a stub built here.
+
+    python -m unittest discover -s scripts -p test_kestrel_package.py -v
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+STEAM = Path(__file__).resolve().parent / "steam"
+PWSH = shutil.which("pwsh")
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def quoted(path: Path) -> str:
+    """`path` as a PowerShell string literal. PowerShell reads the typographic quotes as ' too."""
+    return "'" + re.sub("(['\u2018\u2019\u201a\u201b])", r"\1\1", str(path)) + "'"
+
+
+def squeezed(text: str) -> str:
+    """`text` without what PowerShell adds to an error to fit the terminal: colours, line breaks
+    in place of spaces or inside a long word, and the bar in front of a wrapped line."""
+    plain = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", text)
+    return re.sub(r"\s+", "", re.sub(r"(?m)^\s*\|", "", plain))
+
+
+def powershell(script: str, *arguments: str) -> subprocess.CompletedProcess[str]:
+    """Runs `script` with the module loaded; its param() block takes `arguments`."""
+    with tempfile.TemporaryDirectory() as folder:
+        file = Path(folder) / "case.ps1"
+        head, separator, body = script.partition("#body\n")
+        if not separator:
+            head, body = "", script
+        file.write_text(
+            f"{head}\n$ErrorActionPreference = 'Stop'\nImport-Module {quoted(STEAM / 'KestrelPackage.psm1')}\n{body}\n",
+            encoding="utf-8",
+        )
+        return subprocess.run(
+            [PWSH, "-NoProfile", "-NonInteractive", "-File", str(file), *arguments],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+            creationflags=NO_WINDOW,
+        )
+
+
+class Helpers(unittest.TestCase):
+    def test_a_coloured_and_wrapped_error_still_reads_as_its_text(self) -> None:
+        # What PowerShell printed on the CI runner.
+        printed = (
+            "\x1b[31;1mException: \x1b[31;1mThe package is missing content:\x1b[0m\n\x1b[31;1m\x1b[31;1m[warning] [GameBuild] Failed to "
+            "copy scene file Scenes/KestrelShell.olo: access\x1b[0m\n\x1b[31;1m     | \x1b[31;1mdenied\x1b[0m"
+        )
+        self.assertIn(squeezed("Failed to copy scene file Scenes/KestrelShell.olo: access denied"), squeezed(printed))
+        self.assertNotIn(squeezed("Scripts/Door.lua"), squeezed(printed))
+
+    @unittest.skipUnless(PWSH, "PowerShell 7 is not installed")
+    def test_a_path_with_an_apostrophe_is_one_string(self) -> None:
+        path = Path("C:/Users/O'Connor \u2019s/$home/OloEngineBase")
+        said = powershell(f"[Console]::OutputEncoding = [Text.UTF8Encoding]::new()\nWrite-Output {quoted(path)}")
+        self.assertEqual(said.returncode, 0, said.stderr)
+        self.assertEqual(said.stdout.strip(), str(path))
+
+
+@unittest.skipUnless(PWSH, "PowerShell 7 is not installed")
+class PackageChecks(unittest.TestCase):
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+
+    def git(self, *arguments: str) -> str:
+        environment = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+        for name in ("GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE"):
+            environment.pop(name, None)
+            os.environ.pop(name, None)
+        return subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-C", str(self.root), *arguments],
+            check=True,
+            capture_output=True,
+            text=True,
+            env=environment,
+            creationflags=NO_WINDOW,
+        ).stdout.strip()
+
+    def checkout(self) -> Path:
+        self.git("init", "-q")
+        asset = self.root / "OloEditor" / "KestrelProject" / "asset.txt"
+        asset.parent.mkdir(parents=True)
+        asset.write_text("one", encoding="utf-8")
+        self.git("add", ".")
+        self.git("commit", "-q", "-m", "one")
+        return asset
+
+    def test_a_clean_checkout_passes_and_a_changed_or_new_file_is_refused(self) -> None:
+        asset = self.checkout()
+        check = "param($Repo)\n#body\nAssert-KestrelCheckout $Repo"
+        clean = powershell(check, str(self.root))
+        self.assertEqual(clean.returncode, 0, clean.stderr)
+        asset.write_text("two", encoding="utf-8")
+        changed = powershell(check, str(self.root))
+        self.assertNotEqual(changed.returncode, 0)
+        self.assertIn(squeezed("asset.txt"), squeezed(changed.stderr))
+        asset.write_text("one", encoding="utf-8")
+        (asset.parent / "new.txt").write_text("new", encoding="utf-8")
+        added = powershell(check, str(self.root))
+        self.assertNotEqual(added.returncode, 0)
+        self.assertIn(squeezed("new.txt"), squeezed(added.stderr))
+
+    def test_a_checkout_that_moved_during_the_cook_is_refused(self) -> None:
+        asset = self.checkout()
+        commit = self.git("rev-parse", "--short=10", "HEAD")
+        check = "param($Repo, $Commit)\n#body\nAssert-KestrelCheckout $Repo -Commit $Commit"
+        # The editor's own preference file may change; what the cook reads may not.
+        (self.root / "OloEditor" / "preferences.yaml").write_text("x", encoding="utf-8")
+        same = powershell(check, str(self.root), commit)
+        self.assertEqual(same.returncode, 0, same.stderr)
+        asset.write_text("two", encoding="utf-8")
+        self.assertNotEqual(powershell(check, str(self.root), commit).returncode, 0)
+        self.git("commit", "-q", "-a", "-m", "two")
+        moved = powershell(check, str(self.root), commit)
+        self.assertNotEqual(moved.returncode, 0)
+        self.assertIn(squeezed("moved"), squeezed(moved.stderr))
+
+    def test_a_cook_that_left_content_out_is_refused_unless_the_line_is_accepted(self) -> None:
+        log = self.root / "package-build.log"
+        check = "param($Log, $Accept)\n#body\nAssert-KestrelCookLog $Log -Accept @($Accept | Where-Object { $_ })"
+        log.write_text("[GameBuild] Staged 12 scene-referenced file(s)\n", encoding="utf-8")
+        good = powershell(check, str(log))
+        self.assertEqual(good.returncode, 0, good.stderr)
+        for line in (
+            "[GameBuild] The packaged game will not find Models/Hut.gltf",
+            "AssetPackBuilder: asset 12 (Coat.abc) did not load and is NOT in the pack; the editor draws a placeholder",
+            "[GameBuild] 1 registered asset(s) did not load and are NOT in the pack",
+            "AssetPackBuilder: Failed to load asset 7 (Old.png)",
+            "[GameBuild] Failed to copy scene file Scenes/KestrelShell.olo: access denied",
+            "[GameBuild] Failed to copy script file Scripts/Door.lua: access denied",
+        ):
+            with self.subTest(line):
+                log.write_text(f"before\n[warning] {line}\nafter\n", encoding="utf-8")
+                refused = powershell(check, str(log))
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn(squeezed(line), squeezed(refused.stderr))
+        log.write_text("[GameBuild] The packaged game will not find Models/Hut.gltf\n", encoding="utf-8")
+        accepted = powershell(check, str(log), r"Hut\.gltf$")
+        self.assertEqual(accepted.returncode, 0, accepted.stderr)
+        self.assertIn("Accepted cook warning", accepted.stdout + accepted.stderr)
+        self.assertNotEqual(powershell(check, str(self.root / "missing.log")).returncode, 0)
+
+    def test_a_manifest_of_another_commit_or_a_dirty_build_is_refused(self) -> None:
+        check = "param($File, $Commit)\n#body\nAssert-KestrelManifest (Get-Content -LiteralPath $File -Raw) $Commit"
+        manifest = self.root / "game.manifest"
+
+        def run(build: str, commit: str) -> subprocess.CompletedProcess[str]:
+            manifest.write_text(f"Game:\n  BuildId: {build}\n  Commit: {commit}\nGameModule: Kestrel\n", encoding="utf-8")
+            return powershell(check, str(manifest), "0123456789")
+
+        good = run("0.0.1+0123456789", "0123456789")
+        self.assertEqual(good.returncode, 0, good.stderr)
+        self.assertEqual(good.stdout.strip(), "0.0.1+0123456789")
+        self.assertNotEqual(run("0.0.1+0123456789", "abcdefabcd").returncode, 0)
+        dirty = run("0.0.1+0123456789-dirty", "0123456789")
+        self.assertNotEqual(dirty.returncode, 0)
+        self.assertIn(squeezed("changed checkout"), squeezed(dirty.stderr))
+
+    def test_a_package_without_one_of_its_scenes_is_refused(self) -> None:
+        check = "param($Package)\n#body\nAssert-KestrelScenes $Package"
+        scenes = self.root / "Scenes" / "Scenes"
+        scenes.mkdir(parents=True)
+        for scene in ("KestrelShell", "KestrelStart", "KestrelStress"):
+            (scenes / f"{scene}.olo").write_text("Scene: x\n", encoding="utf-8")
+        whole = powershell(check, str(self.root))
+        self.assertEqual(whole.returncode, 0, whole.stderr)
+        (scenes / "KestrelShell.olo").unlink()
+        missing = powershell(check, str(self.root))
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn(squeezed("KestrelShell"), squeezed(missing.stderr))
+
+    def test_the_symbols_are_kept_beside_the_package(self) -> None:
+        runtime = self.root / "OloRuntime.exe"
+        runtime.write_bytes(b"exe")
+        kept = self.root / "symbols"
+        check = "param($Exe, $To)\n#body\nSave-KestrelSymbols -Runtime $Exe -Destination $To -BuildId '0.0.1+x'"
+        missing = powershell(check, str(runtime), str(kept))
+        self.assertNotEqual(missing.returncode, 0, "a package without symbols was accepted")
+        runtime.with_suffix(".pdb").write_bytes(b"pdb")
+        saved = powershell(check, str(runtime), str(kept))
+        self.assertEqual(saved.returncode, 0, saved.stderr)
+        self.assertEqual((kept / "OloRuntime.pdb").read_bytes(), b"pdb")
+        self.assertIn("0.0.1+x", (kept / "symbols.txt").read_text(encoding="ascii"))
+
+    def test_the_readmes_name_the_build_and_say_how_to_start_on_vulkan(self) -> None:
+        for function in ("Get-KestrelPlaytestReadme", "Get-KestrelBenchmarkReadme"):
+            with self.subTest(function):
+                readme = powershell(f"{function} '0.0.1+abc' '0123456789'")
+                self.assertEqual(readme.returncode, 0, readme.stderr)
+                self.assertIn("Build 0.0.1+abc (0123456789)", readme.stdout)
+                readme.stdout.encode("ascii")
+        playtest = powershell("Get-KestrelPlaytestReadme '0.0.1+abc' '0123456789'").stdout
+        self.assertIn(r".\KESTREL.exe --rhi=vulkan", playtest)
+
+    def test_an_owner_zip_without_the_vulkan_shaders_is_refused_before_anything_is_built(self) -> None:
+        output = self.root / "out"
+        result = subprocess.run(
+            [PWSH, "-NoProfile", "-NonInteractive", "-File", str(STEAM / "Build-KestrelPlaytest.ps1"),
+             "-OutputRoot", str(output), "-OwnerZip"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, creationflags=NO_WINDOW,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(squeezed("-IncludeVulkan"), squeezed(result.stderr))
+        self.assertFalse(output.exists())
+
+
+# A packaged game that says which build it is, as OloRuntime does under --smoke-test.
+RUNTIME_STUB = r"""
+using System; using System.IO;
+class Stub {
+  static int Main(string[] args) {
+    if (args.Length != 1 || args[0] != "--smoke-test") return 4;
+    File.WriteAllText(Environment.GetEnvironmentVariable("OLO_LOG_FILE"),
+        "[12:00:00] [info] OloEngine: [OloEngine Game] Build: 0.0.1+0123456789\n");
+    return 0;
+  }
+}
+"""
+
+
+def build_stub(folder: Path, source: str, name: str = "KESTREL.exe") -> Path:
+    code = folder / "stub.cs"
+    code.write_text(source, encoding="utf-8")
+    executable = folder / name
+    subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+         f"Add-Type -Path {quoted(code)} -OutputAssembly {quoted(executable)} -OutputType WindowsApplication"],
+        check=True, capture_output=True, timeout=120, creationflags=NO_WINDOW,
+    )
+    return executable
+
+
+@unittest.skipUnless(sys.platform == "win32" and PWSH, "needs Windows and PowerShell 7")
+class PackagedRuntime(unittest.TestCase):
+    def test_an_executable_of_another_build_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            executable = build_stub(root, RUNTIME_STUB)
+            check = (
+                "param($Exe, $Root, $Build)\n#body\nAssert-KestrelRuntimeBuild -Executable $Exe "
+                "-WorkingDirectory $Root -BuildId $Build -Log (Join-Path $Root 'check.log')"
+            )
+            same = powershell(check, str(executable), folder, "0.0.1+0123456789")
+            self.assertEqual(same.returncode, 0, same.stderr)
+            stale = powershell(check, str(executable), folder, "0.0.1+abcdefabcd")
+            self.assertNotEqual(stale.returncode, 0)
+            self.assertIn(squeezed("0.0.1+0123456789"), squeezed(stale.stderr))
+
+
+# What RunBenchmark.cmd starts. It behaves as `mode.txt` in its folder says.
+STUB = r"""
+using System; using System.IO;
+class Stub {
+  static int Main(string[] args) {
+    if (File.ReadAllText("mode.txt").Trim() == "fail") return 3;
+    if (string.Join(" ", args) != "--rhi=opengl --playtest-benchmark") return 4;
+    string folder = Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA"), @"KESTREL\PlaytestReports");
+    Directory.CreateDirectory(folder);
+    string file = Path.Combine(folder, "benchmark-0123456789abcdef.json");
+    File.Copy("stub.json", file, true);
+    File.WriteAllText("OloEngine.log", "[Playtest] Wrote " + file + "\n");
+    return 0;
+  }
+}
+"""
+REPORT = {
+    "schemaVersion": 3,
+    "capability": "x",
+    "resolution": {"width": 1920, "height": 1080},
+    "startView": {"benchmarkScene": "KestrelStart", "frameCount": 300},
+    "busiestView": {"benchmarkScene": "KestrelStress", "frameCount": 300},
+}
+
+
+@unittest.skipUnless(sys.platform == "win32", "RunBenchmark.cmd is a Windows script")
+class RunBenchmark(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.build = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.build.cleanup)
+        cls.stub = build_stub(Path(cls.build.name), STUB)
+
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        # A space and a percent sign, as an extracted download may have.
+        self.game = Path(temp.name) / "KESTREL 100% (1)"
+        self.game.mkdir()
+        shutil.copy(self.stub, self.game)
+        shutil.copy(STEAM / "RunBenchmark.cmd", self.game)
+        (self.game / "stub.json").write_text(json.dumps(REPORT), encoding="utf-8")
+        self.environment = {**os.environ, "LOCALAPPDATA": str(Path(temp.name) / "Local")}
+
+    def start(self, mode: str, *arguments: str) -> subprocess.Popen[str]:
+        (self.game / "mode.txt").write_text(mode, encoding="utf-8")
+        return subprocess.Popen(
+            ["cmd.exe", "/d", "/c", r".\RunBenchmark.cmd", *arguments],
+            cwd=self.game, env=self.environment, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, text=True, creationflags=NO_WINDOW,
+        )
+
+    def test_the_report_is_copied_next_to_the_command(self) -> None:
+        output, _ = (process := self.start("pass", "/nopause")).communicate(timeout=120)
+        self.assertEqual(process.returncode, 0, output)
+        self.assertIn("Report saved to", output)
+        copied = self.game / "benchmark-0123456789abcdef.json"
+        self.assertEqual(json.loads(copied.read_text(encoding="utf-8")), REPORT)
+
+    def test_a_failed_run_and_an_incomplete_report_say_so(self) -> None:
+        output, _ = (process := self.start("fail", "/nopause")).communicate(timeout=120)
+        self.assertEqual(process.returncode, 1, output)
+        self.assertIn("Benchmark did not finish", output)
+        (self.game / "stub.json").write_text(json.dumps({**REPORT, "schemaVersion": 2}), encoding="utf-8")
+        output, _ = (process := self.start("pass", "/nopause")).communicate(timeout=120)
+        self.assertEqual(process.returncode, 1, output)
+
+    def test_a_double_click_waits_for_a_key_after_success_and_after_failure(self) -> None:
+        for mode, code in (("pass", 0), ("fail", 1)):
+            with self.subTest(mode):
+                process = self.start(mode)
+                try:
+                    with self.assertRaises(subprocess.TimeoutExpired, msg="the window closed at once"):
+                        process.wait(timeout=8)
+                    output, _ = process.communicate("x\n", timeout=60)
+                    self.assertEqual(process.returncode, code, output)
+                finally:
+                    process.kill()
+
+
+if __name__ == "__main__":
+    unittest.main()

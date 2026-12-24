@@ -23,6 +23,7 @@
 #include "OloEngine/Renderer/Debug/GPUReadbackStatsRegistry.h"
 #include "OloEngine/Renderer/ShaderBindingLayout.h"
 #include "Rendering/ShaderHarness.h"
+#include "TestPaths.h"
 
 #include <gtest/gtest.h>
 

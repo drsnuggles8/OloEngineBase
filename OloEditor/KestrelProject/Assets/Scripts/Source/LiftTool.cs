@@ -50,8 +50,6 @@ namespace Kestrel
         public const string BuildCommand = "Kestrel.BuildLift";
         private const int MaxPins = 4;
         private const float MaxMargin = 30.0f;
-        // The refusal kinds, value for value Kestrel::LiftLine::Refusal.
-        private static readonly string[] s_RefusalKinds = { "", "Line", "Land", "Gradient", "Span", "Clearance", "Crossing", "Cost" };
 
         private readonly IBuildAvailability m_Availability;
         private LiftTypeDefinition[] m_Types = Array.Empty<LiftTypeDefinition>();
@@ -101,6 +99,8 @@ namespace Kestrel
         }
 
         internal bool NeedsBottom => !m_HasBottom;
+        /// <summary>The line under the pointer cannot be built, so a click there would do nothing.</summary>
+        internal bool ClickRefused { get; private set; }
         public bool IsActive => m_Selected >= 0 && m_Selected < m_Types.Length;
         /// <summary>The pinned towers' distances along the line, nearest the bottom station first.</summary>
         internal IReadOnlyList<float> Pins => m_Pins;
@@ -209,6 +209,7 @@ namespace Kestrel
         {
             receipt = null;
             completion = null;
+            ClickRefused = false;
             RefreshIfStale();
             LiftTypeDefinition type = Selected;
             if (type == null)
@@ -226,12 +227,12 @@ namespace Kestrel
                     m_HasBottom = true;
                     m_Pins.Clear();
                 }
-                return $"{type.Name}{margin}   |   Click the bottom station";
+                return $"{type.Name}{margin}\n{type.Name}: click where the bottom station stands";
             }
             if (!m_HasTop && !hit.HasValue)
             {
                 HideGhosts();
-                return $"{type.Name}{margin}   |   Point at terrain for the top station";
+                return $"{type.Name}{margin}\nPoint at the ground for the top station";
             }
             if (!m_HasTop && click && pin && hit.HasValue)
             {
@@ -252,15 +253,16 @@ namespace Kestrel
             if (spanX * spanX + spanZ * spanZ < 0.01f)
             {
                 HideGhosts();
-                return $"{type.Name}{margin}   |   Move to the top station";
+                return $"{type.Name}{margin}\nMove up to where the top station stands";
             }
 
             Quote quote = QuoteLine(type, top, worldOrigin, click);
             ApplyGhosts();
             string refusal = quote.Refusal;
+            ClickRefused = refusal != null;
             long cost = quote.Cost;
             float halfWidth = quote.HalfWidth, length = quote.Length, rise = quote.Rise, least = quote.Least;
-            int capacity = quote.Capacity, towers = quote.Towers, kind = quote.Kind;
+            int capacity = quote.Capacity, towers = quote.Towers;
             ulong terrain = quote.Terrain, forest = quote.Forest;
 
             if (click && refusal == null && !requestPending)
@@ -282,10 +284,8 @@ namespace Kestrel
                            (engineered ? $"Towers {towers}   Clearance {least:0.0} m" : "Towers -   Clearance -") + $"{margin}{pinsNote}   " +
                            (engineered && cost > 0 ? $"Cost {KestrelMoney.FormatMoney(cost)}" : "Cost -");
             if (refusal == null)
-                return $"{stats}   |   Valid: click to build";
-            // The reason on a line of its own, so a narrow window does not cut it off.
-            string label = kind > 0 && kind < s_RefusalKinds.Length ? s_RefusalKinds[kind] + ": " : "";
-            return $"{stats}\n{label}{ConstructionCommands.Advice(refusal)}";
+                return $"{stats}\nClick to build it for {KestrelMoney.FormatMoney(cost)}   ·   {length:0} m, {rise:0} m up, {capacity}/h";
+            return $"{stats}\n{refusal}";
         }
 
         private Quote QuoteLine(LiftTypeDefinition type, Vector3 top, Vector3 worldOrigin, bool fresh)
