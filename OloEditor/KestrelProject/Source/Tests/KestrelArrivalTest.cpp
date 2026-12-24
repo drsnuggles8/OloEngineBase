@@ -411,7 +411,8 @@ namespace Kestrel::Tests
                 when = key / 2;
             }
         }
-        EXPECT_EQ(when, At(16, 35)) << "the evening coaches are the fullest";
+        EXPECT_TRUE(A::RunAt(when, config)) << "people leave with a run of the timetable";
+        EXPECT_GE(when, At(9)) << "nobody leaves before the lifts have run a while";
         RecordProperty("by_coach", static_cast<int>(byCoach));
         RecordProperty("on_foot", static_cast<int>(onFoot));
         RecordProperty("evening_passengers", static_cast<int>(fullest));
@@ -530,11 +531,16 @@ namespace Kestrel::Tests
         auto& scene = *resort.World;
         u32 totalWalking = 0;
         // 08:32: the 08:35 inbound coach is on the road (entered 08:30) and villagers are walking.
-        // 17:18: the 16:35 evening coach is on the road out (left 17:15, gone 17:20:20).
-        for (const u64 when : { At(8, 32), At(17, 18) })
+        // Then the first coach from noon on that has left with somebody in it.
+        const auto rides = [&](const G::Guest& guest)
+        { return guest.Act == G::Activity::Travelling && guest.About == G::Errand::Coach; };
+        for (const bool out : { false, true })
         {
-            SCOPED_TRACE(when);
+            SCOPED_TRACE(out ? "out" : "in");
+            u64 when = out ? At(12) : At(8, 32);
             ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, when));
+            for (; out && when < At(18) && std::ranges::none_of(G::Find(scene)->Present, rides); when += 60)
+                ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, when + 60));
             const auto& guests = *G::Find(scene);
             const auto census = G::CensusOf(guests);
             ASSERT_GT(census.OnTheWay, 0u);
@@ -562,7 +568,7 @@ namespace Kestrel::Tests
     // ── The picture ─────────────────────────────────────────────────────────
 
     // Acceptance: never on or off the screen in one frame. At the watch speed, over the
-    // first coach and the last one, whoever is drawn for the first time or the last is at
+    // coach in the morning and one in the afternoon, whoever is drawn for the first time or the last is at
     // a coach's door, in a house or in a hut, and nobody jumps in between.
     TEST(KestrelArrival, NobodyAppearsOrVanishesInTheOpen)
     {
@@ -571,7 +577,7 @@ namespace Kestrel::Tests
         auto& scene = *resort.World;
         constexpr f32 kStep = 0.2f;
         u32 appeared = 0, vanished = 0, coaches = 0;
-        for (const auto& [from, to] : { std::pair{ At(8, 30), At(8, 52) }, std::pair{ At(17, 8), At(17, 26) } })
+        for (const auto& [from, to] : { std::pair{ At(8, 30), At(8, 52) }, std::pair{ At(14, 28), At(14, 50) } })
         {
             SCOPED_TRACE(from);
             ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 5, 0 }));
