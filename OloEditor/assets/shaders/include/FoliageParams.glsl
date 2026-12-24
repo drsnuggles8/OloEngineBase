@@ -1,6 +1,6 @@
 #ifndef OLO_FOLIAGE_PARAMS_GLSL
 #define OLO_FOLIAGE_PARAMS_GLSL
-// ShaderBindingLayout::FoliageUBO, 1376 bytes. One declaration for every stage,
+// ShaderBindingLayout::FoliageUBO, 1392 bytes. One declaration for every stage,
 // including depth and impostors, prevents cross-stage block-link mismatches.
 layout(std140, binding = 12) uniform FoliageParams
 {
@@ -52,5 +52,7 @@ layout(std140, binding = 12) uniform FoliageParams
     vec4 u_FoliageSnowMapU;
     vec4 u_FoliageSnowMapV;
     vec4 u_FoliageSnowTree;
+    // xyz = the impostor's middle in the mesh's unit-height space, w = 1 on stone.
+    vec4 u_ImpostorAnchor;
 };
 #endif

@@ -82,6 +82,10 @@ Each line is yes or no; one "no" sends the asset back.
 | dead tree | 544 / 114 | — |
 | [Crag](../../Assets/Models/Rock/Crag/README.md): wall, 28 m wide | 13,999 | St. Johann face |
 | buttress, outcrop, fallen blocks | 6,999; 2,999; 2,599 | same |
+| [Rock faces](../../Assets/Models/Rock/Faces/README.md): blocks and mirror, 20 m wide | 9,000 | the owner, on 2026-12-23 |
+| boulder, stone | 1,000; 899 | same |
+
+The rock faces cover all steep ground of the start valley. The crag stands in no scene.
 
 Ground layers without snow: meadow, forest litter, scree, cliff, 1024 pixels each (`Assets/Terrain/Ground`). The cliff
 layer and the crags are two scans of the same kind of rock, brought to one colour. Lay a scan at the size it was taken:
@@ -93,12 +97,13 @@ reads as a flat, grainy sheet from eye height.
 
 ## Budgets
 
-The kinds `Tree`, `Rock` and `GroundCover` in [ArtPipeline.yaml](../../Tools/ArtPipeline/ArtPipeline.yaml):
+The kinds `Tree`, `Rock`, `RockFace` and `GroundCover` in [ArtPipeline.yaml](../../Tools/ArtPipeline/ArtPipeline.yaml):
 
 | Kind | Triangles | Largest map | Maps | Note |
 |---|---:|---:|---:|---|
 | Tree | 13,000 near, about 3,500 middle | 2048 | 12 MiB | all trees of a species share one atlas. The game asks for one more map of that size (light through needles, snow) |
 | Rock | 15,000 | 4096 | 48 MiB | all crags together, not each |
+| RockFace | 9,000 | 2048 | 12 MiB | scanned pieces, thousands in view; the two block pieces share their maps |
 | GroundCover | 450 | 256 | 1 MiB | per tuft; density and `CoverRadius` set what a view draws |
 
 The [frame budget](../../../../docs/analysis/kestrel-performance-budget.md) for the forest (1.0 ms, shadows included) does not

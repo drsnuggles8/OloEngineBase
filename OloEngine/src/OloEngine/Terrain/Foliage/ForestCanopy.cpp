@@ -784,7 +784,7 @@ namespace OloEngine
             {
                 const auto& layer = layers[index];
                 const glm::vec4 packedCrown = crownColors[index++];
-                if (packedCrown.a < 0.5f)
+                if (packedCrown.a < 0.5f || !layer.FollowsForest)
                     continue;
                 const glm::vec3 crownBase(packedCrown);
                 // A crown can cross a band boundary. Visit it in both bands,
@@ -894,7 +894,7 @@ namespace OloEngine
                     for (i32 layerIdx = 0; layerIdx < layers.Num(); ++layerIdx)
                     {
                         const auto& layer = layers[layerIdx];
-                        if (!layer.Enabled || !(layer.Density > 0.0f) || crownColors[layerIdx].a < 0.5f)
+                        if (!layer.Enabled || !layer.FollowsForest || !(layer.Density > 0.0f) || crownColors[layerIdx].a < 0.5f)
                             continue;
                         const f32 habitat = FoliagePlacement::HabitatSuitability(layer, height * dimensions.z, height, normal.y);
                         const f32 r =
@@ -927,6 +927,18 @@ namespace OloEngine
                                          std::span<const ForestCorridor> clearings)
     {
         return BakeHabitat(size, tile, origin, dimensions, layers, ResolveAllCrownColors(layers), mask, clearings);
+    }
+
+    glm::vec2 ForestCanopy::FadeRange(const TArray<FoliageLayer>& layers)
+    {
+        glm::vec2 range(0.0f);
+        for (const auto& layer : layers)
+        {
+            if (layer.Enabled && layer.FollowsForest && layer.Density > 0.0f && layer.ViewDistance > range.y)
+                range = { std::max(0.0f, layer.FadeStartDistance), layer.ViewDistance };
+        }
+        range.y = std::max(range.y, range.x + 1.0f);
+        return range;
     }
 
     bool ForestCanopy::IsBarkMaterial(std::string_view materialName, std::string_view texturePath)
@@ -1179,16 +1191,9 @@ namespace OloEngine
         m_HeightRevision = terrain.GetHeightRevision();
         m_ClearingRevision = terrain.GetClearingRevision();
         m_ClearsHorizon = exterior;
-        m_Start = m_End = 0.0f;
-        for (const auto& layer : layers)
-        {
-            if (layer.Enabled && layer.Density > 0.0f && layer.ViewDistance > m_End)
-            {
-                m_Start = std::max(0.0f, layer.FadeStartDistance);
-                m_End = layer.ViewDistance;
-            }
-        }
-        m_End = std::max(m_End, m_Start + 1.0f);
+        const glm::vec2 fade = FadeRange(layers);
+        m_Start = fade.x;
+        m_End = fade.y;
         ForestImage image;
         const LaunchTimeline::ScopedActivity forest(LaunchTimeline::Activity::Forest);
         RunForestPreparation([&]()

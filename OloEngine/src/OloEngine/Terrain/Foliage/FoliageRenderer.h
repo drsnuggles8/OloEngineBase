@@ -134,6 +134,7 @@ namespace OloEngine
         f32 LeafTransmissionPower = 4.0f;
         f32 LeafTransmissionWrap = 0.5f;
         f32 LeafTransmissionAmbient = 0.35f;
+        bool SnowBySlope = false; // FoliageLayer::FollowsForest off
 
         bool UseImpostor = false;
         RHI::ResourceHandle ImpostorAlbedoAtlasID{};
@@ -143,6 +144,7 @@ namespace OloEngine
         f32 ImpostorStartDistance = 40.0f;
         f32 ImpostorTransitionBand = 15.0f;
         f32 ImpostorRadius = 1.0f;
+        glm::vec3 ImpostorCenter{ 0.0f, 0.5f, 0.0f };
 
         // LOD transitions + coverage-preserving density (issue #1237), already
         // packed into the two lanes FoliageUBO::LodTransition0/1 carries and
@@ -294,6 +296,7 @@ namespace OloEngine
         f32 LeafTransmissionPower = 4.0f;
         f32 LeafTransmissionWrap = 0.5f;
         f32 LeafTransmissionAmbient = 0.35f;
+        bool SnowBySlope = false;
 
         BoundingBox Bounds; // Precomputed AABB encompassing all instances
         // The farthest any point of one plant's padded bound gets from its root,
@@ -450,6 +453,7 @@ namespace OloEngine
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::LeafTransmissionDistortion)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::LeafTransmissionPower)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::LeafTransmissionWrap)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::SnowBySlope)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::LeafTransmissionAmbient)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::Bounds)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::PlantReach)>::Value &&

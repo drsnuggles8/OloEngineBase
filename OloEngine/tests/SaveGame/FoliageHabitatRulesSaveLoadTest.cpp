@@ -59,6 +59,8 @@ namespace OloEngine::Tests
             layer.GroundOffset = -0.09375f;
             layer.SlopeSinkFactor = 0.84375f;
             layer.CoverRadius = 27.5f;
+            layer.FaceDownhill = true;
+            layer.FollowsForest = false;
             return layer;
         }
 
@@ -116,6 +118,8 @@ namespace OloEngine::Tests
         EXPECT_TRUE(Math::BitwiseEqual(got.GroundOffset, want.GroundOffset));
         EXPECT_TRUE(Math::BitwiseEqual(got.SlopeSinkFactor, want.SlopeSinkFactor));
         EXPECT_TRUE(Math::BitwiseEqual(got.CoverRadius, want.CoverRadius));
+        EXPECT_EQ(got.FaceDownhill, want.FaceDownhill);
+        EXPECT_EQ(got.FollowsForest, want.FollowsForest);
 
         // operator== is the editor-undo path, and a field missing from it means
         // undo silently skips that value. A full round-trip must compare equal.

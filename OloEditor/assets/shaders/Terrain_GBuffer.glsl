@@ -555,5 +555,6 @@ void main()
     // .a: the material profile (#1256) is the snow weight (issue #1451).
     o_GBufferVelocity = vec4(0.0, 0.0, 1.0, snowWeight);
     o_GBufferEntityID = instances[0].EntityID;
-    o_GBufferBakedGI = vec4(0.0); // no baked lightmap on this surface (issue #865)
+    // .a = 0: no baked lightmap on this surface (issue #865). .b: the gloss a far forest loses.
+    o_GBufferBakedGI = vec4(0.0, 0.0, oloTerrainMatte(canopyCover, crownSnow, snowWeight), 0.0);
 }

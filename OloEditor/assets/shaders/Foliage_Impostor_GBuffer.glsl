@@ -139,10 +139,12 @@ void main()
         float snowCover = oloFoliageSnowCoverSpread(snowLoad, worldN, card.NormalLength, V,
                                               v_CardWorld - v_PivotWorld);
         vec2 foot = v_PivotWorld.xz + u_WindFlags.xz;
-        snowCover = oloImpostorCrownSnow(snowCover, oloFoliageSnowLump(v_CardWorld - v_PivotWorld, foot),
+        if (!oloFoliageSnowOnStone())
+            snowCover = oloImpostorCrownSnow(snowCover, oloFoliageSnowLump(v_CardWorld - v_PivotWorld, foot),
                                          oloFoliageSnowNoise(vec3(foot.x, 3.7, foot.y) * 0.9));
         oloFoliageSnowApply(snowCover, snowLoad, card.Albedo, worldN, roughness, leafThickness);
-        card.Albedo *= oloImpostorCrownShade(snowLoad);
+        if (!oloFoliageSnowOnStone())
+            card.Albedo *= oloImpostorCrownShade(snowLoad);
     }
     o_GBufferAlbedo   = vec4(u_WindWeights.w > 0.5 ? vec3(0.0) : card.Albedo, metallic);
     o_GBufferNormal   = vec4(octEncodeGB(worldN), roughness, ao);

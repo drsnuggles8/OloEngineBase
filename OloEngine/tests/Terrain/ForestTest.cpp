@@ -66,6 +66,25 @@ namespace OloEngine::Tests
         }
     } // namespace
 
+    TEST(Forest, ALayerOutsideTheStandIgnoresItsMapAndItsTones)
+    {
+        ForestMask mask;
+        mask.Openings.Add(glm::vec3(64, 64, 20));
+        const auto field = Field(0.2f);
+        FoliageLayer rock = Species();
+        const auto trees = Place(*field, rock, mask);
+        rock.FollowsForest = false;
+        const auto rocks = Place(*field, rock, mask);
+        const auto inOpening = [](const FoliagePlacement::Placement& plant)
+        { return glm::distance(glm::vec2(plant.m_Row.PositionScale.x, plant.m_Row.PositionScale.z), glm::vec2(64.0f)) < 15.0f; };
+        const auto toned = [&](const FoliagePlacement::Placement& plant)
+        { return glm::distance(glm::vec3(plant.m_Row.ColorAlpha), rock.BaseColor) > 1e-4f; };
+        EXPECT_EQ(std::ranges::count_if(trees, inOpening), 0);
+        EXPECT_GT(std::ranges::count_if(trees, toned), 0);
+        EXPECT_GT(std::ranges::count_if(rocks, inOpening), 20);
+        EXPECT_EQ(std::ranges::count_if(rocks, toned), 0);
+    }
+
     TEST(Forest, MaskSlopeAndAltitudeFilterActualRootsAndDistantHabitat)
     {
         ForestMask mask;
@@ -634,6 +653,23 @@ namespace OloEngine::Tests
                 EXPECT_NEAR(cover / forest, 1.0f, 0.06f) << "at " << distance << " m in a forest that covers " << forest;
             }
         }
+    }
+
+    // The start valley draws its rock to 3500 m and its spruces to 3000 m.
+    TEST(Forest, RockSeenFartherThanTheTreesLeavesTheirHandOverAlone)
+    {
+        TArray<FoliageLayer> layers;
+        layers.Add(Species());
+        layers[0].FadeStartDistance = 2200.0f;
+        layers[0].ViewDistance = 3000.0f;
+        FoliageLayer rock = Species();
+        rock.FollowsForest = false;
+        rock.FadeStartDistance = 3010.0f;
+        rock.ViewDistance = 3500.0f;
+        layers.Add(rock);
+        EXPECT_EQ(ForestCanopy::FadeRange(layers), glm::vec2(2200.0f, 3000.0f));
+        layers[1].FollowsForest = true;
+        EXPECT_EQ(ForestCanopy::FadeRange(layers), glm::vec2(3010.0f, 3500.0f));
     }
 
     TEST(Forest, CanopyReliefRampsSmoothlyAndTransformsByNormalMatrix)

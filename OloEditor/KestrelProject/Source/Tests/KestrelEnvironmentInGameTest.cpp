@@ -1,30 +1,31 @@
 // OLO_TEST_LAYER: L6
 
 // The environment look of #2166 as the game shows it, for the owner's judgement: the reference
-// spruces and the reference rock face in KestrelStart.olo's own valley, at eye height, 25 m, 500 m and
-// 5 km. The crag stands in no scene yet, so the test places it.
+// spruces and the rock faces in KestrelStart.olo's own valley, at eye height, 25 m, 500 m and 5 km.
 // Run in its own process with OLO_KESTREL_ENVIRONMENT=vulkan or gl. Writes PNGs into git-ignored
 // OloEditor/assets/tests/visual/environment/.
 // OLO_KESTREL_ENVIRONMENT_SHOTS=name,name takes only those views; OLO_KESTREL_ENVIRONMENT_TIMES=1 also prints
 // the median GPU time of the frame and of its dearest passes (run it alone on the GPU).
 // OLO_KESTREL_ENVIRONMENT_PATH=ForwardPlus or Deferred draws them on that path and says so in the file name.
+// OLO_KESTREL_ENVIRONMENT_DAY=25 waits for the first clear noon from that day on, for snow on the ground,
+// and OLO_KESTREL_ENVIRONMENT_HOUR=17 takes that hour in place of noon, for a low sun.
 
 #include "OloEnginePCH.h"
 
 #include "KestrelConstructionTestSupport.h"
 #include "KestrelVisualCapture.h"
+#include "Kestrel/Presentation/WinterLook.h"
 #include "Kestrel/Simulation/FirstDescent.h"
 #include "Kestrel/Weather/KestrelWeather.h"
 
 #include "OloEngine/Asset/AssetManager.h"
 #include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
+#include "OloEngine/Atmosphere/TimeOfDaySystem.h"
 #include "OloEngine/Core/Environment.h"
 #include "OloEngine/Renderer/Debug/GPUPassTimerPool.h"
-#include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RenderingPath.h"
 #include "OloEngine/Scene/Components.h"
-#include "OloEngine/Scene/ModelImporter.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Scene/SceneTransition.h"
 
@@ -33,6 +34,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <iostream>
@@ -97,22 +99,7 @@ namespace Kestrel::Tests
             }
         };
 
-        void PlaceModel(Scene& scene, EditorAssetManager& assets, const std::string& file, glm::vec3 position, f32 yaw)
-        {
-            // Imported in memory: the project's registry gets the models once a scene uses them.
-            const auto handle = assets.ImportAsset(file);
-            ASSERT_NE(static_cast<u64>(handle), 0u) << file;
-            const auto model = AssetManager::GetAsset<MeshSource>(handle);
-            ASSERT_TRUE(model) << file;
-            auto entity = scene.CreateEntity(std::filesystem::path(file).stem().string());
-            auto& transform = entity.GetComponent<TransformComponent>();
-            transform.Translation = scene.AbsoluteToRebased(position);
-            transform.SetRotation(glm::angleAxis(yaw, glm::vec3(0, 1, 0)));
-            entity.AddComponent<MeshComponent>(model);
-            (void)ModelImporter::EnsureAutoLODGroup(entity);
-        }
-
-        TEST(KestrelEnvironmentInGame, SpruceAndCragInTheStartValley)
+        TEST(KestrelEnvironmentInGame, SpruceAndRockInTheStartValley)
         {
             const auto mode = Env::Get("OLO_KESTREL_ENVIRONMENT");
             if (!mode || mode->empty())
@@ -147,9 +134,12 @@ namespace Kestrel::Tests
                 return glm::vec3(at.x, ground.value_or(0.0f), at.y);
             };
 
-            // The first clear noon of the campaign's own weather.
+            // The first clear noon of the campaign's own weather, from day OLO_KESTREL_ENVIRONMENT_DAY on.
+            const u64 firstDay = std::stoull(Env::Get("OLO_KESTREL_ENVIRONMENT_DAY").value_or("0"));
+            const auto hour = Env::Get("OLO_KESTREL_ENVIRONMENT_HOUR");
+            const u64 timeOfDay = hour ? std::stoull(*hour) * 3600 : kNoon;
             bool clear = false;
-            for (u64 noon = kNoon; noon < 60 * kDay && !clear; noon += kDay)
+            for (u64 noon = timeOfDay + firstDay * kDay; noon < (firstDay + 60) * kDay && !clear; noon += kDay)
             {
                 if (noon <= Clock::Now(*scene))
                     continue;
@@ -175,12 +165,12 @@ namespace Kestrel::Tests
             for (int i = 0; i < 40 && glm::length(downhillAt(foot, 4.0f)) > 0.45f; ++i)
                 foot += out;
             foot -= out * 1.5f;
-            const f32 yaw = std::atan2(out.x, out.y);
             const glm::vec2 along{ out.y, -out.x };
             const glm::vec3 crag = groundAt(foot);
-            std::cout << "[Environment] crag at " << crag.x << ", " << crag.y << ", " << crag.z << " yaw " << glm::degrees(yaw) << '\n';
+            std::cout << "[Environment] crag at " << crag.x << ", " << crag.y << ", " << crag.z << '\n';
 
-            // The steep face the sun shines on most squarely, with no mountain between.
+            // The steep face the scene's authored sun shines on most squarely, with no mountain between:
+            // the same rock on every day and at every hour.
             glm::vec3 toSun(0, 1, 0);
             f32 brightest = 0.0f; // the moon is a directional light too
             for (const auto entity : scene->GetAllEntitiesWith<DirectionalLightComponent>())
@@ -191,18 +181,26 @@ namespace Kestrel::Tests
                 brightest = light.m_Intensity;
                 toSun = -glm::normalize(light.m_Direction);
             }
-            const auto lit = [&](glm::vec3 at)
+            const auto lit = [&](glm::vec3 at, glm::vec3 toLight)
             {
                 for (f32 reach = 30.0f; reach < 2500.0f; reach *= 1.15f)
                 {
-                    const glm::vec3 ray = at + toSun * reach;
-                    if (groundAt({ ray.x, ray.z }).y > ray.y)
+                    const glm::vec3 ray = at + toLight * reach;
+                    const auto ground = C::GroundHeight(*scene, { ray.x, ray.z });
+                    if (ground && *ground > ray.y) // none past the edge of the valley
                         return false;
                 }
                 return true;
             };
             glm::vec2 sunnyRock = kCragSite;
             f32 best = 0.0f;
+            // The steep face the sun of the hour only just reaches, from behind.
+            TimeOfDaySystem::Apply(*scene);
+            glm::vec3 shownSun = toSun;
+            for (const auto entity : scene->GetAllEntitiesWith<TimeOfDayComponent>())
+                shownSun = Entity{ entity, scene.Raw() }.GetComponent<TimeOfDayComponent>().m_SunDirection;
+            glm::vec2 backlitRock = kCragSite;
+            f32 grazing = 1.0f;
             for (f32 z = -4000.0f; z <= 4000.0f; z += 50.0f)
             {
                 for (f32 x = -4000.0f; x <= 4000.0f; x += 50.0f)
@@ -210,11 +208,18 @@ namespace Kestrel::Tests
                     const glm::vec2 down = downhillAt({ x, z }, 20.0f);
                     if (glm::length(down) < 1.1f)
                         continue;
-                    const f32 facing = glm::dot(glm::normalize(glm::vec3(down.x, 1.0f, down.y)), toSun);
-                    if (facing > best && lit(groundAt({ x, z })))
+                    const glm::vec3 normal = glm::normalize(glm::vec3(down.x, 1.0f, down.y));
+                    const f32 facing = glm::dot(normal, toSun);
+                    if (facing > best && lit(groundAt({ x, z }), toSun))
                     {
                         best = facing;
                         sunnyRock = { x, z };
+                    }
+                    const f32 shown = glm::dot(normal, shownSun);
+                    if (shown > 0.1f && shown < grazing && lit(groundAt({ x, z }), shownSun))
+                    {
+                        grazing = shown;
+                        backlitRock = { x, z };
                     }
                 }
             }
@@ -222,8 +227,13 @@ namespace Kestrel::Tests
             const glm::vec3 sunny = groundAt(sunnyRock);
             std::cout << "[Environment] sunny rock at " << sunny.x << ", " << sunny.y << ", " << sunny.z << " facing the sun by " << best << " at a height of " << toSun.y << '\n';
 
+            const glm::vec3 backlit = groundAt(backlitRock);
+            const glm::vec3 backlitView = glm::normalize(glm::vec3(-shownSun.x, 0.45f * glm::length(glm::vec2(shownSun.x, shownSun.z)), -shownSun.z));
+            std::cout << "[Environment] backlit rock at " << backlit.x << ", " << backlit.y << ", " << backlit.z << " facing the sun by " << grazing << " at a height of " << shownSun.y << '\n';
+
             const glm::vec3 up(0, 1, 0);
             const glm::vec3 stand = groundAt(kStand);
+            const glm::vec3 rockView = glm::normalize(glm::vec3(sunnyOut.x + 0.3f * sunnyOut.y, 0.45f, sunnyOut.y - 0.3f * sunnyOut.x));
             const auto from = [&](glm::vec2 at, f32 above)
             { return groundAt(at) + up * above; };
             const std::vector<View> views{
@@ -233,8 +243,14 @@ namespace Kestrel::Tests
                 { "Crag_2_25m", from(foot + out * 27.0f + along * 8.0f, 1.7f), crag + up * 5.0f },
                 { "Both_3_500m", crag + up * 230.0f + glm::vec3(out.x, 0, out.y) * 440.0f, 0.5f * (crag + stand) },
                 { "Both_4_5km", crag + up * 1500.0f + glm::vec3(out.x, 0, out.y) * 4700.0f, crag },
-                { "Rock_1_Near", from(sunnyRock + sunnyOut * 16.0f + glm::vec2(sunnyOut.y, -sunnyOut.x) * 8.0f, 9.0f), sunny },
+                { "Both_5_2500m", crag + up * 750.0f + glm::vec3(out.x, 0, out.y) * 2380.0f, crag },
+                { "Rock_1_Near", from(sunnyRock + sunnyOut * 34.0f + glm::vec2(sunnyOut.y, -sunnyOut.x) * 14.0f, 22.0f), sunny },
                 { "Rock_2_150m", sunny + up * 45.0f + glm::vec3(sunnyOut.x, 0, sunnyOut.y) * 140.0f + glm::vec3(sunnyOut.y, 0, -sunnyOut.x) * 40.0f, sunny },
+                // Either side of the rock's hand-over from mesh to far picture, 357 to 420 m.
+                { "Rock_3_340m", sunny + rockView * 340.0f, sunny },
+                { "Rock_4_440m", sunny + rockView * 440.0f, sunny },
+                { "Backlit_1_340m", backlit + backlitView * 340.0f, backlit },
+                { "Backlit_2_440m", backlit + backlitView * 440.0f, backlit },
                 { "StartCamera", FirstDescent::kOverlook, FirstDescent::OverlookTarget() },
             };
 
@@ -262,12 +278,6 @@ namespace Kestrel::Tests
             ASSERT_TRUE(camera);
             const auto directory = ProjectDirectory().parent_path() / "assets/tests/visual/environment";
 
-            const std::string rock = "Assets/Models/Rock/Crag/";
-            ASSERT_NO_FATAL_FAILURE(PlaceModel(*scene, *device.Assets, rock + "CragWall.gltf", crag, yaw));
-            ASSERT_NO_FATAL_FAILURE(PlaceModel(*scene, *device.Assets, rock + "CragButtress.gltf", groundAt(foot + along * 17.0f), yaw - 0.25f));
-            ASSERT_NO_FATAL_FAILURE(PlaceModel(*scene, *device.Assets, rock + "CragOutcrop.gltf", groundAt(foot - along * 20.0f + out * 2.0f), yaw + 0.4f));
-            ASSERT_NO_FATAL_FAILURE(PlaceModel(*scene, *device.Assets, rock + "CragBlocks.gltf", groundAt(foot + out * 5.5f + along * 3.0f), yaw));
-            ASSERT_NO_FATAL_FAILURE(PlaceModel(*scene, *device.Assets, rock + "CragBlocks.gltf", groundAt(foot + out * 6.5f - along * 7.0f), yaw + 2.4f));
             const std::string only = "," + Env::Get("OLO_KESTREL_ENVIRONMENT_SHOTS").value_or("") + ",";
             const bool timed = Env::Get("OLO_KESTREL_ENVIRONMENT_TIMES").value_or("") == "1";
             constexpr int kTimedFrames = 60;
@@ -283,6 +293,7 @@ namespace Kestrel::Tests
                         auto& transform = camera.GetComponent<TransformComponent>();
                         transform.Translation = scene->AbsoluteToRebased(view.Eye);
                         transform.SetRotation(glm::quatLookAt(glm::normalize(view.Target - view.Eye), glm::vec3(0, 1, 0)));
+                        WinterLook::Present(*scene, 1.0f / 60.0f);
                         scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); }));
                     if (timed && i >= kWarmupFrames)
                         times.Take();

@@ -157,7 +157,7 @@ void main()
     // before its normal map. Every foliage program makes this call.
     float snowLoad = oloFoliageSnowLoad(v_PlantPivot.xz + u_WindFlags.xz);
     float snowCover = oloFoliageSnowCover(snowLoad,
-                                          oloFoliageFaceNormal(leaf.GeometricNormal, V), V, v_WorldPos - v_PlantPivot, leaf.SnowCatch);
+                                          oloFoliageFaceNormal(leaf.GeometricNormal, V), V, v_WorldPos - v_PlantPivot, leaf.SnowCatch, leaf.Normal);
     oloFoliageSnowApply(snowCover, snowLoad, leaf.Albedo, leaf.Normal, leaf.Roughness, leaf.Thickness);
 
     // Foliage is never metallic and carries no baked AO map.

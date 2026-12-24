@@ -103,6 +103,66 @@
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/marble_cliff_06/marble_cliff_06_nor_gl_2k.png",
   "sha256": "a91117fe0461964ba81ce3ba767f56597119520b96a26d405ffc09273c6e1a2e"
  },
+ "namaqualand_boulder_03/gltf/4k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/4k/namaqualand_boulder_03/namaqualand_boulder_03_4k.gltf",
+  "sha256": "b51780f0f2b96aec73989d1e79335b2845b764d15c9f3a62c6fc118fcb683f14"
+ },
+ "namaqualand_boulder_03/gltf:namaqualand_boulder_03.bin/4k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/namaqualand_boulder_03/namaqualand_boulder_03.bin",
+  "sha256": "d24151021ed310fe3207f1b5964bff22b583e77d2617427a88b5dcbc0447a475"
+ },
+ "namaqualand_boulder_03/gltf:textures/namaqualand_boulder_03_arm_4k.jpg/4k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/4k/namaqualand_boulder_03/namaqualand_boulder_03_arm_4k.jpg",
+  "sha256": "b865b49e9fb89ef478573dcd33ca08ec69f7e83b7060f724790edb8df8b97e4f"
+ },
+ "namaqualand_boulder_03/gltf:textures/namaqualand_boulder_03_diff_4k.jpg/4k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/4k/namaqualand_boulder_03/namaqualand_boulder_03_diff_4k.jpg",
+  "sha256": "b83167e84c7da98d57ce50c4cc9806dfc25acf47a12a2a6a63a3a61861e92bc3"
+ },
+ "namaqualand_boulder_03/gltf:textures/namaqualand_boulder_03_nor_gl_4k.jpg/4k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/4k/namaqualand_boulder_03/namaqualand_boulder_03_nor_gl_4k.jpg",
+  "sha256": "d5e3c1c3ec10e9bea66815207b30d6dd646813d39e666c2b0bcc0f46c8bbfef6"
+ },
+ "namaqualand_boulder_04/gltf/4k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/4k/namaqualand_boulder_04/namaqualand_boulder_04_4k.gltf",
+  "sha256": "856461935bf36075488f5151bdd3b5535caec136063ff3675e49903b2467d5a5"
+ },
+ "namaqualand_boulder_04/gltf:namaqualand_boulder_04.bin/4k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/namaqualand_boulder_04/namaqualand_boulder_04.bin",
+  "sha256": "99ba28ddc8da9ba24e1a419e69ed05f14c4b483bf06268a8a77495545985318a"
+ },
+ "namaqualand_boulder_04/gltf:textures/namaqualand_boulder_04_arm_4k.jpg/4k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/4k/namaqualand_boulder_04/namaqualand_boulder_04_arm_4k.jpg",
+  "sha256": "75bd9b3e240fa3e929d720f00234518e364d8d72caa77aa81386caa1df0b7b79"
+ },
+ "namaqualand_boulder_04/gltf:textures/namaqualand_boulder_04_diff_4k.jpg/4k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/4k/namaqualand_boulder_04/namaqualand_boulder_04_diff_4k.jpg",
+  "sha256": "5663093e889b009ea3e3bbcfbf11c21f41a66e7ba915315b4786aee038c3afa1"
+ },
+ "namaqualand_boulder_04/gltf:textures/namaqualand_boulder_04_nor_gl_4k.jpg/4k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/4k/namaqualand_boulder_04/namaqualand_boulder_04_nor_gl_4k.jpg",
+  "sha256": "7219f6c0ba6b557519a207870a954d5ccd34b295eb2612dc6b209bbe620ac28b"
+ },
+ "namaqualand_cliff_02/gltf/4k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/4k/namaqualand_cliff_02/namaqualand_cliff_02_4k.gltf",
+  "sha256": "d0179af559464fa66473d74a0fe4570f38ad91169709df7fd685e4ba3649957f"
+ },
+ "namaqualand_cliff_02/gltf:namaqualand_cliff_02.bin/4k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/namaqualand_cliff_02/namaqualand_cliff_02.bin",
+  "sha256": "da05a038b3a1f3b46cd8cf074d20b8d3e2b2148d30806e1feb0309e941200595"
+ },
+ "namaqualand_cliff_02/gltf:textures/namaqualand_cliff_02_arm_4k.jpg/4k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/4k/namaqualand_cliff_02/namaqualand_cliff_02_arm_4k.jpg",
+  "sha256": "7ec0bbaf2dddb203ed136e4962dc44967322bc08896cc7e8ab594845100e1485"
+ },
+ "namaqualand_cliff_02/gltf:textures/namaqualand_cliff_02_diff_4k.jpg/4k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/4k/namaqualand_cliff_02/namaqualand_cliff_02_diff_4k.jpg",
+  "sha256": "735a8c00b8e3e82e2c6c4ab7228dbe6c068b7eef8c985f0b6ba777b6f7188fd1"
+ },
+ "namaqualand_cliff_02/gltf:textures/namaqualand_cliff_02_nor_gl_4k.jpg/4k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/4k/namaqualand_cliff_02/namaqualand_cliff_02_nor_gl_4k.jpg",
+  "sha256": "0daa71a79abc85c7b05e59127c964848cb984f4d5668d3bbfa58b6e472848a40"
+ },
  "withered_grass/Diffuse/2k": {
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/withered_grass/withered_grass_diff_2k.jpg",
   "sha256": "0cf0fca68cbf4277199a2b9b7b3a8013357e4087247b1367f86d4a53b4fafa7e"

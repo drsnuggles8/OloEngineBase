@@ -100,7 +100,7 @@ A model that is not generated (a scan, a purchased model) skips step 1 and needs
 entry and a `NOTICE` before it is committed.
 
 **Trees, rock and ground** (#2166) are built by their own scripts: `kestrel_needles.py` and `kestrel_conifer.py` (trees, no
-Blender), `Assets/Models/Rock/Crag/build_crag.py` (rock) and `build_ground.py` (snow-free ground layers and rock sheets). Scans are
+Blender), `Assets/Models/Rock/Crag/build_crag.py` and `build_rocks.py` (rock) and `build_ground.py` (snow-free ground layers and rock sheets). Scans are
 fetched into a cache outside the repository and checked against `nature_pins.json`. `preview_nature.py` renders them at eye
 height on the CPU, and `KestrelEnvironmentInGame` (Kestrel-Tests, `OLO_KESTREL_ENVIRONMENT=vulkan` or `gl`) photographs them in
 the start valley. What they must look like: [environment quality
@@ -167,6 +167,7 @@ with 20,000 skiers on screen ([north-star.md](../process/north-star.md)):
 | Hose | 5,400 | 1024 | 8 MiB | 2 | 0.05–0.5 m | BaseCentre |
 | Tree | 13,000 | 2048 | 12 MiB | 1 (the middle level is its own mesh) | unit height | BaseAnchor |
 | Rock | 15,000 | 4096 | 48 MiB, shared by all rock | 3 | 0.8–16 m | BaseAnchor |
+| RockFace | 9,000 | 2048 | 12 MiB | 1 | 1.0–4.0 m | BaseAnchor |
 | GroundCover | 450 | 256 | 1 MiB | 1 | 0.95–1.05 (unit height) | BaseAnchor |
 
 A `Prop`'s pivot is the middle of all of it, snow and all. Where the pivot has to be the place it stands (a signpost, a flag, a

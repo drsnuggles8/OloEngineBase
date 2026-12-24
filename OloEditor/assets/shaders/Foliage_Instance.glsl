@@ -273,7 +273,7 @@ void main()
     // After the view normal above, which the impostor's prepass writes without snow.
     float snowLoad = oloFoliageSnowLoad(v_PlantPivot.xz + u_WindFlags.xz);
     float snowCover = oloFoliageSnowCover(snowLoad,
-                                          oloFoliageFaceNormal(leaf.GeometricNormal, V), V, v_WorldPos - v_PlantPivot, leaf.SnowCatch);
+                                          oloFoliageFaceNormal(leaf.GeometricNormal, V), V, v_WorldPos - v_PlantPivot, leaf.SnowCatch, leaf.Normal);
     oloFoliageSnowApply(snowCover, snowLoad, leaf.Albedo, leaf.Normal, leaf.Roughness, leaf.Thickness);
 
     // Foliage is never metallic and carries no baked AO map. Matching the
