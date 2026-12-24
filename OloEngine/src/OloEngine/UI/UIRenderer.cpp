@@ -18,6 +18,7 @@
 
 #include <cmath>
 #include <stack>
+#include <utility>
 
 namespace OloEngine
 {
@@ -151,6 +152,12 @@ namespace OloEngine
         Renderer2D::DrawQuad(MakeTransform(position, size), texture, 1.0f, tintColor, entityID);
     }
 
+    void UIRenderer::DrawRect(const glm::vec2& position, const glm::vec2& size, const Ref<Texture2D>& texture, const glm::vec2& uvMin, const glm::vec2& uvMax, const glm::vec4& tintColor, int entityID)
+    {
+        Renderer2D::OrderQuadAfterPendingText();
+        Renderer2D::DrawQuad(MakeTransform(position, size), texture, uvMin, uvMax, tintColor, entityID);
+    }
+
     void UIRenderer::DrawNineSlice(const glm::vec2& position, const glm::vec2& size, const Ref<Texture2D>& texture, const glm::vec4& borderInsets, const glm::vec4& tintColor, int entityID)
     {
         // borderInsets: x=left, y=right, z=top, w=bottom (in pixels)
@@ -233,7 +240,7 @@ namespace OloEngine
 
     void UIRenderer::DrawPanel(const glm::vec2& position, const glm::vec2& size, const UIPanelComponent& panel, int entityID, f32 canvasScale)
     {
-        if (panel.m_BackgroundTexture)
+        if (panel.m_BackgroundTexture && panel.m_TextureTile <= 0.0f)
         {
             DrawRect(position, size, panel.m_BackgroundTexture, panel.m_BackgroundColor, entityID);
             return;
@@ -257,6 +264,8 @@ namespace OloEngine
         UITextAlignment Alignment = UITextAlignment::MiddleLeft;
         f32 Kerning = 0;
         f32 LineSpacing = 0;
+        // Break lines at the cell's width.
+        bool Wrap = false;
         // Editable text scrolls to the insertion point instead of truncating.
         const UIInputFieldComponent* Input = nullptr;
     };
@@ -281,26 +290,17 @@ namespace OloEngine
             return;
         }
 
-        const auto* slugData = fontAsset->GetSlugData();
-        if (!slugData)
+        if (!fontAsset->GetSlugData())
         {
             return;
         }
-
-        const auto& metrics = slugData->Metrics;
-        const double metricSpan = static_cast<double>(metrics.AscenderY) - static_cast<double>(metrics.DescenderY);
-        if (!std::isfinite(metricSpan) || std::abs(metricSpan) < 1e-12)
+        const auto metrics = UITextLayout::MetricsOf(*fontAsset);
+        if (!metrics)
         {
-            OLO_CORE_ERROR("UIRenderer::DrawUIText: invalid font metric span (ascender={}, descender={})", metrics.AscenderY, metrics.DescenderY);
+            OLO_CORE_ERROR("UIRenderer::DrawUIText: invalid metrics in font {}", fontAsset->GetPath());
             return;
         }
-        const double fsScale = 1.0 / metricSpan;
-
-        if (!std::isfinite(metrics.LineHeight) || std::abs(metrics.LineHeight) < 1e-12f)
-        {
-            OLO_CORE_ERROR("UIRenderer::DrawUIText: invalid LineHeight ({})", metrics.LineHeight);
-            return;
-        }
+        const f32 fsScale = metrics->FontScale;
 
         // Font size scaling: after fsScale normalization, the full ascender-to-descender
         // range is 1.0 local unit. Multiplying by fontSize gives fontSize pixels in the
@@ -311,34 +311,35 @@ namespace OloEngine
         // stays author-intent, so changing the scale is lossless and scene data
         // never records a player's preference.
         //
-        // KNOWN LIMITATION: UILayoutSystem resolves rects without consulting font
-        // size, so a scaled-up label does NOT reflow its parent and can overflow
-        // the authored box. That is deliberate — the alternative is clipping, and
-        // truncating a caption is strictly worse for the reader this feature
-        // exists for than letting it spill. Authors who need a hard bound should
-        // size the rect for the maximum scale (kMaxUITextScale).
+        // UILayoutSystem resolves rects without consulting font size, so a scaled-up
+        // label does NOT reflow its parent and can overflow the authored box. That is
+        // deliberate — the alternative is clipping, and truncating a caption is
+        // strictly worse for the reader this feature exists for than letting it
+        // spill. A script that lays its widgets out sizes them from
+        // UITextLayout::Measure, which answers at the size drawn here; m_WordWrap
+        // breaks the lines at the rect's width.
         const f32 scale = text.PixelHeight;
 
         // Line height in local space (pre-transform) and screen space.
         // m_LineSpacing is added in pixels (post-scale) so small values like 2.0
         // translate directly to 2 extra pixels between lines.
-        const f32 lineHeightLocal = static_cast<f32>(fsScale * metrics.LineHeight);
+        const f32 lineHeightLocal = metrics->LineHeight;
         const f32 lineSpacingScreen = text.LineSpacing * canvasScale;
         const f32 glyphLineHeight = lineHeightLocal * scale;
         const f32 lineHeightScreen = glyphLineHeight + lineSpacingScreen;
-        const f32 ascenderScreen = static_cast<f32>(metrics.AscenderY * fsScale) * scale;
+        const f32 ascenderScreen = metrics->Ascender * scale;
         Renderer2D::TextParams params;
         params.Color = text.Color;
         params.Kerning = text.Kerning;
         params.LineSpacing = text.LineSpacing;
         const auto measure = [&](std::string_view value)
         {
-            return fontAsset->MeasureLine(value, static_cast<f32>(fsScale), text.Kerning) * scale;
+            return fontAsset->MeasureLine(value, fsScale, text.Kerning) * scale;
         };
 
         // Most control labels fit on one line. Keep the original string and
         // avoid building the multiline layout arrays for every visible row.
-        if (text.Alignment == UITextAlignment::MiddleLeft && text.Value.find_first_of("\r\n") == std::string::npos)
+        if (text.Alignment == UITextAlignment::MiddleLeft && !text.Wrap && text.Value.find_first_of("\r\n") == std::string::npos)
         {
             const f32 baseline = position.y + (size.y - glyphLineHeight) * 0.5f + ascenderScreen;
             const f32 overflow = fitCell ? measure(text.Value) - size.x : 0.0f;
@@ -371,6 +372,13 @@ namespace OloEngine
         // Split text into lines and measure each line's width
         TArray<FString> lines;
         TArray<f32> lineWidths;
+        if (text.Wrap)
+        {
+            lines = UITextLayout::Wrap(text.Value, size.x, measure);
+            for (const auto& line : lines)
+                lineWidths.Add(measure(line.ToView()));
+        }
+        else
         {
             std::string_view sv(text.Value);
             sizet start = 0;
@@ -475,12 +483,16 @@ namespace OloEngine
     void UIRenderer::DrawUIText(const glm::vec2& position, const glm::vec2& size, const UITextComponent& text, int entityID, f32 canvasScale, bool fitCell)
     {
         const f32 scale = Accessibility::ResolveFontSize(text.m_FontSize) * canvasScale;
-        DrawTextBlock(position, size, { text.m_Text, text.m_FontAsset, text.m_Color, scale, text.m_Alignment, text.m_Kerning, text.m_LineSpacing }, entityID, canvasScale, fitCell);
+        DrawTextBlock(position, size, { text.m_Text, text.m_FontAsset, text.m_Color, scale, text.m_Alignment, text.m_Kerning, text.m_LineSpacing, text.m_WordWrap }, entityID, canvasScale, fitCell);
     }
 
     void UIRenderer::DrawButton(const glm::vec2& position, const glm::vec2& size, const UIButtonComponent& button, int entityID, f32 canvasScale)
     {
-        Renderer2D::DrawUIShape(position, size, UIShapes::Resolve(button, canvasScale), entityID);
+        auto shape = UIShapes::Resolve(button, canvasScale);
+        // A thick plate goes down when it is pressed.
+        const bool pressed = button.m_Interactable && button.m_State == UIButtonState::Pressed;
+        const glm::vec2 sunk{ position.x, position.y + (pressed ? std::exchange(shape.Depth, 0.0f) : 0.0f) };
+        Renderer2D::DrawUIShape(sunk, size, shape, entityID);
     }
 
     void UIRenderer::DrawSlider(const glm::vec2& position, const glm::vec2& size, const UISliderComponent& slider, int entityID)

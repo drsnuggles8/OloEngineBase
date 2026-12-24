@@ -6,6 +6,7 @@
 #include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
 #include "OloEngine/Core/Log.h"
 #include "OloEngine/Project/Project.h"
+#include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/Texture.h"
 
 #include <array>
@@ -210,6 +211,14 @@ namespace OloEngine::ImportedMaterialCodec
 
         [[nodiscard]] Ref<Texture2D> RealizeTexture(const TextureRef& ref)
         {
+            // Without a graphics device there is nothing to create a texture on, neither from a file nor
+            // from a pack: a headless program reads the geometry and the factors only, as in
+            // Model::LoadMaterialTextures (#1930). A model from the warm mesh cache comes through here.
+            if (!RenderCommand::IsDeviceAvailable())
+            {
+                return nullptr;
+            }
+
             // SOURCE FILE FIRST, asset handle only as the fallback. This order is
             // load-bearing, not a preference:
             //
@@ -230,12 +239,15 @@ namespace OloEngine::ImportedMaterialCodec
             // differently from one written by the ModelComponent path (relative path -> no
             // handle -> path stored) — the same asset, two different results, decided by
             // whichever scene was opened first (issue #629).
+            //
+            // A record from an asset pack has no path where the pack ships the texture
+            // (MeshSourceSerializer::SerializeToAssetPack), so a packed game never gets here with one.
             if (!ref.Path.empty())
             {
                 std::error_code ec;
                 if (std::filesystem::exists(ref.Path, ec) && !ec)
                 {
-                    if (Ref<Texture2D> texture = Texture2D::Create(ref.Path, ref.SRGB); texture && texture->IsLoaded())
+                    if (Ref<Texture2D> texture = Texture2D::CreateShared(ref.Path, ref.SRGB); texture && texture->IsLoaded())
                     {
                         return texture;
                     }

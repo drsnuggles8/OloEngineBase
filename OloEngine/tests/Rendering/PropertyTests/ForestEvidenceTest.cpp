@@ -31,6 +31,7 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/SceneSerializer.h"
+#include "OloEngine/Scene/TerrainGround.h"
 #include "TestPaths.h"
 
 #include <glad/gl.h>
@@ -1104,8 +1105,11 @@ namespace OloEngine::Tests
         ASSERT_TRUE(terrainEntity);
         const auto& terrainComp = terrainEntity.GetComponent<TerrainComponent>();
         ASSERT_TRUE(terrainComp.m_Material && terrainComp.m_Material->GetLayerCount() >= 3u);
-        // Confirm KestrelStart.olo's winter snow meadow (not Benchmark/Forest.olo's summer green).
-        EXPECT_GT(terrainComp.m_Material->GetLayer(0).BaseColor.b, 0.7f);
+        // Confirm the ground is KestrelStart.olo's own (Benchmarks/Forest.olo has three plain layers).
+        // Its snow comes from the simulation (#2165), which this extract leaves out.
+        const auto& meadow = terrainComp.m_Material->GetLayer(0);
+        EXPECT_EQ(meadow.Name, "Meadow");
+        EXPECT_FALSE(meadow.AlbedoPath.IsEmpty());
 
         EditorCamera camera(startFovDeg, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), nearClip, farClip);
         camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
@@ -1116,6 +1120,10 @@ namespace OloEngine::Tests
         };
 
         auto& foliage = terrainEntity.GetComponent<FoliageComponent>();
+        // Ground cover grows around the camera and is never culled per view: only the trees count here.
+        foliage.m_Layers.RemoveAll([](const FoliageLayer& layer)
+                                   { return layer.CoverRadius > 0.0f; });
+        foliage.m_NeedsRebuild = true;
         foliage.m_Enabled = false;
         std::vector<u8> startOff;
         std::vector<u8> highZoomOff;
@@ -4117,6 +4125,30 @@ namespace OloEngine::Tests
         TArray<Ref<TerrainTile>> readyTiles;
         streamer->GetReadyTiles(readyTiles);
         ASSERT_FALSE(readyTiles.IsEmpty());
+
+        // One point asked for on its own is the point a gathered sampler answers, on every tile.
+        {
+            auto streamed = Scene::Create();
+            auto& ground = streamed->CreateEntity("Streamed ground").AddComponent<TerrainComponent>();
+            ground.m_StreamingEnabled = true;
+            ground.m_Streamer = streamer;
+            const TerrainGroundSampler gathered(*streamed);
+            ASSERT_FALSE(gathered.IsEmpty());
+            u32 answered = 0;
+            for (f32 z = -180.0f; z <= 310.0f; z += 35.0f)
+            {
+                for (f32 x = -180.0f; x <= 310.0f; x += 35.0f)
+                {
+                    const auto once = SampleTerrainGroundHeight(*streamed, x, z), known = gathered.HeightAt(x, z);
+                    ASSERT_EQ(once.has_value(), known.has_value()) << x << ", " << z;
+                    if (known)
+                        EXPECT_FLOAT_EQ(*once, *known) << x << ", " << z;
+                    answered += known.has_value();
+                }
+            }
+            EXPECT_GT(answered, 50u);
+            EXPECT_FALSE(SampleTerrainGroundHeight(*streamed, -180.0f, 0.0f)) << "control: past the loaded tiles";
+        }
 
         ASSERT_TRUE(centre->SetForestMask(uniformMask));
         RunInFrame([&]()

@@ -83,9 +83,10 @@ consumer that reads `GPUSceneHeapOffsetUnresolved` binds through the slot path.*
 from `HeapBinding::ResolveRecordTextureOffset`, which forks on heap enablement alone because no
 consumer is bound at extraction time. It is persistent, so a re-resolve after a reset lands on the
 same descriptor; it is skipped entirely when the heap is disabled. Compatibility compares texture
-identity, never the offset. Material 2D textures are minted with
-`HeapBinding::MaterialTexture2DSampler`, the same state the per-draw material UBO uses, so one
-texture never has two descriptors. With the heap enabled, every extracted material texture becomes
+identity, never the offset. Material 2D textures are minted with the isotropic
+`HeapBinding::MaterialTexture2DSampler`: the record's readers fetch at an explicit level. The
+per-draw material UBO mints a mipped map with `MaterialSurfaceSampler` (#2168), a second descriptor
+per anisotropy degree in use. With the heap enabled, every extracted material texture becomes
 resident, not only the drawn ones. #805 (shader-side bindless) is not assumed anywhere.
 
 ## 5. Extraction: each record kind has one producer

@@ -20,10 +20,8 @@
 //       CONSTANT while v varies, so both UV derivatives are non-zero but the UV
 //       Jacobian determinant is zero. This is the case a "do the corners share a
 //       texcoord?" check misses: 234 of Sponza's 314 UV-degenerate triangles are
-//       collinear, not identical. It produces NO NaN — the derivative tangent is
-//       finite, unit and in-plane, just ARBITRARY (there is no dP/du when u is
-//       constant). Contract asserted here is therefore boundedness, not a value:
-//       finite, unit-length, same hemisphere as the geometric normal.
+//       collinear, not identical. There is no dP/du when u is constant, so any
+//       tangent would be arbitrary and the geometric normal is the answer.
 //
 //   quadrant D (right, top   ) — healthy control: unit normal, non-degenerate UVs.
 //

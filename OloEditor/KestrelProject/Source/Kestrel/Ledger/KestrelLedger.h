@@ -153,6 +153,18 @@ namespace Kestrel::Ledger
     [[nodiscard]] PostingError RecordExpense(KestrelLedgerComponent& ledger, BookKey book, LedgerMonth month, ExpenseCategory category,
                                              Money amount);
 
+    // What `seconds` at `perHour` come to. The part below one minor unit stays in
+    // `remainder` (minor units x seconds), so no fraction is ever lost.
+    [[nodiscard]] Money AccrueHourly(Money perHour, u64 seconds, u64& remainder);
+
+    // Posts everything `owed` and clears it. A refusal keeps it owed and is logged once
+    // per spell of refusals, naming `whose` money it is ("the ski patrol's"): the owner
+    // retries every tick, and in the old month before that closes (CloseMonth), so nothing
+    // is posted twice or lost. Returns whether money moved. Income also refreshes the
+    // economy's recovery from distress.
+    bool PostOwed(OloEngine::Scene& scene, BookKey book, LedgerMonth month, ExpenseCategory category, Money& owed, bool& reported, std::string_view whose);
+    bool PostOwed(OloEngine::Scene& scene, BookKey book, LedgerMonth month, RevenueCategory category, Money& owed, bool& reported, std::string_view whose);
+
     // Loan principal received: neither income nor expense. Dr Cash, Cr Loans.
     [[nodiscard]] PostingError DrawLoan(KestrelLedgerComponent& ledger, BookKey book, LedgerMonth month, Money principal);
 

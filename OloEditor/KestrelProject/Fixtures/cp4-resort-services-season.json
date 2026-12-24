@@ -1,0 +1,9 @@
+{
+  "schema_version": 2,
+  "configurations": [
+    { "id": "services-none", "engine_steps": 3624, "stress": false, "data": { "groups": 4, "restaurants": 1, "schools": 0, "market_percent": 250, "day_pass_price": 500, "season_pass_price": 6000, "season": 1, "reputation": 1, "patrol": 1, "patrollers": 0 } },
+    { "id": "services-patrol", "engine_steps": 3624, "stress": false, "data": { "groups": 4, "restaurants": 1, "schools": 0, "market_percent": 250, "day_pass_price": 500, "season_pass_price": 6000, "season": 1, "reputation": 1, "patrol": 1 } },
+    { "id": "services-school", "engine_steps": 3624, "stress": false, "data": { "groups": 4, "restaurants": 1, "schools": 4, "market_percent": 250, "day_pass_price": 500, "season_pass_price": 6000, "season": 1, "reputation": 1, "patrol": 1, "patrollers": 0 } },
+    { "id": "services-all", "engine_steps": 3624, "stress": false, "data": { "groups": 4, "restaurants": 1, "schools": 4, "market_percent": 250, "day_pass_price": 500, "season_pass_price": 6000, "season": 1, "reputation": 1, "patrol": 1 } }
+  ]
+}

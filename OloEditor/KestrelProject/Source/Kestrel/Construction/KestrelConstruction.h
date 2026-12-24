@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
+#include "Kestrel/Construction/KestrelConstructionPad.h"
 #include "Kestrel/Ledger/KestrelLedgerTypes.h"
 #include "Kestrel/Lifts/KestrelLiftLine.h"
 
@@ -22,6 +23,8 @@ namespace OloEngine
 namespace Kestrel::Construction
 {
     inline constexpr Ledger::BookKey kBook{ 1, 1 };
+    // The records a save can hold, undone ones included.
+    inline constexpr u32 kMaxRecords = 1u << 20;
     inline constexpr std::string_view kPlace = "Kestrel.PlaceConstruction";
     inline constexpr std::string_view kUndo = "Kestrel.UndoConstruction";
     inline constexpr std::string_view kRedo = "Kestrel.RedoConstruction";
@@ -49,7 +52,7 @@ namespace Kestrel::Construction
             case Kind::Lift:
                 return "lift";
             case Kind::Trail:
-                return "trail";
+                return "piste";
             case Kind::Grade:
                 return "grading";
             case Kind::Clear:
@@ -135,6 +138,14 @@ namespace Kestrel::Construction
         f32 CenterY = 0.0f;
         // The grade and clear the footprint lies on, to send as Uses.
         SiteUse Required;
+        // The level ground it stands on (#2157): a building's pad, or a lift's pad
+        // under each station, bottom first. Cost includes Earthworks, the price of
+        // the ground they move; 0 where it is level already.
+        OloEngine::TArray<GroundPad> Pads;
+        Ledger::Money Earthworks = 0;
+        // Lift: the price of the forest cleared at its two stations, in Cost too;
+        // 0 where other constructions have cleared it already.
+        Ledger::Money Clearing = 0;
         // Lift: the engineered line (stations, towers, length, rise, least
         // clearance) once the engineering accepted it, and which of its checks
         // refused it, if one did (#1741).
@@ -153,6 +164,11 @@ namespace Kestrel::Construction
         f64 Rise = 0.0;
     };
 
+    // Every refusal the player can meet is one or two short sentences in plain words: what is wrong, and
+    // what to do about it (#2206, KestrelRefusals). A command no tool of the game sends, or a scenario
+    // that was authored wrong, is a fault instead: those words are for whoever wrote it.
+    [[nodiscard]] OloEngine::GameCommandVerdict Fault(std::string_view reason);
+
     [[nodiscard]] const KestrelConstructionComponent* Find(const OloEngine::Scene& scene);
     [[nodiscard]] std::optional<Availability> QueryAvailability(const OloEngine::Scene& scene, u64 id);
     // Empty unless `id` is a present record with a corridor footprint whose ground can be read.
@@ -168,6 +184,9 @@ namespace Kestrel::Construction
     // price whatever the command's QuotedCost says: a tool quotes, then sends
     // that price.
     [[nodiscard]] PlacementQuote QuotePlacement(const OloEngine::Scene& scene, const PlacementCommand& command);
+    // The pads of the build tools' last preview, for the script to draw: one per
+    // process, as there is one build tool.
+    [[nodiscard]] OloEngine::TArray<GroundPad>& PreviewPads();
     void Digest(const OloEngine::Scene& scene, OloEngine::CanonicalHasher& hasher);
     void RegisterSiteSetup(OloEngine::GameModuleRegistry& registry);
     void StartWorld(OloEngine::Scene& scene);

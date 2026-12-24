@@ -10,8 +10,9 @@
 // pattern: magenta solid (x < 32, z < 32), yellow cross-hatch (x < 32, z >= 32)
 // and cyan diagonal stripes (x >= 32). Looking straight down (image right is +X,
 // image up is -Z), the test asserts each class lands in its quadrant (the
-// field's orientation), the striped class carries its pattern, and the frame
-// with the overlay hidden is the terrain alone (the A/B control).
+// field's orientation), the striped class carries its pattern, whose stripes rise
+// to the right on both backends as the legend shows them, and the frame with the
+// overlay hidden is the terrain alone (the A/B control).
 //
 // A 20 m wall stands on the flat part inside the projection box. Looking level
 // at its face, the overlay's normal threshold keeps the wall uncovered; with
@@ -150,6 +151,28 @@ namespace OloEngine::Tests
                      static_cast<f32>(std::sqrt(std::max(0.0, l2 / n - mean * mean))) };
         }
 
+        // Mean luminance change between each pixel of a square and the one (dx, dy) from it, in
+        // top-down image coordinates: small along a stripe, large across it.
+        f32 StepAlong(const std::vector<u8>& rgba, u32 cx, u32 cyTopDown, u32 half, i32 dx, i32 dy)
+        {
+            const auto luma = [&](i32 x, i32 y)
+            {
+                const sizet i = (static_cast<sizet>(kSize - 1 - y) * kSize + static_cast<sizet>(x)) * 4u;
+                return 0.2126 * rgba[i] / 255.0 + 0.7152 * rgba[i + 1] / 255.0 + 0.0722 * rgba[i + 2] / 255.0;
+            };
+            f64 sum = 0.0;
+            u32 n = 0;
+            for (i32 y = static_cast<i32>(cyTopDown - half); y < static_cast<i32>(cyTopDown + half); ++y)
+            {
+                for (i32 x = static_cast<i32>(cx - half); x < static_cast<i32>(cx + half); ++x)
+                {
+                    sum += std::abs(luma(x, y) - luma(x + dx, y + dy));
+                    ++n;
+                }
+            }
+            return static_cast<f32>(sum / n);
+        }
+
         TerrainOverlayLegend Legend()
         {
             TerrainOverlayLegend legend;
@@ -168,8 +191,6 @@ namespace OloEngine::Tests
                     field.Classes[static_cast<i32>(z * 64 + x)] = x >= 32 ? East : (z < 32 ? NearWest : FarWest);
             TerrainOverlayBakeSettings settings;
             settings.Resolution = 512;
-            settings.PatternPeriod = 16;
-            settings.PatternWidth = 5;
             return BakeTerrainOverlay(field, Legend(), settings);
         }
     } // namespace
@@ -381,6 +402,11 @@ namespace OloEngine::Tests
             // terrain under it. Plain terrain stays below 0.003 here; the stripes give 0.05
             // at full scale and 0.03 at 0.6, where fewer pixels per stripe soften them.
             EXPECT_GT(eOn.LumaStdDev, eOff.LumaStdDev + 0.02f) << "the east class's diagonal stripes are not visible";
+
+            const f32 rising = StepAlong(on, east.x, east.y, kHalf, 2, -2), falling = StepAlong(on, east.x, east.y, kHalf, 2, 2);
+            std::cout << "[TerrainDataOverlay] " << EvidenceName("TerrainDataOverlay", angle.c_str()) << " east step along / " << rising
+                      << ", along \\ " << falling << '\n';
+            EXPECT_LT(rising * 2.0f, falling) << "the stripes must rise to the right, as the legend's do";
 
             // Hiding restores the terrain alone.
             HideTerrainOverlay(GetScene(), m_Terrain);

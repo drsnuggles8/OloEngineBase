@@ -625,6 +625,13 @@ namespace OloEngine
         // Nearest/Repeat noise) must reach the backend or it silently samples
         // with the inherit state — the heap-off half of the §4f contract.
         virtual void BindTexture(u32 slot, RHI::ResourceHandle texture, const RHI::SamplerDesc& sampler);
+
+        // Take the sampler overrides of explicit-sampler binds off the texture
+        // units. OpenGL keeps one on a unit until the next engine bind there, and
+        // it would override whatever raw GL binds next (OpenGLSamplers.h). Called
+        // once a view has been drawn. Nothing to do where samplers are not unit
+        // state.
+        virtual void ReleaseTextureSamplers() {}
         virtual void BindImageTexture(u32 unit, RHI::ResourceHandle texture, u32 mipLevel, bool layered,
                                       u32 layer, RHI::Access access, RHI::Format format) = 0;
 
@@ -822,9 +829,11 @@ namespace OloEngine
         // width are explicit rather than hard-coded to triangles / u32.
         virtual void DrawBoundIndexed(RHI::PrimitiveTopology topology, u32 indexCount,
                                       RHI::IndexType indexType, u32 baseIndex) = 0;
+        // `firstInstance` offsets the per-instance vertex streams on GL and gl_InstanceIndex on
+        // Vulkan. GL's own instance index does NOT include it.
         virtual void DrawBoundIndexedInstanced(RHI::PrimitiveTopology topology, u32 indexCount,
                                                RHI::IndexType indexType, u32 baseIndex,
-                                               u32 instanceCount) = 0;
+                                               u32 instanceCount, u32 firstInstance = 0) = 0;
         virtual void DrawBoundArrays(RHI::PrimitiveTopology topology, u32 firstVertex, u32 vertexCount) = 0;
         // Split out rather than folded into a patch-draw variant: the
         // tessellation call sites set the count once and then draw many times.

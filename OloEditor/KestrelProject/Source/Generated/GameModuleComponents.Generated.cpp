@@ -38,9 +38,13 @@
 #include "Kestrel/Ledger/KestrelLedgerComponent.h"
 #include "Kestrel/Lifts/KestrelLiftsComponent.h"
 #include "Kestrel/Network/KestrelPisteNetworkComponent.h"
+#include "Kestrel/Patrol/KestrelPatrolComponent.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
+#include "Kestrel/Reputation/KestrelReputationComponent.h"
 #include "Kestrel/Research/KestrelResearchComponent.h"
+#include "Kestrel/Signs/KestrelSignEditsComponent.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
+#include "Kestrel/SkiSchool/KestrelSkiSchoolComponent.h"
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Weather/KestrelGeoReferenceComponent.h"
@@ -108,6 +112,14 @@ namespace OloEngine
     {
     }
     template<>
+    void Scene::OnComponentAdded<::Kestrel::KestrelPatrolComponent>(Entity, ::Kestrel::KestrelPatrolComponent&)
+    {
+    }
+    template<>
+    void Scene::OnComponentRemoved<::Kestrel::KestrelPatrolComponent>(Entity, ::Kestrel::KestrelPatrolComponent&)
+    {
+    }
+    template<>
     void Scene::OnComponentAdded<::Kestrel::KestrelPisteNetworkComponent>(Entity, ::Kestrel::KestrelPisteNetworkComponent&)
     {
     }
@@ -124,6 +136,14 @@ namespace OloEngine
     {
     }
     template<>
+    void Scene::OnComponentAdded<::Kestrel::KestrelReputationComponent>(Entity, ::Kestrel::KestrelReputationComponent&)
+    {
+    }
+    template<>
+    void Scene::OnComponentRemoved<::Kestrel::KestrelReputationComponent>(Entity, ::Kestrel::KestrelReputationComponent&)
+    {
+    }
+    template<>
     void Scene::OnComponentAdded<::Kestrel::KestrelResearchComponent>(Entity, ::Kestrel::KestrelResearchComponent&)
     {
     }
@@ -132,11 +152,27 @@ namespace OloEngine
     {
     }
     template<>
+    void Scene::OnComponentAdded<::Kestrel::KestrelSignEditsComponent>(Entity, ::Kestrel::KestrelSignEditsComponent&)
+    {
+    }
+    template<>
+    void Scene::OnComponentRemoved<::Kestrel::KestrelSignEditsComponent>(Entity, ::Kestrel::KestrelSignEditsComponent&)
+    {
+    }
+    template<>
     void Scene::OnComponentAdded<::Kestrel::KestrelSimulationComponent>(Entity, ::Kestrel::KestrelSimulationComponent&)
     {
     }
     template<>
     void Scene::OnComponentRemoved<::Kestrel::KestrelSimulationComponent>(Entity, ::Kestrel::KestrelSimulationComponent&)
+    {
+    }
+    template<>
+    void Scene::OnComponentAdded<::Kestrel::KestrelSkiSchoolComponent>(Entity, ::Kestrel::KestrelSkiSchoolComponent&)
+    {
+    }
+    template<>
+    void Scene::OnComponentRemoved<::Kestrel::KestrelSkiSchoolComponent>(Entity, ::Kestrel::KestrelSkiSchoolComponent&)
     {
     }
     template<>
@@ -409,6 +445,64 @@ namespace OloEngine
             }
         }
 
+        // ── KestrelPatrolComponent ──
+
+        void SerializeYaml_KestrelPatrolComponent(YAML::Emitter& out, Entity entity)
+        {
+            if (!entity.HasComponent<::Kestrel::KestrelPatrolComponent>())
+                return;
+            out << YAML::Key << "KestrelPatrolComponent";
+            out << YAML::BeginMap; // KestrelPatrolComponent
+            auto const& comp = entity.GetComponent<::Kestrel::KestrelPatrolComponent>();
+            out << YAML::Key << "AutomaticCrew" << YAML::Value << comp.AutomaticCrew;
+            out << YAML::Key << "Patrollers" << YAML::Value << comp.Patrollers;
+            out << YAML::Key << "Sweeps" << YAML::Value << comp.Sweeps;
+            out << YAML::EndMap; // KestrelPatrolComponent
+        }
+
+        void DeserializeYaml_KestrelPatrolComponent(const YAML::Node& entity, Entity& deserializedEntity)
+        {
+            if (auto node = entity["KestrelPatrolComponent"]; node)
+            {
+                auto& comp = deserializedEntity.AddComponent<::Kestrel::KestrelPatrolComponent>();
+                comp.AutomaticCrew = node["AutomaticCrew"].as<bool>(comp.AutomaticCrew);
+                comp.Patrollers = std::clamp(node["Patrollers"].as<u32>(comp.Patrollers), static_cast<u32>(0), static_cast<u32>(256));
+                comp.Sweeps = std::clamp(node["Sweeps"].as<u32>(comp.Sweeps), static_cast<u32>(0), static_cast<u32>(1));
+            }
+        }
+
+        // Read-only C# accessors, one per OLO_PROPERTY. There are no setters: C#
+        // never writes a game module's authoritative state, it submits commands.
+        bool KestrelPatrolComponent_GetAutomaticCrew(UUID entityID)
+        {
+            Scene* scene = ScriptEngine::GetSceneContext();
+            OLO_CORE_ASSERT(scene);
+            Entity entity = scene->GetEntityByUUID(entityID);
+            OLO_CORE_ASSERT(entity);
+            auto const& comp = entity.GetComponent<::Kestrel::KestrelPatrolComponent>();
+            return comp.AutomaticCrew;
+        }
+
+        unsigned int KestrelPatrolComponent_GetPatrollers(UUID entityID)
+        {
+            Scene* scene = ScriptEngine::GetSceneContext();
+            OLO_CORE_ASSERT(scene);
+            Entity entity = scene->GetEntityByUUID(entityID);
+            OLO_CORE_ASSERT(entity);
+            auto const& comp = entity.GetComponent<::Kestrel::KestrelPatrolComponent>();
+            return comp.Patrollers;
+        }
+
+        unsigned int KestrelPatrolComponent_GetSweeps(UUID entityID)
+        {
+            Scene* scene = ScriptEngine::GetSceneContext();
+            OLO_CORE_ASSERT(scene);
+            Entity entity = scene->GetEntityByUUID(entityID);
+            OLO_CORE_ASSERT(entity);
+            auto const& comp = entity.GetComponent<::Kestrel::KestrelPatrolComponent>();
+            return comp.Sweeps;
+        }
+
         // ── KestrelPisteNetworkComponent ──
 
         void SerializeYaml_KestrelPisteNetworkComponent(YAML::Emitter& out, Entity entity)
@@ -483,6 +577,25 @@ namespace OloEngine
             return comp.Ticks;
         }
 
+        // ── KestrelReputationComponent ──
+
+        void SerializeYaml_KestrelReputationComponent(YAML::Emitter& out, Entity entity)
+        {
+            if (!entity.HasComponent<::Kestrel::KestrelReputationComponent>())
+                return;
+            out << YAML::Key << "KestrelReputationComponent";
+            out << YAML::BeginMap; // KestrelReputationComponent
+            out << YAML::EndMap; // KestrelReputationComponent
+        }
+
+        void DeserializeYaml_KestrelReputationComponent(const YAML::Node& entity, Entity& deserializedEntity)
+        {
+            if (auto node = entity["KestrelReputationComponent"]; node)
+            {
+                deserializedEntity.AddComponent<::Kestrel::KestrelReputationComponent>();
+            }
+        }
+
         // ── KestrelResearchComponent ──
 
         void SerializeYaml_KestrelResearchComponent(YAML::Emitter& out, Entity entity)
@@ -499,6 +612,25 @@ namespace OloEngine
             if (auto node = entity["KestrelResearchComponent"]; node)
             {
                 deserializedEntity.AddComponent<::Kestrel::KestrelResearchComponent>();
+            }
+        }
+
+        // ── KestrelSignEditsComponent ──
+
+        void SerializeYaml_KestrelSignEditsComponent(YAML::Emitter& out, Entity entity)
+        {
+            if (!entity.HasComponent<::Kestrel::KestrelSignEditsComponent>())
+                return;
+            out << YAML::Key << "KestrelSignEditsComponent";
+            out << YAML::BeginMap; // KestrelSignEditsComponent
+            out << YAML::EndMap; // KestrelSignEditsComponent
+        }
+
+        void DeserializeYaml_KestrelSignEditsComponent(const YAML::Node& entity, Entity& deserializedEntity)
+        {
+            if (auto node = entity["KestrelSignEditsComponent"]; node)
+            {
+                deserializedEntity.AddComponent<::Kestrel::KestrelSignEditsComponent>();
             }
         }
 
@@ -536,6 +668,25 @@ namespace OloEngine
             return comp.WorldSeed;
         }
 
+        // ── KestrelSkiSchoolComponent ──
+
+        void SerializeYaml_KestrelSkiSchoolComponent(YAML::Emitter& out, Entity entity)
+        {
+            if (!entity.HasComponent<::Kestrel::KestrelSkiSchoolComponent>())
+                return;
+            out << YAML::Key << "KestrelSkiSchoolComponent";
+            out << YAML::BeginMap; // KestrelSkiSchoolComponent
+            out << YAML::EndMap; // KestrelSkiSchoolComponent
+        }
+
+        void DeserializeYaml_KestrelSkiSchoolComponent(const YAML::Node& entity, Entity& deserializedEntity)
+        {
+            if (auto node = entity["KestrelSkiSchoolComponent"]; node)
+            {
+                deserializedEntity.AddComponent<::Kestrel::KestrelSkiSchoolComponent>();
+            }
+        }
+
         // ── KestrelSnowpackComponent ──
 
         void SerializeYaml_KestrelSnowpackComponent(YAML::Emitter& out, Entity entity)
@@ -566,6 +717,7 @@ namespace OloEngine
             auto const& comp = entity.GetComponent<::Kestrel::KestrelWeatherComponent>();
             out << YAML::Key << "CloudBaseAltitudeMetres" << YAML::Value << comp.CloudBaseAltitudeMetres;
             out << YAML::Key << "CloudTopAltitudeMetres" << YAML::Value << comp.CloudTopAltitudeMetres;
+            out << YAML::Key << "SnowFromMonth" << YAML::Value << comp.SnowFromMonth;
             out << YAML::EndMap; // KestrelWeatherComponent
         }
 
@@ -578,6 +730,7 @@ namespace OloEngine
                     comp.CloudBaseAltitudeMetres = std::clamp(v, static_cast<f32>(-12000.0f), static_cast<f32>(12000.0f));
                 if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["CloudTopAltitudeMetres"], v))
                     comp.CloudTopAltitudeMetres = std::clamp(v, static_cast<f32>(-12000.0f), static_cast<f32>(12000.0f));
+                comp.SnowFromMonth = std::clamp(node["SnowFromMonth"].as<u32>(comp.SnowFromMonth), static_cast<u32>(0), static_cast<u32>(12));
             }
         }
     } // namespace
@@ -1067,6 +1220,48 @@ namespace OloEngine
             registry.AddComponent(std::move(info));
         }
         {
+            GameComponentInfo info = MakeGameComponentInfo<::Kestrel::KestrelPatrolComponent>("KestrelPatrolComponent", "Kestrel Patrol");
+            info.ManagedNamespace = "Kestrel";
+            info.SerializeYaml = &SerializeYaml_KestrelPatrolComponent;
+            info.DeserializeYaml = &DeserializeYaml_KestrelPatrolComponent;
+            {
+                GameFieldInfo field;
+                field.Name = "AutomaticCrew";
+                field.Type = GameFieldType::Bool;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelPatrolComponent*>(component)->AutomaticCrew; };
+                field.ReadOnly = false;
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "Patrollers";
+                field.Type = GameFieldType::UInt;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelPatrolComponent*>(component)->Patrollers; };
+                field.ReadOnly = false;
+                field.HasMin = true;
+                field.Min = static_cast<f64>(0);
+                field.HasMax = true;
+                field.Max = static_cast<f64>(256);
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "Sweeps";
+                field.Type = GameFieldType::UInt;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelPatrolComponent*>(component)->Sweeps; };
+                field.ReadOnly = false;
+                field.HasMin = true;
+                field.Min = static_cast<f64>(0);
+                field.HasMax = true;
+                field.Max = static_cast<f64>(1);
+                info.Fields.push_back(std::move(field));
+            }
+            registry.AddComponent(std::move(info));
+        }
+        {
             GameComponentInfo info = MakeGameComponentInfo<::Kestrel::KestrelPisteNetworkComponent>("KestrelPisteNetworkComponent", "Kestrel Piste Network");
             info.ManagedNamespace = "Kestrel";
             info.SerializeYaml = &SerializeYaml_KestrelPisteNetworkComponent;
@@ -1112,10 +1307,24 @@ namespace OloEngine
             registry.AddComponent(std::move(info));
         }
         {
+            GameComponentInfo info = MakeGameComponentInfo<::Kestrel::KestrelReputationComponent>("KestrelReputationComponent", "Kestrel Reputation");
+            info.ManagedNamespace = "Kestrel";
+            info.SerializeYaml = &SerializeYaml_KestrelReputationComponent;
+            info.DeserializeYaml = &DeserializeYaml_KestrelReputationComponent;
+            registry.AddComponent(std::move(info));
+        }
+        {
             GameComponentInfo info = MakeGameComponentInfo<::Kestrel::KestrelResearchComponent>("KestrelResearchComponent", "Kestrel Research");
             info.ManagedNamespace = "Kestrel";
             info.SerializeYaml = &SerializeYaml_KestrelResearchComponent;
             info.DeserializeYaml = &DeserializeYaml_KestrelResearchComponent;
+            registry.AddComponent(std::move(info));
+        }
+        {
+            GameComponentInfo info = MakeGameComponentInfo<::Kestrel::KestrelSignEditsComponent>("KestrelSignEditsComponent", "Kestrel Sign Edits");
+            info.ManagedNamespace = "Kestrel";
+            info.SerializeYaml = &SerializeYaml_KestrelSignEditsComponent;
+            info.DeserializeYaml = &DeserializeYaml_KestrelSignEditsComponent;
             registry.AddComponent(std::move(info));
         }
         {
@@ -1132,6 +1341,13 @@ namespace OloEngine
                 field.ReadOnly = false;
                 info.Fields.push_back(std::move(field));
             }
+            registry.AddComponent(std::move(info));
+        }
+        {
+            GameComponentInfo info = MakeGameComponentInfo<::Kestrel::KestrelSkiSchoolComponent>("KestrelSkiSchoolComponent", "Kestrel Ski School");
+            info.ManagedNamespace = "Kestrel";
+            info.SerializeYaml = &SerializeYaml_KestrelSkiSchoolComponent;
+            info.DeserializeYaml = &DeserializeYaml_KestrelSkiSchoolComponent;
             registry.AddComponent(std::move(info));
         }
         {
@@ -1172,12 +1388,28 @@ namespace OloEngine
                 field.Max = static_cast<f64>(12000.0f);
                 info.Fields.push_back(std::move(field));
             }
+            {
+                GameFieldInfo field;
+                field.Name = "SnowFromMonth";
+                field.Type = GameFieldType::UInt;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelWeatherComponent*>(component)->SnowFromMonth; };
+                field.ReadOnly = false;
+                field.HasMin = true;
+                field.Min = static_cast<f64>(0);
+                field.HasMax = true;
+                field.Max = static_cast<f64>(12);
+                info.Fields.push_back(std::move(field));
+            }
             registry.AddComponent(std::move(info));
         }
 
         registry.AddScriptBinding("Kestrel.InternalCalls::KestrelEconomyComponent_GetDistressSetting", reinterpret_cast<const void*>(&KestrelEconomyComponent_GetDistressSetting));
         registry.AddScriptBinding("Kestrel.InternalCalls::KestrelEconomyComponent_GetMarketPercent", reinterpret_cast<const void*>(&KestrelEconomyComponent_GetMarketPercent));
         registry.AddScriptBinding("Kestrel.InternalCalls::KestrelLedgerComponent_GetPostingCount", reinterpret_cast<const void*>(&KestrelLedgerComponent_GetPostingCount));
+        registry.AddScriptBinding("Kestrel.InternalCalls::KestrelPatrolComponent_GetAutomaticCrew", reinterpret_cast<const void*>(&KestrelPatrolComponent_GetAutomaticCrew));
+        registry.AddScriptBinding("Kestrel.InternalCalls::KestrelPatrolComponent_GetPatrollers", reinterpret_cast<const void*>(&KestrelPatrolComponent_GetPatrollers));
+        registry.AddScriptBinding("Kestrel.InternalCalls::KestrelPatrolComponent_GetSweeps", reinterpret_cast<const void*>(&KestrelPatrolComponent_GetSweeps));
         registry.AddScriptBinding("Kestrel.InternalCalls::KestrelProbeComponent_GetRate", reinterpret_cast<const void*>(&KestrelProbeComponent_GetRate));
         registry.AddScriptBinding("Kestrel.InternalCalls::KestrelProbeComponent_GetAccumulated", reinterpret_cast<const void*>(&KestrelProbeComponent_GetAccumulated));
         registry.AddScriptBinding("Kestrel.InternalCalls::KestrelProbeComponent_GetTicks", reinterpret_cast<const void*>(&KestrelProbeComponent_GetTicks));

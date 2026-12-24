@@ -210,7 +210,9 @@ This is also why the rig is engine code rather than a script: it runs inside
 `SimulateRuntimeStep` at the fixed step, so it is frame-rate independent by
 construction. The opt-in fly-camera in `Scene::RenderRuntime` is the deliberate
 counter-example — it is a debug viewing aid driven by the variable frame delta,
-and it says so in its own comment.
+and it says so in its own comment. A camera that is only a view and follows nothing
+in the simulation can run at the display's rate too: `SceneViewDriver`, which the
+[strategy camera](strategy-build-tools.md#camera-and-picking) uses.
 
 ### The look delta is a displacement
 

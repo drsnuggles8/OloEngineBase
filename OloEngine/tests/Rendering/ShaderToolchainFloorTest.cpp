@@ -249,4 +249,52 @@ namespace OloEngine::Tests
             << "no production shader declares GL_EXT_descriptor_heap — the scan under " << root.generic_string()
             << " is broken";
     }
+
+    // SPIR-V requires a heap array's stride to be a multiple of the device's
+    // descriptor alignment, so a literal in the source is wrong on some device.
+    // The compiler accepts one and validators before SDK 1.4.363 do too, so on
+    // the pinned SDK only this scan sees it (ADR 0011 amendment (102)).
+    TEST(ShaderToolchainFloor, NoShaderWritesALiteralDescriptorStride)
+    {
+        const auto writesStride = [](std::string_view source)
+        {
+            while (!source.empty())
+            {
+                // The code up to the next comment, then on past that comment.
+                const sizet comment = std::min(std::min(source.find("//"), source.find("/*")), source.size());
+                if (source.substr(0, comment).find("descriptor_stride") != std::string_view::npos)
+                {
+                    return true;
+                }
+                source.remove_prefix(comment);
+                const std::string_view terminator = source.starts_with("/*") ? "*/" : "\n";
+                const sizet end = source.find(terminator, std::min<sizet>(2, source.size()));
+                source.remove_prefix(end == std::string_view::npos ? source.size() : end + terminator.size());
+            }
+            return false;
+        };
+        ASSERT_TRUE(writesStride("layout(descriptor_heap, descriptor_stride = 32) uniform sampler s[];\n"));
+        ASSERT_TRUE(writesStride("/* // */ layout(descriptor_heap, descriptor_stride = 32) uniform sampler s[];"));
+        ASSERT_FALSE(writesStride("// never write a descriptor_stride\n"));
+        ASSERT_FALSE(writesStride("/* never write\n a descriptor_stride */ void main() {}"));
+
+        EXPECT_FALSE(writesStride(ShaderToolchainFloor::kLayoutProbeSource));
+
+        const fs::path root = ResolveShaderRoot();
+        ASSERT_FALSE(root.empty()) << "could not locate OloEditor/assets/shaders";
+        u32 heapArrayFiles = 0;
+        for (const auto& entry : fs::recursive_directory_iterator(root))
+        {
+            const fs::path& path = entry.path();
+            if (!entry.is_regular_file() || (path.extension() != ".glsl" && path.extension() != ".comp"))
+            {
+                continue;
+            }
+            const std::string source = ReadWholeFile(path);
+            heapArrayFiles += source.find("layout(descriptor_heap") != std::string::npos ? 1u : 0u;
+            EXPECT_FALSE(writesStride(source)) << path.generic_string() << " writes a literal descriptor_stride";
+        }
+        EXPECT_GT(heapArrayFiles, 0u) << "no shader declares a heap array: the scan under " << root.generic_string()
+                                      << " is broken";
+    }
 } // namespace OloEngine::Tests

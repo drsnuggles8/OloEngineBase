@@ -67,9 +67,153 @@ Entities:
     FoliageComponent:
       Enabled: true
       Layers:
-        - Name: Spruce
-          MeshPath: KestrelProject/Assets/Models/Conifers/Spruce.obj
-          Density: 0.009
+        - Name: SpruceStand
+          MeshPath: KestrelProject/Assets/Models/Conifers/Spruce/SpruceStand.gltf
+          NormalMapPath: KestrelProject/Assets/Models/Conifers/Spruce/SpruceAtlasNormal.png
+          ThicknessMapPath: KestrelProject/Assets/Models/Conifers/Spruce/SpruceAtlasThickness.png
+          AlphaCutoff: 0.5
+          Density: 0.0095
+          MaxSlopeAngle: 43
+          SlopeFeather: 6
+          UseAltitudeBand: true
+          MinAltitude: -500
+          MaxAltitude: 1080
+          AltitudeFeather: 165
+          ClumpScale: 45
+          ClumpScaleInfluence: 0.30
+          MinHeight: 20
+          MaxHeight: 27
+          GroundOffset: 0
+          MinScale: 0.95
+          MaxScale: 1.05
+          ViewDistance: 3000
+          FadeStartDistance: 2200
+          LodTransitionSpread: 12
+          LodStochasticCoverage: true
+          LodSolidFade: true
+          UseDensityLod: true
+          DensityLodStartDistance: 550
+          DensityLodEndDistance: 2600
+          DensityLodMinFraction: 0.30
+          DensityLodFadeFraction: 0.15
+          DensityLodMaxScale: 1.25
+          UseAuthoredMesh: true
+          MeshViewDistance: 120
+          MeshFadeStartDistance: 85
+          WindStrength: 0.12
+          WindStiffness: 0.85
+          BaseColor: [0.64, 0.84, 0.70]
+          Roughness: 1.0
+          TransmissionStrength: 0.12
+          TransmissionColor: [0.30, 0.40, 0.10]
+          Thickness: 0.45
+          TransmissionAmbient: 0.12
+          UseImpostor: true
+          ImpostorStartDistance: 80
+          ImpostorTransitionBand: 35
+          ImpostorFramesPerAxis: 8
+          ImpostorAtlasResolution: 2048
+          CastShadows: true
+        - Name: SpruceEdge
+          MeshPath: KestrelProject/Assets/Models/Conifers/Spruce/SpruceEdge.gltf
+          NormalMapPath: KestrelProject/Assets/Models/Conifers/Spruce/SpruceAtlasNormal.png
+          ThicknessMapPath: KestrelProject/Assets/Models/Conifers/Spruce/SpruceAtlasThickness.png
+          AlphaCutoff: 0.5
+          Density: 0.0126
+          MaxSlopeAngle: 43
+          SlopeFeather: 6
+          UseAltitudeBand: true
+          MinAltitude: -500
+          MaxAltitude: 1080
+          AltitudeFeather: 165
+          ClumpScale: 45
+          ClumpScaleInfluence: 0.30
+          MinHeight: 16
+          MaxHeight: 25
+          GroundOffset: 0
+          MinScale: 0.95
+          MaxScale: 1.05
+          ViewDistance: 3000
+          FadeStartDistance: 2200
+          LodTransitionSpread: 12
+          LodStochasticCoverage: true
+          LodSolidFade: true
+          UseDensityLod: true
+          DensityLodStartDistance: 550
+          DensityLodEndDistance: 2600
+          DensityLodMinFraction: 0.30
+          DensityLodFadeFraction: 0.15
+          DensityLodMaxScale: 1.25
+          UseAuthoredMesh: true
+          MeshViewDistance: 120
+          MeshFadeStartDistance: 85
+          WindStrength: 0.12
+          WindStiffness: 0.85
+          BaseColor: [0.64, 0.84, 0.70]
+          Roughness: 1.0
+          TransmissionStrength: 0.12
+          TransmissionColor: [0.30, 0.40, 0.10]
+          Thickness: 0.45
+          TransmissionAmbient: 0.12
+          UseImpostor: true
+          ImpostorStartDistance: 80
+          ImpostorTransitionBand: 35
+          ImpostorFramesPerAxis: 8
+          ImpostorAtlasResolution: 2048
+          CastShadows: true
+        - Name: SpruceYoung
+          MeshPath: KestrelProject/Assets/Models/Conifers/Spruce/SpruceYoung.gltf
+          NormalMapPath: KestrelProject/Assets/Models/Conifers/Spruce/SpruceAtlasNormal.png
+          ThicknessMapPath: KestrelProject/Assets/Models/Conifers/Spruce/SpruceAtlasThickness.png
+          AlphaCutoff: 0.5
+          Density: 0.0043
+          MaxSlopeAngle: 43
+          SlopeFeather: 6
+          UseAltitudeBand: true
+          MinAltitude: -500
+          MaxAltitude: 1080
+          AltitudeFeather: 165
+          ClumpScale: 45
+          ClumpScaleInfluence: 0.30
+          MinHeight: 3
+          MaxHeight: 9
+          GroundOffset: 0
+          MinScale: 0.95
+          MaxScale: 1.05
+          ViewDistance: 3000
+          FadeStartDistance: 2200
+          LodTransitionSpread: 12
+          LodStochasticCoverage: true
+          LodSolidFade: true
+          UseDensityLod: true
+          DensityLodStartDistance: 550
+          DensityLodEndDistance: 2600
+          DensityLodMinFraction: 0.30
+          DensityLodFadeFraction: 0.15
+          DensityLodMaxScale: 1.25
+          UseAuthoredMesh: true
+          MeshViewDistance: 120
+          MeshFadeStartDistance: 85
+          WindStrength: 0.12
+          WindStiffness: 0.85
+          BaseColor: [0.64, 0.84, 0.70]
+          Roughness: 1.0
+          TransmissionStrength: 0.12
+          TransmissionColor: [0.30, 0.40, 0.10]
+          Thickness: 0.45
+          TransmissionAmbient: 0.12
+          UseImpostor: true
+          ImpostorStartDistance: 80
+          ImpostorTransitionBand: 35
+          ImpostorFramesPerAxis: 8
+          ImpostorAtlasResolution: 2048
+          CastShadows: true
+        - Name: SpruceSnag
+          MeshPath: KestrelProject/Assets/Models/Conifers/Spruce/SpruceSnag.gltf
+          NormalMapPath: KestrelProject/Assets/Models/Conifers/Spruce/SpruceAtlasNormal.png
+          ThicknessMapPath: KestrelProject/Assets/Models/Conifers/Spruce/SpruceAtlasThickness.png
+          AlphaCutoff: 0.5
+          Density: 0.0005
           MaxSlopeAngle: 43
           SlopeFeather: 6
           UseAltitudeBand: true
@@ -79,18 +223,19 @@ Entities:
           ClumpScale: 45
           ClumpScaleInfluence: 0.30
           MinHeight: 11
-          MaxHeight: 24
-          GroundOffset: -0.45
-          MinScale: 0.80
-          MaxScale: 1.22
-          ViewDistance: 1400
-          FadeStartDistance: 900
+          MaxHeight: 17
+          GroundOffset: 0
+          MinScale: 0.95
+          MaxScale: 1.05
+          ViewDistance: 3000
+          FadeStartDistance: 2200
           LodTransitionSpread: 12
           LodStochasticCoverage: true
+          LodSolidFade: true
           UseDensityLod: true
           DensityLodStartDistance: 550
-          DensityLodEndDistance: 1350
-          DensityLodMinFraction: 0.35
+          DensityLodEndDistance: 2600
+          DensityLodMinFraction: 0.30
           DensityLodFadeFraction: 0.15
           DensityLodMaxScale: 1.25
           UseAuthoredMesh: true
@@ -98,101 +243,15 @@ Entities:
           MeshFadeStartDistance: 85
           WindStrength: 0.12
           WindStiffness: 0.85
-          BaseColor: [1, 1, 1]
-          Roughness: 0.84
-          TransmissionStrength: 0.14
-          TransmissionColor: [0.18, 0.36, 0.14]
+          BaseColor: [0.64, 0.84, 0.70]
+          Roughness: 1.0
+          TransmissionStrength: 0.12
+          TransmissionColor: [0.30, 0.40, 0.10]
           Thickness: 0.45
           TransmissionAmbient: 0.12
           UseImpostor: true
           ImpostorStartDistance: 80
           ImpostorTransitionBand: 35
           ImpostorFramesPerAxis: 8
-          ImpostorAtlasResolution: 1024
-          CastShadows: true
-        - Name: Larch
-          MeshPath: KestrelProject/Assets/Models/Conifers/Larch.obj
-          Density: 0.003
-          MaxSlopeAngle: 43
-          SlopeFeather: 6
-          UseAltitudeBand: true
-          MinAltitude: -500
-          MaxAltitude: 1230
-          AltitudeFeather: 165
-          ClumpScale: 45
-          ClumpScaleInfluence: 0.25
-          MinHeight: 10
-          MaxHeight: 22
-          GroundOffset: -0.45
-          MinScale: 0.80
-          MaxScale: 1.20
-          ViewDistance: 1400
-          FadeStartDistance: 900
-          LodTransitionSpread: 12
-          LodStochasticCoverage: true
-          UseDensityLod: true
-          DensityLodStartDistance: 550
-          DensityLodEndDistance: 1350
-          DensityLodMinFraction: 0.35
-          DensityLodFadeFraction: 0.15
-          DensityLodMaxScale: 1.25
-          UseAuthoredMesh: true
-          MeshViewDistance: 120
-          MeshFadeStartDistance: 85
-          WindStrength: 0.12
-          WindStiffness: 0.85
-          BaseColor: [1, 1, 1]
-          Roughness: 0.84
-          TransmissionStrength: 0.14
-          TransmissionColor: [0.28, 0.38, 0.14]
-          Thickness: 0.45
-          TransmissionAmbient: 0.12
-          UseImpostor: true
-          ImpostorStartDistance: 80
-          ImpostorTransitionBand: 35
-          ImpostorFramesPerAxis: 8
-          ImpostorAtlasResolution: 1024
-          CastShadows: true
-        - Name: Pine
-          MeshPath: KestrelProject/Assets/Models/Conifers/Pine.obj
-          Density: 0.003
-          MaxSlopeAngle: 43
-          SlopeFeather: 6
-          UseAltitudeBand: true
-          MinAltitude: -500
-          MaxAltitude: 1300
-          AltitudeFeather: 165
-          ClumpScale: 40
-          ClumpScaleInfluence: 0.25
-          MinHeight: 8
-          MaxHeight: 18
-          GroundOffset: -0.45
-          MinScale: 0.82
-          MaxScale: 1.22
-          ViewDistance: 1400
-          FadeStartDistance: 900
-          LodTransitionSpread: 12
-          LodStochasticCoverage: true
-          UseDensityLod: true
-          DensityLodStartDistance: 550
-          DensityLodEndDistance: 1350
-          DensityLodMinFraction: 0.35
-          DensityLodFadeFraction: 0.15
-          DensityLodMaxScale: 1.25
-          UseAuthoredMesh: true
-          MeshViewDistance: 120
-          MeshFadeStartDistance: 85
-          WindStrength: 0.12
-          WindStiffness: 0.85
-          BaseColor: [1, 1, 1]
-          Roughness: 0.84
-          TransmissionStrength: 0.14
-          TransmissionColor: [0.16, 0.36, 0.22]
-          Thickness: 0.45
-          TransmissionAmbient: 0.12
-          UseImpostor: true
-          ImpostorStartDistance: 80
-          ImpostorTransitionBand: 35
-          ImpostorFramesPerAxis: 8
-          ImpostorAtlasResolution: 1024
+          ImpostorAtlasResolution: 2048
           CastShadows: true

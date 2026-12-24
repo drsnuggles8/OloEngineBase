@@ -1,7 +1,8 @@
-# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#1930).
-# Size is kestrel.building.first_aid_hut's Size in Content/Buildings.olocontent: the bounding box,
-# roof overhang included, in metres (x, y up, z).
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#1930, #2147).
+# Size is kestrel.building.first_aid_hut's Size in Content/Buildings.olocontent: the bounding box, roof overhang included, in metres (x, y up, z).
 # Footprint is the definition's ground rectangle, +/- Size/2 in x and z, which placement reserves.
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
 AssetSpec:
   Version: 1
   Parts:
@@ -9,3 +10,27 @@ AssetSpec:
       Kind: Building
       Size: [6, 4, 6]
       Footprint: [-3, -3, 3, 3]
+      CloseUps:
+        - [0.9, 1.7, 4.0, 0.55, 1.65, 1.8, 48]
+        - [5.0, 1.7, 2.4, 2.3, 1.2, 0.2, 42]
+        - [-5.5, 3.6, 5, 0, 1.8, 0, 36]
+      Reference: docs/content/reference/chapel-hirschegg-1952.jpg
+      Notes:
+        Good: >-
+          Found at a glance by its red shutters; sign, alarm bell, distress card and rescue sledge say what
+          it is for without any protected emblem.
+        Not there yet: >-
+          No lit windows for the night; nothing in the game swaps to snow yet.
+    - Mesh: FirstAidHutSnow.gltf
+      Kind: Building
+      Size: [6, 4, 6]
+      Footprint: [-3, -3, 3, 3]
+      CloseUps:
+        - [-4.6, 2.4, 7.4, 0, 1.7, 0, 36]
+        - [5.5, 4.5, 5.5, 0.3, 1.8, 0, 38]
+      Reference: docs/content/reference/chapel-hirschegg-1952.jpg
+      Notes:
+        Good: >-
+          Snow on roof, sills and bench; the door, the bench and the sledge are kept clear.
+        Not there yet: >-
+          One fixed depth of snow.

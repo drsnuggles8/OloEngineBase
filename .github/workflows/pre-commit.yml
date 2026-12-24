@@ -62,11 +62,22 @@ jobs:
         if: github.event_name == 'pull_request'
         run: echo "OLO_GOLDEN_TWIN_BASE=$(git rev-parse HEAD^1)" >> "$GITHUB_ENV"
 
-      - name: Test the vendor-golden-twins check
-        run: python -m unittest discover -s scripts -p test_vendor_golden_twins.py -v
-
-      - name: Test the scheduled-run red-streak alert
-        run: python -m unittest discover -s scripts -p test_nightly_red_streak.py -v
+      # EVERY test_*.py, so a new one cannot be forgotten (#2213). They run here because a
+      # change to one of these files alone starts none of the workflows that use its script.
+      - name: Test the scripts
+        run: |
+          status=0
+          for suite in scripts/test_*.py; do
+            case "${suite}" in
+              # Windows only: build-tooling-tests.yml.
+              scripts/test_build_lock.py | scripts/test_measure_link.py) continue ;;
+              # A hook of the last step below.
+              scripts/test_kestrel_package.py) continue ;;
+            esac
+            echo "== ${suite}"
+            python -m unittest discover -s scripts -p "${suite##*/}" -v || status=1
+          done
+          exit "${status}"
 
       - name: Test case-duration accounting
         run: python -m unittest discover -s OloEngine/tests/scripts -p test_generate_test_catalogue.py -v

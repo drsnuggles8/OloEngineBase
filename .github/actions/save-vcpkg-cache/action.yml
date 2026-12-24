@@ -23,6 +23,22 @@ inputs:
 runs:
   using: 'composite'
   steps:
+    # Superseded archives do not go back into the store (#2213). Without this the
+    # entry kept every generation it had ever restored: 4452 MiB on Windows for a set of
+    # about 720. The script deletes an archive when this run installed the same package under
+    # another ABI. Of a package this run did not install it keeps the newest archive and deletes
+    # the older ones. It deletes nothing when it cannot read the installed set.
+    - name: Drop superseded archives
+      if: inputs.key != ''
+      shell: bash
+      env:
+        CACHE_PATH: ${{ inputs.path }}
+      run: |
+        python=python
+        if python3 --version > /dev/null 2>&1; then python=python3; fi
+        "$python" scripts/vcpkg_archive_trim.py --cache "$CACHE_PATH" --root . \
+          || echo "::warning title=vcpkg cache not trimmed::vcpkg_archive_trim.py failed; saving the cache as it is."
+
     # A SAVE THAT ONLY ONE BRANCH CAN READ GOES ONLY INTO ROOM THE STORE HAS (#1682).
     #
     # setup-vcpkg emits a save key off master only when the run changed the manifest,

@@ -247,7 +247,7 @@ def main():
     ok, diagnostic = compile_source(glslc, layout_probe, "ShaderToolchainFloor.h:kLayoutProbeSource")
     print(f"  {'descriptor_heap layout qualifiers':<{width}}  {'ok' if ok else 'REJECTED'}")
     if not ok:
-        failures.append(("the descriptor_heap / descriptor_stride layout qualifiers", [str(FLOOR_HEADER)], diagnostic))
+        failures.append(("the descriptor_heap layout qualifier", [str(FLOOR_HEADER)], diagnostic))
 
     # ...and then REFLECT it, because the engine does.
     spirv_cross = find_spirv_cross(args.spirv_cross)

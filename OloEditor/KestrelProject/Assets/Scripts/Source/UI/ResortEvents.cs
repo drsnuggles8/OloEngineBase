@@ -1,0 +1,97 @@
+using System;
+using System.Collections.Generic;
+
+namespace Kestrel.UI
+{
+    /// <summary>What happened, for the feed (#2207): each entry has its time and, where there is one, the place a
+    /// click goes to. States never enter it: how satisfied guests are, how many meals were sold and which
+    /// lifts run stand in the resort's panel, and what does not work stays in the list of problems for as
+    /// long as it does not. Derived from what the state views publish: presentation only, not saved.</summary>
+    internal sealed class ResortEvents
+    {
+        /// <summary>Entries kept; the feed shows the newest few.</summary>
+        internal const int Kept = 40;
+        /// <summary>A queue that hovers around its limit is one event, not one every few minutes.</summary>
+        internal const ulong QuietSeconds = 3600;
+
+        private readonly List<ResortNotification> m_All = new List<ResortNotification>();
+        private readonly Dictionary<(ProblemLevel, int, ulong), ulong> m_Raised = new Dictionary<(ProblemLevel, int, ulong), ulong>();
+        private readonly HashSet<ulong> m_Buildings = new HashSet<ulong>();
+        private readonly HashSet<int> m_Seen = new HashSet<int>();
+        private string m_SpeedRefusal, m_AdvanceRefusal;
+        private ulong m_Now;
+        private bool m_Started, m_Welcome;
+        /// <summary>A new game opens at eight in the morning; the hint is not dated in the night before.</summary>
+        private const ulong FirstMorning = 8 * 3600;
+        internal const string FirstSteps = "The ski season opens on 15 December. Build a lift and a piste and open both; operators come by " +
+                                           "themselves. Guests arrive at the lower end of this clearing: start there. Then press Advance: " +
+                                           "it takes you to the opening day.";
+        private int m_NextId = 1;
+
+        public void Clear() => m_All.Clear();
+
+        /// <summary>Newest last.</summary>
+        public IReadOnlyList<ResortNotification> All => m_All;
+
+        /// <summary>Adds what happened since the last call. The first call, and one after the clock went back
+        /// (another world, an earlier save), only learns what is there.</summary>
+        public void Update(IResortStateView view, IReadOnlyList<ResortProblem> problems)
+        {
+            if (view == null || !view.ClockAvailable)
+                return;
+            bool learn = !m_Started || view.Now < m_Now;
+            if (learn)
+            {
+                m_All.Clear();
+                m_Raised.Clear();
+                m_Buildings.Clear();
+                m_Seen.Clear();
+                // Once, in a new game that starts before its first season.
+                m_Welcome = !view.InSkiSeason && view.Now < ResortCalendar.SecondsPerDay &&
+                            (view.Buildings?.Count ?? 0) == 0 && (view.Lifts?.Count ?? 0) == 0;
+            }
+            m_Started = true;
+            m_Now = view.Now;
+            if (m_Welcome && view.Now >= FirstMorning)
+            {
+                m_Welcome = false;
+                Add(view.Date, NotificationKind.Hint, FirstSteps);
+            }
+
+            foreach (IBuildingView building in view.Buildings ?? Array.Empty<IBuildingView>())
+                if (m_Buildings.Add(building.Id) && !learn)
+                    Add(view.Date, NotificationKind.Info, $"{building.Name} built", building: building.Id);
+
+            foreach (ResortProblem problem in problems ?? Array.Empty<ResortProblem>())
+            {
+                var key = (problem.Level, problem.Lift, problem.Building);
+                bool quiet = m_Raised.TryGetValue(key, out ulong last) && view.Now - last < QuietSeconds;
+                m_Raised[key] = view.Now;
+                if (!quiet && !learn)
+                    Add(view.Date, problem.Level == ProblemLevel.Serious ? NotificationKind.Problem : NotificationKind.Warning, problem.What, problem.Lift, problem.Building);
+            }
+
+            // What the simulation itself reports, once it does (#1864).
+            foreach (ResortNotification notification in view.Notifications ?? Array.Empty<ResortNotification>())
+                if (m_Seen.Add(notification.Id) && !learn)
+                    Add(notification.When, notification.Kind, notification.Text, notification.SubjectLiftId, notification.SubjectBuilding);
+
+            Refused(view.Date, HudFormat.SpeedRefusal(view), ref m_SpeedRefusal, learn);
+            Refused(view.Date, HudFormat.AdvanceRefusal(view), ref m_AdvanceRefusal, learn);
+        }
+
+        private void Refused(ResortDate when, string refusal, ref string last, bool learn)
+        {
+            if (refusal != null && refusal != last && !learn)
+                Add(when, NotificationKind.Warning, refusal);
+            last = refusal;
+        }
+
+        public void Add(ResortDate when, NotificationKind kind, string text, int lift = -1, ulong building = 0)
+        {
+            m_All.Add(new ResortNotification(m_NextId++, kind, text, when, lift, building));
+            if (m_All.Count > Kept)
+                m_All.RemoveRange(0, m_All.Count - Kept);
+        }
+    }
+}
