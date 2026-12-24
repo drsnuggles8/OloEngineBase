@@ -186,14 +186,14 @@ namespace Kestrel.UI
                     helps = "Select it and press Open.";
                     place = next;
                     break;
+                // Every morning begins with the patrol's round.
+                case 3 when awaitsPatrol && game.HasPatrollers && SinceOpening(view) < 3600:
+                    return null;
                 case 3 when dry != null:
                     why = $"{dry.Name} is closed: not enough snow.";
                     helps = $"{need.Usually}.";
                     place = dry.Id;
                     break;
-                // Every morning begins with the patrol's round.
-                case 3 when awaitsPatrol && game.HasPatrollers && SinceOpening(view) < 3600:
-                    return null;
                 case 3 when awaitsPatrol:
                     why = "The patrol has not checked the piste yet.";
                     helps = game.HasPatrollers ? "It opens as soon as they have been there." : "Hire a ski patrol: Page Up in a piste's details.";

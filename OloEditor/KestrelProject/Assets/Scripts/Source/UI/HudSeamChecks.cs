@@ -689,6 +689,10 @@ namespace Kestrel.UI
             view.ClosedReturn = 0;
             view.Ready[run] = new Readiness { Kind = BuiltKind.Piste, AwaitsPatrol = true };
             ExpectEqual(null, Why(3), "every morning begins with the patrol's round");
+            view.Placed.Add(new PlacedThing { Id = 5, Name = "Dry Run" });
+            view.Ready[5] = new Readiness { Kind = BuiltKind.Piste, Snow = new SnowNeed(10, 200, 30) };
+            ExpectEqual(null, Why(3), "whatever another run lacks");
+            view.Ready.Remove(5);
             view.NowSeconds = 51 * day + 10 * hour;
             ExpectEqual("The patrol has not checked the piste yet.", Why(3), "the patrol, once it takes long");
             view.Ready[run] = new Readiness { Kind = BuiltKind.Piste };
