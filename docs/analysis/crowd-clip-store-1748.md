@@ -32,6 +32,23 @@ and colour cost the RX 5600 XT 4.5 ms. That measurement covers all tiers togethe
 which holds about half of the memory and, in a view of the mountain, a small part of the people. Nobody has measured it.
 Selection outlines and picking do not read the cache: they work on the entity ID target the colour pass writes.
 
+## Until the store lands
+
+Two limits hold the same tables down (#1748). Neither changes the picture, and the store replaces both.
+
+- **Middle tier: only the vertices it draws.** `MakeCrowdMidGeometry` dropped triangles and kept every vertex, so each of the nine
+  poses and each ray tracing copy paid for all of them. The far tier always kept its own only. A body's clips now also share one
+  mid and one far mesh, which depend on the body alone.
+- **Near tier: one budget for all bodies and clips.** `CrowdRenderer::GetNearPoseBudget` is an eighth of the renderer's memory
+  budget, or 1 GiB while none is known (OpenGL); `OLO_CROWD_NEAR_POSE_BUDGET_MB` sets it, and 0 is step 0's arm B without
+  a patch. A clip that finds no room is skinned from its bones. What was granted stays until the batch goes, so a clip that
+  comes back computes nothing.
+
+What a clip holds in main memory stays as long as its body is drawn at all, and so do the 18 ray tracing copies on the card. The lists
+and tables on the card go when the clip has not been drawn for 600 frames (`CrowdRenderer::FinishView`).
+
+`KestrelCrowdMemory.*` (`Kestrel-Tests`, opt-in) measures a resort with all four lifts, ten minutes at the watch speed.
+
 ## The store
 
 All bodies share the 22 joints and their inverse bind poses (`skier_motion.JOINTS`; the import test compares them). A skinning
