@@ -48,6 +48,26 @@ def _cell(width: int, height: int, seed: int, strands: int, sway: float, thick: 
     return cover, top, tone * (0.78 + 0.26 * top)
 
 
+def _whole_strands(cover: np.ndarray, least: int = 40) -> np.ndarray:
+    """The cover without the loose ends of strands: a few drawn texels on their own look like specks on the skin."""
+    drawn = cover >= CUTOFF
+    for row, column in zip(*np.nonzero(drawn)):
+        if not drawn[row, column]:
+            continue
+        piece, open_ = [], [(row, column)]
+        drawn[row, column] = False
+        while open_:
+            at = open_.pop()
+            piece.append(at)
+            for near in ((at[0] + i, at[1] + j) for i in (-1, 0, 1) for j in (-1, 0, 1)):
+                if 0 <= near[0] < cover.shape[0] and 0 <= near[1] < cover.shape[1] and drawn[near]:
+                    drawn[near] = False
+                    open_.append(near)
+        if len(piece) < least:
+            cover[tuple(np.transpose(piece))] = 0.5 * CUTOFF
+    return cover
+
+
 def sheet() -> dict[str, np.ndarray]:
     """Colour with cover in its fourth channel, relief, and occlusion, roughness and metal."""
     fine = 4 * SIZE
@@ -70,6 +90,7 @@ def sheet() -> dict[str, np.ndarray]:
         four = lambda c: (c[::2, ::2] + c[1::2, ::2] + c[::2, 1::2] + c[1::2, 1::2]) / 4  # noqa: E731
         color = np.concatenate([four(seen) / four(np.maximum(a, 0.02)), four(a)], 2)
         normal, orm = four(normal), four(orm)
+    color[..., 3] = _whole_strands(color[..., 3])
     normal = normal / np.linalg.norm(normal, axis=-1, keepdims=True)
     srgb = np.where(color[..., :3] <= 0.0031308, color[..., :3] * 12.92, 1.055 * np.maximum(color[..., :3], 1e-6) ** (1 / 2.4) - 0.055)
     return {"Color": np.concatenate([srgb, color[..., 3:]], 2), "Normal": normal * 0.5 + 0.5, "ORM": orm}
