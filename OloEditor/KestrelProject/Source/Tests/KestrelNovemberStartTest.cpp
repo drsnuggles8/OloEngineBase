@@ -17,7 +17,9 @@
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Playtest/NewGameMorning.h"
+#include "Kestrel/Signs/SignLayout.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
@@ -457,6 +459,50 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, noon));
         EXPECT_LT(sun.m_TimeOfDayHours, 11.0f) << "the sun of an ordinary advance runs, it does not jump";
         EXPECT_TRUE(clock.Rate.SolarHandoff);
+    }
+
+    // Snow opens a run days after the season began, and the player builds nothing in between. Whoever keeps a list of
+    // the open runs has to notice: the patrol once did not, held the run every morning, and nobody ever came.
+    TEST(KestrelNovemberStart, GuestsComeOnceSnowOpensTheRunAfterTheSeasonBegan)
+    {
+        auto scene = NewGame(Json::object(), 725'839);
+        World::OpenResort(*scene);
+        scene->OnUpdateRuntime(Timestep{ 0.0f });
+        const auto apply = [&](std::string_view command, const auto& payload)
+        {
+            const auto receipt = scene->GetGameState().Commands.Submit(*scene, command, payload);
+            ASSERT_TRUE(receipt.Accepted) << command << ": " << receipt.Reason;
+            scene->OnUpdateRuntime(Timestep{ 0.0f });
+            const auto outcome = scene->GetGameState().Commands.GetOutcome(receipt.Id);
+            ASSERT_EQ(outcome.Status, GameCommandStatus::Applied) << command << ": " << outcome.Reason;
+        };
+        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, FirstDescent::kNewGameMorning));
+        const auto& records = Construction::Find(*scene)->Records;
+        ASSERT_NO_FATAL_FAILURE(apply(LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));
+        const u64 lift = records.Last().Id;
+        // A red run needs more snow than a blue one, so it opens later.
+        auto trail = FirstDescent::Run(*scene, *LiftTool::FindBuilt(*scene, lift));
+        trail.Advertised = ContentRef::FromId("kestrel.piste_rule.eu_red");
+        ASSERT_NO_FATAL_FAILURE(apply(PisteNetwork::kBuildTrail, trail));
+        const u64 run = records.Last().Id;
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ lift }));
+        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, Clock::Now(*scene) + Construction::Find(*scene)->TestDurationSeconds));
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ lift }));
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ run }));
+
+        const u64 season = 44; // 15 December
+        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, season * kSecondsPerDay + 11 * 3600));
+        ASSERT_TRUE(Snow::IsRunClosedForSnow(*scene, run)) << "this winter must open the run after the season's first day, or the test proves nothing";
+        EXPECT_EQ(Economy::Find(*scene)->VisitingToday, 0u);
+        const u64 closedSigns = Signs::SourceKey(*scene);
+
+        u64 day = season;
+        while (day < season + 20 && Snow::IsRunClosedForSnow(*scene, run))
+            ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, ++day * kSecondsPerDay + 11 * 3600));
+        ASSERT_FALSE(Snow::IsRunClosedForSnow(*scene, run)) << "no snow for the run in this winter's December";
+        EXPECT_NE(Signs::SourceKey(*scene), closedSigns) << "the signs still say closed";
+        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, ++day * kSecondsPerDay + 11 * 3600));
+        EXPECT_GT(Economy::Find(*scene)->VisitingToday, 0u) << "the run is open and nobody comes";
     }
 
     // Prints what a player's first open days are like, hour by hour: who comes, who waits and how long.

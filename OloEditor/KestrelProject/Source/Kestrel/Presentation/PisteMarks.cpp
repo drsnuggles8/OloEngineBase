@@ -6,6 +6,9 @@
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Snow/KestrelRunSnow.h"
+#include "Kestrel/Snow/KestrelSnowpack.h"
+#include "Kestrel/Snow/KestrelSnowpackComponent.h"
 
 #include "OloEngine/Content/ContentDatabase.h"
 #include "OloEngine/Core/CanonicalHasher.h"
@@ -119,14 +122,27 @@ namespace Kestrel::PisteMarks
             }
         }
 
-        // Everything this band's images depend on, its neighbours' ground included.
-        // An open run dyes its snow. A dye only darkens, so on the green ground of a new game's November it is
-        // lost: a run that is not open yet, which may lie there, is painted over the ground like the tool's drawing.
+        // Lines dye the snow. A dye only darkens, so on the green ground of a new game's November it is lost: where
+        // little snow lies, a run is painted over the ground like the tool's drawing. On snow the paint would be pale.
         GroundMarkBlend BlendOf(const Band& band)
         {
-            return band.Open ? GroundMarkBlend::Dye : GroundMarkBlend::Paint;
+            return band.Open || band.OnSnow ? GroundMarkBlend::Dye : GroundMarkBlend::Paint;
         }
 
+        // Whether snow covers a run's ground at its thinnest place.
+        bool IsCovered(const Snow::Operation& operation)
+        {
+            constexpr i32 kCoveredMm = 100;
+            return operation.Kind == Snow::Service::Piste && operation.SnowMm >= kCoveredMm;
+        }
+
+        bool LiesOnSnow(const Snow::Field* field, u64 constructionObject)
+        {
+            return field && std::ranges::any_of(field->Operations, [&](const Snow::Operation& operation)
+                                                { return operation.Id == constructionObject && IsCovered(operation); });
+        }
+
+        // Everything this band's images depend on, its neighbours' ground included.
         u64 KeyOf(const TArray<Band>& bands, i32 index)
         {
             const Band& band = bands[index];
@@ -139,6 +155,7 @@ namespace Kestrel::PisteMarks
                 hash.WriteF32(band.Color[c]);
             hash.WriteU32(band.Difficulty);
             hash.WriteBool(band.Open);
+            hash.WriteBool(band.OnSnow);
             for (const glm::vec2 station : band.Stations)
             {
                 hash.WriteF32(station.x);
@@ -158,6 +175,13 @@ namespace Kestrel::PisteMarks
             const auto* site = Construction::Find(scene);
             hash.WriteU64(PisteNetwork::RevisionOf(scene));
             hash.WriteU64(site ? site->Revision : 0);
+            // A run that opens or closes for snow changes no construction record (#2169).
+            hash.WriteU64(Snow::RunCoverKey(scene));
+            if (const auto* field = Snow::Find(scene))
+            {
+                for (const auto& operation : field->Operations)
+                    hash.WriteBool(IsCovered(operation));
+            }
             const auto content = Content::ForScene(scene);
             hash.WriteU64(content ? content->GetFingerprint().Value : 0);
             return hash.Finish();
@@ -231,6 +255,7 @@ namespace Kestrel::PisteMarks
                 band.Color = grade.Color;
                 band.Difficulty = grade.Difficulty;
                 band.Open = availability(PisteNetwork::ElementKind::Segment, segment).State == PisteNetwork::Availability::Open;
+                band.OnSnow = LiesOnSnow(Snow::Find(scene), corridor->second.Edge.ConstructionObject);
                 for (const auto& sample : corridor->second.Samples)
                 {
                     const GroundBandPoint point{ { static_cast<f32>(sample.Position.X) * 0.01f, static_cast<f32>(sample.Position.Z) * 0.01f },
