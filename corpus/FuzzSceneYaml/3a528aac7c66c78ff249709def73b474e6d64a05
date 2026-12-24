@@ -1,8 +1,0 @@
-Scene: WindFuzz
-Version: 2
-Entities:
-  - Entity: 1236
-    VehicleComponent:
-       ’     W:ty: 1236
-    TilemapComponent:
-            nt: tr {ing}
