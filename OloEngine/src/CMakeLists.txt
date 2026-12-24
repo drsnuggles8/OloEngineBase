@@ -2257,6 +2257,7 @@ set(SOURCES
 		"Platform/Vulkan/VulkanResourceHeap.cpp"
 		"Platform/Vulkan/VulkanResourceInspectorBackend.cpp"
 		"Platform/Vulkan/VulkanResourceInspectorBackend.h"
+		"Platform/Vulkan/VulkanDescriptorHeapLayout.h"
 		"Platform/Vulkan/VulkanResourceHeap.h"
 		"Platform/Vulkan/VulkanSamplerHeap.cpp"
 		"Platform/Vulkan/VulkanSamplerHeap.h"

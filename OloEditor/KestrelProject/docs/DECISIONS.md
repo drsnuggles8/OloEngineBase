@@ -56,7 +56,7 @@ Status: consolidated v1.0 draft. Each source decision has one canonical topic ho
 | G-21 | Historical process decision; fulfilled for design phase | [G-21](gameplay/guests-and-networks.md#g-21) |
 | E-01 | Accepted | [E-01](gameplay/economy.md#e-01) |
 | E-02 | Accepted direction; model open | [E-02](gameplay/economy.md#e-02) |
-| E-03 | Accepted | [E-03](gameplay/economy.md#e-03) |
+| E-03 | Accepted; single ride added by owner decision 2026-12-23 | [E-03](gameplay/economy.md#e-03) |
 | E-04 | Accepted | [E-04](gameplay/economy.md#e-04) |
 | E-05 | Accepted | [E-05](gameplay/economy.md#e-05) |
 | E-06 | Accepted | [E-06](gameplay/economy.md#e-06) |
