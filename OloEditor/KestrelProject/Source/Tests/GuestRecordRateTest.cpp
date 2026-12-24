@@ -69,10 +69,11 @@ namespace Kestrel::Tests
             Queued,
             Riding,
             Resting,
+            Learning,
             Count
         };
         constexpr sizet kShown = static_cast<sizet>(Shown::Count);
-        constexpr std::array<std::string_view, kShown> kShownNames{ "deciding", "skiing", "queued", "riding", "resting" };
+        constexpr std::array<std::string_view, kShown> kShownNames{ "deciding", "skiing", "queued", "riding", "resting", "learning" };
         using PerShown = std::array<u64, kShown>;
 
         constexpr sizet Index(Shown shown)
@@ -140,6 +141,9 @@ namespace Kestrel::Tests
                         break;
                     case Guests::Activity::Resting:
                         row.What = Shown::Resting;
+                        break;
+                    case Guests::Activity::Learning:
+                        row.What = Shown::Learning; // outdoors, in a ski class
                         break;
                     case Guests::Activity::WithLift:
                     {

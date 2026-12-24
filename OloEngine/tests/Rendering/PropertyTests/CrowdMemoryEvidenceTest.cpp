@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <iostream>
 #include <map>
+#include <optional>
 #include <string>
 
 namespace OloEngine::Tests
@@ -55,6 +56,7 @@ namespace OloEngine::Tests
         void TearDown() override
         {
             CrowdRenderer::SetDrawPath(m_Path);
+            CrowdRenderer::SetNearPoseBudget(std::nullopt);
             RendererAttachedTest::TearDown();
         }
 
@@ -157,11 +159,14 @@ namespace OloEngine::Tests
     }
 
     // The control, and the reason for the store: a batch per body and clip is
-    // over the limit when each body has played its first clip.
+    // over the limit when each body has played its first clip. The near guests'
+    // posed vertices are most of that, so their budget is given here: the
+    // device's own share may leave them out.
     TEST_F(CrowdMemoryEvidence, ABatchPerClipPassesTheLimitWithOneClipABody)
     {
         OLO_ENSURE_GPU_OR_SKIP();
         CrowdRenderer::SetDrawPath(CrowdDrawPath::ClipBatches);
+        CrowdRenderer::SetNearPoseBudget(1024u * kMiB);
         ASSERT_NO_FATAL_FAILURE(RunInFrame([&]
                                            { AddBodies(kBodies, 1u); }));
         EXPECT_GT(Measure("batches", kBodies, 1u).at("total"), kCrowdLimit);
