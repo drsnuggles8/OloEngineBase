@@ -60,9 +60,19 @@ namespace Kestrel.UI
                 Add(view.Date, NotificationKind.Hint, FirstSteps);
             }
 
+            // The player builds one thing at a time. A loaded game brings all of its own at once, sometimes a
+            // frame after its clock.
+            IBuildingView added = null;
+            int appeared = 0;
             foreach (IBuildingView building in view.Buildings ?? Array.Empty<IBuildingView>())
-                if (m_Buildings.Add(building.Id) && !learn && IsNew(view, building))
-                    Add(view.Date, NotificationKind.Info, $"{building.Name} built", building: building.Id);
+            {
+                if (!m_Buildings.Add(building.Id))
+                    continue;
+                added = building;
+                ++appeared;
+            }
+            if (appeared == 1 && !learn && IsNew(view, added))
+                Add(view.Date, NotificationKind.Info, $"{added.Name} built", building: added.Id);
 
             foreach (ResortProblem problem in problems ?? Array.Empty<ResortProblem>())
             {
@@ -92,7 +102,7 @@ namespace Kestrel.UI
             Refused(view.Date, HudFormat.AdvanceRefusal(view), ref m_AdvanceRefusal, learn);
         }
 
-        // A loaded game's things can appear a frame after its clock. They were built at their own time.
+        // The only building of a loaded game was built at its own time.
         private static bool IsNew(IResortStateView view, IBuildingView building)
         {
             if (!(building.Built is ResortDate built) || built.Year == 0)

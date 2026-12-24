@@ -290,6 +290,14 @@ namespace Kestrel::Tests
         EXPECT_FALSE(towards(house, LL::Part::Solid).has_value());
         EXPECT_FALSE(towards(house, LL::Part::Rope).has_value());
 
+        // From straight above a tower its top is met, not its foot in the ground.
+        const auto above = LL::HitBy(line, LL::Part::Solid, { 60.0, 328.0, 80.0 }, { 0.0, -1.0, 0.0 }, 1.0e6);
+        ASSERT_TRUE(above.has_value());
+        EXPECT_NEAR(*above, 200.0, 0.5);
+        // Beside the rope, looking up the line: the part ahead is met, though the span begins behind the eye.
+        const glm::dvec3 beside{ 31.0, 115.5, 39.0 };
+        EXPECT_TRUE(LL::HitBy(line, LL::Part::Rope, beside, glm::normalize(glm::dvec3(61.5, 128.0, 79.0) - beside), 1.0e6).has_value());
+
         // Behind something nearer, and behind the camera, it is not met.
         EXPECT_FALSE(towards(tower, LL::Part::Solid, 100.0).has_value());
         EXPECT_FALSE(towards(eye + (eye - tower), LL::Part::Solid).has_value());

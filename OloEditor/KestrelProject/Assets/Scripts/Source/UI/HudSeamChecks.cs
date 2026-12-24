@@ -511,9 +511,14 @@ namespace Kestrel.UI
 
             int before = events.All.Count;
             view.Placed.Add(new PlacedThing { Id = 14, Name = "Old hut", Built = new ResortDate(view.Date.Year, view.Date.Month, view.Date.Day, view.Date.MinuteOfDay - 30) });
+            Step(1);
+            view.Placed.Add(new PlacedThing { Id = 16, Name = "Hut of a game saved while paused", Built = view.Date });
+            view.Placed.Add(new PlacedThing { Id = 17, Name = "Its lift", Built = view.Date });
+            Step(1);
+            ExpectEqual(before, events.All.Count, "what a loaded game brings with it was not built now");
             view.Placed.Add(new PlacedThing { Id = 15, Name = "New hut", Built = view.Date });
             Step(1);
-            ExpectEqual(before + 1, events.All.Count, "what a loaded game brings with it was not built now");
+            ExpectEqual(before + 1, events.All.Count, "one more thing was");
             ExpectEqual("New hut built", events.All[events.All.Count - 1].Text, "what was is told");
 
             view.Refusal = "the clock is at 60";

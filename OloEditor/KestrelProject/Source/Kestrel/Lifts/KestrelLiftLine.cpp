@@ -1078,19 +1078,28 @@ namespace Kestrel::LiftLine
         constexpr f64 kPointerReach = 0.006;
 
         // Where the ray comes closest to a stretch, and whether that is within reach.
-        std::optional<f64> Approach(const glm::dvec3& origin, const glm::dvec3& direction, const glm::dvec3& a, const glm::dvec3& b, f64 reach)
+        std::optional<f64> Approach(const glm::dvec3& origin, const glm::dvec3& direction, glm::dvec3 a, glm::dvec3 b, f64 reach)
         {
+            // Only what is in front of the eye.
+            const f64 frontA = glm::dot(a - origin, direction);
+            const f64 frontB = glm::dot(b - origin, direction);
+            if (frontA <= 0.0 && frontB <= 0.0)
+                return std::nullopt;
+            if (frontA < 0.0)
+                a += (b - a) * (frontA / (frontA - frontB));
+            else if (frontB < 0.0)
+                b += (a - b) * (frontB / (frontB - frontA));
             const glm::dvec3 stretch = b - a;
             const glm::dvec3 start = origin - a;
             const f64 length = glm::dot(stretch, stretch);
             const f64 along = glm::dot(direction, stretch);
             const f64 parallel = length - along * along; // squared length across the ray
-            f64 at = 0.0;
+            f64 at = along < 0.0 ? 1.0 : 0.0;            // along the ray the nearer end is met first
             if (parallel > 1e-9 * std::max(length, 1.0))
                 at = std::clamp((glm::dot(start, stretch) - glm::dot(start, direction) * along) / parallel, 0.0, 1.0);
             const glm::dvec3 point = a + stretch * at;
             const f64 distance = glm::dot(point - origin, direction);
-            if (distance <= 0.0 || glm::length(origin + direction * distance - point) > std::max(reach, distance * kPointerReach))
+            if (distance < 0.0 || glm::length(origin + direction * distance - point) > std::max(reach, distance * kPointerReach))
                 return std::nullopt;
             return distance;
         }
