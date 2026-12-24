@@ -4873,9 +4873,9 @@ namespace OloEngine
         // velocity sample then measures movement within a single frame of reference.
         for (auto [entity, particles] : m_Registry.view<ParticleSystemComponent>().each())
         {
-            particles.System.RebaseEmitterPosition(shift);
+            particles.System.Rebase(shift);
             for (auto& child : particles.ChildSystems)
-                child.RebaseEmitterPosition(shift);
+                child.Rebase(shift);
         }
         for (auto& [id, position] : m_RuntimeSnowPrevPositions)
             position += shift;
